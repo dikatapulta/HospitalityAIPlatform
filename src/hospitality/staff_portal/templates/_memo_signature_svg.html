@@ -6,3 +6,10 @@
   {%- for line in points %}<polyline points="{{ line }}"/>{% endfor -%}
 </svg>
 {%- endmacro %}
+{# Подпись на печатном листе (§5.1): `ink` — memos_print.signature_ink, рамка рисунка — по
+   самим штрихам, без пустого поля; цвет и толщина линии — memo_print.css. #}
+{% macro signature_ink(ink, label) -%}
+<svg viewBox="{{ ink.box }}" preserveAspectRatio="xMinYMid meet" role="img" aria-label="{{ label }}">
+  {%- for line in ink.points %}<polyline points="{{ line }}"/>{% endfor -%}
+</svg>
+{%- endmacro %}

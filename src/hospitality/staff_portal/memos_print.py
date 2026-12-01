@@ -1,57 +1,168 @@
-"""Страница печати записки (spec 0077 §5, §9; #936, PR 4б-3): лист A4 с листом подписей.
+"""Страница печати записки (spec 0077 §5.1, §9; #936, #1225): лист A4 как бумажная записка.
 
 PDF делает браузер («Сохранить как PDF» в окне печати) — серверной генерации и новой
-зависимости нет; макет бумаги — `@media print` в `static/memos.css`. Печатается только
-отправленная запись: у черновика нет номера и подписей, и на бумаге его легко принять за
-настоящую записку (черновик — 404, как неизвестный адрес). Данные и право — те же, что
-у карточки (`memos_api.get_memo`, чужая — ERR-MEMO-001): открытие печати — тоже просмотр,
-строку журнала пишет модуль. Сами просмотры на бумагу не идут — это журнал кабинета.
-Правка текста в базе после отправки на бумаге названа той же строкой, что на карточке:
-иначе лист выдал бы подписи под прежним текстом за подписи под этим.
+зависимости нет; макет бумаги — `static/memo_print.css`. Печатается только отправленная
+запись: у черновика нет номера и подписей, и на бумаге его легко принять за настоящую
+записку (черновик — 404, как неизвестный адрес). Данные и право — те же, что у карточки
+(`memos_api.get_memo`, чужая — ERR-MEMO-001): открытие печати — тоже просмотр, строку
+журнала пишет модуль. Сами просмотры на бумагу не идут — это журнал кабинета.
+
+Чего лист не скрывает: правку текста в базе после отправки (той же строкой, что карточка),
+способ подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус,
+пока решения нет, — отозванная записка на бумаге не должна выглядеть живой.
 """
 
 from __future__ import annotations
 
 import uuid
 from datetime import tzinfo
-from typing import Any
+from typing import Any, Final
 
 from fastapi import HTTPException
 
 from hospitality.modules.memos import api as memos_api
+from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import memos_card
+from hospitality.staff_portal import memos_card, memos_logo
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
-from hospitality.staff_portal.memos import card_href
-from hospitality.staff_portal.memos_people import directory, person_name
+from hospitality.staff_portal.memos import card_href, strokes_points
+from hospitality.staff_portal.memos_people import (
+    Person,
+    directory,
+    person_name,
+    position,
+    titled_name,
+)
+
+Role = memos_api.SignatureRole
+
+# Поле вокруг штрихов и наименьшая рамка рисунка — в единицах образца (0…1000): точка
+# или черта не должны растянуться на всю строку.
+_INK_PADDING: Final = 12
+_INK_MIN_WIDTH: Final = 240
+_INK_MIN_HEIGHT: Final = 120
 
 
-async def print_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) -> dict[str, Any]:
-    """Контекст `memo_print.html`: шапка, текст, решение, лист подписей и строка §9."""
+async def print_context(
+    staff: StaffContext, memo_id: uuid.UUID, config: TenantConfig
+) -> dict[str, Any]:
+    """Контекст `memo_print.html`: шапка, поля, текст, подписи, решение и строка §9."""
     card = await memos_api.get_memo(staff, memo_id)
     if card.sent_at is None or card.number is None:
         raise HTTPException(status_code=404)
     people = await directory(staff)
+    zone = config.tzinfo
     return {
         "tenant_name": staff.tenant_name,
+        "logo": memos_logo.print_logo(staff, config),
         "kind": texts.KIND[card.kind],
         "number": card.number,
-        "title": card.title,
-        "body": card.body,
-        "status": texts.status_text(card.kind, card.status),
-        "author": person_name(people, card.author_id),
-        "addressee": person_name(people, card.addressee_id),
-        "sent": format_local(card.sent_at, zone),
-        "based_on_number": card.based_on_number,
-        "based_on_label": texts.BASED_ON[card.kind],
-        "decision": memos_card.decision_block(card, people, zone),
-        "content_changed": not card.content_intact,
-        "content_changed_text": texts.CONTENT_CHANGED,
-        "sheet": memos_card.sheet_rows(card, people, zone),
-        "footer": texts.PRINT_FOOTER.format(day=format_local(utc_now(), zone)[:10]),
+        "heading": texts.PRINT_HEADING.format(
+            kind=texts.KIND[card.kind].upper(), number=card.number
+        ),
+        "fields": [
+            (texts.PRINT_TO, titled_name(people, card.addressee_id)),
+            (texts.PRINT_FROM, titled_name(people, card.author_id)),
+            (texts.PRINT_DATE, format_local(card.sent_at, zone)[:10]),
+            (texts.PRINT_SUBJECT, card.title),
+        ],
+        "based_on": (
+            f"{texts.BASED_ON[card.kind]} {card.based_on_number}" if card.based_on_number else None
+        ),
+        # Абзац — строка автора: красная строка ставится у каждого, пустые не печатаются.
+        "paragraphs": [line.strip() for line in card.body.splitlines() if line.strip()],
+        "content_changed": texts.CONTENT_CHANGED if not card.content_intact else None,
+        "author": _author_line(card, people, zone),
+        "signers_title": texts.PRINT_SIGNERS,
+        "signers": [
+            _signer_line(card, row, people, zone)
+            for row in card.signatures
+            if row.role is Role.SIGNER
+        ],
+        "decision": _decision_line(card, people, zone),
+        "status": _status_line(card),
+        "footer": texts.PRINT_FOOTER.format(
+            kind=texts.KIND[card.kind],
+            number=card.number,
+            day=format_local(utc_now(), zone)[:10],
+        ),
         "card_href": card_href(staff, card.id),
         "print_button": texts.PRINT_BUTTON,
         "print_hint": texts.PRINT_HINT,
     }
+
+
+def signature_ink(strokes: memos_api.SignatureStrokes) -> dict[str, Any]:
+    """Рисунок подписи без пустого поля вокруг: `box` — viewBox по самим штрихам, чтобы на
+    бумаге подпись стояла рядом с именем, а не посреди прямоугольника. Только целые числа."""
+    xs = [x for stroke in strokes.strokes for x, _ in stroke]
+    ys = [y for stroke in strokes.strokes for _, y in stroke]
+    left, top = min(xs) - _INK_PADDING, min(ys) - _INK_PADDING
+    width = max(max(xs) + _INK_PADDING - left, _INK_MIN_WIDTH)
+    height = max(max(ys) + _INK_PADDING - top, _INK_MIN_HEIGHT)
+    return {"points": strokes_points(strokes), "box": f"{left} {top} {width} {height}"}
+
+
+def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
+    """Подпись в строке: рисунок, дата и время, способ подтверждения мелко; нет — пусто."""
+    if row is None or row.signed_at is None:
+        return {"ink": None, "when": "", "method": ""}
+    return {
+        "ink": signature_ink(row.sample.strokes) if row.sample else None,
+        "when": format_local(row.signed_at, zone),
+        "method": "; ".join(part for part in memos_card.method_parts(row, zone) if part),
+    }
+
+
+def _row_of(
+    card: memos_api.MemoCard, role: memos_api.SignatureRole
+) -> memos_api.SignatureRead | None:
+    return next((row for row in card.signatures if row.role is role), None)
+
+
+def _author_line(
+    card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
+) -> dict[str, Any]:
+    return {
+        "label": texts.PRINT_AUTHOR[card.kind],
+        "name": person_name(people, card.author_id),
+        **_mark(_row_of(card, Role.AUTHOR), zone),
+    }
+
+
+def _signer_line(
+    card: memos_api.MemoCard,
+    row: memos_api.SignatureRead,
+    people: dict[uuid.UUID, Person],
+    zone: tzinfo,
+) -> dict[str, Any]:
+    return {
+        "name": person_name(people, row.user_id),
+        "position": position(people, row.user_id),
+        "response": memos_card.response_text(card, row),
+        "remark": row.remark,
+        **_mark(row, zone),
+    }
+
+
+def _decision_line(
+    card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
+) -> dict[str, Any] | None:
+    """Решение адресата тем же видом, что инициатор; None — решения ещё нет."""
+    if card.decided_at is None:
+        return None
+    return {
+        "label": texts.status_text(card.kind, card.status).upper(),
+        "name": person_name(people, card.addressee_id),
+        "comment": card.decision_comment,
+        **_mark(_row_of(card, Role.ADDRESSEE), zone),
+    }
+
+
+def _status_line(card: memos_api.MemoCard) -> str | None:
+    """Статус записки без решения; объяснительная решения не ждёт — строки нет."""
+    if card.decided_at is not None or card.kind is memos_api.MemoKind.EXPLANATION:
+        return None
+    return texts.PRINT_STATUS.format(status=texts.status_text(card.kind, card.status))

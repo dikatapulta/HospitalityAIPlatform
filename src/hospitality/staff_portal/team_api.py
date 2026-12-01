@@ -1,6 +1,6 @@
 """JSON-действия «Сотрудников» (spec 0033 §7, PR F): пригласить, новая ссылка
 и отзыв приглашения, сменить уровень и службы, отметки согласия на ИИ-разделы
-(spec 0082), отключить, ссылка нового пароля
+(spec 0082), должность для печати записок (spec 0077 §5.1), отключить, ссылка нового пароля
 сотруднику и старшему (#944) — только менеджер; суперадмину — ещё ссылка нового
 пароля менеджеру и стирание учётки (spec 0044). Зовёт `static/team.js`;
 «Пригласить списком» — `team_invites_api.py`.
@@ -18,18 +18,19 @@ import uuid
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Body, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform import (
     staff_auth,
     staff_invite_reissue,
     staff_invites,
+    staff_job_titles,
     staff_manager_grants,
     staff_superadmin,
     staff_team,
 )
-from hospitality.platform.models import AiRecipient, StaffRole
+from hospitality.platform.models import MAX_JOB_TITLE_CHARS, AiRecipient, StaffRole
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
 from hospitality.staff_portal import memos, team
@@ -84,6 +85,20 @@ class AiConsentBody(BaseModel):
     незнакомый получатель — 422."""
 
     recipients: list[AiRecipient] = Field(default_factory=list, max_length=8)
+
+
+class JobTitleBody(BaseModel):
+    """«Должность» для печати записок (spec 0077 §5.1); пусто — убрать. Одна строка:
+    переносы и лишние пробелы сворачиваются — на листе она стоит перед именем."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_title: str = Field(max_length=MAX_JOB_TITLE_CHARS)
+
+    @field_validator("job_title")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        return " ".join(value.split())
 
 
 class InviteLinkView(BaseModel):
@@ -215,6 +230,23 @@ async def set_team_member_ai_consent(
     context = await _authorized_manager(request)
     await staff_team.set_member_ai_consents(
         user_id, context.tenant_id, body.recipients, actor_user_id=context.user_id
+    )
+    return {"ok": True}
+
+
+@router.post(
+    "/team/members/{user_id}/job-title",
+    summary="Должность сотрудника для печати служебных записок (spec 0077 §5.1)",
+)
+async def set_team_member_job_title(
+    request: Request, user_id: uuid.UUID, body: JobTitleBody
+) -> dict[str, bool]:
+    """Прав не даёт, поэтому себе — можно; суперадмину — 409 ERR-AUTH-013, не из этого
+    отеля — 404 ERR-AUTH-008. Записки у отеля выключены — 404: другой цели у поля нет."""
+    context = await _authorized_manager(request)
+    await memos.require_section(context)
+    await staff_job_titles.set_member_job_title(
+        user_id, context.tenant_id, body.job_title or None, actor_user_id=context.user_id
     )
     return {"ok": True}
 
