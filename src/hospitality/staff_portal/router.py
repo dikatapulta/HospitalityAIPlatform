@@ -43,7 +43,7 @@ Cloudflare и несут тексты заявок гостей. CSP — `defaul
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hospitality.staff_portal import (
@@ -89,9 +89,14 @@ from hospitality.staff_portal.invites import router as invite_router
 from hospitality.staff_portal.login import router as login_router
 from hospitality.staff_portal.password_reset import router as password_reset_router
 from hospitality.staff_portal.rendering import STATIC_ASSETS
+from hospitality.staff_portal.sections import require_section_open
 from hospitality.staff_portal.superadmin import router as superadmin_login_router
 
-router = APIRouter(prefix="/staff", tags=["staff-portal"])
+# Набор разделов отеля (spec 0087): страницы и действия раздела вне набора — 404, одной
+# зависимостью на все маршруты ниже, подключённые роутеры в том числе.
+router = APIRouter(
+    prefix="/staff", tags=["staff-portal"], dependencies=[Depends(require_section_open)]
+)
 
 
 @router.get("/static/{filename}", include_in_schema=False)

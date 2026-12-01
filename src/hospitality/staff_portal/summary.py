@@ -32,6 +32,7 @@ from typing import Any, Final
 from hospitality.channels.common.events import count_escalations
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
+from hospitality.platform.cabinet_sections import CabinetSection, is_open
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
@@ -141,7 +142,12 @@ async def build_summary_context(staff: StaffContext, *, day: str) -> dict[str, A
             }
             for row in summary.by_service
         ],
-        "queue_path": f"/staff/{staff.tenant_slug}/requests",
+        # Вне набора отеля (spec 0087) — без ссылки.
+        "queue_path": (
+            f"/staff/{staff.tenant_slug}/requests"
+            if is_open(config, CabinetSection.REQUESTS)
+            else None
+        ),
     }
 
 

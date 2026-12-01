@@ -62,6 +62,6 @@
 </section>
 {% endif %}
 {% endif %}
-<p><a class="btn btn-quiet" href="{{ queue_path }}">К очереди заявок</a>
+<p>{% if queue_path %}<a class="btn btn-quiet" href="{{ queue_path }}">К очереди заявок</a>{% endif %}
   <a class="btn btn-quiet" href="/staff/{{ tenant_slug }}">На главную</a></p>
 {% endblock %}

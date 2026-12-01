@@ -9,6 +9,8 @@
    - kpis — карточки с числами (tone: warn — есть просрочка, quiet — ноль;
      tab — карточка переключает вкладку ниже, иначе ведёт в раздел; bar —
      доля новых среди открытых, <progress>: CSP не пускает style=);
+   - queue_href — None: очередь вне набора отеля (spec 0087), «Требует внимания»
+     и «Новой заявки» нет, а быстрые действия — список открытых разделов;
    - «Требует внимания» — tabs и rows: строка видна во вкладках из row.tabs,
      вкладки переключает home.js без запроса; «Взять себе» — POST
      `claim_endpoint/{id}/claim` (тот же, что у очереди), итог — после
@@ -29,14 +31,17 @@
     <h1>{{ greeting }}, {{ first_name }}</h1>
     {% if summary %}<p class="home-sum home-sum-{{ summary.tone }}" data-summary="{{ summary.tone }}">{{ icon(summary.icon, 18) }}<span>{{ summary.text }}</span></p>{% endif %}
   </div>
+  {% if handover_href or new_request_href %}
   <div class="home-hero-actions">
     {% if handover_href %}<a class="btn btn-secondary" href="{{ handover_href }}">{{ icon("handover", 18) }}<span>Передать смену</span></a>{% endif %}
-    <a class="btn btn-primary" href="{{ new_request_href }}" data-new-request-open>{{ icon("plus", 18) }}<span>Новая заявка</span></a>
+    {% if new_request_href %}<a class="btn btn-primary" href="{{ new_request_href }}" data-new-request-open>{{ icon("plus", 18) }}<span>Новая заявка</span></a>{% endif %}
   </div>
+  {% endif %}
 </header>
 
 {% if escalation_notice %}<div class="card notice notice-warn" role="note" data-escalation-notice>{{ icon("warn") }}<p><strong>{{ escalation_notice.title }}</strong> {{ escalation_notice.text }}</p></div>{% endif %}
 
+{% if kpis %}
 <section class="home-kpis" aria-label="Сводка смены">
   {% for kpi in kpis %}
   <a class="home-kpi{% if kpi.tone %} home-kpi-{{ kpi.tone }}{% endif %}" href="{{ kpi.href }}" data-kpi="{{ kpi.key }}"{% if kpi.tab %} data-home-tab="{{ kpi.tab }}"{% endif %}>
@@ -56,8 +61,10 @@
   </a>
   {% endfor %}
 </section>
+{% endif %}
 
-<div class="home-content">
+<div class="home-content{% if not queue_href %} home-content-sections{% endif %}">
+  {% if queue_href %}
   <section class="card home-panel" id="attention" aria-labelledby="home-attention-title" data-home data-claim-endpoint="{{ claim_endpoint }}">
     <div class="home-panel-head">
       <div>
@@ -110,10 +117,12 @@
     {% endfor %}
     {% endif %}
   </section>
+  {% endif %}
 
   <div class="home-side">
+    {% if quick_actions %}
     <section class="card home-panel" aria-labelledby="home-quick-title">
-      <h2 class="home-panel-title" id="home-quick-title">Быстрые действия</h2>
+      <h2 class="home-panel-title" id="home-quick-title">{{ quick_title }}</h2>
       <div class="home-quick">
         {% for action in quick_actions %}
         <a href="{{ action.href }}"{% if action.external %} target="_blank" rel="noopener noreferrer"{% endif %}>
@@ -125,6 +134,7 @@
         {% endfor %}
       </div>
     </section>
+    {% endif %}
 
     {% if handover_numbers %}
     <section class="card home-panel home-handover" aria-labelledby="home-handover-title">

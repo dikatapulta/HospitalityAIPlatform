@@ -33,6 +33,9 @@
   var queueUrl = root.dataset.queueUrl;
   var turnoversUrl = root.dataset.turnoversUrl;
   var baseTitle = document.title;
+  /* Звать не о чем: ни очереди, ни доски в наборе разделов отеля (spec 0087) —
+   * плашек о звуке и уведомлениях нет, опрос держит плашки сессии и связи. */
+  var silent = "silent" in root.dataset;
 
   var banners = {};
   root.querySelectorAll("[data-signal-banner]").forEach(function (element) {
@@ -113,7 +116,7 @@
    * там плашки быть не должно (§3.4). Без Web Audio плашка бессмысленна —
    * нажатие ничего не включит. */
   function updateSoundBanner() {
-    banners["sound-off"].hidden = audio === null || soundOn();
+    banners["sound-off"].hidden = silent || audio === null || soundOn();
   }
 
   function unlockAudio() {
@@ -148,8 +151,8 @@
 
   function updateNotifyControls() {
     var permission = notificationsSupported ? Notification.permission : "unsupported";
-    notifyBlock.hidden = permission !== "default";
-    notifyDenied.hidden = permission !== "denied";
+    notifyBlock.hidden = silent || permission !== "default";
+    notifyDenied.hidden = silent || permission !== "denied";
   }
   updateNotifyControls();
   notifyButton.addEventListener("click", function () {

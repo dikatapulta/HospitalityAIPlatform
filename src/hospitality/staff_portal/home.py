@@ -19,7 +19,8 @@
 Видимость — та же мини-матрица docs/RBAC.md, что у бокового меню: карточки и
 быстрые действия берутся из `shell.nav_items` (P-12). Карточка числа есть только
 у того, кому открыт её раздел: горничной незачем считать заселения, и её
-страница не читает Stay вовсе.
+страница не читает Stay вовсе. Очередь вне набора отеля (spec 0087) — главная без
+заявок: карточки открытых разделов и их список (`_without_queue`), заявки не читаются.
 
 Отель без конфига (онбординг не завершён) открывает главную без ошибки:
 часы и день — по UTC (канон `checkin.hotel_zone`), но приветствие без времени
@@ -148,6 +149,9 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
     local_now = now.astimezone(config.tzinfo) if config is not None else now.astimezone(UTC)
     nav = {item["key"]: item for item in shell.nav_items(staff, config)}
 
+    if "requests" not in nav:
+        return await _without_queue(staff, config, local_now, nav)
+
     # Категории нужны раньше заявок, только если очередь режется по службам.
     categories = None if staff.sees_all_services else await requests_api.list_categories()
     allowed = None if categories is None else scope.allowed_category_ids(staff, categories)
@@ -185,10 +189,7 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
     )
     kpis = [_late_kpi(len(overdue_ids), oldest_late, now)] if tracked else []
     kpis.append(_open_kpi(len(requests), new_count))
-    if "checkin" in nav:
-        kpis.append(await _today_kpi(nav["checkin"]["href"], local_now))
-    if "turnovers" in nav:
-        kpis.append(await _turnovers_kpi(nav["turnovers"]["href"], config))
+    kpis += await _section_kpis(nav, config, local_now)
 
     queue_href = nav["requests"]["href"]
     tabs, rows = _attention(
@@ -201,14 +202,8 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
         now=now,
         tenant_slug=staff.tenant_slug,
     )
-    return {
-        "tenant_name": staff.tenant_name,
-        "greeting": greeting(local_now.hour if config is not None else None),
-        "first_name": first_name(staff.display_name),
-        "date_label": date_label(local_now.date()) if config is not None else None,
+    return _hero(staff, config, local_now, nav) | {
         "summary": None if no_services else _summary(tracked, len(overdue_ids), len(requests)),
-        "escalation_notice": _escalation_notice(staff, config),
-        "handover_href": nav["handover"]["href"] if "handover" in nav else None,
         "new_request_href": f"{queue_href}/new",
         "kpis": kpis,
         "tabs": tabs,
@@ -216,6 +211,7 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
         "rows": rows,
         "no_services_text": scope.NO_SERVICES_TEXT if no_services else None,
         "queue_href": queue_href,
+        "quick_title": "Быстрые действия",
         "claim_endpoint": f"/staff/{staff.tenant_slug}/api/requests",
         "quick_actions": [
             {"title": "Новая заявка", "href": f"{queue_href}/new", "icon": "plus", "accent": True},
@@ -230,6 +226,54 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
             if "handover" in nav
             else None
         ),
+    }
+
+
+def _hero(
+    staff: StaffContext,
+    config: TenantConfig | None,
+    local_now: datetime,
+    nav: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Шапка главной — одна с очередью в наборе отеля и без неё."""
+    return {
+        "tenant_name": staff.tenant_name,
+        "greeting": greeting(local_now.hour if config is not None else None),
+        "first_name": first_name(staff.display_name),
+        "date_label": date_label(local_now.date()) if config is not None else None,
+        "escalation_notice": _escalation_notice(staff, config),
+        "handover_href": nav["handover"]["href"] if "handover" in nav else None,
+    }
+
+
+async def _section_kpis(
+    nav: dict[str, dict[str, Any]], config: TenantConfig | None, local_now: datetime
+) -> list[dict[str, Any]]:
+    """Карточки разделов кроме очереди — только открытых сотруднику."""
+    kpis = []
+    if "checkin" in nav:
+        kpis.append(await _today_kpi(nav["checkin"]["href"], local_now))
+    if "turnovers" in nav:
+        kpis.append(await _turnovers_kpi(nav["turnovers"]["href"], config))
+    return kpis
+
+
+async def _without_queue(
+    staff: StaffContext,
+    config: TenantConfig | None,
+    local_now: datetime,
+    nav: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Главная отеля без очереди в наборе (spec 0087 §4): карточки открытых разделов и
+    список «Разделы» вместо быстрых действий — иначе страница была бы из одного приветствия."""
+    return _hero(staff, config, local_now, nav) | {
+        "summary": None,
+        "new_request_href": None,
+        "queue_href": None,
+        "kpis": await _section_kpis(nav, config, local_now),
+        "quick_title": "Разделы",
+        "quick_actions": [item for key, item in nav.items() if key != "home"],
+        "handover_numbers": None,
     }
 
 
