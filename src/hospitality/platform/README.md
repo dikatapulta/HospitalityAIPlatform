@@ -611,7 +611,7 @@
   ВНЕ RLS (ADR-008 §6; whitelist-исключения P-4 — docstring миграции):
   `users` (личность, без tenant_id), `user_identities` (способы входа;
   `secret_hash` — argon2id), `tenant_memberships` (уровень и службы живут здесь,
-  `service_keys VARCHAR(63)[]` — миграция `0033`; хранитель архива записок — `memo_archive_keeper`, миграция `0086`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
+  `service_keys VARCHAR(63)[]` — миграция `0033`; хранитель архива записок — `memo_archive_keeper`, миграция `0088`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
   TTL; `remembered` — «Запомнить меня», миграция `0066`, умолчание `false`), `staff_invites` (одноразовые приглашения, в БД SHA-256 токена; логин
   сотрудника — колонка `login`, миграция `0028`; службы — `service_keys`,
   миграция `0033`; отзыв — `revoked_at`, миграция `0072`). У `kind=password`

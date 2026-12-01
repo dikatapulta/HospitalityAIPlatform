@@ -1,6 +1,6 @@
 """архив служебных записок: отметка хранителя и журнал выгрузок
 
-Revision ID: 0086
+Revision ID: 0088
 Revises: 0085
 Create Date: 2026-12-01
 
@@ -22,7 +22,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0086"
+revision = "0088"
 down_revision = "0085"
 branch_labels = None
 depends_on = None
