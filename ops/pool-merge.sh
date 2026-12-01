@@ -2,9 +2,10 @@
 # Конвейер слияния пула окон (решение основателя 28.10): очередь и воркер без модели;
 # без воркера тот же разбор одного PR делает merge-one в окне, под замком слияния.
 # Подключается из ops/pool.sh — замки и владелец там; постановка в очередь (enqueue) —
-# ops/pool-verdict.sh, надзор за воркером и строки make pool — ops/pool-supervise.sh. Когда
-# скрипт вправе повторить approve — правило 9 PROJECT_EXECUTION_PLAN («Merge»); шаги окон —
-# docs/QUEUE.md, «Пул окон». Тесты — tests/test_pool_merge.py и tests/test_pool_merge_guard.py.
+# ops/pool-verdict.sh, итог `check` и отменённые прогоны — ops/pool-merge-check.sh, надзор
+# за воркером и строки make pool — ops/pool-supervise.sh. Когда скрипт вправе повторить
+# approve — правило 9 PROJECT_EXECUTION_PLAN («Merge»); шаги окон — docs/QUEUE.md, «Пул окон».
+# Тесты — tests/test_pool_merge.py и tests/test_pool_merge_guard.py.
 #
 # Запись очереди — файл merge-queue/<ГГГГММДДччммсс>-<PR> со строкой «PR одобренная»:
 # commit, на который ревьюер поставил approve. Влитый main меняет голову, но не
@@ -27,8 +28,6 @@ MERGE_ENTER_TIMEOUT_SEC="${POOL_MERGE_ENTER_TIMEOUT_SEC:-7200}"
 MERGE_ENTER_INTERVAL_SEC="${POOL_MERGE_ENTER_INTERVAL_SEC:-10}"
 WORKER_INTERVAL_SEC="${POOL_WORKER_INTERVAL_SEC:-30}"
 WORKER_IDLE_MAX_SEC="${POOL_WORKER_IDLE_MAX_SEC:-}" # пусто — воркер ждёт очередь бессрочно
-CHECK_INTERVAL_SEC="${POOL_CHECK_INTERVAL_SEC:-30}"
-CHECK_MAX_SEC="${POOL_CHECK_MAX_SEC:-2400}"
 MERGE_ATTEMPTS="${POOL_MERGE_ATTEMPTS:-5}"
 REVIEWER_GH_CONFIG="${POOL_REVIEWER_GH_CONFIG:-$HOME/.config/gh-reviewer}"
 REPO=""
@@ -111,14 +110,6 @@ pr_state() {
         | "\(.state) \(.isDraft) \(.reviewDecision | v) \($r | last | .state | v) \([$r[] | select(.state == "APPROVED")] | last | .commit.oid | v) \(.headRefOid)"'
 }
 
-# «голова статус»: статус required check `check` на голове PR — pending, success или
-# заключение GitHub в нижнем регистре (failure, cancelled, timed_out…).
-pr_check() {
-    gh pr view "$1" --json headRefOid,statusCheckRollup --jq '"\(.headRefOid) " + (
-        [.statusCheckRollup[] | select(.name == "check")] | last
-        | if . == null or .status != "COMPLETED" then "pending" else (.conclusion | ascii_downcase) end)'
-}
-
 pr_comment() { gh pr comment "$1" --body "$2" >/dev/null 2>&1 || log "$1" "комментарий в PR не ушёл"; }
 
 # Review аккаунтом ревьюера на конкретную голову: сдвинулась голова — review относится
@@ -126,20 +117,6 @@ pr_comment() { gh pr comment "$1" --body "$2" >/dev/null 2>&1 || log "$1" "ко�
 reviewer_review() { # PR голова APPROVE|REQUEST_CHANGES текст
     GH_CONFIG_DIR="$REVIEWER_GH_CONFIG" gh api -X POST "repos/${REPO}/pulls/$1/reviews" \
         -f event="$3" -f commit_id="$2" -f body="$4" >/dev/null
-}
-
-wait_check() { # PR голова → success | moved | timeout | заключение check
-    local waited=0 out step
-    step="$(step_of "$CHECK_INTERVAL_SEC")"
-    while :; do
-        if out="$(pr_check "$1" 2>/dev/null)"; then
-            if [ "${out%% *}" != "$2" ]; then echo moved; return 0; fi
-            if [ "${out#* }" != pending ]; then echo "${out#* }"; return 0; fi
-        fi
-        if [ "$waited" -ge "$CHECK_MAX_SEC" ]; then echo timeout; return 0; fi
-        sleep "$CHECK_INTERVAL_SEC"
-        waited=$((waited + step))
-    done
 }
 
 wait_moved() { # update-branch GitHub выполняет не сразу: ждать новой головы PR $1
@@ -245,6 +222,7 @@ merge_entry() {
         case "$st" in
         success) ;;
         moved) continue ;;
+        cancelled) rerun_cancelled "$pr" "$checked" || sleep "$WORKER_INTERVAL_SEC"; continue ;;
         timeout)
             stop_pr "$file" "$pr" "check не дождался" "required check \`check\` не закончился за $((CHECK_MAX_SEC / 60)) мин на ${checked:0:8}. Посмотри Actions; зелёный — снова ${AGAIN} ${pr}."
             return 0
@@ -269,7 +247,8 @@ merge_entry() {
             return 0
         fi
         log "$pr" "merge не прошёл: ${err}"
-        sleep "$WORKER_INTERVAL_SEC"
+        # Зелёную голову держит `check` более нового, отменённого прогона — перезапустить его.
+        rerun_cancelled "$pr" "$checked" || sleep "$WORKER_INTERVAL_SEC"
     done
 }
 
