@@ -10,9 +10,16 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
+from datetime import date
 from typing import Final
 
-from hospitality.modules.memos.models import Memo, MemoDemand, MemoSignature, MemoSignatureSample
+from hospitality.modules.memos.models import (
+    Memo,
+    MemoArchiveExport,
+    MemoDemand,
+    MemoSignature,
+    MemoSignatureSample,
+)
 from hospitality.modules.memos.schemas import SignatureStrokes
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
 from hospitality.platform.staff_confirm import (
@@ -27,6 +34,7 @@ ACTION_SIGN: Final = "memo_sign"
 ACTION_REMARK: Final = "memo_remark"
 ACTION_DECIDE: Final = "memo_decide"
 ACTION_RECEIVE: Final = "memo_demand_receive"  # «Получил(а)» требование объяснения (§6.2)
+ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца (spec 0088 §3)
 
 
 def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
@@ -104,6 +112,27 @@ def demand_subject(demand: MemoDemand) -> ConfirmationSubject:
             str(demand.file_id),
             demand.created_at.isoformat(),
         ),
+    )
+
+
+def archive_subject(tenant_id: uuid.UUID, month: date) -> ConfirmationSubject:
+    """Что подтверждает скачивание архива (spec 0088 §3): отель и месяц. Своей записи
+    у архива нет — её место занимает отель."""
+    return ConfirmationSubject(
+        tenant_id=tenant_id,
+        record_id=tenant_id,
+        action=ACTION_ARCHIVE,
+        content_sha256=content_sha256(month.isoformat()),
+    )
+
+
+def seal_export_proof(row: MemoArchiveExport, proof: ConfirmationProof) -> bytes:
+    return _seal(
+        row.tenant_id,
+        MemoArchiveExport.__tablename__,
+        row.id,
+        "proof_ciphertext",
+        proof.model_dump_json(),
     )
 
 

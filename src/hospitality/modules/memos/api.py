@@ -1,5 +1,5 @@
-"""Публичный интерфейс модуля memos (spec 0077 §6, §8, FOUNDATION §5.2, R-5) — копия канона
-`modules/requests/api.py`.
+"""Публичный интерфейс модуля memos (spec 0077 §6, §8, spec 0088, FOUNDATION §5.2, R-5) —
+копия канона `modules/requests/api.py`.
 
 Единственная точка входа в модуль снаружи: кабинет (`staff_portal`, PR 4 и 5б серии
 #936) и ретеншн (`channels/common/retention.py`) импортируют ТОЛЬКО отсюда — остальные файлы
@@ -13,6 +13,13 @@ from hospitality.modules.memos.access import (
     ERR_MEMO_NO_SIGNATURE_SAMPLE,
     ERR_MEMO_NOT_FOUND,
     ERR_MEMO_WRONG_STATE,
+)
+from hospitality.modules.memos.archive import (
+    ArchiveBuilder,
+    begin_archive,
+    complete_archive,
+    is_archive_keeper,
+    list_archive_months,
 )
 from hospitality.modules.memos.deadline import explanation_due
 from hospitality.modules.memos.demands import (
@@ -43,6 +50,11 @@ from hospitality.modules.memos.schemas import (
     MAX_SIGNERS,
     REMARK_MAX_CHARS,
     TITLE_MAX_CHARS,
+    ArchivedMemo,
+    ArchiveExportDetail,
+    ArchiveExportRead,
+    ArchiveFile,
+    ArchiveMonth,
     DecisionIntent,
     DemandCard,
     DemandExplanation,
@@ -57,6 +69,7 @@ from hospitality.modules.memos.schemas import (
     MemoIntent,
     MemoParticipants,
     MemoSummary,
+    MonthArchive,
     PasskeyAnswer,
     PasswordAnswer,
     RemarkIntent,
@@ -65,6 +78,7 @@ from hospitality.modules.memos.schemas import (
     SignatureSampleRead,
     SignatureStrokes,
     SignIntent,
+    UnfinishedMemo,
     ViewRead,
 )
 from hospitality.modules.memos.service import (
@@ -91,6 +105,12 @@ __all__ = [
     "MAX_SIGNERS",
     "REMARK_MAX_CHARS",
     "TITLE_MAX_CHARS",
+    "ArchiveBuilder",
+    "ArchiveExportDetail",
+    "ArchiveExportRead",
+    "ArchiveFile",
+    "ArchiveMonth",
+    "ArchivedMemo",
     "DecisionIntent",
     "DemandCard",
     "DemandExplanation",
@@ -107,6 +127,7 @@ __all__ = [
     "MemoParticipants",
     "MemoStatus",
     "MemoSummary",
+    "MonthArchive",
     "PasskeyAnswer",
     "PasswordAnswer",
     "RemarkIntent",
@@ -117,11 +138,14 @@ __all__ = [
     "SignatureRole",
     "SignatureSampleRead",
     "SignatureStrokes",
+    "UnfinishedMemo",
     "ViewRead",
     "begin_action",
+    "begin_archive",
     "begin_receipt",
     "cancel_demand",
     "complete_action",
+    "complete_archive",
     "confirm_receipt",
     "create_based_on",
     "create_demand",
@@ -133,6 +157,8 @@ __all__ = [
     "explanation_due",
     "get_demand",
     "get_memo",
+    "is_archive_keeper",
+    "list_archive_months",
     "list_demands",
     "list_memos",
     "memo_participants",
