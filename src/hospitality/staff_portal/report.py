@@ -26,6 +26,7 @@ from hospitality.channels.common.unanswered_questions import (
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.modules.requests import api as requests_api
+from hospitality.platform.cabinet_sections import CabinetSection, is_open
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.config import get_settings
@@ -96,7 +97,12 @@ async def build_report_context(staff: StaffContext, params: Mapping[str, str]) -
         "exam": await _exam(staff, config, day=month_day_ru(now.astimezone(zone).date())),
         "ideas": await _ideas(config, current, previous, now),
         "unanswered": await _unanswered(current, previous, now) if recording_enabled() else None,
-        "knowledge_path": f"/staff/{staff.tenant_slug}/knowledge",
+        # Вне набора отеля (spec 0087) — без ссылки.
+        "knowledge_path": (
+            f"/staff/{staff.tenant_slug}/knowledge"
+            if is_open(config, CabinetSection.KNOWLEDGE)
+            else None
+        ),
     }
 
 

@@ -37,11 +37,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hospitality.channels.common.consent import CONSENT_VERSION, consent_text
 from hospitality.platform import staff_auth, staff_invites
+from hospitality.platform.cabinet_sections import CabinetSection, is_open
 from hospitality.platform.legal import privacy_policy_url
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import browser, team
+from hospitality.staff_portal.queue import hotel_config
 from hospitality.staff_portal.rendering import render_page
 
 logger = get_logger(module=__name__)
@@ -181,17 +183,18 @@ async def invite_submit(
     previous_token = request.cookies.get(staff_auth.STAFF_SESSION_COOKIE)
     if previous_token:
         await staff_auth.logout(previous_token)
-    response: Response = RedirectResponse(_landing_path(grant, accepted), status_code=303)
+    response: Response = RedirectResponse(await _landing_path(grant, accepted), status_code=303)
     browser.set_session_cookie(response, grant.session_token)
     browser.set_device_cookie(response, grant.device_token)
     browser.set_hotel_cookie(response, invitation.tenant_slug)
     return response
 
 
-def _landing_path(
+async def _landing_path(
     grant: staff_auth.StaffSessionGrant, accepted: staff_invites.InviteAcceptResult
 ) -> str:
-    """Куда отправить принявшего: очередь отеля из инвайта.
+    """Куда отправить принявшего: очередь отеля из инвайта, а вне набора разделов отеля
+    (spec 0087) — главная.
 
     Slug берётся из членств свежего логина (в них он уже есть) — второго
     запроса к платформе не нужно. Членство принятого тенанта только что создал
@@ -200,5 +203,7 @@ def _landing_path(
     """
     for membership in grant.memberships:
         if membership.tenant_id == accepted.tenant_id:
-            return f"/staff/{membership.tenant_slug}/requests"
+            home = f"/staff/{membership.tenant_slug}"
+            config = await hotel_config(accepted.tenant_id)
+            return f"{home}/requests" if is_open(config, CabinetSection.REQUESTS) else home
     return "/staff/"
