@@ -50,6 +50,7 @@
 | `staff_password_reset.py` | Анонимная дверь ссылки нового пароля (spec 0044 §4): показ (`describe_password_reset`) и принятие (`accept_password_reset`, в сессии отеля) — новый хэш той же идентичности, сессии и ключи подписи сотрудника погашены, подписки пуша в отеле удалены (#1136); `password_set_by_link_at` — когда нынешний пароль задан по ссылке (для подписи паролем, #944) | #377, #944 |
 | `totp.py` | Коды из приложения (TOTP, RFC 6238) на stdlib: секрет, код шага, проверка с окном ±1 шаг и отсечкой повтора, адрес `otpauth://` для QR (spec 0044 §9) | #377 |
 | `staff_manager_grants.py` | След нового менеджера отеля: приглашение уровня «Менеджер» (по одному, списком, «Новая ссылка») и подъём уровня до него — строка журнала изменений от `StaffActor` и `SuperadminActed` основателю в транзакции действия (`record_manager_grant`); пароль того, кто действует, до выпуска (`require_grant_password`) | #970 |
+| `staff_memo_archive.py` | Хранитель архива служебных записок ([spec 0088](../../../docs/specs/0088-memo-archive.md) §3): отметка на членстве, ставит и снимает только суперадмин (`set_memo_archive_keeper`), не больше двух действующих на отель (`ERR-AUTH-021`); строка журнала изменений и `SuperadminActed` в транзакции действия; проверка права по базе (`is_memo_archive_keeper`) | #1214 |
 | `superadmin_alerts.py` | Подписчик `SuperadminActed`: текст уведомления основателю (отель, время, роль — без логинов и имён) → алерт-бот `TELEGRAM_ALERT_*` (spec 0044 §6); тем же путём — сброс пароля менеджером (#944) и новый менеджер (#970) | #377 |
 | `staff_actions.py` | Журнал изменений кабинета ([spec 0041](../../../docs/specs/0041-staff-changes-log.md)): `StaffActor` (личность действия), запись строки в сессии действия, чтение дня для страницы, строки заявок для итогов по сотруднику ([spec 0065](../../../docs/specs/0065-staff-stats.md)), удаление по сроку для ретеншна | #370, #704 |
 | `files.py` | Файлы тенанта ([spec 0047](../../../docs/specs/0047-file-storage.md), ADR-022) — единственная дверь модулей к хранилищу: модель `UploadedFile`, `store_upload`, `read_file`, `delete_file`, ретеншн `delete_expired_files`, HTTP-выдача `file_response`; коды `ERR-FILES-001…006` | #491 |
@@ -422,6 +423,13 @@
     actor_user_id)` — отметки согласия на ИИ-разделы полным набором (spec 0082
     §2.2): та же граница отеля и суперадмина, себе — можно; лог
     `staff.member_ai_consents_changed`, данные разделов не трогает.
+    Хранитель архива служебных записок (spec 0088 §3) —
+    `staff_memo_archive.set_memo_archive_keeper(user_id, tenant_id, *, keeper, actor)`:
+    только суперадмин (`ERR-AUTH-003`), не себе (`ERR-AUTH-011`) и не суперадмину
+    (`ERR-AUTH-013`), третьему действующему — `ERR-AUTH-021`; снять можно и с отключённого.
+    `staff_memo_archive.is_memo_archive_keeper(user_id, tenant_id) -> bool` — действующий
+    сотрудник с отметкой; суперадмин — никогда. Строка списка несёт отметку
+    (`TenantMemberView.memo_archive_keeper`).
 - Подпись сотрудника — ключ устройства (passkey) и подтверждение действия
   ([ADR-008](../../../docs/adr/ADR-008-identity-and-access.md) §8,
   [spec 0077](../../../docs/specs/0077-staff-memos.md) §4; потребители — кабинет
@@ -467,7 +475,7 @@
     журнала изменений в сессии ДЕЙСТВИЯ (только `session.add`, своей
     транзакции нет: откат действия откатывает строку). Зовут `requests`,
     `guests`, `documents` (правка реквизитов и «Проверено», spec 0049 Р-10)
-    и `staff_manager_grants` (новый менеджер, #970), только с личностью (`StaffActor`); путь без личности не пишет.
+    `staff_manager_grants` (новый менеджер, #970) и `staff_memo_archive` (хранитель архива), только с личностью (`StaffActor`); путь без личности не пишет.
     Исключение — `record_automatic_action(session, record)` для действий
     системы (`AUTOMATIC_ACTIONS`: автовыезд по сроку, spec 0043 §2.3, и пять
     действий сверки со снимком Opera `stay_pms_*`, spec 0058 §2.5),
@@ -605,7 +613,7 @@
   ВНЕ RLS (ADR-008 §6; whitelist-исключения P-4 — docstring миграции):
   `users` (личность, без tenant_id), `user_identities` (способы входа;
   `secret_hash` — argon2id), `tenant_memberships` (уровень и службы живут здесь,
-  `service_keys VARCHAR(63)[]` — миграция `0033`; должность `job_title` — миграция `0087`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
+  `service_keys VARCHAR(63)[]` — миграция `0033`; должность `job_title` — миграция `0087`; хранитель архива записок — `memo_archive_keeper`, миграция `0088`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
   TTL; `remembered` — «Запомнить меня», миграция `0066`, умолчание `false`), `staff_invites` (одноразовые приглашения, в БД SHA-256 токена; логин
   сотрудника — колонка `login`, миграция `0028`; службы — `service_keys`,
   миграция `0033`; отзыв — `revoked_at`, миграция `0072`). У `kind=password`

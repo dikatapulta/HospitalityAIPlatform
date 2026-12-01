@@ -104,6 +104,17 @@ def test_new_manager_alerts_have_own_texts_and_runbook_section() -> None:
         assert runbook_url(event.kind).endswith("/superadmin.md#новый-менеджер")
 
 
+def test_archive_keeper_alerts_have_own_texts() -> None:
+    """Хранитель архива записок (spec 0088 §3): действие суперадмина — «Не вы?», без имён."""
+    appointed = _event(SuperadminActionKind.MEMO_ARCHIVE_KEEPER_SET, StaffRole.STAFF)
+    removed = _event(SuperadminActionKind.MEMO_ARCHIVE_KEEPER_REMOVED, StaffRole.SENIOR)
+    assert _text(appointed) == (
+        "🗄 [staging] Суперадмин назначил хранителя архива записок — сотрудника с ролью "
+        "«Сотрудник» — «Тестовый отель», 24.10 14:05 по времени отеля.\nНе вы? RB"
+    )
+    assert "снял хранителя архива записок — сотрудника с ролью «Старший службы»" in _text(removed)
+
+
 async def test_handler_sends_text_with_tenant_name(canonical_database: None) -> None:
     async with platform_session_scope() as session:
         tenant = Tenant(slug="hotel-alert", name="Отель Алерт")

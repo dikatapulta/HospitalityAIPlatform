@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 
 from pydantic import (
@@ -232,6 +232,14 @@ class MemoSummary(BaseModel):
     signer_ids: list[uuid.UUID]
 
 
+class ArchiveExportRead(BaseModel):
+    """Выгрузка архива, в которую вошла запись, — участнику (spec 0088 §5)."""
+
+    month: date  # первое число месяца
+    user_id: uuid.UUID
+    exported_at: datetime
+
+
 class MemoCard(MemoSummary):
     """Карточка (§5): текст, лист подписей, решение, просмотры."""
 
@@ -245,11 +253,59 @@ class MemoCard(MemoSummary):
     demand_id: uuid.UUID | None = None
     submitted_at: datetime | None
     decided_at: datetime | None
+    withdrawn_at: datetime | None
     decision_comment: str | None
     signatures: list[SignatureRead]
     views: list[ViewRead]
     # Текст в базе тот же, что был при отправке (хэш на момент отправки сходится).
     content_intact: bool
+    # Кто и когда скачал архив месяца с этой запиской (spec 0088 §5).
+    archive_exports: list[ArchiveExportRead] = []
+
+
+class ArchivedMemo(MemoCard):
+    """Завершённая записка в архиве месяца (spec 0088 §4): карточка без просмотров."""
+
+    completed_at: datetime
+
+
+class UnfinishedMemo(BaseModel):
+    """Отправлена до конца месяца и не завершена на день выгрузки — без текста (§4)."""
+
+    number: str
+    status: MemoStatus
+    sent_at: datetime
+
+
+class MonthArchive(BaseModel):
+    """Архив месяца по поясу отеля (spec 0088 §4); порядок строк — по времени отправки."""
+
+    month: date  # первое число месяца
+    memos: list[ArchivedMemo]
+    unfinished: list[UnfinishedMemo]
+
+
+class ArchiveExportDetail(ArchiveExportRead):
+    """Строка журнала выгрузок — хранителю: число записок и сумма файла (§5)."""
+
+    memo_count: int
+    sha256: str
+
+
+class ArchiveMonth(BaseModel):
+    """Закончившийся месяц во вкладке хранителя (spec 0088 §3): записок нет — ноль."""
+
+    month: date  # первое число месяца
+    memo_count: int
+    exports: list[ArchiveExportDetail]
+
+
+class ArchiveFile(BaseModel):
+    """Собранный файл: отдаётся один раз и на сервере не остаётся (spec 0088 §5)."""
+
+    content: bytes = Field(repr=False)
+    sha256: str
+    memo_count: int
 
 
 class MemoParticipants(BaseModel):

@@ -80,6 +80,8 @@ class TenantMemberView(BaseModel):
     service_keys: list[str] = []
     # Отметки согласия на ИИ-разделы (spec 0082 §2.2) — галочки строки.
     ai_consents: frozenset[AiRecipient] = frozenset()
+    # Хранитель архива служебных записок (spec 0088 §3, `staff_memo_archive`).
+    memo_archive_keeper: bool = False
     membership_status: MembershipStatus
     user_status: UserStatus
     last_active_at: datetime | None
@@ -187,6 +189,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             role_key=membership.role_key,
             service_keys=list(membership.service_keys),
             ai_consents=AiRecipient.known(membership.ai_consents),
+            memo_archive_keeper=membership.memo_archive_keeper,
             membership_status=membership.status,
             user_status=user.status,
             last_active_at=last_active.get(user.id),

@@ -78,6 +78,9 @@ class SuperadminActionKind(enum.StrEnum):
     # него — кем бы ни были сделаны (`staff_manager_grants`), свой текст.
     MANAGER_INVITE_ISSUED = "manager_invite_issued"
     MEMBER_MADE_MANAGER = "member_made_manager"
+    # Хранитель архива служебных записок (spec 0088 §3, `staff_memo_archive`).
+    MEMO_ARCHIVE_KEEPER_SET = "memo_archive_keeper_set"
+    MEMO_ARCHIVE_KEEPER_REMOVED = "memo_archive_keeper_removed"
     CREATED_ON_SERVER = "created_on_server"
     FACTOR_RESET_ON_SERVER = "factor_reset_on_server"
     PASSWORD_SET_ON_SERVER = "password_set_on_server"  # noqa: S105 — имя события, не пароль
