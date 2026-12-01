@@ -15,11 +15,14 @@ from sqlalchemy import select, text, update
 
 from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.models import (
+    MembershipStatus,
     StaffAction,
     StaffActionLog,
     StaffRole,
     Tenant,
     TenantMembership,
+    User,
+    UserStatus,
 )
 from hospitality.platform.staff_actions import StaffActor
 from hospitality.platform.staff_auth import ERR_AUTH_FORBIDDEN, ERR_AUTH_USER_NOT_FOUND
@@ -186,6 +189,23 @@ async def test_erased_keeper_loses_the_right(team: Team) -> None:
     await _set(team, team.staff)
     await erase_member(team.staff, team.tenant_id, actor_user_id=team.superadmin.user_id)
     assert not await is_memo_archive_keeper(team.staff, team.tenant_id)
+
+
+async def test_revoked_membership_or_disabled_account_alone_loses_the_right(team: Team) -> None:
+    """Вывели из отеля при живой учётке или погасили учётку при живом членстве."""
+    await _set(team, team.staff)
+    await _set(team, team.senior)
+    async with platform_session_scope() as session:
+        await session.execute(
+            update(TenantMembership)
+            .where(TenantMembership.user_id == team.staff)
+            .values(status=MembershipStatus.REVOKED)
+        )
+        await session.execute(
+            update(User).where(User.id == team.senior).values(status=UserStatus.DEACTIVATED)
+        )
+    assert not await is_memo_archive_keeper(team.staff, team.tenant_id)
+    assert not await is_memo_archive_keeper(team.senior, team.tenant_id)
 
 
 async def test_superadmin_row_with_the_mark_is_not_a_keeper(team: Team) -> None:
