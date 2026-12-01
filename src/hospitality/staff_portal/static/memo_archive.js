@@ -25,6 +25,8 @@
         window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
         row.querySelector("[data-archive-sum]").textContent = file.sha256;
         done.hidden = false;
+        var notYet = row.querySelector("[data-archive-not-yet]");
+        if (notYet) notYet.hidden = true;
       } finally {
         button.disabled = false;
       }

@@ -1,8 +1,8 @@
 {# «Архив» хранителя (spec 0088 §3): закончившиеся месяцы и «Скачать архив». Контекст —
    memos_archive.page_context. Контракт селекторов static/memo_archive.js: [data-archive-month]
-   (data-month) — строка месяца, [data-archive-download] — кнопка, [data-archive-done] и
-   [data-archive-sum] — текст и сумма после скачивания. Файл отдаётся через окно
-   подтверждения (_memo_confirm.html). #}
+   (data-month) — строка месяца, [data-archive-download] — кнопка, [data-archive-not-yet] —
+   «Ещё не скачан», [data-archive-done] и [data-archive-sum] — текст и сумма после
+   скачивания. Файл отдаётся через окно подтверждения (_memo_confirm.html). #}
 {% extends "layout.html" %}
 {% block title %}Архив записок — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -28,7 +28,7 @@
     {% for export in month.exports %}
     <p class="hint">{{ export.line }}<br><span class="memo-archive-sum">{{ export.sum }}</span></p>
     {% else %}
-    <p class="hint">{{ not_yet }}</p>
+    <p class="hint" data-archive-not-yet>{{ not_yet }}</p>
     {% endfor %}
   </section>
   {% else %}
