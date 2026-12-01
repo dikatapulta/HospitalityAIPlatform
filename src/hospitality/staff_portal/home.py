@@ -16,6 +16,10 @@
 по определению: карточки «Просрочено» и вкладки «Просроченные» у него нет —
 ноль читался бы как «сроки соблюдены».
 
+Невзятая срочная — раньше всего (#1223): срок о ней не знает, а ЧП ждать срока не
+может. Она меняет строку-итог на красную, открывает вкладку «Новые» (в ней все
+невзятые, просроченные тоже) и стоит первой строкой; взятая — обычная строка.
+
 Видимость — та же мини-матрица docs/RBAC.md, что у бокового меню: карточки и
 быстрые действия берутся из `shell.nav_items` (P-12). Карточка числа есть только
 у того, кому открыт её раздел: горничной незачем считать заселения, и её
@@ -52,7 +56,7 @@ from hospitality.staff_portal import (
 # Потолок среза открытых заявок — тот же, что у ленты очереди: число на карточке
 # обязано совпадать с тем, что сотрудник увидит, открыв очередь.
 _OPEN_REQUESTS_LIMIT: Final = 200
-# Строк во вкладке «Требует внимания» — дольше всех ждущие, не вся очередь:
+# Строк во вкладке «Требует внимания» — срочные и дольше всех ждущие, не вся очередь:
 # остальное — ссылкой «Ещё N — в очереди».
 ATTENTION_ROWS: Final = 8
 
@@ -187,7 +191,8 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
     oldest_late = min(
         (r for r in requests if r.id in overdue_ids), key=lambda r: r.created_at, default=None
     )
-    kpis = [_late_kpi(len(overdue_ids), oldest_late, now)] if tracked else []
+    urgent = [r for r in requests if _is_urgent_unclaimed(r)]
+    kpis = [_late_kpi(len(overdue_ids), oldest_late, now, len(urgent))] if tracked else []
     kpis.append(_open_kpi(len(requests), new_count))
     kpis += await _section_kpis(nav, config, local_now)
 
@@ -202,12 +207,20 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
         now=now,
         tenant_slug=staff.tenant_slug,
     )
+    summary = (
+        _urgent_summary(urgent, now)
+        if urgent
+        else _summary(tracked, len(overdue_ids), len(requests))
+    )
     return _hero(staff, config, local_now, nav) | {
-        "summary": None if no_services else _summary(tracked, len(overdue_ids), len(requests)),
+        "summary": None if no_services else summary,
         "new_request_href": f"{queue_href}/new",
         "kpis": kpis,
         "tabs": tabs,
-        "active_tab": next((tab["key"] for tab in tabs if tab["count"]), "all"),
+        "active_tab": (
+            "new" if urgent else next((tab["key"] for tab in tabs if tab["count"]), "all")
+        ),
+        "has_urgent": bool(urgent),
         "rows": rows,
         "no_services_text": scope.NO_SERVICES_TEXT if no_services else None,
         "queue_href": queue_href,
@@ -291,26 +304,54 @@ def _escalation_notice(staff: StaffContext, config: TenantConfig | None) -> dict
     return {"title": ESCALATION_NOTICE_TITLE, "text": ESCALATION_NOTICE_TEXT}
 
 
+def _is_urgent_unclaimed(request: requests_api.ServiceRequestRead) -> bool:
+    return request.is_urgent and request.status is requests_api.RequestStatus.NEW
+
+
+def _urgent_summary(urgent: list[requests_api.ServiceRequestRead], now: datetime) -> dict[str, str]:
+    """Строка-итог, пока есть невзятые срочные (#1223): сколько их, где и сколько ждёт старшая."""
+    oldest = min(urgent, key=lambda r: r.created_at)
+    where = f"комната {oldest.room_number}" if oldest.room_number else "комната не указана"
+    fresh = now - oldest.created_at < timedelta(minutes=1)
+    wait = "меньше минуты" if fresh else queue.age_label(oldest.created_at, now)
+    if len(urgent) == 1:
+        text = f"Срочная заявка ждёт: {where}, {wait}."
+    else:
+        word = plural(
+            len(urgent), "срочная заявка ждёт", "срочные заявки ждут", "срочных заявок ждут"
+        )
+        text = f"{len(urgent)} {word}. Дольше всех — {where}, {wait}."
+    return {"tone": "urgent", "icon": "warn", "text": text}
+
+
 def _summary(tracked: bool, late_count: int, open_count: int) -> dict[str, str]:
-    """Строка-итог под приветствием: начать с просроченных или «всё в срок»."""
+    """Строка-итог без невзятых срочных: начать с просроченных или «просроченных нет»."""
     if tracked and late_count:
         word = plural(
             late_count, "просроченная заявка", "просроченные заявки", "просроченных заявок"
         )
-        return {"tone": "warn", "icon": "warn", "text": f"{late_count} {word}. Начните с них."}
+        whom = "неё" if late_count == 1 else "них"
+        return {"tone": "warn", "icon": "warn", "text": f"{late_count} {word}. Начните с {whom}."}
     if not open_count:
         return {"tone": "ok", "icon": "check", "text": "Открытых заявок нет — очередь пуста."}
     if tracked:
-        return {"tone": "ok", "icon": "check", "text": "Просроченных заявок нет. Хорошая смена."}
+        return {"tone": "ok", "icon": "check", "text": "Просроченных заявок нет."}
     word = plural(open_count, "открытая заявка", "открытые заявки", "открытых заявок")
     return {"tone": "muted", "icon": "inbox", "text": f"{open_count} {word}."}
 
 
 def _late_kpi(
-    count: int, oldest: requests_api.ServiceRequestRead | None, now: datetime
+    count: int,
+    oldest: requests_api.ServiceRequestRead | None,
+    now: datetime,
+    urgent_count: int,
 ) -> dict[str, Any]:
-    """«Просрочено»: невзятые сверх срока; подпись — кто ждёт дольше всех."""
-    if oldest is None:
+    """«Просрочено»: невзятые сверх срока; подпись — кто ждёт дольше всех.
+
+    «Укладываются в срок» — только без невзятых срочных (#1223)."""
+    if oldest is None and urgent_count:
+        foot = f"Срочных не взято: {urgent_count}"
+    elif oldest is None:
         foot = "Все заявки укладываются в срок"
     else:
         who = f"№{oldest.room_number}" if oldest.room_number else "заявка"
@@ -416,9 +457,10 @@ def _attention(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """«Требует внимания»: вкладки со счётчиками и строки дольше всех ждущих.
 
-    Одна лента, старшие сверху; у строки — вкладки, в которых она видна (в
-    каждой — не больше `ATTENTION_ROWS` первых). Переключает вкладки
-    `home.js` без запроса к серверу; без JS видна вкладка по умолчанию.
+    Одна лента: невзятые срочные (#1223), затем старшие сверху; у строки —
+    вкладки, в которых она видна (в каждой — не больше `ATTENTION_ROWS` первых).
+    Переключает вкладки `home.js` без запроса к серверу; без JS видна вкладка
+    по умолчанию.
     """
     new = requests_api.RequestStatus.NEW
     members: dict[str, list[requests_api.ServiceRequestRead]] = {
@@ -441,8 +483,8 @@ def _attention(
     ]
     shown: dict[Any, list[str]] = {}
     for tab in tabs:
-        oldest = sorted(members[tab["key"]], key=lambda r: r.created_at)[:ATTENTION_ROWS]
-        for request in oldest:
+        first = sorted(members[tab["key"]], key=_attention_order)[:ATTENTION_ROWS]
+        for request in first:
             shown.setdefault(request.id, []).append(tab["key"])
     rows = [
         _row(
@@ -454,10 +496,14 @@ def _attention(
             now,
             tenant_slug,
         )
-        for request in sorted(requests, key=lambda r: r.created_at)
+        for request in sorted(requests, key=_attention_order)
         if request.id in shown
     ]
     return tabs, rows
+
+
+def _attention_order(request: requests_api.ServiceRequestRead) -> tuple[bool, datetime]:
+    return not _is_urgent_unclaimed(request), request.created_at
 
 
 def _row(
