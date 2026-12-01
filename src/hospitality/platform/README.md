@@ -45,6 +45,7 @@
 | `staff_logins.py` | Входы персонала отеля в кабинет за окно (`count_staff_logins` → `StaffLogins(logins, people)`): новые сессии по членству, без суперадмина — число «пульса пользы» копии сводки основателю ([spec 0035](../../../docs/specs/0035-pilot-measurability.md) §8.1) | #1050 |
 | `staff_team.py` | Состав команды тенанта (spec 0033 §7): список членств с логином, службами и активностью, смена уровня и служб, отметки согласия на ИИ-разделы (`set_member_ai_consents`, spec 0082), отключение сотрудника, «Сбросить подпись» (`reset_member_passkeys`, spec 0077 §4); службы, у которых есть активный сотрудник (`staffed_service_keys` — лестница spec 0045 §4), и активные сотрудники одной службы (`active_service_member_ids` — этажи spec 0053); выделено из `staff_auth.py` (R-3) | #48 PR F, #368, #472 |
 | `staff_services.py` | Службы сотрудника ([spec 0045](../../../docs/specs/0045-services-and-levels.md) §2, §3, §6): ключи служб ресепшена, уборки (spec 0046 §3) и бухгалтерии (spec 0049 Р-1), `has_reception`, `has_housekeeping`, `sees_all_services` (ресепшен и менеджер — заявки всех служб), приведение списка служб к записи по категориям отеля (`normalize_service_keys`, `ERR-AUTH-015`) | #472, #476 |
+| `staff_job_titles.py` | Должность сотрудника для печатного листа записки ([spec 0077](../../../docs/specs/0077-staff-memos.md) §5.1): `set_member_job_title` — членство этого отеля, и себе; суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`. Прав не даёт; читается `list_tenant_members` (`TenantMemberView.job_title`), стирает «Стереть учётку» | #1225 |
 | `staff_superadmin.py` | Суперадмин ([spec 0044](../../../docs/specs/0044-superadmin.md)): вход с кодом из приложения (`superadmin_login`), зависимость `require_superadmin`, ссылка нового пароля (`issue_password_reset` — суперадмином и менеджером отеля сотруднику и старшему, #944), стирание учётки (`erase_member`); каждое действие — событие `SuperadminActed` в той же транзакции | #377, #944 |
 | `staff_password_reset.py` | Анонимная дверь ссылки нового пароля (spec 0044 §4): показ (`describe_password_reset`) и принятие (`accept_password_reset`, в сессии отеля) — новый хэш той же идентичности, сессии и ключи подписи сотрудника погашены, подписки пуша в отеле удалены (#1136); `password_set_by_link_at` — когда нынешний пароль задан по ссылке (для подписи паролем, #944) | #377, #944 |
 | `totp.py` | Коды из приложения (TOTP, RFC 6238) на stdlib: секрет, код шага, проверка с окном ±1 шаг и отсечкой повтора, адрес `otpauth://` для QR (spec 0044 §9) | #377 |
@@ -91,7 +92,8 @@
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,
   срок хранения `memo_retention_days` и праздники `holidays` (spec 0077 §6–§8; так же — все
-  четыре, `memo_config.py`), вид гостевого чата `guest_chat_look`
+  четыре, `memo_config.py`), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
+  менеджер в кабинете, онбординг переносит), вид гостевого чата `guest_chat_look`
   (spec 0066 §3; правит менеджер в кабинете, онбординг переносит прежнее значение),
   набор разделов кабинета `cabinet_sections` (spec 0087; `null` — все; задаёт
   `python -m hospitality.tools.cabinet_sections`, онбординг переносит прежнее значение).
@@ -504,7 +506,7 @@
     (spec 0052).
   - `files.delete_expired_files(purpose, *, created_before) -> int` — ретеншн.
   - `FilePurpose` (`menu_photo`, `guest_document`, `request_photo`, `hotel_logo` —
-    знак отеля, spec 0066 §4, `memo_demand` — фото требования объяснения, spec 0077 §6) —
+    знак отеля, spec 0066 §4, `document_logo` — логотип печатных бумаг, spec 0077 §5.1, `memo_demand` — фото требования объяснения, spec 0077 §6) —
     реэкспорт из `file_content`. Порт хранилища и адаптеры потребитель не видит.
   - `file_sandbox.extract_text_isolated(data) -> ExtractedText` — текст PDF/DOCX
     в дочернем процессе (spec 0049 Р-4; потребитель — воркер модуля documents):
@@ -603,7 +605,7 @@
   ВНЕ RLS (ADR-008 §6; whitelist-исключения P-4 — docstring миграции):
   `users` (личность, без tenant_id), `user_identities` (способы входа;
   `secret_hash` — argon2id), `tenant_memberships` (уровень и службы живут здесь,
-  `service_keys VARCHAR(63)[]` — миграция `0033`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
+  `service_keys VARCHAR(63)[]` — миграция `0033`; должность `job_title` — миграция `0087`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
   TTL; `remembered` — «Запомнить меня», миграция `0066`, умолчание `false`), `staff_invites` (одноразовые приглашения, в БД SHA-256 токена; логин
   сотрудника — колонка `login`, миграция `0028`; службы — `service_keys`,
   миграция `0033`; отзыв — `revoked_at`, миграция `0072`). У `kind=password`

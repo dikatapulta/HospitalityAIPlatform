@@ -83,6 +83,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_templates.js", _JS, "memo_templates_js_version"),
     ("passkey_notice.js", _JS, "passkey_notice_js_version"),
     ("memos.css", _CSS, "memos_css_version"),
+    # Печатный лист записки и логотип на нём (spec 0077 §5.1).
+    ("memo_print.css", _CSS, "memo_print_css_version"),
+    ("memo_logo.js", _JS, "memo_logo_js_version"),
     ("checkin.js", _JS, "checkin_js_version"),
     # Страница заселения (кабинет v3, #641): форма, панели и карточка комнаты.
     ("checkin.css", _CSS, "checkin_css_version"),

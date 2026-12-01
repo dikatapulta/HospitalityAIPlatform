@@ -115,8 +115,7 @@ def format_on(staff: StaffContext) -> bool:
     return bool(get_settings().llm_model_memos) and ai_consent.has(staff, AiSection.MEMO_FORMAT)
 
 
-def confirmation_line(  # noqa: PLR0913 — поля доказательства, у листа и у требования свои
-    confirmed_at: datetime,
+def confirmation_parts(  # noqa: PLR0913 — поля доказательства, у листа и у требования свои
     method: ConfirmationMethod,
     status: ProofStatus | None,
     *,
@@ -125,31 +124,39 @@ def confirmation_line(  # noqa: PLR0913 — поля доказательств�
     key_bound_after_reset_at: datetime | None,
     mismatch: str,
     zone: tzinfo,
-) -> str:
-    """Способ подтверждения — одними словами у строки листа подписей и у получения
-    требования (§9, §4), с особыми случаями ключа и пароля: сбросить пароль мог
+) -> tuple[str, str]:
+    """Способ подтверждения и оговорка о сбросе пароля (пусто — её нет) — одними словами у
+    строки листа подписей, у печати и у получения требования (§9, §4): сбросить пароль мог
     руководитель, и строка обязана это назвать (#1201). `mismatch` — текст «не сходится»."""
-    when = format_local(confirmed_at, zone)
 
     def day(moment: datetime) -> str:
         return format_local(moment, zone)[:10]
 
     if method is ConfirmationMethod.PASSWORD:
-        line = memos_texts.BY_PASSWORD.format(when=when)
-        if password_reset_at is not None:
-            line += "; " + memos_texts.PASSWORD_WAS_RESET.format(day=day(password_reset_at))
-        return line
+        if password_reset_at is None:
+            return memos_texts.BY_PASSWORD, ""
+        return (
+            memos_texts.BY_PASSWORD,
+            memos_texts.PASSWORD_WAS_RESET.format(day=day(password_reset_at)),
+        )
     if status is ProofStatus.DISOWNED:
-        line = memos_texts.BY_DISOWNED.format(when=when)
+        how = memos_texts.BY_DISOWNED
     elif status is not ProofStatus.VERIFIED:
-        return mismatch.format(when=when)
+        return mismatch, ""
     elif key_reset_revoked_at is not None:
-        line = memos_texts.BY_RESET_REVOKED.format(day=day(key_reset_revoked_at), when=when)
+        how = memos_texts.BY_RESET_REVOKED.format(day=day(key_reset_revoked_at))
     else:
-        line = memos_texts.BY_DEVICE.format(when=when)
-    if key_bound_after_reset_at is not None:
-        line += "; " + memos_texts.KEY_AFTER_RESET.format(day=day(key_bound_after_reset_at))
-    return line
+        how = memos_texts.BY_DEVICE
+    if key_bound_after_reset_at is None:
+        return how, ""
+    return how, memos_texts.KEY_AFTER_RESET.format(day=day(key_bound_after_reset_at))
+
+
+def confirmation_line(parts: tuple[str, str], confirmed_at: datetime, zone: tzinfo) -> str:
+    """`confirmation_parts` строкой экрана: способ, дата и время по поясу отеля, оговорка."""
+    how, caveat = parts
+    line = f"{how}, {format_local(confirmed_at, zone)}"
+    return f"{line}; {caveat}" if caveat else line
 
 
 def manages_templates(staff: StaffContext) -> bool:
