@@ -10,6 +10,7 @@
 отправленной записки. Записка относится к месяцу завершения — решения или отзыва после
 отправки (`access.archived_at`). Объяснительных, требований, черновиков и просмотров в
 архиве нет. Флаг раздела `memos_enabled` проверяет кабинет, как у остального модуля.
+Каждая записка несёт доказательства подписей для проверки без программы (§4.1, `evidence.py`).
 
 Файл живёт в памяти процесса: на сервере и в резервных копиях его нет (§5). В логах —
 id, месяц и число записок, без номеров и текстов.
@@ -38,6 +39,7 @@ from hospitality.modules.memos.cards import (
     signed_card,
 )
 from hospitality.modules.memos.codec import archive_subject, seal_export_proof
+from hospitality.modules.memos.evidence import key_records, memo_evidence
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
@@ -241,12 +243,14 @@ async def _read_month(period: _Period) -> MonthArchive:
             )
         ]
     keys = await key_histories(cards)
+    records = await key_records(cards)
     archived = [
         ArchivedMemo.model_validate(
             {
                 **await signed_card(card, keys),
                 "views": [],
                 "completed_at": archived_at(card.memo),
+                "evidence": memo_evidence(card, keys, records),
             }
         )
         for card in cards
