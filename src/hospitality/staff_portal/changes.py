@@ -65,6 +65,8 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.SHOWROOM_SCENE_REPLACED: "Сцена 3D-витрины обновлена",
     StaffAction.MANAGER_INVITE_ISSUED: "Приглашение менеджера",
     StaffAction.MEMBER_MADE_MANAGER: "Назначен менеджер",
+    StaffAction.MEMO_ARCHIVE_KEEPER_SET: "Назначен хранитель архива записок",
+    StaffAction.MEMO_ARCHIVE_KEEPER_REMOVED: "Снят хранитель архива записок",
 }
 # Действия с заявкой (и с запросом АВР — он тоже заявка) — пункты фильтра у
 # старшего: строк заселения он не видит.

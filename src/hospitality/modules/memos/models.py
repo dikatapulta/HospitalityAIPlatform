@@ -1,7 +1,8 @@
-"""ORM-модели модуля memos: служебные записки и объяснительные (spec 0077 §8).
+"""ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8) и журнал
+выгрузок архива (spec 0088 §5).
 
-Все шесть таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
-(`platform/models.py`), RLS-блок — в миграции 0071 (копия канона 0002).
+Все семь таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
+(`platform/models.py`), RLS-блок — в миграциях 0071 и 0086 (копия канона 0002).
 
 Тексты (заголовок, текст, замечание, комментарий решения), штрихи образца подписи,
 хэш содержимого и доказательства подтверждения — шифртекст канона
@@ -15,9 +16,10 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
+    Date,
     Enum,
     ForeignKey,
     Index,
@@ -217,3 +219,24 @@ class MemoCounter(Base):
     kind: Mapped[MemoKind] = mapped_column(_string_enum(MemoKind, "memo_kind"), primary_key=True)
     year: Mapped[int] = mapped_column(Integer(), primary_key=True)
     last_number: Mapped[int] = mapped_column(Integer())
+
+
+class MemoArchiveExport(Base):
+    """Выгрузка архива месяца (spec 0088 §5): кто, какой месяц, когда, сколько записок,
+    SHA-256 файла и доказательство подтверждения (шифртекст).
+
+    `period_start`…`period_end` — границы месяца в UTC, по которым собран файл: карточка
+    находит выгрузки своей записки по ним и пояс отеля для этого не читает."""
+
+    __tablename__ = "memo_archive_exports"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    month: Mapped[date] = mapped_column(Date())  # первое число месяца по поясу отеля
+    period_start: Mapped[datetime] = mapped_column(UTCDateTime())
+    period_end: Mapped[datetime] = mapped_column(UTCDateTime())
+    memo_count: Mapped[int] = mapped_column(Integer())
+    sha256: Mapped[str] = mapped_column(String(64))
+    proof_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
+    exported_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

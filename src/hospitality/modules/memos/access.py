@@ -4,7 +4,8 @@
 и адресат. «Отправленная» — по `sent_at`, а не по статусу: черновик, отозванный
 до отправки, тоже видит только автор (ревью PR #946). Реестра «весь отель» нет
 ни у кого, у суперадмина и менеджера тоже: чужая запись отвечает ERR-MEMO-001, как
-несуществующая. Изоляцию отелей держит RLS (P-4).
+несуществующая. Исключение одно — файл завершённых записок месяца у хранителя архива
+(`archive.py`, spec 0088 §3). Изоляцию отелей держит RLS (P-4).
 
 Требование объяснения видят двое — затребовавший и сотрудник; у объяснительной по
 требованию адресат — затребовавший, поэтому её видят автор и он. Требовать может
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
+from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
@@ -23,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.memos.models import (
     Memo,
     MemoDemand,
+    MemoKind,
     MemoSignature,
     MemoStatus,
     SignatureRole,
@@ -72,6 +75,15 @@ def demand_forbidden() -> AppError:
     )
 
 
+def archive_forbidden() -> AppError:
+    # Вкладки «Архив» у остальных нет, у менеджера и суперадмина тоже (spec 0088 §3).
+    return AppError(
+        code=ERR_AUTH_FORBIDDEN,
+        message="Архив записок скачивает только его хранитель.",
+        status_code=403,
+    )
+
+
 def invalid_input(field: str, reason: str) -> AppError:
     return AppError(
         code=VALIDATION_ERROR_CODE,
@@ -100,6 +112,14 @@ def can_see(memo: Memo, rows: Collection[MemoSignature], user_id: uuid.UUID) -> 
     if memo.sent_at is None:
         return False
     return memo.addressee_id == user_id or any(row.user_id == user_id for row in rows)
+
+
+def archived_at(memo: Memo) -> datetime | None:
+    """Когда записка завершена — её месяц в архиве (spec 0088 §4); None — в архив не входит:
+    черновик, отзыв до отправки, решения ещё нет, объяснительная."""
+    if memo.kind is not MemoKind.MEMO or memo.sent_at is None:
+        return None
+    return memo.decided_at or memo.withdrawn_at
 
 
 async def load_visible(
