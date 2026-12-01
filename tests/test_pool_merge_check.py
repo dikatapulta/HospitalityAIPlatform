@@ -141,6 +141,17 @@ def test_head_with_only_cancelled_runs_gets_a_rerun(
     assert_merged(github, pool_dir, result, "1")
 
 
+def test_run_cancelled_after_its_check_went_green_still_counts(
+    window: Callable[[], Window], pool_dir: Path, repo: Repo, github: GitHub
+) -> None:
+    """Отменены необязательные задачи (образ, миграции) — required check уже зелёный."""
+    queued(window, pool_dir, repo, github, checks=[[[1, "CANCELLED", "SUCCESS"]]])
+
+    result = run_worker(window)
+
+    assert_merged(github, pool_dir, result)
+
+
 @pytest.mark.parametrize(
     "runs",
     [
