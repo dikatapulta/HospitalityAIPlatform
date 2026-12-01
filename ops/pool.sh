@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Пул окон (#503, правило исполнения 10): номер окна, турникет заявки, заявки на ревью,
 # доработку и merge, ожидание работы без трат, журнал основателя; конвейер слияния —
-# ops/pool-merge.sh, вердикт ревью и постановка в очередь — ops/pool-verdict.sh, свои авторы —
-# ops/pool-trust.sh, «занять номер» — ops/pool-reserve.sh, сторож безголовых окон —
+# ops/pool-merge.sh и ops/pool-merge-check.sh, вердикт ревью и постановка в очередь —
+# ops/pool-verdict.sh, свои авторы — ops/pool-trust.sh, «занять номер» — ops/pool-reserve.sh, сторож безголовых окон —
 # ops/pool-spawn.sh, ops/pool-spawn-reap.sh, ops/pool-spawn-work.sh и ops/pool-spawn-ctl.sh, надзор за воркером
 # и сторожем — ops/pool-supervise.sh, чистка копий — ops/pool-clean.sh (подключаются ниже). Шаги окна и окна-диспетчера — docs/QUEUE.md,
 # раздел «Пул окон».
@@ -410,6 +410,8 @@ cmd_wait() {
 . "$(dirname "$0")/pool-trust.sh"
 # shellcheck source=ops/pool-merge.sh
 . "$(dirname "$0")/pool-merge.sh"
+# shellcheck source=ops/pool-merge-check.sh
+. "$(dirname "$0")/pool-merge-check.sh"
 # shellcheck source=ops/pool-verdict.sh
 . "$(dirname "$0")/pool-verdict.sh"
 # shellcheck source=ops/pool-reserve.sh
