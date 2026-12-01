@@ -775,9 +775,11 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         "malfunction",
         "shift_swap",
     ]
+    assert config.document_logo_file_id is None
     custom = MemoTemplate(
         key="overtime", title="О переработке", body="Кто, когда, сколько часов: …"
     )
+    logo_id = uuid.uuid4()
     async with platform_session_scope() as session:
         tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
         assert tenant_id is not None
@@ -790,6 +792,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "memo_templates": (custom,),
                     "memo_retention_days": 2000,
                     "holidays": (date(2026, 12, 16), date(2027, 1, 1)),
+                    "document_logo_file_id": logo_id,
                 }
             ),
         )
@@ -803,6 +806,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         2000,
     )
     assert stored.holidays == (date(2026, 12, 16), date(2027, 1, 1))
+    assert stored.document_logo_file_id == logo_id
 
 
 async def test_onboarding_keeps_guest_chat_look_of_existing_tenant() -> None:

@@ -1,0 +1,93 @@
+/* Печатный лист записки (spec 0077 §5.1; #1225, memo_print.html). Бумага и на экране, и на
+ * принтере: чёрным по белому литералами мимо токенов — тёмная тема лист не красит и на
+ * принтер не уходит. Подпись — чернилами, без рамки и фона, на одной строке с именем. */
+.memo-print-tools { display: grid; gap: 6px; margin: 0 0 16px; }
+
+.memo-paper {
+  box-sizing: border-box; width: 100%; max-width: 210mm; margin: 0 auto; padding: 14mm 12mm;
+  border: 1px solid var(--line); background: #fff; color: #000;
+  font: 12pt/1.35 "Times New Roman", Times, "Liberation Serif", "Tinos", serif;
+  overflow-wrap: anywhere;
+}
+.memo-paper p, .memo-paper h1, .memo-paper h2, .memo-paper dl, .memo-paper dd { margin: 0; }
+.memo-paper h1, .memo-paper h2 { font-family: inherit; letter-spacing: normal; color: inherit; }
+
+.memo-paper-head { display: flex; align-items: center; gap: 4mm; min-height: 12mm; }
+.memo-paper-logo { width: 36mm; max-height: 30mm; object-fit: contain; object-position: left center; }
+.memo-paper-sign { width: 14mm; height: 14mm; object-fit: contain; }
+.memo-paper-hotel { font-weight: 700; font-size: 13pt; }
+
+.memo-paper-title {
+  padding: 6mm 0 2mm; border-bottom: 3px double #000; text-align: center;
+  font-size: 14pt; font-weight: 700;
+}
+.memo-paper-fields {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1.5mm 6mm;
+  padding: 4mm 0 3mm; border-bottom: 1px solid #000;
+}
+.memo-paper-fields dt { font-weight: 700; text-transform: uppercase; }
+.memo-paper-note { padding-top: 2mm; font-size: 10pt; }
+
+.memo-paper-text { padding: 5mm 0 6mm; }
+.memo-paper-text p { text-indent: 12.5mm; text-align: justify; white-space: pre-wrap; orphans: 2; widows: 2; }
+.memo-paper-alert { padding: 0 0 3mm; font-weight: 700; }
+
+/* Строка подписи: имя — рисунок — дата и время. Рисунок — по высоте строки. */
+.memo-paper-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 34mm 44mm; gap: 0 4mm;
+  align-items: center; break-inside: avoid;
+}
+.memo-paper-ink { display: block; height: 12mm; }
+.memo-paper-ink svg { display: block; width: 100%; height: 100%; border: 0; background: none; overflow: visible; }
+.memo-paper-ink polyline {
+  fill: none; stroke: #16306e; stroke-width: 0.45mm; vector-effect: non-scaling-stroke;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.memo-paper-when { font-size: 10pt; }
+.memo-paper small { display: block; font-size: 8pt; line-height: 1.2; }
+
+/* Согласующие — мельче тела записки (слово основателя 01.12). */
+.memo-paper-signers { padding: 4mm 0 2mm; font-size: 9pt; line-height: 1.25; }
+.memo-paper-signers h2 { padding-bottom: 1mm; font-size: 9pt; font-weight: 700; break-after: avoid; }
+.memo-paper-signers .memo-paper-row {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 24mm 36mm; gap: 0 3mm; padding: 1mm 0;
+}
+.memo-paper-signers .memo-paper-ink { height: 8mm; }
+.memo-paper-signers .memo-paper-ink polyline { stroke-width: 0.35mm; }
+.memo-paper-signers .memo-paper-when { font-size: 9pt; }
+.memo-paper-signers small { font-size: 7.5pt; }
+.memo-paper-signers .memo-paper-remark { font-size: 9pt; font-style: italic; white-space: pre-wrap; }
+
+.memo-paper-decision { padding-top: 3mm; }
+.memo-paper-comment { padding-top: 1.5mm; font-size: 11pt; white-space: pre-wrap; }
+.memo-paper-status { padding-top: 4mm; font-weight: 700; }
+.memo-paper-footer {
+  margin-top: 8mm; padding-top: 2mm; border-top: 1px solid #000; font-size: 8pt; line-height: 1.25;
+  break-inside: avoid;
+}
+
+/* Телефон: те же строки столбиком — на бумагу это правило не действует. */
+@media screen and (max-width: 640px) {
+  .memo-paper { padding: 5mm 4mm; }
+  .memo-paper-row, .memo-paper-signers .memo-paper-row { grid-template-columns: minmax(0, 1fr); gap: 1mm; }
+  .memo-paper-ink, .memo-paper-signers .memo-paper-ink { width: 34mm; }
+  .memo-paper-text p { text-align: left; }
+}
+
+/* На бумаге — только лист. Страничные селекторы — через :has(.memo-paper): на других
+ * страницах правила не действуют; размер — именованная страница `memo` на body (на самом
+ * листе `page` рвёт поток и Chrome печатает пустую первую страницу, #869). Поля страницы
+ * нулевые: в них браузер печатает свою строку с адресом кабинета, а лист её нести не должен
+ * (слово основателя 01.12); поля даёт сам лист, clone повторяет их на каждой странице. */
+body:has(.memo-paper) { page: memo; }
+@page memo { size: A4; margin: 0; }
+@media print {
+  html:has(.memo-paper), html:has(.memo-paper) body { background: #fff; color: #000; min-height: 0; }
+  body:has(.memo-paper) .topbar,
+  .page:has(.memo-paper) > :not(.memo-paper) { display: none !important; }
+  .page:has(.memo-paper), .has-shell .page:has(.memo-paper) { max-width: none; margin: 0; padding: 0; }
+  .memo-paper {
+    max-width: none; padding: 15mm 15mm 15mm 20mm; border: 0;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  }
+}

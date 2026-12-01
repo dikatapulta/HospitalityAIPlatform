@@ -46,6 +46,7 @@ SELECT u.id, u.display_name, u.status FROM users u
 JOIN user_identities i ON i.user_id = u.id AND i.kind = 'password'
 WHERE i.external_id = '<tenant_id>:<ЛОГИН>';                      -- id — это <user_id>
 SELECT tenant_id, role_key, status FROM tenant_memberships WHERE user_id = '<user_id>';
+SELECT tenant_id, job_title FROM tenant_memberships WHERE user_id = '<user_id>';  -- с миграции 0087
 ```
 
 Учётка без логина — по имени среди сотрудников отеля; найдено несколько — сверить с менеджером:
@@ -123,7 +124,8 @@ UPDATE users SET display_name = '<верное имя>' WHERE id = '<user_id>';
 
 Отметки в прошлых заявках и путях номеров — снимок имени на момент действия; по просьбе
 исправить и их — те же `UPDATE` снимков, что в §7, со значением `'<верное имя>'` вместо `NULL`.
-Логин не меняется ([spec 0037](../specs/0037-staff-hotel-login.md) §2).
+Логин не меняется ([spec 0037](../specs/0037-staff-hotel-login.md) §2). Должность (`job_title`, выборка §2)
+правит и убирает менеджер: «Сотрудники» → «Изменить».
 
 ## 5. «Наставник» — удаляется всегда
 
@@ -166,7 +168,7 @@ DELETE FROM mentor_conversations WHERE user_id = '<user_id>' AND tenant_id = '<t
 
 Сначала:
 - учётка стёрта — суперадмин, «Стереть учётку» в кабинете ([spec 0044](../specs/0044-superadmin.md)
-  §5): гасит входы, членство, ключи подписи и подписки телефонов этого отеля; `users.status =
+  §5): гасит входы, членство, ключи подписи и подписки телефонов этого отеля, стирает должность; `users.status =
   'erased'` (§2);
 - менеджер назвал заявки с открытым спором с гостем (номер `#N` и день) — их id через запятую
   встают вместо `<спорные>`; спора нет — пусто, `'{}'`. Спор закрыт — повторить блок с `'{}'`:

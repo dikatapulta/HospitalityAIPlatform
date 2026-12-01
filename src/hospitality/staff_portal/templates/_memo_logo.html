@@ -1,0 +1,15 @@
+{# Карточка «Логотип для печати» на экране «Шаблоны» (spec 0077 §5.1; #1225) — менеджеру.
+   Контекст — memos_logo.card_context. Контракт static/memo_logo.js: [data-memo-logo]
+   (data-api, data-failed), [data-logo-input], [data-logo-pick], [data-logo-remove],
+   [data-logo-error]. После загрузки и «Убрать» страница перезагружается. #}
+<section class="card memo-block" data-memo-logo data-api="{{ logo_api }}" data-failed="{{ logo_failed }}">
+  <h2>{{ logo_title }}</h2>
+  <p class="hint">{{ logo_hint }}</p>
+  {% if logo_url %}<img class="memo-logo-preview" src="{{ logo_url }}" alt="{{ logo_title }}">{% endif %}
+  <div class="request-actions">
+    <button type="button" class="btn btn-secondary" data-logo-pick>{{ logo_upload }}</button>
+    {% if logo_url %}<button type="button" class="btn btn-ghost" data-logo-remove>{{ logo_remove }}</button>{% endif %}
+  </div>
+  <input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" data-logo-input hidden>
+  <p class="error" data-logo-error role="alert" hidden></p>
+</section>

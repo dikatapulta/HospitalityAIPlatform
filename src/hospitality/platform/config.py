@@ -527,6 +527,10 @@ class TenantConfig(BaseModel):
         default=DEFAULT_MEMO_RETENTION_DAYS, ge=MIN_MEMO_RETENTION_DAYS, le=MAX_MEMO_RETENTION_DAYS
     )
     holidays: tuple[date, ...] = ()
+    # Логотип печатных бумаг отеля (spec 0077 §5.1): строка `uploaded_files` назначения
+    # `document_logo`, грузит менеджер; `None` — нет. Гостю не виден — знак чата живёт в
+    # `guest_chat_look`. Онбординг переносит (класс #177). Аддитивно → версия 1.
+    document_logo_file_id: uuid.UUID | None = None
     # Набор разделов кабинета (spec 0087, #1215): ключи разделов, которые отель показывает;
     # `None` — все. Правила — `cabinet_sections.py`, здесь только форма ключа: незнакомый
     # ключ чтение не роняет (#387). Пишет `tools/cabinet_sections`; в профиле отеля поля
