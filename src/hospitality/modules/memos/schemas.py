@@ -20,6 +20,7 @@ from pydantic import (
     model_validator,
 )
 
+from hospitality.modules.memos.evidence_schemas import MemoEvidence
 from hospitality.modules.memos.models import (
     MemoKind,
     MemoStatus,
@@ -271,9 +272,11 @@ class MemoCard(MemoSummary):
 
 
 class ArchivedMemo(MemoCard):
-    """Завершённая записка в архиве месяца (spec 0088 §4): карточка без просмотров."""
+    """Завершённая записка в архиве месяца (spec 0088 §4): карточка без просмотров, зато
+    с доказательствами подписей для проверки без программы (§4.1)."""
 
     completed_at: datetime
+    evidence: MemoEvidence
 
 
 class UnfinishedMemo(BaseModel):

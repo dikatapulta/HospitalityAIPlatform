@@ -134,17 +134,19 @@ def open_card(
     )
 
 
+def proof_key_ids(proofs: Iterable[ConfirmationProof | None]) -> set[uuid.UUID]:
+    return {
+        stored.passkey_id
+        for stored in proofs
+        if stored is not None and stored.passkey_id is not None
+    }
+
+
 async def proof_keys(
     proofs: Iterable[ConfirmationProof | None],
 ) -> dict[uuid.UUID, PasskeyHistory]:
     """История ключей этих доказательств одним запросом."""
-    return await passkey_history(
-        {
-            stored.passkey_id
-            for stored in proofs
-            if stored is not None and stored.passkey_id is not None
-        }
-    )
+    return await passkey_history(proof_key_ids(proofs))
 
 
 async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
@@ -178,16 +180,21 @@ async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -
     return {**card.fields, "signatures": signatures}
 
 
-def _signed_subject(memo: Memo, row: MemoSignature, memo_hash: str) -> ConfirmationSubject:
-    """Что подтверждала строка — по её роли и ответу (как в `signing._prepare`)."""
+def signed_action(memo: Memo, row: MemoSignature) -> tuple[str, tuple[str, ...]]:
+    """Что подтверждала строка — по её роли и ответу (как в `signing._prepare`): действие и
+    его текст сверх содержимого записки — замечание; решение и комментарий."""
     if row.role is SignatureRole.AUTHOR:
-        return subject(memo, ACTION_SEND, memo_hash)
+        return ACTION_SEND, ()
     if row.role is SignatureRole.ADDRESSEE:
-        comment = decision_comment(memo) or ""
-        return subject(memo, ACTION_DECIDE, memo_hash, memo.status.value, comment)
+        return ACTION_DECIDE, (memo.status.value, decision_comment(memo) or "")
     if row.response is SignatureResponse.REMARK:
-        return subject(memo, ACTION_REMARK, memo_hash, remark(row) or "")
-    return subject(memo, ACTION_SIGN, memo_hash)
+        return ACTION_REMARK, (remark(row) or "",)
+    return ACTION_SIGN, ()
+
+
+def _signed_subject(memo: Memo, row: MemoSignature, memo_hash: str) -> ConfirmationSubject:
+    action, parts = signed_action(memo, row)
+    return subject(memo, action, memo_hash, *parts)
 
 
 async def _signature(

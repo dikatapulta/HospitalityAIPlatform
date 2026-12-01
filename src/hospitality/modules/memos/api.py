@@ -31,6 +31,11 @@ from hospitality.modules.memos.demands import (
     list_demands,
     read_demand_photo,
 )
+from hospitality.modules.memos.evidence_schemas import (
+    DeviceEvidence,
+    MemoEvidence,
+    SignatureEvidence,
+)
 from hospitality.modules.memos.explanations import (
     create_explanation,
     create_supplement,
@@ -116,12 +121,14 @@ __all__ = [
     "DemandExplanation",
     "DemandState",
     "DemandSummary",
+    "DeviceEvidence",
     "ExplanationDraftInput",
     "ExplanationText",
     "MemoBox",
     "MemoCard",
     "MemoDecision",
     "MemoDraftInput",
+    "MemoEvidence",
     "MemoIntent",
     "MemoKind",
     "MemoParticipants",
@@ -133,6 +140,7 @@ __all__ = [
     "RemarkIntent",
     "SendIntent",
     "SignIntent",
+    "SignatureEvidence",
     "SignatureRead",
     "SignatureResponse",
     "SignatureRole",

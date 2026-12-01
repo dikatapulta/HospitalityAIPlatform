@@ -1,0 +1,486 @@
+"""Проверка подписей архива служебных записок — без программы, в которой они поставлены.
+
+    python проверка.py                   папка, где лежит этот файл (архив распакован)
+    python проверка.py архив.zip         архив, как он скачан
+    python проверка.py --text архив.zip  ещё и подписанный текст каждой записки
+
+Нужен Python 3.10 или новее и библиотека cryptography (pip install cryptography).
+В сеть не ходит, файлов не меняет. Что значат ответы и чего подпись не доказывает —
+«как-проверить.html» рядом. Код выхода: 0 — всё сошлось, 1 — есть несходящееся,
+2 — проверить не удалось.
+
+Файл самостоятельный: кроме стандартной библиотеки и cryptography ничего не импортирует —
+его кладёт в каждый архив сборщик (`memos_archive_evidence.py`, spec 0088 §4.1).
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import sys
+import uuid
+import zipfile
+from collections import Counter
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath
+from typing import Any, Final
+
+try:
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+except ImportError:
+    print("Нужна библиотека cryptography: pip install cryptography", file=sys.stderr)
+    raise SystemExit(2) from None
+
+FORMAT: Final = 2
+EVIDENCE_DIR: Final = "доказательства"
+SHEETS_DIR: Final = "записки"
+CHECKSUMS: Final = "контрольные-суммы.txt"
+
+OK: Final = "сходится"
+BAD: Final = "не сходится"
+BY_PASSWORD: Final = "подтверждено паролем — к тексту не привязано"  # noqa: S105 — ответ проверки
+DISOWNED: Final = "сходится, но владелец назвал устройство чужим"
+NO_ANSWER: Final = "не ответил(а)"
+
+SEND: Final = "memo_send"
+SIGN: Final = "memo_sign"
+REMARK: Final = "memo_remark"
+DECIDE: Final = "memo_decide"
+# Действие → как назвать строку и сколько текстов подтверждено сверх содержимого записки.
+ACTIONS: Final = {
+    SEND: ("Автор", 0),
+    SIGN: ("Подписант", 0),
+    REMARK: ("Подписант с замечанием", 1),
+    DECIDE: ("Решение", 2),
+}
+DECISIONS: Final = {
+    "approved": "Согласовано",
+    "rejected": "Отказано",
+    "returned": "На доработку",
+}
+# Алгоритмы ключей, которые кабинет принимает при привязке устройства (COSE).
+ES256: Final = -7
+EDDSA: Final = -8
+RS256: Final = -257
+
+_USER_PRESENT: Final = 0x01
+_USER_VERIFIED: Final = 0x04
+
+
+class BadSignatureError(Exception):
+    """Подпись не сходится; текст — причина."""
+
+
+@dataclass(frozen=True)
+class Verdict:
+    answer: str
+    reason: str = ""
+
+    def __str__(self) -> str:
+        return f"{self.answer}: {self.reason}" if self.reason else self.answer
+
+
+# --- Как собран вызов, который подписал ключ ------------------------------------------
+
+
+def parts_sha256(parts: list[str]) -> str:
+    """SHA-256 JSON-массива строк: UTF-8, без пробелов, не-ASCII как есть."""
+    encoded = json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def challenge(memo: dict[str, Any], row: dict[str, Any]) -> bytes:
+    """Вызов ключа: содержимое записки → предмет подтверждения → учётка и одноразовое число."""
+    confirmed = parts_sha256(memo["content"])
+    if row["parts"]:
+        confirmed = parts_sha256([confirmed, *row["parts"]])
+    subject_lines = (
+        "necturn/confirm-subject/v1",
+        str(uuid.UUID(memo["tenant_id"])),
+        str(uuid.UUID(memo["memo_id"])),
+        row["action"],
+        confirmed,
+    )
+    subject = hashlib.sha256("\n".join(subject_lines).encode()).digest()
+    signer = uuid.UUID(row["user_id"]).bytes
+    nonce = from_base64url(row["proof"]["nonce"])
+    return hashlib.sha256(b"necturn/staff-confirm/v1\n" + subject + signer + nonce).digest()
+
+
+def from_base64url(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def fingerprint(public_key: str) -> str:
+    """Отпечаток открытого ключа: первые 16 байт SHA-256 от SubjectPublicKeyInfo (DER)."""
+    digest = hashlib.sha256(from_base64url(public_key)).hexdigest()[:32]
+    return " ".join(digest[at : at + 4] for at in range(0, 32, 4))
+
+
+# --- Проверка одной подписи --------------------------------------------------------------
+
+
+def check_signature(memo: dict[str, Any], row: dict[str, Any]) -> Verdict:
+    """Ответ на строку листа. Испорченное доказательство — тоже «не сходится»."""
+    try:
+        proof = row["proof"]
+        if proof is None:
+            return Verdict(NO_ANSWER)
+        if proof["method"] == "password":
+            return Verdict(BY_PASSWORD)
+        _check_passkey(memo, row)
+        disowned = row["device"]["revoked_reason"] == "disowned"
+        return Verdict(DISOWNED if disowned else OK)
+    except BadSignatureError as exc:
+        return Verdict(BAD, str(exc))
+    except Exception as exc:
+        return Verdict(BAD, f"доказательство испорчено ({type(exc).__name__})")
+
+
+def _check_passkey(memo: dict[str, Any], row: dict[str, Any]) -> None:
+    proof, device = row["proof"], row["device"]
+    if device is None:
+        raise BadSignatureError("ключа этого сотрудника в файле нет")
+    if row["action"] not in ACTIONS or len(row["parts"]) != ACTIONS[row["action"]][1]:
+        raise BadSignatureError("неизвестное действие")
+    client_data_raw = from_base64url(proof["client_data_json"])
+    authenticator_data = from_base64url(proof["authenticator_data"])
+    client_data = json.loads(client_data_raw)
+    if client_data["type"] != "webauthn.get":
+        raise BadSignatureError("это не ответ ключа на подтверждение")
+    if from_base64url(client_data["challenge"]) != challenge(memo, row):
+        raise BadSignatureError("подписано не это: текст, участник, действие или запись другие")
+    if client_data["origin"] != proof["origin"]:
+        raise BadSignatureError("подписано на другом сайте")
+    if authenticator_data[:32] != hashlib.sha256(proof["rp_id"].encode()).digest():
+        raise BadSignatureError("подписано для другого сайта")
+    flags = authenticator_data[32]
+    if not flags & _USER_PRESENT or not flags & _USER_VERIFIED:
+        raise BadSignatureError("устройство не проверило владельца")
+    signed = authenticator_data + hashlib.sha256(client_data_raw).digest()
+    _check_key(device, from_base64url(proof["signature"]), signed)
+
+
+def _check_key(device: dict[str, Any], signature: bytes, signed: bytes) -> None:
+    key = load_der_public_key(from_base64url(device["public_key"]))
+    algorithm = device["algorithm"]
+    try:
+        if algorithm == ES256 and isinstance(key, ec.EllipticCurvePublicKey):
+            key.verify(signature, signed, ec.ECDSA(hashes.SHA256()))
+        elif algorithm == EDDSA and isinstance(key, ed25519.Ed25519PublicKey):
+            key.verify(signature, signed)
+        elif algorithm == RS256 and isinstance(key, rsa.RSAPublicKey):
+            key.verify(signature, signed, padding.PKCS1v15(), hashes.SHA256())
+        else:
+            raise BadSignatureError(f"алгоритм ключа {algorithm} этой проверке неизвестен")
+    except InvalidSignature:
+        raise BadSignatureError("подпись сделана не этим ключом") from None
+
+
+# --- Лист записки: то, что читает человек, против файла доказательств ---------------------
+
+
+class _SheetParser(HTMLParser):
+    """Подписанные места листа `записки/*.html`: тема, абзацы, замечания, решение."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.found: dict[str, list[str]] = {
+            name: [] for name in ("field", "text", "remark", "comment", "decision")
+        }
+        self._open: list[tuple[str, set[str]]] = []
+        self._target: tuple[str, int] | None = None  # какое место читаем и на какой глубине
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        pass  # пустой элемент: внутрь листа текста не несёт
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("meta", "img", "br", "link"):
+            return
+        classes = set((dict(attrs).get("class") or "").split())
+        self._open.append((tag, classes))
+        name = self._place(tag, classes)
+        if name is not None and self._target is None:
+            self.found[name].append("")
+            self._target = (name, len(self._open))
+
+    def handle_endtag(self, tag: str) -> None:
+        while self._open:
+            if self._open.pop()[0] == tag:
+                break
+        if self._target is not None and len(self._open) < self._target[1]:
+            self._target = None
+
+    def handle_data(self, data: str) -> None:
+        if self._target is not None:
+            self.found[self._target[0]][-1] += data
+
+    def _place(self, tag: str, classes: set[str]) -> str | None:
+        around = {name for _, own in self._open for name in own}
+        if tag == "dd" and "memo-paper-fields" in around:
+            return "field"
+        if tag == "p" and "memo-paper-text" in around:
+            return "text"
+        if "memo-paper-remark" in classes:
+            return "remark"
+        if "memo-paper-comment" in classes:
+            return "comment"
+        if tag == "b" and "memo-paper-decision" in around:
+            return "decision"
+        return None
+
+
+def _plain(values: list[str]) -> list[str]:
+    return [" ".join(value.split()) for value in values]
+
+
+def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
+    """Чем лист отличается от доказательств; пусто — совпадает."""
+    parser = _SheetParser()
+    parser.feed(html)
+    found = {name: _plain(values) for name, values in parser.found.items()}
+    content, rows = memo["content"], memo["signatures"]
+    paragraphs = [line for line in content[3].splitlines() if line.strip()]
+    remarks = [row["parts"][0] for row in rows if row["action"] == REMARK]
+    decided = [row["parts"] for row in rows if row["action"] == DECIDE]
+    labels = [f"{DECISIONS.get(parts[0], parts[0]).upper()}:" for parts in decided]
+    comments = [parts[1] for parts in decided if parts[1]]
+    problems = []
+    if found["field"][-1:] != _plain([content[2]]):
+        problems.append("тема на листе не та, что в доказательствах")
+    if found["text"] != _plain(paragraphs):
+        problems.append("текст на листе не тот, что в доказательствах")
+    if found["remark"] != _plain(remarks):
+        problems.append("замечания на листе не те, что в доказательствах")
+    if found["decision"] != _plain(labels):
+        problems.append("решение на листе не то, что в доказательствах")
+    if found["comment"] != _plain(comments):
+        problems.append("комментарий решения на листе не тот, что в доказательствах")
+    return problems
+
+
+def roster_problems(memo: dict[str, Any]) -> list[str]:
+    """Участники: автор один, решает адресат, подписанты — те, что в подписанном списке."""
+    content, rows = memo["content"], memo["signatures"]
+    problems = []
+    if content[0] != "memo" or sum(row["action"] == SEND for row in rows) != 1:
+        problems.append("это не отправленная служебная записка")
+    if any(row["action"] == DECIDE and row["user_id"] != content[4] for row in rows):
+        problems.append("решение принял не тот, кому записка адресована")
+    signers = sorted(row["user_id"] for row in rows if row["action"] in (SIGN, REMARK, None))
+    if signers != content[6:]:
+        problems.append("подписанты в листе не те, что в подписанном списке")
+    return problems
+
+
+# --- Архив ---------------------------------------------------------------------------------
+
+
+class Archive:
+    """Файлы архива: распакованная папка или сам `zip` (без распаковки на диск)."""
+
+    def __init__(self, path: Path) -> None:
+        self._folder = path if path.is_dir() else None
+        self._package = None if self._folder else zipfile.ZipFile(path)
+
+    def names(self, folder: str, suffix: str) -> list[str]:
+        if self._package is not None:
+            names = self._package.namelist()
+        else:
+            assert self._folder is not None
+            names = [f"{folder}/{entry.name}" for entry in (self._folder / folder).glob("*")]
+        return sorted(
+            name
+            for name in names
+            if PurePosixPath(name).parent.as_posix() == folder and name.endswith(suffix)
+        )
+
+    def read(self, name: str) -> bytes | None:
+        """Содержимое файла; нет такого или имя ведёт из архива — None."""
+        if name.startswith("/") or ".." in PurePosixPath(name).parts:
+            return None
+        try:
+            if self._package is not None:
+                return self._package.read(name)
+            assert self._folder is not None
+            return (self._folder / name).read_bytes()
+        except (KeyError, OSError):
+            return None
+
+
+def checksum_problems(archive: Archive) -> list[str]:
+    content = archive.read(CHECKSUMS)
+    if content is None:
+        return [f"нет файла {CHECKSUMS}"]
+    problems = []
+    for line in content.decode("utf-8", "replace").splitlines():
+        expected, _, name = line.partition("  ")
+        found = archive.read(name)
+        if found is None:
+            problems.append(f"нет файла {name}")
+        elif hashlib.sha256(found).hexdigest() != expected:
+            problems.append(f"файл изменён: {name}")
+    return problems
+
+
+# --- Ответ проверяющему ----------------------------------------------------------------------
+
+
+def say(text: str = "", indent: int = 0) -> None:
+    """Строка ответа. Управляющие знаки из темы и имён заменяются: текст записки не должен
+    нарисовать строку, которой проверка не писала."""
+    shown = "".join(
+        char if char.isprintable() else " " if char.isspace() else "\N{REPLACEMENT CHARACTER}"
+        for char in text
+    )
+    print(" " * indent + shown)
+
+
+def _row_line(row: dict[str, Any], verdict: Verdict) -> str:
+    label = ACTIONS[row["action"]][0] if row["action"] in ACTIONS else "Подписант"
+    if row["action"] == DECIDE and row["parts"]:
+        label = f"Решение «{DECISIONS.get(row['parts'][0], row['parts'][0])}»"
+    notes = []
+    proof, device = row["proof"], row["device"]
+    if device is not None:
+        notes.append(f"{device['label']}, ключ {fingerprint(device['public_key'])}")
+        if device["bound_after_reset_at"]:
+            notes.append(f"привязан после сброса пароля {device['bound_after_reset_at'][:10]}")
+        if device["revoked_reason"] == "password_reset":
+            notes.append("позже погашен новым паролем по ссылке")
+    if proof is not None and proof.get("password_reset_at"):
+        notes.append(f"пароль задан по ссылке {proof['password_reset_at'][:10]}")
+    tail = f" ({'; '.join(notes)})" if notes else ""
+    return f"{label}, {row['name']} — {verdict}{tail}"
+
+
+def _show_text(memo: dict[str, Any], *, signed: bool) -> None:
+    say("Подписанный текст:" if signed else "Текст (ключом не подписан):", 2)
+    say(f"Тема: {memo['content'][2]}", 4)
+    for line in memo["content"][3].splitlines():
+        say(line, 6)
+    for row in memo["signatures"]:
+        for part in row["parts"][0 if row["action"] == REMARK else 1 :]:
+            if part:
+                say(f"{row['name']}: {part}", 4)
+
+
+@dataclass
+class Report:
+    """Ответы по всем запискам — для итога и ключей."""
+
+    memos: list[dict[str, Any]] = field(default_factory=list)
+    answers: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) -> None:
+    """Ответы по одной записке: лист против доказательств и каждая подпись."""
+    memo: dict[str, Any] = json.loads(archive.read(name) or b"{}")
+    if memo.get("format") != FORMAT:
+        raise ValueError(f"формат доказательств {memo.get('format')} этой проверке неизвестен")
+    say()
+    say(f"{memo['number']} — {memo['content'][2]}")
+    sheet = archive.read(f"{SHEETS_DIR}/{PurePosixPath(name).stem}.html")
+    problems = roster_problems(memo)
+    if sheet is None:
+        problems.append("листа записки в архиве нет")
+    else:
+        problems += sheet_problems(memo, sheet.decode("utf-8", "replace"))
+    say("Лист: " + ("; ".join(problems) if problems else "совпадает с доказательствами"), 2)
+    # Автор, подписанты, решение — как на листе; в файле строки по времени создания.
+    rows = sorted(memo["signatures"], key=lambda row: {SEND: 0, DECIDE: 2}.get(row["action"], 1))
+    verdicts = [check_signature(memo, row) for row in rows]
+    for row, verdict in zip(rows, verdicts, strict=True):
+        say(_row_line(row, verdict), 2)
+    if show_text:
+        answers = {verdict.answer for verdict in verdicts}
+        _show_text(memo, signed=bool(answers & {OK, DISOWNED}))
+    report.memos.append(memo)
+    report.problems += problems
+    report.answers += [verdict.answer for verdict in verdicts]
+
+
+def _devices(memos: list[dict[str, Any]]) -> list[str]:
+    """Ключи архива с отпечатками; ключ, стоящий у двух учёток, — проблема."""
+    owners: dict[str, dict[str, str]] = {}
+    for memo in memos:
+        for row in memo["signatures"]:
+            if row["device"] is None:
+                continue
+            device = row["device"]
+            owners.setdefault(device["public_key"], {})[row["user_id"]] = (
+                f"{row['name']} — {device['label']}, привязан {device['bound_at'][:10]}"
+            )
+    if owners:
+        say()
+        say("Ключи устройств (сравните с архивами других месяцев; даты — UTC):")
+    shared = []
+    for public_key, users in owners.items():
+        for line in users.values():
+            say(f"{fingerprint(public_key)}  {line}", 2)
+        if len(users) > 1:
+            shared.append(f"ключ {fingerprint(public_key)} стоит у двух учёток")
+            say(f"Внимание: {shared[-1]}", 2)
+    return shared
+
+
+def run(path: Path, *, show_text: bool) -> int:
+    try:
+        archive = Archive(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        say(f"Не открывается {path}: {type(exc).__name__}. Нужна папка архива или zip.")
+        return 2
+    names = archive.names(EVIDENCE_DIR, ".json")
+    if archive.read(CHECKSUMS) is None and not names:
+        say(f"В {path} нет архива записок: ни папки «{EVIDENCE_DIR}», ни файла «{CHECKSUMS}».")
+        return 2
+    sums = checksum_problems(archive)
+    say("Суммы файлов: " + ("; ".join(sums) if sums else "сходятся"))
+    report = Report(problems=sums)
+    for name in names:
+        try:
+            check_memo(archive, name, report, show_text=show_text)
+        except Exception as exc:  # испорченный файл — ответ о нём, а не остановка проверки
+            report.problems.append(f"{name}: не читается ({exc})")
+            say(report.problems[-1], 2)
+    proven = {PurePosixPath(name).stem for name in names}
+    for sheet in archive.names(SHEETS_DIR, ".html"):
+        if PurePosixPath(sheet).stem not in proven:
+            report.problems.append(f"{sheet}: доказательств в архиве нет")
+            say(report.problems[-1], 2)
+    report.problems += _devices(report.memos)
+    counts = Counter(report.answers)
+    say()
+    say(
+        f"Итого: записок {len(report.memos)}; «{OK}»: {counts[OK]}; «{BY_PASSWORD}»: "
+        f"{counts[BY_PASSWORD]}; «{DISOWNED}»: {counts[DISOWNED]}; «{BAD}»: {counts[BAD]}; "
+        f"других расхождений: {len(report.problems)}."
+    )
+    return 1 if counts[BAD] or report.problems else 0
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Проверка подписей архива служебных записок.")
+    parser.add_argument(
+        "path",
+        nargs="?",
+        type=Path,
+        default=Path(__file__).resolve().parent,
+        help="распакованная папка архива или zip; по умолчанию — папка этого файла",
+    )
+    parser.add_argument("--text", action="store_true", help="печатать подписанный текст записок")
+    chosen = parser.parse_args(arguments)
+    return run(chosen.path, show_text=chosen.text)
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")  # type: ignore[union-attr]
+    raise SystemExit(main())

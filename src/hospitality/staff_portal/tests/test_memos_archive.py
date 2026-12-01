@@ -19,6 +19,7 @@ import re
 import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient, Response
@@ -32,7 +33,7 @@ from hospitality.platform.staff_superadmin import issue_password_reset
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.ports.file_storage import FileStoragePort
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import memos_archive_file
+from hospitality.staff_portal import memos_archive_evidence, memos_archive_file
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_memos_screens import (
@@ -215,6 +216,10 @@ async def test_keeper_downloads_the_month(
     sheets = sorted(name for name in files if name.startswith("записки/"))
     assert len(sheets) == 2 and set(files) == {
         *sheets,
+        # Доказательства и проверка без программы (§4.1) — test_memos_archive_verify.py.
+        *(f"доказательства/{Path(name).stem}.json" for name in sheets),
+        memos_archive_evidence.VERIFY_SCRIPT,
+        memos_archive_evidence.VERIFY_GUIDE,
         memos_archive_file.REGISTER_CSV,
         memos_archive_file.REGISTER_HTML,
         memos_archive_file.UNFINISHED_CSV,
@@ -247,7 +252,8 @@ async def test_keeper_downloads_the_month(
     assert tuple(header) == texts.ARCHIVE_COLUMNS
     assert first[4] == '\'=HYPERLINK("http://evil";"<script>x</script>")'
     assert first[1:4] == ["10.03.2026 11:00", "10.03.2026 12:00", texts.FREE_FORM]
-    assert first[5:] == ["Айгуль Автор", "Ерлан Старший", "", "Согласовано", ""]
+    assert first[5:10] == ["Айгуль Автор", "Ерлан Старший", "", "Согласовано", ""]
+    assert first[10:] == ["паролем, к тексту не привязано: 2"]
     # Отозвана до ответа подписанта — в реестре только его имя.
     assert second[7:9] == ["Дана Подписант", "Отозвана"]
     unfinished = _rows(files[memos_archive_file.UNFINISHED_CSV])

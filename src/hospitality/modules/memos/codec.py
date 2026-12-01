@@ -71,14 +71,17 @@ def stored_content_hash(memo: Memo) -> str | None:
     return None if blob is None else open_memo(memo, "content_hash_ciphertext", blob)
 
 
-def content_hash(memo: Memo, signer_ids: Iterable[uuid.UUID]) -> str:
-    """SHA-256 неизменного после отправки (§3.2): вид, шаблон, заголовок, текст, адресат,
-    подписанты, «взамен». Номера нет — он выдаётся самой отправкой. Требование
+def content_parts(memo: Memo, signer_ids: Iterable[uuid.UUID]) -> list[str]:
+    """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат,
+    «взамен», подписанты. Номера нет — он выдаётся самой отправкой. Требование
     объяснения — последней частью и только у объяснительной по требованию: у записок
     его нет, и прежние доказательства сходятся как были (у объяснительной подписантов
-    нет — части не путаются)."""
+    нет — части не путаются).
+
+    Порядок и состав — ещё и формат архива: их читает проверка без программы
+    (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
     demand = () if memo.demand_id is None else (f"demand:{memo.demand_id}",)
-    return content_sha256(
+    return [
         memo.kind.value,
         memo.template_key or "",
         memo_title(memo),
@@ -87,7 +90,12 @@ def content_hash(memo: Memo, signer_ids: Iterable[uuid.UUID]) -> str:
         str(memo.based_on_id or ""),
         *sorted(str(signer_id) for signer_id in signer_ids),
         *demand,
-    )
+    ]
+
+
+def content_hash(memo: Memo, signer_ids: Iterable[uuid.UUID]) -> str:
+    """SHA-256 неизменного после отправки — `content_parts`."""
+    return content_sha256(*content_parts(memo, signer_ids))
 
 
 def subject(memo: Memo, action: str, memo_hash: str, *extra: str) -> ConfirmationSubject:

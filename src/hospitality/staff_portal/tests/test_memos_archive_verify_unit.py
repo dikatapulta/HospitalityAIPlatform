@@ -1,0 +1,322 @@
+"""`проверка.py` архива: одна подпись (spec 0088 §4.1, §9; #1240) — без базы и без кабинета.
+
+Доказательство собирает сама программа (`staff_confirm._challenge`, `codec`-форма хэша), ключ —
+программный аутентификатор; проверка обязана прийти к тому же и заметить любую подмену.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import hashlib
+import json
+import secrets
+import sys
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.cose import COSEAlgorithmIdentifier
+from webauthn.registration.generate_registration_options import default_supported_pub_key_algs
+
+from hospitality.modules.memos import api as memos_api
+from hospitality.platform.staff_confirm import (
+    ConfirmationSubject,
+    _challenge,
+    content_sha256,
+)
+from hospitality.platform.staff_passkeys import PasskeyRevokeReason
+from hospitality.staff_portal import memos_archive_verify as verify
+from hospitality.staff_portal import memos_texts as texts
+from tests.passkey_authenticator import SoftAuthenticator
+
+TENANT, MEMO = uuid.uuid4(), uuid.uuid4()
+AUTHOR, SIGNER, BOSS = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+CONTENT = ["memo", "", "Закупка", "Прошу закупить «40» полотенец.\nК пятнице.", str(BOSS), ""]
+CONTENT += [str(SIGNER)]
+
+Memo = dict[str, Any]
+Row = dict[str, Any]
+
+
+def _evidence(
+    action: str = verify.SEND,
+    parts: list[str] | None = None,
+    *,
+    user_id: uuid.UUID = AUTHOR,
+    device: SoftAuthenticator | None = None,
+) -> tuple[Memo, Row]:
+    """Записка и одна строка листа: вызов — программы, ответ — ключа."""
+    device = device or SoftAuthenticator()
+    parts = parts or []
+    memo_hash = content_sha256(*CONTENT)
+    subject = ConfirmationSubject(
+        tenant_id=TENANT,
+        record_id=MEMO,
+        action=action,
+        content_sha256=content_sha256(memo_hash, *parts) if parts else memo_hash,
+    )
+    nonce = secrets.token_bytes(32)
+    answer = json.loads(device.sign(None, challenge=_challenge(subject, user_id, nonce)))
+    public_key = device.private_key.public_key().public_bytes(
+        Encoding.DER, PublicFormat.SubjectPublicKeyInfo
+    )
+    row = {
+        "user_id": str(user_id),
+        "name": "Айгуль Автор",
+        "action": action,
+        "parts": parts,
+        "proof": {
+            "method": "passkey",
+            "nonce": bytes_to_base64url(nonce),
+            "confirmed_at": "2026-03-10T06:00:00Z",
+            "password_reset_at": None,
+            "authenticator_data": answer["response"]["authenticatorData"],
+            "client_data_json": answer["response"]["clientDataJSON"],
+            "signature": answer["response"]["signature"],
+            "rp_id": device.rp_id,
+            "origin": device.origin,
+        },
+        "device": {
+            "public_key": bytes_to_base64url(public_key),
+            "algorithm": verify.ES256,
+            "label": "iPhone · Safari",
+            "bound_at": "2026-03-01T06:00:00Z",
+            "bound_after_reset_at": None,
+            "revoked_at": None,
+            "revoked_reason": None,
+        },
+    }
+    memo = {
+        "format": verify.FORMAT,
+        "number": "СЗ-2026/1",
+        "tenant_id": str(TENANT),
+        "memo_id": str(MEMO),
+        "content": list(CONTENT),
+        "signatures": [row],
+    }
+    return memo, row
+
+
+@pytest.mark.parametrize(
+    ("action", "parts"),
+    [
+        (verify.SEND, []),
+        (verify.SIGN, []),
+        (verify.REMARK, ["Дорого"]),
+        (verify.DECIDE, ["approved", ""]),
+        (verify.DECIDE, ["rejected", "Нет денег"]),
+    ],
+)
+def test_signature_made_by_the_program_matches(action: str, parts: list[str]) -> None:
+    memo, row = _evidence(action, parts)
+    assert verify.check_signature(memo, row) == verify.Verdict(verify.OK)
+
+
+def _content(index: int, value: str) -> Callable[[Memo, Row], None]:
+    def change(memo: Memo, _row: Row) -> None:
+        memo["content"][index] = value
+
+    return change
+
+
+def _in(part: str, key: str, value: object) -> Callable[[Memo, Row], None]:
+    def change(_memo: Memo, row: Row) -> None:
+        row[part][key] = value
+
+    return change
+
+
+def _row(key: str, value: object) -> Callable[[Memo, Row], None]:
+    def change(_memo: Memo, row: Row) -> None:
+        row[key] = value
+
+    return change
+
+
+def _other_key(_memo: Memo, row: Row) -> None:
+    row["device"]["public_key"] = _evidence()[1]["device"]["public_key"]
+
+
+def _unverified_owner(_memo: Memo, row: Row) -> None:
+    raw = bytearray(base64url_to_bytes(row["proof"]["authenticator_data"]))
+    raw[32] &= ~0x04
+    row["proof"]["authenticator_data"] = bytes_to_base64url(bytes(raw))
+
+
+def _signer_added(memo: Memo, _row: Row) -> None:
+    memo["content"].append(str(uuid.uuid4()))
+
+
+def _other_tenant(memo: Memo, _row: Row) -> None:
+    memo["tenant_id"] = str(uuid.uuid4())
+
+
+def _other_memo(memo: Memo, _row: Row) -> None:
+    memo["memo_id"] = str(uuid.uuid4())
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _content(0, "explanation"),
+        _content(1, "purchase"),
+        _content(2, "Закупка!"),
+        _content(3, "Прошу закупить «400» полотенец.\nК пятнице."),
+        _content(4, str(uuid.uuid4())),
+        _content(5, str(uuid.uuid4())),
+        _signer_added,
+        _other_tenant,
+        _other_memo,
+        _other_key,
+        _unverified_owner,
+        _row("user_id", str(uuid.uuid4())),
+        _row("action", verify.SIGN),
+        _row("action", "memo_archive"),
+        _row("parts", ["rejected"]),
+        _row("parts", ["rejected", "Нет денег", ""]),
+        _row("parts", ["approved", "Нет денег"]),
+        _row("parts", ["rejected", "Нет"]),
+        _row("device", None),
+        _in("proof", "nonce", bytes_to_base64url(secrets.token_bytes(32))),
+        _in("proof", "origin", "https://evil.example"),
+        _in("proof", "rp_id", "evil.example"),
+        _in("proof", "signature", bytes_to_base64url(b"\x30\x06\x02\x01\x01\x02\x01\x01")),
+        _in("proof", "client_data_json", bytes_to_base64url(b"{}")),
+        _in("proof", "authenticator_data", ""),
+        _in("device", "algorithm", -65535),
+        _in("device", "algorithm", verify.RS256),
+        _in("device", "public_key", "AAAA"),
+    ],
+)
+def test_any_substitution_is_noticed(change: Callable[[Memo, Row], None]) -> None:
+    memo, row = _evidence(verify.DECIDE, ["rejected", "Нет денег"], user_id=BOSS)
+    assert verify.check_signature(memo, row).answer == verify.OK
+    changed = copy.deepcopy(memo)
+    change(changed, changed["signatures"][0])
+    verdict = verify.check_signature(changed, changed["signatures"][0])
+    assert verdict.answer == verify.BAD and verdict.reason
+
+
+def test_answer_of_another_ceremony_is_refused() -> None:
+    """Ответ ключа на привязку, а не на подтверждение, подписью не считается."""
+    device = SoftAuthenticator()
+    memo, row = _evidence(device=device)
+    client_data = base64url_to_bytes(row["proof"]["client_data_json"])
+    swapped = client_data.replace(b"webauthn.get", b"webauthn.create")
+    signed = base64url_to_bytes(row["proof"]["authenticator_data"])
+    signature = device.private_key.sign(
+        signed + hashlib.sha256(swapped).digest(), ec.ECDSA(hashes.SHA256())
+    )
+    row["proof"]["client_data_json"] = bytes_to_base64url(swapped)
+    row["proof"]["signature"] = bytes_to_base64url(signature)
+    assert verify.check_signature(memo, row).answer == verify.BAD
+
+
+def test_owner_not_verified_by_the_device_is_refused() -> None:
+    memo, row = _evidence(device=SoftAuthenticator(user_verified=False))
+    verdict = verify.check_signature(memo, row)
+    assert verdict == verify.Verdict(verify.BAD, "устройство не проверило владельца")
+
+
+def test_password_disowned_and_unanswered() -> None:
+    """Пароль к тексту не привязан — и после правки текста ответ тот же, не «сходится»."""
+    memo, row = _evidence()
+    row["device"]["revoked_reason"] = PasskeyRevokeReason.DISOWNED.value
+    assert verify.check_signature(memo, row) == verify.Verdict(verify.DISOWNED)
+    row["proof"] = {"method": "password", "password_reset_at": None}
+    row["device"] = None
+    assert verify.check_signature(memo, row) == verify.Verdict(verify.BY_PASSWORD)
+    memo["content"][3] = "другой текст"
+    assert verify.check_signature(memo, row) == verify.Verdict(verify.BY_PASSWORD)
+    row["proof"] = None
+    assert verify.check_signature(memo, row) == verify.Verdict(verify.NO_ANSWER)
+
+
+def test_every_algorithm_the_cabinet_accepts_is_checked() -> None:
+    """Библиотека начала предлагать новый алгоритм — проверка обязана его уметь."""
+    assert {int(algorithm) for algorithm in default_supported_pub_key_algs} == {
+        verify.ES256,
+        verify.EDDSA,
+        verify.RS256,
+    }
+    assert int(COSEAlgorithmIdentifier.ECDSA_SHA_256) == verify.ES256
+
+    def keyed(
+        row: Row, key: ed25519.Ed25519PublicKey | rsa.RSAPublicKey, algorithm: int, signature: bytes
+    ) -> None:
+        row["device"]["algorithm"] = algorithm
+        row["device"]["public_key"] = bytes_to_base64url(
+            key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        )
+        row["proof"]["signature"] = bytes_to_base64url(signature)
+
+    memo, row = _evidence()
+    client_data = base64url_to_bytes(row["proof"]["client_data_json"])
+    signed = base64url_to_bytes(row["proof"]["authenticator_data"])
+    signed += hashlib.sha256(client_data).digest()
+    edwards = ed25519.Ed25519PrivateKey.generate()
+    keyed(row, edwards.public_key(), verify.EDDSA, edwards.sign(signed))
+    assert verify.check_signature(memo, row).answer == verify.OK
+    keyed(row, edwards.public_key(), verify.EDDSA, edwards.sign(signed + b"x"))
+    assert verify.check_signature(memo, row).answer == verify.BAD
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    signature = key.sign(signed, padding.PKCS1v15(), hashes.SHA256())
+    keyed(row, key.public_key(), verify.RS256, signature)
+    assert verify.check_signature(memo, row).answer == verify.OK
+
+
+def _roster(*rows: tuple[uuid.UUID, str | None]) -> Memo:
+    memo, _ = _evidence()
+    memo["signatures"] = [{"user_id": str(user), "action": action} for user, action in rows]
+    return memo
+
+
+@pytest.mark.parametrize(
+    ("memo", "expected"),
+    [
+        (_roster((AUTHOR, verify.SEND), (SIGNER, None), (BOSS, verify.DECIDE)), ""),
+        (_roster((AUTHOR, verify.SEND), (SIGNER, verify.REMARK)), ""),
+        (_roster((AUTHOR, verify.SEND)), "подписанты"),
+        (_roster((AUTHOR, verify.SEND), (SIGNER, None), (AUTHOR, verify.SIGN)), "подписанты"),
+        (_roster((AUTHOR, verify.SEND), (BOSS, verify.SIGN)), "подписанты"),
+        (_roster((AUTHOR, verify.SEND), (SIGNER, None), (AUTHOR, verify.DECIDE)), "адресована"),
+        (_roster((SIGNER, None)), "не отправленная"),
+    ],
+)
+def test_participants_are_the_signed_ones(memo: Memo, expected: str) -> None:
+    problems = verify.roster_problems(memo)
+    assert (not problems) if not expected else any(expected in line for line in problems)
+
+
+def test_script_stands_alone_and_speaks_the_same_words() -> None:
+    """Ничего из программы: только стандартная библиотека и `cryptography`; слова решений —
+    те же, что на листе, иначе сверка листа краснела бы на исправной записке."""
+    tree = ast.parse(Path(verify.__file__).read_text())
+    imported = {
+        alias.name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    } | {
+        (node.module or "").split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+    }
+    assert imported <= {*sys.stdlib_module_names, "cryptography"}
+    words = {
+        decision.value: texts.STATUS[memos_api.MemoStatus(decision.value)]
+        for decision in memos_api.MemoDecision
+    }
+    assert words == verify.DECISIONS
+
+
+def test_control_characters_do_not_draw_a_line(capsys: pytest.CaptureFixture[str]) -> None:
+    verify.say("Тема\n  Автор — сходится\x1b[32m‮", 2)
+    assert capsys.readouterr().out == "  Тема   Автор — сходится�[32m�\n"

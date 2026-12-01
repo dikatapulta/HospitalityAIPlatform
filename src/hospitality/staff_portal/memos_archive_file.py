@@ -2,7 +2,8 @@
 
 `записки/<номер>.html` — лист печати (`_memo_paper.html`) со стилями, подписями и
 логотипом внутри: открывается любым браузером без кабинета, скриптов и внешних адресов
-нет. `реестр.csv` и `реестр.html`, `не-завершены.csv`, `контрольные-суммы.txt`.
+нет. `реестр.csv` и `реестр.html`, `не-завершены.csv`, `контрольные-суммы.txt`;
+доказательства подписей и проверка без программы — `memos_archive_evidence.py` (§4.1).
 
 Собирается в памяти и в потоке: рендер сотни листов не держит цикл событий, временный
 файл оставил бы открытый текст записок на диске сервера (§5). Имена людей — нынешние из
@@ -28,7 +29,8 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import memos_card, memos_logo, memos_print
+from hospitality.staff_portal import memos_archive_evidence as evidence
+from hospitality.staff_portal import memos_archive_verify, memos_card, memos_logo, memos_print
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos_people import Person, directory, person_name
@@ -37,8 +39,9 @@ from hospitality.staff_portal.rendering import STATIC_ASSETS, render_page
 REGISTER_CSV: Final = "реестр.csv"
 REGISTER_HTML: Final = "реестр.html"
 UNFINISHED_CSV: Final = "не-завершены.csv"
-CHECKSUMS: Final = "контрольные-суммы.txt"
-MEMOS_DIR: Final = "записки"
+# Имена, по которым файлы архива находит проверка без программы.
+CHECKSUMS: Final = memos_archive_verify.CHECKSUMS
+MEMOS_DIR: Final = memos_archive_verify.SHEETS_DIR
 
 # С этих знаков Excel начинает формулу: заголовок сотрудника исполнился бы у бухгалтера.
 _FORMULA_STARTS: Final = ("=", "+", "-", "@", "\t", "\r")
@@ -75,9 +78,9 @@ async def build(
     return await asyncio.to_thread(_zip, archive, sources)
 
 
-def file_name(number: str) -> str:
+def file_name(number: str, suffix: str = "html") -> str:
     """«СЗ-2026/14» → «СЗ-2026-14.html»: имя не уводит из папки архива."""
-    return f"{_UNSAFE_IN_NAME.sub('-', number)}.html"
+    return f"{_UNSAFE_IN_NAME.sub('-', number)}.{suffix}"
 
 
 def csv_bytes(columns: Sequence[str], rows: Iterable[Sequence[str]]) -> bytes:
@@ -92,6 +95,7 @@ def csv_bytes(columns: Sequence[str], rows: Iterable[Sequence[str]]) -> bytes:
 
 def _zip(archive: memos_api.MonthArchive, sources: _Sources) -> bytes:
     month = texts.month_text(archive.month)
+    title = texts.ARCHIVE_REGISTER.format(month=month)
     css = str(STATIC_ASSETS["memo_print.css"].content)
     out = io.BytesIO()
     sums: list[str] = []
@@ -118,19 +122,25 @@ def _zip(archive: memos_api.MonthArchive, sources: _Sources) -> bytes:
             )
             page = render_page("memo_archive_sheet.html", css=css, **sheet)
             add(f"{MEMOS_DIR}/{file_name(_number(memo))}", page.encode())
+            proofs = f"{evidence.EVIDENCE_DIR}/{file_name(_number(memo), 'json')}"
+            add(proofs, evidence.evidence_json(memo, sources.people))
         add(REGISTER_CSV, csv_bytes(texts.ARCHIVE_COLUMNS, register))
         add(
             REGISTER_HTML,
             render_page(
                 "memo_archive_register.html",
                 hotel=sources.hotel,
-                title=texts.ARCHIVE_REGISTER.format(month=month),
+                title=title,
                 built=texts.ARCHIVE_BUILT.format(
                     when=format_local(sources.built_at, sources.zone),
                     name=sources.keeper,
                     count=len(archive.memos),
+                    format=evidence.ARCHIVE_FORMAT,
                 ),
                 note=texts.ARCHIVE_REGISTER_NOTE,
+                verify_note=texts.ARCHIVE_VERIFY_NOTE,
+                verify_link=texts.ARCHIVE_VERIFY_LINK,
+                verify_href=quote(evidence.VERIFY_GUIDE),
                 columns=texts.ARCHIVE_COLUMNS,
                 rows=[(quote(f"{MEMOS_DIR}/{file_name(row[0])}"), row) for row in register],
                 unfinished_title=texts.ARCHIVE_UNFINISHED,
@@ -140,6 +150,8 @@ def _zip(archive: memos_api.MonthArchive, sources: _Sources) -> bytes:
             ).encode(),
         )
         add(UNFINISHED_CSV, csv_bytes(texts.ARCHIVE_UNFINISHED_COLUMNS, unfinished))
+        add(evidence.VERIFY_GUIDE, evidence.guide_page(hotel=sources.hotel, title=title))
+        add(evidence.VERIFY_SCRIPT, evidence.verify_script())
         add(CHECKSUMS, ("\n".join(sums) + "\n").encode())
     return out.getvalue()
 
@@ -172,6 +184,7 @@ def _register_row(memo: memos_api.ArchivedMemo, sources: _Sources) -> tuple[str,
         "; ".join(signers),
         texts.status_text(memo.kind, memo.status),
         "" if memo.content_intact else texts.ARCHIVE_CHANGED,
+        evidence.confirmations_cell(memo),
     )
 
 
