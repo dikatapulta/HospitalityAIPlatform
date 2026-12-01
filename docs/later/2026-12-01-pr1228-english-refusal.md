@@ -1,0 +1,1 @@
+- [ ] 01.12 — ревью PR #1228 — `static/hotel_sections.js` показывает `error.message` любого отказа, а по-русски написан только `ERR-PLATFORM-013`: сессия суперадмина живёт час, и «Сохранить» после неё отвечает английским «Staff session is missing, invalid or expired»; отель без конфига — так же. Образец рядом — `MESSAGES` по кодам в `floors.js`.
