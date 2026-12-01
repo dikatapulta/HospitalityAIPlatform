@@ -1,6 +1,7 @@
 /* Окно подтверждения действия под именем (spec 0077 §4, §9; templates/_memo_confirm.html,
  * memos_actions_api.py): window.NecturnMemoConfirm.run(memoId, intent) → Promise<статус
- * записи | null>. null — человек закрыл окно, ничего не сделано.
+ * записи | null>. null — человек закрыл окно, ничего не сделано. Архив месяца (spec 0088,
+ * memo_archive.js) отвечает файлом: вместо статуса — {blob, sha256}.
  *
  *   POST {api}/{memoId}/begin {intent} → {challenge_id, options}; options — параметры
  *     navigator.credentials.get или null (ключей нет — только пароль);
@@ -33,6 +34,9 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body || {})
     });
+    if (response.ok && (response.headers.get("Content-Type") || "").startsWith("application/zip")) {
+      return { status: { blob: await response.blob(), sha256: response.headers.get("X-Archive-Sha256") } };
+    }
     var data = null;
     try { data = await response.json(); } catch (error) { /* не конверт */ }
     if (!response.ok) {
@@ -57,6 +61,7 @@
     if (error.code === "ERR-AUTH-006") return msg.msgTooManyAttempts;
     if (error.code === "ERR-MEMO-003") return msg.msgNoSample;
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
+    if (error.code === "ERR-FILES-005") return msg.msgUnreadable;
     if (error.code === "ERR-PLATFORM-002" && error.reason === "comment_required") {
       return msg.msgCommentRequired;
     }
@@ -95,7 +100,7 @@
 
   async function complete(answer) {
     busy(true);
-    show("");
+    show(current.intent.kind === "archive" ? msg.msgArchiveBusy : "");
     try {
       var body = Object.assign({ intent: current.intent, challenge_id: current.challenge }, answer);
       var done = await post("/" + current.memoId + "/complete", body);

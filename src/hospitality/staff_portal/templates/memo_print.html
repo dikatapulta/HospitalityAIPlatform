@@ -1,18 +1,13 @@
 {# Страница печати записки (spec 0077 §5.1, §9; #936, #1225). Контекст — memos_print.print_context.
-   Лист .memo-paper — бумага и на экране, и на принтере: чёрным по белому в обеих темах
-   (static/memo_print.css). На экране над ним — кнопка печати ([data-memo-print],
+   Лист .memo-paper (_memo_paper.html) — бумага и на экране, и на принтере: чёрным по белому
+   в обеих темах (static/memo_print.css). На экране над ним — кнопка печати ([data-memo-print],
    static/memos.js: window.print), «К записке» и подсказка про PDF; на бумагу они не идут.
    Карточку записи лист не трогает: её лист подписей — _memo_sheet.html, здесь свои строки. #}
 {% extends "layout.html" %}
-{% from "_memo_signature_svg.html" import signature_ink %}
 {% block title %}{{ number }} — печать — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/memo_print.css?v={{ memo_print_css_version }}">{% endblock %}
 {% block brand %}{{ kind }} · {{ tenant_name }}{% endblock %}
 {% block content %}
-{% macro mark(line) %}
-<span class="memo-paper-ink">{% if line.ink %}{{ signature_ink(line.ink, "Подпись: " ~ line.name) }}{% endif %}</span>
-<span class="memo-paper-when">{{ line.when }}{% if line.method %}<small>{{ line.method }}</small>{% endif %}</span>
-{% endmacro %}
 <div class="memo-print-tools">
   <div class="request-actions">
     <button type="button" class="btn btn-primary" data-memo-print>{{ print_button }}</button>
@@ -20,47 +15,6 @@
   </div>
   <p class="hint">{{ print_hint }}</p>
 </div>
-<article class="memo-paper">
-  <header class="memo-paper-head">
-    {% if logo %}<img class="memo-paper-{{ logo.kind }}" src="{{ logo.url }}" alt="{{ tenant_name }}">{% endif %}
-    {% if not logo or logo.kind == "sign" %}<span class="memo-paper-hotel">{{ tenant_name }}</span>{% endif %}
-  </header>
-  <h1 class="memo-paper-title">{{ heading }}</h1>
-  <dl class="memo-paper-fields">
-    {% for label, value in fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
-  </dl>
-  {% if based_on %}<p class="memo-paper-note">{{ based_on }}</p>{% endif %}
-  <div class="memo-paper-text">
-    {% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
-  </div>
-  {% if content_changed %}<p class="memo-paper-alert">{{ content_changed }}</p>{% endif %}
-  <div class="memo-paper-row">
-    <span><b>{{ author.label }}:</b> {{ author.name }}</span>
-    {{ mark(author) }}
-  </div>
-  {% if signers %}
-  <section class="memo-paper-signers">
-    <h2>{{ signers_title }}</h2>
-    {% for line in signers %}
-    <div class="memo-paper-row">
-      <span>{{ line.name }}{% if line.position %}<small>{{ line.position }}</small>{% endif %}</span>
-      <span>{{ line.response }}{% if line.remark %}<small class="memo-paper-remark">{{ line.remark }}</small>{% endif %}</span>
-      {{ mark(line) }}
-    </div>
-    {% endfor %}
-  </section>
-  {% endif %}
-  {% if decision %}
-  <section class="memo-paper-decision">
-    <div class="memo-paper-row">
-      <span><b>{{ decision.label }}:</b> {{ decision.name }}</span>
-      {{ mark(decision) }}
-    </div>
-    {% if decision.comment %}<p class="memo-paper-comment">{{ decision.comment }}</p>{% endif %}
-  </section>
-  {% endif %}
-  {% if status %}<p class="memo-paper-status">{{ status }}</p>{% endif %}
-  <footer class="memo-paper-footer">{{ footer }}</footer>
-</article>
+{% include "_memo_paper.html" %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% endblock %}

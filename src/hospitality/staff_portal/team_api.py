@@ -2,8 +2,8 @@
 и отзыв приглашения, сменить уровень и службы, отметки согласия на ИИ-разделы
 (spec 0082), должность для печати записок (spec 0077 §5.1), отключить, ссылка нового пароля
 сотруднику и старшему (#944) — только менеджер; суперадмину — ещё ссылка нового
-пароля менеджеру и стирание учётки (spec 0044). Зовёт `static/team.js`;
-«Пригласить списком» — `team_invites_api.py`.
+пароля менеджеру и хранителю архива, стирание учётки (spec 0044) и сам хранитель архива
+записок (spec 0088). Зовёт `static/team.js`; «Пригласить списком» — `team_invites_api.py`.
 
 Новый менеджер — только с паролем того, кто действует (#970, слово основателя 14.11):
 приглашение уровня «Менеджер», «Новая ссылка» у такого приглашения и смена уровня на
@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Body, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hospitality.modules.memos import api as memos_api
@@ -27,13 +27,14 @@ from hospitality.platform import (
     staff_invites,
     staff_job_titles,
     staff_manager_grants,
+    staff_memo_archive,
     staff_superadmin,
     staff_team,
 )
 from hospitality.platform.models import MAX_JOB_TITLE_CHARS, AiRecipient, StaffRole
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
-from hospitality.staff_portal import memos, team
+from hospitality.staff_portal import memos, memos_push, team
 from hospitality.staff_portal.browser import STAFF_DEVICE_COOKIE, require_json_same_origin
 
 router = APIRouter(prefix="/{tenant_slug}/api", tags=["staff-portal"])
@@ -307,6 +308,33 @@ async def reset_team_member_password(request: Request, user_id: uuid.UUID) -> Pa
         login=grant.login,
         expires_in_hours=get_settings().staff_password_reset_ttl_hours,
     )
+
+
+class ArchiveKeeperBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    keeper: bool
+
+
+@router.post(
+    "/team/members/{user_id}/archive-keeper",
+    summary="Суперадмин: назначить или снять хранителя архива записок (spec 0088 §3)",
+)
+async def set_team_member_archive_keeper(
+    request: Request, user_id: uuid.UUID, body: ArchiveKeeperBody, background: BackgroundTasks
+) -> dict[str, bool]:
+    """Только суперадмин, по приказу отеля: менеджер назначил бы сам себя. Третий —
+    ERR-AUTH-021. Смена — строка журнала изменений и пуш менеджерам; записки выключены —
+    назначить нельзя (404), снять можно."""
+    context = await _authorized_superadmin(request)
+    if body.keeper:
+        await memos.require_section(context)
+    changed = await staff_memo_archive.set_memo_archive_keeper(
+        user_id, context.tenant_id, keeper=body.keeper, actor=context.actor()
+    )
+    if changed:
+        background.add_task(memos_push.notify_keeper_change, context, user_id)
+    return {"ok": True}
 
 
 @router.post("/team/members/{user_id}/erase", summary="Суперадмин: стереть учётку (spec 0044 §5)")

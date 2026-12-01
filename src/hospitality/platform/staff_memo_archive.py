@@ -9,6 +9,10 @@
 отеля, иначе два назначения разом дали бы третьего. `FOR NO KEY UPDATE`, а не
 `FOR UPDATE`: вставки строк этого отеля (FK) назначение не ждут.
 
+Назначение гасит живые ссылки нового пароля сотрудника: выданную раньше менеджером он
+мог бы открыть сам и войти хранителем; новую хранителю выдаёт только суперадмин
+(`staff_superadmin.issue_password_reset`).
+
 Каждая смена — строка журнала изменений (spec 0041) и `SuperadminActed` основателю в
 той же транзакции. Право проверяется по базе на каждом шаге архива
 (`is_memo_archive_keeper`): отключённый и стёртый сотрудник теряет его сразу, хотя
@@ -34,7 +38,11 @@ from hospitality.platform.models import (
 )
 from hospitality.platform.staff_actions import StaffActionRecord, StaffActor, record_staff_action
 from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND
-from hospitality.platform.staff_superadmin import load_member_target, require_active_superadmin
+from hospitality.platform.staff_superadmin import (
+    expire_member_resets,
+    load_member_target,
+    require_active_superadmin,
+)
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import publish
@@ -72,11 +80,11 @@ async def is_memo_archive_keeper(user_id: uuid.UUID, tenant_id: uuid.UUID) -> bo
 
 async def set_memo_archive_keeper(
     user_id: uuid.UUID, tenant_id: uuid.UUID, *, keeper: bool, actor: StaffActor
-) -> None:
+) -> bool:
     """Назначить или снять хранителя архива записок отеля (spec 0088 §3).
 
     `actor` — суперадмин (иначе ERR-AUTH-003). Назначают действующего сотрудника любого
-    уровня; снять можно и с отключённого. Идемпотентна: то же самое — не операция."""
+    уровня; снять можно и с отключённого. Идемпотентна: то же самое — не операция (False)."""
     with tenant_context(tenant_id):
         async with session_scope() as session:
             await require_active_superadmin(session, actor.user_id)
@@ -85,9 +93,10 @@ async def set_memo_archive_keeper(
             )
             user, membership = await load_member_target(session, user_id, tenant_id, actor.user_id)
             if membership.memo_archive_keeper == keeper:
-                return
+                return False
             if keeper:
                 await _require_room(session, user, membership)
+                await expire_member_resets(session, user_id)
             membership.memo_archive_keeper = keeper
             record_staff_action(
                 session,
@@ -117,6 +126,7 @@ async def set_memo_archive_keeper(
         keeper=keeper,
         actor_user_id=str(actor.user_id),
     )
+    return True
 
 
 async def _require_room(session: AsyncSession, user: User, membership: TenantMembership) -> None:

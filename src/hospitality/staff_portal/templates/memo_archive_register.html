@@ -1,0 +1,49 @@
+{# Реестр архива месяца (spec 0088 §4) — отдельный файл без кабинета: ссылки ведут на листы
+   в папке «записки» рядом. Контекст — memos_archive_file; скриптов и внешних адресов нет. -#}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{{ title }} — {{ hotel }}</title>
+<style>
+body { margin: 0; padding: 24px; background: #fff; color: #000; font: 14px/1.4 Arial, "Liberation Sans", sans-serif; }
+h1 { margin: 0 0 4px; font-size: 20px; }
+h2 { margin: 24px 0 8px; font-size: 16px; }
+p { margin: 0 0 8px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { background: #eee; }
+@page { size: A4 landscape; margin: 12mm; }
+@media print { body { padding: 0; font-size: 10px; } }
+</style>
+</head>
+<body>
+<h1>{{ title }}</h1>
+<p>{{ hotel }}</p>
+<p>{{ built }}</p>
+<p>{{ note }}</p>
+<table>
+<thead><tr>{% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for href, row in rows %}
+<tr>{% for cell in row %}<td>{% if loop.first %}<a href="{{ href }}">{{ cell }}</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+<h2>{{ unfinished_title }}</h2>
+{% if unfinished %}
+<table>
+<thead><tr>{% for column in unfinished_columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in unfinished %}
+<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p>{{ unfinished_empty }}</p>
+{% endif %}
+</body>
+</html>

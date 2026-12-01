@@ -1,8 +1,9 @@
 """Страницы раздела «Служебные записки» (`readme/memos.md`): вкладки с поиском, карточка
 записи, страница печати, форма черновика; объяснительные — требование, его фото, черновик
-и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6). Контекст собирают `memos.py`
-(«Моя подпись»), `memos_card.py` (с `memos_search.py`), `memos_print.py`,
-`memos_explanations.py`, `memos_demands.py`, `memos_templates.py` и `memos_logo.py`.
+и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6); «Архив» хранителя (#1214).
+Контекст собирают `memos.py` («Моя подпись»), `memos_card.py` (с `memos_search.py`),
+`memos_print.py`, `memos_explanations.py`, `memos_demands.py`, `memos_templates.py`,
+`memos_logo.py` и `memos_archive.py`.
 
 Канон авторизации и рендера — `pages.py`; действия — `memos_actions_api.py` и
 `memo_signature_api.py`. Маршруты записи (`new`, `{id}`) объявлены раньше вкладки:
@@ -21,6 +22,7 @@ from hospitality.platform.files import file_response
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
     memos,
+    memos_archive,
     memos_card,
     memos_demands,
     memos_explanations,
@@ -45,7 +47,7 @@ async def memo_new(request: Request, tenant_slug: str) -> Response:
         return result
     config = await memos.require_section(result)
     context = {
-        **memos.tabs_context(result, None),
+        **await memos.tabs_context(result, None),
         **await memos_card.draft_context(result, config, None),
     }
     return await pages.hotel_page(result, "memo_draft.html", **context)
@@ -62,10 +64,25 @@ async def memo_templates(request: Request, tenant_slug: str) -> Response:
     if not memos.manages_templates(result):
         raise HTTPException(status_code=404)
     context = {
-        **memos_templates.page_context(result, config),
+        **await memos_templates.page_context(result, config),
         **memos_logo.card_context(result, config),
     }
     return await pages.hotel_page(result, "memo_templates.html", **context)
+
+
+@router.get("/{tenant_slug}/memos/archive", response_class=HTMLResponse, include_in_schema=False)
+async def memo_archive(request: Request, tenant_slug: str) -> Response:
+    """«Архив» — только действующему хранителю (spec 0088 §3); остальным, менеджеру и
+    суперадмину тоже, — 404, как неизвестный адрес."""
+    del tenant_slug
+    result = await pages.page_context(request, memos.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await memos.require_section(result)
+    if not await memos_api.is_archive_keeper(result):
+        raise HTTPException(status_code=404)
+    context = await memos_archive.page_context(result, config.tzinfo)
+    return await pages.hotel_page(result, "memo_archive.html", **context)
 
 
 @router.get("/{tenant_slug}/memos/logo/{file_id:uuid}", include_in_schema=False)
@@ -94,7 +111,7 @@ async def explanation_new(
         return result
     await memos.require_section(result)
     context = {
-        **memos.tabs_context(result, None),
+        **await memos.tabs_context(result, None),
         **await memos_explanations.new_context(result, demand),
     }
     return await pages.hotel_page(result, "memo_explanation.html", **context)
@@ -164,12 +181,12 @@ async def memo_edit(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
     card = await memos_card.own_draft(result, memo_id)
     if card.kind is memos_api.MemoKind.EXPLANATION:
         context = {
-            **memos.tabs_context(result, None),
+            **await memos.tabs_context(result, None),
             **await memos_explanations.edit_context(result, card),
         }
         return await pages.hotel_page(result, "memo_explanation.html", **context)
     draft = await memos_card.draft_context(result, config, card)
-    context = {**memos.tabs_context(result, None), **draft}
+    context = {**await memos.tabs_context(result, None), **draft}
     return await pages.hotel_page(result, "memo_draft.html", **context)
 
 
@@ -188,7 +205,7 @@ async def explanation_supplement(
         return result
     await memos.require_section(result)
     context = {
-        **memos.tabs_context(result, None),
+        **await memos.tabs_context(result, None),
         **await memos_explanations.supplement_context(result, memo_id),
     }
     return await pages.hotel_page(result, "memo_explanation.html", **context)
@@ -223,7 +240,7 @@ async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
         return result
     config = await memos.require_section(result)
     card = await memos_card.card_context(result, memo_id, config.tzinfo)
-    context = {**memos.tabs_context(result, None), **card}
+    context = {**await memos.tabs_context(result, None), **card}
     return await pages.hotel_page(result, "memo_card.html", **context)
 
 

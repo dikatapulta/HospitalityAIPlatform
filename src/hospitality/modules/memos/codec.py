@@ -136,6 +136,17 @@ def seal_export_proof(row: MemoArchiveExport, proof: ConfirmationProof) -> bytes
     )
 
 
+def export_proof(row: MemoArchiveExport) -> ConfirmationProof:
+    raw = _open(
+        row.tenant_id,
+        MemoArchiveExport.__tablename__,
+        row.id,
+        "proof_ciphertext",
+        row.proof_ciphertext,
+    )
+    return ConfirmationProof.model_validate_json(raw)
+
+
 def seal_receipt(demand: MemoDemand, proof: ConfirmationProof) -> bytes:
     return _seal(
         demand.tenant_id,

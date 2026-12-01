@@ -15,25 +15,20 @@ ERR-AUTH-017, бюджет пароля — ERR-AUTH-006. Пуш следующ�
 from __future__ import annotations
 
 import uuid
-from typing import Literal, Self
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.shared.clientip import client_ip
-from hospitality.staff_portal import browser, memos, memos_push
+from hospitality.staff_portal import memos, memos_push
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos import card_href
+from hospitality.staff_portal.memos_confirm_body import ConfirmAnswer, module_answer
 
 router = APIRouter(prefix="/{tenant_slug}/api/memos", tags=["staff-portal"])
-
-# Пароль кабинета — тот же предел, что у формы входа и «Моей подписи».
-_PASSWORD_MAX_LENGTH = 256
-# Ответ браузера на `navigator.credentials.get` — сотни байт (как в `staff_confirm`).
-_CREDENTIAL_MAX_LENGTH = 16_384
 
 
 class IntentBody(BaseModel):
@@ -42,18 +37,8 @@ class IntentBody(BaseModel):
     intent: memos_api.MemoIntent
 
 
-class CompleteBody(IntentBody):
-    """Ответ окна подтверждения: ключ устройства (`credential`) или пароль — одно из двух."""
-
-    challenge_id: str = Field(min_length=1, max_length=128)
-    credential: str | None = Field(default=None, min_length=1, max_length=_CREDENTIAL_MAX_LENGTH)
-    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_LENGTH)
-
-    @model_validator(mode="after")
-    def _one_answer(self) -> Self:
-        if (self.credential is None) == (self.password is None):
-            raise ValueError("send either credential or password")
-        return self
+class CompleteBody(ConfirmAnswer):
+    intent: memos_api.MemoIntent
 
 
 async def _actor(request: Request) -> StaffContext:
@@ -62,22 +47,6 @@ async def _actor(request: Request) -> StaffContext:
     staff = await memos.any_role(request)
     await memos.require_section(staff)
     return staff
-
-
-def _answer(
-    request: Request, body: CompleteBody
-) -> memos_api.PasskeyAnswer | memos_api.PasswordAnswer:
-    if body.credential is not None:
-        return memos_api.PasskeyAnswer(
-            challenge_id=body.challenge_id, credential_json=body.credential
-        )
-    assert body.password is not None  # валидатор: ровно одно из двух
-    return memos_api.PasswordAnswer(
-        challenge_id=body.challenge_id,
-        password=body.password,
-        client_ip=client_ip(request),
-        device_token=request.cookies.get(browser.STAFF_DEVICE_COOKIE),
-    )
 
 
 async def _push_next(
@@ -181,7 +150,8 @@ async def complete(
     request: Request, memo_id: uuid.UUID, body: CompleteBody, background: BackgroundTasks
 ) -> dict[str, str]:
     staff = await _actor(request)
-    status = await memos_api.complete_action(staff, memo_id, body.intent, _answer(request, body))
+    answer = module_answer(request, body)
+    status = await memos_api.complete_action(staff, memo_id, body.intent, answer)
     if isinstance(body.intent, memos_api.SendIntent):
         await _push_next(background, staff, memo_id, "sent")
     elif isinstance(body.intent, memos_api.DecisionIntent):

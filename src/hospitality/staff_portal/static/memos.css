@@ -53,6 +53,8 @@
 
 .memo-card { display: grid; gap: 16px; }
 .memo-title { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+/* Сумма файла архива (spec 0088 §4): 64 знака — переносится в любом месте. */
+.memo-archive-sum { overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; }
 /* Текст человека — как написан: переносы строк сохраняются, разметки нет. */
 .memo-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 

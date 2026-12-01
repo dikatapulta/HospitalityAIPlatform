@@ -88,6 +88,12 @@
     {% include "_memo_sheet.html" %}
   </section>
 
+  {% if archive_lines %}
+  <section class="card memo-block">
+    {% for line in archive_lines %}<p class="hint">{{ line }}</p>{% endfor %}
+  </section>
+  {% endif %}
+
   {% if views %}
   <section class="card memo-block">
     <details>

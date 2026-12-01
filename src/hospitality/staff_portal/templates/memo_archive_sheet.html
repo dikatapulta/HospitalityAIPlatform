@@ -1,0 +1,23 @@
+{# Записка в архиве месяца (spec 0088 §4): отдельный файл без кабинета — стили, подписи и
+   логотип внутри, скриптов и внешних адресов нет. Контекст — memos_print.sheet_context и
+   css (static/memo_print.css, свой файл — поэтому без экранирования). -#}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<title>{{ number }} — {{ tenant_name }}</title>
+<style>
+:root { --line: #c9c9c9; }
+body { margin: 0; padding: 16px; background: #f1f1f1; }
+@media print { body { padding: 0; } }
+{{ css | safe }}
+</style>
+</head>
+<body>
+<div class="page">
+{% include "_memo_paper.html" %}
+</div>
+</body>
+</html>

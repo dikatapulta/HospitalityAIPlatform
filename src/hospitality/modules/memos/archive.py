@@ -38,6 +38,7 @@ from hospitality.modules.memos.cards import (
     signed_card,
 )
 from hospitality.modules.memos.codec import archive_subject, seal_export_proof
+from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
     MemoArchiveExport,
@@ -147,19 +148,12 @@ async def list_archive_months(staff: StaffContext) -> list[ArchiveMonth]:
         )
         starts = [period.start for period in periods]
         counts = Counter(bisect_right(starts, moment) - 1 for (moment,) in completed)
-        exports: defaultdict[date, list[ArchiveExportDetail]] = defaultdict(list)
-        for row in await session.scalars(
-            select(MemoArchiveExport).order_by(MemoArchiveExport.exported_at)
-        ):
-            exports[row.month].append(
-                ArchiveExportDetail(
-                    month=row.month,
-                    user_id=row.user_id,
-                    exported_at=row.exported_at,
-                    memo_count=row.memo_count,
-                    sha256=row.sha256,
-                )
-            )
+        rows = list(
+            await session.scalars(select(MemoArchiveExport).order_by(MemoArchiveExport.exported_at))
+        )
+    exports: defaultdict[date, list[ArchiveExportDetail]] = defaultdict(list)
+    for export in await read_exports(rows):
+        exports[export.month].append(export)
     months = [
         ArchiveMonth(month=period.month, memo_count=counts[index], exports=exports[period.month])
         for index, period in enumerate(periods)

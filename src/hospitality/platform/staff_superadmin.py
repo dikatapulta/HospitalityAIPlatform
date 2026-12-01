@@ -86,7 +86,8 @@ logger = get_logger(module=__name__)
 _manager_role: Final = require_role(StaffRole.MANAGER)
 
 # Чей пароль менеджер отеля сбрасывает сам (#944). Пароль менеджера — только
-# суперадмин: сбросить пароль значит суметь войти под этим человеком.
+# суперадмин: сбросить пароль значит суметь войти под этим человеком. По той же причине
+# хранителю архива записок — любого уровня — тоже только суперадмин (spec 0088 §3).
 MANAGER_RESETTABLE_ROLES: Final = frozenset({StaffRole.STAFF, StaffRole.SENIOR})
 
 
@@ -307,20 +308,21 @@ async def load_member_target(
     """Цель действия: учётка, у которой есть членство В ЭТОМ отеле (любого
     статуса — отключённых тоже стирают), не стёртая, не своя, не суперадмин.
 
-    FOR UPDATE на строке `users` — сериализация двух суперадмин-действий над
-    одной учёткой (стирание против выдачи ссылки)."""
+    FOR UPDATE на строке `users` — сериализация двух действий над одной учёткой
+    (стирание или назначение хранителя архива против выдачи ссылки). Членство читается
+    после блокировки: ждавший её видит отметку, поставленную соседним действием."""
     if user_id == actor_user_id:
         raise AppError(
             code=ERR_AUTH_SELF_ACTION,
             message="The superadmin cannot do this to their own account here",
             status_code=409,
         )
+    user = await session.get(User, user_id, with_for_update=True)
     membership = await session.scalar(
         select(TenantMembership).where(
             TenantMembership.user_id == user_id, TenantMembership.tenant_id == tenant_id
         )
     )
-    user = await session.get(User, user_id, with_for_update=True)
     if membership is None or user is None or user.status is UserStatus.ERASED:
         raise AppError(
             code=ERR_AUTH_USER_NOT_FOUND,
@@ -351,6 +353,29 @@ async def _hotel_identity(
     return None
 
 
+async def _keeps_memo_archive(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Хранитель архива записок хоть в одном отеле: новый пароль открывает учётку, а не
+    членство, и ссылка, выданная в соседнем отеле, открыла бы архив этого."""
+    found = await session.scalar(
+        select(TenantMembership.id)
+        .where(
+            TenantMembership.user_id == user_id,
+            TenantMembership.memo_archive_keeper.is_(True),
+            TenantMembership.status == MembershipStatus.ACTIVE,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
+async def expire_member_resets(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Погасить все живые ссылки нового пароля учётки — во всех отелях."""
+    identity_ids = list(
+        await session.scalars(select(UserIdentity.id).where(UserIdentity.user_id == user_id))
+    )
+    await _expire_live_resets(session, identity_ids, utc_now())
+
+
 async def _expire_live_resets(
     session: AsyncSession, identity_ids: list[uuid.UUID], now: datetime
 ) -> None:
@@ -375,7 +400,8 @@ async def issue_password_reset(
 
     Цель — активный сотрудник этого отеля с логином. Выдаёт суперадмин — любому,
     кроме себя и суперадмина; менеджер отеля — только сотруднику и старшему
-    (`MANAGER_RESETTABLE_ROLES`, иначе ERR-AUTH-003), себе — ERR-AUTH-011.
+    (`MANAGER_RESETTABLE_ROLES`), не хранящим архив записок, иначе ERR-AUTH-003; себе —
+    ERR-AUTH-011.
     Уведомление основателю — в обоих случаях, своим текстом. Новая ссылка
     гасит прежние того же сотрудника. До использования ссылки ничего не
     меняется: старый пароль работает, сессии живы."""
@@ -386,10 +412,13 @@ async def issue_password_reset(
         async with session_scope() as session:
             by_superadmin = await _reset_actor_is_superadmin(session, actor_user_id, tenant_id)
             user, membership = await load_member_target(session, user_id, tenant_id, actor_user_id)
-            if not by_superadmin and membership.role_key not in MANAGER_RESETTABLE_ROLES:
+            if not by_superadmin and (
+                membership.role_key not in MANAGER_RESETTABLE_ROLES
+                or await _keeps_memo_archive(session, user_id)
+            ):
                 raise AppError(
                     code=ERR_AUTH_FORBIDDEN,
-                    message="Only the superadmin can reset a manager's password",
+                    message="Only the superadmin can reset the password of this member",
                     status_code=403,
                 )
             hotel_identity = await _hotel_identity(session, user_id, tenant_id)
@@ -472,15 +501,10 @@ async def erase_member(
                 .where(TenantMembership.user_id == user_id)
                 .values(job_title=None)
             )
-            identity_ids = list(
-                await session.scalars(
-                    select(UserIdentity.id).where(UserIdentity.user_id == user_id)
-                )
-            )
             await session.execute(
                 update(UserIdentity).where(UserIdentity.user_id == user_id).values(secret_hash=None)
             )
-            await _expire_live_resets(session, identity_ids, now)
+            await expire_member_resets(session, user_id)
             await revoke_user_passkeys(session, user_id, PasskeyRevokeReason.ERASED)
             invites_revoked = await revoke_issued_invites(session, user_id)
             push_subscriptions = await staff_push.delete_member_subscriptions(session, user_id)
