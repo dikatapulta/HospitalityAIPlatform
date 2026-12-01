@@ -56,6 +56,7 @@ from hospitality.staff_portal import (
     demo_pages,
     documents_pages,
     floors_api,
+    hotel_sections_api,
     housekeeping_pages,
     ideas_api,
     knowledge_api,
@@ -223,3 +224,4 @@ router.include_router(passkey_notice_api.router)
 router.include_router(showroom_api.router)
 router.include_router(demo_data_api.router)
 router.include_router(chat_look_api.router)
+router.include_router(hotel_sections_api.router)

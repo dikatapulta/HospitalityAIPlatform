@@ -27,8 +27,11 @@
 настоящий раздел; демо-ссылка «3D-модель» (#792) — так же, но только менеджеру и
 пока у отеля нет раздела «3D-витрина» (spec 0069: менеджеру и службам продаж и
 бронирования, при `TenantConfig.showroom.enabled`).
+Названия, порядок и выключатели разделов — `section_list.py`, здесь — права (`_rights`).
 Поверх всего — набор разделов отеля (`TenantConfig.cabinet_sections`, spec 0087):
-раздел вне набора не показывается никому, а прямой адрес закрывает `sections.py`.
+раздел вне набора не показывается никому, а прямой адрес закрывает `sections.py`;
+экран набора «Разделы отеля» — только суперадмину и при любом наборе
+(`hotel_sections.py`).
 Меню лишь прячет ссылки: право проверяет сама страница (`pages.page_context`), и
 ссылка, показанная по ошибке, дала бы «нет доступа», а не чужие данные.
 """
@@ -43,7 +46,6 @@ from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.shared.config import get_settings
 from hospitality.staff_portal import (
     act_requests,
     catalog,
@@ -51,14 +53,11 @@ from hospitality.staff_portal import (
     demo_data,
     floors,
     ideas,
-    memos,
     mentor,
     new_request,
-    report,
-    room_board,
     scope,
+    section_list,
     showroom,
-    stats,
     team,
     turnovers,
 )
@@ -115,170 +114,92 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "team.html": "team",
     "demo_data.html": "demo_data",
     "showroom.html": "showroom",
+    "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
 
-# Группа «Управление»; остальные разделы — «Работа».
-_ADMIN_KEYS: Final = (
-    "knowledge",
-    "chat_look",
-    "changes",
-    "stats",
-    "report",
-    "team",
-    "demo_data",
-)
-
-# Пункты-ссылки на другие сайты (#628, #792): `path` у них — полный адрес `https://`.
-_EXTERNAL_KEYS: Final = ("mentor_link", "codex_link", "model_3d_link")
-
-
-def nav_items(staff: StaffContext, config: TenantConfig | None) -> list[dict[str, Any]]:
-    """Разделы, открытые роли, в порядке меню. `path` — хвост после /staff/{slug}.
-
-    `config` — конфиг отеля (None до онбординга): «Товары и меню» есть, только
-    пока каталог room service открыт и сотрудник вправе его править; раздел вне
-    набора отеля не показывается никому (spec 0087).
-    """
-    settings = get_settings()
+def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSection, bool]:
+    """Кому раздел положен по уровню, службе и согласию. Строка есть у каждого раздела:
+    новый без неё — `KeyError` на любой странице, а не пункт у всех молча."""
     is_reception = can_check_in(staff)
     is_manager = staff.role_key is StaffRole.MANAGER
     # Сводка и журнал старшего — по его службам (spec 0045 §3).
     is_senior = is_manager or staff.role_key is StaffRole.SENIOR
-    # Касса — демо целиком или только ручной бланк (#469, без пометки «демо»).
-    handover_on = settings.enable_demo_handover or settings.enable_handover_manual
-    # Выезды и уборка — ресепшен, хаускипинг и менеджер (spec 0046 §4), если
-    # раздел включён (§5, `ENABLE_TURNOVER_BOARD`).
-    can_see_turnovers = turnovers.board_enabled() and turnovers.rights_for(staff).can_view
-    # Этажи — те же ресепшен, хаускипинг и менеджер (spec 0053 §5), если раздел
-    # включён (§7, `ENABLE_HOUSEKEEPING_FLOORS`).
-    can_see_floors = floors.section_enabled() and floors.rights_for(staff).can_view
-    candidates: list[tuple[bool, str, str, str, str, bool]] = [
-        # (видно, ключ, путь, название, иконка, демо)
-        (True, "home", "", "Обзор", "grid", False),
-        (True, "requests", "/requests", "Очередь заявок", "inbox", False),
-        (is_reception, "checkin", "/checkin", "Заселение", "key", False),
-        # Переписка гостя с ботом (spec 0067 §2.5–§2.6) — при `ENABLE_STAFF_CONVERSATIONS`.
-        (
-            conversations.section_enabled() and conversations.can_view(staff),
-            "conversations",
-            "/conversations",
-            "Диалоги",
-            "dialogs",
-            False,
-        ),
-        (can_see_turnovers, "turnovers", "/turnovers", "Выезды и уборка", "broom", False),
-        (
-            can_see_turnovers and room_board.board_enabled(),
-            "rooms",
-            "/rooms",
-            "Номера",
-            "door",
-            False,
-        ),
-        (can_see_floors, "floors", "/floors", "Этажи", "layers", False),
-        # Забытые вещи (демо #604) — все вошедшие: находку пишет горничная, ищет ресепшен.
-        (
-            settings.enable_demo_lost_found,
-            "lost_found",
-            "/lost-found",
-            "Забытые вещи",
-            "tag",
-            True,
-        ),
-        # Касса — у стойки ресепшена, рядом с заселением и выездами (#606).
-        (
-            is_reception and handover_on,
-            "handover",
-            "/handover",
-            "Передача смены",
-            "handover",
-            settings.enable_demo_handover,
-        ),
-        (
-            bool(catalog.editable_catalogs(staff, config)),
-            "catalog",
-            "/catalog",
-            "Товары и меню",
-            "tray",
-            False,
-        ),
-        (
-            act_requests.nav_visible(staff),
-            "act_requests",
-            "/act-requests",
-            "Документы для АВР",
-            "doc",
-            False,
-        ),
+    # Выезды и уборка — ресепшен, хаускипинг и менеджер (spec 0046 §4).
+    can_see_turnovers = turnovers.rights_for(staff).can_view
+    return {
+        CabinetSection.HOME: True,
+        CabinetSection.REQUESTS: True,
+        CabinetSection.CHECKIN: is_reception,
+        CabinetSection.CONVERSATIONS: conversations.can_view(staff),
+        CabinetSection.TURNOVERS: can_see_turnovers,
+        CabinetSection.ROOMS: can_see_turnovers,
+        # Этажи — те же ресепшен, хаускипинг и менеджер (spec 0053 §5).
+        CabinetSection.FLOORS: floors.rights_for(staff).can_view,
+        # Находку пишет горничная, ищет ресепшен (#604).
+        CabinetSection.LOST_FOUND: True,
+        CabinetSection.HANDOVER: is_reception,
+        CabinetSection.CATALOG: bool(catalog.editable_catalogs(staff, config)),
+        CabinetSection.ACT_REQUESTS: act_requests.nav_visible(staff),
         # ИИ-разделы — ещё и с отметкой согласия сотрудника на их получателя (spec 0082).
-        (mentor.open_for(staff, config), "mentor", "/mentor", "Наставник", "chat", False),
-        # Демо-ссылки к показу 05.11 (#628): путь — внешний адрес из настроек.
-        (
-            bool(settings.demo_mentor_url) and not mentor.section_on(config),
-            "mentor_link",
-            settings.demo_mentor_url,
-            "Наставник",
-            "chat",
-            True,
-        ),
-        (
-            bool(settings.demo_codex_url),
-            "codex_link",
-            settings.demo_codex_url,
-            "Кодекс отеля",
-            "book",
-            True,
-        ),
+        CabinetSection.MENTOR: mentor.open_for(staff, config),
+        CabinetSection.MENTOR_LINK: True,
+        CabinetSection.CODEX_LINK: True,
+        CabinetSection.IDEAS: ideas.open_for(staff, config),
         # 3D-витрина (spec 0069 §2.2) — менеджеру и службам продаж и бронирования.
-        (showroom.nav_visible(staff, config), "showroom", "/showroom", "3D-витрина", "cube", False),
-        # Демо-ссылка на 3D-витрину (#792) — только менеджеру и пока раздела нет.
-        (
-            is_manager and bool(settings.demo_3d_url) and not showroom.section_on(config),
-            "model_3d_link",
-            settings.demo_3d_url,
-            "3D-модель",
-            "cube",
-            True,
-        ),
-        # Идеи сотрудников разработчику (spec 0071 §2) — всем, если включено у отеля.
-        (ideas.open_for(staff, config), "ideas", "/ideas", ideas.NAV_TITLE, "bulb", False),
-        # Служебные записки и подпись (spec 0077 §5) — всем, если включено у отеля.
-        (memos.section_on(config), "memos", "/memos", memos.NAV_TITLE, "pen", False),
-        (is_senior, "summary", "/summary", "Сводка дня", "chart", False),
-        (is_manager, "knowledge", "/knowledge", "Справочник отеля", "book", False),
-        (is_manager, "chat_look", "/chat-look", "Вид гостевого чата", "palette", False),
-        (is_senior, "changes", "/changes", "Журнал изменений", "history", False),
-        # Итоги по сотруднику (spec 0065 §2.3–§2.4) — при `ENABLE_STAFF_STATS`.
-        (is_senior and stats.section_enabled(), "stats", "/stats", "Статистика", "trend", False),
-        # Лист руководства (spec 0083 §2.5) — менеджеру, при `ENABLE_MANAGER_REPORT`.
-        (is_manager and report.section_enabled(), "report", "/report", "Отчёт", "doc", False),
-        (is_manager, "team", "/team", "Сотрудники", "people", False),
-        # Тестовые данные (#740) — только staging демо-отеля и менеджер.
-        (
-            demo_data.nav_visible(staff),
-            "demo_data",
-            "/demo-data",
-            "Тестовые данные",
-            "upload",
-            False,
-        ),
-    ]
+        CabinetSection.SHOWROOM: showroom.nav_visible(staff, config),
+        CabinetSection.MODEL_3D_LINK: is_manager,
+        CabinetSection.MEMOS: True,
+        CabinetSection.SUMMARY: is_senior,
+        CabinetSection.KNOWLEDGE: is_manager,
+        CabinetSection.CHAT_LOOK: is_manager,
+        CabinetSection.CHANGES: is_senior,
+        CabinetSection.STATS: is_senior,
+        CabinetSection.REPORT: is_manager,
+        CabinetSection.TEAM: is_manager,
+        CabinetSection.DEMO_DATA: demo_data.nav_visible(staff),
+    }
+
+
+def nav_items(staff: StaffContext, config: TenantConfig | None) -> list[dict[str, Any]]:
+    """Разделы, открытые роли, в порядке меню (`section_list.SECTIONS`).
+
+    `config` — конфиг отеля (None до онбординга): «Товары и меню» есть, только
+    пока каталог room service открыт и сотрудник вправе его править; раздел вне
+    набора отеля не показывается никому (spec 0087). Экран самого набора — мимо
+    него и только суперадмину: иначе набор нельзя было бы вернуть.
+    """
+    base = f"/staff/{staff.tenant_slug}"
     open_keys = cabinet_sections.open_sections(config)
-    return [
+    on_keys = section_list.switched_on(config, staff.tenant_slug)
+    rights = _rights(staff, config)
+    items = [
         {
-            "key": key,
-            "href": path if key in _EXTERNAL_KEYS else f"/staff/{staff.tenant_slug}{path}",
-            "title": title,
-            "icon": icon,
-            "demo": demo,
-            "group": "admin" if key in _ADMIN_KEYS else "work",
+            "key": entry.key.value,
+            "href": section_list.external_url(entry.key) if entry.external else base + entry.path,
+            "title": entry.title,
+            "icon": entry.icon,
+            "demo": section_list.is_demo(entry),
+            "group": "admin" if entry.admin else "work",
             # Внешний сайт: новая вкладка, значок ↗, подсветки текущего нет.
-            "external": key in _EXTERNAL_KEYS,
+            "external": entry.external,
         }
-        for visible, key, path, title, icon, demo in candidates
-        if visible and key in open_keys
+        for entry in section_list.SECTIONS
+        if entry.key in open_keys and entry.key in on_keys and rights[entry.key]
     ]
+    if staff.role_key is StaffRole.MANAGER and staff.is_platform_admin:
+        items.append(
+            {
+                "key": section_list.SCREEN_KEY,
+                "href": base + section_list.SCREEN_PATH,
+                "title": section_list.SCREEN_TITLE,
+                "icon": "eye",
+                "demo": False,
+                "group": "admin",
+                "external": False,
+            }
+        )
+    return items
 
 
 # Нижняя панель телефона (#635): до четырёх разделов + «Ещё» — первые видимые
@@ -326,7 +247,8 @@ async def open_requests_count(staff: StaffContext, config: TenantConfig | None) 
     return len(requests)
 
 
-def _count_label(count: int) -> str | None:
+def count_label(count: int) -> str | None:
+    """Число для значка и подписи; нечего считать — None."""
     if count <= 0:
         return None
     return f"{OPEN_COUNT_CAP}+" if count > OPEN_COUNT_CAP else str(count)
@@ -359,9 +281,9 @@ def shell_context(
         "work": [item for item in items if item["group"] == "work"],
         "admin": [item for item in items if item["group"] == "admin"],
         "active": active,
-        "open_count": _count_label(open_requests),
+        "open_count": count_label(open_requests),
         # «Ждут меня» служебных записок (spec 0077 §5) — тем же значком.
-        "memos_count": _count_label(memos_waiting),
+        "memos_count": count_label(memos_waiting),
         "bottom": [{**by_key[key], "short": labels[key]} for key in bottom_keys],
         "more_work": [item for item in rest if item["group"] == "work"],
         "more_admin": [item for item in rest if item["group"] == "admin"],

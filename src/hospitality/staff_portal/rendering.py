@@ -101,6 +101,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Вид гостевого чата» (spec 0066 §6): варианты, предпросмотр, загрузка знака.
     ("chat_look.css", _CSS, "chat_look_css_version"),
     ("chat_look.js", _JS, "chat_look_js_version"),
+    # «Разделы отеля» (spec 0087 §6): галочки набора, только суперадмин.
+    ("hotel_sections.css", _CSS, "hotel_sections_css_version"),
+    ("hotel_sections.js", _JS, "hotel_sections_js_version"),
     ("demo_handover.css", _CSS, "demo_handover_css_version"),
     ("demo_handover.js", _JS, "demo_handover_js_version"),
     ("demo_handover_board.css", _CSS, "demo_handover_board_css_version"),

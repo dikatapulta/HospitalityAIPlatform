@@ -1,0 +1,1 @@
+- [ ] 01.12 — ревью PR #1228 — рецепт удаления демо-ссылок в `staff_portal/readme/demo.md` («Удаляется одним PR: три пункта и `_EXTERNAL_KEYS` в `shell.py`») устарел: пункты, их адреса и выключатели теперь в `section_list.py` (`SECTIONS`, `external_url`, `switched_on`), права — в `shell._rights`, а `_EXTERNAL_KEYS` больше нет.

@@ -1,0 +1,46 @@
+{# «Разделы отеля» (spec 0087 §6, #1215): галочки разделов кабинета, только суперадмин.
+   Контекст — hotel_sections.build_context, страница — management_pages.hotel_sections_page,
+   действие — hotel_sections_api.py.
+   Контракт селекторов static/hotel_sections.js: форма [data-hotel-sections] (data-endpoint,
+   data-failed), [data-show-all] — набора нет, список галочек [data-section-list], галочка
+   раздела — input[name="section"] (несъёмная — отмечена и disabled, в набор идёт; у «Обзора»
+   и «Сотрудников» имени нет), ошибка [data-sections-error], итог [data-sections-done]. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/hotel_sections.css?v={{ hotel_sections_css_version }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ title }}</h1>
+    <p class="page-sub">{{ page_sub }}</p>
+  </div>
+</header>
+{% if saved_text %}<p class="ok" data-sections-done role="status">{{ saved_text }}</p>{% endif %}
+<form class="card form" data-hotel-sections data-endpoint="{{ endpoint }}" data-failed="{{ failed_text }}">
+  <label class="check"><input type="checkbox" data-show-all{% if show_all %} checked{% endif %}><span>{{ show_all_text }}</span></label>
+  <div class="section-groups" data-section-list{% if show_all %} hidden{% endif %}>
+    {% for group in groups %}
+    <fieldset class="field">
+      <legend>{{ group.title }}</legend>
+      {% if group.hint %}<p class="hint">{{ group.hint }}</p>{% endif %}
+      {% for row in group.rows %}
+      <div class="section-row">
+        <label class="check">
+          <input type="checkbox"{% if row.in_set %} name="section" value="{{ row.key }}"{% endif %}{% if row.checked %} checked{% endif %}{% if row.locked %} disabled{% endif %}{% if row.hint %} aria-describedby="section-hint-{{ row.key }}"{% endif %}>
+          {{ icon(row.icon, 18) }}
+          <span>{{ row.title }}{% if row.external %} <span aria-hidden="true">↗</span>{% endif %}</span>
+          {% if row.demo %}<span class="app-tag-demo">демо</span>{% endif %}
+        </label>
+        {% if row.hint %}<p class="hint" id="section-hint-{{ row.key }}">{{ row.hint }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </fieldset>
+    {% endfor %}
+  </div>
+  <div><button type="submit" class="btn btn-primary">Сохранить</button></div>
+  <p class="error" data-sections-error role="alert" hidden></p>
+</form>
+<script src="/staff/static/hotel_sections.js?v={{ hotel_sections_js_version }}" defer></script>
+{% endblock %}

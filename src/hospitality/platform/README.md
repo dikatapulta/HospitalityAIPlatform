@@ -95,8 +95,8 @@
   четыре, `memo_config.py`), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
   менеджер в кабинете, онбординг переносит), вид гостевого чата `guest_chat_look`
   (spec 0066 §3; правит менеджер в кабинете, онбординг переносит прежнее значение),
-  набор разделов кабинета `cabinet_sections` (spec 0087; `null` — все; задаёт
-  `python -m hospitality.tools.cabinet_sections`, онбординг переносит прежнее значение).
+  набор разделов кабинета `cabinet_sections` (spec 0087; `null` — все; задают экран суперадмина
+  и `python -m hospitality.tools.cabinet_sections`, онбординг переносит прежнее значение).
 - `TenantConfig.staff_chat_for(category_key, default=...)` — чат службы для
   категории заявки, фолбэк — дефолтный чат; `TenantConfig.staff_chat_ids(
   default=...)` — множество ВСЕХ чатов персонала тенанта (граница «кто
