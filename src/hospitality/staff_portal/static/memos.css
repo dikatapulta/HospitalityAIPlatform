@@ -92,40 +92,6 @@
 .memo-search-grid input, .memo-search-grid select { width: 100%; }
 .memo-search .request-actions { justify-content: flex-start; }
 
-/* Печать записки (PR 4б-3, memo_print.html). На экране лист — карточка темы. */
-.memo-print-tools { display: grid; gap: 6px; margin: 0 0 16px; }
-.memo-print { display: grid; gap: 12px; }
-.memo-print-hotel, .memo-print-meta { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.memo-print-head { margin: 0; font-size: var(--fs-h1); }
-.memo-print-block { display: grid; gap: 8px; }
-.memo-print-block h3 { margin: 8px 0 0; font-size: var(--fs-md); }
-.memo-print-alert { margin: 0; color: var(--danger); font-weight: 600; }
-.memo-print-footer { margin: 12px 0 0; font-size: var(--fs-sm); color: var(--muted); }
-
-/* На бумаге — только лист, чёрным по белому литералами мимо токенов: это бумага, а не тема,
- * и тёмная тема не должна уходить на принтер (канон — печатный листок заселения, styles.css).
- * Страничные селекторы — через :has(.memo-print): на других страницах правила не действуют;
- * поля — именованная страница `memo` на body (на самом листе `page` рвёт поток, #869). */
-body:has(.memo-print) { page: memo; }
-@page memo { size: A4; margin: 15mm; }
-@media print {
-  html:has(.memo-print), html:has(.memo-print) body { background: #fff; color: #000; min-height: 0; }
-  body:has(.memo-print) .topbar,
-  .page:has(.memo-print) > :not(.memo-print) { display: none !important; }
-  .page:has(.memo-print), .has-shell .page:has(.memo-print) { max-width: none; margin: 0; padding: 0; }
-  .memo-print {
-    padding: 0; border: 0; box-shadow: none; background: none; color: #000; font-size: 11pt;
-  }
-  .memo-print .hint, .memo-print-hotel, .memo-print-meta, .memo-print-alert,
-  .memo-print-footer { color: #000; }
-  .memo-print .memo-sheet-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
-    break-inside: avoid; border-bottom-color: #000;
-  }
-  .memo-print .memo-sample { max-width: 45mm; border-color: #000; background: none; }
-  .memo-print .memo-sample polyline { stroke: #000; }
-}
-
 /* «Оформить» и «Шаблоны записок» (PR 6): плашка над полем текста и строки шаблонов. */
 .memo-format { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .memo-format-note {
@@ -139,3 +105,9 @@ body:has(.memo-print) { page: memo; }
 }
 .memo-template label { display: grid; gap: 4px; width: 100%; }
 .memo-template input, .memo-template textarea { width: 100%; }
+
+/* «Логотип для печати» (§5.1): картинка на белом, как на бумаге, — и в тёмной теме. */
+.memo-logo-preview {
+  width: 160px; max-height: 130px; object-fit: contain; object-position: left center; padding: 8px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: #fff;
+}

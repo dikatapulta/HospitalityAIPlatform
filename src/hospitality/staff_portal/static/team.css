@@ -35,6 +35,8 @@
 .member-edit > summary { display: inline-flex; list-style: none; cursor: pointer; }
 .member-edit > summary::-webkit-details-marker { display: none; }
 .member-edit[open] > summary { margin-bottom: 8px; }
+/* Должность и «уровень и службы» — две формы одной строки (spec 0077 §5.1). */
+.member-edit .role-form + .role-form { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 
 /* Ссылка приглашения: длинная и её переписывают глазами — переносится по
  * символам и набрана моноширинным. */

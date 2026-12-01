@@ -354,6 +354,26 @@
     });
   });
 
+  /* ---------- Должность для печати записок (spec 0077 §5.1) ---------- */
+  root.querySelectorAll("[data-job-title-form]").forEach(function (form) {
+    var failed = form.querySelector("[data-job-title-error]");
+    var button = form.querySelector("button[type=submit]");
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      button.disabled = true;
+      failed.hidden = true;
+      try {
+        await post("/members/" + form.dataset.userId + "/job-title",
+          { job_title: form.querySelector("input[name=job_title]").value });
+        window.location.reload();
+      } catch (error) {
+        failed.textContent = form.dataset.failed;
+        failed.hidden = false;
+        button.disabled = false;
+      }
+    });
+  });
+
   accessForms.forEach(function (form) {
     form.addEventListener("submit", function (event) {
       event.preventDefault();

@@ -16,7 +16,7 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.platform import staff_team
 from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal.team import services_label
+from hospitality.staff_portal.team import role_label, services_label
 
 ADDRESSEE_ROLES: Final = (StaffRole.SENIOR, StaffRole.MANAGER)
 # Ушедший из отеля участник остаётся в листе; имени нет — учётку стёрли (spec 0044 §5).
@@ -30,6 +30,8 @@ class Person:
     role: StaffRole
     active: bool
     service_keys: frozenset[str] = frozenset()
+    # Должность из «Сотрудников» — только на печатный лист (§5.1); None — не указана.
+    job_title: str | None = None
 
 
 async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
@@ -44,6 +46,7 @@ async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
             active=member.membership_status is MembershipStatus.ACTIVE
             and member.user_status is UserStatus.ACTIVE,
             service_keys=frozenset(member.service_keys),
+            job_title=member.job_title,
         )
         for member in members
         if not member.is_platform_admin
@@ -53,6 +56,29 @@ async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
 def person_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
     person = people.get(user_id)
     return person.name if person else GONE_NAME
+
+
+def position(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
+    """Должность на печатном листе (§5.1); не указана — уровень и службы, у стёртого — пусто."""
+    person = people.get(user_id)
+    if person is None:
+        return ""
+    if person.job_title:
+        return person.job_title
+    return " · ".join(part for part in (role_label(person.role), person.services) if part)
+
+
+def titled_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
+    """Строка «Кому» и «От» печатного листа: должность и имя, как записано в «Сотрудниках».
+
+    Имя не сокращается до «Фамилия И.»: оно хранится одной строкой, и где в ней фамилия,
+    программа не знает. Без должности — имя, уровень и службы в скобках."""
+    person = people.get(user_id)
+    if person is None:
+        return GONE_NAME
+    if person.job_title:
+        return f"{person.job_title} {person.name}"
+    return f"{person.name} ({position(people, user_id)})"
 
 
 def others(staff: StaffContext, people: dict[uuid.UUID, Person]) -> list[tuple[uuid.UUID, Person]]:

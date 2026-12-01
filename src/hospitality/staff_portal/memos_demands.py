@@ -26,6 +26,7 @@ from hospitality.staff_portal.memos import (
     card_href,
     confirm_context,
     confirmation_line,
+    confirmation_parts,
     demand_href,
     tabs_context,
 )
@@ -76,8 +77,7 @@ def receipt_line(card: memos_api.DemandCard, zone: tzinfo) -> str | None:
     и с теми же особыми случаями сброса пароля: от получения идёт срок (#1201)."""
     if card.received_at is None or card.received_method is None:
         return None
-    method = confirmation_line(
-        card.received_at,
+    parts = confirmation_parts(
         card.received_method,
         card.received_proof_status,
         password_reset_at=card.received_password_reset_at,
@@ -86,6 +86,7 @@ def receipt_line(card: memos_api.DemandCard, zone: tzinfo) -> str | None:
         mismatch=texts.RECEIPT_MISMATCH,
         zone=zone,
     )
+    method = confirmation_line(parts, card.received_at, zone)
     return texts.RECEIVED_LINE.format(method=method)
 
 

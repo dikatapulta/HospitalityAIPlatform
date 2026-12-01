@@ -41,6 +41,7 @@ from hospitality.platform.staff_credentials import (
     password_external_id,
 )
 from hospitality.platform.staff_invites import create_invite, describe_invite
+from hospitality.platform.staff_job_titles import set_member_job_title
 from hospitality.platform.staff_password_reset import (
     ERR_AUTH_RESET_INVALID,
     accept_password_reset,
@@ -367,6 +368,7 @@ async def test_erase_hides_member_closes_login_and_keeps_login_taken(tenant: Ten
     member_id, member_login = await _staff_member(tenant)
     grant = await login(tenant.id, member_login, PASSWORD, client_ip=await _ip())
     reset = await issue_password_reset(member_id, tenant.id, actor_user_id=admin_id)
+    await set_member_job_title(member_id, tenant.id, "Горничная", actor_user_id=admin_id)
 
     await erase_member(member_id, tenant.id, actor_user_id=admin_id)
 
@@ -384,6 +386,7 @@ async def test_erase_hides_member_closes_login_and_keeps_login_taken(tenant: Ten
         )
     assert user is not None and user.status is UserStatus.ERASED
     assert membership is not None and membership.status is MembershipStatus.REVOKED
+    assert membership.job_title is None  # должность стёртому не нужна (spec 0077 §5.1)
     with pytest.raises(AppError) as taken:
         await create_invite(tenant.id, StaffRole.STAFF, "Тёзка", member_login, invited_by=admin_id)
     assert taken.value.status_code == 409

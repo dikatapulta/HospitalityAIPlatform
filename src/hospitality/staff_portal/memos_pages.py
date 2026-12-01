@@ -2,7 +2,7 @@
 записи, страница печати, форма черновика; объяснительные — требование, его фото, черновик
 и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6). Контекст собирают `memos.py`
 («Моя подпись»), `memos_card.py` (с `memos_search.py`), `memos_print.py`,
-`memos_explanations.py`, `memos_demands.py` и `memos_templates.py`.
+`memos_explanations.py`, `memos_demands.py`, `memos_templates.py` и `memos_logo.py`.
 
 Канон авторизации и рендера — `pages.py`; действия — `memos_actions_api.py` и
 `memo_signature_api.py`. Маршруты записи (`new`, `{id}`) объявлены раньше вкладки:
@@ -24,6 +24,7 @@ from hospitality.staff_portal import (
     memos_card,
     memos_demands,
     memos_explanations,
+    memos_logo,
     memos_print,
     memos_search,
     memos_templates,
@@ -60,8 +61,23 @@ async def memo_templates(request: Request, tenant_slug: str) -> Response:
     config = await memos.require_section(result)
     if not memos.manages_templates(result):
         raise HTTPException(status_code=404)
-    context = memos_templates.page_context(result, config)
+    context = {
+        **memos_templates.page_context(result, config),
+        **memos_logo.card_context(result, config),
+    }
     return await pages.hotel_page(result, "memo_templates.html", **context)
+
+
+@router.get("/{tenant_slug}/memos/logo/{file_id:uuid}", include_in_schema=False)
+async def memo_logo(request: Request, tenant_slug: str, file_id: uuid.UUID) -> Response:
+    """Логотип печатного листа (§5.1) — любому уровню: печатает любой участник записки.
+    Отдаётся только файл, что сейчас стоит логотипом (`memos_logo.read_logo`)."""
+    del tenant_slug
+    result = await pages.page_context(request, memos.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await memos.require_section(result)
+    return file_response(await memos_logo.read_logo(config, file_id))
 
 
 @router.get(
@@ -191,7 +207,7 @@ async def memo_print(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> 
     if isinstance(result, Response):
         return result
     config = await memos.require_section(result)
-    context = await memos_print.print_context(result, memo_id, config.tzinfo)
+    context = await memos_print.print_context(result, memo_id, config)
     return await pages.hotel_page(result, "memo_print.html", **context)
 
 
