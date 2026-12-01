@@ -90,13 +90,27 @@ CHAT_TEXTS: Final[dict[str, dict[str, str]]] = {
         "ru": "Напишите, что нужно, или выберите:",
         "en": "Type what you need, or pick one:",
     },
+    "ask": {
+        "kk": "Қонақүй туралы сұраңыз немесе таңдаңыз:",
+        "ru": "Спросите об отеле или выберите:",
+        "en": "Ask about the hotel, or pick one:",
+    },
     "towels": {"kk": "Сүлгі керек", "ru": "Нужны полотенца", "en": "I need towels"},
+    "wifi": {
+        "kk": "Wi-Fi-ға қалай қосыламын?",
+        "ru": "Как подключиться к Wi-Fi?",
+        "en": "How do I connect to Wi-Fi?",
+    },
     "breakfast": {
         "kk": "Таңғы ас қашан?",
         "ru": "Во сколько завтрак?",
         "en": "What time is breakfast?",
     },
 }
+# Пустой чат обещает только то, что отель делает (#1224): строка приглашения и первая плитка
+# при включённых заявках и в режиме «только консультации». Чужая пара в страницу не едет.
+_WELCOME_REQUESTS: Final = ("pick", "towels")
+_WELCOME_CONSULTATION: Final = ("ask", "wifi")
 # Запасная ошибка входа — на экране входа, поэтому на трёх языках.
 _GATE_ERROR: Final = "Қате, қайталап көріңіз · Ошибка, попробуйте ещё раз · Error. Try again"
 # Обои (#773) — отдельным запросом после первой отрисовки (`load`): страница их не ждёт и
@@ -160,7 +174,7 @@ _CODE_FIELD: Final = """<label for="room">Бөлме нөмірі · Номер 
 _PAGE: Final = tight_html(
     _HEAD
     + """<section class="welcome glass" id="welcome" hidden>
-  <p class="big" data-t="welcome"></p><p data-t="pick"></p>
+  <p class="big" data-t="welcome"></p><p data-t="__PICK__"></p>
   <div class="tiles">__TILES__</div>
 </section>
 <main id="log" role="log" aria-live="polite" hidden></main>
@@ -243,9 +257,14 @@ def _tile(key: str, icon: str) -> str:
     )
 
 
-_TILES: Final = _tile("towels", '<path d="M5 5h14v5H5zM5 14h14v5H5z"/>') + _tile(
-    "breakfast", '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
-)
+_TILES: Final = {
+    "towels": _tile("towels", '<path d="M5 5h14v5H5zM5 14h14v5H5z"/>'),
+    "wifi": _tile(
+        "wifi",
+        '<path d="M3 9a13 13 0 0 1 18 0M6 12.5a9 9 0 0 1 12 0M9 16a5 5 0 0 1 6 0M12 19.5h0"/>',
+    ),
+    "breakfast": _tile("breakfast", '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+}
 # Третья плитка — меню room service, только у отеля, где он включён.
 _ORDERS_TILE: Final = (
     '<a class="tile wide" data-path="menu" href="#">'
@@ -363,6 +382,7 @@ def render(
     hotel_name: str = "",
     tenant_slug: str = "",
     room_number: str = "",
+    service_requests: bool = False,
     room_service: bool = False,
     documents: bool = False,
     photos: bool = False,
@@ -375,11 +395,15 @@ def render(
 
     `tenant_slug` и `room_number` — из адреса страницы: манифест своей комнаты и поле комнаты
     на экране входа (spec 0068); без slug (тесты вида страницы) ссылок на манифест нет.
+    `service_requests` — бот оформляет заявки; без них пустой чат зовёт спросить, а не
+    просить (#1224).
     `reception_room_dial` страница держит у себя с загрузки: когда чат перестанет отвечать,
     прочитать его будет неоткуда (#991).
     """
+    pick, first_tile = _WELCOME_REQUESTS if service_requests else _WELCOME_CONSULTATION
+    unused = _WELCOME_CONSULTATION if service_requests else _WELCOME_REQUESTS
     texts = {
-        **CHAT_TEXTS,
+        **{key: label for key, label in CHAT_TEXTS.items() if key not in unused},
         "gate_error": _GATE_ERROR,
         "call": outage.call_reception(reception_room_dial),
         **({"photo": _PHOTO_LABEL} if photos else {}),
@@ -402,7 +426,11 @@ def render(
             logo_url=logo_url,
             tenant_slug=tenant_slug,
         )
-        .replace("__TILES__", _TILES + (_ORDERS_TILE if room_service else ""))
+        .replace("__PICK__", pick)
+        .replace(
+            "__TILES__",
+            _TILES[first_tile] + _TILES["breakfast"] + (_ORDERS_TILE if room_service else ""),
+        )
         .replace("__LEAD__", html.escape(_LEAD))
         .replace("__CODE_FIELD__", _CODE_FIELD)
         .replace("__BIND_ERROR__", "")

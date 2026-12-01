@@ -47,6 +47,7 @@ from hospitality.channels.web.table.hotel import table_booking_config
 from hospitality.modules.guests import api as guests_api
 from hospitality.platform.files import file_response
 from hospitality.shared.clientip import client_ip
+from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import ErrorResponse
 from hospitality.shared.logging import get_logger
@@ -133,7 +134,8 @@ async def chat_page(tenant_slug: str, room_number: str) -> HTMLResponse:
     (spec 0038 Р-10), «Забронировать столик» — только с включённой бронью
     (spec 0064 §2.6), скрепка формы реквизитов для АВР — только там, где приём
     включён (spec 0049 Р-7), камера фото к заявке — где фото включены (spec 0081
-    §4); все видны после входа (JS страницы). Цвет подложки,
+    §4); все видны после входа (JS страницы). Приглашение пустого чата — по режиму
+    бота: заявки выключены — плитки «Нужны полотенца» нет (#1224). Цвет подложки,
     узор и знак — выбор отеля в кабинете (spec 0066 §5), читается каждый раз.
     """
     tenant_id, hotel_name = await service.resolve_hotel(tenant_slug)
@@ -149,6 +151,7 @@ async def chat_page(tenant_slug: str, room_number: str) -> HTMLResponse:
             hotel_name=hotel_name,
             tenant_slug=tenant_slug,
             room_number=room_number,
+            service_requests=get_settings().enable_service_requests,
             room_service=room_service,
             documents=documents,
             photos=guest_photos_enabled(),
