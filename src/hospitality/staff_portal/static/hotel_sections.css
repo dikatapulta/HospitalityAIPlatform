@@ -1,0 +1,5 @@
+/* «Разделы отеля» (spec 0087 §6): галочки группами меню; пояснение — под своей галочкой. */
+.section-groups { display: grid; gap: 20px; }
+.section-groups[hidden] { display: none; }
+.section-row > .hint { margin: 0 0 8px 28px; }
+.section-row .check .icon { flex: none; color: var(--muted); }

@@ -1,0 +1,140 @@
+"""Список разделов кабинета: названия, порядок, группы и собственные выключатели (spec 0087).
+
+Один на меню (`shell.nav_items`) и экран «Разделы отеля» (`hotel_sections.py`) — P-12. Здесь
+нет прав: кому раздел показать, решает `shell.nav_items`, показывать ли его отелю вообще —
+набор (`platform/cabinet_sections.py`). Собственный выключатель — флаг сервера (`ENABLE_*`,
+адрес демо-ссылки) или флаг отеля; `switched_on` отвечает за все разом.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final
+
+from hospitality.platform.cabinet_sections import CabinetSection
+from hospitality.platform.config import TenantConfig
+from hospitality.shared.config import get_settings
+from hospitality.staff_portal import (
+    catalog,
+    conversations,
+    demo_data,
+    floors,
+    ideas,
+    memos,
+    mentor,
+    report,
+    room_board,
+    showroom,
+    stats,
+    turnovers,
+)
+
+
+@dataclass(frozen=True)
+class SectionEntry:
+    """Раздел меню. `path` — хвост после /staff/{slug}; у ссылки на другой сайт его нет."""
+
+    key: CabinetSection
+    path: str
+    title: str
+    icon: str
+    admin: bool = False  # группа «Управление»; остальные — «Работа»
+    demo: bool = False
+    external: bool = False
+
+
+# Порядок — порядок меню.
+SECTIONS: Final[tuple[SectionEntry, ...]] = (
+    SectionEntry(CabinetSection.HOME, "", "Обзор", "grid"),
+    SectionEntry(CabinetSection.REQUESTS, "/requests", "Очередь заявок", "inbox"),
+    SectionEntry(CabinetSection.CHECKIN, "/checkin", "Заселение", "key"),
+    # Переписка гостя с ботом (spec 0067 §2.5–§2.6).
+    SectionEntry(CabinetSection.CONVERSATIONS, "/conversations", "Диалоги", "dialogs"),
+    SectionEntry(CabinetSection.TURNOVERS, "/turnovers", "Выезды и уборка", "broom"),
+    SectionEntry(CabinetSection.ROOMS, "/rooms", "Номера", "door"),
+    SectionEntry(CabinetSection.FLOORS, "/floors", "Этажи", "layers"),
+    # Забытые вещи (демо #604).
+    SectionEntry(CabinetSection.LOST_FOUND, "/lost-found", "Забытые вещи", "tag", demo=True),
+    # Касса — у стойки ресепшена, рядом с заселением и выездами (#606).
+    SectionEntry(CabinetSection.HANDOVER, "/handover", "Передача смены", "handover"),
+    SectionEntry(CabinetSection.CATALOG, "/catalog", "Товары и меню", "tray"),
+    SectionEntry(CabinetSection.ACT_REQUESTS, "/act-requests", "Документы для АВР", "doc"),
+    SectionEntry(CabinetSection.MENTOR, "/mentor", "Наставник", "chat"),
+    # Демо-ссылки к показу 05.11 (#628): адрес — из настроек (`external_url`).
+    SectionEntry(CabinetSection.MENTOR_LINK, "", "Наставник", "chat", demo=True, external=True),
+    SectionEntry(CabinetSection.CODEX_LINK, "", "Кодекс отеля", "book", demo=True, external=True),
+    # 3D-витрина (spec 0069 §2.2) и демо-ссылка на неё (#792).
+    SectionEntry(CabinetSection.SHOWROOM, "/showroom", "3D-витрина", "cube"),
+    SectionEntry(CabinetSection.MODEL_3D_LINK, "", "3D-модель", "cube", demo=True, external=True),
+    # Идеи сотрудников разработчику (spec 0071 §2).
+    SectionEntry(CabinetSection.IDEAS, "/ideas", ideas.NAV_TITLE, "bulb"),
+    # Служебные записки и подпись (spec 0077 §5).
+    SectionEntry(CabinetSection.MEMOS, "/memos", memos.NAV_TITLE, "pen"),
+    SectionEntry(CabinetSection.SUMMARY, "/summary", "Сводка дня", "chart"),
+    SectionEntry(CabinetSection.KNOWLEDGE, "/knowledge", "Справочник отеля", "book", admin=True),
+    SectionEntry(
+        CabinetSection.CHAT_LOOK, "/chat-look", "Вид гостевого чата", "palette", admin=True
+    ),
+    SectionEntry(CabinetSection.CHANGES, "/changes", "Журнал изменений", "history", admin=True),
+    # Итоги по сотруднику (spec 0065 §2.3–§2.4).
+    SectionEntry(CabinetSection.STATS, "/stats", "Статистика", "trend", admin=True),
+    # Лист руководства (spec 0083 §2.5).
+    SectionEntry(CabinetSection.REPORT, "/report", "Отчёт", "doc", admin=True),
+    SectionEntry(CabinetSection.TEAM, "/team", "Сотрудники", "people", admin=True),
+    # Тестовые данные (#740) — только staging демо-отеля.
+    SectionEntry(CabinetSection.DEMO_DATA, "/demo-data", "Тестовые данные", "upload", admin=True),
+)
+
+
+# Экран самого набора (`hotel_sections.py`) — не раздел: набором не скрывается, суперадмину.
+SCREEN_KEY: Final = "hotel_sections"
+SCREEN_PATH: Final = "/sections"
+SCREEN_TITLE: Final = "Разделы отеля"
+
+
+def is_demo(entry: SectionEntry) -> bool:
+    """Пометка «демо»; «Передача смены» — демо целиком или только ручной бланк (#469)."""
+    if entry.key is CabinetSection.HANDOVER:
+        return get_settings().enable_demo_handover
+    return entry.demo
+
+
+def external_url(section: CabinetSection) -> str:
+    """Полный адрес `https://` раздела-ссылки на другой сайт; не задан — пустая строка."""
+    settings = get_settings()
+    urls = {
+        CabinetSection.MENTOR_LINK: settings.demo_mentor_url,
+        CabinetSection.CODEX_LINK: settings.demo_codex_url,
+        CabinetSection.MODEL_3D_LINK: settings.demo_3d_url,
+    }
+    return urls[section]
+
+
+def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[CabinetSection]:
+    """Разделы, чей собственный выключатель включён: без роли вошедшего и без набора отеля."""
+    settings = get_settings()
+    switches: dict[CabinetSection, bool] = {
+        CabinetSection.CONVERSATIONS: conversations.section_enabled(),
+        CabinetSection.TURNOVERS: turnovers.board_enabled(),
+        CabinetSection.ROOMS: room_board.board_enabled(),
+        CabinetSection.FLOORS: floors.section_enabled(),
+        CabinetSection.LOST_FOUND: settings.enable_demo_lost_found,
+        CabinetSection.HANDOVER: settings.enable_demo_handover or settings.enable_handover_manual,
+        CabinetSection.CATALOG: catalog.room_service_on(config),
+        CabinetSection.ACT_REQUESTS: settings.enable_guest_documents,
+        CabinetSection.MENTOR: mentor.section_on(config),
+        # Демо-ссылки нет, когда у отеля включён настоящий раздел.
+        CabinetSection.MENTOR_LINK: bool(settings.demo_mentor_url)
+        and not mentor.section_on(config),
+        CabinetSection.CODEX_LINK: bool(settings.demo_codex_url),
+        CabinetSection.SHOWROOM: showroom.section_on(config),
+        CabinetSection.MODEL_3D_LINK: bool(settings.demo_3d_url)
+        and not showroom.section_on(config),
+        CabinetSection.IDEAS: ideas.section_on(config),
+        CabinetSection.MEMOS: memos.section_on(config),
+        CabinetSection.STATS: stats.section_enabled(),
+        CabinetSection.REPORT: report.section_enabled(),
+        CabinetSection.DEMO_DATA: demo_data.contour_allows(tenant_slug),
+    }
+    # У остальных разделов («Обзор», «Очередь заявок», «Сотрудники», …) выключателя нет.
+    return frozenset(section for section in CabinetSection if switches.get(section, True))

@@ -21,7 +21,7 @@ from hospitality.platform.models import StaffRole, Tenant
 from hospitality.platform.staff_invites import create_invite
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
-from hospitality.staff_portal import sections, shell
+from hospitality.staff_portal import section_list, sections, shell
 from hospitality.staff_portal.router import router
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_queue import _make_request, _post_action
@@ -142,6 +142,8 @@ def test_common_routes_are_exactly_these() -> None:
         prefix,
         f"{prefix}/login",
         f"{prefix}/superadmin",
+        f"{prefix}/sections",
+        f"{prefix}/api/sections",
         f"{prefix}/api/session/keepalive",
         f"{prefix}/api/requests/signal",
         f"{prefix}/api/push/subscriptions",
@@ -153,10 +155,13 @@ def test_common_routes_are_exactly_these() -> None:
 
 
 def test_section_keys_are_the_menu_keys() -> None:
-    """Ключи набора — ключи `nav_items`: пункт с незнакомым ключом под набором пропал бы."""
-    keys = set(shell._ACTIVE_BY_TEMPLATE.values()) | set(shell._EXTERNAL_KEYS)
-
-    assert keys <= {section.value for section in CabinetSection}
+    """Ключи набора — ключи `nav_items`: раздел без строки в списке не показали бы ни меню,
+    ни экран «Разделы отеля». Сам экран — не раздел, набором не скрывается."""
+    assert [entry.key for entry in section_list.SECTIONS] == list(CabinetSection)
+    assert set(shell._ACTIVE_BY_TEMPLATE.values()) <= {
+        section_list.SCREEN_KEY,
+        *(section.value for section in CabinetSection),
+    }
     assert set(shell._SET_BOTTOM_LABELS) <= {section.value for section in CabinetSection}
 
 
