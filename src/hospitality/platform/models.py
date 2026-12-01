@@ -297,6 +297,9 @@ class TenantMembership(Base):
     ai_consents: Mapped[list[str]] = mapped_column(
         ARRAY(String(16)), default=list, server_default=text("'{}'")
     )
+    # Хранитель архива служебных записок (spec 0088 §3): ставит только суперадмин
+    # (`staff_memo_archive`). Умолчание в БД — ради отката.
+    memo_archive_keeper: Mapped[bool] = mapped_column(default=False, server_default=false())
     status: Mapped[MembershipStatus] = mapped_column(
         _membership_status_column_type, default=MembershipStatus.ACTIVE
     )
@@ -492,6 +495,10 @@ class StaffAction(enum.StrEnum):
     # кого — по `user_id` в логе (`platform/staff_manager_grants.py`).
     MANAGER_INVITE_ISSUED = "manager_invite_issued"
     MEMBER_MADE_MANAGER = "member_made_manager"
+    # Хранитель архива служебных записок (spec 0088 §3): назначает и снимает суперадмин.
+    # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_memo_archive.py`).
+    MEMO_ARCHIVE_KEEPER_SET = "memo_archive_keeper_set"
+    MEMO_ARCHIVE_KEEPER_REMOVED = "memo_archive_keeper_removed"
 
 
 _staff_action_column_type = Enum(
