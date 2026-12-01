@@ -158,6 +158,9 @@ class GitHub:
         calls = [json.loads(line) for line in lines]
         return [c for c in calls if c["args"][: len(prefix)] == list(prefix)]
 
+    def reviews(self) -> list[dict[str, Any]]:
+        return self.calls("api", "-X")
+
     def comments(self) -> str:
         return "\n".join(c["args"][-1] for c in self.calls("pr", "comment"))
 
@@ -298,7 +301,7 @@ def test_up_to_date_green_pr_is_merged_on_the_reviewers_approve(
     [merge] = github.calls("pr", "merge")
     assert merge["args"][merge["args"].index("--match-head-commit") + 1] == head
     assert "--squash" in merge["args"] and "--delete-branch" in merge["args"]
-    assert github.calls("api") == []  # голова та, что одобрена, — approve не повторяется
+    assert github.reviews() == []  # голова та, что одобрена, — approve не повторяется
     assert github.calls("pr", "update-branch") == []
     assert queue_entries(pool_dir) == []
 
@@ -317,7 +320,7 @@ def test_behind_pr_is_updated_reapproved_by_reviewer_and_merged(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(github.calls("pr", "update-branch")) == 1
-    [review] = github.calls("api")
+    [review] = github.reviews()
     assert review["config"] == REVIEWER
     assert "event=APPROVE" in review["args"]
     assert f"commit_id={updated}" in review["args"]
@@ -342,7 +345,7 @@ def test_changed_content_after_approve_needs_another_review(
 
     assert "нужен повторный проход" in github.comments()
     assert github.calls("pr", "merge") == []
-    assert github.calls("api") == []
+    assert github.reviews() == []
     assert queue_entries(pool_dir) == []
 
 
@@ -357,7 +360,7 @@ def test_conflict_with_main_requests_changes_without_update(
 
     run_worker(window)
 
-    [review] = github.calls("api")
+    [review] = github.reviews()
     assert "event=REQUEST_CHANGES" in review["args"]
     assert any("нужна доработка" in a for a in review["args"])
     assert github.calls("pr", "update-branch") == []

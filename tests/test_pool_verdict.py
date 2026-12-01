@@ -82,7 +82,7 @@ def test_reviewer_window_approves_the_head_it_reviewed(
     result = reviewer(window).run("approve", str(PR), head, str(verdict))
 
     assert result.returncode == 0, result.stderr
-    [call] = github.calls("api")
+    [call] = github.reviews()
     assert call["config"] == REVIEWER
     assert "event=APPROVE" in call["args"] and f"commit_id={head}" in call["args"]
     [body] = [a for a in call["args"] if a.startswith("body=")]
@@ -99,7 +99,7 @@ def test_request_changes_goes_through_the_same_claim(
     result = reviewer(window).run("request-changes", str(PR), head, str(verdict))
 
     assert result.returncode == 0, result.stderr
-    [call] = github.calls("api")
+    [call] = github.reviews()
     assert "event=REQUEST_CHANGES" in call["args"]
 
 
@@ -130,7 +130,7 @@ def test_author_or_window_without_claim_gets_no_approve(
 
     assert result.returncode == 1
     assert ("автор свой PR не одобряет" if claim else "заявкой review-7") in result.stderr
-    assert github.calls("api") == []
+    assert github.reviews() == []
 
 
 @pytest.mark.parametrize("case", ["moved", "stale-main", "not-seen", "draft"])
@@ -161,7 +161,7 @@ def test_approve_only_on_the_merged_head_this_window_read(
         "draft": "не в черновике",
     }[case]
     assert expected in result.stderr
-    assert github.calls("api") == []
+    assert github.reviews() == []
 
 
 def test_foreign_pr_gets_no_verdict_and_no_place_in_the_queue(
@@ -182,5 +182,5 @@ def test_foreign_pr_gets_no_verdict_and_no_place_in_the_queue(
     for result in (approve, queued):
         assert result.returncode == 1
         assert "посторонний" in result.stderr
-    assert github.calls("api") == []
+    assert github.reviews() == []
     assert queue_entries(pool_dir) == []

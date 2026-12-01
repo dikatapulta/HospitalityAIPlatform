@@ -105,7 +105,7 @@ def test_docs_only_conflict_is_left_to_the_reviewer(
 
     run_worker(window)
 
-    [review] = github.calls("api")
+    [review] = github.reviews()
     assert "event=REQUEST_CHANGES" in review["args"]
     [body] = [a for a in review["args"] if a.startswith("body=")]
     assert "конфликт с main только в документах (NOTES.md)" in body
@@ -121,7 +121,7 @@ def test_conflict_touching_code_still_goes_to_the_author(
 
     run_worker(window)
 
-    [review] = github.calls("api")
+    [review] = github.reviews()
     [body] = [a for a in review["args"] if a.startswith("body=")]
     assert "нужна доработка: конфликт с main" in body
     assert "только в документах" not in body
