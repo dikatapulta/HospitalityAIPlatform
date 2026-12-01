@@ -375,9 +375,9 @@ async def test_open_requests_count_follows_the_queue_scope(
 
 
 def test_open_count_label_is_capped() -> None:
-    assert shell._count_label(0) is None
-    assert shell._count_label(shell.OPEN_COUNT_CAP) == str(shell.OPEN_COUNT_CAP)
-    assert shell._count_label(shell.OPEN_COUNT_CAP + 1) == f"{shell.OPEN_COUNT_CAP}+"
+    assert shell.count_label(0) is None
+    assert shell.count_label(shell.OPEN_COUNT_CAP) == str(shell.OPEN_COUNT_CAP)
+    assert shell.count_label(shell.OPEN_COUNT_CAP + 1) == f"{shell.OPEN_COUNT_CAP}+"
 
 
 async def test_entry_pages_have_no_menu(client: AsyncClient, portal_hotel: PortalHotel) -> None:

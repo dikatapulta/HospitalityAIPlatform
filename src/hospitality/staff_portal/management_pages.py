@@ -1,9 +1,9 @@
 """Страницы раздела управления (`readme/management.md`): сводка дня, справочник
-отеля, вид гостевого чата, журнал изменений, статистика, «Отчёт» и «Сотрудники».
-Главная отеля — в `router.py`.
+отеля, вид гостевого чата, журнал изменений, статистика, «Отчёт», «Сотрудники»
+и «Разделы отеля» суперадмина. Главная отеля — в `router.py`.
 
 Канон авторизации и рендера — `pages.py`; действия — `knowledge_api.py`,
-`chat_look_api.py`, `team_api.py` и `team_invites_api.py`.
+`chat_look_api.py`, `team_api.py`, `team_invites_api.py` и `hotel_sections_api.py`.
 """
 
 from __future__ import annotations
@@ -11,12 +11,15 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
+from hospitality.platform import staff_superadmin
 from hospitality.staff_portal import (
     changes,
     chat_look,
+    hotel_sections,
     knowledge,
     pages,
     report,
+    shell,
     stats,
     summary,
     team,
@@ -157,3 +160,21 @@ async def team_page(request: Request, tenant_slug: str) -> Response:
     if isinstance(result, Response):
         return result
     return await pages.hotel_page(result, "team.html", **await team.build_team_context(result))
+
+
+@router.get(
+    "/{tenant_slug}/sections",
+    response_class=HTMLResponse,
+    summary="Разделы отеля: какие разделы кабинета видят сотрудники (spec 0087 §6, #1215)",
+)
+async def hotel_sections_page(request: Request, tenant_slug: str, saved: bool = False) -> Response:
+    """Галочки набора разделов. Только суперадмин (`require_superadmin`, spec 0044):
+    менеджеру — «нет доступа». Набором не скрывается; действие — `hotel_sections_api.py`."""
+    del tenant_slug
+    result = await pages.page_context(request, staff_superadmin.require_superadmin)
+    if isinstance(result, Response):
+        return result
+    config = await queue_page.tenant_config(result)
+    open_requests = await shell.open_requests_count(result, config)
+    context = hotel_sections.build_context(result, config, open_requests=open_requests, saved=saved)
+    return await pages.hotel_page(result, "hotel_sections.html", **context)
