@@ -730,6 +730,33 @@ async def test_onboarding_keeps_city_guide_flag_of_existing_tenant() -> None:
     assert (await _stored_config()).city_guide_enabled is True
 
 
+async def test_onboarding_keeps_cabinet_sections_of_existing_tenant() -> None:
+    """Набор разделов задают командой или экраном суперадмина (spec 0087) — повторный
+    онбординг его не стирает (класс #177): иначе отель, которому показывали четыре раздела,
+    после правки профиля молча увидел бы все."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_telegram_only=True,
+    )
+    config = await _stored_config()
+    assert config.cabinet_sections is None
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session,
+            tenant_id,
+            config.model_copy(update={"cabinet_sections": ("handover", "ideas", "memos")}),
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    assert (await _stored_config()).cabinet_sections == ("handover", "ideas", "memos")
+
+
 async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     """Флаг записок, шаблоны менеджера, срок хранения и праздники (spec 0077 §6–§8) в профиле
     отеля не живут — повторный онбординг их не стирает (класс #177): иначе срок объяснения

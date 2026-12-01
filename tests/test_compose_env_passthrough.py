@@ -64,7 +64,6 @@ _READERS: dict[str, frozenset[str]] = {
     "LLM_DOCUMENTS_DAILY_BUDGET_USD": _WORKER,
     **dict.fromkeys(
         (
-            "ENABLE_SERVICE_REQUESTS",
             "ENABLE_DEMO_HANDOVER",
             "ENABLE_ROOM_BOARD",
             "ENABLE_HANDOVER_MANUAL",
@@ -77,7 +76,6 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_STAFF_CONVERSATIONS",
             # Вопросы без ответа (#1161): ход гостя и кабинет — только app.
             "ENABLE_UNANSWERED_QUESTIONS",
-            "ENABLE_GUEST_DOCUMENTS",
             # Черновик АВР (spec 0086 Р-9): кнопка и маршруты актов — только app.
             "ENABLE_WORK_COMPLETION_ACTS",
             # Фото гостя к заявке (spec 0081 §4): кнопка и маршруты — только app.
@@ -93,6 +91,10 @@ _READERS: dict[str, frozenset[str]] = {
     ),
     **dict.fromkeys(
         (
+            # Набор разделов отеля (spec 0087): пуш воркера зовёт по тому же правилу, что
+            # вкладка, — очередь и доску держат открытыми эти выключатели.
+            "ENABLE_SERVICE_REQUESTS",
+            "ENABLE_GUEST_DOCUMENTS",
             "ENABLE_TURNOVER_BOARD",
             "ENABLE_HOUSEKEEPING_FLOORS",
             "FILE_STORAGE_BACKEND",

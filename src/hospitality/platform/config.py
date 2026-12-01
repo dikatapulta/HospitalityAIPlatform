@@ -139,6 +139,9 @@ DEFAULT_DAILY_SUMMARY_LOCAL_TIME: Final = "09:00"
 # разбор в валидаторе: он же документирует формат в схеме конфига.
 _DAILY_SUMMARY_TIME_PATTERN: Final = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 
+# Ключ раздела кабинета (spec 0087): `handover`, `model_3d_link`.
+_SECTION_KEY_PATTERN: Final = re.compile(r"[a-z][a-z0-9_]{0,39}")
+
 # Предел длины подсказки категории (issue #123): подсказка уходит в описание
 # инструмента КАЖДЫМ ходом диалога, то есть оплачивается токенами постоянно.
 # Это короткий список типовых предметов, а не должностная инструкция службы.
@@ -524,6 +527,21 @@ class TenantConfig(BaseModel):
         default=DEFAULT_MEMO_RETENTION_DAYS, ge=MIN_MEMO_RETENTION_DAYS, le=MAX_MEMO_RETENTION_DAYS
     )
     holidays: tuple[date, ...] = ()
+    # Набор разделов кабинета (spec 0087, #1215): ключи разделов, которые отель показывает;
+    # `None` — все. Правила — `cabinet_sections.py`, здесь только форма ключа: незнакомый
+    # ключ чтение не роняет (#387). Пишет `tools/cabinet_sections`; в профиле отеля поля
+    # нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1 (§6).
+    cabinet_sections: tuple[str, ...] | None = None
+
+    @field_validator("cabinet_sections")
+    @classmethod
+    def _cabinet_sections_must_be_keys(
+        cls, value: tuple[str, ...] | None
+    ) -> tuple[str, ...] | None:
+        for key in value or ():
+            if not _SECTION_KEY_PATTERN.fullmatch(key):
+                raise ValueError(f"not a cabinet section key: {key!r}")
+        return value
 
     @field_validator("memo_templates")
     @classmethod
