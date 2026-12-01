@@ -104,7 +104,8 @@
     var flash = sessionStorage.getItem(FLASH_KEY);
     sessionStorage.removeItem(TAB_KEY);
     sessionStorage.removeItem(FLASH_KEY);
-    if (savedTab) selectTab(savedTab);
+    /* Ждёт срочная (#1223) — остаётся вкладка сервера: на прежней её может не быть. */
+    if (savedTab && panel && !panel.hasAttribute("data-home-urgent")) selectTab(savedTab);
     if (flash) showToast(flash);
   } catch (error) { /* хранилище недоступно — главная как есть */ }
 })();
