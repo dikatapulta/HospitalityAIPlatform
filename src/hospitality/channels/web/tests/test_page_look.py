@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import json
+import re
+from typing import cast
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -26,7 +30,11 @@ _WEIGHT_BEFORE_746_PLAIN = 14_623
 _OUTAGE_TEXTS_ALLOWANCE = 1_024
 
 _FULL_CHAT = page.render(
-    hotel_name="Demo Hotel", room_service=True, documents=True, table_booking=True
+    hotel_name="Demo Hotel",
+    service_requests=True,
+    room_service=True,
+    documents=True,
+    table_booking=True,
 )
 _PAGES = {
     "чат": _FULL_CHAT,
@@ -89,6 +97,62 @@ def test_empty_chat_tiles_follow_room_service(room_service: bool) -> None:
     html = page.render(room_service=room_service)
     assert html.count('data-fill="') == 2
     assert ('class="tile wide" data-path="menu"' in html) is room_service
+
+
+# Пустой чат по режиму бота (#1224): строка приглашения и первая плитка на трёх языках.
+_WELCOME_WITH_REQUESTS = {
+    "pick": {
+        "kk": "Қажетін жазыңыз немесе таңдаңыз:",
+        "ru": "Напишите, что нужно, или выберите:",
+        "en": "Type what you need, or pick one:",
+    },
+    "towels": {"kk": "Сүлгі керек", "ru": "Нужны полотенца", "en": "I need towels"},
+}
+_WELCOME_CONSULTATION = {
+    "ask": {
+        "kk": "Қонақүй туралы сұраңыз немесе таңдаңыз:",
+        "ru": "Спросите об отеле или выберите:",
+        "en": "Ask about the hotel, or pick one:",
+    },
+    "wifi": {
+        "kk": "Wi-Fi-ға қалай қосыламын?",
+        "ru": "Как подключиться к Wi-Fi?",
+        "en": "How do I connect to Wi-Fi?",
+    },
+}
+
+
+def _chat_texts(html: str) -> dict[str, dict[str, str]]:
+    found = re.search(r'<script id="chat-texts" type="application/json">(.*?)</script>', html)
+    assert found is not None
+    return cast(dict[str, dict[str, str]], json.loads(found[1]))
+
+
+@pytest.mark.parametrize(
+    ("service_requests", "shown", "hidden"),
+    [
+        (True, _WELCOME_WITH_REQUESTS, _WELCOME_CONSULTATION),
+        (False, _WELCOME_CONSULTATION, _WELCOME_WITH_REQUESTS),
+    ],
+)
+def test_empty_chat_offers_only_what_the_hotel_does(
+    service_requests: bool,
+    shown: dict[str, dict[str, str]],
+    hidden: dict[str, dict[str, str]],
+) -> None:
+    """Заявки выключены — плитки «Нужны полотенца» нет: бот ответил бы на неё отказом (#1224).
+
+    Надписей второго режима в странице нет вовсе — ни плиткой, ни в словаре скрипта.
+    """
+    html = page.render(service_requests=service_requests)
+    texts = _chat_texts(html)
+    line, tile = shown
+    assert {key: texts[key] for key in shown} == shown
+    assert f'<p class="big" data-t="welcome"></p><p data-t="{line}"></p>' in html
+    assert re.findall(r'data-fill="(\w+)"', html) == [tile, "breakfast"]
+    assert not set(hidden) & set(texts)
+    for labels in hidden.values():
+        assert not any(label in html for label in labels.values())
 
 
 def test_hotel_name_is_escaped_in_header_and_tab() -> None:

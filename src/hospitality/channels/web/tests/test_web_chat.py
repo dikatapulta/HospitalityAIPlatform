@@ -9,7 +9,7 @@ DoD issue #79: без валидной привязки — статически
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from types import SimpleNamespace
 
 import pytest
@@ -412,6 +412,31 @@ async def test_page_serves_html(
     assert response.headers["content-type"].startswith("text/html")
     assert "guest chat" in response.text.lower()
     assert "<title>Demo Hotel</title>" in response.text  # название отеля — в шапке и вкладке (#746)
+
+
+@pytest.fixture(params=[True, False], ids=["requests-on", "consultation"])
+def requests_mode(request: pytest.FixtureRequest) -> Iterator[bool]:
+    """Режим бота, в котором гость открывает страницу (`ENABLE_SERVICE_REQUESTS`)."""
+    patcher = pytest.MonkeyPatch()
+    patcher.setenv("ENABLE_SERVICE_REQUESTS", "true" if request.param else "false")
+    get_settings.cache_clear()
+    yield request.param
+    patcher.undo()
+    get_settings.cache_clear()
+
+
+async def test_empty_chat_tiles_follow_the_bot_mode(
+    requests_mode: bool,
+    stand: tuple[AsyncClient, ScriptedLlmProvider, WebHotel, FastAPI],
+) -> None:
+    """Заявки выключены — страница не предлагает того, в чём бот откажет (#1224)."""
+    client, _provider, _hotel, _ = stand
+    body = (await client.get(BASE)).text
+
+    assert ('data-fill="towels"' in body) is requests_mode
+    assert ('data-fill="wifi"' in body) is not requests_mode
+    for towels in ("Сүлгі керек", "Нужны полотенца", "I need towels"):
+        assert (towels in body) is requests_mode
 
 
 async def test_entry_screen_carries_final_consent_texts(
