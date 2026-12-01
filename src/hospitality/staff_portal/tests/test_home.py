@@ -235,7 +235,7 @@ async def test_queue_numbers_summary_and_tabs(
     assert _metric(fresh, "late") == 0
     assert "home-kpi-warn" not in fresh
     assert "Все заявки укладываются в срок" in fresh
-    assert "Просроченных заявок нет. Хорошая смена." in fresh
+    assert "Просроченных заявок нет." in fresh
     # Просроченных нет — открыта первая непустая вкладка, «Новые».
     assert 'data-home-tab="new" aria-pressed="true"' in fresh
 

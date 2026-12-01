@@ -1,7 +1,7 @@
 {# Главная кабинета v3 (issue #635, PR 2; макет основателя 02.11). Контекст —
    home.build_home_context:
    - шапка: дата и приветствие по часам отеля, summary — строка-итог (tone:
-     warn / ok / muted), «Передать смену» (handover_href — только у кого открыт
+     urgent — невзятая срочная, #1223 / warn / ok / muted), «Передать смену» (handover_href — только у кого открыт
      раздел) и «Новая заявка» (окно каркаса — data-new-request-open, #636); на
      телефоне — только «Новая заявка» во всю ширину, «+» каркаса здесь нет:
      ложилась на карточки сводки (#852);
@@ -14,7 +14,8 @@
    - «Требует внимания» — tabs и rows: строка видна во вкладках из row.tabs,
      вкладки переключает home.js без запроса; «Взять себе» — POST
      `claim_endpoint/{id}/claim` (тот же, что у очереди), итог — после
-     перезагрузки всплывающей строкой;
+     перезагрузки всплывающей строкой; has_urgent — есть невзятая срочная:
+     вкладка «Новые» открыта сервером, запомненную home.js не возвращает (#1223);
    - «Быстрые действия» (external — другой сайт в новой вкладке, #628) и
      «К передаче смены» (handover_numbers — только у кого открыт раздел кассы). #}
 {% extends "layout.html" %}
@@ -65,11 +66,11 @@
 
 <div class="home-content{% if not queue_href %} home-content-sections{% endif %}">
   {% if queue_href %}
-  <section class="card home-panel" id="attention" aria-labelledby="home-attention-title" data-home data-claim-endpoint="{{ claim_endpoint }}">
+  <section class="card home-panel" id="attention" aria-labelledby="home-attention-title" data-home data-claim-endpoint="{{ claim_endpoint }}"{% if has_urgent %} data-home-urgent{% endif %}>
     <div class="home-panel-head">
       <div>
         <h2 id="home-attention-title" tabindex="-1">Требует внимания</h2>
-        <p class="home-panel-sub">Сначала те, кто ждёт дольше всех</p>
+        <p class="home-panel-sub">Сначала невзятые срочные, затем те, кто ждёт дольше всех</p>
       </div>
       <a class="home-link" href="{{ queue_href }}">Вся очередь {{ icon("arrow", 16) }}</a>
     </div>
