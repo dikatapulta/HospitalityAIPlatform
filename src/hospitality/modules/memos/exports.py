@@ -1,0 +1,37 @@
+"""Строки журнала выгрузок архива для показа (spec 0088 §5): хранителю во вкладке и
+участнику на карточке его записки.
+
+Доказательство расшифровано и проверено против отеля и месяца строки: показ называет
+способ подтверждения и сброс пароля, как лист подписей (spec 0077 §4).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from hospitality.modules.memos.cards import proof_fields, proof_keys
+from hospitality.modules.memos.codec import archive_subject, export_proof
+from hospitality.modules.memos.models import MemoArchiveExport
+from hospitality.modules.memos.schemas import ArchiveExportDetail
+
+
+async def read_exports(rows: Sequence[MemoArchiveExport]) -> list[ArchiveExportDetail]:
+    """Выгрузки в порядке строк; зовётся после транзакции чтения — проверка открывает свои."""
+    proofs = [export_proof(row) for row in rows]
+    keys = await proof_keys(proofs)
+    return [
+        ArchiveExportDetail.model_validate(
+            {
+                "month": row.month,
+                "user_id": row.user_id,
+                "exported_at": row.exported_at,
+                "memo_count": row.memo_count,
+                "sha256": row.sha256,
+                "method": stored.method,
+                **await proof_fields(
+                    archive_subject(row.tenant_id, row.month), stored, row.user_id, keys
+                ),
+            }
+        )
+        for row, stored in zip(rows, proofs, strict=True)
+    ]

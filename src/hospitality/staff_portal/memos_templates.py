@@ -59,10 +59,10 @@ class TemplatesInput(BaseModel):
     templates: list[TemplateInput] = Field(max_length=MAX_MEMO_TEMPLATES)
 
 
-def page_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
+async def page_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
     """Контекст `memo_templates.html`."""
     return {
-        **memos.tabs_context(staff, "templates"),
+        **await memos.tabs_context(staff, "templates"),
         "api": f"/staff/{staff.tenant_slug}/api/memos/templates",
         "templates": [
             {"key": template.key, "title": template.title, "body": template.body}

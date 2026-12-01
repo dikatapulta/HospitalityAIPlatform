@@ -322,6 +322,10 @@
       resetPassword(button);
     } else if (button.dataset.action === "erase") {
       act("/members/" + button.dataset.userId + "/erase", null, eraseConfirmText(button));
+    } else if (button.dataset.action === "keeper-set" || button.dataset.action === "keeper-remove") {
+      /* Хранитель архива записок (spec 0088 §3) — только суперадмин; вопрос — из шаблона. */
+      act("/members/" + button.dataset.userId + "/archive-keeper",
+        { keeper: button.dataset.action === "keeper-set" }, button.dataset.confirm);
     } else if (button.dataset.action === "reset-signature") {
       /* «Сбросить подпись» (spec 0077 §4): телефон потерян — ключи и образец. */
       act("/members/" + button.dataset.userId + "/signature-reset", null,

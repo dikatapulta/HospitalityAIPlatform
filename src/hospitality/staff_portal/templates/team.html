@@ -13,7 +13,8 @@
    data-reissue-copy, data-reissued-text; сброс пароля (spec 0044, #944) —
    data-action="reset-password" (+data-user-id, +data-login), data-reset-notice,
    data-reset-result / data-reset-login / data-reset-url / data-reset-share /
-   data-reset-copy; суперадмину — data-action="erase" (+data-name); при записках
+   data-reset-copy; суперадмину — data-action="erase" (+data-name) и при записках
+   data-action="keeper-set" / "keeper-remove" (+data-user-id, +data-confirm, spec 0088); при записках
    (spec 0077 §4) — data-action="reset-signature" (+data-user-id, +data-name); галочки
    согласия на ИИ-разделы (spec 0082) — data-ai-consent (+data-user-id, +data-saved,
    +data-failed), input[name=recipient], data-ai-consent-status; должность для печати
@@ -212,6 +213,7 @@
           {% if member.login %}<span class="team-login" data-known-login="{{ member.login }}">{{ member.login }}</span>{% endif %}
           {% if member.is_self %}<em class="team-note">это вы</em>{% endif %}
           {% if member.is_superadmin_row %}<em class="team-note">суперадмин</em>{% endif %}
+          {% if member.keeper_note %}<em class="team-note">{{ member.keeper_note }}</em>{% endif %}
         </div>
         <div class="team-meta">
           <span class="badge badge-new">{{ member.role_label }}</span>
@@ -271,7 +273,7 @@
         {% endif %}
       </details>
       {% endif %}
-      {% if member.can_reset or member.can_erase or member.can_reset_signature %}
+      {% if member.can_reset or member.can_erase or member.can_reset_signature or member.keeper_action %}
       <div class="request-actions">
         {% if member.can_reset %}
         <button type="button" class="btn btn-ghost" data-action="reset-password"
@@ -280,6 +282,10 @@
         {% if member.can_reset_signature %}
         <button type="button" class="btn btn-ghost" data-action="reset-signature"
                 data-user-id="{{ member.user_id }}" data-name="{{ member.display_name }}">Сбросить подпись</button>
+        {% endif %}
+        {% if member.keeper_action %}
+        <button type="button" class="btn btn-ghost" data-action="{{ member.keeper_action.key }}"
+                data-user-id="{{ member.user_id }}" data-confirm="{{ member.keeper_action.confirm }}">{{ member.keeper_action.label }}</button>
         {% endif %}
         {% if member.can_erase %}
         <button type="button" class="btn btn-danger" data-action="erase"

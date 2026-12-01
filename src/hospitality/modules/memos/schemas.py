@@ -189,7 +189,20 @@ class SignatureSampleRead(BaseModel):
     created_at: datetime
 
 
-class SignatureRead(BaseModel):
+class _ProofRead(BaseModel):
+    """Что показ обязан сказать о подтверждении (§4) — у подписи листа и у выгрузки архива."""
+
+    # Сходится ли доказательство с нынешним содержимым; None — подтверждения ещё нет.
+    proof_status: ProofStatus | None
+    # Паролем: когда этот пароль задан по ссылке нового пароля (§4).
+    password_reset_at: datetime | None = None
+    # Ключом: ключ потом погашен новым паролем по ссылке — когда.
+    key_reset_revoked_at: datetime | None = None
+    # Ключом: последний сброс пароля по ссылке до привязки ключа.
+    key_bound_after_reset_at: datetime | None = None
+
+
+class SignatureRead(_ProofRead):
     """Строка листа подписей (§5). `response` None после отправки адресату —
     «не ответил к моменту отправки»; до неё — ещё ждут."""
 
@@ -200,14 +213,6 @@ class SignatureRead(BaseModel):
     method: ConfirmationMethod | None
     signed_at: datetime | None
     sample: SignatureSampleRead | None
-    # Сходится ли доказательство с нынешним содержимым; None — подтверждения ещё нет.
-    proof_status: ProofStatus | None
-    # Подпись паролем: когда этот пароль задан по ссылке нового пароля (§4).
-    password_reset_at: datetime | None = None
-    # Подпись ключом: ключ потом погашен новым паролем по ссылке — когда.
-    key_reset_revoked_at: datetime | None = None
-    # Подпись ключом: последний сброс пароля по ссылке до привязки ключа.
-    key_bound_after_reset_at: datetime | None = None
 
 
 class ViewRead(BaseModel):
@@ -232,12 +237,14 @@ class MemoSummary(BaseModel):
     signer_ids: list[uuid.UUID]
 
 
-class ArchiveExportRead(BaseModel):
-    """Выгрузка архива, в которую вошла запись, — участнику (spec 0088 §5)."""
+class ArchiveExportRead(_ProofRead):
+    """Выгрузка архива, в которую вошла запись, — участнику (spec 0088 §5): подтвердить за
+    хранителя мог задавший его пароль по ссылке, поэтому способ и сброс пароля названы."""
 
     month: date  # первое число месяца
     user_id: uuid.UUID
     exported_at: datetime
+    method: ConfirmationMethod
 
 
 class MemoCard(MemoSummary):

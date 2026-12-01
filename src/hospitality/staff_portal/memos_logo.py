@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import base64
 import uuid
 from typing import Any, Final
 
@@ -43,6 +44,23 @@ def print_logo(staff: StaffContext, config: TenantConfig) -> dict[str, str] | No
         return {"kind": LOGO, "url": _logo_url(staff, config.document_logo_file_id)}
     sign = web_look.logo_url(staff.tenant_slug, config.guest_chat_look)
     return {"kind": SIGN, "url": sign} if sign is not None else None
+
+
+async def embedded_logo(config: TenantConfig) -> dict[str, str] | None:
+    """То же, что `print_logo`, картинкой внутри файла архива (spec 0088 §4): он открывается
+    без кабинета. Картинка не читается — лист с названием отеля: архив важнее логотипа."""
+    kind, file_id = LOGO, config.document_logo_file_id
+    if file_id is None:
+        kind, file_id = SIGN, config.guest_chat_look.logo_file_id
+    if file_id is None:
+        return None
+    try:
+        stored = await read_file(file_id)
+    except AppError as exc:
+        logger.warning("memo_archive_logo_unreadable", file_id=str(file_id), error_code=exc.code)
+        return None
+    data = base64.b64encode(stored.data).decode("ascii")
+    return {"kind": kind, "url": f"data:{stored.meta.content_type};base64,{data}"}
 
 
 def card_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:

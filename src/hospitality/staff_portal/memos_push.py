@@ -17,7 +17,10 @@ from typing import Final
 
 from sqlalchemy import select
 
+from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
+from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_push import PushMessage, StaffPushSubscription, deliver
+from hospitality.platform.staff_team import list_tenant_members
 from hospitality.shared.db import session_scope
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.web_push import PushOutcome, web_push_or_none
@@ -46,6 +49,27 @@ async def notify(
     except Exception:
         logger.warning("memo_push_failed", memo_id=str(memo_id), exc_info=True)
         return 0
+
+
+async def notify_keeper_change(staff: StaffContext, keeper_id: uuid.UUID) -> int:
+    """Сменился хранитель архива (spec 0088 §3) — всем действующим менеджерам отеля, без
+    имени; метка — id сотрудника. Пуша на контуре нет — строку хранителя показывают
+    «Сотрудники», а смену — «Журнал изменений»."""
+    managers = [
+        member.user_id
+        for member in await list_tenant_members(staff.tenant_id)
+        if member.role_key is StaffRole.MANAGER
+        and member.membership_status is MembershipStatus.ACTIVE
+        and member.user_status is UserStatus.ACTIVE
+        and not member.is_platform_admin
+    ]
+    return await notify(
+        staff.tenant_id,
+        keeper_id,
+        managers,
+        texts.PUSH_KEEPER,
+        url=f"/staff/{staff.tenant_slug}/team",
+    )
 
 
 async def _send(

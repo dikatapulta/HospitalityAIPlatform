@@ -21,7 +21,12 @@ from fastapi import HTTPException
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos_demands, memos_explanations, memos_search
+from hospitality.staff_portal import (
+    memos_archive,
+    memos_demands,
+    memos_explanations,
+    memos_search,
+)
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import (
@@ -93,7 +98,7 @@ async def list_context(
     entries.sort(key=lambda entry: entry[0], reverse=True)
     path = base_path(staff.tenant_slug)
     return {
-        **tabs_context(staff, tab),
+        **await tabs_context(staff, tab),
         **memos_search.form_context(condition, f"{path}/{tab}"),
         "empty_text": texts.SEARCH_EMPTY if condition.active else texts.EMPTY[box],
         "found_text": (
@@ -243,6 +248,9 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             for view in views[:VIEWS_SHOWN]
         ],
         "views_total": len(views),
+        "archive_lines": [
+            memos_archive.card_line(export, people, zone) for export in card.archive_exports
+        ],
         "actions": _actions(staff, card),
         "send_label": send_label,
         "sign_request": texts.SIGN_REQUEST.format(author=person_name(people, card.author_id)),

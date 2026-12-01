@@ -46,7 +46,6 @@ from hospitality.platform.staff_confirm import (
     ConfirmationMethod,
     ConfirmationProof,
     ConfirmationSubject,
-    ProofStatus,
     verify_proof,
 )
 from hospitality.platform.staff_passkey_history import PasskeyHistory, passkey_history
@@ -135,16 +134,39 @@ def open_card(
     )
 
 
-async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
-    """История ключей всех листов одним запросом."""
+async def proof_keys(
+    proofs: Iterable[ConfirmationProof | None],
+) -> dict[uuid.UUID, PasskeyHistory]:
+    """История ключей этих доказательств одним запросом."""
     return await passkey_history(
         {
             stored.passkey_id
-            for card in cards
-            for stored in card.proofs
+            for stored in proofs
             if stored is not None and stored.passkey_id is not None
         }
     )
+
+
+async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
+    """История ключей всех листов одним запросом."""
+    return await proof_keys(stored for card in cards for stored in card.proofs)
+
+
+async def proof_fields(
+    confirmed: ConfirmationSubject,
+    stored: ConfirmationProof,
+    signer_user_id: uuid.UUID,
+    keys: dict[uuid.UUID, PasskeyHistory],
+) -> dict[str, object]:
+    """Сходится ли доказательство и что о пароле и ключе обязан назвать показ (§4) — одно
+    у строки листа подписей и у выгрузки архива (spec 0088 §5)."""
+    key = keys.get(stored.passkey_id) if stored.passkey_id else None
+    return {
+        "proof_status": await verify_proof(confirmed, stored, signer_user_id=signer_user_id),
+        "password_reset_at": stored.password_reset_at,
+        "key_reset_revoked_at": key.reset_revoked_at if key else None,
+        "key_bound_after_reset_at": key.bound_after_reset_at if key else None,
+    }
 
 
 async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -> dict[str, object]:
@@ -174,22 +196,19 @@ async def _signature(
     stored: ConfirmationProof | None,
     keys: dict[uuid.UUID, PasskeyHistory],
 ) -> SignatureRead:
-    status: ProofStatus | None = None
+    checked: dict[str, object] = {"proof_status": None}
     if stored is not None:
-        status = await verify_proof(
-            _signed_subject(card.memo, row, card.memo_hash), stored, signer_user_id=row.user_id
-        )
-    key = keys.get(stored.passkey_id) if stored and stored.passkey_id else None
-    return SignatureRead(
-        user_id=row.user_id,
-        role=row.role,
-        response=row.response,
-        remark=remark(row),
-        method=ConfirmationMethod(row.method) if row.method else None,
-        signed_at=row.signed_at,
-        sample=card.samples.get(row.sample_id) if row.sample_id else None,
-        proof_status=status,
-        password_reset_at=stored.password_reset_at if stored else None,
-        key_reset_revoked_at=key.reset_revoked_at if key else None,
-        key_bound_after_reset_at=key.bound_after_reset_at if key else None,
+        confirmed = _signed_subject(card.memo, row, card.memo_hash)
+        checked = await proof_fields(confirmed, stored, row.user_id, keys)
+    return SignatureRead.model_validate(
+        {
+            "user_id": row.user_id,
+            "role": row.role,
+            "response": row.response,
+            "remark": remark(row),
+            "method": ConfirmationMethod(row.method) if row.method else None,
+            "signed_at": row.signed_at,
+            "sample": card.samples.get(row.sample_id) if row.sample_id else None,
+            **checked,
+        }
     )

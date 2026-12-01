@@ -38,6 +38,7 @@ from hospitality.modules.memos.cards import (
     signed_card,
 )
 from hospitality.modules.memos.codec import archive_subject, seal_export_proof
+from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
     MemoArchiveExport,
@@ -60,6 +61,7 @@ from hospitality.modules.memos.signing import confirm_answer
 from hospitality.platform.staff_confirm import ConfirmationRequest, begin_confirmation
 from hospitality.platform.staff_memo_archive import is_memo_archive_keeper
 from hospitality.shared.db import session_scope, utc_now
+from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -147,19 +149,12 @@ async def list_archive_months(staff: StaffContext) -> list[ArchiveMonth]:
         )
         starts = [period.start for period in periods]
         counts = Counter(bisect_right(starts, moment) - 1 for (moment,) in completed)
-        exports: defaultdict[date, list[ArchiveExportDetail]] = defaultdict(list)
-        for row in await session.scalars(
-            select(MemoArchiveExport).order_by(MemoArchiveExport.exported_at)
-        ):
-            exports[row.month].append(
-                ArchiveExportDetail(
-                    month=row.month,
-                    user_id=row.user_id,
-                    exported_at=row.exported_at,
-                    memo_count=row.memo_count,
-                    sha256=row.sha256,
-                )
-            )
+        rows = list(
+            await session.scalars(select(MemoArchiveExport).order_by(MemoArchiveExport.exported_at))
+        )
+    exports: defaultdict[date, list[ArchiveExportDetail]] = defaultdict(list)
+    for export in await read_exports(rows):
+        exports[export.month].append(export)
     months = [
         ArchiveMonth(month=period.month, memo_count=counts[index], exports=exports[period.month])
         for index, period in enumerate(periods)
@@ -277,12 +272,14 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
         )
     }
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
-    return [
-        open_card(
-            memo,
-            sheets[memo.id],
-            samples,
-            based_on_number=numbers.get(memo.based_on_id) if memo.based_on_id else None,
-        )
-        for memo in by_id.values()
-    ]
+    cards: list[OpenedCard] = []
+    for memo in by_id.values():
+        based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
+        try:
+            card = open_card(memo, sheets[memo.id], samples, based_on_number=based_on_number)
+        except AppError:
+            # Нечитаемая запись отказывает весь месяц (ERR-FILES-005) — назвать, какая.
+            logger.warning("memo_archive_unreadable", memo_id=str(memo.id))
+            raise
+        cards.append(card)
+    return cards

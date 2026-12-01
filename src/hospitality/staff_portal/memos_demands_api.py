@@ -18,10 +18,10 @@
 from __future__ import annotations
 
 import uuid
-from typing import Final, Literal, Self
+from typing import Final, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform import staff_auth
@@ -35,11 +35,11 @@ from hospitality.platform.upload_form import (
     UploadFormError,
     read_upload_form,
 )
-from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
-from hospitality.staff_portal import browser, memos, memos_push
+from hospitality.staff_portal import memos, memos_push
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin, require_upload_same_origin
+from hospitality.staff_portal.memos_confirm_body import ConfirmAnswer, module_answer
 from hospitality.staff_portal.memos_people import can_demand
 
 router = APIRouter(prefix="/{tenant_slug}/api/memos/demands", tags=["staff-portal"])
@@ -47,8 +47,6 @@ router = APIRouter(prefix="/{tenant_slug}/api/memos/demands", tags=["staff-porta
 _demander_role: Final = staff_auth.require_role(StaffRole.SENIOR, StaffRole.MANAGER)
 # Тело загрузки: потолок фото узла (5 МБ) и запас на разметку multipart.
 _DEMAND_BODY_BYTES: Final = max_upload_bytes(FilePurpose.MEMO_DEMAND) + 64 * 1024
-_PASSWORD_MAX_LENGTH = 256
-_CREDENTIAL_MAX_LENGTH = 16_384
 
 
 class ReceiveIntent(BaseModel):
@@ -64,18 +62,8 @@ class BeginBody(BaseModel):
     intent: ReceiveIntent
 
 
-class CompleteBody(BeginBody):
-    """Ответ окна подтверждения: ключ устройства (`credential`) или пароль — одно из двух."""
-
-    challenge_id: str = Field(min_length=1, max_length=128)
-    credential: str | None = Field(default=None, min_length=1, max_length=_CREDENTIAL_MAX_LENGTH)
-    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_LENGTH)
-
-    @model_validator(mode="after")
-    def _one_answer(self) -> Self:
-        if (self.credential is None) == (self.password is None):
-            raise ValueError("send either credential or password")
-        return self
+class CompleteBody(ConfirmAnswer):
+    intent: ReceiveIntent
 
 
 def _forbidden() -> AppError:
@@ -178,18 +166,5 @@ async def begin(request: Request, demand_id: uuid.UUID, body: BeginBody) -> dict
 @router.post("/{demand_id:uuid}/complete", summary="«Получил(а)»: ответ ключа или пароль")
 async def complete(request: Request, demand_id: uuid.UUID, body: CompleteBody) -> dict[str, str]:
     staff = await _actor(request)
-    answer: memos_api.PasskeyAnswer | memos_api.PasswordAnswer
-    if body.credential is not None:
-        answer = memos_api.PasskeyAnswer(
-            challenge_id=body.challenge_id, credential_json=body.credential
-        )
-    else:
-        assert body.password is not None  # валидатор: ровно одно из двух
-        answer = memos_api.PasswordAnswer(
-            challenge_id=body.challenge_id,
-            password=body.password,
-            client_ip=client_ip(request),
-            device_token=request.cookies.get(browser.STAFF_DEVICE_COOKIE),
-        )
-    due_at = await memos_api.confirm_receipt(staff, demand_id, answer)
+    due_at = await memos_api.confirm_receipt(staff, demand_id, module_answer(request, body))
     return {"status": "received", "due_at": due_at.isoformat()}

@@ -52,11 +52,36 @@ async def print_context(
     card = await memos_api.get_memo(staff, memo_id)
     if card.sent_at is None or card.number is None:
         raise HTTPException(status_code=404)
-    people = await directory(staff)
     zone = config.tzinfo
     return {
-        "tenant_name": staff.tenant_name,
-        "logo": memos_logo.print_logo(staff, config),
+        **sheet_context(
+            card,
+            await directory(staff),
+            zone,
+            tenant_name=staff.tenant_name,
+            logo=memos_logo.print_logo(staff, config),
+            tail=texts.PRINT_TAIL.format(day=format_local(utc_now(), zone)[:10]),
+        ),
+        "card_href": card_href(staff, card.id),
+        "print_button": texts.PRINT_BUTTON,
+        "print_hint": texts.PRINT_HINT,
+    }
+
+
+def sheet_context(
+    card: memos_api.MemoCard,
+    people: dict[uuid.UUID, Person],
+    zone: tzinfo,
+    *,
+    tenant_name: str,
+    logo: dict[str, str] | None,
+    tail: str,
+) -> dict[str, Any]:
+    """Лист `_memo_paper.html` отправленной записи — один на страницу печати и на файл
+    архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа."""
+    return {
+        "tenant_name": tenant_name,
+        "logo": logo,
         "kind": texts.KIND[card.kind],
         "number": card.number,
         "heading": texts.PRINT_HEADING.format(
@@ -65,7 +90,7 @@ async def print_context(
         "fields": [
             (texts.PRINT_TO, titled_name(people, card.addressee_id)),
             (texts.PRINT_FROM, titled_name(people, card.author_id)),
-            (texts.PRINT_DATE, format_local(card.sent_at, zone)[:10]),
+            (texts.PRINT_DATE, format_local(card.sent_at, zone)[:10] if card.sent_at else ""),
             (texts.PRINT_SUBJECT, card.title),
         ],
         "based_on": (
@@ -84,13 +109,8 @@ async def print_context(
         "decision": _decision_line(card, people, zone),
         "status": _status_line(card),
         "footer": texts.PRINT_FOOTER.format(
-            kind=texts.KIND[card.kind],
-            number=card.number,
-            day=format_local(utc_now(), zone)[:10],
+            kind=texts.KIND[card.kind], number=card.number, tail=tail
         ),
-        "card_href": card_href(staff, card.id),
-        "print_button": texts.PRINT_BUTTON,
-        "print_hint": texts.PRINT_HINT,
     }
 
 

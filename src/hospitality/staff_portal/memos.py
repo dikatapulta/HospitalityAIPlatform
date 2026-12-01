@@ -13,7 +13,8 @@
 Права (§8, docs/RBAC.md): «Моя подпись» — любой уровень, только своё (`user_id`
 вошедшего в каждом вызове). Привязать устройство — только во входе с «Запомнить меня»
 и не суперадмину (ADR-008 §8): иначе страница объясняет, почему, и подписывать можно
-паролем. Вкладка «Шаблоны» — только менеджеру. Раздел выключен у отеля
+паролем. Вкладка «Шаблоны» — только менеджеру, «Архив» — только хранителю архива
+(`memos_archive.py`). Раздел выключен у отеля
 (`TenantConfig.memos_enabled`, умолчание `false`) — пункта меню нет, страницы и действия
 отвечают 404, как неизвестный адрес.
 """
@@ -202,12 +203,15 @@ def strokes_points(strokes: memos_api.SignatureStrokes) -> list[str]:
     return [" ".join(f"{x},{y}" for x, y in stroke) for stroke in strokes.strokes]
 
 
-def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
+async def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
     """Полоса вкладок (`_memo_tabs.html`); `tab` None — страница записи, ни одна не текущая."""
     path = base_path(staff.tenant_slug)
     tabs = dict(TABS)
     if manages_templates(staff):
         tabs["templates"] = memos_texts.TEMPLATES_TAB
+    # Отметка хранителя — на членстве, в сессии её нет: читается по базе (spec 0088 §3).
+    if await memos_api.is_archive_keeper(staff):
+        tabs["archive"] = memos_texts.ARCHIVE_TAB
     return {
         "tenant_name": staff.tenant_name,
         "tab": tab,
@@ -220,7 +224,7 @@ def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
 
 async def signature_page(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
     """Контекст вкладки «Моя подпись» (шаблон `memo_signature.html`)."""
-    context = tabs_context(staff, "signature")
+    context = await tabs_context(staff, "signature")
     context["api"] = f"/staff/{staff.tenant_slug}/api/memos/signature"
     context.update(await _signature_context(staff, config.tzinfo))
     return context

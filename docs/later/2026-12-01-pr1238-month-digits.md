@@ -1,0 +1,1 @@
+- [ ] 01.12 — ревью PR #1238 — [memos_archive_api.py](../../src/hospitality/staff_portal/memos_archive_api.py), `_Month`: `\d` пропускает не-ASCII цифры («20２６-03»), и `date.fromisoformat` отвечает 500 вместо 422. Писать `[0-9]`.

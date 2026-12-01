@@ -248,7 +248,15 @@ FROM memo_demands
 WHERE '<user_id>' IN (demanded_by_id, employee_id) AND tenant_id = '<tenant_id>'
 ORDER BY sent_at;
 SELECT count(*) AS views FROM memo_views WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+-- хранитель архива: какие месяцы скачал
+SELECT month, exported_at, memo_count FROM memo_archive_exports
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY exported_at;
 ```
+
+Завершённая записка могла войти в архив месяца, который скачал хранитель отеля ([spec 0088](../specs/0088-memo-archive.md)):
+кто и когда — строкой на её карточке, сам файл — у отеля. В ответ на обращение это называется;
+копию в архиве хранит отель по своим правилам, и срок кабинета её не стирает — с просьбой о ней
+сотрудник идёт к отелю.
 
 Фото требования сотрудник смотрит сам — на странице требования в кабинете.
 

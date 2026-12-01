@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from hospitality.modules.memos.cards import (
     signed_card,
     summary_fields,
 )
+from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
     MemoArchiveExport,
@@ -44,8 +45,10 @@ from hospitality.shared.db import session_scope
 if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
 
+_EXPORT_FIELDS: Final = set(ArchiveExportRead.model_fields)
 
-async def _archive_exports(session: AsyncSession, memo: Memo) -> list[ArchiveExportRead]:
+
+async def _archive_exports(session: AsyncSession, memo: Memo) -> list[MemoArchiveExport]:
     """Выгрузки архива месяца, в котором записка завершена (spec 0088 §5)."""
     completed_at = archived_at(memo)
     if completed_at is None:
@@ -58,10 +61,7 @@ async def _archive_exports(session: AsyncSession, memo: Memo) -> list[ArchiveExp
         )
         .order_by(MemoArchiveExport.exported_at)
     )
-    return [
-        ArchiveExportRead(month=row.month, user_id=row.user_id, exported_at=row.exported_at)
-        for row in exports
-    ]
+    return list(exports)
 
 
 async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
@@ -84,7 +84,17 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         samples = await signature_samples(session, rows)
         card = open_card(memo, rows, samples, based_on_number=based_on_number)
     fields = await signed_card(card, await key_histories([card]))
-    return MemoCard.model_validate({**fields, "views": view_rows, "archive_exports": exports})
+    return MemoCard.model_validate(
+        {
+            **fields,
+            "views": view_rows,
+            # Число записок и сумма файла — хранителю, участнику их нет.
+            "archive_exports": [
+                ArchiveExportRead.model_validate(export.model_dump(include=_EXPORT_FIELDS))
+                for export in await read_exports(exports)
+            ],
+        }
+    )
 
 
 def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:

@@ -65,6 +65,18 @@ JOB_TITLE_HINT: Final = (
 JOB_TITLE_SAVE: Final = "Сохранить должность"
 JOB_TITLE_FAILED: Final = "Не получилось сохранить. Попробуйте ещё раз."
 
+# Хранитель архива записок (spec 0088 §3; тексты — запись founder-review PR #1238).
+KEEPER_NOTE: Final = "хранитель архива записок"
+KEEPER_SET: Final = "Сделать хранителем архива"
+KEEPER_REMOVE: Final = "Снять с архива"
+KEEPER_SET_CONFIRM: Final = (
+    "Сделать хранителем архива: {name}? Каждый месяц этот сотрудник сможет скачать все "
+    "завершённые записки отеля. Назначайте только по приказу отеля."
+)
+KEEPER_REMOVE_CONFIRM: Final = (
+    "Снять с архива: {name}? Скачивать архив записок этот сотрудник больше не сможет."
+)
+
 
 def role_label(role: StaffRole) -> str:
     # Фолбэк на value: новый уровень без перевода не должен ронять страницу 500-кой.
@@ -161,8 +173,10 @@ def _member_row(
     # кнопки — у остальных строк и только под учёткой суперадмина.
     touchable = not is_self and not member.is_platform_admin
     superadmin = staff.is_platform_admin and touchable
-    # Пароль менеджера сбрасывает только суперадмин (#944).
-    resettable = staff.is_platform_admin or member.role_key in MANAGER_RESETTABLE_ROLES
+    # Пароль менеджера и хранителя архива сбрасывает только суперадмин (#944, spec 0088 §3).
+    resettable = staff.is_platform_admin or (
+        member.role_key in MANAGER_RESETTABLE_ROLES and not member.memo_archive_keeper
+    )
     return {
         "user_id": str(member.user_id),
         "display_name": member.display_name,
@@ -201,6 +215,10 @@ def _member_row(
         # даёт. Суперадмина в записках нет; у отключённого не меняется.
         "job_title": (member.job_title or "") if memos_on else "",
         "can_edit_job_title": memos_on and active and not member.is_platform_admin,
+        # Хранитель архива записок (spec 0088 §3): пометку видят менеджеры, ставит и снимает
+        # суперадмин; снять можно и с отключённого — назначить нельзя.
+        "keeper_note": KEEPER_NOTE if active and member.memo_archive_keeper else None,
+        "keeper_action": _keeper_action(member) if superadmin and memos_on else None,
         # Отметки согласия на ИИ-разделы (spec 0082 §2.2) — и у своей строки: это факт
         # бумаги, а не право. Суперадмину не нужны; у отключённого — не меняются.
         "ai_consents": [
@@ -214,6 +232,19 @@ def _member_row(
         if active and not member.is_platform_admin
         else [],
     }
+
+
+def _keeper_action(member: staff_team.TenantMemberView) -> dict[str, str] | None:
+    if member.memo_archive_keeper:
+        key, label, confirm = "keeper-remove", KEEPER_REMOVE, KEEPER_REMOVE_CONFIRM
+    elif (
+        member.membership_status is MembershipStatus.ACTIVE
+        and member.user_status is UserStatus.ACTIVE
+    ):
+        key, label, confirm = "keeper-set", KEEPER_SET, KEEPER_SET_CONFIRM
+    else:
+        return None
+    return {"key": key, "label": label, "confirm": confirm.format(name=member.display_name)}
 
 
 def _invite_row(

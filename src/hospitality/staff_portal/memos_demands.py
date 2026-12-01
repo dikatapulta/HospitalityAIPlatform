@@ -116,7 +116,7 @@ async def page_context(staff: StaffContext, demand_id: uuid.UUID, zone: tzinfo) 
     path = base_path(staff.tenant_slug)
     can_write = employee and card.state in (State.OPEN, State.EXPIRED)
     return {
-        **tabs_context(staff, None),
+        **await tabs_context(staff, None),
         **confirm_context(staff),
         "demand_id": str(card.id),
         "title": texts.DEMAND_TITLE,
@@ -161,7 +161,7 @@ async def new_context(staff: StaffContext) -> dict[str, Any]:
     `manager`; кого предложить — `memos_people.demand_targets`."""
     people = await directory(staff)
     return {
-        **tabs_context(staff, None),
+        **await tabs_context(staff, None),
         "api": f"/staff/{staff.tenant_slug}/api/memos/demands",
         "title": texts.DEMAND_NEW,
         "intro": texts.DEMAND_INTRO,

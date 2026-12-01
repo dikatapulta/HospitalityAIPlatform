@@ -102,6 +102,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "memo_demand_new.html": "memos",
     "memo_explanation.html": "memos",
     "memo_templates.html": "memos",
+    "memo_archive.html": "memos",
     "demo_handover.html": "handover",
     "room_board.html": "rooms",
     "demo_lost_found.html": "lost_found",
