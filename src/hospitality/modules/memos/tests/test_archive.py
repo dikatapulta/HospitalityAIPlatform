@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, update
+from structlog.testing import capture_logs
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.codec import archive_subject, seal_memo
@@ -394,6 +395,10 @@ async def test_export_is_journaled_and_shown_to_participants(
             keeper.user_id,
             row.exported_at,
         )
+        assert seen.method is ConfirmationMethod.PASSKEY
+        assert seen.proof_status is ProofStatus.VERIFIED
+        # Число записок и сумма файла — хранителю, участнику их нет.
+        assert not {"memo_count", "sha256"} & set(seen.model_dump())
         for memo_id in (february, waiting):
             assert (await memos_api.get_memo(hotel.author, memo_id)).archive_exports == []
         # Право хранителя — только на файл: карточка чужой записки ему не открывается.
@@ -421,6 +426,45 @@ async def test_failed_build_leaves_no_journal_row(hotel: Hotel, keeper: StaffCon
         )
         with pytest.raises(RuntimeError):
             await memos_api.complete_archive(keeper, MARCH, answer, broken)
+    assert await _exports(hotel) == []
+
+
+async def test_export_proof_of_another_month_does_not_match(
+    hotel: Hotel, keeper: StaffContext
+) -> None:
+    """Месяц строки журнала правлен в базе — показ говорит «не сходится», а не «сходится»."""
+    march = await _decided(hotel, MARCH_START)
+    device = SoftAuthenticator()
+    await _bind(keeper, device)
+    await _download(hotel, keeper, device=device)
+    with tenant_context(hotel.tenant_id):
+        async with session_scope() as session:
+            await session.execute(update(MemoArchiveExport).values(month=FEBRUARY))
+        [seen] = (await memos_api.get_memo(hotel.author, march)).archive_exports
+    assert seen.proof_status is ProofStatus.MISMATCH
+
+
+async def test_unreadable_memo_stops_the_month_and_is_named(
+    hotel: Hotel, keeper: StaffContext
+) -> None:
+    """Испорченный шифртекст — отказ всего месяца с id записки в логе, без строки журнала."""
+    await _decided(hotel, MARCH_START)
+    broken = await _decided(hotel, MARCH_START + SECOND)
+    with tenant_context(hotel.tenant_id):
+        async with session_scope() as session:
+            memo = await session.get(Memo, broken)
+            assert memo is not None
+            memo.body_ciphertext = memo.title_ciphertext
+        request = await memos_api.begin_archive(keeper, MARCH)
+        answer = memos_api.PasswordAnswer(
+            challenge_id=request.challenge_id, password=PASSWORD, client_ip=IP
+        )
+        with capture_logs() as logs:
+            refused = memos_api.complete_archive(keeper, MARCH, answer, _Builder())
+            assert await _code(refused) == "ERR-FILES-005"
+    assert [entry["memo_id"] for entry in logs if entry["event"] == "memo_archive_unreadable"] == [
+        str(broken)
+    ]
     assert await _exports(hotel) == []
 
 
@@ -454,6 +498,8 @@ async def test_keeper_sees_finished_months_with_counts_and_exports(
     ]
     [export] = next(m for m in months if m.month == MARCH).exports
     assert (export.user_id, export.memo_count) == (keeper.user_id, 2)
+    assert export.method is ConfirmationMethod.PASSWORD
+    assert export.proof_status is ProofStatus.PASSWORD_ONLY
     assert export.sha256 == hashlib.sha256(FILE).hexdigest()
 
 

@@ -61,6 +61,7 @@ from hospitality.modules.memos.signing import confirm_answer
 from hospitality.platform.staff_confirm import ConfirmationRequest, begin_confirmation
 from hospitality.platform.staff_memo_archive import is_memo_archive_keeper
 from hospitality.shared.db import session_scope, utc_now
+from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -271,12 +272,14 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
         )
     }
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
-    return [
-        open_card(
-            memo,
-            sheets[memo.id],
-            samples,
-            based_on_number=numbers.get(memo.based_on_id) if memo.based_on_id else None,
-        )
-        for memo in by_id.values()
-    ]
+    cards: list[OpenedCard] = []
+    for memo in by_id.values():
+        based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
+        try:
+            card = open_card(memo, sheets[memo.id], samples, based_on_number=based_on_number)
+        except AppError:
+            # Нечитаемая запись отказывает весь месяц (ERR-FILES-005) — назвать, какая.
+            logger.warning("memo_archive_unreadable", memo_id=str(memo.id))
+            raise
+        cards.append(card)
+    return cards
