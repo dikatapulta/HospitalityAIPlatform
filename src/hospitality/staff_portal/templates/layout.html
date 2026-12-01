@@ -152,9 +152,9 @@
 {% endif %}
 <main class="page{% block page_class %}{% endblock %}">
 {% if signal %}
-<div id="signal" class="signal" data-url="{{ signal.url }}" data-queue-url="{{ signal.queue_url }}" data-turnovers-url="{{ signal.turnovers_url }}" data-keepalive-url="{{ signal.keepalive_url }}">
+<div id="signal" class="signal" data-url="{{ signal.url }}" data-queue-url="{{ signal.queue_url }}" data-turnovers-url="{{ signal.turnovers_url }}" data-keepalive-url="{{ signal.keepalive_url }}"{% if not signal_calls %} data-silent{% endif %}>
   <p class="card signal-banner signal-banner-alert" data-signal-banner="logged-out" role="alert" hidden>
-    {{ icon("alert") }}<span>Вы вышли из кабинета — он больше не зовёт о новых заявках.</span>
+    {{ icon("alert") }}<span>Вы вышли из кабинета{% if signal_calls %} — он больше не зовёт о новых заявках{% endif %}.</span>
     <a class="btn btn-primary" href="{{ signal.login_url }}">Войти заново</a>
   </p>
   {# Короткая сессия без «Запомнить меня» (spec 0073 §2): за 2 минуты до
@@ -164,11 +164,11 @@
     <button type="button" class="btn btn-primary" data-signal-keepalive>Продолжить работу</button>
   </p>
   <p class="card signal-banner signal-banner-alert" data-signal-session="locked" role="alert" hidden>
-    {{ icon("key") }}<span>Кабинет заперт {{ signal.idle_phrase }}. Новые заявки по-прежнему звенят, а работать — после входа.</span>
+    {{ icon("key") }}<span>Кабинет заперт {{ signal.idle_phrase }}. {% if signal_calls %}Новые заявки по-прежнему звенят, а работать — после входа{% else %}Чтобы работать, войдите{% endif %}.</span>
     <a class="btn btn-primary" href="{{ signal.login_url }}">Войти</a>
   </p>
   <p class="card signal-banner signal-banner-alert" data-signal-banner="offline" role="alert" hidden>
-    {{ icon("alert") }}<span>Нет связи с кабинетом — о новых заявках он сейчас не позовёт. Плашка исчезнет сама, когда связь вернётся.</span>
+    {{ icon("alert") }}<span>Нет связи с кабинетом{% if signal_calls %} — о новых заявках он сейчас не позовёт{% endif %}. Плашка исчезнет сама, когда связь вернётся.</span>
   </p>
   <p class="card signal-banner" data-signal-banner="sound-off" hidden>
     {{ icon("bell") }}<span>Звук выключен — нажмите, чтобы кабинет звал о заявках</span>

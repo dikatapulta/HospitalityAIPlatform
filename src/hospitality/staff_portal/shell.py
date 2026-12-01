@@ -27,6 +27,8 @@
 настоящий раздел; демо-ссылка «3D-модель» (#792) — так же, но только менеджеру и
 пока у отеля нет раздела «3D-витрина» (spec 0069: менеджеру и службам продаж и
 бронирования, при `TenantConfig.showroom.enabled`).
+Поверх всего — набор разделов отеля (`TenantConfig.cabinet_sections`, spec 0087):
+раздел вне набора не показывается никому, а прямой адрес закрывает `sections.py`.
 Меню лишь прячет ссылки: право проверяет сама страница (`pages.page_context`), и
 ссылка, показанная по ошибке, дала бы «нет доступа», а не чужие данные.
 """
@@ -36,6 +38,8 @@ from __future__ import annotations
 from typing import Any, Final
 
 from hospitality.modules.requests import api as requests_api
+from hospitality.platform import cabinet_sections
+from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
@@ -133,7 +137,8 @@ def nav_items(staff: StaffContext, config: TenantConfig | None) -> list[dict[str
     """Разделы, открытые роли, в порядке меню. `path` — хвост после /staff/{slug}.
 
     `config` — конфиг отеля (None до онбординга): «Товары и меню» есть, только
-    пока каталог room service открыт и сотрудник вправе его править.
+    пока каталог room service открыт и сотрудник вправе его править; раздел вне
+    набора отеля не показывается никому (spec 0087).
     """
     settings = get_settings()
     is_reception = can_check_in(staff)
@@ -259,6 +264,7 @@ def nav_items(staff: StaffContext, config: TenantConfig | None) -> list[dict[str
             False,
         ),
     ]
+    open_keys = cabinet_sections.open_sections(config)
     return [
         {
             "key": key,
@@ -271,7 +277,7 @@ def nav_items(staff: StaffContext, config: TenantConfig | None) -> list[dict[str
             "external": key in _EXTERNAL_KEYS,
         }
         for visible, key, path, title, icon, demo in candidates
-        if visible
+        if visible and key in open_keys
     ]
 
 
@@ -286,6 +292,17 @@ _BOTTOM_LABELS: Final = {
     "floors": "Этажи",
     "rooms": "Номера",
 }
+# У отеля с набором разделов (spec 0087) места, которые освободил набор, занимают его же
+# разделы: панель из одного «Обзора» бесполезна. Без набора панель прежняя.
+_SET_BOTTOM_LABELS: Final = _BOTTOM_LABELS | {
+    "handover": "Смена",
+    "memos": "Записки",
+    "ideas": "Идеи",
+    "mentor": "Наставник",
+    "conversations": "Диалоги",
+    "summary": "Сводка",
+    "team": "Сотрудники",
+}
 _BOTTOM_SLOTS: Final = 4
 # Счётчик у «Очереди заявок»: больше — «99+»; столько же строк и читается.
 OPEN_COUNT_CAP: Final = 99
@@ -295,7 +312,9 @@ async def open_requests_count(staff: StaffContext, config: TenantConfig | None) 
     """Открытые заявки (`new` + `in_progress`) служб сотрудника — число у пункта
     «Очередь заявок». Тот же срез, что у ленты очереди (spec 0045 §5; горничной —
     и по этажам, spec 0053 §2); читается под RLS тенанта запроса. Больше
-    `OPEN_COUNT_CAP` не считает: на значке «99+»."""
+    `OPEN_COUNT_CAP` не считает: на значке «99+». Очередь вне набора отеля — 0."""
+    if not cabinet_sections.is_open(config, CabinetSection.REQUESTS):
+        return 0
     categories = None if staff.sees_all_services else await requests_api.list_categories()
     allowed = None if categories is None else scope.allowed_category_ids(staff, categories)
     floor_scope = (
@@ -327,11 +346,12 @@ def shell_context(
     (`/staff/`, как на главной до #635); при одном членстве её нет."""
     items = nav_items(staff, config)
     active = _ACTIVE_BY_TEMPLATE.get(template)
-    bottom_keys = [key for key in _BOTTOM_LABELS if any(item["key"] == key for item in items)]
-    bottom_keys = bottom_keys[:_BOTTOM_SLOTS]
     by_key = {item["key"]: item for item in items}
+    labels = _SET_BOTTOM_LABELS if cabinet_sections.has_set(config) else _BOTTOM_LABELS
+    bottom_keys = [key for key in labels if key in by_key][:_BOTTOM_SLOTS]
     rest = [item for item in items if item["key"] not in bottom_keys]
     name = staff.display_name.strip()
+    can_open_request = "requests" in by_key and template != "new_request.html"
     return {
         "tenant_name": staff.tenant_name,
         "tenant_initial": (staff.tenant_name.strip()[:1] or "·").upper(),
@@ -342,18 +362,19 @@ def shell_context(
         "open_count": _count_label(open_requests),
         # «Ждут меня» служебных записок (spec 0077 §5) — тем же значком.
         "memos_count": _count_label(memos_waiting),
-        "bottom": [{**by_key[key], "short": _BOTTOM_LABELS[key]} for key in bottom_keys],
+        "bottom": [{**by_key[key], "short": labels[key]} for key in bottom_keys],
         "more_work": [item for item in rest if item["group"] == "work"],
         "more_admin": [item for item in rest if item["group"] == "admin"],
         # «Ещё» подсвечен, когда открыт раздел из него.
         "more_active": active is not None and active not in bottom_keys,
-        # Круглая «+» — новая заявка; на самой её странице кнопка не нужна.
+        # Круглая «+» — новая заявка; на самой её странице и без очереди в наборе отеля
+        # (spec 0087) кнопка не нужна.
         "new_request_href": (
-            None if template == "new_request.html" else f"/staff/{staff.tenant_slug}/requests/new"
+            f"/staff/{staff.tenant_slug}/requests/new" if can_open_request else None
         ),
         # Окно «Новая заявка» (#636) — там же, где «+»; поля оно берёт при открытии.
         "new_request_dialog": (
-            None if template == "new_request.html" else new_request.form_paths(staff.tenant_slug)
+            new_request.form_paths(staff.tenant_slug) if can_open_request else None
         ),
         "user_name": name,
         "user_initial": (name[:1] or "·").upper(),

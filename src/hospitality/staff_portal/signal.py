@@ -53,6 +53,8 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
 from hospitality.modules.showroom import api as showroom_api
 from hospitality.modules.table_booking import api as table_booking_api
+from hospitality.platform import cabinet_sections
+from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffAudience, StaffContext
@@ -80,6 +82,8 @@ _SIGNAL_LIMIT: Final = 50
 # Замечание зовёт ресепшен, пока гость, может быть, ещё у стойки (spec 0046 §7);
 # позже сигнал его не присылает — текст остаётся на доске.
 REMARK_SIGNAL_WINDOW: Final = timedelta(minutes=30)
+
+_CALLING_SECTIONS: Final = frozenset({CabinetSection.REQUESTS, CabinetSection.TURNOVERS})
 
 TurnoverCallKind = Literal["inspect", "accept", "remark", "urgent", "extended"]
 
@@ -193,6 +197,12 @@ def session_state(staff: StaffContext) -> SessionStateView:
     return SessionStateView(locked=staff.session_locked, locks_in=max(seconds, 0))
 
 
+def calls_staff(config: TenantConfig | None) -> bool:
+    """Есть ли у отеля раздел, о котором зовёт сигнал; нет (spec 0087) — плашки
+    о звуке и уведомлениях не показываются, плашки сессии остаются."""
+    return not _CALLING_SECTIONS.isdisjoint(cabinet_sections.open_sections(config))
+
+
 def signal_context(tenant_slug: str) -> dict[str, str]:
     """Адреса для каркаса страницы отеля: наличие этого словаря в контексте и
     подключает `signal.js` (`layout.html`); у страниц входа и приглашения его нет."""
@@ -216,14 +226,18 @@ async def build_signal(staff: StaffAudience, routing: FloorRouting = NO_ROUTING)
     now = utc_now()
     # Конфиг — одним чтением на ответ: сроки нужны всем трём спискам.
     config = await queue.tenant_config(staff)
+    # Раздел вне набора отеля (spec 0087) не зовёт: заявку или номер открыть негде.
+    open_sections = cabinet_sections.open_sections(config)
+    queue_open = CabinetSection.REQUESTS in open_sections
+    board_open = CabinetSection.TURNOVERS in open_sections
     # Без срока уборки ступеней по времени нет, и этаж сужал бы круг навсегда:
     # забытая раздача — заявку не слышит никто. Тогда этажи не сужают (spec 0053 §4).
     if not floors_narrow(config):
         routing = NO_ROUTING
     return SignalView(
-        unclaimed=await _unclaimed(staff, config, now, routing),
-        turnovers=await _turnover_calls(staff, config, now, routing),
-        stalled=await _stalled(staff, config, now, routing),
+        unclaimed=await _unclaimed(staff, config, now, routing) if queue_open else [],
+        turnovers=await _turnover_calls(staff, config, now, routing) if board_open else [],
+        stalled=await _stalled(staff, config, now, routing) if queue_open else [],
     )
 
 
