@@ -12,6 +12,7 @@
 .home-date { font-size: var(--fs-sm); color: var(--muted); }
 .home-sum { display: flex; align-items: center; gap: 8px; font-size: var(--fs-base); font-weight: 500; }
 .home-sum .icon { flex: none; }
+.home-sum-urgent { color: var(--danger); font-weight: 600; }
 .home-sum-warn { color: var(--warn); }
 .home-sum-ok { color: var(--ok); }
 .home-sum-muted { color: var(--muted); }

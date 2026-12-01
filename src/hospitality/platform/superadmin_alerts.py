@@ -101,6 +101,14 @@ def _what(event: SuperadminActed) -> tuple[str, str]:
             "👤",
             f"Сотруднику с ролью {role} дана роль {_MANAGER}",
         ),
+        SuperadminActionKind.MEMO_ARCHIVE_KEEPER_SET: (
+            "🗄",
+            f"Суперадмин назначил хранителя архива записок — сотрудника с ролью {role}",
+        ),
+        SuperadminActionKind.MEMO_ARCHIVE_KEEPER_REMOVED: (
+            "🗄",
+            f"Суперадмин снял хранителя архива записок — сотрудника с ролью {role}",
+        ),
         SuperadminActionKind.CREATED_ON_SERVER: ("🛠", "На сервере заведён суперадмин"),
         SuperadminActionKind.FACTOR_RESET_ON_SERVER: (
             "🛠",

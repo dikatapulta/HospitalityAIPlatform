@@ -1,9 +1,9 @@
 """Карточка и реестр записей (spec 0077 §5): только участнику, тексты расшифрованы.
 
-Карточка проверяет каждое доказательство против нынешнего содержимого
-(`staff_confirm.verify_proof`): текст, правленый в базе мимо приложения, даёт
-`mismatch` у подписей ключом и `content_intact = False`. Открытие отправленной
-записи пишет строку журнала просмотров.
+Карточку собирает `cards.py`: каждое доказательство проверено против нынешнего
+содержимого — текст, правленый в базе мимо приложения, даёт `mismatch` у подписей
+ключом и `content_intact = False`. Открытие отправленной записи пишет строку журнала
+просмотров; выгрузки архива с этой запиской карточка называет (spec 0088 §5).
 """
 
 from __future__ import annotations
@@ -14,130 +14,54 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import load_visible, signer_ids
-from hospitality.modules.memos.codec import (
-    ACTION_DECIDE,
-    ACTION_REMARK,
-    ACTION_SEND,
-    ACTION_SIGN,
-    content_hash,
-    decision_comment,
-    memo_body,
-    memo_title,
-    proof,
-    remark,
-    stored_content_hash,
-    strokes,
-    subject,
+from hospitality.modules.memos.access import archived_at, load_visible, signer_ids
+from hospitality.modules.memos.cards import (
+    key_histories,
+    open_card,
+    signature_samples,
+    signed_card,
+    summary_fields,
 )
 from hospitality.modules.memos.models import (
     Memo,
+    MemoArchiveExport,
     MemoKind,
     MemoSignature,
-    MemoSignatureSample,
     MemoStatus,
     MemoView,
-    SignatureResponse,
     SignatureRole,
 )
 from hospitality.modules.memos.schemas import (
+    ArchiveExportRead,
     MemoBox,
     MemoCard,
     MemoParticipants,
     MemoSummary,
-    SignatureRead,
-    SignatureSampleRead,
     ViewRead,
 )
-from hospitality.platform.staff_confirm import (
-    ConfirmationMethod,
-    ConfirmationProof,
-    ConfirmationSubject,
-    ProofStatus,
-    verify_proof,
-)
-from hospitality.platform.staff_passkey_history import PasskeyHistory, passkey_history
 from hospitality.shared.db import session_scope
-from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
 
-logger = get_logger(module=__name__)
 
-
-def _summary_fields(memo: Memo, signers: list[uuid.UUID]) -> dict[str, object]:
-    return {
-        "id": memo.id,
-        "kind": memo.kind,
-        "number": memo.number,
-        "status": memo.status,
-        "title": memo_title(memo),
-        "author_id": memo.author_id,
-        "addressee_id": memo.addressee_id,
-        "created_at": memo.created_at,
-        "sent_at": memo.sent_at,
-        "updated_at": memo.updated_at,
-        "signer_ids": signers,
-    }
-
-
-def _signed_subject(memo: Memo, row: MemoSignature, memo_hash: str) -> ConfirmationSubject:
-    """Что подтверждала строка — по её роли и ответу (как в `signing._prepare`)."""
-    if row.role is SignatureRole.AUTHOR:
-        return subject(memo, ACTION_SEND, memo_hash)
-    if row.role is SignatureRole.ADDRESSEE:
-        comment = decision_comment(memo) or ""
-        return subject(memo, ACTION_DECIDE, memo_hash, memo.status.value, comment)
-    if row.response is SignatureResponse.REMARK:
-        return subject(memo, ACTION_REMARK, memo_hash, remark(row) or "")
-    return subject(memo, ACTION_SIGN, memo_hash)
-
-
-async def _samples(
-    session: AsyncSession, rows: list[MemoSignature]
-) -> dict[uuid.UUID, SignatureSampleRead]:
-    ids = [row.sample_id for row in rows if row.sample_id is not None]
-    if not ids:
-        return {}
-    samples = await session.scalars(
-        select(MemoSignatureSample).where(MemoSignatureSample.id.in_(ids))
-    )
-    return {
-        sample.id: SignatureSampleRead(
-            id=sample.id, strokes=strokes(sample), created_at=sample.created_at
+async def _archive_exports(session: AsyncSession, memo: Memo) -> list[ArchiveExportRead]:
+    """Выгрузки архива месяца, в котором записка завершена (spec 0088 §5)."""
+    completed_at = archived_at(memo)
+    if completed_at is None:
+        return []
+    exports = await session.scalars(
+        select(MemoArchiveExport)
+        .where(
+            MemoArchiveExport.period_start <= completed_at,
+            MemoArchiveExport.period_end > completed_at,
         )
-        for sample in samples
-    }
-
-
-async def _signature(
-    memo: Memo,
-    row: MemoSignature,
-    stored: ConfirmationProof | None,
-    memo_hash: str,
-    samples: dict[uuid.UUID, SignatureSampleRead],
-    keys: dict[uuid.UUID, PasskeyHistory],
-) -> SignatureRead:
-    status: ProofStatus | None = None
-    if stored is not None:
-        status = await verify_proof(
-            _signed_subject(memo, row, memo_hash), stored, signer_user_id=row.user_id
-        )
-    key = keys.get(stored.passkey_id) if stored and stored.passkey_id else None
-    return SignatureRead(
-        user_id=row.user_id,
-        role=row.role,
-        response=row.response,
-        remark=remark(row),
-        method=ConfirmationMethod(row.method) if row.method else None,
-        signed_at=row.signed_at,
-        sample=samples.get(row.sample_id) if row.sample_id else None,
-        proof_status=status,
-        password_reset_at=stored.password_reset_at if stored else None,
-        key_reset_revoked_at=key.reset_revoked_at if key else None,
-        key_bound_after_reset_at=key.bound_after_reset_at if key else None,
+        .order_by(MemoArchiveExport.exported_at)
     )
+    return [
+        ArchiveExportRead(month=row.month, user_id=row.user_id, exported_at=row.exported_at)
+        for row in exports
+    ]
 
 
 async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
@@ -147,9 +71,6 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         if memo.sent_at is not None:
             session.add(MemoView(tenant_id=memo.tenant_id, memo_id=memo.id, user_id=staff.user_id))
             await session.flush()
-        memo_hash = content_hash(memo, signer_ids(rows))
-        stored_hash = stored_content_hash(memo)
-        samples = await _samples(session, rows)
         views = await session.scalars(
             select(MemoView).where(MemoView.memo_id == memo.id).order_by(MemoView.viewed_at)
         )
@@ -159,36 +80,11 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             if memo.based_on_id is not None
             else None
         )
-        fields = _summary_fields(memo, signer_ids(rows))
-        body = memo_body(memo)
-        comment = decision_comment(memo)
-    proofs = [proof(row) for row in rows]
-    keys = await passkey_history(
-        [stored.passkey_id for stored in proofs if stored and stored.passkey_id]
-    )
-    signatures = [
-        await _signature(memo, row, stored, memo_hash, samples, keys)
-        for row, stored in zip(rows, proofs, strict=True)
-    ]
-    intact = stored_hash is None or stored_hash == memo_hash
-    if not intact:
-        logger.warning("memo_content_changed_after_send", memo_id=str(memo.id))
-    return MemoCard.model_validate(
-        {
-            **fields,
-            "template_key": memo.template_key,
-            "body": body,
-            "based_on_id": memo.based_on_id,
-            "based_on_number": based_on_number,
-            "demand_id": memo.demand_id,
-            "submitted_at": memo.submitted_at,
-            "decided_at": memo.decided_at,
-            "decision_comment": comment,
-            "signatures": signatures,
-            "views": view_rows,
-            "content_intact": intact,
-        }
-    )
+        exports = await _archive_exports(session, memo)
+        samples = await signature_samples(session, rows)
+        card = open_card(memo, rows, samples, based_on_number=based_on_number)
+    fields = await signed_card(card, await key_histories([card]))
+    return MemoCard.model_validate({**fields, "views": view_rows, "archive_exports": exports})
 
 
 def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
@@ -239,7 +135,7 @@ async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
             for memo_id, user_id in rows:
                 signers[memo_id].append(user_id)
         return [
-            MemoSummary.model_validate(_summary_fields(memo, signers[memo.id])) for memo in memos
+            MemoSummary.model_validate(summary_fields(memo, signers[memo.id])) for memo in memos
         ]
 
 

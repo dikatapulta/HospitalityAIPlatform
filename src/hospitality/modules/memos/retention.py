@@ -7,7 +7,8 @@
 потеряла бы «по требованию» и срок. Фото требования удаляется до строки (канон
 `files.delete_expired_files`: сначала файл, потом строка) — не удалилось, строка
 доживёт до следующего прохода. Погашенный образец подписи, на который больше не
-ссылается ни один лист, удаляется тем же проходом. Конфиг отеля не читается (не
+ссылается ни один лист, удаляется тем же проходом. Строка журнала выгрузок архива —
+тем же сроком отеля от выгрузки (spec 0088 §5). Конфиг отеля не читается (не
 задан, дрейф) — удаляются только черновики: срок отправленных неизвестен, и короче
 него не стираем.
 """
@@ -22,7 +23,13 @@ from sqlalchemy import ColumnElement, delete, exists, select
 from sqlalchemy.engine import CursorResult
 
 from hospitality.modules.memos.demands import delete_photo_quietly
-from hospitality.modules.memos.models import Memo, MemoDemand, MemoSignature, MemoSignatureSample
+from hospitality.modules.memos.models import (
+    Memo,
+    MemoArchiveExport,
+    MemoDemand,
+    MemoSignature,
+    MemoSignatureSample,
+)
 from hospitality.modules.memos.service import hotel_config
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -62,6 +69,9 @@ async def delete_expired_memos(*, drafts_before: datetime) -> int:
                     await session.execute(delete(Memo).where(Memo.sent_at < sent_before)),
                 ).rowcount
                 or 0
+            )
+            await session.execute(
+                delete(MemoArchiveExport).where(MemoArchiveExport.exported_at < sent_before)
             )
             rows = await session.execute(
                 select(MemoDemand.id, MemoDemand.file_id).where(

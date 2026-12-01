@@ -268,7 +268,7 @@ async def _announce(
     )
 
 
-async def _check_actor(session: AsyncSession, actor_user_id: uuid.UUID) -> None:
+async def require_active_superadmin(session: AsyncSession, actor_user_id: uuid.UUID) -> None:
     """Повторная проверка в транзакции действия: актор — живой суперадмин."""
     actor = await session.get(User, actor_user_id)
     if actor is None or not actor.is_platform_admin or actor.status is not UserStatus.ACTIVE:
@@ -280,7 +280,7 @@ async def _reset_actor_is_superadmin(
 ) -> bool:
     """Кто выдаёт ссылку нового пароля: суперадмин (True) или менеджер этого
     отеля с действующим членством (False); иначе ERR-AUTH-003. Повторная
-    проверка в транзакции действия, как `_check_actor`."""
+    проверка в транзакции действия, как `require_active_superadmin`."""
     actor = await session.get(User, actor_user_id)
     if actor is None or actor.status is not UserStatus.ACTIVE:
         raise _forbidden()
@@ -298,7 +298,7 @@ async def _reset_actor_is_superadmin(
     return False
 
 
-async def _load_target(
+async def load_member_target(
     session: AsyncSession,
     user_id: uuid.UUID,
     tenant_id: uuid.UUID,
@@ -312,7 +312,7 @@ async def _load_target(
     if user_id == actor_user_id:
         raise AppError(
             code=ERR_AUTH_SELF_ACTION,
-            message="The superadmin cannot reset or erase their own account here",
+            message="The superadmin cannot do this to their own account here",
             status_code=409,
         )
     membership = await session.scalar(
@@ -385,7 +385,7 @@ async def issue_password_reset(
     with tenant_context(tenant_id):
         async with session_scope() as session:
             by_superadmin = await _reset_actor_is_superadmin(session, actor_user_id, tenant_id)
-            user, membership = await _load_target(session, user_id, tenant_id, actor_user_id)
+            user, membership = await load_member_target(session, user_id, tenant_id, actor_user_id)
             if not by_superadmin and membership.role_key not in MANAGER_RESETTABLE_ROLES:
                 raise AppError(
                     code=ERR_AUTH_FORBIDDEN,
@@ -448,8 +448,8 @@ async def erase_member(
     now = utc_now()
     with tenant_context(tenant_id):
         async with session_scope() as session:
-            await _check_actor(session, actor_user_id)
-            user, membership = await _load_target(session, user_id, tenant_id, actor_user_id)
+            await require_active_superadmin(session, actor_user_id)
+            user, membership = await load_member_target(session, user_id, tenant_id, actor_user_id)
             was_active = user.status is UserStatus.ACTIVE
             user.status = UserStatus.ERASED
             await session.execute(
