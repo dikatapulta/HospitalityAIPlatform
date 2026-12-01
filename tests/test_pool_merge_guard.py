@@ -75,7 +75,7 @@ def queued_after_push(
 
 def assert_sent_back_for_review(github: GitHub, pool_dir: Path) -> None:
     assert "нужен повторный проход" in github.comments()
-    assert github.calls("api") == []
+    assert github.reviews() == []
     assert github.calls("pr", "merge") == []
     assert queue_entries(pool_dir) == []
 
@@ -166,7 +166,7 @@ def test_changes_requested_in_queue_stops_pr_before_update(
 
     assert "request changes" in github.comments()
     assert github.calls("pr", "update-branch") == []
-    assert github.calls("api") == []
+    assert github.reviews() == []
     assert github.calls("pr", "merge") == []
     assert queue_entries(pool_dir) == []
 
@@ -195,7 +195,7 @@ def test_stop_while_check_runs_is_not_overridden_by_reapprove(
 
     assert len(github.calls("pr", "update-branch")) == 1
     assert reason in github.comments()
-    assert github.calls("api") == []
+    assert github.reviews() == []
     assert github.calls("pr", "merge") == []
     assert queue_entries(pool_dir) == []
 
@@ -233,7 +233,7 @@ def test_merge_one_updates_reapproves_and_merges_without_worker(
     result = merging_window(window).run("merge-one", str(PR), **FAST)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    [review] = github.calls("api")
+    [review] = github.reviews()
     assert review["config"] == REVIEWER
     assert f"commit_id={updated}" in review["args"]
     [merge] = github.calls("pr", "merge")

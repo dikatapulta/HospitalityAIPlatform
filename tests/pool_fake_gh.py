@@ -2,7 +2,8 @@
 
 Состояние PR — $FAKE_GH_DIR/pr-<N>.json, каждый вызов — строкой в calls.jsonl вместе
 с GH_CONFIG_DIR (чьим аккаунтом вызван). Отвечает ровно на запросы ops/pool-merge.sh:
-поля `--json` выбирают ответ, `--jq` не исполняется — ответ уже в его формате.
+поля `--json` выбирают ответ, `--jq` не исполняется — ответ уже в его формате. Исключение —
+GraphQL о прогонах CI (ops/pool-merge-check.sh): там `--jq` исполняет настоящий jq.
 """
 
 from __future__ import annotations
@@ -38,15 +39,50 @@ def pr_view(number: str, fields: str | None) -> None:
         print(s["state"], draft, s["decision"], s["verdict"], s["approved"], s["head"])
     elif fields == "author,isCrossRepository":  # свои авторы — ops/pool-trust.sh
         print(s.get("author", "dikatapulta"), str(s.get("cross", False)).lower())
-    elif fields == "headRefOid,statusCheckRollup":
-        checks: list[str] = s["checks"]
-        status = checks.pop(0) if len(checks) > 1 else checks[0]
-        if status != "pending":  # пока воркер ждал check, человек что-то поменял в PR
-            s.update(s.pop("after_check", {}))
-        save(number, s)
-        print(s["head"], status)
     else:
         sys.exit(f"fake gh: нет ответа на поля {fields}")
+
+
+def ci_runs(checks: str | list[Any]) -> list[list[Any]]:
+    """Прогоны CI головы: [id, итог прогона, итог check], None — не закончен. Строка — один прогон,
+    чьи необязательные задачи ещё идут."""
+    if isinstance(checks, str):
+        return [[1, None, None if checks == "pending" else checks.upper()]]
+    return checks
+
+
+def check_suites(number: str, jq_program: str) -> None:
+    """GraphQL `pr_check`: ответ в форме GitHub, `--jq` исполняет настоящий jq."""
+    s = load(number)
+    runs = ci_runs(s["checks"].pop(0) if len(s["checks"]) > 1 else s["checks"][0])
+    if any(check for _, _, check in runs):  # пока воркер ждал check, человек что-то поменял в PR
+        s.update(s.pop("after_check", {}))
+    s["served"] = runs
+    save(number, s)
+    nodes = [
+        {
+            "conclusion": conclusion,
+            "workflowRun": {"databaseId": run, "workflow": {"name": "CI"}},
+            "checkRuns": {"nodes": [{"conclusion": check}] if check else []},
+        }
+        for run, conclusion, check in runs
+    ]
+    # Чужие проверки головы: приложение без прогона и другой workflow — итогом не считаются.
+    nodes += [
+        {"conclusion": None, "workflowRun": None, "checkRuns": {"nodes": []}},
+        {
+            "conclusion": "FAILURE",
+            "workflowRun": {"databaseId": 99, "workflow": {"name": "Smoke"}},
+            "checkRuns": {"nodes": [{"conclusion": "FAILURE"}]},
+        },
+    ]
+    answer = {"pullRequest": {"headRefOid": s["head"]}, "object": {"checkSuites": {"nodes": nodes}}}
+    subprocess.run(
+        ["jq", "-r", jq_program],
+        input=json.dumps({"data": {"repository": answer}}),
+        text=True,
+        check=True,
+    )
 
 
 def update_branch(number: str) -> None:
@@ -82,7 +118,22 @@ def merge(number: str, match_head: str | None) -> None:
         sys.exit("fake gh: head mismatch")
     if s["draft"] or s["decision"] != "APPROVED":
         sys.exit("fake gh: merge blocked")
+    # Как GitHub (27.11, #1170): решает check самого нового прогона, отменённого тоже.
+    newest = [check for _, _, check in sorted(s["served"], key=lambda r: r[0]) if check][-1]
+    if newest != "SUCCESS":
+        sys.exit("fake gh: the base branch policy prohibits the merge")
     s["state"] = "MERGED"
+    save(number, s)
+
+
+def rerun(run: str) -> None:
+    """Перезапуск прогона: дальше pr_check отвечает приготовленными тестом checks."""
+    [path] = STATE_DIR.glob("pr-*.json")
+    number = path.stem.removeprefix("pr-")
+    s = load(number)
+    if "after_rerun" not in s:
+        sys.exit(f"fake gh: run {run} cannot be rerun")
+    s["checks"] = s.pop("after_rerun")
     save(number, s)
 
 
@@ -100,6 +151,11 @@ def main(args: list[str]) -> None:
         merge(args[2], opt(args, "--match-head-commit"))
     elif args[:2] == ["pr", "comment"]:
         pass
+    elif args[:2] == ["run", "rerun"]:
+        rerun(args[2])
+    elif args[:2] == ["api", "graphql"]:
+        fields = dict(a.split("=", 1) for a in args if "=" in a)
+        check_suites(fields["pr"], opt(args, "--jq") or ".")
     elif args[:1] == ["api"]:
         [path] = [a for a in args if a.startswith("repos/")]  # repos/<o>/<r>/pulls/<N>/reviews
         review(path.split("/")[-2], args)
