@@ -12,9 +12,6 @@
 
 from __future__ import annotations
 
-import ast
-import importlib
-import inspect
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -39,7 +36,7 @@ from hospitality.platform.totp import code_at, time_step
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import ideas, ideas_all, shell
+from hospitality.staff_portal import ideas, ideas_all, section_list
 from hospitality.staff_portal.mentor_api import get_mentor_providers
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
@@ -329,34 +326,10 @@ async def test_superadmin_sees_all_ideas_reviews_and_exports_only_own_hotel(
     )
 
 
-def _menu_titles() -> set[str]:
-    """Названия разделов меню из `shell.nav_items` — разбором исходника, без ролей и флагов."""
-    tree = ast.parse(inspect.getsource(shell.nav_items))
-    candidates = next(
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.AnnAssign)
-        and isinstance(node.target, ast.Name)
-        and node.target.id == "candidates"
-    )
-    assert isinstance(candidates, ast.List)
-    titles: set[str] = set()
-    for item in candidates.elts:
-        assert isinstance(item, ast.Tuple)
-        title = item.elts[3]
-        if isinstance(title, ast.Attribute) and isinstance(title.value, ast.Name):
-            module = importlib.import_module(f"hospitality.staff_portal.{title.value.id}")
-            titles.add(getattr(module, title.attr))
-        else:
-            assert isinstance(title, ast.Constant) and isinstance(title.value, str)
-            titles.add(title.value)
-    return titles
-
-
 def test_capability_map_names_every_menu_section() -> None:
     """§5: новый раздел меню без строки в карте возможностей — красный CI."""
     text = load_prompt("ideas_capability_map")
-    titles = _menu_titles()
+    titles = {entry.title for entry in section_list.SECTIONS}
     assert ideas.NAV_TITLE in titles and len(titles) > 15
     missing = sorted(title for title in titles if f"«{title}»" not in text)
     assert missing == []

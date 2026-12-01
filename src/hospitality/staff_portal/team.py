@@ -23,7 +23,13 @@ from typing import Any, Final
 
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform import staff_invite_reissue, staff_invites, staff_team
-from hospitality.platform.models import AiRecipient, MembershipStatus, StaffRole, UserStatus
+from hospitality.platform.models import (
+    MAX_JOB_TITLE_CHARS,
+    AiRecipient,
+    MembershipStatus,
+    StaffRole,
+    UserStatus,
+)
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_services import RECEPTION_SERVICE_KEY, normalize_service_keys
 from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
@@ -50,6 +56,14 @@ ROLE_DESCRIPTIONS: Final[dict[StaffRole, str]] = {
     StaffRole.SENIOR: "заявки своих служб, сводка дня и журнал изменений по ним.",
     StaffRole.MANAGER: "все заявки, сотрудники, справочник и сводка.",
 }
+
+# Должность для печати записок (spec 0077 §5.1; тексты — запись founder-review PR #1232).
+JOB_TITLE_LABEL: Final = "Должность"
+JOB_TITLE_HINT: Final = (
+    "Печатается в служебных записках перед именем. Пусто — на печати уровень и службы."
+)
+JOB_TITLE_SAVE: Final = "Сохранить должность"
+JOB_TITLE_FAILED: Final = "Не получилось сохранить. Попробуйте ещё раз."
 
 
 def role_label(role: StaffRole) -> str:
@@ -183,6 +197,10 @@ def _member_row(
         # «Сбросить подпись» (spec 0077 §4): ключи устройств и образец — при включённых
         # записках; себе не нужно — свои устройства сотрудник отвязывает в «Моей подписи».
         "can_reset_signature": memos_on and active and touchable,
+        # Должность (spec 0077 §5.1) — при включённых записках и у своей строки: прав не
+        # даёт. Суперадмина в записках нет; у отключённого не меняется.
+        "job_title": (member.job_title or "") if memos_on else "",
+        "can_edit_job_title": memos_on and active and not member.is_platform_admin,
         # Отметки согласия на ИИ-разделы (spec 0082 §2.2) — и у своей строки: это факт
         # бумаги, а не право. Суперадмину не нужны; у отключённого — не меняются.
         "ai_consents": [
@@ -259,6 +277,13 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
         }
         if ai_recipients
         else None,
+        "job_title_texts": {
+            "max": MAX_JOB_TITLE_CHARS,
+            "label": JOB_TITLE_LABEL,
+            "hint": JOB_TITLE_HINT,
+            "save": JOB_TITLE_SAVE,
+            "failed": JOB_TITLE_FAILED,
+        },
         "invites": [
             *(_invite_row(invite, zone, service_names, expired=False) for invite in invites),
             *(_invite_row(invite, zone, service_names, expired=True) for invite in expired_invites),

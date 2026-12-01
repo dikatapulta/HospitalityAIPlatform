@@ -443,7 +443,7 @@ async def erase_member(
     выпущенные ею приглашения уровней выше «Сотрудника» отозваны (#970),
     подписки телефонов на уведомления этого
     отеля удалены (spec 0050 §4; в других отелях их удалит рассылка — членство
-    там отозвано). Строка идентичности остаётся — логин занят навсегда
+    там отозвано), должность стёрта. Строка идентичности остаётся — логин занят навсегда
     (spec 0037 §2); имя остаётся — история атрибутируема."""
     now = utc_now()
     with tenant_context(tenant_id):
@@ -464,6 +464,13 @@ async def erase_member(
                     TenantMembership.status == MembershipStatus.ACTIVE,
                 )
                 .values(status=MembershipStatus.REVOKED)
+            )
+            # Должность нужна только печати записок (spec 0077 §5.1): у стёртого её нет ни в
+            # одном отеле, отозванные раньше членства — тоже.
+            await session.execute(
+                update(TenantMembership)
+                .where(TenantMembership.user_id == user_id)
+                .values(job_title=None)
             )
             identity_ids = list(
                 await session.scalars(

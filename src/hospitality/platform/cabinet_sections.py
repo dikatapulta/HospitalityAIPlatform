@@ -35,7 +35,7 @@ ERR_SECTION_REQUIRED: Final = "ERR-PLATFORM-013"
 
 
 class CabinetSection(enum.StrEnum):
-    """Ключ раздела кабинета — тот же, что в `staff_portal/shell.nav_items`."""
+    """Ключ раздела кабинета — тот же, что в `staff_portal/section_list.py`."""
 
     HOME = "home"
     REQUESTS = "requests"
@@ -71,7 +71,7 @@ ALWAYS_OPEN: Final = frozenset({CabinetSection.HOME, CabinetSection.TEAM})
 
 # «Выселить» и «Отметить выезд» в этих разделах заводят путь номера на доске выездов
 # (spec 0046 §2, spec 0061 §4).
-_TURNOVER_WRITERS: Final = frozenset({CabinetSection.CHECKIN, CabinetSection.ROOMS})
+TURNOVER_WRITERS: Final = frozenset({CabinetSection.CHECKIN, CabinetSection.ROOMS})
 
 # Названия разделов, которые бывают нужны функциям, — для текста отказа.
 _REQUIRED_TITLES: Final[dict[CabinetSection, str]] = {
@@ -194,4 +194,4 @@ def _known(keys: Collection[str]) -> frozenset[CabinetSection]:
 
 
 def _writes_turnovers(keys: Collection[str] | None) -> bool:
-    return keys is None or not _TURNOVER_WRITERS.isdisjoint(_known(keys))
+    return keys is None or not TURNOVER_WRITERS.isdisjoint(_known(keys))

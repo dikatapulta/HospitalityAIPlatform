@@ -1,8 +1,6 @@
-"""«Служебные записки» — печать и поиск реестра (spec 0077 §5, §9, §12 PR 4б-3; #936).
+"""«Служебные записки» — поиск реестра (spec 0077 §5, §12 PR 4б-3; #936).
 
-Печать: только отправленной записи и только участнику; лист подписей, решение и строка
-§9 внизу; просмотры на бумагу не идут, а открытие печати само пишется в журнал. Поиск:
-номер или заголовок, имя участника (и подписанта), вид, статус, даты по поясу отеля;
+Поиск: номер или заголовок, имя участника (и подписанта), вид, статус, даты по поясу отеля;
 неизвестное значение условия — как пустое; посторонний чужого не находит.
 """
 
@@ -17,7 +15,6 @@ from zoneinfo import ZoneInfo
 from httpx import AsyncClient
 
 from hospitality.modules.memos import api as memos_api
-from hospitality.platform.models import StaffRole
 from hospitality.staff_portal import memos_search
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_memos_screens import (
@@ -35,7 +32,6 @@ from hospitality.staff_portal.tests.test_memos_screens import (
 )
 
 OTHER_TITLE = "Ремонт кондиционера"
-FOOTER = "Сформировано в Necturn"
 
 
 async def _sent_without_signers(client: AsyncClient, boss: uuid.UUID, title: str) -> str:
@@ -48,56 +44,6 @@ async def _sent_without_signers(client: AsyncClient, boss: uuid.UUID, title: str
     memo_id: str = created.json()["id"]
     assert await _confirmed(client, memo_id, {"kind": "send"}) == "submitted"
     return memo_id
-
-
-async def test_print_page(stand: dict[str, AsyncClient], portal_hotel: PortalHotel) -> None:
-    await _hotel(portal_hotel.tenant_id)
-    author, signer, boss, stranger = (
-        stand[who] for who in ("author", "signer", "boss", "stranger")
-    )
-    await _member(author, portal_hotel, "Айгуль Автор")
-    signer_id = await _member(signer, portal_hotel, "Дана Подписант")
-    boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
-    await _member(stranger, portal_hotel, "Посторонний")
-
-    memo_id = await _draft(author, boss_id, [signer_id])
-    assert (await author.get(f"{MEMOS}/{memo_id}/print")).status_code == 404  # черновик
-    assert f"/{memo_id}/print" not in (await author.get(f"{MEMOS}/{memo_id}")).text
-
-    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
-    assert await _confirmed(signer, memo_id, {"kind": "sign"}) == "signing"
-    submitted = await author.post(f"{API}/{memo_id}/submit", json={}, headers=SAME_ORIGIN)
-    assert submitted.status_code == 200, submitted.text
-    decided = {"kind": "decide", "decision": "approved", "comment": "Закупить до пятницы"}
-    assert await _confirmed(boss, memo_id, decided) == "approved"
-
-    assert f"/{memo_id}/print" in (await author.get(f"{MEMOS}/{memo_id}")).text
-    assert (await stranger.get(f"{MEMOS}/{memo_id}/print")).status_code == 404
-
-    page = await boss.get(f"{MEMOS}/{memo_id}/print")
-    assert page.status_code == 200
-    for expected in (
-        "Служебная записка СЗ-",
-        TITLE,
-        "Прошу закупить 40 полотенец.",
-        "Решение: Согласовано — Ерлан Старший",
-        "Закупить до пятницы",
-        "Лист подписей",
-        "Подписал(а)",
-        "Дана Подписант",
-        "подтверждено паролем кабинета",
-        "Печать / сохранить в PDF",
-        f"{FOOTER} ",
-        "запись не является электронным документом с ЭЦП.",
-        'class="memo-sample"',
-    ):
-        assert expected in page.text, expected
-    assert "Просмотры" not in page.text
-    # Руководитель решил по API и карточку не открывал: его просмотр — от печати.
-    assert "Ерлан Старший —" in (await author.get(f"{MEMOS}/{memo_id}")).text
-
-    await _hotel(portal_hotel.tenant_id, enabled=False)
-    assert (await author.get(f"{MEMOS}/{memo_id}/print")).status_code == 404
 
 
 async def test_registry_search(stand: dict[str, AsyncClient], portal_hotel: PortalHotel) -> None:

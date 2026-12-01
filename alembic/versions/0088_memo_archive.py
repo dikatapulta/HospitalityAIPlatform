@@ -1,7 +1,7 @@
 """архив служебных записок: отметка хранителя и журнал выгрузок
 
 Revision ID: 0088
-Revises: 0085
+Revises: 0087
 Create Date: 2026-12-01
 
 Spec 0088 §3, §5 (issue #1214), PR 2 серии:
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0088"
-down_revision = "0085"
+down_revision = "0087"
 branch_labels = None
 depends_on = None
 

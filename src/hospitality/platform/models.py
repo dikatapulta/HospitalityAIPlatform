@@ -36,7 +36,7 @@ import enum
 import uuid
 from collections.abc import Iterable
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import (
     BigInteger,
@@ -155,6 +155,11 @@ class StaffRole(enum.StrEnum):
     STAFF = "staff"
     SENIOR = "senior"
     MANAGER = "manager"
+
+
+# Должность сотрудника на членстве (spec 0077 §5.1): «Заместитель генерального директора
+# по …» помещается, строка листа — нет больше двух.
+MAX_JOB_TITLE_CHARS: Final = 120
 
 
 class AiRecipient(enum.StrEnum):
@@ -301,6 +306,9 @@ class TenantMembership(Base):
     invited_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # Должность для печатного листа служебной записки (spec 0077 §5.1): пишет менеджер
+    # (`staff_job_titles`), пусто — None. PII сотрудника, в логи не пишется; прав не даёт.
+    job_title: Mapped[str | None] = mapped_column(String(MAX_JOB_TITLE_CHARS))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 

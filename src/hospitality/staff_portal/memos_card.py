@@ -1,8 +1,8 @@
 """Контекст страниц записок: вкладки реестра с поиском (`memos_search`), карточка
 с листом подписей и форма черновика (spec 0077 §3, §5, §9; #936, PR 4б-2 и 4б-3).
-Лист подписей и решение отсюда берёт и печать (`memos_print`). Объяснительная (PR 5б) —
-та же карточка со своими статусом, кнопками и строками (`memos_explanations`); требования
-объяснения стоят в тех же вкладках (`memos_demands`).
+Ответ и способ подтверждения строки листа отсюда берёт и печать (`memos_print`).
+Объяснительная (PR 5б) — та же карточка со своими статусом, кнопками и строками
+(`memos_explanations`); требования объяснения стоят в тех же вкладках (`memos_demands`).
 
 Данные — только через `modules/memos/api.py`: участника и статус проверяет модуль
 (чужая запись — ERR-MEMO-001, 404). Здесь — что показать вошедшему: имена и службы
@@ -30,6 +30,7 @@ from hospitality.staff_portal.memos import (
     card_href,
     confirm_context,
     confirmation_line,
+    confirmation_parts,
     format_on,
     strokes_points,
     tabs_context,
@@ -107,7 +108,7 @@ async def list_context(
     }
 
 
-def _response(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str:
+def response_text(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str:
     if row.role is Role.AUTHOR:
         return texts.EXPLANATION_SENT if card.kind is Kind.EXPLANATION else texts.SENT
     if row.role is Role.ADDRESSEE:
@@ -121,12 +122,12 @@ def _response(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str:
     return texts.NO_ANSWER if card.submitted_at is not None else ""
 
 
-def method_line(row: memos_api.SignatureRead, zone: tzinfo) -> str:
-    """Способ подтверждения строки листа (§9, §4) — с особыми случаями ключа и пароля."""
+def method_parts(row: memos_api.SignatureRead, zone: tzinfo) -> tuple[str, str]:
+    """Способ подтверждения строки листа и оговорка о сбросе пароля (§9, §4); подписи
+    нет — пусто. Печать ставит дату и время отдельно, поэтому здесь их нет."""
     if row.signed_at is None or row.method is None:
-        return ""
-    return confirmation_line(
-        row.signed_at,
+        return "", ""
+    return confirmation_parts(
         row.method,
         row.proof_status,
         password_reset_at=row.password_reset_at,
@@ -135,6 +136,13 @@ def method_line(row: memos_api.SignatureRead, zone: tzinfo) -> str:
         mismatch=texts.BY_MISMATCH,
         zone=zone,
     )
+
+
+def method_line(row: memos_api.SignatureRead, zone: tzinfo) -> str:
+    """Способ подтверждения строки листа на карточке — с датой и временем."""
+    if row.signed_at is None or row.method is None:
+        return ""
+    return confirmation_line(method_parts(row, zone), row.signed_at, zone)
 
 
 def sheet_rows(
@@ -147,7 +155,7 @@ def sheet_rows(
             "name": person_name(people, row.user_id),
             "services": people[row.user_id].services if row.user_id in people else "",
             "role": texts.ROLE[row.role],
-            "response": _response(card, row),
+            "response": response_text(card, row),
             "remark": row.remark,
             "method": method_line(row, zone),
             "sample": strokes_points(row.sample.strokes) if row.sample else None,
