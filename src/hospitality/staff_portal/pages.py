@@ -93,6 +93,7 @@ async def hotel_page(
         render_page(
             template,
             signal=signal.signal_context(staff.tenant_slug),
+            signal_calls=signal.calls_staff(config),
             # Уведомления на телефон (spec 0050): None — пуша на контуре нет.
             push=push_context(staff.tenant_slug),
             # Плашка о привязке устройства подписи (spec 0077 §4): на каждой странице,

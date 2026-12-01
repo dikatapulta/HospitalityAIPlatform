@@ -16,6 +16,7 @@ spec 0042) — `queue_api.py`; маршруты страницы — `requests_p
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import Any, Final
 
@@ -23,6 +24,7 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
 from hospitality.modules.showroom import api as showroom_api
 from hospitality.modules.table_booking import api as table_booking_api
+from hospitality.platform.cabinet_sections import CabinetSection, is_open
 from hospitality.platform.config import (
     TENANT_NOT_CONFIGURED_ERROR_CODE,
     TenantConfig,
@@ -204,8 +206,13 @@ async def build_queue_context(
         )
         for request in requests
     ]
-    # «Открыть диалог» (spec 0067 §2.4): пусто, если раздел выключен или не по праву.
-    dialogs = await conversations.conversation_hrefs(staff, (request.id for request in requests))
+    # «Открыть диалог» (spec 0067 §2.4): пусто, если раздел выключен, вне набора отеля
+    # (spec 0087) или не по праву.
+    dialogs = (
+        await conversations.conversation_hrefs(staff, (request.id for request in requests))
+        if is_open(config, CabinetSection.CONVERSATIONS)
+        else {}
+    )
     # «Направить» горничной (spec 0053 §4а): старшему уборки и менеджеру.
     choices = await floors.direct_choices(staff, requests, category_keys)
     # Фото гостя (spec 0081 §7); у «Отправленных» — заявки чужих служб, фото не отдать.
@@ -463,6 +470,7 @@ def _card(
         "act_request_href": (
             f"{act_requests.page_path(tenant_slug)}#request-{request.id}"
             if act_requests.is_act_request(request, category_keys.get(request.category_id))
+            and is_open(config, CabinetSection.ACT_REQUESTS)
             else None
         ),
     }
@@ -540,16 +548,26 @@ async def tenant_config(staff: StaffAudience) -> TenantConfig | None:
     «закрытые за сегодня». Это лучше молчаливой очереди без просрочек, в которой
     персонал не увидит, что метка перестала работать.
     """
-    try:
-        async with platform_session_scope() as session:
-            return await load_tenant_config(session, staff.tenant_id)
-    except AppError as error:
-        if error.code != TENANT_NOT_CONFIGURED_ERROR_CODE:
-            raise
+    config = await hotel_config(staff.tenant_id)
+    if config is None:
         # Событие пишется и на каждый поллинг (15 с) — у тенанта без конфига это
         # заметный поток. Чтение базы под ним снял кэш конфига (#168), сам поток
         # событий остался (docs/LATER.md, запись окна #381).
-        logger.warning("staff.queue_tenant_config_missing", error_code=error.code)
+        logger.warning(
+            "staff.queue_tenant_config_missing", error_code=TENANT_NOT_CONFIGURED_ERROR_CODE
+        )
+    return config
+
+
+async def hotel_config(tenant_id: uuid.UUID) -> TenantConfig | None:
+    """То же чтение по id отеля и без события — для мест до страницы: зависимости
+    роутера (`sections.py`) и адреса после приглашения (`invites.py`)."""
+    try:
+        async with platform_session_scope() as session:
+            return await load_tenant_config(session, tenant_id)
+    except AppError as error:
+        if error.code != TENANT_NOT_CONFIGURED_ERROR_CODE:
+            raise
         return None
 
 

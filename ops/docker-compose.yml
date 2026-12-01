@@ -275,6 +275,11 @@ services:
       # доски выездов и этажи (spec 0053 §4) — те же выключатели, что у app.
       ENABLE_TURNOVER_BOARD: ${ENABLE_TURNOVER_BOARD:-false}
       ENABLE_HOUSEKEEPING_FLOORS: ${ENABLE_HOUSEKEEPING_FLOORS:-false}
+      # Набор разделов отеля (spec 0087): функция, которая пишет заявки, держит очередь
+      # открытой — по тем же выключателям, что у app. Без проброса пуш молчал бы о заявке,
+      # которую кабинет показывает.
+      ENABLE_SERVICE_REQUESTS: ${ENABLE_SERVICE_REQUESTS:-false}
+      ENABLE_GUEST_DOCUMENTS: ${ENABLE_GUEST_DOCUMENTS:-false}
       # Признаки контура (#1053) — те же, что у app: их читает каждый процесс,
       # который сверяет выключатель staging (как в docker-compose.staging.yml).
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
