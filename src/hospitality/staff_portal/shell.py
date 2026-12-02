@@ -22,6 +22,8 @@
 «Номера» — тем же, кто видит «Выезды и уборку», при своём выключателе (spec 0061
 §7); демо-раздел «Забытые вещи» (#604) — всем при своём выключателе; «Тестовые
 данные» (#740) — менеджеру и только на staging демо-отеля (`demo_data.nav_visible`).
+«Продажи (образец)» (#1259) — всем при `ENABLE_SALES_SAMPLE`: выдуманные данные, пожелания —
+через «Предложить идею».
 Демо-ссылки «Наставник» и «Кодекс отеля» (#628) — всем, если задан адрес;
 открываются в новой вкладке, и «Наставник»-ссылки нет, когда у отеля включён
 настоящий раздел; демо-ссылка «3D-модель» (#792) — так же, но только менеджеру и
@@ -115,6 +117,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "team.html": "team",
     "demo_data.html": "demo_data",
     "showroom.html": "showroom",
+    "sales_sample.html": "sales_sample",
     "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
@@ -150,6 +153,8 @@ def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSec
         # 3D-витрина (spec 0069 §2.2) — менеджеру и службам продаж и бронирования.
         CabinetSection.SHOWROOM: showroom.nav_visible(staff, config),
         CabinetSection.MODEL_3D_LINK: is_manager,
+        # Образец «Продажи» (#1259) — всем: данных в нём нет, состав задают флаг и набор отеля.
+        CabinetSection.SALES_SAMPLE: True,
         CabinetSection.MEMOS: True,
         CabinetSection.SUMMARY: is_senior,
         CabinetSection.KNOWLEDGE: is_manager,

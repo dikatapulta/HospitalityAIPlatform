@@ -1,0 +1,132 @@
+{# Образец раздела «Продажи» (#1259): будущая работа отдела продаж на выдуманных данных,
+   контекст — sales_sample.build_context. Страница ничего не сохраняет: кнопки действий
+   заблокированы (disabled), форм нет. «Предложить по этому блоку» — ссылка в «Предложить
+   идею» с ?about=sales-<блок>; раздел сотруднику закрыт — ссылок нет (idea_href = None).
+   Вид — компоненты кабинета (.page-head, .notice, .tiles, .data-table, .badge), раскладка —
+   static/sales_sample.css. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% macro block_head(key) -%}
+<div class="ss-head">
+  <h2 class="section-title" id="ss-{{ key }}">{{ blocks[key].title }}</h2>
+  {% if blocks[key].idea_href %}<a class="btn btn-outline ss-idea" href="{{ blocks[key].idea_href }}">{{ icon("bulb") }}<span>{{ idea_button }}</span></a>{% endif %}
+</div>
+{%- endmacro %}
+{% block title %}{{ page_title }} (образец) — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/sales_sample.css?v={{ sales_sample_css_version }}">{% endblock %}
+{% block page_class %} page-wide page-ss{% endblock %}
+{% block content %}
+<div class="ss">
+  <header class="page-head">
+    <div class="page-head-text">
+      <h1>{{ page_title }}</h1>
+      <p class="page-sub">{{ page_sub }}</p>
+    </div>
+  </header>
+
+  <div class="card notice notice-info" role="note">{{ icon("info") }}<p>{{ notice }}</p></div>
+
+  <section class="ss-block" aria-labelledby="ss-overview">
+    {{ block_head("overview") }}
+    <div class="tiles">
+      {% for tile in tiles %}
+      <div class="card tile">
+        <span class="tile-label">{{ tile.label }}</span>
+        <span class="tile-value">{{ tile.value }}</span>
+        {% if tile.sub %}<span class="ss-muted">{{ tile.sub }}</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="stats-scroll">
+      <table class="data-table ss-table">
+        <thead><tr><th scope="col">Менеджер</th><th scope="col">В работе</th><th scope="col">Первый ответ</th><th scope="col">Выручка месяца</th></tr></thead>
+        <tbody>
+          {% for m in managers %}
+          <tr><td><strong>{{ m.name }}</strong><br><span class="ss-muted">{{ m.area }}</span></td><td>{{ m.open }}</td><td>{{ m.first_reply }}</td><td>{{ m.revenue }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="ss-pair">
+    <section class="ss-block" aria-labelledby="ss-requests">
+      {{ block_head("requests") }}
+      <ul class="ss-list">
+        {% for r in requests %}
+        <li class="card ss-item{% if loop.first %} ss-item-open{% endif %}">
+          <div class="ss-item-top">
+            <span class="ss-num">{{ r.number }}</span>
+            <span class="badge {{ r.badge }}">{{ r.status }}</span>
+          </div>
+          <p class="ss-item-title">{{ r.client }}</p>
+          <p>{{ r.what }} · {{ r.stay }}</p>
+          <p class="ss-muted">{{ r.channel }} · менеджер: {{ r.manager }}</p>
+          {% if r.note %}<p class="ss-note">{{ r.note }}</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="ss-block" aria-labelledby="ss-request">
+      {{ block_head("request") }}
+      <article class="card ss-card">
+        <p class="ss-item-title">{{ card.number }} · {{ card.client }}</p>
+        <p class="ss-muted">{{ card.contact }} · {{ card.stay }}</p>
+        <ol class="ss-steps" aria-label="Шаги заявки">
+          {% for step in card.steps %}<li{% if step.current %} class="ss-step-current" aria-current="step"{% endif %}>{{ step.title }}</li>{% endfor %}
+        </ol>
+        <div class="ss-msg ss-msg-in">
+          <p class="ss-muted">Письмо клиента</p>
+          <p>{{ card.letter }}</p>
+        </div>
+        <div class="ss-msg ss-msg-draft">
+          <p class="ss-muted">{{ card.draft_caption }}</p>
+          <p>{{ card.draft }}</p>
+        </div>
+        <div class="ss-actions">
+          <button type="button" class="btn btn-primary" disabled>Отправить клиенту</button>
+          <button type="button" class="btn btn-outline" disabled>Изменить</button>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <section class="ss-block" aria-labelledby="ss-clients">
+    {{ block_head("clients") }}
+    <ul class="ss-list ss-grid">
+      {% for c in clients %}
+      <li class="card ss-item">
+        <p class="ss-item-title">{{ c.name }}</p>
+        <p class="ss-muted">{{ c.kind }} · менеджер: {{ c.manager }}</p>
+        <p>Заявок за год: <strong>{{ c.count }}</strong> · выручка за год: <strong>{{ c.revenue }}</strong></p>
+        <p class="ss-muted">Последняя заявка: {{ c.last }}</p>
+        <p class="ss-note">Что помнить: {{ c.remember }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="ss-block" aria-labelledby="ss-occasions">
+    {{ block_head("occasions") }}
+    <ul class="ss-list ss-grid">
+      {% for o in occasions %}
+      <li class="card ss-item">
+        <div class="ss-item-top">
+          <span class="ss-muted">{{ o.source }} · {{ o.when }}</span>
+          <span class="badge badge-new">{{ useful_mark }}</span>
+        </div>
+        <p class="ss-item-title">{{ o.title }}</p>
+        <p><strong>Почему:</strong> {{ o.why }}</p>
+        <p><strong>Что можно сделать:</strong> {{ o.todo }}</p>
+        <div class="ss-actions">
+          <button type="button" class="btn btn-outline" disabled>Создать заявку</button>
+          <button type="button" class="btn btn-quiet" disabled>Скрыть</button>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

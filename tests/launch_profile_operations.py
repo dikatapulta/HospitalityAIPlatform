@@ -240,6 +240,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/requests/{request_id}/photos/{file_id}": (303, 404),
     "GET /staff/{tenant_slug}/rooms": (404, 404),
     "GET /staff/{tenant_slug}/rooms/fragment": (404, 404),
+    "GET /staff/{tenant_slug}/sales": (404, 404),
     "GET /staff/{tenant_slug}/sections": (303, 403),
     "GET /staff/{tenant_slug}/showroom": (303, 404),
     "POST /staff/{tenant_slug}/showroom/access-cookie": (401, 404),

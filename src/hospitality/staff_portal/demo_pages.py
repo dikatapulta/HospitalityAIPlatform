@@ -1,5 +1,5 @@
 """Демо-страницы и «Тестовые данные» (`readme/demo.md`): «Передача смены»,
-«Забытые вещи» и кнопка демо-картины смены на staging.
+«Забытые вещи», образец «Продажи» и кнопка демо-картины смены на staging.
 
 Канон авторизации и рендера — `pages.py`; действие «Тестовых данных» — `demo_data_api.py`.
 """
@@ -11,6 +11,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 
+from hospitality.platform import cabinet_sections
+from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
@@ -19,7 +21,10 @@ from hospitality.staff_portal import (
     demo_data,
     demo_handover,
     demo_lost_found,
+    ideas,
     pages,
+    queue,
+    sales_sample,
 )
 
 router = APIRouter(tags=["staff-portal"])
@@ -87,6 +92,36 @@ async def demo_lost_found_page(
     )
     page.headers["Content-Security-Policy"] = browser.PHOTO_PREVIEW_PAGE_CSP
     return page
+
+
+@router.get(
+    "/{tenant_slug}/sales",
+    response_class=HTMLResponse,
+    summary="Образец раздела «Продажи» для сбора пожеланий отдела продаж (issue #1259)",
+    include_in_schema=False,
+)
+async def sales_sample_page(request: Request, tenant_slug: str) -> Response:
+    """Будущая работа отдела продаж на выдуманных данных (`sales_sample.py`): к базе, PMS
+    и модели страница не обращается. `ENABLE_SALES_SAMPLE` выключен — 404, как у
+    неизвестного адреса. Дальше — канон `page_context`, любой вошедший. Кнопки
+    «Предложить по этому блоку» — только когда «Предложить идею» сотруднику открыт."""
+    if not get_settings().enable_sales_sample:
+        raise HTTPException(status_code=404)
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await queue.tenant_config(result)
+    ideas_open = ideas.open_for(result, config) and cabinet_sections.is_open(
+        config, CabinetSection.IDEAS
+    )
+    today = utc_now().astimezone(await checkin.hotel_zone(result)).date()
+    context = sales_sample.build_context(
+        today, ideas.base_path(result.tenant_slug) if ideas_open else None
+    )
+    return await pages.hotel_page(
+        result, "sales_sample.html", tenant_name=result.tenant_name, **context
+    )
 
 
 @router.get(
