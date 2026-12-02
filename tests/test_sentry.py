@@ -38,13 +38,16 @@ TEST_TENANT_ID = uuid.uuid4()
 
 
 class CapturingTransport(Transport):
-    """In-memory транспорт: события складываются в список вместо сети."""
+    """In-memory транспорт: события складываются в список вместо сети,
+    типы всех отправленных элементов (`event`, `log` …) — в `item_types`."""
 
     def __init__(self) -> None:
         super().__init__()
         self.events: list[Event] = []
+        self.item_types: list[str | None] = []
 
     def capture_envelope(self, envelope: Envelope) -> None:
+        self.item_types.extend(item.type for item in envelope.items)
         event = envelope.get_event()
         if event is not None:
             self.events.append(event)

@@ -1,0 +1,1 @@
+- [ ] 02.12 — ревью PR #1248 — `test_every_data_collection_category_is_named` (`tests/test_sentry_data_collection.py`) сверяет с `DATA_COLLECTION` только верхние ключи `data_collection`: новое под-поле минорной 3.x (например, `http_headers.response` или третий ключ в `gen_ai`) SDK по умолчанию включит на «собирать», а тест останется зелёным. Сверять и ключи вложенных словарей.
