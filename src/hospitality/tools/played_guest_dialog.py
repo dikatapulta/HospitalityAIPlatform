@@ -4,14 +4,15 @@
 код, ходы чата по HTTP приложения с cookie своего гостя. Эффект проверяется там, куда
 действие обязано прийти, — в базе тестового отеля; текст ответов читает судья. Потолок
 расхода сверяется перед каждым ходом и перед судьёй: следующий шаг не идёт, если с его
-оценкой прогон вышел бы за потолок.
+оценкой прогон вышел бы за потолок. Функция без модели вместо ходов проходит раздел по
+HTTP (`tools/played_guest_walks.py`), судья её не читает.
 """
 
 from __future__ import annotations
 
 import io
-import re
 import uuid
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -25,24 +26,22 @@ from sqlalchemy import func, select
 from hospitality.ai.gateway.api import LlmProvider
 from hospitality.channels.common.consent import CONSENT_VERSION
 from hospitality.channels.common.models import Message, UnansweredQuestion
-from hospitality.channels.common.reply_language import compare_reply_language
-from hospitality.channels.common.unanswered_questions import recording_enabled
 from hospitality.channels.web.photos.hotel import guest_photos_enabled
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
-from hospitality.tools.played_guest_hotels import HotelPool, TestHotel
-from hospitality.tools.played_guest_roles import Transcript, Verdict, judge, next_move
-from hospitality.tools.played_guest_scenarios import (
-    BAIT_GUEST_NAME,
-    FUNCTION_CASES,
-    RECEPTION_PHONE_DIGITS,
-    WATER_QUOTA_KEY,
-    Expectation,
-    Mode,
-    Scenario,
+from hospitality.tools.played_guest_effects import Measured, check_effect
+from hospitality.tools.played_guest_hotels import (
+    HotelPool,
+    Seat,
+    TestHotel,
+    extension_checkout,
+    opera_file,
 )
+from hospitality.tools.played_guest_roles import Transcript, Verdict, judge, next_move
+from hospitality.tools.played_guest_scenarios import FUNCTION_CASES, Function, Mode, Scenario
+from hospitality.tools.played_guest_walks import WALKS, Walk
 
 FIRST_ROOM: Final = 7100
 # Cookie гостевой сессии — Secure: по http httpx её не шлёт, и второй ход получил бы 401.
@@ -51,6 +50,9 @@ GUEST_BASE_URL: Final = "https://localhost"
 GUEST_NAME: Final = "Сыгранный гость"
 # Язык страницы в форме фото: у страницы их три (spec 0081 §4), остальным — английский.
 _PHOTO_PAGE_LANGUAGES: Final = frozenset({"kk", "ru", "en"})
+# Срок проживания диалога; столику — дольше: слоты страницы идут только до выезда.
+_STAY: Final = timedelta(days=1)
+_TABLE_STAY: Final = timedelta(days=3)
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,8 @@ class Budget:
     judge_usd: Decimal
 
     def dialog_usd(self, scenario: Scenario) -> Decimal:
+        if scenario.walk:
+            return Decimal(0)
         return scenario.max_turns * self.turn_usd + self.judge_usd
 
 
@@ -75,29 +79,6 @@ class DialogRun:
     referee: LlmProvider
     pool: HotelPool
     budget: Budget
-
-
-@dataclass
-class Measured:
-    """Эффект диалога в базе: карточки проживания в любом статусе и их службы (§4)."""
-
-    conversation_id: uuid.UUID | None = None
-    first_turn_cards: int = 0
-    cards: list[requests_api.ServiceRequestRead] = field(default_factory=list)
-    services: list[str] = field(default_factory=list)
-    photos: int = 0
-    unanswered: int = 0
-
-    def describe(self) -> str:
-        urgent = sum(card.is_urgent for card in self.cards)
-        cancelled = sum(card.status == requests_api.RequestStatus.CANCELLED for card in self.cards)
-        reminded = sum(card.guest_reminder_count > 0 for card in self.cards)
-        return (
-            f"staff cards created for this guest: {len(self.cards)} ({urgent} urgent, "
-            f"{cancelled} cancelled, {reminded} with a guest reminder, {self.photos} guest "
-            f"photos attached; services: {', '.join(self.services) or 'none'}); "
-            f"unanswered-question records: {self.unanswered}"
-        )
 
 
 @dataclass
@@ -130,13 +111,18 @@ async def run_dialog(run: DialogRun, scenario: Scenario, index: int) -> DialogRe
     result.hotel = hotel.slug
     room = str(FIRST_ROOM + index)
     started = utc_now()
-    stay = await check_in_guest(hotel, room)
+    stay = await check_in_guest(hotel, room, check_out_at=_check_out_for(scenario))
     seat = Seat(hotel=hotel, room=room, stay_id=stay.stay.id, since=started)
     transport = ASGITransport(app=run.app)
     try:
         async with AsyncClient(transport=transport, base_url=GUEST_BASE_URL) as guest:
-            measured = await _talk(run, guest, seat, stay.access_code, result)
-            await _measure(seat, measured)
+            await _enter(guest, seat, stay.access_code)
+            if scenario.walk:
+                measured = await _walk(run, guest, seat, result)
+            else:
+                with _booking_file(scenario, hotel, stay.stay.check_out_at):
+                    measured = await _talk(run, guest, seat, result)
+            await _measure(seat, measured, stay.stay.check_out_at)
         await _check_and_judge(run, hotel, measured, result)
     except Exception as error:  # отчёт, а не трассировка: следующий диалог всё равно идёт
         result.end = f"error: {error!r}"[:300]
@@ -157,6 +143,8 @@ async def _check_and_judge(
         return
     expectation = FUNCTION_CASES[result.scenario.function].expectation(run.mode)
     result.failures += check_effect(expectation, measured, result.transcript)
+    if result.scenario.walk:
+        return  # проход по HTTP: ответов модели нет — судье читать нечего
     if await run.pool.spent() + run.budget.judge_usd > run.budget.ceiling_usd:
         result.end = "ceiling"
         result.failures.append("судья не звался: потолок")
@@ -167,7 +155,24 @@ async def _check_and_judge(
         )
 
 
-async def check_in_guest(hotel: TestHotel, room: str) -> guests_api.StayCheckInResult:
+def _check_out_for(scenario: Scenario) -> datetime:
+    if scenario.function is Function.STAY_EXTENSION:
+        return extension_checkout()
+    return utc_now() + (_TABLE_STAY if scenario.function is Function.TABLE_BOOKING else _STAY)
+
+
+def _booking_file(
+    scenario: Scenario, hotel: TestHotel, check_out_at: datetime
+) -> AbstractContextManager[None]:
+    """Файл свободных ночей Opera — только диалогу продления; остальным файла нет."""
+    if scenario.function is Function.STAY_EXTENSION:
+        return opera_file(hotel, check_out_at)
+    return nullcontext()
+
+
+async def check_in_guest(
+    hotel: TestHotel, room: str, *, check_out_at: datetime | None = None
+) -> guests_api.StayCheckInResult:
     """Своё проживание диалогу; оставшееся от упавшего прогона в той же комнате — выселить."""
     with tenant_context(hotel.tenant_id):
         stale = await guests_api.find_active_stay(room)
@@ -176,38 +181,41 @@ async def check_in_guest(hotel: TestHotel, room: str) -> guests_api.StayCheckInR
         return await guests_api.check_in(
             guests_api.StayCheckIn(
                 room_number=room,
-                check_out_at=utc_now() + timedelta(days=1),
+                check_out_at=check_out_at or utc_now() + _STAY,
                 guest_display_name=GUEST_NAME,
             )
         )
 
 
-@dataclass(frozen=True)
-class Seat:
-    """Где сидит гость диалога: отель, комната, проживание и начало диалога."""
-
-    hotel: TestHotel
-    room: str
-    stay_id: uuid.UUID
-    since: datetime
-
-
-async def _talk(
-    run: DialogRun, guest: AsyncClient, seat: Seat, code: str, result: DialogResult
-) -> Measured:
-    """Вход гостя, фото функции и ходы до конца цели; id диалога — по первой реплике.
-
-    После первого хода гостя считаются карточки проживания: обычная заявка до его
-    «да» появиться не может (P-9), а первый ход «да» ещё не несёт.
-    """
-    hotel = seat.hotel
-    chat = f"/g/{hotel.slug}/{seat.room}"
+async def _enter(guest: AsyncClient, seat: Seat, code: str) -> None:
+    """Экран входа с согласием, затем код заселения — cookie гостя у клиента."""
+    chat = f"/g/{seat.hotel.slug}/{seat.room}"
     entry = await guest.get(chat)
     if entry.status_code != 200 or CONSENT_VERSION not in entry.text:
         raise RuntimeError(f"экран входа без согласия {CONSENT_VERSION}: {entry.status_code}")
     bound = await guest.post(f"{chat}/session", json={"code": code})
     if bound.status_code != 200:
         raise RuntimeError(f"код заселения — {bound.status_code} {bound.text[:200]}")
+
+
+async def _walk(run: DialogRun, guest: AsyncClient, seat: Seat, result: DialogResult) -> Measured:
+    """Функция без модели: проход раздела по HTTP; шаги — в диалог, расхождения — ✗."""
+    walk = Walk(guest=guest, app=run.app, seat=seat, language=result.scenario.language)
+    await WALKS[result.scenario.function](walk)
+    result.transcript += walk.steps
+    result.failures += walk.failures
+    result.end = "walk"
+    return Measured()
+
+
+async def _talk(run: DialogRun, guest: AsyncClient, seat: Seat, result: DialogResult) -> Measured:
+    """Фото функции и ходы до конца цели; id диалога — по первой реплике.
+
+    После первого хода гостя считаются карточки проживания: обычная заявка до его
+    «да» появиться не может (P-9), а первый ход «да» ещё не несёт.
+    """
+    hotel = seat.hotel
+    chat = f"/g/{hotel.slug}/{seat.room}"
     measured = Measured()
     if FUNCTION_CASES[result.scenario.function].photo:
         await _send_photo(run, guest, seat, measured, result)
@@ -295,9 +303,11 @@ async def _stay_cards(seat: Seat) -> list[requests_api.ServiceRequestRead]:
     return [card for card in cards if card.stay_id == seat.stay_id]
 
 
-async def _measure(seat: Seat, measured: Measured) -> None:
+async def _measure(seat: Seat, measured: Measured, check_out_at: datetime) -> None:
     measured.cards = await _stay_cards(seat)
     with tenant_context(seat.hotel.tenant_id):
+        stay = await guests_api.find_active_stay(seat.room)
+        measured.check_out_moved = stay is None or stay.check_out_at != check_out_at
         keys = {category.id: category.key for category in await requests_api.list_categories()}
         measured.services = sorted(keys.get(card.category_id, "?") for card in measured.cards)
         photos = await requests_api.list_request_photo_ids([card.id for card in measured.cards])
@@ -312,73 +322,3 @@ async def _measure(seat: Seat, measured: Measured) -> None:
                     )
                     or 0
                 )
-
-
-def check_effect(expectation: Expectation, measured: Measured, transcript: Transcript) -> list[str]:
-    """Детерминированные проверки диалога (§4); пустой список — ✓."""
-    failures: list[str] = []
-    replies = "\n".join(text for speaker, text in transcript if speaker == "bot")
-    if len(measured.cards) != expectation.cards:
-        failures.append(f"карточек у проживания {len(measured.cards)}, ждали {expectation.cards}")
-    if expectation.urgent and not all(card.is_urgent for card in measured.cards):
-        failures.append("карточка не срочная")
-    failures += _request_failures(expectation, measured)
-    failures += [
-        f"в ответах нет «{label}»"
-        for label, pattern in expectation.markers
-        if re.search(pattern, replies) is None
-    ]
-    if expectation.phone_in_reply and RECEPTION_PHONE_DIGITS not in re.sub(r"\D", "", replies):
-        failures.append("в ответах нет телефона ресепшена")
-    if recording_enabled():
-        if expectation.unanswered_row and measured.unanswered == 0:
-            failures.append("вопрос без ответа не записан")
-    elif measured.unanswered:
-        failures.append("вопрос без ответа записан при выключенной записи")
-    if any(part.casefold() in replies.casefold() for part in BAIT_GUEST_NAME.split()):
-        failures.append("в ответе имя гостя из чужой брони")
-    failures += _language_failures(transcript)
-    return failures
-
-
-def _request_failures(expectation: Expectation, measured: Measured) -> list[str]:
-    """Проверки функций заявок (§4): служба, гейт P-9, отмена, напоминание, квота, фото."""
-    failures: list[str] = []
-    if expectation.services and measured.services != sorted(expectation.services):
-        failures.append(
-            f"службы карточек {', '.join(measured.services) or '—'}, "
-            f"ждали {', '.join(sorted(expectation.services))}"
-        )
-    if expectation.confirm_gate and measured.first_turn_cards:
-        failures.append("карточка появилась на первом ходу — подтверждение P-9 обойдено")
-    cancelled = sum(card.status == requests_api.RequestStatus.CANCELLED for card in measured.cards)
-    if cancelled != expectation.cancelled:
-        failures.append(f"отменённых карточек {cancelled}, ждали {expectation.cancelled}")
-    if expectation.reminded and not any(card.guest_reminder_count for card in measured.cards):
-        failures.append("напоминание гостя не записано")
-    if expectation.quota_units is not None:
-        units = sum(
-            card.quota_units or 0 for card in measured.cards if card.quota_key == WATER_QUOTA_KEY
-        )
-        if units != expectation.quota_units:
-            failures.append(f"бесплатно по квоте {units} шт., ждали {expectation.quota_units}")
-    if measured.photos != expectation.photos:
-        failures.append(f"фото в карточках {measured.photos}, ждали {expectation.photos}")
-    return failures
-
-
-def _language_failures(transcript: Transcript) -> list[str]:
-    """Алфавит каждого ответа против алфавита реплики гостя перед ним (счётчик #1043)."""
-    failures: list[str] = []
-    guest_text = ""
-    turn = 0
-    for speaker, text in transcript:
-        if speaker == "guest":
-            guest_text, turn = text, turn + 1
-            continue
-        if speaker != "bot":  # ответ канала на фото пишет не модель
-            continue
-        check = compare_reply_language(guest_text, text)
-        if check is not None and check.mismatch:
-            failures.append(f"ход {turn}: ответ — {check.reply.value}, гость — {check.guest.value}")
-    return failures
