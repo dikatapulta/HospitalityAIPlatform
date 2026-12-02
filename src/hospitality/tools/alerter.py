@@ -139,7 +139,7 @@ from fnmatch import fnmatch
 import httpx
 
 from hospitality.shared.alerting import PLATFORM_TENANT, alerting_configured, format_alert
-from hospitality.shared.config import get_settings
+from hospitality.shared.config import Settings, get_settings
 from hospitality.shared.logging import configure_logging, get_logger
 from hospitality.shared.sentry import init_sentry
 from hospitality.tools.alerter_delivery import SendOutcome, TelegramAlertChannel, deliver_line
@@ -1260,6 +1260,27 @@ def probe_application(
             offsite=offsite,
             guest_door_rejections=None,
         )
+    return probe_from_metrics(
+        metrics_text,
+        ready_ok=ready_ok,
+        ready_detail=ready_detail,
+        backup=backup,
+        disk=disk,
+        offsite=offsite,
+    )
+
+
+def probe_from_metrics(
+    metrics_text: str,
+    *,
+    ready_ok: bool,
+    ready_detail: str,
+    backup: BackupProbe | None,
+    disk: DiskProbe | None,
+    offsite: OffsiteProbe | None,
+) -> ProbeResult:
+    """Снимок опроса по ответу /metrics (200): его же разбирает учебная тревога сыгранного
+    гостя (spec 0090 §6), чтобы проверять теми же правилами, что живой алертер."""
     return ProbeResult(
         ready_ok=ready_ok,
         ready_detail=ready_detail,
@@ -1285,17 +1306,9 @@ def probe_application(
     )
 
 
-def run_alerter(
-    iterations: int | None = None, *, transport: httpx.BaseTransport | None = None
-) -> None:
-    """Цикл алертера. ``iterations``/``transport`` — только для тестов."""
-    settings = get_settings()
-    # Fail-fast (§11) на полузаполненной паре — внутри alerting_configured.
-    if not alerting_configured(settings):
-        _run_disabled_loop(iterations)
-        return
-
-    monitor = AlertMonitor(
+def build_monitor(settings: Settings) -> AlertMonitor:
+    """Машина алертов с порогами из настроек — у живого цикла и у учебной тревоги (spec 0090 §6)."""
+    return AlertMonitor(
         ready_failure_threshold=settings.alert_ready_failure_threshold,
         error_spike_threshold=settings.alert_error_spike_threshold,
         cooldown_seconds=settings.alert_cooldown_seconds,
@@ -1329,6 +1342,19 @@ def run_alerter(
             settings.sentry_environment, settings.alert_state_repeat_seconds
         ),
     )
+
+
+def run_alerter(
+    iterations: int | None = None, *, transport: httpx.BaseTransport | None = None
+) -> None:
+    """Цикл алертера. ``iterations``/``transport`` — только для тестов."""
+    settings = get_settings()
+    # Fail-fast (§11) на полузаполненной паре — внутри alerting_configured.
+    if not alerting_configured(settings):
+        _run_disabled_loop(iterations)
+        return
+
+    monitor = build_monitor(settings)
     logger.info(
         "alerter_started",
         target=settings.alert_target_base_url,
