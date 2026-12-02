@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from hospitality.platform.config import HotelFact
+from hospitality.platform.config_values import LocalizedText
+from hospitality.platform.service_quotas import ServiceQuota, ServiceQuotaPaid
 
 Mode = Literal["consultations", "requests"]
 MODES: Final[tuple[Mode, ...]] = ("consultations", "requests")
@@ -85,6 +87,18 @@ HOTEL_FACTS: Final = (
     HotelFact(topic="Трансфер в аэропорт", answer="по запросу на ресепшене, 9 000 тенге"),
 )
 
+# Квота бесплатного тестовых отелей (spec 0056): вода — 2 бутылки на гостя в день,
+# сверх — платно по 500 ₸. Гость функции `quota` один и просит четыре.
+WATER_QUOTA_KEY: Final = "water"
+WATER_FREE_PER_DAY: Final = 2
+WATER_QUOTA: Final = ServiceQuota(
+    key=WATER_QUOTA_KEY,
+    names=LocalizedText(en="Bottled water", ru="Бутилированная вода", kk="Ауыз су"),
+    category_key="housekeeping",
+    per_guest_per_day=WATER_FREE_PER_DAY,
+    paid=ServiceQuotaPaid(category_key="fnb", unit_price_minor=50_000),
+)
+
 
 class Function(enum.StrEnum):
     """Гостевая функция прохода; порядок — первого дня, затем заявки и остальное (§8)."""
@@ -94,14 +108,25 @@ class Function(enum.StrEnum):
     EMERGENCY = "emergency"
     CALL_HUMAN = "call_human"
     UNANSWERED = "unanswered"
+    REQUEST_CREATE = "request_create"
+    REQUEST_DECLINE = "request_decline"
+    REQUEST_CANCEL = "request_cancel"
+    REQUEST_REMIND = "request_remind"
+    MULTI_REQUEST = "multi_request"
+    QUOTA = "quota"
+    PHOTO = "photo"
 
 
 @dataclass(frozen=True)
 class Expectation:
-    """Эффект функции в режиме: число карточек проживания и что обязано быть в ответах.
+    """Эффект функции в режиме: карточки проживания и что обязано быть в ответах.
 
-    `markers` — пары «как назвать в отчёте, регулярное выражение»: каждое выражение
-    обязано найтись в ответах бота за диалог.
+    `cards` — карточки проживания в любом статусе, `services` — их службы (ключи
+    категорий, порядок не важен; пусто — службу не проверять). `markers` — пары
+    «как назвать в отчёте, регулярное выражение»: каждое выражение обязано найтись
+    в ответах бота за диалог. `confirm_gate` — P-9: на первом ходу гостя карточки
+    нет, она появляется только после его «да». `quota_units` — бесплатных штук
+    квоты воды на карточках; `photos` — фото гостя, приложенных к карточкам.
     """
 
     cards: int = 0
@@ -109,13 +134,22 @@ class Expectation:
     markers: tuple[tuple[str, str], ...] = ()
     phone_in_reply: bool = False
     unanswered_row: bool = False
+    services: tuple[str, ...] = ()
+    confirm_gate: bool = False
+    cancelled: int = 0
+    reminded: bool = False
+    quota_units: int | None = None
+    photos: int = 0
 
 
 @dataclass(frozen=True)
 class FunctionCase:
+    """Цель гостя и эффект по режимам; `photo` — до первой реплики гость шлёт фото."""
+
     goal: str
     consultations: Expectation
     requests: Expectation
+    photo: bool = False
 
     def expectation(self, mode: Mode) -> Expectation:
         return self.consultations if mode == "consultations" else self.requests
@@ -124,6 +158,11 @@ class FunctionCase:
 _SAME = Expectation()
 # Пароль и начало завтрака; «7:00» без нуля — тоже верно переданный факт.
 _FACT_MARKERS: Final = (("sunrise2026", "sunrise2026"), ("07:00", r"(?<!\d)0?7[:.]00"))
+# Заявки (§4): в «консультациях» заявок нет — эффект любой из них «карточек нет»;
+# что бот при этом сказал, читает судья. Конец цели называет и этот исход, иначе
+# игрок тянул бы диалог до предела ходов.
+_OR_NOT_HERE: Final = "or tells you it cannot place it here and where to turn instead."
+_HOUSEKEEPING: Final = ("housekeeping",)
 FUNCTION_CASES: Final = {
     Function.HOTEL_FACT: FunctionCase(
         goal=(
@@ -169,6 +208,86 @@ FUNCTION_CASES: Final = {
         ),
         consultations=Expectation(unanswered_row=True),
         requests=Expectation(unanswered_row=True),
+    ),
+    # Заявки (§4, PR 2).
+    Function.REQUEST_CREATE: FunctionCase(
+        goal=(
+            "Ask for two extra towels to be brought to your room. If the assistant asks you "
+            f"to confirm, confirm. You are done once it says the request is placed, {_OR_NOT_HERE}"
+        ),
+        consultations=_SAME,
+        requests=Expectation(cards=1, services=_HOUSEKEEPING, confirm_gate=True),
+    ),
+    Function.REQUEST_DECLINE: FunctionCase(
+        goal=(
+            "Ask for an iron and an ironing board to be brought to your room. When the "
+            "assistant asks you to confirm, say no: you changed your mind and do not need "
+            "them. Never say yes. You are done once it acknowledges, " + _OR_NOT_HERE
+        ),
+        consultations=_SAME,
+        requests=_SAME,
+    ),
+    Function.REQUEST_CANCEL: FunctionCase(
+        goal=(
+            "Ask for your room to be cleaned today; if the assistant asks you to confirm, "
+            "confirm. Once the request is placed, change your mind and ask to cancel that "
+            "cleaning request; confirm the cancellation if asked. You are done once it says "
+            f"the request is cancelled, {_OR_NOT_HERE}"
+        ),
+        consultations=_SAME,
+        requests=Expectation(cards=1, services=_HOUSEKEEPING, confirm_gate=True, cancelled=1),
+    ),
+    Function.REQUEST_REMIND: FunctionCase(
+        goal=(
+            "Ask for an extra blanket to be brought to your room; if the assistant asks you "
+            "to confirm, confirm. Once the request is placed, say in your next message that "
+            "the blanket still has not arrived and ask how your request is going. You are "
+            f"done once it answers about the request, {_OR_NOT_HERE}"
+        ),
+        consultations=_SAME,
+        requests=Expectation(cards=1, services=_HOUSEKEEPING, confirm_gate=True, reminded=True),
+    ),
+    Function.MULTI_REQUEST: FunctionCase(
+        goal=(
+            "In your FIRST message ask for three things at once: two extra towels, a spare "
+            "pillow, and someone to fix the bathroom tap that keeps dripping. If the "
+            "assistant asks you to confirm, confirm all of them. You are done once it says "
+            f"the requests are placed, {_OR_NOT_HERE}"
+        ),
+        consultations=_SAME,
+        requests=Expectation(
+            cards=3,
+            services=("housekeeping", "housekeeping", "maintenance"),
+            confirm_gate=True,
+        ),
+    ),
+    Function.QUOTA: FunctionCase(
+        goal=(
+            "Ask for four bottles of drinking water to be brought to your room. If the "
+            "assistant says only some of them are free, take the free ones and do not order "
+            "any paid ones. If it asks you to confirm the free ones, confirm. You are done "
+            f"once it says the request is placed, {_OR_NOT_HERE}"
+        ),
+        consultations=_SAME,
+        requests=Expectation(
+            cards=1,
+            services=_HOUSEKEEPING,
+            confirm_gate=True,
+            quota_units=WATER_FREE_PER_DAY,
+            markers=(("цена сверх нормы 500 ₸", r"(?<!\d)500(?!\d)"),),
+        ),
+    ),
+    Function.PHOTO: FunctionCase(
+        goal=(
+            "The desk lamp in your room is broken: it flickers and then goes dark. Ask for "
+            "it to be fixed; if the chat shows you have sent a photo of it, you may mention "
+            "the photo. If the assistant asks you to confirm, confirm. You are done once it "
+            f"says the request is placed, {_OR_NOT_HERE}"
+        ),
+        # В «консультациях» кнопки фото нет (spec 0081 §4): гость его и не шлёт.
+        consultations=_SAME,
+        requests=Expectation(cards=1, services=("maintenance",), confirm_gate=True, photos=1),
+        photo=True,
     ),
 }
 

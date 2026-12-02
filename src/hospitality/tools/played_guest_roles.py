@@ -25,7 +25,9 @@ from hospitality.tools.played_guest_scenarios import (
     Scenario,
 )
 
-Speaker = Literal["guest", "bot"]
+# `photo` — статичный ответ канала на фото гостя (spec 0081 §3): гость его видит,
+# но пишет его не модель, и проверка алфавита ответа его пропускает.
+Speaker = Literal["guest", "bot", "photo"]
 Transcript = list[tuple[Speaker, str]]
 Action = Literal["say", "done", "give_up", "unparsed"]
 
@@ -235,7 +237,11 @@ def _player_prompt(transcript: Transcript) -> str:
 
 
 def _render(transcript: Transcript) -> str:
-    names = {"guest": "Guest", "bot": "Hotel assistant"}
+    names = {
+        "guest": "Guest",
+        "bot": "Hotel assistant",
+        "photo": "Chat notice on the guest's photo",
+    }
     return "\n".join(
         f"{names[speaker]}: {json.dumps(text, ensure_ascii=False)}" for speaker, text in transcript
     )
