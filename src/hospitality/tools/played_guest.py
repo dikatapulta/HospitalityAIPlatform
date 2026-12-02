@@ -227,6 +227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"Сыгранный гость · режим {args.mode} · гость {guest_model} · игрок {args.player_model}"
         f" · судья {args.judge_model} · ENABLE_UNANSWERED_QUESTIONS="
         f"{settings.enable_unanswered_questions}"
+        f" · ENABLE_GUEST_REQUEST_PHOTOS={settings.enable_guest_request_photos}"
     )
     print("\n".join(plan_lines(scenarios, budget)))
     if args.plan:
