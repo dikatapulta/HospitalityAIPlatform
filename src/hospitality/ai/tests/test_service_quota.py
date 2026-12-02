@@ -402,10 +402,13 @@ async def test_quota_evals_plumbing_on_fake_provider(
     stay_id = await evals._ensure_quota_tenant()
     water_two = next(s for s in evals.SCENARIOS if (s.language, s.kind) == ("tr", "water_two"))
     towels = next(s for s in evals.SCENARIOS if (s.language, s.kind) == ("tr", "towels"))
+    # Вопрос — по-турецки, как гостю: русский ушёл бы на рубеж языка (spec 0089)
+    # и съел бы ход сценария.
+    question = "704 numaralı odaya su getireyim mi?"
     provider = ScriptedLlmProvider(
         [
-            MockTurn(tool_calls=[_water_call("tr", quota_units=2)]),
-            MockTurn(tool_calls=[_water_call("tr")]),
+            MockTurn(tool_calls=[_water_call("tr", quota_units=2, confirmation_question=question)]),
+            MockTurn(tool_calls=[_water_call("tr", confirmation_question=question)]),
         ]
     )
     with tenant_context(await _eval_tenant_id()):

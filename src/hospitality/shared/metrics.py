@@ -129,6 +129,12 @@ guest_reply_language_checks_total = Counter(
     "failed; ru и kk — оба кириллица, не различаются",
     labelnames=("tenant_id", "result"),
 )
+guest_reply_language_rewrites_total = Counter(
+    "guest_reply_language_rewrites_total",
+    "Рубеж языка: реплика не алфавитом гостя ушла на перевод (spec 0089, #1250): rewritten | "
+    "unchanged (модель вернула тот же текст — ложная тревога) | failed (гостю — исходная)",
+    labelnames=("tenant_id", "result"),
+)
 confirmation_gate_waived_total = Counter(
     "confirmation_gate_waived_total",
     "Вызовы инструмента, исполненные без гейта P-9 как срочные (ADR-018, spec 0034 §5, "
@@ -502,6 +508,16 @@ def record_guest_reply_language(result: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     guest_reply_language_checks_total.labels(tenant_id=tenant_label, result=result).inc()
+
+
+def record_guest_reply_language_rewrite(result: str) -> None:
+    """Учесть исход рубежа языка ответа (зовёт ai/reply_language_gate, spec 0089).
+
+    Тенант — из контекста (P-4), как ``record_guest_reply_language``.
+    """
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    guest_reply_language_rewrites_total.labels(tenant_id=tenant_label, result=result).inc()
 
 
 def record_confirmation_gate_waived(tool: str) -> None:

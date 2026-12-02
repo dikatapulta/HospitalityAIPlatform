@@ -12,7 +12,9 @@
 английский и турецкий — оба латиница. Не проверяется ход, где алфавит не ясен:
 у гостя меньше `MIN_LETTERS` букв («ok», «wifi», «101») или ни у гостя, ни у
 ответа нет алфавита с долей `MIN_SHARE` — смесь, как в трёхъязычных статических
-текстах. Сигнал поэтому скорее промолчит, чем соврёт.
+текстах. Сигнал поэтому скорее промолчит, чем соврёт. Пороги — в `shared/alphabet.py`:
+по ним же решает рубеж перевода реплики в оркестраторе (spec 0089). Сверка идёт
+после рубежа и поэтому считает то, что он не исправил.
 
 Канон файла — сосед `unanswered_questions.py`: запись и чтение таблицы рядом.
 """
@@ -22,25 +24,16 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
 
 from sqlalchemy import func, select
 
 from hospitality.channels.common.models import GuestReplyLanguageCheck
-from hospitality.shared.alphabet import Alphabet, dominant_alphabet
+from hospitality.shared.alphabet import MIN_LETTERS, MIN_SHARE, Alphabet, dominant_alphabet
 from hospitality.shared.db import session_scope
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_guest_reply_language
 
 logger = get_logger(module=__name__)
-
-# Меньше букв — алфавит гостя не решён: русский гость пишет «wifi» и «taxi»
-# латиницей, а ответ ему по-русски верен. «Good morning» и «Где бассейн?» — уже 10+.
-MIN_LETTERS: Final = 10
-# Доля букв одного алфавита, с которой текст на нём написан. Ответ английскому
-# гостю с русским названием ресторана — латиница; трёхъязычный текст (kk, ru, en
-# с новой строки) — около 2/3 кириллицы, смесь, не проверяется.
-MIN_SHARE: Final = 0.8
 
 
 @dataclass(frozen=True)
