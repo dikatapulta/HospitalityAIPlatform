@@ -48,6 +48,7 @@ claimed:*) # номер и выход с кодом 0; released — отпуст
     exit 0
     ;;
 limit) echo "You've hit your session limit · resets 3:45pm"; exit 1 ;;
+say:*) printf '%s\\n' "${mode#say:}"; exit 1 ;; # дословная строка CLI в лог и выход (#1265)
 limit:*) # слова CLI 12.11, лимит модели
     echo "You've reached your ${mode#limit:} limit. Switch to another model, or manage usage" \\
         "credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue."

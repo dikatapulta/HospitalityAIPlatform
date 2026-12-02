@@ -113,6 +113,7 @@ cmd_verdict() { # APPROVE|REQUEST_CHANGES PR голова файл
     [ "${state} ${draft}" = "OPEN false" ] || refuse "PR #${1} — ${state}, черновик: ${draft}; вердикт — только открытому PR не в черновике"
     [ "$head" = "$2" ] || refuse "голова PR #${1} — ${head:0:8}, а не ${2:0:8}: после твоего ревью в ветку пушили или ты не запушил — сверь и прочитай дельту"
     if [ "$event" = APPROVE ]; then approve_checks "$1" "$2"; fi
+    # shellcheck disable=SC2034 # REPO читает reviewer_review, ops/pool-merge.sh
     REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" || die "gh не ответил"
     body="$(cat "$3")
 

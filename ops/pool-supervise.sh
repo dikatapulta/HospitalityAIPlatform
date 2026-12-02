@@ -10,6 +10,7 @@
 # основателя (она будит `wait ask` диспетчера). Подключается из ops/pool.sh после
 # ops/pool-spawn.sh и ops/pool-merge.sh. Тесты — tests/test_pool_supervise.py.
 
+# shellcheck disable=SC2034 # читают ops/pool-spawn.sh и ops/pool-merge.sh
 SUPERVISE="${POOL_SUPERVISE:-0}" # 1 — процесс запущен `start` и поднимает соседа
 NO_WORKER_ALERT_MIN="${POOL_NO_WORKER_ALERT_MIN:-30}"
 START_WAIT_SEC="${POOL_START_WAIT_SEC:-15}"

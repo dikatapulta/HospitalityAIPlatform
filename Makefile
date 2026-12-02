@@ -36,13 +36,18 @@ lock: ## Пересобрать uv.lock после правки зависимо
 
 # Тесты в два процесса (#527): CI берёт по числу ядер, а здесь окна пула делят один Mac на 8 ГБ.
 # Разбор JS (#1056) зовёт node из PATH (CI ставит Node 24); годность версии шаг проверяет сам.
-check: ## Полная проверка: формат + линтер + границы импортов + типы + разбор JS + тесты (то же, что CI)
-	$(BIN)/ruff format --check src tests alembic
-	$(BIN)/ruff check src tests alembic
+# Покрытие изменённых строк (#1056 п. 6) — против origin/main, с незакоммиченным: свежесть
+# origin/main — `git fetch origin`; в CI база — main, с которым PR сольётся.
+check: ## Полная проверка: формат + линтер + границы импортов + типы + разбор JS и shell + тесты + покрытие изменённых строк (то же, что CI)
+	$(BIN)/ruff format --check src tests alembic ops
+	$(BIN)/ruff check src tests alembic ops
 	$(BIN)/lint-imports
 	$(BIN)/mypy
 	$(BIN)/python -m hospitality.tools.js_check
+	git ls-files -z '*.sh' | xargs -0 $(BIN)/shellcheck
 	$(BIN)/pytest -n 2
+	$(BIN)/coverage xml -q -o coverage.xml
+	$(BIN)/diff-cover coverage.xml -c pyproject.toml --compare-branch=origin/main --show-uncovered
 
 # Первая проверка — рантайм, то, что едет в образ; вторая — всё окружение с dev-инструментами.
 # Что значит красная каждая — комментарий job `audit` в .github/workflows/ci.yml (#184).
@@ -52,8 +57,8 @@ audit: ## Известные уязвимости в зависимостях: �
 	$(BIN)/pip-audit --desc --skip-editable
 
 fmt: ## Автоформатирование кода
-	$(BIN)/ruff format src tests alembic
-	$(BIN)/ruff check --fix src tests alembic
+	$(BIN)/ruff format src tests alembic ops
+	$(BIN)/ruff check --fix src tests alembic ops
 
 test: ## Только тесты
 	$(BIN)/pytest -n 2

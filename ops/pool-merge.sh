@@ -23,6 +23,7 @@ DROPPED="$POOL_DIR/merge-dropped"
 # Слова request changes воркера при конфликте только в документах — их ищет ops/queue.sh
 # (состояние DOCS_CONFLICT): меняешь здесь — меняй и там.
 DOCS_CONFLICT="конфликт с main только в документах"
+# shellcheck disable=SC2034 # читает ops/pool.sh (срок замка слияния)
 MERGING_MAX_MIN="${POOL_MERGING_MAX_MIN:-45}"
 MERGE_ENTER_TIMEOUT_SEC="${POOL_MERGE_ENTER_TIMEOUT_SEC:-7200}"
 MERGE_ENTER_INTERVAL_SEC="${POOL_MERGE_ENTER_INTERVAL_SEC:-10}"
@@ -81,6 +82,7 @@ docs_only_conflict() { # голова
     for f in $files; do
         case "$f" in docs/*.md | */README.md) ;; */*) return 1 ;; *.md) ;; *) return 1 ;; esac
     done
+    # shellcheck disable=SC2086 # список файлов — в одну строку через пробел
     echo $files
 }
 
@@ -104,6 +106,7 @@ same_content() {
 # снятый approve GitHub считает комментарием, и решение может вернуть старый request
 # changes, уже исправленный автором, — тогда снимался бы каждый PR после доработки.
 pr_state() {
+    # shellcheck disable=SC2016 # программа jq, её $-переменные — не shell
     gh pr view "$1" --json state,isDraft,reviewDecision,reviews,headRefOid --jq '
         def v: if . == null or . == "" then "NONE" else . end;
         ([.reviews[] | select(.state != "COMMENTED" and .state != "PENDING")] | sort_by(.submittedAt)) as $r
