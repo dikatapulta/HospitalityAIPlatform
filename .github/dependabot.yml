@@ -19,7 +19,16 @@
 # аккаунтом, время основателя дорого):
 #   * weekly, а не daily — PR-спам съедает ревью-бюджет;
 #   * groups — один PR на эко-систему вместо десяти отдельных;
-#   * open-pull-requests-limit: 3 — очередь не разрастается, пока прошлые висят.
+#   * open-pull-requests-limit: 3 — очередь не разрастается, пока прошлые висят;
+#   * cooldown 7 дней (#1208) — робот берёт только версию, вышедшую неделю назад
+#     и раньше. Атака через пакет обычно — заражённая свежая версия в реестре,
+#     её снимают за 1–3 дня, и с задержкой она проходит мимо. Обновления
+#     безопасности задержка не трогает, они приходят сразу: «The `cooldown`
+#     option is only available for version updates, not security updates»
+#     (docs.github.com, dependabot-options-reference, сверено 02.12.2026).
+#     Там же таблица: `default-days` понимают все три экосистемы файла,
+#     `semver-*-days` — только `uv`, поэтому везде одно `default-days`.
+#     Каждый блок обязан его нести — сверяет tests/test_dependabot_cooldown.py.
 # Dependabot-PR проходит тот же CI и то же обязательное одобрение, что любой
 # другой: автомержа здесь нет и не планируется.
 version: 2
@@ -80,6 +89,8 @@ updates:
       # факту, после красного PR бота; заранее поставленный игнор глушил бы
       # security-обновления на `>= 4` и мажор, который может прийти зелёным.
       # Принесёт бот красный сдвиг `<4` → `<5` — тогда игнор той же формы `versions`.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(deps)"
     labels: ["dependencies"]
@@ -110,6 +121,8 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(ci)"
     labels: ["dependencies"]
@@ -136,6 +149,8 @@ updates:
   # Insights → Dependency graph → Dependabot: у dependabot-core есть
   # эксперимент, глушащий обновления «только дайджеста» (dependabot-core#15103);
   # включи его GitHub для всех — образ замрёт на прибитом дайджесте молча.
+  # Вторая подозреваемая — `cooldown` ниже: как он считает возраст нового
+  # дайджеста того же тега, документация GitHub не говорит (сверено 02.12.2026).
   - package-ecosystem: docker
     directory: "/ops"
     schedule:
@@ -154,6 +169,8 @@ updates:
       # tests/test_docker_base_image_pin.py.
       - dependency-name: python
         versions: [">= 3.13"]
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(docker)"
     labels: ["dependencies"]
