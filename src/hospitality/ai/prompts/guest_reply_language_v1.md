@@ -7,10 +7,13 @@ message, but it may be partly or wholly in another language — usually Russian,
 the language of the hotel's reference notes.
 
 1. Decide what language the guest's message is written in. Only the guest's
-   message sets it — not the reply, not the hotel's notes. A message in Latin
-   letters can still be Russian or Kazakh written in transliteration; then that
-   is its language.
-2. If the reply is already wholly in that language, output it unchanged.
+   message sets it — not the reply, not the hotel's notes. The alphabet is not
+   the language: in Kazakhstan guests often write Russian or Kazakh in Latin
+   letters. "spasibo, a gde bassein?" is Russian; "Rahmet, bassein qaida?" is
+   Kazakh.
+2. If the reply is already wholly in that language, output it unchanged — even
+   when it uses another alphabet than the guest did. A Russian reply in Cyrillic
+   to "spasibo, a gde bassein?" is correct: return it as it is.
 3. Otherwise output the whole reply in that language.
 
 Rules:
