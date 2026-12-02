@@ -26,10 +26,11 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.ports.file_storage import FileStoragePort
 from hospitality.staff_portal.tests.conftest import _fake_rate_limit  # noqa: F401  (фикстура)
 from hospitality.tools import played_guest
-from hospitality.tools.played_guest_dialog import DialogResult, Measured, check_effect
+from hospitality.tools.played_guest_dialog import DialogResult
+from hospitality.tools.played_guest_effects import Measured, check_effect
+from hospitality.tools.played_guest_hotel_data import WATER_QUOTA_KEY
 from hospitality.tools.played_guest_scenarios import (
     FUNCTION_CASES,
-    WATER_QUOTA_KEY,
     Function,
     Mode,
     Persona,

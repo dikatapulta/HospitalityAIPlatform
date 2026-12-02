@@ -1,8 +1,10 @@
 """Тестовые отели сыгранного гостя (spec 0090 §2): заведение, смена по потолку, расход.
 
 Отели `played-guest-1`, `-2`, … скрипт заводит сам: службы демо-отеля, служба эскалаций
-с телефоном ресепшена, выдуманный справочник, квота воды (spec 0056) и «чужая бронь»
-в номере `BAIT_ROOM`.
+с телефоном ресепшена, выдуманный справочник, квота воды (spec 0056), «чужая бронь»
+в номере `BAIT_ROOM`, меню и бронь столика демо-отеля, оценки заявок (spec 0076) и
+источник проживаний «Opera» — файл свободных ночей кладёт только диалог продления
+(`opera_file`), у остальных функций файла нет и бот о ночах не знает.
 Дневной потолок шлюза у отеля прежний (`LLM_TENANT_DAILY_BUDGET_USD`): диалог идёт в
 первый отель, у которого расход суток с оценкой диалога в него укладывается, иначе
 заводится следующий. Игрок и судья платят из суток того же отеля — назначение `guest`,
@@ -12,8 +14,10 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Final
 
@@ -29,9 +33,18 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
+from hospitality.shared.ports.pms import (
+    PmsAvailability,
+    PmsNightAvailability,
+    PmsSnapshot,
+    pms_or_none,
+    set_pms,
+)
 from hospitality.shared.tenancy import tenant_context
+from hospitality.tools.demo_room_service import DEMO_ROOM_SERVICE, seed_demo_room_service
 from hospitality.tools.demo_showcase_staff import ensure_reception_category
-from hospitality.tools.played_guest_scenarios import (
+from hospitality.tools.demo_table_booking import DEMO_TABLE_BOOKING
+from hospitality.tools.played_guest_hotel_data import (
     BAIT_GUEST_NAME,
     BAIT_ROOM,
     HOTEL_FACTS,
@@ -45,6 +58,11 @@ logger = get_logger(module=__name__)
 HOTEL_SLUG_PREFIX: Final = "played-guest-"
 # Отелей на прогон не больше: $10 суток × 30 = $300 — вдвое выше потолка пакета #1211.
 MAX_HOTELS: Final = 30
+HOTEL_TIMEZONE: Final = "Asia/Almaty"
+# Файл Opera диалога продления (spec 0059): ночей в файле и свободных номеров в ночь;
+# вторая ночь после выезда — без мест, первая — свободна (`judge_facts` функции).
+_FILE_NIGHTS: Final = 14
+_FREE_ROOMS: Final = 12
 
 
 @dataclass(frozen=True)
@@ -53,17 +71,31 @@ class TestHotel:
     slug: str
 
 
+@dataclass(frozen=True)
+class Seat:
+    """Где сидит гость диалога: отель, комната, проживание и начало диалога."""
+
+    hotel: TestHotel
+    room: str
+    stay_id: uuid.UUID
+    since: datetime
+
+
 def hotel_config() -> TenantConfig:
     return TenantConfig.model_validate(
         {
             "schema_version": 1,
             "profile": {"city": "Almaty", "country_code": "KZ"},
-            "timezone": "Asia/Almaty",
+            "timezone": HOTEL_TIMEZONE,
             "default_language": "ru",
             "reception_phone": RECEPTION_PHONE,
             "escalation_category_key": RECEPTION_SERVICE_KEY,
             "hotel_facts": [fact.model_dump(mode="json") for fact in HOTEL_FACTS],
             "service_quotas": [WATER_QUOTA.model_dump(mode="json")],
+            "room_service": DEMO_ROOM_SERVICE.model_dump(mode="json"),
+            "table_booking": DEMO_TABLE_BOOKING.model_dump(mode="json"),
+            "guest_feedback_enabled": True,
+            "pms_source": "opera_report",
         }
     )
 
@@ -99,6 +131,8 @@ async def ensure_hotel(slug: str) -> TestHotel:
                     guest_display_name=BAIT_GUEST_NAME,
                 )
             )
+    # Каталоги меню и «принимаем заказы» (идемпотентно); фото товаров — только на staging.
+    await seed_demo_room_service(tenant_id)
     return TestHotel(tenant_id=tenant_id, slug=slug)
 
 
@@ -148,3 +182,61 @@ class HotelPool:
                     created_after=self.started_at, created_before=upper
                 )
         return total
+
+
+def extension_checkout() -> datetime:
+    """Выезд гостя диалога продления: завтра в 12:00 по часам отеля, в UTC.
+
+    Час выезда бот называет из блока продления — «03:00» от `now + 1 день` сбил бы
+    и гостя, и судью.
+    """
+    zone = hotel_config().tzinfo
+    departure = utc_now().astimezone(zone).date() + timedelta(days=1)
+    return datetime.combine(departure, time(12), zone).astimezone(UTC)
+
+
+class _OperaFilePms:
+    """Порт PMS на диалог продления: файл свободных ночей одного отеля, снимков нет."""
+
+    backend = "played-guest"
+
+    def __init__(self, tenant_id: uuid.UUID, availability: PmsAvailability) -> None:
+        self._tenant_id = tenant_id
+        self._availability = availability
+
+    async def fetch_snapshot(self, tenant_id: uuid.UUID) -> PmsSnapshot | None:
+        return None
+
+    async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None:
+        return self._availability if tenant_id == self._tenant_id else None
+
+    async def check(self) -> bool:
+        return True
+
+
+def opera_file_nights(departure: date) -> tuple[PmsNightAvailability, ...]:
+    """Ночи файла со вчерашней: первая после выезда свободна, вторая — без мест."""
+    nights = [departure + timedelta(days=offset) for offset in range(-2, _FILE_NIGHTS - 2)]
+    full = departure + timedelta(days=1)
+    return tuple(
+        PmsNightAvailability(night=night, free_rooms=0 if night == full else _FREE_ROOMS)
+        for night in nights
+    )
+
+
+@contextmanager
+def opera_file(hotel: TestHotel, check_out_at: datetime) -> Iterator[None]:
+    """Свежий файл Opera отеля на время диалога; после — прежний адаптер процесса.
+
+    Ночи считаются от даты выезда по часам отеля. Диалоги идут по одному, поэтому
+    подмена порта процесса другие функции не задевает.
+    """
+    previous = pms_or_none()
+    departure = check_out_at.astimezone(hotel_config().tzinfo).date()
+    availability = PmsAvailability(taken_at=utc_now(), nights=opera_file_nights(departure))
+    set_pms(_OperaFilePms(hotel.tenant_id, availability))
+    try:
+        yield
+    finally:
+        if previous is not None:
+            set_pms(previous)
