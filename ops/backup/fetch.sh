@@ -46,6 +46,7 @@ case "$target_name" in
         remote_root=/home/deploy/hospitality-pilot
         # Вне ~/Desktop: агенту автоудаления macOS туда доступа не даёт.
         local_dir="${PILOT_BACKUP_LOCAL_DIR:-$HOME/necturn-pilot-backups}"
+        # shellcheck disable=SC2174 # 700 — только самой папке копий, родитель — домашняя папка
         mkdir -p -m 700 "$local_dir"
         local_dir="$(cd "$local_dir" && pwd)"
         # Сначала срок, потом сеть: старое удаляется, даже если сервер недоступен.

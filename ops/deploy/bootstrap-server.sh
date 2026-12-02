@@ -52,6 +52,7 @@ mkdir -p "$DEPLOY_DIR"
 # демон Docker (bind-mount алертера, если deploy.sh не дошёл до снимка) — с
 # владельцем root, и backup.sh под deploy не запишет ни одного дампа (#289).
 # 0755 — вход чужому uid алертера, как chmod o+rx в ops/backup/backup.sh.
+# shellcheck disable=SC2174 # 0755 — только backups: $DEPLOY_DIR создан строкой выше
 mkdir -p -m 0755 "$DEPLOY_DIR/backups"
 chown -R "$DEPLOY_USER":"$DEPLOY_USER" "$DEPLOY_DIR"
 

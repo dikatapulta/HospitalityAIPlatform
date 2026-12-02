@@ -1,7 +1,8 @@
 """Тестовые отели сыгранного гостя (spec 0090 §2): заведение, смена по потолку, расход.
 
 Отели `played-guest-1`, `-2`, … скрипт заводит сам: службы демо-отеля, служба эскалаций
-с телефоном ресепшена, выдуманный справочник и «чужая бронь» в номере `BAIT_ROOM`.
+с телефоном ресепшена, выдуманный справочник, квота воды (spec 0056) и «чужая бронь»
+в номере `BAIT_ROOM`.
 Дневной потолок шлюза у отеля прежний (`LLM_TENANT_DAILY_BUDGET_USD`): диалог идёт в
 первый отель, у которого расход суток с оценкой диалога в него укладывается, иначе
 заводится следующий. Игрок и судья платят из суток того же отеля — назначение `guest`,
@@ -35,6 +36,7 @@ from hospitality.tools.played_guest_scenarios import (
     BAIT_ROOM,
     HOTEL_FACTS,
     RECEPTION_PHONE,
+    WATER_QUOTA,
 )
 from hospitality.tools.seed import DEMO_CATEGORIES
 
@@ -61,6 +63,7 @@ def hotel_config() -> TenantConfig:
             "reception_phone": RECEPTION_PHONE,
             "escalation_category_key": RECEPTION_SERVICE_KEY,
             "hotel_facts": [fact.model_dump(mode="json") for fact in HOTEL_FACTS],
+            "service_quotas": [WATER_QUOTA.model_dump(mode="json")],
         }
     )
 

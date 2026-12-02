@@ -358,7 +358,7 @@ def test_plan_prints_price_without_calls(
 ) -> None:
     assert played_guest.main(["--mode", "consultations", "--plan"]) == 0
     printed = capsys.readouterr().out
-    assert "Диалогов: 55" in printed and "Верхняя оценка прогона: $" in printed
+    assert "Диалогов: 132" in printed and "Верхняя оценка прогона: $" in printed
 
 
 def test_paid_run_refused_without_ceiling_or_off_this_machine(
