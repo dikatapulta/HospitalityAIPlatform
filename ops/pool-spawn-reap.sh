@@ -17,14 +17,16 @@ STALL_TILL=""
 
 # Слова лимита в выводе последнего запуска (docs: errors, «Usage limits»): печатает model —
 # кончилась модель окна (CLI 12.11: «You've reached your Fable limit. Switch to another
-# model…»), all — подписка целиком; 1 — лимита нет.
+# model…»), all — подписка целиком; 1 — лимита нет. Цифры и дефис — ради пятичасового
+# лимита плана Max (CLI 02.12: «You've hit your 5-hour limit · resets 6:40pm»): без них
+# сторож считал его обрывом и снимал окно с третьей попытки (#1265).
 limit_hit() {
     local log="$WORKERS/$1.log" pos tail_text
     pos="$(rec_get "$1" logpos)"
     tail_text="$(tail -c +$((${pos:-0} + 1)) "$log" 2>/dev/null || true)"
     if grep -qiE '(fable|opus|sonnet|haiku) ([a-z]+ )?limit' <<<"$tail_text"; then
         echo model
-    elif grep -qiE '(hit|reached) your [a-z ]*limit|usage limit' <<<"$tail_text"; then
+    elif grep -qiE '(hit|reached) your [0-9a-z -]*limit|usage limit' <<<"$tail_text"; then
         echo all
     else
         return 1

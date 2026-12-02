@@ -4,6 +4,9 @@
 трижды счёл окно оборвавшимся и остановил на час весь пул — и окна Opus, у которых лимит
 не кончился. Теперь лимит модели держит только её окна (`.hold-<kind>`), общий лимит
 подписки — по-прежнему весь пул (tests/test_pool_spawn.py). Пул и фейки — там же.
+
+02.12 сторож не узнал пятичасовой лимит плана Max — в «5-hour» цифра и дефис, — трижды
+возобновил три окна и снял их, бросив черновики их заявок (#1265).
 """
 
 from __future__ import annotations
@@ -68,3 +71,55 @@ def test_opus_limit_keeps_new_opus_windows_waiting(pool: Pool) -> None:
     assert "окна opus стоят до" in out
     assert pool.ids() == [limited], "Fable не настал, а новое окно Opus ждёт"
     assert len(pool.calls()) == 1
+
+
+# Дословно из лога безголового окна 02.12: пятичасовой лимит плана Max (#1265).
+FIVE_HOUR = "You've hit your 5-hour limit · resets 6:40pm (Asia/Almaty)"
+
+
+@pytest.mark.parametrize(
+    ("line", "verdict"),
+    [
+        (FIVE_HOUR, "лимит подписки — сторож стоит до"),
+        ("You've hit your session limit · resets 3:45pm", "лимит подписки — сторож стоит до"),
+        ("Claude AI usage limit reached|1764680400", "лимит подписки — сторож стоит до"),
+        ("You've reached your Opus limit. Switch to another model", "лимит модели — окна opus"),
+        ("API Error: Connection error.", "оборвалось (код 1) — возобновлю"),
+    ],
+)
+def test_limit_words_of_the_cli_are_told_from_a_break(pool: Pool, line: str, verdict: str) -> None:
+    pool.mode(f"say:{line}")
+    pool.tick()
+    (worker,) = pool.ids()
+    pool.wait_exit(worker)
+    pool.mode("sleep")
+
+    out = pool.tick()
+
+    assert verdict in out
+    if "лимит" in verdict:
+        assert pool.field(worker, "tries") == "0", "лимит — не обрыв: попытка не тратится"
+
+
+def test_five_hour_limit_keeps_the_window_until_reset_and_never_drops_it(pool: Pool) -> None:
+    pool.mode(f"say:{FIVE_HOUR}")
+    pool.tick()
+    (worker,) = pool.ids()
+    session = pool.field(worker, "session")
+    # Час сторожа короче пяти часов лимита: окно упирается снова. Попыток — больше, чем
+    # обрывов до снятия (3), и окно всё равно ждёт.
+    for n in range(1, 5):
+        pool.wait_exit(worker)
+        assert "лимит подписки — сторож стоит до" in pool.tick()
+        assert pool.field(worker, "want") == "лимит подписки"
+        assert pool.field(worker, "tries") == "0"
+        if n == 4:
+            pool.mode("sleep")  # лимит сброшен
+        (pool.workers / ".hold").write_text("0\n")  # час сторожа истёк
+        pool.tick()
+        args = pool.wait_calls(n + 1)[-1]
+        assert args[args.index("--resume") + 1] == session
+
+    pool.wait_pid(worker)
+    assert pool.ids() == [worker]
+    assert not pool.journal.exists() or "снято" not in pool.journal.read_text()
