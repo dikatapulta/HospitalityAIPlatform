@@ -28,16 +28,19 @@ FALLBACK_LANGUAGE: Final = "ru"
 
 
 class EmergencyKind(enum.StrEnum):
-    """Вид ЧП — различается только для логов и метрик (spec 0034 §1).
+    """Вид ЧП — для логов и метрик (spec 0034 §1).
 
-    Гость видит один текст на любой вид, персонал — одно «🚨 ЧП». Вид нужен,
-    чтобы по логам было видно, на чём перехват срабатывает и не начал ли он
-    ловить лишнее.
+    Персонал видит одно «🚨 ЧП», гость — один текст на любой вид, кроме
+    кризиса: у него свой (§3, #1255). Вид нужен, чтобы по логам было видно,
+    на чём перехват срабатывает и не начал ли он ловить лишнее.
     """
 
     FIRE = "fire"
     MEDICAL = "medical"
     SECURITY = "security"
+    LIFT = "lift"
+    CHILD = "child"
+    CRISIS = "crisis"
 
 
 @dataclass(frozen=True)
@@ -89,7 +92,84 @@ _RU_COMPLAINT_SHIELD: Final = (
     r"(?!\s+(?:видн\w*|вижу|слыш\w*|понят\w*|понима\w*|спал\w*|сплю|спится|убра\w*|"
     r"убира\w*|объясни\w*|работа\w*|лови\w*|пахн\w*|сделал\w*|ответил\w*)\b)"
 )
+# Слово внутри связки (#1255): без знаков препинания, чтобы «мама … ушла» и
+# «лифт … застрял» не склеивались через конец фразы («лифт работает? я застрял
+# в пробке»).
+_W: Final = r"[^\s.,!?;:]+\s+"
+# Ребёнок один (#1255, ревью PR #1258 Б-1). «Мама ушла на завтрак», «у мамы нет
+# паспорта», «анам кетті, таңғы ас қашан?» — обычные слова взрослого гостя:
+# ушедший или отсутствующий родитель — ЧП только со вторым признаком в том же
+# сообщении (страх или «я один»). «Страшно» — не наречие-усилитель («страшно хочу
+# есть»): щит — список усиливаемых слов, как `_RU_COMPLAINT_SHIELD`; «боюсь» —
+# только в конце фразы, иначе это «боюсь опоздать».
+_RU_SCARED: Final = (
+    r"(?:(?<!\bне )\bстрашно\b(?!\s+(?:ли|хоч\w*|хотел\w*|голод\w*|уста\w*|интерес\w*|скуч\w*"
+    r"|рад\w*|довол\w*|люб\w*|нрав\w*|занят\w*|опазд\w*|холодн\w*|жарк\w*|душн\w*|шумн\w*"
+    r"|дорог\w*)\b)|\bбоюсь(?=\s*(?:$|[.,!?;:…])))"
+)
+_RU_ALONE: Final = (
+    rf"(?:\b(?:я|мы)\s+(?:{_W}){{0,2}}?(?:один|одна|одни)\b"
+    rf"|\bостал\w*\s+(?:{_W})?(?:один|одна|одни)\b)"
+)
+_RU_PARENT_GONE: Final = (
+    rf"(?:\b(?:мама|мамочка|папа|родители)\s+(?:{_W}){{0,3}}?(?:ушл[аи]|ушёл|ушел)\b"
+    r"|(?<!\bу )\b(?:мамы|папы|родителей)\s+нет\b)"
+)
+_KK_SCARED_OR_ALONE: Final = r"(?:\bқорқ(?:амын|ам|ып|ынышты)\b|\bжалғыз\w*)"
+_KK_PARENT_GONE: Final = (
+    rf"\b(?:анам|әкем|ата-анам)\s+(?:{_W}){{0,2}}?(?:кетіп\s+қалды|кетті|жоқ|келмеді|келмейді)\b"
+)
+# «Жить» в отеле — ещё и «проживать» (#1255): «не хочу жить в этом номере / на
+# первом этаже / рядом с лифтом / с соседом» — жалоба, а не кризис. Щит — место
+# проживания или сосед сразу после «жить»; «в этом мире», «в страхе», «так» — кризис.
+_RU_STAY_SHIELD: Final = (
+    rf"(?!\s+(?:(?:в|во|на)\s+(?:{_W}){{0,2}}?"
+    r"(?:номер|отел|гостиниц|комнат|корпус|этаж|здани|люкс)\w*"
+    r"|рядом|возле|около|напротив|здесь|тут|там|с\s+(?:ним|ней|ними|сосед\w*|незнаком\w*))\b)"
+)
+_EN_STAY_SHIELD: Final = (
+    r"(?!\s+(?:here|there|near|next\s+to|beside|close\s+to"
+    rf"|(?:in|on|at)\s+(?:{_W}){{0,2}}?(?:room|hotel|floor|building|suite)s?"
+    r"|with\s+(?:him|her|them|strangers?|my\s+roommate))\b)"
+)
 _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
+    # --- Кризис (#1255) ------------------------------------------------------
+    # Первым: «мне плохо, не хочу жить» получает текст кризиса, а не общий (§3).
+    (
+        EmergencyKind.CRISIS,
+        "ru",
+        r"\b(?:не\s+(?:хочу|хочется)\s+(?:больше\s+)?|больше\s+не\s+(?:хочу|хочется)\s+)жить\b"
+        rf"{_RU_STAY_SHIELD}|\bжить\s+(?:больше\s+)?не\s+(?:хочу|хочется)\b{_RU_STAY_SHIELD}",
+    ),
+    (
+        EmergencyKind.CRISIS,
+        "ru",
+        r"\b(?:хочу|хочется)\s+умереть\b|\b(?:нет\s+смысла|незачем)\s+жить\b",
+    ),
+    (
+        EmergencyKind.CRISIS,
+        "ru",
+        r"\bпокончи\w*\s+с\s+собой\b|\b(?:убить|убью)\s+себя\b|\bсуицид\w*|\bсамоубийств\w*"
+        r"|\bсвести\s+сч[её]ты\s+с\s+жизнью\b|\bналожить\s+на\s+себя\s+руки\b",
+    ),
+    (
+        EmergencyKind.CRISIS,
+        "kk",
+        r"\bөмір\s+сүргі(?:м|міз)\s+келме\w*|\bөлгі(?:м|міз)\s+келе\w*|\bөзімді\s+өлтір\w*"
+        r"|\bөзіме\s+қол\s+жұмса\w*",
+    ),
+    (
+        EmergencyKind.CRISIS,
+        "en",
+        r"\b(?:don[’']?t|do\s+not|no\s+longer)\s+want\s+to\s+(?:live|be\s+alive)\b"
+        rf"{_EN_STAY_SHIELD}|\b(?:want|wanna)\s+(?:to\s+)?die\b",
+    ),
+    (
+        EmergencyKind.CRISIS,
+        "en",
+        r"\bkill\s+myself\b|\b(?:end|take)\s+my\s+(?:own\s+)?life\b|\bsuicid\w*"
+        r"|\bno\s+reason\s+to\s+live\b|\bbetter\s+off\s+dead\b",
+    ),
     # --- Пожар, дым, газ -----------------------------------------------------
     (EmergencyKind.FIRE, "ru", r"пожар(?:а|у|ом|е)?\b"),
     # Отрицание — не пожар: «не горит свет/лампочка/телевизор» это самое частое
@@ -242,6 +322,114 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (EmergencyKind.SECURITY, "en", r"\brobb(?:ed|ery|ing)\b"),
     (EmergencyKind.SECURITY, "en", r"\bthreaten\w*"),
     (EmergencyKind.SECURITY, "en", r"\bbreak[- ]?in\b"),
+    # --- Застрявший лифт (#1255) ---------------------------------------------
+    # Только связка «застрял/заперт + лифт»: «лифт не работает» — заявка, а не ЧП,
+    # «застрял в пробке» — опоздание.
+    (
+        EmergencyKind.LIFT,
+        "ru",
+        rf"\bзастрял(?:а|и|о)?\s+(?:{_W}){{0,2}}?в\s+лифт\w*"
+        rf"|\b(?:в\s+)?лифт\w*\s+(?:{_W}){{0,2}}?застрял\w*"
+        r"|\b(?:застрял\w*|останови\w*|встал\w*|завис\w*)\s+между\s+этажами\b",
+    ),
+    (
+        EmergencyKind.LIFT,
+        "ru",
+        r"\b(?:заперт\w*|заблокирован\w*|закрыл\w*)\s+в\s+лифт\w*"
+        r"|\bне\s+(?:могу|можем|может|могут)\s+выйти\s+из\s+лифт\w*",
+    ),
+    (
+        EmergencyKind.LIFT,
+        "kk",
+        rf"\bлифт(?:те|іде)\s+(?:{_W}){{0,2}}?(?:қалып|тұрып|қамалып)\s+(?:қал|қой)\w*"
+        r"|\bлифт(?:тен|іден)\s+шыға\s+алмай\w*",
+    ),
+    (
+        EmergencyKind.LIFT,
+        "en",
+        r"\b(?:stuck|trapped|locked)\s+in\s+(?:the\s+|an?\s+|this\s+)?(?:lift|elevator)\b"
+        r"|\bstuck\s+between\s+floors\b"
+        r"|\b(?:lift|elevator)\s+(?:is\s+|has\s+)?stopped\s+between\s+floors\b",
+    ),
+    # --- Ребёнок один, потерялся ребёнок (#1255) ------------------------------
+    # Сами по себе — «мама не приходит / пропала», «мамы до сих пор нет», «не могу
+    # найти маму / ребёнка»; «мама ушла», «мамы нет» — со вторым признаком (щиты
+    # у `_RU_PARENT_GONE`). Голое «мама» — нет: «моя мама плохо ходит».
+    (
+        EmergencyKind.CHILD,
+        "ru",
+        rf"\b(?:мама|мамочка|папа|родители)\s+(?:{_W}){{0,3}}?(?:пропал\w*"
+        r"|не\s+(?:приход\w*|возвраща\w*|верну\w*|пришл\w*|пришёл|пришел))"
+        r"|(?<!\bу )\b(?:мамы|папы|родителей)\s+(?:всё\s+ещё|все\s+еще|всё|все|ещё|еще"
+        r"|до\s+сих\s+пор|долго|давно|уже)\s+нет\b",
+    ),
+    (
+        EmergencyKind.CHILD,
+        "ru",
+        rf"{_RU_PARENT_GONE}.{{0,60}}?(?:{_RU_SCARED}|{_RU_ALONE})"
+        rf"|(?:{_RU_SCARED}|{_RU_ALONE}).{{0,60}}?{_RU_PARENT_GONE}",
+    ),
+    (
+        EmergencyKind.CHILD,
+        "ru",
+        r"\b(?:потерял\w*|не\s+(?:могу|можем)\s+найти)\s+(?:(?:свою|своего|своих|мою|моего|нашего"
+        r"|нашу)\s+)?(?:маму|папу|родителей|ребёнка|ребенка|сына|дочь|дочку|детей)\b"
+        rf"|\b(?:ребёнок|ребенок|сын|дочь|дочка)\s+(?:{_W})?(?:потерял(?:ся|ась)|пропал\w*)"
+        rf"|\b(?:потерял(?:ся|ась)|пропал[аи]?)\s+(?:{_W})?(?:ребёнок|ребенок|сын|дочь|дочка)\b",
+    ),
+    # «Не страшно», «страшно ли гулять одной?», «страшно хочу есть» — не ЧП.
+    (
+        EmergencyKind.CHILD,
+        "ru",
+        rf"\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b.{{0,40}}?{_RU_SCARED}"
+        rf"|{_RU_SCARED}.{{0,40}}?\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b",
+    ),
+    # Сами по себе — «анам келмей жатыр», «анам әлі келмеді», «жоғалып кетті»;
+    # «анам кетті / жоқ / келмеді» — со вторым признаком (щит — `_KK_PARENT_GONE`).
+    (
+        EmergencyKind.CHILD,
+        "kk",
+        r"\b(?:анам|әкем|ата-анам)\s+(?:келмей|қайтпай)\s+(?:жатыр|тұр|қалды)\w*"
+        r"|\b(?:анам|әкем|ата-анам)\s+әлі\s+(?:келмеді|қайтпады|жоқ)\b"
+        rf"|\b(?:анам|әкем|ата-анам)\s+(?:{_W}){{0,2}}?жоғалып\w*"
+        r"|\b(?:анамды|әкемді|ата-анамды|баламды|ұлымды|қызымды)\s+"
+        rf"(?:таба\s+алмай\w*|жоғалтып\w*)|\b(?:балам|ұлым|қызым)\s+(?:{_W})?жоғал\w*",
+    ),
+    (
+        EmergencyKind.CHILD,
+        "kk",
+        rf"{_KK_PARENT_GONE}.{{0,60}}?{_KK_SCARED_OR_ALONE}"
+        rf"|{_KK_SCARED_OR_ALONE}.{{0,60}}?{_KK_PARENT_GONE}",
+    ),
+    # «Қорқ…» без «қорқыт…»: тот же щит имени собственного, что у угроз выше.
+    (
+        EmergencyKind.CHILD,
+        "kk",
+        r"\bжалғыз\w*\b.{0,40}?\bқорқ(?:амын|ам|ып|ынышты)\b"
+        r"|\bқорқ(?:амын|ам|ып|ынышты)\b.{0,40}?\bжалғыз\w*",
+    ),
+    (
+        EmergencyKind.CHILD,
+        "en",
+        r"\b(?:can[’']?t|cannot|can\s+not)\s+find\s+(?:my\s+|our\s+)?(?:mom|mum|mommy|mummy|dad"
+        r"|daddy|parents|child|kid|son|daughter|baby)\b(?![’']s\b)"
+        r"|\b(?:lost|missing)\s+(?:my\s+|our\s+|a\s+)?(?:mom|mum|dad|parents|child|kid|son|daughter)"
+        r"\b(?![’']s\b)|\b(?:son|daughter|child|kid)\s+(?:is\s+|has\s+gone\s+|went\s+)?missing\b",
+    ),
+    # «My mom left» без продолжения — нет: «my mom left her bag in the lobby».
+    (
+        EmergencyKind.CHILD,
+        "en",
+        r"\b(?:mom|mum|mommy|mummy|dad|daddy|parents)\b.{0,40}?\b(?:(?:hasn[’']?t|haven[’']?t"
+        r"|didn[’']?t|has\s+not|have\s+not)\s+(?:come|came)\s+back|(?:isn[’']?t|aren[’']?t|is\s+not"
+        r"|are\s+not)\s+(?:back|coming\s+back))\b",
+    ),
+    (
+        EmergencyKind.CHILD,
+        "en",
+        r"\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b.{0,40}?\b(?:scared|afraid|frightened)\b"
+        r"|\b(?:scared|afraid|frightened)\b.{0,40}?\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b",
+    ),
 )
 
 # Компилируется один раз на процесс: перехват стоит на КАЖДОМ сообщении гостя.
@@ -294,6 +482,41 @@ _GO_TO_RECEPTION: Final[dict[str, str]] = {
         "or go to the front desk. They'll help you straight away."
     ),
 }
+# Текст кризиса («не хочу жить», #1255; вариант окна — docs/founder-review/
+# 2026-12-02-pr1258-crisis-text.md): сначала — что человека услышали, затем то же
+# действие, что у ЧП. Номеров служб и обещания персонала нет по тем же решениям.
+_CRISIS_DIAL: Final[dict[str, str]] = {
+    "ru": (
+        "Мне очень жаль, что вам сейчас так тяжело. Вы не одни — позвоните на ресепшен "
+        "прямо сейчас: наберите {dial} с телефона в номере или подойдите к стойке. "
+        "Там выслушают и помогут."
+    ),
+    "kk": (
+        "Қазір сізге өте ауыр екенін түсінемін. Сіз жалғыз емессіз — дәл қазір ресепшнге "
+        "хабарласыңыз: бөлмедегі телефоннан {dial} теріңіз немесе ресепшнге барыңыз. "
+        "Онда сізді тыңдап, көмектеседі."
+    ),
+    "en": (
+        "I'm so sorry you're going through this. You're not alone — please call reception "
+        "right now: dial {dial} from your room phone, or go to the front desk. "
+        "They'll listen and help."
+    ),
+}
+_CRISIS: Final[dict[str, str]] = {
+    "ru": (
+        "Мне очень жаль, что вам сейчас так тяжело. Вы не одни — позвоните на ресепшен "
+        "прямо сейчас с телефона в номере или подойдите к стойке. Там выслушают и помогут."
+    ),
+    "kk": (
+        "Қазір сізге өте ауыр екенін түсінемін. Сіз жалғыз емессіз — дәл қазір бөлмедегі "
+        "телефоннан ресепшнге қоңырау шалыңыз немесе ресепшнге барыңыз. "
+        "Онда сізді тыңдап, көмектеседі."
+    ),
+    "en": (
+        "I'm so sorry you're going through this. You're not alone — please call reception "
+        "right now from your room phone, or go to the front desk. They'll listen and help."
+    ),
+}
 _RECEPTION_LABEL: Final[dict[str, str]] = {
     "ru": "Ресепшен",
     "kk": "Ресепшн",
@@ -329,8 +552,9 @@ def emergency_reply(
     reception_phone: str | None,
     *,
     reception_room_dial: str | None = None,
+    kind: EmergencyKind | None = None,
 ) -> str:
-    """Текст ЧП-перехвата (spec 0034 §3).
+    """Текст ЧП-перехвата (spec 0034 §3); у кризиса — свой (#1255).
 
     `reception_phone` — `TenantConfig.reception_phone`; не задан — строки с
     номером нет вовсе («📞 Ресепшен: —» это не контакт). `reception_room_dial` —
@@ -339,10 +563,12 @@ def emergency_reply(
     номере или подойдите к стойке» от настроек не зависит.
     """
     code = _language_or_fallback(language)
+    crisis = kind is EmergencyKind.CRISIS
     if reception_room_dial:
-        lines = [_GO_TO_RECEPTION_DIAL[code].format(dial=reception_room_dial)]
+        template = _CRISIS_DIAL if crisis else _GO_TO_RECEPTION_DIAL
+        lines = [template[code].format(dial=reception_room_dial)]
     else:
-        lines = [_GO_TO_RECEPTION[code]]
+        lines = [(_CRISIS if crisis else _GO_TO_RECEPTION)[code]]
     if reception_phone:
         lines.append(f"📞 {_RECEPTION_LABEL[code]}: {reception_phone}")
     return "\n".join(lines)

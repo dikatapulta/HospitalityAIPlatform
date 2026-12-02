@@ -131,6 +131,17 @@ async def test_unbound_emergency_gets_text_without_alarm(stand: Stand) -> None:
     assert await deliver_pending_events() == 0  # тревоги персоналу в outbox нет
 
 
+async def test_unbound_crisis_gets_crisis_text(stand: Stand) -> None:
+    """Непривязанный в кризисе получает текст кризиса, а не общий текст ЧП (#1255)."""
+    client, sender, _app, _tenant_id = stand
+
+    await _post(client, _text(1, "я больше не хочу жить"))
+
+    assert _replies(sender) == [
+        urgency.emergency_reply("ru", None, kind=urgency.EmergencyKind.CRISIS)
+    ]
+
+
 async def test_code_binds_and_request_goes_to_stay_room(stand: Stand) -> None:
     """Код подошёл → «Готово»; заявка привязанного уходит в 305, а не в «402» из текста."""
     client, sender, app, tenant_id = stand

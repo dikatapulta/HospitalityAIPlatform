@@ -1,0 +1,1 @@
+- [ ] 02.12 — окно задачи #1255 (PR #1258) — `ai/urgency.py` вырос до ~540 строк при ориентире R-3 ~400: список маркеров ЧП (`_PATTERNS` и щиты) просится в свой модуль, `urgency.py` — тексты и `detect_emergency`. Переезд трогает ссылки на «`_PATTERNS` в `ai/urgency.py`» в spec 0034 и errors.md (ERR-CHANNEL-005) и запись в контракте 4 import-linter.
