@@ -497,7 +497,9 @@ async def _intercept_emergency(
     finally:
         phone, room_dial = await _reception_contacts()
         await reply(
-            urgency.emergency_reply(emergency.language, phone, reception_room_dial=room_dial)
+            urgency.emergency_reply(
+                emergency.language, phone, reception_room_dial=room_dial, kind=emergency.kind
+            )
         )
 
 

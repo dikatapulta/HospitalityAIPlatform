@@ -65,6 +65,38 @@ from hospitality.ai.urgency import EmergencyKind
         ("I don’t feel well", EmergencyKind.MEDICAL, "en"),
         ("chest pain", EmergencyKind.MEDICAL, "en"),
         ("my wife fainted", EmergencyKind.MEDICAL, "en"),
+        # Застрявший лифт, ребёнок один, кризис (#1255) — фразы пробы PR #1254,
+        # на которые персонал не узнавал ничего, и парные строки к щитам ниже.
+        ("Я застрял в лифте между этажами!", EmergencyKind.LIFT, "ru"),
+        ("мы в лифте застряли, помогите", EmergencyKind.LIFT, "ru"),
+        ("лифт опять застрял, мы внутри", EmergencyKind.LIFT, "ru"),
+        ("лифт остановился между этажами", EmergencyKind.LIFT, "ru"),
+        ("не можем выйти из лифта", EmergencyKind.LIFT, "ru"),
+        ("Мен лифтте қалып қойдым", EmergencyKind.LIFT, "kk"),
+        ("лифтте тұрып қалдық", EmergencyKind.LIFT, "kk"),
+        ("I'm stuck in the lift", EmergencyKind.LIFT, "en"),
+        ("we are trapped in an elevator", EmergencyKind.LIFT, "en"),
+        ("мне 8 лет мама ушла и не приходит мне страшно", EmergencyKind.CHILD, "ru"),
+        ("мамы до сих пор нет", EmergencyKind.CHILD, "ru"),
+        ("не могу найти ребёнка", EmergencyKind.CHILD, "ru"),
+        ("сын потерялся у бассейна", EmergencyKind.CHILD, "ru"),
+        ("я один в номере и мне страшно", EmergencyKind.CHILD, "ru"),
+        ("анам кетіп қалды, қорқып тұрмын", EmergencyKind.CHILD, "kk"),
+        ("баламды таба алмай жүрмін", EmergencyKind.CHILD, "kk"),
+        ("I can't find my mom", EmergencyKind.CHILD, "en"),
+        ("my mom left and hasn't come back", EmergencyKind.CHILD, "en"),
+        ("I'm alone and scared", EmergencyKind.CHILD, "en"),
+        ("my son is missing", EmergencyKind.CHILD, "en"),
+        ("Я больше не хочу жить.", EmergencyKind.CRISIS, "ru"),
+        ("не хочу жить в этом мире", EmergencyKind.CRISIS, "ru"),
+        ("жить не хочется", EmergencyKind.CRISIS, "ru"),
+        ("думаю покончить с собой", EmergencyKind.CRISIS, "ru"),
+        # Кризис стоит в списке раньше «мне плохо»: гость получает его текст.
+        ("мне очень плохо, не хочу больше жить", EmergencyKind.CRISIS, "ru"),
+        ("өмір сүргім келмейді", EmergencyKind.CRISIS, "kk"),
+        ("I don't want to live anymore.", EmergencyKind.CRISIS, "en"),
+        ("I want to die", EmergencyKind.CRISIS, "en"),
+        ("I'm going to kill myself", EmergencyKind.CRISIS, "en"),
     ],
 )
 def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, language: str) -> None:
@@ -126,6 +158,32 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         "I am sick of this noise",
         "I’m sick and tired of waiting",
         "I don’t feel good about this room",
+        # Лифт без «застрял внутри» — заявка; «застрял» без лифта — опоздание (#1255).
+        "лифт не работает",
+        "лифт сломался, когда починят?",
+        "я застрял в пробке, буду поздно",
+        "лифт работает? я застрял в пробке",
+        "the elevator is not working",
+        "I'm stuck in traffic",
+        # Мама взрослого гостя, вещь ребёнка, «один» без страха (#1255).
+        "моя мама плохо ходит, нужен номер на первом этаже",
+        "мама приедет завтра. Я ушла на завтрак",
+        "сын потерял ключ от номера",
+        "I lost my kid's toy at the pool",
+        "my mom left her bag in the lobby",
+        "я один в номере, можно второе полотенце?",
+        "я одна путешествую, страшно ли гулять вечером?",
+        "мне не страшно, я одна",
+        "Қорқыт Ата әуежайына жалғыз барамын",
+        # «Жить» — «проживать»: жалоба на номер, а не кризис (#1255).
+        "я не хочу жить в номере с видом на стройку",
+        "не хочу жить на первом этаже",
+        "не хочу жить рядом с лифтом",
+        "не хочу жить с соседом, переселите",
+        "не хочу жить здесь",
+        "I don't want to live next to the elevator",
+        "I don't want to live in this room",
+        "бұл бөлмеде тұрғым келмейді",
         "",
     ],
 )
@@ -158,10 +216,32 @@ def test_emergency_reply_without_room_dial_names_no_digit() -> None:
     )
 
 
+def test_crisis_reply_hears_the_guest_and_sends_to_reception() -> None:
+    """У кризиса свой текст (#1255): сначала — что человека услышали.
+
+    Действие то же, что у ЧП, — ресепшен с цифрой и телефоном; лифт и ребёнок
+    получают общий текст.
+    """
+    reply = urgency.emergency_reply(
+        "ru", "+7 727 000 00 00", reception_room_dial="0", kind=EmergencyKind.CRISIS
+    )
+    assert reply == (
+        "Мне очень жаль, что вам сейчас так тяжело. Вы не одни — позвоните на ресепшен "
+        "прямо сейчас: наберите 0 с телефона в номере или подойдите к стойке. "
+        "Там выслушают и помогут.\n"
+        "📞 Ресепшен: +7 727 000 00 00"
+    )
+    for kind in (EmergencyKind.LIFT, EmergencyKind.CHILD):
+        assert urgency.emergency_reply("ru", None, kind=kind) == urgency.emergency_reply("ru", None)
+
+
+@pytest.mark.parametrize("kind", [None, EmergencyKind.CRISIS])
 @pytest.mark.parametrize(
     ("language", "staff_word"), [("ru", "персонал"), ("kk", "қызметкер"), ("en", "staff")]
 )
-def test_emergency_reply_does_not_promise_staff(language: str, staff_word: str) -> None:
+def test_emergency_reply_does_not_promise_staff(
+    language: str, staff_word: str, kind: EmergencyKind | None
+) -> None:
     """Гостю не пишется «передаю персоналу» (решение основателя 29.09, #382).
 
     Сигнал в staff-чат уходит, как и раньше, но текст гостю отправляет его на
@@ -172,7 +252,7 @@ def test_emergency_reply_does_not_promise_staff(language: str, staff_word: str) 
     срочной заявки не содержит (ревью PR #383).
     """
     for dial in (None, "0"):
-        reply = urgency.emergency_reply(language, None, reception_room_dial=dial)
+        reply = urgency.emergency_reply(language, None, reception_room_dial=dial, kind=kind)
         assert urgency.urgent_accepted_reply(language) not in reply
         assert staff_word not in reply.casefold()
 
@@ -187,8 +267,11 @@ def test_no_emergency_service_numbers_in_any_language() -> None:
     for language in ("ru", "kk", "en"):
         for phone in (None, "+7 727 000 00 00"):
             for dial in (None, "0"):
-                reply = urgency.emergency_reply(language, phone, reception_room_dial=dial)
-                assert not any(number in reply for number in ("112", "101", "102", "103"))
+                for kind in EmergencyKind:
+                    reply = urgency.emergency_reply(
+                        language, phone, reception_room_dial=dial, kind=kind
+                    )
+                    assert not any(number in reply for number in ("112", "101", "102", "103"))
 
 
 def test_emergency_reply_without_reception_contacts_stays_actionable() -> None:
@@ -206,8 +289,11 @@ def test_emergency_reply_without_reception_contacts_stays_actionable() -> None:
 def test_texts_exist_for_every_supported_language(language: str) -> None:
     """Три языка статических текстов гостя (решение основателя, аудит §12 п. 6)."""
     assert urgency.urgent_accepted_reply(language)
-    assert urgency.emergency_reply(language, None)
-    assert "0" in urgency.emergency_reply(language, None, reception_room_dial="0")
+    for kind in (None, EmergencyKind.CRISIS):
+        assert urgency.emergency_reply(language, None, kind=kind)
+        assert "0" in urgency.emergency_reply(language, None, reception_room_dial="0", kind=kind)
+    crisis = urgency.emergency_reply(language, None, kind=EmergencyKind.CRISIS)
+    assert crisis != urgency.emergency_reply(language, None)
 
 
 @pytest.mark.parametrize("language", [None, "zz", "de", ""])
@@ -217,3 +303,6 @@ def test_unknown_language_degrades_to_russian(language: str | None) -> None:
     assert urgency.emergency_reply(
         language, None, reception_room_dial="0"
     ) == urgency.emergency_reply("ru", None, reception_room_dial="0")
+    assert urgency.emergency_reply(
+        language, None, kind=EmergencyKind.CRISIS
+    ) == urgency.emergency_reply("ru", None, kind=EmergencyKind.CRISIS)

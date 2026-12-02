@@ -25,6 +25,7 @@ from prometheus_client import REGISTRY
 
 from hospitality.ai import urgency
 from hospitality.ai.gateway.api import MockLlmProvider
+from hospitality.ai.urgency import EmergencyKind
 from hospitality.app import create_app
 from hospitality.channels.common.chat_limits import RATE_LIMITED_REPLY
 from hospitality.channels.telegram import notifications
@@ -189,6 +190,41 @@ async def test_emergency_reaches_default_staff_chat(
     assert f"Чат: {GUEST_CHAT}" in staff_text
     assert "Последняя реплика: «мне плохо, вызовите врача»" in staff_text
     assert "чрезвычайной ситуации" in staff_text
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Я застрял в лифте между этажами!", EmergencyKind.LIFT),
+        ("мне 8 лет мама ушла и не приходит мне страшно", EmergencyKind.CHILD),
+        ("Я больше не хочу жить.", EmergencyKind.CRISIS),
+    ],
+)
+async def test_lift_child_and_crisis_reach_staff_without_the_model(
+    stand: tuple[AsyncClient, RecordingSender, MockLlmProvider, FastAPI, uuid.UUID],
+    text: str,
+    kind: EmergencyKind,
+) -> None:
+    """Фразы пробы PR #1254 (#1255): персонал узнаёт, гостю — текст своего вида.
+
+    В режиме консультаций инструмента заявки нет, и до правки гость получал от
+    модели лишь «обратитесь на ресепшен», а на «не хочу жить» — «звоните 112».
+    """
+    client, sender, provider, _app, tenant_id = stand
+    await _post(client, _guest_text(1, text))
+
+    assert provider.calls == []
+    assert _to_guest(sender) == [
+        urgency.emergency_reply(
+            "ru", RECEPTION_PHONE, reception_room_dial=RECEPTION_ROOM_DIAL, kind=kind
+        )
+    ]
+    sample = {"tenant_id": str(tenant_id), "kind": kind.value}
+    assert REGISTRY.get_sample_value("emergency_intercepted_total", sample) == 1.0
+    assert await deliver_pending_events() >= 1
+    (staff_text,) = _to_staff(sender)
+    assert staff_text.startswith("🚨 ЧП: сообщение гостя")
+    assert f"Последняя реплика: «{text}»" in staff_text
 
 
 async def test_emergency_with_escalation_category_also_notifies_its_service(

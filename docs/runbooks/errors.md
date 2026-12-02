@@ -1087,7 +1087,7 @@ spec 0027 назывался гостевой rate-limit, теперь — **ERR
   гость проверяет бота на прочность.
 - **Что проверить:**
   1. Логи: `emergency_intercepted` (`tenant_id`, `conversation_id`, `chat_id`,
-     `kind` — fire/medical/security, `language`, `marker` — сработавшая строка
+     `kind` — fire/medical/security/lift/child/crisis, `language`, `marker` — сработавшая строка
      списка `_PATTERNS` в `ai/urgency.py`, а не слова гостя). Дежурному: сообщение
      гостя целиком видно в самой эскалации в staff-чате. Сколько перехватов у
      отеля и какого вида — счётчик `emergency_intercepted_total{tenant_id, kind}`
