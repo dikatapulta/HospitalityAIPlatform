@@ -42,7 +42,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Final
 
-from hospitality.ai import repeated_confirmation
+from hospitality.ai import repeated_confirmation, reply_language_gate
 from hospitality.ai.city_guide import city_guide_block
 from hospitality.ai.concierge_city import concierge_city_block
 from hospitality.ai.escalation import EscalationContext, EscalationReason
@@ -331,7 +331,7 @@ async def handle_message(
         verified_stay_id=verified_stay_id,
     )
     if pending_action is not None:
-        return await _handle_confirmation_reply(
+        turn = await _handle_confirmation_reply(
             message=message,
             history=history,
             pending_action=pending_action,
@@ -339,9 +339,18 @@ async def handle_message(
             provider=provider,
             deadline=deadline,
         )
-    return await _handle_new_request(
-        message=message, history=history, context=context, provider=provider, deadline=deadline
+    else:
+        turn = await _handle_new_request(
+            message=message, history=history, context=context, provider=provider, deadline=deadline
+        )
+    # Рубеж языка (spec 0089) — на любом исходе и последним: переписывает только
+    # текст, исполненное ходом не повторяет; сбой — реплика как есть.
+    rewrite = await reply_language_gate.in_guest_language(
+        message, turn.reply_text, provider=provider, deadline=deadline
     )
+    if rewrite is None:
+        return turn
+    return replace(turn, reply_text=rewrite.text, llm_cost_usd=turn.llm_cost_usd + rewrite.cost_usd)
 
 
 async def _handle_new_request(

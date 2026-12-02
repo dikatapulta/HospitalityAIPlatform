@@ -1,11 +1,11 @@
 """Алфавит текста — латиница, кириллица или иной (#1043, spec 0035 §8.2).
 
-Один источник проверки «на каком алфавите написан текст» для наборов evals и счётчика
-языка ответа в ходе гостя. Без библиотек: буква относится к алфавиту по имени
-символа Unicode (`LATIN …`, `CYRILLIC …`), поэтому казахские `ә`, `қ`, `ү`, русская
-`ё` и турецкие `ş`, `ğ` попадают в свой алфавит. Русский и казахский — оба
-кириллица, английский и турецкий — оба латиница: язык внутри алфавита этот модуль
-не различает (определитель языка — позже, #1043 п. 2).
+Один источник проверки «на каком алфавите написан текст» для наборов evals, счётчика
+языка ответа в ходе гостя и рубежа перевода реплики (spec 0089). Без библиотек: буква
+относится к алфавиту по имени символа Unicode (`LATIN …`, `CYRILLIC …`), поэтому
+казахские `ә`, `қ`, `ү`, русская `ё` и турецкие `ş`, `ğ` попадают в свой алфавит.
+Русский и казахский — оба кириллица, английский и турецкий — оба латиница: язык
+внутри алфавита этот модуль не различает (определитель языка — позже, #1043 п. 2).
 """
 
 from __future__ import annotations
@@ -13,6 +13,17 @@ from __future__ import annotations
 import enum
 import unicodedata
 from collections import Counter
+from typing import Final
+
+# Пороги «текст написан алфавитом» — одни на счётчик языка ответа
+# (`channels/common/reply_language.py`) и рубеж перевода (`ai/reply_language_gate.py`,
+# spec 0089). Меньше букв — алфавит гостя не решён: русский гость пишет «wifi» и
+# «taxi» латиницей, а ответ ему по-русски верен. «Good morning» и «Где бассейн?» — уже 10+.
+MIN_LETTERS: Final = 10
+# Доля букв одного алфавита, с которой текст на нём написан. Ответ английскому
+# гостю с русским названием ресторана — латиница; трёхъязычный текст (kk, ru, en
+# с новой строки) — около 2/3 кириллицы, смесь.
+MIN_SHARE: Final = 0.8
 
 
 class Alphabet(enum.StrEnum):
@@ -40,6 +51,19 @@ def has_cyrillic(text: str) -> bool:
     return any(letter_alphabet(char) is Alphabet.CYRILLIC for char in text)
 
 
+def _letter_counts(text: str) -> Counter[Alphabet]:
+    return Counter(
+        alphabet for alphabet in (letter_alphabet(char) for char in text) if alphabet is not None
+    )
+
+
+def alphabet_share(text: str, alphabet: Alphabet) -> float | None:
+    """Доля букв текста, написанных `alphabet`; в тексте нет букв — None."""
+    counts = _letter_counts(text)
+    total = sum(counts.values())
+    return counts[alphabet] / total if total else None
+
+
 def dominant_alphabet(text: str, *, min_letters: int, min_share: float) -> Alphabet | None:
     """Алфавит, которым написана доля букв не меньше `min_share`; иначе None.
 
@@ -48,9 +72,7 @@ def dominant_alphabet(text: str, *, min_letters: int, min_share: float) -> Alpha
     и русский — кириллица, английский — латиница) тоже None — такой текст ни на
     каком одном алфавите не написан.
     """
-    counts = Counter(
-        alphabet for alphabet in (letter_alphabet(char) for char in text) if alphabet is not None
-    )
+    counts = _letter_counts(text)
     total = sum(counts.values())
     if total < min_letters:
         return None
