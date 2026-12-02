@@ -140,19 +140,14 @@ def fingerprints(source: str) -> dict[str, str]:
     return found
 
 
-def _git(*args: str, stdin: str | None = None) -> str | None:
+def _git(*args: str, stdin: str | None = None, strict: bool = False) -> str | None:
+    """Вывод git; ошибка — None, а при strict — исключение: job краснеет с причиной."""
     result = subprocess.run(
         ["git", *args], input=stdin, capture_output=True, encoding="utf-8", check=False
     )
-    return result.stdout if result.returncode == 0 else None
-
-
-def _git_checked(*args: str, stdin: str | None = None) -> None:
-    result = subprocess.run(
-        ["git", *args], input=stdin, capture_output=True, encoding="utf-8", check=False
-    )
-    if result.returncode != 0:
+    if result.returncode != 0 and strict:
         raise RuntimeError(f"git {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout if result.returncode == 0 else None
 
 
 def _changes(base: str, head: str) -> list[tuple[str, str]] | None:
@@ -206,15 +201,16 @@ def select() -> tuple[Selection | None, str]:
 
 def prepare(selection: Selection) -> None:
     """Рабочее дерево — база PR, поверх — файлы каталогов tests, которые PR меняет."""
-    _git_checked("checkout", "-q", "--detach", selection.base)
+    _git("checkout", "-q", "--detach", selection.base, strict=True)
     if selection.overlay:
-        _git_checked(
+        _git(
             "--literal-pathspecs",
             "checkout",
             selection.head,
             "--pathspec-from-file=-",
             "--pathspec-file-nul",
             stdin="\0".join(selection.overlay),
+            strict=True,
         )
 
 

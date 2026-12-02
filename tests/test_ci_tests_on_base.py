@@ -440,6 +440,41 @@ def test_job_runs_other_files_past_a_broken_one(repo: Repo, tmp_path: Path) -> N
     )
 
 
+def test_main_in_process(
+    repo: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Те же шаги в процессе тестов — их строки видит покрытие (подпроцессы оно не меряет).
+    work = tmp_path / "work"
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    repo.pr({"src/calc.py": _CALC_PR, "tests/test_calc.py": _TESTS + _SMALL})
+    assert tob.main(["select", "--work", str(work)]) == 0
+    assert tob.main(["prepare", "--work", str(work)]) == 0
+    assert tob.main(["run", "--work", str(work)]) == 1
+    assert output.read_text(encoding="utf-8") == "run=true\n"
+    assert "::error title=Тесты PR зелёные на коде базы" in capsys.readouterr().out
+
+
+def test_main_select_skip_prints_output_without_github(
+    repo: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    repo.pr({"src/calc.py": _CALC_PR})
+    assert tob.main(["select", "--work", str(tmp_path / "work")]) == 0
+    out = capsys.readouterr().out
+    assert "PR не меняет файлов тестов" in out
+    assert out.endswith("run=false\n")
+    assert not (tmp_path / "work").exists()
+
+
+def test_prepare_fails_loudly(repo: Repo) -> None:
+    missing = "0" * 40
+    with pytest.raises(RuntimeError, match="git checkout"):
+        tob.prepare(tob.Selection(missing, missing, [], [], []))
+
+
 # --- workflow -------------------------------------------------------------------------
 
 
