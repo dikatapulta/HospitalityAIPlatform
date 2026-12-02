@@ -110,6 +110,9 @@ def test_client_address_and_query_reach_sentry_nowhere(
 ) -> None:
     ip = _client_ip()
     query_marker = f"guestsearch{uuid.uuid4().hex}"
+    # Кука с именем, не похожим на секрет: чёрный список SDK 3.x её пропустил
+    # бы в `request.cookies` (#1216).
+    cookie_marker = f"guestpref{uuid.uuid4().hex}"
     client = TestClient(scrub_app, raise_server_exceptions=False)
 
     response = client.get(
@@ -119,6 +122,7 @@ def test_client_address_and_query_reach_sentry_nowhere(
             "True-Client-IP": ip,
             "Referer": f"https://necturn.com/staff/requests?q={query_marker}",
             "User-Agent": "scrub-test-agent",
+            "Cookie": f"lang_hint={cookie_marker}",
         },
     )
     sentry_sdk.get_client().flush()
@@ -137,6 +141,7 @@ def test_client_address_and_query_reach_sentry_nowhere(
     for dump in dumps:
         assert ip not in dump, "адрес клиента утёк в событие Sentry"
         assert query_marker not in dump, "строка запроса утекла в событие Sentry"
+        assert cookie_marker not in dump, "кука утекла в событие Sentry"
     for event in events:
         headers = event["request"]["headers"]
         assert headers.get("user-agent") == "scrub-test-agent", "белый список режет лишнее"
