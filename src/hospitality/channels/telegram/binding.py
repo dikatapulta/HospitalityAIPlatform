@@ -190,7 +190,11 @@ async def answer_emergency_without_alarm(
         chat_id=chat_id,
     )
     phone, dial = await _reception_contacts()
-    await reply(urgency.emergency_reply(emergency.language, phone, reception_room_dial=dial))
+    await reply(
+        urgency.emergency_reply(
+            emergency.language, phone, reception_room_dial=dial, kind=emergency.kind
+        )
+    )
     return True
 
 
