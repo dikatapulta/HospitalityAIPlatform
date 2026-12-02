@@ -1,0 +1,76 @@
+# Тесты PR на коде базы — пометка ревьюеру (#1041, spec 0091).
+# Тесты, которые PR добавил или изменил, гоняются на коде main без изменений PR; все
+# зелёные — job красная: пометка «проверь, что они проверяют». Это необязательный check:
+# защита main и очередь слияния (ops/pool-merge-check.sh) ждут только `check` из ci.yml,
+# и красная tests-on-base — не «красный CI» правила 9, а вопрос ревьюеру (там же, абзац
+# «Пометка tests-on-base»). Отбор, подготовка дерева, прогон и отчёт —
+# src/hospitality/tools/ci_tests_on_base.py; отчёт — аннотацией (`gh run view`) и в сводке.
+name: tests-on-base
+
+on:
+  pull_request:
+    # Черновик не гоняется (if ниже): заявка окна пула — пустой коммит, а пометку читает
+    # ревьюер готового PR; ready_for_review — первый прогон после `gh pr ready`.
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-on-base-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests-on-base:
+    name: tests-on-base
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    # Postgres — как у job tests в ci.yml: тесты слоя БД гоняются на настоящей базе.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hospitality
+          POSTGRES_PASSWORD: hospitality
+          POSTGRES_DB: hospitality
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hospitality -d hospitality"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      # Глубина 2: проверочный merge-коммит PR, первый родитель — main (как у job changes).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # Системным python3 до установки зависимостей: PR без тронутых тестов стоит секунд.
+      # Копия инструмента — во временный каталог: после prepare дерево — база, а в ней
+      # этого файла может не быть.
+      - name: Какие тесты PR тронул
+        id: select
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests-on-base"
+          cp src/hospitality/tools/ci_tests_on_base.py "$RUNNER_TEMP/tests-on-base/"
+          python3 -I "$RUNNER_TEMP/tests-on-base/ci_tests_on_base.py" select --work "$RUNNER_TEMP/tests-on-base"
+
+      - uses: actions/setup-python@v7
+        if: ${{ steps.select.outputs.run == 'true' }}
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # Зависимости — из лока PR, до prepare: новый тестовый пакет PR тест не краснит.
+      - name: Install dependencies
+        if: ${{ steps.select.outputs.run == 'true' }}
+        run: ./ops/install-deps.sh dev
+
+      - name: Код базы, тесты PR
+        if: ${{ steps.select.outputs.run == 'true' }}
+        run: python "$RUNNER_TEMP/tests-on-base/ci_tests_on_base.py" prepare --work "$RUNNER_TEMP/tests-on-base"
+
+      - name: Тесты PR на коде базы
+        if: ${{ steps.select.outputs.run == 'true' }}
+        run: python "$RUNNER_TEMP/tests-on-base/ci_tests_on_base.py" run --work "$RUNNER_TEMP/tests-on-base"
