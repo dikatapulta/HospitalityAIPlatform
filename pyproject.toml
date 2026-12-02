@@ -114,6 +114,9 @@ dev = [
     "pytest-asyncio>=0.24",
     # Тесты в несколько процессов (#527): CI — `-n auto`, `make check` — `-n 2`.
     "pytest-xdist>=3.6",
+    # Тесты на свойства (#1207): изоляция тенантов и идемпотентность подписчиков
+    # на сотнях сгенерированных случаев (tests/test_property_*.py).
+    "hypothesis>=6.170",
     # Разбор `.github/dependabot.yml` и требований в щите формы игнора
     # (tests/test_dependabot_ignore_form.py, #322). PyYAML и packaging и так
     # приезжают транзитивно (uvicorn[standard], pytest) — объявлены явно,

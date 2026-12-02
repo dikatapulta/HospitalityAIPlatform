@@ -32,6 +32,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from hypothesis import HealthCheck, settings
 
 from hospitality.app import create_app
 from hospitality.integrations.accounting import FakeAccountingAdapter
@@ -53,6 +54,20 @@ from hospitality.shared.ports.virus_scan import (
 from tests import ci_select
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# Тесты на свойства (#1207, tests/test_property_*.py); число примеров — у каждого теста.
+# Пример с базой идёт десятки миллисекунд с разбросом — срока на пример нет. Базы
+# примеров на диске нет: CI каждый раз чистый, а упавший пример печатается блобом
+# для `@reproduce_failure`. Временная БД — одна на все примеры теста (фикстура
+# функции), поэтому каждый пример заводит своих тенантов.
+settings.register_profile(
+    "necturn",
+    deadline=None,
+    database=None,
+    print_blob=True,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
+settings.load_profile("necturn")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
