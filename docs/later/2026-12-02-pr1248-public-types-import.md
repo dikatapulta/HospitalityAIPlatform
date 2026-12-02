@@ -1,0 +1,1 @@
+- [ ] 02.12 — ревью PR #1248 — `shared/sentry.py` импортирует `DataCollectionUserOptions` из приватного `sentry_sdk._types`, хотя публичный `sentry_sdk.types` (3.0.2) его экспортирует: импортировать оттуда, рядом с `Breadcrumb` и `Event`.

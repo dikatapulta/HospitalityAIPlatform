@@ -34,8 +34,9 @@
   Starlette/FastAPI и штатный `sys.excepthook`). Ожидаемые `AppError`
   перехватываются `register_error_handlers` и в Sentry не попадают — они
   диагностируются каталогом ошибок (§10.5), а не трекером.
-- **PII:** `send_default_pii=False` (умолчание SDK); тела запросов не
-  отправляются. `traces_sample_rate` не задаётся (0) — производительность
+- **PII:** что SDK собирает сам, задаёт `data_collection` (SDK 3.x, #1216):
+  каждая категория названа и выключена — `DATA_COLLECTION` в
+  `shared/sentry.py`; тела запросов не отправляются. `traces_sample_rate` не задаётся (0) — производительность
   трассирует OTel в Phase 1, не Sentry.
 - **Окружение:** `SENTRY_ENVIRONMENT` (умолчание `dev`, staging ставит
   `staging`) — события staging и будущего prod разделяются в одном проекте.
