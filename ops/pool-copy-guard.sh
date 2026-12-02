@@ -80,6 +80,7 @@ in_main() { # путь — в основной папке, но не в копи
 # состояние пула. Цепочки (; && | > $(…)) — нет: всё после перехода шло бы в основной папке.
 allowed_in_main() {
     local cmd="$1" target
+    # shellcheck disable=SC2016 # '$(' — образец подстановки буквально, раскрывать нечего
     case "$cmd" in *[\;\&\|\<\>\`]* | *'$('* | *$'\n'*) return 1 ;; esac
     case "$cmd" in
     pwd | "make pool" | "make queue" | "make -s pool" | "make -s queue") return 0 ;;

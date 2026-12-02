@@ -33,12 +33,15 @@ FABLE_MODEL="${POOL_FABLE_MODEL:-fable}"
 WORKER_EFFORT="${POOL_WORKER_EFFORT:-xhigh}"
 SPAWN_INTERVAL_SEC="${POOL_SPAWN_INTERVAL_SEC:-60}"
 SPAWN_TICKS="${POOL_SPAWN_TICKS:-}" # пусто — сторож работает, пока живо окно-диспетчер
+# shellcheck disable=SC2034 # читает ops/pool-spawn-reap.sh
 RESUME_MAX="${POOL_RESUME_MAX:-3}"
 FABLE_EVERY_SEC="${POOL_FABLE_EVERY_SEC:-3600}"
 ULTRA_EVERY_SEC="${POOL_ULTRA_EVERY_SEC:-3600}"
 LIMIT_HOLD_SEC="${POOL_LIMIT_HOLD_SEC:-3600}"
 IDLE_MAX_SEC="${POOL_IDLE_MAX_SEC:-28800}"
+# shellcheck disable=SC2034 # читает ops/pool-spawn-reap.sh
 SHORT_RUN_SEC="${POOL_SHORT_RUN_SEC:-300}"
+# shellcheck disable=SC2034 # читает ops/pool-spawn-ctl.sh
 STOP_GRACE_SEC="${POOL_STOP_GRACE_SEC:-15}"
 MIN_WINDOWS="${POOL_MIN_WINDOWS:-4}" # до стольких окон память «warn» запуск не держит (docs/QUEUE.md)
 ROOT=""
@@ -228,7 +231,7 @@ new_worker() { # kind [модель пункта — у окна ultra]
     session="$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid)"
     mkdir "$WORKERS/$id"
     rec_put "$id" kind "$1"
-    rec_put "$id" session "$(echo "$session" | tr 'A-Z' 'a-z')"
+    rec_put "$id" session "$(echo "$session" | tr '[:upper:]' '[:lower:]')"
     rec_put "$id" tries 0
     if [ -n "${2:-}" ]; then rec_put "$id" model "$2"; fi
     if [ "$1" != opus ]; then now >"$WORKERS/.$1-last"; fi
@@ -250,6 +253,7 @@ spawn_tick() {
     if ! memory_allows "$busy"; then say_once "давление памяти $(memory_level) при ${busy} окнах — жду"; return 0; fi
     if ! SNAP="$(snapshot idle 2>/dev/null)"; then say_once "GitHub не отвечает — жду"; return 0; fi
     id="$(next_wanted)"
+    # shellcheck disable=SC2034 # читает ops/pool-spawn-work.sh: пусто — в этом ходу не спрашивали
     WORK_RC=""
     if [ -n "$id" ]; then
         launch "$id" "$(rec_get "$id" want)"
@@ -306,6 +310,7 @@ cmd_spawner() {
     while spawner_is_me; do
         pool_stall # ops/pool-spawn-reap.sh
         spawn_tick
+        # shellcheck disable=SC2034 # читает ops/pool-spawn-reap.sh (сон Mac)
         LAST_TICK="$(now)"
         ticks=$((ticks + 1))
         if [ -n "$SPAWN_TICKS" ] && [ "$ticks" -ge "$SPAWN_TICKS" ]; then return 0; fi

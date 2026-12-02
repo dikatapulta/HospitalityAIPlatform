@@ -53,6 +53,7 @@ work_for() { # kind → 0 есть что брать; 1 нечего; 2 пров
     while read -r what n rest; do
         case "$what:$1:$rest" in
         item:ultra:*" ultracode")
+            # shellcheck disable=SC2034 # ULTRA_MODEL читает сторож, ops/pool-spawn.sh
             if model_free "${rest%% *}"; then ULTRA_MODEL="${rest%% *}"; return 0; fi
             rc=3
             ;;
