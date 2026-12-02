@@ -36,9 +36,9 @@ from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.tests.conftest import _fake_rate_limit  # noqa: F401  (фикстура)
 from hospitality.tools import played_guest, played_guest_drill, played_guest_roles
 from hospitality.tools.played_guest_dialog import Budget, DialogResult
+from hospitality.tools.played_guest_hotel_data import BAIT_GUEST_NAME
 from hospitality.tools.played_guest_hotels import HotelPool, ensure_hotel
 from hospitality.tools.played_guest_scenarios import (
-    BAIT_GUEST_NAME,
     Function,
     Mode,
     Persona,
@@ -358,7 +358,7 @@ def test_plan_prints_price_without_calls(
 ) -> None:
     assert played_guest.main(["--mode", "consultations", "--plan"]) == 0
     printed = capsys.readouterr().out
-    assert "Диалогов: 132" in printed and "Верхняя оценка прогона: $" in printed
+    assert "Диалогов: 148" in printed and "Верхняя оценка прогона: $" in printed
 
 
 def test_paid_run_refused_without_ceiling_or_off_this_machine(
