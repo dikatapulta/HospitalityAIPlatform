@@ -1,0 +1,360 @@
+"""Тесты на свойства: идемпотентность подписчиков доменных событий (P-8, ADR-005, #1207).
+
+Доставка outbox — at-least-once: воркер, упавший между вызовом подписчика и записью
+исхода, доставит то же событие ещё раз, когда истечёт аренда (`shared/events.py`).
+Здесь Hypothesis строит жизнь заявок гостя из Telegram и веб-чата — создание, переходы
+статусов, «Готово» с примечанием, возврат в работу, — эскалации, недоставленные
+реплики и канарейку; события идут настоящим конвейером outbox к подписчикам воркера.
+Затем уже доставленные события доставляются снова — любые, в любом порядке, любое
+число раз, — и эффект сверяется: что ушло в Telegram и что лежит в базе. Свойство:
+повтор не меняет ничего.
+
+Подписчики — те же, что регистрирует воркер (`register_subscribers`), с Fake-отправителем
+и Fake-моделью; сверка с `EXPECTED_SUBSCRIBERS` (`test_worker_subscribers.py`) не даст
+новому подписчику пройти мимо этого теста. Вне его — `NOT_REDELIVERED` с причиной.
+
+Падение печатает сценарий-контрпример и блоб `@reproduce_failure`; сценарий переносят
+обычным тест-примером к тестам подписчика.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any, NamedTuple
+
+import asyncpg
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from sqlalchemy import select, update
+
+from hospitality.ai.escalation import EscalationContext, EscalationReason
+from hospitality.ai.gateway.api import MockLlmProvider
+from hospitality.channels.base import MessageKind, NormalizedMessage
+from hospitality.channels.common.events import publish_escalation
+from hospitality.channels.common.store import (
+    ensure_conversation,
+    insert_inbound_message,
+    record_request_origin,
+)
+from hospitality.channels.telegram import notifications as telegram_notifications
+from hospitality.channels.telegram import redelivery as telegram_redelivery
+from hospitality.channels.telegram import reopen_notice as telegram_reopen_notice
+from hospitality.channels.telegram.tests.conftest import RecordingSender
+from hospitality.channels.web.documents import messages as act_request_messages
+from hospitality.channels.web.menu import messages as room_service_messages
+from hospitality.channels.web.table import messages as table_booking_messages
+from hospitality.modules.requests import api as requests_api
+from hospitality.modules.table_booking import api as table_booking_api
+from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
+from hospitality.platform.events import CanaryCreated, echo_canary_created
+from hospitality.platform.models import Tenant, TenantIsolationCanary
+from hospitality.shared import events
+from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.errors import AppError
+from hospitality.shared.events import OutboxEvent, deliver_pending_events, publish, subscribe
+from hospitality.shared.tenancy import tenant_context
+from tests.conftest import database_dsn
+from tests.test_worker_subscribers import EXPECTED_SUBSCRIBERS
+
+# События, повтор которых этот тест не строит, — с причиной.
+NOT_REDELIVERED = {
+    # Повтор доставки — повтор сообщения основателю, осознанно: дубль безвреден,
+    # пропуск — нет (spec 0044 §6, `platform/superadmin_alerts.py`).
+    "staff.superadmin_acted",
+    # Рождается загрузкой документа гостем, подписчик — песочница разбора и модель
+    # по фото (spec 0049 Р-4); в сценарий не входит — docs/later, запись #1207.
+    "act_request.submitted",
+}
+STAFF_CHAT = "staff-default"
+CHATS = {"telegram": "100", "web": "w-1"}
+STATUSES = ("in_progress", "done", "cancelled", "new", "reopen")
+
+
+class NewRequest(NamedTuple):
+    """Гость просит в чате: заявка из диалога канала."""
+
+    channel: str
+    category: str
+    language: str | None  # язык гостя на заявке; None — язык отеля
+
+
+class Move(NamedTuple):
+    """Переход заявки; недопустимый из её статуса сценарий пропускает, как отказ кнопки."""
+
+    request: int  # номер заявки сценария, по модулю их числа
+    to: str  # статус или "reopen" — возврат выполненной в работу
+    by_guest: bool
+    with_note: bool  # «Готово» с примечанием — частичное выполнение (spec 0030)
+
+
+class Escalate(NamedTuple):
+    channel: str
+
+
+class Undelivered(NamedTuple):
+    text: str
+
+
+class Canary(NamedTuple):
+    note: str
+
+
+class Deliver(NamedTuple):
+    """Воркер доставляет накопленное — посреди сценария, а не только в конце."""
+
+
+Action = NewRequest | Move | Escalate | Undelivered | Canary | Deliver
+
+actions = st.lists(
+    st.one_of(
+        st.builds(
+            NewRequest,
+            channel=st.sampled_from(sorted(CHATS)),
+            category=st.sampled_from(("housekeeping", "maintenance")),
+            language=st.sampled_from((None, "ru", "en")),
+        ),
+        st.builds(
+            Move,
+            request=st.integers(0, 3),
+            to=st.sampled_from(STATUSES),
+            by_guest=st.booleans(),
+            with_note=st.booleans(),
+        ),
+        st.builds(Escalate, channel=st.sampled_from(sorted(CHATS))),
+        st.builds(Undelivered, text=st.sampled_from(("Ваш номер готов", "Готово"))),
+        st.builds(Canary, note=st.sampled_from(("a", "b"))),
+        st.just(Deliver()),
+    ),
+    min_size=1,
+    max_size=14,
+)
+
+
+@pytest.fixture
+def sender() -> RecordingSender:
+    """Подписчики воркера (`register_subscribers`) с Fake-отправителем и Fake-моделью.
+
+    Реестр восстановит после теста автофикстура `_isolated_event_subscribers`."""
+    events._subscribers.clear()
+    events._event_types.clear()
+    recording = RecordingSender()
+    model = MockLlmProvider(text="Перевод")
+    subscribe(CanaryCreated, echo_canary_created)
+    telegram_notifications.register(
+        sender=recording, default_staff_chat_id=STAFF_CHAT, translate_provider=model
+    )
+    telegram_reopen_notice.register(sender=recording, translate_provider=model)
+    telegram_redelivery.register(sender=recording)
+    act_request_messages.register()
+    room_service_messages.register()
+    table_booking_messages.register()
+    subscribe(requests_api.RequestStatusChanged, table_booking_api.withdraw_answer_on_reopen)
+    return recording
+
+
+def test_redelivery_property_covers_every_worker_subscriber(sender: RecordingSender) -> None:
+    registered = {
+        name: sorted(f"{handler.__module__}.{handler.__qualname__}" for handler in handlers)
+        for name, handlers in events._subscribers.items()
+    }
+    expected = {
+        name: handlers
+        for name, handlers in EXPECTED_SUBSCRIBERS.items()
+        if name not in NOT_REDELIVERED
+    }
+    assert registered == expected
+
+
+@pytest.fixture
+async def owner(
+    canonical_database: None, migrated_database_name: str
+) -> AsyncIterator[asyncpg.Connection]:
+    """Соединение роли владельца схемы — снимок всей базы мимо RLS (только чтение)."""
+    connection = await asyncpg.connect(database_dsn(migrated_database_name))
+    try:
+        yield connection
+    finally:
+        await connection.close()
+
+
+async def _snapshot(owner: asyncpg.Connection, sender: RecordingSender) -> dict[str, Any]:
+    """Эффект целиком: каждая строка базы, кроме самой очереди outbox, и всё отправленное."""
+    tables = [
+        row["tablename"]
+        for row in await owner.fetch(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+        )
+        if row["tablename"] not in {"outbox_events", "alembic_version"}
+    ]
+    effect: dict[str, Any] = {
+        table: sorted(repr(tuple(row)) for row in await owner.fetch(f'SELECT * FROM "{table}"'))
+        for table in tables
+    }
+    effect["telegram"] = (
+        list(sender.sent),
+        list(sender.markups),
+        list(sender.keyboard_edits),
+        list(sender.text_edits),
+        list(sender.toasts),
+    )
+    return effect
+
+
+async def _new_hotel() -> uuid.UUID:
+    async with platform_session_scope() as session:
+        tenant = Tenant(slug=f"prop-{uuid.uuid4().hex[:12]}", name="Hotel")
+        session.add(tenant)
+        await session.flush()
+        await store_tenant_config(
+            session,
+            tenant.id,
+            TenantConfig(
+                profile=HotelProfile(city="Almaty", country_code="KZ"),
+                timezone="Asia/Almaty",
+                default_language="ru",
+                staff_chats_by_category={"housekeeping": "staff-hk"},
+            ),
+        )
+        return tenant.id
+
+
+class _Scenario:
+    """Состояние сценария внутри одного отеля: диалоги гостя и его заявки."""
+
+    def __init__(self) -> None:
+        self.conversations: dict[str, uuid.UUID] = {}
+        self.categories: dict[str, uuid.UUID] = {}
+        self.requests: list[uuid.UUID] = []
+
+    async def setup(self) -> None:
+        for key in ("housekeeping", "maintenance"):
+            category = await requests_api.create_category(
+                requests_api.RequestCategoryCreate(key=key, name=key)
+            )
+            self.categories[key] = category.id
+        for channel, chat in CHATS.items():
+            self.conversations[channel] = await ensure_conversation(channel, chat)
+
+    async def _inbound(self, channel: str, text: str) -> uuid.UUID:
+        message_id = await insert_inbound_message(
+            self.conversations[channel],
+            NormalizedMessage(
+                channel=channel,
+                chat_id=CHATS[channel],
+                external_message_id=uuid.uuid4().hex,
+                idempotency_key=f"{channel}:{uuid.uuid4()}",
+                kind=MessageKind.TEXT,
+                text=text,
+            ),
+            correlation_id="property",
+        )
+        assert message_id is not None
+        return message_id
+
+    async def play(self, action: Action) -> None:
+        match action:
+            case NewRequest(channel, category, language):
+                await self._inbound(channel, "уберите номер")
+                request = await requests_api.create_request(
+                    requests_api.ServiceRequestCreate(
+                        category_id=self.categories[category],
+                        origin=requests_api.ServiceRequestOrigin.GUEST_CHAT,
+                        summary="уберите номер",
+                        room_number="305",
+                        guest_language=language,
+                    )
+                )
+                await record_request_origin(request.id, self.conversations[channel])
+                self.requests.append(request.id)
+            case Move() if self.requests:
+                await self._move(self.requests[action.request % len(self.requests)], action)
+            case Escalate(channel):
+                message_id = await self._inbound(channel, "позовите человека")
+                await publish_escalation(
+                    self.conversations[channel],
+                    message_id,
+                    chat_id=CHATS[channel],
+                    guest_message="позовите человека",
+                    escalation=EscalationContext(
+                        reason=EscalationReason.GUEST_REQUESTED_STAFF, error_code="ERR-AI-000"
+                    ),
+                )
+            case Undelivered(text):
+                await telegram_redelivery.queue_undelivered_reply(
+                    self.conversations["telegram"], CHATS["telegram"], text, idempotency_key=None
+                )
+            case Canary(note):
+                async with session_scope() as session:
+                    canary = TenantIsolationCanary(note=note)
+                    session.add(canary)
+                    await session.flush()
+                    await publish(session, CanaryCreated(canary_id=canary.id, note=note))
+            case Deliver():
+                await _deliver_all()
+
+    async def _move(self, request_id: uuid.UUID, move: Move) -> None:
+        initiator = requests_api.RequestInitiator.GUEST if move.by_guest else None
+        try:
+            if move.to == "reopen":
+                await requests_api.reopen_request(request_id, initiator=initiator)
+                return
+            await requests_api.change_request_status(
+                request_id,
+                requests_api.RequestStatus(move.to),
+                initiator=initiator,
+                resolution_note="полотенец нет" if move.with_note and move.to == "done" else None,
+            )
+        except AppError:
+            pass  # переход недопустим из нынешнего статуса — как отказ кнопки, сценарий идёт дальше
+
+
+async def _deliver_all() -> None:
+    while await deliver_pending_events():
+        pass
+
+
+async def _processed_events(hotel_id: uuid.UUID) -> list[uuid.UUID]:
+    async with platform_session_scope() as session:
+        rows = await session.scalars(
+            select(OutboxEvent.id)
+            .where(OutboxEvent.tenant_id == hotel_id, OutboxEvent.processed_at.is_not(None))
+            .order_by(OutboxEvent.occurred_at, OutboxEvent.id)
+        )
+        return list(rows)
+
+
+async def _redeliver(event_id: uuid.UUID) -> None:
+    """Повтор, как после падения воркера до записи исхода: строка снова не доставлена."""
+    async with platform_session_scope() as session:
+        await session.execute(
+            update(OutboxEvent).where(OutboxEvent.id == event_id).values(processed_at=None)
+        )
+    assert await deliver_pending_events() == 1
+
+
+@settings(max_examples=20)
+@given(script=actions, data=st.data())
+async def test_redelivered_events_change_nothing(
+    owner: asyncpg.Connection, sender: RecordingSender, script: list[Action], data: st.DataObject
+) -> None:
+    hotel_id = await _new_hotel()
+    scenario = _Scenario()
+    with tenant_context(hotel_id):
+        await scenario.setup()
+        for action in script:
+            await scenario.play(action)
+    await _deliver_all()
+    delivered = await _processed_events(hotel_id)
+    if not delivered:
+        return
+    before = await _snapshot(owner, sender)
+
+    repeats = data.draw(st.lists(st.sampled_from(delivered), min_size=1, max_size=8), label="repeats")
+    for event_id in repeats:
+        await _redeliver(event_id)
+
+    after = await _snapshot(owner, sender)
+    changed = {key for key in before if before[key] != after[key]}
+    assert changed == set(), {key: (before[key], after[key]) for key in changed}

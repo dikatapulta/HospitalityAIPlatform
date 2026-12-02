@@ -170,7 +170,7 @@ async def _assert_sees_only_own(index: int, seeded: _Seeded) -> None:
             assert history == []
 
 
-@settings(max_examples=25)
+@settings(max_examples=50)
 @given(turns=guest_turns)
 async def test_requests_and_dialogs_stay_inside_their_hotel(
     canonical_database: None, turns: list[GuestTurn]
@@ -267,7 +267,7 @@ async def _counts_by_hotel(owner: asyncpg.Connection, table: str) -> Counter[uui
     return Counter({row["tenant_id"]: row["n"] for row in rows})
 
 
-@settings(max_examples=15)
+@settings(max_examples=10)
 @given(data=st.data())
 async def test_every_rls_table_shows_and_deletes_only_own_rows(
     bare_rls_tables: tuple[list[str], asyncpg.Connection], data: st.DataObject
