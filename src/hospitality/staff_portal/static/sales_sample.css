@@ -1,0 +1,48 @@
+/* Образец раздела «Продажи» (#1259): раскладка блоков страницы на выдуманных данных.
+ *
+ * Подключается только этой страницей (block head в layout.html). Шапка, плашка, плитки,
+ * таблица, бейджи и кнопки — компоненты styles.css; здесь — только раскладка, цвета —
+ * токены theme.css, поэтому тёмная тема работает без своих правил.
+ */
+
+.ss { display: flex; flex-direction: column; gap: var(--gap); }
+.ss-block { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+/* Заголовок блока и «Предложить по этому блоку»: на телефоне кнопка уходит под заголовок. */
+.ss-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ss-idea { min-height: 40px; }
+
+.ss-muted { font-size: var(--fs-sm); color: var(--muted); }
+.ss-note { font-size: var(--fs-sm); color: var(--text-2); }
+.ss-table td { vertical-align: top; }
+
+.ss-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ss-item { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; }
+.ss-item p { margin: 0; }
+.ss-item-open { border-color: var(--accent-line); }
+.ss-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ss-item-title { font-weight: 600; }
+.ss-num { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-2); }
+
+/* Карточка заявки: шаги, письмо клиента и черновик ответа. */
+.ss-card { display: flex; flex-direction: column; gap: 12px; }
+.ss-card p { margin: 0; }
+.ss-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-steps li {
+  font-size: var(--fs-sm); padding: 4px 10px; border-radius: 999px;
+  background: var(--surface-2); color: var(--muted);
+}
+.ss-steps .ss-step-current { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.ss-msg { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: var(--radius); }
+.ss-msg-in { background: var(--surface-2); }
+.ss-msg-draft { background: var(--info-bg); border: 1px dashed var(--accent-line); }
+.ss-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Шире телефона: заявки и карточка — рядом, клиенты и поводы — сеткой. */
+.ss-pair { display: flex; flex-direction: column; gap: var(--gap); }
+@media (min-width: 1100px) {
+  .ss-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+@media (min-width: 700px) {
+  .ss-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+}
