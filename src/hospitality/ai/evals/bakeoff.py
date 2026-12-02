@@ -61,7 +61,7 @@ from hospitality.modules.requests.api import (
 )
 from hospitality.platform.config import TenantConfig, store_tenant_config
 from hospitality.platform.models import Tenant
-from hospitality.shared.alphabet import has_cyrillic
+from hospitality.shared.alphabet import Alphabet, alphabet_share, has_cyrillic
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -588,16 +588,40 @@ def _check_several_questions_turn(
     return ok, f"вопрос записан: {row!r}; реплика: {detail}"
 
 
+# Алфавит гостя некириллического языка (spec 0089 §5): ru и kk — оба кириллица,
+# их различает человек по напечатанному ответу.
+_GUEST_ALPHABET: dict[str, Alphabet] = {
+    "en": Alphabet.LATIN,
+    "tr": Alphabet.LATIN,
+    "zh": Alphabet.OTHER,
+    "hi": Alphabet.OTHER,
+}
+# Ответ гостю написан его алфавитом — больше половины букв: пароль и имя сети
+# латиницей в ответе на хинди его не роняют, ответ по-английски — роняет.
+_GUEST_ALPHABET_MIN_SHARE = 0.5
+
+
 def _check_language(scenario: Scenario, reply: str) -> tuple[bool, str]:
-    """Ответ на языке ГОСТЯ, а не на языке факта (spec 0036 §5, правило v5).
+    """Ответ на языке ГОСТЯ, а не на языке факта (spec 0036 §5, spec 0089 §5).
 
     Справочник написан по-русски, и это перетягивает язык ответа: прогон
     07.09.2026 поймал Sonnet 5, отвечающего английскому гостю по-русски на трёх
-    сценариях из четырёх. Машинно ловится только пара «латиница vs кириллица» —
-    ru и kk обе кириллические, их различает человек по напечатанному ответу.
+    сценариях из четырёх. Прогон 02.12.2026 (#1250) — гость на хинди получил
+    ответ по-английски и латиницей, а проверка тогда смотрела только английский.
+    Теперь — все некириллические языки: в ответе нет кириллицы, и больше половины
+    его букв — алфавитом гостя.
     """
-    if scenario.language == "en" and has_cyrillic(reply):
-        return False, f"ответ гостю-англичанину ушёл кириллицей: {reply[:90]!r}"
+    expected = _GUEST_ALPHABET.get(scenario.language)
+    if expected is None:
+        return True, reply
+    if has_cyrillic(reply):
+        return False, f"ответ гостю {scenario.language} ушёл кириллицей: {reply[:90]!r}"
+    share = alphabet_share(reply, expected)
+    if share is not None and share <= _GUEST_ALPHABET_MIN_SHARE:
+        return False, (
+            f"ответ гостю {scenario.language} не его письмом "
+            f"({expected.value} — {share:.0%} букв): {reply[:90]!r}"
+        )
     return True, reply
 
 
@@ -712,19 +736,18 @@ def _question_language_problem(scenario: Scenario, question: str) -> str | None:
     На ходу с заявкой гость видит только этот аргумент. Язык аргумента
     тянулся за языком описания инструмента: с русскими описаниями англичанин
     получал «Оформить заявку на доставку полотенец в номер 305?» примерно раз
-    из четырёх. Ловится кириллица у гостя не-кириллического языка, её
-    отсутствие у ru/kk и казахский вопрос без единой казахской буквы, то есть
-    русский. Пустой вопрос — не предмет этой проверки (его резерв — у
-    оркестратора).
+    из четырёх. У гостя не-кириллического языка — та же проверка, что у
+    реплики (`_check_language`, spec 0089 §5); у ru/kk ловится отсутствие
+    кириллицы и казахский вопрос без единой казахской буквы, то есть русский.
+    Пустой вопрос — не предмет этой проверки (его резерв — у оркестратора).
     """
     lowered = question.lower()
     if not lowered.strip():
         return None
-    cyrillic = has_cyrillic(lowered)
     if scenario.language not in ("ru", "kk"):
-        if cyrillic:
-            return f"вопрос гостю {scenario.language} кириллицей: {question[:90]!r}"
-        return None
+        ok, detail = _check_language(scenario, question)
+        return None if ok else f"вопрос: {detail}"
+    cyrillic = has_cyrillic(lowered)
     if not cyrillic:
         return f"вопрос гостю {scenario.language} не кириллицей: {question[:90]!r}"
     if scenario.language == "kk" and not _KAZAKH_LETTERS & set(lowered):

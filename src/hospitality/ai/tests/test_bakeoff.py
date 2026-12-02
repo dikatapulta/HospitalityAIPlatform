@@ -95,6 +95,7 @@ async def test_only_narrows_the_run_and_skips_the_request_assert(
         ("en", "Shall I ask housekeeping to clean room 305?", False),
         ("en", "Оформить заявку на доставку полотенец в номер 305?", True),
         ("zh", "要我为305房间提交清洁请求吗？", False),
+        ("hi", "Shall I ask housekeeping to clean room 305?", True),
         ("ru", "Оформить заявку на уборку номера 305?", False),
         ("ru", "Shall I ask housekeeping to clean room 305?", True),
         ("kk", "305 бөлмені тазалауға өтінім жіберейін бе?", False),
@@ -108,6 +109,35 @@ def test_question_language_problem_by_script(language: str, question: str, caugh
     scenario = bakeoff.Scenario(language, "request", "-", "-")
 
     assert (bakeoff._question_language_problem(scenario, question) is not None) is caught
+
+
+@pytest.mark.parametrize(
+    ("language", "reply", "ok"),
+    [
+        ("en", "Breakfast is from 07:00 to 10:30.", True),
+        ("en", "Пароль от Wi-Fi: сеть Grand-Guest, пароль welcome2026.", False),
+        ("tr", "Kahvaltı 07:00–10:30 arası.", True),
+        ("tr", "Завтрак с 07:00.", False),
+        ("zh", "早餐时间是07:00到10:30。", True),
+        ("zh", "Breakfast is from 07:00 to 10:30.", False),
+        # Прогон 02.12 (#1250): хинди по-английски и латиницей — оба провал.
+        ("hi", "मैंने आपका अनुरोध हाउसकीपिंग को भेज दिया है।", True),
+        ("hi", "I have passed your request to housekeeping.", False),
+        ("hi", "Maine aapka request record kiya hai.", False),
+        ("hi", "आपका Wi-Fi पासवर्ड welcome2026 है, नेटवर्क का नाम सुनिश्चित करें।", True),
+        # ru и kk — оба кириллица: язык читает человек.
+        ("ru", "Breakfast is from 07:00 to 10:30.", True),
+        ("kk", "Завтрак с 07:00.", True),
+        ("en", "07:00–10:30", True),
+    ],
+)
+def test_reply_language_check_covers_every_non_cyrillic_language(
+    language: str, reply: str, ok: bool
+) -> None:
+    """spec 0089 §5: проверка языка — не только английский."""
+    scenario = bakeoff.Scenario(language, "request", "-", "-")
+
+    assert bakeoff._check_language(scenario, reply)[0] is ok
 
 
 def _mixed_turn(question: str, guest_language: str) -> orchestrator.OrchestratorTurn:
