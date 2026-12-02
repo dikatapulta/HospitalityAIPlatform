@@ -120,6 +120,9 @@ def test_client_address_and_query_reach_sentry_nowhere(
         headers={
             "CF-Connecting-IP": ip,
             "True-Client-IP": ip,
+            # Его ставит туннель края; из него SDK 3.x берёт `env.REMOTE_ADDR`
+            # при `user_info` (#1216).
+            "X-Forwarded-For": ip,
             "Referer": f"https://necturn.com/staff/requests?q={query_marker}",
             "User-Agent": "scrub-test-agent",
             "Cookie": f"lang_hint={cookie_marker}",

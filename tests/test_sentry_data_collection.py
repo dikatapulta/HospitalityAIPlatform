@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 import sentry_sdk
@@ -57,12 +58,13 @@ def test_sql_parameters_reach_sentry_nowhere(sentry_transport: CapturingTranspor
     get_logger(module="tests.test_sentry_data_collection").error("sql_probe_failed")
     sentry_sdk.get_client().flush()
 
-    events = sentry_transport.events
-    assert events, "ERROR-лог обязан породить событие"
+    dumps = [json.dumps(event, default=str) for event in sentry_transport.events]
+    assert dumps, "ERROR-лог обязан породить событие"
+    events: list[dict[str, Any]] = [json.loads(dump) for dump in dumps]
     crumbs = [crumb for event in events for crumb in event.get("breadcrumbs", {}).get("values", [])]
     assert any(crumb.get("category") == "query" for crumb in crumbs), "проба: крошка SQL"
-    for event in events:
-        assert guest_text not in json.dumps(event, default=str), "параметр SQL утёк в Sentry"
+    for dump in dumps:
+        assert guest_text not in dump, "параметр SQL утёк в Sentry"
 
 
 def test_logs_themselves_are_not_sent(sentry_transport: CapturingTransport) -> None:

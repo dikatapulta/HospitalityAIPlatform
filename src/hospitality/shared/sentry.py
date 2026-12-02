@@ -236,9 +236,7 @@ def init_sentry(settings: Settings, *, transport: Transport | None = None) -> No
         # не дают событий. `level=None` — сами логи в Sentry не шлём (их место —
         # stdout, §10.1); крошки от INFO и события от ERROR — как в 2.x.
         integrations=[
-            LoggingIntegration(
-                level=None, event_level=logging.ERROR, breadcrumb_level=logging.INFO
-            )
+            LoggingIntegration(level=None, event_level=logging.ERROR, breadcrumb_level=logging.INFO)
         ],
         transport=transport,
     )
