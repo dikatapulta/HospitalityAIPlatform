@@ -1,0 +1,1 @@
+- [ ] 02.12 — окно задачи #1211 (PR #1212) — `ai/evals/request_reminder`, `kk/mixed`: напоминание казаху пообещало срок «жақын арада» («скоро») — 1 раз из 3, хотя правило `concierge_v8` сроки запрещает. Прогон — [../audits/2026-12-02-guest-evals-live-model-audit.md](../audits/2026-12-02-guest-evals-live-model-audit.md).
