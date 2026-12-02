@@ -197,6 +197,8 @@ class Loop:
     workers: str = "auto"
     # Таймаут набора по замеру; None — набор не прошёл на неиспорченном коде.
     timeouts: dict[str, float | None] = field(default_factory=dict)
+    # Секунды замера на неиспорченном коде — в results.json для итога пробы.
+    baselines: dict[str, float] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
     def _left(self) -> float:
@@ -215,6 +217,7 @@ class Loop:
                 self.notes.append(f"{title} красные без поломки — мутанты не проверены: {tail}")
             else:
                 spent = self.clock() - started
+                self.baselines[key] = round(spent, 1)
                 self.timeouts[key] = spent * TIMEOUT_FACTOR + TIMEOUT_SLACK_SECONDS
         return self.timeouts[key]
 
@@ -302,7 +305,14 @@ def run(args: argparse.Namespace, runner: Runner = run_command) -> int:
     outcomes = loop.run(interleave(per_area))
     if _check(runner, ("git", "status", "--porcelain", "--", "src")).strip():
         raise RunError("после прогона src/ не восстановлен — git checkout не сработал")
-    meta = {"base": base, "head": head, "since": args.since, "files": groups}
+    meta = {
+        "base": base,
+        "head": head,
+        "since": args.since,
+        "files": groups,
+        "baseline_seconds": loop.baselines,
+        "minutes": round((time.monotonic() - started) / 60, 1),
+    }
     write_report(args.out, meta, outcomes, loop.notes, {a.key: a.title for a in AREAS})
     return 0
 

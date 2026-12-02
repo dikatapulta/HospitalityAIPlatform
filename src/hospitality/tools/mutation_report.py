@@ -77,6 +77,13 @@ def render(
         "«Убит» — тесты покраснели; «выжил» — зелёными остались и тесты области, и полный",
         "набор; таймаут в «убит» не входит.",
     ]
+    baselines = meta.get("baseline_seconds")
+    if isinstance(baselines, Mapping) and baselines:
+        spent = ", ".join(f"{titles.get(k, k)} — {v} с" for k, v in baselines.items())
+        lines += [
+            "",
+            f"Замер наборов на неиспорченном коде: {spent}; прогон — {meta.get('minutes')} мин.",
+        ]
     survivors = [o for o in outcomes if o.verdict == "survived"]
     if survivors:
         lines += ["", "### Выжившие — весь набор тестов зелёный на испорченной строке", ""]

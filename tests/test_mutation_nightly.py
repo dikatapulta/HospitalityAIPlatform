@@ -323,7 +323,10 @@ def test_run_writes_report(tmp_path: Path) -> None:
     data = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
     assert data["counts"] == {"killed-area": 1}
     assert data["meta"]["files"] == {"exam": [_EXAMS]}
-    assert "| **итого** | 1 | 1 | 0 | 0 | 0 | 0 | 0 |" in (tmp_path / "report.md").read_text()
+    assert set(data["meta"]["baseline_seconds"]) == {"exam"}  # часы run() — настоящие
+    report = (tmp_path / "report.md").read_text()
+    assert "| **итого** | 1 | 1 | 0 | 0 | 0 | 0 | 0 |" in report
+    assert "Замер наборов на неиспорченном коде: экзамен — " in report
     assert tomllib.loads((tmp_path / "exam.toml").read_text())["cosmic-ray"]["module-path"] == [
         _EXAMS
     ]
