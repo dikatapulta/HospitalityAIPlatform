@@ -50,16 +50,19 @@ async def ideas_page(
     tenant_slug: str,
     tab: str = "new",
     show: Annotated[str | None, Query()] = None,
+    about: Annotated[str | None, Query()] = None,
 ) -> Response:
     """Вкладка «Предложить идею» (`ideas.TABS`): «Новая идея» и «Мои идеи» — любому уровню,
     «Интервью» — старшему и менеджеру, «Все идеи» — суперадмину (`?show=all` — и
-    разобранные). Раздел выключен у отеля или вкладки нет — 404. Действия — `ideas_api.py`."""
+    разобранные). `?about=` — блок образца «Продажи», с которого пришли (#1259): его
+    название — началом сообщения в «Новой идее». Раздел выключен у отеля или вкладки нет —
+    404. Действия — `ideas_api.py`."""
     del tenant_slug
     result = await pages.page_context(request, ideas.page_role(tab))
     if isinstance(result, Response):
         return result
     try:
-        template, context = await ideas.build_page(result, tab, show_all=show == "all")
+        template, context = await ideas.build_page(result, tab, show_all=show == "all", about=about)
     except ai_consent.AiConsentMissingError as missing:
         return await _closed_page(result, missing)
     return await pages.hotel_page(result, template, **context)
