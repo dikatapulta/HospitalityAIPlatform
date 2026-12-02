@@ -129,4 +129,12 @@
   });
 
   if (!card.hidden) chat.log.appendChild(card);
+
+  /* Начало сообщения из образца «Продажи» (#1259) сервер кладёт в поле: курсор — в конец
+   * текста, высота поля — по тексту. */
+  if (chat.input.value) {
+    chat.input.focus();
+    chat.input.setSelectionRange(chat.input.value.length, chat.input.value.length);
+    chat.input.dispatchEvent(new Event("input"));
+  }
 })();

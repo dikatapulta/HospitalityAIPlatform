@@ -24,6 +24,7 @@ from hospitality.staff_portal import (
     mentor,
     report,
     room_board,
+    sales_sample,
     showroom,
     stats,
     turnovers,
@@ -66,6 +67,8 @@ SECTIONS: Final[tuple[SectionEntry, ...]] = (
     # 3D-витрина (spec 0069 §2.2) и демо-ссылка на неё (#792).
     SectionEntry(CabinetSection.SHOWROOM, "/showroom", "3D-витрина", "cube"),
     SectionEntry(CabinetSection.MODEL_3D_LINK, "", "3D-модель", "cube", demo=True, external=True),
+    # Образец раздела «Продажи» на выдуманных данных (#1259): «образец» — в самом названии.
+    SectionEntry(CabinetSection.SALES_SAMPLE, "/sales", sales_sample.NAV_TITLE, "trend"),
     # Идеи сотрудников разработчику (spec 0071 §2).
     SectionEntry(CabinetSection.IDEAS, "/ideas", ideas.NAV_TITLE, "bulb"),
     # Служебные записки и подпись (spec 0077 §5).
@@ -130,6 +133,7 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         CabinetSection.SHOWROOM: showroom.section_on(config),
         CabinetSection.MODEL_3D_LINK: bool(settings.demo_3d_url)
         and not showroom.section_on(config),
+        CabinetSection.SALES_SAMPLE: settings.enable_sales_sample,
         CabinetSection.IDEAS: ideas.section_on(config),
         CabinetSection.MEMOS: memos.section_on(config),
         CabinetSection.STATS: stats.section_enabled(),

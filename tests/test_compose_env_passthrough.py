@@ -68,6 +68,7 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_ROOM_BOARD",
             "ENABLE_HANDOVER_MANUAL",
             "ENABLE_DEMO_LOST_FOUND",
+            "ENABLE_SALES_SAMPLE",
             "DEMO_MENTOR_URL",
             "DEMO_CODEX_URL",
             "DEMO_3D_URL",
