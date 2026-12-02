@@ -11,6 +11,8 @@
 #   alert-red-main          — issue #413: красный main → сообщение в канал команды.
 # Smoke с живой моделью — отдельный workflow smoke.yml: он платит за каждый
 # прогон и запускается только руками, по «да» основателя (spec 0019).
+# Тесты PR на коде базы — отдельный workflow tests-on-base.yml: необязательный check,
+# пометка ревьюеру (spec 0091); `check` его не ждёт.
 # R-9: Definition of Done = зелёный CI.
 name: CI
 

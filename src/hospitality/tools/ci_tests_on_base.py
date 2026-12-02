@@ -344,7 +344,9 @@ def announce(level: str | None, title: str, lines: Sequence[str]) -> None:
     """Отчёт — в журнал job, сводку прогона и аннотацию (её печатает `gh run view`)."""
     print(title, *lines, sep="\n")
     if level:
-        print(f"::{level} title={_escape(title, prop=True)}::{_escape(chr(10).join(lines))}")
+        # Заголовок — и первой строкой текста: `gh run view` печатает только текст.
+        body = _escape("\n".join([title, *lines]))
+        print(f"::{level} title={_escape(title, prop=True)}::{body}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as handle:

@@ -360,7 +360,7 @@ def test_announce_escapes_annotation_and_writes_summary(
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     tob.announce("error", "Да, так: 100%", ["- a", "- b"])
     out = capsys.readouterr().out
-    assert "::error title=Да%2C так%3A 100%25::- a%0A- b" in out
+    assert "::error title=Да%2C так%3A 100%25::Да, так: 100%25%0A- a%0A- b" in out
     assert summary.read_text(encoding="utf-8") == "### Да, так: 100%\n\n- a\n- b\n\n"
 
 
