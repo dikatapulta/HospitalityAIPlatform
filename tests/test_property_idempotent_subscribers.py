@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, NamedTuple
@@ -69,7 +70,7 @@ NOT_REDELIVERED = {
 }
 STAFF_CHAT = "staff-default"
 CHATS = {"telegram": "100", "web": "w-1"}
-STATUSES = ("in_progress", "done", "cancelled", "new", "reopen")
+REOPEN = "reopen"
 
 
 class NewRequest(NamedTuple):
@@ -81,10 +82,10 @@ class NewRequest(NamedTuple):
 
 
 class Move(NamedTuple):
-    """Переход заявки; недопустимый из её статуса сценарий пропускает, как отказ кнопки."""
+    """Переход заявки — один из допустимых из её нынешнего статуса."""
 
     request: int  # номер заявки сценария, по модулю их числа
-    to: str  # статус или "reopen" — возврат выполненной в работу
+    choice: int  # какой из допустимых переходов, по модулю их числа; «reopen» — возврат
     by_guest: bool
     with_note: bool  # «Готово» с примечанием — частичное выполнение (spec 0030)
 
@@ -118,7 +119,7 @@ actions = st.lists(
         st.builds(
             Move,
             request=st.integers(0, 3),
-            to=st.sampled_from(STATUSES),
+            choice=st.integers(0, 2),
             by_guest=st.booleans(),
             with_note=st.booleans(),
         ),
@@ -295,19 +296,28 @@ class _Scenario:
                 await _deliver_all()
 
     async def _move(self, request_id: uuid.UUID, move: Move) -> None:
+        status = (await requests_api.get_request(request_id)).status
+        targets: list[requests_api.RequestStatus | str] = [
+            *sorted(requests_api.STATUS_TRANSITIONS[status])
+        ]
+        if status is requests_api.RequestStatus.DONE:
+            targets.append(REOPEN)
+        if not targets:
+            return
+        target = targets[move.choice % len(targets)]
         initiator = requests_api.RequestInitiator.GUEST if move.by_guest else None
-        try:
-            if move.to == "reopen":
+        if not isinstance(target, requests_api.RequestStatus):  # REOPEN
+            # Возврат вправе отказать (сутки, предел возвратов) — как кнопка, сценарий идёт дальше.
+            with contextlib.suppress(AppError):
                 await requests_api.reopen_request(request_id, initiator=initiator)
-                return
-            await requests_api.change_request_status(
-                request_id,
-                requests_api.RequestStatus(move.to),
-                initiator=initiator,
-                resolution_note="полотенец нет" if move.with_note and move.to == "done" else None,
-            )
-        except AppError:
-            pass  # переход недопустим из нынешнего статуса — как отказ кнопки, сценарий идёт дальше
+            return
+        done = target is requests_api.RequestStatus.DONE
+        await requests_api.change_request_status(
+            request_id,
+            target,
+            initiator=initiator,
+            resolution_note="полотенец нет" if move.with_note and done else None,
+        )
 
 
 async def _deliver_all() -> None:
@@ -351,7 +361,10 @@ async def test_redelivered_events_change_nothing(
         return
     before = await _snapshot(owner, sender)
 
-    repeats = data.draw(st.lists(st.sampled_from(delivered), min_size=1, max_size=8), label="repeats")
+    # Каждое событие — ещё раз в случайном порядке, и сверх того любые — сколько угодно раз.
+    repeats = data.draw(st.permutations(delivered), label="each once") + data.draw(
+        st.lists(st.sampled_from(delivered), max_size=6), label="extra"
+    )
     for event_id in repeats:
         await _redeliver(event_id)
 
