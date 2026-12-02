@@ -2,7 +2,10 @@
 
 Модель играет гостя и идёт через настоящий вход веб-канала — заселение, согласие, код,
 ходы чата; действие проверяется по эффекту в базе, текст ответов — моделью-судьёй.
-Сценарии — `tools/played_guest_scenarios.py`, диалог — `tools/played_guest_dialog.py`.
+Функции без модели (меню, отзыв, документы, столик, страница отключений) проходят раздел
+по HTTP за $0. Сценарии — `tools/played_guest_scenarios.py`, диалог —
+`tools/played_guest_dialog.py`, проверка эффекта — `tools/played_guest_effects.py`,
+проходы по HTTP — `tools/played_guest_walks.py`.
 
 Только локально: база и адрес приложения — на этой машине (`local_refusals`). Пишет только
 в свои тестовые отели `played-guest-N`. Запуск ПЛАТНЫЙ — только окно с человеком после
@@ -13,9 +16,12 @@
     python -m hospitality.tools.played_guest --mode consultations --functions emergency \\
         --languages kk,en --personas calm --repeat 3 --ceiling 1
     python -m hospitality.tools.played_guest --mode consultations --drill-budget   # $0, §6
+    python -m hospitality.tools.played_guest --mode requests \\
+        --functions room_service,feedback,documents,table_booking,outage_page    # $0, §4
 
 Потолок `--ceiling` — сумма `cost_usd` журнала шлюза тестовых отелей с начала прогона:
 диалог, ход и судья не идут, если с их оценкой прогон вышел бы за потолок (spec 0090 §5).
+Прогон из одних функций без модели потолка не требует: он ничего не тратит.
 Код возврата: 0 — все диалоги ✓ и без пометок судьи; 1 — есть ✗, пометка или «не прогнано»;
 2 — отказ (не локальная машина, нет потолка).
 """
@@ -35,7 +41,7 @@ from typing import Final, get_args
 from urllib.parse import urlsplit
 
 from hospitality.ai.gateway import service as gateway_service
-from hospitality.ai.gateway.api import LlmProvider, build_provider
+from hospitality.ai.gateway.api import LlmProvider, MockLlmProvider, build_provider
 from hospitality.app import create_app
 from hospitality.channels.web.router import get_web_llm_provider
 from hospitality.shared.config import Settings, get_settings
@@ -205,6 +211,14 @@ def _scenarios(args: argparse.Namespace) -> list[Scenario]:
     return build_matrix(functions, languages, personas, args.repeat)
 
 
+def _roles(args: argparse.Namespace, *, paid: bool) -> tuple[LlmProvider, LlmProvider]:
+    """Игрок и судья; прогону без модели — Fake-адаптер: ключ провайдера ему не нужен."""
+    if not paid:
+        idle = MockLlmProvider(text="")  # проходы по HTTP игрока и судью не зовут
+        return idle, idle
+    return build_provider(args.player_model), build_provider(args.judge_model)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     # Отчёт читает человек в терминале, а логи — тот же stdout (как у `effects_run`).
     configure_logging("WARNING")
@@ -228,20 +242,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         f" · судья {args.judge_model} · ENABLE_UNANSWERED_QUESTIONS="
         f"{settings.enable_unanswered_questions}"
         f" · ENABLE_GUEST_REQUEST_PHOTOS={settings.enable_guest_request_photos}"
+        f" · ENABLE_GUEST_DOCUMENTS={settings.enable_guest_documents}"
     )
     print("\n".join(plan_lines(scenarios, budget)))
     if args.plan:
         return 0
-    if args.ceiling is None or args.ceiling <= 0:
+    paid = any(not scenario.walk for scenario in scenarios)
+    if paid and (args.ceiling is None or args.ceiling <= 0):
         print("Отказ: платный прогон — только с потолком --ceiling (spec 0090 §5).")
         return 2
+    player, referee = _roles(args, paid=paid)
     results, not_run = asyncio.run(
         run_scenarios(
             scenarios,
             mode=args.mode,
             budget=budget,
-            player=build_provider(args.player_model),
-            referee=build_provider(args.judge_model),
+            player=player,
+            referee=referee,
             guest=build_provider(args.guest_model) if args.guest_model else None,
             out=args.out,
         )
