@@ -131,6 +131,7 @@ part="$dump.part"
 trap 'rm -f "$plain_part" "$part"' EXIT
 
 echo "==> [$stamp] pg_dump → $dump"
+# shellcheck disable=SC2016 # $POSTGRES_* раскрывает shell контейнера db, а не этот
 compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom' > "$plain_part"
 
 # Битый или пустой архив должен обнаружиться сейчас, а не в день аварии

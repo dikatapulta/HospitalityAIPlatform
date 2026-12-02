@@ -4,7 +4,8 @@
    #mentor-send, #mentor-reset). Приветствие — текст кабинета, не модели: первым пузырём
    без класса .mentor-msg, «Начать заново» его не убирает. Черновик — #idea-draft
    (data-id) с #idea-draft-text, #idea-send, #idea-continue, #idea-draft-note; тексты —
-   #idea-texts для static/ideas.js. Пометки ИИ здесь нет и быть не должно (§6). #}
+   #idea-texts для static/ideas.js. Пометки ИИ здесь нет и быть не должно (§6). prefill —
+   начало сообщения из образца «Продажи» (#1259, `sales_sample.idea_prefill`). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Предложить идею — {{ tenant_name }}{% endblock %}
@@ -39,7 +40,7 @@
   <div class="mentor-composer">
     <form id="mentor-form" class="mentor-field">
       <textarea id="mentor-text" rows="1" maxlength="{{ max_chars }}" required aria-label="Сообщение"
-                placeholder="{{ placeholder }}"></textarea>
+                placeholder="{{ placeholder }}">{{ prefill or "" }}</textarea>
       <button type="submit" id="mentor-send" class="btn btn-primary mentor-send" aria-label="Отправить">{{ icon("arrow-up", 18) }}</button>
     </form>
   </div>

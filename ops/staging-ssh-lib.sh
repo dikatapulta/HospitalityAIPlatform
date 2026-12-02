@@ -60,6 +60,7 @@ if [ -n "$STAGING_SSH_KEY" ]; then
 fi
 
 staging_ssh() {
+    # shellcheck disable=SC2029 # команду собирает вызывающий; раскрыть её здесь и задумано
     ssh "${_STAGING_SSH_OPTS[@]}" "$STAGING_SSH_USER@$STAGING_HOST" "$@"
 }
 

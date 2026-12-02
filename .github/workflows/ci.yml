@@ -1,8 +1,9 @@
 # CI/CD-пайплайн.
 #   changes                 — #1057: PR только с документами идёт лёгким путём.
 #   lint + tests → check    — Task 0002/0004: проверки идентичны `make check` (P-12);
-#                             тесты — тремя частями параллельно, порог покрытия — в check (#1057);
-#                             в lint — и разбор JS движком Node (#1056).
+#                             тесты — тремя частями параллельно, порог покрытия — в check (#1057),
+#                             там же порог покрытия изменённых строк PR (#1056 п. 6);
+#                             в lint — и разбор JS движком Node и shellcheck (#1056).
 #   docs-tests → check      — лёгкий путь (#1057): тесты, читающие документы.
 #   dev-environment         — Task 0004: образ собирается, compose поднимается.
 #   deploy-staging          — Task 0006: катит main на staging после зелёного CI.
@@ -75,11 +76,12 @@ jobs:
       - name: Install dependencies
         run: ./ops/install-deps.sh dev
 
+      # ops/ — щит публичности ops/public_guard.py (#1056 п. 4).
       - name: Format check (ruff format)
-        run: ruff format --check src tests alembic
+        run: ruff format --check src tests alembic ops
 
       - name: Lint (ruff check)
-        run: ruff check src tests alembic
+        run: ruff check src tests alembic ops
 
       - name: Import boundaries (import-linter, R-5)
         run: lint-imports
@@ -96,6 +98,12 @@ jobs:
 
       - name: JS syntax (node --check)
         run: python -m hospitality.tools.js_check
+
+      # Скрипты деплоя, бэкапа и пула (#1056 п. 4). shellcheck — из колеса shellcheck-py
+      # в uv.lock, а не из образа раннера: версия та же, что у `make check`.
+      # Ложное срабатывание — `# shellcheck disable=SC…` строкой выше, с причиной.
+      - name: Shell scripts (shellcheck)
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
   # Тесты — тремя частями параллельно (#1057): одним job прогон шёл 11 минут из 12.
   # Часть выбирает tests/ci_select.py по CI_TEST_SHARD — каждый файл тестов ровно в одной
@@ -235,8 +243,12 @@ jobs:
           fi
           exit "$failed"
 
+      # Глубина 2: у проверочного merge-коммита PR первый родитель — main, с которым PR
+      # сольётся; от него считает изменённые строки diff-cover ниже.
       - uses: actions/checkout@v7
         if: ${{ needs.changes.outputs.light != 'true' }}
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-python@v7
         if: ${{ needs.changes.outputs.light != 'true' }}
@@ -261,6 +273,16 @@ jobs:
         run: |
           coverage combine coverage-data/coverage-*
           coverage report
+
+      # Порог по изменённым строкам PR (#1056 п. 6) — fail_under в [tool.diff_cover]
+      # pyproject.toml, тот же, что у `make check`. Общий порог выше держит весь код, а этот —
+      # новый: непокрытый PR не прячется за запасом старого. Push в main не меряется: его PR
+      # прошёл этот шаг на той же базе (очередь слияния обновляет PR до main).
+      - name: Порог покрытия изменённых строк PR (diff-cover)
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.light != 'true' }}
+        run: |
+          coverage xml -q -o coverage.xml
+          diff-cover coverage.xml -c pyproject.toml --compare-branch=HEAD^1 --show-uncovered
 
   # Известные уязвимости в зависимостях (аудит покрытия 30.07). Это класс,
   # который аудитор-LLM не находит в принципе: CVE в транзитивной зависимости не

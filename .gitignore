@@ -15,6 +15,7 @@ venv/
 .ruff_cache/
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
 
 # Секреты и локальные настройки (FOUNDATION §11: секретов в репозитории нет)

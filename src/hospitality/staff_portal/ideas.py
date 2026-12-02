@@ -32,7 +32,7 @@ from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import ai_consent, ideas_all, queue
+from hospitality.staff_portal import ai_consent, ideas_all, queue, sales_sample
 from hospitality.staff_portal.ai_consent import AiSection
 
 ConversationMode = mentor_api.ConversationMode
@@ -168,11 +168,12 @@ async def _reader(staff: StaffContext) -> str:
 
 
 async def build_page(
-    staff: StaffContext, tab: str, *, show_all: bool = False
+    staff: StaffContext, tab: str, *, show_all: bool = False, about: str | None = None
 ) -> tuple[str, dict[str, Any]]:
     """Шаблон и контекст вкладки. Раздел выключен или вкладки нет — 404.
 
-    `show_all` — фильтр «Все» вкладки «Все идеи» (без него — «Не разобранные»).
+    `show_all` — фильтр «Все» вкладки «Все идеи» (без него — «Не разобранные»). `about` —
+    блок образца «Продажи» (#1259): «Новая идея» открывается с началом сообщения о нём.
     """
     if tab not in TABS:
         raise HTTPException(status_code=404)
@@ -191,6 +192,7 @@ async def build_page(
     }
     if tab in _CHAT_MODES:
         context.update(await _chat_context(staff, _CHAT_MODES[tab]))
+        context["prefill"] = sales_sample.idea_prefill(about) if tab == "new" else None
     elif tab == "mine":
         context.update(await _mine_context(staff, config))
     else:
