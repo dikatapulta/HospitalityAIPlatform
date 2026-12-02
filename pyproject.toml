@@ -579,4 +579,8 @@ ignore_imports = [
     # Fake-адаптерами, как тесты кабинета; роутер кабинета он не подключает.
     "hospitality.tools.effects_run -> hospitality.app",
     "hospitality.tools.effects_run_paths -> hospitality.staff_portal.mentor_api",
+    # Сыгранный гость (spec 0090) — тот же приём: приложение целиком в своём процессе,
+    # гость идёт по HTTP веб-канала; кабинет он не трогает.
+    "hospitality.tools.played_guest -> hospitality.app",
+    "hospitality.tools.played_guest_drill -> hospitality.app",
 ]
