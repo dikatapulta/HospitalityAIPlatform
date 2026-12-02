@@ -427,6 +427,19 @@ def test_job_tells_missing_code_from_weak_test(repo: Repo, tmp_path: Path) -> No
     assert "test_new.py::test_triple — сборка: ImportError" in summary.read_text(encoding="utf-8")
 
 
+def test_job_runs_other_files_past_a_broken_one(repo: Repo, tmp_path: Path) -> None:
+    # Проба на PR #1269: pytest по умолчанию прерывает прогон на ошибке сборки,
+    # и изменённый тест в соседнем файле не запускался вовсе.
+    new = "from calc import triple\n\n\ndef test_triple():\n    assert triple(2) == 6\n"
+    code = _CALC_PR + "\n\ndef triple(x):\n    return 3 * x\n"
+    repo.pr({"src/calc.py": code, "tests/test_calc.py": _TESTS + _CAPS, "tests/test_new.py": new})
+    run, summary = _job(repo, tmp_path / "work")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "- tests/test_calc.py::test_clamp_caps — AssertionError" in summary.read_text(
+        encoding="utf-8"
+    )
+
+
 # --- workflow -------------------------------------------------------------------------
 
 

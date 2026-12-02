@@ -225,7 +225,10 @@ def run_pytest(files: Sequence[str], results: Path) -> int:
     paths = (str(Path(__file__).resolve().parent), env.get("PYTHONPATH", ""))
     env["PYTHONPATH"] = os.pathsep.join(path for path in paths if path)
     command = [sys.executable, "-m", "pytest", "--no-cov", "-p", "no:cacheprovider"]
-    command += ["-p", PLUGIN, f"--rootdir={Path.cwd()}", *files]
+    # Файл, упавший на сборке, не останавливает остальные: по умолчанию pytest прерывает
+    # весь прогон (проба на PR #1269: новый файл падал на импорте, изменённый не запускался).
+    command += ["--continue-on-collection-errors", "-p", PLUGIN, f"--rootdir={Path.cwd()}"]
+    command += files
     return subprocess.run(command, env=env, check=False).returncode
 
 
