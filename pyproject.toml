@@ -363,6 +363,8 @@ source_modules = [
     "hospitality.ai.escalation",
     # translation.py — перевод сути заявки/статуса через gateway (баг #71, spec 0021).
     "hospitality.ai.translation",
+    # reply_language_gate.py — рубеж языка ответа гостю, перевод через gateway (spec 0089).
+    "hospitality.ai.reply_language_gate",
     # closing_message.py — текст гостю о частичном выполнении через gateway (spec 0030).
     "hospitality.ai.closing_message",
     # urgency.py — ЧП-перехват и статические тексты срочности; LLM не зовёт вовсе,
