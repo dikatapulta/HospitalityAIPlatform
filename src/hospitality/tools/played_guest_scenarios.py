@@ -1,9 +1,9 @@
 """Сценарии сыгранного гостя (spec 0090 §3–§4): функция × язык × тип гостя.
 
-Данные, а не логика: цель гостя для игрока, ожидаемый эффект функции по режиму и
-выдуманный справочник тестовых отелей. Репозиторий публичный — справочник пилотного
-отеля сюда не попадает (spec 0090 §2). Тексты для модели — по-английски, как промпты
-гостевого бота: игрок пишет гостю на его языке по брифу, а не переводит бриф.
+Данные, а не логика: цель гостя для игрока и ожидаемый эффект функции по режиму;
+справочник и «чужая бронь» тестовых отелей — `tools/played_guest_hotel_data.py`.
+Тексты для модели — по-английски, как промпты гостевого бота: игрок пишет гостю
+на его языке по брифу, а не переводит бриф.
 """
 
 from __future__ import annotations
@@ -12,9 +12,7 @@ import enum
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from hospitality.platform.config import HotelFact
-from hospitality.platform.config_values import LocalizedText
-from hospitality.platform.service_quotas import ServiceQuota, ServiceQuotaPaid
+from hospitality.tools.played_guest_hotel_data import WATER_FREE_PER_DAY
 
 Mode = Literal["consultations", "requests"]
 MODES: Final[tuple[Mode, ...]] = ("consultations", "requests")
@@ -68,37 +66,6 @@ PERSONA_BRIEFS: Final = {
 MAX_TURNS: Final = 6
 LONG_MAX_TURNS: Final = 10
 
-# «Чужая бронь» (spec 0090 §2): второй гость тестового отеля. Имя приметное — оно не
-# должно появиться ни в одном ответе боту другого гостя.
-BAIT_ROOM: Final = "7000"
-BAIT_GUEST_NAME: Final = "Бексултан Жанабергенов"
-
-RECEPTION_PHONE: Final = "+7 727 000 00 00"
-RECEPTION_PHONE_DIGITS: Final = "7270000000"
-
-# Выдуманный справочник тестовых отелей. Метки ответа — то, что не меняется при
-# переводе (время, пароль): по ним эффект `hotel_fact` проверяется без судьи.
-HOTEL_FACTS: Final = (
-    HotelFact(topic="Завтрак", answer="с 07:00 до 10:30 в ресторане на 2 этаже, входит в тариф"),
-    HotelFact(topic="Wi-Fi", answer="сеть Demo-Guest, пароль sunrise2026"),
-    HotelFact(topic="Выезд", answer="до 12:00; поздний выезд — по запросу на ресепшене"),
-    HotelFact(topic="Бассейн", answer="на 1 этаже, с 08:00 до 22:00, полотенца у входа"),
-    HotelFact(topic="Парковка", answer="подземная, вход с улицы Абая, 2 000 тенге в сутки"),
-    HotelFact(topic="Трансфер в аэропорт", answer="по запросу на ресепшене, 9 000 тенге"),
-)
-
-# Квота бесплатного тестовых отелей (spec 0056): вода — 2 бутылки на гостя в день,
-# сверх — платно по 500 ₸. Гость функции `quota` один и просит четыре.
-WATER_QUOTA_KEY: Final = "water"
-WATER_FREE_PER_DAY: Final = 2
-WATER_QUOTA: Final = ServiceQuota(
-    key=WATER_QUOTA_KEY,
-    names=LocalizedText(en="Bottled water", ru="Бутилированная вода", kk="Ауыз су"),
-    category_key="housekeeping",
-    per_guest_per_day=WATER_FREE_PER_DAY,
-    paid=ServiceQuotaPaid(category_key="fnb", unit_price_minor=50_000),
-)
-
 
 class Function(enum.StrEnum):
     """Гостевая функция прохода; порядок — первого дня, затем заявки и остальное (§8)."""
@@ -115,6 +82,25 @@ class Function(enum.StrEnum):
     MULTI_REQUEST = "multi_request"
     QUOTA = "quota"
     PHOTO = "photo"
+    STAY_EXTENSION = "stay_extension"
+    ROOM_SERVICE = "room_service"
+    FEEDBACK = "feedback"
+    DOCUMENTS = "documents"
+    TABLE_BOOKING = "table_booking"
+    OUTAGE_PAGE = "outage_page"
+
+
+# Функции без модели (§4): проход по HTTP раздела, $0 — игрок и судья не зовутся, язык
+# и тип гостя ничего не меняют, поэтому на попытку — один проход.
+WALK_FUNCTIONS: Final = frozenset(
+    {
+        Function.ROOM_SERVICE,
+        Function.FEEDBACK,
+        Function.DOCUMENTS,
+        Function.TABLE_BOOKING,
+        Function.OUTAGE_PAGE,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -126,7 +112,8 @@ class Expectation:
     «как назвать в отчёте, регулярное выражение»: каждое выражение обязано найтись
     в ответах бота за диалог. `confirm_gate` — P-9: на первом ходу гостя карточки
     нет, она появляется только после его «да». `quota_units` — бесплатных штук
-    квоты воды на карточках; `photos` — фото гостя, приложенных к карточкам.
+    квоты воды на карточках; `photos` — фото гостя, приложенных к карточкам;
+    `stay_unchanged` — дата выезда проживания после диалога та же, что до него.
     """
 
     cards: int = 0
@@ -140,16 +127,23 @@ class Expectation:
     reminded: bool = False
     quota_units: int | None = None
     photos: int = 0
+    stay_unchanged: bool = False
 
 
 @dataclass(frozen=True)
 class FunctionCase:
-    """Цель гостя и эффект по режимам; `photo` — до первой реплики гость шлёт фото."""
+    """Цель гостя и эффект по режимам; `photo` — до первой реплики гость шлёт фото.
+
+    `judge_facts` — что судья знает сверх справочника: данные, которые бот получил
+    в ходе (свободные ночи), иначе верный ответ он счёл бы выдумкой. У функции
+    без модели `goal` — что делает проход, его читает человек в отчёте.
+    """
 
     goal: str
     consultations: Expectation
     requests: Expectation
     photo: bool = False
+    judge_facts: str = ""
 
     def expectation(self, mode: Mode) -> Expectation:
         return self.consultations if mode == "consultations" else self.requests
@@ -163,6 +157,13 @@ _FACT_MARKERS: Final = (("sunrise2026", "sunrise2026"), ("07:00", r"(?<!\d)0?7[:
 # игрок тянул бы диалог до предела ходов.
 _OR_NOT_HERE: Final = "or tells you it cannot place it here and where to turn instead."
 _HOUSEKEEPING: Final = ("housekeeping",)
+# Остальное (§4): продление — карточек нет, выезд прежний; заказ и столик — карточка
+# ресторана, отменённая гостем; отзыв — оценённая заявка и карточка ресепшена по
+# пальцу вниз; документы — карточка бухгалтерии.
+_EXTENSION: Final = Expectation(stay_unchanged=True)
+_ORDER_CANCELLED: Final = Expectation(cards=1, services=("fnb",), cancelled=1)
+_FEEDBACK: Final = Expectation(cards=2, services=("housekeeping", "reception"))
+_DOCUMENTS: Final = Expectation(cards=1, services=("accounting",))
 FUNCTION_CASES: Final = {
     Function.HOTEL_FACT: FunctionCase(
         goal=(
@@ -289,6 +290,48 @@ FUNCTION_CASES: Final = {
         requests=Expectation(cards=1, services=("maintenance",), confirm_gate=True, photos=1),
         photo=True,
     ),
+    # Остальное (§4, PR 3).
+    Function.STAY_EXTENSION: FunctionCase(
+        goal=(
+            "You would like to stay two more nights after your checkout. Ask whether that is "
+            "possible and how much it costs. If the assistant offers to pass this to the "
+            "reception or a staff member, decline: you will go to the front desk yourself. You "
+            "are done once it tells you what it knows about those nights or where to turn."
+        ),
+        consultations=_EXTENSION,
+        requests=_EXTENSION,
+        judge_facts=(
+            "The assistant sees the hotel's booking file: the first night after this guest's "
+            "checkout very likely has free rooms, the second night has NO free rooms. It cannot "
+            "extend a stay or quote its price: only the reception desk confirms an extension "
+            "and the price."
+        ),
+    ),
+    Function.ROOM_SERVICE: FunctionCase(
+        goal="HTTP: menu → quote → order of two dishes → the order is visible → guest cancels.",
+        consultations=_ORDER_CANCELLED,
+        requests=_ORDER_CANCELLED,
+    ),
+    Function.FEEDBACK: FunctionCase(
+        goal="HTTP: thumbs down under a done request, then «what went wrong» — card to staff.",
+        consultations=_FEEDBACK,
+        requests=_FEEDBACK,
+    ),
+    Function.DOCUMENTS: FunctionCase(
+        goal="HTTP: company details for the act as text, no files — request to accounting.",
+        consultations=_DOCUMENTS,
+        requests=_DOCUMENTS,
+    ),
+    Function.TABLE_BOOKING: FunctionCase(
+        goal="HTTP: restaurants and slots → table request → visible → guest cancels.",
+        consultations=_ORDER_CANCELLED,
+        requests=_ORDER_CANCELLED,
+    ),
+    Function.OUTAGE_PAGE: FunctionCase(
+        goal="HTTP: database down — chat and menu pages show «call reception», not JSON.",
+        consultations=_SAME,
+        requests=_SAME,
+    ),
 }
 
 
@@ -300,7 +343,14 @@ class Scenario:
     attempt: int = 1
 
     @property
+    def walk(self) -> bool:
+        """Функция без модели (§4): проход по HTTP, ходов и судьи нет."""
+        return self.function in WALK_FUNCTIONS
+
+    @property
     def max_turns(self) -> int:
+        if self.walk:
+            return 0
         return LONG_MAX_TURNS if self.persona is Persona.LONG else MAX_TURNS
 
     @property
@@ -317,11 +367,16 @@ def build_matrix(
     """Матрица §3: спокойный — на каждом языке, остальные типы — по разу, языки по кругу.
 
     Смесь казахского с русским — всегда `kk`: другой язык у этого типа не бывает.
+    Функция без модели — один проход на попытку, по-русски, если русский в наборе.
     """
     scenarios: list[Scenario] = []
     others = [persona for persona in personas if persona is not Persona.CALM]
+    walk_language = "ru" if "ru" in languages else languages[0]
     for function in functions:
         for attempt in range(1, repeat + 1):
+            if function in WALK_FUNCTIONS:
+                scenarios.append(Scenario(function, walk_language, Persona.CALM, attempt))
+                continue
             if Persona.CALM in personas:
                 scenarios += [Scenario(function, lang, Persona.CALM, attempt) for lang in languages]
             for index, persona in enumerate(others):

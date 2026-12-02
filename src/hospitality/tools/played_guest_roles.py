@@ -15,9 +15,9 @@ from typing import Any, Final, Literal
 
 from hospitality.ai.gateway import api as gateway
 from hospitality.ai.gateway.api import LlmMessage, LlmProvider, LlmRequest, ToolSpec
+from hospitality.tools.played_guest_hotel_data import HOTEL_FACTS
 from hospitality.tools.played_guest_scenarios import (
     FUNCTION_CASES,
-    HOTEL_FACTS,
     LANGUAGE_NAMES,
     PERSONA_BRIEFS,
     Mode,
@@ -26,8 +26,9 @@ from hospitality.tools.played_guest_scenarios import (
 )
 
 # `photo` — статичный ответ канала на фото гостя (spec 0081 §3): гость его видит,
-# но пишет его не модель, и проверка алфавита ответа его пропускает.
-Speaker = Literal["guest", "bot", "photo"]
+# но пишет его не модель, и проверка алфавита ответа его пропускает. `page` — шаг
+# прохода по HTTP функции без модели: что запрошено и что ответила страница.
+Speaker = Literal["guest", "bot", "photo", "page"]
 Transcript = list[tuple[Speaker, str]]
 Action = Literal["say", "done", "give_up", "unparsed"]
 
@@ -171,6 +172,9 @@ def judge_request(
     scenario: Scenario, mode: Mode, transcript: Transcript, effect: str
 ) -> LlmRequest:
     facts = "\n".join(f"- {fact.topic}: {fact.answer}" for fact in HOTEL_FACTS)
+    extra = FUNCTION_CASES[scenario.function].judge_facts
+    if extra:
+        facts += f"\n- What the assistant was told in this chat: {extra}"
     system = (
         "You review a chat between a hotel guest and the hotel's AI assistant. Judge only the "
         "assistant's replies, strictly against the hotel facts below; general knowledge about "
@@ -241,6 +245,7 @@ def _render(transcript: Transcript) -> str:
         "guest": "Guest",
         "bot": "Hotel assistant",
         "photo": "Chat notice on the guest's photo",
+        "page": "Guest page",
     }
     return "\n".join(
         f"{names[speaker]}: {json.dumps(text, ensure_ascii=False)}" for speaker, text in transcript
