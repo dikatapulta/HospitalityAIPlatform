@@ -16,6 +16,7 @@ CHECK_MAX_SEC="${POOL_CHECK_MAX_SEC:-2400}"
 # Прогоны workflow CI на commit'е: первая строка — голова PR, дальше по прогону на строку,
 # старые сверху: «прогон итог-прогона check». Незаконченное — pending.
 # «CI» — поле name в .github/workflows/ci.yml.
+# shellcheck disable=SC2016 # $owner и прочие — переменные GraphQL, их подставляет gh
 CHECK_QUERY='query($owner:String!,$repo:String!,$pr:Int!,$oid:GitObjectID!){repository(owner:$owner,name:$repo){
   pullRequest(number:$pr){headRefOid}
   object(oid:$oid){... on Commit{checkSuites(last:50){nodes{conclusion

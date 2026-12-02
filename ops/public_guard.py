@@ -26,6 +26,7 @@ Python 3.9+ — хук запускает системный python3. Тесты
 from __future__ import annotations
 
 import bisect
+import contextlib
 import ipaddress
 import json
 import os
@@ -34,10 +35,11 @@ import shlex
 import subprocess
 import sys
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
-from typing import Callable, Iterator, Optional
+from typing import Callable, Optional
 
 PRIVATE_REPOS = ("dikatapulta/HospitalityAIPlatform-security",)  # туда закрытое писать можно
 LIST_NAME = "ops/public-guard-list.local"
@@ -45,12 +47,16 @@ STUB_MARK = "public-guard-stub v1"
 MAX_FILE_BYTES = 20_000_000  # страница сайта с вшитыми картинками — 3 МБ, и её читать надо
 # Ложные срабатывания общих шаблонов: точная строка — и почему она не закрытое.
 ALLOWED: tuple[str, ...] = (
-    "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "1.2.3.4",  # общеизвестные адреса-примеры
+    "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "1.2.3.4",  # известные адреса-примеры
 )  # fmt: skip
-FAKE_PASSWORDS = frozenset(
-    "pass password passwd pwd secret user test example changeme xxx hospitality postgres redis".split()
+FAKE_PASSWORDS = frozenset((
+    "pass", "password", "passwd", "pwd", "secret", "user", "test", "example", "changeme", "xxx",
+    "hospitality", "postgres", "redis",
+))  # fmt: skip
+FAKE_HOST = re.compile(
+    r"^(?:localhost|127\.0\.0\.1|db|redis|postgres|host|[\w-]*fake[\w-]*"
+    r"|.*\.(?:example|invalid|test|local)(?:\.\w+)?)$"
 )
-FAKE_HOST = re.compile(r"^(?:localhost|127\.0\.0\.1|db|redis|postgres|host|[\w-]*fake[\w-]*|.*\.(?:example|invalid|test|local)(?:\.\w+)?)$")
 
 Check = Optional[Callable[["re.Match[str]", str], bool]]
 VERSION_BEFORE = re.compile(  # «версия 12.4.118.26», «Opera (у вас 7.3.41.9», «v1.2.3.4»
@@ -146,8 +152,9 @@ GIT_TEXT = re.compile(r"(?<![\w.-])git\b[^\n;&|]*\s(?:commit|tag|notes)\b")
 GIT_PUSH = re.compile(r"(?<![\w.-])git\b[^\n;&|]*\spush\b")
 PUSH_BYPASS = re.compile(r"--no-verify|hooksPath", re.IGNORECASE)
 PRIVATE_TARGET = re.compile(
-    r"(?:-R|--repo)[=\s]+[\"']?(?:https://github\.com/)?(?:%s)(?![\w-])"
-    % "|".join(re.escape(repo) for repo in PRIVATE_REPOS)
+    r"(?:-R|--repo)[=\s]+[\"']?(?:https://github\.com/)?(?:{})(?![\w-])".format(
+        "|".join(re.escape(repo) for repo in PRIVATE_REPOS)
+    )
 )
 # Файл с текстом для GitHub назван переменной: --body-file $F, -F "$F", поле=@$F.
 BODY_FROM_VARIABLE = re.compile(
@@ -181,7 +188,7 @@ class Rules:
     notes: list[str] = field(default_factory=list)
 
 
-def git(args: list[str], cwd: Optional[str] = None) -> Optional[str]:
+def git(args: list[str], cwd: str | None = None) -> str | None:
     try:
         done = subprocess.run(
             ["git", "-c", "core.quotePath=false", *args],
@@ -195,13 +202,13 @@ def git(args: list[str], cwd: Optional[str] = None) -> Optional[str]:
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
 
 
-def common_dir(cwd: Optional[str]) -> Optional[str]:
+def common_dir(cwd: str | None) -> str | None:
     out = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
     return out.strip() if out else None
 
 
-@lru_cache(maxsize=None)
-def main_dir() -> Optional[Path]:
+@cache
+def main_dir() -> Path | None:
     """Основная папка проекта: над общим .git репозитория, в котором лежит сам скрипт."""
     common = common_dir(str(Path(__file__).resolve().parent))
     return Path(common).parent if common and common.endswith("/.git") else None
@@ -233,18 +240,27 @@ def load_rules() -> Rules:
             if not raw.strip() or raw.lstrip().startswith("#"):
                 continue
             label, sep, sample = raw.partition("|")
-            label, sample = (label.strip() or "закрытое", sample.strip()) if sep else ("закрытое", raw.strip())
+            label, sample = (
+                (label.strip() or "закрытое", sample.strip()) if sep else ("закрытое", raw.strip())
+            )
             try:
                 rules.private.append((label, _private_pattern(sample)))
             except (re.error, ValueError):
-                rules.notes.append(f"закрытый список, строка {number}: образец не разобран — пропущена")
+                rules.notes.append(
+                    f"закрытый список, строка {number}: образец не разобран — пропущена"
+                )
     env_file = os.environ.get("PUBLIC_GUARD_ENV") or (str(main / ".env") if main else "")
     if env_file and Path(env_file).is_file():
         example = Path(__file__).resolve().parent.parent / ".env.example"
         public = set(_env_values(example).values()) if example.is_file() else set()
         for name, value in _env_values(Path(env_file)).items():
             is_path = value[:1] in ("~", "/", ".")  # путь к файлу ключа — не сам ключ
-            if len(value) >= 16 and not is_path and value not in public and SECRET_KEY_NAME.search(name):
+            if (
+                len(value) >= 16
+                and not is_path
+                and value not in public
+                and SECRET_KEY_NAME.search(name)
+            ):
                 rules.secrets.append((f"секрет из .env ({name})", value))
     return rules
 
@@ -309,7 +325,8 @@ def added_blocks(patch: str) -> Iterator[tuple[str, str, int, str]]:
     """Из вывода `git log -p --cc --format=%x1e%H`: (коммит, файл, первая строка, текст) для
     каждой пачки подряд добавленных строк. У слияния добавленное — «+» во всех колонках."""
     commit, path, columns, line_no = "", "", 1, 0
-    start, block = 0, []
+    start = 0
+    block: list[str] = []
     for raw in [*patch.split("\n"), "\x1e"]:
         in_hunk = bool(path) and line_no > 0  # заголовки файла бывают только до первого @@
         added = in_hunk and raw[:columns] == "+" * columns
@@ -369,7 +386,10 @@ def cmd_pre_push() -> int:
         print(f"щит публичности: {note}", file=sys.stderr)
     if not found:
         return 0
-    print(f"Щит публичности: push остановлен — в уходящих коммитах закрытое ({len(found)}):", file=sys.stderr)
+    print(
+        f"Щит публичности: push остановлен — в уходящих коммитах закрытое ({len(found)}):",
+        file=sys.stderr,
+    )
     print("\n".join(item.line() for item in found[:20]), file=sys.stderr)
     print(
         ADVICE + " Из коммитов убирается правкой и `git commit --amend`; коммитов несколько — "
@@ -390,10 +410,10 @@ for guard in "$top/ops/public_guard.py" "{main}/ops/public_guard.py"; do
 done
 echo "щит публичности: ops/public_guard.py не найден — push не проверен" >&2
 exit 0
-"""
+"""  # noqa: E501 — текст заглушки: правка в нём переписывает pre-push у всех копий
 
 
-def install_stub(cwd: Optional[str]) -> str:
+def install_stub(cwd: str | None) -> str:
     """Ставит заглушку в хуки репозитория самого скрипта; чужой pre-push не трогает."""
     main, common = main_dir(), common_dir(cwd)
     if main is None or common != str(main / ".git"):
@@ -417,7 +437,11 @@ def install_stub(cwd: Optional[str]) -> str:
 
 
 def deny(reason: str) -> int:
-    output = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
+    output = {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }
     print(json.dumps({"hookSpecificOutput": output}, ensure_ascii=False))
     return 0
 
@@ -452,10 +476,8 @@ def cmd_hook() -> int:
         return 0
     command = str(data.get("tool_input", {}).get("command", ""))
     cwd = str(data.get("cwd") or os.getcwd())
-    try:
+    with contextlib.suppress(OSError):  # без заглушки текст команды всё равно проверяется
         install_stub(cwd)
-    except OSError:
-        pass  # не поставилась заглушка — текст команды всё равно проверяется
     gh_calls, git_text = len(GH_CALL.findall(command)), bool(GIT_TEXT.search(command))
     if GIT_PUSH.search(command) and PUSH_BYPASS.search(command):
         return deny(
@@ -473,9 +495,13 @@ def cmd_hook() -> int:
         )
     rules = load_rules()
     found = scan_text(command, "текст команды", rules)
-    files = named_files(command, cwd) if gh_calls else (
-        Path(os.path.expanduser(m)) if os.path.isabs(os.path.expanduser(m)) else Path(cwd) / m
-        for m in MESSAGE_FILE.findall(command)
+    files = (
+        named_files(command, cwd)
+        if gh_calls
+        else (
+            Path(os.path.expanduser(m)) if os.path.isabs(os.path.expanduser(m)) else Path(cwd) / m
+            for m in MESSAGE_FILE.findall(command)
+        )
     )
     for path in files:
         found += scan_file(path, rules)
@@ -502,7 +528,11 @@ def cmd_scan(args: list[str]) -> int:
     else:
         found = []
         for name in args or ["-"]:
-            found += scan_text(sys.stdin.read(), "stdin", rules) if name == "-" else scan_file(Path(name), rules)
+            found += (
+                scan_text(sys.stdin.read(), "stdin", rules)
+                if name == "-"
+                else scan_file(Path(name), rules)
+            )
     for note in rules.notes:
         print(f"щит публичности: {note}", file=sys.stderr)
     print("\n".join(item.line() for item in found) if found else "щит публичности: чисто")
@@ -522,7 +552,9 @@ def main(argv: list[str]) -> int:
         if mode == "scan":
             return cmd_scan(argv[2:])
     except Exception as error:  # noqa: BLE001 — ошибка щита работу не останавливает
-        print(f"щит публичности: ошибка самого щита, проверка пропущена — {error!r}", file=sys.stderr)
+        print(
+            f"щит публичности: ошибка самого щита, проверка пропущена — {error!r}", file=sys.stderr
+        )
         return 0
     print(__doc__, file=sys.stderr)
     return 0
