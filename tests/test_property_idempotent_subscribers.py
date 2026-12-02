@@ -32,6 +32,7 @@ from sqlalchemy import select, update
 
 from hospitality.ai.escalation import EscalationContext, EscalationReason
 from hospitality.ai.gateway.api import MockLlmProvider
+from hospitality.ai.tools.escalate_to_staff import ERR_AI_STAFF_REQUESTED
 from hospitality.channels.base import MessageKind, NormalizedMessage
 from hospitality.channels.common.events import publish_escalation
 from hospitality.channels.common.store import (
@@ -65,7 +66,8 @@ NOT_REDELIVERED = {
     # пропуск — нет (spec 0044 §6, `platform/superadmin_alerts.py`).
     "staff.superadmin_acted",
     # Рождается загрузкой документа гостем, подписчик — песочница разбора и модель
-    # по фото (spec 0049 Р-4); в сценарий не входит — docs/later, запись #1207.
+    # по фото (spec 0049 Р-4); в сценарий не входит, как и заказ и бронь —
+    # docs/later/2026-12-02-pr1247-p8-property-orders.md.
     "act_request.submitted",
 }
 STAFF_CHAT = "staff-default"
@@ -279,7 +281,8 @@ class _Scenario:
                     chat_id=CHATS[channel],
                     guest_message="позовите человека",
                     escalation=EscalationContext(
-                        reason=EscalationReason.GUEST_REQUESTED_STAFF, error_code="ERR-AI-000"
+                        reason=EscalationReason.GUEST_REQUESTED_STAFF,
+                        error_code=ERR_AI_STAFF_REQUESTED,
                     ),
                 )
             case Undelivered(text):
@@ -325,14 +328,18 @@ async def _deliver_all() -> None:
         pass
 
 
-async def _processed_events(hotel_id: uuid.UUID) -> list[uuid.UUID]:
+async def _delivered_events(hotel_id: uuid.UUID) -> list[uuid.UUID]:
+    """События отеля после доставки; упавший подписчик — падение здесь, с его ошибкой."""
     async with platform_session_scope() as session:
-        rows = await session.scalars(
-            select(OutboxEvent.id)
-            .where(OutboxEvent.tenant_id == hotel_id, OutboxEvent.processed_at.is_not(None))
-            .order_by(OutboxEvent.occurred_at, OutboxEvent.id)
-        )
-        return list(rows)
+        rows = (
+            await session.execute(
+                select(OutboxEvent.id, OutboxEvent.event_name, OutboxEvent.last_error)
+                .where(OutboxEvent.tenant_id == hotel_id)
+                .order_by(OutboxEvent.occurred_at, OutboxEvent.id)
+            )
+        ).all()
+    assert all(error is None for _id, _name, error in rows), rows
+    return [event_id for event_id, _name, _error in rows]
 
 
 async def _redeliver(event_id: uuid.UUID) -> None:
@@ -356,7 +363,7 @@ async def test_redelivered_events_change_nothing(
         for action in script:
             await scenario.play(action)
     await _deliver_all()
-    delivered = await _processed_events(hotel_id)
+    delivered = await _delivered_events(hotel_id)
     if not delivered:
         return
     before = await _snapshot(owner, sender)

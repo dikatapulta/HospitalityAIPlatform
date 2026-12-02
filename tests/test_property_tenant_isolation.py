@@ -21,6 +21,7 @@ from __future__ import annotations
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import AsyncIterator
+from datetime import date
 from typing import NamedTuple
 
 import asyncpg
@@ -97,7 +98,9 @@ class _Seeded:
         self.requests: defaultdict[int, set[uuid.UUID]] = defaultdict(set)
 
 
-async def _play(turn: GuestTurn, hotel_id: uuid.UUID, category_id: uuid.UUID | None, seeded: _Seeded) -> None:
+async def _play(
+    turn: GuestTurn, hotel_id: uuid.UUID, category_id: uuid.UUID | None, seeded: _Seeded
+) -> None:
     """Реплика гостя путём канала: диалог, входящее, заявка и её привязка к диалогу."""
     with tenant_context(hotel_id):
         conversation_id = await ensure_conversation(turn.channel, turn.chat)
@@ -147,7 +150,7 @@ async def _assert_sees_only_own(index: int, seeded: _Seeded) -> None:
     assert {item.id for item in page.items} == own
     assert page.total == len(own)
     # Дневной номер `#N` — счёт своего отеля: чужие заявки мест в нём не занимают.
-    numbers_by_day: defaultdict[object, list[int]] = defaultdict(list)
+    numbers_by_day: defaultdict[date | None, list[int]] = defaultdict(list)
     for item in page.items:
         assert item.daily_number is not None
         numbers_by_day[item.service_day].append(item.daily_number)
@@ -301,7 +304,9 @@ async def test_every_rls_table_shows_and_deletes_only_own_rows(
                     )
                     assert seen == Counter({hotel_id: planted[table][hotel_id]}), table
 
-    deleting = hotels[data.draw(st.sampled_from(range(HOTELS_IN_CATALOG_EXAMPLE)), label="deleting")]
+    deleting = hotels[
+        data.draw(st.sampled_from(range(HOTELS_IN_CATALOG_EXAMPLE)), label="deleting")
+    ]
     with tenant_context(deleting):
         async with session_scope() as session:
             for table in tables:
