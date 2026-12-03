@@ -2,8 +2,9 @@
 `modules/feedback/tests/conftest.py`: общие DB-фикстуры реимпортируются из
 `tests/conftest.py`.
 
-Отель: автор, два подписанта, адресат-менеджер, старший, менеджер-неучастник и
-посторонний — у каждого свой вход (кабинет с «Запомнить меня»), как у страницы.
+Отель: автор, получатели по этапам (#1278) — `signer_a` этап 1, `signer_b` этап 2,
+менеджер `boss` этап 3, — старший, менеджер-неучастник и посторонний без этапа — у
+каждого свой вход (кабинет с «Запомнить меня»), как у страницы.
 Подтверждают паролем кабинета; ключ устройства — `SoftAuthenticator` из тестов PR 2.
 
 F811 отключён на файл: фикстура-параметр обязана называться как реимпортированная
@@ -24,6 +25,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import StaffRole, Tenant
 from hospitality.platform.staff_auth import StaffContext
+from hospitality.platform.staff_memo_stages import set_member_memo_stage
 from hospitality.platform.staff_passkey_binding import begin_binding, finish_binding
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
@@ -50,9 +52,9 @@ class Hotel:
     tenant_id: uuid.UUID
     slug: str
     author: StaffContext
-    signer_a: StaffContext
-    signer_b: StaffContext
-    boss: StaffContext  # адресат, manager
+    signer_a: StaffContext  # этап 1
+    signer_b: StaffContext  # этап 2
+    boss: StaffContext  # manager, этап 3 — последний
     senior: StaffContext
     other_manager: StaffContext
     outsider: StaffContext
@@ -111,10 +113,25 @@ async def make_hotel(slug: str) -> Hotel:
         outsider=await member(),
         author_device=device,
     )
+    for stage, staff in enumerate((hotel.signer_a, hotel.signer_b, hotel.boss), start=1):
+        await stage_of(hotel, staff, stage)
     with tenant_context(tenant_id):
         for staff in (hotel.author, hotel.signer_a, hotel.signer_b, hotel.boss):
             await memos_api.set_signature_sample(staff, STROKES)
     return hotel
+
+
+async def stage_of(
+    hotel: Hotel, staff: StaffContext, stage: int | None, *, required: bool = False
+) -> None:
+    """Этап подписи сотрудника, как его ставит менеджер в «Сотрудниках» (§3.0)."""
+    await set_member_memo_stage(
+        staff.user_id,
+        hotel.tenant_id,
+        stage,
+        required=required,
+        actor_user_id=staff.user_id,  # кто ставил — только в лог
+    )
 
 
 @pytest.fixture
@@ -129,13 +146,13 @@ async def hotel(
 def draft(
     hotel: Hotel, *, signers: tuple[StaffContext, ...] | None = None
 ) -> memos_api.MemoDraftInput:
-    chosen = (hotel.signer_a, hotel.signer_b) if signers is None else signers
+    """Черновик; получатели по умолчанию — все три этапа."""
+    chosen = (hotel.signer_a, hotel.signer_b, hotel.boss) if signers is None else signers
     return memos_api.MemoDraftInput(
         template_key="purchase",
         title=TITLE,
         body=BODY,
-        addressee_id=hotel.boss.user_id,
-        signer_ids=tuple(staff.user_id for staff in chosen),
+        recipient_ids=tuple(staff.user_id for staff in chosen),
     )
 
 
@@ -168,4 +185,15 @@ async def sent_memo(hotel: Hotel, *, signers: tuple[StaffContext, ...] | None = 
     with tenant_context(hotel.tenant_id):
         memo_id = await memos_api.create_draft(hotel.author, draft(hotel, signers=signers))
     await act(hotel, hotel.author, memo_id, memos_api.SendIntent(), device=hotel.author_device)
+    return memo_id
+
+
+async def approved_memo(
+    hotel: Hotel, *, signers: tuple[StaffContext, ...] | None = None
+) -> uuid.UUID:
+    """Записка, подписанная всеми этапами по очереди — `approved`."""
+    chosen = (hotel.signer_a, hotel.signer_b, hotel.boss) if signers is None else signers
+    memo_id = await sent_memo(hotel, signers=chosen)
+    for staff in chosen:
+        await act(hotel, staff, memo_id, memos_api.SignIntent())
     return memo_id

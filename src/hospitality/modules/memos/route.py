@@ -1,0 +1,112 @@
+"""Маршрут записки по этапам подписи (spec 0077 §3, #1278).
+
+Правило одно и живёт здесь (не конструктор, NG-8): записка идёт к получателям по
+возрастанию номера этапа, проставленного в «Сотрудниках» (`platform/staff_memo_stages`).
+Обязательные встают в маршрут сами — только с этапом выше этапа автора (автор без
+этапа — все): руководитель не отправляет записку на проверку своему заместителю.
+
+Маршрут собирается из нынешних этапов дважды: сохранением черновика (что видит автор)
+и отправкой (что он подтверждает и что дальше не меняется — этап ложится в строку
+листа). Идёт записка по строкам листа, а не по «Сотрудникам»: правка этапов после
+отправки её не трогает.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from hospitality.modules.memos.access import active_members, invalid_input
+from hospitality.modules.memos.models import MemoSignature, SignatureResponse, SignatureRole
+from hospitality.modules.memos.schemas import MAX_RECIPIENTS
+
+if TYPE_CHECKING:
+    from hospitality.platform.staff_auth import StaffContext
+
+
+@dataclass(frozen=True, order=True)
+class Stop:
+    """Получатель и его этап; порядок — этап, затем id: так же их кладёт хэш содержимого."""
+
+    stage: int
+    user_id: uuid.UUID
+
+
+async def plan_route(staff: StaffContext, selected: Collection[uuid.UUID]) -> list[Stop]:
+    """Выбранные автором и обязательные — по нынешним этапам. Выбранный ушёл из отеля, это
+    сам автор или у него нет этапа — ERR-PLATFORM-002: черновик проверить заново."""
+    active = await active_members(staff.tenant_id)
+    own = active.get(staff.user_id)
+    own_stage = own.memo_stage if own is not None else None
+    stops: dict[uuid.UUID, int] = {}
+    for user_id in selected:
+        member = active.get(user_id)
+        if member is None or user_id == staff.user_id:
+            raise invalid_input("recipient_ids", "not_a_member")
+        if member.memo_stage is None:
+            raise invalid_input("recipient_ids", "no_stage")
+        stops[user_id] = member.memo_stage
+    for user_id, member in active.items():
+        if (
+            member.memo_stage_required
+            and member.memo_stage is not None
+            and user_id != staff.user_id
+            and (own_stage is None or member.memo_stage > own_stage)
+        ):
+            stops.setdefault(user_id, member.memo_stage)
+    if len(stops) > MAX_RECIPIENTS:
+        raise invalid_input("recipient_ids", "too_many")
+    return sorted(Stop(stage=stage, user_id=user_id) for user_id, stage in stops.items())
+
+
+def route_of(rows: Iterable[MemoSignature]) -> list[Stop]:
+    """Маршрут из строк листа: получатели с этапом (у черновика — этап на день сохранения)."""
+    return sorted(
+        Stop(stage=row.stage, user_id=row.user_id)
+        for row in rows
+        if row.role is SignatureRole.SIGNER and row.stage is not None
+    )
+
+
+def waiting_rows(rows: Iterable[MemoSignature], stage: int | None) -> list[MemoSignature]:
+    """Не ответившие получатели этапа `stage` — те, чья сейчас очередь."""
+    return [
+        row
+        for row in rows
+        if row.role is SignatureRole.SIGNER and row.stage == stage and row.response is None
+    ]
+
+
+def next_stage(rows: Iterable[MemoSignature], after: int) -> int | None:
+    """Ближайший этап маршрута после `after`; None — `after` был последним."""
+    later = [
+        row.stage
+        for row in rows
+        if row.role is SignatureRole.SIGNER and row.stage is not None and row.stage > after
+    ]
+    return min(later, default=None)
+
+
+def stage_done(rows: Iterable[MemoSignature], stage: int) -> bool:
+    """Подписали все получатели этапа (§3.3)."""
+    return all(
+        row.response is SignatureResponse.SIGNED
+        for row in rows
+        if row.role is SignatureRole.SIGNER and row.stage == stage
+    )
+
+
+def signer_rows(tenant_id: uuid.UUID, memo_id: uuid.UUID, route: list[Stop]) -> list[MemoSignature]:
+    """Строки листа маршрута без ответа: черновик и отправка пишут их одинаково."""
+    return [
+        MemoSignature(
+            tenant_id=tenant_id,
+            memo_id=memo_id,
+            user_id=stop.user_id,
+            role=SignatureRole.SIGNER,
+            stage=stop.stage,
+        )
+        for stop in route
+    ]

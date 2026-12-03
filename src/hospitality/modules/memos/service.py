@@ -4,8 +4,9 @@
 Каждая функция — одна транзакция внутри `tenant_context` (его ставит кабинет):
 чужой отель отсекает RLS (P-4). Флаг раздела `memos_enabled` проверяет кабинет
 (PR 4), как у «Наставника»: данные модуля от флага не зависят — ретеншн идёт и
-у отеля, выключившего раздел. Действия под именем — отправка, подпись, решение —
-в `signing.py`; объяснительные и требования — `explanations.py` и `demands.py`.
+у отеля, выключившего раздел. Действия под именем — отправка, подпись, «на
+переделку», отказ — в `signing.py`; вопрос и ответ — `questions.py`; маршрут по
+этапам — `route.py`; объяснительные и требования — `explanations.py` и `demands.py`.
 В логах — id, вид, статус; без текстов, заголовков и имён (§8).
 """
 
@@ -19,12 +20,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
-    check_participants,
+    active_members,
     invalid_input,
     load_visible,
     not_found,
+    recipient_ids,
     require_author,
-    signer_ids,
 )
 from hospitality.modules.memos.codec import memo_body, memo_title, seal_memo
 from hospitality.modules.memos.models import (
@@ -35,6 +36,7 @@ from hospitality.modules.memos.models import (
     MemoStatus,
     SignatureRole,
 )
+from hospitality.modules.memos.route import plan_route, signer_rows
 from hospitality.modules.memos.schemas import MemoDraftInput
 from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
@@ -79,23 +81,21 @@ def _check_template(config: TenantConfig, template_key: str | None) -> None:
         raise invalid_input("template_key", "unknown_template")
 
 
-def _replace_signers(
-    session: AsyncSession, memo: Memo, signers: tuple[uuid.UUID, ...]
-) -> list[MemoSignature]:
-    rows = [
-        MemoSignature(
-            tenant_id=memo.tenant_id, memo_id=memo.id, user_id=user_id, role=SignatureRole.SIGNER
+async def replace_recipients(session: AsyncSession, memo: Memo, route: list[MemoSignature]) -> None:
+    """Строки получателей записки заменяются целиком: черновик и отправка (§3.1–3.2)."""
+    await session.execute(
+        delete(MemoSignature).where(
+            MemoSignature.memo_id == memo.id, MemoSignature.role == SignatureRole.SIGNER
         )
-        for user_id in signers
-    ]
-    session.add_all(rows)
-    return rows
+    )
+    session.add_all(route)
 
 
 async def create_draft(staff: StaffContext, draft: MemoDraftInput) -> uuid.UUID:
-    """Новый черновик записки; автор — сотрудник сессии. Объяснительная — `explanations`."""
+    """Новый черновик записки; автор — сотрудник сессии. Объяснительная — `explanations`.
+    Получатели — выбранные и обязательные по нынешним этапам (`route.plan_route`)."""
     _check_template(await hotel_config(staff.tenant_id), draft.template_key)
-    await check_participants(staff, draft.addressee_id, draft.signer_ids)
+    route = await plan_route(staff, draft.recipient_ids)
     async with session_scope() as session:
         memo = Memo(
             id=uuid.uuid4(),
@@ -103,72 +103,65 @@ async def create_draft(staff: StaffContext, draft: MemoDraftInput) -> uuid.UUID:
             kind=MemoKind.MEMO,
             template_key=draft.template_key,
             author_id=staff.user_id,
-            addressee_id=draft.addressee_id,
             status=MemoStatus.DRAFT,
         )
         memo.title_ciphertext = seal_memo(memo, "title_ciphertext", draft.title)
         memo.body_ciphertext = seal_memo(memo, "body_ciphertext", draft.body)
         session.add(memo)
         await session.flush()
-        _replace_signers(session, memo, draft.signer_ids)
-    logger.info("memo_draft_created", memo_id=str(memo.id), signers=len(draft.signer_ids))
+        session.add_all(signer_rows(memo.tenant_id, memo.id, route))
+    logger.info("memo_draft_created", memo_id=str(memo.id), recipients=len(route))
     return memo.id
 
 
 async def update_draft(staff: StaffContext, memo_id: uuid.UUID, draft: MemoDraftInput) -> None:
-    """Правка черновика автором: текст, адресат, подписанты. После отправки — ERR-MEMO-002."""
+    """Правка черновика автором: текст и получатели. После отправки — ERR-MEMO-002."""
     _check_template(await hotel_config(staff.tenant_id), draft.template_key)
-    await check_participants(staff, draft.addressee_id, draft.signer_ids)
+    route = await plan_route(staff, draft.recipient_ids)
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
         require_author(memo, staff, MemoStatus.DRAFT)
         if memo.kind is not MemoKind.MEMO:  # объяснительная — `update_explanation`
             raise not_found()
         memo.template_key = draft.template_key
-        memo.addressee_id = draft.addressee_id
         memo.title_ciphertext = seal_memo(memo, "title_ciphertext", draft.title)
         memo.body_ciphertext = seal_memo(memo, "body_ciphertext", draft.body)
         memo.updated_at = utc_now()
-        await session.execute(delete(MemoSignature).where(MemoSignature.memo_id == memo.id))
-        _replace_signers(session, memo, draft.signer_ids)
-    logger.info("memo_draft_updated", memo_id=str(memo_id), signers=len(draft.signer_ids))
+        await replace_recipients(session, memo, signer_rows(memo.tenant_id, memo.id, route))
+    logger.info("memo_draft_updated", memo_id=str(memo_id), recipients=len(route))
 
 
 async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
-    """«Отозвать» — автор, пока запись не у адресата (§3.7); номер остаётся занятым."""
+    """«Отозвать» — автор, пока записка не закрыта (§3.7); номер остаётся занятым."""
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
-        require_author(memo, staff, MemoStatus.DRAFT, MemoStatus.SIGNING)
+        require_author(memo, staff, MemoStatus.DRAFT, MemoStatus.SIGNING, MemoStatus.QUESTION)
         memo.status = MemoStatus.WITHDRAWN
         memo.withdrawn_at = memo.updated_at = utc_now()
     logger.info("memo_withdrawn", memo_id=str(memo_id))
 
 
-async def submit_to_addressee(staff: StaffContext, memo_id: uuid.UUID) -> None:
-    """«Отправить руководителю» из `signing` (§3.4): лист подписей фиксируется — кто
-    не ответил, остаётся строкой «не ответил к моменту отправки»."""
-    async with session_scope() as session:
-        memo, _ = await load_visible(session, staff, memo_id, lock=True)
-        require_author(memo, staff, MemoStatus.SIGNING)
-        memo.status = MemoStatus.SUBMITTED
-        memo.submitted_at = memo.updated_at = utc_now()
-    logger.info("memo_submitted", memo_id=str(memo_id))
-
-
 async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
-    """«Создать новую на основе этой» после «На доработку» (§3.6): новый черновик с тем же
-    текстом, адресатом и подписантами и ссылкой «взамен»; подписи собираются заново.
-    Участников проверит отправка: за время доработки кто-то мог уйти из отеля."""
+    """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
+    текстом, получателями и ссылкой «взамен»; маршрут проходится с начала. Ушедших из
+    отеля и потерявших этап черновик не берёт — автор увидит список заново."""
     async with session_scope() as session:
         source, rows = await load_visible(session, staff, memo_id)
         require_author(source, staff, MemoStatus.RETURNED)
+    active = await active_members(staff.tenant_id)
+    still_here = [
+        user_id
+        for user_id in recipient_ids(rows)
+        if user_id in active and active[user_id].memo_stage is not None
+    ]
+    route = await plan_route(staff, still_here)
+    async with session_scope() as session:
         memo = Memo(
             id=uuid.uuid4(),
             tenant_id=source.tenant_id,
             kind=source.kind,
             template_key=source.template_key,
             author_id=staff.user_id,
-            addressee_id=source.addressee_id,
             status=MemoStatus.DRAFT,
             based_on_id=source.id,
         )
@@ -176,6 +169,6 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
         memo.body_ciphertext = seal_memo(memo, "body_ciphertext", memo_body(source))
         session.add(memo)
         await session.flush()
-        _replace_signers(session, memo, tuple(signer_ids(rows)))
+        session.add_all(signer_rows(memo.tenant_id, memo.id, route))
     logger.info("memo_draft_created", memo_id=str(memo.id), based_on_id=str(memo_id))
     return memo.id

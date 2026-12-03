@@ -1,7 +1,9 @@
 {# Черновик записки (spec 0077 §3.1, §9; #936, PR 4б-2): новый или правка своего. Контекст —
    memos_card.draft_context. Контракт селекторов static/memos.js: [data-memo-draft] (data-api,
-   data-draft-id, data-max-signers, data-template-confirm, data-msg-*), [data-template]
-   (option data-body), [data-signer], [data-draft-save], [data-draft-send], [data-draft-status].
+   data-draft-id, data-max-recipients, data-template-confirm, data-msg-*), [data-template]
+   (option data-body), [data-recipient] (у обязательного — disabled и checked),
+   [data-recipients-summary] (data-pick, data-picked с {count}), [data-draft-save],
+   [data-draft-send], [data-draft-status]. Получатели — выпадающий список по этапам (#1278).
    «Отправить…» сохраняет черновик и открывает окно подтверждения (_memo_confirm.html).
    «Оформить» (PR 6) — при format_on (модель `memos` задана, у автора отметка согласия на
    Anthropic): контракт static/memo_format.js — [data-memo-format] (data-api, data-label-busy,
@@ -16,7 +18,7 @@
 {% block content %}
 {% include "_memo_tabs.html" %}
 <form class="card memo-block form memo-draft" data-memo-draft data-api="{{ memos_api }}"
-      data-draft-id="{{ draft.id or '' }}" data-max-signers="{{ max_signers }}"
+      data-draft-id="{{ draft.id or '' }}" data-max-recipients="{{ max_recipients }}"
       data-template-confirm="{{ template_confirm }}"
       {% for key, text in confirm_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
   <h1 class="memo-title">{% if draft.id %}Черновик записки{% else %}Новая записка{% endif %}</h1>
@@ -52,29 +54,30 @@
   <p class="hint hint-alert" data-format-status role="status" hidden></p>
   {% endif %}
 
-  <label for="memo-addressee">Кому</label>
-  <select id="memo-addressee" name="addressee_id" required>
-    <option value=""></option>
-    {% for person in addressees %}
-    <option value="{{ person.id }}"{% if person.id == draft.addressee_id %} selected{% endif %}>{{ person.name }}{% if person.services %} · {{ person.services }}{% endif %}</option>
+  <span class="label">{{ recipient_texts.label }}</span>
+  {% if recipient_groups %}
+  <details class="memo-recipients">
+    <summary data-recipients-summary data-pick="{{ recipient_texts.pick }}" data-picked="{{ recipient_texts.picked }}">{{ recipient_texts.pick }}</summary>
+    {% for group in recipient_groups %}
+    <fieldset class="memo-signers">
+      <legend>{{ group.title }}</legend>
+      {% for person in group.people %}
+      <label class="memo-signer">
+        <input type="checkbox" value="{{ person.id }}" data-recipient{% if person.checked %} checked{% endif %}{% if person.required %} disabled{% endif %}>
+        <span>{{ person.name }}{% if person.position %} <span class="hint">· {{ person.position }}</span>{% endif %}{% if person.required %} <span class="hint">· {{ recipient_texts.required }}</span>{% endif %}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
     {% endfor %}
-  </select>
-
-  <fieldset class="memo-signers">
-    <legend>Подписанты — до {{ max_signers }}</legend>
-    {% for person in signers %}
-    <label class="memo-signer">
-      <input type="checkbox" value="{{ person.id }}" data-signer{% if person.id in draft.signer_ids %} checked{% endif %}>
-      <span>{{ person.name }}{% if person.services %} <span class="hint">· {{ person.services }}</span>{% endif %}</span>
-    </label>
-    {% endfor %}
-  </fieldset>
+  </details>
   <p class="hint">{{ draft_hint }}</p>
+  {% else %}
+  <p class="hint hint-alert">{{ recipient_texts.no_stages }}</p>
+  {% endif %}
 
   <div class="request-actions">
     <button type="button" class="btn btn-secondary" data-draft-save>Сохранить черновик</button>
-    <button type="button" class="btn btn-primary" data-draft-send
-            data-label-signers="{{ send_to_signers }}" data-label-addressee="{{ send_to_addressee }}">{{ send_to_signers }}</button>
+    <button type="button" class="btn btn-primary" data-draft-send>{{ send_to_signers }}</button>
     <a class="btn btn-ghost" href="{{ list_href }}">Назад</a>
   </div>
   <p class="hint hint-alert" data-draft-status role="status" hidden></p>

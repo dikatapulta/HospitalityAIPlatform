@@ -1,6 +1,7 @@
 {# Лист записки (spec 0077 §5.1): один на страницу печати (memo_print.html) и на файл архива
    (memo_archive_sheet.html, spec 0088 §4). Контекст — memos_print.sheet_context; вид —
-   static/memo_print.css. Скриптов и ссылок внутри листа нет. #}
+   static/memo_print.css. Скриптов и ссылок внутри листа нет. Классы memo-paper-fields,
+   memo-paper-text и memo-paper-remark читает проверка архива (memos_archive_verify.py). #}
 {% from "_memo_signature_svg.html" import signature_ink %}
 {% macro mark(line) %}
 <span class="memo-paper-ink">{% if line.ink %}{{ signature_ink(line.ink, "Подпись: " ~ line.name) }}{% endif %}</span>
@@ -24,25 +25,19 @@
     <span><b>{{ author.label }}:</b> {{ author.name }}</span>
     {{ mark(author) }}
   </div>
-  {% if signers %}
+  {% if stages %}
   <section class="memo-paper-signers">
     <h2>{{ signers_title }}</h2>
-    {% for line in signers %}
+    {% for stage in stages %}
+    <h3>{{ stage.title }}</h3>
+    {% for line in stage.rows %}
     <div class="memo-paper-row">
       <span>{{ line.name }}{% if line.position %}<small>{{ line.position }}</small>{% endif %}</span>
       <span>{{ line.response }}{% if line.remark %}<small class="memo-paper-remark">{{ line.remark }}</small>{% endif %}</span>
       {{ mark(line) }}
     </div>
     {% endfor %}
-  </section>
-  {% endif %}
-  {% if decision %}
-  <section class="memo-paper-decision">
-    <div class="memo-paper-row">
-      <span><b>{{ decision.label }}:</b> {{ decision.name }}</span>
-      {{ mark(decision) }}
-    </div>
-    {% if decision.comment %}<p class="memo-paper-comment">{{ decision.comment }}</p>{% endif %}
+    {% endfor %}
   </section>
   {% endif %}
   {% if status %}<p class="memo-paper-status">{{ status }}</p>{% endif %}

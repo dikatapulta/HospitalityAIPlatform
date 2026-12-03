@@ -18,30 +18,32 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import signer_ids
 from hospitality.modules.memos.codec import (
-    ACTION_DECIDE,
-    ACTION_REMARK,
+    ACTION_REJECT,
+    ACTION_RETURN,
     ACTION_SEND,
     ACTION_SIGN,
+    answer_text,
+    comment,
     content_hash,
-    decision_comment,
     memo_body,
     memo_title,
     proof,
-    remark,
+    question_text,
     stored_content_hash,
     strokes,
     subject,
 )
 from hospitality.modules.memos.models import (
     Memo,
+    MemoQuestion,
     MemoSignature,
     MemoSignatureSample,
     SignatureResponse,
     SignatureRole,
 )
-from hospitality.modules.memos.schemas import SignatureRead, SignatureSampleRead
+from hospitality.modules.memos.route import route_of
+from hospitality.modules.memos.schemas import QuestionRead, SignatureRead, SignatureSampleRead
 from hospitality.platform.staff_confirm import (
     ConfirmationMethod,
     ConfirmationProof,
@@ -66,7 +68,10 @@ class OpenedCard:
     fields: dict[str, object]
 
 
-def summary_fields(memo: Memo, signers: list[uuid.UUID]) -> dict[str, object]:
+def summary_fields(memo: Memo, rows: Iterable[MemoSignature]) -> dict[str, object]:
+    """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1)."""
+    route = route_of(rows)
+    last = route[-1].stage if route else None
     return {
         "id": memo.id,
         "kind": memo.kind,
@@ -78,8 +83,38 @@ def summary_fields(memo: Memo, signers: list[uuid.UUID]) -> dict[str, object]:
         "created_at": memo.created_at,
         "sent_at": memo.sent_at,
         "updated_at": memo.updated_at,
-        "signer_ids": signers,
+        "current_stage": memo.current_stage,
+        "recipient_ids": [stop.user_id for stop in route],
+        "final_recipient_ids": [stop.user_id for stop in route if stop.stage == last],
     }
+
+
+async def load_questions(
+    session: AsyncSession, memo_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, list[MemoQuestion]]:
+    """Вопросы и ответы записок по id — по времени вопроса (§3.4)."""
+    found: dict[uuid.UUID, list[MemoQuestion]] = {memo_id: [] for memo_id in memo_ids}
+    if found:
+        for row in await session.scalars(
+            select(MemoQuestion)
+            .where(MemoQuestion.memo_id.in_(found))
+            .order_by(MemoQuestion.asked_at, MemoQuestion.id)
+        ):
+            found[row.memo_id].append(row)
+    return found
+
+
+def read_questions(questions: Iterable[MemoQuestion]) -> list[QuestionRead]:
+    return [
+        QuestionRead(
+            asked_by_id=row.asked_by_id,
+            question=question_text(row),
+            asked_at=row.asked_at,
+            answer=answer_text(row),
+            answered_at=row.answered_at,
+        )
+        for row in questions
+    ]
 
 
 async def signature_samples(
@@ -106,8 +141,9 @@ def open_card(
     samples: dict[uuid.UUID, SignatureSampleRead],
     *,
     based_on_number: str | None,
+    questions: Iterable[MemoQuestion] = (),
 ) -> OpenedCard:
-    memo_hash = content_hash(memo, signer_ids(rows))
+    memo_hash = content_hash(memo, route_of(rows))
     stored_hash = stored_content_hash(memo)
     intact = stored_hash is None or stored_hash == memo_hash
     if not intact:
@@ -119,7 +155,7 @@ def open_card(
         proofs=[proof(row) for row in rows],
         memo_hash=memo_hash,
         fields={
-            **summary_fields(memo, signer_ids(rows)),
+            **summary_fields(memo, rows),
             "template_key": memo.template_key,
             "body": memo_body(memo),
             "based_on_id": memo.based_on_id,
@@ -128,7 +164,7 @@ def open_card(
             "submitted_at": memo.submitted_at,
             "decided_at": memo.decided_at,
             "withdrawn_at": memo.withdrawn_at,
-            "decision_comment": decision_comment(memo),
+            "questions": read_questions(questions),
             "content_intact": intact,
         },
     )
@@ -180,20 +216,20 @@ async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -
     return {**card.fields, "signatures": signatures}
 
 
-def signed_action(memo: Memo, row: MemoSignature) -> tuple[str, tuple[str, ...]]:
+def signed_action(row: MemoSignature) -> tuple[str, tuple[str, ...]]:
     """Что подтверждала строка — по её роли и ответу (как в `signing._prepare`): действие и
-    его текст сверх содержимого записки — замечание; решение и комментарий."""
+    его текст сверх содержимого записки — комментарий «на переделку» и отказа."""
     if row.role is SignatureRole.AUTHOR:
         return ACTION_SEND, ()
-    if row.role is SignatureRole.ADDRESSEE:
-        return ACTION_DECIDE, (memo.status.value, decision_comment(memo) or "")
-    if row.response is SignatureResponse.REMARK:
-        return ACTION_REMARK, (remark(row) or "",)
+    if row.response is SignatureResponse.RETURNED:
+        return ACTION_RETURN, (comment(row) or "",)
+    if row.response is SignatureResponse.REJECTED:
+        return ACTION_REJECT, (comment(row) or "",)
     return ACTION_SIGN, ()
 
 
 def _signed_subject(memo: Memo, row: MemoSignature, memo_hash: str) -> ConfirmationSubject:
-    action, parts = signed_action(memo, row)
+    action, parts = signed_action(row)
     return subject(memo, action, memo_hash, *parts)
 
 
@@ -211,8 +247,9 @@ async def _signature(
         {
             "user_id": row.user_id,
             "role": row.role,
+            "stage": row.stage,
             "response": row.response,
-            "remark": remark(row),
+            "comment": comment(row),
             "method": ConfirmationMethod(row.method) if row.method else None,
             "signed_at": row.signed_at,
             "sample": card.samples.get(row.sample_id) if row.sample_id else None,

@@ -94,8 +94,7 @@ async def _retitle(hotel: PortalHotel, client: AsyncClient, memo_id: str, title:
         json={
             "title": title,
             "body": "Прошу <b>закупить</b> 40 полотенец.",
-            "addressee_id": str(await _boss_id(hotel, memo_id)),
-            "signer_ids": [],
+            "recipient_ids": [str(await _boss_id(hotel, memo_id))],
         },
         headers=SAME_ORIGIN,
     )
@@ -103,11 +102,15 @@ async def _retitle(hotel: PortalHotel, client: AsyncClient, memo_id: str, title:
 
 
 async def _boss_id(hotel: PortalHotel, memo_id: str) -> uuid.UUID:
+    """Получатель последнего этапа черновика."""
     with tenant_context(hotel.tenant_id):
         async with session_scope() as session:
             found: uuid.UUID = (
                 await session.execute(
-                    text("SELECT addressee_id FROM memos WHERE id = :id"),
+                    text(
+                        "SELECT user_id FROM memo_signatures WHERE memo_id = :id "
+                        "AND role = 'signer' ORDER BY stage DESC LIMIT 1"
+                    ),
                     {"id": uuid.UUID(memo_id)},
                 )
             ).scalar_one()
@@ -179,9 +182,8 @@ async def _decided(
     memo_id = await _draft(stand["author"], boss_id, [])
     if title is not None:
         await _retitle(hotel, stand["author"], memo_id, title)
-    assert await _confirmed(stand["author"], memo_id, {"kind": "send"}) == "submitted"
-    decision = {"kind": "decide", "decision": "approved", "comment": "Закупить до пятницы"}
-    assert await _confirmed(stand["boss"], memo_id, decision) == "approved"
+    assert await _confirmed(stand["author"], memo_id, {"kind": "send"}) == "signing"
+    assert await _confirmed(stand["boss"], memo_id, {"kind": "sign"}) == "approved"
     await _shift(hotel, memo_id, sent=MARCH, done=MARCH + timedelta(hours=1))
     return memo_id
 
@@ -230,8 +232,8 @@ async def test_keeper_downloads_the_month(
     for expected in (
         "СЛУЖЕБНАЯ ЗАПИСКА № СЗ-",
         "&lt;b&gt;закупить&lt;/b&gt;",
-        "<b>СОГЛАСОВАНО:</b> Ерлан Старший",
-        "Закупить до пятницы",
+        "Статус: Согласовано",
+        "<h3>Этап 2</h3>",
         "подтверждено паролем кабинета",
         "<polyline",
         ".memo-paper-title {",
@@ -252,10 +254,15 @@ async def test_keeper_downloads_the_month(
     assert tuple(header) == texts.ARCHIVE_COLUMNS
     assert first[4] == '\'=HYPERLINK("http://evil";"<script>x</script>")'
     assert first[1:4] == ["10.03.2026 11:00", "10.03.2026 12:00", texts.FREE_FORM]
-    assert first[5:10] == ["Айгуль Автор", "Ерлан Старший", "", "Согласовано", ""]
+    signed = f"Этап 2 — Ерлан Старший — {texts.SIGNED}"
+    assert first[5:10] == ["Айгуль Автор", "Ерлан Старший", signed, "Согласовано", ""]
     assert first[10:] == ["паролем, к тексту не привязано: 2"]
-    # Отозвана до ответа подписанта — в реестре только его имя.
-    assert second[7:9] == ["Дана Подписант", "Отозвана"]
+    # Отозвана до ответа получателей — маршрут целиком, с «закрыта раньше».
+    route = (
+        f"Этап 1 — Дана Подписант — {texts.CLOSED_BEFORE}; "
+        f"Этап 2 — Ерлан Старший — {texts.CLOSED_BEFORE}"
+    )
+    assert second[7:9] == [route, "Отозвана"]
     unfinished = _rows(files[memos_archive_file.UNFINISHED_CSV])
     assert [row[2] for row in unfinished[1:]] == ["На подписи"]
     for name, content in files.items():

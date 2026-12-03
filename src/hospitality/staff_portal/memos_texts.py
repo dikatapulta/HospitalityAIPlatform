@@ -1,6 +1,6 @@
 """Тексты сотруднику на экранах записок (spec 0077 §9; новые — записи founder-review PR #1004,
-#1020, #1090 — объяснительные, #1097 — «Оформить» и «Шаблоны записок», #1238 — «Архив», — и
-#1244 — доказательства в архиве).
+#1020, #1090 — объяснительные, #1097 — «Оформить» и «Шаблоны записок», #1238 — «Архив», —
+#1244 — доказательства в архиве — и #1280 — подпись по этапам).
 
 Один файл на все надписи записок: страница, окно подтверждения (через `data-msg-*`)
 и пуши берут их отсюда, а не сочиняют сами.
@@ -17,29 +17,40 @@ from hospitality.platform.staff_confirm import ProofStatus
 STATUS: Final = {
     memos_api.MemoStatus.DRAFT: "Черновик",
     memos_api.MemoStatus.SIGNING: "На подписи",
-    memos_api.MemoStatus.SUBMITTED: "У руководителя",
+    memos_api.MemoStatus.QUESTION: "Вопрос автору",
+    # У записки `submitted` не бывает (§3); у объяснительной — «Подана» (`EXPLANATION_STATUS`).
+    memos_api.MemoStatus.SUBMITTED: "Подана",
     memos_api.MemoStatus.APPROVED: "Согласовано",
-    memos_api.MemoStatus.REJECTED: "Отказано",
-    memos_api.MemoStatus.RETURNED: "На доработку",
+    memos_api.MemoStatus.REJECTED: "Отказ",
+    memos_api.MemoStatus.RETURNED: "На переделку",
     memos_api.MemoStatus.WITHDRAWN: "Отозвана",
 }
+SIGNING_AT: Final = "На подписи — этап {stage}"
+STAGE: Final = "Этап {stage}"
 ROLE: Final = {
     memos_api.SignatureRole.AUTHOR: "Автор",
-    memos_api.SignatureRole.SIGNER: "Подписант",
-    memos_api.SignatureRole.ADDRESSEE: "Руководитель",
+    memos_api.SignatureRole.SIGNER: "Получатель",
 }
 EMPTY: Final = {
-    memos_api.MemoBox.WAITING: "Сейчас ничего не ждёт вашей подписи или решения.",
+    memos_api.MemoBox.WAITING: "Сейчас ничего не ждёт вашей подписи или ответа.",
     memos_api.MemoBox.MINE: "Вы ещё не писали записок.",
     memos_api.MemoBox.ALL: "Записок с вашим участием пока нет.",
 }
 
-# Лист подписей (§9): ответ строки.
+# Ход записки (§9, #1278): ответ строки получателя.
 SENT: Final = "Отправил(а)"
 SIGNED: Final = "Подписал(а)"
-SIGNED_WITH_REMARK: Final = "Подписал(а) с замечанием"
-NO_ANSWER: Final = "Не ответил(а) к моменту отправки"
-WAITING: Final = "Ждём ответа"
+RETURNED: Final = "Вернул(а) на переделку"
+REJECTED: Final = "Отказал(а)"
+WAITING: Final = "Ждём подписи"
+NOT_YET: Final = "Ещё не дошла"
+CLOSED_BEFORE: Final = "Не подписывал(а) — записка закрыта раньше"
+# Вопросы к записке — окошко-чат рядом с ней; в саму записку, печать и архив не входят
+# (слово основателя 03.12, PR #1280).
+CHAT_TITLE: Final = "Вопросы к записке"
+CHAT_HINT: Final = "Переписка рядом с запиской: в саму записку и на печать она не попадает."
+QUESTION_LINE: Final = "Вопрос — {name}, {when}"
+ANSWER_LINE: Final = "Ответ — {name}, {when}"
 # Лист подписей (§9, §4): способ подтверждения; дату и время по поясу отеля добавляет
 # `memos.confirmation_line`, на печати они стоят отдельно.
 BY_DEVICE: Final = "подтверждено с личного устройства"
@@ -53,20 +64,37 @@ CONTENT_CHANGED: Final = (
     "Текст записки изменён после отправки — подтверждения ниже относятся к прежнему тексту."
 )
 
-# Действия на карточке (§9).
+# Действия на карточке (§9, #1278).
 SIGN_REQUEST: Final = "{author} просит подписать записку."
+COMMENT_LABEL: Final = "Комментарий — обязателен для «Вопрос», «На переделку» и «Отказ»"
 DECISION_HINT: Final = (
-    "„Согласовано“ — решение по записке, а не приказ. Приказ, распоряжение и график "
-    "оформляются как обычно."
+    "„Подписать“ — записка уйдёт на следующий этап, на последнем — согласована. „Вопрос“ — "
+    "подождёт ответа автора. „На переделку“ — вернётся автору. „Отказ“ — записка закрыта. "
+    "Подпись — согласие с запиской, а не приказ: приказ, распоряжение и график оформляются "
+    "как обычно."
 )
-DRAFT_HINT: Final = "Записка уйдёт всем сразу. Отправить руководителю можно, не дожидаясь всех."
-SUBMIT_CONFIRM: Final = (
-    "Отправить руководителю? Кто не ответил, останется в листе строкой "
-    "«не ответил(а) к моменту отправки»."
+ACTION_SIGN: Final = "Подписать"
+ACTION_QUESTION: Final = "Вопрос"
+ACTION_RETURN: Final = "На переделку"
+ACTION_REJECT: Final = "Отказ"
+QUESTION_ASKED: Final = "{name} задал(а) вопрос:"
+ANSWER_LABEL: Final = "Ваш ответ"
+ANSWER_BUTTON: Final = "Ответить"
+ANSWER_HINT: Final = "Записка ждёт вашего ответа — после него {name} решит снова."
+WAITING_ANSWER: Final = "Ждём ответа автора на вопрос."
+# Черновик: получатели по этапам (§3.1, #1278).
+RECIPIENTS: Final = "Получатели"
+RECIPIENTS_PICK: Final = "Выберите получателей"
+RECIPIENTS_PICKED: Final = "Выбрано: {count}"
+RECIPIENT_REQUIRED: Final = "обязательный"
+DRAFT_HINT: Final = (
+    "Записка пойдёт по этапам: этап 1, затем следующий — когда подпишут все на этапе."
+)
+NO_STAGES: Final = (
+    "Этапы подписи ещё не настроены — попросите менеджера проставить их в «Сотрудниках»."
 )
 WITHDRAW_CONFIRM: Final = "Отозвать записку? Номер останется занятым, подписи больше не собираются."
 SEND_TO_SIGNERS: Final = "Отправить на подпись"
-SEND_TO_ADDRESSEE: Final = "Отправить руководителю"
 TEMPLATE_CONFIRM: Final = "Заменить текст шаблоном?"
 FREE_FORM: Final = "Свободная форма"
 
@@ -130,14 +158,16 @@ MESSAGES: Final = {
     "no_sample": "Сначала настройте подпись в разделе «Моя подпись».",
     "changed": "Запись уже изменилась — обновите страницу.",
     "comment_required": (
-        "Напишите комментарий — без него «Отказано» и «На доработку» не отправить."
+        "Напишите комментарий — без него «Вопрос», «На переделку» и «Отказ» не отправить."
     ),
+    "answer_required": "Напишите ответ.",
     "draft_saved": "Черновик сохранён.",
     "fill_title_body": "Заполните заголовок и текст.",
     "pick_addressee": "Выберите, кому записка.",
+    "pick_recipients": "Выберите получателей.",
     "members_changed": (
-        "Кто-то из выбранных больше не работает в отеле или не может быть адресатом — "
-        "проверьте список."
+        "Кто-то из выбранных больше не работает в отеле или у него сняли этап подписи — "
+        "проверьте получателей."
     ),
     "failed": "Не получилось. Попробуйте ещё раз.",
     "archive_busy": "Собираем архив — не закрывайте страницу.",
@@ -147,7 +177,8 @@ MESSAGES: Final = {
 # Пуши (§9): без заголовка записки и без решения — их видно на заблокированном экране.
 PUSH_TITLE: Final = "Служебные записки"
 PUSH_SIGN: Final = "Служебная записка ждёт вашей подписи"
-PUSH_RECEIVED: Final = "Вам поступила служебная записка"
+PUSH_QUESTION: Final = "По вашей записке задан вопрос"
+PUSH_ANSWERED: Final = "Автор ответил на ваш вопрос"
 PUSH_DECIDED: Final = "По вашей записке принято решение"
 PUSH_DEMAND: Final = "Вам вручено требование о письменном объяснении — откройте кабинет"
 PUSH_DEMAND_CANCELLED: Final = "Требование о письменном объяснении отозвано"
@@ -234,9 +265,9 @@ ARCHIVE_COLUMNS: Final = (
     "Вид",
     "Тема",
     "Автор",
-    "Адресат",
-    "Подписанты",
-    "Решение",
+    "Кому",
+    "Согласующие",
+    "Итог",
     "Текст изменён после отправки",
     "Подтверждения",
 )
@@ -349,7 +380,12 @@ def month_text(month: date) -> str:
     return f"{_MONTHS[month.month - 1]} {month.year}"
 
 
-def status_text(kind: memos_api.MemoKind, status: memos_api.MemoStatus) -> str:
-    """Статус по виду: поданная объяснительная — «Подана», а не «У руководителя» (§6)."""
-    table = EXPLANATION_STATUS if kind is memos_api.MemoKind.EXPLANATION else STATUS
-    return table[status]
+def status_text(
+    kind: memos_api.MemoKind, status: memos_api.MemoStatus, stage: int | None = None
+) -> str:
+    """Статус по виду; записка на подписи — с этапом (§9, #1278)."""
+    if kind is memos_api.MemoKind.EXPLANATION:
+        return EXPLANATION_STATUS[status]
+    if status is memos_api.MemoStatus.SIGNING and stage is not None:
+        return SIGNING_AT.format(stage=stage)
+    return STATUS[status]

@@ -1,19 +1,23 @@
-"""Действия под именем — отправка, подпись, замечание, решение — и образец подписи
+"""Действия под именем — отправка, подпись, «на переделку», отказ — и образец подписи
 (spec 0077 §3, §4).
 
 Два шага, как окно подтверждения в браузере: `begin_action` описывает действие
-(`ConfirmationSubject`: отель, запись, действие, SHA-256 содержимого, у замечания и
-решения — ещё их текст) и открывает вызов `staff_confirm`; `complete_action`
-принимает ответ ключа или пароль, получает доказательство и под блокировкой записи
-сверяет, что запись не изменилась, — иначе ERR-MEMO-002 (вторая вкладка, чужой
-переход). Доказательство ложится шифртекстом в строку листа. Без образца подписи
-действие не начинается — ERR-MEMO-003.
+(`ConfirmationSubject`: отель, запись, действие, SHA-256 содержимого с маршрутом, у «на
+переделку» и отказа — ещё комментарий) и открывает вызов `staff_confirm`;
+`complete_action` принимает ответ ключа или пароль, получает доказательство и под
+блокировкой записи сверяет, что запись не изменилась, — иначе ERR-MEMO-002 (вторая
+вкладка, чужой переход, сменился этап). Доказательство ложится шифртекстом в строку
+листа. Без образца подписи действие не начинается — ERR-MEMO-003.
+
+Отправка записки собирает маршрут по нынешним этапам (`route.plan_route`) и пишет его
+в лист — дальше записка идёт по листу (§3.2–3.3). Вопрос и ответ — `questions.py`.
 """
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select, update
@@ -22,17 +26,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
     check_explanation_addressee,
-    check_participants,
+    invalid_input,
     load_visible,
     no_signature_sample,
     not_found,
+    reached,
+    recipient_ids,
     require_author,
-    signer_ids,
     wrong_state,
 )
 from hospitality.modules.memos.codec import (
-    ACTION_DECIDE,
-    ACTION_REMARK,
+    ACTION_REJECT,
+    ACTION_RETURN,
     ACTION_SEND,
     ACTION_SIGN,
     content_hash,
@@ -52,17 +57,25 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.route import (
+    Stop,
+    next_stage,
+    plan_route,
+    route_of,
+    signer_rows,
+    stage_done,
+)
 from hospitality.modules.memos.schemas import (
-    DecisionIntent,
     MemoIntent,
     PasskeyAnswer,
     PasswordAnswer,
-    RemarkIntent,
+    RejectIntent,
+    ReturnIntent,
     SendIntent,
     SignatureSampleRead,
     SignatureStrokes,
 )
-from hospitality.modules.memos.service import hotel_config, next_number
+from hospitality.modules.memos.service import hotel_config, next_number, replace_recipients
 from hospitality.platform.staff_confirm import (
     ConfirmationProof,
     ConfirmationRequest,
@@ -84,35 +97,57 @@ logger = get_logger(module=__name__)
 class _Prepared:
     subject: ConfirmationSubject
     memo_hash: str
-    own_row: MemoSignature | None  # строка подписанта; у автора и адресата — None
+    own_row: MemoSignature | None  # строка получателя; у автора — None
+    route: list[Stop]  # что подтверждается: у отправки — маршрут, собранный ею
+
+
+async def _route(
+    staff: StaffContext, memo: Memo, rows: list[MemoSignature], intent: MemoIntent
+) -> list[Stop]:
+    """Маршрут действия: отправка записки собирает его по нынешним этапам и проверяет
+    участников (кто-то мог уйти из отеля); остальные действия идут по листу."""
+    if not isinstance(intent, SendIntent) or memo.author_id != staff.user_id:
+        return route_of(rows)
+    if memo.kind is MemoKind.EXPLANATION:
+        await check_explanation_addressee(staff, memo)
+        return []
+    route = await plan_route(staff, recipient_ids(rows))
+    if not route:
+        raise invalid_input("recipient_ids", "empty")
+    return route
 
 
 def _prepare(
-    memo: Memo, rows: list[MemoSignature], staff: StaffContext, intent: MemoIntent
+    memo: Memo,
+    rows: list[MemoSignature],
+    staff: StaffContext,
+    intent: MemoIntent,
+    route: list[Stop],
 ) -> _Prepared:
     """Можно ли этому сотруднику это действие сейчас, и что он подтверждает."""
-    memo_hash = content_hash(memo, signer_ids(rows))
+    memo_hash = content_hash(memo, route)
     if isinstance(intent, SendIntent):
         require_author(memo, staff, MemoStatus.DRAFT)
-        return _Prepared(subject(memo, ACTION_SEND, memo_hash), memo_hash, None)
-    if isinstance(intent, DecisionIntent):
-        # У объяснительной решения нет (§6): кнопки нет ни у кого, как чужой записи.
-        if memo.addressee_id != staff.user_id or memo.kind is MemoKind.EXPLANATION:
-            raise not_found()
-        if memo.status is not MemoStatus.SUBMITTED:
-            raise wrong_state()
-        decided = subject(memo, ACTION_DECIDE, memo_hash, intent.decision.value, intent.comment)
-        return _Prepared(decided, memo_hash, None)
+        return _Prepared(subject(memo, ACTION_SEND, memo_hash), memo_hash, None, route)
     own = next(
         (r for r in rows if r.user_id == staff.user_id and r.role is SignatureRole.SIGNER), None
     )
-    if own is None:
+    # До своего этапа получатель записку не видит — и кнопок у него нет (§3.5).
+    if own is None or not reached(memo, own):
         raise not_found()
-    if memo.status is not MemoStatus.SIGNING or own.response is not None:
+    if (
+        memo.status is not MemoStatus.SIGNING
+        or own.response is not None
+        or own.stage != memo.current_stage
+    ):
         raise wrong_state()
-    if isinstance(intent, RemarkIntent):
-        return _Prepared(subject(memo, ACTION_REMARK, memo_hash, intent.remark), memo_hash, own)
-    return _Prepared(subject(memo, ACTION_SIGN, memo_hash), memo_hash, own)
+    if isinstance(intent, ReturnIntent):
+        returned = subject(memo, ACTION_RETURN, memo_hash, intent.comment)
+        return _Prepared(returned, memo_hash, own, route)
+    if isinstance(intent, RejectIntent):
+        rejected = subject(memo, ACTION_REJECT, memo_hash, intent.comment)
+        return _Prepared(rejected, memo_hash, own, route)
+    return _Prepared(subject(memo, ACTION_SIGN, memo_hash), memo_hash, own, route)
 
 
 async def current_sample(session: AsyncSession, user_id: uuid.UUID) -> MemoSignatureSample | None:
@@ -127,23 +162,14 @@ async def current_sample(session: AsyncSession, user_id: uuid.UUID) -> MemoSigna
 async def begin_action(
     staff: StaffContext, memo_id: uuid.UUID, intent: MemoIntent
 ) -> ConfirmationRequest:
-    """Открыть окно подтверждения действия: проверки статуса и образца — до вызова."""
+    """Открыть окно подтверждения действия: проверки статуса, маршрута и образца — до вызова."""
     async with session_scope() as session:
         memo, rows = await load_visible(session, staff, memo_id)
-        prepared = _prepare(memo, rows, staff, intent)
-        if await current_sample(session, staff.user_id) is None:
-            raise no_signature_sample()
-    if isinstance(intent, SendIntent):
-        await _check_send(staff, memo, rows)
+        has_sample = await current_sample(session, staff.user_id) is not None
+    prepared = _prepare(memo, rows, staff, intent, await _route(staff, memo, rows, intent))
+    if not has_sample:
+        raise no_signature_sample()
     return await begin_confirmation(staff, prepared.subject)
-
-
-async def _check_send(staff: StaffContext, memo: Memo, rows: list[MemoSignature]) -> None:
-    """Участники перед отправкой: за время черновика кто-то мог уйти из отеля."""
-    if memo.kind is MemoKind.EXPLANATION:
-        await check_explanation_addressee(staff, memo)
-    else:
-        await check_participants(staff, memo.addressee_id, signer_ids(rows))
 
 
 async def confirm_answer(
@@ -174,18 +200,16 @@ async def complete_action(
 ) -> MemoStatus:
     """Принять подтверждение и выполнить действие; вернуть новый статус записи.
 
-    Отказ подтверждения — ERR-AUTH-017 (ERR-AUTH-006 — бюджет пароля); запись за это
-    время изменилась — ERR-MEMO-002, подтверждение при этом израсходовано."""
+    Отказ подтверждения — ERR-AUTH-017 (ERR-AUTH-006 — бюджет пароля); запись или маршрут
+    за это время изменились — ERR-MEMO-002, подтверждение при этом израсходовано."""
     async with session_scope() as session:
         memo, rows = await load_visible(session, staff, memo_id)
-        prepared = _prepare(memo, rows, staff, intent)
-    if isinstance(intent, SendIntent):
-        await _check_send(staff, memo, rows)
+    prepared = _prepare(memo, rows, staff, intent, await _route(staff, memo, rows, intent))
     proof = await confirm_answer(staff, prepared.subject, answer)
     local_year = utc_now().astimezone((await hotel_config(staff.tenant_id)).tzinfo).year
     async with session_scope() as session:
         memo, rows = await load_visible(session, staff, memo_id, lock=True)
-        again = _prepare(memo, rows, staff, intent)
+        again = _prepare(memo, rows, staff, intent, await _route(staff, memo, rows, intent))
         if again.subject != prepared.subject:
             raise wrong_state()
         sample = await current_sample(session, staff.user_id)
@@ -193,41 +217,12 @@ async def complete_action(
             raise no_signature_sample()
         now = utc_now()
         if isinstance(intent, SendIntent):
-            memo.number = await next_number(session, memo.tenant_id, memo.kind, local_year)
-            memo.content_hash_ciphertext = seal_memo(
-                memo, "content_hash_ciphertext", again.memo_hash
-            )
-            has_signers = bool(signer_ids(rows))
-            memo.status = MemoStatus.SIGNING if has_signers else MemoStatus.SUBMITTED
-            memo.sent_at = now
-            memo.submitted_at = None if has_signers else now
-            row = MemoSignature(
-                id=uuid.uuid4(),
-                tenant_id=memo.tenant_id,
-                memo_id=memo.id,
-                user_id=staff.user_id,
-                role=SignatureRole.AUTHOR,
-            )
-            session.add(row)
-        elif isinstance(intent, DecisionIntent):
-            memo.status = MemoStatus(intent.decision.value)
-            memo.decided_at = now
-            if intent.comment:
-                memo.decision_comment_ciphertext = seal_memo(
-                    memo, "decision_comment_ciphertext", intent.comment
-                )
-            row = MemoSignature(
-                id=uuid.uuid4(),
-                tenant_id=memo.tenant_id,
-                memo_id=memo.id,
-                user_id=staff.user_id,
-                role=SignatureRole.ADDRESSEE,
-            )
-            session.add(row)
+            row = await _send(session, memo, again, staff.user_id, local_year, now)
+            _sign_row(row, intent, proof, sample.id)
         else:
-            assert again.own_row is not None  # _prepare гарантирует у подписанта
-            row = again.own_row
-        _sign_row(row, intent, proof, sample.id)
+            assert again.own_row is not None  # _prepare гарантирует у получателя
+            _sign_row(again.own_row, intent, proof, sample.id)
+            _advance(memo, rows, intent, now)
         memo.updated_at = now
         status = memo.status
     logger.info(
@@ -236,8 +231,61 @@ async def complete_action(
         action=prepared.subject.action,
         method=proof.method.value,
         status=status.value,
+        stage=memo.current_stage,
     )
     return status
+
+
+async def _send(
+    session: AsyncSession,
+    memo: Memo,
+    prepared: _Prepared,
+    author_id: uuid.UUID,
+    local_year: int,
+    now: datetime,
+) -> MemoSignature:
+    """Отправка: номер, хэш, маршрут в лист (§3.2); объяснительная — сразу подана (§6)."""
+    memo.number = await next_number(session, memo.tenant_id, memo.kind, local_year)
+    memo.content_hash_ciphertext = seal_memo(memo, "content_hash_ciphertext", prepared.memo_hash)
+    memo.sent_at = now
+    if memo.kind is MemoKind.EXPLANATION:
+        memo.status = MemoStatus.SUBMITTED
+        memo.submitted_at = now
+    else:
+        await replace_recipients(
+            session, memo, signer_rows(memo.tenant_id, memo.id, prepared.route)
+        )
+        memo.status = MemoStatus.SIGNING
+        memo.current_stage = prepared.route[0].stage
+    row = MemoSignature(
+        id=uuid.uuid4(),
+        tenant_id=memo.tenant_id,
+        memo_id=memo.id,
+        user_id=author_id,
+        role=SignatureRole.AUTHOR,
+    )
+    session.add(row)
+    return row
+
+
+def _advance(memo: Memo, rows: list[MemoSignature], intent: MemoIntent, now: datetime) -> None:
+    """Переход записки после ответа получателя (§3.3–3.4); его строка в `rows` уже с ответом."""
+    if isinstance(intent, ReturnIntent | RejectIntent):
+        memo.status = (
+            MemoStatus.RETURNED if isinstance(intent, ReturnIntent) else MemoStatus.REJECTED
+        )
+        memo.decided_at = now
+        return
+    stage = memo.current_stage
+    assert stage is not None  # `_prepare` пускает только получателя текущего этапа
+    if not stage_done(rows, stage):
+        return
+    following = next_stage(rows, stage)
+    if following is None:
+        memo.status = MemoStatus.APPROVED
+        memo.decided_at = now
+    else:
+        memo.current_stage = following
 
 
 def _sign_row(
@@ -246,10 +294,15 @@ def _sign_row(
     proof: ConfirmationProof,
     sample_id: uuid.UUID,
 ) -> None:
-    is_remark = isinstance(intent, RemarkIntent)
-    row.response = SignatureResponse.REMARK if is_remark else SignatureResponse.SIGNED
-    if isinstance(intent, RemarkIntent):
-        row.remark_ciphertext = seal_signature(row, "remark_ciphertext", intent.remark)
+    if isinstance(intent, ReturnIntent | RejectIntent):
+        row.response = (
+            SignatureResponse.RETURNED
+            if isinstance(intent, ReturnIntent)
+            else SignatureResponse.REJECTED
+        )
+        row.remark_ciphertext = seal_signature(row, "remark_ciphertext", intent.comment)
+    else:
+        row.response = SignatureResponse.SIGNED
     row.method = proof.method.value
     row.proof_ciphertext = seal_proof(row, proof)
     row.sample_id = sample_id

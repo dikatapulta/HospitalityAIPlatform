@@ -34,15 +34,16 @@ from hospitality.staff_portal.tests.test_memos_screens import (
 OTHER_TITLE = "Ремонт кондиционера"
 
 
-async def _sent_without_signers(client: AsyncClient, boss: uuid.UUID, title: str) -> str:
+async def _sent_to_boss(client: AsyncClient, boss: uuid.UUID, title: str) -> str:
+    """Записка одному получателю — руководителю этапа 2 (`_draft` уже поставил этап)."""
     created = await client.post(
         f"{API}/drafts",
-        json={"title": title, "body": "Шумит в 412.", "addressee_id": str(boss), "signer_ids": []},
+        json={"title": title, "body": "Шумит в 412.", "recipient_ids": [str(boss)]},
         headers=SAME_ORIGIN,
     )
     assert created.status_code == 200, created.text
     memo_id: str = created.json()["id"]
-    assert await _confirmed(client, memo_id, {"kind": "send"}) == "submitted"
+    assert await _confirmed(client, memo_id, {"kind": "send"}) == "signing"
     return memo_id
 
 
@@ -54,7 +55,9 @@ async def test_registry_search(stand: dict[str, AsyncClient], portal_hotel: Port
     await _member(stranger, portal_hotel, "Посторонний")
     first = await _draft(author, portal_hotel.user_id, [signer_id])
     assert await _confirmed(author, first, {"kind": "send"}) == "signing"
-    await _sent_without_signers(author, portal_hotel.user_id, OTHER_TITLE)
+    other = await _sent_to_boss(author, portal_hotel.user_id, OTHER_TITLE)
+    withdrawn = await author.post(f"{API}/{other}/withdraw", json={}, headers=SAME_ORIGIN)
+    assert withdrawn.status_code == 200, withdrawn.text
 
     async def found(query: str, client: AsyncClient = author) -> str:
         response = await client.get(f"{MEMOS}/all?{query}")
@@ -68,7 +71,7 @@ async def test_registry_search(stand: dict[str, AsyncClient], portal_hotel: Port
     assert " open>" in by_title  # блок поиска раскрыт, когда условие задано
     by_signer = await found("who=дана")
     assert TITLE in by_signer and OTHER_TITLE not in by_signer
-    by_status = await found("status=submitted")
+    by_status = await found("status=withdrawn")
     assert OTHER_TITLE in by_status and TITLE not in by_status
     nothing = await found("since=2000-01-01&until=2000-01-02")
     assert TITLE not in nothing and "Ничего не нашлось" in nothing
@@ -85,12 +88,14 @@ def _summary(**fields: object) -> memos_api.MemoSummary:
         "status": memos_api.MemoStatus.SIGNING,
         "title": "Закупка полотенец",
         "author_id": uuid.uuid4(),
-        "addressee_id": uuid.uuid4(),
+        "addressee_id": None,
         "created_at": datetime(2026, 11, 9, 4, 0, tzinfo=UTC),
         # 01:00 11.11 по Алматы — накануне по UTC.
         "sent_at": datetime(2026, 11, 10, 20, 0, tzinfo=UTC),
         "updated_at": datetime(2026, 11, 10, 20, 0, tzinfo=UTC),
-        "signer_ids": [],
+        "current_stage": 1,
+        "recipient_ids": [],
+        "final_recipient_ids": [],
     }
     return memos_api.MemoSummary.model_validate({**base, **fields})
 
@@ -98,7 +103,7 @@ def _summary(**fields: object) -> memos_api.MemoSummary:
 def test_filter_conditions() -> None:
     zone = ZoneInfo("Asia/Almaty")
     signer = uuid.uuid4()
-    memo = _summary(signer_ids=[signer])
+    memo = _summary(recipient_ids=[signer])
     names = {signer: "Дана Подписант"}
 
     def hit(**params: str) -> bool:

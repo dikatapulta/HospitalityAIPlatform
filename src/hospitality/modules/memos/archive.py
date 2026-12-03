@@ -237,7 +237,7 @@ async def _read_month(period: _Period) -> MonthArchive:
                 .where(
                     Memo.kind == MemoKind.MEMO,
                     Memo.sent_at < period.end,
-                    Memo.status.in_((MemoStatus.SIGNING, MemoStatus.SUBMITTED)),
+                    Memo.status.in_((MemoStatus.SIGNING, MemoStatus.QUESTION)),
                 )
                 .order_by(Memo.sent_at, Memo.id)
             )
@@ -265,7 +265,9 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
     for row in await session.scalars(
         select(MemoSignature)
         .where(MemoSignature.memo_id.in_(by_id))
-        .order_by(MemoSignature.created_at, MemoSignature.id)
+        .order_by(
+            MemoSignature.stage.asc().nulls_first(), MemoSignature.created_at, MemoSignature.id
+        )
     ):
         sheets[row.memo_id].append(row)
     based_on = {memo.based_on_id for memo in by_id.values() if memo.based_on_id is not None}
@@ -280,6 +282,7 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
     for memo in by_id.values():
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
         try:
+            # Вопросов в архиве нет: переписка — рядом с запиской, не её часть (#1280).
             card = open_card(memo, sheets[memo.id], samples, based_on_number=based_on_number)
         except AppError:
             # Нечитаемая запись отказывает весь месяц (ERR-FILES-005) — назвать, какая.

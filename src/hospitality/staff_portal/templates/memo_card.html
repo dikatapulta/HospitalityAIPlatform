@@ -1,11 +1,13 @@
 {# Карточка записки и объяснительной (spec 0077 §3, §5, §6, §9; #936, PR 4б-2, 5б). Контекст —
    memos_card.card_context (у объяснительной — ещё memos_explanations.card_extras: требование,
    «после срока», примечание адресату без требования; «Дополнить» — ссылка на форму):
-   текст, лист подписей (строки текстами §9, _memo_sheet.html — общий с печатью), решение,
-   просмотры, кнопки вошедшего по его роли в записи и ссылка на печать отправленной (PR 4б-3). Контракт селекторов static/memos.js: [data-memo-card] (data-memo-id,
-   data-api, data-msg-*), [data-memo-intent] (data-kind: send|sign), [data-memo-remark-form],
-   [data-memo-decide-form], [data-memo-post] (data-path, data-confirm), [data-memo-status].
-   Действия под именем — через окно подтверждения (_memo_confirm.html). #}
+   текст, окошко «Вопросы к записке» (переписка рядом с запиской, не её часть — слово основателя
+   03.12), ход записки по этапам (строки текстами §9, _memo_sheet.html), просмотры, кнопки вошедшего по его роли, статусу и этапу (#1278) и ссылка на печать
+   отправленной (PR 4б-3). Контракт селекторов static/memos.js: [data-memo-card] (data-memo-id,
+   data-api, data-msg-*), [data-memo-intent] (data-kind: send), [data-memo-act-form] (кнопки
+   name=act: sign|question|return|reject), [data-memo-answer-form], [data-memo-post]
+   (data-path, data-confirm), [data-memo-status]. Подпись, «на переделку» и отказ — через окно
+   подтверждения (_memo_confirm.html); вопрос и ответ — POST без него. #}
 {% extends "layout.html" %}
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -31,41 +33,40 @@
   {% if actions.sign %}
   <section class="card memo-block">
     <p>{{ sign_request }}</p>
-    <div class="request-actions">
-      <button type="button" class="btn btn-primary" data-memo-intent data-kind="sign">Подписать</button>
-      <details>
-        <summary class="btn btn-secondary">Есть замечание</summary>
-        <form class="form" data-memo-remark-form>
-          <label for="memo-remark">Замечание</label>
-          <textarea id="memo-remark" name="remark" rows="3" maxlength="{{ remark_max }}" required></textarea>
-          <button type="submit" class="btn btn-primary">Отправить замечание</button>
-        </form>
-      </details>
-    </div>
-  </section>
-  {% endif %}
-
-  {% if actions.decide %}
-  <section class="card memo-block">
-    <form class="form" data-memo-decide-form>
-      <label for="memo-comment">Комментарий — обязателен для «Отказано» и «На доработку»</label>
+    <form class="form" data-memo-act-form>
+      <label for="memo-comment">{{ action_texts.comment }}</label>
       <textarea id="memo-comment" name="comment" rows="3" maxlength="{{ comment_max }}"></textarea>
       <div class="request-actions">
-        <button type="submit" class="btn btn-primary" name="decision" value="approved">Согласовано</button>
-        <button type="submit" class="btn btn-danger" name="decision" value="rejected">Отказано</button>
-        <button type="submit" class="btn btn-secondary" name="decision" value="returned">На доработку</button>
+        <button type="submit" class="btn btn-primary" name="act" value="sign">{{ action_texts.sign }}</button>
+        <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
+        <button type="submit" class="btn btn-secondary" name="act" value="return">{{ action_texts.return }}</button>
+        <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
       </div>
       <p class="hint">{{ decision_hint }}</p>
     </form>
   </section>
   {% endif %}
 
-  {% if actions.edit or actions.send or actions.submit or actions.withdraw or actions.based_on or actions.supplement %}
+  {% if open_question and actions.answer %}
+  <section class="card memo-block">
+    <p>{{ open_question.asked }}</p>
+    <div class="memo-body">{{ open_question.text }}</div>
+    <form class="form" data-memo-answer-form>
+      <label for="memo-answer">{{ action_texts.answer_label }}</label>
+      <textarea id="memo-answer" name="text" rows="3" maxlength="{{ comment_max }}" required></textarea>
+      <button type="submit" class="btn btn-primary">{{ action_texts.answer_button }}</button>
+      <p class="hint">{{ open_question.hint }}</p>
+    </form>
+  </section>
+  {% elif waiting_answer %}
+  <section class="card memo-block"><p class="hint">{{ waiting_answer }}</p></section>
+  {% endif %}
+
+  {% if actions.edit or actions.send or actions.withdraw or actions.based_on or actions.supplement %}
   <section class="card memo-block">
     <div class="request-actions">
       {% if actions.edit %}<a class="btn btn-secondary" href="{{ edit_href }}">Изменить</a>{% endif %}
       {% if actions.send %}<button type="button" class="btn btn-primary" data-memo-intent data-kind="send">{{ send_label }}</button>{% endif %}
-      {% if actions.submit %}<button type="button" class="btn btn-primary" data-memo-post data-path="/submit" data-confirm="{{ submit_confirm }}">Отправить руководителю</button>{% endif %}
       {% if actions.based_on %}<button type="button" class="btn btn-primary" data-memo-post data-path="/based-on">Создать новую на основе этой</button>{% endif %}
       {% if actions.supplement %}<a class="btn btn-primary" href="{{ supplement_href }}">{{ supplement_button }}</a>{% endif %}
       {% if actions.withdraw %}<button type="button" class="btn btn-ghost" data-memo-post data-path="/withdraw" data-confirm="{{ withdraw_confirm }}">Отозвать</button>{% endif %}
@@ -74,16 +75,27 @@
   {% endif %}
   <p class="hint hint-alert" data-memo-status role="status" hidden></p>
 
-  {% if decision %}
-  <section class="card memo-block">
-    <h2>Решение: {{ decision.status }}</h2>
-    <p class="hint">{{ decision.who }} · {{ decision.when }}</p>
-    {% if decision.comment %}<div class="memo-body">{{ decision.comment }}</div>{% endif %}
+  {% if questions %}
+  <section class="card memo-block memo-chat">
+    <h2>{{ chat_title }}</h2>
+    <p class="hint">{{ chat_hint }}</p>
+    {% for item in questions %}
+    <div class="memo-chat-message">
+      <span class="hint">{{ item.question_line }}</span>
+      <div class="memo-body">{{ item.question }}</div>
+    </div>
+    {% if item.answer_line %}
+    <div class="memo-chat-message memo-chat-answer">
+      <span class="hint">{{ item.answer_line }}</span>
+      <div class="memo-body">{{ item.answer }}</div>
+    </div>
+    {% endif %}
+    {% endfor %}
   </section>
   {% endif %}
 
   <section class="card memo-block">
-    <h2>Лист подписей</h2>
+    <h2>Ход записки</h2>
     {% if content_changed %}<p class="hint hint-alert">{{ content_changed_text }}</p>{% endif %}
     {% include "_memo_sheet.html" %}
   </section>

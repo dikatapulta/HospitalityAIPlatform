@@ -8,8 +8,10 @@ PDF делает браузер («Сохранить как PDF» в окне �
 журнала пишет модуль. Сами просмотры на бумагу не идут — это журнал кабинета.
 
 Чего лист не скрывает: правку текста в базе после отправки (той же строкой, что карточка),
-способ подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус,
-пока решения нет, — отозванная записка на бумаге не должна выглядеть живой.
+способ подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
+записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
+Согласующие — по этапам (#1278). Вопросов и ответов на листе нет: это переписка рядом
+с запиской, а не её часть (слово основателя 03.12, PR #1280).
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from hospitality.staff_portal.memos_people import (
 )
 
 Role = memos_api.SignatureRole
+Kind = memos_api.MemoKind
 
 # Поле вокруг штрихов и наименьшая рамка рисунка — в единицах образца (0…1000): точка
 # или черта не должны растянуться на всю строку.
@@ -48,7 +51,7 @@ _INK_MIN_HEIGHT: Final = 120
 async def print_context(
     staff: StaffContext, memo_id: uuid.UUID, config: TenantConfig
 ) -> dict[str, Any]:
-    """Контекст `memo_print.html`: шапка, поля, текст, подписи, решение и строка §9."""
+    """Контекст `memo_print.html`: шапка, поля, текст, подписи по этапам и строка §9."""
     card = await memos_api.get_memo(staff, memo_id)
     if card.sent_at is None or card.number is None:
         raise HTTPException(status_code=404)
@@ -88,7 +91,7 @@ def sheet_context(
             kind=texts.KIND[card.kind].upper(), number=card.number
         ),
         "fields": [
-            (texts.PRINT_TO, titled_name(people, card.addressee_id)),
+            (texts.PRINT_TO, _to_whom(card, people)),
             (texts.PRINT_FROM, titled_name(people, card.author_id)),
             (texts.PRINT_DATE, format_local(card.sent_at, zone)[:10] if card.sent_at else ""),
             (texts.PRINT_SUBJECT, card.title),
@@ -101,12 +104,14 @@ def sheet_context(
         "content_changed": texts.CONTENT_CHANGED if not card.content_intact else None,
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
-        "signers": [
-            _signer_line(card, row, people, zone)
-            for row in card.signatures
-            if row.role is Role.SIGNER
+        "stages": [
+            {
+                "title": texts.STAGE.format(stage=stage),
+                "rows": [_signer_line(card, row, people, zone) for row in rows],
+            }
+            for stage, rows in memos_card.stage_groups(card.signatures)
+            if stage is not None
         ],
-        "decision": _decision_line(card, people, zone),
         "status": _status_line(card),
         "footer": texts.PRINT_FOOTER.format(
             kind=texts.KIND[card.kind], number=card.number, tail=tail
@@ -142,6 +147,13 @@ def _row_of(
     return next((row for row in card.signatures if row.role is role), None)
 
 
+def _to_whom(card: memos_api.MemoCard, people: dict[uuid.UUID, Person]) -> str:
+    """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1)."""
+    if card.addressee_id is not None:
+        return titled_name(people, card.addressee_id)
+    return ", ".join(titled_name(people, user_id) for user_id in card.final_recipient_ids)
+
+
 def _author_line(
     card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
 ) -> dict[str, Any]:
@@ -162,27 +174,15 @@ def _signer_line(
         "name": person_name(people, row.user_id),
         "position": position(people, row.user_id),
         "response": memos_card.response_text(card, row),
-        "remark": row.remark,
+        "remark": row.comment,
         **_mark(row, zone),
     }
 
 
-def _decision_line(
-    card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
-) -> dict[str, Any] | None:
-    """Решение адресата тем же видом, что инициатор; None — решения ещё нет."""
-    if card.decided_at is None:
-        return None
-    return {
-        "label": texts.status_text(card.kind, card.status).upper(),
-        "name": person_name(people, card.addressee_id),
-        "comment": card.decision_comment,
-        **_mark(_row_of(card, Role.ADDRESSEE), zone),
-    }
-
-
 def _status_line(card: memos_api.MemoCard) -> str | None:
-    """Статус записки без решения; объяснительная решения не ждёт — строки нет."""
-    if card.decided_at is not None or card.kind is memos_api.MemoKind.EXPLANATION:
+    """Статус записки — всегда: согласованная, закрытая или стоящая на этапе (§5.1);
+    объяснительная решения не ждёт — строки нет."""
+    if card.kind is Kind.EXPLANATION:
         return None
-    return texts.PRINT_STATUS.format(status=texts.status_text(card.kind, card.status))
+    status = texts.status_text(card.kind, card.status, card.current_stage)
+    return texts.PRINT_STATUS.format(status=status)

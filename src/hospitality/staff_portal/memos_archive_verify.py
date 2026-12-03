@@ -37,7 +37,8 @@ except ImportError:
     print("Нужна библиотека cryptography: pip install cryptography", file=sys.stderr)
     raise SystemExit(2) from None
 
-FORMAT: Final = 2
+# 3 — подпись по этапам (#1278): маршрут «этап:id» в содержимом, «на переделку» и отказ.
+FORMAT: Final = 3
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
 CHECKSUMS: Final = "контрольные-суммы.txt"
@@ -50,19 +51,21 @@ NO_ANSWER: Final = "не ответил(а)"
 
 SEND: Final = "memo_send"
 SIGN: Final = "memo_sign"
-REMARK: Final = "memo_remark"
-DECIDE: Final = "memo_decide"
+RETURN: Final = "memo_return"
+REJECT: Final = "memo_reject"
 # Действие → как назвать строку и сколько текстов подтверждено сверх содержимого записки.
 ACTIONS: Final = {
     SEND: ("Автор", 0),
-    SIGN: ("Подписант", 0),
-    REMARK: ("Подписант с замечанием", 1),
-    DECIDE: ("Решение", 2),
+    SIGN: ("Подписал(а)", 0),
+    RETURN: ("Вернул(а) на переделку", 1),
+    REJECT: ("Отказал(а)", 1),
 }
-DECISIONS: Final = {
+# Итог записки по доказательствам → слова строки «Статус:» листа (те же, что у кабинета).
+OUTCOMES: Final = {
     "approved": "Согласовано",
-    "rejected": "Отказано",
-    "returned": "На доработку",
+    "rejected": "Отказ",
+    "returned": "На переделку",
+    "withdrawn": "Отозвана",
 }
 # Алгоритмы ключей, которые кабинет принимает при привязке устройства (COSE).
 ES256: Final = -7
@@ -187,12 +190,12 @@ def _check_key(device: dict[str, Any], signature: bytes, signed: bytes) -> None:
 
 
 class _SheetParser(HTMLParser):
-    """Подписанные места листа `записки/*.html`: тема, абзацы, замечания, решение."""
+    """Подписанные места листа `записки/*.html`: тема, абзацы, комментарии получателей."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.found: dict[str, list[str]] = {
-            name: [] for name in ("field", "text", "remark", "comment", "decision")
+            name: [] for name in ("field", "text", "remark", "status")
         }
         self._open: list[tuple[str, set[str]]] = []
         self._target: tuple[str, int] | None = None  # какое место читаем и на какой глубине
@@ -229,10 +232,8 @@ class _SheetParser(HTMLParser):
             return "text"
         if "memo-paper-remark" in classes:
             return "remark"
-        if "memo-paper-comment" in classes:
-            return "comment"
-        if tag == "b" and "memo-paper-decision" in around:
-            return "decision"
+        if "memo-paper-status" in classes:
+            return "status"
         return None
 
 
@@ -245,37 +246,63 @@ def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
     parser = _SheetParser()
     parser.feed(html)
     found = {name: _plain(values) for name, values in parser.found.items()}
-    content, rows = memo["content"], memo["signatures"]
+    content = memo["content"]
     paragraphs = [line for line in content[3].splitlines() if line.strip()]
-    remarks = [row["parts"][0] for row in rows if row["action"] == REMARK]
-    decided = [row["parts"] for row in rows if row["action"] == DECIDE]
-    labels = [f"{DECISIONS.get(parts[0], parts[0]).upper()}:" for parts in decided]
-    comments = [parts[1] for parts in decided if parts[1]]
+    comments = [row["parts"][0] for row in _in_order(memo) if row["action"] in (RETURN, REJECT)]
     problems = []
     if found["field"][-1:] != _plain([content[2]]):
         problems.append("тема на листе не та, что в доказательствах")
     if found["text"] != _plain(paragraphs):
         problems.append("текст на листе не тот, что в доказательствах")
-    if found["remark"] != _plain(remarks):
-        problems.append("замечания на листе не те, что в доказательствах")
-    if found["decision"] != _plain(labels):
-        problems.append("решение на листе не то, что в доказательствах")
-    if found["comment"] != _plain(comments):
-        problems.append("комментарий решения на листе не тот, что в доказательствах")
+    if found["remark"] != _plain(comments):
+        problems.append("комментарии «на переделку» и отказа на листе не те, что в доказательствах")
+    if found["status"] != [f"Статус: {OUTCOMES[outcome(memo)]}"]:
+        problems.append("статус на листе не тот, что следует из доказательств")
     return problems
 
 
+def outcome(memo: dict[str, Any]) -> str:
+    """Итог по доказательствам: отказ или «на переделку» — их строкой; подписали все
+    получатели — согласована; иначе записку отозвали (в архив идут только завершённые)."""
+    actions = [row["action"] for row in memo["signatures"] if row["action"] != SEND]
+    if REJECT in actions:
+        return "rejected"
+    if RETURN in actions:
+        return "returned"
+    if actions and all(action == SIGN for action in actions):
+        return "approved"
+    return "withdrawn"
+
+
+def _in_order(memo: dict[str, Any]) -> list[dict[str, Any]]:
+    """Строки как на листе: автор, затем получатели по этапам."""
+    return sorted(
+        memo["signatures"],
+        key=lambda row: (-1 if row.get("stage") is None else row["stage"], row["user_id"]),
+    )
+
+
 def roster_problems(memo: dict[str, Any]) -> list[str]:
-    """Участники: автор один, решает адресат, подписанты — те, что в подписанном списке."""
+    """Участники: автор один, адресата у записки нет, получатели с этапами — те, что
+    в подписанном маршруте; «на переделку» или отказ — не больше одного."""
     content, rows = memo["content"], memo["signatures"]
     problems = []
     if content[0] != "memo" or sum(row["action"] == SEND for row in rows) != 1:
         problems.append("это не отправленная служебная записка")
-    if any(row["action"] == DECIDE and row["user_id"] != content[4] for row in rows):
-        problems.append("решение принял не тот, кому записка адресована")
-    signers = sorted(row["user_id"] for row in rows if row["action"] in (SIGN, REMARK, None))
-    if signers != content[6:]:
-        problems.append("подписанты в листе не те, что в подписанном списке")
+    if content[4]:
+        problems.append("у записки стоит адресат — так записки не ходят")
+    route = [
+        f"{row['stage']}:{uuid.UUID(row['user_id'])}"
+        for row in _in_order(memo)
+        if row["action"] != SEND and row.get("stage") is not None
+    ]
+    signed_route = sorted(content[6:], key=lambda part: (int(part.split(":")[0]), part))
+    if route != signed_route or any(
+        row["action"] != SEND and row.get("stage") is None for row in rows
+    ):
+        problems.append("получатели в листе не те, что в подписанном маршруте")
+    if sum(row["action"] in (RETURN, REJECT) for row in rows) > 1:
+        problems.append("записку закрыли дважды")
     return problems
 
 
@@ -343,9 +370,9 @@ def say(text: str = "", indent: int = 0) -> None:
 
 
 def _row_line(row: dict[str, Any], verdict: Verdict) -> str:
-    label = ACTIONS[row["action"]][0] if row["action"] in ACTIONS else "Подписант"
-    if row["action"] == DECIDE and row["parts"]:
-        label = f"Решение «{DECISIONS.get(row['parts'][0], row['parts'][0])}»"
+    label = ACTIONS[row["action"]][0] if row["action"] in ACTIONS else "Получатель"
+    if row.get("stage") is not None:
+        label = f"Этап {row['stage']}: {label}"
     notes = []
     proof, device = row["proof"], row["device"]
     if device is not None:
@@ -365,8 +392,8 @@ def _show_text(memo: dict[str, Any], *, signed: bool) -> None:
     say(f"Тема: {memo['content'][2]}", 4)
     for line in memo["content"][3].splitlines():
         say(line, 6)
-    for row in memo["signatures"]:
-        for part in row["parts"][0 if row["action"] == REMARK else 1 :]:
+    for row in _in_order(memo):
+        for part in row["parts"]:
             if part:
                 say(f"{row['name']}: {part}", 4)
 
@@ -394,8 +421,8 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     else:
         problems += sheet_problems(memo, sheet.decode("utf-8", "replace"))
     say("Лист: " + ("; ".join(problems) if problems else "совпадает с доказательствами"), 2)
-    # Автор, подписанты, решение — как на листе; в файле строки по времени создания.
-    rows = sorted(memo["signatures"], key=lambda row: {SEND: 0, DECIDE: 2}.get(row["action"], 1))
+    # Автор, затем получатели по этапам — как на листе.
+    rows = _in_order(memo)
     verdicts = [check_signature(memo, row) for row in rows]
     for row, verdict in zip(rows, verdicts, strict=True):
         say(_row_line(row, verdict), 2)

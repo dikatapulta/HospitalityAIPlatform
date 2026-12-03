@@ -91,7 +91,9 @@ def matches(
             return False
     if condition.who:
         needle = condition.who.casefold()
-        people = (memo.author_id, memo.addressee_id, *memo.signer_ids)
+        people = [memo.author_id, *memo.recipient_ids]
+        if memo.addressee_id is not None:
+            people.append(memo.addressee_id)
         if not any(needle in name(user_id).casefold() for user_id in people):
             return False
     return True

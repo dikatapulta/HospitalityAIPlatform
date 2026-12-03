@@ -1,9 +1,9 @@
 """Сотрудники отеля для экранов «Служебных записок» (spec 0077 §3.1, §6, §8; #936).
 
-Имя и службы участника — всем уровням (§8): лист подписей, реестр, выбор адресата,
-подписантов и сотрудника, у которого требуют объяснение. Суперадмина в списке нет.
-Кого предлагать — подсказка формы: право проверяет модуль `memos` ещё раз
-(`access.check_participants`, `access.check_demand_target`).
+Имя и службы участника — всем уровням (§8): лист подписей, реестр, выбор получателей
+по этапам, адресата объяснительной и сотрудника, у которого требуют объяснение.
+Суперадмина в списке нет. Кого предлагать — подсказка формы: право проверяет модуль
+`memos` ещё раз (`route.plan_route`, `access.check_addressee`, `access.check_demand_target`).
 """
 
 from __future__ import annotations
@@ -32,6 +32,9 @@ class Person:
     service_keys: frozenset[str] = frozenset()
     # Должность из «Сотрудников» — только на печатный лист (§5.1); None — не указана.
     job_title: str | None = None
+    # Этап подписи записок и «обязательный» (§3.0, #1278); None — получателем не бывает.
+    memo_stage: int | None = None
+    memo_stage_required: bool = False
 
 
 async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
@@ -47,13 +50,18 @@ async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
             and member.user_status is UserStatus.ACTIVE,
             service_keys=frozenset(member.service_keys),
             job_title=member.job_title,
+            memo_stage=member.memo_stage,
+            memo_stage_required=member.memo_stage_required,
         )
         for member in members
         if not member.is_platform_admin
     }
 
 
-def person_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
+def person_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID | None) -> str:
+    """Имя участника; None — участника нет (адресат записки, §3) — пусто."""
+    if user_id is None:
+        return ""
     person = people.get(user_id)
     return person.name if person else GONE_NAME
 
@@ -98,7 +106,7 @@ def option(user_id: uuid.UUID, person: Person) -> dict[str, str]:
 
 
 def addressees(staff: StaffContext, people: dict[uuid.UUID, Person]) -> list[dict[str, str]]:
-    """Кому можно адресовать записку или объяснительную: `senior` и `manager` (§3.1, §6)."""
+    """Кому можно адресовать объяснительную без требования: `senior` и `manager` (§6)."""
     return [
         option(user_id, person)
         for user_id, person in others(staff, people)
@@ -122,3 +130,27 @@ def demand_targets(staff: StaffContext, people: dict[uuid.UUID, Person]) -> list
         if staff.role_key is StaffRole.MANAGER
         or (person.role is not StaffRole.MANAGER and staff.service_keys & person.service_keys)
     ]
+
+
+def recipient_groups(
+    staff: StaffContext, people: dict[uuid.UUID, Person], chosen: set[uuid.UUID]
+) -> list[dict[str, object]]:
+    """Выпадающий список «Получатели» (§3.1): сотрудники с этапом по группам «Этап N».
+    Обязательные выше этапа автора отмечены и не снимаются — то же правило, что у
+    `route.plan_route`; `chosen` — уже выбранные."""
+    own = people.get(staff.user_id)
+    own_stage = own.memo_stage if own is not None else None
+    groups: dict[int, list[dict[str, object]]] = {}
+    for user_id, person in others(staff, people):
+        if person.memo_stage is None:
+            continue
+        locked = person.memo_stage_required and (own_stage is None or person.memo_stage > own_stage)
+        groups.setdefault(person.memo_stage, []).append(
+            {
+                **option(user_id, person),
+                "position": position(people, user_id),
+                "required": locked,
+                "checked": locked or user_id in chosen,
+            }
+        )
+    return [{"stage": stage, "people": groups[stage]} for stage in sorted(groups)]

@@ -358,17 +358,25 @@
     });
   });
 
-  /* ---------- Должность для печати записок (spec 0077 §5.1) ---------- */
-  root.querySelectorAll("[data-job-title-form]").forEach(function (form) {
+  /* ---------- Для записок: должность (spec 0077 §5.1) и этап подписи (#1278) ---------- */
+  function memoField(form) {
+    if (form.matches("[data-job-title-form]")) {
+      return ["/job-title", { job_title: form.querySelector("input[name=job_title]").value }];
+    }
+    var stage = form.querySelector("select[name=stage]").value;
+    var required = form.querySelector("input[name=required]").checked;
+    return ["/memo-stage", { stage: stage ? Number(stage) : null, required: required }];
+  }
+  root.querySelectorAll("[data-job-title-form], [data-memo-stage-form]").forEach(function (form) {
     var failed = form.querySelector("[data-job-title-error]");
     var button = form.querySelector("button[type=submit]");
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       button.disabled = true;
       failed.hidden = true;
+      var call = memoField(form);
       try {
-        await post("/members/" + form.dataset.userId + "/job-title",
-          { job_title: form.querySelector("input[name=job_title]").value });
+        await post("/members/" + form.dataset.userId + call[0], call[1]);
         window.location.reload();
       } catch (error) {
         failed.textContent = form.dataset.failed;

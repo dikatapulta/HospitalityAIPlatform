@@ -1,9 +1,10 @@
 """«Служебные записки» — экраны записок (spec 0077 §3, §5, §9, §12 PR 4б-2; #936).
 
-Ход записки по HTTP тремя входами: автор пишет черновик и отправляет с подтверждением
-паролем, подписант видит её в «Ждут меня» и числом в меню и подписывает, автор отдаёт
-руководителю, тот возвращает на доработку, автор создаёт новую на основе. Пуши — без
-заголовка записки. Посторонний — 404 на карточке и действии; раздел выключен — 404.
+Ход записки по HTTP тремя входами (этапы — #1278): автор пишет черновик и отправляет
+с подтверждением паролем, получатель этапа 1 видит её в «Ждут меня» и числом в меню и
+подписывает, руководитель этапа 2 спрашивает, автор отвечает, руководитель возвращает на
+переделку, автор создаёт новую на основе. Пуши — без заголовка записки. Посторонний —
+404 на карточке и действии; раздел выключен — 404.
 Лист подписей называет особые случаи ключа: ключ потом отвязал новый пароль и ключ
 привязан после сброса пароля (ревью PR #977, later pr955).
 """
@@ -22,12 +23,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import update
 
 from hospitality.app import create_app
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform import staff_push
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
-from hospitality.platform.models import StaffRole
+from hospitality.platform.models import StaffRole, TenantMembership
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 from hospitality.platform.staff_password_reset import accept_password_reset
 from hospitality.platform.staff_superadmin import issue_password_reset
@@ -172,14 +174,26 @@ def _pushes(fake: RecordingPush, endpoint: str) -> list[dict[str, str]]:
     return [json.loads(payload) for sent_to, payload in fake.sent if sent_to == endpoint]
 
 
+async def stages(boss: uuid.UUID, signers: list[uuid.UUID]) -> None:
+    """Этапы, как их ставит менеджер (§3.0, #1278): `signers` — этап 1, `boss` — этап 2."""
+    async with platform_session_scope() as session:
+        for user_id, stage in [*((signer, 1) for signer in signers), (boss, 2)]:
+            await session.execute(
+                update(TenantMembership)
+                .where(TenantMembership.user_id == user_id)
+                .values(memo_stage=stage)
+            )
+
+
 async def _draft(client: AsyncClient, boss: uuid.UUID, signers: list[uuid.UUID]) -> str:
+    """Черновик с получателями: `signers` — этап 1, `boss` — этап 2, последний."""
+    await stages(boss, signers)
     created = await client.post(
         f"{API}/drafts",
         json={
             "title": TITLE,
             "body": "Прошу закупить 40 полотенец.\nК пятнице.",
-            "addressee_id": str(boss),
-            "signer_ids": [str(user_id) for user_id in signers],
+            "recipient_ids": [str(user_id) for user_id in (*signers, boss)],
         },
         headers=SAME_ORIGIN,
     )
@@ -220,8 +234,11 @@ async def test_memo_flow_over_http(
     }
 
     form = await author.get(f"{MEMOS}/new")
-    assert form.status_code == 200
+    assert form.status_code == 200 and texts.NO_STAGES in form.text  # этапов ещё нет
+    await stages(boss_id, [signer_id])
+    form = await author.get(f"{MEMOS}/new")
     assert "Ерлан Старший" in form.text and "Дана Подписант" in form.text
+    assert "Этап 1" in form.text and "Этап 2" in form.text
     memo_id = await _draft(author, boss_id, [signer_id])
     draft = await author.get(f"{MEMOS}/{memo_id}")
     assert draft.status_code == 200
@@ -232,31 +249,58 @@ async def test_memo_flow_over_http(
     [push] = _pushes(fake_push, phones["signer"])
     assert push["title"] == texts.PUSH_TITLE and push["body"] == texts.PUSH_SIGN
     assert push["url"].endswith(f"/memos/{memo_id}") and TITLE not in json.dumps(push)
+    assert _pushes(fake_push, phones["boss"]) == []  # этап 2 ещё не настал
+    assert (await boss.get(f"{MEMOS}/{memo_id}")).status_code == 404
 
     waiting = await signer.get(MEMOS)
     assert waiting.status_code == 200 and TITLE in waiting.text
     assert 'aria-label="ждут вас: 1"' in waiting.text
     card = await signer.get(f"{MEMOS}/{memo_id}")
     assert "Айгуль Автор просит подписать записку." in card.text
+    assert texts.status_text(memos_api.MemoKind.MEMO, memos_api.MemoStatus.SIGNING, 1) in card.text
     assert await _confirmed(signer, memo_id, {"kind": "sign"}) == "signing"
     assert TITLE not in (await signer.get(MEMOS)).text  # ответ дан — «Ждут меня» пуста
-
-    submitted = await author.post(f"{API}/{memo_id}/submit", json={}, headers=SAME_ORIGIN)
-    assert submitted.status_code == 200, submitted.text
     [push] = _pushes(fake_push, phones["boss"])
-    assert push["body"] == texts.PUSH_RECEIVED
+    assert push["body"] == texts.PUSH_SIGN
 
-    returned = {"kind": "decide", "decision": "returned", "comment": "Уточните сумму"}
-    assert await _confirmed(boss, memo_id, returned) == "returned"
+    asked = await boss.post(
+        f"{API}/{memo_id}/question", json={"text": "Какой поставщик?"}, headers=SAME_ORIGIN
+    )
+    assert asked.status_code == 200, asked.text
     [push] = _pushes(fake_push, phones["author"])
-    assert push["body"] == texts.PUSH_DECIDED and "Уточните" not in json.dumps(push)
+    assert push["body"] == texts.PUSH_QUESTION and "поставщик" not in json.dumps(push)
+    asked_card = (await author.get(f"{MEMOS}/{memo_id}")).text
+    assert "Какой поставщик?" in asked_card and texts.ANSWER_BUTTON in asked_card
+    answered = await author.post(
+        f"{API}/{memo_id}/answer", json={"text": "ТОО «Текстиль»"}, headers=SAME_ORIGIN
+    )
+    assert answered.status_code == 200, answered.text
+    assert _pushes(fake_push, phones["boss"])[-1]["body"] == texts.PUSH_ANSWERED
+
+    returned = {"kind": "return", "comment": "Уточните сумму"}
+    assert await _confirmed(boss, memo_id, returned) == "returned"
+    pushed = _pushes(fake_push, phones["author"])
+    assert pushed[-1]["body"] == texts.PUSH_DECIDED and "Уточните" not in json.dumps(pushed)
 
     sheet = (await author.get(f"{MEMOS}/{memo_id}")).text
-    for expected in ("Подписал(а)", "Отправил(а)", "Решение: На доработку", "Уточните сумму"):
+    for expected in (
+        "Подписал(а)",
+        "Отправил(а)",
+        texts.RETURNED,
+        "Уточните сумму",
+        "Этап 1",
+        "Этап 2",
+        "Вопрос — Ерлан Старший",
+        "Ответ — Айгуль Автор",
+        "ТОО «Текстиль»",
+    ):
         assert expected in sheet
     assert "подтверждено паролем кабинета" in sheet
-    assert "Просмотры (2)" in sheet and "Дана Подписант —" in sheet
+    assert "Просмотры (" in sheet and "Дана Подписант —" in sheet
     assert "Создать новую на основе этой" in sheet
+    # Вопросы — окошко рядом с запиской, а не её часть: на печати их нет (слово основателя 03.12).
+    printed = (await author.get(f"{MEMOS}/{memo_id}/print")).text
+    assert "Какой поставщик?" not in printed and "ТОО «Текстиль»" not in printed
 
     again = await author.post(f"{API}/{memo_id}/based-on", json={}, headers=SAME_ORIGIN)
     assert again.status_code == 200, again.text
@@ -275,7 +319,7 @@ async def test_stranger_and_section_off(
     await _member(author, portal_hotel, "Айгуль Автор")
     await _member(stranger, portal_hotel, "Посторонний")
     memo_id = await _draft(author, portal_hotel.user_id, [])
-    assert await _confirmed(author, memo_id, {"kind": "send"}) == "submitted"
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
 
     assert (await stranger.get(f"{MEMOS}/{memo_id}")).status_code == 404
     begun = await stranger.post(
@@ -297,8 +341,9 @@ def _row(**fields: object) -> memos_api.SignatureRead:
     base: dict[str, object] = {
         "user_id": uuid.uuid4(),
         "role": memos_api.SignatureRole.SIGNER,
+        "stage": 1,
         "response": memos_api.SignatureResponse.SIGNED,
-        "remark": None,
+        "comment": None,
         "method": ConfirmationMethod.PASSKEY,
         "signed_at": datetime(2026, 11, 11, 9, 5, tzinfo=UTC),
         "sample": None,

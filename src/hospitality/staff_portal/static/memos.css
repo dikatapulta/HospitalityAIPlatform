@@ -113,3 +113,12 @@
   width: 160px; max-height: 130px; object-fit: contain; object-position: left center; padding: 8px;
   border: 1px solid var(--line); border-radius: var(--radius); background: #fff;
 }
+
+/* Ход записки по этапам (#1278): заголовок группы «Этап N»; получатели — выпадающим списком. */
+.memo-stage { margin: 12px 0 4px; font-size: var(--fs-md); font-weight: 600; }
+.memo-recipients { margin: 4px 0 8px; }
+.memo-recipients > summary { cursor: pointer; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.memo-recipients[open] > summary { margin-bottom: 8px; }
+/* «Вопросы к записке» — окошко-чат рядом с запиской: ответ автора — справа. */
+.memo-chat-message { max-width: 85%; margin: 8px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line-soft); }
+.memo-chat-answer { margin-left: auto; }
