@@ -179,6 +179,7 @@ ignore = ["S101"]
 "alembic/versions/*" = ["S608"]
 # Инструменты CI и щит публичности зовут git и node из PATH списком аргументов, без шелла.
 "src/hospitality/tools/ci_scope.py" = ["S603", "S607"]
+"src/hospitality/tools/ci_tests_on_base.py" = ["S603", "S607"]
 "src/hospitality/tools/js_check.py" = ["S603", "S607"]
 "src/hospitality/tools/mutation_nightly.py" = ["S603", "S607"]
 "ops/public_guard.py" = ["S603", "S607"]
