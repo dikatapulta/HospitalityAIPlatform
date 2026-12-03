@@ -145,6 +145,7 @@ def test_no_pip_install_bypassing_lock() -> None:
         (".github/workflows/ci.yml", "run: ./ops/install-deps.sh dev"),
         (".github/workflows/ci.yml", "run: ./ops/install-deps.sh runtime"),
         (".github/workflows/smoke.yml", "run: ./ops/install-deps.sh dev"),
+        (".github/workflows/mutation.yml", "run: ./ops/install-deps.sh mutation"),
     ],
 )
 def test_install_sites_call_script(relative: str, expected: str) -> None:

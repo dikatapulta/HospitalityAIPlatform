@@ -7,6 +7,9 @@
 #                                  образ (ops/Dockerfile), миграции и алерт в CI
 #   ops/install-deps.sh dev      — то же плюс dev-инструменты, пакет editable, uv остаётся
 #                                  (им `make lock` пересобирает лок): make venv, check в CI
+#   ops/install-deps.sh mutation — то же, что dev, плюс cosmic-ray: ночная мутационная проверка
+#                                  (#1040, .github/workflows/mutation.yml); пакет editable —
+#                                  тесты обязаны импортировать испорченный файл из src/
 #
 # Ставит в Python из переменной PYTHON (по умолчанию python3 из PATH): make venv
 # передаёт PYTHON=.venv/bin/python. Порядок: точная версия uv → список версий
@@ -20,8 +23,9 @@ mode=${1:-}
 case "$mode" in
   runtime) extras="" ;;
   dev) extras="--extra dev" ;;
+  mutation) extras="--extra dev --extra mutation" ;;
   *)
-    echo "использование: ops/install-deps.sh runtime|dev" >&2
+    echo "использование: ops/install-deps.sh runtime|dev|mutation" >&2
     exit 2
     ;;
 esac
@@ -49,7 +53,7 @@ fi
 # пакета, которого в списке нет, pip не поставит, а упадёт.
 "$PYTHON" -m pip install --quiet --disable-pip-version-check --require-hashes -r "$requirements"
 
-if [ "$mode" = dev ]; then
+if [ "$mode" != runtime ]; then
   "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps -e .
 else
   "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps .

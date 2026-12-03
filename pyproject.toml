@@ -132,6 +132,12 @@ dev = [
     "shellcheck-py>=0.10",
     "diff-cover>=9.0",
 ]
+# Ночная мутационная проверка (#1040, spec 0092) — только job mutation в
+# .github/workflows/mutation.yml (`ops/install-deps.sh mutation`): в `make venv`, `check`
+# и `audit` не входит. Граница `<9` — формат базы сеанса, которую читает отчёт.
+mutation = [
+    "cosmic-ray>=8.9,<9",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/hospitality"]
@@ -175,6 +181,7 @@ ignore = ["S101"]
 "src/hospitality/tools/ci_scope.py" = ["S603", "S607"]
 "src/hospitality/tools/ci_tests_on_base.py" = ["S603", "S607"]
 "src/hospitality/tools/js_check.py" = ["S603", "S607"]
+"src/hospitality/tools/mutation_nightly.py" = ["S603", "S607"]
 "ops/public_guard.py" = ["S603", "S607"]
 
 [tool.ruff.lint.isort]
