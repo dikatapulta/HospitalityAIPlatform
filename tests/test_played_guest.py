@@ -61,8 +61,10 @@ def quiet_cli(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # `main()` ставит корневому логгеру WARNING; уровень пережил бы тест (#1096).
     monkeypatch.setattr(played_guest, "configure_logging", lambda level: None)
     monkeypatch.setattr(played_guest, "build_provider", _no_calls)
-    # `main()` пишет режим в окружение процесса: setenv здесь вернёт прежнее после теста.
+    # `main()` пишет режим и модель витрины в окружение процесса: setenv здесь вернёт
+    # прежнее после теста.
     monkeypatch.setenv("ENABLE_SERVICE_REQUESTS", "false")
+    monkeypatch.setenv("LLM_MODEL_SHOWROOM", "")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -358,7 +360,8 @@ def test_plan_prints_price_without_calls(
 ) -> None:
     assert played_guest.main(["--mode", "consultations", "--plan"]) == 0
     printed = capsys.readouterr().out
-    assert "Диалогов: 148" in printed and "Верхняя оценка прогона: $" in printed
+    assert "Диалогов: 170" in printed and "Верхняя оценка прогона: $" in printed
+    assert "витрина claude-sonnet-5" in printed and "Ход посетителя витрины" in printed
 
 
 def test_paid_run_refused_without_ceiling_or_off_this_machine(
