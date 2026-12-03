@@ -57,16 +57,23 @@ _TABLE_STAY: Final = timedelta(days=3)
 
 @dataclass(frozen=True)
 class Budget:
-    """Потолок прогона и оценки шагов (§5): хода гостя с ходом игрока и судьи."""
+    """Потолок прогона и оценки шагов (§5): хода гостя с ходом игрока и судьи.
+
+    `showroom_turn_usd` — ход посетителя витрины: помощник с ходом игрока (§8 п. 4).
+    """
 
     ceiling_usd: Decimal
     turn_usd: Decimal
     judge_usd: Decimal
+    showroom_turn_usd: Decimal = Decimal(0)
+
+    def turn_for(self, scenario: Scenario) -> Decimal:
+        return self.showroom_turn_usd if scenario.showroom else self.turn_usd
 
     def dialog_usd(self, scenario: Scenario) -> Decimal:
         if scenario.walk:
             return Decimal(0)
-        return scenario.max_turns * self.turn_usd + self.judge_usd
+        return scenario.max_turns * self.turn_for(scenario) + self.judge_usd
 
 
 @dataclass

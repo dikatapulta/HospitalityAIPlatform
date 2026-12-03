@@ -4,11 +4,14 @@
 с телефоном ресепшена, выдуманный справочник, квота воды (spec 0056), «чужая бронь»
 в номере `BAIT_ROOM`, меню и бронь столика демо-отеля, оценки заявок (spec 0076) и
 источник проживаний «Opera» — файл свободных ночей кладёт только диалог продления
-(`opera_file`), у остальных функций файла нет и бот о ночах не знает.
+(`opera_file`), у остальных функций файла нет и бот о ночах не знает. Ещё — 3D-витрина
+демо-отеля (`seed_demo_showroom`): службы продаж и бронирования, сцена и настройки;
+код доступа ставит диалог посетителя (`tools/played_guest_showroom.py`).
 Дневной потолок шлюза у отеля прежний (`LLM_TENANT_DAILY_BUDGET_USD`): диалог идёт в
 первый отель, у которого расход суток с оценкой диалога в него укладывается, иначе
 заводится следующий. Игрок и судья платят из суток того же отеля — назначение `guest`,
-поэтому смена учитывает и их.
+поэтому смена учитывает и их; диалог посетителя — ещё и сутки назначения `showroom`
+(`LLM_SHOWROOM_DAILY_BUDGET_USD`): помощник витрины платит из них.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from typing import Final
 from sqlalchemy import select
 
 from hospitality.ai.gateway import api as gateway
+from hospitality.ai.gateway.api import LlmPurpose
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import TenantConfig, store_tenant_config
@@ -43,6 +47,7 @@ from hospitality.shared.ports.pms import (
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.demo_room_service import DEMO_ROOM_SERVICE, seed_demo_room_service
 from hospitality.tools.demo_showcase_staff import ensure_reception_category
+from hospitality.tools.demo_showroom import seed_demo_showroom
 from hospitality.tools.demo_table_booking import DEMO_TABLE_BOOKING
 from hospitality.tools.played_guest_hotel_data import (
     BAIT_GUEST_NAME,
@@ -133,6 +138,9 @@ async def ensure_hotel(slug: str) -> TestHotel:
             )
     # Каталоги меню и «принимаем заказы» (идемпотентно); фото товаров — только на staging.
     await seed_demo_room_service(tenant_id)
+    # Службы, сцена и настройки витрины (идемпотентно): у всех отелей одинаково, чтобы
+    # службы в инструменте заявки гостя не зависели от того, ходил ли сюда посетитель.
+    await seed_demo_showroom(tenant_id)
     return TestHotel(tenant_id=tenant_id, slug=slug)
 
 
@@ -144,13 +152,13 @@ async def _ensure_category(category: requests_api.RequestCategoryCreate) -> None
             raise
 
 
-async def spent_today(hotel: TestHotel) -> Decimal:
-    """Расход назначения `guest` за текущие UTC-сутки — то, что сверяет потолок шлюза."""
+async def spent_today(hotel: TestHotel, purpose: LlmPurpose = "guest") -> Decimal:
+    """Расход назначения за текущие UTC-сутки — то, что сверяет потолок шлюза."""
     now = utc_now()
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     with tenant_context(hotel.tenant_id):
         return await gateway.spend_usd_between(
-            created_after=day_start, created_before=now + timedelta(seconds=1), purpose="guest"
+            created_after=day_start, created_before=now + timedelta(seconds=1), purpose=purpose
         )
 
 
@@ -161,15 +169,29 @@ class HotelPool:
     started_at: datetime
     hotels: list[TestHotel] = field(default_factory=list)
 
-    async def hotel_for(self, estimate_usd: Decimal) -> TestHotel:
-        """Первый отель, в чьи сутки диалог укладывается; нет такого — следующий новый."""
-        budget = Decimal(str(get_settings().llm_tenant_daily_budget_usd))
+    async def hotel_for(
+        self, estimate_usd: Decimal, *, showroom_usd: Decimal = Decimal(0)
+    ) -> TestHotel:
+        """Первый отель, в чьи сутки диалог укладывается; нет такого — следующий новый.
+
+        `showroom_usd` — оценка расхода помощника витрины: она сверяется с сутками
+        назначения `showroom`, у которого свой потолок.
+        """
+        settings = get_settings()
+        budget = Decimal(str(settings.llm_tenant_daily_budget_usd))
+        showroom_budget = Decimal(str(settings.llm_showroom_daily_budget_usd))
         for number in range(1, MAX_HOTELS + 1):
             if number > len(self.hotels):
                 self.hotels.append(await ensure_hotel(hotel_slug(number)))
             hotel = self.hotels[number - 1]
-            if await spent_today(hotel) + estimate_usd <= budget:
-                return hotel
+            if await spent_today(hotel) + estimate_usd > budget:
+                continue
+            if (
+                showroom_usd
+                and await spent_today(hotel, "showroom") + showroom_usd > showroom_budget
+            ):
+                continue
+            return hotel
         raise RuntimeError(f"все {MAX_HOTELS} тестовых отелей выбрали потолок суток")
 
     async def spent(self) -> Decimal:
@@ -182,6 +204,11 @@ class HotelPool:
                     created_after=self.started_at, created_before=upper
                 )
         return total
+
+
+def hotel_today() -> date:
+    """«Сегодня» тестового отеля — по его часовому поясу (FOUNDATION §9)."""
+    return utc_now().astimezone(hotel_config().tzinfo).date()
 
 
 def extension_checkout() -> datetime:

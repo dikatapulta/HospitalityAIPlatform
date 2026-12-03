@@ -10,15 +10,20 @@
 правила и модель вместе; выше — 429 `ERR-SHOWROOM-003`. Деньги держит бюджет
 назначения `showroom`, лимит — шум и перебор. Фраза не хранится и в лог не пишется:
 в ней может оказаться то, что посетитель зря написал.
+
+Провайдер хода — зависимость `get_showroom_llm_provider` (None → боевой провайдер модели
+`LLM_MODEL_SHOWROOM`); подменяют её тесты и сыгранный гость (spec 0090 §8 п. 4) — тот же
+приём, что `get_web_llm_provider` веб-чата.
 """
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from hospitality.ai.gateway.api import LlmProvider
 from hospitality.ai.showroom import navigate as assistant
 from hospitality.ai.showroom.navigate import MAX_TEXT_LENGTH, Source
 from hospitality.ai.tools.navigate_showroom import Audience
@@ -59,20 +64,36 @@ class NavigateResponse(BaseModel):
     source: Source
 
 
+def get_showroom_llm_provider() -> LlmProvider | None:
+    """Провайдер хода помощника по умолчанию (None → боевой провайдер `LLM_MODEL_SHOWROOM`)."""
+    return None
+
+
 @router.post(
     "/{tenant_slug}/navigate",
     responses={code: {"model": ErrorResponse} for code in (403, 404, 429)},
 )
-async def navigate(request: Request, tenant_slug: str, body: NavigateRequest) -> NavigateResponse:
+async def navigate(
+    request: Request,
+    tenant_slug: str,
+    body: NavigateRequest,
+    provider: Annotated[LlmProvider | None, Depends(get_showroom_llm_provider)],
+) -> NavigateResponse:
     """Фраза посетителя страницы витрины (§2.3)."""
     showroom = await access.open_showroom(tenant_slug)
     access.require_access(showroom, request)
     with tenant_context(showroom.tenant_id):
-        return await answer(body, settings=showroom.settings, client_ip=client_ip(request))
+        return await answer(
+            body, settings=showroom.settings, client_ip=client_ip(request), provider=provider
+        )
 
 
 async def answer(
-    body: NavigateRequest, *, settings: ShowroomConfig, client_ip: str
+    body: NavigateRequest,
+    *,
+    settings: ShowroomConfig,
+    client_ip: str,
+    provider: LlmProvider | None = None,
 ) -> NavigateResponse:
     """Лимиты, затем ход помощника по сцене отеля (внутри `tenant_context`).
 
@@ -98,6 +119,7 @@ async def answer(
         language=body.language[:2].lower(),
         today=utc_now().astimezone(config.tzinfo).date(),
         assistant_enabled=settings.assistant_enabled,
+        provider=provider,
     )
     return NavigateResponse(commands=result.commands, reply=result.reply, source=result.source)
 

@@ -35,7 +35,7 @@ Cookie — `HttpOnly; Secure; SameSite=Strict; Path=/showroom/{slug}`, 7 дне�
 | Файл | Что |
 | --- | --- |
 | `router.py` | Маршруты выше; PR (б) и (в) добавляют по строке `include_router` (`navigate.py`, `request_form.py`) |
-| `navigate.py` | Помощник: маршрут посетителя и `answer` — лимиты, сцена, «сегодня» в поясе отеля, ход `ai/showroom` (его же зовёт кабинет, `staff_portal/showroom_api.py`) |
+| `navigate.py` | Помощник: маршрут посетителя и `answer` — лимиты, сцена, «сегодня» в поясе отеля, ход `ai/showroom` (его же зовёт кабинет, `staff_portal/showroom_api.py`); провайдер хода — зависимость `get_showroom_llm_provider` (None — модель `LLM_MODEL_SHOWROOM`), её подменяют тесты и сыгранный гость (spec 0090 §8 п. 4) |
 | `access.py` | Витрина по slug (`open_showroom`), доступ, проверка кода с лимитами, cookie |
 | `page.py` | HTML страницы и экрана кода: шапка прототипа (название, цифры сцены в `[data-sr-stats]`, языки), заголовки (CSP `default-src 'self'`, `noindex`), `viewer_config` — общий с кабинетом (с пределом группы `maxGroupRooms`) |
 | `texts.py` | Надписи en/ru/kk (ru — spec §5, en и kk — перевод PR а, founder-review); `assistant_*` — поле помощника (PR б); вливает `texts_ui.py` |
