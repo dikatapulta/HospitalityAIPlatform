@@ -28,10 +28,12 @@ from hospitality.platform import (
     staff_job_titles,
     staff_manager_grants,
     staff_memo_archive,
+    staff_memo_stages,
     staff_superadmin,
     staff_team,
 )
 from hospitality.platform.models import MAX_JOB_TITLE_CHARS, AiRecipient, StaffRole
+from hospitality.platform.staff_memo_stages import MAX_MEMO_STAGE
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
 from hospitality.staff_portal import memos, memos_push, team
@@ -100,6 +102,16 @@ class JobTitleBody(BaseModel):
     @classmethod
     def _one_line(cls, value: str) -> str:
         return " ".join(value.split())
+
+
+class MemoStageBody(BaseModel):
+    """Этап подписи записок (spec 0077 §3.0, #1278): номер 1…9 или None — снять;
+    «обязательный» без номера не бывает — снимается вместе с ним."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stage: int | None = Field(ge=1, le=MAX_MEMO_STAGE)
+    required: bool = False
 
 
 class InviteLinkView(BaseModel):
@@ -248,6 +260,28 @@ async def set_team_member_job_title(
     await memos.require_section(context)
     await staff_job_titles.set_member_job_title(
         user_id, context.tenant_id, body.job_title or None, actor_user_id=context.user_id
+    )
+    return {"ok": True}
+
+
+@router.post(
+    "/team/members/{user_id}/memo-stage",
+    summary="Этап подписи служебных записок у сотрудника (spec 0077 §3.0, #1278)",
+)
+async def set_team_member_memo_stage(
+    request: Request, user_id: uuid.UUID, body: MemoStageBody
+) -> dict[str, bool]:
+    """Как должность: прав не даёт, поэтому себе — можно; суперадмину — 409 ERR-AUTH-013,
+    не из этого отеля — 404 ERR-AUTH-008. Записки у отеля выключены — 404. Маршрут уже
+    отправленных записок правка не меняет: этап записан в их лист отправкой."""
+    context = await _authorized_manager(request)
+    await memos.require_section(context)
+    await staff_memo_stages.set_member_memo_stage(
+        user_id,
+        context.tenant_id,
+        body.stage,
+        required=body.required,
+        actor_user_id=context.user_id,
     )
     return {"ok": True}
 

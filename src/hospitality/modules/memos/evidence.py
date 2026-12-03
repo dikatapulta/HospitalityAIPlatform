@@ -10,7 +10,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping
 
-from hospitality.modules.memos.access import signer_ids
 from hospitality.modules.memos.cards import OpenedCard, proof_key_ids, signed_action
 from hospitality.modules.memos.codec import content_parts
 from hospitality.modules.memos.evidence_schemas import (
@@ -19,6 +18,7 @@ from hospitality.modules.memos.evidence_schemas import (
     SignatureEvidence,
 )
 from hospitality.modules.memos.models import MemoSignature
+from hospitality.modules.memos.route import route_of
 from hospitality.platform.staff_confirm import ConfirmationProof
 from hospitality.platform.staff_passkey_history import PasskeyHistory
 from hospitality.platform.staff_passkey_records import PasskeyRecord, passkey_records
@@ -38,7 +38,7 @@ def memo_evidence(
     return MemoEvidence(
         tenant_id=card.memo.tenant_id,
         memo_id=card.memo.id,
-        content=tuple(content_parts(card.memo, signer_ids(card.rows))),
+        content=tuple(content_parts(card.memo, route_of(card.rows))),
         signatures=tuple(
             _signature(card, row, stored, histories, records)
             for row, stored in zip(card.rows, card.proofs, strict=True)
@@ -55,11 +55,12 @@ def _signature(
 ) -> SignatureEvidence:
     if stored is None:
         return SignatureEvidence(
-            user_id=row.user_id, action=None, parts=(), proof=None, device=None
+            user_id=row.user_id, stage=row.stage, action=None, parts=(), proof=None, device=None
         )
-    action, parts = signed_action(card.memo, row)
+    action, parts = signed_action(row)
     return SignatureEvidence(
         user_id=row.user_id,
+        stage=row.stage,
         action=action,
         parts=parts,
         proof=stored,

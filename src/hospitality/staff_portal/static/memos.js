@@ -3,9 +3,9 @@
  * memos_actions_api.py, memos_demands_api.py). Действие под именем —
  * window.NecturnMemoConfirm.run (static/memo_confirm.js): окно подтверждения ключом или паролем.
  *   Черновик: «Сохранить черновик» → POST drafts (новый) или {id}/draft; «Отправить…» —
- *     сохранить, затем подтвердить действие send → карточка.
- *   Карточка: «Подписать» / «Есть замечание» / решение руководителя — через окно
- *     подтверждения; «Отправить руководителю», «Отозвать», «на основе» — POST без него.
+ *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278).
+ *   Карточка: «Подписать» / «На переделку» / «Отказ» — через окно подтверждения;
+ *     «Вопрос», «Ответить», «Отозвать», «на основе» — POST без него.
  *   Печать (memo_print.html): «Печать / сохранить в PDF» — window.print().
  *   Объяснительная (PR 5б): черновик, «Дополнить» и «Подать» — как черновик записки;
  *     требование — «Получил(а)» окном подтверждения, «Отозвать требование» — POST без него,
@@ -40,9 +40,11 @@
 
   function refusal(msg, error) {
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
-    if (error.reason === "not_a_member" || error.reason === "not_senior_or_manager") {
+    if (error.reason === "not_a_member" || error.reason === "not_senior_or_manager" ||
+        error.reason === "no_stage") {
       return msg.msgMembersChanged;
     }
+    if (error.reason === "empty") return msg.msgPickRecipients;
     return msg.msgFailed;
   }
 
@@ -55,23 +57,24 @@
     var template = draft.querySelector("[data-template]");
     var body = draft.querySelector("#memo-body");
     var sendButton = draft.querySelector("[data-draft-send]");
-    var signers = Array.prototype.slice.call(draft.querySelectorAll("[data-signer]"));
-    var maxSigners = Number(dmsg.maxSigners);
+    var recipients = Array.prototype.slice.call(draft.querySelectorAll("[data-recipient]"));
+    /* Обязательные приходят отмеченными и выключенными (§3.1): их не снять и не трогать. */
+    var required = recipients.filter(function (box) { return box.disabled; });
+    var maxRecipients = Number(dmsg.maxRecipients);
+    var summary = draft.querySelector("[data-recipients-summary]");
     var lastTemplateBody = template.selectedOptions[0] ? template.selectedOptions[0].dataset.body : "";
 
-    var addressee = draft.querySelector("#memo-addressee");
-    /* Адресат подписантом быть не может (§3.1): его строка снимается и гаснет. */
-    var syncSigners = function () {
-      signers.forEach(function (box) { if (box.value === addressee.value) box.checked = false; });
-      var picked = signers.filter(function (box) { return box.checked; }).length;
-      signers.forEach(function (box) {
-        box.disabled = box.value === addressee.value || (!box.checked && picked >= maxSigners);
+    var syncRecipients = function () {
+      var picked = recipients.filter(function (box) { return box.checked; }).length;
+      recipients.forEach(function (box) {
+        if (required.indexOf(box) < 0) box.disabled = !box.checked && picked >= maxRecipients;
       });
-      sendButton.textContent = picked ? sendButton.dataset.labelSigners : sendButton.dataset.labelAddressee;
+      if (summary) {
+        summary.textContent = picked ? summary.dataset.picked.replace("{count}", picked) : summary.dataset.pick;
+      }
     };
-    signers.forEach(function (box) { box.addEventListener("change", syncSigners); });
-    addressee.addEventListener("change", syncSigners);
-    syncSigners();
+    recipients.forEach(function (box) { box.addEventListener("change", syncRecipients); });
+    syncRecipients();
 
     template.addEventListener("change", function () {
       var next = template.selectedOptions[0].dataset.body || "";
@@ -87,8 +90,7 @@
         template_key: template.value || null,
         title: draft.querySelector("#memo-title").value.trim(),
         body: body.value.trim(),
-        addressee_id: addressee.value,
-        signer_ids: signers.filter(function (box) { return box.checked; }).map(function (box) { return box.value; })
+        recipient_ids: recipients.filter(function (box) { return box.checked; }).map(function (box) { return box.value; })
       };
     };
 
@@ -96,7 +98,6 @@
     var save = async function () {
       var data = collect();
       if (!data.title || !data.body) { show(dstatus, dmsg.msgFillTitleBody); return null; }
-      if (!data.addressee_id) { show(dstatus, dmsg.msgPickAddressee); return null; }
       var id = draft.dataset.draftId;
       try {
         var saved = await post(dmsg.api, id ? "/" + id + "/draft" : "/drafts", data);
@@ -121,6 +122,10 @@
       saveButton.disabled = false;
     });
     sendButton.addEventListener("click", async function () {
+      if (!recipients.some(function (box) { return box.checked; })) {
+        show(dstatus, dmsg.msgPickRecipients);
+        return;
+      }
       sendButton.disabled = true;
       show(dstatus, "");
       var saved = await save();
@@ -292,23 +297,38 @@
     button.addEventListener("click", function () { confirmed({ kind: button.dataset.kind }); });
   });
 
-  var remarkForm = card.querySelector("[data-memo-remark-form]");
-  if (remarkForm) {
-    remarkForm.addEventListener("submit", function (event) {
+  async function plain(path, body) {
+    show(cstatus, "");
+    try {
+      await post(cmsg.api, "/" + memoId + path, body);
+      window.location.reload();
+    } catch (error) {
+      show(cstatus, refusal(cmsg, error));
+    }
+  }
+
+  /* Получатель своего этапа (#1278): «Подписать», «На переделку», «Отказ» — окном
+   * подтверждения; «Вопрос» — POST без него. Комментарий обязателен у трёх последних. */
+  var actForm = card.querySelector("[data-memo-act-form]");
+  if (actForm) {
+    actForm.addEventListener("submit", function (event) {
       event.preventDefault();
-      var remark = remarkForm.querySelector("textarea").value.trim();
-      if (remark) confirmed({ kind: "remark", remark: remark });
+      var act = event.submitter ? event.submitter.value : "sign";
+      var comment = actForm.querySelector("textarea").value.trim();
+      if (act === "sign") { confirmed({ kind: "sign" }); return; }
+      if (!comment) { show(cstatus, cmsg.msgCommentRequired); return; }
+      if (act === "question") { plain("/question", { text: comment }); return; }
+      confirmed({ kind: act, comment: comment });
     });
   }
 
-  var decideForm = card.querySelector("[data-memo-decide-form]");
-  if (decideForm) {
-    decideForm.addEventListener("submit", function (event) {
+  var answerForm = card.querySelector("[data-memo-answer-form]");
+  if (answerForm) {
+    answerForm.addEventListener("submit", function (event) {
       event.preventDefault();
-      var decision = event.submitter ? event.submitter.value : "approved";
-      var comment = decideForm.querySelector("textarea").value.trim();
-      if (decision !== "approved" && !comment) { show(cstatus, cmsg.msgCommentRequired); return; }
-      confirmed({ kind: "decide", decision: decision, comment: comment });
+      var text = answerForm.querySelector("textarea").value.trim();
+      if (!text) { show(cstatus, cmsg.msgAnswerRequired); return; }
+      plain("/answer", { text: text });
     });
   }
 

@@ -58,8 +58,7 @@
 .memo-paper-signers small { font-size: 7.5pt; }
 .memo-paper-signers .memo-paper-remark { font-size: 9pt; font-style: italic; white-space: pre-wrap; }
 
-.memo-paper-decision { padding-top: 3mm; }
-.memo-paper-comment { padding-top: 1.5mm; font-size: 11pt; white-space: pre-wrap; }
+.memo-paper-signers h3 { padding-top: 1.5mm; font-size: 8pt; font-weight: 700; break-after: avoid; }
 .memo-paper-status { padding-top: 4mm; font-weight: 700; }
 .memo-paper-footer {
   margin-top: 8mm; padding-top: 2mm; border-top: 1px solid #000; font-size: 8pt; line-height: 1.25;

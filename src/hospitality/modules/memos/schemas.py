@@ -31,9 +31,8 @@ from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 
 TITLE_MAX_CHARS: Final = 200
 BODY_MAX_CHARS: Final = 6000
-REMARK_MAX_CHARS: Final = 1000
-COMMENT_MAX_CHARS: Final = 1000
-MAX_SIGNERS: Final = 10
+COMMENT_MAX_CHARS: Final = 1000  # комментарий получателя, вопрос и ответ (§3.4)
+MAX_RECIPIENTS: Final = 15
 # Образец подписи: штрихи в квадрате 0…1000; больше — не рука, а мусор.
 MAX_STROKES: Final = 64
 MAX_STROKE_POINTS: Final = 4000
@@ -44,28 +43,27 @@ _Title = Annotated[
 _Body = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=BODY_MAX_CHARS)
 ]
-_Remark = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=REMARK_MAX_CHARS)
+_Comment = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=COMMENT_MAX_CHARS)
 ]
-_Comment = Annotated[str, StringConstraints(strip_whitespace=True, max_length=COMMENT_MAX_CHARS)]
 
 
 class MemoDraftInput(BaseModel):
-    """Черновик записки (§3.1): без подписантов — можно, адресат — один."""
+    """Черновик записки (§3.1): получатели — сотрудники с этапом; обязательных черновик
+    добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя."""
 
     model_config = ConfigDict(frozen=True)
 
     template_key: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,39}$")
     title: _Title
     body: _Body
-    addressee_id: uuid.UUID
-    signer_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_SIGNERS)
+    recipient_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_RECIPIENTS)
 
-    @field_validator("signer_ids")
+    @field_validator("recipient_ids")
     @classmethod
-    def _signers_unique(cls, value: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
+    def _recipients_unique(cls, value: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
         if len(set(value)) != len(value):
-            raise ValueError("signer listed twice")
+            raise ValueError("recipient listed twice")
         return value
 
 
@@ -98,50 +96,46 @@ class ExplanationText(BaseModel):
     addressee_id: uuid.UUID | None = None
 
 
-class MemoDecision(enum.StrEnum):
-    APPROVED = MemoStatus.APPROVED.value
-    REJECTED = MemoStatus.REJECTED.value
-    RETURNED = MemoStatus.RETURNED.value
-
-
 class SendIntent(BaseModel):
-    """Автор: «Отправить на подпись» или сразу руководителю, если подписантов нет."""
+    """Автор: «Отправить на подпись» (у объяснительной — «Подать»)."""
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["send"] = "send"
 
 
 class SignIntent(BaseModel):
+    """Получатель своего этапа: «Подписать» (§3.4)."""
+
     model_config = ConfigDict(frozen=True)
     kind: Literal["sign"] = "sign"
 
 
-class RemarkIntent(BaseModel):
-    """«Есть замечание» — подпись с текстом замечания."""
+class ReturnIntent(BaseModel):
+    """«На переделку» — записка закрыта и вернулась автору; комментарий обязателен."""
 
     model_config = ConfigDict(frozen=True)
-    kind: Literal["remark"] = "remark"
-    remark: _Remark
+    kind: Literal["return"] = "return"
+    comment: _Comment
 
 
-class DecisionIntent(BaseModel):
-    """Решение адресата; комментарий обязателен у «Отказано» и «На доработку» (§3.5)."""
+class RejectIntent(BaseModel):
+    """«Отказ» — записка закрыта; комментарий обязателен."""
 
     model_config = ConfigDict(frozen=True)
-    kind: Literal["decide"] = "decide"
-    decision: MemoDecision
-    comment: _Comment = ""
-
-    @model_validator(mode="after")
-    def _comment_required_unless_approved(self) -> Self:
-        if self.decision is not MemoDecision.APPROVED and not self.comment:
-            raise ValueError("comment is required to reject or return")
-        return self
+    kind: Literal["reject"] = "reject"
+    comment: _Comment
 
 
 MemoIntent = Annotated[
-    SendIntent | SignIntent | RemarkIntent | DecisionIntent, Field(discriminator="kind")
+    SendIntent | SignIntent | ReturnIntent | RejectIntent, Field(discriminator="kind")
 ]
+
+
+class MemoText(BaseModel):
+    """Вопрос получателя и ответ автора (§3.4): текст обязателен."""
+
+    model_config = ConfigDict(frozen=True)
+    text: _Comment
 
 
 class PasskeyAnswer(BaseModel):
@@ -204,16 +198,28 @@ class _ProofRead(BaseModel):
 
 
 class SignatureRead(_ProofRead):
-    """Строка листа подписей (§5). `response` None после отправки адресату —
-    «не ответил к моменту отправки»; до неё — ещё ждут."""
+    """Строка листа подписей (§5): автор или получатель со своим этапом. `response` None —
+    ещё не ответил: ждут (его этап текущий), не дошла (этап дальше) или записка закрыта
+    раньше. `comment` — комментарий «на переделку» и отказа."""
 
     user_id: uuid.UUID
     role: SignatureRole
+    stage: int | None
     response: SignatureResponse | None
-    remark: str | None
+    comment: str | None
     method: ConfirmationMethod | None
     signed_at: datetime | None
     sample: SignatureSampleRead | None
+
+
+class QuestionRead(BaseModel):
+    """Вопрос получателя и ответ автора (§3.4); ответа ещё нет — None."""
+
+    asked_by_id: uuid.UUID
+    question: str
+    asked_at: datetime
+    answer: str | None
+    answered_at: datetime | None
 
 
 class ViewRead(BaseModel):
@@ -230,12 +236,16 @@ class MemoSummary(BaseModel):
     status: MemoStatus
     title: str
     author_id: uuid.UUID
-    addressee_id: uuid.UUID
+    # Адресат — только у объяснительной; у записки — None.
+    addressee_id: uuid.UUID | None
     created_at: datetime
     sent_at: datetime | None
     updated_at: datetime
-    # Подписанты — для поиска реестра по имени участника (§5, PR 4б-3).
-    signer_ids: list[uuid.UUID]
+    # Этап, на котором записка стоит или остановилась (§3.3); у черновика — None.
+    current_stage: int | None
+    # Получатели — для поиска реестра по имени участника (§5) и «Кому» (последний этап).
+    recipient_ids: list[uuid.UUID]
+    final_recipient_ids: list[uuid.UUID]
 
 
 class ArchiveExportRead(_ProofRead):
@@ -262,8 +272,8 @@ class MemoCard(MemoSummary):
     submitted_at: datetime | None
     decided_at: datetime | None
     withdrawn_at: datetime | None
-    decision_comment: str | None
     signatures: list[SignatureRead]
+    questions: list[QuestionRead] = []
     views: list[ViewRead]
     # Текст в базе тот же, что был при отправке (хэш на момент отправки сходится).
     content_intact: bool
@@ -325,14 +335,18 @@ class MemoParticipants(BaseModel):
     kind: MemoKind
     status: MemoStatus
     author_id: uuid.UUID
-    addressee_id: uuid.UUID
-    signer_ids: list[uuid.UUID]
+    addressee_id: uuid.UUID | None
+    current_stage: int | None
+    # Получатели текущего этапа, ещё не ответившие (§3.3) — им пуш «ждёт подписи».
+    waiting_ids: list[uuid.UUID]
+    # Кто задал последний вопрос (§3.4) — ему пуш об ответе.
+    last_asker_id: uuid.UUID | None
 
 
 class MemoBox(enum.StrEnum):
     """Вкладки реестра (§5)."""
 
-    WAITING = "waiting"  # «Ждут меня»: подписать или решить
+    WAITING = "waiting"  # «Ждут меня»: подписать на своём этапе или ответить на вопрос
     MINE = "mine"  # «Мои»: я автор
     ALL = "all"  # «Все»: я участник
 

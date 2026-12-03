@@ -11,8 +11,10 @@ import pytest
 from sqlalchemy import func, select, text
 
 from hospitality.modules.memos import api as memos_api
+from hospitality.modules.memos.access import signature_rows
 from hospitality.modules.memos.codec import content_hash, seal_memo
 from hospitality.modules.memos.models import Memo
+from hospitality.modules.memos.route import route_of
 from hospitality.modules.memos.tests.conftest import (
     BODY,
     TITLE,
@@ -57,15 +59,19 @@ async def test_editing_text_in_database_breaks_the_proof(hotel: Hotel) -> None:
 
 
 async def test_row_holds_only_ciphertext(hotel: Hotel) -> None:
-    """Заголовок, текст, замечание, хэш, доказательство и штрихи — шифртекст (§8): по копии
-    базы не прочесть текст и не проверить догадку о нём хэшем (ревью PR #938)."""
+    """Заголовок, текст, комментарий, вопрос, ответ, хэш, доказательство и штрихи —
+    шифртекст (§8): по копии базы не прочесть текст и не проверить догадку о нём хэшем
+    (ревью PR #938)."""
     memo_id = await sent_memo(hotel)
-    await act(hotel, hotel.signer_a, memo_id, memos_api.RemarkIntent(remark="Замечание LEAK"))
+    with tenant_context(hotel.tenant_id):
+        await memos_api.ask_question(hotel.signer_a, memo_id, memos_api.MemoText(text="ВОПРОС"))
+        await memos_api.answer_question(hotel.author, memo_id, memos_api.MemoText(text="ОТВЕТ"))
+    await act(hotel, hotel.signer_a, memo_id, memos_api.ReturnIntent(comment="Переделать LEAK"))
     with tenant_context(hotel.tenant_id):
         async with session_scope() as session:
             memo = await session.get(Memo, memo_id)
             assert memo is not None
-            memo_hash = content_hash(memo, [hotel.signer_a.user_id, hotel.signer_b.user_id])
+            memo_hash = content_hash(memo, route_of(await signature_rows(session, memo_id)))
             blobs = (
                 await session.execute(
                     text(
@@ -73,12 +79,15 @@ async def test_row_holds_only_ciphertext(hotel: Hotel) -> None:
                         "FROM memos UNION ALL "
                         "SELECT remark_ciphertext, proof_ciphertext, NULL FROM memo_signatures "
                         "UNION ALL "
+                        "SELECT question_ciphertext, answer_ciphertext, NULL FROM memo_questions "
+                        "UNION ALL "
                         "SELECT strokes_ciphertext, NULL, NULL FROM memo_signature_samples"
                     )
                 )
             ).all()
     stored = b"".join(blob for row in blobs for blob in row if blob is not None)
-    for plain in (TITLE, BODY[:20], "LEAK", memo_hash, '"method"', '"strokes"', "[10,10]"):
+    plains = (TITLE, BODY[:20], "LEAK", "ВОПРОС", "ОТВЕТ", memo_hash, '"method"', '"strokes"')
+    for plain in (*plains, "[10,10]"):
         assert plain.encode() not in stored
 
 
@@ -101,8 +110,8 @@ async def test_strangers_get_not_found(hotel: Hotel) -> None:
             assert await memos_api.list_memos(hotel.other_manager, box) == []
         code = await _code(memos_api.begin_action(hotel.outsider, memo_id, SIGN))
         assert code == memos_api.ERR_MEMO_NOT_FOUND
-        decide = memos_api.DecisionIntent(decision=memos_api.MemoDecision.APPROVED)
-        code = await _code(memos_api.begin_action(hotel.signer_a, memo_id, decide))
+        # Получатель дальнего этапа до своей очереди — как посторонний (§3.5).
+        code = await _code(memos_api.begin_action(hotel.boss, memo_id, SIGN))
         assert code == memos_api.ERR_MEMO_NOT_FOUND
 
 
@@ -140,6 +149,6 @@ async def test_other_hotel_sees_nothing(hotel: Hotel) -> None:
     with tenant_context(other.tenant_id):
         async with session_scope() as session:
             assert await session.scalar(select(func.count()).select_from(Memo)) == 0
-            for table in ("memo_signatures", "memo_views", "memo_counters"):
+            for table in ("memo_signatures", "memo_views", "memo_counters", "memo_questions"):
                 count = await session.scalar(text(f"SELECT count(*) FROM {table}"))  # noqa: S608
                 assert count == 0

@@ -31,6 +31,7 @@ from hospitality.platform.models import (
     UserStatus,
 )
 from hospitality.platform.staff_auth import StaffContext
+from hospitality.platform.staff_memo_stages import MAX_MEMO_STAGE
 from hospitality.platform.staff_services import RECEPTION_SERVICE_KEY, normalize_service_keys
 from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
 from hospitality.shared.config import get_settings
@@ -64,6 +65,19 @@ JOB_TITLE_HINT: Final = (
 )
 JOB_TITLE_SAVE: Final = "Сохранить должность"
 JOB_TITLE_FAILED: Final = "Не получилось сохранить. Попробуйте ещё раз."
+
+# Этап подписи записок (spec 0077 §3.0, #1278; тексты — founder-review PR #1280).
+MEMO_STAGE_LABEL: Final = "Этап подписи записок"
+MEMO_STAGE_NONE: Final = "—"
+MEMO_STAGE_REQUIRED: Final = "Обязательный — сам добавляется в каждую записку"
+MEMO_STAGE_HINT: Final = (
+    "Записка идёт к получателям по возрастанию номера этапа. Без номера сотрудника нельзя "
+    "выбрать получателем. Обязательный добавляется сам в записки тех, у кого этап ниже "
+    "или нет этапа, и снять его нельзя."
+)
+MEMO_STAGE_SAVE: Final = "Сохранить этап"
+MEMO_STAGE_CHIP: Final = "этап {stage}"
+MEMO_STAGE_CHIP_REQUIRED: Final = "этап {stage}, обязательный"
 
 # Хранитель архива записок (spec 0088 §3; тексты — запись founder-review PR #1238).
 KEEPER_NOTE: Final = "хранитель архива записок"
@@ -215,6 +229,10 @@ def _member_row(
         # даёт. Суперадмина в записках нет; у отключённого не меняется.
         "job_title": (member.job_title or "") if memos_on else "",
         "can_edit_job_title": memos_on and active and not member.is_platform_admin,
+        # Этап подписи записок (spec 0077 §3.0) — там же и по тем же правилам, что должность.
+        "memo_stage": member.memo_stage if memos_on else None,
+        "memo_stage_required": member.memo_stage_required,
+        "memo_stage_chip": _stage_chip(member) if memos_on else None,
         # Хранитель архива записок (spec 0088 §3): пометку видят менеджеры, ставит и снимает
         # суперадмин; снять можно и с отключённого — назначить нельзя.
         "keeper_note": KEEPER_NOTE if active and member.memo_archive_keeper else None,
@@ -232,6 +250,14 @@ def _member_row(
         if active and not member.is_platform_admin
         else [],
     }
+
+
+def _stage_chip(member: staff_team.TenantMemberView) -> str | None:
+    """Пометка строки «этап 2» или «этап 2, обязательный» (#1278); без этапа — нет."""
+    if member.memo_stage is None:
+        return None
+    chip = MEMO_STAGE_CHIP_REQUIRED if member.memo_stage_required else MEMO_STAGE_CHIP
+    return chip.format(stage=member.memo_stage)
 
 
 def _keeper_action(member: staff_team.TenantMemberView) -> dict[str, str] | None:
@@ -314,6 +340,14 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": JOB_TITLE_HINT,
             "save": JOB_TITLE_SAVE,
             "failed": JOB_TITLE_FAILED,
+        },
+        "memo_stage_texts": {
+            "label": MEMO_STAGE_LABEL,
+            "none": MEMO_STAGE_NONE,
+            "required": MEMO_STAGE_REQUIRED,
+            "hint": MEMO_STAGE_HINT,
+            "save": MEMO_STAGE_SAVE,
+            "choices": list(range(1, MAX_MEMO_STAGE + 1)),
         },
         "invites": [
             *(_invite_row(invite, zone, service_names, expired=False) for invite in invites),

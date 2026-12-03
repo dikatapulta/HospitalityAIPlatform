@@ -19,7 +19,8 @@
    согласия на ИИ-разделы (spec 0082) — data-ai-consent (+data-user-id, +data-saved,
    +data-failed), input[name=recipient], data-ai-consent-status; должность для печати
    записок (spec 0077 §5.1) — data-job-title-form (+data-user-id, +data-failed),
-   input[name=job_title], data-job-title-error. Пароль перед новым
+   input[name=job_title], data-job-title-error; этап подписи записок (#1278) — data-memo-stage-form
+   (+data-user-id, +data-failed), select[name=stage], input[name=required], data-job-title-error. Пароль перед новым
    менеджером (#970) — data-manager-password / input[name=password] /
    data-password-error в форме приглашения, списка и «Изменить»; у приглашения
    «Менеджер» — data-manager-invite на «Новой ссылке» и форма data-reissue-password.
@@ -219,6 +220,7 @@
           <span class="badge badge-new">{{ member.role_label }}</span>
           {% if member.services_label %}<span class="team-services">{{ member.services_label }}</span>{% endif %}
           {% if member.job_title %}<span class="team-services">{{ member.job_title }}</span>{% endif %}
+          {% if member.memo_stage_chip %}<span class="team-services">{{ member.memo_stage_chip }}</span>{% endif %}
         </div>
         {% if member.needs_services %}<span class="hint hint-alert">Служба не выбрана — заявок не видит</span>{% endif %}
         {% if member.active and not member.login %}<span class="hint">без логина — отключите и пригласите заново</span>{% endif %}
@@ -250,6 +252,22 @@
           <p class="error" data-job-title-error role="alert" hidden></p>
           <div class="request-actions">
             <button type="submit" class="btn btn-secondary">{{ job_title_texts.save }}</button>
+          </div>
+        </form>
+        <form class="form role-form" data-memo-stage-form data-user-id="{{ member.user_id }}"
+              data-failed="{{ job_title_texts.failed }}">
+          <label for="memo-stage-{{ member.user_id }}">{{ memo_stage_texts.label }}</label>
+          <select id="memo-stage-{{ member.user_id }}" name="stage">
+            <option value="">{{ memo_stage_texts.none }}</option>
+            {% for stage in memo_stage_texts.choices %}
+            <option value="{{ stage }}"{% if stage == member.memo_stage %} selected{% endif %}>{{ stage }}</option>
+            {% endfor %}
+          </select>
+          <label class="chip"><input type="checkbox" name="required"{% if member.memo_stage_required %} checked{% endif %}>{{ memo_stage_texts.required }}</label>
+          <p class="hint">{{ memo_stage_texts.hint }}</p>
+          <p class="error" data-job-title-error role="alert" hidden></p>
+          <div class="request-actions">
+            <button type="submit" class="btn btn-secondary">{{ memo_stage_texts.save }}</button>
           </div>
         </form>
         {% endif %}

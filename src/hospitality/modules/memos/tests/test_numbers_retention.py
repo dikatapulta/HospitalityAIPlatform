@@ -109,8 +109,8 @@ async def test_retention_deletes_old_drafts_and_expired_memos(hotel: Hotel) -> N
     with tenant_context(hotel.tenant_id):
         old_draft = await memos_api.create_draft(hotel.author, draft(hotel))
         fresh_draft = await memos_api.create_draft(hotel.author, draft(hotel))
-    old_sent = await sent_memo(hotel, signers=())
-    fresh_sent = await sent_memo(hotel, signers=())
+    old_sent = await sent_memo(hotel, signers=(hotel.boss,))
+    fresh_sent = await sent_memo(hotel, signers=(hotel.boss,))
     await _age(hotel, old_draft, days=91, sent=False)
     await _age(hotel, old_sent, days=366, sent=True)
     await _age(hotel, fresh_sent, days=364, sent=True)
@@ -142,7 +142,7 @@ async def test_retention_deletes_old_drafts_and_expired_memos(hotel: Hotel) -> N
 
 async def test_retention_without_config_keeps_sent_memos(hotel: Hotel) -> None:
     """Конфиг не читается — срок отправленных неизвестен: удаляются только черновики."""
-    old_sent = await sent_memo(hotel, signers=())
+    old_sent = await sent_memo(hotel, signers=(hotel.boss,))
     await _age(hotel, old_sent, days=5000, sent=True)
     async with platform_session_scope() as session:
         await session.execute(

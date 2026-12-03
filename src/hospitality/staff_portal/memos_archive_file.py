@@ -170,8 +170,12 @@ def _register_row(memo: memos_api.ArchivedMemo, sources: _Sources) -> tuple[str,
     signers = []
     for row in memo.signatures:
         if row.role is memos_api.SignatureRole.SIGNER:
-            # Ответа нет у записки, отозванной до него, — тогда только имя.
-            parts = (person_name(sources.people, row.user_id), memos_card.response_text(memo, row))
+            # Этап, имя и ответ: «закрыта раньше» — у тех, до кого записка не дошла (#1278).
+            parts = (
+                texts.STAGE.format(stage=row.stage),
+                person_name(sources.people, row.user_id),
+                memos_card.response_text(memo, row),
+            )
             signers.append(" — ".join(part for part in parts if part))
     return (
         _number(memo),
@@ -180,7 +184,7 @@ def _register_row(memo: memos_api.ArchivedMemo, sources: _Sources) -> tuple[str,
         template,
         memo.title,
         person_name(sources.people, memo.author_id),
-        person_name(sources.people, memo.addressee_id),
+        memos_card.to_whom(memo, sources.people),
         "; ".join(signers),
         texts.status_text(memo.kind, memo.status),
         "" if memo.content_intact else texts.ARCHIVE_CHANGED,

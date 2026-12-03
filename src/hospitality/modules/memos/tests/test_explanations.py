@@ -122,9 +122,9 @@ async def test_explanation_by_demand_goes_to_demander_without_decision(hotel: Ho
     assert card.demand_id == demand_id and card.body == "Авария." and card.content_intact
     author_row = next(row for row in card.signatures if row.role is memos_api.SignatureRole.AUTHOR)
     assert author_row.proof_status is ProofStatus.VERIFIED
-    decide = memos_api.DecisionIntent(decision=memos_api.MemoDecision.APPROVED)
+    sign = memos_api.SignIntent()
     with tenant_context(hotel.tenant_id):
-        assert await _code(memos_api.begin_action(hotel.boss, memo_id, decide)) == "ERR-MEMO-001"
+        assert await _code(memos_api.begin_action(hotel.boss, memo_id, sign)) == "ERR-MEMO-001"
         waiting = await memos_api.list_memos(hotel.boss, memos_api.MemoBox.WAITING)
         assert memo_id not in [row.id for row in waiting]
         everything = await memos_api.list_memos(hotel.boss, memos_api.MemoBox.ALL)
@@ -197,4 +197,4 @@ def test_explanation_needs_exactly_one_basis() -> None:
 
 
 def _memo_draft(hotel: Hotel) -> memos_api.MemoDraftInput:
-    return memos_api.MemoDraftInput(title="x", body="y", addressee_id=hotel.boss.user_id)
+    return memos_api.MemoDraftInput(title="x", body="y", recipient_ids=(hotel.boss.user_id,))

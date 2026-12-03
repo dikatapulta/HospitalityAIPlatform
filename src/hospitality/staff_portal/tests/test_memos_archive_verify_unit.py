@@ -38,8 +38,8 @@ from tests.passkey_authenticator import SoftAuthenticator
 
 TENANT, MEMO = uuid.uuid4(), uuid.uuid4()
 AUTHOR, SIGNER, BOSS = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-CONTENT = ["memo", "", "Закупка", "Прошу закупить «40» полотенец.\nК пятнице.", str(BOSS), ""]
-CONTENT += [str(SIGNER)]
+CONTENT = ["memo", "", "Закупка", "Прошу закупить «40» полотенец.\nК пятнице.", "", ""]
+CONTENT += [f"1:{SIGNER}", f"2:{BOSS}"]
 
 Memo = dict[str, Any]
 Row = dict[str, Any]
@@ -109,9 +109,8 @@ def _evidence(
     [
         (verify.SEND, []),
         (verify.SIGN, []),
-        (verify.REMARK, ["Дорого"]),
-        (verify.DECIDE, ["approved", ""]),
-        (verify.DECIDE, ["rejected", "Нет денег"]),
+        (verify.RETURN, ["Дорого"]),
+        (verify.REJECT, ["Нет денег"]),
     ],
 )
 def test_signature_made_by_the_program_matches(action: str, parts: list[str]) -> None:
@@ -151,7 +150,11 @@ def _unverified_owner(_memo: Memo, row: Row) -> None:
 
 
 def _signer_added(memo: Memo, _row: Row) -> None:
-    memo["content"].append(str(uuid.uuid4()))
+    memo["content"].append(f"3:{uuid.uuid4()}")
+
+
+def _stage_moved(memo: Memo, _row: Row) -> None:
+    memo["content"][-1] = f"1:{BOSS}"
 
 
 def _other_tenant(memo: Memo, _row: Row) -> None:
@@ -172,6 +175,7 @@ def _other_memo(memo: Memo, _row: Row) -> None:
         _content(4, str(uuid.uuid4())),
         _content(5, str(uuid.uuid4())),
         _signer_added,
+        _stage_moved,
         _other_tenant,
         _other_memo,
         _other_key,
@@ -179,10 +183,10 @@ def _other_memo(memo: Memo, _row: Row) -> None:
         _row("user_id", str(uuid.uuid4())),
         _row("action", verify.SIGN),
         _row("action", "memo_archive"),
-        _row("parts", ["rejected"]),
-        _row("parts", ["rejected", "Нет денег", ""]),
-        _row("parts", ["approved", "Нет денег"]),
-        _row("parts", ["rejected", "Нет"]),
+        _row("action", verify.RETURN),
+        _row("parts", []),
+        _row("parts", ["Нет денег", ""]),
+        _row("parts", ["Нет"]),
         _row("device", None),
         _in("proof", "nonce", bytes_to_base64url(secrets.token_bytes(32))),
         _in("proof", "origin", "https://evil.example"),
@@ -196,7 +200,7 @@ def _other_memo(memo: Memo, _row: Row) -> None:
     ],
 )
 def test_any_substitution_is_noticed(change: Callable[[Memo, Row], None]) -> None:
-    memo, row = _evidence(verify.DECIDE, ["rejected", "Нет денег"], user_id=BOSS)
+    memo, row = _evidence(verify.REJECT, ["Нет денег"], user_id=BOSS)
     assert verify.check_signature(memo, row).answer == verify.OK
     changed = copy.deepcopy(memo)
     change(changed, changed["signatures"][0])
@@ -272,22 +276,28 @@ def test_every_algorithm_the_cabinet_accepts_is_checked() -> None:
     assert verify.check_signature(memo, row).answer == verify.OK
 
 
-def _roster(*rows: tuple[uuid.UUID, str | None]) -> Memo:
+def _roster(*rows: tuple[uuid.UUID, int | None, str | None]) -> Memo:
     memo, _ = _evidence()
-    memo["signatures"] = [{"user_id": str(user), "action": action} for user, action in rows]
+    memo["signatures"] = [
+        {"user_id": str(user), "stage": stage, "action": action} for user, stage, action in rows
+    ]
     return memo
+
+
+SENT = (AUTHOR, None, verify.SEND)
 
 
 @pytest.mark.parametrize(
     ("memo", "expected"),
     [
-        (_roster((AUTHOR, verify.SEND), (SIGNER, None), (BOSS, verify.DECIDE)), ""),
-        (_roster((AUTHOR, verify.SEND), (SIGNER, verify.REMARK)), ""),
-        (_roster((AUTHOR, verify.SEND)), "подписанты"),
-        (_roster((AUTHOR, verify.SEND), (SIGNER, None), (AUTHOR, verify.SIGN)), "подписанты"),
-        (_roster((AUTHOR, verify.SEND), (BOSS, verify.SIGN)), "подписанты"),
-        (_roster((AUTHOR, verify.SEND), (SIGNER, None), (AUTHOR, verify.DECIDE)), "адресована"),
-        (_roster((SIGNER, None)), "не отправленная"),
+        (_roster(SENT, (SIGNER, 1, verify.SIGN), (BOSS, 2, verify.REJECT)), ""),
+        (_roster(SENT, (SIGNER, 1, verify.RETURN), (BOSS, 2, None)), ""),
+        (_roster(SENT), "получатели"),
+        (_roster(SENT, (SIGNER, 1, None), (BOSS, 1, None)), "получатели"),
+        (_roster(SENT, (SIGNER, 1, None), (BOSS, 2, None), (AUTHOR, 3, verify.SIGN)), "получатели"),
+        (_roster(SENT, (SIGNER, 1, None), (BOSS, None, verify.SIGN)), "получатели"),
+        (_roster(SENT, (SIGNER, 1, verify.RETURN), (BOSS, 2, verify.REJECT)), "дважды"),
+        (_roster((SIGNER, 1, None), (BOSS, 2, None)), "не отправленная"),
     ],
 )
 def test_participants_are_the_signed_ones(memo: Memo, expected: str) -> None:
@@ -295,8 +305,25 @@ def test_participants_are_the_signed_ones(memo: Memo, expected: str) -> None:
     assert (not problems) if not expected else any(expected in line for line in problems)
 
 
+@pytest.mark.parametrize(
+    ("actions", "expected"),
+    [
+        ((verify.SIGN, verify.SIGN), "approved"),
+        ((verify.SIGN, verify.REJECT), "rejected"),
+        ((verify.RETURN, None), "returned"),
+        ((None, None), "withdrawn"),
+        ((verify.SIGN, None), "withdrawn"),
+    ],
+)
+def test_outcome_follows_from_the_proofs(
+    actions: tuple[str | None, str | None], expected: str
+) -> None:
+    memo = _roster(SENT, (SIGNER, 1, actions[0]), (BOSS, 2, actions[1]))
+    assert verify.outcome(memo) == expected
+
+
 def test_script_stands_alone_and_speaks_the_same_words() -> None:
-    """Ничего из программы: только стандартная библиотека и `cryptography`; слова решений —
+    """Ничего из программы: только стандартная библиотека и `cryptography`; слова итога —
     те же, что на листе, иначе сверка листа краснела бы на исправной записке."""
     tree = ast.parse(Path(verify.__file__).read_text())
     imported = {
@@ -310,11 +337,8 @@ def test_script_stands_alone_and_speaks_the_same_words() -> None:
         if isinstance(node, ast.ImportFrom)
     }
     assert imported <= {*sys.stdlib_module_names, "cryptography"}
-    words = {
-        decision.value: texts.STATUS[memos_api.MemoStatus(decision.value)]
-        for decision in memos_api.MemoDecision
-    }
-    assert words == verify.DECISIONS
+    words = {status: texts.STATUS[memos_api.MemoStatus(status)] for status in verify.OUTCOMES}
+    assert words == verify.OUTCOMES
 
 
 def test_control_characters_do_not_draw_a_line(capsys: pytest.CaptureFixture[str]) -> None:

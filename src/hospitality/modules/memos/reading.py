@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import archived_at, load_visible, signer_ids
+from hospitality.modules.memos.access import archived_at, load_visible
 from hospitality.modules.memos.cards import (
     key_histories,
+    load_questions,
     open_card,
     signature_samples,
     signed_card,
@@ -26,12 +27,13 @@ from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
     MemoArchiveExport,
-    MemoKind,
+    MemoQuestion,
     MemoSignature,
     MemoStatus,
     MemoView,
     SignatureRole,
 )
+from hospitality.modules.memos.route import waiting_rows
 from hospitality.modules.memos.schemas import (
     ArchiveExportRead,
     MemoBox,
@@ -82,7 +84,8 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         )
         exports = await _archive_exports(session, memo)
         samples = await signature_samples(session, rows)
-        card = open_card(memo, rows, samples, based_on_number=based_on_number)
+        questions = (await load_questions(session, [memo.id]))[memo.id]
+        card = open_card(memo, rows, samples, based_on_number=based_on_number, questions=questions)
     fields = await signed_card(card, await key_histories([card]))
     return MemoCard.model_validate(
         {
@@ -98,66 +101,75 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
 
 
 def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
-    own_signer = exists().where(
-        MemoSignature.memo_id == Memo.id,
-        MemoSignature.user_id == user_id,
-        MemoSignature.role == SignatureRole.SIGNER,
-    )
+    """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5)."""
     if box is MemoBox.MINE:
         return Memo.author_id == user_id
     if box is MemoBox.WAITING:
-        waiting_signer = exists().where(
+        my_turn = exists().where(
             MemoSignature.memo_id == Memo.id,
             MemoSignature.user_id == user_id,
             MemoSignature.role == SignatureRole.SIGNER,
             MemoSignature.response.is_(None),
+            MemoSignature.stage == Memo.current_stage,
         )
         # Поданная объяснительная решения не ждёт (§6): у адресата её в «Ждут меня» нет.
         return or_(
-            (Memo.status == MemoStatus.SIGNING) & waiting_signer,
-            (Memo.status == MemoStatus.SUBMITTED)
-            & (Memo.addressee_id == user_id)
-            & (Memo.kind == MemoKind.MEMO),
+            (Memo.status == MemoStatus.SIGNING) & my_turn,
+            (Memo.status == MemoStatus.QUESTION) & (Memo.author_id == user_id),
         )
+    reached = exists().where(
+        MemoSignature.memo_id == Memo.id,
+        MemoSignature.user_id == user_id,
+        MemoSignature.role == SignatureRole.SIGNER,
+        MemoSignature.stage <= Memo.current_stage,
+    )
     return or_(
         Memo.author_id == user_id,
-        Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, own_signer),
+        Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, reached),
     )
 
 
 async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
-    """Вкладка реестра: «Ждут меня», «Мои» или «Все» — свежие сверху; с подписантами
-    каждой записи — для поиска по имени участника (§5)."""
+    """Вкладка реестра: «Ждут меня», «Мои» или «Все» — свежие сверху; с получателями
+    каждой записи — для поиска по имени участника и «Кому» (§5)."""
     async with session_scope() as session:
         memos = list(
             await session.scalars(
                 select(Memo).where(_box_filter(box, staff.user_id)).order_by(Memo.updated_at.desc())
             )
         )
-        signers: dict[uuid.UUID, list[uuid.UUID]] = {memo.id: [] for memo in memos}
+        sheets: dict[uuid.UUID, list[MemoSignature]] = {memo.id: [] for memo in memos}
         if memos:
-            rows = await session.execute(
-                select(MemoSignature.memo_id, MemoSignature.user_id).where(
-                    MemoSignature.memo_id.in_(signers),
+            for row in await session.scalars(
+                select(MemoSignature).where(
+                    MemoSignature.memo_id.in_(sheets),
                     MemoSignature.role == SignatureRole.SIGNER,
                 )
-            )
-            for memo_id, user_id in rows:
-                signers[memo_id].append(user_id)
-        return [
-            MemoSummary.model_validate(summary_fields(memo, signers[memo.id])) for memo in memos
-        ]
+            ):
+                sheets[row.memo_id].append(row)
+        return [MemoSummary.model_validate(summary_fields(memo, sheets[memo.id])) for memo in memos]
 
 
 async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoParticipants:
     """Участники записи — только участнику (ERR-MEMO-001); строки просмотра не пишет."""
     async with session_scope() as session:
         memo, rows = await load_visible(session, staff, memo_id)
+        last_asker = await session.scalar(
+            select(MemoQuestion.asked_by_id)
+            .where(MemoQuestion.memo_id == memo.id)
+            .order_by(MemoQuestion.asked_at.desc())
+            .limit(1)
+        )
+        waiting = (
+            waiting_rows(rows, memo.current_stage) if memo.status is MemoStatus.SIGNING else []
+        )
         return MemoParticipants(
             id=memo.id,
             kind=memo.kind,
             status=memo.status,
             author_id=memo.author_id,
             addressee_id=memo.addressee_id,
-            signer_ids=signer_ids(rows),
+            current_stage=memo.current_stage,
+            waiting_ids=[row.user_id for row in waiting],
+            last_asker_id=last_asker,
         )

@@ -30,6 +30,7 @@ from hospitality.modules.memos.tests.conftest import (
     draft,
     make_hotel,
     sent_memo,
+    stage_of,
 )
 from hospitality.platform.field_encryption import decrypt_field, field_aad
 from hospitality.platform.models import TenantMembership, User
@@ -50,7 +51,6 @@ from tests.passkey_authenticator import IPHONE_SAFARI_UA, SoftAuthenticator, sta
 from tests.test_staff_auth import PASSWORD
 
 Status = memos_api.MemoStatus
-Decision = memos_api.MemoDecision
 
 MARCH = date(2026, 3, 1)
 FEBRUARY = date(2026, 2, 1)
@@ -92,15 +92,14 @@ async def _shift(hotel: Hotel, memo_id: uuid.UUID, **times: datetime) -> None:
             await session.execute(update(Memo).where(Memo.id == memo_id).values(**times))
 
 
-async def _decided(
-    hotel: Hotel,
-    moment: datetime,
-    decision: memos_api.MemoDecision = Decision.APPROVED,
-) -> uuid.UUID:
-    """Записка, решённая адресатом в этот миг; отправлена — часом раньше."""
-    memo_id = await sent_memo(hotel, signers=())
-    comment = "" if decision is Decision.APPROVED else "Переделать"
-    intent = memos_api.DecisionIntent(decision=decision, comment=comment)
+async def _decided(hotel: Hotel, moment: datetime, outcome: Status = Status.APPROVED) -> uuid.UUID:
+    """Записка с одним этапом, закрытая им в этот миг; отправлена — часом раньше."""
+    memo_id = await sent_memo(hotel, signers=(hotel.boss,))
+    intent: memos_api.MemoIntent = memos_api.SignIntent()
+    if outcome is Status.REJECTED:
+        intent = memos_api.RejectIntent(comment="Переделать")
+    elif outcome is Status.RETURNED:
+        intent = memos_api.ReturnIntent(comment="Переделать")
     await act(hotel, hotel.boss, memo_id, intent)
     await _shift(hotel, memo_id, sent_at=moment - timedelta(hours=1), decided_at=moment)
     return memo_id
@@ -163,9 +162,9 @@ async def test_month_holds_finished_memos_by_the_hotel_clock(
     """Решённые всеми тремя решениями и отозванные после отправки; месяц — по поясу отеля."""
     inside = [
         await _decided(hotel, MARCH_START),
-        await _decided(hotel, MARCH_START + timedelta(days=9), Decision.REJECTED),
+        await _decided(hotel, MARCH_START + timedelta(days=9), Status.REJECTED),
         await _withdrawn(hotel, MARCH_START + timedelta(days=10)),
-        await _decided(hotel, MARCH_END - SECOND, Decision.RETURNED),
+        await _decided(hotel, MARCH_END - SECOND, Status.RETURNED),
     ]
     february = await _decided(hotel, MARCH_START - SECOND)
     await _decided(hotel, MARCH_END)
@@ -188,7 +187,8 @@ async def test_month_holds_finished_memos_by_the_hotel_clock(
     for memo in archive.memos:
         assert memo.body == BODY and memo.number is not None and memo.content_intact
         assert memo.views == [] and memo.archive_exports == []
-    assert archive.memos[1].decision_comment == "Переделать"
+    [rejected] = [row for row in archive.memos[1].signatures if row.user_id == hotel.boss.user_id]
+    assert rejected.comment == "Переделать"
     assert archive.unfinished == []
     assert [memo.id for memo in (await _download(hotel, keeper, FEBRUARY)).memos] == [february]
 
@@ -232,8 +232,10 @@ async def test_unfinished_numbers_go_without_text(hotel: Hotel, keeper: StaffCon
     await _decided(hotel, MARCH_END - SECOND)
     waiting = await sent_memo(hotel)
     await _shift(hotel, waiting, sent_at=MARCH_START - timedelta(days=40))
-    submitted = await sent_memo(hotel, signers=())
-    await _shift(hotel, submitted, sent_at=MARCH_END - SECOND)
+    asked = await sent_memo(hotel)
+    with tenant_context(hotel.tenant_id):
+        await memos_api.ask_question(hotel.signer_a, asked, memos_api.MemoText(text="?"))
+    await _shift(hotel, asked, sent_at=MARCH_END - SECOND)
     later = await sent_memo(hotel)
     await _shift(hotel, later, sent_at=MARCH_END)
     decided_later = await _decided(hotel, MARCH_END + timedelta(days=2))
@@ -241,38 +243,36 @@ async def test_unfinished_numbers_go_without_text(hotel: Hotel, keeper: StaffCon
 
     with tenant_context(hotel.tenant_id):
         numbers = [
-            (await memos_api.get_memo(hotel.author, memo_id)).number
-            for memo_id in (waiting, submitted)
+            (await memos_api.get_memo(hotel.author, memo_id)).number for memo_id in (waiting, asked)
         ]
     archive = await _download(hotel, keeper)
     assert [(row.number, row.status) for row in archive.unfinished] == [
         (numbers[0], Status.SIGNING),
-        (numbers[1], Status.SUBMITTED),
+        (numbers[1], Status.QUESTION),
     ]
     assert set(type(archive.unfinished[0]).model_fields) == {"number", "status", "sent_at"}
 
 
 @pytest.mark.parametrize("signers", [5, 10])
 async def test_sheet_is_whole(hotel: Hotel, keeper: StaffContext, signers: int) -> None:
-    """Пять и десять подписантов: подпись, замечание, «не ответил», способ, время, образец."""
+    """Пять и десять получателей на одном этапе и отказ на следующем: подпись, «не ответил»,
+    комментарий, способ, время, образец, этап."""
     people = [(await staff_member(hotel.tenant_id, hotel.slug)).context for _ in range(signers)]
     with tenant_context(hotel.tenant_id):
         for person in people:
             await memos_api.set_signature_sample(person, STROKES)
-    memo_id = await sent_memo(hotel, signers=tuple(people))
+    for person in people:
+        await stage_of(hotel, person, 2)
+    memo_id = await sent_memo(hotel, signers=(*people, hotel.boss))
     for person in people[1:-1]:
         await act(hotel, person, memo_id, memos_api.SignIntent())
-    remark = memos_api.RemarkIntent(remark="Дорого")
-    await act(hotel, people[0], memo_id, remark)
-    with tenant_context(hotel.tenant_id):
-        await memos_api.submit_to_addressee(hotel.author, memo_id)
-    decision = memos_api.DecisionIntent(decision=Decision.APPROVED)
-    await act(hotel, hotel.boss, memo_id, decision)
+    # Отказ на этапе 2: последний на нём молчит, этап 3 записка так и не прошла.
+    await act(hotel, people[0], memo_id, memos_api.RejectIntent(comment="Дорого"))
     await _shift(hotel, memo_id, sent_at=MARCH_START, decided_at=MARCH_START + SECOND)
     # Образец погашен после подписи: лист архива держит тот, что был при подписи.
     with tenant_context(hotel.tenant_id):
         await memos_api.revoke_signature_sample(people[0].user_id)
-        card = await memos_api.get_memo(hotel.boss, memo_id)
+        card = await memos_api.get_memo(hotel.author, memo_id)
 
     [memo] = (await _download(hotel, keeper)).memos
     assert memo.signatures == card.signatures
@@ -286,7 +286,9 @@ async def test_sheet_is_whole(hotel: Hotel, keeper: StaffContext, signers: int) 
         row = rows[person.user_id]
         assert row.method is ConfirmationMethod.PASSWORD and row.signed_at is not None
         assert row.sample is not None and row.sample.strokes == STROKES
-    assert rows[people[0].user_id].remark == "Дорого"
+    assert rows[people[0].user_id].comment == "Дорого"
+    assert rows[hotel.boss.user_id].response is None
+    assert {rows[person.user_id].stage for person in people} == {2}
 
 
 async def test_memo_edited_in_database_stays_with_a_warning(

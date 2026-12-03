@@ -309,6 +309,11 @@ class TenantMembership(Base):
     # Должность для печатного листа служебной записки (spec 0077 §5.1): пишет менеджер
     # (`staff_job_titles`), пусто — None. PII сотрудника, в логи не пишется; прав не даёт.
     job_title: Mapped[str | None] = mapped_column(String(MAX_JOB_TITLE_CHARS))
+    # Этап подписи служебных записок (spec 0077 §3, #1278): пишет менеджер
+    # (`staff_memo_stages`); None — получателем не бывает. «Обязательный» сам встаёт в
+    # записки тех, у кого этап ниже. Умолчание в БД — ради отката.
+    memo_stage: Mapped[int | None] = mapped_column(SmallInteger())
+    memo_stage_required: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 

@@ -15,7 +15,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from hospitality.modules.memos.access import (
-    check_participants,
+    check_addressee,
     invalid_input,
     load_demand,
     load_visible,
@@ -73,7 +73,7 @@ async def create_explanation(staff: StaffContext, draft: ExplanationDraftInput) 
     писать начинаются с «Получил(а)». Адресат без требования — ERR-PLATFORM-002 (422)."""
     if draft.demand_id is None:
         assert draft.addressee_id is not None  # схема требует ровно одно
-        await check_participants(staff, draft.addressee_id, ())
+        await check_addressee(staff, draft.addressee_id)
         return await _new_draft(staff, draft, draft.addressee_id, demand_id=None, based_on_id=None)
     async with session_scope() as session:
         demand = await load_demand(session, staff, draft.demand_id)
@@ -92,7 +92,7 @@ async def update_explanation(
     """Правка своего черновика объяснительной. Адресата меняет только черновик без
     требования и не дополнение — иначе ERR-PLATFORM-002 (`addressee_fixed`)."""
     if text.addressee_id is not None:
-        await check_participants(staff, text.addressee_id, ())
+        await check_addressee(staff, text.addressee_id)
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
         require_author(memo, staff, MemoStatus.DRAFT)
@@ -116,7 +116,8 @@ async def create_supplement(
     async with session_scope() as session:
         source, _ = await load_visible(session, staff, explanation_id)
         require_author(source, staff, MemoStatus.SUBMITTED)
-        if source.kind is not MemoKind.EXPLANATION:
+        # Адресат есть у каждой объяснительной — у записки его нет (§3).
+        if source.kind is not MemoKind.EXPLANATION or source.addressee_id is None:
             raise not_found()
     if text.addressee_id is not None and text.addressee_id != source.addressee_id:
         raise invalid_input("addressee_id", "addressee_fixed")

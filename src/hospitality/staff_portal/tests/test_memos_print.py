@@ -110,12 +110,8 @@ async def test_print_sheet(stand: dict[str, AsyncClient], portal_hotel: PortalHo
     assert f"/{memo_id}/print" not in (await author.get(f"{MEMOS}/{memo_id}")).text
 
     assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
-    remark = {"kind": "remark", "remark": "Хватит тридцати"}
-    assert await _confirmed(signer, memo_id, remark) == "signing"
-    submitted = await author.post(f"{API}/{memo_id}/submit", json={}, headers=SAME_ORIGIN)
-    assert submitted.status_code == 200, submitted.text
-    decided = {"kind": "decide", "decision": "approved", "comment": "Закупить до пятницы"}
-    assert await _confirmed(boss, memo_id, decided) == "approved"
+    assert await _confirmed(signer, memo_id, {"kind": "sign"}) == "signing"
+    assert await _confirmed(boss, memo_id, {"kind": "sign"}) == "approved"
 
     assert f"/{memo_id}/print" in (await author.get(f"{MEMOS}/{memo_id}")).text
     assert (await stranger.get(f"{MEMOS}/{memo_id}/print")).status_code == 404
@@ -130,11 +126,11 @@ async def test_print_sheet(stand: dict[str, AsyncClient], portal_hotel: PortalHo
         "<p>Прошу закупить 40 полотенец.</p><p>К пятнице.</p>",
         "<b>ИНИЦИАТОР:</b> Айгуль Автор",
         "<h2>Согласующие</h2>",
+        "<h3>Этап 1</h3>",
         "Дана Подписант<small>Сотрудник</small>",
-        "Подписал(а) с замечанием",
-        "Хватит тридцати",
-        "<b>СОГЛАСОВАНО:</b> Ерлан Старший",
-        '<p class="memo-paper-comment">Закупить до пятницы</p>',
+        "<h3>Этап 2</h3>",
+        "Ерлан Старший<small>Старший службы</small>",
+        '<p class="memo-paper-status">Статус: Согласовано</p>',
         '<span class="memo-paper-hotel">',
         "Печать / сохранить в PDF",
         "создана и подписана в электронном виде.",
@@ -144,7 +140,7 @@ async def test_print_sheet(stand: dict[str, AsyncClient], portal_hotel: PortalHo
     # Подписи троих — рисунком без экранной рамки; способ подтверждения — мелко у каждой.
     assert sheet.count("<polyline") == 3 and 'class="memo-sample"' not in sheet
     assert sheet.count("<small>подтверждено паролем кабинета</small>") == 3
-    assert "Статус:" not in sheet and "Просмотры" not in sheet
+    assert "Просмотры" not in sheet and "memo-paper-remark" not in sheet
     assert "necturn" not in _paper(sheet).lower()  # слово основателя 01.12 (#1225)
     # Экран карточки прежний: лист подписей с образцами.
     assert 'class="memo-sample"' in (await author.get(f"{MEMOS}/{memo_id}")).text
@@ -156,24 +152,29 @@ async def test_print_sheet(stand: dict[str, AsyncClient], portal_hotel: PortalHo
 
 
 @pytest.mark.parametrize(
-    ("decision", "label"),
-    [("approved", "СОГЛАСОВАНО"), ("rejected", "ОТКАЗАНО"), ("returned", "НА ДОРАБОТКУ")],
+    ("act", "status", "label"),
+    [
+        ("sign", "approved", "Согласовано"),
+        ("reject", "rejected", "Отказ"),
+        ("return", "returned", "На переделку"),
+    ],
 )
-async def test_three_decisions(
-    stand: dict[str, AsyncClient], portal_hotel: PortalHotel, decision: str, label: str
+async def test_three_outcomes(
+    stand: dict[str, AsyncClient], portal_hotel: PortalHotel, act: str, status: str, label: str
 ) -> None:
+    """Итог записки — строкой «Статус», комментарий «на переделку» и отказа — у строки (#1278)."""
     await _hotel(portal_hotel.tenant_id)
     author, boss = stand["author"], stand["boss"]
     await _member(author, portal_hotel, "Айгуль Автор")
     boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
     memo_id = await _draft(author, boss_id, [])
-    assert await _confirmed(author, memo_id, {"kind": "send"}) == "submitted"
-    intent = {"kind": "decide", "decision": decision, "comment": "Причина"}
-    assert await _confirmed(boss, memo_id, intent) == decision
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
+    intent = {"kind": act} if act == "sign" else {"kind": act, "comment": "Причина"}
+    assert await _confirmed(boss, memo_id, intent) == status
 
     sheet = await _sheet(author, memo_id)
-    assert f"<b>{label}:</b> Ерлан Старший" in sheet
-    assert "Согласующие" not in sheet and "Статус:" not in sheet
+    assert f'<p class="memo-paper-status">Статус: {label}</p>' in sheet
+    assert ('<small class="memo-paper-remark">Причина</small>' in sheet) is (act != "sign")
 
 
 async def test_sheet_without_decision_names_status(
@@ -189,13 +190,14 @@ async def test_sheet_without_decision_names_status(
     assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
 
     waiting = await _sheet(author, memo_id)
-    assert '<p class="memo-paper-status">Статус: На подписи</p>' in waiting
-    assert texts.WAITING in waiting and "memo-paper-decision" not in waiting
+    assert '<p class="memo-paper-status">Статус: На подписи — этап 1</p>' in waiting
+    assert texts.WAITING in waiting and texts.NOT_YET in waiting
     assert waiting.count("<polyline") == 1  # подписал только автор
 
     withdrawn = await author.post(f"{API}/{memo_id}/withdraw", json={}, headers=SAME_ORIGIN)
     assert withdrawn.status_code == 200, withdrawn.text
-    assert "Статус: Отозвана" in await _sheet(author, memo_id)
+    closed = await _sheet(author, memo_id)
+    assert "Статус: Отозвана" in closed and texts.CLOSED_BEFORE in closed
 
 
 async def test_explanation_sheet(stand: dict[str, AsyncClient], portal_hotel: PortalHotel) -> None:
@@ -228,7 +230,7 @@ async def test_changed_text_and_supersession_are_named(
     await _member(author, portal_hotel, "Айгуль Автор")
     boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
     memo_id = await _draft(author, boss_id, [])
-    assert await _confirmed(author, memo_id, {"kind": "send"}) == "submitted"
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
     assert texts.CONTENT_CHANGED not in await _sheet(author, memo_id)
 
     read = memos_api.get_memo
@@ -316,7 +318,7 @@ async def test_logo_set_replace_remove(
     await _member(author, portal_hotel, "Айгуль Автор")
     await submit_login(manager, portal_hotel.login)
     memo_id = await _draft(author, portal_hotel.user_id, [])
-    assert await _confirmed(author, memo_id, {"kind": "send"}) == "submitted"
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
     assert "<img" not in _paper(await _sheet(author, memo_id))
 
     assert (await _upload(author, make_png())).status_code == 403
@@ -405,7 +407,7 @@ async def test_guest_chat_sign_is_the_fallback(
             ),
         )
     memo_id = await _draft(author, boss_id, [])
-    assert await _confirmed(author, memo_id, {"kind": "send"}) == "submitted"
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
     paper = _paper(await _sheet(author, memo_id))
     assert f'<img class="memo-paper-sign" src="/g/{HOTEL_SLUG}/logo/{sign.id}"' in paper
     assert "memo-paper-hotel" in paper
@@ -432,7 +434,7 @@ async def test_erased_member_is_former_employee_without_title(
     author_id = await _member(author, portal_hotel, "Айгуль Автор")
     boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
     memo_id = await _draft(author, boss_id, [])
-    assert await _confirmed(author, memo_id, {"kind": "send"}) == "submitted"
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
     async with platform_session_scope() as session:
         await session.execute(update(User).where(User.id == author_id).values(status="erased"))
     sheet = await _sheet(boss, memo_id)

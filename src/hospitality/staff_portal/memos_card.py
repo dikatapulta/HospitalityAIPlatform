@@ -1,13 +1,14 @@
 """Контекст страниц записок: вкладки реестра с поиском (`memos_search`), карточка
-с листом подписей и форма черновика (spec 0077 §3, §5, §9; #936, PR 4б-2 и 4б-3).
-Ответ и способ подтверждения строки листа отсюда берёт и печать (`memos_print`).
-Объяснительная (PR 5б) — та же карточка со своими статусом, кнопками и строками
-(`memos_explanations`); требования объяснения стоят в тех же вкладках (`memos_demands`).
+с ходом записки по этапам и форма черновика (spec 0077 §3, §5, §9; #936, PR 4б-2 и 4б-3;
+этапы — #1278). Ответ и способ подтверждения строки листа отсюда берёт и печать
+(`memos_print`). Объяснительная (PR 5б) — та же карточка со своими статусом, кнопками
+и строками (`memos_explanations`); требования объяснения стоят в тех же вкладках
+(`memos_demands`).
 
-Данные — только через `modules/memos/api.py`: участника и статус проверяет модуль
+Данные — только через `modules/memos/api.py`: участника, статус и этап проверяет модуль
 (чужая запись — ERR-MEMO-001, 404). Здесь — что показать вошедшему: имена и службы
-участников, строки листа подписей текстами §9 и кнопки, которые ему положены по роли
-в записи. Право кнопки — подсказка: действие проверяет модуль ещё раз.
+участников, строки листа текстами §9 и кнопки, которые ему положены по роли в записи.
+Право кнопки — подсказка: действие проверяет модуль ещё раз.
 """
 
 from __future__ import annotations
@@ -42,25 +43,31 @@ from hospitality.staff_portal.memos import (
 )
 from hospitality.staff_portal.memos_people import (
     Person,
-    addressees,
     can_demand,
     directory,
-    option,
-    others,
     person_name,
+    recipient_groups,
 )
 
 Status = memos_api.MemoStatus
 Role = memos_api.SignatureRole
 Kind = memos_api.MemoKind
+Response = memos_api.SignatureResponse
 
 # Просмотров на карточке — последние столько; остальные — числом.
 VIEWS_SHOWN: Final = 50
-_ROLE_ORDER: Final = {Role.AUTHOR: 0, Role.SIGNER: 1, Role.ADDRESSEE: 2}
+_OPEN: Final = (Status.SIGNING, Status.QUESTION)
 
 
 def _day(moment: datetime, zone: tzinfo) -> str:
     return format_local(moment, zone)[:10]
+
+
+def to_whom(memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person]) -> str:
+    """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1)."""
+    if memo.addressee_id is not None:
+        return person_name(people, memo.addressee_id)
+    return ", ".join(person_name(people, user_id) for user_id in memo.final_recipient_ids)
 
 
 async def list_context(
@@ -84,10 +91,10 @@ async def list_context(
                 "href": card_href(staff, memo.id),
                 "number": memo.number or texts.STATUS[Status.DRAFT],
                 "title": memo.title,
-                "status": texts.status_text(memo.kind, memo.status),
+                "status": texts.status_text(memo.kind, memo.status, memo.current_stage),
                 "status_key": memo.status.value,
                 "author": name(memo.author_id),
-                "addressee": name(memo.addressee_id),
+                "addressee": to_whom(memo, people),
                 "day": _day(memo.sent_at or memo.created_at, zone),
             },
         )
@@ -114,17 +121,20 @@ async def list_context(
 
 
 def response_text(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str:
+    """Ответ строки листа (§9): получатель без ответа — ждём, ещё не дошла или закрыта раньше."""
     if row.role is Role.AUTHOR:
         return texts.EXPLANATION_SENT if card.kind is Kind.EXPLANATION else texts.SENT
-    if row.role is Role.ADDRESSEE:
-        return texts.status_text(card.kind, card.status)
-    if row.response is memos_api.SignatureResponse.SIGNED:
+    if row.response is Response.SIGNED:
         return texts.SIGNED
-    if row.response is memos_api.SignatureResponse.REMARK:
-        return texts.SIGNED_WITH_REMARK
-    if card.status is Status.SIGNING:
-        return texts.WAITING
-    return texts.NO_ANSWER if card.submitted_at is not None else ""
+    if row.response is Response.RETURNED:
+        return texts.RETURNED
+    if row.response is Response.REJECTED:
+        return texts.REJECTED
+    if card.status is Status.DRAFT:
+        return ""
+    if card.status in _OPEN:
+        return texts.WAITING if row.stage == card.current_stage else texts.NOT_YET
+    return texts.CLOSED_BEFORE
 
 
 def method_parts(row: memos_api.SignatureRead, zone: tzinfo) -> tuple[str, str]:
@@ -150,73 +160,111 @@ def method_line(row: memos_api.SignatureRead, zone: tzinfo) -> str:
     return confirmation_line(method_parts(row, zone), row.signed_at, zone)
 
 
-def sheet_rows(
+def stage_groups(
+    rows: list[memos_api.SignatureRead],
+) -> list[tuple[int | None, list[memos_api.SignatureRead]]]:
+    """Строки листа по этапам: автор — без этапа и первым, затем этапы по возрастанию."""
+    groups: dict[int | None, list[memos_api.SignatureRead]] = {}
+    for row in sorted(rows, key=lambda row: -1 if row.stage is None else row.stage):
+        groups.setdefault(row.stage, []).append(row)
+    return list(groups.items())
+
+
+def sheet_groups(
     card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
 ) -> list[dict[str, Any]]:
-    """Лист подписей (`_memo_sheet.html`): автор, подписанты, руководитель — текстами §9."""
-    rows = sorted(card.signatures, key=lambda row: _ROLE_ORDER[row.role])
+    """Ход записки (`_memo_sheet.html`): автор, затем «Этап N» — текстами §9."""
     return [
         {
-            "name": person_name(people, row.user_id),
-            "services": people[row.user_id].services if row.user_id in people else "",
-            "role": texts.ROLE[row.role],
-            "response": response_text(card, row),
-            "remark": row.remark,
-            "method": method_line(row, zone),
-            "sample": strokes_points(row.sample.strokes) if row.sample else None,
+            "title": texts.STAGE.format(stage=stage) if stage is not None else None,
+            "rows": [
+                {
+                    "name": person_name(people, row.user_id),
+                    "services": people[row.user_id].services if row.user_id in people else "",
+                    "role": texts.ROLE[row.role],
+                    "response": response_text(card, row),
+                    "remark": row.comment,
+                    "method": method_line(row, zone),
+                    "sample": strokes_points(row.sample.strokes) if row.sample else None,
+                }
+                for row in rows
+            ],
         }
-        for row in rows
+        for stage, rows in stage_groups(card.signatures)
     ]
 
 
-def decision_block(
+def question_rows(
     card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
-) -> dict[str, Any] | None:
-    """Решение руководителя (§3.5); None — решения ещё нет."""
-    if card.decided_at is None:
-        return None
-    return {
-        "status": texts.status_text(card.kind, card.status),
-        "who": person_name(people, card.addressee_id),
-        "when": format_local(card.decided_at, zone),
-        "comment": card.decision_comment,
-    }
+) -> list[dict[str, Any]]:
+    """Окошко «Вопросы к записке» (§3.4) по времени вопроса — рядом с запиской, не её часть:
+    ни в ходе записки, ни на печати их нет (слово основателя 03.12, PR #1280)."""
+    return [
+        {
+            "question_line": texts.QUESTION_LINE.format(
+                name=person_name(people, question.asked_by_id),
+                when=format_local(question.asked_at, zone),
+            ),
+            "question": question.question,
+            "answer_line": (
+                texts.ANSWER_LINE.format(
+                    name=person_name(people, card.author_id),
+                    when=format_local(question.answered_at, zone),
+                )
+                if question.answered_at is not None
+                else None
+            ),
+            "answer": question.answer,
+        }
+        for question in card.questions
+    ]
 
 
 def _actions(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, bool]:
-    """Кнопки вошедшего по его роли в записи и статусу (§3); у объяснительной решения
-    нет, а поданную автор дополняет (§6)."""
+    """Кнопки вошедшего по его роли в записи, статусу и этапу (§3); у объяснительной
+    решения нет, а поданную автор дополняет (§6)."""
     me = staff.user_id
     is_author = card.author_id == me
     explanation = card.kind is Kind.EXPLANATION
-    my_signer_row = next(
+    mine = next(
         (row for row in card.signatures if row.user_id == me and row.role is Role.SIGNER), None
     )
     return {
         "edit": is_author and card.status is Status.DRAFT,
         "send": is_author and card.status is Status.DRAFT,
-        "submit": is_author and card.status is Status.SIGNING,
-        "withdraw": is_author and card.status in (Status.DRAFT, Status.SIGNING),
+        "withdraw": is_author and card.status in (Status.DRAFT, *_OPEN),
         "based_on": is_author and card.status is Status.RETURNED,
         "sign": card.status is Status.SIGNING
-        and my_signer_row is not None
-        and my_signer_row.response is None,
-        "decide": not explanation and card.addressee_id == me and card.status is Status.SUBMITTED,
+        and mine is not None
+        and mine.response is None
+        and mine.stage == card.current_stage,
+        "answer": is_author and card.status is Status.QUESTION,
         "supplement": explanation and is_author and card.status is Status.SUBMITTED,
     }
 
 
+def _open_question(
+    card: memos_api.MemoCard, people: dict[uuid.UUID, Person]
+) -> dict[str, str] | None:
+    """Вопрос без ответа (§3.4): автору — кто и о чём спросил; None — вопроса нет."""
+    if card.status is not Status.QUESTION or not card.questions:
+        return None
+    question = card.questions[-1]
+    name = person_name(people, question.asked_by_id)
+    return {
+        "asked": texts.QUESTION_ASKED.format(name=name),
+        "text": question.question,
+        "hint": texts.ANSWER_HINT.format(name=name),
+    }
+
+
 async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) -> dict[str, Any]:
-    """Карточка записи участнику (§5): текст, лист подписей, решение, просмотры."""
+    """Карточка записи участнику (§5): текст, ход по этапам, вопросы, просмотры."""
     card = await memos_api.get_memo(staff, memo_id)
     people = await directory(staff)
-    has_signers = any(row.role is Role.SIGNER for row in card.signatures)
     views = sorted(card.views, key=lambda view: view.viewed_at, reverse=True)
     path = base_path(staff.tenant_slug)
-    if card.kind is Kind.EXPLANATION:
-        send_label = texts.SEND_EXPLANATION
-    else:
-        send_label = texts.SEND_TO_SIGNERS if has_signers else texts.SEND_TO_ADDRESSEE
+    explanation = card.kind is Kind.EXPLANATION
     return {
         **confirm_context(staff),
         **await memos_explanations.card_extras(staff, card, zone),
@@ -225,10 +273,10 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "number": card.number,
         "title": card.title,
         "body": card.body,
-        "status": texts.status_text(card.kind, card.status),
+        "status": texts.status_text(card.kind, card.status, card.current_stage),
         "status_key": card.status.value,
         "author": person_name(people, card.author_id),
-        "addressee": person_name(people, card.addressee_id),
+        "addressee": to_whom(card, people),
         "sent": format_local(card.sent_at, zone) if card.sent_at else None,
         "based_on": (
             {
@@ -241,8 +289,16 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         ),
         "content_changed": not card.content_intact,
         "content_changed_text": texts.CONTENT_CHANGED,
-        "sheet": sheet_rows(card, people, zone),
-        "decision": decision_block(card, people, zone),
+        "sheet": sheet_groups(card, people, zone),
+        "questions": question_rows(card, people, zone),
+        "chat_title": texts.CHAT_TITLE,
+        "chat_hint": texts.CHAT_HINT,
+        "open_question": _open_question(card, people),
+        "waiting_answer": (
+            texts.WAITING_ANSWER
+            if card.status is Status.QUESTION and card.author_id != staff.user_id
+            else None
+        ),
         "views": [
             {"name": person_name(people, view.user_id), "when": format_local(view.viewed_at, zone)}
             for view in views[:VIEWS_SHOWN]
@@ -252,10 +308,18 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             memos_archive.card_line(export, people, zone) for export in card.archive_exports
         ],
         "actions": _actions(staff, card),
-        "send_label": send_label,
+        "send_label": texts.SEND_EXPLANATION if explanation else texts.SEND_TO_SIGNERS,
         "sign_request": texts.SIGN_REQUEST.format(author=person_name(people, card.author_id)),
+        "action_texts": {
+            "sign": texts.ACTION_SIGN,
+            "question": texts.ACTION_QUESTION,
+            "return": texts.ACTION_RETURN,
+            "reject": texts.ACTION_REJECT,
+            "comment": texts.COMMENT_LABEL,
+            "answer_label": texts.ANSWER_LABEL,
+            "answer_button": texts.ANSWER_BUTTON,
+        },
         "decision_hint": texts.DECISION_HINT,
-        "submit_confirm": texts.SUBMIT_CONFIRM,
         "withdraw_confirm": texts.WITHDRAW_CONFIRM,
         "edit_href": f"{path}/{card.id}/edit",
         "supplement_href": f"{path}/{card.id}/supplement",
@@ -263,16 +327,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         # Печать — только отправленной: черновик без номера и подписей (memos_print).
         "print_href": f"{path}/{card.id}/print" if card.sent_at is not None else None,
         "print_button": texts.PRINT_BUTTON,
-        "remark_max": memos_api.REMARK_MAX_CHARS,
         "comment_max": memos_api.COMMENT_MAX_CHARS,
-    }
-
-
-def _choices(staff: StaffContext, people: dict[uuid.UUID, Person]) -> dict[str, Any]:
-    """Кого можно выбрать: действующие сотрудники отеля, кроме вошедшего (§3.1)."""
-    return {
-        "addressees": addressees(staff, people),
-        "signers": [option(user_id, person) for user_id, person in others(staff, people)],
     }
 
 
@@ -291,29 +346,31 @@ async def draft_context(
 ) -> dict[str, Any]:
     """Форма черновика записки: новая (`card` None) или правка своего (`own_draft`)."""
     people = await directory(staff)
-    draft: dict[str, Any] = {
-        "id": None,
-        "template_key": None,
-        "title": "",
-        "body": "",
-        "addressee_id": None,
-        "signer_ids": [],
-    }
+    draft: dict[str, Any] = {"id": None, "template_key": None, "title": "", "body": ""}
+    chosen: set[uuid.UUID] = set()
     if card is not None:
         draft = {
             "id": str(card.id),
             "template_key": card.template_key,
             "title": card.title,
             "body": card.body,
-            "addressee_id": str(card.addressee_id),
-            "signer_ids": [str(row.user_id) for row in card.signatures if row.role is Role.SIGNER],
         }
+        chosen = set(card.recipient_ids)
+    groups = recipient_groups(staff, people, chosen)
     return {
         **confirm_context(staff),
-        **_choices(staff, people),
         "draft": draft,
+        "recipient_groups": [
+            {**group, "title": texts.STAGE.format(stage=group["stage"])} for group in groups
+        ],
+        "recipient_texts": {
+            "label": texts.RECIPIENTS,
+            "pick": texts.RECIPIENTS_PICK,
+            "picked": texts.RECIPIENTS_PICKED,
+            "required": texts.RECIPIENT_REQUIRED,
+            "no_stages": texts.NO_STAGES,
+        },
         "send_to_signers": texts.SEND_TO_SIGNERS,
-        "send_to_addressee": texts.SEND_TO_ADDRESSEE,
         "templates": [
             {"key": template.key, "title": template.title, "body": template.body}
             for template in config.memo_templates
@@ -329,7 +386,7 @@ async def draft_context(
         "format_undo": texts.FORMAT_UNDO,
         "format_messages": texts.FORMAT_MESSAGES,
         "draft_hint": texts.DRAFT_HINT,
-        "max_signers": memos_api.MAX_SIGNERS,
+        "max_recipients": memos_api.MAX_RECIPIENTS,
         "title_max": memos_api.TITLE_MAX_CHARS,
         "body_max": memos_api.BODY_MAX_CHARS,
         "list_href": f"{base_path(staff.tenant_slug)}/mine",

@@ -1,10 +1,10 @@
 """ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8) и журнал
 выгрузок архива (spec 0088 §5).
 
-Все семь таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
-(`platform/models.py`), RLS-блок — в миграциях 0071 и 0088 (копия канона 0002).
+Все восемь таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
+(`platform/models.py`), RLS-блок — в миграциях 0071, 0088 и 0089 (копия канона 0002).
 
-Тексты (заголовок, текст, замечание, комментарий решения), штрихи образца подписи,
+Тексты (заголовок, текст, комментарий получателя, вопрос и ответ), штрихи образца подписи,
 хэш содержимого и доказательства подтверждения — шифртекст канона
 `platform/field_encryption.py` (колонки `*_ciphertext`, формат — `codec.py`).
 Хэш и доказательство шифруются тоже: иначе по копии базы можно проверить догадку
@@ -25,6 +25,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    SmallInteger,
     String,
     UniqueConstraint,
     Uuid,
@@ -41,10 +42,12 @@ class MemoKind(enum.StrEnum):
 
 
 class MemoStatus(enum.StrEnum):
-    """Ход записки (§3): `draft` → `signing` → `submitted` → решение; отзыв — до `submitted`."""
+    """Ход записки (§3): `draft` → `signing` ⇄ `question` → `approved` | `rejected` |
+    `returned`; отзыв — до закрытия. `submitted` — поданная объяснительная (§6)."""
 
     DRAFT = "draft"
     SIGNING = "signing"
+    QUESTION = "question"  # получатель спросил, записка ждёт ответа автора (§3.4)
     SUBMITTED = "submitted"
     APPROVED = "approved"
     REJECTED = "rejected"
@@ -54,13 +57,15 @@ class MemoStatus(enum.StrEnum):
 
 class SignatureRole(enum.StrEnum):
     AUTHOR = "author"  # подтвердил отправку
-    SIGNER = "signer"  # подписант
-    ADDRESSEE = "addressee"  # подтвердил решение
+    SIGNER = "signer"  # получатель записки на своём этапе (§3)
 
 
 class SignatureResponse(enum.StrEnum):
-    SIGNED = "signed"  # у автора и адресата — подтвердил своё действие
-    REMARK = "remark"  # «Есть замечание»
+    """Ответ строки листа (§3.4); у автора — `signed`: подтвердил отправку."""
+
+    SIGNED = "signed"
+    RETURNED = "returned"  # «На переделку»
+    REJECTED = "rejected"  # «Отказ»
 
 
 def _string_enum(enum_class: type[enum.StrEnum], name: str) -> Enum:
@@ -103,7 +108,9 @@ class Memo(Base):
     `number` выдаётся отправкой (`memo_counters`) и не меняется; у черновика — NULL.
     `content_hash_ciphertext` — SHA-256 неизменного содержимого на момент отправки.
     `sent_at` — первая отправка: от неё считается срок хранения (§8); `submitted_at` —
-    отправка адресату, она фиксирует лист подписей.
+    подача объяснительной. `addressee_id` — только у объяснительной; у записки получатели —
+    строки листа с этапом, `current_stage` — этап, на котором она стоит или остановилась.
+    `decision_comment_ciphertext` — колонка прежнего хода, новый код её не пишет (миграция 0089).
     """
 
     __tablename__ = "memos"
@@ -115,11 +122,12 @@ class Memo(Base):
     number: Mapped[str | None] = mapped_column(String(24))
     template_key: Mapped[str | None] = mapped_column(String(40))
     author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
-    addressee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    addressee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     title_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
     body_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
     content_hash_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     status: Mapped[MemoStatus] = mapped_column(_string_enum(MemoStatus, "memo_status"))
+    current_stage: Mapped[int | None] = mapped_column(SmallInteger())
     based_on_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("memos.id", ondelete="SET NULL")
     )
@@ -160,11 +168,12 @@ class MemoSignatureSample(Base):
 
 
 class MemoSignature(Base):
-    """Строка листа подписей (§8): кто, в какой роли, что ответил и чем подтвердил.
+    """Строка листа подписей (§8): кто, в какой роли и на каком этапе, что ответил и чем
+    подтвердил.
 
-    Подписанты черновика — строки без ответа; правка черновика их заменяет. Строки
-    автора и адресата появляются их подтверждённым действием. `response` NULL после
-    `submitted_at` — «не ответил к моменту отправки»."""
+    Получатели черновика — строки без ответа; правка черновика и отправка их заменяют,
+    отправка ставит каждому этап (§3.2). Строка автора появляется его подтверждённой
+    отправкой. `remark_ciphertext` — комментарий «на переделку» и отказа."""
 
     __tablename__ = "memo_signatures"
     __table_args__ = (
@@ -180,6 +189,7 @@ class MemoSignature(Base):
     )
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     role: Mapped[SignatureRole] = mapped_column(_string_enum(SignatureRole, "memo_signature_role"))
+    stage: Mapped[int | None] = mapped_column(SmallInteger())
     response: Mapped[SignatureResponse | None] = mapped_column(
         _string_enum(SignatureResponse, "memo_signature_response")
     )
@@ -192,6 +202,25 @@ class MemoSignature(Base):
     )
     signed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
+class MemoQuestion(Base):
+    """Вопрос получателя и ответ автора (§3.4) — переписка без подтверждения: записку не
+    двигает и не закрывает. Открытый вопрос (`answered_at` NULL) у записки один — пока он
+    есть, она в `question`."""
+
+    __tablename__ = "memo_questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    memo_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memos.id", ondelete="CASCADE"), index=True
+    )
+    asked_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    question_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
+    asked_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    answer_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    answered_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class MemoView(Base):

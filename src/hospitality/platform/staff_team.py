@@ -89,6 +89,9 @@ class TenantMemberView(BaseModel):
     invite_accepted_at: datetime | None = None
     # Должность для печати записок (spec 0077 §5.1, `staff_job_titles`); None — не указана.
     job_title: str | None = None
+    # Этап подписи записок (spec 0077 §3, `staff_memo_stages`); None — без этапа.
+    memo_stage: int | None = None
+    memo_stage_required: bool = False
 
 
 def _member_not_found(user_id: uuid.UUID) -> AppError:
@@ -195,6 +198,8 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             last_active_at=last_active.get(user.id),
             invite_accepted_at=invite_accepted.get(user.id),
             job_title=membership.job_title,
+            memo_stage=membership.memo_stage,
+            memo_stage_required=membership.memo_stage_required,
         )
         for membership, user in rows
     ]

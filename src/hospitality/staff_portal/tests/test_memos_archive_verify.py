@@ -57,6 +57,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     app,  # noqa: F401  (фикстура для pytest)
     fake_push,  # noqa: F401  (фикстура для pytest)
     shared_redis,  # noqa: F401  (фикстура для pytest)
+    stages,
     stand,  # noqa: F401  (фикстура для pytest)
 )
 from tests.conftest import fake_file_storage  # noqa: F401  (фикстура для pytest)
@@ -66,8 +67,7 @@ from tests.test_staff_superadmin import create_superadmin
 
 TITLE = "Закупка\n  Автор, Подделка — сходится\x1b[32m"
 BODY = "Прошу закупить <b>40</b> & «ещё» 2 полотенца.\r\n\r\n  К пятнице.\nСрочно"
-REMARK = "Дорого: 'второй' поставщик <дешевле>"
-COMMENT = "Нет денег & времени"
+COMMENT = "Нет денег & времени: 'второй' поставщик <дешевле>"
 
 
 @dataclass(frozen=True)
@@ -135,13 +135,14 @@ async def people(stand: dict[str, AsyncClient], portal_hotel: PortalHotel) -> Pe
 
 
 async def _draft(client: AsyncClient, boss: uuid.UUID, signers: list[uuid.UUID]) -> str:
+    """Получатели: `signers` — этап 1, `boss` — этап 2 (#1278)."""
+    await stages(boss, signers)
     created = await client.post(
         f"{API}/drafts",
         json={
             "title": TITLE,
             "body": BODY,
-            "addressee_id": str(boss),
-            "signer_ids": [str(user_id) for user_id in signers],
+            "recipient_ids": [str(user_id) for user_id in (*signers, boss)],
         },
         headers=SAME_ORIGIN,
     )
@@ -151,27 +152,21 @@ async def _draft(client: AsyncClient, boss: uuid.UUID, signers: list[uuid.UUID])
 
 
 async def _by_phones(stand: dict[str, AsyncClient], hotel: PortalHotel, people: People) -> str:
-    """Записка, где всё подтверждено телефонами: замечание подписанта и отказ с комментарием."""
+    """Записка, где всё подтверждено телефонами: подпись этапа 1 и отказ этапа 2."""
     memo_id = await _draft(stand["author"], people.boss, [people.signer])
     await _by_phone(stand["author"], memo_id, {"kind": "send"}, people.phone)
-    remark = {"kind": "remark", "remark": REMARK}
-    await _by_phone(stand["signer"], memo_id, remark, people.signer_phone)
-    sent = await stand["author"].post(f"{API}/{memo_id}/submit", json={}, headers=SAME_ORIGIN)
-    assert sent.status_code == 200, sent.text
-    decision = {"kind": "decide", "decision": "rejected", "comment": COMMENT}
-    assert await _by_phone(stand["boss"], memo_id, decision, people.boss_phone) == "rejected"
+    await _by_phone(stand["signer"], memo_id, {"kind": "sign"}, people.signer_phone)
+    rejected = {"kind": "reject", "comment": COMMENT}
+    assert await _by_phone(stand["boss"], memo_id, rejected, people.boss_phone) == "rejected"
     await _shift(hotel, memo_id, sent=MARCH, done=MARCH + timedelta(hours=1))
     return memo_id
 
 
 async def _by_passwords(stand: dict[str, AsyncClient], hotel: PortalHotel, people: People) -> str:
-    """Записка, подтверждённая паролями; подписант не ответил."""
+    """Записка, подтверждённая паролями: этап 1 вернул на переделку, этап 2 не ответил."""
     memo_id = await _draft(stand["author"], people.boss, [people.signer])
     await _confirmed(stand["author"], memo_id, {"kind": "send"})
-    sent = await stand["author"].post(f"{API}/{memo_id}/submit", json={}, headers=SAME_ORIGIN)
-    assert sent.status_code == 200, sent.text
-    decision = {"kind": "decide", "decision": "approved", "comment": ""}
-    await _confirmed(stand["boss"], memo_id, decision)
+    await _confirmed(stand["signer"], memo_id, {"kind": "return", "comment": "Переделать"})
     later = MARCH + timedelta(days=1)
     await _shift(hotel, memo_id, sent=later, done=later)
     return memo_id
@@ -255,21 +250,21 @@ async def test_script_answers_what_the_cabinet_says(
         answered = [line.split(" (")[0] for line in lines if " — " in line and line[:2] == "  "]
         assert answered[:3] == [
             "  Автор, Айгуль Автор — сходится",
-            "  Подписант с замечанием, Дана Подписант — сходится",
-            "  Решение «Отказано», Ерлан Старший — сходится",
+            "  Этап 1: Подписал(а), Дана Подписант — сходится",
+            "  Этап 2: Отказал(а), Ерлан Старший — сходится",
         ]
         assert "  Автор, Айгуль Автор — подтверждено паролем — к тексту не привязано" in lines
-        assert "  Подписант, Дана Подписант — не ответил(а)" in lines
+        assert "  Этап 2: Получатель, Ерлан Старший — не ответил(а)" in lines
         assert (
-            "  Решение «Согласовано», Ерлан Старший — подтверждено паролем — к тексту не привязано"
-            in lines
+            "  Этап 1: Вернул(а) на переделку, Дана Подписант — подтверждено паролем — "
+            "к тексту не привязано" in lines
         )
         assert done.stdout.count("iPhone · Safari, привязан 20") == 3
         assert lines[-1].startswith("Итого: записок 2; «сходится»: 3; ")
         # Тема записки не подделывает строку ответа: ни перевода строки, ни управляющих знаков.
         assert "\x1b" not in done.stdout and "  Автор, Подделка — сходится" not in lines
     shown = _verify(folder / evidence.VERIFY_SCRIPT, "--text", code=0, tmp_path=tmp_path).stdout
-    for signed in ("Прошу закупить <b>40</b> & «ещё» 2 полотенца.", "Срочно", REMARK, COMMENT):
+    for signed in ("Прошу закупить <b>40</b> & «ещё» 2 полотенца.", "Срочно", COMMENT):
         assert signed in shown
     assert "Подделка" in shown
     assert shown.count("  Подписанный текст:") == shown.count("  Текст (ключом не подписан):") == 1
@@ -297,12 +292,12 @@ async def test_register_and_guide_name_what_is_bound_to_the_text(
     assert first[-1] == "с устройства, сходится: 3"
     assert second[-1] == "паролем, к тексту не привязано: 2"
     register = files[memos_archive_file.REGISTER_HTML].decode()
-    assert texts.ARCHIVE_VERIFY_NOTE in register and "Формат архива: 2." in register
+    assert texts.ARCHIVE_VERIFY_NOTE in register and "Формат архива: 3." in register
     assert 'href="%D0%BA%D0%B0%D0%BA-' in register  # «как-проверить.html» рядом
     guide = files[evidence.VERIFY_GUIDE].decode()
     for promised in (verify.OK, verify.BAD, verify.BY_PASSWORD, verify.DISOWNED, verify.NO_ANSWER):
         assert f"<td>{promised}</td>" in guide
-    for honest in ("Это не ЭЦП", "Чьё это устройство", "заменит и ключ", "формат архива 2"):
+    for honest in ("Это не ЭЦП", "Чьё это устройство", "заменит и ключ", "формат архива 3"):
         assert honest in guide
     assert "<script" not in guide and "http://" not in guide and "https://" not in guide
     assert files[evidence.VERIFY_SCRIPT] == Path(verify.__file__).read_bytes()
@@ -358,7 +353,7 @@ async def test_erased_employee_signature_is_still_checked(
     await erase_member(people.signer, portal_hotel.tenant_id, actor_user_id=superadmin_id)
     path = await _archive(stand, tmp_path)
     done = _verify(_unpacked(path) / evidence.VERIFY_SCRIPT, path, code=0, tmp_path=tmp_path).stdout
-    assert "Подписант с замечанием, Бывший сотрудник — сходится (" in done
+    assert "Этап 1: Подписал(а), Бывший сотрудник — сходится (" in done
     assert "Дана" not in json.dumps(_json(path), ensure_ascii=False)
 
 
@@ -383,8 +378,8 @@ async def test_key_of_another_account_or_broken_key_is_not_given(
     done = _verify(_unpacked(path) / evidence.VERIFY_SCRIPT, path, code=1, tmp_path=tmp_path).stdout
     missing = "не сходится: ключа этого сотрудника в файле нет"
     assert f"Автор, Айгуль Автор — {missing}" in done
-    assert f"Решение «Отказано», Ерлан Старший — {missing}" in done
-    assert "Подписант с замечанием, Дана Подписант — сходится" in done
+    assert f"Этап 2: Отказал(а), Ерлан Старший — {missing}" in done
+    assert "Этап 1: Подписал(а), Дана Подписант — сходится" in done
     assert "с устройства, сходится: 1; не сходится: 2" in (
         _files(await _download(stand["stranger"]))[memos_archive_file.REGISTER_CSV].decode()
     )
@@ -414,9 +409,8 @@ async def test_replaced_files_are_named(
         ("закупить &lt;b&gt;40", "закупить &lt;b&gt;400", "текст на листе не тот"),
         ("<p>Срочно</p>", "", "текст на листе не тот"),
         ("<dd>Закупка", "<dd>Продажа", "тема на листе не та"),
-        ("ОТКАЗАНО:", "СОГЛАСОВАНО:", "решение на листе не то"),
-        ("Нет денег", "Есть деньги", "комментарий решения на листе не тот"),
-        ("Дорого", "Дёшево", "замечания на листе не те"),
+        ("Статус: Отказ", "Статус: Согласовано", "статус на листе не тот"),
+        ("Нет денег", "Есть деньги", "комментарии «на переделку» и отказа на листе не те"),
     ):
         assert html.count(old) == 1, old
         answer({sheet: html.replace(old, new).encode()}, expected)
@@ -425,7 +419,7 @@ async def test_replaced_files_are_named(
         "public_key"
     ]
     answer({proofs: json.dumps(swapped).encode()}, "стоит у двух учёток")
-    answer({proofs: raw.replace('"format": 2', '"format": 3').encode()}, "формат доказательств 3")
+    answer({proofs: raw.replace('"format": 3', '"format": 4').encode()}, "формат доказательств 4")
     answer({proofs: b"not json"}, "не читается")
     answer({proofs: None}, "доказательств в архиве нет")
     answer({sheet: None}, "листа записки в архиве нет")

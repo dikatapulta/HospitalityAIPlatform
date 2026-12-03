@@ -34,12 +34,14 @@ class DeviceEvidence(BaseModel):
 class SignatureEvidence(BaseModel):
     """Строка листа: что подтверждено и чем; не ответивший — без действия и доказательства.
 
-    `parts` — подтверждённое сверх содержимого записки: текст замечания; решение и
-    комментарий. `device` — None у пароля, у ключа чужой учётки и у нечитаемого ключа."""
+    `stage` — этап получателя (у автора — None). `parts` — подтверждённое сверх содержимого
+    записки: комментарий «на переделку» и отказа. `device` — None у пароля, у ключа чужой
+    учётки и у нечитаемого ключа."""
 
     model_config = ConfigDict(frozen=True)
 
     user_id: uuid.UUID
+    stage: int | None = None
     action: str | None
     parts: tuple[str, ...]
     proof: ConfirmationProof | None

@@ -1,8 +1,9 @@
 """Кто видит запись и кто может в ней участвовать (spec 0077 §5, §6, §8) и коды ошибок.
 
-Видят запись только участники: черновик — автор; отправленную — автор, подписанты
-и адресат. «Отправленная» — по `sent_at`, а не по статусу: черновик, отозванный
-до отправки, тоже видит только автор (ревью PR #946). Реестра «весь отель» нет
+Видят запись только участники: черновик — автор; отправленную — автор, получатели
+этапов, до которых она дошла (§3.5, #1278), и адресат объяснительной. «Отправленная» —
+по `sent_at`, а не по статусу: черновик, отозванный до отправки, тоже видит только
+автор (ревью PR #946). Реестра «весь отель» нет
 ни у кого, у суперадмина и менеджера тоже: чужая запись отвечает ERR-MEMO-001, как
 несуществующая. Исключение одно — файл завершённых записок месяца у хранителя архива
 (`archive.py`, spec 0088 §3). Изоляцию отелей держит RLS (P-4).
@@ -97,13 +98,26 @@ async def signature_rows(session: AsyncSession, memo_id: uuid.UUID) -> list[Memo
     rows = await session.scalars(
         select(MemoSignature)
         .where(MemoSignature.memo_id == memo_id)
-        .order_by(MemoSignature.created_at, MemoSignature.id)
+        # Автор, затем получатели по этапам — порядок листа (§5).
+        .order_by(
+            MemoSignature.stage.asc().nulls_first(), MemoSignature.created_at, MemoSignature.id
+        )
     )
     return list(rows)
 
 
-def signer_ids(rows: Collection[MemoSignature]) -> list[uuid.UUID]:
+def recipient_ids(rows: Collection[MemoSignature]) -> list[uuid.UUID]:
     return [row.user_id for row in rows if row.role is SignatureRole.SIGNER]
+
+
+def reached(memo: Memo, row: MemoSignature) -> bool:
+    """Дошла ли записка до этапа этой строки (§3.5): получатель видит её с этого момента."""
+    return (
+        row.role is SignatureRole.SIGNER
+        and row.stage is not None
+        and memo.current_stage is not None
+        and row.stage <= memo.current_stage
+    )
 
 
 def can_see(memo: Memo, rows: Collection[MemoSignature], user_id: uuid.UUID) -> bool:
@@ -111,7 +125,9 @@ def can_see(memo: Memo, rows: Collection[MemoSignature], user_id: uuid.UUID) -> 
         return True
     if memo.sent_at is None:
         return False
-    return memo.addressee_id == user_id or any(row.user_id == user_id for row in rows)
+    if memo.addressee_id == user_id:
+        return True
+    return any(row.user_id == user_id and reached(memo, row) for row in rows)
 
 
 def archived_at(memo: Memo) -> datetime | None:
@@ -157,27 +173,23 @@ async def active_members(tenant_id: uuid.UUID) -> dict[uuid.UUID, TenantMemberVi
     }
 
 
-async def check_participants(
-    staff: StaffContext, addressee_id: uuid.UUID, signers: Collection[uuid.UUID]
-) -> None:
-    """Адресат — действующий `senior` или `manager`; подписанты — действующие сотрудники
-    отеля; ни тот, ни другие — не автор, адресат — не подписант (§3.1)."""
-    active = await active_members(staff.tenant_id)
-    addressee = active.get(addressee_id)
+async def check_addressee(staff: StaffContext, addressee_id: uuid.UUID | None) -> None:
+    """Адресат объяснительной без требования — действующий `senior` или `manager`, не автор
+    (§6). У записки адресата нет: её получатели — маршрут по этапам (`route.py`)."""
+    addressee = (
+        None if addressee_id is None else (await active_members(staff.tenant_id)).get(addressee_id)
+    )
     if addressee is None or addressee_id == staff.user_id:
         raise invalid_input("addressee_id", "not_a_member")
     if addressee.role_key not in ADDRESSEE_ROLES:
         raise invalid_input("addressee_id", "not_senior_or_manager")
-    for signer_id in signers:
-        if signer_id not in active or signer_id in (staff.user_id, addressee_id):
-            raise invalid_input("signer_ids", "not_a_member")
 
 
 async def check_explanation_addressee(staff: StaffContext, memo: Memo) -> None:
     """Адресат объяснительной перед подачей. По требованию — затребовавший: он мог
-    с тех пор сменить уровень, но остаться в отеле обязан; иначе — как у записки."""
+    с тех пор сменить уровень, но остаться в отеле обязан; иначе — `check_addressee`."""
     if memo.demand_id is None:
-        await check_participants(staff, memo.addressee_id, ())
+        await check_addressee(staff, memo.addressee_id)
         return
     if memo.addressee_id not in await active_members(staff.tenant_id):
         raise invalid_input("addressee_id", "not_a_member")

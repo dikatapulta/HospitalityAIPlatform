@@ -1,6 +1,6 @@
-"""Действия записок (spec 0077 §3, §4, §6; #936, PR 4б-2 и 5б): черновик, отзыв, отправка
-руководителю, «на основе», черновик объяснительной и «Дополнить», действия под именем
-через окно подтверждения. Требование объяснения — `memos_demands_api.py`.
+"""Действия записок (spec 0077 §3, §4, §6; #936, PR 4б-2 и 5б; этапы — #1278): черновик,
+отзыв, вопрос и ответ, «на основе», черновик объяснительной и «Дополнить», действия под
+именем через окно подтверждения. Требование объяснения — `memos_demands_api.py`.
 
 Канон `memo_signature_api.py`: CSRF-щит `browser.require_json_same_origin`, личность —
 `staff_auth.require_role` любого уровня, раздел выключен у отеля — 404. Кто вправе
@@ -8,14 +8,14 @@
 -003 без образца подписи). Действие под именем — два шага, как окно подтверждения:
 `begin` (действие → вызов и параметры `navigator.credentials.get`, None — ключей нет)
 и `complete` (ответ ключа или пароль кабинета → новый статус); отказ подтверждения —
-ERR-AUTH-017, бюджет пароля — ERR-AUTH-006. Пуш следующему участнику уходит после
+ERR-AUTH-017, бюджет пароля — ERR-AUTH-006. Пуш тому, чья теперь очередь, уходит после
 ответа (`BackgroundTasks`): сбой службы пуша шаг не отменяет. В логах — только id.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import Literal
+from collections.abc import Collection
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from pydantic import BaseModel, ConfigDict
@@ -49,26 +49,37 @@ async def _actor(request: Request) -> StaffContext:
     return staff
 
 
-async def _push_next(
+def _push(
     background: BackgroundTasks,
     staff: StaffContext,
     memo_id: uuid.UUID,
-    step: Literal["sent", "submitted", "decided"],
+    user_ids: Collection[uuid.UUID],
+    body: str,
 ) -> None:
-    """Пуш тому, чья теперь очередь (§3): подписантам, руководителю или автору; поданная
-    объяснительная — адресату своим текстом (§9)."""
-    who = await memos_api.memo_participants(staff, memo_id)
-    if step == "sent" and who.kind is memos_api.MemoKind.EXPLANATION:
-        user_ids, body = [who.addressee_id], texts.PUSH_EXPLANATION
-    elif step == "sent" and who.status is memos_api.MemoStatus.SIGNING:
-        user_ids, body = who.signer_ids, texts.PUSH_SIGN
-    elif step in ("sent", "submitted"):
-        user_ids, body = [who.addressee_id], texts.PUSH_RECEIVED
-    else:
-        user_ids, body = [who.author_id], texts.PUSH_DECIDED
     background.add_task(
         memos_push.notify, staff.tenant_id, memo_id, user_ids, body, url=card_href(staff, memo_id)
     )
+
+
+async def _push_next(
+    background: BackgroundTasks, staff: StaffContext, memo_id: uuid.UUID, stage_before: int | None
+) -> None:
+    """Пуш тому, чья теперь очередь (§3, #1278): получателям нового этапа «ждёт подписи»,
+    автору — решение; поданная объяснительная — адресату своим текстом (§9). Подпись на
+    этапе, где ещё ждут других (этап не сменился), пуша не даёт: те свой уже получили."""
+    who = await memos_api.memo_participants(staff, memo_id)
+    if who.kind is memos_api.MemoKind.EXPLANATION:
+        if who.addressee_id is not None:
+            _push(background, staff, memo_id, [who.addressee_id], texts.PUSH_EXPLANATION)
+    elif who.status is memos_api.MemoStatus.SIGNING:
+        if who.current_stage != stage_before:
+            _push(background, staff, memo_id, who.waiting_ids, texts.PUSH_SIGN)
+    elif who.status in (
+        memos_api.MemoStatus.APPROVED,
+        memos_api.MemoStatus.REJECTED,
+        memos_api.MemoStatus.RETURNED,
+    ):
+        _push(background, staff, memo_id, [who.author_id], texts.PUSH_DECIDED)
 
 
 @router.post("/drafts", summary="Новый черновик записки")
@@ -121,13 +132,25 @@ async def withdraw(request: Request, memo_id: uuid.UUID) -> dict[str, bool]:
     return {"ok": True}
 
 
-@router.post("/{memo_id:uuid}/submit", summary="Отправить руководителю с подписями, что есть")
-async def submit(
-    request: Request, memo_id: uuid.UUID, background: BackgroundTasks
+@router.post("/{memo_id:uuid}/question", summary="Вопрос автору — получатель своего этапа")
+async def question(
+    request: Request, memo_id: uuid.UUID, body: memos_api.MemoText, background: BackgroundTasks
+) -> dict[str, bool]:
+    """Без окна подтверждения: вопрос записку не двигает и не закрывает (§3.4)."""
+    staff = await _actor(request)
+    await memos_api.ask_question(staff, memo_id, body)
+    who = await memos_api.memo_participants(staff, memo_id)
+    _push(background, staff, memo_id, [who.author_id], texts.PUSH_QUESTION)
+    return {"ok": True}
+
+
+@router.post("/{memo_id:uuid}/answer", summary="Ответ автора на вопрос")
+async def answer(
+    request: Request, memo_id: uuid.UUID, body: memos_api.MemoText, background: BackgroundTasks
 ) -> dict[str, bool]:
     staff = await _actor(request)
-    await memos_api.submit_to_addressee(staff, memo_id)
-    await _push_next(background, staff, memo_id, "submitted")
+    asker = await memos_api.answer_question(staff, memo_id, body)
+    _push(background, staff, memo_id, [asker], texts.PUSH_ANSWERED)
     return {"ok": True}
 
 
@@ -151,9 +174,7 @@ async def complete(
 ) -> dict[str, str]:
     staff = await _actor(request)
     answer = module_answer(request, body)
+    before = (await memos_api.memo_participants(staff, memo_id)).current_stage
     status = await memos_api.complete_action(staff, memo_id, body.intent, answer)
-    if isinstance(body.intent, memos_api.SendIntent):
-        await _push_next(background, staff, memo_id, "sent")
-    elif isinstance(body.intent, memos_api.DecisionIntent):
-        await _push_next(background, staff, memo_id, "decided")
+    await _push_next(background, staff, memo_id, before)
     return {"status": status.value}

@@ -11,12 +11,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from datetime import date
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from hospitality.modules.memos.models import (
     Memo,
     MemoArchiveExport,
     MemoDemand,
+    MemoQuestion,
     MemoSignature,
     MemoSignatureSample,
 )
@@ -28,11 +29,14 @@ from hospitality.platform.staff_confirm import (
     content_sha256,
 )
 
+if TYPE_CHECKING:
+    from hospitality.modules.memos.route import Stop
+
 # Действия под подтверждением — `ConfirmationSubject.action`.
 ACTION_SEND: Final = "memo_send"
 ACTION_SIGN: Final = "memo_sign"
-ACTION_REMARK: Final = "memo_remark"
-ACTION_DECIDE: Final = "memo_decide"
+ACTION_RETURN: Final = "memo_return"  # «На переделку» (§3.4, #1278)
+ACTION_REJECT: Final = "memo_reject"  # «Отказ»
 ACTION_RECEIVE: Final = "memo_demand_receive"  # «Получил(а)» требование объяснения (§6.2)
 ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца (spec 0088 §3)
 
@@ -61,22 +65,17 @@ def memo_body(memo: Memo) -> str:
     return open_memo(memo, "body_ciphertext", memo.body_ciphertext)
 
 
-def decision_comment(memo: Memo) -> str | None:
-    blob = memo.decision_comment_ciphertext
-    return None if blob is None else open_memo(memo, "decision_comment_ciphertext", blob)
-
-
 def stored_content_hash(memo: Memo) -> str | None:
     blob = memo.content_hash_ciphertext
     return None if blob is None else open_memo(memo, "content_hash_ciphertext", blob)
 
 
-def content_parts(memo: Memo, signer_ids: Iterable[uuid.UUID]) -> list[str]:
-    """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат,
-    «взамен», подписанты. Номера нет — он выдаётся самой отправкой. Требование
-    объяснения — последней частью и только у объяснительной по требованию: у записок
-    его нет, и прежние доказательства сходятся как были (у объяснительной подписантов
-    нет — части не путаются).
+def content_parts(memo: Memo, route: Iterable[Stop]) -> list[str]:
+    """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
+    (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id. Номера нет — он
+    выдаётся самой отправкой. Требование объяснения — последней частью и только у
+    объяснительной по требованию (у неё маршрута нет — части не путаются), поэтому её
+    прежние доказательства сходятся как были.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
@@ -86,20 +85,20 @@ def content_parts(memo: Memo, signer_ids: Iterable[uuid.UUID]) -> list[str]:
         memo.template_key or "",
         memo_title(memo),
         memo_body(memo),
-        str(memo.addressee_id),
+        str(memo.addressee_id or ""),
         str(memo.based_on_id or ""),
-        *sorted(str(signer_id) for signer_id in signer_ids),
+        *(f"{stop.stage}:{stop.user_id}" for stop in sorted(route)),
         *demand,
     ]
 
 
-def content_hash(memo: Memo, signer_ids: Iterable[uuid.UUID]) -> str:
+def content_hash(memo: Memo, route: Iterable[Stop]) -> str:
     """SHA-256 неизменного после отправки — `content_parts`."""
-    return content_sha256(*content_parts(memo, signer_ids))
+    return content_sha256(*content_parts(memo, route))
 
 
 def subject(memo: Memo, action: str, memo_hash: str, *extra: str) -> ConfirmationSubject:
-    """Что подтверждается: у замечания и решения — ещё их текст (§4)."""
+    """Что подтверждается: у «на переделку» и отказа — ещё комментарий (§4)."""
     return ConfirmationSubject(
         tenant_id=memo.tenant_id,
         record_id=memo.id,
@@ -179,11 +178,33 @@ def seal_signature(row: MemoSignature, column: str, value: str) -> bytes:
     return _seal(row.tenant_id, MemoSignature.__tablename__, row.id, column, value)
 
 
-def remark(row: MemoSignature) -> str | None:
+def comment(row: MemoSignature) -> str | None:
+    """Комментарий «на переделку» и отказа — колонка `remark_ciphertext` (имя прежнего хода)."""
     blob = row.remark_ciphertext
     if blob is None:
         return None
     return _open(row.tenant_id, MemoSignature.__tablename__, row.id, "remark_ciphertext", blob)
+
+
+def seal_question(row: MemoQuestion, column: str, value: str) -> bytes:
+    return _seal(row.tenant_id, MemoQuestion.__tablename__, row.id, column, value)
+
+
+def question_text(row: MemoQuestion) -> str:
+    return _open(
+        row.tenant_id,
+        MemoQuestion.__tablename__,
+        row.id,
+        "question_ciphertext",
+        row.question_ciphertext,
+    )
+
+
+def answer_text(row: MemoQuestion) -> str | None:
+    blob = row.answer_ciphertext
+    if blob is None:
+        return None
+    return _open(row.tenant_id, MemoQuestion.__tablename__, row.id, "answer_ciphertext", blob)
 
 
 def seal_proof(row: MemoSignature, proof: ConfirmationProof) -> bytes:
