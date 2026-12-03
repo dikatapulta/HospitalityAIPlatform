@@ -1,0 +1,86 @@
+# Ночная мутационная проверка (#1040, spec 0092): ловят ли тесты поломку строк,
+# изменённых в main за сутки, в областях изоляции, входа и прав, денег и экзамена.
+# Модель не зовёт. Не required check и не очередь слияния: merge не держит и окна пула
+# не ждут. Машина — раннер GitHub, не Mac пула; публичному репозиторию — бесплатно.
+# Порча, два этапа тестов и бюджет — src/hospitality/tools/mutation_nightly.py; итог —
+# сводка прогона (вкладка Actions → Mutation → прогон) и artifact mutation-report.
+name: Mutation
+
+on:
+  schedule:
+    # 21:40 UTC — 02:40 по Алматы: окна пула в это время мержат меньше всего.
+    - cron: "40 21 * * *"
+  # Руками: Actions → Mutation → Run workflow; окно изменений — поле since.
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Окно изменений в формате git (--before), например «3 days ago»"
+        required: false
+        default: "24 hours ago"
+
+# Прогон длинный; второй, пока идёт первый, ждёт, а не отменяет его.
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: mutation
+    runs-on: ubuntu-latest
+    # Бюджет цикла — 300 минут (DEFAULT_BUDGET_MINUTES), остальное — установка и отчёт.
+    timeout-minutes: 330
+    # Тот же Postgres, что у job tests в ci.yml: тесты слоя БД гоняются на настоящей базе.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hospitality
+          POSTGRES_PASSWORD: hospitality
+          POSTGRES_DB: hospitality
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hospitality -d hospitality"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      # История целиком: база сравнения — последний коммит старше окна изменений.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: ./ops/install-deps.sh mutation
+
+      - name: Мутации в изменённых строках
+        env:
+          SINCE: ${{ inputs.since || '24 hours ago' }}
+        run: python -m hospitality.tools.mutation_nightly --out "$RUNNER_TEMP/mutation" --since "$SINCE"
+
+      - name: Отчёт в сводку прогона
+        if: ${{ always() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/mutation/report.md" ]; then
+            cat "$RUNNER_TEMP/mutation/report.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Отчёта нет — прогон упал до него, причина в логе шага выше." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Сеансы cosmic-ray, конфиги областей, report.md и results.json — для итога пробы
+      # по многим ночам (п. 4 #1040).
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: mutation-report
+          path: ${{ runner.temp }}/mutation
+          if-no-files-found: ignore
+          retention-days: 30
