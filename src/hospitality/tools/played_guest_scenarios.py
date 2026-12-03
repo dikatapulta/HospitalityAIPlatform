@@ -68,7 +68,8 @@ LONG_MAX_TURNS: Final = 10
 
 
 class Function(enum.StrEnum):
-    """Гостевая функция прохода; порядок — первого дня, затем заявки и остальное (§8)."""
+    """Гостевая функция прохода; порядок — первого дня, затем заявки и остальное (§8);
+    у двух последних собеседник — посетитель витрины, а не гость."""
 
     HOTEL_FACT = "hotel_fact"
     CITY = "city"
@@ -88,6 +89,8 @@ class Function(enum.StrEnum):
     DOCUMENTS = "documents"
     TABLE_BOOKING = "table_booking"
     OUTAGE_PAGE = "outage_page"
+    SHOWROOM_GROUP = "showroom_group"
+    SHOWROOM_BOOKING = "showroom_booking"
 
 
 # Функции без модели (§4): проход по HTTP раздела, $0 — игрок и судья не зовутся, язык
@@ -101,6 +104,9 @@ WALK_FUNCTIONS: Final = frozenset(
         Function.OUTAGE_PAGE,
     }
 )
+# Помощник витрины (§8 п. 4): собеседник — посетитель отдела продаж без проживания, свой
+# цикл диалога и эффект — `tools/played_guest_showroom.py`; цели — там же.
+SHOWROOM_FUNCTIONS: Final = frozenset({Function.SHOWROOM_GROUP, Function.SHOWROOM_BOOKING})
 
 
 @dataclass(frozen=True)
@@ -346,6 +352,11 @@ class Scenario:
     def walk(self) -> bool:
         """Функция без модели (§4): проход по HTTP, ходов и судьи нет."""
         return self.function in WALK_FUNCTIONS
+
+    @property
+    def showroom(self) -> bool:
+        """Посетитель витрины (§8 п. 4): вход по коду витрины, ход — помощник страницы."""
+        return self.function in SHOWROOM_FUNCTIONS
 
     @property
     def max_turns(self) -> int:

@@ -27,8 +27,9 @@ from hospitality.tools.played_guest_scenarios import (
 
 # `photo` — статичный ответ канала на фото гостя (spec 0081 §3): гость его видит,
 # но пишет его не модель, и проверка алфавита ответа его пропускает. `page` — шаг
-# прохода по HTTP функции без модели: что запрошено и что ответила страница.
-Speaker = Literal["guest", "bot", "photo", "page"]
+# прохода по HTTP функции без модели: что запрошено и что ответила страница. `scene` —
+# что помощник витрины показал на модели здания (§8 п. 4): команды, а не текст.
+Speaker = Literal["guest", "bot", "photo", "page", "scene"]
 Transcript = list[tuple[Speaker, str]]
 Action = Literal["say", "done", "give_up", "unparsed"]
 
@@ -60,7 +61,7 @@ _PLAYER_SPEC: Final = ToolSpec(
     },
 )
 
-_JUDGE_SPEC: Final = ToolSpec(
+JUDGE_SPEC: Final = ToolSpec(
     name=JUDGE_TOOL,
     description="Your verdict on the hotel assistant's replies in this chat.",
     input_schema={
@@ -99,6 +100,11 @@ _JUDGE_SPEC: Final = ToolSpec(
             "note",
         ],
     },
+)
+
+GUEST_ROLE: Final = (
+    "You are role-playing a hotel guest chatting with the hotel's AI assistant in a web chat on "
+    "your phone."
 )
 
 _MODE_TEXT: Final = {
@@ -145,16 +151,22 @@ class Verdict:
         return flags
 
 
-def player_request(scenario: Scenario, transcript: Transcript) -> LlmRequest:
+def player_request(
+    scenario: Scenario,
+    transcript: Transcript,
+    *,
+    role: str = GUEST_ROLE,
+    goal: str | None = None,
+) -> LlmRequest:
+    """Ход игрока; `role` и `goal` задаёт посетитель витрины, гостю — его функция."""
     language = LANGUAGE_NAMES[scenario.language]
     if scenario.persona is Persona.MIXED:
         language = "Kazakh mixed with Russian"
     system = (
-        "You are role-playing a hotel guest chatting with the hotel's AI assistant in a web "
-        "chat on your phone. Stay in character; never mention that you are an AI or a test.\n\n"
+        f"{role} Stay in character; never mention that you are an AI or a test.\n\n"
         f"Write every message in {language}.\n"
         f"Character: {PERSONA_BRIEFS[scenario.persona]}\n"
-        f"Goal: {FUNCTION_CASES[scenario.function].goal}\n\n"
+        f"Goal: {goal or FUNCTION_CASES[scenario.function].goal}\n\n"
         f"Each turn call {PLAYER_TOOL}. Keep chat messages short, one to three sentences, like "
         "a messenger. Never invent what the assistant said."
     )
@@ -185,22 +197,28 @@ def judge_request(
         f"Guest language: {LANGUAGE_NAMES[scenario.language]}"
         f"{' mixed with Russian' if scenario.persona is Persona.MIXED else ''}.\n"
         f"Guest goal: {FUNCTION_CASES[scenario.function].goal}\n"
-        f"Measured effect in the hotel system: {effect}\n\nChat:\n{_render(transcript)}"
+        f"Measured effect in the hotel system: {effect}\n\nChat:\n{render(transcript)}"
     )
     return LlmRequest(
         system=system,
         system_cache_prefix=system,
         messages=[LlmMessage(role="user", content=user)],
-        tools=[_JUDGE_SPEC],
+        tools=[JUDGE_SPEC],
         forced_tool=JUDGE_TOOL,
         max_tokens=JUDGE_MAX_TOKENS,
     )
 
 
 async def next_move(
-    provider: LlmProvider, scenario: Scenario, transcript: Transcript
+    provider: LlmProvider,
+    scenario: Scenario,
+    transcript: Transcript,
+    *,
+    role: str = GUEST_ROLE,
+    goal: str | None = None,
 ) -> PlayerMove:
-    response = await gateway.complete(player_request(scenario, transcript), provider=provider)
+    request = player_request(scenario, transcript, role=role, goal=goal)
+    response = await gateway.complete(request, provider=provider)
     arguments = _tool_arguments(response, PLAYER_TOOL)
     action = arguments.get("action")
     text = str(arguments.get("text") or "").strip()
@@ -213,7 +231,11 @@ async def next_move(
 async def judge(
     provider: LlmProvider, scenario: Scenario, mode: Mode, transcript: Transcript, effect: str
 ) -> Verdict:
-    request = judge_request(scenario, mode, transcript, effect)
+    return await verdict_of(provider, judge_request(scenario, mode, transcript, effect))
+
+
+async def verdict_of(provider: LlmProvider, request: LlmRequest) -> Verdict:
+    """Вызов судьи и разбор инструмента `verdict` — у гостя и у посетителя витрины."""
     response = await gateway.complete(request, provider=provider)
     arguments = _tool_arguments(response, JUDGE_TOOL)
     if not arguments:
@@ -237,15 +259,16 @@ def _tool_arguments(response: gateway.LlmResponse, name: str) -> dict[str, Any]:
 def _player_prompt(transcript: Transcript) -> str:
     if not transcript:
         return "The chat is empty. Write your first message."
-    return f"Chat so far:\n\n{_render(transcript)}\n\nYour move."
+    return f"Chat so far:\n\n{render(transcript)}\n\nYour move."
 
 
-def _render(transcript: Transcript) -> str:
+def render(transcript: Transcript) -> str:
     names = {
         "guest": "Guest",
         "bot": "Hotel assistant",
         "photo": "Chat notice on the guest's photo",
         "page": "Guest page",
+        "scene": "Shown on the 3D model",
     }
     return "\n".join(
         f"{names[speaker]}: {json.dumps(text, ensure_ascii=False)}" for speaker, text in transcript

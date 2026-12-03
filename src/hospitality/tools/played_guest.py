@@ -3,9 +3,11 @@
 Модель играет гостя и идёт через настоящий вход веб-канала — заселение, согласие, код,
 ходы чата; действие проверяется по эффекту в базе, текст ответов — моделью-судьёй.
 Функции без модели (меню, отзыв, документы, столик, страница отключений) проходят раздел
-по HTTP за $0. Сценарии — `tools/played_guest_scenarios.py`, диалог —
-`tools/played_guest_dialog.py`, проверка эффекта — `tools/played_guest_effects.py`,
-проходы по HTTP — `tools/played_guest_walks.py`.
+по HTTP за $0. Помощника витрины проходит посетитель отдела продаж — вход по коду витрины,
+модель помощника — `LLM_MODEL_SHOWROOM`, пусто — модель гостя, как на staging.
+Сценарии — `tools/played_guest_scenarios.py`, диалог — `tools/played_guest_dialog.py`,
+проверка эффекта — `tools/played_guest_effects.py`, проходы по HTTP —
+`tools/played_guest_walks.py`, посетитель витрины — `tools/played_guest_showroom.py`.
 
 Только локально: база и адрес приложения — на этой машине (`local_refusals`). Пишет только
 в свои тестовые отели `played-guest-N`. Запуск ПЛАТНЫЙ — только окно с человеком после
@@ -36,20 +38,25 @@ import sys
 from collections.abc import Sequence
 from dataclasses import asdict
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Final, get_args
 from urllib.parse import urlsplit
 
 from hospitality.ai.gateway import service as gateway_service
 from hospitality.ai.gateway.api import LlmProvider, MockLlmProvider, build_provider
+from hospitality.ai.showroom.navigate import MAX_TEXT_LENGTH
+from hospitality.ai.showroom.navigate import build_request as showroom_request
 from hospitality.app import create_app
+from hospitality.channels.showroom.navigate import get_showroom_llm_provider
 from hospitality.channels.web.router import get_web_llm_provider
 from hospitality.shared.config import Settings, get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.logging import configure_logging
+from hospitality.tools.demo_showroom import build_demo_scene
 from hospitality.tools.played_guest_dialog import Budget, DialogResult, DialogRun, run_dialog
 from hospitality.tools.played_guest_drill import run_drill
-from hospitality.tools.played_guest_hotels import HotelPool
+from hospitality.tools.played_guest_hotels import HotelPool, hotel_today
 from hospitality.tools.played_guest_roles import Transcript, judge_request, player_request
 from hospitality.tools.played_guest_scenarios import (
     LANGUAGES,
@@ -60,6 +67,7 @@ from hospitality.tools.played_guest_scenarios import (
     Scenario,
     build_matrix,
 )
+from hospitality.tools.played_guest_showroom import run_visitor_dialog, visitor_judge_request
 
 LOCAL_HOSTS: Final = frozenset({"localhost", "127.0.0.1", "::1"})
 DEFAULT_ROLE_MODEL: Final = "claude-sonnet-5"
@@ -83,28 +91,51 @@ def local_refusals(settings: Settings) -> list[str]:
     return refusals
 
 
-def estimate_budget(ceiling: Decimal, player_model: str, judge_model: str) -> Budget:
-    """Оценки шагов §5: ход — гость с игроком, диалог — ходы и судья, по резерву шлюза."""
+def estimate_budget(
+    ceiling: Decimal, player_model: str, judge_model: str, showroom_model: str
+) -> Budget:
+    """Оценки шагов §5: ход — гость (или помощник витрины) с игроком, диалог — ходы и судья.
+
+    Резерв шлюза по `max_tokens`: у помощника витрины он 300 токенов — оценка близка к
+    настоящей цене хода, а не вдесятеро выше, как у гостя.
+    """
     sample = Scenario(Function.CALL_HUMAN, "en", Persona.LONG)
+    visitor = Scenario(Function.SHOWROOM_GROUP, "en", Persona.LONG)
     transcript: Transcript = []
     for _ in range(LONG_MAX_TURNS):
         transcript += [("guest", "г" * _SAMPLE_GUEST_CHARS), ("bot", "б" * _SAMPLE_BOT_CHARS)]
-    player = gateway_service._reserve_usd(player_request(sample, transcript), player_model)
-    referee = gateway_service._reserve_usd(
-        judge_request(sample, "requests", transcript, "x" * 120), judge_model
+    reserve = gateway_service._reserve_usd
+    player = reserve(player_request(sample, transcript), player_model)
+    today = hotel_today()
+    judges = (
+        judge_request(sample, "requests", transcript, "x" * 120),
+        visitor_judge_request(visitor, today, transcript, "x" * 400),
     )
-    return Budget(ceiling_usd=ceiling, turn_usd=GUEST_TURN_ESTIMATE_USD + player, judge_usd=referee)
+    assistant = showroom_request(
+        "x" * MAX_TEXT_LENGTH, scene=build_demo_scene(), audience="group", today=today
+    )
+    return Budget(
+        ceiling_usd=ceiling,
+        turn_usd=GUEST_TURN_ESTIMATE_USD + player,
+        judge_usd=max(reserve(request, judge_model) for request in judges),
+        showroom_turn_usd=reserve(assistant, showroom_model) + player,
+    )
 
 
 def plan_lines(scenarios: Sequence[Scenario], budget: Budget) -> list[str]:
     total = sum((budget.dialog_usd(scenario) for scenario in scenarios), Decimal(0))
     turns = sum(scenario.max_turns for scenario in scenarios)
-    return [
+    lines = [
         f"Диалогов: {len(scenarios)}, ходов гостя не больше {turns}",
         f"Оценка хода (гость ${GUEST_TURN_ESTIMATE_USD} + игрок): ${budget.turn_usd:.4f}; "
         f"судья на диалог: ${budget.judge_usd:.4f}",
-        f"Верхняя оценка прогона: ${total:.2f} — все ходы до предела; обычно диалог короче",
     ]
+    if any(scenario.showroom for scenario in scenarios):
+        lines.append(f"Ход посетителя витрины (помощник + игрок): ${budget.showroom_turn_usd:.4f}")
+    lines.append(
+        f"Верхняя оценка прогона: ${total:.2f} — все ходы до предела; обычно диалог короче"
+    )
+    return lines
 
 
 def result_line(result: DialogResult) -> str:
@@ -143,11 +174,17 @@ async def run_scenarios(
     referee: LlmProvider,
     guest: LlmProvider | None,
     out: Path | None,
+    showroom: LlmProvider | None = None,
 ) -> tuple[list[DialogResult], int]:
-    """Диалоги по порядку; потолок останавливает прогон, остальное — «не прогнано»."""
+    """Диалоги по порядку; потолок останавливает прогон, остальное — «не прогнано».
+
+    `showroom` подменяет модель помощника витрины (тесты); None — `LLM_MODEL_SHOWROOM`.
+    """
     app = create_app()
     if guest is not None:
         app.dependency_overrides[get_web_llm_provider] = lambda: guest
+    if showroom is not None:
+        app.dependency_overrides[get_showroom_llm_provider] = lambda: showroom
     dialog_run = DialogRun(
         app=app,
         mode=mode,
@@ -158,7 +195,8 @@ async def run_scenarios(
     )
     results: list[DialogResult] = []
     for index, scenario in enumerate(scenarios):
-        result = await run_dialog(dialog_run, scenario, index)
+        run = partial(run_visitor_dialog if scenario.showroom else run_dialog, dialog_run)
+        result = await run(scenario, index)
         print(result_line(result), flush=True)
         started = bool(result.transcript or result.failures)
         if started:
@@ -236,10 +274,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if report.passed else 1
     scenarios = _scenarios(args)
     guest_model = args.guest_model or settings.llm_model
-    budget = estimate_budget(args.ceiling or Decimal(0), args.player_model, args.judge_model)
+    if not settings.llm_model_showroom:
+        # Помощник витрины на этой машине выключен — модель гостя, как на staging (spec 0069).
+        os.environ["LLM_MODEL_SHOWROOM"] = guest_model
+        get_settings.cache_clear()
+        settings = get_settings()
+    showroom_model = settings.llm_model_showroom
+    budget = estimate_budget(
+        args.ceiling or Decimal(0), args.player_model, args.judge_model, showroom_model
+    )
     print(
-        f"Сыгранный гость · режим {args.mode} · гость {guest_model} · игрок {args.player_model}"
-        f" · судья {args.judge_model} · ENABLE_UNANSWERED_QUESTIONS="
+        f"Сыгранный гость · режим {args.mode} · гость {guest_model} · витрина {showroom_model}"
+        f" · игрок {args.player_model} · судья {args.judge_model} · ENABLE_UNANSWERED_QUESTIONS="
         f"{settings.enable_unanswered_questions}"
         f" · ENABLE_GUEST_REQUEST_PHOTOS={settings.enable_guest_request_photos}"
         f" · ENABLE_GUEST_DOCUMENTS={settings.enable_guest_documents}"
