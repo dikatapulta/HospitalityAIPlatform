@@ -1,0 +1,15 @@
+lid.176.ftz — fastText language identification model (176 languages, compressed).
+
+Source:  https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz
+Page:    https://fasttext.cc/docs/en/language-identification.html
+SHA-256: 8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83
+Author:  Facebook AI Research (fastText team)
+License: Creative Commons Attribution-Share-Alike 3.0 (CC BY-SA 3.0),
+         https://creativecommons.org/licenses/by-sa/3.0/
+Changes: none — the file is redistributed byte for byte.
+
+References:
+  A. Joulin, E. Grave, P. Bojanowski, T. Mikolov. Bag of Tricks for Efficient Text
+  Classification. arXiv:1607.01759, 2016.
+  A. Joulin, E. Grave, P. Bojanowski, M. Douze, H. Jégou, T. Mikolov. FastText.zip:
+  Compressing text classification models. arXiv:1612.03651, 2016.
