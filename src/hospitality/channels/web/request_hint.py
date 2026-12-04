@@ -10,9 +10,11 @@
 `/w/{slug}`).
 
 Один раз на диалог — ключ `web:request_hint:<conversation_id>` (P-8). Язык — язык
-заявки, без модели: ru, kk или en; другой язык — en; язык не определён — все три
-строкой каждый, как статические тексты канала до входа. Сбой записи подсказки
-ход не роняет: заявка создана, ответ хода уже записан.
+заявки, без модели: ru, kk, en, zh, tr или hi; язык не определён — kk, ru, en
+строкой каждый, как статические тексты канала до входа. Другому языку подсказки нет
+вовсе (#1285): строка не на языке гостя — дефект, а итог заявки придёт в чат и без
+неё; ключ при этом не пишется, и следующая заявка диалога проверит язык заново.
+Сбой записи подсказки ход не роняет: заявка создана, ответ хода уже записан.
 """
 
 from __future__ import annotations
@@ -32,21 +34,27 @@ from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
 
-# (ru, kk, en) — первые фразы утверждённых 29.10.2026, остальное снято 05.11.2026
-# (docs/founder-review/2026-11-05-pr860-request-hint.md).
-HINT: Final = (
-    "Итог по заявке придёт сюда, в этот чат.",
-    "Өтінімнің нәтижесі осы чатқа келеді.",
-    "The outcome of your request will appear here, in this chat.",
-)
+# ru, kk, en — первые фразы утверждённых 29.10.2026, остальное снято 05.11.2026
+# (docs/founder-review/2026-11-05-pr860-request-hint.md); zh, tr, hi — перевод окна
+# (#1285, docs/founder-review/2026-12-04-pr1310-requests-mode-texts.md).
+HINT: Final[dict[str, str]] = {
+    "ru": "Итог по заявке придёт сюда, в этот чат.",
+    "kk": "Өтінімнің нәтижесі осы чатқа келеді.",
+    "en": "The outcome of your request will appear here, in this chat.",
+    "zh": "您的请求处理结果会发送到这个聊天里。",
+    "tr": "Talebinizin sonucu buraya, bu sohbete iletilecek.",
+    "hi": "आपके अनुरोध का नतीजा यहीं, इसी चैट में आएगा।",
+}
 
 
-def hint_text(language: str | None) -> str:
-    """Текст на языке заявки; не определён — kk, ru, en подряд (порядок экрана входа)."""
-    ru, kk, en = HINT
+def hint_text(language: str | None) -> str | None:
+    """Текст на языке заявки; не определён — kk, ru, en подряд (порядок экрана входа).
+
+    None — для языка заявки текста нет, подсказку не показывать.
+    """
     if language is None:
-        return "\n".join((kk, ru, en))
-    return {"ru": ru, "kk": kk}.get(language, en)
+        return "\n".join((HINT["kk"], HINT["ru"], HINT["en"]))
+    return HINT.get(language)
 
 
 async def record_request_hint(
@@ -59,6 +67,13 @@ async def record_request_hint(
             return None
         request = await requests_api.get_request(request_id)
         text = hint_text(request.guest_language)
+        if text is None:
+            logger.info(
+                "web_request_hint_skipped",
+                request_id=str(request_id),
+                guest_language=request.guest_language,
+            )
+            return None
         message_id = await record_outbound_message(
             conversation_id,
             text,
