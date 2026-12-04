@@ -11,7 +11,7 @@ Task 0014). SDK-ретраи выключены (`max_retries=0`): ретраи 
 from __future__ import annotations
 
 import base64
-from typing import Any, cast
+from typing import Any, Final, cast
 
 import anthropic
 from anthropic.types import MessageParam, TextBlockParam
@@ -24,6 +24,11 @@ from hospitality.ai.gateway.provider import (
     status_error,
 )
 from hospitality.ai.gateway.schemas import LlmMessage, LlmRequest, ToolCall
+
+# Модели прайс-листа, которые принимают `output_config.effort` (#1256, доки Anthropic,
+# сверено 04.12.2026): Sonnet 5 и Opus 4.8 — да, Haiku 4.5 отвечает 400. Модели вне
+# множества `LlmRequest.effort` не уходит: умолчание модели лучше отказа хода.
+_EFFORT_MODELS: Final = frozenset({"claude-sonnet-5", "claude-opus-4-8"})
 
 
 class AnthropicProvider:
@@ -70,6 +75,11 @@ class AnthropicProvider:
                 tool_choice=(
                     {"type": "tool", "name": request.forced_tool}
                     if request.forced_tool is not None
+                    else anthropic.omit
+                ),
+                output_config=(
+                    {"effort": request.effort}
+                    if request.effort is not None and self._model in _EFFORT_MODELS
                     else anthropic.omit
                 ),
             )

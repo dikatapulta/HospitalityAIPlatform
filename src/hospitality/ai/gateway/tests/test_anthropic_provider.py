@@ -20,7 +20,7 @@ from hospitality.ai.gateway.provider import (
     LlmProviderTimeoutError,
     LlmProviderTransientError,
 )
-from hospitality.ai.gateway.schemas import LlmMessage, LlmRequest, ToolSpec
+from hospitality.ai.gateway.schemas import LlmEffort, LlmMessage, LlmRequest, ToolSpec
 
 _HTTPX_REQUEST = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
 
@@ -200,6 +200,28 @@ async def test_omits_system_when_not_given(stub_sdk: type[_StubAsyncAnthropic]) 
     stub = stub_sdk.last_instance
     assert stub is not None and stub.create_kwargs is not None
     assert stub.create_kwargs["system"] is anthropic.omit
+
+
+@pytest.mark.parametrize(
+    ("model", "effort", "expected"),
+    [
+        # Повтор оборванного ответа думает меньше (#1256): effort — моделям, что его берут.
+        ("claude-sonnet-5", "low", {"effort": "low"}),
+        ("claude-opus-4-8", "low", {"effort": "low"}),
+        # Haiku 4.5 на effort отвечает 400 — запрос уходит с умолчанием модели.
+        ("claude-haiku-4-5", "low", anthropic.omit),
+        # Без effort — умолчание модели, как до #1256.
+        ("claude-sonnet-5", None, anthropic.omit),
+    ],
+)
+async def test_effort_goes_only_to_models_that_take_it(
+    stub_sdk: type[_StubAsyncAnthropic], model: str, effort: LlmEffort | None, expected: object
+) -> None:
+    provider = AnthropicProvider(api_key="test-key", model=model, timeout_seconds=7.0)
+    await provider.complete(SIMPLE_REQUEST.model_copy(update={"effort": effort}))
+    stub = stub_sdk.last_instance
+    assert stub is not None and stub.create_kwargs is not None
+    assert stub.create_kwargs["output_config"] == expected
 
 
 _STABLE = "Ты — консьерж отеля.\n\n# Справочник\n\nЗавтрак с 7:00."

@@ -22,6 +22,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hospitality.ai.gateway.purposes import LlmPurpose
 
+# Уровни `output_config.effort`, которые шлюз ставит сам (#1256).
+LlmEffort = Literal["low", "medium", "high"]
+
 
 class LlmImage(BaseModel):
     """Картинка во входе модели (spec 0049 Р-13): тип и байты.
@@ -88,6 +91,12 @@ class LlmRequest(BaseModel):
     # в prompt_hash поле не входит. None — без кэша, как раньше.
     system_cache_prefix: str | None = None
     max_tokens: int = Field(default=1024, gt=0)
+    # Сколько модели думать (`output_config.effort` Anthropic). None — умолчание
+    # модели: у Sonnet 5 без параметра `thinking` это адаптивное мышление с effort
+    # `high`, и его токены идут в тот же `max_tokens` (#1256). Ставит повтор
+    # `complete_whole`; адаптер шлёт поле только модели, которая его принимает.
+    # В prompt_hash не входит, как и `max_tokens`: текст для модели тот же.
+    effort: LlmEffort | None = None
     # Набор инструментов — часть «версии промпта» (§7.2): входит в prompt_hash.
     tools: list[ToolSpec] = Field(default_factory=list)
     # Имя инструмента, который модель ОБЯЗАНА вызвать (`tool_choice: {type: "tool"}`
