@@ -30,7 +30,7 @@ FACTS = [
 ]
 
 
-async def _configure(tenant_id: uuid.UUID, facts: list[dict[str, Any]]) -> None:
+async def _configure(tenant_id: uuid.UUID, facts: list[dict[str, Any]], **extra: Any) -> None:
     """Записать тенанту конфиг с заданным справочником (канон записи, P-12)."""
     async with platform_session_scope() as session:
         await store_tenant_config(
@@ -43,6 +43,7 @@ async def _configure(tenant_id: uuid.UUID, facts: list[dict[str, Any]]) -> None:
                     "timezone": "Asia/Almaty",
                     "default_language": "ru",
                     "hotel_facts": facts,
+                    **extra,
                 }
             ),
         )
@@ -171,6 +172,37 @@ async def test_empty_directory_means_no_block_at_all(
 
     # Промпт равен файлу v5 буква в букву: ни одного дописанного блока.
     assert system == load_prompt(orchestrator.PROMPT_NAME)
+
+
+async def test_reception_phone_reaches_the_model_as_the_last_fact(
+    demo_tenant: uuid.UUID, _today_in_almaty: None
+) -> None:
+    """Телефон ресепшена из конфига — последней строкой справочника (#1289).
+
+    Без неё гость, которого шлют на ресепшен, на «какой номер?» слышал «нет такой
+    информации» (86 из 86, PR #1282). Строка стоит в кэшируемом префиксе, как факты.
+    """
+    reception = {"reception_phone": "+7 727 000-00-00", "reception_room_dial": "0"}
+    await _configure(demo_tenant, FACTS, **reception)
+
+    turn = await _turn_request(demo_tenant)
+
+    line = "- Reception: phone +7 727 000-00-00; from the phone in the room, dial 0\n"
+    prefix = turn.system_cache_prefix or ""
+    assert line in prefix
+    assert prefix.index("- Бассейн") < prefix.index(line)
+
+
+async def test_reception_phone_alone_makes_the_block(demo_tenant: uuid.UUID) -> None:
+    """Справочник пуст, телефон есть — блок из одной строки ресепшена и напоминание
+    о языке: номер нужен гостю и в отеле, который справочник ещё не заполнил."""
+    await _configure(demo_tenant, [], reception_phone="+7 727 000-00-00")
+
+    system = await _system_prompt(demo_tenant)
+
+    block = system.split("# Hotel facts", 1)[1]
+    assert "- Reception: phone +7 727 000-00-00\n" in block
+    assert "# Before you reply" in system
 
 
 async def test_facts_block_precedes_the_blocks_of_this_turn(

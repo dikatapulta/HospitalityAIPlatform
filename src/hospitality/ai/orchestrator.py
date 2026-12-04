@@ -57,6 +57,7 @@ from hospitality.ai.gateway.api import (
     ToolSpec,
 )
 from hospitality.ai.prompts import load_prompt
+from hospitality.ai.reception_fact import hotel_facts_for_turn
 from hospitality.ai.stay_extension import stay_extension_block
 from hospitality.ai.tools import escalate_to_staff, registry, remind_about_request
 from hospitality.ai.tools.base import ActiveRequest, ConfirmationClass, ToolTurnContext
@@ -369,7 +370,8 @@ async def _handle_new_request(
     # инструментов, и второй потребитель дал бы второй одинаковый запрос к БД
     # на каждую реплику гостя.
     config = await _load_config_for_turn()
-    facts = config.active_hotel_facts() if config is not None else ()
+    # Факты отеля и строка ресепшена из его конфига (#1289) — одним списком.
+    facts = hotel_facts_for_turn(config)
     # Квоты бесплатного — третий потребитель того же чтения: их проверяет
     # `prepare` инструмента до гейта (spec 0056 §4).
     if config is not None:
