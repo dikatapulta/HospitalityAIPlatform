@@ -91,6 +91,23 @@ async def test_facts_are_rendered_in_storage_order(
     assert "- Wi-Fi: сеть Grand-Guest, пароль welcome2026" in block
 
 
+async def test_price_currency_rule_rides_in_the_cached_facts_block(
+    demo_tenant: uuid.UUID, _today_in_almaty: None
+) -> None:
+    """Правило валюты с примером на хинди — в блоке фактов, в кэшируемом префиксе (#1287).
+
+    Гостю на хинди модель подписывала сумму в тенге знаком рупии. Держит рабочий
+    пример перехода, поэтому тест стережёт пример, а не только запрет.
+    """
+    await _configure(demo_tenant, FACTS)
+
+    turn = await _turn_request(demo_tenant)
+    block = (turn.system_cache_prefix or "").split("# Hotel facts", 1)[1]
+
+    assert "A price keeps the currency it is written in, in every language" in block
+    assert '"साइकिल का किराया 2 500 ₸ प्रति घंटा है", never "₹2,500 (2 500 ₸)"' in block
+
+
 async def test_line_break_stored_before_341_stays_inside_its_fact(
     demo_tenant: uuid.UUID, _today_in_almaty: None
 ) -> None:
