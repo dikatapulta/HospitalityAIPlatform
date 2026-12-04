@@ -163,13 +163,17 @@ def _weather_text(
 
 
 def _weather_lines(forecast: WeatherForecast, now: datetime, zone: tzinfo) -> list[str]:
-    """«- now: …» по текущему часу и строка на сегодня и завтра — каждые 3 часа."""
+    """«- now: …» по текущему часу и строка на сегодня и завтра — каждые 3 часа.
+
+    Строки дней подписаны «today» и «tomorrow»: без подписи модель вечером принимала
+    первую строку — два-три поздних часа сегодня — за завтрашний прогноз (#1286).
+    """
     lines: list[str] = []
     current = forecast.hours[0]
     if current.starts_at <= now:
         lines.append(f"- now: {_hour_now(current)}")
     today = now.astimezone(zone).date()
-    for day in (today, today + timedelta(days=1)):
+    for label, day in (("today", today), ("tomorrow", today + timedelta(days=1))):
         slots = [
             hour
             for hour in forecast.hours
@@ -179,7 +183,7 @@ def _weather_lines(forecast: WeatherForecast, now: datetime, zone: tzinfo) -> li
         ]
         if slots:
             entries = _SEPARATOR.join(_hour_slot(hour, zone) for hour in slots)
-            lines.append(f"- {_day(day)}: {entries}")
+            lines.append(f"- {label} ({_day(day)}): {entries}")
     return lines
 
 
