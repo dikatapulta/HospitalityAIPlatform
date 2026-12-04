@@ -29,6 +29,7 @@ from hospitality.shared.alphabet import (
     Alphabet,
     alphabet_share,
     dominant_alphabet,
+    word_majority,
 )
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -55,21 +56,39 @@ class Rewrite:
 def needs_rewrite(guest_text: str, reply_text: str) -> Alphabet | None:
     """Алфавит гостя, если реплика написана не им; иначе None.
 
-    Алфавит гостя — по порогам счётчика языка (`shared/alphabet.py`): короткое
-    «ok» или «wifi» его не решает. Кириллицу гостя рубеж не трогает: русский и
+    Алфавит гостя — `_guest_alphabet`. Кириллицу гостя рубеж не трогает: русский и
     казахский — языки отеля, утечка идёт к ним, а подмену ru↔kk алфавит не видит
     (spec 0089 §2). Реплика «не алфавитом гостя» — им написано меньше `MIN_SHARE`
     её букв; реплика без букв («305 ✅») не сверяется. Русский и казахский
     латиницей по алфавиту не отличить: рубеж срабатывает, а язык решает модель
     рубежа и возвращает верный кириллический ответ как есть.
     """
-    guest = dominant_alphabet(guest_text, min_letters=MIN_LETTERS, min_share=MIN_SHARE)
+    guest = _guest_alphabet(guest_text)
     if guest is None or guest is Alphabet.CYRILLIC:
         return None
     share = alphabet_share(reply_text, guest)
     if share is None or share >= MIN_SHARE:
         return None
     return guest
+
+
+def _guest_alphabet(guest_text: str) -> Alphabet | None:
+    """Алфавит гостя: порог счётчика языка, а смешанная реплика — по словам (#1284).
+
+    Порог счётчика (`shared/alphabet.py`) — 10+ букв и 80 % одним алфавитом:
+    короткое «ok» или «wifi» алфавита не решает. «What time is завтрак?» под порог
+    не проходит — латиницы 59 % букв, — и ответ по-русски уходил без сверки (живые
+    прогоны 03.12: 17 из 60). Такая реплика — латиница, если латиницей написано
+    больше половины слов. Ложное срабатывание («Можно late check-out?») стоит одного
+    вызова: язык решает модель рубежа и русский ответ вернёт как есть. Счётчик
+    `channels/common/reply_language.py` второго мнения не имеет и смесь не сверяет.
+    """
+    guest = dominant_alphabet(guest_text, min_letters=MIN_LETTERS, min_share=MIN_SHARE)
+    if guest is not None:
+        return guest
+    if word_majority(guest_text, min_letters=MIN_LETTERS) is Alphabet.LATIN:
+        return Alphabet.LATIN
+    return None
 
 
 def build_request(guest_text: str, reply_text: str) -> LlmRequest:

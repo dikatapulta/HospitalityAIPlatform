@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import enum
+import re
 import unicodedata
 from collections import Counter
 from typing import Final
@@ -24,6 +25,10 @@ MIN_LETTERS: Final = 10
 # гостю с русским названием ресторана — латиница; трёхъязычный текст (kk, ru, en
 # с новой строки) — около 2/3 кириллицы, смесь.
 MIN_SHARE: Final = 0.8
+
+# Слово — цепочка букв; дефис и апостроф внутри его не рвут: «Wi-Fi», «check-out»,
+# «what's» — по одному слову. `[^\W\d_]` — буква любого алфавита.
+_WORD: Final = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
 
 
 class Alphabet(enum.StrEnum):
@@ -78,3 +83,26 @@ def dominant_alphabet(text: str, *, min_letters: int, min_share: float) -> Alpha
         return None
     alphabet, count = counts.most_common(1)[0]
     return alphabet if count >= total * min_share else None
+
+
+def word_majority(text: str, *, min_letters: int) -> Alphabet | None:
+    """Алфавит, которым написано больше половины слов текста; иначе None.
+
+    Алфавит слова — алфавит большинства его букв. Доля букв (`dominant_alphabet`)
+    смешанную реплику не решает: в «What time is завтрак?» латиница — 59 % букв,
+    но три слова из четырёх (#1284). None — и когда букв меньше `min_letters`, как
+    у `dominant_alphabet`. Письмо без пробелов (китайский) даёт одно «слово» на
+    фразу, поэтому для «иного» алфавита счёт слов не годится — решает вызывающий.
+    """
+    if sum(_letter_counts(text).values()) < min_letters:
+        return None
+    counts: Counter[Alphabet] = Counter()
+    for word in _WORD.findall(text):
+        letters = _letter_counts(word)
+        if letters:
+            counts[letters.most_common(1)[0][0]] += 1
+    total = sum(counts.values())
+    if not total:
+        return None
+    alphabet, count = counts.most_common(1)[0]
+    return alphabet if count * 2 > total else None
