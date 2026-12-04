@@ -98,8 +98,8 @@ Issue предлагал инструмент «только чтение» по
 
 Weather forecast for Almaty by MET Norway, hotel local time (updated 06:00):
 - now: 3 °C, cloudy, wind 2 m/s
-- Wednesday 11 November: 09:00 4 °C cloudy · 12:00 6 °C light rain · 15:00 6 °C light rain · …
-- Thursday 12 November: 00:00 0 °C cloudy · …
+- today (Wednesday 11 November): 09:00 4 °C cloudy · 12:00 6 °C light rain · 15:00 6 °C light rain · …
+- tomorrow (Thursday 12 November): 00:00 0 °C cloudy · …
 
 Official exchange rates of the National Bank of Kazakhstan for 11 November 2026, in tenge (KZT):
 1 USD = 447.52 · 1 EUR = 502.21 · 1 RUB = 5.41 · 1 CNY = 67.09 · 100 KRW = 33.44 · …
@@ -114,7 +114,9 @@ the front desk tells them.
 
 Нет данных — вместо строк погоды или курса одна строка «… is not available right now: say so
 honestly, do not guess». Прогноз — каждые 3 часа до конца завтрашнего дня по поясу отеля;
-посчитан не сегодня — «updated 10 November 23:30»; незнакомое небо не называется. Валюты —
+посчитан не сегодня — «updated 10 November 23:30»; незнакомое небо не называется. Строки дней
+подписаны «today» и «tomorrow»: без подписи модель вечером выдавала короткую строку сегодняшнего
+дня за завтрашний прогноз (12 из 78 ответов, #1286). Валюты —
 USD, EUR, RUB, CNY, GBP, KGS, UZS, TRY, KRW, JPY, AED, INR, в этом порядке, — те из них, что
 опубликованы; ни одной — строка «нет данных». Код — `ai/concierge_city.py`.
 

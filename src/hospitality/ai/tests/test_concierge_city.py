@@ -86,10 +86,13 @@ def test_block_reads_hours_and_days_in_hotel_zone() -> None:
     assert (
         "Weather forecast for Almaty by MET Norway, hotel local time (updated 06:00):\n"
         "- now: 0 °C, light rain, wind 2 m/s\n"
-        "- Wednesday 11 November: 09:00 3 °C · 12:00 6 °C light rain" in block
+        "- today (Wednesday 11 November): 09:00 3 °C · 12:00 6 °C light rain" in block
     )
     # Сутки — по поясу отеля: 00:00 четверга в Алматы — 19:00 UTC среды.
-    assert "\n- Thursday 12 November: 00:00 18 °C light rain · 03:00 21 °C light rain" in block
+    assert (
+        "\n- tomorrow (Thursday 12 November): 00:00 18 °C light rain · 03:00 21 °C light rain"
+        in block
+    )
     assert "21:00 39 °C light rain\n\n" in block
     assert "Friday" not in block
 
@@ -142,7 +145,27 @@ def test_forecast_of_yesterday_and_late_evening() -> None:
 
     assert "(updated 10 November 23:30):\n- now: " in block
     assert "Wednesday" not in block
-    assert "- Thursday 12 November: 00:00 " in block
+    assert "today" not in block
+    assert "- tomorrow (Thursday 12 November): 00:00 " in block
+
+
+def test_early_evening_short_today_line_is_labelled_today() -> None:
+    """17:00 в Алматы: строка сегодня — лишь 18:00 и 21:00, и она стоит первой (#1286).
+
+    Без подписи модель в 12 из 78 ответов выдавала её за завтрашний прогноз.
+    """
+    evening = datetime(2026, 12, 3, 12, tzinfo=UTC)  # четверг 3 декабря, 17:00 в Алматы
+
+    block = render_concierge_city_block(
+        "Almaty", _forecast(evening, 36), RATES, now=evening, zone=ALMATY
+    )
+
+    assert (
+        "(updated 17:00):\n"
+        "- now: 0 °C, light rain, wind 2 m/s\n"
+        "- today (Thursday 3 December): 18:00 1 °C light rain · 21:00 4 °C light rain\n"
+        "- tomorrow (Friday 4 December): 00:00 7 °C light rain · 03:00 10 °C light rain"
+    ) in block
 
 
 class _Weather:
