@@ -699,6 +699,21 @@ hotel's own staff and are your ONLY source of truth about the hotel itself.
    сценариев на трёх прогонах подряд. Языки примера зашиты жёстко и с языком
    справочника не связаны: он учит переходу, а не языку.
 
+   С #1287 хвост кончается тем же приёмом для валюты — правило и пример:
+
+   ```
+   A price keeps the currency it is written in, in every language: ₸ (tenge)
+   stays ₸. Never convert a price, and never put another currency's sign (₹, $, €)
+   on its number, not even with the original amount in brackets after it.
+   Example: from "Прокат велосипеда: 2 500 ₸ в час" a Hindi guest must be told
+   "साइकिल का किराया 2 500 ₸ प्रति घंटा है", never "₹2,500 (2 500 ₸)".
+   ```
+
+   Повод — проба полного справочника 03.12 (PR #1282): гостю на хинди Sonnet 5
+   подписывал сумму в тенге знаком рупии в 3 из 24 ценовых ответов, на пяти
+   других языках — 0 из 120. Проверка правки — та же проба, платно, по «да»
+   основателя.
+
 2. **Отдельный блок `# Before you reply`, ПОСЛЕДНИЙ в системном промпте**
    (`_guest_language_reminder`):
 

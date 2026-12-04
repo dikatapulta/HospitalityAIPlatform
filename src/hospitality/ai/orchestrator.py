@@ -1173,6 +1173,17 @@ def _hotel_facts_block(facts: Sequence[HotelFact]) -> str:
         'Example: from "Завтрак: с 07:00 до 10:30 на 2 этаже" an English guest must be',
         'told "Breakfast is from 07:00 to 10:30 on the 2nd floor", a Kazakh guest',
         '"Таңғы ас 2-қабатта 07:00–10:30", a Russian guest the Russian sentence.',
+        "",
+        # Валюта — тем же приёмом, правило плюс пример (#1287): гостю на хинди
+        # Sonnet 5 подписывал сумму в тенге знаком рупии — «₹3,000 (3 000 ₸)»,
+        # 3 из 24 ценовых ответов (проба полного справочника 03.12, PR #1282);
+        # на пяти других языках 0 из 120. Рупия в разы дороже тенге: первой гость
+        # видит завышенную цену. Факт примера — не из справочника той пробы.
+        "A price keeps the currency it is written in, in every language: ₸ (tenge)",
+        "stays ₸. Never convert a price, and never put another currency's sign (₹, $, €)",
+        "on its number, not even with the original amount in brackets after it.",
+        'Example: from "Прокат велосипеда: 2 500 ₸ в час" a Hindi guest must be told',
+        '"साइकिल का किराया 2 500 ₸ प्रति घंटा है", never "₹2,500 (2 500 ₸)".',
     ]
     return "\n".join(lines)
 
