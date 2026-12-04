@@ -452,13 +452,31 @@ async def test_only_an_unclaimed_card_holds_deduplication(
     assert len(await _requests(tenant_id)) == 2
 
 
-async def test_every_emergency_gets_its_own_urgent_card(
+async def test_repeated_emergency_keeps_one_unclaimed_urgent_card(
     hotel: tuple[uuid.UUID, uuid.UUID],
 ) -> None:
-    """§2.5: срочные не дедуплицируются — второе ЧП-сообщение часто несёт то,
-    чего нет в первом, а в карточке виден только её собственный текст."""
+    """§2.5 (#1288): второе ЧП поверх невзятой срочной — строкой в неё, а не второй
+    карточкой; строка эскалации у каждого сообщения своя — Telegram персонала
+    получает оба. Что строка несёт слова гостя — `test_escalation_request_addendum.py`."""
+    tenant_id, conversation_id = hotel
+    await _guest_says(tenant_id, conversation_id, "искрит розетка")
+    await _guest_says(tenant_id, conversation_id, "всё ещё искрит, пахнет горелым")
+
+    (card,) = await _requests(tenant_id)
+    assert card.is_urgent
+    first, second = await _escalation_rows(tenant_id)
+    assert (first.request_id, second.request_id) == (card.id, None)
+
+
+async def test_emergency_over_claimed_urgent_card_gets_its_own(
+    hotel: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """§2.5: взятую срочную карточку сотрудник уже несёт к гостю — новое ЧП
+    получает свою, иначе вторая тревога пряталась бы в уже взятой работе."""
     tenant_id, conversation_id = hotel
     await _guest_says(tenant_id, conversation_id, "пожар")
+    (first,) = await _requests(tenant_id)
+    await _set_status(tenant_id, first.id, requests_api.RequestStatus.IN_PROGRESS)
     await _guest_says(tenant_id, conversation_id, "пожар, в 305 не дышит")
 
     requests = await _requests(tenant_id)

@@ -99,6 +99,22 @@ async def test_ordinary_request_over_an_unclaimed_urgent_card_is_written_into_it
     assert card.details == "Ещё в 10:52: «алло»"
 
 
+async def test_second_emergency_is_written_into_the_unclaimed_urgent_card(
+    hotel: tuple[uuid.UUID, uuid.UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1288: второе ЧП не заводит вторую срочную карточку, но и не теряется — его
+    слова в подробностях первой: «пожар» → «в 305 не дышит» видны в очереди."""
+    tenant_id, conversation_id = hotel
+    _freeze_clock(monkeypatch)
+    await _guest_says(tenant_id, conversation_id, "пожар")
+    await _guest_says(tenant_id, conversation_id, "пожар, в 305 не дышит")
+
+    (card,) = await _requests(tenant_id)
+    assert card.is_urgent
+    assert card.summary == "ЧП — сообщение гостя: «пожар»"
+    assert card.details == "Ещё в 10:52: «пожар, в 305 не дышит»"
+
+
 async def test_full_card_gives_way_to_a_new_one_and_the_next_line_goes_there(
     hotel: tuple[uuid.UUID, uuid.UUID], monkeypatch: pytest.MonkeyPatch
 ) -> None:
