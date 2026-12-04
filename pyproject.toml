@@ -417,6 +417,8 @@ source_modules = [
     "hospitality.ai.city_guide",
     # memo_format — «Оформить» служебной записки через gateway (spec 0077 §7).
     "hospitality.ai.memo_format",
+    # reception_fact — строка ресепшена в справочнике хода (spec 0036 §4); LLM не зовёт.
+    "hospitality.ai.reception_fact",
 ]
 forbidden_modules = ["anthropic", "openai"]
 
