@@ -139,6 +139,8 @@ from hospitality.ai.urgency import EmergencyKind
         ("कमरे में धुआँ है", EmergencyKind.FIRE, "hi"),
         ("प्लास्टिक जलने की बदबू आ रही है", EmergencyKind.FIRE, "hi"),
         ("तार जल रहा है", EmergencyKind.FIRE, "hi"),
+        ("बाथरूम का सॉकेट जल गया है", EmergencyKind.FIRE, "hi"),
+        ("बोर्ड में तार जल रहे हैं", EmergencyKind.FIRE, "hi"),
     ],
 )
 def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, language: str) -> None:
@@ -265,6 +267,16 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         "आगे क्या करना है?",
         "आगरा कैसे जाएं",
         "सिगरेट का धुआं आ रहा है",
+        # «जल रहा» — ещё и «светит, включён», «जल गया» — «перегорела, подгорела»
+        # (ревью PR #1291 Б-1): пожар — только проводка, без «नहीं» и без света у глагола.
+        "मेरे कमरे की लाइट नहीं जल रही है",
+        "बत्ती नहीं जल रही",
+        "गीज़र नहीं जल रहा",
+        "लाइट जल रही है लेकिन पंखा नहीं चल रहा",
+        "बल्ब जल गया है, बदल दीजिए",
+        "खाना जल गया था, बहुत खराब",
+        "स्विच बोर्ड की लाइट नहीं जल रही",
+        "चार्जर की लाइट जल रही है",
         "",
     ],
 )
