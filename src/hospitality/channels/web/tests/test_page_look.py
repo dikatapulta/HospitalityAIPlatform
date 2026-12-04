@@ -28,6 +28,11 @@ _WEIGHT_BEFORE_746_PLAIN = 14_623
 # гостю при отказе базы или сети, и вынести её отдельным файлом нельзя — при отказе его не
 # загрузить. Решение окна — docs/founder-review/2026-11-11-pr1010-chat-outage-texts.md.
 _OUTAGE_TEXTS_ALLOWANCE = 1_024
+# И строка согласия v8 (#1305): получатели данных за границей по договору с пилотным отелем,
+# п. 4.4.3, — +461 байт в трёх языках (до входа язык гостя неизвестен). Это не вид, а
+# обязательный текст. Решение окна — docs/founder-review/2026-12-04-pr1308-chat-weight-consent.md.
+_CONSENT_RECIPIENTS_ALLOWANCE = 512
+_ALLOWANCE = _OUTAGE_TEXTS_ALLOWANCE + _CONSENT_RECIPIENTS_ALLOWANCE
 
 _FULL_CHAT = page.render(
     hotel_name="Demo Hotel",
@@ -55,8 +60,8 @@ def test_guest_pages_share_one_palette(name: str) -> None:
 
 
 def test_chat_page_weight_at_most_double() -> None:
-    assert len(_FULL_CHAT.encode()) <= 2 * _WEIGHT_BEFORE_746 + _OUTAGE_TEXTS_ALLOWANCE
-    assert len(page.render().encode()) <= 2 * _WEIGHT_BEFORE_746_PLAIN + _OUTAGE_TEXTS_ALLOWANCE
+    assert len(_FULL_CHAT.encode()) <= 2 * _WEIGHT_BEFORE_746 + _ALLOWANCE
+    assert len(page.render().encode()) <= 2 * _WEIGHT_BEFORE_746_PLAIN + _ALLOWANCE
 
 
 def test_chat_styles_carry_only_used_tokens() -> None:
