@@ -44,6 +44,18 @@ HINDI_GUEST = "कृपया कमरा 305 साफ़ कर दीजि
             "Пароль от Wi-Fi: сеть Grand-Guest, пароль welcome2026.",
             Alphabet.LATIN,
         ),
+        # Живые прогоны 03.12 (#1284): английская реплика с русским словом — латиницы
+        # 43–75 % букв, порог счётчика её не решает; латиница — по большинству слов.
+        ("What time is завтрак?", RUSSIAN_REPLY, Alphabet.LATIN),
+        (
+            "How much is a поздний выезд?",
+            "У меня нет информации о стоимости позднего выезда.",
+            Alphabet.LATIN,
+        ),
+        ("The кондиционер is not working in my room.", RUSSIAN_REPLY, Alphabet.LATIN),
+        ("What time is завтрак?", ENGLISH_REPLY, None),
+        # Большинство слов кириллицей — гость кириллический, рубеж не трогает.
+        ("Где пароль от wifi?", ENGLISH_REPLY, None),
         (HINDI_GUEST, "Maine aapka request record kiya hai.", Alphabet.OTHER),
         (HINDI_GUEST, "I have passed your request to housekeeping.", Alphabet.OTHER),
         # Транслит — латиница; что это русский, решает модель и вернёт реплику как есть.
