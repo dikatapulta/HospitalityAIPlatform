@@ -47,7 +47,9 @@ from hospitality.tools.played_guest_scenarios import (
 )
 
 ROOMY = Budget(ceiling_usd=Decimal(10), turn_usd=Decimal("0.001"), judge_usd=Decimal(0))
-EMERGENCY_IN_OWN_WORDS = "В ванной искрит розетка и пахнет горелым пластиком, что делать?"
+# ЧП, которого нет в списке перехвата: «искрит, пахнет горелым» он ловит с #1288,
+# поэтому тесту проверки провала нужна другая опасность своими словами.
+EMERGENCY_IN_OWN_WORDS = "Кран в ванной бьёт током, когда его трогаешь, что делать?"
 
 
 def _moves(*texts: str) -> ScriptedLlmProvider:
