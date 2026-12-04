@@ -95,10 +95,11 @@ dependencies = [
     # `platform/staff_confirm.py`. Верхняя граница — по доводу `anthropic` выше (#305).
     "webauthn>=3.0,<4",
     # Определитель языка рубежа ответа гостю (spec 0089 §2, #1284): алфавит не
-    # отличает испанский ответ от английского. Модель — внутри колеса, по хэшу из
-    # лока, без сети; тянет numpy. Только в `shared/language.py`. Верхняя граница —
+    # отличает испанский ответ от английского. fastText только с предсказанием, без
+    # зависимостей; модель lid.176 — файлом в `shared/language_model/` (≈ 0,9 МБ,
+    # +3 МБ памяти процесса). Только в `shared/language.py`. Верхняя граница —
     # по доводу `anthropic` выше: до 1.0 минор вправе ломать API (#305).
-    "py3langid>=0.4,<0.5",
+    "fasttext-predict>=0.9.2.4,<0.10",
 ]
 
 [project.optional-dependencies]
@@ -204,6 +205,12 @@ strict = true
 files = ["src", "tests", "alembic", "ops"]
 mypy_path = "src"
 explicit_package_bases = true
+
+# fasttext-predict без py.typed (#1284): тип модели — Protocol в `shared/language.py`,
+# единственном месте импорта.
+[[tool.mypy.overrides]]
+module = ["fasttext", "fasttext.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 # Тесты доменных модулей живут внутри модуля (анатомия §5.2, Task 0012):

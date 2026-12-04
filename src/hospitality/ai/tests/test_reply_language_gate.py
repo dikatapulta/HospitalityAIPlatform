@@ -32,6 +32,11 @@ ENGLISH_GUEST = "What time is breakfast?"
 RUSSIAN_REPLY = "Завтрак с 07:00 до 10:30 на втором этаже."
 ENGLISH_REPLY = "Breakfast is from 07:00 to 10:30 on the second floor."
 HINDI_GUEST = "कृपया कमरा 305 साफ़ कर दीजिए।"
+TURKISH_GUEST = "Merhaba, odama 4 şişe içme suyu rica edebilir miyim?"
+SPANISH_REPLY = (
+    "Lo siento, no puedo gestionar esa solicitud directamente, pero la recepción del hotel "
+    "podrá organizar la limpieza de su habitación 305."
+)
 
 
 @pytest.mark.parametrize(
@@ -69,10 +74,41 @@ HINDI_GUEST = "कृपया कमरा 305 साफ़ कर दीजि
         # Короткий гость — алфавит не решён; реплика без букв — сверять нечего.
         ("wifi?", RUSSIAN_REPLY, None),
         (ENGLISH_GUEST, "07:00–10:30 ✅", None),
+        # Латинский ответ латинскому гостю — по языку (#1284 п. 2): ответы живых прогонов 03.12.
+        ("Please clean my room, 305.", SPANISH_REPLY, Alphabet.LATIN),
+        (
+            "Is the pool open today?",
+            "To bez pool hiện tại đang đóng cửa để sửa chữa.",
+            Alphabet.LATIN,
+        ),
+        ("Thanks, the towels just arrived!", "Rất vui vì khăn đã đến với bạn!", Alphabet.LATIN),
+        # Турку — английская строка (квота воды, прогон 03.12): тоже не его язык.
+        (
+            TURKISH_GUEST,
+            "Bottled water: 2 free per day for your room. Shall I order?",
+            Alphabet.LATIN,
+        ),
+        (TURKISH_GUEST, "Kahvaltı 07:00–10:30 arası, ikinci katta.", None),
+        # Короткий английский гость и верный ответ — без вызова.
+        ("Is the pool open today?", "Yes, the pool is open from 08:00 to 22:00.", None),
+        # Ответ из одних имён и кодов — язык неуверен, вызова нет.
+        ("What is the Wi-Fi password?", "Demo-Guest / sunrise2026", None),
     ],
 )
-def test_needs_rewrite_by_alphabet(guest: str, reply: str, expected: Alphabet | None) -> None:
+def test_needs_rewrite(guest: str, reply: str, expected: Alphabet | None) -> None:
     assert reply_language_gate.needs_rewrite(guest, reply) is expected
+
+
+def test_language_detector_failure_keeps_the_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сбой определителя языка (файл модели, библиотека) — реплика как есть, ход живёт."""
+
+    def broken(text: str) -> dict[str, float]:
+        raise OSError("model file is gone")
+
+    monkeypatch.setattr(reply_language_gate, "language_probabilities", broken)
+    assert reply_language_gate.needs_rewrite("Please clean my room, 305.", SPANISH_REPLY) is None
+    # Сверка алфавита от определителя не зависит.
+    assert reply_language_gate.needs_rewrite(ENGLISH_GUEST, RUSSIAN_REPLY) is Alphabet.LATIN
 
 
 def _rewrites(tenant_id: uuid.UUID, result: str) -> float:
@@ -102,6 +138,19 @@ async def test_rewrite_sends_guest_and_reply_as_data_and_returns_translation(
     assert f"<guest_message>\n{ENGLISH_GUEST}\n</guest_message>" in content
     assert f"<reply>\n{RUSSIAN_REPLY}\n</reply>" in content
     assert _rewrites(demo_tenant, "rewritten") == before + 1
+
+
+async def test_spanish_reply_to_english_guest_is_rewritten(demo_tenant: uuid.UUID) -> None:
+    """Алфавит совпал, язык нет (#1284 п. 2) — тот же вызов рубежа, гостю перевод."""
+    english = "Sorry, I can't arrange that myself, but reception will clean room 305 for you."
+    provider = MockLlmProvider(text=english)
+    with tenant_context(demo_tenant):
+        rewrite = await reply_language_gate.in_guest_language(
+            "Please clean my room, 305.", SPANISH_REPLY, provider=provider
+        )
+    assert rewrite is not None
+    assert rewrite.text == english
+    assert len(provider.calls) == 1
 
 
 async def test_reply_in_guest_alphabet_costs_no_call(demo_tenant: uuid.UUID) -> None:
