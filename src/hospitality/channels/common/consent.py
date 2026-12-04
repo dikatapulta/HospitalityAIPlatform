@@ -23,7 +23,7 @@ from hospitality.platform.legal import privacy_policy_url
 # с фактом согласия: `conversations.consent_version` (telegram, spec 0029 §1) и
 # `guest_sessions.consent_version` (web, spec 0027). Формат — дата-vN; колонки
 # VARCHAR(16), длиннее не влезет.
-CONSENT_VERSION = "2026-11-12-v7"
+CONSENT_VERSION = "2026-12-04-v8"
 
 # Языки согласия и порядок показа при неизвестном языке гостя: kk+ru —
 # законодательный минимум (Закон «О языках», ЗоЗПП), en — демография пилота.
@@ -41,15 +41,18 @@ _POLICY_PLACEHOLDERS = {
 _TEXTS = {
     "kk": (
         "Жалғастыра отырып, сіз дербес деректеріңіздің Құпиялылық саясатына "
-        "сәйкес өңделуіне келісесіз: [саясат сілтемесі]"
+        "сәйкес өңделуіне, оның ішінде Қазақстаннан тыс жерге — Anthropic, Cloudflare "
+        "және саясатта аталған басқа алушыларға берілуіне келісесіз: [саясат сілтемесі]"
     ),
     "ru": (
         "Продолжая, вы соглашаетесь с обработкой персональных данных согласно "
-        "Политике конфиденциальности: [ссылка на политику]"
+        "Политике конфиденциальности, в том числе с передачей за пределы Казахстана — "
+        "Anthropic, Cloudflare и другим получателям из Политики: [ссылка на политику]"
     ),
     "en": (
         "By continuing, you agree to the processing of personal data under the "
-        "Privacy Policy: [privacy policy URL]"
+        "Privacy Policy, including transfer outside Kazakhstan to Anthropic, "
+        "Cloudflare and other recipients named in the Policy: [privacy policy URL]"
     ),
 }
 
