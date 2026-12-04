@@ -60,6 +60,9 @@ ENGLISH_REPLY = "Breakfast is served from 07:00 to 10:30 on the ground floor."
         # Коротко — алфавит гостя не решён: русский гость пишет «wifi» латиницей.
         ("wifi?", RUSSIAN_REPLY, None),
         ("305", RUSSIAN_REPLY, None),
+        # Смесь у гостя сверка не решает: рубеж решает её по словам, потому что язык за
+        # ним проверяет модель, а у счётчика второго мнения нет (spec 0089 §2, #1284).
+        ("What time is завтрак?", RUSSIAN_REPLY, None),
         # Трёхъязычные статические тексты — смесь, ни на каком одном алфавите.
         (ENGLISH_GUEST, DEGRADED_REPLY, None),
         (ENGLISH_GUEST, UNSUPPORTED_REPLY, None),
