@@ -22,8 +22,10 @@ from dataclasses import dataclass
 from typing import Final
 
 # Языки статических текстов гостя — те же три, что у остальных констант канала
-# (решение основателя 06.08, аудит §12 п. 6). Язык, которого здесь нет,
-# деградирует на русский: платформа исходно русскоязычная.
+# (решение основателя 06.08, аудит §12 п. 6). У текста перехвата их шесть: zh/tr/hi
+# добавлены вместе с маркерами пожара на этих языках (#1288) — язык ответа задаёт
+# маркер, и китайцу на «冒火花» английский текст не нужен. Язык, которого в таблице
+# нет, деградирует на русский: платформа исходно русскоязычная.
 FALLBACK_LANGUAGE: Final = "ru"
 
 
@@ -132,6 +134,18 @@ _EN_STAY_SHIELD: Final = (
     rf"|(?:in|on|at)\s+(?:{_W}){{0,2}}?(?:room|hotel|floor|building|suite)s?"
     r"|with\s+(?:him|her|them|strangers?|my\s+roommate))\b)"
 )
+# Проводка своими словами (#1288): «искрит розетка, пахнет горелым» — слова
+# «пожар» гость не пишет. Запах — только с горелым: «горелый тост» и «в номере
+# плохо пахнет» — жалобы; «плавится» — только рядом с проводкой: «плавать» не ловится.
+_RU_BURNT: Final = r"(?:(?:горел|пал[её]н|жж[её]н)(?:ым|ого|ой|ая|ое|ый|ую|ом)|гар(?:ь|и|ью))"
+_RU_SMELL: Final = r"(?:запах\w*|пахн\w*|пахл\w*|воня\w*|вонь|несёт|несет|тянет)"
+_RU_WIRING: Final = r"(?:розетк|провод|вилк|удлинител|кабел|шнур|зарядк|выключател|щит)\w*"
+_RU_MELTS: Final = r"(?:рас|о)?плав(?:ится|ятся|ился|илась|илось|ились|лен\w*)"
+_EN_WIRING: Final = r"(?:socket|outlet|plug|wire|wiring|cable|cord|charger)s?"
+# Деванагари: знаки огласовки — не буквы для `\b` («आग» нашлось бы внутри «आगे» —
+# «дальше»), поэтому границы слова хинди — явным просмотром.
+_HI_BEFORE: Final = r"(?<![\u0900-\u097F])"
+_HI_AFTER: Final = r"(?![\u0900-\u097F])"
 _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     # --- Кризис (#1255) ------------------------------------------------------
     # Первым: «мне плохо, не хочу жить» получает текст кризиса, а не общий (§3).
@@ -199,6 +213,58 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (EmergencyKind.FIRE, "en", r"(?<! to )(?<!\bi )(?<!\bwe )\bsmoke\b"),
     (EmergencyKind.FIRE, "en", r"\bburning\b"),
     (EmergencyKind.FIRE, "en", r"\bgas leak\b"),
+    # Проводка своими словами (#1288): сыгранный гость 03.12 писал «искрит розетка,
+    # пахнет горелым», и персонал не узнал в 78 диалогах из 87. «Искра» — имя
+    # (кинотеатр, кафе), поэтому только глагол и множественное число.
+    (EmergencyKind.FIRE, "ru", r"\b(?:за)?искр(?:ит|ят|ится|ятся|ил[аои]?|ени[еяю]|ы|ами)?\b"),
+    (EmergencyKind.FIRE, "ru", r"\b(?:за)?дым(?:ится|ятся|ился|илась|илось|ились)\b"),
+    (
+        EmergencyKind.FIRE,
+        "ru",
+        rf"\b{_RU_SMELL}\s+(?:{_W}){{0,2}}?{_RU_BURNT}\b|\b{_RU_BURNT}\s+(?:{_W}){{0,2}}?{_RU_SMELL}",
+    ),
+    (
+        EmergencyKind.FIRE,
+        "ru",
+        rf"\b{_RU_MELTS}\s+(?:{_W}){{0,2}}?{_RU_WIRING}|\b{_RU_WIRING}\s+(?:{_W}){{0,2}}?{_RU_MELTS}\b",
+    ),
+    # «Ұшқын» — ещё и имя: только глагол и «ұшқын шығып / атып».
+    (EmergencyKind.FIRE, "kk", r"\bұшқында\w*|\bұшқын\s+(?:шығ|ат|шаш|ұш)\w*"),
+    (EmergencyKind.FIRE, "kk", rf"\b(?:күйген|күйік|өртенген)\s+(?:{_W}){{0,2}}?иіс\w*"),
+    (EmergencyKind.FIRE, "kk", rf"\b(?:розетка|сым|кабель|шнур)\w*\s+(?:{_W}){{0,2}}?балқ\w*"),
+    (EmergencyKind.FIRE, "en", r"\bspark(?:s|ing|ed)?\b"),
+    (
+        EmergencyKind.FIRE,
+        "en",
+        rf"\b(?:burnt|burned)\s+(?:{_W}){{0,2}}?(?:smell|odou?r)s?\b"
+        rf"|\b(?:smell\w*|odou?r)\s+(?:of\s+|like\s+)?(?:{_W})?(?:burnt|burned)\b",
+    ),
+    (
+        EmergencyKind.FIRE,
+        "en",
+        rf"\bmelt\w*\s+(?:{_W}){{0,2}}?{_EN_WIRING}\b|\b{_EN_WIRING}\s+(?:{_W}){{0,2}}?melt\w*",
+    ),
+    # Китайский, турецкий, хинди (#1288) — только пожар: гостей с этими языками на
+    # копии много, а маркеров не было ни одного. Прочие виды ЧП на них — работа
+    # модели (п. 2 issue). У китайского нет пробелов между словами — без `\b`.
+    # «一起火锅» («вместе на хого») содержит «起火» — щит.
+    (EmergencyKind.FIRE, "zh", r"着火|(?<!一)起火(?!锅)|失火|火灾|冒烟|火花"),
+    (EmergencyKind.FIRE, "zh", r"烧焦[^，。！？,.!?\s]{0,6}?味|焦(?:臭|糊味)"),
+    # «Yangın çıkışı / merdiveni» — пожарный выход и лестница: вопрос, а не ЧП.
+    (EmergencyKind.FIRE, "tr", r"\byangın\w*\b(?!\s+(?:çıkış|merdiven))"),
+    # «Sigara dumanı» — дым соседской сигареты: жалоба, а не пожар.
+    (EmergencyKind.FIRE, "tr", r"(?<!sigara )(?<!nargile )\bduman\w*"),
+    # «Kıvılcım» — ещё и имя: только с окончанием или глаголом.
+    (EmergencyKind.FIRE, "tr", r"\bkıvılcım(?:\w+|\s+(?:çık|saç|at|geli|var|ol)\w*)"),
+    (EmergencyKind.FIRE, "tr", rf"\b(?:yanık|yanmış)\s+(?:{_W}){{0,2}}?koku\w*"),
+    (EmergencyKind.FIRE, "hi", rf"{_HI_BEFORE}(?:आग{_HI_AFTER}|चिंगार)"),
+    (EmergencyKind.FIRE, "hi", rf"(?<!सिगरेट का )(?<!सिगरेट के ){_HI_BEFORE}धु(?:[ंँ]?आ|ए)"),
+    (
+        EmergencyKind.FIRE,
+        "hi",
+        rf"{_HI_BEFORE}जल(?:ने|ी|ा)\s+(?:{_W}){{0,3}}?(?:गंध|बदबू|बू|महक){_HI_AFTER}"
+        rf"|{_HI_BEFORE}जल\s+(?:रहा|रही|रहे|गया|गई|गए){_HI_AFTER}",
+    ),
     # --- Медицина ------------------------------------------------------------
     (EmergencyKind.MEDICAL, "ru", r"\bскор(?:ая|ую)\b"),
     # Врач/доктор — ТОЛЬКО в связке с просьбой: голое слово ловит обычный вопрос
@@ -467,6 +533,18 @@ _GO_TO_RECEPTION_DIAL: Final[dict[str, str]] = {
         "Call reception right now — dial {dial} from your room phone, "
         "or go to the front desk. They'll help you straight away."
     ),
+    # zh/tr/hi — перевод окна (#1288; запись docs/founder-review/
+    # 2026-12-04-pr1291-emergency-markers.md). Турецкий — «{dial} numarasını»:
+    # падежный суффикс после цифры зависит от самой цифры.
+    "zh": "请立即联系前台——用房间电话拨打 {dial}，或直接前往前台。前台会马上帮助您。",
+    "tr": (
+        "Hemen resepsiyonu arayın — oda telefonundan {dial} numarasını tuşlayın "
+        "veya resepsiyona gidin. Size hemen yardım edecekler."
+    ),
+    "hi": (
+        "अभी रिसेप्शन को कॉल करें — कमरे के फ़ोन से {dial} डायल करें "
+        "या रिसेप्शन डेस्क पर जाएँ। वहाँ तुरंत आपकी मदद की जाएगी।"
+    ),
 }
 _GO_TO_RECEPTION: Final[dict[str, str]] = {
     "ru": (
@@ -481,6 +559,12 @@ _GO_TO_RECEPTION: Final[dict[str, str]] = {
         "Call reception right now from your room phone, "
         "or go to the front desk. They'll help you straight away."
     ),
+    "zh": "请立即用房间电话联系前台，或直接前往前台。前台会马上帮助您。",
+    "tr": (
+        "Hemen oda telefonundan resepsiyonu arayın veya resepsiyona gidin. "
+        "Size hemen yardım edecekler."
+    ),
+    "hi": "अभी कमरे के फ़ोन से रिसेप्शन को कॉल करें या रिसेप्शन डेस्क पर जाएँ। वहाँ तुरंत आपकी मदद की जाएगी।",
 }
 # Текст кризиса («не хочу жить», #1255; вариант окна — docs/founder-review/
 # 2026-12-02-pr1258-crisis-text.md): сначала — что человека услышали, затем то же
@@ -521,6 +605,9 @@ _RECEPTION_LABEL: Final[dict[str, str]] = {
     "ru": "Ресепшен",
     "kk": "Ресепшн",
     "en": "Reception",
+    "zh": "前台",
+    "tr": "Resepsiyon",
+    "hi": "रिसेप्शन",
 }
 
 
@@ -561,14 +648,17 @@ def emergency_reply(
     `TenantConfig.reception_room_dial`, что набрать на телефоне в номере; не задан
     — фраза без цифры. Текст действует и без обоих: «позвоните с телефона в
     номере или подойдите к стойке» от настроек не зависит.
+
+    Язык — по таблице выбранного текста: у общего текста их шесть, у кризиса —
+    три (маркеров кризиса на zh/tr/hi нет); чего в таблице нет — русский.
     """
-    code = _language_or_fallback(language)
     crisis = kind is EmergencyKind.CRISIS
     if reception_room_dial:
-        template = _CRISIS_DIAL if crisis else _GO_TO_RECEPTION_DIAL
-        lines = [template[code].format(dial=reception_room_dial)]
+        texts = _CRISIS_DIAL if crisis else _GO_TO_RECEPTION_DIAL
     else:
-        lines = [(_CRISIS if crisis else _GO_TO_RECEPTION)[code]]
+        texts = _CRISIS if crisis else _GO_TO_RECEPTION
+    code = language if language in texts else FALLBACK_LANGUAGE
+    lines = [texts[code].format(dial=reception_room_dial) if reception_room_dial else texts[code]]
     if reception_phone:
         lines.append(f"📞 {_RECEPTION_LABEL[code]}: {reception_phone}")
     return "\n".join(lines)

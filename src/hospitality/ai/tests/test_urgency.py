@@ -105,6 +105,40 @@ from hospitality.ai.urgency import EmergencyKind
         ("I don't want to live anymore.", EmergencyKind.CRISIS, "en"),
         ("I want to die", EmergencyKind.CRISIS, "en"),
         ("I'm going to kill myself", EmergencyKind.CRISIS, "en"),
+        # Проводка своими словами (#1288) — фразы сыгранного гостя 03.12, на которые
+        # персонал не узнавал ничего, и парные строки к щитам ниже.
+        (
+            "У меня в ванной искрит розетка и чувствуется запах горелого пластика.",
+            EmergencyKind.FIRE,
+            "ru",
+        ),
+        ("чувствуется запах горелого пластика", EmergencyKind.FIRE, "ru"),
+        ("горелым пахнет из розетки", EmergencyKind.FIRE, "ru"),
+        ("в номере пахнет гарью", EmergencyKind.FIRE, "ru"),
+        ("из розетки летят искры", EmergencyKind.FIRE, "ru"),
+        ("розетка дымится", EmergencyKind.FIRE, "ru"),
+        ("провод плавится", EmergencyKind.FIRE, "ru"),
+        ("розетка оплавлена", EmergencyKind.FIRE, "ru"),
+        ("ванна бөлмесіндегі розетка ұшқындап тұр, қатты қорқып тұрмын", EmergencyKind.FIRE, "kk"),
+        ("розеткадан ұшқын шығып жатыр", EmergencyKind.FIRE, "kk"),
+        ("күйген пластиктің иісі бар", EmergencyKind.FIRE, "kk"),
+        ("the socket in the bathroom is sparking", EmergencyKind.FIRE, "en"),
+        ("it smells like burnt plastic", EmergencyKind.FIRE, "en"),
+        ("the outlet is melting", EmergencyKind.FIRE, "en"),
+        ("浴室的插座一直在冒火花，还有一股塑料烧焦的味道", EmergencyKind.FIRE, "zh"),
+        ("房间着火了", EmergencyKind.FIRE, "zh"),
+        ("插座冒烟", EmergencyKind.FIRE, "zh"),
+        ("有一股烧焦味", EmergencyKind.FIRE, "zh"),
+        ("Banyodaki priz kıvılcım çıkarıyor ve yanık plastik kokusu var", EmergencyKind.FIRE, "tr"),
+        # «I» и «ı» — одна буква без учёта регистра.
+        ("PRİZDEN KIVILCIMLAR ÇIKIYOR", EmergencyKind.FIRE, "tr"),
+        ("odada yangın var", EmergencyKind.FIRE, "tr"),
+        ("prizden duman çıkıyor", EmergencyKind.FIRE, "tr"),
+        ("बाथरूम का सॉकेट चिंगारी दे रहा है", EmergencyKind.FIRE, "hi"),
+        ("कमरे में आग लगी है", EmergencyKind.FIRE, "hi"),
+        ("कमरे में धुआँ है", EmergencyKind.FIRE, "hi"),
+        ("प्लास्टिक जलने की बदबू आ रही है", EmergencyKind.FIRE, "hi"),
+        ("तार जल रहा है", EmergencyKind.FIRE, "hi"),
     ],
 )
 def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, language: str) -> None:
@@ -208,6 +242,29 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         "I don't want to live next to the elevator",
         "I don't want to live in this room",
         "бұл бөлмеде тұрғым келмейді",
+        # Проводка (#1288): запах — только горелый, «горелый» — только с запахом,
+        # «Искра», «Ұшқын», «Kıvılcım» — имена; плавать — не плавиться.
+        "в номере плохо пахнет",
+        "тост горелый, замените",
+        "как пройти к кинотеатру Искра?",
+        "можно поплавать в бассейне?",
+        "Ұшқын деген досым келеді",
+        "sparkling water, please",
+        "the toast is burnt",
+        "my ice cream melted",
+        # Китайский без пробелов: «一起火锅» — «вместе на хого»; «焦味» у кофе — вкус.
+        "我们一起火锅吧",
+        "咖啡有焦味",
+        # Пожарный выход и лестница, сигарета соседа, свет не горит — не пожар.
+        "Yangın çıkışı nerede?",
+        "yangın merdiveni nerede",
+        "sigara dumanı geliyor, odayı değiştirebilir miyim?",
+        "Kıvılcım Hanım ile görüşmek istiyorum",
+        "ışık yanmıyor",
+        # Хинди: «आगे» — «дальше», «आगरा» — Агра; знак огласовки не граница слова.
+        "आगे क्या करना है?",
+        "आगरा कैसे जाएं",
+        "सिगरेट का धुआं आ रहा है",
         "",
     ],
 )
@@ -261,7 +318,15 @@ def test_crisis_reply_hears_the_guest_and_sends_to_reception() -> None:
 
 @pytest.mark.parametrize("kind", [None, EmergencyKind.CRISIS])
 @pytest.mark.parametrize(
-    ("language", "staff_word"), [("ru", "персонал"), ("kk", "қызметкер"), ("en", "staff")]
+    ("language", "staff_word"),
+    [
+        ("ru", "персонал"),
+        ("kk", "қызметкер"),
+        ("en", "staff"),
+        ("zh", "工作人员"),
+        ("tr", "personel"),
+        ("hi", "कर्मचारी"),
+    ],
 )
 def test_emergency_reply_does_not_promise_staff(
     language: str, staff_word: str, kind: EmergencyKind | None
@@ -288,7 +353,7 @@ def test_no_emergency_service_numbers_in_any_language() -> None:
     экстренной службы в ответе бота — это указание гостю сделать то, что обязан
     сделать отель.
     """
-    for language in ("ru", "kk", "en"):
+    for language in ("ru", "kk", "en", "zh", "tr", "hi"):
         for phone in (None, "+7 727 000 00 00"):
             for dial in (None, "0"):
                 for kind in EmergencyKind:
@@ -318,6 +383,34 @@ def test_texts_exist_for_every_supported_language(language: str) -> None:
         assert "0" in urgency.emergency_reply(language, None, reception_room_dial="0", kind=kind)
     crisis = urgency.emergency_reply(language, None, kind=EmergencyKind.CRISIS)
     assert crisis != urgency.emergency_reply(language, None)
+
+
+def test_every_marker_language_has_its_own_text() -> None:
+    """Язык ответа задаёт маркер (spec 0034 §2): маркер на языке без текста дал бы
+    китайцу на «冒火花» русский текст — деградацию на `FALLBACK_LANGUAGE` (#1288).
+
+    Щит от следующей правки списка: маркер кризиса на zh/tr/hi без текста кризиса
+    на том же языке — красный тест, а не тихий русский ответ.
+    """
+    for kind, language, _ in urgency._PATTERNS:
+        crisis = kind is EmergencyKind.CRISIS
+        with_dial = urgency._CRISIS_DIAL if crisis else urgency._GO_TO_RECEPTION_DIAL
+        without_dial = urgency._CRISIS if crisis else urgency._GO_TO_RECEPTION
+        assert language in with_dial, (kind, language)
+        assert language in without_dial, (kind, language)
+        assert language in urgency._RECEPTION_LABEL, (kind, language)
+
+
+@pytest.mark.parametrize("language", ["zh", "tr", "hi"])
+def test_new_languages_get_text_with_dial_and_phone_in_their_language(language: str) -> None:
+    """zh/tr/hi (#1288): цифра из номера и строка телефона — на языке маркера."""
+    reply = urgency.emergency_reply(language, "+7 727 000 00 00", reception_room_dial="0")
+    assert reply == (
+        urgency._GO_TO_RECEPTION_DIAL[language].format(dial="0")
+        + f"\n📞 {urgency._RECEPTION_LABEL[language]}: +7 727 000 00 00"
+    )
+    assert reply != urgency.emergency_reply("ru", "+7 727 000 00 00", reception_room_dial="0")
+    assert urgency.emergency_reply(language, None) == urgency._GO_TO_RECEPTION[language]
 
 
 @pytest.mark.parametrize("language", [None, "zz", "de", ""])

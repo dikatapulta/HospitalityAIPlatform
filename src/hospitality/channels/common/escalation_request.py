@@ -234,8 +234,8 @@ async def _try_open(
         return _NO_CARD
 
     template = _CARD_TEMPLATES[escalation.reason]
-    unclaimed_id = (
-        None if template.is_urgent else await _unclaimed_escalation_request(conversation_id)
+    unclaimed_id = await _unclaimed_escalation_request(
+        conversation_id, urgent_only=template.is_urgent
     )
     if unclaimed_id is not None:
         appended = await requests_api.append_request_details(
@@ -351,12 +351,19 @@ async def _escalation_config() -> TenantConfig | None:
     return config
 
 
-async def _unclaimed_escalation_request(conversation_id: uuid.UUID) -> uuid.UUID | None:
-    """Самая новая невзятая (`new`) эскалационная заявка диалога — срочная или нет (§2.5).
+async def _unclaimed_escalation_request(
+    conversation_id: uuid.UUID, *, urgent_only: bool
+) -> uuid.UUID | None:
+    """Самая новая невзятая (`new`) эскалационная заявка диалога (§2.5).
+
+    Несрочную просьбу держит любая — срочная или нет; ЧП (`urgent_only`) — только
+    срочная (#1288): гость, повторивший «искрит розетка» вторым сообщением, давал
+    вторую срочную карточку, а ЧП поверх невзятой несрочной обязано стать срочной.
 
     Держит только `new`: такая карточка и так видна в очереди. Взятую могли не
     закрыть — у неё нет ни срока, ни напоминания (#120), и одна забытая
-    «Готово» молча съела бы все следующие эскалации этого диалога.
+    «Готово» молча съела бы все следующие эскалации этого диалога. Для ЧП это
+    значит: после «Взять» новое ЧП снова получает свою карточку.
 
     Два сообщения одного гостя, обработанные одновременно, могут оба не
     увидеть друг друга и дать две карточки: замок на диалог ради этого не
@@ -371,7 +378,9 @@ async def _unclaimed_escalation_request(conversation_id: uuid.UUID) -> uuid.UUID
     if not request_ids:
         return None
     for request in reversed(await requests_api.list_open_requests_by_ids(request_ids)):
-        if request.status is requests_api.RequestStatus.NEW:
+        if request.status is requests_api.RequestStatus.NEW and (
+            request.is_urgent or not urgent_only
+        ):
             return request.id
     return None
 
