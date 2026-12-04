@@ -1,4 +1,4 @@
-"""Алфавит текста — `shared/alphabet.py` (#1043, spec 0035 §8.2, spec 0089)."""
+"""Алфавит текста — `shared/alphabet.py` (#1043, spec 0035 §8.2, spec 0089, #1284)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from hospitality.shared.alphabet import (
     dominant_alphabet,
     has_cyrillic,
     letter_alphabet,
+    word_majority,
 )
 
 
@@ -55,3 +56,25 @@ def test_alphabet_share_counts_letters_only() -> None:
     assert alphabet_share("Hello", Alphabet.OTHER) == 0.0
     # Без букв — доли нет, а не ноль: «305 ✅» не написан никаким алфавитом.
     assert alphabet_share("305 ✅", Alphabet.LATIN) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # Живые прогоны 03.12 (#1284): по буквам латиницы 43–75 %, по словам — большинство.
+        ("What time is завтрак?", Alphabet.LATIN),
+        ("How much is a поздний выезд?", Alphabet.LATIN),
+        ("The кондиционер is not working in my room.", Alphabet.LATIN),
+        ("Где пароль от wifi?", Alphabet.CYRILLIC),
+        # Дефис слово не рвёт: «check-out» — одно слово, иначе было бы 2 на 2.
+        ("Можно поздний check-out?", Alphabet.CYRILLIC),
+        ("What's the Wi-Fi пароль?", Alphabet.LATIN),
+        # Поровну — большинства нет.
+        ("Wi-Fi или breakfast завтрак", None),
+        # Меньше 10 букв — алфавит не решён, как у dominant_alphabet.
+        ("Is завтрак?", None),
+        ("305 ✅", None),
+    ],
+)
+def test_word_majority(text: str, expected: Alphabet | None) -> None:
+    assert word_majority(text, min_letters=10) is expected
