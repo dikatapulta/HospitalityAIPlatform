@@ -114,3 +114,27 @@ def test_queue_without_worker_is_flagged_and_reported_once(pool: Pool, tmp_path:
     pool.tick(POOL_SUPERVISE="1")
 
     assert pool.journal.read_text().count("воркера нет") == 1
+
+
+def test_start_raises_both_over_locks_left_without_owner(pool: Pool) -> None:
+    """Как 06.12 (#1313): ночная чистка /tmp унесла owner, процессы вышли — start поднимает
+    их сам, без `free` по слову основателя; живые потом держат свои файлы свежими."""
+    two_minutes_ago = time.time() - 120
+    for lock in ("merge-worker", "spawner"):
+        (pool.dir / lock).mkdir()
+        (pool.dir / lock / "since").write_text("2026-12-01 10:00\n")
+        os.utime(pool.dir / lock, (two_minutes_ago, two_minutes_ago))
+    cap = pool.workers / ".cap"
+    cap.write_text("3\n")
+
+    started = pool.dispatcher.run("start", **LOOP)
+
+    assert started.returncode == 0, started.stderr
+    assert "merge-worker работает отцепленно" in started.stdout
+    status = pool.dispatcher.run("status").stdout
+    assert "воркер слияния: работает" in status and "сторож: работает" in status
+
+    two_hours_ago = time.time() - 2 * 3600
+    os.utime(cap, (two_hours_ago, two_hours_ago))
+    wait_for(lambda: cap.stat().st_atime > two_hours_ago + 3600, timeout=15)
+    assert cap.stat().st_mtime == two_hours_ago
