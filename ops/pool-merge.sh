@@ -320,6 +320,7 @@ cmd_merge_worker() {
     local f idle=0
     while worker_is_me; do
         touch "$WORKER_BEAT"
+        keep_fresh # ops/pool-supervise.sh: ночная чистка /tmp (#1313)
         if [ "$SUPERVISE" = 1 ]; then supervise spawner; fi
         f="$(first_entry)"
         if [ -z "$f" ]; then
