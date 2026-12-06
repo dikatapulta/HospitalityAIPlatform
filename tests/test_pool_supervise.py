@@ -124,8 +124,9 @@ def test_start_raises_both_over_locks_left_without_owner(pool: Pool) -> None:
         (pool.dir / lock).mkdir()
         (pool.dir / lock / "since").write_text("2026-12-01 10:00\n")
         os.utime(pool.dir / lock, (two_minutes_ago, two_minutes_ago))
-    cap = pool.workers / ".cap"
-    cap.write_text("3\n")
+    state = pool.dir / "x" / "state"  # не .cap: его сторож читает, а на Linux чтение освежает
+    state.parent.mkdir()
+    state.write_text("1\n")
 
     started = pool.dispatcher.run("start", **LOOP)
 
@@ -135,6 +136,6 @@ def test_start_raises_both_over_locks_left_without_owner(pool: Pool) -> None:
     assert "воркер слияния: работает" in status and "сторож: работает" in status
 
     two_hours_ago = time.time() - 2 * 3600
-    os.utime(cap, (two_hours_ago, two_hours_ago))
-    wait_for(lambda: cap.stat().st_atime > two_hours_ago + 3600, timeout=15)
-    assert cap.stat().st_mtime == two_hours_ago
+    os.utime(state, (two_hours_ago, two_hours_ago))
+    wait_for(lambda: state.stat().st_atime > two_hours_ago + 3600, timeout=15)
+    assert state.stat().st_mtime == two_hours_ago

@@ -29,9 +29,10 @@ bg_alive() { if [ "$1" = merge-worker ]; then worker_alive; else spawner_alive; 
 # сам обновляет время доступа своих файлов, не тронутых больше часа, — из каждого вызова
 # ops/pool.sh и из циклов воркера и сторожа. mtime не меняется: по нему пул считает возраст
 # замков, очереди слияния и меток сторожа. Логи — не состояние, их по-прежнему чистит система.
+# -c: файл, удалённый между find и touch (пауза после resume, ответ на вопрос), не воскресает пустым.
 keep_fresh() {
     [ -d "$POOL_DIR" ] || return 0
-    find "$POOL_DIR" -type f ! -name '*.log' -amin +60 -exec touch -a {} + 2>/dev/null || true
+    find "$POOL_DIR" -type f ! -name '*.log' -amin +60 -exec touch -a -c {} + 2>/dev/null || true
 }
 
 bg_start() { # имя — отцепленным процессом от имени окна-диспетчера, лог <имя>.log

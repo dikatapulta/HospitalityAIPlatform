@@ -76,12 +76,15 @@ def test_pool_state_gets_fresh_access_time_and_keeps_mtime(
 
 
 def test_files_touched_within_the_hour_are_left_alone(pool_window: Window, tmp_path: Path) -> None:
-    owner = aged(tmp_path / "pool" / "slot-1" / "owner", "1\n", 10 * 60)
-    before = owner.stat().st_atime
+    """Файл, который status не читает: на Linux (relatime) чтение само освежает время доступа,
+    если оно не позже времени смены статуса, а os.utime ставит его «сейчас» — с читаемым файлом
+    тест прошёл бы и без порога часа."""
+    state = aged(tmp_path / "pool" / "x" / "state", "1\n", 10 * 60)
+    before = state.stat().st_atime
 
     pool_window.run("status")
 
-    assert owner.stat().st_atime == before
+    assert state.stat().st_atime == before
 
 
 @pytest.mark.parametrize(
