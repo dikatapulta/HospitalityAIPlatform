@@ -16,6 +16,9 @@
 менеджера — id инвайта соседнего отеля не даёт ничего. Держателю ссылки
 тенант не нужен: его определяет сам токен.
 
+Должность и этап подписи записок (#1328) менеджер задаёт сразу в приглашении: при
+принятии они переходят в членство, а должность (PII) в приглашении стирается.
+
 Уровень «Менеджер» (#970): выпуск пишет след (`staff_manager_grants`) и держит
 потолок ожидающих (`ensure_manager_invite_room`); отключение и стирание учётки
 гасят выпущенные ею приглашения уровней выше «Сотрудника» (`revoke_issued_invites`).
@@ -38,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.platform import staff_invite_limit, staff_manager_grants
 from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.models import (
+    MAX_MEMO_STAGE,
     StaffInvite,
     StaffRole,
     Tenant,
@@ -111,6 +115,25 @@ class PendingInviteView(BaseModel):
     role_key: StaffRole
     service_keys: list[str]
     expires_at: datetime
+    # Должность и этап подписи будущего членства (#1328); None — не заданы.
+    job_title: str | None = None
+    memo_stage: int | None = None
+    memo_stage_required: bool = False
+
+
+def pending_view(invite: StaffInvite) -> PendingInviteView:
+    """Строка списка «Сотрудники» — ожидающего и истёкшего приглашения одной сборкой."""
+    return PendingInviteView(
+        invite_id=invite.id,
+        invited_name=invite.invited_name,
+        login=invite.login or "",
+        role_key=invite.role_key,
+        service_keys=list(invite.service_keys),
+        expires_at=invite.expires_at,
+        job_title=invite.job_title,
+        memo_stage=invite.memo_stage,
+        memo_stage_required=invite.memo_stage_required,
+    )
 
 
 class InviteInvitation(BaseModel):
@@ -245,9 +268,16 @@ def new_invite(
     *,
     invited_by: uuid.UUID,
     service_keys: Sequence[str],
+    job_title: str | None = None,
+    memo_stage: int | None = None,
+    memo_stage_required: bool = False,
 ) -> tuple[StaffInvite, str]:
     """Строка приглашения и её токен — одна сборка для выпуска по одному и списком.
-    Токен уходит менеджеру один раз, в строке — только его хэш; срок — из настроек."""
+    Токен уходит менеджеру один раз, в строке — только его хэш; срок — из настроек.
+    Этап вне 1…9 отсекает схема кабинета, здесь — ещё раз, как инвариант
+    (`staff_memo_stages`); «обязательный» без этапа не бывает."""
+    if memo_stage is not None and not 1 <= memo_stage <= MAX_MEMO_STAGE:
+        raise ValueError(f"memo stage must be 1..{MAX_MEMO_STAGE}")
     token = secrets.token_urlsafe(32)
     invite = StaffInvite(
         tenant_id=tenant_id,
@@ -255,6 +285,9 @@ def new_invite(
         service_keys=list(service_keys),
         invited_name=invited_name,
         login=staff_login,
+        job_title=job_title,
+        memo_stage=memo_stage,
+        memo_stage_required=memo_stage_required and memo_stage is not None,
         token_hash=hash_invite_token(token),
         invited_by=invited_by,
         expires_at=utc_now() + timedelta(hours=get_settings().staff_invite_ttl_hours),
@@ -280,6 +313,9 @@ async def create_invite(
     *,
     invited_by: uuid.UUID,
     service_keys: Sequence[str] = (),
+    job_title: str | None = None,
+    memo_stage: int | None = None,
+    memo_stage_required: bool = False,
     actor: StaffActor | None = None,
 ) -> StaffInviteGrant:
     """Выпустить одноразовую ссылку-приглашение (spec 0033 §3.4, spec 0037 §4).
@@ -287,7 +323,9 @@ async def create_invite(
     `service_keys` — службы будущего членства, уже приведённые
     `staff_services.normalize_service_keys` по категориям отеля (их знает
     вызывающий: ядро модуль requests не импортирует); при принятии переходят
-    в членство как есть (spec 0045 §6).
+    в членство как есть (spec 0045 §6). Должность и этап подписи записок (#1328) —
+    тоже: их правила у `staff_job_titles` и `staff_memo_stages`, раздел записок
+    проверяет кабинет.
 
     Логин проверяется при выпуске: формат и свобода в отеле — среди учёток
     (включая отключённых: их логин остаётся занятым, spec 0037 §2) **и** среди
@@ -326,6 +364,9 @@ async def create_invite(
                 staff_login,
                 invited_by=invited_by,
                 service_keys=service_keys,
+                job_title=job_title,
+                memo_stage=memo_stage,
+                memo_stage_required=memo_stage_required,
             )
             session.add(invite)
             await session.flush()
@@ -343,6 +384,8 @@ async def create_invite(
         tenant_id=str(tenant_id),
         role_key=role_key.value,
         service_keys=list(service_keys),
+        job_title_filled=job_title is not None,
+        memo_stage=invite.memo_stage,
         invited_by=str(invited_by),
     )
     return StaffInviteGrant(
@@ -385,17 +428,7 @@ async def list_pending_invites(tenant_id: uuid.UUID) -> list[PendingInviteView]:
             .where(StaffInvite.tenant_id == tenant_id, _pending(utc_now()))
             .order_by(StaffInvite.created_at.desc())
         )
-        return [
-            PendingInviteView(
-                invite_id=invite.id,
-                invited_name=invite.invited_name,
-                login=invite.login or "",
-                role_key=invite.role_key,
-                service_keys=list(invite.service_keys),
-                expires_at=invite.expires_at,
-            )
-            for invite in invites
-        ]
+        return [pending_view(invite) for invite in invites]
 
 
 async def describe_invite(token: str) -> InviteInvitation | None:
@@ -472,6 +505,11 @@ async def accept_invite(token: str, *, password: str) -> InviteAcceptResult:
     (`describe_invite`), и по словам её отеля (`load_hotel_words`, #967); argon2 —
     до FOR UPDATE, чтобы не держать блокировку инвайта десятки миллисекунд.
     Ссылку FOR UPDATE проверяет заново.
+
+    Должность и этап подписи из приглашения (#1328) переходят в членство с теми же
+    событиями лога, что ручная установка в «Сотрудниках» (`staff_job_titles`,
+    `staff_memo_stages`; импортировать их отсюда — круг через `staff_auth`), от имени
+    выпустившего; должность в приглашении стирается — второй копии PII не остаётся.
     """
     invitation = await describe_invite(token)
     if invitation is None:
@@ -498,7 +536,9 @@ async def accept_invite(token: str, *, password: str) -> InviteAcceptResult:
             raise invalid_invite()
         invite_id, tenant_id, role_key = invite.id, invite.tenant_id, invite.role_key
         service_keys = list(invite.service_keys)
-        staff_login = invite.login
+        staff_login, invited_by = invite.login, invite.invited_by
+        job_title, memo_stage = invite.job_title, invite.memo_stage
+        memo_stage_required = invite.memo_stage_required
         try:
             async with session.begin_nested():
                 user = User(display_name=invite.invited_name)
@@ -518,7 +558,10 @@ async def accept_invite(token: str, *, password: str) -> InviteAcceptResult:
                         tenant_id=tenant_id,
                         role_key=role_key,
                         service_keys=service_keys,
-                        invited_by=invite.invited_by,
+                        invited_by=invited_by,
+                        job_title=job_title,
+                        memo_stage=memo_stage,
+                        memo_stage_required=memo_stage_required,
                     )
                 )
                 await session.flush()
@@ -531,6 +574,7 @@ async def accept_invite(token: str, *, password: str) -> InviteAcceptResult:
             login_taken = False
             invite.accepted_at = now
             invite.accepted_user_id = user.id
+            invite.job_title = None
     if login_taken:
         logger.warning(
             "staff.invite_rejected",
@@ -546,6 +590,23 @@ async def accept_invite(token: str, *, password: str) -> InviteAcceptResult:
         tenant_id=str(tenant_id),
         role_key=role_key.value,
     )
+    if job_title is not None:
+        logger.info(
+            "staff.member_job_title_changed",
+            user_id=str(user.id),
+            tenant_id=str(tenant_id),
+            filled=True,
+            actor_user_id=str(invited_by),
+        )
+    if memo_stage is not None:
+        logger.info(
+            "staff.member_memo_stage_changed",
+            user_id=str(user.id),
+            tenant_id=str(tenant_id),
+            stage=memo_stage,
+            required=memo_stage_required,
+            actor_user_id=str(invited_by),
+        )
     return InviteAcceptResult(
         user_id=user.id,
         tenant_id=tenant_id,

@@ -20,7 +20,9 @@
    +data-failed), input[name=recipient], data-ai-consent-status; должность для печати
    записок (spec 0077 §5.1) — data-job-title-form (+data-user-id, +data-failed),
    input[name=job_title], data-job-title-error; этап подписи записок (#1278) — data-memo-stage-form
-   (+data-user-id, +data-failed), select[name=stage], input[name=required], data-job-title-error. Пароль перед новым
+   (+data-user-id, +data-failed), select[name=stage], input[name=required], data-job-title-error; при записках
+   в форме приглашения (#1328) — input[name=job_title], select[name=memo_stage],
+   input[name=memo_stage_required]. Пароль перед новым
    менеджером (#970) — data-manager-password / input[name=password] /
    data-password-error в форме приглашения, списка и «Изменить»; у приглашения
    «Менеджер» — data-manager-invite на «Новой ссылке» и форма data-reissue-password.
@@ -89,6 +91,18 @@
     <label for="invited_name">Имя</label>
     <input id="invited_name" name="invited_name" maxlength="255" autocomplete="off"
            placeholder="Как зовут сотрудника">
+    {% if memos_on %}
+    <label for="invite-job-title">{{ job_title_texts.label }}</label>
+    <input id="invite-job-title" name="job_title" autocomplete="off" maxlength="{{ job_title_texts.max }}">
+    <p class="hint">{{ job_title_texts.hint }}</p>
+    <label for="invite-memo-stage">{{ memo_stage_texts.label }}</label>
+    <select id="invite-memo-stage" name="memo_stage">
+      <option value="">{{ memo_stage_texts.none }}</option>
+      {% for stage in memo_stage_texts.choices %}<option value="{{ stage }}">{{ stage }}</option>{% endfor %}
+    </select>
+    <label class="chip"><input type="checkbox" name="memo_stage_required">{{ memo_stage_texts.required }}</label>
+    <p class="hint">{{ memo_stage_texts.hint }}</p>
+    {% endif %}
     <label for="login">Логин</label>
     <input id="login" name="login" type="text" autocomplete="off"
            autocapitalize="characters" autocorrect="off" spellcheck="false">
@@ -215,11 +229,11 @@
           {% if member.is_self %}<em class="team-note">это вы</em>{% endif %}
           {% if member.is_superadmin_row %}<em class="team-note">суперадмин</em>{% endif %}
           {% if member.keeper_note %}<em class="team-note">{{ member.keeper_note }}</em>{% endif %}
+          {% if member.job_title %}<span class="team-title">{{ member.job_title }}</span>{% endif %}
         </div>
         <div class="team-meta">
           <span class="badge badge-new">{{ member.role_label }}</span>
           {% if member.services_label %}<span class="team-services">{{ member.services_label }}</span>{% endif %}
-          {% if member.job_title %}<span class="team-services">{{ member.job_title }}</span>{% endif %}
           {% if member.memo_stage_chip %}<span class="team-services">{{ member.memo_stage_chip }}</span>{% endif %}
         </div>
         {% if member.needs_services %}<span class="hint hint-alert">Служба не выбрана — заявок не видит</span>{% endif %}
@@ -340,10 +354,12 @@
         <div class="team-name">
           <span class="list-item-title">{{ invite.invited_name }}</span>
           <span class="team-login" data-known-login="{{ invite.login }}">{{ invite.login }}</span>
+          {% if invite.job_title %}<span class="team-title">{{ invite.job_title }}</span>{% endif %}
         </div>
         <div class="team-meta">
           <span class="badge badge-new">{{ invite.role_label }}</span>
           {% if invite.services_label %}<span class="team-services">{{ invite.services_label }}</span>{% endif %}
+          {% if invite.memo_stage_chip %}<span class="team-services">{{ invite.memo_stage_chip }}</span>{% endif %}
         </div>
         {% if invite.expired %}
         <span class="hint hint-alert" data-invite-state>ссылка истекла {{ invite.expires_local }}</span>

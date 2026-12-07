@@ -80,6 +80,8 @@
   display: grid; gap: 6px;
 }
 .memo-signer { display: flex; gap: 8px; align-items: center; }
+/* Должность — строкой под именем получателя (#1328). */
+.memo-signer-position { display: block; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Окно подтверждения — нативный <dialog>: `.app-dialog` задаёт display: flex и перебил бы
  * скрытие закрытого окна, а position: relative — центр модального. */
