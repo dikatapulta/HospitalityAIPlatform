@@ -213,7 +213,6 @@
           <span class="list-item-title">{{ member.display_name }}</span>
           {% if member.login %}<span class="team-login" data-known-login="{{ member.login }}">{{ member.login }}</span>{% endif %}
           {% if member.is_self %}<em class="team-note">это вы</em>{% endif %}
-          {% if member.is_superadmin_row %}<em class="team-note">суперадмин</em>{% endif %}
           {% if member.keeper_note %}<em class="team-note">{{ member.keeper_note }}</em>{% endif %}
         </div>
         <div class="team-meta">
