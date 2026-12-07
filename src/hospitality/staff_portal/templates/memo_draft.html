@@ -64,7 +64,8 @@
       {% for person in group.people %}
       <label class="memo-signer">
         <input type="checkbox" value="{{ person.id }}" data-recipient{% if person.checked %} checked{% endif %}{% if person.required %} disabled{% endif %}>
-        <span>{{ person.name }}{% if person.position %} <span class="hint">· {{ person.position }}</span>{% endif %}{% if person.required %} <span class="hint">· {{ recipient_texts.required }}</span>{% endif %}</span>
+        <span>{{ person.name }}{% if person.required %} <span class="hint">· {{ recipient_texts.required }}</span>{% endif %}
+          {%- if person.position %}<small class="memo-signer-position">{{ person.position }}</small>{% endif %}</span>
       </label>
       {% endfor %}
     </fieldset>

@@ -166,6 +166,17 @@
     return payload;
   }
 
+  /* Должность и этап подписи в приглашении (#1328): поля есть, только когда у отеля
+   * включены записки, — без них тело то же, что раньше. */
+  function withMemoSeat(form, payload) {
+    var stage = form.querySelector("select[name=memo_stage]");
+    if (!stage) return payload;
+    payload.job_title = form.querySelector("input[name=job_title]").value;
+    payload.memo_stage = stage.value ? Number(stage.value) : null;
+    payload.memo_stage_required = form.querySelector("input[name=memo_stage_required]").checked;
+    return payload;
+  }
+
   /* Отказ пароля (ERR-AUTH-017; исчерпан бюджет — ERR-AUTH-006) — под полем, а не
    * вверху страницы; true — показан. */
   function showPasswordRefusal(form, error) {
@@ -199,6 +210,7 @@
     chosenServices: chosenServices,
     grantPassword: grantPassword,
     withPassword: withPassword,
+    withMemoSeat: withMemoSeat,
     showPasswordRefusal: showPasswordRefusal,
     bindRoleForm: bindRoleForm
   };
