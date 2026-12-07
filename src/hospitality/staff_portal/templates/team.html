@@ -17,7 +17,9 @@
    data-action="keeper-set" / "keeper-remove" (+data-user-id, +data-confirm, spec 0088); при записках
    (spec 0077 §4) — data-action="reset-signature" (+data-user-id, +data-name); галочки
    согласия на ИИ-разделы (spec 0082) — data-ai-consent (+data-user-id, +data-saved,
-   +data-failed), input[name=recipient], data-ai-consent-status; должность для печати
+   +data-failed), input[name=recipient], data-ai-consent-status; имя учётки (#1335) —
+   data-name-form (+data-user-id, +data-failed), input[name=display_name],
+   data-job-title-error; должность для печати
    записок (spec 0077 §5.1) — data-job-title-form (+data-user-id, +data-failed),
    input[name=job_title], data-job-title-error; этап подписи записок (#1278) — data-memo-stage-form
    (+data-user-id, +data-failed), select[name=stage], input[name=required], data-job-title-error; при записках
@@ -252,9 +254,22 @@
         </fieldset>
         {% endif %}
       </div>
-      {% if member.can_manage or member.can_edit_job_title %}
+      {% if member.can_manage or member.can_edit_job_title or member.can_rename %}
       <details class="member-edit">
         <summary class="btn btn-secondary">Изменить</summary>
+        {% if member.can_rename %}
+        <form class="form role-form" data-name-form data-user-id="{{ member.user_id }}"
+              data-failed="{{ name_texts.failed }}">
+          <label for="name-{{ member.user_id }}">{{ name_texts.label }}</label>
+          <input id="name-{{ member.user_id }}" name="display_name" autocomplete="off" required
+                 maxlength="{{ name_texts.max }}" value="{{ member.display_name }}">
+          <p class="hint">{{ name_texts.hint }}</p>
+          <p class="error" data-job-title-error role="alert" hidden></p>
+          <div class="request-actions">
+            <button type="submit" class="btn btn-secondary">{{ name_texts.save }}</button>
+          </div>
+        </form>
+        {% endif %}
         {% if member.can_edit_job_title %}
         <form class="form role-form" data-job-title-form data-user-id="{{ member.user_id }}"
               data-failed="{{ job_title_texts.failed }}">

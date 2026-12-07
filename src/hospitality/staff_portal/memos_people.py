@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from hospitality.modules.memos import api as memos_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform import staff_team
 from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
@@ -66,14 +68,24 @@ def person_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID | None) -> s
     return person.name if person else GONE_NAME
 
 
+def _level_and_services(person: Person | None) -> str:
+    if person is None:
+        return ""
+    return " · ".join(part for part in (role_label(person.role), person.services) if part)
+
+
 def position(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
     """Должность на печатном листе (§5.1); не указана — уровень и службы, у стёртого — пусто."""
     person = people.get(user_id)
-    if person is None:
-        return ""
-    if person.job_title:
+    if person is not None and person.job_title:
         return person.job_title
-    return " · ".join(part for part in (role_label(person.role), person.services) if part)
+    return _level_and_services(person)
+
+
+def _titled(name: str, job_title: str | None, fallback: str) -> str:
+    if job_title:
+        return f"{job_title} {name}"
+    return f"{name} ({fallback})" if fallback else name
 
 
 def titled_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
@@ -84,9 +96,58 @@ def titled_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
     person = people.get(user_id)
     if person is None:
         return GONE_NAME
-    if person.job_title:
-        return f"{person.job_title} {person.name}"
-    return f"{person.name} ({position(people, user_id)})"
+    return _titled(person.name, person.job_title, _level_and_services(person))
+
+
+# Подписанная строка листа хранит имя и должность на момент подписи (§5.1, #1335): карточка,
+# печать и архив называют подписавшего снимком, не ответившего — нынешним именем.
+
+
+def row_name(people: dict[uuid.UUID, Person], row: memos_api.SignatureRead) -> str:
+    """Имя строки листа: снимок подписи, а без него — нынешнее имя."""
+    if row.signer_name is not None:
+        return row.signer_name
+    return person_name(people, row.user_id)
+
+
+def row_position(people: dict[uuid.UUID, Person], row: memos_api.SignatureRead) -> str:
+    """Должность строки листа: на день подписи; не была указана — нынешние уровень и службы."""
+    if row.signer_name is None:
+        return position(people, row.user_id)
+    return row.signer_job_title or _level_and_services(people.get(row.user_id))
+
+
+def signed_row(
+    signatures: Sequence[memos_api.SignatureRead], user_id: uuid.UUID
+) -> memos_api.SignatureRead | None:
+    """Подписанная строка участника (автор — отправкой, получатель — ответом); нет — None."""
+    return next(
+        (row for row in signatures if row.user_id == user_id and row.signer_name is not None),
+        None,
+    )
+
+
+def participant_name(
+    people: dict[uuid.UUID, Person],
+    signatures: Sequence[memos_api.SignatureRead],
+    user_id: uuid.UUID | None,
+) -> str:
+    """Имя участника на документе: подписал — снимком, нет — нынешнее (`person_name`)."""
+    row = signed_row(signatures, user_id) if user_id is not None else None
+    return row_name(people, row) if row is not None else person_name(people, user_id)
+
+
+def participant_titled_name(
+    people: dict[uuid.UUID, Person],
+    signatures: Sequence[memos_api.SignatureRead],
+    user_id: uuid.UUID,
+) -> str:
+    """«Кому» и «От» печатного листа: подписал — должность и имя на день подписи."""
+    row = signed_row(signatures, user_id)
+    if row is None:
+        return titled_name(people, user_id)
+    assert row.signer_name is not None  # `signed_row` берёт только строки со снимком
+    return _titled(row.signer_name, row.signer_job_title, _level_and_services(people.get(user_id)))
 
 
 def others(staff: StaffContext, people: dict[uuid.UUID, Person]) -> list[tuple[uuid.UUID, Person]]:

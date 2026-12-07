@@ -118,12 +118,22 @@ WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY created_at;
 
 ## 4. Исправление имени
 
+Сотрудник работает — менеджер: «Сотрудники» → «Изменить» → «Имя» (#1335), строка «Изменено имя» ляжет
+в журнал изменений. Учётка отключена — руками:
+
 ```sql
 UPDATE users SET display_name = '<верное имя>' WHERE id = '<user_id>';
 ```
 
 Отметки в прошлых заявках и путях номеров — снимок имени на момент действия; по просьбе
 исправить и их — те же `UPDATE` снимков, что в §7, со значением `'<верное имя>'` вместо `NULL`.
+Подписи служебных записок — тоже снимок ([spec 0077](../specs/0077-staff-memos.md) §5.1); в хэш
+содержимого он не входит, исправление доказательств не ломает:
+
+```sql
+UPDATE memo_signatures SET signer_name = '<верное имя>'
+WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>' AND signer_name IS NOT NULL;
+```
 Логин не меняется ([spec 0037](../specs/0037-staff-hotel-login.md) §2). Должность (`job_title`, выборка §2)
 правит и убирает менеджер: «Сотрудники» → «Изменить».
 
@@ -201,6 +211,8 @@ UPDATE act_requests SET checked_by_display_name = NULL WHERE tenant_id = '<tenan
 -- Черновик АВР (spec 0086): имя проверившего в снимке — шифртекстом, уходит вместе с запросом (Р-6).
 UPDATE work_completion_acts SET created_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND created_by_user_id = '<user_id>';
 UPDATE staff_action_log SET actor_login = NULL WHERE tenant_id = '<tenant_id>' AND actor_user_id = '<user_id>';
+UPDATE staff_action_log SET subject_name = NULL, subject_name_to = NULL
+  WHERE tenant_id = '<tenant_id>' AND subject_user_id = '<user_id>';
 UPDATE staff_invites SET invited_name = 'Бывший сотрудник', login = NULL
   WHERE tenant_id = '<tenant_id>' AND accepted_user_id = '<user_id>';
 DELETE FROM housekeeping_floor_assignments WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>';
@@ -209,7 +221,8 @@ COMMIT;
 
 Последним — сама учётка, но только если у неё нет членства в другом отеле (§2, любой статус:
 учётка у отелей общая, а «Стереть учётку» отзывает членства везде) и отправленных записок с его
-участием в сроке хранения (§8: имена на листе подписей берутся из учётки). Есть — учётка ждёт; дату, когда истечёт последняя такая запись, — в журнал обращений,
+участием в сроке хранения (§8: подписавший назван в листе снимком, а не ответивший, адресат объяснительной
+и участники требования — из учётки). Есть — учётка ждёт; дату, когда истечёт последняя такая запись, — в журнал обращений,
 и в эту дату шаг повторить:
 
 ```sql
@@ -270,6 +283,8 @@ tenant_id = '<tenant_id>' AND revoked_at IS NULL;` — погашенный об
 или объяснительную, как и требование объяснения с его фото, по обращению одного участника не
 удалять и после увольнения: в ней подписи и решения других работников, это документ Отеля
 (Цифровой кодекс, ст. 41 п. 4 пп. 1); уходит по сроку хранения. Раньше — только по письменному указанию Отеля (оператор, DPA N.1).
+Имя и должность подписавшего в листе — снимок на день подписи (`memo_signatures.signer_name`,
+`signer_job_title`): обезличивание учётки (§7) их не трогает, они уходят вместе с записью.
 
 Последняя отправленная запись или требование объяснения с его участием — для шага учётки в §7
 (пусто — записей нет; срок — `memo_retention_days` отеля от этой даты):

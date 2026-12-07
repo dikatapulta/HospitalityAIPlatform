@@ -253,6 +253,8 @@ async def _signature(
             "method": ConfirmationMethod(row.method) if row.method else None,
             "signed_at": row.signed_at,
             "sample": card.samples.get(row.sample_id) if row.sample_id else None,
+            "signer_name": row.signer_name,
+            "signer_job_title": row.signer_job_title,
             **checked,
         }
     )

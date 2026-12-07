@@ -200,7 +200,9 @@ class _ProofRead(BaseModel):
 class SignatureRead(_ProofRead):
     """Строка листа подписей (§5): автор или получатель со своим этапом. `response` None —
     ещё не ответил: ждут (его этап текущий), не дошла (этап дальше) или записка закрыта
-    раньше. `comment` — комментарий «на переделку» и отказа."""
+    раньше. `comment` — комментарий «на переделку» и отказа. `signer_name`,
+    `signer_job_title` — имя и должность на момент подтверждения (§5.1, #1335); у не
+    подтвердившего — None, показ берёт нынешнее имя."""
 
     user_id: uuid.UUID
     role: SignatureRole
@@ -210,6 +212,8 @@ class SignatureRead(_ProofRead):
     method: ConfirmationMethod | None
     signed_at: datetime | None
     sample: SignatureSampleRead | None
+    signer_name: str | None = None
+    signer_job_title: str | None = None
 
 
 class QuestionRead(BaseModel):

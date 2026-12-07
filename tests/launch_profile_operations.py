@@ -190,6 +190,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/team/members/{user_id}/archive-keeper": (422, 422),
     "POST /staff/{tenant_slug}/api/team/members/{user_id}/deactivate": (401, 404),
     "POST /staff/{tenant_slug}/api/team/members/{user_id}/erase": (401, 403),
+    "POST /staff/{tenant_slug}/api/team/members/{user_id}/display-name": (422, 422),
     "POST /staff/{tenant_slug}/api/team/members/{user_id}/job-title": (422, 422),
     "POST /staff/{tenant_slug}/api/team/members/{user_id}/memo-stage": (422, 422),
     "POST /staff/{tenant_slug}/api/team/members/{user_id}/password-reset": (401, 404),

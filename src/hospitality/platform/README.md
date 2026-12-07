@@ -47,7 +47,8 @@
 | `staff_team.py` | Состав команды тенанта (spec 0033 §7): список членств с логином, службами и активностью, смена уровня и служб, отметки согласия на ИИ-разделы (`set_member_ai_consents`, spec 0082), отключение сотрудника, «Сбросить подпись» (`reset_member_passkeys`, spec 0077 §4); службы, у которых есть активный сотрудник (`staffed_service_keys` — лестница spec 0045 §4), и активные сотрудники одной службы (`active_service_member_ids` — этажи spec 0053); выделено из `staff_auth.py` (R-3) | #48 PR F, #368, #472 |
 | `staff_services.py` | Службы сотрудника ([spec 0045](../../../docs/specs/0045-services-and-levels.md) §2, §3, §6): ключи служб ресепшена, уборки (spec 0046 §3) и бухгалтерии (spec 0049 Р-1), `has_reception`, `has_housekeeping`, `sees_all_services` (ресепшен и менеджер — заявки всех служб), приведение списка служб к записи по категориям отеля (`normalize_service_keys`, `ERR-AUTH-015`) | #472, #476 |
 | `staff_memo_stages.py` | Этап подписи записок у сотрудника ([spec 0077](../../../docs/specs/0077-staff-memos.md) §3.0): `set_member_memo_stage` — номер 1…`MAX_MEMO_STAGE` (9, `models.py` — его читает и приглашение) или None и «обязательный» (без номера снимается); членство этого отеля, и себе; суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`. Прав не даёт; читается `list_tenant_members` (`TenantMemberView.memo_stage`, `memo_stage_required`) | #1278 |
-| `staff_job_titles.py` | Должность сотрудника для печатного листа записки ([spec 0077](../../../docs/specs/0077-staff-memos.md) §5.1): `set_member_job_title` — членство этого отеля, и себе; суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`. Прав не даёт; читается `list_tenant_members` (`TenantMemberView.job_title`), стирает «Стереть учётку» | #1225 |
+| `staff_job_titles.py` | Должность сотрудника для печатного листа записки ([spec 0077](../../../docs/specs/0077-staff-memos.md) §5.1): `set_member_job_title` — членство этого отеля, и себе; суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`. Прав не даёт; читается `list_tenant_members` (`TenantMemberView.job_title`), стирает «Стереть учётку». `signer_identity(session, user_id, tenant_id)` — имя и должность снимком в строку листа записки в сессии подписи (#1335) | #1225, #1335 |
+| `staff_display_names.py` | «Изменить имя» в «Сотрудниках» (#1335): `rename_member(user_id, tenant_id, display_name, *, actor)` — действующая учётка только этого отеля, и себе; суперадмину — `ERR-AUTH-013`, иначе — `ERR-AUTH-008`. Строка журнала `member_renamed` с «было → стало» той же транзакцией; то же имя — не действие (False). Уведомления основателю нет | #1335 |
 | `staff_superadmin.py` | Суперадмин ([spec 0044](../../../docs/specs/0044-superadmin.md)): вход с кодом из приложения (`superadmin_login`), зависимость `require_superadmin`, ссылка нового пароля (`issue_password_reset` — суперадмином и менеджером отеля сотруднику и старшему, кроме хранителя архива, #944), стирание учётки (`erase_member`); каждое действие — событие `SuperadminActed` в той же транзакции | #377, #944 |
 | `staff_password_reset.py` | Анонимная дверь ссылки нового пароля (spec 0044 §4): показ (`describe_password_reset`) и принятие (`accept_password_reset`, в сессии отеля) — новый хэш той же идентичности, сессии и ключи подписи сотрудника погашены, подписки пуша в отеле удалены (#1136); `password_set_by_link_at` — когда нынешний пароль задан по ссылке (для подписи паролем, #944) | #377, #944 |
 | `totp.py` | Коды из приложения (TOTP, RFC 6238) на stdlib: секрет, код шага, проверка с окном ±1 шаг и отсечкой повтора, адрес `otpauth://` для QR (spec 0044 §9) | #377 |
@@ -652,14 +653,16 @@
   `owner_seen_at` (плашка о привязке закрыта), `revoked_at` + `revoked_reason`.
   Строки не удаляются: погашенный ключ проверяет прошлые подписи. PII:
   `device_label`, `credential_id` — docs/PII_REGISTRY.md.
-- `staff_action_log` (миграции `0030`, `0031` и `0034`, spec 0041, 0042 и 0045) — журнал изменений кабинета,
+- `staff_action_log` (миграции `0030`, `0031`, `0034` и `0091`, spec 0041, 0042 и 0045) — журнал изменений кабинета,
   тенантная таблица по канону `TenantIsolationCanary` с RLS-блоком 0002. Кто
   (`actor_user_id` FK SET NULL + снапшот `actor_login`), когда, что
   (`action`), над чем — снапшоты `#N`/дня/службы/комнаты, `request_id`/
   `stay_id` без FK. Пары «откуда/куда»: комнаты переселения
   (`room_number`/`room_number_to`) и службы передачи заявки
   (`category_name`/`category_name_to`, spec 0042) и их id `category_id`/`category_id_to`
-  без FK — граница старшего (spec 0045 §3; строки до `0034` — NULL). Текстов гостя и имён нет по построению. Индекс
+  без FK — граница старшего (spec 0045 §3; строки до `0034` — NULL). Текстов гостя нет по построению; имена
+  сотрудника — только у «Изменено имя» (`subject_user_id` FK SET NULL, `subject_name`/`subject_name_to`,
+  миграция `0091`, #1335). Индекс
   `(tenant_id, occurred_at DESC)`. Срок — как у текстов гостей (spec 0032),
   удаляет джоба ретеншна. PII: `actor_login`.
 

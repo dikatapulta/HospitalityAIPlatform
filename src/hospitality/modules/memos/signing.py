@@ -84,6 +84,7 @@ from hospitality.platform.staff_confirm import (
     confirm_with_passkey,
     confirm_with_password,
 )
+from hospitality.platform.staff_job_titles import signer_identity
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -216,12 +217,13 @@ async def complete_action(
         if sample is None:
             raise no_signature_sample()
         now = utc_now()
+        signer = await signer_identity(session, staff.user_id, staff.tenant_id)
         if isinstance(intent, SendIntent):
             row = await _send(session, memo, again, staff.user_id, local_year, now)
-            _sign_row(row, intent, proof, sample.id)
+            _sign_row(row, intent, proof, sample.id, signer)
         else:
             assert again.own_row is not None  # _prepare гарантирует у получателя
-            _sign_row(again.own_row, intent, proof, sample.id)
+            _sign_row(again.own_row, intent, proof, sample.id, signer)
             _advance(memo, rows, intent, now)
         memo.updated_at = now
         status = memo.status
@@ -293,7 +295,10 @@ def _sign_row(
     intent: MemoIntent,
     proof: ConfirmationProof,
     sample_id: uuid.UUID,
+    signer: tuple[str, str | None],
 ) -> None:
+    """Ответ, доказательство и снимок имени с должностью на момент подписи (§5.1, #1335):
+    переименование учётки подписанную строку не трогает."""
     if isinstance(intent, ReturnIntent | RejectIntent):
         row.response = (
             SignatureResponse.RETURNED
@@ -307,6 +312,7 @@ def _sign_row(
     row.proof_ciphertext = seal_proof(row, proof)
     row.sample_id = sample_id
     row.signed_at = proof.confirmed_at
+    row.signer_name, row.signer_job_title = signer
 
 
 async def set_signature_sample(staff: StaffContext, sample: SignatureStrokes) -> uuid.UUID:
