@@ -160,6 +160,8 @@ class StaffRole(enum.StrEnum):
 # Должность сотрудника на членстве (spec 0077 §5.1): «Заместитель генерального директора
 # по …» помещается, строка листа — нет больше двух.
 MAX_JOB_TITLE_CHARS: Final = 120
+# Имя учётки (`users.display_name`) — та же граница, что у имени в приглашении (#1335).
+MAX_DISPLAY_NAME_CHARS: Final = 255
 # Этапы подписи служебных записок — номера 1…9 (spec 0077 §3.0, #1278): на членстве и в
 # приглашении (#1328).
 MAX_MEMO_STAGE: Final = 9
@@ -513,6 +515,8 @@ class StaffAction(enum.StrEnum):
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_memo_archive.py`).
     MEMO_ARCHIVE_KEEPER_SET = "memo_archive_keeper_set"
     MEMO_ARCHIVE_KEEPER_REMOVED = "memo_archive_keeper_removed"
+    # «Изменить имя» в «Сотрудниках» (#1335): «Что» — было → стало, чья — `subject_user_id`.
+    MEMBER_RENAMED = "member_renamed"
 
 
 _staff_action_column_type = Enum(
@@ -530,8 +534,9 @@ class StaffActionLog(Base):
     Пишется той же сессией, что само действие, — откат действия откатывает и
     строку. Объект действия — снапшоты (`#N`, служба, комната), а не join:
     журнал свидетельствует «как было в момент действия». `request_id`/`stay_id`
-    без FK — ядро не ссылается на таблицы модулей. Текстов гостя и имён здесь
-    нет по построению: `with_note` говорит только, что примечание было.
+    без FK — ядро не ссылается на таблицы модулей. Текстов гостя здесь нет по
+    построению: `with_note` говорит только, что примечание было. Имена сотрудников —
+    только у «Изменено имя» (#1335): было и стало, иначе строка не отвечает, что сменили.
     Срок хранения — как у текстов гостей (spec 0032), удаляет джоба ретеншна.
     """
 
@@ -569,6 +574,13 @@ class StaffActionLog(Base):
     room_number_to: Mapped[str | None] = mapped_column(String(20))
     nights: Mapped[int | None] = mapped_column(SmallInteger())
     with_note: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # «Изменено имя» (#1335, миграция 0091): чья учётка, имя было и стало — PII
+    # (docs/PII_REGISTRY.md), по обращению уволенного — NULL (subject-requests-staff §7).
+    subject_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    subject_name: Mapped[str | None] = mapped_column(String(255))
+    subject_name_to: Mapped[str | None] = mapped_column(String(255))
 
 
 # Единственное чтение журнала — день тенанта, новые сверху (страница

@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.platform.models import MembershipStatus, TenantMembership, User
 from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND
@@ -65,3 +66,22 @@ async def set_member_job_title(
         filled=job_title is not None,
         actor_user_id=str(actor_user_id),
     )
+
+
+async def signer_identity(
+    session: AsyncSession, user_id: uuid.UUID, tenant_id: uuid.UUID
+) -> tuple[str, str | None]:
+    """Имя и должность сотрудника в ЭТОМ отеле — снимком в строку листа записки в момент
+    подтверждения (spec 0077 §5.1, #1335). Сессия — того же действия: снимок и подпись
+    ложатся одной транзакцией. Должности нет — None."""
+    row = (
+        await session.execute(
+            select(User.display_name, TenantMembership.job_title)
+            .outerjoin(
+                TenantMembership,
+                (TenantMembership.user_id == User.id) & (TenantMembership.tenant_id == tenant_id),
+            )
+            .where(User.id == user_id)
+        )
+    ).one()
+    return row.display_name, row.job_title

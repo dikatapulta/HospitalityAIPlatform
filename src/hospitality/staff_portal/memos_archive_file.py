@@ -33,7 +33,13 @@ from hospitality.staff_portal import memos_archive_evidence as evidence
 from hospitality.staff_portal import memos_archive_verify, memos_card, memos_logo, memos_print
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
-from hospitality.staff_portal.memos_people import Person, directory, person_name
+from hospitality.staff_portal.memos_people import (
+    Person,
+    directory,
+    participant_name,
+    person_name,
+    row_name,
+)
 from hospitality.staff_portal.rendering import STATIC_ASSETS, render_page
 
 REGISTER_CSV: Final = "реестр.csv"
@@ -173,7 +179,7 @@ def _register_row(memo: memos_api.ArchivedMemo, sources: _Sources) -> tuple[str,
             # Этап, имя и ответ: «закрыта раньше» — у тех, до кого записка не дошла (#1278).
             parts = (
                 texts.STAGE.format(stage=row.stage),
-                person_name(sources.people, row.user_id),
+                row_name(sources.people, row),
                 memos_card.response_text(memo, row),
             )
             signers.append(" — ".join(part for part in parts if part))
@@ -183,7 +189,7 @@ def _register_row(memo: memos_api.ArchivedMemo, sources: _Sources) -> tuple[str,
         format_local(memo.completed_at, sources.zone),
         template,
         memo.title,
-        person_name(sources.people, memo.author_id),
+        participant_name(sources.people, memo.signatures, memo.author_id),
         memos_card.to_whom(memo, sources.people),
         "; ".join(signers),
         texts.status_text(memo.kind, memo.status),

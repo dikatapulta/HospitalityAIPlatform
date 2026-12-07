@@ -358,8 +358,11 @@
     });
   });
 
-  /* ---------- Для записок: должность (spec 0077 §5.1) и этап подписи (#1278) ---------- */
-  function memoField(form) {
+  /* ---- Имя (#1335), для записок — должность (spec 0077 §5.1) и этап подписи (#1278) ---- */
+  function rowField(form) {
+    if (form.matches("[data-name-form]")) {
+      return ["/display-name", { display_name: form.querySelector("input[name=display_name]").value }];
+    }
     if (form.matches("[data-job-title-form]")) {
       return ["/job-title", { job_title: form.querySelector("input[name=job_title]").value }];
     }
@@ -367,14 +370,15 @@
     var required = form.querySelector("input[name=required]").checked;
     return ["/memo-stage", { stage: stage ? Number(stage) : null, required: required }];
   }
-  root.querySelectorAll("[data-job-title-form], [data-memo-stage-form]").forEach(function (form) {
+  var rowForms = "[data-name-form], [data-job-title-form], [data-memo-stage-form]";
+  root.querySelectorAll(rowForms).forEach(function (form) {
     var failed = form.querySelector("[data-job-title-error]");
     var button = form.querySelector("button[type=submit]");
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       button.disabled = true;
       failed.hidden = true;
-      var call = memoField(form);
+      var call = rowField(form);
       try {
         await post("/members/" + form.dataset.userId + call[0], call[1]);
         window.location.reload();

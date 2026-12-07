@@ -353,8 +353,8 @@ async def test_erased_employee_signature_is_still_checked(
     await erase_member(people.signer, portal_hotel.tenant_id, actor_user_id=superadmin_id)
     path = await _archive(stand, tmp_path)
     done = _verify(_unpacked(path) / evidence.VERIFY_SCRIPT, path, code=0, tmp_path=tmp_path).stdout
-    assert "Этап 1: Подписал(а), Бывший сотрудник — сходится (" in done
-    assert "Дана" not in json.dumps(_json(path), ensure_ascii=False)
+    # Подписавший назван именем на день подписи (#1335): стирание — не обезличивание.
+    assert "Этап 1: Подписал(а), Дана Подписант — сходится (" in done
 
 
 async def test_key_of_another_account_or_broken_key_is_not_given(

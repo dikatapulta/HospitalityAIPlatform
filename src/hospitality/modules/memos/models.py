@@ -173,7 +173,13 @@ class MemoSignature(Base):
 
     Получатели черновика — строки без ответа; правка черновика и отправка их заменяют,
     отправка ставит каждому этап (§3.2). Строка автора появляется его подтверждённой
-    отправкой. `remark_ciphertext` — комментарий «на переделку» и отказа."""
+    отправкой. `remark_ciphertext` — комментарий «на переделку» и отказа.
+
+    `signer_name`, `signer_job_title` — имя и должность в момент подтверждения (§5.1,
+    #1335): переименование учётки подписанную строку не трогает. NULL у имени — строка
+    не подтверждена, показ берёт нынешнее имя. Открытым текстом, как `users.display_name`:
+    связь «кто подписал» и так видна по `user_id`, а psql исправляет снимок по обращению
+    (рунбук subject-requests-staff §4)."""
 
     __tablename__ = "memo_signatures"
     __table_args__ = (
@@ -201,6 +207,8 @@ class MemoSignature(Base):
         ForeignKey("memo_signature_samples.id"), index=True
     )
     signed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    signer_name: Mapped[str | None] = mapped_column(String(255))
+    signer_job_title: Mapped[str | None] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 

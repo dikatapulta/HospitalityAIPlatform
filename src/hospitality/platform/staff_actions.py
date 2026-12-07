@@ -14,8 +14,10 @@
 (`delete_staff_actions_before`, срок — как у текстов гостей, spec 0032).
 Все функции работают в контексте тенанта под RLS (P-4).
 
-Текстов гостя, примечаний и имён в журнале нет по построению — у
-`StaffActionRecord` просто нет таких полей. Логин — PII: в логи не пишется.
+Текстов гостя и примечаний в журнале нет по построению — у `StaffActionRecord`
+просто нет таких полей. Имена сотрудников — только у «Изменено имя» (#1335):
+`subject_name` → `subject_name_to`, чья учётка — `subject_user_id`. Логин и имена —
+PII: в логи не пишутся.
 """
 
 from __future__ import annotations
@@ -74,6 +76,10 @@ class StaffActionRecord(BaseModel):
     room_number_to: str | None = Field(default=None, max_length=20)
     nights: int | None = Field(default=None, ge=1, le=32767)
     with_note: bool = False
+    # «Изменено имя» (#1335): чья учётка, имя было и стало; у остальных действий — None.
+    subject_user_id: uuid.UUID | None = None
+    subject_name: str | None = Field(default=None, max_length=255)
+    subject_name_to: str | None = Field(default=None, max_length=255)
 
 
 class StaffActionRead(StaffActionRecord):

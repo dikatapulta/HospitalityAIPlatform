@@ -33,8 +33,10 @@ from hospitality.staff_portal.memos import card_href, strokes_points
 from hospitality.staff_portal.memos_people import (
     Person,
     directory,
-    person_name,
-    position,
+    participant_name,
+    participant_titled_name,
+    row_name,
+    row_position,
     titled_name,
 )
 
@@ -92,7 +94,7 @@ def sheet_context(
         ),
         "fields": [
             (texts.PRINT_TO, _to_whom(card, people)),
-            (texts.PRINT_FROM, titled_name(people, card.author_id)),
+            (texts.PRINT_FROM, participant_titled_name(people, card.signatures, card.author_id)),
             (texts.PRINT_DATE, format_local(card.sent_at, zone)[:10] if card.sent_at else ""),
             (texts.PRINT_SUBJECT, card.title),
         ],
@@ -148,10 +150,14 @@ def _row_of(
 
 
 def _to_whom(card: memos_api.MemoCard, people: dict[uuid.UUID, Person]) -> str:
-    """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1)."""
+    """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1);
+    подписавший — с должностью и именем на день подписи (#1335)."""
     if card.addressee_id is not None:
         return titled_name(people, card.addressee_id)
-    return ", ".join(titled_name(people, user_id) for user_id in card.final_recipient_ids)
+    return ", ".join(
+        participant_titled_name(people, card.signatures, user_id)
+        for user_id in card.final_recipient_ids
+    )
 
 
 def _author_line(
@@ -159,7 +165,7 @@ def _author_line(
 ) -> dict[str, Any]:
     return {
         "label": texts.PRINT_AUTHOR[card.kind],
-        "name": person_name(people, card.author_id),
+        "name": participant_name(people, card.signatures, card.author_id),
         **_mark(_row_of(card, Role.AUTHOR), zone),
     }
 
@@ -171,8 +177,8 @@ def _signer_line(
     zone: tzinfo,
 ) -> dict[str, Any]:
     return {
-        "name": person_name(people, row.user_id),
-        "position": position(people, row.user_id),
+        "name": row_name(people, row),
+        "position": row_position(people, row),
         "response": memos_card.response_text(card, row),
         "remark": row.comment,
         **_mark(row, zone),

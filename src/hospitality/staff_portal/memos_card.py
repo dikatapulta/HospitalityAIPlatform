@@ -45,8 +45,10 @@ from hospitality.staff_portal.memos_people import (
     Person,
     can_demand,
     directory,
+    participant_name,
     person_name,
     recipient_groups,
+    row_name,
 )
 
 Status = memos_api.MemoStatus
@@ -64,10 +66,14 @@ def _day(moment: datetime, zone: tzinfo) -> str:
 
 
 def to_whom(memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person]) -> str:
-    """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1)."""
+    """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1);
+    на карточке и в архиве подписавший назван снимком подписи (#1335), в реестре — нынешним."""
     if memo.addressee_id is not None:
         return person_name(people, memo.addressee_id)
-    return ", ".join(person_name(people, user_id) for user_id in memo.final_recipient_ids)
+    signatures = memo.signatures if isinstance(memo, memos_api.MemoCard) else ()
+    return ", ".join(
+        participant_name(people, signatures, user_id) for user_id in memo.final_recipient_ids
+    )
 
 
 async def list_context(
@@ -179,7 +185,7 @@ def sheet_groups(
             "title": texts.STAGE.format(stage=stage) if stage is not None else None,
             "rows": [
                 {
-                    "name": person_name(people, row.user_id),
+                    "name": row_name(people, row),
                     "services": people[row.user_id].services if row.user_id in people else "",
                     "role": texts.ROLE[row.role],
                     "response": response_text(card, row),
@@ -265,6 +271,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
     views = sorted(card.views, key=lambda view: view.viewed_at, reverse=True)
     path = base_path(staff.tenant_slug)
     explanation = card.kind is Kind.EXPLANATION
+    author = participant_name(people, card.signatures, card.author_id)
     return {
         **confirm_context(staff),
         **await memos_explanations.card_extras(staff, card, zone),
@@ -275,7 +282,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "body": card.body,
         "status": texts.status_text(card.kind, card.status, card.current_stage),
         "status_key": card.status.value,
-        "author": person_name(people, card.author_id),
+        "author": author,
         "addressee": to_whom(card, people),
         "sent": format_local(card.sent_at, zone) if card.sent_at else None,
         "based_on": (
@@ -309,7 +316,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         ],
         "actions": _actions(staff, card),
         "send_label": texts.SEND_EXPLANATION if explanation else texts.SEND_TO_SIGNERS,
-        "sign_request": texts.SIGN_REQUEST.format(author=person_name(people, card.author_id)),
+        "sign_request": texts.SIGN_REQUEST.format(author=author),
         "action_texts": {
             "sign": texts.ACTION_SIGN,
             "question": texts.ACTION_QUESTION,

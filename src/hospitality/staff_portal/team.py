@@ -24,6 +24,7 @@ from typing import Any, Final
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform import staff_invite_reissue, staff_invites, staff_team
 from hospitality.platform.models import (
+    MAX_DISPLAY_NAME_CHARS,
     MAX_JOB_TITLE_CHARS,
     MAX_MEMO_STAGE,
     AiRecipient,
@@ -57,6 +58,15 @@ ROLE_DESCRIPTIONS: Final[dict[StaffRole, str]] = {
     StaffRole.SENIOR: "заявки своих служб, сводка дня и журнал изменений по ним.",
     StaffRole.MANAGER: "все заявки, сотрудники, справочник и сводка.",
 }
+
+# «Изменить имя» (#1335; тексты — запись founder-review PR #1339).
+NAME_LABEL: Final = "Имя"
+NAME_HINT: Final = (
+    "Так сотрудник подписан в кабинете и в новых записках. В подписанных раньше записках "
+    "остаётся имя на день подписи. Новому человеку на ту же должность — новое приглашение, "
+    "а не новое имя."
+)
+NAME_SAVE: Final = "Сохранить имя"
 
 # Должность для печати записок (spec 0077 §5.1; тексты — запись founder-review PR #1232).
 JOB_TITLE_LABEL: Final = "Должность"
@@ -229,6 +239,8 @@ def _member_row(
         # даёт. Суперадмина в записках нет; у отключённого не меняется.
         "job_title": (member.job_title or "") if memos_on else "",
         "can_edit_job_title": memos_on and active and not member.is_platform_admin,
+        # Имя (#1335) — у действующей строки, и у своей: прав не даёт; суперадмина — никто.
+        "can_rename": active and not member.is_platform_admin,
         # Этап подписи записок (spec 0077 §3.0) — там же и по тем же правилам, что должность.
         "memo_stage": member.memo_stage if memos_on else None,
         "memo_stage_required": member.memo_stage_required,
@@ -341,6 +353,13 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
         }
         if ai_recipients
         else None,
+        "name_texts": {
+            "max": MAX_DISPLAY_NAME_CHARS,
+            "label": NAME_LABEL,
+            "hint": NAME_HINT,
+            "save": NAME_SAVE,
+            "failed": JOB_TITLE_FAILED,
+        },
         "job_title_texts": {
             "max": MAX_JOB_TITLE_CHARS,
             "label": JOB_TITLE_LABEL,

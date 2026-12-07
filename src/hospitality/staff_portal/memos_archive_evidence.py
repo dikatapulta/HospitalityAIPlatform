@@ -18,7 +18,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_confirm import ProofStatus
 from hospitality.staff_portal import memos_archive_verify as verify
 from hospitality.staff_portal import memos_texts as texts
-from hospitality.staff_portal.memos_people import Person, person_name
+from hospitality.staff_portal.memos_people import Person, row_name
 from hospitality.staff_portal.rendering import render_page
 
 ARCHIVE_FORMAT: Final = verify.FORMAT
@@ -36,10 +36,11 @@ _PROOF_ORDER: Final = (
 
 
 def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person]) -> bytes:
-    """Файл доказательств записки; имена — нынешние, ключ подписывает id учётки."""
+    """Файл доказательств записки; имена — на день подписи (#1335), у не ответивших —
+    нынешние; ключ подписывает id учётки. Строки доказательств — в порядке листа."""
     evidence: dict[str, Any] = memo.evidence.model_dump(mode="json")
-    for row, signature in zip(evidence["signatures"], memo.evidence.signatures, strict=True):
-        row["name"] = person_name(people, signature.user_id)
+    for row, signature in zip(evidence["signatures"], memo.signatures, strict=True):
+        row["name"] = row_name(people, signature)
     payload = {
         "format": ARCHIVE_FORMAT,
         "number": memo.number,

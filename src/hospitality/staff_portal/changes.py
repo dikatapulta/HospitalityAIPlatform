@@ -67,6 +67,7 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMBER_MADE_MANAGER: "Назначен менеджер",
     StaffAction.MEMO_ARCHIVE_KEEPER_SET: "Назначен хранитель архива записок",
     StaffAction.MEMO_ARCHIVE_KEEPER_REMOVED: "Снят хранитель архива записок",
+    StaffAction.MEMBER_RENAMED: "Изменено имя",
 }
 # Действия с заявкой (и с запросом АВР — он тоже заявка) — пункты фильтра у
 # старшего: строк заселения он не видит.
@@ -198,7 +199,8 @@ def action_label(row: StaffActionRead) -> str:
 
 
 def subject_label(row: StaffActionRead, day: date) -> str:
-    """Колонка «Что» (§2.2): заявка — `#12 · Уборка · 305`, Stay — комната.
+    """Колонка «Что» (§2.2): заявка — `#12 · Уборка · 305`, Stay — комната, смена
+    имени учётки — `было → стало` (#1335).
 
     У передачи служба — «откуда → куда» (`#12 · Уборка → Инженер · 305`,
     spec 0042 §2.3), по образцу переселения.
@@ -215,6 +217,9 @@ def subject_label(row: StaffActionRead, day: date) -> str:
             service = f"{row.category_name or '—'} → {row.category_name_to or '—'}"
         parts = [number, service, row.room_number]
         return " · ".join(part for part in parts if part)
+    if row.action is StaffAction.MEMBER_RENAMED:
+        # Имена обезличены по обращению уволенного (subject-requests-staff §7) — «—».
+        return f"{row.subject_name or '—'} → {row.subject_name_to or '—'}"
     room = row.room_number or "—"
     if row.action in (StaffAction.STAY_MOVED, StaffAction.STAY_PMS_MOVED):
         return f"{room} → {row.room_number_to or '—'}"

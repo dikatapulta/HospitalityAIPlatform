@@ -273,7 +273,12 @@ async def test_job_title_on_sheet_and_in_team(
 
     assert (await _set_title(manager, author_id, "  ")).status_code == 200
     assert await _stored_title(author_id) is None
+    # Отправленная записка — с должностью на день отправки (#1335), новая — без неё.
     sheet = await _sheet(author, memo_id)
+    assert "<dt>От</dt><dd>Старшая горничная Айгуль Автор</dd>" in sheet
+    later = await _draft(author, boss_id, [signer_id])
+    assert await _confirmed(author, later, {"kind": "send"}) == "signing"
+    sheet = await _sheet(author, later)
     assert "<dt>От</dt><dd>Айгуль Автор (Сотрудник)</dd>" in sheet
 
     # Записки у отеля выключены — другой цели у поля нет: ни поля, ни действия.
@@ -429,16 +434,22 @@ async def _file_gone(hotel: PortalHotel, file_id: uuid.UUID) -> bool:
 async def test_erased_member_is_former_employee_without_title(
     stand: dict[str, AsyncClient], portal_hotel: PortalHotel
 ) -> None:
+    """Стёртая учётка: не ответивший — «Бывший сотрудник», подписавший — имя на день
+    подписи (#1335): лист — документ, а стирание — не обезличивание (spec 0044 §5)."""
     await _hotel(portal_hotel.tenant_id)
-    author, boss = stand["author"], stand["boss"]
+    author, signer, boss = stand["author"], stand["signer"], stand["boss"]
     author_id = await _member(author, portal_hotel, "Айгуль Автор")
+    signer_id = await _member(signer, portal_hotel, "Дана Подписант")
     boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
-    memo_id = await _draft(author, boss_id, [])
+    memo_id = await _draft(author, boss_id, [signer_id])
     assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
     async with platform_session_scope() as session:
-        await session.execute(update(User).where(User.id == author_id).values(status="erased"))
-    sheet = await _sheet(boss, memo_id)
-    assert "<dt>От</dt><dd>Бывший сотрудник</dd>" in sheet
+        await session.execute(
+            update(User).where(User.id.in_([author_id, boss_id])).values(status="erased")
+        )
+    sheet = await _sheet(signer, memo_id)
+    assert "<dt>От</dt><dd>Айгуль Автор</dd>" in sheet
+    assert "<dt>Кому</dt><dd>Бывший сотрудник</dd>" in sheet
 
 
 def test_signature_ink_box_hugs_strokes() -> None:

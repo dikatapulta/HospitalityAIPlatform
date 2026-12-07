@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform import (
     staff_auth,
+    staff_display_names,
     staff_invite_reissue,
     staff_invites,
     staff_job_titles,
@@ -33,6 +34,7 @@ from hospitality.platform import (
     staff_team,
 )
 from hospitality.platform.models import (
+    MAX_DISPLAY_NAME_CHARS,
     MAX_JOB_TITLE_CHARS,
     MAX_MEMO_STAGE,
     AiRecipient,
@@ -114,6 +116,23 @@ class JobTitleBody(BaseModel):
     job_title: str = Field(max_length=MAX_JOB_TITLE_CHARS)
 
     _job_title_one_line = field_validator("job_title")(_one_line)
+
+
+class DisplayNameBody(BaseModel):
+    """«Изменить имя» (#1335): одна строка, как имя в приглашении; пустое — 422. Переносы
+    и лишние пробелы сворачиваются — имя стоит в строке листа записки."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=MAX_DISPLAY_NAME_CHARS)
+
+    @field_validator("display_name")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        name = " ".join(value.split())
+        if not name:
+            raise ValueError("display name must not be blank")
+        return name
 
 
 class MemoStageBody(BaseModel):
@@ -261,6 +280,23 @@ async def set_team_member_ai_consent(
     context = await _authorized_manager(request)
     await staff_team.set_member_ai_consents(
         user_id, context.tenant_id, body.recipients, actor_user_id=context.user_id
+    )
+    return {"ok": True}
+
+
+@router.post(
+    "/team/members/{user_id}/display-name",
+    summary="Изменить имя сотрудника (#1335)",
+)
+async def rename_team_member(
+    request: Request, user_id: uuid.UUID, body: DisplayNameBody
+) -> dict[str, bool]:
+    """Себе — можно; суперадмину — 409 ERR-AUTH-013; не действующий, не из этого отеля или
+    состоит и в другом — 404 ERR-AUTH-008. Строка «Изменено имя» в журнале — тем же шагом;
+    подписанные записки остаются с именем на день подписи."""
+    context = await _authorized_manager(request)
+    await staff_display_names.rename_member(
+        user_id, context.tenant_id, body.display_name, actor=context.actor()
     )
     return {"ok": True}
 

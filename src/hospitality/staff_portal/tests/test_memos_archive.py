@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import re
 import uuid
 import zipfile
@@ -27,7 +28,7 @@ from sqlalchemy import text, update
 
 from hospitality.platform.config import mutate_tenant_config
 from hospitality.platform.files import FilePurpose, store_upload
-from hospitality.platform.models import StaffRole, TenantMembership
+from hospitality.platform.models import StaffRole, TenantMembership, User
 from hospitality.platform.staff_password_reset import accept_password_reset
 from hospitality.platform.staff_superadmin import issue_password_reset
 from hospitality.shared.db import platform_session_scope, session_scope
@@ -274,6 +275,34 @@ async def test_keeper_downloads_the_month(
     page = (await keeper.get(ARCHIVE)).text
     assert "Март 2026" in page and digest in page
     assert "Скачал(а) Хадиша Хранитель — подтверждено паролем кабинета" in page
+
+
+async def test_names_in_the_archive_are_of_the_signing_day(
+    stand: dict[str, AsyncClient], portal_hotel: PortalHotel
+) -> None:
+    """Учётки переименовали после подписи — реестр, лист и доказательства с именами на день
+    подписи (#1335): переименование историю не переписывает."""
+    _, boss_id, _ = await _people(stand, portal_hotel)
+    await _decided(stand, portal_hotel, boss_id)
+    async with platform_session_scope() as session:
+        await session.execute(
+            update(User).where(User.id == boss_id).values(display_name="Ерлан Новый")
+        )
+        await session.execute(
+            update(User)
+            .where(User.display_name == "Айгуль Автор")
+            .values(display_name="Айгуль Новая")
+        )
+
+    files = _files(await _download(stand["stranger"]))
+    _, row = _rows(files[memos_archive_file.REGISTER_CSV])
+    signed = f"Этап 2 — Ерлан Старший — {texts.SIGNED}"
+    assert row[5:8] == ["Айгуль Автор", "Ерлан Старший", signed]
+    (sheet,) = (files[name].decode() for name in files if name.startswith("записки/"))
+    (proofs,) = (files[name] for name in files if name.startswith("доказательства/"))
+    assert "Новая" not in sheet and "Новый" not in sheet and "Ерлан Старший" in sheet
+    names = [row["name"] for row in json.loads(proofs)["signatures"]]
+    assert names == ["Айгуль Автор", "Ерлан Старший"]
 
 
 async def test_memo_edited_in_database_is_marked(
