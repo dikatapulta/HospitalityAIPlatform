@@ -26,13 +26,13 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.platform import staff_invite_reissue, staff_invites, staff_team
 from hospitality.platform.models import (
     MAX_JOB_TITLE_CHARS,
+    MAX_MEMO_STAGE,
     AiRecipient,
     MembershipStatus,
     StaffRole,
     UserStatus,
 )
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.platform.staff_memo_stages import MAX_MEMO_STAGE
 from hospitality.platform.staff_services import RECEPTION_SERVICE_KEY, normalize_service_keys
 from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
 from hospitality.shared.config import get_settings
@@ -238,7 +238,9 @@ def _member_row(
         # Этап подписи записок (spec 0077 §3.0) — там же и по тем же правилам, что должность.
         "memo_stage": member.memo_stage if memos_on else None,
         "memo_stage_required": member.memo_stage_required,
-        "memo_stage_chip": _stage_chip(member) if memos_on else None,
+        "memo_stage_chip": _stage_chip(member.memo_stage, member.memo_stage_required)
+        if memos_on
+        else None,
         # Хранитель архива записок (spec 0088 §3): пометку видят менеджеры, ставит и снимает
         # суперадмин; снять можно и с отключённого — назначить нельзя.
         "keeper_note": KEEPER_NOTE if active and member.memo_archive_keeper else None,
@@ -258,12 +260,11 @@ def _member_row(
     }
 
 
-def _stage_chip(member: staff_team.TenantMemberView) -> str | None:
+def _stage_chip(stage: int | None, required: bool) -> str | None:
     """Пометка строки «этап 2» или «этап 2, обязательный» (#1278); без этапа — нет."""
-    if member.memo_stage is None:
+    if stage is None:
         return None
-    chip = MEMO_STAGE_CHIP_REQUIRED if member.memo_stage_required else MEMO_STAGE_CHIP
-    return chip.format(stage=member.memo_stage)
+    return (MEMO_STAGE_CHIP_REQUIRED if required else MEMO_STAGE_CHIP).format(stage=stage)
 
 
 def _keeper_action(member: staff_team.TenantMemberView) -> dict[str, str] | None:
@@ -285,6 +286,7 @@ def _invite_row(
     service_names: dict[str, str],
     *,
     expired: bool,
+    memos_on: bool,
 ) -> dict[str, Any]:
     return {
         "invite_id": str(invite.invite_id),
@@ -297,6 +299,11 @@ def _invite_row(
         "is_manager": invite.role_key is StaffRole.MANAGER,
         "services_label": services_label(invite.service_keys, service_names),
         "expires_local": format_local(invite.expires_at, zone),
+        # Должность и этап из приглашения (#1328) — как у строки сотрудника, при записках.
+        "job_title": (invite.job_title or "") if memos_on else "",
+        "memo_stage_chip": _stage_chip(invite.memo_stage, invite.memo_stage_required)
+        if memos_on
+        else None,
     }
 
 
@@ -356,9 +363,12 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "choices": list(range(1, MAX_MEMO_STAGE + 1)),
         },
         "invites": [
-            *(_invite_row(invite, zone, service_names, expired=False) for invite in invites),
-            *(_invite_row(invite, zone, service_names, expired=True) for invite in expired_invites),
+            _invite_row(invite, zone, service_names, expired=expired, memos_on=memos_on)
+            for expired, group in ((False, invites), (True, expired_invites))
+            for invite in group
         ],
+        # Должность и этап в форме приглашения (#1328) — при записках, как у строки.
+        "memos_on": memos_on,
         "role_choices": role_choices(),
         "service_choices": service_choices(categories),
         "manager_role_key": StaffRole.MANAGER.value,

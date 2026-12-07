@@ -123,9 +123,9 @@
     if (password === null) return;
     setBusy(true);
     try {
-      var invite = await post("/invites", Team.withPassword({
+      var invite = await post("/invites", Team.withPassword(Team.withMemoSeat(inviteForm, {
         invited_name: name, login: login, role_key: role.value, service_keys: serviceKeys
-      }, password));
+      }), password));
       inviteLoginEl.textContent = invite.login;
       inviteUrlEl.textContent = invite.invite_url;
       inviteResult.hidden = false;

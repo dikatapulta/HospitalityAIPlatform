@@ -160,6 +160,9 @@ class StaffRole(enum.StrEnum):
 # Должность сотрудника на членстве (spec 0077 §5.1): «Заместитель генерального директора
 # по …» помещается, строка листа — нет больше двух.
 MAX_JOB_TITLE_CHARS: Final = 120
+# Этапы подписи служебных записок — номера 1…9 (spec 0077 §3.0, #1278): на членстве и в
+# приглашении (#1328).
+MAX_MEMO_STAGE: Final = 9
 
 
 class AiRecipient(enum.StrEnum):
@@ -385,6 +388,12 @@ class StaffInvite(Base):
     # строк до миграции 0028 и от старого образа при откате: такое приглашение
     # мёртвое, как истёкшее (`staff_invites._pending`).
     login: Mapped[str | None] = mapped_column(String(12))
+    # Должность и этап подписи записок будущего членства (#1328, миграция 0090) — при
+    # принятии переходят в него, должность (PII) в приглашении стирается. Умолчание в
+    # БД — ради отката.
+    job_title: Mapped[str | None] = mapped_column(String(MAX_JOB_TITLE_CHARS))
+    memo_stage: Mapped[int | None] = mapped_column(SmallInteger())
+    memo_stage_required: Mapped[bool] = mapped_column(default=False, server_default=false())
     # SHA-256 hex от одноразового токена ссылки (в ссылке — plaintext, в БД — хэш).
     token_hash: Mapped[str] = mapped_column(String(64))
     invited_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
