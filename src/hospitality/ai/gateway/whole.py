@@ -6,9 +6,9 @@
 по причине остановки). `complete_whole` — тот же вызов с проверкой причины:
 
 - обрыв лимитом (`LlmResponse.truncated`) — один повтор с удвоенным
-  `max_tokens` в остаток того же потолка (`Deadline`, spec 0055). Учёт ответа —
-  сумма обоих вызовов: его складывает лимит чата (spec 0023 §5); строка журнала
-  у каждого вызова своя;
+  `max_tokens` и без мышления в остаток того же потолка (`Deadline`, spec 0055).
+  Учёт ответа — сумма обоих вызовов: его складывает лимит чата (spec 0023 §5);
+  строка журнала у каждого вызова своя;
 - снова обрыв или отказ модели (`LlmResponse.refused`) — `AppError` ERR-AI-007.
   Неполный ответ человеку не отдаётся; деградацию решает вызывающий, как при
   ERR-AI-001/003. Отказ не повторяется: тот же запрос откажут снова.
@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Final
 
 from hospitality.ai.gateway.deadline import Deadline
@@ -32,9 +33,8 @@ ERR_AI_INCOMPLETE_ANSWER: Final = "ERR-AI-007"
 
 # Во сколько раз повтор поднимает лимит выхода. Типовой ход гостя тратит ~300
 # токенов из 1024 (резерв, service.py); в лимит упирается редкий ход — несколько
-# заявок одним сообщением (spec 0078) или длинный ответ, — и вдвое ему хватает.
-# Больше — дороже резерв повтора, а модели, зациклившейся на тексте, не поможет
-# никакой лимит.
+# заявок одним сообщением (spec 0078) или длинный ответ. Больше — дороже резерв
+# повтора, а модели, зациклившейся на тексте, не поможет никакой лимит.
 RETRY_MAX_TOKENS_FACTOR: Final = 2
 
 
@@ -47,15 +47,33 @@ async def complete_whole(
     """`complete()`, но ответ либо целиком, либо ERR-AI-007 (контракт — докстринг модуля)."""
     response = await complete(request, provider=provider, deadline=deadline)
     if response.truncated:
+        # Видимая часть оборванного ответа (#1256): малая доля при выходе во весь
+        # лимит — остальное ушло на мышление. Только размеры, без текста (§7.6).
         logger.warning(
             "llm_answer_truncated_retry",
             purpose=request.purpose,
             stop_reason=response.stop_reason,
             max_tokens=request.max_tokens,
             output_tokens=response.output_tokens,
+            text_chars=len(response.text),
+            tool_calls=len(response.tool_calls),
+            tool_argument_chars=sum(
+                len(json.dumps(call.arguments, ensure_ascii=False)) for call in response.tool_calls
+            ),
         )
+        # Повтор — без мышления (#1256). Sonnet 5 без параметра `thinking` думает
+        # адаптивно, и невидимое мышление тратит тот же `max_tokens`: у сообщения с 4–7
+        # просьбами первый вызов упирается в 1024 токена за 11–13 с без видимого ответа
+        # (прогон 07.12: 25 из 27 длинных ходов). Повтор с effort `low` думал снова и в
+        # 11 из 27 не успевал в остаток 25 с потолка хода гостя (spec 0055). Без
+        # мышления повтор пишет только ответ: 500–700 токенов, ~6–8 с. Первый вызов —
+        # с умолчанием модели, обычный ход прежний. Смена режима мышления промахивается
+        # мимо кэша промпта: вход повтора — по полной цене.
         retry = request.model_copy(
-            update={"max_tokens": request.max_tokens * RETRY_MAX_TOKENS_FACTOR}
+            update={
+                "max_tokens": request.max_tokens * RETRY_MAX_TOKENS_FACTOR,
+                "thinking_off": True,
+            }
         )
         second = await complete(retry, provider=provider, deadline=deadline)
         response = second.model_copy(

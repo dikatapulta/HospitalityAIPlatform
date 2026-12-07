@@ -88,6 +88,12 @@ class LlmRequest(BaseModel):
     # в prompt_hash поле не входит. None — без кэша, как раньше.
     system_cache_prefix: str | None = None
     max_tokens: int = Field(default=1024, gt=0)
+    # Ответить без мышления (`thinking: {type: "disabled"}` Anthropic). False — умолчание
+    # модели: Sonnet 5 без параметра `thinking` думает адаптивно, и его токены идут в
+    # тот же `max_tokens` (#1256). Ставит повтор `complete_whole`; адаптер шлёт поле
+    # только модели, у которой мышление включено по умолчанию и выключается. В
+    # prompt_hash не входит, как и `max_tokens`: текст для модели тот же.
+    thinking_off: bool = False
     # Набор инструментов — часть «версии промпта» (§7.2): входит в prompt_hash.
     tools: list[ToolSpec] = Field(default_factory=list)
     # Имя инструмента, который модель ОБЯЗАНА вызвать (`tool_choice: {type: "tool"}`
