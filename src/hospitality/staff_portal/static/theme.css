@@ -193,6 +193,9 @@
   --room-ready: #188038;
   --room-vacant: #57707a;
   --room-unknown: #6b6f76;
+  /* Подпись и значок статуса «Номеров» — тон с долей --text (room_board.css):
+   * на стекле чистый тон не держит 4.5:1, ночью — заметно (#1322). Доля — тона. */
+  --room-label-share: 80%;
   /* Метка хвоста — текст тоном на своей дымке 13 % поверх стекла (#1322):
    * днём на ступень темнее, ночью светлее — ≥ 4.5:1 и в раскрытой строке. */
   --board-pay: #095e6d;
@@ -270,6 +273,7 @@
     --room-ready: #5cc271;
     --room-vacant: #8fa9b3;
     --room-unknown: #a3a8af;
+    --room-label-share: 45%;
     --board-pay: #b4e0ea;
     --board-deposit: #dbd3ff;
     --board-fine: #ffc9c9;
@@ -341,6 +345,7 @@
   --room-ready: #5cc271;
   --room-vacant: #8fa9b3;
   --room-unknown: #a3a8af;
+  --room-label-share: 45%;
   --board-pay: #b4e0ea;
   --board-deposit: #dbd3ff;
   --board-fine: #ffc9c9;

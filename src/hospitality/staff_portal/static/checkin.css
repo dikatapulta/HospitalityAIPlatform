@@ -1,4 +1,4 @@
-/* Страница заселения (spec 0033 §6; вид — кабинет v3, #641).
+/* Страница заселения (spec 0033 §6; вид — кабинет v3, #641, «небо и стекло» — #1322).
  * Подключается блоком head checkin.html; общие компоненты (кнопки, чипы,
  * поля, плашки, печатный листок гостю) — styles.css, цвета — только токены
  * theme.css. */
@@ -23,9 +23,9 @@
 /* Вписано «другое» — оно и побеждает кнопку (checkin.parse_checkin_form): кнопка
  * гаснет, поле — акцентом, и на экране выбран ровно один вариант. */
 .checkin-chips:has(.checkin-custom:not(:placeholder-shown)) .chip:has(input:checked) {
-  background: var(--card); border-color: var(--line); color: var(--text-2); font-weight: 500;
+  background: var(--panel); border-color: var(--panel-edge); color: var(--text-2); font-weight: 500;
 }
-.checkin-custom:not(:placeholder-shown) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 600; }
+.checkin-custom:not(:placeholder-shown) { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); font-weight: 600; }
 .checkin-custom[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 
 .checkin-actions { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
@@ -94,15 +94,15 @@
 .stay-card { display: flex; flex-direction: column; gap: 16px; }
 .stay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .stay-id { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.stay-room { font-size: var(--fs-h1); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.stay-room { font-family: var(--font-display); font-size: var(--fs-h1); line-height: 1.15; font-weight: 800; letter-spacing: -0.01em; }
 .stay-when { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
 .stay-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* QR и код: на телефоне друг под другом, шире — рядом. */
+/* QR и код: на телефоне друг под другом, шире — рядом; блок — дымкой по стеклу карточки. */
 .stay-access { display: grid; gap: 16px; }
 .stay-block {
   display: flex; flex-direction: column; gap: 10px; min-width: 0;
-  padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg);
+  padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
 }
 .stay-label { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .stay-block .qr-box:empty, .stay-block .access-code:empty { display: none; }
