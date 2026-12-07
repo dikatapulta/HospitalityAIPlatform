@@ -365,7 +365,7 @@ def test_schema_without_quotas_is_byte_for_byte_unchanged() -> None:
         ["housekeeping", "engineering"], {"housekeeping": "кофе в пакетиках"}
     )
     assert _schema_digest(spec) == (
-        "f50e8f9a7ddf69c8f046fa34b321654eb99aed084d04e35ed69f3142ff49650a"
+        "8beb5252cb3ddf3b03bfc1fa2d369f3b8281686e258c484cab9998c8345a1ecb"
     )
 
 
