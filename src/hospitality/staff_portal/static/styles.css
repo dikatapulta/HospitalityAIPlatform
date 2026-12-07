@@ -20,7 +20,7 @@ html { -webkit-text-size-adjust: 100%; }
  * JS «прятал» формы и кнопки, оставляя их на экране. */
 [hidden] { display: none !important; }
 body {
-  /* Golos Text — свой файл (@font-face в theme.css, #635); пока он грузится
+  /* Inter — свой файл (@font-face в theme.css, #1322); пока он грузится
    * и для знаков вне его набора — системный шрифт. */
   font: var(--fs-base) / 1.5 var(--font);
   -webkit-font-smoothing: antialiased;
@@ -28,6 +28,14 @@ body {
   color: var(--text);
   min-height: 100dvh;
 }
+/* Небо за страницей (#1322): неподвижный слой под содержимым — при прокрутке
+ * едут карточки, а не небо. Слоем, а не `background-attachment: fixed`:
+ * iPhone его не умеет. Настройка «меньше прозрачности» гасит небо (theme.css). */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--sky);
+}
+@media print { body::before { display: none; } }
 /* Ссылки в тексте — цветом кабинета: браузерные синий и фиолетовый «посещённой»
  * не из палитры и в тёмной теме не читаются. Ссылки-кнопки и пункты меню задают
  * свой цвет классом — он сильнее. */
@@ -69,10 +77,13 @@ input, button, textarea, select { font-family: inherit; }
   gap: 12px;
   padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   padding-top: max(10px, env(safe-area-inset-top));
-  background: var(--side);
-  border-bottom: 1px solid var(--line);
+  /* Липкая шапка плывёт над содержимым — стекло с размытием. */
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+  border-bottom: 1px solid var(--panel-edge);
 }
-.topbar-brand { font-size: var(--fs-md); font-weight: 600; }
+.topbar-brand { font-family: var(--font-display); font-size: var(--fs-md); font-weight: 800; }
 .topbar-user {
   display: flex;
   align-items: center;
@@ -90,11 +101,13 @@ input, button, textarea, select { font-family: inherit; }
   flex-direction: column;
   gap: var(--gap);
 }
+/* Заголовки и крупные числа — Golos Text жирным (#1322, theme.css). */
 h1 {
+  font-family: var(--font-display);
   font-size: var(--fs-h1);
-  line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 /* Шапка страницы — одна на все разделы (#635): заголовок, под ним строка
@@ -111,7 +124,7 @@ h1 {
 .page-head-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .page-sub { font-size: var(--fs-base); color: var(--muted); }
 /* Заголовок раздела внутри страницы («По этажам») — ступенью ниже h1. */
-.section-title { font-size: var(--fs-lg); line-height: 1.3; font-weight: 600; }
+.section-title { font-family: var(--font-display); font-size: var(--fs-lg); line-height: 1.3; font-weight: 700; }
 /* Раздел страницы: заголовок .section-title и под ним его список или таблица. */
 .page-section { display: flex; flex-direction: column; gap: 10px; }
 
@@ -119,21 +132,21 @@ h1 {
  * (фильтр — .chip). Выбранная — ссылка с aria-current, кнопка с aria-pressed или
  * вкладка с aria-selected. На телефоне — во всю ширину, лишние листаются пальцем. */
 .tabs {
-  display: inline-flex; gap: 4px; padding: 4px; width: fit-content; max-width: 100%;
-  background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px;
+  display: inline-flex; gap: 3px; padding: 3px; width: fit-content; max-width: 100%;
+  background: var(--surface-2); border-radius: 14px;
   overflow-x: auto; scrollbar-width: none;
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
   flex: 1 0 auto; min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
-  gap: 8px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent;
-  color: var(--muted); font: inherit; font-size: var(--fs-base); font-weight: 500;
+  gap: 8px; padding: 0 14px; border: 0; border-radius: 11px; background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--fs-base); font-weight: 600;
   white-space: nowrap; text-decoration: none; cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .tab:hover { color: var(--text); }
 .tab:is([aria-current="page"], [aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--shadow);
+  background: var(--card); color: var(--text); box-shadow: var(--shadow-sm);
 }
 .tab:disabled { cursor: default; }
 @media (max-width: 960px) {
@@ -141,9 +154,12 @@ h1 {
   .tab { min-height: 44px; }
 }
 
+/* Карточка — стеклянная панель на небе (#1322): полупрозрачная, светлая
+ * кромка, мягкая тень. Без размытия: над гладким небом вид тот же, а длинная
+ * очередь листается без лишней работы видеокарты (theme.css, --panel-blur). */
 .card {
-  background: var(--card);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 16px;
@@ -162,7 +178,7 @@ h1 {
 }
 /* «Данных ещё нет» — серым диском: зелёная галочка значит «всё сделано». */
 .empty-icon.empty-icon-neutral { background: var(--surface-2); color: var(--muted); }
-.empty-title { font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+.empty-title { font-family: var(--font-display); font-size: var(--fs-md); font-weight: 700; color: var(--text); }
 .empty-sub { font-size: var(--fs-sm); max-width: 40ch; }
 
 /* Плашка в потоке страницы (#639): иконка и фраза. Справка — голубым («Ваши
@@ -253,8 +269,8 @@ textarea { min-height: 88px; font-family: inherit; resize: vertical; }
 .check:has(input:disabled) { color: var(--faint); cursor: not-allowed; }
 
 /* Кнопки (#635): одна высота 44px, один радиус и вес — во всех разделах.
- * Главная — заливка акцентом, вторичная — нейтральная подложка, тихая — без
- * подложки, опасная — красный контур. */
+ * Главная — голубой градиент с тёмной надписью (#1322), вторичная — стекло
+ * с рамкой, тихая — без подложки, опасная — красный контур. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -273,26 +289,26 @@ textarea { min-height: 88px; font-family: inherit; resize: vertical; }
     transform 0.06s ease;
 }
 .btn:active { transform: scale(0.985); }
-.btn-primary { background: var(--accent); color: var(--on-accent); }
-.btn-primary:hover { background: var(--accent-press); }
-.btn-primary:active { background: var(--accent-press); }
+.btn-primary { background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: var(--on-accent); }
+.btn-primary:hover,
+.btn-primary:active { background: linear-gradient(180deg, var(--accent), var(--accent-press)); }
 .btn-ghost { background: transparent; color: var(--accent-text); padding: 6px 10px; }
 .btn-ghost:hover { background: var(--surface-2); }
 .btn-quiet { background: transparent; color: var(--muted); font-weight: 500; }
 .btn-quiet:hover { background: var(--surface-2); color: var(--text); }
 .btn-wide { width: 100%; margin-top: 8px; }
-/* Второстепенное действие (вернуть в очередь, передать): нейтральная подложка
- * без акцента — не спорит с «Взять»/«Готово» и не читается как опасное.
- * Рамка — тоном поля ввода (3:1 к карточке в обеих темах, #757): подложка
- * к белой карточке почти не отличается, и кнопку очерчивает только рамка. */
+/* Второстепенное действие (вернуть в очередь, передать): стекло без акцента —
+ * не спорит с «Взять»/«Готово» и не читается как опасное. Рамка — тоном поля
+ * ввода (3:1 к стеклу в обеих темах, #757): подложка к панели почти не
+ * отличается, и кнопку очерчивает только рамка. */
 .btn-outline,
 .btn-secondary {
-  background: var(--surface-2);
+  background: var(--panel);
   color: var(--text);
   border-color: var(--field-line);
 }
 .btn-outline:hover,
-.btn-secondary:hover { background: var(--surface-3); }
+.btn-secondary:hover { background: var(--row-hover); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Опасное действие (отмена заявки): контурная, не заливка — не перетягивает
  * взгляд с основного действия, но читается как «осторожно». */
@@ -323,16 +339,16 @@ textarea { min-height: 88px; font-family: inherit; resize: vertical; }
   gap: 12px;
   min-height: 56px;
   padding: 8px 16px;
-  background: var(--card);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   color: inherit;
   text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-a.list-item:hover { border-color: var(--line-strong); background: var(--row-hover); }
-.list-item:active { background: var(--bg); }
+a.list-item:hover { background: var(--row-hover); }
+.list-item:active { background: var(--surface-2); }
 .list-item-title { font-size: var(--fs-md); font-weight: 600; }
 
 /* Статус-«чип» (#635): заливка тоном статуса, без рамки, — один вид во всех
@@ -385,17 +401,20 @@ a.list-item:hover { border-color: var(--line-strong); background: var(--row-hove
   padding: 0 14px;
   font-size: 14px;
   white-space: nowrap;
-  border: 1px solid var(--line);
+  border: 1px solid var(--panel-edge);
   border-radius: 999px;
-  background: var(--card);
+  background: var(--panel);
   color: var(--text-2);
   font-weight: 500;
   text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.chip:hover { border-color: var(--line-strong); color: var(--text); }
+.chip:hover { background: var(--row-hover); color: var(--text); }
 .chip-active,
-.chip-active:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.chip-active:hover {
+  background: linear-gradient(180deg, var(--accent-2), var(--accent)); border-color: transparent;
+  color: var(--on-accent); font-weight: 600;
+}
 
 /* Поиск очереди (#221): поле тянется, кнопки рядом — одна строка и на телефоне. */
 .queue-search { display: flex; gap: 8px; align-items: center; }
@@ -409,17 +428,19 @@ a.list-item:hover { border-color: var(--line-strong); background: var(--row-hove
 .choice-chips .chip { cursor: pointer; user-select: none; }
 .choice-chips input { position: absolute; opacity: 0; pointer-events: none; }
 .choice-chips .chip:has(input:checked) {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  border-color: transparent;
   color: var(--on-accent);
+  font-weight: 600;
 }
 /* Радио спрятано — фокус с клавиатуры виден на самом чипсе. */
 .choice-chips .chip:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .choice-chips:has(input[aria-invalid="true"]) .chip { border-color: var(--danger); }
 /* Код заселения — «крупные печатные цифры» (гость фотографирует/переписывает). */
 .access-code {
+  font-family: var(--font-display);
   font-size: 44px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 4px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -480,12 +501,12 @@ body:has(.print-slip) { page: slip; }
  * прокрутки вбок (службы сотрудника, дни заселений, фильтр идей). */
 .chips-wrap { flex-wrap: wrap; overflow: visible; }
 /* Строка согласия на странице приглашения — как в гостевых каналах. */
-.consent a { color: var(--accent); }
+.consent a { color: var(--accent-text); }
 
 /* Карточка заявки (PR D): шапка «#N · статус · возраст», мета, текст, действия. */
 .request-card { display: flex; flex-direction: column; gap: 6px; }
 .request-head { display: flex; align-items: center; gap: 8px; }
-.request-number { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.request-number { font-family: var(--font-display); font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
 /* Номер — кнопка панели заявки (#636): с клавиатуры карточка открывается им,
  * мышью и пальцем — кликом по карточке. Вид — тот же номер, не кнопка. */
 button.request-number {
@@ -541,16 +562,21 @@ button.request-number:hover { color: var(--accent-text); }
 .tile { display: flex; flex-direction: column; gap: 2px; }
 .tile-label { font-size: 13px; color: var(--muted); }
 /* tabular-nums — как у номера заявки: числа в соседних плитках не пляшут. */
-.tile-value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile-value {
+  font-family: var(--font-display); font-size: 28px; font-weight: 800; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
 /* Плитка «Оценки гостей» (spec 0076 §6): строка на службу не влезла бы в узкую
  * плитку, поэтому она во всю ширину сетки — `1 / -1` не рождает лишних колонок
  * и при одной колонке на узком телефоне. */
 .tile-wide { grid-column: 1 / -1; }
+/* Таблица — стеклом, как карточка, но без размытия: `backdrop-filter` на
+ * <table> браузеры рисуют ненадёжно (замеры образца 01.12, #1322). */
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  background: var(--card);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;

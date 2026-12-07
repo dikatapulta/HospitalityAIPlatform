@@ -4,7 +4,8 @@
  * пояснения, форма; ниже — строки под карточкой. Колонка узкая (форма из
  * двух полей шире не читается); на компьютере — по центру экрана, на телефоне
  * — сверху: клавиатура поднимается и не закрывает поля. Кнопки, поля, чипы и
- * шкала — компоненты styles.css; цвета — только токены theme.css. */
+ * шкала — компоненты styles.css; цвета — только токены theme.css. Вид — «небо
+ * и стекло» (#1322): карточка — стеклянная панель на небе, отель — золотым знаком. */
 
 .page-auth {
   max-width: 440px;
@@ -20,14 +21,14 @@
 .auth-brand { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 4px; }
 .auth-brand-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .auth-brand-name {
-  font-size: var(--fs-md); font-weight: 600; color: var(--text);
+  font-family: var(--font-display); font-size: var(--fs-md); font-weight: 800; color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .auth-brand-sub { font-size: var(--fs-xs); color: var(--muted); }
 .auth-switch { flex: none; }
 
 /* ===== Карточка ===== */
-.auth-card { display: flex; flex-direction: column; gap: 20px; padding: 20px; }
+.auth-card { display: flex; flex-direction: column; gap: 20px; padding: 20px; border-radius: 24px; }
 @media (min-width: 600px) { .auth-card { padding: 32px; } }
 
 /* Поле пароля с кнопкой-глазом внутри справа (auth.js). */
@@ -72,7 +73,7 @@
 .auth-hotels { display: flex; flex-direction: column; gap: 8px; }
 .auth-hotel {
   display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 12px 10px 10px;
-  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 14px;
   color: inherit; text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
