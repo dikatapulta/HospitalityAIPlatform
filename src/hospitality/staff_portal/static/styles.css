@@ -217,9 +217,10 @@ select {
   color: var(--text);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+/* Рамка фокуса — --accent-text: светлая заливка --accent к полю и стеклу не держит 3:1 (#1322). */
 input:focus,
 textarea:focus,
-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+select:focus { outline: none; border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-soft); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); }
 /* Никаких серых элементов браузера (#635): у выпадающего списка своя стрелка

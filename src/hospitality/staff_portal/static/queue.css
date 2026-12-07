@@ -1,5 +1,6 @@
 /* Очередь заявок и страница «Новая заявка» (кабинет v3, PR 5 — #638; макет
- * основателя 02.11).
+ * основателя 02.11; вид «небо и стекло» — #1322: панель списка — стеклянная
+ * .card, строки на ней без своей подложки).
  *
  * Только раскладка: цвета, размеры шрифта и радиусы — токены theme.css (светлая
  * и тёмная тема одними переменными), кнопки, метки, чипсы, карточка и пустой
@@ -20,10 +21,11 @@
 @media (max-width: 960px), (hover: none) { .kbd { display: none; } }
 
 /* ===== Плашка после возврата с формы «Новая заявка» ===== */
+/* Стекло с зелёной дымкой (#1322), как янтарная карточка просрочки на главной. */
 .queue-flash {
   display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px;
-  border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--ok-soft); color: var(--text); font-weight: 500;
+  border: 1px solid var(--panel-edge); border-radius: var(--radius-sm);
+  background: linear-gradient(var(--ok-soft), var(--ok-soft)), var(--panel); color: var(--text); font-weight: 500;
 }
 .queue-flash > .icon { flex: none; margin-top: 1px; color: var(--ok); }
 
@@ -53,7 +55,8 @@
 .queue-room {
   height: 44px; padding: 0 4px; border-radius: var(--radius-sm); overflow: hidden;
   display: grid; place-items: center; background: var(--surface-2); color: var(--text);
-  font-size: var(--fs-base); font-weight: 600; font-variant-numeric: lining-nums tabular-nums;
+  font-family: var(--font-display); font-size: var(--fs-base); font-weight: 800;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .queue-row-main { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 /* Строка целиком открывает панель заявки (::after заголовка), кнопка действия — над ним. */
