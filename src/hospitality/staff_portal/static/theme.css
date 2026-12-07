@@ -193,11 +193,13 @@
   --room-ready: #188038;
   --room-vacant: #57707a;
   --room-unknown: #6b6f76;
-  --board-pay: #0b7285;
-  --board-deposit: #6741d9;
-  --board-fine: #c92a2a;
-  --board-late: #c2410c;
-  --board-other: #5c677d;
+  /* Метка хвоста — текст тоном на своей дымке 13 % поверх стекла (#1322):
+   * днём на ступень темнее, ночью светлее — ≥ 4.5:1 и в раскрытой строке. */
+  --board-pay: #095e6d;
+  --board-deposit: #5930d6;
+  --board-fine: #a32222;
+  --board-late: #993309;
+  --board-other: #4e576a;
 }
 
 /* Тёмная тема: ночная смена смотрит в телефон в тёмном коридоре — ночное небо.
@@ -268,11 +270,11 @@
     --room-ready: #5cc271;
     --room-vacant: #8fa9b3;
     --room-unknown: #a3a8af;
-    --board-pay: #3fb0c8;
-    --board-deposit: #9f8cff;
-    --board-fine: #ff6b6b;
-    --board-late: #ff922b;
-    --board-other: #9aa6b8;
+    --board-pay: #b4e0ea;
+    --board-deposit: #dbd3ff;
+    --board-fine: #ffc9c9;
+    --board-late: #ffcd9e;
+    --board-other: #d3d8e0;
   }
 }
 :root[data-theme="dark"] {
@@ -339,11 +341,11 @@
   --room-ready: #5cc271;
   --room-vacant: #8fa9b3;
   --room-unknown: #a3a8af;
-  --board-pay: #3fb0c8;
-  --board-deposit: #9f8cff;
-  --board-fine: #ff6b6b;
-  --board-late: #ff922b;
-  --board-other: #9aa6b8;
+  --board-pay: #b4e0ea;
+  --board-deposit: #dbd3ff;
+  --board-fine: #ffc9c9;
+  --board-late: #ffcd9e;
+  --board-other: #d3d8e0;
 }
 :root[data-theme="light"] { color-scheme: light; }
 
