@@ -1,0 +1,332 @@
+# Runbook: сервер отеля — установка, приёмка мер, день переезда
+
+> Решение — [ADR-006](../adr/ADR-006-hosting-data-residency-kz.md), редакция 04.12.2026 (#1306):
+> база пилотного отеля — на сервере отеля, туда переезжает гостевая копия
+> ([pilot-copy.md](pilot-copy.md)). Пункты договора с отелем (его текст — вне репозитория):
+> п. 4.3 — место хранения и конверт, п. 4.9.4 — акт приёмки мер, п. 8.4 — сервер и учётные
+> записи, приложение 3 — меры И-1…И-11 (Исполнитель) и О-1…О-8 (отель).
+>
+> **Любая запись на сервер отеля — только по слову основателя**, шаги частей 2 и 4 выполняет
+> окно с человеком. Адрес сервера, логин IT-специалиста и хосты в репозиторий не пишутся:
+> здесь `<IP>` (локальный адрес сервера в сети отеля), `<учётка-отеля>`, `<ssh-хост>` и
+> `<проверочный-хост>`; значения — в `docs/runbooks/hotel-server.md.local` (под `.gitignore`).
+
+Порядок: 1 → 2 → 3 (акт подписан) → 4. Копия на staging-сервере обслуживает гостей до шага 4.2.
+
+## 1. Требования к машине
+
+Отправить IT-специалисту отеля до установки.
+
+| Что | Требование | Почему |
+|---|---|---|
+| Процессор | x86-64 (amd64), 2 ядра | образ приложения собирается только под amd64 |
+| Память | 4 ГБ; 6 ГБ — с документами гостя | шесть контейнеров стека; антивирус для документов держит до 2,4 ГБ ([spec 0075](../specs/0075-guest-file-antivirus.md)) |
+| Диск | SSD, 80 ГБ | база копии на 17.11 — 12 МБ ([pilot-copy.md](pilot-copy.md), «Репетиция на снимке»), основное место — образы, журналы контейнеров за 14 дней, бэкапы за 13 суток, снимок перед обновлением |
+| ОС | Ubuntu Server 24.04 LTS (22.04 допустима), чистая минимальная установка | под неё `ops/deploy/bootstrap-server.sh` |
+| Учётная запись | первая учётная запись ОС (с sudo) — IT-специалиста отеля, с его SSH-ключом | учётная запись отеля по п. 8.4; Исполнитель заводит свою на шаге 2.1 |
+| Сеть | постоянный локальный адрес; исходящие 443/TCP в интернет и 7844/TCP+UDP (туннель Cloudflare); входящих из интернета нет; из гостевого Wi-Fi сервер недоступен | И-2; О-3 |
+| Виртуальная машина | допустима: систему виртуализации обслуживает отель (О-4) | — |
+| Питание | ИБП желателен | отключение питания — простой гостевого чата |
+
+Замер памяти копии: сервер с копией и staging вместе оставлял 1,8 ГБ свободными (17.11) —
+отсюда 4 ГБ на один стек с запасом.
+
+## 2. Установка
+
+Основатель в отеле, у сервера или в сети отеля, вместе с IT-специалистом. Шаги 2.1–2.4 — под
+учётной записью отеля с `sudo`, шаг 2.5 — под `deploy`.
+
+### 2.1. Учётная запись Исполнителя, вход только по ключу (И-7)
+
+На Mac основателя — ключ администратора (с паролем) и скрипт на сервер:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/hotel-server -C necturn-admin
+scp ops/deploy/bootstrap-server.sh ~/.ssh/hotel-server.pub <учётка-отеля>@<IP>:/tmp/
+ssh <учётка-отеля>@<IP>
+```
+
+На сервере. Ключ IT-специалиста уже лежит в его `~/.ssh/authorized_keys` — иначе после
+bootstrap он войдёт только с консоли.
+
+```bash
+sudo useradd --create-home --shell /bin/bash deploy
+sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+sudo install -m 600 -o deploy -g deploy /tmp/hotel-server.pub /home/deploy/.ssh/authorized_keys
+sudo usermod -aG sudo deploy
+sudo passwd deploy            # пароль — только для sudo, в менеджер паролей основателя
+sudo DEPLOY_USER=deploy DEPLOY_DIR=/home/deploy/hospitality-pilot \
+  ROOT_AUTHORIZED_KEYS=/home/deploy/.ssh/authorized_keys bash /tmp/bootstrap-server.sh
+printf '%s\n' 'PermitRootLogin no' 'KbdInteractiveAuthentication no' \
+  | sudo tee /etc/ssh/sshd_config.d/11-necturn.conf >/dev/null
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+Bootstrap ставит Docker и `age`, кладёт `deploy` в группу `docker`, создаёт каталог копии с
+`backups/`, открывает в `ufw` только SSH и выключает вход по паролю ([deploy.md](deploy.md), A2).
+`ROOT_AUTHORIZED_KEYS` — ключ, без которого скрипт пароль не выключит: здесь это ключ `deploy`,
+у `root` ключа нет. Его последние строки про GitHub-секреты к серверу отеля не относятся: CI
+сюда не деплоит.
+
+### 2.2. Журнал входа и команд (И-8)
+
+```bash
+sudo apt-get install -y auditd
+sudo tee /etc/audit/rules.d/50-necturn.rules >/dev/null <<'EOF'
+# И-8: каждая команда человека, вошедшего на сервер; auid — учётная запись входа, sudo её не меняет
+-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=unset -k admin-cmd
+-a always,exit -F arch=b32 -S execve -F auid>=1000 -F auid!=unset -k admin-cmd
+-w /etc/audit/ -p wa -k audit-config
+-w /etc/ssh/ -p wa -k sshd-config
+-w /etc/sudoers -p wa -k sudoers
+-w /etc/sudoers.d/ -p wa -k sudoers
+EOF
+echo '-e 2' | sudo tee /etc/audit/rules.d/99-lock.rules >/dev/null
+sudo augenrules --load
+sudo auditctl -s | grep enabled      # enabled 2
+```
+
+`-e 2` запирает правила до перезагрузки: выключить журнал тихо не может ни одна учётная
+запись, а перезагрузка видна в `last reboot`. Поменять правила — правка файла и перезагрузка.
+Журнал хранится файлами `/var/log/audit/` с ротацией по размеру (по умолчанию auditd — 5 файлов
+по 8 МБ). В него попадают и ночной бэкап, и забор копий агентом — это команды учётной записи
+`deploy`.
+
+Журнал видит команду целиком, с аргументами, но не то, что набрано внутри интерактивной оболочки
+(`docker compose exec app sh`, `psql` без `-c`): там видна только команда входа. Поэтому на
+сервере отеля каждое действие — отдельной командой целиком.
+
+### 2.3. Удалённый вход Исполнителя (И-2, И-7)
+
+Отдельный туннель на хосте, не в стеке приложения: упавшее приложение не отрезает починку.
+
+1. Cloudflare Zero Trust → Networks → Tunnels → Create tunnel (Cloudflared), имя `hotel-admin`;
+   на сервере — пакет и служба (токен — из команды установки в панели):
+   ```bash
+   curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+   echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
+     | sudo tee /etc/apt/sources.list.d/cloudflared.list
+   sudo apt-get update && sudo apt-get install -y cloudflared
+   sudo cloudflared service install <токен-туннеля>
+   ```
+2. Туннель → Routes → Add route → Published application: `<ssh-хост>.necturn.com`, Service —
+   SSH, `localhost:22`.
+3. Access → Applications → Add → Self-hosted, домен `<ssh-хост>.necturn.com`, две политики:
+   Allow — e-mail основателя (вход одноразовым кодом на почту); Service Auth — service token
+   `backup-fetch` (Access → Service Tokens; срок — год, записать дату в `hotel-server.md.local`)
+   для агента забора копий (шаг 4.2, п. 7).
+4. На Mac, в `~/.ssh/config`:
+   ```
+   Host <ssh-хост>.necturn.com
+     User deploy
+     IdentityFile ~/.ssh/hotel-server
+     ProxyCommand /opt/homebrew/bin/cloudflared access ssh --hostname %h
+   ```
+   `ssh <ssh-хост>.necturn.com` открывает в браузере вход Cloudflare, затем оболочку `deploy`.
+
+### 2.4. Исправления безопасности (И-6)
+
+```bash
+sudo apt-get install -y unattended-upgrades
+printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' \
+  | sudo tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null
+apt-cache policy | grep -oE 'o=[^,]+' | sort -u     # имена источников: Ubuntu, Docker, cloudflared…
+```
+
+Сверх обновлений Ubuntu — источники Docker и Cloudflare (шаг 2.3) со значениями `o=` из вывода
+выше и ночная перезагрузка, если обновилось ядро:
+
+```bash
+sudo tee /etc/apt/apt.conf.d/52-necturn >/dev/null <<'EOF'
+Unattended-Upgrade::Origins-Pattern { "origin=<o= Docker>"; "origin=<o= cloudflared>"; };
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+EOF
+```
+
+Прогон обновлений — в 04:00, после ночного бэкапа (03:15) и до утра гостей:
+
+```bash
+sudo mkdir -p /etc/systemd/system/apt-daily-upgrade.timer.d
+printf '%s\n' '[Timer]' 'OnCalendar=' 'OnCalendar=*-*-* 04:00' 'RandomizedDelaySec=0' \
+  | sudo tee /etc/systemd/system/apt-daily-upgrade.timer.d/necturn.conf >/dev/null
+sudo systemctl daemon-reload
+sudo unattended-upgrade --dry-run --debug 2>&1 | grep -iE 'allowed origins|docker|cloudflare' | head
+```
+
+Обновление Docker перезапускает контейнеры — полминуты простоя ночью, встают они сами
+(`restart: unless-stopped`). Образы стека этим путём не обновляются: исправление в зависимостях
+образа или в образах compose-файла едет в отель выпуском починки не позже 14 дней от даты
+исправления у производителя ([pilot-copy.md](pilot-copy.md), «Выпуск в отель»). Раз в неделю —
+открытые уведомления Dependabot:
+`gh api 'repos/dikatapulta/HospitalityAIPlatform/dependabot/alerts?state=open' --jq '.[] | [.security_advisory.severity, .dependency.package.name, .security_advisory.published_at] | @tsv'`.
+
+### 2.5. Стек на проверочном туннеле
+
+До переезда сервер работает со своей пустой базой и временным адресом: так меры проверяются
+живыми (часть 3), а деплой без туннеля не проходит ([deploy.md](deploy.md), часть D).
+
+На Mac — своя пара age сервера отеля (публичная половина печатается строкой `Public key: age1…`;
+приватный файл — сразу в менеджер паролей), временный туннель и `.env` копии:
+
+```bash
+age-keygen -o ~/.config/age/hotel-server.key
+cloudflared tunnel create hospitality-hotel-test      # печатает id, кладёт ~/.cloudflared/<id>.json
+cloudflared tunnel route dns hospitality-hotel-test <проверочный-хост>.necturn.com
+scp deploy@<IP-копии>:/home/deploy/hospitality-pilot/.env /tmp/pilot.env
+scp /tmp/pilot.env <ssh-хост>.necturn.com:/home/deploy/hospitality-pilot/.env && rm /tmp/pilot.env
+```
+
+На сервере, под `deploy`, в `/home/deploy/hospitality-pilot`:
+
+1. `chmod 600 .env`, и в нём: `PUBLIC_BASE_URL=https://<проверочный-хост>.necturn.com`,
+   `BACKUP_AGE_RECIPIENT=<age1… новой пары>`, `SENTRY_ENVIRONMENT=hotel-test` (алерты этого
+   сервера не спутать с копией); строки `ALERT_HEARTBEAT_URL` и
+   `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` удалить — они вернутся с `.env` копии в день переезда.
+   Строку `CLOUDFLARED_CREDS_FILE` не трогать: по её пути — JSON временного туннеля с Mac, права
+   644 ([deploy.md](deploy.md), A4b).
+2. `cloudflared/config.yml` — как у staging
+   ([ops/deploy/cloudflared/config.yml](../../ops/deploy/cloudflared/config.yml)), с id временного
+   туннеля в `tunnel:` и `<проверочный-хост>.necturn.com` в `hostname:`.
+3. Файлы и образ — того коммита, что стоит у копии (он в строке `APP_IMAGE` её `.env`):
+   ```bash
+   SHA="$(grep '^APP_IMAGE=' .env | sed 's/.*://')"
+   src="https://raw.githubusercontent.com/dikatapulta/HospitalityAIPlatform/$SHA"
+   curl -fsS "$src/ops/deploy/deploy.sh" -o deploy.sh && curl -fsS "$src/ops/backup/backup.sh" -o backup.sh &&
+     curl -fsS "$src/ops/deploy/docker-compose.staging.yml" -o docker-compose.staging.yml &&
+     chmod +x deploy.sh backup.sh && ./deploy.sh "ghcr.io/dikatapulta/hospitality-app:$SHA"
+   ```
+   Снаружи: `curl -s -o /dev/null -w '%{http_code}\n' https://<проверочный-хост>.necturn.com/health/ready` → `200`.
+4. Бэкап (И-5) — строка cron копии ([pilot-copy.md](pilot-copy.md), «Ночной бэкап») со сроком 12:
+   `find -mtime +14` округляет вниз, и при умолчании дамп живёт 15 суток при обещанных 14 (#394).
+   ```bash
+   (crontab -l 2>/dev/null; echo '15 3 * * * BACKUP_RETENTION_DAYS=12 COMPOSE_FILE=/home/deploy/hospitality-pilot/docker-compose.staging.yml ENV_FILE=/home/deploy/hospitality-pilot/.env BACKUP_DIR=/home/deploy/hospitality-pilot/backups /home/deploy/hospitality-pilot/backup.sh >> /home/deploy/hospitality-pilot/backups/backup.log 2>&1') | crontab -
+   ```
+   Наутро в конце `backups/backup.log` — строка `OK: бэкап создан…`. Час cron — по поясу
+   сервера (`timedatectl`).
+
+## 3. Приёмка мер Исполнителя (акт, п. 4.9.4)
+
+Проверяет IT-специалист отеля на сервере, под своей учётной записью, и подписывает акт по форме
+приложения 3; основатель рядом. Замечание называет меру, устраняется в 10 рабочих дней. Повторно —
+после переноса на другой сервер и по запросу отеля, не чаще раза в квартал. Сначала:
+
+```bash
+cd /home/deploy/hospitality-pilot
+dc() { sudo docker compose -f docker-compose.staging.yml --env-file .env "$@"; }
+sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
+```
+
+| Мера | Команда | Ожидается |
+|---|---|---|
+| И-1 изоляция данных отеля (RLS) | `printf '%s\n' "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND NOT (c.relrowsecurity AND c.relforcerowsecurity);" "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'hospitality_app';" \| sql` | `0` — у каждой таблицы с `tenant_id` политика включена и обязательна; `f` — роль приложения политики не обходит |
+| И-2 TLS, нет входящих портов | `sudo ss -tlnH \| awk '{print $4}' \| grep -vE '^(127\.\|\[::1\])'`; `sudo docker ps --format '{{.Names}} {{.Ports}}' \| grep -E '0\.0\.0\.0\|\[::\]\|:::'`; с любого компьютера — `curl -sI https://app.necturn.com/health/ready \| head -1` | только `0.0.0.0:22` и `[::]:22` (SSH для сети отеля); второе — пусто; `HTTP/2 200` по https. В роутере отеля проброса портов на сервер нет |
+| И-3 хеш паролей, лимит попыток | `echo "SELECT count(*) FROM user_identities WHERE kind = 'password' AND secret_hash NOT LIKE '\$argon2id\$%';" \| sql`; `dc exec -T app python -c "from hospitality.shared.config import get_settings as g; s = g(); print(s.staff_login_rate_limit_attempts, s.guest_code_verify_rate_limit_attempts)"` | `0` — открытых паролей нет; два числа больше нуля (по умолчанию `10 10`), сверх них — «Слишком много неудачных попыток входа…» (ERR-AUTH-006, [errors.md](errors.md)) |
+| И-4 тексты не в журналах, записки зашифрованы | `echo "SELECT table_name \|\| '.' \|\| column_name FROM information_schema.columns WHERE table_name IN ('memos', 'memo_signature_samples') AND data_type = 'bytea' ORDER BY 1;" \| sql`; `sudo grep -c '^FILE_ENCRYPTION_KEY=.' .env`; `dc logs --since 24h app worker \| tail -20` | колонки текста и подписи — только `…_ciphertext`; `1` — ключ шифрования задан; в журналах — события, id и коды, без текстов сообщений |
+| И-5 бэкапы | `sudo crontab -u deploy -l \| grep -c 'BACKUP_RETENTION_DAYS=12 .*backup.sh'`; `ls -l --time-style=+%F backups/ \| tail -4`; `sudo find backups -maxdepth 1 \( -name '*.dump' -o -name '*.files.tar' \) \| wc -l`; `sudo grep -rIlE 'AGE-SECRET-KEY-1[0-9A-Z]{50,}' /home /root /etc /opt 2>/dev/null` | `1`; файлы `*.age` за каждую ночь и `pre-migrate-*` перед обновлением, не старше 13 суток; `0` — открытых копий нет; пусто — ключа расшифровки на сервере нет |
+| И-6 исправления безопасности | `apt-config dump \| grep -E 'Periodic::Unattended-Upgrade\|Automatic-Reboot '`; `sudo tail -5 /var/log/unattended-upgrades/unattended-upgrades.log`; `systemctl list-timers apt-daily-upgrade.timer` | `"1"` и `"true"`; прогоны за последние дни; следующий прогон — в 04:00 |
+| И-7 вход только по ключу | с компьютера IT-специалиста: `ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive <учётка-отеля>@<IP>`; на сервере: `sudo sshd -T \| grep -E '^(passwordauthentication\|kbdinteractiveauthentication\|permitrootlogin) '` | `Permission denied (publickey)`; все три — `no` |
+| И-8 журнал входа и команд | `sudo auditctl -s \| grep enabled`; `sudo ausearch -m USER_LOGIN,USER_START -i -ts today \| tail -4`; `sudo ausearch -k admin-cmd -i -ts recent --format text \| tail -5` | `enabled 2`; свой вход (`acct=<учётка-отеля>`, `res=success`); только что выполненные команды, с учётной записью входа |
+| И-9 сигнал об остановке | `dc ps alerter`; `sudo grep -cE '^(TELEGRAM_ALERT_CHAT_ID\|ALERT_HEARTBEAT_URL)=.' .env` | `Up`; `2` — после переезда (до него — `1`); основатель показывает проверки UptimeRobot `app (гости)` и healthchecks.io `alerter pilot` ([alerts.md](alerts.md)) |
+| И-10 секреты только на сервере | `sudo stat -c '%a %U %n' .env "$(sudo grep '^CLOUDFLARED_CREDS_FILE=' .env \| cut -d= -f2-)"`; `dc exec -T app sh -c 'grep -rIlE "sk-(ant\|proj)-[A-Za-z0-9_-]{40,}\|AGE-SECRET-KEY-1[0-9A-Z]{50,}" /app/src \| head -1'` | `600 deploy …/.env`, `644 deploy …json`; пусто — в коде Программы ключей нет |
+| И-11 доступ Исполнителя | `getent group sudo docker`; `awk -F: '$3 >= 1000 && $7 !~ /(nologin\|false)$/ {print $1}' /etc/passwd` | в `sudo` — `deploy` и `<учётка-отеля>`, в `docker` — `deploy`; людей-учётных записей только две. Открытие записок Исполнителем видно в журнале И-8 |
+
+## 4. День переезда
+
+### 4.1. Заранее
+
+- **Уведомление отелю** (п. 4.3.2) — в переписке по п. 7.1: дата и час размещения базы на сервере
+  отеля; что на это время (до получаса) гостевой чат не отвечает; что сведения, внесённые при
+  проверке, переносятся и в 5 рабочих дней удаляются с прежнего сервера вместе с резервными
+  копиями, о чём придёт письмо.
+- Акт приёмки (часть 3) подписан.
+- У сервера отеля и копии один образ: `grep '^APP_IMAGE=' .env` в обоих каталогах. Копию с тех
+  пор обновляли — `./deploy.sh` её образом на сервере отеля.
+- **Тексты без «Hetzner, Германия»** — PR готов черновиком: политика §6, согласие гостя, шаблон
+  договора и уведомление работникам (преамбула [privacy-policy.md](../legal/privacy-policy.md)).
+- Тихий час: днём между выездом и заездом.
+
+### 4.2. Перенос
+
+Креды туннеля `hospitality-pilot` работают на одном сервере за раз: два `cloudflared` с ними —
+реплики одного туннеля, и гости попадали бы то в старую базу, то в новую. Поэтому сервер отеля
+получает их последним, когда копия уже не принимает запросы. Команды на сервере отеля — под
+`deploy` в `/home/deploy/hospitality-pilot`; `dc` — как в части 3, но без `sudo`.
+
+1. **Сервер отеля — чистая база.** `dc down`, затем
+   `docker volume rm hospitality-pilot_db_data hospitality-pilot_files_data`,
+   `dc up -d --wait db` и роль приложения — шаг 3 случая А [restore.md](restore.md) (в дамп она
+   не входит). Удаляются только проверочные данные этого сервера.
+2. **Копия — стоп приёма.** На staging-сервере, в каталоге копии:
+   `docker compose -f docker-compose.staging.yml --env-file .env stop cloudflared app worker`.
+   С этого шага до п. 5 гостевой адрес не отвечает.
+3. **Копия — свежий бэкап**: строка cron из «[Ночного бэкапа](pilot-copy.md#ночной-бэкап)» копии
+   без расписания, руками. Ночной не годится: записанного после 03:15 в нём нет.
+4. **Перенос** — с Mac, ключом копии (общим со staging): оба файла с меткой из п. 3 — `scp` в
+   `backups/` репозитория, затем шаг 4 случая А [restore.md](restore.md) — дамп и том файлов,
+   с хостом `<ssh-хост>.necturn.com` вместо `-i … deploy@<IP>` у `ssh` и каталогом
+   `/home/deploy/hospitality-pilot`.
+5. **`.env` и туннель копии — на сервер отеля.** `.env` копии — заново, как в шаге 2.5, и в нём
+   меняется одна строка — `BACKUP_AGE_RECIPIENT` новой пары. С копии — `cloudflared/config.yml`
+   и JSON по пути её `CLOUDFLARED_CREDS_FILE` (тем же путём, права 644). Затем
+   `./deploy.sh "$(grep '^APP_IMAGE=' .env | cut -d= -f2-)"`: снимок новым ключом, миграции —
+   пустой проход, подъём, проверка туннеля.
+6. **Проверка.** `curl -s -o /dev/null -w '%{http_code}\n' https://app.necturn.com/health/ready`
+   → `200`; вход в `app.necturn.com/staff` и последнее заселение, сделанное до п. 2;
+   `dc exec alerter env | grep SENTRY_ENVIRONMENT` → `pilot`.
+7. **Копии вне сервера** (п. 4.3.4) — агент на Mac смотрит на сервер отеля. Сначала на сервере
+   отеля — бэкап руками строкой его cron (шаг 2.5, п. 4): иначе свежайший ночной дамп там — ещё
+   проверочной базы. Алерт ERR-OPS-023 с п. 5 до конца этого пункта ожидаем: строка его порога
+   пришла с `.env` копии, а метки забора на новом сервере ещё нет. Ключ агента без
+   пароля: `ssh-keygen -t ed25519 -N '' -f ~/.ssh/hotel-backup -C necturn-backup-agent`, его
+   `.pub` — строкой в `/home/deploy/.ssh/authorized_keys`. В `~/.ssh/config`:
+   ```
+   Host hotel-backup
+     HostName <ssh-хост>.necturn.com
+     User deploy
+     IdentityFile ~/.ssh/hotel-backup
+     ProxyCommand /opt/homebrew/bin/cloudflared access ssh --hostname %h --service-token-id <id> --service-token-secret <секрет>
+   ```
+   Затем `STAGING_HOST=hotel-backup STAGING_SSH_KEY=~/.ssh/hotel-backup BACKUP_AGE_KEY=~/.config/age/hotel-server.key make backup-fetch-pilot`
+   — агент запоминает эти три значения ([pilot-copy.md](pilot-copy.md), «Копия вне сервера»).
+   Дальше `make backup-fetch-pilot` — только с ними: без них агент снова смотрел бы на staging.
+   Машина с `~/necturn-pilot-backups` из РК не вывозится (ADR-006, редакция 04.12, п. 7).
+8. **Тексты.** Merge PR текстов, метка починки и обновление копии уже на сервере отеля —
+   [pilot-copy.md](pilot-copy.md), «Выпуск в отель» и «Обновить копию», с
+   `ssh <ssh-хост>.necturn.com` вместо `ssh deploy@<IP>`. Тем же днём — PR: «Что это и где
+   живёт» и «Известные отличия» в pilot-copy.md, раздел 2а [secrets.md](secrets.md).
+
+**Откат до шага 4.3** — на сервере отеля `dc stop cloudflared` и вернуть JSON и
+`cloudflared/config.yml` проверочного туннеля на место кредов `hospitality-pilot`: одного `stop` мало,
+первый же `up -d` или `./deploy.sh` поднял бы вторую реплику. Затем на копии —
+`docker compose -f docker-compose.staging.yml --env-file .env up -d`. Записанное на сервере отеля
+после п. 5 при этом не вернётся.
+
+### 4.3. Удаление с прежнего сервера — не позже 5 рабочих дней (п. 4.3.2)
+
+1. На staging-сервере, в каталоге копии: `docker compose -f docker-compose.staging.yml
+   --env-file .env down -v`; убрать строку cron копии (`crontab -e`); удалить каталог
+   `/home/deploy/hospitality-pilot` вместе с `backups/` и `logs/`. Staging не трогать.
+2. В панели Hetzner — снимки и бэкапы сервера, если включены: удалить сделанные до п. 1.
+3. На Mac — файлы прежнего ключа: перенесённые в `backups/` репозитория (шаг 4.2, п. 4) и
+   скачанные агентом в `~/necturn-pilot-backups` до переезда (`ls -l --time-style=+%F`).
+   Временный туннель: `cloudflared tunnel delete hospitality-hotel-test` и его DNS-запись в
+   панели Cloudflare.
+4. Письмо отелю в переписке по п. 7.1: сведения проверки перенесены (дата) и удалены с прежнего
+   сервера вместе с резервными копиями (дата).
+
+### 4.4. Конверт — не позже 10 рабочих дней с даты размещения (п. 4.3.5)
+
+Передать отелю под расписку (дата, подписи) запечатанным. Внутри:
+
+- копия приватного ключа age сервера отеля: строка `AGE-SECRET-KEY-…` распечаткой и тот же файл
+  на флешке;
+- порядок доступа: на сервер — учётной записью отеля (у IT-специалиста уже есть, паролей
+  Исполнителя в конверте нет); копии — `/home/deploy/hospitality-pilot/backups/`, новая каждую
+  ночь; расшифровка — `age -d -i <файл ключа> -o база.dump hospitality-<метка>.dump.age`,
+  восстановление — [restore.md](restore.md), случаи А и Б (репозиторий публичный);
+- что в конверт не входит: домен `necturn.com`, туннели и учётные записи у получателей
+  оформлены на Исполнителя (п. 8.4); адрес `app.necturn.com` работает, пока домен оплачен, —
+  дата продления строкой.
+
+Сменился ключ age или порядок доступа — новый конверт, прежний возвращается.

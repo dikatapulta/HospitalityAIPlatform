@@ -7,8 +7,9 @@
 # Воркер, остановленный кодом 5 (повторный approve аккаунтом ревьюера не прошёл), не
 # поднимается — нужны руки основателя. Очередь не пуста, а воркера нет дольше
 # POOL_NO_WORKER_ALERT_MIN минут — строка «!!» в make pool и одна запись в журнале
-# основателя (она будит `wait ask` диспетчера). Подключается из ops/pool.sh после
-# ops/pool-spawn.sh и ops/pool-merge.sh. Тесты — tests/test_pool_supervise.py.
+# основателя (она будит `wait ask` диспетчера). Здесь же keep_fresh — пул против ночной
+# чистки /tmp macOS (#1313). Подключается из ops/pool.sh после ops/pool-spawn.sh
+# и ops/pool-merge.sh. Тесты — tests/test_pool_supervise.py и tests/test_pool_fresh.py.
 
 # shellcheck disable=SC2034 # читают ops/pool-spawn.sh и ops/pool-merge.sh
 SUPERVISE="${POOL_SUPERVISE:-0}" # 1 — процесс запущен `start` и поднимает соседа
@@ -18,6 +19,21 @@ WORKER_BEAT="$POOL_DIR/merge-worker.beat" # воркер жив — касает
 ALERTED="$POOL_DIR/.no-worker-alert"      # запись о простое уже в журнале
 
 bg_alive() { if [ "$1" = merge-worker ]; then worker_alive; else spawner_alive; fi; }
+
+# macOS чистит /tmp каждый день в 00:00 (com.apple.tmp_cleaner, /usr/libexec/tmp_cleaner):
+# удаляет файл, у которого время доступа, изменения и смены статуса — все старше трёх суток.
+# Чтение время доступа на APFS не обновляет (только если оно раньше mtime), поэтому файл,
+# записанный один раз, живёт от силы четверо суток, сколько бы его ни читали. А так пишутся
+# замки (owner, since, pid), предел окон, пауза, метки сторожа, вопросы окон: 06.12 из замков
+# воркера и сторожа, взятых 01.12, пропал owner, оба вышли, пул стоял до утра (#1313). Пул
+# сам обновляет время доступа своих файлов, не тронутых больше часа, — из каждого вызова
+# ops/pool.sh и из циклов воркера и сторожа. mtime не меняется: по нему пул считает возраст
+# замков, очереди слияния и меток сторожа. Логи — не состояние, их по-прежнему чистит система.
+# -c: файл, удалённый между find и touch (пауза после resume, ответ на вопрос), не воскресает пустым.
+keep_fresh() {
+    [ -d "$POOL_DIR" ] || return 0
+    find "$POOL_DIR" -type f ! -name '*.log' -amin +60 -exec touch -a -c {} + 2>/dev/null || true
+}
 
 bg_start() { # имя — отцепленным процессом от имени окна-диспетчера, лог <имя>.log
     rm -f "$POOL_DIR/$1.exit"
@@ -107,6 +123,8 @@ merge_status() {
         echo "    воркер слияния: работает — после approve ops/pool.sh enqueue <PR>"
     elif [ "$(cat "$POOL_DIR/merge-worker.exit" 2>/dev/null)" = 5 ]; then
         echo "    воркер слияния: остановлен кодом 5 — повторный approve аккаунтом ревьюера не прошёл; нужен основатель, затем ops/pool.sh start"
+    elif [ -d "$POOL_DIR/merge-worker" ]; then # замок брошен — start снимет его сам
+        echo "    воркер слияния: нет — остановлен, его замок брошен (окно-диспетчер: ops/pool.sh start); после approve окно мержит само: ops/pool.sh merge-one <PR>"
     else
         echo "    воркер слияния: нет — после approve окно мержит само: ops/pool.sh merge-one <PR>"
     fi

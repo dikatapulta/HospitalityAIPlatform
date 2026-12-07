@@ -93,7 +93,7 @@ cmd_idle() {
 }
 
 spawn_status() {
-    local pause="нет" id k
+    local pause="нет" id k why="окна открываются руками"
     if [ -f "$PAUSE_FLAG" ]; then pause="да"; fi
     if spawner_alive; then
         echo "    сторож: работает, окон $(ids_in_state running | wc -l | tr -d ' '), предел $(cap), пауза ${pause}"
@@ -103,7 +103,8 @@ spawn_status() {
         *) echo "    сторож: память не normal — новые окна только до ${MIN_WINDOWS}" ;;
         esac
     else
-        echo "    сторож: нет — окна открываются руками (окно-диспетчер: ops/pool.sh start), предел $(cap), пауза ${pause}"
+        if [ -d "$POOL_DIR/spawner" ]; then why="остановлен, его замок брошен; ${why}"; fi # start снимет сам
+        echo "    сторож: нет — ${why} (окно-диспетчер: ops/pool.sh start), предел $(cap), пауза ${pause}"
     fi
     if held; then echo "    сторож: стоит до $(clock "$(held_till)" '%d.%m %H:%M') (лимит подписки или обрывы; снять — ops/pool.sh resume)"; fi
     for k in opus fable; do
