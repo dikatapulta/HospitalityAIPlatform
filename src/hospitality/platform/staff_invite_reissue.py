@@ -42,6 +42,7 @@ from hospitality.platform.staff_invites import (
     hash_invite_token,
     invalid_invite,
     is_login_taken,
+    pending_view,
 )
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
@@ -74,17 +75,7 @@ async def list_expired_invites(tenant_id: uuid.UUID) -> list[PendingInviteView]:
             .where(StaffInvite.tenant_id == tenant_id, _recently_expired(utc_now()))
             .order_by(StaffInvite.expires_at.desc())
         )
-        return [
-            PendingInviteView(
-                invite_id=invite.id,
-                invited_name=invite.invited_name,
-                login=invite.login or "",
-                role_key=invite.role_key,
-                service_keys=list(invite.service_keys),
-                expires_at=invite.expires_at,
-            )
-            for invite in invites
-        ]
+        return [pending_view(invite) for invite in invites]
 
 
 async def invite_role(invite_id: uuid.UUID, tenant_id: uuid.UUID) -> StaffRole | None:

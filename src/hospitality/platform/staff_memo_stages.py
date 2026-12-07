@@ -9,11 +9,10 @@
 from __future__ import annotations
 
 import uuid
-from typing import Final
 
 from sqlalchemy import select
 
-from hospitality.platform.models import MembershipStatus, TenantMembership, User
+from hospitality.platform.models import MAX_MEMO_STAGE, MembershipStatus, TenantMembership, User
 from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND
 from hospitality.platform.staff_team import ERR_AUTH_SUPERADMIN_TARGET
 from hospitality.shared.db import platform_session_scope
@@ -21,8 +20,6 @@ from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
-
-MAX_MEMO_STAGE: Final = 9
 
 
 async def set_member_memo_stage(

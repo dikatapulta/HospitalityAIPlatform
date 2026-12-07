@@ -17,6 +17,8 @@
   font-size: var(--fs-sm); color: var(--text-2);
 }
 .team-note { font-size: var(--fs-sm); color: var(--muted); }
+/* Должность — строкой под именем (#1328): в «Сотрудниках» и у приглашений. */
+.team-title { flex-basis: 100%; font-size: var(--fs-sm); color: var(--text-2); }
 .team-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .team-services { font-size: var(--fs-sm); color: var(--text-2); }
 .team-status { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--muted); }
