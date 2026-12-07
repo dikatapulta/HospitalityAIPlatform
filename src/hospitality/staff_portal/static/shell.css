@@ -5,6 +5,8 @@
  * выход); справа страница. Телефон (≤ 960 px): шапка с отелем, нижняя панель
  * на 4 раздела + «Ещё», круглая «+» — новая заявка; «Ещё» — лист снизу с
  * остальными разделами, темой и выходом. Поведение — shell.js.
+ * Вид — «небо и стекло» (#1322): меню — стеклянная панель с отступом от края,
+ * нижняя панель телефона — плавающая стеклянная полоса, «+» — голубой градиент.
  * Цвета и шкала — только токены theme.css: тема меняется там одним местом. */
 
 .app { min-height: 100dvh; display: flex; align-items: flex-start; }
@@ -14,102 +16,118 @@
 .app .icon { flex: none; }
 html.is-locked { overflow: hidden; }
 
-/* ===== Боковое меню ===== */
+/* ===== Боковое меню: стеклянная панель с отступом 16 px от краёв экрана ===== */
 .app-side {
   flex: 0 0 264px; width: 264px;
-  position: sticky; top: 0; height: 100dvh; overflow-y: auto;
-  display: flex; flex-direction: column; gap: 20px;
-  padding: 20px 14px 0 max(16px, env(safe-area-inset-left));
-  background: var(--side);
-  border-right: 1px solid var(--line);
+  position: sticky; top: 16px; height: calc(100dvh - 32px);
+  margin: 16px 0 16px max(16px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge); border-radius: 24px;
+  box-shadow: var(--shadow);
 }
 .app-hotel {
   display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px;
-  border-radius: 12px; color: var(--text); text-decoration: none;
+  border-radius: 14px; color: var(--text); text-decoration: none;
 }
-a.app-hotel:hover { background: var(--card); }
+a.app-hotel:hover { background: var(--row-hover); }
 .app-hotel > .icon, .app-top-brand > .icon, .app-profile > .icon { color: var(--faint); }
+/* Знак отеля — единственное золото кабинета. */
 .app-brand-mark {
-  width: 40px; height: 40px; flex: none; border-radius: 10px;
+  width: 40px; height: 40px; flex: none; border-radius: 12px;
   display: grid; place-items: center;
-  background: var(--brand); color: var(--on-brand); font-weight: 700; font-size: 17px;
+  background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: var(--on-brand);
+  font-family: var(--font-display); font-weight: 800; font-size: 17px;
 }
-.app-brand-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-brand-name {
+  font-family: var(--font-display); font-size: 16px; font-weight: 800; letter-spacing: -0.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .app-brand-sub { font-size: var(--fs-xs); color: var(--muted); }
 
-.app-navs { display: flex; flex-direction: column; gap: 16px; }
+/* Список разделов листается внутри панели, профиль под ним всегда на виду:
+ * тема и «Выйти» не уезжают за край экрана ноутбука (#757). */
+.app-navs {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  display: flex; flex-direction: column; gap: 14px;
+}
 .app-nav { display: flex; flex-direction: column; gap: 2px; }
 .app-nav-label {
-  margin-bottom: 6px; padding: 0 12px;
-  font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--faint);
+  margin-bottom: 4px; padding: 0 12px;
+  font-size: var(--fs-sm); font-weight: 500; color: var(--faint);
 }
 .app-nav-item {
   min-height: 44px; display: flex; align-items: center; gap: 12px;
-  padding: 0 12px; border-radius: 10px;
-  color: var(--text-2); font-size: 14px; font-weight: 500; text-decoration: none;
+  padding: 0 12px; border-radius: 13px;
+  color: var(--text); font-size: 14px; font-weight: 500; text-decoration: none;
 }
+.app-nav-item .icon { color: var(--muted); }
 /* Меню менеджера — 14 пунктов и больше: под мышью пункт ниже, чтобы меню входило
  * в экран ноутбука. Под пальцем (планшет с боковым меню, лист «Ещё») — 44 px канона. */
 @media (pointer: fine) { .app-side .app-nav-item { min-height: 40px; } }
-.app-nav-item:hover:not([aria-current]) { background: var(--card); color: var(--text); }
-.app-nav-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
-/* Открытые заявки у «Очереди заявок»: янтарём — работа ждёт. */
+.app-nav-item:hover:not([aria-current]) { background: var(--accent-soft); }
+/* Текущий раздел — голубым градиентом кнопки, тёмной надписью. */
+.app-nav-item[aria-current="page"] {
+  background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: var(--on-accent); font-weight: 600;
+}
+.app-nav-item[aria-current="page"] .icon { color: inherit; }
+/* Счётчик у раздела (открытые заявки, записки на подпись) — голубым: жёлтый
+ * и красный в кабинете — только просрочка, расхождение и отказ (#1322). */
 .app-count {
   min-width: 24px; height: 22px; padding: 0 7px; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums;
-  background: var(--warn-soft); color: var(--warn);
+  font-size: var(--fs-xs); font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--accent-soft); color: var(--accent-text);
 }
+.app-nav-item[aria-current="page"] .app-count { background: var(--card); color: var(--accent-text); }
 .app-tag-demo {
-  padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 999px;
+  padding: 2px 8px; border: 1px dashed var(--line-strong); border-radius: 999px;
   font-size: var(--fs-xs); font-weight: 500; color: var(--muted);
 }
 
-/* Профиль внизу меню и его всплывающее меню (тема, выход). Профиль прилипает
- * к низу: меню выше экрана ноутбука прокручивается под ним, а тема и «Выйти»
- * всегда на виду (#757). Нижний отступ меню — здесь, а не у .app-side: липкий
- * блок встаёт по краю содержимого, и в отступе меню под ним просвечивал бы список. */
+/* Профиль внизу меню и его всплывающее меню (тема, выход). */
 .app-profile-wrap {
-  position: sticky; bottom: 0; z-index: 1; margin-top: auto;
-  padding: 12px 0 max(16px, env(safe-area-inset-bottom));
-  background: var(--side);
+  position: relative; flex: none;
+  padding: 10px 0 env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
 }
 .app-profile {
   width: 100%; min-height: 60px; display: flex; align-items: center; gap: 12px;
-  padding: 10px 12px; border-radius: 14px;
-  background: var(--card); border: 1px solid var(--line);
+  padding: 10px 10px; border-radius: 14px;
+  background: transparent; border: 1px solid transparent;
   color: var(--text); text-align: left; cursor: pointer;
 }
-.app-profile:hover, .app-profile[aria-expanded="true"] { border-color: var(--line-strong); }
+.app-profile:hover, .app-profile[aria-expanded="true"] { background: var(--row-hover); border-color: var(--panel-edge); }
 .app-avatar {
   width: 36px; height: 36px; flex: none; border-radius: 50%;
   display: grid; place-items: center;
-  background: var(--avatar-bg); color: var(--accent-text); font-weight: 600; font-size: 14px;
+  background: var(--avatar-bg); color: var(--accent-text);
+  font-family: var(--font-display); font-weight: 700; font-size: 14px;
 }
 .app-user-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-user-role { font-size: var(--fs-xs); color: var(--muted); }
 .app-menu {
   position: absolute; left: 0; right: 0; bottom: calc(100% - 4px); z-index: 20;
   display: flex; flex-direction: column; gap: 4px; padding: 8px;
-  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 18px;
   box-shadow: var(--shadow-pop);
 }
 .app-menu-label { padding: 6px 8px 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .app-theme {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
-  padding: 4px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
+  padding: 3px; border-radius: 14px; background: var(--surface-2);
 }
 .app-theme button {
   min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  border: 0; border-radius: 8px; background: transparent; cursor: pointer;
-  color: var(--muted); font-size: var(--fs-xs); font-weight: 500;
+  border: 0; border-radius: 11px; background: transparent; cursor: pointer;
+  color: var(--muted); font-size: var(--fs-xs); font-weight: 600;
 }
 .app-theme button:hover { color: var(--text); }
-.app-theme button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.app-theme button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: var(--shadow-sm); }
 .app-menu-item {
   width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px;
-  padding: 0 10px; border: 0; border-radius: 10px; background: transparent; cursor: pointer;
+  padding: 0 10px; border: 0; border-radius: 12px; background: transparent; cursor: pointer;
   color: var(--text-2); font-size: 14px; font-weight: 500; text-align: left; text-decoration: none;
 }
 .app-menu-item:hover { background: var(--surface-2); color: var(--text); }
@@ -117,9 +135,9 @@ a.app-hotel:hover { background: var(--card); }
 .app-icon-btn {
   width: 44px; height: 44px; flex: none; border-radius: 12px;
   display: grid; place-items: center;
-  border: 1px solid var(--line); background: var(--card); color: var(--text-2); cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text-2); cursor: pointer;
 }
-.app-icon-btn:hover { border-color: var(--line-strong); color: var(--text); }
+.app-icon-btn:hover { background: var(--row-hover); color: var(--text); }
 
 /* ===== Шапка: на компьютере пока пуста (поиск — PR 3 серии #635), видна
  * только на телефоне — отель и колокольчик пуша. ===== */
@@ -167,42 +185,52 @@ a.app-hotel:hover { background: var(--card); }
 @media (max-width: 960px) {
   .app { display: block; }
   .app-side { display: none; }
+  /* Шапка телефона — стеклянная полоса с отступом от краёв, как меню компьютера. */
   .app-top {
     display: flex; align-items: center; gap: 12px;
-    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0
-      max(16px, env(safe-area-inset-left));
+    margin: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0
+      max(12px, env(safe-area-inset-left));
+    padding: 6px 8px 6px 10px;
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 20px;
+    box-shadow: var(--shadow);
   }
-  /* Низ страницы — выше «+» (верх кнопки — 140 px от края экрана) с запасом 16 px:
+  .app-top-brand .app-brand-name { font-size: 16px; }
+  /* Низ страницы — выше «+» (верх кнопки — 144 px от края экрана) с запасом 16 px:
    * долистав до конца, последняя карточка не уходит под кнопку (#841). */
-  .has-shell .page { padding: 16px var(--gutter) calc(156px + env(safe-area-inset-bottom)); }
+  .has-shell .page { padding: 16px var(--gutter) calc(160px + env(safe-area-inset-bottom)); }
 
+  /* Нижняя панель плывёт над страницей — стекло с размытием: под ней едут карточки. */
   .app-bnav {
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    padding: 6px max(16px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
-    background: var(--side); border-top: 1px solid var(--line);
+    position: fixed; z-index: 30;
+    left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 6px; border-radius: 22px;
+    background: var(--panel); border: 1px solid var(--panel-edge); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: var(--panel-blur);
+    backdrop-filter: var(--panel-blur);
   }
   .app-bnav a, .app-bnav button {
     position: relative; min-height: 52px; padding: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    border: 0; background: none; cursor: pointer;
-    color: var(--muted); font-size: var(--fs-xs); font-weight: 500; text-decoration: none;
+    border: 0; border-radius: 16px; background: none; cursor: pointer;
+    color: var(--muted); font-size: var(--fs-xs); font-weight: 600; text-decoration: none;
   }
-  .app-bnav [aria-current="page"] { color: var(--accent-text); font-weight: 600; }
+  .app-bnav [aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); }
   .app-bnav .app-count {
     position: absolute; top: 2px; left: calc(50% + 4px);
     min-width: 18px; height: 18px; padding: 0 5px; font-size: var(--fs-xs);
-    background: var(--warn-strong); color: var(--warn-on);
+    background: var(--accent); color: var(--on-accent);
   }
   .app-fab {
     display: grid; place-items: center;
     position: fixed; z-index: 31;
-    right: calc(16px + env(safe-area-inset-right)); bottom: calc(84px + env(safe-area-inset-bottom));
+    right: calc(16px + env(safe-area-inset-right)); bottom: calc(88px + env(safe-area-inset-bottom));
     width: 56px; height: 56px; border-radius: 18px;
-    background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow-pop);
+    background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: var(--on-accent);
+    box-shadow: var(--shadow-pop);
   }
-  .app-fab:active { background: var(--accent-press); }
+  .app-fab:active { background: linear-gradient(180deg, var(--accent), var(--accent-press)); }
   /* «+» не ложится на кнопки и поля у правого края (#757): заселение, отметка
    * выезда, каталог, этажи, приглашение сотрудника. Где главная кнопка стоит
    * в шапке страницы (очередь — та же «Новая заявка»), «+» тоже не нужна.
@@ -219,7 +247,7 @@ a.app-hotel:hover { background: var(--card); }
 .app-sheet-panel {
   position: relative; width: 100%; max-height: 92%;
   display: flex; flex-direction: column;
-  background: var(--card); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0;
+  background: var(--card); border-top: 1px solid var(--line); border-radius: 24px 24px 0 0;
   box-shadow: var(--shadow-pop);
   padding-bottom: env(safe-area-inset-bottom);
   animation: app-sheet-up 0.2s ease-out;
@@ -250,7 +278,7 @@ a.app-hotel:hover { background: var(--card); }
 }
 .app-dialog {
   width: min(560px, 100%); max-height: 100%;
-  border: 1px solid var(--line); border-radius: 20px;
+  border: 1px solid var(--line); border-radius: 24px;
   animation: app-pop 0.16s ease-out;
 }
 .app-drawer {
@@ -264,7 +292,7 @@ a.app-hotel:hover { background: var(--card); }
   display: flex; align-items: flex-start; gap: 14px;
   padding: 20px 16px 16px 24px; border-bottom: 1px solid var(--line);
 }
-.app-window-title { font-size: var(--fs-lg); line-height: 1.3; font-weight: 600; }
+.app-window-title { font-family: var(--font-display); font-size: var(--fs-lg); line-height: 1.3; font-weight: 700; }
 .app-window-sub { font-size: var(--fs-sm); color: var(--muted); }
 .app-window-close { margin: -6px 0 0 auto; border: 0; background: transparent; color: var(--muted); }
 .app-window-close:hover { background: var(--surface-2); color: var(--text); }
@@ -280,7 +308,7 @@ a.app-hotel:hover { background: var(--card); }
   .app-overlay-center { padding: 0; align-items: flex-end; }
   .app-dialog, .app-drawer {
     width: 100%; height: auto; max-height: 92%; margin: auto 0 0;
-    border: 0; border-top: 1px solid var(--line); border-radius: 20px 20px 0 0;
+    border: 0; border-top: 1px solid var(--line); border-radius: 24px 24px 0 0;
     padding: 0 0 env(safe-area-inset-bottom);
     animation: app-sheet-up 0.2s ease-out;
   }
@@ -304,7 +332,7 @@ a.app-hotel:hover { background: var(--card); }
 .app-toast {
   pointer-events: auto; min-height: 52px;
   display: flex; align-items: center; gap: 12px; padding: 4px 16px;
-  border-radius: 12px; background: var(--toast-bg); color: var(--toast-fg);
+  border-radius: 16px; background: var(--toast-bg); color: var(--toast-fg);
   box-shadow: var(--shadow-pop); font-size: var(--fs-base); font-weight: 500;
   animation: app-pop 0.16s ease-out;
 }
@@ -314,7 +342,7 @@ a.app-hotel:hover { background: var(--card); }
   background: transparent; color: var(--toast-action); font: inherit; font-weight: 600; cursor: pointer;
 }
 .app-toast-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
-@media (max-width: 960px) { .app-toast-region { bottom: calc(150px + env(safe-area-inset-bottom)); } }
+@media (max-width: 960px) { .app-toast-region { bottom: calc(154px + env(safe-area-inset-bottom)); } }
 
 @media print {
   .app { display: block; min-height: 0; }

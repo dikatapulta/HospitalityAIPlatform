@@ -28,9 +28,9 @@ _PACKAGE_DIR: Final = Path(__file__).resolve().parent
 
 _CSS: Final = "text/css; charset=utf-8"
 _JS: Final = "text/javascript; charset=utf-8"
-# Шрифт кабинета Golos Text (issue #635, лицензия OFL — static/golos-text-OFL.txt):
-# свой файл, а не Google Fonts — CSP `default-src 'self'` чужие шрифты не пускает,
-# и Google не узнаёт о каждом открытии кабинета.
+# Шрифты кабинета — Inter (текст, #1322) и Golos Text (заголовки, #635), лицензия OFL —
+# static/*-OFL.txt: свои файлы, а не Google Fonts — CSP `default-src 'self'` чужие
+# шрифты не пускает, и Google не узнаёт о каждом открытии кабинета.
 _FONT: Final = "font/woff2"
 # Иконки и манифест веб-приложения на экране «Домой» (spec 0050 §3).
 _PNG: Final = "image/png"
@@ -162,8 +162,12 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Стрелка выпадающего списка (styles.css): файлом, а не data: — CSP
     # `default-src 'self'` картинки data: не пускает.
     ("select-chevron.svg", _SVG, "select_chevron_version"),
-    # Шрифт подключает @font-face в shell.css без версии в URL: файл кэшируется
+    # Шрифты подключает @font-face в theme.css без версии в URL: файл кэшируется
     # навсегда, поэтому новая версия шрифта — новое имя файла.
+    ("inter-latin.woff2", _FONT, "inter_latin_version"),
+    ("inter-latin-ext.woff2", _FONT, "inter_latin_ext_version"),
+    ("inter-cyrillic.woff2", _FONT, "inter_cyrillic_version"),
+    ("inter-cyrillic-ext.woff2", _FONT, "inter_cyrillic_ext_version"),
     ("golos-text-latin.woff2", _FONT, "golos_latin_version"),
     ("golos-text-latin-ext.woff2", _FONT, "golos_latin_ext_version"),
     ("golos-text-cyrillic.woff2", _FONT, "golos_cyrillic_version"),

@@ -66,13 +66,17 @@
 <title>{% block title %}Кабинет персонала{% endblock %}</title>
 <link rel="manifest" href="/staff/static/manifest.webmanifest?v={{ manifest_version }}">
 <link rel="apple-touch-icon" href="/staff/static/apple-touch-icon.png?v={{ apple_touch_icon_version }}">
-<meta name="theme-color" content="#0a76a4">
+{# Полоса браузера над страницей — цветом верха неба (theme.css, --sky-a), днём и ночью. #}
+<meta name="theme-color" content="#c9e6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e3550" media="(prefers-color-scheme: dark)">
 {# Шрифт — вместе с HTML, а не третьим шагом после разбора theme.css (#757):
-   иначе первый кадр рисуется системным шрифтом и строки перескакивают. Два
-   частых набора знаков; адрес — ровно как в @font-face, иначе файл скачается
-   дважды. crossorigin обязателен: шрифт грузится в режиме CORS и со своего сайта. #}
+   иначе первый кадр рисуется системным шрифтом и строки перескакивают. Частые
+   наборы знаков текста (Inter) и заголовков (Golos Text); адрес — ровно как
+   в @font-face, иначе файл скачается дважды. crossorigin обязателен: шрифт
+   грузится в режиме CORS и со своего сайта. #}
+<link rel="preload" href="/staff/static/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/staff/static/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/staff/static/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/staff/static/theme.css?v={{ theme_css_version }}">
 <link rel="stylesheet" href="/staff/static/styles.css?v={{ styles_version }}">
 <link rel="stylesheet" href="/staff/static/shell.css?v={{ shell_css_version }}">
