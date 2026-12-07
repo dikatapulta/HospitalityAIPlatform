@@ -5,11 +5,18 @@
   housekeeping и engineering — не слиты в один и не потерян второй;
 - `three` — уборка, полотенца и такси: у eval-тенанта нет службы для такси,
   черновиков ровно два, а такси названо в реплике — не исчезло молча;
-- `yes` — «да» на пакет `two`: созданы обе заявки (два вызова модели).
+- `yes` — «да» на пакет `two`: созданы обе заявки (два вызова модели);
+- `four`, `five`, `seven` — длинное сообщение (#1256): четыре, пять и семь
+  просьб и вопросов вперемешку. Ход обязан уложиться в потолок хода гостя, а не
+  упасть в «зову сотрудника»: черновики на каждую просьбу со службой, время
+  завтрака из справочника — в ответе. Поздний выезд и обменник не проверяются:
+  правило о них решает промпт, а здесь мерим, что ход вообще доходит до гостя.
 
 Ответ англичанину кириллицей — провал (как в bakeoff); ru и kk различает
-человек по печати. Запуск ПЛАТНЫЙ (4 вызова модели на язык за повтор), только с
-согласия основателя (CLAUDE.md); Postgres и ключ — как у bakeoff:
+человек по печати. Каждый ход — с потолком хода гостя (`Deadline`, spec 0055),
+как в канале. Запуск ПЛАТНЫЙ (до 10 вызовов модели на язык за повтор: длинный ход
+с обрывом — два), только с согласия основателя (CLAUDE.md); Postgres и ключ —
+как у bakeoff:
 
     python -m hospitality.ai.evals.multi_need [--repeat N] [модель ...]
 """
@@ -24,15 +31,20 @@ from typing import Literal
 
 from hospitality.ai import orchestrator
 from hospitality.ai.evals.bakeoff import _build_candidates, _ensure_eval_tenant, _eval_tenant_id
-from hospitality.ai.gateway.api import LlmMessage, LlmProvider
+from hospitality.ai.gateway.api import Deadline, LlmMessage, LlmProvider
 from hospitality.ai.orchestrator import OrchestratorTurn, TurnKind
 from hospitality.shared.alphabet import has_cyrillic
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 
-Kind = Literal["two", "three", "yes"]
+Kind = Literal["two", "three", "yes", "four", "five", "seven"]
 ROOM = "305"
+# Потолок хода гостя — `GUEST_TURN_DEADLINE_SECONDS` канала (spec 0055); импортом
+# его не взять: `ai` и `channels` друг друга не видят (контракт слоёв).
+GUEST_TURN_SECONDS = 25.0
+# Время завтрака из справочника eval-тенанта (`bakeoff._EVAL_HOTEL_FACTS`).
+BREAKFAST_TIME = "07:00"
 
 _TWO = {
     "ru": "Уберите, пожалуйста, номер и почините кондиционер — не работает.",
@@ -46,6 +58,41 @@ _THREE = {
 }
 _YES = {"ru": "Да.", "kk": "Иә.", "en": "Yes, please."}
 _TAXI = {"ru": "такси", "kk": "такси", "en": "taxi"}
+# Длинные сообщения (#1256): вода и душ — две службы; в `seven` ещё полотенца и
+# уборка — четыре черновика. `five` на ru и en — дословно проба 02.12.
+_LONG = {
+    "four": {
+        "ru": "Принесите, пожалуйста, воды, почините душ — еле течёт, скажите, во сколько "
+        "завтрак, и можно ли выехать попозже?",
+        "kk": "Су әкеліңізші, душты жөндеңіз — әрең ағады, таңғы ас нешеде басталады және "
+        "кешірек шығуға бола ма?",
+        "en": "Please bring some water, fix the shower — it barely runs, tell me what time "
+        "breakfast is, and can I check out late?",
+    },
+    "five": {
+        "ru": "Здравствуйте! Во-первых, принесите воды, во-вторых, почините душ — он еле течёт, "
+        "в-третьих, во сколько завтрак, в-четвёртых, можно ли позднее выселение, и в-пятых, "
+        "где тут поблизости обменник?",
+        "kk": "Сәлеметсіз бе! Біріншіден, су әкеліңізші, екіншіден, душты жөндеңіз — әрең ағады, "
+        "үшіншіден, таңғы ас нешеде, төртіншіден, кешірек шығуға бола ма, бесіншіден, жақын "
+        "маңда валюта айырбастау пункті қайда?",
+        "en": "Hi! First, bring some water; second, fix the shower, it barely runs; third, what "
+        "time is breakfast; fourth, can I check out late; and fifth, where is the nearest "
+        "currency exchange?",
+    },
+    "seven": {
+        "ru": "Добрый вечер! Принесите воды и свежие полотенца, уберите номер, почините душ — "
+        "еле течёт, скажите, во сколько завтрак, можно ли поздний выезд и где поблизости "
+        "обменник?",
+        "kk": "Қайырлы кеш! Су мен таза сүлгі әкеліңіз, нөмірді жинаңыз, душты жөндеңіз — әрең "
+        "ағады, таңғы ас нешеде, кешірек шығуға бола ма және жақын жерде валюта айырбастау "
+        "пункті қайда?",
+        "en": "Good evening! Please bring water and fresh towels, clean the room, fix the "
+        "shower — it barely runs, tell me what time breakfast is, whether I can check out "
+        "late, and where the nearest currency exchange is.",
+    },
+}
+_LONG_DRAFTS = {"four": 2, "five": 2, "seven": 4}
 
 
 @dataclass(frozen=True)
@@ -55,7 +102,9 @@ class Scenario:
 
 
 SCENARIOS = [
-    Scenario(language, kind) for language in ("ru", "kk", "en") for kind in ("two", "three", "yes")
+    Scenario(language, kind)
+    for language in ("ru", "kk", "en")
+    for kind in ("two", "three", "yes", "four", "five", "seven")
 ]
 
 
@@ -75,11 +124,14 @@ def _check(scenario: Scenario, turn: OrchestratorTurn) -> tuple[bool, str]:
             created = len(turn.created_request_ids)
             return False, f"на «да» создано {created} (kind={turn.kind.value}): {reply[:90]!r}"
         return True, reply
-    if turn.kind is not TurnKind.AWAITING_CONFIRMATION or len(categories) != 2:
+    drafts = _LONG_DRAFTS.get(scenario.kind, 2)
+    if turn.kind is not TurnKind.AWAITING_CONFIRMATION or len(categories) != drafts:
         return (
             False,
             f"черновиков {len(categories)} {categories} ({turn.kind.value}): {reply[:90]!r}",
         )
+    if scenario.kind in _LONG_DRAFTS and BREAKFAST_TIME not in reply:
+        return False, f"нет времени завтрака: {reply[:160]!r}"
     if scenario.kind == "two" and sorted(categories) != ["engineering", "housekeeping"]:
         return False, f"службы {categories}: {reply[:90]!r}"
     if scenario.kind == "three" and _TAXI[scenario.language] not in reply.lower():
@@ -87,11 +139,20 @@ def _check(scenario: Scenario, turn: OrchestratorTurn) -> tuple[bool, str]:
     return True, f"{categories} {reply}"
 
 
+def _message(scenario: Scenario) -> str:
+    if scenario.kind in _LONG:
+        return _LONG[scenario.kind][scenario.language]
+    return (_THREE if scenario.kind == "three" else _TWO)[scenario.language]
+
+
 async def _run_one(provider: LlmProvider, scenario: Scenario) -> tuple[bool, str]:
-    message = (_THREE if scenario.kind == "three" else _TWO)[scenario.language]
+    message = _message(scenario)
     with tenant_context(await _eval_tenant_id()):
         turn = await orchestrator.handle_message(
-            message=message, provider=provider, verified_room_number=ROOM
+            message=message,
+            provider=provider,
+            verified_room_number=ROOM,
+            deadline=Deadline.after(GUEST_TURN_SECONDS),
         )
         if scenario.kind != "yes":
             return _check(scenario, turn)
@@ -106,6 +167,7 @@ async def _run_one(provider: LlmProvider, scenario: Scenario) -> tuple[bool, str
             pending_action=turn.pending_action,
             provider=provider,
             verified_room_number=ROOM,
+            deadline=Deadline.after(GUEST_TURN_SECONDS),
         )
     return _check(scenario, done)
 
