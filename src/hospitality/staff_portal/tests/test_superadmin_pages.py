@@ -18,7 +18,7 @@ from hospitality.platform.totp import code_at, time_step
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.logging import redact_secrets_in_path
-from hospitality.staff_portal.team import ROLE_LABELS
+from hospitality.staff_portal.team import ROLE_LABELS, role_label
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from tests.test_staff_auth import PASSWORD, RECEPTION, create_staff_user, unique_login
 from tests.test_staff_superadmin import create_superadmin
@@ -118,8 +118,31 @@ async def test_team_page_shows_superadmin_buttons_only_to_superadmin(
     assert "О сбросе получит уведомление суперадмин." in as_manager.text
     assert "Стереть учётку" not in as_manager.text
     # Строка суперадмина видна менеджеру — с пометкой и без кнопок.
-    assert ">суперадмин<" in as_manager.text
+    assert '<span class="badge badge-new">Суперадмин</span>' in as_manager.text
     assert as_manager.text.count('data-action="deactivate"') == 2  # Айгуль и Мария
+
+
+def test_superadmin_label_replaces_manager_level() -> None:
+    """#1332: членство суперадмина — `manager`, а подпись под именем — его роль."""
+    assert role_label(StaffRole.MANAGER, platform_admin=True) == "Суперадмин"
+    assert role_label(StaffRole.MANAGER) == "Менеджер отеля"
+
+
+async def test_superadmin_profile_says_superadmin(
+    client: AsyncClient, second_client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """#1332: профиль, меню и лист «Ещё» суперадмина — «Суперадмин»; у менеджера — как было."""
+    await _superadmin_session(client, portal_hotel)
+    as_superadmin = (await client.get(TEAM_PAGE)).text
+    await submit_login(second_client, portal_hotel.login)
+    as_manager = (await second_client.get(TEAM_PAGE)).text
+
+    assert '<span class="app-user-role">Суперадмин</span>' in as_superadmin
+    assert '<span class="app-user-role">Суперадмин · ' in as_superadmin
+    assert "Основатель, Суперадмин." in as_superadmin
+    assert '<span class="app-user-role">Менеджер отеля</span>' not in as_superadmin
+    assert '<span class="app-user-role">Менеджер отеля</span>' in as_manager
+    assert '<span class="app-user-role">Менеджер отеля · ' in as_manager
 
 
 async def test_manager_cannot_call_superadmin_actions(

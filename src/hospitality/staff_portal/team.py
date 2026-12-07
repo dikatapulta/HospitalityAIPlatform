@@ -11,8 +11,9 @@
 
 Здесь же живут подписи уровней всего кабинета (`role_label`): уровень — понятие
 состава команды, а показывают его и выбор отеля, и главная, и этот список —
-один словарь на все три места (P-12). Службы — категории заявок отеля
-(spec 0045 §2): их названия страница берёт у модуля requests.
+один словарь на все три места (P-12); суперадмину вместо уровня — «Суперадмин»
+(#1332). Службы — категории заявок отеля (spec 0045 §2): их названия страница
+берёт у модуля requests.
 """
 
 from __future__ import annotations
@@ -49,6 +50,10 @@ ROLE_LABELS: Final[dict[StaffRole, str]] = {
     StaffRole.SENIOR: "Старший службы",
     StaffRole.MANAGER: "Менеджер отеля",
 }
+
+# Суперадмин входит с членством `manager` (spec 0044 §2), но под его именем — своя роль,
+# а не «Менеджер отеля» (слово основателя 07.12, #1332). Только подпись: права — от членства.
+SUPERADMIN_LABEL: Final = "Суперадмин"
 
 # Что уровень открывает — подсказка под выбором в форме приглашения: менеджер
 # выбирает уровень раз в жизни сотрудника и не обязан помнить матрицу
@@ -102,7 +107,9 @@ KEEPER_REMOVE_CONFIRM: Final = (
 )
 
 
-def role_label(role: StaffRole) -> str:
+def role_label(role: StaffRole, *, platform_admin: bool = False) -> str:
+    if platform_admin:
+        return SUPERADMIN_LABEL
     # Фолбэк на value: новый уровень без перевода не должен ронять страницу 500-кой.
     return ROLE_LABELS.get(role, role.value)
 
@@ -206,7 +213,7 @@ def _member_row(
         "display_name": member.display_name,
         "login": member.login,
         "role_key": member.role_key.value,
-        "role_label": role_label(member.role_key),
+        "role_label": role_label(member.role_key, platform_admin=member.is_platform_admin),
         "service_keys": member.service_keys,
         "services_label": services_label(member.service_keys, service_names),
         # Сотрудник и старший без служб — переходное состояние после миграции
@@ -225,7 +232,6 @@ def _member_row(
         "has_entered": member.last_active_at is not None,
         "active": active,
         "is_self": is_self,
-        "is_superadmin_row": member.is_platform_admin,
         # Себя менеджер не трогает (ERR-AUTH-011): кнопок нет вовсе, чтобы
         # отказ не выглядел поломкой. Отключённого — тоже: реактивации в v1 нет.
         "can_manage": active and touchable,
