@@ -49,7 +49,12 @@ _DESCRIPTION = (
     "call it whenever the guest asks for a person or says yes to your offer of one, "
     "and on every turn on which you tell the guest that someone from the staff will "
     "help — words without this call reach nobody. Merely offering a staff member is "
-    "not a reason to call it."
+    "not a reason to call it. Nor is a question you can answer yourself, even in part, "
+    "from what you were given: answer it first, and offer a staff member only for the "
+    "rest. Example: asked whether they can stay longer and what it costs, when the "
+    '"Staying longer" block covers those nights, tell the guest which of them very '
+    "likely have free rooms and that the reception desk confirms the extension and the "
+    "price — then offer a staff member, without calling one."
 )
 
 _SUMMARY_DESCRIPTION = (

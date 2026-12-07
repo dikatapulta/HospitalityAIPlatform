@@ -141,7 +141,7 @@
   background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600;
   text-align: center; cursor: pointer; overflow-wrap: anywhere;
 }
-.cat-add:hover { border-color: var(--accent); color: var(--accent); }
+.cat-add:hover { border-color: var(--accent); color: var(--accent-text); }
 
 /* ===== Массовые действия ===== */
 .cat-bulk {
@@ -217,7 +217,7 @@
   border: 1.5px dashed var(--field-line); border-radius: 12px;
 }
 .cat-dropzone.is-over { background: var(--chip); border-color: var(--accent); }
-.cat-dropzone .icon { color: var(--accent); }
+.cat-dropzone .icon { color: var(--accent-text); }
 .cat-preview {
   position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 12px;
   background: var(--chip);

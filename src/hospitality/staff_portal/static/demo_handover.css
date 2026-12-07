@@ -1,7 +1,8 @@
 /* Демо «Передача смены» (issue #450): панель «Подготовить кассу» и бланк A4.
  *
  * Подключается только страницей демо (block head в layout.html). Панель — на
- * токенах канона styles.css (светлая и тёмная тема). Бланк — всегда бумага:
+ * токенах канона styles.css (светлая и тёмная тема), стеклянная .card (#1322).
+ * Бланк — всегда бумага, вид «небо и стекло» его не трогает:
  * белый лист и чёрный текст в любой теме, размеры в мм и pt — экран показывает
  * ровно то, что выйдет на A4 в 100%. Сетка бланка — как у Excel-образца:
  * левая зона 95 мм, зазор 5,6 мм, справа рамка 89 × 138 мм под чек X-отчёта
@@ -37,7 +38,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
   transform: scaleX(var(--done, 0));
   transform-origin: left;
   transition: transform 0.45s ease;
@@ -115,9 +116,10 @@
 }
 .handover-time { display: flex; flex-direction: column; font-size: var(--fs-sm); color: var(--muted); }
 .handover-time strong {
+  font-family: var(--font-display);
   font-size: 44px;
   line-height: 1.05;
-  font-weight: 600;
+  font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -149,7 +151,7 @@
 .handover-demo-note { font-size: var(--fs-xs); color: var(--muted); text-align: center; }
 
 /* Ручной режим: автоматическая часть панели прячется, бланк — поля ввода. */
-.handover-manual-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
+.handover-manual-toggle[aria-pressed="true"] { border-color: var(--accent-text); color: var(--accent-text); background: var(--accent-soft); }
 .handover-manual { display: flex; flex-direction: column; gap: 12px; }
 .handover.is-manual .handover-auto { display: none !important; }
 

@@ -76,7 +76,7 @@
   display: grid;
   place-items: center;
   aspect-ratio: 4 / 3;
-  color: color-mix(in srgb, var(--accent) 75%, var(--text));
+  color: color-mix(in srgb, var(--accent-text) 75%, var(--text));
   background: color-mix(in srgb, var(--accent) 11%, var(--card));
 }
 .lf-tone-2 { color: color-mix(in srgb, var(--info) 75%, var(--text)); background: color-mix(in srgb, var(--info) 10%, var(--card)); }

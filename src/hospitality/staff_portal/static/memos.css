@@ -1,10 +1,12 @@
 /* «Служебные записки» (spec 0077; #936): «Моя подпись» — устройства, поле для подписи
- * и образец. Палитра и шкала — theme.css; вкладки и заметки — mentor.css. */
+ * и образец. Палитра и шкала — theme.css; вкладки и заметки — mentor.css. Вид «небо
+ * и стекло» (#1322): записки — стеклянные .card; поле для подписи и образец — сплошные,
+ * как лист бумаги. */
 
 .memo-signature { display: grid; gap: 16px; }
 .memo-block { display: grid; gap: 10px; justify-items: start; }
-.memo-block h2 { margin: 0; font-size: var(--fs-lg); }
-.memo-block h3 { margin: 6px 0 0; font-size: var(--fs-md); }
+.memo-block h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; }
+.memo-block h3 { margin: 6px 0 0; font-family: var(--font-display); font-size: var(--fs-md); font-weight: 700; }
 .memo-block .form { width: 100%; max-width: 420px; }
 
 .memo-devices { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; width: 100%; }
@@ -83,7 +85,7 @@
  * скрытие закрытого окна, а position: relative — центр модального. */
 .memo-confirm:not([open]) { display: none; }
 .memo-confirm[open] { position: fixed; inset: 0; margin: auto; height: fit-content; padding: 0; }
-.memo-confirm::backdrop { background: rgba(0, 0, 0, 0.5); }
+.memo-confirm::backdrop { background: var(--scrim); }
 .memo-confirm .app-window-body .btn { align-self: stretch; }
 
 /* Поиск и фильтры реестра (PR 4б-3): обычная GET-форма, блок свёрнут, пока условие не задано. */
@@ -98,7 +100,7 @@
 .memo-format { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .memo-format-note {
   display: grid; gap: 8px; width: 100%; padding: 10px 12px;
-  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--card);
+  border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--info-bg);
 }
 .memo-template-list { display: grid; gap: 12px; width: 100%; }
 .memo-template {
@@ -115,10 +117,11 @@
 }
 
 /* Ход записки по этапам (#1278): заголовок группы «Этап N»; получатели — выпадающим списком. */
-.memo-stage { margin: 12px 0 4px; font-size: var(--fs-md); font-weight: 600; }
+.memo-stage { margin: 12px 0 4px; font-family: var(--font-display); font-size: var(--fs-md); font-weight: 700; }
 .memo-recipients { margin: 4px 0 8px; }
 .memo-recipients > summary { cursor: pointer; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .memo-recipients[open] > summary { margin-bottom: 8px; }
-/* «Вопросы к записке» — окошко-чат рядом с запиской: ответ автора — справа. */
-.memo-chat-message { max-width: 85%; margin: 8px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line-soft); }
-.memo-chat-answer { margin-left: auto; }
+/* «Вопросы к записке» — окошко-чат рядом с запиской: ответ автора — справа,
+ * голубой дымкой; вопрос — серой (#1322: на стекле, без сплошной подложки). */
+.memo-chat-message { max-width: 85%; margin: 8px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2); }
+.memo-chat-answer { margin-left: auto; background: var(--accent-soft); }
