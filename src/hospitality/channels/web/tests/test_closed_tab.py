@@ -42,7 +42,7 @@ def _message(text: str) -> dict[str, str]:
     return {"text": text, "client_message_id": str(uuid.uuid4())}
 
 
-def _request_call(summary: str) -> MockTurn:
+def _request_call(summary: str, *, guest_language: str = "en") -> MockTurn:
     return MockTurn(
         tool_calls=[
             ToolCall(
@@ -52,7 +52,7 @@ def _request_call(summary: str) -> MockTurn:
                     "category_key": "housekeeping",
                     "summary": summary,
                     "confirmation_question": "Shall I request it?",
-                    "guest_language": "en",
+                    "guest_language": guest_language,
                 },
             )
         ]
@@ -123,9 +123,9 @@ async def test_first_request_tells_the_guest_where_the_outcome_comes(
         second = await client.post(f"{CHAT}/messages", json=_message("yes"))
         messages = (await client.get(f"{CHAT}/messages")).json()["messages"]
 
-    assert first.json()["replies"] == ["Done, passing it on.", HINT[2]]
+    assert first.json()["replies"] == ["Done, passing it on.", HINT["en"]]
     assert second.json()["replies"] == ["Done, passing it on."]
-    (hint,) = [message for message in messages if message["text"] == HINT[2]]
+    (hint,) = [message for message in messages if message["text"] == HINT["en"]]
     # Курсор опроса — на подсказке: страница не нарисует её второй раз.
     assert first.json()["last_message_id"] == hint["id"]
 
@@ -153,10 +153,37 @@ async def test_hint_failure_does_not_break_the_turn(
 
 
 def test_hint_language_follows_the_request() -> None:
-    ru, kk, en = HINT
-    assert (hint_text("ru"), hint_text("kk"), hint_text("en")) == (ru, kk, en)
-    assert hint_text("de") == en
-    assert hint_text(None) == f"{kk}\n{ru}\n{en}"
+    for language in ("ru", "kk", "en", "zh", "tr", "hi"):
+        assert hint_text(language) == HINT[language]
+    assert hint_text(None) == f"{HINT['kk']}\n{HINT['ru']}\n{HINT['en']}"
+
+
+def test_hint_is_not_given_in_a_language_the_guest_did_not_write_in() -> None:
+    """Немцу — ни английской строки, ни русской (#1285): текста на его языке нет."""
+    assert hint_text("de") is None
+
+
+async def test_guest_in_another_language_gets_no_hint(web_hotel: WebHotel) -> None:
+    """Заявка на немецком — ответ хода есть, подсказки нет; ключ не занят (#1285)."""
+    provider = ScriptedLlmProvider(
+        [
+            _request_call("towels", guest_language="de"),
+            _confirm(),
+            _request_call("water"),
+            _confirm(),
+        ]
+    )
+    async with _client(provider) as client:
+        await client.post(f"{CHAT}/session", json={"code": web_hotel.access_code})
+        # Реплики гостя — английские: рубеж языка ответа (spec 0089) здесь не нужен,
+        # язык заявки задаёт аргумент модели.
+        await client.post(f"{CHAT}/messages", json=_message("towels please"))
+        first = await client.post(f"{CHAT}/messages", json=_message("yes"))
+        await client.post(f"{CHAT}/messages", json=_message("and water"))
+        second = await client.post(f"{CHAT}/messages", json=_message("yes"))
+
+    assert first.json()["replies"] == ["Done, passing it on."]
+    assert second.json()["replies"] == ["Done, passing it on.", HINT["en"]]
 
 
 async def test_chat_page_carries_the_unread_mark(web_hotel: WebHotel) -> None:

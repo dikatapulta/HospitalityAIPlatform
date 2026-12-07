@@ -319,12 +319,17 @@ def build_spec(
                     "type": "boolean",
                     "description": (
                         "true ONLY if a delay threatens health, safety or property and "
-                        "the request cannot wait even a few minutes: a leak or flooding, "
-                        "a smell of gas, no heating in freezing weather, a stuck lift, "
-                        "broken glass, a broken lock on the room. Such a request goes to "
-                        "the service AT ONCE, without asking the guest — so if in doubt, "
-                        "set false. An ordinary inconvenience (towels, cleaning, food, "
-                        "noisy neighbours) is always false."
+                        "the request cannot wait even a few minutes: water on the floor "
+                        "or coming through the ceiling, a smell of gas, no heating in "
+                        "freezing weather, a stuck lift, broken glass, a broken lock on "
+                        "the room. Such a request goes to the service AT ONCE, without "
+                        "asking the guest — so if in doubt, set false. An ordinary "
+                        "inconvenience or a slow fault is always false: towels, "
+                        "cleaning, food, noisy neighbours, a tap or shower that drips or "
+                        "leaks into the basin, a toilet that keeps running. The guest "
+                        'calling it urgent does not change that. Example: "the shower '
+                        'keeps dripping after I turn it off" is false; "water is '
+                        'coming out from under the bathroom door" is true.'
                     ),
                 },
                 "confirmation_question": {
