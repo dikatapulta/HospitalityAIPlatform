@@ -1320,15 +1320,33 @@ def _verified_room_block(verified_room_number: str | None) -> str:
     файла промпта. Комната пришла из привязки канала (Stay), а не со слов
     гостя: модель не переспрашивает номер, а названную в тексте другую комнату
     всё равно перезапишет инструмент (`ToolTurnContext.verified_room_number`).
+
+    Спор о комнате (#1285) — абзац только в режиме заявок: гость, настаивающий на
+    другой комнате, на «оформить в N?» не ответит чистым «да», и классификатор гейта
+    вправе не принять «да, оформляй 412» за согласие на N — прогон 03.12 давал
+    четыре одинаковых вопроса подряд и ни одной заявки. В режиме консультаций
+    оформлять нечего, и блок там прежний, байт в байт.
     """
     if verified_room_number is None:
         return ""
-    return (
+    block = (
         "\n\n# Guest's verified room\n\n"
         f"The guest is verified to be staying in room {verified_room_number} "
         "(confirmed by their check-in access code, not by what they typed). "
         "Do not ask the guest for their room number. Service requests are "
         "always created for this room, even if the guest names another one."
+    )
+    if not get_settings().enable_service_requests:
+        return block
+    return block + (
+        " If the guest says this is not their room, do not draft the request again "
+        "and do not repeat your question: tell them that requests from this chat go "
+        f"only to room {verified_room_number}, the room of the code they signed in "
+        "with, and that the reception desk will help if they are staying in another "
+        f'room. Example: to "no, my room is 23, not {verified_room_number}" the '
+        f"answer is that requests from this chat go to room {verified_room_number} "
+        "and that, if they are in 23, the reception desk will sort it out — with no "
+        "request drafted on that turn."
     )
 
 
