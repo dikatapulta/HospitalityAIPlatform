@@ -35,7 +35,7 @@ spec 0069 §2.3), `ideas` («Предложить идею» и интервью
 | `mock_provider.py` | Fake-адаптеры портов (ADR-007): `MockLlmProvider` (чат и поток), `ScriptedLlmProvider`, `MockEmbeddingProvider` (детерминированные векторы `mock_embedding`); у `MockLlmProvider` и `MockEmbeddingProvider` — таймауты и ошибки провайдера перед успехом (`timeouts_before_success`, `errors_before_success`); причина остановки — `stop_reason` у `MockLlmProvider` и `MockTurn` (обрыв и отказ, #236) |
 | `models.py` | `LlmCallLog` — тенантный журнал вызовов (канон RLS); `LlmBudgetReservation` — резерв бюджета на время вызова |
 | `service.py` | `complete()`: резерв → бюджет → ретраи с паузой → стоимость → журнал + лог `llm_call` → снятие резерва; `refresh_budget_metrics()` — снимок расхода к лимиту для `/metrics` |
-| `whole.py` | `complete_whole()` — ответ целиком для текста человеку: обрыв лимитом — один повтор с удвоенным `max_tokens` и effort `low` (#1256), снова обрыв или отказ модели — ERR-AI-007 (#236) |
+| `whole.py` | `complete_whole()` — ответ целиком для текста человеку: обрыв лимитом — один повтор с удвоенным `max_tokens` и без мышления (#1256), снова обрыв или отказ модели — ERR-AI-007 (#236) |
 | `outcomes.py` | `refresh_call_outcome_metrics()` — снимок отказов модели по тенантам для `/metrics` (серия неуспешных вызовов провайдера и серия отказов по бюджету, issue #374); отдельным файлом по той же причине, что `spend.py` |
 | `spend.py` | `spend_usd_between()` — сумма `cost_usd` тенанта за окно, которое задаёт вызывающий (число сводки дня, spec 0035 §6); отдельным файлом, потому что `service.py` и без него за границей R-3 |
 | `tests/` | Логирование/ретраи/бюджет на mock; резерв бюджета и пауза между попытками — `tests/test_budget_reservation.py`; повтор временных отказов, `retry-after` и срок аренды под него — `tests/test_transient_retry.py`; потолок ожидания — `tests/test_deadline.py`; ответ целиком (обрыв и отказ, #236) — `tests/test_whole.py`; модель провайдера в резерве и журнале на всех исходах — `tests/test_provider_model.py` (#268); контракты адаптеров на заглушке SDK (`test_anthropic_provider.py`, `test_openai_provider.py`) и адаптер OpenAI на настоящем SDK через `httpx2.MockTransport` (`test_openai_real_sdk.py`, #426); кэш промпта — поле запроса, цена долей входа и строка журнала — `test_prompt_cache.py` (#138); id моделей прайс-листа уникальны между группами — `test_providers.py`; каждая модель прайс-листа собирается адаптером своего провайдера, а адаптер каждого провайдера зовёт названную модель, а не `LLM_MODEL` (по модели на провайдера при закреплённом `LLM_MODEL`) — `test_providers.py` (отказ старта на модели вне прайс-листа и на модели OpenAI без ключа — `tests/test_llm_model_startup.py`: проверяются оба composition root'а) |
@@ -53,10 +53,11 @@ spec 0069 §2.3), `ideas` («Предложить идею» и интервью
 - `complete_whole(LlmRequest, provider=..., deadline=...) -> LlmResponse` — то же для
   текста, который прочтёт человек (#236): ход гостя, переводы, сообщение о частичном
   выполнении. Обрыв лимитом (`max_tokens`, окно контекста; `max_output_tokens` у
-  OpenAI) — один повтор с удвоенным `max_tokens` и `effort="low"` в остаток того же
-  `deadline` (#1256: у Sonnet 5 мышление по умолчанию тратит тот же лимит, и повтор
-  думает меньше; `LlmRequest.effort` адаптер Anthropic шлёт только моделям, что его
-  принимают, OpenAI не читает). В строке `llm_answer_truncated_retry` — размеры видимой
+  OpenAI) — один повтор с удвоенным `max_tokens` и `thinking_off=True` в остаток того
+  же `deadline` (#1256: у Sonnet 5 мышление по умолчанию тратит тот же лимит, и повтор
+  с меньшим мышлением не успевал в 25 с хода гостя; `thinking: {type: "disabled"}`
+  адаптер Anthropic шлёт только Sonnet 5 — остальные модели прайс-листа без параметра
+  не думают, OpenAI поле не читает). В строке `llm_answer_truncated_retry` — размеры видимой
   части оборванного ответа: `text_chars`, `tool_calls`, `tool_argument_chars`. Учёт
   ответа — сумма обоих вызовов (её складывает лимит чата, spec 0023 §5), `call_id` —
   второго, строка журнала — у каждого своя. Снова обрыв или отказ модели (`refusal`,

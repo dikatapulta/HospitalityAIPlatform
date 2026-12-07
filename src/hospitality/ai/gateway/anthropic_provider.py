@@ -25,10 +25,11 @@ from hospitality.ai.gateway.provider import (
 )
 from hospitality.ai.gateway.schemas import LlmMessage, LlmRequest, ToolCall
 
-# Модели прайс-листа, которые принимают `output_config.effort` (#1256, доки Anthropic,
-# сверено 04.12.2026): Sonnet 5 и Opus 4.8 — да, Haiku 4.5 отвечает 400. Модели вне
-# множества `LlmRequest.effort` не уходит: умолчание модели лучше отказа хода.
-_EFFORT_MODELS: Final = frozenset({"claude-sonnet-5", "claude-opus-4-8"})
+# Модели прайс-листа, у которых мышление включено по умолчанию и выключается
+# `thinking: {type: "disabled"}` (#1256; доки Anthropic, страница Thinking, сверено
+# 07.12.2026): только Sonnet 5. Opus 4.8 и Haiku 4.5 без параметра и так не думают —
+# им `LlmRequest.thinking_off` не уходит.
+_THINKING_OFF_MODELS: Final = frozenset({"claude-sonnet-5"})
 
 
 class AnthropicProvider:
@@ -77,9 +78,9 @@ class AnthropicProvider:
                     if request.forced_tool is not None
                     else anthropic.omit
                 ),
-                output_config=(
-                    {"effort": request.effort}
-                    if request.effort is not None and self._model in _EFFORT_MODELS
+                thinking=(
+                    {"type": "disabled"}
+                    if request.thinking_off and self._model in _THINKING_OFF_MODELS
                     else anthropic.omit
                 ),
             )

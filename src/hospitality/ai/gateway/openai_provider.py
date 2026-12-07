@@ -120,7 +120,7 @@ class OpenAIProvider:
                     if request.forced_tool is not None
                     else openai.omit
                 ),
-                # `LlmRequest.effort` (#1256) не читается: рассуждения и так выключены.
+                # `LlmRequest.thinking_off` (#1256) не читается: рассуждения и так выключены.
                 reasoning={"effort": "none"},
                 store=False,
                 # explicit без точек кэша — запрос идёт без кэша (ADR-020 §5).

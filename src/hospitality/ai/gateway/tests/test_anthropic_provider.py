@@ -20,7 +20,7 @@ from hospitality.ai.gateway.provider import (
     LlmProviderTimeoutError,
     LlmProviderTransientError,
 )
-from hospitality.ai.gateway.schemas import LlmEffort, LlmMessage, LlmRequest, ToolSpec
+from hospitality.ai.gateway.schemas import LlmMessage, LlmRequest, ToolSpec
 
 _HTTPX_REQUEST = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
 
@@ -203,25 +203,25 @@ async def test_omits_system_when_not_given(stub_sdk: type[_StubAsyncAnthropic]) 
 
 
 @pytest.mark.parametrize(
-    ("model", "effort", "expected"),
+    ("model", "thinking_off", "expected"),
     [
-        # Повтор оборванного ответа думает меньше (#1256): effort — моделям, что его берут.
-        ("claude-sonnet-5", "low", {"effort": "low"}),
-        ("claude-opus-4-8", "low", {"effort": "low"}),
-        # Haiku 4.5 на effort отвечает 400 — запрос уходит с умолчанием модели.
-        ("claude-haiku-4-5", "low", anthropic.omit),
-        # Без effort — умолчание модели, как до #1256.
-        ("claude-sonnet-5", None, anthropic.omit),
+        # Повтор оборванного ответа — без мышления (#1256): Sonnet 5 думает по умолчанию.
+        ("claude-sonnet-5", True, {"type": "disabled"}),
+        # Opus 4.8 и Haiku 4.5 без параметра и так не думают — параметр не уходит.
+        ("claude-opus-4-8", True, anthropic.omit),
+        ("claude-haiku-4-5", True, anthropic.omit),
+        # Обычный вызов — умолчание модели, как до #1256.
+        ("claude-sonnet-5", False, anthropic.omit),
     ],
 )
-async def test_effort_goes_only_to_models_that_take_it(
-    stub_sdk: type[_StubAsyncAnthropic], model: str, effort: LlmEffort | None, expected: object
+async def test_thinking_off_goes_only_to_models_that_think_by_default(
+    stub_sdk: type[_StubAsyncAnthropic], model: str, thinking_off: bool, expected: object
 ) -> None:
     provider = AnthropicProvider(api_key="test-key", model=model, timeout_seconds=7.0)
-    await provider.complete(SIMPLE_REQUEST.model_copy(update={"effort": effort}))
+    await provider.complete(SIMPLE_REQUEST.model_copy(update={"thinking_off": thinking_off}))
     stub = stub_sdk.last_instance
     assert stub is not None and stub.create_kwargs is not None
-    assert stub.create_kwargs["output_config"] == expected
+    assert stub.create_kwargs["thinking"] == expected
 
 
 _STABLE = "Ты — консьерж отеля.\n\n# Справочник\n\nЗавтрак с 7:00."

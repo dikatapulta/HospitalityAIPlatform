@@ -54,8 +54,8 @@ async def test_truncated_answer_is_retried_with_double_limit_and_cost_summed(
 
     assert response.text == "Целиком."
     assert [call.max_tokens for call in provider.calls] == [1024, 2048]
-    # Повтор думает меньше, а не дольше (#1256); первый вызов — умолчание модели.
-    assert [call.effort for call in provider.calls] == [None, "low"]
+    # Повтор — без мышления (#1256); первый вызов — умолчание модели.
+    assert [call.thinking_off for call in provider.calls] == [False, True]
     # Учёт — оба вызова: лимит чата (spec 0023 §5) складывает цену хода.
     assert response.cost_usd == single.cost_usd * 2
     assert response.input_tokens == 400
@@ -141,6 +141,5 @@ async def test_truncated_retry_logs_visible_part_without_text(
     assert record["text_chars"] == 0
     assert record["tool_calls"] == 1
     assert record["tool_argument_chars"] == len(json.dumps(arguments, ensure_ascii=False))
-    assert record["retry_effort"] == "low"
     # Только размеры: ни аргументов, ни текста гостя в логе (§7.6).
     assert all("секретная" not in json.dumps(item, ensure_ascii=False) for item in records)
