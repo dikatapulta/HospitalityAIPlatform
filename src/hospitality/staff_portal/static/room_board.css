@@ -11,6 +11,8 @@
  * заголовком над клетками; на телефоне — один этаж плитками по три. Панель
  * номера — <dialog>: справа на компьютере, снизу на телефоне. Шапка, полосы,
  * пустой фильтр и кнопки — компоненты styles.css; размеры — шкала theme.css.
+ * Вид «небо и стекло» (#1322): клетки, счётчики и этажи — стекло --panel с дымкой
+ * тона; подпись и значок статуса — тон с долей --text (--tone-text ниже).
  */
 
 [data-tone="occupied"], .room[data-status="occupied"] { --tone: var(--room-occupied); }
@@ -22,6 +24,9 @@
 [data-tone="ready"], .room[data-status="ready"] { --tone: var(--room-ready); }
 [data-tone="vacant"], .room[data-status="vacant"] { --tone: var(--room-vacant); }
 [data-tone="unknown"], .room[data-status="unknown"] { --tone: var(--room-unknown); }
+/* На стекле чистый тон подписью не держит 4.5:1 (ночью — до 2.9:1): текст и значок —
+ * тон с долей --text (theme.css, --room-label-share), фон, рамка и точки — чистым тоном. */
+[data-tone], .room { --tone-text: color-mix(in srgb, var(--tone) var(--room-label-share), var(--text)); }
 
 /* ---------- Счётчики и этажи: закреплены сверху ---------- */
 
@@ -35,7 +40,13 @@
   gap: 8px;
   margin: 0 -4px;
   padding: 8px 4px;
-  background: var(--bg);
+}
+/* Шире телефона полоса липкая и плывёт над доской — стекло с размытием (#1322). */
+@media (min-width: 700px) {
+  .rooms-bar {
+    margin: 0 -8px; padding: 8px; border-radius: var(--radius-sm); background: var(--panel);
+    -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur);
+  }
 }
 .rooms-counters, .rooms-floors { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* Счётчик и этаж — вид чипса-фильтра канона (.chip): 44 px, таблетка, 14 px. */
@@ -45,9 +56,9 @@
   gap: 6px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--panel-edge);
   border-radius: 999px;
-  background: var(--card);
+  background: var(--panel);
   color: var(--text-2);
   font: inherit;
   font-size: 14px;
@@ -59,12 +70,15 @@
 .rooms-counter .icon { color: var(--tone, var(--muted)); }
 .rooms-counter b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rooms-counter[aria-pressed="true"] {
-  border-color: var(--tone, var(--accent));
-  background: color-mix(in srgb, var(--tone, var(--accent)) 14%, var(--card));
+  border-color: var(--tone, var(--accent-text));
+  background: color-mix(in srgb, var(--tone, var(--accent)) 14%, var(--panel));
   color: var(--text);
 }
 .rooms-floor { min-width: 44px; justify-content: center; padding: 0 10px; font-variant-numeric: tabular-nums; }
-.rooms-floor[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.rooms-floor[aria-pressed="true"] {
+  border-color: transparent; background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  color: var(--on-accent); font-weight: 600;
+}
 .rooms-floors-label { margin-right: 4px; }
 
 /* ---------- Доска ---------- */
@@ -83,11 +97,11 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-sm);
-  background: var(--chip);
+  background: var(--panel);
   color: var(--text);
   line-height: 1.1;
 }
-.rooms-row-number { font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rooms-row-number { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 800; font-variant-numeric: tabular-nums; }
 /* «Без этажа» и «Нет в списке номеров»: название и подсказка — строкой над клетками. */
 .rooms-row-wide { grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
 .rooms-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
@@ -108,9 +122,9 @@
   min-width: 0;
   min-height: 66px;
   padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--tone) 11%, var(--card));
+  background: color-mix(in srgb, var(--tone) 11%, var(--panel));
   color: var(--text);
   font: inherit;
   position: relative;
@@ -118,31 +132,34 @@
   cursor: pointer;
   transition: opacity 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease;
 }
-/* Занятые, свободные и «нет данных» — фон карточки: ярко горит только то, где
+/* Занятые, свободные и «нет данных» — чистое стекло: ярко горит только то, где
  * идёт работа; «нет данных» — пунктиром: о номере доска не знает. */
 .room[data-status="occupied"], .room[data-status="vacant"], .room[data-status="unknown"] {
-  border-color: var(--line);
-  background: var(--card);
+  border-color: var(--panel-edge);
+  background: var(--panel);
 }
 .room[data-status="unknown"] { border-style: dashed; border-color: var(--line-strong); }
 .room:hover { box-shadow: 0 4px 14px color-mix(in srgb, var(--tone) 22%, transparent); }
 .room:active { transform: scale(0.97); }
-.room:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.room:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .room.is-dim { opacity: 0.22; }
 .room.is-changed { animation: room-changed 1.2s ease; }
 @keyframes room-changed {
   0% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 55%, transparent); }
   100% { box-shadow: 0 0 0 0 transparent; }
 }
-.room-number { font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.room-number {
+  font-family: var(--font-display); font-size: var(--fs-md); font-weight: 800;
+  font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+}
 .room-face { display: contents; }
-.room-icon { display: inline-flex; grid-column: 2; grid-row: 1; padding-top: 1px; color: var(--tone); }
+.room-icon { display: inline-flex; grid-column: 2; grid-row: 1; padding-top: 1px; color: var(--tone-text); }
 .room-short {
   display: flow-root;
   grid-column: 1 / -1;
   grid-row: 2;
   align-self: end;
-  color: var(--tone);
+  color: var(--tone-text);
   font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.2;
@@ -182,8 +199,8 @@
 /* Пустой фильтр — канон .empty карточкой, первым в доске: виден сразу под
  * полосой фильтров, а не под всеми этажами. */
 .rooms-grid > .empty {
-  background: var(--card);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
 }
 
@@ -204,7 +221,10 @@
 .room-panel-body { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
 .room-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 /* Фокус при открытии — на заголовке (номер читается диктором), а не на «×». */
-.room-panel-title { outline: none; font-size: var(--fs-lg); font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.room-panel-title {
+  outline: none; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
 .room-panel-close { min-width: 44px; padding: 0; }
 .room-panel-status {
   display: flex;
@@ -214,7 +234,7 @@
   padding: 8px 12px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--tone) 13%, var(--card));
-  color: var(--tone);
+  color: var(--tone-text);
   font-size: var(--fs-sm);
   font-weight: 600;
 }
@@ -252,7 +272,7 @@
   .rooms-floor[data-filter-floor="none"], .rooms-floor[data-filter-floor="unlisted"] { grid-column: span 3; }
   .rooms-row { grid-template-columns: 1fr; }
   .rooms-row-title { flex-direction: row; gap: 6px; justify-content: flex-start; padding: 0; background: none; }
-  .rooms-row-number, .rooms-row-word { font-size: var(--fs-lg); font-weight: 600; color: var(--text); }
+  .rooms-row-number, .rooms-row-word { font-size: var(--fs-lg); font-weight: 700; color: var(--text); }
   .rooms-cells { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .rooms-sides { gap: 16px; }
   .room { min-height: 78px; padding: 10px; }

@@ -1,6 +1,7 @@
 /* Страницы хаускипинга — «Выезды и уборка» и «Этажи» (кабинет v3, #639).
  * Подключаются блоком head этих двух страниц; общие компоненты — styles.css,
- * цвета — только токены theme.css. */
+ * цвета — только токены theme.css. Вид «небо и стекло» (#1322): плитки, этажи
+ * и горничные — стекло --panel; наведение — рамкой, не светлой подложкой. */
 
 /* Доска «Выезды и уборка» (spec 0046 §6, вид — #639). Шаг пути — цветной точкой
  * тех же тонов, что у доски «Номера» (theme.css, --room-*): статус номера
@@ -29,19 +30,19 @@
 .turnover-step {
   display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
   min-height: 72px; padding: 10px 12px;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--panel-edge); border-radius: var(--radius);
   box-shadow: var(--shadow);
   color: var(--text); text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: border-color 0.15s ease;
 }
-a.turnover-step:hover { border-color: var(--line-strong); background: var(--row-hover); }
+a.turnover-step:hover { border-color: var(--line-strong); }
 .turnover-step-label {
   display: flex; align-items: flex-start; gap: 6px;
   font-size: var(--fs-xs); font-weight: 500; line-height: 1.3; color: var(--text-2);
 }
 /* Точка — у первой строки: на телефоне «Ждут проверки» переносится. */
 .turnover-step-label > .step-dot { margin-top: 0.3em; }
-.turnover-step-num { font-size: var(--fs-h1); font-weight: 700; line-height: 1; }
+.turnover-step-num { font-family: var(--font-display); font-size: var(--fs-h1); font-weight: 800; line-height: 1; }
 .turnover-step.is-zero .turnover-step-num { color: var(--faint); }
 .turnover-cleaned { display: flex; align-items: center; gap: 6px; }
 .turnover-cleaned > .icon { color: var(--ok); }
@@ -69,7 +70,7 @@ a.turnover-step:hover { border-color: var(--line-strong); background: var(--row-
 .turnover-row { display: flex; flex-direction: column; gap: 12px; }
 .turnover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .turnover-id { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.turnover-room { font-size: 24px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+.turnover-room { font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: -0.01em; }
 .turnover-when {
   display: flex; align-items: flex-start; gap: 6px;
   font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;
@@ -96,11 +97,12 @@ a.turnover-step:hover { border-color: var(--line-strong); background: var(--row-
 }
 
 /* Страница «Этажи» (spec 0053 §5, вид — #639): время раздачи — зелёным значком
- * под пояснением. */
+ * под пояснением; дымка — по стеклу: прямо на небе днём --ok держит лишь 4.45:1 (#1322). */
 .floors-stamp {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
   min-height: 28px; padding: 2px 12px; border-radius: 999px;
-  background: var(--ok-soft); color: var(--ok); font-size: var(--fs-sm); font-weight: 600;
+  background: linear-gradient(var(--ok-soft), var(--ok-soft)), var(--panel); color: var(--ok);
+  font-size: var(--fs-sm); font-weight: 600;
 }
 .floors-table td:first-child { width: 96px; font-weight: 600; }
 
@@ -114,26 +116,29 @@ a.turnover-step:hover { border-color: var(--line-strong); background: var(--row-
 .floors-person {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   min-height: 44px; padding: 6px 14px; border-radius: 14px;
-  border: 1px solid var(--line); background: var(--card); color: var(--text);
+  border: 1px solid var(--panel-edge); background: var(--panel); color: var(--text);
   font: inherit; text-align: left; cursor: grab; touch-action: manipulation;
 }
 .floors-person:hover { border-color: var(--line-strong); }
 .floors-person-name { font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
 .floors-person-floors { font-size: var(--fs-xs); color: var(--muted); }
+/* Выбрана — рамкой --accent-text: светлая --accent к стеклу не держит 3:1 (#1322). */
 .floors-person[aria-pressed="true"], .floor-card:has(.floor-card-pick[aria-pressed="true"]) {
-  border-color: var(--accent); background: var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--accent-text); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel);
+  box-shadow: 0 0 0 1px var(--accent-text);
 }
 .floors-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .floor-cell {
   display: flex; flex-direction: column; gap: 6px; min-height: 96px; padding: 8px;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--panel-edge); border-radius: var(--radius);
   box-shadow: var(--shadow); cursor: default;
 }
-/* Этаж с горничной — тоном акцента: занятые видно среди пустых с одного взгляда (#758). */
-.floor-cell:has(.floor-card) { background: var(--accent-soft); border-color: var(--accent-line); }
+/* Этаж с горничной — голубой дымкой по стеклу: занятые видно среди пустых с одного взгляда (#758). */
+.floor-cell:has(.floor-card), .floor-cell.is-over {
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); border-color: var(--accent-line);
+}
 .is-picking .floor-cell { border-style: dashed; border-color: var(--accent-line); cursor: pointer; }
-.floor-cell.is-over { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+.floor-cell.is-over { border-style: solid; border-color: var(--accent-text); }
 .floor-cell-title {
   align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; border-radius: 6px; background: none;
   color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer;
@@ -141,7 +146,7 @@ a.turnover-step:hover { border-color: var(--line-strong); background: var(--row-
 .floor-cards { display: flex; flex-direction: column; gap: 4px; }
 .floor-card {
   display: flex; align-items: center; gap: 2px; min-height: 44px;
-  border: 1px solid var(--accent-line); border-radius: 10px; background: var(--card); cursor: grab;
+  border: 1px solid var(--accent-line); border-radius: 10px; background: var(--panel); cursor: grab;
 }
 .floor-card-pick {
   flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 4px 8px; border: 0; background: none;
