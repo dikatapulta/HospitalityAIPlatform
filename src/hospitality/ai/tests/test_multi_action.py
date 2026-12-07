@@ -278,7 +278,7 @@ async def test_evals_plumbing_on_fake_provider(
     assert ok, detail
     # «Да» ушло классификатору с историей хода предложения.
     assert provider.calls[1].messages[-2].content == f"{CLEANING_QUESTION}\nПочинить кондиционер?"
-    assert len(multi_need.SCENARIOS) == 9
+    assert len(multi_need.SCENARIOS) == 18
 
 
 def test_evals_check_catches_merged_lost_and_wrong_language() -> None:
@@ -307,3 +307,12 @@ def test_evals_check_catches_merged_lost_and_wrong_language() -> None:
     done = orchestrator.OrchestratorTurn(TurnKind.ACTION_DONE, "Дайын.", created_request_ids=ids)
     assert multi_need._check(yes, done)[0]
     assert not multi_need._check(yes, replace(done, created_request_ids=ids[:1]))[0]
+    # Длинное сообщение (#1256): черновик на каждую просьбу и время завтрака в ответе.
+    five, seven = multi_need.Scenario("ru", "five"), multi_need.Scenario("en", "seven")
+    breakfast = "Завтрак с 07:00 до 10:30. Принести воды? Починить душ?"
+    assert multi_need._check(five, awaiting(breakfast, "room-service", "engineering"))[0]
+    no_breakfast = awaiting("Принести воды? Починить душ?", "room-service", "engineering")
+    assert not multi_need._check(five, no_breakfast)[0]
+    all_four = ("room-service", "housekeeping", "housekeeping", "engineering")
+    assert multi_need._check(seven, awaiting("Breakfast 07:00–10:30. Water?", *all_four))[0]
+    assert not multi_need._check(seven, awaiting("Breakfast 07:00.", "housekeeping", "it"))[0]

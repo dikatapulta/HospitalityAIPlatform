@@ -1,0 +1,1 @@
+- [ ] 07.12 — ревью PR #1312 — `ai/evals/multi_need.py`: `GUEST_TURN_SECONDS = 25.0` — копия `GUEST_TURN_DEADLINE_SECONDS` из `channels/common/guest_turn.py` ([spec 0055](../specs/0055-guest-turn-deadline.md)); импортом её не взять (слои). Сменят потолок канала — платный набор молча мерит старый потолок. Тест в `tests/` (там видны оба слоя), сверяющий два числа.

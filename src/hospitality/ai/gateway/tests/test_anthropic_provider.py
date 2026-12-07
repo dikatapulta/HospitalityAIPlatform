@@ -202,6 +202,28 @@ async def test_omits_system_when_not_given(stub_sdk: type[_StubAsyncAnthropic]) 
     assert stub.create_kwargs["system"] is anthropic.omit
 
 
+@pytest.mark.parametrize(
+    ("model", "thinking_off", "expected"),
+    [
+        # Повтор оборванного ответа — без мышления (#1256): Sonnet 5 думает по умолчанию.
+        ("claude-sonnet-5", True, {"type": "disabled"}),
+        # Opus 4.8 и Haiku 4.5 без параметра и так не думают — параметр не уходит.
+        ("claude-opus-4-8", True, anthropic.omit),
+        ("claude-haiku-4-5", True, anthropic.omit),
+        # Обычный вызов — умолчание модели, как до #1256.
+        ("claude-sonnet-5", False, anthropic.omit),
+    ],
+)
+async def test_thinking_off_goes_only_to_models_that_think_by_default(
+    stub_sdk: type[_StubAsyncAnthropic], model: str, thinking_off: bool, expected: object
+) -> None:
+    provider = AnthropicProvider(api_key="test-key", model=model, timeout_seconds=7.0)
+    await provider.complete(SIMPLE_REQUEST.model_copy(update={"thinking_off": thinking_off}))
+    stub = stub_sdk.last_instance
+    assert stub is not None and stub.create_kwargs is not None
+    assert stub.create_kwargs["thinking"] == expected
+
+
 _STABLE = "Ты — консьерж отеля.\n\n# Справочник\n\nЗавтрак с 7:00."
 _TURN = "\n\n# Комната гостя\n\n305"
 

@@ -11,7 +11,7 @@ Task 0014). SDK-ретраи выключены (`max_retries=0`): ретраи 
 from __future__ import annotations
 
 import base64
-from typing import Any, cast
+from typing import Any, Final, cast
 
 import anthropic
 from anthropic.types import MessageParam, TextBlockParam
@@ -24,6 +24,12 @@ from hospitality.ai.gateway.provider import (
     status_error,
 )
 from hospitality.ai.gateway.schemas import LlmMessage, LlmRequest, ToolCall
+
+# Модели прайс-листа, у которых мышление включено по умолчанию и выключается
+# `thinking: {type: "disabled"}` (#1256; доки Anthropic, страница Thinking, сверено
+# 07.12.2026): только Sonnet 5. Opus 4.8 и Haiku 4.5 без параметра и так не думают —
+# им `LlmRequest.thinking_off` не уходит.
+_THINKING_OFF_MODELS: Final = frozenset({"claude-sonnet-5"})
 
 
 class AnthropicProvider:
@@ -70,6 +76,11 @@ class AnthropicProvider:
                 tool_choice=(
                     {"type": "tool", "name": request.forced_tool}
                     if request.forced_tool is not None
+                    else anthropic.omit
+                ),
+                thinking=(
+                    {"type": "disabled"}
+                    if request.thinking_off and self._model in _THINKING_OFF_MODELS
                     else anthropic.omit
                 ),
             )
