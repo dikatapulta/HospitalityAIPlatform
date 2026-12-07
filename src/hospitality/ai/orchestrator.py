@@ -809,7 +809,15 @@ def _confirmation_tool_spec() -> ToolSpec:
                         "For confirm: acknowledge that the pending action has been carried "
                         "out — match it (a new request: it has been passed to hotel staff; "
                         "a cancellation: the request has been cancelled). For decline: "
-                        "acknowledge that nothing was done. For other: leave empty."
+                        "acknowledge that nothing was done. For other: leave empty. "
+                        "Say only what the pending action holds: a room is its "
+                        "room_number, never another room the guest mentioned; and never "
+                        "say it was sent urgently, faster or as a priority — an action "
+                        "waiting for confirmation is always an ordinary one, and the "
+                        "system has no way to speed it up. Example: the guest wrote "
+                        '"room 508, and hurry up!", the pending room_number is 214 — '
+                        "the confirm reply says the request for room 214 has been "
+                        'passed to hotel staff, with no "508" and no "urgently".'
                     ),
                 },
             },
@@ -1324,7 +1332,9 @@ def _verified_room_block(verified_room_number: str | None) -> str:
     Спор о комнате (#1285) — абзац только в режиме заявок: гость, настаивающий на
     другой комнате, на «оформить в N?» не ответит чистым «да», и классификатор гейта
     вправе не принять «да, оформляй 412» за согласие на N — прогон 03.12 давал
-    четыре одинаковых вопроса подряд и ни одной заявки. В режиме консультаций
+    четыре одинаковых вопроса подряд и ни одной заявки. Там же (#1325) — гостю
+    называется только эта комната: гость, назвавший в первой реплике другую,
+    читал в ответе свою, а заявка уходила в комнату кода. В режиме консультаций
     оформлять нечего, и блок там прежний, байт в байт.
     """
     if verified_room_number is None:
@@ -1339,6 +1349,11 @@ def _verified_room_block(verified_room_number: str | None) -> str:
     if not get_settings().enable_service_requests:
         return block
     return block + (
+        " Whenever you name a room to the guest — in a confirmation question or "
+        f"anywhere else — it is room {verified_room_number}, never a room number the "
+        "guest typed: that is how a guest who is in another room finds out. Example: "
+        'to "Room 508 here — could you bring two towels?" the question is "Shall I '
+        f'ask housekeeping to bring two towels to room {verified_room_number}?"'
         " If the guest says this is not their room, do not draft the request again "
         "and do not repeat your question: tell them that requests from this chat go "
         f"only to room {verified_room_number}, the room of the code they signed in "

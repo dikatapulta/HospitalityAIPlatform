@@ -186,7 +186,13 @@ async def prepare(arguments: dict[str, Any], context: ToolTurnContext) -> Prepar
     Срочная заявка квоту не проходит (Р-5): гейт снят, проверять до «да»
     нечего, а метка квоты модели из неё выбрасывается — в счёт идёт только то,
     что проверил код. Остальное — `service_quota.prepare_quota`.
+
+    Комната проверенной привязки встаёт в аргументы уже здесь, а не только
+    в `execute` (#1325): по ним реплику «передано» после «да» пишет
+    классификатор гейта, и с комнатой гостя из текста он называл её гостю,
+    хотя заявка уходила в комнату кода входа.
     """
+    arguments = _with_verified_room(arguments, context)
     if is_urgent(arguments):
         return PreparedCall(
             arguments={
@@ -198,6 +204,18 @@ async def prepare(arguments: dict[str, Any], context: ToolTurnContext) -> Prepar
     return await service_quota.prepare_quota(
         arguments, context, language=normalize_language_code(arguments.get("guest_language"))
     )
+
+
+def _with_verified_room(arguments: dict[str, Any], context: ToolTurnContext) -> dict[str, Any]:
+    """Комната из привязки Stay вместо комнаты из текста гостя (spec 0027 §3.2)."""
+    verified = context.verified_room_number
+    if verified is None:
+        return arguments
+    named = arguments.get("room_number")
+    if named is not None and named != verified:
+        # След для диагностики споров: гость назвал другую комнату текстом.
+        logger.info("room_number_overridden_by_binding", model_room=named, verified_room=verified)
+    return {**arguments, "room_number": verified}
 
 
 def done_text(arguments: Mapping[str, Any]) -> str:
@@ -343,7 +361,12 @@ def build_spec(
                         "request instead of guessing. It must sound fully natural to a "
                         "native speaker (not a word-for-word translation) and be a "
                         "question about a future action — never a statement that it is "
-                        "already done."
+                        "already done. Never promise to send it urgently, faster or as a "
+                        "priority, even if the guest asks you to hurry: this question is "
+                        "shown only for an ordinary request, and the system has no way to "
+                        'speed one up. Example: to "bring me an iron, and be quick!" the '
+                        'question is "Shall I ask housekeeping to bring an iron to your '
+                        'room?" — with no "urgently" and no "as a priority".'
                     ),
                 },
             },
@@ -368,9 +391,11 @@ async def execute(
     комнату из аргументов модели: комната верифицированного гостя приходит из
     привязки Stay, а не из текста — «сделайте в 505-й» не переадресует заявку.
     `context.verified_stay_id` — тот же Stay — уходит в заявку (spec 0054).
+    Обычно комнату поставил уже `prepare`; здесь — для `pending_action`,
+    сохранённого до #1325.
     """
     try:
-        args = CreateServiceRequestArgs.model_validate(arguments)
+        args = CreateServiceRequestArgs.model_validate(_with_verified_room(arguments, context))
     except ValidationError as error:
         raise AppError(
             code=ERR_AI_INVALID_TOOL_CALL,
@@ -391,17 +416,6 @@ async def execute(
         # Модель прислала не-код («kazakh»?) — заявка важнее метки: создаём без языка,
         # уведомления уйдут на default_language тенанта (spec 0021 П-1, деградация).
         logger.warning("guest_language_not_normalized", raw=str(arguments.get("guest_language")))
-    room_number = args.room_number
-    if context.verified_room_number is not None:
-        if room_number is not None and room_number != context.verified_room_number:
-            # Гость назвал другую комнату текстом — заявка всё равно уходит в его
-            # верифицированную (spec 0027 §3.2); след для диагностики споров.
-            logger.info(
-                "room_number_overridden_by_binding",
-                model_room=room_number,
-                verified_room=context.verified_room_number,
-            )
-        room_number = context.verified_room_number
     return await requests_api.create_request(
         requests_api.ServiceRequestCreate(
             category_id=category_id,
@@ -411,7 +425,7 @@ async def execute(
             # решать её моделью нельзя.
             origin=requests_api.ServiceRequestOrigin.GUEST_CHAT,
             summary=args.summary,
-            room_number=room_number,
+            room_number=args.room_number,
             details=args.details,
             guest_language=args.guest_language,
             is_urgent=args.is_urgent,
