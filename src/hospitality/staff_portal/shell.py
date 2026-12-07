@@ -306,5 +306,5 @@ def shell_context(
         ),
         "user_name": name,
         "user_initial": (name[:1] or "·").upper(),
-        "role_label": team.role_label(staff.role_key),
+        "role_label": team.role_label(staff.role_key, platform_admin=staff.is_platform_admin),
     }

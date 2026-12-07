@@ -236,7 +236,9 @@ async def select_tenant(request: Request) -> Response:
                 {
                     "tenant_slug": membership.tenant_slug,
                     "tenant_name": membership.tenant_name,
-                    "role_label": team.role_label(membership.role_key),
+                    "role_label": team.role_label(
+                        membership.role_key, platform_admin=active.is_platform_admin
+                    ),
                 }
                 for membership in memberships
             ],
