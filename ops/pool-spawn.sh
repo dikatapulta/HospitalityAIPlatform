@@ -308,6 +308,7 @@ cmd_spawner() {
     echo "pool: сторож работает — окон не больше $(cap), при памяти warn — до ${MIN_WINDOWS}; ${WORKER_MODEL} ${WORKER_EFFORT}, логи ${WORKERS}/"
     local ticks=0
     while spawner_is_me; do
+        keep_fresh # ops/pool-supervise.sh: ночная чистка /tmp (#1313)
         pool_stall # ops/pool-spawn-reap.sh
         spawn_tick
         # shellcheck disable=SC2034 # читает ops/pool-spawn-reap.sh (сон Mac)
