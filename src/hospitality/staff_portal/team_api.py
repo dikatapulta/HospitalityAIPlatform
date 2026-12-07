@@ -32,8 +32,12 @@ from hospitality.platform import (
     staff_superadmin,
     staff_team,
 )
-from hospitality.platform.models import MAX_JOB_TITLE_CHARS, AiRecipient, StaffRole
-from hospitality.platform.staff_memo_stages import MAX_MEMO_STAGE
+from hospitality.platform.models import (
+    MAX_JOB_TITLE_CHARS,
+    MAX_MEMO_STAGE,
+    AiRecipient,
+    StaffRole,
+)
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
 from hospitality.staff_portal import memos, memos_push, team
@@ -45,8 +49,14 @@ router = APIRouter(prefix="/{tenant_slug}/api", tags=["staff-portal"])
 _manager_role: Final = staff_auth.require_role(StaffRole.MANAGER)
 
 
+def _one_line(value: str) -> str:
+    """Должность — одной строкой: на листе записки она стоит перед именем."""
+    return " ".join(value.split())
+
+
 class InviteBody(BaseModel):
-    """«Пригласить»: имя (его увидит сам сотрудник), логин, уровень и службы.
+    """«Пригласить»: имя (его увидит сам сотрудник), логин, уровень и службы; при
+    записках — должность и этап подписи (#1328), те же поля, что у строки сотрудника.
 
     Формат и свободу логина проверяет `staff_invites.create_invite`
     (ERR-AUTH-012, spec 0037 §4), службы — `team.normalized_service_keys`
@@ -56,6 +66,9 @@ class InviteBody(BaseModel):
     login: str = Field(max_length=64)
     role_key: StaffRole
     service_keys: list[str] = Field(default_factory=list, max_length=50)
+    job_title: str = Field(default="", max_length=MAX_JOB_TITLE_CHARS)
+    memo_stage: int | None = Field(default=None, ge=1, le=MAX_MEMO_STAGE)
+    memo_stage_required: bool = False
     # Пароль того, кто приглашает, — только у уровня «Менеджер» (#970).
     password: str | None = Field(default=None, max_length=256)
 
@@ -66,6 +79,8 @@ class InviteBody(BaseModel):
         if not stripped:
             raise ValueError("invited name must not be blank")
         return stripped
+
+    _job_title_one_line = field_validator("job_title")(_one_line)
 
 
 class AccessBody(BaseModel):
@@ -98,10 +113,7 @@ class JobTitleBody(BaseModel):
 
     job_title: str = Field(max_length=MAX_JOB_TITLE_CHARS)
 
-    @field_validator("job_title")
-    @classmethod
-    def _one_line(cls, value: str) -> str:
-        return " ".join(value.split())
+    _job_title_one_line = field_validator("job_title")(_one_line)
 
 
 class MemoStageBody(BaseModel):
@@ -146,8 +158,11 @@ async def require_grant_password(
 async def create_team_invite(request: Request, body: InviteBody) -> InviteLinkView:
     """Ссылку менеджер передаёт сам (WhatsApp/лично) — email-порта нет
     (spec 0033 §3.4). Старое приглашение того же человека не гасится
-    автоматически: увидев две строки в списке, менеджер отзывает лишнюю."""
+    автоматически: увидев две строки в списке, менеджер отзывает лишнюю.
+    Должность или этап при выключенных записках — 404, как у строки сотрудника."""
     context = await _authorized_manager(request)
+    if body.job_title or body.memo_stage is not None:
+        await memos.require_section(context)
     service_keys = await team.normalized_service_keys(body.role_key, body.service_keys)
     if body.role_key is StaffRole.MANAGER:
         await require_grant_password(request, context, body.password)
@@ -158,6 +173,9 @@ async def create_team_invite(request: Request, body: InviteBody) -> InviteLinkVi
         body.login,
         invited_by=context.user_id,
         service_keys=service_keys,
+        job_title=body.job_title or None,
+        memo_stage=body.memo_stage,
+        memo_stage_required=body.memo_stage_required,
         actor=context.actor(),
     )
     return InviteLinkView(
