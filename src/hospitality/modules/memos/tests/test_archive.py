@@ -1,5 +1,6 @@
-"""Архив месяца (spec 0088 §9, PR 2): что вошло и что нет, кто вправе, подтверждение,
-журнал выгрузок, строка участнику, срок хранения журнала.
+"""Архив месяца (spec 0088 §9, PR 2): что вошло и что нет, кто вправе (и суперадмин —
+хранитель по умолчанию, #1358), подтверждение, журнал выгрузок, строка участнику, срок
+хранения журнала.
 
 Времена записок сдвигаются в базе в закончившийся месяц: подтверждаемое содержимое
 времён не несёт, доказательства сходятся как были. Март 2026 для прогона всегда прошлый.
@@ -32,6 +33,7 @@ from hospitality.modules.memos.tests.conftest import (
     sent_memo,
     stage_of,
 )
+from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.field_encryption import decrypt_field, field_aad
 from hospitality.platform.models import TenantMembership, User
 from hospitality.platform.staff_auth import ERR_AUTH_FORBIDDEN, StaffContext
@@ -46,6 +48,7 @@ from hospitality.platform.staff_passkeys import ERR_AUTH_CONFIRMATION_FAILED
 from hospitality.platform.staff_team import deactivate_member
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
+from hospitality.shared.events import OutboxEvent
 from hospitality.shared.tenancy import tenant_context
 from tests.passkey_authenticator import IPHONE_SAFARI_UA, SoftAuthenticator, staff_member
 from tests.test_staff_auth import PASSWORD
@@ -307,26 +310,21 @@ async def test_memo_edited_in_database_stays_with_a_warning(
 
 
 async def test_only_an_active_keeper_gets_the_archive(hotel: Hotel, keeper: StaffContext) -> None:
-    """Не-хранитель, менеджер, участник записки, суперадмин с отметкой и отключённый
-    хранитель — ERR-AUTH-003 на каждом шаге: вкладка, окно подтверждения, файл."""
+    """Не-хранитель, менеджер, участник записки и отключённый хранитель — ERR-AUTH-003 на
+    каждом шаге: вкладка, окно подтверждения, файл. Суперадмин — ниже: он хранитель по
+    умолчанию (#1358)."""
     await _decided(hotel, MARCH_START)
     with tenant_context(hotel.tenant_id):
         request = await memos_api.begin_archive(keeper, MARCH)
     answer = memos_api.PasswordAnswer(
         challenge_id=request.challenge_id, password=PASSWORD, client_ip=IP
     )
-    superadmin = (await staff_member(hotel.tenant_id, hotel.slug)).context
-    await _make_keeper(hotel, superadmin)
-    async with platform_session_scope() as session:
-        await session.execute(
-            update(User).where(User.id == superadmin.user_id).values(is_platform_admin=True)
-        )
     await deactivate_member(
         keeper.user_id, hotel.tenant_id, actor_user_id=hotel.other_manager.user_id
     )
     builder = _Builder()
     with tenant_context(hotel.tenant_id):
-        for staff in (hotel.author, hotel.boss, hotel.other_manager, superadmin, keeper):
+        for staff in (hotel.author, hotel.boss, hotel.other_manager, keeper):
             assert not await memos_api.is_archive_keeper(staff)
             assert await _code(memos_api.list_archive_months(staff)) == ERR_AUTH_FORBIDDEN
             assert await _code(memos_api.begin_archive(staff, MARCH)) == ERR_AUTH_FORBIDDEN
@@ -334,6 +332,63 @@ async def test_only_an_active_keeper_gets_the_archive(hotel: Hotel, keeper: Staf
             assert await _code(refused) == ERR_AUTH_FORBIDDEN
     assert builder.archive is None
     assert await _exports(hotel) == []
+
+
+async def _superadmin(hotel: Hotel) -> StaffContext:
+    """Суперадмин отеля: учётка с флагом и членством, без отметки хранителя."""
+    superadmin = (await staff_member(hotel.tenant_id, hotel.slug)).context
+    async with platform_session_scope() as session:
+        await session.execute(
+            update(User).where(User.id == superadmin.user_id).values(is_platform_admin=True)
+        )
+    return superadmin.model_copy(update={"is_platform_admin": True})
+
+
+async def _alerts() -> list[dict[str, object]]:
+    async with platform_session_scope() as session:
+        rows = await session.scalars(
+            select(OutboxEvent).where(OutboxEvent.event_name == "staff.superadmin_acted")
+        )
+        return [row.payload for row in rows]
+
+
+async def test_superadmin_is_a_keeper_by_default_and_the_founder_is_told(
+    hotel: Hotel, keeper: StaffContext
+) -> None:
+    """Суперадмин без отметки (#1358) видит месяцы и скачивает тот же месяц, что хранитель;
+    строка журнала — его, `SuperadminActed` — основателю, участник видит выгрузку с пометкой
+    суперадмина. Выгрузка хранителя основателю не идёт."""
+    march = await _decided(hotel, MARCH_START)
+    superadmin = await _superadmin(hotel)
+    with tenant_context(hotel.tenant_id):
+        assert await memos_api.is_archive_keeper(superadmin)
+        months = await memos_api.list_archive_months(superadmin)
+    assert [month.memo_count for month in months if month.month == MARCH] == [1]
+
+    by_keeper = await _download(hotel, keeper)
+    assert await _alerts() == []
+    builder = _Builder()
+    with tenant_context(hotel.tenant_id):
+        request = await memos_api.begin_archive(superadmin, MARCH)
+        answer = memos_api.PasswordAnswer(
+            challenge_id=request.challenge_id, password=PASSWORD, client_ip=IP
+        )
+        file = await memos_api.complete_archive(superadmin, MARCH, answer, builder)
+    assert builder.archive is not None and builder.archive.memos == by_keeper.memos
+    assert file.by_superadmin and file.content == FILE
+
+    rows = {row.user_id: row for row in await _exports(hotel)}
+    assert set(rows) == {keeper.user_id, superadmin.user_id}
+    assert rows[superadmin.user_id].id == file.export_id
+    [alert] = await _alerts()
+    assert alert["kind"] == SuperadminActionKind.MEMO_ARCHIVE_EXPORTED.value
+    assert alert["actor_user_id"] == str(superadmin.user_id)
+    with tenant_context(hotel.tenant_id):
+        card = await memos_api.get_memo(hotel.author, march)
+        # Карточка чужой записки суперадмину по-прежнему закрыта (spec 0044).
+        assert await _code(memos_api.get_memo(superadmin, march)) == memos_api.ERR_MEMO_NOT_FOUND
+    by_whom = {seen.user_id: seen.by_superadmin for seen in card.archive_exports}
+    assert by_whom == {keeper.user_id: False, superadmin.user_id: True}
 
 
 async def test_nothing_is_read_without_confirmation(hotel: Hotel, keeper: StaffContext) -> None:

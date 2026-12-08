@@ -1,6 +1,7 @@
 """«Архив» хранителя в кабинете (spec 0088 §3–§5, §9; #1214, PR 3).
 
-Вкладку и файл видит только действующий хранитель; файл — листы записок без кабинета,
+Вкладку и файл видит только действующий хранитель и суперадмин отеля — хранитель по
+умолчанию (#1358, его скачивание — пуш менеджерам); файл — листы записок без кабинета,
 реестр без формул, номера незавершённых и суммы; участник видит выгрузку на карточке со
 способом подтверждения и сбросом пароля. Хранителя назначает суперадмин, менеджер его не
 назначает и пароль ему не сбрасывает (ревью PR #1229).
@@ -43,11 +44,14 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     MEMOS,
     NEW_PASSWORD,
     SAME_ORIGIN,
+    RecordingPush,
     _confirmed,
     _draft,
     _hotel,
     _login,
     _member,
+    _phone,
+    _pushes,
     app,  # noqa: F401  (фикстура для pytest)
     fake_push,  # noqa: F401  (фикстура для pytest)
     shared_redis,  # noqa: F401  (фикстура для pytest)
@@ -325,10 +329,7 @@ async def test_memo_edited_in_database_is_marked(
 
 
 async def test_only_the_keeper_sees_the_tab_and_the_file(
-    stand: dict[str, AsyncClient],
-    client: AsyncClient,
-    second_client: AsyncClient,
-    portal_hotel: PortalHotel,
+    stand: dict[str, AsyncClient], client: AsyncClient, portal_hotel: PortalHotel
 ) -> None:
     _, boss_id, keeper_id = await _people(stand, portal_hotel)
     await _decided(stand, portal_hotel, boss_id)
@@ -336,8 +337,7 @@ async def test_only_the_keeper_sees_the_tab_and_the_file(
     assert f'href="{ARCHIVE}"' in (await keeper.get(MEMOS)).text
 
     await submit_login(client, portal_hotel.login)  # менеджер отеля
-    await _superadmin_session(second_client, portal_hotel)
-    for other in (stand["author"], stand["boss"], client, second_client):
+    for other in (stand["author"], stand["boss"], client):
         assert (await other.get(ARCHIVE)).status_code == 404
         assert f'href="{ARCHIVE}"' not in (await other.get(MEMOS)).text
         refused = await _begin(other)
@@ -385,6 +385,41 @@ async def test_only_the_keeper_sees_the_tab_and_the_file(
     await _hotel(portal_hotel.tenant_id, enabled=False)
     assert (await keeper.get(ARCHIVE)).status_code == 404
     assert (await _begin(keeper)).status_code == 404
+
+
+async def test_superadmin_downloads_and_managers_are_told(
+    stand: dict[str, AsyncClient],
+    client: AsyncClient,
+    portal_hotel: PortalHotel,
+    fake_push: RecordingPush,
+) -> None:
+    """Суперадмин — хранитель по умолчанию (#1358): вкладка и файл без отметки, своё
+    вступление; файл, вкладка и карточка участника называют его «Суперадмин»; менеджерам —
+    пуш с месяцем. Скачивание хранителем пуша менеджерам не даёт."""
+    _, boss_id, _ = await _people(stand, portal_hotel)
+    memo_id = await _decided(stand, portal_hotel, boss_id)
+    phone = await _phone(portal_hotel.tenant_id, portal_hotel.user_id)
+    _files(await _download(stand["stranger"]))
+    assert _pushes(fake_push, phone) == []
+
+    await _superadmin_session(client, portal_hotel)
+    assert f'href="{ARCHIVE}"' in (await client.get(MEMOS)).text
+    page = (await client.get(ARCHIVE)).text
+    assert texts.ARCHIVE_INTRO_SUPERADMIN in page and texts.ARCHIVE_INTRO not in page
+    files = _files(await _download(client))
+    assert "скачал(а) Суперадмин" in files[memos_archive_file.REGISTER_HTML].decode()
+    [push] = _pushes(fake_push, phone)
+    assert push["body"] == "Суперадмин скачал архив записок за март 2026"
+    assert push["url"] == MEMOS
+
+    page = (await client.get(ARCHIVE)).text
+    assert "Скачал(а) Суперадмин — подтверждено паролем кабинета" in page
+    assert "Скачал(а) Хадиша Хранитель" in page
+    card = (await stand["author"].get(f"{MEMOS}/{memo_id}")).text
+    assert "В архиве отеля за март 2026, скачал(а) Суперадмин" in card
+    assert texts.ARCHIVE_INTRO not in card and "Бывший сотрудник" not in card
+    # Право — только на файл: карточка чужой записки суперадмину не открывается.
+    assert (await client.get(f"{MEMOS}/{memo_id}")).status_code == 404
 
 
 async def test_participant_sees_the_export_and_the_password_reset(

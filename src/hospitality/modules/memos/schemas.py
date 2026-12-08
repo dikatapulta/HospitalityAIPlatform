@@ -260,6 +260,9 @@ class ArchiveExportRead(_ProofRead):
     user_id: uuid.UUID
     exported_at: datetime
     method: ConfirmationMethod
+    # Скачал суперадмин отеля — хранитель по умолчанию (#1358): кабинет называет его
+    # «Суперадмин», в списке сотрудников его нет.
+    by_superadmin: bool = False
 
 
 class MemoCard(MemoSummary):
@@ -330,6 +333,9 @@ class ArchiveFile(BaseModel):
     content: bytes = Field(repr=False)
     sha256: str
     memo_count: int
+    export_id: uuid.UUID
+    # Скачал суперадмин (#1358) — кабинет шлёт пуш менеджерам отеля.
+    by_superadmin: bool = False
 
 
 class MemoParticipants(BaseModel):

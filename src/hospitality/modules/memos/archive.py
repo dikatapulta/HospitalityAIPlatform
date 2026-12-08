@@ -6,6 +6,10 @@
 (`build`), считает SHA-256 собранного файла и пишет строку журнала — и только потом
 возвращает файл. Функции, отдающей записки месяца без этих шагов, модуль не экспортирует.
 
+Хранитель — назначенный сотрудник или суперадмин отеля, хранитель по умолчанию (#1358).
+Скачивание суперадмином — та же строка журнала и в той же транзакции `SuperadminActed`
+основателю; пуш менеджерам отеля шлёт кабинет по `ArchiveFile.by_superadmin`.
+
 Месяц — календарный, по поясу отеля; предлагаются закончившиеся, от первой хранимой
 отправленной записки. Записка относится к месяцу завершения — решения или отзыва после
 отправки (`access.archived_at`). Объяснительных, требований, черновиков и просмотров в
@@ -60,10 +64,12 @@ from hospitality.modules.memos.schemas import (
 )
 from hospitality.modules.memos.service import hotel_config
 from hospitality.modules.memos.signing import confirm_answer
+from hospitality.platform.events import SuperadminActed, SuperadminActionKind
 from hospitality.platform.staff_confirm import ConfirmationRequest, begin_confirmation
-from hospitality.platform.staff_memo_archive import is_memo_archive_keeper
+from hospitality.platform.staff_memo_archive import MemoArchiveAccess, memo_archive_access
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.events import publish
 from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -85,14 +91,16 @@ class _Period:
 
 
 async def is_archive_keeper(staff: StaffContext) -> bool:
-    """Показывать ли вкладку «Архив»: действующий хранитель, суперадмин — никогда."""
-    return await is_memo_archive_keeper(staff.user_id, staff.tenant_id)
+    """Показывать ли вкладку «Архив»: действующий хранитель или суперадмин отеля (#1358)."""
+    return await memo_archive_access(staff.user_id, staff.tenant_id) is not None
 
 
-async def _require_keeper(staff: StaffContext) -> None:
-    if not await is_archive_keeper(staff):
+async def _require_keeper(staff: StaffContext) -> MemoArchiveAccess:
+    access = await memo_archive_access(staff.user_id, staff.tenant_id)
+    if access is None:
         logger.warning("memo_archive_denied", user_id=str(staff.user_id))
         raise archive_forbidden()
+    return access
 
 
 def _next_month(month: date) -> date:
@@ -185,8 +193,9 @@ async def complete_archive(
     """Принять подтверждение, собрать файл месяца и записать выгрузку в журнал (§5).
 
     Отказ подтверждения — ERR-AUTH-017 (бюджет пароля — ERR-AUTH-006). Не собрался файл
-    или не записалась строка — файла нет; подтверждение при этом израсходовано."""
-    await _require_keeper(staff)
+    или не записалась строка — файла нет; подтверждение при этом израсходовано.
+    Суперадмин — ещё и `SuperadminActed` основателю в транзакции строки (#1358)."""
+    access = await _require_keeper(staff)
     zone = (await hotel_config(staff.tenant_id)).tzinfo
     async with session_scope() as session:
         period = await _finished_period(session, zone, month)
@@ -205,8 +214,18 @@ async def complete_archive(
         exported_at=utc_now(),
     )
     row.proof_ciphertext = seal_export_proof(row, proof)
+    by_superadmin = access is MemoArchiveAccess.SUPERADMIN
     async with session_scope() as session:
         session.add(row)
+        if by_superadmin:
+            await publish(
+                session,
+                SuperadminActed(
+                    kind=SuperadminActionKind.MEMO_ARCHIVE_EXPORTED,
+                    occurred_at=row.exported_at,
+                    actor_user_id=staff.user_id,
+                ),
+            )
     logger.info(
         "memo_archive_exported",
         export_id=str(row.id),
@@ -215,8 +234,15 @@ async def complete_archive(
         memos=row.memo_count,
         unfinished=len(archive.unfinished),
         method=proof.method.value,
+        access=access.value,
     )
-    return ArchiveFile(content=content, sha256=row.sha256, memo_count=row.memo_count)
+    return ArchiveFile(
+        content=content,
+        sha256=row.sha256,
+        memo_count=row.memo_count,
+        export_id=row.id,
+        by_superadmin=by_superadmin,
+    )
 
 
 async def _read_month(period: _Period) -> MonthArchive:

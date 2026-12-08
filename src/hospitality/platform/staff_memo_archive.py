@@ -15,13 +15,20 @@
 
 Каждая смена — строка журнала изменений (spec 0041) и `SuperadminActed` основателю в
 той же транзакции. Право проверяется по базе на каждом шаге архива
-(`is_memo_archive_keeper`): отключённый и стёртый сотрудник теряет его сразу, хотя
+(`memo_archive_access`): отключённый и стёртый сотрудник теряет его сразу, хотя
 отметка на отозванном членстве остаётся. В логах — id, без имён и логинов.
+
+Суперадмин отеля — хранитель по умолчанию, без отметки (слово основателя 08.12, #1358):
+архив ему открыт, пока живы его учётка и членство в отеле. В предел двух он не входит —
+это предел сотрудников отеля, — а его скачивание отель видит: строка журнала выгрузок,
+пуш менеджерам и `SuperadminActed` основателю (`modules/memos/archive.py`).
 """
 
 from __future__ import annotations
 
+import enum
 import uuid
+from collections.abc import Collection
 from typing import Final
 
 from sqlalchemy import ColumnElement, func, select
@@ -67,15 +74,47 @@ def _active_keepers(tenant_id: uuid.UUID) -> tuple[ColumnElement[bool], ...]:
     )
 
 
-async def is_memo_archive_keeper(user_id: uuid.UUID, tenant_id: uuid.UUID) -> bool:
-    """Действующий хранитель архива этого отеля; суперадмин — никогда."""
+class MemoArchiveAccess(enum.StrEnum):
+    """Чьё право на архив записок отеля: назначенного хранителя или суперадмина (#1358)."""
+
+    KEEPER = "keeper"
+    SUPERADMIN = "superadmin"
+
+
+async def memo_archive_access(user_id: uuid.UUID, tenant_id: uuid.UUID) -> MemoArchiveAccess | None:
+    """Право на архив записок этого отеля по базе: действующий хранитель с отметкой или
+    действующий суперадмин с действующим членством; иначе None."""
     async with platform_session_scope() as session:
-        found = await session.scalar(
-            select(TenantMembership.id)
-            .join(User, TenantMembership.user_id == User.id)
-            .where(TenantMembership.user_id == user_id, *_active_keepers(tenant_id))
+        row = (
+            await session.execute(
+                select(User.is_platform_admin, TenantMembership.memo_archive_keeper)
+                .join(User, TenantMembership.user_id == User.id)
+                .where(
+                    TenantMembership.user_id == user_id,
+                    TenantMembership.tenant_id == tenant_id,
+                    TenantMembership.status == MembershipStatus.ACTIVE,
+                    User.status == UserStatus.ACTIVE,
+                )
+            )
+        ).first()
+    if row is None:
+        return None
+    is_platform_admin, keeper = row
+    if is_platform_admin:
+        return MemoArchiveAccess.SUPERADMIN
+    return MemoArchiveAccess.KEEPER if keeper else None
+
+
+async def superadmin_ids(user_ids: Collection[uuid.UUID]) -> frozenset[uuid.UUID]:
+    """Кто из этих учёток — суперадмин: строку его выгрузки кабинет подписывает
+    «Суперадмин», а не именем сотрудника (spec 0088 §5)."""
+    if not user_ids:
+        return frozenset()
+    async with platform_session_scope() as session:
+        found = await session.scalars(
+            select(User.id).where(User.id.in_(set(user_ids)), User.is_platform_admin.is_(True))
         )
-    return found is not None
+        return frozenset(found)
 
 
 async def set_memo_archive_keeper(

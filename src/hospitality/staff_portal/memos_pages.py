@@ -72,8 +72,8 @@ async def memo_templates(request: Request, tenant_slug: str) -> Response:
 
 @router.get("/{tenant_slug}/memos/archive", response_class=HTMLResponse, include_in_schema=False)
 async def memo_archive(request: Request, tenant_slug: str) -> Response:
-    """«Архив» — только действующему хранителю (spec 0088 §3); остальным, менеджеру и
-    суперадмину тоже, — 404, как неизвестный адрес."""
+    """«Архив» — только действующему хранителю и суперадмину отеля (spec 0088 §3, #1358);
+    остальным, менеджеру тоже, — 404, как неизвестный адрес."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):

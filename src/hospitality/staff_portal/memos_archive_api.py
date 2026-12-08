@@ -5,6 +5,7 @@
 вызов подтверждения, `complete` принимает ключ или пароль и отвечает самим файлом:
 `no-store`, вложением, SHA-256 — заголовком `X-Archive-Sha256` (страница показывает её
 хранителю). Файла на сервере не остаётся. В логах — только id, месяц и число (модуль).
+Скачал суперадмин, хранитель по умолчанию (#1358), — после ответа пуш менеджерам отеля.
 """
 
 from __future__ import annotations
@@ -13,14 +14,14 @@ import functools
 from datetime import date
 from typing import Annotated, Final, Literal
 
-from fastapi import APIRouter, Path, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Path, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.files import attachment_disposition
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos, memos_archive_file
+from hospitality.staff_portal import memos, memos_archive_file, memos_push
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos_confirm_body import ConfirmAnswer, module_answer
 
@@ -67,7 +68,9 @@ async def begin(request: Request, month: _Month, body: BeginBody) -> dict[str, s
 
 
 @router.post("/{month}/complete", summary="Архив записок: ответ ключа или пароль → файл")
-async def complete(request: Request, month: _Month, body: CompleteBody) -> Response:
+async def complete(
+    request: Request, month: _Month, body: CompleteBody, background: BackgroundTasks
+) -> Response:
     staff, config = await _actor(request)
     file = await memos_api.complete_archive(
         staff,
@@ -75,6 +78,10 @@ async def complete(request: Request, month: _Month, body: CompleteBody) -> Respo
         module_answer(request, body),
         functools.partial(memos_archive_file.build, staff, config),
     )
+    if file.by_superadmin:
+        background.add_task(
+            memos_push.notify_superadmin_export, staff, _first_day(month), file.export_id
+        )
     return Response(
         content=file.content,
         media_type="application/zip",
