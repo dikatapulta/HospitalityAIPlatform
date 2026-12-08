@@ -50,6 +50,8 @@ from hospitality.shared.ports.web_push import b64url_encode, set_web_push, web_p
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import FakeRateLimitRedis
 from tests.passkey_authenticator import (
+    ANDROID_PHONE_UA,
+    COMPUTER_UAS,
     IPHONE_SAFARI_UA,
     SoftAuthenticator,
     StaffMember,
@@ -92,7 +94,9 @@ async def _member(tenant: Tenant, *, remember: bool = True) -> StaffMember:
 
 
 async def _bind(member: StaffMember, device: SoftAuthenticator) -> staff_passkeys.PasskeyInfo:
-    options = await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     return await finish_binding(
         member.context,
         device.register(options),
@@ -146,13 +150,57 @@ async def test_binding_stores_key_and_tells_owner(
     assert payload["url"] == NOTICE_URL
 
 
-async def test_binding_needs_remembered_session(tenant: Tenant) -> None:
-    """Короткая сессия — компьютер стойки (spec 0073): своим устройством он не становится."""
+@pytest.mark.parametrize("user_agent", COMPUTER_UAS)
+async def test_short_session_on_computer_cannot_bind(tenant: Tenant, user_agent: str) -> None:
+    """Короткая сессия не с телефона — компьютер стойки (spec 0073): своим устройством он
+    не становится. Отказывают оба шага."""
     member = await _member(tenant, remember=False)
     code, reason = await _refusal(
-        begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+        begin_binding(
+            member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=user_agent
+        )
     )
     assert (code, reason) == (ERR_AUTH_PASSKEY_BINDING, "not_remembered")
+    code, reason = await _refusal(
+        finish_binding(member.context, "{}", user_agent=user_agent, notice_url=NOTICE_URL)
+    )
+    assert (code, reason) == (ERR_AUTH_PASSKEY_BINDING, "not_remembered")
+
+
+@pytest.mark.parametrize("user_agent", [IPHONE_SAFARI_UA, ANDROID_PHONE_UA])
+async def test_short_session_on_phone_binds(tenant: Tenant, user_agent: str) -> None:
+    """Телефон личный и без «Запомнить меня» (#1350): принявший приглашение входит без
+    галочки. Сессия остаётся короткой — привязка её не запоминает."""
+    member = await _member(tenant, remember=False)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=user_agent
+    )
+    info = await finish_binding(
+        member.context,
+        SoftAuthenticator().register(options),
+        user_agent=user_agent,
+        notice_url=NOTICE_URL,
+    )
+    assert [key.id for key in await list_passkeys(member.context.user_id)] == [info.id]
+    async with platform_session_scope() as session:
+        row = await session.get(StaffSession, member.context.session_id)
+        assert row is not None and row.remembered is False
+
+
+@pytest.mark.parametrize("user_agent", COMPUTER_UAS)
+async def test_remembered_session_on_computer_binds(tenant: Tenant, user_agent: str) -> None:
+    """Запомненная сессия — как раньше: галочка и означает личное устройство."""
+    member = await _member(tenant)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=user_agent
+    )
+    info = await finish_binding(
+        member.context,
+        SoftAuthenticator().register(options),
+        user_agent=user_agent,
+        notice_url=NOTICE_URL,
+    )
+    assert [key.id for key in await list_passkeys(member.context.user_id)] == [info.id]
 
 
 async def test_binding_needs_password_and_spends_login_budget(
@@ -165,12 +213,24 @@ async def test_binding_needs_password_and_spends_login_budget(
         member = await _member(tenant)
         for _ in range(2):
             code, reason = await _refusal(
-                begin_binding(member.context, "wrong-password!", client_ip=IP, device_token=None)
+                begin_binding(
+                    member.context,
+                    "wrong-password!",
+                    client_ip=IP,
+                    device_token=None,
+                    user_agent=IPHONE_SAFARI_UA,
+                )
             )
             assert (code, reason) == (ERR_AUTH_CONFIRMATION_FAILED, "password")
         assert any(key.startswith("ratelimit:staff_login_account") for key in fake_redis.counters)
         with pytest.raises(AppError) as error:
-            await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+            await begin_binding(
+                member.context,
+                PASSWORD,
+                client_ip=IP,
+                device_token=None,
+                user_agent=IPHONE_SAFARI_UA,
+            )
         assert error.value.code == ERR_AUTH_LOGIN_RATE_LIMITED
     finally:
         get_settings.cache_clear()
@@ -181,7 +241,9 @@ async def test_binding_answer_is_one_time_and_bound_to_session(tenant: Tenant) -
     member = await _member(tenant)
     other_session = await staff_member(tenant.id, tenant.slug, staff_login=member.login)
     device = SoftAuthenticator()
-    options = await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     answer = device.register(options)
 
     code, reason = await _refusal(
@@ -198,7 +260,9 @@ async def test_binding_answer_is_one_time_and_bound_to_session(tenant: Tenant) -
 
 async def test_binding_expires(tenant: Tenant, monkeypatch: pytest.MonkeyPatch) -> None:
     member = await _member(tenant)
-    options = await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     later = staff_passkeys._now() + staff_passkeys.CEREMONY_TTL_SECONDS + 1
     monkeypatch.setattr(staff_passkeys, "_now", lambda: later)
     code, reason = await _refusal(
@@ -224,7 +288,9 @@ async def test_binding_rejects_unverified_answers(
     tenant: Tenant, device: SoftAuthenticator
 ) -> None:
     member = await _member(tenant)
-    options = await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     code, reason = await _refusal(
         finish_binding(
             member.context, device.register(options), user_agent="x", notice_url=NOTICE_URL
@@ -237,7 +303,9 @@ async def test_binding_limit_and_same_key_twice(tenant: Tenant) -> None:
     member = await _member(tenant)
     device = SoftAuthenticator()
     await _bind(member, device)
-    options = await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     code, reason = await _refusal(
         finish_binding(
             member.context, device.register(options), user_agent="x", notice_url=NOTICE_URL
@@ -248,7 +316,9 @@ async def test_binding_limit_and_same_key_twice(tenant: Tenant) -> None:
     for _ in range(MAX_PASSKEYS_PER_USER - 1):
         await _bind(member, SoftAuthenticator())
     code, reason = await _refusal(
-        begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+        begin_binding(
+            member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+        )
     )
     assert (code, reason) == (ERR_AUTH_PASSKEY_BINDING, "limit")
 

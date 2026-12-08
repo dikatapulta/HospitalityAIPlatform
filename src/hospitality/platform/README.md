@@ -34,7 +34,7 @@
 | `staff_password_policy.py` | Политика пароля персонала (выделено из `staff_credentials.py`, R-3): длина и «не угадывается первыми попытками» — частые пароли (`common_passwords.txt`, и с цифрами вместо похожих букв), ряды (и ряд с краем до трёх букв или с частым паролем), повторы, пароль без букв, логин и имя, слова отеля и местности (`load_hotel_words`: название, код, город, страна) в любой записи — кириллица, транслитерация, чужая раскладка (spec 0037 §4) | #486, #967, #1181 |
 | `staff_devices.py` | Знакомое устройство входа (spec 0033 §3.3): модель `StaffKnownDevice`, `known_device_key` — знаком ли браузер логину отеля (ключ бюджета `staff_login_device` — id учётки, #1134), `remember_device` — успешный вход делает браузер знакомым и отдаёт токен для cookie; `KNOWN_DEVICE_TTL_DAYS` | #402 |
 | `staff_passkeys.py` | Ключ подписи сотрудника ([ADR-008](../../../docs/adr/ADR-008-identity-and-access.md) §8, [spec 0077](../../../docs/specs/0077-staff-memos.md) §4): модель `StaffPasskey` (гасится пометкой `revoked_at`), список и отвязка ключей, повторный ввод пароля под бюджетами входа (`require_password`), идентификатор сайта из `PUBLIC_BASE_URL`, одноразовое состояние церемоний в Redis; `ERR-AUTH-017` | #936 |
-| `staff_passkey_binding.py` | Привязка устройства подписи (ADR-008 §8): `begin_binding` → `navigator.credentials.create` → `finish_binding`; только в запомненной сессии не суперадмина и с паролем, встроенный аутентификатор с проверкой владельца (просьба, без аттестации), до 5 на учётку; название устройства — из User-Agent по закрытому словарю (`device_label`); `ERR-AUTH-018` | #936 |
+| `staff_passkey_binding.py` | Привязка устройства подписи (ADR-008 §8): `begin_binding` → `navigator.credentials.create` → `finish_binding`; только в запомненной сессии или с телефона (`binding_refusal` — одно условие для действий и страницы, #1350), не суперадмину и с паролем, встроенный аутентификатор с проверкой владельца (просьба, без аттестации), до 5 на учётку; название устройства — из User-Agent по закрытому словарю (`device_label`); `ERR-AUTH-018` | #936, #1350 |
 | `staff_passkey_notice.py` | Уведомление владельцу о привязке (ADR-008 §8): пуш на все подписки учётки, плашка «привязано устройство» для других сессий владельца, «Это я» / «Это не я» (с паролем, пока плашка открыта; гасит ключ и все сессии учётки, кроме текущей) | #936 |
 | `staff_confirm.py` | Подтверждение действия сотрудника (spec 0077 §4): `ConfirmationSubject` (отель, запись, действие, SHA-256 содержимого), окно подтверждения, ключом устройства или паролем → `ConfirmationProof`; `verify_proof` — сходится ли сохранённое доказательство с нынешним содержимым (`DISOWNED` — сходится, но ключ отвергнут «Это не я») | #936 |
 | `staff_passkey_history.py` | Что лист подписей говорит о ключе (spec 0077 §4, §9): `passkey_history(ids)` — погашен ли ключ новым паролем по ссылке и был ли сброс пароля по ссылке до его привязки | #936 |
@@ -445,12 +445,15 @@
   [spec 0077](../../../docs/specs/0077-staff-memos.md) §4; потребители — кабинет
   и модуль `memos`, PR 3–5 серии #936). Принимают `StaffContext` запроса:
   - `staff_passkey_binding.begin_binding(staff, password, *, client_ip,
-    device_token) -> str` — параметры `navigator.credentials.create` (JSON);
-    `finish_binding(staff, credential_json, *, user_agent, notice_url) ->
+    device_token, user_agent) -> str` — параметры `navigator.credentials.create`
+    (JSON); `finish_binding(staff, credential_json, *, user_agent, notice_url) ->
     PasskeyInfo` — ответ браузера проверен, ключ записан, владельцу — пуш;
     название устройства сервер выводит из `user_agent` сам (`device_label`).
-    Только в запомненной сессии («Запомнить меня») и не суперадмину; отказы —
-    `ERR-AUTH-018` с причиной в `details`, пароль — `ERR-AUTH-017`/`ERR-AUTH-006`.
+    Только в запомненной сессии («Запомнить меня») или с телефона (`iPhone`,
+    `Android` с `Mobile`) и не суперадмину; отказы — `ERR-AUTH-018` с причиной
+    в `details`, пароль — `ERR-AUTH-017`/`ERR-AUTH-006`.
+    `binding_refusal(staff, user_agent) -> str | None` — та же причина без
+    исключения: страница «Моя подпись» объясняет отказ до ввода пароля.
   - `staff_passkeys.list_passkeys(user_id)`, `revoke_own_passkey(staff,
     passkey_id, password, *, client_ip, device_token) -> bool`,
     `revoke_user_passkeys(session, user_id, reason) -> int` (в транзакции

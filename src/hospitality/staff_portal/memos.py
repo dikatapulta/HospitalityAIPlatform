@@ -11,10 +11,10 @@
 «Оформить» и «Шаблоны записок» (PR 6) — `memos_format_api.py`, `memos_templates.py`.
 
 Права (§8, docs/RBAC.md): «Моя подпись» — любой уровень, только своё (`user_id`
-вошедшего в каждом вызове). Привязать устройство — только во входе с «Запомнить меня»
-и не суперадмину (ADR-008 §8): иначе страница объясняет, почему, и подписывать можно
-паролем. Вкладка «Шаблоны» — только менеджеру, «Архив» — только хранителю архива
-(`memos_archive.py`). Раздел выключен у отеля
+вошедшего в каждом вызове). Привязать устройство — во входе с «Запомнить меня» или
+с телефона и не суперадмину (ADR-008 §8): иначе страница объясняет, почему, и
+подписывать можно паролем. Вкладка «Шаблоны» — только менеджеру, «Архив» — только
+хранителю архива (`memos_archive.py`). Раздел выключен у отеля
 (`TenantConfig.memos_enabled`, умолчание `false`) — пункта меню нет, страницы и действия
 отвечают 404, как неизвестный адрес.
 """
@@ -28,7 +28,7 @@ from typing import Any, Final
 from fastapi import HTTPException
 
 from hospitality.modules.memos import api as memos_api
-from hospitality.platform import staff_auth, staff_passkeys
+from hospitality.platform import staff_auth, staff_passkey_binding, staff_passkeys
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
@@ -186,16 +186,13 @@ def confirm_context(staff: StaffContext) -> dict[str, Any]:
     }
 
 
-def bind_refusal(staff: StaffContext) -> str | None:
-    """Почему этой сессии нельзя привязать устройство; None — можно (ADR-008 §8).
+def bind_refusal(staff: StaffContext, user_agent: str) -> str | None:
+    """Почему этой сессии нельзя привязать устройство — текст сотруднику; None — можно.
 
-    То же условие, что `staff_passkey_binding._require_remembered`: здесь — чтобы
-    страница объяснила заранее, а не отказом после пароля."""
-    if staff.is_platform_admin:
-        return SUPERADMIN_TEXT
-    if staff.session_locks_at is not None:
-        return NOT_REMEMBERED_TEXT
-    return None
+    Условие — `staff_passkey_binding.binding_refusal`, то же, что у действий: здесь —
+    чтобы страница объяснила заранее, а не отказом после пароля."""
+    reason = staff_passkey_binding.binding_refusal(staff, user_agent)
+    return None if reason is None else MESSAGES[reason]
 
 
 def strokes_points(strokes: memos_api.SignatureStrokes) -> list[str]:
@@ -222,11 +219,14 @@ async def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
     }
 
 
-async def signature_page(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
-    """Контекст вкладки «Моя подпись» (шаблон `memo_signature.html`)."""
+async def signature_page(
+    staff: StaffContext, config: TenantConfig, user_agent: str
+) -> dict[str, Any]:
+    """Контекст вкладки «Моя подпись» (шаблон `memo_signature.html`); `user_agent` —
+    заголовок запроса страницы: с телефона привязка открыта и без «Запомнить меня»."""
     context = await tabs_context(staff, "signature")
     context["api"] = f"/staff/{staff.tenant_slug}/api/memos/signature"
-    context.update(await _signature_context(staff, config.tzinfo))
+    context.update(await _signature_context(staff, config.tzinfo, user_agent))
     return context
 
 
@@ -241,7 +241,7 @@ async def waiting_count(staff: StaffContext, config: TenantConfig | None) -> int
     )
 
 
-async def _signature_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any]:
+async def _signature_context(staff: StaffContext, zone: tzinfo, user_agent: str) -> dict[str, Any]:
     """«Моя подпись»: привязанные устройства, образец и можно ли привязать это."""
     devices = await staff_passkeys.list_passkeys(staff.user_id)
     sample = await memos_api.current_signature_sample(staff)
@@ -249,7 +249,7 @@ async def _signature_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any
         "intro": SIGNATURE_INTRO,
         "bind_text": BIND_TEXT,
         "bind_warning": BIND_WARNING,
-        "bind_refusal": bind_refusal(staff),
+        "bind_refusal": bind_refusal(staff, user_agent),
         "no_key_text": NO_KEY_TEXT,
         "devices_empty": DEVICES_EMPTY,
         "sample_text": SAMPLE_TEXT,
