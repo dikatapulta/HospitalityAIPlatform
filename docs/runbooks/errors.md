@@ -341,8 +341,8 @@ zgrep -h <correlation_id> /opt/hospitality/logs/containers-*.log.gz
   service_keys. Стирание учётки ([spec 0044](../specs/0044-superadmin.md)) не
   суперадмином — тот же 403 с логом `staff.superadmin_denied`; сброс пароля
   менеджеру или хранителю архива записок не суперадмином (#944, [spec 0088](../specs/0088-memo-archive.md) §3) — тот же 403: кнопок у
-  них нет, запрос пришёл не из интерфейса; архив служебных записок не хранителем — тоже,
-  лог `memo_archive_denied` ([spec 0088](../specs/0088-memo-archive.md) §3). Отдельный
+  них нет, запрос пришёл не из интерфейса; архив служебных записок не хранителем и не
+  суперадмином — тоже, лог `memo_archive_denied` ([spec 0088](../specs/0088-memo-archive.md) §3). Отдельный
   случай — лог `staff.tenant_context_mismatch`: авторизация прошла, но
   RLS-контекст запроса поставлен другим звеном цепочки (например,
   SERVICE_TOKEN чужого тенанта вместе со staff-cookie) — fail-closed отказ

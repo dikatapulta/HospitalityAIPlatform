@@ -6,13 +6,15 @@
 службы пуша его не отменяет — запись видна во вкладке «Ждут меня» и числом в меню.
 Поэтому сбой не поднимается выше, а пишется WARNING (ERROR унёс бы в Sentry тело
 запроса, #433). Пуша на контуре нет — молча ничего. В логах — id записи и числа.
-Требование объяснения (PR 5б) шлётся тем же путём: вместо id записи — id требования.
+Требование объяснения (PR 5б) шлётся тем же путём: вместо id записи — id требования;
+смена хранителя архива и скачивание архива суперадмином — менеджерам отеля (spec 0088 §3).
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
+from datetime import date
 from typing import Final
 
 from sqlalchemy import select
@@ -51,24 +53,40 @@ async def notify(
         return 0
 
 
-async def notify_keeper_change(staff: StaffContext, keeper_id: uuid.UUID) -> int:
-    """Сменился хранитель архива (spec 0088 §3) — всем действующим менеджерам отеля, без
-    имени; метка — id сотрудника. Пуша на контуре нет — строку хранителя показывают
-    «Сотрудники», а смену — «Журнал изменений»."""
-    managers = [
+async def _hotel_managers(tenant_id: uuid.UUID) -> list[uuid.UUID]:
+    """Действующие менеджеры отеля, без суперадмина."""
+    return [
         member.user_id
-        for member in await list_tenant_members(staff.tenant_id)
+        for member in await list_tenant_members(tenant_id)
         if member.role_key is StaffRole.MANAGER
         and member.membership_status is MembershipStatus.ACTIVE
         and member.user_status is UserStatus.ACTIVE
         and not member.is_platform_admin
     ]
+
+
+async def notify_keeper_change(staff: StaffContext, keeper_id: uuid.UUID) -> int:
+    """Сменился хранитель архива (spec 0088 §3) — всем действующим менеджерам отеля, без
+    имени; метка — id сотрудника. Пуша на контуре нет — строку хранителя показывают
+    «Сотрудники», а смену — «Журнал изменений»."""
     return await notify(
         staff.tenant_id,
         keeper_id,
-        managers,
+        await _hotel_managers(staff.tenant_id),
         texts.PUSH_KEEPER,
         url=f"/staff/{staff.tenant_slug}/team",
+    )
+
+
+async def notify_superadmin_export(staff: StaffContext, month: date, export_id: uuid.UUID) -> int:
+    """Суперадмин скачал архив месяца (#1358) — всем действующим менеджерам отеля; метка —
+    id выгрузки. Пуша на контуре нет — выгрузку видят участники записок месяца на карточке."""
+    return await notify(
+        staff.tenant_id,
+        export_id,
+        await _hotel_managers(staff.tenant_id),
+        texts.PUSH_SUPERADMIN_ARCHIVE.format(month=texts.month_text(month)),
+        url=f"/staff/{staff.tenant_slug}/memos",
     )
 
 

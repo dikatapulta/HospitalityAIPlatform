@@ -7,6 +7,8 @@
 
 Способ подтверждения выгрузки назван теми же словами, что у строки листа подписей, со
 сбросом пароля: задать пароль хранителя по ссылке мог другой человек (spec 0077 §4).
+Суперадмин — хранитель по умолчанию (#1358): вкладка у него своим вступлением, а его
+выгрузку строка называет «Суперадмин» — в списке сотрудников записок его нет.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from hospitality.staff_portal.memos import (
     tabs_context,
 )
 from hospitality.staff_portal.memos_people import Person, directory, person_name
+from hospitality.staff_portal.team import SUPERADMIN_LABEL
 
 
 def _method(export: memos_api.ArchiveExportRead, zone: tzinfo) -> str:
@@ -41,13 +44,17 @@ def _method(export: memos_api.ArchiveExportRead, zone: tzinfo) -> str:
     return confirmation_line(parts, export.exported_at, zone)
 
 
+def _exporter(people: dict[uuid.UUID, Person], export: memos_api.ArchiveExportRead) -> str:
+    return SUPERADMIN_LABEL if export.by_superadmin else person_name(people, export.user_id)
+
+
 def card_line(
     export: memos_api.ArchiveExportRead, people: dict[uuid.UUID, Person], zone: tzinfo
 ) -> str:
     """Строка карточки участника: выгрузка не скрыта от тех, чья подпись в записке (§5)."""
     return texts.ARCHIVE_LINE.format(
         month=texts.month_text(export.month),
-        name=person_name(people, export.user_id),
+        name=_exporter(people, export),
         method=_method(export, zone),
     )
 
@@ -59,7 +66,7 @@ async def page_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any]:
     return {
         **await tabs_context(staff, "archive"),
         **confirm_context(staff),
-        "intro": texts.ARCHIVE_INTRO,
+        "intro": texts.ARCHIVE_INTRO_SUPERADMIN if staff.is_platform_admin else texts.ARCHIVE_INTRO,
         "contents": texts.ARCHIVE_CONTENTS,
         "seen": texts.ARCHIVE_SEEN,
         "empty": texts.ARCHIVE_EMPTY,
@@ -75,7 +82,7 @@ async def page_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any]:
                 "exports": [
                     {
                         "line": texts.ARCHIVE_EXPORT.format(
-                            name=person_name(people, export.user_id),
+                            name=_exporter(people, export),
                             method=_method(export, zone),
                             count=export.memo_count,
                         ),

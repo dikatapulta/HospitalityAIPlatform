@@ -113,6 +113,12 @@ def test_archive_keeper_alerts_have_own_texts() -> None:
         "«Сотрудник» — «Тестовый отель», 24.10 14:05 по времени отеля.\nНе вы? RB"
     )
     assert "снял хранителя архива записок — сотрудника с ролью «Старший службы»" in _text(removed)
+    # Суперадмин — хранитель по умолчанию (#1358): его скачивание — тоже «Не вы?».
+    exported = _event(SuperadminActionKind.MEMO_ARCHIVE_EXPORTED)
+    assert _text(exported) == (
+        "🗄 [staging] Суперадмин скачал архив записок отеля — «Тестовый отель», "
+        "24.10 14:05 по времени отеля.\nНе вы? RB"
+    )
 
 
 async def test_handler_sends_text_with_tenant_name(canonical_database: None) -> None:

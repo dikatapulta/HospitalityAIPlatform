@@ -41,6 +41,7 @@ from hospitality.staff_portal.memos_people import (
     row_name,
 )
 from hospitality.staff_portal.rendering import STATIC_ASSETS, render_page
+from hospitality.staff_portal.team import SUPERADMIN_LABEL
 
 REGISTER_CSV: Final = "реестр.csv"
 REGISTER_HTML: Final = "реестр.html"
@@ -74,7 +75,8 @@ async def build(
     people = await directory(staff)
     sources = _Sources(
         hotel=staff.tenant_name,
-        keeper=person_name(people, staff.user_id),
+        # Суперадмина в списке сотрудников нет: «Собран …, скачал(а) Суперадмин» (#1358).
+        keeper=SUPERADMIN_LABEL if staff.is_platform_admin else person_name(people, staff.user_id),
         people=people,
         logo=await memos_logo.embedded_logo(config),
         templates={template.key: template.title for template in config.memo_templates},
