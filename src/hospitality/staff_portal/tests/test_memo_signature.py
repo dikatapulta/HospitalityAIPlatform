@@ -27,7 +27,7 @@ from hospitality.shared.db import platform_session_scope
 from hospitality.staff_portal import memos, passkey_notice_api
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel
 from tests.conftest import TEST_FILE_ENCRYPTION_KEY, FakeRateLimitRedis
-from tests.passkey_authenticator import IPHONE_SAFARI_UA, SoftAuthenticator
+from tests.passkey_authenticator import COMPUTER_UAS, IPHONE_SAFARI_UA, SoftAuthenticator
 from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
 
 HOME = f"/staff/{HOTEL_SLUG}"
@@ -35,6 +35,9 @@ PAGE = f"{HOME}/memos/signature"
 API = f"{HOME}/api/memos/signature"
 SAME_ORIGIN = {"origin": "https://test"}
 PHONE = {**SAME_ORIGIN, "user-agent": IPHONE_SAFARI_UA}
+COMPUTER = {**SAME_ORIGIN, "user-agent": COMPUTER_UAS[0]}
+# Отказ абзацем страницы: тот же текст всегда лежит и в data-msg-* для ответов действий.
+REFUSAL_HINT = f'<p class="hint">{memos.NOT_REMEMBERED_TEXT}</p>'
 STROKES = [[[10, 20], [300, 200], [600, 120]], [[700, 300]]]
 
 
@@ -153,9 +156,9 @@ async def test_bind_refusals(client: AsyncClient, portal_hotel: PortalHotel) -> 
     staff_login, _ = await _staff(portal_hotel)
     await _login(client, staff_login, remember=False)
 
-    page = await client.get(PAGE)
-    assert memos.NOT_REMEMBERED_TEXT in page.text and "data-bind-form" not in page.text
-    refused = await client.post(f"{API}/bind/begin", json={"password": PASSWORD}, headers=PHONE)
+    page = await client.get(PAGE, headers={"user-agent": COMPUTER_UAS[0]})
+    assert REFUSAL_HINT in page.text and "data-bind-form" not in page.text
+    refused = await client.post(f"{API}/bind/begin", json={"password": PASSWORD}, headers=COMPUTER)
     assert refused.status_code == 403 and _error(refused) == ("ERR-AUTH-018", "not_remembered")
 
     await _login(client, staff_login)
@@ -163,6 +166,19 @@ async def test_bind_refusals(client: AsyncClient, portal_hotel: PortalHotel) -> 
     assert wrong.status_code == 403 and _error(wrong) == ("ERR-AUTH-017", "password")
     no_origin = await client.post(f"{API}/bind/begin", json={"password": PASSWORD})
     assert no_origin.status_code == 403 and _error(no_origin)[0] == "ERR-AUTH-009"
+
+
+async def test_phone_binds_without_remember(client: AsyncClient, portal_hotel: PortalHotel) -> None:
+    """С телефона — форма привязки и без «Запомнить меня» (#1350): так входит только что
+    принявший приглашение."""
+    await _hotel(portal_hotel.tenant_id)
+    staff_login, user_id = await _staff(portal_hotel)
+    await _login(client, staff_login, remember=False)
+
+    page = await client.get(PAGE, headers={"user-agent": IPHONE_SAFARI_UA})
+    assert "data-bind-form" in page.text and REFUSAL_HINT not in page.text
+    assert await _bind(client, SoftAuthenticator()) == "iPhone · Safari"
+    assert len(await list_passkeys(user_id)) == 1
 
 
 async def test_revoke_own_device_needs_password(

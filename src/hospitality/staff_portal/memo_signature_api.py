@@ -7,8 +7,8 @@
 `navigator.credentials.create`) и `bind/finish` (ответ ключа → запись). Название
 устройства сервер выводит сам из заголовка `User-Agent` запроса (аудит #949, В2-7) —
 с клиента оно не приходит. Отказы — каталогом ошибок платформы: ERR-AUTH-017 (пароль),
-ERR-AUTH-006 (бюджет попыток входа), ERR-AUTH-018 (привязка: не запомненный вход,
-суперадмин, пять устройств, ответ ключа не прошёл). В логах — только id.
+ERR-AUTH-006 (бюджет попыток входа), ERR-AUTH-018 (привязка: не запомненный вход
+не с телефона, суперадмин, пять устройств, ответ ключа не прошёл). В логах — только id.
 """
 
 from __future__ import annotations
@@ -59,6 +59,10 @@ def _device_token(request: Request) -> str | None:
     return request.cookies.get(browser.STAFF_DEVICE_COOKIE)
 
 
+def _user_agent(request: Request) -> str:
+    return request.headers.get("user-agent", "")
+
+
 @router.post("/bind/begin", summary="Привязать это устройство: пароль → параметры ключа")
 async def bind_begin(request: Request, body: PasswordBody) -> dict[str, str]:
     staff = await _actor(request)
@@ -67,6 +71,7 @@ async def bind_begin(request: Request, body: PasswordBody) -> dict[str, str]:
         body.password,
         client_ip=client_ip(request),
         device_token=_device_token(request),
+        user_agent=_user_agent(request),
     )
     return {"options": options}
 
@@ -78,7 +83,7 @@ async def bind_finish(request: Request, body: FinishBody) -> dict[str, str]:
     info = await staff_passkey_binding.finish_binding(
         staff,
         body.credential,
-        user_agent=request.headers.get("user-agent", ""),
+        user_agent=_user_agent(request),
         notice_url=f"/staff/{staff.tenant_slug}",
     )
     return {"device_label": info.device_label}

@@ -266,6 +266,5 @@ async def memos_page(request: Request, tenant_slug: str, tab: str | None = None)
         condition = memos_search.parse_filter(request.query_params)
         context = await memos_card.list_context(result, tab, config.tzinfo, condition)
         return await pages.hotel_page(result, "memo_list.html", **context)
-    return await pages.hotel_page(
-        result, "memo_signature.html", **await memos.signature_page(result, config)
-    )
+    context = await memos.signature_page(result, config, request.headers.get("user-agent", ""))
+    return await pages.hotel_page(result, "memo_signature.html", **context)

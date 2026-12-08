@@ -6,10 +6,11 @@
 в `staff_passkeys`. Владельцу — пуш на все подписки и плашка при следующем входе
 (`staff_passkey_notice`).
 
-Привязка — только в запомненной сессии («Запомнить меня», spec 0073: галочка и
-означает личное устройство) и с повторным вводом пароля. Иначе компьютер стойки
-с общим ПИН-кодом Windows Hello стал бы «личным устройством» каждого, кто под
-незапертой сессией владельца знает этот код (ревью PR #938). Сессия суперадмина
+Привязка — в запомненной сессии («Запомнить меня», spec 0073: галочка и означает
+личное устройство) или с телефона, и всегда с повторным вводом пароля. Иначе компьютер
+стойки с общим ПИН-кодом Windows Hello стал бы «личным устройством» каждого, кто под
+незапертой сессией владельца знает этот код (ревью PR #938). Телефон личный и без
+галочки (#1350): только что принявший приглашение входит без неё. Сессия суперадмина
 запомнена всегда, не галочкой (spec 0044 §3), — ей привязки нет (аудит #949, В2-9).
 Проверка владельца (user verification) обязательна. Встроенный аутентификатор
 кабинет только просит: аттестации нет, и что ключ не на внешнем носителе, сервер
@@ -110,23 +111,46 @@ def _binding_key(staff: StaffContext) -> str:
     return f"staff_passkey_bind:{staff.user_id}"
 
 
-def _require_remembered(staff: StaffContext) -> None:
-    # У запомненной сессии нет срока запирания (spec 0073; `resolve_staff_session`).
-    if staff.session_locks_at is not None:
-        raise _binding_refused("not_remembered")
+def _is_phone(user_agent: str) -> bool:
+    # У Android-планшета `Mobile` нет: планшет на стойке остаётся компьютером (#1350).
+    return "iPhone" in user_agent or ("Android" in user_agent and "Mobile" in user_agent)
+
+
+def binding_refusal(staff: StaffContext, user_agent: str) -> str | None:
+    """Почему этой сессии нельзя привязать устройство — причина ERR-AUTH-018; None — можно.
+
+    Одно условие для действий и для страницы «Моя подпись» (`staff_portal.memos`):
+    суперадмину — нет; вход без «Запомнить меня» — только с телефона (ADR-008 §8)."""
     if staff.is_platform_admin:
-        raise _binding_refused("platform_admin")
+        return "platform_admin"
+    # У запомненной сессии нет срока запирания (spec 0073; `resolve_staff_session`).
+    if staff.session_locks_at is not None and not _is_phone(user_agent):
+        return "not_remembered"
+    return None
+
+
+def _require_bindable(staff: StaffContext, user_agent: str) -> None:
+    reason = binding_refusal(staff, user_agent)
+    if reason is not None:
+        raise _binding_refused(reason)
 
 
 async def begin_binding(
-    staff: StaffContext, password: str, *, client_ip: str, device_token: str | None
+    staff: StaffContext,
+    password: str,
+    *,
+    client_ip: str,
+    device_token: str | None,
+    user_agent: str,
 ) -> str:
     """Начать привязку этого устройства: параметры для `navigator.credentials.create` (JSON).
 
-    Отказы: сессия не запомнена, суперадмина или ключей уже пять — ERR-AUTH-018; пароль не
-    подошёл — ERR-AUTH-017, бюджет попыток исчерпан — ERR-AUTH-006; Redis
-    недоступен — ERR-AUTH-018 (503). Новый вызов заменяет начатую привязку."""
-    _require_remembered(staff)
+    `user_agent` — заголовок запроса: телефон привязывает и без «Запомнить меня»
+    (`binding_refusal`). Отказы: сессия не запомнена и не с телефона, суперадмина или ключей
+    уже пять — ERR-AUTH-018; пароль не подошёл — ERR-AUTH-017, бюджет попыток исчерпан —
+    ERR-AUTH-006; Redis недоступен — ERR-AUTH-018 (503). Новый вызов заменяет начатую
+    привязку."""
+    _require_bindable(staff, user_agent)
     await require_password(staff, password, client_ip=client_ip, device_token=device_token)
     async with platform_session_scope() as session:
         keys = await active_passkeys(session, staff.user_id)
@@ -177,12 +201,12 @@ async def finish_binding(
 ) -> PasskeyInfo:
     """Закончить привязку ответом браузера; владельцу — пуш на все подписки.
 
-    `user_agent` — заголовок запроса: название устройства для листа и плашки
-    сервер выводит из него сам (`device_label`); `notice_url` — куда ведёт нажатие
-    на пуш. Отказы — ERR-AUTH-018: сессия не запомнена или суперадмина, привязка
-    истекла или начата другой сессией, ответ браузера не прошёл проверку, ключ уже
-    привязан, ключей пять."""
-    _require_remembered(staff)
+    `user_agent` — заголовок запроса: по нему `binding_refusal`, и название устройства
+    для листа и плашки сервер выводит из него сам (`device_label`); `notice_url` — куда
+    ведёт нажатие на пуш. Отказы — ERR-AUTH-018: сессия не запомнена и не с телефона или
+    суперадмина, привязка истекла или начата другой сессией, ответ браузера не прошёл
+    проверку, ключ уже привязан, ключей пять."""
+    _require_bindable(staff, user_agent)
     state = await take_ceremony(_binding_key(staff))
     if state is None or state.get("session_id") != str(staff.session_id):
         raise _binding_refused("expired")

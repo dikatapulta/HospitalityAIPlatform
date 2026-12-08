@@ -409,7 +409,9 @@ async def test_export_is_journaled_and_shown_to_participants(
 
 
 async def _bind(staff: StaffContext, device: SoftAuthenticator) -> None:
-    options = await begin_binding(staff, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        staff, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     await finish_binding(
         staff, device.register(options), user_agent=IPHONE_SAFARI_UA, notice_url="/"
     )

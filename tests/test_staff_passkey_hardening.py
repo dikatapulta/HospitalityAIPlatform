@@ -48,6 +48,7 @@ from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import AppError
 from tests.conftest import FakeRateLimitRedis
 from tests.passkey_authenticator import (
+    COMPUTER_UAS,
     IPHONE_SAFARI_UA,
     SoftAuthenticator,
     StaffMember,
@@ -75,7 +76,9 @@ async def tenant(canonical_database: None, fake_redis: FakeRateLimitRedis) -> Te
 
 
 async def _bind(member: StaffMember, device: SoftAuthenticator) -> PasskeyInfo:
-    options = await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     return await finish_binding(
         member.context, device.register(options), user_agent=IPHONE_SAFARI_UA, notice_url="/"
     )
@@ -208,13 +211,14 @@ async def test_new_password_revokes_passkeys(tenant: Tenant) -> None:
     assert status is ProofStatus.VERIFIED
 
 
-async def test_superadmin_session_cannot_bind(tenant: Tenant) -> None:
+@pytest.mark.parametrize("user_agent", [IPHONE_SAFARI_UA, *COMPUTER_UAS])
+async def test_superadmin_session_cannot_bind(tenant: Tenant, user_agent: str) -> None:
     """В2-9: сессия суперадмина запомнена всегда, не галочкой — личным устройством она
-    не становится."""
+    не становится, и с телефона тоже (#1350)."""
     member = await staff_member(tenant.id, tenant.slug, role=StaffRole.MANAGER)
     superadmin = member.context.model_copy(update={"is_platform_admin": True})
     code, reason = await _refusal(
-        begin_binding(superadmin, PASSWORD, client_ip=IP, device_token=None)
+        begin_binding(superadmin, PASSWORD, client_ip=IP, device_token=None, user_agent=user_agent)
     )
     assert (code, reason) == (ERR_AUTH_PASSKEY_BINDING, "platform_admin")
 
@@ -250,7 +254,9 @@ def test_device_label_comes_from_closed_dictionary(user_agent: str, label: str) 
 async def test_notice_quotes_server_label(tenant: Tenant) -> None:
     """В2-7: в тексте предупреждения — название из словаря, в кавычках."""
     phone = await staff_member(tenant.id, tenant.slug)
-    options = await begin_binding(phone.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        phone.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     info = await finish_binding(
         phone.context,
         SoftAuthenticator().register(options),

@@ -97,7 +97,9 @@ async def make_hotel(slug: str) -> Hotel:
 
     author = await member()
     device = SoftAuthenticator()
-    options = await begin_binding(author, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        author, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     await finish_binding(
         author, device.register(options), user_agent=IPHONE_SAFARI_UA, notice_url="/"
     )

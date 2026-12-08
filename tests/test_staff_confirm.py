@@ -76,7 +76,9 @@ def _subject(tenant: Tenant, text: str = "Прошу закупить: 10 пол
 async def _signer(tenant: Tenant) -> tuple[StaffMember, SoftAuthenticator]:
     member = await staff_member(tenant.id, tenant.slug)
     device = SoftAuthenticator()
-    options = await begin_binding(member.context, PASSWORD, client_ip=IP, device_token=None)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
     await finish_binding(
         member.context, device.register(options), user_agent=IPHONE_SAFARI_UA, notice_url="/"
     )
