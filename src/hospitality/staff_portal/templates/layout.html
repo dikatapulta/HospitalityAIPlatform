@@ -26,7 +26,10 @@
    push — уведомления на телефон (spec 0050, pages.hotel_page): есть, только
    если пуш включён на контуре; подключает static/push.js, состояния — здесь,
    JS только показывает и прячет их. Колокольчик в шапке телефона push.js
-   открывает, только когда телефон подписан; без пуша его нет (#635).
+   открывает, только когда телефон подписан; без пуша его нет (#635). Пункт
+   «Уведомления» в меню профиля и в «Ещё» (push_item, #1362) показывает те же
+   состояния и там, где страница молчит: подписан, подсказка iPhone скрыта,
+   компьютер (состояние desktop).
    Манифест и иконка экрана «Домой» — на всех страницах кабинета: на iPhone
    пуш работает только у кабинета с иконки.
    passkey_notice — плашка о привязке устройства подписи (spec 0077 §4,
@@ -54,6 +57,11 @@
         <button type="button" data-theme-choice="dark" aria-pressed="false">{{ icon("moon", 18) }}<span>Тёмная</span></button>
         <button type="button" data-theme-choice="light" aria-pressed="false">{{ icon("sun", 18) }}<span>Светлая</span></button>
       </div>
+{%- endmacro %}
+{# Пункт «Уведомления» меню профиля и «Ещё» (#1362): открывает блок #push в состоянии
+   этого телефона (push.js), data-menu-close — shell.js закрывает меню. #}
+{% macro push_item() -%}
+{% if push %}<button type="button" class="app-menu-item" data-push-open data-menu-close aria-controls="push">{{ icon("bell", 18) }}<span>Уведомления</span></button>{% endif %}
 {%- endmacro %}
 <!doctype html>
 <html lang="ru">
@@ -116,11 +124,12 @@
     <div class="app-menu" id="app-profile-menu" hidden>
       <p class="app-menu-label">Тема</p>
       {{ theme_switch() }}
+      {{ push_item() }}
       <form method="post" action="/staff/logout">
         <button type="submit" class="app-menu-item">{{ icon("logout", 18) }}<span>Выйти</span></button>
       </form>
     </div>
-    <button type="button" class="app-profile" data-profile-toggle aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}. Тема и выход">
+    <button type="button" class="app-profile" data-profile-toggle aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}. Тема{% if push %}, уведомления{% endif %} и выход">
       <span class="app-avatar" aria-hidden="true">{{ shell.user_initial }}</span>
       <span class="app-stack app-grow">
         <span class="app-user-name">{{ shell.user_name }}</span>
@@ -193,23 +202,28 @@
 {% endif %}
 {% if push %}
 <div id="push" class="signal" data-key="{{ push.key }}" data-subscribe-url="{{ push.subscribe_url }}" data-delete-url="{{ push.delete_url }}" data-test-url="{{ push.test_url }}">
-  <p data-push-state="offer" hidden>
-    <button type="button" class="btn btn-primary" data-push-on>Уведомления на телефон</button>
+  <p class="card signal-banner" data-push-state="offer" hidden>
+    {{ icon("bell") }}<span>Уведомления на этом телефоне выключены. Включите — и телефон позовёт о новых заявках и записках, даже когда кабинет закрыт.</span>
+    <button type="button" class="btn btn-primary" data-push-on>Включить</button>
   </p>
   <div class="card signal-banner" data-push-state="ready" role="status" hidden>
-    <span>Готово — телефон будет звать о новых заявках, даже когда кабинет закрыт.</span>
+    <span>Уведомления на этом телефоне включены — он позовёт о новых заявках и записках, даже когда кабинет закрыт.</span>
     <button type="button" class="btn btn-ghost" data-push-test>Проверить</button>
     <span class="hint" data-push-test-result="sent" hidden>Отправили — уведомление придёт через несколько секунд.</span>
     <span class="hint" data-push-test-result="not-sent" hidden>Уведомление не дошло — попробуйте ещё раз через минуту.</span>
   </div>
   <p class="card signal-banner" data-push-state="ios-hint" hidden>
-    {{ icon("phone") }}<span>Чтобы iPhone звал о заявках, даже когда кабинет закрыт: «Поделиться» → «На экран „Домой“», затем откройте кабинет с иконки.</span>
+    {{ icon("phone") }}<span>Чтобы iPhone звал о заявках и записках, даже когда кабинет закрыт: «Поделиться» → «На экран „Домой“», затем откройте кабинет с иконки.</span>
     <button type="button" class="btn btn-ghost" data-push-ios-ok>Понятно</button>
   </p>
   <p class="hint" data-push-state="denied" hidden>Уведомления запрещены в настройках телефона — разрешите их для кабинета и обновите страницу.</p>
   <p class="hint" data-push-state="unsupported" hidden>Этот браузер не умеет уведомления — откройте кабинет в Chrome.</p>
   <p class="hint" data-push-state="old-ios" hidden>Этот телефон не умеет уведомления — нужна iOS 16.4 или новее.</p>
   <p class="hint" data-push-state="failed" hidden>Не получилось включить уведомления — попробуйте ещё раз.</p>
+  <p class="card signal-banner" data-push-state="desktop" hidden>
+    {{ icon("phone") }}<span>Уведомления на телефон включаются с телефона: откройте кабинет на телефоне, «Ещё» → «Уведомления».</span>
+    <button type="button" class="btn btn-ghost" data-push-close>Понятно</button>
+  </p>
 </div>
 {% endif %}
 {% if passkey_notice %}
@@ -287,6 +301,7 @@
         <span class="app-nav-label">Тема</span>
         {{ theme_switch() }}
       </div>
+      {{ push_item() }}
       <form method="post" action="/staff/logout">
         <button type="submit" class="app-menu-item">{{ icon("logout", 18) }}<span>Выйти</span></button>
       </form>
