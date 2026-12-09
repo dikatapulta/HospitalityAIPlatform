@@ -40,7 +40,7 @@ from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.web_push import web_push_or_none
-from hospitality.staff_portal import ai_consent, memos, queue
+from hospitality.staff_portal import ai_consent, memos, queue, staff_help
 
 # Часовой пояс отеля и формат локального времени — общий помощник кабинета
 # (`checkin.py`): третьей копии правила «конфиг тенанта → пояс, иначе UTC»
@@ -372,6 +372,9 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
         }
         if ai_recipients
         else None,
+        # «ИИ-помощники» отеля (spec 0094 §2): ставит суперадмин, менеджер видит состояние —
+        # строкой над галочками согласия, когда они у отеля есть.
+        "ai_helpers_state": staff_help.team_state(config) if ai_recipients else None,
         "name_texts": {
             "max": MAX_DISPLAY_NAME_CHARS,
             "label": NAME_LABEL,

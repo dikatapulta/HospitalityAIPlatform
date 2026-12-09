@@ -1,0 +1,43 @@
+{# Панель «Помощника» (spec 0094 §2–§4, §6, §8): окно каркаса (#636) — на компьютере панелью
+   справа, на телефоне листом снизу; открывает кнопка «?» [data-help-open] (layout.html).
+   Контекст — staff_help.layout_context, тексты — staff_portal/staff_help.py. Поведение —
+   static/staff_help.js: вопрос → data-endpoint, разговор — в sessionStorage этой вкладки под
+   data-storage-key (с user_id), реплики — клоны <template data-help-turn> и только textContent;
+   отказы — data-msg-*. Разметки JS не рисует. #}
+{% from "_icons.html" import icon %}
+<div class="app-overlay app-overlay-side" id="staff-help" data-window data-staff-help hidden
+     data-endpoint="{{ staff_help.endpoint }}" data-storage-key="{{ staff_help.storage_key }}"
+     data-question-max="{{ staff_help.question_max }}" data-history-max="{{ staff_help.history_max }}"
+     data-answer-max="{{ staff_help.answer_max }}"
+     data-msg-done="{{ staff_help.done_for_today }}" data-msg-unavailable="{{ staff_help.unavailable }}"
+     data-msg-not-found="{{ staff_help.not_found }}">
+  <div class="app-scrim" data-window-close></div>
+  <section class="app-drawer help-panel" role="dialog" aria-modal="true" aria-labelledby="staff-help-title" tabindex="-1">
+    <header class="app-window-head">
+      <h2 class="app-window-title app-grow" id="staff-help-title">{{ staff_help.title }}</h2>
+      <button type="button" class="btn btn-quiet" data-help-new>{{ staff_help.new_chat }}</button>
+      <button type="button" class="app-icon-btn app-window-close" data-window-close aria-label="Закрыть">{{ icon("close", 20) }}</button>
+    </header>
+    <div class="app-window-body help-log" data-help-log>
+      <p class="help-msg help-msg-bot">{{ staff_help.greeting }}</p>
+      <div class="help-turns" data-help-turns aria-live="polite"></div>
+      <p class="hint" data-help-busy role="status" hidden>{{ staff_help.busy }}</p>
+    </div>
+    <form class="app-window-foot help-form" data-help-form novalidate>
+      <label class="sr-only" for="staff-help-question">{{ staff_help.field_label }}</label>
+      <textarea id="staff-help-question" name="question" rows="2" maxlength="{{ staff_help.question_max }}"
+                placeholder="{{ staff_help.field_label }}" data-window-autofocus></textarea>
+      <div class="help-form-row">
+        <p class="hint">{{ staff_help.privacy }}</p>
+        <button type="submit" class="btn btn-primary">{{ staff_help.ask }}</button>
+      </div>
+    </form>
+  </section>
+  <template data-help-turn>
+    <div class="help-turn">
+      <p class="help-msg help-msg-me" data-help-q></p>
+      <p class="help-msg help-msg-bot" data-help-a></p>
+      <a class="btn btn-ghost help-link" data-help-link hidden>{{ staff_help.show_where }}</a>
+    </div>
+  </template>
+</div>

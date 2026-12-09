@@ -82,6 +82,7 @@ from hospitality.staff_portal import (
     room_service_pages,
     showroom_api,
     showroom_pages,
+    staff_help_api,
     stay_api,
     team_api,
     team_invites_api,
@@ -227,3 +228,4 @@ router.include_router(showroom_api.router)
 router.include_router(demo_data_api.router)
 router.include_router(chat_look_api.router)
 router.include_router(hotel_sections_api.router)
+router.include_router(staff_help_api.router)

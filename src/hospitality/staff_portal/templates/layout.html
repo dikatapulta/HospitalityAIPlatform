@@ -40,7 +40,12 @@
    «Новая заявка» (круглая «+», кнопки очереди и «Обзора») несут data-new-request-open:
    с окном JS открывает его, без окна или без JS — обычный переход на страницу.
    Подвал page-foot — куда писать о сбое (#1055), на каждой странице, и до входа тоже:
-   почта — глобал `support_email` (rendering.SUPPORT_EMAIL); при печати спрятан (styles.css). #}
+   почта — глобал `support_email` (rendering.SUPPORT_EMAIL); при печати спрятан (styles.css).
+   staff_help — «Помощник» (spec 0094, pages.hotel_page → staff_help.layout_context): есть,
+   только когда у отеля он включён, на сервере задана модель и у вошедшего есть отметка
+   согласия. Кнопка «?» [data-help-open] — в шапке телефона рядом с колокольчиком и в шапке
+   бокового меню компьютера; панель — окно каркаса _staff_help.html, поведение и подсветка
+   #hint= — static/staff_help.js. #}
 {% from "_icons.html" import icon %}
 {% macro nav_link(item, active) -%}
 <a class="app-nav-item" href="{{ item.href }}"{% if item.external %} target="_blank" rel="noopener noreferrer"{% elif item.key == active %} aria-current="page"{% endif %}>
@@ -61,6 +66,9 @@
 {# Пункт «Уведомления» меню профиля и «Ещё» (#1362): открывает блок #push в состоянии
    этого телефона (push.js), data-menu-close — shell.js закрывает меню. data-hint — цель
    «Помощника», меню открывает кнопка с data-hint-opener того же ключа (spec 0094 §4). #}
+{% macro help_button() -%}
+{% if staff_help %}<button type="button" class="app-icon-btn app-help-btn" data-help-open aria-haspopup="dialog" aria-controls="staff-help" aria-label="{{ staff_help.title }}" title="{{ staff_help.button_title }}">{{ icon("help", 20) }}</button>{% endif %}
+{%- endmacro %}
 {% macro push_item() -%}
 {% if push %}<button type="button" class="app-menu-item" data-push-open data-menu-close data-hint="push" aria-controls="push">{{ icon("bell", 18) }}<span>Уведомления</span></button>{% endif %}
 {%- endmacro %}
@@ -91,12 +99,14 @@
 <link rel="stylesheet" href="/staff/static/shell.css?v={{ shell_css_version }}">
 <script src="/staff/static/shell.js?v={{ shell_js_version }}"></script>
 {% if shell %}<script src="/staff/static/app_windows.js?v={{ app_windows_js_version }}" defer></script>{% endif %}
+{% if shell and staff_help %}<link rel="stylesheet" href="/staff/static/staff_help.css?v={{ staff_help_css_version }}">{% endif %}
 {% block head %}{% endblock %}
 </head>
 <body{% if shell %} class="has-shell"{% endif %}>
 {% if shell %}
 <div class="app">
 <aside class="app-side" aria-label="Главное меню">
+  <div class="app-side-head">
   {% if shell.several_hotels %}
   <a class="app-hotel" href="/staff/" aria-label="{{ shell.tenant_name }}, кабинет персонала. Сменить отель">
   {% else %}
@@ -109,6 +119,8 @@
     </span>
     {% if shell.several_hotels %}{{ icon("updown", 16) }}{% endif %}
   {% if shell.several_hotels %}</a>{% else %}</div>{% endif %}
+  {{ help_button() }}
+  </div>
   <div class="app-navs">
   {% for group_key, group_label, items in (("work", "Работа", shell.work), ("admin", "Управление", shell.admin)) %}
   {% if items %}
@@ -147,6 +159,7 @@
     <span class="app-brand-name">{{ shell.tenant_name }}</span>
     {% if shell.several_hotels %}{{ icon("chevron-down", 16) }}{% endif %}
   {% if shell.several_hotels %}</a>{% else %}</span>{% endif %}
+  {{ help_button() }}
   {% if push %}
   <button type="button" class="app-icon-btn app-bell" data-push-bell aria-controls="push" aria-expanded="false" aria-label="Уведомления на телефон" hidden>{{ icon("bell", 20) }}</button>
   {% endif %}
@@ -310,7 +323,9 @@
   </section>
 </div>
 {% include "_app_windows.html" %}
+{% if staff_help %}{% include "_staff_help.html" %}{% endif %}
 <script src="/staff/static/new_request.js?v={{ new_request_js_version }}" defer></script>
+{% if staff_help %}<script src="/staff/static/staff_help.js?v={{ staff_help_js_version }}" defer></script>{% endif %}
 {% endif %}
 {% if signal %}<script src="/staff/static/signal.js?v={{ signal_js_version }}" defer></script>{% endif %}
 {% if push %}<script src="/staff/static/push.js?v={{ push_js_version }}" defer></script>{% endif %}
