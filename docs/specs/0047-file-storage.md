@@ -41,6 +41,7 @@ guest_identity_id NULL, created_at`. `guest_identity_id` без FK — ядро 
 | `read_file(file_id) -> StoredFile` | метаданные + расшифрованные байты; чужой или нет — ERR-FILES-004 |
 | `delete_file(file_id)` | файл, затем строка |
 | `delete_expired_files(purpose, *, created_before) -> int` | ретеншн: файл, затем строка (повтор доделает) |
+| `copy_file(file_id) -> UploadedFileRead` | те же байты под новым ключом объекта и новой строкой — без проверки и антивируса, сумма та же ([spec 0077](0077-staff-memos.md) §5.2) |
 | `file_response(stored) -> Response` | HTTP-ответ с заголовками §5 |
 
 `original_name` — без пути и управляющих символов, расширение — от проверенного содержимого
@@ -48,7 +49,7 @@ guest_identity_id NULL, created_at`. `guest_identity_id` без FK — ядро 
 
 ## 4. Что принимаем
 
-Тип — по байтам: `%PDF-` → PDF; zip с `word/document.xml` → DOCX; иначе Pillow обязан
+Тип — по байтам: `%PDF-` → PDF; zip с `word/document.xml` → DOCX, с `xl/workbook.xml` → XLSX; иначе Pillow обязан
 декодировать JPEG, PNG или WebP (другие декодеры Pillow выключены — EPS через Ghostscript не
 откроется). Расширение имени и `Content-Type` клиента не читаются. Проверка идёт в дочернем
 процессе (`platform/file_sandbox.py`, FOUNDATION §11, ADR-022): пустое окружение, лимиты памяти и
@@ -63,15 +64,17 @@ ERR-FILES-006.
 | `hotel_logo` | фото | 256 px | пока знак стоит в настройках отеля ([spec 0066](0066-guest-chat-look.md) §4) |
 | `document_logo` | фото | 1024 px | пока логотип стоит в настройках отеля ([spec 0077](0077-staff-memos.md) §5.1) |
 | `memo_demand` | фото | 1600 px | пока живёт требование объяснения ([spec 0077](0077-staff-memos.md) §6, §8) |
+| `memo_attachment` | фото, PDF, DOCX, XLSX | 1600 px | срок записки ([spec 0077](0077-staff-memos.md) §5.2, §8) |
 
 - Фото реквизитов — 1600 px, а не 960: цифры БИН и ИИК на 960 px не читаются ни глазом, ни моделью;
   фото бумажного требования объяснения — тоже: текст и подпись читают глазами.
-- Лимиты: фото — 5 МБ, PDF и DOCX — 10 МБ (ERR-FILES-001, 413); больше 40 Мп — тоже 001.
+- Лимиты: фото — 5 МБ, PDF, DOCX и XLSX — 10 МБ (ERR-FILES-001, 413); больше 40 Мп — тоже 001. У `memo_attachment`
+  любой файл — до 10 МБ: снимок счёта с телефона бывает больше 5 МБ, а автор записки видит одно число.
 - Картинка перекодируется без метаданных: EXIF (геолокация телефона), XMP, ICC не уезжают;
   поворот из EXIF применяется до этого, цвета переводятся в sRGB по встроенному ICC (фото
   iPhone — Display P3 — без перевода тусклее); ICC не читается — картинка как есть. Не декодировалась — ERR-FILES-002 (415).
-- SVG, HTML, исполняемые, произвольный zip — ERR-FILES-002. DOCX с `vbaProject.bin` или
-  macro-enabled типом — ERR-FILES-003 (415). PDF и DOCX хранятся как есть и здесь не разбираются;
+- SVG, HTML, исполняемые, произвольный zip, старые `.doc` и `.xls` — ERR-FILES-002. DOCX и XLSX с `vbaProject.bin`
+  или macro-enabled типом — ERR-FILES-003 (415). PDF, DOCX и XLSX хранятся как есть и здесь не разбираются;
   до хранилища их проверяет антивирус — [spec 0075](0075-guest-file-antivirus.md) (ERR-FILES-007, 008).
 - Шифрование: AES-256-GCM ключом `FILE_ENCRYPTION_KEY`, AAD — ключ объекта; формат — версия
   (1 байт) + nonce (12) + шифртекст. Ключа нет — ERR-FILES-005 (503).
@@ -79,9 +82,10 @@ ERR-FILES-006.
 ## 5. Выдача
 
 `file_response`: `X-Content-Type-Options: nosniff` и `Content-Security-Policy: default-src 'none';
-sandbox` на всё; PDF и DOCX — `Content-Disposition: attachment` с именем (RFC 6266, UTF-8);
+sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с именем (RFC 6266, UTF-8);
 картинки — без него, на страницах — `<img>` своим маршрутом направления с проверкой тенанта и
-права. `guest_document` и `memo_demand` — `Cache-Control: no-store`, остальное — `private, max-age=3600`.
+права. `guest_document`, `memo_demand` и `memo_attachment` — `Cache-Control: no-store`, остальное —
+`private, max-age=3600`.
 
 ## 6. Ретеншн
 
@@ -89,7 +93,7 @@ sandbox` на всё; PDF и DOCX — `Content-Disposition: attachment` с им�
 (`guest_document`, `request_photo`), живут столько же, сколько его тексты, от загрузки. Джоба
 `channels/common/retention.py` зовёт `delete_expired_files` по обоим назначениям; счётчик
 `guest_files_deleted` — в логе `guest_text_retention_completed`. `menu_photo`, `hotel_logo` и `document_logo` джоба не трогает;
-`memo_demand` удаляет модуль `memos` вместе с требованием (шаг ретеншна записок).
+`memo_demand` и `memo_attachment` удаляет модуль `memos` вместе с требованием и запиской (шаг ретеншна записок).
 
 ## 7. Наблюдаемость
 
@@ -119,10 +123,11 @@ sandbox` на всё; PDF и DOCX — `Content-Disposition: attachment` с им�
   нет ключа, повтор delete, ключ с `..` и абсолютный — отказ; права 0600 у диска.
 - Содержимое (`tests/test_file_content.py`): PNG с EXIF → WebP ≤ 960 без EXIF; JPEG с GPS и
   поворотом → 1600 px без EXIF; текст под `.jpg`, SVG, HTML, exe → отказ; DOCX с
-  `vbaProject.bin` и docm → отказ; 11 МБ → отказ; бомба 64 Мп → отказ; шифр привязан к ключу.
+  `vbaProject.bin` и docm → отказ; XLSX принят, xlsm и `.xls` → отказ; 11 МБ → отказ; бомба 64 Мп → отказ; шифр привязан к ключу.
 - Сервис на живом Postgres (`tests/test_files.py`): шифртекст на томе; ключ несёт тенант; чужой
   тенант не читает и не удаляет по id; RLS на сыром SQL, UPDATE, DELETE и INSERT; отказ ничего не
-  оставляет; без ключа — 005; строка без файла и смерть песочницы — 006; заголовки выдачи.
+  оставляет; без ключа — 005; строка без файла и смерть песочницы — 006; заголовки выдачи; `copy_file` — та же сумма,
+  новые ключ и строка.
 - Песочница (`tests/test_file_content.py`): настоящий дочерний процесс — WebP, PDF из байтов
   родителя, отказ с причиной; preflight — негодный ключ без значения в сообщении.
 - Ретеншн (`channels/common/tests/test_retention.py`): файл и строка гостя уходят, `menu_photo`
