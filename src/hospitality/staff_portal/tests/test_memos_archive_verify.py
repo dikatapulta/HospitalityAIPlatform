@@ -292,12 +292,19 @@ async def test_register_and_guide_name_what_is_bound_to_the_text(
     assert first[-1] == "с устройства, сходится: 3"
     assert second[-1] == "паролем, к тексту не привязано: 2"
     register = files[memos_archive_file.REGISTER_HTML].decode()
-    assert texts.ARCHIVE_VERIFY_NOTE in register and "Формат архива: 3." in register
+    assert texts.ARCHIVE_VERIFY_NOTE in register and "Формат архива: 4." in register
     assert 'href="%D0%BA%D0%B0%D0%BA-' in register  # «как-проверить.html» рядом
     guide = files[evidence.VERIFY_GUIDE].decode()
-    for promised in (verify.OK, verify.BAD, verify.BY_PASSWORD, verify.DISOWNED, verify.NO_ANSWER):
+    for promised in (
+        verify.OK,
+        verify.BAD,
+        verify.BY_PASSWORD,
+        verify.DISOWNED,
+        verify.NO_ANSWER,
+        verify.NOT_MARKED,
+    ):
         assert f"<td>{promised}</td>" in guide
-    for honest in ("Это не ЭЦП", "Чьё это устройство", "заменит и ключ", "формат архива 3"):
+    for honest in ("Это не ЭЦП", "Чьё это устройство", "заменит и ключ", "формат архива 4"):
         assert honest in guide
     assert "<script" not in guide and "http://" not in guide and "https://" not in guide
     assert files[evidence.VERIFY_SCRIPT] == Path(verify.__file__).read_bytes()
@@ -419,7 +426,7 @@ async def test_replaced_files_are_named(
         "public_key"
     ]
     answer({proofs: json.dumps(swapped).encode()}, "стоит у двух учёток")
-    answer({proofs: raw.replace('"format": 3', '"format": 4').encode()}, "формат доказательств 4")
+    answer({proofs: raw.replace('"format": 4', '"format": 5').encode()}, "формат доказательств 5")
     answer({proofs: b"not json"}, "не читается")
     answer({proofs: None}, "доказательств в архиве нет")
     answer({sheet: None}, "листа записки в архиве нет")

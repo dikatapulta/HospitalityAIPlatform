@@ -1,7 +1,8 @@
 """Кто видит запись и кто может в ней участвовать (spec 0077 §5, §6, §8) и коды ошибок.
 
 Видят запись только участники: черновик — автор; отправленную — автор, получатели
-этапов, до которых она дошла (§3.5, #1278), и адресат объяснительной. «Отправленная» —
+этапов, до которых она дошла (§3.5, #1278), адресат объяснительной и ознакомляемые —
+после выдачи списка (§13.3: подписали все или подписантов нет). «Отправленная» —
 по `sent_at`, а не по статусу: черновик, отозванный до отправки, тоже видит только
 автор (ревью PR #946). Реестра «весь отель» нет
 ни у кого, у суперадмина и менеджера тоже: чужая запись отвечает ERR-MEMO-001, как
@@ -25,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoDemand,
     MemoKind,
     MemoSignature,
@@ -44,6 +46,8 @@ ERR_MEMO_WRONG_STATE: Final = "ERR-MEMO-002"
 ERR_MEMO_NO_SIGNATURE_SAMPLE: Final = "ERR-MEMO-003"
 
 ADDRESSEE_ROLES: Final = frozenset({StaffRole.SENIOR, StaffRole.MANAGER})
+# Список «На ознакомление» выдан: записка закрыта подписью или ушла без подписантов (§13.3).
+ACK_ISSUED_STATUSES: Final = (MemoStatus.APPROVED, MemoStatus.ISSUED)
 
 
 def not_found() -> AppError:
@@ -106,6 +110,25 @@ async def signature_rows(session: AsyncSession, memo_id: uuid.UUID) -> list[Memo
     return list(rows)
 
 
+async def ack_rows(session: AsyncSession, memo_id: uuid.UUID) -> list[MemoAcknowledgement]:
+    """Лист ознакомления по id сотрудника — так его части лежат в хэше (§13.2)."""
+    rows = await session.scalars(
+        select(MemoAcknowledgement)
+        .where(MemoAcknowledgement.memo_id == memo_id)
+        .order_by(MemoAcknowledgement.user_id)
+    )
+    return list(rows)
+
+
+def ack_ids(acks: Collection[MemoAcknowledgement]) -> list[uuid.UUID]:
+    return [row.user_id for row in acks]
+
+
+def acks_issued(memo: Memo) -> bool:
+    """Выдан ли список «На ознакомление» (§13.3)."""
+    return memo.status in ACK_ISSUED_STATUSES
+
+
 def recipient_ids(rows: Collection[MemoSignature]) -> list[uuid.UUID]:
     return [row.user_id for row in rows if row.role is SignatureRole.SIGNER]
 
@@ -120,7 +143,13 @@ def reached(memo: Memo, row: MemoSignature) -> bool:
     )
 
 
-def can_see(memo: Memo, rows: Collection[MemoSignature], user_id: uuid.UUID) -> bool:
+def is_acknowledger(memo: Memo, acks: Collection[MemoAcknowledgement], user_id: uuid.UUID) -> bool:
+    """Ознакомляемый с выданным списком (§13.3); до выдачи записки он не видит."""
+    return acks_issued(memo) and any(row.user_id == user_id for row in acks)
+
+
+def is_signing_party(memo: Memo, rows: Collection[MemoSignature], user_id: uuid.UUID) -> bool:
+    """Автор, адресат или получатель дошедшего этапа — участник хода записки."""
     if memo.author_id == user_id:
         return True
     if memo.sent_at is None:
@@ -130,18 +159,30 @@ def can_see(memo: Memo, rows: Collection[MemoSignature], user_id: uuid.UUID) -> 
     return any(row.user_id == user_id and reached(memo, row) for row in rows)
 
 
+def can_see(
+    memo: Memo,
+    rows: Collection[MemoSignature],
+    user_id: uuid.UUID,
+    acks: Collection[MemoAcknowledgement] = (),
+) -> bool:
+    return is_signing_party(memo, rows, user_id) or is_acknowledger(memo, acks, user_id)
+
+
 def archived_at(memo: Memo) -> datetime | None:
     """Когда записка завершена — её месяц в архиве (spec 0088 §4); None — в архив не входит:
-    черновик, отзыв до отправки, решения ещё нет, объяснительная."""
+    черновик, отзыв до отправки, решения ещё нет, объяснительная. `issued` завершена
+    отправкой (§13.6)."""
     if memo.kind is not MemoKind.MEMO or memo.sent_at is None:
         return None
+    if memo.status is MemoStatus.ISSUED:
+        return memo.sent_at
     return memo.decided_at or memo.withdrawn_at
 
 
-async def load_visible(
+async def load_sheet(
     session: AsyncSession, staff: StaffContext, memo_id: uuid.UUID, *, lock: bool = False
-) -> tuple[Memo, list[MemoSignature]]:
-    """Запись и её лист — только участнику; иначе ERR-MEMO-001."""
+) -> tuple[Memo, list[MemoSignature], list[MemoAcknowledgement]]:
+    """Запись, лист подписей и лист ознакомления — только участнику; иначе ERR-MEMO-001."""
     query = select(Memo).where(Memo.id == memo_id)
     if lock:
         query = query.with_for_update()
@@ -149,8 +190,17 @@ async def load_visible(
     if memo is None:
         raise not_found()
     rows = await signature_rows(session, memo.id)
-    if not can_see(memo, rows, staff.user_id):
+    acks = await ack_rows(session, memo.id)
+    if not can_see(memo, rows, staff.user_id, acks):
         raise not_found()
+    return memo, rows, acks
+
+
+async def load_visible(
+    session: AsyncSession, staff: StaffContext, memo_id: uuid.UUID, *, lock: bool = False
+) -> tuple[Memo, list[MemoSignature]]:
+    """Запись и её лист — только участнику; иначе ERR-MEMO-001."""
+    memo, rows, _ = await load_sheet(session, staff, memo_id, lock=lock)
     return memo, rows
 
 
