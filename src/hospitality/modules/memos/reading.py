@@ -26,6 +26,7 @@ from hospitality.modules.memos.access import (
     load_sheet,
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
+from hospitality.modules.memos.attachments import memo_attachments
 from hospitality.modules.memos.cards import (
     key_histories,
     load_questions,
@@ -108,12 +109,16 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         exports = await _archive_exports(session, memo)
         samples = await signature_samples(session, rows)
         questions = (await load_questions(session, [memo.id]))[memo.id]
+        # Файл, не отданный хранилищем, отказывает карточку (ERR-FILES-005, -006) и
+        # откатывает строку просмотра: без проверки вложений подпись не показывается.
+        attachments = await memo_attachments(session, memo)
         card = open_card(
             memo,
             rows,
             samples,
             based_on_number=based_on_number,
             questions=questions,
+            attachments=attachments,
             acks=acks,
             opened=opened,
         )

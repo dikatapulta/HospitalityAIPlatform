@@ -801,6 +801,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     ]
     assert config.document_logo_file_id is None
     assert config.memo_acknowledgements_enabled is False
+    assert config.memo_attachments_enabled is False
     custom = MemoTemplate(
         key="overtime", title="О переработке", body="Кто, когда, сколько часов: …"
     )
@@ -819,6 +820,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "holidays": (date(2026, 12, 16), date(2027, 1, 1)),
                     "document_logo_file_id": logo_id,
                     "memo_acknowledgements_enabled": True,
+                    "memo_attachments_enabled": True,
                 }
             ),
         )
@@ -834,6 +836,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     assert stored.holidays == (date(2026, 12, 16), date(2027, 1, 1))
     assert stored.document_logo_file_id == logo_id
     assert stored.memo_acknowledgements_enabled is True
+    assert stored.memo_attachments_enabled is True
 
 
 async def test_onboarding_keeps_guest_chat_look_of_existing_tenant() -> None:

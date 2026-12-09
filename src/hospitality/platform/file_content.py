@@ -5,16 +5,17 @@
 `platform/files.py`.
 
 Тип определяется по байтам, а не по имени и не по `Content-Type` клиента:
-`%PDF-` — PDF, zip с `word/document.xml` — DOCX, иначе — попытка декодировать
+`%PDF-` — PDF, zip с `word/document.xml` — DOCX, с `xl/workbook.xml` — XLSX, иначе —
+попытка декодировать
 картинку (JPEG, PNG, WebP). Картинка перекодируется в WebP со стороной не
 больше лимита назначения и без метаданных: EXIF с геолокацией не уезжает, а
 сама перекодировка и есть проверка — не декодируется, значит не картинка.
 Из EXIF читается только тег ориентации — снимок с телефона ложится прямо.
 Цвета переводятся в sRGB по встроенному профилю ICC, а сам профиль не уезжает:
 без перевода фото iPhone (Display P3) в браузере выходят тусклее.
-PDF и DOCX хранятся как есть: здесь их не разбирают (FOUNDATION §11 — разбор
+PDF, DOCX и XLSX хранятся как есть: здесь их не разбирают (FOUNDATION §11 — разбор
 документов в воркере, это #493), только проверяют сигнатуру и отсутствие
-макросов у DOCX.
+макросов у DOCX и XLSX.
 """
 
 from __future__ import annotations
@@ -42,12 +43,14 @@ class FilePurpose(enum.StrEnum):
     HOTEL_LOGO = "hotel_logo"  # знак отеля в шапке гостевого чата (spec 0066 §4)
     DOCUMENT_LOGO = "document_logo"  # логотип на печатных бумагах отеля (spec 0077 §5.1)
     MEMO_DEMAND = "memo_demand"  # фото бумажного требования объяснения (spec 0077 §6)
+    MEMO_ATTACHMENT = "memo_attachment"  # вложение служебной записки (spec 0077 §5.2)
 
 
 class FileKind(enum.StrEnum):
     IMAGE = "image"
     PDF = "pdf"
     DOCX = "docx"
+    XLSX = "xlsx"
 
 
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
@@ -58,12 +61,14 @@ IMAGE_MAX_PIXELS = 40_000_000
 WEBP_QUALITY = 82
 
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # Что ложится в хранилище по виду файла: content type и расширение. Одна таблица
 # на проверку и на родителя песочницы — тот не берёт их из ответа ребёнка.
 KIND_FORMATS: dict[FileKind, tuple[str, str]] = {
     FileKind.IMAGE: ("image/webp", "webp"),
     FileKind.PDF: ("application/pdf", "pdf"),
     FileKind.DOCX: (DOCX_CONTENT_TYPE, "docx"),
+    FileKind.XLSX: (XLSX_CONTENT_TYPE, "xlsx"),
 }
 _MACRO_CONTENT_TYPE_MARKER = b"macroenabled"
 _CONTENT_TYPES_MAX_BYTES = 1024 * 1024
@@ -91,6 +96,8 @@ _SRGB_PROFILE = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
 class PurposeRules:
     kinds: frozenset[FileKind]
     image_max_side: int
+    # Потолок любого типа у назначения; `None` — потолок по виду (`_KIND_MAX_BYTES`).
+    max_bytes: int | None = None
 
 
 # Фото блюда и фото к заявке смотрят на экране — 960 px хватает. Фото
@@ -108,12 +115,20 @@ PURPOSE_RULES: dict[FilePurpose, PurposeRules] = {
     ),
     # Фото подписанного требования читают глазами — текст и подпись, как у реквизитов.
     FilePurpose.MEMO_DEMAND: PurposeRules(frozenset({FileKind.IMAGE}), 1600),
+    # Вложение записки — КП, счёт, фото поломки (spec 0077 §5.2): снимок счёта с телефона
+    # бывает больше 5 МБ, а автор записки видит одно число — 10 МБ на любой файл.
+    FilePurpose.MEMO_ATTACHMENT: PurposeRules(
+        frozenset({FileKind.IMAGE, FileKind.PDF, FileKind.DOCX, FileKind.XLSX}),
+        1600,
+        max_bytes=DOCUMENT_MAX_BYTES,
+    ),
 }
 
 _KIND_MAX_BYTES = {
     FileKind.IMAGE: IMAGE_MAX_BYTES,
     FileKind.PDF: DOCUMENT_MAX_BYTES,
     FileKind.DOCX: DOCUMENT_MAX_BYTES,
+    FileKind.XLSX: DOCUMENT_MAX_BYTES,
 }
 
 
@@ -143,8 +158,10 @@ class PreparedFile:
 
 
 def max_upload_bytes(purpose: FilePurpose) -> int:
-    """Потолок сырого файла для назначения — по самому крупному допустимому типу."""
-    return max(_KIND_MAX_BYTES[kind] for kind in PURPOSE_RULES[purpose].kinds)
+    """Потолок сырого файла для назначения — свой у назначения или по самому крупному
+    допустимому типу."""
+    rules = PURPOSE_RULES[purpose]
+    return rules.max_bytes or max(_KIND_MAX_BYTES[kind] for kind in rules.kinds)
 
 
 def prepare_upload(purpose: FilePurpose, data: bytes) -> PreparedFile:
@@ -158,9 +175,9 @@ def prepare_upload(purpose: FilePurpose, data: bytes) -> PreparedFile:
     kind = _detect_kind(data)
     if kind not in rules.kinds:
         raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, f"{kind} not allowed")
-    if len(data) > _KIND_MAX_BYTES[kind]:
+    if len(data) > (rules.max_bytes or _KIND_MAX_BYTES[kind]):
         raise FileRejectedError(RejectReason.TOO_LARGE, f"{len(data)} bytes for {kind}")
-    if kind is FileKind.DOCX:
+    if kind in (FileKind.DOCX, FileKind.XLSX):
         _reject_macros(data)
     prepared = _reencode_image(data, rules.image_max_side) if kind is FileKind.IMAGE else data
     content_type, extension = KIND_FORMATS[kind]
@@ -177,24 +194,28 @@ def _detect_kind(data: bytes) -> FileKind:
     if data.startswith(b"%PDF-"):
         return FileKind.PDF
     if data.startswith(b"PK\x03\x04"):
-        if _is_docx(data):
-            return FileKind.DOCX
-        raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, "zip that is not a .docx")
+        return _office_kind(data)
     # Остальное обязано оказаться картинкой — это решит декодирование.
     return FileKind.IMAGE
 
 
-def _is_docx(data: bytes) -> bool:
+def _office_kind(data: bytes) -> FileKind:
+    """Zip — документ Word или таблица Excel по оглавлению; другой zip — отказ."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             names = set(archive.namelist())
     except (zipfile.BadZipFile, ValueError):
-        return False
-    return "[Content_Types].xml" in names and "word/document.xml" in names
+        names = set()
+    if "[Content_Types].xml" in names:
+        if "word/document.xml" in names:
+            return FileKind.DOCX
+        if "xl/workbook.xml" in names:
+            return FileKind.XLSX
+    raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, "zip that is not a .docx or .xlsx")
 
 
 def _reject_macros(data: bytes) -> None:
-    """`.docm` или DOCX с `vbaProject.bin` внутри — отказ (spec 0047 §4).
+    """`.docm`, `.xlsm` или документ с `vbaProject.bin` внутри — отказ (spec 0047 §4).
 
     Читается только оглавление zip и `[Content_Types].xml` с потолком размера:
     архив не распаковывается, zip-бомба здесь не взорвётся. Битый архив (CRC,
@@ -220,7 +241,7 @@ def _reject_macros(data: bytes) -> None:
         NotImplementedError,
         OSError,
     ) as exc:
-        raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, "broken .docx") from exc
+        raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, "broken office file") from exc
     if _MACRO_CONTENT_TYPE_MARKER in content_types.lower():
         raise FileRejectedError(RejectReason.MACROS, "macro-enabled content type")
 
