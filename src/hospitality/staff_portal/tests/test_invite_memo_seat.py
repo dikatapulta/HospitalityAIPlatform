@@ -112,7 +112,7 @@ async def test_invite_carries_title_and_stage_to_member(
     team_page = (await manager.get(TEAM)).text
     assert team_page.count('<span class="team-title">Главный инженер</span>') == 1
     draft = (await author.get(f"{MEMOS}/new")).text
-    assert '<small class="memo-signer-position">Главный инженер</small>' in draft
+    assert "<span data-person-main>Главный инженер</span>" in draft  # должность — основной строкой
 
 
 async def test_invite_memo_fields_checked_and_only_with_memos(

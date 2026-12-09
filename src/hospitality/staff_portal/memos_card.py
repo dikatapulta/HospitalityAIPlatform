@@ -370,13 +370,8 @@ async def draft_context(
         "recipient_groups": [
             {**group, "title": texts.STAGE.format(stage=group["stage"])} for group in groups
         ],
-        "recipient_texts": {
-            "label": texts.RECIPIENTS,
-            "pick": texts.RECIPIENTS_PICK,
-            "picked": texts.RECIPIENTS_PICKED,
-            "required": texts.RECIPIENT_REQUIRED,
-            "no_stages": texts.NO_STAGES,
-        },
+        "recipient_texts": texts.RECIPIENT_TEXTS,
+        "no_stages": texts.NO_STAGES,
         "send_to_signers": texts.SEND_TO_SIGNERS,
         "templates": [
             {"key": template.key, "title": template.title, "body": template.body}
