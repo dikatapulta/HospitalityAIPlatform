@@ -259,6 +259,10 @@ SELECT 'demand', NULL, CASE WHEN received_at IS NULL THEN 'not_received' ELSE 'r
        NULL, NULL, received_at, created_at
 FROM memo_demands
 WHERE '<user_id>' IN (demanded_by_id, employee_id) AND tenant_id = '<tenant_id>'
+UNION ALL  -- «На ознакомление»: кому направили, отметка (spec 0077 §13)
+SELECT m.kind, m.number, m.status, 'acknowledger', NULL, a.method, a.acknowledged_at, m.sent_at
+FROM memo_acknowledgements a JOIN memos m ON m.id = a.memo_id
+WHERE a.user_id = '<user_id>' AND a.tenant_id = '<tenant_id>'
 ORDER BY sent_at;
 SELECT count(*) AS views FROM memo_views WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 -- хранитель архива: какие месяцы скачал
@@ -284,7 +288,10 @@ tenant_id = '<tenant_id>' AND revoked_at IS NULL;` — погашенный об
 удалять и после увольнения: в ней подписи и решения других работников, это документ Отеля
 (Цифровой кодекс, ст. 41 п. 4 пп. 1); уходит по сроку хранения. Раньше — только по письменному указанию Отеля (оператор, DPA N.1).
 Имя и должность подписавшего в листе — снимок на день подписи (`memo_signatures.signer_name`,
-`signer_job_title`): обезличивание учётки (§7) их не трогает, они уходят вместе с записью.
+`signer_job_title`), отметившего ознакомление — на день отметки (`memo_acknowledgements`, те же
+колонки): обезличивание учётки (§7) их не трогает, они уходят вместе с записью. Строку листа
+ознакомления по обращению одного работника не удалять — по ней автор и Отель видят, кому записка
+доведена.
 
 Последняя отправленная запись или требование объяснения с его участием — для шага учётки в §7
 (пусто — записей нет; срок — `memo_retention_days` отеля от этой даты):
@@ -294,7 +301,8 @@ SELECT greatest(
   (SELECT max(m.sent_at) FROM memos m
    WHERE m.tenant_id = '<tenant_id>' AND m.sent_at IS NOT NULL
      AND ('<user_id>' IN (m.author_id, m.addressee_id)
-          OR m.id IN (SELECT memo_id FROM memo_signatures WHERE user_id = '<user_id>'))),
+          OR m.id IN (SELECT memo_id FROM memo_signatures WHERE user_id = '<user_id>')
+          OR m.id IN (SELECT memo_id FROM memo_acknowledgements WHERE user_id = '<user_id>'))),
   (SELECT max(d.created_at) FROM memo_demands d
    WHERE d.tenant_id = '<tenant_id>' AND '<user_id>' IN (d.demanded_by_id, d.employee_id)));
 ```
