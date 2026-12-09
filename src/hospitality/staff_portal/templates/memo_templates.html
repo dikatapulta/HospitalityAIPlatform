@@ -23,7 +23,7 @@
 </fieldset>
 {% endmacro %}
 {% include "_memo_tabs.html" %}
-<form class="card memo-block form memo-templates" novalidate data-memo-templates data-api="{{ api }}" data-max="{{ max_templates }}"
+<form class="card memo-block form memo-templates" data-hint="memo-templates" novalidate data-memo-templates data-api="{{ api }}" data-max="{{ max_templates }}"
       {% for key, text in messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
   <h1 class="memo-title">{{ title }}</h1>
   <p>{{ intro }}</p>

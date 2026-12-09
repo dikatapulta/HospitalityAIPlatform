@@ -256,7 +256,8 @@ async def test_team_shows_marks_only_for_enabled_sections(
     assert f'data-ai-consent data-user-id="{staff_id}"' in page
     assert ai_consent.RECIPIENT_CHIPS[AiRecipient.OPENAI] in page
     assert 'value="anthropic"' not in page
-    assert ai_consent.TEAM_HINT in page
+    assert ai_consent.team_hint([AiRecipient.OPENAI]) in page
+    assert "по пункту 2 или 3." in page
 
     await _config(portal_hotel.tenant_id, mentor=True, memos=True)
     assert 'value="anthropic"' in (await client.get(TEAM_PAGE)).text

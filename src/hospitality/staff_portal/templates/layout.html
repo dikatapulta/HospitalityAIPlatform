@@ -59,9 +59,10 @@
       </div>
 {%- endmacro %}
 {# Пункт «Уведомления» меню профиля и «Ещё» (#1362): открывает блок #push в состоянии
-   этого телефона (push.js), data-menu-close — shell.js закрывает меню. #}
+   этого телефона (push.js), data-menu-close — shell.js закрывает меню. data-hint — цель
+   «Помощника», меню открывает кнопка с data-hint-opener того же ключа (spec 0094 §4). #}
 {% macro push_item() -%}
-{% if push %}<button type="button" class="app-menu-item" data-push-open data-menu-close aria-controls="push">{{ icon("bell", 18) }}<span>Уведомления</span></button>{% endif %}
+{% if push %}<button type="button" class="app-menu-item" data-push-open data-menu-close data-hint="push" aria-controls="push">{{ icon("bell", 18) }}<span>Уведомления</span></button>{% endif %}
 {%- endmacro %}
 <!doctype html>
 <html lang="ru">
@@ -129,7 +130,7 @@
         <button type="submit" class="app-menu-item">{{ icon("logout", 18) }}<span>Выйти</span></button>
       </form>
     </div>
-    <button type="button" class="app-profile" data-profile-toggle aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}. Тема{% if push %}, уведомления{% endif %} и выход">
+    <button type="button" class="app-profile" data-profile-toggle{% if push %} data-hint-opener="push"{% endif %} aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}. Тема{% if push %}, уведомления{% endif %} и выход">
       <span class="app-avatar" aria-hidden="true">{{ shell.user_initial }}</span>
       <span class="app-stack app-grow">
         <span class="app-user-name">{{ shell.user_name }}</span>
@@ -267,7 +268,7 @@
     {% if item.key == "requests" and shell.open_count %}<span class="app-count" aria-label="открытых: {{ shell.open_count }}">{{ shell.open_count }}</span>{% endif %}
   </a>
   {% endfor %}
-  <button type="button" data-more-open aria-haspopup="dialog" aria-controls="app-more" aria-expanded="false"{% if shell.more_active %} aria-current="page"{% endif %}>{{ icon("menu", 22) }}<span>Ещё</span></button>
+  <button type="button" data-more-open{% if push %} data-hint-opener="push"{% endif %} aria-haspopup="dialog" aria-controls="app-more" aria-expanded="false"{% if shell.more_active %} aria-current="page"{% endif %}>{{ icon("menu", 22) }}<span>Ещё</span></button>
 </nav>
 {% if shell.new_request_href %}
 <a class="app-fab" href="{{ shell.new_request_href }}" data-new-request-open aria-label="Новая заявка">{{ icon("plus", 24) }}</a>

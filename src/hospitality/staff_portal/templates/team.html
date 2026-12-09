@@ -81,7 +81,7 @@
   <div class="team-head-actions">
     <button type="button" class="btn btn-secondary" data-batch-open aria-expanded="false"
             aria-controls="team-batch">{{ icon("people", 18) }}Пригласить списком</button>
-    <button type="button" class="btn btn-primary" data-invite-open aria-expanded="false"
+    <button type="button" class="btn btn-primary" data-invite-open data-hint="team-invite" aria-expanded="false"
             aria-controls="team-invite">{{ icon("user-plus", 18) }}Пригласить</button>
   </div>
 </header>
@@ -209,7 +209,7 @@
   </template>
 </section>
 
-<section class="page-section">
+<section class="page-section" data-hint="team-members">
   <h2 class="section-title">Состав отеля</h2>
   <div class="card" data-reset-result hidden>
     <p class="hint">Ссылка для нового пароля <b data-reset-login></b>. Действует
