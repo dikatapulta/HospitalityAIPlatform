@@ -236,7 +236,8 @@ def build_config(
     «Наставник» `mentor_enabled` (spec 0048 §2) с настройками его экзамена (§12), флаг
     раздела «Предложить идею» `ideas_enabled` (spec 0071 §2), выключатель оценок
     гостя `guest_feedback_enabled` (spec 0076 §4.4), служебные записки — флаг
-    `memos_enabled`, шаблоны, срок хранения, праздники и логотип печати (spec 0077), набор
+    `memos_enabled`, шаблоны, срок хранения, праздники и логотип печати (spec 0077), флаг
+    «Помощника» `staff_help_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
@@ -304,6 +305,7 @@ def build_config(
             ),
             holidays=previous.holidays if previous else (),
             document_logo_file_id=previous.document_logo_file_id if previous else None,
+            staff_help_enabled=previous.staff_help_enabled if previous else False,
             cabinet_sections=previous.cabinet_sections if previous else None,
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
