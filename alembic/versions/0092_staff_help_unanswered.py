@@ -1,0 +1,67 @@
+"""ai: вопросы «Помощнику» без ответа — staff_help_unanswered
+
+Revision ID: 0092
+Revises: 0091
+Create Date: 2026-12-09
+
+Spec 0094 §6 (issue #1365): вопрос сотрудника, на который в справке не нашлось ответа,
+пишется строкой без имени и без `user_id`; по ним основатель дописывает справку. Вопрос —
+текст сотрудника (PII_REGISTRY), живёт 90 дней от записи и удаляется ретеншном.
+
+Тенантная по канону 0002: RLS ENABLE + FORCE + политика `tenant_isolation`; права
+роли приложения — через ALTER DEFAULT PRIVILEGES миграции 0002.
+
+Схема обратно-совместима: новая таблица, которую старый образ не читает. Бэкфилла нет —
+вопросов до этой миграции не было. Downgrade удаляет таблицу: теряются только вопросы,
+по которым справку ещё не дописали.
+"""
+
+from __future__ import annotations
+
+import sqlalchemy as sa
+from alembic import op
+
+revision = "0092"
+down_revision = "0091"
+branch_labels = None
+depends_on = None
+
+_TABLE = "staff_help_unanswered"
+
+
+def _apply_tenant_rls(table_name: str) -> None:
+    """КАНОН (копия из миграции 0002 — см. обоснование в её докстринге)."""
+    op.execute(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY")
+    op.execute(f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY")
+    op.execute(
+        f"""
+        CREATE POLICY tenant_isolation ON {table_name}
+        USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+        WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+        """
+    )
+
+
+def upgrade() -> None:
+    op.create_table(
+        _TABLE,
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), nullable=False),
+        sa.Column("question", sa.String(length=500), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["tenant_id"],
+            ["tenants.id"],
+            name=op.f(f"fk_{_TABLE}_tenant_id_tenants"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f(f"pk_{_TABLE}")),
+    )
+    op.create_index(op.f(f"ix_{_TABLE}_tenant_id"), _TABLE, ["tenant_id"])
+    op.create_index(op.f(f"ix_{_TABLE}_created_at"), _TABLE, ["created_at"])
+    _apply_tenant_rls(_TABLE)
+
+
+def downgrade() -> None:
+    # Политика и индексы удаляются вместе с таблицей.
+    op.drop_table(_TABLE)

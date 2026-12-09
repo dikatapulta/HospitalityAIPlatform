@@ -176,6 +176,10 @@ class AiRecipient(enum.StrEnum):
 
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
+    # «Помощник» (spec 0094 §6) — тот же Anthropic, но отдельный пункт 4 бланка: галочка
+    # пункта 3 подписана за идеи и «Оформить» и новый раздел не открывает. Влезает в
+    # VARCHAR(16) колонки — миграции нет.
+    ANTHROPIC_HELP = "anthropic_help"
 
     @classmethod
     def known(cls, values: Iterable[str]) -> frozenset[AiRecipient]:

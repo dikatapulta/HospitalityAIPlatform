@@ -366,7 +366,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
         ],
         "ai_consent_texts": {
             "legend": ai_consent.TEAM_LEGEND,
-            "hint": ai_consent.TEAM_HINT,
+            "hint": ai_consent.team_hint(ai_recipients),
             "saved": ai_consent.TEAM_SAVED,
             "failed": ai_consent.TEAM_FAILED,
         }

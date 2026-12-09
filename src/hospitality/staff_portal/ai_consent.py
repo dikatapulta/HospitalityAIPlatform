@@ -1,6 +1,6 @@
 """Отметка согласия сотрудника на ИИ-раздел в кабинете (spec 0082 §2.3, issue #985).
 
-Раздел знает своего получателя (`SECTION_RECIPIENTS` — пункты 2 и 3 бланка согласия), а
+Раздел знает своего получателя (`SECTION_RECIPIENTS` — пункты 2–4 бланка согласия), а
 проверка одна — `require` в `require_section` раздела: через неё идут его страницы и
 JSON-действия, а меню и главная спрашивают `has`. Отметку ставит менеджер в «Сотрудниках»
 (`team.py`, `team_api.py`); суперадмину она не нужна (`StaffContext.has_ai_consent`).
@@ -29,12 +29,15 @@ class AiSection(enum.StrEnum):
     IDEAS = "ideas"
     # Кнопка «Оформить» в служебной записке (spec 0077 §7, PR 6).
     MEMO_FORMAT = "memo_format"
+    # «Помощник» кабинета (spec 0094 §6): свой пункт 4 бланка, отдельно от пункта 3.
+    STAFF_HELP = "staff_help"
 
 
 SECTION_RECIPIENTS: Final[dict[AiSection, AiRecipient]] = {
     AiSection.MENTOR: AiRecipient.OPENAI,
     AiSection.IDEAS: AiRecipient.ANTHROPIC,
     AiSection.MEMO_FORMAT: AiRecipient.ANTHROPIC,
+    AiSection.STAFF_HELP: AiRecipient.ANTHROPIC_HELP,
 }
 
 # Тексты (spec 0082 §3; показаны основателю 11.11 файлом диспетчеру).
@@ -42,15 +45,19 @@ SECTION_TITLES: Final[dict[AiSection, str]] = {
     AiSection.MENTOR: "«Наставник»",
     AiSection.IDEAS: "«Предложить идею»",
     AiSection.MEMO_FORMAT: "«Оформить»",
+    AiSection.STAFF_HELP: "«Помощник»",
 }
 RECIPIENT_NAMES: Final[dict[AiRecipient, str]] = {
     AiRecipient.OPENAI: "OpenAI (США)",
     AiRecipient.ANTHROPIC: "Anthropic (США)",
+    AiRecipient.ANTHROPIC_HELP: "Anthropic (США)",
 }
 # Галочки строки «Сотрудников» — по пункту бланка.
 RECIPIENT_CHIPS: Final[dict[AiRecipient, str]] = {
     AiRecipient.OPENAI: "Наставник — OpenAI",
     AiRecipient.ANTHROPIC: "Идеи и «Оформить» — Anthropic",
+    # Тексты spec 0094 §8 (запись founder-review PR #1367).
+    AiRecipient.ANTHROPIC_HELP: "Помощник — Anthropic",
 }
 CLOSED_TITLE: Final = "Раздел закрыт"
 CLOSED_TEXT: Final = (
@@ -60,9 +67,12 @@ CLOSED_TEXT: Final = (
 TEAM_LEGEND: Final = "Согласие на ИИ подписано:"
 TEAM_HINT: Final = (
     "Согласие на ИИ: отметьте, когда у вас на руках согласие сотрудника, подписанное по пункту "
-    "2 или 3. Без отметки раздел ему не виден. Сотрудник отозвал согласие — снимите отметку и "
+    "{points}. Без отметки раздел ему не виден. Сотрудник отозвал согласие — снимите отметку и "
     "напишите на privacy@necturn.com: удалим его данные в разделе."
 )
+# Пункт 4 бланка («Помощник») называется, только когда у отеля есть его галочка: в бланке
+# отеля без «Помощника» пункта 4 нет (spec 0094 §8).
+TEAM_HINT_POINTS: Final = {False: "2 или 3", True: "2, 3 или 4"}
 TEAM_SAVED: Final = "Сохранено"
 TEAM_FAILED: Final = "Не получилось — обновите страницу и попробуйте ещё раз."
 RESULTS_NOTE: Final = (
@@ -114,8 +124,9 @@ def closed_context(section: AiSection) -> dict[str, str]:
 def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
     """Получатели, чьи разделы включены у отеля, — их галочки в «Сотрудниках» (§2.2).
 
-    Флаги — те же, что `section_on` разделов (`mentor`, `ideas`, `memos`): модули
-    разделов импортируют `team`, обратный импорт замкнул бы цикл."""
+    Флаги — те же, что `section_on` разделов (`mentor`, `ideas`, `memos`) и переключатель
+    «Помощника» (spec 0094 §2): модули разделов импортируют `team`, обратный импорт замкнул
+    бы цикл."""
     if config is None:
         return []
     shown = []
@@ -123,7 +134,14 @@ def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
         shown.append(AiRecipient.OPENAI)
     if config.ideas_enabled or config.memos_enabled:
         shown.append(AiRecipient.ANTHROPIC)
+    if config.staff_help_enabled:
+        shown.append(AiRecipient.ANTHROPIC_HELP)
     return shown
+
+
+def team_hint(recipients: list[AiRecipient]) -> str:
+    """Подсказка над галочками «Сотрудников» — с пунктами бланка этого отеля."""
+    return TEAM_HINT.format(points=TEAM_HINT_POINTS[AiRecipient.ANTHROPIC_HELP in recipients])
 
 
 def results_note(count: int) -> str | None:

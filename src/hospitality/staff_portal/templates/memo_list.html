@@ -1,7 +1,7 @@
 {# «Служебные записки» → «Ждут меня» / «Мои» / «Все» (spec 0077 §5, §9; #936, PR 4б-2). Контекст —
    memos_card.list_context: строки без текста записи, свежие сверху; требования объяснения (PR 5б)
    — строками рядом (memo.demand). Поиск и фильтры (PR 4б-3) — обычная GET-форма без JS, условия —
-   memos_search: блок раскрыт, когда условие задано. #}
+   memos_search: блок раскрыт, когда условие задано. data-hint — цели «Помощника» (spec 0094 §4). #}
 {% extends "layout.html" %}
 {% block title %}Служебные записки — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -11,9 +11,9 @@
 {% block content %}
 {% include "_memo_tabs.html" %}
 <div class="memo-list-head">
-  {% if demand_new_href %}<a class="btn btn-secondary" href="{{ demand_new_href }}">{{ demand_button }}</a>{% endif %}
-  <a class="btn btn-secondary" href="{{ explanation_href }}">{{ explanation_button }}</a>
-  <a class="btn btn-primary" href="{{ new_href }}">Новая записка</a>
+  {% if demand_new_href %}<a class="btn btn-secondary" href="{{ demand_new_href }}" data-hint="memo-demand-new">{{ demand_button }}</a>{% endif %}
+  <a class="btn btn-secondary" href="{{ explanation_href }}" data-hint="memo-explanation-new">{{ explanation_button }}</a>
+  <a class="btn btn-primary" href="{{ new_href }}" data-hint="memo-new">Новая записка</a>
 </div>
 <details class="card memo-search"{% if search.active %} open{% endif %}>
   <summary>{{ search.title }}</summary>

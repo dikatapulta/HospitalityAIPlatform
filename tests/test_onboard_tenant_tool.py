@@ -730,6 +730,30 @@ async def test_onboarding_keeps_city_guide_flag_of_existing_tenant() -> None:
     assert (await _stored_config()).city_guide_enabled is True
 
 
+async def test_onboarding_keeps_staff_help_flag_of_existing_tenant() -> None:
+    """«Помощника» включает суперадмин на «Разделах отеля» (spec 0094 §2) — повторный
+    онбординг его не выключает (класс #177)."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_category_key="housekeeping",
+    )
+    config = await _stored_config()
+    assert config.staff_help_enabled is False
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session, tenant_id, config.model_copy(update={"staff_help_enabled": True})
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    assert (await _stored_config()).staff_help_enabled is True
+
+
 async def test_onboarding_keeps_cabinet_sections_of_existing_tenant() -> None:
     """Набор разделов задают командой или экраном суперадмина (spec 0087) — повторный
     онбординг его не стирает (класс #177): иначе отель, которому показывали четыре раздела,

@@ -301,6 +301,13 @@ showroom_navigations_total = Counter(
     "через шлюз | fallback — модель выключена, бюджет исчерпан или шлюз отказал",
     labelnames=("tenant_id", "source"),
 )
+staff_help_questions_total = Counter(
+    "staff_help_questions_total",
+    "Вопросы «Помощнику» кабинета персонала (spec 0094 §3): answered — ответ по справке | "
+    "unanswered — в справке нет, вопрос записан в «Без ответа» | error — шлюз отказал или "
+    "ответ модели не прошёл схему",
+    labelnames=("tenant_id", "outcome"),
+)
 concierge_source_calls_total = Counter(
     "concierge_source_calls_total",
     "Запросы адаптеров консьержа к открытым источникам (spec 0084 §3): source — weather | "
@@ -652,6 +659,16 @@ def record_showroom_navigation(source: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     showroom_navigations_total.labels(tenant_id=tenant_label, source=source).inc()
+
+
+def record_staff_help_question(outcome: str) -> None:
+    """Учесть вопрос «Помощнику» (зовёт ai/staff_help, spec 0094 §3).
+
+    Тенант — из контекста (P-4), как ``record_showroom_navigation``.
+    """
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    staff_help_questions_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
 
 
 def record_showroom_request(kind: str) -> None:
