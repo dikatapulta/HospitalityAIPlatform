@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, Literal
 
@@ -21,15 +22,18 @@ ProviderName = Literal["anthropic", "openai"]
 # процесс с ней не поднимается: стоимость каждого вызова обязана считаться.
 # Меняешь строку — сверяй со страницей цен её провайдера и обновляй дату.
 _PRICE_LIST: Final[dict[ProviderName, dict[str, tuple[Decimal, Decimal]]]] = {
-    # https://platform.claude.com/docs/en/about-claude/pricing, сверено 05.10.2026.
-    # Кандидаты рантайма гостевого диалога (Task 0015) — Haiku 4.5 и Sonnet 5;
-    # модель гостя — Sonnet 5 (ADR-012). Sonnet 5 стоит $2/$10: интро-цена стала
-    # постоянной, повышение до $3/$15 с 01.09.2026 отменено (issue #348; до него
-    # здесь стояло $3/$15: расход завышен в 1,5 раза, потолок $10 срабатывал на ≈$6,67 по счёту).
+    # https://platform.claude.com/docs/en/about-claude/pricing, сверено 05.10.2026,
+    # Haiku 5.5 — 09.12.2026. Кандидаты рантайма гостевого диалога (Task 0015) —
+    # Haiku 4.5 и Sonnet 5; модель гостя — Sonnet 5 (ADR-012). Sonnet 5 стоит $2/$10:
+    # интро-цена стала постоянной, повышение до $3/$15 с 01.09.2026 отменено (issue
+    # #348; до него здесь стояло $3/$15: расход завышен в 1,5 раза, потолок $10
+    # срабатывал на ≈$6,67 по счёту). Haiku 5.5 — помощник кабинета (spec 0094 §5);
+    # здесь его цена запроса до 100 тыс. токенов, длиннее — `LONG_PROMPT_PRICING`.
     "anthropic": {
         "claude-opus-4-8": (Decimal("5.00"), Decimal("25.00")),
         "claude-sonnet-5": (Decimal("2.00"), Decimal("10.00")),
         "claude-haiku-4-5": (Decimal("1.00"), Decimal("5.00")),
+        "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
     },
     # https://developers.openai.com/api/docs/pricing, сверено 05.10.2026 (ADR-020).
     # Кандидаты bake-off'а против Sonnet 5; гостей не обслуживают до #373.
@@ -50,14 +54,52 @@ MODEL_PRICING_USD_PER_MTOK: Final[dict[str, tuple[Decimal, Decimal]]] = {
 # Кэш промпта (issue #138): $/1M токенов (запись в кэш на 5 минут, чтение из кэша).
 # Строка — у каждой модели провайдера, чей адаптер ставит точку кэша (Anthropic);
 # у OpenAI кэш выключен (ADR-020 §5), и токенов кэша его адаптер в порт не отдаёт.
-# Та же страница цен Anthropic, сверено 11.11.2026: запись — 1,25× входа, чтение —
-# 0,1× у всех трёх моделей; у новых моделей чтение бывает 0,05× — поэтому ценой, а
-# не множителем.
+# Та же страница цен Anthropic, сверено 11.11.2026 (Haiku 5.5 — 09.12.2026): запись —
+# 1,25× входа, чтение — 0,1× у всех четырёх моделей; у новых моделей чтение бывает
+# 0,05× — поэтому ценой, а не множителем.
 MODEL_CACHE_PRICING_USD_PER_MTOK: Final[dict[str, tuple[Decimal, Decimal]]] = {
     "claude-opus-4-8": (Decimal("6.25"), Decimal("0.50")),
     "claude-sonnet-5": (Decimal("2.50"), Decimal("0.20")),
     "claude-haiku-4-5": (Decimal("1.25"), Decimal("0.10")),
+    "claude-haiku-5-5": (Decimal("0.125"), Decimal("0.01")),
 }
+
+
+@dataclass(frozen=True)
+class LongPromptPricing:
+    """Цены запроса, чей вход длиннее порога: все четыре, $/1M токенов.
+
+    Вход считается целиком, с долями кэша (`LlmProviderResult.input_tokens`): так
+    его меряет провайдер, и запрос выше порога платит дороже весь — и выход, и
+    прочитанное из кэша.
+    """
+
+    threshold_tokens: int
+    price: tuple[Decimal, Decimal]  # вход, выход
+    cache_price: tuple[Decimal, Decimal]  # запись в кэш на 5 минут, чтение
+
+
+# Модели с ценой по длине запроса. Та же страница цен Anthropic, раздел «Long context
+# pricing», сверено 09.12.2026: у Haiku 5.5 запрос больше 100 000 токенов входа стоит
+# впятеро дороже. Без этой строки такой вызов записался бы в журнал впятеро дешевле
+# счёта, и дневной потолок назначения пропускал бы лишнее.
+LONG_PROMPT_PRICING: Final[dict[str, LongPromptPricing]] = {
+    "claude-haiku-5-5": LongPromptPricing(
+        threshold_tokens=100_000,
+        price=(Decimal("0.50"), Decimal("2.50")),
+        cache_price=(Decimal("0.625"), Decimal("0.05")),
+    ),
+}
+
+
+def long_prompt_pricing(model: str, prompt_tokens: int | Decimal) -> LongPromptPricing | None:
+    """Цены длинного запроса, если у модели они есть и вход длиннее порога; иначе None."""
+    tier = LONG_PROMPT_PRICING.get(model)
+    if tier is None or prompt_tokens <= tier.threshold_tokens:
+        return None
+    return tier
+
+
 MODEL_PROVIDER: Final[dict[str, ProviderName]] = {
     model: provider for provider, models in _PRICE_LIST.items() for model in models
 }

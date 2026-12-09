@@ -205,8 +205,10 @@ async def test_omits_system_when_not_given(stub_sdk: type[_StubAsyncAnthropic]) 
 @pytest.mark.parametrize(
     ("model", "thinking_off", "expected"),
     [
-        # Повтор оборванного ответа — без мышления (#1256): Sonnet 5 думает по умолчанию.
+        # Повтор оборванного ответа — без мышления (#1256): Sonnet 5 и Haiku 5.5 думают
+        # по умолчанию.
         ("claude-sonnet-5", True, {"type": "disabled"}),
+        ("claude-haiku-5-5", True, {"type": "disabled"}),
         # Opus 4.8 и Haiku 4.5 без параметра и так не думают — параметр не уходит.
         ("claude-opus-4-8", True, anthropic.omit),
         ("claude-haiku-4-5", True, anthropic.omit),
