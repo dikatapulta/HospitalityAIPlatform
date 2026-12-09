@@ -27,9 +27,11 @@ from hospitality.ai.gateway.schemas import LlmMessage, LlmRequest, ToolCall
 
 # Модели прайс-листа, у которых мышление включено по умолчанию и выключается
 # `thinking: {type: "disabled"}` (#1256; доки Anthropic, страница Thinking, сверено
-# 07.12.2026): только Sonnet 5. Opus 4.8 и Haiku 4.5 без параметра и так не думают —
-# им `LlmRequest.thinking_off` не уходит.
-_THINKING_OFF_MODELS: Final = frozenset({"claude-sonnet-5"})
+# 07.12.2026): Sonnet 5 и Haiku 5.5 (у него `disabled` принимается при effort до
+# `high`, а адаптер effort не шлёт — умолчание `medium`; страница Effort, сверено
+# 09.12.2026). Opus 4.8 и Haiku 4.5 без параметра и так не думают — им
+# `LlmRequest.thinking_off` не уходит.
+_THINKING_OFF_MODELS: Final = frozenset({"claude-sonnet-5", "claude-haiku-5-5"})
 
 
 class AnthropicProvider:

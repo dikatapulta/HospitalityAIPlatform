@@ -47,6 +47,7 @@ from hospitality.ai.gateway.models import LlmBudgetReservation, LlmCallLog, LlmC
 from hospitality.ai.gateway.price_list import (
     MODEL_CACHE_PRICING_USD_PER_MTOK,
     MODEL_PRICING_USD_PER_MTOK,
+    long_prompt_pricing,
 )
 from hospitality.ai.gateway.provider import (
     LlmProvider,
@@ -368,7 +369,9 @@ def _compute_cost(result: LlmProviderResult) -> Decimal:
             f"model {result.model!r} is missing from MODEL_PRICING_USD_PER_MTOK: "
             "стоимость каждого вызова обязана считаться (FOUNDATION 7.2)"
         )
-    input_price, output_price = pricing
+    # Длинный запрос (Haiku 5.5 выше 100 тыс. токенов) платит по своей строке — весь.
+    long_prompt = long_prompt_pricing(result.model, result.input_tokens)
+    input_price, output_price = long_prompt.price if long_prompt is not None else pricing
     cached = result.cache_creation_input_tokens + result.cache_read_input_tokens
     total = (
         Decimal(result.input_tokens - cached) * input_price
@@ -378,7 +381,11 @@ def _compute_cost(result: LlmProviderResult) -> Decimal:
         # Доли входа по цене кэша (issue #138): запись — 1,25×, чтение — 0,1× у
         # моделей прайс-листа. Цены нет — та же ошибка конфигурации, что выше:
         # тест прайс-листа держит строку кэша у каждой модели Anthropic.
-        cache_pricing = MODEL_CACHE_PRICING_USD_PER_MTOK.get(result.model)
+        cache_pricing = (
+            long_prompt.cache_price
+            if long_prompt is not None
+            else MODEL_CACHE_PRICING_USD_PER_MTOK.get(result.model)
+        )
         if cache_pricing is None:
             raise ValueError(
                 f"model {result.model!r} returned cache tokens but is missing from "
@@ -461,13 +468,15 @@ def _reserve_usd(request: LlmRequest, model: str) -> Decimal:
     передаёт модель назначения — у его порта модели нет, а подменяют его
     провайдера только Fake-адаптеры тестов.
     """
-    input_price, output_price = _reserve_pricing(model)
+    chars = len(_request_payload(request))
+    images = _image_count(request)
+    input_price, output_price = _reserve_pricing(model, _reserve_input_tokens(chars, images))
     return _reserve_amount(
-        chars=len(_request_payload(request)),
+        chars=chars,
         input_price=input_price,
         output_tokens=request.max_tokens,
         output_price=output_price,
-        images=_image_count(request),
+        images=images,
     )
 
 
@@ -476,7 +485,7 @@ def _reserve_amount(
 ) -> Decimal:
     """Резерв по длине входа (символов / 2, ADR-017), картинкам и всему выходу — общая
     арифметика чата, потока и эмбеддингов (у эмбеддингов выхода нет)."""
-    input_tokens = Decimal(chars) / _RESERVE_CHARS_PER_TOKEN + images * _RESERVE_TOKENS_PER_IMAGE
+    input_tokens = _reserve_input_tokens(chars, images)
     total = (input_tokens * input_price + Decimal(output_tokens) * output_price) / (
         _TOKENS_PER_MTOK
     )
@@ -484,8 +493,14 @@ def _reserve_amount(
     return total.quantize(_CENT_FRACTION, rounding=ROUND_UP)
 
 
-def _reserve_pricing(model: str) -> tuple[Decimal, Decimal]:
-    """Цена для резерва: строка прайс-листа под модель вызова.
+def _reserve_input_tokens(chars: int, images: int) -> Decimal:
+    return Decimal(chars) / _RESERVE_CHARS_PER_TOKEN + images * _RESERVE_TOKENS_PER_IMAGE
+
+
+def _reserve_pricing(model: str, input_tokens: Decimal) -> tuple[Decimal, Decimal]:
+    """Цена для резерва: строка прайс-листа под модель вызова, а у модели с ценой
+    по длине запроса (`LONG_PROMPT_PRICING`) — по оценке входа: оценка выше порога
+    резервирует по дорогой строке.
 
     Ветка `max(...)` — не про bake-off, а про то, что функция обязана вернуть
     число: `_compute_cost` с его `ValueError` здесь неуместен (исход вызова ещё
@@ -495,6 +510,9 @@ def _reserve_pricing(model: str) -> tuple[Decimal, Decimal]:
     (тесты, разовые скрипты), и тогда берёт самую дорогую строку, чтобы
     неизвестность не оборачивалась заниженным резервом.
     """
+    long_prompt = long_prompt_pricing(model, input_tokens)
+    if long_prompt is not None:
+        return long_prompt.price
     pricing = MODEL_PRICING_USD_PER_MTOK.get(model)
     if pricing is not None:
         return pricing
