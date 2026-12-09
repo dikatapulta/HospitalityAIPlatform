@@ -730,9 +730,14 @@ async def test_onboarding_keeps_city_guide_flag_of_existing_tenant() -> None:
     assert (await _stored_config()).city_guide_enabled is True
 
 
-async def test_onboarding_keeps_staff_help_flag_of_existing_tenant() -> None:
-    """«Помощника» включает суперадмин на «Разделах отеля» (spec 0094 §2) — повторный
-    онбординг его не выключает (класс #177)."""
+@pytest.mark.parametrize(
+    ("flag", "default"), [("staff_help_enabled", False), ("memo_format_enabled", True)]
+)
+async def test_onboarding_keeps_ai_helper_switches_of_existing_tenant(
+    flag: str, default: bool
+) -> None:
+    """«Помощник» и «Оформить» переключает суперадмин на «Разделах отеля» (spec 0094 §2) —
+    повторный онбординг их не возвращает к умолчанию (класс #177)."""
     await onboard_tenant(
         slug=_SLUG,
         name="Pilot Hotel",
@@ -741,17 +746,15 @@ async def test_onboarding_keeps_staff_help_flag_of_existing_tenant() -> None:
         escalation_category_key="housekeeping",
     )
     config = await _stored_config()
-    assert config.staff_help_enabled is False
+    assert getattr(config, flag) is default
     async with platform_session_scope() as session:
         tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
         assert tenant_id is not None
-        await store_tenant_config(
-            session, tenant_id, config.model_copy(update={"staff_help_enabled": True})
-        )
+        await store_tenant_config(session, tenant_id, config.model_copy(update={flag: not default}))
 
     await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
 
-    assert (await _stored_config()).staff_help_enabled is True
+    assert getattr(await _stored_config(), flag) is not default
 
 
 async def test_onboarding_keeps_cabinet_sections_of_existing_tenant() -> None:

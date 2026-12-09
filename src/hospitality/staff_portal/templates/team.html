@@ -211,6 +211,7 @@
 
 <section class="page-section" data-hint="team-members">
   <h2 class="section-title">Состав отеля</h2>
+  {% if ai_helpers_state %}<p class="hint">{{ ai_helpers_state }}</p>{% endif %}
   <div class="card" data-reset-result hidden>
     <p class="hint">Ссылка для нового пароля <b data-reset-login></b>. Действует
       {{ reset_ttl_hours }} ч и сработает один раз.

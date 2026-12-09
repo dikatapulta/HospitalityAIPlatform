@@ -1,0 +1,33 @@
+{# «Помощник: вопросы без ответа» (spec 0094 §6): вопросы сотрудников, на которые в справке не
+   нашлось ответа, — по ним основатель дописывает справку. Только суперадмин, остальным 404
+   (management_pages.staff_help_unanswered_page); контекст — staff_help.unanswered_context.
+   Имён нет — только текст и дата по часам отеля. Своего JS нет: страница только читает. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ title }} · {{ tenant_name }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ title }}</h1>
+    <p class="page-sub">{{ page_sub }}</p>
+  </div>
+</header>
+{% if rows %}
+<table class="data-table">
+  <thead>
+    <tr><th scope="col">Когда</th><th scope="col">Вопрос</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr><td>{{ row.created }}</td><td>{{ row.question }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("help", 20) }}</span>
+  <p class="empty-title">{{ empty }}</p>
+</div></div>
+{% endif %}
+{% endblock %}

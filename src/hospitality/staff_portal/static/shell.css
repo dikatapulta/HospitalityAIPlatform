@@ -32,6 +32,9 @@ html.is-locked { overflow: hidden; }
   border-radius: 14px; color: var(--text); text-decoration: none;
 }
 a.app-hotel:hover { background: var(--row-hover); }
+/* Шапка меню: отель и кнопка «?» «Помощника» (spec 0094 §2), если она есть. */
+.app-side-head { display: flex; align-items: center; gap: 4px; }
+.app-side-head > .app-hotel { flex: 1 1 auto; min-width: 0; }
 .app-hotel > .icon, .app-top-brand > .icon, .app-profile > .icon { color: var(--faint); }
 /* Знак отеля — единственное золото кабинета. */
 .app-brand-mark {
@@ -148,6 +151,9 @@ a.app-hotel:hover { background: var(--row-hover); }
 }
 .app-top-brand .app-brand-mark { width: 36px; height: 36px; font-size: 16px; }
 .app-bell { margin-left: auto; }
+/* «?» «Помощника» — справа, перед колокольчиком (spec 0094 §2). */
+.app-top .app-help-btn { margin-left: auto; }
+.app-top .app-help-btn ~ .app-bell { margin-left: 0; }
 
 /* Страница в каркасе: одна сетка на все разделы — левый край по меню, отступ
  * 32px; ширину задаёт сама страница (узкие — 640px, доски — шире). */

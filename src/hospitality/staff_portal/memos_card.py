@@ -383,7 +383,7 @@ async def draft_context(
         ],
         "free_form": texts.FREE_FORM,
         "template_confirm": texts.TEMPLATE_CONFIRM,
-        "format_on": format_on(staff),
+        "format_on": format_on(staff, config),
         "format_button": texts.FORMAT_BUTTON,
         "format_busy": texts.FORMAT_BUSY,
         "format_hint": texts.FORMAT_HINT,
