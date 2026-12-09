@@ -11,10 +11,12 @@
 основателю; пуш менеджерам отеля шлёт кабинет по `ArchiveFile.by_superadmin`.
 
 Месяц — календарный, по поясу отеля; предлагаются закончившиеся, от первой хранимой
-отправленной записки. Записка относится к месяцу завершения — решения или отзыва после
-отправки (`access.archived_at`). Объяснительных, требований, черновиков и просмотров в
-архиве нет. Флаг раздела `memos_enabled` проверяет кабинет, как у остального модуля.
-Каждая записка несёт доказательства подписей для проверки без программы (§4.1, `evidence.py`).
+отправленной записки. Записка относится к месяцу завершения — решения, отзыва после
+отправки или отправки без подписантов на ознакомление (`access.archived_at`). Лист
+ознакомления (spec 0077 §13.6) — на состояние дня скачивания. Объяснительных, требований,
+черновиков и просмотров в архиве нет. Флаг раздела `memos_enabled` проверяет кабинет, как
+у остального модуля. Каждая записка несёт доказательства подписей и отметок для проверки
+без программы (§4.1, `evidence.py`).
 
 Файл живёт в памяти процесса: на сервере и в резервных копиях его нет (§5). В логах —
 id, месяц и число записок, без номеров и текстов.
@@ -47,6 +49,7 @@ from hospitality.modules.memos.evidence import key_records, memo_evidence
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoArchiveExport,
     MemoKind,
     MemoSignature,
@@ -140,6 +143,7 @@ def _completed_in(start: datetime, end: datetime) -> ColumnElement[bool]:
         & or_(
             (Memo.decided_at >= start) & (Memo.decided_at < end),
             (Memo.withdrawn_at >= start) & (Memo.withdrawn_at < end),
+            (Memo.status == MemoStatus.ISSUED) & (Memo.sent_at >= start) & (Memo.sent_at < end),
         )
     )
 
@@ -153,7 +157,8 @@ async def list_archive_months(staff: StaffContext) -> list[ArchiveMonth]:
         if not periods:
             return []
         completed = await session.execute(
-            select(func.coalesce(Memo.decided_at, Memo.withdrawn_at)).where(
+            # У `issued` решения и отзыва нет — завершена отправкой (§13.6).
+            select(func.coalesce(Memo.decided_at, Memo.withdrawn_at, Memo.sent_at)).where(
                 _completed_in(periods[0].start, periods[-1].end)
             )
         )
@@ -296,6 +301,13 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
         )
     ):
         sheets[row.memo_id].append(row)
+    acks: defaultdict[uuid.UUID, list[MemoAcknowledgement]] = defaultdict(list)
+    for ack in await session.scalars(
+        select(MemoAcknowledgement)
+        .where(MemoAcknowledgement.memo_id.in_(by_id))
+        .order_by(MemoAcknowledgement.user_id)
+    ):
+        acks[ack.memo_id].append(ack)
     based_on = {memo.based_on_id for memo in by_id.values() if memo.based_on_id is not None}
     numbers = {
         memo_id: number
@@ -309,7 +321,13 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
         try:
             # Вопросов в архиве нет: переписка — рядом с запиской, не её часть (#1280).
-            card = open_card(memo, sheets[memo.id], samples, based_on_number=based_on_number)
+            card = open_card(
+                memo,
+                sheets[memo.id],
+                samples,
+                based_on_number=based_on_number,
+                acks=acks[memo.id],
+            )
         except AppError:
             # Нечитаемая запись отказывает весь месяц (ERR-FILES-005) — назвать, какая.
             logger.warning("memo_archive_unreadable", memo_id=str(memo.id))
