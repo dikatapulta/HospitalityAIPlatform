@@ -52,7 +52,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(module=__name__)
 
-REMIND_INTERVAL: Final = timedelta(hours=1)
+# «Напомнить» — не чаще раза в час на записку (§13.5); кабинет по нему гасит кнопку.
+ACK_REMIND_INTERVAL: Final = timedelta(hours=1)
 
 
 async def _own_open_row(
@@ -111,7 +112,7 @@ async def remind_acknowledgements(staff: StaffContext, memo_id: uuid.UUID) -> li
         waiting = [row.user_id for row in acks if row.acknowledged_at is None]
         now = utc_now()
         last = memo.ack_reminded_at
-        if not waiting or (last is not None and now - last < REMIND_INTERVAL):
+        if not waiting or (last is not None and now - last < ACK_REMIND_INTERVAL):
             raise wrong_state()
         memo.ack_reminded_at = now
     logger.info("memo_ack_reminded", memo_id=str(memo_id), waiting=len(waiting))

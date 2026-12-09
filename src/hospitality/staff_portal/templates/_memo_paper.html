@@ -1,7 +1,8 @@
 {# Лист записки (spec 0077 §5.1): один на страницу печати (memo_print.html) и на файл архива
    (memo_archive_sheet.html, spec 0088 §4). Контекст — memos_print.sheet_context; вид —
    static/memo_print.css. Скриптов и ссылок внутри листа нет. Классы memo-paper-fields,
-   memo-paper-text и memo-paper-remark читает проверка архива (memos_archive_verify.py). #}
+   memo-paper-text и memo-paper-remark читает проверка архива (memos_archive_verify.py) — в листе
+   ознакомления (memo-paper-acks, spec 0077 §13.6) их нет. #}
 {% from "_memo_signature_svg.html" import signature_ink %}
 {% macro mark(line) %}
 <span class="memo-paper-ink">{% if line.ink %}{{ signature_ink(line.ink, "Подпись: " ~ line.name) }}{% endif %}</span>
@@ -37,6 +38,17 @@
       {{ mark(line) }}
     </div>
     {% endfor %}
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if acks %}
+  <section class="memo-paper-acks">
+    <h2>{{ acks.title }}</h2>
+    {% for line in acks.rows %}
+    <div class="memo-paper-row">
+      <span>{{ line.name }}{% if line.position %}<small>{{ line.position }}</small>{% endif %}</span>
+      <span>{{ line.state }}{% if line.method %}<small>{{ line.method }}</small>{% endif %}</span>
+    </div>
     {% endfor %}
   </section>
   {% endif %}

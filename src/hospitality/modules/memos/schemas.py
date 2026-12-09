@@ -28,6 +28,7 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 
 TITLE_MAX_CHARS: Final = 200
@@ -52,7 +53,8 @@ _Comment = Annotated[
 ]
 
 
-_ServiceKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+# Служба — ключ категории заявок (`it-support`), его формат и предел — у конфига отеля.
+_ServiceKey = Annotated[str, StringConstraints(pattern=CATEGORY_KEY_PATTERN.pattern, max_length=63)]
 
 
 class MemoDraftInput(BaseModel):
@@ -349,6 +351,8 @@ class MemoParticipants(BaseModel):
 
     id: uuid.UUID
     kind: MemoKind
+    # Номер — в пуше «Вам на ознакомление: {номер}» (§13.3); у черновика — None.
+    number: str | None = None
     status: MemoStatus
     author_id: uuid.UUID
     addressee_id: uuid.UUID | None
