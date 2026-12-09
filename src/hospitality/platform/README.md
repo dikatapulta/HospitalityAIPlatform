@@ -96,7 +96,9 @@
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,
   срок хранения `memo_retention_days`, праздники `holidays` и час утреннего уведомления
-  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
+  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), флаг
+  «На ознакомление» `memo_acknowledgements_enabled` (§13.7 там же; умолчание `false`, онбординг
+  переносит), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
   менеджер в кабинете, онбординг переносит), вид гостевого чата `guest_chat_look`
   (spec 0066 §3; правит менеджер в кабинете, онбординг переносит прежнее значение),
   набор разделов кабинета `cabinet_sections` (spec 0087; `null` — все; задают экран суперадмина

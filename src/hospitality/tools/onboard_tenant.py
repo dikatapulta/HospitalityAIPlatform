@@ -240,8 +240,8 @@ def build_config(
     «Наставник» `mentor_enabled` (spec 0048 §2) с настройками его экзамена (§12), флаг
     раздела «Предложить идею» `ideas_enabled` (spec 0071 §2), выключатель оценок
     гостя `guest_feedback_enabled` (spec 0076 §4.4), служебные записки — флаг
-    `memos_enabled`, шаблоны, срок хранения, праздники, час утреннего уведомления и логотип
-    печати (spec 0077), флаг
+    `memos_enabled`, шаблоны, срок хранения, праздники, час утреннего уведомления, логотип
+    печати и флаг «На ознакомление» `memo_acknowledgements_enabled` (spec 0077), флаг
     «Помощника» `staff_help_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
@@ -309,6 +309,9 @@ def build_config(
                 previous.memo_retention_days if previous else DEFAULT_MEMO_RETENTION_DAYS
             ),
             holidays=previous.holidays if previous else (),
+            memo_acknowledgements_enabled=(
+                previous.memo_acknowledgements_enabled if previous else False
+            ),
             memo_digest_local_time=(
                 previous.memo_digest_local_time if previous else DEFAULT_MEMO_DIGEST_LOCAL_TIME
             ),

@@ -18,7 +18,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_confirm import ProofStatus
 from hospitality.staff_portal import memos_archive_verify as verify
 from hospitality.staff_portal import memos_texts as texts
-from hospitality.staff_portal.memos_people import Person, row_name
+from hospitality.staff_portal.memos_people import Person, person_name, row_name
 from hospitality.staff_portal.rendering import render_page
 
 ARCHIVE_FORMAT: Final = verify.FORMAT
@@ -36,11 +36,14 @@ _PROOF_ORDER: Final = (
 
 
 def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person]) -> bytes:
-    """Файл доказательств записки; имена — на день подписи (#1335), у не ответивших —
-    нынешние; ключ подписывает id учётки. Строки доказательств — в порядке листа."""
+    """Файл доказательств записки; имена — на день подписи или отметки (#1335), у не
+    ответивших и не отметивших — нынешние; ключ подписывает id учётки. Строки доказательств —
+    в порядке листа, ознакомление — по id (spec 0077 §13.6)."""
     evidence: dict[str, Any] = memo.evidence.model_dump(mode="json")
     for row, signature in zip(evidence["signatures"], memo.signatures, strict=True):
         row["name"] = row_name(people, signature)
+    for row, ack in zip(evidence["acknowledgements"], memo.acknowledgements, strict=True):
+        row["name"] = ack.signer_name or person_name(people, ack.user_id)
     payload = {
         "format": ARCHIVE_FORMAT,
         "number": memo.number,
@@ -71,6 +74,7 @@ def guide_page(*, hotel: str, title: str) -> bytes:
             "password": verify.BY_PASSWORD,
             "disowned": verify.DISOWNED,
             "no_answer": verify.NO_ANSWER,
+            "not_marked": verify.NOT_MARKED,
         },
     ).encode()
 

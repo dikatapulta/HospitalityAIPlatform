@@ -49,9 +49,11 @@ class SignatureEvidence(BaseModel):
 
 
 class MemoEvidence(BaseModel):
-    """Всё, из чего собирается вызов ключа под запиской, и доказательства её листа.
+    """Всё, из чего собирается вызов ключа под запиской, и доказательства её листов.
 
-    `content` — строки, которые хэширует `codec.content_hash`, в его порядке."""
+    `content` — строки, которые хэширует `codec.content_hash`, в его порядке.
+    `acknowledgements` — лист ознакомления по id (spec 0077 §13.6): действие
+    `memo_acknowledge` или пусто — не отметил; этапа и частей сверх содержимого нет."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -59,3 +61,4 @@ class MemoEvidence(BaseModel):
     memo_id: uuid.UUID
     content: tuple[str, ...]
     signatures: tuple[SignatureEvidence, ...]
+    acknowledgements: tuple[SignatureEvidence, ...] = ()

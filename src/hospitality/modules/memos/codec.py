@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Final
 
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoArchiveExport,
     MemoDemand,
     MemoQuestion,
@@ -39,6 +40,7 @@ ACTION_RETURN: Final = "memo_return"  # «На переделку» (§3.4, #127
 ACTION_REJECT: Final = "memo_reject"  # «Отказ»
 ACTION_RECEIVE: Final = "memo_demand_receive"  # «Получил(а)» требование объяснения (§6.2)
 ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца (spec 0088 §3)
+ACTION_ACKNOWLEDGE: Final = "memo_acknowledge"  # «Ознакомлен(а)» (§13.4)
 
 
 def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
@@ -70,12 +72,13 @@ def stored_content_hash(memo: Memo) -> str | None:
     return None if blob is None else open_memo(memo, "content_hash_ciphertext", blob)
 
 
-def content_parts(memo: Memo, route: Iterable[Stop]) -> list[str]:
+def content_parts(memo: Memo, route: Iterable[Stop], acks: Iterable[uuid.UUID] = ()) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
-    (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id. Номера нет — он
-    выдаётся самой отправкой. Требование объяснения — последней частью и только у
-    объяснительной по требованию (у неё маршрута нет — части не путаются), поэтому её
-    прежние доказательства сходятся как были.
+    (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id, список «На
+    ознакомление» — «ack:id» по id (§13.2). Номера нет — он выдаётся самой отправкой.
+    Требование объяснения — последней частью и только у объяснительной по требованию (у
+    неё маршрута и ознакомления нет — части не путаются). У записки без ознакомления
+    частей `ack:` нет — её прежние доказательства сходятся как были.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
@@ -88,13 +91,14 @@ def content_parts(memo: Memo, route: Iterable[Stop]) -> list[str]:
         str(memo.addressee_id or ""),
         str(memo.based_on_id or ""),
         *(f"{stop.stage}:{stop.user_id}" for stop in sorted(route)),
+        *(f"ack:{user_id}" for user_id in sorted(acks)),
         *demand,
     ]
 
 
-def content_hash(memo: Memo, route: Iterable[Stop]) -> str:
+def content_hash(memo: Memo, route: Iterable[Stop], acks: Iterable[uuid.UUID] = ()) -> str:
     """SHA-256 неизменного после отправки — `content_parts`."""
-    return content_sha256(*content_parts(memo, route))
+    return content_sha256(*content_parts(memo, route, acks))
 
 
 def subject(memo: Memo, action: str, memo_hash: str, *extra: str) -> ConfirmationSubject:
@@ -216,6 +220,24 @@ def proof(row: MemoSignature) -> ConfirmationProof | None:
     if blob is None:
         return None
     raw = _open(row.tenant_id, MemoSignature.__tablename__, row.id, "proof_ciphertext", blob)
+    return ConfirmationProof.model_validate_json(raw)
+
+
+def seal_ack_proof(row: MemoAcknowledgement, proof: ConfirmationProof) -> bytes:
+    return _seal(
+        row.tenant_id,
+        MemoAcknowledgement.__tablename__,
+        row.id,
+        "proof_ciphertext",
+        proof.model_dump_json(),
+    )
+
+
+def ack_proof(row: MemoAcknowledgement) -> ConfirmationProof | None:
+    blob = row.proof_ciphertext
+    if blob is None:
+        return None
+    raw = _open(row.tenant_id, MemoAcknowledgement.__tablename__, row.id, "proof_ciphertext", blob)
     return ConfirmationProof.model_validate_json(raw)
 
 

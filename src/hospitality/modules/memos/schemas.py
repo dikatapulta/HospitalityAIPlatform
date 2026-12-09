@@ -20,6 +20,7 @@ from pydantic import (
     model_validator,
 )
 
+from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
 from hospitality.modules.memos.evidence_schemas import MemoEvidence
 from hospitality.modules.memos.models import (
     MemoKind,
@@ -33,6 +34,9 @@ TITLE_MAX_CHARS: Final = 200
 BODY_MAX_CHARS: Final = 6000
 COMMENT_MAX_CHARS: Final = 1000  # комментарий получателя, вопрос и ответ (§3.4)
 MAX_RECIPIENTS: Final = 15
+# «На ознакомление» (§13.1): людей после раскрытия служб — защита от ошибки, не правило отеля.
+MAX_ACKNOWLEDGERS: Final = 300
+MAX_ACK_SERVICES: Final = 30
 # Образец подписи: штрихи в квадрате 0…1000; больше — не рука, а мусор.
 MAX_STROKES: Final = 64
 MAX_STROKE_POINTS: Final = 4000
@@ -48,9 +52,13 @@ _Comment = Annotated[
 ]
 
 
+_ServiceKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+
+
 class MemoDraftInput(BaseModel):
     """Черновик записки (§3.1): получатели — сотрудники с этапом; обязательных черновик
-    добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя."""
+    добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя. «На
+    ознакомление» (§13.1) — службы целиком и люди; раскрывает службы отправка."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -58,12 +66,14 @@ class MemoDraftInput(BaseModel):
     title: _Title
     body: _Body
     recipient_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_RECIPIENTS)
+    ack_service_keys: tuple[_ServiceKey, ...] = Field(default=(), max_length=MAX_ACK_SERVICES)
+    ack_user_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_ACKNOWLEDGERS)
 
-    @field_validator("recipient_ids")
+    @field_validator("recipient_ids", "ack_service_keys", "ack_user_ids")
     @classmethod
-    def _recipients_unique(cls, value: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
+    def _listed_once(cls, value: tuple[object, ...]) -> tuple[object, ...]:
         if len(set(value)) != len(value):
-            raise ValueError("recipient listed twice")
+            raise ValueError("listed twice")
         return value
 
 
@@ -184,20 +194,7 @@ class SignatureSampleRead(BaseModel):
     created_at: datetime
 
 
-class _ProofRead(BaseModel):
-    """Что показ обязан сказать о подтверждении (§4) — у подписи листа и у выгрузки архива."""
-
-    # Сходится ли доказательство с нынешним содержимым; None — подтверждения ещё нет.
-    proof_status: ProofStatus | None
-    # Паролем: когда этот пароль задан по ссылке нового пароля (§4).
-    password_reset_at: datetime | None = None
-    # Ключом: ключ потом погашен новым паролем по ссылке — когда.
-    key_reset_revoked_at: datetime | None = None
-    # Ключом: последний сброс пароля по ссылке до привязки ключа.
-    key_bound_after_reset_at: datetime | None = None
-
-
-class SignatureRead(_ProofRead):
+class SignatureRead(ProofRead):
     """Строка листа подписей (§5): автор или получатель со своим этапом. `response` None —
     ещё не ответил: ждут (его этап текущий), не дошла (этап дальше) или записка закрыта
     раньше. `comment` — комментарий «на переделку» и отказа. `signer_name`,
@@ -255,7 +252,7 @@ class MemoSummary(BaseModel):
     waiting_since: datetime | None = None
 
 
-class ArchiveExportRead(_ProofRead):
+class ArchiveExportRead(ProofRead):
     """Выгрузка архива, в которую вошла запись, — участнику (spec 0088 §5): подтвердить за
     хранителя мог задавший его пароль по ссылке, поэтому способ и сброс пароля названы."""
 
@@ -289,6 +286,12 @@ class MemoCard(MemoSummary):
     content_intact: bool
     # Кто и когда скачал архив месяца с этой запиской (spec 0088 §5).
     archive_exports: list[ArchiveExportRead] = []
+    # «На ознакомление» (§13): лист — автору и подписантам целиком, ознакомляемому — своя
+    # строка; выбор черновика и последнее «Напомнить» — автору и подписантам.
+    acknowledgements: list[AcknowledgementRead] = []
+    ack_service_keys: list[str] = []
+    ack_user_ids: list[uuid.UUID] = []
+    ack_reminded_at: datetime | None = None
     # Последнее «Напомнить» нынешнего шага (§14.4); раньше его начала или не было — None.
     reminded_at: datetime | None = None
 
@@ -356,12 +359,14 @@ class MemoParticipants(BaseModel):
     waiting_ids: list[uuid.UUID]
     # Кто задал последний вопрос (§3.4) — ему пуш об ответе.
     last_asker_id: uuid.UUID | None
+    # Выданные на ознакомление и ещё не отметившие (§13.3) — им пуш «Вам на ознакомление».
+    ack_waiting_ids: list[uuid.UUID] = []
 
 
 class MemoBox(enum.StrEnum):
     """Вкладки реестра (§5)."""
 
-    WAITING = "waiting"  # «Ждут меня»: подписать на своём этапе или ответить на вопрос
+    WAITING = "waiting"  # «Ждут меня»: подписать, ответить на вопрос, отметить ознакомление
     MINE = "mine"  # «Мои»: я автор
     ALL = "all"  # «Все»: я участник
 

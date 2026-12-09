@@ -14,6 +14,12 @@ from hospitality.modules.memos.access import (
     ERR_MEMO_NOT_FOUND,
     ERR_MEMO_WRONG_STATE,
 )
+from hospitality.modules.memos.ack_schemas import AcknowledgementRead
+from hospitality.modules.memos.acknowledging import (
+    acknowledge,
+    begin_acknowledgement,
+    remind_acknowledgements,
+)
 from hospitality.modules.memos.archive import (
     ArchiveBuilder,
     begin_archive,
@@ -60,6 +66,7 @@ from hospitality.modules.memos.retention import delete_expired_memos
 from hospitality.modules.memos.schemas import (
     BODY_MAX_CHARS,
     COMMENT_MAX_CHARS,
+    MAX_ACKNOWLEDGERS,
     MAX_RECIPIENTS,
     TITLE_MAX_CHARS,
     ArchivedMemo,
@@ -114,8 +121,10 @@ __all__ = [
     "ERR_MEMO_NOT_FOUND",
     "ERR_MEMO_NO_SIGNATURE_SAMPLE",
     "ERR_MEMO_WRONG_STATE",
+    "MAX_ACKNOWLEDGERS",
     "MAX_RECIPIENTS",
     "TITLE_MAX_CHARS",
+    "AcknowledgementRead",
     "ArchiveBuilder",
     "ArchiveExportDetail",
     "ArchiveExportRead",
@@ -156,9 +165,11 @@ __all__ = [
     "SignatureStrokes",
     "UnfinishedMemo",
     "ViewRead",
+    "acknowledge",
     "WaitingDigest",
     "answer_question",
     "ask_question",
+    "begin_acknowledgement",
     "begin_action",
     "begin_archive",
     "begin_receipt",
@@ -185,6 +196,7 @@ __all__ = [
     "mark_digest_sent",
     "memo_participants",
     "read_demand_photo",
+    "remind_acknowledgements",
     "remind",
     "revoke_signature_sample",
     "same_hotel_day",

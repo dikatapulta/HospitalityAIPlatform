@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from hospitality.modules.memos.access import active_members, invalid_input
+from hospitality.modules.memos.access import acks_issued, active_members, invalid_input
 from hospitality.modules.memos.models import (
     Memo,
     MemoQuestion,
@@ -111,11 +111,23 @@ def waiting_since(
 ) -> datetime | None:
     """С какого времени запись стоит на нынешнем шаге (§14.1). На этапе — с последней подписи
     предыдущих этапов (этап меняет она, §3.3), на первом — с отправки; на вопросе — с открытого
-    вопроса. Вопрос часы этапа не останавливает: после ответа возраст прежний."""
+    вопроса. Вопрос часы этапа не останавливает: после ответа возраст прежний. Ознакомление —
+    с выдачи списка (§13.3): последняя подпись, без подписантов — отправка."""
     if memo.status is MemoStatus.QUESTION:
         return max(
             (question.asked_at for question in questions if question.answered_at is None),
             default=None,
+        )
+    if acks_issued(memo):
+        if not (memo.ack_service_keys or memo.ack_user_ids):
+            return None
+        return max(
+            (
+                row.signed_at
+                for row in rows
+                if row.role is SignatureRole.SIGNER and row.signed_at is not None
+            ),
+            default=memo.sent_at,
         )
     if memo.status is not MemoStatus.SIGNING or memo.current_stage is None:
         return None

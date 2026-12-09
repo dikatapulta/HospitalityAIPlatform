@@ -100,6 +100,7 @@ def _evidence(
         "memo_id": str(MEMO),
         "content": list(CONTENT),
         "signatures": [row],
+        "acknowledgements": [],
     }
     return memo, row
 
@@ -111,6 +112,7 @@ def _evidence(
         (verify.SIGN, []),
         (verify.RETURN, ["Дорого"]),
         (verify.REJECT, ["Нет денег"]),
+        (verify.ACKNOWLEDGE, []),
     ],
 )
 def test_signature_made_by_the_program_matches(action: str, parts: list[str]) -> None:
@@ -303,6 +305,49 @@ SENT = (AUTHOR, None, verify.SEND)
 def test_participants_are_the_signed_ones(memo: Memo, expected: str) -> None:
     problems = verify.roster_problems(memo)
     assert (not problems) if not expected else any(expected in line for line in problems)
+
+
+def _with_acks(
+    memo: Memo, listed: list[uuid.UUID], rows: list[tuple[uuid.UUID, str | None]]
+) -> Memo:
+    memo["content"] += [f"{verify.ACK_PREFIX}{user}" for user in sorted(listed)]
+    memo["acknowledgements"] = [{"user_id": str(user), "action": action} for user, action in rows]
+    return memo
+
+
+READER, LATE = sorted([uuid.uuid4(), uuid.uuid4()])
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([(READER, verify.ACKNOWLEDGE), (LATE, None)], ""),
+        ([(READER, verify.ACKNOWLEDGE)], "ознакомляемые"),
+        ([(READER, None), (LATE, None), (AUTHOR, None)], "ознакомляемые"),
+        ([(READER, verify.SIGN), (LATE, None)], "ознакомляемые"),
+    ],
+)
+def test_acknowledgers_are_the_signed_list(
+    rows: list[tuple[uuid.UUID, str | None]], expected: str
+) -> None:
+    """Лист ознакомления сверяется с подписанными частями «ack:» (spec 0077 §13.6)."""
+    memo = _with_acks(
+        _roster(SENT, (SIGNER, 1, verify.SIGN), (BOSS, 2, verify.SIGN)), [READER, LATE], rows
+    )
+    problems = verify.roster_problems(memo)
+    assert (not problems) if not expected else any(expected in line for line in problems)
+
+
+def test_memo_without_signers_is_issued() -> None:
+    """Без подписантов, с ознакомляемыми — «Направлена на ознакомление», а не «Отозвана»;
+    не отметивший — «не отметил(а)»."""
+    memo, _ = _evidence()
+    memo["content"] = memo["content"][:6]
+    memo = _with_acks(memo, [READER], [(READER, None)])
+    assert not verify.roster_problems(memo)
+    assert verify.outcome(memo) == "issued"
+    ack = {**memo["acknowledgements"][0], "parts": [], "proof": None, "device": None}
+    assert verify.check_signature(memo, ack, empty=verify.NOT_MARKED).answer == verify.NOT_MARKED
 
 
 @pytest.mark.parametrize(
