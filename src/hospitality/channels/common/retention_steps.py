@@ -23,6 +23,7 @@ from sqlalchemy import delete, exists, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.sql import Executable
 
+from hospitality.ai.staff_help import unanswered as staff_help_unanswered
 from hospitality.channels.common.models import Conversation, Message, UnansweredQuestion
 from hospitality.modules.documents import api as documents_api
 from hospitality.modules.feedback import api as feedback_api
@@ -87,6 +88,7 @@ class RetentionRunStats(NamedTuple):
     showroom_requests_abandoned_deleted: int
     feedback_comments_cleared: int
     memos_deleted: int
+    staff_help_unanswered_deleted: int
     stays_deleted: int
     guests_deleted: int
     consent_records_deleted: int
@@ -128,7 +130,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
     """Ретеншн одного тенанта: сообщения → вопросы без ответа → диалоги →
     тексты заявок → журнал → замечания → файлы → запросы АВР → тексты «Наставника» →
     заказы в номер → брони столика → запросы из 3D-витрины → комментарии к оценкам →
-    служебные записки → данные о проживании.
+    служебные записки → вопросы «Помощнику» без ответа → данные о проживании.
 
     Порядок важен: диалог, чьё последнее сообщение только что удалено,
     становится пустым и уходит в этом же прогоне (его `updated_at` не моложе
@@ -246,6 +248,12 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         memos_deleted = await steps.run(
             "memos", partial(memos_api.delete_expired_memos, drafts_before=cutoff), 0
         )
+        # Вопрос сотрудника «Помощнику» без ответа (spec 0094 §6) — тот же срок, 90 дней.
+        staff_help_deleted = await steps.run(
+            "staff_help_unanswered",
+            partial(staff_help_unanswered.delete_unanswered_before, cutoff),
+            0,
+        )
         stay_data = _NO_STAY_DATA
         postponed_by = [step for step in steps.failed if step in STAY_LINK_STEPS]
         if postponed_by:
@@ -304,6 +312,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         showroom.abandoned_deleted,
         feedback_comments_cleared,
         memos_deleted,
+        staff_help_deleted,
         stay_data.stays_deleted,
         stay_data.guests_deleted,
         stay_data.consent_records_deleted,

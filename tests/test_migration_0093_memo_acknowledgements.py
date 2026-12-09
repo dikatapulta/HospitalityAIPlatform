@@ -1,6 +1,6 @@
 """Миграция 0093 — лист ознакомления служебных записок (spec 0077 §13, #1371).
 
-Канон `test_migration_0072`: БД до `0091`, записка прежнего хода, шаг вперёд — у неё пустой
+Канон `test_migration_0072`: БД до `0092`, записка прежнего хода, шаг вперёд — у неё пустой
 выбор «На ознакомление»; затем записка `issued`, шаг назад (её удаляет — статуса старый образ
 не знает, прежняя остаётся) и снова вперёд.
 """
@@ -64,7 +64,7 @@ async def _memos(dsn: str) -> dict[uuid.UUID, tuple[str, ...]]:
 
 @pytest.fixture
 def upgraded() -> Iterator[tuple[str, Config]]:
-    with temporary_database("0091") as (database_name, alembic_config):
+    with temporary_database("0092") as (database_name, alembic_config):
         dsn = database_dsn(database_name)
         asyncio.run(
             _execute(
@@ -94,7 +94,7 @@ def test_old_memo_gets_an_empty_choice(upgraded: tuple[str, Config]) -> None:
 def test_downgrade_drops_issued_and_upgrade_again(upgraded: tuple[str, Config]) -> None:
     dsn, alembic_config = upgraded
     asyncio.run(_execute(dsn, _memo(_ISSUED, "issued")))
-    command.downgrade(alembic_config, "0091")
+    command.downgrade(alembic_config, "0092")
     assert asyncio.run(_memos(dsn)) == {_OLD: ("approved",)}
     command.upgrade(alembic_config, "0093")
     assert asyncio.run(_memos(dsn)) == {_OLD: ("approved",)}

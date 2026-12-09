@@ -425,6 +425,8 @@ source_modules = [
     # showroom — помощник 3D-витрины: правила, сводка сцены, ход через gateway
     # (spec 0069 §2.3).
     "hospitality.ai.showroom",
+    # staff_help/ — «Помощник» кабинета персонала через gateway (spec 0094 §3).
+    "hospitality.ai.staff_help",
     # city_guide — блок «City guide» системного промпта (spec 0085 §4); LLM не зовёт.
     "hospitality.ai.city_guide",
     # memo_format — «Оформить» служебной записки через gateway (spec 0077 §7).

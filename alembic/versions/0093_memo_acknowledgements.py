@@ -1,7 +1,7 @@
 """служебные записки: «На ознакомление» — лист ознакомления
 
 Revision ID: 0093
-Revises: 0091
+Revises: 0092
 Create Date: 2026-12-09
 
 Spec 0077 §13 (issue #1371): записку направляют на ознакомление любым сотрудникам отеля —
@@ -29,7 +29,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0093"
-down_revision = "0091"
+down_revision = "0092"
 branch_labels = None
 depends_on = None
 

@@ -16,6 +16,9 @@ from sqlalchemy.pool import NullPool
 from hospitality.ai.gateway import (
     models as gateway_models,  # noqa: F401  (llm_call_log — Task 0014)
 )
+from hospitality.ai.staff_help import (
+    models as staff_help_models,  # noqa: F401  (staff_help_unanswered — spec 0094 §6)
+)
 from hospitality.channels.common import (
     models as channel_models,  # noqa: F401  (conversations, messages — Task 0016, spec 0027)
 )

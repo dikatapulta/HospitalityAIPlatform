@@ -4,7 +4,7 @@
    [data-revoke-form] (data-passkey-id), [data-devices-status], [data-sample-current],
    [data-sample-redo], [data-sample-pad], [data-pad], [data-pad-clear], [data-pad-save],
    [data-sample-status]. Привязка — только когда bind_refusal пуст и браузер умеет
-   встроенный ключ (иначе — текст no_key_text). #}
+   встроенный ключ (иначе — текст no_key_text). data-hint — цели «Помощника» (spec 0094 §4). #}
 {% extends "layout.html" %}
 {% from "_memo_signature_svg.html" import signature_svg %}
 {% block title %}Моя подпись — {{ tenant_name }}{% endblock %}
@@ -18,7 +18,7 @@
      {% for key, text in messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
   <p class="mentor-note">{{ intro }}</p>
 
-  <section class="card memo-block">
+  <section class="card memo-block" data-hint="memo-signature-device">
     <h2>Устройство для подписи</h2>
     {% if bind_refusal %}
     <p class="hint">{{ bind_refusal }}</p>
@@ -57,7 +57,7 @@
     <p class="hint" data-devices-status role="status" hidden></p>
   </section>
 
-  <section class="card memo-block">
+  <section class="card memo-block" data-hint="memo-signature-sample">
     <h2>Образец подписи</h2>
     <p class="hint">{{ sample_text }}</p>
     {% if sample %}

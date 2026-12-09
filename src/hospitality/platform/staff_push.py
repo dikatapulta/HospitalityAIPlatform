@@ -9,7 +9,9 @@
 - `deliver` — одна отправка и её последствия: `gone` и `rejected` удаляют
   подписку, `delivered` ставит `last_delivered_at`;
 - удаление подписок стёртой учётки (`delete_member_subscriptions`);
-- кто в отеле с подпиской (`subscribed_members`) — отметка в «Сотрудниках» (#1362).
+- кто в отеле с подпиской (`subscribed_members`) — отметка в «Сотрудниках» (#1362);
+- сколько телефонов сотрудника подписано в этом отеле (`member_subscription_count`) —
+  снимок учётки «Помощника» (spec 0094 §2).
 
 Кому и что шлёт рассылка воркера — `staff_push_journal.py` и
 `staff_portal/push_sweep.py` (spec 0050 §6).
@@ -30,7 +32,7 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel
-from sqlalchemy import ForeignKey, Index, String, Uuid, case, delete, select, update
+from sqlalchemy import ForeignKey, Index, String, Uuid, case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -256,6 +258,20 @@ async def subscribed_members() -> frozenset[uuid.UUID]:
     async with session_scope() as session:
         rows = await session.scalars(select(StaffPushSubscription.user_id).distinct())
         return frozenset(rows)
+
+
+async def member_subscription_count(user_id: uuid.UUID) -> int:
+    """Сколько телефонов сотрудника получают уведомления этого отеля (spec 0094 §2).
+
+    Отель — контекст тенанта: подписки в другом отеле отсекает RLS.
+    """
+    async with session_scope() as session:
+        total = await session.scalar(
+            select(func.count())
+            .select_from(StaffPushSubscription)
+            .where(StaffPushSubscription.user_id == user_id)
+        )
+    return total or 0
 
 
 async def deliver(
