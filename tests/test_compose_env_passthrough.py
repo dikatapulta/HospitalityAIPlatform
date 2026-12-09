@@ -61,6 +61,8 @@ _READERS: dict[str, frozenset[str]] = {
     **dict.fromkeys(("LLM_MODEL_IDEAS", "LLM_IDEAS_DAILY_BUDGET_USD"), _APP),
     # «Оформить» служебной записки (spec 0077 §7) — тоже кабинет, только app.
     **dict.fromkeys(("LLM_MODEL_MEMOS", "LLM_MEMOS_DAILY_BUDGET_USD"), _APP),
+    # Помощник в кабинете персонала (spec 0094 §5) — тоже кабинет, только app.
+    **dict.fromkeys(("LLM_MODEL_STAFF_HELP", "LLM_STAFF_HELP_DAILY_BUDGET_USD"), _APP),
     "LLM_DOCUMENTS_DAILY_BUDGET_USD": _WORKER,
     **dict.fromkeys(
         (
