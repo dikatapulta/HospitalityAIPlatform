@@ -35,6 +35,7 @@ from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import archive_forbidden, archived_at, invalid_input
+from hospitality.modules.memos.attachments import attachment_rows, read_attachments
 from hospitality.modules.memos.cards import (
     OpenedCard,
     key_histories,
@@ -304,14 +305,23 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
         )
     }
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
+    attached = await attachment_rows(session, by_id)
     cards: list[OpenedCard] = []
     for memo in by_id.values():
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
         try:
             # Вопросов в архиве нет: переписка — рядом с запиской, не её часть (#1280).
-            card = open_card(memo, sheets[memo.id], samples, based_on_number=based_on_number)
+            # Вложения — по одному файлу в памяти; сами файлы в zip кладёт сборщик (spec 0088 §4).
+            card = open_card(
+                memo,
+                sheets[memo.id],
+                samples,
+                based_on_number=based_on_number,
+                attachments=await read_attachments(attached[memo.id]),
+            )
         except AppError:
-            # Нечитаемая запись отказывает весь месяц (ERR-FILES-005) — назвать, какая.
+            # Нечитаемая запись или её вложение отказывает весь месяц (ERR-FILES-005, -006)
+            # — назвать, какая.
             logger.warning("memo_archive_unreadable", memo_id=str(memo.id))
             raise
         cards.append(card)

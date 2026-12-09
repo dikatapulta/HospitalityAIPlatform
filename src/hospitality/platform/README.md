@@ -56,7 +56,8 @@
 | `staff_memo_archive.py` | Хранитель архива служебных записок ([spec 0088](../../../docs/specs/0088-memo-archive.md) §3): отметка на членстве, ставит и снимает только суперадмин (`set_memo_archive_keeper`), не больше двух действующих на отель (`ERR-AUTH-021`); строка журнала изменений и `SuperadminActed` в транзакции действия; проверка права по базе (`memo_archive_access`): суперадмин отеля — хранитель по умолчанию, без отметки и вне предела двух | #1214, #1358 |
 | `superadmin_alerts.py` | Подписчик `SuperadminActed`: текст уведомления основателю (отель, время, роль — без логинов и имён) → алерт-бот `TELEGRAM_ALERT_*` (spec 0044 §6); тем же путём — сброс пароля менеджером (#944) и новый менеджер (#970) | #377 |
 | `staff_actions.py` | Журнал изменений кабинета ([spec 0041](../../../docs/specs/0041-staff-changes-log.md)): `StaffActor` (личность действия), запись строки в сессии действия, чтение дня для страницы, строки заявок для итогов по сотруднику ([spec 0065](../../../docs/specs/0065-staff-stats.md)), удаление по сроку для ретеншна | #370, #704 |
-| `files.py` | Файлы тенанта ([spec 0047](../../../docs/specs/0047-file-storage.md), ADR-022) — единственная дверь модулей к хранилищу: модель `UploadedFile`, `store_upload`, `read_file`, `delete_file`, ретеншн `delete_expired_files`, HTTP-выдача `file_response`; коды `ERR-FILES-001…006` | #491 |
+| `files.py` | Файлы тенанта ([spec 0047](../../../docs/specs/0047-file-storage.md), ADR-022) — единственная дверь модулей к хранилищу: модель `UploadedFile`, `store_upload`, `read_file`, `copy_file` (те же байты под новым ключом — «на основе» записки, spec 0077 §5.2), `delete_file`, ретеншн `delete_expired_files`, HTTP-выдача `file_response`; коды `ERR-FILES-004…006` | #491, #1369 |
+| `file_rejections.py` | Отказ в приёме файла: коды `ERR-FILES-001…003` и тексты по назначению — у вложения записки свои (spec 0077 §9) | #1369 |
 | `file_antivirus.py` | Антивирус на пути приёма ([spec 0075](../../../docs/specs/0075-guest-file-antivirus.md)): `scan_for_viruses` — PDF и DOCX через порт `VirusScanPort` до шифрования; заражён — `ERR-FILES-007`, антивирус не ответил — `ERR-FILES-008` (файл не принят) | #502 |
 | `staff_push.py` | Уведомления на телефон ([spec 0050](../../../docs/specs/0050-staff-web-push.md)) — единственная дверь к порту `WebPushPort`: модель `StaffPushSubscription`, запись подписки телефона за сотрудником (`save_subscription`, upsert по адресу, не больше 5 на сотрудника), удаление при выходе и при стирании учётки, проверочное уведомление, `subscribed_members` — у кого в этом отеле есть подписка (отметка в «Сотрудниках», граница — RLS, #1362), `member_subscription_count` — сколько телефонов сотрудника подписано в этом отеле (снимок «Помощника», spec 0094 §2), `deliver` — отправка и её последствия (`gone`/`rejected` удаляют подписку); коды `ERR-PUSH-001…003` | #477, #1362, #1365 |
 | `staff_push_journal.py` | Данные рассылки пуша (spec 0050 §6): модель `StaffPushAnnouncement` — журнал «о чём сотруднику уже сообщили», подписанные сотрудники отеля с живым членством (подписки остальных удаляются), отметка первого включения | #477 |
@@ -64,7 +65,7 @@
 | `file_text.py` | Текст документа гостя для разбора реквизитов ([spec 0049](../../../docs/specs/0049-act-requisites.md) Р-4): PDF — `pypdf`, ≤ 20 страниц; DOCX — `zipfile` + expat, документ с DTD — отказ; ≤ 100 000 знаков. Исполняется только в дочернем процессе песочницы | #493 |
 | `cabinet_sections.py` | Набор разделов кабинета отеля ([spec 0087](../../../docs/specs/0087-hotel-section-set.md)): `CabinetSection` — ключи, `open_sections` / `is_open` / `has_set` — что открыто, `required_sections` — что скрыть нельзя, пока включена функция, `with_sections` и `store_sections` — сохранение с отказом `ERR-PLATFORM-013` и событием `cabinet_sections_updated` | #1215 |
 | `field_encryption.py` | Шифрование полей БД (FOUNDATION §11, spec 0049 Р-3; маркер CANONICAL): `encrypt_field`, `decrypt_field`, `field_aad` — тот же ключ и формат, что у файлов, AAD — адрес значения; ключа нет — `ERR-FILES-005` | #493 |
-| `file_content.py` | Содержимое загружаемого файла (spec 0047 §4): назначения `FilePurpose` и их правила, тип по байтам, перекодирование картинки в WebP без метаданных (поворот — по тегу ориентации), отказ DOCX с макросами и битого DOCX, AES-256-GCM объекта | #491, #493 |
+| `file_content.py` | Содержимое загружаемого файла (spec 0047 §4): назначения `FilePurpose` и их правила, тип по байтам, перекодирование картинки в WebP без метаданных (поворот — по тегу ориентации), отказ DOCX и XLSX с макросами и битого документа, потолок назначения (`memo_attachment` — 10 МБ на любой файл), AES-256-GCM объекта | #491, #493, #1369 |
 | `upload_form.py` | Тело формы с файлами из HTTP-запроса (маркер CANONICAL, spec 0049 Р-8): потолок до разбора, файлы в памяти, без временных файлов на диске; поднимает общий предел тела до потолка формы | #493, #968 |
 | `legal.py` | Публикация политики конфиденциальности: публичная страница `GET /legal/privacy` из `docs/legal/privacy-policy.md` + `privacy_policy_url()` для текста согласия гостя; страница отеля `GET /legal/privacy/{slug}` — тот же текст с абзацем о собственнике (наименование и БИН/ИИН из `TenantConfig.data_owner`; нет значения, конфига или отеля — общий текст, без ошибки; spec 0029 §11); политика 3D-витрины `GET /legal/showroom-privacy` из `docs/legal/showroom-privacy.md` — тот же рендер (spec 0069 §2.6) | spec 0029, spec 0069 |
 
@@ -523,17 +524,20 @@
     антивирус для PDF и DOCX (spec 0075), шифрование, `put` в хранилище через
     порт, строка `uploaded_files`; отказ — `ERR-FILES-001…003`, вирус — `007`,
     нет ключа — `005`, хранилище упало — `006`, антивирус не ответил — `008`.
-  - `files.read_file(file_id) -> StoredFile` (метаданные + байты) и
-    `files.delete_file(file_id)`; нет или чужой — `ERR-FILES-004`.
+  - `files.read_file(file_id) -> StoredFile` (метаданные + байты),
+    `files.copy_file(file_id) -> UploadedFileRead` (те же байты и сумма под новым ключом и
+    строкой, без песочницы — spec 0077 §5.2) и `files.delete_file(file_id)`; нет или чужой —
+    `ERR-FILES-004`. `files.clean_original_name(name, extension)` — имя без пути и
+    управляющих символов с расширением проверенного содержимого.
   - `files.file_response(stored)` — HTTP-ответ: `nosniff`, `CSP: sandbox`,
-    PDF/DOCX вложением, файлы гостя без кэша. Маршрут выдачи с проверкой права
+    PDF/DOCX/XLSX вложением, файлы гостя, фото требования и вложения записок без кэша. Маршрут выдачи с проверкой права
     пишет потребитель.
   - `files.attachment_disposition(filename)` — заголовок «скачать как» с
     ASCII-запасным и UTF-8 именем (RFC 6266); его же берёт выгрузка для 1С
     (spec 0052).
   - `files.delete_expired_files(purpose, *, created_before) -> int` — ретеншн.
   - `FilePurpose` (`menu_photo`, `guest_document`, `request_photo`, `hotel_logo` —
-    знак отеля, spec 0066 §4, `document_logo` — логотип печатных бумаг, spec 0077 §5.1, `memo_demand` — фото требования объяснения, spec 0077 §6) —
+    знак отеля, spec 0066 §4, `document_logo` — логотип печатных бумаг, spec 0077 §5.1, `memo_demand` — фото требования объяснения, spec 0077 §6, `memo_attachment` — вложение записки, spec 0077 §5.2) —
     реэкспорт из `file_content`. Порт хранилища и адаптеры потребитель не видит.
   - `file_sandbox.extract_text_isolated(data) -> ExtractedText` — текст PDF/DOCX
     в дочернем процессе (spec 0049 Р-4; потребитель — воркер модуля documents):

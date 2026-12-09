@@ -1,0 +1,280 @@
+"""Вложения служебной записки (spec 0077 §5.2, #1369): прикрепить, убрать, прочитать,
+скопировать «на основе» и подписываемая сумма каждого файла.
+
+Файл принимает канон `platform/files.py` (назначение `memo_attachment`): песочница,
+антивирус для документов, WebP без метаданных у фото, шифрование. Модуль держит id
+строки `uploaded_files`, место в «Приложениях» и имя — шифртекстом; в `uploaded_files`
+лежит нейтральное «вложение.<расширение>». Прикрепляет и убирает только автор и только
+в черновике записки (у объяснительной вложений нет); приём держит флаг отеля
+`memo_attachments_enabled` — уже приложенные файлы читаются и подписываются и без него.
+
+Подписывается сумма байтов, прочитанных из хранилища при каждом расчёте хэша
+(`read_attachments`), а не сумма из строки `uploaded_files`: подмену файла на томе тем,
+у кого есть ключ шифрования, сумма из строки не поймала бы. Хранилище не отдало файл —
+коды узла (ERR-FILES-005, -006): ни карточка, ни подтверждение без проверки вложений не
+проходят. Порядок «файл, потом строка», как у фото требования (`demands.py`). В логах —
+id, место, тип и размер, без имён (§8).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Final
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from hospitality.modules.memos.access import load_visible, not_found, require_author
+from hospitality.modules.memos.attachment_schemas import MAX_ATTACHMENTS, MemoAttachmentRead
+from hospitality.modules.memos.codec import attachment_name, seal_attachment_name
+from hospitality.modules.memos.models import Memo, MemoAttachment, MemoKind, MemoStatus
+from hospitality.platform.config import load_tenant_config
+from hospitality.platform.files import (
+    ERR_FILE_NOT_FOUND,
+    ERR_FILE_STORAGE,
+    FilePurpose,
+    StoredFile,
+    clean_original_name,
+    copy_file,
+    delete_file,
+    read_file,
+    store_upload,
+)
+from hospitality.shared.db import platform_session_scope, session_scope, utc_now
+from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
+from hospitality.shared.logging import get_logger
+
+if TYPE_CHECKING:
+    from hospitality.platform.staff_auth import StaffContext
+
+logger = get_logger(module=__name__)
+
+# Имя в `uploaded_files`: настоящее — шифртекстом в строке модуля (§5.2).
+_NEUTRAL_NAME: Final = "вложение"
+
+
+def _too_many() -> AppError:
+    return AppError(
+        code=VALIDATION_ERROR_CODE,
+        message=f"К записке можно прикрепить не больше {MAX_ATTACHMENTS} файлов.",
+        status_code=422,
+        details=[{"field": "file", "reason": "too_many_attachments"}],
+    )
+
+
+async def attachment_rows(
+    session: AsyncSession, memo_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, list[MemoAttachment]]:
+    """Строки вложений записок по id — в порядке «Приложений»."""
+    found: dict[uuid.UUID, list[MemoAttachment]] = {memo_id: [] for memo_id in memo_ids}
+    if found:
+        for row in await session.scalars(
+            select(MemoAttachment)
+            .where(MemoAttachment.memo_id.in_(found))
+            .order_by(MemoAttachment.position)
+        ):
+            found[row.memo_id].append(row)
+    return found
+
+
+async def read_attachments(rows: Iterable[MemoAttachment]) -> list[MemoAttachmentRead]:
+    """Вложения с суммой прочитанных байтов — по одному файлу в памяти. Строка есть, а файла
+    нет — хранилище потеряло данные: ERR-FILES-006, как у узла, а не «не найден»."""
+    read: list[MemoAttachmentRead] = []
+    for row in sorted(rows, key=lambda item: item.position):
+        try:
+            stored = await read_file(row.file_id)
+        except AppError as exc:
+            if exc.code != ERR_FILE_NOT_FOUND:
+                raise
+            logger.warning("memo_attachment_file_missing", attachment_id=str(row.id))
+            raise AppError(
+                code=ERR_FILE_STORAGE, message="Файлы сейчас недоступны.", status_code=503
+            ) from exc
+        read.append(
+            MemoAttachmentRead(
+                id=row.id,
+                position=row.position,
+                name=attachment_name(row),
+                content_type=stored.meta.content_type,
+                size_bytes=len(stored.data),
+                sha256=hashlib.sha256(stored.data).hexdigest(),
+            )
+        )
+    return read
+
+
+async def memo_attachments(session: AsyncSession, memo: Memo) -> list[MemoAttachmentRead]:
+    """Вложения одной записки для расчёта хэша — в транзакции вызывающего."""
+    return await read_attachments((await attachment_rows(session, [memo.id]))[memo.id])
+
+
+async def _own_draft(
+    session: AsyncSession, staff: StaffContext, memo_id: uuid.UUID, *, lock: bool
+) -> tuple[Memo, list[MemoAttachment]]:
+    memo, _ = await load_visible(session, staff, memo_id, lock=lock)
+    require_author(memo, staff, MemoStatus.DRAFT)
+    if memo.kind is not MemoKind.MEMO:  # у объяснительной вложений нет (§5.2)
+        raise not_found()
+    return memo, (await attachment_rows(session, [memo.id]))[memo.id]
+
+
+async def _accepting(tenant_id: uuid.UUID) -> bool:
+    async with platform_session_scope() as session:
+        return (await load_tenant_config(session, tenant_id)).memo_attachments_enabled
+
+
+async def attach_file(
+    staff: StaffContext, memo_id: uuid.UUID, data: bytes, original_name: str
+) -> uuid.UUID:
+    """Прикрепить файл к своему черновику записки — следующим в «Приложениях».
+
+    Права, статус и место проверяются до песочницы и ещё раз под блокировкой записи:
+    шестой файл (две вкладки) — ERR-PLATFORM-002 `too_many_attachments`. Негодный файл —
+    ERR-FILES-001…003, 007; упала запись строки — файл удаляется тут же. Флаг приёма
+    выключен — ERR-MEMO-001, как выключенный раздел."""
+    if not await _accepting(staff.tenant_id):
+        raise not_found()
+    async with session_scope() as session:
+        _, rows = await _own_draft(session, staff, memo_id, lock=False)
+    if len(rows) >= MAX_ATTACHMENTS:
+        raise _too_many()
+    meta = await store_upload(
+        FilePurpose.MEMO_ATTACHMENT, data, _NEUTRAL_NAME, uploaded_by_user_id=staff.user_id
+    )
+    name = clean_original_name(original_name, PurePosixPath(meta.original_name).suffix[1:])
+    row = MemoAttachment(id=uuid.uuid4(), file_id=meta.id, size_bytes=meta.size_bytes)
+    try:
+        async with session_scope() as session:
+            memo, rows = await _own_draft(session, staff, memo_id, lock=True)
+            if len(rows) >= MAX_ATTACHMENTS:
+                raise _too_many()
+            row.tenant_id, row.memo_id, row.position = memo.tenant_id, memo.id, len(rows) + 1
+            row.name_ciphertext = seal_attachment_name(row, name)
+            session.add(row)
+            memo.updated_at = utc_now()
+    except BaseException:
+        await delete_file_quietly(meta.id)
+        raise
+    logger.info(
+        "memo_attachment_added",
+        memo_id=str(memo_id),
+        attachment_id=str(row.id),
+        position=row.position,
+        content_type=meta.content_type,
+        size_bytes=meta.size_bytes,
+    )
+    return row.id
+
+
+async def remove_attachment(
+    staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> None:
+    """«Убрать» — файл удаляется сразу, следующие сдвигаются на место выше. Хранилище
+    недоступно — ERR-FILES-006, вложение остаётся целым, повтор доделает."""
+    async with session_scope() as session:
+        memo, rows = await _own_draft(session, staff, memo_id, lock=True)
+        target = next((row for row in rows if row.id == attachment_id), None)
+        if target is None:
+            raise not_found()
+        try:
+            await delete_file(target.file_id)
+        except AppError as exc:  # файла уже нет — прошлая попытка удалила его, а строку нет
+            if exc.code != ERR_FILE_NOT_FOUND:
+                raise
+        await session.delete(target)
+        await session.flush()
+        # По одной строке снизу вверх: уникальность места проверяется на каждой.
+        for row in rows:
+            if row.position > target.position:
+                row.position -= 1
+                await session.flush()
+        memo.updated_at = utc_now()
+    logger.info("memo_attachment_removed", memo_id=str(memo_id), attachment_id=str(attachment_id))
+
+
+async def read_attachment(
+    staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> StoredFile:
+    """Файл вложения участнику записки (как карточку, §3.5) с настоящим именем для
+    скачивания — выдача `files.file_response`; иначе ERR-MEMO-001."""
+    async with session_scope() as session:
+        memo, _ = await load_visible(session, staff, memo_id)
+        row = await session.scalar(
+            select(MemoAttachment).where(
+                MemoAttachment.id == attachment_id, MemoAttachment.memo_id == memo.id
+            )
+        )
+        if row is None:
+            raise not_found()
+        name = attachment_name(row)
+    stored = await read_file(row.file_id)
+    return StoredFile(meta=stored.meta.model_copy(update={"original_name": name}), data=stored.data)
+
+
+@dataclass(frozen=True)
+class CopiedAttachment:
+    """Копия файла вложения для записки «на основе» — строку пишет вызывающий."""
+
+    position: int
+    name: str
+    size_bytes: int
+    file_id: uuid.UUID
+
+
+async def copy_attachments(rows: Iterable[MemoAttachment]) -> list[CopiedAttachment]:
+    """Файлы вложений байт в байт под новыми ключами (`files.copy_file`): новая записка
+    несёт тот же файл, что возвращённая, и удаление одной по сроку не трогает другую.
+    Не скопировался один — уже скопированные удаляются, ошибка уходит вызывающему."""
+    copies: list[CopiedAttachment] = []
+    try:
+        for row in rows:
+            meta = await copy_file(row.file_id)
+            copies.append(
+                CopiedAttachment(row.position, attachment_name(row), row.size_bytes, meta.id)
+            )
+    except BaseException:
+        await delete_copies(copies)
+        raise
+    return copies
+
+
+def copied_rows(memo: Memo, copies: Iterable[CopiedAttachment]) -> list[MemoAttachment]:
+    rows: list[MemoAttachment] = []
+    for copy in copies:
+        row = MemoAttachment(
+            id=uuid.uuid4(),
+            tenant_id=memo.tenant_id,
+            memo_id=memo.id,
+            position=copy.position,
+            file_id=copy.file_id,
+            size_bytes=copy.size_bytes,
+        )
+        row.name_ciphertext = seal_attachment_name(row, copy.name)
+        rows.append(row)
+    return rows
+
+
+async def delete_copies(copies: Iterable[CopiedAttachment]) -> None:
+    for copy in copies:
+        await delete_file_quietly(copy.file_id)
+
+
+async def delete_file_quietly(file_id: uuid.UUID) -> bool:
+    """Удалить файл вложения; вернуть, удалён ли (или его уже нет). Не удалилось — WARNING,
+    а не исключение поверх исходного (канон `demands.delete_photo_quietly`)."""
+    try:
+        await delete_file(file_id)
+    except AppError as exc:
+        if exc.code == ERR_FILE_NOT_FOUND:
+            return True
+        logger.warning("memo_attachment_cleanup_failed", file_id=str(file_id), error_code=exc.code)
+        return False
+    except Exception:
+        logger.warning("memo_attachment_cleanup_failed", file_id=str(file_id), exc_info=True)
+        return False
+    return True

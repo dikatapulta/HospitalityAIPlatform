@@ -1,11 +1,11 @@
 """ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8) и журнал
 выгрузок архива (spec 0088 §5).
 
-Все восемь таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
-(`platform/models.py`), RLS-блок — в миграциях 0071, 0088 и 0089 (копия канона 0002).
+Все девять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
+(`platform/models.py`), RLS-блок — в миграциях 0071, 0088, 0089 и 0094 (копия канона 0002).
 
-Тексты (заголовок, текст, комментарий получателя, вопрос и ответ), штрихи образца подписи,
-хэш содержимого и доказательства подтверждения — шифртекст канона
+Тексты (заголовок, текст, комментарий получателя, вопрос и ответ, имя вложения), штрихи
+образца подписи, хэш содержимого и доказательства подтверждения — шифртекст канона
 `platform/field_encryption.py` (колонки `*_ciphertext`, формат — `codec.py`).
 Хэш и доказательство шифруются тоже: иначе по копии базы можно проверить догадку
 о коротком тексте (ревью PR #938). Сотрудник — FK на `users` без каскада: учётки
@@ -229,6 +229,32 @@ class MemoQuestion(Base):
     asked_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     answer_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     answered_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class MemoAttachment(Base):
+    """Вложение записки (§5.2): файл узла `platform/files.py` (назначение `memo_attachment`)
+    и его место в «Приложениях» — 1…5 без пропусков, порядок прикрепления.
+
+    `file_id` без FK, как у фото требования: файл удаляется раньше строки (ретеншн,
+    «Убрать»), и строка, чей файл уже стёрт, должна дожить до повтора. Имя — шифртекст:
+    в `uploaded_files` лежит нейтральное «вложение.<расширение>». Размер — для списка
+    черновика; подписывается сумма байтов, прочитанных из хранилища (`attachments.py`)."""
+
+    __tablename__ = "memo_attachments"
+    __table_args__ = (
+        UniqueConstraint("memo_id", "position", name="uq_memo_attachments_memo_id_position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    memo_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memos.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(SmallInteger())
+    file_id: Mapped[uuid.UUID] = mapped_column(Uuid(), unique=True)
+    name_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
+    size_bytes: Mapped[int] = mapped_column(Integer())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 
 class MemoView(Base):
