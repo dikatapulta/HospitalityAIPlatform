@@ -11,6 +11,8 @@
  * Разметки JS не рисует: меню и лист «Ещё» — в layout.html, здесь только
  * `hidden` и aria-атрибуты (канон signal.js). Выход — обычная POST-форма
  * в разметке; её перехватывает push.js, чтобы сначала отписать телефон.
+ * Пункт с data-menu-close закрывает меню и лист: что он делает, решает
+ * свой скрипт (пункт «Уведомления» — push.js).
  */
 (function () {
   "use strict";
@@ -93,6 +95,13 @@
       var theme = target.closest("[data-theme-choice]");
       if (theme) {
         chooseTheme(theme.dataset.themeChoice);
+        return;
+      }
+      /* Пункт меню, который ведёт на страницу («Уведомления», #1362), — меню
+       * и лист закрываются: его действие видно на самой странице. */
+      if (target.closest("[data-menu-close]")) {
+        closeProfile(false);
+        closeSheet();
         return;
       }
       if (profileButton && target.closest("[data-profile-toggle]")) {

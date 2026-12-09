@@ -18,12 +18,13 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from hospitality.modules.requests import api as requests_api
-from hospitality.platform import staff_invite_reissue, staff_invites, staff_team
+from hospitality.platform import staff_invite_reissue, staff_invites, staff_push, staff_team
 from hospitality.platform.models import (
     MAX_DISPLAY_NAME_CHARS,
     MAX_JOB_TITLE_CHARS,
@@ -38,6 +39,7 @@ from hospitality.platform.staff_services import RECEPTION_SERVICE_KEY, normalize
 from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
+from hospitality.shared.ports.web_push import web_push_or_none
 from hospitality.staff_portal import ai_consent, memos, queue
 
 # Часовой пояс отеля и формат локального времени — общий помощник кабинета
@@ -105,6 +107,10 @@ KEEPER_SET_CONFIRM: Final = (
 KEEPER_REMOVE_CONFIRM: Final = (
     "Снять с архива: {name}? Скачивать архив записок этот сотрудник больше не сможет."
 )
+
+# Кому напомнить включить уведомления на телефоне (#1362; тексты — founder-review PR #1364).
+PUSH_ON: Final = "уведомления на телефоне: есть"
+PUSH_OFF: Final = "уведомления на телефоне: нет"
 
 
 def role_label(role: StaffRole, *, platform_admin: bool = False) -> str:
@@ -194,6 +200,7 @@ def _member_row(
     zone: tzinfo,
     memos_on: bool = False,
     ai_recipients: Sequence[AiRecipient] = (),
+    push_members: frozenset[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
     active = (
         member.membership_status is MembershipStatus.ACTIVE
@@ -230,6 +237,10 @@ def _member_row(
         else None,
         # Зелёная точка строки — активен и уже входил; серая — не входил или отключён.
         "has_entered": member.last_active_at is not None,
+        # Подписка телефона в этом отеле (#1362); пуша на контуре нет — отметки нет.
+        "push_label": (PUSH_ON if member.user_id in push_members else PUSH_OFF)
+        if active and push_members is not None
+        else None,
         "active": active,
         "is_self": is_self,
         # Себя менеджер не трогает (ERR-AUTH-011): кнопок нет вовсе, чтобы
@@ -335,6 +346,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
     config = await queue.tenant_config(staff)
     memos_on = memos.section_on(config)
     ai_recipients = ai_consent.team_recipients(config)
+    push_members = await staff_push.subscribed_members() if web_push_or_none() else None
     return {
         "display_name": staff.display_name,
         "tenant_name": staff.tenant_name,
@@ -348,6 +360,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
                 zone=zone,
                 memos_on=memos_on,
                 ai_recipients=ai_recipients,
+                push_members=push_members,
             )
             for member in members
         ],
