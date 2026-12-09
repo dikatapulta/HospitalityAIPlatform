@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from hospitality.modules.memos import api as memos_api
-from hospitality.modules.memos.tests.conftest import Hotel, act, sent_memo
+from hospitality.modules.memos.tests.conftest import BODY, TITLE, Hotel, act, configure, sent_memo
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
@@ -129,3 +129,23 @@ async def test_digest_day_mark(hotel: Hotel) -> None:
         assert not await memos_api.digest_sent(today + timedelta(days=1))
         await memos_api.mark_digest_sent(today + timedelta(days=1))
         assert await memos_api.digest_sent(today + timedelta(days=1))
+
+
+async def test_waiting_digest_counts_open_acknowledgements(hotel: Hotel) -> None:
+    """Ознакомление ждёт с выдачи (§14.1): утреннее число его тоже считает, отметил — нет."""
+    await configure(hotel.tenant_id, memo_acknowledgements_enabled=True)
+    with tenant_context(hotel.tenant_id):
+        memo_id = await memos_api.create_draft(
+            hotel.author,
+            memos_api.MemoDraftInput(
+                template_key=None,
+                title=TITLE,
+                body=BODY,
+                recipient_ids=(),
+                ack_user_ids=(hotel.outsider.user_id,),
+            ),
+        )
+    await act(hotel, hotel.author, memo_id, memos_api.SendIntent(), device=hotel.author_device)
+    with tenant_context(hotel.tenant_id):
+        [row] = await memos_api.waiting_digest([hotel.outsider.user_id])
+    assert row.count == 1 and row.oldest_since == (await _card(hotel, memo_id)).sent_at
