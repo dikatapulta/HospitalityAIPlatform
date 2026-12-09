@@ -24,6 +24,7 @@ from hospitality.modules.memos.tests.conftest import (
     draft,
     sent_memo,
 )
+from hospitality.modules.memos.tests.test_acknowledgements import _device, _mark
 from hospitality.modules.memos.tests.test_archive import (
     MARCH_START,
     _download,
@@ -344,3 +345,39 @@ async def test_month_archive_carries_attachments_and_their_signed_parts(acceptin
     assert (offer.position, offer.name, offer.size_bytes) == (1, "КП_мебель.pdf", len(PDF))
     assert archived.evidence.content[-1] == f"attachment:{offer.sha256}:КП_мебель.pdf"
     assert archived.content_intact is True
+
+
+async def test_acknowledgement_covers_the_attachments_too(accepting: Hotel) -> None:
+    """Записка без подписантов — только «На ознакомление» (§13.3) — с вложением: части
+    `ack:` и затем `attachment:`; ознакомляемый открывает файл и отмечается ключом —
+    подпись ключа сходится с тем же хэшем, что у листа и архива (§5.2 × §13.5)."""
+    hotel = accepting
+    await configure(
+        hotel.tenant_id, memo_attachments_enabled=True, memo_acknowledgements_enabled=True
+    )
+    reader = hotel.senior
+    with tenant_context(hotel.tenant_id):
+        memo_id = await memos_api.create_draft(
+            hotel.author,
+            draft(hotel, signers=()).model_copy(update={"ack_user_ids": (reader.user_id,)}),
+        )
+    await _attach(hotel, memo_id, PDF, "КП_мебель.pdf")
+    await act(hotel, hotel.author, memo_id, memos_api.SendIntent(), device=hotel.author_device)
+
+    [offer] = (await _card(hotel, reader, memo_id)).attachments
+    with tenant_context(hotel.tenant_id):
+        assert (await memos_api.read_attachment(reader, memo_id, offer.id)).data == PDF
+    await _mark(hotel, reader, memo_id, device=await _device(reader))
+    card = await _card(hotel, hotel.author, memo_id)
+    assert card.content_intact is True
+    assert [row.proof_status for row in card.acknowledgements] == [ProofStatus.VERIFIED]
+
+    await _shift(hotel, memo_id, sent_at=MARCH_START + timedelta(days=3))
+    await _make_keeper(hotel, hotel.outsider)
+    [archived] = (await _download(hotel, hotel.outsider)).memos
+    assert list(archived.evidence.content[6:]) == [
+        f"ack:{reader.user_id}",
+        f"attachment:{offer.sha256}:КП_мебель.pdf",
+    ]
+    assert archived.content_intact is True
+    assert [row.proof_status for row in archived.acknowledgements] == [ProofStatus.VERIFIED]
