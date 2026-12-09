@@ -211,6 +211,12 @@ SEARCH_ANY: Final = "Любой"
 SEARCH_FOUND: Final = "Найдено: {count}"
 SEARCH_EMPTY: Final = "Ничего не нашлось. Измените условия или нажмите «Сбросить»."
 
+# «Ждут меня» по возрасту (§14.2, #1381; запись founder-review PR #1384).
+WAITING_ORDER: Final = "Сверху — то, что ждёт вас дольше всех."
+WAITING_LESS_HOUR: Final = "ждёт меньше часа"
+WAITING_HOURS: Final = "ждёт {hours} ч"
+WAITING_DAYS: Final = "ждёт {days} {word}"
+
 # Печать (§5, §9; новые — запись founder-review PR #1020).
 PRINT_BUTTON: Final = "Печать / сохранить в PDF"
 PRINT_HINT: Final = (

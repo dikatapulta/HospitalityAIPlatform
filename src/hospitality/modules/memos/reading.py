@@ -181,7 +181,8 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
 
 async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
     """Вкладка реестра: «Ждут меня», «Мои» или «Все» — свежие сверху; с получателями
-    каждой записи — для поиска по имени участника и «Кому» (§5)."""
+    каждой записи — для поиска по имени участника и «Кому» (§5) — и временем, с которого
+    она ждёт (§14.1): по нему кабинет ставит «Ждут меня» старыми сверху."""
     async with session_scope() as session:
         memos = list(
             await session.scalars(
@@ -197,7 +198,15 @@ async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
                 )
             ):
                 sheets[row.memo_id].append(row)
-        return [MemoSummary.model_validate(summary_fields(memo, sheets[memo.id])) for memo in memos]
+        questions = await load_questions(
+            session, [memo.id for memo in memos if memo.status is MemoStatus.QUESTION]
+        )
+        return [
+            MemoSummary.model_validate(
+                summary_fields(memo, sheets[memo.id], questions.get(memo.id, ()))
+            )
+            for memo in memos
+        ]
 
 
 async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoParticipants:

@@ -22,11 +22,13 @@ from fastapi import HTTPException
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
+from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
     memos_archive,
     memos_demands,
     memos_explanations,
     memos_search,
+    memos_waiting,
 )
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
@@ -79,10 +81,12 @@ def to_whom(memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person]) -> str
 async def list_context(
     staff: StaffContext, tab: str, zone: tzinfo, condition: memos_search.MemoFilter
 ) -> dict[str, Any]:
-    """Вкладка реестра (шаблон `memo_list.html`): свежие сверху, без текста записи, с
-    поиском и фильтрами по своим строкам (§5, `memos_search`). Требования объяснения
-    вкладки (§5, §6) — строками рядом с записками, по времени последнего шага."""
+    """Вкладка реестра (шаблон `memo_list.html`): свежие сверху, «Ждут меня» — старые сверху
+    с плашкой «ждёт …» (§14.2, `memos_waiting`); без текста записи, с поиском и фильтрами по
+    своим строкам (§5, `memos_search`). Требования объяснения вкладки (§5, §6) — строками рядом
+    с записками; в «Ждут меня» требование ждёт с вручения."""
     box = BOXES[tab]
+    waiting = box is memos_api.MemoBox.WAITING
     rows = await memos_api.list_memos(staff, box)
     demands = await memos_api.list_demands(staff, box)
     people = await directory(staff) if rows or demands else {}
@@ -92,7 +96,7 @@ async def list_context(
 
     entries = [
         (
-            memo.updated_at,
+            (memo.waiting_since or memo.updated_at) if waiting else memo.updated_at,
             {
                 "href": card_href(staff, memo.id),
                 "number": memo.number or texts.STATUS[Status.DRAFT],
@@ -108,7 +112,6 @@ async def list_context(
         if memos_search.matches(memo, condition, name, zone)
     ]
     entries += memos_demands.list_rows(staff, demands, condition, name, zone)
-    entries.sort(key=lambda entry: entry[0], reverse=True)
     path = base_path(staff.tenant_slug)
     return {
         **await tabs_context(staff, tab),
@@ -122,7 +125,8 @@ async def list_context(
         "explanation_button": texts.EXPLANATION_NEW,
         "demand_new_href": f"{path}/demands/new" if can_demand(staff) else None,
         "demand_button": texts.DEMAND_NEW,
-        "memos": [row for _, row in entries],
+        "order_hint": texts.WAITING_ORDER if waiting and entries else None,
+        "memos": memos_waiting.arrange(entries, waiting=waiting, now=utc_now()),
     }
 
 
