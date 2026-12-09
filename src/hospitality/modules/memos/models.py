@@ -1,8 +1,9 @@
-"""ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8) и журнал
-выгрузок архива (spec 0088 §5).
+"""ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8), лист
+ознакомления (§13) и журнал выгрузок архива (spec 0088 §5).
 
-Все девять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
-(`platform/models.py`), RLS-блок — в миграциях 0071, 0088, 0089 и 0094 (копия канона 0002).
+Все десять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
+(`platform/models.py`), RLS-блок — в миграциях 0071, 0088, 0089, 0093 и 0094 (копия канона
+0002).
 
 Тексты (заголовок, текст, комментарий получателя, вопрос и ответ, имя вложения), штрихи
 образца подписи, хэш содержимого и доказательства подтверждения — шифртекст канона
@@ -19,6 +20,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    ARRAY,
     Date,
     Enum,
     ForeignKey,
@@ -29,6 +31,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,7 +46,9 @@ class MemoKind(enum.StrEnum):
 
 class MemoStatus(enum.StrEnum):
     """Ход записки (§3): `draft` → `signing` ⇄ `question` → `approved` | `rejected` |
-    `returned`; отзыв — до закрытия. `submitted` — поданная объяснительная (§6)."""
+    `returned`; отзыв — до закрытия. `submitted` — поданная объяснительная (§6).
+    `issued` — записка без подписантов, направленная на ознакомление (§13.3): конечный,
+    как `approved`, но не решение."""
 
     DRAFT = "draft"
     SIGNING = "signing"
@@ -53,6 +58,7 @@ class MemoStatus(enum.StrEnum):
     REJECTED = "rejected"
     RETURNED = "returned"
     WITHDRAWN = "withdrawn"
+    ISSUED = "issued"
 
 
 class SignatureRole(enum.StrEnum):
@@ -111,6 +117,9 @@ class Memo(Base):
     подача объяснительной. `addressee_id` — только у объяснительной; у записки получатели —
     строки листа с этапом, `current_stage` — этап, на котором она стоит или остановилась.
     `decision_comment_ciphertext` — колонка прежнего хода, новый код её не пишет (миграция 0089).
+    `ack_service_keys`, `ack_user_ids` — выбор черновика «На ознакомление» как есть (§13.1):
+    службы раскрываются в людей отправкой (`memo_acknowledgements`), выбор переносит «на
+    основе». `ack_reminded_at` — последнее «Напомнить» автора (§13.5).
     """
 
     __tablename__ = "memos"
@@ -141,6 +150,14 @@ class Memo(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     withdrawn_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Ключ службы = `request_categories.key` (String(63)), как `tenant_memberships.service_keys`.
+    ack_service_keys: Mapped[list[str]] = mapped_column(
+        ARRAY(String(63)), default=list, server_default=text("'{}'")
+    )
+    ack_user_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid()), default=list, server_default=text("'{}'")
+    )
+    ack_reminded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class MemoSignatureSample(Base):
@@ -229,6 +246,36 @@ class MemoQuestion(Base):
     asked_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     answer_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     answered_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class MemoAcknowledgement(Base):
+    """Строка листа ознакомления (§13.5): кому записка направлена на ознакомление и его
+    отметка «Ознакомлен(а)» — когда, чем подтверждена, доказательство (шифртекст, как
+    у листа подписей) и снимок имени с должностью на момент отметки (§5.1).
+
+    Строки пишет отправка — список больше не меняется и входит в хэш содержимого
+    (`codec.content_parts`, части `ack:`). Выдаётся список, когда записка закрыта
+    подписью (`approved`) или отправлена без подписантов (`issued`); до этого строки
+    есть, а ознакомляемый записку не видит. Образца подписи у отметки нет."""
+
+    __tablename__ = "memo_acknowledgements"
+    __table_args__ = (
+        UniqueConstraint("memo_id", "user_id", name="uq_memo_acknowledgements_memo_id_user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    memo_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memos.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    # `passkey` | `password` — `staff_confirm.ConfirmationMethod`; NULL — не отметил.
+    method: Mapped[str | None] = mapped_column(String(16))
+    proof_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    signer_name: Mapped[str | None] = mapped_column(String(255))
+    signer_job_title: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 
 class MemoAttachment(Base):

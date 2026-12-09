@@ -1,7 +1,7 @@
 """вложения служебных записок
 
 Revision ID: 0094
-Revises: 0092
+Revises: 0093
 Create Date: 2026-12-09
 
 Spec 0077 §5.2, §8 (issue #1369), PR 9а серии: `memo_attachments` — вложение записки:
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0094"
-down_revision = "0092"
+down_revision = "0093"
 branch_labels = None
 depends_on = None
 

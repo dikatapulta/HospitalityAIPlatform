@@ -9,8 +9,10 @@
 вкладка, чужой переход, сменился этап). Доказательство ложится шифртекстом в строку
 листа. Без образца подписи действие не начинается — ERR-MEMO-003.
 
-Отправка записки собирает маршрут по нынешним этапам (`route.plan_route`) и пишет его
-в лист — дальше записка идёт по листу (§3.2–3.3). Вопрос и ответ — `questions.py`.
+Отправка записки собирает маршрут по нынешним этапам (`route.plan_route`) и список «На
+ознакомление» (`acks.plan_acks`, §13.2) и пишет их в листы — дальше записка идёт по листу
+(§3.2–3.3). Без подписантов она сразу `issued` — направлена на ознакомление (§13.3).
+Вопрос и ответ — `questions.py`; отметка ознакомления — `acknowledging.py`.
 Вложения (§5.2) входят в подтверждаемое суммой прочитанных из хранилища байтов — на обоих
 шагах заново (`attachments.memo_attachments`): файл, подменённый между шагами, даёт
 ERR-MEMO-002, как правка текста.
@@ -28,9 +30,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
+    ack_ids,
     check_explanation_addressee,
     invalid_input,
-    load_visible,
+    load_sheet,
     no_signature_sample,
     not_found,
     reached,
@@ -38,6 +41,7 @@ from hospitality.modules.memos.access import (
     require_author,
     wrong_state,
 )
+from hospitality.modules.memos.acks import ack_sheet, plan_acks
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.attachments import memo_attachments
 from hospitality.modules.memos.codec import (
@@ -55,6 +59,7 @@ from hospitality.modules.memos.codec import (
 )
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoKind,
     MemoSignature,
     MemoSignatureSample,
@@ -100,27 +105,49 @@ logger = get_logger(module=__name__)
 
 
 @dataclass(frozen=True)
+class _Plan:
+    """Что подтверждается сверх текста: маршрут и список «На ознакомление» — у отправки
+    собранные ею, у остальных действий — из листов."""
+
+    route: list[Stop]
+    acks: list[uuid.UUID]
+
+
+@dataclass(frozen=True)
 class _Prepared:
     subject: ConfirmationSubject
     memo_hash: str
     own_row: MemoSignature | None  # строка получателя; у автора — None
-    route: list[Stop]  # что подтверждается: у отправки — маршрут, собранный ею
+    plan: _Plan
 
 
-async def _route(
-    staff: StaffContext, memo: Memo, rows: list[MemoSignature], intent: MemoIntent
-) -> list[Stop]:
-    """Маршрут действия: отправка записки собирает его по нынешним этапам и проверяет
-    участников (кто-то мог уйти из отеля); остальные действия идут по листу."""
+async def _plan(
+    staff: StaffContext,
+    memo: Memo,
+    rows: list[MemoSignature],
+    acks: list[MemoAcknowledgement],
+    intent: MemoIntent,
+) -> _Plan:
+    """Маршрут и ознакомляемые действия: отправка записки собирает их по нынешним этапам
+    и «Сотрудникам» и проверяет участников (кто-то мог уйти из отеля); остальные действия
+    идут по листам. Пусты оба — отправить нечего (`empty`)."""
     if not isinstance(intent, SendIntent) or memo.author_id != staff.user_id:
-        return route_of(rows)
+        return _Plan(route_of(rows), ack_ids(acks))
     if memo.kind is MemoKind.EXPLANATION:
         await check_explanation_addressee(staff, memo)
-        return []
+        return _Plan([], [])
     route = await plan_route(staff, recipient_ids(rows))
-    if not route:
+    enabled = (await hotel_config(staff.tenant_id)).memo_acknowledgements_enabled
+    chosen = await plan_acks(
+        staff,
+        memo.ack_service_keys,
+        memo.ack_user_ids,
+        [stop.user_id for stop in route],
+        enabled=enabled,
+    )
+    if not route and not chosen:
         raise invalid_input("recipient_ids", "empty")
-    return route
+    return _Plan(route, chosen)
 
 
 def _prepare(
@@ -128,14 +155,14 @@ def _prepare(
     rows: list[MemoSignature],
     staff: StaffContext,
     intent: MemoIntent,
-    route: list[Stop],
+    plan: _Plan,
     attachments: list[MemoAttachmentRead],
 ) -> _Prepared:
     """Можно ли этому сотруднику это действие сейчас, и что он подтверждает."""
-    memo_hash = content_hash(memo, route, attachments)
+    memo_hash = content_hash(memo, plan.route, plan.acks, attachments=attachments)
     if isinstance(intent, SendIntent):
         require_author(memo, staff, MemoStatus.DRAFT)
-        return _Prepared(subject(memo, ACTION_SEND, memo_hash), memo_hash, None, route)
+        return _Prepared(subject(memo, ACTION_SEND, memo_hash), memo_hash, None, plan)
     own = next(
         (r for r in rows if r.user_id == staff.user_id and r.role is SignatureRole.SIGNER), None
     )
@@ -150,11 +177,11 @@ def _prepare(
         raise wrong_state()
     if isinstance(intent, ReturnIntent):
         returned = subject(memo, ACTION_RETURN, memo_hash, intent.comment)
-        return _Prepared(returned, memo_hash, own, route)
+        return _Prepared(returned, memo_hash, own, plan)
     if isinstance(intent, RejectIntent):
         rejected = subject(memo, ACTION_REJECT, memo_hash, intent.comment)
-        return _Prepared(rejected, memo_hash, own, route)
-    return _Prepared(subject(memo, ACTION_SIGN, memo_hash), memo_hash, own, route)
+        return _Prepared(rejected, memo_hash, own, plan)
+    return _Prepared(subject(memo, ACTION_SIGN, memo_hash), memo_hash, own, plan)
 
 
 async def current_sample(session: AsyncSession, user_id: uuid.UUID) -> MemoSignatureSample | None:
@@ -171,11 +198,11 @@ async def begin_action(
 ) -> ConfirmationRequest:
     """Открыть окно подтверждения действия: проверки статуса, маршрута и образца — до вызова."""
     async with session_scope() as session:
-        memo, rows = await load_visible(session, staff, memo_id)
+        memo, rows, acks = await load_sheet(session, staff, memo_id)
         has_sample = await current_sample(session, staff.user_id) is not None
         attachments = await memo_attachments(session, memo)
-    route = await _route(staff, memo, rows, intent)
-    prepared = _prepare(memo, rows, staff, intent, route, attachments)
+    plan = await _plan(staff, memo, rows, acks, intent)
+    prepared = _prepare(memo, rows, staff, intent, plan, attachments)
     if not has_sample:
         raise no_signature_sample()
     return await begin_confirmation(staff, prepared.subject)
@@ -212,17 +239,17 @@ async def complete_action(
     Отказ подтверждения — ERR-AUTH-017 (ERR-AUTH-006 — бюджет пароля); запись или маршрут
     за это время изменились — ERR-MEMO-002, подтверждение при этом израсходовано."""
     async with session_scope() as session:
-        memo, rows = await load_visible(session, staff, memo_id)
+        memo, rows, acks = await load_sheet(session, staff, memo_id)
         attachments = await memo_attachments(session, memo)
-    route = await _route(staff, memo, rows, intent)
-    prepared = _prepare(memo, rows, staff, intent, route, attachments)
+    plan = await _plan(staff, memo, rows, acks, intent)
+    prepared = _prepare(memo, rows, staff, intent, plan, attachments)
     proof = await confirm_answer(staff, prepared.subject, answer)
     local_year = utc_now().astimezone((await hotel_config(staff.tenant_id)).tzinfo).year
     async with session_scope() as session:
-        memo, rows = await load_visible(session, staff, memo_id, lock=True)
+        memo, rows, acks = await load_sheet(session, staff, memo_id, lock=True)
         attachments = await memo_attachments(session, memo)
-        route = await _route(staff, memo, rows, intent)
-        again = _prepare(memo, rows, staff, intent, route, attachments)
+        plan = await _plan(staff, memo, rows, acks, intent)
+        again = _prepare(memo, rows, staff, intent, plan, attachments)
         if again.subject != prepared.subject:
             raise wrong_state()
         sample = await current_sample(session, staff.user_id)
@@ -258,19 +285,23 @@ async def _send(
     local_year: int,
     now: datetime,
 ) -> MemoSignature:
-    """Отправка: номер, хэш, маршрут в лист (§3.2); объяснительная — сразу подана (§6)."""
+    """Отправка: номер, хэш, маршрут и список «На ознакомление» в листы (§3.2, §13.2);
+    без подписантов — сразу `issued` (§13.3); объяснительная — сразу подана (§6)."""
     memo.number = await next_number(session, memo.tenant_id, memo.kind, local_year)
     memo.content_hash_ciphertext = seal_memo(memo, "content_hash_ciphertext", prepared.memo_hash)
     memo.sent_at = now
+    route = prepared.plan.route
     if memo.kind is MemoKind.EXPLANATION:
         memo.status = MemoStatus.SUBMITTED
         memo.submitted_at = now
     else:
-        await replace_recipients(
-            session, memo, signer_rows(memo.tenant_id, memo.id, prepared.route)
-        )
-        memo.status = MemoStatus.SIGNING
-        memo.current_stage = prepared.route[0].stage
+        await replace_recipients(session, memo, signer_rows(memo.tenant_id, memo.id, route))
+        session.add_all(ack_sheet(memo.tenant_id, memo.id, prepared.plan.acks))
+        if route:
+            memo.status = MemoStatus.SIGNING
+            memo.current_stage = route[0].stage
+        else:
+            memo.status = MemoStatus.ISSUED
     row = MemoSignature(
         id=uuid.uuid4(),
         tenant_id=memo.tenant_id,

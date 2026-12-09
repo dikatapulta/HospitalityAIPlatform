@@ -5,25 +5,30 @@
 могут. Прав здесь нет: кому отдавать, решает вызывающий.
 
 Два шага: `open_card` расшифровывает (внутри транзакции чтения — нечитаемая запись
-откатывает и строку просмотра), `signed_card` проверяет каждое доказательство против
-нынешнего содержимого (`staff_confirm.verify_proof`, свои платформенные сессии).
+откатывает и строку просмотра), `signed_card` проверяет каждое доказательство листа
+подписей и листа ознакомления (§13.5) против нынешнего содержимого
+(`staff_confirm.verify_proof`, свои платформенные сессии).
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.codec import (
+    ACTION_ACKNOWLEDGE,
     ACTION_REJECT,
     ACTION_RETURN,
     ACTION_SEND,
     ACTION_SIGN,
+    ack_proof,
     answer_text,
     comment,
     content_hash,
@@ -37,6 +42,7 @@ from hospitality.modules.memos.codec import (
 )
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoQuestion,
     MemoSignature,
     MemoSignatureSample,
@@ -67,6 +73,9 @@ class OpenedCard:
     proofs: list[ConfirmationProof | None]
     memo_hash: str
     fields: dict[str, object]
+    acks: list[MemoAcknowledgement]
+    ack_proofs: list[ConfirmationProof | None]
+    opened: Mapping[uuid.UUID, datetime]
     # Вложения с суммой прочитанных байтов — часть подписанного (§5.2).
     attachments: tuple[MemoAttachmentRead, ...] = ()
 
@@ -151,11 +160,18 @@ def open_card(
     based_on_number: str | None,
     questions: Iterable[MemoQuestion] = (),
     attachments: Sequence[MemoAttachmentRead] = (),
+    acks: Iterable[MemoAcknowledgement] = (),
+    opened: Mapping[uuid.UUID, datetime] | None = None,
 ) -> OpenedCard:
-    """Вложения читает вызывающий (`attachments.read_attachments`) — сумма от байтов
-    хранилища, а сборка карточки остаётся без ввода-вывода."""
+    """`acks` — лист ознакомления по id сотрудника; `opened` — первое открытие записки
+    каждым (журнал просмотров) — «открыл, не отметил» (§13.5); в архиве его нет. Вложения
+    читает вызывающий (`attachments.read_attachments`) — сумма от байтов хранилища, а сборка
+    карточки остаётся без ввода-вывода."""
     questions = list(questions)
-    memo_hash = content_hash(memo, route_of(rows), attachments)
+    ack_list = list(acks)
+    memo_hash = content_hash(
+        memo, route_of(rows), [row.user_id for row in ack_list], attachments=attachments
+    )
     stored_hash = stored_content_hash(memo)
     intact = stored_hash is None or stored_hash == memo_hash
     if not intact:
@@ -165,6 +181,9 @@ def open_card(
         rows=rows,
         samples=samples,
         proofs=[proof(row) for row in rows],
+        acks=ack_list,
+        ack_proofs=[ack_proof(row) for row in ack_list],
+        opened=opened or {},
         memo_hash=memo_hash,
         attachments=tuple(attachments),
         fields={
@@ -180,6 +199,9 @@ def open_card(
             "questions": read_questions(questions),
             "attachments": list(attachments),
             "content_intact": intact,
+            "ack_service_keys": list(memo.ack_service_keys),
+            "ack_user_ids": list(memo.ack_user_ids),
+            "ack_reminded_at": memo.ack_reminded_at,
         },
     )
 
@@ -199,9 +221,14 @@ async def proof_keys(
     return await passkey_history(proof_key_ids(proofs))
 
 
+def card_proofs(card: OpenedCard) -> list[ConfirmationProof | None]:
+    """Доказательства обоих листов записки — подписей и ознакомления."""
+    return [*card.proofs, *card.ack_proofs]
+
+
 async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
     """История ключей всех листов одним запросом."""
-    return await proof_keys(stored for card in cards for stored in card.proofs)
+    return await proof_keys(stored for card in cards for stored in card_proofs(card))
 
 
 async def proof_fields(
@@ -222,12 +249,39 @@ async def proof_fields(
 
 
 async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -> dict[str, object]:
-    """Поля карточки с листом подписей; каждое доказательство проверено."""
+    """Поля карточки с листами подписей и ознакомления; каждое доказательство проверено."""
     signatures = [
         await _signature(card, row, stored, keys)
         for row, stored in zip(card.rows, card.proofs, strict=True)
     ]
-    return {**card.fields, "signatures": signatures}
+    acknowledgements = [
+        await _acknowledgement(card, row, stored, keys)
+        for row, stored in zip(card.acks, card.ack_proofs, strict=True)
+    ]
+    return {**card.fields, "signatures": signatures, "acknowledgements": acknowledgements}
+
+
+async def _acknowledgement(
+    card: OpenedCard,
+    row: MemoAcknowledgement,
+    stored: ConfirmationProof | None,
+    keys: dict[uuid.UUID, PasskeyHistory],
+) -> AcknowledgementRead:
+    checked: dict[str, object] = {"proof_status": None}
+    if stored is not None:
+        confirmed = subject(card.memo, ACTION_ACKNOWLEDGE, card.memo_hash)
+        checked = await proof_fields(confirmed, stored, row.user_id, keys)
+    return AcknowledgementRead.model_validate(
+        {
+            "user_id": row.user_id,
+            "acknowledged_at": row.acknowledged_at,
+            "method": ConfirmationMethod(row.method) if row.method else None,
+            "opened_at": card.opened.get(row.user_id),
+            "signer_name": row.signer_name,
+            "signer_job_title": row.signer_job_title,
+            **checked,
+        }
+    )
 
 
 def signed_action(row: MemoSignature) -> tuple[str, tuple[str, ...]]:

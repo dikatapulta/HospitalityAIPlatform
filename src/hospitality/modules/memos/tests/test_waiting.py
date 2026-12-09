@@ -1,5 +1,6 @@
 """С какого времени запись ждёт (spec 0077 §14.1, #1381): этап — с прихода на него, вопрос —
-с вопроса; по этому времени кабинет ставит «Ждут меня» старыми сверху."""
+с вопроса, ознакомление — с выдачи (#1371); по этому времени кабинет ставит «Ждут меня» старыми
+сверху."""
 
 from __future__ import annotations
 
@@ -7,7 +8,16 @@ import uuid
 from datetime import datetime
 
 from hospitality.modules.memos import api as memos_api
-from hospitality.modules.memos.tests.conftest import STROKES, Hotel, act, sent_memo, stage_of
+from hospitality.modules.memos.tests.conftest import (
+    BODY,
+    STROKES,
+    TITLE,
+    Hotel,
+    act,
+    configure,
+    sent_memo,
+    stage_of,
+)
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.tenancy import tenant_context
 
@@ -78,3 +88,29 @@ async def test_closed_memo_does_not_wait(hotel: Hotel) -> None:
     await act(hotel, hotel.signer_a, memo_id, SIGN)
     card = await _card(hotel, memo_id)
     assert card.status is memos_api.MemoStatus.APPROVED and card.waiting_since is None
+
+
+async def test_acknowledgement_waits_since_issue(hotel: Hotel) -> None:
+    """Без подписантов список выдан отправкой (`issued`), с подписантом — его подписью
+    (`approved`); ознакомляемый видит в «Ждут меня» возраст с выдачи (§14.1)."""
+    await configure(hotel.tenant_id, memo_acknowledgements_enabled=True)
+    ids: list[uuid.UUID] = []
+    for signers in ((), (hotel.signer_a,)):
+        draft = memos_api.MemoDraftInput(
+            title=TITLE,
+            body=BODY,
+            recipient_ids=tuple(staff.user_id for staff in signers),
+            ack_user_ids=(hotel.outsider.user_id,),
+        )
+        with tenant_context(hotel.tenant_id):
+            memo_id = await memos_api.create_draft(hotel.author, draft)
+        await act(hotel, hotel.author, memo_id, memos_api.SendIntent(), device=hotel.author_device)
+        ids.append(memo_id)
+    issued, approved = ids
+    await act(hotel, hotel.signer_a, approved, SIGN)
+    card = await _card(hotel, issued)
+    assert card.status is memos_api.MemoStatus.ISSUED
+    assert await _since(hotel, hotel.outsider, issued) == card.sent_at
+    card = await _card(hotel, approved)
+    assert card.status is memos_api.MemoStatus.APPROVED
+    assert await _since(hotel, hotel.outsider, approved) == _signed_at(card, hotel.signer_a)

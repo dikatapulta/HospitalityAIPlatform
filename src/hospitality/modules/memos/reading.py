@@ -4,17 +4,28 @@
 содержимого — текст, правленый в базе мимо приложения, даёт `mismatch` у подписей
 ключом и `content_intact = False`. Открытие отправленной записи пишет строку журнала
 просмотров; выгрузки архива с этой запиской карточка называет (spec 0088 §5).
+
+Ознакомляемый (§13.4) видит текст, ход подписей и свою отметку — без вопросов, просмотров,
+чужих отметок и выбора черновика.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Final
+from datetime import datetime
+from typing import TYPE_CHECKING, Final, cast
 
 from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import archived_at, load_visible
+from hospitality.modules.memos.access import (
+    ACK_ISSUED_STATUSES,
+    acks_issued,
+    archived_at,
+    is_signing_party,
+    load_sheet,
+)
+from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.attachments import memo_attachments
 from hospitality.modules.memos.cards import (
     key_histories,
@@ -27,6 +38,7 @@ from hospitality.modules.memos.cards import (
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoArchiveExport,
     MemoQuestion,
     MemoSignature,
@@ -49,6 +61,14 @@ if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
 
 _EXPORT_FIELDS: Final = set(ArchiveExportRead.model_fields)
+# Чего ознакомляемый не видит (§13.4): переписки, журнала, выбора черновика.
+_HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
+    "questions": [],
+    "views": [],
+    "ack_service_keys": [],
+    "ack_user_ids": [],
+    "ack_reminded_at": None,
+}
 
 
 async def _archive_exports(session: AsyncSession, memo: Memo) -> list[MemoArchiveExport]:
@@ -70,7 +90,7 @@ async def _archive_exports(session: AsyncSession, memo: Memo) -> list[MemoArchiv
 async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     """Карточка записи участнику; иначе ERR-MEMO-001. Открытие отправленной — в журнал."""
     async with session_scope() as session:
-        memo, rows = await load_visible(session, staff, memo_id)
+        memo, rows, acks = await load_sheet(session, staff, memo_id)
         if memo.sent_at is not None:
             session.add(MemoView(tenant_id=memo.tenant_id, memo_id=memo.id, user_id=staff.user_id))
             await session.flush()
@@ -78,6 +98,9 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             select(MemoView).where(MemoView.memo_id == memo.id).order_by(MemoView.viewed_at)
         )
         view_rows = [ViewRead(user_id=view.user_id, viewed_at=view.viewed_at) for view in views]
+        opened: dict[uuid.UUID, datetime] = {}
+        for view in view_rows:
+            opened.setdefault(view.user_id, view.viewed_at)
         based_on_number = (
             await session.scalar(select(Memo.number).where(Memo.id == memo.based_on_id))
             if memo.based_on_id is not None
@@ -96,12 +119,22 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             based_on_number=based_on_number,
             questions=questions,
             attachments=attachments,
+            acks=acks,
+            opened=opened,
         )
+        party = is_signing_party(memo, rows, staff.user_id)
     fields = await signed_card(card, await key_histories([card]))
+    fields["views"] = view_rows
+    if not party:  # видит записку только как ознакомляемый
+        fields.update(_HIDDEN_FROM_ACKNOWLEDGER)
+        fields["acknowledgements"] = [
+            row
+            for row in cast("list[AcknowledgementRead]", fields["acknowledgements"])
+            if row.user_id == staff.user_id
+        ]
     return MemoCard.model_validate(
         {
             **fields,
-            "views": view_rows,
             # Число записок и сумма файла — хранителю, участнику их нет.
             "archive_exports": [
                 ArchiveExportRead.model_validate(export.model_dump(include=_EXPORT_FIELDS))
@@ -111,8 +144,17 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     )
 
 
+def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
+    """Записка выдана мне на ознакомление (§13.3); `open_only` — я ещё не отметил."""
+    conditions = [MemoAcknowledgement.memo_id == Memo.id, MemoAcknowledgement.user_id == user_id]
+    if open_only:
+        conditions.append(MemoAcknowledgement.acknowledged_at.is_(None))
+    return Memo.status.in_(ACK_ISSUED_STATUSES) & exists().where(*conditions)
+
+
 def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
-    """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5)."""
+    """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5);
+    ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3)."""
     if box is MemoBox.MINE:
         return Memo.author_id == user_id
     if box is MemoBox.WAITING:
@@ -127,6 +169,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
         return or_(
             (Memo.status == MemoStatus.SIGNING) & my_turn,
             (Memo.status == MemoStatus.QUESTION) & (Memo.author_id == user_id),
+            _my_ack(user_id, open_only=True),
         )
     reached = exists().where(
         MemoSignature.memo_id == Memo.id,
@@ -137,6 +180,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
     return or_(
         Memo.author_id == user_id,
         Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, reached),
+        _my_ack(user_id, open_only=False),
     )
 
 
@@ -173,7 +217,7 @@ async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
 async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoParticipants:
     """Участники записи — только участнику (ERR-MEMO-001); строки просмотра не пишет."""
     async with session_scope() as session:
-        memo, rows = await load_visible(session, staff, memo_id)
+        memo, rows, acks = await load_sheet(session, staff, memo_id)
         last_asker = await session.scalar(
             select(MemoQuestion.asked_by_id)
             .where(MemoQuestion.memo_id == memo.id)
@@ -192,4 +236,9 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
             current_stage=memo.current_stage,
             waiting_ids=[row.user_id for row in waiting],
             last_asker_id=last_asker,
+            ack_waiting_ids=(
+                [row.user_id for row in acks if row.acknowledged_at is None]
+                if acks_issued(memo)
+                else []
+            ),
         )

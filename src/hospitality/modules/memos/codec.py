@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoArchiveExport,
     MemoAttachment,
     MemoDemand,
@@ -41,6 +42,7 @@ ACTION_RETURN: Final = "memo_return"  # «На переделку» (§3.4, #127
 ACTION_REJECT: Final = "memo_reject"  # «Отказ»
 ACTION_RECEIVE: Final = "memo_demand_receive"  # «Получил(а)» требование объяснения (§6.2)
 ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца (spec 0088 §3)
+ACTION_ACKNOWLEDGE: Final = "memo_acknowledge"  # «Ознакомлен(а)» (§13.4)
 
 
 def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
@@ -73,16 +75,21 @@ def stored_content_hash(memo: Memo) -> str | None:
 
 
 def content_parts(
-    memo: Memo, route: Iterable[Stop], attachments: Sequence[MemoAttachmentRead] = ()
+    memo: Memo,
+    route: Iterable[Stop],
+    acks: Iterable[uuid.UUID] = (),
+    *,
+    attachments: Sequence[MemoAttachmentRead] = (),
 ) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
-    (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id. Номера нет — он
-    выдаётся самой отправкой. Требование объяснения — последней частью и только у
-    объяснительной по требованию (у неё маршрута нет — части не путаются), поэтому её
-    прежние доказательства сходятся как были. Вложения (§5.2) — только у записки, по части
-    на файл в порядке «Приложений»: `attachment:<SHA-256>:<имя>`, сумма — от байтов,
-    прочитанных из хранилища (`attachments.read_attachments`). У записки без вложений части
-    прежние — её доказательства сходятся как были.
+    (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id, список «На
+    ознакомление» — «ack:id» по id (§13.2). Номера нет — он выдаётся самой отправкой.
+    Требование объяснения — только у объяснительной по требованию (у неё маршрута,
+    ознакомления и вложений нет — части не путаются). Вложения (§5.2) — только у записки,
+    последними, по части на файл в порядке «Приложений»: `attachment:<SHA-256>:<имя>`,
+    сумма — от байтов, прочитанных из хранилища (`attachments.read_attachments`). У записки
+    без ознакомления и вложений частей `ack:` и `attachment:` нет — её прежние
+    доказательства сходятся как были.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
@@ -95,6 +102,7 @@ def content_parts(
         str(memo.addressee_id or ""),
         str(memo.based_on_id or ""),
         *(f"{stop.stage}:{stop.user_id}" for stop in sorted(route)),
+        *(f"ack:{user_id}" for user_id in sorted(acks)),
         *demand,
         *(
             f"attachment:{item.sha256}:{item.name}"
@@ -104,10 +112,14 @@ def content_parts(
 
 
 def content_hash(
-    memo: Memo, route: Iterable[Stop], attachments: Sequence[MemoAttachmentRead] = ()
+    memo: Memo,
+    route: Iterable[Stop],
+    acks: Iterable[uuid.UUID] = (),
+    *,
+    attachments: Sequence[MemoAttachmentRead] = (),
 ) -> str:
     """SHA-256 неизменного после отправки — `content_parts`."""
-    return content_sha256(*content_parts(memo, route, attachments))
+    return content_sha256(*content_parts(memo, route, acks, attachments=attachments))
 
 
 def seal_attachment_name(row: MemoAttachment, name: str) -> bytes:
@@ -239,6 +251,24 @@ def proof(row: MemoSignature) -> ConfirmationProof | None:
     if blob is None:
         return None
     raw = _open(row.tenant_id, MemoSignature.__tablename__, row.id, "proof_ciphertext", blob)
+    return ConfirmationProof.model_validate_json(raw)
+
+
+def seal_ack_proof(row: MemoAcknowledgement, proof: ConfirmationProof) -> bytes:
+    return _seal(
+        row.tenant_id,
+        MemoAcknowledgement.__tablename__,
+        row.id,
+        "proof_ciphertext",
+        proof.model_dump_json(),
+    )
+
+
+def ack_proof(row: MemoAcknowledgement) -> ConfirmationProof | None:
+    blob = row.proof_ciphertext
+    if blob is None:
+        return None
+    raw = _open(row.tenant_id, MemoAcknowledgement.__tablename__, row.id, "proof_ciphertext", blob)
     return ConfirmationProof.model_validate_json(raw)
 
 

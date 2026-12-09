@@ -37,8 +37,8 @@ except ImportError:
     print("Нужна библиотека cryptography: pip install cryptography", file=sys.stderr)
     raise SystemExit(2) from None
 
-# 3 — подпись по этапам (#1278): маршрут «этап:id» в содержимом, «на переделку» и отказ.
-FORMAT: Final = 3
+# 4 — лист ознакомления (#1371): части «ack:id» в содержимом, отметки `memo_acknowledge`.
+FORMAT: Final = 4
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
 CHECKSUMS: Final = "контрольные-суммы.txt"
@@ -48,17 +48,21 @@ BAD: Final = "не сходится"
 BY_PASSWORD: Final = "подтверждено паролем — к тексту не привязано"  # noqa: S105 — ответ проверки
 DISOWNED: Final = "сходится, но владелец назвал устройство чужим"
 NO_ANSWER: Final = "не ответил(а)"
+NOT_MARKED: Final = "не отметил(а)"
 
 SEND: Final = "memo_send"
 SIGN: Final = "memo_sign"
 RETURN: Final = "memo_return"
 REJECT: Final = "memo_reject"
+ACKNOWLEDGE: Final = "memo_acknowledge"
+ACK_PREFIX: Final = "ack:"
 # Действие → как назвать строку и сколько текстов подтверждено сверх содержимого записки.
 ACTIONS: Final = {
     SEND: ("Автор", 0),
     SIGN: ("Подписал(а)", 0),
     RETURN: ("Вернул(а) на переделку", 1),
     REJECT: ("Отказал(а)", 1),
+    ACKNOWLEDGE: ("Ознакомлен(а)", 0),
 }
 # Итог записки по доказательствам → слова строки «Статус:» листа (те же, что у кабинета).
 OUTCOMES: Final = {
@@ -66,6 +70,7 @@ OUTCOMES: Final = {
     "rejected": "Отказ",
     "returned": "На переделку",
     "withdrawn": "Отозвана",
+    "issued": "Направлена на ознакомление",
 }
 # Алгоритмы ключей, которые кабинет принимает при привязке устройства (COSE).
 ES256: Final = -7
@@ -129,12 +134,14 @@ def fingerprint(public_key: str) -> str:
 # --- Проверка одной подписи --------------------------------------------------------------
 
 
-def check_signature(memo: dict[str, Any], row: dict[str, Any]) -> Verdict:
+def check_signature(
+    memo: dict[str, Any], row: dict[str, Any], *, empty: str = NO_ANSWER
+) -> Verdict:
     """Ответ на строку листа. Испорченное доказательство — тоже «не сходится»."""
     try:
         proof = row["proof"]
         if proof is None:
-            return Verdict(NO_ANSWER)
+            return Verdict(empty)
         if proof["method"] == "password":
             return Verdict(BY_PASSWORD)
         _check_passkey(memo, row)
@@ -263,14 +270,18 @@ def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
 
 def outcome(memo: dict[str, Any]) -> str:
     """Итог по доказательствам: отказ или «на переделку» — их строкой; подписали все
-    получатели — согласована; иначе записку отозвали (в архив идут только завершённые)."""
-    actions = [row["action"] for row in memo["signatures"] if row["action"] != SEND]
+    получатели — согласована; получателей нет, а ознакомляемые есть — направлена на
+    ознакомление; иначе записку отозвали (в архив идут только завершённые)."""
+    receivers = [row for row in memo["signatures"] if row["action"] != SEND]
+    actions = [row["action"] for row in receivers]
     if REJECT in actions:
         return "rejected"
     if RETURN in actions:
         return "returned"
     if actions and all(action == SIGN for action in actions):
         return "approved"
+    if not receivers and memo["acknowledgements"]:
+        return "issued"
     return "withdrawn"
 
 
@@ -284,8 +295,9 @@ def _in_order(memo: dict[str, Any]) -> list[dict[str, Any]]:
 
 def roster_problems(memo: dict[str, Any]) -> list[str]:
     """Участники: автор один, адресата у записки нет, получатели с этапами — те, что
-    в подписанном маршруте; «на переделку» или отказ — не больше одного."""
-    content, rows = memo["content"], memo["signatures"]
+    в подписанном маршруте, ознакомляемые — те, что в подписанном списке «ack:»;
+    «на переделку» или отказ — не больше одного."""
+    content, rows, acks = memo["content"], memo["signatures"], memo["acknowledgements"]
     problems = []
     if content[0] != "memo" or sum(row["action"] == SEND for row in rows) != 1:
         problems.append("это не отправленная служебная записка")
@@ -296,11 +308,20 @@ def roster_problems(memo: dict[str, Any]) -> list[str]:
         for row in _in_order(memo)
         if row["action"] != SEND and row.get("stage") is not None
     ]
-    signed_route = sorted(content[6:], key=lambda part: (int(part.split(":")[0]), part))
+    tail = content[6:]
+    signed_route = sorted(
+        (part for part in tail if not part.startswith(ACK_PREFIX)),
+        key=lambda part: (int(part.split(":")[0]), part),
+    )
     if route != signed_route or any(
         row["action"] != SEND and row.get("stage") is None for row in rows
     ):
         problems.append("получатели в листе не те, что в подписанном маршруте")
+    listed = sorted(f"{ACK_PREFIX}{uuid.UUID(row['user_id'])}" for row in acks)
+    if listed != sorted(part for part in tail if part.startswith(ACK_PREFIX)) or any(
+        row["action"] not in (None, ACKNOWLEDGE) for row in acks
+    ):
+        problems.append("ознакомляемые в листе не те, что в подписанном списке")
     if sum(row["action"] in (RETURN, REJECT) for row in rows) > 1:
         problems.append("записку закрыли дважды")
     return problems
@@ -369,8 +390,8 @@ def say(text: str = "", indent: int = 0) -> None:
     print(" " * indent + shown)
 
 
-def _row_line(row: dict[str, Any], verdict: Verdict) -> str:
-    label = ACTIONS[row["action"]][0] if row["action"] in ACTIONS else "Получатель"
+def _row_line(row: dict[str, Any], verdict: Verdict, *, unanswered: str = "Получатель") -> str:
+    label = ACTIONS[row["action"]][0] if row["action"] in ACTIONS else unanswered
     if row.get("stage") is not None:
         label = f"Этап {row['stage']}: {label}"
     notes = []
@@ -421,11 +442,16 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     else:
         problems += sheet_problems(memo, sheet.decode("utf-8", "replace"))
     say("Лист: " + ("; ".join(problems) if problems else "совпадает с доказательствами"), 2)
-    # Автор, затем получатели по этапам — как на листе.
+    # Автор, затем получатели по этапам — как на листе; затем лист ознакомления.
     rows = _in_order(memo)
     verdicts = [check_signature(memo, row) for row in rows]
     for row, verdict in zip(rows, verdicts, strict=True):
         say(_row_line(row, verdict), 2)
+    acks = memo["acknowledgements"]
+    ack_verdicts = [check_signature(memo, row, empty=NOT_MARKED) for row in acks]
+    for row, verdict in zip(acks, ack_verdicts, strict=True):
+        say(_row_line(row, verdict, unanswered="На ознакомление"), 2)
+    verdicts += ack_verdicts
     if show_text:
         answers = {verdict.answer for verdict in verdicts}
         _show_text(memo, signed=bool(answers & {OK, DISOWNED}))
@@ -438,7 +464,7 @@ def _devices(memos: list[dict[str, Any]]) -> list[str]:
     """Ключи архива с отпечатками; ключ, стоящий у двух учёток, — проблема."""
     owners: dict[str, dict[str, str]] = {}
     for memo in memos:
-        for row in memo["signatures"]:
+        for row in [*memo["signatures"], *memo["acknowledgements"]]:
             if row["device"] is None:
                 continue
             device = row["device"]
@@ -488,7 +514,7 @@ def run(path: Path, *, show_text: bool) -> int:
     say(
         f"Итого: записок {len(report.memos)}; «{OK}»: {counts[OK]}; «{BY_PASSWORD}»: "
         f"{counts[BY_PASSWORD]}; «{DISOWNED}»: {counts[DISOWNED]}; «{BAD}»: {counts[BAD]}; "
-        f"других расхождений: {len(report.problems)}."
+        f"«{NOT_MARKED}»: {counts[NOT_MARKED]}; других расхождений: {len(report.problems)}."
     )
     return 1 if counts[BAD] or report.problems else 0
 
