@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
+from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.codec import (
     ACTION_ACKNOWLEDGE,
     ACTION_REJECT,
@@ -75,6 +76,8 @@ class OpenedCard:
     acks: list[MemoAcknowledgement]
     ack_proofs: list[ConfirmationProof | None]
     opened: Mapping[uuid.UUID, datetime]
+    # Вложения с суммой прочитанных байтов — часть подписанного (§5.2).
+    attachments: tuple[MemoAttachmentRead, ...] = ()
 
 
 def summary_fields(
@@ -156,14 +159,19 @@ def open_card(
     *,
     based_on_number: str | None,
     questions: Iterable[MemoQuestion] = (),
+    attachments: Sequence[MemoAttachmentRead] = (),
     acks: Iterable[MemoAcknowledgement] = (),
     opened: Mapping[uuid.UUID, datetime] | None = None,
 ) -> OpenedCard:
     """`acks` — лист ознакомления по id сотрудника; `opened` — первое открытие записки
-    каждым (журнал просмотров) — «открыл, не отметил» (§13.5); в архиве его нет."""
+    каждым (журнал просмотров) — «открыл, не отметил» (§13.5); в архиве его нет. Вложения
+    читает вызывающий (`attachments.read_attachments`) — сумма от байтов хранилища, а сборка
+    карточки остаётся без ввода-вывода."""
     questions = list(questions)
     ack_list = list(acks)
-    memo_hash = content_hash(memo, route_of(rows), [row.user_id for row in ack_list])
+    memo_hash = content_hash(
+        memo, route_of(rows), [row.user_id for row in ack_list], attachments=attachments
+    )
     stored_hash = stored_content_hash(memo)
     intact = stored_hash is None or stored_hash == memo_hash
     if not intact:
@@ -177,6 +185,7 @@ def open_card(
         ack_proofs=[ack_proof(row) for row in ack_list],
         opened=opened or {},
         memo_hash=memo_hash,
+        attachments=tuple(attachments),
         fields={
             **summary_fields(memo, rows, questions),
             "template_key": memo.template_key,
@@ -188,6 +197,7 @@ def open_card(
             "decided_at": memo.decided_at,
             "withdrawn_at": memo.withdrawn_at,
             "questions": read_questions(questions),
+            "attachments": list(attachments),
             "content_intact": intact,
             "ack_service_keys": list(memo.ack_service_keys),
             "ack_user_ids": list(memo.ack_user_ids),

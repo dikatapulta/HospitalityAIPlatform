@@ -2,7 +2,9 @@
 
 Черновик и отозванный неотправленный — по своему `updated_at` и границе текстов
 (`MESSAGES_RETENTION_DAYS`, 90 дней). Отправленная запись — `memo_retention_days`
-отеля от `sent_at`; каскадом уходят лист подписей и просмотры. Требование — тем же
+отеля от `sent_at`; каскадом уходят лист подписей и просмотры. Файлы вложений (§5.2)
+удаляются раньше строки записи: не удалился хотя бы один — запись доживёт до следующего
+прохода целиком, файл без строки не останется. Требование — тем же
 сроком от создания, но не раньше последней объяснительной по нему: иначе поданная
 потеряла бы «по требованию» и срок. Фото требования удаляется до строки (канон
 `files.delete_expired_files`: сначала файл, потом строка) — не удалилось, строка
@@ -21,7 +23,9 @@ from typing import Any, cast
 
 from sqlalchemy import ColumnElement, delete, exists, select
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.modules.memos.attachments import attachment_rows, delete_file_quietly
 from hospitality.modules.memos.demands import delete_photo_quietly
 from hospitality.modules.memos.models import (
     Memo,
@@ -50,26 +54,21 @@ async def delete_expired_memos(*, drafts_before: datetime) -> int:
     except AppError as exc:
         logger.warning("memo_retention_config_unavailable", error_code=exc.code)
         retention_days = None
+    expired = Memo.sent_at.is_(None) & (Memo.updated_at < drafts_before)
+    sent_before = None
+    if retention_days is not None:
+        sent_before = utc_now() - timedelta(days=retention_days)
+        expired = expired | (Memo.sent_at < sent_before)
     expired_demands: list[tuple[uuid.UUID, uuid.UUID]] = []
     async with session_scope() as session:
+        doomed = await _without_attachment_files(session, expired)
         deleted = (
             cast(
-                "CursorResult[Any]",
-                await session.execute(
-                    delete(Memo).where(Memo.sent_at.is_(None), Memo.updated_at < drafts_before)
-                ),
+                "CursorResult[Any]", await session.execute(delete(Memo).where(Memo.id.in_(doomed)))
             ).rowcount
             or 0
         )
-        if retention_days is not None:
-            sent_before = utc_now() - timedelta(days=retention_days)
-            deleted += (
-                cast(
-                    "CursorResult[Any]",
-                    await session.execute(delete(Memo).where(Memo.sent_at < sent_before)),
-                ).rowcount
-                or 0
-            )
+        if sent_before is not None:
             await session.execute(
                 delete(MemoArchiveExport).where(MemoArchiveExport.exported_at < sent_before)
             )
@@ -93,3 +92,20 @@ async def delete_expired_memos(*, drafts_before: datetime) -> int:
                 delete(MemoDemand).where(MemoDemand.id == demand_id, _unreferenced_demand())
             )
     return deleted
+
+
+async def _without_attachment_files(
+    session: AsyncSession, expired: ColumnElement[bool]
+) -> list[uuid.UUID]:
+    """Истёкшие записи под блокировкой, их файлы вложений — до строк; вернуть записи, чьи
+    файлы удалены все. Не удалился хоть один — запись ждёт следующего прохода целиком.
+
+    Блокировка держит прикрепление (`attachments.attach_file` ждёт строку записи): файл,
+    прикреплённый к истёкшему черновику во время прохода, не останется без записи."""
+    memo_ids = list(await session.scalars(select(Memo.id).where(expired).with_for_update()))
+    kept: set[uuid.UUID] = set()
+    for rows in (await attachment_rows(session, memo_ids)).values():
+        for row in rows:
+            if not await delete_file_quietly(row.file_id):
+                kept.add(row.memo_id)
+    return [memo_id for memo_id in memo_ids if memo_id not in kept]

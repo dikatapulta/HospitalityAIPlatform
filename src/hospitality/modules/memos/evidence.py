@@ -42,7 +42,9 @@ def memo_evidence(
     return MemoEvidence(
         tenant_id=card.memo.tenant_id,
         memo_id=card.memo.id,
-        content=tuple(content_parts(card.memo, route_of(card.rows), acks)),
+        content=tuple(
+            content_parts(card.memo, route_of(card.rows), acks, attachments=card.attachments)
+        ),
         signatures=tuple(
             _signature(card, row, stored, histories, records)
             for row, stored in zip(card.rows, card.proofs, strict=True)

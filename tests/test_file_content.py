@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import struct
 import sys
 import zipfile
@@ -17,7 +18,9 @@ from PIL import Image, ImageCms
 
 from hospitality.platform import file_sandbox
 from hospitality.platform.file_content import (
+    DOCUMENT_MAX_BYTES,
     DOCX_CONTENT_TYPE,
+    XLSX_CONTENT_TYPE,
     FileDecryptError,
     FileKind,
     FilePurpose,
@@ -25,6 +28,7 @@ from hospitality.platform.file_content import (
     RejectReason,
     decrypt_object,
     encrypt_object,
+    max_upload_bytes,
     prepare_upload,
 )
 from hospitality.platform.file_sandbox import SandboxFailedError, prepare_upload_isolated
@@ -72,6 +76,25 @@ def make_docx(*, extra_entries: dict[str, bytes] | None = None, macro_type: bool
     with zipfile.ZipFile(out, "w") as archive:
         archive.writestr("[Content_Types].xml", content_types)
         archive.writestr("word/document.xml", b"<w:document>BIN 123456789012</w:document>")
+        for name, data in (extra_entries or {}).items():
+            archive.writestr(name, data)
+    return out.getvalue()
+
+
+def make_xlsx(*, extra_entries: dict[str, bytes] | None = None, macro_type: bool = False) -> bytes:
+    main_type = (
+        "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+        if macro_type
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+    )
+    content_types = (
+        '<?xml version="1.0"?><Types><Override PartName="/xl/workbook.xml" '
+        f'ContentType="{main_type}"/></Types>'
+    ).encode()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("xl/workbook.xml", b"<workbook><sheets/></workbook>")
         for name, data in (extra_entries or {}).items():
             archive.writestr(name, data)
     return out.getvalue()
@@ -380,3 +403,48 @@ async def test_sandbox_child_that_cannot_start_is_a_sandbox_failure(
     monkeypatch.setattr(sys, "executable", "/nonexistent/python3")
     with pytest.raises(SandboxFailedError):
         await prepare_upload_isolated(FilePurpose.MENU_PHOTO, make_png())
+
+
+def test_memo_attachment_takes_excel_and_rejects_its_macros() -> None:
+    """Вложение записки (spec 0047 §4, spec 0077 §5.2): XLSX — как есть; `.xlsm` и
+    `vbaProject.bin` — макросы; гостю Excel не положен."""
+    xlsx = make_xlsx()
+    prepared = prepare_upload(FilePurpose.MEMO_ATTACHMENT, xlsx)
+    assert (prepared.kind, prepared.data, prepared.content_type, prepared.extension) == (
+        FileKind.XLSX,
+        xlsx,
+        XLSX_CONTENT_TYPE,
+        "xlsx",
+    )
+    for kind in (FileKind.PDF, FileKind.DOCX):
+        payload = b"%PDF-1.4\n" if kind is FileKind.PDF else make_docx()
+        assert prepare_upload(FilePurpose.MEMO_ATTACHMENT, payload).kind is kind
+    for macro in (make_xlsx(macro_type=True), make_xlsx(extra_entries={"xl/vbaProject.bin": b"x"})):
+        with pytest.raises(FileRejectedError) as caught:
+            prepare_upload(FilePurpose.MEMO_ATTACHMENT, macro)
+        assert caught.value.reason is RejectReason.MACROS
+    with pytest.raises(FileRejectedError) as caught:
+        prepare_upload(FilePurpose.GUEST_DOCUMENT, xlsx)
+    assert caught.value.reason is RejectReason.UNSUPPORTED_TYPE
+
+
+def test_memo_attachment_takes_any_file_up_to_ten_megabytes() -> None:
+    """Снимок счёта с телефона бывает больше 5 МБ: у вложения записки одно число — 10 МБ."""
+    side = 1450
+    noisy = Image.frombytes("RGB", (side, side), os.urandom(side * side * 3))
+    out = io.BytesIO()
+    noisy.save(out, format="PNG", compress_level=0)
+    big_photo = out.getvalue()
+    assert 5 * 1024 * 1024 < len(big_photo) < DOCUMENT_MAX_BYTES
+
+    prepared = prepare_upload(FilePurpose.MEMO_ATTACHMENT, big_photo)
+
+    assert prepared.kind is FileKind.IMAGE
+    assert max(_webp_of(prepared.data).size) <= 1600
+    assert max_upload_bytes(FilePurpose.MEMO_ATTACHMENT) == DOCUMENT_MAX_BYTES
+    with pytest.raises(FileRejectedError) as caught:
+        prepare_upload(FilePurpose.MEMO_DEMAND, big_photo)
+    assert caught.value.reason is RejectReason.TOO_LARGE
+    with pytest.raises(FileRejectedError) as caught:
+        prepare_upload(FilePurpose.MEMO_ATTACHMENT, b"%PDF-1.4" + bytes(DOCUMENT_MAX_BYTES))
+    assert caught.value.reason is RejectReason.TOO_LARGE

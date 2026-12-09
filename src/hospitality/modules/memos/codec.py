@@ -9,14 +9,16 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Final
 
+from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
     MemoArchiveExport,
+    MemoAttachment,
     MemoDemand,
     MemoQuestion,
     MemoSignature,
@@ -72,13 +74,22 @@ def stored_content_hash(memo: Memo) -> str | None:
     return None if blob is None else open_memo(memo, "content_hash_ciphertext", blob)
 
 
-def content_parts(memo: Memo, route: Iterable[Stop], acks: Iterable[uuid.UUID] = ()) -> list[str]:
+def content_parts(
+    memo: Memo,
+    route: Iterable[Stop],
+    acks: Iterable[uuid.UUID] = (),
+    *,
+    attachments: Sequence[MemoAttachmentRead] = (),
+) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
     (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id, список «На
     ознакомление» — «ack:id» по id (§13.2). Номера нет — он выдаётся самой отправкой.
-    Требование объяснения — последней частью и только у объяснительной по требованию (у
-    неё маршрута и ознакомления нет — части не путаются). У записки без ознакомления
-    частей `ack:` нет — её прежние доказательства сходятся как были.
+    Требование объяснения — только у объяснительной по требованию (у неё маршрута,
+    ознакомления и вложений нет — части не путаются). Вложения (§5.2) — только у записки,
+    последними, по части на файл в порядке «Приложений»: `attachment:<SHA-256>:<имя>`,
+    сумма — от байтов, прочитанных из хранилища (`attachments.read_attachments`). У записки
+    без ознакомления и вложений частей `ack:` и `attachment:` нет — её прежние
+    доказательства сходятся как были.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
@@ -93,12 +104,32 @@ def content_parts(memo: Memo, route: Iterable[Stop], acks: Iterable[uuid.UUID] =
         *(f"{stop.stage}:{stop.user_id}" for stop in sorted(route)),
         *(f"ack:{user_id}" for user_id in sorted(acks)),
         *demand,
+        *(
+            f"attachment:{item.sha256}:{item.name}"
+            for item in sorted(attachments, key=lambda item: item.position)
+        ),
     ]
 
 
-def content_hash(memo: Memo, route: Iterable[Stop], acks: Iterable[uuid.UUID] = ()) -> str:
+def content_hash(
+    memo: Memo,
+    route: Iterable[Stop],
+    acks: Iterable[uuid.UUID] = (),
+    *,
+    attachments: Sequence[MemoAttachmentRead] = (),
+) -> str:
     """SHA-256 неизменного после отправки — `content_parts`."""
-    return content_sha256(*content_parts(memo, route, acks))
+    return content_sha256(*content_parts(memo, route, acks, attachments=attachments))
+
+
+def seal_attachment_name(row: MemoAttachment, name: str) -> bytes:
+    return _seal(row.tenant_id, MemoAttachment.__tablename__, row.id, "name_ciphertext", name)
+
+
+def attachment_name(row: MemoAttachment) -> str:
+    return _open(
+        row.tenant_id, MemoAttachment.__tablename__, row.id, "name_ciphertext", row.name_ciphertext
+    )
 
 
 def subject(memo: Memo, action: str, memo_hash: str, *extra: str) -> ConfirmationSubject:

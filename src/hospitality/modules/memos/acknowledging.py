@@ -1,12 +1,12 @@
 """«Ознакомлен(а)» и «Напомнить» (spec 0077 §13.4–13.5, #1371).
 
 Отметка — тем же окном подтверждения, что подпись (`staff_confirm`): своё действие
-`memo_acknowledge`, предмет — отель, запись и хэш содержимого с маршрутом и списком
-ознакомляемых. Два шага, как у подписи (`signing.py`): `begin_acknowledgement` открывает
-вызов, `acknowledge` принимает ответ ключа или пароль и под блокировкой записи сверяет,
-что подтверждённое не изменилось. Образец подписи не нужен: линейный сотрудник отмечает
-и без «Моей подписи». Флаг отеля отметку не держит — выданные записки отмечаются и при
-выключенном (§13.7).
+`memo_acknowledge`, предмет — отель, запись и хэш содержимого с маршрутом, списком
+ознакомляемых и вложениями (байты читаются заново, как у подписи). Два шага, как у подписи
+(`signing.py`): `begin_acknowledgement` открывает вызов, `acknowledge` принимает ответ ключа
+или пароль и под блокировкой записи сверяет, что подтверждённое не изменилось. Образец
+подписи не нужен: линейный сотрудник отмечает и без «Моей подписи». Флаг отеля отметку
+не держит — выданные записки отмечаются и при выключенном (§13.7).
 
 «Напомнить» — только автор, не чаще раза в час на записку: время последнего —
 `memos.ack_reminded_at`, проверка под блокировкой записи. Пуши шлёт кабинет.
@@ -28,6 +28,7 @@ from hospitality.modules.memos.access import (
     require_author,
     wrong_state,
 )
+from hospitality.modules.memos.attachments import memo_attachments
 from hospitality.modules.memos.codec import (
     ACTION_ACKNOWLEDGE,
     content_hash,
@@ -66,7 +67,8 @@ async def _own_open_row(
         raise not_found()
     if own.acknowledged_at is not None:
         raise wrong_state()
-    memo_hash = content_hash(memo, route_of(rows), ack_ids(acks))
+    attachments = await memo_attachments(session, memo)
+    memo_hash = content_hash(memo, route_of(rows), ack_ids(acks), attachments=attachments)
     return subject(memo, ACTION_ACKNOWLEDGE, memo_hash), own
 
 
