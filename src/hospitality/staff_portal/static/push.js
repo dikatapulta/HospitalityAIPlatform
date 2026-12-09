@@ -13,7 +13,11 @@
  * - iPhone в Safari — подсказка добавить кабинет на экран «Домой»: веб-пуш на
  *   iOS работает только там;
  * - телефон подписан — показывает колокольчик в шапке (#635): он открывает
- *   плашку «Готово» с проверкой; без подписки колокольчика нет;
+ *   плашку «включены» с проверкой; без подписки колокольчика нет;
+ * - пункт «Уведомления» в меню профиля и в «Ещё» (#1362) показывает состояние
+ *   этого телефона и там, где страница молчит: подписан — «включены» с
+ *   «Проверить», подсказка iPhone скрыта — снова она, компьютер — что
+ *   уведомления включаются с телефона;
  * - «Выйти» сначала отписывает телефон (не дольше 2 с), потом выходит.
  *
  * Разметки JS не рисует: все состояния — в layout.html, здесь только `hidden`
@@ -40,6 +44,10 @@
   root.querySelectorAll("[data-push-test-result]").forEach(function (element) {
     testResults[element.dataset.pushTestResult] = element;
   });
+  var bell = document.querySelector("[data-push-bell]");
+  var currentEndpoint = null;
+  /* Что показывает пункт «Уведомления» (#1362); сверка ниже его уточняет. */
+  var menuState = ["desktop"];
 
   function show() {
     var visible = Array.prototype.slice.call(arguments);
@@ -129,11 +137,44 @@
     return error && error.message === "unsupported" ? ["unsupported"] : ["offer", "failed"];
   }
 
+  /* ---------- Пункт «Уведомления» в меню (#1362) ---------- */
+
+  /* Меню и лист закрывает shell.js (data-menu-close) и отдаёт фокус «Ещё» —
+   * поэтому прокрутка и фокус на кнопку блока — следующим шагом. */
+  function openFromMenu() {
+    showTestResult(null);
+    show.apply(null, menuState);
+    showBell();
+    var shown = states[menuState[0]];
+    setTimeout(function () {
+      shown.scrollIntoView({ block: "center", behavior: "smooth" });
+      var control = shown.querySelector("button");
+      if (control) control.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  document.querySelectorAll("[data-push-open]").forEach(function (item) {
+    item.addEventListener("click", openFromMenu);
+  });
+  states.desktop.querySelector("[data-push-close]").addEventListener("click", function () {
+    show();
+  });
+
+  /* Колокольчик в шапке телефона (#635): есть, только когда телефон подписан;
+   * нажатие открывает и прячет плашку «включены» с кнопкой «Проверить». */
+  function showBell() {
+    if (!bell || currentEndpoint === null) return;
+    bell.hidden = false;
+    bell.setAttribute("aria-expanded", String(!states.ready.hidden));
+  }
+
   /* ---------- Состояние при открытии страницы ---------- */
 
   if (!isMobile()) return;
+  menuState = ["offer"];
 
   if (isIos && !standalone) {
+    menuState = ["ios-hint"];
     var dismissed = false;
     try {
       dismissed = window.localStorage.getItem(IOS_HINT_KEY) === "1";
@@ -152,34 +193,33 @@
     return;
   }
   if (!supported) {
-    show(isIos ? "old-ios" : "unsupported");
+    menuState = [isIos ? "old-ios" : "unsupported"];
+    show.apply(null, menuState);
     return;
   }
 
+  /* Телефон подписан: странице — тишина и колокольчик, меню — «включены». */
+  function subscribed(subscription) {
+    currentEndpoint = subscription.endpoint;
+    menuState = ["ready"];
+  }
+
+  function failed(error) {
+    menuState = failureState(error);
+    show.apply(null, menuState);
+  }
+
   if (Notification.permission === "denied") {
+    menuState = ["denied"];
     show("denied");
   } else if (Notification.permission === "granted") {
     ensureSubscription().then(function (subscription) {
-      currentEndpoint = subscription.endpoint;
+      subscribed(subscription);
       show();
       showBell();
-    }, function (error) {
-      show.apply(null, failureState(error));
-    });
+    }, failed);
   } else {
     show("offer");
-  }
-
-  var currentEndpoint = null;
-
-  /* Колокольчик в шапке телефона (#635): есть, только когда телефон подписан;
-   * нажатие открывает и прячет плашку «Готово» с кнопкой «Проверить». */
-  var bell = document.querySelector("[data-push-bell]");
-
-  function showBell() {
-    if (!bell) return;
-    bell.hidden = false;
-    bell.setAttribute("aria-expanded", String(!states.ready.hidden));
   }
 
   if (bell) {
@@ -195,19 +235,18 @@
     /* Разрешение — первым делом в обработчике нажатия: iOS спрашивает только так. */
     Notification.requestPermission().then(function (permission) {
       if (permission === "denied") {
+        menuState = ["denied"];
         show("denied");
         return null;
       }
       if (permission !== "granted") return null;
       return ensureSubscription().then(function (subscription) {
-        currentEndpoint = subscription.endpoint;
+        subscribed(subscription);
         showTestResult(null);
         show("ready");
         showBell();
       });
-    }).catch(function (error) {
-      show.apply(null, failureState(error));
-    });
+    }).catch(failed);
   });
 
   states.ready.querySelector("[data-push-test]").addEventListener("click", function () {

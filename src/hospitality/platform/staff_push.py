@@ -8,7 +8,8 @@
 - запись и удаление подписки, проверочное уведомление;
 - `deliver` — одна отправка и её последствия: `gone` и `rejected` удаляют
   подписку, `delivered` ставит `last_delivered_at`;
-- удаление подписок стёртой учётки (`delete_member_subscriptions`).
+- удаление подписок стёртой учётки (`delete_member_subscriptions`);
+- кто в отеле с подпиской (`subscribed_members`) — отметка в «Сотрудниках» (#1362).
 
 Кому и что шлёт рассылка воркера — `staff_push_journal.py` и
 `staff_portal/push_sweep.py` (spec 0050 §6).
@@ -244,6 +245,17 @@ async def delete_member_subscriptions(session: AsyncSession, user_id: uuid.UUID)
         .returning(StaffPushSubscription.id)
     )
     return len(list(deleted))
+
+
+async def subscribed_members() -> frozenset[uuid.UUID]:
+    """Сотрудники с подпиской хотя бы одного телефона в этом отеле (#1362).
+
+    Отель — контекст тенанта: подписки того же сотрудника в другом отеле
+    отсекает RLS, как во всей таблице.
+    """
+    async with session_scope() as session:
+        rows = await session.scalars(select(StaffPushSubscription.user_id).distinct())
+        return frozenset(rows)
 
 
 async def deliver(
