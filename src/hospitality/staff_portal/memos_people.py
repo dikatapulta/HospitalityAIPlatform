@@ -193,12 +193,19 @@ def demand_targets(staff: StaffContext, people: dict[uuid.UUID, Person]) -> list
     ]
 
 
+def search_key(*parts: str) -> str:
+    """Строка поиска сотрудника в браузере (#1368): строчными, «ё» как «е» — так же
+    static/memo_people_search.js приводит запрос."""
+    return " ".join(part for part in parts if part).lower().replace("ё", "е")
+
+
 def recipient_groups(
     staff: StaffContext, people: dict[uuid.UUID, Person], chosen: set[uuid.UUID]
 ) -> list[dict[str, object]]:
-    """Выпадающий список «Получатели» (§3.1): сотрудники с этапом по группам «Этап N».
-    Обязательные выше этапа автора отмечены и не снимаются — то же правило, что у
-    `route.plan_route`; `chosen` — уже выбранные."""
+    """Выпадающий список «Получатели» (§3.1): сотрудники с этапом по группам «Этап N»,
+    должность — основной строкой, имя под ней (`main`, `sub`; #1368). Обязательные выше
+    этапа автора отмечены и не снимаются — то же правило, что у `route.plan_route`;
+    `chosen` — уже выбранные."""
     own = people.get(staff.user_id)
     own_stage = own.memo_stage if own is not None else None
     groups: dict[int, list[dict[str, object]]] = {}
@@ -206,10 +213,13 @@ def recipient_groups(
         if person.memo_stage is None:
             continue
         locked = person.memo_stage_required and (own_stage is None or person.memo_stage > own_stage)
+        # Без должности основной строкой — имя, под ним уровень и службы.
         groups.setdefault(person.memo_stage, []).append(
             {
                 **option(user_id, person),
-                "position": position(people, user_id),
+                "main": person.job_title or person.name,
+                "sub": person.name if person.job_title else _level_and_services(person),
+                "search": search_key(position(people, user_id), person.name),
                 "required": locked,
                 "checked": locked or user_id in chosen,
             }

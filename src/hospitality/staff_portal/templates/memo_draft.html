@@ -3,7 +3,9 @@
    data-draft-id, data-max-recipients, data-template-confirm, data-msg-*), [data-template]
    (option data-body), [data-recipient] (у обязательного — disabled и checked),
    [data-recipients-summary] (data-pick, data-picked с {count}), [data-draft-save],
-   [data-draft-send], [data-draft-status]. Получатели — выпадающий список по этапам (#1278).
+   [data-draft-send], [data-draft-status]. Получатели — выпадающий список по этапам (#1278)
+   с поиском по должности или имени и плашками выбранных (#1368): контракт [data-people-*]
+   и [data-person*] — шапка static/memo_people_search.js.
    «Отправить…» сохраняет черновик и открывает окно подтверждения (_memo_confirm.html).
    «Оформить» (PR 6) — при format_on (модель `memos` задана, у автора отметка согласия на
    Anthropic): контракт static/memo_format.js — [data-memo-format] (data-api, data-label-busy,
@@ -56,24 +58,39 @@
 
   <span class="label">{{ recipient_texts.label }}</span>
   {% if recipient_groups %}
-  <details class="memo-recipients">
-    <summary data-recipients-summary data-pick="{{ recipient_texts.pick }}" data-picked="{{ recipient_texts.picked }}">{{ recipient_texts.pick }}</summary>
-    {% for group in recipient_groups %}
-    <fieldset class="memo-signers">
-      <legend>{{ group.title }}</legend>
-      {% for person in group.people %}
-      <label class="memo-signer">
-        <input type="checkbox" value="{{ person.id }}" data-recipient{% if person.checked %} checked{% endif %}{% if person.required %} disabled{% endif %}>
-        <span>{{ person.name }}{% if person.required %} <span class="hint">· {{ recipient_texts.required }}</span>{% endif %}
-          {%- if person.position %}<small class="memo-signer-position">{{ person.position }}</small>{% endif %}</span>
-      </label>
+  <div class="memo-people" data-people-search>
+    <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ recipient_texts.remove }}"
+         data-required="{{ recipient_texts.required_chip }}"></div>
+    <details class="memo-recipients">
+      <summary data-recipients-summary data-pick="{{ recipient_texts.pick }}" data-picked="{{ recipient_texts.picked }}">{{ recipient_texts.pick }}</summary>
+      <input type="search" class="memo-people-search" data-people-search-input
+             placeholder="{{ recipient_texts.search }}" aria-label="{{ recipient_texts.search }}" autocomplete="off">
+      <p class="hint" data-people-search-note data-all="{{ recipient_texts.all }}"
+         data-found="{{ recipient_texts.found }}" role="status">{{ recipient_texts.all }}</p>
+      {% for group in recipient_groups %}
+      <fieldset class="memo-signers" data-people-group>
+        <legend>{{ group.title }}</legend>
+        {% for person in group.people %}
+        <label class="memo-signer" data-person data-search="{{ person.search }}"{% if person.required %} data-person-required{% endif %}>
+          <input type="checkbox" value="{{ person.id }}" data-recipient{% if person.checked %} checked{% endif %}{% if person.required %} disabled{% endif %}>
+          <span class="memo-signer-text">
+            <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span>
+              {%- if person.required %} <span class="hint">· {{ recipient_texts.required }}</span>{% endif %}</span>
+            {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+          </span>
+        </label>
+        {% endfor %}
+      </fieldset>
       {% endfor %}
-    </fieldset>
-    {% endfor %}
-  </details>
+      <div class="memo-people-empty" data-people-search-empty hidden>
+        <strong>{{ recipient_texts.none }}</strong>
+        <p class="hint">{{ recipient_texts.none_hint }}</p>
+      </div>
+    </details>
+  </div>
   <p class="hint">{{ draft_hint }}</p>
   {% else %}
-  <p class="hint hint-alert">{{ recipient_texts.no_stages }}</p>
+  <p class="hint hint-alert">{{ no_stages }}</p>
   {% endif %}
 
   <div class="request-actions">
@@ -84,6 +101,7 @@
   <p class="hint hint-alert" data-draft-status role="status" hidden></p>
 </form>
 {% include "_memo_confirm.html" %}
+<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% if format_on %}<script src="/staff/static/memo_format.js?v={{ memo_format_js_version }}" defer></script>{% endif %}
 {% endblock %}

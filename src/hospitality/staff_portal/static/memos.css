@@ -80,8 +80,25 @@
   display: grid; gap: 6px;
 }
 .memo-signer { display: flex; gap: 8px; align-items: center; }
-/* Должность — строкой под именем получателя (#1328). */
-.memo-signer-position { display: block; font-size: var(--fs-sm); color: var(--muted); }
+/* Длинная должность в две строки не сжимает галочку — столбик галочек ровный. */
+.memo-signer input { flex: none; }
+/* Должность — основной строкой, имя — мелко под ней (#1368; было наоборот, #1328). */
+.memo-signer-main { font-weight: 600; }
+.memo-signer-sub { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.memo-signer mark { background: var(--accent-soft); color: var(--accent-text); border-radius: 3px; }
+/* Поиск получателя и плашки выбранных (#1368): плашка переносит длинную должность,
+ * «×» — во всю высоту плашки, палец попадает. */
+.memo-people-search { width: 100%; margin-bottom: 4px; }
+.memo-people-empty { padding: 12px; text-align: center; }
+.memo-picked { margin: 4px 0 8px; }
+.memo-picked .chip {
+  white-space: normal; max-width: 100%; background: var(--accent-soft); border-color: transparent;
+  color: var(--accent-text); font-weight: 600;
+}
+.memo-chip-remove {
+  min-width: 40px; min-height: 44px; margin: 0 -14px 0 0; border: 0; background: none;
+  color: inherit; font: inherit; font-size: 20px; cursor: pointer;
+}
 
 /* Окно подтверждения — нативный <dialog>: `.app-dialog` задаёт display: flex и перебил бы
  * скрытие закрытого окна, а position: relative — центр модального. */
