@@ -42,7 +42,7 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
-from hospitality.modules.memos.route import route_of
+from hospitality.modules.memos.route import route_of, waiting_since
 from hospitality.modules.memos.schemas import QuestionRead, SignatureRead, SignatureSampleRead
 from hospitality.platform.staff_confirm import (
     ConfirmationMethod,
@@ -68,8 +68,12 @@ class OpenedCard:
     fields: dict[str, object]
 
 
-def summary_fields(memo: Memo, rows: Iterable[MemoSignature]) -> dict[str, object]:
-    """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1)."""
+def summary_fields(
+    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion] = ()
+) -> dict[str, object]:
+    """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1);
+    с какого времени ждёт — по листу и открытому вопросу (§14.1)."""
+    rows = list(rows)
     route = route_of(rows)
     last = route[-1].stage if route else None
     return {
@@ -86,6 +90,7 @@ def summary_fields(memo: Memo, rows: Iterable[MemoSignature]) -> dict[str, objec
         "current_stage": memo.current_stage,
         "recipient_ids": [stop.user_id for stop in route],
         "final_recipient_ids": [stop.user_id for stop in route if stop.stage == last],
+        "waiting_since": waiting_since(memo, rows, questions),
     }
 
 
@@ -143,6 +148,7 @@ def open_card(
     based_on_number: str | None,
     questions: Iterable[MemoQuestion] = (),
 ) -> OpenedCard:
+    questions = list(questions)
     memo_hash = content_hash(memo, route_of(rows))
     stored_hash = stored_content_hash(memo)
     intact = stored_hash is None or stored_hash == memo_hash
@@ -155,7 +161,7 @@ def open_card(
         proofs=[proof(row) for row in rows],
         memo_hash=memo_hash,
         fields={
-            **summary_fields(memo, rows),
+            **summary_fields(memo, rows, questions),
             "template_key": memo.template_key,
             "body": memo_body(memo),
             "based_on_id": memo.based_on_id,

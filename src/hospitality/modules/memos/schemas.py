@@ -250,6 +250,9 @@ class MemoSummary(BaseModel):
     # Получатели — для поиска реестра по имени участника (§5) и «Кому» (последний этап).
     recipient_ids: list[uuid.UUID]
     final_recipient_ids: list[uuid.UUID]
+    # С какого времени запись стоит на нынешнем шаге (§14.1): на этапе — с прихода на него,
+    # на вопросе — с вопроса; закрытая и черновик — None. По нему идёт «Ждут меня».
+    waiting_since: datetime | None = None
 
 
 class ArchiveExportRead(_ProofRead):

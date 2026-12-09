@@ -16,10 +16,18 @@ from __future__ import annotations
 import uuid
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from hospitality.modules.memos.access import active_members, invalid_input
-from hospitality.modules.memos.models import MemoSignature, SignatureResponse, SignatureRole
+from hospitality.modules.memos.models import (
+    Memo,
+    MemoQuestion,
+    MemoSignature,
+    MemoStatus,
+    SignatureResponse,
+    SignatureRole,
+)
 from hospitality.modules.memos.schemas import MAX_RECIPIENTS
 
 if TYPE_CHECKING:
@@ -96,6 +104,31 @@ def stage_done(rows: Iterable[MemoSignature], stage: int) -> bool:
         for row in rows
         if row.role is SignatureRole.SIGNER and row.stage == stage
     )
+
+
+def waiting_since(
+    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion]
+) -> datetime | None:
+    """С какого времени запись стоит на нынешнем шаге (§14.1). На этапе — с последней подписи
+    предыдущих этапов (этап меняет она, §3.3), на первом — с отправки; на вопросе — с открытого
+    вопроса. Вопрос часы этапа не останавливает: после ответа возраст прежний."""
+    if memo.status is MemoStatus.QUESTION:
+        return max(
+            (question.asked_at for question in questions if question.answered_at is None),
+            default=None,
+        )
+    if memo.status is not MemoStatus.SIGNING or memo.current_stage is None:
+        return None
+    current = memo.current_stage
+    earlier = [
+        row.signed_at
+        for row in rows
+        if row.role is SignatureRole.SIGNER
+        and row.stage is not None
+        and row.stage < current
+        and row.signed_at is not None
+    ]
+    return max(earlier, default=memo.sent_at)
 
 
 def signer_rows(tenant_id: uuid.UUID, memo_id: uuid.UUID, route: list[Stop]) -> list[MemoSignature]:

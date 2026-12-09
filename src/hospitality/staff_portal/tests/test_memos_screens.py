@@ -255,6 +255,9 @@ async def test_memo_flow_over_http(
     waiting = await signer.get(MEMOS)
     assert waiting.status_code == 200 and TITLE in waiting.text
     assert 'aria-label="ждут вас: 1"' in waiting.text
+    # «Ждут меня» — старые сверху, с плашкой возраста (§14.2); в «Моих» плашки нет.
+    assert texts.WAITING_ORDER in waiting.text and texts.WAITING_LESS_HOUR in waiting.text
+    assert texts.WAITING_LESS_HOUR not in (await author.get(f"{MEMOS}/mine")).text
     card = await signer.get(f"{MEMOS}/{memo_id}")
     assert "Айгуль Автор просит подписать записку." in card.text
     assert texts.status_text(memos_api.MemoKind.MEMO, memos_api.MemoStatus.SIGNING, 1) in card.text
