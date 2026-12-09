@@ -289,6 +289,8 @@ class MemoCard(MemoSummary):
     content_intact: bool
     # Кто и когда скачал архив месяца с этой запиской (spec 0088 §5).
     archive_exports: list[ArchiveExportRead] = []
+    # Последнее «Напомнить» нынешнего шага (§14.4); раньше его начала или не было — None.
+    reminded_at: datetime | None = None
 
 
 class ArchivedMemo(MemoCard):

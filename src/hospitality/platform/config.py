@@ -63,6 +63,7 @@ from hospitality.platform.config_values import LocalizedText as LocalizedText
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_rooms import HotelRoom, ensure_valid_hotel_rooms
 from hospitality.platform.memo_config import (
+    DEFAULT_MEMO_DIGEST_LOCAL_TIME,
     DEFAULT_MEMO_RETENTION_DAYS,
     DEFAULT_MEMO_TEMPLATES,
     MAX_MEMO_RETENTION_DAYS,
@@ -527,6 +528,11 @@ class TenantConfig(BaseModel):
         default=DEFAULT_MEMO_RETENTION_DAYS, ge=MIN_MEMO_RETENTION_DAYS, le=MAX_MEMO_RETENTION_DAYS
     )
     holidays: tuple[date, ...] = ()
+    # Утреннее уведомление «Вас ждут N записок» (§14.3, #1381): "HH:MM" по поясу отеля, в рабочие
+    # дни (пн–пт минус `holidays`). Онбординг переносит (класс #177). Аддитивно → версия 1.
+    memo_digest_local_time: str = Field(
+        default=DEFAULT_MEMO_DIGEST_LOCAL_TIME, pattern=_DAILY_SUMMARY_TIME_PATTERN
+    )
     # Логотип печатных бумаг отеля (spec 0077 §5.1): строка `uploaded_files` назначения
     # `document_logo`, грузит менеджер; `None` — нет. Гостю не виден — знак чата живёт в
     # `guest_chat_look`. Онбординг переносит (класс #177). Аддитивно → версия 1.

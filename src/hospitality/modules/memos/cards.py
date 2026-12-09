@@ -42,7 +42,7 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
-from hospitality.modules.memos.route import route_of, waiting_since
+from hospitality.modules.memos.route import route_of, step_reminded_at, waiting_since
 from hospitality.modules.memos.schemas import QuestionRead, SignatureRead, SignatureSampleRead
 from hospitality.platform.staff_confirm import (
     ConfirmationMethod,
@@ -172,6 +172,7 @@ def open_card(
             "withdrawn_at": memo.withdrawn_at,
             "questions": read_questions(questions),
             "content_intact": intact,
+            "reminded_at": step_reminded_at(memo, rows, questions),
         },
     )
 

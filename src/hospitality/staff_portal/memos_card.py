@@ -276,6 +276,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
     path = base_path(staff.tenant_slug)
     explanation = card.kind is Kind.EXPLANATION
     author = participant_name(people, card.signatures, card.author_id)
+    reminder = memos_waiting.reminder(staff, card, people, zone, utc_now())
     return {
         **confirm_context(staff),
         **await memos_explanations.card_extras(staff, card, zone),
@@ -305,11 +306,13 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "chat_title": texts.CHAT_TITLE,
         "chat_hint": texts.CHAT_HINT,
         "open_question": _open_question(card, people),
+        # Спросившему вместо «Ждём ответа автора» — строка с возрастом и «Напомнить» (§14.4).
         "waiting_answer": (
             texts.WAITING_ANSWER
-            if card.status is Status.QUESTION and card.author_id != staff.user_id
+            if card.status is Status.QUESTION and card.author_id != staff.user_id and not reminder
             else None
         ),
+        "reminder": reminder,
         "views": [
             {"name": person_name(people, view.user_id), "when": format_local(view.viewed_at, zone)}
             for view in views[:VIEWS_SHOWN]

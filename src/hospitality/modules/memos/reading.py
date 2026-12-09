@@ -134,29 +134,36 @@ async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
     каждой записи — для поиска по имени участника и «Кому» (§5) — и временем, с которого
     она ждёт (§14.1): по нему кабинет ставит «Ждут меня» старыми сверху."""
     async with session_scope() as session:
-        memos = list(
-            await session.scalars(
-                select(Memo).where(_box_filter(box, staff.user_id)).order_by(Memo.updated_at.desc())
-            )
+        return await box_summaries(session, staff.user_id, box)
+
+
+async def box_summaries(
+    session: AsyncSession, user_id: uuid.UUID, box: MemoBox
+) -> list[MemoSummary]:
+    """Строки вкладки сотрудника — одна выборка для реестра и утреннего уведомления (§14.3)."""
+    memos = list(
+        await session.scalars(
+            select(Memo).where(_box_filter(box, user_id)).order_by(Memo.updated_at.desc())
         )
-        sheets: dict[uuid.UUID, list[MemoSignature]] = {memo.id: [] for memo in memos}
-        if memos:
-            for row in await session.scalars(
-                select(MemoSignature).where(
-                    MemoSignature.memo_id.in_(sheets),
-                    MemoSignature.role == SignatureRole.SIGNER,
-                )
-            ):
-                sheets[row.memo_id].append(row)
-        questions = await load_questions(
-            session, [memo.id for memo in memos if memo.status is MemoStatus.QUESTION]
-        )
-        return [
-            MemoSummary.model_validate(
-                summary_fields(memo, sheets[memo.id], questions.get(memo.id, ()))
+    )
+    sheets: dict[uuid.UUID, list[MemoSignature]] = {memo.id: [] for memo in memos}
+    if memos:
+        for row in await session.scalars(
+            select(MemoSignature).where(
+                MemoSignature.memo_id.in_(sheets),
+                MemoSignature.role == SignatureRole.SIGNER,
             )
-            for memo in memos
-        ]
+        ):
+            sheets[row.memo_id].append(row)
+    questions = await load_questions(
+        session, [memo.id for memo in memos if memo.status is MemoStatus.QUESTION]
+    )
+    return [
+        MemoSummary.model_validate(
+            summary_fields(memo, sheets[memo.id], questions.get(memo.id, ()))
+        )
+        for memo in memos
+    ]
 
 
 async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoParticipants:

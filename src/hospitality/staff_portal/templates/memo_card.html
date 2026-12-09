@@ -6,7 +6,8 @@
    отправленной (PR 4б-3). Контракт селекторов static/memos.js: [data-memo-card] (data-memo-id,
    data-api, data-msg-*), [data-memo-intent] (data-kind: send), [data-memo-act-form] (кнопки
    name=act: sign|question|return|reject), [data-memo-answer-form], [data-memo-post]
-   (data-path, data-confirm), [data-memo-status]. Подпись, «на переделку» и отказ — через окно
+   (data-path, data-confirm), [data-memo-remind] (data-done) с [data-memo-remind-note] — «Напомнить»
+   (§14.4, строка «у кого стоит» — memos_waiting.reminder), [data-memo-status]. Подпись, «на переделку» и отказ — через окно
    подтверждения (_memo_confirm.html); вопрос и ответ — POST без него. #}
 {% extends "layout.html" %}
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
@@ -60,6 +61,16 @@
   </section>
   {% elif waiting_answer %}
   <section class="card memo-block"><p class="hint">{{ waiting_answer }}</p></section>
+  {% endif %}
+
+  {% if reminder %}
+  <section class="card memo-block">
+    <p class="hint">{{ reminder.text }}</p>
+    {% if reminder.button %}
+    <button type="button" class="btn btn-secondary" data-memo-remind data-done="{{ reminder.done }}"{% if reminder.disabled %} disabled{% endif %}>{{ reminder.label }}</button>
+    <p class="hint" data-memo-remind-note{% if not reminder.already %} hidden{% endif %}>{{ reminder.already or "" }}</p>
+    {% endif %}
+  </section>
   {% endif %}
 
   {% if actions.edit or actions.send or actions.withdraw or actions.based_on or actions.supplement %}

@@ -1,8 +1,8 @@
 """ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8) и журнал
 выгрузок архива (spec 0088 §5).
 
-Все восемь таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
-(`platform/models.py`), RLS-блок — в миграциях 0071, 0088 и 0089 (копия канона 0002).
+Все девять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
+(`platform/models.py`), RLS-блок — в миграциях 0071, 0088, 0089 и 0095 (копия канона 0002).
 
 Тексты (заголовок, текст, комментарий получателя, вопрос и ответ), штрихи образца подписи,
 хэш содержимого и доказательства подтверждения — шифртекст канона
@@ -141,6 +141,8 @@ class Memo(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     withdrawn_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Последнее «Напомнить» (§14.4): раз в день отеля на шаг; до начала нынешнего шага — не в счёт.
+    reminded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class MemoSignatureSample(Base):
@@ -277,3 +279,17 @@ class MemoArchiveExport(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     proof_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
     exported_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
+class MemoDigestDay(Base):
+    """Утреннее уведомление «Вас ждут N записок» (§14.3): сутки отеля, за которые рассылка
+    прошла. Строка на отель, пишется после отправки — рестарт воркера в то же утро её
+    не повторяет."""
+
+    __tablename__ = "memo_digest_days"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True, default=current_tenant_id
+    )
+    day: Mapped[date] = mapped_column(Date())  # сутки по поясу отеля
+    sent_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

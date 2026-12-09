@@ -616,6 +616,8 @@ ignore_imports = [
     "hospitality.modules.*.tests.* -> hospitality.app",
     "hospitality.channels.*.tests.* -> hospitality.app",
     "hospitality.worker -> hospitality.staff_portal.push_sweep",
+    # Утреннее уведомление о записках (spec 0077 §14.3) — тот же пуш персоналу, своя задача.
+    "hospitality.worker -> hospitality.staff_portal.memos_digest",
     # Прогон по эффектам на staging (#1051) — третий composition root: поднимает
     # приложение целиком в своём процессе и подменяет провайдеров «Наставника»
     # Fake-адаптерами, как тесты кабинета; роутер кабинета он не подключает.
