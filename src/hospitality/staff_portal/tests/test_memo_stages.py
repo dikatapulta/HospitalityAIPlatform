@@ -73,9 +73,27 @@ async def test_manager_sets_stage_and_draft_shows_it(
     assert "этап 3, обязательный" in page and "этап 1" in page
     assert team.MEMO_STAGE_HINT in page and "data-memo-stage-form" in page
 
+    title = await manager.post(
+        f"{HOME}/api/team/members/{deputy_id}/job-title",
+        json={"job_title": "Начальник приёмной"},
+        headers=SAME_ORIGIN,
+    )
+    assert title.status_code == 200, title.text
+
     form = (await author.get(f"{MEMOS}/new")).text
-    assert "Этап 1" in form and "Этап 3" in form and texts.RECIPIENT_REQUIRED in form
+    recipient = texts.RECIPIENT_TEXTS
+    assert "Этап 1" in form and "Этап 3" in form and recipient["required"] in form
     assert form.count(" disabled>") == 1  # обязательный не снять
+    assert form.count("data-person-required") == 1  # и плашка у него без «Убрать»
+    # Поиск по должности или имени (#1368): поле, подсказка, у каждой строки — данные для
+    # поиска строчными, «ё» как «е»; должность — основной строкой, имя — под ней.
+    assert f'placeholder="{recipient["search"]}"' in form and recipient["all"] in form
+    assert recipient["none"] in form and "data-people-chips" in form
+    assert form.count('data-search="') == 2
+    assert 'data-search="начальник приемной дана заместитель"' in form
+    assert "<span data-person-main>Начальник приёмной</span>" in form
+    assert 'class="memo-signer-sub" data-person-sub>Дана Заместитель</small>' in form
+    assert "memo_people_search.js?v=" in form
     created = await author.post(
         f"{API}/drafts",
         json={"title": TITLE, "body": "Текст.", "recipient_ids": [str(deputy_id)]},

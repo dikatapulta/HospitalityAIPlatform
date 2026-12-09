@@ -78,6 +78,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("passkey.js", _JS, "passkey_js_version"),
     ("memo_signature.js", _JS, "memo_signature_js_version"),
     ("memo_confirm.js", _JS, "memo_confirm_js_version"),
+    # Поиск получателя по должности или имени и плашки выбранных (#1368) — до memos.js.
+    ("memo_people_search.js", _JS, "memo_people_search_js_version"),
     ("memos.js", _JS, "memos_js_version"),
     ("memo_format.js", _JS, "memo_format_js_version"),
     ("memo_templates.js", _JS, "memo_templates_js_version"),
