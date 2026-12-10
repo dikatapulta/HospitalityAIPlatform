@@ -103,13 +103,20 @@ async def test_required_stage_box_wraps_on_phone(
     client: AsyncClient, portal_hotel: PortalHotel
 ) -> None:
     """Подпись чипа не переносится: «Обязательный — сам добавляется в каждую записку»
-    шире экрана 360–390 px и раздвигала страницу. Флажок — `.check`, как «Запомнить меня»."""
+    шире экрана 360–390 px и раздвигала страницу. Флажок — `.check`, как «Запомнить меня»;
+    так же — «Руководство» у старшего (#1394), его подпись ещё длиннее."""
     await _memos_on(portal_hotel.tenant_id)
     await _staff(portal_hotel, "AIGU", "Айгуль Сапарова", None)
+    await create_staff_user(
+        "GULN", tenant_id=portal_hotel.tenant_id, role=StaffRole.SENIOR, display_name="Гульнара"
+    )
     await submit_login(client, portal_hotel.login)
 
     page = (await client.get(TEAM_PAGE)).text
 
     assert '<label class="check"><input type="checkbox" name="memo_stage_required">' in page
     assert '<label class="check"><input type="checkbox" name="required">' in page
-    assert not re.search(r'class="chip"><input type="checkbox" name="(memo_stage_)?required"', page)
+    assert '<label class="check"><input type="checkbox" name="leadership">' in page
+    assert not re.search(
+        r'class="chip"><input type="checkbox" name="((memo_stage_)?required|leadership)"', page
+    )
