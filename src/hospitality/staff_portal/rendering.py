@@ -96,6 +96,7 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("checkin.css", _CSS, "checkin_css_version"),
     # «Сотрудники»: общее приглашения по одному и списком (spec 0072 §4) — первым.
     ("team_common.js", _JS, "team_common_js_version"),
+    ("team_list.js", _JS, "team_list_js_version"),
     ("team.js", _JS, "team_js_version"),
     ("team_batch.js", _JS, "team_batch_js_version"),
     ("team.css", _CSS, "team_css_version"),
