@@ -100,17 +100,19 @@ def titled_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
 
 
 # Подписанная строка листа хранит имя и должность на момент подписи (§5.1, #1335): карточка,
-# печать и архив называют подписавшего снимком, не ответившего — нынешним именем.
+# печать и архив называют подписавшего снимком, не ответившего — нынешним именем. Строка листа
+# ознакомления (§13.5) — так же: отметившего — снимком на момент отметки.
+SheetRow = memos_api.SignatureRead | memos_api.AcknowledgementRead
 
 
-def row_name(people: dict[uuid.UUID, Person], row: memos_api.SignatureRead) -> str:
+def row_name(people: dict[uuid.UUID, Person], row: SheetRow) -> str:
     """Имя строки листа: снимок подписи, а без него — нынешнее имя."""
     if row.signer_name is not None:
         return row.signer_name
     return person_name(people, row.user_id)
 
 
-def row_position(people: dict[uuid.UUID, Person], row: memos_api.SignatureRead) -> str:
+def row_position(people: dict[uuid.UUID, Person], row: SheetRow) -> str:
     """Должность строки листа: на день подписи; не была указана — нынешние уровень и службы."""
     if row.signer_name is None:
         return position(people, row.user_id)
@@ -199,6 +201,19 @@ def search_key(*parts: str) -> str:
     return " ".join(part for part in parts if part).lower().replace("ё", "е")
 
 
+def picker_row(
+    people: dict[uuid.UUID, Person], user_id: uuid.UUID, person: Person
+) -> dict[str, str]:
+    """Строка выбора сотрудника (#1368): должность — основной строкой, имя под ней; без
+    должности — имя, под ним уровень и службы; `search` — для поиска в браузере."""
+    return {
+        **option(user_id, person),
+        "main": person.job_title or person.name,
+        "sub": person.name if person.job_title else _level_and_services(person),
+        "search": search_key(position(people, user_id), person.name),
+    }
+
+
 def recipient_groups(
     staff: StaffContext, people: dict[uuid.UUID, Person], chosen: set[uuid.UUID]
 ) -> list[dict[str, object]]:
@@ -213,13 +228,9 @@ def recipient_groups(
         if person.memo_stage is None:
             continue
         locked = person.memo_stage_required and (own_stage is None or person.memo_stage > own_stage)
-        # Без должности основной строкой — имя, под ним уровень и службы.
         groups.setdefault(person.memo_stage, []).append(
             {
-                **option(user_id, person),
-                "main": person.job_title or person.name,
-                "sub": person.name if person.job_title else _level_and_services(person),
-                "search": search_key(position(people, user_id), person.name),
+                **picker_row(people, user_id, person),
                 "required": locked,
                 "checked": locked or user_id in chosen,
             }

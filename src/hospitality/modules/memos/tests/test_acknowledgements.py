@@ -11,6 +11,7 @@ from collections.abc import Awaitable
 from datetime import datetime, timedelta
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import delete, func, select, update
 
 from hospitality.modules.memos import api as memos_api
@@ -379,3 +380,12 @@ async def test_archive_holds_the_issued_memo_with_its_sheet(acks_on: Hotel) -> N
     statuses = {row.user_id: row.proof_status for row in memo.acknowledgements}
     assert statuses == {hotel.outsider.user_id: ProofStatus.VERIFIED, hotel.senior.user_id: None}
     assert all(row.opened_at is None for row in memo.acknowledgements)
+
+
+def test_service_key_is_a_request_category_key() -> None:
+    """Служба — ключ категории заявок: с дефисом (`it-support`), без подчёркивания."""
+    draft = memos_api.MemoDraftInput(title=TITLE, body=BODY, ack_service_keys=("it-support",))
+    assert draft.ack_service_keys == ("it-support",)
+    for bad in ("IT", "it_support", "-it", "it-", "x" * 64):
+        with pytest.raises(ValidationError):
+            memos_api.MemoDraftInput(title=TITLE, body=BODY, ack_service_keys=(bad,))
