@@ -29,6 +29,7 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 
@@ -266,6 +267,8 @@ class ArchiveExportRead(ProofRead):
     # Скачал суперадмин отеля — хранитель по умолчанию (#1358): кабинет называет его
     # «Суперадмин», в списке сотрудников его нет.
     by_superadmin: bool = False
+    # Выгрузка за период с отбором (§3.1, #1396); None — файл месяца `month`.
+    selection: ArchiveSelection | None = None
 
 
 class MemoCard(MemoSummary):
@@ -318,11 +321,13 @@ class UnfinishedMemo(BaseModel):
 
 
 class MonthArchive(BaseModel):
-    """Архив месяца по поясу отеля (spec 0088 §4); порядок строк — по времени отправки."""
+    """Архив месяца по поясу отеля (spec 0088 §4) или выгрузка за период с отбором (§3.1);
+    порядок строк — по времени отправки."""
 
-    month: date  # первое число месяца
+    month: date  # первое число месяца; у выгрузки — месяц её первой даты
     memos: list[ArchivedMemo]
     unfinished: list[UnfinishedMemo]
+    selection: ArchiveSelection | None = None
 
 
 class ArchiveExportDetail(ArchiveExportRead):

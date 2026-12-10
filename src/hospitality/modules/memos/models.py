@@ -18,6 +18,7 @@ from __future__ import annotations
 import enum
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     ARRAY,
@@ -33,6 +34,7 @@ from sqlalchemy import (
     Uuid,
     text,
 )
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column
 
 from hospitality.shared.db import Base, UTCDateTime, utc_now
@@ -338,7 +340,12 @@ class MemoArchiveExport(Base):
     SHA-256 файла и доказательство подтверждения (шифртекст).
 
     `period_start`…`period_end` — границы месяца в UTC, по которым собран файл: карточка
-    находит выгрузки своей записки по ним и пояс отеля для этого не читает."""
+    находит выгрузки своей записки по ним и пояс отеля для этого не читает.
+
+    Выгрузка за период с отбором (§3.1, #1396) — `selection` (даты и отбор,
+    `ArchiveSelection`) и `memo_ids` — какие записки вошли: отбор по службе автора на день
+    выгрузки потом не повторить, поэтому карточка ищет себя в списке, а не по датам.
+    `month` у неё — месяц первой даты: колонка остаётся NOT NULL ради старого образа."""
 
     __tablename__ = "memo_archive_exports"
 
@@ -352,6 +359,10 @@ class MemoArchiveExport(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     proof_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
     exported_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    # `none_as_null`: у файла месяца — SQL NULL, а не JSON `null`, иначе `IS NULL` его не найдёт.
+    selection: Mapped[dict[str, Any] | None] = mapped_column(postgresql.JSONB(none_as_null=True))
+    # Диалектный ARRAY: карточке нужен `@>` (`contains`), у общего ARRAY его нет.
+    memo_ids: Mapped[list[uuid.UUID] | None] = mapped_column(postgresql.ARRAY(Uuid()))
 
 
 class MemoDigestDay(Base):

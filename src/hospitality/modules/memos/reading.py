@@ -72,15 +72,20 @@ _HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
 
 
 async def _archive_exports(session: AsyncSession, memo: Memo) -> list[MemoArchiveExport]:
-    """Выгрузки архива месяца, в котором записка завершена (spec 0088 §5)."""
+    """Выгрузки архива месяца, в котором записка завершена, и выгрузки за период, в которые
+    она вошла (spec 0088 §5, §3.1)."""
     completed_at = archived_at(memo)
     if completed_at is None:
         return []
     exports = await session.scalars(
         select(MemoArchiveExport)
         .where(
-            MemoArchiveExport.period_start <= completed_at,
-            MemoArchiveExport.period_end > completed_at,
+            or_(
+                MemoArchiveExport.selection.is_(None)
+                & (MemoArchiveExport.period_start <= completed_at)
+                & (MemoArchiveExport.period_end > completed_at),
+                MemoArchiveExport.memo_ids.contains([memo.id]),
+            )
         )
         .order_by(MemoArchiveExport.exported_at)
     )

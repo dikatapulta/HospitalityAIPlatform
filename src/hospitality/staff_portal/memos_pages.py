@@ -82,7 +82,7 @@ async def memo_archive(request: Request, tenant_slug: str) -> Response:
     config = await memos.require_section(result)
     if not await memos_api.is_archive_keeper(result):
         raise HTTPException(status_code=404)
-    context = await memos_archive.page_context(result, config.tzinfo)
+    context = await memos_archive.page_context(result, config)
     return await pages.hotel_page(result, "memo_archive.html", **context)
 
 
