@@ -11,13 +11,15 @@
 
 Требование объяснения видят двое — затребовавший и сотрудник; у объяснительной по
 требованию адресат — затребовавший, поэтому её видят автор и он. Требовать может
-`manager` — у любого сотрудника отеля, `senior` — у `staff` и `senior` своих служб (§6, §8).
+`manager` — у любого сотрудника отеля, `senior` — у `staff` и `senior` своих служб (§6, §8);
+у старшего с отметкой «Руководство» — только отмеченный с этапом подписи выше (#1394).
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
@@ -245,17 +247,67 @@ async def check_explanation_addressee(staff: StaffContext, memo: Memo) -> None:
         raise invalid_input("addressee_id", "not_a_member")
 
 
+@dataclass(frozen=True)
+class DemandParty:
+    """Сторона требования объяснения (§6): уровень, службы, этап подписи, «Руководство»."""
+
+    role: StaffRole
+    service_keys: frozenset[str]
+    memo_stage: int | None = None
+    leadership: bool = False
+
+    @property
+    def is_leadership(self) -> bool:
+        # Отметка действует только у `senior` (#1394): у остальных уровней её смысла нет.
+        return self.leadership and self.role is StaffRole.SENIOR
+
+
+def demand_refusal(demander: DemandParty, target: DemandParty) -> str | None:
+    """Почему `senior` или `manager` не может требовать объяснение у сотрудника (§6); None —
+    может. Одно правило для отказа API (`check_demand_target`) и списка формы кабинета.
+
+    У отмеченного «Руководство» требует только отмеченный, у кого этап подписи выше; равные
+    этапы и без этапа — нельзя. Номер этапа — не старшинство (цепочки бывают любыми), поэтому
+    он решает только между отмеченными, которых отмечает менеджер."""
+    if demander.role is StaffRole.MANAGER:
+        return None
+    if target.role is StaffRole.MANAGER or not demander.service_keys & target.service_keys:
+        return "not_your_service"
+    if not target.is_leadership:
+        return None
+    own, their = demander.memo_stage, target.memo_stage
+    if demander.is_leadership and own is not None and their is not None and their < own:
+        return None
+    return "leadership"
+
+
+def _party(member: TenantMemberView) -> DemandParty:
+    return DemandParty(
+        role=member.role_key,
+        service_keys=frozenset(member.service_keys),
+        memo_stage=member.memo_stage,
+        leadership=member.memo_leadership,
+    )
+
+
 async def check_demand_target(staff: StaffContext, employee_id: uuid.UUID) -> None:
     """Может ли вошедший требовать объяснение у этого сотрудника (§6, §8)."""
     if staff.is_platform_admin or staff.role_key not in ADDRESSEE_ROLES:
         raise demand_forbidden()
-    target = (await active_members(staff.tenant_id)).get(employee_id)
+    members = await active_members(staff.tenant_id)
+    target = members.get(employee_id)
     if target is None or employee_id == staff.user_id:
         raise invalid_input("employee_id", "not_a_member")
-    if staff.role_key is StaffRole.SENIOR and (
-        target.role_key is StaffRole.MANAGER or not staff.service_keys & set(target.service_keys)
-    ):
-        raise invalid_input("employee_id", "not_your_service")
+    own = members.get(staff.user_id)
+    demander = DemandParty(
+        role=staff.role_key,
+        service_keys=staff.service_keys,
+        memo_stage=own.memo_stage if own is not None else None,
+        leadership=own.memo_leadership if own is not None else False,
+    )
+    reason = demand_refusal(demander, _party(target))
+    if reason is not None:
+        raise invalid_input("employee_id", reason)
 
 
 def can_see_demand(demand: MemoDemand, user_id: uuid.UUID) -> bool:
