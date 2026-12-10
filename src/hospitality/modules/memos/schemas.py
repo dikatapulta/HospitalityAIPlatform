@@ -297,6 +297,8 @@ class MemoCard(MemoSummary):
     ack_service_keys: list[str] = []
     ack_user_ids: list[uuid.UUID] = []
     ack_reminded_at: datetime | None = None
+    # Последнее «Напомнить» нынешнего шага (§14.4); раньше его начала или не было — None.
+    reminded_at: datetime | None = None
 
 
 class ArchivedMemo(MemoCard):

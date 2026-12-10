@@ -49,7 +49,7 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
-from hospitality.modules.memos.route import route_of, waiting_since
+from hospitality.modules.memos.route import route_of, step_reminded_at, waiting_since
 from hospitality.modules.memos.schemas import QuestionRead, SignatureRead, SignatureSampleRead
 from hospitality.platform.staff_confirm import (
     ConfirmationMethod,
@@ -202,6 +202,7 @@ def open_card(
             "ack_service_keys": list(memo.ack_service_keys),
             "ack_user_ids": list(memo.ack_user_ids),
             "ack_reminded_at": memo.ack_reminded_at,
+            "reminded_at": step_reminded_at(memo, rows, questions),
         },
     )
 

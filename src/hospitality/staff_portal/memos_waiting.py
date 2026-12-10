@@ -1,26 +1,45 @@
-"""«Ждут меня» — сначала то, что ждёт дольше всех, с плашкой «ждёт 2 дня» (spec 0077 §14.2, #1381).
+"""Записки не копятся (spec 0077 §14, #1381): «Ждут меня» по возрасту с плашкой «ждёт 2 дня»
+(§14.2), текст утреннего уведомления (§14.3) и строка «Ждёт подписи … · Напомнить» на карточке
+(§14.4). Тексты — запись founder-review PR #1384.
 
 С какого времени запись ждёт, решает модуль (`MemoSummary.waiting_since`, §14.1); требование
-объяснения ждёт с вручения. Здесь — только порядок вкладки и слова плашки. «Мои» и «Все» —
-как были, свежие сверху.
+объяснения ждёт с вручения. Возраст одними словами везде: плашка — «ждёт 2 дня», уведомление
+и карточка — «2 дня». «Мои» и «Все» — как были, свежие сверху.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+import uuid
+from datetime import datetime, tzinfo
 from typing import Any, Final
 
+from hospitality.modules.memos import api as memos_api
+from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.humanize import plural
 from hospitality.staff_portal import memos_texts as texts
+from hospitality.staff_portal.memos_people import Person, person_name
 
 _HOUR: Final = 3600
 _DAY_HOURS: Final = 24
 
+# Утреннее уведомление (§14.3): без заголовков и текстов — его видно на заблокированном экране.
+DIGEST_ONE: Final = "Вас ждёт 1 записка, уже {age}"
+DIGEST_MANY: Final = "Вас {verb} {count} {word}, самая старая — {age}"
+# «Напомнить» (§14.4).
+REMIND_SIGNERS: Final = "Ждёт подписи: {who} · {age}"
+REMIND_MY_ANSWER: Final = "Ждёт вашего ответа на вопрос: {who} · {age}"
+REMIND_AUTHOR: Final = "Ждёт ответа автора: {who} · {age}"
+REMIND_BUTTON: Final = "Напомнить"
+REMIND_DONE: Final = "Напомнили."
+REMIND_ALREADY: Final = "Уже напоминали сегодня в {time}"
+PUSH_REMIND_SIGN: Final = "Напоминание: {number} ждёт вашей подписи"
+PUSH_REMIND_ANSWER: Final = "Напоминание: {number} ждёт вашего ответа"
+
 Entry = tuple[datetime, dict[str, Any]]
 
 
-def label(since: datetime, now: datetime) -> str:
-    """«ждёт меньше часа», «ждёт 3 ч», «ждёт 2 дня» — полные часы до суток, дальше полные сутки."""
+def age(since: datetime, now: datetime) -> str:
+    """«меньше часа», «3 ч», «2 дня» — полные часы до суток, дальше полные сутки."""
     hours = max(0, int((now - since).total_seconds()) // _HOUR)
     if hours < 1:
         return texts.WAITING_LESS_HOUR
@@ -28,6 +47,11 @@ def label(since: datetime, now: datetime) -> str:
         return texts.WAITING_HOURS.format(hours=hours)
     days = hours // _DAY_HOURS
     return texts.WAITING_DAYS.format(days=days, word=plural(days, "день", "дня", "дней"))
+
+
+def label(since: datetime, now: datetime) -> str:
+    """Плашка строки «Ждут меня»: «ждёт меньше часа», «ждёт 3 ч», «ждёт 2 дня»."""
+    return texts.WAITING_LABEL.format(age=age(since, now))
 
 
 def arrange(entries: list[Entry], *, waiting: bool, now: datetime) -> list[dict[str, Any]]:
@@ -39,3 +63,71 @@ def arrange(entries: list[Entry], *, waiting: bool, now: datetime) -> list[dict[
         {**row, "waiting": label(since, now)}
         for since, row in sorted(entries, key=lambda entry: entry[0])
     ]
+
+
+def digest_text(count: int, oldest_since: datetime, now: datetime) -> str:
+    """«Вас ждут 3 записки, самая старая — 2 дня»; одна — «Вас ждёт 1 записка, уже 2 дня»."""
+    oldest = age(oldest_since, now)
+    if count == 1:
+        return DIGEST_ONE.format(age=oldest)
+    word = plural(count, "записка", "записки", "записок")
+    verb = "ждёт" if word == "записка" else "ждут"  # «ждёт 21 записка», «ждут 22 записки»
+    return DIGEST_MANY.format(verb=verb, count=count, word=word, age=oldest)
+
+
+def _who(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
+    """Должность, без неё — имя (как в выборе получателей, #1368)."""
+    person = people.get(user_id)
+    if person is not None and person.job_title:
+        return person.job_title
+    return person_name(people, user_id)
+
+
+def reminder(
+    staff: StaffContext,
+    card: memos_api.MemoCard,
+    people: dict[uuid.UUID, Person],
+    zone: tzinfo,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Строка «у кого записка стоит» и «Напомнить» (§14.4): автору на подписи — не подписавшие
+    этапа и кнопка; автору на вопросе — спросивший, без кнопки; спросившему — автор и кнопка.
+    Остальным — None. Право кнопки — подсказка: модуль проверяет его ещё раз."""
+    since = card.waiting_since
+    if since is None:
+        return None
+    me = staff.user_id
+    is_author = card.author_id == me
+    question = card.questions[-1] if card.questions else None
+    if card.status is memos_api.MemoStatus.SIGNING and is_author:
+        waiting = [
+            row.user_id
+            for row in card.signatures
+            if row.role is memos_api.SignatureRole.SIGNER
+            and row.stage == card.current_stage
+            and row.response is None
+        ]
+        text = REMIND_SIGNERS.format(
+            who=", ".join(_who(people, user_id) for user_id in waiting), age=age(since, now)
+        )
+    elif card.status is memos_api.MemoStatus.QUESTION and question is not None and is_author:
+        who = _who(people, question.asked_by_id)
+        return {"text": REMIND_MY_ANSWER.format(who=who, age=age(since, now)), "button": False}
+    elif card.status is memos_api.MemoStatus.QUESTION and question and question.asked_by_id == me:
+        text = REMIND_AUTHOR.format(who=_who(people, card.author_id), age=age(since, now))
+    else:
+        return None
+    reminded = card.reminded_at
+    today = reminded is not None and memos_api.same_hotel_day(reminded, now, zone)
+    return {
+        "text": text,
+        "button": True,
+        "label": REMIND_BUTTON,
+        "done": REMIND_DONE,
+        "disabled": today,
+        "already": (
+            REMIND_ALREADY.format(time=reminded.astimezone(zone).strftime("%H:%M"))
+            if today and reminded is not None
+            else None
+        ),
+    }

@@ -794,6 +794,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     )
     config = await _stored_config()
     assert (config.memos_enabled, config.memo_retention_days, config.holidays) == (False, 1095, ())
+    assert config.memo_digest_local_time == "09:00"
     assert [template.key for template in config.memo_templates] == [
         "purchase",
         "malfunction",
@@ -818,6 +819,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "memo_templates": (custom,),
                     "memo_retention_days": 2000,
                     "holidays": (date(2026, 12, 16), date(2027, 1, 1)),
+                    "memo_digest_local_time": "08:30",
                     "document_logo_file_id": logo_id,
                     "memo_acknowledgements_enabled": True,
                     "memo_attachments_enabled": True,
@@ -834,6 +836,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         2000,
     )
     assert stored.holidays == (date(2026, 12, 16), date(2027, 1, 1))
+    assert stored.memo_digest_local_time == "08:30"
     assert stored.document_logo_file_id == logo_id
     assert stored.memo_acknowledgements_enabled is True
     assert stored.memo_attachments_enabled is True
