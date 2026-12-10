@@ -570,6 +570,8 @@ forbidden_modules = [
     "hospitality.modules.memos.acknowledging",
     "hospitality.modules.memos.acks",
     "hospitality.modules.memos.archive",
+    "hospitality.modules.memos.attachment_schemas",
+    "hospitality.modules.memos.attachments",
     "hospitality.modules.memos.cards",
     "hospitality.modules.memos.codec",
     "hospitality.modules.memos.deadline",

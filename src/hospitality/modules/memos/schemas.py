@@ -21,6 +21,7 @@ from pydantic import (
 )
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
+from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.evidence_schemas import MemoEvidence
 from hospitality.modules.memos.models import (
     MemoKind,
@@ -281,8 +282,10 @@ class MemoCard(MemoSummary):
     withdrawn_at: datetime | None
     signatures: list[SignatureRead]
     questions: list[QuestionRead] = []
+    # Вложения в порядке «Приложений» (§5.2); сумма — от байтов хранилища.
+    attachments: list[MemoAttachmentRead] = []
     views: list[ViewRead]
-    # Текст в базе тот же, что был при отправке (хэш на момент отправки сходится).
+    # Текст и вложения в базе те же, что были при отправке (хэш на момент отправки сходится).
     content_intact: bool
     # Кто и когда скачал архив месяца с этой запиской (spec 0088 §5).
     archive_exports: list[ArchiveExportRead] = []

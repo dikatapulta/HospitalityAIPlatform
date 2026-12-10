@@ -44,6 +44,7 @@
 | `service.py` | Черновик записки с получателями, правка, отзыв, «на основе», номер |
 | `explanations.py` | Черновик объяснительной (по требованию или адресату), правка, «Дополнить» |
 | `demands.py` | Требование объяснения: фото (`platform/files.py`, `memo_demand`), «Получил(а)» с подтверждением, отзыв до получения, карточка, вкладки, фото — участникам |
+| `attachments.py`, `attachment_schemas.py` | Вложения записки (§5.2, #1369): прикрепить и убрать в своём черновике (`platform/files.py`, назначение `memo_attachment`), прочитать участнику, сумма каждого файла от прочитанных из хранилища байтов — для хэша содержимого, копии «на основе», удаление файла для ретеншна; `MemoAttachmentRead`, `MAX_ATTACHMENTS` |
 | `deadline.py` | Срок объяснения: конец второго рабочего дня после дня получения по поясу отеля; рабочий день (`is_working_day`) — им же идёт утреннее уведомление |
 | `signing.py` | Действия с подтверждением: отправка (маршрут и список «На ознакомление» ложатся в листы; без подписантов — `issued`), подпись, «на переделку», отказ, переход этапа; образец подписи |
 | `cards.py` | Сборка карточки: расшифровка и проверка доказательств листов подписей и ознакомления — одна на карточку участника и на архив; `proof_fields` — ещё и у выгрузки |
@@ -88,8 +89,22 @@
   `answer_question(staff, id, MemoText) -> UUID` — автор: снова `signing`, возвращает id
   спросившего (кому пуш). Без подтверждения; в лист, печать и архив вопросы не идут (#1280).
   `withdraw(staff, id)` — автор из `draft`, `signing` и `question`, номер остаётся занятым.
-  `create_based_on(staff, id) -> UUID` — новый черновик из `returned` с теми же получателями
-  и выбором «На ознакомление» (ушедших нет; флаг выключен — выбора нет).
+  `create_based_on(staff, id) -> UUID` — новый черновик из `returned` с теми же получателями,
+  выбором «На ознакомление» (ушедших нет; флаг выключен — выбора нет) и копиями вложений
+  байт в байт (`files.copy_file`; не скопировалось — черновика нет).
+- **Вложения** (§5.2, #1369). `attach_file(staff, id, data, original_name) -> UUID` — автор
+  в своём черновике записки, следующим в «Приложениях» (1…5): приём выключен флагом отеля,
+  чужая запись или объяснительная — ERR-MEMO-001; не черновик — ERR-MEMO-002; шестой —
+  ERR-PLATFORM-002 `too_many_attachments`; файл — ERR-FILES-001…003, 007. Права и место — до
+  песочницы и ещё раз под блокировкой записи; упала запись строки — файл удаляется.
+  `remove_attachment(staff, id, attachment_id)` — «Убрать»: файл сразу, следующие сдвигаются.
+  `read_attachment(staff, id, attachment_id) -> StoredFile` — тому, кто видит карточку (и
+  ознакомляемому), с настоящим именем для `files.file_response`. `MemoCard.attachments` —
+  `MemoAttachmentRead` по порядку с SHA-256 прочитанных байтов; они же — части
+  `attachment:<сумма>:<имя>` хэша содержимого последними, после маршрута и `ack:`:
+  подменённый файл или имя дают `content_intact = false` и `mismatch`, файл, сменившийся
+  между шагами подтверждения, — отказ. Хранилище не отдало файл — ERR-FILES-005 / -006: ни
+  карточка, ни подтверждение, ни архив без проверки вложений не проходят.
 - `get_memo(staff, id) -> MemoCard` — участнику: текст, `questions`, лист с этапами, образцами и `proof_status`
   каждой строки (`verified` / `mismatch` / `password_only` / `disowned` — сходится, но ключ
   отвергнут владельцем «Это не я»), `content_intact`, просмотры, `based_on_number` («взамен
@@ -173,7 +188,9 @@
   Число записок и сумма — только хранителю (`ArchiveExportDetail`).
 - `delete_expired_memos(drafts_before=...) -> int` — для прохода ретеншна: черновики, отправленные
   записи по сроку отеля, строки журнала выгрузок — тем же сроком от выгрузки; требование — тем же сроком от создания, но пока хранится объяснительная
-  по нему, живёт и оно; фото требования удаляется до строки.
+  по нему, живёт и оно; фото требования удаляется до строки. Файлы вложений истёкших записей —
+  до их строк, под блокировкой записей (прикрепление ждёт); не удалился хоть один — запись
+  ждёт следующего прохода целиком.
 
 Коды — [errors.md](../../../../docs/runbooks/errors.md): ERR-MEMO-001 (404), -002 (409), -003 (409).
 
@@ -184,7 +201,10 @@
 умолчанию — три шаблона §7), `memo_retention_days` (1095, от 365 до 3650), `holidays` (даты,
 для срока объяснения и утреннего уведомления: рабочие дни — пн–пт минус они; срок считается
 нажатием «Получил(а)», и праздник, вписанный позже, его не сдвигает), `memo_digest_local_time`
-(«09:00» по поясу отеля, §14.3) — `platform/memo_config.py`; онбординг переносит все пять.
+(«09:00» по поясу отеля, §14.3) — `platform/memo_config.py`;
+`memo_attachments_enabled` (умолчание `false`) — приём вложений (§5.2): его проверяет сам
+`attach_file`, а уже приложенные файлы читаются, подписываются и уходят в архив и при снятом
+флаге. Онбординг переносит все семь.
 
 ## События
 
@@ -193,7 +213,7 @@
 
 ## Таблицы
 
-Миграции 0071, 0088, 0089, 0091, 0093 и 0095, RLS-канон 0002. FK на `users` без каскада — учётки гасятся, а не удаляются.
+Миграции 0071, 0088, 0089, 0091, 0093, 0094 и 0095, RLS-канон 0002. FK на `users` без каскада — учётки гасятся, а не удаляются.
 
 - `memos` — вид, номер (UNIQUE в отеле), шаблон, автор, адресат (только у объяснительной),
   `current_stage`, шифртексты заголовка, текста и хэша содержимого, статус, «взамен», требование,
@@ -212,6 +232,9 @@
 - `memo_demands` — требование объяснения: кто, у кого, id фото (`uploaded_files`, назначение
   `memo_demand`), время получения с доказательством (шифртекст), срок; `memo_views` — просмотры;
   `memo_counters` — последний номер на `(tenant_id, kind, year)`, год — по поясу отеля.
+- `memo_attachments` (0094) — вложение записки: запись (каскад), место в «Приложениях» (UNIQUE
+  в записке, без пропусков), id файла (`uploaded_files`, назначение `memo_attachment`, без FK —
+  файл удаляется раньше строки), шифртекст имени, размер, время.
 - `memo_archive_exports` (0088) — выгрузка архива: сотрудник, месяц и его границы в UTC, число
   записок, SHA-256 файла, доказательство подтверждения (шифртекст), время.
 - `memo_digest_days` (0095) — строка на отель: сутки отеля, за которые утреннее уведомление ушло.
@@ -223,7 +246,7 @@
 
 Внутренние: `hospitality.shared` (Base/UTCDateTime, session_scope, AppError, логирование,
 tenancy), `hospitality.platform` — `config` (конфиг отеля), `field_encryption` (шифртексты),
-`files` (фото требования),
+`files` (фото требования и вложения),
 `staff_confirm` (подтверждение и проверка доказательства), `staff_job_titles` (имя и должность
 снимком в строку листа — `signer_identity`), `staff_passkey_history` (судьба ключа
 для листа), `staff_passkey_records` (открытый ключ для архива), `staff_team` (действующие сотрудники), `staff_memo_archive` (хранитель архива). Внешних нет.
@@ -234,7 +257,9 @@ tenancy), `hospitality.platform` — `config` (конфиг отеля), `field_
 `memo_action_confirmed` (action, method, status, stage), `memo_acknowledged` (method),
 `memo_ack_reminded` (waiting), `memo_question_asked`, `memo_question_answered`, `memo_reminded` (to_author, targets), `memo_explanation_draft_created`
 (by_demand, supplement), `memo_demand_created`, `memo_demand_received` (method), `memo_demand_cancelled`,
-`memo_demand_photo_cleanup_failed` (WARNING), `memo_signature_sample_set`,
+`memo_demand_photo_cleanup_failed` (WARNING), `memo_attachment_added` (position, content_type,
+size_bytes), `memo_attachment_removed`, `memo_attachment_cleanup_failed` (WARNING),
+`memo_attachment_file_missing` (WARNING: строка есть, файла нет — ERR-FILES-006), `memo_signature_sample_set`,
 `memo_signature_sample_revoked`, `memo_content_changed_after_send` (WARNING),
 `memo_retention_config_unavailable` (WARNING), `memo_archive_exported` (month, memos, unfinished,
 method), `memo_archive_denied` (WARNING), `memo_archive_unreadable` (WARNING, запись, из-за которой

@@ -1,7 +1,7 @@
 """memos: «Напомнить» и утреннее уведомление — memos.reminded_at, memo_digest_days
 
 Revision ID: 0095
-Revises: 0093
+Revises: 0094
 Create Date: 2026-12-09
 
 Spec 0077 §14.3–§14.4 (issue #1381). `memos.reminded_at` — время последнего «Напомнить»:
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0095"
-down_revision = "0093"
+down_revision = "0094"
 branch_labels = None
 depends_on = None
 

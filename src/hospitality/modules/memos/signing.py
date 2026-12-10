@@ -13,6 +13,9 @@
 ознакомление» (`acks.plan_acks`, §13.2) и пишет их в листы — дальше записка идёт по листу
 (§3.2–3.3). Без подписантов она сразу `issued` — направлена на ознакомление (§13.3).
 Вопрос и ответ — `questions.py`; отметка ознакомления — `acknowledging.py`.
+Вложения (§5.2) входят в подтверждаемое суммой прочитанных из хранилища байтов — на обоих
+шагах заново (`attachments.memo_attachments`): файл, подменённый между шагами, даёт
+ERR-MEMO-002, как правка текста.
 """
 
 from __future__ import annotations
@@ -39,6 +42,8 @@ from hospitality.modules.memos.access import (
     wrong_state,
 )
 from hospitality.modules.memos.acks import ack_sheet, plan_acks
+from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.attachments import memo_attachments
 from hospitality.modules.memos.codec import (
     ACTION_REJECT,
     ACTION_RETURN,
@@ -151,9 +156,10 @@ def _prepare(
     staff: StaffContext,
     intent: MemoIntent,
     plan: _Plan,
+    attachments: list[MemoAttachmentRead],
 ) -> _Prepared:
     """Можно ли этому сотруднику это действие сейчас, и что он подтверждает."""
-    memo_hash = content_hash(memo, plan.route, plan.acks)
+    memo_hash = content_hash(memo, plan.route, plan.acks, attachments=attachments)
     if isinstance(intent, SendIntent):
         require_author(memo, staff, MemoStatus.DRAFT)
         return _Prepared(subject(memo, ACTION_SEND, memo_hash), memo_hash, None, plan)
@@ -194,7 +200,9 @@ async def begin_action(
     async with session_scope() as session:
         memo, rows, acks = await load_sheet(session, staff, memo_id)
         has_sample = await current_sample(session, staff.user_id) is not None
-    prepared = _prepare(memo, rows, staff, intent, await _plan(staff, memo, rows, acks, intent))
+        attachments = await memo_attachments(session, memo)
+    plan = await _plan(staff, memo, rows, acks, intent)
+    prepared = _prepare(memo, rows, staff, intent, plan, attachments)
     if not has_sample:
         raise no_signature_sample()
     return await begin_confirmation(staff, prepared.subject)
@@ -232,12 +240,16 @@ async def complete_action(
     за это время изменились — ERR-MEMO-002, подтверждение при этом израсходовано."""
     async with session_scope() as session:
         memo, rows, acks = await load_sheet(session, staff, memo_id)
-    prepared = _prepare(memo, rows, staff, intent, await _plan(staff, memo, rows, acks, intent))
+        attachments = await memo_attachments(session, memo)
+    plan = await _plan(staff, memo, rows, acks, intent)
+    prepared = _prepare(memo, rows, staff, intent, plan, attachments)
     proof = await confirm_answer(staff, prepared.subject, answer)
     local_year = utc_now().astimezone((await hotel_config(staff.tenant_id)).tzinfo).year
     async with session_scope() as session:
         memo, rows, acks = await load_sheet(session, staff, memo_id, lock=True)
-        again = _prepare(memo, rows, staff, intent, await _plan(staff, memo, rows, acks, intent))
+        attachments = await memo_attachments(session, memo)
+        plan = await _plan(staff, memo, rows, acks, intent)
+        again = _prepare(memo, rows, staff, intent, plan, attachments)
         if again.subject != prepared.subject:
             raise wrong_state()
         sample = await current_sample(session, staff.user_id)
