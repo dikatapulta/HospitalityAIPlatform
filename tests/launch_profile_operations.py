@@ -144,6 +144,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/memos/{memo_id:uuid}/draft": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/{memo_id:uuid}/explanation": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/{memo_id:uuid}/question": (422, 422),
+    "POST /staff/{tenant_slug}/api/memos/{memo_id:uuid}/remind": (401, 404),
     "POST /staff/{tenant_slug}/api/memos/{memo_id:uuid}/supplement": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/{memo_id:uuid}/withdraw": (401, 404),
     "POST /staff/{tenant_slug}/api/mentor/ask": (422, 422),

@@ -63,6 +63,7 @@ from hospitality.platform.config_values import LocalizedText as LocalizedText
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_rooms import HotelRoom, ensure_valid_hotel_rooms
 from hospitality.platform.memo_config import (
+    DEFAULT_MEMO_DIGEST_LOCAL_TIME,
     DEFAULT_MEMO_RETENTION_DAYS,
     DEFAULT_MEMO_TEMPLATES,
     MAX_MEMO_RETENTION_DAYS,
@@ -532,6 +533,11 @@ class TenantConfig(BaseModel):
     # выключенном. Включают руками после подписанной строки Перечня. В профиле отеля поля
     # нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1.
     memo_acknowledgements_enabled: bool = False
+    # Утреннее уведомление «Вас ждут N записок» (§14.3, #1381): "HH:MM" по поясу отеля, в рабочие
+    # дни (пн–пт минус `holidays`). Онбординг переносит (класс #177). Аддитивно → версия 1.
+    memo_digest_local_time: str = Field(
+        default=DEFAULT_MEMO_DIGEST_LOCAL_TIME, pattern=_DAILY_SUMMARY_TIME_PATTERN
+    )
     # Приём вложений к служебным запискам (spec 0077 §5.2, #1369): `false` — в черновике нет
     # «Прикрепить файл», прикрепление отвечает как выключенный раздел. Держит только приём:
     # приложенные файлы видны, проверяются и уходят в архив и при снятом флаге. Включают

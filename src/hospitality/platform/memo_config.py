@@ -1,11 +1,11 @@
 """Служебные записки: настройки отеля (spec 0077 §6–§8, #936).
 
 Данные тенанта (P-11, NG-7): шаблоны записок, срок хранения, праздники для срока
-объяснения. Поля `TenantConfig.memo_templates`, `memo_retention_days`, `holidays`
-и флаг `memos_enabled`; отдельный файл, а не ещё один класс в `config.py`: тот за
-границей R-3 (как `showroom_config.py`). Онбординг все четыре переносит из прежнего
-конфига (`tools/onboard_tenant.build_config`, класс #177): шаблоны правит менеджер,
-праздники вписывают на год — профиль отеля их не несёт.
+объяснения, время утреннего уведомления. Поля `TenantConfig.memo_templates`,
+`memo_retention_days`, `holidays`, `memo_digest_local_time` и флаг `memos_enabled`; отдельный
+файл, а не ещё один класс в `config.py`: тот за границей R-3 (как `showroom_config.py`).
+Онбординг все пять переносит из прежнего конфига (`tools/onboard_tenant.build_config`,
+класс #177): шаблоны правит менеджер, праздники вписывают на год — профиль отеля их не несёт.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ MIN_MEMO_RETENTION_DAYS: Final = 365
 MAX_MEMO_RETENTION_DAYS: Final = 3650
 # Праздников на несколько лет вперёд хватит с запасом; больше — опечатка в файле.
 MAX_HOLIDAYS: Final = 120
+# Утреннее уведомление «Вас ждут N записок» (§14.3) — по поясу отеля, как сводка дня.
+DEFAULT_MEMO_DIGEST_LOCAL_TIME: Final = "09:00"
 
 
 class MemoTemplate(BaseModel):
