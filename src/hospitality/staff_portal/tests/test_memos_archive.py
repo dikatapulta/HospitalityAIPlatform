@@ -260,9 +260,9 @@ async def test_keeper_downloads_the_month(
     assert first[4] == '\'=HYPERLINK("http://evil";"<script>x</script>")'
     assert first[1:4] == ["10.03.2026 11:00", "10.03.2026 12:00", texts.FREE_FORM]
     signed = f"Этап 2 — Ерлан Старший — {texts.SIGNED}"
-    # «Ознакомлены» пусто — списка нет (spec 0077 §13.6); «Текст изменён» — пусто.
-    assert first[5:11] == ["Айгуль Автор", "Ерлан Старший", signed, "Согласовано", "", ""]
-    assert first[11:] == ["паролем, к тексту не привязано: 2"]
+    # «Ознакомлены» пусто — списка нет (spec 0077 §13.6); вложений 0; «Текст изменён» — пусто.
+    assert first[5:12] == ["Айгуль Автор", "Ерлан Старший", signed, "Согласовано", "", "0", ""]
+    assert first[12:] == ["паролем, к тексту не привязано: 2"]
     # Отозвана до ответа получателей — маршрут целиком, с «закрыта раньше».
     route = (
         f"Этап 1 — Дана Подписант — {texts.CLOSED_BEFORE}; "
@@ -326,7 +326,7 @@ async def test_memo_edited_in_database_is_marked(
     files = _files(await _download(stand["stranger"]))
     [sheet] = [files[name].decode() for name in files if name.startswith("записки/")]
     assert texts.CONTENT_CHANGED in sheet
-    assert _rows(files[memos_archive_file.REGISTER_CSV])[1][10] == texts.ARCHIVE_CHANGED
+    assert _rows(files[memos_archive_file.REGISTER_CSV])[1][11] == texts.ARCHIVE_CHANGED
 
 
 async def test_only_the_keeper_sees_the_tab_and_the_file(
