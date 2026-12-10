@@ -25,6 +25,7 @@ from hospitality.modules.memos.models import (
     MemoSignatureSample,
 )
 from hospitality.modules.memos.schemas import SignatureStrokes
+from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
 from hospitality.platform.staff_confirm import (
     ConfirmationProof,
@@ -41,7 +42,7 @@ ACTION_SIGN: Final = "memo_sign"
 ACTION_RETURN: Final = "memo_return"  # «На переделку» (§3.4, #1278)
 ACTION_REJECT: Final = "memo_reject"  # «Отказ»
 ACTION_RECEIVE: Final = "memo_demand_receive"  # «Получил(а)» требование объяснения (§6.2)
-ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца (spec 0088 §3)
+ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца или выгрузку (spec 0088 §3)
 ACTION_ACKNOWLEDGE: Final = "memo_acknowledge"  # «Ознакомлен(а)» (§13.4)
 
 
@@ -166,6 +167,31 @@ def archive_subject(tenant_id: uuid.UUID, month: date) -> ConfirmationSubject:
         action=ACTION_ARCHIVE,
         content_sha256=content_sha256(month.isoformat()),
     )
+
+
+def selection_subject(tenant_id: uuid.UUID, selection: ArchiveSelection) -> ConfirmationSubject:
+    """Что подтверждает выгрузка за период (spec 0088 §3.1): отель, даты и отбор. Первая
+    часть «selection» — подтверждение месяца выгрузку не откроет, и наоборот."""
+    return ConfirmationSubject(
+        tenant_id=tenant_id,
+        record_id=tenant_id,
+        action=ACTION_ARCHIVE,
+        content_sha256=content_sha256(
+            "selection",
+            selection.start.isoformat(),
+            selection.end.isoformat(),
+            selection.service_key or "",
+            selection.template_key or "",
+            selection.status or "",
+        ),
+    )
+
+
+def export_subject(row: MemoArchiveExport) -> ConfirmationSubject:
+    """Подтверждаемое строки журнала выгрузок: месяц или отбор (§5)."""
+    if row.selection is None:
+        return archive_subject(row.tenant_id, row.month)
+    return selection_subject(row.tenant_id, ArchiveSelection.model_validate(row.selection))
 
 
 def seal_export_proof(row: MemoArchiveExport, proof: ConfirmationProof) -> bytes:
