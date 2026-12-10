@@ -95,6 +95,13 @@ MEMO_STAGE_HINT: Final = (
 MEMO_STAGE_SAVE: Final = "Сохранить этап"
 MEMO_STAGE_CHIP: Final = "этап {stage}"
 MEMO_STAGE_CHIP_REQUIRED: Final = "этап {stage}, обязательный"
+# Отметка «Руководство» у старшего (#1394; тексты — ответ основателя 10.12 через консультанта).
+LEADERSHIP_LABEL: Final = "Руководство — объяснение требует только руководство"
+LEADERSHIP_HINT: Final = (
+    "Объяснение у отмеченного может затребовать менеджер или другой из руководства, у кого "
+    "этап подписи выше. Остальные старшие его в списке не увидят."
+)
+LEADERSHIP_CHIP: Final = "руководство"
 
 # Хранитель архива записок (spec 0088 §3; тексты — запись founder-review PR #1238).
 KEEPER_NOTE: Final = "хранитель архива записок"
@@ -264,6 +271,12 @@ def _member_row(
         "memo_stage_chip": _stage_chip(member.memo_stage, member.memo_stage_required)
         if memos_on
         else None,
+        # «Руководство» (#1394) — только у старшего: у других уровней отметка не действует.
+        "can_mark_leadership": member.role_key is StaffRole.SENIOR,
+        "memo_leadership": member.memo_leadership,
+        "leadership_chip": LEADERSHIP_CHIP
+        if memos_on and member.role_key is StaffRole.SENIOR and member.memo_leadership
+        else None,
         # Хранитель архива записок (spec 0088 §3): пометку видят менеджеры, ставит и снимает
         # суперадмин; снять можно и с отключённого — назначить нельзя.
         "keeper_note": KEEPER_NOTE if active and member.memo_archive_keeper else None,
@@ -393,6 +406,8 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": MEMO_STAGE_HINT,
             "save": MEMO_STAGE_SAVE,
             "choices": list(range(1, MAX_MEMO_STAGE + 1)),
+            "leadership": LEADERSHIP_LABEL,
+            "leadership_hint": LEADERSHIP_HINT,
         },
         "invites": [
             _invite_row(invite, zone, service_names, expired=expired, memos_on=memos_on)

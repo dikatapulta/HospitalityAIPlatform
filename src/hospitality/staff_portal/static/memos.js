@@ -286,6 +286,7 @@
       if (code === "ERR-FILES-002" || code === "ERR-FILES-003") return nmsg.msgWrongFile;
       if (code === "ERR-FILES-005" || code === "ERR-FILES-006") return nmsg.msgStorage;
       if (reason === "not_your_service") return nmsg.msgNotYourService;
+      if (reason === "leadership") return nmsg.msgLeadership;
       if (reason === "not_a_member") return nmsg.msgMembersChanged;
       return nmsg.msgFailed;
     };

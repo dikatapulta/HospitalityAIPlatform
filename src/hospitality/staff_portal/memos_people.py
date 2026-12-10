@@ -37,6 +37,8 @@ class Person:
     # Этап подписи записок и «обязательный» (§3.0, #1278); None — получателем не бывает.
     memo_stage: int | None = None
     memo_stage_required: bool = False
+    # Отметка «Руководство» (§6, #1394) — кого предлагать в «Затребовать объяснение».
+    memo_leadership: bool = False
 
 
 async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
@@ -54,6 +56,7 @@ async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
             job_title=member.job_title,
             memo_stage=member.memo_stage,
             memo_stage_required=member.memo_stage_required,
+            memo_leadership=member.memo_leadership,
         )
         for member in members
         if not member.is_platform_admin
@@ -182,16 +185,31 @@ def can_demand(staff: StaffContext) -> bool:
     return not staff.is_platform_admin and staff.role_key in ADDRESSEE_ROLES
 
 
+def _demand_party(
+    role: StaffRole, keys: frozenset[str], person: Person | None
+) -> memos_api.DemandParty:
+    return memos_api.DemandParty(
+        role=role,
+        service_keys=keys,
+        memo_stage=person.memo_stage if person is not None else None,
+        leadership=person.memo_leadership if person is not None else False,
+    )
+
+
 def demand_targets(staff: StaffContext, people: dict[uuid.UUID, Person]) -> list[dict[str, str]]:
     """У кого вошедший может требовать объяснение: `manager` — у любого, `senior` — у
-    `staff` и `senior` своих служб (то же условие, что `access.check_demand_target`)."""
+    `staff` и `senior` своих служб, у отмеченных «Руководство» — только из руководства
+    с этапом выше. Правило одно — `memos_api.demand_refusal`, его же держит API."""
     if not can_demand(staff):
         return []
+    demander = _demand_party(staff.role_key, staff.service_keys, people.get(staff.user_id))
     return [
         option(user_id, person)
         for user_id, person in others(staff, people)
-        if staff.role_key is StaffRole.MANAGER
-        or (person.role is not StaffRole.MANAGER and staff.service_keys & person.service_keys)
+        if memos_api.demand_refusal(
+            demander, _demand_party(person.role, person.service_keys, person)
+        )
+        is None
     ]
 
 

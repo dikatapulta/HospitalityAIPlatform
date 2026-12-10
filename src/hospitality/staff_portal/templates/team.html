@@ -22,7 +22,7 @@
    data-job-title-error; должность для печати
    записок (spec 0077 §5.1) — data-job-title-form (+data-user-id, +data-failed),
    input[name=job_title], data-job-title-error; этап подписи записок (#1278) — data-memo-stage-form
-   (+data-user-id, +data-failed), select[name=stage], input[name=required], data-job-title-error; при записках
+   (+data-user-id, +data-failed), select[name=stage], input[name=required], у старшего input[name=leadership] (#1394), data-job-title-error; при записках
    в форме приглашения (#1328) — input[name=job_title], select[name=memo_stage],
    input[name=memo_stage_required]. Пароль перед новым
    менеджером (#970) — data-manager-password / input[name=password] /
@@ -236,6 +236,7 @@
           <span class="badge badge-new">{{ member.role_label }}</span>
           {% if member.services_label %}<span class="team-services">{{ member.services_label }}</span>{% endif %}
           {% if member.memo_stage_chip %}<span class="team-services">{{ member.memo_stage_chip }}</span>{% endif %}
+          {% if member.leadership_chip %}<span class="team-services">{{ member.leadership_chip }}</span>{% endif %}
         </div>
         {% if member.needs_services %}<span class="hint hint-alert">Служба не выбрана — заявок не видит</span>{% endif %}
         {% if member.active and not member.login %}<span class="hint">без логина — отключите и пригласите заново</span>{% endif %}
@@ -293,6 +294,10 @@
           </select>
           <label class="chip"><input type="checkbox" name="required"{% if member.memo_stage_required %} checked{% endif %}>{{ memo_stage_texts.required }}</label>
           <p class="hint">{{ memo_stage_texts.hint }}</p>
+          {% if member.can_mark_leadership %}
+          <label class="chip"><input type="checkbox" name="leadership"{% if member.memo_leadership %} checked{% endif %}>{{ memo_stage_texts.leadership }}</label>
+          <p class="hint">{{ memo_stage_texts.leadership_hint }}</p>
+          {% endif %}
           <p class="error" data-job-title-error role="alert" hidden></p>
           <div class="request-actions">
             <button type="submit" class="btn btn-secondary">{{ memo_stage_texts.save }}</button>
