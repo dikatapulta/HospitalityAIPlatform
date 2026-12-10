@@ -19,10 +19,12 @@
  * строкой. Отказ пароля показывается под полем (team_common.js).
  *
  * Состав и роли меняются редко — поллинга здесь нет: после успешного действия
- * страница перезагружается, свежий список приходит с сервера. Исключение —
- * свежие ссылки: «Новая ссылка» у приглашения (spec 0037 §4) и ссылка нового
- * пароля (spec 0044 §4, #944) — их, как ссылку приглашения, страница
- * показывает без перезагрузки.
+ * страница перезагружается (`TeamList.reload` — карточка откроется снова), свежий
+ * список приходит с сервера. Исключение — свежие ссылки: «Новая ссылка»
+ * у приглашения (spec 0037 §4) и ссылка нового пароля (spec 0044 §4, #944) — их,
+ * как ссылку приглашения, страница показывает без перезагрузки, в карточке под
+ * кнопкой. Действия строки живут в карточке поверх списка (team_list.js, #1395):
+ * отказ показывается в ней, а не вверху страницы под окном.
  */
 (function () {
   "use strict";
@@ -41,6 +43,7 @@
   var loginError = inviteForm.querySelector("[data-login-error]");
   var loginTouched = false;
   var Team = window.Team;
+  var TeamList = window.TeamList;
 
   function showLoginError(text) {
     loginError.textContent = text;
@@ -48,8 +51,16 @@
   }
 
   function showStatus(text) {
-    status.textContent = text;
-    status.hidden = !text;
+    var box = TeamList.statusBox() || status;
+    box.textContent = text;
+    box.hidden = !text;
+  }
+
+  /* Свежая ссылка — в карточке, под кнопкой, которая её выпустила. */
+  function showBelow(block, button) {
+    button.closest(".request-actions").after(block);
+    block.hidden = false;
+    block.scrollIntoView({ block: "nearest" });
   }
 
   function post(path, payload) {
@@ -65,7 +76,7 @@
     showStatus("");
     try {
       await post(path, payload);
-      window.location.reload();
+      TeamList.reload();
     } catch (error) {
       if (!Team.showPasswordRefusal(form, error)) showStatus(error.message);
       setBusy(false);
@@ -192,7 +203,7 @@
   /* Приглашение менеджера (#970): «Новая ссылка» раскрывает под строкой форму
    * с паролем, ссылку выдаёт её кнопка. */
   function toggleReissuePassword(button) {
-    var form = button.closest(".team-row").querySelector("[data-reissue-password]");
+    var form = button.closest("[data-card]").querySelector("[data-reissue-password]");
     form.hidden = !form.hidden;
     button.setAttribute("aria-expanded", String(!form.hidden));
     if (!form.hidden) form.querySelector("input[name=password]").focus();
@@ -203,7 +214,7 @@
       event.preventDefault();
       var password = Team.grantPassword(form, null);
       if (password === null) return;
-      reissueInvite(form.closest(".team-row").querySelector("[data-action=reissue-invite]"),
+      reissueInvite(form.closest("[data-card]").querySelector("[data-action=reissue-invite]"),
         form, password);
     });
   });
@@ -221,20 +232,22 @@
         Team.withPassword({}, password));
       reissueLoginEl.textContent = invite.login;
       reissueUrlEl.textContent = invite.invite_url;
-      reissueResult.hidden = false;
-      /* Строка приглашения теперь живая: пометка и «Отозвать» вместо «Убрать». */
-      var row = button.closest(".team-row");
-      var state = row.querySelector("[data-invite-state]");
-      state.textContent = reissueResult.closest("[data-reissued-text]").dataset.reissuedText;
-      state.classList.remove("hint-alert");
-      row.querySelectorAll("[data-expired]").forEach(function (item) { item.dataset.expired = "0"; });
-      row.querySelector("[data-action=revoke-invite]").textContent = "Отозвать";
+      /* Приглашение теперь живое: пометка в строке и карточке, «Отозвать» вместо «Убрать». */
+      var card = button.closest("[data-card]");
+      var reissued = document.querySelector("[data-reissued-text]").dataset.reissuedText;
+      document.querySelectorAll('[data-invite-state="' + button.dataset.inviteId + '"]')
+        .forEach(function (state) {
+          state.textContent = reissued;
+          state.classList.remove("hint-alert");
+        });
+      card.querySelectorAll("[data-expired]").forEach(function (item) { item.dataset.expired = "0"; });
+      card.querySelector("[data-action=revoke-invite]").textContent = "Отозвать";
       if (form) {
         form.reset();
         form.hidden = true;
         button.setAttribute("aria-expanded", "false");
       }
-      reissueResult.scrollIntoView({ block: "center" });
+      showBelow(reissueResult, button);
     } catch (error) {
       if (Team.showPasswordRefusal(form, error)) return;
       /* ERR-AUTH-012 (409): логин истёкшего приглашения успели занять. */
@@ -272,8 +285,7 @@
       var reset = await post("/members/" + button.dataset.userId + "/password-reset");
       resetLoginEl.textContent = reset.login;
       resetUrlEl.textContent = reset.reset_url;
-      resetResult.hidden = false;
-      resetResult.scrollIntoView({ block: "center" });
+      showBelow(resetResult, button);
     } catch (error) {
       showStatus(error.message);
     } finally {
@@ -381,7 +393,7 @@
       var call = rowField(form);
       try {
         await post("/members/" + form.dataset.userId + call[0], call[1]);
-        window.location.reload();
+        TeamList.reload();
       } catch (error) {
         failed.textContent = form.dataset.failed;
         failed.hidden = false;

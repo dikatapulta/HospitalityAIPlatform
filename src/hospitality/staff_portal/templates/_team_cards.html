@@ -1,0 +1,223 @@
+{# Карточки страницы «Сотрудники» (#1395): всё о человеке и все действия с ним — окном
+   поверх списка, по канону окон кабинета (#636: .app-overlay-side + .app-drawer,
+   app_windows.js); строка списка — только имя, должность и вход. Импортируется
+   в team.html `with context`: формы берут выборы и тексты страницы. Права и тексты
+   действий — прежние; селекторы — контракт team.js и team_list.js в шапке team.html. #}
+{% from "_icons.html" import icon %}
+
+{# Блок служб — одна разметка на форму приглашения и на карточку (spec 0045 §6);
+   `checked` — службы, уже стоящие у человека. #}
+{% macro services_block(checked) %}
+<fieldset class="services" data-services>
+  <legend>Службы</legend>
+  {% if service_choices %}
+  <div class="chips choice-chips chips-wrap">
+    {% for service in service_choices %}
+    <label class="chip"><input type="checkbox" name="service_keys" value="{{ service.key }}"
+      {% if service.key in checked %} checked{% endif %}>{{ service.name }}</label>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="hint">У отеля ещё нет служб — пригласить можно только менеджера.</p>
+  {% endif %}
+  <p class="error" data-services-error hidden></p>
+</fieldset>
+{% endmacro %}
+
+{# Пароль того, кто выпускает менеджера (#970): в формах с уровнем — виден, пока выбран
+   «Менеджер» (team_common.js), у «Новой ссылки» — всегда внутри своей формы. #}
+{% macro manager_password(input_id, shown=False) %}
+<div class="manager-password" data-manager-password{% if not shown %} hidden{% endif %}>
+  <label for="{{ input_id }}">Ваш пароль</label>
+  <input id="{{ input_id }}" name="password" type="password" autocomplete="current-password">
+  <p class="hint">Менеджер получит доступ ко всему кабинету. Подтвердите своим паролем, что это делаете вы.</p>
+  <p class="error" data-password-error hidden></p>
+</div>
+{% endmacro %}
+
+{# Флажок «Обязательный» этапа подписи — `.check`, а не `.chip`: подпись чипа не
+   переносится, и на телефоне эта строка раздвигала страницу вбок (#1395). #}
+{% macro stage_required(name, checked) %}
+<label class="check"><input type="checkbox" name="{{ name }}"{% if checked %} checked{% endif %}>{{ memo_stage_texts.required }}</label>
+{% endmacro %}
+
+{# Окно карточки (тело — `{% call card(...) %}`); `data-card` — карточка «Сотрудников». #}
+{% macro card(card_id, title, sub) %}
+<div class="app-overlay app-overlay-side team-card" id="{{ card_id }}" data-window data-card hidden>
+<div class="app-scrim" data-window-close></div>
+<section class="app-drawer" role="dialog" aria-modal="true" aria-labelledby="{{ card_id }}-title" tabindex="-1">
+  <header class="app-window-head">
+    <div class="app-stack">
+      <h2 class="app-window-title" id="{{ card_id }}-title">{{ title }}</h2>
+      {% if sub %}<p class="app-window-sub">{{ sub }}</p>{% endif %}
+    </div>
+    <button type="button" class="app-icon-btn app-window-close" data-window-close aria-label="Закрыть">{{ icon("close", 20) }}</button>
+  </header>
+  <div class="app-window-body">
+    <p class="error" data-card-status role="alert" hidden></p>
+{{ caller() }}
+  </div>
+</section>
+</div>
+{% endmacro %}
+
+{% macro member_card(member) %}
+{% call card("member-" ~ member.user_id, member.display_name, member.job_title) %}
+    <div class="team-facts">
+      <div class="team-name">
+        {% if member.login %}<span class="team-login" data-known-login="{{ member.login }}">{{ member.login }}</span>{% endif %}
+        {% if member.is_self %}<em class="team-note">это вы</em>{% endif %}
+        {% if member.keeper_note %}<em class="team-note">{{ member.keeper_note }}</em>{% endif %}
+      </div>
+      <div class="team-meta">
+        <span class="badge badge-new">{{ member.role_label }}</span>
+        {% if member.services_label %}<span class="team-services">{{ member.services_label }}</span>{% endif %}
+        {% if member.memo_stage_chip %}<span class="team-services">{{ member.memo_stage_chip }}</span>{% endif %}
+      </div>
+      {% if member.needs_services %}<span class="hint hint-alert">Служба не выбрана — заявок не видит</span>{% endif %}
+      {% if member.active and not member.login %}<span class="hint">без логина — отключите и пригласите заново</span>{% endif %}
+      <span class="team-status"><i class="team-dot{% if member.active and member.has_entered %} team-dot-on{% endif %}" aria-hidden="true"></i>{{ member.status_label }} · {{ member.last_active_label }}{% if member.invite_accepted_local %} · приглашение принято {{ member.invite_accepted_local }}{% endif %}{% if member.push_label %} · {{ member.push_label }}{% endif %}</span>
+    </div>
+    {% if member.ai_consents %}
+    <fieldset class="team-ai" data-ai-consent data-user-id="{{ member.user_id }}"
+              data-saved="{{ ai_consent_texts.saved }}" data-failed="{{ ai_consent_texts.failed }}">
+      <legend>{{ ai_consent_texts.legend }}</legend>
+      <div class="chips choice-chips chips-wrap">
+        {% for item in member.ai_consents %}
+        <label class="chip"><input type="checkbox" name="recipient" value="{{ item.key }}"
+          {% if item.checked %} checked{% endif %}>{{ item.label }}</label>
+        {% endfor %}
+      </div>
+      <span class="hint" data-ai-consent-status role="status" hidden></span>
+    </fieldset>
+    {% endif %}
+    {% if member.can_rename %}
+    <form class="form role-form" data-name-form data-user-id="{{ member.user_id }}"
+          data-failed="{{ name_texts.failed }}">
+      <label for="name-{{ member.user_id }}">{{ name_texts.label }}</label>
+      <input id="name-{{ member.user_id }}" name="display_name" autocomplete="off" required
+             maxlength="{{ name_texts.max }}" value="{{ member.display_name }}">
+      <p class="hint">{{ name_texts.hint }}</p>
+      <p class="error" data-job-title-error role="alert" hidden></p>
+      <div class="request-actions">
+        <button type="submit" class="btn btn-secondary">{{ name_texts.save }}</button>
+      </div>
+    </form>
+    {% endif %}
+    {% if member.can_edit_job_title %}
+    <form class="form role-form" data-job-title-form data-user-id="{{ member.user_id }}"
+          data-failed="{{ job_title_texts.failed }}">
+      <label for="job-title-{{ member.user_id }}">{{ job_title_texts.label }}</label>
+      <input id="job-title-{{ member.user_id }}" name="job_title" autocomplete="off"
+             maxlength="{{ job_title_texts.max }}" value="{{ member.job_title }}">
+      <p class="hint">{{ job_title_texts.hint }}</p>
+      <p class="error" data-job-title-error role="alert" hidden></p>
+      <div class="request-actions">
+        <button type="submit" class="btn btn-secondary">{{ job_title_texts.save }}</button>
+      </div>
+    </form>
+    <form class="form role-form" data-memo-stage-form data-user-id="{{ member.user_id }}"
+          data-failed="{{ job_title_texts.failed }}">
+      <label for="memo-stage-{{ member.user_id }}">{{ memo_stage_texts.label }}</label>
+      <select id="memo-stage-{{ member.user_id }}" name="stage">
+        <option value="">{{ memo_stage_texts.none }}</option>
+        {% for stage in memo_stage_texts.choices %}
+        <option value="{{ stage }}"{% if stage == member.memo_stage %} selected{% endif %}>{{ stage }}</option>
+        {% endfor %}
+      </select>
+      {{ stage_required("required", member.memo_stage_required) }}
+      <p class="hint">{{ memo_stage_texts.hint }}</p>
+      <p class="error" data-job-title-error role="alert" hidden></p>
+      <div class="request-actions">
+        <button type="submit" class="btn btn-secondary">{{ memo_stage_texts.save }}</button>
+      </div>
+    </form>
+    {% endif %}
+    {% if member.can_manage %}
+    <form class="form role-form" data-access-form data-user-id="{{ member.user_id }}">
+      <label for="role-{{ member.user_id }}">Уровень</label>
+      <select id="role-{{ member.user_id }}" name="role_key">
+        {% for role in role_choices %}
+        <option value="{{ role.key }}"
+          {% if role.key == member.role_key %} selected{% endif %}>{{ role.label }}</option>
+        {% endfor %}
+      </select>
+      {{ services_block(member.service_keys) }}
+      {{ manager_password("password-" ~ member.user_id) }}
+      <div class="request-actions">
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+    {% endif %}
+    {% if member.can_reset or member.can_reset_signature or member.keeper_action %}
+    <div class="request-actions">
+      {% if member.can_reset %}
+      <button type="button" class="btn btn-ghost" data-action="reset-password"
+              data-user-id="{{ member.user_id }}" data-login="{{ member.login }}">Сбросить пароль</button>
+      {% endif %}
+      {% if member.can_reset_signature %}
+      <button type="button" class="btn btn-ghost" data-action="reset-signature"
+              data-user-id="{{ member.user_id }}" data-name="{{ member.display_name }}">Сбросить подпись</button>
+      {% endif %}
+      {% if member.keeper_action %}
+      <button type="button" class="btn btn-ghost" data-action="{{ member.keeper_action.key }}"
+              data-user-id="{{ member.user_id }}" data-confirm="{{ member.keeper_action.confirm }}">{{ member.keeper_action.label }}</button>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if member.can_manage or member.can_erase %}
+    <div class="request-actions team-danger">
+      {% if member.can_manage %}
+      <button type="button" class="btn btn-danger" data-action="deactivate"
+              data-user-id="{{ member.user_id }}">Отключить</button>
+      {% endif %}
+      {% if member.can_erase %}
+      <button type="button" class="btn btn-danger" data-action="erase"
+              data-user-id="{{ member.user_id }}" data-login="{{ member.login or '' }}"
+              data-name="{{ member.display_name }}">Стереть учётку</button>
+      {% endif %}
+    </div>
+    {% endif %}
+{% endcall %}
+{% endmacro %}
+
+{# Срок приглашения — в строке списка и в карточке; «Новая ссылка» обновляет оба
+   (team.js по `data-invite-state` с номером приглашения). #}
+{% macro invite_state(invite) %}
+{% if invite.expired %}
+<span class="hint hint-alert" data-invite-state="{{ invite.invite_id }}">ссылка истекла {{ invite.expires_local }}</span>
+{% else %}
+<span class="hint" data-invite-state="{{ invite.invite_id }}">до {{ invite.expires_local }}</span>
+{% endif %}
+{% endmacro %}
+
+{% macro invite_card(invite) %}
+{% call card("invite-" ~ invite.invite_id, invite.invited_name, invite.job_title) %}
+    <div class="team-facts">
+      <div class="team-name">
+        <span class="team-login" data-known-login="{{ invite.login }}">{{ invite.login }}</span>
+      </div>
+      <div class="team-meta">
+        <span class="badge badge-new">{{ invite.role_label }}</span>
+        {% if invite.services_label %}<span class="team-services">{{ invite.services_label }}</span>{% endif %}
+        {% if invite.memo_stage_chip %}<span class="team-services">{{ invite.memo_stage_chip }}</span>{% endif %}
+      </div>
+      {{ invite_state(invite) }}
+    </div>
+    <div class="request-actions">
+      <button type="button" class="btn btn-secondary" data-action="reissue-invite"
+              data-invite-id="{{ invite.invite_id }}" data-login="{{ invite.login }}"
+              data-expired="{{ 1 if invite.expired else 0 }}"
+              {%- if invite.is_manager %} data-manager-invite="1" aria-expanded="false"{% endif %}>Новая ссылка</button>
+      <button type="button" class="btn btn-ghost" data-action="revoke-invite"
+              data-invite-id="{{ invite.invite_id }}"
+              data-expired="{{ 1 if invite.expired else 0 }}">{{ "Убрать" if invite.expired else "Отозвать" }}</button>
+    </div>
+    {% if invite.is_manager %}
+    <form class="form reissue-password" data-reissue-password hidden>
+      {{ manager_password("reissue-password-" ~ invite.invite_id, shown=True) }}
+      <button type="submit" class="btn btn-primary">Выдать ссылку</button>
+    </form>
+    {% endif %}
+{% endcall %}
+{% endmacro %}
