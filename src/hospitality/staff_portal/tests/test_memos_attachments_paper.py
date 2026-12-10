@@ -141,7 +141,7 @@ async def test_archive_carries_the_files_and_the_script_checks_them(
     stem = Path(proofs_name).stem
     offer_sum = hashlib.sha256(PDF).hexdigest()
     [offer, photo] = proofs["attachments"]
-    assert proofs["format"] == 5 == evidence.ARCHIVE_FORMAT
+    assert proofs["format"] == 6 == evidence.ARCHIVE_FORMAT
     assert offer == {
         "position": 1,
         "name": OFFER,
@@ -181,7 +181,7 @@ async def test_archive_carries_the_files_and_the_script_checks_them(
     shown = _verify(folder / evidence.VERIFY_SCRIPT, "--text", code=0, tmp_path=tmp_path).stdout
     assert f"    Приложение 1: {OFFER}, SHA-256: {offer_sum}" in shown.splitlines()
     guide = files[evidence.VERIFY_GUIDE].decode()
-    assert "формат архива 5" in guide and "«вложения»" in guide
+    assert "формат архива 6" in guide and "«вложения»" in guide
 
 
 async def test_replaced_file_list_or_sheet_is_named(

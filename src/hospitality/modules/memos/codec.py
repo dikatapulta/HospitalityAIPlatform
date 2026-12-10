@@ -8,12 +8,14 @@
 
 from __future__ import annotations
 
+import enum
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import date
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.deposit_schemas import DepositRecord
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -44,6 +46,15 @@ ACTION_REJECT: Final = "memo_reject"  # «Отказ»
 ACTION_RECEIVE: Final = "memo_demand_receive"  # «Получил(а)» требование объяснения (§6.2)
 ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца или выгрузку (spec 0088 §3)
 ACTION_ACKNOWLEDGE: Final = "memo_acknowledge"  # «Ознакомлен(а)» (§13.4)
+# Шаблон «Возврат депозита» (spec 0095 §4): решение ГМ и «Принять к исполнению».
+ACTION_DECIDE: Final = "memo_decide"
+ACTION_EXECUTE: Final = "memo_execute"
+
+
+class _Stored(enum.Enum):
+    """Поля «Возврата депозита» берутся из самой записи (`memos.deposit_ciphertext`)."""
+
+    STORED = enum.auto()
 
 
 def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
@@ -70,6 +81,18 @@ def memo_body(memo: Memo) -> str:
     return open_memo(memo, "body_ciphertext", memo.body_ciphertext)
 
 
+def seal_deposit(memo: Memo, record: DepositRecord) -> bytes:
+    return seal_memo(memo, "deposit_ciphertext", record.model_dump_json())
+
+
+def memo_deposit(memo: Memo) -> DepositRecord | None:
+    """Поля и расчёт «Возврата депозита» (spec 0095 §3); у других записок — None."""
+    blob = memo.deposit_ciphertext
+    if blob is None:
+        return None
+    return DepositRecord.model_validate_json(open_memo(memo, "deposit_ciphertext", blob))
+
+
 def stored_content_hash(memo: Memo) -> str | None:
     blob = memo.content_hash_ciphertext
     return None if blob is None else open_memo(memo, "content_hash_ciphertext", blob)
@@ -81,6 +104,7 @@ def content_parts(
     acks: Iterable[uuid.UUID] = (),
     *,
     attachments: Sequence[MemoAttachmentRead] = (),
+    deposit: DepositRecord | None | Literal[_Stored.STORED] = _Stored.STORED,
 ) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
     (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id, список «На
@@ -90,11 +114,14 @@ def content_parts(
     последними, по части на файл в порядке «Приложений»: `attachment:<SHA-256>:<имя>`,
     сумма — от байтов, прочитанных из хранилища (`attachments.read_attachments`). У записки
     без ознакомления и вложений частей `ack:` и `attachment:` нет — её прежние
-    доказательства сходятся как были.
+    доказательства сходятся как были. Поля и расчёт «Возврата депозита» (spec 0095 §5) — части
+    `deposit:` в самом конце; у других записок их нет. `deposit` по умолчанию — из записи;
+    отправка передаёт расчёт, который она сама запишет.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
     demand = () if memo.demand_id is None else (f"demand:{memo.demand_id}",)
+    record = memo_deposit(memo) if deposit is _Stored.STORED else deposit
     return [
         memo.kind.value,
         memo.template_key or "",
@@ -109,6 +136,7 @@ def content_parts(
             f"attachment:{item.sha256}:{item.name}"
             for item in sorted(attachments, key=lambda item: item.position)
         ),
+        *(record.parts() if record is not None else ()),
     ]
 
 
@@ -118,9 +146,11 @@ def content_hash(
     acks: Iterable[uuid.UUID] = (),
     *,
     attachments: Sequence[MemoAttachmentRead] = (),
+    deposit: DepositRecord | None | Literal[_Stored.STORED] = _Stored.STORED,
 ) -> str:
     """SHA-256 неизменного после отправки — `content_parts`."""
-    return content_sha256(*content_parts(memo, route, acks, attachments=attachments))
+    parts = content_parts(memo, route, acks, attachments=attachments, deposit=deposit)
+    return content_sha256(*parts)
 
 
 def seal_attachment_name(row: MemoAttachment, name: str) -> bytes:

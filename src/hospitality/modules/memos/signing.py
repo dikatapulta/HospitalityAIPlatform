@@ -15,7 +15,8 @@
 Вопрос и ответ — `questions.py`; отметка ознакомления — `acknowledging.py`.
 Вложения (§5.2) входят в подтверждаемое суммой прочитанных из хранилища байтов — на обоих
 шагах заново (`attachments.memo_attachments`): файл, подменённый между шагами, даёт
-ERR-MEMO-002, как правка текста.
+ERR-MEMO-002, как правка текста. Записка «Возврат депозита» (spec 0095) идёт шагами из
+настройки отеля — маршрут, решение ГМ и подпись исполнителя собирает `deposit.py`.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from hospitality.modules.memos.access import (
     load_sheet,
     no_signature_sample,
     not_found,
+    own_signer_row,
     reached,
     recipient_ids,
     require_author,
@@ -50,6 +52,8 @@ from hospitality.modules.memos.codec import (
     ACTION_SEND,
     ACTION_SIGN,
     content_hash,
+    memo_deposit,
+    seal_deposit,
     seal_memo,
     seal_proof,
     seal_signature,
@@ -57,6 +61,8 @@ from hospitality.modules.memos.codec import (
     strokes,
     subject,
 )
+from hospitality.modules.memos.deposit import deposit_subject, is_deposit, plan_deposit_route
+from hospitality.modules.memos.deposit_schemas import DecideIntent, DepositRecord
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -106,11 +112,12 @@ logger = get_logger(module=__name__)
 
 @dataclass(frozen=True)
 class _Plan:
-    """Что подтверждается сверх текста: маршрут и список «На ознакомление» — у отправки
-    собранные ею, у остальных действий — из листов."""
+    """Что подтверждается сверх текста: маршрут, список «На ознакомление» и поля «Возврата
+    депозита» — у отправки собранные ею, у остальных действий — из листов и записи."""
 
     route: list[Stop]
     acks: list[uuid.UUID]
+    deposit: DepositRecord | None = None
 
 
 @dataclass(frozen=True)
@@ -130,24 +137,29 @@ async def _plan(
 ) -> _Plan:
     """Маршрут и ознакомляемые действия: отправка записки собирает их по нынешним этапам
     и «Сотрудникам» и проверяет участников (кто-то мог уйти из отеля); остальные действия
-    идут по листам. Пусты оба — отправить нечего (`empty`)."""
+    идут по листам. Пусты оба — отправить нечего (`empty`). Записка о возврате депозита
+    собирает маршрут шагами и расчёт по правилам на момент отправки (spec 0095 §4)."""
     if not isinstance(intent, SendIntent) or memo.author_id != staff.user_id:
-        return _Plan(route_of(rows), ack_ids(acks))
+        return _Plan(route_of(rows), ack_ids(acks), memo_deposit(memo))
     if memo.kind is MemoKind.EXPLANATION:
         await check_explanation_addressee(staff, memo)
         return _Plan([], [])
-    route = await plan_route(staff, recipient_ids(rows))
-    enabled = (await hotel_config(staff.tenant_id)).memo_acknowledgements_enabled
+    config = await hotel_config(staff.tenant_id)
+    deposit = None
+    if is_deposit(memo):
+        route, deposit = await plan_deposit_route(staff, memo, config)
+    else:
+        route = await plan_route(staff, recipient_ids(rows))
     chosen = await plan_acks(
         staff,
         memo.ack_service_keys,
         memo.ack_user_ids,
         [stop.user_id for stop in route],
-        enabled=enabled,
+        enabled=config.memo_acknowledgements_enabled,
     )
     if not route and not chosen:
         raise invalid_input("recipient_ids", "empty")
-    return _Plan(route, chosen)
+    return _Plan(route, chosen, deposit)
 
 
 def _prepare(
@@ -159,13 +171,13 @@ def _prepare(
     attachments: list[MemoAttachmentRead],
 ) -> _Prepared:
     """Можно ли этому сотруднику это действие сейчас, и что он подтверждает."""
-    memo_hash = content_hash(memo, plan.route, plan.acks, attachments=attachments)
+    memo_hash = content_hash(
+        memo, plan.route, plan.acks, attachments=attachments, deposit=plan.deposit
+    )
     if isinstance(intent, SendIntent):
         require_author(memo, staff, MemoStatus.DRAFT)
         return _Prepared(subject(memo, ACTION_SEND, memo_hash), memo_hash, None, plan)
-    own = next(
-        (r for r in rows if r.user_id == staff.user_id and r.role is SignatureRole.SIGNER), None
-    )
+    own = own_signer_row(memo, rows, staff.user_id)
     # До своего этапа получатель записку не видит — и кнопок у него нет (§3.5).
     if own is None or not reached(memo, own):
         raise not_found()
@@ -181,6 +193,11 @@ def _prepare(
     if isinstance(intent, RejectIntent):
         rejected = subject(memo, ACTION_REJECT, memo_hash, intent.comment)
         return _Prepared(rejected, memo_hash, own, plan)
+    if is_deposit(memo) and plan.deposit is not None:
+        confirmed = deposit_subject(memo, rows, own, intent, plan.deposit, memo_hash)
+        return _Prepared(confirmed, memo_hash, own, plan)
+    if isinstance(intent, DecideIntent):  # решение — только у записки о возврате депозита
+        raise wrong_state()
     return _Prepared(subject(memo, ACTION_SIGN, memo_hash), memo_hash, own, plan)
 
 
@@ -273,6 +290,7 @@ async def complete_action(
         method=proof.method.value,
         status=status.value,
         stage=memo.current_stage,
+        decision=intent.decision.value if isinstance(intent, DecideIntent) else None,
     )
     return status
 
@@ -289,6 +307,8 @@ async def _send(
     без подписантов — сразу `issued` (§13.3); объяснительная — сразу подана (§6)."""
     memo.number = await next_number(session, memo.tenant_id, memo.kind, local_year)
     memo.content_hash_ciphertext = seal_memo(memo, "content_hash_ciphertext", prepared.memo_hash)
+    if prepared.plan.deposit is not None:  # расчёт по правилам на момент отправки (spec 0095 §3)
+        memo.deposit_ciphertext = seal_deposit(memo, prepared.plan.deposit)
     memo.sent_at = now
     route = prepared.plan.route
     if memo.kind is MemoKind.EXPLANATION:
@@ -341,7 +361,8 @@ def _sign_row(
     signer: tuple[str, str | None],
 ) -> None:
     """Ответ, доказательство и снимок имени с должностью на момент подписи (§5.1, #1335):
-    переименование учётки подписанную строку не трогает."""
+    переименование учётки подписанную строку не трогает. Решение ГМ — ответ `signed` с
+    вариантом и комментарием (spec 0095 §4)."""
     if isinstance(intent, ReturnIntent | RejectIntent):
         row.response = (
             SignatureResponse.RETURNED
@@ -351,6 +372,10 @@ def _sign_row(
         row.remark_ciphertext = seal_signature(row, "remark_ciphertext", intent.comment)
     else:
         row.response = SignatureResponse.SIGNED
+    if isinstance(intent, DecideIntent):
+        row.decision = intent.decision
+        if intent.comment is not None:
+            row.remark_ciphertext = seal_signature(row, "remark_ciphertext", intent.comment)
     row.method = proof.method.value
     row.proof_ciphertext = seal_proof(row, proof)
     row.sample_id = sample_id

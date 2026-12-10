@@ -38,8 +38,9 @@ except ImportError:
     raise SystemExit(2) from None
 
 # 4 — лист ознакомления (#1371): части «ack:id» в содержимом, отметки `memo_acknowledge`;
-# 5 — вложения (#1369): части «attachment:сумма:имя», файлы в «вложения/».
-FORMAT: Final = 5
+# 5 — вложения (#1369): части «attachment:сумма:имя», файлы в «вложения/»;
+# 6 — «Возврат депозита» (spec 0095, #1397): части «deposit:…», решение ГМ и исполнитель.
+FORMAT: Final = 6
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
 ATTACHMENTS_DIR: Final = "вложения"
@@ -57,8 +58,11 @@ SIGN: Final = "memo_sign"
 RETURN: Final = "memo_return"
 REJECT: Final = "memo_reject"
 ACKNOWLEDGE: Final = "memo_acknowledge"
+DECIDE: Final = "memo_decide"
+EXECUTE: Final = "memo_execute"
 ACK_PREFIX: Final = "ack:"
 ATTACHMENT_PREFIX: Final = "attachment:"
+DEPOSIT_PREFIX: Final = "deposit:"
 # Действие → как назвать строку и сколько текстов подтверждено сверх содержимого записки.
 ACTIONS: Final = {
     SEND: ("Автор", 0),
@@ -66,6 +70,9 @@ ACTIONS: Final = {
     RETURN: ("Вернул(а) на переделку", 1),
     REJECT: ("Отказал(а)", 1),
     ACKNOWLEDGE: ("Ознакомлен(а)", 0),
+    # Решение ГМ и подпись исполнителя: вариант, удержать, вернуть, комментарий.
+    DECIDE: ("Решение", 4),
+    EXECUTE: ("Принял(а) к исполнению", 4),
 }
 # Итог записки по доказательствам → слова строки «Статус:» листа (те же, что у кабинета).
 OUTCOMES: Final = {
@@ -310,16 +317,17 @@ def attachment_problems(archive: Archive, memo: dict[str, Any]) -> list[str]:
 
 
 def outcome(memo: dict[str, Any]) -> str:
-    """Итог по доказательствам: отказ или «на переделку» — их строкой; подписали все
-    получатели — согласована; получателей нет, а ознакомляемые есть — направлена на
-    ознакомление; иначе записку отозвали (в архив идут только завершённые)."""
+    """Итог по доказательствам: отказ или «на переделку» — их строкой; подписали (решили,
+    приняли к исполнению) все получатели — согласована; получателей нет, а ознакомляемые
+    есть — направлена на ознакомление; иначе записку отозвали (в архив идут только
+    завершённые)."""
     receivers = [row for row in memo["signatures"] if row["action"] != SEND]
     actions = [row["action"] for row in receivers]
     if REJECT in actions:
         return "rejected"
     if RETURN in actions:
         return "returned"
-    if actions and all(action == SIGN for action in actions):
+    if actions and all(action in (SIGN, DECIDE, EXECUTE) for action in actions):
         return "approved"
     if not receivers and memo["acknowledgements"]:
         return "issued"
@@ -337,7 +345,8 @@ def _in_order(memo: dict[str, Any]) -> list[dict[str, Any]]:
 def roster_problems(memo: dict[str, Any]) -> list[str]:
     """Участники: автор один, адресата у записки нет, получатели с этапами — те, что
     в подписанном маршруте, ознакомляемые — те, что в подписанном списке «ack:»;
-    «на переделку» или отказ — не больше одного."""
+    «на переделку» или отказ — не больше одного; исполнитель принял то решение, что
+    подписал ГМ."""
     content, rows, acks = memo["content"], memo["signatures"], memo["acknowledgements"]
     problems = []
     if content[0] != "memo" or sum(row["action"] == SEND for row in rows) != 1:
@@ -351,7 +360,11 @@ def roster_problems(memo: dict[str, Any]) -> list[str]:
     ]
     tail = content[6:]
     signed_route = sorted(
-        (part for part in tail if not part.startswith((ACK_PREFIX, ATTACHMENT_PREFIX))),
+        (
+            part
+            for part in tail
+            if not part.startswith((ACK_PREFIX, ATTACHMENT_PREFIX, DEPOSIT_PREFIX))
+        ),
         key=lambda part: (int(part.split(":")[0]), part),
     )
     if route != signed_route or any(
@@ -365,6 +378,10 @@ def roster_problems(memo: dict[str, Any]) -> list[str]:
         problems.append("ознакомляемые в листе не те, что в подписанном списке")
     if sum(row["action"] in (RETURN, REJECT) for row in rows) > 1:
         problems.append("записку закрыли дважды")
+    decided = [row["parts"] for row in rows if row["action"] == DECIDE]
+    executed = [row["parts"] for row in rows if row["action"] == EXECUTE]
+    if len(decided) > 1 or any(not decided or parts != decided[0] for parts in executed):
+        problems.append("к исполнению принято не то решение, что подписал ГМ")
     return problems
 
 
@@ -456,6 +473,9 @@ def _show_text(memo: dict[str, Any], *, signed: bool) -> None:
         say(line, 6)
     for number, (digest, name) in enumerate(signed_attachments(memo), start=1):
         say(f"Приложение {number}: {name}, SHA-256: {digest}", 4)
+    for part in memo["content"][6:]:
+        if part.startswith(DEPOSIT_PREFIX):
+            say(f"Возврат депозита, {part[len(DEPOSIT_PREFIX) :]}", 4)
     for row in _in_order(memo):
         for part in row["parts"]:
             if part:

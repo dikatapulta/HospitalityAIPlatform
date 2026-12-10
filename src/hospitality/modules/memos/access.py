@@ -145,6 +145,17 @@ def reached(memo: Memo, row: MemoSignature) -> bool:
     )
 
 
+def own_signer_row(
+    memo: Memo, rows: Collection[MemoSignature], user_id: uuid.UUID
+) -> MemoSignature | None:
+    """Строка получателя для его действия: на нынешнем этапе, иначе первая. У шаблона с
+    заданным порядком один человек стоит на двух шагах (spec 0095 §2) — две строки."""
+    own = [row for row in rows if row.user_id == user_id and row.role is SignatureRole.SIGNER]
+    current = [row for row in own if row.stage == memo.current_stage]
+    found = current or own
+    return found[0] if found else None
+
+
 def is_acknowledger(memo: Memo, acks: Collection[MemoAcknowledgement], user_id: uuid.UUID) -> bool:
     """Ознакомляемый с выданным списком (§13.3); до выдачи записки он не видит."""
     return acks_issued(memo) and any(row.user_id == user_id for row in acks)

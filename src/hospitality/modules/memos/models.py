@@ -76,6 +76,14 @@ class SignatureResponse(enum.StrEnum):
     REJECTED = "rejected"  # «Отказ»
 
 
+class DepositDecision(enum.StrEnum):
+    """Решение ГМ по возврату депозита (spec 0095 §4): вариант строки листа шага «Решение»."""
+
+    BY_RULES = "by_rules"  # «По инструкции: удержать P % — X ₸, вернуть Y ₸»
+    NO_RETENTION = "no_retention"  # «Без удержания — вернуть всё»
+    OTHER = "other"  # «Другое» — комментарий обязателен
+
+
 def _string_enum(enum_class: type[enum.StrEnum], name: str) -> Enum:
     # Канон `request_status`: VARCHAR со значениями `.value`, а не тип Postgres.
     return Enum(
@@ -119,6 +127,8 @@ class Memo(Base):
     подача объяснительной. `addressee_id` — только у объяснительной; у записки получатели —
     строки листа с этапом, `current_stage` — этап, на котором она стоит или остановилась.
     `decision_comment_ciphertext` — колонка прежнего хода, новый код её не пишет (миграция 0089).
+    `deposit_ciphertext` — поля и расчёт шаблона «Возврат депозита» (spec 0095 §3), у других
+    записок — NULL; отправка пишет расчёт по правилам на её момент.
     `ack_service_keys`, `ack_user_ids` — выбор черновика «На ознакомление» как есть (§13.1):
     службы раскрываются в людей отправкой (`memo_acknowledgements`), выбор переносит «на
     основе». `ack_reminded_at` — последнее «Напомнить» автора (§13.5).
@@ -146,6 +156,7 @@ class Memo(Base):
         ForeignKey("memo_demands.id", ondelete="SET NULL")
     )
     decision_comment_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    deposit_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
@@ -194,7 +205,10 @@ class MemoSignature(Base):
 
     Получатели черновика — строки без ответа; правка черновика и отправка их заменяют,
     отправка ставит каждому этап (§3.2). Строка автора появляется его подтверждённой
-    отправкой. `remark_ciphertext` — комментарий «на переделку» и отказа.
+    отправкой. `remark_ciphertext` — комментарий «на переделку» и отказа, у решения ГМ — его
+    комментарий. Один сотрудник может стоять на двух шагах шаблона с заданным порядком (spec
+    0095 §2) — две строки с разным этапом; строка автора — с этапом NULL, поэтому UNIQUE
+    `NULLS NOT DISTINCT` (миграция 0098). `decision` — вариант решения ГМ (spec 0095 §4).
 
     `signer_name`, `signer_job_title` — имя и должность в момент подтверждения (§5.1,
     #1335): переименование учётки подписанную строку не трогает. NULL у имени — строка
@@ -205,7 +219,12 @@ class MemoSignature(Base):
     __tablename__ = "memo_signatures"
     __table_args__ = (
         UniqueConstraint(
-            "memo_id", "user_id", "role", name="uq_memo_signatures_memo_id_user_id_role"
+            "memo_id",
+            "user_id",
+            "role",
+            "stage",
+            name="uq_memo_signatures_memo_id_user_id_role_stage",
+            postgresql_nulls_not_distinct=True,
         ),
     )
 
@@ -221,6 +240,9 @@ class MemoSignature(Base):
         _string_enum(SignatureResponse, "memo_signature_response")
     )
     remark_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    decision: Mapped[DepositDecision | None] = mapped_column(
+        _string_enum(DepositDecision, "memo_deposit_decision")
+    )
     # `passkey` | `password` — `staff_confirm.ConfirmationMethod`.
     method: Mapped[str | None] = mapped_column(String(16))
     proof_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())

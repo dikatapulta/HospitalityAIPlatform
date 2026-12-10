@@ -22,8 +22,10 @@ from pydantic import (
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.deposit_schemas import DecideIntent, DepositFields, DepositRecord
 from hospitality.modules.memos.evidence_schemas import MemoEvidence
 from hospitality.modules.memos.models import (
+    DepositDecision,
     MemoKind,
     MemoStatus,
     SignatureResponse,
@@ -62,7 +64,9 @@ _ServiceKey = Annotated[str, StringConstraints(pattern=CATEGORY_KEY_PATTERN.patt
 class MemoDraftInput(BaseModel):
     """Черновик записки (§3.1): получатели — сотрудники с этапом; обязательных черновик
     добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя. «На
-    ознакомление» (§13.1) — службы целиком и люди; раскрывает службы отправка."""
+    ознакомление» (§13.1) — службы целиком и люди; раскрывает службы отправка. Шаблон
+    «Возврат депозита» (spec 0095 §3) — с полями `deposit` и без получателей: маршрут задан
+    шаблоном."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -72,6 +76,7 @@ class MemoDraftInput(BaseModel):
     recipient_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_RECIPIENTS)
     ack_service_keys: tuple[_ServiceKey, ...] = Field(default=(), max_length=MAX_ACK_SERVICES)
     ack_user_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_ACKNOWLEDGERS)
+    deposit: DepositFields | None = None
 
     @field_validator("recipient_ids", "ack_service_keys", "ack_user_ids")
     @classmethod
@@ -141,7 +146,8 @@ class RejectIntent(BaseModel):
 
 
 MemoIntent = Annotated[
-    SendIntent | SignIntent | ReturnIntent | RejectIntent, Field(discriminator="kind")
+    SendIntent | SignIntent | ReturnIntent | RejectIntent | DecideIntent,
+    Field(discriminator="kind"),
 ]
 
 
@@ -215,6 +221,8 @@ class SignatureRead(ProofRead):
     sample: SignatureSampleRead | None
     signer_name: str | None = None
     signer_job_title: str | None = None
+    # Решение ГМ на шаге «Решение» записки о возврате депозита (spec 0095 §4); `comment` — его.
+    decision: DepositDecision | None = None
 
 
 class QuestionRead(BaseModel):
@@ -302,6 +310,8 @@ class MemoCard(MemoSummary):
     ack_reminded_at: datetime | None = None
     # Последнее «Напомнить» нынешнего шага (§14.4); раньше его начала или не было — None.
     reminded_at: datetime | None = None
+    # «Возврат депозита» (spec 0095 §3): поля и расчёт — после отправки тот, что подписан.
+    deposit: DepositRecord | None = None
 
 
 class ArchivedMemo(MemoCard):
