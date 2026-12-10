@@ -1,7 +1,8 @@
 """Страницы раздела «Служебные записки» (`readme/memos.md`): вкладки с поиском, карточка
-записи, страница печати, форма черновика; объяснительные — требование, его фото, черновик
-и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6); «Архив» хранителя (#1214).
-Контекст собирают `memos.py` («Моя подпись»), `memos_card.py` (с `memos_search.py`),
+записи и её вложения (§5.2), страница печати, форма черновика; объяснительные — требование,
+его фото, черновик и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6); «Архив»
+хранителя (#1214). Контекст собирают `memos.py` («Моя подпись»), `memos_card.py` (с
+`memos_search.py`, `memos_attachments.py`),
 `memos_print.py`, `memos_explanations.py`, `memos_demands.py`, `memos_templates.py`,
 `memos_logo.py` и `memos_archive.py`.
 
@@ -164,6 +165,32 @@ async def demand_photo(request: Request, tenant_slug: str, demand_id: uuid.UUID)
     stored = await memos_api.read_demand_photo(result, demand_id)
     logger.info(
         "staff.memo_demand_photo_read", demand_id=str(demand_id), user_id=str(result.user_id)
+    )
+    return file_response(stored)
+
+
+@router.get(
+    "/{tenant_slug}/memos/{memo_id:uuid}/attachments/{attachment_id:uuid}",
+    include_in_schema=False,
+)
+async def memo_attachment(
+    request: Request, tenant_slug: str, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> Response:
+    """Вложение записки (§5.2) — тому, кто видит карточку (модуль); иначе ERR-MEMO-001.
+    Выдача — `file_response` узла: фото — просмотром, PDF, Word и Excel — скачиванием
+    с настоящим именем, `no-store`. Раздел выключен — 404; флаг приёма выдачу не держит.
+    Открытие — строка лога с id."""
+    del tenant_slug
+    result = await pages.page_context(request, memos.any_role)
+    if isinstance(result, Response):
+        return result
+    await memos.require_section(result)
+    stored = await memos_api.read_attachment(result, memo_id, attachment_id)
+    logger.info(
+        "staff.memo_attachment_read",
+        memo_id=str(memo_id),
+        attachment_id=str(attachment_id),
+        user_id=str(result.user_id),
     )
     return file_response(stored)
 

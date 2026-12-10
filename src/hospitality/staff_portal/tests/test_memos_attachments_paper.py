@@ -32,7 +32,7 @@ from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.ports.file_storage import FileStoragePort, get_file_storage
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import memos_archive_evidence as evidence
-from hospitality.staff_portal import memos_archive_file, memos_print
+from hospitality.staff_portal import memos_archive_file, memos_attachments
 from hospitality.staff_portal import memos_archive_verify as verify
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.tests.conftest import HOTEL_NAME, HOTEL_SLUG, PortalHotel
@@ -254,7 +254,7 @@ async def test_file_swapped_in_storage_does_not_match_on_paper_or_in_archive(
 
 
 def test_size_on_paper() -> None:
-    assert memos_print.size_text(38) == "1 КБ"
-    assert memos_print.size_text(340 * 1024) == "340 КБ"
-    assert memos_print.size_text(int(2.3 * 1024 * 1024)) == "2,3 МБ"
-    assert memos_print.size_text(10 * 1024 * 1024) == "10 МБ"
+    assert memos_attachments.size_text(38) == "1 КБ"
+    assert memos_attachments.size_text(340 * 1024) == "340 КБ"
+    assert memos_attachments.size_text(int(2.3 * 1024 * 1024)) == "2,3 МБ"
+    assert memos_attachments.size_text(10 * 1024 * 1024) == "10 МБ"

@@ -156,3 +156,12 @@
  * голубой дымкой; вопрос — серой (#1322: на стекле, без сплошной подложки). */
 .memo-chat-message { max-width: 85%; margin: 8px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2); }
 .memo-chat-answer { margin-left: auto; background: var(--accent-soft); }
+/* Вложения (spec 0077 §5.2, #1369): строка «имя · вид, размер», в черновике — «Убрать»;
+ * длинное имя файла переносится, а не раздвигает рамку на телефоне. */
+.memo-files { display: grid; gap: 6px; width: 100%; justify-items: start; }
+.memo-file-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; width: 100%; }
+.memo-file {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0;
+  padding: 8px 0; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere;
+}
+.memo-file a { min-width: 0; }

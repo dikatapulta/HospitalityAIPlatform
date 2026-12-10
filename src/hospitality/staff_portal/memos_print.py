@@ -33,6 +33,7 @@ from hospitality.staff_portal import memos_acks, memos_card, memos_logo
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import card_href, strokes_points
+from hospitality.staff_portal.memos_attachments import content_changed_text, size_text
 from hospitality.staff_portal.memos_people import (
     Person,
     directory,
@@ -51,7 +52,6 @@ Kind = memos_api.MemoKind
 _INK_PADDING: Final = 12
 _INK_MIN_WIDTH: Final = 240
 _INK_MIN_HEIGHT: Final = 120
-_MB: Final = 1024 * 1024
 
 
 async def print_context(
@@ -119,7 +119,7 @@ def sheet_context(
             }
             for attachment in card.attachments
         ],
-        "content_changed": _content_changed(card),
+        "content_changed": None if card.content_intact else content_changed_text(card),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
@@ -136,20 +136,6 @@ def sheet_context(
             kind=texts.KIND[card.kind], number=card.number, tail=tail
         ),
     }
-
-
-def size_text(size_bytes: int) -> str:
-    """«2,3 МБ», «340 КБ» — размер вложения (§5.2, тексты PR #1377)."""
-    if size_bytes >= _MB:
-        return f"{size_bytes / _MB:.1f}".replace(".", ",").removesuffix(",0") + " МБ"
-    return f"{max(1, round(size_bytes / 1024))} КБ"
-
-
-def _content_changed(card: memos_api.MemoCard) -> str | None:
-    """Строка о правке после отправки: у записки с вложениями хэш покрывает и файлы."""
-    if card.content_intact:
-        return None
-    return texts.CONTENT_CHANGED_WITH_FILES if card.attachments else texts.CONTENT_CHANGED
 
 
 def signature_ink(strokes: memos_api.SignatureStrokes) -> dict[str, Any]:

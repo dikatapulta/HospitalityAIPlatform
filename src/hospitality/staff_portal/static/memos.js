@@ -156,6 +156,8 @@
         return null;
       }
     };
+    // Вложения (static/memo_attachments.js): новый черновик сохраняется до первого файла.
+    window.NecturnMemoDraft = { save: save };
 
     var saveButton = draft.querySelector("[data-draft-save]");
     saveButton.addEventListener("click", async function () {
