@@ -23,6 +23,7 @@ from hospitality.modules.memos.acknowledging import (
 )
 from hospitality.modules.memos.archive import (
     ArchiveBuilder,
+    AttachmentReader,
     begin_archive,
     complete_archive,
     is_archive_keeper,
@@ -136,6 +137,7 @@ __all__ = [
     "ArchiveFile",
     "ArchiveMonth",
     "ArchivedMemo",
+    "AttachmentReader",
     "DemandCard",
     "DemandExplanation",
     "DemandState",

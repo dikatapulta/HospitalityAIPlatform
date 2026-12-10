@@ -37,10 +37,12 @@ except ImportError:
     print("Нужна библиотека cryptography: pip install cryptography", file=sys.stderr)
     raise SystemExit(2) from None
 
-# 4 — лист ознакомления (#1371): части «ack:id» в содержимом, отметки `memo_acknowledge`.
-FORMAT: Final = 4
+# 4 — лист ознакомления (#1371): части «ack:id» в содержимом, отметки `memo_acknowledge`;
+# 5 — вложения (#1369): части «attachment:сумма:имя», файлы в «вложения/».
+FORMAT: Final = 5
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
+ATTACHMENTS_DIR: Final = "вложения"
 CHECKSUMS: Final = "контрольные-суммы.txt"
 
 OK: Final = "сходится"
@@ -56,6 +58,7 @@ RETURN: Final = "memo_return"
 REJECT: Final = "memo_reject"
 ACKNOWLEDGE: Final = "memo_acknowledge"
 ACK_PREFIX: Final = "ack:"
+ATTACHMENT_PREFIX: Final = "attachment:"
 # Действие → как назвать строку и сколько текстов подтверждено сверх содержимого записки.
 ACTIONS: Final = {
     SEND: ("Автор", 0),
@@ -197,12 +200,13 @@ def _check_key(device: dict[str, Any], signature: bytes, signed: bytes) -> None:
 
 
 class _SheetParser(HTMLParser):
-    """Подписанные места листа `записки/*.html`: тема, абзацы, комментарии получателей."""
+    """Подписанные места листа `записки/*.html`: тема, абзацы, комментарии получателей,
+    имена и суммы «Приложений»."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.found: dict[str, list[str]] = {
-            name: [] for name in ("field", "text", "remark", "status")
+            name: [] for name in ("field", "text", "remark", "status", "file", "sum")
         }
         self._open: list[tuple[str, set[str]]] = []
         self._target: tuple[str, int] | None = None  # какое место читаем и на какой глубине
@@ -241,6 +245,10 @@ class _SheetParser(HTMLParser):
             return "remark"
         if "memo-paper-status" in classes:
             return "status"
+        if "memo-paper-file" in classes:
+            return "file"
+        if "memo-paper-sum" in classes:
+            return "sum"
         return None
 
 
@@ -265,6 +273,39 @@ def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
         problems.append("комментарии «на переделку» и отказа на листе не те, что в доказательствах")
     if found["status"] != [f"Статус: {OUTCOMES[outcome(memo)]}"]:
         problems.append("статус на листе не тот, что следует из доказательств")
+    signed = signed_attachments(memo)
+    if found["file"] != _plain([name for _, name in signed]) or found["sum"] != [
+        digest for digest, _ in signed
+    ]:
+        problems.append("«Приложения» на листе не те, что в доказательствах")
+    return problems
+
+
+def signed_attachments(memo: dict[str, Any]) -> list[tuple[str, str]]:
+    """Вложения из подписанного содержимого по порядку «Приложений»: (SHA-256, имя)."""
+    found = []
+    for part in memo["content"][6:]:
+        if part.startswith(ATTACHMENT_PREFIX):
+            digest, _, name = part[len(ATTACHMENT_PREFIX) :].partition(":")
+            found.append((digest, name))
+    return found
+
+
+def attachment_problems(archive: Archive, memo: dict[str, Any]) -> list[str]:
+    """Каждый файл в «вложения/» — тот, чья сумма подписана; список в доказательствах —
+    тот, что подписан. Нет файла или сумма другая — названо."""
+    signed = signed_attachments(memo)
+    listed = memo.get("attachments", [])
+    problems = []
+    if [(entry["sha256"], entry["name"]) for entry in listed] != signed:
+        problems.append("список вложений в доказательствах не тот, что подписан")
+    for number, (digest, name) in enumerate(signed, start=1):
+        path = listed[number - 1]["path"] if number <= len(listed) else ""
+        found = archive.read(path) if path.startswith(f"{ATTACHMENTS_DIR}/") else None
+        if found is None:
+            problems.append(f"файла вложения {number} «{name}» в архиве нет")
+        elif hashlib.sha256(found).hexdigest() != digest:
+            problems.append(f"файл вложения {number} «{name}» не тот, что подписан")
     return problems
 
 
@@ -310,7 +351,7 @@ def roster_problems(memo: dict[str, Any]) -> list[str]:
     ]
     tail = content[6:]
     signed_route = sorted(
-        (part for part in tail if not part.startswith(ACK_PREFIX)),
+        (part for part in tail if not part.startswith((ACK_PREFIX, ATTACHMENT_PREFIX))),
         key=lambda part: (int(part.split(":")[0]), part),
     )
     if route != signed_route or any(
@@ -413,6 +454,8 @@ def _show_text(memo: dict[str, Any], *, signed: bool) -> None:
     say(f"Тема: {memo['content'][2]}", 4)
     for line in memo["content"][3].splitlines():
         say(line, 6)
+    for number, (digest, name) in enumerate(signed_attachments(memo), start=1):
+        say(f"Приложение {number}: {name}, SHA-256: {digest}", 4)
     for row in _in_order(memo):
         for part in row["parts"]:
             if part:
@@ -442,6 +485,11 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     else:
         problems += sheet_problems(memo, sheet.decode("utf-8", "replace"))
     say("Лист: " + ("; ".join(problems) if problems else "совпадает с доказательствами"), 2)
+    files = attachment_problems(archive, memo)
+    if files or signed_attachments(memo):
+        count = len(signed_attachments(memo))
+        say("Вложения: " + ("; ".join(files) if files else f"{count}, файлы те, что подписаны"), 2)
+    problems += files
     # Автор, затем получатели по этапам — как на листе; затем лист ознакомления.
     rows = _in_order(memo)
     verdicts = [check_signature(memo, row) for row in rows]
