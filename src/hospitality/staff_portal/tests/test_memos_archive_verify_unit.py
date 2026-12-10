@@ -338,6 +338,21 @@ def test_acknowledgers_are_the_signed_list(
     assert (not problems) if not expected else any(expected in line for line in problems)
 
 
+def test_attachments_are_not_part_of_the_route() -> None:
+    """Части «attachment:сумма:имя» идут после маршрута и «ack:» (spec 0077 §5.2): маршрут
+    и ознакомляемые сверяются без них, а список вложений читается из них по порядку —
+    и с двоеточием в имени."""
+    memo = _with_acks(
+        _roster(SENT, (SIGNER, 1, verify.SIGN), (BOSS, 2, verify.SIGN)),
+        [READER],
+        [(READER, verify.ACKNOWLEDGE)],
+    )
+    first, second = hashlib.sha256(b"1").hexdigest(), hashlib.sha256(b"2").hexdigest()
+    memo["content"] += [f"attachment:{first}:КП: мебель.pdf", f"attachment:{second}:фото.webp"]
+    assert verify.roster_problems(memo) == []
+    assert verify.signed_attachments(memo) == [(first, "КП: мебель.pdf"), (second, "фото.webp")]
+
+
 def test_memo_without_signers_is_issued() -> None:
     """Без подписантов, с ознакомляемыми — «Направлена на ознакомление», а не «Отозвана»;
     не отметивший — «не отметил(а)»."""

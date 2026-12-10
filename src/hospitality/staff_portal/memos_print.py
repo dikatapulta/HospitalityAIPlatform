@@ -7,9 +7,11 @@ PDF делает браузер («Сохранить как PDF» в окне �
 (`memos_api.get_memo`, чужая — ERR-MEMO-001): открытие печати — тоже просмотр, строку
 журнала пишет модуль. Сами просмотры на бумагу не идут — это журнал кабинета.
 
-Чего лист не скрывает: правку текста в базе после отправки (той же строкой, что карточка),
-способ подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
+Чего лист не скрывает: правку текста или вложений в базе после отправки, способ
+подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
 записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
+Вложения (§5.2) — «Приложения» после текста: имя, размер и полная сумма SHA-256, по которой
+любой сверит файл в руках с подписанным; самих файлов на бумаге нет.
 Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
 #1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
 это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
@@ -49,6 +51,7 @@ Kind = memos_api.MemoKind
 _INK_PADDING: Final = 12
 _INK_MIN_WIDTH: Final = 240
 _INK_MIN_HEIGHT: Final = 120
+_MB: Final = 1024 * 1024
 
 
 async def print_context(
@@ -106,7 +109,17 @@ def sheet_context(
         ),
         # Абзац — строка автора: красная строка ставится у каждого, пустые не печатаются.
         "paragraphs": [line.strip() for line in card.body.splitlines() if line.strip()],
-        "content_changed": texts.CONTENT_CHANGED if not card.content_intact else None,
+        "attachments_title": texts.PRINT_ATTACHMENTS,
+        "attachments": [
+            {
+                "position": attachment.position,
+                "name": attachment.name,
+                "size": size_text(attachment.size_bytes),
+                "sha256": attachment.sha256,
+            }
+            for attachment in card.attachments
+        ],
+        "content_changed": _content_changed(card),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
@@ -123,6 +136,20 @@ def sheet_context(
             kind=texts.KIND[card.kind], number=card.number, tail=tail
         ),
     }
+
+
+def size_text(size_bytes: int) -> str:
+    """«2,3 МБ», «340 КБ» — размер вложения (§5.2, тексты PR #1377)."""
+    if size_bytes >= _MB:
+        return f"{size_bytes / _MB:.1f}".replace(".", ",").removesuffix(",0") + " МБ"
+    return f"{max(1, round(size_bytes / 1024))} КБ"
+
+
+def _content_changed(card: memos_api.MemoCard) -> str | None:
+    """Строка о правке после отправки: у записки с вложениями хэш покрывает и файлы."""
+    if card.content_intact:
+        return None
+    return texts.CONTENT_CHANGED_WITH_FILES if card.attachments else texts.CONTENT_CHANGED
 
 
 def signature_ink(strokes: memos_api.SignatureStrokes) -> dict[str, Any]:

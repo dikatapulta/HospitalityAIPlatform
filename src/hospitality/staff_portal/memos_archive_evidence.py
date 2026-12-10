@@ -1,14 +1,20 @@
 """Доказательства подписей и проверка без программы — часть файла архива (spec 0088 §4.1).
 
 `доказательства/<номер>.json` — подтверждённое и доказательства листа записки из модуля
-(`MemoEvidence`) с нынешними именами; `проверка.py` — исходник `memos_archive_verify.py`
-как есть; `как-проверить.html` — шаги и чего подпись не доказывает. Состав JSON читает
-проверка: меняется он — растёт её `FORMAT`.
+(`MemoEvidence`) с нынешними именами и вложения: имя, путь в `вложения/`, размер и сумма
+(spec 0077 §5.2); `проверка.py` — исходник `memos_archive_verify.py` как есть;
+`как-проверить.html` — шаги и чего подпись не доказывает. Состав JSON читает проверка:
+меняется он — растёт её `FORMAT`.
+
+Путь вложения — `вложения/<номер>/<место> <имя>`: место — номер в «Приложениях» листа и
+разводит одинаковые имена, а знаков, которых не примет папка Windows, в имени файла нет.
+Подписанное имя — в доказательствах как есть.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections import Counter
 from pathlib import Path
@@ -25,6 +31,13 @@ ARCHIVE_FORMAT: Final = verify.FORMAT
 EVIDENCE_DIR: Final = verify.EVIDENCE_DIR
 VERIFY_SCRIPT: Final = "проверка.py"
 VERIFY_GUIDE: Final = "как-проверить.html"
+ATTACHMENTS_DIR: Final = verify.ATTACHMENTS_DIR
+
+_UNSAFE_IN_NAME: Final = re.compile(r"[^\w-]+")
+# Знаки, которых не примет имя файла в Windows, и управляющие.
+_UNSAFE_IN_FILE: Final = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+# Имя файла вложения в папке архива — с запасом под путь распаковки в Windows (260 знаков).
+_FILE_NAME_MAX: Final = 100
 
 # Порядок в колонке «Подтверждения» — от крепкого к слабому.
 _PROOF_ORDER: Final = (
@@ -33,6 +46,26 @@ _PROOF_ORDER: Final = (
     ProofStatus.DISOWNED,
     ProofStatus.MISMATCH,
 )
+
+
+def file_stem(number: str) -> str:
+    """«СЗ-2026/14» → «СЗ-2026-14»: имя не уводит из папки архива."""
+    return _UNSAFE_IN_NAME.sub("-", number)
+
+
+def memo_stem(memo: memos_api.MemoCard) -> str:
+    # Завершённая записка отправлена, а номер выдаёт отправка (spec 0077 §3.2).
+    return file_stem(memo.number or str(memo.id))
+
+
+def attachment_path(memo: memos_api.MemoCard, attachment: memos_api.MemoAttachmentRead) -> str:
+    """`вложения/СЗ-2026-14/1 КП_мебель.pdf` (spec 0088 §4)."""
+    name = _UNSAFE_IN_FILE.sub("_", attachment.name).strip().rstrip(".")
+    stem, dot, extension = name.rpartition(".")
+    if len(name) > _FILE_NAME_MAX:
+        keep = _FILE_NAME_MAX - len(extension) - 1
+        name = f"{stem[:keep].rstrip()}.{extension}" if dot and keep > 0 else name[:_FILE_NAME_MAX]
+    return f"{ATTACHMENTS_DIR}/{memo_stem(memo)}/{attachment.position} {name}"
 
 
 def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person]) -> bytes:
@@ -49,6 +82,16 @@ def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person])
         "number": memo.number,
         "content_intact": memo.content_intact,
         **evidence,
+        "attachments": [
+            {
+                "position": attachment.position,
+                "name": attachment.name,
+                "path": attachment_path(memo, attachment),
+                "size_bytes": attachment.size_bytes,
+                "sha256": attachment.sha256,
+            }
+            for attachment in memo.attachments
+        ],
     }
     return json.dumps(payload, ensure_ascii=False, indent=2).encode()
 
@@ -67,6 +110,7 @@ def guide_page(*, hotel: str, title: str) -> bytes:
         format=ARCHIVE_FORMAT,
         script=VERIFY_SCRIPT,
         evidence_dir=EVIDENCE_DIR,
+        attachments_dir=ATTACHMENTS_DIR,
         checksums=verify.CHECKSUMS,
         answers={
             "ok": verify.OK,
