@@ -1,8 +1,9 @@
 {# Лист записки (spec 0077 §5.1): один на страницу печати (memo_print.html) и на файл архива
    (memo_archive_sheet.html, spec 0088 §4). Контекст — memos_print.sheet_context; вид —
    static/memo_print.css. Скриптов и ссылок внутри листа нет. Классы memo-paper-fields,
-   memo-paper-text и memo-paper-remark читает проверка архива (memos_archive_verify.py) — в листе
-   ознакомления (memo-paper-acks, spec 0077 §13.6) их нет. #}
+   memo-paper-text, memo-paper-remark, memo-paper-status, memo-paper-file и memo-paper-sum
+   читает проверка архива (memos_archive_verify.py) — в листе ознакомления (memo-paper-acks,
+   spec 0077 §13.6) их нет. #}
 {% from "_memo_signature_svg.html" import signature_ink %}
 {% macro mark(line) %}
 <span class="memo-paper-ink">{% if line.ink %}{{ signature_ink(line.ink, "Подпись: " ~ line.name) }}{% endif %}</span>
@@ -21,6 +22,14 @@
   <div class="memo-paper-text">
     {% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
   </div>
+  {% if attachments %}
+  <section class="memo-paper-attachments">
+    <h2>{{ attachments_title }}</h2>
+    <ol>
+      {% for file in attachments %}<li>{{ file.position }}. <span class="memo-paper-file">{{ file.name }}</span> — {{ file.size }}, SHA-256: <span class="memo-paper-sum">{{ file.sha256 }}</span></li>{% endfor %}
+    </ol>
+  </section>
+  {% endif %}
   {% if content_changed %}<p class="memo-paper-alert">{{ content_changed }}</p>{% endif %}
   <div class="memo-paper-row">
     <span><b>{{ author.label }}:</b> {{ author.name }}</span>

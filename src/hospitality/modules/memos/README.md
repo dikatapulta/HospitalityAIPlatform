@@ -167,9 +167,11 @@
   `begin_archive(staff, month) -> ConfirmationRequest` → окно подтверждения →
   `complete_archive(staff, month, answer, build) -> ArchiveFile`; `month` — первое число месяца, не
   закончившийся или без записок — ERR-PLATFORM-002 (`not_in_archive`). Подтверждаемое — отель и месяц
-  (`ACTION_ARCHIVE`). `build(MonthArchive) -> bytes` — сборщик файла кабинета: модуль читает месяц,
+  (`ACTION_ARCHIVE`). `build(MonthArchive, read) -> bytes` — сборщик файла кабинета: модуль читает месяц,
   зовёт его, считает SHA-256 и пишет строку журнала, и только потом отдаёт файл — без подтверждения и
-  без строки журнала прочитать месяц нельзя. `MonthArchive.memos` — завершённые (решение или отзыв после отправки) записки вида
+  без строки журнала прочитать месяц нельзя. `read` (`AttachmentReader`) — байты вложения этого месяца
+  по `MemoAttachmentRead.id`, по одному файлу (spec 0088 §4); чужое id — ERR-MEMO-001, файла нет —
+  ERR-FILES-006. `MonthArchive.memos` — завершённые (решение или отзыв после отправки) записки вида
   `memo` карточками без просмотров (`ArchivedMemo`, `completed_at`) с доказательствами подписей (`evidence: MemoEvidence`), `unfinished` — номера,
   отправленные до конца месяца и не завершённые сейчас, без текста. Выгрузку участник видит на
   карточке своей записки (`MemoCard.archive_exports`): кто, когда, чем подтвердил (`method`, `proof_status`) и

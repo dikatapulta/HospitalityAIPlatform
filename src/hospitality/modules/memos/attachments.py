@@ -81,20 +81,25 @@ async def attachment_rows(
     return found
 
 
+async def attachment_file(attachment_id: uuid.UUID, file_id: uuid.UUID) -> StoredFile:
+    """Файл вложения из хранилища. Строка есть, а файла нет — хранилище потеряло данные:
+    ERR-FILES-006, как у узла, а не «не найден»."""
+    try:
+        return await read_file(file_id)
+    except AppError as exc:
+        if exc.code != ERR_FILE_NOT_FOUND:
+            raise
+        logger.warning("memo_attachment_file_missing", attachment_id=str(attachment_id))
+        raise AppError(
+            code=ERR_FILE_STORAGE, message="Файлы сейчас недоступны.", status_code=503
+        ) from exc
+
+
 async def read_attachments(rows: Iterable[MemoAttachment]) -> list[MemoAttachmentRead]:
-    """Вложения с суммой прочитанных байтов — по одному файлу в памяти. Строка есть, а файла
-    нет — хранилище потеряло данные: ERR-FILES-006, как у узла, а не «не найден»."""
+    """Вложения с суммой прочитанных байтов — по одному файлу в памяти."""
     read: list[MemoAttachmentRead] = []
     for row in sorted(rows, key=lambda item: item.position):
-        try:
-            stored = await read_file(row.file_id)
-        except AppError as exc:
-            if exc.code != ERR_FILE_NOT_FOUND:
-                raise
-            logger.warning("memo_attachment_file_missing", attachment_id=str(row.id))
-            raise AppError(
-                code=ERR_FILE_STORAGE, message="Файлы сейчас недоступны.", status_code=503
-            ) from exc
+        stored = await attachment_file(row.id, row.file_id)
         read.append(
             MemoAttachmentRead(
                 id=row.id,

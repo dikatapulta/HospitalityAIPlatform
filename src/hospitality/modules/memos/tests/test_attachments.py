@@ -27,6 +27,7 @@ from hospitality.modules.memos.tests.conftest import (
 from hospitality.modules.memos.tests.test_acknowledgements import _device, _mark
 from hospitality.modules.memos.tests.test_archive import (
     MARCH_START,
+    _Builder,
     _download,
     _make_keeper,
     _shift,
@@ -339,12 +340,18 @@ async def test_month_archive_carries_attachments_and_their_signed_parts(acceptin
         await act(hotel, staff, memo_id, SIGN)
     await _shift(hotel, memo_id, sent_at=MARCH_START, decided_at=MARCH_START + timedelta(hours=1))
 
-    [archived] = (await _download(hotel, hotel.outsider)).memos
+    builder = _Builder()
+    [archived] = (await _download(hotel, hotel.outsider, builder=builder)).memos
 
     [offer] = archived.attachments
     assert (offer.position, offer.name, offer.size_bytes) == (1, "КП_мебель.pdf", len(PDF))
     assert archived.evidence.content[-1] == f"attachment:{offer.sha256}:КП_мебель.pdf"
     assert archived.content_intact is True
+    # Сборщик читает файлы вложений месяца читателем модуля (spec 0088 §4) — и только их.
+    assert builder.files == {offer.id: PDF}
+    assert builder.read is not None
+    with tenant_context(hotel.tenant_id):
+        assert await _code(builder.read(uuid.uuid4())) == "ERR-MEMO-001"
 
 
 async def test_acknowledgement_covers_the_attachments_too(accepting: Hotel) -> None:
