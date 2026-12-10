@@ -1,0 +1,1 @@
+- [ ] 10.12 — ревью PR #1400 — причина отказа `leadership` у ERR-PLATFORM-002 (`POST …/api/memos/demands`, #1394) не названа в перечне отказов `src/hospitality/staff_portal/readme/memos.md` (строка API требований: «`not_a_member`, `not_your_service`») и в docstring `staff_portal/memos_demands_api.py`; README модуля `memos` её уже называет.
