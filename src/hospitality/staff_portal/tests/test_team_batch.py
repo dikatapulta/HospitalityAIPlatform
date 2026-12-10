@@ -211,6 +211,6 @@ async def test_team_page_has_batch_form_sheet_and_scripts(
     assert "Не передавайте листок другим." in page
     assert f'data-known-login="{portal_hotel.login}"' in page
     scripts = re.findall(r'src="/staff/static/(team\w*\.js)', page)
-    assert scripts == ["team_common.js", "team.js", "team_batch.js"]
+    assert scripts == ["team_common.js", "team_list.js", "team.js", "team_batch.js"]
     for script in scripts:
         assert (await client.get(f"/staff/static/{script}")).status_code == 200

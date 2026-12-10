@@ -277,8 +277,9 @@ async def _subscribe_directly(tenant_id: Any, user_id: Any, endpoint: str) -> No
 
 
 def _status_line(page: str, name: str) -> str:
-    row = page.split(f'<span class="list-item-title">{name}</span>', 1)[1]
-    match = re.search(r'<span class="team-status">.*?</span>', row, re.S)
+    # Отметка — в карточке сотрудника (#1395), а не в строке списка.
+    card = page.split(f'-title">{name}</h2>', 1)[1]
+    match = re.search(r'<span class="team-status">.*?</span>', card, re.S)
     assert match is not None
     return match.group(0)
 
