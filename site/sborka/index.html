@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Сервер для Necturn — шпаргалка для коммерческого предложения</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F3F5F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A0E17" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230D1424' d='M8 4h15a6 6 0 0 1 6 6v10a6 6 0 0 1-6 6h-8l-6.5 4.5V26H8a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z'/%3E%3Cpath stroke='%23F3F5F9' d='M10.5 20.5v-8M10.5 15.2c0-2.3 1.6-3.8 3.9-3.8s3.9 1.5 3.9 3.8v5.3' fill='none' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle fill='%23B8862F' stroke='%23F3F5F9' cx='24.5' cy='7.5' r='5' stroke-width='2.2'/%3E%3C/svg%3E">
+<style>
+/* Шпаргалка поставщику на сервер (#1408): один файл, без сборки и внешних загрузок.
+   Токены и шапка — как на главной necturn.com (site/index.html). */
+:root {
+  color-scheme: light;
+  --bg: #F3F5F9; --surface: #FFFFFF; --surface-2: #F6F8FB;
+  --ink: #0D1424; --ink-2: #353F55; --muted: #5B6579;
+  --line: #DDE2EB; --line-strong: #C7CEDA;
+  --brass: #B8862F; --brass-ink: #875A10; --brass-soft: #F4E8D0;
+  --sea: #237F76; --sea-soft: #D8EEEA; --alert: #B9412C; --alert-soft: #F7E1DC;
+  --glass: rgba(255, 255, 255, 0.74);
+  --shadow-sm: 0 1px 2px rgba(13, 20, 36, 0.06), 0 8px 20px -10px rgba(13, 20, 36, 0.18);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --wrap: 1120px;
+  --gutter: clamp(14px, 4vw, 40px);
+  --radius: 20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0A0E17; --surface: #121A2A; --surface-2: #172135;
+    --ink: #ECEFF5; --ink-2: #C3CAD8; --muted: #8E98AD;
+    --line: #222C40; --line-strong: #2F3A52;
+    --brass: #E2B566; --brass-ink: #EBC47D; --brass-soft: #2A2315;
+    --sea: #5CC3B8; --sea-soft: #0F2F2C; --alert: #E0674F; --alert-soft: #331A16;
+    --glass: rgba(20, 28, 45, 0.74);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 20px -10px rgba(0, 0, 0, 0.6);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 132px; }
+body { margin: 0; overflow-x: clip; background: var(--bg); color: var(--ink); font: 400 1rem/1.55 var(--font-sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { margin: 0; font-family: var(--font-display); text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+b { font-weight: 650; }
+a { color: inherit; }
+.wrap { max-width: var(--wrap); margin-inline: auto; padding-inline: var(--gutter); }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+
+/* ---------- Шапка: стеклянная пилюля, закреплена при прокрутке ---------- */
+.site-header { position: sticky; top: 0; z-index: 50; padding: calc(10px + env(safe-area-inset-top, 0px)) var(--gutter) 0; }
+.bar {
+  display: flex; align-items: center; gap: 10px; max-width: calc(var(--wrap) - 2 * var(--gutter)); margin-inline: auto;
+  padding: 7px 7px 7px 14px; border: 1px solid var(--line); border-radius: 18px;
+  background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+  box-shadow: var(--shadow-sm);
+}
+.brand { display: inline-flex; flex: none; align-items: center; gap: 9px; text-decoration: none; font: 700 1.125rem/1 var(--font-display); letter-spacing: -0.02em; }
+.brand svg { width: 30px; height: 30px; display: block; }
+.brand .bubble { fill: var(--ink); }
+.brand .letter { stroke: var(--bg); }
+.brand .dot { fill: var(--brass); stroke: var(--bg); }
+.nav { display: flex; gap: 2px; margin-left: auto; }
+.nav a {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 12px;
+  color: var(--ink-2); font-weight: 560; font-size: 0.95rem; text-decoration: none; white-space: nowrap;
+}
+.nav a:hover { background: var(--surface-2); color: var(--ink); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  border: 1px solid transparent; border-radius: 13px; font: 600 0.95rem/1 var(--font-sans); cursor: pointer;
+  background: var(--ink); color: var(--bg); white-space: nowrap; transition: transform 0.15s, background 0.15s;
+}
+.btn:active { transform: scale(0.98); }
+.btn svg { width: 18px; height: 18px; flex: none; }
+.btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+.btn-ghost:hover { border-color: var(--brass); }
+.btn.done { background: var(--sea); color: #fff; }
+
+/* ---------- Первый экран ---------- */
+.hero { position: relative; padding-block: clamp(36px, 7vw, 76px) clamp(20px, 4vw, 36px); }
+.hero::before {
+  content: ""; position: absolute; top: -160px; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%); z-index: -1; pointer-events: none;
+  background: radial-gradient(520px 320px at 12% 30%, rgba(184, 134, 47, 0.18), transparent 70%),
+              radial-gradient(520px 340px at 88% 10%, rgba(35, 127, 118, 0.14), transparent 70%);
+}
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--brass-ink); font-weight: 650; font-size: 0.82rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.eyebrow::before { content: ""; width: 22px; height: 2px; border-radius: 2px; background: var(--brass); }
+.hero h1 { margin: 14px 0 12px; font-size: clamp(2rem, 5.4vw, 3.4rem); line-height: 1.06; letter-spacing: -0.035em; max-width: 17ch; }
+.hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--brass-ink), var(--sea)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { color: var(--ink-2); font-size: clamp(1.02rem, 1.6vw, 1.15rem); max-width: 60ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-weight: 620; font-size: 0.93rem; box-shadow: var(--shadow-sm); }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--brass); }
+.chip.minor { box-shadow: none; background: transparent; color: var(--muted); font-weight: 550; }
+.chip.minor::before { background: var(--line-strong); }
+
+/* ---------- Разделы ---------- */
+section { padding-block: clamp(28px, 5vw, 48px); }
+.sec-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 24px; margin-bottom: 20px; }
+.sec-head h2 { font-size: clamp(1.5rem, 3.2vw, 2.1rem); letter-spacing: -0.025em; line-height: 1.12; }
+.sec-head p { color: var(--muted); max-width: 52ch; }
+.num { display: block; color: var(--brass-ink); font: 650 0.8rem/1 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; }
+
+/* Конструктор: карточка на деталь */
+.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.part { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); min-width: 0; }
+.part h3 { font-size: 1.15rem; letter-spacing: -0.015em; }
+.part ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.part li { position: relative; padding: 9px 12px 9px 38px; border-radius: 12px; font-size: 0.95rem; line-height: 1.42; overflow-wrap: anywhere; }
+.part li::before { position: absolute; left: 11px; top: 9px; width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; font-size: 0.72rem; font-weight: 800; color: #fff; }
+.ok li { background: var(--sea-soft); }
+.ok li::before { content: "✓"; background: var(--sea); }
+.no li { background: var(--alert-soft); }
+.no li::before { content: "✕"; background: var(--alert); }
+.tag { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; margin-bottom: -5px; }
+.tag.y { color: var(--sea); }
+.tag.n { color: var(--alert); }
+.why { margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--line-strong); color: var(--muted); font-size: 0.86rem; line-height: 1.45; }
+.why b { color: var(--ink-2); }
+.part.intel { background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(135deg, var(--line), var(--line-strong)) border-box; border-style: dashed; }
+
+/* Сборки */
+.builds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.build { position: relative; display: flex; flex-direction: column; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden; }
+.build::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: var(--brass); }
+.build.server::before { background: var(--sea); }
+.build h3 { font-size: 1.45rem; letter-spacing: -0.02em; }
+.build .hint { color: var(--muted); margin: 4px 0 16px; font-size: 0.95rem; }
+.rows { margin: 0 0 18px; }
+.row { display: grid; grid-template-columns: minmax(92px, 30%) minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.row dt { color: var(--muted); font-size: 0.88rem; }
+.row dd { margin: 0; font-weight: 560; overflow-wrap: anywhere; }
+.row .price { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 400; }
+.row.total { border-bottom: 0; border-top: 2px solid var(--ink); margin-top: -1px; }
+.row.total dt, .row.total .price { color: var(--ink); font-weight: 700; }
+.build .btn { margin-top: auto; width: 100%; }
+
+/* Правила */
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.rule { padding: 18px 20px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--brass) 40%, transparent); background: var(--brass-soft); }
+.rule b { display: block; margin-bottom: 4px; color: var(--brass-ink); }
+.rule p { color: var(--ink-2); font-size: 0.95rem; }
+.src { margin-top: 18px; color: var(--muted); font-size: 0.84rem; }
+
+footer { padding: 28px 0 calc(36px + env(safe-area-inset-bottom, 0px)); color: var(--muted); font-size: 0.88rem; }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 22px; }
+
+.toast {
+  position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 80; transform: translate(-50%, 20px);
+  width: max-content; max-width: calc(100vw - 32px); text-align: center;
+  padding: 12px 18px; border-radius: 14px; background: var(--ink); color: var(--bg); font-weight: 600; box-shadow: var(--shadow-sm);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Телефон ---------- */
+@media (max-width: 760px) {
+  .bar { flex-wrap: wrap; padding: 6px; gap: 6px; }
+  .brand { padding-left: 8px; }
+  .bar .print-btn { margin-left: auto; min-height: 40px; padding: 0 14px; }
+  .nav { order: 3; width: 100%; margin: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+  .nav a { flex: 1; justify-content: center; padding: 0 6px; min-height: 42px; }
+  .builds { grid-template-columns: 1fr; }
+  .part, .build { padding: 18px; }
+  .btn { min-height: 50px; }
+}
+@media (max-width: 380px) {
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .row dt { grid-column: 1 / -1; }
+}
+
+/* ---------- Печать: A4, две страницы ---------- */
+@page { size: A4; margin: 13mm 13mm 15mm; }
+@media print {
+  :root { color-scheme: light; --bg: #fff; --surface: #fff; --ink: #1b2230; --ink-2: #1b2230; --muted: #5a6475; --line: #e1e5ec; --line-strong: #b9c3d3; --sea: #1e7a3c; --sea-soft: #fff; --alert: #b3261e; --alert-soft: #fff; --brass-soft: #fff8e3; --brass-ink: #7a5310; }
+  body { font-size: 9.6pt; line-height: 1.38; }
+  .site-header, .build .btn, .toast, footer, .hero::before { display: none !important; }
+  .hero { padding: 0 0 6pt; }
+  .hero h1 { font-size: 17pt; margin: 2pt 0 3pt; max-width: none; }
+  .hero h1 em { color: inherit; background: none; }
+  .lead { font-size: 9.6pt; }
+  .chips { margin-top: 5pt; gap: 4pt; }
+  .chip { padding: 1pt 6pt; box-shadow: none; font-size: 8pt; gap: 4pt; }
+  .chip::before { width: 5pt; height: 5pt; }
+  section { padding: 6pt 0; }
+  .sec-head { margin-bottom: 6pt; }
+  .sec-head h2 { font-size: 12pt; }
+  .sec-head p { display: none; }
+  .wrap { padding: 0; max-width: none; }
+  .parts { grid-template-columns: 1fr 1fr; gap: 6pt; }
+  .part, .build { box-shadow: none; border-radius: 6pt; padding: 6pt 8pt; gap: 3pt; break-inside: avoid; }
+  .part h3 { font-size: 10.5pt; }
+  .part ul { gap: 1pt; }
+  .part li { padding: 0 0 0 13pt; font-size: 9pt; line-height: 1.3; }
+  .part li::before { left: 0; top: 0; width: auto; height: auto; background: none; font-size: 9pt; }
+  .ok li::before { color: var(--sea); }
+  .no li::before { color: var(--alert); }
+  .tag { font-size: 7pt; margin: 0; }
+  .why { font-size: 8.2pt; line-height: 1.3; padding-top: 3pt; }
+  .num { margin-bottom: 2pt; font-size: 7pt; }
+  #builds { break-before: page; }
+  .builds { grid-template-columns: 1fr 1fr; gap: 10pt; }
+  #rules { padding-top: 12pt; }
+  .build { border: 1.5px solid #1b2230; }
+  .build::before { display: none; }
+  .build h3 { font-size: 11.5pt; }
+  .build .hint { font-size: 8.8pt; margin: 0 0 4pt; }
+  .row { padding: 3.5pt 0; grid-template-columns: 30% 1fr auto; }
+  .row dt, .row dd { font-size: 9pt; }
+  .row .price { color: #8a94a6; }
+  .rule { padding: 6pt 9pt; border-radius: 6pt; }
+  .rule p, .src { font-size: 8.6pt; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn, .toast { transition: none; } }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="bar">
+    <a class="brand" href="https://necturn.com/" aria-label="Necturn">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path class="bubble" d="M8 4h15a6 6 0 0 1 6 6v10a6 6 0 0 1-6 6h-8l-6.5 4.5V26H8a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z"/>
+        <path class="letter" d="M10.5 20.5v-8M10.5 15.2c0-2.3 1.6-3.8 3.9-3.8s3.9 1.5 3.9 3.8v5.3" fill="none" stroke-width="2.6" stroke-linecap="round"/>
+        <circle class="dot" cx="24.5" cy="7.5" r="5" stroke-width="2.2"/>
+      </svg>
+      <span>Necturn</span>
+    </a>
+    <nav class="nav" aria-label="Разделы">
+      <a href="#parts">Конструктор</a><a href="#builds">Сборки</a><a href="#rules">Правила</a>
+    </nav>
+    <button class="btn btn-ghost print-btn" type="button" data-print>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>
+      Печать / PDF
+    </button>
+  </div>
+</header>
+
+<main>
+<div class="hero wrap">
+  <span class="eyebrow">Для поставщика</span>
+  <h1>Сервер для Necturn — <em>шпаргалка для КП</em></h1>
+  <p class="lead">Чтобы собрать коммерческое предложение с первого раза. Сначала — что подходит по каждой детали, затем — две готовые сборки, в которые остаётся вписать цены.</p>
+  <div class="chips">
+    <span class="chip">8 ядер с AVX2</span><span class="chip">32 ГБ памяти ECC</span><span class="chip">2 × 1 ТБ NVMe зеркалом</span><span class="chip">ИБП с USB</span>
+    <span class="chip minor">без видеокарты</span><span class="chip minor">без Windows — систему ставим сами</span>
+  </div>
+</div>
+
+<section id="parts" class="wrap">
+  <div class="sec-head">
+    <h2><span class="num">01 · Конструктор</span>Что подходит по каждой детали</h2>
+    <p>Зелёное можно ставить, красное — нет. Внизу карточки — почему.</p>
+  </div>
+  <div class="parts">
+    <article class="part">
+      <h3>Процессор</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li>AMD Ryzen 7 7700, Ryzen 7 9700X (8 ядер, 65 Вт)</li><li>Ryzen 9 7900 (12 ядер) — с запасом</li><li>AMD EPYC 4004 серии с 8+ ядрами (серверный, AM5)</li></ul>
+      <span class="tag n">Не подходит</span>
+      <ul class="no"><li>Ryzen 8000G (8500G, 8600G, 8700G)</li><li>Ryzen 5 (6 ядер)</li><li>Celeron, Pentium</li></ul>
+      <p class="why"><b>Почему:</b> 8000G не работают с памятью ECC; у Ryzen 5 меньше 8 ядер; у старых Celeron/Pentium нет AVX2.</p>
+    </article>
+    <article class="part">
+      <h3>Материнская плата</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li>AM5, в характеристиках на сайте производителя написано <b>«ECC Un-buffered»</b></li><li>проверено: <b>ASUS TUF Gaming B650-Plus</b>, <b>Supermicro H13SAE-MF</b></li></ul>
+      <span class="tag n">Не подходит</span>
+      <ul class="no"><li>плата, где про ECC ничего не сказано</li></ul>
+      <p class="why"><b>Почему:</b> ECC работает, только если его поддерживают и процессор, и плата. Нужны 2 слота M.2.</p>
+    </article>
+    <article class="part">
+      <h3>Оперативная память</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li><b>DDR5 ECC Unbuffered (UDIMM)</b>, 2 × 16 ГБ, 4800–5600 МГц — серверная память (Kingston Server Premier, Micron, Samsung и т. п.)</li></ul>
+      <span class="tag n">Не подходит</span>
+      <ul class="no"><li>обычная/игровая DDR5 без ECC</li><li>RDIMM (регистровая)</li></ul>
+      <p class="why"><b>Почему:</b> ECC сама исправляет сбои памяти — для сервера, который работает годами. RDIMM на эти платы не ставится.</p>
+    </article>
+    <article class="part">
+      <h3>SSD</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li>2 × 1 ТБ NVMe M.2 с высоким ресурсом: WD Red SN700, Kingston KC3000, Samsung 990 Pro</li></ul>
+      <span class="tag n">Не подходит</span>
+      <ul class="no"><li>бюджетные без кэша и QLC (Patriot P300/P310, Kingston NV2/NV3 и т. п.)</li><li>256 ГБ</li></ul>
+      <p class="why"><b>Почему:</b> два одинаковых диска работают зеркалом: умер один — работает второй. База пишет каждый день — нужен ресурс записи.</p>
+    </article>
+    <article class="part">
+      <h3>Блок питания</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li>450–650 Вт, 80 PLUS Bronze или лучше, известный бренд</li></ul>
+      <span class="tag n">Не подходит</span>
+      <ul class="no"><li>no-name без сертификата</li></ul>
+      <p class="why"><b>Почему:</b> сервер берёт 100–150 Вт, нужен не запас, а надёжность.</p>
+    </article>
+    <article class="part">
+      <h3>Охлаждение, корпус</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li>башенный кулер; корпус под размер платы, 2+ вентилятора</li></ul>
+      <p class="why"><b>Почему:</b> работает круглосуточно — нужен нормальный продув.</p>
+    </article>
+    <article class="part">
+      <h3>ИБП</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li>линейно-интерактивный, от 800 ВА, <b>с USB</b> для связи с компьютером</li></ul>
+      <span class="tag n">Не подходит</span>
+      <ul class="no"><li>без USB</li></ul>
+      <p class="why"><b>Почему:</b> по USB сервер узнаёт, что пропал свет, и сам аккуратно выключается.</p>
+    </article>
+    <article class="part intel">
+      <h3>Если Intel</h3>
+      <span class="tag y">Подходит</span>
+      <ul class="ok"><li>Xeon E-2400 (8 ядер) на плате C262/C266</li><li>Core i5/i7 12–14 пок. на плате <b>W680</b></li></ul>
+      <span class="tag n">Не подходит</span>
+      <ul class="no"><li>Core на платах B760, H770, Z790</li></ul>
+      <p class="why"><b>Почему:</b> у Intel ECC работает только с Xeon или с чипсетом W680.</p>
+    </article>
+  </div>
+</section>
+
+<section id="builds" class="wrap">
+  <div class="sec-head">
+    <h2><span class="num">02 · Сборки</span>Две готовые сборки — впишите цены</h2>
+    <p>Кнопка под сборкой копирует её списком «деталь — модель» — для КП или WhatsApp.</p>
+  </div>
+  <div class="builds">
+    <article class="build" data-build>
+      <h3>Базовая</h3>
+      <p class="hint">Обычные детали, ECC — через плату с поддержкой.</p>
+      <dl class="rows">
+        <div class="row"><dt>Процессор</dt><dd>AMD Ryzen 7 7700</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Плата</dt><dd>ASUS TUF Gaming B650-Plus</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Память</dt><dd>2 × 16 ГБ DDR5 ECC UDIMM</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>SSD</dt><dd>2 × 1 ТБ WD Red SN700 / Kingston KC3000 / Samsung 990 Pro</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Блок питания</dt><dd>550–650 Вт, 80 PLUS Bronze</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Кулер</dt><dd>башенный</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Корпус</dt><dd>ATX, 2+ вентилятора</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>ИБП</dt><dd>от 800 ВА, с USB</dd><dd class="price">___ ₸</dd></div>
+        <div class="row total" data-skip><dt>Итого</dt><dd></dd><dd class="price">___ ₸</dd></div>
+      </dl>
+      <button class="btn" type="button" data-copy>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <span>Скопировать списком</span>
+      </button>
+    </article>
+    <article class="build server" data-build>
+      <h3>Серверная</h3>
+      <p class="hint">Серверная плата — рассчитана на круглосуточную работу.</p>
+      <dl class="rows">
+        <div class="row"><dt>Процессор</dt><dd>AMD Ryzen 7 7700 или EPYC 4004 (8+ ядер)</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Плата</dt><dd>Supermicro H13SAE-MF</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Память</dt><dd>2 × 16 ГБ DDR5 ECC UDIMM</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>SSD</dt><dd>2 × 1 ТБ WD Red SN700 / Kingston KC3000 / Samsung 990 Pro</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Блок питания</dt><dd>550–650 Вт, 80 PLUS Bronze</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Кулер</dt><dd>башенный</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>Корпус</dt><dd>ATX, 2+ вентилятора</dd><dd class="price">___ ₸</dd></div>
+        <div class="row"><dt>ИБП</dt><dd>от 800 ВА, с USB</dd><dd class="price">___ ₸</dd></div>
+        <div class="row total" data-skip><dt>Итого</dt><dd></dd><dd class="price">___ ₸</dd></div>
+      </dl>
+      <button class="btn" type="button" data-copy>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <span>Скопировать списком</span>
+      </button>
+    </article>
+  </div>
+</section>
+
+<section id="rules" class="wrap">
+  <div class="sec-head"><h2><span class="num">03 · Правила</span>Если что-то не сходится</h2></div>
+  <div class="rules">
+    <div class="rule"><b>Если чего-то нет в наличии</b><p>Замените на любую деталь из списка «Подходит» в конструкторе и отметьте замену в КП.</p></div>
+    <div class="rule"><b>Плата другой модели</b><p>Приложите ссылку на её характеристики, где указана поддержка ECC Un-buffered.</p></div>
+    <div class="rule"><b>Нужен вывод изображения</b><p>HDMI или DisplayPort — один раз, чтобы установить систему; проверьте, что процессор и плата его дают.</p></div>
+    <div class="rule"><b>Windows не нужна</b><p>Систему установим сами.</p></div>
+  </div>
+  <p class="src">Поддержка ECC Un-buffered у ASUS TUF Gaming B650-Plus и Supermicro H13SAE-MF сверена по страницам характеристик на сайтах производителей 10.12.2026.</p>
+</section>
+</main>
+
+<footer><div class="wrap"><span>Necturn · шпаргалка поставщику</span><a href="https://necturn.com/">necturn.com</a></div></footer>
+<div class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var toast = document.querySelector(".toast");
+  var timer;
+  function say(text) {
+    toast.textContent = text;
+    toast.classList.add("show");
+    clearTimeout(timer);
+    timer = setTimeout(function () { toast.classList.remove("show"); }, 2200);
+  }
+  function listOf(build) {
+    var lines = [build.querySelector("h3").textContent.trim() + " сборка — сервер для Necturn"];
+    build.querySelectorAll(".row:not([data-skip])").forEach(function (row) {
+      lines.push(row.querySelector("dt").textContent.trim() + " — " + row.querySelector("dd").textContent.trim());
+    });
+    return lines.join("\n");
+  }
+  // Запасной путь для браузеров без Clipboard API (страница по http, старый WebView).
+  function legacyCopy(text) {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    area.remove();
+    return ok;
+  }
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    var label = button.querySelector("span");
+    button.addEventListener("click", function () {
+      var text = listOf(button.closest("[data-build]"));
+      function done(ok) {
+        if (!ok) { say("Не удалось скопировать — выделите список вручную"); return; }
+        button.classList.add("done");
+        label.textContent = "Скопировано";
+        say("Список скопирован — вставьте в КП или WhatsApp");
+        setTimeout(function () { button.classList.remove("done"); label.textContent = "Скопировать списком"; }, 2200);
+      }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(legacyCopy(text)); });
+      } else {
+        done(legacyCopy(text));
+      }
+    });
+  });
+  document.querySelector("[data-print]").addEventListener("click", function () { window.print(); });
+})();
+</script>
+</body>
+</html>
