@@ -242,8 +242,9 @@ def build_config(
     гостя `guest_feedback_enabled` (spec 0076 §4.4), служебные записки — флаг
     `memos_enabled`, шаблоны, срок хранения, праздники, час утреннего уведомления, логотип
     печати, флаг «На ознакомление» `memo_acknowledgements_enabled`, приём вложений
-    `memo_attachments_enabled` (spec 0077) и выгрузка архива `memo_archive_selection_enabled`
-    (spec 0088 §3.1), флаг «Помощника»
+    `memo_attachments_enabled` (spec 0077), выгрузка архива `memo_archive_selection_enabled`
+    (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
+    настройкой `memo_deposit_refund` (spec 0095 §3), флаг «Помощника»
     `staff_help_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
@@ -321,6 +322,10 @@ def build_config(
             memo_archive_selection_enabled=(
                 previous.memo_archive_selection_enabled if previous else False
             ),
+            memo_deposit_refund_enabled=(
+                previous.memo_deposit_refund_enabled if previous else False
+            ),
+            memo_deposit_refund=previous.memo_deposit_refund if previous else None,
             document_logo_file_id=previous.document_logo_file_id if previous else None,
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             cabinet_sections=previous.cabinet_sections if previous else None,

@@ -33,6 +33,7 @@ from hospitality.modules.memos.codec import (
     comment,
     content_hash,
     memo_body,
+    memo_deposit,
     memo_title,
     proof,
     question_text,
@@ -40,6 +41,7 @@ from hospitality.modules.memos.codec import (
     strokes,
     subject,
 )
+from hospitality.modules.memos.deposit import is_deposit, step_action
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -203,6 +205,7 @@ def open_card(
             "ack_user_ids": list(memo.ack_user_ids),
             "ack_reminded_at": memo.ack_reminded_at,
             "reminded_at": step_reminded_at(memo, rows, questions),
+            "deposit": memo_deposit(memo),
         },
     )
 
@@ -285,20 +288,27 @@ async def _acknowledgement(
     )
 
 
-def signed_action(row: MemoSignature) -> tuple[str, tuple[str, ...]]:
+def signed_action(
+    memo: Memo, rows: Sequence[MemoSignature], row: MemoSignature
+) -> tuple[str, tuple[str, ...]]:
     """Что подтверждала строка — по её роли и ответу (как в `signing._prepare`): действие и
-    его текст сверх содержимого записки — комментарий «на переделку» и отказа."""
+    его текст сверх содержимого записки — комментарий «на переделку» и отказа; у записки о
+    возврате депозита — решение ГМ на шагах «Решение» и «На исполнение» (spec 0095 §4)."""
     if row.role is SignatureRole.AUTHOR:
         return ACTION_SEND, ()
     if row.response is SignatureResponse.RETURNED:
         return ACTION_RETURN, (comment(row) or "",)
     if row.response is SignatureResponse.REJECTED:
         return ACTION_REJECT, (comment(row) or "",)
-    return ACTION_SIGN, ()
+    record = memo_deposit(memo) if is_deposit(memo) else None
+    stepped = step_action(rows, row, record) if record is not None else None
+    return stepped or (ACTION_SIGN, ())
 
 
-def _signed_subject(memo: Memo, row: MemoSignature, memo_hash: str) -> ConfirmationSubject:
-    action, parts = signed_action(row)
+def _signed_subject(
+    memo: Memo, rows: Sequence[MemoSignature], row: MemoSignature, memo_hash: str
+) -> ConfirmationSubject:
+    action, parts = signed_action(memo, rows, row)
     return subject(memo, action, memo_hash, *parts)
 
 
@@ -310,7 +320,7 @@ async def _signature(
 ) -> SignatureRead:
     checked: dict[str, object] = {"proof_status": None}
     if stored is not None:
-        confirmed = _signed_subject(card.memo, row, card.memo_hash)
+        confirmed = _signed_subject(card.memo, card.rows, row, card.memo_hash)
         checked = await proof_fields(confirmed, stored, row.user_id, keys)
     return SignatureRead.model_validate(
         {
@@ -324,6 +334,7 @@ async def _signature(
             "sample": card.samples.get(row.sample_id) if row.sample_id else None,
             "signer_name": row.signer_name,
             "signer_job_title": row.signer_job_title,
+            "decision": row.decision,
             **checked,
         }
     )

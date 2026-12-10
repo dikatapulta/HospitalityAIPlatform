@@ -15,6 +15,8 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from hospitality.platform.memo_deposit_config import DEPOSIT_REFUND_TEMPLATE_KEY
+
 MAX_MEMO_TEMPLATES: Final = 10
 MAX_TEMPLATE_TITLE_CHARS: Final = 80
 MAX_TEMPLATE_BODY_CHARS: Final = 2000
@@ -69,6 +71,9 @@ def ensure_valid_memo_templates(value: tuple[MemoTemplate, ...]) -> tuple[MemoTe
     keys = [template.key for template in value]
     if len(set(keys)) != len(keys):
         raise ValueError("duplicate memo template key")
+    # Ключ шаблона «Возврат депозита» занят (spec 0095 §3): у него свой порядок подписи.
+    if DEPOSIT_REFUND_TEMPLATE_KEY in keys:
+        raise ValueError(f"memo template key {DEPOSIT_REFUND_TEMPLATE_KEY!r} is reserved")
     return value
 
 

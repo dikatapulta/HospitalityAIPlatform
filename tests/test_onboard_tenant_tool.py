@@ -26,6 +26,7 @@ from hospitality.platform.config import (
 )
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.memo_config import MemoTemplate
+from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
 from hospitality.platform.models import Tenant
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
@@ -807,6 +808,13 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     custom = MemoTemplate(
         key="overtime", title="О переработке", body="Кто, когда, сколько часов: …"
     )
+    assert (config.memo_deposit_refund_enabled, config.memo_deposit_refund) == (False, None)
+    deposit = DepositRefundTemplate(
+        tiers=(DepositTier(within_days=7, percent=50),),
+        check_ids=(uuid.uuid4(),),
+        decider_id=uuid.uuid4(),
+        execute_ids=(uuid.uuid4(),),
+    )
     logo_id = uuid.uuid4()
     async with platform_session_scope() as session:
         tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
@@ -825,6 +833,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "memo_acknowledgements_enabled": True,
                     "memo_attachments_enabled": True,
                     "memo_archive_selection_enabled": True,
+                    "memo_deposit_refund_enabled": True,
+                    "memo_deposit_refund": deposit,
                 }
             ),
         )
@@ -843,6 +853,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     assert stored.memo_acknowledgements_enabled is True
     assert stored.memo_attachments_enabled is True
     assert stored.memo_archive_selection_enabled is True
+    assert (stored.memo_deposit_refund_enabled, stored.memo_deposit_refund) == (True, deposit)
 
 
 async def test_onboarding_keeps_guest_chat_look_of_existing_tenant() -> None:

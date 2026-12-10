@@ -72,6 +72,7 @@ from hospitality.platform.memo_config import (
     ensure_valid_holidays,
     ensure_valid_memo_templates,
 )
+from hospitality.platform.memo_deposit_config import DepositRefundTemplate
 from hospitality.platform.models import Tenant
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
 from hospitality.platform.showroom_config import ShowroomConfig
@@ -550,6 +551,13 @@ class TenantConfig(BaseModel):
     # руками по слову основателя после подписанной новой редакции строки 4 Перечня. В профиле
     # отеля поля нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1.
     memo_archive_selection_enabled: bool = False
+    # Шаблон «Возврат депозита за банкет» (spec 0095 §3, #1397): флаг и настройка — правила
+    # удержания и люди на шагах (`memo_deposit_config.py`). Шаблон есть в черновике, когда флаг
+    # включён, настройка задана и в ней есть хотя бы одно правило. Включают руками по слову
+    # основателя после подписанной новой редакции положения и строки 4 Перечня. В профиле
+    # отеля полей нет — онбординг переносит оба (класс #177). Аддитивно → версия 1.
+    memo_deposit_refund_enabled: bool = False
+    memo_deposit_refund: DepositRefundTemplate | None = None
     # Логотип печатных бумаг отеля (spec 0077 §5.1): строка `uploaded_files` назначения
     # `document_logo`, грузит менеджер; `None` — нет. Гостю не виден — знак чата живёт в
     # `guest_chat_look`. Онбординг переносит (класс #177). Аддитивно → версия 1.

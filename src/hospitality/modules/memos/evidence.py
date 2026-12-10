@@ -86,7 +86,7 @@ def _signature(
         return SignatureEvidence(
             user_id=row.user_id, stage=row.stage, action=None, parts=(), proof=None, device=None
         )
-    action, parts = signed_action(row)
+    action, parts = signed_action(card.memo, card.rows, row)
     return SignatureEvidence(
         user_id=row.user_id,
         stage=row.stage,

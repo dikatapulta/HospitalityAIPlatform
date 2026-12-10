@@ -47,6 +47,14 @@ from hospitality.modules.memos.demands import (
     list_demands,
     read_demand_photo,
 )
+from hospitality.modules.memos.deposit import ready_template as deposit_template
+from hospitality.modules.memos.deposit_schemas import (
+    DecideIntent,
+    DepositCalc,
+    DepositFields,
+    DepositRecord,
+)
+from hospitality.modules.memos.deposit_schemas import calculate as calculate_deposit
 from hospitality.modules.memos.digest import (
     WaitingDigest,
     digest_sent,
@@ -64,6 +72,7 @@ from hospitality.modules.memos.explanations import (
     update_explanation,
 )
 from hospitality.modules.memos.models import (
+    DepositDecision,
     MemoKind,
     MemoStatus,
     SignatureResponse,
@@ -160,11 +169,16 @@ __all__ = [
     "ArchivedMemo",
     "AttachedFile",
     "AttachmentReader",
+    "DecideIntent",
     "DemandCard",
     "DemandExplanation",
     "DemandParty",
     "DemandState",
     "DemandSummary",
+    "DepositCalc",
+    "DepositDecision",
+    "DepositFields",
+    "DepositRecord",
     "DeviceEvidence",
     "ExplanationDraftInput",
     "ExplanationText",
@@ -206,6 +220,7 @@ __all__ = [
     "begin_archive",
     "begin_receipt",
     "begin_selection",
+    "calculate_deposit",
     "cancel_demand",
     "complete_action",
     "complete_archive",
@@ -219,6 +234,7 @@ __all__ = [
     "current_signature_sample",
     "delete_expired_memos",
     "demand_refusal",
+    "deposit_template",
     "digest_sent",
     "explanation_due",
     "get_demand",

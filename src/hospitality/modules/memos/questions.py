@@ -17,12 +17,13 @@ from sqlalchemy import select
 from hospitality.modules.memos.access import (
     load_visible,
     not_found,
+    own_signer_row,
     reached,
     require_author,
     wrong_state,
 )
 from hospitality.modules.memos.codec import seal_question
-from hospitality.modules.memos.models import MemoQuestion, MemoStatus, SignatureRole
+from hospitality.modules.memos.models import MemoQuestion, MemoStatus
 from hospitality.modules.memos.schemas import MemoText
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
@@ -38,10 +39,7 @@ async def ask_question(staff: StaffContext, memo_id: uuid.UUID, text: MemoText) 
     ERR-MEMO-001 (записки он не видит), не по статусу или уже ответил — ERR-MEMO-002."""
     async with session_scope() as session:
         memo, rows = await load_visible(session, staff, memo_id, lock=True)
-        own = next(
-            (r for r in rows if r.user_id == staff.user_id and r.role is SignatureRole.SIGNER),
-            None,
-        )
+        own = own_signer_row(memo, rows, staff.user_id)
         if own is None or not reached(memo, own):
             raise not_found()
         if (

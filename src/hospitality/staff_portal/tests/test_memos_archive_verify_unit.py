@@ -113,6 +113,8 @@ def _evidence(
         (verify.RETURN, ["Дорого"]),
         (verify.REJECT, ["Нет денег"]),
         (verify.ACKNOWLEDGE, []),
+        (verify.DECIDE, ["by_rules", "75000.00", "75000.00", ""]),
+        (verify.EXECUTE, ["other", "", "", "Вернуть 100 000 по решению"]),
     ],
 )
 def test_signature_made_by_the_program_matches(action: str, parts: list[str]) -> None:
@@ -351,6 +353,23 @@ def test_attachments_are_not_part_of_the_route() -> None:
     memo["content"] += [f"attachment:{first}:КП: мебель.pdf", f"attachment:{second}:фото.webp"]
     assert verify.roster_problems(memo) == []
     assert verify.signed_attachments(memo) == [(first, "КП: мебель.pdf"), (second, "фото.webp")]
+
+
+def test_deposit_refund_steps_are_checked() -> None:
+    """«Возврат депозита» (spec 0095, формат 6): части «deposit:» — не маршрут; один человек на
+    шагах 1 и 3; решение и исполнение — согласована; исполнитель принял не то, что решил ГМ, —
+    названо."""
+    decided = ["by_rules", "75000.00", "75000.00", ""]
+    memo = _roster(
+        SENT, (SIGNER, 1, verify.SIGN), (BOSS, 2, verify.DECIDE), (SIGNER, 3, verify.EXECUTE)
+    )
+    memo["content"] += [f"3:{SIGNER}", "deposit:prepayment:150000.00", "deposit:rule:7:50"]
+    for row in memo["signatures"]:
+        row["parts"] = list(decided) if row["action"] in (verify.DECIDE, verify.EXECUTE) else []
+    assert verify.roster_problems(memo) == []
+    assert verify.outcome(memo) == "approved"
+    memo["signatures"][3]["parts"] = ["no_retention", "0.00", "150000.00", ""]
+    assert any("не то решение" in line for line in verify.roster_problems(memo))
 
 
 def test_memo_without_signers_is_issued() -> None:
