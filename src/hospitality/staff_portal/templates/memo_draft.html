@@ -6,6 +6,12 @@
    [data-draft-send], [data-draft-status]. Получатели — выпадающий список по этапам (#1278)
    с поиском по должности или имени и плашками выбранных (#1368): контракт [data-people-*]
    и [data-person*] — шапка static/memo_people_search.js.
+   «На ознакомление» (spec 0077 §13.1, #1371) — при флаге отеля (контекст acks —
+   memos_acks.draft_block): получатели — блок «На подпись»; [data-ack-block] с
+   [data-ack-count] (data-text с {count}), [data-ack-service] (value — ключ службы,
+   data-members — id коллег в ней), [data-ack-person], [data-ack-summary] (data-pick,
+   data-picked); у формы — data-label-sign, data-label-ack (кнопка отправки без
+   подписантов) и data-msg-too-many-acks.
    «Отправить…» сохраняет черновик и открывает окно подтверждения (_memo_confirm.html).
    «Оформить» (PR 6) — при format_on (модель `memos` задана, у автора отметка согласия на
    Anthropic): контракт static/memo_format.js — [data-memo-format] (data-api, data-label-busy,
@@ -22,6 +28,7 @@
 <form class="card memo-block form memo-draft" data-memo-draft data-api="{{ memos_api }}"
       data-draft-id="{{ draft.id or '' }}" data-max-recipients="{{ max_recipients }}"
       data-template-confirm="{{ template_confirm }}"
+      {% if acks %}data-label-sign="{{ send_to_signers }}" data-label-ack="{{ acks.send_label }}" data-msg-too-many-acks="{{ acks.too_many }}"{% endif %}
       {% for key, text in confirm_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
   <h1 class="memo-title">{% if draft.id %}Черновик записки{% else %}Новая записка{% endif %}</h1>
 
@@ -56,7 +63,7 @@
   <p class="hint hint-alert" data-format-status role="status" hidden></p>
   {% endif %}
 
-  <span class="label">{{ recipient_texts.label }}</span>
+  <span class="label">{{ acks.sign_title if acks else recipient_texts.label }}</span>
   {% if recipient_groups %}
   <div class="memo-people" data-people-search>
     <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ recipient_texts.remove }}"
@@ -91,6 +98,45 @@
   <p class="hint">{{ draft_hint }}</p>
   {% else %}
   <p class="hint hint-alert">{{ no_stages }}</p>
+  {% endif %}
+
+  {% if acks %}
+  <div class="memo-ack-block" data-ack-block>
+    <span class="label">{{ acks.title }} <span class="memo-ack-count" data-ack-count data-text="{{ acks.count }}" hidden></span></span>
+    <p class="hint">{{ acks.hint }}</p>
+    {% if acks.services %}
+    <div class="chips choice-chips memo-ack-services">
+      {% for service in acks.services %}
+      <label class="chip"><input type="checkbox" value="{{ service.key }}" data-ack-service data-members="{{ service.members }}"{% if service.checked %} checked{% endif %}>{{ acks.whole_service }} {{ service.label }}</label>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="memo-people" data-people-search>
+      <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ acks.picker.remove }}" data-required=""></div>
+      <details class="memo-recipients">
+        <summary data-ack-summary data-pick="{{ acks.picker.pick }}" data-picked="{{ acks.picker.picked }}">{{ acks.picker.pick }}</summary>
+        <input type="search" class="memo-people-search" data-people-search-input
+               placeholder="{{ acks.picker.search }}" aria-label="{{ acks.picker.search }}" autocomplete="off">
+        <p class="hint" data-people-search-note data-all="{{ acks.picker.all }}"
+           data-found="{{ acks.picker.found }}" role="status">{{ acks.picker.all }}</p>
+        <fieldset class="memo-signers" data-people-group>
+          {% for person in acks.people %}
+          <label class="memo-signer" data-person data-search="{{ person.search }}">
+            <input type="checkbox" value="{{ person.id }}" data-ack-person{% if person.checked %} checked{% endif %}>
+            <span class="memo-signer-text">
+              <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
+              {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+            </span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        <div class="memo-people-empty" data-people-search-empty hidden>
+          <strong>{{ acks.picker.none }}</strong>
+          <p class="hint">{{ acks.picker.none_hint }}</p>
+        </div>
+      </details>
+    </div>
+  </div>
   {% endif %}
 
   <div class="request-actions">

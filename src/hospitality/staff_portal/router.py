@@ -62,6 +62,7 @@ from hospitality.staff_portal import (
     knowledge_api,
     management_pages,
     memo_signature_api,
+    memos_ack_api,
     memos_actions_api,
     memos_archive_api,
     memos_demands_api,
@@ -217,6 +218,7 @@ router.include_router(mentor_flag_api.router)
 router.include_router(ideas_api.router)
 router.include_router(memo_signature_api.router)
 router.include_router(memos_actions_api.router)
+router.include_router(memos_ack_api.router)
 router.include_router(memos_archive_api.router)
 router.include_router(memos_demands_api.router)
 router.include_router(memos_format_api.router)

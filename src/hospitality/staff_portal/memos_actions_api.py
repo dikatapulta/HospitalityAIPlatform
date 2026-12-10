@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.staff_portal import memos, memos_push
+from hospitality.staff_portal import memos_ack_texts as ack_texts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos import card_href
@@ -65,8 +66,9 @@ async def _push_next(
     background: BackgroundTasks, staff: StaffContext, memo_id: uuid.UUID, stage_before: int | None
 ) -> None:
     """Пуш тому, чья теперь очередь (§3, #1278): получателям нового этапа «ждёт подписи»,
-    автору — решение; поданная объяснительная — адресату своим текстом (§9). Подпись на
-    этапе, где ещё ждут других (этап не сменился), пуша не даёт: те свой уже получили."""
+    автору — решение, выданным на ознакомление — «Вам на ознакомление» (§13.3); поданная
+    объяснительная — адресату своим текстом (§9). Подпись на этапе, где ещё ждут других
+    (этап не сменился), пуша не даёт: те свой уже получили."""
     who = await memos_api.memo_participants(staff, memo_id)
     if who.kind is memos_api.MemoKind.EXPLANATION:
         if who.addressee_id is not None:
@@ -80,6 +82,10 @@ async def _push_next(
         memos_api.MemoStatus.RETURNED,
     ):
         _push(background, staff, memo_id, [who.author_id], texts.PUSH_DECIDED)
+    # Выдача ознакомления (§13.3): после последней подписи или отправкой без подписантов.
+    if who.status in (memos_api.MemoStatus.APPROVED, memos_api.MemoStatus.ISSUED):
+        body = ack_texts.PUSH_ACK.format(number=who.number)
+        _push(background, staff, memo_id, who.ack_waiting_ids, body)
 
 
 @router.post("/drafts", summary="Новый черновик записки")
