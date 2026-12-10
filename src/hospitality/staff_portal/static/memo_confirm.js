@@ -65,6 +65,11 @@
     if (error.code === "ERR-PLATFORM-002" && error.reason === "comment_required") {
       return msg.msgCommentRequired;
     }
+    // Выгрузка за период (spec 0088 §3.1): тексты — только на вкладке «Архив».
+    var archive = current && current.intent.kind === "archive";
+    if (archive && error.code === "ERR-PLATFORM-002" && error.reason === "empty") return msg.msgArchiveEmpty;
+    if (archive && error.code === "ERR-PLATFORM-002" && error.reason === "too_large") return msg.msgArchiveTooLarge;
+    if (archive && error.code === "ERR-PLATFORM-002" && error.reason === "in_future") return msg.msgArchiveInFuture;
     return msg.msgFailed;
   }
 

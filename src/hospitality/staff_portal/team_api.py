@@ -411,8 +411,8 @@ class ArchiveKeeperBody(BaseModel):
 async def set_team_member_archive_keeper(
     request: Request, user_id: uuid.UUID, body: ArchiveKeeperBody, background: BackgroundTasks
 ) -> dict[str, bool]:
-    """Только суперадмин, по приказу отеля: менеджер назначил бы сам себя. Третий —
-    ERR-AUTH-021. Смена — строка журнала изменений и пуш менеджерам; записки выключены —
+    """Только суперадмин, по приказу отеля: менеджер назначил бы сам себя. Сверх предела
+    (два, с флагом допсоглашения № 1 — пять) — ERR-AUTH-021. Смена — строка журнала изменений и пуш менеджерам; записки выключены —
     назначить нельзя (404), снять можно."""
     context = await _authorized_superadmin(request)
     if body.keeper:

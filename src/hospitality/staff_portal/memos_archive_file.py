@@ -1,4 +1,4 @@
-"""Файл архива месяца — `zip` для хранителя (spec 0088 §4).
+"""Файл архива месяца или выгрузки за период — `zip` для хранителя (spec 0088 §4, §3.1).
 
 `записки/<номер>.html` — лист печати (`_memo_paper.html`) со стилями, подписями и
 логотипом внутри: открывается любым браузером без кабинета, скриптов и внешних адресов
@@ -35,6 +35,7 @@ from hospitality.staff_portal import (
     memos_card,
     memos_logo,
     memos_print,
+    memos_selection,
 )
 from hospitality.staff_portal import memos_archive_evidence as evidence
 from hospitality.staff_portal import memos_texts as texts
@@ -72,13 +73,28 @@ class _Sources:
     templates: dict[str, str]
     zone: tzinfo
     built_at: datetime
+    # Заголовок реестра, хвост листа и строка отбора: у месяца и у выгрузки (§3.1) свои.
+    title: str
+    tail: str
+    filters: str | None
 
 
 async def build(
     staff: StaffContext, config: TenantConfig, archive: memos_api.MonthArchive
 ) -> bytes:
-    """Сборщик `memos_api.complete_archive`: байты `zip` прочитанного месяца."""
+    """Сборщик `memos_api.complete_archive` и `complete_selection`: байты `zip`."""
     people = await directory(staff)
+    if archive.selection is None:
+        month = texts.month_text(archive.month)
+        title = texts.ARCHIVE_REGISTER.format(month=month)
+        tail = texts.ARCHIVE_TAIL.format(month=month)
+        filters = None
+    else:
+        period = memos_selection.period_text(archive.selection)
+        title = memos_selection.REGISTER.format(period=period)
+        tail = memos_selection.TAIL.format(period=period)
+        services = await memos_selection.service_names()
+        filters = memos_selection.filters_text(archive.selection, services, config)
     sources = _Sources(
         hotel=staff.tenant_name,
         # Суперадмина в списке сотрудников нет: «Собран …, скачал(а) Суперадмин» (#1358).
@@ -88,6 +104,9 @@ async def build(
         templates={template.key: template.title for template in config.memo_templates},
         zone=config.tzinfo,
         built_at=utc_now(),
+        title=title,
+        tail=tail,
+        filters=filters,
     )
     return await asyncio.to_thread(_zip, archive, sources)
 
@@ -108,8 +127,7 @@ def csv_bytes(columns: Sequence[str], rows: Iterable[Sequence[str]]) -> bytes:
 
 
 def _zip(archive: memos_api.MonthArchive, sources: _Sources) -> bytes:
-    month = texts.month_text(archive.month)
-    title = texts.ARCHIVE_REGISTER.format(month=month)
+    title = sources.title
     css = str(STATIC_ASSETS["memo_print.css"].content)
     out = io.BytesIO()
     sums: list[str] = []
@@ -132,7 +150,7 @@ def _zip(archive: memos_api.MonthArchive, sources: _Sources) -> bytes:
                 sources.zone,
                 tenant_name=sources.hotel,
                 logo=sources.logo,
-                tail=texts.ARCHIVE_TAIL.format(month=month),
+                tail=sources.tail,
             )
             page = render_page("memo_archive_sheet.html", css=css, **sheet)
             add(f"{MEMOS_DIR}/{file_name(_number(memo))}", page.encode())
@@ -145,6 +163,7 @@ def _zip(archive: memos_api.MonthArchive, sources: _Sources) -> bytes:
                 "memo_archive_register.html",
                 hotel=sources.hotel,
                 title=title,
+                filters=sources.filters,
                 built=texts.ARCHIVE_BUILT.format(
                     when=format_local(sources.built_at, sources.zone),
                     name=sources.keeper,
