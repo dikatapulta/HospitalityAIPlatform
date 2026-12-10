@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
-from datetime import date
 from typing import Final
 
 from sqlalchemy import select
@@ -78,14 +77,15 @@ async def notify_keeper_change(staff: StaffContext, keeper_id: uuid.UUID) -> int
     )
 
 
-async def notify_superadmin_export(staff: StaffContext, month: date, export_id: uuid.UUID) -> int:
-    """Суперадмин скачал архив месяца (#1358) — всем действующим менеджерам отеля; метка —
-    id выгрузки. Пуша на контуре нет — выгрузку видят участники записок месяца на карточке."""
+async def notify_superadmin_export(staff: StaffContext, body: str, export_id: uuid.UUID) -> int:
+    """Суперадмин скачал архив месяца (#1358) или выгрузку за период (#1396) — всем
+    действующим менеджерам отеля; текст — какой файл, метка — id выгрузки. Пуша на контуре
+    нет — выгрузку видят участники вошедших в неё записок на карточке."""
     return await notify(
         staff.tenant_id,
         export_id,
         await _hotel_managers(staff.tenant_id),
-        texts.PUSH_SUPERADMIN_ARCHIVE.format(month=texts.month_text(month)),
+        body,
         url=f"/staff/{staff.tenant_slug}/memos",
     )
 
