@@ -12,8 +12,12 @@
    «На ознакомление» (spec 0077 §13, #1371; контекст acks — memos_acks.card_block):
    ознакомляемому — [data-memo-ack] «Ознакомлен(а)» окном подтверждения или своя отметка;
    автору и подписантам — лист «N из M» (до выдачи — список), автору — «Напомнить»
-   ([data-memo-post] с data-path="/ack/remind"). #}
+   ([data-memo-post] с data-path="/ack/remind").
+   «Вложения (n)» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.card_block) —
+   каждому, кто видит карточку: строки _memo_files.html; получателю, чья очередь, над кнопками —
+   «Перед подписью откройте вложения…». #}
 {% extends "layout.html" %}
+{% from "_memo_files.html" import file_row %}
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
 <link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
@@ -35,12 +39,22 @@
     {% if print_href %}<a class="btn btn-ghost" href="{{ print_href }}">{{ print_button }}</a>{% endif %}
   </section>
 
+  {% if attachments %}
+  <section class="card memo-block memo-files">
+    <h2>{{ attachments.title }}</h2>
+    <ul class="memo-file-list">
+      {% for file in attachments.rows %}{{ file_row(file) }}{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   {% if actions.sign %}
   <section class="card memo-block">
     <p>{{ sign_request }}</p>
     <form class="form" data-memo-act-form>
       <label for="memo-comment">{{ action_texts.comment }}</label>
       <textarea id="memo-comment" name="comment" rows="3" maxlength="{{ comment_max }}"></textarea>
+      {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
       <div class="request-actions">
         <button type="submit" class="btn btn-primary" name="act" value="sign">{{ action_texts.sign }}</button>
         <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>

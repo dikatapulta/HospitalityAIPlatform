@@ -1,0 +1,15 @@
+{# Строка вложения записки (spec 0077 §5.2, #1369) — черновик, карточка и клон <template> черновика.
+   Контекст — file: memos_attachments.file_row (id, name, meta — «PDF, 2,3 МБ», href); remove —
+   надпись «Убрать» (только черновик). Нажатие на имя открывает фото или скачивает документ в
+   новой вкладке: у кабинета с экрана «Домой» нет кнопки «Назад». Контракт селекторов
+   static/memo_attachments.js: [data-file] (data-id), [data-file-link], [data-file-meta],
+   [data-file-remove]. #}
+{% macro file_row(file, remove=None) -%}
+<li class="memo-file" data-file data-id="{{ file.id }}">
+  <a href="{{ file.href }}" target="_blank" rel="noopener" data-file-link>{{ file.name }}</a>
+  <span class="hint">· <span data-file-meta>{{ file.meta }}</span></span>
+  {%- if remove %}
+  <button type="button" class="btn btn-ghost" data-file-remove>{{ remove }}</button>
+  {%- endif %}
+</li>
+{%- endmacro %}
