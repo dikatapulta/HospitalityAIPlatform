@@ -1,6 +1,13 @@
 {# Страница «Сотрудники» (spec 0033 §7, PR F серии #48; логин — spec 0037
    §4/§5; вид — кабинет v3, #758): состав отеля первым, форма приглашения — по
-   кнопке «Пригласить» в шапке, ожидающие ссылки, как войти.
+   кнопке «Пригласить» в шапке, ожидающие ссылки, как войти. Список короткий (#1395):
+   строка — имя, должность (нет её — уровень) и когда заходил, «Изменить» открывает
+   карточку поверх списка (_team_cards.html), в ней — всё остальное.
+   Контракт селекторов team_list.js (#1395): строка data-team-row (+data-search —
+   имя, вторая строка и логин строчными), data-card-open (+id карточки), карточка
+   data-card (окно data-window, app_windows.js), поиск data-team-search, пустой
+   итог data-team-empty, секция приглашений data-invites; ошибка действия в открытой
+   карточке — её data-card-status.
    Контракт селекторов team.js: data-endpoint (корень, .team-root) /
    data-invite-open / data-invite-panel / data-invite-form /
    data-login-error / data-invite-result / data-invite-login / data-invite-url /
@@ -8,12 +15,14 @@
    +data-invite-id, +data-login, +data-expired) / data-access-form (+data-user-id) /
    data-services / data-services-error / data-manager-role / data-team-status /
    data-hotel-link (+data-hotel-link-status); «Новая ссылка» у приглашения
-   (spec 0037 §4) — data-action="reissue-invite", data-invite-state,
-   data-reissue-result / data-reissue-login / data-reissue-url / data-reissue-share /
-   data-reissue-copy, data-reissued-text; сброс пароля (spec 0044, #944) —
+   (spec 0037 §4) — data-action="reissue-invite", data-invite-state (+номер
+   приглашения: срок в строке и в карточке), data-reissue-result / data-reissue-login /
+   data-reissue-url / data-reissue-share / data-reissue-copy, data-reissued-text;
+   сброс пароля (spec 0044, #944) —
    data-action="reset-password" (+data-user-id, +data-login), data-reset-notice,
    data-reset-result / data-reset-login / data-reset-url / data-reset-share /
-   data-reset-copy; суперадмину — data-action="erase" (+data-name) и при записках
+   data-reset-copy — блок ссылки team.js переносит в карточку под кнопку; суперадмину —
+   data-action="erase" (+data-name) и при записках
    data-action="keeper-set" / "keeper-remove" (+data-user-id, +data-confirm, spec 0088); при записках
    (spec 0077 §4) — data-action="reset-signature" (+data-user-id, +data-name); галочки
    согласия на ИИ-разделы (spec 0082) — data-ai-consent (+data-user-id, +data-saved,
@@ -26,7 +35,7 @@
    в форме приглашения (#1328) — input[name=job_title], select[name=memo_stage],
    input[name=memo_stage_required]. Пароль перед новым
    менеджером (#970) — data-manager-password / input[name=password] /
-   data-password-error в форме приглашения, списка и «Изменить»; у приглашения
+   data-password-error в форме приглашения, списка и карточки; у приглашения
    «Менеджер» — data-manager-invite на «Новой ссылке» и форма data-reissue-password.
    «Пригласить списком» (spec 0072 §4) — team_batch.js: data-batch-open /
    data-batch-panel / data-batch-form / data-batch-build / data-batch-status /
@@ -34,43 +43,16 @@
    (data-row-error) / data-known-login; лист печати — data-batch-sheet /
    data-sheet-count / data-sheet-expires / data-sheet-print / data-sheet-cards /
    template data-sheet-card (data-card-name / data-card-qr / data-card-login /
-   data-card-expires). Общее обоих скриптов — team_common.js.
+   data-card-expires). Общее team.js и team_batch.js — team_common.js.
    Ссылки приглашения и нового пароля показываются ровно один раз — их рисует
    team.js (списка — team_batch.js) из ответа действия, сервер их не хранит (в БД хэш). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
+{% from "_team_cards.html" import services_block, manager_password, stage_required, member_card, invite_card, invite_state with context %}
 {% block title %}Сотрудники — {{ tenant_name }}{% endblock %}
 {% block brand %}Сотрудники · {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/team.css?v={{ team_css_version }}">{% endblock %}
 {% block content %}
-{# Блок служб — одна разметка на форму приглашения и на «Изменить» у строки
-   состава (spec 0045 §6); `checked` — службы, уже стоящие у человека. #}
-{% macro services_block(checked) %}
-<fieldset class="services" data-services>
-  <legend>Службы</legend>
-  {% if service_choices %}
-  <div class="chips choice-chips chips-wrap">
-    {% for service in service_choices %}
-    <label class="chip"><input type="checkbox" name="service_keys" value="{{ service.key }}"
-      {% if service.key in checked %} checked{% endif %}>{{ service.name }}</label>
-    {% endfor %}
-  </div>
-  {% else %}
-  <p class="hint">У отеля ещё нет служб — пригласить можно только менеджера.</p>
-  {% endif %}
-  <p class="error" data-services-error hidden></p>
-</fieldset>
-{% endmacro %}
-{# Пароль того, кто выпускает менеджера (#970): в формах с уровнем — виден, пока выбран
-   «Менеджер» (team_common.js), у «Новой ссылки» — всегда внутри своей формы. #}
-{% macro manager_password(input_id, shown=False) %}
-<div class="manager-password" data-manager-password{% if not shown %} hidden{% endif %}>
-  <label for="{{ input_id }}">Ваш пароль</label>
-  <input id="{{ input_id }}" name="password" type="password" autocomplete="current-password">
-  <p class="hint">Менеджер получит доступ ко всему кабинету. Подтвердите своим паролем, что это делаете вы.</p>
-  <p class="error" data-password-error hidden></p>
-</div>
-{% endmacro %}
 <div class="team-root" data-endpoint="{{ actions_endpoint }}" data-manager-role="{{ manager_role_key }}"
      data-reset-notice="{% if not is_superadmin %}О сбросе получит уведомление суперадмин.{% endif %}">
 <header class="page-head">
@@ -102,7 +84,7 @@
       <option value="">{{ memo_stage_texts.none }}</option>
       {% for stage in memo_stage_texts.choices %}<option value="{{ stage }}">{{ stage }}</option>{% endfor %}
     </select>
-    <label class="chip"><input type="checkbox" name="memo_stage_required">{{ memo_stage_texts.required }}</label>
+    {{ stage_required("memo_stage_required", False) }}
     <p class="hint">{{ memo_stage_texts.hint }}</p>
     {% endif %}
     <label for="login">Логин</label>
@@ -211,6 +193,32 @@
 
 <section class="page-section" data-hint="team-members">
   <h2 class="section-title">Состав отеля</h2>
+  <label class="team-search">
+    {{ icon("search", 18) }}
+    <span class="sr-only">Поиск сотрудника</span>
+    <input type="search" data-search-input data-team-search placeholder="Имя, должность или логин" autocomplete="off">
+  </label>
+  <p class="empty" data-team-empty hidden>Никого не нашли</p>
+  {# Строка — имя, должность (нет её — уровень) и когда заходил; остальное — в карточке (#1395). #}
+  <div class="list">
+    {% for member in members %}
+    {% set second = member.job_title or member.role_label %}
+    <div class="list-item team-row" data-team-row data-search="{{ [member.display_name, second, member.login or ''] | join(' ') | lower }}">
+      <div class="team-main">
+        <span class="list-item-title">{{ member.display_name }}{% if member.is_self %} <em class="team-note">это вы</em>{% endif %}</span>
+        <span class="team-sub">
+          {% if member.job_title %}<span class="team-title">{{ member.job_title }}</span>{% else %}<span>{{ member.role_label }}</span>{% endif %}
+          <span class="team-seen"><i class="team-dot{% if member.active and member.has_entered %} team-dot-on{% endif %}" aria-hidden="true"></i>
+            {%- if not member.active %}{{ member.status_label }}{% elif member.has_entered %}заходил {{ member.last_active_label }}{% else %}{{ member.last_active_label }}{% endif %}</span>
+        </span>
+      </div>
+      {% set editable = member.can_manage or member.can_edit_job_title or member.can_rename or member.can_reset
+         or member.can_reset_signature or member.keeper_action or member.can_erase or member.ai_consents %}
+      <button type="button" class="btn btn-secondary" data-card-open="member-{{ member.user_id }}"
+              aria-haspopup="dialog">{{ "Изменить" if editable else "Открыть" }}</button>
+    </div>
+    {% endfor %}
+  </div>
   <div class="card" data-reset-result hidden>
     <p class="hint">Ссылка для нового пароля <b data-reset-login></b>. Действует
       {{ reset_ttl_hours }} ч и сработает один раз.
@@ -221,141 +229,29 @@
       <button type="button" class="btn btn-ghost" data-reset-copy>Скопировать</button>
     </div>
   </div>
-  <div class="list">
-    {% for member in members %}
-    <div class="list-item team-row">
-      <div class="team-main">
-        <div class="team-name">
-          <span class="list-item-title">{{ member.display_name }}</span>
-          {% if member.login %}<span class="team-login" data-known-login="{{ member.login }}">{{ member.login }}</span>{% endif %}
-          {% if member.is_self %}<em class="team-note">это вы</em>{% endif %}
-          {% if member.keeper_note %}<em class="team-note">{{ member.keeper_note }}</em>{% endif %}
-          {% if member.job_title %}<span class="team-title">{{ member.job_title }}</span>{% endif %}
-        </div>
-        <div class="team-meta">
-          <span class="badge badge-new">{{ member.role_label }}</span>
-          {% if member.services_label %}<span class="team-services">{{ member.services_label }}</span>{% endif %}
-          {% if member.memo_stage_chip %}<span class="team-services">{{ member.memo_stage_chip }}</span>{% endif %}
-          {% if member.leadership_chip %}<span class="team-services">{{ member.leadership_chip }}</span>{% endif %}
-        </div>
-        {% if member.needs_services %}<span class="hint hint-alert">Служба не выбрана — заявок не видит</span>{% endif %}
-        {% if member.active and not member.login %}<span class="hint">без логина — отключите и пригласите заново</span>{% endif %}
-        <span class="team-status"><i class="team-dot{% if member.active and member.has_entered %} team-dot-on{% endif %}" aria-hidden="true"></i>{{ member.status_label }} · {{ member.last_active_label }}{% if member.invite_accepted_local %} · приглашение принято {{ member.invite_accepted_local }}{% endif %}{% if member.push_label %} · {{ member.push_label }}{% endif %}</span>
-        {% if member.ai_consents %}
-        <fieldset class="team-ai" data-ai-consent data-user-id="{{ member.user_id }}"
-                  data-saved="{{ ai_consent_texts.saved }}" data-failed="{{ ai_consent_texts.failed }}">
-          <legend>{{ ai_consent_texts.legend }}</legend>
-          <div class="chips choice-chips chips-wrap">
-            {% for item in member.ai_consents %}
-            <label class="chip"><input type="checkbox" name="recipient" value="{{ item.key }}"
-              {% if item.checked %} checked{% endif %}>{{ item.label }}</label>
-            {% endfor %}
-          </div>
-          <span class="hint" data-ai-consent-status role="status" hidden></span>
-        </fieldset>
-        {% endif %}
-      </div>
-      {% if member.can_manage or member.can_edit_job_title or member.can_rename %}
-      <details class="member-edit">
-        <summary class="btn btn-secondary">Изменить</summary>
-        {% if member.can_rename %}
-        <form class="form role-form" data-name-form data-user-id="{{ member.user_id }}"
-              data-failed="{{ name_texts.failed }}">
-          <label for="name-{{ member.user_id }}">{{ name_texts.label }}</label>
-          <input id="name-{{ member.user_id }}" name="display_name" autocomplete="off" required
-                 maxlength="{{ name_texts.max }}" value="{{ member.display_name }}">
-          <p class="hint">{{ name_texts.hint }}</p>
-          <p class="error" data-job-title-error role="alert" hidden></p>
-          <div class="request-actions">
-            <button type="submit" class="btn btn-secondary">{{ name_texts.save }}</button>
-          </div>
-        </form>
-        {% endif %}
-        {% if member.can_edit_job_title %}
-        <form class="form role-form" data-job-title-form data-user-id="{{ member.user_id }}"
-              data-failed="{{ job_title_texts.failed }}">
-          <label for="job-title-{{ member.user_id }}">{{ job_title_texts.label }}</label>
-          <input id="job-title-{{ member.user_id }}" name="job_title" autocomplete="off"
-                 maxlength="{{ job_title_texts.max }}" value="{{ member.job_title }}">
-          <p class="hint">{{ job_title_texts.hint }}</p>
-          <p class="error" data-job-title-error role="alert" hidden></p>
-          <div class="request-actions">
-            <button type="submit" class="btn btn-secondary">{{ job_title_texts.save }}</button>
-          </div>
-        </form>
-        <form class="form role-form" data-memo-stage-form data-user-id="{{ member.user_id }}"
-              data-failed="{{ job_title_texts.failed }}">
-          <label for="memo-stage-{{ member.user_id }}">{{ memo_stage_texts.label }}</label>
-          <select id="memo-stage-{{ member.user_id }}" name="stage">
-            <option value="">{{ memo_stage_texts.none }}</option>
-            {% for stage in memo_stage_texts.choices %}
-            <option value="{{ stage }}"{% if stage == member.memo_stage %} selected{% endif %}>{{ stage }}</option>
-            {% endfor %}
-          </select>
-          <label class="chip"><input type="checkbox" name="required"{% if member.memo_stage_required %} checked{% endif %}>{{ memo_stage_texts.required }}</label>
-          <p class="hint">{{ memo_stage_texts.hint }}</p>
-          {% if member.can_mark_leadership %}
-          <label class="chip"><input type="checkbox" name="leadership"{% if member.memo_leadership %} checked{% endif %}>{{ memo_stage_texts.leadership }}</label>
-          <p class="hint">{{ memo_stage_texts.leadership_hint }}</p>
-          {% endif %}
-          <p class="error" data-job-title-error role="alert" hidden></p>
-          <div class="request-actions">
-            <button type="submit" class="btn btn-secondary">{{ memo_stage_texts.save }}</button>
-          </div>
-        </form>
-        {% endif %}
-        {% if member.can_manage %}
-        <form class="form role-form" data-access-form data-user-id="{{ member.user_id }}">
-          <label for="role-{{ member.user_id }}">Уровень</label>
-          <select id="role-{{ member.user_id }}" name="role_key">
-            {% for role in role_choices %}
-            <option value="{{ role.key }}"
-              {% if role.key == member.role_key %} selected{% endif %}>{{ role.label }}</option>
-            {% endfor %}
-          </select>
-          {{ services_block(member.service_keys) }}
-          {{ manager_password("password-" ~ member.user_id) }}
-          <div class="request-actions">
-            <button type="submit" class="btn btn-primary">Сохранить</button>
-            <button type="button" class="btn btn-danger" data-action="deactivate"
-                    data-user-id="{{ member.user_id }}">Отключить</button>
-          </div>
-        </form>
-        {% endif %}
-      </details>
-      {% endif %}
-      {% if member.can_reset or member.can_erase or member.can_reset_signature or member.keeper_action %}
-      <div class="request-actions">
-        {% if member.can_reset %}
-        <button type="button" class="btn btn-ghost" data-action="reset-password"
-                data-user-id="{{ member.user_id }}" data-login="{{ member.login }}">Сбросить пароль</button>
-        {% endif %}
-        {% if member.can_reset_signature %}
-        <button type="button" class="btn btn-ghost" data-action="reset-signature"
-                data-user-id="{{ member.user_id }}" data-name="{{ member.display_name }}">Сбросить подпись</button>
-        {% endif %}
-        {% if member.keeper_action %}
-        <button type="button" class="btn btn-ghost" data-action="{{ member.keeper_action.key }}"
-                data-user-id="{{ member.user_id }}" data-confirm="{{ member.keeper_action.confirm }}">{{ member.keeper_action.label }}</button>
-        {% endif %}
-        {% if member.can_erase %}
-        <button type="button" class="btn btn-danger" data-action="erase"
-                data-user-id="{{ member.user_id }}" data-login="{{ member.login or '' }}"
-                data-name="{{ member.display_name }}">Стереть учётку</button>
-        {% endif %}
-      </div>
-      {% endif %}
-    </div>
-    {% endfor %}
-  </div>
   <p class="hint">Отключение гасит вход сразу и на всех устройствах. Вернуть
     сотрудника можно только новым приглашением под другим логином — реактивации нет.</p>
   {% if ai_consent_texts %}<p class="hint">{{ ai_consent_texts.hint }}</p>{% endif %}
 </section>
 
 {% if invites %}
-<section class="page-section" data-reissued-text="новая ссылка выдана — действует {{ invite_ttl_hours }} ч">
+<section class="page-section" data-invites data-reissued-text="новая ссылка выдана — действует {{ invite_ttl_hours }} ч">
   <h2 class="section-title">Ожидают принятия</h2>
+  <div class="list">
+    {% for invite in invites %}
+    <div class="list-item team-row" data-team-row data-search="{{ [invite.invited_name, invite.job_title or invite.role_label, invite.login] | join(' ') | lower }}">
+      <div class="team-main">
+        <span class="list-item-title">{{ invite.invited_name }}</span>
+        <span class="team-sub">
+          {% if invite.job_title %}<span class="team-title">{{ invite.job_title }}</span>{% else %}<span>{{ invite.role_label }}</span>{% endif %}
+          {{ invite_state(invite) }}
+        </span>
+      </div>
+      <button type="button" class="btn btn-secondary" data-card-open="invite-{{ invite.invite_id }}"
+              aria-haspopup="dialog">Открыть</button>
+    </div>
+    {% endfor %}
+  </div>
   <div class="card" data-reissue-result hidden>
     <p class="hint">Новая ссылка для <b data-reissue-login></b>. Действует {{ invite_ttl_hours }} ч
       и сработает один раз, прежняя больше не работает.
@@ -365,44 +261,6 @@
       <button type="button" class="btn btn-primary" data-reissue-share>Поделиться</button>
       <button type="button" class="btn btn-ghost" data-reissue-copy>Скопировать</button>
     </div>
-  </div>
-  <div class="list">
-    {% for invite in invites %}
-    <div class="list-item team-row">
-      <div class="team-main">
-        <div class="team-name">
-          <span class="list-item-title">{{ invite.invited_name }}</span>
-          <span class="team-login" data-known-login="{{ invite.login }}">{{ invite.login }}</span>
-          {% if invite.job_title %}<span class="team-title">{{ invite.job_title }}</span>{% endif %}
-        </div>
-        <div class="team-meta">
-          <span class="badge badge-new">{{ invite.role_label }}</span>
-          {% if invite.services_label %}<span class="team-services">{{ invite.services_label }}</span>{% endif %}
-          {% if invite.memo_stage_chip %}<span class="team-services">{{ invite.memo_stage_chip }}</span>{% endif %}
-        </div>
-        {% if invite.expired %}
-        <span class="hint hint-alert" data-invite-state>ссылка истекла {{ invite.expires_local }}</span>
-        {% else %}
-        <span class="hint" data-invite-state>до {{ invite.expires_local }}</span>
-        {% endif %}
-      </div>
-      <div class="request-actions">
-        <button type="button" class="btn btn-secondary" data-action="reissue-invite"
-                data-invite-id="{{ invite.invite_id }}" data-login="{{ invite.login }}"
-                data-expired="{{ 1 if invite.expired else 0 }}"
-                {%- if invite.is_manager %} data-manager-invite="1" aria-expanded="false"{% endif %}>Новая ссылка</button>
-        <button type="button" class="btn btn-ghost" data-action="revoke-invite"
-                data-invite-id="{{ invite.invite_id }}"
-                data-expired="{{ 1 if invite.expired else 0 }}">{{ "Убрать" if invite.expired else "Отозвать" }}</button>
-      </div>
-      {% if invite.is_manager %}
-      <form class="form reissue-password" data-reissue-password hidden>
-        {{ manager_password("reissue-password-" ~ invite.invite_id, shown=True) }}
-        <button type="submit" class="btn btn-primary">Выдать ссылку</button>
-      </form>
-      {% endif %}
-    </div>
-    {% endfor %}
   </div>
 </section>
 {% endif %}
@@ -417,8 +275,12 @@
   <p class="hint" data-hotel-link-status hidden></p>
 </section>
 <p><a class="btn btn-quiet" href="/staff/{{ tenant_slug }}">На главную</a></p>
+{# Карточки — в конце корня, а не в секциях: окно `position: fixed` не зависит от предков. #}
+{% for member in members %}{{ member_card(member) }}{% endfor %}
+{% for invite in invites %}{{ invite_card(invite) }}{% endfor %}
 </div>
 <script src="/staff/static/team_common.js?v={{ team_common_js_version }}" defer></script>
+<script src="/staff/static/team_list.js?v={{ team_list_js_version }}" defer></script>
 <script src="/staff/static/team.js?v={{ team_js_version }}" defer></script>
 <script src="/staff/static/team_batch.js?v={{ team_batch_js_version }}" defer></script>
 {% endblock %}
