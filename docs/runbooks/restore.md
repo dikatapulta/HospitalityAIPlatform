@@ -41,7 +41,7 @@
   **без этого ключа архив бесполезен**, а в дампе нечитаемы поля, зашифрованные
   им: реквизиты запросов АВР (`act_requests`) и служебные записки (`memos`,
   `memo_signatures`, `memo_signature_samples`, `memo_demands`,
-  `memo_archive_exports`) — копия ключа в менеджере паролей
+  `memo_attachments`, `memo_archive_exports`) — копия ключа в менеджере паролей
   основателя ([secrets.md](secrets.md)). `make backup-fetch` забирает архив
   вместе со свежайшим дампом.
 - **Кто заметит, что бэкапы кончились** (issue #106): алертер. Каталог бэкапов

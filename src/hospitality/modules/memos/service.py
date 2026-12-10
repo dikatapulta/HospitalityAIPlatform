@@ -28,6 +28,12 @@ from hospitality.modules.memos.access import (
     require_author,
 )
 from hospitality.modules.memos.acks import plan_acks
+from hospitality.modules.memos.attachments import (
+    attachment_rows,
+    copied_rows,
+    copy_attachments,
+    delete_copies,
+)
 from hospitality.modules.memos.codec import memo_body, memo_title, seal_memo
 from hospitality.modules.memos.models import (
     Memo,
@@ -162,12 +168,15 @@ async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
 
 async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
-    текстом, получателями, выбором «На ознакомление» (§13.5) и ссылкой «взамен»; маршрут
-    проходится с начала. Ушедших из отеля и потерявших этап черновик не берёт — автор
-    увидит список заново; выключил отель ознакомление — выбора нет."""
+    текстом, получателями, выбором «На ознакомление» (§13.5), вложениями и ссылкой «взамен»;
+    маршрут проходится с начала. Ушедших из отеля и потерявших этап черновик не берёт —
+    автор увидит список заново; выключил отель ознакомление — выбора нет. Вложения — копии
+    байт в байт (§5.2): не скопировался файл или не записался черновик — копии удаляются,
+    черновика нет."""
     async with session_scope() as session:
         source, rows = await load_visible(session, staff, memo_id)
         require_author(source, staff, MemoStatus.RETURNED)
+        attached = (await attachment_rows(session, [source.id]))[source.id]
     active = await active_members(staff.tenant_id)
     still_here = [
         user_id
@@ -176,24 +185,37 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
     ]
     route = await plan_route(staff, still_here)
     acks_on = (await hotel_config(staff.tenant_id)).memo_acknowledgements_enabled
-    async with session_scope() as session:
-        memo = Memo(
-            id=uuid.uuid4(),
-            tenant_id=source.tenant_id,
-            kind=source.kind,
-            template_key=source.template_key,
-            author_id=staff.user_id,
-            status=MemoStatus.DRAFT,
-            based_on_id=source.id,
-            ack_service_keys=list(source.ack_service_keys) if acks_on else [],
-            ack_user_ids=(
-                [user_id for user_id in source.ack_user_ids if user_id in active] if acks_on else []
-            ),
-        )
-        memo.title_ciphertext = seal_memo(memo, "title_ciphertext", memo_title(source))
-        memo.body_ciphertext = seal_memo(memo, "body_ciphertext", memo_body(source))
-        session.add(memo)
-        await session.flush()
-        session.add_all(signer_rows(memo.tenant_id, memo.id, route))
-    logger.info("memo_draft_created", memo_id=str(memo.id), based_on_id=str(memo_id))
+    copies = await copy_attachments(attached)
+    try:
+        async with session_scope() as session:
+            memo = Memo(
+                id=uuid.uuid4(),
+                tenant_id=source.tenant_id,
+                kind=source.kind,
+                template_key=source.template_key,
+                author_id=staff.user_id,
+                status=MemoStatus.DRAFT,
+                based_on_id=source.id,
+                ack_service_keys=list(source.ack_service_keys) if acks_on else [],
+                ack_user_ids=(
+                    [user_id for user_id in source.ack_user_ids if user_id in active]
+                    if acks_on
+                    else []
+                ),
+            )
+            memo.title_ciphertext = seal_memo(memo, "title_ciphertext", memo_title(source))
+            memo.body_ciphertext = seal_memo(memo, "body_ciphertext", memo_body(source))
+            session.add(memo)
+            await session.flush()
+            session.add_all(signer_rows(memo.tenant_id, memo.id, route))
+            session.add_all(copied_rows(memo, copies))
+    except BaseException:
+        await delete_copies(copies)
+        raise
+    logger.info(
+        "memo_draft_created",
+        memo_id=str(memo.id),
+        based_on_id=str(memo_id),
+        attachments=len(copies),
+    )
     return memo.id

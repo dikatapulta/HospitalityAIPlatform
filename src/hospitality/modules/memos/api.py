@@ -28,6 +28,8 @@ from hospitality.modules.memos.archive import (
     is_archive_keeper,
     list_archive_months,
 )
+from hospitality.modules.memos.attachment_schemas import MAX_ATTACHMENTS, MemoAttachmentRead
+from hospitality.modules.memos.attachments import attach_file, read_attachment, remove_attachment
 from hospitality.modules.memos.deadline import explanation_due
 from hospitality.modules.memos.demands import (
     begin_receipt,
@@ -113,6 +115,7 @@ __all__ = [
     "ACK_REMIND_INTERVAL",
     "BODY_MAX_CHARS",
     "COMMENT_MAX_CHARS",
+    "MAX_ATTACHMENTS",
     "ERR_MEMO_NOT_FOUND",
     "ERR_MEMO_NO_SIGNATURE_SAMPLE",
     "ERR_MEMO_WRONG_STATE",
@@ -135,6 +138,7 @@ __all__ = [
     "ExplanationText",
     "MemoBox",
     "MemoCard",
+    "MemoAttachmentRead",
     "MemoDraftInput",
     "MemoEvidence",
     "MemoIntent",
@@ -162,6 +166,7 @@ __all__ = [
     "acknowledge",
     "answer_question",
     "ask_question",
+    "attach_file",
     "begin_acknowledgement",
     "begin_action",
     "begin_archive",
@@ -185,8 +190,10 @@ __all__ = [
     "list_demands",
     "list_memos",
     "memo_participants",
+    "read_attachment",
     "read_demand_photo",
     "remind_acknowledgements",
+    "remove_attachment",
     "revoke_signature_sample",
     "set_signature_sample",
     "update_draft",
