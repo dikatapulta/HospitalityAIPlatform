@@ -578,6 +578,8 @@ forbidden_modules = [
     "hospitality.modules.memos.deadline",
     "hospitality.modules.memos.digest",
     "hospitality.modules.memos.demands",
+    "hospitality.modules.memos.deposit",
+    "hospitality.modules.memos.deposit_schemas",
     "hospitality.modules.memos.evidence",
     "hospitality.modules.memos.evidence_schemas",
     "hospitality.modules.memos.explanations",
