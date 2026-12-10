@@ -1,0 +1,127 @@
+"""Вложения записки на экранах (spec 0077 §5.2, #1369, PR 9в): блок «Вложения» черновика
+и карточки. Тексты — запись founder-review PR #1377 («тексты вложений», вариант 1); отказ
+в приёме файла пишет узел файлов (`platform/file_rejections.py`), шестой файл — модуль.
+
+Данные — `MemoCard.attachments` модуля (сумма от байтов хранилища) и `AttachedFile` —
+строка, только что прикреплённая (`memos_attachments_api`). Файл открывает маршрут
+`memos_pages.memo_attachment` (`files.file_response`): фото — просмотром, PDF, Word
+и Excel — скачиванием. Кто видит файл — модуль, как карточку.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any, Final
+
+from hospitality.modules.memos import api as memos_api
+from hospitality.platform.config import TenantConfig
+from hospitality.platform.file_content import DOCX_CONTENT_TYPE, XLSX_CONTENT_TYPE
+from hospitality.platform.staff_auth import StaffContext
+from hospitality.staff_portal import memos_texts as texts
+from hospitality.staff_portal.memos import base_path
+
+ATTACH_BUTTON: Final = "Прикрепить файл"
+ATTACH_HINT: Final = (
+    "До {count} файлов, каждый до 10 МБ: PDF, фото, Word или Excel. Подпись ставится и под "
+    "файлами. Паспорта и удостоверения гостей не прикрепляйте."
+)
+ATTACH_BUSY: Final = "Загружаю…"
+ATTACH_FULL: Final = "Прикреплено {count} файлов — больше нельзя."
+REMOVE: Final = "Убрать"
+DRAFT_TITLE: Final = "Вложения"
+CARD_TITLE: Final = "Вложения ({count})"
+SIGN_HINT: Final = "Перед подписью откройте вложения — подпись ставится и под ними."
+_MB: Final = 1024 * 1024
+
+# Выбор файла — без HEIC: iPhone тогда сам отдаёт JPEG из галереи и с камеры (канон
+# гостевых загрузок, `channels/web/page.py`). Тип по байтам проверяет узел файлов.
+ACCEPT: Final = ",".join(
+    (
+        ".pdf",
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        ".docx",
+        DOCX_CONTENT_TYPE,
+        ".xlsx",
+        XLSX_CONTENT_TYPE,
+    )
+)
+_KINDS: Final = {
+    "application/pdf": "PDF",
+    DOCX_CONTENT_TYPE: "Word",
+    XLSX_CONTENT_TYPE: "Excel",
+}
+
+
+def size_text(size_bytes: int) -> str:
+    """«2,3 МБ», «340 КБ» — размер вложения на экране и на листе (тексты PR #1377)."""
+    if size_bytes >= _MB:
+        return f"{size_bytes / _MB:.1f}".replace(".", ",").removesuffix(",0") + " МБ"
+    return f"{max(1, round(size_bytes / 1024))} КБ"
+
+
+def kind_text(content_type: str) -> str:
+    """Вид файла в строке «КП_мебель.pdf · PDF, 2,3 МБ»: фото хранится WebP — «Фото»."""
+    return "Фото" if content_type.startswith("image/") else _KINDS.get(content_type, "Файл")
+
+
+def file_href(staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID) -> str:
+    return f"{base_path(staff.tenant_slug)}/{memo_id}/attachments/{attachment_id}"
+
+
+def file_row(
+    staff: StaffContext,
+    memo_id: uuid.UUID,
+    attachment: memos_api.MemoAttachmentRead | memos_api.AttachedFile,
+) -> dict[str, str]:
+    """Строка файла — одна у черновика, карточки и ответа прикрепления."""
+    return {
+        "id": str(attachment.id),
+        "name": attachment.name,
+        "meta": f"{kind_text(attachment.content_type)}, {size_text(attachment.size_bytes)}",
+        "href": file_href(staff, memo_id, attachment.id),
+    }
+
+
+def draft_block(
+    staff: StaffContext, config: TenantConfig, card: memos_api.MemoCard | None
+) -> dict[str, Any] | None:
+    """Блок черновика: строки с «Убрать» и «Прикрепить файл» при флаге приёма. Флаг снят —
+    приложенное раньше («на основе») видно и убирается, нового не прикрепить; файлов нет —
+    блока нет."""
+    rows = [file_row(staff, card.id, item) for item in card.attachments] if card else []
+    accepting = config.memo_attachments_enabled
+    if not accepting and not rows:
+        return None
+    limit = memos_api.MAX_ATTACHMENTS
+    return {
+        "title": DRAFT_TITLE,
+        "rows": rows,
+        "accepting": accepting,
+        "max": limit,
+        "accept": ACCEPT,
+        "button": ATTACH_BUTTON,
+        "busy": ATTACH_BUSY,
+        "hint": ATTACH_HINT.format(count=limit),
+        "full": ATTACH_FULL.format(count=limit),
+        "remove": REMOVE,
+    }
+
+
+def card_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] | None:
+    """«Вложения (n)» на карточке — каждому, кто её видит (ознакомляемому тоже); у записки
+    без вложений блока нет."""
+    if not card.attachments:
+        return None
+    return {
+        "title": CARD_TITLE.format(count=len(card.attachments)),
+        "rows": [file_row(staff, card.id, item) for item in card.attachments],
+        "sign_hint": SIGN_HINT,
+    }
+
+
+def content_changed_text(card: memos_api.MemoCard) -> str:
+    """Строка о правке после отправки: у записки с вложениями хэш покрывает и файлы."""
+    return texts.CONTENT_CHANGED_WITH_FILES if card.attachments else texts.CONTENT_CHANGED

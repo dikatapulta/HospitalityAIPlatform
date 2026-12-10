@@ -73,7 +73,7 @@ async def _code(call: Awaitable[object]) -> str:
 
 async def _attach(hotel: Hotel, memo_id: uuid.UUID, data: bytes, name: str) -> uuid.UUID:
     with tenant_context(hotel.tenant_id):
-        return await memos_api.attach_file(hotel.author, memo_id, data, name)
+        return (await memos_api.attach_file(hotel.author, memo_id, data, name)).id
 
 
 async def _card(hotel: Hotel, staff: StaffContext, memo_id: uuid.UUID) -> memos_api.MemoCard:

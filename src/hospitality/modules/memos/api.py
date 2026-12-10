@@ -31,7 +31,11 @@ from hospitality.modules.memos.archive import (
     is_archive_keeper,
     list_archive_months,
 )
-from hospitality.modules.memos.attachment_schemas import MAX_ATTACHMENTS, MemoAttachmentRead
+from hospitality.modules.memos.attachment_schemas import (
+    MAX_ATTACHMENTS,
+    AttachedFile,
+    MemoAttachmentRead,
+)
 from hospitality.modules.memos.attachments import attach_file, read_attachment, remove_attachment
 from hospitality.modules.memos.deadline import explanation_due, is_working_day
 from hospitality.modules.memos.demands import (
@@ -154,6 +158,7 @@ __all__ = [
     "ArchiveMonth",
     "ArchiveSelection",
     "ArchivedMemo",
+    "AttachedFile",
     "AttachmentReader",
     "DemandCard",
     "DemandExplanation",

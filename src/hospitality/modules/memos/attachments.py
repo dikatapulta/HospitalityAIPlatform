@@ -29,7 +29,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import load_visible, not_found, require_author
-from hospitality.modules.memos.attachment_schemas import MAX_ATTACHMENTS, MemoAttachmentRead
+from hospitality.modules.memos.attachment_schemas import (
+    MAX_ATTACHMENTS,
+    AttachedFile,
+    MemoAttachmentRead,
+)
 from hospitality.modules.memos.codec import attachment_name, seal_attachment_name
 from hospitality.modules.memos.models import Memo, MemoAttachment, MemoKind, MemoStatus
 from hospitality.platform.config import load_tenant_config
@@ -135,8 +139,9 @@ async def _accepting(tenant_id: uuid.UUID) -> bool:
 
 async def attach_file(
     staff: StaffContext, memo_id: uuid.UUID, data: bytes, original_name: str
-) -> uuid.UUID:
-    """Прикрепить файл к своему черновику записки — следующим в «Приложениях».
+) -> AttachedFile:
+    """Прикрепить файл к своему черновику записки — следующим в «Приложениях»; ответ —
+    строка черновика для экрана.
 
     Права, статус и место проверяются до песочницы и ещё раз под блокировкой записи:
     шестой файл (две вкладки) — ERR-PLATFORM-002 `too_many_attachments`. Негодный файл —
@@ -173,7 +178,13 @@ async def attach_file(
         content_type=meta.content_type,
         size_bytes=meta.size_bytes,
     )
-    return row.id
+    return AttachedFile(
+        id=row.id,
+        position=row.position,
+        name=name,
+        content_type=meta.content_type,
+        size_bytes=meta.size_bytes,
+    )
 
 
 async def remove_attachment(

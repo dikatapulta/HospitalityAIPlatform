@@ -16,8 +16,14 @@
    «Оформить» (PR 6) — при format_on (модель `memos` задана, у автора отметка согласия на
    Anthropic): контракт static/memo_format.js — [data-memo-format] (data-api, data-label-busy,
    data-msg-*), [data-format-run], [data-format-note] с [data-format-accept] и
-   [data-format-undo], [data-format-status]; поле — #memo-body, шаблон — [data-template]. #}
+   [data-format-undo], [data-format-status]; поле — #memo-body, шаблон — [data-template].
+   «Вложения» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.draft_block): строки
+   _memo_files.html с «Убрать», «Прикрепить файл» при флаге приёма отеля; контракт
+   static/memo_attachments.js — [data-memo-files] (data-api, data-max, data-label-busy),
+   [data-files-list], <template data-file-row>, [data-files-input], [data-files-pick],
+   [data-files-full], [data-files-status]. #}
 {% extends "layout.html" %}
+{% from "_memo_files.html" import file_row %}
 {% block title %}{% if draft.id %}Черновик записки{% else %}Новая записка{% endif %} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
 <link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
@@ -61,6 +67,24 @@
     <span class="hint">{{ format_hint }}</span>
   </div>
   <p class="hint hint-alert" data-format-status role="status" hidden></p>
+  {% endif %}
+
+  {% if attachments %}
+  <div class="memo-files" data-memo-files data-api="{{ memos_api }}" data-max="{{ attachments.max }}"
+       data-label-busy="{{ attachments.busy }}">
+    <span class="label">{{ attachments.title }}</span>
+    <ul class="memo-file-list" data-files-list>
+      {% for file in attachments.rows %}{{ file_row(file, attachments.remove) }}{% endfor %}
+    </ul>
+    <template data-file-row>{{ file_row({"id": "", "name": "", "meta": "", "href": ""}, attachments.remove) }}</template>
+    {% if attachments.accepting %}
+    <input type="file" accept="{{ attachments.accept }}" data-files-input hidden>
+    <button type="button" class="btn btn-secondary" data-files-pick>{{ attachments.button }}</button>
+    <p class="hint" data-files-full hidden>{{ attachments.full }}</p>
+    <p class="hint">{{ attachments.hint }}</p>
+    {% endif %}
+    <p class="hint hint-alert" data-files-status role="status" hidden></p>
+  </div>
   {% endif %}
 
   <span class="label">{{ acks.sign_title if acks else recipient_texts.label }}</span>
@@ -149,5 +173,6 @@
 {% include "_memo_confirm.html" %}
 <script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
+{% if attachments %}<script src="/staff/static/memo_attachments.js?v={{ memo_attachments_js_version }}" defer></script>{% endif %}
 {% if format_on %}<script src="/staff/static/memo_format.js?v={{ memo_format_js_version }}" defer></script>{% endif %}
 {% endblock %}

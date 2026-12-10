@@ -26,6 +26,7 @@ from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
     memos_acks,
     memos_archive,
+    memos_attachments,
     memos_demands,
     memos_explanations,
     memos_search,
@@ -301,7 +302,8 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             else None
         ),
         "content_changed": not card.content_intact,
-        "content_changed_text": texts.CONTENT_CHANGED,
+        "content_changed_text": memos_attachments.content_changed_text(card),
+        "attachments": memos_attachments.card_block(staff, card),
         "sheet": sheet_groups(card, people, zone),
         "questions": question_rows(card, people, zone),
         "chat_title": texts.CHAT_TITLE,
@@ -384,6 +386,7 @@ async def draft_context(
         "no_stages": texts.NO_STAGES,
         "send_to_signers": texts.SEND_TO_SIGNERS,
         "acks": await memos_acks.draft_block(staff, config, people, card),
+        "attachments": memos_attachments.draft_block(staff, config, card),
         "templates": [
             {"key": template.key, "title": template.title, "body": template.body}
             for template in config.memo_templates
