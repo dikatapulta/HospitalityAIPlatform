@@ -1,7 +1,7 @@
 """memos: выгрузка архива за период — memo_archive_exports.selection, memo_ids
 
 Revision ID: 0097
-Revises: 0095
+Revises: 0096
 Create Date: 2026-12-10
 
 Spec 0088 §3.1, §5 (issue #1396). Строка журнала выгрузок хранит выгрузку за период
@@ -23,7 +23,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0097"
-down_revision = "0095"
+down_revision = "0096"
 branch_labels = None
 depends_on = None
 
