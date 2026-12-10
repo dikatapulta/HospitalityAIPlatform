@@ -8,7 +8,11 @@
    name=act: sign|question|return|reject), [data-memo-answer-form], [data-memo-post]
    (data-path, data-confirm), [data-memo-remind] (data-done) с [data-memo-remind-note] — «Напомнить»
    (§14.4, строка «у кого стоит» — memos_waiting.reminder), [data-memo-status]. Подпись, «на переделку» и отказ — через окно
-   подтверждения (_memo_confirm.html); вопрос и ответ — POST без него. #}
+   подтверждения (_memo_confirm.html); вопрос и ответ — POST без него.
+   «На ознакомление» (spec 0077 §13, #1371; контекст acks — memos_acks.card_block):
+   ознакомляемому — [data-memo-ack] «Ознакомлен(а)» окном подтверждения или своя отметка;
+   автору и подписантам — лист «N из M» (до выдачи — список), автору — «Напомнить»
+   ([data-memo-post] с data-path="/ack/remind"). #}
 {% extends "layout.html" %}
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -22,7 +26,7 @@
   <section class="card memo-block">
     <p class="hint"><span class="memo-status memo-status-{{ status_key }}">{{ status }}</span>{% if number %} · {{ number }}{% endif %}</p>
     <h1 class="memo-title">{{ title }}</h1>
-    <p class="hint">Автор: {{ author }} · Кому: {{ addressee }}{% if sent %} · отправлена {{ sent }}{% endif %}</p>
+    <p class="hint">Автор: {{ author }}{% if addressee %} · Кому: {{ addressee }}{% endif %}{% if sent %} · отправлена {{ sent }}{% endif %}</p>
     {% if based_on %}<p class="hint">{{ based_on.label }} <a href="{{ based_on.href }}">{{ based_on.number }}</a></p>{% endif %}
     {% if demand_link %}<p class="hint"><a href="{{ demand_link.href }}">{{ demand_link.text }}</a></p>{% endif %}
     {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
@@ -45,6 +49,17 @@
       </div>
       <p class="hint">{{ decision_hint }}</p>
     </form>
+  </section>
+  {% endif %}
+
+  {% if acks and acks.reader %}
+  <section class="card memo-block">
+    {% if acks.done %}<p>{{ acks.done }}</p>{% else %}
+    <p class="hint">{{ acks.hint }}</p>
+    <div class="request-actions">
+      <button type="button" class="btn btn-primary" data-memo-ack>{{ acks.button }}</button>
+    </div>
+    {% endif %}
   </section>
   {% endif %}
 
@@ -110,6 +125,34 @@
     {% if content_changed %}<p class="hint hint-alert">{{ content_changed_text }}</p>{% endif %}
     {% include "_memo_sheet.html" %}
   </section>
+
+  {% if acks and not acks.reader %}
+  <section class="card memo-block">
+    <h2>{{ acks.title }}</h2>
+    <ul class="memo-sheet">
+      {% for line in acks.rows %}
+      <li class="memo-sheet-row memo-ack-row">
+        <div class="memo-sheet-who">
+          <b>{{ line.name }}</b>
+          {% if line.position %}<span class="hint">{{ line.position }}</span>{% endif %}
+        </div>
+        {% if line.state %}
+        <div class="memo-sheet-answer">
+          <span{% if not line.done %} class="hint"{% endif %}>{{ line.state }}</span>
+          {% if line.method %}<span class="hint">{{ line.method }}</span>{% endif %}
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if acks.remind %}
+    <div class="request-actions">
+      <button type="button" class="btn btn-secondary" data-memo-post data-path="/ack/remind"{% if acks.remind.disabled %} disabled{% endif %}>{{ acks.remind.label }}</button>
+    </div>
+    {% if acks.remind.note %}<p class="hint">{{ acks.remind.note }}</p>{% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
 
   {% if archive_lines %}
   <section class="card memo-block">

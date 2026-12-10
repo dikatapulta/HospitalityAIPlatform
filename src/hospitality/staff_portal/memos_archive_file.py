@@ -29,8 +29,14 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
+from hospitality.staff_portal import (
+    memos_acks,
+    memos_archive_verify,
+    memos_card,
+    memos_logo,
+    memos_print,
+)
 from hospitality.staff_portal import memos_archive_evidence as evidence
-from hospitality.staff_portal import memos_archive_verify, memos_card, memos_logo, memos_print
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos_people import (
@@ -195,6 +201,7 @@ def _register_row(memo: memos_api.ArchivedMemo, sources: _Sources) -> tuple[str,
         memos_card.to_whom(memo, sources.people),
         "; ".join(signers),
         texts.status_text(memo.kind, memo.status),
+        memos_acks.register_cell(memo),
         "" if memo.content_intact else texts.ARCHIVE_CHANGED,
         evidence.confirmations_cell(memo),
     )

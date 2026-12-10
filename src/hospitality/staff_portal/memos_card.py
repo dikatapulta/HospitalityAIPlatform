@@ -24,6 +24,7 @@ from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
+    memos_acks,
     memos_archive,
     memos_demands,
     memos_explanations,
@@ -321,6 +322,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "archive_lines": [
             memos_archive.card_line(export, people, zone) for export in card.archive_exports
         ],
+        "acks": memos_acks.card_block(staff, card, people, zone, utc_now()),
         "actions": _actions(staff, card),
         "send_label": texts.SEND_EXPLANATION if explanation else texts.SEND_TO_SIGNERS,
         "sign_request": texts.SIGN_REQUEST.format(author=author),
@@ -338,8 +340,9 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "edit_href": f"{path}/{card.id}/edit",
         "supplement_href": f"{path}/{card.id}/supplement",
         "supplement_button": texts.SUPPLEMENT,
-        # Печать — только отправленной: черновик без номера и подписей (memos_print).
-        "print_href": f"{path}/{card.id}/print" if card.sent_at is not None else None,
+        # Печать — отправленной (черновик без номера и подписей) и не ознакомляемому: лист
+        # несёт чужие отметки (§13.4, memos_print).
+        "print_href": f"{path}/{card.id}/print" if memos_acks.can_print(staff, card) else None,
         "print_button": texts.PRINT_BUTTON,
         "comment_max": memos_api.COMMENT_MAX_CHARS,
     }
@@ -380,6 +383,7 @@ async def draft_context(
         "recipient_texts": texts.RECIPIENT_TEXTS,
         "no_stages": texts.NO_STAGES,
         "send_to_signers": texts.SEND_TO_SIGNERS,
+        "acks": await memos_acks.draft_block(staff, config, people, card),
         "templates": [
             {"key": template.key, "title": template.title, "body": template.body}
             for template in config.memo_templates

@@ -1,9 +1,12 @@
 /* Служебные записки: черновик и кнопки карточки (spec 0077 §3, §6, §9; templates/memo_draft.html,
  * memo_card.html, memo_explanation.html, memo_demand.html, memo_demand_new.html,
- * memos_actions_api.py, memos_demands_api.py). Действие под именем —
+ * memos_actions_api.py, memos_demands_api.py, memos_ack_api.py). Действие под именем —
  * window.NecturnMemoConfirm.run (static/memo_confirm.js): окно подтверждения ключом или паролем.
  *   Черновик: «Сохранить черновик» → POST drafts (новый) или {id}/draft; «Отправить…» —
- *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278).
+ *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278);
+ *     «На ознакомление» (§13, #1371) — службы и люди, без подписантов — «Отправить на
+ *     ознакомление». Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
+ *     «Напомнить» автора — POST {id}/ack/remind без него.
  *   Карточка: «Подписать» / «На переделку» / «Отказ» — через окно подтверждения;
  *     «Вопрос», «Ответить», «Отозвать», «на основе» — POST без него.
  *   Печать (memo_print.html): «Печать / сохранить в PDF» — window.print().
@@ -27,7 +30,9 @@
       var envelope = (data && data.error) || {};
       var failure = new Error(envelope.code || String(response.status));
       failure.code = envelope.code;
-      failure.reason = envelope.details && envelope.details[0] ? envelope.details[0].reason : null;
+      var detail = envelope.details && envelope.details[0];
+      failure.reason = detail ? detail.reason : null;
+      failure.field = detail ? detail.field : null;
       throw failure;
     }
     return data || {};
@@ -38,8 +43,13 @@
     node.hidden = !text;
   }
 
+  function checked(box) { return box.checked; }
+
   function refusal(msg, error) {
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
+    if (error.reason === "too_many" && error.field === "ack_user_ids" && msg.msgTooManyAcks) {
+      return msg.msgTooManyAcks;
+    }
     if (error.reason === "not_a_member" || error.reason === "not_senior_or_manager" ||
         error.reason === "no_stage") {
       return msg.msgMembersChanged;
@@ -76,6 +86,38 @@
     recipients.forEach(function (box) { box.addEventListener("change", syncRecipients); });
     syncRecipients();
 
+    /* «На ознакомление» (§13.1, #1371): службы целиком и люди поиском. Сколько получат —
+     * без автора (его нет в списках) и без отмеченных «На подпись»: они выпадут при отправке. */
+    var ackPeople = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-person]"));
+    var ackServices = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-service]"));
+    var ackCount = draft.querySelector("[data-ack-count]");
+    var ackSummary = draft.querySelector("[data-ack-summary]");
+    var ackTotal = function () {
+      var people = {};
+      ackServices.filter(checked).forEach(function (box) {
+        box.dataset.members.split(" ").forEach(function (id) { if (id) people[id] = true; });
+      });
+      ackPeople.filter(checked).forEach(function (box) { people[box.value] = true; });
+      recipients.filter(checked).forEach(function (box) { delete people[box.value]; });
+      return Object.keys(people).length;
+    };
+    var syncAcks = function () {
+      var total = ackTotal();
+      if (ackCount) {
+        ackCount.textContent = ackCount.dataset.text.replace("{count}", total);
+        ackCount.hidden = !total;
+      }
+      if (ackSummary) {
+        var picked = ackPeople.filter(checked).length;
+        ackSummary.textContent = picked ? ackSummary.dataset.picked.replace("{count}", picked) : ackSummary.dataset.pick;
+      }
+      if (dmsg.labelAck) {
+        sendButton.textContent = !recipients.some(checked) && total ? dmsg.labelAck : dmsg.labelSign;
+      }
+    };
+    draft.addEventListener("change", syncAcks);
+    syncAcks();
+
     template.addEventListener("change", function () {
       var next = template.selectedOptions[0].dataset.body || "";
       var untouched = !body.value.trim() || body.value === lastTemplateBody;
@@ -90,7 +132,9 @@
         template_key: template.value || null,
         title: draft.querySelector("#memo-title").value.trim(),
         body: body.value.trim(),
-        recipient_ids: recipients.filter(function (box) { return box.checked; }).map(function (box) { return box.value; })
+        recipient_ids: recipients.filter(checked).map(function (box) { return box.value; }),
+        ack_service_keys: ackServices.filter(checked).map(function (box) { return box.value; }),
+        ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; })
       };
     };
 
@@ -122,7 +166,7 @@
       saveButton.disabled = false;
     });
     sendButton.addEventListener("click", async function () {
-      if (!recipients.some(function (box) { return box.checked; })) {
+      if (!recipients.some(checked) && !ackTotal()) {
         show(dstatus, dmsg.msgPickRecipients);
         return;
       }
@@ -295,6 +339,15 @@
 
   card.querySelectorAll("[data-memo-intent]").forEach(function (button) {
     button.addEventListener("click", function () { confirmed({ kind: button.dataset.kind }); });
+  });
+
+  /* «Ознакомлен(а)» (§13.4): своё окно подтверждения — …/{id}/ack/begin и …/complete. */
+  card.querySelectorAll("[data-memo-ack]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      show(cstatus, "");
+      var status = await window.NecturnMemoConfirm.run(memoId + "/ack", { kind: "acknowledge" });
+      if (status) window.location.reload();
+    });
   });
 
   async function plain(path, body) {

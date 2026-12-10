@@ -16,6 +16,7 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.acknowledging import (
+    ACK_REMIND_INTERVAL,
     acknowledge,
     begin_acknowledgement,
     remind_acknowledgements,
@@ -118,6 +119,7 @@ from hospitality.modules.memos.signing import (
 )
 
 __all__ = [
+    "ACK_REMIND_INTERVAL",
     "BODY_MAX_CHARS",
     "COMMENT_MAX_CHARS",
     "MAX_ATTACHMENTS",

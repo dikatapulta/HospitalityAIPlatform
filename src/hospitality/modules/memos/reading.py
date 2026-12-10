@@ -237,6 +237,7 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
         return MemoParticipants(
             id=memo.id,
             kind=memo.kind,
+            number=memo.number,
             status=memo.status,
             author_id=memo.author_id,
             addressee_id=memo.addressee_id,

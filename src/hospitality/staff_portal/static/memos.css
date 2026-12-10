@@ -142,6 +142,16 @@
 .memo-recipients { margin: 4px 0 8px; }
 .memo-recipients > summary { cursor: pointer; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .memo-recipients[open] > summary { margin-bottom: 8px; }
+/* «На ознакомление» (spec 0077 §13.1): «Вся служба» — чипсы-галочки, длинное имя службы
+ * переносится; бейдж «без подписи · N» — мелко рядом с заголовком блока. */
+.memo-ack-block { display: grid; gap: 4px; width: 100%; }
+.memo-ack-services { margin: 4px 0; }
+.memo-ack-services .chip { white-space: normal; }
+.memo-ack-count { font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+.memo-ack-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 640px) {
+  .memo-ack-row { grid-template-columns: minmax(0, 1fr); }
+}
 /* «Вопросы к записке» — окошко-чат рядом с запиской: ответ автора — справа,
  * голубой дымкой; вопрос — серой (#1322: на стекле, без сплошной подложки). */
 .memo-chat-message { max-width: 85%; margin: 8px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2); }

@@ -10,8 +10,9 @@ PDF делает браузер («Сохранить как PDF» в окне �
 Чего лист не скрывает: правку текста в базе после отправки (той же строкой, что карточка),
 способ подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
 записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
-Согласующие — по этапам (#1278). Вопросов и ответов на листе нет: это переписка рядом
-с запиской, а не её часть (слово основателя 03.12, PR #1280).
+Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
+#1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
+это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import memos_card, memos_logo
+from hospitality.staff_portal import memos_acks, memos_card, memos_logo
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import card_href, strokes_points
@@ -55,7 +56,7 @@ async def print_context(
 ) -> dict[str, Any]:
     """Контекст `memo_print.html`: шапка, поля, текст, подписи по этапам и строка §9."""
     card = await memos_api.get_memo(staff, memo_id)
-    if card.sent_at is None or card.number is None:
+    if not memos_acks.can_print(staff, card):  # черновик и ознакомляемый (§13.4)
         raise HTTPException(status_code=404)
     zone = config.tzinfo
     return {
@@ -84,6 +85,7 @@ def sheet_context(
 ) -> dict[str, Any]:
     """Лист `_memo_paper.html` отправленной записи — один на страницу печати и на файл
     архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа."""
+    to_whom = _to_whom(card, people)
     return {
         "tenant_name": tenant_name,
         "logo": logo,
@@ -92,8 +94,9 @@ def sheet_context(
         "heading": texts.PRINT_HEADING.format(
             kind=texts.KIND[card.kind].upper(), number=card.number
         ),
+        # «Кому» нет у записки без подписантов — она только на ознакомление (§13.3).
         "fields": [
-            (texts.PRINT_TO, _to_whom(card, people)),
+            *([(texts.PRINT_TO, to_whom)] if to_whom else []),
             (texts.PRINT_FROM, participant_titled_name(people, card.signatures, card.author_id)),
             (texts.PRINT_DATE, format_local(card.sent_at, zone)[:10] if card.sent_at else ""),
             (texts.PRINT_SUBJECT, card.title),
@@ -114,6 +117,7 @@ def sheet_context(
             for stage, rows in memos_card.stage_groups(card.signatures)
             if stage is not None
         ],
+        "acks": memos_acks.paper_block(card, people, zone),
         "status": _status_line(card),
         "footer": texts.PRINT_FOOTER.format(
             kind=texts.KIND[card.kind], number=card.number, tail=tail
