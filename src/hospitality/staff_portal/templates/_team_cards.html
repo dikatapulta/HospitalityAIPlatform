@@ -73,6 +73,7 @@
         <span class="badge badge-new">{{ member.role_label }}</span>
         {% if member.services_label %}<span class="team-services">{{ member.services_label }}</span>{% endif %}
         {% if member.memo_stage_chip %}<span class="team-services">{{ member.memo_stage_chip }}</span>{% endif %}
+        {% if member.leadership_chip %}<span class="team-services">{{ member.leadership_chip }}</span>{% endif %}
       </div>
       {% if member.needs_services %}<span class="hint hint-alert">Служба не выбрана — заявок не видит</span>{% endif %}
       {% if member.active and not member.login %}<span class="hint">без логина — отключите и пригласите заново</span>{% endif %}
@@ -127,6 +128,10 @@
       </select>
       {{ stage_required("required", member.memo_stage_required) }}
       <p class="hint">{{ memo_stage_texts.hint }}</p>
+      {% if member.can_mark_leadership %}
+      <label class="check"><input type="checkbox" name="leadership"{% if member.memo_leadership %} checked{% endif %}>{{ memo_stage_texts.leadership }}</label>
+      <p class="hint">{{ memo_stage_texts.leadership_hint }}</p>
+      {% endif %}
       <p class="error" data-job-title-error role="alert" hidden></p>
       <div class="request-actions">
         <button type="submit" class="btn btn-secondary">{{ memo_stage_texts.save }}</button>

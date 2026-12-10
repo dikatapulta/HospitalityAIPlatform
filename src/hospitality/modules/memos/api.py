@@ -13,6 +13,8 @@ from hospitality.modules.memos.access import (
     ERR_MEMO_NO_SIGNATURE_SAMPLE,
     ERR_MEMO_NOT_FOUND,
     ERR_MEMO_WRONG_STATE,
+    DemandParty,
+    demand_refusal,
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.acknowledging import (
@@ -140,6 +142,7 @@ __all__ = [
     "AttachmentReader",
     "DemandCard",
     "DemandExplanation",
+    "DemandParty",
     "DemandState",
     "DemandSummary",
     "DeviceEvidence",
@@ -193,6 +196,7 @@ __all__ = [
     "create_supplement",
     "current_signature_sample",
     "delete_expired_memos",
+    "demand_refusal",
     "digest_sent",
     "explanation_due",
     "get_demand",

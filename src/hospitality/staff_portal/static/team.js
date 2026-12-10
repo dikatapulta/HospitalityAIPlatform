@@ -379,8 +379,14 @@
       return ["/job-title", { job_title: form.querySelector("input[name=job_title]").value }];
     }
     var stage = form.querySelector("select[name=stage]").value;
-    var required = form.querySelector("input[name=required]").checked;
-    return ["/memo-stage", { stage: stage ? Number(stage) : null, required: required }];
+    var body = {
+      stage: stage ? Number(stage) : null,
+      required: form.querySelector("input[name=required]").checked,
+    };
+    // «Руководство» (#1394) — галочка только у старшего; без неё отметка не меняется.
+    var leadership = form.querySelector("input[name=leadership]");
+    if (leadership) body.leadership = leadership.checked;
+    return ["/memo-stage", body];
   }
   var rowForms = "[data-name-form], [data-job-title-form], [data-memo-stage-form]";
   root.querySelectorAll(rowForms).forEach(function (form) {

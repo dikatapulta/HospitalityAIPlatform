@@ -137,12 +137,14 @@ class DisplayNameBody(BaseModel):
 
 class MemoStageBody(BaseModel):
     """Этап подписи записок (spec 0077 §3.0, #1278): номер 1…9 или None — снять;
-    «обязательный» без номера не бывает — снимается вместе с ним."""
+    «обязательный» без номера не бывает — снимается вместе с ним. `leadership` — отметка
+    «Руководство» (#1394): форма шлёт её только у старшего, без неё — не меняется."""
 
     model_config = ConfigDict(extra="forbid")
 
     stage: int | None = Field(ge=1, le=MAX_MEMO_STAGE)
     required: bool = False
+    leadership: bool | None = None
 
 
 class InviteLinkView(BaseModel):
@@ -336,6 +338,7 @@ async def set_team_member_memo_stage(
         body.stage,
         required=body.required,
         actor_user_id=context.user_id,
+        leadership=body.leadership,
     )
     return {"ok": True}
 
