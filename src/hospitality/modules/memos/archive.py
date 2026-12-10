@@ -18,6 +18,10 @@
 у остального модуля. Каждая записка несёт доказательства подписей и отметок для проверки
 без программы (§4.1, `evidence.py`).
 
+Файлы вложений (spec 0077 §5.2) сборщик берёт у модуля по одному читателем месяца
+(`AttachmentReader`): только вложения прочитанных записок, по id из `MonthArchive`, — в памяти
+`zip` и один файл, а не все вложения месяца (§4).
+
 Файл живёт в памяти процесса: на сервере и в резервных копиях его нет (§5). В логах —
 id, месяц и число записок, без номеров и текстов.
 """
@@ -36,8 +40,17 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import archive_forbidden, archived_at, invalid_input
-from hospitality.modules.memos.attachments import attachment_rows, read_attachments
+from hospitality.modules.memos.access import (
+    archive_forbidden,
+    archived_at,
+    invalid_input,
+    not_found,
+)
+from hospitality.modules.memos.attachments import (
+    attachment_file,
+    attachment_rows,
+    read_attachments,
+)
 from hospitality.modules.memos.cards import (
     OpenedCard,
     key_histories,
@@ -52,6 +65,7 @@ from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
     MemoArchiveExport,
+    MemoAttachment,
     MemoKind,
     MemoSignature,
     MemoStatus,
@@ -81,8 +95,10 @@ if TYPE_CHECKING:
 
 logger = get_logger(module=__name__)
 
+# Байты вложения прочитанного месяца по `MemoAttachmentRead.id`; чужое id — ERR-MEMO-001.
+AttachmentReader = Callable[[uuid.UUID], Awaitable[bytes]]
 # Сборщик файла из прочитанного месяца — кабинет (разметка листа и имена людей — его).
-ArchiveBuilder = Callable[[MonthArchive], Awaitable[bytes]]
+ArchiveBuilder = Callable[[MonthArchive, AttachmentReader], Awaitable[bytes]]
 
 
 @dataclass(frozen=True)
@@ -206,8 +222,15 @@ async def complete_archive(
     async with session_scope() as session:
         period = await _finished_period(session, zone, month)
     proof = await confirm_answer(staff, archive_subject(staff.tenant_id, month), answer)
-    archive = await _read_month(period)
-    content = await build(archive)
+    archive, files = await _read_month(period)
+
+    async def read(attachment_id: uuid.UUID) -> bytes:
+        file_id = files.get(attachment_id)
+        if file_id is None:
+            raise not_found()
+        return (await attachment_file(attachment_id, file_id)).data
+
+    content = await build(archive, read)
     row = MemoArchiveExport(
         id=uuid.uuid4(),
         tenant_id=staff.tenant_id,
@@ -238,6 +261,7 @@ async def complete_archive(
         user_id=str(staff.user_id),
         month=period.month.isoformat(),
         memos=row.memo_count,
+        attachments=len(files),
         unfinished=len(archive.unfinished),
         method=proof.method.value,
         access=access.value,
@@ -251,8 +275,9 @@ async def complete_archive(
     )
 
 
-async def _read_month(period: _Period) -> MonthArchive:
-    """Завершённые записки месяца и номера незавершённых (§4); порядок — по отправке."""
+async def _read_month(period: _Period) -> tuple[MonthArchive, dict[uuid.UUID, uuid.UUID]]:
+    """Завершённые записки месяца и номера незавершённых (§4); порядок — по отправке.
+    Вторым — файлы их вложений: id вложения → id файла для читателя сборщика."""
     async with session_scope() as session:
         memos = list(
             await session.scalars(
@@ -261,7 +286,8 @@ async def _read_month(period: _Period) -> MonthArchive:
                 .order_by(Memo.sent_at, Memo.id)
             )
         )
-        cards = await _open_cards(session, memos)
+        attached = await attachment_rows(session, (memo.id for memo in memos))
+        cards = await _open_cards(session, memos, attached)
         unfinished = [
             UnfinishedMemo.model_validate({"number": number, "status": status, "sent_at": sent_at})
             for number, status, sent_at in await session.execute(
@@ -287,10 +313,15 @@ async def _read_month(period: _Period) -> MonthArchive:
         )
         for card in cards
     ]
-    return MonthArchive(month=period.month, memos=archived, unfinished=unfinished)
+    files = {row.id: row.file_id for rows in attached.values() for row in rows}
+    return MonthArchive(month=period.month, memos=archived, unfinished=unfinished), files
 
 
-async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[OpenedCard]:
+async def _open_cards(
+    session: AsyncSession,
+    memos: Iterable[Memo],
+    attached: dict[uuid.UUID, list[MemoAttachment]],
+) -> list[OpenedCard]:
     """Расшифрованные записки месяца с листами — запросами на месяц, а не на записку."""
     by_id = {memo.id: memo for memo in memos}
     sheets: defaultdict[uuid.UUID, list[MemoSignature]] = defaultdict(list)
@@ -317,7 +348,6 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
         )
     }
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
-    attached = await attachment_rows(session, by_id)
     cards: list[OpenedCard] = []
     for memo in by_id.values():
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
