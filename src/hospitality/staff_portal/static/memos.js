@@ -385,6 +385,23 @@
     });
   }
 
+  /* «Напомнить» (§14.4): без перезагрузки — под кнопкой «Напомнили.», кнопка неактивна. */
+  var remind = card.querySelector("[data-memo-remind]");
+  if (remind) {
+    remind.addEventListener("click", async function () {
+      var note = card.querySelector("[data-memo-remind-note]");
+      remind.disabled = true;
+      show(cstatus, "");
+      try {
+        await post(cmsg.api, "/" + memoId + "/remind");
+        show(note, remind.dataset.done);
+      } catch (error) {
+        show(cstatus, refusal(cmsg, error));
+        remind.disabled = false;
+      }
+    });
+  }
+
   card.querySelectorAll("[data-memo-post]").forEach(function (button) {
     button.addEventListener("click", async function () {
       if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;

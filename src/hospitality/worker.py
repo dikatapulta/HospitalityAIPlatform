@@ -56,7 +56,9 @@ spec 0043) — иначе забытый выезд держал бы комна
 spec 0050 §6): раз в `worker_staff_push_interval_seconds` зовёт телефоны о том
 же, о чём вкладка кабинета. Своя задача по той же причине: служба пуша, которая
 не отвечает по 10 с, не должна держать доставку событий. Пуш выключен на
-контуре (`STAFF_PUSH_VAPID_PRIVATE_KEY` пуст) — задачи нет.
+контуре (`STAFF_PUSH_VAPID_PRIVATE_KEY` пуст) — задачи нет. Та же задача раз в
+`worker_daily_summary_interval_seconds` шлёт утреннее уведомление о записках
+(`send_memo_digests`, spec 0077 §14.3) — по канону сводки дня: время отеля наступило.
 
 Подписчики регистрируются здесь явно — это аналог include_router в app.py:
 новый модуль добавляет свою пару (событие, обработчик) в register_subscribers.
@@ -117,6 +119,7 @@ from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 from hospitality.shared.sentry import init_sentry
+from hospitality.staff_portal.memos_digest import send_memo_digests
 from hospitality.staff_portal.push_sweep import ERR_PUSH_SWEEP_FAILED, run_push_sweep
 
 logger = get_logger(module=__name__)
@@ -313,16 +316,29 @@ async def _run_lane(events: frozenset[str], *, lane: str) -> None:
 
 async def run_push_lane() -> None:
     """Рассылка пуша (spec 0050 §6): проход раз в интервал, первый — через интервал.
+    Раз в `worker_daily_summary_interval_seconds` — утреннее уведомление о записках
+    (spec 0077 §14.3): тоже пуш, и его отели проверяются по тому же канону, что сводка дня.
 
     Сбои отелей и служб пуша проход пишет сам; здесь — только то, что вырвалось
     из него целиком: задача обязана жить, пока жив процесс.
     """
+    last_digest_at = utc_now() - timedelta(
+        seconds=get_settings().worker_daily_summary_interval_seconds
+    )
     while True:
         await asyncio.sleep(get_settings().worker_staff_push_interval_seconds)
         try:
             await run_push_sweep()
         except Exception:
             logger.error("staff_push.sweep_failed", error_code=ERR_PUSH_SWEEP_FAILED, exc_info=True)
+        now = utc_now()
+        interval = get_settings().worker_daily_summary_interval_seconds
+        if (now - last_digest_at).total_seconds() >= interval:
+            try:
+                await send_memo_digests()
+            except Exception:
+                logger.error("memo_digest_failed", error_code=ERR_PUSH_SWEEP_FAILED, exc_info=True)
+            last_digest_at = now
 
 
 async def _run_cycle(

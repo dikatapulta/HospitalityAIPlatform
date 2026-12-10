@@ -1,6 +1,7 @@
 """Действия записок (spec 0077 §3, §4, §6; #936, PR 4б-2 и 5б; этапы — #1278): черновик,
-отзыв, вопрос и ответ, «на основе», черновик объяснительной и «Дополнить», действия под
-именем через окно подтверждения. Требование объяснения — `memos_demands_api.py`.
+отзыв, вопрос и ответ, «Напомнить» (§14.4, #1381), «на основе», черновик объяснительной и
+«Дополнить», действия под именем через окно подтверждения. Требование объяснения —
+`memos_demands_api.py`.
 
 Канон `memo_signature_api.py`: CSRF-щит `browser.require_json_same_origin`, личность —
 `staff_auth.require_role` любого уровня, раздел выключен у отеля — 404. Кто вправе
@@ -22,7 +23,7 @@ from pydantic import BaseModel, ConfigDict
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos, memos_push
+from hospitality.staff_portal import memos, memos_push, memos_waiting
 from hospitality.staff_portal import memos_ack_texts as ack_texts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin
@@ -157,6 +158,18 @@ async def answer(
     staff = await _actor(request)
     asker = await memos_api.answer_question(staff, memo_id, body)
     _push(background, staff, memo_id, [asker], texts.PUSH_ANSWERED)
+    return {"ok": True}
+
+
+@router.post("/{memo_id:uuid}/remind", summary="«Напомнить» подписантам или автору")
+async def remind(
+    request: Request, memo_id: uuid.UUID, background: BackgroundTasks
+) -> dict[str, bool]:
+    """Раз в день отеля на шаг записки (§14.4); повтор — ERR-MEMO-002."""
+    staff = await _actor(request)
+    sent = await memos_api.remind(staff, memo_id)
+    text = memos_waiting.PUSH_REMIND_ANSWER if sent.to_author else memos_waiting.PUSH_REMIND_SIGN
+    _push(background, staff, memo_id, sent.user_ids, text.format(number=sent.number))
     return {"ok": True}
 
 

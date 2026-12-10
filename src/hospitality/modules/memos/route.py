@@ -143,6 +143,32 @@ def waiting_since(
     return max(earlier, default=memo.sent_at)
 
 
+def step_started(
+    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion]
+) -> datetime | None:
+    """С какого времени идёт нынешний шаг для «Напомнить» (§14.4): на вопросе — с вопроса, на
+    этапе — с прихода на него или с последнего ответа автора, что позже: напоминание автору
+    о вопросе не отнимает у него напоминание подписантам после ответа. Иначе — None."""
+    if memo.status not in (MemoStatus.SIGNING, MemoStatus.QUESTION):
+        return None
+    questions = list(questions)
+    since = waiting_since(memo, rows, questions)
+    if since is None or memo.status is MemoStatus.QUESTION:
+        return since
+    return max([since, *(q.answered_at for q in questions if q.answered_at is not None)])
+
+
+def step_reminded_at(
+    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion]
+) -> datetime | None:
+    """Последнее «Напомнить» нынешнего шага; раньше его начала — не в счёт (§14.4)."""
+    started = step_started(memo, rows, questions)
+    reminded = memo.reminded_at
+    if started is None or reminded is None or reminded < started:
+        return None
+    return reminded
+
+
 def signer_rows(tenant_id: uuid.UUID, memo_id: uuid.UUID, route: list[Stop]) -> list[MemoSignature]:
     """Строки листа маршрута без ответа: черновик и отправка пишут их одинаково."""
     return [
