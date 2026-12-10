@@ -117,13 +117,21 @@ async def _withdrawn(hotel: Hotel, moment: datetime) -> uuid.UUID:
 
 
 class _Builder:
-    """Сборщик кабинета в тестах: запоминает прочитанный месяц и отдаёт готовые байты."""
+    """Сборщик кабинета в тестах: запоминает прочитанный месяц, читает файлы его вложений
+    читателем модуля, как кабинет, и отдаёт готовые байты."""
 
     def __init__(self) -> None:
         self.archive: memos_api.MonthArchive | None = None
+        self.files: dict[uuid.UUID, bytes] = {}
+        self.read: memos_api.AttachmentReader | None = None
 
-    async def __call__(self, archive: memos_api.MonthArchive) -> bytes:
-        self.archive = archive
+    async def __call__(
+        self, archive: memos_api.MonthArchive, read: memos_api.AttachmentReader
+    ) -> bytes:
+        self.archive, self.read = archive, read
+        for memo in archive.memos:
+            for attachment in memo.attachments:
+                self.files[attachment.id] = await read(attachment.id)
         return FILE
 
 
@@ -133,8 +141,9 @@ async def _download(
     month: date = MARCH,
     *,
     device: SoftAuthenticator | None = None,
+    builder: _Builder | None = None,
 ) -> memos_api.MonthArchive:
-    builder = _Builder()
+    builder = builder or _Builder()
     with tenant_context(hotel.tenant_id):
         request = await memos_api.begin_archive(staff, month)
         answer: memos_api.PasskeyAnswer | memos_api.PasswordAnswer
@@ -475,7 +484,7 @@ async def _bind(staff: StaffContext, device: SoftAuthenticator) -> None:
 async def test_failed_build_leaves_no_journal_row(hotel: Hotel, keeper: StaffContext) -> None:
     await _decided(hotel, MARCH_START)
 
-    async def broken(archive: memos_api.MonthArchive) -> bytes:
+    async def broken(archive: memos_api.MonthArchive, read: memos_api.AttachmentReader) -> bytes:
         raise RuntimeError("template")
 
     with tenant_context(hotel.tenant_id):

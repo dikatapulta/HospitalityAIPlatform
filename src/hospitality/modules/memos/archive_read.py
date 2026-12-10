@@ -30,6 +30,7 @@ from hospitality.modules.memos.evidence import key_records, memo_evidence
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
+    MemoAttachment,
     MemoKind,
     MemoSignature,
     MemoStatus,
@@ -72,15 +73,17 @@ def completed_in(start: datetime, end: datetime) -> ColumnElement[bool]:
     )
 
 
-async def read_archive(scope: ArchiveScope) -> MonthArchive:
-    """Завершённые записки и номера незавершённых (§4); порядок — по отправке."""
+async def read_archive(scope: ArchiveScope) -> tuple[MonthArchive, dict[uuid.UUID, uuid.UUID]]:
+    """Завершённые записки и номера незавершённых (§4); порядок — по отправке.
+    Вторым — файлы их вложений: id вложения → id файла для читателя сборщика."""
     async with session_scope() as session:
         memos = list(
             await session.scalars(
                 select(Memo).where(scope.completed).order_by(Memo.sent_at, Memo.id)
             )
         )
-        cards = await _open_cards(session, memos)
+        attached = await attachment_rows(session, (memo.id for memo in memos))
+        cards = await _open_cards(session, memos, attached)
         unfinished = [
             UnfinishedMemo.model_validate({"number": number, "status": status, "sent_at": sent_at})
             for number, status, sent_at in await session.execute(
@@ -102,12 +105,18 @@ async def read_archive(scope: ArchiveScope) -> MonthArchive:
         )
         for card in cards
     ]
-    return MonthArchive(
+    files = {row.id: row.file_id for rows in attached.values() for row in rows}
+    archive = MonthArchive(
         month=scope.month, memos=archived, unfinished=unfinished, selection=scope.selection
     )
+    return archive, files
 
 
-async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[OpenedCard]:
+async def _open_cards(
+    session: AsyncSession,
+    memos: Iterable[Memo],
+    attached: dict[uuid.UUID, list[MemoAttachment]],
+) -> list[OpenedCard]:
     """Расшифрованные записки с листами — запросами на файл, а не на записку."""
     by_id = {memo.id: memo for memo in memos}
     sheets: defaultdict[uuid.UUID, list[MemoSignature]] = defaultdict(list)
@@ -134,7 +143,6 @@ async def _open_cards(session: AsyncSession, memos: Iterable[Memo]) -> list[Open
         )
     }
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
-    attached = await attachment_rows(session, by_id)
     cards: list[OpenedCard] = []
     for memo in by_id.values():
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None

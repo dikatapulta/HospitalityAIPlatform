@@ -18,6 +18,10 @@
 у остального модуля. Каждая записка несёт доказательства подписей и отметок для проверки
 без программы (§4.1, `evidence.py`).
 
+Файлы вложений (spec 0077 §5.2) сборщик берёт у модуля по одному читателем файла
+(`AttachmentReader`): только вложения прочитанных записок, по id из `MonthArchive`, — в памяти
+`zip` и один файл, а не все вложения месяца (§4).
+
 Выгрузка за период с отбором (§3.1, #1396) — `selection.py`: то же право, то же
 подтверждение, та же строка журнала и тот же хвост `export_archive`, другой набор записок.
 Чтение записок — `archive_read.py`.
@@ -40,13 +44,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import archive_forbidden, invalid_input
+from hospitality.modules.memos.access import archive_forbidden, invalid_input, not_found
 from hospitality.modules.memos.archive_read import (
     UNFINISHED_STATUSES,
     ArchiveScope,
     completed_in,
     read_archive,
 )
+from hospitality.modules.memos.attachments import attachment_file
 from hospitality.modules.memos.codec import archive_subject, seal_export_proof
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import Memo, MemoArchiveExport, MemoKind
@@ -76,8 +81,10 @@ if TYPE_CHECKING:
 
 logger = get_logger(module=__name__)
 
+# Байты вложения прочитанного файла по `MemoAttachmentRead.id`; чужое id — ERR-MEMO-001.
+AttachmentReader = Callable[[uuid.UUID], Awaitable[bytes]]
 # Сборщик файла из прочитанного месяца — кабинет (разметка листа и имена людей — его).
-ArchiveBuilder = Callable[[MonthArchive], Awaitable[bytes]]
+ArchiveBuilder = Callable[[MonthArchive, AttachmentReader], Awaitable[bytes]]
 
 
 @dataclass(frozen=True)
@@ -218,8 +225,15 @@ async def export_archive(
 ) -> ArchiveFile:
     """Общий хвост месяца и выгрузки (§5): подтверждение → чтение → файл → строка журнала."""
     proof = await confirm_answer(staff, subject, answer)
-    archive = await read_archive(scope)
-    content = await build(archive)
+    archive, files = await read_archive(scope)
+
+    async def read(attachment_id: uuid.UUID) -> bytes:
+        file_id = files.get(attachment_id)
+        if file_id is None:
+            raise not_found()
+        return (await attachment_file(attachment_id, file_id)).data
+
+    content = await build(archive, read)
     row = MemoArchiveExport(
         id=uuid.uuid4(),
         tenant_id=staff.tenant_id,
@@ -253,6 +267,7 @@ async def export_archive(
         month=scope.month.isoformat(),
         selection=scope.selection is not None,
         memos=row.memo_count,
+        attachments=len(files),
         unfinished=len(archive.unfinished),
         method=proof.method.value,
         access=access.value,
