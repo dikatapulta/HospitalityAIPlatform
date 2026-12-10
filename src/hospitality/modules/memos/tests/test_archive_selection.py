@@ -175,6 +175,8 @@ async def test_selection_needs_the_flag_the_keeper_and_its_own_confirmation(
         _pick(start=date(2026, 3, 10), end=MARCH)
     with pytest.raises(ValueError, match="unfinished"):
         _pick(status=Status.SIGNING)
+    with pytest.raises(ValueError, match="too early"):
+        _pick(start=date(1, 1, 1))
 
     # Подтверждение одного отбора другой не открывает: даты и отбор — в подтверждаемом.
     answer = await _answer(hotel, keeper, chosen)

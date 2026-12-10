@@ -30,6 +30,8 @@ COMPLETED_STATUSES: Final = (
 # за год без предела уронила бы сервер. Больше — отказ до подтверждения (spec 0088 §3.1).
 MAX_SELECTION_ATTACHMENT_BYTES: Final = 200 * 1024 * 1024
 
+EARLIEST_START: Final = date(2020, 1, 1)
+
 _ServiceKey = Annotated[str, StringConstraints(pattern=CATEGORY_KEY_PATTERN.pattern, max_length=63)]
 _TemplateKey = Annotated[str, StringConstraints(pattern=r"^(-|[a-z][a-z0-9_]{0,39})$")]
 
@@ -48,6 +50,9 @@ class ArchiveSelection(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
+        # Записок раньше платформы нет; год 1 уронил бы перевод полуночи в UTC.
+        if self.start < EARLIEST_START:
+            raise ValueError("start is too early")
         if self.end < self.start:
             raise ValueError("end is before start")
         if self.status is not None and self.status not in COMPLETED_STATUSES:
