@@ -276,7 +276,19 @@ UNION ALL  -- «На ознакомление»: кому направили, о
 SELECT m.kind, m.number, m.status, 'acknowledger', NULL, a.method, a.acknowledged_at, m.sent_at
 FROM memo_acknowledgements a JOIN memos m ON m.id = a.memo_id
 WHERE a.user_id = '<user_id>' AND a.tenant_id = '<tenant_id>'
+UNION ALL  -- редакции записки о возврате депозита: правил он (spec 0095 §5)
+SELECT m.kind, m.number, m.status, 'revision ' || r.number, NULL, r.method, r.created_at, m.sent_at
+FROM memo_revisions r JOIN memos m ON m.id = r.memo_id
+WHERE r.editor_id = '<user_id>' AND r.tenant_id = '<tenant_id>'
+UNION ALL  -- доработка: поручили ему или поручил он
+SELECT m.kind, m.number, m.status,
+       CASE WHEN d.user_id = '<user_id>' THEN 'revision_assignee' ELSE 'revision_assigned_by' END,
+       NULL, NULL, d.assigned_at, m.sent_at
+FROM memo_revision_assignees d JOIN memos m ON m.id = d.memo_id
+WHERE '<user_id>' IN (d.user_id, d.assigned_by_id) AND d.tenant_id = '<tenant_id>'
 ORDER BY sent_at;
+SELECT count(*) AS revision_notes FROM memo_revision_notes
+WHERE author_id = '<user_id>' AND tenant_id = '<tenant_id>';
 SELECT count(*) AS views FROM memo_views WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 -- хранитель архива: какие месяцы скачал
 SELECT month, exported_at, memo_count FROM memo_archive_exports
@@ -305,7 +317,10 @@ tenant_id = '<tenant_id>' AND revoked_at IS NULL;` — ближайший про
 (Цифровой кодекс, ст. 41 п. 4 пп. 1); уходит по сроку хранения. Раньше — только по письменному указанию Отеля (оператор, DPA N.1).
 Имя и должность подписавшего в листе — снимок на день подписи (`memo_signatures.signer_name`,
 `signer_job_title`), отметившего ознакомление — на день отметки (`memo_acknowledgements`, те же
-колонки): обезличивание учётки (§7) их не трогает, они уходят вместе с записью. Строку листа
+колонки), правившего записку о возврате депозита — на день правки (`memo_revisions.editor_name`,
+`editor_job_title`): обезличивание учётки (§7) их не трогает, они уходят вместе с записью. Тексты
+редакций, «Что исправить» и примечания к доработке — шифртекст, копию сотрудник берёт с карточки
+записи; по обращению одного участника их не удалять — это ход записки других работников. Строку листа
 ознакомления по обращению одного работника не удалять — по ней автор и Отель видят, кому записка
 доведена.
 
@@ -318,7 +333,9 @@ SELECT greatest(
    WHERE m.tenant_id = '<tenant_id>' AND m.sent_at IS NOT NULL
      AND ('<user_id>' IN (m.author_id, m.addressee_id)
           OR m.id IN (SELECT memo_id FROM memo_signatures WHERE user_id = '<user_id>')
-          OR m.id IN (SELECT memo_id FROM memo_acknowledgements WHERE user_id = '<user_id>'))),
+          OR m.id IN (SELECT memo_id FROM memo_acknowledgements WHERE user_id = '<user_id>')
+          OR m.id IN (SELECT memo_id FROM memo_revision_assignees
+                      WHERE '<user_id>' IN (user_id, assigned_by_id)))),
   (SELECT max(d.created_at) FROM memo_demands d
    WHERE d.tenant_id = '<tenant_id>' AND '<user_id>' IN (d.demanded_by_id, d.employee_id)));
 ```
