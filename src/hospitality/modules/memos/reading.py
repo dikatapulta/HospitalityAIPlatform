@@ -6,7 +6,9 @@
 просмотров; выгрузки архива с этой запиской карточка называет (spec 0088 §5).
 
 Ознакомляемый (§13.4) видит текст, ход подписей и свою отметку — без вопросов, просмотров,
-чужих отметок и выбора черновика.
+чужих отметок и выбора черновика. У записки о возврате депозита (spec 0095 §5) карточка несёт
+редакции, открытую доработку и примечания; исполнитель доработки видит записку с поручения и
+до сдачи держит её в «Ждут меня».
 """
 
 from __future__ import annotations
@@ -22,8 +24,10 @@ from hospitality.modules.memos.access import (
     ACK_ISSUED_STATUSES,
     acks_issued,
     archived_at,
+    is_revision_assignee,
     is_signing_party,
     load_sheet,
+    open_assignees,
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.attachments import memo_attachments
@@ -35,6 +39,7 @@ from hospitality.modules.memos.cards import (
     signed_card,
     summary_fields,
 )
+from hospitality.modules.memos.editions import note_rows, note_text, revision_rows, task_note
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
@@ -46,6 +51,8 @@ from hospitality.modules.memos.models import (
     MemoView,
     SignatureRole,
 )
+from hospitality.modules.memos.revision_models import MemoRevisionAssignee
+from hospitality.modules.memos.revision_schemas import RevisionNoteRead, RevisionTaskRead
 from hospitality.modules.memos.route import waiting_rows
 from hospitality.modules.memos.schemas import (
     ArchiveExportRead,
@@ -68,6 +75,8 @@ _HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
     "ack_service_keys": [],
     "ack_user_ids": [],
     "ack_reminded_at": None,
+    "revision_task": None,
+    "revision_notes": [],
 }
 
 
@@ -126,10 +135,22 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             attachments=attachments,
             acks=acks,
             opened=opened,
+            revisions=(await revision_rows(session, [memo.id]))[memo.id],
         )
-        party = is_signing_party(memo, rows, staff.user_id)
+        party = is_signing_party(memo, rows, staff.user_id) or await is_revision_assignee(
+            session, memo.id, staff.user_id
+        )
+        task = await _revision_task(session, memo)
+        notes = [
+            RevisionNoteRead(
+                author_id=row.author_id, text=note_text(row), created_at=row.created_at
+            )
+            for row in await note_rows(session, memo.id)
+        ]
     fields = await signed_card(card, await key_histories([card]))
     fields["views"] = view_rows
+    fields["revision_task"] = task
+    fields["revision_notes"] = notes
     if not party:  # видит записку только как ознакомляемый
         fields.update(_HIDDEN_FROM_ACKNOWLEDGER)
         fields["acknowledgements"] = [
@@ -149,6 +170,33 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     )
 
 
+async def _revision_task(session: AsyncSession, memo: Memo) -> RevisionTaskRead | None:
+    """Открытая доработка записки о возврате (spec 0095 §5); нет — None."""
+    note = task_note(memo)
+    if memo.status is not MemoStatus.REVISING or note is None:
+        return None
+    assert memo.revision_assigned_by_id is not None and memo.revision_assigned_at is not None
+    return RevisionTaskRead(
+        assigned_by_id=memo.revision_assigned_by_id,
+        note=note,
+        assigned_at=memo.revision_assigned_at,
+        assignee_ids=[row.user_id for row in await open_assignees(session, memo.id)],
+        editor_id=memo.revision_editor_id,
+        locked_at=memo.revision_locked_at,
+    )
+
+
+def _assigned(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
+    """Мне поручали доработку этой записки (spec 0095 §7); `open_only` — поручение открыто."""
+    conditions = [
+        MemoRevisionAssignee.memo_id == Memo.id,
+        MemoRevisionAssignee.user_id == user_id,
+    ]
+    if open_only:
+        conditions.append(MemoRevisionAssignee.closed_at.is_(None))
+    return exists().where(*conditions)
+
+
 def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
     """Записка выдана мне на ознакомление (§13.3); `open_only` — я ещё не отметил."""
     conditions = [MemoAcknowledgement.memo_id == Memo.id, MemoAcknowledgement.user_id == user_id]
@@ -159,7 +207,8 @@ def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
 
 def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
     """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5);
-    ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3)."""
+    ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3); исполнитель
+    доработки — с поручения, в «Ждут меня» — пока её не сдали или не забрали (spec 0095 §5)."""
     if box is MemoBox.MINE:
         return Memo.author_id == user_id
     if box is MemoBox.WAITING:
@@ -175,6 +224,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
             (Memo.status == MemoStatus.SIGNING) & my_turn,
             (Memo.status == MemoStatus.QUESTION) & (Memo.author_id == user_id),
             _my_ack(user_id, open_only=True),
+            (Memo.status == MemoStatus.REVISING) & _assigned(user_id, open_only=True),
         )
     reached = exists().where(
         MemoSignature.memo_id == Memo.id,
@@ -184,7 +234,8 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
     )
     return or_(
         Memo.author_id == user_id,
-        Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, reached),
+        Memo.sent_at.is_not(None)
+        & or_(Memo.addressee_id == user_id, reached, _assigned(user_id, open_only=False)),
         _my_ack(user_id, open_only=False),
     )
 
@@ -254,4 +305,6 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
                 if acks_issued(memo)
                 else []
             ),
+            revision_assigned_by_id=memo.revision_assigned_by_id,
+            revision_assignee_ids=[row.user_id for row in await open_assignees(session, memo.id)],
         )

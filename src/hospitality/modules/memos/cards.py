@@ -7,7 +7,9 @@
 Два шага: `open_card` расшифровывает (внутри транзакции чтения — нечитаемая запись
 откатывает и строку просмотра), `signed_card` проверяет каждое доказательство листа
 подписей и листа ознакомления (§13.5) против нынешнего содержимого
-(`staff_confirm.verify_proof`, свои платформенные сессии).
+(`staff_confirm.verify_proof`, свои платформенные сессии). У записки о возврате депозита с
+редакциями (spec 0095 §5) подпись проверяется по своей редакции, текст и поля карточки —
+последней, редакции и подтверждения правивших — списком `revisions`.
 """
 
 from __future__ import annotations
@@ -26,22 +28,29 @@ from hospitality.modules.memos.codec import (
     ACTION_ACKNOWLEDGE,
     ACTION_REJECT,
     ACTION_RETURN,
+    ACTION_REVISE,
     ACTION_SEND,
     ACTION_SIGN,
     ack_proof,
     answer_text,
     comment,
-    content_hash,
-    memo_body,
-    memo_deposit,
     memo_title,
     proof,
     question_text,
-    stored_content_hash,
     strokes,
     subject,
 )
 from hospitality.modules.memos.deposit import is_deposit, step_action
+from hospitality.modules.memos.deposit_schemas import DepositRecord
+from hospitality.modules.memos.editions import (
+    Edition,
+    Frame,
+    chain_intact,
+    edition_of,
+    editions,
+    revision_note,
+    revision_proof,
+)
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -51,6 +60,8 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.revision_models import MemoRevision
+from hospitality.modules.memos.revision_schemas import MemoRevisionRead
 from hospitality.modules.memos.route import route_of, step_reminded_at, waiting_since
 from hospitality.modules.memos.schemas import QuestionRead, SignatureRead, SignatureSampleRead
 from hospitality.platform.staff_confirm import (
@@ -80,6 +91,9 @@ class OpenedCard:
     opened: Mapping[uuid.UUID, datetime]
     # Вложения с суммой прочитанных байтов — часть подписанного (§5.2).
     attachments: tuple[MemoAttachmentRead, ...] = ()
+    # Редакции по номеру (spec 0095 §5); у записки без редакций — одна, сама запись.
+    editions: tuple[Edition, ...] = ()
+    revision_proofs: tuple[ConfirmationProof | None, ...] = ()
 
 
 def summary_fields(
@@ -164,18 +178,18 @@ def open_card(
     attachments: Sequence[MemoAttachmentRead] = (),
     acks: Iterable[MemoAcknowledgement] = (),
     opened: Mapping[uuid.UUID, datetime] | None = None,
+    revisions: Sequence[MemoRevision] = (),
 ) -> OpenedCard:
     """`acks` — лист ознакомления по id сотрудника; `opened` — первое открытие записки
     каждым (журнал просмотров) — «открыл, не отметил» (§13.5); в архиве его нет. Вложения
     читает вызывающий (`attachments.read_attachments`) — сумма от байтов хранилища, а сборка
-    карточки остаётся без ввода-вывода."""
+    карточки остаётся без ввода-вывода. `revisions` — редакции 2… (`editions.revision_rows`)."""
     questions = list(questions)
     ack_list = list(acks)
-    memo_hash = content_hash(
-        memo, route_of(rows), [row.user_id for row in ack_list], attachments=attachments
-    )
-    stored_hash = stored_content_hash(memo)
-    intact = stored_hash is None or stored_hash == memo_hash
+    frame = Frame(route_of(rows), [row.user_id for row in ack_list], attachments)
+    chain = editions(memo, frame, revisions)
+    latest = chain[-1]
+    intact = chain_intact(memo, chain)
     if not intact:
         logger.warning("memo_content_changed_after_send", memo_id=str(memo.id))
     return OpenedCard(
@@ -186,12 +200,16 @@ def open_card(
         acks=ack_list,
         ack_proofs=[ack_proof(row) for row in ack_list],
         opened=opened or {},
-        memo_hash=memo_hash,
+        memo_hash=latest.hash,
         attachments=tuple(attachments),
+        editions=tuple(chain),
+        revision_proofs=tuple(
+            revision_proof(edition.row) if edition.row is not None else None for edition in chain
+        ),
         fields={
             **summary_fields(memo, rows, questions),
             "template_key": memo.template_key,
-            "body": memo_body(memo),
+            "body": latest.body,
             "based_on_id": memo.based_on_id,
             "based_on_number": based_on_number,
             "demand_id": memo.demand_id,
@@ -205,7 +223,8 @@ def open_card(
             "ack_user_ids": list(memo.ack_user_ids),
             "ack_reminded_at": memo.ack_reminded_at,
             "reminded_at": step_reminded_at(memo, rows, questions),
-            "deposit": memo_deposit(memo),
+            "deposit": latest.deposit,
+            "revision": latest.number,
         },
     )
 
@@ -226,8 +245,8 @@ async def proof_keys(
 
 
 def card_proofs(card: OpenedCard) -> list[ConfirmationProof | None]:
-    """Доказательства обоих листов записки — подписей и ознакомления."""
-    return [*card.proofs, *card.ack_proofs]
+    """Доказательства обоих листов записки и подтверждения редакций."""
+    return [*card.proofs, *card.ack_proofs, *card.revision_proofs]
 
 
 async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
@@ -262,7 +281,58 @@ async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -
         await _acknowledgement(card, row, stored, keys)
         for row, stored in zip(card.acks, card.ack_proofs, strict=True)
     ]
-    return {**card.fields, "signatures": signatures, "acknowledgements": acknowledgements}
+    revisions = (
+        [
+            await _revision(card, edition, stored, keys)
+            for edition, stored in zip(card.editions, card.revision_proofs, strict=True)
+        ]
+        if len(card.editions) > 1
+        else []
+    )
+    return {
+        **card.fields,
+        "signatures": signatures,
+        "acknowledgements": acknowledgements,
+        "revisions": revisions,
+    }
+
+
+async def _revision(
+    card: OpenedCard,
+    edition: Edition,
+    stored: ConfirmationProof | None,
+    keys: dict[uuid.UUID, PasskeyHistory],
+) -> MemoRevisionRead:
+    """Редакция с подтверждением правившего (spec 0095 §5); редакция 1 — отправка автора."""
+    row = edition.row
+    if row is None:
+        return MemoRevisionRead(
+            number=edition.number,
+            body=edition.body,
+            deposit=edition.deposit,
+            editor_id=card.memo.author_id,
+            edited_at=card.memo.sent_at,
+            proof_status=None,
+        )
+    checked: dict[str, object] = {"proof_status": None}
+    if stored is not None:
+        confirmed = subject(card.memo, ACTION_REVISE, edition.hash)
+        checked = await proof_fields(confirmed, stored, row.editor_id, keys)
+    return MemoRevisionRead.model_validate(
+        {
+            "number": edition.number,
+            "body": edition.body,
+            "deposit": edition.deposit,
+            "editor_id": row.editor_id,
+            "assigned_by_id": row.assigned_by_id,
+            "note": revision_note(row),
+            "edited_at": row.created_at,
+            "method": ConfirmationMethod(row.method),
+            "editor_name": row.editor_name,
+            "editor_job_title": row.editor_job_title,
+            **checked,
+        }
+    )
 
 
 async def _acknowledgement(
@@ -288,28 +358,35 @@ async def _acknowledgement(
     )
 
 
+def row_edition(card: OpenedCard, row: MemoSignature) -> Edition:
+    """Редакция, которую подтвердила строка (spec 0095 §5). Номера нет в цепочке (строку
+    редакции удалили в базе) — пустая редакция: доказательство ключом не сойдётся."""
+    found = edition_of(card.editions, row.revision)
+    return found or Edition(row.revision, "", None, (), "")
+
+
 def signed_action(
-    memo: Memo, rows: Sequence[MemoSignature], row: MemoSignature
+    memo: Memo, rows: Sequence[MemoSignature], row: MemoSignature, deposit: DepositRecord | None
 ) -> tuple[str, tuple[str, ...]]:
     """Что подтверждала строка — по её роли и ответу (как в `signing._prepare`): действие и
     его текст сверх содержимого записки — комментарий «на переделку» и отказа; у записки о
-    возврате депозита — решение ГМ на шагах «Решение» и «На исполнение» (spec 0095 §4)."""
+    возврате депозита — решение ГМ на шагах «Решение» и «На исполнение» (spec 0095 §4) по полям
+    редакции строки (`deposit`)."""
     if row.role is SignatureRole.AUTHOR:
         return ACTION_SEND, ()
     if row.response is SignatureResponse.RETURNED:
         return ACTION_RETURN, (comment(row) or "",)
     if row.response is SignatureResponse.REJECTED:
         return ACTION_REJECT, (comment(row) or "",)
-    record = memo_deposit(memo) if is_deposit(memo) else None
+    record = deposit if is_deposit(memo) else None
     stepped = step_action(rows, row, record) if record is not None else None
     return stepped or (ACTION_SIGN, ())
 
 
-def _signed_subject(
-    memo: Memo, rows: Sequence[MemoSignature], row: MemoSignature, memo_hash: str
-) -> ConfirmationSubject:
-    action, parts = signed_action(memo, rows, row)
-    return subject(memo, action, memo_hash, *parts)
+def _signed_subject(card: OpenedCard, row: MemoSignature) -> ConfirmationSubject:
+    edition = row_edition(card, row)
+    action, parts = signed_action(card.memo, card.rows, row, edition.deposit)
+    return subject(card.memo, action, edition.hash, *parts)
 
 
 async def _signature(
@@ -320,7 +397,7 @@ async def _signature(
 ) -> SignatureRead:
     checked: dict[str, object] = {"proof_status": None}
     if stored is not None:
-        confirmed = _signed_subject(card.memo, card.rows, row, card.memo_hash)
+        confirmed = _signed_subject(card, row)
         checked = await proof_fields(confirmed, stored, row.user_id, keys)
     return SignatureRead.model_validate(
         {
@@ -335,6 +412,7 @@ async def _signature(
             "signer_name": row.signer_name,
             "signer_job_title": row.signer_job_title,
             "decision": row.decision,
+            "revision": row.revision,
             **checked,
         }
     )

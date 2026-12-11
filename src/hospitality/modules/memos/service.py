@@ -43,6 +43,7 @@ from hospitality.modules.memos.codec import (
 )
 from hospitality.modules.memos.deposit import draft_deposit, masked
 from hospitality.modules.memos.deposit_schemas import DepositRecord
+from hospitality.modules.memos.editions import revision_body, revision_deposit, revision_rows
 from hospitality.modules.memos.models import (
     Memo,
     MemoCounter,
@@ -51,6 +52,7 @@ from hospitality.modules.memos.models import (
     MemoStatus,
     SignatureRole,
 )
+from hospitality.modules.memos.revision_tasks import close_task
 from hospitality.modules.memos.route import Stop, plan_route, signer_rows
 from hospitality.modules.memos.schemas import MemoDraftInput
 from hospitality.platform.config import TenantConfig, load_tenant_config
@@ -178,34 +180,49 @@ async def update_draft(staff: StaffContext, memo_id: uuid.UUID, draft: MemoDraft
 
 
 async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
-    """«Отозвать» — автор, пока записка не закрыта (§3.7); номер остаётся занятым."""
+    """«Отозвать» — автор, пока записка не закрыта (§3.7), и на доработке (spec 0095 §5):
+    доработка закрывается вместе с запиской; номер остаётся занятым."""
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
-        require_author(memo, staff, MemoStatus.DRAFT, MemoStatus.SIGNING, MemoStatus.QUESTION)
+        require_author(
+            memo,
+            staff,
+            MemoStatus.DRAFT,
+            MemoStatus.SIGNING,
+            MemoStatus.QUESTION,
+            MemoStatus.REVISING,
+        )
+        now = utc_now()
+        if memo.status is MemoStatus.REVISING:
+            await close_task(session, memo, now)
         memo.status = MemoStatus.WITHDRAWN
-        memo.withdrawn_at = memo.updated_at = utc_now()
+        memo.withdrawn_at = memo.updated_at = now
     logger.info("memo_withdrawn", memo_id=str(memo_id))
 
 
 async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
     текстом, получателями, выбором «На ознакомление» (§13.5), вложениями и ссылкой «взамен»;
-    маршрут проходится с начала; у записки о возврате — те же поля, маршрут шагами соберёт
-    отправка (spec 0095 §4). Ушедших из отеля и потерявших этап черновик не берёт —
-    автор увидит список заново; выключил отель ознакомление — выбора нет. Вложения — копии
+    маршрут проходится с начала; у записки о возврате — текст и поля последней редакции
+    (spec 0095 §5), маршрут шагами соберёт отправка (§4). Ушедших из отеля и потерявших этап
+    черновик не берёт — автор увидит список заново; выключил отель ознакомление — выбора нет.
+    Вложения — копии
     байт в байт (§5.2): не скопировался файл или не записался черновик — копии удаляются,
     черновика нет."""
     async with session_scope() as session:
         source, rows = await load_visible(session, staff, memo_id)
         require_author(source, staff, MemoStatus.RETURNED)
         attached = (await attachment_rows(session, [source.id]))[source.id]
+        revisions = (await revision_rows(session, [source.id]))[source.id]
     active = await active_members(staff.tenant_id)
     still_here = [
         user_id
         for user_id in recipient_ids(rows)
         if user_id in active and active[user_id].memo_stage is not None
     ]
-    deposit = memo_deposit(source)
+    last = revisions[-1] if revisions else None
+    body = memo_body(source) if last is None else revision_body(last)
+    deposit = memo_deposit(source) if last is None else revision_deposit(last)
     route = [] if deposit is not None else await plan_route(staff, still_here)
     acks_on = (await hotel_config(staff.tenant_id)).memo_acknowledgements_enabled
     copies = await copy_attachments(attached)
@@ -227,7 +244,7 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
                 ),
             )
             memo.title_ciphertext = seal_memo(memo, "title_ciphertext", memo_title(source))
-            memo.body_ciphertext = seal_memo(memo, "body_ciphertext", memo_body(source))
+            memo.body_ciphertext = seal_memo(memo, "body_ciphertext", body)
             if deposit is not None:
                 memo.deposit_ciphertext = seal_deposit(memo, deposit)
             session.add(memo)

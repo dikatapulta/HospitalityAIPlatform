@@ -102,8 +102,12 @@ authenticator_data: первые 32 байта = SHA-256(rp_id); флаги 0x01
 signature:          под authenticator_data || SHA-256(client_data_json), ключ public_key</pre>
 <p><code>action</code>: memo_send — автор отправил, memo_sign — подписал, memo_return — вернул на переделку,
 memo_reject — отказал, memo_decide — решил по возврату депозита, memo_execute — принял решение к исполнению,
-memo_acknowledge — отметил ознакомление (строка в <code>acknowledgements</code>); пусто — не ответил или не отметил.
-Формат 4 — лист ознакомления, формат 5 — вложения, формат 6 — «Возврат депозита»; архивы прежних форматов проверяет
-проверка из их же файла.</p>
+memo_acknowledge — отметил ознакомление (строка в <code>acknowledgements</code>), memo_revise — внёс редакцию
+записки о возврате депозита (строка в <code>revisions</code>); пусто — не ответил или не отметил. Строка подтверждает
+части своей редакции (<code>revision</code>): 1 — <code>content</code>, дальше — <code>content</code> редакции в
+<code>revisions</code>, последние две её части — <code>revision:k</code> и <code>previous:</code>SHA-256 частей
+предыдущей редакции. Подпись под ранней редакцией согласием с поздней не является.
+Формат 4 — лист ознакомления, формат 5 — вложения, формат 6 — «Возврат депозита», формат 7 — его редакции; архивы
+прежних форматов проверяет проверка из их же файла.</p>
 </body>
 </html>

@@ -27,6 +27,8 @@ STATUS: Final = {
     memos_api.MemoStatus.WITHDRAWN: "Отозвана",
     # Без подписантов — сразу на ознакомление (§13.3): не решение, «Согласовано» было бы неправдой.
     memos_api.MemoStatus.ISSUED: "Направлена на ознакомление",
+    # Записке о возврате депозита поручена доработка (spec 0095 §5, §8); экраны — PR 4 серии.
+    memos_api.MemoStatus.REVISING: "На доработке",
 }
 SIGNING_AT: Final = "На подписи — этап {stage}"
 STAGE: Final = "Этап {stage}"

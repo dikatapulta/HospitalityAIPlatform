@@ -1,5 +1,6 @@
 """ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8), лист
 ознакомления (§13), журнал выгрузок архива (spec 0088 §5) и отметка утреннего уведомления (§14.3).
+Редакции записки о возврате депозита и доработка (spec 0095 §5) — `revision_models.py`.
 
 Все десять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
 (`platform/models.py`), RLS-блок — в миграциях 0071, 0088, 0089, 0093, 0094 и 0095 (копия
@@ -50,7 +51,8 @@ class MemoStatus(enum.StrEnum):
     """Ход записки (§3): `draft` → `signing` ⇄ `question` → `approved` | `rejected` |
     `returned`; отзыв — до закрытия. `submitted` — поданная объяснительная (§6).
     `issued` — записка без подписантов, направленная на ознакомление (§13.3): конечный,
-    как `approved`, но не решение."""
+    как `approved`, но не решение. `revising` — записке о возврате депозита поручена
+    доработка (spec 0095 §5): стоит, как на вопросе, пока её не сдадут или не заберут."""
 
     DRAFT = "draft"
     SIGNING = "signing"
@@ -61,6 +63,7 @@ class MemoStatus(enum.StrEnum):
     RETURNED = "returned"
     WITHDRAWN = "withdrawn"
     ISSUED = "issued"
+    REVISING = "revising"
 
 
 class SignatureRole(enum.StrEnum):
@@ -95,7 +98,7 @@ def _string_enum(enum_class: type[enum.StrEnum], name: str) -> Enum:
     )
 
 
-def _tenant_column() -> Mapped[uuid.UUID]:
+def tenant_column() -> Mapped[uuid.UUID]:
     return mapped_column(
         ForeignKey("tenants.id", ondelete="CASCADE"), index=True, default=current_tenant_id
     )
@@ -107,7 +110,7 @@ class MemoDemand(Base):
     __tablename__ = "memo_demands"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     demanded_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     # Фото подписанного требования — `uploaded_files` (назначение `memo_demand`, PR 5).
@@ -132,13 +135,17 @@ class Memo(Base):
     `ack_service_keys`, `ack_user_ids` — выбор черновика «На ознакомление» как есть (§13.1):
     службы раскрываются в людей отправкой (`memo_acknowledgements`), выбор переносит «на
     основе». `ack_reminded_at` — последнее «Напомнить» автора (§13.5).
+    Текст, заголовок и поля здесь — редакции 1; следующие — `memo_revisions` (spec 0095 §5).
+    `revision_*` — открытая доработка (`revising`): кто поручил, «Что исправить», когда, и
+    замок правки — кто из исполнителей (`memo_revision_assignees`) сейчас правит и с какого
+    времени. Сдача и «Забрать» их очищают.
     """
 
     __tablename__ = "memos"
     __table_args__ = (UniqueConstraint("tenant_id", "number", name="uq_memos_tenant_id_number"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     kind: Mapped[MemoKind] = mapped_column(_string_enum(MemoKind, "memo_kind"))
     number: Mapped[str | None] = mapped_column(String(24))
     template_key: Mapped[str | None] = mapped_column(String(40))
@@ -173,6 +180,11 @@ class Memo(Base):
     ack_reminded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     # Последнее «Напомнить» (§14.4): раз в день отеля на шаг; до начала нынешнего шага — не в счёт.
     reminded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    revision_assigned_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    revision_note_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    revision_assigned_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    revision_editor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    revision_locked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class MemoSignatureSample(Base):
@@ -192,7 +204,7 @@ class MemoSignatureSample(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     strokes_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
@@ -209,6 +221,8 @@ class MemoSignature(Base):
     комментарий. Один сотрудник может стоять на двух шагах шаблона с заданным порядком (spec
     0095 §2) — две строки с разным этапом; строка автора — с этапом NULL, поэтому UNIQUE
     `NULLS NOT DISTINCT` (миграция 0098). `decision` — вариант решения ГМ (spec 0095 §4).
+    `revision` — номер редакции, которую подтвердила строка (spec 0095 §5): подпись проверяется
+    по ней, а не по последней; у записок без редакций — 1.
 
     `signer_name`, `signer_job_title` — имя и должность в момент подтверждения (§5.1,
     #1335): переименование учётки подписанную строку не трогает. NULL у имени — строка
@@ -229,7 +243,7 @@ class MemoSignature(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     memo_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("memos.id", ondelete="CASCADE"), index=True
     )
@@ -252,6 +266,7 @@ class MemoSignature(Base):
     signed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     signer_name: Mapped[str | None] = mapped_column(String(255))
     signer_job_title: Mapped[str | None] = mapped_column(String(120))
+    revision: Mapped[int] = mapped_column(SmallInteger(), default=1, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 
@@ -263,7 +278,7 @@ class MemoQuestion(Base):
     __tablename__ = "memo_questions"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     memo_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("memos.id", ondelete="CASCADE"), index=True
     )
@@ -290,7 +305,7 @@ class MemoAcknowledgement(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     memo_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("memos.id", ondelete="CASCADE"), index=True
     )
@@ -319,7 +334,7 @@ class MemoAttachment(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     memo_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("memos.id", ondelete="CASCADE"), index=True
     )
@@ -336,7 +351,7 @@ class MemoView(Base):
     __tablename__ = "memo_views"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     memo_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("memos.id", ondelete="CASCADE"), index=True
     )
@@ -372,7 +387,7 @@ class MemoArchiveExport(Base):
     __tablename__ = "memo_archive_exports"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = _tenant_column()
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     month: Mapped[date] = mapped_column(Date())  # первое число месяца по поясу отеля
     period_start: Mapped[datetime] = mapped_column(UTCDateTime())

@@ -1,8 +1,9 @@
 """Кто видит запись и кто может в ней участвовать (spec 0077 §5, §6, §8) и коды ошибок.
 
 Видят запись только участники: черновик — автор; отправленную — автор, получатели
-этапов, до которых она дошла (§3.5, #1278), адресат объяснительной и ознакомляемые —
-после выдачи списка (§13.3: подписали все или подписантов нет). «Отправленная» —
+этапов, до которых она дошла (§3.5, #1278), адресат объяснительной, ознакомляемые —
+после выдачи списка (§13.3: подписали все или подписантов нет) — и исполнители доработки
+записки о возврате депозита — с поручения (spec 0095 §7). «Отправленная» —
 по `sent_at`, а не по статусу: черновик, отозванный до отправки, тоже видит только
 автор (ревью PR #946). Реестра «весь отель» нет
 ни у кого, у суперадмина и менеджера тоже: чужая запись отвечает ERR-MEMO-001, как
@@ -35,6 +36,7 @@ from hospitality.modules.memos.models import (
     MemoStatus,
     SignatureRole,
 )
+from hospitality.modules.memos.revision_models import MemoRevisionAssignee
 from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
 from hospitality.platform.staff_auth import ERR_AUTH_FORBIDDEN
 from hospitality.platform.staff_team import TenantMemberView, list_tenant_members
@@ -192,6 +194,29 @@ def archived_at(memo: Memo) -> datetime | None:
     return memo.decided_at or memo.withdrawn_at
 
 
+async def is_revision_assignee(
+    session: AsyncSession, memo_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    """Поручали ли ему доработку этой записки — открытую или прошлую (spec 0095 §7): видит
+    запись с поручения, как участник хода."""
+    found = await session.scalar(
+        select(MemoRevisionAssignee.id)
+        .where(MemoRevisionAssignee.memo_id == memo_id, MemoRevisionAssignee.user_id == user_id)
+        .limit(1)
+    )
+    return found is not None
+
+
+async def open_assignees(session: AsyncSession, memo_id: uuid.UUID) -> list[MemoRevisionAssignee]:
+    """Исполнители открытой доработки — по времени поручения."""
+    rows = await session.scalars(
+        select(MemoRevisionAssignee)
+        .where(MemoRevisionAssignee.memo_id == memo_id, MemoRevisionAssignee.closed_at.is_(None))
+        .order_by(MemoRevisionAssignee.assigned_at, MemoRevisionAssignee.id)
+    )
+    return list(rows)
+
+
 async def load_sheet(
     session: AsyncSession, staff: StaffContext, memo_id: uuid.UUID, *, lock: bool = False
 ) -> tuple[Memo, list[MemoSignature], list[MemoAcknowledgement]]:
@@ -204,7 +229,9 @@ async def load_sheet(
         raise not_found()
     rows = await signature_rows(session, memo.id)
     acks = await ack_rows(session, memo.id)
-    if not can_see(memo, rows, staff.user_id, acks):
+    if not can_see(memo, rows, staff.user_id, acks) and not (
+        memo.sent_at is not None and await is_revision_assignee(session, memo.id, staff.user_id)
+    ):
         raise not_found()
     return memo, rows, acks
 
