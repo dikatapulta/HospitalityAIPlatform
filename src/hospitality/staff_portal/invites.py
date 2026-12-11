@@ -18,27 +18,21 @@
 - Логин задал менеджер (spec 0037 §4), сотрудник вводит только пароль, и
   принятие всегда заводит новую учётку: чужой пароль здесь не проверяется,
   поэтому оракула учёток и обходной двери мимо rate-limit входа у страницы нет.
-- Согласие на обработку ПД — та же строка, что видит гость (spec 0033 §3.4):
-  текст берётся из канона `channels/common/consent.py`, а не пишется заново —
-  разъехавшиеся тексты согласия это юридический дефект. Факт согласия
-  сотрудника фиксируется версией в лог-событии `staff.invite_consent_recorded`;
-  отдельной колонки у `users` в v1 нет (согласие даётся один раз при
-  заведении учётки). Ту же версию страница показывает под строкой согласия —
-  как гостевой веб-чат: «какую версию человек видел» видно и на снимке экрана.
+- Согласие сотрудника на обработку ПД — бумажное: уведомление работника и подпись
+  до выдачи логина (`docs/legal/staff-notice.md`, #1417). Гостевая строка согласия
+  и политика гостя здесь не показываются — они о гостях, а не о работниках;
+  страница лишь напоминает, на чём держится обработка (`STAFF_NOTICE_TEXT`).
 """
 
 from __future__ import annotations
 
-import html
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from hospitality.channels.common.consent import CONSENT_VERSION, consent_text
 from hospitality.platform import staff_auth, staff_invites
 from hospitality.platform.cabinet_sections import CabinetSection, is_open
-from hospitality.platform.legal import privacy_policy_url
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -50,21 +44,10 @@ logger = get_logger(module=__name__)
 
 router = APIRouter(prefix="/invite", tags=["staff-portal"])
 
-# Язык кабинета — русский (§7 FOUNDATION): сотруднику показывается ru-строка
-# согласия, гостю — все языки. Текст один и тот же, источник один и тот же.
-_CONSENT_LANGUAGE: Final = "ru"
-
-
-def _consent_html() -> str:
-    """Строка согласия со ссылкой-якорем (канон `channels/web/page.py`).
-
-    Текст экранируется целиком, и только адрес политики заменяется на ссылку:
-    в шаблон уходит готовый безопасный HTML.
-    """
-    url = privacy_policy_url()
-    escaped_url = html.escape(url)
-    link = f'<a href="{escaped_url}" target="_blank" rel="noopener">{escaped_url}</a>'
-    return html.escape(consent_text(_CONSENT_LANGUAGE)).replace(escaped_url, link)
+STAFF_NOTICE_TEXT: Final = (
+    "Ваши данные в кабинете обрабатываются по уведомлению, с которым вас ознакомил отель, "
+    "и согласию, которое вы подписали. Не подписывали — скажите менеджеру."
+)
 
 
 def _invalid_page() -> Response:
@@ -89,8 +72,7 @@ def _form_page(
             staff_login=invitation.login,
             role_label=team.role_label(invitation.role_key),
             action=f"/staff/invite/{token}",
-            consent_html=_consent_html(),
-            consent_version=CONSENT_VERSION,
+            staff_notice=STAFF_NOTICE_TEXT,
             error=error,
         ),
         status_code=status_code,
@@ -141,12 +123,6 @@ async def invite_submit(
             ),
             status_code=error.status_code,
         )
-    logger.info(
-        "staff.invite_consent_recorded",
-        consent_version=CONSENT_VERSION,
-        user_id=str(accepted.user_id),
-        tenant_id=str(accepted.tenant_id),
-    )
     try:
         # Без «Запомнить меня» (spec 0073 §2): ссылку открывают и на общем
         # компьютере; запомнить — при следующем входе галочкой.

@@ -13,7 +13,10 @@
     <a class="chip{% if not show_all %} chip-active{% endif %}" href="?">{{ texts.filter_new }}</a>
     <a class="chip{% if show_all %} chip-active{% endif %}" href="?show=all">{{ texts.filter_all }}</a>
   </nav>
-  <a class="btn btn-outline" href="{{ api }}/export" download>{{ texts.export }}</a>
+  <div class="idea-export">
+    <a class="btn btn-outline" href="{{ api }}/export" download>{{ texts.export }}</a>
+    <a class="btn btn-outline" href="{{ api }}/export?names=1" download>{{ texts.export_names }}</a>
+  </div>
 </div>
 {% if cards %}
 <div class="idea-cards">
