@@ -245,7 +245,9 @@ async def test_feed_shows_messages_and_logs_opening_without_text(
     assert page.status_code == 200
     body = page.text
     assert "<h1>Комната 704</h1>" in body
-    assert "Только просмотр." in body and "← Все диалоги" in body
+    assert "Только просмотр." in body
+    # Назад — стрелкой каркаса в раздел (#1428), своей ссылки у ленты больше нет.
+    assert f'<a class="page-back" href="{PAGE}">' in body and "<span>Диалоги</span></a>" in body
     assert body.index("Сломался &lt;b&gt;кран&lt;/b&gt;") < body.index("Передал инженеру")
     assert body.index("Передал инженеру") < body.index("Не текст — бот такое не читает")
     assert "conv-msg conv-msg-guest" in body and "conv-msg conv-msg-bot" in body

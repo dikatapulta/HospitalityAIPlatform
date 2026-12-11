@@ -153,6 +153,13 @@ a.app-hotel:hover { background: var(--row-hover); }
  * 32px; ширину задаёт сама страница (узкие — 640px, доски — шире). */
 .has-shell .page { margin: 0; width: 100%; padding: 32px var(--gutter) 48px; }
 .has-shell .page > * { max-width: 100%; }
+/* Стрелка «← <раздел>» вложенной страницы (#1428, layout.html): первая строка страницы,
+ * высота нажатия 44 px; левый край иконки — по краю текста страницы. */
+.page-back {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px 0 6px -2px;
+  color: var(--accent-text); font-weight: 600; text-decoration: none;
+}
+.page-back:hover { text-decoration: underline; }
 
 /* Нижняя панель, «+» и лист «Ещё» — только на телефоне. */
 .app-bnav, .app-fab { display: none; }
@@ -346,5 +353,6 @@ a.app-hotel:hover { background: var(--row-hover); }
 
 @media print {
   .app { display: block; min-height: 0; }
-  .app-side, .app-top, .app-bnav, .app-fab, .app-sheet, .app-overlay, .app-toast-region { display: none !important; }
+  .app-side, .app-top, .app-bnav, .app-fab, .app-sheet, .app-overlay, .app-toast-region,
+  .page-back { display: none !important; }
 }

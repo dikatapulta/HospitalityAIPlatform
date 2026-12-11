@@ -121,6 +121,23 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
+# Вложенные страницы (#1428): в приложении кабинета (`display: standalone`) на компьютере
+# и iPhone своей «назад» у браузера нет — каркас рисует стрелку в раздел меню страницы
+# (`_ACTIVE_BY_TEMPLATE`). Ссылка на раздел, а не `history.back()`: со ссылки уведомления
+# истории нет. Верхние разделы и их вкладки — без стрелки: там меню и нижняя панель.
+_NESTED_TEMPLATES: Final = frozenset(
+    {
+        "new_request.html",
+        "conversation.html",
+        "memo_card.html",
+        "memo_draft.html",
+        "memo_print.html",
+        "memo_demand.html",
+        "memo_demand_new.html",
+        "memo_explanation.html",
+    }
+)
+
 
 def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSection, bool]:
     """Кому раздел положен по уровню, службе и согласию. Строка есть у каждого раздела:
@@ -270,8 +287,9 @@ def shell_context(
     several_hotels: bool = False,
 ) -> dict[str, Any]:
     """Контекст каркаса для `layout.html`: меню, текущий пункт, карточка вошедшего,
-    нижняя панель телефона. `several_hotels` — ссылка «Сменить отель» на выбор
-    (`/staff/`, как на главной до #635); при одном членстве её нет."""
+    нижняя панель телефона, стрелка в раздел у вложенной страницы. `several_hotels` —
+    ссылка «Сменить отель» на выбор (`/staff/`, как на главной до #635); при одном
+    членстве её нет."""
     items = nav_items(staff, config)
     active = _ACTIVE_BY_TEMPLATE.get(template)
     by_key = {item["key"]: item for item in items}
@@ -280,6 +298,8 @@ def shell_context(
     rest = [item for item in items if item["key"] not in bottom_keys]
     name = staff.display_name.strip()
     can_open_request = "requests" in by_key and template != "new_request.html"
+    # Раздела нет в меню роли или набора отеля — нет и стрелки: она не ведёт в «нет доступа».
+    parent = by_key.get(active) if active is not None and template in _NESTED_TEMPLATES else None
     return {
         "tenant_name": staff.tenant_name,
         "tenant_initial": (staff.tenant_name.strip()[:1] or "·").upper(),
@@ -295,6 +315,8 @@ def shell_context(
         "more_admin": [item for item in rest if item["group"] == "admin"],
         # «Ещё» подсвечен, когда открыт раздел из него.
         "more_active": active is not None and active not in bottom_keys,
+        # Стрелка «← <раздел>» вверху вложенной страницы (#1428); None — верхний раздел.
+        "back": {"href": parent["href"], "label": parent["title"]} if parent else None,
         # Круглая «+» — новая заявка; на самой её странице и без очереди в наборе отеля
         # (spec 0087) кнопка не нужна.
         "new_request_href": (
