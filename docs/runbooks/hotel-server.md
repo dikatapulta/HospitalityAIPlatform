@@ -333,20 +333,22 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    Нет строки «staging-сервер» — терминал не тот, дальше не идти: на сервере отеля эта команда
    стёрла бы базу отеля. Затем убрать строку cron копии (`crontab -e`) и удалить каталог
    `/home/deploy/hospitality-pilot` вместе с `backups/` и `logs/`. Staging не трогать.
-2. **Остатки** — там же, при поднятом staging (его тома заняты его контейнерами): на сервере
-   не должно быть ничего с данными копии вне staging — ни её проекта, ни стендов репетиций
-   восстановления (`rehearsal897`, [restore.md](restore.md), журнал репетиций), ни дампов.
+2. **Остатки** — там же: на сервере не должно быть ничего с данными копии вне staging — ни её
+   проекта compose `hospitality-pilot`, ни стендов репетиций восстановления (проекты
+   `rehearsal…`, [restore.md](restore.md), журнал репетиций), ни дампов. На сервере живут и
+   чужие для копии проекты — staging `hospitality` и прототипы демо (адреса — `DEMO_MENTOR_URL`,
+   `DEMO_CODEX_URL` в `.env.example`) со своими контейнерами и томами: их не трогать, поэтому
+   поиск — только по именам копии и репетиций.
    ```bash
-   docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep -v '^hospitality '
-   docker volume ls -q --filter dangling=true
+   docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep -E '^(hospitality-pilot|rehearsal)'
+   docker volume ls -q | grep -E '^(hospitality-pilot|rehearsal)'
    ls -a /home/deploy
    find / -xdev \( -name '*.dump*' -o -name '*.files.tar*' \) -not -path '/opt/hospitality/backups/*' 2>/dev/null
    ```
    Ожидается: первые две — пусто; в `ls` нет `hospitality-pilot` и каталогов репетиций;
-   `find` — пусто. Иначе — `docker rm -f <контейнер>`, `docker volume rm <том>`,
-   `rm -rf <каталог или файл>` и проверку заново: том освобождается после удаления своего
-   контейнера и только тогда попадает во второй список. Письмо отелю (п. 5) — после чистой
-   проверки.
+   `find` — пусто. Иначе — `docker rm -f <контейнер>` и `docker volume rm <том>` только для
+   строк этих двух списков (сначала контейнеры: том, занятый контейнером, не удаляется),
+   `rm -rf <каталог или файл>` и проверку заново. Письмо отелю (п. 5) — после чистой проверки.
 3. В панели Hetzner — снимки и бэкапы сервера, если включены: удалить сделанные до п. 1.
 4. На Mac — файлы прежнего ключа: перенесённые в `backups/` репозитория (шаг 4.2, п. 4) и
    скачанные агентом в `~/necturn-pilot-backups` до переезда (`ls -l --time-style=+%F`).
