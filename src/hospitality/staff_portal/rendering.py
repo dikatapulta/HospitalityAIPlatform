@@ -85,6 +85,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_attachments.js", _JS, "memo_attachments_js_version"),
     ("memo_format.js", _JS, "memo_format_js_version"),
     ("memo_templates.js", _JS, "memo_templates_js_version"),
+    # «Возврат депозита» (spec 0095 §8): настройка шаблона менеджером, поля черновика и «Решить».
+    ("memo_deposit_settings.js", _JS, "memo_deposit_settings_js_version"),
+    ("memo_deposit.js", _JS, "memo_deposit_js_version"),
     ("memo_archive.js", _JS, "memo_archive_js_version"),
     ("passkey_notice.js", _JS, "passkey_notice_js_version"),
     ("memos.css", _CSS, "memos_css_version"),

@@ -21,7 +21,11 @@
    _memo_files.html с «Убрать», «Прикрепить файл» при флаге приёма отеля; контракт
    static/memo_attachments.js — [data-memo-files] (data-api, data-max, data-label-busy),
    [data-files-list], <template data-file-row>, [data-files-input], [data-files-pick],
-   [data-files-full], [data-files-status]. #}
+   [data-files-full], [data-files-status].
+   «Возврат депозита» (spec 0095 §3, §8; контекст deposit — memos_deposit.draft_block): его
+   <option> с data-deposit; [data-deposit-fields] (data-calc-api, data-msg-fill) с полями
+   event_date, cancel_date, prepayment и [data-deposit-calc]; получатели — в
+   [data-recipients-block], при шаблоне их прячет static/memo_deposit.js. #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
 {% block title %}{% if draft.id %}Черновик записки{% else %}Новая записка{% endif %} — {{ tenant_name }}{% endblock %}
@@ -42,7 +46,7 @@
   <select id="memo-template" name="template_key" data-template>
     <option value="" data-body="">{{ free_form }}</option>
     {% for template in templates %}
-    <option value="{{ template.key }}" data-body="{{ template.body }}"{% if template.key == draft.template_key %} selected{% endif %}>{{ template.title }}</option>
+    <option value="{{ template.key }}" data-body="{{ template.body }}"{% if deposit and template.key == deposit.option.key %} data-deposit{% endif %}{% if template.key == draft.template_key %} selected{% endif %}>{{ template.title }}</option>
     {% endfor %}
   </select>
 
@@ -69,6 +73,20 @@
   <p class="hint hint-alert" data-format-status role="status" hidden></p>
   {% endif %}
 
+  {% if deposit %}
+  <div class="memo-deposit-fields" data-deposit-fields data-calc-api="{{ deposit.calc_api }}" data-msg-fill="{{ deposit.texts.fill }}" hidden>
+    <p class="hint hint-alert">{{ deposit.texts.no_card }}</p>
+    <label for="memo-event-date">{{ deposit.texts.event_date }}</label>
+    <input id="memo-event-date" type="date" name="event_date" value="{{ deposit.event_date }}">
+    <label for="memo-cancel-date">{{ deposit.texts.cancel_date }}</label>
+    <input id="memo-cancel-date" type="date" name="cancel_date" value="{{ deposit.cancel_date }}">
+    <label for="memo-prepayment">{{ deposit.texts.prepayment }}</label>
+    <input id="memo-prepayment" name="prepayment" inputmode="decimal" autocomplete="off" value="{{ deposit.prepayment }}">
+    <p class="memo-deposit-calc" data-deposit-calc role="status">{{ deposit.calc }}</p>
+    <p class="hint">{{ deposit.route }}</p>
+  </div>
+  {% endif %}
+
   {% if attachments %}
   <div class="memo-files" data-memo-files data-api="{{ memos_api }}" data-max="{{ attachments.max }}"
        data-label-busy="{{ attachments.busy }}">
@@ -87,6 +105,7 @@
   </div>
   {% endif %}
 
+  <div data-recipients-block>
   <span class="label">{{ acks.sign_title if acks else recipient_texts.label }}</span>
   {% if recipient_groups %}
   <div class="memo-people" data-people-search>
@@ -123,6 +142,7 @@
   {% else %}
   <p class="hint hint-alert">{{ no_stages }}</p>
   {% endif %}
+  </div>
 
   {% if acks %}
   <div class="memo-ack-block" data-ack-block>
@@ -172,6 +192,7 @@
 </form>
 {% include "_memo_confirm.html" %}
 <script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
+{% if deposit %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% if attachments %}<script src="/staff/static/memo_attachments.js?v={{ memo_attachments_js_version }}" defer></script>{% endif %}
 {% if format_on %}<script src="/staff/static/memo_format.js?v={{ memo_format_js_version }}" defer></script>{% endif %}

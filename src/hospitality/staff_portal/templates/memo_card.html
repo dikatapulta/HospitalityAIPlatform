@@ -15,7 +15,11 @@
    ([data-memo-post] с data-path="/ack/remind").
    «Вложения (n)» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.card_block) —
    каждому, кто видит карточку: строки _memo_files.html; получателю, чья очередь, над кнопками —
-   «Перед подписью откройте вложения…». #}
+   «Перед подписью откройте вложения…».
+   «Возврат депозита» (spec 0095 §4, §6; контекст deposit — memos_deposit.card_block): поля
+   и расчёт, строка решения ГМ; ГМ на шаге «Решение» — [data-memo-decide-form] (data-other,
+   data-msg-pick; радио name=decision, кнопки name=act: decide|question|return|reject —
+   static/memo_deposit.js), исполнителю — «Принять к исполнению» вместо «Подписать». #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
@@ -36,6 +40,12 @@
     {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
     {% if no_demand_note %}<p class="hint hint-alert">{{ no_demand_note }}</p>{% endif %}
     <div class="memo-body">{{ body }}</div>
+    {% if deposit %}
+    <dl class="memo-deposit">
+      {% for label, value in deposit.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    </dl>
+    {% if deposit.decision_line %}<p><b>{{ deposit.decision_line }}</b></p>{% endif %}
+    {% endif %}
     {% if print_href %}<a class="btn btn-ghost" href="{{ print_href }}">{{ print_button }}</a>{% endif %}
   </section>
 
@@ -48,7 +58,30 @@
   </section>
   {% endif %}
 
-  {% if actions.sign %}
+  {% if actions.sign and deposit and deposit.decide %}
+  <section class="card memo-block">
+    <p>{{ sign_request }}</p>
+    <form class="form" data-memo-decide-form data-other="{{ deposit.decide.other }}" data-msg-pick="{{ deposit.decide.pick }}">
+      <fieldset class="memo-decide-options">
+        {% for option in deposit.decide.options %}
+        <label class="memo-decide-option"><input type="radio" name="decision" value="{{ option.value }}"> <span>{{ option.label }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <label for="memo-comment">{{ action_texts.comment }}</label>
+      <textarea id="memo-comment" name="comment" rows="3" maxlength="{{ comment_max }}"></textarea>
+      <p class="hint">{{ deposit.decide.other_hint }}</p>
+      {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
+      <div class="request-actions">
+        <button type="submit" class="btn btn-primary" name="act" value="decide">{{ deposit.decide.button }}</button>
+        <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
+        <button type="submit" class="btn btn-secondary" name="act" value="return">{{ action_texts.return }}</button>
+        <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
+      </div>
+      <p class="hint">{{ deposit.decide.hint }}</p>
+      <p class="hint">{{ deposit.decide.reject_hint }}</p>
+    </form>
+  </section>
+  {% elif actions.sign %}
   <section class="card memo-block">
     <p>{{ sign_request }}</p>
     <form class="form" data-memo-act-form>
@@ -56,7 +89,7 @@
       <textarea id="memo-comment" name="comment" rows="3" maxlength="{{ comment_max }}"></textarea>
       {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
       <div class="request-actions">
-        <button type="submit" class="btn btn-primary" name="act" value="sign">{{ action_texts.sign }}</button>
+        <button type="submit" class="btn btn-primary" name="act" value="sign">{{ (deposit and deposit.sign_label) or action_texts.sign }}</button>
         <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
         <button type="submit" class="btn btn-secondary" name="act" value="return">{{ action_texts.return }}</button>
         <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
@@ -186,5 +219,6 @@
   {% endif %}
 </article>
 {% include "_memo_confirm.html" %}
+{% if deposit and deposit.decide %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% endblock %}

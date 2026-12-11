@@ -119,6 +119,7 @@ def summary_fields(
         "recipient_ids": [stop.user_id for stop in route],
         "final_recipient_ids": [stop.user_id for stop in route if stop.stage == last],
         "waiting_since": waiting_since(memo, rows, questions),
+        "template_key": memo.template_key,
     }
 
 
@@ -208,7 +209,6 @@ def open_card(
         ),
         fields={
             **summary_fields(memo, rows, questions),
-            "template_key": memo.template_key,
             "body": latest.body,
             "based_on_id": memo.based_on_id,
             "based_on_number": based_on_number,

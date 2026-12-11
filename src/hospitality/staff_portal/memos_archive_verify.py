@@ -24,6 +24,8 @@ import uuid
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
@@ -89,6 +91,18 @@ OUTCOMES: Final = {
     "withdrawn": "Отозвана",
     "issued": "Направлена на ознакомление",
 }
+# Записка о возврате депозита (spec 0095 §6, §8): итог, ячейки полей и расчёта, «РЕШЕНИЕ» —
+# теми же словами, что у кабинета (`memos_deposit.py`, `memos_deposit_texts.py`).
+DEPOSIT_APPROVED: Final = "Принята к исполнению"
+CALC_RULE: Final = (
+    "По инструкции отеля: отмена за {days} дн. до мероприятия — удержать {percent} % "
+    "({retained}), вернуть {refund}"
+)
+CALC_NONE: Final = (
+    "По инструкции отеля: отмена за {days} дн. до мероприятия — без удержания, вернуть {refund}"
+)
+DECISIONS: Final = {"by_rules": "По инструкции", "no_retention": "Без удержания", "other": "Другое"}
+IN_COMMENT: Final = "в комментарии"
 # Алгоритмы ключей, которые кабинет принимает при привязке устройства (COSE).
 ES256: Final = -7
 EDDSA: Final = -8
@@ -237,7 +251,8 @@ class _SheetParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.found: dict[str, list[str]] = {
-            name: [] for name in ("field", "text", "remark", "status", "file", "sum")
+            name: []
+            for name in ("field", "text", "remark", "status", "file", "sum", "deposit", "decision")
         }
         self._open: list[tuple[str, set[str]]] = []
         self._target: tuple[str, int] | None = None  # какое место читаем и на какой глубине
@@ -272,6 +287,10 @@ class _SheetParser(HTMLParser):
             return "field"
         if tag == "p" and "memo-paper-text" in around:
             return "text"
+        if tag == "dd" and "memo-paper-deposit" in around:
+            return "deposit"
+        if tag == "dd" and "memo-paper-decision" in around:
+            return "decision"
         if "memo-paper-remark" in classes:
             return "remark"
         if "memo-paper-status" in classes:
@@ -302,14 +321,67 @@ def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
         problems.append("текст на листе не тот, что в доказательствах")
     if found["remark"] != _plain(comments):
         problems.append("комментарии «на переделку» и отказа на листе не те, что в доказательствах")
-    if found["status"] != [f"Статус: {OUTCOMES[outcome(memo)]}"]:
+    status = OUTCOMES[outcome(memo)]
+    if deposit_cells(memo) and outcome(memo) == "approved":
+        status = DEPOSIT_APPROVED
+    if found["status"] != [f"Статус: {status}"]:
         problems.append("статус на листе не тот, что следует из доказательств")
+    if found["deposit"] != _plain(deposit_cells(memo)):
+        problems.append("поля и расчёт возврата на листе не те, что в доказательствах")
+    if found["decision"] != _plain(decision_cells(memo)):
+        problems.append("решение ГМ на листе не то, что в доказательствах")
     signed = signed_attachments(memo)
     if found["file"] != _plain([name for _, name in signed]) or found["sum"] != [
         digest for digest, _ in signed
     ]:
         problems.append("«Приложения» на листе не те, что в доказательствах")
     return problems
+
+
+def _money(text: str) -> str:
+    """«45 000,00 ₸» из подписанного «45000.00»."""
+    return f"{Decimal(text):,.2f}".replace(",", "\u00a0").replace(".", ",") + "\u00a0₸"
+
+
+def deposit_cells(memo: dict[str, Any]) -> list[str]:
+    """Ячейки полей и расчёта последней редакции, как их ставит лист; без частей
+    «deposit:» — пусто."""
+    found = {}
+    for part in latest_content(memo):
+        if part.startswith(DEPOSIT_PREFIX):
+            name, _, value = part[len(DEPOSIT_PREFIX) :].partition(":")
+            found[name] = value
+    if not found:
+        return []
+    percent = found["rule"].rpartition(":")[2]
+    refund = _money(found["refund"])
+    if percent == "0":
+        line = CALC_NONE.format(days=found["days"], refund=refund)
+    else:
+        retained = _money(found["retained"])
+        line = CALC_RULE.format(
+            days=found["days"], percent=percent, retained=retained, refund=refund
+        )
+    days = [
+        date.fromisoformat(found[name]).strftime("%d.%m.%Y")
+        for name in ("event_date", "cancel_date")
+    ]
+    return [*days, _money(found["prepayment"]), line]
+
+
+def decision_cells(memo: dict[str, Any]) -> list[str]:
+    """«РЕШЕНИЕ» листа из подписанного ГМ: вариант, удержать, вернуть («Другое» — в
+    комментарии), комментарий; решения нет — пусто."""
+    decided = [row["parts"] for row in memo["signatures"] if row["action"] == DECIDE]
+    if not decided:
+        return []
+    decision, retained, refund, comment = decided[0]
+    cells = [
+        DECISIONS.get(decision, decision),
+        _money(retained) if retained else IN_COMMENT,
+        _money(refund) if refund else IN_COMMENT,
+    ]
+    return [*cells, comment] if comment else cells
 
 
 def signed_attachments(memo: dict[str, Any]) -> list[tuple[str, str]]:

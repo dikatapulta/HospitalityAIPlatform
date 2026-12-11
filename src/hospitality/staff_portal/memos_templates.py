@@ -27,7 +27,7 @@ from hospitality.platform.memo_config import (
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import memos
+from hospitality.staff_portal import memos, memos_deposit_settings
 from hospitality.staff_portal import memos_texts as texts
 
 logger = get_logger(module=__name__)
@@ -60,9 +60,11 @@ class TemplatesInput(BaseModel):
 
 
 async def page_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
-    """Контекст `memo_templates.html`."""
+    """Контекст `memo_templates.html`; при флаге шаблона — ещё карточка «Возврат депозита»
+    (`memos_deposit_settings`, spec 0095 §3)."""
     return {
         **await memos.tabs_context(staff, "templates"),
+        "deposit": await memos_deposit_settings.settings_context(staff, config),
         "api": f"/staff/{staff.tenant_slug}/api/memos/templates",
         "templates": [
             {"key": template.key, "title": template.title, "body": template.body}

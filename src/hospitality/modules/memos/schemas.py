@@ -270,6 +270,8 @@ class MemoSummary(BaseModel):
     # С какого времени запись стоит на нынешнем шаге (§14.1): на этапе — с прихода на него,
     # на вопросе — с вопроса; закрытая и черновик — None. По нему идёт «Ждут меня».
     waiting_since: datetime | None = None
+    # Шаблон записки — свой статус и шаги у «Возврата депозита» (spec 0095 §8); None — свободная.
+    template_key: str | None = None
 
 
 class ArchiveExportRead(ProofRead):
@@ -290,7 +292,6 @@ class ArchiveExportRead(ProofRead):
 class MemoCard(MemoSummary):
     """Карточка (§5): текст, лист подписей, решение, просмотры."""
 
-    template_key: str | None
     body: str
     based_on_id: uuid.UUID | None
     # Номер записки, взамен которой эта («взамен СЗ-2026/14», §3.6); у объяснительной —
@@ -403,6 +404,8 @@ class MemoParticipants(BaseModel):
     # «Забрать» и примечаниях.
     revision_assigned_by_id: uuid.UUID | None = None
     revision_assignee_ids: list[uuid.UUID] = []
+    # Шаблон — у «Возврата депозита» пуш шага «Решение» свой (spec 0095 §8).
+    template_key: str | None = None
 
 
 class MemoBox(enum.StrEnum):

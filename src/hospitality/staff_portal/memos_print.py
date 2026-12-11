@@ -12,6 +12,9 @@ PDF делает браузер («Сохранить как PDF» в окне �
 записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
 Вложения (§5.2) — «Приложения» после текста: имя, размер и полная сумма SHA-256, по которой
 любой сверит файл в руках с подписанным; самих файлов на бумаге нет.
+Записка о возврате депозита (spec 0095 §6) — ещё поля и расчёт после текста и «РЕШЕНИЕ» ГМ
+со строками собственноручных подписей (`memos_deposit.paper_block`); комментарий ГМ стоит
+в решении, а не в строке листа.
 Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
 #1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
 это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
@@ -29,7 +32,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import memos_acks, memos_card, memos_logo
+from hospitality.staff_portal import memos_acks, memos_card, memos_deposit, memos_logo
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import card_href, strokes_points
@@ -120,11 +123,12 @@ def sheet_context(
             for attachment in card.attachments
         ],
         "content_changed": None if card.content_intact else content_changed_text(card),
+        "deposit": memos_deposit.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
             {
-                "title": texts.STAGE.format(stage=stage),
+                "title": memos_deposit.stage_title(card, stage),
                 "rows": [_signer_line(card, row, people, zone) for row in rows],
             }
             for stage, rows in memos_card.stage_groups(card.signatures)
@@ -197,7 +201,9 @@ def _signer_line(
         "name": row_name(people, row),
         "position": row_position(people, row),
         "response": memos_card.response_text(card, row),
-        "remark": row.comment,
+        # Комментарий ГМ — в «РЕШЕНИИ»: `memo-paper-remark` проверка архива ждёт только у
+        # «на переделку» и отказа (later pr1410-archive-decision-remark).
+        "remark": row.comment if row.decision is None else None,
         **_mark(row, zone),
     }
 
@@ -207,5 +213,4 @@ def _status_line(card: memos_api.MemoCard) -> str | None:
     объяснительная решения не ждёт — строки нет."""
     if card.kind is Kind.EXPLANATION:
         return None
-    status = texts.status_text(card.kind, card.status, card.current_stage)
-    return texts.PRINT_STATUS.format(status=status)
+    return texts.PRINT_STATUS.format(status=memos_deposit.status_text(card))
