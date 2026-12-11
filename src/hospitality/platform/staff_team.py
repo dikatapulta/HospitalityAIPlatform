@@ -325,15 +325,18 @@ async def set_member_ai_consents(
     recipients: Collection[AiRecipient],
     *,
     actor_user_id: uuid.UUID,
+    kept: Collection[AiRecipient] = (),
 ) -> None:
     """Отметки согласия сотрудника на ИИ-разделы в ЭТОМ отеле — полным набором (spec 0082 §2.2).
 
+    `kept` — получатели, чьих галочек у отеля сейчас нет (раздел выключен): их прежние
+    отметки набор не снимает, иначе клик по соседней галочке молча стирал бы бумагу.
     Отметка — факт подписанной бумаги, а не право: себе ставить можно, самоблокировки нет.
     Суперадмину — нет (ERR-AUTH-013): его разделы отметку не спрашивают. Идемпотентна;
     действует со следующего запроса сотрудника, как смена уровня. Данные раздела снятие
     не удаляет — рунбук subject-requests-staff §5.
     """
-    wanted = sorted(recipient.value for recipient in set(recipients))
+    kept_values = {recipient.value for recipient in kept}
     async with platform_session_scope() as session:
         membership = await session.scalar(
             select(TenantMembership).where(
@@ -346,6 +349,10 @@ async def set_member_ai_consents(
             raise _member_not_found(user_id)
         await _forbid_superadmin_target(session, user_id)
         previous = sorted(membership.ai_consents)
+        wanted = sorted(
+            {recipient.value for recipient in recipients}
+            | {value for value in previous if value in kept_values}
+        )
         if previous == wanted:
             return
         membership.ai_consents = wanted

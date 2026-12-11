@@ -9,7 +9,8 @@
    нет. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
    в memo-paper-text — последняя редакция с <ins>/<del> (_memo_diff.html; удалённое проверка
    не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей, «ПРЕЖНИЕ РЕДАКЦИИ»
-   (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу. #}
+   (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу.
+   memo-paper-running — вид и номер записи внизу каждой печатной страницы (на экране скрыт). #}
 {% from "_memo_signature_svg.html" import signature_ink %}
 {% from "_memo_diff.html" import diff_paragraphs %}
 {% macro mark(line) %}
@@ -102,4 +103,5 @@
   <p class="memo-paper-note">{{ revision.tail }}</p>
   {% endif %}
   <footer class="memo-paper-footer">{{ footer }}</footer>
+  <p class="memo-paper-running" aria-hidden="true">{{ running }}</p>
 </article>

@@ -21,18 +21,40 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import base_path, card_href, confirm_context, demand_href
-from hospitality.staff_portal.memos_people import addressees, directory, person_name
+from hospitality.staff_portal.memos_people import Person, addressees, directory, person_name
 
 Kind = memos_api.MemoKind
 Status = memos_api.MemoStatus
 
 
+def _words(card: memos_api.MemoCard) -> dict[str, str]:
+    """Слова карточки по виду записи: объяснительную подают, а отозвать её можно только
+    черновиком — «Не подавать» (§6); у черновика записки нет ни номера, ни подписей."""
+    if card.kind is Kind.EXPLANATION:
+        return {
+            "sent_word": texts.EXPLANATION_SENT_WORD,
+            "withdraw_label": texts.EXPLANATION_WITHDRAW,
+            "withdraw_confirm": texts.EXPLANATION_WITHDRAW_CONFIRM,
+        }
+    draft = card.status is Status.DRAFT
+    return {
+        "sent_word": texts.SENT_WORD,
+        "withdraw_label": texts.WITHDRAW,
+        "withdraw_confirm": texts.WITHDRAW_DRAFT_CONFIRM if draft else texts.WITHDRAW_CONFIRM,
+    }
+
+
 async def card_extras(
     staff: StaffContext, card: memos_api.MemoCard, zone: tzinfo
 ) -> dict[str, Any]:
-    """Строки карточки объяснительной (§6): требование, «после срока», примечание
-    адресату без требования. У записки — пусто."""
-    extras: dict[str, Any] = {"demand_link": None, "late_text": None, "no_demand_note": None}
+    """Слова карточки по виду записи и строки объяснительной (§6): требование, «после
+    срока», примечание адресату без требования. У записки этих строк нет."""
+    extras: dict[str, Any] = {
+        **_words(card),
+        "demand_link": None,
+        "late_text": None,
+        "no_demand_note": None,
+    }
     if card.kind is not Kind.EXPLANATION:
         return extras
     if card.demand_id is None:
@@ -61,7 +83,15 @@ def _form(staff: StaffContext, heading: str, back_href: str) -> dict[str, Any]:
         "body_max": memos_api.BODY_MAX_CHARS,
         "addressees": [],
         "addressee_text": None,
+        "no_addressee": None,
     }
+
+
+def _choose_addressee(staff: StaffContext, people: dict[uuid.UUID, Person]) -> dict[str, Any]:
+    """Адресат на выбор (без требования): `senior` и `manager`, кроме себя. Выбрать некого —
+    форма говорит это сама, без кнопок: модуль отказал бы немым «Не получилось» (#1418)."""
+    options = addressees(staff, people)
+    return {"addressees": options, "no_addressee": None if options else texts.NO_ADDRESSEE}
 
 
 def _draft(
@@ -89,7 +119,7 @@ async def new_context(staff: StaffContext, demand_id: uuid.UUID | None) -> dict[
     people = await directory(staff)
     if demand_id is None:
         context = _form(staff, texts.EXPLANATION_NEW, f"{base_path(staff.tenant_slug)}/mine")
-        context["addressees"] = addressees(staff, people)
+        context.update(_choose_addressee(staff, people))
         context["draft"] = _draft()
         return context
     demand = await memos_api.get_demand(staff, demand_id)
@@ -110,7 +140,7 @@ async def edit_context(staff: StaffContext, card: memos_api.MemoCard) -> dict[st
     people = await directory(staff)
     context = _form(staff, texts.EXPLANATION_DRAFT, card_href(staff, card.id))
     if card.demand_id is None and card.based_on_id is None:
-        context["addressees"] = addressees(staff, people)
+        context.update(_choose_addressee(staff, people))
     elif card.demand_id is not None:
         boss = person_name(people, card.addressee_id)
         context["addressee_text"] = texts.EXPLANATION_TO.format(name=boss)

@@ -108,6 +108,8 @@ def sheet_context(
         "heading": texts.PRINT_HEADING.format(
             kind=texts.KIND[card.kind].upper(), number=card.number
         ),
+        # Внизу каждой страницы: длинный лист без номера на 2-й странице не опознать (§5.1).
+        "running": texts.PRINT_HEADING.format(kind=texts.KIND[card.kind], number=card.number),
         # «Кому» нет у записки без подписантов — она только на ознакомление (§13.3).
         "fields": [
             *([(texts.PRINT_TO, to_whom)] if to_whom else []),

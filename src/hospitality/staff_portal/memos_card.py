@@ -354,7 +354,6 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             "answer_button": texts.ANSWER_BUTTON,
         },
         "decision_hint": texts.DECISION_HINT,
-        "withdraw_confirm": texts.WITHDRAW_CONFIRM,
         "edit_href": f"{path}/{card.id}/edit",
         "supplement_href": f"{path}/{card.id}/supplement",
         "supplement_button": texts.SUPPLEMENT,

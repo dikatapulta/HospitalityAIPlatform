@@ -113,12 +113,29 @@
 }
 
 /* На бумаге — только лист. Страничные селекторы — через :has(.memo-paper): на других
- * страницах правила не действуют; размер — именованная страница `memo` на body (на самом
- * листе `page` рвёт поток и Chrome печатает пустую первую страницу, #869). Поля страницы
- * нулевые: в них браузер печатает свою строку с адресом кабинета, а лист её нести не должен
- * (слово основателя 01.12); поля даёт сам лист, clone повторяет их на каждой странице. */
+ * страницах правила не действуют; размер — именованная страница на body (на самом листе
+ * `page` рвёт поток и Chrome печатает пустую первую страницу, #869). Поля даёт сам лист,
+ * clone повторяет их на каждой странице. Поля страницы `memo` нулевые: в них браузер печатает
+ * свою строку с адресом кабинета, а лист её нести не должен (слово основателя 01.12).
+ * «Стр. N из M» (#1418) — только своё поле страницы @bottom-right, а его знает лишь Chromium
+ * 131+, и при нём Chromium свою строку не печатает. Поэтому страница с нижним полем под номер —
+ * `memo-paged`, её включает класс `memo-paged` на <html> (static/memos.js, только в Chromium
+ * 131+); Safari, Firefox и файл архива (скриптов нет) печатают без номера страницы, но и без
+ * адреса. Текст «Стр. … из …» — здесь, а не в memos_texts.py: счётчик страниц есть только в CSS. */
 body:has(.memo-paper) { page: memo; }
+.memo-paged body:has(.memo-paper) { page: memo-paged; }
 @page memo { size: A4; margin: 0; }
+@page memo-paged {
+  size: A4; margin: 0 0 8mm;
+  @bottom-right {
+    content: "Стр. " counter(page) " из " counter(pages);
+    vertical-align: top; padding-right: 15mm;
+    font: 8pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
+  }
+}
+/* Вид и номер записи внизу каждой страницы (#1418): fixed печатается на каждой странице в любом
+ * браузере — в нижнем поле листа, над «Стр. N из M»; на экране его нет — номер в заголовке. */
+.memo-paper-running { display: none; }
 @media print {
   html:has(.memo-paper), html:has(.memo-paper) body { background: #fff; color: #000; min-height: 0; }
   body:has(.memo-paper) .topbar,
@@ -128,4 +145,11 @@ body:has(.memo-paper) { page: memo; }
     max-width: none; padding: 15mm 15mm 15mm 20mm; border: 0;
     -webkit-box-decoration-break: clone; box-decoration-break: clone;
   }
+  .memo-paper-running {
+    display: block; position: fixed; right: 15mm; bottom: 8mm; margin: 0;
+    font-size: 8pt; line-height: 1.2; text-align: right;
+  }
+  /* Нижние 8 мм у `memo-paged` — поле страницы: отступ листа и строка номера — над ним. */
+  .memo-paged .memo-paper { padding-bottom: 7mm; }
+  .memo-paged .memo-paper-running { bottom: 0; }
 }
