@@ -320,10 +320,15 @@ async def test_superadmin_sees_all_ideas_reviews_and_exports_only_own_hotel(
     assert export.status_code == 200
     assert export.headers["content-disposition"].startswith('attachment; filename="ideas-')
     assert SUMMARY in export.text and "Идея чужого отеля" not in export.text
+    assert "Айгерим" not in export.text and "## Идея — Сотрудник 1 — " in export.text
     assert any(
-        log["event"] == "superadmin.ideas_exported" and log["user_id"] == str(superadmin_id)
+        log["event"] == "superadmin.ideas_exported"
+        and log["user_id"] == str(superadmin_id)
+        and log["names"] is False
         for log in logs
     )
+    named = await portal.client.get(f"{API}/export?names=1")
+    assert named.status_code == 200 and "## Идея — Айгерим — " in named.text
 
 
 def test_capability_map_names_every_menu_section() -> None:
