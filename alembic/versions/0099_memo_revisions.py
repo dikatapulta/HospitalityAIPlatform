@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.schema import SchemaItem
 
 revision = "0099"
 down_revision = "0098"
@@ -70,7 +71,7 @@ def _backfill_tenant_table(sql: str) -> None:
     op.execute("SET LOCAL row_security = on")
 
 
-def _tenant_and_memo(table: str) -> list[sa.SchemaItem]:
+def _tenant_and_memo(table: str) -> list[SchemaItem]:
     return [
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.Uuid(), nullable=False),
