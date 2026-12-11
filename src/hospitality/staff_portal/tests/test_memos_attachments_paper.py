@@ -141,7 +141,7 @@ async def test_archive_carries_the_files_and_the_script_checks_them(
     stem = Path(proofs_name).stem
     offer_sum = hashlib.sha256(PDF).hexdigest()
     [offer, photo] = proofs["attachments"]
-    assert proofs["format"] == 6 == evidence.ARCHIVE_FORMAT
+    assert proofs["format"] == 7 == evidence.ARCHIVE_FORMAT
     assert offer == {
         "position": 1,
         "name": OFFER,
