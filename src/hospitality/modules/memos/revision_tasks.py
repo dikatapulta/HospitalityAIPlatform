@@ -1,12 +1,13 @@
-"""Доработка записки о возврате депозита без подтверждения (spec 0095 §5, #1397): поручение,
-замок правки, «Отпустить», «Забрать», примечания.
+"""Доработка записки о возврате депозита без подтверждения (spec 0095 §5, #1397): поручение
+цепочкой, ход очереди, «Пропустить», «Забрать», примечания.
 
-Поправка слова основателя 10.12 (комментарий в #1397, ответ кнопкой «Правит один, другие —
-примечания»): доработку поручают одному или нескольким; правит один — «Взять на правку» ставит
-замок, остальные видят, кто правит, и пишут примечания. Замок снимают сдача редакции
-(`revising.py`), «Отпустить» и «Забрать доработку» поручившим. Поручение — не подпись: без окна
-подтверждения, как вопрос (§3.4 spec 0077). Новая редакция — только под подтверждением
-(`revising.py`). В логах — id, шаг, число исполнителей; без текстов и имён (§8).
+Слово основателя 11.12 (комментарий в #1397, ответ кнопкой «Цепочкой, вместо «замка»»):
+доработку поручают исполнителям по очереди, у каждого своё «Что исправить»; правит только тот,
+чья очередь (`memos.revision_editor_id`), остальные видят цепочку с заданиями и пишут
+примечания. Очередь двигает его редакция (`revising.py`: «Готово — передать дальше», у
+последнего — «Сдать доработку») или «Пропустить» поручившим. Поручение, «Пропустить» и
+«Забрать» — не подпись: без окна подтверждения, как вопрос (§3.4 spec 0077). В логах — id, шаг,
+число исполнителей; без текстов и имён (§8).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from hospitality.modules.memos.access import (
     wrong_state,
 )
 from hospitality.modules.memos.deposit import STEP_CHECK, STEP_DECIDE, is_deposit
-from hospitality.modules.memos.editions import seal_note, seal_task_note
+from hospitality.modules.memos.editions import seal_note, seal_step_note
 from hospitality.modules.memos.models import Memo, MemoSignature, MemoStatus
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee as Assignee
 from hospitality.modules.memos.revision_models import MemoRevisionNote
@@ -62,122 +63,146 @@ def revising_recipient(memo: Memo, rows: list[MemoSignature], staff: StaffContex
         raise wrong_state()
 
 
-async def close_task(session: AsyncSession, memo: Memo, now: datetime) -> list[uuid.UUID]:
-    """Закрыть открытую доработку — сдача, «Забрать» или отзыв автором: поручение и замок
-    снимаются, строки исполнителей остаются закрытыми. Возвращает, кому она была поручена."""
-    assignees = await open_assignees(session, memo.id)
-    for row in assignees:
+def current_step(memo: Memo, steps: list[Assignee]) -> Assignee:
+    """Строка того, чья очередь; цепочка без неё — ERR-MEMO-002."""
+    for step in steps:
+        if step.user_id == memo.revision_editor_id and step.done_at is None:
+            return step
+    raise wrong_state()
+
+
+def finish_turn(
+    memo: Memo, steps: list[Assignee], now: datetime, revision: int | None
+) -> uuid.UUID | None:
+    """Ход очереди: исполнитель, чья очередь, передал дальше с редакцией `revision` или его
+    пропустили (`revision` None). Возвращает следующего — у него теперь право правки; цепочка
+    кончилась — None, доработку закрывает вызывающий (`close_task`)."""
+    step = current_step(memo, steps)
+    step.done_at, step.revision = now, revision
+    following = next((row for row in steps if row.done_at is None), None)
+    if following is None:
+        return None
+    memo.revision_editor_id, memo.revision_locked_at = following.user_id, now
+    return following.user_id
+
+
+async def close_task(session: AsyncSession, memo: Memo, now: datetime) -> uuid.UUID | None:
+    """Закрыть открытую доработку — сдача последним, «Пропустить» последнего, «Забрать» или отзыв
+    автором: строки цепочки закрываются и остаются, право правки снимается. Возвращает, чья
+    была очередь."""
+    for row in await open_assignees(session, memo.id):
         row.closed_at = now
+    turn = memo.revision_editor_id
     memo.revision_assigned_by_id = None
     memo.revision_note_ciphertext = None
     memo.revision_assigned_at = None
     memo.revision_editor_id = None
     memo.revision_locked_at = None
-    return [row.user_id for row in assignees]
+    return turn
 
 
 async def assign_revision(
     staff: StaffContext, memo_id: uuid.UUID, assignment: RevisionAssignment
-) -> list[uuid.UUID]:
-    """«Поручить доработку» одному или нескольким действующим сотрудникам отеля (автору тоже,
-    себе — нет: для этого «Изменить»): записка в `revising` и стоит, как на вопросе. Ушедший
-    или сам поручающий — ERR-PLATFORM-002 (`not_a_member`, `self_assigned`). Возвращает
-    исполнителей — кому пуш."""
+) -> uuid.UUID:
+    """«Поручить доработку» цепочкой действующих сотрудников отеля (автору тоже, себе — нет: для
+    этого «Изменить»): записка в `revising` и стоит, как на вопросе; право правки — у первого.
+    Ушедший или сам поручающий — ERR-PLATFORM-002 (`not_a_member`, `self_assigned`).
+    Возвращает первого — ему пуш; остальным — когда дойдёт их очередь."""
     active = await active_members(staff.tenant_id)
     async with session_scope() as session:
         memo, rows, _ = await load_sheet(session, staff, memo_id, lock=True)
         revising_recipient(memo, rows, staff)
-        for user_id in assignment.assignee_ids:
-            if user_id == staff.user_id:
-                raise invalid_input("assignee_ids", "self_assigned")
-            if user_id not in active:
-                raise invalid_input("assignee_ids", "not_a_member")
+        for step in assignment.steps:
+            if step.user_id == staff.user_id:
+                raise invalid_input("steps", "self_assigned")
+            if step.user_id not in active:
+                raise invalid_input("steps", "not_a_member")
         now = utc_now()
+        first = assignment.steps[0].user_id
         memo.status = MemoStatus.REVISING
         memo.revision_assigned_by_id = staff.user_id
-        memo.revision_note_ciphertext = seal_task_note(memo, assignment.note)
         memo.revision_assigned_at = now
-        memo.revision_editor_id = None
-        memo.revision_locked_at = None
+        memo.revision_editor_id, memo.revision_locked_at = first, now
         memo.updated_at = now
-        session.add_all(
-            Assignee(
+        for position, step in enumerate(assignment.steps, start=1):
+            row = Assignee(
+                id=uuid.uuid4(),
                 tenant_id=memo.tenant_id,
                 memo_id=memo.id,
-                user_id=user_id,
+                user_id=step.user_id,
                 assigned_by_id=staff.user_id,
                 assigned_at=now,
+                position=position,
             )
-            for user_id in assignment.assignee_ids
-        )
+            row.note_ciphertext = seal_step_note(row, step.note)
+            session.add(row)
         stage = memo.current_stage
     logger.info(
         "memo_revision_assigned",
         memo_id=str(memo_id),
         stage=stage,
-        assignees=len(assignment.assignee_ids),
+        assignees=len(assignment.steps),
     )
-    return list(assignment.assignee_ids)
+    return first
 
 
-async def _open_task(
+async def _assigned_task(
     session: AsyncSession, staff: StaffContext, memo_id: uuid.UUID
-) -> tuple[Memo, list[uuid.UUID]]:
-    """Запись под блокировкой в `revising` и её исполнители; иначе ERR-MEMO-002."""
+) -> tuple[Memo, list[Assignee]]:
+    """Запись под блокировкой в `revising` и её цепочка — только поручившему; иначе
+    ERR-MEMO-002."""
     memo, _, _ = await load_sheet(session, staff, memo_id, lock=True)
-    if memo.status is not MemoStatus.REVISING:
+    if memo.status is not MemoStatus.REVISING or memo.revision_assigned_by_id != staff.user_id:
         raise wrong_state()
-    return memo, [row.user_id for row in await open_assignees(session, memo.id)]
+    return memo, await open_assignees(session, memo.id)
 
 
-async def take_revision(staff: StaffContext, memo_id: uuid.UUID) -> None:
-    """«Взять на правку» — исполнитель открытой доработки, пока никто другой не правит; повтор
-    своим — ничего не меняет. Правит другой или не исполнитель — ERR-MEMO-002."""
+async def skip_revision(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID | None:
+    """«Пропустить» — поручивший пропускает того, чья очередь (заболел, в отпуске): очередь у
+    следующего. Пропущен последний — как «Сдать доработку» без правок: записка снова на подписи
+    у того же шага. Не поручивший — ERR-MEMO-002. Возвращает следующего — ему пуш; None —
+    доработка закрыта."""
     async with session_scope() as session:
-        memo, assignees = await _open_task(session, staff, memo_id)
-        if staff.user_id not in assignees or memo.revision_editor_id not in (None, staff.user_id):
-            raise wrong_state()
-        if memo.revision_editor_id is None:
-            memo.revision_editor_id = staff.user_id
-            memo.revision_locked_at = utc_now()
-    logger.info("memo_revision_taken", memo_id=str(memo_id))
-
-
-async def release_revision(staff: StaffContext, memo_id: uuid.UUID) -> None:
-    """«Отпустить» — правящий снимает замок без новой редакции; не он — ERR-MEMO-002."""
-    async with session_scope() as session:
-        memo, _ = await _open_task(session, staff, memo_id)
-        if memo.revision_editor_id != staff.user_id:
-            raise wrong_state()
-        memo.revision_editor_id = None
-        memo.revision_locked_at = None
-    logger.info("memo_revision_released", memo_id=str(memo_id))
-
-
-async def recall_revision(staff: StaffContext, memo_id: uuid.UUID) -> list[uuid.UUID]:
-    """«Забрать доработку» — поручивший: записка снова на подписи у того же шага, замок
-    снимается и чужой. Не поручивший — ERR-MEMO-002. Возвращает исполнителей — кому пуш."""
-    async with session_scope() as session:
-        memo, _ = await _open_task(session, staff, memo_id)
-        if memo.revision_assigned_by_id != staff.user_id:
-            raise wrong_state()
+        memo, steps = await _assigned_task(session, staff, memo_id)
         now = utc_now()
-        assignees = await close_task(session, memo, now)
+        following = finish_turn(memo, steps, now, revision=None)
+        if following is None:
+            await close_task(session, memo, now)
+            memo.status = MemoStatus.SIGNING
+        memo.updated_at = now
+    logger.info("memo_revision_skipped", memo_id=str(memo_id), closed=following is None)
+    return following
+
+
+async def recall_revision(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID | None:
+    """«Забрать доработку» — поручивший, в любой момент: записка снова на подписи у того же
+    шага, сданные редакции остаются. Не поручивший — ERR-MEMO-002. Возвращает, чья была
+    очередь, — ему пуш."""
+    async with session_scope() as session:
+        memo, _ = await _assigned_task(session, staff, memo_id)
+        now = utc_now()
+        turn = await close_task(session, memo, now)
         memo.status = MemoStatus.SIGNING
         memo.updated_at = now
-    logger.info("memo_revision_recalled", memo_id=str(memo_id), assignees=len(assignees))
-    return assignees
+    logger.info("memo_revision_recalled", memo_id=str(memo_id))
+    return turn
 
 
 async def add_revision_note(
     staff: StaffContext, memo_id: uuid.UUID, note: RevisionNoteInput
 ) -> list[uuid.UUID]:
-    """Примечание к открытой доработке — поручивший и исполнители; остальным — ERR-MEMO-002.
-    Не подпись и не часть записки. Возвращает остальных участников доработки — кому пуш."""
+    """Примечание к открытой доработке — поручивший и любой исполнитель цепочки; остальным —
+    ERR-MEMO-002. Не подпись и не часть записки. Возвращает остальных участников доработки —
+    кому пуш."""
     async with session_scope() as session:
-        memo, assignees = await _open_task(session, staff, memo_id)
+        memo, _, _ = await load_sheet(session, staff, memo_id, lock=True)
+        if memo.status is not MemoStatus.REVISING:
+            raise wrong_state()
         assigned_by = memo.revision_assigned_by_id
-        party = [*([assigned_by] if assigned_by is not None else []), *assignees]
+        party = [
+            *([assigned_by] if assigned_by is not None else []),
+            *(row.user_id for row in await open_assignees(session, memo.id)),
+        ]
         if staff.user_id not in party:
             raise wrong_state()
         row = MemoRevisionNote(

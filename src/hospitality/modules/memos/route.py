@@ -113,9 +113,10 @@ def waiting_since(
     предыдущих этапов (этап меняет она, §3.3), на первом — с отправки; на вопросе — с открытого
     вопроса. Вопрос часы этапа не останавливает: после ответа возраст прежний. Ознакомление —
     с выдачи списка (§13.3): последняя подпись, без подписантов — отправка. На доработке
-    записки о возврате (spec 0095 §5) — с поручения: она у исполнителей в «Ждут меня»."""
+    записки о возврате (spec 0095 §5) — с того, как очередь в цепочке дошла до исполнителя:
+    она у него в «Ждут меня»."""
     if memo.status is MemoStatus.REVISING:
-        return memo.revision_assigned_at
+        return memo.revision_locked_at
     if memo.status is MemoStatus.QUESTION:
         return max(
             (question.asked_at for question in questions if question.answered_at is None),

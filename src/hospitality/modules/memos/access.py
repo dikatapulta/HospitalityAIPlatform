@@ -208,11 +208,11 @@ async def is_revision_assignee(
 
 
 async def open_assignees(session: AsyncSession, memo_id: uuid.UUID) -> list[MemoRevisionAssignee]:
-    """Исполнители открытой доработки — по времени поручения."""
+    """Цепочка открытой доработки — по очереди, и сдавшие, и ещё не дошедшие (spec 0095 §5)."""
     rows = await session.scalars(
         select(MemoRevisionAssignee)
         .where(MemoRevisionAssignee.memo_id == memo_id, MemoRevisionAssignee.closed_at.is_(None))
-        .order_by(MemoRevisionAssignee.assigned_at, MemoRevisionAssignee.id)
+        .order_by(MemoRevisionAssignee.position, MemoRevisionAssignee.id)
     )
     return list(rows)
 
