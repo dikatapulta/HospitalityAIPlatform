@@ -8,8 +8,9 @@
 >
 > **Любая запись на сервер отеля — только по слову основателя**, шаги частей 2 и 4 выполняет
 > окно с человеком. Адрес сервера, логин IT-специалиста и хосты в репозиторий не пишутся:
-> здесь `<IP>` (локальный адрес сервера в сети отеля), `<учётка-отеля>`, `<ssh-хост>` и
-> `<проверочный-хост>`; значения — в `docs/runbooks/hotel-server.md.local` (под `.gitignore`).
+> здесь `<IP>` (локальный адрес сервера в сети отеля), `<учётка-отеля>`, `<ssh-хост>`,
+> `<проверочный-хост>`, `<имя-сервера-отеля>` и `<имя-staging-сервера>` (вывод `hostname`);
+> значения — в `docs/runbooks/hotel-server.md.local` (под `.gitignore`).
 
 Порядок: 1 → 2 → 3 (акт подписан) → 4. Копия на staging-сервере обслуживает гостей до шага 4.2.
 
@@ -126,6 +127,16 @@ sudo auditctl -s | grep enabled      # enabled 2
 
 ### 2.4. Исправления безопасности (И-6)
 
+Ночные часы ниже и в 2.5 (бэкап 03:15, обновления 04:00, перезагрузка 04:30) — по поясу
+сервера, а Ubuntu Server, которому пояс не выбрали при установке, живёт в UTC: обновление
+Docker и перезагрузка пришлись бы на 09:00–09:30 по Алматы, при гостях. Сначала пояс
+(`cron` перечитывает его только при перезапуске):
+
+```bash
+sudo timedatectl set-timezone Asia/Almaty && sudo systemctl restart cron
+timedatectl | grep 'Time zone'                       # Asia/Almaty (+05, +0500)
+```
+
 ```bash
 sudo apt-get install -y unattended-upgrades
 printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' \
@@ -224,7 +235,7 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 | И-3 хеш паролей, лимит попыток | `echo "SELECT count(*) FROM user_identities WHERE kind = 'password' AND secret_hash NOT LIKE '\$argon2id\$%';" \| sql`; `dc exec -T app python -c "from hospitality.shared.config import get_settings as g; s = g(); print(s.staff_login_rate_limit_attempts, s.guest_code_verify_rate_limit_attempts)"` | `0` — открытых паролей нет; два числа больше нуля (по умолчанию `10 10`), сверх них — «Слишком много неудачных попыток входа…» (ERR-AUTH-006, [errors.md](errors.md)) |
 | И-4 тексты не в журналах, записки зашифрованы | `echo "SELECT table_name \|\| '.' \|\| column_name FROM information_schema.columns WHERE table_name IN ('memos', 'memo_signature_samples') AND data_type = 'bytea' ORDER BY 1;" \| sql`; `sudo grep -c '^FILE_ENCRYPTION_KEY=.' .env`; `dc logs --since 24h app worker \| tail -20` | колонки текста и подписи — только `…_ciphertext`; `1` — ключ шифрования задан; в журналах — события, id и коды, без текстов сообщений |
 | И-5 бэкапы | `sudo crontab -u deploy -l \| grep -c 'BACKUP_RETENTION_DAYS=12 .*backup.sh'`; `ls -l --time-style=+%F backups/ \| tail -4`; `sudo find backups -maxdepth 1 \( -name '*.dump' -o -name '*.files.tar' \) \| wc -l`; `sudo grep -rIlE 'AGE-SECRET-KEY-1[0-9A-Z]{50,}' /home /root /etc /opt 2>/dev/null` | `1`; файлы `*.age` за каждую ночь и `pre-migrate-*` перед обновлением, не старше 13 суток; `0` — открытых копий нет; пусто — ключа расшифровки на сервере нет |
-| И-6 исправления безопасности | `apt-config dump \| grep -E 'Periodic::Unattended-Upgrade\|Automatic-Reboot '`; `sudo tail -5 /var/log/unattended-upgrades/unattended-upgrades.log`; `systemctl list-timers apt-daily-upgrade.timer` | `"1"` и `"true"`; прогоны за последние дни; следующий прогон — в 04:00 |
+| И-6 исправления безопасности | `apt-config dump \| grep -E 'Periodic::Unattended-Upgrade\|Automatic-Reboot '`; `sudo tail -5 /var/log/unattended-upgrades/unattended-upgrades.log`; `systemctl list-timers apt-daily-upgrade.timer`; `timedatectl \| grep 'Time zone'` | `"1"` и `"true"`; прогоны за последние дни; следующий прогон — в 04:00; `Asia/Almaty (+05, +0500)` — ночь по Алматы, не по UTC |
 | И-7 вход только по ключу | с компьютера IT-специалиста: `ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive <учётка-отеля>@<IP>`; на сервере: `sudo sshd -T \| grep -E '^(passwordauthentication\|kbdinteractiveauthentication\|permitrootlogin) '` | `Permission denied (publickey)`; все три — `no` |
 | И-8 журнал входа и команд | `sudo auditctl -s \| grep enabled`; `sudo ausearch -m USER_LOGIN,USER_START -i -ts today \| tail -4`; `sudo ausearch -k admin-cmd -i -ts recent --format text \| tail -5` | `enabled 2`; свой вход (`acct=<учётка-отеля>`, `res=success`); только что выполненные команды, с учётной записью входа |
 | И-9 сигнал об остановке | `dc ps alerter`; `sudo grep -cE '^(TELEGRAM_ALERT_CHAT_ID\|ALERT_HEARTBEAT_URL)=.' .env` | `Up`; `2` — после переезда (до него — `1`); основатель показывает проверки UptimeRobot `app (гости)` и healthchecks.io `alerter pilot` ([alerts.md](alerts.md)) |
@@ -240,6 +251,10 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
   проверке, переносятся и в 5 рабочих дней удаляются с прежнего сервера вместе с резервными
   копиями, о чём придёт письмо.
 - Акт приёмки (часть 3) подписан.
+- **Имена серверов** — `hostname` на сервере отеля и на staging-сервере, оба — в
+  `hotel-server.md.local`. Каталог и проект compose у копии и сервера отеля одни и те же, и
+  стирающие команды 4.2 п. 1 и 4.3 п. 1 начинаются сверкой имени: набранные не в том
+  терминале, они стёрли бы живую базу.
 - У сервера отеля и копии один образ: `grep '^APP_IMAGE=' .env` в обоих каталогах. Копию с тех
   пор обновляли — `./deploy.sh` её образом на сервере отеля.
 - **Тексты без «Hetzner, Германия»** — PR готов черновиком: политика §6, согласие гостя, шаблон
@@ -253,8 +268,12 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 получает их последним, когда копия уже не принимает запросы. Команды на сервере отеля — под
 `deploy` в `/home/deploy/hospitality-pilot`; `dc` — как в части 3, но без `sudo`.
 
-1. **Сервер отеля — чистая база.** `dc down`, затем
-   `docker volume rm hospitality-pilot_db_data hospitality-pilot_files_data`,
+1. **Сервер отеля — чистая база.**
+   ```bash
+   [ "$(hostname)" = '<имя-сервера-отеля>' ] && echo 'сервер отеля' && dc down &&
+     docker volume rm hospitality-pilot_db_data hospitality-pilot_files_data
+   ```
+   Нет строки «сервер отеля» — терминал не тот, ничего не стёрто: дальше не идти. Затем
    `dc up -d --wait db` и роль приложения — шаг 3 случая А [restore.md](restore.md) (в дамп она
    не входит). Удаляются только проверочные данные этого сервера.
 2. **Копия — стоп приёма.** На staging-сервере, в каталоге копии:
@@ -267,7 +286,9 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    с хостом `<ssh-хост>.necturn.com` вместо `-i … deploy@<IP>` у `ssh` и каталогом
    `/home/deploy/hospitality-pilot`.
 5. **`.env` и туннель копии — на сервер отеля.** `.env` копии — заново, как в шаге 2.5, и в нём
-   меняется одна строка — `BACKUP_AGE_RECIPIENT` новой пары. С копии — `cloudflared/config.yml`
+   меняется одна строка — `BACKUP_AGE_RECIPIENT` новой пары. `FILE_ENCRYPTION_KEY` остаётся
+   ключом копии: с новым перенесённые записки, реквизиты АВР и файлы не прочитать
+   ([restore.md](restore.md), «Устройство бэкапов»). С копии — `cloudflared/config.yml`
    и JSON по пути её `CLOUDFLARED_CREDS_FILE` (тем же путём, права 644). Затем
    `./deploy.sh "$(grep '^APP_IMAGE=' .env | cut -d= -f2-)"`: снимок новым ключом, миграции —
    пустой проход, подъём, проверка туннеля.
@@ -304,15 +325,34 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 
 ### 4.3. Удаление с прежнего сервера — не позже 5 рабочих дней (п. 4.3.2)
 
-1. На staging-сервере, в каталоге копии: `docker compose -f docker-compose.staging.yml
-   --env-file .env down -v`; убрать строку cron копии (`crontab -e`); удалить каталог
+1. На staging-сервере, в каталоге копии:
+   ```bash
+   [ "$(hostname)" = '<имя-staging-сервера>' ] && echo 'staging-сервер' &&
+     docker compose -f docker-compose.staging.yml --env-file .env down -v
+   ```
+   Нет строки «staging-сервер» — терминал не тот, дальше не идти: на сервере отеля эта команда
+   стёрла бы базу отеля. Затем убрать строку cron копии (`crontab -e`) и удалить каталог
    `/home/deploy/hospitality-pilot` вместе с `backups/` и `logs/`. Staging не трогать.
-2. В панели Hetzner — снимки и бэкапы сервера, если включены: удалить сделанные до п. 1.
-3. На Mac — файлы прежнего ключа: перенесённые в `backups/` репозитория (шаг 4.2, п. 4) и
+2. **Остатки** — там же, при поднятом staging (его тома заняты его контейнерами): на сервере
+   не должно быть ничего с данными копии вне staging — ни её проекта, ни стендов репетиций
+   восстановления (`rehearsal897`, [restore.md](restore.md), журнал репетиций), ни дампов.
+   ```bash
+   docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep -v '^hospitality '
+   docker volume ls -q --filter dangling=true
+   ls -a /home/deploy
+   find / -xdev \( -name '*.dump*' -o -name '*.files.tar*' \) -not -path '/opt/hospitality/backups/*' 2>/dev/null
+   ```
+   Ожидается: первые две — пусто; в `ls` нет `hospitality-pilot` и каталогов репетиций;
+   `find` — пусто. Иначе — `docker rm -f <контейнер>`, `docker volume rm <том>`,
+   `rm -rf <каталог или файл>` и проверку заново: том освобождается после удаления своего
+   контейнера и только тогда попадает во второй список. Письмо отелю (п. 5) — после чистой
+   проверки.
+3. В панели Hetzner — снимки и бэкапы сервера, если включены: удалить сделанные до п. 1.
+4. На Mac — файлы прежнего ключа: перенесённые в `backups/` репозитория (шаг 4.2, п. 4) и
    скачанные агентом в `~/necturn-pilot-backups` до переезда (`ls -l --time-style=+%F`).
    Временный туннель: `cloudflared tunnel delete hospitality-hotel-test` и его DNS-запись в
    панели Cloudflare.
-4. Письмо отелю в переписке по п. 7.1: сведения проверки перенесены (дата) и удалены с прежнего
+5. Письмо отелю в переписке по п. 7.1: сведения проверки перенесены (дата) и удалены с прежнего
    сервера вместе с резервными копиями (дата).
 
 ### 4.4. Конверт — не позже 10 рабочих дней с даты размещения (п. 4.3.5)
@@ -321,12 +361,19 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 
 - копия приватного ключа age сервера отеля: строка `AGE-SECRET-KEY-…` распечаткой и тот же файл
   на флешке;
+- копия `FILE_ENCRYPTION_KEY` из `.env` сервера — строкой распечаткой и файлом на той же флешке.
+  Ключ age открывает дамп и архив тома файлов, но записки, реквизиты АВР и сами файлы внутри
+  зашифрованы ещё и этим ключом ([restore.md](restore.md), «Устройство бэкапов»): без него
+  восстановленная база и файлы нечитаемы. Ключ свой у копии и чужих данных не открывает
+  ([secrets.md](secrets.md), 2а);
 - порядок доступа: на сервер — учётной записью отеля (у IT-специалиста уже есть, паролей
   Исполнителя в конверте нет); копии — `/home/deploy/hospitality-pilot/backups/`, новая каждую
-  ночь; расшифровка — `age -d -i <файл ключа> -o база.dump hospitality-<метка>.dump.age`,
-  восстановление — [restore.md](restore.md), случаи А и Б (репозиторий публичный);
+  ночь; расшифровка — `age -d -i <файл ключа> -o база.dump hospitality-<метка>.dump.age`, архив
+  тома — так же, `hospitality-<метка>.files.tar.age`; восстановление — [restore.md](restore.md),
+  случаи А и Б (репозиторий публичный): с `.env` этого сервера, а сервер потерян — новый `.env`
+  с `FILE_ENCRYPTION_KEY` из конверта, не с новым ключом;
 - что в конверт не входит: домен `necturn.com`, туннели и учётные записи у получателей
   оформлены на Исполнителя (п. 8.4); адрес `app.necturn.com` работает, пока домен оплачен, —
   дата продления строкой.
 
-Сменился ключ age или порядок доступа — новый конверт, прежний возвращается.
+Сменился ключ age, `FILE_ENCRYPTION_KEY` или порядок доступа — новый конверт, прежний возвращается.
