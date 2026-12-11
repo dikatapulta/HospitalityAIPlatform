@@ -31,6 +31,11 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.revision_schemas import (
+    MemoRevisionRead,
+    RevisionNoteRead,
+    RevisionTaskRead,
+)
 from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
@@ -223,6 +228,9 @@ class SignatureRead(ProofRead):
     signer_job_title: str | None = None
     # Решение ГМ на шаге «Решение» записки о возврате депозита (spec 0095 §4); `comment` — его.
     decision: DepositDecision | None = None
+    # Редакция, которую подтвердила строка (spec 0095 §5): с более поздними подписавший её не
+    # согласовывал. У записок без редакций — 1.
+    revision: int = 1
 
 
 class QuestionRead(BaseModel):
@@ -311,7 +319,15 @@ class MemoCard(MemoSummary):
     # Последнее «Напомнить» нынешнего шага (§14.4); раньше его начала или не было — None.
     reminded_at: datetime | None = None
     # «Возврат депозита» (spec 0095 §3): поля и расчёт — после отправки тот, что подписан.
+    # С редакциями (§5) `body` и `deposit` — последней редакции, `revision` — её номер,
+    # `revisions` — все по номеру, с первой (у записки без редакций — пусто).
     deposit: DepositRecord | None = None
+    revision: int = 1
+    revisions: list[MemoRevisionRead] = []
+    # Открытая доработка (`revising`) и примечания всех доработок — участникам хода, не
+    # ознакомляемым (как вопросы).
+    revision_task: RevisionTaskRead | None = None
+    revision_notes: list[RevisionNoteRead] = []
 
 
 class ArchivedMemo(MemoCard):
@@ -383,6 +399,10 @@ class MemoParticipants(BaseModel):
     last_asker_id: uuid.UUID | None
     # Выданные на ознакомление и ещё не отметившие (§13.3) — им пуш «Вам на ознакомление».
     ack_waiting_ids: list[uuid.UUID] = []
+    # Открытая доработка записки о возврате (spec 0095 §5): кто поручил и кому — пуши о сдаче,
+    # «Забрать» и примечаниях.
+    revision_assigned_by_id: uuid.UUID | None = None
+    revision_assignee_ids: list[uuid.UUID] = []
 
 
 class MemoBox(enum.StrEnum):

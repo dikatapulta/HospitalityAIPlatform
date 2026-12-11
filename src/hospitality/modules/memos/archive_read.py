@@ -26,6 +26,7 @@ from hospitality.modules.memos.cards import (
     signature_samples,
     signed_card,
 )
+from hospitality.modules.memos.editions import revision_rows
 from hospitality.modules.memos.evidence import key_records, memo_evidence
 from hospitality.modules.memos.models import (
     Memo,
@@ -43,7 +44,11 @@ from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
 
-UNFINISHED_STATUSES: tuple[MemoStatus, ...] = (MemoStatus.SIGNING, MemoStatus.QUESTION)
+UNFINISHED_STATUSES: tuple[MemoStatus, ...] = (
+    MemoStatus.SIGNING,
+    MemoStatus.QUESTION,
+    MemoStatus.REVISING,
+)
 
 
 @dataclass(frozen=True)
@@ -143,6 +148,7 @@ async def _open_cards(
         )
     }
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
+    revisions = await revision_rows(session, by_id)
     cards: list[OpenedCard] = []
     for memo in by_id.values():
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
@@ -156,6 +162,7 @@ async def _open_cards(
                 based_on_number=based_on_number,
                 acks=acks[memo.id],
                 attachments=await read_attachments(attached[memo.id]),
+                revisions=revisions[memo.id],
             )
         except AppError:
             # Нечитаемая запись или её вложение отказывает весь файл (ERR-FILES-005, -006)

@@ -1,10 +1,10 @@
 """Доказательства подписей и проверка без программы — часть файла архива (spec 0088 §4.1).
 
 `доказательства/<номер>.json` — подтверждённое и доказательства листа записки из модуля
-(`MemoEvidence`) с нынешними именами и вложения: имя, путь в `вложения/`, размер и сумма
-(spec 0077 §5.2); `проверка.py` — исходник `memos_archive_verify.py` как есть;
-`как-проверить.html` — шаги и чего подпись не доказывает. Состав JSON читает проверка:
-меняется он — растёт её `FORMAT`.
+(`MemoEvidence`) с нынешними именами, редакции записки о возврате депозита с подтверждениями
+правивших (spec 0095 §6) и вложения: имя, путь в `вложения/`, размер и сумма (spec 0077 §5.2);
+`проверка.py` — исходник `memos_archive_verify.py` как есть; `как-проверить.html` — шаги и чего
+подпись не доказывает. Состав JSON читает проверка: меняется он — растёт её `FORMAT`.
 
 Путь вложения — `вложения/<номер>/<место> <имя>`: место — номер в «Приложениях» листа и
 разводит одинаковые имена, а знаков, которых не примет папка Windows, в имени файла нет.
@@ -77,6 +77,13 @@ def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person])
         row["name"] = row_name(people, signature)
     for row, ack in zip(evidence["acknowledgements"], memo.acknowledgements, strict=True):
         row["name"] = ack.signer_name or person_name(people, ack.user_id)
+    # Редакции 2… (spec 0095 §6): кто правил — снимком на день правки, по чьему поручению.
+    edited = {revision.number: revision for revision in memo.revisions}
+    for row in evidence["revisions"]:
+        revision = edited[row["number"]]
+        row["name"] = revision.editor_name or person_name(people, revision.editor_id)
+        assigned = revision.assigned_by_id
+        row["assigned_by_name"] = person_name(people, assigned) if assigned else None
     payload = {
         "format": ARCHIVE_FORMAT,
         "number": memo.number,

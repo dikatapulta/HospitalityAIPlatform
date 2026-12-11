@@ -29,12 +29,8 @@ from hospitality.modules.memos.access import (
     wrong_state,
 )
 from hospitality.modules.memos.attachments import memo_attachments
-from hospitality.modules.memos.codec import (
-    ACTION_ACKNOWLEDGE,
-    content_hash,
-    seal_ack_proof,
-    subject,
-)
+from hospitality.modules.memos.codec import ACTION_ACKNOWLEDGE, seal_ack_proof, subject
+from hospitality.modules.memos.editions import Frame, editions, revision_rows
 from hospitality.modules.memos.models import MemoAcknowledgement, MemoStatus
 from hospitality.modules.memos.route import route_of
 from hospitality.modules.memos.schemas import PasskeyAnswer, PasswordAnswer
@@ -68,9 +64,10 @@ async def _own_open_row(
         raise not_found()
     if own.acknowledged_at is not None:
         raise wrong_state()
-    attachments = await memo_attachments(session, memo)
-    memo_hash = content_hash(memo, route_of(rows), ack_ids(acks), attachments=attachments)
-    return subject(memo, ACTION_ACKNOWLEDGE, memo_hash), own
+    # Ознакомляются с последней редакцией (spec 0095 §5); без редакций — с записью.
+    frame = Frame(route_of(rows), ack_ids(acks), await memo_attachments(session, memo))
+    chain = editions(memo, frame, (await revision_rows(session, [memo.id]))[memo.id])
+    return subject(memo, ACTION_ACKNOWLEDGE, chain[-1].hash), own
 
 
 async def begin_acknowledgement(staff: StaffContext, memo_id: uuid.UUID) -> ConfirmationRequest:

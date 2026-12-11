@@ -34,26 +34,44 @@ class DeviceEvidence(BaseModel):
 class SignatureEvidence(BaseModel):
     """Строка листа: что подтверждено и чем; не ответивший — без действия и доказательства.
 
-    `stage` — этап получателя (у автора — None). `parts` — подтверждённое сверх содержимого
-    записки: комментарий «на переделку» и отказа. `device` — None у пароля, у ключа чужой
-    учётки и у нечитаемого ключа."""
+    `stage` — этап получателя (у автора — None). `revision` — редакция, части которой
+    подтверждены (spec 0095 §5). `parts` — подтверждённое сверх содержимого записки:
+    комментарий «на переделку» и отказа. `device` — None у пароля, у ключа чужой учётки и у
+    нечитаемого ключа."""
 
     model_config = ConfigDict(frozen=True)
 
     user_id: uuid.UUID
     stage: int | None = None
+    revision: int = 1
     action: str | None
     parts: tuple[str, ...]
     proof: ConfirmationProof | None
     device: DeviceEvidence | None
 
 
+class RevisionEvidence(BaseModel):
+    """Редакция 2… записки о возврате депозита (spec 0095 §6): её части (последние две —
+    `revision:<k>` и `previous:<хэш k − 1>`) и подтверждение правившего (`memo_revise`)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    content: tuple[str, ...]
+    user_id: uuid.UUID
+    assigned_by_id: uuid.UUID | None
+    action: str
+    proof: ConfirmationProof
+    device: DeviceEvidence | None
+
+
 class MemoEvidence(BaseModel):
     """Всё, из чего собирается вызов ключа под запиской, и доказательства её листов.
 
-    `content` — строки, которые хэширует `codec.content_hash`, в его порядке.
-    `acknowledgements` — лист ознакомления по id (spec 0077 §13.6): действие
-    `memo_acknowledge` или пусто — не отметил; этапа и частей сверх содержимого нет."""
+    `content` — строки, которые хэширует `codec.content_hash`, в его порядке (у записки с
+    редакциями — редакции 1). `acknowledgements` — лист ознакомления по id (spec 0077 §13.6):
+    действие `memo_acknowledge` или пусто — не отметил; этапа и частей сверх содержимого нет.
+    `revisions` — редакции 2… по номеру (spec 0095 §6)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -62,3 +80,4 @@ class MemoEvidence(BaseModel):
     content: tuple[str, ...]
     signatures: tuple[SignatureEvidence, ...]
     acknowledgements: tuple[SignatureEvidence, ...] = ()
+    revisions: tuple[RevisionEvidence, ...] = ()

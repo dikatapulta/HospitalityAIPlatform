@@ -82,6 +82,30 @@ from hospitality.modules.memos.questions import answer_question, ask_question
 from hospitality.modules.memos.reading import get_memo, list_memos, memo_participants
 from hospitality.modules.memos.reminding import MemoReminder, remind, same_hotel_day
 from hospitality.modules.memos.retention import delete_expired_memos
+from hospitality.modules.memos.revising import begin_revision, complete_revision
+from hospitality.modules.memos.revision_schemas import (
+    MAX_REVISION_ASSIGNEES,
+    REVISION_NOTE_MAX_CHARS,
+    MemoRevisionRead,
+    RevisionAssignment,
+    RevisionDraft,
+    RevisionNoteInput,
+    RevisionNoteRead,
+    RevisionSaved,
+    RevisionTaskRead,
+)
+from hospitality.modules.memos.revision_tasks import (
+    add_revision_note,
+    assign_revision,
+    recall_revision,
+    release_revision,
+    take_revision,
+)
+from hospitality.modules.memos.samples import (
+    current_signature_sample,
+    revoke_signature_sample,
+    set_signature_sample,
+)
 from hospitality.modules.memos.schemas import (
     BODY_MAX_CHARS,
     COMMENT_MAX_CHARS,
@@ -137,13 +161,7 @@ from hospitality.modules.memos.service import (
     update_draft,
     withdraw,
 )
-from hospitality.modules.memos.signing import (
-    begin_action,
-    complete_action,
-    current_signature_sample,
-    revoke_signature_sample,
-    set_signature_sample,
-)
+from hospitality.modules.memos.signing import begin_action, complete_action
 
 __all__ = [
     "ACK_REMIND_INTERVAL",
@@ -259,4 +277,20 @@ __all__ = [
     "update_explanation",
     "waiting_digest",
     "withdraw",
+    "MAX_REVISION_ASSIGNEES",
+    "REVISION_NOTE_MAX_CHARS",
+    "MemoRevisionRead",
+    "RevisionAssignment",
+    "RevisionDraft",
+    "RevisionNoteInput",
+    "RevisionNoteRead",
+    "RevisionSaved",
+    "RevisionTaskRead",
+    "add_revision_note",
+    "assign_revision",
+    "begin_revision",
+    "complete_revision",
+    "recall_revision",
+    "release_revision",
+    "take_revision",
 ]

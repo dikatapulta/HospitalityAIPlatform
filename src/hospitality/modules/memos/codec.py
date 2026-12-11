@@ -3,7 +3,8 @@
 Все `*_ciphertext` — через канон `platform/field_encryption.py` с AAD
 `{tenant_id}/{таблица}/{id строки}/{колонка}`: шифртекст, переложенный в чужую
 строку, не расшифруется. Здесь — единственное место, где модуль знает формат
-шифруемых значений и состав подтверждаемого (spec 0077 §4).
+шифруемых значений и состав подтверждаемого (spec 0077 §4); строки редакций записки о
+возврате депозита и цепочка их хэшей — `editions.py` (spec 0095 §5) поверх `seal_row`.
 """
 
 from __future__ import annotations
@@ -49,6 +50,8 @@ ACTION_ACKNOWLEDGE: Final = "memo_acknowledge"  # «Ознакомлен(а)» (
 # Шаблон «Возврат депозита» (spec 0095 §4): решение ГМ и «Принять к исполнению».
 ACTION_DECIDE: Final = "memo_decide"
 ACTION_EXECUTE: Final = "memo_execute"
+# «Сохранить редакцию» и «Сдать доработку» (spec 0095 §5): новая редакция под подтверждением.
+ACTION_REVISE: Final = "memo_revise"
 
 
 class _Stored(enum.Enum):
@@ -63,6 +66,15 @@ def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, valu
 
 def _open(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, blob: bytes) -> str:
     return decrypt_field(blob, field_aad(tenant_id, table, row_id, column))
+
+
+def seal_row(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
+    """Шифртекст колонки строки другой таблицы модуля — тем же AAD (`editions.py`)."""
+    return _seal(tenant_id, table, row_id, column, value)
+
+
+def open_row(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, blob: bytes) -> str:
+    return _open(tenant_id, table, row_id, column, blob)
 
 
 def seal_memo(memo: Memo, column: str, value: str) -> bytes:
@@ -105,6 +117,7 @@ def content_parts(
     *,
     attachments: Sequence[MemoAttachmentRead] = (),
     deposit: DepositRecord | None | Literal[_Stored.STORED] = _Stored.STORED,
+    body: str | None = None,
 ) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
     (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id, список «На
@@ -116,7 +129,8 @@ def content_parts(
     без ознакомления и вложений частей `ack:` и `attachment:` нет — её прежние
     доказательства сходятся как были. Поля и расчёт «Возврата депозита» (spec 0095 §5) — части
     `deposit:` в самом конце; у других записок их нет. `deposit` по умолчанию — из записи;
-    отправка передаёт расчёт, который она сама запишет.
+    отправка передаёт расчёт, который она сама запишет. `body` и `deposit` редакции 2… (spec
+    0095 §5) передаёт `editions.py`; её части `revision:` и `previous:` идут после этих.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
@@ -126,7 +140,7 @@ def content_parts(
         memo.kind.value,
         memo.template_key or "",
         memo_title(memo),
-        memo_body(memo),
+        memo_body(memo) if body is None else body,
         str(memo.addressee_id or ""),
         str(memo.based_on_id or ""),
         *(f"{stop.stage}:{stop.user_id}" for stop in sorted(route)),

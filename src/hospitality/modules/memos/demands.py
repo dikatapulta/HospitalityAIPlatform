@@ -31,6 +31,7 @@ from hospitality.modules.memos.access import (
 from hospitality.modules.memos.codec import demand_subject, receipt, seal_receipt
 from hospitality.modules.memos.deadline import explanation_due
 from hospitality.modules.memos.models import Memo, MemoDemand
+from hospitality.modules.memos.samples import current_sample
 from hospitality.modules.memos.schemas import (
     DemandCard,
     DemandExplanation,
@@ -41,7 +42,7 @@ from hospitality.modules.memos.schemas import (
     PasswordAnswer,
 )
 from hospitality.modules.memos.service import hotel_config
-from hospitality.modules.memos.signing import confirm_answer, current_sample
+from hospitality.modules.memos.signing import confirm_answer
 from hospitality.platform.files import (
     ERR_FILE_NOT_FOUND,
     FilePurpose,
