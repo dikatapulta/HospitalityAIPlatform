@@ -6,7 +6,9 @@
    отель сверху (ссылка на выбор — только при нескольких членствах), профиль
    снизу — в его меню тема «Системная / Тёмная / Светлая» и «Выйти». Телефон
    (≤ 960 px): шапка с отелем, нижняя панель на 4 раздела + «Ещё» (остальные
-   разделы, тема, выход) и круглая «+» — новая заявка. Тема и меню — shell.js,
+   разделы, тема, выход) и круглая «+» — новая заявка. Вложенная страница (#1428) —
+   стрелка «← <раздел>» первой строкой страницы: shell.back, ссылка на раздел меню;
+   у приложения кабинета на компьютере и iPhone своей «назад» нет. Тема и меню — shell.js,
    он подключён в <head> без defer: тема ставится до первой отрисовки.
    Без shell — простая шапка: block brand, display_name включает блок «кто
    вошёл + Выйти»; show_logout — кнопка «Выйти» без имени (403-страница:
@@ -165,6 +167,9 @@
 {% endblock %}
 {% endif %}
 <main class="page{% block page_class %}{% endblock %}">
+{% if shell and shell.back %}
+<a class="page-back" href="{{ shell.back.href }}">{{ icon("arrow-left", 18) }}<span>{{ shell.back.label }}</span></a>
+{% endif %}
 {% if signal %}
 <div id="signal" class="signal" data-url="{{ signal.url }}" data-queue-url="{{ signal.queue_url }}" data-turnovers-url="{{ signal.turnovers_url }}" data-keepalive-url="{{ signal.keepalive_url }}"{% if not signal_calls %} data-silent{% endif %}>
   <p class="card signal-banner signal-banner-alert" data-signal-banner="logged-out" role="alert" hidden>
