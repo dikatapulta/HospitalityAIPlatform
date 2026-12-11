@@ -5,7 +5,9 @@
 нынешние службы из «Сотрудников»; стёртой учётки там нет (spec 0044 §5) — карточка
 остаётся, вместо имени пометка. Каждый просмотр и выгрузка — событие лога
 `superadmin.ideas_viewed` / `superadmin.ideas_exported` с `user_id` суперадмина, без
-текстов (§8). Выгрузка — один файл для окна LLM по подписке; в репозиторий не кладётся.
+текстов (§8). Выгрузка — один файл, в репозиторий не кладётся: без имён — для окна LLM по
+подписке (работнику обещано, что имя в ИИ не уходит, #1417), с именами — для карточек
+руководству по рунбуку.
 """
 
 from __future__ import annotations
@@ -31,7 +33,9 @@ FILTER_ALL: Final = "Все"
 REVIEWED_TEXT: Final = "Разобрано"
 CONVERSATION_TEXT: Final = "Разговор"
 CONVERSATION_GONE: Final = "Разговор удалён по сроку хранения"
-EXPORT_TEXT: Final = "Скачать всё (Markdown)"
+EXPORT_TEXT: Final = "Скачать для ИИ — без имён"
+EXPORT_NAMES_TEXT: Final = "Скачать с именами"
+ANONYMOUS_AUTHOR: Final = "Сотрудник {number}"
 EMPTY_TEXT: Final = "Идей пока нет."
 UNKNOWN_AUTHOR: Final = "Учётки больше нет в «Сотрудниках»"
 MARK_TITLES: Final = {
@@ -110,16 +114,34 @@ async def all_context(
             "conversation": CONVERSATION_TEXT,
             "conversation_gone": CONVERSATION_GONE,
             "export": EXPORT_TEXT,
+            "export_names": EXPORT_NAMES_TEXT,
             "empty": EMPTY_TEXT,
         },
         "cards": [_card(entry, authors, zone) for entry in entries],
     }
 
 
-async def export_markdown(staff: StaffContext, zone: tzinfo) -> str:
-    """Все отправленные карточки отеля с разговорами — один Markdown-файл (§8)."""
+def _anonymous(
+    entries: list[mentor_api.SentIdeaRead], authors: dict[uuid.UUID, tuple[str, str]]
+) -> dict[uuid.UUID, tuple[str, str]]:
+    """Имя автора → «Сотрудник N» по порядку в файле, службы остаются (§8, #1417)."""
+    numbers: dict[uuid.UUID, int] = {}
+    for entry in entries:
+        numbers.setdefault(entry.idea.user_id, len(numbers) + 1)
+    return {
+        user_id: (ANONYMOUS_AUTHOR.format(number=number), authors.get(user_id, ("", ""))[1])
+        for user_id, number in numbers.items()
+    }
+
+
+async def export_markdown(staff: StaffContext, zone: tzinfo, *, names: bool) -> str:
+    """Все отправленные карточки отеля с разговорами — один Markdown-файл (§8).
+
+    `names=False` — для окна LLM: вместо имени «Сотрудник N», службы остаются."""
     entries = await mentor_api.list_sent_ideas()
     authors = await _authors(staff)
+    if not names:
+        authors = _anonymous(entries, authors)
     lines = [
         f"# Идеи и интервью сотрудников — {staff.tenant_name}",
         "",
@@ -139,5 +161,7 @@ async def export_markdown(staff: StaffContext, zone: tzinfo) -> str:
             lines.append(CONVERSATION_GONE)
         for message in entry.messages:
             lines += [f"**{_ROLE_TITLES[message.role]}:** {message.text}", ""]
-    logger.info("superadmin.ideas_exported", user_id=str(staff.user_id), cards=len(entries))
+    logger.info(
+        "superadmin.ideas_exported", user_id=str(staff.user_id), cards=len(entries), names=names
+    )
     return "\n".join(lines).rstrip() + "\n"

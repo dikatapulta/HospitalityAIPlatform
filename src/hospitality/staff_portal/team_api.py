@@ -42,7 +42,7 @@ from hospitality.platform.models import (
 )
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
-from hospitality.staff_portal import memos, memos_push, team
+from hospitality.staff_portal import ai_consent, memos, memos_push, queue, team
 from hospitality.staff_portal.browser import STAFF_DEVICE_COOKIE, require_json_same_origin
 
 router = APIRouter(prefix="/{tenant_slug}/api", tags=["staff-portal"])
@@ -278,10 +278,16 @@ async def set_team_member_ai_consent(
     request: Request, user_id: uuid.UUID, body: AiConsentBody
 ) -> dict[str, bool]:
     """Действует со следующего запроса сотрудника; себе — можно, суперадмину — 409
-    ERR-AUTH-013, не из этого отеля — 404 ERR-AUTH-008. Данные раздела не удаляет."""
+    ERR-AUTH-013, не из этого отеля — 404 ERR-AUTH-008. Данные раздела не удаляет;
+    отметки получателей, чьих галочек у отеля нет, — тоже (раздел выключен, бумага есть)."""
     context = await _authorized_manager(request)
+    shown = ai_consent.team_recipients(await queue.tenant_config(context))
     await staff_team.set_member_ai_consents(
-        user_id, context.tenant_id, body.recipients, actor_user_id=context.user_id
+        user_id,
+        context.tenant_id,
+        body.recipients,
+        actor_user_id=context.user_id,
+        kept=set(AiRecipient) - set(shown),
     )
     return {"ok": True}
 
