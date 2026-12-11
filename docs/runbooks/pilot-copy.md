@@ -202,7 +202,7 @@ git fetch --tags origin && git rev-parse 'pilot-rc1^{commit}'
 
 ssh deploy@<IP>
 cd /home/deploy/hospitality-pilot
-grep '^APP_IMAGE=' .env   # что стоит сейчас; не та, что в строке «У отеля стоит», — правда за .env
+grep '^APP_IMAGE=' .env   # что стоит сейчас — записать: это прежний sha для «Отката» ниже; правда за .env, не за строкой «У отеля стоит»
 SHA=<коммит метки>
 # 1. Скрипты и compose-файл — из коммита метки (в /opt/hospitality CI кладёт их с головы main):
 src="https://raw.githubusercontent.com/dikatapulta/HospitalityAIPlatform/$SHA"
@@ -283,10 +283,15 @@ SENTRY_ENVIRONMENT` → `SENTRY_ENVIRONMENT=pilot`. Показало `staging` �
 и процессора».
 
 **Откат** — [deploy.md](deploy.md), часть C, в каталоге копии:
-`./deploy.sh ghcr.io/dikatapulta/hospitality-app:<прежний-sha>`; прежний sha —
-`git rev-parse '<прежняя метка>^{commit}'`, метка — в строке «У отеля стоит» до последней правки
-(`git log -p` этого файла). Откат через миграцию (у `pilot-rc1` — `0031` → head) — сначала
-база, потом образ: порядок — «Запуск 01.12», абзац «Откат». Восстановление
+`./deploy.sh ghcr.io/dikatapulta/hospitality-app:<прежний-sha>`. Прежний sha — тот, что
+показал `grep '^APP_IMAGE=' .env` перед обновлением (первая команда на сервере в «Обновить
+копию»). Не записан — метка перед нынешней в `git tag -l 'pilot-rc*' --sort=creatordate`, sha —
+`git rev-parse '<метка>^{commit}'`. История строки «У отеля стоит» источником не годится: в неё
+попадает не каждое обновление (03.12 на `pilot-rc1` не попало, и прежней по ней выходила
+сборка до `pilot-rc1` на базе, уже ушедшей вперёд). Миграция метки —
+`git ls-tree --name-only '<метка>^{commit}' alembic/versions/ | tail -1`: у прежней та же,
+что у нынешней, — откат только образом; ниже — сначала база, потом образ: порядок —
+«Запуск 01.12», абзац «Откат». Восстановление
 базы из снимка — [restore.md](restore.md), случай В, из каталога копии: там
 `<каталог>` — `/home/deploy/hospitality-pilot`, том БД — `hospitality-pilot_db_data`
 (staging на том же сервере — `hospitality_db_data`, его не трогать). Приёмка —
