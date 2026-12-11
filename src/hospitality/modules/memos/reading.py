@@ -53,6 +53,7 @@ from hospitality.modules.memos.models import (
 )
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee
 from hospitality.modules.memos.revision_schemas import (
+    MemoRevisionRead,
     RevisionNoteRead,
     RevisionStepRead,
     RevisionTaskRead,
@@ -157,6 +158,12 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     fields["revision_notes"] = notes
     if not party:  # видит записку только как ознакомляемый
         fields.update(_HIDDEN_FROM_ACKNOWLEDGER)
+        # «Что исправить» — переписка доработки, как вопросы (spec 0095 §5); кто правил и по
+        # чьему поручению — часть записки, их видно.
+        fields["revisions"] = [
+            revision.model_copy(update={"note": None})
+            for revision in cast("list[MemoRevisionRead]", fields["revisions"])
+        ]
         fields["acknowledgements"] = [
             row
             for row in cast("list[AcknowledgementRead]", fields["acknowledgements"])

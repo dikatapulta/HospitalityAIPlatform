@@ -19,9 +19,13 @@
    «Возврат депозита» (spec 0095 §4, §6; контекст deposit — memos_deposit.card_block): поля
    и расчёт, строка решения ГМ; ГМ на шаге «Решение» — [data-memo-decide-form] (data-other,
    data-msg-pick; радио name=decision, кнопки name=act: decide|question|return|reject —
-   static/memo_deposit.js), исполнителю — «Принять к исполнению» вместо «Подписать». #}
+   static/memo_deposit.js), исполнителю — «Принять к исполнению» вместо «Подписать».
+   Редакции (spec 0095 §6; контекст history — memos_revision_history.card_block): текст последней
+   с изменениями (_memo_diff.html), поля с прежним значением, строка о ней и «Прежние редакции»;
+   доработка (§5; контекст revision — memos_revisions.card_block) — _memo_revision.html. #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
+{% from "_memo_diff.html" import diff_paragraphs %}
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
 <link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
@@ -39,12 +43,36 @@
     {% if demand_link %}<p class="hint"><a href="{{ demand_link.href }}">{{ demand_link.text }}</a></p>{% endif %}
     {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
     {% if no_demand_note %}<p class="hint hint-alert">{{ no_demand_note }}</p>{% endif %}
+    {% if history %}
+    <div class="memo-body memo-diff">{{ diff_paragraphs(history.paragraphs) }}</div>
+    {% else %}
     <div class="memo-body">{{ body }}</div>
+    {% endif %}
     {% if deposit %}
     <dl class="memo-deposit">
+      {% if history %}
+      {% for field in history.fields %}<dt>{{ field.label }}</dt><dd>{% if field.was %}<ins>{{ field.value }}</ins> <del>{{ field.was }}</del>{% else %}{{ field.value }}{% endif %}</dd>{% endfor %}
+      {% else %}
       {% for label, value in deposit.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      {% endif %}
     </dl>
     {% if deposit.decision_line %}<p><b>{{ deposit.decision_line }}</b></p>{% endif %}
+    {% endif %}
+    {% if history %}
+    <p class="hint">{{ history.line }}{% if history.method %} · {{ history.method }}{% endif %}</p>
+    {% if history.note %}<p class="hint">{{ history.note }}</p>{% endif %}
+    <p class="hint">{{ history.diff_hint }}</p>
+    <details class="memo-previous">
+      <summary>{{ history.previous_title }}</summary>
+      {% for item in history.previous %}
+      <div class="memo-previous-item">
+        <p class="hint">{{ item.line }}{% if item.method %} · {{ item.method }}{% endif %}</p>
+        {% if item.note %}<p class="hint">{{ item.note }}</p>{% endif %}
+        <div class="memo-body memo-diff">{% for paragraph in item.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}</div>
+        {% if item.fields %}<dl class="memo-deposit">{% for label, value in item.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
+      </div>
+      {% endfor %}
+    </details>
     {% endif %}
     {% if print_href %}<a class="btn btn-ghost" href="{{ print_href }}">{{ print_button }}</a>{% endif %}
   </section>
@@ -98,6 +126,8 @@
     </form>
   </section>
   {% endif %}
+
+  {% if revision %}{% include "_memo_revision.html" %}{% endif %}
 
   {% if acks and acks.reader %}
   <section class="card memo-block">
@@ -220,5 +250,7 @@
 </article>
 {% include "_memo_confirm.html" %}
 {% if deposit and deposit.decide %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
+{% if revision and revision.assign %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
+{% if revision %}<script src="/staff/static/memo_revision.js?v={{ memo_revision_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% endblock %}

@@ -18,18 +18,21 @@ from pydantic import ValidationError
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.codec import seal_memo
 from hospitality.modules.memos.models import Memo
-from hospitality.modules.memos.tests.conftest import IP, Hotel, act, sent_memo
+from hospitality.modules.memos.tests.conftest import IP, Hotel, act, configure, sent_memo
 from hospitality.modules.memos.tests.test_acknowledgements import _device
 from hospitality.modules.memos.tests.test_deposit_refund import (
+    TIERS,
     Decision,
     Status,
     _card,
     _code,
+    _draft,
     _fields,
     _reason,
     _sent,
     _setup,
 )
+from hospitality.platform.memo_deposit_config import DepositRefundTemplate
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_confirm import ProofStatus
 from hospitality.platform.staff_team import deactivate_member
@@ -283,3 +286,45 @@ async def test_plain_memo_has_no_revisions(hotel: Hotel) -> None:
     card = await _card(hotel, hotel.author, memo_id)
     assert (card.revision, card.revisions, card.revision_notes) == (1, [], [])
     assert {row.revision for row in card.signatures} == {1} and card.content_intact
+
+
+async def test_task_texts_masked_and_hidden_from_acknowledger(hotel: Hotel) -> None:
+    """Номер карты в «Что исправить» и примечаниях маскируется до шифрования, как в тексте
+    записки (NG-3, later pr1411-revision-notes-card-mask); ознакомляемый видит, кто правил
+    и по чьему поручению, а «Что исправить» — нет: это переписка доработки, как вопросы
+    (later pr1411-ack-sees-revision-note)."""
+    a, b, boss = hotel.signer_a, hotel.signer_b, hotel.boss
+    template = DepositRefundTemplate(
+        tiers=TIERS, check_ids=(a.user_id,), decider_id=boss.user_id, execute_ids=(a.user_id,)
+    )
+    await configure(
+        hotel.tenant_id,
+        memo_deposit_refund_enabled=True,
+        memo_deposit_refund=template,
+        memo_acknowledgements_enabled=True,
+    )
+    draft = _draft().model_copy(update={"ack_user_ids": (hotel.senior.user_id,)})
+    with tenant_context(hotel.tenant_id):
+        memo_id = await memos_api.create_draft(hotel.author, draft)
+    await act(hotel, hotel.author, memo_id, memos_api.SendIntent(), device=hotel.author_device)
+    card_number = "4111 1111 1111 1111"
+    task = memos_api.RevisionAssignment(
+        steps=(memos_api.RevisionStepInput(user_id=b.user_id, note=f"Карта {card_number}"),)
+    )
+    with tenant_context(hotel.tenant_id):
+        await memos_api.assign_revision(a, memo_id, task)
+        note = memos_api.RevisionNoteInput(text=f"Заказчик продиктовал {card_number}")
+        await memos_api.add_revision_note(b, memo_id, note)
+    card = await _card(hotel, a, memo_id)
+    assert card.revision_task is not None
+    texts = [card.revision_task.steps[0].note, card.revision_notes[0].text]
+    assert all(card_number not in text and "1111]" in text for text in texts)
+
+    await revise(hotel, b, memo_id, base=1)
+    await act(hotel, a, memo_id, memos_api.SignIntent())
+    await act(hotel, boss, memo_id, memos_api.DecideIntent(decision=Decision.NO_RETENTION))
+    assert await act(hotel, a, memo_id, memos_api.SignIntent()) is Status.APPROVED
+    seen = (await _card(hotel, hotel.senior, memo_id)).revisions[1]
+    assert (seen.editor_id, seen.assigned_by_id, seen.note) == (b.user_id, a.user_id, None)
+    own = (await _card(hotel, a, memo_id)).revisions[1]
+    assert own.note is not None and "1111]" in own.note

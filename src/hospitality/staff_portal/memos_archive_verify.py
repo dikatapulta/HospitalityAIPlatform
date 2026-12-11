@@ -246,7 +246,8 @@ def _check_key(device: dict[str, Any], signature: bytes, signed: bytes) -> None:
 
 class _SheetParser(HTMLParser):
     """Подписанные места листа `записки/*.html`: тема, абзацы, комментарии получателей,
-    имена и суммы «Приложений»."""
+    имена и суммы «Приложений». Зачёркнутое (`<del>`) — удалённое в последней редакции
+    (spec 0095 §6): его на листе показывают, но в подписанный текст оно не входит."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -278,7 +279,7 @@ class _SheetParser(HTMLParser):
             self._target = None
 
     def handle_data(self, data: str) -> None:
-        if self._target is not None:
+        if self._target is not None and all(tag != "del" for tag, _ in self._open):
             self.found[self._target[0]][-1] += data
 
     def _place(self, tag: str, classes: set[str]) -> str | None:

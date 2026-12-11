@@ -4,6 +4,8 @@
 только выбранного варианта и строки подписей рукой. `проверка.py` сверяет ячейки полей и решения
 со своими доказательствами, комментарий ГМ на листе не принимает за «на переделку» и называет
 итог «Принята к исполнению» (later pr1410-archive-decision-remark, pr1403-decision-sums-other).
+С редакциями (PR 4б) лист несёт текст последней с зачёркнутым удалённым и «ПРЕЖНИЕ РЕДАКЦИИ» —
+проверка сверяет только текст последней редакции.
 
 F811 отключён на файл: фикстуры модуля реимпортированы, и параметр теста обязан называться
 как они — так pytest связывает их.
@@ -32,11 +34,13 @@ from hospitality.modules.memos.tests.test_archive import (  # noqa: F401  (фи�
     keeper,
 )
 from hospitality.modules.memos.tests.test_deposit_refund import _sent, _setup
+from hospitality.modules.memos.tests.test_deposit_revisions import revise
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import memos_archive_verify as verify
 from hospitality.staff_portal import memos_deposit_texts as dtexts
 from hospitality.staff_portal import memos_print
+from hospitality.staff_portal import memos_revision_texts as rtexts
 from hospitality.staff_portal.memos_archive_evidence import evidence_json
 from hospitality.staff_portal.memos_people import directory
 from hospitality.staff_portal.rendering import render_page
@@ -47,13 +51,15 @@ COMMENT = "Удержать 10 000 ₸ за меню, вернуть 140 000 ₸
 
 
 async def _archived(
-    hotel: Hotel, keeper: StaffContext, decide: memos_api.DecideIntent
+    hotel: Hotel, keeper: StaffContext, decide: memos_api.DecideIntent, *, edited: str = ""
 ) -> tuple[memos_api.ArchivedMemo, str, dict[str, Any]]:
     """Проверка → решение ГМ → исполнение (главбух на шагах 1 и 3); лист архива и файл
-    доказательств закрытой в марте записки."""
+    доказательств закрытой в марте записки. `edited` — главбух сначала правит текст сам."""
     a, boss = hotel.signer_a, hotel.boss
     await _setup(hotel)
     memo_id = await _sent(hotel)
+    if edited:
+        await revise(hotel, a, memo_id, base=1, body=edited)
     await act(hotel, a, memo_id, memos_api.SignIntent())
     await act(hotel, boss, memo_id, decide)
     await act(hotel, a, memo_id, memos_api.SignIntent())
@@ -109,4 +115,24 @@ async def test_other_decision_sums_live_in_the_comment(hotel: Hotel, keeper: Sta
     forged = html.replace("вернуть 140 000 ₸", "вернуть 150 000 ₸")
     assert verify.sheet_problems(evidence, forged) == [
         "решение ГМ на листе не то, что в доказательствах"
+    ]
+
+
+async def test_revised_sheet_matches_the_latest_revision(
+    hotel: Hotel, keeper: StaffContext
+) -> None:
+    """Редакция 2 главбухом: на листе — её текст с выделенным, «ред. k» у подписей, прежняя
+    редакция целиком и строка о ней; проверка сходится. Зачёркнутое, выданное за текст, —
+    названо."""
+    decide = memos_api.DecideIntent(decision=memos_api.DepositDecision.NO_RETENTION)
+    edited = "Заказчик: ТОО «Банкет», договор № 7.\nКуда вернуть: на счёт заказчика."
+    _, html, evidence = await _archived(hotel, keeper, decide, edited=edited)
+    assert "<del>" in html and "<ins>" in html
+    assert rtexts.PREVIOUS_PAPER in html and rtexts.PAPER_TAIL in html
+    assert "ред. 1" in html and "ред. 2" in html
+    assert verify.sheet_problems(evidence, html) == []
+    forged = html.replace("<del>", "<span>").replace("</del>", "</span>")
+    assert forged != html
+    assert verify.sheet_problems(evidence, forged) == [
+        "текст на листе не тот, что в доказательствах"
     ]

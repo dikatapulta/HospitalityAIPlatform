@@ -6,8 +6,12 @@
    spec 0077 §13.6) их нет. Записка о возврате депозита (spec 0095 §6; контекст deposit —
    memos_deposit.paper_block): ячейки memo-paper-deposit (поля и расчёт) и memo-paper-decision
    («РЕШЕНИЕ») проверка тоже сверяет с доказательствами; кто решил и строки подписей рукой —
-   нет. #}
+   нет. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
+   в memo-paper-text — последняя редакция с <ins>/<del> (_memo_diff.html; удалённое проверка
+   не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей, «ПРЕЖНИЕ РЕДАКЦИИ»
+   (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу. #}
 {% from "_memo_signature_svg.html" import signature_ink %}
+{% from "_memo_diff.html" import diff_paragraphs %}
 {% macro mark(line) %}
 <span class="memo-paper-ink">{% if line.ink %}{{ signature_ink(line.ink, "Подпись: " ~ line.name) }}{% endif %}</span>
 <span class="memo-paper-when">{{ line.when }}{% if line.method %}<small>{{ line.method }}</small>{% endif %}</span>
@@ -23,8 +27,10 @@
   </dl>
   {% if based_on %}<p class="memo-paper-note">{{ based_on }}</p>{% endif %}
   <div class="memo-paper-text">
-    {% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+    {% if revision %}{{ diff_paragraphs(revision.paragraphs, "div", "memo-paper-gone") }}
+    {% else %}{% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}{% endif %}
   </div>
+  {% if revision %}<p class="memo-paper-note">{{ revision.line }}. {{ revision.diff_hint }}</p>{% endif %}
   {% if deposit %}
   <dl class="memo-paper-deposit">
     {% for label, value in deposit.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
@@ -53,7 +59,7 @@
   {% endif %}
   {% if content_changed %}<p class="memo-paper-alert">{{ content_changed }}</p>{% endif %}
   <div class="memo-paper-row">
-    <span><b>{{ author.label }}:</b> {{ author.name }}</span>
+    <span><b>{{ author.label }}:</b> {{ author.name }}{% if author.revision %}<small>{{ author.revision }}</small>{% endif %}</span>
     {{ mark(author) }}
   </div>
   {% if stages %}
@@ -64,7 +70,7 @@
     {% for line in stage.rows %}
     <div class="memo-paper-row">
       <span>{{ line.name }}{% if line.position %}<small>{{ line.position }}</small>{% endif %}</span>
-      <span>{{ line.response }}{% if line.remark %}<small class="memo-paper-remark">{{ line.remark }}</small>{% endif %}</span>
+      <span>{{ line.response }}{% if line.revision %}<small>{{ line.revision }}</small>{% endif %}{% if line.remark %}<small class="memo-paper-remark">{{ line.remark }}</small>{% endif %}</span>
       {{ mark(line) }}
     </div>
     {% endfor %}
@@ -83,5 +89,17 @@
   </section>
   {% endif %}
   {% if status %}<p class="memo-paper-status">{{ status }}</p>{% endif %}
+  {% if revision %}
+  <section class="memo-paper-revisions">
+    <h2>{{ revision.previous_title }}</h2>
+    {% for item in revision.previous %}
+    <h3>{{ item.line }}</h3>
+    {% if item.method %}<p class="memo-paper-note">{{ item.method }}</p>{% endif %}
+    {% for paragraph in item.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+    {% if item.fields %}<dl class="memo-paper-old-fields">{% for label, value in item.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
+    {% endfor %}
+  </section>
+  <p class="memo-paper-note">{{ revision.tail }}</p>
+  {% endif %}
   <footer class="memo-paper-footer">{{ footer }}</footer>
 </article>
