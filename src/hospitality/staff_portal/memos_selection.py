@@ -16,6 +16,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.db import utc_now
+from hospitality.staff_portal import memos_deposit
 from hospitality.staff_portal import memos_texts as texts
 
 TITLE: Final = "Выгрузка за период"
@@ -65,9 +66,10 @@ def file_name(selection: memos_api.ArchiveSelection) -> str:
 
 
 def _template_names(config: TenantConfig) -> dict[str, str]:
-    names = {memos_api.FREE_FORM_TEMPLATE: texts.FREE_FORM}
-    names.update({template.key: template.title for template in config.memo_templates})
-    return names
+    """Вид записки в отборе выгрузки: «Свободная форма», шаблоны отеля и «Возврат депозита»
+    (spec 0095), если отель его настраивал."""
+    names = memos_deposit.template_names(config, always=False)
+    return {memos_api.FREE_FORM_TEMPLATE: texts.FREE_FORM, **names}
 
 
 async def service_names() -> dict[str, str]:

@@ -122,6 +122,14 @@ def row_position(people: dict[uuid.UUID, Person], row: SheetRow) -> str:
     return row.signer_job_title or _level_and_services(people.get(row.user_id))
 
 
+def row_titled_name(people: dict[uuid.UUID, Person], row: SheetRow) -> str:
+    """Должность и имя строки листа на бумаге: снимок на день подписи, без него — нынешние."""
+    if row.signer_name is None:
+        return titled_name(people, row.user_id)
+    fallback = _level_and_services(people.get(row.user_id))
+    return _titled(row.signer_name, row.signer_job_title, fallback)
+
+
 def signed_row(
     signatures: Sequence[memos_api.SignatureRead], user_id: uuid.UUID
 ) -> memos_api.SignatureRead | None:

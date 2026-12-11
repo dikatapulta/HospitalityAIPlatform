@@ -5,7 +5,9 @@
  *   Черновик: «Сохранить черновик» → POST drafts (новый) или {id}/draft; «Отправить…» —
  *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278);
  *     «На ознакомление» (§13, #1371) — службы и люди, без подписантов — «Отправить на
- *     ознакомление». Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
+ *     ознакомление». «Возврат депозита» (spec 0095) — поля вместо получателей из
+ *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше).
+ *     Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
  *     «Напомнить» автора — POST {id}/ack/remind без него.
  *   Карточка: «Подписать» / «На переделку» / «Отказ» — через окно подтверждения;
  *     «Вопрос», «Ответить», «Отозвать», «на основе» — POST без него.
@@ -73,6 +75,9 @@
     var maxRecipients = Number(dmsg.maxRecipients);
     var summary = draft.querySelector("[data-recipients-summary]");
     var lastTemplateBody = template.selectedOptions[0] ? template.selectedOptions[0].dataset.body : "";
+    /* «Возврат депозита» (static/memo_deposit.js): поля вместо получателей. */
+    var deposit = window.NecturnMemoDeposit || null;
+    var byTemplate = function () { return Boolean(deposit && deposit.active()); };
 
     var syncRecipients = function () {
       var picked = recipients.filter(function (box) { return box.checked; }).length;
@@ -142,6 +147,11 @@
     var save = async function () {
       var data = collect();
       if (!data.title || !data.body) { show(dstatus, dmsg.msgFillTitleBody); return null; }
+      if (byTemplate()) {
+        data.recipient_ids = [];
+        data.deposit = deposit.fields();
+        if (!data.deposit) { show(dstatus, deposit.fillText); return null; }
+      }
       var id = draft.dataset.draftId;
       try {
         var saved = await post(dmsg.api, id ? "/" + id + "/draft" : "/drafts", data);
@@ -168,7 +178,7 @@
       saveButton.disabled = false;
     });
     sendButton.addEventListener("click", async function () {
-      if (!recipients.some(checked) && !ackTotal()) {
+      if (!byTemplate() && !recipients.some(checked) && !ackTotal()) {
         show(dstatus, dmsg.msgPickRecipients);
         return;
       }

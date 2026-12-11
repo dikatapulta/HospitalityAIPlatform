@@ -28,6 +28,7 @@ from hospitality.staff_portal import (
     memos_archive,
     memos_attachments,
     memos_demands,
+    memos_deposit,
     memos_explanations,
     memos_search,
     memos_waiting,
@@ -103,7 +104,7 @@ async def list_context(
                 "href": card_href(staff, memo.id),
                 "number": memo.number or texts.STATUS[Status.DRAFT],
                 "title": memo.title,
-                "status": texts.status_text(memo.kind, memo.status, memo.current_stage),
+                "status": memos_deposit.status_text(memo),
                 "status_key": memo.status.value,
                 "author": name(memo.author_id),
                 "addressee": to_whom(memo, people),
@@ -137,7 +138,7 @@ def response_text(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str
     if row.role is Role.AUTHOR:
         return texts.EXPLANATION_SENT if card.kind is Kind.EXPLANATION else texts.SENT
     if row.response is Response.SIGNED:
-        return texts.SIGNED
+        return memos_deposit.signed_text(card, row)
     if row.response is Response.RETURNED:
         return texts.RETURNED
     if row.response is Response.REJECTED:
@@ -188,7 +189,7 @@ def sheet_groups(
     """Ход записки (`_memo_sheet.html`): автор, затем «Этап N» — текстами §9."""
     return [
         {
-            "title": texts.STAGE.format(stage=stage) if stage is not None else None,
+            "title": memos_deposit.stage_title(card, stage) if stage is not None else None,
             "rows": [
                 {
                     "name": row_name(people, row),
@@ -234,22 +235,25 @@ def question_rows(
 
 def _actions(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, bool]:
     """Кнопки вошедшего по его роли в записи, статусу и этапу (§3); у объяснительной
-    решения нет, а поданную автор дополняет (§6)."""
+    решения нет, а поданную автор дополняет (§6). Своя строка — нынешнего этапа: у главбуха
+    на шагах 1 и 3 записки о возврате их две (later pr1410-two-steps-sign-button)."""
     me = staff.user_id
     is_author = card.author_id == me
     explanation = card.kind is Kind.EXPLANATION
     mine = next(
-        (row for row in card.signatures if row.user_id == me and row.role is Role.SIGNER), None
+        (
+            row
+            for row in card.signatures
+            if row.user_id == me and row.role is Role.SIGNER and row.stage == card.current_stage
+        ),
+        None,
     )
     return {
         "edit": is_author and card.status is Status.DRAFT,
         "send": is_author and card.status is Status.DRAFT,
         "withdraw": is_author and card.status in (Status.DRAFT, *_OPEN),
         "based_on": is_author and card.status is Status.RETURNED,
-        "sign": card.status is Status.SIGNING
-        and mine is not None
-        and mine.response is None
-        and mine.stage == card.current_stage,
+        "sign": card.status is Status.SIGNING and mine is not None and mine.response is None,
         "answer": is_author and card.status is Status.QUESTION,
         "supplement": explanation and is_author and card.status is Status.SUBMITTED,
     }
@@ -279,6 +283,8 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
     explanation = card.kind is Kind.EXPLANATION
     author = participant_name(people, card.signatures, card.author_id)
     reminder = memos_waiting.reminder(staff, card, people, zone, utc_now())
+    actions = _actions(staff, card)
+    deposit = memos_deposit.card_block(staff, card, people, zone, can_sign=actions["sign"])
     return {
         **confirm_context(staff),
         **await memos_explanations.card_extras(staff, card, zone),
@@ -287,9 +293,10 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "number": card.number,
         "title": card.title,
         "body": card.body,
-        "status": texts.status_text(card.kind, card.status, card.current_stage),
+        "status": memos_deposit.status_text(card),
         "status_key": card.status.value,
         "author": author,
+        "deposit": deposit,
         "addressee": to_whom(card, people),
         "sent": format_local(card.sent_at, zone) if card.sent_at else None,
         "based_on": (
@@ -325,9 +332,11 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             memos_archive.card_line(export, people, zone) for export in card.archive_exports
         ],
         "acks": memos_acks.card_block(staff, card, people, zone, utc_now()),
-        "actions": _actions(staff, card),
+        "actions": actions,
         "send_label": texts.SEND_EXPLANATION if explanation else texts.SEND_TO_SIGNERS,
-        "sign_request": texts.SIGN_REQUEST.format(author=author),
+        "sign_request": ((deposit or {}).get("request") or texts.SIGN_REQUEST).format(
+            author=author
+        ),
         "action_texts": {
             "sign": texts.ACTION_SIGN,
             "question": texts.ACTION_QUESTION,
@@ -376,6 +385,7 @@ async def draft_context(
         }
         chosen = set(card.recipient_ids)
     groups = recipient_groups(staff, people, chosen)
+    deposit = memos_deposit.draft_block(staff, config, people, card)
     return {
         **confirm_context(staff),
         "draft": draft,
@@ -386,10 +396,14 @@ async def draft_context(
         "no_stages": texts.NO_STAGES,
         "send_to_signers": texts.SEND_TO_SIGNERS,
         "acks": await memos_acks.draft_block(staff, config, people, card),
+        "deposit": deposit,
         "attachments": memos_attachments.draft_block(staff, config, card),
         "templates": [
-            {"key": template.key, "title": template.title, "body": template.body}
-            for template in config.memo_templates
+            *([deposit["option"]] if deposit else []),
+            *(
+                {"key": item.key, "title": item.title, "body": item.body}
+                for item in config.memo_templates
+            ),
         ],
         "free_form": texts.FREE_FORM,
         "template_confirm": texts.TEMPLATE_CONFIRM,

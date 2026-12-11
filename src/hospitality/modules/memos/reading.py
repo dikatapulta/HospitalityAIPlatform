@@ -315,4 +315,5 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
             ),
             revision_assigned_by_id=memo.revision_assigned_by_id,
             revision_assignee_ids=[row.user_id for row in await open_assignees(session, memo.id)],
+            template_key=memo.template_key,
         )
