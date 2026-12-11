@@ -227,6 +227,9 @@ async def test_edit_skip_gone_and_recall_over_http(
 
     # Поручение одному, «Пропустить» — только поручивший; пропуск последнего — снова подпись.
     assert await _post(accountant, memo_id, "assign", _steps((helper_id, "Проверьте"))) == 200
+    # Последнему в цепочке — свой вопрос: следующего нет, доработка закончится (#1418).
+    card = await accountant.get(card_url)
+    assert rtexts.SKIP_LAST_CONFIRM.format(name="Бота Бухгалтер") in card.text
     assert await _post(helper, memo_id, "skip") == 409
     assert await _post(accountant, memo_id, "skip") == 200
     card = await accountant.get(card_url)
@@ -238,6 +241,7 @@ async def test_edit_skip_gone_and_recall_over_http(
     card = await accountant.get(card_url)
     assert "Сейчас у Бота Бухгалтер" in card.text
     assert rtexts.SKIP in card.text and rtexts.RECALL in card.text
+    assert rtexts.SKIP_CONFIRM.format(name="Бота Бухгалтер") in card.text
     assert rtexts.GONE.format(name="Бота Бухгалтер") not in card.text
     await deactivate_member(helper_id, portal_hotel.tenant_id, actor_user_id=gm_id)
     card = await accountant.get(card_url)

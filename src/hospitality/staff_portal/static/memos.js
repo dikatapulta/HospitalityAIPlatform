@@ -11,7 +11,8 @@
  *     «Напомнить» автора — POST {id}/ack/remind без него.
  *   Карточка: «Подписать» / «На переделку» / «Отказ» — через окно подтверждения;
  *     «Вопрос», «Ответить», «Отозвать», «на основе» — POST без него.
- *   Печать (memo_print.html): «Печать / сохранить в PDF» — window.print().
+ *   Печать (memo_print.html): «Печать / сохранить в PDF» — window.print(); в Chromium 131+ —
+ *     класс memo-paged на <html>: «Стр. N из M» в поле страницы (memo_print.css).
  *   Объяснительная (PR 5б): черновик, «Дополнить» и «Подать» — как черновик записки;
  *     требование — «Получил(а)» окном подтверждения, «Отозвать требование» — POST без него,
  *     «Затребовать объяснение» — фото multipart.
@@ -116,8 +117,10 @@
         var picked = ackPeople.filter(checked).length;
         ackSummary.textContent = picked ? ackSummary.dataset.picked.replace("{count}", picked) : ackSummary.dataset.pick;
       }
+      /* «Возврат депозита» идёт на подпись по шагам шаблона при любых ознакомляемых. */
       if (dmsg.labelAck) {
-        sendButton.textContent = !recipients.some(checked) && total ? dmsg.labelAck : dmsg.labelSign;
+        var ackOnly = !byTemplate() && !recipients.some(checked) && total;
+        sendButton.textContent = ackOnly ? dmsg.labelAck : dmsg.labelSign;
       }
     };
     draft.addEventListener("change", syncAcks);
@@ -197,8 +200,9 @@
    * Первое сохранение: «Дополнить» → POST {id}/supplement, по требованию или адресату →
    * POST explanations; дальше — POST {id}/explanation. «Подать» — сохранить, затем send. */
 
+  /* Адресата выбрать некого — кнопок нет, форма только говорит об этом (memos_explanations). */
   var explanation = document.querySelector("[data-explanation-draft]");
-  if (explanation) {
+  if (explanation && explanation.querySelector("[data-draft-send]")) {
     var emsg = explanation.dataset;
     var estatus = explanation.querySelector("[data-draft-status]");
     var field = function (name) { return explanation.querySelector("[name=" + name + "]"); };
@@ -335,6 +339,11 @@
   document.querySelectorAll("[data-memo-print]").forEach(function (button) {
     button.addEventListener("click", function () { window.print(); });
   });
+  /* «Стр. N из M» — поле страницы, его знает только Chromium 131+ (memo_print.css, `memo-paged`):
+   * остальным нижнее поле вернуло бы строку браузера с адресом кабинета (слово основателя 01.12). */
+  var brands = navigator.userAgentData ? navigator.userAgentData.brands : [];
+  var paged = brands.some(function (b) { return b.brand === "Chromium" && Number(b.version) >= 131; });
+  if (paged && document.querySelector(".memo-paper")) document.documentElement.classList.add("memo-paged");
 
   /* ---------- Карточка ---------- */
 

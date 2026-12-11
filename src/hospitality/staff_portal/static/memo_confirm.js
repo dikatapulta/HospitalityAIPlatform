@@ -26,7 +26,11 @@
   var status = dialog.querySelector("[data-confirm-status]");
   var sampleLink = dialog.querySelector("[data-confirm-sample-link]");
   var form = dialog.querySelector("[data-confirm-form]");
+  var cancelButton = dialog.querySelector("[data-confirm-cancel]");
   var current = null; // {memoId, intent, challenge, options, resolve}
+  /* Идёт complete: действие уже совершается на сервере (архив — пишет «скачал(а)» в журнал),
+   * поэтому «Отмена» и Esc ждут ответа — иначе файл и итог потеряются (#1418). */
+  var completing = false;
 
   async function post(path, body) {
     var response = await fetch(api + path, {
@@ -75,6 +79,8 @@
   }
 
   function busy(on) {
+    completing = on;
+    cancelButton.disabled = on;
     deviceButton.disabled = on;
     passwordToggle.disabled = on;
     form.querySelectorAll("button[type=submit]").forEach(function (b) { b.disabled = on; });
@@ -141,10 +147,13 @@
     if (!passwordInput.value) return;
     await complete({ password: passwordInput.value });
   });
-  dialog.querySelector("[data-confirm-cancel]").addEventListener("click", function () {
+  cancelButton.addEventListener("click", function () {
+    if (!completing) finish(null);
+  });
+  dialog.addEventListener("cancel", function (event) {
+    if (completing) { event.preventDefault(); return; }
     finish(null);
   });
-  dialog.addEventListener("cancel", function () { finish(null); });
 
   async function run(memoId, intent) {
     if (current) finish(null);

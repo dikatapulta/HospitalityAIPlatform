@@ -1,6 +1,7 @@
 {# Карточка записки и объяснительной (spec 0077 §3, §5, §6, §9; #936, PR 4б-2, 5б). Контекст —
-   memos_card.card_context (у объяснительной — ещё memos_explanations.card_extras: требование,
-   «после срока», примечание адресату без требования; «Дополнить» — ссылка на форму):
+   memos_card.card_context и memos_explanations.card_extras (слова по виду записи — «отправлена» /
+   «подана», «Отозвать» / «Не подавать»; у объяснительной — требование, «после срока», примечание
+   адресату без требования; «Дополнить» — ссылка на форму):
    текст, окошко «Вопросы к записке» (переписка рядом с запиской, не её часть — слово основателя
    03.12), ход записки по этапам (строки текстами §9, _memo_sheet.html), просмотры, кнопки вошедшего по его роли, статусу и этапу (#1278) и ссылка на печать
    отправленной (PR 4б-3). Контракт селекторов static/memos.js: [data-memo-card] (data-memo-id,
@@ -38,7 +39,7 @@
   <section class="card memo-block">
     <p class="hint"><span class="memo-status memo-status-{{ status_key }}">{{ status }}</span>{% if number %} · {{ number }}{% endif %}</p>
     <h1 class="memo-title">{{ title }}</h1>
-    <p class="hint">Автор: {{ author }}{% if addressee %} · Кому: {{ addressee }}{% endif %}{% if sent %} · отправлена {{ sent }}{% endif %}</p>
+    <p class="hint">Автор: {{ author }}{% if addressee %} · Кому: {{ addressee }}{% endif %}{% if sent %} · {{ sent_word }} {{ sent }}{% endif %}</p>
     {% if based_on %}<p class="hint">{{ based_on.label }} <a href="{{ based_on.href }}">{{ based_on.number }}</a></p>{% endif %}
     {% if demand_link %}<p class="hint"><a href="{{ demand_link.href }}">{{ demand_link.text }}</a></p>{% endif %}
     {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
@@ -172,7 +173,7 @@
       {% if actions.send %}<button type="button" class="btn btn-primary" data-memo-intent data-kind="send">{{ send_label }}</button>{% endif %}
       {% if actions.based_on %}<button type="button" class="btn btn-primary" data-memo-post data-path="/based-on">Создать новую на основе этой</button>{% endif %}
       {% if actions.supplement %}<a class="btn btn-primary" href="{{ supplement_href }}">{{ supplement_button }}</a>{% endif %}
-      {% if actions.withdraw %}<button type="button" class="btn btn-ghost" data-memo-post data-path="/withdraw" data-confirm="{{ withdraw_confirm }}">Отозвать</button>{% endif %}
+      {% if actions.withdraw %}<button type="button" class="btn btn-ghost" data-memo-post data-path="/withdraw" data-confirm="{{ withdraw_confirm }}">{{ withdraw_label }}</button>{% endif %}
     </div>
   </section>
   {% endif %}

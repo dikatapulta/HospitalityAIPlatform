@@ -131,11 +131,13 @@ def _task(
     mine = next((step for step in steps if step.user_id == me), None)
     editor = person_name(people, task.editor_id)
     assigner = person_name(people, task.assigned_by_id)
+    # Кто после того, чья очередь; нет — он последний: сдача и пропуск закрывают доработку.
+    following = next(
+        (step for step in steps if step.done_at is None and step.user_id != task.editor_id),
+        None,
+    )
     edit = None
     if task.editor_id == me and card.deposit is not None:
-        following = next(
-            (step for step in steps if step.done_at is None and step.user_id != me), None
-        )
         edit = (
             _edit_form(
                 staff,
@@ -178,7 +180,12 @@ def _task(
             else None
         ),
         "skip": (
-            {"label": rtexts.SKIP, "confirm": rtexts.SKIP_CONFIRM.format(name=editor)}
+            {
+                "label": rtexts.SKIP,
+                "confirm": (
+                    rtexts.SKIP_CONFIRM if following is not None else rtexts.SKIP_LAST_CONFIRM
+                ).format(name=editor),
+            }
             if leads
             else None
         ),

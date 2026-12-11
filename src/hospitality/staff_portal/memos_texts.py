@@ -114,7 +114,11 @@ DRAFT_HINT: Final = (
 NO_STAGES: Final = (
     "Этапы подписи ещё не настроены — попросите менеджера проставить их в «Сотрудниках»."
 )
+WITHDRAW: Final = "Отозвать"
 WITHDRAW_CONFIRM: Final = "Отозвать записку? Номер останется занятым, подписи больше не собираются."
+# У черновика нет ни номера, ни подписей (запись founder-review PR #1423).
+WITHDRAW_DRAFT_CONFIRM: Final = "Отозвать черновик? Записка не уйдёт получателям."
+SENT_WORD: Final = "отправлена"
 SEND_TO_SIGNERS: Final = "Отправить на подпись"
 TEMPLATE_CONFIRM: Final = "Заменить текст шаблоном?"
 FREE_FORM: Final = "Свободная форма"
@@ -184,7 +188,8 @@ MESSAGES: Final = {
     "answer_required": "Напишите ответ.",
     "draft_saved": "Черновик сохранён.",
     "fill_title_body": "Заполните заголовок и текст.",
-    "pick_addressee": "Выберите, кому записка.",
+    # Нужен только форме объяснительной без требования (§6).
+    "pick_addressee": "Выберите, кому подать объяснительную.",
     "pick_recipients": "Выберите получателей.",
     "members_changed": (
         "Кто-то из выбранных больше не работает в отеле или у него сняли этап подписи — "
@@ -339,8 +344,21 @@ _MONTHS: Final = (
 )
 
 # Объяснительные (§6, §9; новые — запись founder-review PR #1090).
-EXPLANATION_STATUS: Final = {**STATUS, memos_api.MemoStatus.SUBMITTED: "Подана"}
+# Отозвать объяснительную можно только черновиком (§6) — значит, она не подана.
+EXPLANATION_STATUS: Final = {
+    **STATUS,
+    memos_api.MemoStatus.SUBMITTED: "Подана",
+    memos_api.MemoStatus.WITHDRAWN: "Не подана",
+}
 EXPLANATION_SENT: Final = "Подал(а)"
+# Слова записки на экранах объяснительной — словами §6 (#1418; founder-review PR #1423).
+EXPLANATION_SENT_WORD: Final = "подана"
+EXPLANATION_WITHDRAW: Final = "Не подавать"
+EXPLANATION_WITHDRAW_CONFIRM: Final = (
+    "Не подавать эту объяснительную? Черновик закроется — подать его будет нельзя."
+)
+NO_ADDRESSEE: Final = "Подать некому: в кабинете нет других старших и менеджеров."
+CONTINUE_DRAFT: Final = "Продолжить черновик"
 SEND_EXPLANATION: Final = "Подать"
 BASED_ON: Final = {
     memos_api.MemoKind.MEMO: "Взамен",
