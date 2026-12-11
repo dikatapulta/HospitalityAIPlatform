@@ -1,6 +1,7 @@
 {# Ход записки на карточке (spec 0077 §5, §9; этапы — #1278); у печати — свой (memo_print.html).
    Контекст — sheet: memos_card.sheet_groups — группы «Этап N» (у автора заголовка нет), в каждой
-   строки: имя, роль и службы, ответ, комментарий, способ подтверждения, штрихи образца; рисунок
+   строки: имя, роль и службы, ответ, комментарий, способ подтверждения, «ред. k» у записки
+   с редакциями (spec 0095 §6), штрихи образца; рисунок
    образца — макрос _memo_signature_svg.html. #}
 {% from "_memo_signature_svg.html" import signature_svg %}
 {% for group in sheet %}
@@ -15,7 +16,7 @@
     <div class="memo-sheet-answer">
       {% if line.response %}<span>{{ line.response }}</span>{% endif %}
       {% if line.remark %}<div class="memo-body">{{ line.remark }}</div>{% endif %}
-      {% if line.method %}<span class="hint">{{ line.method }}</span>{% endif %}
+      {% if line.method %}<span class="hint">{{ line.method }}{% if line.revision %} · {{ line.revision }}{% endif %}</span>{% elif line.revision %}<span class="hint">{{ line.revision }}</span>{% endif %}
     </div>
     {% if line.sample %}{{ signature_svg(line.sample, "Подпись: " ~ line.name) }}{% endif %}
   </li>

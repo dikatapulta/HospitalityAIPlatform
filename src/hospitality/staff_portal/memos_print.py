@@ -14,7 +14,9 @@ PDF делает браузер («Сохранить как PDF» в окне �
 любой сверит файл в руках с подписанным; самих файлов на бумаге нет.
 Записка о возврате депозита (spec 0095 §6) — ещё поля и расчёт после текста и «РЕШЕНИЕ» ГМ
 со строками собственноручных подписей (`memos_deposit.paper_block`); комментарий ГМ стоит
-в решении, а не в строке листа.
+в решении, а не в строке листа. С редакциями (§6) — текст последней с выделенными изменениями,
+«ред. k» у каждой подписи, «ПРЕЖНИЕ РЕДАКЦИИ» и строка о них внизу листа
+(`memos_revision_history.paper_block`).
 Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
 #1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
 это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
@@ -32,7 +34,13 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import memos_acks, memos_card, memos_deposit, memos_logo
+from hospitality.staff_portal import (
+    memos_acks,
+    memos_card,
+    memos_deposit,
+    memos_logo,
+    memos_revision_history,
+)
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import card_href, strokes_points
@@ -124,6 +132,7 @@ def sheet_context(
         ],
         "content_changed": None if card.content_intact else content_changed_text(card),
         "deposit": memos_deposit.paper_block(card, people, zone),
+        "revision": memos_revision_history.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
@@ -164,6 +173,10 @@ def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
     }
 
 
+def _tag(card: memos_api.MemoCard, row: memos_api.SignatureRead | None) -> str | None:
+    return memos_revision_history.row_tag(card, row) if row is not None else None
+
+
 def _row_of(
     card: memos_api.MemoCard, role: memos_api.SignatureRole
 ) -> memos_api.SignatureRead | None:
@@ -187,6 +200,7 @@ def _author_line(
     return {
         "label": texts.PRINT_AUTHOR[card.kind],
         "name": participant_name(people, card.signatures, card.author_id),
+        "revision": _tag(card, _row_of(card, Role.AUTHOR)),
         **_mark(_row_of(card, Role.AUTHOR), zone),
     }
 
@@ -204,6 +218,7 @@ def _signer_line(
         # Комментарий ГМ — в «РЕШЕНИИ»: `memo-paper-remark` проверка архива ждёт только у
         # «на переделку» и отказа (later pr1410-archive-decision-remark).
         "remark": row.comment if row.decision is None else None,
+        "revision": _tag(card, row),
         **_mark(row, zone),
     }
 

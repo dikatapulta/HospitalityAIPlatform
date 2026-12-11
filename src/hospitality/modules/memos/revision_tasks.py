@@ -6,8 +6,10 @@
 чья очередь (`memos.revision_editor_id`), остальные видят цепочку с заданиями и пишут
 примечания. Очередь двигает его редакция (`revising.py`: «Готово — передать дальше», у
 последнего — «Сдать доработку») или «Пропустить» поручившим. Поручение, «Пропустить» и
-«Забрать» — не подпись: без окна подтверждения, как вопрос (§3.4 spec 0077). В логах — id, шаг,
-число исполнителей; без текстов и имён (§8).
+«Забрать» — не подпись: без окна подтверждения, как вопрос (§3.4 spec 0077). «Что исправить» и
+примечания — свободный текст записки о возврате: номер карты в них маскируется до шифрования, как
+в тексте записки (NG-3, `deposit.masked`). В логах — id, шаг, число исполнителей; без текстов и
+имён (§8).
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from hospitality.modules.memos.access import (
     reached,
     wrong_state,
 )
-from hospitality.modules.memos.deposit import STEP_CHECK, STEP_DECIDE, is_deposit
+from hospitality.modules.memos.deposit import STEP_CHECK, STEP_DECIDE, is_deposit, masked
 from hospitality.modules.memos.editions import seal_note, seal_step_note
 from hospitality.modules.memos.models import Memo, MemoSignature, MemoStatus
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee as Assignee
@@ -134,7 +136,7 @@ async def assign_revision(
                 assigned_at=now,
                 position=position,
             )
-            row.note_ciphertext = seal_step_note(row, step.note)
+            row.note_ciphertext = seal_step_note(row, masked(step.note))
             session.add(row)
         stage = memo.current_stage
     logger.info(
@@ -208,7 +210,7 @@ async def add_revision_note(
         row = MemoRevisionNote(
             id=uuid.uuid4(), tenant_id=memo.tenant_id, memo_id=memo.id, author_id=staff.user_id
         )
-        row.note_ciphertext = seal_note(row, note.text)
+        row.note_ciphertext = seal_note(row, masked(note.text))
         row.created_at = utc_now()
         session.add(row)
     logger.info("memo_revision_note_added", memo_id=str(memo_id))

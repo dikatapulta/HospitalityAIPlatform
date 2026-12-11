@@ -30,6 +30,8 @@ from hospitality.staff_portal import (
     memos_demands,
     memos_deposit,
     memos_explanations,
+    memos_revision_history,
+    memos_revisions,
     memos_search,
     memos_waiting,
 )
@@ -63,7 +65,8 @@ Response = memos_api.SignatureResponse
 
 # Просмотров на карточке — последние столько; остальные — числом.
 VIEWS_SHOWN: Final = 50
-_OPEN: Final = (Status.SIGNING, Status.QUESTION)
+# На доработке (spec 0095 §5) записка стоит, как на вопросе: шаг ждёт, автор может отозвать.
+_OPEN: Final = (Status.SIGNING, Status.QUESTION, Status.REVISING)
 
 
 def _day(moment: datetime, zone: tzinfo) -> str:
@@ -198,6 +201,7 @@ def sheet_groups(
                     "response": response_text(card, row),
                     "remark": row.comment,
                     "method": method_line(row, zone),
+                    "revision": memos_revision_history.row_tag(card, row),
                     "sample": strokes_points(row.sample.strokes) if row.sample else None,
                 }
                 for row in rows
@@ -285,6 +289,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
     reminder = memos_waiting.reminder(staff, card, people, zone, utc_now())
     actions = _actions(staff, card)
     deposit = memos_deposit.card_block(staff, card, people, zone, can_sign=actions["sign"])
+    revision = memos_revisions.card_block(staff, card, people, zone, can_sign=actions["sign"])
     return {
         **confirm_context(staff),
         **await memos_explanations.card_extras(staff, card, zone),
@@ -293,10 +298,12 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "number": card.number,
         "title": card.title,
         "body": card.body,
-        "status": memos_deposit.status_text(card),
+        "status": memos_revisions.status_text(card, people) or memos_deposit.status_text(card),
         "status_key": card.status.value,
         "author": author,
         "deposit": deposit,
+        "revision": revision,
+        "history": memos_revision_history.card_block(card, people, zone),
         "addressee": to_whom(card, people),
         "sent": format_local(card.sent_at, zone) if card.sent_at else None,
         "based_on": (

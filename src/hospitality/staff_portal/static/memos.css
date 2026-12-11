@@ -182,6 +182,21 @@
 .memo-tier label, .memo-deposit-settings > label { display: grid; gap: 4px; width: 100%; min-width: 0; }
 .memo-tier input, .memo-deposit-settings input:not([type="checkbox"]), .memo-deposit-settings textarea { width: 100%; min-width: 0; }
 .memo-deposit-settings .memo-people { width: 100%; }
+/* Доработка и редакции записки о возврате (spec 0095 §5, §6): изменения в тексте и полях,
+ * цепочка исполнителей, форма правки не шире карточки на телефоне. */
+.memo-diff { white-space: normal; width: 100%; min-width: 0; }
+.memo-diff p { margin: 0 0 6px; white-space: pre-wrap; }
+.memo-diff ins, .memo-deposit ins { text-decoration: underline; background: var(--accent-soft); }
+.memo-diff del, .memo-deposit del { color: var(--muted); }
+.memo-previous { width: 100%; min-width: 0; }
+.memo-previous-item { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.memo-chain { margin: 0; padding-left: 22px; display: grid; gap: 8px; width: 100%; min-width: 0; }
+.memo-chain-step { min-width: 0; overflow-wrap: anywhere; }
+.memo-chain-current { font-weight: 600; }
+.memo-chain-label { display: grid; gap: 4px; width: 100%; min-width: 0; }
+.memo-revision-form { display: grid; gap: 6px; width: 100%; min-width: 0; }
+.memo-revision-form input:not([type="checkbox"]), .memo-revision-form textarea { width: 100%; min-width: 0; max-width: 100%; }
+.memo-revision-form .memo-people { width: 100%; min-width: 0; }
 @media (max-width: 640px) {
   .memo-deposit { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .memo-deposit dd { margin-bottom: 6px; }

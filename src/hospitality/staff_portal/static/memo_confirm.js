@@ -65,6 +65,7 @@
     if (error.code === "ERR-PLATFORM-002" && error.reason === "comment_required") {
       return msg.msgCommentRequired;
     }
+    if (error.code === "ERR-PLATFORM-002" && error.reason === "unchanged") return msg.msgUnchanged;
     // Выгрузка за период (spec 0088 §3.1): тексты — только на вкладке «Архив».
     var archive = current && current.intent.kind === "archive";
     if (archive && error.code === "ERR-PLATFORM-002" && error.reason === "empty") return msg.msgArchiveEmpty;
