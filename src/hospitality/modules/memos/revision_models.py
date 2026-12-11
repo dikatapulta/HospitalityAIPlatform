@@ -1,9 +1,10 @@
 """ORM-модели редакций записки о возврате депозита и её доработки (spec 0095 §5, §7, #1397).
 
 Три тенантные таблицы — канон RLS `TenantIsolationCanary` (`platform/models.py`), RLS-блок — в
-миграции 0099 (копия канона 0002). Текст, поля, хэш, «Что исправить», доказательство и
-примечания — шифртекст канона `platform/field_encryption.py` (формат — `editions.py`). Строки
-уходят каскадом вместе с записью — сроком записки (§8 spec 0077).
+миграции 0099 (копия канона 0002), цепочка доработки — 0100. Текст, поля, хэш, «Что
+исправить», доказательство и примечания — шифртекст канона `platform/field_encryption.py`
+(формат — `editions.py`). Строки уходят каскадом вместе с записью — сроком записки (§8 spec
+0077).
 """
 
 from __future__ import annotations
@@ -11,7 +12,15 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, LargeBinary, SmallInteger, String, UniqueConstraint, Uuid
+from sqlalchemy import (
+    ForeignKey,
+    LargeBinary,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from hospitality.modules.memos.models import tenant_column
@@ -52,9 +61,12 @@ class MemoRevision(Base):
 
 
 class MemoRevisionAssignee(Base):
-    """Исполнитель доработки (spec 0095 §5): кому, кем и когда поручена. Открытое поручение —
-    `closed_at` NULL; сдача, «Забрать» и отзыв закрывают его. Строка остаётся: исполнитель
-    видит запись с поручения и после него."""
+    """Исполнитель доработки в цепочке (spec 0095 §5): кому, кем и когда поручена, его очередь
+    (`position`, с 1) и своё «Что исправить» шифртекстом. `done_at` — когда он передал дальше
+    или сдал, `revision` — какую редакцию; `done_at` без `revision` — его пропустил поручивший.
+    Открытое поручение — `closed_at` NULL; сдача последним, «Забрать» и отзыв закрывают всю
+    цепочку. Строка остаётся: исполнитель видит запись с поручения и после него. У поручений до
+    цепочки (миграция 0100) `note_ciphertext` пуст, а сами они закрыты."""
 
     __tablename__ = "memo_revision_assignees"
 
@@ -67,6 +79,10 @@ class MemoRevisionAssignee(Base):
     assigned_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     assigned_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    position: Mapped[int] = mapped_column(SmallInteger(), server_default=text("1"))
+    note_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    done_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    revision: Mapped[int | None] = mapped_column(SmallInteger())
 
 
 class MemoRevisionNote(Base):

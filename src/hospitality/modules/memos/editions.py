@@ -22,14 +22,16 @@ from hospitality.modules.memos.codec import (
     content_parts,
     memo_body,
     memo_deposit,
-    open_memo,
     open_row,
-    seal_memo,
     seal_row,
     stored_content_hash,
 )
 from hospitality.modules.memos.deposit_schemas import DepositRecord
-from hospitality.modules.memos.revision_models import MemoRevision, MemoRevisionNote
+from hospitality.modules.memos.revision_models import (
+    MemoRevision,
+    MemoRevisionAssignee,
+    MemoRevisionNote,
+)
 from hospitality.platform.staff_confirm import ConfirmationProof, content_sha256
 
 if TYPE_CHECKING:
@@ -199,14 +201,17 @@ def revision_proof(row: MemoRevision) -> ConfirmationProof:
     )
 
 
-def seal_task_note(memo: Memo, note: str) -> bytes:
-    """«Что исправить» открытой доработки — в `memos.revision_note_ciphertext`."""
-    return seal_memo(memo, "revision_note_ciphertext", note)
+def seal_step_note(row: MemoRevisionAssignee, note: str) -> bytes:
+    """«Что исправить» исполнителя цепочки — в его строку."""
+    table = MemoRevisionAssignee.__tablename__
+    return seal_row(row.tenant_id, table, row.id, "note_ciphertext", note)
 
 
-def task_note(memo: Memo) -> str | None:
-    blob = memo.revision_note_ciphertext
-    return None if blob is None else open_memo(memo, "revision_note_ciphertext", blob)
+def step_note(row: MemoRevisionAssignee) -> str:
+    """«Что исправить» исполнителя; у поручения до цепочки (миграция 0100) его нет — пусто."""
+    blob = row.note_ciphertext
+    table = MemoRevisionAssignee.__tablename__
+    return "" if blob is None else open_row(row.tenant_id, table, row.id, "note_ciphertext", blob)
 
 
 def seal_note(row: MemoRevisionNote, text: str) -> bytes:

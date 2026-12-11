@@ -92,14 +92,15 @@ from hospitality.modules.memos.revision_schemas import (
     RevisionNoteInput,
     RevisionNoteRead,
     RevisionSaved,
+    RevisionStepInput,
+    RevisionStepRead,
     RevisionTaskRead,
 )
 from hospitality.modules.memos.revision_tasks import (
     add_revision_note,
     assign_revision,
     recall_revision,
-    release_revision,
-    take_revision,
+    skip_revision,
 )
 from hospitality.modules.memos.samples import (
     current_signature_sample,
@@ -285,12 +286,13 @@ __all__ = [
     "RevisionNoteInput",
     "RevisionNoteRead",
     "RevisionSaved",
+    "RevisionStepInput",
+    "RevisionStepRead",
     "RevisionTaskRead",
     "add_revision_note",
     "assign_revision",
     "begin_revision",
     "complete_revision",
     "recall_revision",
-    "release_revision",
-    "take_revision",
+    "skip_revision",
 ]

@@ -1,15 +1,19 @@
-"""Редакции записки о возврате депозита (spec 0095 §5, §10; PR 3 серии #1397) с поправкой слова
-основателя 10.12: доработку поручают нескольким, правит один (замок), остальные пишут примечания.
+"""Редакции записки о возврате депозита (spec 0095 §5, §10; PR 3 и 3б серии #1397) со словом
+основателя 11.12: доработку поручают цепочкой, правит тот, чья очередь, остальные пишут примечания.
 
 Подпись остаётся при своей редакции и сходится с ней; подмена прежней редакции в базе ломает
-и подписи последующих; поручение, замок, «Отпустить», «Забрать», отзыв; после решения редакций
-нет. Проверка архива формата 7 — `staff_portal/tests/test_memos_archive_revisions.py`.
+и подписи последующих; поручение цепочкой, ход очереди, «Пропустить», «Забрать», отзыв; после
+решения редакций нет. Проверка архива формата 7 —
+`staff_portal/tests/test_memos_archive_revisions.py`.
 """
 
 from __future__ import annotations
 
 import uuid
 from datetime import date
+
+import pytest
+from pydantic import ValidationError
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.codec import seal_memo
@@ -65,10 +69,14 @@ async def revise(
         return await memos_api.complete_revision(staff, memo_id, revision, answer)
 
 
-def _task(
-    *people: StaffContext, note: str = "Уточните номер договора"
-) -> memos_api.RevisionAssignment:
-    return memos_api.RevisionAssignment(assignee_ids=tuple(s.user_id for s in people), note=note)
+def _task(*people: StaffContext) -> memos_api.RevisionAssignment:
+    """Цепочка в порядке `people`; задание каждому — «Часть {n}»."""
+    return memos_api.RevisionAssignment(
+        steps=tuple(
+            memos_api.RevisionStepInput(user_id=staff.user_id, note=f"Часть {n}")
+            for n, staff in enumerate(people, start=1)
+        )
+    )
 
 
 async def _box(hotel: Hotel, staff: StaffContext, box: Box) -> set[uuid.UUID]:
@@ -88,7 +96,7 @@ async def test_signature_stays_with_its_revision_and_the_chain_holds(hotel: Hote
 
     later = _fields(cancel=date(2026, 12, 17))  # за 3 дня — удержать 100 %
     saved = await revise(hotel, b, memo_id, base=1, fields=later, device=keys[b.user_id])
-    assert (saved.number, saved.assigned_by_id) == (2, None)
+    assert (saved.number, saved.handed_to_id, saved.submitted_to_id) == (2, None, None)
     assert set(saved.signed_before_ids) == {hotel.author.user_id, a.user_id}
 
     card = await _card(hotel, hotel.author, memo_id)
@@ -142,74 +150,94 @@ async def test_signature_stays_with_its_revision_and_the_chain_holds(hotel: Hote
     assert card.revisions[1].proof_status is ProofStatus.MISMATCH
 
 
-async def test_assigned_to_several_one_edits_others_write_notes(hotel: Hotel) -> None:
-    """«Поручить доработку» двоим: записка стоит, оба видят её с поручения и держат в «Ждут
-    меня»; правит взявший, второй — примечания; сдача — редакция 2 «по поручению», записка
-    снова на подписи у того же шага, исполнители видят её и дальше."""
+async def test_chain_hands_on_and_the_last_submits(hotel: Hotel) -> None:
+    """Слово основателя 11.12: поручение цепочкой двоим — правит только тот, чья очередь, и он
+    один держит записку в «Ждут меня»; второй видит цепочку с заданиями и пишет примечания.
+    «Готово — передать дальше» — редакция 2 и очередь у второго; открывший редакцию до неё —
+    ERR-MEMO-002; «Сдать доработку» последним — редакция 3, записка снова на подписи."""
     await _setup(hotel)
     a, b, out = hotel.signer_a, hotel.signer_b, hotel.outsider
     memo_id = await _sent(hotel)
     with tenant_context(hotel.tenant_id):
         assert await _code(memos_api.get_memo(out, memo_id)) == memos_api.ERR_MEMO_NOT_FOUND
-        assigned = await memos_api.assign_revision(a, memo_id, _task(b, out))
-        assert set(assigned) == {b.user_id, out.user_id}
+        assert await memos_api.assign_revision(a, memo_id, _task(b, out)) == b.user_id
         assert await _code(memos_api.begin_action(a, memo_id, memos_api.SignIntent())) == WRONG
 
-    card = await _card(hotel, out, memo_id)
-    assert card.status is Status.REVISING and card.revision_task is not None
-    assert card.revision_task.note == "Уточните номер договора"
-    assert set(card.revision_task.assignee_ids) == {b.user_id, out.user_id}
-    assert card.waiting_since == card.revision_task.assigned_at
-    assert memo_id in await _box(hotel, out, Box.WAITING)
-    assert memo_id not in await _box(hotel, a, Box.WAITING)
-
-    with tenant_context(hotel.tenant_id):
-        await memos_api.take_revision(out, memo_id)
-        await memos_api.take_revision(out, memo_id)  # повтор своим — без изменений
-        assert await _code(memos_api.take_revision(b, memo_id)) == WRONG
-        note = memos_api.RevisionNoteInput(text="Номер договора — в папке банкетов")
-        assert set(await memos_api.add_revision_note(b, memo_id, note)) == {a.user_id, out.user_id}
-        assert await _code(memos_api.add_revision_note(hotel.author, memo_id, note)) == WRONG
-    assert await _code(revise(hotel, b, memo_id, base=1)) == WRONG
-
-    saved = await revise(hotel, out, memo_id, base=1)
-    assert (saved.number, saved.assigned_by_id) == (2, a.user_id)
-    card = await _card(hotel, a, memo_id)
-    assert (card.status, card.current_stage, card.revision_task) == (Status.SIGNING, 1, None)
-    edited = card.revisions[1]
-    assert (edited.editor_id, edited.assigned_by_id, edited.note) == (
-        out.user_id,
-        a.user_id,
-        "Уточните номер договора",
-    )
-    assert edited.proof_status is ProofStatus.PASSWORD_ONLY
-    assert [(n.author_id, n.text) for n in card.revision_notes] == [
-        (b.user_id, "Номер договора — в папке банкетов")
+    task = (await _card(hotel, out, memo_id)).revision_task
+    assert task is not None and task.editor_id == b.user_id
+    assert [(s.user_id, s.position, s.note, s.done_at) for s in task.steps] == [
+        (b.user_id, 1, "Часть 1", None),
+        (out.user_id, 2, "Часть 2", None),
     ]
+    assert (await _card(hotel, b, memo_id)).waiting_since == task.turn_since
+    assert memo_id in await _box(hotel, b, Box.WAITING)
     assert memo_id not in await _box(hotel, out, Box.WAITING)
     assert memo_id in await _box(hotel, out, Box.ALL)
-    assert (await _card(hotel, out, memo_id)).revision == 2
+    assert memo_id not in await _box(hotel, a, Box.WAITING)
+
+    assert await _code(revise(hotel, out, memo_id, base=1)) == WRONG  # не его очередь
+    with tenant_context(hotel.tenant_id):
+        note = memos_api.RevisionNoteInput(text="Номер договора — в папке банкетов")
+        assert set(await memos_api.add_revision_note(out, memo_id, note)) == {a.user_id, b.user_id}
+        assert await _code(memos_api.add_revision_note(hotel.author, memo_id, note)) == WRONG
+
+    handed = await revise(hotel, b, memo_id, base=1)
+    assert (handed.number, handed.handed_to_id, handed.submitted_to_id) == (2, out.user_id, None)
+    assert handed.signed_before_ids == [hotel.author.user_id]
+    card = await _card(hotel, out, memo_id)
+    assert card.status is Status.REVISING and card.revision_task is not None
+    assert card.revision_task.editor_id == out.user_id
+    first = card.revision_task.steps[0]
+    assert first.done_at is not None and first.revision == 2
+    assert card.waiting_since == card.revision_task.turn_since == first.done_at
+    assert memo_id in await _box(hotel, out, Box.WAITING)
+    assert memo_id not in await _box(hotel, b, Box.WAITING)
+    assert await _code(revise(hotel, out, memo_id, base=1, body="Иначе")) == WRONG
+
+    done = await revise(hotel, out, memo_id, base=2, body=f"{EDITED} Сумма сверена.")
+    assert (done.number, done.handed_to_id, done.submitted_to_id) == (3, None, a.user_id)
+    card = await _card(hotel, a, memo_id)
+    assert (card.status, card.current_stage, card.revision_task) == (Status.SIGNING, 1, None)
+    assert [(r.editor_id, r.assigned_by_id, r.note) for r in card.revisions[1:]] == [
+        (b.user_id, a.user_id, "Часть 1"),
+        (out.user_id, a.user_id, "Часть 2"),
+    ]
+    assert {r.proof_status for r in card.revisions[1:]} == {ProofStatus.PASSWORD_ONLY}
+    assert card.content_intact
+    assert [(n.author_id, n.text) for n in card.revision_notes] == [
+        (out.user_id, "Номер договора — в папке банкетов")
+    ]
+    assert memo_id not in await _box(hotel, out, Box.WAITING)
+    assert memo_id in await _box(hotel, b, Box.ALL)
     assert await act(hotel, a, memo_id, memos_api.SignIntent()) is Status.SIGNING
 
 
-async def test_release_recall_and_withdraw_close_the_task(hotel: Hotel) -> None:
-    """«Отпустить» снимает замок без редакции; «Забрать» — только поручивший, и чужой замок
-    тоже; автор отзывает записку и на доработке — поручение закрыто."""
+async def test_skip_recall_and_withdraw(hotel: Hotel) -> None:
+    """«Пропустить» — только поручивший: очередь у следующего, пропуск последнего — как «Сдать»
+    без правок; «Забрать» — в любой момент, только поручивший; автор отзывает записку и на
+    доработке — цепочка закрыта."""
     await _setup(hotel)
-    a, b = hotel.signer_a, hotel.signer_b
+    a, b, out = hotel.signer_a, hotel.signer_b, hotel.outsider
     memo_id = await _sent(hotel)
     with tenant_context(hotel.tenant_id):
-        await memos_api.assign_revision(a, memo_id, _task(b))
-        await memos_api.take_revision(b, memo_id)
-        assert await _code(memos_api.release_revision(hotel.author, memo_id)) == WRONG
-        await memos_api.release_revision(b, memo_id)
+        await memos_api.assign_revision(a, memo_id, _task(b, out))
+        assert await _code(memos_api.skip_revision(b, memo_id)) == WRONG
+        assert await _code(memos_api.skip_revision(hotel.author, memo_id)) == WRONG
+        assert await memos_api.skip_revision(a, memo_id) == out.user_id
     task = (await _card(hotel, a, memo_id)).revision_task
-    assert task is not None and task.editor_id is None
+    assert task is not None and task.editor_id == out.user_id
+    assert (task.steps[0].done_at is not None, task.steps[0].revision) == (True, None)
+    assert await _code(revise(hotel, b, memo_id, base=1)) == WRONG
     with tenant_context(hotel.tenant_id):
-        await memos_api.take_revision(b, memo_id)
+        assert await memos_api.skip_revision(a, memo_id) is None
+    card = await _card(hotel, a, memo_id)
+    assert (card.status, card.revision_task, card.revision) == (Status.SIGNING, None, 1)
+
+    with tenant_context(hotel.tenant_id):
+        await memos_api.assign_revision(a, memo_id, _task(b, out))
         assert await _code(memos_api.recall_revision(b, memo_id)) == WRONG
-        assert await memos_api.recall_revision(a, memo_id) == [b.user_id]
-        assert await _code(memos_api.take_revision(b, memo_id)) == WRONG
+        assert await memos_api.recall_revision(a, memo_id) == b.user_id
+        assert await _code(memos_api.skip_revision(a, memo_id)) == WRONG
     card = await _card(hotel, a, memo_id)
     assert (card.status, card.revision_task, card.revision) == (Status.SIGNING, None, 1)
 
@@ -221,10 +249,13 @@ async def test_release_recall_and_withdraw_close_the_task(hotel: Hotel) -> None:
 
 
 async def test_refusals(hotel: Hotel) -> None:
-    """Себе и ушедшему не поручают; открыта не последняя редакция — ERR-MEMO-002; без
-    изменений — `unchanged`; до своего шага — ERR-MEMO-001; обычной записке — ERR-MEMO-002."""
+    """Себе, ушедшему и одному дважды не поручают; открыта не последняя редакция —
+    ERR-MEMO-002; без изменений — `unchanged`; до своего шага — ERR-MEMO-001; обычной записке —
+    ERR-MEMO-002."""
     await _setup(hotel)
     a = hotel.signer_a
+    with pytest.raises(ValidationError):
+        _task(hotel.signer_b, hotel.signer_b)
     memo_id = await _sent(hotel)
     await deactivate_member(
         hotel.outsider.user_id, hotel.tenant_id, actor_user_id=hotel.boss.user_id

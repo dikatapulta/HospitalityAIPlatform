@@ -1,6 +1,7 @@
 """Новая редакция записки о возврате депозита под подтверждением (spec 0095 §5, #1397):
-«Сохранить редакцию» — правит сам получатель шага проверки или решения, «Сдать доработку» —
-исполнитель, взявший её на правку (`revision_tasks.py`).
+«Сохранить редакцию» — правит сам получатель шага проверки или решения; на доработке — тот, чья
+очередь в цепочке (`revision_tasks.py`): не последний — «Готово — передать дальше», право правки
+переходит к следующему; последний — «Сдать доработку», записка снова на подписи.
 
 Два шага, как подпись (`signing.py`): `begin_revision` описывает новую редакцию
 (`memo_revise`: отель, запись, хэш новой редакции — с её текстом, полями, номером и хэшем
@@ -20,7 +21,13 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import ack_ids, invalid_input, load_sheet, wrong_state
+from hospitality.modules.memos.access import (
+    ack_ids,
+    invalid_input,
+    load_sheet,
+    open_assignees,
+    wrong_state,
+)
 from hospitality.modules.memos.attachments import memo_attachments
 from hospitality.modules.memos.codec import ACTION_REVISE, subject
 from hospitality.modules.memos.deposit import masked, ready_template
@@ -32,7 +39,7 @@ from hospitality.modules.memos.editions import (
     next_edition,
     revision_rows,
     seal_revision,
-    task_note,
+    step_note,
 )
 from hospitality.modules.memos.models import (
     Memo,
@@ -40,9 +47,14 @@ from hospitality.modules.memos.models import (
     MemoStatus,
     SignatureResponse,
 )
-from hospitality.modules.memos.revision_models import MemoRevision
+from hospitality.modules.memos.revision_models import MemoRevision, MemoRevisionAssignee
 from hospitality.modules.memos.revision_schemas import RevisionDraft, RevisionSaved
-from hospitality.modules.memos.revision_tasks import close_task, revising_recipient
+from hospitality.modules.memos.revision_tasks import (
+    close_task,
+    current_step,
+    finish_turn,
+    revising_recipient,
+)
 from hospitality.modules.memos.route import route_of
 from hospitality.modules.memos.schemas import PasskeyAnswer, PasswordAnswer
 from hospitality.modules.memos.service import hotel_config
@@ -70,6 +82,7 @@ class _Loaded:
     rows: list[MemoSignature]
     frame: Frame
     chain: list[Edition]
+    steps: list[MemoRevisionAssignee]  # цепочка открытой доработки; правит сам — пусто
 
 
 @dataclass(frozen=True)
@@ -86,7 +99,8 @@ async def _load(
     memo, rows, acks = await load_sheet(session, staff, memo_id, lock=lock)
     frame = Frame(route_of(rows), ack_ids(acks), await memo_attachments(session, memo))
     revisions = (await revision_rows(session, [memo.id]))[memo.id]
-    return _Loaded(memo, rows, frame, editions(memo, frame, revisions))
+    steps = await open_assignees(session, memo.id) if memo.status is MemoStatus.REVISING else []
+    return _Loaded(memo, rows, frame, editions(memo, frame, revisions), steps)
 
 
 def _tiers(config: TenantConfig) -> tuple[DepositTier, ...]:
@@ -101,13 +115,14 @@ def _prepare(
     loaded: _Loaded, staff: StaffContext, draft: RevisionDraft, tiers: tuple[DepositTier, ...]
 ) -> _Prepared:
     """Можно ли этому сотруднику править сейчас и что он подтверждает. На доработке — только
-    взявший её на правку; иначе — не ответивший получатель шага проверки или решения. Открыта
-    не последняя редакция — ERR-MEMO-002; ничего не изменилось — `unchanged`."""
+    тот, чья очередь в цепочке; иначе — не ответивший получатель шага проверки или решения.
+    Открыта не последняя редакция — ERR-MEMO-002; ничего не изменилось — `unchanged`."""
     memo = loaded.memo
     if memo.status is MemoStatus.REVISING:
         if memo.revision_editor_id != staff.user_id:
             raise wrong_state()
-        assigned_by, note = memo.revision_assigned_by_id, task_note(memo)
+        step = current_step(memo, loaded.steps)
+        assigned_by, note = memo.revision_assigned_by_id, step_note(step)
     else:
         revising_recipient(memo, loaded.rows, staff)
         assigned_by, note = None, None
@@ -139,8 +154,9 @@ async def complete_revision(
     draft: RevisionDraft,
     answer: PasskeyAnswer | PasswordAnswer,
 ) -> RevisionSaved:
-    """Принять подтверждение и записать редакцию k + 1; доработка закрывается, записка снова
-    на подписи у того же шага. Отказ подтверждения — ERR-AUTH-017; запись за это время
+    """Принять подтверждение и записать редакцию k + 1. На доработке очередь переходит к
+    следующему в цепочке; у последнего доработка закрывается, и записка снова на подписи у того
+    же шага — как и после правки самим. Отказ подтверждения — ERR-AUTH-017; запись за это время
     изменилась — ERR-MEMO-002, подтверждение израсходовано."""
     tiers = _tiers(await hotel_config(staff.tenant_id))
     async with session_scope() as session:
@@ -168,9 +184,14 @@ async def complete_revision(
         )
         seal_revision(row, again.edition, again.note, proof)
         session.add(row)
+        handed_to: uuid.UUID | None = None
+        submitted_to: uuid.UUID | None = None
         if memo.status is MemoStatus.REVISING:
-            await close_task(session, memo, now)
-            memo.status = MemoStatus.SIGNING
+            handed_to = finish_turn(memo, loaded.steps, now, again.edition.number)
+            if handed_to is None:
+                submitted_to = again.assigned_by_id
+                await close_task(session, memo, now)
+                memo.status = MemoStatus.SIGNING
         memo.updated_at = now
         signed_before = [
             user_id
@@ -185,9 +206,11 @@ async def complete_revision(
         revision=again.edition.number,
         method=proof.method.value,
         by_assignment=again.assigned_by_id is not None,
+        handed_on=handed_to is not None,
     )
     return RevisionSaved(
         number=again.edition.number,
-        assigned_by_id=again.assigned_by_id,
+        handed_to_id=handed_to,
+        submitted_to_id=submitted_to,
         signed_before_ids=signed_before,
     )

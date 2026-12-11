@@ -39,7 +39,7 @@ from hospitality.modules.memos.cards import (
     signed_card,
     summary_fields,
 )
-from hospitality.modules.memos.editions import note_rows, note_text, revision_rows, task_note
+from hospitality.modules.memos.editions import note_rows, note_text, revision_rows, step_note
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
@@ -52,7 +52,11 @@ from hospitality.modules.memos.models import (
     SignatureRole,
 )
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee
-from hospitality.modules.memos.revision_schemas import RevisionNoteRead, RevisionTaskRead
+from hospitality.modules.memos.revision_schemas import (
+    RevisionNoteRead,
+    RevisionStepRead,
+    RevisionTaskRead,
+)
 from hospitality.modules.memos.route import waiting_rows
 from hospitality.modules.memos.schemas import (
     ArchiveExportRead,
@@ -171,30 +175,35 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
 
 
 async def _revision_task(session: AsyncSession, memo: Memo) -> RevisionTaskRead | None:
-    """Открытая доработка записки о возврате (spec 0095 §5); нет — None."""
-    note = task_note(memo)
-    if memo.status is not MemoStatus.REVISING or note is None:
+    """Открытая доработка записки о возврате (spec 0095 §5) — цепочка с заданиями каждого;
+    нет — None."""
+    if memo.status is not MemoStatus.REVISING:
         return None
     assert memo.revision_assigned_by_id is not None and memo.revision_assigned_at is not None
+    assert memo.revision_editor_id is not None and memo.revision_locked_at is not None
     return RevisionTaskRead(
         assigned_by_id=memo.revision_assigned_by_id,
-        note=note,
         assigned_at=memo.revision_assigned_at,
-        assignee_ids=[row.user_id for row in await open_assignees(session, memo.id)],
+        steps=[
+            RevisionStepRead(
+                user_id=row.user_id,
+                position=row.position,
+                note=step_note(row),
+                done_at=row.done_at,
+                revision=row.revision,
+            )
+            for row in await open_assignees(session, memo.id)
+        ],
         editor_id=memo.revision_editor_id,
-        locked_at=memo.revision_locked_at,
+        turn_since=memo.revision_locked_at,
     )
 
 
-def _assigned(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
-    """Мне поручали доработку этой записки (spec 0095 §7); `open_only` — поручение открыто."""
-    conditions = [
-        MemoRevisionAssignee.memo_id == Memo.id,
-        MemoRevisionAssignee.user_id == user_id,
-    ]
-    if open_only:
-        conditions.append(MemoRevisionAssignee.closed_at.is_(None))
-    return exists().where(*conditions)
+def _assigned(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Мне поручали доработку этой записки — открытую или прошлую (spec 0095 §7)."""
+    return exists().where(
+        MemoRevisionAssignee.memo_id == Memo.id, MemoRevisionAssignee.user_id == user_id
+    )
 
 
 def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
@@ -208,7 +217,7 @@ def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
 def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
     """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5);
     ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3); исполнитель
-    доработки — с поручения, в «Ждут меня» — пока её не сдали или не забрали (spec 0095 §5)."""
+    доработки — с поручения, в «Ждут меня» — пока очередь в цепочке у него (spec 0095 §5)."""
     if box is MemoBox.MINE:
         return Memo.author_id == user_id
     if box is MemoBox.WAITING:
@@ -224,7 +233,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
             (Memo.status == MemoStatus.SIGNING) & my_turn,
             (Memo.status == MemoStatus.QUESTION) & (Memo.author_id == user_id),
             _my_ack(user_id, open_only=True),
-            (Memo.status == MemoStatus.REVISING) & _assigned(user_id, open_only=True),
+            (Memo.status == MemoStatus.REVISING) & (Memo.revision_editor_id == user_id),
         )
     reached = exists().where(
         MemoSignature.memo_id == Memo.id,
@@ -234,8 +243,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
     )
     return or_(
         Memo.author_id == user_id,
-        Memo.sent_at.is_not(None)
-        & or_(Memo.addressee_id == user_id, reached, _assigned(user_id, open_only=False)),
+        Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, reached, _assigned(user_id)),
         _my_ack(user_id, open_only=False),
     )
 
