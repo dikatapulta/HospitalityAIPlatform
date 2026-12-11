@@ -33,6 +33,8 @@ from hospitality.staff_portal.memos import (
 from hospitality.staff_portal.memos_people import demand_targets, directory, person_name
 
 State = memos_api.DemandState
+Kind = memos_api.MemoKind
+Status = memos_api.MemoStatus
 
 
 def _day(moment: datetime | None, zone: tzinfo) -> str:
@@ -115,6 +117,11 @@ async def page_context(staff: StaffContext, demand_id: uuid.UUID, zone: tzinfo) 
     boss = person_name(people, card.demanded_by_id)
     path = base_path(staff.tenant_slug)
     can_write = employee and card.state in (State.OPEN, State.EXPIRED)
+    # Черновик по требованию уже есть — кнопка ведёт в него, а не во второй (#1418).
+    draft = next((row for row in card.explanations if row.status is Status.DRAFT), None)
+    write_href = f"{path}/explanations/new?demand={card.id}"
+    if draft is not None:
+        write_href = f"{card_href(staff, draft.id)}/edit"
     return {
         **await tabs_context(staff, None),
         **confirm_context(staff),
@@ -138,12 +145,12 @@ async def page_context(staff: StaffContext, demand_id: uuid.UUID, zone: tzinfo) 
             "changed": texts.MESSAGES["changed"],
             "failed": texts.MESSAGES["failed"],
         },
-        "write_href": f"{path}/explanations/new?demand={card.id}" if can_write else None,
-        "write_button": texts.WRITE_EXPLANATION,
+        "write_href": write_href if can_write else None,
+        "write_button": texts.WRITE_EXPLANATION if draft is None else texts.CONTINUE_DRAFT,
         "explanations": [
             {
                 "href": card_href(staff, row.id),
-                "number": row.number or texts.STATUS[memos_api.MemoStatus.DRAFT],
+                "number": row.number or texts.status_text(Kind.EXPLANATION, row.status),
                 "sent": (
                     texts.EXPLANATION_SUBMITTED.format(when=format_local(row.sent_at, zone))
                     if row.sent_at is not None

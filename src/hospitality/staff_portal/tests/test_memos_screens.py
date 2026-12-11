@@ -322,7 +322,11 @@ async def test_stranger_and_section_off(
     await _member(author, portal_hotel, "Айгуль Автор")
     await _member(stranger, portal_hotel, "Посторонний")
     memo_id = await _draft(author, portal_hotel.user_id, [])
+    # У черновика нет ни номера, ни подписей — вопрос «Отозвать» о них молчит (#1418).
+    assert texts.WITHDRAW_DRAFT_CONFIRM in (await author.get(f"{MEMOS}/{memo_id}")).text
     assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
+    sent = (await author.get(f"{MEMOS}/{memo_id}")).text
+    assert texts.WITHDRAW_CONFIRM in sent and f"· {texts.SENT_WORD} " in sent
 
     assert (await stranger.get(f"{MEMOS}/{memo_id}")).status_code == 404
     begun = await stranger.post(
