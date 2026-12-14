@@ -29,7 +29,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     stand,  # noqa: F401  (фикстура для pytest)
 )
 from hospitality.staff_portal.tests.test_superadmin_pages import _superadmin_session
-from tests.test_staff_auth import create_staff_user, unique_login
+from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
 
 TEAM = f"{HOME}/team"
 
@@ -84,9 +84,10 @@ async def test_superadmin_appoints_and_the_manager_sees(
     assert seen.count(team.KEEPER_NOTE) == 2
     assert seen.count('data-action="reset-password"') == 1
     reset = f"{HOME}/api/team/members/{ids[0]}/password-reset"
-    denied = await manager.post(reset, json={}, headers=SAME_ORIGIN)
+    confirmed = {"password": PASSWORD}
+    denied = await manager.post(reset, json=confirmed, headers=SAME_ORIGIN)
     assert denied.status_code == 403 and denied.json()["error"]["code"] == "ERR-AUTH-003"
-    assert (await superadmin.post(reset, json={}, headers=SAME_ORIGIN)).status_code == 200
+    assert (await superadmin.post(reset, json=confirmed, headers=SAME_ORIGIN)).status_code == 200
     assert "Назначен хранитель архива записок" in (await manager.get(f"{HOME}/changes")).text
 
     # Раздел выключен — назначить нельзя, снять можно; сам суперадмин хранителем не станет.

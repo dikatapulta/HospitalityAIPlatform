@@ -451,41 +451,55 @@ async def deactivate_user(user_id: uuid.UUID, *, actor_user_id: uuid.UUID) -> No
     попросит сеть отелей). Аудит — лог-событие с actor; таблица аудита — RBAC v1.
     """
     async with platform_session_scope() as session:
-        user = await session.get(User, user_id)
-        if user is None:
-            raise AppError(
-                code=ERR_AUTH_USER_NOT_FOUND,
-                message=f"User {user_id} does not exist",
-                status_code=404,
-            )
-        now = utc_now()
-        user.status = UserStatus.DEACTIVATED
-        sessions_revoked = 0
-        for staff_session in await session.scalars(
-            select(StaffSession).where(
-                StaffSession.user_id == user_id, StaffSession.revoked_at.is_(None)
-            )
-        ):
-            staff_session.revoked_at = now
-            sessions_revoked += 1
-        for membership in await session.scalars(
-            select(TenantMembership).where(
-                TenantMembership.user_id == user_id,
-                TenantMembership.status == MembershipStatus.ACTIVE,
-            )
-        ):
-            membership.status = MembershipStatus.REVOKED
-        passkeys_revoked = await revoke_user_passkeys(
-            session, user_id, PasskeyRevokeReason.DEACTIVATED
+        counts = await deactivate_user_in(session, user_id)
+    log_user_deactivated(user_id, actor_user_id, counts)
+
+
+async def deactivate_user_in(session: AsyncSession, user_id: uuid.UUID) -> dict[str, int]:
+    """Тело `deactivate_user` в транзакции вызывающего — отключение из «Сотрудников»
+    пишет строку журнала отеля тем же шагом (`staff_team.deactivate_member`, sec#30).
+    Возвращает счётчики для `log_user_deactivated`: лог — после коммита."""
+    user = await session.get(User, user_id)
+    if user is None:
+        raise AppError(
+            code=ERR_AUTH_USER_NOT_FOUND,
+            message=f"User {user_id} does not exist",
+            status_code=404,
         )
-        invites_revoked = await revoke_issued_invites(session, user_id)
+    now = utc_now()
+    user.status = UserStatus.DEACTIVATED
+    sessions_revoked = 0
+    for staff_session in await session.scalars(
+        select(StaffSession).where(
+            StaffSession.user_id == user_id, StaffSession.revoked_at.is_(None)
+        )
+    ):
+        staff_session.revoked_at = now
+        sessions_revoked += 1
+    for membership in await session.scalars(
+        select(TenantMembership).where(
+            TenantMembership.user_id == user_id,
+            TenantMembership.status == MembershipStatus.ACTIVE,
+        )
+    ):
+        membership.status = MembershipStatus.REVOKED
+    return {
+        "sessions_revoked": sessions_revoked,
+        "passkeys_revoked": await revoke_user_passkeys(
+            session, user_id, PasskeyRevokeReason.DEACTIVATED
+        ),
+        "invites_revoked": await revoke_issued_invites(session, user_id),
+    }
+
+
+def log_user_deactivated(
+    user_id: uuid.UUID, actor_user_id: uuid.UUID, counts: dict[str, int]
+) -> None:
     logger.info(
         "staff.user_deactivated",
         user_id=str(user_id),
         actor_user_id=str(actor_user_id),
-        sessions_revoked=sessions_revoked,
-        passkeys_revoked=passkeys_revoked,
-        invites_revoked=invites_revoked,
+        **counts,
     )
 
 
