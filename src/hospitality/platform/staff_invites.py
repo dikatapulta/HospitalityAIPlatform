@@ -238,22 +238,31 @@ async def ensure_manager_invite_room(
     )
 
 
-async def revoke_issued_invites(session: AsyncSession, user_id: uuid.UUID) -> int:
+async def revoke_issued_invites(
+    session: AsyncSession, user_id: uuid.UUID, *, tenant_id: uuid.UUID | None = None
+) -> int:
     """Погасить непринятые приглашения уровней «Менеджер» и «Старший», выпущенные
     учёткой, — живые и истёкшие (#970); вернуть число. Зовут отключение
     (`staff_auth.deactivate_user`) и стирание (`staff_superadmin.erase_member`) в
     своей транзакции: иначе отключённый менеджер принимал бы ссылку, выпущенную себе
     перед отключением, и возвращался новой учёткой того же уровня. Отозванное как в
-    `revoke_invite`: `revoked_at` и `expires_at` не позже «сейчас»."""
+    `revoke_invite`: `revoked_at` и `expires_at` не позже «сейчас».
+
+    `tenant_id` — только приглашения этого отеля: снятие уровня в одном отеле другие
+    не трогает (sec#20). У таблицы нет RLS, поэтому фильтр явный; None — все отели,
+    как у отключения и стирания, гасящих все членства."""
     now = utc_now()
+    conditions = [
+        StaffInvite.invited_by == user_id,
+        StaffInvite.role_key.in_(_REVOKED_WITH_ISSUER),
+        StaffInvite.accepted_at.is_(None),
+        StaffInvite.revoked_at.is_(None),
+    ]
+    if tenant_id is not None:
+        conditions.append(StaffInvite.tenant_id == tenant_id)
     revoked = await session.scalars(
         update(StaffInvite)
-        .where(
-            StaffInvite.invited_by == user_id,
-            StaffInvite.role_key.in_(_REVOKED_WITH_ISSUER),
-            StaffInvite.accepted_at.is_(None),
-            StaffInvite.revoked_at.is_(None),
-        )
+        .where(*conditions)
         .values(revoked_at=now, expires_at=func.least(StaffInvite.expires_at, now))
         .returning(StaffInvite.id)
     )

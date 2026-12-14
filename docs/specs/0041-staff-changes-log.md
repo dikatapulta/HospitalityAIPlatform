@@ -93,7 +93,12 @@ Stay, что переселение. Менеджер, увидевший вые
 транзакцией, что действие, вместе с уведомлением основателю; старший этих строк не видит
 (у них нет службы). Так же — **хранитель архива записок** ([spec 0088](0088-memo-archive.md) §3):
 `memo_archive_keeper_set` («Назначен хранитель архива записок») и `memo_archive_keeper_removed`
-(«Снят хранитель архива записок»), пишет `platform/staff_memo_archive.py`.
+(«Снят хранитель архива записок»), пишет `platform/staff_memo_archive.py`. Действия
+«Сотрудников» под паролем того, кто действует (sec#30), — без уведомления, «Что» — «—»:
+`manager_role_removed` («Снят менеджер», `platform/staff_team.change_member_access`),
+`member_password_reset_issued` («Выдана ссылка нового пароля»,
+`platform/staff_superadmin.issue_password_reset`), `member_deactivated` («Отключён сотрудник»,
+`platform/staff_team.deactivate_member`).
 
 **«Изменено имя»** (#1335): `member_renamed` — «Изменить имя» в «Сотрудниках», менеджером или
 суперадмином ([spec 0077](0077-staff-memos.md) §5.1). «Что» — `было → стало`; колонки миграции 0091:

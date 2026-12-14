@@ -24,6 +24,7 @@ from hospitality.platform.staff_invites import (
     list_pending_invites,
     revoke_invite,
 )
+from hospitality.platform.staff_team import deactivate_member
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -140,3 +141,31 @@ async def test_reissue_refuses_taken_login_foreign_and_accepted(
         assert error.value.code == ERR_AUTH_INVITE_INVALID
     # Живая ссылка соседнего отеля не задета.
     assert await describe_invite(live.invite_token) is not None
+
+
+async def test_reissued_invite_dies_with_the_reissuer(hotel: tuple[Tenant, uuid.UUID]) -> None:
+    """sec#20: «Новая ссылка» переписывает пригласившего — ссылка теперь у того, кто её
+    выдал, и гаснет при его отключении, как приглашение, выпущенное им самим."""
+    tenant, manager_id = hotel
+    reissuer_id = await create_staff_user(
+        unique_login(), tenant_id=tenant.id, role=StaffRole.MANAGER
+    )
+    grant = await create_invite(
+        tenant.id,
+        StaffRole.SENIOR,
+        "Старший",
+        unique_login(),
+        invited_by=manager_id,
+        service_keys=["housekeeping"],
+    )
+    fresh = await reissue_invite(grant.invite_id, tenant_id=tenant.id, actor_user_id=reissuer_id)
+    async with platform_session_scope() as session:
+        invite = await session.get(StaffInvite, grant.invite_id)
+        assert invite is not None and invite.invited_by == reissuer_id
+
+    await deactivate_member(reissuer_id, tenant.id, actor_user_id=manager_id)
+
+    assert await describe_invite(fresh.invite_token) is None
+    with pytest.raises(AppError) as error:
+        await accept_invite(fresh.invite_token, password=PASSWORD)
+    assert error.value.code == ERR_AUTH_INVITE_INVALID

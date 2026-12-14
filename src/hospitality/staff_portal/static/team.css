@@ -129,4 +129,4 @@
 
 /* Пароль перед новым менеджером (#970): у .form свой display — без правила [hidden] не прячется. */
 .manager-password { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.manager-password[hidden], .reissue-password[hidden] { display: none; }
+.manager-password[hidden], .reissue-password[hidden], .confirm-password[hidden] { display: none; }

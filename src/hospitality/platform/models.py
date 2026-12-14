@@ -518,6 +518,11 @@ class StaffAction(enum.StrEnum):
     # кого — по `user_id` в логе (`platform/staff_manager_grants.py`).
     MANAGER_INVITE_ISSUED = "manager_invite_issued"
     MEMBER_MADE_MANAGER = "member_made_manager"
+    # Действия «Сотрудников» под паролем того, кто действует (sec#30): снятие уровня
+    # «Менеджер», ссылка нового пароля, отключение. «Что» — пусто, как у нового менеджера.
+    MANAGER_ROLE_REMOVED = "manager_role_removed"
+    MEMBER_PASSWORD_RESET_ISSUED = "member_password_reset_issued"  # noqa: S105 — имя действия
+    MEMBER_DEACTIVATED = "member_deactivated"
     # Хранитель архива служебных записок (spec 0088 §3): назначает и снимает суперадмин.
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_memo_archive.py`).
     MEMO_ARCHIVE_KEEPER_SET = "memo_archive_keeper_set"
