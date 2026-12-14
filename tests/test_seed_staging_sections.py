@@ -30,6 +30,9 @@ SECTION_FLAGS = sorted(
     for name, field in TenantConfig.model_fields.items()
     if name.endswith("_enabled") and field.annotation is bool
 )
+# Без выключателя флаги остаются умолчаниями схемы: разделы — «выкл.», а «Оформить»
+# (`memo_format_enabled`, spec 0094 §2) — «вкл.», как до своего переключателя.
+DEFAULT_FLAGS = {name: TenantConfig.model_fields[name].default for name in SECTION_FLAGS}
 
 
 @pytest.fixture
@@ -113,14 +116,15 @@ async def test_flag_with_missing_dependency_stays_off_others_on(
 async def test_without_switch_seed_leaves_flags_off(on_staging: None) -> None:
     await seed_demo_data()
 
-    assert await _flags(await seed_demo_tenant()) == dict.fromkeys(SECTION_FLAGS, False)
+    assert await _flags(await seed_demo_tenant()) == DEFAULT_FLAGS
+    assert {name for name, on in DEFAULT_FLAGS.items() if on} == {"memo_format_enabled"}
 
 
 async def test_switch_off_staging_leaves_flags_off(staging_switch: None) -> None:
     # Выключатель попал в .env копии отеля — защиты демо-инструментов его не пускают.
     await seed_demo_data()
 
-    assert await _flags(await seed_demo_tenant()) == dict.fromkeys(SECTION_FLAGS, False)
+    assert await _flags(await seed_demo_tenant()) == DEFAULT_FLAGS
 
 
 async def test_seed_on_hotel_copy_creates_only_tenant_and_services(hotel_copy: None) -> None:

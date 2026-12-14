@@ -1,6 +1,6 @@
 """Страницы раздела управления (`readme/management.md`): сводка дня, справочник
 отеля, вид гостевого чата, журнал изменений, статистика, «Отчёт», «Сотрудники»
-и «Разделы отеля» суперадмина. Главная отеля — в `router.py`.
+«Разделы отеля» и «Помощник: вопросы без ответа» суперадмина. Главная отеля — в `router.py`.
 
 Канон авторизации и рендера — `pages.py`; действия — `knowledge_api.py`,
 `chat_look_api.py`, `team_api.py`, `team_invites_api.py` и `hotel_sections_api.py`.
@@ -20,11 +20,13 @@ from hospitality.staff_portal import (
     pages,
     report,
     shell,
+    staff_help,
     stats,
     summary,
     team,
 )
 from hospitality.staff_portal import queue as queue_page
+from hospitality.staff_portal.checkin import hotel_zone
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -177,4 +179,25 @@ async def hotel_sections_page(request: Request, tenant_slug: str, saved: bool = 
     config = await queue_page.tenant_config(result)
     open_requests = await shell.open_requests_count(result, config)
     context = hotel_sections.build_context(result, config, open_requests=open_requests, saved=saved)
-    return await pages.hotel_page(result, "hotel_sections.html", **context)
+    ai_helpers = staff_help.ai_helpers_context(result, config)
+    return await pages.hotel_page(result, "hotel_sections.html", ai_helpers=ai_helpers, **context)
+
+
+@router.get(
+    "/{tenant_slug}/help/unanswered",
+    response_class=HTMLResponse,
+    summary="«Помощник»: вопросы без ответа (spec 0094 §6)",
+)
+async def staff_help_unanswered_page(request: Request, tenant_slug: str) -> Response:
+    """Вопросы, на которые в справке не нашлось ответа, — по ним основатель дописывает
+    справку. Только суперадмин; остальным 404 — страница не выдаёт, что она есть."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    if not result.is_platform_admin:
+        raise HTTPException(status_code=404)
+    context = await staff_help.unanswered_context(await hotel_zone(result))
+    return await pages.hotel_page(
+        result, "staff_help_unanswered.html", tenant_name=result.tenant_name, **context
+    )

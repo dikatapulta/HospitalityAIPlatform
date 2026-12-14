@@ -196,6 +196,7 @@
 
 <section class="page-section" data-hint="team-members">
   <h2 class="section-title">Состав отеля</h2>
+  {% if ai_helpers_state %}<p class="hint">{{ ai_helpers_state }}</p>{% endif %}
   <label class="team-search">
     {{ icon("search", 18) }}
     <span class="sr-only">Поиск сотрудника</span>
