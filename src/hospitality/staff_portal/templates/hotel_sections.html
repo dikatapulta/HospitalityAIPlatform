@@ -4,7 +4,10 @@
    Контракт селекторов static/hotel_sections.js: форма [data-hotel-sections] (data-endpoint,
    data-failed), [data-show-all] — набора нет, список галочек [data-section-list], галочка
    раздела — input[name="section"] (несъёмная — отмечена и disabled, в набор идёт; у «Обзора»
-   и «Сотрудников» имени нет), ошибка [data-sections-error], итог [data-sections-done]. #}
+   и «Сотрудников» имени нет), ошибка [data-sections-error], итог [data-sections-done].
+   Блок «ИИ-помощники» (spec 0094 §2; контекст — staff_help.ai_helpers_context, действие —
+   POST …/api/sections/ai): форма [data-ai-helpers] (data-endpoint), галочки
+   input[name="staff_help"] и input[name="memo_format"], ошибка [data-ai-helpers-error]. #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
@@ -42,5 +45,25 @@
   <div><button type="submit" class="btn btn-primary">Сохранить</button></div>
   <p class="error" data-sections-error role="alert" hidden></p>
 </form>
+{% if ai_helpers %}
+<form class="card form" data-ai-helpers data-endpoint="{{ ai_helpers.endpoint }}">
+  <fieldset class="field">
+    <legend>{{ ai_helpers.title }}</legend>
+    <p class="hint">{{ ai_helpers.sub }}</p>
+    {% for row in ai_helpers.rows %}
+    <div class="section-row">
+      <label class="check">
+        <input type="checkbox" name="{{ row.key }}"{% if row.checked %} checked{% endif %}{% if not row.model %} aria-describedby="ai-off-{{ row.key }}"{% endif %}>
+        <span>{{ row.label }}</span>
+      </label>
+      {% if not row.model %}<p class="hint" id="ai-off-{{ row.key }}">{{ ai_helpers.server_off }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </fieldset>
+  <p><a href="{{ ai_helpers.unanswered_href }}">{{ ai_helpers.unanswered_label }}</a></p>
+  <div><button type="submit" class="btn btn-primary">Сохранить</button></div>
+  <p class="error" data-ai-helpers-error role="alert" hidden></p>
+</form>
+{% endif %}
 <script src="/staff/static/hotel_sections.js?v={{ hotel_sections_js_version }}" defer></script>
 {% endblock %}

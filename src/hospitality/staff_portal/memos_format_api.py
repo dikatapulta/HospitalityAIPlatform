@@ -1,7 +1,8 @@
 """«Оформить» в черновике записки (spec 0077 §7, PR 6 серии; #936): `POST …/api/memos/format`.
 
 Канон `memos_actions_api.py`: CSRF-щит `browser.require_json_same_origin`, личность —
-`staff_auth.require_role` любого уровня, раздел выключен у отеля — 404. Затем отметка
+`staff_auth.require_role` любого уровня, раздел или переключатель «Оформить» на «Разделах
+отеля» (spec 0094 §2) выключены у отеля — 404. Затем отметка
 согласия автора на Anthropic (`ai_consent.require`, 403 ERR-AUTH-003) — до вызова шлюза;
 модель назначения `memos` не задана — ERR-AI-006 (503) от шлюза, до провайдера. Текст —
 из поля черновика, а не из базы: оформить можно и несохранённое, сохраняет автор сам. Ответ
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hospitality.ai import memo_format
@@ -64,6 +65,9 @@ async def format_draft(
     require_json_same_origin(request)
     staff = await memos.any_role(request)
     config = await memos.require_section(staff)
+    # Переключатель «Оформить» на «Разделах отеля» снят — как выключенный раздел (spec 0094 §2).
+    if not config.memo_format_enabled:
+        raise HTTPException(status_code=404)
     ai_consent.require(staff, AiSection.MEMO_FORMAT)
     # Неизвестный ключ (шаблон удалили, пока черновик открыт) — как свободная форма.
     template = next((t for t in config.memo_templates if t.key == body.template_key), None)

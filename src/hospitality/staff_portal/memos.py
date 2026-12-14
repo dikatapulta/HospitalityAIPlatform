@@ -110,10 +110,16 @@ async def require_section(staff: StaffContext) -> TenantConfig:
     return config
 
 
-def format_on(staff: StaffContext) -> bool:
-    """Кнопка «Оформить» (§7): модель назначения `memos` задана на деплойменте и у автора
-    есть отметка согласия на Anthropic (spec 0082); действие проверяет то же само."""
-    return bool(get_settings().llm_model_memos) and ai_consent.has(staff, AiSection.MEMO_FORMAT)
+def format_switched_on(config: TenantConfig) -> bool:
+    """«Оформить» у отеля: переключатель на «Разделах отеля» (spec 0094 §2) и модель
+    назначения `memos` на деплойменте — без согласия конкретного сотрудника."""
+    return config.memo_format_enabled and bool(get_settings().llm_model_memos)
+
+
+def format_on(staff: StaffContext, config: TenantConfig) -> bool:
+    """Кнопка «Оформить» (§7): переключатель и модель отеля, у автора — отметка согласия
+    на Anthropic (spec 0082); действие проверяет то же само."""
+    return format_switched_on(config) and ai_consent.has(staff, AiSection.MEMO_FORMAT)
 
 
 def confirmation_parts(  # noqa: PLR0913 — поля доказательства, у листа и у требования свои
