@@ -3,7 +3,10 @@
 Карточку собирает `cards.py`: каждое доказательство проверено против нынешнего
 содержимого — текст, правленый в базе мимо приложения, даёт `mismatch` у подписей
 ключом и `content_intact = False`. Открытие отправленной записи пишет строку журнала
-просмотров; выгрузки архива с этой запиской карточка называет (spec 0088 §5).
+просмотров — одну на сотрудника в сутки отеля, а карточка читает последние
+`MAX_VIEWS_READ` строк и их общее число (sec#35: открытие циклом не раздувает журнал и
+не тормозит карточку другим); выгрузки архива с этой запиской карточка называет (spec
+0088 §5).
 
 Ознакомляемый (§13.4) видит текст, ход подписей и свою отметку — без вопросов, просмотров,
 чужих отметок и выбора черновика. У записки о возврате депозита (spec 0095 §5) карточка несёт
@@ -14,10 +17,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING, Final, cast
 
-from sqlalchemy import ColumnElement, exists, or_, select
+from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
@@ -51,6 +54,7 @@ from hospitality.modules.memos.models import (
     MemoView,
     SignatureRole,
 )
+from hospitality.modules.memos.reminding import same_hotel_day
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee
 from hospitality.modules.memos.revision_schemas import (
     MemoRevisionRead,
@@ -67,16 +71,20 @@ from hospitality.modules.memos.schemas import (
     MemoSummary,
     ViewRead,
 )
-from hospitality.shared.db import session_scope
+from hospitality.modules.memos.service import hotel_config
+from hospitality.shared.db import session_scope, utc_now
 
 if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
 
+# Строк «Просмотров» в карточке — последние столько; всего — числом `MemoCard.views_total`.
+MAX_VIEWS_READ: Final = 50
 _EXPORT_FIELDS: Final = set(ArchiveExportRead.model_fields)
 # Чего ознакомляемый не видит (§13.4): переписки, журнала, выбора черновика.
 _HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
     "questions": [],
     "views": [],
+    "views_total": 0,
     "ack_service_keys": [],
     "ack_user_ids": [],
     "ack_reminded_at": None,
@@ -106,20 +114,52 @@ async def _archive_exports(session: AsyncSession, memo: Memo) -> list[MemoArchiv
     return list(exports)
 
 
+async def _log_view(session: AsyncSession, memo: Memo, user_id: uuid.UUID, zone: tzinfo) -> None:
+    """Строка журнала — первое открытие сотрудником в эти сутки отеля; повтор не пишется."""
+    now = utc_now()
+    last = await session.scalar(
+        select(func.max(MemoView.viewed_at)).where(
+            MemoView.memo_id == memo.id, MemoView.user_id == user_id
+        )
+    )
+    if last is not None and same_hotel_day(last, now, zone):
+        return
+    session.add(MemoView(tenant_id=memo.tenant_id, memo_id=memo.id, user_id=user_id, viewed_at=now))
+    await session.flush()
+
+
+async def _views(
+    session: AsyncSession, memo_id: uuid.UUID
+) -> tuple[list[ViewRead], int, dict[uuid.UUID, datetime]]:
+    """Последние `MAX_VIEWS_READ` просмотров по времени, их общее число и первое открытие
+    каждого сотрудника (§13.5: «открыл, не отметил»)."""
+    latest = await session.scalars(
+        select(MemoView)
+        .where(MemoView.memo_id == memo_id)
+        .order_by(MemoView.viewed_at.desc(), MemoView.id.desc())
+        .limit(MAX_VIEWS_READ)
+    )
+    shown = [ViewRead(user_id=view.user_id, viewed_at=view.viewed_at) for view in latest]
+    total = await session.scalar(
+        select(func.count()).select_from(MemoView).where(MemoView.memo_id == memo_id)
+    )
+    first = await session.execute(
+        select(MemoView.user_id, func.min(MemoView.viewed_at))
+        .where(MemoView.memo_id == memo_id)
+        .group_by(MemoView.user_id)
+    )
+    opened: dict[uuid.UUID, datetime] = {row[0]: row[1] for row in first}
+    return shown[::-1], total or 0, opened
+
+
 async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     """Карточка записи участнику; иначе ERR-MEMO-001. Открытие отправленной — в журнал."""
+    zone = (await hotel_config(staff.tenant_id)).tzinfo
     async with session_scope() as session:
         memo, rows, acks = await load_sheet(session, staff, memo_id)
         if memo.sent_at is not None:
-            session.add(MemoView(tenant_id=memo.tenant_id, memo_id=memo.id, user_id=staff.user_id))
-            await session.flush()
-        views = await session.scalars(
-            select(MemoView).where(MemoView.memo_id == memo.id).order_by(MemoView.viewed_at)
-        )
-        view_rows = [ViewRead(user_id=view.user_id, viewed_at=view.viewed_at) for view in views]
-        opened: dict[uuid.UUID, datetime] = {}
-        for view in view_rows:
-            opened.setdefault(view.user_id, view.viewed_at)
+            await _log_view(session, memo, staff.user_id, zone)
+        view_rows, views_total, opened = await _views(session, memo.id)
         based_on_number = (
             await session.scalar(select(Memo.number).where(Memo.id == memo.based_on_id))
             if memo.based_on_id is not None
@@ -154,6 +194,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         ]
     fields = await signed_card(card, await key_histories([card]))
     fields["views"] = view_rows
+    fields["views_total"] = views_total
     fields["revision_task"] = task
     fields["revision_notes"] = notes
     if not party:  # видит записку только как ознакомляемый

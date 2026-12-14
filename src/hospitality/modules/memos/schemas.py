@@ -306,7 +306,9 @@ class MemoCard(MemoSummary):
     questions: list[QuestionRead] = []
     # Вложения в порядке «Приложений» (§5.2); сумма — от байтов хранилища.
     attachments: list[MemoAttachmentRead] = []
+    # Последние просмотры (`reading.MAX_VIEWS_READ`) по времени и их общее число.
     views: list[ViewRead]
+    views_total: int = 0
     # Текст и вложения в базе те же, что были при отправке (хэш на момент отправки сходится).
     content_intact: bool
     # Кто и когда скачал архив месяца с этой запиской (spec 0088 §5).

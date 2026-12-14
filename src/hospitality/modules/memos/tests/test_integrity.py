@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select, text
@@ -13,7 +14,7 @@ from sqlalchemy import func, select, text
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.access import signature_rows
 from hospitality.modules.memos.codec import content_hash, seal_memo
-from hospitality.modules.memos.models import Memo
+from hospitality.modules.memos.models import Memo, SignatureResponse
 from hospitality.modules.memos.route import route_of
 from hospitality.modules.memos.tests.conftest import (
     BODY,
@@ -41,8 +42,8 @@ async def _code(call: Awaitable[object]) -> str:
 
 
 async def test_editing_text_in_database_breaks_the_proof(hotel: Hotel) -> None:
-    """Подпись ключом не сходится с правленым текстом; подпись паролем так и говорит —
-    `password_only`, а не «сходится»; карточка видит, что текст не тот, что при отправке."""
+    """Подпись ключом не сходится с правленым текстом; подпись паролем — тоже: предмет
+    запечатан с доказательством (sec#35); карточка видит, что текст не тот, что при отправке."""
     memo_id = await sent_memo(hotel)
     await act(hotel, hotel.signer_a, memo_id, SIGN)
     with tenant_context(hotel.tenant_id):
@@ -53,9 +54,41 @@ async def test_editing_text_in_database_breaks_the_proof(hotel: Hotel) -> None:
         card = await memos_api.get_memo(hotel.author, memo_id)
     statuses = {row.user_id: row.proof_status for row in card.signatures}
     assert statuses[hotel.author.user_id] is ProofStatus.MISMATCH
-    assert statuses[hotel.signer_a.user_id] is ProofStatus.PASSWORD_ONLY
+    assert statuses[hotel.signer_a.user_id] is ProofStatus.MISMATCH
     assert statuses[hotel.signer_b.user_id] is None
     assert card.content_intact is False
+
+
+async def test_editing_answer_or_time_in_database_is_seen(hotel: Hotel) -> None:
+    """Подпись паролем (sec#35): «Отказ» вместо «Подписал» в открытой колонке — `mismatch`,
+    правленое `signed_at` — карточка показывает время из доказательства."""
+    memo_id = await sent_memo(hotel)
+    await act(hotel, hotel.signer_a, memo_id, SIGN)
+    with tenant_context(hotel.tenant_id):
+        honest = await memos_api.get_memo(hotel.author, memo_id)
+        [signed] = [row for row in honest.signatures if row.user_id == hotel.signer_a.user_id]
+        assert signed.proof_status is ProofStatus.PASSWORD_ONLY and signed.signed_at is not None
+        async with session_scope() as session:
+            [row] = [
+                row
+                for row in await signature_rows(session, memo_id)
+                if row.user_id == hotel.signer_a.user_id
+            ]
+            row.signed_at = signed.signed_at - timedelta(days=3)
+        moved = await memos_api.get_memo(hotel.author, memo_id)
+        async with session_scope() as session:
+            [row] = [
+                row
+                for row in await signature_rows(session, memo_id)
+                if row.user_id == hotel.signer_a.user_id
+            ]
+            row.response = SignatureResponse.REJECTED
+        flipped = await memos_api.get_memo(hotel.author, memo_id)
+    [moved_row] = [row for row in moved.signatures if row.user_id == hotel.signer_a.user_id]
+    assert moved_row.signed_at == signed.signed_at
+    assert moved_row.proof_status is ProofStatus.PASSWORD_ONLY
+    [flipped_row] = [row for row in flipped.signatures if row.user_id == hotel.signer_a.user_id]
+    assert flipped_row.proof_status is ProofStatus.MISMATCH
 
 
 async def test_row_holds_only_ciphertext(hotel: Hotel) -> None:

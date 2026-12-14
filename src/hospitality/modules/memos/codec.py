@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import enum
+import json
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import date
@@ -312,16 +313,39 @@ def answer_text(row: MemoQuestion) -> str | None:
     return _open(row.tenant_id, MemoQuestion.__tablename__, row.id, "answer_ciphertext", blob)
 
 
-def seal_proof(row: MemoSignature, proof: ConfirmationProof) -> bytes:
-    return seal_signature(row, "proof_ciphertext", proof.model_dump_json())
+# Ключ предмета подтверждения рядом с полями доказательства в шифртексте строки листа.
+SEALED_SUBJECT: Final = "memo_subject"
 
 
-def proof(row: MemoSignature) -> ConfirmationProof | None:
+def seal_proof(
+    row: MemoSignature, proof: ConfirmationProof, confirmed: ConfirmationSubject
+) -> bytes:
+    """Доказательство и предмет, который им подтверждён (sec#35). У подписи паролем
+    доказательство к действию и тексту не привязано, и ответ строки (подписал, на
+    переделку, отказ) правился бы в базе незаметно; предмет под ключом шифрования поля
+    такую правку выдаёт. Поля доказательства — прежние: архив и `ConfirmationProof`
+    лишний ключ не читают."""
+    payload = {**proof.model_dump(mode="json"), SEALED_SUBJECT: confirmed.model_dump(mode="json")}
+    return seal_signature(row, "proof_ciphertext", json.dumps(payload, ensure_ascii=False))
+
+
+def _proof_payload(row: MemoSignature) -> str | None:
     blob = row.proof_ciphertext
     if blob is None:
         return None
-    raw = _open(row.tenant_id, MemoSignature.__tablename__, row.id, "proof_ciphertext", blob)
-    return ConfirmationProof.model_validate_json(raw)
+    return _open(row.tenant_id, MemoSignature.__tablename__, row.id, "proof_ciphertext", blob)
+
+
+def proof(row: MemoSignature) -> ConfirmationProof | None:
+    raw = _proof_payload(row)
+    return None if raw is None else ConfirmationProof.model_validate_json(raw)
+
+
+def sealed_subject(row: MemoSignature) -> ConfirmationSubject | None:
+    """Предмет, запечатанный с доказательством; у строк до sec#35 его нет — None."""
+    raw = _proof_payload(row)
+    found = None if raw is None else json.loads(raw).get(SEALED_SUBJECT)
+    return None if found is None else ConfirmationSubject.model_validate(found)
 
 
 def seal_ack_proof(row: MemoAcknowledgement, proof: ConfirmationProof) -> bytes:
