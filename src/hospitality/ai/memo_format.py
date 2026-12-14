@@ -15,6 +15,7 @@ ERR-AI-003 и ERR-AI-007; текст сотруднику по коду выби
 
 from __future__ import annotations
 
+from html import escape
 from typing import Final
 
 from hospitality.ai.gateway import api as gateway
@@ -33,10 +34,12 @@ MAX_TOKENS: Final = 1500
 
 
 def build_request(text: str, template: MemoTemplate | None) -> gateway.LlmRequest:
-    """Запрос «Оформить» — один на кабинет и на evals."""
+    """Запрос «Оформить» — один на кабинет и на evals. Название шаблона пишет менеджер, оно
+    стоит в атрибуте — экранировано, чтобы кавычка не ломала рамку промпта (sec#35)."""
     parts = []
     if template is not None:
-        parts.append(f'<template title="{template.title}">\n{template.body}\n</template>')
+        title = escape(template.title, quote=True)
+        parts.append(f'<template title="{title}">\n{template.body}\n</template>')
     parts.append(f"<text>\n{text}\n</text>")
     return gateway.LlmRequest(
         system=load_prompt(PROMPT_NAME),

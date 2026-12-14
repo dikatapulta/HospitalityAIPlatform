@@ -215,6 +215,35 @@ async def test_signature_sample_is_drawn_from_numbers(
     assert refused.status_code == 422
 
 
+async def test_replacing_the_sample_needs_the_password(
+    client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """Первый образец — без пароля; замена — с паролем кабинета (sec#35): за чужой
+    незапертой сессией рисунок у будущих подписей не подменить."""
+    await _hotel(portal_hotel.tenant_id)
+    staff_login, _ = await _staff(portal_hotel)
+    await _login(client, staff_login)
+    first = await client.post(f"{API}/sample", json={"strokes": STROKES}, headers=SAME_ORIGIN)
+    assert first.json() == {"ok": True}
+    assert "data-sample-password" in (await client.get(PAGE)).text
+
+    other = [[[50, 50], [900, 300]]]
+    url = f"{API}/sample"
+    bare = await client.post(url, json={"strokes": other}, headers=SAME_ORIGIN)
+    assert bare.status_code == 403 and _error(bare)[0] == "ERR-AUTH-017"
+    wrong = await client.post(
+        url, json={"strokes": other, "password": "wrong-pass"}, headers=SAME_ORIGIN
+    )
+    assert wrong.status_code == 403 and _error(wrong) == ("ERR-AUTH-017", "password")
+    page = await client.get(PAGE)
+    assert '<polyline points="10,20 300,200 600,120"/>' in page.text
+
+    replaced = {"strokes": other, "password": PASSWORD}
+    done = await client.post(url, json=replaced, headers=SAME_ORIGIN)
+    assert done.json() == {"ok": True}
+    assert '<polyline points="50,50 900,300"/>' in (await client.get(PAGE)).text
+
+
 async def test_banner_is_for_other_logins_and_disown_needs_password(
     app: FastAPI, client: AsyncClient, portal_hotel: PortalHotel
 ) -> None:
@@ -282,6 +311,10 @@ async def test_manager_resets_signature_in_team(
         assert 'data-action="reset-signature"' in team.text
         done = await manager.post(reset, json={}, headers=SAME_ORIGIN)
         assert done.json() == {"passkeys_revoked": 1}
+        # Себе — нет (RBAC.md, sec#35): своё отвязывают в «Моей подписи» с паролем.
+        own = f"{HOME}/api/team/members/{portal_hotel.user_id}/signature-reset"
+        refused = await manager.post(own, json={}, headers=SAME_ORIGIN)
+        assert refused.status_code == 409 and _error(refused)[0] == "ERR-AUTH-011"
     assert await list_passkeys(user_id) == []
     page = await client.get(PAGE)
     assert "<polyline" not in page.text and "data-sample-redo" not in page.text
