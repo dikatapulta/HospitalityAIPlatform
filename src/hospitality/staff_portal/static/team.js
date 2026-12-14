@@ -15,8 +15,9 @@
  * запроса, а сервер остаётся последним словом (ERR-AUTH-015).
  *
  * Новый менеджер — с паролем того, кто действует (#970): поле в форме появляется
- * при уровне «Менеджер», у «Новой ссылки» приглашения менеджера — по кнопке под
- * строкой. Отказ пароля показывается под полем (team_common.js).
+ * при уровне «Менеджер» (и в карточке менеджера — снять его тоже с паролем, sec#30),
+ * у «Новой ссылки» приглашения менеджера, сброса пароля и отключения — по кнопке,
+ * формой под ней. Отказ пароля показывается под полем (team_common.js).
  *
  * Состав и роли меняются редко — поллинга здесь нет: после успешного действия
  * страница перезагружается (`TeamList.reload` — карточка откроется снова), свежий
@@ -200,14 +201,50 @@
     });
   }
 
-  /* Приглашение менеджера (#970): «Новая ссылка» раскрывает под строкой форму
-   * с паролем, ссылку выдаёт её кнопка. */
-  function toggleReissuePassword(button) {
-    var form = button.closest("[data-card]").querySelector("[data-reissue-password]");
+  /* Форма пароля под кнопкой (#970, sec#30): кнопка раскрывает её, действие делает
+   * отправка формы. */
+  function togglePasswordForm(button, form) {
     form.hidden = !form.hidden;
     button.setAttribute("aria-expanded", String(!form.hidden));
     if (!form.hidden) form.querySelector("input[name=password]").focus();
   }
+
+  function closePasswordForm(button, form) {
+    form.reset();
+    form.querySelector("[data-password-error]").hidden = true;
+    form.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  }
+
+  /* Приглашение менеджера (#970): «Новая ссылка» раскрывает под строкой форму
+   * с паролем, ссылку выдаёт её кнопка. */
+  function toggleReissuePassword(button) {
+    togglePasswordForm(button,
+      button.closest("[data-card]").querySelector("[data-reissue-password]"));
+  }
+
+  /* Сброс пароля и отключение (sec#30): кнопка карточки — форма с паролем под ней. */
+  function cardPasswordForm(button) {
+    return button.closest("[data-card]")
+      .querySelector('[data-confirm-password="' + button.dataset.action + '"]');
+  }
+
+  document.querySelectorAll("[data-confirm-password]").forEach(function (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var password = Team.grantPassword(form, null);
+      if (password === null) return;
+      var button = form.closest("[data-card]")
+        .querySelector('[data-action="' + form.dataset.confirmPassword + '"]');
+      if (form.dataset.confirmPassword === "reset-password") {
+        resetPassword(button, form, password);
+      } else {
+        act("/members/" + button.dataset.userId + "/deactivate", { password: password },
+          "Отключить сотрудника? Он выйдет из кабинета сразу, вернуть можно только новым " +
+          "приглашением.", form);
+      }
+    });
+  });
 
   document.querySelectorAll("[data-reissue-password]").forEach(function (form) {
     form.addEventListener("submit", function (event) {
@@ -242,11 +279,7 @@
         });
       card.querySelectorAll("[data-expired]").forEach(function (item) { item.dataset.expired = "0"; });
       card.querySelector("[data-action=revoke-invite]").textContent = "Отозвать";
-      if (form) {
-        form.reset();
-        form.hidden = true;
-        button.setAttribute("aria-expanded", "false");
-      }
+      if (form) closePasswordForm(button, form);
       showBelow(reissueResult, button);
     } catch (error) {
       if (Team.showPasswordRefusal(form, error)) return;
@@ -272,7 +305,7 @@
     shareOrCopy(url, "Новый пароль для кабинета", Boolean(share));
   });
 
-  async function resetPassword(button) {
+  async function resetPassword(button, form, password) {
     var login = button.dataset.login;
     /* Менеджеру — ещё строка об уведомлении суперадмину (её даёт шаблон). */
     var notice = root.dataset.resetNotice;
@@ -282,12 +315,14 @@
     setBusy(true);
     showStatus("");
     try {
-      var reset = await post("/members/" + button.dataset.userId + "/password-reset");
+      var reset = await post("/members/" + button.dataset.userId + "/password-reset",
+        { password: password });
       resetLoginEl.textContent = reset.login;
       resetUrlEl.textContent = reset.reset_url;
+      closePasswordForm(button, form);
       showBelow(resetResult, button);
     } catch (error) {
-      showStatus(error.message);
+      if (!Team.showPasswordRefusal(form, error)) showStatus(error.message);
     } finally {
       setBusy(false);
     }
@@ -327,11 +362,9 @@
     } else if (button.dataset.action === "reissue-invite") {
       if (button.dataset.managerInvite === "1") toggleReissuePassword(button);
       else reissueInvite(button, null, "");
-    } else if (button.dataset.action === "deactivate") {
-      act("/members/" + button.dataset.userId + "/deactivate", null,
-        "Отключить сотрудника? Он выйдет из кабинета сразу, вернуть можно только новым приглашением.");
-    } else if (button.dataset.action === "reset-password") {
-      resetPassword(button);
+    } else if (button.dataset.action === "deactivate" ||
+        button.dataset.action === "reset-password") {
+      togglePasswordForm(button, cardPasswordForm(button));
     } else if (button.dataset.action === "erase") {
       act("/members/" + button.dataset.userId + "/erase", null, eraseConfirmText(button));
     } else if (button.dataset.action === "keeper-set" || button.dataset.action === "keeper-remove") {

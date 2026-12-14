@@ -35,8 +35,11 @@
    в форме приглашения (#1328) — input[name=job_title], select[name=memo_stage],
    input[name=memo_stage_required]. Пароль перед новым
    менеджером (#970) — data-manager-password / input[name=password] /
-   data-password-error в форме приглашения, списка и карточки; у приглашения
-   «Менеджер» — data-manager-invite на «Новой ссылке» и форма data-reissue-password.
+   data-password-error в форме приглашения, списка и карточки (у карточки —
+   data-current-role: менеджера снимают тоже с паролем, sec#30); у приглашения
+   «Менеджер» — data-manager-invite на «Новой ссылке» и форма data-reissue-password;
+   сброс пароля и отключение (sec#30) — форма data-confirm-password="reset-password" /
+   "deactivate" под кнопкой того же data-action.
    «Пригласить списком» (spec 0072 §4) — team_batch.js: data-batch-open /
    data-batch-panel / data-batch-form / data-batch-build / data-batch-status /
    data-batch-table / data-batch-rows / data-batch-count / template data-batch-row

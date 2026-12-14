@@ -102,7 +102,9 @@ async def reissue_invite(
 
     FOR UPDATE — сериализация с `accept_invite` и отзывом: принятие прежней
     ссылкой после смены хэша её не найдёт, принятое до — даёт ERR-AUTH-004 здесь.
-    `invited_by` остаётся прежним — кто выдал новую ссылку, пишет лог. Новая
+    `invited_by` становится тем, кто выдал новую ссылку (sec#20): гашение при его
+    отключении и снятии с «Менеджера» ищет по этому столбцу, а ссылка теперь у него.
+    Новая
     ссылка — выпуск, поэтому под тем же лимитом, что приглашение (ERR-AUTH-019,
     `staff_invite_limit`): ключ — тот, кто её выдал.
 
@@ -134,6 +136,7 @@ async def reissue_invite(
                 await ensure_manager_invite_room(session, tenant_id, invite.role_key)
             invite.token_hash = hash_invite_token(token)
             invite.expires_at = now + timedelta(hours=get_settings().staff_invite_ttl_hours)
+            invite.invited_by = actor_user_id
             grant = StaffInviteGrant(
                 invite_id=invite.id,
                 invite_token=token,
