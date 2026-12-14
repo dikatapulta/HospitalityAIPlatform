@@ -435,7 +435,7 @@
     идентичности этого отеля, учётка без него — `login=None`. Матрица прав —
     `docs/RBAC.md`. `staff_team.reset_member_passkeys(user_id, tenant_id, *,
     actor_user_id) -> int` — «Сбросить подпись»: гасит ключи подписи учётки
-    (spec 0077 §4), та же граница отеля и суперадмина; себе — можно.
+    (spec 0077 §4), та же граница отеля и суперадмина; себе — нет (ERR-AUTH-011, sec#35).
     `staff_team.set_member_ai_consents(user_id, tenant_id, recipients, *,
     actor_user_id, kept=())` — отметки согласия на ИИ-разделы полным набором (spec 0082
     §2.2), прежние отметки получателей из `kept` (их галочек у отеля нет) не снимаются:
