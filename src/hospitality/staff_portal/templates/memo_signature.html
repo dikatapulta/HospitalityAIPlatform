@@ -3,7 +3,7 @@
    (data-api, data-msg-*), [data-bind-form], [data-no-key], [data-bind-status],
    [data-revoke-form] (data-passkey-id), [data-devices-status], [data-sample-current],
    [data-sample-redo], [data-sample-pad], [data-pad], [data-pad-clear], [data-pad-save],
-   [data-sample-status]. Привязка — только когда bind_refusal пуст и браузер умеет
+   [data-sample-password] (только при замене образца), [data-sample-status]. Привязка — только когда bind_refusal пуст и браузер умеет
    встроенный ключ (иначе — текст no_key_text). data-hint — цели «Помощника» (spec 0094 §4). #}
 {% extends "layout.html" %}
 {% from "_memo_signature_svg.html" import signature_svg %}
@@ -68,6 +68,10 @@
     {% endif %}
     <div class="memo-sample-pad" data-sample-pad{% if sample %} hidden{% endif %}>
       <canvas class="memo-pad" width="1000" height="400" data-pad aria-label="Поле для подписи"></canvas>
+      {% if sample %}
+      <label for="sample-password">Пароль кабинета</label>
+      <input id="sample-password" type="password" name="password" autocomplete="current-password" required data-sample-password>
+      {% endif %}
       <div class="request-actions">
         <button type="button" class="btn btn-ghost" data-pad-clear>Очистить</button>
         <button type="button" class="btn btn-primary" data-pad-save>Сохранить образец</button>

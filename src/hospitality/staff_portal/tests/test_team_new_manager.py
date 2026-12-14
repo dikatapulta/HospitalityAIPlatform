@@ -172,7 +172,8 @@ async def test_deactivated_inviter_manager_invite_is_not_accepted(
     await create_staff_user(other_login, tenant_id=tenant_id, role=StaffRole.MANAGER)
     await submit_login(client, other_login)
 
-    assert (await _post(client, f"/members/{inviter}/deactivate")).status_code == 200
+    deactivated = await _post(client, f"/members/{inviter}/deactivate", {"password": PASSWORD})
+    assert deactivated.status_code == 200
 
     for grant in (manager_invite, senior_invite):
         dead = await second_client.post(
@@ -202,7 +203,11 @@ async def test_manager_lowered_to_senior_loses_issued_manager_invites(
     )
     await submit_login(client, portal_hotel.login)
 
-    lowered_access: dict[str, object] = {"role_key": "senior", "service_keys": _services("senior")}
+    lowered_access: dict[str, object] = {
+        "role_key": "senior",
+        "service_keys": _services("senior"),
+        "password": PASSWORD,  # снять с «Менеджера» — с паролем (sec#30)
+    }
     response = await _post(client, f"/members/{lowered}/access", lowered_access)
     assert response.status_code == 200
 

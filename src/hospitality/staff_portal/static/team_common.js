@@ -111,13 +111,18 @@
     return form.querySelector("select[name=role_key]").value;
   }
 
+  /* Пароль нужен, когда выбран «Менеджер» (#970) или человек сейчас менеджер —
+   * снять его с уровня тоже только с паролем (sec#30, data-current-role карточки). */
+  function needsPassword(form, managerRole) {
+    return selectedRole(form) === managerRole || form.dataset.currentRole === managerRole;
+  }
+
   /* У менеджера блока служб нет — он видит всё; зато есть пароль того, кто его
-   * выпускает (#970). */
+   * выпускает (#970) или снимает. */
   function syncServices(form, managerRole) {
-    var manager = selectedRole(form) === managerRole;
-    form.querySelector("[data-services]").hidden = manager;
+    form.querySelector("[data-services]").hidden = selectedRole(form) === managerRole;
     var password = form.querySelector("[data-manager-password]");
-    if (password) password.hidden = !manager;
+    if (password) password.hidden = !needsPassword(form, managerRole);
   }
 
   function showServicesError(form, text) {
@@ -136,7 +141,7 @@
     return keys.length ? keys : null;
   }
 
-  /* ---------- Пароль перед новым менеджером (#970) ---------- */
+  /* ---------- Пароль того, кто действует (#970, sec#30) ---------- */
 
   var PASSWORD_EMPTY_TEXT = "Введите свой пароль.";
 
@@ -146,11 +151,11 @@
     error.hidden = !text;
   }
 
-  /* Пароль к отправке: "" — не нужен (в форме уровень не «Менеджер»), null — нужен,
-   * но поле пустое (ошибка уже показана). Без managerRole — нужен всегда («Новая
-   * ссылка» у приглашения менеджера). */
+  /* Пароль к отправке: "" — не нужен (уровень не «Менеджер» и человек не менеджер),
+   * null — нужен, но поле пустое (ошибка уже показана). Без managerRole — нужен всегда
+   * («Новая ссылка» у приглашения менеджера, сброс пароля, отключение). */
   function grantPassword(form, managerRole) {
-    if (managerRole && selectedRole(form) !== managerRole) return "";
+    if (managerRole && !needsPassword(form, managerRole)) return "";
     var input = form.querySelector("input[name=password]");
     showPasswordError(form, input.value ? "" : PASSWORD_EMPTY_TEXT);
     if (!input.value) {

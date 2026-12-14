@@ -140,7 +140,7 @@ async def test_member_without_login_is_marked(
     response = await client.get(TEAM_PAGE)
 
     assert "без логина — отключите и пригласите заново" in response.text
-    await _json_post(client, f"{TEAM_API}/members/{member_id}/deactivate")
+    await _json_post(client, f"{TEAM_API}/members/{member_id}/deactivate", {"password": PASSWORD})
     assert "без логина" not in (await client.get(TEAM_PAGE)).text
 
 
@@ -415,7 +415,9 @@ async def test_manager_cannot_change_own_access_or_deactivate_self(
     assert demote.status_code == 409
     assert demote.json()["error"]["code"] == ERR_AUTH_SELF_ACTION
 
-    off = await _json_post(client, f"{TEAM_API}/members/{portal_hotel.user_id}/deactivate")
+    off = await _json_post(
+        client, f"{TEAM_API}/members/{portal_hotel.user_id}/deactivate", {"password": PASSWORD}
+    )
     assert off.status_code == 409
     assert off.json()["error"]["code"] == ERR_AUTH_SELF_ACTION
     assert (await client.get(TEAM_PAGE)).status_code == 200
@@ -432,7 +434,9 @@ async def test_deactivation_kills_session_and_revokes_membership(
     assert (await second_client.get(f"/staff/{HOTEL_SLUG}")).status_code == 200
 
     await submit_login(client, portal_hotel.login)
-    response = await _json_post(client, f"{TEAM_API}/members/{member_id}/deactivate")
+    response = await _json_post(
+        client, f"{TEAM_API}/members/{member_id}/deactivate", {"password": PASSWORD}
+    )
 
     assert response.status_code == 200
     # Сессия погашена немедленно (DoD #48), членство отозвано.
@@ -458,7 +462,7 @@ async def test_member_of_another_hotel_is_not_found(
 
     cases: tuple[tuple[str, dict[str, object] | None], ...] = (
         (f"{TEAM_API}/members/{stranger_id}/access", {"role_key": "manager", "password": PASSWORD}),
-        (f"{TEAM_API}/members/{stranger_id}/deactivate", None),
+        (f"{TEAM_API}/members/{stranger_id}/deactivate", {"password": PASSWORD}),
     )
     for path, payload in cases:
         response = await _json_post(client, path, payload)
@@ -523,7 +527,7 @@ async def test_user_status_stays_consistent_after_deactivation(
         unique_login(), tenant_id=portal_hotel.tenant_id, role=StaffRole.STAFF
     )
     await submit_login(client, portal_hotel.login)
-    await _json_post(client, f"{TEAM_API}/members/{member_id}/deactivate")
+    await _json_post(client, f"{TEAM_API}/members/{member_id}/deactivate", {"password": PASSWORD})
 
     from hospitality.platform.staff_team import list_tenant_members
 

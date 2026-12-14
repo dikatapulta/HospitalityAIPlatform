@@ -39,7 +39,7 @@
 | `staff_confirm.py` | Подтверждение действия сотрудника (spec 0077 §4): `ConfirmationSubject` (отель, запись, действие, SHA-256 содержимого), окно подтверждения, ключом устройства или паролем → `ConfirmationProof`; `verify_proof` — сходится ли сохранённое доказательство с нынешним содержимым (`DISOWNED` — сходится, но ключ отвергнут «Это не я») | #936 |
 | `staff_passkey_history.py` | Что лист подписей говорит о ключе (spec 0077 §4, §9): `passkey_history(ids)` — погашен ли ключ новым паролем по ссылке и был ли сброс пароля по ссылке до его привязки | #936 |
 | `staff_passkey_records.py` | Открытый ключ устройства для проверки подписи без программы (spec 0088 §4.1): `passkey_records(ids)` — и погашенные; SubjectPublicKeyInfo и алгоритм COSE, название, когда привязан и погашен; нечитаемый ключ в ответ не попадает (WARNING `staff.passkey_unreadable`) | #1240 |
-| `staff_invites.py` | Приглашения сотрудников (spec 0033 §3.4, spec 0037 §4): выпуск с логином (формат и занятость в отеле) / отзыв / принятие одноразовой ссылки — всегда новый User, список ожидающих и описание ссылки для страницы принятия; потолок ожидающих приглашений «Менеджер» (`ensure_manager_invite_room`, `ERR-AUTH-020`) и гашение приглашений «Менеджер»/«Старший» при отключении и стирании выпустившего (`revoke_issued_invites`); должность и этап подписи записок из приглашения переходят в членство при принятии, должность в приглашении стирается (#1328) | #48 PR B/F, #368, #970, #1328 |
+| `staff_invites.py` | Приглашения сотрудников (spec 0033 §3.4, spec 0037 §4): выпуск с логином (формат и занятость в отеле) / отзыв / принятие одноразовой ссылки — всегда новый User, список ожидающих и описание ссылки для страницы принятия; потолок ожидающих приглашений «Менеджер» (`ensure_manager_invite_room`, `ERR-AUTH-020`) и гашение приглашений «Менеджер»/«Старший» при отключении и стирании выпустившего и при снятии его с «Менеджера» — только этого отеля (`revoke_issued_invites`, sec#20); должность и этап подписи записок из приглашения переходят в членство при принятии, должность в приглашении стирается (#1328) | #48 PR B/F, #368, #970, #1328 |
 | `staff_invite_reissue.py` | «Новая ссылка» у приглашения и истёкшие в списке ([spec 0037](../../../docs/specs/0037-staff-hotel-login.md) §4): `reissue_invite` меняет токен и срок в той же строке, `list_expired_invites` — истёкшие за 14 дней; выделено из `staff_invites.py` (R-3) | #944 |
 | `staff_invite_batch.py` | Приглашения списком ([spec 0072](../../../docs/specs/0072-mentor-exam-rollout.md) §4): до 100 строк «имя — логин» с одними уровнем и службами — весь список или ни одного (`ERR-AUTH-012` с номерами строк в `details`), одной транзакцией; выделено из `staff_invites.py` (R-3) | #898 |
 | `staff_invite_limit.py` | Лимит выпуска приглашений по (tenant, менеджер), общий для трёх дверей выпуска — по одному, списком и «Новая ссылка» (`ERR-AUTH-019`, 429): проверка до записи, учёт только выпущенного | #163 |
@@ -342,7 +342,8 @@
     HTTP-конвейера.
   - `staff_auth.logout(token)`; `staff_auth.deactivate_user(user_id, *,
     actor_user_id)` — одна транзакция: статус, сессии, членства, ключи подписи
-    (DoD #48, ADR-008 §8);
+    (DoD #48, ADR-008 §8); `deactivate_user_in(session, user_id)` — то же в
+    транзакции вызывающего (счётчики — для `log_user_deactivated` после коммита);
     `staff_credentials.hash_password(password, *, personal, hotel)`/`verify_password`/
     `normalize_login`/`require_login_format`/`password_external_id`/
     `parse_password_external_id`/`reserve_login_attempt` — канон паролей и
@@ -384,7 +385,8 @@
     пишет `revoked_at` (миграция `0072`), отзывает и истёкшее («Убрать»).
   - `staff_invite_reissue.reissue_invite(invite_id, *, tenant_id,
     actor_user_id) -> StaffInviteGrant` — новая ссылка взамен прежней, данные
-    те же, срок заново; принятое, отозванное, чужое — `ERR-AUTH-004`; логин
+    те же, срок заново, `invited_by` — тот, кто выдал (sec#20); принятое, отозванное,
+    чужое — `ERR-AUTH-004`; логин
     истёкшего, ушедший другому, — `ERR-AUTH-012` (409).
     `list_expired_invites(tenant_id)` — истёкшие, не отозванные, за
     `EXPIRED_INVITE_SHOWN_DAYS` (14) дней. `invite_role(invite_id, tenant_id) ->
@@ -411,11 +413,15 @@
     не влезает — `ERR-AUTH-019`, 429, лог `staff.invite_rate_limited`) и учёт
     после. Бюджет тратит только выпущенное; Redis недоступен — fail-open.
   - `staff_team.list_tenant_members(tenant_id)` / `change_member_access(user_id,
-    tenant_id, role, *, service_keys, actor_user_id)` / `deactivate_member(user_id,
-    tenant_id, *, actor_user_id)` — состав отеля для страницы «Сотрудники»
+    tenant_id, role, *, service_keys, actor_user_id, actor=None,
+    password_confirmed=False)` / `deactivate_member(user_id, tenant_id, *,
+    actor_user_id, actor=None)` — состав отеля для страницы «Сотрудники»
     (`TenantMemberView.invite_accepted_at` — когда принято приглашение учётки,
     `staff_invites.accepted_at_by_user`, #1135). Снятие с «Менеджера» гасит его
-    непринятые приглашения «Менеджер» и «Старший» (`revoke_issued_invites`, #970).
+    непринятые приглашения «Менеджер» и «Старший» этого отеля (`revoke_issued_invites(…,
+    tenant_id=…)`, #970, sec#20) и без `password_confirmed` отказывает `ERR-AUTH-017`
+    (sec#30). Снятие и отключение пишут строку журнала от `actor` — «Снят менеджер»,
+    «Отключён сотрудник»; отключение — одной транзакцией в сессии отеля.
     `staff_team.staffed_service_keys(tenant_id) -> frozenset[str]` — службы
     с хотя бы одним активным сотрудником (живое членство, не отключённая
     учётка): заявку службы без сотрудников лестница spec 0045 §4 сразу
@@ -429,7 +435,7 @@
     идентичности этого отеля, учётка без него — `login=None`. Матрица прав —
     `docs/RBAC.md`. `staff_team.reset_member_passkeys(user_id, tenant_id, *,
     actor_user_id) -> int` — «Сбросить подпись»: гасит ключи подписи учётки
-    (spec 0077 §4), та же граница отеля и суперадмина; себе — можно.
+    (spec 0077 §4), та же граница отеля и суперадмина; себе — нет (ERR-AUTH-011, sec#35).
     `staff_team.set_member_ai_consents(user_id, tenant_id, recipients, *,
     actor_user_id, kept=())` — отметки согласия на ИИ-разделы полным набором (spec 0082
     §2.2), прежние отметки получателей из `kept` (их галочек у отеля нет) не снимаются:
@@ -597,7 +603,8 @@
     (manager)` + флаг (иначе 403 `ERR-AUTH-003`); флаг перепроверяется в
     транзакции действия.
   - `staff_superadmin.issue_password_reset(user_id, tenant_id, *,
-    actor_user_id) -> PasswordResetGrant` / `erase_member(user_id, tenant_id,
+    actor_user_id, actor=None) -> PasswordResetGrant` (строка журнала «Выдана ссылка
+    нового пароля» от `actor`, sec#30) / `erase_member(user_id, tenant_id,
     *, actor_user_id)` — цель обязана иметь членство в отеле (`ERR-AUTH-008`),
     не своя (`ERR-AUTH-011`), не суперадмин (`ERR-AUTH-013`). Ссылку выдаёт и
     менеджер отеля — только сотруднику и старшему (`MANAGER_RESETTABLE_ROLES`) без
@@ -605,7 +612,8 @@
     `MANAGER_PASSWORD_RESET_ISSUED`, лог — с `by_superadmin` (#944).
   - `staff_password_reset.describe_password_reset(token)` /
     `accept_password_reset(token, *, password)` — анонимная дверь ссылки;
-    невалидная — `ERR-AUTH-014`.
+    невалидная — `ERR-AUTH-014`; в том числе ссылка, которую выдавший больше не вправе
+    выдать (`staff_superadmin.reset_issuer_entitled`, sec#21).
   - `staff_team` не даёт менеджеру сменить роль или отключить суперадмина
     (`ERR-AUTH-013`) и не показывает стёртых (`TenantMemberView.
     is_platform_admin` — пометка строки).

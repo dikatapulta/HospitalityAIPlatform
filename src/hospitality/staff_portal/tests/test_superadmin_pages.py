@@ -46,8 +46,10 @@ async def _superadmin_session(client: AsyncClient, portal_hotel: PortalHotel) ->
     return user_id
 
 
-async def _json_post(client: AsyncClient, path: str) -> httpx.Response:
-    return await client.post(path, json={}, headers=SAME_ORIGIN)
+async def _json_post(
+    client: AsyncClient, path: str, payload: dict[str, object] | None = None
+) -> httpx.Response:
+    return await client.post(path, json=payload or {}, headers=SAME_ORIGIN)
 
 
 def test_superadmin_alert_role_names_match_cabinet() -> None:
@@ -159,7 +161,7 @@ async def test_manager_cannot_call_superadmin_actions(
         f"{TEAM_API}/members/{member_id}/erase",
         f"{TEAM_API}/members/{other_manager_id}/password-reset",
     ):
-        response = await _json_post(client, path)
+        response = await _json_post(client, path, {"password": PASSWORD})
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "ERR-AUTH-003"
 
@@ -173,7 +175,9 @@ async def test_manager_resets_staff_password(
         member_login, tenant_id=portal_hotel.tenant_id, role=StaffRole.SENIOR
     )
     await submit_login(client, portal_hotel.login)
-    issued = await _json_post(client, f"{TEAM_API}/members/{member_id}/password-reset")
+    issued = await _json_post(
+        client, f"{TEAM_API}/members/{member_id}/password-reset", {"password": PASSWORD}
+    )
     assert issued.status_code == 200
     body = issued.json()
     assert body["login"] == member_login
@@ -193,7 +197,9 @@ async def test_reset_link_flow_end_to_end(
     )
     await _superadmin_session(client, portal_hotel)
 
-    issued = await _json_post(client, f"{TEAM_API}/members/{member_id}/password-reset")
+    issued = await _json_post(
+        client, f"{TEAM_API}/members/{member_id}/password-reset", {"password": PASSWORD}
+    )
 
     assert issued.status_code == 200
     body = issued.json()
@@ -252,6 +258,8 @@ async def test_superadmin_row_is_untouchable_from_cabinet(
 ) -> None:
     admin_id, _ = await create_superadmin(portal_hotel.tenant_id, unique_login())
     await submit_login(client, portal_hotel.login)
-    response = await _json_post(client, f"{TEAM_API}/members/{admin_id}/deactivate")
+    response = await _json_post(
+        client, f"{TEAM_API}/members/{admin_id}/deactivate", {"password": PASSWORD}
+    )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "ERR-AUTH-013"

@@ -9,6 +9,8 @@
 с клиента оно не приходит. Отказы — каталогом ошибок платформы: ERR-AUTH-017 (пароль),
 ERR-AUTH-006 (бюджет попыток входа), ERR-AUTH-018 (привязка: не запомненный вход
 не с телефона, суперадмин, пять устройств, ответ ключа не прошёл). В логах — только id.
+Замена образца — с паролем кабинета, как отвязка (sec#35): за чужой незапертой сессией
+рисунок у будущих подписей не подменить; первый образец — без пароля.
 """
 
 from __future__ import annotations
@@ -35,6 +37,14 @@ class PasswordBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     password: str = Field(min_length=1, max_length=_PASSWORD_MAX_LENGTH)
+
+
+class SampleBody(memos_api.SignatureStrokes):
+    """Образец и пароль кабинета — пароль нужен, когда образец уже есть (замена)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_LENGTH)
 
 
 class FinishBody(BaseModel):
@@ -106,8 +116,18 @@ async def revoke_device(
 
 
 @router.post("/sample", summary="Сохранить образец подписи")
-async def save_sample(request: Request, body: memos_api.SignatureStrokes) -> dict[str, bool]:
-    """Новый образец; прежний гасится и остаётся у листов, где он уже стоит (§4)."""
+async def save_sample(request: Request, body: SampleBody) -> dict[str, bool]:
+    """Новый образец; прежний гасится и остаётся у листов, где он уже стоит (§4). Замена —
+    с паролем кабинета под бюджетами входа: нет пароля — ERR-AUTH-017 без траты попытки."""
     staff = await _actor(request)
-    await memos_api.set_signature_sample(staff, body)
+    if await memos_api.current_signature_sample(staff) is not None:
+        if body.password is None:
+            raise staff_passkeys.confirmation_refused("password")
+        await staff_passkeys.require_password(
+            staff,
+            body.password,
+            client_ip=client_ip(request),
+            device_token=_device_token(request),
+        )
+    await memos_api.set_signature_sample(staff, memos_api.SignatureStrokes(strokes=body.strokes))
     return {"ok": True}
