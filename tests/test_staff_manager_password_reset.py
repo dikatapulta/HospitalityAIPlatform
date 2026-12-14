@@ -1,10 +1,11 @@
 """Сброс пароля менеджером отеля (#944, spec 0044 §4): сотруднику и старшему —
-сам, менеджеру — только суперадмин; уведомление основателю тем же путём."""
+сам, менеджеру — только суперадмин; уведомление основателю тем же путём; ссылка
+живёт, пока выдавший вправе её выдать (sec#21)."""
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 
 import pytest
 from sqlalchemy import select, update
@@ -21,12 +22,19 @@ from hospitality.platform.models import (
 from hospitality.platform.staff_auth import ERR_AUTH_FORBIDDEN
 from hospitality.platform.staff_password_policy import ERR_AUTH_PASSWORD_GUESSABLE
 from hospitality.platform.staff_password_reset import (
+    ERR_AUTH_RESET_INVALID,
     accept_password_reset,
+    describe_password_reset,
     password_set_by_link_at,
 )
 from hospitality.platform.staff_push import StaffPushSubscription
 from hospitality.platform.staff_superadmin import issue_password_reset
-from hospitality.platform.staff_team import ERR_AUTH_SELF_ACTION, ERR_AUTH_SUPERADMIN_TARGET
+from hospitality.platform.staff_team import (
+    ERR_AUTH_SELF_ACTION,
+    ERR_AUTH_SUPERADMIN_TARGET,
+    change_member_access,
+    deactivate_member,
+)
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import configure_logging
@@ -193,3 +201,58 @@ async def test_new_password_deletes_push_subscriptions_of_the_account(tenant: Te
                 )
             ).all()
     assert [tuple(row) for row in rows] == [(manager_id, colleague_phone)]
+
+
+async def _lowered(tenant: Tenant, issuer_id: uuid.UUID, target_id: uuid.UUID) -> None:
+    admin_id, _ = await create_superadmin(tenant.id, unique_login())
+    await change_member_access(
+        issuer_id,
+        tenant.id,
+        StaffRole.SENIOR,
+        service_keys=["reception"],
+        actor_user_id=admin_id,
+        password_confirmed=True,
+    )
+
+
+async def _deactivated(tenant: Tenant, issuer_id: uuid.UUID, target_id: uuid.UUID) -> None:
+    admin_id, _ = await create_superadmin(tenant.id, unique_login())
+    await deactivate_member(issuer_id, tenant.id, actor_user_id=admin_id)
+
+
+async def _target_raised(tenant: Tenant, issuer_id: uuid.UUID, target_id: uuid.UUID) -> None:
+    await change_member_access(
+        target_id, tenant.id, StaffRole.MANAGER, service_keys=[], actor_user_id=issuer_id
+    )
+
+
+@pytest.mark.parametrize("change", [_lowered, _deactivated, _target_raised])
+async def test_manager_link_dies_with_the_right_to_issue_it(
+    tenant: Tenant,
+    change: Callable[[Tenant, uuid.UUID, uuid.UUID], Awaitable[None]],
+) -> None:
+    """sec#21: ссылка менеджера живёт, пока он вправе её выдать — снятие с «Менеджера»,
+    отключение выдавшего и подъём цели до «Менеджера» делают её неотличимой от истёкшей."""
+    issuer_id, _ = await _member(tenant, StaffRole.MANAGER)
+    target_id, _ = await _member(tenant, StaffRole.SENIOR)
+    reset = await issue_password_reset(target_id, tenant.id, actor_user_id=issuer_id)
+    assert await describe_password_reset(reset.reset_token) is not None
+
+    await change(tenant, issuer_id, target_id)
+
+    assert await describe_password_reset(reset.reset_token) is None
+    with pytest.raises(AppError) as error:
+        await accept_password_reset(reset.reset_token, password=NEW_PASSWORD)
+    assert error.value.code == ERR_AUTH_RESET_INVALID
+
+
+async def test_superadmin_link_survives_target_raise(tenant: Tenant) -> None:
+    """Пароль менеджера суперадмин сбрасывает и так — его ссылку подъём цели не гасит."""
+    admin_id, _ = await create_superadmin(tenant.id, unique_login())
+    target_id, _ = await _member(tenant, StaffRole.SENIOR)
+    reset = await issue_password_reset(target_id, tenant.id, actor_user_id=admin_id)
+    await change_member_access(
+        target_id, tenant.id, StaffRole.MANAGER, service_keys=[], actor_user_id=admin_id
+    )
+
+    await accept_password_reset(reset.reset_token, password=NEW_PASSWORD)

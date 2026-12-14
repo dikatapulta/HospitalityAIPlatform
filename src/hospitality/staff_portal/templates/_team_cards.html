@@ -24,15 +24,25 @@
 </fieldset>
 {% endmacro %}
 
-{# Пароль того, кто выпускает менеджера (#970): в формах с уровнем — виден, пока выбран
-   «Менеджер» (team_common.js), у «Новой ссылки» — всегда внутри своей формы. #}
-{% macro manager_password(input_id, shown=False) %}
+{# Пароль того, кто действует (#970, sec#30): в формах с уровнем — виден, пока выбран
+   «Менеджер» или человек сейчас менеджер (team_common.js), у «Новой ссылки», сброса
+   пароля и отключения — всегда внутри своей формы. #}
+{% macro manager_password(input_id, shown=False, hint="Менеджер получит доступ ко всему кабинету. Подтвердите своим паролем, что это делаете вы.") %}
 <div class="manager-password" data-manager-password{% if not shown %} hidden{% endif %}>
   <label for="{{ input_id }}">Ваш пароль</label>
   <input id="{{ input_id }}" name="password" type="password" autocomplete="current-password">
-  <p class="hint">Менеджер получит доступ ко всему кабинету. Подтвердите своим паролем, что это делаете вы.</p>
+  <p class="hint">{{ hint }}</p>
   <p class="error" data-password-error hidden></p>
 </div>
+{% endmacro %}
+
+{# Форма пароля под кнопкой действия (sec#30): кнопка с `data-action` раскрывает её,
+   отправка — само действие (team.js). #}
+{% macro confirm_password_form(action, member, hint, submit, submit_class) %}
+<form class="form confirm-password" data-confirm-password="{{ action }}" hidden>
+  {{ manager_password(action ~ "-password-" ~ member.user_id, shown=True, hint=hint) }}
+  <button type="submit" class="btn {{ submit_class }}">{{ submit }}</button>
+</form>
 {% endmacro %}
 
 {# Флажок «Обязательный» этапа подписи — `.check`, а не `.chip`: подпись чипа не
@@ -139,7 +149,8 @@
     </form>
     {% endif %}
     {% if member.can_manage %}
-    <form class="form role-form" data-access-form data-user-id="{{ member.user_id }}">
+    <form class="form role-form" data-access-form data-user-id="{{ member.user_id }}"
+          data-current-role="{{ member.role_key }}">
       <label for="role-{{ member.user_id }}">Уровень</label>
       <select id="role-{{ member.user_id }}" name="role_key">
         {% for role in role_choices %}
@@ -148,7 +159,11 @@
         {% endfor %}
       </select>
       {{ services_block(member.service_keys) }}
+      {% if member.role_key == manager_role_key %}
+      {{ manager_password("password-" ~ member.user_id, shown=True, hint="Уровень менеджера меняется только с вашим паролем — подтвердите, что это делаете вы.") }}
+      {% else %}
       {{ manager_password("password-" ~ member.user_id) }}
+      {% endif %}
       <div class="request-actions">
         <button type="submit" class="btn btn-primary">Сохранить</button>
       </div>
@@ -157,7 +172,7 @@
     {% if member.can_reset or member.can_reset_signature or member.keeper_action %}
     <div class="request-actions">
       {% if member.can_reset %}
-      <button type="button" class="btn btn-ghost" data-action="reset-password"
+      <button type="button" class="btn btn-ghost" data-action="reset-password" aria-expanded="false"
               data-user-id="{{ member.user_id }}" data-login="{{ member.login }}">Сбросить пароль</button>
       {% endif %}
       {% if member.can_reset_signature %}
@@ -169,12 +184,15 @@
               data-user-id="{{ member.user_id }}" data-confirm="{{ member.keeper_action.confirm }}">{{ member.keeper_action.label }}</button>
       {% endif %}
     </div>
+    {% if member.can_reset %}
+    {{ confirm_password_form("reset-password", member, "По ссылке можно задать новый пароль и войти под этим сотрудником. Подтвердите своим паролем, что это делаете вы.", "Выдать ссылку", "btn-primary") }}
+    {% endif %}
     {% endif %}
     {% if member.can_manage or member.can_erase %}
     <div class="request-actions team-danger">
       {% if member.can_manage %}
       <button type="button" class="btn btn-danger" data-action="deactivate"
-              data-user-id="{{ member.user_id }}">Отключить</button>
+              data-user-id="{{ member.user_id }}" aria-expanded="false">Отключить</button>
       {% endif %}
       {% if member.can_erase %}
       <button type="button" class="btn btn-danger" data-action="erase"
@@ -182,6 +200,9 @@
               data-name="{{ member.display_name }}">Стереть учётку</button>
       {% endif %}
     </div>
+    {% if member.can_manage %}
+    {{ confirm_password_form("deactivate", member, "Отключение не отменить — вернуть сотрудника можно только новым приглашением. Подтвердите своим паролем, что это делаете вы.", "Отключить", "btn-danger") }}
+    {% endif %}
     {% endif %}
 {% endcall %}
 {% endmacro %}

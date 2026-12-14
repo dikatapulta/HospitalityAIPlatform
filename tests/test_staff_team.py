@@ -22,6 +22,8 @@ from hospitality.platform.models import (
     UserStatus,
 )
 from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND, login, resolve_staff_session
+from hospitality.platform.staff_invites import create_invite, describe_invite
+from hospitality.platform.staff_passkeys import ERR_AUTH_CONFIRMATION_FAILED
 from hospitality.platform.staff_team import (
     ERR_AUTH_SELF_ACTION,
     change_member_access,
@@ -234,3 +236,76 @@ async def test_revoked_sessions_do_not_count_as_activity(
     members = {member.user_id: member for member in await list_tenant_members(tenant_id)}
     assert members[member_id].last_active_at is None
     assert manager_id in members
+
+
+async def test_lowering_a_manager_needs_confirmed_password(
+    hotel: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """sec#30: снять с «Менеджера» — только с паролем, проверенным HTTP-действием;
+    уровень читается в транзакции смены. Другие смены пароля не спрашивают."""
+    tenant_id, manager_id = hotel
+    other_id = await create_staff_user(unique_login(), tenant_id=tenant_id, role=StaffRole.MANAGER)
+    staff_id = await create_staff_user(unique_login(), tenant_id=tenant_id, role=StaffRole.STAFF)
+
+    with pytest.raises(AppError) as error:
+        await change_member_access(
+            other_id,
+            tenant_id,
+            StaffRole.SENIOR,
+            service_keys=["reception"],
+            actor_user_id=manager_id,
+        )
+    assert error.value.code == ERR_AUTH_CONFIRMATION_FAILED
+    await change_member_access(
+        staff_id, tenant_id, StaffRole.SENIOR, service_keys=["reception"], actor_user_id=manager_id
+    )
+    roles = {member.user_id: member.role_key for member in await list_tenant_members(tenant_id)}
+    assert (roles[other_id], roles[staff_id]) == (StaffRole.MANAGER, StaffRole.SENIOR)
+
+    await change_member_access(
+        other_id,
+        tenant_id,
+        StaffRole.SENIOR,
+        service_keys=["reception"],
+        actor_user_id=manager_id,
+        password_confirmed=True,
+    )
+    roles = {member.user_id: member.role_key for member in await list_tenant_members(tenant_id)}
+    assert roles[other_id] is StaffRole.SENIOR
+
+
+async def test_lowering_revokes_issued_invites_of_this_hotel_only(
+    hotel: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """sec#20: снятие с «Менеджера» в одном отеле не гасит приглашения, выпущенные
+    учёткой в другом (второе членство бывает только прямым SQL — так и заводится)."""
+    tenant_id, manager_id = hotel
+    lowered_id = await create_staff_user(
+        unique_login(), tenant_id=tenant_id, role=StaffRole.MANAGER
+    )
+    async with platform_session_scope() as session:
+        other = Tenant(slug="hotel-b", name="Hotel B")
+        session.add(other)
+        await session.flush()
+        other_id = other.id
+        session.add(
+            TenantMembership(user_id=lowered_id, tenant_id=other_id, role_key=StaffRole.MANAGER)
+        )
+    here = await create_invite(
+        tenant_id, StaffRole.SENIOR, "Здесь", unique_login(), invited_by=lowered_id
+    )
+    there = await create_invite(
+        other_id, StaffRole.SENIOR, "Там", unique_login(), invited_by=lowered_id
+    )
+
+    await change_member_access(
+        lowered_id,
+        tenant_id,
+        StaffRole.STAFF,
+        service_keys=["reception"],
+        actor_user_id=manager_id,
+        password_confirmed=True,
+    )
+
+    assert await describe_invite(here.invite_token) is None
+    assert await describe_invite(there.invite_token) is not None

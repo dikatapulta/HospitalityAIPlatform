@@ -15,6 +15,11 @@
 второе видит `used_at`. Суперадмину ссылку не выдают (ERR-AUTH-013), а если
 строка всё же есть — принятие её не примет: пароль суперадмина задаётся
 только командой на сервере.
+
+Ссылка жива, только пока выдавший вправе выдать её и сейчас
+(`staff_superadmin.reset_issuer_entitled`, sec#21): ссылка менеджера, ушедшего
+с уровня или отключённого, и ссылка на того, кто с тех пор стал менеджером,
+неразличимы с истёкшей — тот же ERR-AUTH-014.
 """
 
 from __future__ import annotations
@@ -43,7 +48,7 @@ from hospitality.platform.staff_credentials import (
 )
 from hospitality.platform.staff_passkeys import PasskeyRevokeReason, revoke_user_passkeys
 from hospitality.platform.staff_password_policy import load_hotel_words
-from hospitality.platform.staff_superadmin import hash_token
+from hospitality.platform.staff_superadmin import hash_token, reset_issuer_entitled
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -97,7 +102,11 @@ async def describe_password_reset(token: str) -> PasswordResetInvitation | None:
             return None
         reset, identity, user = row
         parsed = parse_password_external_id(identity.external_id)
-        if not _usable(reset, user) or parsed is None:
+        if (
+            not _usable(reset, user)
+            or parsed is None
+            or not await reset_issuer_entitled(session, reset, user.id, parsed[0])
+        ):
             return None
         tenant = await session.get(Tenant, parsed[0])
     if tenant is None:
@@ -175,6 +184,14 @@ async def _accept_locked(
         or tenant.id != current_tenant_id()
         or not _usable(reset, user)
     ):
+        raise _invalid_reset()
+    if not await reset_issuer_entitled(session, reset, user.id, tenant.id):
+        logger.warning(
+            "staff.password_reset_refused",
+            user_id=str(user.id),
+            tenant_id=str(tenant.id),
+            reason="issuer_not_entitled",
+        )
         raise _invalid_reset()
     now = utc_now()
     identity.secret_hash = secret_hash

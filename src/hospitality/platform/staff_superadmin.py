@@ -53,6 +53,12 @@ from hospitality.platform.models import (
     UserIdentityKind,
     UserStatus,
 )
+from hospitality.platform.staff_actions import (
+    StaffAction,
+    StaffActionRecord,
+    StaffActor,
+    record_staff_action,
+)
 from hospitality.platform.staff_auth import (
     ERR_AUTH_FORBIDDEN,
     ERR_AUTH_INVALID_CREDENTIALS,
@@ -287,14 +293,7 @@ async def _reset_actor_is_superadmin(
         raise _forbidden()
     if actor.is_platform_admin:
         return True
-    actor_role = await session.scalar(
-        select(TenantMembership.role_key).where(
-            TenantMembership.user_id == actor_user_id,
-            TenantMembership.tenant_id == tenant_id,
-            TenantMembership.status == MembershipStatus.ACTIVE,
-        )
-    )
-    if actor_role is not StaffRole.MANAGER:
+    if await _active_role(session, actor_user_id, tenant_id) is not StaffRole.MANAGER:
         raise _forbidden()
     return False
 
@@ -393,8 +392,54 @@ async def _expire_live_resets(
     )
 
 
+async def _active_role(
+    session: AsyncSession, user_id: uuid.UUID, tenant_id: uuid.UUID
+) -> StaffRole | None:
+    """Уровень действующего членства в этом отеле; нет такого — None."""
+    return await session.scalar(
+        select(TenantMembership.role_key).where(
+            TenantMembership.user_id == user_id,
+            TenantMembership.tenant_id == tenant_id,
+            TenantMembership.status == MembershipStatus.ACTIVE,
+        )
+    )
+
+
+async def reset_issuer_entitled(
+    session: AsyncSession,
+    reset: StaffPasswordReset,
+    target_user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+) -> bool:
+    """Ссылку выдал тот, кто вправе выдать её и сейчас (sec#21) — проверка при показе
+    и принятии (`staff_password_reset`).
+
+    Право менеджера проверено при выдаче, а ссылка живёт сутки: выдавший мог за это
+    время уйти с «Менеджера», быть отключён или стёрт, а цель — стать менеджером или
+    хранителем архива, чей пароль меняет только суперадмин. Поэтому выдавший —
+    действующая учётка; не суперадмин — ещё действующий менеджер этого отеля, а цель —
+    в `MANAGER_RESETTABLE_ROLES` и не хранитель архива. Гасить ссылки при каждой такой
+    смене не нужно: они перестают работать сами."""
+    if reset.issued_by is None:
+        return False
+    issuer = await session.get(User, reset.issued_by)
+    if issuer is None or issuer.status is not UserStatus.ACTIVE:
+        return False
+    if issuer.is_platform_admin:
+        return True
+    return (
+        await _active_role(session, issuer.id, tenant_id) is StaffRole.MANAGER
+        and await _active_role(session, target_user_id, tenant_id) in MANAGER_RESETTABLE_ROLES
+        and not await _keeps_memo_archive(session, target_user_id)
+    )
+
+
 async def issue_password_reset(
-    user_id: uuid.UUID, tenant_id: uuid.UUID, *, actor_user_id: uuid.UUID
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    *,
+    actor_user_id: uuid.UUID,
+    actor: StaffActor | None = None,
 ) -> PasswordResetGrant:
     """Выдать одноразовую ссылку нового пароля (spec 0044 §4).
 
@@ -402,9 +447,11 @@ async def issue_password_reset(
     кроме себя и суперадмина; менеджер отеля — только сотруднику и старшему
     (`MANAGER_RESETTABLE_ROLES`), не хранящим архив записок, иначе ERR-AUTH-003; себе —
     ERR-AUTH-011.
-    Уведомление основателю — в обоих случаях, своим текстом. Новая ссылка
-    гасит прежние того же сотрудника. До использования ссылки ничего не
-    меняется: старый пароль работает, сессии живы."""
+    Уведомление основателю — в обоих случаях, своим текстом; строка журнала отеля
+    «Выдана ссылка нового пароля» от `actor` — тоже (sec#30). Пароль того, кто выдаёт,
+    спрашивает HTTP-действие до вызова. Новая ссылка гасит прежние того же
+    сотрудника. До использования ссылки ничего не меняется: старый пароль работает,
+    сессии живы."""
     token = secrets.token_urlsafe(32)
     now = utc_now()
     expires_at = now + timedelta(hours=get_settings().staff_password_reset_ttl_hours)
@@ -442,6 +489,12 @@ async def issue_password_reset(
                     expires_at=expires_at,
                 )
             )
+            if actor is not None:
+                record_staff_action(
+                    session,
+                    actor,
+                    StaffActionRecord(action=StaffAction.MEMBER_PASSWORD_RESET_ISSUED),
+                )
             await _announce(
                 session,
                 SuperadminActionKind.PASSWORD_RESET_ISSUED

@@ -7,7 +7,9 @@
 
 Новый менеджер — только с паролем того, кто действует (#970, слово основателя 14.11):
 приглашение уровня «Менеджер», «Новая ссылка» у такого приглашения и смена уровня на
-него зовут `staff_manager_grants.require_grant_password` до выпуска.
+него зовут `staff_manager_grants.require_grant_password` до выпуска. Тот же пароль —
+перед ссылкой нового пароля, отключением и снятием с «Менеджера» (sec#30): из незапертой
+сессии менеджера их не сделать.
 
 Канон — `queue_api.py`: CSRF-щит `require_json_same_origin` и `require_role` напрямую.
 """
@@ -100,6 +102,12 @@ class ReissueBody(BaseModel):
     password: str | None = Field(default=None, max_length=256)
 
 
+class ConfirmBody(BaseModel):
+    """Пароль того, кто действует, — у ссылки нового пароля и отключения (sec#30)."""
+
+    password: str | None = Field(default=None, max_length=256)
+
+
 class AiConsentBody(BaseModel):
     """Галочки согласия на ИИ-разделы — полный набор отметок строки (spec 0082 §2.2);
     незнакомый получатель — 422."""
@@ -165,8 +173,9 @@ async def _authorized_manager(request: Request) -> staff_auth.StaffContext:
 async def require_grant_password(
     request: Request, context: staff_auth.StaffContext, password: str | None
 ) -> None:
-    """Пароль перед новым менеджером (#970): ERR-AUTH-017, бюджет — ERR-AUTH-006.
-    Зовёт и «Пригласить списком» (`team_invites_api.py`)."""
+    """Пароль того, кто действует, — перед новым менеджером (#970), ссылкой нового
+    пароля, отключением и снятием с «Менеджера» (sec#30): ERR-AUTH-017, бюджет —
+    ERR-AUTH-006. Зовёт и «Пригласить списком» (`team_invites_api.py`)."""
     await staff_manager_grants.require_grant_password(
         context,
         password,
@@ -254,10 +263,13 @@ async def change_team_member_access(
     """Действует со следующего запроса сотрудника; свой уровень менеджер не
     меняет (ERR-AUTH-011) — иначе последний менеджер запер бы себе отель. Уровень
     «Менеджер» в форме — пароль, даже если человек уже менеджер: форма у менеджера
-    меняет только уровень, а чтение прежнего уровня до действия гонялось бы с ним."""
+    меняет только уровень, а чтение прежнего уровня до действия гонялось бы с ним.
+    Снятие с «Менеджера» без пароля отказывает ядро по уровню, прочитанному в его
+    транзакции (sec#30): пароль в теле проверяется здесь, когда он есть."""
     context = await _authorized_manager(request)
     service_keys = await team.normalized_service_keys(body.role_key, body.service_keys)
-    if body.role_key is StaffRole.MANAGER:
+    confirmed = body.role_key is StaffRole.MANAGER or bool(body.password)
+    if confirmed:
         await require_grant_password(request, context, body.password)
     await staff_team.change_member_access(
         user_id,
@@ -266,6 +278,7 @@ async def change_team_member_access(
         service_keys=service_keys,
         actor_user_id=context.user_id,
         actor=context.actor(),
+        password_confirmed=confirmed,
     )
     return {"ok": True}
 
@@ -350,11 +363,17 @@ async def set_team_member_memo_stage(
 
 
 @router.post("/team/members/{user_id}/deactivate", summary="Отключить сотрудника")
-async def deactivate_team_member(request: Request, user_id: uuid.UUID) -> dict[str, bool]:
+async def deactivate_team_member(
+    request: Request, user_id: uuid.UUID, body: Annotated[ConfirmBody | None, Body()] = None
+) -> dict[str, bool]:
     """Сессии гаснут немедленно, членства отзываются (spec 0033 §3.3).
-    Реактивации в v1 нет — вернувшийся сотрудник заводится заново."""
+    Реактивации в v1 нет — вернувшийся сотрудник заводится заново, поэтому
+    только с паролем того, кто отключает (sec#30)."""
     context = await _authorized_manager(request)
-    await staff_team.deactivate_member(user_id, context.tenant_id, actor_user_id=context.user_id)
+    await require_grant_password(request, context, body.password if body else None)
+    await staff_team.deactivate_member(
+        user_id, context.tenant_id, actor_user_id=context.user_id, actor=context.actor()
+    )
     return {"ok": True}
 
 
@@ -392,13 +411,17 @@ async def _authorized_superadmin(request: Request) -> staff_auth.StaffContext:
     "/team/members/{user_id}/password-reset",
     summary="Ссылка нового пароля сотруднику (spec 0044 §4)",
 )
-async def reset_team_member_password(request: Request, user_id: uuid.UUID) -> PasswordResetLinkView:
+async def reset_team_member_password(
+    request: Request, user_id: uuid.UUID, body: Annotated[ConfirmBody | None, Body()] = None
+) -> PasswordResetLinkView:
     """Менеджер — сотруднику и старшему, суперадмин — и менеджеру (#944); чей
-    пароль кому можно, решает ядро (иначе 403 ERR-AUTH-003). До использования
-    ссылки ничего не меняется: старый пароль работает, сессии живы."""
+    пароль кому можно, решает ядро (иначе 403 ERR-AUTH-003). Ссылка — вход под
+    сотрудником, поэтому только с паролем того, кто её выдаёт (sec#30). До
+    использования ссылки ничего не меняется: старый пароль работает, сессии живы."""
     context = await _authorized_manager(request)
+    await require_grant_password(request, context, body.password if body else None)
     grant = await staff_superadmin.issue_password_reset(
-        user_id, context.tenant_id, actor_user_id=context.user_id
+        user_id, context.tenant_id, actor_user_id=context.user_id, actor=context.actor()
     )
     return PasswordResetLinkView(
         reset_url=team.reset_url(grant.reset_token),

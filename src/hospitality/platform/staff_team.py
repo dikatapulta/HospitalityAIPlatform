@@ -39,11 +39,24 @@ from hospitality.platform.models import (
     UserIdentityKind,
     UserStatus,
 )
-from hospitality.platform.staff_actions import StaffActor
-from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND, deactivate_user
+from hospitality.platform.staff_actions import (
+    StaffAction,
+    StaffActionRecord,
+    StaffActor,
+    record_staff_action,
+)
+from hospitality.platform.staff_auth import (
+    ERR_AUTH_USER_NOT_FOUND,
+    deactivate_user_in,
+    log_user_deactivated,
+)
 from hospitality.platform.staff_credentials import parse_password_external_id
 from hospitality.platform.staff_invites import accepted_at_by_user, revoke_issued_invites
-from hospitality.platform.staff_passkeys import PasskeyRevokeReason, revoke_user_passkeys
+from hospitality.platform.staff_passkeys import (
+    PasskeyRevokeReason,
+    confirmation_refused,
+    revoke_user_passkeys,
+)
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -261,6 +274,7 @@ async def change_member_access(
     service_keys: Sequence[str],
     actor_user_id: uuid.UUID,
     actor: StaffActor | None = None,
+    password_confirmed: bool = False,
 ) -> None:
     """Сменить уровень и службы сотрудника в ЭТОМ отеле (spec 0033 §7, spec 0045 §6).
 
@@ -274,7 +288,13 @@ async def change_member_access(
     Подъём до «Менеджера» — новый менеджер отеля (#970): строка журнала от `actor`
     и уведомление основателю в той же транзакции (`staff_manager_grants`). Снятие
     с «Менеджера» гасит непринятые приглашения «Менеджер» и «Старший», выпущенные
-    учёткой, — как отключение (`staff_invites.revoke_issued_invites`).
+    учёткой в этом отеле, — как отключение (`staff_invites.revoke_issued_invites`).
+
+    Снятие с «Менеджера» — только с паролем того, кто действует (sec#30): иначе
+    незапертая сессия менеджера снимала бы других менеджеров. Пароль проверяет
+    HTTP-действие (`password_confirmed`), а прежний уровень читается здесь, в
+    транзакции смены, — чтение до неё гонялось бы с соседней сменой. Без пароля —
+    ERR-AUTH-017 и ничего не меняется; плюс строка журнала «Снят менеджер» от `actor`.
     """
     _forbid_self_action(user_id, actor_user_id)
     with tenant_context(tenant_id):
@@ -292,11 +312,18 @@ async def change_member_access(
             previous_role, previous_services = membership.role_key, list(membership.service_keys)
             if previous_role is role_key and previous_services == list(service_keys):
                 return
+            lowered = previous_role is StaffRole.MANAGER and role_key is not StaffRole.MANAGER
+            if lowered and not password_confirmed:
+                raise confirmation_refused("password")
             membership.role_key = role_key
             membership.service_keys = list(service_keys)
             invites_revoked = 0
-            if previous_role is StaffRole.MANAGER and role_key is not StaffRole.MANAGER:
-                invites_revoked = await revoke_issued_invites(session, user_id)
+            if lowered:
+                invites_revoked = await revoke_issued_invites(session, user_id, tenant_id=tenant_id)
+                if actor is not None:
+                    record_staff_action(
+                        session, actor, StaffActionRecord(action=StaffAction.MANAGER_ROLE_REMOVED)
+                    )
             if role_key is StaffRole.MANAGER and previous_role is not StaffRole.MANAGER:
                 await staff_manager_grants.record_manager_grant(
                     session,
@@ -367,31 +394,40 @@ async def set_member_ai_consents(
 
 
 async def deactivate_member(
-    user_id: uuid.UUID, tenant_id: uuid.UUID, *, actor_user_id: uuid.UUID
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    *,
+    actor_user_id: uuid.UUID,
+    actor: StaffActor | None = None,
 ) -> None:
     """Отключить сотрудника из кабинета отеля (spec 0033 §3.3/§7).
 
     Тенантная граница входа: отключить можно только состоящего в этом отеле —
-    дальше работает платформенная `staff_auth.deactivate_user` (сессии
-    погашены, все членства отозваны, одна транзакция). Проверка членства и
-    деактивация — две транзакции: гонка с параллельным отзывом членства
-    безобидна (исход тот же), а держать платформенную операцию под чужой
-    сессией ради этого не стоит.
+    дальше платформенное отключение `staff_auth.deactivate_user_in` (сессии
+    погашены, все членства отозваны). Одна транзакция в сессии отеля: в ней же
+    строка журнала «Отключён сотрудник» от `actor` (sec#30) — журнал тенантный,
+    а платформенные таблицы вне RLS пишутся в этой сессии так же. Пароль того,
+    кто отключает, спрашивает HTTP-действие до вызова.
     """
     _forbid_self_action(user_id, actor_user_id)
-    async with platform_session_scope() as session:
-        membership_exists = await session.scalar(
-            select(TenantMembership.id).where(
-                TenantMembership.user_id == user_id,
-                TenantMembership.tenant_id == tenant_id,
-                TenantMembership.status == MembershipStatus.ACTIVE,
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            membership_exists = await session.scalar(
+                select(TenantMembership.id).where(
+                    TenantMembership.user_id == user_id,
+                    TenantMembership.tenant_id == tenant_id,
+                    TenantMembership.status == MembershipStatus.ACTIVE,
+                )
             )
-        )
-        if membership_exists is not None:
+            if membership_exists is None:
+                raise _member_not_found(user_id)
             await _forbid_superadmin_target(session, user_id)
-    if membership_exists is None:
-        raise _member_not_found(user_id)
-    await deactivate_user(user_id, actor_user_id=actor_user_id)
+            counts = await deactivate_user_in(session, user_id)
+            if actor is not None:
+                record_staff_action(
+                    session, actor, StaffActionRecord(action=StaffAction.MEMBER_DEACTIVATED)
+                )
+    log_user_deactivated(user_id, actor_user_id, counts)
 
 
 async def reset_member_passkeys(
