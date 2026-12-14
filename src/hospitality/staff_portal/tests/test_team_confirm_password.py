@@ -81,7 +81,7 @@ async def test_reset_deactivate_and_lowering_need_the_actors_password(
         unique_login(), tenant_id=tenant_id, role=StaffRole.STAFF, service_keys=("reception",)
     )
     manager = await create_staff_user(unique_login(), tenant_id=tenant_id, role=StaffRole.MANAGER)
-    lowered = {"role_key": "senior", "service_keys": ["reception"]}
+    lowered: dict[str, object] = {"role_key": "senior", "service_keys": ["reception"]}
     await submit_login(client, portal_hotel.login)
 
     for password in (None, "", WRONG):
