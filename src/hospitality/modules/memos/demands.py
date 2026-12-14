@@ -18,6 +18,7 @@ from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
     can_see,
@@ -30,6 +31,7 @@ from hospitality.modules.memos.access import (
 from hospitality.modules.memos.codec import demand_subject, receipt, seal_receipt
 from hospitality.modules.memos.deadline import explanation_due
 from hospitality.modules.memos.models import Memo, MemoDemand
+from hospitality.modules.memos.samples import current_sample
 from hospitality.modules.memos.schemas import (
     DemandCard,
     DemandExplanation,
@@ -40,7 +42,7 @@ from hospitality.modules.memos.schemas import (
     PasswordAnswer,
 )
 from hospitality.modules.memos.service import hotel_config
-from hospitality.modules.memos.signing import confirm_answer, current_sample
+from hospitality.modules.memos.signing import confirm_answer
 from hospitality.platform.files import (
     ERR_FILE_NOT_FOUND,
     FilePurpose,
@@ -257,23 +259,30 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
 async def list_demands(staff: StaffContext, box: MemoBox) -> list[DemandSummary]:
     """Требования вкладки реестра — свежие сверху."""
     async with session_scope() as session:
-        demands = list(
-            await session.scalars(
-                select(MemoDemand)
-                .where(_box_filter(box, staff.user_id))
-                .order_by(MemoDemand.created_at.desc())
+        return await box_demands(session, staff.user_id, box)
+
+
+async def box_demands(
+    session: AsyncSession, user_id: uuid.UUID, box: MemoBox
+) -> list[DemandSummary]:
+    """Требования вкладки сотрудника — одна выборка для реестра и утреннего уведомления."""
+    demands = list(
+        await session.scalars(
+            select(MemoDemand)
+            .where(_box_filter(box, user_id))
+            .order_by(MemoDemand.created_at.desc())
+        )
+    )
+    sent: dict[uuid.UUID, list[datetime]] = {demand.id: [] for demand in demands}
+    if demands:
+        rows = await session.execute(
+            select(Memo.demand_id, Memo.sent_at).where(
+                Memo.demand_id.in_(sent), Memo.sent_at.is_not(None)
             )
         )
-        sent: dict[uuid.UUID, list[datetime]] = {demand.id: [] for demand in demands}
-        if demands:
-            rows = await session.execute(
-                select(Memo.demand_id, Memo.sent_at).where(
-                    Memo.demand_id.in_(sent), Memo.sent_at.is_not(None)
-                )
-            )
-            for memo_demand_id, sent_at in rows:
-                if memo_demand_id is not None and sent_at is not None:
-                    sent[memo_demand_id].append(sent_at)
+        for memo_demand_id, sent_at in rows:
+            if memo_demand_id is not None and sent_at is not None:
+                sent[memo_demand_id].append(sent_at)
     return [
         DemandSummary.model_validate(_summary_fields(demand, sent[demand.id])) for demand in demands
     ]

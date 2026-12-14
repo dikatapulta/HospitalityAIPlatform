@@ -100,6 +100,7 @@ def _evidence(
         "memo_id": str(MEMO),
         "content": list(CONTENT),
         "signatures": [row],
+        "acknowledgements": [],
     }
     return memo, row
 
@@ -111,6 +112,9 @@ def _evidence(
         (verify.SIGN, []),
         (verify.RETURN, ["Дорого"]),
         (verify.REJECT, ["Нет денег"]),
+        (verify.ACKNOWLEDGE, []),
+        (verify.DECIDE, ["by_rules", "75000.00", "75000.00", ""]),
+        (verify.EXECUTE, ["other", "", "", "Вернуть 100 000 по решению"]),
     ],
 )
 def test_signature_made_by_the_program_matches(action: str, parts: list[str]) -> None:
@@ -303,6 +307,81 @@ SENT = (AUTHOR, None, verify.SEND)
 def test_participants_are_the_signed_ones(memo: Memo, expected: str) -> None:
     problems = verify.roster_problems(memo)
     assert (not problems) if not expected else any(expected in line for line in problems)
+
+
+def _with_acks(
+    memo: Memo, listed: list[uuid.UUID], rows: list[tuple[uuid.UUID, str | None]]
+) -> Memo:
+    memo["content"] += [f"{verify.ACK_PREFIX}{user}" for user in sorted(listed)]
+    memo["acknowledgements"] = [{"user_id": str(user), "action": action} for user, action in rows]
+    return memo
+
+
+READER, LATE = sorted([uuid.uuid4(), uuid.uuid4()])
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([(READER, verify.ACKNOWLEDGE), (LATE, None)], ""),
+        ([(READER, verify.ACKNOWLEDGE)], "ознакомляемые"),
+        ([(READER, None), (LATE, None), (AUTHOR, None)], "ознакомляемые"),
+        ([(READER, verify.SIGN), (LATE, None)], "ознакомляемые"),
+    ],
+)
+def test_acknowledgers_are_the_signed_list(
+    rows: list[tuple[uuid.UUID, str | None]], expected: str
+) -> None:
+    """Лист ознакомления сверяется с подписанными частями «ack:» (spec 0077 §13.6)."""
+    memo = _with_acks(
+        _roster(SENT, (SIGNER, 1, verify.SIGN), (BOSS, 2, verify.SIGN)), [READER, LATE], rows
+    )
+    problems = verify.roster_problems(memo)
+    assert (not problems) if not expected else any(expected in line for line in problems)
+
+
+def test_attachments_are_not_part_of_the_route() -> None:
+    """Части «attachment:сумма:имя» идут после маршрута и «ack:» (spec 0077 §5.2): маршрут
+    и ознакомляемые сверяются без них, а список вложений читается из них по порядку —
+    и с двоеточием в имени."""
+    memo = _with_acks(
+        _roster(SENT, (SIGNER, 1, verify.SIGN), (BOSS, 2, verify.SIGN)),
+        [READER],
+        [(READER, verify.ACKNOWLEDGE)],
+    )
+    first, second = hashlib.sha256(b"1").hexdigest(), hashlib.sha256(b"2").hexdigest()
+    memo["content"] += [f"attachment:{first}:КП: мебель.pdf", f"attachment:{second}:фото.webp"]
+    assert verify.roster_problems(memo) == []
+    assert verify.signed_attachments(memo) == [(first, "КП: мебель.pdf"), (second, "фото.webp")]
+
+
+def test_deposit_refund_steps_are_checked() -> None:
+    """«Возврат депозита» (spec 0095, формат 6): части «deposit:» — не маршрут; один человек на
+    шагах 1 и 3; решение и исполнение — согласована; исполнитель принял не то, что решил ГМ, —
+    названо."""
+    decided = ["by_rules", "75000.00", "75000.00", ""]
+    memo = _roster(
+        SENT, (SIGNER, 1, verify.SIGN), (BOSS, 2, verify.DECIDE), (SIGNER, 3, verify.EXECUTE)
+    )
+    memo["content"] += [f"3:{SIGNER}", "deposit:prepayment:150000.00", "deposit:rule:7:50"]
+    for row in memo["signatures"]:
+        row["parts"] = list(decided) if row["action"] in (verify.DECIDE, verify.EXECUTE) else []
+    assert verify.roster_problems(memo) == []
+    assert verify.outcome(memo) == "approved"
+    memo["signatures"][3]["parts"] = ["no_retention", "0.00", "150000.00", ""]
+    assert any("не то решение" in line for line in verify.roster_problems(memo))
+
+
+def test_memo_without_signers_is_issued() -> None:
+    """Без подписантов, с ознакомляемыми — «Направлена на ознакомление», а не «Отозвана»;
+    не отметивший — «не отметил(а)»."""
+    memo, _ = _evidence()
+    memo["content"] = memo["content"][:6]
+    memo = _with_acks(memo, [READER], [(READER, None)])
+    assert not verify.roster_problems(memo)
+    assert verify.outcome(memo) == "issued"
+    ack = {**memo["acknowledgements"][0], "parts": [], "proof": None, "device": None}
+    assert verify.check_signature(memo, ack, empty=verify.NOT_MARKED).answer == verify.NOT_MARKED
 
 
 @pytest.mark.parametrize(

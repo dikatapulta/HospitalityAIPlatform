@@ -1,0 +1,13 @@
+{# Текст редакции с изменениями против предыдущей (spec 0095 §6): абзацы — memos_diff.paragraphs,
+   добавленное — <ins>, удалённое — <del>; абзац, удалённый целиком, — отдельный узел gone_tag
+   с классом gone_class. На листе печати удалённое не читает проверка архива
+   (memos_archive_verify._SheetParser): там удалённый абзац — не <p>, чтобы не стать пустым
+   абзацем текста. Пробелов между частями абзаца шаблон не добавляет — текст без удалённого
+   совпадает с редакцией. #}
+{% macro diff_paragraphs(paragraphs, gone_tag="p", gone_class="memo-gone") %}
+{% for paragraph in paragraphs %}
+{% if paragraph.gone %}<{{ gone_tag }} class="{{ gone_class }}"><del>{{ paragraph.parts[0][1] }}</del></{{ gone_tag }}>
+{% else %}<p>{% for kind, text in paragraph.parts %}{% if kind == "ins" %}<ins>{{ text }}</ins>{% elif kind == "del" %}<del>{{ text }}</del>{% else %}{{ text }}{% endif %}{% endfor %}</p>
+{% endif %}
+{% endfor %}
+{% endmacro %}

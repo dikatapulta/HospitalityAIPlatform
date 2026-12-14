@@ -1,30 +1,46 @@
 /* Страница «Сотрудники» (spec 0033 §7, spec 0045 §6; вид — кабинет v3, #758).
  *
- * Только раскладка: цвета и размеры — токены theme.css. Строка сотрудника —
- * иерархией, а не набором одинаковых пилюль: имя и логин моноширинным, под ними
- * уровень значком и службы текстом, вход — точкой; «Изменить» — справа. Узкий
- * экран переносит «Изменить» под текст. */
+ * Только раскладка: цвета и размеры — токены theme.css. Список короткий (#1395):
+ * строка — имя, под ним должность и вход точкой, «Изменить» справа; всё остальное —
+ * в карточке поверх списка (окно кабинета, shell.css): логин моноширинным, уровень
+ * значком, службы текстом, формы и действия, «Отключить» и «Стереть» — внизу. */
 
 /* Корень контракта team.js (data-endpoint) — обёртка без своей коробки:
  * дети остаются детьми .page и держат её шаг. */
 .team-root { display: contents; }
 
-.team-row { flex-wrap: wrap; align-items: flex-start; padding: 12px 16px; }
-.team-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+/* Поиск над списком — поле с лупой, как в каталоге. */
+.team-search {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px;
+  padding: 0 12px; border-radius: 12px; border: 1px solid var(--field-line);
+  background: var(--card); color: var(--muted);
+}
+.team-search input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: transparent; }
+/* Кольцо фокуса — у рамки, а не у поля внутри неё. */
+.team-search input:focus { outline: none; box-shadow: none; }
+.team-search:focus-within { border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Строка списка: длинное имя и должность переносятся, кнопка не сжимается. */
+.team-row { padding: 10px 12px 10px 16px; }
+.team-row > .btn { flex: none; }
+.team-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.team-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: var(--fs-sm); color: var(--text-2); }
+.team-seen { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.team-row .team-note { white-space: nowrap; }
+
+/* Карточка: сведения сверху, формы — разделами через линию, опасное — в самом низу. */
+.team-facts { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
 .team-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .team-login {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--fs-sm); color: var(--text-2);
 }
 .team-note { font-size: var(--fs-sm); color: var(--muted); }
-/* Должность — строкой под именем (#1328): в «Сотрудниках» и у приглашений. */
-.team-title { flex-basis: 100%; font-size: var(--fs-sm); color: var(--text-2); }
 .team-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .team-services { font-size: var(--fs-sm); color: var(--text-2); }
 .team-status { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--muted); }
 .team-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); flex: none; }
 .team-dot-on { background: var(--ok); }
-.team-row > .request-actions { flex-basis: 100%; }
 /* Галочки согласия на ИИ-разделы (spec 0082): подпись строкой, плашки под ней. */
 .team-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; padding: 0; border: 0; }
 .team-ai legend { float: left; padding: 0; margin-right: 6px; font-size: var(--fs-sm); color: var(--muted); }
@@ -32,13 +48,17 @@
 .role-legend { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .services { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .services legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
-.member-edit { flex: none; }
-.member-edit[open] { flex-basis: 100%; }
-.member-edit > summary { display: inline-flex; list-style: none; cursor: pointer; }
-.member-edit > summary::-webkit-details-marker { display: none; }
-.member-edit[open] > summary { margin-bottom: 8px; }
-/* Должность и «уровень и службы» — две формы одной строки (spec 0077 §5.1). */
-.member-edit .role-form + .role-form { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.team-card .role-form, .team-card .team-ai, .team-danger { padding-top: 16px; border-top: 1px solid var(--line); }
+.team-danger { margin-top: auto; }
+/* Стеклянный чипс на сплошной карточке без рамки поля не виден. */
+.team-card .chip:not(:has(input:checked)) { border-color: var(--field-line); }
+/* Телефон — карточка во весь экран, а не листом снизу, как у канона окон. */
+@media (max-width: 640px) {
+  .team-card .app-drawer {
+    height: 100%; max-height: 100%; border-top: 0; border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+}
 
 /* Ссылка приглашения: длинная и её переписывают глазами — переносится по
  * символам и набрана моноширинным. */
@@ -110,4 +130,3 @@
 /* Пароль перед новым менеджером (#970): у .form свой display — без правила [hidden] не прячется. */
 .manager-password { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .manager-password[hidden], .reissue-password[hidden] { display: none; }
-.reissue-password { flex-basis: 100%; }

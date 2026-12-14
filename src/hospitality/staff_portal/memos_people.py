@@ -37,6 +37,8 @@ class Person:
     # Этап подписи записок и «обязательный» (§3.0, #1278); None — получателем не бывает.
     memo_stage: int | None = None
     memo_stage_required: bool = False
+    # Отметка «Руководство» (§6, #1394) — кого предлагать в «Затребовать объяснение».
+    memo_leadership: bool = False
 
 
 async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
@@ -54,6 +56,7 @@ async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
             job_title=member.job_title,
             memo_stage=member.memo_stage,
             memo_stage_required=member.memo_stage_required,
+            memo_leadership=member.memo_leadership,
         )
         for member in members
         if not member.is_platform_admin
@@ -100,21 +103,31 @@ def titled_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
 
 
 # Подписанная строка листа хранит имя и должность на момент подписи (§5.1, #1335): карточка,
-# печать и архив называют подписавшего снимком, не ответившего — нынешним именем.
+# печать и архив называют подписавшего снимком, не ответившего — нынешним именем. Строка листа
+# ознакомления (§13.5) — так же: отметившего — снимком на момент отметки.
+SheetRow = memos_api.SignatureRead | memos_api.AcknowledgementRead
 
 
-def row_name(people: dict[uuid.UUID, Person], row: memos_api.SignatureRead) -> str:
+def row_name(people: dict[uuid.UUID, Person], row: SheetRow) -> str:
     """Имя строки листа: снимок подписи, а без него — нынешнее имя."""
     if row.signer_name is not None:
         return row.signer_name
     return person_name(people, row.user_id)
 
 
-def row_position(people: dict[uuid.UUID, Person], row: memos_api.SignatureRead) -> str:
+def row_position(people: dict[uuid.UUID, Person], row: SheetRow) -> str:
     """Должность строки листа: на день подписи; не была указана — нынешние уровень и службы."""
     if row.signer_name is None:
         return position(people, row.user_id)
     return row.signer_job_title or _level_and_services(people.get(row.user_id))
+
+
+def row_titled_name(people: dict[uuid.UUID, Person], row: SheetRow) -> str:
+    """Должность и имя строки листа на бумаге: снимок на день подписи, без него — нынешние."""
+    if row.signer_name is None:
+        return titled_name(people, row.user_id)
+    fallback = _level_and_services(people.get(row.user_id))
+    return _titled(row.signer_name, row.signer_job_title, fallback)
 
 
 def signed_row(
@@ -180,16 +193,31 @@ def can_demand(staff: StaffContext) -> bool:
     return not staff.is_platform_admin and staff.role_key in ADDRESSEE_ROLES
 
 
+def _demand_party(
+    role: StaffRole, keys: frozenset[str], person: Person | None
+) -> memos_api.DemandParty:
+    return memos_api.DemandParty(
+        role=role,
+        service_keys=keys,
+        memo_stage=person.memo_stage if person is not None else None,
+        leadership=person.memo_leadership if person is not None else False,
+    )
+
+
 def demand_targets(staff: StaffContext, people: dict[uuid.UUID, Person]) -> list[dict[str, str]]:
     """У кого вошедший может требовать объяснение: `manager` — у любого, `senior` — у
-    `staff` и `senior` своих служб (то же условие, что `access.check_demand_target`)."""
+    `staff` и `senior` своих служб, у отмеченных «Руководство» — только из руководства
+    с этапом выше. Правило одно — `memos_api.demand_refusal`, его же держит API."""
     if not can_demand(staff):
         return []
+    demander = _demand_party(staff.role_key, staff.service_keys, people.get(staff.user_id))
     return [
         option(user_id, person)
         for user_id, person in others(staff, people)
-        if staff.role_key is StaffRole.MANAGER
-        or (person.role is not StaffRole.MANAGER and staff.service_keys & person.service_keys)
+        if memos_api.demand_refusal(
+            demander, _demand_party(person.role, person.service_keys, person)
+        )
+        is None
     ]
 
 
@@ -197,6 +225,19 @@ def search_key(*parts: str) -> str:
     """Строка поиска сотрудника в браузере (#1368): строчными, «ё» как «е» — так же
     static/memo_people_search.js приводит запрос."""
     return " ".join(part for part in parts if part).lower().replace("ё", "е")
+
+
+def picker_row(
+    people: dict[uuid.UUID, Person], user_id: uuid.UUID, person: Person
+) -> dict[str, str]:
+    """Строка выбора сотрудника (#1368): должность — основной строкой, имя под ней; без
+    должности — имя, под ним уровень и службы; `search` — для поиска в браузере."""
+    return {
+        **option(user_id, person),
+        "main": person.job_title or person.name,
+        "sub": person.name if person.job_title else _level_and_services(person),
+        "search": search_key(position(people, user_id), person.name),
+    }
 
 
 def recipient_groups(
@@ -213,13 +254,9 @@ def recipient_groups(
         if person.memo_stage is None:
             continue
         locked = person.memo_stage_required and (own_stage is None or person.memo_stage > own_stage)
-        # Без должности основной строкой — имя, под ним уровень и службы.
         groups.setdefault(person.memo_stage, []).append(
             {
-                **option(user_id, person),
-                "main": person.job_title or person.name,
-                "sub": person.name if person.job_title else _level_and_services(person),
-                "search": search_key(position(people, user_id), person.name),
+                **picker_row(people, user_id, person),
                 "required": locked,
                 "checked": locked or user_id in chosen,
             }

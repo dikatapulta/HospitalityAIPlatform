@@ -1,0 +1,73 @@
+{# Карточка «Возврат депозита за банкет» на «Шаблонах записок» (spec 0095 §3, §8; PR 4а серии #1397) —
+   менеджеру, при флаге шаблона у отеля. Контекст deposit — memos_deposit_settings.settings_context.
+   Контракт селекторов static/memo_deposit_settings.js: [data-deposit-settings] (data-api,
+   data-max-tiers, data-msg-*), поля по name: title, body; [data-tier-list] со строками
+   [data-tier] (поля within_days, percent; [data-tier-delete]), <template data-tier-blank>,
+   [data-tier-add]; шаги [data-deposit-step] (data-key: check|decide|execute, data-max) —
+   выбор людей поиском (контракт [data-people-*] — шапка static/memo_people_search.js), галочки
+   [data-step-person]; [data-deposit-status]. «Сохранить шаблон» — POST настройки целиком. #}
+{% macro tier_row(tier) %}
+<div class="memo-tier" data-tier>
+  <label>{{ deposit.texts.tier_days }}
+    <input type="number" name="within_days" min="0" max="{{ deposit.limits.days }}" step="1" inputmode="numeric" value="{{ tier.within_days if tier else '' }}" required>
+  </label>
+  <label>{{ deposit.texts.tier_percent }}
+    <input type="number" name="percent" min="1" max="100" step="1" inputmode="numeric" value="{{ tier.percent if tier else '' }}" required>
+  </label>
+  <button type="button" class="btn btn-ghost" data-tier-delete>{{ deposit.texts.tier_delete }}</button>
+</div>
+{% endmacro %}
+<form class="card memo-block form memo-templates memo-deposit-settings" novalidate data-deposit-settings
+      data-api="{{ deposit.api }}" data-max-tiers="{{ deposit.limits.tiers }}"
+      {% for key, text in deposit.messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h2 class="memo-title">{{ deposit.texts.heading }}</h2>
+  <p>{{ deposit.texts.intro }}</p>
+  <label>{{ deposit.texts.name }}
+    <input name="title" maxlength="{{ deposit.limits.title }}" value="{{ deposit.title }}" required>
+  </label>
+  <label>{{ deposit.texts.body }}
+    <textarea name="body" rows="5" maxlength="{{ deposit.limits.body }}" required>{{ deposit.body }}</textarea>
+  </label>
+  <div class="memo-tier-list" data-tier-list>
+    {% for tier in deposit.tiers %}{{ tier_row(tier) }}{% endfor %}
+  </div>
+  <template data-tier-blank>{{ tier_row(none) }}</template>
+  <p class="hint">{{ deposit.texts.tiers_tail }}</p>
+  <div class="request-actions">
+    <button type="button" class="btn btn-secondary" data-tier-add>{{ deposit.texts.tier_add }}</button>
+  </div>
+  {% for step in deposit.steps %}
+  <div class="memo-people" data-people-search data-deposit-step data-key="{{ step.key }}" data-max="{{ step.max }}">
+    <span class="label">{{ step.title }}</span>
+    <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ deposit.picker.remove }}" data-required=""></div>
+    <details class="memo-recipients">
+      <summary>{{ deposit.picker.pick }}</summary>
+      <input type="search" class="memo-people-search" data-people-search-input
+             placeholder="{{ deposit.picker.search }}" aria-label="{{ deposit.picker.search }}" autocomplete="off">
+      <p class="hint" data-people-search-note data-all="{{ deposit.picker.all }}"
+         data-found="{{ deposit.picker.found }}" role="status">{{ deposit.picker.all }}</p>
+      <fieldset class="memo-signers" data-people-group>
+        {% for person in step.people %}
+        <label class="memo-signer" data-person data-search="{{ person.search }}">
+          <input type="checkbox" value="{{ person.id }}" data-step-person{% if person.checked %} checked{% endif %}>
+          <span class="memo-signer-text">
+            <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
+            {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+          </span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <div class="memo-people-empty" data-people-search-empty hidden>
+        <strong>{{ deposit.picker.none }}</strong>
+        <p class="hint">{{ deposit.picker.none_hint }}</p>
+      </div>
+    </details>
+  </div>
+  {% endfor %}
+  <p class="hint">{{ deposit.texts.steps_hint }}</p>
+  {% if not deposit.ready %}<p class="hint hint-alert">{{ deposit.texts.not_ready }}</p>{% endif %}
+  <div class="request-actions">
+    <button type="submit" class="btn btn-primary">{{ deposit.texts.save }}</button>
+  </div>
+  <p class="hint hint-alert" data-deposit-status role="status" hidden></p>
+</form>

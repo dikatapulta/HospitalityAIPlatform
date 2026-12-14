@@ -27,7 +27,23 @@ from hospitality.modules.memos.access import (
     recipient_ids,
     require_author,
 )
-from hospitality.modules.memos.codec import memo_body, memo_title, seal_memo
+from hospitality.modules.memos.acks import plan_acks
+from hospitality.modules.memos.attachments import (
+    attachment_rows,
+    copied_rows,
+    copy_attachments,
+    delete_copies,
+)
+from hospitality.modules.memos.codec import (
+    memo_body,
+    memo_deposit,
+    memo_title,
+    seal_deposit,
+    seal_memo,
+)
+from hospitality.modules.memos.deposit import draft_deposit, masked
+from hospitality.modules.memos.deposit_schemas import DepositRecord
+from hospitality.modules.memos.editions import revision_body, revision_deposit, revision_rows
 from hospitality.modules.memos.models import (
     Memo,
     MemoCounter,
@@ -36,7 +52,8 @@ from hospitality.modules.memos.models import (
     MemoStatus,
     SignatureRole,
 )
-from hospitality.modules.memos.route import plan_route, signer_rows
+from hospitality.modules.memos.revision_tasks import close_task
+from hospitality.modules.memos.route import Stop, plan_route, signer_rows
 from hospitality.modules.memos.schemas import MemoDraftInput
 from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
@@ -76,9 +93,13 @@ async def next_number(
     return f"{NUMBER_PREFIX[kind]}-{year}/{number}"
 
 
-def _check_template(config: TenantConfig, template_key: str | None) -> None:
-    if template_key is not None and template_key not in {t.key for t in config.memo_templates}:
+def _check_template(config: TenantConfig, draft: MemoDraftInput) -> DepositRecord | None:
+    """Шаблон отеля или свободная форма; «Возврат депозита» — с полями (spec 0095 §3)."""
+    deposit = draft_deposit(config, draft)
+    known = {t.key for t in config.memo_templates}
+    if deposit is None and draft.template_key is not None and draft.template_key not in known:
         raise invalid_input("template_key", "unknown_template")
+    return deposit
 
 
 async def replace_recipients(session: AsyncSession, memo: Memo, route: list[MemoSignature]) -> None:
@@ -91,22 +112,52 @@ async def replace_recipients(session: AsyncSession, memo: Memo, route: list[Memo
     session.add_all(route)
 
 
+async def _checked_route(
+    staff: StaffContext, draft: MemoDraftInput
+) -> tuple[list[Stop], DepositRecord | None]:
+    """Маршрут черновика, поля «Возврата депозита» и проверка выбора «На ознакомление»
+    (§13.1) — до транзакции. У записки о возврате получателей в черновике нет: маршрут
+    шагами собирает отправка (spec 0095 §4)."""
+    config = await hotel_config(staff.tenant_id)
+    deposit = _check_template(config, draft)
+    route = [] if deposit is not None else await plan_route(staff, draft.recipient_ids)
+    await plan_acks(
+        staff,
+        draft.ack_service_keys,
+        draft.ack_user_ids,
+        [stop.user_id for stop in route],
+        enabled=config.memo_acknowledgements_enabled,
+    )
+    return route, deposit
+
+
+def _write_draft(memo: Memo, draft: MemoDraftInput, deposit: DepositRecord | None) -> None:
+    """У записки о возврате номер карты в тексте маскируется до шифрования (NG-3)."""
+    title, body = draft.title, draft.body
+    if deposit is not None:
+        title, body = masked(title), masked(body)
+    memo.template_key = draft.template_key
+    memo.title_ciphertext = seal_memo(memo, "title_ciphertext", title)
+    memo.body_ciphertext = seal_memo(memo, "body_ciphertext", body)
+    memo.deposit_ciphertext = None if deposit is None else seal_deposit(memo, deposit)
+    memo.ack_service_keys = list(draft.ack_service_keys)
+    memo.ack_user_ids = list(draft.ack_user_ids)
+
+
 async def create_draft(staff: StaffContext, draft: MemoDraftInput) -> uuid.UUID:
     """Новый черновик записки; автор — сотрудник сессии. Объяснительная — `explanations`.
-    Получатели — выбранные и обязательные по нынешним этапам (`route.plan_route`)."""
-    _check_template(await hotel_config(staff.tenant_id), draft.template_key)
-    route = await plan_route(staff, draft.recipient_ids)
+    Получатели — выбранные и обязательные по нынешним этапам (`route.plan_route`);
+    «На ознакомление» — выбор как есть (§13.1)."""
+    route, deposit = await _checked_route(staff, draft)
     async with session_scope() as session:
         memo = Memo(
             id=uuid.uuid4(),
             tenant_id=staff.tenant_id,
             kind=MemoKind.MEMO,
-            template_key=draft.template_key,
             author_id=staff.user_id,
             status=MemoStatus.DRAFT,
         )
-        memo.title_ciphertext = seal_memo(memo, "title_ciphertext", draft.title)
-        memo.body_ciphertext = seal_memo(memo, "body_ciphertext", draft.body)
+        _write_draft(memo, draft, deposit)
         session.add(memo)
         await session.flush()
         session.add_all(signer_rows(memo.tenant_id, memo.id, route))
@@ -116,59 +167,97 @@ async def create_draft(staff: StaffContext, draft: MemoDraftInput) -> uuid.UUID:
 
 async def update_draft(staff: StaffContext, memo_id: uuid.UUID, draft: MemoDraftInput) -> None:
     """Правка черновика автором: текст и получатели. После отправки — ERR-MEMO-002."""
-    _check_template(await hotel_config(staff.tenant_id), draft.template_key)
-    route = await plan_route(staff, draft.recipient_ids)
+    route, deposit = await _checked_route(staff, draft)
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
         require_author(memo, staff, MemoStatus.DRAFT)
         if memo.kind is not MemoKind.MEMO:  # объяснительная — `update_explanation`
             raise not_found()
-        memo.template_key = draft.template_key
-        memo.title_ciphertext = seal_memo(memo, "title_ciphertext", draft.title)
-        memo.body_ciphertext = seal_memo(memo, "body_ciphertext", draft.body)
+        _write_draft(memo, draft, deposit)
         memo.updated_at = utc_now()
         await replace_recipients(session, memo, signer_rows(memo.tenant_id, memo.id, route))
     logger.info("memo_draft_updated", memo_id=str(memo_id), recipients=len(route))
 
 
 async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
-    """«Отозвать» — автор, пока записка не закрыта (§3.7); номер остаётся занятым."""
+    """«Отозвать» — автор, пока записка не закрыта (§3.7), и на доработке (spec 0095 §5):
+    доработка закрывается вместе с запиской; номер остаётся занятым."""
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
-        require_author(memo, staff, MemoStatus.DRAFT, MemoStatus.SIGNING, MemoStatus.QUESTION)
+        require_author(
+            memo,
+            staff,
+            MemoStatus.DRAFT,
+            MemoStatus.SIGNING,
+            MemoStatus.QUESTION,
+            MemoStatus.REVISING,
+        )
+        now = utc_now()
+        if memo.status is MemoStatus.REVISING:
+            await close_task(session, memo, now)
         memo.status = MemoStatus.WITHDRAWN
-        memo.withdrawn_at = memo.updated_at = utc_now()
+        memo.withdrawn_at = memo.updated_at = now
     logger.info("memo_withdrawn", memo_id=str(memo_id))
 
 
 async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
-    текстом, получателями и ссылкой «взамен»; маршрут проходится с начала. Ушедших из
-    отеля и потерявших этап черновик не берёт — автор увидит список заново."""
+    текстом, получателями, выбором «На ознакомление» (§13.5), вложениями и ссылкой «взамен»;
+    маршрут проходится с начала; у записки о возврате — текст и поля последней редакции
+    (spec 0095 §5), маршрут шагами соберёт отправка (§4). Ушедших из отеля и потерявших этап
+    черновик не берёт — автор увидит список заново; выключил отель ознакомление — выбора нет.
+    Вложения — копии
+    байт в байт (§5.2): не скопировался файл или не записался черновик — копии удаляются,
+    черновика нет."""
     async with session_scope() as session:
         source, rows = await load_visible(session, staff, memo_id)
         require_author(source, staff, MemoStatus.RETURNED)
+        attached = (await attachment_rows(session, [source.id]))[source.id]
+        revisions = (await revision_rows(session, [source.id]))[source.id]
     active = await active_members(staff.tenant_id)
     still_here = [
         user_id
         for user_id in recipient_ids(rows)
         if user_id in active and active[user_id].memo_stage is not None
     ]
-    route = await plan_route(staff, still_here)
-    async with session_scope() as session:
-        memo = Memo(
-            id=uuid.uuid4(),
-            tenant_id=source.tenant_id,
-            kind=source.kind,
-            template_key=source.template_key,
-            author_id=staff.user_id,
-            status=MemoStatus.DRAFT,
-            based_on_id=source.id,
-        )
-        memo.title_ciphertext = seal_memo(memo, "title_ciphertext", memo_title(source))
-        memo.body_ciphertext = seal_memo(memo, "body_ciphertext", memo_body(source))
-        session.add(memo)
-        await session.flush()
-        session.add_all(signer_rows(memo.tenant_id, memo.id, route))
-    logger.info("memo_draft_created", memo_id=str(memo.id), based_on_id=str(memo_id))
+    last = revisions[-1] if revisions else None
+    body = memo_body(source) if last is None else revision_body(last)
+    deposit = memo_deposit(source) if last is None else revision_deposit(last)
+    route = [] if deposit is not None else await plan_route(staff, still_here)
+    acks_on = (await hotel_config(staff.tenant_id)).memo_acknowledgements_enabled
+    copies = await copy_attachments(attached)
+    try:
+        async with session_scope() as session:
+            memo = Memo(
+                id=uuid.uuid4(),
+                tenant_id=source.tenant_id,
+                kind=source.kind,
+                template_key=source.template_key,
+                author_id=staff.user_id,
+                status=MemoStatus.DRAFT,
+                based_on_id=source.id,
+                ack_service_keys=list(source.ack_service_keys) if acks_on else [],
+                ack_user_ids=(
+                    [user_id for user_id in source.ack_user_ids if user_id in active]
+                    if acks_on
+                    else []
+                ),
+            )
+            memo.title_ciphertext = seal_memo(memo, "title_ciphertext", memo_title(source))
+            memo.body_ciphertext = seal_memo(memo, "body_ciphertext", body)
+            if deposit is not None:
+                memo.deposit_ciphertext = seal_deposit(memo, deposit)
+            session.add(memo)
+            await session.flush()
+            session.add_all(signer_rows(memo.tenant_id, memo.id, route))
+            session.add_all(copied_rows(memo, copies))
+    except BaseException:
+        await delete_copies(copies)
+        raise
+    logger.info(
+        "memo_draft_created",
+        memo_id=str(memo.id),
+        based_on_id=str(memo_id),
+        attachments=len(copies),
+    )
     return memo.id

@@ -32,10 +32,12 @@ _SITE_INDEX = _SITE / "index.html"
 # Всё, что лежит в site/, Pages раздаёт по адресу necturn.com/<путь> (кроме служебного
 # `_headers`). Новый файл сюда — осознанное решение о новом публичном адресе, а заметки
 # для сопровождающих живут в docs/site/README.md.
-_SERVED_FILES = frozenset({"index.html", "404.html", "_headers", "presentation/index.html"})
+_SERVED_FILES = frozenset(
+    {"index.html", "404.html", "_headers", "presentation/index.html", "sborka/index.html"}
+)
 # Мусор файловой системы Mac: в git не попадает, а значит, и в выкладку Pages.
 _LOCAL_JUNK = frozenset({".DS_Store"})
-_PAGES = ("index.html", "404.html", "presentation/index.html")
+_PAGES = ("index.html", "404.html", "presentation/index.html", "sborka/index.html")
 _TRANSLATED_LANGUAGES = ("kk", "en")
 # Атрибуты, по которым браузер сам загружает ресурс. Ссылка `a href` — переход по
 # клику, а `link rel=alternate` — языковая версия для поисковиков: это не загрузки.

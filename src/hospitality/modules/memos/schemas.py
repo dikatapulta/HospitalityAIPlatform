@@ -20,19 +20,33 @@ from pydantic import (
     model_validator,
 )
 
+from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
+from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.deposit_schemas import DecideIntent, DepositFields, DepositRecord
 from hospitality.modules.memos.evidence_schemas import MemoEvidence
 from hospitality.modules.memos.models import (
+    DepositDecision,
     MemoKind,
     MemoStatus,
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.revision_schemas import (
+    MemoRevisionRead,
+    RevisionNoteRead,
+    RevisionTaskRead,
+)
+from hospitality.modules.memos.selection_schemas import ArchiveSelection
+from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 
 TITLE_MAX_CHARS: Final = 200
 BODY_MAX_CHARS: Final = 6000
 COMMENT_MAX_CHARS: Final = 1000  # комментарий получателя, вопрос и ответ (§3.4)
 MAX_RECIPIENTS: Final = 15
+# «На ознакомление» (§13.1): людей после раскрытия служб — защита от ошибки, не правило отеля.
+MAX_ACKNOWLEDGERS: Final = 300
+MAX_ACK_SERVICES: Final = 30
 # Образец подписи: штрихи в квадрате 0…1000; больше — не рука, а мусор.
 MAX_STROKES: Final = 64
 MAX_STROKE_POINTS: Final = 4000
@@ -48,9 +62,16 @@ _Comment = Annotated[
 ]
 
 
+# Служба — ключ категории заявок (`it-support`), его формат и предел — у конфига отеля.
+_ServiceKey = Annotated[str, StringConstraints(pattern=CATEGORY_KEY_PATTERN.pattern, max_length=63)]
+
+
 class MemoDraftInput(BaseModel):
     """Черновик записки (§3.1): получатели — сотрудники с этапом; обязательных черновик
-    добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя."""
+    добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя. «На
+    ознакомление» (§13.1) — службы целиком и люди; раскрывает службы отправка. Шаблон
+    «Возврат депозита» (spec 0095 §3) — с полями `deposit` и без получателей: маршрут задан
+    шаблоном."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -58,12 +79,15 @@ class MemoDraftInput(BaseModel):
     title: _Title
     body: _Body
     recipient_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_RECIPIENTS)
+    ack_service_keys: tuple[_ServiceKey, ...] = Field(default=(), max_length=MAX_ACK_SERVICES)
+    ack_user_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_ACKNOWLEDGERS)
+    deposit: DepositFields | None = None
 
-    @field_validator("recipient_ids")
+    @field_validator("recipient_ids", "ack_service_keys", "ack_user_ids")
     @classmethod
-    def _recipients_unique(cls, value: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
+    def _listed_once(cls, value: tuple[object, ...]) -> tuple[object, ...]:
         if len(set(value)) != len(value):
-            raise ValueError("recipient listed twice")
+            raise ValueError("listed twice")
         return value
 
 
@@ -127,7 +151,8 @@ class RejectIntent(BaseModel):
 
 
 MemoIntent = Annotated[
-    SendIntent | SignIntent | ReturnIntent | RejectIntent, Field(discriminator="kind")
+    SendIntent | SignIntent | ReturnIntent | RejectIntent | DecideIntent,
+    Field(discriminator="kind"),
 ]
 
 
@@ -184,20 +209,7 @@ class SignatureSampleRead(BaseModel):
     created_at: datetime
 
 
-class _ProofRead(BaseModel):
-    """Что показ обязан сказать о подтверждении (§4) — у подписи листа и у выгрузки архива."""
-
-    # Сходится ли доказательство с нынешним содержимым; None — подтверждения ещё нет.
-    proof_status: ProofStatus | None
-    # Паролем: когда этот пароль задан по ссылке нового пароля (§4).
-    password_reset_at: datetime | None = None
-    # Ключом: ключ потом погашен новым паролем по ссылке — когда.
-    key_reset_revoked_at: datetime | None = None
-    # Ключом: последний сброс пароля по ссылке до привязки ключа.
-    key_bound_after_reset_at: datetime | None = None
-
-
-class SignatureRead(_ProofRead):
+class SignatureRead(ProofRead):
     """Строка листа подписей (§5): автор или получатель со своим этапом. `response` None —
     ещё не ответил: ждут (его этап текущий), не дошла (этап дальше) или записка закрыта
     раньше. `comment` — комментарий «на переделку» и отказа. `signer_name`,
@@ -214,6 +226,11 @@ class SignatureRead(_ProofRead):
     sample: SignatureSampleRead | None
     signer_name: str | None = None
     signer_job_title: str | None = None
+    # Решение ГМ на шаге «Решение» записки о возврате депозита (spec 0095 §4); `comment` — его.
+    decision: DepositDecision | None = None
+    # Редакция, которую подтвердила строка (spec 0095 §5): с более поздними подписавший её не
+    # согласовывал. У записок без редакций — 1.
+    revision: int = 1
 
 
 class QuestionRead(BaseModel):
@@ -253,9 +270,11 @@ class MemoSummary(BaseModel):
     # С какого времени запись стоит на нынешнем шаге (§14.1): на этапе — с прихода на него,
     # на вопросе — с вопроса; закрытая и черновик — None. По нему идёт «Ждут меня».
     waiting_since: datetime | None = None
+    # Шаблон записки — свой статус и шаги у «Возврата депозита» (spec 0095 §8); None — свободная.
+    template_key: str | None = None
 
 
-class ArchiveExportRead(_ProofRead):
+class ArchiveExportRead(ProofRead):
     """Выгрузка архива, в которую вошла запись, — участнику (spec 0088 §5): подтвердить за
     хранителя мог задавший его пароль по ссылке, поэтому способ и сброс пароля названы."""
 
@@ -266,12 +285,13 @@ class ArchiveExportRead(_ProofRead):
     # Скачал суперадмин отеля — хранитель по умолчанию (#1358): кабинет называет его
     # «Суперадмин», в списке сотрудников его нет.
     by_superadmin: bool = False
+    # Выгрузка за период с отбором (§3.1, #1396); None — файл месяца `month`.
+    selection: ArchiveSelection | None = None
 
 
 class MemoCard(MemoSummary):
     """Карточка (§5): текст, лист подписей, решение, просмотры."""
 
-    template_key: str | None
     body: str
     based_on_id: uuid.UUID | None
     # Номер записки, взамен которой эта («взамен СЗ-2026/14», §3.6); у объяснительной —
@@ -284,11 +304,31 @@ class MemoCard(MemoSummary):
     withdrawn_at: datetime | None
     signatures: list[SignatureRead]
     questions: list[QuestionRead] = []
+    # Вложения в порядке «Приложений» (§5.2); сумма — от байтов хранилища.
+    attachments: list[MemoAttachmentRead] = []
     views: list[ViewRead]
-    # Текст в базе тот же, что был при отправке (хэш на момент отправки сходится).
+    # Текст и вложения в базе те же, что были при отправке (хэш на момент отправки сходится).
     content_intact: bool
     # Кто и когда скачал архив месяца с этой запиской (spec 0088 §5).
     archive_exports: list[ArchiveExportRead] = []
+    # «На ознакомление» (§13): лист — автору и подписантам целиком, ознакомляемому — своя
+    # строка; выбор черновика и последнее «Напомнить» — автору и подписантам.
+    acknowledgements: list[AcknowledgementRead] = []
+    ack_service_keys: list[str] = []
+    ack_user_ids: list[uuid.UUID] = []
+    ack_reminded_at: datetime | None = None
+    # Последнее «Напомнить» нынешнего шага (§14.4); раньше его начала или не было — None.
+    reminded_at: datetime | None = None
+    # «Возврат депозита» (spec 0095 §3): поля и расчёт — после отправки тот, что подписан.
+    # С редакциями (§5) `body` и `deposit` — последней редакции, `revision` — её номер,
+    # `revisions` — все по номеру, с первой (у записки без редакций — пусто).
+    deposit: DepositRecord | None = None
+    revision: int = 1
+    revisions: list[MemoRevisionRead] = []
+    # Открытая доработка (`revising`) и примечания всех доработок — участникам хода, не
+    # ознакомляемым (как вопросы).
+    revision_task: RevisionTaskRead | None = None
+    revision_notes: list[RevisionNoteRead] = []
 
 
 class ArchivedMemo(MemoCard):
@@ -308,11 +348,13 @@ class UnfinishedMemo(BaseModel):
 
 
 class MonthArchive(BaseModel):
-    """Архив месяца по поясу отеля (spec 0088 §4); порядок строк — по времени отправки."""
+    """Архив месяца по поясу отеля (spec 0088 §4) или выгрузка за период с отбором (§3.1);
+    порядок строк — по времени отправки."""
 
-    month: date  # первое число месяца
+    month: date  # первое число месяца; у выгрузки — месяц её первой даты
     memos: list[ArchivedMemo]
     unfinished: list[UnfinishedMemo]
+    selection: ArchiveSelection | None = None
 
 
 class ArchiveExportDetail(ArchiveExportRead):
@@ -346,6 +388,8 @@ class MemoParticipants(BaseModel):
 
     id: uuid.UUID
     kind: MemoKind
+    # Номер — в пуше «Вам на ознакомление: {номер}» (§13.3); у черновика — None.
+    number: str | None = None
     status: MemoStatus
     author_id: uuid.UUID
     addressee_id: uuid.UUID | None
@@ -354,12 +398,20 @@ class MemoParticipants(BaseModel):
     waiting_ids: list[uuid.UUID]
     # Кто задал последний вопрос (§3.4) — ему пуш об ответе.
     last_asker_id: uuid.UUID | None
+    # Выданные на ознакомление и ещё не отметившие (§13.3) — им пуш «Вам на ознакомление».
+    ack_waiting_ids: list[uuid.UUID] = []
+    # Открытая доработка записки о возврате (spec 0095 §5): кто поручил и кому — пуши о сдаче,
+    # «Забрать» и примечаниях.
+    revision_assigned_by_id: uuid.UUID | None = None
+    revision_assignee_ids: list[uuid.UUID] = []
+    # Шаблон — у «Возврата депозита» пуш шага «Решение» свой (spec 0095 §8).
+    template_key: str | None = None
 
 
 class MemoBox(enum.StrEnum):
     """Вкладки реестра (§5)."""
 
-    WAITING = "waiting"  # «Ждут меня»: подписать на своём этапе или ответить на вопрос
+    WAITING = "waiting"  # «Ждут меня»: подписать, ответить на вопрос, отметить ознакомление
     MINE = "mine"  # «Мои»: я автор
     ALL = "all"  # «Все»: я участник
 

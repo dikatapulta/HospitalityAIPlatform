@@ -6,6 +6,8 @@
 `no-store`, вложением, SHA-256 — заголовком `X-Archive-Sha256` (страница показывает её
 хранителю). Файла на сервере не остаётся. В логах — только id, месяц и число (модуль).
 Скачал суперадмин, хранитель по умолчанию (#1358), — после ответа пуш менеджерам отеля.
+Выгрузка за период с отбором (§3.1, #1396) — `selection/begin` и `selection/complete`, тем же
+путём; отбор — в намерении.
 """
 
 from __future__ import annotations
@@ -21,7 +23,8 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.files import attachment_disposition
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos, memos_archive_file, memos_push
+from hospitality.staff_portal import memos, memos_archive_file, memos_push, memos_selection
+from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos_confirm_body import ConfirmAnswer, module_answer
 
@@ -49,6 +52,26 @@ class CompleteBody(ConfirmAnswer):
     intent: ArchiveIntent
 
 
+class SelectionIntent(memos_api.ArchiveSelection):
+    """«Скачать выгрузку» (§3.1): даты и отбор едут в намерении — их подтверждает пароль
+    или ключ, и `complete` собирает ровно подтверждённое."""
+
+    kind: Literal["archive"] = "archive"
+
+    def selection(self) -> memos_api.ArchiveSelection:
+        return memos_api.ArchiveSelection.model_validate(self.model_dump(exclude={"kind"}))
+
+
+class SelectionBeginBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intent: SelectionIntent
+
+
+class SelectionCompleteBody(ConfirmAnswer):
+    intent: SelectionIntent
+
+
 async def _actor(request: Request) -> tuple[StaffContext, TenantConfig]:
     require_json_same_origin(request)
     staff = await memos.any_role(request)
@@ -57,6 +80,32 @@ async def _actor(request: Request) -> tuple[StaffContext, TenantConfig]:
 
 def _first_day(month: str) -> date:
     return date.fromisoformat(f"{month}-01")
+
+
+# Выгрузка — раньше месяца: адрес `selection/begin` иначе разобрал бы маршрут `{month}`.
+@router.post("/selection/begin", summary="Выгрузка записок за период: окно подтверждения")
+async def begin_selection(request: Request, body: SelectionBeginBody) -> dict[str, str | None]:
+    staff, _ = await _actor(request)
+    started = await memos_api.begin_selection(staff, body.intent.selection())
+    return {"challenge_id": started.challenge_id, "options": started.options_json}
+
+
+@router.post("/selection/complete", summary="Выгрузка записок за период: подтверждение → файл")
+async def complete_selection(
+    request: Request, body: SelectionCompleteBody, background: BackgroundTasks
+) -> Response:
+    staff, config = await _actor(request)
+    selection = body.intent.selection()
+    file = await memos_api.complete_selection(
+        staff,
+        selection,
+        module_answer(request, body),
+        functools.partial(memos_archive_file.build, staff, config),
+    )
+    if file.by_superadmin:
+        push = memos_selection.PUSH.format(period=memos_selection.period_text(selection))
+        background.add_task(memos_push.notify_superadmin_export, staff, push, file.export_id)
+    return _file_response(file, memos_selection.file_name(selection))
 
 
 @router.post("/{month}/begin", summary="Архив записок: окно подтверждения")
@@ -79,16 +128,19 @@ async def complete(
         functools.partial(memos_archive_file.build, staff, config),
     )
     if file.by_superadmin:
-        background.add_task(
-            memos_push.notify_superadmin_export, staff, _first_day(month), file.export_id
-        )
+        push = texts.PUSH_SUPERADMIN_ARCHIVE.format(month=texts.month_text(_first_day(month)))
+        background.add_task(memos_push.notify_superadmin_export, staff, push, file.export_id)
+    return _file_response(file, ARCHIVE_FILE_NAME.format(month=month))
+
+
+def _file_response(file: memos_api.ArchiveFile, name: str) -> Response:
     return Response(
         content=file.content,
         media_type="application/zip",
         headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": attachment_disposition(ARCHIVE_FILE_NAME.format(month=month)),
+            "Content-Disposition": attachment_disposition(name),
             "X-Archive-Sha256": file.sha256,
         },
     )

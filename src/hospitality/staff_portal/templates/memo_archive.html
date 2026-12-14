@@ -2,7 +2,11 @@
    memos_archive.page_context. Контракт селекторов static/memo_archive.js: [data-archive-month]
    (data-month) — строка месяца, [data-archive-download] — кнопка, [data-archive-not-yet] —
    «Ещё не скачан», [data-archive-done] и [data-archive-sum] — текст и сумма после
-   скачивания. Файл отдаётся через окно подтверждения (_memo_confirm.html). #}
+   скачивания. Файл отдаётся через окно подтверждения (_memo_confirm.html).
+   «Выгрузка за период» (spec 0088 §3.1, #1396) — контекст selection (None — флага отеля нет):
+   [data-archive-selection] — форма, поля по name (start, end, service_key, template_key, status),
+   [data-selection-error] — ошибка дат (data-bad-period), кнопка, «скачано» и сумма — те же
+   [data-archive-download], [data-archive-done], [data-archive-sum]. #}
 {% extends "layout.html" %}
 {% block title %}Архив записок — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -17,6 +21,54 @@
     <p class="hint">{{ contents }}</p>
     <p class="hint">{{ seen }}</p>
   </section>
+  {% if selection %}
+  <section class="card memo-block">
+    <h2>{{ selection.title }}</h2>
+    <p class="hint">{{ selection.hint }}</p>
+    <form class="form" data-archive-selection>
+      <div class="memo-search-grid">
+        <label class="field">{{ selection.labels.start }}
+          <input type="date" name="start" value="{{ selection.start }}" max="{{ selection.end }}" required>
+        </label>
+        <label class="field">{{ selection.labels.end }}
+          <input type="date" name="end" value="{{ selection.end }}" max="{{ selection.end }}" required>
+        </label>
+        <label class="field">{{ selection.labels.service }}
+          <select name="service_key">
+            <option value="">{{ selection.any }}</option>
+            {% for key, name in selection.services %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field">{{ selection.labels.template }}
+          <select name="template_key">
+            <option value="">{{ selection.any }}</option>
+            {% for key, name in selection.templates %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field">{{ selection.labels.status }}
+          <select name="status">
+            <option value="">{{ selection.any_status }}</option>
+            {% for key, name in selection.statuses %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <p class="error" data-selection-error data-bad-period="{{ selection.bad_period }}" role="alert" hidden></p>
+      <div class="request-actions">
+        <button type="submit" class="btn btn-primary" data-archive-download>{{ selection.button }}</button>
+      </div>
+      <div data-archive-done role="status" hidden>
+        <p class="hint">{{ selection.done }}</p>
+        <p class="memo-archive-sum" data-archive-sum></p>
+      </div>
+    </form>
+    {% if selection.exports %}
+    <h3>{{ selection.exports_title }}</h3>
+    {% for export in selection.exports %}
+    <p class="hint">{{ export.line }}<br><span class="memo-archive-sum">{{ export.sum }}</span></p>
+    {% endfor %}
+    {% endif %}
+  </section>
+  {% endif %}
   {% for month in months %}
   <section class="card memo-block" data-archive-month data-month="{{ month.key }}">
     <h2>{{ month.title }} <span class="hint">· {{ month.count }}</span></h2>

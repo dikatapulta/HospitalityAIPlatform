@@ -26,6 +26,7 @@ from hospitality.platform.config import (
 )
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.memo_config import MemoTemplate
+from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
 from hospitality.platform.models import Tenant
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
@@ -797,14 +798,25 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     )
     config = await _stored_config()
     assert (config.memos_enabled, config.memo_retention_days, config.holidays) == (False, 1095, ())
+    assert config.memo_digest_local_time == "09:00"
     assert [template.key for template in config.memo_templates] == [
         "purchase",
         "malfunction",
         "shift_swap",
     ]
     assert config.document_logo_file_id is None
+    assert config.memo_acknowledgements_enabled is False
+    assert config.memo_attachments_enabled is False
+    assert config.memo_archive_selection_enabled is False
     custom = MemoTemplate(
         key="overtime", title="О переработке", body="Кто, когда, сколько часов: …"
+    )
+    assert (config.memo_deposit_refund_enabled, config.memo_deposit_refund) == (False, None)
+    deposit = DepositRefundTemplate(
+        tiers=(DepositTier(within_days=7, percent=50),),
+        check_ids=(uuid.uuid4(),),
+        decider_id=uuid.uuid4(),
+        execute_ids=(uuid.uuid4(),),
     )
     logo_id = uuid.uuid4()
     async with platform_session_scope() as session:
@@ -819,7 +831,13 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "memo_templates": (custom,),
                     "memo_retention_days": 2000,
                     "holidays": (date(2026, 12, 16), date(2027, 1, 1)),
+                    "memo_digest_local_time": "08:30",
                     "document_logo_file_id": logo_id,
+                    "memo_acknowledgements_enabled": True,
+                    "memo_attachments_enabled": True,
+                    "memo_archive_selection_enabled": True,
+                    "memo_deposit_refund_enabled": True,
+                    "memo_deposit_refund": deposit,
                 }
             ),
         )
@@ -833,7 +851,12 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         2000,
     )
     assert stored.holidays == (date(2026, 12, 16), date(2027, 1, 1))
+    assert stored.memo_digest_local_time == "08:30"
     assert stored.document_logo_file_id == logo_id
+    assert stored.memo_acknowledgements_enabled is True
+    assert stored.memo_attachments_enabled is True
+    assert stored.memo_archive_selection_enabled is True
+    assert (stored.memo_deposit_refund_enabled, stored.memo_deposit_refund) == (True, deposit)
 
 
 async def test_onboarding_keeps_guest_chat_look_of_existing_tenant() -> None:

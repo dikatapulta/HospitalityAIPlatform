@@ -1,6 +1,7 @@
 """Хранитель архива служебных записок (spec 0088 §3): ставит и снимает только суперадмин,
 не больше двух на отель, след — в журнале изменений и уведомлением основателю. Суперадмин
-отеля — хранитель по умолчанию, без отметки и вне предела двух (#1358).
+отеля — хранитель по умолчанию, без отметки и вне предела двух (#1358). Флаг допсоглашения
+№ 1 поднимает предел до пяти (#1396).
 
 DB-тесты на временной БД (conftest); гонка двух назначений — чередованием по `pg_locks`.
 """
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 import pytest
 from sqlalchemy import select, text, update
 
+from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.models import (
     MembershipStatus,
@@ -182,6 +184,42 @@ async def test_third_keeper_is_refused_until_a_place_is_free(team: Team) -> None
     assert await _is_keeper(other_staff, other_tenant)
     assert not await _is_keeper(other_staff, team.tenant_id)
     assert not await _is_keeper(team.senior, other_tenant)
+
+
+async def test_addendum_flag_raises_the_limit_to_five(team: Team) -> None:
+    """Допсоглашение № 1 (#1396): флаг отеля — пять хранителей, без него — два."""
+
+    async def configure(*, extended: bool) -> None:
+        async with platform_session_scope() as session:
+            await store_tenant_config(
+                session,
+                team.tenant_id,
+                TenantConfig(
+                    profile=HotelProfile(city="Almaty", country_code="KZ"),
+                    timezone="Asia/Almaty",
+                    default_language="ru",
+                    memos_enabled=True,
+                    memo_archive_selection_enabled=extended,
+                ),
+            )
+
+    extra = [await _member(team.tenant_id) for _ in range(3)]
+    await configure(extended=False)
+    await _set(team, team.staff)
+    await _set(team, team.senior)
+    assert await _code(_set(team, team.manager)) == ERR_AUTH_ARCHIVE_KEEPERS_LIMIT
+
+    await configure(extended=True)
+    for user_id in (team.manager, *extra[:2]):
+        await _set(team, user_id)
+    assert await _code(_set(team, extra[2])) == ERR_AUTH_ARCHIVE_KEEPERS_LIMIT
+    assert await _keepers(team) == {team.staff, team.senior, team.manager, *extra[:2]}
+
+    # Флаг сняли — назначенные остаются, нового сверх двух нет, снять можно.
+    await configure(extended=False)
+    assert await _is_keeper(extra[0], team.tenant_id)
+    await _set(team, extra[0], keeper=False)
+    assert await _code(_set(team, extra[0])) == ERR_AUTH_ARCHIVE_KEEPERS_LIMIT
 
 
 async def test_disabled_or_foreign_member_is_not_appointed(team: Team) -> None:

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from hospitality.modules.memos.access import active_members, invalid_input
+from hospitality.modules.memos.access import acks_issued, active_members, invalid_input
 from hospitality.modules.memos.models import (
     Memo,
     MemoQuestion,
@@ -111,11 +111,27 @@ def waiting_since(
 ) -> datetime | None:
     """С какого времени запись стоит на нынешнем шаге (§14.1). На этапе — с последней подписи
     предыдущих этапов (этап меняет она, §3.3), на первом — с отправки; на вопросе — с открытого
-    вопроса. Вопрос часы этапа не останавливает: после ответа возраст прежний."""
+    вопроса. Вопрос часы этапа не останавливает: после ответа возраст прежний. Ознакомление —
+    с выдачи списка (§13.3): последняя подпись, без подписантов — отправка. На доработке
+    записки о возврате (spec 0095 §5) — с того, как очередь в цепочке дошла до исполнителя:
+    она у него в «Ждут меня»."""
+    if memo.status is MemoStatus.REVISING:
+        return memo.revision_locked_at
     if memo.status is MemoStatus.QUESTION:
         return max(
             (question.asked_at for question in questions if question.answered_at is None),
             default=None,
+        )
+    if acks_issued(memo):
+        if not (memo.ack_service_keys or memo.ack_user_ids):
+            return None
+        return max(
+            (
+                row.signed_at
+                for row in rows
+                if row.role is SignatureRole.SIGNER and row.signed_at is not None
+            ),
+            default=memo.sent_at,
         )
     if memo.status is not MemoStatus.SIGNING or memo.current_stage is None:
         return None
@@ -129,6 +145,32 @@ def waiting_since(
         and row.signed_at is not None
     ]
     return max(earlier, default=memo.sent_at)
+
+
+def step_started(
+    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion]
+) -> datetime | None:
+    """С какого времени идёт нынешний шаг для «Напомнить» (§14.4): на вопросе — с вопроса, на
+    этапе — с прихода на него или с последнего ответа автора, что позже: напоминание автору
+    о вопросе не отнимает у него напоминание подписантам после ответа. Иначе — None."""
+    if memo.status not in (MemoStatus.SIGNING, MemoStatus.QUESTION):
+        return None
+    questions = list(questions)
+    since = waiting_since(memo, rows, questions)
+    if since is None or memo.status is MemoStatus.QUESTION:
+        return since
+    return max([since, *(q.answered_at for q in questions if q.answered_at is not None)])
+
+
+def step_reminded_at(
+    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion]
+) -> datetime | None:
+    """Последнее «Напомнить» нынешнего шага; раньше его начала — не в счёт (§14.4)."""
+    started = step_started(memo, rows, questions)
+    reminded = memo.reminded_at
+    if started is None or reminded is None or reminded < started:
+        return None
+    return reminded
 
 
 def signer_rows(tenant_id: uuid.UUID, memo_id: uuid.UUID, route: list[Stop]) -> list[MemoSignature]:

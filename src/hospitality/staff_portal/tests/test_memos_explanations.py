@@ -143,14 +143,23 @@ async def test_demand_and_explanation_over_http(
 
     form = await employee.get(by_demand)
     assert form.status_code == 200 and texts.EXPLANATION_TO.format(name=BOSS) in form.text
+    assert texts.WRITE_EXPLANATION in (await employee.get(page)).text
     memo_id = await _explanation(employee, {"demand_id": demand_id})
+    # Черновик по требованию уже есть — страница ведёт в него, а не во второй (#1418).
+    seen = (await employee.get(page)).text
+    assert texts.CONTINUE_DRAFT in seen and f"/memos/{memo_id}/edit" in seen
+    assert texts.WRITE_EXPLANATION not in seen
+    draft_card = (await employee.get(f"{MEMOS}/{memo_id}")).text
+    assert texts.EXPLANATION_WITHDRAW_CONFIRM in draft_card
+    assert f">{texts.EXPLANATION_WITHDRAW}</button>" in draft_card
     assert await _confirmed(employee, memo_id, {"kind": "send"}) == "submitted"
     [push] = _pushes(fake_push, boss_phone)
     assert push["body"] == texts.PUSH_EXPLANATION and "Опоздание" not in json.dumps(push)
 
     card = (await boss.get(f"{MEMOS}/{memo_id}")).text
-    for expected in ("Подана", "Подал(а)", "По требованию от"):
+    for expected in ("Подана", "Подал(а)", "По требованию от", f"· {texts.EXPLANATION_SENT_WORD} "):
         assert expected in card
+    assert texts.SENT_WORD not in card
     assert 'value="approved"' not in card and texts.NO_DEMAND_NOTE not in card
     assert TITLE not in (await boss.get(MEMOS)).text  # решения не ждёт (§6)
     explained = (await boss.get(page)).text
@@ -189,12 +198,18 @@ async def test_explanation_without_demand_notes_the_addressee(
     stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_push: RecordingPush
 ) -> None:
     await _hotel(portal_hotel.tenant_id)
-    author, boss = stand["author"], stand["boss"]
+    author, boss, manager = stand["author"], stand["boss"], stand["signer"]
     await _member(author, portal_hotel, EMPLOYEE)
+    # Единственному менеджеру подать некому — форма говорит это сама, без кнопок (#1418).
+    await _login(manager, portal_hotel.login, PASSWORD)
+    lonely = await manager.get(f"{MEMOS}/explanations/new")
+    assert lonely.status_code == 200 and texts.NO_ADDRESSEE in lonely.text
+    assert "data-draft-send" not in lonely.text and "data-draft-save" not in lonely.text
     boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
 
     form = await author.get(f"{MEMOS}/explanations/new")
     assert form.status_code == 200 and "Ерлан Старший" in form.text
+    assert texts.NO_ADDRESSEE not in form.text and "data-draft-send" in form.text
     memo_id = await _explanation(author, {"addressee_id": str(boss_id)})
     edit = await author.get(f"{MEMOS}/{memo_id}/edit")
     assert edit.status_code == 200 and texts.EXPLANATION_DRAFT in edit.text
@@ -202,6 +217,13 @@ async def test_explanation_without_demand_notes_the_addressee(
     assert await _confirmed(author, memo_id, {"kind": "send"}) == "submitted"
     assert texts.NO_DEMAND_NOTE in (await boss.get(f"{MEMOS}/{memo_id}")).text
     assert texts.NO_DEMAND_NOTE not in (await author.get(f"{MEMOS}/{memo_id}")).text
+
+    # «Не подавать» черновик — статус «Не подана», а не «Отозвана» записки.
+    second = await _explanation(author, {"addressee_id": str(boss_id)})
+    dropped = await author.post(f"{API}/{second}/withdraw", json={}, headers=SAME_ORIGIN)
+    assert dropped.status_code == 200, dropped.text
+    status = texts.EXPLANATION_STATUS[memos_api.MemoStatus.WITHDRAWN]
+    assert status == "Не подана" and status in (await author.get(f"{MEMOS}/{second}")).text
 
 
 async def _with_services(

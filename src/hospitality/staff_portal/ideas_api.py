@@ -142,15 +142,16 @@ async def reviewed(request: Request, idea_id: uuid.UUID) -> dict[str, bool]:
 
 
 @router.get("/export")
-async def export(request: Request) -> Response:
-    """«Скачать всё (Markdown)» (суперадмин, §8): один файл, не кэшируется.
+async def export(request: Request, names: bool = False) -> Response:
+    """«Скачать для ИИ — без имён» и `?names=1` — «Скачать с именами» (суперадмин, §8):
+    один файл, не кэшируется.
 
     GET без тела — CSRF-щит JSON-действий здесь не нужен: чтение ничего не меняет,
     а чужой сайт ответа не прочитает (тот же источник, cookie `SameSite`).
     """
     staff = await staff_superadmin.require_superadmin(request)
     config = await ideas.require_section(staff)
-    body = await ideas_all.export_markdown(staff, config.tzinfo)
+    body = await ideas_all.export_markdown(staff, config.tzinfo, names=names)
     name = f"ideas-{staff.tenant_slug}-{utc_now().astimezone(config.tzinfo):%Y-%m-%d}.md"
     return Response(
         body,

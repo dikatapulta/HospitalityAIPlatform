@@ -1,0 +1,139 @@
+{# Доработка записки о возврате депозита на карточке (spec 0095 §5, §8; PR 4б серии #1397).
+   Контекст revision — memos_revisions.card_block: edit и assign — получателю шага проверки или
+   решения («Изменить», «Поручить доработку»); task — открытая цепочка (кто поручил, задания
+   каждого, чья очередь; исполнителю, чья очередь, — task.edit; поручившему — «Пропустить» и
+   «Забрать доработку» через [data-memo-post] static/memos.js); notes и note_form — примечания.
+   Контракт селекторов static/memo_revision.js: [data-revision-open] (data-target: edit|assign)
+   открывает форму; [data-revision-edit] (data-base, data-calc-api, data-msg-*; поля body,
+   event_date, cancel_date, prepayment; [data-revision-calc]) — новая редакция окном
+   подтверждения ({id}/revision); [data-revision-assign] (data-max, data-note-label,
+   data-note-max, data-remove, data-msg-*) — выбор людей поиском (контракт [data-people-*] —
+   шапка static/memo_people_search.js), галочки [data-revision-person] (data-name), цепочка по
+   порядку выбора в [data-revision-chain] из <template data-revision-step>; [data-revision-note]
+   — примечание; [data-revision-close] прячет форму; [data-revision-status] — ошибка формы. #}
+{% macro edit_form(edit, messages, open) %}
+<form class="form memo-revision-form" data-revision-edit data-base="{{ edit.base_revision }}" data-calc-api="{{ edit.calc_api }}"
+      data-msg-unchanged="{{ messages.unchanged }}" data-msg-fill="{{ messages.fill }}"{% if not open %} hidden{% endif %}>
+  <h3>{{ edit.title }}</h3>
+  <p class="hint hint-alert">{{ edit.labels.no_card }}</p>
+  <label for="revision-body">{{ edit.labels.body }}</label>
+  <textarea id="revision-body" name="body" rows="8" maxlength="{{ edit.body_max }}" required>{{ edit.body }}</textarea>
+  <label for="revision-event-date">{{ edit.labels.event_date }}</label>
+  <input id="revision-event-date" type="date" name="event_date" value="{{ edit.event_date }}" required>
+  <label for="revision-cancel-date">{{ edit.labels.cancel_date }}</label>
+  <input id="revision-cancel-date" type="date" name="cancel_date" value="{{ edit.cancel_date }}" required>
+  <label for="revision-prepayment">{{ edit.labels.prepayment }}</label>
+  <input id="revision-prepayment" name="prepayment" inputmode="decimal" autocomplete="off" value="{{ edit.prepayment }}" required>
+  <p class="memo-deposit-calc" data-revision-calc role="status">{{ edit.calc }}</p>
+  <p class="hint">{{ edit.hint }}</p>
+  {% if edit.after %}<p class="hint">{{ edit.after }}</p>{% endif %}
+  <div class="request-actions">
+    <button type="submit" class="btn btn-primary">{{ edit.button }}</button>
+    {% if not open %}<button type="button" class="btn btn-ghost" data-revision-close>{{ edit.labels.cancel }}</button>{% endif %}
+  </div>
+  <p class="hint hint-alert" data-revision-status role="status" hidden></p>
+</form>
+{% endmacro %}
+{% if revision.task or revision.edit %}
+<section class="card memo-block memo-revision">
+  {% if revision.task %}{% set task = revision.task %}
+  <h2>{{ task.title }}</h2>
+  <p class="hint">{{ task.assigned }}</p>
+  {% if task.mine %}<p><b>{{ task.mine }}</b></p>{% endif %}
+  <p>{{ task.turn }}</p>
+  <ol class="memo-chain">
+    {% for step in task.steps %}
+    <li class="memo-chain-step{% if step.current %} memo-chain-current{% endif %}">
+      <span><b>{{ step.line }}</b> · <span class="hint">{{ step.state }}</span></span>
+      {% if step.note %}<div class="memo-body">{{ step.note }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if task.gone %}<p class="hint hint-alert">{{ task.gone }}</p>{% endif %}
+  {% if task.waiting %}<p class="hint">{{ task.waiting }}</p>{% endif %}
+  {% if task.edit %}{{ edit_form(task.edit, revision.messages, true) }}{% endif %}
+  {% if task.skip or task.recall %}
+  <div class="request-actions">
+    {% if task.skip %}<button type="button" class="btn btn-secondary" data-memo-post data-path="/revision/skip" data-confirm="{{ task.skip.confirm }}">{{ task.skip.label }}</button>{% endif %}
+    {% if task.recall %}<button type="button" class="btn btn-ghost" data-memo-post data-path="/revision/recall" data-confirm="{{ task.recall.confirm }}">{{ task.recall.label }}</button>{% endif %}
+  </div>
+  {% endif %}
+  {% endif %}
+  {% if revision.edit %}{% set assign = revision.assign %}
+  <div class="request-actions">
+    <button type="button" class="btn btn-secondary" data-revision-open data-target="edit">{{ revision.edit_button }}</button>
+    <button type="button" class="btn btn-secondary" data-revision-open data-target="assign">{{ assign.button }}</button>
+  </div>
+  {{ edit_form(revision.edit, revision.messages, false) }}
+  <form class="form memo-revision-form" data-revision-assign data-max="{{ assign.max }}" data-note-label="{{ assign.note_label }}"
+        data-note-max="{{ assign.note_max }}" data-remove="{{ assign.picker.remove }}"
+        data-msg-pick="{{ revision.messages.pick }}" data-msg-notes="{{ revision.messages.notes }}" data-msg-members="{{ revision.messages.members }}" hidden>
+    <h3>{{ assign.button }}</h3>
+    <div class="memo-people" data-people-search>
+      <span class="label">{{ assign.to_whom }}</span>
+      <details class="memo-recipients">
+        <summary>{{ assign.picker.pick }}</summary>
+        <input type="search" class="memo-people-search" data-people-search-input
+               placeholder="{{ assign.picker.search }}" aria-label="{{ assign.picker.search }}" autocomplete="off">
+        <p class="hint" data-people-search-note data-all="{{ assign.picker.all }}"
+           data-found="{{ assign.picker.found }}" role="status">{{ assign.picker.all }}</p>
+        {% for group in assign.groups %}
+        <fieldset class="memo-signers" data-people-group>
+          <legend class="memo-stage">{{ group.title }}</legend>
+          {% for person in group.people %}
+          <label class="memo-signer" data-person data-search="{{ person.search }}">
+            <input type="checkbox" value="{{ person.id }}" data-revision-person data-name="{{ person.name }}">
+            <span class="memo-signer-text">
+              <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
+              {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+            </span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        {% endfor %}
+        <div class="memo-people-empty" data-people-search-empty hidden>
+          <strong>{{ assign.picker.none }}</strong>
+          <p class="hint">{{ assign.picker.none_hint }}</p>
+        </div>
+      </details>
+    </div>
+    <ol class="memo-chain" data-revision-chain></ol>
+    <template data-revision-step>
+      <li class="memo-chain-step">
+        <label class="memo-chain-label"><span data-step-name></span>
+          <textarea name="note" rows="2" maxlength="{{ assign.note_max }}" required></textarea>
+        </label>
+        <button type="button" class="btn btn-ghost" data-step-remove>{{ assign.picker.remove }}</button>
+      </li>
+    </template>
+    <p class="hint">{{ assign.order_hint }}</p>
+    <p class="hint">{{ assign.wait_hint }}</p>
+    <div class="request-actions">
+      <button type="submit" class="btn btn-primary">{{ assign.button }}</button>
+      <button type="button" class="btn btn-ghost" data-revision-close>{{ revision.edit.labels.cancel }}</button>
+    </div>
+    <p class="hint hint-alert" data-revision-status role="status" hidden></p>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% if revision.notes or revision.note_form %}
+<section class="card memo-block memo-chat">
+  <h2>{{ revision.notes_title }}</h2>
+  <p class="hint">{{ revision.notes_hint }}</p>
+  {% for note in revision.notes %}
+  <div class="memo-chat-message">
+    <span class="hint">{{ note.line }}</span>
+    <div class="memo-body">{{ note.text }}</div>
+  </div>
+  {% endfor %}
+  {% if revision.note_form %}
+  <form class="form" data-revision-note data-msg-note-empty="{{ revision.messages.note_empty }}">
+    <label for="revision-note">{{ revision.note_form.label }}</label>
+    <textarea id="revision-note" name="text" rows="2" maxlength="{{ revision.note_form.max }}" required></textarea>
+    <button type="submit" class="btn btn-secondary">{{ revision.note_form.button }}</button>
+    <p class="hint hint-alert" data-revision-status role="status" hidden></p>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

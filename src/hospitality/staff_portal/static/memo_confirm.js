@@ -26,7 +26,11 @@
   var status = dialog.querySelector("[data-confirm-status]");
   var sampleLink = dialog.querySelector("[data-confirm-sample-link]");
   var form = dialog.querySelector("[data-confirm-form]");
+  var cancelButton = dialog.querySelector("[data-confirm-cancel]");
   var current = null; // {memoId, intent, challenge, options, resolve}
+  /* Идёт complete: действие уже совершается на сервере (архив — пишет «скачал(а)» в журнал),
+   * поэтому «Отмена» и Esc ждут ответа — иначе файл и итог потеряются (#1418). */
+  var completing = false;
 
   async function post(path, body) {
     var response = await fetch(api + path, {
@@ -65,10 +69,18 @@
     if (error.code === "ERR-PLATFORM-002" && error.reason === "comment_required") {
       return msg.msgCommentRequired;
     }
+    if (error.code === "ERR-PLATFORM-002" && error.reason === "unchanged") return msg.msgUnchanged;
+    // Выгрузка за период (spec 0088 §3.1): тексты — только на вкладке «Архив».
+    var archive = current && current.intent.kind === "archive";
+    if (archive && error.code === "ERR-PLATFORM-002" && error.reason === "empty") return msg.msgArchiveEmpty;
+    if (archive && error.code === "ERR-PLATFORM-002" && error.reason === "too_large") return msg.msgArchiveTooLarge;
+    if (archive && error.code === "ERR-PLATFORM-002" && error.reason === "in_future") return msg.msgArchiveInFuture;
     return msg.msgFailed;
   }
 
   function busy(on) {
+    completing = on;
+    cancelButton.disabled = on;
     deviceButton.disabled = on;
     passwordToggle.disabled = on;
     form.querySelectorAll("button[type=submit]").forEach(function (b) { b.disabled = on; });
@@ -135,10 +147,13 @@
     if (!passwordInput.value) return;
     await complete({ password: passwordInput.value });
   });
-  dialog.querySelector("[data-confirm-cancel]").addEventListener("click", function () {
+  cancelButton.addEventListener("click", function () {
+    if (!completing) finish(null);
+  });
+  dialog.addEventListener("cancel", function (event) {
+    if (completing) { event.preventDefault(); return; }
     finish(null);
   });
-  dialog.addEventListener("cancel", function () { finish(null); });
 
   async function run(memoId, intent) {
     if (current) finish(null);

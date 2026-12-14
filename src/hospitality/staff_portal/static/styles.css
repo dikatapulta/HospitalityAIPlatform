@@ -203,6 +203,10 @@ h1 {
  * «подпись — поле», а не сплошной лесенкой (раздача этажей — 5–10 горничных). */
 .form { display: flex; flex-direction: column; gap: 8px; }
 .form > label:not(:first-child) { margin-top: 8px; }
+/* Поле выбора не шире формы (#1392): без этого ширина <select> — самая длинная опция
+ * («имя · службы»), и в сетке `.memo-block` она раздвигала колонку за край карточки
+ * вместе с абзацем над полем. Длинное значение обрезается многоточием. */
+.form select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 label { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
 input,
 textarea,

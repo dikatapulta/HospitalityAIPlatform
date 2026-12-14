@@ -1,6 +1,7 @@
 """Действия записок (spec 0077 §3, §4, §6; #936, PR 4б-2 и 5б; этапы — #1278): черновик,
-отзыв, вопрос и ответ, «на основе», черновик объяснительной и «Дополнить», действия под
-именем через окно подтверждения. Требование объяснения — `memos_demands_api.py`.
+отзыв, вопрос и ответ, «Напомнить» (§14.4, #1381), «на основе», черновик объяснительной и
+«Дополнить», действия под именем через окно подтверждения. Требование объяснения —
+`memos_demands_api.py`.
 
 Канон `memo_signature_api.py`: CSRF-щит `browser.require_json_same_origin`, личность —
 `staff_auth.require_role` любого уровня, раздел выключен у отеля — 404. Кто вправе
@@ -22,7 +23,8 @@ from pydantic import BaseModel, ConfigDict
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos, memos_push
+from hospitality.staff_portal import memos, memos_deposit, memos_push, memos_waiting
+from hospitality.staff_portal import memos_ack_texts as ack_texts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos import card_href
@@ -65,21 +67,28 @@ async def _push_next(
     background: BackgroundTasks, staff: StaffContext, memo_id: uuid.UUID, stage_before: int | None
 ) -> None:
     """Пуш тому, чья теперь очередь (§3, #1278): получателям нового этапа «ждёт подписи»,
-    автору — решение; поданная объяснительная — адресату своим текстом (§9). Подпись на
-    этапе, где ещё ждут других (этап не сменился), пуша не даёт: те свой уже получили."""
+    ГМ записки о возврате — «ждёт вашего решения» (spec 0095 §8), автору — решение, выданным
+    на ознакомление — «Вам на ознакомление» (§13.3); поданная
+    объяснительная — адресату своим текстом (§9). Подпись на этапе, где ещё ждут других
+    (этап не сменился), пуша не даёт: те свой уже получили."""
     who = await memos_api.memo_participants(staff, memo_id)
     if who.kind is memos_api.MemoKind.EXPLANATION:
         if who.addressee_id is not None:
             _push(background, staff, memo_id, [who.addressee_id], texts.PUSH_EXPLANATION)
     elif who.status is memos_api.MemoStatus.SIGNING:
         if who.current_stage != stage_before:
-            _push(background, staff, memo_id, who.waiting_ids, texts.PUSH_SIGN)
+            body = memos_deposit.step_push(who) or texts.PUSH_SIGN
+            _push(background, staff, memo_id, who.waiting_ids, body)
     elif who.status in (
         memos_api.MemoStatus.APPROVED,
         memos_api.MemoStatus.REJECTED,
         memos_api.MemoStatus.RETURNED,
     ):
         _push(background, staff, memo_id, [who.author_id], texts.PUSH_DECIDED)
+    # Выдача ознакомления (§13.3): после последней подписи или отправкой без подписантов.
+    if who.status in (memos_api.MemoStatus.APPROVED, memos_api.MemoStatus.ISSUED):
+        body = ack_texts.PUSH_ACK.format(number=who.number)
+        _push(background, staff, memo_id, who.ack_waiting_ids, body)
 
 
 @router.post("/drafts", summary="Новый черновик записки")
@@ -151,6 +160,18 @@ async def answer(
     staff = await _actor(request)
     asker = await memos_api.answer_question(staff, memo_id, body)
     _push(background, staff, memo_id, [asker], texts.PUSH_ANSWERED)
+    return {"ok": True}
+
+
+@router.post("/{memo_id:uuid}/remind", summary="«Напомнить» подписантам или автору")
+async def remind(
+    request: Request, memo_id: uuid.UUID, background: BackgroundTasks
+) -> dict[str, bool]:
+    """Раз в день отеля на шаг записки (§14.4); повтор — ERR-MEMO-002."""
+    staff = await _actor(request)
+    sent = await memos_api.remind(staff, memo_id)
+    text = memos_waiting.PUSH_REMIND_ANSWER if sent.to_author else memos_waiting.PUSH_REMIND_SIGN
+    _push(background, staff, memo_id, sent.user_ids, text.format(number=sent.number))
     return {"ok": True}
 
 

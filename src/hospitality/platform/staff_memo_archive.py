@@ -5,8 +5,9 @@
 снимает только суперадмин, по приказу отеля: менеджер назначил бы сам себя. Себе
 суперадмин её не ставит (ERR-AUTH-011), другому суперадмину тоже (ERR-AUTH-013).
 
-Хранителей в отеле не больше двух (ERR-AUTH-021): счёт — под блокировкой строки
-отеля, иначе два назначения разом дали бы третьего. `FOR NO KEY UPDATE`, а не
+Хранителей в отеле не больше двух, а с флагом `memo_archive_selection_enabled`
+(допсоглашение № 1, #1396) — пяти (ERR-AUTH-021): счёт — под блокировкой строки
+отеля, иначе два назначения разом дали бы лишнего. `FOR NO KEY UPDATE`, а не
 `FOR UPDATE`: вставки строк этого отеля (FK) назначение не ждут.
 
 Назначение гасит живые ссылки нового пароля сотрудника: выданную раньше менеджером он
@@ -19,7 +20,7 @@
 отметка на отозванном членстве остаётся. В логах — id, без имён и логинов.
 
 Суперадмин отеля — хранитель по умолчанию, без отметки (слово основателя 08.12, #1358):
-архив ему открыт, пока живы его учётка и членство в отеле. В предел двух он не входит —
+архив ему открыт, пока живы его учётка и членство в отеле. В предел он не входит —
 это предел сотрудников отеля, — а его скачивание отель видит: строка журнала выгрузок,
 пуш менеджерам и `SuperadminActed` основателю (`modules/memos/archive.py`).
 """
@@ -34,6 +35,7 @@ from typing import Final
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.platform.config import TENANT_NOT_CONFIGURED_ERROR_CODE, load_tenant_config
 from hospitality.platform.events import SuperadminActed, SuperadminActionKind
 from hospitality.platform.models import (
     MembershipStatus,
@@ -61,7 +63,24 @@ logger = get_logger(module=__name__)
 # Код каталога ошибок (docs/runbooks/errors.md, R-8).
 ERR_AUTH_ARCHIVE_KEEPERS_LIMIT: Final = "ERR-AUTH-021"
 
+# Предел до допсоглашения № 1 и после него (spec 0088 §3, #1396).
 MAX_MEMO_ARCHIVE_KEEPERS: Final = 2
+MAX_MEMO_ARCHIVE_KEEPERS_EXTENDED: Final = 5
+
+
+async def keepers_limit(tenant_id: uuid.UUID) -> int:
+    """Сколько назначенных хранителей можно отелю: флаг допсоглашения поднимает предел.
+    Конфига нет — онбординг не завершён, допсоглашения тоже: предел прежний."""
+    async with platform_session_scope() as session:
+        try:
+            config = await load_tenant_config(session, tenant_id)
+        except AppError as exc:
+            if exc.code != TENANT_NOT_CONFIGURED_ERROR_CODE:
+                raise
+            return MAX_MEMO_ARCHIVE_KEEPERS
+    if config.memo_archive_selection_enabled:
+        return MAX_MEMO_ARCHIVE_KEEPERS_EXTENDED
+    return MAX_MEMO_ARCHIVE_KEEPERS
 
 
 def _active_keepers(tenant_id: uuid.UUID) -> tuple[ColumnElement[bool], ...]:
@@ -124,6 +143,7 @@ async def set_memo_archive_keeper(
 
     `actor` — суперадмин (иначе ERR-AUTH-003). Назначают действующего сотрудника любого
     уровня; снять можно и с отключённого. Идемпотентна: то же самое — не операция (False)."""
+    limit = await keepers_limit(tenant_id)
     with tenant_context(tenant_id):
         async with session_scope() as session:
             await require_active_superadmin(session, actor.user_id)
@@ -134,7 +154,7 @@ async def set_memo_archive_keeper(
             if membership.memo_archive_keeper == keeper:
                 return False
             if keeper:
-                await _require_room(session, user, membership)
+                await _require_room(session, user, membership, limit)
                 await expire_member_resets(session, user_id)
             membership.memo_archive_keeper = keeper
             record_staff_action(
@@ -168,7 +188,9 @@ async def set_memo_archive_keeper(
     return True
 
 
-async def _require_room(session: AsyncSession, user: User, membership: TenantMembership) -> None:
+async def _require_room(
+    session: AsyncSession, user: User, membership: TenantMembership, limit: int
+) -> None:
     """Новый хранитель — действующий сотрудник, и место для него есть."""
     if user.status is not UserStatus.ACTIVE or membership.status is not MembershipStatus.ACTIVE:
         raise AppError(
@@ -182,9 +204,9 @@ async def _require_room(session: AsyncSession, user: User, membership: TenantMem
         .join(User, TenantMembership.user_id == User.id)
         .where(*_active_keepers(membership.tenant_id))
     )
-    if (keepers or 0) >= MAX_MEMO_ARCHIVE_KEEPERS:
+    if (keepers or 0) >= limit:
         raise AppError(
             code=ERR_AUTH_ARCHIVE_KEEPERS_LIMIT,
-            message="The hotel already has two memo archive keepers",
+            message=f"The hotel already has {limit} memo archive keepers",
             status_code=409,
         )

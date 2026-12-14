@@ -93,6 +93,20 @@ async def test_select_arrow_is_a_same_origin_file(client: AsyncClient) -> None:
     assert 'url("/staff/static/select-chevron.svg")' in str(STATIC_ASSETS["styles.css"].content)
 
 
+def test_form_select_is_not_wider_than_its_form() -> None:
+    """#1392: без обеих границ ширина списка — самая длинная опция («имя · службы»),
+    и в сетке `.memo-block` она раздвигала колонку за карточку на телефоне.
+    `max-width` без `min-width: 0` Chrome не послушал — замер на 360 и 390 px."""
+    rules = _block_text((_STATIC / "styles.css").read_text(encoding="utf-8"), ".form select {")
+    assert "min-width: 0" in rules
+    assert "max-width: 100%" in rules
+
+
+def _block_text(css: str, opener: str) -> str:
+    start = css.index("{", css.index(opener)) + 1
+    return css[start : css.index("}", start)]
+
+
 def test_preloaded_fonts_are_the_font_face_files() -> None:
     """#757: шрифт грузится вместе с HTML, а не после разбора theme.css. Адрес
     preload — ровно адрес из @font-face: иначе браузер скачает файл дважды."""

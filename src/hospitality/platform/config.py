@@ -63,6 +63,7 @@ from hospitality.platform.config_values import LocalizedText as LocalizedText
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_rooms import HotelRoom, ensure_valid_hotel_rooms
 from hospitality.platform.memo_config import (
+    DEFAULT_MEMO_DIGEST_LOCAL_TIME,
     DEFAULT_MEMO_RETENTION_DAYS,
     DEFAULT_MEMO_TEMPLATES,
     MAX_MEMO_RETENTION_DAYS,
@@ -71,6 +72,7 @@ from hospitality.platform.memo_config import (
     ensure_valid_holidays,
     ensure_valid_memo_templates,
 )
+from hospitality.platform.memo_deposit_config import DepositRefundTemplate
 from hospitality.platform.models import Tenant
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
 from hospitality.platform.showroom_config import ShowroomConfig
@@ -527,6 +529,35 @@ class TenantConfig(BaseModel):
         default=DEFAULT_MEMO_RETENTION_DAYS, ge=MIN_MEMO_RETENTION_DAYS, le=MAX_MEMO_RETENTION_DAYS
     )
     holidays: tuple[date, ...] = ()
+    # «На ознакомление» в служебных записках (spec 0077 §13.7, #1371): `false` — блока в
+    # черновике нет и модуль ознакомляемых не принимает; выданные записки отмечаются и при
+    # выключенном. Включают руками после подписанной строки Перечня. В профиле отеля поля
+    # нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1.
+    memo_acknowledgements_enabled: bool = False
+    # Утреннее уведомление «Вас ждут N записок» (§14.3, #1381): "HH:MM" по поясу отеля, в рабочие
+    # дни (пн–пт минус `holidays`). Онбординг переносит (класс #177). Аддитивно → версия 1.
+    memo_digest_local_time: str = Field(
+        default=DEFAULT_MEMO_DIGEST_LOCAL_TIME, pattern=_DAILY_SUMMARY_TIME_PATTERN
+    )
+    # Приём вложений к служебным запискам (spec 0077 §5.2, #1369): `false` — в черновике нет
+    # «Прикрепить файл», прикрепление отвечает как выключенный раздел. Держит только приём:
+    # приложенные файлы видны, проверяются и уходят в архив и при снятом флаге. Включают
+    # руками по слову основателя после подписанной строки 4 Перечня в новой редакции —
+    # отдельно от `memos_enabled`. В профиле отеля поля нет — онбординг переносит прежнее
+    # значение (класс #177). Аддитивно → версия 1.
+    memo_attachments_enabled: bool = False
+    # Архив записок по допсоглашению № 1 (spec 0088 §3, §3.1, #1396): «Выгрузка» за период
+    # с отбором и до пяти хранителей вместо двух. `false` — выгрузки нет, предел — два. Включают
+    # руками по слову основателя после подписанной новой редакции строки 4 Перечня. В профиле
+    # отеля поля нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1.
+    memo_archive_selection_enabled: bool = False
+    # Шаблон «Возврат депозита за банкет» (spec 0095 §3, #1397): флаг и настройка — правила
+    # удержания и люди на шагах (`memo_deposit_config.py`). Шаблон есть в черновике, когда флаг
+    # включён, настройка задана и в ней есть хотя бы одно правило. Включают руками по слову
+    # основателя после подписанной новой редакции положения и строки 4 Перечня. В профиле
+    # отеля полей нет — онбординг переносит оба (класс #177). Аддитивно → версия 1.
+    memo_deposit_refund_enabled: bool = False
+    memo_deposit_refund: DepositRefundTemplate | None = None
     # Логотип печатных бумаг отеля (spec 0077 §5.1): строка `uploaded_files` назначения
     # `document_logo`, грузит менеджер; `None` — нет. Гостю не виден — знак чата живёт в
     # `guest_chat_look`. Онбординг переносит (класс #177). Аддитивно → версия 1.

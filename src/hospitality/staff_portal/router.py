@@ -62,12 +62,16 @@ from hospitality.staff_portal import (
     knowledge_api,
     management_pages,
     memo_signature_api,
+    memos_ack_api,
     memos_actions_api,
     memos_archive_api,
+    memos_attachments_api,
     memos_demands_api,
+    memos_deposit_api,
     memos_format_api,
     memos_logo_api,
     memos_pages,
+    memos_revision_api,
     memos_templates_api,
     mentor_api,
     mentor_assign_api,
@@ -218,10 +222,14 @@ router.include_router(mentor_flag_api.router)
 router.include_router(ideas_api.router)
 router.include_router(memo_signature_api.router)
 router.include_router(memos_actions_api.router)
+router.include_router(memos_ack_api.router)
 router.include_router(memos_archive_api.router)
+router.include_router(memos_attachments_api.router)
 router.include_router(memos_demands_api.router)
 router.include_router(memos_format_api.router)
 router.include_router(memos_templates_api.router)
+router.include_router(memos_deposit_api.router)
+router.include_router(memos_revision_api.router)
 router.include_router(memos_logo_api.router)
 router.include_router(passkey_notice_api.router)
 router.include_router(showroom_api.router)

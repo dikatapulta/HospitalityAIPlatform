@@ -3,7 +3,8 @@
    edit_context, supplement_context). Контракт селекторов static/memos.js: [data-explanation-draft]
    (data-api, data-draft-id, data-demand-id, data-supplement-of, data-msg-*), [data-draft-save],
    [data-draft-send], [data-draft-status]; поля — по name: title, body, addressee_id (только когда
-   адресата выбирает автор). «Подать» сохраняет черновик и открывает окно подтверждения. #}
+   адресата выбирает автор). «Подать» сохраняет черновик и открывает окно подтверждения. Выбрать
+   адресата некого (no_addressee) — подсказка вместо кнопок «Сохранить» и «Подать». #}
 {% extends "layout.html" %}
 {% block title %}{{ heading }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -34,12 +35,16 @@
   </select>
   {% elif addressee_text %}
   <p class="hint">{{ addressee_text }}</p>
+  {% elif no_addressee %}
+  <p class="hint hint-alert">{{ no_addressee }}</p>
   {% endif %}
-  <p class="hint">{{ final_hint }}</p>
+  {% if not no_addressee %}<p class="hint">{{ final_hint }}</p>{% endif %}
 
   <div class="request-actions">
+    {% if not no_addressee %}
     <button type="button" class="btn btn-secondary" data-draft-save>Сохранить черновик</button>
     <button type="button" class="btn btn-primary" data-draft-send>{{ send_label }}</button>
+    {% endif %}
     <a class="btn btn-ghost" href="{{ back_href }}">Назад</a>
   </div>
   <p class="hint hint-alert" data-draft-status role="status" hidden></p>

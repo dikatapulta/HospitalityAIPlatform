@@ -81,8 +81,15 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Поиск получателя по должности или имени и плашки выбранных (#1368) — до memos.js.
     ("memo_people_search.js", _JS, "memo_people_search_js_version"),
     ("memos.js", _JS, "memos_js_version"),
+    # Вложения черновика записки (spec 0077 §5.2): «Прикрепить файл», «Убрать» — после memos.js.
+    ("memo_attachments.js", _JS, "memo_attachments_js_version"),
     ("memo_format.js", _JS, "memo_format_js_version"),
     ("memo_templates.js", _JS, "memo_templates_js_version"),
+    # «Возврат депозита» (spec 0095 §8): настройка шаблона менеджером, поля черновика и «Решить».
+    ("memo_deposit_settings.js", _JS, "memo_deposit_settings_js_version"),
+    ("memo_deposit.js", _JS, "memo_deposit_js_version"),
+    # Доработка записки о возврате (spec 0095 §5): правка, поручение цепочкой, примечания.
+    ("memo_revision.js", _JS, "memo_revision_js_version"),
     ("memo_archive.js", _JS, "memo_archive_js_version"),
     ("passkey_notice.js", _JS, "passkey_notice_js_version"),
     ("memos.css", _CSS, "memos_css_version"),
@@ -94,6 +101,7 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("checkin.css", _CSS, "checkin_css_version"),
     # «Сотрудники»: общее приглашения по одному и списком (spec 0072 §4) — первым.
     ("team_common.js", _JS, "team_common_js_version"),
+    ("team_list.js", _JS, "team_list_js_version"),
     ("team.js", _JS, "team_js_version"),
     ("team_batch.js", _JS, "team_batch_js_version"),
     ("team.css", _CSS, "team_css_version"),

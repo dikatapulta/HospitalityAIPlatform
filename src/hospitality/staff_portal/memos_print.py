@@ -7,11 +7,19 @@ PDF делает браузер («Сохранить как PDF» в окне �
 (`memos_api.get_memo`, чужая — ERR-MEMO-001): открытие печати — тоже просмотр, строку
 журнала пишет модуль. Сами просмотры на бумагу не идут — это журнал кабинета.
 
-Чего лист не скрывает: правку текста в базе после отправки (той же строкой, что карточка),
-способ подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
+Чего лист не скрывает: правку текста или вложений в базе после отправки, способ
+подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
 записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
-Согласующие — по этапам (#1278). Вопросов и ответов на листе нет: это переписка рядом
-с запиской, а не её часть (слово основателя 03.12, PR #1280).
+Вложения (§5.2) — «Приложения» после текста: имя, размер и полная сумма SHA-256, по которой
+любой сверит файл в руках с подписанным; самих файлов на бумаге нет.
+Записка о возврате депозита (spec 0095 §6) — ещё поля и расчёт после текста и «РЕШЕНИЕ» ГМ
+со строками собственноручных подписей (`memos_deposit.paper_block`); комментарий ГМ стоит
+в решении, а не в строке листа. С редакциями (§6) — текст последней с выделенными изменениями,
+«ред. k» у каждой подписи, «ПРЕЖНИЕ РЕДАКЦИИ» и строка о них внизу листа
+(`memos_revision_history.paper_block`).
+Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
+#1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
+это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
 """
 
 from __future__ import annotations
@@ -26,10 +34,17 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import memos_card, memos_logo
+from hospitality.staff_portal import (
+    memos_acks,
+    memos_card,
+    memos_deposit,
+    memos_logo,
+    memos_revision_history,
+)
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import card_href, strokes_points
+from hospitality.staff_portal.memos_attachments import content_changed_text, size_text
 from hospitality.staff_portal.memos_people import (
     Person,
     directory,
@@ -55,7 +70,7 @@ async def print_context(
 ) -> dict[str, Any]:
     """Контекст `memo_print.html`: шапка, поля, текст, подписи по этапам и строка §9."""
     card = await memos_api.get_memo(staff, memo_id)
-    if card.sent_at is None or card.number is None:
+    if not memos_acks.can_print(staff, card):  # черновик и ознакомляемый (§13.4)
         raise HTTPException(status_code=404)
     zone = config.tzinfo
     return {
@@ -84,6 +99,7 @@ def sheet_context(
 ) -> dict[str, Any]:
     """Лист `_memo_paper.html` отправленной записи — один на страницу печати и на файл
     архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа."""
+    to_whom = _to_whom(card, people)
     return {
         "tenant_name": tenant_name,
         "logo": logo,
@@ -92,8 +108,11 @@ def sheet_context(
         "heading": texts.PRINT_HEADING.format(
             kind=texts.KIND[card.kind].upper(), number=card.number
         ),
+        # Внизу каждой страницы: длинный лист без номера на 2-й странице не опознать (§5.1).
+        "running": texts.PRINT_HEADING.format(kind=texts.KIND[card.kind], number=card.number),
+        # «Кому» нет у записки без подписантов — она только на ознакомление (§13.3).
         "fields": [
-            (texts.PRINT_TO, _to_whom(card, people)),
+            *([(texts.PRINT_TO, to_whom)] if to_whom else []),
             (texts.PRINT_FROM, participant_titled_name(people, card.signatures, card.author_id)),
             (texts.PRINT_DATE, format_local(card.sent_at, zone)[:10] if card.sent_at else ""),
             (texts.PRINT_SUBJECT, card.title),
@@ -103,17 +122,30 @@ def sheet_context(
         ),
         # Абзац — строка автора: красная строка ставится у каждого, пустые не печатаются.
         "paragraphs": [line.strip() for line in card.body.splitlines() if line.strip()],
-        "content_changed": texts.CONTENT_CHANGED if not card.content_intact else None,
+        "attachments_title": texts.PRINT_ATTACHMENTS,
+        "attachments": [
+            {
+                "position": attachment.position,
+                "name": attachment.name,
+                "size": size_text(attachment.size_bytes),
+                "sha256": attachment.sha256,
+            }
+            for attachment in card.attachments
+        ],
+        "content_changed": None if card.content_intact else content_changed_text(card),
+        "deposit": memos_deposit.paper_block(card, people, zone),
+        "revision": memos_revision_history.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
             {
-                "title": texts.STAGE.format(stage=stage),
+                "title": memos_deposit.stage_title(card, stage),
                 "rows": [_signer_line(card, row, people, zone) for row in rows],
             }
             for stage, rows in memos_card.stage_groups(card.signatures)
             if stage is not None
         ],
+        "acks": memos_acks.paper_block(card, people, zone),
         "status": _status_line(card),
         "footer": texts.PRINT_FOOTER.format(
             kind=texts.KIND[card.kind], number=card.number, tail=tail
@@ -143,6 +175,10 @@ def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
     }
 
 
+def _tag(card: memos_api.MemoCard, row: memos_api.SignatureRead | None) -> str | None:
+    return memos_revision_history.row_tag(card, row) if row is not None else None
+
+
 def _row_of(
     card: memos_api.MemoCard, role: memos_api.SignatureRole
 ) -> memos_api.SignatureRead | None:
@@ -166,6 +202,7 @@ def _author_line(
     return {
         "label": texts.PRINT_AUTHOR[card.kind],
         "name": participant_name(people, card.signatures, card.author_id),
+        "revision": _tag(card, _row_of(card, Role.AUTHOR)),
         **_mark(_row_of(card, Role.AUTHOR), zone),
     }
 
@@ -180,7 +217,10 @@ def _signer_line(
         "name": row_name(people, row),
         "position": row_position(people, row),
         "response": memos_card.response_text(card, row),
-        "remark": row.comment,
+        # Комментарий ГМ — в «РЕШЕНИИ»: `memo-paper-remark` проверка архива ждёт только у
+        # «на переделку» и отказа (later pr1410-archive-decision-remark).
+        "remark": row.comment if row.decision is None else None,
+        "revision": _tag(card, row),
         **_mark(row, zone),
     }
 
@@ -190,5 +230,4 @@ def _status_line(card: memos_api.MemoCard) -> str | None:
     объяснительная решения не ждёт — строки нет."""
     if card.kind is Kind.EXPLANATION:
         return None
-    status = texts.status_text(card.kind, card.status, card.current_stage)
-    return texts.PRINT_STATUS.format(status=status)
+    return texts.PRINT_STATUS.format(status=memos_deposit.status_text(card))

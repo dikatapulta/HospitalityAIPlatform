@@ -78,7 +78,11 @@ from hospitality.platform.config import (
 )
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_rooms import HotelRoom
-from hospitality.platform.memo_config import DEFAULT_MEMO_RETENTION_DAYS, DEFAULT_MEMO_TEMPLATES
+from hospitality.platform.memo_config import (
+    DEFAULT_MEMO_DIGEST_LOCAL_TIME,
+    DEFAULT_MEMO_RETENTION_DAYS,
+    DEFAULT_MEMO_TEMPLATES,
+)
 from hospitality.platform.models import Tenant
 from hospitality.platform.service_quotas import QUOTA_PRICE_MINOR_PER_TENGE, ServiceQuota
 from hospitality.platform.showroom_config import ShowroomConfig
@@ -236,8 +240,12 @@ def build_config(
     «Наставник» `mentor_enabled` (spec 0048 §2) с настройками его экзамена (§12), флаг
     раздела «Предложить идею» `ideas_enabled` (spec 0071 §2), выключатель оценок
     гостя `guest_feedback_enabled` (spec 0076 §4.4), служебные записки — флаг
-    `memos_enabled`, шаблоны, срок хранения, праздники и логотип печати (spec 0077), флаг
-    «Помощника» `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
+    `memos_enabled`, шаблоны, срок хранения, праздники, час утреннего уведомления, логотип
+    печати, флаг «На ознакомление» `memo_acknowledgements_enabled`, приём вложений
+    `memo_attachments_enabled` (spec 0077), выгрузка архива `memo_archive_selection_enabled`
+    (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
+    настройкой `memo_deposit_refund` (spec 0095 §3), флаг «Помощника»
+    `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
@@ -304,6 +312,20 @@ def build_config(
                 previous.memo_retention_days if previous else DEFAULT_MEMO_RETENTION_DAYS
             ),
             holidays=previous.holidays if previous else (),
+            memo_acknowledgements_enabled=(
+                previous.memo_acknowledgements_enabled if previous else False
+            ),
+            memo_digest_local_time=(
+                previous.memo_digest_local_time if previous else DEFAULT_MEMO_DIGEST_LOCAL_TIME
+            ),
+            memo_attachments_enabled=previous.memo_attachments_enabled if previous else False,
+            memo_archive_selection_enabled=(
+                previous.memo_archive_selection_enabled if previous else False
+            ),
+            memo_deposit_refund_enabled=(
+                previous.memo_deposit_refund_enabled if previous else False
+            ),
+            memo_deposit_refund=previous.memo_deposit_refund if previous else None,
             document_logo_file_id=previous.document_logo_file_id if previous else None,
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,

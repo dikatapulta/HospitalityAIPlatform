@@ -3,25 +3,32 @@
 Все `*_ciphertext` — через канон `platform/field_encryption.py` с AAD
 `{tenant_id}/{таблица}/{id строки}/{колонка}`: шифртекст, переложенный в чужую
 строку, не расшифруется. Здесь — единственное место, где модуль знает формат
-шифруемых значений и состав подтверждаемого (spec 0077 §4).
+шифруемых значений и состав подтверждаемого (spec 0077 §4); строки редакций записки о
+возврате депозита и цепочка их хэшей — `editions.py` (spec 0095 §5) поверх `seal_row`.
 """
 
 from __future__ import annotations
 
+import enum
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
+from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.deposit_schemas import DepositRecord
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoArchiveExport,
+    MemoAttachment,
     MemoDemand,
     MemoQuestion,
     MemoSignature,
     MemoSignatureSample,
 )
 from hospitality.modules.memos.schemas import SignatureStrokes
+from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
 from hospitality.platform.staff_confirm import (
     ConfirmationProof,
@@ -38,7 +45,19 @@ ACTION_SIGN: Final = "memo_sign"
 ACTION_RETURN: Final = "memo_return"  # «На переделку» (§3.4, #1278)
 ACTION_REJECT: Final = "memo_reject"  # «Отказ»
 ACTION_RECEIVE: Final = "memo_demand_receive"  # «Получил(а)» требование объяснения (§6.2)
-ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца (spec 0088 §3)
+ACTION_ARCHIVE: Final = "memo_archive"  # скачать архив месяца или выгрузку (spec 0088 §3)
+ACTION_ACKNOWLEDGE: Final = "memo_acknowledge"  # «Ознакомлен(а)» (§13.4)
+# Шаблон «Возврат депозита» (spec 0095 §4): решение ГМ и «Принять к исполнению».
+ACTION_DECIDE: Final = "memo_decide"
+ACTION_EXECUTE: Final = "memo_execute"
+# «Сохранить редакцию» и «Сдать доработку» (spec 0095 §5): новая редакция под подтверждением.
+ACTION_REVISE: Final = "memo_revise"
+
+
+class _Stored(enum.Enum):
+    """Поля «Возврата депозита» берутся из самой записи (`memos.deposit_ciphertext`)."""
+
+    STORED = enum.auto()
 
 
 def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
@@ -47,6 +66,15 @@ def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, valu
 
 def _open(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, blob: bytes) -> str:
     return decrypt_field(blob, field_aad(tenant_id, table, row_id, column))
+
+
+def seal_row(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
+    """Шифртекст колонки строки другой таблицы модуля — тем же AAD (`editions.py`)."""
+    return _seal(tenant_id, table, row_id, column, value)
+
+
+def open_row(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, blob: bytes) -> str:
+    return _open(tenant_id, table, row_id, column, blob)
 
 
 def seal_memo(memo: Memo, column: str, value: str) -> bytes:
@@ -65,36 +93,88 @@ def memo_body(memo: Memo) -> str:
     return open_memo(memo, "body_ciphertext", memo.body_ciphertext)
 
 
+def seal_deposit(memo: Memo, record: DepositRecord) -> bytes:
+    return seal_memo(memo, "deposit_ciphertext", record.model_dump_json())
+
+
+def memo_deposit(memo: Memo) -> DepositRecord | None:
+    """Поля и расчёт «Возврата депозита» (spec 0095 §3); у других записок — None."""
+    blob = memo.deposit_ciphertext
+    if blob is None:
+        return None
+    return DepositRecord.model_validate_json(open_memo(memo, "deposit_ciphertext", blob))
+
+
 def stored_content_hash(memo: Memo) -> str | None:
     blob = memo.content_hash_ciphertext
     return None if blob is None else open_memo(memo, "content_hash_ciphertext", blob)
 
 
-def content_parts(memo: Memo, route: Iterable[Stop]) -> list[str]:
+def content_parts(
+    memo: Memo,
+    route: Iterable[Stop],
+    acks: Iterable[uuid.UUID] = (),
+    *,
+    attachments: Sequence[MemoAttachmentRead] = (),
+    deposit: DepositRecord | None | Literal[_Stored.STORED] = _Stored.STORED,
+    body: str | None = None,
+) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
-    (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id. Номера нет — он
-    выдаётся самой отправкой. Требование объяснения — последней частью и только у
-    объяснительной по требованию (у неё маршрута нет — части не путаются), поэтому её
-    прежние доказательства сходятся как были.
+    (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id, список «На
+    ознакомление» — «ack:id» по id (§13.2). Номера нет — он выдаётся самой отправкой.
+    Требование объяснения — только у объяснительной по требованию (у неё маршрута,
+    ознакомления и вложений нет — части не путаются). Вложения (§5.2) — только у записки,
+    последними, по части на файл в порядке «Приложений»: `attachment:<SHA-256>:<имя>`,
+    сумма — от байтов, прочитанных из хранилища (`attachments.read_attachments`). У записки
+    без ознакомления и вложений частей `ack:` и `attachment:` нет — её прежние
+    доказательства сходятся как были. Поля и расчёт «Возврата депозита» (spec 0095 §5) — части
+    `deposit:` в самом конце; у других записок их нет. `deposit` по умолчанию — из записи;
+    отправка передаёт расчёт, который она сама запишет. `body` и `deposit` редакции 2… (spec
+    0095 §5) передаёт `editions.py`; её части `revision:` и `previous:` идут после этих.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
     demand = () if memo.demand_id is None else (f"demand:{memo.demand_id}",)
+    record = memo_deposit(memo) if deposit is _Stored.STORED else deposit
     return [
         memo.kind.value,
         memo.template_key or "",
         memo_title(memo),
-        memo_body(memo),
+        memo_body(memo) if body is None else body,
         str(memo.addressee_id or ""),
         str(memo.based_on_id or ""),
         *(f"{stop.stage}:{stop.user_id}" for stop in sorted(route)),
+        *(f"ack:{user_id}" for user_id in sorted(acks)),
         *demand,
+        *(
+            f"attachment:{item.sha256}:{item.name}"
+            for item in sorted(attachments, key=lambda item: item.position)
+        ),
+        *(record.parts() if record is not None else ()),
     ]
 
 
-def content_hash(memo: Memo, route: Iterable[Stop]) -> str:
+def content_hash(
+    memo: Memo,
+    route: Iterable[Stop],
+    acks: Iterable[uuid.UUID] = (),
+    *,
+    attachments: Sequence[MemoAttachmentRead] = (),
+    deposit: DepositRecord | None | Literal[_Stored.STORED] = _Stored.STORED,
+) -> str:
     """SHA-256 неизменного после отправки — `content_parts`."""
-    return content_sha256(*content_parts(memo, route))
+    parts = content_parts(memo, route, acks, attachments=attachments, deposit=deposit)
+    return content_sha256(*parts)
+
+
+def seal_attachment_name(row: MemoAttachment, name: str) -> bytes:
+    return _seal(row.tenant_id, MemoAttachment.__tablename__, row.id, "name_ciphertext", name)
+
+
+def attachment_name(row: MemoAttachment) -> str:
+    return _open(
+        row.tenant_id, MemoAttachment.__tablename__, row.id, "name_ciphertext", row.name_ciphertext
+    )
 
 
 def subject(memo: Memo, action: str, memo_hash: str, *extra: str) -> ConfirmationSubject:
@@ -131,6 +211,31 @@ def archive_subject(tenant_id: uuid.UUID, month: date) -> ConfirmationSubject:
         action=ACTION_ARCHIVE,
         content_sha256=content_sha256(month.isoformat()),
     )
+
+
+def selection_subject(tenant_id: uuid.UUID, selection: ArchiveSelection) -> ConfirmationSubject:
+    """Что подтверждает выгрузка за период (spec 0088 §3.1): отель, даты и отбор. Первая
+    часть «selection» — подтверждение месяца выгрузку не откроет, и наоборот."""
+    return ConfirmationSubject(
+        tenant_id=tenant_id,
+        record_id=tenant_id,
+        action=ACTION_ARCHIVE,
+        content_sha256=content_sha256(
+            "selection",
+            selection.start.isoformat(),
+            selection.end.isoformat(),
+            selection.service_key or "",
+            selection.template_key or "",
+            selection.status or "",
+        ),
+    )
+
+
+def export_subject(row: MemoArchiveExport) -> ConfirmationSubject:
+    """Подтверждаемое строки журнала выгрузок: месяц или отбор (§5)."""
+    if row.selection is None:
+        return archive_subject(row.tenant_id, row.month)
+    return selection_subject(row.tenant_id, ArchiveSelection.model_validate(row.selection))
 
 
 def seal_export_proof(row: MemoArchiveExport, proof: ConfirmationProof) -> bytes:
@@ -216,6 +321,24 @@ def proof(row: MemoSignature) -> ConfirmationProof | None:
     if blob is None:
         return None
     raw = _open(row.tenant_id, MemoSignature.__tablename__, row.id, "proof_ciphertext", blob)
+    return ConfirmationProof.model_validate_json(raw)
+
+
+def seal_ack_proof(row: MemoAcknowledgement, proof: ConfirmationProof) -> bytes:
+    return _seal(
+        row.tenant_id,
+        MemoAcknowledgement.__tablename__,
+        row.id,
+        "proof_ciphertext",
+        proof.model_dump_json(),
+    )
+
+
+def ack_proof(row: MemoAcknowledgement) -> ConfirmationProof | None:
+    blob = row.proof_ciphertext
+    if blob is None:
+        return None
+    raw = _open(row.tenant_id, MemoAcknowledgement.__tablename__, row.id, "proof_ciphertext", blob)
     return ConfirmationProof.model_validate_json(raw)
 
 

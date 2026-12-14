@@ -411,6 +411,7 @@
 .idea-conversation .mentor-msg-bot .mentor-text { white-space: pre-wrap; }
 .idea-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
 .idea-toolbar .chips { margin: 0; }
+.idea-export { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Пустые состояния раздела — серый диск: «данных ещё нет», а не «всё хорошо» (#758). */
 .mentor-empty-icon { background: var(--surface-2); color: var(--muted); }

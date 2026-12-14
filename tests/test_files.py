@@ -24,7 +24,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
-from tests.test_file_content import make_docx, make_png
+from tests.test_file_content import make_docx, make_png, make_xlsx
 
 PDF = b"%PDF-1.4\nBIN 123456789012 IIK KZ000000000000000000\n"
 
@@ -322,3 +322,52 @@ async def test_antivirus_down_refuses_documents_but_not_photos(
     assert photo.content_type == "image/webp"
     [row] = await _rows(tenant_a)
     assert row.id == photo.id
+
+
+async def test_copy_file_keeps_bytes_and_sum_under_a_new_key(
+    two_tenants: Tenants, fake_file_storage: FakeFileStorageAdapter
+) -> None:
+    """«На основе» (spec 0077 §5.2): копия — те же байты и сумма, новый ключ и строка;
+    удаление одной не трогает другую. Чужой тенант копировать не может."""
+    tenant_a, tenant_b = two_tenants
+    with tenant_context(tenant_a):
+        source = await files.store_upload(FilePurpose.MEMO_ATTACHMENT, make_png(), "вложение")
+        copy = await files.copy_file(source.id)
+        assert copy.id != source.id
+        assert copy.model_dump(exclude={"id", "created_at"}) == source.model_dump(
+            exclude={"id", "created_at"}
+        )
+        assert (await files.read_file(copy.id)).data == (await files.read_file(source.id)).data
+        rows = {row.id: row for row in await _rows(tenant_a)}
+        assert rows[copy.id].sha256 == rows[source.id].sha256
+        assert rows[copy.id].storage_key != rows[source.id].storage_key
+        await files.delete_file(source.id)
+        assert (await files.read_file(copy.id)).data
+    with tenant_context(tenant_b), pytest.raises(AppError) as error:
+        await files.copy_file(copy.id)
+    assert error.value.code == "ERR-FILES-004"
+    assert len(fake_file_storage.keys()) == 1
+
+
+async def test_memo_attachment_refusals_speak_of_its_own_limits(
+    two_tenants: Tenants, fake_file_storage: FakeFileStorageAdapter
+) -> None:
+    """Тексты отказа вложения записки (spec 0077 §9) и выдача без кэша и вложением."""
+    tenant_a, _ = two_tenants
+    refusals = {
+        b"<svg/>": ("ERR-FILES-002", "таблица Excel (.xlsx)"),
+        make_xlsx(macro_type=True): ("ERR-FILES-003", "как обычный .docx или .xlsx"),
+        b"%PDF-1.4" + bytes(11 * 1024 * 1024): ("ERR-FILES-001", "Файл больше 10 МБ."),
+    }
+    with tenant_context(tenant_a):
+        for payload, (code, text_part) in refusals.items():
+            with pytest.raises(AppError) as error:
+                await files.store_upload(FilePurpose.MEMO_ATTACHMENT, payload, "x")
+            assert (error.value.code, text_part in error.value.message) == (code, True)
+        sheet = await files.read_file(
+            (await files.store_upload(FilePurpose.MEMO_ATTACHMENT, make_xlsx(), "вложение")).id
+        )
+    response = files.file_response(sheet)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-disposition"].startswith('attachment; filename="')
+    assert sheet.meta.original_name == "вложение.xlsx"

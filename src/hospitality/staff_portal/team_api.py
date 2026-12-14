@@ -42,7 +42,7 @@ from hospitality.platform.models import (
 )
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
-from hospitality.staff_portal import memos, memos_push, team
+from hospitality.staff_portal import ai_consent, memos, memos_push, queue, team
 from hospitality.staff_portal.browser import STAFF_DEVICE_COOKIE, require_json_same_origin
 
 router = APIRouter(prefix="/{tenant_slug}/api", tags=["staff-portal"])
@@ -137,12 +137,14 @@ class DisplayNameBody(BaseModel):
 
 class MemoStageBody(BaseModel):
     """Этап подписи записок (spec 0077 §3.0, #1278): номер 1…9 или None — снять;
-    «обязательный» без номера не бывает — снимается вместе с ним."""
+    «обязательный» без номера не бывает — снимается вместе с ним. `leadership` — отметка
+    «Руководство» (#1394): форма шлёт её только у старшего, без неё — не меняется."""
 
     model_config = ConfigDict(extra="forbid")
 
     stage: int | None = Field(ge=1, le=MAX_MEMO_STAGE)
     required: bool = False
+    leadership: bool | None = None
 
 
 class InviteLinkView(BaseModel):
@@ -276,10 +278,16 @@ async def set_team_member_ai_consent(
     request: Request, user_id: uuid.UUID, body: AiConsentBody
 ) -> dict[str, bool]:
     """Действует со следующего запроса сотрудника; себе — можно, суперадмину — 409
-    ERR-AUTH-013, не из этого отеля — 404 ERR-AUTH-008. Данные раздела не удаляет."""
+    ERR-AUTH-013, не из этого отеля — 404 ERR-AUTH-008. Данные раздела не удаляет;
+    отметки получателей, чьих галочек у отеля нет, — тоже (раздел выключен, бумага есть)."""
     context = await _authorized_manager(request)
+    shown = ai_consent.team_recipients(await queue.tenant_config(context))
     await staff_team.set_member_ai_consents(
-        user_id, context.tenant_id, body.recipients, actor_user_id=context.user_id
+        user_id,
+        context.tenant_id,
+        body.recipients,
+        actor_user_id=context.user_id,
+        kept=set(AiRecipient) - set(shown),
     )
     return {"ok": True}
 
@@ -336,6 +344,7 @@ async def set_team_member_memo_stage(
         body.stage,
         required=body.required,
         actor_user_id=context.user_id,
+        leadership=body.leadership,
     )
     return {"ok": True}
 
@@ -411,9 +420,9 @@ class ArchiveKeeperBody(BaseModel):
 async def set_team_member_archive_keeper(
     request: Request, user_id: uuid.UUID, body: ArchiveKeeperBody, background: BackgroundTasks
 ) -> dict[str, bool]:
-    """Только суперадмин, по приказу отеля: менеджер назначил бы сам себя. Третий —
-    ERR-AUTH-021. Смена — строка журнала изменений и пуш менеджерам; записки выключены —
-    назначить нельзя (404), снять можно."""
+    """Только суперадмин, по приказу отеля: менеджер назначил бы сам себя. Сверх предела
+    (два, с флагом допсоглашения № 1 — пять) — ERR-AUTH-021. Смена — строка журнала
+    изменений и пуш менеджерам; записки выключены — назначить нельзя (404), снять можно."""
     context = await _authorized_superadmin(request)
     if body.keeper:
         await memos.require_section(context)

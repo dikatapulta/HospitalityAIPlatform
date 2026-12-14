@@ -217,7 +217,7 @@ async def test_consent_action_rights(
     CSRF — 403; неизвестный получатель — 422."""
     await submit_login(client, portal_hotel.login)
     assert (await _set(client, portal_hotel.user_id, "openai")).status_code == 200
-    assert await _consents(portal_hotel.user_id, portal_hotel.tenant_id) == ["openai"]
+    assert "openai" in await _consents(portal_hotel.user_id, portal_hotel.tenant_id)
 
     superadmin_id, _ = await create_superadmin(portal_hotel.tenant_id, unique_login())
     refused = await _set(client, superadmin_id, "openai")
@@ -261,6 +261,31 @@ async def test_team_shows_marks_only_for_enabled_sections(
 
     await _config(portal_hotel.tenant_id, mentor=True, memos=True)
     assert 'value="anthropic"' in (await client.get(TEAM_PAGE)).text
+
+
+async def test_marks_of_hidden_sections_survive_a_save(
+    client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """Галочки нет — раздел выключен, а бумага подписана: клик по соседней галочке отметку
+    не стирает, и включённый снова раздел открыт без повторной отметки (#1417)."""
+    staff_id = await _staff(
+        client, portal_hotel, AiRecipient.ANTHROPIC, AiRecipient.ANTHROPIC_HELP, login=False
+    )
+    await submit_login(client, portal_hotel.login)
+    await _config(portal_hotel.tenant_id, mentor=True)
+
+    assert (await _set(client, staff_id, "openai")).status_code == 200
+    assert await _consents(staff_id, portal_hotel.tenant_id) == [
+        "anthropic",
+        "anthropic_help",
+        "openai",
+    ]
+    assert (await _set(client, staff_id)).status_code == 200
+    assert await _consents(staff_id, portal_hotel.tenant_id) == ["anthropic", "anthropic_help"]
+
+    await _config(portal_hotel.tenant_id, mentor=True, ideas=True)
+    assert (await _set(client, staff_id, "openai")).status_code == 200
+    assert await _consents(staff_id, portal_hotel.tenant_id) == ["anthropic_help", "openai"]
 
 
 async def test_results_leave_out_staff_without_openai_mark(

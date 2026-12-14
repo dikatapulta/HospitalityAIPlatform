@@ -39,9 +39,14 @@ from hospitality.platform.file_content import (
     FileKind,
     FilePurpose,
     FileRejectedError,
-    RejectReason,
     decrypt_object,
     encrypt_object,
+)
+from hospitality.platform.file_rejections import (
+    ERR_FILE_MACROS,
+    ERR_FILE_TOO_LARGE,
+    ERR_FILE_TYPE,
+    rejection_error,
 )
 from hospitality.platform.file_sandbox import SandboxFailedError, prepare_upload_isolated
 from hospitality.shared.config import (
@@ -61,11 +66,16 @@ from hospitality.shared.ports.file_storage import (
 from hospitality.shared.tenancy import current_tenant_id
 
 __all__ = [
+    "ERR_FILE_MACROS",
+    "ERR_FILE_TOO_LARGE",
+    "ERR_FILE_TYPE",
     "FilePurpose",
     "StoredFile",
     "UploadedFile",
     "UploadedFileRead",
     "attachment_disposition",
+    "clean_original_name",
+    "copy_file",
     "delete_expired_files",
     "delete_file",
     "file_response",
@@ -75,18 +85,12 @@ __all__ = [
 
 logger = get_logger(module=__name__)
 
-# Коды каталога ошибок (docs/runbooks/errors.md, R-8). Тексты видят гость и
-# персонал — экраны загрузки (#418, #493) показывают их как есть.
-ERR_FILE_TOO_LARGE = "ERR-FILES-001"
-ERR_FILE_TYPE = "ERR-FILES-002"
-ERR_FILE_MACROS = "ERR-FILES-003"
+# Коды каталога ошибок (docs/runbooks/errors.md, R-8); 001…003 и тексты отказа —
+# `file_rejections.py`, 007 и 008 (антивирус) — `file_antivirus.py`.
 ERR_FILE_NOT_FOUND = "ERR-FILES-004"
 ERR_FILE_KEY = "ERR-FILES-005"
 ERR_FILE_STORAGE = "ERR-FILES-006"
-# ERR-FILES-007 и 008 — антивирус, коды у `file_antivirus.py`.
 
-_PHOTO_ONLY_TEXT = "Такой файл не подходит. Нужна фотография: JPG, PNG или WebP."
-_DOCUMENT_TEXT = "Такой файл не подходит. Подойдёт фото, PDF или документ Word (.docx)."
 _RETRY_TEXT = "Не удалось сохранить файл. Попробуйте ещё раз чуть позже."
 _ORIGINAL_NAME_MAX = 255
 
@@ -174,38 +178,23 @@ async def store_upload(
     except FileRejectedError as exc:
         record_file_operation("store", "rejected", exc.reason)
         logger.info("file_rejected", purpose=purpose.value, reason=exc.reason, size_bytes=len(data))
-        raise _rejection_error(purpose, exc.reason) from exc
+        raise rejection_error(purpose, exc.reason) from exc
     if prepared.kind is not FileKind.IMAGE:
         await scan_for_viruses(purpose, prepared.data)
 
     file_id = uuid.uuid4()
-    storage_key = build_storage_key(tenant_id, purpose.value, file_id, prepared.extension)
-    blob = encrypt_object(prepared.data, key, storage_key)
-    storage = get_file_storage()
-    try:
-        await storage.put(storage_key, blob, prepared.content_type)
-    except OSError as exc:
-        raise _storage_failure("store", file_id) from exc
-    try:
-        async with session_scope() as session:
-            row = UploadedFile(
-                id=file_id,
-                purpose=purpose.value,
-                storage_key=storage_key,
-                content_type=prepared.content_type,
-                size_bytes=len(prepared.data),
-                sha256=prepared.sha256,
-                original_name=_clean_original_name(original_name, prepared.extension),
-                uploaded_by_user_id=uploaded_by_user_id,
-                guest_identity_id=guest_identity_id,
-            )
-            session.add(row)
-            await session.flush()
-            result = UploadedFileRead.model_validate(row)
-    except Exception:
-        await storage.delete(storage_key)
-        raise
-    record_file_operation("store", "ok")
+    row = UploadedFile(
+        id=file_id,
+        purpose=purpose.value,
+        storage_key=build_storage_key(tenant_id, purpose.value, file_id, prepared.extension),
+        content_type=prepared.content_type,
+        size_bytes=len(prepared.data),
+        sha256=prepared.sha256,
+        original_name=clean_original_name(original_name, prepared.extension),
+        uploaded_by_user_id=uploaded_by_user_id,
+        guest_identity_id=guest_identity_id,
+    )
+    result = await _write(row, prepared.data, key, "store")
     logger.info(
         "file_stored",
         file_id=str(file_id),
@@ -220,22 +209,73 @@ async def read_file(file_id: uuid.UUID) -> StoredFile:
     """Файл тенанта по id; нет (или чужой) — ERR-FILES-004."""
     key = _encryption_key("read")
     row = await _load_row(file_id, "read")
+    data = await _plaintext(row, key, "read")
+    record_file_operation("read", "ok")
+    return StoredFile(meta=UploadedFileRead.model_validate(row), data=data)
+
+
+async def copy_file(file_id: uuid.UUID) -> UploadedFileRead:
+    """Те же байты под новым ключом объекта и новой строкой; нет (или чужой) — ERR-FILES-004.
+
+    Без песочницы и антивируса: байты уже проверены при приёме, а перекодировка фото
+    разошлась бы с суммой исходного (spec 0077 §5.2 — «на основе» несёт тот же файл)."""
+    key = _encryption_key("copy")
+    source = await _load_row(file_id, "copy")
+    data = await _plaintext(source, key, "copy")
+    copy_id = uuid.uuid4()
+    extension = PurePosixPath(source.storage_key).suffix.removeprefix(".")
+    row = UploadedFile(
+        id=copy_id,
+        purpose=source.purpose,
+        storage_key=build_storage_key(source.tenant_id, source.purpose, copy_id, extension),
+        content_type=source.content_type,
+        size_bytes=source.size_bytes,
+        sha256=source.sha256,
+        original_name=source.original_name,
+        uploaded_by_user_id=source.uploaded_by_user_id,
+        guest_identity_id=source.guest_identity_id,
+    )
+    result = await _write(row, data, key, "copy")
+    logger.info("file_copied", file_id=str(copy_id), source_id=str(file_id), purpose=row.purpose)
+    return result
+
+
+async def _write(row: UploadedFile, data: bytes, key: bytes, operation: str) -> UploadedFileRead:
+    """Шифртекст в хранилище, затем строка; упала вставка строки — файл удаляется тут же."""
+    storage = get_file_storage()
+    try:
+        await storage.put(
+            row.storage_key, encrypt_object(data, key, row.storage_key), row.content_type
+        )
+    except OSError as exc:
+        raise _storage_failure(operation, row.id) from exc
+    try:
+        async with session_scope() as session:
+            session.add(row)
+            await session.flush()
+            result = UploadedFileRead.model_validate(row)
+    except Exception:
+        await storage.delete(row.storage_key)
+        raise
+    record_file_operation(operation, "ok")
+    return result
+
+
+async def _plaintext(row: UploadedFile, key: bytes, operation: str) -> bytes:
     try:
         blob = await get_file_storage().get(row.storage_key)
     except (StoredObjectNotFoundError, OSError) as exc:
         # Строка есть, а файла нет — хранилище потеряло данные (том не
         # смонтирован, восстановлена БД без тома): это авария, не 404.
-        raise _storage_failure("read", file_id) from exc
+        raise _storage_failure(operation, row.id) from exc
     try:
-        data = decrypt_object(blob, key, row.storage_key)
+        return decrypt_object(blob, key, row.storage_key)
     except FileDecryptError as exc:
-        record_file_operation("read", "error", "decrypt")
-        logger.warning("file_decrypt_failed", error_code=ERR_FILE_KEY, file_id=str(file_id))
+        record_file_operation(operation, "error", "decrypt")
+        logger.warning("file_decrypt_failed", error_code=ERR_FILE_KEY, file_id=str(row.id))
         raise AppError(
             code=ERR_FILE_KEY, message="Файлы сейчас недоступны.", status_code=503
         ) from exc
-    record_file_operation("read", "ok")
-    return StoredFile(meta=UploadedFileRead.model_validate(row), data=data)
 
 
 async def delete_file(file_id: uuid.UUID) -> None:
@@ -283,17 +323,20 @@ async def delete_expired_files(purpose: FilePurpose, *, created_before: datetime
     return deleted or 0
 
 
-# Не кэшировать нигде: документ гостя и фото требования (сведения о проступке, spec 0077 §6).
-_NO_STORE = frozenset({FilePurpose.GUEST_DOCUMENT, FilePurpose.MEMO_DEMAND})
+# Не кэшировать нигде: документ гостя, фото требования (сведения о проступке, spec 0077 §6)
+# и вложение записки (§5.2).
+_NO_STORE = frozenset(
+    {FilePurpose.GUEST_DOCUMENT, FilePurpose.MEMO_DEMAND, FilePurpose.MEMO_ATTACHMENT}
+)
 
 
 def file_response(stored: StoredFile) -> Response:
     """HTTP-ответ с файлом по правилам безопасной выдачи (spec 0047 §5).
 
-    PDF и DOCX — только вложением: браузер их не открывает, скрипт внутри PDF
+    PDF, DOCX и XLSX — только вложением: браузер их не открывает, скрипт внутри PDF
     не исполнится на нашем домене. `nosniff` и `CSP: sandbox` — на всё:
-    браузер не угадывает тип и не даёт файлу прав страницы. Документы гостя
-    и фото требования объяснения не кэшируются нигде.
+    браузер не угадывает тип и не даёт файлу прав страницы. Документы гостя,
+    фото требования объяснения и вложения записок не кэшируются нигде.
     """
     meta = stored.meta
     headers = {
@@ -347,31 +390,7 @@ def _storage_failure(operation: str, file_id: uuid.UUID) -> AppError:
     )
 
 
-def _rejection_error(purpose: FilePurpose, reason: RejectReason) -> AppError:
-    if reason is RejectReason.TOO_LARGE:
-        return AppError(
-            code=ERR_FILE_TOO_LARGE,
-            message="Файл слишком большой. Фото — до 5 МБ, документ — до 10 МБ.",
-            status_code=413,
-        )
-    if reason is RejectReason.MACROS:
-        return AppError(
-            code=ERR_FILE_MACROS,
-            message=(
-                "В документе есть макросы — такой файл принять нельзя. "
-                "Сохраните его как обычный документ Word (.docx) или PDF."
-            ),
-            status_code=415,
-        )
-    documents_allowed = purpose is FilePurpose.GUEST_DOCUMENT
-    return AppError(
-        code=ERR_FILE_TYPE,
-        message=_DOCUMENT_TEXT if documents_allowed else _PHOTO_ONLY_TEXT,
-        status_code=415,
-    )
-
-
-def _clean_original_name(name: str, extension: str) -> str:
+def clean_original_name(name: str, extension: str) -> str:
     """Имя для показа и скачивания: без пути и управляющих символов, с нашим расширением.
 
     Расширение — от проверенного содержимого: «фото.jpg», ставшее WebP,

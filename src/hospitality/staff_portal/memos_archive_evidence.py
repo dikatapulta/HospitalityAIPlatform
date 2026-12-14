@@ -1,14 +1,20 @@
 """Доказательства подписей и проверка без программы — часть файла архива (spec 0088 §4.1).
 
 `доказательства/<номер>.json` — подтверждённое и доказательства листа записки из модуля
-(`MemoEvidence`) с нынешними именами; `проверка.py` — исходник `memos_archive_verify.py`
-как есть; `как-проверить.html` — шаги и чего подпись не доказывает. Состав JSON читает
-проверка: меняется он — растёт её `FORMAT`.
+(`MemoEvidence`) с нынешними именами, редакции записки о возврате депозита с подтверждениями
+правивших (spec 0095 §6) и вложения: имя, путь в `вложения/`, размер и сумма (spec 0077 §5.2);
+`проверка.py` — исходник `memos_archive_verify.py` как есть; `как-проверить.html` — шаги и чего
+подпись не доказывает. Состав JSON читает проверка: меняется он — растёт её `FORMAT`.
+
+Путь вложения — `вложения/<номер>/<место> <имя>`: место — номер в «Приложениях» листа и
+разводит одинаковые имена, а знаков, которых не примет папка Windows, в имени файла нет.
+Подписанное имя — в доказательствах как есть.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections import Counter
 from pathlib import Path
@@ -18,13 +24,20 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_confirm import ProofStatus
 from hospitality.staff_portal import memos_archive_verify as verify
 from hospitality.staff_portal import memos_texts as texts
-from hospitality.staff_portal.memos_people import Person, row_name
+from hospitality.staff_portal.memos_people import Person, person_name, row_name
 from hospitality.staff_portal.rendering import render_page
 
 ARCHIVE_FORMAT: Final = verify.FORMAT
 EVIDENCE_DIR: Final = verify.EVIDENCE_DIR
 VERIFY_SCRIPT: Final = "проверка.py"
 VERIFY_GUIDE: Final = "как-проверить.html"
+ATTACHMENTS_DIR: Final = verify.ATTACHMENTS_DIR
+
+_UNSAFE_IN_NAME: Final = re.compile(r"[^\w-]+")
+# Знаки, которых не примет имя файла в Windows, и управляющие.
+_UNSAFE_IN_FILE: Final = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+# Имя файла вложения в папке архива — с запасом под путь распаковки в Windows (260 знаков).
+_FILE_NAME_MAX: Final = 100
 
 # Порядок в колонке «Подтверждения» — от крепкого к слабому.
 _PROOF_ORDER: Final = (
@@ -35,17 +48,57 @@ _PROOF_ORDER: Final = (
 )
 
 
+def file_stem(number: str) -> str:
+    """«СЗ-2026/14» → «СЗ-2026-14»: имя не уводит из папки архива."""
+    return _UNSAFE_IN_NAME.sub("-", number)
+
+
+def memo_stem(memo: memos_api.MemoCard) -> str:
+    # Завершённая записка отправлена, а номер выдаёт отправка (spec 0077 §3.2).
+    return file_stem(memo.number or str(memo.id))
+
+
+def attachment_path(memo: memos_api.MemoCard, attachment: memos_api.MemoAttachmentRead) -> str:
+    """`вложения/СЗ-2026-14/1 КП_мебель.pdf` (spec 0088 §4)."""
+    name = _UNSAFE_IN_FILE.sub("_", attachment.name).strip().rstrip(".")
+    stem, dot, extension = name.rpartition(".")
+    if len(name) > _FILE_NAME_MAX:
+        keep = _FILE_NAME_MAX - len(extension) - 1
+        name = f"{stem[:keep].rstrip()}.{extension}" if dot and keep > 0 else name[:_FILE_NAME_MAX]
+    return f"{ATTACHMENTS_DIR}/{memo_stem(memo)}/{attachment.position} {name}"
+
+
 def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person]) -> bytes:
-    """Файл доказательств записки; имена — на день подписи (#1335), у не ответивших —
-    нынешние; ключ подписывает id учётки. Строки доказательств — в порядке листа."""
+    """Файл доказательств записки; имена — на день подписи или отметки (#1335), у не
+    ответивших и не отметивших — нынешние; ключ подписывает id учётки. Строки доказательств —
+    в порядке листа, ознакомление — по id (spec 0077 §13.6)."""
     evidence: dict[str, Any] = memo.evidence.model_dump(mode="json")
     for row, signature in zip(evidence["signatures"], memo.signatures, strict=True):
         row["name"] = row_name(people, signature)
+    for row, ack in zip(evidence["acknowledgements"], memo.acknowledgements, strict=True):
+        row["name"] = ack.signer_name or person_name(people, ack.user_id)
+    # Редакции 2… (spec 0095 §6): кто правил — снимком на день правки, по чьему поручению.
+    edited = {revision.number: revision for revision in memo.revisions}
+    for row in evidence["revisions"]:
+        revision = edited[row["number"]]
+        row["name"] = revision.editor_name or person_name(people, revision.editor_id)
+        assigned = revision.assigned_by_id
+        row["assigned_by_name"] = person_name(people, assigned) if assigned else None
     payload = {
         "format": ARCHIVE_FORMAT,
         "number": memo.number,
         "content_intact": memo.content_intact,
         **evidence,
+        "attachments": [
+            {
+                "position": attachment.position,
+                "name": attachment.name,
+                "path": attachment_path(memo, attachment),
+                "size_bytes": attachment.size_bytes,
+                "sha256": attachment.sha256,
+            }
+            for attachment in memo.attachments
+        ],
     }
     return json.dumps(payload, ensure_ascii=False, indent=2).encode()
 
@@ -64,6 +117,7 @@ def guide_page(*, hotel: str, title: str) -> bytes:
         format=ARCHIVE_FORMAT,
         script=VERIFY_SCRIPT,
         evidence_dir=EVIDENCE_DIR,
+        attachments_dir=ATTACHMENTS_DIR,
         checksums=verify.CHECKSUMS,
         answers={
             "ok": verify.OK,
@@ -71,6 +125,7 @@ def guide_page(*, hotel: str, title: str) -> bytes:
             "password": verify.BY_PASSWORD,
             "disowned": verify.DISOWNED,
             "no_answer": verify.NO_ANSWER,
+            "not_marked": verify.NOT_MARKED,
         },
     ).encode()
 

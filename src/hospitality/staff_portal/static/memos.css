@@ -142,7 +142,64 @@
 .memo-recipients { margin: 4px 0 8px; }
 .memo-recipients > summary { cursor: pointer; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .memo-recipients[open] > summary { margin-bottom: 8px; }
+/* «На ознакомление» (spec 0077 §13.1): «Вся служба» — чипсы-галочки, длинное имя службы
+ * переносится; бейдж «без подписи · N» — мелко рядом с заголовком блока. */
+.memo-ack-block { display: grid; gap: 4px; width: 100%; }
+.memo-ack-services { margin: 4px 0; }
+.memo-ack-services .chip { white-space: normal; }
+.memo-ack-count { font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+.memo-ack-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 640px) {
+  .memo-ack-row { grid-template-columns: minmax(0, 1fr); }
+}
 /* «Вопросы к записке» — окошко-чат рядом с запиской: ответ автора — справа,
  * голубой дымкой; вопрос — серой (#1322: на стекле, без сплошной подложки). */
 .memo-chat-message { max-width: 85%; margin: 8px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2); }
 .memo-chat-answer { margin-left: auto; background: var(--accent-soft); }
+/* Вложения (spec 0077 §5.2, #1369): строка «имя · вид, размер», в черновике — «Убрать»;
+ * длинное имя файла переносится, а не раздвигает рамку на телефоне. */
+.memo-files { display: grid; gap: 6px; width: 100%; justify-items: start; }
+.memo-file-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; width: 100%; }
+.memo-file {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0;
+  padding: 8px 0; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere;
+}
+.memo-file a { min-width: 0; }
+
+/* «Возврат депозита» (spec 0095 §3, §8): поля черновика и карточки, «Решить», правила шаблона.
+ * Ячейки не шире карточки на 360–390 px: поле даты в Safari шире своей колонки. */
+.memo-deposit-fields { display: grid; gap: 6px; width: 100%; min-width: 0; }
+.memo-deposit-fields input { min-width: 0; max-width: 100%; }
+.memo-deposit-calc { font-weight: 600; }
+.memo-deposit { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0; }
+.memo-deposit dt { color: var(--muted); }
+.memo-deposit dd { margin: 0; overflow-wrap: anywhere; }
+.memo-decide-options { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.memo-decide-option { display: flex; gap: 8px; align-items: flex-start; }
+.memo-decide-option input { flex: none; margin-top: 3px; }
+.memo-tier-list { display: grid; gap: 8px; width: 100%; }
+.memo-tier { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.memo-tier label, .memo-deposit-settings > label { display: grid; gap: 4px; width: 100%; min-width: 0; }
+.memo-tier input, .memo-deposit-settings input:not([type="checkbox"]), .memo-deposit-settings textarea { width: 100%; min-width: 0; }
+.memo-deposit-settings .memo-people { width: 100%; }
+/* Доработка и редакции записки о возврате (spec 0095 §5, §6): изменения в тексте и полях,
+ * цепочка исполнителей, форма правки не шире карточки на телефоне. */
+.memo-diff { white-space: normal; width: 100%; min-width: 0; }
+.memo-diff p { margin: 0 0 6px; white-space: pre-wrap; }
+.memo-diff ins, .memo-deposit ins { text-decoration: underline; background: var(--accent-soft); }
+.memo-diff del, .memo-deposit del { color: var(--muted); }
+.memo-previous { width: 100%; min-width: 0; }
+.memo-previous-item { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.memo-chain { margin: 0; padding-left: 22px; display: grid; gap: 8px; width: 100%; min-width: 0; }
+.memo-chain-step { min-width: 0; overflow-wrap: anywhere; }
+.memo-chain-current { font-weight: 600; }
+.memo-chain-label { display: grid; gap: 4px; width: 100%; min-width: 0; }
+.memo-revision-form { display: grid; gap: 6px; width: 100%; min-width: 0; }
+.memo-revision-form input:not([type="checkbox"]), .memo-revision-form textarea { width: 100%; min-width: 0; max-width: 100%; }
+.memo-revision-form .memo-people { width: 100%; min-width: 0; }
+@media (max-width: 640px) {
+  .memo-deposit { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .memo-deposit dd { margin-bottom: 6px; }
+  .memo-tier { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .memo-tier [data-tier-delete] { grid-column: 1 / -1; justify-self: start; }
+}

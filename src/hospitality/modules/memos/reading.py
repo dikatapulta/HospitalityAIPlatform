@@ -4,17 +4,33 @@
 содержимого — текст, правленый в базе мимо приложения, даёт `mismatch` у подписей
 ключом и `content_intact = False`. Открытие отправленной записи пишет строку журнала
 просмотров; выгрузки архива с этой запиской карточка называет (spec 0088 §5).
+
+Ознакомляемый (§13.4) видит текст, ход подписей и свою отметку — без вопросов, просмотров,
+чужих отметок и выбора черновика. У записки о возврате депозита (spec 0095 §5) карточка несёт
+редакции, открытую доработку и примечания; исполнитель доработки видит записку с поручения и
+до сдачи держит её в «Ждут меня».
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Final
+from datetime import datetime
+from typing import TYPE_CHECKING, Final, cast
 
 from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import archived_at, load_visible
+from hospitality.modules.memos.access import (
+    ACK_ISSUED_STATUSES,
+    acks_issued,
+    archived_at,
+    is_revision_assignee,
+    is_signing_party,
+    load_sheet,
+    open_assignees,
+)
+from hospitality.modules.memos.ack_schemas import AcknowledgementRead
+from hospitality.modules.memos.attachments import memo_attachments
 from hospitality.modules.memos.cards import (
     key_histories,
     load_questions,
@@ -23,15 +39,24 @@ from hospitality.modules.memos.cards import (
     signed_card,
     summary_fields,
 )
+from hospitality.modules.memos.editions import note_rows, note_text, revision_rows, step_note
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
+    MemoAcknowledgement,
     MemoArchiveExport,
     MemoQuestion,
     MemoSignature,
     MemoStatus,
     MemoView,
     SignatureRole,
+)
+from hospitality.modules.memos.revision_models import MemoRevisionAssignee
+from hospitality.modules.memos.revision_schemas import (
+    MemoRevisionRead,
+    RevisionNoteRead,
+    RevisionStepRead,
+    RevisionTaskRead,
 )
 from hospitality.modules.memos.route import waiting_rows
 from hospitality.modules.memos.schemas import (
@@ -48,18 +73,33 @@ if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
 
 _EXPORT_FIELDS: Final = set(ArchiveExportRead.model_fields)
+# Чего ознакомляемый не видит (§13.4): переписки, журнала, выбора черновика.
+_HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
+    "questions": [],
+    "views": [],
+    "ack_service_keys": [],
+    "ack_user_ids": [],
+    "ack_reminded_at": None,
+    "revision_task": None,
+    "revision_notes": [],
+}
 
 
 async def _archive_exports(session: AsyncSession, memo: Memo) -> list[MemoArchiveExport]:
-    """Выгрузки архива месяца, в котором записка завершена (spec 0088 §5)."""
+    """Выгрузки архива месяца, в котором записка завершена, и выгрузки за период, в которые
+    она вошла (spec 0088 §5, §3.1)."""
     completed_at = archived_at(memo)
     if completed_at is None:
         return []
     exports = await session.scalars(
         select(MemoArchiveExport)
         .where(
-            MemoArchiveExport.period_start <= completed_at,
-            MemoArchiveExport.period_end > completed_at,
+            or_(
+                MemoArchiveExport.selection.is_(None)
+                & (MemoArchiveExport.period_start <= completed_at)
+                & (MemoArchiveExport.period_end > completed_at),
+                MemoArchiveExport.memo_ids.contains([memo.id]),
+            )
         )
         .order_by(MemoArchiveExport.exported_at)
     )
@@ -69,7 +109,7 @@ async def _archive_exports(session: AsyncSession, memo: Memo) -> list[MemoArchiv
 async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     """Карточка записи участнику; иначе ERR-MEMO-001. Открытие отправленной — в журнал."""
     async with session_scope() as session:
-        memo, rows = await load_visible(session, staff, memo_id)
+        memo, rows, acks = await load_sheet(session, staff, memo_id)
         if memo.sent_at is not None:
             session.add(MemoView(tenant_id=memo.tenant_id, memo_id=memo.id, user_id=staff.user_id))
             await session.flush()
@@ -77,6 +117,9 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             select(MemoView).where(MemoView.memo_id == memo.id).order_by(MemoView.viewed_at)
         )
         view_rows = [ViewRead(user_id=view.user_id, viewed_at=view.viewed_at) for view in views]
+        opened: dict[uuid.UUID, datetime] = {}
+        for view in view_rows:
+            opened.setdefault(view.user_id, view.viewed_at)
         based_on_number = (
             await session.scalar(select(Memo.number).where(Memo.id == memo.based_on_id))
             if memo.based_on_id is not None
@@ -85,12 +128,50 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         exports = await _archive_exports(session, memo)
         samples = await signature_samples(session, rows)
         questions = (await load_questions(session, [memo.id]))[memo.id]
-        card = open_card(memo, rows, samples, based_on_number=based_on_number, questions=questions)
+        # Файл, не отданный хранилищем, отказывает карточку (ERR-FILES-005, -006) и
+        # откатывает строку просмотра: без проверки вложений подпись не показывается.
+        attachments = await memo_attachments(session, memo)
+        card = open_card(
+            memo,
+            rows,
+            samples,
+            based_on_number=based_on_number,
+            questions=questions,
+            attachments=attachments,
+            acks=acks,
+            opened=opened,
+            revisions=(await revision_rows(session, [memo.id]))[memo.id],
+        )
+        party = is_signing_party(memo, rows, staff.user_id) or await is_revision_assignee(
+            session, memo.id, staff.user_id
+        )
+        task = await _revision_task(session, memo)
+        notes = [
+            RevisionNoteRead(
+                author_id=row.author_id, text=note_text(row), created_at=row.created_at
+            )
+            for row in await note_rows(session, memo.id)
+        ]
     fields = await signed_card(card, await key_histories([card]))
+    fields["views"] = view_rows
+    fields["revision_task"] = task
+    fields["revision_notes"] = notes
+    if not party:  # видит записку только как ознакомляемый
+        fields.update(_HIDDEN_FROM_ACKNOWLEDGER)
+        # «Что исправить» — переписка доработки, как вопросы (spec 0095 §5); кто правил и по
+        # чьему поручению — часть записки, их видно.
+        fields["revisions"] = [
+            revision.model_copy(update={"note": None})
+            for revision in cast("list[MemoRevisionRead]", fields["revisions"])
+        ]
+        fields["acknowledgements"] = [
+            row
+            for row in cast("list[AcknowledgementRead]", fields["acknowledgements"])
+            if row.user_id == staff.user_id
+        ]
     return MemoCard.model_validate(
         {
             **fields,
-            "views": view_rows,
             # Число записок и сумма файла — хранителю, участнику их нет.
             "archive_exports": [
                 ArchiveExportRead.model_validate(export.model_dump(include=_EXPORT_FIELDS))
@@ -100,8 +181,50 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     )
 
 
+async def _revision_task(session: AsyncSession, memo: Memo) -> RevisionTaskRead | None:
+    """Открытая доработка записки о возврате (spec 0095 §5) — цепочка с заданиями каждого;
+    нет — None."""
+    if memo.status is not MemoStatus.REVISING:
+        return None
+    assert memo.revision_assigned_by_id is not None and memo.revision_assigned_at is not None
+    assert memo.revision_editor_id is not None and memo.revision_locked_at is not None
+    return RevisionTaskRead(
+        assigned_by_id=memo.revision_assigned_by_id,
+        assigned_at=memo.revision_assigned_at,
+        steps=[
+            RevisionStepRead(
+                user_id=row.user_id,
+                position=row.position,
+                note=step_note(row),
+                done_at=row.done_at,
+                revision=row.revision,
+            )
+            for row in await open_assignees(session, memo.id)
+        ],
+        editor_id=memo.revision_editor_id,
+        turn_since=memo.revision_locked_at,
+    )
+
+
+def _assigned(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Мне поручали доработку этой записки — открытую или прошлую (spec 0095 §7)."""
+    return exists().where(
+        MemoRevisionAssignee.memo_id == Memo.id, MemoRevisionAssignee.user_id == user_id
+    )
+
+
+def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
+    """Записка выдана мне на ознакомление (§13.3); `open_only` — я ещё не отметил."""
+    conditions = [MemoAcknowledgement.memo_id == Memo.id, MemoAcknowledgement.user_id == user_id]
+    if open_only:
+        conditions.append(MemoAcknowledgement.acknowledged_at.is_(None))
+    return Memo.status.in_(ACK_ISSUED_STATUSES) & exists().where(*conditions)
+
+
 def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
-    """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5)."""
+    """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5);
+    ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3); исполнитель
+    доработки — с поручения, в «Ждут меня» — пока очередь в цепочке у него (spec 0095 §5)."""
     if box is MemoBox.MINE:
         return Memo.author_id == user_id
     if box is MemoBox.WAITING:
@@ -116,6 +239,8 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
         return or_(
             (Memo.status == MemoStatus.SIGNING) & my_turn,
             (Memo.status == MemoStatus.QUESTION) & (Memo.author_id == user_id),
+            _my_ack(user_id, open_only=True),
+            (Memo.status == MemoStatus.REVISING) & (Memo.revision_editor_id == user_id),
         )
     reached = exists().where(
         MemoSignature.memo_id == Memo.id,
@@ -125,7 +250,8 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
     )
     return or_(
         Memo.author_id == user_id,
-        Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, reached),
+        Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, reached, _assigned(user_id)),
+        _my_ack(user_id, open_only=False),
     )
 
 
@@ -134,35 +260,42 @@ async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
     каждой записи — для поиска по имени участника и «Кому» (§5) — и временем, с которого
     она ждёт (§14.1): по нему кабинет ставит «Ждут меня» старыми сверху."""
     async with session_scope() as session:
-        memos = list(
-            await session.scalars(
-                select(Memo).where(_box_filter(box, staff.user_id)).order_by(Memo.updated_at.desc())
-            )
+        return await box_summaries(session, staff.user_id, box)
+
+
+async def box_summaries(
+    session: AsyncSession, user_id: uuid.UUID, box: MemoBox
+) -> list[MemoSummary]:
+    """Строки вкладки сотрудника — одна выборка для реестра и утреннего уведомления (§14.3)."""
+    memos = list(
+        await session.scalars(
+            select(Memo).where(_box_filter(box, user_id)).order_by(Memo.updated_at.desc())
         )
-        sheets: dict[uuid.UUID, list[MemoSignature]] = {memo.id: [] for memo in memos}
-        if memos:
-            for row in await session.scalars(
-                select(MemoSignature).where(
-                    MemoSignature.memo_id.in_(sheets),
-                    MemoSignature.role == SignatureRole.SIGNER,
-                )
-            ):
-                sheets[row.memo_id].append(row)
-        questions = await load_questions(
-            session, [memo.id for memo in memos if memo.status is MemoStatus.QUESTION]
-        )
-        return [
-            MemoSummary.model_validate(
-                summary_fields(memo, sheets[memo.id], questions.get(memo.id, ()))
+    )
+    sheets: dict[uuid.UUID, list[MemoSignature]] = {memo.id: [] for memo in memos}
+    if memos:
+        for row in await session.scalars(
+            select(MemoSignature).where(
+                MemoSignature.memo_id.in_(sheets),
+                MemoSignature.role == SignatureRole.SIGNER,
             )
-            for memo in memos
-        ]
+        ):
+            sheets[row.memo_id].append(row)
+    questions = await load_questions(
+        session, [memo.id for memo in memos if memo.status is MemoStatus.QUESTION]
+    )
+    return [
+        MemoSummary.model_validate(
+            summary_fields(memo, sheets[memo.id], questions.get(memo.id, ()))
+        )
+        for memo in memos
+    ]
 
 
 async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoParticipants:
     """Участники записи — только участнику (ERR-MEMO-001); строки просмотра не пишет."""
     async with session_scope() as session:
-        memo, rows = await load_visible(session, staff, memo_id)
+        memo, rows, acks = await load_sheet(session, staff, memo_id)
         last_asker = await session.scalar(
             select(MemoQuestion.asked_by_id)
             .where(MemoQuestion.memo_id == memo.id)
@@ -175,10 +308,19 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
         return MemoParticipants(
             id=memo.id,
             kind=memo.kind,
+            number=memo.number,
             status=memo.status,
             author_id=memo.author_id,
             addressee_id=memo.addressee_id,
             current_stage=memo.current_stage,
             waiting_ids=[row.user_id for row in waiting],
             last_asker_id=last_asker,
+            ack_waiting_ids=(
+                [row.user_id for row in acks if row.acknowledged_at is None]
+                if acks_issued(memo)
+                else []
+            ),
+            revision_assigned_by_id=memo.revision_assigned_by_id,
+            revision_assignee_ids=[row.user_id for row in await open_assignees(session, memo.id)],
+            template_key=memo.template_key,
         )

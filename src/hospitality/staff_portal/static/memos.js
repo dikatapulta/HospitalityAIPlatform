@@ -1,12 +1,18 @@
 /* Служебные записки: черновик и кнопки карточки (spec 0077 §3, §6, §9; templates/memo_draft.html,
  * memo_card.html, memo_explanation.html, memo_demand.html, memo_demand_new.html,
- * memos_actions_api.py, memos_demands_api.py). Действие под именем —
+ * memos_actions_api.py, memos_demands_api.py, memos_ack_api.py). Действие под именем —
  * window.NecturnMemoConfirm.run (static/memo_confirm.js): окно подтверждения ключом или паролем.
  *   Черновик: «Сохранить черновик» → POST drafts (новый) или {id}/draft; «Отправить…» —
- *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278).
+ *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278);
+ *     «На ознакомление» (§13, #1371) — службы и люди, без подписантов — «Отправить на
+ *     ознакомление». «Возврат депозита» (spec 0095) — поля вместо получателей из
+ *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше).
+ *     Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
+ *     «Напомнить» автора — POST {id}/ack/remind без него.
  *   Карточка: «Подписать» / «На переделку» / «Отказ» — через окно подтверждения;
  *     «Вопрос», «Ответить», «Отозвать», «на основе» — POST без него.
- *   Печать (memo_print.html): «Печать / сохранить в PDF» — window.print().
+ *   Печать (memo_print.html): «Печать / сохранить в PDF» — window.print(); в Chromium 131+ —
+ *     класс memo-paged на <html>: «Стр. N из M» в поле страницы (memo_print.css).
  *   Объяснительная (PR 5б): черновик, «Дополнить» и «Подать» — как черновик записки;
  *     требование — «Получил(а)» окном подтверждения, «Отозвать требование» — POST без него,
  *     «Затребовать объяснение» — фото multipart.
@@ -27,7 +33,9 @@
       var envelope = (data && data.error) || {};
       var failure = new Error(envelope.code || String(response.status));
       failure.code = envelope.code;
-      failure.reason = envelope.details && envelope.details[0] ? envelope.details[0].reason : null;
+      var detail = envelope.details && envelope.details[0];
+      failure.reason = detail ? detail.reason : null;
+      failure.field = detail ? detail.field : null;
       throw failure;
     }
     return data || {};
@@ -38,8 +46,13 @@
     node.hidden = !text;
   }
 
+  function checked(box) { return box.checked; }
+
   function refusal(msg, error) {
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
+    if (error.reason === "too_many" && error.field === "ack_user_ids" && msg.msgTooManyAcks) {
+      return msg.msgTooManyAcks;
+    }
     if (error.reason === "not_a_member" || error.reason === "not_senior_or_manager" ||
         error.reason === "no_stage") {
       return msg.msgMembersChanged;
@@ -63,6 +76,9 @@
     var maxRecipients = Number(dmsg.maxRecipients);
     var summary = draft.querySelector("[data-recipients-summary]");
     var lastTemplateBody = template.selectedOptions[0] ? template.selectedOptions[0].dataset.body : "";
+    /* «Возврат депозита» (static/memo_deposit.js): поля вместо получателей. */
+    var deposit = window.NecturnMemoDeposit || null;
+    var byTemplate = function () { return Boolean(deposit && deposit.active()); };
 
     var syncRecipients = function () {
       var picked = recipients.filter(function (box) { return box.checked; }).length;
@@ -75,6 +91,40 @@
     };
     recipients.forEach(function (box) { box.addEventListener("change", syncRecipients); });
     syncRecipients();
+
+    /* «На ознакомление» (§13.1, #1371): службы целиком и люди поиском. Сколько получат —
+     * без автора (его нет в списках) и без отмеченных «На подпись»: они выпадут при отправке. */
+    var ackPeople = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-person]"));
+    var ackServices = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-service]"));
+    var ackCount = draft.querySelector("[data-ack-count]");
+    var ackSummary = draft.querySelector("[data-ack-summary]");
+    var ackTotal = function () {
+      var people = {};
+      ackServices.filter(checked).forEach(function (box) {
+        box.dataset.members.split(" ").forEach(function (id) { if (id) people[id] = true; });
+      });
+      ackPeople.filter(checked).forEach(function (box) { people[box.value] = true; });
+      recipients.filter(checked).forEach(function (box) { delete people[box.value]; });
+      return Object.keys(people).length;
+    };
+    var syncAcks = function () {
+      var total = ackTotal();
+      if (ackCount) {
+        ackCount.textContent = ackCount.dataset.text.replace("{count}", total);
+        ackCount.hidden = !total;
+      }
+      if (ackSummary) {
+        var picked = ackPeople.filter(checked).length;
+        ackSummary.textContent = picked ? ackSummary.dataset.picked.replace("{count}", picked) : ackSummary.dataset.pick;
+      }
+      /* «Возврат депозита» идёт на подпись по шагам шаблона при любых ознакомляемых. */
+      if (dmsg.labelAck) {
+        var ackOnly = !byTemplate() && !recipients.some(checked) && total;
+        sendButton.textContent = ackOnly ? dmsg.labelAck : dmsg.labelSign;
+      }
+    };
+    draft.addEventListener("change", syncAcks);
+    syncAcks();
 
     template.addEventListener("change", function () {
       var next = template.selectedOptions[0].dataset.body || "";
@@ -90,7 +140,9 @@
         template_key: template.value || null,
         title: draft.querySelector("#memo-title").value.trim(),
         body: body.value.trim(),
-        recipient_ids: recipients.filter(function (box) { return box.checked; }).map(function (box) { return box.value; })
+        recipient_ids: recipients.filter(checked).map(function (box) { return box.value; }),
+        ack_service_keys: ackServices.filter(checked).map(function (box) { return box.value; }),
+        ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; })
       };
     };
 
@@ -98,6 +150,11 @@
     var save = async function () {
       var data = collect();
       if (!data.title || !data.body) { show(dstatus, dmsg.msgFillTitleBody); return null; }
+      if (byTemplate()) {
+        data.recipient_ids = [];
+        data.deposit = deposit.fields();
+        if (!data.deposit) { show(dstatus, deposit.fillText); return null; }
+      }
       var id = draft.dataset.draftId;
       try {
         var saved = await post(dmsg.api, id ? "/" + id + "/draft" : "/drafts", data);
@@ -112,6 +169,8 @@
         return null;
       }
     };
+    // Вложения (static/memo_attachments.js): новый черновик сохраняется до первого файла.
+    window.NecturnMemoDraft = { save: save };
 
     var saveButton = draft.querySelector("[data-draft-save]");
     saveButton.addEventListener("click", async function () {
@@ -122,7 +181,7 @@
       saveButton.disabled = false;
     });
     sendButton.addEventListener("click", async function () {
-      if (!recipients.some(function (box) { return box.checked; })) {
+      if (!byTemplate() && !recipients.some(checked) && !ackTotal()) {
         show(dstatus, dmsg.msgPickRecipients);
         return;
       }
@@ -141,8 +200,9 @@
    * Первое сохранение: «Дополнить» → POST {id}/supplement, по требованию или адресату →
    * POST explanations; дальше — POST {id}/explanation. «Подать» — сохранить, затем send. */
 
+  /* Адресата выбрать некого — кнопок нет, форма только говорит об этом (memos_explanations). */
   var explanation = document.querySelector("[data-explanation-draft]");
-  if (explanation) {
+  if (explanation && explanation.querySelector("[data-draft-send]")) {
     var emsg = explanation.dataset;
     var estatus = explanation.querySelector("[data-draft-status]");
     var field = function (name) { return explanation.querySelector("[name=" + name + "]"); };
@@ -242,6 +302,7 @@
       if (code === "ERR-FILES-002" || code === "ERR-FILES-003") return nmsg.msgWrongFile;
       if (code === "ERR-FILES-005" || code === "ERR-FILES-006") return nmsg.msgStorage;
       if (reason === "not_your_service") return nmsg.msgNotYourService;
+      if (reason === "leadership") return nmsg.msgLeadership;
       if (reason === "not_a_member") return nmsg.msgMembersChanged;
       return nmsg.msgFailed;
     };
@@ -278,6 +339,11 @@
   document.querySelectorAll("[data-memo-print]").forEach(function (button) {
     button.addEventListener("click", function () { window.print(); });
   });
+  /* «Стр. N из M» — поле страницы, его знает только Chromium 131+ (memo_print.css, `memo-paged`):
+   * остальным нижнее поле вернуло бы строку браузера с адресом кабинета (слово основателя 01.12). */
+  var brands = navigator.userAgentData ? navigator.userAgentData.brands : [];
+  var paged = brands.some(function (b) { return b.brand === "Chromium" && Number(b.version) >= 131; });
+  if (paged && document.querySelector(".memo-paper")) document.documentElement.classList.add("memo-paged");
 
   /* ---------- Карточка ---------- */
 
@@ -295,6 +361,15 @@
 
   card.querySelectorAll("[data-memo-intent]").forEach(function (button) {
     button.addEventListener("click", function () { confirmed({ kind: button.dataset.kind }); });
+  });
+
+  /* «Ознакомлен(а)» (§13.4): своё окно подтверждения — …/{id}/ack/begin и …/complete. */
+  card.querySelectorAll("[data-memo-ack]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      show(cstatus, "");
+      var status = await window.NecturnMemoConfirm.run(memoId + "/ack", { kind: "acknowledge" });
+      if (status) window.location.reload();
+    });
   });
 
   async function plain(path, body) {
@@ -329,6 +404,23 @@
       var text = answerForm.querySelector("textarea").value.trim();
       if (!text) { show(cstatus, cmsg.msgAnswerRequired); return; }
       plain("/answer", { text: text });
+    });
+  }
+
+  /* «Напомнить» (§14.4): без перезагрузки — под кнопкой «Напомнили.», кнопка неактивна. */
+  var remind = card.querySelector("[data-memo-remind]");
+  if (remind) {
+    remind.addEventListener("click", async function () {
+      var note = card.querySelector("[data-memo-remind-note]");
+      remind.disabled = true;
+      show(cstatus, "");
+      try {
+        await post(cmsg.api, "/" + memoId + "/remind");
+        show(note, remind.dataset.done);
+      } catch (error) {
+        show(cstatus, refusal(cmsg, error));
+        remind.disabled = false;
+      }
     });
   }
 

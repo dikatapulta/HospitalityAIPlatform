@@ -119,6 +119,8 @@ async def test_print_sheet(stand: dict[str, AsyncClient], portal_hotel: PortalHo
     sheet = await _sheet(boss, memo_id)
     for expected in (
         '<h1 class="memo-paper-title">СЛУЖЕБНАЯ ЗАПИСКА № СЗ-',
+        # Номер внизу каждой печатной страницы (#1418); «Стр. N из M» — в CSS.
+        '<p class="memo-paper-running" aria-hidden="true">Служебная записка № СЗ-',
         "<dt>Кому</dt><dd>Ерлан Старший (Старший службы)</dd>",
         "<dt>От</dt><dd>Айгуль Автор (Сотрудник)</dd>",
         "<dt>Дата</dt>",
@@ -216,6 +218,7 @@ async def test_explanation_sheet(stand: dict[str, AsyncClient], portal_hotel: Po
 
     sheet = await _sheet(boss, memo_id)
     assert '<h1 class="memo-paper-title">ОБЪЯСНИТЕЛЬНАЯ № ' in sheet
+    assert 'aria-hidden="true">Объяснительная № ОБ-' in sheet
     assert "<b>АВТОР:</b> Айгуль Автор" in sheet
     for absent in ("ИНИЦИАТОР", "Согласующие", "Статус:", "СОГЛАСОВАНО"):
         assert absent not in sheet, absent
@@ -484,9 +487,16 @@ def test_paper_styles() -> None:
     согласующие мельче тела записки. Сам вид бумаги — снимком PDF в PR."""
     css = str(STATIC_ASSETS["memo_print.css"].content)
     assert "body:has(.memo-paper) { page: memo; }" in css
-    # Поля страницы нулевые — строку с адресом кабинета браузеру печатать негде; поля
-    # листа повторяются на каждой странице.
+    # Поля страницы `memo` нулевые — строку с адресом кабинета браузеру печатать негде; поля
+    # листа повторяются на каждой странице. «Стр. N из M» — страница `memo-paged` с нижним
+    # полем, её включает memos.js только в Chromium 131+; номер записи — fixed (#1418).
     assert "@page memo { size: A4; margin: 0; }" in css and "box-decoration-break: clone" in css
+    assert ".memo-paged body:has(.memo-paper) { page: memo-paged; }" in css
+    paged = re.search(r"@page memo-paged \{(.*?)\n\}", css, re.DOTALL)
+    assert paged is not None and "size: A4; margin: 0 0 8mm;" in paged.group(1)
+    assert "@bottom-right" in paged.group(1) and "counter(page)" in paged.group(1)
+    running = re.search(r"@media print \{.*?\.memo-paper-running \{([^}]*)\}", css, re.DOTALL)
+    assert running is not None and "position: fixed" in running.group(1)
     assert not re.search(r"\.memo-paper\s*\{[^}]*\bpage\s*:", css)
     ink = re.search(r"\.memo-paper-ink svg \{([^}]*)\}", css)
     assert ink is not None and "border: 0" in ink.group(1) and "background: none" in ink.group(1)
