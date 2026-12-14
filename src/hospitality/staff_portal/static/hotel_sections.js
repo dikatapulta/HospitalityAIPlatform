@@ -3,12 +3,14 @@
  * null — набора нет; иначе уходит набор целиком: отмеченные галочки, несъёмные (disabled)
  * тоже. Успех — перезагрузка с ?saved=1 (канон floors.js): меню слева сразу новое. Отказ —
  * `message` конверта сервера («Нельзя скрыть …»), его нет — общий; только textContent.
+ * Блок «ИИ-помощники» (spec 0094 §2) — свой POST: обе галочки целиком, итог — тот же.
  */
 (function () {
   "use strict";
 
   var form = document.querySelector("[data-hotel-sections]");
   if (!form) return;
+  var helpers = document.querySelector("[data-ai-helpers]");
   var showAll = form.querySelector("[data-show-all]");
   var list = form.querySelector("[data-section-list]");
   var failed = form.querySelector("[data-sections-error]");
@@ -38,16 +40,16 @@
     if (done) done.hidden = true;
   });
 
-  form.addEventListener("submit", async function (event) {
-    event.preventDefault();
-    saveButton.disabled = true;
-    show("");
+  /* Один POST; успех — перезагрузка с ?saved=1, отказ — текст в `report`. */
+  async function post(endpoint, body, button, report) {
+    button.disabled = true;
+    report("");
     if (done) done.hidden = true;
     try {
-      var response = await fetch(form.dataset.endpoint, {
+      var response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sections: chosen() }),
+        body: JSON.stringify(body),
       });
       if (response.ok) {
         window.location.href = window.location.pathname + "?saved=1";
@@ -55,10 +57,28 @@
       }
       var data = null;
       try { data = await response.json(); } catch (error) { /* не JSON */ }
-      show((data && data.error && data.error.message) || FAILED);
+      report((data && data.error && data.error.message) || FAILED);
     } catch (error) {
-      show(FAILED);
+      report(FAILED);
     }
-    saveButton.disabled = false;
+    button.disabled = false;
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    post(form.dataset.endpoint, { sections: chosen() }, saveButton, show);
+  });
+
+  if (!helpers) return;
+  var helpersError = helpers.querySelector("[data-ai-helpers-error]");
+  helpers.addEventListener("submit", function (event) {
+    event.preventDefault();
+    post(helpers.dataset.endpoint, {
+      staff_help: helpers.querySelector("input[name=staff_help]").checked,
+      memo_format: helpers.querySelector("input[name=memo_format]").checked,
+    }, helpers.querySelector("button[type=submit]"), function (text) {
+      helpersError.textContent = text;
+      helpersError.hidden = !text;
+    });
   });
 })();

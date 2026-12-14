@@ -1,0 +1,31 @@
+/* «Помощник» (spec 0094 §2–§4): панель вопроса и вспышка подсветки `#hint=`.
+ * Окно и его шапка — канон окон каркаса (shell.css, #636); здесь — реплики, форма и
+ * вспышка. Цвета — только токены theme.css. Поведение — staff_help.js. */
+
+.help-log { gap: 12px; }
+.help-turns { display: flex; flex-direction: column; gap: 16px; }
+.help-turn { display: flex; flex-direction: column; gap: 8px; }
+/* Ответ может быть шагами по строкам: переносы модели сохраняются. */
+.help-msg {
+  max-width: 92%; padding: 10px 14px; border-radius: 16px;
+  font-size: var(--fs-base); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere;
+}
+.help-msg-bot { align-self: flex-start; background: var(--surface-2); color: var(--text); border-bottom-left-radius: 6px; }
+.help-msg-me { align-self: flex-end; background: var(--accent-soft); color: var(--text); border-bottom-right-radius: 6px; }
+.help-link { align-self: flex-start; }
+
+.help-form { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
+.help-form textarea { width: 100%; min-height: 64px; resize: vertical; }
+.help-form-row { display: flex; align-items: flex-start; gap: 12px; }
+.help-form-row .hint { flex: 1 1 auto; margin: 0; }
+.help-form .btn { flex: none; }
+
+/* Три вспышки рамкой у элемента, куда привела ссылка «Показать, где это». */
+@keyframes hint-flash {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 4px var(--accent); }
+}
+.hint-flash { animation: hint-flash 0.6s ease-in-out 3; }
+@media (prefers-reduced-motion: reduce) {
+  .hint-flash { animation: none; outline: 3px solid var(--accent); outline-offset: 2px; }
+}
