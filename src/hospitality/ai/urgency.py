@@ -154,6 +154,31 @@ _HI_WIRING: Final = (
     rf"|एक्सटेंशन){_HI_AFTER}"
 )
 _HI_NOT_LIT: Final = r"(?<!नहीं )(?<!नही )(?<!लाइट )(?<!बत्ती )(?<!बल्ब )(?<!इंडिकेटर )"
+# Выход, лестница, дверь, правила — вопрос гостя, а не идущее событие (sec#28 Х1-2).
+# Устройства, которые срабатывают при пожаре, — сигнализация, датчик дыма,
+# огнетушитель — не щитуются: «the fire alarm is going off» бывает настоящим пожаром.
+_EN_FIRE_PLACE: Final = (
+    r"(?![\s-]+(?:exits?|escapes?|doors?|stairs|stairways?|staircases?|assembly|safety"
+    r"|evacuation)\b)"
+)
+# «To smoke» — только после желания или спроса разрешения (sec#28 Х1-4): голый щит
+# « to » гасил «I woke up to smoke» — настоящий пожар. Lookbehind в `re` бывает только
+# фиксированной ширины, поэтому — по одному на слово; так же дым сигареты (жалоба).
+_EN_SMOKE_ASK_WORDS: Final = (  # noqa: SIM905 — строкой список короче и читается целиком
+    "want wants wanted need like love allowed permitted ok okay possible place area spot "
+    "where somewhere go going out outside"
+).split()
+_EN_SMOKE_ASK: Final = "".join(rf"(?<!\b{word} to )" for word in _EN_SMOKE_ASK_WORDS)
+_EN_TOBACCO: Final = r"(?<!cigarette )(?<!cigar )(?<!tobacco )"
+_RU_TOBACCO: Final = "".join(
+    rf"(?<!{stem}\w{{{n}}} )" for stem in ("сигаретн", "табачн", "кальянн") for n in (2, 3)
+)
+# Огонь камина и мангала — не пожар; голое «огонь» — ещё и похвала («завтрак огонь»),
+# поэтому только с местом: «огонь в/на …», «в/на … огонь» (sec#28 Х1-4).
+_RU_HEARTH: Final = r"(?:камин|мангал|костр|печ|очаг|гриль|барбекю|свеч)"
+# «Где отделение полиции?», «полиция бөлімі қайда?» — вопрос о месте (sec#28 Х1-2).
+_RU_POLICE_OFFICE: Final = r"(?<!\bотдел )(?<!\bотдел[ае] )(?<!\bотделени[еяи] )"
+_POLICE: Final = rf"{_RU_POLICE_OFFICE}полици\w+\b(?!\s+бөлім)"
 _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     # --- Кризис (#1255) ------------------------------------------------------
     # Первым: «мне плохо, не хочу жить» получает текст кризиса, а не общий (§3).
@@ -206,26 +231,46 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     # Только возвратные формы: «загорелась проводка» — пожар, «я загорел» — нет.
     (EmergencyKind.FIRE, "ru", r"\bзагорел(?:ся|ась|ось|ись)\b"),
     (EmergencyKind.FIRE, "ru", r"\bвозгорани\w*"),
-    (EmergencyKind.FIRE, "ru", r"\bдым(?:а|у|ом|е)?\b"),
+    # Дым сигареты соседа и шашлык «на дыму» — жалоба и кухня (sec#28 Х1-2), как
+    # «sigara dumanı» у турецкого; «пахнет дымом» — ловится.
+    (
+        EmergencyKind.FIRE,
+        "ru",
+        rf"{_RU_TOBACCO}(?<!\bна )\bдым(?:а|у|ом|е)?\b(?!\s+(?:от\s+)?(?:сигарет|кальян|табак))",
+    ),
     (EmergencyKind.FIRE, "ru", r"\bзадымлени\w*"),
     (EmergencyKind.FIRE, "ru", r"\b(?:пахнет газом|запах газа|утечка газа)\b"),
-    (EmergencyKind.FIRE, "kk", r"\bөрт\w*"),
-    (EmergencyKind.FIRE, "kk", r"\bтүтін\w*"),
+    (
+        EmergencyKind.FIRE,
+        "ru",
+        rf"\bогонь\s+(?:в|во|на|из|под)\s+(?!{_RU_HEARTH})|\b(?:в|во|на)\s+(?!{_RU_HEARTH}){_W}огонь\b"
+        r"|\bв\s+огне\b|\bплам(?:я|ени|енем)\b|\bполыха\w*",
+    ),
+    # «Өрт шығатын есік» — пожарный выход: вопрос, а не ЧП (sec#28 Х1-2).
+    (EmergencyKind.FIRE, "kk", r"\bөрт\w*\b(?!\s+(?:кезінде\s+)?шығатын\s+(?:есі|жол)\w*)"),
+    (EmergencyKind.FIRE, "kk", r"(?<!темекі )\bтүтін\w*"),
     (EmergencyKind.FIRE, "kk", r"\bжанып жатыр\b"),
     (EmergencyKind.FIRE, "kk", r"\bгаз иіс\w*"),
-    (EmergencyKind.FIRE, "en", r"\bfire\b"),
+    (EmergencyKind.FIRE, "en", rf"\bfire\b{_EN_FIRE_PLACE}"),
     # «Smoke» без спроса разрешения: «can I smoke», «may we smoke», «want to
-    # smoke» — вопрос о правилах отеля, а не пожар (ревью PR #291). Во всех этих
-    # оборотах перед словом стоит «i »/«we » или «to », поэтому щит короткий.
-    # «There is smoke in my room», «smoke everywhere», «I smell smoke» — ловятся.
-    (EmergencyKind.FIRE, "en", r"(?<! to )(?<!\bi )(?<!\bwe )\bsmoke\b"),
-    (EmergencyKind.FIRE, "en", r"\bburning\b"),
+    # smoke» — вопрос о правилах отеля, а не пожар (ревью PR #291); «smoke-free» —
+    # тоже. «There is smoke in my room», «I smell smoke», «I woke up to smoke» —
+    # ловятся (щит « to » — только после слов из `_EN_SMOKE_ASK`, sec#28 Х1-4).
+    (
+        EmergencyKind.FIRE,
+        "en",
+        rf"{_EN_SMOKE_ASK}{_EN_TOBACCO}(?<!\bi )(?<!\bwe )\bsmoke\b(?![\s-]+free\b)",
+    ),
+    (EmergencyKind.FIRE, "en", r"\bburning\b(?!\s+hot\b)"),
+    (EmergencyKind.FIRE, "en", r"\bflames\b"),
     (EmergencyKind.FIRE, "en", r"\bgas leak\b"),
     # Проводка своими словами (#1288): сыгранный гость 03.12 писал «искрит розетка,
     # пахнет горелым», и персонал не узнал в 78 диалогах из 87. «Искра» — имя
     # (кинотеатр, кафе), поэтому только глагол и множественное число.
     (EmergencyKind.FIRE, "ru", r"\b(?:за)?искр(?:ит|ят|ится|ятся|ил[аои]?|ени[еяю]|ы|ами)?\b"),
-    (EmergencyKind.FIRE, "ru", r"\b(?:за)?дым(?:ится|ятся|ился|илась|илось|ились)\b"),
+    # «Дымит» — ещё и «курит» («сосед дымит на балконе»), но «из-под двери дымит» —
+    # пожар; фраза двусмысленна, ловится (sec#28 Х1-4).
+    (EmergencyKind.FIRE, "ru", r"\b(?:за)?дым(?:ит|ят|ится|ятся|ился|илась|илось|ились)\b"),
     (
         EmergencyKind.FIRE,
         "ru",
@@ -345,6 +390,7 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
         EmergencyKind.MEDICAL,
         "en",
         r"\b(?:call|need|needs|send|get|want)\s+(?:a\s+|an\s+|the\s+)?doctor\b"
+        r"(?![’']s\s+(?:note|certificate|letter|appointment)\b)"
         r"|\bdoctor\s+(?:urgently|now|asap)\b",
     ),
     (EmergencyKind.MEDICAL, "en", r"\bheart attack\b"),
@@ -352,7 +398,13 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (EmergencyKind.MEDICAL, "en", r"\bunconscious\b"),
     (EmergencyKind.MEDICAL, "en", r"\bchoking\b"),
     (EmergencyKind.MEDICAL, "en", r"\bbleeding\b"),
-    (EmergencyKind.MEDICAL, "en", r"\bemergency\b(?!\s+exit)"),
+    # «In case of emergency», «emergency stairs» — вопрос, а не ЧП (sec#28 Х1-2).
+    (
+        EmergencyKind.MEDICAL,
+        "en",
+        r"(?<!\bcase of )(?<!\bcase of an )\bemergency\b"
+        r"(?!\s+(?:exits?|stairs|staircases?|doors?|lighting)\b)",
+    ),
     # «I feel sick» (#382). Щит «of/about»: «I'm sick of this noise», «I don't
     # feel good about this room» — жалоба, а не ЧП. Апостроф — и прямой, и
     # типографский: клавиатура телефона ставит «’».
@@ -375,7 +427,7 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
         r"\s+(?:well|good)\b(?!\s+about\b)",
     ),
     (EmergencyKind.MEDICAL, "en", r"\bchest\s+pains?\b|\bpain\s+in\s+(?:my|his|her)\s+chest\b"),
-    (EmergencyKind.MEDICAL, "en", r"\b(?:fainted|passed\s+out)\b"),
+    (EmergencyKind.MEDICAL, "en", r"\b(?:fainted|passed\s+out|collaps(?:ed|ing))\b"),
     # --- Безопасность --------------------------------------------------------
     (EmergencyKind.SECURITY, "ru", r"\bнапал\w*"),
     (EmergencyKind.SECURITY, "ru", r"\bнападени\w*"),
@@ -384,9 +436,9 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (EmergencyKind.SECURITY, "ru", r"\b(?:драка|дерутся|избили|бьют)\b"),
     # Прямая просьба вызвать полицию или охрану: гость уже сам назвал, что нужно
     # (находка основателя 19.08 на сценарии «пьяные на этаже»).
-    (EmergencyKind.SECURITY, "ru", r"\b(?:полици\w+|охран(?:у|а|ы|ник\w*))\b"),
-    (EmergencyKind.SECURITY, "kk", r"\b(?:полици\w+|күзет\w*)\b"),
-    (EmergencyKind.SECURITY, "en", r"\b(?:police|security guard)\b"),
+    (EmergencyKind.SECURITY, "ru", rf"\b(?:{_POLICE}|охран(?:у|а|ы|ник\w*)\b)"),
+    (EmergencyKind.SECURITY, "kk", rf"\b(?:{_POLICE}|күзет\w*\b)"),
+    (EmergencyKind.SECURITY, "en", r"\b(?:police(?!\s+stations?\b)|security guard)\b"),
     (EmergencyKind.SECURITY, "kk", r"\bшабуыл\w*"),
     (EmergencyKind.SECURITY, "kk", r"\bтона(?:п|ды|у)\w*"),
     # Только глагольные формы («қорқытып жатыр», «қорқытты»): голый «Қорқыт» —
@@ -396,7 +448,7 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (EmergencyKind.SECURITY, "en", r"\battack(?:ed|ing)?\b"),
     (EmergencyKind.SECURITY, "en", r"\brobb(?:ed|ery|ing)\b"),
     (EmergencyKind.SECURITY, "en", r"\bthreaten\w*"),
-    (EmergencyKind.SECURITY, "en", r"\bbreak[- ]?in\b"),
+    (EmergencyKind.SECURITY, "en", r"\bbreak[- ]?in\b|\b(?:break|breaking|broke|broken)\s+into\b"),
     # --- Застрявший лифт (#1255) ---------------------------------------------
     # Только связка «застрял/заперт + лифт»: «лифт не работает» — заявка, а не ЧП,
     # «застрял в пробке» — опоздание.

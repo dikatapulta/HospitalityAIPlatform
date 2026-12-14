@@ -165,7 +165,8 @@ async def test_emergency_is_counted_and_logs_the_marker_not_the_guest_text(
         if line.startswith("{") and json.loads(line).get("event") == "emergency_intercepted"
     ]
     assert event["kind"] == "fire"
-    assert event["marker"] == r"\bfire\b"
+    # Строка списка целиком, со щитом пожарного выхода (sec#28 Х1-2).
+    assert event["marker"].startswith(r"\bfire\b(?!")
     assert not [line for line in lines if "LEAK7731" in line]
 
 
