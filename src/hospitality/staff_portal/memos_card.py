@@ -334,7 +334,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             {"name": person_name(people, view.user_id), "when": format_local(view.viewed_at, zone)}
             for view in views[:VIEWS_SHOWN]
         ],
-        "views_total": len(views),
+        "views_total": card.views_total,
         "archive_lines": [
             memos_archive.card_line(export, people, zone) for export in card.archive_exports
         ],

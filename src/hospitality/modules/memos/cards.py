@@ -37,6 +37,7 @@ from hospitality.modules.memos.codec import (
     memo_title,
     proof,
     question_text,
+    sealed_subject,
     strokes,
     subject,
 )
@@ -68,6 +69,7 @@ from hospitality.platform.staff_confirm import (
     ConfirmationMethod,
     ConfirmationProof,
     ConfirmationSubject,
+    ProofStatus,
     verify_proof,
 )
 from hospitality.platform.staff_passkey_history import PasskeyHistory, passkey_history
@@ -94,6 +96,8 @@ class OpenedCard:
     # Редакции по номеру (spec 0095 §5); у записки без редакций — одна, сама запись.
     editions: tuple[Edition, ...] = ()
     revision_proofs: tuple[ConfirmationProof | None, ...] = ()
+    # Предмет, запечатанный с доказательством строки листа (sec#35); у старых строк — None.
+    sealed_subjects: tuple[ConfirmationSubject | None, ...] = ()
 
 
 def summary_fields(
@@ -198,6 +202,7 @@ def open_card(
         rows=rows,
         samples=samples,
         proofs=[proof(row) for row in rows],
+        sealed_subjects=tuple(sealed_subject(row) for row in rows),
         acks=ack_list,
         ack_proofs=[ack_proof(row) for row in ack_list],
         opened=opened or {},
@@ -274,8 +279,8 @@ async def proof_fields(
 async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -> dict[str, object]:
     """Поля карточки с листами подписей и ознакомления; каждое доказательство проверено."""
     signatures = [
-        await _signature(card, row, stored, keys)
-        for row, stored in zip(card.rows, card.proofs, strict=True)
+        await _signature(card, row, stored, sealed, keys)
+        for row, stored, sealed in zip(card.rows, card.proofs, card.sealed_subjects, strict=True)
     ]
     acknowledgements = [
         await _acknowledgement(card, row, stored, keys)
@@ -393,12 +398,19 @@ async def _signature(
     card: OpenedCard,
     row: MemoSignature,
     stored: ConfirmationProof | None,
+    sealed: ConfirmationSubject | None,
     keys: dict[uuid.UUID, PasskeyHistory],
 ) -> SignatureRead:
+    """Строка листа. Подтверждённое не то, что строка говорит сейчас (ответ, запись,
+    содержимое правили в базе), — `mismatch` и у подписи паролем (sec#35). Время — из
+    доказательства под ключом шифрования, а не из открытой колонки `signed_at`."""
     checked: dict[str, object] = {"proof_status": None}
     if stored is not None:
         confirmed = _signed_subject(card, row)
         checked = await proof_fields(confirmed, stored, row.user_id, keys)
+        if sealed is not None and sealed != confirmed:
+            logger.warning("memo_signature_subject_changed", memo_id=str(card.memo.id))
+            checked["proof_status"] = ProofStatus.MISMATCH
     return SignatureRead.model_validate(
         {
             "user_id": row.user_id,
@@ -407,7 +419,7 @@ async def _signature(
             "response": row.response,
             "comment": comment(row),
             "method": ConfirmationMethod(row.method) if row.method else None,
-            "signed_at": row.signed_at,
+            "signed_at": stored.confirmed_at if stored is not None else row.signed_at,
             "sample": card.samples.get(row.sample_id) if row.sample_id else None,
             "signer_name": row.signer_name,
             "signer_job_title": row.signer_job_title,

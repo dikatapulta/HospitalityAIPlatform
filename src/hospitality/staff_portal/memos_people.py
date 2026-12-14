@@ -2,8 +2,10 @@
 
 Имя и службы участника — всем уровням (§8): лист подписей, реестр, выбор получателей
 по этапам, адресата объяснительной и сотрудника, у которого требуют объяснение.
-Суперадмина в списке нет. Кого предлагать — подсказка формы: право проверяет модуль
-`memos` ещё раз (`route.plan_route`, `access.check_addressee`, `access.check_demand_target`).
+Суперадмин в справочнике есть — автор записки назван по имени с уровнем «Суперадмин», а не
+«Бывший сотрудник» (sec#35), — но выбрать его нельзя: он не `active`. Кого предлагать —
+подсказка формы: право проверяет модуль `memos` ещё раз (`route.plan_route`,
+`access.check_addressee`, `access.check_demand_target`).
 """
 
 from __future__ import annotations
@@ -39,10 +41,13 @@ class Person:
     memo_stage_required: bool = False
     # Отметка «Руководство» (§6, #1394) — кого предлагать в «Затребовать объяснение».
     memo_leadership: bool = False
+    # Суперадмин (spec 0044): назван, но не выбирается — `active` у него всегда False.
+    platform_admin: bool = False
 
 
 async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
-    """Сотрудники отеля по id: имя и службы — всем уровням (§8). Суперадмина нет."""
+    """Сотрудники отеля по id: имя и службы — всем уровням (§8). Суперадмин — с
+    `active=False`: формы выбора (`others`, настройка шаблона) его не предлагают."""
     members = await staff_team.list_tenant_members(staff.tenant_id)
     names = {category.key: category.name for category in await requests_api.list_categories()}
     return {
@@ -51,15 +56,16 @@ async def directory(staff: StaffContext) -> dict[uuid.UUID, Person]:
             services=services_label(member.service_keys, names),
             role=member.role_key,
             active=member.membership_status is MembershipStatus.ACTIVE
-            and member.user_status is UserStatus.ACTIVE,
+            and member.user_status is UserStatus.ACTIVE
+            and not member.is_platform_admin,
             service_keys=frozenset(member.service_keys),
             job_title=member.job_title,
             memo_stage=member.memo_stage,
             memo_stage_required=member.memo_stage_required,
             memo_leadership=member.memo_leadership,
+            platform_admin=member.is_platform_admin,
         )
         for member in members
-        if not member.is_platform_admin
     }
 
 
@@ -74,7 +80,8 @@ def person_name(people: dict[uuid.UUID, Person], user_id: uuid.UUID | None) -> s
 def _level_and_services(person: Person | None) -> str:
     if person is None:
         return ""
-    return " · ".join(part for part in (role_label(person.role), person.services) if part)
+    level = role_label(person.role, platform_admin=person.platform_admin)
+    return " · ".join(part for part in (level, person.services) if part)
 
 
 def position(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:

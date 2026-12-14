@@ -5,7 +5,7 @@
  *     можно паролем», а не форму;
  *   отвязка своего устройства — пароль → POST devices/{id}/revoke;
  *   образец подписи — поле 5:2 (x 0…1000, y 0…400, как рисует _memo_signature_svg.html):
- *     штрихи пальцем или мышью → POST sample.
+ *     штрихи пальцем или мышью → POST sample (замена — ещё и пароль кабинета).
  * Успех — перезагрузка страницы, текст успеха переживает её через sessionStorage. Тексты —
  * data-msg-* у [data-memo-signature]; всё — textContent, разметки в JS нет.
  */
@@ -213,13 +213,23 @@
       show(sampleStatus, msg.msgSampleEmpty);
       return;
     }
+    /* Замена образца — с паролем кабинета (поле есть, только когда образец уже есть). */
+    var password = root.querySelector("[data-sample-password]");
+    if (password && !password.value) {
+      show(sampleStatus, msg.msgSamplePassword);
+      password.focus();
+      return;
+    }
     var button = event.currentTarget;
     button.disabled = true;
+    var body = { strokes: thinned() };
+    if (password) body.password = password.value;
     try {
-      await post("/sample", { strokes: thinned() });
+      await post("/sample", body);
       reloadWith("sample", msg.msgSampleSaved);
     } catch (error) {
-      show(sampleStatus, msg.msgFailed);
+      show(sampleStatus, refusal(error, msg.msgFailed));
+      if (password) password.value = "";
       button.disabled = false;
     }
   });

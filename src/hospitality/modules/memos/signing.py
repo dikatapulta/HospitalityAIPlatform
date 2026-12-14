@@ -279,10 +279,10 @@ async def complete_action(
         signer = await signer_identity(session, staff.user_id, staff.tenant_id)
         if isinstance(intent, SendIntent):
             row = await _send(session, memo, again, staff.user_id, local_year, now)
-            _sign_row(row, intent, proof, sample.id, signer)
+            _sign_row(row, intent, proof, again.subject, sample.id, signer)
         else:
             assert again.own_row is not None  # _prepare гарантирует у получателя
-            _sign_row(again.own_row, intent, proof, sample.id, signer)
+            _sign_row(again.own_row, intent, proof, again.subject, sample.id, signer)
             again.own_row.revision = again.edition.number
             _advance(memo, rows, intent, now)
         memo.updated_at = now
@@ -361,12 +361,13 @@ def _sign_row(
     row: MemoSignature,
     intent: MemoIntent,
     proof: ConfirmationProof,
+    confirmed: ConfirmationSubject,
     sample_id: uuid.UUID,
     signer: tuple[str, str | None],
 ) -> None:
-    """Ответ, доказательство и снимок имени с должностью на момент подписи (§5.1, #1335):
-    переименование учётки подписанную строку не трогает. Решение ГМ — ответ `signed` с
-    вариантом и комментарием (spec 0095 §4)."""
+    """Ответ, доказательство с подтверждённым предметом (sec#35) и снимок имени с должностью
+    на момент подписи (§5.1, #1335): переименование учётки подписанную строку не трогает.
+    Решение ГМ — ответ `signed` с вариантом и комментарием (spec 0095 §4)."""
     if isinstance(intent, ReturnIntent | RejectIntent):
         row.response = (
             SignatureResponse.RETURNED
@@ -381,7 +382,7 @@ def _sign_row(
         if intent.comment is not None:
             row.remark_ciphertext = seal_signature(row, "remark_ciphertext", intent.comment)
     row.method = proof.method.value
-    row.proof_ciphertext = seal_proof(row, proof)
+    row.proof_ciphertext = seal_proof(row, proof, confirmed)
     row.sample_id = sample_id
     row.signed_at = proof.confirmed_at
     row.signer_name, row.signer_job_title = signer

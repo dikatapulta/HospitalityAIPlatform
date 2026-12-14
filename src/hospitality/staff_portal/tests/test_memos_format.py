@@ -63,7 +63,12 @@ def _memos_model() -> Iterator[None]:
 
 @pytest.fixture
 async def app() -> FastAPI:
-    return create_app()
+    """Провайдер по умолчанию — фейк без ответов: тест, дошедший до модели без
+    `_answer_with` (сломан выключатель или согласие), падает, а не идёт к настоящему API."""
+    application = create_app()
+    silent = ScriptedLlmProvider([], model=MODEL)
+    application.dependency_overrides[get_memo_format_provider] = lambda: silent
+    return application
 
 
 @pytest.fixture

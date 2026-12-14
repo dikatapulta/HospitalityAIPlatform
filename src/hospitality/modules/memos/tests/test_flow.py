@@ -9,6 +9,7 @@ from collections.abc import Awaitable
 import pytest
 
 from hospitality.modules.memos import api as memos_api
+from hospitality.modules.memos import reading
 from hospitality.modules.memos.tests.conftest import (
     STROKES,
     TITLE,
@@ -303,13 +304,23 @@ async def test_boxes_show_what_waits_for_me(hotel: Hotel) -> None:
         assert titles == [TITLE]
 
 
-async def test_opening_a_sent_memo_is_logged_for_participants(hotel: Hotel) -> None:
+async def test_opening_a_sent_memo_is_logged_for_participants(
+    hotel: Hotel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Одна строка журнала на сотрудника в сутки отеля; карточка читает последние строки
+    и их число (sec#35: открытие циклом журнал не раздувает)."""
     memo_id = await sent_memo(hotel)
     await act(hotel, hotel.signer_a, memo_id, SIGN)
     with tenant_context(hotel.tenant_id):
-        await memos_api.get_memo(hotel.signer_a, memo_id)
+        for _ in range(3):
+            await memos_api.get_memo(hotel.signer_a, memo_id)
         card = await memos_api.get_memo(hotel.signer_b, memo_id)
-    assert [view.user_id for view in card.views] == [
-        hotel.signer_a.user_id,
-        hotel.signer_b.user_id,
-    ]
+        assert [view.user_id for view in card.views] == [
+            hotel.signer_a.user_id,
+            hotel.signer_b.user_id,
+        ]
+        assert card.views_total == 2
+        monkeypatch.setattr(reading, "MAX_VIEWS_READ", 1)
+        latest = await memos_api.get_memo(hotel.signer_a, memo_id)
+    assert [view.user_id for view in latest.views] == [hotel.signer_b.user_id]
+    assert latest.views_total == 2
