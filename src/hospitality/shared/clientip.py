@@ -50,6 +50,10 @@ logger = get_logger(module=__name__)
 # «HTTP request headers»): край переписывает его на каждом запросе.
 CLIENT_IP_HEADER = "CF-Connecting-IP"
 
+# Следы прокси на пути запроса (#1447): край Cloudflare ставит первые два на каждом
+# запросе туннеля, `Forwarded` (RFC 7239) — прокси без Cloudflare.
+PROXY_HEADERS = (CLIENT_IP_HEADER, "X-Forwarded-For", "Forwarded")
+
 # Адреса нет (ASGI-транспорт тестов не открывает сокет): ключ rate-limit
 # обязан быть непустым, поэтому явная константа, а не пустая строка.
 UNKNOWN_CLIENT_IP = "unknown"
@@ -88,6 +92,16 @@ def client_ip(request: Request) -> str:
     except ValueError:
         logger.warning("client_ip.malformed_proxy_header", peer=peer)
         return peer
+
+
+def came_through_proxy(request: Request) -> bool:
+    """Запрос пришёл снаружи через прокси (туннель), а не от соседа по docker-сети (#1447).
+
+    Признак — заголовок прокси, а не адрес сокета: подсеть `TRUSTED_PROXY_IPS`
+    накрывает всю docker-сеть, и алертер в ней такой же сосед, как cloudflared.
+    Убрать заголовок клиент не может — край Cloudflare ставит его сам.
+    """
+    return any(name in request.headers for name in PROXY_HEADERS)
 
 
 # Маска адреса для логов (#173): сеть /24 у IPv4 и /48 у IPv6 — то же

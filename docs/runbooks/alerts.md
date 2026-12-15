@@ -22,11 +22,12 @@
    по журналу вызовов, issue #374: «отвечает ли сейчас модель этому отелю»;
    `llm_mentor_failure_streak` и `llm_mentor_budget_rejection_streak` — то же
    у «Наставника», issue #911).
-   Эндпоинт анонимный (явное решение §11,
-   как `/health`). Числа из базы — outbox, пульс, расход и отказы LLM — обновляются
-   не чаще раза в 15 с (#487): сразу после починки повторите проверку через 15 с. Быстрая проверка: `curl -s https://staging.necturn.com/metrics`
-   (порт 8000 наружу закрыт Cloudflare-туннелем; изнутри сервера алертер ходит
-   по docker-сети `http://app:8000`).
+   Эндпоинт без токена (явное решение §11, как `/health`), но отвечает только
+   изнутри docker-сети: запрос через туннель получает 404 (#1447, spec 0018 §2).
+   Числа из базы — outbox, пульс, расход и отказы LLM — обновляются
+   не чаще раза в 15 с (#487): сразу после починки повторите проверку через 15 с.
+   Смотреть — с сервера, в каталоге стека (`/opt/hospitality`; у копии — её каталог):
+   `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)"`; алертер ходит туда же по docker-сети — `http://app:8000`.
 3. **Алертер (§10.8)** — сервис `alerter` staging-стека
    (`hospitality.tools.alerter`): раз в `ALERT_POLL_INTERVAL_SECONDS` (60 с)
    опрашивает `/health/ready` и `/metrics` приложения и шлёт алерты в
@@ -188,12 +189,12 @@ ERR-OPS-010. Частота — строка `ALERT_STATE_REPEAT_SECONDS` в `.e
 3. Поднять: `docker compose -f docker-compose.staging.yml up -d worker`
    (зависший — `restart worker`). Пульс появится в течение
    `WORKER_HEARTBEAT_INTERVAL_SECONDS` (30 с), и алертер сам пришлёт ✅.
-4. Что накопилось за простой: `curl -s https://staging.necturn.com/metrics | grep outbox_pending_events`.
+4. Что накопилось за простой: `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep outbox_pending_events`.
    Очередь разберётся сама — события не теряются (at-least-once, ADR-005), но
    уведомления службе придут задним числом; людей в staff-чате стоит
    предупредить, если простой был долгим.
 5. Возраст пульса числом:
-   `curl -s https://staging.necturn.com/metrics | grep worker_heartbeat_age_seconds`
+   `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep worker_heartbeat_age_seconds`
    (`NaN` = БД недоступна или строки пульса нет — тогда алерта и не было).
 
 Ложный случай: деплой перезапускает воркер на секунды — до порога в 5 минут
@@ -237,7 +238,7 @@ ERR-OPS-010. Частота — строка `ALERT_STATE_REPEAT_SECONDS` в `.e
 (ERR-AI-002) и каждое сообщение гостя уходит в эскалацию к персоналу — об этом
 с первого отказа придёт [ERR-OPS-010](#err-ops-010).
 
-1. Сколько и у кого: `curl -s https://staging.necturn.com/metrics | grep llm_daily_`
+1. Сколько и у кого: `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep llm_daily_`
    — `llm_daily_spend_usd{tenant_id="…"}` против `llm_daily_budget_usd`.
    Тенант в алерте назван UUID; какой это отель —
    `SELECT id, slug, name FROM tenants;`.
@@ -283,18 +284,19 @@ ERR-OPS-001, бэкап (008) и диск (012).
 
 1. Причина — в деталях алерта: `HTTP <код>` — `/metrics` ответил ошибкой;
    `connection error: timed out` — не уложился в 5 с; другой `connection error` —
-   запрос до приложения не дошёл.
-2. Повторить запрос алертера изнутри сервера и снаружи:
+   запрос до приложения не дошёл. `HTTP 404` — алертер ходит в app не по docker-сети,
+   а через прокси: снаружи `/metrics` закрыт (#1447), `ALERT_TARGET_BASE_URL` в compose —
+   `http://app:8000`.
+2. Повторить запрос алертера изнутри сервера и замерить время:
    ```
    cd /opt/hospitality
-   docker compose -f docker-compose.staging.yml exec alerter python -c "import httpx; r = httpx.get('http://app:8000/metrics', timeout=5); print(r.status_code, len(r.text))"
-   curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' https://staging.necturn.com/metrics
+   docker compose -f docker-compose.staging.yml exec alerter python -c "import httpx, time; t = time.monotonic(); r = httpx.get('http://app:8000/metrics', timeout=5); print(r.status_code, len(r.text), round(time.monotonic() - t, 2), 's')"
    ```
 3. Ответ 5xx — Sentry → Issues за время алерта и
    `docker compose -f docker-compose.staging.yml logs --tail 200 app | grep unhandled_error`.
    Началось сразу после деплоя — откат: `./deploy.sh <предыдущий образ>`
    (docs/runbooks/deploy.md).
-4. Таймаут — `/metrics` отвечает дольше 5 с: `time_total` из шага 2. Числа из базы
+4. Таймаут — `/metrics` отвечает дольше 5 с: время из шага 2. Числа из базы
    (очередь, пульс, расход LLM) он читает при запросе, не чаще раза в 15 с (#487), —
    медленная БД тормозит и его: `docker compose -f docker-compose.staging.yml logs --tail 50 db`,
    место на диске (`df -h`), в логах app — `scrape_refresher_failed`.
@@ -435,7 +437,7 @@ ERR-OPS-001, не этот алерт. ERR-OPS-007 сразу после деп�
      (статья ERR-AI-001).
 2. Какой отель: тенант в алерте — UUID, `SELECT id, slug, name FROM tenants;`.
    Серия по всем отелям сразу —
-   `curl -s https://staging.necturn.com/metrics | grep llm_provider_failure_streak`.
+   `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep llm_provider_failure_streak`.
 3. После починки ✅ придёт с первым успешным вызовом — следующим сообщением
    гостя. Дёргать модель ради проверки не нужно: это платный вызов.
 
@@ -455,7 +457,7 @@ OpenAI `server_is_overloaded` (`error_kind` — `server`), а не баланс 
 лимита вызов прошёл; в нём — сколько вызовов было отвергнуто.
 
 1. Расход, лимит и число отказов:
-   `curl -s https://staging.necturn.com/metrics | grep -E 'llm_daily_|llm_budget_rejection'`.
+   `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep -E 'llm_daily_|llm_budget_rejection'`.
 2. Легитимен ли расход — шаги 2–3 статьи [ERR-OPS-006](#err-ops-006).
 3. Гостям нужен ответ до полуночи UTC → поднять `LLM_TENANT_DAILY_BUDGET_USD`
    в `.env` на сервере и
@@ -695,7 +697,7 @@ Telegram-чата персонала — «обратитесь на ресеп�
    (1 ч) или сразу — первый прогон идёт на старте воркера:
    `docker compose -f docker-compose.staging.yml restart worker`. Старейший текст
    помолодеет, и алертер сам пришлёт ✅. Возраст числом (секунды, по тенантам):
-   `curl -s https://staging.necturn.com/metrics | grep guest_text_oldest_age_seconds`
+   `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep guest_text_oldest_age_seconds`
    (у копии — `app.necturn.com`; обновляется не чаще раза в 15 с).
 
 Ложного случая нет: моложе срока с запасом текст бывает всегда, когда ретеншн
@@ -720,7 +722,7 @@ Telegram-чата персонала — «обратитесь на ресеп�
    (на копии отеля — из её каталога). Векторы кодекса под новую модель эмбеддингов
    досчитаются сами на первом вопросе.
 2. Какой отель: тенант в алерте — UUID, `SELECT id, slug, name FROM tenants;`. Серия
-   по всем отелям — `curl -s https://staging.necturn.com/metrics | grep llm_mentor_failure_streak`.
+   по всем отелям — `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep llm_mentor_failure_streak`.
 3. ✅ придёт с первым успешным вызовом этой модели — следующим вопросом сотрудника.
    Дёргать модель ради проверки не нужно: это платный вызов.
 
@@ -735,7 +737,7 @@ Telegram-чата персонала — «обратитесь на ресеп�
 или раньше, когда после поднятого потолка вызов прошёл; в нём — сколько вызовов было
 отвергнуто.
 
-1. Число отказов по отелям: `curl -s https://staging.necturn.com/metrics | grep llm_mentor_budget_rejection_streak`;
+1. Число отказов по отелям: `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep llm_mentor_budget_rejection_streak`;
    какой это отель — `SELECT id, slug, name FROM tenants;`.
 2. Сегодня экзамен или тренировки всей службой — расход законный: поднять
    `LLM_MENTOR_DAILY_BUDGET_USD` — пункт «Изменить потолок» раздела «Траты»
@@ -831,7 +833,7 @@ Telegram-чата персонала — «обратитесь на ресеп�
      пересдача после починки.
 2. Какой отель: тенант в алерте — UUID, `SELECT id, slug, name FROM tenants;`. Все
    отказы по отелям, ходам и причинам с последнего старта приложения —
-   `curl -s https://staging.necturn.com/metrics | grep mentor_turn_failures_total`.
+   `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep mentor_turn_failures_total`.
 
 Порог — `ALERT_MENTOR_TURN_FAILURES_THRESHOLD` строкой в `.env` и пересозданием алертера
 (`docker compose -f docker-compose.staging.yml --env-file .env up -d alerter`); `0`
@@ -961,7 +963,7 @@ Telegram-чата персонала (issue #1050). Гость получил «
    (события `event_published`, `event_delivery_failed`, `event_delivery_exhausted`).
 3. Сколько всего похоронено (алерт называет только старейшее из своей пачки,
    до 50 событий):
-   `curl -s https://staging.necturn.com/metrics | grep outbox_dead_letter_events`.
+   `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep outbox_dead_letter_events`.
    Растёт от алерта к алерту — сломан обработчик, а не одно событие.
    Перечислить остальные поимённо — запросом из статьи ERR-EVENTS-002
    (по `dead_lettered_at`: помеченные рассказанными из выборки алерта уже ушли).

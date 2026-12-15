@@ -1065,8 +1065,8 @@ spec 0027 назывался гостевой rate-limit, теперь — **ERR
      пишется и тогда, когда упали все тенанты (поле `tenants_failed`), а при
      «удалено 0 строк» — с нулями (issue #410). Смотреть результат — возраст
      самого старого текста:
-     `curl -s https://staging.necturn.com/metrics | grep guest_text_oldest_age_seconds`
-     (секунды по тенантам; у копии — `app.necturn.com`). Старше срока
+     `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep guest_text_oldest_age_seconds`
+     (секунды по тенантам; у копии — в её каталоге; снаружи `/metrics` закрыт, #1447). Старше срока
      (`MESSAGES_RETENTION_DAYS`, 90 дней) с запасом 48 ч — алерт ERR-OPS-017, и
      обещание политики конфиденциальности уже нарушается: чинить в приоритете
      дней, а не часов (docs/runbooks/alerts.md#err-ops-017).
@@ -2645,7 +2645,7 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   реальной нагрузки; цикл в вызывающем коде, жгущий токены.
 - **Что проверить:**
   1. Сколько потрачено и сколько лимита — прямо в метриках, без SQL и без роли
-     в БД: `curl -s https://staging.necturn.com/metrics | grep llm_daily_`
+     в БД: `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep llm_daily_`
      (по тенанту — `llm_daily_spend_usd` и `llm_daily_budget_usd`).
      **Метрика считает только записанный расход, без резервов** (ADR-017): она
      про потраченные деньги, поэтому в момент отказа показывает чуть меньше

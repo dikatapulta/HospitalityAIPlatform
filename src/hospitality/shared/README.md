@@ -26,7 +26,7 @@
 | `metrics.py` | Метрики Prometheus-формата + роутер `GET /metrics`: RED по эндпоинтам, LLM, rate-limit гостя, ЧП-перехват и снятый гейт P-9 (spec 0034, #294), недоставленные реплики Telegram (#209, #294), логины кабинета (spec 0033), заявки из эскалаций (spec 0039 §8), отказы хода ИИ сотруднику (`mentor_turn_failures_total`, #1050), сигнал «тихий день» (`usage_quiet_alerts_total`, spec 0035 §8.1), выгрузки реквизитов для 1С (spec 0052), запросы к источникам погоды и курса (`concierge_source_calls_total`, spec 0084), глубина outbox и dead-letter, возраст пульса воркера, дневной расход LLM к лимиту (§10.7), возраст старейшего текста гостя по тенантам (`set_guest_text_oldest_ages`, считает ретеншн — #410), эскалации без адресата (`escalations_unaddressed_total`, #1050) и невзятые дольше срока команды заявки (`set_forgotten_requests`, считает кабинет — #1050); всё, что читается из БД, — не чаще раза в 15 с (#487) | 0018, #136, #103, #487, #410, #294, #1050 |
 | `ratelimit.py` | `consume_rate_limit()` — канонический Redis-счётчик rate-limit (CANONICAL, fail-open; `amount` — вес события, когда считаются не штуки, а объём: деньги чата, spec 0023 §5); `peek_rate_limit()` — остаток бюджета без списания (лимиты, которые тратит только исход, issue #207); `create_redis_client()` — канон подключения к Redis (§6) | issue #41 |
 | `redis_lock.py` | `hold_redis_lock(scope, key, *, ttl_seconds, wait_seconds)` — замок по ключу в Redis: дела одного ключа идут по очереди, и между процессами тоже (`SET NX PX`, снимает только владелец по токену). Fail-open, как rate-limit: Redis недоступен или ожидание вышло — дело идёт без замка с WARNING `redis_lock_*`. Клиент — из `ratelimit.create_redis_client`. Первый потребитель — ход гостя (`channels/common/guest_turn.py`) | issue #91 |
-| `clientip.py` | `client_ip(request)` — канон настоящего адреса клиента (CANONICAL): `CF-Connecting-IP` от доверенного прокси (`TRUSTED_PROXY_IPS`), иначе адрес сокета. За туннелем без него весь отель приходит с одного адреса, и лимиты по IP становятся общими. В лог — не адрес, а `client_network(request)`: его сеть `/24` (IPv6 — `/48`), адрес — ПД (PII_REGISTRY, правило 2) | issue #207, #173 |
+| `clientip.py` | `client_ip(request)` — канон настоящего адреса клиента (CANONICAL): `CF-Connecting-IP` от доверенного прокси (`TRUSTED_PROXY_IPS`), иначе адрес сокета. За туннелем без него весь отель приходит с одного адреса, и лимиты по IP становятся общими. В лог — не адрес, а `client_network(request)`: его сеть `/24` (IPv6 — `/48`), адрес — ПД (PII_REGISTRY, правило 2). `came_through_proxy(request)` — запрос пришёл снаружи через прокси (по заголовкам, не по сокету; #1447). | issue #207, #173, #1447 |
 | `humanize.py` | `month_day_ru()`, `duration_label_ru()` — надписи «29 августа» и «6 мин» для тех чисел, которые показывают ДВЕ поверхности сразу (страница «Сводка дня» кабинета и утреннее сообщение канала). В kernel, потому что сиблинги композиционного слоя импортировать друг друга не вправе (контракт 7), а формулировка обязана быть одной | issue #301, spec 0035 |
 | `alphabet.py` | `Alphabet` (latin, cyrillic, other), `letter_alphabet()`, `has_cyrillic()`, `dominant_alphabet(text, *, min_letters, min_share)`, `alphabet_share(text, alphabet)` (доля букв алфавита, без букв — None), `word_majority(text, *, min_letters)` (алфавит больше половины слов — смешанную реплику гостя рубеж решает по словам, #1284), пороги `MIN_LETTERS` (10) и `MIN_SHARE` (0.8) — алфавит текста по имени символа Unicode, без библиотек: казахские буквы и «ё» — кириллица, турецкие — латиница. Один источник для наборов evals («есть ли кириллица в ответе гостю en»), сверки языка ответа в ходе гостя (`channels/common/reply_language.py`) и рубежа перевода реплики (`ai/reply_language_gate.py`) — пороги у счётчика и рубежа одни; в kernel, потому что нужен обоим сиблингам композиционного слоя. Язык внутри алфавита (ru/kk) не различает | issue #1043, spec 0035 §8.2, spec 0089, #1284 |
 | `language.py`, `language_model/` | `language_probabilities(text)` — вероятности языков текста (код ISO 639, ненулевые из 176): fastText `lid.176.ftz` из `language_model/` (CC BY-SA 3.0, `LICENSE.txt` рядом), библиотека `fasttext-predict` импортируется только здесь; модель грузится при первом вызове, +3 МБ памяти процесса, сети не нужно. Рубеж языка сверяет им латинский ответ латинскому гостю — испанский и английский алфавит не различает | #1284, spec 0089 §2 |
@@ -268,8 +268,9 @@ HTTP-запросы учитываются в RED-метриках `CorrelationI
 R-5), считается её владельцем и подключается через
 `register_scrape_refresher(name, fn)` в composition root — так устроен снимок
 дневного расхода LLM (`set_llm_daily_budget`, issue #103) и отказов модели
-(`set_llm_call_outcomes`, issue #374). `GET /metrics` анонимен —
-явное решение §11 (симметрично `/health`): PII и секретов в метриках нет.
+(`set_llm_call_outcomes`, issue #374). `GET /metrics` без токена —
+явное решение §11 (симметрично `/health`): PII и секретов в метриках нет;
+запрос через прокси (`clientip.came_through_proxy`) получает 404 — spec 0018 §2, #1447.
 Алерты по метрикам шлёт `hospitality.tools.alerter`, алерт о dead-letter —
 воркер (оба через `alerting.py`, docs/runbooks/alerts.md); за самим алертером
 следит внешняя проверка по его пульсу (`ALERT_HEARTBEAT_URL`, issue #229); OTel — заготовка,
@@ -317,8 +318,8 @@ R-7). Health адаптера — метод порта, его зовёт `/hea
 - Автоматического маскирования PII в логах (§10.1) ещё нет; сейчас сырой ввод клиента
   в логи просто не пишется (см. `_handle_validation_error`). Полноценное маскирование —
   отдельной задачей (#13); основа уже есть — `pii.py` (spec 0031).
-- `/metrics` анонимен (явное решение §11, Task 0018) — пересмотреть при выходе
-  в прод (reverse-proxy / allowlist / токен). Нагрузку снаружи держат предел
+- `/metrics` без токена (явное решение §11, Task 0018); снаружи, через прокси, —
+  404 (#1447). Токен — при выходе в прод. Нагрузку держат предел
   «БД — раз в 15 с» и пул у `/health/ready` (#487); описание API (`/docs`,
   `/redoc`, `/openapi.json`) вне dev не отдаётся (ADR-006 §7 п. 7).
 - Заголовки Sentry-событий из ERROR-логов выглядят как сериализованный
@@ -331,7 +332,7 @@ R-7). Health адаптера — метод порта, его зовёт `/hea
 Внешние: fastapi/starlette, pydantic, structlog, asyncpg, redis,
 sqlalchemy (async), alembic, sentry-sdk, prometheus-client.
 Внутренние: только внутри `shared` (`errors` → `middleware` → `metrics` →
-`events`/`heartbeat`/`db`; `health` → `db`/`config`; `outbox_alerts` → `events`/`alerting`/`db`; `alerting` →
+`events`/`heartbeat`/`db`/`clientip`; `health` → `db`/`config`; `outbox_alerts` → `events`/`alerting`/`db`; `alerting` →
 `config`; `middleware` → `logging`; `db` → `config`; `config` ни от чего
 не зависит — уровень логирования в `configure_logging` передаёт composition
 root `app.py`).
