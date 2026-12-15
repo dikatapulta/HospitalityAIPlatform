@@ -228,12 +228,27 @@ async def _admin_execute(sql: str) -> None:
         await connection.close()
 
 
-def _postgres_available() -> bool:
-    try:
-        asyncio.run(_admin_execute("SELECT 1"))
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        return False
-    return True
+# В CI одна неудачная проверка — ещё не «Postgres недоступен»: под `pytest -n auto`
+# подключение раз за прогон не укладывалось в таймаут и красило `check` (#1490).
+# Локально попытка одна: без Postgres DB-тесты пропускаются сразу, без пауз.
+_CI_PROBE_ATTEMPTS = 3
+_PROBE_PAUSE_SECONDS = 1.0
+
+
+def _postgres_unavailable_reason() -> str | None:
+    """None — Postgres отвечает; иначе тип и текст исключения последней попытки."""
+    attempts = _CI_PROBE_ATTEMPTS if os.environ.get("CI") else 1
+    reason = ""
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(_PROBE_PAUSE_SECONDS)
+        try:
+            asyncio.run(_admin_execute("SELECT 1"))
+        except (OSError, asyncpg.PostgresError, TimeoutError) as error:
+            reason = f"{type(error).__name__}: {error}"
+        else:
+            return None
+    return f"{reason} (попыток: {attempts})"
 
 
 def database_dsn(database_name: str) -> str:
@@ -286,10 +301,11 @@ def _ensure_app_role() -> None:
 
 
 def _require_postgres() -> None:
-    if not _postgres_available():
+    reason = _postgres_unavailable_reason()
+    if reason is not None:
         if os.environ.get("CI"):
-            pytest.fail("В CI Postgres обязан быть доступен (сервис в ci.yml)")
-        pytest.skip("Postgres недоступен — поднимите локальную среду: make dev")
+            pytest.fail(f"В CI Postgres обязан быть доступен (сервис в ci.yml): {reason}")
+        pytest.skip(f"Postgres недоступен ({reason}) — поднимите локальную среду: make dev")
     _ensure_app_role()
 
 
