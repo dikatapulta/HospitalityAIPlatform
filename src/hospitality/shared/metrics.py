@@ -46,9 +46,10 @@ managed-scraper.
   + WARNING. Всё, что читается из БД, обновляется не чаще раза в 15 с
   (``_refresh_from_database``, #487).
 
-``/metrics`` анонимен — явное решение (§11), симметрично ``/health/*``:
+``/metrics`` без токена — явное решение (§11), симметрично ``/health/*``:
 PII и секретов в метриках нет; токен для алертера — лишняя связность Phase 0.
-Пересмотр при выходе в прод — «Известные отступления» README ``shared``.
+Но отвечает он только изнутри docker-сети: запрос со следами прокси (туннель)
+получает 404 (#1447, ``clientip.came_through_proxy``).
 """
 
 from __future__ import annotations
@@ -59,11 +60,13 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from sqlalchemy import func, select
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from hospitality.shared.clientip import came_through_proxy
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.events import OutboxEvent
 from hospitality.shared.heartbeat import read_heartbeat_age_seconds
@@ -979,9 +982,9 @@ async def _refresh_worker_heartbeat_age() -> None:
 async def _refresh_from_database() -> None:
     """Метрики из БД — не чаще раза в ``_SCRAPE_REFRESH_SECONDS`` (#487).
 
-    `/metrics` анонимен и открыт снаружи, а порция обновления — 6 + 6×N
-    запросов (N — число тенантов): без предела цикл `curl` превращался в
-    нагрузку на БД. Счётчики процесса (RED, LLM) от предела не зависят —
+    `/metrics` был открыт снаружи (с #1447 — только изнутри), а порция
+    обновления — 6 + 6×N запросов (N — число тенантов): без предела цикл `curl`
+    превращался в нагрузку на БД. Счётчики процесса (RED, LLM) от предела не зависят —
     `generate_latest()` отдаёт их живыми на каждый scrape. Отметка ставится
     до запросов: scrape, пришедший во время обновления, его не повторяет.
     """
@@ -1003,7 +1006,15 @@ async def _refresh_from_database() -> None:
 
 
 @router.get("/metrics")
-async def metrics_endpoint() -> Response:
-    """Выдача всех метрик процесса в текстовом формате Prometheus."""
+async def metrics_endpoint(request: Request) -> Response:
+    """Выдача всех метрик процесса в текстовом формате Prometheus.
+
+    Снаружи — 404, как у несуществующего пути (#1447): счётчики — сведения
+    о работе отеля (п. 7.2 договора). Правило пути в туннеле — первая стена,
+    эта — вторая, на случай нового туннеля без правила; алертер ходит
+    по docker-сети без заголовков прокси.
+    """
+    if came_through_proxy(request):
+        raise StarletteHTTPException(status_code=404)
     await _refresh_from_database()
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
