@@ -23,6 +23,7 @@ from hospitality.platform.config import TenantConfig, mutate_tenant_config
 from hospitality.platform.models import StaffRole, UserStatus
 from hospitality.platform.staff_auth import find_hotel
 from hospitality.platform.staff_invites import list_pending_invites
+from hospitality.platform.staff_password_policy import ensure_password_policy
 from hospitality.platform.staff_services import RECEPTION_SERVICE_KEY
 from hospitality.platform.staff_team import list_tenant_members
 from hospitality.shared.config import get_settings
@@ -31,7 +32,7 @@ from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.tests.conftest import _fake_rate_limit  # noqa: F401  (фикстура)
 from hospitality.tools import effects_run
 from hospitality.tools.demo_showcase_staff import ensure_reception_category
-from hospitality.tools.effects_run_paths import TEST_ROOM
+from hospitality.tools.effects_run_paths import TEST_ROOM, new_password
 from hospitality.tools.seed import seed_demo_data
 from tests.test_staff_auth import create_staff_user
 
@@ -135,3 +136,28 @@ def test_refuses_outside_staging(staging_env: None, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("TELEGRAM_TENANT_SLUG", "pilot-hotel")  # копия отеля
     get_settings.cache_clear()
     assert effects_run.main([effects_run.CONFIRM_FLAG]) == 2
+
+
+def test_new_password_always_passes_password_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Случайные знаки иногда складываются в слово политики — такой пароль не выдаётся (#1456)."""
+    personal, hotel = ("EFS12150900", "Проверка запуска 12150900"), ("Алматы Тау", "demo-hotel")
+    drawn = iter(
+        (
+            "Zx-ALMATI-91kQpW_7vRt3mNb",  # город отеля латиницей
+            "k9_0TEL-Qz7WvRt3mNbXc5LpG",  # общее слово «отель» с цифрой вместо буквы
+            "u7Wq_efs12150900-RtmNbXc5",  # логин приглашённого
+            "Vq7-Rz2_Kd9wLm4XpTn6BcJf",
+        )
+    )
+    monkeypatch.setattr(
+        "hospitality.tools.effects_run_paths.secrets.token_urlsafe", lambda _: next(drawn)
+    )
+    assert new_password(personal=personal, hotel=hotel) == "Vq7-Rz2_Kd9wLm4XpTn6BcJf"
+    monkeypatch.undo()
+
+    # Без подмены: трёхбуквенные «имена» отклоняют заметную долю случайных паролей.
+    crowded = (" ".join(a + b + c for a in "aeiost" for b in "nrtlkm" for c in "aeiou"),)
+    for _ in range(300):
+        ensure_password_policy(
+            new_password(personal=crowded, hotel=hotel), personal=crowded, hotel=hotel
+        )

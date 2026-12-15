@@ -34,9 +34,11 @@ from hospitality.channels.web.router import get_web_llm_provider
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import TenantConfig
+from hospitality.platform.staff_password_policy import ensure_password_policy, load_hotel_words
 from hospitality.platform.staff_services import HOUSEKEEPING_SERVICE_KEY
 from hospitality.platform.staff_team import list_tenant_members
 from hospitality.shared.db import utc_now
+from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.mentor_api import get_mentor_providers
 
@@ -168,8 +170,16 @@ class Run:
         return fake
 
 
-def new_password() -> str:
-    return secrets.token_urlsafe(18)
+def new_password(*, personal: tuple[str, ...], hotel: tuple[str, ...]) -> str:
+    """Случайный пароль, который дверь приглашения примет (#1456): в случайных знаках
+    изредка складывается слово отеля или общее слово политики, и принятие отвечало 422."""
+    while True:
+        password = secrets.token_urlsafe(18)
+        try:
+            ensure_password_policy(password, personal=personal, hotel=hotel)
+        except AppError:
+            continue
+        return password
 
 
 def _passed_row(name: str) -> re.Pattern[str]:
@@ -208,7 +218,7 @@ async def accept_invite(run: Run, client: AsyncClient, invite_path: str, passwor
 async def staff_path(run: Run) -> list[StepResult]:
     rec = Recorder("Сотрудник", STAFF_STEPS)
     api, mentor = f"{run.home}/api", f"{run.home}/mentor"
-    login, name, password = f"EFS{run.tag}", f"Проверка запуска {run.tag}", new_password()
+    login, name = f"EFS{run.tag}", f"Проверка запуска {run.tag}"
     try:
         expect(run.config.mentor_enabled, "у отеля выключен mentor_enabled")
         rec.ok()
@@ -227,6 +237,7 @@ async def staff_path(run: Run) -> list[StepResult]:
         run.created.invite_logins.append(login)
         rec.ok(f"логин {login}")
 
+        password = new_password(personal=(login, name), hotel=await load_hotel_words(run.slug))
         await accept_invite(
             run, run.employee, urlsplit(invited.json()["invite_url"]).path, password
         )
