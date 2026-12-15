@@ -200,8 +200,8 @@ scp /tmp/pilot.env <ssh-хост>.necturn.com:/home/deploy/hospitality-pilot/.en
    ([ops/deploy/cloudflared/config.yml](../../ops/deploy/cloudflared/config.yml)), с id временного
    туннеля в `tunnel:` и `<проверочный-хост>.necturn.com` в `hostname:`; первым правилом под
    `ingress:` — правило пути `/metrics` из [pilot-copy.md](pilot-copy.md) («Руки основателя до
-   обновления») с тем же хостом. Путь закрывает и само приложение (#1447): правило — первая стена,
-   приложение — вторая.
+   обновления») с `<проверочный-хост>.necturn.com` в `hostname:`, без перезапуска — стек поднимет
+   шаг 3. Путь закрывает и само приложение (#1447): правило — первая стена, приложение — вторая.
 3. Файлы и образ — того коммита, что стоит у копии (он в строке `APP_IMAGE` её `.env`):
    ```bash
    SHA="$(grep '^APP_IMAGE=' .env | sed 's/.*://')"
