@@ -101,6 +101,7 @@ async def test_unauthenticated_is_static_and_free(
         assert (await requests_api.list_requests(limit=1, offset=0)).total == 0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_bind_chat_and_room_comes_from_binding(
     stand: tuple[AsyncClient, ScriptedLlmProvider, WebHotel, FastAPI],
 ) -> None:
@@ -185,6 +186,7 @@ async def test_duplicate_client_message_id_is_idempotent(
     assert len(provider.calls) == 1
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_send_cursor_prevents_poll_duplicates(
     stand: tuple[AsyncClient, ScriptedLlmProvider, WebHotel, FastAPI],
 ) -> None:

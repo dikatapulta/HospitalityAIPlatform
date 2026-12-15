@@ -235,6 +235,7 @@ async def test_broken_question_write_does_not_cost_the_guest_the_reply(
     assert await _rows(demo_tenant) == []
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_broken_question_write_leaves_no_gate_the_guest_did_not_see(
     demo_tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:

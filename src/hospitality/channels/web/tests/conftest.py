@@ -30,6 +30,7 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     _isolated_event_subscribers,
     canonical_database,
     migrated_database_name,
+    service_requests_enabled,
 )
 
 HOTEL_SLUG = "demo-hotel"

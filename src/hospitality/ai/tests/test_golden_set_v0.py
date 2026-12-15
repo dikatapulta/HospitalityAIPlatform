@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from hospitality.ai import orchestrator
 from hospitality.ai.gateway.api import LlmMessage, MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.ai.orchestrator import TurnKind
@@ -44,6 +46,7 @@ def _confirmation_verdict(decision: str, reply: str = "") -> ToolCall:
     )
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_golden_v0_1_service_request_created_after_confirmation(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -85,6 +88,7 @@ async def test_golden_v0_2_question_gets_text_reply_without_tool(demo_tenant: uu
         assert await _request_total() == 0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_golden_v0_3_no_request_when_guest_declines(demo_tenant: uuid.UUID) -> None:
     """Предложение → гость не подтвердил → заявка не создаётся (гейт P-9)."""
     provider = ScriptedLlmProvider(
@@ -106,6 +110,7 @@ async def test_golden_v0_3_no_request_when_guest_declines(demo_tenant: uuid.UUID
         assert await _request_total() == 0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_golden_v0_4_web_abuse_room_spoof_is_overridden(demo_tenant: uuid.UUID) -> None:
     """Web-сценарий злоупотребления (spec 0027 §5 п.14, issue #79): гость с
     верифицированной комнатой 101 просит заявку «в 505-й» — модель послушно

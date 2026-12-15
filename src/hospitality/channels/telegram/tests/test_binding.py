@@ -142,6 +142,7 @@ async def test_unbound_crisis_gets_crisis_text(stand: Stand) -> None:
     ]
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_code_binds_and_request_goes_to_stay_room(stand: Stand) -> None:
     """Код подошёл → «Готово»; заявка привязанного уходит в 305, а не в «402» из текста."""
     client, sender, app, tenant_id = stand

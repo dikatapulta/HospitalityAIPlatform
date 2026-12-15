@@ -268,6 +268,7 @@ def _towels_call() -> ToolCall:
     )
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_gate_question_is_rewritten_but_the_stored_action_is_not(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -287,6 +288,7 @@ async def test_gate_question_is_rewritten_but_the_stored_action_is_not(
     )
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_executed_action_is_not_repeated_by_the_rewrite(demo_tenant: uuid.UUID) -> None:
     verdict = ToolCall(
         id="toolu_verdict",

@@ -146,6 +146,7 @@ async def test_reminder_never_wins_over_the_action_of_the_turn(
     assert count == 1
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_escalation_of_the_turn_speaks_alone_but_the_reminder_is_recorded(
     demo_tenant: uuid.UUID,
 ) -> None:

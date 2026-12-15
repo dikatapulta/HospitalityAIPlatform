@@ -57,6 +57,7 @@ async def _request_total() -> int:
     return (await requests_api.list_requests(limit=1, offset=0)).total
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_same_question_before_yes_executes_without_asking_again(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -84,6 +85,7 @@ async def test_same_question_before_yes_executes_without_asking_again(
     assert turn.llm_cost_usd == Decimal("0.0070")
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_other_bot_text_before_yes_still_asks(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider([MockTurn(tool_calls=[_request_call()])])
     with tenant_context(demo_tenant):
@@ -98,6 +100,7 @@ async def test_other_bot_text_before_yes_still_asks(demo_tenant: uuid.UUID) -> N
     assert len(provider.calls) == 1  # классификатор не звали
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_same_question_but_no_or_a_question_still_asks(demo_tenant: uuid.UUID) -> None:
     for guest_reply, decision in (("нет", "decline"), ("а сколько стоит?", "other")):
         provider = ScriptedLlmProvider(
@@ -115,6 +118,7 @@ async def test_same_question_but_no_or_a_question_still_asks(demo_tenant: uuid.U
             assert await _request_total() == 0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_first_message_of_dialog_asks(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider([MockTurn(tool_calls=[_request_call()])])
     with tenant_context(demo_tenant):
