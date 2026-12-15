@@ -148,6 +148,7 @@ async def _message_by_key(tenant_id: uuid.UUID, idempotency_key: str) -> Message
     return row
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_tool_failure_escalates_to_staff_chat(
     escalation_stand: tuple[AsyncClient, RecordingSender, FastAPI, uuid.UUID],
 ) -> None:

@@ -61,6 +61,7 @@ from hospitality.ai.reception_fact import hotel_facts_for_turn
 from hospitality.ai.stay_extension import stay_extension_block
 from hospitality.ai.tools import escalate_to_staff, registry, remind_about_request
 from hospitality.ai.tools.base import ActiveRequest, ConfirmationClass, ToolTurnContext
+from hospitality.ai.tools.create_service_request import ERR_AI_INVALID_TOOL_CALL
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import (
     HotelFact,
@@ -427,6 +428,7 @@ async def _handle_new_request(
     turn = await _turn_from_response(
         response,
         context,
+        offered=frozenset(spec.name for spec in request.tools),
         message=message,
         history=history,
         provider=provider,
@@ -440,22 +442,32 @@ async def _turn_from_response(
     response: LlmResponse,
     context: ToolTurnContext,
     *,
+    offered: frozenset[str],
     message: str,
     history: list[LlmMessage] | None,
     provider: LlmProvider | None,
     deadline: Deadline | None,
 ) -> OrchestratorTurn:
-    """Ответ модели на обычный ход → итог: реплика, эскалация, гейт P-9 или исполнение."""
+    """Ответ модели на обычный ход → итог: реплика, эскалация, гейт P-9 или исполнение.
+
+    `offered` — имена инструментов, выданных модели на этом ходу. Исполняется
+    только их вызов (sec#32): провайдер имя по списку `tools` не сверяет, и
+    выключенное флагом создание заявки модель может позвать по памяти промпта.
+    Вызов вне списка — путь `unknown_tool`, как у имени вне реестра.
+    """
+    foreign = [call for call in response.tool_calls if call.name not in offered]
     # Сопутствующие вызовы — напоминание гостя (spec 0070 §4) и сигнал «факта
     # нет» (spec 0036 §6) — вынимаются из списка ДО выбора действия и
     # независимо от позиции: они никогда не выигрывают у действия. Напоминание
     # записывается здесь же — на любом исходе хода, эскалацию включая.
-    reminders, tool_calls = await remind_about_request.take_reminders(response.tool_calls, context)
+    reminders, tool_calls = await remind_about_request.take_reminders(
+        [call for call in response.tool_calls if call.name in offered], context
+    )
     signal, tool_calls = _take_unanswered_signal(tool_calls)
     companions = _Companions(signal=signal, reminders=reminders)
     question = companions.question
 
-    if not tool_calls:
+    if not tool_calls and not foreign:
         if signal is not None or reminders is not None:
             # Ход остаётся REPLY: ничего не исполнено, подтверждать нечего.
             # Реплика — из аргументов сопутствующих вызовов, а не из свободного
@@ -475,7 +487,9 @@ async def _turn_from_response(
     # (человек уже идёт), строка справочника пишется всё равно.
     staff_call = next((call for call in tool_calls if call.name == escalate_to_staff.NAME), None)
     if staff_call is not None:
-        superseded = [call.name for call in tool_calls if call.name != escalate_to_staff.NAME]
+        superseded = [
+            call.name for call in [*tool_calls, *foreign] if call.name != escalate_to_staff.NAME
+        ]
         if superseded:
             # След отброшенных действий (spec 0078 §3): иначе по логам не
             # отличить «модель не предложила» от «оркестратор выбросил».
@@ -490,6 +504,12 @@ async def _turn_from_response(
             unanswered_question=question,
         )
 
+    # Невыданный инструмент — ничего из хода не исполняем, эскалируем (sec#32).
+    # У отеля без службы эскалаций канал заменит обещание на «позвоните на
+    # ресепшен» (spec 0051), и заявки, которую никто не увидит, не будет.
+    if foreign:
+        return _unknown_tool_turn(foreign[0].name, foreign[0].arguments, question=question)
+
     # Каждое действие хода — своё (spec 0078): «убери номер и принеси
     # полотенца» — два вызова, и ни один не отбрасывается молча.
     actions = _distinct_actions(tool_calls)
@@ -498,20 +518,9 @@ async def _turn_from_response(
     for call in actions:
         try:
             registry.confirmation_class(call.name)
-        except AppError as error:
-            # Модель вызвала неизвестный инструмент — не исполняем, эскалируем.
-            logger.warning("unknown_tool_call", tool=call.name, code=error.code)
-            return OrchestratorTurn(
-                kind=TurnKind.NEEDS_HUMAN,
-                # Исключение §6: ход, кончившийся эскалацией, отдаёт гостю только
-                # текст эскалации — человек уже идёт, «этого нет в справке» перед
-                # этим шум. Строка справочника пишется всё равно.
-                reply_text=_ESCALATION_TEXT,
-                escalation=_escalation_context(
-                    EscalationReason.UNKNOWN_TOOL, error.code, call.name, call.arguments
-                ),
-                unanswered_question=question,
-            )
+        except AppError:
+            # Выданное ходу имя без модуля в реестре — та же эскалация.
+            return _unknown_tool_turn(call.name, call.arguments, question=question)
 
     # Инструмент правит вызов до гейта (spec 0056 §4): квота бесплатного
     # меняет службу, штуки и вопрос, а исчерпанная без платного — отказ без
@@ -695,6 +704,13 @@ async def _handle_confirmation_reply(
     if decision is ConfirmationDecision.CONFIRM:
         calls = pending_action.calls()
         logger.info("pending_action_confirmed", tool=pending_action.tool_name, actions=len(calls))
+        # Сохранённое действие — только из инструментов, которые ход выдал бы
+        # сейчас (sec#32): флаг могли выключить между вопросом и «да».
+        offered = registry.offered_tool_names(context)
+        stale = next((call for call in calls if call.tool_name not in offered), None)
+        if stale is not None:
+            turn = _unknown_tool_turn(stale.tool_name, stale.arguments)
+            return replace(turn, llm_cost_usd=cost_usd)
         executed = await _execute_calls(calls, context=context, reply_text=reply)
         return replace(executed, llm_cost_usd=cost_usd)
 
@@ -1419,6 +1435,26 @@ def _confirmation_prompt(arguments: dict[str, Any], model_text: str) -> str:
     """
     question = str(arguments.get("confirmation_question") or "").strip()
     return question or model_text.strip() or _fallback_confirmation(arguments)
+
+
+def _unknown_tool_turn(
+    tool_name: str, arguments: dict[str, Any], *, question: str | None = None
+) -> OrchestratorTurn:
+    """Вызов, который ход не выдавал или которого нет в реестре: не исполняем, эскалируем.
+
+    Исключение spec 0036 §6: ход, кончившийся эскалацией, отдаёт гостю только
+    текст эскалации — человек уже идёт, «этого нет в справке» перед этим шум.
+    Строка справочника (`question`) пишется всё равно.
+    """
+    logger.warning("unknown_tool_call", tool=tool_name, code=ERR_AI_INVALID_TOOL_CALL)
+    return OrchestratorTurn(
+        kind=TurnKind.NEEDS_HUMAN,
+        reply_text=_ESCALATION_TEXT,
+        escalation=_escalation_context(
+            EscalationReason.UNKNOWN_TOOL, ERR_AI_INVALID_TOOL_CALL, tool_name, arguments
+        ),
+        unanswered_question=question,
+    )
 
 
 def _escalation_context(

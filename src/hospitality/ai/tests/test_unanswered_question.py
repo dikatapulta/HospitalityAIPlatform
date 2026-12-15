@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from hospitality.ai import orchestrator
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.gateway.api import MockTurn, ScriptedLlmProvider, ToolCall
@@ -200,6 +202,7 @@ async def test_long_question_is_cut_to_the_schema_limit(demo_tenant: uuid.UUID) 
     assert len(turn.unanswered_question) == orchestrator.UNANSWERED_QUESTION_MAX_CHARS
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_signal_first_in_the_list_does_not_lose_the_request(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -225,6 +228,7 @@ async def test_signal_first_in_the_list_does_not_lose_the_request(
     assert turn.reply_text == f"{SIGNAL_REPLY}\n\n{CONFIRMATION}"
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_signal_second_in_the_list_gives_the_same_turn(demo_tenant: uuid.UUID) -> None:
     """Та же проверка при обратном порядке вызовов: позиция сигнала ничего не
     решает — оркестратор вынимает его из списка независимо от места."""
@@ -275,6 +279,7 @@ async def test_two_signals_of_different_questions_both_reach_guest_and_manager(
     assert turn.unanswered_question == "Есть ли в отеле прачечная? / Где ближайшая аптека?"
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_second_signal_does_not_reach_the_tool_registry(demo_tenant: uuid.UUID) -> None:
     """Вынимаются ВСЕ вызовы сигнала, а не первый: второй, оставшись в списке,
     дошёл бы до реестра и отдал ход в ложную эскалацию `unknown_tool` вместо
@@ -296,6 +301,7 @@ async def test_second_signal_does_not_reach_the_tool_registry(demo_tenant: uuid.
     assert turn.reply_text == f"{SIGNAL_REPLY}\n\n{CONFIRMATION}"
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_same_free_text_on_both_sides_is_shown_once(demo_tenant: uuid.UUID) -> None:
     """Модель не дала аргументов ни сигналу, ни инструменту — оба рубежа берут
     один и тот же свободный текст, и склейка показала бы его дважды."""
@@ -327,6 +333,7 @@ async def test_same_free_text_on_both_sides_is_shown_once(demo_tenant: uuid.UUID
     assert turn.reply_text == model_text
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_waived_gate_creates_the_request_and_keeps_the_glue(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -349,6 +356,7 @@ async def test_waived_gate_creates_the_request_and_keeps_the_glue(
     assert turn.reply_text != f"{SIGNAL_REPLY}\n\n"  # вторая часть непустая
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_waived_gate_never_shows_free_text_even_through_the_signal(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -451,6 +459,7 @@ async def test_staff_call_wins_and_keeps_the_question(
     assert turn.unanswered_question == "есть ли в номере утюг"
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_turn_without_signal_is_byte_for_byte_the_old_one(demo_tenant: uuid.UUID) -> None:
     """Ход без сигнала ведёт себя ровно как до этого PR: поле исхода пустое,
     реплика — прежняя (защита от «сигнал подмешался в обычный ход»)."""

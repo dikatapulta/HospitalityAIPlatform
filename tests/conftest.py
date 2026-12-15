@@ -469,3 +469,22 @@ def fake_accounting() -> Iterator[FakeAccountingAdapter]:
     finally:
         if previous is not None:
             set_accounting(previous)
+
+
+@pytest.fixture
+def service_requests_enabled() -> Iterator[None]:
+    """Включённые заявки гостей (`ENABLE_SERVICE_REQUESTS`) на время одного теста.
+
+    Умолчание инсталляции — «только консультации», и оркестратор исполняет лишь
+    инструменты, выданные модели на ходе (sec#32): тест, где модель создаёт
+    заявку, объявляет режим явно. Окружение — своим `MonkeyPatch.context()`,
+    как у `fake_file_storage`.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("ENABLE_SERVICE_REQUESTS", "true")
+        get_settings.cache_clear()
+        try:
+            yield
+        finally:
+            get_settings.cache_clear()
+    get_settings.cache_clear()

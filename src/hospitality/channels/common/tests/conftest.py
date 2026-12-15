@@ -27,6 +27,7 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     canonical_database,
     fake_file_storage,
     migrated_database_name,
+    service_requests_enabled,
 )
 
 

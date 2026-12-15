@@ -103,6 +103,7 @@ def _confirmation_verdict(decision: str, reply: str = "") -> ToolCall:
     )
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_confirmation_executes_stored_pending_action_without_reemission(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -145,6 +146,7 @@ async def test_confirmation_executes_stored_pending_action_without_reemission(
     assert [tool.name for tool in classification_request.tools] == ["resolve_confirmation"]
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_declined_confirmation_creates_nothing_and_clears_gate(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -169,6 +171,7 @@ async def test_declined_confirmation_creates_nothing_and_clears_gate(
         assert await _request_total() == 0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_changed_mind_is_treated_as_new_request(demo_tenant: uuid.UUID) -> None:
     """Гость передумал (вердикт `other`) → старое предложение снято, сообщение
     обработано как новый запрос: новое предложение с новыми аргументами."""
@@ -232,6 +235,7 @@ async def test_classifier_protocol_violation_falls_back_to_new_request(
         assert await _request_total() == 0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_unknown_classifier_decision_falls_back_to_new_request(
     demo_tenant: uuid.UUID,
 ) -> None:
@@ -256,6 +260,7 @@ async def test_unknown_classifier_decision_falls_back_to_new_request(
         assert await _request_total() == 0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_unknown_category_key_escalates_and_creates_nothing(demo_tenant: uuid.UUID) -> None:
     # Модель выбрала category_key вне enum тенанта — на исполнении это ERR-AI-004,
     # оркестратор эскалирует к человеку, заявка не создаётся.
@@ -453,27 +458,30 @@ async def test_cancel_flow_confirms_then_cancels_stored_request(demo_tenant: uui
         assert cancelled.status is requests_api.RequestStatus.CANCELLED
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_cancel_of_request_outside_snapshot_escalates(demo_tenant: uuid.UUID) -> None:
     """DoD «чужую заявку не отменить»: id вне снапшота ТЕКУЩЕГО хода (чужой
     диалог — или заявку закрыли между ходами) → ERR-AI-004 → NEEDS_HUMAN,
-    заявка не тронута."""
+    заявка не тронута. Пустой снапшот инструмента отмены не выдаёт вовсе —
+    этот случай в `test_offered_tools.py`."""
     with tenant_context(demo_tenant):
         foreign = await _create_request("чужая заявка")
+        own = [_as_active(await _create_request("своя заявка"))]
         provider = ScriptedLlmProvider(
             [
                 MockTurn(tool_calls=[_cancel_call(foreign.id)]),
                 MockTurn(tool_calls=[_confirmation_verdict("confirm")]),
             ]
         )
-        # Снапшот этого диалога пуст: заявка принадлежит другому диалогу.
+        # В снапшоте этого диалога только своя: чужая принадлежит другому диалогу.
         proposal = await orchestrator.handle_message(
-            message="отмените заявку", active_requests=[], provider=provider
+            message="отмените заявку", active_requests=own, provider=provider
         )
         assert proposal.kind is TurnKind.AWAITING_CONFIRMATION  # гейт вооружился
         confirmed = await orchestrator.handle_message(
             message="да",
             pending_action=proposal.pending_action,
-            active_requests=[],
+            active_requests=own,
             provider=provider,
         )
         assert confirmed.kind is TurnKind.NEEDS_HUMAN
@@ -483,6 +491,7 @@ async def test_cancel_of_request_outside_snapshot_escalates(demo_tenant: uuid.UU
         assert untouched.status is requests_api.RequestStatus.NEW
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_confirmation_question_argument_is_shown_to_guest(demo_tenant: uuid.UUID) -> None:
     # Обычное поведение модели (замер: Sonnet и Haiku на 6 языках) — tool_use БЕЗ
     # свободного текста, но с заполненным `confirmation_question` на языке гостя.
@@ -504,6 +513,7 @@ async def test_confirmation_question_argument_is_shown_to_guest(demo_tenant: uui
     assert turn.reply_text == "Оформить заявку на уборку номера 305?"  # из аргумента, не заглушка
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_fallback_confirmation_when_model_has_no_text(demo_tenant: uuid.UUID) -> None:
     # Модель вернула вызов инструмента без текста — оркестратор формулирует
     # подтверждающий вопрос из аргументов (резервный путь). Вопрос строится из
@@ -534,6 +544,7 @@ def _gate_waived(tenant_id: uuid.UUID) -> float | None:
     )
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_urgent_request_is_created_without_confirmation(demo_tenant: uuid.UUID) -> None:
     """Срочная заявка исполняется на первом же ходу (ADR-018, spec 0034 §5).
 
@@ -557,6 +568,7 @@ async def test_urgent_request_is_created_without_confirmation(demo_tenant: uuid.
     assert _gate_waived(demo_tenant) == 1.0
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_urgent_reply_is_static_and_in_guest_language(demo_tenant: uuid.UUID) -> None:
     """На снятом гейте гость слышит утверждённый абзац на своём языке.
 
@@ -574,6 +586,7 @@ async def test_urgent_reply_is_static_and_in_guest_language(demo_tenant: uuid.UU
     assert "Should I submit" not in turn.reply_text
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_non_urgent_request_still_asks_for_confirmation(demo_tenant: uuid.UUID) -> None:
     """Умолчание не меняется: обычная заявка проходит гейт P-9 как прежде."""
     call = _urgent_call()
@@ -586,6 +599,7 @@ async def test_non_urgent_request_still_asks_for_confirmation(demo_tenant: uuid.
     assert _gate_waived(demo_tenant) is None
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_gate_waiver_applies_only_to_the_declared_confirm_guest_class(
     demo_tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -609,6 +623,7 @@ async def test_gate_waiver_applies_only_to_the_declared_confirm_guest_class(
     assert _gate_waived(demo_tenant) is None
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_urgent_flag_from_model_must_be_a_real_true(demo_tenant: uuid.UUID) -> None:
     """Строка «true» — не «да»: безопасная сторона тут гейт (spec 0034 §5).
 

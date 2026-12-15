@@ -3,7 +3,7 @@
 Единственное место, где оркестратор берёт: (1) `ToolSpec`-ы под текущего
 тенанта и текущий ход, (2) класс подтверждения инструмента (P-9), (3) диспетчер
 исполнения. Новый инструмент = модуль-обёртка (канон `create_service_request`)
-+ запись в `_TOOLS` + строка в `build_tool_specs`.
++ запись в `_TOOLS` + условие в `offered_tool_names` и строка в `build_tool_specs`.
 
 Контракт модуля инструмента: `NAME`, `CONFIRMATION_CLASS`, `CREATES_REQUEST`
 (создаёт ли заявку — по нему оркестратор заполняет `created_request_id` хода),
@@ -80,18 +80,35 @@ async def build_tool_specs(context: ToolTurnContext, config: TenantConfig | None
     `None` — конфиг недоступен (онбординг не завершён или дрейф схемы):
     инструмент собирается без подсказок, как до issue #123.
     """
+    offered = offered_tool_names(context)
     specs: list[ToolSpec] = []
-    if get_settings().enable_service_requests:
+    if _create_service_request.NAME in offered:
         categories = await requests_api.list_categories()
         category_keys = [category.key for category in categories]
         hints = {} if config is None else config.category_hints
         quotas = () if config is None else config.service_quotas
         specs.append(_create_service_request.build_spec(category_keys, hints, quotas))
         specs.append(_escalate_to_staff.build_spec())
-    if context.active_requests:
+    if _cancel_service_request.NAME in offered:
         specs.append(_cancel_service_request.build_spec(context.active_requests))
         specs.append(_remind_about_request.build_spec(context.active_requests))
     return specs
+
+
+def offered_tool_names(context: ToolTurnContext) -> frozenset[str]:
+    """Имена инструментов реестра, которые ход выдаёт модели (правило `build_tool_specs`).
+
+    Одно правило на два места: состав запроса к провайдеру и проверка оркестратора,
+    что исполняется только выданное ходу (sec#32). Провайдер имя вызова по списку
+    `tools` не сверяет, поэтому выключенный флагом инструмент модель может позвать
+    и сама; на ходе подтверждения сохранённое действие сверяется с этим же составом.
+    """
+    names: set[str] = set()
+    if get_settings().enable_service_requests:
+        names |= {_create_service_request.NAME, _escalate_to_staff.NAME}
+    if context.active_requests:
+        names |= {_cancel_service_request.NAME, _remind_about_request.NAME}
+    return frozenset(names)
 
 
 def confirmation_class(tool_name: str) -> ConfirmationClass:

@@ -108,6 +108,7 @@ async def test_rescan_of_the_leaflet_returns_to_the_same_dialog(web_hotel: WebHo
         assert await _history(other_phone) == []
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_first_request_tells_the_guest_where_the_outcome_comes(
     web_hotel: WebHotel,
 ) -> None:
@@ -130,6 +131,7 @@ async def test_first_request_tells_the_guest_where_the_outcome_comes(
     assert first.json()["last_message_id"] == hint["id"]
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_hint_failure_does_not_break_the_turn(
     web_hotel: WebHotel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -163,6 +165,7 @@ def test_hint_is_not_given_in_a_language_the_guest_did_not_write_in() -> None:
     assert hint_text("de") is None
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_guest_in_another_language_gets_no_hint(web_hotel: WebHotel) -> None:
     """Заявка на немецком — ответ хода есть, подсказки нет; ключ не занят (#1285)."""
     provider = ScriptedLlmProvider(
