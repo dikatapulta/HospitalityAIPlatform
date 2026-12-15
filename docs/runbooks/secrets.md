@@ -75,6 +75,7 @@
 | Service token `backup-fetch` (Cloudflare Access) — вход агента забора копий без браузера | `~/.ssh/config` на Mac основателя (права 600), строка `ProxyCommand` | срок — год, дата — в `hotel-server.md.local`: истёк — агент не забирает копии, через 48 ч алерт ERR-OPS-023; новый токен в Access → Service Tokens, в `~/.ssh/config`, старый удалить |
 | SSH-ключи `~/.ssh/hotel-server` (администратор, с паролем) и `~/.ssh/hotel-backup` (агент забора, без пароля) | Mac основателя; публичные — в `/home/deploy/.ssh/authorized_keys` сервера | новая пара — строка в `authorized_keys`, старая удаляется |
 | Пароль `sudo` учётной записи `deploy` | менеджер паролей основателя; вход по нему закрыт (И-7) — только `sudo` | `sudo passwd deploy` |
+| Пароль диска (LUKS) сервера отеля | менеджер паролей основателя и конверт у отеля (договор, п. 4.3.5); на сервере его нет — диск при загрузке открывает отдельный ключ в TPM ([hotel-server.md](hotel-server.md), 2.0.5) | `sudo cryptsetup luksChangeKey "$(sudo blkid -t TYPE=crypto_LUKS -o device)"` — ключ в TPM не меняется; новый конверт ([hotel-server.md](hotel-server.md), 4.4) |
 
 ## 3. Локальные токены (машина основателя, вне репозитория)
 
