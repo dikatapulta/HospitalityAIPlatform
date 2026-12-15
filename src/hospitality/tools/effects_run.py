@@ -52,6 +52,7 @@ from hospitality.platform.models import (
 )
 from hospitality.platform.seed import DEMO_TENANT_SLUG
 from hospitality.platform.staff_invites import create_invite, list_pending_invites, revoke_invite
+from hospitality.platform.staff_password_policy import load_hotel_words
 from hospitality.platform.staff_team import (
     deactivate_member,
     list_tenant_members,
@@ -195,17 +196,20 @@ async def run_effects() -> Report:
 async def _manager_setup(run: Run, inviter_id: uuid.UUID) -> list[StepResult]:
     """Менеджер прогона — по приглашению, как любой новый менеджер (пароль знает только он)."""
     rec = Recorder("Подготовка", SETUP_STEPS)
-    login = f"EFM{run.tag}"
+    login, name = f"EFM{run.tag}", f"Проверка запуска · менеджер {run.tag}"
     try:
         grant = await create_invite(
             run.tenant_id,
             StaffRole.MANAGER,
-            f"Проверка запуска · менеджер {run.tag}",
+            name,
             login,
             invited_by=inviter_id,
         )
         run.created.invite_logins.append(grant.login)
-        await accept_invite(run, run.manager, f"/staff/invite/{grant.invite_token}", new_password())
+        password = new_password(
+            personal=(grant.login, name), hotel=await load_hotel_words(run.slug)
+        )
+        await accept_invite(run, run.manager, f"/staff/invite/{grant.invite_token}", password)
         manager_id = await member_id(run, grant.login)
         run.created.manager_id = manager_id
         # «Итоги экзаменов» — ИИ-раздел: без отметки менеджеру они закрыты (spec 0082).
