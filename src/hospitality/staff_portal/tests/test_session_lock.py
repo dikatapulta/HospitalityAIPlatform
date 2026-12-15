@@ -41,16 +41,20 @@ def _lock_seconds() -> int:
     return get_settings().staff_session_short_idle_minutes * 60
 
 
-async def test_login_form_offers_remember_checkbox_unchecked(
+async def test_login_form_offers_remember_checkbox_checked(
     client: AsyncClient, canonical_database: None
 ) -> None:
+    """Галочка стоит по умолчанию (#1443): кабинет не запирается, пока её не сняли."""
     async with platform_session_scope() as session:
         session.add(Tenant(slug="form-hotel", name="Form Hotel"))
     html = (await client.get("/staff/form-hotel/login")).text
     assert 'name="remember" value="1"' in html
     assert "Запомнить меня на этом устройстве" in html
-    assert "без галочки кабинет запирается после 15 минут без действий." in html
-    assert 'value="1" aria-describedby="remember-hint" checked' not in html
+    assert (
+        "На общем компьютере снимите: без галочки кабинет запирается"
+        " после 15 минут без действий." in html
+    )
+    assert 'value="1" aria-describedby="remember-hint" checked' in html
 
 
 async def test_checkbox_decides_remembered_session(
@@ -87,6 +91,14 @@ async def test_failed_login_keeps_checkbox(client: AsyncClient, portal_hotel: Po
     )
     assert response.status_code == 401
     assert 'aria-describedby="remember-hint" checked' in response.text
+
+    # Снятая на стойке галочка после опечатки в пароле не встаёт обратно (#1443).
+    response = await client.post(
+        f"/staff/{HOTEL_SLUG}/login",
+        data={"login": portal_hotel.login, "password": "wrong-password"},
+    )
+    assert response.status_code == 401
+    assert 'aria-describedby="remember-hint" checked' not in response.text
 
 
 async def test_remembered_session_has_no_lock(

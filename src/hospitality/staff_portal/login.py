@@ -1,8 +1,8 @@
 """Вход и выход кабинета: общий вход по коду отеля, вход отеля, выбор, выход (spec 0037 §3).
 
-Галочка «Запомнить меня» и продление короткой сессии кнопкой «Продолжить
-работу» (`…/api/session/keepalive`) — spec 0073: без галочки кабинет после
-простоя запирается, сигнал при этом звенит дальше.
+Галочка «Запомнить меня» (стоит по умолчанию, #1443) и продление короткой
+сессии кнопкой «Продолжить работу» (`…/api/session/keepalive`) — spec 0073:
+без галочки кабинет после простоя запирается, сигнал при этом звенит дальше.
 
 Вход — со страницы своего отеля `/staff/{tenant_slug}/login`: логин уникален
 только внутри отеля (spec 0037 §2), поэтому отель выбирается до логина, а не
@@ -72,8 +72,8 @@ def _login_form(
     hotel: StaffHotel,
     *,
     other_session: bool,
+    remember: bool,
     staff_login: str = "",
-    remember: bool = False,
     error: str | None = None,
     status_code: int = 200,
 ) -> Response:
@@ -154,7 +154,8 @@ async def hotel_login_page(request: Request, tenant_slug: str) -> Response:
         and await staff_auth.load_staff_context(active, hotel.slug) is not None
     ):
         return _redirect(f"/staff/{hotel.slug}")
-    return _login_form(hotel, other_session=active is not None)
+    # Галочка стоит по умолчанию (spec 0073 §2, #1443); на стойке её снимают.
+    return _login_form(hotel, other_session=active is not None, remember=True)
 
 
 @router.post(
