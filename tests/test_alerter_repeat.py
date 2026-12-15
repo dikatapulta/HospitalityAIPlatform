@@ -33,6 +33,7 @@ from hospitality.tools.alerter_mentor import (
     MentorOutcomes,
 )
 from hospitality.tools.alerter_offsite import ERR_OFFSITE_STALE, OffsiteProbe
+from hospitality.tools.alerter_raid import ERR_RAID_DEGRADED, MdArray, RaidProbe
 from hospitality.tools.alerter_repeat import (
     ActiveStateAlert,
     StateAlertRepeater,
@@ -149,6 +150,13 @@ _BROKEN: dict[str, tuple[ProbeResult, str]] = {
     ERR_OFFSITE_STALE: (ready_probe(ok=True, offsite=OffsiteProbe(age_seconds=None)), "platform"),
     ERR_DISK_LOW: (
         ready_probe(ok=True, disk=DiskProbe(path="/backups", free_bytes=1, total_bytes=100)),
+        "platform",
+    ),
+    ERR_RAID_DEGRADED: (
+        ready_probe(
+            ok=True,
+            raid=RaidProbe(arrays=(MdArray(name="md1", expected=2, working=1, status="U_"),)),
+        ),
         "platform",
     ),
     ERR_LLM_PROVIDER_FAILING: (call_outcomes(errors=3), TENANT_A),

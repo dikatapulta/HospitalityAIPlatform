@@ -238,7 +238,9 @@ def test_alerter_probe_still_reads_metrics(monkeypatch: pytest.MonkeyPatch) -> N
         return httpx.Response(answer.status_code, content=answer.content)
 
     with httpx.Client(transport=httpx.MockTransport(forward)) as client:
-        probe = probe_application(client, "http://app:8000", backup=None, disk=None, offsite=None)
+        probe = probe_application(
+            client, "http://app:8000", backup=None, disk=None, offsite=None, raid=None
+        )
 
     assert probe.metrics_ok, probe.metrics_detail
 
