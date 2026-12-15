@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
@@ -28,6 +29,7 @@ from hospitality.shared.events import OutboxEvent, publish
 from hospitality.shared.heartbeat import WorkerHeartbeat
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.unclaimed_watch import refresh_forgotten_request_metrics
+from hospitality.tools.alerter import probe_application
 
 REQUESTS_TOTAL = "http_requests_total"
 DURATION_COUNT = "http_request_duration_seconds_count"
@@ -195,6 +197,52 @@ def test_metrics_endpoint_survives_database_outage(
     assert REQUESTS_TOTAL in response.text
 
 
+def _without_correlation_id(body: dict[str, dict[str, str]]) -> dict[str, str]:
+    return {key: value for key, value in body["error"].items() if key != "correlation_id"}
+
+
+@pytest.mark.parametrize(
+    ("header", "value"),
+    [
+        ("CF-Connecting-IP", "203.0.113.9"),
+        ("X-Forwarded-For", "203.0.113.9"),
+        ("Forwarded", "for=203.0.113.9"),
+    ],
+)
+def test_metrics_through_proxy_is_not_found(client: TestClient, header: str, value: str) -> None:
+    """#1447: запрос через туннель получает 404 — тот же, что у несуществующего пути."""
+    response = client.get("/metrics", headers={header: value})
+    unknown = client.get(f"/no/such/route-{uuid.uuid4().hex}")
+
+    assert response.status_code == 404
+    assert REQUESTS_TOTAL not in response.text
+    assert _without_correlation_id(response.json()) == _without_correlation_id(unknown.json())
+
+
+def test_alerter_probe_still_reads_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#1447: алертер ходит по docker-сети без заголовков прокси — /metrics ему отвечает.
+
+    Тот же `probe_application` и тот же `httpx.Client`, что в контейнере алертера:
+    запрос несёт ровно его заголовки, приложение отвечает через TestClient. Метрики
+    из БД выключены, ошибка `/health/ready` — статусом, а не исключением: опрос
+    проверяет только путь `/metrics`, не данные."""
+
+    def broken_session_scope() -> None:
+        raise RuntimeError("database is down")
+
+    monkeypatch.setattr(metrics, "platform_session_scope", broken_session_scope)
+    app_client = TestClient(create_app(), raise_server_exceptions=False)
+
+    def forward(request: httpx.Request) -> httpx.Response:
+        answer = app_client.request(request.method, str(request.url), headers=request.headers)
+        return httpx.Response(answer.status_code, content=answer.content)
+
+    with httpx.Client(transport=httpx.MockTransport(forward)) as client:
+        probe = probe_application(client, "http://app:8000", backup=None, disk=None, offsite=None)
+
+    assert probe.metrics_ok, probe.metrics_detail
+
+
 async def test_worker_heartbeat_age_gauge_reflects_stored_beat(
     canonical_database: None,
 ) -> None:
@@ -280,7 +328,7 @@ async def test_worker_heartbeat_age_is_nan_when_database_is_unavailable(
 async def test_repeated_scrapes_query_database_once_per_window(
     canonical_database: None,
 ) -> None:
-    """#487: `/metrics` открыт снаружи, а порция обновления — по нескольку
+    """#487: `/metrics` был открыт снаружи, а порция обновления — по нескольку
     запросов к БД на тенанта (число — докстринг `_refresh_from_database`).
     В окне 15 с повторный scrape её не повторяет, сколько бы их ни пришло;
     после окна — повторяет."""
@@ -292,15 +340,15 @@ async def test_repeated_scrapes_query_database_once_per_window(
     engine = get_engine().sync_engine
     event.listen(engine, "before_cursor_execute", record_statement)
     try:
-        await metrics.metrics_endpoint()
+        await metrics._refresh_from_database()
         first_scrape = len(statements)
         for _ in range(5):
-            await metrics.metrics_endpoint()
+            await metrics._refresh_from_database()
         repeated_scrapes = len(statements) - first_scrape
         last_refresh = metrics._last_database_refresh
         assert last_refresh is not None
         metrics._last_database_refresh = last_refresh - metrics._SCRAPE_REFRESH_SECONDS
-        await metrics.metrics_endpoint()
+        await metrics._refresh_from_database()
         after_window = len(statements) - first_scrape - repeated_scrapes
     finally:
         event.remove(engine, "before_cursor_execute", record_statement)
