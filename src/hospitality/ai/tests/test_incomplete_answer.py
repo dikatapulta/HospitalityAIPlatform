@@ -34,6 +34,7 @@ def _request_call(summary: str) -> ToolCall:
     )
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_truncated_tool_call_is_replaced_by_the_whole_one(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider(
         [

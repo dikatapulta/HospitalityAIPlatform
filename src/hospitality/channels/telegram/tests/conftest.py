@@ -35,6 +35,7 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     _isolated_event_subscribers,
     canonical_database,
     migrated_database_name,
+    service_requests_enabled,
 )
 
 # Совпадает с дефолтом Settings.telegram_tenant_slug — маппинг чата Phase 0.

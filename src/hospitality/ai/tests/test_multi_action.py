@@ -84,6 +84,7 @@ async def _answer(
     )
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_two_requests_wait_as_one_batch(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider([MockTurn(tool_calls=[_cleaning(), _towels()])])
     with tenant_context(demo_tenant), capture_logs() as logs:
@@ -101,6 +102,7 @@ async def test_two_requests_wait_as_one_batch(demo_tenant: uuid.UUID) -> None:
     assert proposed["count"] == 2
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_yes_creates_every_request_of_the_batch(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider(
         [
@@ -123,6 +125,7 @@ async def test_yes_creates_every_request_of_the_batch(demo_tenant: uuid.UUID) ->
     assert "убрать номер" in system and "полотенца" in system
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_empty_classifier_reply_falls_back_to_one_done_text(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider(
         [MockTurn(tool_calls=[_cleaning(), _towels()]), MockTurn(tool_calls=[_verdict("confirm")])]
@@ -133,6 +136,7 @@ async def test_empty_classifier_reply_falls_back_to_one_done_text(demo_tenant: u
     assert done.reply_text == registry.done_text("create_service_request", {})
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_no_creates_nothing(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider(
         [MockTurn(tool_calls=[_cleaning(), _towels()]), MockTurn(tool_calls=[_verdict("decline")])]
@@ -144,6 +148,7 @@ async def test_no_creates_nothing(demo_tenant: uuid.UUID) -> None:
     assert declined.pending_action is None
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_agreeing_to_some_is_a_new_request(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider(
         [
@@ -161,6 +166,7 @@ async def test_agreeing_to_some_is_a_new_request(demo_tenant: uuid.UUID) -> None
     assert again.pending_action.more == ()
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_repeated_call_is_one_action(demo_tenant: uuid.UUID) -> None:
     provider = ScriptedLlmProvider([MockTurn(tool_calls=[_towels(), _towels()])])
     with tenant_context(demo_tenant):
@@ -170,6 +176,7 @@ async def test_repeated_call_is_one_action(demo_tenant: uuid.UUID) -> None:
     assert turn.pending_action.more == ()
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_urgent_is_created_now_and_the_rest_waits(demo_tenant: uuid.UUID) -> None:
     leak = _call("течёт вода с потолка", "Оформить инженерам?", category_key="engineering")
     leak.arguments["is_urgent"] = True
@@ -202,6 +209,7 @@ async def test_failed_urgent_escalates_and_asks_nothing(demo_tenant: uuid.UUID) 
     assert TOWELS_QUESTION not in turn.reply_text
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_refusal_of_one_keeps_the_others(
     demo_tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -226,6 +234,7 @@ async def test_refusal_of_one_keeps_the_others(
     assert len(turn.pending_action.calls()) == 1
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_failure_of_second_escalates_and_keeps_the_first(demo_tenant: uuid.UUID) -> None:
     broken = _call("массаж", "Записать на массаж?", category_key="spa")  # вне enum тенанта
     pending = PendingAction(
@@ -246,6 +255,7 @@ async def test_failure_of_second_escalates_and_keeps_the_first(demo_tenant: uuid
     assert turn.escalation.action_summary == "массаж"
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_staff_call_wins_and_leaves_a_trace(demo_tenant: uuid.UUID) -> None:
     staff = ToolCall(
         id="toolu_staff",

@@ -171,6 +171,7 @@ async def _message_by_key(tenant_id: uuid.UUID, idempotency_key: str) -> Message
     return row
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
 async def test_end_to_end_guest_to_done(
     skeleton: tuple[AsyncClient, RecordingSender, FastAPI, uuid.UUID],
 ) -> None:
