@@ -198,7 +198,10 @@ scp /tmp/pilot.env <ssh-хост>.necturn.com:/home/deploy/hospitality-pilot/.en
    644 ([deploy.md](deploy.md), A4b).
 2. `cloudflared/config.yml` — как у staging
    ([ops/deploy/cloudflared/config.yml](../../ops/deploy/cloudflared/config.yml)), с id временного
-   туннеля в `tunnel:` и `<проверочный-хост>.necturn.com` в `hostname:`.
+   туннеля в `tunnel:` и `<проверочный-хост>.necturn.com` в `hostname:`; первым правилом под
+   `ingress:` — правило пути `/metrics` из [pilot-copy.md](pilot-copy.md) («Руки основателя до
+   обновления») с `<проверочный-хост>.necturn.com` в `hostname:`, без перезапуска — стек поднимет
+   шаг 3. Путь закрывает и само приложение (#1447): правило — первая стена, приложение — вторая.
 3. Файлы и образ — того коммита, что стоит у копии (он в строке `APP_IMAGE` её `.env`):
    ```bash
    SHA="$(grep '^APP_IMAGE=' .env | sed 's/.*://')"
@@ -207,7 +210,8 @@ scp /tmp/pilot.env <ssh-хост>.necturn.com:/home/deploy/hospitality-pilot/.en
      curl -fsS "$src/ops/deploy/docker-compose.staging.yml" -o docker-compose.staging.yml &&
      chmod +x deploy.sh backup.sh && ./deploy.sh "ghcr.io/dikatapulta/hospitality-app:$SHA"
    ```
-   Снаружи: `curl -s -o /dev/null -w '%{http_code}\n' https://<проверочный-хост>.necturn.com/health/ready` → `200`.
+   Снаружи: `curl -s -o /dev/null -w '%{http_code}\n' https://<проверочный-хост>.necturn.com/health/ready` → `200`,
+   тем же заходом `…/metrics` → `404`.
 4. Бэкап (И-5) — строка cron копии ([pilot-copy.md](pilot-copy.md), «Ночной бэкап») со сроком 12:
    `find -mtime +14` округляет вниз, и при умолчании дамп живёт 15 суток при обещанных 14 (#394).
    ```bash
@@ -293,7 +297,7 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    `./deploy.sh "$(grep '^APP_IMAGE=' .env | cut -d= -f2-)"`: снимок новым ключом, миграции —
    пустой проход, подъём, проверка туннеля.
 6. **Проверка.** `curl -s -o /dev/null -w '%{http_code}\n' https://app.necturn.com/health/ready`
-   → `200`; вход в `app.necturn.com/staff` и последнее заселение, сделанное до п. 2;
+   → `200`, тем же заходом `…/metrics` → `404`; вход в `app.necturn.com/staff` и последнее заселение, сделанное до п. 2;
    `dc exec alerter env | grep SENTRY_ENVIRONMENT` → `pilot`.
 7. **Копии вне сервера** (п. 4.3.4) — агент на Mac смотрит на сервер отеля. Сначала на сервере
    отеля — бэкап руками строкой его cron (шаг 2.5, п. 4): иначе свежайший ночной дамп там — ещё
