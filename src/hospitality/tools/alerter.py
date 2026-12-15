@@ -72,6 +72,10 @@
    (issue #414): заполненный диск роняет Postgres обоих стеков, и до этой
    линии первым о нём говорил ERR-OPS-001 — уже после отказа. Устройство —
    ``tools/alerter_disk.py``.
+7а. И зеркало дисков сервера отеля: ``/proc/mdstat`` по пути ``ALERT_RAID_MDSTAT_PATH``
+   (docker его не маскирует — алертер видит массивы хоста). У массива работает меньше
+   дисков, чем положено → алерт **ERR-OPS-026** (issue #1473): сервер держится на одном
+   диске. Нет файла или массивов — линия молчит. Устройство — ``tools/alerter_raid.py``.
 8. Снова из ``/metrics``: прирост ``guest_rate_limited_total`` по scope входа
    в чат (ссылка с листка, ввод кода) за интервал ≥
    ``ALERT_GUEST_DOOR_THRESHOLD`` → алерт **ERR-OPS-014** (issue #415), не
@@ -94,7 +98,7 @@
     нуля → алерт **ERR-OPS-025** (issue #1050): заявку в кабинете не взяли дольше
     срока команды (срок — spec 0018 §3, п. 8а). Устройство — ``tools/alerter_unclaimed.py``.
 
-Алерты состояния (1, 3, 4, 5, 5а, 5в, 6, 6а, 7, 10, 10а и ERR-OPS-007 из шага 2) устроены
+Алерты состояния (1, 3, 4, 5, 5а, 5в, 6, 6а, 7, 7а, 10, 10а и ERR-OPS-007 из шага 2) устроены
 одинаково: одно сообщение на вход в проблему и ✅ на выход, а не лента каждую
 минуту. На контуре ``pilot``, пока ✅ нет, — напоминание раз в
 ``ALERT_STATE_REPEAT_SECONDS`` (issue #1050, ``tools/alerter_repeat.py``); новая линия
@@ -188,6 +192,7 @@ from hospitality.tools.alerter_offsite import (
     OffsiteProbe,
     probe_offsite_copy,
 )
+from hospitality.tools.alerter_raid import ERR_RAID_DEGRADED, RaidLine, RaidProbe, probe_raid
 from hospitality.tools.alerter_repeat import (
     ActiveStateAlert,
     StateAlertRepeater,
@@ -340,6 +345,9 @@ class ProbeResult:
     # Метка копии вне сервера (issue #1061); None — каталог не задан или не
     # открывается: линия молчит (tools/alerter_offsite.py).
     offsite: OffsiteProbe | None
+    # Зеркало дисков сервера (issue #1473); None — линия выключена или «не знаю»
+    # (нет /proc/mdstat или массивов в нём): линия молчит (tools/alerter_raid.py).
+    raid: RaidProbe | None
     # Отказы rate-limit у входа в чат по scope (issue #415); None — /metrics
     # недоступен. Дверь без отказов присутствует нулём.
     guest_door_rejections: dict[str, float] | None
@@ -523,6 +531,8 @@ class AlertMonitor:
     metrics_scrape: MetricsScrapeLine = field(init=False)
     # Линии ERR-OPS-018/019 (issue #911); порог серии — общий с ERR-OPS-009.
     mentor: MentorLine = field(init=False)
+    # Линия ERR-OPS-026 (issue #1473); порогов нет — настраивать нечего.
+    raid_line: RaidLine = field(default_factory=RaidLine)
     # Напоминания об открытых алертах состояния (issue #1050) — последняя линия опроса.
     state_repeat: StateAlertRepeater = field(init=False)
 
@@ -610,6 +620,11 @@ class AlertMonitor:
                 runbook_url=self.runbook_url,
             ),
             lambda: self._evaluate_disk_space(probe),
+            lambda: self.raid_line.evaluate(
+                probe.raid,
+                environment=self.environment,
+                runbook_url=self.runbook_url,
+            ),
             lambda: self._evaluate_guest_door(probe, now=now),
             lambda: self.login_lockout.evaluate(
                 probe.staff_login_rate_limited_total,
@@ -662,6 +677,7 @@ class AlertMonitor:
             (self.backup_alert_active, ERR_BACKUP_STALE, "свежего бэкапа БД нет"),
             (self.offsite_copy.alert_active, ERR_OFFSITE_STALE, "свежей копии вне сервера нет"),
             (self.disk_alert_active, ERR_DISK_LOW, "на диске сервера кончается место"),
+            (self.raid_line.alert_active, ERR_RAID_DEGRADED, "зеркало дисков сервера неполное"),
         )
         guest_llm, guest_budget = (
             self.llm_provider_alerted_tenants,
@@ -1207,12 +1223,13 @@ def probe_application(
     backup: BackupProbe | None,
     disk: DiskProbe | None,
     offsite: OffsiteProbe | None,
+    raid: RaidProbe | None,
 ) -> ProbeResult:
     """Один опрос приложения: /health/ready и /metrics.
 
-    ``backup``, ``disk`` и ``offsite`` — уже снятые снимки каталога бэкапов
-    (``probe_backups``), места на диске (``probe_disk``) и метки копии вне сервера
-    (``probe_offsite_copy``): они приходят извне,
+    ``backup``, ``disk``, ``offsite`` и ``raid`` — уже снятые снимки каталога бэкапов
+    (``probe_backups``), места на диске (``probe_disk``), метки копии вне сервера
+    (``probe_offsite_copy``) и зеркала дисков (``probe_raid``): они приходят извне,
     потому что читаются не по HTTP, а с диска. Аргументы обязательны намеренно,
     по правилу полей ``ProbeResult``: забытый параметр выключил бы линию молча,
     а так это ошибка mypy.
@@ -1258,6 +1275,7 @@ def probe_application(
             backup=backup,
             disk=disk,
             offsite=offsite,
+            raid=raid,
             guest_door_rejections=None,
         )
     return probe_from_metrics(
@@ -1267,6 +1285,7 @@ def probe_application(
         backup=backup,
         disk=disk,
         offsite=offsite,
+        raid=raid,
     )
 
 
@@ -1278,6 +1297,7 @@ def probe_from_metrics(
     backup: BackupProbe | None,
     disk: DiskProbe | None,
     offsite: OffsiteProbe | None,
+    raid: RaidProbe | None,
 ) -> ProbeResult:
     """Снимок опроса по ответу /metrics (200): его же разбирает учебная тревога сыгранного
     гостя (spec 0090 §6), чтобы проверять теми же правилами, что живой алертер."""
@@ -1302,6 +1322,7 @@ def probe_from_metrics(
         backup=backup,
         disk=disk,
         offsite=offsite,
+        raid=raid,
         guest_door_rejections=read_guest_door_rejections(metrics_text),
     )
 
@@ -1364,6 +1385,7 @@ def run_alerter(
         backup_dir=settings.alert_backup_dir or "выключено",
         disk_path=settings.alert_disk_path or "выключено",
         offsite_max_age_hours=settings.alert_offsite_backup_max_age_hours or "выключено",
+        raid_mdstat_path=settings.alert_raid_mdstat_path or "выключено",
         # Сам адрес — секрет, в лог только «есть ли пульс».
         heartbeat="включён" if settings.alert_heartbeat_url else "выключен",
     )
@@ -1379,6 +1401,7 @@ def run_alerter(
                 backup=probe_backups(settings.alert_backup_dir, now=time.time()),
                 disk=probe_disk(settings.alert_disk_path),
                 offsite=probe_offsite_copy(settings.alert_backup_dir, now=time.time()),
+                raid=probe_raid(settings.alert_raid_mdstat_path),
             )
             monitor.deliver(probe, now=time.monotonic(), send=channel.send)
             heartbeat.maybe_ping(client, now=time.monotonic())

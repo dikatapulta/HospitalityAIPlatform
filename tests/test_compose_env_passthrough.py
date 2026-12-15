@@ -173,6 +173,7 @@ _READERS: dict[str, frozenset[str]] = {
             "ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS",
             "ALERT_DISK_PATH",
             "ALERT_DISK_MIN_FREE_RATIO",
+            "ALERT_RAID_MDSTAT_PATH",
             "ALERT_GUEST_TEXT_RETENTION_GRACE_HOURS",
             "ALERT_HEARTBEAT_URL",
         ),
@@ -224,6 +225,7 @@ _FIXED_BY_COMPOSE: dict[str, str] = {
     "STAFF_PUSH_BACKEND": "staging — настоящие службы пуша (vapid)",
     "ALERT_BACKUP_DIR": "каталог бэкапов хоста, смонтированный в алертер; пусто выключило бы линию",
     "ALERT_DISK_PATH": "тот же смонтированный каталог; пусто выключило бы линию",
+    "ALERT_RAID_MDSTAT_PATH": "/proc/mdstat хоста виден в контейнере; пусто выключило бы линию",
 }
 
 # Сервис, который в этом compose сознательно не получает имя, — и почему.

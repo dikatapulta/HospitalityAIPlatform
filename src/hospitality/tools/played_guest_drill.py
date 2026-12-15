@@ -130,6 +130,7 @@ async def _alerts_for(hotel: TestHotel) -> list[str]:
         backup=None,
         disk=None,
         offsite=None,
+        raid=None,
     )
     messages = build_monitor(get_settings()).evaluate(probe, now=time.monotonic())
     return [text for text in messages if str(hotel.tenant_id) in text]

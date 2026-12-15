@@ -51,6 +51,7 @@ from hospitality.tools.alerter_login import (
 from hospitality.tools.alerter_mentor import MentorOutcomes
 from hospitality.tools.alerter_mentor_turns import FailureCount, Key, MentorTurnFailureLine
 from hospitality.tools.alerter_offsite import OffsiteCopyLine, OffsiteProbe
+from hospitality.tools.alerter_raid import RaidProbe
 from hospitality.tools.alerter_retention import GuestTextRetentionLine
 from hospitality.tools.alerter_unaddressed import SeriesKey
 from hospitality.tools.alerter_unclaimed import (
@@ -212,6 +213,7 @@ def ready_probe(
     backup: BackupProbe | None = None,
     disk: DiskProbe | None = None,
     offsite: OffsiteProbe | None = None,
+    raid: RaidProbe | None = None,
     guest_door_rejections: dict[str, float] | None = None,
 ) -> ProbeResult:
     return ProbeResult(
@@ -235,6 +237,7 @@ def ready_probe(
         backup=backup,
         disk=disk,
         offsite=offsite,
+        raid=raid,
         guest_door_rejections=guest_door_rejections,
     )
 

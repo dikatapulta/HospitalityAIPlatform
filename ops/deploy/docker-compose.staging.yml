@@ -582,6 +582,10 @@ services:
       # явно по той же причине, что ALERT_BACKUP_DIR: пустой выключил бы линию.
       ALERT_DISK_PATH: /backups
       ALERT_DISK_MIN_FREE_RATIO: ${ALERT_DISK_MIN_FREE_RATIO:-0.15}
+      # Зеркало дисков сервера отеля (issue #1473, ERR-OPS-026): /proc/mdstat хоста
+      # виден в контейнере без монтирования. На сервере без зеркала (staging) массивов
+      # в нём нет — линия молчит. Путь задан явно: пустой выключил бы линию.
+      ALERT_RAID_MDSTAT_PATH: /proc/mdstat
       # Тексты гостей старше срока (issue #410, ERR-OPS-017): запас сверх
       # MESSAGES_RETENTION_DAYS (90 — дефолт config.py у всех процессов).
       ALERT_GUEST_TEXT_RETENTION_GRACE_HOURS: ${ALERT_GUEST_TEXT_RETENTION_GRACE_HOURS:-48.0}
