@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
@@ -221,17 +222,23 @@ def test_metrics_through_proxy_is_not_found(client: TestClient, header: str, val
 def test_alerter_probe_still_reads_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
     """#1447: алертер ходит по docker-сети без заголовков прокси — /metrics ему отвечает.
 
-    Тот же `probe_application`, что в контейнере алертера. Метрики из БД выключены,
-    а ошибка `/health/ready` — статусом, а не исключением: опрос проверяет только
-    путь `/metrics`, не данные."""
+    Тот же `probe_application` и тот же `httpx.Client`, что в контейнере алертера:
+    запрос несёт ровно его заголовки, приложение отвечает через TestClient. Метрики
+    из БД выключены, ошибка `/health/ready` — статусом, а не исключением: опрос
+    проверяет только путь `/metrics`, не данные."""
 
     def broken_session_scope() -> None:
         raise RuntimeError("database is down")
 
     monkeypatch.setattr(metrics, "platform_session_scope", broken_session_scope)
-    client = TestClient(create_app(), raise_server_exceptions=False)
+    app_client = TestClient(create_app(), raise_server_exceptions=False)
 
-    probe = probe_application(client, str(client.base_url), backup=None, disk=None, offsite=None)
+    def forward(request: httpx.Request) -> httpx.Response:
+        answer = app_client.request(request.method, str(request.url), headers=request.headers)
+        return httpx.Response(answer.status_code, content=answer.content)
+
+    with httpx.Client(transport=httpx.MockTransport(forward)) as client:
+        probe = probe_application(client, "http://app:8000", backup=None, disk=None, offsite=None)
 
     assert probe.metrics_ok, probe.metrics_detail
 
