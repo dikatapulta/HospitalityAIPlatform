@@ -113,7 +113,7 @@ async def _purchase_outlives_memo(dsn: str) -> tuple[uuid.UUID | None, str | Non
 
 @pytest.fixture
 def upgraded() -> Iterator[tuple[str, Config]]:
-    with temporary_database("0105") as (database_name, alembic_config):
+    with temporary_database("0106") as (database_name, alembic_config):
         dsn = database_dsn(database_name)
         asyncio.run(_seed(dsn))
         command.upgrade(alembic_config, "0107")
@@ -133,6 +133,6 @@ def test_purchase_keeps_memo_number_when_memo_is_erased(upgraded: tuple[str, Con
 
 def test_downgrade_and_upgrade_again(upgraded: tuple[str, Config]) -> None:
     dsn, alembic_config = upgraded
-    command.downgrade(alembic_config, "0105")
+    command.downgrade(alembic_config, "0106")
     command.upgrade(alembic_config, "0107")
     assert asyncio.run(_marks(dsn)) == {_LIVE: None}

@@ -137,6 +137,7 @@
 │  feedback/      — отзывы, NPS, жалобы                                                 │
 │  mentor/        — «Наставник»: обучение персонала по кодексу отеля (ADR-023)          │
 │  showroom/      — 3D-витрина: сцена, запросы групп и на бронирование (ADR-025)        │
+│  sales/         — продажи: клиенты, запросы отделов номеров и залов, расчёт (ADR-030) │
 │  timesheet/     — табель рабочего времени из отметок терминалов (ADR-028)             │
 │  analytics/     — витрины и отчёты                                                    │
 │                                                                                       │
@@ -221,6 +222,8 @@ LLM-провайдер недоступен → канал сообщает го
 **Модель: Ports & Adapters.** Ядро объявляет порты — например `PmsPort` (брони, гости, номера), `AccountingPort` (контрагенты, документы), `MapsPort`, `WeatherPort`, `TaxiPort`, `PaymentPort`, `WalletPassPort`, `SpreadsheetExportPort`. Адаптеры в `integrations/` реализуют порты: `opera/`, `onec/` (1С), `google_maps/`, `dgis/` (2GIS), `kaspi/`, `google_sheets/`…
 
 Каналы общения (Telegram, WhatsApp, Email, Web) — **не порты ядра**: их транспорт и нормализация живут в `channels/` (композиционный слой, §5.1, §15), а не в `integrations/`. К каналам применяются те же требования устойчивости (идемпотентность вебхуков, проверка подписей, таймауты/ретраи, README), но обязательный Fake-адаптер (правило 7) на них не распространяется: в тестах канал воспроизводится вебхук-payload'ами.
+
+Почтовый ящик отдела продаж — **порт** `MailboxPort`, а не канал ([ADR-030](docs/adr/ADR-030-sales-module-and-ports.md)): это не диалог гостя с оркестратором, а внешняя система с несколькими поставщиками, выбор между ними — конфигурация тенанта (правило 3), и Fake у него обязателен (правило 7). Каналом остаётся то, что ведёт диалог гостя.
 
 Правила:
 1. **Каждый адаптер обязан иметь**: README (что умеет, лимиты API, как получить ключи), типизированный конфиг, health check, метрики вызовов.
@@ -350,7 +353,7 @@ LLM-провайдер недоступен → канал сообщает го
 │       ├── platform/        # тенанты, пользователи, RBAC, аудит, конфиг
 │       ├── channels/        # telegram, whatsapp, email, web — нормализация
 │       ├── ai/              # gateway/, orchestrator, tools/, rag/, prompts/, evals/
-│       ├── modules/         # guests, requests, housekeeping, concierge, stays, documents, budgets, feedback, mentor, showroom, timesheet, analytics
+│       ├── modules/         # guests, requests, housekeeping, concierge, stays, documents, budgets, feedback, mentor, showroom, sales, timesheet, analytics
 │       ├── integrations/    # адаптеры портов: opera, onec, google_maps, dgis, kaspi, ...
 │       └── shared/          # логгер, события, ошибки, идемпотентность — общая инфраструктура
 ├── tests/

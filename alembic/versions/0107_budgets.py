@@ -1,7 +1,7 @@
 """budgets: бюджеты подразделений — данные модуля
 
 Revision ID: 0107
-Revises: 0105
+Revises: 0106
 Create Date: 2026-12-16
 
 Spec 0093 §3 (issue #1317, PR 1 серии; слово основателя 16.12 — «делаем по умолчаниям»),
@@ -30,7 +30,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0107"
-down_revision = "0105"
+down_revision = "0106"
 branch_labels = None
 depends_on = None
 

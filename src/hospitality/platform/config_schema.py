@@ -38,6 +38,7 @@ from hospitality.platform.memo_config import (
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate
 from hospitality.platform.request_config import RequestSettings
 from hospitality.platform.room_service_config import RoomServiceCatalogConfig, RoomServiceConfig
+from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
@@ -254,6 +255,13 @@ class TenantConfig(RequestSettings):
     # (класс #177). Аддитивно → версия 1 (§6).
     timesheet_enabled: bool = False
     timesheet: TimesheetConfig = Field(default_factory=TimesheetConfig)
+    # Раздел «Продажи» (spec 0098 §2, ADR-030): `false` — операции модуля `sales` отвечают 404
+    # ERR-SALES-001. Включают руками после допсоглашения о новых категориях данных (§9); на
+    # staging — сид под `STAGING_ALL_FEATURES`. Правила отдела — `sales` (`sales_config.py`,
+    # умолчания §10). В профиле отеля полей нет — онбординг переносит оба (класс #177).
+    # Аддитивно → версия 1 (§6).
+    sales_enabled: bool = False
+    sales: SalesConfig = Field(default_factory=SalesConfig)
 
     @field_validator("cabinet_sections")
     @classmethod
