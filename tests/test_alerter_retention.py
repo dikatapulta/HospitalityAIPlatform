@@ -17,7 +17,8 @@ from prometheus_client import REGISTRY, generate_latest
 
 from hospitality.shared.config import get_settings
 from hospitality.shared.metrics import set_guest_text_oldest_ages
-from hospitality.tools.alerter import AlertMonitor, run_alerter
+from hospitality.tools.alerter import run_alerter
+from hospitality.tools.alerter_monitor import AlertMonitor
 from hospitality.tools.alerter_retention import ERR_GUEST_TEXT_OVERDUE, read_guest_text_ages
 from tests.test_alerter import TENANT_A, TENANT_B, make_monitor, ready_probe
 
