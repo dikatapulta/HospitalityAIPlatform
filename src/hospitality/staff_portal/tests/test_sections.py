@@ -146,6 +146,8 @@ def test_common_routes_are_exactly_these() -> None:
         f"{prefix}/api/sections",
         f"{prefix}/api/sections/ai",
         f"{prefix}/help/unanswered",
+        f"{prefix}/problem",
+        f"{prefix}/problem/reports",
         f"{prefix}/api/help/ask",
         f"{prefix}/api/session/keepalive",
         f"{prefix}/api/requests/signal",

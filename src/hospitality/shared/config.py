@@ -147,6 +147,13 @@ class Settings(BaseSettings):
     # воркер читает из БД, а память Fake у каждого процесса своя.
     pms_backend: Literal["fake", "opera_report"] = "fake"
 
+    # Синхронизация отметок табеля (spec 0096 §3): как часто воркер забирает новые отметки
+    # у отелей с `timesheet_enabled`. Пять минут — табель считается днями, а не секундами.
+    worker_timesheet_sync_interval_seconds: float = Field(default=300.0, ge=0)
+    # Адаптер источника отметок (spec 0096 §3): пока только `fake` — память процесса
+    # (ADR-007). Живые адаптеры (`punch_file`, `zk_pull`) добавят свои значения.
+    time_clock_backend: Literal["fake"] = "fake"
+
     # Рассылка пуша на телефоны персонала (spec 0050 §6): как часто воркер
     # зовёт телефоны о новом в сигнале кабинета. 15 с — как опрос вкладки
     # (`signal.js`): телефон в кармане узнаёт о заявке не позже компьютера.
@@ -296,6 +303,11 @@ class Settings(BaseSettings):
     # Без БД, PMS и модели. False — страницы нет (404), пункта меню нет.
     enable_sales_sample: bool = False
 
+    # «Сообщить о проблеме» в подвале кабинета (spec 0097, #1055): поле без ИИ, строка в
+    # таблице без имени автора. Новые данные работников — на копии отеля только после
+    # подписанного допсоглашения (pilot-copy.md). False — ссылки нет, форма — 404.
+    enable_staff_problem_report: bool = False
+
     # Пункты меню-ссылки к показу руководству 05.11 (issue #628): отдельный
     # «Наставник» (hr.necturn.com) и кодекс отеля (standart.necturn.com) в новой
     # вкладке, пока модуль #492 выключен. Пусто — пункта нет. Только `https://`:
@@ -344,6 +356,10 @@ class Settings(BaseSettings):
     # issue #950): False — пункта меню нет, страница 404. Черновик analytics v1:
     # гостевая копия — по слову основателя (docs/runbooks/pilot-copy.md). Читает только app.
     enable_manager_report: bool = False
+    # Учёт подписки отеля (issue #1195, spec 0097 §2.6): ведомость за месяц командой
+    # оператора `tools/billing`. Выключено — каждая команда отказывает и ничего не пишет;
+    # staging — через STAGING_ALL_FEATURES. Читает только команда в app.
+    enable_billing_ledger: bool = False
 
     # Раздел «Диалоги» — переписка гостя с ботом для ресепшена и менеджера (spec 0067
     # §2.6, issue #767): False — пункта меню и ссылки «Открыть диалог» нет, страницы 404.
@@ -544,6 +560,23 @@ class Settings(BaseSettings):
     # с chat_id гостя — строковое (как `Conversation.external_id`). Кабинет
     # персонала и RBAC — Phase 1 (§17.7, ADR-011).
     telegram_staff_chat_id: str = ""
+
+    # Канал WhatsApp по Cloud API Meta (spec 0102, ADR-031). False — вебхук 404, push
+    # гостю в WhatsApp не регистрируется. Секреты — docs/runbooks/secrets.md:
+    # `whatsapp_app_secret` (подпись вебхука), `whatsapp_verify_token` (подтверждение
+    # адреса), `whatsapp_access_token` (отправка), `whatsapp_chat_key` (ключ HMAC
+    # псевдонима номера гостя — его смена отвязывает всех гостей WhatsApp). Пустой секрет
+    # закрывает вебхук (§11). Гостевая копия — по слову основателя после шагов у Meta
+    # (docs/runbooks/whatsapp.md). Читают app и worker.
+    enable_whatsapp: bool = False
+    whatsapp_app_secret: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_chat_key: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_tenant_slug: str = "demo-hotel"
+    whatsapp_api_base_url: str = "https://graph.facebook.com"
+    whatsapp_api_version: str = "v26.0"
 
     # Наблюдаемость (Task 0018, FOUNDATION §10.4, §10.12). Пустой SENTRY_DSN —
     # Sentry выключен (dev/CI работают без внешнего сервиса); DSN — не секрет

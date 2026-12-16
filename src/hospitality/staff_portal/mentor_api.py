@@ -47,6 +47,7 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.body_limit import raise_body_limit
 from hospitality.shared.errors import INTERNAL_ERROR_CODE, AppError
 from hospitality.shared.logging import get_logger
+from hospitality.shared.pii import mask_payment_card_numbers
 from hospitality.staff_portal import mentor
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.mentor_failures import expected_failure, unexpected_failure
@@ -84,7 +85,11 @@ def _without_nul(value: str) -> str:
 
 
 class MessageBody(BaseModel):
-    """Вопрос или ответ «Тренировки»: пустой, длиннее предела или с NUL — 422 (Н-11, #531)."""
+    """Вопрос или ответ «Тренировки»: пустой, длиннее предела или с NUL — 422 (Н-11, #531).
+
+    Номер карты в тексте маскируется здесь, до модели и до записи диалога (NG-3, канон
+    `shared/pii.py`; ревью PR #512, Н-15) — у всех ходов, что берут это тело.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -96,7 +101,7 @@ class MessageBody(BaseModel):
         text = _without_nul(value).strip()
         if not text:
             raise ValueError("пустой текст")
-        return text
+        return mask_payment_card_numbers(text)
 
 
 class QuizNewBody(BaseModel):
@@ -113,7 +118,8 @@ class QuizNewBody(BaseModel):
     @field_validator("text")
     @classmethod
     def _no_nul(cls, value: str | None) -> str | None:
-        return None if value is None else _without_nul(value)
+        # Тема уходит в OpenAI текстом поиска — номер карты маскируется, как в `MessageBody`.
+        return None if value is None else mask_payment_card_numbers(_without_nul(value))
 
 
 class ExamStartBody(BaseModel):

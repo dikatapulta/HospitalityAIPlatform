@@ -23,7 +23,13 @@
 > [запись 11.11.2026](../founder-review/2026-11-11-pr1005-first-letter-positions.md).
 > Почта оператора (privacy@necturn.com, Zoho Mail в США — выбор
 > основателя 21.09.2026) и её отражение в §2 и §6 — ADR-006 §2. Версия текста:
-> **1.11 (2026-12-11)**: в §7 — срок «90 дней после выезда» относится к записи о проживании;
+> **1.12 (2026-12-16)**: канал WhatsApp ([spec 0102](../specs/0102-whatsapp-channel.md), #1192) — в §2
+> номер телефона, с которого гость пишет в WhatsApp; в §6 — Meta (США и ЕС, хранит сообщения до 30 дней,
+> страница Meta «Data Privacy & Security», прочитана 16.12.2026); в §7 — срок номера «как у диалога».
+> Согласие заново не запрашивается: передача в Meta случается только в диалоге WhatsApp, а он проходит
+> свой экран согласия уже на тексте 1.12; гости веба и Telegram ничего нового не получают — решение окна
+> 16.12 ([запись](../founder-review/2026-12-16-pr1192-whatsapp.md)).
+> 1.11 (2026-12-11): в §7 — срок «90 дней после выезда» относится к записи о проживании;
 > номер комнаты в заявке (`service_requests.room_number`), номер и даты в запросе закрывающих
 > документов (`act_requests`, spec 0049 §3) остаются и после него, без имени, идентификатора
 > чата и текстов, — так их описывают `PII_REGISTRY.md` и шаблон договора с отелем с PR #1422
@@ -112,8 +118,8 @@
 
 ### Қонақ чатының құпиялылық саясаты
 
-Нұсқа 1.11, 11.12.2026. Осы саясат қонақүйдің чат-сервисіне (веб-чат бөлмедегі QR
-арқылы, Telegram) қатысты.
+Нұсқа 1.12, 16.12.2026. Осы саясат қонақүйдің чат-сервисіне (веб-чат бөлмедегі QR
+арқылы, Telegram, WhatsApp) қатысты.
 
 **1. Деректерді кім өңдейді.** Деректер базасының меншік иесі — сіз тұратын
 қонақүй (атауы мен байланыс деректері — тіркелу кезінде және ресепшенде).
@@ -127,7 +133,8 @@
 - тіркелу кезінде көрсетілген есіміңіз (қонақүй қызметкері енгізеді);
 - бөлме нөмірі мен тұру кезеңі;
 - чат идентификаторы (Telegram chat ID немесе веб-чаттың техникалық
-  идентификаторы);
+  идентификаторы); WhatsApp арқылы жазсаңыз — сіз жазып отырған телефон нөмірі:
+  бот соған жауап береді және өтінімдеріңіздің нәтижесін хабарлайды;
 - чаттағы хабарламаларыңыздың мәтіндері мен оларға жауаптар, қарым-қатынас
   тілі;
 - орындалған өтінімнің бағасы (бас бармақ жоғары немесе төмен) және оған
@@ -145,7 +152,8 @@
   жасанды интеллект оқуы мүмкін (6-тармақты қараңыз);
 - сервис жұмысының техникалық журналдары (хабарлама мәтіндерінсіз).
 
-Чатта біз телефон нөмірін, e-mail, құжат деректерін және банк картасының
+Чатта біз телефон нөмірін (WhatsApp-та сервис оны өзі көреді, жоғарыда
+қараңыз), e-mail, құжат деректерін және банк картасының
 деректерін сұрамаймыз. Операторға электрондық поштамен өзіңіз жазсаңыз,
 мекенжайыңыз бен хатыңыз тек жауап беру үшін пайдаланылады. Оператордың поштасы
 АҚШ-тағы Zoho сервисінде жұмыс істейді: хат жіберу арқылы сіз хатыңыз бен
@@ -192,8 +200,10 @@ Anthropic сервисіне (АҚШ) хабарлама мәтіндері, б�
 Өңдеуге қатысады: Telegram (осы арна арқылы жазсаңыз; ал қонақүй қызметтері
 өтінімдерді Telegram арқылы қабылдаса, қай чаттан жазсаңыз да, өтініміңіз
 немесе қызметкерді шақыруыңыз туралы хабарлама — бөлме нөмірі мен мәтіні —
-сонда жіберіледі), Cloudflare (трафикті
-қорғалған түрде жеткізу), Google, Apple, Mozilla және Microsoft браузерлерінің
+сонда жіберіледі), WhatsApp (Meta; серверлері АҚШ пен ЕО-да — осы арна арқылы
+жазсаңыз: хабарламаларыңыз, боттың жауаптары және өтінімдер нәтижесі туралы
+хабарламалар Meta арқылы өтеді, Meta оларды 30 күнге дейін сақтайды), Cloudflare
+(трафикті қорғалған түрде жеткізу), Google, Apple, Mozilla және Microsoft браузерлерінің
 хабарландыру қызметтері (АҚШ; қонақүй қызметкерінің телефонына сіздің
 өтініміңіз туралы шифрланған хабарландыруды жеткізеді — бөлме нөмірі мен
 қызмет; оны тек сол телефон оқи алады), Hetzner (Германия; дерекқор оның серверінде
@@ -210,7 +220,8 @@ Anthropic сервисіне (АҚШ) хабарлама мәтіндері, б�
 файлдар жойылады, деректемелер иесіздендіріледі; өтінімге жіберілген фотолар —
 жіберілгеннен бастап 90 күн, содан соң жойылады; тұру туралы жазбадағы есіміңіз,
 бөлме нөмірі, тұру кезеңі және чат идентификаторы — қонақүйден шыққаннан кейін
-90 күн, содан соң жойылады; өтінімдегі бөлме нөмірі, жабу құжаттарына арналған
+90 күн, содан соң жойылады; WhatsApp телефон нөмірі — хат алмасу жүріп жатқанда
+және соңғы хабарламадан кейін 90 күн, содан соң жойылады; өтінімдегі бөлме нөмірі, жабу құжаттарына арналған
 сұраудағы бөлме нөмірі мен тұру күндері осы мерзімнен кейін де сақталады —
 есіміңізсіз, чат идентификаторынсыз және мәтіндерсіз, қонақүйдің есептері мен
 есеп жүргізуі үшін; келісіміңіз туралы жазба дәлел ретінде 3 жыл сақталады — есіміңізсіз:
@@ -232,8 +243,8 @@ privacy@necturn.com (оператордың поштасы — АҚШ-та, 2-т
 
 ### Политика конфиденциальности гостевого чата
 
-Версия 1.11, 11.12.2026. Политика относится к чат-сервису отеля (веб-чат по QR в
-номере, Telegram).
+Версия 1.12, 16.12.2026. Политика относится к чат-сервису отеля (веб-чат по QR в
+номере, Telegram, WhatsApp).
 
 **1. Кто обрабатывает данные.** Собственник базы данных — отель, в котором вы
 проживаете (наименование и контакты — при заселении и на ресепшене). Оператор
@@ -247,7 +258,8 @@ privacy@necturn.com. Далее — «платформа».
 - имя, указанное при заселении (вносит сотрудник отеля);
 - номер комнаты и период проживания;
 - идентификатор чата (Telegram chat ID или технический идентификатор
-  веб-чата);
+  веб-чата); если вы пишете в WhatsApp — номер телефона, с которого вы пишете:
+  на него бот отвечает и сообщает об итогах ваших заявок;
 - тексты ваших сообщений в чате и ответы на них, язык общения;
 - оценка выполненной заявки (палец вверх или вниз) и комментарий к ней, если
   вы сами оставите их в веб-чате;
@@ -262,8 +274,8 @@ privacy@necturn.com. Далее — «платформа».
   ИИ, чтобы заполнить поля для бухгалтерии (см. п. 6);
 - технические журналы работы сервиса (без текстов сообщений).
 
-В чате мы не запрашиваем номер телефона, e-mail, данные документов и
-платёжные данные банковских карт. Если вы сами напишете оператору на почту,
+В чате мы не запрашиваем номер телефона (в WhatsApp он виден сервису сам, см.
+выше), e-mail, данные документов и платёжные данные банковских карт. Если вы сами напишете оператору на почту,
 ваш адрес и письмо используются только для ответа. Почта оператора работает на
 сервисе Zoho в США: отправляя письмо, вы соглашаетесь на передачу письма и
 вашего адреса в США (п. 6); не хотите этого — обратитесь через ресепшен отеля.
@@ -302,8 +314,10 @@ privacy@necturn.com. Далее — «платформа».
 Закона, поэтому передача выполняется только с вашего согласия. В обработке также участвуют: Telegram (если вы
 пишете через этот канал; а если службы отеля получают заявки в Telegram, туда
 приходит уведомление о вашей заявке или просьбе позвать сотрудника — номер
-комнаты и текст, — из какого бы чата вы ни писали), Cloudflare (защищённая
-доставка трафика),
+комнаты и текст, — из какого бы чата вы ни писали), WhatsApp (Meta; серверы в
+США и ЕС — если вы пишете через этот канал: через Meta проходят ваши сообщения,
+ответы бота и сообщения об итогах заявок, Meta хранит их до 30 дней),
+Cloudflare (защищённая доставка трафика),
 службы уведомлений браузеров Google, Apple, Mozilla и Microsoft (США;
 доставляют на телефон сотрудника отеля зашифрованное уведомление о вашей
 заявке — номер комнаты и службу; прочитать его может только этот телефон),
@@ -320,7 +334,8 @@ e-mail). Публиковать ваши данные в общедоступн�
 присланные формой, — 90 дней с отправки: файлы удаляются, реквизиты
 обезличиваются; фото к заявке — 90 дней с отправки, затем удаляются; имя, номер
 комнаты, период проживания и идентификатор чата в записи о проживании —
-90 дней после выезда, затем удаляются; номер комнаты в заявке, номер комнаты
+90 дней после выезда, затем удаляются; номер телефона WhatsApp — пока идёт
+переписка и 90 дней после последнего сообщения, затем удаляется; номер комнаты в заявке, номер комнаты
 и даты проживания в запросе закрывающих документов остаются и после этого
 срока — без имени, идентификатора чата и текстов, для отчётов и учёта отеля;
 запись о вашем согласии хранится 3 года
@@ -343,8 +358,8 @@ privacy@necturn.com (почта оператора — в США, см. п. 2). 
 
 ### Guest Chat Privacy Policy
 
-Version 1.11, 11.12.2026. This policy covers the hotel chat service (web chat via
-the in-room QR code, Telegram).
+Version 1.12, 16.12.2026. This policy covers the hotel chat service (web chat via
+the in-room QR code, Telegram, WhatsApp).
 
 **1. Who processes your data.** The database owner is the hotel you are
 staying at (name and contacts — at check-in and at the reception). The
@@ -357,7 +372,9 @@ The owner is {hotel_legal_name}, BIN/IIN {hotel_bin}.
 
 - the name provided at check-in (entered by hotel staff);
 - room number and stay period;
-- chat identifier (Telegram chat ID or a technical web-chat identifier);
+- chat identifier (Telegram chat ID or a technical web-chat identifier); if you
+  write via WhatsApp — the phone number you write from: the bot replies to it and
+  tells you there how your requests turned out;
 - the texts of your chat messages and the replies, conversation language;
 - your rating of a completed request (thumbs up or down) and a comment on it,
   if you leave them yourself in the web chat;
@@ -373,7 +390,8 @@ The owner is {hotel_legal_name}, BIN/IIN {hotel_bin}.
   fill in the fields for accounting (see section 6);
 - technical service logs (without message texts).
 
-In the chat we do not ask for your phone number, e-mail, ID document data or
+In the chat we do not ask for your phone number (in WhatsApp the service sees it
+anyway, see above), e-mail, ID document data or
 bank card details. If you e-mail the operator yourself, your address and
 message are used only to reply. The operator's mailbox runs on Zoho in the USA:
 by sending an e-mail you consent to your message and address being transferred
@@ -415,7 +433,10 @@ your consent. Also involved in processing:
 Telegram (if you write via that channel; and if the hotel's teams receive
 requests in Telegram, a notification about your request or your call for a
 staff member — the room number and the text — is sent there whichever chat you
-use), Cloudflare (secure traffic delivery), the browser notification services of Google, Apple, Mozilla and
+use), WhatsApp (Meta; servers in the USA and the EU — if you write via that
+channel: your messages, the bot's replies and messages about your requests pass
+through Meta, which keeps them for up to 30 days), Cloudflare (secure traffic
+delivery), the browser notification services of Google, Apple, Mozilla and
 Microsoft (USA; they deliver an encrypted notification about your request —
 the room number and the service — to a hotel staff member's phone; only that
 phone can read it), Hetzner (Germany; the database is stored on its server until
@@ -431,7 +452,8 @@ itself is kept with the request; company details and files sent via the
 form — 90 days from sending: files are deleted, details are anonymised; photos
 sent to a request — 90 days from sending, then deleted; your
 name, room number, stay period and chat identifier in the stay record — 90 days
-after check-out, then deleted; the room number in a request, and the room
+after check-out, then deleted; your WhatsApp phone number — while the
+conversation goes on and for 90 days after the last message, then deleted; the room number in a request, and the room
 number and stay dates in a request for closing documents, are kept after that
 period — without your name, chat identifier or texts, for the hotel's reports
 and accounting; the record of your consent is kept for 3 years as evidence —

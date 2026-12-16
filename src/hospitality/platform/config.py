@@ -112,6 +112,10 @@ from hospitality.platform.room_service_config import (
 )
 from hospitality.platform.room_service_config import RoomServiceCatalogKey as RoomServiceCatalogKey
 from hospitality.platform.room_service_config import RoomServiceConfig as RoomServiceConfig
+from hospitality.platform.whatsapp_config import (
+    WHATSAPP_TEMPLATE_KINDS as WHATSAPP_TEMPLATE_KINDS,
+)
+from hospitality.platform.whatsapp_config import WhatsAppTemplate as WhatsAppTemplate
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 
@@ -144,7 +148,7 @@ async def load_tenant_config(session: AsyncSession, tenant_id: uuid.UUID) -> Ten
     if tenant is None:
         raise AppError(
             code=TENANT_NOT_FOUND_ERROR_CODE,
-            message="Тенант не найден",
+            message="Tenant not found",
             status_code=404,
         )
     config_cache.remember(session, tenant_id, tenant.config, started=started)
@@ -171,7 +175,7 @@ def _parse_config(raw: dict[str, Any] | None, tenant_id: uuid.UUID) -> TenantCon
     if raw is None:
         raise AppError(
             code=TENANT_NOT_CONFIGURED_ERROR_CODE,
-            message="Конфигурация тенанта не задана: онбординг не завершён",
+            message="Tenant config is not set: onboarding is not finished",
             status_code=409,
         )
     try:
@@ -194,7 +198,7 @@ def _parse_config(raw: dict[str, Any] | None, tenant_id: uuid.UUID) -> TenantCon
             )
             raise AppError(
                 code=TENANT_CONFIG_INVALID_ERROR_CODE,
-                message="Конфигурация тенанта не соответствует схеме",
+                message="Tenant config does not match the schema",
                 status_code=500,
             ) from exc
     logger.warning("tenant_config_unknown_fields_ignored", tenant_id=str(tenant_id), fields=ignored)
@@ -235,7 +239,7 @@ async def load_tenant_name(session: AsyncSession, tenant_id: uuid.UUID) -> str:
     if tenant is None:
         raise AppError(
             code=TENANT_NOT_FOUND_ERROR_CODE,
-            message="Тенант не найден",
+            message="Tenant not found",
             status_code=404,
         )
     return tenant.name
@@ -287,7 +291,7 @@ async def store_tenant_config(
     if tenant is None:
         raise AppError(
             code=TENANT_NOT_FOUND_ERROR_CODE,
-            message="Тенант не найден",
+            message="Tenant not found",
             status_code=404,
         )
     config_cache.forget_on_write(session, tenant_id)
@@ -330,7 +334,7 @@ async def mutate_tenant_config(
     if tenant is None:
         raise AppError(
             code=TENANT_NOT_FOUND_ERROR_CODE,
-            message="Тенант не найден",
+            message="Tenant not found",
             status_code=404,
         )
     updated = mutate(_parse_config(tenant.config, tenant_id))

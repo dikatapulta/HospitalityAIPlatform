@@ -317,6 +317,36 @@ async def test_retention_deletes_old_texts_and_summaries(
         assert (again.messages_deleted, again.summaries_cleared) == (0, 0)
 
 
+async def test_fresh_summary_of_an_expired_message_is_cleared(
+    two_tenants: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """Резюме, записанное сегодня, но пересказывающее реплику старше срока, обнуляется
+    (ревью PR #512, Н-2): срок резюме — срок самой старой реплики цепочки."""
+    tenant_a, _ = two_tenants
+    anna, boris = await make_user("Анна"), await make_user("Борис")
+    long_ago = utc_now() - timedelta(days=100)
+    with tenant_context(tenant_a):
+        old = NewMentorMessage(role=MessageRole.USER, text="Гость Иванов", created_at=long_ago)
+        stale = await append_messages(anna, ASK, [old, _message(MessageRole.USER, "Свежий")])
+        await compact_history(
+            anna, stale.id, message_ids=[stale.messages[0].id], summary="Про Иванова"
+        )
+        fresh = await append_messages(
+            boris, ASK, [_message(MessageRole.USER, "Раз"), _message(MessageRole.USER, "Два")]
+        )
+        await compact_history(
+            boris, fresh.id, message_ids=[fresh.messages[0].id], summary="Свежее резюме"
+        )
+
+        stats = await delete_expired_mentor_texts(created_before=utc_now() - timedelta(days=90))
+        assert (stats.messages_deleted, stats.summaries_cleared) == (1, 1)
+        anna_dialog = await get_conversation(anna, ASK)
+        boris_dialog = await get_conversation(boris, ASK)
+        assert anna_dialog is not None and anna_dialog.summary is None
+        assert [m.text for m in anna_dialog.messages] == ["Свежий"]
+        assert boris_dialog is not None and boris_dialog.summary == "Свежее резюме"
+
+
 async def test_other_tenant_sees_no_dialogs(two_tenants: tuple[uuid.UUID, uuid.UUID]) -> None:
     tenant_a, tenant_b = two_tenants
     anna = await make_user("Анна")

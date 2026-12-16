@@ -42,6 +42,9 @@ EXPECTED_SUBSCRIBERS = {
     "telegram_reply.undelivered": [
         "hospitality.channels.telegram.redelivery.register.<locals>.on_telegram_reply_undelivered",
     ],
+    "whatsapp_reply.undelivered": [
+        "hospitality.channels.whatsapp.redelivery.register.<locals>.on_whatsapp_reply_undelivered",
+    ],
 }
 
 
