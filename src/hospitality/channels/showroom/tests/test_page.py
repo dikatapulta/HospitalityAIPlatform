@@ -1,7 +1,8 @@
 """Страница витрины для посетителей (spec 0069 §2.2, §4, §7 п. 3 и 7; ADR-025).
 
 Режимы: по коду — экран кода без cookie, сцена и подбор — 403 `005`; верный код —
-cookie и 200; смена кода гасит прежнюю cookie; публичный — без cookie 200;
+cookie и 200; смена кода гасит прежнюю cookie; публичный — без cookie 200, и без
+кода у отеля; снятый публичный флаг возвращает к коду (или к 404, если кода нет);
 кабинетный (без кода и флага), выключенный, без сцены, чужой slug — 404 `001`.
 Лимиты ввода кода по адресу и по отелю — 429 `003`. Страница: CSP `'self'`, ничего
 извне, единственная cookie — доступ; `price_note` — только когда задан.
@@ -22,7 +23,7 @@ from hospitality.channels.showroom.tests.conftest import (
     set_showroom,
 )
 from hospitality.modules.showroom import api as showroom_api
-from hospitality.modules.showroom.tests.conftest import create_hotel
+from hospitality.modules.showroom.tests.conftest import SHOWROOM, create_hotel
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import FakeRateLimitRedis
@@ -99,6 +100,42 @@ async def test_public_mode_opens_without_cookie(
 ) -> None:
     await set_showroom(showroom_hotel.tenant_id, public_enabled=True)
     assert "data-sr-root" in (await client.get(f"/showroom/{SLUG}")).text
+    assert (await client.get(f"/showroom/{SLUG}/scene")).status_code == 200
+
+
+async def test_public_mode_needs_no_code_and_turning_it_off_closes_the_page(
+    client: AsyncClient, canonical_database: None
+) -> None:
+    """Публичный режим у отеля, которому код не ставили (§6 п. 5): страница, сцена и подбор
+    без cookie, ввод кода — 204 без cookie; флаг сняли — кабинетный режим, снаружи 404."""
+    public = SHOWROOM.model_copy(update={"public_enabled": True})
+    tenant_id = await create_showroom_hotel("public-hotel", showroom=public, code=None)
+    base = "/showroom/public-hotel"
+
+    assert "data-sr-root" in (await client.get(base)).text
+    assert (await client.get(f"{base}/scene")).status_code == 200
+    assert (await client.get(f"{base}/rooms")).status_code == 200
+    entered = await _enter(client, code="any-code-at-all", slug="public-hotel")
+    assert entered.status_code == 204
+    assert "set-cookie" not in entered.headers
+
+    await set_showroom(tenant_id, public_enabled=False)
+    for path in (base, f"{base}/scene"):
+        response = await client.get(path)
+        assert (response.status_code, _code(response)) == (404, "ERR-SHOWROOM-001"), path
+
+
+async def test_public_mode_off_returns_to_the_code_that_still_works(
+    client: AsyncClient, showroom_hotel: ShowroomHotel
+) -> None:
+    """Снять публичный режим — назад к странице по коду: код тот же, без cookie снова 403."""
+    await set_showroom(showroom_hotel.tenant_id, public_enabled=True)
+    assert (await client.get(f"/showroom/{SLUG}/scene")).status_code == 200
+
+    await set_showroom(showroom_hotel.tenant_id, public_enabled=False)
+    closed = await client.get(f"/showroom/{SLUG}/scene")
+    assert (closed.status_code, _code(closed)) == (403, "ERR-SHOWROOM-005")
+    assert (await _enter(client)).status_code == 204
     assert (await client.get(f"/showroom/{SLUG}/scene")).status_code == 200
 
 

@@ -37,6 +37,7 @@ from hospitality.modules.showroom import api as showroom_api
 from hospitality.modules.table_booking import api as table_booking_api
 from hospitality.platform.files import FilePurpose, delete_expired_files
 from hospitality.platform.staff_actions import delete_staff_actions_before
+from hospitality.platform.staff_problem_reports import delete_reports_before
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
@@ -89,6 +90,7 @@ class RetentionRunStats(NamedTuple):
     feedback_comments_cleared: int
     memos_deleted: int
     staff_help_unanswered_deleted: int
+    staff_problem_reports_deleted: int
     stays_deleted: int
     guests_deleted: int
     consent_records_deleted: int
@@ -254,6 +256,10 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
             partial(staff_help_unanswered.delete_unanswered_before, cutoff),
             0,
         )
+        # «Сообщить о проблеме» (spec 0097 §4) — тот же срок, 90 дней от записи.
+        problem_reports_deleted = await steps.run(
+            "staff_problem_reports", partial(delete_reports_before, cutoff), 0
+        )
         stay_data = _NO_STAY_DATA
         postponed_by = [step for step in steps.failed if step in STAY_LINK_STEPS]
         if postponed_by:
@@ -313,6 +319,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         feedback_comments_cleared,
         memos_deleted,
         staff_help_deleted,
+        problem_reports_deleted,
         stay_data.stays_deleted,
         stay_data.guests_deleted,
         stay_data.consent_records_deleted,

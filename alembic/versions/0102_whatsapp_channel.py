@@ -1,7 +1,7 @@
 """channels: WhatsApp — номер гостя и окно 24 часа, счётчик отправленных
 
 Revision ID: 0102
-Revises: 0100
+Revises: 0101
 Create Date: 2026-12-16
 
 Spec 0102 §5 (issue #1192):
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0102"
-down_revision = "0100"
+down_revision = "0101"
 branch_labels = None
 depends_on = None
 
