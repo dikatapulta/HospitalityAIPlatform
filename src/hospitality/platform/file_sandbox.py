@@ -17,6 +17,10 @@ WebP и сам считает sha256.
 ребёнок отвечает состоянием и текстом, родитель обрезает текст своим потолком.
 Ребёнок умер без ответа — `SandboxFailedError`; виноват файл или среда, решает
 проба `check_sandbox()` на пустом входе (issue #511).
+
+Третья операция — `read_table` (spec 0096 §3): строки CSV или XLSX, загруженного в кабинет
+(`file_table.read_table`). Ребёнок отвечает таблицей JSON, родитель проверяет её форму
+и потолки `file_table` — сверх них ответ не принимается.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ import weakref
 from typing import Any
 
 from hospitality.platform.file_content import (
+    DOCUMENT_MAX_BYTES,
     KIND_FORMATS,
     FileKind,
     FilePurpose,
@@ -38,6 +43,15 @@ from hospitality.platform.file_content import (
     PreparedFile,
     RejectReason,
     prepare_upload,
+)
+from hospitality.platform.file_table import (
+    MAX_CELL_CHARS,
+    MAX_TABLE_COLUMNS,
+    MAX_TABLE_ROWS,
+    TableError,
+    TableProblem,
+    TableRow,
+    read_table,
 )
 from hospitality.platform.file_text import MAX_CHARS, ExtractedText, TextState, extract_text
 
@@ -48,6 +62,7 @@ _CPU_LIMIT_SECONDS = 15
 _STDERR_TAIL = 500
 # Операция ребёнка в argv рядом с назначениями файла: значения не пересекаются.
 _EXTRACT_TEXT = "extract_text"
+_READ_TABLE = "read_table"
 
 _semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     weakref.WeakKeyDictionary()
@@ -107,6 +122,49 @@ async def extract_text_isolated(data: bytes) -> ExtractedText:
     if state is not TextState.TEXT:
         return ExtractedText(state)
     return ExtractedText(state, body.decode(errors="replace")[:MAX_CHARS])
+
+
+async def read_table_isolated(data: bytes) -> tuple[TableRow, ...]:
+    """`file_table.read_table` в дочернем процессе (spec 0096 §3).
+
+    Таблица не читается — `TableError`; файл больше 10 МБ и таймаут — тоже вердикт о файле
+    (`size`); ребёнок умер без ответа или ответил не таблицей — `SandboxFailedError`.
+    """
+    if len(data) > DOCUMENT_MAX_BYTES:
+        raise TableError(TableProblem.SIZE)
+    answer = await _run_child(_READ_TABLE, data)
+    if answer is None:
+        raise TableError(TableProblem.SIZE)
+    header, body = answer
+    if "table_error" in header:
+        line = header.get("line")
+        raise TableError(
+            TableProblem(header["table_error"]), line=line if isinstance(line, int) else None
+        )
+    return _table_from_child(body)
+
+
+def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
+    """Таблица из ответа ребёнка — только в форме и потолках `file_table`."""
+    try:
+        raw = json.loads(body)
+    except ValueError:
+        raise SandboxFailedError("sandbox returned a table that is not JSON") from None
+    if not isinstance(raw, list) or len(raw) > MAX_TABLE_ROWS:
+        raise SandboxFailedError("sandbox returned a malformed table")
+    rows: list[TableRow] = []
+    for item in raw:
+        if not (
+            isinstance(item, list)
+            and len(item) == 2
+            and isinstance(item[0], int)
+            and isinstance(item[1], list)
+            and len(item[1]) <= MAX_TABLE_COLUMNS
+            and all(isinstance(cell, str) and len(cell) <= MAX_CELL_CHARS for cell in item[1])
+        ):
+            raise SandboxFailedError("sandbox returned a malformed table")
+        rows.append(TableRow(item[0], tuple(item[1])))
+    return tuple(rows)
 
 
 async def check_sandbox() -> None:
@@ -201,7 +259,7 @@ def _apply_limits() -> None:
         pass
 
 
-def _answer(header: dict[str, str], body: bytes = b"") -> None:
+def _answer(header: dict[str, Any], body: bytes = b"") -> None:
     sys.stdout.buffer.write(json.dumps(header).encode() + b"\n" + body)
     sys.stdout.buffer.flush()
 
@@ -209,6 +267,9 @@ def _answer(header: dict[str, str], body: bytes = b"") -> None:
 def _child_main() -> None:  # pragma: no cover — исполняется в дочернем процессе
     _apply_limits()
     data = sys.stdin.buffer.read()
+    if sys.argv[1] == _READ_TABLE:
+        _answer_table(data)
+        return
     if sys.argv[1] == _EXTRACT_TEXT:
         # pypdf пишет предупреждение на каждый кривой объект: PDF в 15 КБ давал
         # 94 МБ stderr и жёг лимит процессора (issue #511). Вердикту они не нужны.
@@ -237,6 +298,23 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
         return
     body = prepared.data if prepared.kind is FileKind.IMAGE else b""
     _answer({"kind": prepared.kind.value}, body)
+
+
+def _answer_table(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    try:
+        rows = read_table(data)
+    except TableError as exc:
+        _answer({"table_error": exc.problem.value, "line": exc.line})
+        return
+    except MemoryError:
+        _answer({"table_error": TableProblem.SIZE.value, "line": None})
+        return
+    except Exception:
+        # Разбор упал тем, чего `file_table` не ждал, — вердикт о файле: повтор упадёт так же.
+        _answer({"table_error": TableProblem.FORMAT.value, "line": None})
+        return
+    table = [[row.line, list(row.cells)] for row in rows]
+    _answer({"rows": len(table)}, json.dumps(table, ensure_ascii=False).encode())
 
 
 if __name__ == "__main__":  # pragma: no cover
