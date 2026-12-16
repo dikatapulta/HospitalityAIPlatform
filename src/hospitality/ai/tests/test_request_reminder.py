@@ -14,7 +14,7 @@ import uuid
 
 import pytest
 
-from hospitality.ai import orchestrator
+from hospitality.ai import action_execution, orchestrator, unanswered_question
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.evals import request_reminder as evals
 from hospitality.ai.evals.bakeoff import _ensure_eval_tenant, _eval_tenant_id
@@ -194,7 +194,7 @@ async def test_failed_action_escalates_with_its_own_text_and_keeps_the_reminder(
     assert turn.kind is TurnKind.NEEDS_HUMAN
     assert turn.escalation is not None
     assert turn.escalation.reason is EscalationReason.UNKNOWN_TOOL
-    assert turn.reply_text == orchestrator._ESCALATION_TEXT
+    assert turn.reply_text == action_execution._ESCALATION_TEXT
     assert count == 1
 
 
@@ -308,7 +308,7 @@ async def test_reminder_and_unanswered_signal_both_reach_the_guest(
     signal_reply = "Про утюг в моей справке нет — на ресепшене подскажут."
     signal = ToolCall(
         id="toolu_signal",
-        name=orchestrator.UNANSWERED_QUESTION_TOOL_NAME,
+        name=unanswered_question.UNANSWERED_QUESTION_TOOL_NAME,
         arguments={"question": "есть ли утюг", "reply_to_guest": signal_reply},
     )
     with tenant_context(demo_tenant):

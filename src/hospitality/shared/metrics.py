@@ -531,7 +531,7 @@ def record_guest_reply_language_rewrite(result: str) -> None:
 
 
 def record_confirmation_gate_waived(tool: str) -> None:
-    """Учесть исполнение без гейта P-9 (зовёт ai/orchestrator, ADR-018).
+    """Учесть исполнение без гейта P-9 (зовёт ai/confirmation_gate, ADR-018).
 
     Тенант — из контекста (P-4), как ``record_emergency_intercepted``.
     """

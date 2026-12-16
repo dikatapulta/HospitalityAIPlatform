@@ -28,7 +28,7 @@ from hospitality.ai.gateway.api import (
     ToolCall,
 )
 from hospitality.ai.gateway.mock_provider import MockTurn, ScriptedLlmProvider
-from hospitality.ai.orchestrator import UNANSWERED_QUESTION_TOOL_NAME
+from hospitality.ai.unanswered_question import UNANSWERED_QUESTION_TOOL_NAME
 from hospitality.modules.guests import api as guests_api
 from hospitality.shared.config import Settings, get_settings
 from hospitality.shared.db import utc_now

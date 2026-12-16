@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from hospitality.ai import orchestrator
+from hospitality.ai import action_execution, orchestrator, unanswered_question
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.gateway.api import MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.ai.orchestrator import OrchestratorTurn, PendingAction, TurnKind
@@ -47,7 +47,7 @@ def _assert_refused(turn: OrchestratorTurn, tool_name: str) -> None:
     assert turn.kind is TurnKind.NEEDS_HUMAN
     assert turn.pending_action is None
     assert turn.created_request_ids == ()
-    assert turn.reply_text == orchestrator._ESCALATION_TEXT
+    assert turn.reply_text == action_execution._ESCALATION_TEXT
     assert turn.escalation is not None
     assert turn.escalation.reason is EscalationReason.UNKNOWN_TOOL
     assert turn.escalation.error_code == "ERR-AI-004"
@@ -65,7 +65,7 @@ async def test_urgent_request_not_offered_is_not_created(demo_tenant: uuid.UUID)
         total = await _request_total()
 
     assert [tool.name for tool in provider.calls[0].tools] == [
-        orchestrator.UNANSWERED_QUESTION_TOOL_NAME
+        unanswered_question.UNANSWERED_QUESTION_TOOL_NAME
     ]
     _assert_refused(turn, _CREATE)
     assert total == 0
@@ -147,7 +147,7 @@ async def test_stored_action_is_checked_again_on_yes(demo_tenant: uuid.UUID) -> 
 async def test_not_offered_call_keeps_the_unanswered_question(demo_tenant: uuid.UUID) -> None:
     """Сигнал «факта нет» рядом с невыданным вызовом — строка справочника есть (spec 0036 §6)."""
     signal = _call(
-        orchestrator.UNANSWERED_QUESTION_TOOL_NAME,
+        unanswered_question.UNANSWERED_QUESTION_TOOL_NAME,
         {"question": "есть ли в номере утюг", "reply_to_guest": "Этого нет в справке."},
     )
     call = _call(_CREATE, _create_arguments(urgent=True))
