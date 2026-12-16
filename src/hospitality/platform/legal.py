@@ -183,7 +183,7 @@ def _load_public_markdown(relative: Path) -> str:
     )
     raise AppError(
         code=ERR_PRIVACY_POLICY_UNAVAILABLE,
-        message="Текст политики конфиденциальности недоступен",
+        message="Privacy policy text is unavailable",
         status_code=500,
     )
 

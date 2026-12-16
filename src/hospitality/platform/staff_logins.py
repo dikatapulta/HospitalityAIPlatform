@@ -5,6 +5,8 @@
 а не отелю (ADR-008 §1), поэтому отель находится по членству; суперадмин не персонал
 отеля и в счёт не идёт, хотя членство в демо-отеле у него может быть.
 
+Здесь же — действующие учётки персонала отеля: счётчик ведомости подписки (spec 0097 §2.1).
+
 Таблицы — платформенные, вне RLS (ADR-008 §6): тенант задаёт аргумент, а не контекст.
 """
 
@@ -16,7 +18,13 @@ from typing import NamedTuple
 
 from sqlalchemy import distinct, func, select
 
-from hospitality.platform.models import StaffSession, TenantMembership, User
+from hospitality.platform.models import (
+    MembershipStatus,
+    StaffSession,
+    TenantMembership,
+    User,
+    UserStatus,
+)
 from hospitality.shared.db import platform_session_scope
 
 
@@ -51,3 +59,25 @@ async def count_staff_logins(
             )
         ).one()
     return StaffLogins(logins=int(row[0]), people=int(row[1]))
+
+
+async def count_active_staff_accounts(tenant_id: uuid.UUID) -> int:
+    """Действующие учётки персонала отеля сейчас (spec 0097 §2.1).
+
+    Учётка действует, пока действуют и членство в отеле, и сама личность: отключённый
+    сотрудник (ADR-008 §1) в счёт не идёт. Суперадмин — не персонал отеля (канон
+    `count_staff_logins`). Истории членств нет, поэтому число — на момент вызова:
+    ведомость составляют после конца месяца и замораживают его снимком.
+    """
+    async with platform_session_scope() as session:
+        total = await session.scalar(
+            select(func.count(TenantMembership.id))
+            .join(User, User.id == TenantMembership.user_id)
+            .where(
+                TenantMembership.tenant_id == tenant_id,
+                TenantMembership.status == MembershipStatus.ACTIVE,
+                User.status == UserStatus.ACTIVE,
+                User.is_platform_admin.is_(False),
+            )
+        )
+    return int(total or 0)

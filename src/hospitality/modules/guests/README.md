@@ -7,7 +7,7 @@
 идентификаторы в каналах, `Stay` — источник истины про доступ гостя, per-stay
 код заселения, ссылка привязки (QR листка гостю) и гостевые сессии. Модуль не знает о
 каналах и AI (R-5): проверку кода/ссылки и выдачу сессии зовут каналы
-(`channels/web`, `channels/telegram` — spec 0074), заселение и операции над Stay —
+(`channels/web`, `channels/telegram` — spec 0074, `channels/whatsapp` — spec 0102), заселение и операции над Stay —
 кабинет персонала (`staff_portal`, #48) и CLI (`tools/checkin`).
 
 Инварианты (ADR-008): секреты в БД — только хэши (код — bcrypt, токены —
@@ -116,6 +116,8 @@ DoD #79); после выезда доступ гаснет без grace-пер�
   статуса с `check_in_at` в `[start, end)`, свежие сверху, до 300 (больше — WARNING
   `stay_arrivals_truncated`); `guest_connected` — хоть одна сессия, включая погашенные
   выездом (список кабинета «Заселены за день», #832: границы — сутки отеля, их считает кабинет).
+  `count_stays_checked_in_between(start, end) -> int` — число таких Stay без потолка: счётчик
+  «Проживания» ведомости подписки (spec 0097 §2.1, окно — месяц отеля от вызывающего).
   `count_stay_sessions(stay_id)` — живые привязки (индикатор
   «гость подключился»). `count_guest_logins(*, created_after, created_before)` — новые
   гостевые сессии отеля в полуоткрытом окне, веб и Telegram (`logins.py`, «пульс пользы»
@@ -198,8 +200,9 @@ PII — см. `docs/PII_REGISTRY.md`):
 
 - `guests` — человек; `display_name` (PII, nullable).
 - `guest_identities` — идентификатор в канале; UNIQUE
-  `(tenant_id, kind, external_id)`; kinds: `telegram|web|phone|email|pms`
-  (создаются `web` и `telegram`).
+  `(tenant_id, kind, external_id)`; kinds: `telegram|whatsapp|web|phone|email|pms`
+  (создаются `web`, `telegram` и `whatsapp`; у `whatsapp` `external_id` — ключ чата
+  `wa-…`, а не номер телефона — spec 0102 §3).
 - `stays` — проживание; partial UNIQUE «один активный Stay на комнату»
   (`uq_stays_tenant_room_checked_in`); `guests_count` (0019; кнопки «1–4» и
   поле «другое» кабинета, `--guests` CLI; потолок `MAX_GUESTS_PER_STAY` в

@@ -363,6 +363,7 @@ forbidden_modules = [
     "hospitality.channels.showroom",
     "hospitality.channels.telegram",
     "hospitality.channels.web",
+    "hospitality.channels.whatsapp",
 ]
 
 # Контракт 4 — LLM-провайдеры вызываются только из ai/gateway (§7.2, R-5;
@@ -472,6 +473,7 @@ source_modules = [
     # Доменные модули — друг другу соседи (§5.1). Свои внутренности модулю
     # доступны: пару «модуль → его же подмодуль» import-linter пропускает сам
     # (перекрытие source и forbidden, as_packages по умолчанию).
+    "hospitality.modules.billing",
     "hospitality.modules.budgets",
     "hospitality.modules.concierge",
     "hospitality.modules.documents",
@@ -484,8 +486,16 @@ source_modules = [
     "hospitality.modules.room_service",
     "hospitality.modules.showroom",
     "hospitality.modules.table_booking",
+    "hospitality.modules.timesheet",
 ]
 forbidden_modules = [
+    "hospitality.modules.billing.export",
+    "hospitality.modules.billing.models",
+    "hospitality.modules.billing.periods",
+    "hospitality.modules.billing.plans",
+    "hospitality.modules.billing.pricing",
+    "hospitality.modules.billing.schemas",
+    "hospitality.modules.billing.statements",
     "hospitality.modules.requests.models",
     "hospitality.modules.requests.service",
     "hospitality.modules.requests.day_summary",
@@ -504,6 +514,7 @@ forbidden_modules = [
     "hospitality.modules.requests.photos",
     "hospitality.modules.requests.reopen",
     "hospitality.modules.requests.unclaimed",
+    "hospitality.modules.requests.erased_staff",
     "hospitality.modules.guests.models",
     "hospitality.modules.guests.service",
     "hospitality.modules.guests.schemas",
@@ -526,6 +537,7 @@ forbidden_modules = [
     "hospitality.modules.housekeeping.schemas",
     "hospitality.modules.housekeeping.events",
     "hospitality.modules.housekeeping.floors",
+    "hospitality.modules.housekeeping.erased_staff",
     "hospitality.modules.documents.models",
     "hospitality.modules.documents.service",
     "hospitality.modules.documents.processing",
@@ -537,6 +549,7 @@ forbidden_modules = [
     "hospitality.modules.documents.scans",
     "hospitality.modules.documents.journal",
     "hospitality.modules.documents.acts",
+    "hospitality.modules.documents.erased_staff",
     "hospitality.modules.room_service.models",
     "hospitality.modules.room_service.service",
     "hospitality.modules.room_service.schemas",
@@ -551,6 +564,7 @@ forbidden_modules = [
     "hospitality.modules.table_booking.answers",
     "hospitality.modules.table_booking.staff_view",
     "hospitality.modules.table_booking.reopen",
+    "hospitality.modules.table_booking.erased_staff",
     "hospitality.modules.showroom.request_models",
     "hospitality.modules.showroom.request_schemas",
     "hospitality.modules.showroom.request_scene",
@@ -567,6 +581,7 @@ forbidden_modules = [
     "hospitality.modules.mentor.ideas",
     "hospitality.modules.mentor.schemas",
     "hospitality.modules.mentor.activity",
+    "hospitality.modules.mentor.erased_staff",
     "hospitality.modules.showroom.models",
     "hospitality.modules.showroom.scene",
     "hospitality.modules.showroom.schemas",
@@ -591,6 +606,7 @@ forbidden_modules = [
     "hospitality.modules.memos.deposit",
     "hospitality.modules.memos.deposit_schemas",
     "hospitality.modules.memos.editions",
+    "hospitality.modules.memos.erased_staff",
     "hospitality.modules.memos.evidence",
     "hospitality.modules.memos.evidence_schemas",
     "hospitality.modules.memos.explanations",
@@ -620,6 +636,10 @@ forbidden_modules = [
     "hospitality.modules.budgets.purchases",
     "hospitality.modules.budgets.schemas",
     "hospitality.modules.budgets.service",
+    "hospitality.modules.timesheet.models",
+    "hospitality.modules.timesheet.schemas",
+    "hospitality.modules.timesheet.service",
+    "hospitality.modules.timesheet.sync",
 ]
 
 # Контракт 7 — кабинет персонала не импортируется никем, кроме composition root

@@ -173,6 +173,9 @@ def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSec
         # Образец «Продажи» (#1259) — всем: данных в нём нет, состав задают флаг и набор отеля.
         CabinetSection.SALES_SAMPLE: True,
         CabinetSection.MEMOS: True,
+        # Табель — только с отметкой `timesheet_access` (spec 0096 §8); пока нет экранов
+        # раздела (#1477), пункта нет ни у кого.
+        CabinetSection.TIMESHEET: False,
         CabinetSection.SUMMARY: is_senior,
         CabinetSection.KNOWLEDGE: is_manager,
         CabinetSection.CHAT_LOOK: is_manager,

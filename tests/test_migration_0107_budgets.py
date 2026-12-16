@@ -1,4 +1,4 @@
-"""Миграция 0101 — таблицы бюджетов подразделений и `tenant_memberships.budget_access`
+"""Миграция 0107 — таблицы бюджетов подразделений и `tenant_memberships.budget_access`
 (spec 0093 §3, issue #1317).
 
 Канон `test_migration_0087`: БД до неё, членство живого отеля, шаг вперёд. Предмет — у
@@ -27,7 +27,7 @@ _NOW = datetime.now(UTC)
 
 
 async def _insert_member(dsn: str, user_id: uuid.UUID) -> None:
-    """Членство так, как его пишет образ до 0101: без колонки отметки бюджетов."""
+    """Членство так, как его пишет образ до 0107: без колонки отметки бюджетов."""
     connection = await asyncpg.connect(dsn, timeout=5)
     try:
         await connection.execute(
@@ -53,7 +53,7 @@ async def _seed(dsn: str) -> None:
     try:
         await connection.execute(
             "INSERT INTO tenants (id, slug, name, created_at, updated_at)"
-            " VALUES ($1, 'hotel-0101', 'Hotel 0101', $2, $2)",
+            " VALUES ($1, 'hotel-0107', 'Hotel 0107', $2, $2)",
             _TENANT_ID,
             _NOW,
         )
@@ -113,10 +113,10 @@ async def _purchase_outlives_memo(dsn: str) -> tuple[uuid.UUID | None, str | Non
 
 @pytest.fixture
 def upgraded() -> Iterator[tuple[str, Config]]:
-    with temporary_database("0100") as (database_name, alembic_config):
+    with temporary_database("0105") as (database_name, alembic_config):
         dsn = database_dsn(database_name)
         asyncio.run(_seed(dsn))
-        command.upgrade(alembic_config, "0101")
+        command.upgrade(alembic_config, "0107")
         yield dsn, alembic_config
 
 
@@ -133,6 +133,6 @@ def test_purchase_keeps_memo_number_when_memo_is_erased(upgraded: tuple[str, Con
 
 def test_downgrade_and_upgrade_again(upgraded: tuple[str, Config]) -> None:
     dsn, alembic_config = upgraded
-    command.downgrade(alembic_config, "0100")
-    command.upgrade(alembic_config, "0101")
+    command.downgrade(alembic_config, "0105")
+    command.upgrade(alembic_config, "0107")
     assert asyncio.run(_marks(dsn)) == {_LIVE: None}

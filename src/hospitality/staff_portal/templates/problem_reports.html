@@ -1,0 +1,33 @@
+{# «Сообщения о проблемах» (spec 0097): что сотрудники написали кнопкой «Сообщить о проблеме».
+   Только суперадмин, остальным 404 (problem_pages.problem_reports_page); контекст —
+   problem.reports_context. Имён нет — время по часам отеля, экран (имя шаблона) и текст.
+   Своего JS нет: страница только читает. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ title }} · {{ tenant_name }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ title }}</h1>
+    <p class="page-sub">{{ page_sub }}</p>
+  </div>
+</header>
+{% if rows %}
+<table class="data-table">
+  <thead>
+    <tr><th scope="col">Когда</th><th scope="col">Экран</th><th scope="col">Сообщение</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr><td>{{ row.created }}</td><td>{{ row.page or "—" }}</td><td>{{ row.text }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("help", 20) }}</span>
+  <p class="empty-title">{{ empty }}</p>
+</div></div>
+{% endif %}
+{% endblock %}

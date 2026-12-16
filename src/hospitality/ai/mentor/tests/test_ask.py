@@ -183,6 +183,8 @@ async def test_long_history_goes_into_summary(hotel: tuple[uuid.UUID, uuid.UUID]
     summary_request = fakes.chat.calls[0]
     assert summary_request.purpose == "mentor"
     assert summary_request.messages[0].content.startswith("Новые реплики:\nСотрудник: слово")
+    # Резюме уходит в OpenAI с каждым вопросом — модель просят не называть людей (Н-2).
+    assert "Людей не называй" in (summary_request.system or "")
 
 
 @pytest.mark.usefixtures("mentor_enabled")

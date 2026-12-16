@@ -19,6 +19,7 @@ from hospitality.modules.table_booking.bookings import (
     get_options,
     request_booking,
 )
+from hospitality.modules.table_booking.erased_staff import clear_erased_staff_names
 from hospitality.modules.table_booking.models import BookingAnswer
 from hospitality.modules.table_booking.reopen import withdraw_answer_on_reopen
 from hospitality.modules.table_booking.schemas import (
@@ -90,6 +91,7 @@ __all__ = [
     "booking_request_ids",
     "bookings_for_requests",
     "cancel_by_guest",
+    "clear_erased_staff_names",
     "close_unanswered",
     "delete_abandoned_bookings",
     "detach_expired_bookings",

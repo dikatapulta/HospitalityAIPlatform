@@ -53,12 +53,21 @@
    файлами вложений (файл — раньше строки, §5.2);
 15. удаляет вопросы сотрудников «Помощнику» без ответа того же возраста через
    `ai/staff_help/unanswered.py` (spec 0094 §6: вопрос может назвать гостя или коллегу);
+15а. удаляет сообщения сотрудников «Сообщить о проблеме» того же возраста через
+   `platform/staff_problem_reports.py` (spec 0097 §4: текст может назвать гостя или коллегу);
 16. удаляет данные о проживании через публичный API модуля guests — Stay, чей
    выезд старше того же срока, с кодами, ссылками и сессиями, и гостей без Stay
    с их идентичностями; у диалогов удалённой идентичности обнуляет ссылку на неё;
    записи о согласии живут СВОЙ срок, `consent_record_retention_days` (spec 0032
    §6). Последним шагом: ссылки заявок, заказов и броней на Stay к этому моменту
-   обнулены шагами выше.
+   обнулены шагами выше;
+17. (до данных о проживании) обнуляет имена учёток, стёртых раньше СВОЕГО срока отеля
+   (`erased_staff_retention_days` от `users.erased_at`, spec 0105 §2.2), — снимки в
+   заявках, путях номеров, бронях, документах, журнале и приглашениях, учёба «Наставника» —
+   через `retention_staff.py` и публичные API модулей.
+
+После обхода отелей — шаг учётки (spec 0105 §2.3): имя «Бывший сотрудник» и логин вне
+формата у стёртых учёток, которые не держит ни один их отель (срок, записки, членство).
 
 Механика — канон периодической задачи `cleanup_terminal_events` (ADR-009) и
 канон обхода тенантов `remind_unclaimed_requests` (spec 0028 §4), но списком
@@ -91,7 +100,7 @@ from datetime import timedelta
 import structlog
 from sqlalchemy import func, select
 
-from hospitality.channels.common import retention_steps
+from hospitality.channels.common import retention_staff, retention_steps
 from hospitality.channels.common.models import Message
 from hospitality.channels.common.retention_steps import (
     ERR_CHANNEL_RETENTION_FAILED,
@@ -163,13 +172,29 @@ async def enforce_guest_text_retention(retention_days: int | None = None) -> Ret
                 total + part
                 for total, part in zip(totals, deleted._replace(tenants=0), strict=True)
             )
-        totals = totals._replace(tenants_failed=failed)
+        # Учётка общая для отелей — её шаг идёт после обхода всех (spec 0105 §2.3).
+        accounts_failed = 0
+        try:
+            accounts = await retention_staff.anonymize_erased_accounts(utc_now())
+        except Exception:
+            logger.error(
+                "guest_text_retention_failed",
+                error_code=ERR_CHANNEL_RETENTION_FAILED,
+                step="erased_accounts",
+                exc_info=True,
+            )
+            accounts, accounts_failed = 0, 1
+        totals = totals._replace(
+            tenants_failed=failed,
+            steps_failed=totals.steps_failed + accounts_failed,
+            erased_accounts_anonymized=accounts,
+        )
         # Нулевые счётчики отличают «нечего удалять» от «джоба не ходила»;
         # `tenants_failed` — «completed» пишется и при сбое (issue #410).
         logger.info(
             "guest_text_retention_completed", retention_days=retention_days, **totals._asdict()
         )
-        if failed == 0:
+        if failed == 0 and accounts_failed == 0:
             await record_worker_heartbeat(RETENTION_HEARTBEAT)
         return totals
 

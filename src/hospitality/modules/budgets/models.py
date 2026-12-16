@@ -1,7 +1,7 @@
 """ORM-модели модуля budgets: подразделения, статьи, журнал лимитов, закупки (spec 0093 §3).
 
 Все пять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
-(`platform/models.py`), RLS-блок — в миграции 0101 (копия канона 0002).
+(`platform/models.py`), RLS-блок — в миграции 0107 (копия канона 0002).
 
 Суммы — `NUMERIC(14,2)` и `Decimal` в валюте отеля, без float. Остаток нигде не хранится:
 его считает `numbers.py` из журнала лимитов и закупок (ADR-027 §2). Основание строки журнала
@@ -21,6 +21,7 @@ from sqlalchemy import (
     Date,
     Enum,
     ForeignKey,
+    Index,
     LargeBinary,
     Numeric,
     String,
@@ -123,6 +124,7 @@ class BudgetAllocation(Base):
     __table_args__ = (
         CheckConstraint("amount <> 0", name="amount_not_zero"),
         CheckConstraint("(kind = 'transfer') = (transfer_id IS NOT NULL)", name="transfer_pair"),
+        Index("ix_budget_allocations_department_id", "department_id", "period_start"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
@@ -141,14 +143,17 @@ class Purchase(Base):
     """Закупка — пара служебной записки (§4). `period_start` и `memo_number` пишет отправка;
     `over_limit_by` — насколько отправка вывела подразделение за лимит (None — не вывела).
 
-    `memo_id` — FK на `memos.id` с `SET NULL` только в миграции 0101: модуль записок отсюда
+    `memo_id` — FK на `memos.id` с `SET NULL` только в миграции 0107: модуль записок отсюда
     не импортируется (ADR-027 §3), а записку стирает срок хранения — закупка с номером
-    снимком остаётся."""
+    снимком остаётся. Строковый `ForeignKey("memos.id")` здесь нельзя: без загруженных моделей
+    записок запись закупки падает (`NoReferencedTableError`); `alembic check` этот FK
+    пропускает по имени — `_MIGRATION_ONLY_FOREIGN_KEYS` в `alembic/env.py`."""
 
     __tablename__ = "purchases"
     __table_args__ = (
         UniqueConstraint("memo_id", name="uq_purchases_memo_id"),
         CheckConstraint("amount > 0", name="amount_positive"),
+        Index("ix_purchases_department_id", "department_id", "period_start"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)

@@ -8,7 +8,7 @@
 считаются по журналу лимитов и закупкам — отдельного поля остатка нет
 ([spec 0093](../../../../docs/specs/0093-department-budgets.md), [ADR-027](../../../../docs/adr/ADR-027-department-budgets.md), #1317).
 
-Серия (spec 0093 §10): **модуль — PR 1, миграция 0101** — экраны контролёра и распорядителя
+Серия (spec 0093 §10): **модуль — PR 1, миграция 0107** — экраны контролёра и распорядителя
 (PR 2) — закупка в записке (PR 3) — предупреждения о порогах и «К оплате» (PR 4) — оплаты
 (PR 5) — ИИ-инструменты (PR 6). Маршрутов, экранов и событий в модуле нет; флаг
 `budgets_enabled` проверяет кабинет.
@@ -76,12 +76,14 @@
 
 ## Таблицы
 
-Миграция 0101, RLS-канон 0002: `departments`, `budget_articles` (название уникально у отеля,
+Миграция 0107, RLS-канон 0002: `departments`, `budget_articles` (название уникально у отеля,
 `is_active`), `department_owners` (подразделение — сотрудник), `budget_allocations` (сумма
 со знаком, не ноль; `kind` `limit` / `transfer`, у переноса — `transfer_id`; причина —
 шифртекст), `purchases` (`memo_id` — FK `memos` `ON DELETE SET NULL` и номер записки
 снимком: закупка переживает удаление записки по сроку; сумма > 0; состояние, `period_start`
-и `over_limit_by` — с отправки). PII — строка в `docs/PII_REGISTRY.md`.
+и `over_limit_by` — с отправки). PII — строка в `docs/PII_REGISTRY.md`. FK `memos` объявлен
+только в миграции; `alembic check` пропускает его по имени (`_MIGRATION_ONLY_FOREIGN_KEYS`
+в `alembic/env.py`).
 
 ## Зависимости
 
