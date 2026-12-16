@@ -81,11 +81,9 @@ services:
     image: ${APP_IMAGE:?APP_IMAGE не задан (ghcr.io/<owner>/hospitality-app:<sha>)}
     restart: unless-stopped
     logging: *logging
-    # Один uvicorn-воркер (Task 0019): реестр Prometheus живёт в процессе, и при
-    # --workers 2 (CMD образа) /metrics отдаёт счётчики случайного из двух
-    # воркеров — алертер и smoke видят половину картины. Пока нагрузка staging
-    # копеечная, честные метрики важнее второго воркера; multiprocess-реестр —
-    # Phase 1 (issue в трекере).
+    # Один процесс uvicorn, без --workers — как CMD образа (issue #53, spec 0018 §2):
+    # реестр Prometheus живёт в процессе, и при двух воркерах /metrics отдавал бы
+    # счётчики случайного из них — алертер и smoke видели бы половину картины.
     # --no-proxy-headers обязателен, а не украшение (issue #207): у uvicorn
     # proxy_headers ВКЛЮЧЁН ПО УМОЛЧАНИЮ (default=True), прослойка встаёт в стек
     # сама, и выключить её можно только явным флагом. Инертной её держит второй
@@ -187,6 +185,8 @@ services:
       ENABLE_DEMO_LOST_FOUND: ${ENABLE_DEMO_LOST_FOUND:-false}
       # Образец раздела «Продажи» (#1259): умолчание false.
       ENABLE_SALES_SAMPLE: ${ENABLE_SALES_SAMPLE:-false}
+      # «Сообщить о проблеме» (spec 0097): умолчание false.
+      ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
@@ -398,6 +398,11 @@ services:
     restart: unless-stopped
     logging: *logging
     command: ["python", "-m", "hospitality.worker"]
+    # Свой адрес метрик воркера (issue #53, spec 0018 §2): счётчики этого процесса
+    # /metrics приложения не видит. Только внутри docker-сети — ports нет, туннель
+    # сюда не ведёт; смотреть — docs/runbooks/alerts.md, «Устройство», п. 2.
+    expose:
+      - "9100"
     # Тот же образ, что app; разбор реквизитов из PDF и DOCX — дочерними процессами
     # песочницы (platform/file_sandbox.py), до двух разом.
     mem_limit: ${WORKER_MEM_LIMIT:-1g}

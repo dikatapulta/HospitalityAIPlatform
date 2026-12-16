@@ -264,7 +264,7 @@ class Settings(BaseSettings):
     # (`ai/tools/create_service_request.py`). False — инструмент НЕ попадает в
     # запрос к модели вовсе (`tools.registry.build_tool_specs`), и вместо
     # раздела «Service requests» промпта модель получает блок-запрет
-    # (`orchestrator._consultation_only_block`): модель не знает об инструменте
+    # (`system_prompt_blocks.consultation_only_block`): модель не знает об инструменте
     # и не обещает гостю действий, которых не совершит. Умолчание — выключено:
     # обратно включается одной строкой `ENABLE_SERVICE_REQUESTS=true` в
     # окружении, код инструмента и канал Telegram при этом не трогаются.
@@ -295,6 +295,11 @@ class Settings(BaseSettings):
     # отдел продаж увидел будущую работу и оставил пожелания через «Предложить идею».
     # Без БД, PMS и модели. False — страницы нет (404), пункта меню нет.
     enable_sales_sample: bool = False
+
+    # «Сообщить о проблеме» в подвале кабинета (spec 0097, #1055): поле без ИИ, строка в
+    # таблице без имени автора. Новые данные работников — на копии отеля только после
+    # подписанного допсоглашения (pilot-copy.md). False — ссылки нет, форма — 404.
+    enable_staff_problem_report: bool = False
 
     # Пункты меню-ссылки к показу руководству 05.11 (issue #628): отдельный
     # «Наставник» (hr.necturn.com) и кодекс отеля (standart.necturn.com) в новой

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 
-from hospitality.ai import orchestrator
+from hospitality.ai import orchestrator, unanswered_question
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.gateway.api import MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.ai.orchestrator import TurnKind
@@ -118,7 +118,9 @@ async def test_consultation_mode_has_no_staff_tool_and_forbids_the_promise(
     system = llm_request.system or ""
     # Сотрудника позвать нечем; остаётся только служебный сигнал «факта нет»
     # (spec 0036 §6) — заявок он не создаёт и человека не зовёт.
-    assert [tool.name for tool in llm_request.tools] == [orchestrator.UNANSWERED_QUESTION_TOOL_NAME]
+    assert [tool.name for tool in llm_request.tools] == [
+        unanswered_question.UNANSWERED_QUESTION_TOOL_NAME
+    ]
     assert "You have NO way to call a staff member" in system
     assert "point the guest to the reception desk instead" in system
 

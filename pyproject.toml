@@ -395,6 +395,15 @@ source_modules = [
     "hospitality.tools",
     # Подпакеты ai/, кроме gateway (Task 0015): зовут LLM только через gateway.
     "hospitality.ai.orchestrator",
+    # Части хода оркестратора, вынесенные из него по R-3 (#345): типы исхода,
+    # блоки системного промпта, сигнал «факта нет», исполнение действий — LLM не
+    # зовут; гейт P-9 и вердикт хода подтверждения — только через gateway.
+    "hospitality.ai.turn_outcome",
+    "hospitality.ai.system_prompt_blocks",
+    "hospitality.ai.unanswered_question",
+    "hospitality.ai.action_execution",
+    "hospitality.ai.confirmation_gate",
+    "hospitality.ai.confirmation_classifier",
     # escalation.py — контракт эскалации к человеку, LLM не зовёт (spec 0022).
     "hospitality.ai.escalation",
     # translation.py — перевод сути заявки/статуса через gateway (баг #71, spec 0021).

@@ -16,7 +16,7 @@ from prometheus_client import REGISTRY
 from sqlalchemy import select
 from structlog.testing import capture_logs
 
-from hospitality.ai import orchestrator
+from hospitality.ai import action_execution, orchestrator
 from hospitality.ai.gateway.api import MockTurn, ScriptedLlmProvider
 from hospitality.channels.base import MessageKind, NormalizedMessage
 from hospitality.channels.common import reply_language
@@ -66,7 +66,7 @@ ENGLISH_REPLY = "Breakfast is served from 07:00 to 10:30 on the ground floor."
         # Трёхъязычные статические тексты — смесь, ни на каком одном алфавите.
         (ENGLISH_GUEST, DEGRADED_REPLY, None),
         (ENGLISH_GUEST, UNSUPPORTED_REPLY, None),
-        (ENGLISH_GUEST, orchestrator._ESCALATION_TEXT, None),
+        (ENGLISH_GUEST, action_execution._ESCALATION_TEXT, None),
         (ENGLISH_GUEST, orchestrator._DECLINED_TEXT, None),
     ],
 )

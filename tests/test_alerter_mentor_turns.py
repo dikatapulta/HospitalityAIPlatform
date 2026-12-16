@@ -17,7 +17,7 @@ from prometheus_client import REGISTRY, generate_latest
 
 from hospitality.shared.config import get_settings
 from hospitality.shared.metrics import record_mentor_turn_failure
-from hospitality.tools.alerter import AlertMonitor, run_alerter
+from hospitality.tools.alerter import run_alerter
 from hospitality.tools.alerter_mentor_turns import (
     ERR_MENTOR_TURN_FAILURES,
     WINDOW_SECONDS,
@@ -25,6 +25,7 @@ from hospitality.tools.alerter_mentor_turns import (
     Key,
     read_mentor_turn_failures,
 )
+from hospitality.tools.alerter_monitor import AlertMonitor
 from tests.test_alerter import TENANT_A, TENANT_B, make_monitor, ready_probe
 
 _COOLDOWN = 900.0  # make_monitor: cooldown_seconds

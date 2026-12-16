@@ -30,6 +30,7 @@ from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import StaffRole, StaffSession, TenantMembership, User
 from hospitality.platform.staff_logins import StaffLogins
+from hospitality.platform.staff_problem_reports import record_report
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.tenancy import current_tenant_id, tenant_context
 
@@ -178,6 +179,30 @@ def test_reply_language_line_only_when_there_was_something_to_check() -> None:
         "⚠️ Ответы не на языке гостя (по алфавиту): 3 из 57.",
         "🎓 «Наставник»: 1 вопрос от 1 сотрудника.",
     ]
+
+
+def test_problem_reports_line_only_when_staff_wrote() -> None:
+    """«Сообщить о проблеме» (spec 0097): нуль — строки нет, иначе — сразу после входов."""
+    assert pulse_lines(_pulse()) == pulse_lines(_pulse()._replace(problem_reports=0))
+    lines = pulse_lines(_pulse(turns=1, people=1)._replace(problem_reports=2))
+    assert lines[1:3] == [
+        "🛠 Сообщений о проблеме от персонала: 2 — прочесть: «Разделы отеля» → "
+        "«Сообщения о проблемах».",
+        "🎓 «Наставник»: 1 вопрос от 1 сотрудника.",
+    ]
+
+
+async def test_pulse_counts_problem_reports_of_the_window(demo_tenant: uuid.UUID) -> None:
+    with tenant_context(demo_tenant):
+        await record_report("не открывается заявка", "queue")
+        now = utc_now()
+        pulse = await usage_pulse.usage_pulse(
+            demo_tenant,
+            mentor_enabled=False,
+            created_after=now - timedelta(hours=1),
+            created_before=now + timedelta(seconds=1),
+        )
+    assert pulse.problem_reports == 1
 
 
 async def test_founder_copy_carries_the_pulse_and_the_hotel_summary_does_not(
