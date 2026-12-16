@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
-from hospitality.ai.gateway import service
+from hospitality.ai.gateway import budget, service
 from hospitality.ai.gateway.api import (
     ERR_AI_PURPOSE_NOT_CONFIGURED,
     LlmImage,
@@ -103,7 +103,7 @@ def test_image_enters_the_hash_by_digest_not_by_bytes() -> None:
     changed = WITH_PHOTO.model_copy(
         update={"messages": [WITH_PHOTO.messages[0].model_copy(update={"images": [other]})]}
     )
-    payload = service._request_payload(WITH_PHOTO)
+    payload = budget._request_payload(WITH_PHOTO)
 
     assert PHOTO.sha256 in payload
     assert base64.standard_b64encode(PHOTO.data).decode("ascii") not in payload
@@ -113,17 +113,17 @@ def test_image_enters_the_hash_by_digest_not_by_bytes() -> None:
 def test_reserve_adds_the_documented_ceiling_per_image() -> None:
     """Картинка — не больше 4 784 токенов входа на любой модели (документация Anthropic)."""
     input_price, output_price = MODEL_PRICING_USD_PER_MTOK["claude-sonnet-5"]
-    chars = len(service._request_payload(WITH_PHOTO))
-    reserve_usd = service._reserve_usd(WITH_PHOTO, "claude-sonnet-5")
+    chars = len(budget._request_payload(WITH_PHOTO))
+    reserve_usd = budget._reserve_usd(WITH_PHOTO, "claude-sonnet-5")
 
-    assert reserve_usd == service._reserve_amount(
+    assert reserve_usd == budget._reserve_amount(
         chars=chars,
         input_price=input_price,
         output_tokens=WITH_PHOTO.max_tokens,
         output_price=output_price,
         images=1,
     )
-    assert reserve_usd > service._reserve_amount(
+    assert reserve_usd > budget._reserve_amount(
         chars=chars,
         input_price=input_price,
         output_tokens=WITH_PHOTO.max_tokens,

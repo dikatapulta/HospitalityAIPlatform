@@ -203,9 +203,27 @@ def test_required_check_cannot_be_skipped() -> None:
     # и ждать оба пути — иначе красные тесты или отменённый прогон дали бы merge.
     jobs = yaml.safe_load(_CI.read_text(encoding="utf-8"))["jobs"]
     check = jobs["check"]
+    full_path = ("lint", "tests", "migrations", "dev-environment")
     assert check["name"] == "check"
     assert check["if"] == "${{ always() }}"
-    assert set(check["needs"]) == {"changes", "lint", "tests", "docs-tests"}
-    for job in ("lint", "tests", "docs-tests", "audit", "migrations", "dev-environment"):
+    assert set(check["needs"]) == {"changes", "docs-tests", *full_path}
+    for job in ("docs-tests", "audit", *full_path):
         assert jobs[job]["needs"] == "changes", job
     assert "docs_only" in jobs["deploy-staging"]["if"]
+
+
+def test_required_check_holds_migrations_and_dev_environment() -> None:
+    # #1056 п. 5: PR #889 слился при красной dev-environment — её и migrations защита main
+    # не ждала. Теперь их результат — в итоге check на полном пути; audit — нет (CVE без
+    # фикса в чужом пакете merge не держит, комментарий job audit в ci.yml).
+    verdict = yaml.safe_load(_CI.read_text(encoding="utf-8"))["jobs"]["check"]["steps"][0]
+    script = verdict["run"]
+    for job, env in (
+        ("lint", "LINT"),
+        ("tests", "TESTS"),
+        ("migrations", "MIGRATIONS"),
+        ("dev-environment", "DEV_ENVIRONMENT"),
+    ):
+        assert verdict["env"][env] == f"${{{{ needs.{job}.result }}}}", job
+        assert f'require {job} "${env}"' in script, job
+    assert "audit" not in script

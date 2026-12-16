@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Final, get_args
 from urllib.parse import urlsplit
 
-from hospitality.ai.gateway import service as gateway_service
+from hospitality.ai.gateway import budget as gateway_budget
 from hospitality.ai.gateway.api import LlmProvider, MockLlmProvider, build_provider
 from hospitality.ai.showroom.navigate import MAX_TEXT_LENGTH
 from hospitality.ai.showroom.navigate import build_request as showroom_request
@@ -104,7 +104,7 @@ def estimate_budget(
     transcript: Transcript = []
     for _ in range(LONG_MAX_TURNS):
         transcript += [("guest", "г" * _SAMPLE_GUEST_CHARS), ("bot", "б" * _SAMPLE_BOT_CHARS)]
-    reserve = gateway_service._reserve_usd
+    reserve = gateway_budget._reserve_usd
     player = reserve(player_request(sample, transcript), player_model)
     today = hotel_today()
     judges = (
