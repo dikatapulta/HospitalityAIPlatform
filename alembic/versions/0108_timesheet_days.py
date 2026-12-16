@@ -1,7 +1,7 @@
 """табель: графики, назначения графика с даты, дни табеля
 
 Revision ID: 0108
-Revises: 0106
+Revises: 0107
 Create Date: 2026-12-16
 
 Spec 0096 §4–§5 (issue #1476, графики и расчёт дня модуля `timesheet`):
@@ -25,7 +25,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import SchemaItem
 
 revision = "0108"
-down_revision = "0106"
+down_revision = "0107"
 branch_labels = None
 depends_on = None
 

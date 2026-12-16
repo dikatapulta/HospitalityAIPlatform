@@ -133,6 +133,7 @@
 │  concierge/     — знания об отеле и городе, рекомендации, маршруты                    │
 │  stays/         — late checkout, доп. услуги, upsell                                  │
 │  documents/     — реквизиты, АВР, экспорт для бухгалтерии                             │
+│  budgets/       — бюджеты подразделений: лимит, закупка по записке (ADR-027)          │
 │  feedback/      — отзывы, NPS, жалобы                                                 │
 │  mentor/        — «Наставник»: обучение персонала по кодексу отеля (ADR-023)          │
 │  showroom/      — 3D-витрина: сцена, запросы групп и на бронирование (ADR-025)        │
@@ -352,7 +353,7 @@ LLM-провайдер недоступен → канал сообщает го
 │       ├── platform/        # тенанты, пользователи, RBAC, аудит, конфиг
 │       ├── channels/        # telegram, whatsapp, email, web — нормализация
 │       ├── ai/              # gateway/, orchestrator, tools/, rag/, prompts/, evals/
-│       ├── modules/         # guests, requests, housekeeping, concierge, stays, documents, feedback, mentor, showroom, sales, timesheet, analytics
+│       ├── modules/         # guests, requests, housekeeping, concierge, stays, documents, budgets, feedback, mentor, showroom, sales, timesheet, analytics
 │       ├── integrations/    # адаптеры портов: opera, onec, google_maps, dgis, kaspi, ...
 │       └── shared/          # логгер, события, ошибки, идемпотентность — общая инфраструктура
 ├── tests/

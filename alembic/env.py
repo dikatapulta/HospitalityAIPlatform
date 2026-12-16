@@ -12,6 +12,7 @@ from alembic import context
 from sqlalchemy import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
+from sqlalchemy.sql.schema import SchemaItem
 
 from hospitality.ai.gateway import (
     models as gateway_models,  # noqa: F401  (llm_call_log — Task 0014)
@@ -30,6 +31,9 @@ from hospitality.integrations.pms.opera_report import (
 )
 from hospitality.modules.billing import (
     models as billing_models,  # noqa: F401  (billing_* — spec 0097)
+)
+from hospitality.modules.budgets import (
+    models as budgets_models,  # noqa: F401  (departments, purchases, … — spec 0093 §3)
 )
 from hospitality.modules.documents import (
     models as documents_models,  # noqa: F401  (act_requests — spec 0049)
@@ -84,6 +88,25 @@ from hospitality.shared.db import Base
 
 target_metadata = Base.metadata
 
+# FK между таблицами разных доменных модулей, объявленные только в миграции: модель модуля
+# не ссылается на чужую таблицу даже строкой — иначе без загруженных моделей соседа запись
+# падает (`NoReferencedTableError`). `alembic check` такие FK по имени не сравнивает.
+_MIGRATION_ONLY_FOREIGN_KEYS = frozenset(
+    {
+        "fk_purchases_memo_id_memos",  # budgets → memos, ADR-027 §3 (миграция 0107)
+    }
+)
+
+
+def _include_object(
+    object_: SchemaItem,
+    name: str | None,
+    type_: str,
+    reflected: bool,
+    compare_to: SchemaItem | None,
+) -> bool:
+    return not (type_ == "foreign_key_constraint" and name in _MIGRATION_ONLY_FOREIGN_KEYS)
+
 
 def _database_url() -> str:
     # Тесты подставляют URL временной БД через config; иначе — настройки окружения.
@@ -104,7 +127,11 @@ def run_migrations_offline() -> None:
 
 
 def _run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        include_object=_include_object,
+    )
     with context.begin_transaction():
         context.run_migrations()
 
