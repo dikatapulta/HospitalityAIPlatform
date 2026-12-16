@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 
-from hospitality.ai.gateway import service
+from hospitality.ai.gateway import budget
 from hospitality.ai.gateway.price_list import (
     LONG_PROMPT_PRICING,
     MODEL_CACHE_PRICING_USD_PER_MTOK,
@@ -25,7 +25,7 @@ HAIKU = "claude-haiku-5-5"
 def _cost(
     input_tokens: int, output_tokens: int, *, cache_write: int = 0, cache_read: int = 0
 ) -> Decimal:
-    return service._compute_cost(
+    return budget._compute_cost(
         LlmProviderResult(
             text="",
             model=HAIKU,
@@ -75,5 +75,5 @@ def test_long_prompt_rows_are_dearer_than_base(model: str) -> None:
 
 def test_reserve_takes_long_price_when_estimate_crosses_threshold() -> None:
     """Резерв не занижен: оценка входа выше порога — цена длинного запроса."""
-    assert service._reserve_pricing(HAIKU, Decimal(100_000)) == MODEL_PRICING_USD_PER_MTOK[HAIKU]
-    assert service._reserve_pricing(HAIKU, Decimal(100_001)) == LONG_PROMPT_PRICING[HAIKU].price
+    assert budget._reserve_pricing(HAIKU, Decimal(100_000)) == MODEL_PRICING_USD_PER_MTOK[HAIKU]
+    assert budget._reserve_pricing(HAIKU, Decimal(100_001)) == LONG_PROMPT_PRICING[HAIKU].price

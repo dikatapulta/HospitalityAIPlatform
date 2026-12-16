@@ -35,8 +35,8 @@ from __future__ import annotations
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.ai.gateway.budget import _utc_day_start
 from hospitality.ai.gateway.models import LlmCallLog, LlmCallStatus
-from hospitality.ai.gateway.service import _utc_day_start
 from hospitality.platform.models import Tenant
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope
