@@ -47,6 +47,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.platform import config_cache
 from hospitality.platform.config_schema import (
+    DEFAULT_ERASED_STAFF_RETENTION_DAYS as DEFAULT_ERASED_STAFF_RETENTION_DAYS,
+)
+from hospitality.platform.config_schema import (
     DEFAULT_MENTOR_EXAM_PASS_PERCENT as DEFAULT_MENTOR_EXAM_PASS_PERCENT,
 )
 from hospitality.platform.config_schema import (
@@ -60,6 +63,12 @@ from hospitality.platform.config_schema import (
 )
 from hospitality.platform.config_schema import (
     DEFAULT_STAY_CHECKOUT_HOUR as DEFAULT_STAY_CHECKOUT_HOUR,
+)
+from hospitality.platform.config_schema import (
+    MAX_ERASED_STAFF_RETENTION_DAYS as MAX_ERASED_STAFF_RETENTION_DAYS,
+)
+from hospitality.platform.config_schema import (
+    MIN_ERASED_STAFF_RETENTION_DAYS as MIN_ERASED_STAFF_RETENTION_DAYS,
 )
 from hospitality.platform.config_schema import (
     TENANT_CONFIG_SCHEMA_VERSION as TENANT_CONFIG_SCHEMA_VERSION,

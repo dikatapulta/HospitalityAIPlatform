@@ -24,6 +24,7 @@ issue #476): ресепшен отмечает выезд по номеру ко
 | `schemas.py` | `RoomTurnoverRead`, `TurnoverReport`, `CleanedByStaff`; `ActingUser` — реэкспорт `StaffActor` |
 | `events.py` | `room_turnover.reported`, `room_turnover.status_changed` |
 | `api.py` | Публичный интерфейс (единственная точка входа извне) |
+| `erased_staff.py` | `clear_erased_staff_names(user_ids)` — снимки имён стёртых учёток на шести шагах пути номера → NULL, их раздача этажей удаляется ([spec 0105](../../../../docs/specs/0105-erased-staff-anonymization.md) §2.2; зовёт `channels/common/retention_staff.py`) |
 | `tests/` | Шаги и порядок, повторная отметка в окне и за ним, гонки (две отметки; закрытие забытого пути против «Принять»), изоляция тенантов, границы списков и счёта, ретеншн; «срочно к часу» — `test_deadline.py` |
 
 ## Публичный API

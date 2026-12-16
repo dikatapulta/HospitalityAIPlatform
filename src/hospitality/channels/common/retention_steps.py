@@ -24,6 +24,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.sql import Executable
 
 from hospitality.ai.staff_help import unanswered as staff_help_unanswered
+from hospitality.channels.common import retention_staff
 from hospitality.channels.common.models import Conversation, Message, UnansweredQuestion
 from hospitality.modules.documents import api as documents_api
 from hospitality.modules.feedback import api as feedback_api
@@ -60,6 +61,7 @@ _NO_MENTOR: Final = mentor_api.MentorRetentionStats(
     messages_deleted=0, summaries_cleared=0, ideas_deleted=0
 )
 _NO_SHOWROOM: Final = showroom_api.ShowroomRetention(anonymized=0, abandoned_deleted=0)
+_NO_ERASED_STAFF: Final[tuple[uuid.UUID, ...]] = ()
 _NO_STAY_DATA: Final = guests_api.StayDataRetentionStats(
     stays_deleted=0, guests_deleted=0, consent_records_deleted=0, deleted_identity_ids=()
 )
@@ -94,10 +96,14 @@ class RetentionRunStats(NamedTuple):
     stays_deleted: int
     guests_deleted: int
     consent_records_deleted: int
+    # Снимки имён, строки журнала и приглашений, учёба «Наставника» стёртых учёток (spec 0105).
+    erased_staff_records_cleared: int
     # Тенанты, на которых упал прогон или хотя бы один шаг (ERR-CHANNEL-004, #410).
     tenants_failed: int = 0
     # Упавшие шаги всех тенантов (#1053 п. 5).
     steps_failed: int = 0
+    # Учётки, ставшие «Бывший сотрудник», — шаг после обхода отелей (spec 0105 §2.3).
+    erased_accounts_anonymized: int = 0
 
 
 class _Steps:
@@ -132,7 +138,8 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
     """Ретеншн одного тенанта: сообщения → вопросы без ответа → диалоги →
     тексты заявок → журнал → замечания → файлы → запросы АВР → тексты «Наставника» →
     заказы в номер → брони столика → запросы из 3D-витрины → комментарии к оценкам →
-    служебные записки → вопросы «Помощнику» без ответа → данные о проживании.
+    служебные записки → вопросы «Помощнику» без ответа → имена стёртых учёток →
+    данные о проживании.
 
     Порядок важен: диалог, чьё последнее сообщение только что удалено,
     становится пустым и уходит в этом же прогоне (его `updated_at` не моложе
@@ -260,6 +267,18 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         problem_reports_deleted = await steps.run(
             "staff_problem_reports", partial(delete_reports_before, cutoff), 0
         )
+        # Стёртые учётки — свой срок отеля от `users.erased_at` (spec 0105 §2.2).
+        erased_staff_cleared = 0
+        due = await steps.run(
+            "erased_staff",
+            partial(retention_staff.due_erased_staff, tenant_id, now),
+            _NO_ERASED_STAFF,
+        )
+        if due:
+            for name, clear in retention_staff.snapshot_steps():
+                erased_staff_cleared += await steps.run(
+                    f"erased_staff:{name}", partial(clear, due), 0
+                )
         stay_data = _NO_STAY_DATA
         postponed_by = [step for step in steps.failed if step in STAY_LINK_STEPS]
         if postponed_by:
@@ -323,5 +342,6 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         stay_data.stays_deleted,
         stay_data.guests_deleted,
         stay_data.consent_records_deleted,
+        erased_staff_cleared,
         steps_failed=len(steps.failed),
     )
