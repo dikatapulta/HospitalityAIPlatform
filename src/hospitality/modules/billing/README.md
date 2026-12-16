@@ -36,7 +36,7 @@
   `starts_on` не позже месяца, на одну дату — последняя внесённая; нет — `None`. `list_plans()` —
   новые сверху.
 - `compose_statement(month, usage, *, reason=None) -> StatementRead` — следующая редакция: месяц
-  закончился и кончился не раньше `messages_retention_days` назад (иначе ERR-BILLING-002), тариф
+  закончился, а начался не раньше `messages_retention_days` назад (иначе ERR-BILLING-002), тариф
   месяца есть (иначе ERR-BILLING-001), со второй редакции — причина (иначе ERR-BILLING-003).
   `usage` не за окно месяца — `ValueError` (ошибка вызывающего).
 - `list_statements()` — все редакции с отметками, новые месяцы и редакции сверху;

@@ -73,11 +73,13 @@ def ensure_month_countable(window: MonthWindow) -> None:
             f"Месяц {window.month:%Y-%m} ещё не закончился по времени отеля — "
             "ведомость составляют после его конца."
         )
+    # Срок хранения отсчитывается от начала месяца: его первые сообщения удаляются раньше
+    # последних, и неполный месяц дал бы ложно малые счётчики без единого признака.
     retention_days = get_settings().messages_retention_days
-    if window.end < utc_now() - timedelta(days=retention_days):
+    if window.start < utc_now() - timedelta(days=retention_days):
         raise refuse_month(
-            f"Месяц {window.month:%Y-%m} кончился больше {retention_days} дней назад: "
-            "сообщения и проживания за него уже удалены сроком хранения, счётчики были бы "
+            f"Месяц {window.month:%Y-%m} начался больше {retention_days} дней назад: "
+            "сообщения и проживания его начала уже удалены сроком хранения, счётчики были бы "
             "ложно малы."
         )
 

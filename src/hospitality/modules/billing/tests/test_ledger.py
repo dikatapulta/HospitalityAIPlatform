@@ -76,12 +76,18 @@ async def test_statement_only_for_a_finished_countable_month_with_a_plan(
             billing_api.ERR_BILLING_MONTH_REFUSED,
             billing_api.compose_statement(FEBRUARY, await usage(FEBRUARY)),
         )
-        # Сообщения и проживания января к июню удалены сроком хранения (90 дней).
-        clock.now = datetime(2027, 6, 1, tzinfo=UTC)
-        await _refused(
-            billing_api.ERR_BILLING_MONTH_REFUSED,
-            billing_api.compose_statement(JANUARY, await usage()),
-        )
+        # Сообщения 31 декабря (19:00 UTC — полночь 1 января в Алматы) удаляются сроком
+        # хранения (90 дней) 31 марта: с этого момента январь неполон, хотя кончился
+        # меньше 90 дней назад.
+        for refused_at in (
+            datetime(2027, 3, 31, 19, 1, tzinfo=UTC),
+            datetime(2027, 6, 1, tzinfo=UTC),
+        ):
+            clock.now = refused_at
+            await _refused(
+                billing_api.ERR_BILLING_MONTH_REFUSED,
+                billing_api.compose_statement(JANUARY, await usage()),
+            )
         clock.now = datetime(2027, 2, 10, 6, tzinfo=UTC)
         with pytest.raises(ValueError, match="не за окно"):
             await billing_api.compose_statement(JANUARY, await usage(FEBRUARY))
