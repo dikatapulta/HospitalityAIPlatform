@@ -326,6 +326,12 @@ class TenantMembership(Base):
     # Отметка «Руководство» (spec 0077 §6, #1394): пишет менеджер вместе с этапом, действует
     # только у `senior` — объяснение у такого требует лишь руководство с этапом выше.
     memo_leadership: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Отметка доступа к «Продажам» (spec 0098 §9): `rooms:member`, `events:head`, `viewer` —
+    # значение и права — `sales_access.py`, пишет `staff_sales_access`. Пусто — раздела нет;
+    # умолчание в БД — ради отката.
+    sales_access: Mapped[list[str]] = mapped_column(
+        ARRAY(String(16)), default=list, server_default=text("'{}'")
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 

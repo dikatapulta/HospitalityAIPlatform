@@ -28,6 +28,7 @@ from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.memo_config import MemoTemplate
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
 from hospitality.platform.models import Tenant
+from hospitality.platform.sales_config import SalesConfig
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.onboard_tenant import (
@@ -857,6 +858,33 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     assert stored.memo_attachments_enabled is True
     assert stored.memo_archive_selection_enabled is True
     assert (stored.memo_deposit_refund_enabled, stored.memo_deposit_refund) == (True, deposit)
+
+
+async def test_onboarding_keeps_sales_settings_of_existing_tenant() -> None:
+    """Флаг и правила отдела продаж (spec 0098 §10) в профиле отеля не живут — повторный
+    онбординг их не стирает (класс #177): иначе раздел выключился бы, а порог группы и
+    причины отказа вернулись бы к умолчаниям."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_category_key="housekeeping",
+    )
+    config = await _stored_config()
+    assert (config.sales_enabled, config.sales) == (False, SalesConfig())
+    rules = SalesConfig(group_min_rooms=8, booking_category_key="housekeeping", comp_rooms_per=15)
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session, tenant_id, config.model_copy(update={"sales_enabled": True, "sales": rules})
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    stored = await _stored_config()
+    assert (stored.sales_enabled, stored.sales) == (True, rules)
 
 
 async def test_onboarding_keeps_guest_chat_look_of_existing_tenant() -> None:

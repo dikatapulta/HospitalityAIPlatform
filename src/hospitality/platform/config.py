@@ -74,6 +74,7 @@ from hospitality.platform.memo_config import (
 )
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate
 from hospitality.platform.models import Tenant
+from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
@@ -575,6 +576,13 @@ class TenantConfig(BaseModel):
     # ключ чтение не роняет (#387). Пишет `tools/cabinet_sections`; в профиле отеля поля
     # нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1 (§6).
     cabinet_sections: tuple[str, ...] | None = None
+    # Раздел «Продажи» (spec 0098 §2, ADR-030): `false` — операции модуля `sales` отвечают 404
+    # ERR-SALES-001. Включают руками после допсоглашения о новых категориях данных (§9); на
+    # staging — сид под `STAGING_ALL_FEATURES`. Правила отдела — `sales` (`sales_config.py`,
+    # умолчания §10). В профиле отеля полей нет — онбординг переносит оба (класс #177).
+    # Аддитивно → версия 1 (§6).
+    sales_enabled: bool = False
+    sales: SalesConfig = Field(default_factory=SalesConfig)
 
     @field_validator("cabinet_sections")
     @classmethod

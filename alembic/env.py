@@ -44,6 +44,10 @@ from hospitality.modules.requests import models as requests_models  # noqa: F401
 from hospitality.modules.room_service import (
     models as room_service_models,  # noqa: F401  (spec 0038)
 )
+from hospitality.modules.sales import (
+    client_models as sales_client_models,  # noqa: F401  (spec 0098 §3, клиенты)
+)
+from hospitality.modules.sales import models as sales_models  # noqa: F401  (spec 0098)
 from hospitality.modules.showroom import (
     models as showroom_models,  # noqa: F401  (spec 0069)
 )

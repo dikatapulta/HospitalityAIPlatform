@@ -84,6 +84,7 @@ from hospitality.platform.memo_config import (
     DEFAULT_MEMO_TEMPLATES,
 )
 from hospitality.platform.models import Tenant
+from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import QUOTA_PRICE_MINOR_PER_TENGE, ServiceQuota
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
@@ -246,7 +247,8 @@ def build_config(
     (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
     настройкой `memo_deposit_refund` (spec 0095 §3), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
-    разделов кабинета `cabinet_sections` (spec 0087), вид
+    разделов кабинета `cabinet_sections` (spec 0087), раздел «Продажи» — флаг
+    `sales_enabled` с правилами отдела `sales` (spec 0098 §2, §10), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
     `guest_reminder_raise_after` (spec 0070 §6) переносятся из прежнего конфига — это
@@ -330,6 +332,8 @@ def build_config(
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
             cabinet_sections=previous.cabinet_sections if previous else None,
+            sales_enabled=previous.sales_enabled if previous else False,
+            sales=previous.sales if previous else SalesConfig(),
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous

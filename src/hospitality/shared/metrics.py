@@ -284,6 +284,12 @@ showroom_requests_total = Counter(
     "booking (в службу бронирования)",
     labelnames=("tenant_id", "kind"),
 )
+sales_inquiries_total = Counter(
+    "sales_inquiries_total",
+    "Запросы отдела продаж (spec 0098 §9): department — rooms | events; source — mail | "
+    "whatsapp | phone | booking_site | site | linkedin | news | other",
+    labelnames=("tenant_id", "department", "source"),
+)
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
     "Отправки веб-пуша на телефоны персонала (spec 0050 §9): delivered | gone — подписки "
@@ -682,6 +688,16 @@ def record_showroom_request(kind: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     showroom_requests_total.labels(tenant_id=tenant_label, kind=kind).inc()
+
+
+def record_sales_inquiry(department: str, source: str) -> None:
+    """Учесть записанный запрос отдела продаж (зовёт modules/sales, spec 0098 §9).
+
+    Тенант — из контекста (P-4), как ``record_showroom_request``.
+    """
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    sales_inquiries_total.labels(tenant_id=tenant_label, department=department, source=source).inc()
 
 
 def record_staff_push_send(outcome: str) -> None:
