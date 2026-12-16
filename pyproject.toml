@@ -363,6 +363,7 @@ forbidden_modules = [
     "hospitality.channels.showroom",
     "hospitality.channels.telegram",
     "hospitality.channels.web",
+    "hospitality.channels.whatsapp",
 ]
 
 # Контракт 4 — LLM-провайдеры вызываются только из ai/gateway (§7.2, R-5;

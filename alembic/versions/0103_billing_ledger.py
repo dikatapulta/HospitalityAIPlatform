@@ -1,7 +1,7 @@
 """учёт подписки отеля: тариф, ведомость за месяц, отметки оператора
 
 Revision ID: 0103
-Revises: 0101
+Revises: 0102
 Create Date: 2026-12-16
 
 Spec 0097 §2.2–2.4 (issue #1195, ADR-029):
@@ -27,7 +27,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0103"
-down_revision = "0101"
+down_revision = "0102"
 branch_labels = None
 depends_on = None
 

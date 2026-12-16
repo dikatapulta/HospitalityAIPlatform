@@ -41,13 +41,13 @@ from sqlalchemy import select
 
 from hospitality.ai.gateway.api import LlmProvider
 from hospitality.channels.base import NormalizedMessage
+from hospitality.channels.common.binding import resolve_binding, storable
 from hospitality.channels.common.consent import is_consent_current
 from hospitality.channels.common.store import (
     ensure_conversation,
     insert_inbound_message,
     load_consent_version,
 )
-from hospitality.channels.telegram.binding import resolve_binding, storable
 from hospitality.channels.telegram.client import TelegramSender
 from hospitality.channels.telegram.consent import handle_pre_consent
 from hospitality.channels.telegram.guest import handle_guest_message
@@ -55,6 +55,7 @@ from hospitality.channels.telegram.normalize import CHANNEL, normalize_update
 from hospitality.channels.telegram.outbound import send_reply
 from hospitality.channels.telegram.schemas import TelegramUpdate
 from hospitality.channels.telegram.staff import handle_staff_message
+from hospitality.modules.guests import api as guests_api
 from hospitality.platform.config import load_tenant_config
 from hospitality.platform.models import Tenant
 from hospitality.shared.config import get_settings
@@ -117,7 +118,11 @@ async def process_update(
 
         # Привязка гостя к Stay (spec 0074 §2) — до записи: попытка кода у
         # непривязанного ложится в `messages` без самого кода (§2.1).
-        binding = None if is_staff else await resolve_binding(normalized.chat_id)
+        binding = (
+            None
+            if is_staff
+            else await resolve_binding(guests_api.GuestIdentityKind.TELEGRAM, normalized.chat_id)
+        )
         stored = normalized if is_staff or binding is not None else storable(normalized)
         message_id = await insert_inbound_message(conversation_id, stored, correlation_id)
         if message_id is None:

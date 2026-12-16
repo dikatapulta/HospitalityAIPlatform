@@ -97,6 +97,9 @@ from hospitality.channels.telegram.usage_pulse import ERR_USAGE_QUIET_DAY, send_
 from hospitality.channels.web.documents import messages as act_request_messages
 from hospitality.channels.web.menu import messages as room_service_messages
 from hospitality.channels.web.table import messages as table_booking_messages
+from hospitality.channels.whatsapp import push as whatsapp_push
+from hospitality.channels.whatsapp import redelivery as whatsapp_redelivery
+from hospitality.channels.whatsapp.client import build_whatsapp_sender
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.pms import build_pms
 from hospitality.integrations.web_push import build_web_push
@@ -202,6 +205,13 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # (issue #209): реплику кладёт в outbox процесс app (обработчик вебхука),
     # дожимает — этот процесс.
     telegram_redelivery.register(sender=sender)
+    # WhatsApp (spec 0102 §4): дожим ответа гостю и доставка итога заявки гостю,
+    # молчащему в WhatsApp, — окно 24 часа и шаблоны. Регистрируются и при снятом
+    # ENABLE_WHATSAPP: диалог, оставшийся с прошлого включения, получит «не ушло»
+    # (ERR-WHATSAPP-002) и «⚠️» службе, а не тихую запись в историю.
+    whatsapp_sender = build_whatsapp_sender(get_settings())
+    whatsapp_redelivery.register(sender=whatsapp_sender)
+    whatsapp_push.register(sender=whatsapp_sender)
     # Вход и действия суперадмина — уведомление основателю алерт-ботом
     # (spec 0044 §6): событие пишется в одной транзакции с действием, а пара
     # TELEGRAM_ALERT_* есть только у этого процесса.

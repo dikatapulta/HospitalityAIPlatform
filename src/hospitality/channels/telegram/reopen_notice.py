@@ -7,7 +7,8 @@
 
 Адрес, язык и доставка — как у итога (`notifications.py`): диалог-источник заявки
 (`request_origins`), канонический русский текст и один вызов перевода, деградация —
-канонический текст; telegram — push, web — запись исходящего. Отдельным файлом:
+канонический текст; доставка — `guest_delivery.py`. Не ушло «выполнена» — нет и
+поправки: её ключ проверяется по записанному итогу. Отдельным файлом:
 `notifications.py` и без него за границей R-3. Заявки форм (заказ, бронь, АВР,
 витрина) домен вернуть не даёт — их шаги гостю ведут свои подписчики.
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 from typing import Final
 
 from hospitality.ai.gateway.api import Deadline, LlmProvider
+from hospitality.channels.common.guest_push import GuestNotice, GuestNoticeKind
 from hospitality.channels.common.store import (
     load_conversation_address,
     load_request_origin_conversation,
@@ -24,7 +26,7 @@ from hospitality.channels.common.store import (
     record_outbound_message,
 )
 from hospitality.channels.telegram.client import TelegramSender
-from hospitality.channels.telegram.normalize import CHANNEL
+from hospitality.channels.telegram.guest_delivery import deliver_to_guest
 from hospitality.channels.telegram.notifications import (
     GUEST_DONE_KEY_TEMPLATE,
     NOTIFICATION_LLM_DEADLINE_SECONDS,
@@ -99,13 +101,23 @@ async def notify_guest_on_request_reopened(
         translate_provider,
         Deadline.after(NOTIFICATION_LLM_DEADLINE_SECONDS),
     )
-    sent_id = await sender.send_message(chat_id, text) if channel == CHANNEL else None
+    delivery = await deliver_to_guest(
+        conversation_id,
+        channel,
+        chat_id,
+        GuestNotice(GuestNoticeKind.REQUEST_REOPENED, text, request.summary, target_language),
+        request=request,
+        idempotency_key=idempotency_key,
+        sender=sender,
+    )
+    if not delivery.delivered:
+        return  # гостю не ушло, служба предупреждена — в историю диалога не пишем
     # Без `request_id`: под поправкой веб-чат кнопок оценки не ставит (spec 0076 §4.1).
     await record_outbound_message(
         conversation_id,
         text,
         current_correlation_id(),
-        external_message_id=sent_id,
+        external_message_id=delivery.external_message_id,
         idempotency_key=idempotency_key,
     )
     logger.info(

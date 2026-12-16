@@ -32,6 +32,7 @@
 | `table_booking_config.py` | Бронь столика ([spec 0064](../../../docs/specs/0064-table-booking.md) §2.6): `TableBookingConfig` (флаг, до 10 ресторанов, ключи уникальны, `is_open`), `RestaurantConfig` (ключ, `names`/`note`, служба, часы посадки — местные, тот же день, `max_party` 1–30) — поле `TenantConfig.table_booking` | #702 |
 | `memo_config.py` | Служебные записки ([spec 0077](../../../docs/specs/0077-staff-memos.md) §6–§8): `MemoTemplate` (ключ, название до 80, текст до 2000; до 10, ключи уникальны), набор по умолчанию «О закупке» / «О неисправности» / «О замене смены», срок хранения 365–3650 дней (умолчание 1095), праздники — даты, до 120, час утреннего уведомления «09:00» (§14.3) — поля `TenantConfig.memo_templates`, `memo_retention_days`, `holidays`, `memo_digest_local_time` | #936, #1381 |
 | `showroom_config.py` | 3D-витрина ([spec 0069](../../../docs/specs/0069-sales-showroom-3d.md) §2.5): `ShowroomConfig` — режимы (`enabled`, код доступа: bcrypt-хэш и версия, `public_enabled`), службы запросов `sales_category_key` / `booking_category_key`, `booking_max_guests` 1–30, `assistant_enabled`, `contact_note` — поле `TenantConfig.showroom`; код ставит только команда `showroom_access_code`, онбординг его переносит | #803 |
+| `whatsapp_config.py` | Шаблоны WhatsApp ([spec 0102](../../../docs/specs/0102-whatsapp-channel.md) §4.3): `WhatsAppTemplate` (имя, языки — первый запасной), виды уведомлений `WHATSAPP_TEMPLATE_KINDS` и проверка ключей — поле `TenantConfig.whatsapp_templates` | #1192 |
 | `seed.py` | Идемпотентный сид демо-тенанта «Demo Hotel» (`make seed`; выполняется на каждом деплое staging) | 0011 |
 | `auth.py` | Аутентификация HTTP (§11): звенья `TenantResolver` — сервисный токен (0013) и staff-сессия + slug кабинета (#48 PR C, ADR-008 §6) + FastAPI-зависимость канонического эндпоинта | 0013, #48 |
 | `staff_auth.py` | Аутентификация персонала (spec 0033 §3, spec 0037 §3, ADR-008 §1): отель по коду (`find_hotel`), login/logout по логину отеля, сессии кабинета, `require_role` (в т.ч. fail-closed сверка RLS-контекста), деактивация (гасит и ключи подписи) | #48 PR B, #368 |
@@ -193,6 +194,11 @@
   координаты (широта −90…90, долгота −180…180). `None` — блока нет и при
   `ENABLE_CONCIERGE_CITY`. Источник — файл профиля; профиль без ключа переносит прежнее
   значение; демо-отелю сид ставит Алматы.
+- `TenantConfig.whatsapp_templates: dict[str, WhatsAppTemplate]` — вид уведомления гостю
+  (`WHATSAPP_TEMPLATE_KINDS`) → одобренный Meta шаблон: имя и языки, первый — запасной
+  ([spec 0102](../../../docs/specs/0102-whatsapp-channel.md) §4.3). Вида нет — гостю,
+  молчащему больше суток, уведомление не уходит. Пишется по рунбуку канала, онбординг
+  переносит прежнее значение.
 - `config.LocalizedText` — текст, который отель пишет сам на языках гостя (spec 0038
   Р-6): `en` обязателен, `ru` / `kk` — по желанию, пробельный перевод = нет перевода,
   чужой язык — ошибка; `text_for(language)` с откатом на английский, `as_json()` — форма

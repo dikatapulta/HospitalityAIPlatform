@@ -48,6 +48,7 @@ _ZERO = {
     "guest_code_verify_ip": 0.0,
     "guest_code_verify": 0.0,
     "guest_code_verify_telegram": 0.0,
+    "guest_code_verify_whatsapp": 0.0,
 }
 
 
@@ -59,6 +60,7 @@ def doors(
         "guest_code_verify_ip": code_ip,
         "guest_code_verify": code_room,
         "guest_code_verify_telegram": code_chat,
+        "guest_code_verify_whatsapp": 0.0,
     }
 
 

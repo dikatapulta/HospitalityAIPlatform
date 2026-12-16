@@ -112,6 +112,10 @@ from hospitality.platform.room_service_config import (
 )
 from hospitality.platform.room_service_config import RoomServiceCatalogKey as RoomServiceCatalogKey
 from hospitality.platform.room_service_config import RoomServiceConfig as RoomServiceConfig
+from hospitality.platform.whatsapp_config import (
+    WHATSAPP_TEMPLATE_KINDS as WHATSAPP_TEMPLATE_KINDS,
+)
+from hospitality.platform.whatsapp_config import WhatsAppTemplate as WhatsAppTemplate
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 
