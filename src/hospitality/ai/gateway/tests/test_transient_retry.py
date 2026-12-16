@@ -14,7 +14,7 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from hospitality.ai.gateway import retry, service
+from hospitality.ai.gateway import budget, retry, service
 from hospitality.ai.gateway.api import (
     ERR_AI_PROVIDER_ERROR,
     Deadline,
@@ -226,4 +226,4 @@ def test_lease_outlasts_every_attempt_and_every_retry_after_pause() -> None:
     )
     worst_call = 3 * 30.0 + 2 * 30.0  # три попытки и две паузы по потолку
 
-    assert service._reservation_lease_seconds(settings) > worst_call
+    assert budget._reservation_lease_seconds(settings) > worst_call

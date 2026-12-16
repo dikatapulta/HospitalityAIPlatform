@@ -178,7 +178,7 @@ the hotel itself.
 Факты стабильны у тенанта сутками — их место в кэшируемой части.
 
 **Цена.** Оценка входа — канон шлюза «2 знака на токен» для кириллицы
-([`ai/gateway/service.py`](../../src/hospitality/ai/gateway/service.py)):
+([`ai/gateway/budget.py`](../../src/hospitality/ai/gateway/budget.py)):
 полный справочник в 3000 знаков ≈ 1500 токенов, вместе с правилом языка
 (§8.2) — ≈1 950 (замер `messages.count_tokens` в #343: 2 934 знака → 1 944
 токена). По цене входа Sonnet 5 ($2/Mtok, прайс-лист `MODEL_PRICING_USD_PER_MTOK`)

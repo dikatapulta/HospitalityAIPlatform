@@ -104,6 +104,15 @@
 нет — `—`; у алерта воркера это correlation id публикации события) и ссылку на
 этот runbook.
 
+**Хронология по correlation id** ([spec 0097](../specs/0097-incident-timeline.md)) — вместо ручного
+`grep <correlation_id>` по логам: ход запроса по app и worker — время UTC и по поясу отеля, процесс,
+событие, код, отель — со статьями кодов из [errors.md](errors.md), черновиком отчёта об инциденте.
+Из каталога контура:
+`docker compose -f docker-compose.staging.yml logs --no-color app worker | docker compose -f docker-compose.staging.yml exec -T app python -m hospitality.tools.incident <correlation_id> | tee logs/incident-<correlation_id>.md`.
+«Записей нет» — запрос старше последнего деплоя: вместо первой команды — `zcat logs/containers-*.log.gz`.
+Трасс стека и текстов гостя в черновике нет — за ними `grep <correlation_id>` по логу, как раньше.
+Копия отеля получает команду вместе с обновлением своего образа; до того — `No module named` и ручной `grep`.
+
 **Контур — по префиксу** (#389): `[staging]` — staging (`/opt/hospitality`,
 `staging.necturn.com`), `[pilot]` — гостевая копия с живыми гостями
 (`/home/deploy/hospitality-pilot`, `app.necturn.com`, [pilot-copy.md](pilot-copy.md)).
@@ -168,8 +177,8 @@ ERR-OPS-010. Частота — строка `ALERT_STATE_REPEAT_SECONDS` в `.e
 1. Открыть Sentry → Issues, отсортировать по последнему событию: каждый 5xx —
    событие с `correlation_id` и стеком. Это самый быстрый путь к причине.
 2. Без Sentry: `docker compose -f docker-compose.staging.yml logs app | grep unhandled_error`
-   — записи содержат `correlation_id`; полный след запроса —
-   `grep <correlation_id>` по логам (docs/runbooks/errors.md, «Как найти ошибку в логах»).
+   — записи содержат `correlation_id`; ход запроса и черновик отчёта по нему — команда
+   из абзаца «Хронология по correlation id» в начале файла.
 3. Если всплеск начался сразу после деплоя — откат: `./deploy.sh <предыдущий образ>`
    (docs/runbooks/deploy.md).
 4. Повторный алерт о продолжающемся всплеске придёт не раньше, чем через
