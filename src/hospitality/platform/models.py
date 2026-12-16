@@ -142,6 +142,13 @@ class MembershipStatus(enum.StrEnum):
     REVOKED = "revoked"
 
 
+class BudgetAccess(enum.StrEnum):
+    """Отметка доступа к бюджетам подразделений на членстве (spec 0093 §6)."""
+
+    CONTROLLER = "controller"  # ведёт подразделения и лимиты, видит все бюджеты
+    VIEWER = "viewer"  # «наблюдатель»: видит все бюджеты, не меняет
+
+
 class StaffRole(enum.StrEnum):
     """Уровень сотрудника в отеле — одна из двух настроек членства (spec 0045 §2).
 
@@ -219,6 +226,13 @@ _staff_role_column_type = Enum(
     name="staff_role_key",
     native_enum=False,
     length=32,
+    values_callable=lambda members: [member.value for member in members],
+)
+_budget_access_column_type = Enum(
+    BudgetAccess,
+    name="budget_access",
+    native_enum=False,
+    length=16,
     values_callable=lambda members: [member.value for member in members],
 )
 # Ключ службы = `request_categories.key` (String(63) там же).
@@ -326,6 +340,9 @@ class TenantMembership(Base):
     # Отметка «Руководство» (spec 0077 §6, #1394): пишет менеджер вместе с этапом, действует
     # только у `senior` — объяснение у такого требует лишь руководство с этапом выше.
     memo_leadership: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Доступ к бюджетам подразделений (spec 0093 §6): контролёр или наблюдатель; ставит только
+    # суперадмин по приказу отеля (PR 2 серии). Уровень (`role_key`) прав на бюджет не даёт.
+    budget_access: Mapped[BudgetAccess | None] = mapped_column(_budget_access_column_type)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 

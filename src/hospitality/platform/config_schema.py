@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from hospitality.platform.budget_config import BudgetSettings
 from hospitality.platform.config_values import LOCAL_TIME_PATTERN
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_facts import HotelFact, ensure_valid_hotel_facts
@@ -206,6 +207,12 @@ class TenantConfig(RequestSettings):
     # отеля полей нет — онбординг переносит оба (класс #177). Аддитивно → версия 1.
     memo_deposit_refund_enabled: bool = False
     memo_deposit_refund: DepositRefundTemplate | None = None
+    # Раздел кабинета «Бюджеты» (spec 0093 §2, #1317): `false` — раздела нет. Закупка идёт
+    # служебной запиской, поэтому включить без `memos_enabled` нельзя (валидатор ниже).
+    # Настройки — `budget_config.py`. Включают руками по слову основателя; в профиле отеля
+    # полей нет — онбординг переносит оба (класс #177). Аддитивно → версия 1.
+    budgets_enabled: bool = False
+    budgets: BudgetSettings = BudgetSettings()
     # Логотип печатных бумаг отеля (spec 0077 §5.1): строка `uploaded_files` назначения
     # `document_logo`, грузит менеджер; `None` — нет. Гостю не виден — знак чата живёт в
     # `guest_chat_look`. Онбординг переносит (класс #177). Аддитивно → версия 1.
@@ -321,6 +328,13 @@ class TenantConfig(RequestSettings):
         # spec 0076 §4.4: карточку пальца вниз заводить некуда — оценки не включить.
         if self.guest_feedback_enabled and self.escalation_category_key is None:
             raise ValueError("guest_feedback_enabled requires escalation_category_key")
+        return self
+
+    @model_validator(mode="after")
+    def _budgets_need_memos(self) -> TenantConfig:
+        # spec 0093 §2: закупку несёт на подпись служебная записка — без записок её не оформить.
+        if self.budgets_enabled and not self.memos_enabled:
+            raise ValueError("budgets_enabled requires memos_enabled")
         return self
 
     @property

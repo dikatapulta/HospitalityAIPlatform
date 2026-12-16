@@ -1,0 +1,125 @@
+"""Числа подразделения на сегодня (spec 0093 §3) — считаются, а не хранятся (ADR-027 §2).
+
+- лимит — сумма строк журнала лимитов в охвате;
+- обязательства — суммы закупок охвата в `pending` и `approved`: занято с отправки записки;
+- оплачено — ноль, пока нет оплат из учётной системы (PR 5 серии: тогда обязательство
+  закупки уменьшается на оплаченное по ней, но не ниже нуля);
+- свободно = лимит − обязательства − оплачено; израсходовано = (обязательства + оплачено) / лимит.
+
+Период закупки — по дню отеля в момент отправки (`purchases.period_start`).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Collection
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from hospitality.modules.budgets.access import load_viewer, not_found
+from hospitality.modules.budgets.models import (
+    BudgetAllocation,
+    Department,
+    Purchase,
+    PurchaseState,
+)
+from hospitality.modules.budgets.periods import BudgetScope, budget_scope, hotel_config, hotel_today
+from hospitality.modules.budgets.schemas import BudgetNumbers
+from hospitality.shared.db import session_scope
+
+if TYPE_CHECKING:
+    from hospitality.platform.staff_auth import StaffContext
+
+ZERO = Decimal("0.00")
+COMMITTED_STATES = (PurchaseState.PENDING, PurchaseState.APPROVED)
+
+
+def spent_percent(limit: Decimal, spent: Decimal) -> int | None:
+    """Целый процент вниз; лимита нет или он не больше нуля — None."""
+    if limit <= 0:
+        return None
+    return int((spent * 100) // limit)
+
+
+async def compute_numbers(
+    session: AsyncSession, department_ids: Collection[uuid.UUID], scope: BudgetScope
+) -> dict[uuid.UUID, BudgetNumbers]:
+    """Числа подразделений в сессии вызывающего — отправка закупки считает их под блокировкой."""
+    if not department_ids:
+        return {}
+    ids = set(department_ids)
+    limits = {
+        department_id: total
+        for department_id, total in await session.execute(
+            select(BudgetAllocation.department_id, func.sum(BudgetAllocation.amount))
+            .where(
+                BudgetAllocation.department_id.in_(ids),
+                BudgetAllocation.period_start.between(scope.first, scope.current),
+            )
+            .group_by(BudgetAllocation.department_id)
+        )
+    }
+    committed = {
+        department_id: total
+        for department_id, total in await session.execute(
+            select(Purchase.department_id, func.sum(Purchase.amount))
+            .where(
+                Purchase.department_id.in_(ids),
+                Purchase.state.in_(COMMITTED_STATES),
+                Purchase.period_start.between(scope.first, scope.current),
+            )
+            .group_by(Purchase.department_id)
+        )
+    }
+    result: dict[uuid.UUID, BudgetNumbers] = {}
+    for department_id in ids:
+        limit = limits.get(department_id) or ZERO
+        busy = committed.get(department_id) or ZERO
+        paid = ZERO
+        result[department_id] = BudgetNumbers(
+            department_id=department_id,
+            period_start=scope.current,
+            scope_start=scope.first,
+            limit=limit,
+            committed=busy,
+            paid=paid,
+            free=limit - busy - paid,
+            spent_percent=spent_percent(limit, busy + paid),
+        )
+    return result
+
+
+async def _current_scope(staff: StaffContext) -> BudgetScope:
+    config = await hotel_config(staff.tenant_id)
+    return budget_scope(hotel_today(config), config.budgets)
+
+
+async def department_numbers(staff: StaffContext, department_id: uuid.UUID) -> BudgetNumbers:
+    """Числа одного подразделения; не видит его — ERR-BUDGET-001."""
+    scope = await _current_scope(staff)
+    async with session_scope() as session:
+        viewer = await load_viewer(session, staff)
+        viewer.require_view(department_id)
+        if await session.get(Department, department_id) is None:
+            raise not_found()
+        return (await compute_numbers(session, [department_id], scope))[department_id]
+
+
+async def list_numbers(staff: StaffContext) -> list[BudgetNumbers]:
+    """Сводка (§8): действующие подразделения, которые сотрудник видит, — по убыванию
+    процента, без лимита — в конце."""
+    scope = await _current_scope(staff)
+    async with session_scope() as session:
+        viewer = await load_viewer(session, staff)
+        ids = (
+            await session.scalars(select(Department.id).where(Department.is_active.is_(True)))
+        ).all()
+        visible = [department_id for department_id in ids if viewer.can_view(department_id)]
+        numbers = await compute_numbers(session, visible, scope)
+    return sorted(
+        numbers.values(),
+        key=lambda row: (row.spent_percent is None, -(row.spent_percent or 0)),
+    )

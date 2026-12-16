@@ -57,6 +57,7 @@ from hospitality.modules.requests.api import (
     create_category,
     list_categories,
 )
+from hospitality.platform.budget_config import BudgetSettings
 from hospitality.platform.config import (
     DEFAULT_DAILY_SUMMARY_LOCAL_TIME,
     DEFAULT_GUEST_REMINDER_RAISE_AFTER,
@@ -244,7 +245,8 @@ def build_config(
     печати, флаг «На ознакомление» `memo_acknowledgements_enabled`, приём вложений
     `memo_attachments_enabled` (spec 0077), выгрузка архива `memo_archive_selection_enabled`
     (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
-    настройкой `memo_deposit_refund` (spec 0095 §3), флаг «Помощника»
+    настройкой `memo_deposit_refund` (spec 0095 §3), бюджеты подразделений — флаг
+    `budgets_enabled` с настройками `budgets` (spec 0093 §2), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
@@ -326,6 +328,8 @@ def build_config(
                 previous.memo_deposit_refund_enabled if previous else False
             ),
             memo_deposit_refund=previous.memo_deposit_refund if previous else None,
+            budgets_enabled=previous.budgets_enabled if previous else False,
+            budgets=previous.budgets if previous else BudgetSettings(),
             document_logo_file_id=previous.document_logo_file_id if previous else None,
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
