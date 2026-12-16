@@ -63,6 +63,8 @@ def test_title_rows_names_and_repeated_header_are_skipped() -> None:
         (["Employee ID", "Date", "Time"], ["17", "2026-12-01", "09:00:00"], _local(9)),
         (["Emp ID", "Дата", "Время"], ["17", "01.12.26", "23:59"], _local(23, 59)),
         (["ID", "Date", "Time"], ["17", "", "2026-12-01T09:00:00"], _local(9)),
+        (["ID", "Date", "Time"], ["17", "2026-12-01T00:00:00", "09:00:00"], _local(9)),
+        (["ID", "Date", "Time"], ["17", "2026-12-01T00:00:00", ""], _local(0)),
     ],
 )
 def test_time_layouts(header: list[str], cells: list[str], expected: datetime) -> None:

@@ -2,8 +2,9 @@
 
 Реализации порта `TimeClockPort` (`shared/ports/time_clock.py`,
 [spec 0096](../../../../docs/specs/0096-timesheet.md) §3, [ADR-028](../../../../docs/adr/ADR-028-timesheet-clock-source.md)).
-Подключает только composition root — `worker.py` (синхронизация) и `app.py` (файл в кабинете)
-зовут `build_time_clock(settings)` и кладут результат в порт (`set_time_clock`). Ядро и модули
+Подключает только composition root — `worker.py` (синхронизация) зовёт `build_time_clock(settings)`
+и кладёт результат в порт (`set_time_clock`); `app.py` (файл в кабинете) — с PR загрузки
+отметок файлом (#1479). Ядро и модули
 адаптеры не импортируют (контракт 2 import-linter).
 
 ## Что умеет

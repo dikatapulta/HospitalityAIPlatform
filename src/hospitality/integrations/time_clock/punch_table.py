@@ -197,10 +197,14 @@ def _moment(day: str, clock: str, zone: tzinfo) -> datetime | None:
     """Момент отметки в UTC из даты и времени порознь или одной колонки; не разобран — None."""
     whole = _datetime(clock) if clock else None
     if whole is None and day:
-        whole = _datetime(day)
-        if whole is None:
-            parsed_day, parsed_clock = _date(day), _time(clock)
-            if parsed_day is None or parsed_clock is None:
+        parsed_clock = _time(clock) if clock else None
+        day_whole = _datetime(day)
+        if parsed_clock is None:
+            whole = day_whole
+        else:
+            # Ячейка даты в XLSX бывает форматом «дата и время» (полночь): из неё — только дата.
+            parsed_day = day_whole.date() if day_whole is not None else _date(day)
+            if parsed_day is None:
                 return None
             whole = datetime.combine(parsed_day, parsed_clock)
     if whole is None:
