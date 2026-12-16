@@ -7,7 +7,7 @@
     ERR-OPS-008 — 5 ч» — у неё нет одного кода и одной ссылки «что делать»; повтор первого
     сообщения слово в слово — его числа устаревают («последний пульс 6 мин назад» через три часа —
     неправда). Дословно — `StateAlertRepeater` в `src/hospitality/tools/alerter_repeat.py`,
-    короткие «что сломано» — `AlertMonitor.active_state_alerts` в `src/hospitality/tools/alerter.py`.
+    короткие «что сломано» — `AlertMonitor.active_state_alerts` в `src/hospitality/tools/alerter_monitor.py`.
   - [ ] **Раз в час, только на копии отеля** (`SENTRY_ENVIRONMENT=pilot`), без ERR-OPS-006 «бюджет
     почти выбран» — прогноз, висит до конца суток; вред — ERR-OPS-010, он напоминается. Отвергнуто:
     раз в 4 часа — днём пропущенный алерт о вставшем воркере всплыл бы через полсмены; напоминания
