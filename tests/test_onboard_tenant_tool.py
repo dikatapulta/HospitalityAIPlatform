@@ -855,6 +855,7 @@ async def test_onboarding_keeps_erased_staff_retention_of_existing_tenant() -> N
 
     assert (await _stored_config()).erased_staff_retention_days == 180
 
+
 async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     """Флаг записок, шаблоны менеджера, срок хранения и праздники (spec 0077 §6–§8) в профиле
     отеля не живут — повторный онбординг их не стирает (класс #177): иначе срок объяснения
