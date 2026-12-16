@@ -45,7 +45,9 @@ from hospitality.shared.logging import get_logger
 logger = get_logger(module=__name__)
 
 ANSWER_PROMPT: Final = "mentor_answer_v1"
-SUMMARY_PROMPT: Final = "mentor_summary_v1"
+# v2 — без имён, номеров комнат и телефонов (ревью PR #512, Н-2): резюме уходит в
+# OpenAI с каждым вопросом.
+SUMMARY_PROMPT: Final = "mentor_summary_v2"
 ANSWER_MAX_TOKENS: Final = 1024
 SUMMARY_MAX_TOKENS: Final = 500
 # Вопрос короче — уточнение («а если гость с ребёнком?»): ищем вместе с прошлым.

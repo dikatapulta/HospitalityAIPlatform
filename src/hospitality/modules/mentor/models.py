@@ -170,7 +170,8 @@ class MentorConversation(Base):
         _string_enum(ConversationMode, "mentor_conversation_mode")
     )
     # Резюме старой части разговора (пишет модель). Может назвать гостя или коллегу —
-    # PII_REGISTRY; ретеншн обнуляет резюме по его собственному возрасту.
+    # PII_REGISTRY; ретеншн обнуляет резюме, когда истекает срок самой старой
+    # пересказанной реплики (`in_summary`), а `summary_updated_at` — время записи.
     summary: Mapped[str | None] = mapped_column(Text())
     summary_updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     # Текущий вопрос «Тренировки»: статья и текст вопроса до проверки ответа.
