@@ -326,6 +326,9 @@ class TenantMembership(Base):
     # Отметка «Руководство» (spec 0077 §6, #1394): пишет менеджер вместе с этапом, действует
     # только у `senior` — объяснение у такого требует лишь руководство с этапом выше.
     memo_leadership: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Доступ к табелю (spec 0096 §8): значение `TimesheetAccess` или None — раздела нет.
+    # Ставит только суперадмин (`staff_timesheet_access`); уровень прав на табель не даёт.
+    timesheet_access: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
@@ -527,6 +530,10 @@ class StaffAction(enum.StrEnum):
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_memo_archive.py`).
     MEMO_ARCHIVE_KEEPER_SET = "memo_archive_keeper_set"
     MEMO_ARCHIVE_KEEPER_REMOVED = "memo_archive_keeper_removed"
+    # Доступ к табелю (spec 0096 §8): ставит, меняет и снимает суперадмин.
+    # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_timesheet_access.py`).
+    TIMESHEET_ACCESS_SET = "timesheet_access_set"
+    TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
     # «Изменить имя» в «Сотрудниках» (#1335): «Что» — было → стало, чья — `subject_user_id`.
     MEMBER_RENAMED = "member_renamed"
 

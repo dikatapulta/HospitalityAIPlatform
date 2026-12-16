@@ -87,6 +87,7 @@ from hospitality.platform.models import Tenant
 from hospitality.platform.service_quotas import QUOTA_PRICE_MINOR_PER_TENGE, ServiceQuota
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
+from hospitality.platform.timesheet_config import TimesheetConfig
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import AppError
@@ -246,7 +247,8 @@ def build_config(
     (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
     настройкой `memo_deposit_refund` (spec 0095 §3), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
-    разделов кабинета `cabinet_sections` (spec 0087), вид
+    разделов кабинета `cabinet_sections` (spec 0087), табель — флаг `timesheet_enabled`
+    с правилами `timesheet` (spec 0096 §5), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
     `guest_reminder_raise_after` (spec 0070 §6) переносятся из прежнего конфига — это
@@ -330,6 +332,8 @@ def build_config(
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
             cabinet_sections=previous.cabinet_sections if previous else None,
+            timesheet_enabled=previous.timesheet_enabled if previous else False,
+            timesheet=previous.timesheet if previous else TimesheetConfig(),
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous

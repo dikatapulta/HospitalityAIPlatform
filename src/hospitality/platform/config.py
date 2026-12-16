@@ -77,6 +77,7 @@ from hospitality.platform.models import Tenant
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
+from hospitality.platform.timesheet_config import TimesheetConfig
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -575,6 +576,12 @@ class TenantConfig(BaseModel):
     # ключ чтение не роняет (#387). Пишет `tools/cabinet_sections`; в профиле отеля поля
     # нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1 (§6).
     cabinet_sections: tuple[str, ...] | None = None
+    # Раздел «Табель» (spec 0096 §2): `false` — раздела нет, синхронизация отметок не идёт.
+    # Включают руками по слову основателя после допсоглашения и приказа отеля (§8). Правила
+    # расчёта — `timesheet_config.py`. В профиле отеля полей нет — онбординг переносит оба
+    # (класс #177). Аддитивно → версия 1 (§6).
+    timesheet_enabled: bool = False
+    timesheet: TimesheetConfig = Field(default_factory=TimesheetConfig)
 
     @field_validator("cabinet_sections")
     @classmethod
