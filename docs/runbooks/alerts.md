@@ -337,12 +337,13 @@ ERR-OPS-001, не этот алерт. ERR-OPS-007 сразу после деп�
    `/opt/hospitality/backup.sh`. Успешный прогон гасит алерт сам (✅) на
    следующем опросе.
 6. Алерт **«каталог бэкапов не виден алертеру»** — это не про бэкапы, а про
-   монтирование: `docker compose -f /opt/hospitality/docker-compose.staging.yml exec alerter ls /backups`.
+   монтирование: `docker compose -f /opt/hospitality/docker-compose.staging.yml exec alerter ls -l /backups`.
    Команда ответит ошибкой — пустого вывода в этой ветке не бывает: пустой
    каталог виден и алертится другим текстом («нет ни одного файла»).
    `No such file or directory` → в compose нет `volumes` у сервиса `alerter`
-   (устаревший файл на сервере — обновить деплоем); `Permission denied` →
-   каталог на хосте не читается чужим uid:
+   (устаревший файл на сервере — обновить деплоем); `Permission denied` — у
+   самого каталога или у каждого файла при видных именах (#290) → каталог на
+   хосте не читается или не проходится чужим uid:
    `ls -ld /opt/hospitality/backups` и `chmod o+rx /opt/hospitality/backups`
    (внутри каталога файлы остаются `0600` — читать дампы алертеру не нужно, ему
    нужны только имена и даты).

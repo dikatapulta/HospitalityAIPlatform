@@ -29,7 +29,7 @@ from hospitality.shared.events import OutboxEvent, publish
 from hospitality.shared.heartbeat import WorkerHeartbeat
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.unclaimed_watch import refresh_forgotten_request_metrics
-from hospitality.tools.alerter import probe_application
+from hospitality.tools.alerter_probe import probe_application
 
 REQUESTS_TOTAL = "http_requests_total"
 DURATION_COUNT = "http_request_duration_seconds_count"
