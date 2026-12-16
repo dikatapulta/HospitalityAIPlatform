@@ -8,6 +8,8 @@
 (ERR-TIMESHEET-006) — сначала снять прежнее сопоставление. Тот же номер к тому же
 работнику — не операция (P-8). Отметки сопоставление не трогает: связь живёт в
 `timesheet_clock_ids`, а несопоставленный номер виден в `list_unmapped_clock_ids`.
+Сопоставление и его снятие пересчитывают дни работника за срок отметок номера той же
+транзакцией (`days.recalculate_number`).
 
 В логах — id и счётчики: ФИО, табельные номера и номера в терминале — PII (spec 0096 §8).
 """
@@ -15,12 +17,16 @@
 from __future__ import annotations
 
 import uuid
-from typing import Final
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.modules.timesheet.days import recalculate_number
+from hospitality.modules.timesheet.errors import (
+    ERR_TIMESHEET_NOT_FOUND,
+    ERR_TIMESHEET_NUMBER_TAKEN,
+)
 from hospitality.modules.timesheet.models import (
     TimesheetClockId,
     TimesheetEmployee,
@@ -41,10 +47,6 @@ from hospitality.shared.logging import get_logger
 from hospitality.shared.tenancy import current_tenant_id
 
 logger = get_logger(module=__name__)
-
-# Коды каталога ошибок (docs/runbooks/errors.md, R-8; spec 0096 §8).
-ERR_TIMESHEET_NOT_FOUND: Final = "ERR-TIMESHEET-001"
-ERR_TIMESHEET_NUMBER_TAKEN: Final = "ERR-TIMESHEET-006"
 
 
 async def add_employee(data: EmployeeCreate) -> EmployeeRead:
@@ -124,7 +126,7 @@ async def map_clock_id(
     async with session_scope() as session:
         if employee_id is not None:
             await _employee(session, employee_id)
-        await session.execute(
+        inserted = await session.scalar(
             insert(TimesheetClockId)
             .values(
                 id=uuid.uuid4(),
@@ -135,6 +137,7 @@ async def map_clock_id(
                 mapped_at=utc_now(),
             )
             .on_conflict_do_nothing(index_elements=["tenant_id", "clock_user_id"])
+            .returning(TimesheetClockId.id)
         )
         # Строка есть всегда: вставлена сейчас или была до нас.
         row = (
@@ -149,6 +152,8 @@ async def map_clock_id(
                 status_code=409,
             )
         read = ClockIdRead.model_validate(row)
+        if inserted is not None and employee_id is not None:
+            await recalculate_number(session, number, employee_id)
     logger.info(
         "timesheet.clock_id_mapped",
         employee_id=str(employee_id) if employee_id is not None else None,
@@ -161,13 +166,17 @@ async def unmap_clock_id(clock_user_id: str) -> bool:
     """Снять сопоставление номера: его отметки снова ждут сопоставления. Не было — False."""
     number = ClockUserId(value=clock_user_id).value
     async with session_scope() as session:
-        removed = await session.scalar(
-            delete(TimesheetClockId)
-            .where(TimesheetClockId.clock_user_id == number)
-            .returning(TimesheetClockId.id)
-        )
+        removed = (
+            await session.execute(
+                delete(TimesheetClockId)
+                .where(TimesheetClockId.clock_user_id == number)
+                .returning(TimesheetClockId.id, TimesheetClockId.employee_id)
+            )
+        ).first()
+        if removed is not None and removed.employee_id is not None:
+            await recalculate_number(session, number, removed.employee_id)
     if removed is not None:
-        logger.info("timesheet.clock_id_unmapped", mapping_id=str(removed))
+        logger.info("timesheet.clock_id_unmapped", mapping_id=str(removed.id))
     return removed is not None
 
 
