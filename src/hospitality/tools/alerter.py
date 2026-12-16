@@ -136,7 +136,6 @@ import math
 import os
 import time
 from collections.abc import Callable, Collection
-from contextlib import suppress
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 
@@ -269,9 +268,9 @@ class TenantCallOutcomes:
 class BackupProbe:
     """Что видно в каталоге ночных бэкапов на момент опроса (issue #106).
 
-    ``readable=False`` — каталога нет или он не открывается (причина от ОС —
-    в ``error``). ``latest_age_seconds=None`` при ``readable=True`` — каталог
-    открылся, но подходящих файлов в нём нет.
+    ``readable=False`` — каталога нет, он не открывается или даты его файлов не
+    читаются (причина от ОС — в ``error``). ``latest_age_seconds=None`` при
+    ``readable=True`` — каталог открылся, но подходящих файлов в нём нет.
     """
 
     directory: str
@@ -1201,10 +1200,21 @@ def probe_backups(directory: str, *, now: float) -> BackupProbe | None:
     for entry in entries:
         if not fnmatch(entry.name, _BACKUP_FILE_GLOB):
             continue
-        # Файл мог унести retention между листингом и stat — это не отказ.
-        with suppress(OSError):
+        try:
             mtime = entry.stat().st_mtime
-            newest_mtime = mtime if newest_mtime is None else max(newest_mtime, mtime)
+        except PermissionError as error:
+            # Имена видны, а даты нет: каталог читается, но не проходится (у чужого
+            # uid есть r, нет x). Это та же слепота, что нечитаемый каталог, а не
+            # «файлов нет» — иначе алерт назвал бы неверную причину (#290).
+            return BackupProbe(
+                directory=directory,
+                readable=False,
+                latest_age_seconds=None,
+                error=error.strerror or str(error),
+            )
+        except OSError:
+            continue  # файл мог унести retention между листингом и stat — это не отказ
+        newest_mtime = mtime if newest_mtime is None else max(newest_mtime, mtime)
     if newest_mtime is None:
         return BackupProbe(directory=directory, readable=True, latest_age_seconds=None)
     return BackupProbe(
