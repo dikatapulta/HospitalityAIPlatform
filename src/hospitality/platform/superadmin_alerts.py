@@ -110,6 +110,14 @@ def _what(event: SuperadminActed) -> tuple[str, str]:
             f"Суперадмин снял хранителя архива записок — сотрудника с ролью {role}",
         ),
         SuperadminActionKind.MEMO_ARCHIVE_EXPORTED: ("🗄", "Суперадмин скачал архив записок отеля"),
+        SuperadminActionKind.TIMESHEET_ACCESS_SET: (
+            "🕒",
+            f"Суперадмин дал доступ к табелю сотруднику с ролью {role}",
+        ),
+        SuperadminActionKind.TIMESHEET_ACCESS_REMOVED: (
+            "🕒",
+            f"Суперадмин снял доступ к табелю у сотрудника с ролью {role}",
+        ),
         SuperadminActionKind.CREATED_ON_SERVER: ("🛠", "На сервере заведён суперадмин"),
         SuperadminActionKind.FACTOR_RESET_ON_SERVER: (
             "🛠",

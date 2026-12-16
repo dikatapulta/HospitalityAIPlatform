@@ -37,6 +37,7 @@ from hypothesis import HealthCheck, settings
 from hospitality.app import create_app
 from hospitality.integrations.accounting import FakeAccountingAdapter
 from hospitality.integrations.file_storage import FakeFileStorageAdapter
+from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
 from hospitality.platform.config_cache import clear_tenant_config_cache
 from hospitality.shared import events, ratelimit
@@ -46,6 +47,7 @@ from hospitality.shared.errors import AppError
 from hospitality.shared.middleware import get_correlation_id
 from hospitality.shared.ports.accounting import accounting_or_none, set_accounting
 from hospitality.shared.ports.file_storage import file_storage_or_none, set_file_storage
+from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
     set_virus_scanner,
@@ -485,6 +487,20 @@ def fake_accounting() -> Iterator[FakeAccountingAdapter]:
     finally:
         if previous is not None:
             set_accounting(previous)
+
+
+@pytest.fixture
+def fake_time_clock() -> Iterator[FakeTimeClockAdapter]:
+    """Fake-источник отметок табеля в порту (spec 0096 §3), пачки по две отметки — так тесты
+    видят несколько пачек за проход; прежний адаптер — обратно после теста."""
+    previous = time_clock_or_none()
+    time_clock = FakeTimeClockAdapter(batch_size=2)
+    set_time_clock(time_clock)
+    try:
+        yield time_clock
+    finally:
+        if previous is not None:
+            set_time_clock(previous)
 
 
 @pytest.fixture

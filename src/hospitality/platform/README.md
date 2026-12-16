@@ -31,6 +31,7 @@
 | `guest_chat_look.py` | Вид гостевого чата ([spec 0066](../../../docs/specs/0066-guest-chat-look.md) §3): `GuestChatLook` — вариант подложки, узор, `logo_file_id`; ключи `GuestChatPalette` / `GuestChatPattern` — поле `TenantConfig.guest_chat_look` (цвета — `channels/web/look.py`) | #761 |
 | `table_booking_config.py` | Бронь столика ([spec 0064](../../../docs/specs/0064-table-booking.md) §2.6): `TableBookingConfig` (флаг, до 10 ресторанов, ключи уникальны, `is_open`), `RestaurantConfig` (ключ, `names`/`note`, служба, часы посадки — местные, тот же день, `max_party` 1–30) — поле `TenantConfig.table_booking` | #702 |
 | `memo_config.py` | Служебные записки ([spec 0077](../../../docs/specs/0077-staff-memos.md) §6–§8): `MemoTemplate` (ключ, название до 80, текст до 2000; до 10, ключи уникальны), набор по умолчанию «О закупке» / «О неисправности» / «О замене смены», срок хранения 365–3650 дней (умолчание 1095), праздники — даты, до 120, час утреннего уведомления «09:00» (§14.3) — поля `TenantConfig.memo_templates`, `memo_retention_days`, `holidays`, `memo_digest_local_time` | #936, #1381 |
+| `timesheet_config.py` | Табель ([spec 0096](../../../docs/specs/0096-timesheet.md) §9): `TimesheetConfig` — учёт по графику или по факту, допуски, склейка повторов, сессии и перерыв, округление, коды табеля `TimesheetCodes` (буквы Т-13, различаются), причины исправления (обязательна «Другое»), пробный месяц, срок хранения 1825–7300 дней, молчание терминала, предел ведущих 1–20 (умолчание 5) — поле `TenantConfig.timesheet` рядом с флагом `timesheet_enabled` | #1475 |
 | `showroom_config.py` | 3D-витрина ([spec 0069](../../../docs/specs/0069-sales-showroom-3d.md) §2.5): `ShowroomConfig` — режимы (`enabled`, код доступа: bcrypt-хэш и версия, `public_enabled`), службы запросов `sales_category_key` / `booking_category_key`, `booking_max_guests` 1–30, `assistant_enabled`, `contact_note` — поле `TenantConfig.showroom`; код ставит только команда `showroom_access_code`, онбординг его переносит | #803 |
 | `whatsapp_config.py` | Шаблоны WhatsApp ([spec 0102](../../../docs/specs/0102-whatsapp-channel.md) §4.3): `WhatsAppTemplate` (имя, языки — первый запасной), виды уведомлений `WHATSAPP_TEMPLATE_KINDS` и проверка ключей — поле `TenantConfig.whatsapp_templates` | #1192 |
 | `seed.py` | Идемпотентный сид демо-тенанта «Demo Hotel» (`make seed`; выполняется на каждом деплое staging) | 0011 |
@@ -61,6 +62,7 @@
 | `totp.py` | Коды из приложения (TOTP, RFC 6238) на stdlib: секрет, код шага, проверка с окном ±1 шаг и отсечкой повтора, адрес `otpauth://` для QR (spec 0044 §9) | #377 |
 | `staff_manager_grants.py` | След нового менеджера отеля: приглашение уровня «Менеджер» (по одному, списком, «Новая ссылка») и подъём уровня до него — строка журнала изменений от `StaffActor` и `SuperadminActed` основателю в транзакции действия (`record_manager_grant`); пароль того, кто действует, до выпуска (`require_grant_password`) | #970 |
 | `staff_memo_archive.py` | Хранитель архива служебных записок ([spec 0088](../../../docs/specs/0088-memo-archive.md) §3): отметка на членстве, ставит и снимает только суперадмин (`set_memo_archive_keeper`), не больше двух действующих на отель, с флагом допсоглашения `memo_archive_selection_enabled` — пяти (`ERR-AUTH-021`, #1396); строка журнала изменений и `SuperadminActed` в транзакции действия; проверка права по базе (`memo_archive_access`): суперадмин отеля — хранитель по умолчанию, без отметки и вне предела | #1214, #1358, #1396 |
+| `staff_timesheet_access.py` | Доступ к табелю ([spec 0096](../../../docs/specs/0096-timesheet.md) §8): отметка `timesheet_access` на членстве — `keeper` «ведёт табель», `viewer` «смотрит и скачивает»; ставит и снимает только суперадмин (`set_timesheet_access`), ведущих не больше `timesheet.max_keepers` (`ERR-AUTH-022`), смотрящие вне предела; строка журнала и `SuperadminActed` в транзакции; проверка по базе (`timesheet_access`): суперадмину доступа по умолчанию нет | #1475 |
 | `superadmin_alerts.py` | Подписчик `SuperadminActed`: текст уведомления основателю (отель, время, роль — без логинов и имён) → алерт-бот `TELEGRAM_ALERT_*` (spec 0044 §6); тем же путём — сброс пароля менеджером (#944) и новый менеджер (#970) | #377 |
 | `staff_actions.py` | Журнал изменений кабинета ([spec 0041](../../../docs/specs/0041-staff-changes-log.md)): `StaffActor` (личность действия), запись строки в сессии действия, чтение дня для страницы, строки заявок для итогов по сотруднику ([spec 0065](../../../docs/specs/0065-staff-stats.md)), удаление по сроку для ретеншна | #370, #704 |
 | `files.py` | Файлы тенанта ([spec 0047](../../../docs/specs/0047-file-storage.md), ADR-022) — единственная дверь модулей к хранилищу: модель `UploadedFile`, `store_upload`, `read_file`, `copy_file` (те же байты под новым ключом — «на основе» записки, spec 0077 §5.2), `delete_file`, ретеншн `delete_expired_files`, HTTP-выдача `file_response`; коды `ERR-FILES-004…006` | #491, #1369 |
@@ -104,7 +106,9 @@
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,
   срок хранения `memo_retention_days`, праздники `holidays` и час утреннего уведомления
-  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), флаг
+  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), табель —
+  флаг `timesheet_enabled` и правила `timesheet` ([spec 0096](../../../docs/specs/0096-timesheet.md)
+  §5, §9; так же — оба, `timesheet_config.py`), флаг
   «На ознакомление» `memo_acknowledgements_enabled` (§13.7 там же; умолчание `false`, онбординг
   переносит), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
   менеджер в кабинете, онбординг переносит), вид гостевого чата `guest_chat_look`
@@ -472,6 +476,14 @@
     ничего не меняет), иначе None. `superadmin_ids(user_ids) -> frozenset` — кто из учёток
     суперадмин (подпись его выгрузки). Строка списка несёт отметку
     (`TenantMemberView.memo_archive_keeper`).
+    Доступ к табелю (spec 0096 §8) —
+    `staff_timesheet_access.set_timesheet_access(user_id, tenant_id, *, access, actor)`:
+    `TimesheetAccess.KEEPER`, `VIEWER` или None (снять); те же отказы, что у хранителя архива,
+    сверх `timesheet.max_keepers` ведущих (конфига нет — 5) — `ERR-AUTH-022`; выдача гасит живые
+    ссылки нового пароля, новую такому сотруднику выдаёт только суперадмин, как хранителю архива.
+    `staff_timesheet_access.timesheet_access(user_id, tenant_id) -> TimesheetAccess | None` —
+    доступ по базе: действующие учётка и членство, не суперадмин; незнакомое значение — None.
+    Строка списка несёт признак (`TenantMemberView.timesheet_access`).
 - Подпись сотрудника — ключ устройства (passkey) и подтверждение действия
   ([ADR-008](../../../docs/adr/ADR-008-identity-and-access.md) §8,
   [spec 0077](../../../docs/specs/0077-staff-memos.md) §4; потребители — кабинет
@@ -666,7 +678,7 @@
   ВНЕ RLS (ADR-008 §6; whitelist-исключения P-4 — docstring миграции):
   `users` (личность, без tenant_id), `user_identities` (способы входа;
   `secret_hash` — argon2id), `tenant_memberships` (уровень и службы живут здесь,
-  `service_keys VARCHAR(63)[]` — миграция `0033`; должность `job_title` — миграция `0087`; хранитель архива записок — `memo_archive_keeper`, миграция `0088`; этап подписи записок — `memo_stage`, `memo_stage_required`, миграция `0089`; отметка «Руководство» — `memo_leadership`, миграция `0096`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
+  `service_keys VARCHAR(63)[]` — миграция `0033`; должность `job_title` — миграция `0087`; хранитель архива записок — `memo_archive_keeper`, миграция `0088`; этап подписи записок — `memo_stage`, `memo_stage_required`, миграция `0089`; отметка «Руководство» — `memo_leadership`, миграция `0096`; доступ к табелю — `timesheet_access`, миграция `0104`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
   TTL; `remembered` — «Запомнить меня», миграция `0066`, умолчание `false`), `staff_invites` (одноразовые приглашения, в БД SHA-256 токена; логин
   сотрудника — колонка `login`, миграция `0028`; службы — `service_keys`,
   миграция `0033`; отзыв — `revoked_at`, миграция `0072`). У `kind=password`
