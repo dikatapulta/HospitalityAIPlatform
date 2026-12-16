@@ -224,7 +224,7 @@
   `config.store_tenant_config(session, tenant_id, config)` — единственный
   путь чтения/записи конфига (P-12): только на нём гарантирована валидация
   схемой. Ошибки — `AppError` с кодами ERR-PLATFORM-004…006
-  (docs/runbooks/errors.md). Строгость к именам полей — на записи (#387):
+  (docs/runbooks/errors.md; `message` английский — разработчику, #47). Строгость к именам полей — на записи (#387):
   поле, которого код не знает (его записал образ новее — откат), чтение
   пропускает с WARNING `tenant_config_unknown_fields_ignored` (`fields` — пути
   полей), а `store_tenant_config` и `mutate_tenant_config` сохраняют такие поля
