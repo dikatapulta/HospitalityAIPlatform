@@ -34,6 +34,11 @@ from __future__ import annotations
 import uuid
 
 from hospitality.channels.base import MessageKind, NormalizedMessage
+from hospitality.channels.common.binding import (
+    answer_emergency_without_alarm,
+    bind_prompt,
+    resolve_binding,
+)
 from hospitality.channels.common.chat_limits import refuse_if_rate_limited
 from hospitality.channels.common.consent import (
     CONSENT_VERSION,
@@ -41,15 +46,11 @@ from hospitality.channels.common.consent import (
     consent_text,
     normalize_language,
 )
+from hospitality.channels.common.greeting import greeting_text, is_first_touch_command
 from hospitality.channels.common.store import notification_already_sent, record_consent
-from hospitality.channels.telegram.binding import (
-    answer_emergency_without_alarm,
-    bind_prompt,
-    resolve_binding,
-)
 from hospitality.channels.telegram.client import TelegramSender
-from hospitality.channels.telegram.greeting import greeting_text, is_first_touch_command
 from hospitality.channels.telegram.outbound import ReplyDelivery, send_reply
+from hospitality.modules.guests import api as guests_api
 from hospitality.shared.config import get_settings
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_guest_consent
@@ -216,7 +217,7 @@ async def _grant(
         return
     language = normalize_language(normalized.actor_language)
     greeting = await greeting_text(language)
-    if await resolve_binding(normalized.chat_id) is None:
+    if await resolve_binding(guests_api.GuestIdentityKind.TELEGRAM, normalized.chat_id) is None:
         # Гость ещё не ввёл код заселения — сразу говорим, с чего начать (spec 0074 §2).
         greeting += "\n\n" + await bind_prompt(language)
     await send_reply(

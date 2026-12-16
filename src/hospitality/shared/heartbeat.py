@@ -70,7 +70,7 @@ async def read_heartbeat_age_seconds(name: str = EVENTS_WORKER) -> float | None:
     """Сколько секунд назад был последний пульс; None — строки пульса нет.
 
     None означает «данных нет», а не «воркер жив»: и метрика, и watchdog
-    трактуют его как «не знаю» и молчат (см. `_evaluate_worker_heartbeat`).
+    трактуют его как «не знаю» и молчат (см. `tools/alerter_app.py`, `WorkerHeartbeatLine`).
     После миграции 0022 это состояние недостижимо — остаётся только как
     честный ответ на удалённую руками строку.
 

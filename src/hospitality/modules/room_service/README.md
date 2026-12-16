@@ -129,7 +129,7 @@ max-age=3600` узла) старого фото не покажет.
 
 ## Конфигурация
 
-`TenantConfig.room_service` (`RoomServiceConfig`, `platform/config.py`): `enabled`,
+`TenantConfig.room_service` (`RoomServiceConfig`, `platform/room_service_config.py`): `enabled`,
 `currency` (`KZT`), `languages` (`en` первый), `catalogs` — у каждого `category_key`,
 `service_charge_percent` (0–30, до сотых), `delivery_note`. Источник — файл профиля отеля
 (`tools/onboard_tenant`, служба каталога обязана быть категорией профиля); профиль без
@@ -181,7 +181,7 @@ max-age=3600` узла) старого фото не покажет.
 ## Типовые сценарии изменения
 
 - Третий каталог → значение `RoomServiceCatalog` и ключ `RoomServiceCatalogKey` в
-  `platform/config.py` — оба места разом (тест сверяет).
+  `platform/room_service_config.py` — оба места разом (тест сверяет).
 - Новый язык текстов → поле `LocalizedText` и `LOCALIZED_TEXT_LANGUAGES` в kernel.
 - Второй снимок товара или галерея → таблица фото модуля вместо колонки
   `photo_file_id`; приём и выдача — тем же `platform/files`, правило «замена

@@ -271,7 +271,7 @@ class Settings(BaseSettings):
     # (`ai/tools/create_service_request.py`). False — инструмент НЕ попадает в
     # запрос к модели вовсе (`tools.registry.build_tool_specs`), и вместо
     # раздела «Service requests» промпта модель получает блок-запрет
-    # (`orchestrator._consultation_only_block`): модель не знает об инструменте
+    # (`system_prompt_blocks.consultation_only_block`): модель не знает об инструменте
     # и не обещает гостю действий, которых не совершит. Умолчание — выключено:
     # обратно включается одной строкой `ENABLE_SERVICE_REQUESTS=true` в
     # окружении, код инструмента и канал Telegram при этом не трогаются.
@@ -302,6 +302,11 @@ class Settings(BaseSettings):
     # отдел продаж увидел будущую работу и оставил пожелания через «Предложить идею».
     # Без БД, PMS и модели. False — страницы нет (404), пункта меню нет.
     enable_sales_sample: bool = False
+
+    # «Сообщить о проблеме» в подвале кабинета (spec 0097, #1055): поле без ИИ, строка в
+    # таблице без имени автора. Новые данные работников — на копии отеля только после
+    # подписанного допсоглашения (pilot-copy.md). False — ссылки нет, форма — 404.
+    enable_staff_problem_report: bool = False
 
     # Пункты меню-ссылки к показу руководству 05.11 (issue #628): отдельный
     # «Наставник» (hr.necturn.com) и кодекс отеля (standart.necturn.com) в новой
@@ -551,6 +556,23 @@ class Settings(BaseSettings):
     # с chat_id гостя — строковое (как `Conversation.external_id`). Кабинет
     # персонала и RBAC — Phase 1 (§17.7, ADR-011).
     telegram_staff_chat_id: str = ""
+
+    # Канал WhatsApp по Cloud API Meta (spec 0102, ADR-031). False — вебхук 404, push
+    # гостю в WhatsApp не регистрируется. Секреты — docs/runbooks/secrets.md:
+    # `whatsapp_app_secret` (подпись вебхука), `whatsapp_verify_token` (подтверждение
+    # адреса), `whatsapp_access_token` (отправка), `whatsapp_chat_key` (ключ HMAC
+    # псевдонима номера гостя — его смена отвязывает всех гостей WhatsApp). Пустой секрет
+    # закрывает вебхук (§11). Гостевая копия — по слову основателя после шагов у Meta
+    # (docs/runbooks/whatsapp.md). Читают app и worker.
+    enable_whatsapp: bool = False
+    whatsapp_app_secret: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_chat_key: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_tenant_slug: str = "demo-hotel"
+    whatsapp_api_base_url: str = "https://graph.facebook.com"
+    whatsapp_api_version: str = "v26.0"
 
     # Наблюдаемость (Task 0018, FOUNDATION §10.4, §10.12). Пустой SENTRY_DSN —
     # Sentry выключен (dev/CI работают без внешнего сервиса); DSN — не секрет
