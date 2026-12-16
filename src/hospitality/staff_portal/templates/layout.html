@@ -43,6 +43,8 @@
    с окном JS открывает его, без окна или без JS — обычный переход на страницу.
    Подвал page-foot — куда писать о сбое (#1055), на каждой странице, и до входа тоже:
    почта — глобал `support_email` (rendering.SUPPORT_EMAIL); при печати спрятан (styles.css).
+   На странице отеля перед почтой — ссылка «Сообщить о проблеме» (`problem_href` из
+   pages.hotel_page, spec 0097); до входа её нет: отеля и сессии ещё нет.
    staff_help — «Помощник» (spec 0094, pages.hotel_page → staff_help.layout_context): есть,
    только когда у отеля он включён, на сервере задана модель и у вошедшего есть отметка
    согласия. Кнопка «?» [data-help-open] — в шапке телефона рядом с колокольчиком и в шапке
@@ -273,7 +275,7 @@
 <script src="/staff/static/passkey_notice.js?v={{ passkey_notice_js_version }}" defer></script>
 {% endif %}
 {% block content %}{% endblock %}
-<footer class="page-foot">Что-то не работает? Поддержка кабинета:
+<footer class="page-foot">Что-то не работает? {% if problem_href %}<a href="{{ problem_href }}">Сообщить о проблеме</a> или напишите в поддержку кабинета:{% else %}Поддержка кабинета:{% endif %}
   <a href="mailto:{{ support_email }}">{{ support_email }}</a></footer>
 </main>
 {% if shell %}
