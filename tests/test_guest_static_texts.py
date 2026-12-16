@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-from hospitality.ai import orchestrator
+from hospitality.ai import action_execution, orchestrator, unanswered_question
 from hospitality.ai.tools import cancel_service_request, create_service_request, escalate_to_staff
 from hospitality.channels.common import chat_limits, guest_turn
 from hospitality.channels.web import page, service
@@ -34,9 +34,9 @@ TEXTS: dict[str, str] = {
     "web: код не подошёл": service._CODE_REJECTED_TEXT,
     "web: много попыток": service._CODE_RATE_LIMITED_TEXT,
     "web: QR погашен": service._BINDLINK_EXPIRED_TEXT,
-    "резерв: эскалация": orchestrator._ESCALATION_TEXT,
+    "резерв: эскалация": action_execution._ESCALATION_TEXT,
     "резерв: отказ": orchestrator._DECLINED_TEXT,
-    "резерв: факта нет": orchestrator._UNANSWERED_TEXT,
+    "резерв: факта нет": unanswered_question._UNANSWERED_TEXT,
     "резерв: заявка создана": create_service_request.DONE_TEXT,
     "резерв: заявка отменена": cancel_service_request.DONE_TEXT,
     "резерв: сотрудник позван": escalate_to_staff.FALLBACK_REPLY,

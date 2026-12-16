@@ -17,7 +17,7 @@ from decimal import Decimal
 import pytest
 from prometheus_client import REGISTRY
 
-from hospitality.ai import orchestrator, urgency
+from hospitality.ai import orchestrator, system_prompt_blocks, unanswered_question, urgency
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.gateway.api import LlmMessage, MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.ai.orchestrator import PendingAction, TurnKind
@@ -347,12 +347,12 @@ def test_active_requests_block_describes_status_in_words(
     """Блок отдаёт модели статус словами, не значением enum (#862): иначе модель
     отвечает гостю «статус „new“». Таблица описаний покрывает каждый статус —
     новый статус без описания упадёт здесь, а не в ответе гостю."""
-    block = orchestrator._active_requests_block(
+    block = system_prompt_blocks.active_requests_block(
         (ActiveRequest(id=uuid.uuid4(), status=status, summary="полотенца", daily_number=5),)
     )
     assert described in block
     assert f"status: {status.value} " not in block
-    assert set(orchestrator._REQUEST_STATUS_FOR_MODEL) == set(requests_api.RequestStatus)
+    assert set(system_prompt_blocks._REQUEST_STATUS_FOR_MODEL) == set(requests_api.RequestStatus)
 
 
 async def test_no_snapshot_means_no_block_and_no_cancel_tool(
@@ -376,7 +376,7 @@ async def test_no_snapshot_means_no_block_and_no_cancel_tool(
     assert [tool.name for tool in llm_request.tools] == [
         "create_service_request",
         "escalate_to_staff",
-        orchestrator.UNANSWERED_QUESTION_TOOL_NAME,
+        unanswered_question.UNANSWERED_QUESTION_TOOL_NAME,
     ]
 
 
@@ -400,7 +400,9 @@ async def test_consultation_mode_sends_no_create_tool_and_says_so_in_the_prompt(
         await orchestrator.handle_message(message="привет", provider=provider)
 
     llm_request = provider.calls[0]
-    assert [tool.name for tool in llm_request.tools] == [orchestrator.UNANSWERED_QUESTION_TOOL_NAME]
+    assert [tool.name for tool in llm_request.tools] == [
+        unanswered_question.UNANSWERED_QUESTION_TOOL_NAME
+    ]
     assert "# Service requests are switched off" in (llm_request.system or "")
 
 
@@ -418,7 +420,7 @@ async def test_enabled_flag_restores_the_create_tool_and_drops_the_block(
     assert [tool.name for tool in llm_request.tools] == [
         "create_service_request",
         "escalate_to_staff",
-        orchestrator.UNANSWERED_QUESTION_TOOL_NAME,
+        unanswered_question.UNANSWERED_QUESTION_TOOL_NAME,
     ]
     assert "# Service requests are switched off" not in (llm_request.system or "")
 
