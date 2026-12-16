@@ -14,7 +14,7 @@ git push → merge в main
       │
       ▼
 GitHub Actions (.github/workflows/ci.yml)
-  check ─┐     (lint + тесты тремя частями + покрытие)
+  check ─┐     (lint + тесты шестью частями + покрытие)
          ├─(оба зелёные)→ deploy-staging (не на merge из одних документов):
   dev-env┘     1. docker build --target production
                2. push образа в GHCR (ghcr.io/<owner>/hospitality-app:<sha>)
