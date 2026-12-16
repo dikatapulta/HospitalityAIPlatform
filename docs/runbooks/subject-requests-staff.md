@@ -181,6 +181,16 @@ SELECT id, created_at, question FROM staff_help_unanswered
 DELETE FROM staff_help_unanswered WHERE tenant_id = '<tenant_id>' AND id IN ('<id>', …);
 ```
 
+«Сообщить о проблеме» ([spec 0097](../specs/0097-staff-problem-report.md)): сообщение тоже лежит без
+имени и без `user_id` — тем же порядком, по тексту, который сотрудник назовёт сам; не назвал —
+связанных с ним сообщений у Сервиса нет, они уйдут сами через 90 дней.
+
+```sql
+SELECT id, created_at, page, text FROM staff_problem_reports
+  WHERE tenant_id = '<tenant_id>' AND text ILIKE '%<слова из сообщения>%';
+DELETE FROM staff_problem_reports WHERE tenant_id = '<tenant_id>' AND id IN ('<id>', …);
+```
+
 ## 6. Сотрудник работает: отказ в остальном
 
 Имя и логин в учётке, отметки «взял / закрыл / оплатил / направлена», шаги пути номера, ответы

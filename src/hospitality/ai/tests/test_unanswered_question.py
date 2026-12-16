@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 
-from hospitality.ai import orchestrator
+from hospitality.ai import action_execution, orchestrator, unanswered_question
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.gateway.api import MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.ai.orchestrator import TurnKind
@@ -35,7 +35,9 @@ def _signal_call(
     if reply_to_guest is not None:
         arguments["reply_to_guest"] = reply_to_guest
     return ToolCall(
-        id="toolu_signal", name=orchestrator.UNANSWERED_QUESTION_TOOL_NAME, arguments=arguments
+        id="toolu_signal",
+        name=unanswered_question.UNANSWERED_QUESTION_TOOL_NAME,
+        arguments=arguments,
     )
 
 
@@ -89,7 +91,7 @@ async def test_signal_is_offered_to_the_model_on_every_turn(demo_tenant: uuid.UU
         await orchestrator.handle_message(message="привет", provider=provider)
 
     declared = [tool.name for tool in provider.calls[0].tools]
-    assert declared == [orchestrator.UNANSWERED_QUESTION_TOOL_NAME]
+    assert declared == [unanswered_question.UNANSWERED_QUESTION_TOOL_NAME]
 
 
 async def test_signal_follows_registry_tools_when_requests_are_enabled(
@@ -105,7 +107,7 @@ async def test_signal_follows_registry_tools_when_requests_are_enabled(
     assert declared == [
         "create_service_request",
         "escalate_to_staff",
-        orchestrator.UNANSWERED_QUESTION_TOOL_NAME,
+        unanswered_question.UNANSWERED_QUESTION_TOOL_NAME,
     ]
 
 
@@ -171,7 +173,7 @@ async def test_signal_without_argument_falls_back_to_model_text_then_to_stub(
         from_stub = await orchestrator.handle_message(message="есть ли утюг?", provider=provider)
 
     assert from_model_text.reply_text == "Такого в справке нет."
-    assert from_stub.reply_text == orchestrator._UNANSWERED_TEXT
+    assert from_stub.reply_text == unanswered_question._UNANSWERED_TEXT
     # Вопрос записан в обоих случаях: реплика — отдельная забота от справочника.
     assert from_model_text.unanswered_question == "есть ли в номере утюг"
     assert from_stub.unanswered_question == "есть ли в номере утюг"
@@ -199,7 +201,7 @@ async def test_long_question_is_cut_to_the_schema_limit(demo_tenant: uuid.UUID) 
         turn = await orchestrator.handle_message(message="длинный вопрос", provider=provider)
 
     assert turn.unanswered_question is not None
-    assert len(turn.unanswered_question) == orchestrator.UNANSWERED_QUESTION_MAX_CHARS
+    assert len(turn.unanswered_question) == unanswered_question.UNANSWERED_QUESTION_MAX_CHARS
 
 
 @pytest.mark.usefixtures("service_requests_enabled")
@@ -381,7 +383,7 @@ async def test_waived_gate_never_shows_free_text_even_through_the_signal(
 
     assert turn.kind is TurnKind.ACTION_DONE
     assert model_text not in turn.reply_text
-    assert turn.reply_text.startswith(f"{orchestrator._UNANSWERED_TEXT}\n\n")
+    assert turn.reply_text.startswith(f"{unanswered_question._UNANSWERED_TEXT}\n\n")
 
 
 async def test_escalation_by_unknown_tool_keeps_the_question_but_not_the_reply(
@@ -399,7 +401,7 @@ async def test_escalation_by_unknown_tool_keeps_the_question_but_not_the_reply(
 
     assert turn.kind is TurnKind.NEEDS_HUMAN
     assert turn.escalation is not None
-    assert turn.reply_text == orchestrator._ESCALATION_TEXT
+    assert turn.reply_text == action_execution._ESCALATION_TEXT
     assert turn.unanswered_question == "есть ли в номере утюг"
 
 
@@ -428,7 +430,7 @@ async def test_escalation_by_failed_execution_keeps_the_question_too(
         assert await _request_total() == 0
 
     assert turn.kind is TurnKind.NEEDS_HUMAN
-    assert turn.reply_text == orchestrator._ESCALATION_TEXT
+    assert turn.reply_text == action_execution._ESCALATION_TEXT
     assert turn.unanswered_question == "есть ли в номере утюг"
 
 

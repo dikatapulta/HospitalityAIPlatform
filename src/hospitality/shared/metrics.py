@@ -311,6 +311,11 @@ staff_help_questions_total = Counter(
     "ответ модели не прошёл схему",
     labelnames=("tenant_id", "outcome"),
 )
+staff_problem_reports_total = Counter(
+    "staff_problem_reports_total",
+    "Сообщения сотрудников «Сообщить о проблеме» в кабинете (spec 0097): записанные строки",
+    labelnames=("tenant_id",),
+)
 concierge_source_calls_total = Counter(
     "concierge_source_calls_total",
     "Запросы адаптеров консьержа к открытым источникам (spec 0084 §3): source — weather | "
@@ -531,7 +536,7 @@ def record_guest_reply_language_rewrite(result: str) -> None:
 
 
 def record_confirmation_gate_waived(tool: str) -> None:
-    """Учесть исполнение без гейта P-9 (зовёт ai/orchestrator, ADR-018).
+    """Учесть исполнение без гейта P-9 (зовёт ai/confirmation_gate, ADR-018).
 
     Тенант — из контекста (P-4), как ``record_emergency_intercepted``.
     """
@@ -672,6 +677,16 @@ def record_staff_help_question(outcome: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     staff_help_questions_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def record_staff_problem_report() -> None:
+    """Учесть сообщение «Сообщить о проблеме» (зовёт staff_portal/problem, spec 0097).
+
+    Тенант — из контекста (P-4), как ``record_staff_help_question``.
+    """
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    staff_problem_reports_total.labels(tenant_id=tenant_label).inc()
 
 
 def record_showroom_request(kind: str) -> None:
