@@ -5,8 +5,9 @@
 
 `CI_TEST_SHARD=k/N` — job `tests` в `.github/workflows/ci.yml`. Полный прогон делится
 на N частей по файлам: каждый файл целиком в одной части, поэтому module-фикстуры не
-поднимаются дважды. Часть выбирает функция только от собранного списка — одинакового
-у всех частей одного коммита, — так что любой тест попадает ровно в одну часть.
+поднимаются дважды. Часть выбирает функция только от собранного списка и замера
+длительностей (`tests/ci_durations.py`, #1534) — одинаковых у всех частей одного
+коммита, — так что любой тест попадает ровно в одну часть.
 Порог покрытия считает итоговая job `check` по данным всех частей.
 
 `CI_TEST_SCOPE=docs` — job `docs-tests`, PR только с документами
@@ -23,9 +24,12 @@ import ast
 import functools
 import os
 from collections import defaultdict
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
+
+from tests import ci_durations
 
 SHARD_ENV = "CI_TEST_SHARD"
 SCOPE_ENV = "CI_TEST_SCOPE"
@@ -49,12 +53,12 @@ def parse_shard(value: str) -> tuple[int, int]:
     return index, total
 
 
-def assign_shards(weights: dict[str, int], total: int) -> dict[str, int]:
+def assign_shards(weights: Mapping[str, float], total: int) -> dict[str, int]:
     """Файл → номер части 1…total: самый тяжёлый файл — в самую лёгкую часть (LPT).
 
     Порядок обхода задан весом и путём, поэтому результат зависит только от списка.
     """
-    loads = [0] * total
+    loads = [0.0] * total
     shards: dict[str, int] = {}
     for path in sorted(weights, key=lambda item: (-weights[item], item)):
         lightest = min(range(total), key=lambda shard: (loads[shard], shard))
@@ -142,10 +146,10 @@ def select(config: pytest.Config, items: list[pytest.Item]) -> None:
         keep = [item for item in keep if reads_docs(item.path)]
     if shard:
         index, total = parse_shard(shard)
-        weights: dict[str, int] = defaultdict(int)
+        counts: dict[str, int] = defaultdict(int)
         for item in keep:
-            weights[_test_file(item)] += 1
-        shards = assign_shards(weights, total)
+            counts[_test_file(item)] += 1
+        shards = assign_shards(ci_durations.weights(counts, ci_durations.load()), total)
         keep = [item for item in keep if shards[_test_file(item)] == index]
     if len(keep) == len(items):
         return

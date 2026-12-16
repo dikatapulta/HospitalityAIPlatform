@@ -53,7 +53,7 @@ from hospitality.shared.ports.virus_scan import (
     set_virus_scanner,
     virus_scanner_or_none,
 )
-from tests import ci_select
+from tests import ci_durations, ci_select
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,6 +70,11 @@ settings.register_profile(
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
 settings.load_profile("necturn")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """CI: замер длительностей файлов тестов для деления на части (#1534, tests/ci_durations.py)."""
+    ci_durations.configure(config)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
