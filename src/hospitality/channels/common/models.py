@@ -297,7 +297,7 @@ class UnansweredQuestion(Base):
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
     # Предел длины — один на схему инструмента, разбор и колонку:
-    # `ai.orchestrator.UNANSWERED_QUESTION_MAX_CHARS` (P-12). Обрезку делает
+    # `ai.unanswered_question.UNANSWERED_QUESTION_MAX_CHARS` (P-12). Обрезку делает
     # разбор сигнала: `maxLength` схемы — просьба к модели, а не гарантия.
     question: Mapped[str] = mapped_column(String(200))
     # Оба чтения таблицы фильтруют по возрасту (окно страницы 7 дней и ретеншн

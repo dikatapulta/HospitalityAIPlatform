@@ -62,6 +62,9 @@ spec 0050 §6): раз в `worker_staff_push_interval_seconds` зовёт тел
 
 Подписчики регистрируются здесь явно — это аналог include_router в app.py:
 новый модуль добавляет свою пару (событие, обработчик) в register_subscribers.
+
+Счётчики этого процесса отдаёт его собственный адрес метрик — порт
+`WORKER_METRICS_PORT` внутри docker-сети (`shared/metrics_server.py`, #53).
 """
 
 from __future__ import annotations
@@ -117,6 +120,7 @@ from hospitality.shared.events import (
 )
 from hospitality.shared.heartbeat import record_worker_heartbeat
 from hospitality.shared.logging import configure_logging, get_logger
+from hospitality.shared.metrics_server import start_worker_metrics_server
 from hospitality.shared.outbox_alerts import alert_dead_letter_events
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.pms import set_pms
@@ -201,7 +205,7 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # (issue #209): реплику кладёт в outbox процесс app (обработчик вебхука),
     # дожимает — этот процесс.
     telegram_redelivery.register(sender=sender)
-    # WhatsApp (spec 0097 §4): дожим ответа гостю и доставка итога заявки гостю,
+    # WhatsApp (spec 0102 §4): дожим ответа гостю и доставка итога заявки гостю,
     # молчащему в WhatsApp, — окно 24 часа и шаблоны. Регистрируются и при снятом
     # ENABLE_WHATSAPP: диалог, оставшийся с прошлого включения, получит «не ушло»
     # (ERR-WHATSAPP-002) и «⚠️» службе, а не тихую запись в историю.
@@ -535,6 +539,9 @@ def main() -> None:  # pragma: no cover — точка входа процесс
     # Sentry воркера (Task 0018, §10.4): ERROR-логи (worker_iteration_failed
     # и т.п.) и падение процесса становятся событиями с контекстом тенанта.
     init_sentry(get_settings())
+    # Свой адрес метрик (#53, spec 0018 §2): счётчики этого процесса `/metrics`
+    # приложения не видит — реестр Prometheus у каждого процесса свой.
+    start_worker_metrics_server()
     logger.info("worker_started")
     asyncio.run(run_worker())
 

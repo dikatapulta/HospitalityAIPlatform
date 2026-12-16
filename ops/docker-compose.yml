@@ -103,7 +103,7 @@ services:
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       TELEGRAM_TENANT_SLUG: ${TELEGRAM_TENANT_SLUG:-demo-hotel}
       TELEGRAM_STAFF_CHAT_ID: ${TELEGRAM_STAFF_CHAT_ID:-}
-      # Канал WhatsApp (spec 0097): умолчание false — вебхук 404.
+      # Канал WhatsApp (spec 0102): умолчание false — вебхук 404.
       ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
@@ -273,7 +273,7 @@ services:
       # Уведомления Telegram персоналу (Task 0017) шлёт воркер.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_STAFF_CHAT_ID: ${TELEGRAM_STAFF_CHAT_ID:-}
-      # Итог заявки гостю в WhatsApp и дожим ответа (spec 0097 §4) шлёт воркер.
+      # Итог заявки гостю в WhatsApp и дожим ответа (spec 0102 §4) шлёт воркер.
       ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}

@@ -1,4 +1,4 @@
-"""Дожим ответа в WhatsApp, не ушедшего с первой попытки (spec 0097 §4.1).
+"""Дожим ответа в WhatsApp, не ушедшего с первой попытки (spec 0102 §4.1).
 
 Копия канона `channels/telegram/redelivery.py` — доводы, срок годности и порядок двух
 проверок («уже отправлено» раньше «слишком старо») там. Отличие одно: адрес. Номер
@@ -59,7 +59,7 @@ async def queue_undelivered_reply(
     """Поставить ответ в outbox; True — встал, False — потерян (ERROR уже в логе)."""
     if await load_contact(conversation_id) is None:
         # До согласия номера нет — дожимать некуда; следующее сообщение гостя
-        # покажет экран согласия заново (spec 0097 §3.5).
+        # покажет экран согласия заново (spec 0102 §3.5).
         _log_lost("no_contact", conversation_id, chat_id)
         return False
     event = WhatsAppReplyUndelivered(

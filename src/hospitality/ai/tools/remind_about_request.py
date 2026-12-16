@@ -79,7 +79,7 @@ class Reminders:
 
     `reply_to_guest` — реплика только из АРГУМЕНТОВ и может быть пустой:
     запасную ступень выбирает `reply_text` по исходу хода, как у сигнала
-    «факта нет» (`orchestrator._signal_reply`).
+    «факта нет» (`unanswered_question.signal_reply`).
     """
 
     reply_to_guest: str

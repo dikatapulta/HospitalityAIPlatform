@@ -50,7 +50,7 @@ from hospitality.ai.evals.act_requisites_scan_scenarios import (
     Scenario,
 )
 from hospitality.ai.gateway import api as gateway
-from hospitality.ai.gateway import service as gateway_service
+from hospitality.ai.gateway import budget as gateway_budget
 from hospitality.modules.documents.api import RequisiteField, clean_scan_value
 from hospitality.platform.file_content import FilePurpose, prepare_upload
 from hospitality.platform.models import Tenant
@@ -118,7 +118,7 @@ def plan(scenarios: list[Scenario], repeat: int, font_path: str, model: str) -> 
     """Сколько вызовов и какой у них резерв по прайс-листу шлюза — без вызовов модели."""
     total = Decimal(0)
     for scenario in scenarios:
-        reserve = gateway_service._reserve_usd(build_request(scenario, font_path, None), model)
+        reserve = gateway_budget._reserve_usd(build_request(scenario, font_path, None), model)
         total += reserve * repeat
         print(f"{scenario.name}: {repeat} × ${reserve:.4f} (фото: {len(scenario.pages)})")
     print(f"Итого вызовов: {len(scenarios) * repeat}, резерв (верхняя граница): ${total:.2f}")
@@ -136,7 +136,7 @@ async def run(
     for scenario in scenarios:
         request = build_request(scenario, font_path, out_dir)
         for attempt in range(1, repeat + 1):
-            if spent + gateway_service._reserve_usd(request, provider.model) > ceiling:
+            if spent + gateway_budget._reserve_usd(request, provider.model) > ceiling:
                 print(f"СТОП: потолок ${ceiling} — {scenario.name} и дальше не прогнаны")
                 return failures + 1
             with tenant_context(tenant_id):

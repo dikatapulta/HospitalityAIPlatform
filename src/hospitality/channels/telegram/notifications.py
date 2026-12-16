@@ -11,7 +11,7 @@
   `done`/`cancelled`): сообщить гостю итог в его чат (адрес — по `request_origins`,
   ADR-011). Доставка канал-осознанная (spec 0027 §2, `guest_delivery.py`): диалог
   telegram — push через sender; web — только запись исходящего `Message` (гость
-  заберёт poll'ом); WhatsApp — свой push (spec 0097 §4.2), не ушло — «⚠️» службе.
+  заберёт poll'ом); WhatsApp — свой push (spec 0102 §4.2), не ушло — «⚠️» службе.
   Идемпотентность и ключи общие. Текст отмены —
   по причине (spec 0057: у дубля сообщения нет). НА ЯЗЫКЕ ГОСТЯ:
   канонический русский текст → один вызов перевода с единственным целевым
@@ -543,7 +543,7 @@ async def notify_guest_on_request_closed(
         text, translated = await _localize_for_guest(
             canonical, target_language, translate_provider, deadline
         )
-    # Канал-осознанная доставка (spec 0027 §2, spec 0097 §4.2): telegram — push через
+    # Канал-осознанная доставка (spec 0027 §2, spec 0102 §4.2): telegram — push через
     # sender, web — только запись исходящего, WhatsApp — свой push с окном 24 часа.
     # Идемпотентность одна на все пути — та же строка Message с тем же ключом.
     if partial:

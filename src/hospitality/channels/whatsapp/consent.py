@@ -1,4 +1,4 @@
-"""Consent-gate канала WhatsApp (spec 0097 §3.5, spec 0029 §4).
+"""Consent-gate канала WhatsApp (spec 0102 §3.5, spec 0029 §4).
 
 Как у Telegram (`channels/telegram/consent.py` — доводы там): до нажатия кнопки
 согласия текущей версии канал не зовёт модель, не хранит текст гостя и не хранит его

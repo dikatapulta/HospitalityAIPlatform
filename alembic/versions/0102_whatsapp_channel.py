@@ -1,10 +1,10 @@
 """channels: WhatsApp — номер гостя и окно 24 часа, счётчик отправленных
 
-Revision ID: 0101
+Revision ID: 0102
 Revises: 0100
 Create Date: 2026-12-16
 
-Spec 0097 §5 (issue #1192):
+Spec 0102 §5 (issue #1192):
 
 - `whatsapp_contacts` — номер гостя (`wa_id`, ПД — docs/PII_REGISTRY.md), язык, выбранный
   кнопкой согласия, и время последнего сообщения гостя. Ключ — диалог, `ON DELETE CASCADE`:
@@ -22,7 +22,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0101"
+revision = "0102"
 down_revision = "0100"
 branch_labels = None
 depends_on = None

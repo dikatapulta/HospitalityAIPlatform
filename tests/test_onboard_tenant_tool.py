@@ -327,7 +327,7 @@ def test_build_config_keeps_stalled_delays() -> None:
 
 
 def test_build_config_keeps_whatsapp_templates() -> None:
-    """Шаблоны WhatsApp пишутся по рунбуку канала (spec 0097 §4.3), профиль их не
+    """Шаблоны WhatsApp пишутся по рунбуку канала (spec 0102 §4.3), профиль их не
     знает: повторный онбординг не должен молча оставить гостя без уведомлений."""
     templates = {"request_done": WhatsAppTemplate(name="request_done", languages=("ru", "en"))}
     previous = build_config(_profile(), reception_phone=None, previous=None).model_copy(

@@ -531,7 +531,7 @@ def record_guest_reply_language_rewrite(result: str) -> None:
 
 
 def record_confirmation_gate_waived(tool: str) -> None:
-    """Учесть исполнение без гейта P-9 (зовёт ai/orchestrator, ADR-018).
+    """Учесть исполнение без гейта P-9 (зовёт ai/confirmation_gate, ADR-018).
 
     Тенант — из контекста (P-4), как ``record_emergency_intercepted``.
     """
@@ -544,8 +544,8 @@ def record_telegram_reply_undelivered(outcome: str) -> None:
     """Учесть реплику, не ушедшую с первой попытки: queued | queue_failed (issue #209).
 
     Зовёт ``channels/telegram/redelivery.queue_undelivered_reply`` — в процессе
-    приложения; дожим идёт в воркере, у которого ``/metrics`` нет, поэтому его
-    исходов здесь нет. Тенант — из контекста (P-4), как ``record_guest_consent``.
+    приложения; дожим идёт в воркере, и его исходы этим счётчиком не считаются.
+    Тенант — из контекста (P-4), как ``record_guest_consent``.
     """
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"

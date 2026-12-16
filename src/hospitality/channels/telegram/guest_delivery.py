@@ -1,4 +1,4 @@
-"""Доставка итога гостю по каналу его диалога (spec 0027 §2, spec 0097 §4.2).
+"""Доставка итога гостю по каналу его диалога (spec 0027 §2, spec 0102 §4.2).
 
 Подписчики итога (`notifications.py`) и поправки о возврате (`reopen_notice.py`) собирают
 текст гостю для любого канала; куда и как он уходит, решается здесь:
@@ -118,7 +118,7 @@ async def _warn_staff(
     staff_chat_id = await staff_chat_for_category(category, default_staff_chat_id)
     if not staff_chat_id:
         # Отель без чатов служб в Telegram: о неушедшем скажет только журнал канала
-        # (ERR-WHATSAPP-004) — spec 0097 §4.2, сигнал в кабинете — следующий шаг.
+        # (ERR-WHATSAPP-004) — spec 0102 §4.2, сигнал в кабинете — следующий шаг.
         logger.warning(
             "telegram_staff_chat_not_configured",
             error_code=ERR_TELEGRAM_STAFF_CHAT_NOT_CONFIGURED,

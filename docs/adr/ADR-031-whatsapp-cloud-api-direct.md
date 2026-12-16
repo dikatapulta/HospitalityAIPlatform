@@ -1,10 +1,10 @@
-# ADR-029: WhatsApp — напрямую к Cloud API Meta, без BSP
+# ADR-031: WhatsApp — напрямую к Cloud API Meta, без BSP
 
 - **Статус:** accepted
 - **Дата:** 2026-12-16
 - **Автор:** облачное окно пула, issue #1192; решение за основателя —
   [founder-review](../founder-review/2026-12-16-pr1192-whatsapp.md)
-- **Закрывает:** [FOUNDATION.md](../../FOUNDATION.md) §17.4. Устройство канала — [spec 0097](../specs/0097-whatsapp-channel.md).
+- **Закрывает:** [FOUNDATION.md](../../FOUNDATION.md) §17.4. Устройство канала — [spec 0102](../specs/0102-whatsapp-channel.md).
 
 ## Контекст
 

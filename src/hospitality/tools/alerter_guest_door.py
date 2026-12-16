@@ -4,7 +4,7 @@
 (`guest_bind_link_consume`) или кодом комнаты (`guest_code_verify_ip` — по
 адресу, `guest_code_verify` — по комнате, общий для веба и Telegram,
 `guest_code_verify_telegram` и `guest_code_verify_whatsapp` — по чату мессенджера, spec 0074
-§2.1, spec 0097 §3.6). У каждой свой rate-limit, и его
+§2.1, spec 0102 §3.6). У каждой свой rate-limit, и его
 отказ — HTTP 429 «слишком много попыток, обратитесь на ресепшен»: в чат гость
 не попал. Отказ пишется на WARNING (в Sentry не уходит), а 429 — не 5xx
 (ERR-OPS-002 молчит), поэтому до этой линии о стене владелец узнавал только
@@ -24,6 +24,10 @@
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+
+from hospitality.shared.alerting import format_alert
 
 # Код каталога (docs/runbooks/errors.md, R-8).
 ERR_GUEST_DOOR_RATE_LIMITED = "ERR-OPS-014"
@@ -78,3 +82,48 @@ def describe_door_rejections(delta: dict[str, float]) -> str:
     """«+4 отказа 429 за интервал опроса: ссылка с листка — 3, …» — детали алерта."""
     parts = [f"{GUEST_DOOR_SCOPES[scope]} — {count:g}" for scope, count in delta.items() if count]
     return f"+{sum(delta.values()):g} отказа(ов) 429 за интервал опроса: {', '.join(parts)}"
+
+
+@dataclass
+class GuestDoorLine:
+    """Машина линии ERR-OPS-014 — чистая логика, без I/O.
+
+    Первый опрос — базовая линия, дальше прирост за интервал ≥ порога — алерт, не
+    чаще паузы. Порог 0 — линия выключена (страховочный люк).
+    """
+
+    threshold: int
+    cooldown_seconds: float
+    last_totals: dict[str, float] | None = None
+    last_alert_at: float | None = None
+
+    def evaluate(
+        self,
+        current: dict[str, float] | None,
+        *,
+        now: float,
+        environment: str,
+        runbook_url: str,
+    ) -> list[str]:
+        """Сообщение о стене у входа; None — ``/metrics`` не ответил, молчим."""
+        if current is None:
+            return []
+        previous = self.last_totals
+        self.last_totals = current
+        if previous is None or self.threshold <= 0:
+            return []
+        delta = door_rejections_delta(previous, current)
+        if sum(delta.values()) < self.threshold:
+            return []
+        if self.last_alert_at is not None and now - self.last_alert_at < self.cooldown_seconds:
+            return []
+        self.last_alert_at = now
+        return [
+            format_alert(
+                error_code=ERR_GUEST_DOOR_RATE_LIMITED,
+                title="гости упираются в лимит у входа в чат",
+                detail=describe_door_rejections(delta),
+                environment=environment,
+                runbook_url=runbook_url,
+            )
+        ]

@@ -1,6 +1,6 @@
 """Привязка гостя мессенджера к Stay кодом заселения и auth-only до неё (spec 0074 §2).
 
-Общая для Telegram и WhatsApp (spec 0097 §3; вынесена из `channels/telegram` с
+Общая для Telegram и WhatsApp (spec 0102 §3; вынесена из `channels/telegram` с
 приходом второго мессенджера, как ядро каналов в PR #113). Тот же код, что в
 веб-чате (ADR-008 §3), тем же доменным путём `guests.start_guest_session`;
 идентичность — `GuestIdentity(kind=<канал>, external_id=chat_id)`, привязка —

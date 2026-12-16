@@ -1,4 +1,4 @@
-# channels/whatsapp — гостевой канал WhatsApp по Cloud API (spec 0097, ADR-029)
+# channels/whatsapp — гостевой канал WhatsApp по Cloud API (spec 0102, ADR-031)
 
 ## Назначение
 
@@ -7,7 +7,7 @@
 `channels/common`, ответы и уведомления с учётом окна 24 часа. Транспорт по образцу
 `channels/telegram` (карта канонов CLAUDE.md); персонала здесь нет — он в Telegram.
 Канал — не порт интеграции: Fake-адаптера нет, в тестах — `RecordingWhatsAppSender`
-и payload'ы по документации Meta (FOUNDATION §8, spec 0097 §7).
+и payload'ы по документации Meta (FOUNDATION §8, spec 0102 §7).
 
 ## Состав
 
@@ -27,7 +27,7 @@
 | `usage.py` | Строка «💬 WhatsApp с начала месяца…» для копии сводки основателю (`telegram/daily_summary.py`) |
 | `models.py` | Таблицы `WhatsAppContact`, `WhatsAppSentMessage` |
 
-## Таблицы (миграция `0101`, RLS — канон `0002`)
+## Таблицы (миграция `0102`, RLS — канон `0002`)
 
 - `whatsapp_contacts` — ключ `conversation_id` (FK на `conversations`, **ON DELETE
   CASCADE**), `tenant_id`, `wa_id` (номер телефона — ПД, строка в `docs/PII_REGISTRY.md`),
@@ -74,5 +74,5 @@ Kernel (`shared`, `platform`), `modules/guests` (api), `channels/common`, `chann
   (`channels/common/guest_push.py`), вид в `WHATSAPP_TEMPLATE_KINDS`
   (`platform/config.py`), текст шаблона — на одобрение у Meta и запись в founder-review.
 - **Смена версии Graph API** — `WHATSAPP_API_VERSION` в окружении; код не меняется.
-- **Второй отель на одном номере** — вне скоупа (spec 0097 §6): таблица номер → тенант
+- **Второй отель на одном номере** — вне скоупа (spec 0102 §6): таблица номер → тенант
   вместо `WHATSAPP_TENANT_SLUG`.

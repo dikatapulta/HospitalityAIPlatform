@@ -1,4 +1,4 @@
-"""Схемы вебхука WhatsApp Cloud API (spec 0097 §3, R-6: Pydantic на границе).
+"""Схемы вебхука WhatsApp Cloud API (spec 0102 §3, R-6: Pydantic на границе).
 
 Разбирается только то, что канал ведёт: входящие сообщения и статусы исходящих в
 поле `messages`. Лишние ключи игнорируются — Meta добавляет поля без смены версии, и
@@ -36,7 +36,7 @@ class WhatsAppContext(_Payload):
 
 
 class WhatsAppInboundMessage(_Payload):
-    """Входящее сообщение. `from_` — `wa_id` гостя, его номер телефона: ПД (spec 0097 §3.3)."""
+    """Входящее сообщение. `from_` — `wa_id` гостя, его номер телефона: ПД (spec 0102 §3.3)."""
 
     from_: str = Field(alias="from")
     id: str

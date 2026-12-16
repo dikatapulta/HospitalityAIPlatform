@@ -1,9 +1,9 @@
-# Spec 0097: канал WhatsApp по официальному Cloud API — вебхук, гость по коду заселения, окно 24 часа
+# Spec 0102: канал WhatsApp по официальному Cloud API — вебхук, гость по коду заселения, окно 24 часа
 
 - **Статус:** принята; код — тем же PR, за выключателем `ENABLE_WHATSAPP` (умолчание `false`).
 - **Issue:** #1192 — блок «вперёд» первой очереди ([PHASES_AHEAD.md](../PHASES_AHEAD.md), #1033).
 - **Дата:** 2026-12-16
-- **Подключение:** [ADR-029](../adr/ADR-029-whatsapp-cloud-api-direct.md) — напрямую к Cloud API, без BSP.
+- **Подключение:** [ADR-031](../adr/ADR-031-whatsapp-cloud-api-direct.md) — напрямую к Cloud API, без BSP.
 - **Решения окна** — юридическое, тексты гостю и персоналу, шаблоны для Meta —
   [founder-review](../founder-review/2026-12-16-pr1192-whatsapp.md).
 
@@ -86,7 +86,7 @@
 
 - Выключатель окружения `ENABLE_WHATSAPP`; на staging — `STAGING_ALL_FEATURES`, на копии отеля — `false`
   (строки операций — `tests/launch_profile_operations.py`). Секреты и шаги у Meta — [runbook whatsapp.md](../runbooks/whatsapp.md).
-- Миграция `0101`: `whatsapp_contacts` (ключ — диалог, `ON DELETE CASCADE`: номер живёт, пока жив диалог)
+- Миграция `0102`: `whatsapp_contacts` (ключ — диалог, `ON DELETE CASCADE`: номер живёт, пока жив диалог)
   и `whatsapp_sent_messages` (без ПД). Обе — канон RLS `0002`.
 - Политика гостя 1.12 — Meta (WhatsApp) получателем и номер телефона в §2; шаблон договора — строка
   субоператора; реестр ПД — `whatsapp_contacts.wa_id`. Согласие заново не запрашивается — запись founder-review.
@@ -94,7 +94,7 @@
 ## 6. Что сознательно не делаем
 
 Чат персонала в WhatsApp, рассылки (marketing), голос и звонки (тело #1192); ответ сотрудника гостю в
-WhatsApp из кабинета — ADR-029, «Последствия»; восстановление текста `reply_to` из истории — гостевому ходу
+WhatsApp из кабинета — ADR-031, «Последствия»; восстановление текста `reply_to` из истории — гостевому ходу
 он не нужен; несколько номеров и отелей за одним приложением Meta — один номер на инсталляцию, как бот Telegram.
 
 ## 7. Тесты

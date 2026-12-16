@@ -1,4 +1,4 @@
-"""Дожим ответа в WhatsApp (spec 0097 §4.1): канон `telegram/redelivery.py`, адрес — из контакта."""
+"""Дожим ответа в WhatsApp (spec 0102 §4.1): канон `telegram/redelivery.py`, адрес — из контакта."""
 
 from __future__ import annotations
 

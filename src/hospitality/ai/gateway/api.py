@@ -35,6 +35,7 @@ modules/requests). `MockLlmProvider` экспортируется как Fake-а
 
 from __future__ import annotations
 
+from hospitality.ai.gateway.budget import ERR_AI_BUDGET_EXCEEDED, refresh_budget_metrics
 from hospitality.ai.gateway.deadline import Deadline
 from hospitality.ai.gateway.embeddings import embed
 from hospitality.ai.gateway.mock_provider import (
@@ -67,12 +68,10 @@ from hospitality.ai.gateway.schemas import (
     ToolSpec,
 )
 from hospitality.ai.gateway.service import (
-    ERR_AI_BUDGET_EXCEEDED,
     ERR_AI_PROVIDER_ERROR,
     ERR_AI_PROVIDER_TIMEOUT,
     complete,
     compute_prompt_hash,
-    refresh_budget_metrics,
 )
 from hospitality.ai.gateway.spend import spend_usd_between
 from hospitality.ai.gateway.streaming import stream

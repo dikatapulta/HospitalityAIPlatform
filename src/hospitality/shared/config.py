@@ -264,7 +264,7 @@ class Settings(BaseSettings):
     # (`ai/tools/create_service_request.py`). False — инструмент НЕ попадает в
     # запрос к модели вовсе (`tools.registry.build_tool_specs`), и вместо
     # раздела «Service requests» промпта модель получает блок-запрет
-    # (`orchestrator._consultation_only_block`): модель не знает об инструменте
+    # (`system_prompt_blocks.consultation_only_block`): модель не знает об инструменте
     # и не обещает гостю действий, которых не совершит. Умолчание — выключено:
     # обратно включается одной строкой `ENABLE_SERVICE_REQUESTS=true` в
     # окружении, код инструмента и канал Telegram при этом не трогаются.
@@ -545,7 +545,7 @@ class Settings(BaseSettings):
     # персонала и RBAC — Phase 1 (§17.7, ADR-011).
     telegram_staff_chat_id: str = ""
 
-    # Канал WhatsApp по Cloud API Meta (spec 0097, ADR-029). False — вебхук 404, push
+    # Канал WhatsApp по Cloud API Meta (spec 0102, ADR-031). False — вебхук 404, push
     # гостю в WhatsApp не регистрируется. Секреты — docs/runbooks/secrets.md:
     # `whatsapp_app_secret` (подпись вебхука), `whatsapp_verify_token` (подтверждение
     # адреса), `whatsapp_access_token` (отправка), `whatsapp_chat_key` (ключ HMAC

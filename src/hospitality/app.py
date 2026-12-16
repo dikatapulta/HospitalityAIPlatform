@@ -151,7 +151,7 @@ def create_app() -> FastAPI:
     # Вебхук Telegram (Task 0016): аутентифицируется секретом вебхука, не сервисным
     # токеном, — поэтому вне зависимости require_authenticated_tenant роутера /api/v1.
     app.include_router(telegram_router)
-    # Канал WhatsApp (spec 0097): за ENABLE_WHATSAPP — выключенный отвечает 404.
+    # Канал WhatsApp (spec 0102): за ENABLE_WHATSAPP — выключенный отвечает 404.
     app.include_router(whatsapp_router)
     # Веб-чат гостя (spec 0027): контекст тенанта ставит сам по QR-slug внутри
     # своих маршрутов; аутентификация — GuestSession по коду заселения (ADR-008),

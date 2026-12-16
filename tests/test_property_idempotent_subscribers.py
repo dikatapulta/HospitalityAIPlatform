@@ -69,7 +69,7 @@ NOT_REDELIVERED = {
     # по фото (spec 0049 Р-4); в сценарий не входит, как и заказ и бронь —
     # docs/later/2026-12-02-pr1247-p8-property-orders.md.
     "act_request.submitted",
-    # Дожим ответа в WhatsApp (spec 0097 §4.1) — копия канона `telegram_reply.undelivered`
+    # Дожим ответа в WhatsApp (spec 0102 §4.1) — копия канона `telegram_reply.undelivered`
     # с той же опорой на ключ исходящего; повтор доставки — в тестах канала
     # (`channels/whatsapp/tests/test_redelivery.py`), сценарий здесь без диалога WhatsApp.
     "whatsapp_reply.undelivered",

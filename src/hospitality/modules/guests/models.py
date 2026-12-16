@@ -36,7 +36,7 @@ class GuestIdentityKind(enum.StrEnum):
     Создаются `WEB` (привязка веб-чата по коду заселения, spec 0027),
     `TELEGRAM` (тот же код в Telegram, `external_id` — chat_id, spec 0074) и
     `WHATSAPP` (тот же код в WhatsApp, `external_id` — ключ чата `wa-…`, а не
-    номер телефона, spec 0097 §3); остальные значения — контракт модели:
+    номер телефона, spec 0102 §3); остальные значения — контракт модели:
     phone/email/pms — с соответствующими каналами и PMS-синхронизацией (ADR-004).
     """
 

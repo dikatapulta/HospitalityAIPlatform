@@ -211,7 +211,7 @@ async def _send_for_tenant(
                 )
                 lines = pulse_lines(pulse)
                 if get_settings().enable_whatsapp:
-                    # Расходы WhatsApp (spec 0097 §4.4) — только при включённом канале.
+                    # Расходы WhatsApp (spec 0102 §4.4) — только при включённом канале.
                     lines.append(await whatsapp_usage.month_usage_line(body.day_end))
                 sent += await _deliver(
                     text=_copy_text(

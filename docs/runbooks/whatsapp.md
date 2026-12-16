@@ -1,7 +1,7 @@
-# Runbook — канал WhatsApp: номер у Meta, вебхук, шаблоны ([spec 0097](../specs/0097-whatsapp-channel.md))
+# Runbook — канал WhatsApp: номер у Meta, вебхук, шаблоны ([spec 0102](../specs/0102-whatsapp-channel.md))
 
 > Ручные шаги основателя: код канала готов и выключен (`ENABLE_WHATSAPP=false`). Подключение — напрямую к
-> Cloud API Meta ([ADR-029](../adr/ADR-029-whatsapp-cloud-api-direct.md)). Секреты — только в `.env` контура
+> Cloud API Meta ([ADR-031](../adr/ADR-031-whatsapp-cloud-api-direct.md)). Секреты — только в `.env` контура
 > ([secrets.md](secrets.md)). На копии отеля канал включается после допсоглашения, которое называет Meta
 > субоператором ([pilot-copy.md](pilot-copy.md), «Допсоглашение с отелем»); на staging — с синтетикой.
 
@@ -82,4 +82,4 @@ UPDATE tenants SET config = jsonb_set(config, '{whatsapp_templates}', '{
 ## Сколько это стоит
 
 Строка «WhatsApp с начала месяца» в копии утренней сводки основателю: отправлено, платных по данным Meta,
-из них шаблонов. Ставка — карта тарифов Meta для Казахстана на дату включения (spec 0097 §2).
+из них шаблонов. Ставка — карта тарифов Meta для Казахстана на дату включения (spec 0102 §2).

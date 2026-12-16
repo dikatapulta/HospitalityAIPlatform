@@ -1,4 +1,4 @@
-"""HTTP-вебхук канала WhatsApp (spec 0097 §3.1, §8.4 подписи вебхуков, §11).
+"""HTTP-вебхук канала WhatsApp (spec 0102 §3.1, §8.4 подписи вебхуков, §11).
 
 - Выключатель `ENABLE_WHATSAPP` снят — обе операции 404 раньше всех проверок.
 - `GET` — подтверждение адреса: `hub.verify_token` сверяется с `WHATSAPP_VERIFY_TOKEN`
@@ -42,7 +42,7 @@ _REJECTED: Final[dict[int | str, dict[str, Any]]] = {
 
 
 def require_whatsapp_enabled() -> None:
-    """Канал выключен — маршрута как будто нет (spec 0097 §5)."""
+    """Канал выключен — маршрута как будто нет (spec 0102 §5)."""
     if not get_settings().enable_whatsapp:
         raise HTTPException(status_code=404)
 

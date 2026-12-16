@@ -137,8 +137,8 @@ class HotelFact(BaseModel):
 модели на каждый вопрос (запрос → tool_use → ответ инструмента → второй запрос),
 то есть удвоенная задержка и удвоенная цена там, где данных на три килобайта.
 
-Блок собирается ровно по канону spec 0025 (`_active_requests_block`) и
-spec 0027 §3.2 (`_verified_room_block`) — динамический контекст, не новая
+Блок собирается ровно по канону spec 0025 (`active_requests_block`) и
+spec 0027 §3.2 (`verified_room_block`) — динамический контекст, не новая
 версия файла промпта:
 
 ```
@@ -178,7 +178,7 @@ the hotel itself.
 Факты стабильны у тенанта сутками — их место в кэшируемой части.
 
 **Цена.** Оценка входа — канон шлюза «2 знака на токен» для кириллицы
-([`ai/gateway/service.py`](../../src/hospitality/ai/gateway/service.py)):
+([`ai/gateway/budget.py`](../../src/hospitality/ai/gateway/budget.py)):
 полный справочник в 3000 знаков ≈ 1500 токенов, вместе с правилом языка
 (§8.2) — ≈1 950 (замер `messages.count_tokens` в #343: 2 934 знака → 1 944
 токена). По цене входа Sonnet 5 ($2/Mtok, прайс-лист `MODEL_PRICING_USD_PER_MTOK`)
@@ -188,7 +188,7 @@ the hotel itself.
 **$0,8–3,1 в сутки** на отель — от двенадцатой части до трети дневного потолка
 `LLM_TENANT_DAILY_BUDGET_USD=10.0`. И даже $3,1 — оценка сверху: ход
 подтверждения идёт отдельным промптом `confirmation_gate_v2`
-([`ai/orchestrator.py`](../../src/hospitality/ai/orchestrator.py)), где блока
+([`ai/confirmation_classifier.py`](../../src/hospitality/ai/confirmation_classifier.py)), где блока
 фактов нет вовсе.
 
 **Важнее доли: со справочником потолок пробивается внутри оценки нагрузки.**
@@ -349,7 +349,7 @@ report_unanswered_question(
   Значит, строка — не всегда один вопрос: «Есть ли в отеле прачечная? Где
   ближайшая аптека?» одним вызовом или «Есть ли прачечная? / Где аптека?»
   склейкой двух (что это значит для частоты — §10). Формулировки правил —
-  описания схемы (`_unanswered_question_tool_spec`), замер — в её докстринге.
+  описания схемы (`unanswered_question_tool_spec`), замер — в её докстринге.
 - **Сигнал никогда не выигрывает у действия.** Оркестратор вынимает вызов
   сигнала из списка вызовов хода **независимо от позиции**, а дальше работает
   как раньше с первым оставшимся. Так снимается целый класс отказа: «есть ли
@@ -367,14 +367,14 @@ report_unanswered_question(
 (раздел о режиме, R-4); без открытых заявок диалога сигнал в консультациях —
 **единственный** инструмент хода. Смешанных ходов с действием в этом режиме нет:
 просьбу гостя модель не оформляет, а говорит, что её устроит ресепшен
-(`_consultation_only_block`), поэтому «Смешанный ход» ниже — про режим `true`.
+(`consultation_only_block`), поэтому «Смешанный ход» ниже — про режим `true`.
 
 Сигнал-одиночка в консультациях дал три отказа, которых у режима `true` нет
 (третий проход ревью, Sonnet 5): англоязычный гость получал ответ по-русски,
 просьба («уберите номер 305») ложилась в список вопросом — не на языке гостя и с
 номером комнаты, — а ответ из факта на ходу «покрыт + не покрыт» терялся. Против
 каждого — своё правило, замер и разбор — в докстрингах
-`_unanswered_question_tool_spec` и `_guest_language_reminder`: описание сигнала
+`unanswered_question_tool_spec` и `guest_language_reminder`: описание сигнала
 исключает просьбы («a request to have something done … is not such a question»)
 и велит переводить факт, копируя только значения, и ничего не писать вне
 аргумента; блок `# Before you reply` в этом режиме кончается рабочим примером
@@ -677,7 +677,7 @@ hotel's own staff and are your ONLY source of truth about the hotel itself.
 замера 10.09.2026 позицию не двигали вовсе, а меняли только формулировку.
 Поэтому правил три и стоят они в разных местах:
 
-1. **Хвост блока `# Hotel facts`** (`ai/orchestrator.py::_hotel_facts_block`) —
+1. **Хвост блока `# Hotel facts`** (`ai/system_prompt_blocks.py::hotel_facts_block`) —
    запрет плюс **рабочий пример перехода**:
 
    ```
@@ -715,7 +715,7 @@ hotel's own staff and are your ONLY source of truth about the hotel itself.
    основателя.
 
 2. **Отдельный блок `# Before you reply`, ПОСЛЕДНИЙ в системном промпте**
-   (`_guest_language_reminder`):
+   (`guest_language_reminder`):
 
    ```
    # Before you reply
@@ -731,7 +731,7 @@ hotel's own staff and are your ONLY source of truth about the hotel itself.
    ```
 
    В режиме «только консультации» блок кончается ещё одним рабочим примером —
-   отказом от просьбы (`_guest_language_reminder`, разбор замера там же):
+   отказом от просьбы (`guest_language_reminder`, разбор замера там же):
 
    ```
    In consultation mode this holds on a turn where you turn a request down,

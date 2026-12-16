@@ -1,4 +1,4 @@
-"""Приём вебхука WhatsApp: диспетчер входящих и статусов (spec 0097 §3, §4.4–4.5).
+"""Приём вебхука WhatsApp: диспетчер входящих и статусов (spec 0102 §3, §4.4–4.5).
 
 Порядок — как у Telegram (`channels/telegram/service.py`): нормализация → тенант канала
 → consent-gate → привязка → идемпотентная запись → обработчик. Ветки персонала нет:
@@ -122,7 +122,7 @@ async def _process_message(
     wa_id = message.from_
     conversation_id = await ensure_conversation(CHANNEL, chat_id)
     if not is_consent_current(await load_consent_version(conversation_id)):
-        # До согласия не хранится ни текст, ни номер (spec 0029 §4, spec 0097 §3.3).
+        # До согласия не хранится ни текст, ни номер (spec 0029 §4, spec 0102 §3.3).
         await handle_pre_consent(
             conversation_id,
             normalized,
