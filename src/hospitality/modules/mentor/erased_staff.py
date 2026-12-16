@@ -1,0 +1,48 @@
+"""«Наставник» стёртой учётки (spec 0105 §2.2) — шаг прохода ретеншна.
+
+То же, что рунбук subject-requests-staff §5 удаляет по обращению: диалоги «Спросить» и
+«Тренировка» (реплики — каскадом), оценки «Тренировки», экзамены и отметки «Неточность в
+статье». Идеи и интервью остаются — это предложения отелю, их тексты уходят своим сроком.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Collection
+from typing import Any, cast
+
+from sqlalchemy import delete
+from sqlalchemy.engine import CursorResult
+
+from hospitality.modules.mentor.models import (
+    ConversationMode,
+    MentorArticleFlag,
+    MentorConversation,
+    MentorExamAttempt,
+    MentorQuizAnswer,
+)
+from hospitality.shared.db import session_scope
+from hospitality.shared.logging import get_logger
+
+logger = get_logger(module=__name__)
+
+
+async def delete_erased_staff_learning(user_ids: Collection[uuid.UUID]) -> int:
+    """Удалить учёбу учёток `user_ids` в текущем отеле; вернуть число строк (без реплик).
+    Под `tenant_context` вызывающего; идемпотентна."""
+    statements = (
+        delete(MentorConversation).where(
+            MentorConversation.user_id.in_(user_ids),
+            MentorConversation.mode.in_((ConversationMode.ASK, ConversationMode.QUIZ)),
+        ),
+        delete(MentorQuizAnswer).where(MentorQuizAnswer.user_id.in_(user_ids)),
+        delete(MentorExamAttempt).where(MentorExamAttempt.user_id.in_(user_ids)),
+        delete(MentorArticleFlag).where(MentorArticleFlag.user_id.in_(user_ids)),
+    )
+    deleted = 0
+    async with session_scope() as session:
+        for statement in statements:
+            deleted += cast("CursorResult[Any]", await session.execute(statement)).rowcount or 0
+    if deleted:
+        logger.info("mentor_erased_staff_learning_deleted", deleted=deleted)
+    return deleted
