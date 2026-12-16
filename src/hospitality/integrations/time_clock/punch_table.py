@@ -1,0 +1,262 @@
+"""Отметки из таблицы выгрузки программы терминалов (spec 0096 §3, ADR-028 §3).
+
+Образца выгрузки подрядчика пока нет (#1479, «Что требует рук основателя»), поэтому колонки
+ищутся по заголовку, а не по месту: номер в терминале, время (одной колонкой или датой
+и временем порознь), терминал и направление — по спискам названий ниже, на английском, как
+в программах ZKTeco, и на русском. Строка заголовка — первая из `HEADER_SEARCH_ROWS`, где
+нашлись номер и время: строки названия отчёта над ней пропускаются, повтор заголовка на
+каждой странице — тоже. Образец придёт — его заголовки встают в списки строкой.
+
+Колонки с именами, отделом, способом проверки и фото не читаются: их названий в списках нет,
+и значение такой колонки не попадает ни в отметку, ни в ошибку.
+
+- Строка без номера — событие без человека (тревога двери, кнопка выхода): пропускается.
+- Время без пояса — местное время отеля `zone`; форматы — ISO 8601, «01.12.2026 09:00[:00]»,
+  «2026/12/01 09:00». «12/01/2026» не принимается: день и месяц в нём не различить.
+- Терминала в файле нет — `file`; длиннее 32 знаков — первые 32.
+- Направление — «Check In» / «Вход» и подобные — `in`, «Check Out» / «Выход» — `out`,
+  прочее и пусто — `unknown`: день считается по первой и последней отметке (spec 0096 §9).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, time, tzinfo
+from typing import Final
+
+from hospitality.platform.file_table import TableRow
+from hospitality.shared.ports.time_clock import (
+    MAX_TERMINAL_KEY_LENGTH,
+    ClockDirection,
+    ClockPunch,
+    PunchFileError,
+    PunchFileProblem,
+)
+
+HEADER_SEARCH_ROWS: Final = 20
+DEFAULT_TERMINAL: Final = "file"
+
+# Названия колонок после `_normalize`. Порядок — приоритет: первое найденное побеждает,
+# поэтому общее «id» — последним.
+NUMBER_HEADERS: Final = (
+    "user id",
+    "employee id",
+    "emp id",
+    "personnel id",
+    "person id",
+    "enroll id",
+    "enroll no",
+    "ac-no",
+    "pin",
+    "номер в терминале",
+    "id сотрудника",
+    "id персонала",
+    "номер сотрудника",
+    "персональный номер",
+    "пин",
+    "id",
+)
+DATETIME_HEADERS: Final = (
+    "punch time",
+    "check time",
+    "event time",
+    "verify time",
+    "attendance time",
+    "date time",
+    "datetime",
+    "date and time",
+    "date/time",
+    "время отметки",
+    "время события",
+    "дата и время",
+    "дата/время",
+    "time",
+    "время",
+)
+DATE_HEADERS: Final = ("punch date", "att date", "date", "дата")
+TERMINAL_HEADERS: Final = (
+    "device name",
+    "device alias",
+    "terminal alias",
+    "device",
+    "terminal",
+    "device sn",
+    "serial number",
+    "sn",
+    "reader name",
+    "event point",
+    "имя устройства",
+    "название устройства",
+    "устройство",
+    "терминал",
+    "серийный номер",
+    "точка события",
+)
+DIRECTION_HEADERS: Final = (
+    "punch state",
+    "att state",
+    "check type",
+    "in/out",
+    "direction",
+    "state",
+    "status",
+    "тип отметки",
+    "направление",
+    "вход/выход",
+    "состояние",
+    "статус",
+)
+
+_IN: Final = frozenset({"checkin", "in", "cin", "otin", "overtimein", "breakin", "вход", "приход"})
+_OUT: Final = frozenset(
+    {"checkout", "out", "cout", "otout", "overtimeout", "breakout", "выход", "уход"}
+)
+_DATE_FORMATS: Final = ("%d.%m.%Y", "%Y/%m/%d", "%d.%m.%y")
+_TIME_FORMATS: Final = ("%H:%M:%S", "%H:%M")
+_LETTERS = re.compile(r"[^a-zа-я]")
+
+
+def _normalize(cell: str) -> str:
+    text = " ".join(cell.lower().replace("ё", "е").replace("_", " ").split())
+    return text.strip(" .:#№")
+
+
+def _find(headers: Sequence[str], names: Sequence[str]) -> int | None:
+    for name in names:
+        if name in headers:
+            return headers.index(name)
+    return None
+
+
+class _Layout:
+    """Где в строке какая колонка; `date` — None, когда время одной колонкой."""
+
+    def __init__(self, row: TableRow) -> None:
+        self.header = tuple(_normalize(cell) for cell in row.cells)
+        self.line = row.line
+        self.number = _find(self.header, NUMBER_HEADERS)
+        self.moment = _find(self.header, DATETIME_HEADERS)
+        self.date = _find(self.header, DATE_HEADERS)
+        self.terminal = _find(self.header, TERMINAL_HEADERS)
+        self.direction = _find(self.header, DIRECTION_HEADERS)
+
+    @property
+    def complete(self) -> bool:
+        return self.number is not None and (self.moment is not None or self.date is not None)
+
+
+def punches_from_table(rows: Sequence[TableRow], zone: tzinfo) -> tuple[ClockPunch, ...]:
+    """Отметки из строк таблицы; не разобрано — `PunchFileError` с номером строки файла."""
+    layout = next(
+        (
+            candidate
+            for candidate in (_Layout(row) for row in rows[:HEADER_SEARCH_ROWS])
+            if candidate.complete
+        ),
+        None,
+    )
+    if layout is None:
+        raise PunchFileError(PunchFileProblem.COLUMNS)
+    punches: list[ClockPunch] = []
+    for row in rows:
+        if row.line <= layout.line or tuple(map(_normalize, row.cells)) == layout.header:
+            continue
+        punch = _punch(row, layout, zone)
+        if punch is not None:
+            punches.append(punch)
+    return tuple(punches)
+
+
+def _cell(row: TableRow, index: int | None) -> str:
+    if index is None or index >= len(row.cells):
+        return ""
+    return row.cells[index].strip()
+
+
+def _punch(row: TableRow, layout: _Layout, zone: tzinfo) -> ClockPunch | None:
+    number = _cell(row, layout.number)
+    if not number:
+        return None
+    moment = _moment(_cell(row, layout.date), _cell(row, layout.moment), zone)
+    if moment is None:
+        raise PunchFileError(PunchFileProblem.TIME, line=row.line)
+    terminal = " ".join(_cell(row, layout.terminal).split())[:MAX_TERMINAL_KEY_LENGTH].strip()
+    try:
+        return ClockPunch(
+            terminal_key=terminal or DEFAULT_TERMINAL,
+            clock_user_id=number,
+            punched_at=moment,
+            direction=_direction(_cell(row, layout.direction)),
+        )
+    except ValueError:  # номер длиннее 24 знаков или с управляющими символами
+        raise PunchFileError(PunchFileProblem.VALUE, line=row.line) from None
+
+
+def _moment(day: str, clock: str, zone: tzinfo) -> datetime | None:
+    """Момент отметки в UTC из даты и времени порознь или одной колонки; не разобран — None."""
+    whole = _datetime(clock) if clock else None
+    if whole is None and day:
+        parsed_clock = _time(clock) if clock else None
+        day_whole = _datetime(day)
+        if parsed_clock is None:
+            whole = day_whole
+        else:
+            # Ячейка даты в XLSX бывает форматом «дата и время» (полночь): из неё — только дата.
+            parsed_day = day_whole.date() if day_whole is not None else _date(day)
+            if parsed_day is None:
+                return None
+            whole = datetime.combine(parsed_day, parsed_clock)
+    if whole is None:
+        return None
+    if whole.tzinfo is None:
+        whole = whole.replace(tzinfo=zone)
+    return whole.astimezone(UTC)
+
+
+def _datetime(text: str) -> datetime | None:
+    """Дата со временем; одна дата или одно время — None (время у даты обязано быть)."""
+    if ":" not in text or not any(char in text for char in "-./"):
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        pass
+    for day_format in _DATE_FORMATS:
+        for time_format in _TIME_FORMATS:
+            try:
+                return datetime.strptime(text, f"{day_format} {time_format}")  # noqa: DTZ007 — местное, пояс ставит вызывающий
+            except ValueError:
+                continue
+    return None
+
+
+def _date(text: str) -> date | None:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        pass
+    for day_format in _DATE_FORMATS:
+        try:
+            return datetime.strptime(text, day_format).date()  # noqa: DTZ007 — только дата
+        except ValueError:
+            continue
+    return None
+
+
+def _time(text: str) -> time | None:
+    for time_format in _TIME_FORMATS:
+        try:
+            return datetime.strptime(text, time_format).time()  # noqa: DTZ007 — только время
+        except ValueError:
+            continue
+    return None
+
+
+def _direction(text: str) -> ClockDirection:
+    key = _LETTERS.sub("", text.lower().replace("ё", "е"))
+    if key in _IN:
+        return ClockDirection.IN
+    if key in _OUT:
+        return ClockDirection.OUT
+    return ClockDirection.UNKNOWN

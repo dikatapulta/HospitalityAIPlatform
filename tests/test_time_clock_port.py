@@ -2,42 +2,99 @@
 
 Канон — `tests/test_file_storage_port.py`: один набор на ВСЕ адаптеры порта. Порт только
 читает, поэтому у адаптера в `ADAPTERS` есть и способ «записать отметку на терминал» —
-у Fake это `publish`, у будущих — их симулятор. Новый адаптер — строкой в `ADAPTERS`.
+у Fake это `publish`, у будущих — их симулятор; у адаптера без журнала (`punch_file`) его
+нет, и тесты журнала он пропускает. Файл отметок адаптер умеет «написать» сам — в своём
+формате (`write_file`), а `broken_file` — его файл, где строка 3 не разобрана, а в ней
+номер 999999. Новый адаптер — строкой в `ADAPTERS`.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from hospitality.integrations.time_clock import FakeTimeClockAdapter, build_time_clock
+from hospitality.integrations.time_clock import (
+    FakeTimeClockAdapter,
+    PunchFileTimeClockAdapter,
+    build_time_clock,
+)
 from hospitality.shared.config import Settings
 from hospitality.shared.ports.time_clock import (
     ClockBatch,
     ClockDirection,
     ClockPunch,
     PunchFileError,
+    PunchFileProblem,
     TerminalFailure,
     TimeClockPort,
 )
+
+_ZONE = ZoneInfo("Asia/Almaty")
 
 
 @dataclass(frozen=True)
 class Source:
     port: TimeClockPort
-    record: Callable[[uuid.UUID, Iterable[ClockPunch]], None]
+    record: Callable[[uuid.UUID, Iterable[ClockPunch]], None] | None
+    write_file: Callable[[Sequence[ClockPunch]], bytes]
+    broken_file: bytes
+
+
+def _fake_file(punches: Sequence[ClockPunch]) -> bytes:
+    lines = ["terminal,clock_user_id,punched_at,direction"] + [
+        f"{p.terminal_key},{p.clock_user_id},{p.punched_at.isoformat()},{p.direction}"
+        for p in punches
+    ]
+    return "\n".join(lines).encode()
 
 
 def _fake() -> Source:
     adapter = FakeTimeClockAdapter(batch_size=3)
-    return Source(port=adapter, record=adapter.publish)
+    return Source(
+        port=adapter,
+        record=adapter.publish,
+        write_file=_fake_file,
+        broken_file=(
+            b"terminal,clock_user_id,punched_at,direction\n"
+            b"entrance,17,2026-12-01T09:00Z,in\n"
+            b"entrance,999999,yesterday,in\n"
+        ),
+    )
 
 
-ADAPTERS: dict[str, Callable[[], Source]] = {"fake": _fake}
+_STATES = {ClockDirection.IN: "Check In", ClockDirection.OUT: "Check Out"}
+
+
+def _contractor_file(punches: Sequence[ClockPunch]) -> bytes:
+    """Выгрузка, как у программы подрядчика: имена рядом с номером, время — местное."""
+    lines = ["Personnel ID;First Name;Last Name;Department;Date;Time;Punch State;Device Name"]
+    for punch in punches:
+        local = punch.punched_at.astimezone(_ZONE)
+        lines.append(
+            f"{punch.clock_user_id};Айгерим;Сериккызы;Хозяйственная служба;"
+            f"{local:%d.%m.%Y};{local:%H:%M:%S};{_STATES.get(punch.direction, '')};"
+            f"{punch.terminal_key}"
+        )
+    return "\r\n".join(lines).encode("utf-8-sig")
+
+
+def _punch_file() -> Source:
+    return Source(
+        port=PunchFileTimeClockAdapter(),
+        record=None,
+        write_file=_contractor_file,
+        broken_file=(
+            "Personnel ID;Name;Punch Time\n17;Айгерим;2026-12-01 09:00:00\n999999;Данияр;вчера\n"
+        ).encode(),
+    )
+
+
+ADAPTERS: dict[str, Callable[[], Source]] = {"fake": _fake, "punch_file": _punch_file}
 
 _HOTEL = uuid.UUID("11111111-2222-3333-4444-555555555555")
 _OTHER = uuid.UUID("66666666-7777-8888-9999-000000000000")
@@ -47,6 +104,12 @@ _START = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
 @pytest.fixture(params=sorted(ADAPTERS))
 def source(request: pytest.FixtureRequest) -> Source:
     return ADAPTERS[request.param]()
+
+
+def _record(source: Source) -> Callable[[uuid.UUID, Iterable[ClockPunch]], None]:
+    if source.record is None:
+        pytest.skip("адаптер без журнала: fetch_punches всегда пуст")
+    return source.record
 
 
 def _punch(minutes: int, clock_user_id: str = "17", terminal: str = "entrance") -> ClockPunch:
@@ -75,19 +138,20 @@ async def test_empty_source_gives_empty_batch(source: Source) -> None:
 
 
 async def test_cursor_gives_only_new_punches(source: Source) -> None:
+    record = _record(source)
     first = [_punch(minute) for minute in range(5)]
-    source.record(_HOTEL, first)
+    record(_HOTEL, first)
     taken, cursor = await _drain(source.port, None)
     assert taken == first
 
-    source.record(_HOTEL, [_punch(60), _punch(61, "18")])
+    record(_HOTEL, [_punch(60), _punch(61, "18")])
     more, _ = await _drain(source.port, cursor)
     assert more == [_punch(60), _punch(61, "18")]
 
 
 async def test_same_cursor_repeats_the_batch(source: Source) -> None:
     """P-8: проход, упавший до сохранения курсора, получит те же отметки снова."""
-    source.record(_HOTEL, [_punch(0), _punch(1)])
+    _record(source)(_HOTEL, [_punch(0), _punch(1)])
     first = await source.port.fetch_punches(_HOTEL, cursor=None)
     again = await source.port.fetch_punches(_HOTEL, cursor=None)
     assert first == again
@@ -95,22 +159,24 @@ async def test_same_cursor_repeats_the_batch(source: Source) -> None:
 
 
 async def test_nothing_new_keeps_cursor_usable(source: Source) -> None:
-    source.record(_HOTEL, [_punch(0)])
+    record = _record(source)
+    record(_HOTEL, [_punch(0)])
     _, cursor = await _drain(source.port, None)
     empty = await source.port.fetch_punches(_HOTEL, cursor=cursor)
     assert empty.punches == ()
-    source.record(_HOTEL, [_punch(5)])
+    record(_HOTEL, [_punch(5)])
     after = await source.port.fetch_punches(_HOTEL, cursor=empty.cursor)
     assert after.punches == (_punch(5),)
 
 
 async def test_foreign_cursor_is_rejected(source: Source) -> None:
+    _record(source)
     with pytest.raises(ValueError):
         await source.port.fetch_punches(_HOTEL, cursor="not-a-cursor-of-this-adapter")
 
 
 async def test_hotels_are_isolated(source: Source) -> None:
-    source.record(_HOTEL, [_punch(0)])
+    _record(source)(_HOTEL, [_punch(0)])
     other = await source.port.fetch_punches(_OTHER, cursor=None)
     assert other.punches == ()
     assert await source.port.terminal_states(_OTHER) == ()
@@ -122,53 +188,33 @@ async def test_check_reports_ready(source: Source) -> None:
 
 # --- Файл отметок -----------------------------------------------------------
 
-_CSV = (
-    "terminal,clock_user_id,punched_at,direction\n"
-    "entrance,17,2026-12-01T09:00:00+06:00,in\n"
-    "\n"
-    "exit,17,2026-12-01T18:05:30+05:00,out\n"
-    "entrance,0042,2026-12-01T03:00:00Z,\n"
-)
 
-
-async def test_punch_file_is_read_into_utc_punches(source: Source) -> None:
-    punches = await source.port.read_punch_file(_HOTEL, _CSV.encode("utf-8-sig"))
-    assert punches == (
-        ClockPunch("entrance", "17", datetime(2026, 12, 1, 3, 0, tzinfo=UTC), ClockDirection.IN),
-        ClockPunch("exit", "17", datetime(2026, 12, 1, 13, 5, 30, tzinfo=UTC), ClockDirection.OUT),
-        ClockPunch("entrance", "0042", _START, ClockDirection.UNKNOWN),
+async def test_punch_file_round_trip(source: Source) -> None:
+    """Отметки, записанные файлом адаптера, читаются обратно теми же — время в UTC."""
+    punches = (
+        ClockPunch("entrance", "17", _START, ClockDirection.IN),
+        ClockPunch("exit", "17", _START + timedelta(hours=9, seconds=30), ClockDirection.OUT),
+        ClockPunch("entrance", "0042", _START + timedelta(days=1), ClockDirection.UNKNOWN),
     )
+    read = await source.port.read_punch_file(_HOTEL, source.write_file(punches), zone=_ZONE)
+    assert read == punches
+
+
+async def test_reading_a_file_records_nothing(source: Source) -> None:
+    await source.port.read_punch_file(_HOTEL, source.write_file([_punch(0)]), zone=_ZONE)
     assert (await source.port.fetch_punches(_HOTEL, cursor=None)).punches == ()
 
 
-@pytest.mark.parametrize(
-    ("content", "line"),
-    [
-        (b"", 1),
-        (b"name,clock_user_id,punched_at,direction\n", 1),
-        (b"terminal,clock_user_id,punched_at,direction\nentrance,17,2026-12-01 09:00,in\n", 2),
-        (b"terminal,clock_user_id,punched_at,direction\nentrance,17,yesterday,in\n", 2),
-        (
-            b"terminal,clock_user_id,punched_at,direction\nentrance,17,2026-12-01T09:00Z,sideways\n",
-            2,
-        ),
-        (b"terminal,clock_user_id,punched_at,direction\nentrance,17\n", 2),
-        (
-            b"terminal,clock_user_id,punched_at,direction\nentrance,"
-            + b"9" * 25
-            + b",2026-12-01T09:00Z,in\n",
-            2,
-        ),
-        (b"\xff\xfe\x00broken", None),
-    ],
-)
-async def test_unreadable_file_names_the_line(
-    source: Source, content: bytes, line: int | None
-) -> None:
+async def test_unreadable_row_is_named_without_its_content(source: Source) -> None:
     with pytest.raises(PunchFileError) as error:
-        await source.port.read_punch_file(_HOTEL, content)
-    assert error.value.line == line
-    assert "9999" not in str(error.value)
+        await source.port.read_punch_file(_HOTEL, source.broken_file, zone=_ZONE)
+    assert (error.value.line, error.value.problem) == (3, PunchFileProblem.TIME)
+    assert "999999" not in str(error.value)
+
+
+async def test_empty_file_is_rejected(source: Source) -> None:
+    with pytest.raises(PunchFileError):
+        await source.port.read_punch_file(_HOTEL, b"", zone=_ZONE)
 
 
 # --- Отметка и пачка проверяют себя -------------------------------------------
@@ -206,6 +252,54 @@ def test_batch_cursor_length_is_bounded() -> None:
 
 # --- Свойства Fake сверх контракта ------------------------------------------
 
+_CSV = (
+    "terminal,clock_user_id,punched_at,direction\n"
+    "entrance,17,2026-12-01T09:00:00+06:00,in\n"
+    "\n"
+    "exit,17,2026-12-01T18:05:30+05:00,out\n"
+    "entrance,0042,2026-12-01T03:00:00Z,\n"
+)
+
+
+async def test_fake_file_is_read_into_utc_punches() -> None:
+    punches = await FakeTimeClockAdapter().read_punch_file(
+        _HOTEL, _CSV.encode("utf-8-sig"), zone=_ZONE
+    )
+    assert punches == (
+        ClockPunch("entrance", "17", datetime(2026, 12, 1, 3, 0, tzinfo=UTC), ClockDirection.IN),
+        ClockPunch("exit", "17", datetime(2026, 12, 1, 13, 5, 30, tzinfo=UTC), ClockDirection.OUT),
+        ClockPunch("entrance", "0042", _START, ClockDirection.UNKNOWN),
+    )
+
+
+_FAKE_HEADER = b"terminal,clock_user_id,punched_at,direction\n"
+
+
+@pytest.mark.parametrize(
+    ("content", "line", "problem"),
+    [
+        (b"", 1, PunchFileProblem.COLUMNS),
+        (b"name,clock_user_id,punched_at,direction\n", 1, PunchFileProblem.COLUMNS),
+        (_FAKE_HEADER + b"entrance,17,2026-12-01 09:00,in\n", 2, PunchFileProblem.TIME),
+        (_FAKE_HEADER + b"entrance,17,yesterday,in\n", 2, PunchFileProblem.TIME),
+        (_FAKE_HEADER + b"entrance,17,2026-12-01T09:00Z,sideways\n", 2, PunchFileProblem.VALUE),
+        (_FAKE_HEADER + b"entrance,17\n", 2, PunchFileProblem.COLUMNS),
+        (
+            _FAKE_HEADER + b"entrance," + b"9" * 25 + b",2026-12-01T09:00Z,in\n",
+            2,
+            PunchFileProblem.VALUE,
+        ),
+        (b"\xff\xfe\x00broken", None, PunchFileProblem.FORMAT),
+    ],
+)
+async def test_fake_unreadable_file_names_the_line(
+    content: bytes, line: int | None, problem: PunchFileProblem
+) -> None:
+    with pytest.raises(PunchFileError) as error:
+        await FakeTimeClockAdapter().read_punch_file(_HOTEL, content, zone=_ZONE)
+    assert (error.value.line, error.value.problem) == (line, problem)
+    assert "9999" not in str(error.value)
+
 
 async def test_fake_terminal_state_follows_punches_and_failures() -> None:
     adapter = FakeTimeClockAdapter()
@@ -225,3 +319,7 @@ async def test_fake_terminal_state_follows_punches_and_failures() -> None:
 
 def test_build_time_clock_gives_fake_by_default() -> None:
     assert build_time_clock(Settings()).backend == "fake"
+
+
+def test_build_time_clock_gives_punch_file() -> None:
+    assert build_time_clock(Settings(time_clock_backend="punch_file")).backend == "punch_file"
