@@ -25,6 +25,8 @@ jobs:
     name: tests-on-base
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
+    # Как у job tests в ci.yml (#1056 п. 5): гоняет только тронутые тесты, 10 прогонов до 16.12 — до 0,4 мин.
+    timeout-minutes: 30
     # Postgres — как у job tests в ci.yml: тесты слоя БД гоняются на настоящей базе.
     services:
       postgres:

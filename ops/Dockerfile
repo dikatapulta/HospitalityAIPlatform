@@ -54,8 +54,8 @@ RUN ./ops/install-deps.sh runtime
 # Проверки конфигурации — ДО запуска любой команды образа (issue #267):
 # ENTRYPOINT прогоняет src/hospitality/preflight.py и лишь потом exec'ает CMD
 # (или command из compose, который CMD переопределяет целиком). Без этого шага
-# fail-fast ронял только рабочий процесс, а супервизоры uvicorn (--workers у
-# production, --reload у dev) переживали смерть ребёнка и перезапускали его в
+# fail-fast ронял только рабочий процесс, а супервизор uvicorn (--reload у dev,
+# до #53 и --workers у production) переживал смерть ребёнка и перезапускал его в
 # цикле — контейнер числился живым. Подробности — в самом entrypoint.sh.
 # ENTRYPOINT стоит в base: обе цели ниже наследуют его вместе со своим CMD.
 COPY ops/entrypoint.sh ./ops/entrypoint.sh
@@ -83,4 +83,8 @@ RUN useradd --create-home --uid 10001 appuser \
     && chmod 700 /var/lib/hospitality/files
 USER appuser
 EXPOSE 8000
-CMD ["uvicorn", "hospitality.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--no-proxy-headers"]
+# Один процесс uvicorn, без --workers (issue #53, spec 0018 §2): реестр Prometheus
+# живёт в памяти процесса, и при двух воркерах /metrics отдавал бы счётчики
+# случайного из них — алертер видел бы половину 5xx. Второй воркер возвращается
+# только вместе с multiprocess-реестром; держит это tests/test_single_uvicorn_process.py.
+CMD ["uvicorn", "hospitality.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
