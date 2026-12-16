@@ -187,6 +187,8 @@ services:
       ENABLE_DEMO_LOST_FOUND: ${ENABLE_DEMO_LOST_FOUND:-false}
       # Образец раздела «Продажи» (#1259): умолчание false.
       ENABLE_SALES_SAMPLE: ${ENABLE_SALES_SAMPLE:-false}
+      # «Сообщить о проблеме» (spec 0097): умолчание false.
+      ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}

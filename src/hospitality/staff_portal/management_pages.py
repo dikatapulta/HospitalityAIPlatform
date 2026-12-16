@@ -18,6 +18,7 @@ from hospitality.staff_portal import (
     hotel_sections,
     knowledge,
     pages,
+    problem,
     report,
     shell,
     staff_help,
@@ -180,7 +181,17 @@ async def hotel_sections_page(request: Request, tenant_slug: str, saved: bool = 
     open_requests = await shell.open_requests_count(result, config)
     context = hotel_sections.build_context(result, config, open_requests=open_requests, saved=saved)
     ai_helpers = staff_help.ai_helpers_context(result, config)
-    return await pages.hotel_page(result, "hotel_sections.html", ai_helpers=ai_helpers, **context)
+    problem_reports = {
+        "href": problem.reports_href(result.tenant_slug),
+        "label": problem.REPORTS_TITLE,
+    }
+    return await pages.hotel_page(
+        result,
+        "hotel_sections.html",
+        ai_helpers=ai_helpers,
+        problem_reports=problem_reports,
+        **context,
+    )
 
 
 @router.get(

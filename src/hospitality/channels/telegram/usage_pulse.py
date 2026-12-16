@@ -4,18 +4,18 @@
 «Наставнику» не пишут, экзамен бросают. Здесь две вещи, обе основателю, обе без LLM:
 
 - **строки копии утренней сводки** (`usage_pulse` + `pulse_lines`) — входы персонала,
-  подключения гостей, ответы гостю не на его языке (§8.2, #1043), вопросы «Наставнику»,
-  экзамены за сутки отеля; копию собирает
+  подключения гостей, сообщения «Сообщить о проблеме» (spec 0097), ответы гостю не на его
+  языке (§8.2, #1043), вопросы «Наставнику», экзамены за сутки отеля; копию собирает
   `daily_summary.py`, сводка отеля этих строк не получает;
 - **сигнал «тихий день»** (`send_quiet_day_alerts`, ERR-OPS-022) — у отеля назначен
   экзамен, а с его полуночи до полудня никто не вошёл в кабинет, не спросил «Наставника»
   и не начал экзамен. Один на сутки отеля: ключ `platform:usage_quiet:<день>` на исходящем
   `Message` пишется после успешной отправки (P-8, канон копии сводки).
 
-Числа считают владельцы данных (P-5): входы персонала — `platform/staff_logins`, гостей —
-`modules/guests`, язык ответа — `channels/common/reply_language`, «Наставник» —
-`modules/mentor`. Счётчик процесса для суток не годится:
-рестарт его обнуляет.
+Числа считают владельцы данных (P-5): входы персонала — `platform/staff_logins`, сообщения
+о проблеме — `platform/staff_problem_reports`, гостей — `modules/guests`, язык ответа —
+`channels/common/reply_language`, «Наставник» — `modules/mentor`. Счётчик процесса для
+суток не годится: рестарт его обнуляет.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ from hospitality.platform.config import (
     load_tenant_name,
 )
 from hospitality.platform.staff_logins import StaffLogins, count_staff_logins
+from hospitality.platform.staff_problem_reports import count_reports
 from hospitality.shared.alerting import AlertSender, format_alert
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
@@ -59,6 +60,11 @@ ERR_USAGE_QUIET_DAY: Final = "ERR-OPS-022"
 QUIET_IDEMPOTENCY_KEY_PREFIX: Final = "platform:usage_quiet"
 # К полудню смена уже дошла до кабинета; раньше тишина — ещё не сигнал.
 QUIET_CHECK_LOCAL_TIME: Final = time(12, 0)
+# Строка копии о сообщениях персонала (spec 0097 §2); где читать — экран суперадмина.
+PROBLEM_REPORTS_LINE: Final = (
+    "🛠 Сообщений о проблеме от персонала: {count} — прочесть: «Разделы отеля» → "
+    "«Сообщения о проблемах»."
+)
 
 
 class UsagePulse(NamedTuple):
@@ -69,6 +75,8 @@ class UsagePulse(NamedTuple):
     mentor: mentor_api.MentorActivity | None
     # Ответы гостю, сверенные по алфавиту (§8.2, #1043); 0 проверок — строки нет.
     reply_language: ReplyLanguageCount
+    # «Сообщить о проблеме» (spec 0097); 0 — строки нет.
+    problem_reports: int = 0
 
 
 async def usage_pulse(
@@ -95,6 +103,9 @@ async def usage_pulse(
         reply_language=await count_reply_language(
             created_after=created_after, created_before=created_before
         ),
+        problem_reports=await count_reports(
+            created_after=created_after, created_before=created_before
+        ),
     )
 
 
@@ -102,8 +113,8 @@ def pulse_lines(pulse: UsagePulse) -> list[str]:
     """Строки копии основателю (тексты — spec 0035 §8.1).
 
     Строки «Наставника» — только у отеля, где он включён: до включения копия не говорит о
-    разделе, которого нет. Не засчитанные ответы — только ненулевым числом. Язык ответа
-    гостю (§8.2) — только когда было что сверить.
+    разделе, которого нет. Не засчитанные ответы и сообщения о проблеме (spec 0097) — только
+    ненулевым числом. Язык ответа гостю (§8.2) — только когда было что сверить.
     """
     staff = pulse.staff
     logins = f"{staff.logins}"
@@ -112,6 +123,8 @@ def pulse_lines(pulse: UsagePulse) -> list[str]:
             f" ({staff.people} {plural(staff.people, 'сотрудник', 'сотрудника', 'сотрудников')})"
         )
     lines = [f"👥 Входы в кабинет: {logins}. Гости подключились к чату: {pulse.guests}."]
+    if pulse.problem_reports:
+        lines.append(PROBLEM_REPORTS_LINE.format(count=pulse.problem_reports))
     language = pulse.reply_language
     if language.checked:
         mark = "⚠️" if language.mismatched else "🌐"
