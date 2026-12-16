@@ -18,7 +18,8 @@ from prometheus_client import REGISTRY, generate_latest
 
 from hospitality.shared import metrics
 from hospitality.shared.config import get_settings
-from hospitality.tools.alerter import AlertMonitor, run_alerter
+from hospitality.tools.alerter import run_alerter
+from hospitality.tools.alerter_monitor import AlertMonitor
 from hospitality.tools.alerter_unclaimed import (
     ERR_REQUESTS_UNCLAIMED,
     ForgottenRequests,
