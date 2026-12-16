@@ -1,7 +1,7 @@
 """продажи: клиенты, запросы, строки расчёта, отметки шагов, вехи оплаты, отметка доступа
 
 Revision ID: 0106
-Revises: 0104
+Revises: 0105
 Create Date: 2026-12-16
 
 Spec 0098 §3, §4, §9 (issue #1512, ADR-030):
@@ -33,7 +33,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import SchemaItem
 
 revision = "0106"
-down_revision = "0104"
+down_revision = "0105"
 branch_labels = None
 depends_on = None
 

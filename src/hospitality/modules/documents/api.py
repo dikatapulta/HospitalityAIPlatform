@@ -16,6 +16,7 @@ from hospitality.modules.documents.acts import (
     list_work_completion_acts,
     render_work_completion_act,
 )
+from hospitality.modules.documents.erased_staff import clear_erased_staff_names
 from hospitality.modules.documents.events import ActRequestSubmitted
 from hospitality.modules.documents.export import (
     EXPORT_LIMIT,
@@ -114,6 +115,7 @@ __all__ = [
     "anonymize_expired_act_requests",
     "apply_scan_requisites",
     "clean_scan_value",
+    "clear_erased_staff_names",
     "create_work_completion_act",
     "delete_abandoned_act_requests",
     "export_checked_requisites",
