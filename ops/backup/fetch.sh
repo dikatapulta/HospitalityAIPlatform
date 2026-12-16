@@ -59,7 +59,6 @@ case "$target_name" in
         ;;
     *) usage ;;
 esac
-remote_dir="$remote_root/backups"
 
 if [ "$agent" = true ]; then
     echo "==> $(date -u '+%Y-%m-%dT%H:%M:%SZ') забор агентом"
@@ -69,6 +68,21 @@ fi
 
 # shellcheck source=ops/staging-ssh-lib.sh
 source ops/staging-ssh-lib.sh
+
+# Каталог бэкапов на сервере (#290) — строка BACKUP_DIR в .env сервера, та же, по
+# которой compose монтирует каталог алертеру (ERR-OPS-008, метка ERR-OPS-023), и с
+# тем же умолчанием: пусто — backups/ рядом с compose-файлом. Своей копии пути у
+# забора нет: переехал каталог по этой строке — забор и алертер смотрят туда же.
+remote_dir="$(staging_ssh "grep -E '^BACKUP_DIR=' '$remote_root/.env' 2>/dev/null | tail -n 1 | cut -d= -f2-")"
+remote_dir="${remote_dir:-$remote_root/backups}"
+# Путь уходит в команды шелла сервера, поэтому без кавычек, пробелов и прочего.
+case "$remote_dir" in
+    [!/]* | *[!A-Za-z0-9._/-]*)
+        echo "ОШИБКА: BACKUP_DIR=${remote_dir} в ${remote_root}/.env — нужен абсолютный" >&2
+        echo "путь из латиницы, цифр и символов . _ - /; каталог бэкапов не найти." >&2
+        exit 1
+        ;;
+esac
 
 # Приватный ключ age: переменная окружения → локальный .env → путь по умолчанию.
 # Ключ у копии тот же, что у staging (pilot-copy.md, «Известные отличия»).
@@ -82,6 +96,7 @@ if [ -z "$latest" ]; then
     echo "На сервере нет ни одного дампа в ${remote_dir} —" >&2
     echo "бэкапы ещё не настроены или падают? См. docs/runbooks/restore.md," >&2
     echo "разделы «Расписание» и «Шифрование» (без ключа бэкап не создаётся)." >&2
+    echo "Каталог взят из строки BACKUP_DIR в ${remote_root}/.env (пусто — ${remote_root}/backups)." >&2
     exit 1
 fi
 
