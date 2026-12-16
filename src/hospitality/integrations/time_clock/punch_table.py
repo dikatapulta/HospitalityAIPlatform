@@ -200,6 +200,8 @@ def _moment(day: str, clock: str, zone: tzinfo) -> datetime | None:
         parsed_clock = _time(clock) if clock else None
         day_whole = _datetime(day)
         if parsed_clock is None:
+            if clock:  # время есть, но не разобрано — отказ, а не полночь из ячейки даты
+                return None
             whole = day_whole
         else:
             # Ячейка даты в XLSX бывает форматом «дата и время» (полночь): из неё — только дата.

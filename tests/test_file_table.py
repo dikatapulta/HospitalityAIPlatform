@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import tracemalloc
 import zipfile
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -140,6 +141,21 @@ def test_too_many_rows_names_the_line(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (error.value.problem, error.value.line) == (TableProblem.SIZE, 3)
 
 
+def test_trailing_empty_cells_are_dropped_and_not_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(file_table, "MAX_TABLE_CELLS", 5)
+    assert _cells(read_table(b"a,,b,,,,,,\nc,d,,,,\n")) == [("a", "", "b"), ("c", "d")]
+    with pytest.raises(TableError) as error:
+        read_table(b"a,,b,,,,,,\nc,d,,,,\ne\n")
+    assert (error.value.problem, error.value.line) == (TableProblem.SIZE, 3)
+
+
+def test_too_many_chars_names_the_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(file_table, "MAX_TABLE_CHARS", 5)
+    with pytest.raises(TableError) as error:
+        read_table(b"abc\nde\nf\n")
+    assert (error.value.problem, error.value.line) == (TableProblem.SIZE, 3)
+
+
 # --- XLSX -----------------------------------------------------------------------
 
 
@@ -263,3 +279,64 @@ async def test_file_over_ten_megabytes_is_refused_before_the_child(
 def test_malformed_child_table_is_not_trusted(body: bytes) -> None:
     with pytest.raises(SandboxFailedError):
         _table_from_child(body)
+
+
+@pytest.mark.parametrize(
+    ("ceiling", "value", "body"),
+    [
+        ("MAX_TABLE_CELLS", 3, json.dumps([[1, ["a", "b"]], [2, ["c", "d"]]]).encode()),
+        ("MAX_TABLE_CHARS", 3, json.dumps([[1, ["ab"]], [2, ["cd"]]]).encode()),
+        ("TABLE_ANSWER_MAX_BYTES", 10, json.dumps([[1, ["abcdef"]]]).encode()),
+    ],
+)
+def test_child_table_over_the_ceilings_is_not_trusted(
+    monkeypatch: pytest.MonkeyPatch, ceiling: str, value: int, body: bytes
+) -> None:
+    monkeypatch.setattr(file_sandbox, ceiling, value)
+    with pytest.raises(SandboxFailedError):
+        _table_from_child(body)
+
+
+def test_worst_table_under_the_ceilings_keeps_parent_memory_small() -> None:
+    """sec#53: худшая по числу объектов таблица в потолках — десятки, а не сотни мегабайт."""
+    columns = 5
+    rows = file_table.MAX_TABLE_CELLS // columns
+    table = [
+        [line + 1, [f"ж{line * columns + column}" for column in range(columns)]]
+        for line in range(rows)
+    ]
+    body = json.dumps(table, ensure_ascii=False).encode()
+    del table
+    tracemalloc.start()
+    try:
+        parsed = _table_from_child(body)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(parsed) == rows
+    assert peak < 120 * 1024 * 1024
+
+
+async def test_child_killed_on_the_file_is_a_size_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def killed(operation: str, data: bytes) -> None:
+        raise SandboxFailedError("exit -9: ")
+
+    async def alive() -> None:
+        return None
+
+    monkeypatch.setattr(file_sandbox, "_run_child", killed)
+    monkeypatch.setattr(file_sandbox, "check_sandbox", alive)
+    with pytest.raises(TableError) as error:
+        await read_table_isolated(b"ID,Time\n")
+    assert error.value.problem is TableProblem.SIZE
+
+
+async def test_dead_sandbox_is_not_a_verdict_about_the_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def killed(operation: str, data: bytes) -> None:
+        raise SandboxFailedError("exit 1: ")
+
+    monkeypatch.setattr(file_sandbox, "_run_child", killed)
+    with pytest.raises(SandboxFailedError):
+        await read_table_isolated(b"ID,Time\n")
