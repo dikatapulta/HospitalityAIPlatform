@@ -285,12 +285,18 @@ def test_apply_failure_and_empty_diff_are_errors_and_restore() -> None:
 class Repo(Script):
     """Сценарий с git и cosmic-ray init: сеанс области появляется по `init`."""
 
-    def __init__(self, *, dirty: str = "", base: str = "base0001", changed: str = _EXAMS) -> None:
+    def __init__(
+        self, *, dirty: str = "", base: str = "base0001", changed: str = _EXAMS, ancestor: int = 0
+    ) -> None:
         super().__init__(lambda full, applied: RED if applied else GREEN)
         self.git = {"status": dirty, "rev-parse": "head0001\n", "rev-list": base, "diff": changed}
+        self.ancestor = ancestor
 
     def __call__(self, command: Sequence[str], timeout: float | None) -> mn.Done:
         cmd = tuple(command)
+        if cmd[:2] == ("git", "merge-base"):
+            self.calls.append((cmd, timeout))
+            return mn.Done(self.ancestor, "")
         if (
             cmd[0] == "git"
             and cmd[1] in ("status", "rev-parse", "rev-list")
@@ -313,8 +319,10 @@ class Repo(Script):
         return super().__call__(cmd, timeout)
 
 
-def _args(out: Path) -> argparse.Namespace:
-    return argparse.Namespace(out=out, since="24 hours ago", budget_minutes=60.0, workers="auto")
+def _args(out: Path, base: str = "") -> argparse.Namespace:
+    return argparse.Namespace(
+        out=out, since="24 hours ago", base=base, budget_minutes=60.0, workers="auto"
+    )
 
 
 def test_run_writes_report(tmp_path: Path) -> None:
@@ -330,6 +338,23 @@ def test_run_writes_report(tmp_path: Path) -> None:
     assert tomllib.loads((tmp_path / "exam.toml").read_text())["cosmic-ray"]["module-path"] == [
         _EXAMS
     ]
+
+
+def test_run_from_previous_night_head_ignores_since(tmp_path: Path) -> None:
+    # Окно смыкается с прошлой ночью, как бы GitHub ни опоздал с cron (#1040, итог пробы).
+    repo = Repo(base="")
+    assert mn.run(_args(tmp_path, base="prev0001"), runner=repo) == 0
+    commands = [cmd for cmd, _ in repo.calls]
+    assert ("git", "merge-base", "--is-ancestor", "prev0001", "head0001") in commands
+    assert ("git", "diff", "--name-only", "prev0001", "head0001") in commands
+    assert not any(cmd[:2] == ("git", "rev-list") for cmd in commands)
+    meta = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))["meta"]
+    assert (meta["base"], meta["since"]) == ("prev0001", "от головы прошлой ночи")
+
+
+def test_run_refuses_base_outside_history(tmp_path: Path) -> None:
+    with pytest.raises(mn.RunError, match="не предок head0001"):
+        mn.run(_args(tmp_path, base="gone0001"), runner=Repo(ancestor=1))
 
 
 def test_run_without_changes_reports_nothing_to_check(tmp_path: Path) -> None:
