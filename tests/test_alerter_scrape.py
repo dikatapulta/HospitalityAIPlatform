@@ -13,14 +13,10 @@ import httpx
 import pytest
 
 from hospitality.shared.config import get_settings
-from hospitality.tools.alerter import (
-    ERR_READY_UNAVAILABLE,
-    ERR_WORKER_STALLED,
-    ProbeResult,
-    probe_application,
-    run_alerter,
-)
+from hospitality.tools.alerter import run_alerter
+from hospitality.tools.alerter_app import ERR_READY_UNAVAILABLE, ERR_WORKER_STALLED
 from hospitality.tools.alerter_delivery import SendOutcome
+from hospitality.tools.alerter_probe import ProbeResult, probe_application
 from hospitality.tools.alerter_scrape import ERR_METRICS_UNAVAILABLE
 from tests.test_alerter import (
     SAMPLE_METRICS,

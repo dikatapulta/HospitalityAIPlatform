@@ -32,5 +32,8 @@ tests
 # Правило `*.md` выше отсекает и .md внутри docs/legal — возвращаем их обратно
 # (политика — markdown-файл).
 !docs/legal/*.md
+# Каталог ошибок — тоже в образе (COPY в ops/Dockerfile): команда инцидента
+# `hospitality.tools.incident` подставляет его статьи в черновик на сервере (spec 0097).
+!docs/runbooks/errors.md
 
 .DS_Store

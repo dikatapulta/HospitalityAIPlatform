@@ -27,7 +27,8 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
-from hospitality.tools.alerter import build_monitor, probe_from_metrics
+from hospitality.tools.alerter import build_monitor
+from hospitality.tools.alerter_probe import probe_from_metrics
 from hospitality.tools.played_guest_dialog import GUEST_BASE_URL, check_in_guest
 from hospitality.tools.played_guest_hotels import TestHotel, ensure_hotel, spent_today
 
