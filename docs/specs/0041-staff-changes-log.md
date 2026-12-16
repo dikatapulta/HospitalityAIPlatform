@@ -93,7 +93,9 @@ Stay, что переселение. Менеджер, увидевший вые
 транзакцией, что действие, вместе с уведомлением основателю; старший этих строк не видит
 (у них нет службы). Так же — **хранитель архива записок** ([spec 0088](0088-memo-archive.md) §3):
 `memo_archive_keeper_set` («Назначен хранитель архива записок») и `memo_archive_keeper_removed`
-(«Снят хранитель архива записок»), пишет `platform/staff_memo_archive.py`. Действия
+(«Снят хранитель архива записок»), пишет `platform/staff_memo_archive.py`; **доступ к табелю**
+([spec 0096](0096-timesheet.md) §8) — `timesheet_access_set` («Выдан доступ к табелю») и
+`timesheet_access_removed` («Снят доступ к табелю»), пишет `platform/staff_timesheet_access.py`. Действия
 «Сотрудников» под паролем того, кто действует (sec#30), — без уведомления, «Что» — «—»:
 `manager_role_removed` («Снят менеджер», `platform/staff_team.change_member_access`),
 `member_password_reset_issued` («Выдана ссылка нового пароля»,
