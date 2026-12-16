@@ -1,0 +1,147 @@
+"""Правила отдела продаж отеля (spec 0098 §10, ADR-030, #1512) — данные тенанта (NG-7).
+
+Поле `TenantConfig.sales`; отдельный файл, а не ещё один класс в `config.py`: тот за границей
+R-3 (как `showroom_config.py`). Умолчания — таблица §10 спеки («умолчания вместо вопросов
+отдела»), правит их основатель там же. Коммерческие условия отеля — бесплатная придержка,
+предоплата, бесплатное уменьшение и бесплатные номера — в репозиторий не пишутся: по умолчанию
+«не заданы» (None), их вписывают в конфиг отеля при включении раздела.
+
+Сроки группы считаются в днях до заезда (окончательный список — «за 3 дня до заезда», §10).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import time
+from typing import Final
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
+
+# Ключ пункта списка отеля (причина отказа, сегмент, источник клиента).
+_LIST_KEY_PATTERN: Final = r"^[a-z][a-z0-9_]{0,31}$"
+_LOCAL_TIME_PATTERN: Final = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+_MAX_LIST_ITEMS: Final = 30
+
+# Причина отказа «одна группа — несколько заказчиков» (§4): в долю отказов не идёт.
+LOST_REASON_SAME_GROUP: Final = "same_group"
+
+
+class SalesListItem(BaseModel):
+    """Пункт списка отеля: ключ — в данных запроса и клиента, подпись — на экране."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str = Field(pattern=_LIST_KEY_PATTERN)
+    label: str = Field(min_length=1, max_length=80)
+
+
+type _Items = tuple[SalesListItem, ...]
+
+DEFAULT_LOST_REASONS: Final = (
+    SalesListItem(key="price", label="Цена"),
+    SalesListItem(key="no_rooms", label="Нет номеров на даты"),
+    SalesListItem(key="other_hotel", label="Выбрали другой отель"),
+    SalesListItem(key="trip_cancelled", label="Поездка отменена или перенесена"),
+    SalesListItem(key=LOST_REASON_SAME_GROUP, label="Группа пришла через другого заказчика"),
+    SalesListItem(key="late_reply", label="Не ответили вовремя"),
+    SalesListItem(key="other", label="Другое"),
+)
+
+
+class SalesWorkingHours(BaseModel):
+    """Рабочее время отдела по поясу отеля (§10: пн–пт, 10:00–19:00). Дни — ISO, 1 —
+    понедельник. По нему идёт норма первого ответа и «клиент молчит» (#1514)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    weekdays: tuple[int, ...] = (1, 2, 3, 4, 5)
+    start: str = Field(default="10:00", pattern=_LOCAL_TIME_PATTERN)
+    end: str = Field(default="19:00", pattern=_LOCAL_TIME_PATTERN)
+
+    @field_validator("weekdays")
+    @classmethod
+    def _weekdays_must_be_iso(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        if not value or len(set(value)) != len(value) or not all(1 <= day <= 7 for day in value):
+            raise ValueError("weekdays must be distinct ISO days 1..7, at least one")
+        return tuple(sorted(value))
+
+    @model_validator(mode="after")
+    def _start_before_end(self) -> SalesWorkingHours:
+        if self.start_time >= self.end_time:
+            raise ValueError("working hours must start before they end")
+        return self
+
+    @property
+    def start_time(self) -> time:
+        return time.fromisoformat(self.start)
+
+    @property
+    def end_time(self) -> time:
+        return time.fromisoformat(self.end)
+
+
+class SalesConfig(BaseModel):
+    """Правила отдела (§10). Поля, которые читает только следующая задача блока, — здесь же:
+    отель вписывает их один раз при включении раздела."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # С какого числа номеров запрос — группа (§4); меньше — подсказка «Передать в бронирование».
+    group_min_rooms: int = Field(default=10, ge=2, le=500)
+    # Менеджеры по группам: запрос от порога без менеджера получает первого из них (§4).
+    group_manager_ids: tuple[uuid.UUID, ...] = ()
+    # Служба заявок, куда «Передать в отдел бронирования» заводит заявку (§4, как spec 0069).
+    booking_category_key: str | None = Field(
+        default=None, pattern=CATEGORY_KEY_PATTERN.pattern, max_length=63
+    )
+    working_hours: SalesWorkingHours = Field(default_factory=SalesWorkingHours)
+    # Норма первого ответа — рабочих минут (§10: 2 рабочих часа).
+    first_reply_minutes: int = Field(default=120, ge=15, le=2880)
+    # «Клиент молчит» — рабочих дней после предложения (§10: 3).
+    silence_days: int = Field(default=3, ge=1, le=60)
+    # Сроки группы в днях до заезда (§6); None — не заданы, срок ставит менеджер.
+    hold_days: int | None = Field(default=None, ge=0, le=365)
+    prepayment_days: int | None = Field(default=None, ge=0, le=365)
+    free_reduction_days: int | None = Field(default=None, ge=0, le=365)
+    final_list_days: int = Field(default=3, ge=0, le=60)
+    # Один бесплатный номер на столько платных (§5); None — строки нет.
+    comp_rooms_per: int | None = Field(default=None, ge=2, le=100)
+    # Цена группы (§5, §10): договорной тариф группе не подставляется, утверждает руководитель.
+    group_uses_agreement_rate: bool = False
+    group_price_needs_approval: bool = True
+    lost_reasons: tuple[SalesListItem, ...] = DEFAULT_LOST_REASONS
+    # Сегменты и источники клиентов — списки отеля (§3); пусто — поле у клиента не ставится.
+    client_segments: tuple[SalesListItem, ...] = ()
+    client_sources: tuple[SalesListItem, ...] = ()
+    # Срок клиентов, контактов и переписки после последнего закрытого запроса (§9, §10: 3 года).
+    client_retention_days: int = Field(default=1095, ge=365, le=3650)
+
+    @field_validator("lost_reasons", "client_segments", "client_sources")
+    @classmethod
+    def _list_keys_must_be_unique(cls, value: _Items) -> _Items:
+        keys = [item.key for item in value]
+        if len(set(keys)) != len(keys):
+            raise ValueError("list keys must be unique")
+        if len(keys) > _MAX_LIST_ITEMS:
+            raise ValueError(f"at most {_MAX_LIST_ITEMS} items")
+        return value
+
+    @field_validator("lost_reasons")
+    @classmethod
+    def _lost_reasons_not_empty(cls, value: _Items) -> _Items:
+        # Отказ без причины не записать (§4): пустой список закрыл бы «Отказ» совсем.
+        if not value:
+            raise ValueError("lost_reasons must not be empty")
+        return value
+
+    @field_validator("group_manager_ids")
+    @classmethod
+    def _managers_unique(cls, value: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("group_manager_ids must be unique")
+        return value
+
+    def lost_reason_label(self, key: str) -> str | None:
+        return next((item.label for item in self.lost_reasons if item.key == key), None)
