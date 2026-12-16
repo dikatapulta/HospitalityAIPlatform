@@ -264,7 +264,7 @@ class Settings(BaseSettings):
     # (`ai/tools/create_service_request.py`). False — инструмент НЕ попадает в
     # запрос к модели вовсе (`tools.registry.build_tool_specs`), и вместо
     # раздела «Service requests» промпта модель получает блок-запрет
-    # (`orchestrator._consultation_only_block`): модель не знает об инструменте
+    # (`system_prompt_blocks.consultation_only_block`): модель не знает об инструменте
     # и не обещает гостю действий, которых не совершит. Умолчание — выключено:
     # обратно включается одной строкой `ENABLE_SERVICE_REQUESTS=true` в
     # окружении, код инструмента и канал Telegram при этом не трогаются.

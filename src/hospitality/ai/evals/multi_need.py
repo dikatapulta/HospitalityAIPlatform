@@ -43,7 +43,7 @@ ROOM = "305"
 # Потолок хода гостя — `GUEST_TURN_DEADLINE_SECONDS` канала (spec 0055); импортом
 # его не взять: `ai` и `channels` друг друга не видят (контракт слоёв).
 GUEST_TURN_SECONDS = 25.0
-# Время завтрака из справочника eval-тенанта (`bakeoff._EVAL_HOTEL_FACTS`).
+# Время завтрака из справочника eval-тенанта (`bakeoff_scenarios.EVAL_HOTEL_FACTS`).
 BREAKFAST_TIME = "07:00"
 
 _TWO = {

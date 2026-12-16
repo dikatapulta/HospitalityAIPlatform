@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 
-from hospitality.ai import orchestrator
+from hospitality.ai import confirmation_classifier, orchestrator
 from hospitality.ai.gateway.api import MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.ai.orchestrator import TurnKind
 from hospitality.ai.tools import create_service_request
@@ -95,7 +95,7 @@ def test_no_speed_up_promise_in_question_or_classifier_reply() -> None:
     question = create_service_request.build_spec(["housekeeping"]).input_schema["properties"][
         "confirmation_question"
     ]["description"]
-    reply = orchestrator._confirmation_tool_spec().input_schema["properties"]["reply"][
+    reply = confirmation_classifier._confirmation_tool_spec().input_schema["properties"]["reply"][
         "description"
     ]
 
