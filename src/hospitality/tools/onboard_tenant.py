@@ -415,6 +415,8 @@ def build_config(
                 if profile.data_owner is not None
                 else (previous.data_owner if previous else None)
             ),
+            # Шаблоны WhatsApp пишутся по рунбуку канала, не профилем: перенос как есть.
+            whatsapp_templates=dict(previous.whatsapp_templates) if previous else {},
         )
     except ValidationError as error:
         raise OnboardingError(

@@ -25,6 +25,9 @@ htmlcov/
 # Offsite-копии бэкапов Postgres (make backup-fetch, Task 0019) — данные, не код
 backups/
 
+# Черновики отчёта об инциденте (make incident, spec 0097): в них код отеля, а репозиторий публичный
+incident-*.md
+
 # ОС / IDE
 .DS_Store
 .idea/

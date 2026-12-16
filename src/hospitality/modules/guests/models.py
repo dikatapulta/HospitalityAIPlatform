@@ -33,13 +33,15 @@ from hospitality.shared.tenancy import current_tenant_id
 class GuestIdentityKind(enum.StrEnum):
     """Канал/источник идентификатора гостя (ADR-008 §3, GLOSSARY).
 
-    Создаются `WEB` (привязка веб-чата по коду заселения, spec 0027) и
-    `TELEGRAM` (тот же код в Telegram, `external_id` — chat_id, spec 0074);
-    остальные значения — контракт модели: phone/email/pms — с соответствующими
-    каналами и PMS-синхронизацией (ADR-004).
+    Создаются `WEB` (привязка веб-чата по коду заселения, spec 0027),
+    `TELEGRAM` (тот же код в Telegram, `external_id` — chat_id, spec 0074) и
+    `WHATSAPP` (тот же код в WhatsApp, `external_id` — ключ чата `wa-…`, а не
+    номер телефона, spec 0102 §3); остальные значения — контракт модели:
+    phone/email/pms — с соответствующими каналами и PMS-синхронизацией (ADR-004).
     """
 
     TELEGRAM = "telegram"
+    WHATSAPP = "whatsapp"
     WEB = "web"
     PHONE = "phone"
     EMAIL = "email"

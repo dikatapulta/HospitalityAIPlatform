@@ -18,7 +18,7 @@ from hospitality.platform import staff_auth
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import TENANT_SLUG_PATH_PARAM, StaffContext
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import browser, memos, shell, signal, staff_help
+from hospitality.staff_portal import browser, memos, problem, shell, signal, staff_help
 from hospitality.staff_portal import queue as queue_page
 from hospitality.staff_portal.browser import html_page
 from hospitality.staff_portal.passkey_notice_api import notice_context
@@ -101,6 +101,8 @@ async def hotel_page(
             passkey_notice=await notice_context(staff, config),
             # «Помощник» (spec 0094 §2): кнопка и панель; None — кнопки нет.
             staff_help=staff_help.layout_context(staff, config),
+            # «Сообщить о проблеме» в подвале (spec 0097): шаблон этой страницы — в ссылке.
+            problem_href=problem.footer_href(staff.tenant_slug, template),
             shell=shell.shell_context(
                 staff,
                 template,

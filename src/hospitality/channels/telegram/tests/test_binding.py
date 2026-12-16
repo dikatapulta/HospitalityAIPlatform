@@ -21,8 +21,8 @@ from sqlalchemy import select
 from hospitality.ai import urgency
 from hospitality.ai.gateway.api import MockLlmProvider, MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.app import create_app
+from hospitality.channels.common.binding import parse_code_attempt
 from hospitality.channels.common.models import Message
-from hospitality.channels.telegram.binding import parse_code_attempt
 from hospitality.channels.telegram.router import get_orchestrator_provider, get_telegram_sender
 from hospitality.channels.telegram.tests.conftest import RecordingSender, bind_chat, grant_consent
 from hospitality.modules.guests import api as guests_api

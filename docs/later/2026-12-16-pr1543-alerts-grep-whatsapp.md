@@ -1,0 +1,1 @@
+- [ ] 16.12 — ревью PR #1543 — [alerts.md](../runbooks/alerts.md), разбор ERR-OPS-014 (команда `grep -E 'guest_web_code_rate_limited|guest_telegram_code_rate_limited|…'`): нет события `guest_whatsapp_code_rate_limited` — новой двери `guest_code_verify_whatsapp` алертер уже считает, а команда разбора её строк не покажет.

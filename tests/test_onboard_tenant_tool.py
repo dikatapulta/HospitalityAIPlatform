@@ -21,6 +21,7 @@ from hospitality.modules.requests.api import RequestCategoryCreate, create_categ
 from hospitality.platform.config import (
     HotelFact,
     TenantConfig,
+    WhatsAppTemplate,
     load_tenant_config,
     store_tenant_config,
 )
@@ -323,6 +324,17 @@ def test_build_config_keeps_stalled_delays() -> None:
     assert rebuilt.request_stalled_minutes_by_category == {"maintenance": 360}
     fresh = build_config(_profile(), reception_phone=None, previous=None)
     assert fresh.min_stalled_delay() is None
+
+
+def test_build_config_keeps_whatsapp_templates() -> None:
+    """Шаблоны WhatsApp пишутся по рунбуку канала (spec 0102 §4.3), профиль их не
+    знает: повторный онбординг не должен молча оставить гостя без уведомлений."""
+    templates = {"request_done": WhatsAppTemplate(name="request_done", languages=("ru", "en"))}
+    previous = build_config(_profile(), reception_phone=None, previous=None).model_copy(
+        update={"whatsapp_templates": templates}
+    )
+    rebuilt = build_config(_profile(), reception_phone=None, previous=previous)
+    assert rebuilt.whatsapp_templates == templates
 
 
 def _room_service_data(category_key: str = "fnb", *, enabled: bool = True) -> dict[str, Any]:

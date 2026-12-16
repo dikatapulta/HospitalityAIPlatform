@@ -64,7 +64,7 @@ class DepositSettingsInput(BaseModel):
 def _refused(reason: str) -> AppError:
     return AppError(
         code=VALIDATION_ERROR_CODE,
-        message="Форма заполнена неверно.",
+        message="Request validation failed",
         status_code=422,
         details=[{"field": "memo_deposit_refund", "reason": reason}],
     )
