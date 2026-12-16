@@ -6,8 +6,9 @@
 Курсор — число уже отданных отметок журнала строкой.
 
 Файл отметок Fake — простой CSV (UTF-8, первая строка — заголовок):
-`terminal,clock_user_id,punched_at,direction`; время — ISO 8601 с поясом, направление —
-`in` | `out` | `unknown` или пусто. Им же dev и демо грузят выдуманные отметки.
+`terminal,clock_user_id,punched_at,direction`; время — ISO 8601 с поясом (пояс отеля `zone`
+Fake не нужен), направление — `in` | `out` | `unknown` или пусто. Им же dev и демо грузят
+выдуманные отметки.
 
 Для тестов, dev и демо; на staging и копии живых отметок нет — память у каждого процесса своя.
 """
@@ -19,7 +20,7 @@ import dataclasses
 import io
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Final
 
 from hospitality.shared.ports.time_clock import (
@@ -27,6 +28,7 @@ from hospitality.shared.ports.time_clock import (
     ClockDirection,
     ClockPunch,
     PunchFileError,
+    PunchFileProblem,
     TerminalFailure,
     TerminalState,
 )
@@ -51,7 +53,9 @@ class FakeTimeClockAdapter:
         end = min(start + self._batch_size, len(journal))
         return ClockBatch(punches=tuple(journal[start:end]), cursor=str(end))
 
-    async def read_punch_file(self, tenant_id: uuid.UUID, data: bytes) -> tuple[ClockPunch, ...]:
+    async def read_punch_file(
+        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo
+    ) -> tuple[ClockPunch, ...]:
         return parse_punch_csv(data)
 
     async def terminal_states(self, tenant_id: uuid.UUID) -> tuple[TerminalState, ...]:
@@ -107,10 +111,10 @@ def parse_punch_csv(data: bytes) -> tuple[ClockPunch, ...]:
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise PunchFileError("file is not UTF-8") from None
+        raise PunchFileError(PunchFileProblem.FORMAT) from None
     rows = list(csv.reader(io.StringIO(text)))
     if not rows or tuple(cell.strip() for cell in rows[0]) != FILE_HEADER:
-        raise PunchFileError(f"header must be {','.join(FILE_HEADER)}", line=1)
+        raise PunchFileError(PunchFileProblem.COLUMNS, line=1)
     punches: list[ClockPunch] = []
     for number, row in enumerate(rows[1:], start=2):
         if not any(cell.strip() for cell in row):
@@ -121,16 +125,16 @@ def parse_punch_csv(data: bytes) -> tuple[ClockPunch, ...]:
 
 def _parse_row(row: list[str], line: int) -> ClockPunch:
     if len(row) != len(FILE_HEADER):
-        raise PunchFileError(f"expected {len(FILE_HEADER)} columns", line=line)
+        raise PunchFileError(PunchFileProblem.COLUMNS, line=line)
     terminal, clock_user_id, punched_at, direction = (cell.strip() for cell in row)
     try:
         moment = datetime.fromisoformat(punched_at)
     except ValueError:
-        raise PunchFileError("punched_at is not ISO 8601", line=line) from None
+        raise PunchFileError(PunchFileProblem.TIME, line=line) from None
     if moment.tzinfo is None:
-        raise PunchFileError("punched_at has no time zone", line=line)
+        raise PunchFileError(PunchFileProblem.TIME, line=line)
     if direction not in {"", *ClockDirection}:
-        raise PunchFileError("direction is unknown", line=line)
+        raise PunchFileError(PunchFileProblem.VALUE, line=line)
     try:
         return ClockPunch(
             terminal_key=terminal,
@@ -138,5 +142,5 @@ def _parse_row(row: list[str], line: int) -> ClockPunch:
             punched_at=moment.astimezone(UTC),
             direction=ClockDirection(direction or ClockDirection.UNKNOWN),
         )
-    except ValueError as error:  # длина или пустой номер — текст порта, без значения
-        raise PunchFileError(str(error), line=line) from None
+    except ValueError:  # длина или пустой номер
+        raise PunchFileError(PunchFileProblem.VALUE, line=line) from None

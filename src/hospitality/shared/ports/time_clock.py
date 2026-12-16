@@ -19,7 +19,7 @@ from __future__ import annotations
 import enum
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import Final, Protocol
 
 # Длины — колонки `timesheet_punches` и `timesheet_sync_state` (spec 0096 §4).
@@ -111,14 +111,26 @@ class TerminalState:
             _require_utc(self.last_punch_at, name="last_punch_at")
 
 
+class PunchFileProblem(enum.StrEnum):
+    """Класс причины, по которой файл отметок не разобран (ERR-TIMESHEET-005)."""
+
+    FORMAT = "format"  # не CSV и не XLSX, кодировка, битый архив
+    SIZE = "size"  # больше потолка: байтов, строк или времени разбора
+    COLUMNS = "columns"  # нет колонок номера и времени или строка не той ширины
+    TIME = "time"  # время не разобрано
+    VALUE = "value"  # номер, терминал или направление не подходят
+
+
 class PunchFileError(ValueError):
     """Файл отметок не разобран. `line` — номер строки файла (с 1), `None` — файл целиком.
 
-    Текст — причина без содержимого строки: в строке номер работника, а сообщение уходит в лог.
+    Текст — класс причины и номер строки, без содержимого: в строке номер работника и,
+    у выгрузки подрядчика, его имя, а сообщение уходит в лог.
     """
 
-    def __init__(self, reason: str, *, line: int | None = None) -> None:
-        super().__init__(reason if line is None else f"line {line}: {reason}")
+    def __init__(self, problem: PunchFileProblem, *, line: int | None = None) -> None:
+        super().__init__(problem.value if line is None else f"line {line}: {problem.value}")
+        self.problem = problem
         self.line = line
 
 
@@ -132,9 +144,10 @@ class TimeClockPort(Protocol):
     Контракт (общие тесты — `tests/test_time_clock_port.py`):
     - `fetch_punches` — отметки после `cursor` (`None` — с начала) и новый курсор; повтор
       с тем же курсором отдаёт те же отметки (P-8) — и новые, если они успели прийти;
-      нового нет — пустая пачка; курсор, которого адаптер не выдавал, — `ValueError`;
+      нового нет — пустая пачка; курсор, которого адаптер не выдавал, — `ValueError`.
+      Адаптер без журнала (`punch_file`) отдаёт пустую пачку и курсор возвращает как есть;
     - `read_punch_file` — разбор файла отметок в те же `ClockPunch`; файл не хранится;
-      не разобран — `PunchFileError`;
+      время без пояса — местное время отеля в `zone`; не разобран — `PunchFileError`;
     - `terminal_states` — терминалы отеля и их состояние;
     - отметки и терминалы отелей независимы: данные одного отеля не видны другому;
     - `check` — health адаптера (§8 правило 1): `True`, если источник готов.
@@ -145,7 +158,7 @@ class TimeClockPort(Protocol):
     async def fetch_punches(self, tenant_id: uuid.UUID, *, cursor: str | None) -> ClockBatch: ...
 
     async def read_punch_file(
-        self, tenant_id: uuid.UUID, data: bytes
+        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo
     ) -> tuple[ClockPunch, ...]: ...
 
     async def terminal_states(self, tenant_id: uuid.UUID) -> tuple[TerminalState, ...]: ...
