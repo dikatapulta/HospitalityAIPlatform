@@ -77,6 +77,10 @@ AREAS: tuple[Area, ...] = (
             "src/hospitality/staff_portal/tests/test_entry_flood.py",
             "src/hospitality/staff_portal/tests/test_session_lock.py",
             "src/hospitality/staff_portal/tests/test_invite_pages.py",
+            # Приглашения ловят они, а не test_staff_*: без них ночь 08.12 гнала полный
+            # набор на 13 мутантов из 37 и упёрлась в бюджет (итог пробы, spec 0092 §6).
+            "src/hospitality/staff_portal/tests/test_invite_memo_seat.py",
+            "src/hospitality/staff_portal/tests/test_team*.py",
             "src/hospitality/staff_portal/tests/test_senior_scope.py",
             "src/hospitality/staff_portal/tests/test_superadmin_pages.py",
             "src/hospitality/channels/telegram/tests/test_binding.py",
