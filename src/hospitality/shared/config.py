@@ -545,6 +545,23 @@ class Settings(BaseSettings):
     # персонала и RBAC — Phase 1 (§17.7, ADR-011).
     telegram_staff_chat_id: str = ""
 
+    # Канал WhatsApp по Cloud API Meta (spec 0097, ADR-029). False — вебхук 404, push
+    # гостю в WhatsApp не регистрируется. Секреты — docs/runbooks/secrets.md:
+    # `whatsapp_app_secret` (подпись вебхука), `whatsapp_verify_token` (подтверждение
+    # адреса), `whatsapp_access_token` (отправка), `whatsapp_chat_key` (ключ HMAC
+    # псевдонима номера гостя — его смена отвязывает всех гостей WhatsApp). Пустой секрет
+    # закрывает вебхук (§11). Гостевая копия — по слову основателя после шагов у Meta
+    # (docs/runbooks/whatsapp.md). Читают app и worker.
+    enable_whatsapp: bool = False
+    whatsapp_app_secret: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_chat_key: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_tenant_slug: str = "demo-hotel"
+    whatsapp_api_base_url: str = "https://graph.facebook.com"
+    whatsapp_api_version: str = "v26.0"
+
     # Наблюдаемость (Task 0018, FOUNDATION §10.4, §10.12). Пустой SENTRY_DSN —
     # Sentry выключен (dev/CI работают без внешнего сервиса); DSN — не секрет
     # в строгом смысле, но живёт в .env как весь конфиг окружения.

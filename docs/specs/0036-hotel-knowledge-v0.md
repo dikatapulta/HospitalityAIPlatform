@@ -29,7 +29,7 @@
 ## 1. Проблема
 
 Приветствие обещает гостю «отвечу на вопросы об отеле»
-([`channels/telegram/greeting.py`](../../src/hospitality/channels/telegram/greeting.py)),
+([`channels/common/greeting.py`](../../src/hospitality/channels/common/greeting.py)),
 а инструментов у модели ровно два — создать заявку и отменить заявку
 ([`ai/tools/registry.py`](../../src/hospitality/ai/tools/registry.py)). Про
 Wi-Fi, завтрак, выезд и парковку промпт велит отвечать честным «не знаю»

@@ -12,7 +12,7 @@
 
 Общий ход получает только гость, привязанный кодом заселения (spec 0074 §2): с
 комнатой и Stay из привязки и ключом лимитов `stay_id`, как в вебе. Непривязанный —
-auth-only `binding.handle_unbound`, без вызова модели.
+auth-only `common/binding.handle_unbound`, без вызова модели.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ import uuid
 
 from hospitality.ai.gateway.api import LlmProvider
 from hospitality.channels.base import MessageKind, NormalizedMessage
+from hospitality.channels.common.binding import bind_prompt, handle_unbound
 from hospitality.channels.common.consent import normalize_language
+from hospitality.channels.common.greeting import greeting_text, is_first_touch_command
 from hospitality.channels.common.guest_turn import UNSUPPORTED_REPLY, run_guest_turn
-from hospitality.channels.telegram.binding import bind_prompt, handle_unbound
 from hospitality.channels.telegram.client import TelegramSender
 from hospitality.channels.telegram.consent import acknowledge_consent_click
-from hospitality.channels.telegram.greeting import greeting_text, is_first_touch_command
 from hospitality.channels.telegram.outbound import send_reply
 from hospitality.modules.guests import api as guests_api
 from hospitality.shared.logging import get_logger
@@ -87,7 +87,13 @@ async def handle_guest_message(
         return
 
     if binding is None:
-        await handle_unbound(conversation_id, normalized, language=language, reply=reply)
+        await handle_unbound(
+            conversation_id,
+            normalized,
+            kind=guests_api.GuestIdentityKind.TELEGRAM,
+            language=language,
+            reply=reply,
+        )
         return
 
     await run_guest_turn(

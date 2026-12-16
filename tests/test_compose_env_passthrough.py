@@ -115,8 +115,22 @@ _READERS: dict[str, frozenset[str]] = {
             # процессе, который его получает, — без адреса воркер отказал бы ему.
             "PUBLIC_BASE_URL",
             "TELEGRAM_TENANT_SLUG",
+            # WhatsApp (spec 0097): ответ гостю шлёт app, итог заявки и дожим — воркер.
+            "ENABLE_WHATSAPP",
+            "WHATSAPP_ACCESS_TOKEN",
+            "WHATSAPP_PHONE_NUMBER_ID",
         ),
         _APP_WORKER,
+    ),
+    # Вебхук WhatsApp принимает только app: подпись, подтверждение адреса, ключ чата.
+    **dict.fromkeys(
+        (
+            "WHATSAPP_APP_SECRET",
+            "WHATSAPP_VERIFY_TOKEN",
+            "WHATSAPP_CHAT_KEY",
+            "WHATSAPP_TENANT_SLUG",
+        ),
+        _APP,
     ),
     # Лимиты и сроки входа гостя и персонала — рычаги рунбуков errors.md.
     **dict.fromkeys(

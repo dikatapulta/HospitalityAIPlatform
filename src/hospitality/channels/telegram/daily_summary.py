@@ -57,6 +57,7 @@ from hospitality.channels.telegram.client import TelegramSender
 from hospitality.channels.telegram.normalize import CHANNEL
 from hospitality.channels.telegram.routing import current_correlation_id
 from hospitality.channels.telegram.usage_pulse import pulse_lines, usage_pulse
+from hospitality.channels.whatsapp import usage as whatsapp_usage
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import (
     list_configured_tenant_ids,
@@ -64,6 +65,7 @@ from hospitality.platform.config import (
     load_tenant_name,
 )
 from hospitality.shared.alerting import AlertSender
+from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.humanize import duration_label_ru, month_day_ru
@@ -207,12 +209,16 @@ async def _send_for_tenant(
                     created_after=body.day_start,
                     created_before=body.day_end,
                 )
+                lines = pulse_lines(pulse)
+                if get_settings().enable_whatsapp:
+                    # Расходы WhatsApp (spec 0097 §4.4) — только при включённом канале.
+                    lines.append(await whatsapp_usage.month_usage_line(body.day_end))
                 sent += await _deliver(
                     text=_copy_text(
                         body.hotel_text,
                         tenant_name=tenant_name,
                         spend=spend,
-                        pulse=pulse_lines(pulse),
+                        pulse=lines,
                     ),
                     chat_id=alert_chat_id,
                     idempotency_key=copy_key,

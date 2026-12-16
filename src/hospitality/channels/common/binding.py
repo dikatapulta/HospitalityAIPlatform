@@ -1,16 +1,18 @@
-"""Привязка Telegram-гостя к Stay кодом заселения и auth-only до неё (spec 0074 §2).
+"""Привязка гостя мессенджера к Stay кодом заселения и auth-only до неё (spec 0074 §2).
 
-Тот же код, что в веб-чате (ADR-008 §3), тем же доменным путём
-`guests.start_guest_session`; идентичность — `GuestIdentity(kind=telegram,
-external_id=chat_id)`, привязка — обычная `GuestSession` этого Stay. Токен сессии
-рождается и не выдаётся: Telegram опознаёт гостя по чату
-(`guests.resolve_identity_session`), не по cookie.
+Общая для Telegram и WhatsApp (spec 0097 §3; вынесена из `channels/telegram` с
+приходом второго мессенджера, как ядро каналов в PR #113). Тот же код, что в
+веб-чате (ADR-008 §3), тем же доменным путём `guests.start_guest_session`;
+идентичность — `GuestIdentity(kind=<канал>, external_id=chat_id)`, привязка —
+обычная `GuestSession` этого Stay. Токен сессии рождается и не выдаётся:
+мессенджер опознаёт гостя по чату (`guests.resolve_identity_session`), не по cookie.
+У WhatsApp `chat_id` — ключ чата `wa-…`, а не номер телефона.
 
 Непривязанный гость — строгий auth-only (ADR-008 §4 Q7): ни вызова модели, ни
 заявки, ни тревоги персоналу. Его ход — `handle_unbound`: ЧП-маркер → текст ЧП
 без эскалации; лимит сообщений чата (spec 0023); попытка «<комната> <код>» →
 привязка; иначе подсказка. Тот же текст ЧП без эскалации получает гость до
-согласия (`consent.py`, #293). Статические тексты — на языке клиента Telegram,
+согласия (`consent.py` канала, #293). Статические тексты — на языке клиента,
 неизвестен — три подряд (канон приветствия, `consent.languages_for`).
 """
 
@@ -38,13 +40,22 @@ from hospitality.shared.tenancy import current_tenant_id
 logger = get_logger(module=__name__)
 
 # Лимит попыток кода исчерпан (лог-код, docs/runbooks/errors.md): чат или комната.
-ERR_TELEGRAM_CODE_RATE_LIMITED = "ERR-TELEGRAM-009"
+_CODE_RATE_LIMITED_ERROR: Final[dict[guests_api.GuestIdentityKind, str]] = {
+    guests_api.GuestIdentityKind.TELEGRAM: "ERR-TELEGRAM-009",
+    guests_api.GuestIdentityKind.WHATSAPP: "ERR-WHATSAPP-003",
+}
 
-# Ступени лимита попыток (spec 0074 §2.1): по чату — своя дверь алерта ERR-OPS-014;
-# по комнате — ТОТ ЖЕ scope и ключ, что у веба (`channels/web/service.start_session`),
-# чтобы подбор с двух каналов сразу попыток не удваивал.
-CHAT_CODE_SCOPE: Final = "guest_code_verify_telegram"
+# Ступени лимита попыток (spec 0074 §2.1): по чату — своя дверь алерта ERR-OPS-014
+# у каждого мессенджера (`guest_code_verify_<канал>`); по комнате — ТОТ ЖЕ scope и
+# ключ, что у веба (`channels/web/service.start_session`), чтобы подбор с нескольких
+# каналов сразу попыток не умножал.
 ROOM_CODE_SCOPE: Final = "guest_code_verify"
+
+
+def chat_code_scope(kind: guests_api.GuestIdentityKind) -> str:
+    """Scope ступени лимита по чату: `guest_code_verify_telegram`, `…_whatsapp`."""
+    return f"guest_code_verify_{kind.value}"
+
 
 # Код — шесть цифр в конце сообщения (`482913`, `482-913`, `482 913`); комната —
 # последнее слово с цифрой перед ним. Потолок длины комнаты — колонка `stays.room_number`.
@@ -130,9 +141,11 @@ def storable(normalized: NormalizedMessage) -> NormalizedMessage:
     return normalized.model_copy(update={"text": stored, "raw_text": stored})
 
 
-async def resolve_binding(chat_id: str) -> guests_api.ActiveGuestSession | None:
+async def resolve_binding(
+    kind: guests_api.GuestIdentityKind, chat_id: str
+) -> guests_api.ActiveGuestSession | None:
     """Живая привязка чата к Stay; None — гость не привязан (или выехал, Q8)."""
-    return await guests_api.resolve_identity_session(guests_api.GuestIdentityKind.TELEGRAM, chat_id)
+    return await guests_api.resolve_identity_session(kind, chat_id)
 
 
 async def bind_prompt(language: str | None) -> str:
@@ -145,6 +158,7 @@ async def handle_unbound(
     conversation_id: uuid.UUID,
     normalized: NormalizedMessage,
     *,
+    kind: guests_api.GuestIdentityKind,
     language: str | None,
     reply: ReplySender,
 ) -> None:
@@ -159,10 +173,10 @@ async def handle_unbound(
     # «карта 4111…» разбор вынул бы комнату из цифр карты — в лог и ключ лимита.
     attempt = parse_code_attempt(text)
     if attempt is None:
-        logger.info("guest_telegram_unbound", conversation_id=str(conversation_id))
+        logger.info(f"guest_{kind.value}_unbound", conversation_id=str(conversation_id))
         await reply(await bind_prompt(language))
         return
-    await reply(await _bind(chat_id, attempt, language))
+    await reply(await _bind(kind, chat_id, attempt, language))
 
 
 async def answer_emergency_without_alarm(
@@ -198,34 +212,38 @@ async def answer_emergency_without_alarm(
     return True
 
 
-async def _bind(chat_id: str, attempt: CodeAttempt, language: str | None) -> str:
+async def _bind(
+    kind: guests_api.GuestIdentityKind, chat_id: str, attempt: CodeAttempt, language: str | None
+) -> str:
     """Попытка привязки: лимиты до bcrypt, затем доменный путь веба (P-12)."""
-    if not await _within_code_limits(chat_id, attempt.room_number):
+    if not await _within_code_limits(kind, chat_id, attempt.room_number):
         return _localized(_RATE_LIMITED, language)
     grant = await guests_api.start_guest_session(
         guests_api.GuestSessionStart(
             room_number=attempt.room_number,
             code=attempt.code,
-            identity_kind=guests_api.GuestIdentityKind.TELEGRAM,
+            identity_kind=kind,
             identity_external_id=chat_id,
-            # Гейт согласия пройден (service.process_update): версия — текущая.
+            # Гейт согласия пройден (service канала): версия — текущая.
             consent_version=CONSENT_VERSION,
         )
     )
     if grant is None:
         return _localized(_REJECTED, language)
-    logger.info("guest_telegram_bound", stay_id=str(grant.stay_id))
+    logger.info(f"guest_{kind.value}_bound", stay_id=str(grant.stay_id))
     return _localized(_BOUND, language, room=grant.room_number)
 
 
-async def _within_code_limits(chat_id: str, room_number: str) -> bool:
+async def _within_code_limits(
+    kind: guests_api.GuestIdentityKind, chat_id: str, room_number: str
+) -> bool:
     """Обе ступени лимита попыток (тратятся каждой попыткой); False — отказ."""
     settings = get_settings()
     limit = settings.guest_code_verify_rate_limit_attempts
     if limit <= 0:
         return True
     steps = (
-        (CHAT_CODE_SCOPE, chat_id),
+        (chat_code_scope(kind), chat_id),
         (ROOM_CODE_SCOPE, f"{current_tenant_id()}:{room_number}"),
     )
     for scope, key in steps:
@@ -237,8 +255,8 @@ async def _within_code_limits(chat_id: str, room_number: str) -> bool:
         )
         if decision.available and not decision.allowed:
             logger.warning(
-                "guest_telegram_code_rate_limited",
-                error_code=ERR_TELEGRAM_CODE_RATE_LIMITED,
+                f"guest_{kind.value}_code_rate_limited",
+                error_code=_CODE_RATE_LIMITED_ERROR[kind],
                 scope=scope,
                 count=decision.count,
                 limit=decision.limit,
@@ -267,6 +285,6 @@ async def _reception_contacts() -> tuple[str | None, str | None]:
         async with session_scope() as session:
             config = await load_tenant_config(session, current_tenant_id())
     except AppError as error:
-        logger.warning("telegram_reception_contacts_unavailable", error_code=error.code)
+        logger.warning("guest_reception_contacts_unavailable", error_code=error.code)
         return None, None
     return config.reception_phone, config.reception_room_dial

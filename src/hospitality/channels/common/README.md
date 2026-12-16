@@ -4,7 +4,7 @@
 
 Канал-агностичная часть гостевых каналов: единая персистенция диалога,
 общий «ход гостя» и событие эскалации. Транспортные адаптеры
-(`channels/telegram`, `channels/web`, будущий WhatsApp) зовут это ядро —
+(`channels/telegram`, `channels/web`, `channels/whatsapp`) зовут это ядро —
 инварианты spec 0022/0023/0025 живут в одном месте, а не в копиях. Вынесено
 из `channels/telegram` с приходом второго канала (PR #113, поведение не
 менялось). Композиционный слой (§5.1); ядро НЕ импортирует транспорты.
@@ -20,6 +20,9 @@
 | `chat_limits.py` | Лимиты гостевого чата (spec 0023): `refuse_if_rate_limited` — ступени до оркестратора, от жёсткой к мягкой: денежная `guest_chat_spend` (peek; потолок — `GUEST_CHAT_DAILY_BUDGET_SHARE` × `LLM_TENANT_DAILY_BUDGET_USD` за UTC-сутки, §5, issue #404), `guest_chat_daily`, `guest_chat_window`; `refuse_if_too_long` — предел `MAX_GUEST_MESSAGE_CHARS` (1000); `record_chat_spend` — цена хода (`OrchestratorTurn.llm_cost_usd`) в счёт чата после хода. Тексты отказов и лог-код `ERR-CHANNEL-003` |
 | `escalation_request.py` | `escalate` — единственный вход хода гостя в эскалацию (spec 0039 §2): у отеля с `TenantConfig.escalation_category_key` сначала заявка в этой службе (`origin=escalation`, шаблоны карточек §2.2 — здесь, ЧП срочная; «Гость просит сотрудника» — spec 0040), затем `publish_escalation` со ссылкой на неё; Stay веб-гостя (`verified_stay_id`) карточка пишет в заявку (spec 0054); возвращает, есть ли у эскалации адресат-человек — карточка в кабинете (новая или невзятая прежняя) или непустой `TELEGRAM_STAFF_CHAT_ID` (spec 0051 §2). Адресата нет — счётчик `escalations_unaddressed_total{reason}` до публикации, по нему алерт ERR-OPS-024 (#1050). Несрочная не заводит вторую карточку, пока у диалога есть невзятая (`new`) эскалационная, ЧП — пока есть невзятая срочная (#1288), а дописывает свою просьбу строкой в её подробности (`requests_api.append_request_details`; взятая или полная — новая карточка, §2.5, #863); шаг заявки — best-effort, никакое исключение не мешает эскалации и ответу гостю (§2.6). Привязки к диалогу у такой заявки нет (§2.7) |
 | `consent.py` | **CANONICAL** согласие гостя (spec 0029): `CONSENT_VERSION`, тексты kk/ru/en (дословная копия `docs/legal/consent-text.md`, дрейф ловит `tests/test_legal.py`), выбор языка и правило `is_consent_current`. `consent_text(language, tenant_slug=…)` ставит ссылку на страницу политики отеля (spec 0029 §11) — гостевой канал передаёт адрес отеля всегда. Где ХРАНИТСЯ факт — забота канала: telegram — `conversations.consent_at/_version`, web — `guest_sessions` (§1 спеки) |
+| `binding.py` | Привязка гостя кодом заселения и auth-only до неё (spec 0074 §2): разбор «<комната> <код>», лимиты попыток по чату, подсказки, ЧП без тревоги. Вид идентичности (`GuestIdentityKind`) — аргумент: общий для Telegram и WhatsApp (spec 0097 §3); переехал из `channels/telegram` с приходом второго мессенджера, поведение не менялось |
+| `greeting.py` | Первое касание: приветствие консьержа с именем отеля без LLM (issue #39), непривязанному — с подсказкой кода; общее для Telegram и WhatsApp |
+| `guest_push.py` | Реестр доставки уведомления гостю по каналу диалога (spec 0097 §4.2): `GuestNotice` (вид, текст, суть заявки, язык), канал с push'ем регистрирует функцию (`register_guest_push`, воркер), подписчики зовут `push_to_guest`; исход — `GuestPushOutcome` с причиной недоставки `UndeliveredReason`. Канала нет в реестре (web) — `None`, исходящее ляжет под poll. Реестр, а не импорт: ядро не знает транспортов (контракт import-linter) |
 | `unanswered_questions.py` | Вопрос гостя, не покрытый справочником отеля (spec 0036 §6): `record_unanswered_question` — одна строка `unanswered_questions` по полю исхода `OrchestratorTurn.unanswered_question`, только при выключателе `ENABLE_UNANSWERED_QUESTIONS` (`recording_enabled()`, #1161: выключен — строки нет, лог `unanswered_question_not_recorded`; той же проверкой кабинет прячет блок «Справочника» и строку «Отчёта»); `list_unanswered_questions(created_after=, limit=)` — новые сверху для раздела «Гости спрашивали, а ответа не было» страницы «Справочник отеля» (окно и предел задаёт страница — канон `count_escalations`). `count_unanswered_questions(created_after=, created_before=)` — их число за окно для листа «Отчёт» (spec 0083 §2.3). Канон — сосед `events.py` (факт целиком в одном файле), но события здесь нет: человека звать не нужно, эскалацией это не является. В `store.py` не уехало по R-3 — тот файл уже на границе ~400 строк |
 | `events.py` | Факт эскалации целиком: событие `ConversationEscalated`, `publish_escalation` (пишет строку `conversation_escalations` — со ссылкой `request_id` на заведённую заявку, если она есть, — в ТОЙ ЖЕ транзакции, что публикует событие — spec 0035 §6.1), `list_escalation_request_ids(conversation_id)` — заявки, заведённые эскалациями диалога (опора дедупликации spec 0039 §2.5), и `count_escalations(created_after=, created_before=)` — число «бот звал сотрудника» за окно, которое задаёт вызывающая сторона (канон `platform/events.py`) |
 | `reply_language.py` | Язык ответа гостю (#1043, spec 0035 §8.2): `check_reply_language` — после реплики хода сверяет алфавит ответа с алфавитом гостя (`shared/alphabet.py`, пороги `MIN_LETTERS`/`MIN_SHARE` там же: у каждого — не меньше 10 букв и 80 % одним алфавитом, иначе ход не сверяется; реплика к этому моменту уже прошла рубеж перевода оркестратора, spec 0089, — счётчик считает то, что рубеж не исправил), пишет строку `guest_reply_language_checks` и счётчик `guest_reply_language_checks_total{result}`; ответ не блокирует, сбой записи — WARNING, ход идёт дальше. `count_reply_language(created_after=, created_before=)` — проверено и не совпало за окно для копии сводки основателю. Русский и казахский — оба кириллица, их подмену не видит |
@@ -75,8 +78,8 @@ Phase 1 (`docs/later/2026-11-02-pr694-merge-burst.md`).
 та же эскалация заводит заявку через `modules/requests` — `request.created`
 публикует уже модуль заявок (spec 0039 §2). Потребляет: ничего
 (подписчики уведомлений — `channels/telegram/notifications.py`, staff живёт в
-Telegram; гостевые уведомления там канал-осознанны: telegram — push, web —
-запись исходящего под poll).
+Telegram; гостевые уведомления там канал-осознанны: telegram — push, WhatsApp —
+push через `guest_push.py`, web — запись исходящего под poll).
 
 ## Таблицы
 
@@ -159,8 +162,8 @@ ERROR-лог уходит событием в Sentry вместе с телом 
 
 Kernel (`shared`, `platform.config` — телефон ресепшена и служба эскалаций),
 домен `modules/requests` (api), композиционный `ai`
-(оркестратор/gateway/tools) и `channels/base`. Транспорты (`telegram`, `web`)
-импортируют ядро; обратное запрещено (контракт import-linter «common не
+(оркестратор/gateway/tools) и `channels/base`. Транспорты (`telegram`, `web`,
+`whatsapp`) импортируют ядро; обратное запрещено (контракт import-linter «common не
 импортирует транспорты»).
 
 ## Типовые сценарии изменения

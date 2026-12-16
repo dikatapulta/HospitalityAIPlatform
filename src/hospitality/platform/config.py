@@ -36,7 +36,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -208,6 +208,29 @@ class ConciergeCity(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
+# Виды уведомлений гостю, у которых в WhatsApp бывает шаблон (spec 0097 §4.3). Те же
+# значения, что `channels/common/guest_push.GuestNoticeKind`: ядро не импортирует
+# каналы (R-5), совпадение сверяет тест канала.
+WHATSAPP_TEMPLATE_KINDS: Final = frozenset(
+    {"request_done", "request_done_partial", "request_cancelled", "request_reopened"}
+)
+
+
+class WhatsAppTemplate(BaseModel):
+    """Одобренный Meta шаблон уведомления гостю, молчащему больше суток (spec 0097 §4.3).
+
+    `languages` — коды языков, на которых шаблон одобрен (`ru`, `kk`, `en`, `en_US`);
+    первый — запасной, когда языка гостя среди них нет. Параметр `{{1}}` — суть заявки.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(pattern=r"^[a-z0-9_]{1,512}$")
+    languages: tuple[Annotated[str, Field(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$")], ...] = Field(
+        min_length=1
+    )
 
 
 class DataOwner(BaseModel):
@@ -646,6 +669,21 @@ class TenantConfig(BaseModel):
     # включённом `ENABLE_CONCIERGE_CITY`. Источник — файл профиля; нет ключа —
     # прежнее значение. Аддитивно → версия 1.
     concierge_city: ConciergeCity | None = None
+    # Шаблоны WhatsApp (spec 0097 §4.3): вид уведомления → одобренный Meta шаблон.
+    # Вида нет — гостю, молчащему больше суток, оно не уходит, служба получает «⚠️».
+    # Пишет основатель по docs/runbooks/whatsapp.md, шаг 5. Аддитивно → версия 1.
+    whatsapp_templates: dict[str, WhatsAppTemplate] = Field(default_factory=dict)
+
+    @field_validator("whatsapp_templates")
+    @classmethod
+    def _whatsapp_template_kinds_must_be_known(
+        cls, value: dict[str, WhatsAppTemplate]
+    ) -> dict[str, WhatsAppTemplate]:
+        # Опечатка в виде молча оставила бы уведомление без шаблона.
+        unknown = sorted(set(value) - WHATSAPP_TEMPLATE_KINDS)
+        if unknown:
+            raise ValueError(f"unknown whatsapp template kinds: {unknown}")
+        return value
 
     @field_validator("service_quotas")
     @classmethod

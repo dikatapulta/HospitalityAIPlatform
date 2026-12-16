@@ -22,6 +22,7 @@ from hospitality.channels.web.photos.router import router as web_photos_router
 from hospitality.channels.web.router import bind_router as web_bind_router
 from hospitality.channels.web.router import router as web_router
 from hospitality.channels.web.table.router import router as web_table_router
+from hospitality.channels.whatsapp.router import router as whatsapp_router
 from hospitality.integrations.accounting import build_accounting
 from hospitality.integrations.exchange_rates import build_exchange_rates
 from hospitality.integrations.file_storage import build_file_storage
@@ -150,6 +151,8 @@ def create_app() -> FastAPI:
     # Вебхук Telegram (Task 0016): аутентифицируется секретом вебхука, не сервисным
     # токеном, — поэтому вне зависимости require_authenticated_tenant роутера /api/v1.
     app.include_router(telegram_router)
+    # Канал WhatsApp (spec 0097): за ENABLE_WHATSAPP — выключенный отвечает 404.
+    app.include_router(whatsapp_router)
     # Веб-чат гостя (spec 0027): контекст тенанта ставит сам по QR-slug внутри
     # своих маршрутов; аутентификация — GuestSession по коду заселения (ADR-008),
     # строгий auth-only. В общий TenantResolver гостевые сессии не входят.
