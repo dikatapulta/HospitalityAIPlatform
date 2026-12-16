@@ -25,6 +25,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Чтение списка прошлых прогонов этого workflow — база окна (шаг «База окна» ниже).
+  actions: read
 
 jobs:
   mutation:
@@ -61,10 +63,23 @@ jobs:
       - name: Install dependencies
         run: ./ops/install-deps.sh mutation
 
+      # Ночью база окна — голова прошлой успешной ночи, а не «24 часа назад»: cron GitHub
+      # опаздывал на 5–18 ч, и за 04–15.12 33 коммита из 143 не попали ни в одно окно
+      # (итог пробы — spec 0092 §6). Прошлой ночи нет — окно «24 часа», как руками.
+      - name: База окна — голова прошлой ночи
+        id: base
+        if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mutation.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Мутации в изменённых строках
         env:
           SINCE: ${{ inputs.since || '24 hours ago' }}
-        run: python -m hospitality.tools.mutation_nightly --out "$RUNNER_TEMP/mutation" --since "$SINCE"
+          BASE: ${{ steps.base.outputs.sha }}
+        run: python -m hospitality.tools.mutation_nightly --out "$RUNNER_TEMP/mutation" --since "$SINCE" ${BASE:+--base "$BASE"}
 
       - name: Отчёт в сводку прогона
         if: ${{ always() }}

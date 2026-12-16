@@ -1,0 +1,1 @@
+- [ ] 16.12 — окно задачи #1040 (итог пробы) — в `report.md` ночной мутационной проверки строка замера пишет полный набор ключом: «… full — 692.5 с» — `render` берёт подписи только областей (`titles` из `AREAS`), ключу `full` из `Loop.baselines` подписи нет; нужна «полный набор» ([spec 0092](../specs/0092-nightly-mutation-check.md) §3, `src/hospitality/tools/mutation_report.py`).

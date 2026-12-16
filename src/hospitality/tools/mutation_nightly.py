@@ -278,9 +278,26 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--out", type=Path, required=True, help="каталог сеансов и отчёта")
     parser.add_argument("--since", default="24 hours ago", help="окно изменений, формат git")
+    parser.add_argument("--base", default="", help="база окна — коммит, вместо --since")
     parser.add_argument("--budget-minutes", type=float, default=DEFAULT_BUDGET_MINUTES)
     parser.add_argument("--workers", default="auto", help="процессы pytest-xdist (-n)")
     return parser.parse_args(argv)
+
+
+def window_base(args: argparse.Namespace, head: str, runner: Runner) -> tuple[str, str]:
+    """База окна и его подпись для отчёта.
+
+    Ночью база — голова прошлой успешной ночи (`--base`, её даёт workflow): cron GitHub
+    опаздывал на 5–18 ч, и окно «24 часа от старта» теряло коммиты между ночами (#1040).
+    """
+    if args.base:
+        if runner(("git", "merge-base", "--is-ancestor", args.base, head), None).returncode:
+            raise RunError(f"база {args.base} — не предок {head[:8]} или нет в истории")
+        return args.base, "от головы прошлой ночи"
+    base = _check(runner, ("git", "rev-list", "-1", f"--before={args.since}", "HEAD")).strip()
+    if not base:
+        raise RunError(f"нет коммита старше «{args.since}» — история склонирована не целиком?")
+    return base, args.since
 
 
 def run(args: argparse.Namespace, runner: Runner = run_command) -> int:
@@ -289,9 +306,7 @@ def run(args: argparse.Namespace, runner: Runner = run_command) -> int:
     if _check(runner, ("git", "status", "--porcelain", "--", "src")).strip():
         raise RunError("в src/ есть незакоммиченные правки — мутации их затёрли бы")
     head = _check(runner, ("git", "rev-parse", "HEAD")).strip()
-    base = _check(runner, ("git", "rev-list", "-1", f"--before={args.since}", "HEAD")).strip()
-    if not base:
-        raise RunError(f"нет коммита старше «{args.since}» — история склонирована не целиком?")
+    base, window = window_base(args, head, runner)
     changed = _check(runner, ("git", "diff", "--name-only", base, head)).splitlines()
     groups = plan(changed)
     tests = {area.key: tests_of(area) for area in AREAS if area.key in groups}
@@ -308,7 +323,7 @@ def run(args: argparse.Namespace, runner: Runner = run_command) -> int:
     meta = {
         "base": base,
         "head": head,
-        "since": args.since,
+        "since": window,
         "files": groups,
         "baseline_seconds": loop.baselines,
         "minutes": round((time.monotonic() - started) / 60, 1),
