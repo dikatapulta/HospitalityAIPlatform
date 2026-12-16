@@ -19,29 +19,21 @@ import pytest
 
 from hospitality.shared.config import get_settings
 from hospitality.shared.metrics import record_http_request
-from hospitality.tools.alerter import (
-    ERR_BACKUP_STALE,
+from hospitality.tools.alerter import run_alerter
+from hospitality.tools.alerter_app import (
     ERR_ERROR_SPIKE,
-    ERR_LLM_BUDGET_EXHAUSTED,
-    ERR_LLM_BUDGET_NEAR_LIMIT,
-    ERR_LLM_PROVIDER_FAILING,
     ERR_OUTBOX_BACKLOG,
     ERR_READY_UNAVAILABLE,
     ERR_WORKER_STALLED,
-    AlertMonitor,
-    BackupProbe,
-    ProbeResult,
-    TenantBudgetUsage,
-    TenantCallOutcomes,
-    probe_backups,
-    read_gauge,
-    read_llm_budget_usage,
-    read_llm_call_outcomes,
-    run_alerter,
-    sum_server_errors,
 )
+from hospitality.tools.alerter_backup import ERR_BACKUP_STALE, BackupProbe, probe_backups
 from hospitality.tools.alerter_disk import ERR_DISK_LOW, DiskProbe
 from hospitality.tools.alerter_escalation import FailedEscalations
+from hospitality.tools.alerter_llm import (
+    ERR_LLM_BUDGET_EXHAUSTED,
+    ERR_LLM_BUDGET_NEAR_LIMIT,
+    ERR_LLM_PROVIDER_FAILING,
+)
 from hospitality.tools.alerter_login import (
     ERR_STAFF_LOGIN_GUESSING,
     ERR_STAFF_LOGIN_LOCKOUT,
@@ -50,7 +42,17 @@ from hospitality.tools.alerter_login import (
 )
 from hospitality.tools.alerter_mentor import MentorOutcomes
 from hospitality.tools.alerter_mentor_turns import FailureCount, Key, MentorTurnFailureLine
+from hospitality.tools.alerter_metrics import (
+    TenantBudgetUsage,
+    TenantCallOutcomes,
+    read_gauge,
+    read_llm_budget_usage,
+    read_llm_call_outcomes,
+    sum_server_errors,
+)
+from hospitality.tools.alerter_monitor import AlertMonitor
 from hospitality.tools.alerter_offsite import OffsiteCopyLine, OffsiteProbe
+from hospitality.tools.alerter_probe import ProbeResult
 from hospitality.tools.alerter_raid import RaidProbe
 from hospitality.tools.alerter_retention import GuestTextRetentionLine
 from hospitality.tools.alerter_unaddressed import SeriesKey
@@ -726,6 +728,83 @@ def test_probe_backups_reports_unreadable_directory(tmp_path: Path) -> None:
         assert probe is not None and not probe.readable and probe.error
     finally:
         closed.chmod(0o700)
+
+
+def _blind_or_empty_alert(probe: BackupProbe | None) -> str:
+    """Текст ERR-OPS-008 на этот снимок: какую причину увидит человек."""
+    messages = make_monitor().evaluate(ready_probe(ok=True, backup=probe), now=0.0)
+    assert len(messages) == 1 and ERR_BACKUP_STALE in messages[0]
+    return messages[0]
+
+
+def test_probe_backups_reports_listed_but_not_traversable_directory(tmp_path: Path) -> None:
+    """Имена видны, а даты нет (r без x, #290) — это слепота, а не «файлов нет».
+
+    ``os.scandir`` перечисляет имена, ``stat`` каждого файла падает. Прежде это
+    глушилось как гонка с retention, и алерт уверял, что ночной бэкап не создавался,
+    когда свежие файлы лежат на месте.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    _write_dump(dumps, "hospitality-20260819T030001Z.dump.age", age_hours=3)
+    dumps.chmod(0o400)
+    try:
+        try:
+            (dumps / "hospitality-20260819T030001Z.dump.age").stat()
+        except OSError:
+            pass
+        else:  # root игнорирует права — проверять нечего
+            pytest.skip("тест запущен от root: права каталога не ограничивают")
+
+        probe = probe_backups(str(dumps), now=time.time())
+
+        assert probe is not None and not probe.readable and probe.error
+        message = _blind_or_empty_alert(probe)
+        assert "не виден алертеру" in message and "нет ни одного" not in message
+    finally:
+        dumps.chmod(0o700)
+
+
+class _FakeEntry:
+    """Запись каталога, чей ``stat`` отдаёт время или падает заданной ошибкой."""
+
+    def __init__(self, *, mtime: float = 0.0, error: OSError | None = None) -> None:
+        self.name = "hospitality-20260819T030001Z.dump.age"
+        self._mtime = mtime
+        self._error = error
+
+    def stat(self) -> os.stat_result:
+        if self._error is not None:
+            raise self._error
+        return os.stat_result((0o600, 0, 0, 1, 0, 0, 0, 0, int(self._mtime), 0))
+
+
+def test_probe_backups_tells_denied_dates_from_vanished_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Файл унёс retention между листингом и stat — не отказ; stat запрещён — слепота.
+
+    Подменён ``os.scandir``: от root права не ограничивают, а развести две ветки
+    нужно в любой среде (настоящий chmod — тест выше, #290).
+    """
+    now = time.time()
+    fresh = _FakeEntry(mtime=now - 5 * _HOUR)
+    vanished = _FakeEntry(error=FileNotFoundError(2, "No such file or directory"))
+    denied = _FakeEntry(error=PermissionError(13, "Permission denied"))
+
+    monkeypatch.setattr(os, "scandir", lambda _directory: [vanished, fresh])
+    after_retention = probe_backups("/backups", now=now)
+    monkeypatch.setattr(os, "scandir", lambda _directory: [fresh, denied])
+    blind = probe_backups("/backups", now=now)
+
+    assert after_retention is not None and after_retention.readable
+    assert after_retention.latest_age_seconds is not None
+    assert 4.5 * _HOUR < after_retention.latest_age_seconds < 5.5 * _HOUR
+    assert blind == BackupProbe(
+        directory="/backups", readable=False, latest_age_seconds=None, error="Permission denied"
+    )
+    message = _blind_or_empty_alert(blind)
+    assert "не виден алертеру" in message and "Permission denied" in message
 
 
 def test_probe_backups_disabled_by_empty_directory() -> None:

@@ -28,6 +28,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from hospitality.shared.alerting import format_alert
+
 # Код каталога (docs/runbooks/errors.md, R-8).
 ERR_DISK_LOW = "ERR-OPS-012"
 
@@ -86,3 +88,49 @@ def describe_disk(disk: DiskProbe, *, min_free_ratio: float) -> str:
     # Вниз и целочисленно: 14,9% не выглядят «15%, порог 15%», а 29% — «28%».
     percent = disk.free_bytes * 100 // disk.total_bytes
     return f"свободно {free} ГБ из {total} ГБ ({percent}%), порог {min_free_ratio * 100:g}%"
+
+
+@dataclass
+class DiskLine:
+    """Машина линии ERR-OPS-012 — чистая логика, без I/O.
+
+    Одно сообщение на вход и ✅ на выход, но выход — с запасом над порогом
+    (``is_disk_recovered``), иначе заполнение на самой границе мигало бы парой
+    сообщений.
+    """
+
+    min_free_ratio: float
+    alert_active: bool = False
+
+    def evaluate(self, disk: DiskProbe | None, *, environment: str, runbook_url: str) -> list[str]:
+        """Сообщение, если место перешло порог в любую сторону с прошлого опроса."""
+        if disk is None:
+            return []  # линия выключена или «не знаю» — состояние не трогаем
+        ratio = self.min_free_ratio
+        if self.alert_active:
+            if not is_disk_recovered(disk, min_free_ratio=ratio):
+                return []
+            self.alert_active = False
+            title = "на диске сервера снова есть место"
+            detail = describe_disk(disk, min_free_ratio=ratio)
+            emoji = "✅"
+        else:
+            if not is_disk_low(disk, min_free_ratio=ratio):
+                return []
+            self.alert_active = True
+            title = "на диске сервера кончается место"
+            detail = (
+                f"{describe_disk(disk, min_free_ratio=ratio)}. Кончится совсем — Postgres "
+                "перестанет писать, и гости получат ошибку; что чистить — по ссылке ниже"
+            )
+            emoji = "🔴"
+        return [
+            format_alert(
+                error_code=ERR_DISK_LOW,
+                title=title,
+                detail=detail,
+                environment=environment,
+                runbook_url=runbook_url,
+                emoji=emoji,
+            )
+        ]
