@@ -28,6 +28,11 @@
    не чаще раза в 15 с (#487): сразу после починки повторите проверку через 15 с.
    Смотреть — с сервера, в каталоге стека (`/opt/hospitality`; у копии — её каталог):
    `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)"`; алертер ходит туда же по docker-сети — `http://app:8000`.
+   Счётчики, которые растут в процессе воркера (сводка дня `daily_summary_sent_total`,
+   его вызовы модели в `llm_calls_total` и `llm_cost_usd_total`), — на его собственном
+   адресе, порт 9100 (issue #53): `docker compose -f docker-compose.staging.yml exec -T worker python -c "import httpx; print(httpx.get('http://localhost:9100/metrics').text)"`.
+   Расход LLM целиком — сумма двух выдач; чисел из базы (outbox, пульс, расход за
+   сутки) у воркера нет — они только в `/metrics` приложения.
 3. **Алертер (§10.8)** — сервис `alerter` staging-стека
    (`hospitality.tools.alerter`): раз в `ALERT_POLL_INTERVAL_SECONDS` (60 с)
    опрашивает `/health/ready` и `/metrics` приложения и шлёт алерты в
@@ -332,12 +337,13 @@ ERR-OPS-001, не этот алерт. ERR-OPS-007 сразу после деп�
    `/opt/hospitality/backup.sh`. Успешный прогон гасит алерт сам (✅) на
    следующем опросе.
 6. Алерт **«каталог бэкапов не виден алертеру»** — это не про бэкапы, а про
-   монтирование: `docker compose -f /opt/hospitality/docker-compose.staging.yml exec alerter ls /backups`.
+   монтирование: `docker compose -f /opt/hospitality/docker-compose.staging.yml exec alerter ls -l /backups`.
    Команда ответит ошибкой — пустого вывода в этой ветке не бывает: пустой
    каталог виден и алертится другим текстом («нет ни одного файла»).
    `No such file or directory` → в compose нет `volumes` у сервиса `alerter`
-   (устаревший файл на сервере — обновить деплоем); `Permission denied` →
-   каталог на хосте не читается чужим uid:
+   (устаревший файл на сервере — обновить деплоем); `Permission denied` — у
+   самого каталога или у каждого файла при видных именах (#290) → каталог на
+   хосте не читается или не проходится чужим uid:
    `ls -ld /opt/hospitality/backups` и `chmod o+rx /opt/hospitality/backups`
    (внутри каталога файлы остаются `0600` — читать дампы алертеру не нужно, ему
    нужны только имена и даты).
@@ -514,6 +520,8 @@ staging и гостевой копии. 31.10.2026 он заполнился д�
 
 1. Ссылка «прогон» из алерта → красная job → красный шаг → последние строки лога.
 2. По имени красной job:
+   - `check` красна вместе с другой job — её итог (#1056): шаг «Итог пути» называет
+     красную строкой `::error::`, дальше — пункт этой job.
    - `tests (1…3)`, `lint` или `check` — тест (часть набора), линтер или типы, порог
      покрытия (шаг job `check`, #1057) на свежем `main`; чаще всего два PR зелёные
      порознь, но не вместе. Коммит из одних документов: его PR прошёл только тесты,
@@ -1207,7 +1215,8 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_ALERT_BOT_TOKEN/sendMessage" \
   механизмов). Не пришла до вечера — канал алертов мёртв или стоит воркер (его
   алерт ERR-OPS-003 идёт тем же каналом): проверить — «Проверить тракт алертов
   вручную» выше.
-- Метрики процесса-воркера не экспонируются (у него нет HTTP): его здоровье
+- Счётчики воркера алертер не читает — они на его собственном адресе (п. 2
+  «Устройства»), а не в `/metrics` приложения. Здоровье воркера
   видно снаружи через отметку пульса в БД, которую `/metrics` приложения отдаёт
   возрастом (`worker_heartbeat_age_seconds`, ERR-OPS-003, issue #136), через
   глубину очереди (`outbox_pending_events`, ERR-OPS-004) и через Sentry
@@ -1218,9 +1227,10 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_ALERT_BOT_TOKEN/sendMessage" \
   отмечается, но роняет каждую доставку, ERR-OPS-003 не даст. На этот случай и
   стоит вторая линия — ERR-OPS-004 по глубине очереди.
 - Реестр Prometheus — на процесс: при нескольких uvicorn-воркерах `/metrics`
-  отдаёт счётчики случайного воркера. Поэтому staging бежит с одним воркером
-  (override `command` в docker-compose.staging.yml, Task 0019); multiprocess-
-  реестр — Phase 1.
+  отдавал бы счётчики случайного воркера. Поэтому приложение — один процесс
+  uvicorn, без `--workers`, в образе и в compose (issue #53, spec 0018 §2); второй
+  воркер — только вместе с multiprocess-реестром. Счётчики процесса обнуляет его
+  рестарт — после деплоя они с нуля.
 
 ## Что дальше (Phase 1, не раньше)
 
