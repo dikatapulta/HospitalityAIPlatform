@@ -18,9 +18,14 @@
 | --- | --- | --- |
 | `models.py` | `Tenant` — единица изоляции данных и конфигурации (GLOSSARY); `TenantIsolationCanary` — канонический образец тенантной таблицы | 0008/0009 |
 | `events.py` | CANONICAL: `CanaryCreated` + `echo_canary_created` — образец доменного события и идемпотентного подписчика (P-6, P-8) | 0010 |
-| `config.py` | CANONICAL: конфигурация тенанта — схема `TenantConfig` со `schema_version` (§6) + `load_tenant_config`/`store_tenant_config`; `RoomServiceConfig` (spec 0038); `DataOwner` — юрлицо отеля, собственник данных гостей: поле `TenantConfig.data_owner`, публикуется страницей политики отеля (spec 0029 §11); реэкспорт `LocalizedText` | 0011, #418, #948 |
+| `config.py` | CANONICAL: конфигурация тенанта — вход и путь чтения-записи: `load_tenant_config`/`store_tenant_config`/`mutate_tenant_config`, коды ERR-PLATFORM-004…006; реэкспорт схемы `TenantConfig`, её под-схем и констант — снаружи всё берут отсюда (#340) | 0011, #340 |
+| `config_schema.py` | Схема `TenantConfig` со `schema_version` (§6): поля конфига, проверки, связывающие поля разных частей (`guest_feedback_enabled` требует службу эскалаций), `tzinfo`, `active_hotel_facts`, `room_service_catalog`, `stay_auto_checkout_grace`. Новое поле без своего файла — сюда | #340 |
+| `request_config.py` | Поля конфига о заявках и персонале с их проверками и правилами — `RequestSettings`, которую наследует `TenantConfig` (форма плоская, в JSONB поля на верхнем уровне): чаты служб (spec 0026), служба эскалаций (spec 0039 §2.3), сроки напоминаний и «долго в работе» (spec 0028), подъём по напоминанию гостя (spec 0070 §6), подсказки служб (#123), утренняя сводка (spec 0035 §8); `staff_chat_for`, `staff_chat_ids`, `reminder_delay_for`, `stalled_delay_for`, `escalation_choice_missing`, `daily_summary_at` | #340 |
+| `hotel_profile.py` | Кто и где отель, из файла профиля: `HotelProfile` (город, страна), `DataOwner` — юрлицо, собственник данных гостей, публикуется страницей политики отеля (spec 0029 §11), `ActExecutor` — исполнитель в АВР (spec 0086 Р-4), `ConciergeCity` — город погоды консьержа (spec 0084) | #340, #948 |
+| `hotel_facts.py` | Справочник отеля ([spec 0036](../../../docs/specs/0036-hotel-knowledge-v0.md) §3, §4): `HotelFact`, пределы (30 фактов, тема 40, ответ 300, всего 3000 знаков), `HOTEL_FACT_LINE_BREAK`, `hotel_facts_total_chars`, `ensure_valid_hotel_facts`, правило «просрочен» `active_hotel_facts` — по поясу отеля, последний день включительно | #211, #341, #340 |
+| `room_service_config.py` | Room service ([spec 0038](../../../docs/specs/0038-room-service.md) Р-10): `RoomServiceConfig` (флаг, валюта, языки, каталоги), `RoomServiceCatalogConfig` (служба, сбор до 30 %, заметка о доставке), `RoomServiceCatalogKey` | #418, #340 |
 | `config_cache.py` | Кэш чтения конфига тенанта (#168): словарь колонки `tenants.config` в памяти процесса, срок жизни `TENANT_CONFIG_CACHE_TTL_SECONDS` (5 с), ключ — `tenant_id`. Пользуется только `config.py`; тестам — `clear_tenant_config_cache()` после правки колонки мимо канона | #168 |
-| `config_values.py` | Кирпичи конфига, общие для его схем в своих файлах: `LocalizedText` (spec 0038 Р-6) и формат ключа службы `CATEGORY_KEY_PATTERN`. Отдельно, чтобы такие файлы не импортировали `config.py` по кругу; снаружи их берут из `config.py` | #418, #124 |
+| `config_values.py` | Кирпичи конфига, общие для его схем в своих файлах: `LocalizedText` (spec 0038 Р-6), формат ключа службы `CATEGORY_KEY_PATTERN` и времени дня «HH:MM» `LOCAL_TIME_PATTERN`. Отдельно, чтобы такие файлы не импортировали `config.py` по кругу; снаружи их берут из `config.py` | #418, #124, #340 |
 | `service_quotas.py` | Квоты бесплатного ([spec 0056](../../../docs/specs/0056-service-quotas.md) §3): `ServiceQuota` (ключ, `names`, служба, `per_guest_per_day` 1–20, `paid`), `ServiceQuotaPaid` (служба платного, цена штуки — целые тенге ≤ 1 000 000 ₸ или `None`) | #124 |
 | `hotel_rooms.py` | Список номеров отеля для доски «Номера» ([spec 0061](../../../docs/specs/0061-room-board.md) §2): `HotelRoom` (номер 1–20 знаков без крайних пробелов, `room_type` — код типа Opera до 12 знаков или `None`, `side` — сторона коридора до 40 знаков или `None`: ключ ряда этажа, на доске не пишется, #674, #905), `ensure_valid_hotel_rooms` — номера не повторяются, не больше `MAX_HOTEL_ROOMS` = 2000; этажа нет — его выводит `housekeeping.api.floor_of_room` | #666, #674, #905 |
 | `guest_chat_look.py` | Вид гостевого чата ([spec 0066](../../../docs/specs/0066-guest-chat-look.md) §3): `GuestChatLook` — вариант подложки, узор, `logo_file_id`; ключи `GuestChatPalette` / `GuestChatPattern` — поле `TenantConfig.guest_chat_look` (цвета — `channels/web/look.py`) | #761 |
@@ -726,8 +731,9 @@ spec 0033 §3.1); `webauthn` (проверка ответов WebAuthn ключ�
 ## Типовые сценарии изменения
 
 - Новое НЕобязательное поле конфига тенанта → поле со значением по умолчанию
-  в `TenantConfig`/`HotelProfile` + тест валидации; `schema_version` не
-  меняется. Строки в таблице отката `deploy.md` (часть C) поле не требует:
+  в `TenantConfig` (`config_schema.py`; поле заявок и персонала — в `RequestSettings`,
+  `request_config.py`) или `HotelProfile` + тест валидации; `schema_version` не
+  меняется. Новое имя, нужное снаружи, — ещё и реэкспорт в `config.py`. Строки в таблице отката `deploy.md` (часть C) поле не требует:
   образ с правкой #387 незнакомое поле читает (абзац «Поле конфига тенанта» там же).
 - Несовместимое изменение конфига → повышение `TENANT_CONFIG_SCHEMA_VERSION`
   + скрипт миграции конфигов всех тенантов (§6; дисциплина как у Alembic) +
