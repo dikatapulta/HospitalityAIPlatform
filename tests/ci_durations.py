@@ -11,11 +11,12 @@
 (главный процесс pytest: под xdist отчёты тестов приходят к нему) и выкладывает
 артефактом `durations-<часть>`.
 
-Обновить замер (части разошлись больше чем на минуту): скачать артефакты зелёного
-прогона `main` и свести —
+Обновить замер (части разошлись больше чем на минуту): скачать артефакты двух-трёх
+зелёных прогонов `main` в пустую папку и свести — время файла от прогона к прогону
+плавает на 10–20 с, повтор файла усредняется —
 
-    gh run download <run-id> -p 'durations-*' -D /tmp/durations
-    python -m tests.ci_durations /tmp/durations/*/*.json
+    gh run download <run-id> -p 'durations-*' -D /tmp/durations-<run-id>
+    python -m tests.ci_durations /tmp/durations-*/*/*.json
 
 Вес — общий для всех частей одного коммита, поэтому замер правится только коммитом.
 """
@@ -89,14 +90,12 @@ def dump(seconds: Mapping[str, float]) -> str:
 
 
 def merge(parts: Sequence[Path]) -> dict[str, float]:
-    """Свести JSON частей одного прогона: каждый файл тестов — ровно в одной части."""
-    merged: dict[str, float] = {}
+    """Свести JSON частей одного или нескольких прогонов: файл — среднее его замеров."""
+    runs: dict[str, list[float]] = defaultdict(list)
     for part in parts:
         for name, seconds in load(part).items():
-            if name in merged:
-                raise ValueError(f"{name}: файл в двух частях — это JSON разных прогонов")
-            merged[name] = seconds
-    return merged
+            runs[name].append(seconds)
+    return {name: statistics.fmean(found) for name, found in runs.items()}
 
 
 def main(argv: Sequence[str]) -> int:

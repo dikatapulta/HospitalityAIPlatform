@@ -1,7 +1,7 @@
 """Замер длительностей файлов тестов для частей CI (#1534, tests/ci_durations.py).
 
 Обещания: вес — замер, новому файлу — медиана; запись в главном процессе pytest
-складывает время по файлам; сведение частей не путает прогоны.
+складывает время по файлам; сведение прогонов усредняет файл.
 """
 
 from __future__ import annotations
@@ -106,14 +106,18 @@ def test_recording_only_with_env_and_only_in_main_process(
     assert len(manager.plugins) == 1
 
 
-def test_merge_parts_and_refuse_mixed_runs(tmp_path: Path) -> None:
+def test_merge_parts_and_average_runs(tmp_path: Path) -> None:
     one = tmp_path / "durations-1.json"
     two = tmp_path / "durations-2.json"
+    again = tmp_path / "next-run-durations-1.json"
     one.write_text(json.dumps({"tests/test_a.py": 1.5}), encoding="utf-8")
     two.write_text(json.dumps({"tests/test_b.py": 2.0}), encoding="utf-8")
+    again.write_text(json.dumps({"tests/test_a.py": 2.5}), encoding="utf-8")
     assert ci_durations.merge([one, two]) == {"tests/test_a.py": 1.5, "tests/test_b.py": 2.0}
-    with pytest.raises(ValueError, match="test_a.py"):
-        ci_durations.merge([one, two, one])
+    assert ci_durations.merge([one, two, again]) == {
+        "tests/test_a.py": 2.0,
+        "tests/test_b.py": 2.0,
+    }
 
 
 def test_main_writes_sorted_measure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
