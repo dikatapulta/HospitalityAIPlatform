@@ -55,14 +55,14 @@ ACK_ISSUED_STATUSES: Final = (MemoStatus.APPROVED, MemoStatus.ISSUED)
 
 
 def not_found() -> AppError:
-    return AppError(code=ERR_MEMO_NOT_FOUND, message="Запись не найдена.", status_code=404)
+    return AppError(code=ERR_MEMO_NOT_FOUND, message="Memo not found", status_code=404)
 
 
 def wrong_state() -> AppError:
     # Повтор из второй вкладки или действие не по статусу (§3).
     return AppError(
         code=ERR_MEMO_WRONG_STATE,
-        message="Запись уже изменилась — обновите страницу.",
+        message="Memo has changed since the page was loaded — reload it",
         status_code=409,
     )
 
@@ -70,7 +70,7 @@ def wrong_state() -> AppError:
 def no_signature_sample() -> AppError:
     return AppError(
         code=ERR_MEMO_NO_SIGNATURE_SAMPLE,
-        message="Сначала настройте подпись в разделе «Моя подпись».",
+        message="No signature sample set up yet",
         status_code=409,
     )
 
@@ -79,7 +79,7 @@ def demand_forbidden() -> AppError:
     # Кнопки «Затребовать объяснение» у `staff` и суперадмина нет; кабинет не пустит раньше.
     return AppError(
         code=ERR_AUTH_FORBIDDEN,
-        message="Требовать объяснение может только руководитель.",
+        message="Only a senior or a manager can demand an explanation",
         status_code=403,
     )
 
@@ -88,7 +88,7 @@ def archive_forbidden() -> AppError:
     # Вкладки «Архив» у остальных нет, у менеджера и суперадмина тоже (spec 0088 §3).
     return AppError(
         code=ERR_AUTH_FORBIDDEN,
-        message="Архив записок скачивает только его хранитель.",
+        message="Only the memo archive keeper can download the archive",
         status_code=403,
     )
 
@@ -96,7 +96,7 @@ def archive_forbidden() -> AppError:
 def invalid_input(field: str, reason: str) -> AppError:
     return AppError(
         code=VALIDATION_ERROR_CODE,
-        message="Форма заполнена неверно.",
+        message="Request validation failed",
         status_code=422,
         details=[{"field": field, "reason": reason}],
     )

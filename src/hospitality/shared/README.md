@@ -95,10 +95,14 @@ from hospitality.shared.errors import AppError
 
 raise AppError(
     code="ERR-REQUESTS-001",          # код обязан иметь статью в docs/runbooks/errors.md
-    message="Категория заявки не настроена у тенанта",  # виден клиенту — без внутренностей
-    status_code=409,
+    message=f"Request category {category_id} does not exist",  # виден клиенту — без внутренностей
+    status_code=404,
 )
 ```
+
+Язык `message` — по умолчанию английский, разработчику; на языке экрана — только у кода,
+чей `message` страница показывает человеку как есть. Правило и примеры — докстринг
+`errors.py` (#47).
 
 Ответ API при любой ошибке — один конверт (P-7):
 `{"error": {"code": ..., "message": ..., "correlation_id": ...}}`.
