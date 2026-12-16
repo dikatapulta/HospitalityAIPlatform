@@ -125,6 +125,22 @@ async def test_page_carries_form_block_only_with_access(
     assert (await client.get("/showroom/static/request_form.js")).status_code == 200
 
 
+async def test_public_mode_takes_request_without_code(
+    client: AsyncClient, hotel: ShowroomHotel
+) -> None:
+    """Публичный режим (§6 п. 5): форма на странице и запрос — без cookie, заявка — в продажи."""
+    await set_showroom(hotel.tenant_id, public_enabled=True)
+
+    page = await client.get(f"/showroom/{SLUG}?lang=ru")
+    sent = await _post(client, _body())
+
+    assert 'id="showroom-request"' in page.text
+    assert sent.status_code == 201
+    with tenant_context(hotel.tenant_id):
+        [request] = await requests_api.list_open_requests(limit=5)
+    assert request.category_id == await _category_id(hotel, "sales")
+
+
 async def test_trap_field_answers_200_and_writes_nothing(
     visitor: AsyncClient, hotel: ShowroomHotel
 ) -> None:

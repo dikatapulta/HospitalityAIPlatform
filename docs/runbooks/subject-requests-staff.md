@@ -34,8 +34,9 @@
   Исключение — сохранение нужно для защиты прав третьих лиц (Цифровой кодекс, ст. 41 п. 4 пп. 1):
   заявка, по которой отель назвал открытый спор с гостем, и отправленная служебная записка или
   объяснительная в сроке хранения — в ней подписи и решения других работников.
-- Отель сообщил об увольнении (его шаг — [mentor.md](mentor.md), «Уволили сотрудника») — §7
-  исполняется и без обращения (ст. 18 пп. 2); сам, без сообщения, — #964.
+- Обязанность действует и без обращения (ст. 18 пп. 2): учётку, стёртую суперадмином, проход
+  ретеншна обезличивает сам через срок отеля ([spec 0105](../specs/0105-erased-staff-anonymization.md)).
+  Отель сообщил об увольнении (его шаг — [mentor.md](mentor.md), «Уволили сотрудника») — §7.
 
 ## 2. Найти сотрудника
 
@@ -125,8 +126,28 @@ WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY created_at;
 UPDATE users SET display_name = '<верное имя>' WHERE id = '<user_id>';
 ```
 
-Отметки в прошлых заявках и путях номеров — снимок имени на момент действия; по просьбе
-исправить и их — те же `UPDATE` снимков, что в §7, со значением `'<верное имя>'` вместо `NULL`.
+Отметки в прошлых заявках, путях номеров, бронях и документах — снимок имени на момент действия;
+по просьбе исправить и их (число строк каждого `UPDATE` — не больше, чем в §3):
+
+```sql
+BEGIN;
+UPDATE service_requests SET claimed_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND claimed_by_user_id = '<user_id>' AND claimed_by_display_name IS NOT NULL;
+UPDATE service_requests SET closed_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND closed_by_user_id = '<user_id>' AND closed_by_display_name IS NOT NULL;
+UPDATE service_requests SET paid_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND paid_by_user_id = '<user_id>' AND paid_by_display_name IS NOT NULL;
+UPDATE service_requests SET directed_to_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND directed_to_user_id = '<user_id>' AND directed_to_display_name IS NOT NULL;
+UPDATE room_turnovers SET reported_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND reported_by_user_id = '<user_id>' AND reported_by_display_name IS NOT NULL;
+UPDATE room_turnovers SET inspected_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND inspected_by_user_id = '<user_id>' AND inspected_by_display_name IS NOT NULL;
+UPDATE room_turnovers SET cleaning_started_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND cleaning_started_by_user_id = '<user_id>' AND cleaning_started_by_display_name IS NOT NULL;
+UPDATE room_turnovers SET cleaned_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND cleaned_by_user_id = '<user_id>' AND cleaned_by_display_name IS NOT NULL;
+UPDATE room_turnovers SET accepted_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND accepted_by_user_id = '<user_id>' AND accepted_by_display_name IS NOT NULL;
+UPDATE room_turnovers SET cancelled_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND cancelled_by_user_id = '<user_id>' AND cancelled_by_display_name IS NOT NULL;
+UPDATE table_bookings SET answered_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND answered_by_user_id = '<user_id>' AND answered_by_display_name IS NOT NULL;
+UPDATE act_requests SET checked_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND checked_by_user_id = '<user_id>' AND checked_by_display_name IS NOT NULL;
+UPDATE work_completion_acts SET created_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND created_by_user_id = '<user_id>' AND created_by_display_name IS NOT NULL;
+COMMIT;
+```
+
+`IS NOT NULL` — обезличенное проходом (§7) имя не возвращается.
 Подписи служебных записок — тоже снимок ([spec 0077](../specs/0077-staff-memos.md) §5.1); в хэш
 содержимого он не входит, исправление доказательств не ломает:
 
@@ -181,6 +202,16 @@ SELECT id, created_at, question FROM staff_help_unanswered
 DELETE FROM staff_help_unanswered WHERE tenant_id = '<tenant_id>' AND id IN ('<id>', …);
 ```
 
+«Сообщить о проблеме» ([spec 0097](../specs/0097-staff-problem-report.md)): сообщение тоже лежит без
+имени и без `user_id` — тем же порядком, по тексту, который сотрудник назовёт сам; не назвал —
+связанных с ним сообщений у Сервиса нет, они уйдут сами через 90 дней.
+
+```sql
+SELECT id, created_at, page, text FROM staff_problem_reports
+  WHERE tenant_id = '<tenant_id>' AND text ILIKE '%<слова из сообщения>%';
+DELETE FROM staff_problem_reports WHERE tenant_id = '<tenant_id>' AND id IN ('<id>', …);
+```
+
 ## 6. Сотрудник работает: отказ в остальном
 
 Имя и логин в учётке, отметки «взял / закрыл / оплатил / направлена», шаги пути номера, ответы
@@ -189,67 +220,54 @@ DELETE FROM staff_help_unanswered WHERE tenant_id = '<tenant_id>' AND id IN ('<i
 
 ## 7. Уволен: обезличить историю
 
-Сначала:
-- учётка стёрта — суперадмин, «Стереть учётку» в кабинете ([spec 0044](../specs/0044-superadmin.md)
-  §5): гасит входы, членство, ключи подписи и подписки телефонов этого отеля, стирает должность; `users.status =
-  'erased'` (§2);
-- менеджер назвал заявки с открытым спором с гостем (номер `#N` и день) — их id через запятую
-  встают вместо `<спорные>`; спора нет — пусто, `'{}'`. Спор закрыт — повторить блок с `'{}'`:
+Обезличивает проход ретеншна сам, раз в час ([spec 0105](../specs/0105-erased-staff-anonymization.md)):
+через срок отеля после «Стереть учётку» (`erased_staff_retention_days` конфига, умолчание 90
+дней) — снимки имени в заявках, путях номеров, бронях и документах, логин и имена в журнале
+изменений и приглашении, этажи и «Наставник» (§5, без идей); учётка становится «Бывший
+сотрудник», а её логин — строкой вне формата, когда её не держит ни один отель: нет активного
+членства, срок истёк в каждом её отеле, нет отправленных записок и требований объяснения с её
+участием (§8 — подписавший назван в листе снимком, а адресат и участники требования — из учётки).
+Записка уйдёт своим сроком, и следующий проход обезличит учётку. Руками остаётся:
 
-  ```sql
-  SELECT id FROM service_requests
-  WHERE tenant_id = '<tenant_id>' AND service_day = '<ГГГГ-ММ-ДД>' AND daily_number = <N>;
-  ```
+1. **Стереть учётку** — суперадмин, «Стереть учётку» в кабинете
+   ([spec 0044](../specs/0044-superadmin.md) §5): гасит входы, членство, ключи подписи и
+   подписки телефонов, стирает должность, ставит `users.status = 'erased'` и `users.erased_at`.
+   Не стёртую учётку проход не видит.
+2. **Спор с гостем** — менеджер письменно назвал заявку (номер `#N` и день) и дату, до которой
+   держать имена (не назвал — год от сегодня). Ставится до шага 3 и до истечения срока; держит
+   имена только этой заявки:
 
-Затем в транзакции; число строк каждого `UPDATE` — как в §3:
+   ```sql
+   UPDATE service_requests SET staff_names_hold_until = '<ДО ГГГГ-ММ-ДД>'
+   WHERE tenant_id = '<tenant_id>' AND service_day = '<ГГГГ-ММ-ДД>' AND daily_number = <N>;
+   ```
 
-```sql
-BEGIN;
-UPDATE service_requests SET claimed_by_display_name = NULL WHERE tenant_id = '<tenant_id>'
-  AND claimed_by_user_id = '<user_id>' AND id <> ALL ('{<спорные>}'::uuid[]);
-UPDATE service_requests SET closed_by_display_name = NULL WHERE tenant_id = '<tenant_id>'
-  AND closed_by_user_id = '<user_id>' AND id <> ALL ('{<спорные>}'::uuid[]);
-UPDATE service_requests SET paid_by_display_name = NULL WHERE tenant_id = '<tenant_id>'
-  AND paid_by_user_id = '<user_id>' AND id <> ALL ('{<спорные>}'::uuid[]);
-UPDATE service_requests SET directed_to_display_name = NULL WHERE tenant_id = '<tenant_id>'
-  AND directed_to_user_id = '<user_id>' AND id <> ALL ('{<спорные>}'::uuid[]);
-UPDATE room_turnovers SET reported_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND reported_by_user_id = '<user_id>';
-UPDATE room_turnovers SET inspected_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND inspected_by_user_id = '<user_id>';
-UPDATE room_turnovers SET cleaning_started_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND cleaning_started_by_user_id = '<user_id>';
-UPDATE room_turnovers SET cleaned_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND cleaned_by_user_id = '<user_id>';
-UPDATE room_turnovers SET accepted_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND accepted_by_user_id = '<user_id>';
-UPDATE room_turnovers SET cancelled_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND cancelled_by_user_id = '<user_id>';
-UPDATE table_bookings SET answered_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND answered_by_user_id = '<user_id>';
-UPDATE act_requests SET checked_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND checked_by_user_id = '<user_id>';
--- Черновик АВР (spec 0086): имя проверившего в снимке — шифртекстом, уходит вместе с запросом (Р-6).
-UPDATE work_completion_acts SET created_by_display_name = NULL WHERE tenant_id = '<tenant_id>' AND created_by_user_id = '<user_id>';
-UPDATE staff_action_log SET actor_login = NULL WHERE tenant_id = '<tenant_id>' AND actor_user_id = '<user_id>';
-UPDATE staff_action_log SET subject_name = NULL, subject_name_to = NULL
-  WHERE tenant_id = '<tenant_id>' AND subject_user_id = '<user_id>';
-UPDATE staff_invites SET invited_name = 'Бывший сотрудник', login = NULL
-  WHERE tenant_id = '<tenant_id>' AND accepted_user_id = '<user_id>';
-DELETE FROM housekeeping_floor_assignments WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>';
-COMMIT;
-```
+   Ровно одна строка. Спор закрыт раньше — тот же `UPDATE` со значением `NULL`.
+3. **Раньше срока** — сотрудник просит удалить (§1, ответ в 3 рабочих дня), а срок отеля не
+   истёк: сдвинуть дату стирания за самый длинный допустимый срок (365 дней) — ближайший проход
+   сделает всё, что выше, во всех отелях учётки (она у них общая, а «Стереть учётку» отозвала
+   членства везде):
 
-Последним — сама учётка, но только если у неё нет членства в другом отеле (§2, любой статус:
-учётка у отелей общая, а «Стереть учётку» отзывает членства везде) и отправленных записок с его
-участием в сроке хранения (§8: подписавший назван в листе снимком, а не ответивший, адресат объяснительной
-и участники требования — из учётки). Есть — учётка ждёт; дату, когда истечёт последняя такая запись, — в журнал обращений,
-и в эту дату шаг повторить:
+   ```sql
+   UPDATE users SET erased_at = now() - interval '366 days'
+   WHERE id = '<user_id>' AND status = 'erased';
+   ```
 
-```sql
-BEGIN;
-UPDATE users SET display_name = 'Бывший сотрудник' WHERE id = '<user_id>' AND status = 'erased';
-UPDATE user_identities SET external_id = '<tenant_id>:~' || user_id
-WHERE user_id = '<user_id>' AND kind = 'password' AND external_id LIKE '<tenant_id>:%';
-COMMIT;
-```
+   Через час — счётчики §3 (ноль, кроме заявок с удержанием) и учётка:
 
-Логин заменён строкой, которую нельзя набрать во входе (знак `~` вне формата логина, spec 0037
-§2): учётка показывается «без логина», логин освобождается — в истории его больше нет, и
-к новому человеку она не перейдёт. Ключи подписи (`staff_passkeys`) остаются погашенными: их
-открытым ключом проверяются подписи прошлых записок, а имени в них нет.
+   ```sql
+   SELECT u.display_name, i.external_id FROM users u
+   LEFT JOIN user_identities i ON i.user_id = u.id AND i.kind = 'password'
+   WHERE u.id = '<user_id>';
+   ```
+
+   Осталось имя — учётку держит записка (§8): в ответ сотруднику — дата, когда истечёт последняя
+   (запрос в конце §8), учётка обезличится сама.
+
+Логин заменён строкой `<tenant_id>:~<user_id>`, которую нельзя набрать во входе (знак `~` вне
+формата логина, spec 0037 §2): учётка показывается «без логина», логин освобождается — в истории
+его больше нет, и к новому человеку она не перейдёт. Ключи подписи (`staff_passkeys`) остаются
+погашенными: их открытым ключом проверяются подписи прошлых записок, а имени в них нет.
 
 ## 8. Служебные записки и объяснительные
 
@@ -324,8 +342,9 @@ tenant_id = '<tenant_id>' AND revoked_at IS NULL;` — ближайший про
 ознакомления по обращению одного работника не удалять — по ней автор и Отель видят, кому записка
 доведена.
 
-Последняя отправленная запись или требование объяснения с его участием — для шага учётки в §7
-(пусто — записей нет; срок — `memo_retention_days` отеля от этой даты):
+Последняя отправленная запись или требование объяснения с его участием — до неё проход держит
+учётку (§7); дата — для ответа сотруднику (пусто — записей нет; срок — `memo_retention_days`
+отеля от этой даты):
 
 ```sql
 SELECT greatest(

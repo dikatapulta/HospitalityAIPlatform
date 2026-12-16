@@ -36,7 +36,7 @@ from typing import Final
 
 from fastapi import Request
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.platform import staff_push
@@ -352,14 +352,18 @@ async def _hotel_identity(
     return None
 
 
-async def _keeps_memo_archive(session: AsyncSession, user_id: uuid.UUID) -> bool:
-    """Хранитель архива записок хоть в одном отеле: новый пароль открывает учётку, а не
-    членство, и ссылка, выданная в соседнем отеле, открыла бы архив этого."""
+async def _holds_guarded_access(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Хранитель архива записок или доступ к табелю (spec 0096 §8) хоть в одном отеле:
+    новый пароль открывает учётку, а не членство, и ссылка, выданная в соседнем отеле,
+    открыла бы архив или табель этого."""
     found = await session.scalar(
         select(TenantMembership.id)
         .where(
             TenantMembership.user_id == user_id,
-            TenantMembership.memo_archive_keeper.is_(True),
+            or_(
+                TenantMembership.memo_archive_keeper.is_(True),
+                TenantMembership.timesheet_access.is_not(None),
+            ),
             TenantMembership.status == MembershipStatus.ACTIVE,
         )
         .limit(1)
@@ -418,8 +422,8 @@ async def reset_issuer_entitled(
     время уйти с «Менеджера», быть отключён или стёрт, а цель — стать менеджером или
     хранителем архива, чей пароль меняет только суперадмин. Поэтому выдавший —
     действующая учётка; не суперадмин — ещё действующий менеджер этого отеля, а цель —
-    в `MANAGER_RESETTABLE_ROLES` и не хранитель архива. Гасить ссылки при каждой такой
-    смене не нужно: они перестают работать сами."""
+    в `MANAGER_RESETTABLE_ROLES`, не хранитель архива и без доступа к табелю. Гасить ссылки
+    при каждой такой смене не нужно: они перестают работать сами."""
     if reset.issued_by is None:
         return False
     issuer = await session.get(User, reset.issued_by)
@@ -430,7 +434,7 @@ async def reset_issuer_entitled(
     return (
         await _active_role(session, issuer.id, tenant_id) is StaffRole.MANAGER
         and await _active_role(session, target_user_id, tenant_id) in MANAGER_RESETTABLE_ROLES
-        and not await _keeps_memo_archive(session, target_user_id)
+        and not await _holds_guarded_access(session, target_user_id)
     )
 
 
@@ -445,8 +449,8 @@ async def issue_password_reset(
 
     Цель — активный сотрудник этого отеля с логином. Выдаёт суперадмин — любому,
     кроме себя и суперадмина; менеджер отеля — только сотруднику и старшему
-    (`MANAGER_RESETTABLE_ROLES`), не хранящим архив записок, иначе ERR-AUTH-003; себе —
-    ERR-AUTH-011.
+    (`MANAGER_RESETTABLE_ROLES`), не хранящим архив записок и без доступа к табелю, иначе
+    ERR-AUTH-003; себе — ERR-AUTH-011.
     Уведомление основателю — в обоих случаях, своим текстом; строка журнала отеля
     «Выдана ссылка нового пароля» от `actor` — тоже (sec#30). Пароль того, кто выдаёт,
     спрашивает HTTP-действие до вызова. Новая ссылка гасит прежние того же
@@ -461,7 +465,7 @@ async def issue_password_reset(
             user, membership = await load_member_target(session, user_id, tenant_id, actor_user_id)
             if not by_superadmin and (
                 membership.role_key not in MANAGER_RESETTABLE_ROLES
-                or await _keeps_memo_archive(session, user_id)
+                or await _holds_guarded_access(session, user_id)
             ):
                 raise AppError(
                     code=ERR_AUTH_FORBIDDEN,
@@ -525,8 +529,8 @@ async def erase_member(
     выпущенные ею приглашения уровней выше «Сотрудника» отозваны (#970),
     подписки телефонов на уведомления этого
     отеля удалены (spec 0050 §4; в других отелях их удалит рассылка — членство
-    там отозвано), должность стёрта. Строка идентичности остаётся — логин занят навсегда
-    (spec 0037 §2); имя остаётся — история атрибутируема."""
+    там отозвано), должность стёрта, `erased_at` — сейчас. Имя и логин остаются до срока отеля:
+    их обезличивает проход ретеншна (spec 0105)."""
     now = utc_now()
     with tenant_context(tenant_id):
         async with session_scope() as session:
@@ -534,6 +538,7 @@ async def erase_member(
             user, membership = await load_member_target(session, user_id, tenant_id, actor_user_id)
             was_active = user.status is UserStatus.ACTIVE
             user.status = UserStatus.ERASED
+            user.erased_at = now
             await session.execute(
                 update(StaffSession)
                 .where(StaffSession.user_id == user_id, StaffSession.revoked_at.is_(None))

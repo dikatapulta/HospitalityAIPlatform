@@ -12,6 +12,7 @@ from alembic import context
 from sqlalchemy import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
+from sqlalchemy.sql.schema import SchemaItem
 
 from hospitality.ai.gateway import (
     models as gateway_models,  # noqa: F401  (llm_call_log — Task 0014)
@@ -22,8 +23,17 @@ from hospitality.ai.staff_help import (
 from hospitality.channels.common import (
     models as channel_models,  # noqa: F401  (conversations, messages — Task 0016, spec 0027)
 )
+from hospitality.channels.whatsapp import (
+    models as whatsapp_models,  # noqa: F401  (whatsapp_contacts, whatsapp_sent_messages — spec 0102)
+)
 from hospitality.integrations.pms.opera_report import (
     models as pms_report_models,  # noqa: F401  (pms_report_feeds — spec 0058 §2.4)
+)
+from hospitality.modules.billing import (
+    models as billing_models,  # noqa: F401  (billing_* — spec 0097)
+)
+from hospitality.modules.budgets import (
+    models as budgets_models,  # noqa: F401  (departments, purchases, … — spec 0093 §3)
 )
 from hospitality.modules.documents import (
     models as documents_models,  # noqa: F401  (act_requests — spec 0049)
@@ -44,6 +54,10 @@ from hospitality.modules.requests import models as requests_models  # noqa: F401
 from hospitality.modules.room_service import (
     models as room_service_models,  # noqa: F401  (spec 0038)
 )
+from hospitality.modules.sales import (
+    client_models as sales_client_models,  # noqa: F401  (spec 0098 §3, клиенты)
+)
+from hospitality.modules.sales import models as sales_models  # noqa: F401  (spec 0098)
 from hospitality.modules.showroom import (
     models as showroom_models,  # noqa: F401  (spec 0069)
 )
@@ -53,11 +67,15 @@ from hospitality.modules.showroom import (
 from hospitality.modules.table_booking import (
     models as table_booking_models,  # noqa: F401  (spec 0064)
 )
+from hospitality.modules.timesheet import (
+    models as timesheet_models,  # noqa: F401  (spec 0096)
+)
 from hospitality.platform import (
     files,  # noqa: F401  (uploaded_files — spec 0047)
     models,  # noqa: F401  (регистрирует таблицы в Base.metadata)
     staff_devices,  # noqa: F401  (staff_known_devices — spec 0033 §3.3, #402)
     staff_passkeys,  # noqa: F401  (staff_passkeys — ADR-008 §8, spec 0077 §4)
+    staff_problem_reports,  # noqa: F401  (staff_problem_reports — spec 0097)
     staff_push,  # noqa: F401  (staff_push_subscriptions — spec 0050)
     staff_push_journal,  # noqa: F401  (staff_push_announcements — spec 0050 §6)
 )
@@ -69,6 +87,25 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import Base
 
 target_metadata = Base.metadata
+
+# FK между таблицами разных доменных модулей, объявленные только в миграции: модель модуля
+# не ссылается на чужую таблицу даже строкой — иначе без загруженных моделей соседа запись
+# падает (`NoReferencedTableError`). `alembic check` такие FK по имени не сравнивает.
+_MIGRATION_ONLY_FOREIGN_KEYS = frozenset(
+    {
+        "fk_purchases_memo_id_memos",  # budgets → memos, ADR-027 §3 (миграция 0107)
+    }
+)
+
+
+def _include_object(
+    object_: SchemaItem,
+    name: str | None,
+    type_: str,
+    reflected: bool,
+    compare_to: SchemaItem | None,
+) -> bool:
+    return not (type_ == "foreign_key_constraint" and name in _MIGRATION_ONLY_FOREIGN_KEYS)
 
 
 def _database_url() -> str:
@@ -90,7 +127,11 @@ def run_migrations_offline() -> None:
 
 
 def _run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        include_object=_include_object,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

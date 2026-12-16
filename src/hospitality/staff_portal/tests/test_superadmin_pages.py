@@ -7,16 +7,17 @@ JSON-действия сброса и стирания, анонимная ст�
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 import httpx
 from httpx import AsyncClient
 
-from hospitality.platform.models import StaffRole
+from hospitality.platform.models import StaffRole, User, UserStatus
 from hospitality.platform.superadmin_alerts import ROLE_NAMES
 from hospitality.platform.totp import code_at, time_step
 from hospitality.shared.config import get_settings
-from hospitality.shared.db import utc_now
+from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.logging import redact_secrets_in_path
 from hospitality.staff_portal.team import ROLE_LABELS, role_label
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
@@ -251,6 +252,12 @@ async def test_erase_removes_member_from_team_page(
 
     assert erased.status_code == 200
     assert "Старая Учётка" not in (await client.get(TEAM_PAGE)).text
+    # От `erased_at` проход ретеншна считает срок до обезличивания (spec 0105 §2.1).
+    async with platform_session_scope() as session:
+        user = await session.get(User, member_id)
+        assert user is not None
+        assert user.status is UserStatus.ERASED
+        assert user.erased_at is not None and utc_now() - user.erased_at < timedelta(minutes=1)
 
 
 async def test_superadmin_row_is_untouchable_from_cabinet(

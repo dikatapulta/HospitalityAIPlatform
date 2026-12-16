@@ -121,6 +121,17 @@ def test_archive_keeper_alerts_have_own_texts() -> None:
     )
 
 
+def test_timesheet_access_alerts_have_own_texts() -> None:
+    """Доступ к табелю (spec 0096 §8): действие суперадмина — «Не вы?», без имён."""
+    granted = _event(SuperadminActionKind.TIMESHEET_ACCESS_SET, StaffRole.STAFF)
+    removed = _event(SuperadminActionKind.TIMESHEET_ACCESS_REMOVED, StaffRole.SENIOR)
+    assert _text(granted) == (
+        "🕒 [staging] Суперадмин дал доступ к табелю сотруднику с ролью «Сотрудник» — "
+        "«Тестовый отель», 24.10 14:05 по времени отеля.\nНе вы? RB"
+    )
+    assert "снял доступ к табелю у сотрудника с ролью «Старший службы»" in _text(removed)
+
+
 async def test_handler_sends_text_with_tenant_name(canonical_database: None) -> None:
     async with platform_session_scope() as session:
         tenant = Tenant(slug="hotel-alert", name="Отель Алерт")

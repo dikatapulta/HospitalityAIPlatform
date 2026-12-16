@@ -41,6 +41,7 @@ from hospitality.modules.mentor.dialogs import (
     record_quiz_answer,
     start_quiz_question,
 )
+from hospitality.modules.mentor.erased_staff import delete_erased_staff_learning
 from hospitality.modules.mentor.exams import (
     ERR_MENTOR_NO_EXAM_QUESTION,
     EXAM_ATTEMPTS_SHOWN,
@@ -174,6 +175,7 @@ __all__ = [
     "create_exam_assignment",
     "current_exam",
     "delete_conversation",
+    "delete_erased_staff_learning",
     "delete_expired_mentor_texts",
     "delete_my_idea",
     "drop_exam_question",

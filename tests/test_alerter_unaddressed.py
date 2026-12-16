@@ -18,8 +18,9 @@ from prometheus_client import REGISTRY, generate_latest
 from hospitality.ai.escalation import EscalationReason
 from hospitality.shared.config import get_settings
 from hospitality.shared.metrics import record_escalation_unaddressed
-from hospitality.tools.alerter import AlertMonitor, run_alerter
+from hospitality.tools.alerter import run_alerter
 from hospitality.tools.alerter_escalation import FailedEscalations
+from hospitality.tools.alerter_monitor import AlertMonitor
 from hospitality.tools.alerter_unaddressed import (
     ERR_ESCALATION_UNADDRESSED,
     REASON_LABELS,

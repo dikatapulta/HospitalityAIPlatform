@@ -1,0 +1,140 @@
+"""Фикстуры тестов модуля sales (spec 0098 §11) — канон `modules/memos/tests/conftest.py`:
+общие DB-фикстуры реимпортируются из `tests/conftest.py`.
+
+Отель с включённым разделом: сотрудник и руководитель отдела номеров, менеджер по группам,
+сотрудник отдела залов, «смотрит» и сотрудник без отметки. Отметка лежит на членстве, как её
+ставит менеджер (`set_member_sales_access`), — проверка менеджера запроса читает её из базы.
+
+F811 отключён на файл: фикстура-параметр обязана называться как реимпортированная
+фикстура — так pytest связывает их.
+"""
+
+# ruff: noqa: F811
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from hospitality.modules.sales import api as sales_api
+from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
+from hospitality.platform.models import StaffRole, Tenant, TenantMembership, User
+from hospitality.platform.sales_config import SalesConfig
+from hospitality.platform.staff_actions import StaffActor
+from hospitality.shared.db import platform_session_scope, utc_now
+from hospitality.shared.tenancy import tenant_context
+from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
+    _clean_log_context,
+    _frozen_ratelimit_clock,
+    _isolated_event_subscribers,
+    canonical_database,
+    fake_file_storage,
+    migrated_database_name,
+)
+
+TIMEZONE = "Asia/Almaty"
+
+
+@dataclass(frozen=True)
+class Hotel:
+    tenant_id: uuid.UUID
+    rooms: sales_api.SalesActor
+    rooms_head: sales_api.SalesActor
+    group_manager: sales_api.SalesActor
+    events: sales_api.SalesActor
+    viewer: sales_api.SalesActor
+    nobody: sales_api.SalesActor
+
+
+def hotel_today() -> date:
+    return utc_now().astimezone(ZoneInfo(TIMEZONE)).date()
+
+
+async def configure(
+    tenant_id: uuid.UUID, *, sales_enabled: bool = True, **sales: Any
+) -> TenantConfig:
+    config = TenantConfig(
+        profile=HotelProfile(city="Almaty", country_code="KZ"),
+        timezone=TIMEZONE,
+        default_language="ru",
+        sales_enabled=sales_enabled,
+        sales=SalesConfig.model_validate(sales),
+    )
+    async with platform_session_scope() as session:
+        await store_tenant_config(session, tenant_id, config)
+    return config
+
+
+async def add_member(tenant_id: uuid.UUID, marks: Sequence[str]) -> sales_api.SalesActor:
+    async with platform_session_scope() as session:
+        user = User(display_name="Сотрудник продаж")
+        session.add(user)
+        await session.flush()
+        session.add(
+            TenantMembership(
+                user_id=user.id,
+                tenant_id=tenant_id,
+                role_key=StaffRole.STAFF,
+                sales_access=list(marks),
+            )
+        )
+        user_id = user.id
+    return sales_api.SalesActor(
+        staff=StaffActor(user_id=user_id, display_name="Сотрудник продаж"),
+        access=sales_api.SalesAccess.from_marks(marks),
+    )
+
+
+async def make_hotel(slug: str, **sales: Any) -> Hotel:
+    async with platform_session_scope() as session:
+        tenant = Tenant(slug=slug, name=slug)
+        session.add(tenant)
+        await session.flush()
+        tenant_id = tenant.id
+    group_manager = await add_member(tenant_id, ["rooms:member"])
+    sales.setdefault("group_manager_ids", [str(group_manager.user_id)])
+    await configure(tenant_id, **sales)
+    return Hotel(
+        tenant_id=tenant_id,
+        rooms=await add_member(tenant_id, ["rooms:member"]),
+        rooms_head=await add_member(tenant_id, ["rooms:head"]),
+        group_manager=group_manager,
+        events=await add_member(tenant_id, ["events:member"]),
+        viewer=await add_member(tenant_id, ["viewer"]),
+        nobody=await add_member(tenant_id, []),
+    )
+
+
+@pytest.fixture
+async def hotel(canonical_database: None, fake_file_storage: object) -> Hotel:
+    return await make_hotel("hotel-sales")
+
+
+def rooms_inquiry(
+    rooms: int = 20, *, days_ahead: int = 30, **fields: Any
+) -> sales_api.InquiryCreate:
+    check_in = hotel_today() + timedelta(days=days_ahead)
+    return sales_api.InquiryCreate.model_validate(
+        {
+            "department": "rooms",
+            "source": "mail",
+            "summary": "Группа на конференцию",
+            "check_in": check_in,
+            "check_out": check_in + timedelta(days=3),
+            "rooms_count": rooms,
+            **fields,
+        }
+    )
+
+
+async def create(
+    hotel: Hotel, data: sales_api.InquiryCreate, actor: sales_api.SalesActor | None = None
+) -> sales_api.InquiryRead:
+    with tenant_context(hotel.tenant_id):
+        return await sales_api.create_inquiry(actor or hotel.rooms, data)

@@ -1,4 +1,5 @@
-"""Заселения за отрезок времени — список кабинета «Заселены за день» (#832).
+"""Заселения за отрезок времени — список кабинета «Заселены за день» (#832) и их число
+для ведомости подписки (spec 0097 §2.1).
 
 Взгляд персонала в контексте тенанта запроса (P-4, RLS): Stay любого статуса,
 заселённые в полуинтервале `[start, end)`, и подключался ли к ним гость.
@@ -10,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Final
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 
 from hospitality.modules.guests.models import GuestSession, Stay
 from hospitality.modules.guests.schemas import StayArrival, StayRead
@@ -45,3 +46,18 @@ async def list_stays_checked_in_between(start: datetime, end: datetime) -> list[
     if len(arrivals) == _ARRIVALS_LIST_LIMIT:
         logger.warning("stay_arrivals_truncated", limit=_ARRIVALS_LIST_LIMIT)
     return arrivals
+
+
+async def count_stays_checked_in_between(start: datetime, end: datetime) -> int:
+    """Сколько Stay заселено в `[start, end)`, любого статуса — без потолка списка выше.
+
+    Счётчик «Проживания» ведомости подписки (spec 0097 §2.1): ранний выезд и отмена
+    заселения в месяце проживание не стирают — заселение было.
+    """
+    async with session_scope() as session:
+        total = await session.scalar(
+            select(func.count())
+            .select_from(Stay)
+            .where(Stay.check_in_at >= start, Stay.check_in_at < end)
+        )
+    return int(total or 0)

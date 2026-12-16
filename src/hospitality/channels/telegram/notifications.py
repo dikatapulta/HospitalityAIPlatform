@@ -9,9 +9,10 @@
   новой заявке (+ подсказать команды закрытия).
 - `notify_guest_on_request_closed` — на `request.status_changed` (терминальные
   `done`/`cancelled`): сообщить гостю итог в его чат (адрес — по `request_origins`,
-  ADR-011). Доставка канал-осознанная (spec 0027 §2): диалог telegram — push
-  через sender; иной гостевой канал (web) — только запись исходящего `Message`
-  (гость заберёт poll'ом), идемпотентность и ключи общие. Текст отмены —
+  ADR-011). Доставка канал-осознанная (spec 0027 §2, `guest_delivery.py`): диалог
+  telegram — push через sender; web — только запись исходящего `Message` (гость
+  заберёт poll'ом); WhatsApp — свой push (spec 0102 §4.2), не ушло — «⚠️» службе.
+  Идемпотентность и ключи общие. Текст отмены —
   по причине (spec 0057: у дубля сообщения нет). НА ЯЗЫКЕ ГОСТЯ:
   канонический русский текст → один вызов перевода с единственным целевым
   языком (`ai.translation.translate_for_guest`, урок #71);
@@ -52,6 +53,7 @@ from hospitality.ai import closing_message, translation
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.gateway.api import Deadline, LlmProvider
 from hospitality.channels.common.events import ConversationEscalated
+from hospitality.channels.common.guest_push import GuestNotice, GuestNoticeKind
 from hospitality.channels.common.store import (
     ensure_conversation,
     load_conversation_address,
@@ -61,6 +63,7 @@ from hospitality.channels.common.store import (
 )
 from hospitality.channels.telegram import keyboards, staff_card
 from hospitality.channels.telegram.client import TelegramSender
+from hospitality.channels.telegram.guest_delivery import deliver_to_guest
 from hospitality.channels.telegram.normalize import CHANNEL
 from hospitality.channels.telegram.routing import (
     ERR_TELEGRAM_STAFF_CHAT_NOT_CONFIGURED,
@@ -540,15 +543,31 @@ async def notify_guest_on_request_closed(
         text, translated = await _localize_for_guest(
             canonical, target_language, translate_provider, deadline
         )
-    # Канал-осознанная доставка (spec 0027 §2): telegram — push через sender;
-    # прочие каналы (web) — только запись исходящего, гость заберёт poll'ом.
-    # Идемпотентность одна на оба пути — та же строка Message с тем же ключом.
-    sent_id = await sender.send_message(chat_id, text) if channel == CHANNEL else None
+    # Канал-осознанная доставка (spec 0027 §2, spec 0102 §4.2): telegram — push через
+    # sender, web — только запись исходящего, WhatsApp — свой push с окном 24 часа.
+    # Идемпотентность одна на все пути — та же строка Message с тем же ключом.
+    if partial:
+        kind = GuestNoticeKind.REQUEST_DONE_PARTIAL
+    elif event.new_status is requests_api.RequestStatus.DONE:
+        kind = GuestNoticeKind.REQUEST_DONE
+    else:
+        kind = GuestNoticeKind.REQUEST_CANCELLED
+    delivery = await deliver_to_guest(
+        conversation_id,
+        channel,
+        chat_id,
+        GuestNotice(kind, text, request.summary, target_language),
+        request=request,
+        idempotency_key=idempotency_key,
+        sender=sender,
+    )
+    if not delivery.delivered:
+        return  # гостю не ушло, служба предупреждена — в историю диалога не пишем
     await record_outbound_message(
         conversation_id,
         text,
         current_correlation_id(),
-        external_message_id=sent_id,
+        external_message_id=delivery.external_message_id,
         idempotency_key=idempotency_key,
         # Под итогом веб-чат ставит кнопки оценки (spec 0076 §4.1, §5).
         request_id=event.request_id,

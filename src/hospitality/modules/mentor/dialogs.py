@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Final, cast
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -221,21 +221,35 @@ async def delete_expired_mentor_texts(*, created_before: datetime) -> MentorRete
     границы, отправленные идеи — старше своего срока. Идемпотентна.
 
     Срок реплик тот же, что у текстов гостя (spec 0032), — зовёт тот же проход воркера.
-    Оценки «Тренировки» текста не содержат и живут, пока живёт учётка.
+    Резюме обнуляется по самой старой реплике, которую оно пересказывает, а не по
+    времени записи: новое резюме собирается из прежнего, и текст реплики старше срока
+    жил бы в нём, пока сотрудник спрашивает (ревью PR #512, Н-2). Пересказанные
+    реплики (`in_summary`) лежат в диалоге до этого же прохода, поэтому резюме
+    обнуляется раньше, чем они удаляются. Оценки «Тренировки» текста не содержат и
+    живут, пока живёт учётка.
     """
     async with session_scope() as session:
-        deleted = cast(
-            "CursorResult[Any]",
-            await session.execute(
-                delete(MentorMessage).where(MentorMessage.created_at < created_before)
-            ),
+        retells_expired = select(MentorMessage.conversation_id).where(
+            MentorMessage.in_summary.is_(True), MentorMessage.created_at < created_before
         )
         cleared = cast(
             "CursorResult[Any]",
             await session.execute(
                 update(MentorConversation)
-                .where(MentorConversation.summary_updated_at < created_before)
+                .where(
+                    MentorConversation.summary.is_not(None),
+                    or_(
+                        MentorConversation.summary_updated_at < created_before,
+                        MentorConversation.id.in_(retells_expired),
+                    ),
+                )
                 .values(summary=None, summary_updated_at=None)
+            ),
+        )
+        deleted = cast(
+            "CursorResult[Any]",
+            await session.execute(
+                delete(MentorMessage).where(MentorMessage.created_at < created_before)
             ),
         )
         ideas_deleted = await delete_expired_ideas(session, drafts_before=created_before)

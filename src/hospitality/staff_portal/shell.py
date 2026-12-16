@@ -23,7 +23,8 @@
 §7); демо-раздел «Забытые вещи» (#604) — всем при своём выключателе; «Тестовые
 данные» (#740) — менеджеру и только на staging демо-отеля (`demo_data.nav_visible`).
 «Продажи (образец)» (#1259) — всем при `ENABLE_SALES_SAMPLE`: выдуманные данные, пожелания —
-через «Предложить идею».
+через «Предложить идею». «Продажи» (spec 0098) — при `TenantConfig.sales_enabled` и только с
+отметкой доступа `sales_access` на членстве; страницы раздела — #1513.
 Демо-ссылки «Наставник» и «Кодекс отеля» (#628) — всем, если задан адрес;
 открываются в новой вкладке, и «Наставник»-ссылки нет, когда у отеля включён
 настоящий раздел; демо-ссылка «3D-модель» (#792) — так же, но только менеджеру и
@@ -170,9 +171,14 @@ def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSec
         # 3D-витрина (spec 0069 §2.2) — менеджеру и службам продаж и бронирования.
         CabinetSection.SHOWROOM: showroom.nav_visible(staff, config),
         CabinetSection.MODEL_3D_LINK: is_manager,
+        # «Продажи» (spec 0098 §9) — только с отметкой доступа: уровень прав не даёт.
+        CabinetSection.SALES: staff.sales_access.has_any,
         # Образец «Продажи» (#1259) — всем: данных в нём нет, состав задают флаг и набор отеля.
         CabinetSection.SALES_SAMPLE: True,
         CabinetSection.MEMOS: True,
+        # Табель — только с отметкой `timesheet_access` (spec 0096 §8); пока нет экранов
+        # раздела (#1477), пункта нет ни у кого.
+        CabinetSection.TIMESHEET: False,
         CabinetSection.SUMMARY: is_senior,
         CabinetSection.KNOWLEDGE: is_manager,
         CabinetSection.CHAT_LOOK: is_manager,

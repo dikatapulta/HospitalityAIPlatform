@@ -18,15 +18,24 @@
 | --- | --- | --- |
 | `models.py` | `Tenant` — единица изоляции данных и конфигурации (GLOSSARY); `TenantIsolationCanary` — канонический образец тенантной таблицы | 0008/0009 |
 | `events.py` | CANONICAL: `CanaryCreated` + `echo_canary_created` — образец доменного события и идемпотентного подписчика (P-6, P-8) | 0010 |
-| `config.py` | CANONICAL: конфигурация тенанта — схема `TenantConfig` со `schema_version` (§6) + `load_tenant_config`/`store_tenant_config`; `RoomServiceConfig` (spec 0038); `DataOwner` — юрлицо отеля, собственник данных гостей: поле `TenantConfig.data_owner`, публикуется страницей политики отеля (spec 0029 §11); реэкспорт `LocalizedText` | 0011, #418, #948 |
+| `config.py` | CANONICAL: конфигурация тенанта — вход и путь чтения-записи: `load_tenant_config`/`store_tenant_config`/`mutate_tenant_config`, коды ERR-PLATFORM-004…006; реэкспорт схемы `TenantConfig`, её под-схем и констант — снаружи всё берут отсюда (#340) | 0011, #340 |
+| `config_schema.py` | Схема `TenantConfig` со `schema_version` (§6): поля конфига, проверки, связывающие поля разных частей (`guest_feedback_enabled` требует службу эскалаций, `budgets_enabled` — `memos_enabled`), `tzinfo`, `active_hotel_facts`, `room_service_catalog`, `stay_auto_checkout_grace`. Новое поле без своего файла — сюда | #340 |
+| `request_config.py` | Поля конфига о заявках и персонале с их проверками и правилами — `RequestSettings`, которую наследует `TenantConfig` (форма плоская, в JSONB поля на верхнем уровне): чаты служб (spec 0026), служба эскалаций (spec 0039 §2.3), сроки напоминаний и «долго в работе» (spec 0028), подъём по напоминанию гостя (spec 0070 §6), подсказки служб (#123), утренняя сводка (spec 0035 §8); `staff_chat_for`, `staff_chat_ids`, `reminder_delay_for`, `stalled_delay_for`, `escalation_choice_missing`, `daily_summary_at` | #340 |
+| `hotel_profile.py` | Кто и где отель, из файла профиля: `HotelProfile` (город, страна), `DataOwner` — юрлицо, собственник данных гостей, публикуется страницей политики отеля (spec 0029 §11), `ActExecutor` — исполнитель в АВР (spec 0086 Р-4), `ConciergeCity` — город погоды консьержа (spec 0084) | #340, #948 |
+| `hotel_facts.py` | Справочник отеля ([spec 0036](../../../docs/specs/0036-hotel-knowledge-v0.md) §3, §4): `HotelFact`, пределы (30 фактов, тема 40, ответ 300, всего 3000 знаков), `HOTEL_FACT_LINE_BREAK`, `hotel_facts_total_chars`, `ensure_valid_hotel_facts`, правило «просрочен» `active_hotel_facts` — по поясу отеля, последний день включительно | #211, #341, #340 |
+| `room_service_config.py` | Room service ([spec 0038](../../../docs/specs/0038-room-service.md) Р-10): `RoomServiceConfig` (флаг, валюта, языки, каталоги), `RoomServiceCatalogConfig` (служба, сбор до 30 %, заметка о доставке), `RoomServiceCatalogKey` | #418, #340 |
 | `config_cache.py` | Кэш чтения конфига тенанта (#168): словарь колонки `tenants.config` в памяти процесса, срок жизни `TENANT_CONFIG_CACHE_TTL_SECONDS` (5 с), ключ — `tenant_id`. Пользуется только `config.py`; тестам — `clear_tenant_config_cache()` после правки колонки мимо канона | #168 |
-| `config_values.py` | Кирпичи конфига, общие для его схем в своих файлах: `LocalizedText` (spec 0038 Р-6) и формат ключа службы `CATEGORY_KEY_PATTERN`. Отдельно, чтобы такие файлы не импортировали `config.py` по кругу; снаружи их берут из `config.py` | #418, #124 |
+| `config_values.py` | Кирпичи конфига, общие для его схем в своих файлах: `LocalizedText` (spec 0038 Р-6), формат ключа службы `CATEGORY_KEY_PATTERN` и времени дня «HH:MM» `LOCAL_TIME_PATTERN`. Отдельно, чтобы такие файлы не импортировали `config.py` по кругу; снаружи их берут из `config.py` | #418, #124, #340 |
 | `service_quotas.py` | Квоты бесплатного ([spec 0056](../../../docs/specs/0056-service-quotas.md) §3): `ServiceQuota` (ключ, `names`, служба, `per_guest_per_day` 1–20, `paid`), `ServiceQuotaPaid` (служба платного, цена штуки — целые тенге ≤ 1 000 000 ₸ или `None`) | #124 |
 | `hotel_rooms.py` | Список номеров отеля для доски «Номера» ([spec 0061](../../../docs/specs/0061-room-board.md) §2): `HotelRoom` (номер 1–20 знаков без крайних пробелов, `room_type` — код типа Opera до 12 знаков или `None`, `side` — сторона коридора до 40 знаков или `None`: ключ ряда этажа, на доске не пишется, #674, #905), `ensure_valid_hotel_rooms` — номера не повторяются, не больше `MAX_HOTEL_ROOMS` = 2000; этажа нет — его выводит `housekeeping.api.floor_of_room` | #666, #674, #905 |
 | `guest_chat_look.py` | Вид гостевого чата ([spec 0066](../../../docs/specs/0066-guest-chat-look.md) §3): `GuestChatLook` — вариант подложки, узор, `logo_file_id`; ключи `GuestChatPalette` / `GuestChatPattern` — поле `TenantConfig.guest_chat_look` (цвета — `channels/web/look.py`) | #761 |
 | `table_booking_config.py` | Бронь столика ([spec 0064](../../../docs/specs/0064-table-booking.md) §2.6): `TableBookingConfig` (флаг, до 10 ресторанов, ключи уникальны, `is_open`), `RestaurantConfig` (ключ, `names`/`note`, служба, часы посадки — местные, тот же день, `max_party` 1–30) — поле `TenantConfig.table_booking` | #702 |
 | `memo_config.py` | Служебные записки ([spec 0077](../../../docs/specs/0077-staff-memos.md) §6–§8): `MemoTemplate` (ключ, название до 80, текст до 2000; до 10, ключи уникальны), набор по умолчанию «О закупке» / «О неисправности» / «О замене смены», срок хранения 365–3650 дней (умолчание 1095), праздники — даты, до 120, час утреннего уведомления «09:00» (§14.3) — поля `TenantConfig.memo_templates`, `memo_retention_days`, `holidays`, `memo_digest_local_time` | #936, #1381 |
+| `budget_config.py` | Бюджеты подразделений ([spec 0093](../../../docs/specs/0093-department-budgets.md) §9): `BudgetSettings` — период `BudgetPeriod` (месяц, квартал, год), перенос остатка внутри года, пороги предупреждений 1–3 по возрастанию в 1–200 %, режим превышения `BudgetOverrun` (`warn` / `controller`) — поле `TenantConfig.budgets` | #1317 |
+| `timesheet_config.py` | Табель ([spec 0096](../../../docs/specs/0096-timesheet.md) §9): `TimesheetConfig` — учёт по графику или по факту, допуски, склейка повторов, сессии и перерыв, округление, коды табеля `TimesheetCodes` (буквы Т-13, различаются), причины исправления (обязательна «Другое»), пробный месяц, срок хранения 1825–7300 дней, молчание терминала, предел ведущих 1–20 (умолчание 5) — поле `TenantConfig.timesheet` рядом с флагом `timesheet_enabled` | #1475 |
 | `showroom_config.py` | 3D-витрина ([spec 0069](../../../docs/specs/0069-sales-showroom-3d.md) §2.5): `ShowroomConfig` — режимы (`enabled`, код доступа: bcrypt-хэш и версия, `public_enabled`), службы запросов `sales_category_key` / `booking_category_key`, `booking_max_guests` 1–30, `assistant_enabled`, `contact_note` — поле `TenantConfig.showroom`; код ставит только команда `showroom_access_code`, онбординг его переносит | #803 |
+| `sales_config.py` | Правила отдела продаж ([spec 0098](../../../docs/specs/0098-sales-core.md) §10): `SalesConfig` — порог группы (10), менеджеры по группам, служба бронирования для передачи, рабочее время (`SalesWorkingHours`, пн–пт 10:00–19:00), норма первого ответа, сроки группы в днях до заезда (не заданы), `comp_rooms_per`, цена группы (утверждает руководитель, договорной тариф не подставляется), списки отеля `SalesListItem` — причины отказа (7 умолчаний, `LOST_REASON_SAME_GROUP` вне доли отказов), сегменты, источники; срок клиентов 1095 дней. Поле `TenantConfig.sales` рядом с флагом `sales_enabled` | #1512 |
+| `whatsapp_config.py` | Шаблоны WhatsApp ([spec 0102](../../../docs/specs/0102-whatsapp-channel.md) §4.3): `WhatsAppTemplate` (имя, языки — первый запасной), виды уведомлений `WHATSAPP_TEMPLATE_KINDS` и проверка ключей — поле `TenantConfig.whatsapp_templates` | #1192 |
 | `seed.py` | Идемпотентный сид демо-тенанта «Demo Hotel» (`make seed`; выполняется на каждом деплое staging) | 0011 |
 | `auth.py` | Аутентификация HTTP (§11): звенья `TenantResolver` — сервисный токен (0013) и staff-сессия + slug кабинета (#48 PR C, ADR-008 §6) + FastAPI-зависимость канонического эндпоинта | 0013, #48 |
 | `staff_auth.py` | Аутентификация персонала (spec 0033 §3, spec 0037 §3, ADR-008 §1): отель по коду (`find_hotel`), login/logout по логину отеля, сессии кабинета, `require_role` (в т.ч. fail-closed сверка RLS-контекста), деактивация (гасит и ключи подписи) | #48 PR B, #368 |
@@ -43,10 +52,12 @@
 | `staff_invite_reissue.py` | «Новая ссылка» у приглашения и истёкшие в списке ([spec 0037](../../../docs/specs/0037-staff-hotel-login.md) §4): `reissue_invite` меняет токен и срок в той же строке, `list_expired_invites` — истёкшие за 14 дней; выделено из `staff_invites.py` (R-3) | #944 |
 | `staff_invite_batch.py` | Приглашения списком ([spec 0072](../../../docs/specs/0072-mentor-exam-rollout.md) §4): до 100 строк «имя — логин» с одними уровнем и службами — весь список или ни одного (`ERR-AUTH-012` с номерами строк в `details`), одной транзакцией; выделено из `staff_invites.py` (R-3) | #898 |
 | `staff_invite_limit.py` | Лимит выпуска приглашений по (tenant, менеджер), общий для трёх дверей выпуска — по одному, списком и «Новая ссылка» (`ERR-AUTH-019`, 429): проверка до записи, учёт только выпущенного | #163 |
-| `staff_logins.py` | Входы персонала отеля в кабинет за окно (`count_staff_logins` → `StaffLogins(logins, people)`): новые сессии по членству, без суперадмина — число «пульса пользы» копии сводки основателю ([spec 0035](../../../docs/specs/0035-pilot-measurability.md) §8.1) | #1050 |
+| `staff_logins.py` | Входы персонала отеля в кабинет за окно (`count_staff_logins` → `StaffLogins(logins, people)`): новые сессии по членству, без суперадмина — число «пульса пользы» копии сводки основателю ([spec 0035](../../../docs/specs/0035-pilot-measurability.md) §8.1); действующие учётки отеля (`count_active_staff_accounts`) — счётчик ведомости подписки ([spec 0097](../../../docs/specs/0097-subscription-ledger.md) §2.1) | #1050, #1195 |
+| `staff_problem_reports.py` | «Сообщить о проблеме» ([spec 0097](../../../docs/specs/0097-staff-problem-report.md)): модель `StaffProblemReport` — сообщение сотрудника о сбое кабинета без имени и `user_id`, запись, список суперадмина, счёт копии утренней сводки основателю и удаление ретеншном | #1055 |
 | `staff_team.py` | Состав команды тенанта (spec 0033 §7): список членств с логином, службами и активностью, смена уровня и служб, отметки согласия на ИИ-разделы (`set_member_ai_consents`, spec 0082), отключение сотрудника, «Сбросить подпись» (`reset_member_passkeys`, spec 0077 §4); службы, у которых есть активный сотрудник (`staffed_service_keys` — лестница spec 0045 §4), и активные сотрудники одной службы (`active_service_member_ids` — этажи spec 0053); выделено из `staff_auth.py` (R-3) | #48 PR F, #368, #472 |
 | `staff_services.py` | Службы сотрудника ([spec 0045](../../../docs/specs/0045-services-and-levels.md) §2, §3, §6): ключи служб ресепшена, уборки (spec 0046 §3) и бухгалтерии (spec 0049 Р-1), `has_reception`, `has_housekeeping`, `sees_all_services` (ресепшен и менеджер — заявки всех служб), приведение списка служб к записи по категориям отеля (`normalize_service_keys`, `ERR-AUTH-015`) | #472, #476 |
 | `staff_memo_stages.py` | Этап подписи записок у сотрудника ([spec 0077](../../../docs/specs/0077-staff-memos.md) §3.0): `set_member_memo_stage` — номер 1…`MAX_MEMO_STAGE` (9, `models.py` — его читает и приглашение) или None и «обязательный» (без номера снимается); членство этого отеля, и себе; суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`. Прав не даёт; читается `list_tenant_members` (`TenantMemberView.memo_stage`, `memo_stage_required`). Там же отметка «Руководство» (`leadership`, None — не менять; `memo_leadership`): у старшего она сужает, кто может требовать у него объяснение (`memos.access.demand_refusal`, #1394) | #1278, #1394 |
+| `sales_access.py`, `staff_sales_access.py` | Отметка доступа к «Продажам» ([spec 0098](../../../docs/specs/0098-sales-core.md) §9): `SalesAccess` — уровень по отделу (`SalesDepartment` `rooms`/`events`, `SalesLevel` `member`/`head`) и `viewer`; строки колонки `rooms:member`, `events:head`, `viewer`, незнакомая пропускается. `StaffContext.sales_access` читает её при входе. `set_member_sales_access` — запись целиком (суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`), `load_member_sales_access` — отметка действующего сотрудника (модуль `sales` проверяет менеджера запроса). Уровень `StaffRole` прав в разделе не даёт | #1512 |
 | `staff_job_titles.py` | Должность сотрудника для печатного листа записки ([spec 0077](../../../docs/specs/0077-staff-memos.md) §5.1): `set_member_job_title` — членство этого отеля, и себе; суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`. Прав не даёт; читается `list_tenant_members` (`TenantMemberView.job_title`), стирает «Стереть учётку». `signer_identity(session, user_id, tenant_id)` — имя и должность снимком в строку листа записки в сессии подписи (#1335) | #1225, #1335 |
 | `staff_display_names.py` | «Изменить имя» в «Сотрудниках» (#1335): `rename_member(user_id, tenant_id, display_name, *, actor)` — действующая учётка только этого отеля, и себе; суперадмину — `ERR-AUTH-013`, иначе — `ERR-AUTH-008`. Строка журнала `member_renamed` с «было → стало» той же транзакцией; то же имя — не действие (False). Уведомления основателю нет | #1335 |
 | `staff_superadmin.py` | Суперадмин ([spec 0044](../../../docs/specs/0044-superadmin.md)): вход с кодом из приложения (`superadmin_login`), зависимость `require_superadmin`, ссылка нового пароля (`issue_password_reset` — суперадмином и менеджером отеля сотруднику и старшему, кроме хранителя архива, #944), стирание учётки (`erase_member`); каждое действие — событие `SuperadminActed` в той же транзакции | #377, #944 |
@@ -54,14 +65,18 @@
 | `totp.py` | Коды из приложения (TOTP, RFC 6238) на stdlib: секрет, код шага, проверка с окном ±1 шаг и отсечкой повтора, адрес `otpauth://` для QR (spec 0044 §9) | #377 |
 | `staff_manager_grants.py` | След нового менеджера отеля: приглашение уровня «Менеджер» (по одному, списком, «Новая ссылка») и подъём уровня до него — строка журнала изменений от `StaffActor` и `SuperadminActed` основателю в транзакции действия (`record_manager_grant`); пароль того, кто действует, до выпуска (`require_grant_password`) | #970 |
 | `staff_memo_archive.py` | Хранитель архива служебных записок ([spec 0088](../../../docs/specs/0088-memo-archive.md) §3): отметка на членстве, ставит и снимает только суперадмин (`set_memo_archive_keeper`), не больше двух действующих на отель, с флагом допсоглашения `memo_archive_selection_enabled` — пяти (`ERR-AUTH-021`, #1396); строка журнала изменений и `SuperadminActed` в транзакции действия; проверка права по базе (`memo_archive_access`): суперадмин отеля — хранитель по умолчанию, без отметки и вне предела | #1214, #1358, #1396 |
+| `staff_budget_access.py` | Отметка доступа к бюджетам на членстве ([spec 0093](../../../docs/specs/0093-department-budgets.md) §6): `budget_access` — `controller` / `viewer` действующего сотрудника с действующей учёткой, иначе None; `active_member_ids`, `active_controller_ids` — кто из списка действующий член и контролёр отеля. Только чтение: ставит отметку суперадмин в кабинете (PR 2 серии) | #1317 |
+| `staff_timesheet_access.py` | Доступ к табелю ([spec 0096](../../../docs/specs/0096-timesheet.md) §8): отметка `timesheet_access` на членстве — `keeper` «ведёт табель», `viewer` «смотрит и скачивает»; ставит и снимает только суперадмин (`set_timesheet_access`), ведущих не больше `timesheet.max_keepers` (`ERR-AUTH-022`), смотрящие вне предела; строка журнала и `SuperadminActed` в транзакции; проверка по базе (`timesheet_access`): суперадмину доступа по умолчанию нет | #1475 |
 | `superadmin_alerts.py` | Подписчик `SuperadminActed`: текст уведомления основателю (отель, время, роль — без логинов и имён) → алерт-бот `TELEGRAM_ALERT_*` (spec 0044 §6); тем же путём — сброс пароля менеджером (#944) и новый менеджер (#970) | #377 |
 | `staff_actions.py` | Журнал изменений кабинета ([spec 0041](../../../docs/specs/0041-staff-changes-log.md)): `StaffActor` (личность действия), запись строки в сессии действия, чтение дня для страницы, строки заявок для итогов по сотруднику ([spec 0065](../../../docs/specs/0065-staff-stats.md)), удаление по сроку для ретеншна | #370, #704 |
+| `staff_erasure.py` | Обезличивание стёртой учётки — доля ядра ([spec 0105](../../../docs/specs/0105-erased-staff-anonymization.md)): `FORMER_STAFF_NAME`, `erased_members(tenant_id, *, erased_before)`, `clear_erased_staff_records(user_ids)` — журнал изменений и приглашения отеля под `tenant_context`, `pending_accounts()`, `anonymize_accounts(user_ids)` — имя «Бывший сотрудник», логины `staff_credentials.released_password_external_id`. Порядок и сроки — `channels/common/retention_staff.py`; срок — `TenantConfig.erased_staff_retention_days` (30–365, умолчание 90), отсчёт — `users.erased_at` (ставит `staff_superadmin.erase_member`) |
 | `files.py` | Файлы тенанта ([spec 0047](../../../docs/specs/0047-file-storage.md), ADR-022) — единственная дверь модулей к хранилищу: модель `UploadedFile`, `store_upload`, `read_file`, `copy_file` (те же байты под новым ключом — «на основе» записки, spec 0077 §5.2), `delete_file`, ретеншн `delete_expired_files`, HTTP-выдача `file_response`; коды `ERR-FILES-004…006` | #491, #1369 |
 | `file_rejections.py` | Отказ в приёме файла: коды `ERR-FILES-001…003` и тексты по назначению — у вложения записки свои (spec 0077 §9) | #1369 |
 | `file_antivirus.py` | Антивирус на пути приёма ([spec 0075](../../../docs/specs/0075-guest-file-antivirus.md)): `scan_for_viruses` — PDF и DOCX через порт `VirusScanPort` до шифрования; заражён — `ERR-FILES-007`, антивирус не ответил — `ERR-FILES-008` (файл не принят) | #502 |
 | `staff_push.py` | Уведомления на телефон ([spec 0050](../../../docs/specs/0050-staff-web-push.md)) — единственная дверь к порту `WebPushPort`: модель `StaffPushSubscription`, запись подписки телефона за сотрудником (`save_subscription`, upsert по адресу, не больше 5 на сотрудника), удаление при выходе и при стирании учётки, проверочное уведомление, `subscribed_members` — у кого в этом отеле есть подписка (отметка в «Сотрудниках», граница — RLS, #1362), `member_subscription_count` — сколько телефонов сотрудника подписано в этом отеле (снимок «Помощника», spec 0094 §2), `deliver` — отправка и её последствия (`gone`/`rejected` удаляют подписку); коды `ERR-PUSH-001…003` | #477, #1362, #1365 |
 | `staff_push_journal.py` | Данные рассылки пуша (spec 0050 §6): модель `StaffPushAnnouncement` — журнал «о чём сотруднику уже сообщили», подписанные сотрудники отеля с живым членством (подписки остальных удаляются), отметка первого включения | #477 |
-| `file_sandbox.py` | Изоляция обработки (FOUNDATION §11, spec 0047 §4): `prepare_upload_isolated` — проверка файла в дочернем процессе с пустым окружением, лимитами памяти и CPU, таймаутом, не больше двух одновременно; ответ ребёнка перепроверяется; `extract_text_isolated` — текст PDF/DOCX тем же ребёнком (spec 0049 Р-4); `check_sandbox` — проба «жива ли песочница» | #491, #493, #511 |
+| `file_sandbox.py` | Изоляция обработки (FOUNDATION §11, spec 0047 §4): `prepare_upload_isolated` — проверка файла в дочернем процессе с пустым окружением, лимитами памяти и CPU, таймаутом, не больше двух одновременно; ответ ребёнка перепроверяется; `extract_text_isolated` — текст PDF/DOCX тем же ребёнком (spec 0049 Р-4); `read_table_isolated` — строки CSV/XLSX тем же ребёнком, ответ проверяется по потолкам `file_table` (spec 0096 §3); `check_sandbox` — проба «жива ли песочница» | #491, #493, #511, #1479 |
+| `file_table.py` | Таблица из загруженного файла ([spec 0096](../../../docs/specs/0096-timesheet.md) §3): CSV (UTF-8, UTF-16, Windows-1251; `;`, `,` или табуляция) и первый лист XLSX (`zipfile` + expat, DTD — отказ, часть больше 64 МБ — бомба) в строки ячеек текстом с номером строки файла; число с форматом даты — ISO 8601 без пояса. Потолки: 100 000 строк, 32 столбца, 100 знаков в ячейке. Исполняется только в дочернем процессе песочницы | #1479 |
 | `file_text.py` | Текст документа гостя для разбора реквизитов ([spec 0049](../../../docs/specs/0049-act-requisites.md) Р-4): PDF — `pypdf`, ≤ 20 страниц; DOCX — `zipfile` + expat, документ с DTD — отказ; ≤ 100 000 знаков. Исполняется только в дочернем процессе песочницы | #493 |
 | `cabinet_sections.py` | Набор разделов кабинета отеля ([spec 0087](../../../docs/specs/0087-hotel-section-set.md)): `CabinetSection` — ключи, `open_sections` / `is_open` / `has_set` — что открыто, `required_sections` — что скрыть нельзя, пока включена функция, `with_sections` и `store_sections` — сохранение с отказом `ERR-PLATFORM-013` и событием `cabinet_sections_updated` | #1215 |
 | `field_encryption.py` | Шифрование полей БД (FOUNDATION §11, spec 0049 Р-3; маркер CANONICAL): `encrypt_field`, `decrypt_field`, `field_aad` — тот же ключ и формат, что у файлов, AAD — адрес значения; ключа нет — `ERR-FILES-005` | #493 |
@@ -97,9 +112,14 @@
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,
   срок хранения `memo_retention_days`, праздники `holidays` и час утреннего уведомления
-  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), флаг
+  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), табель —
+  флаг `timesheet_enabled` и правила `timesheet` ([spec 0096](../../../docs/specs/0096-timesheet.md)
+  §5, §9; так же — оба, `timesheet_config.py`), срок до обезличивания стёртой учётки
+  `erased_staff_retention_days` (spec 0105 §2.1; 30–365, умолчание 90, онбординг переносит), флаг
   «На ознакомление» `memo_acknowledgements_enabled` (§13.7 там же; умолчание `false`, онбординг
-  переносит), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
+  переносит), бюджеты подразделений — флаг `budgets_enabled` и настройки `budgets`
+  (spec 0093 §9; умолчание `false`, без `memos_enabled` не включить, онбординг переносит оба,
+  `budget_config.py`), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
   менеджер в кабинете, онбординг переносит), вид гостевого чата `guest_chat_look`
   (spec 0066 §3; правит менеджер в кабинете, онбординг переносит прежнее значение),
   набор разделов кабинета `cabinet_sections` (spec 0087; `null` — все; задают экран суперадмина
@@ -187,6 +207,11 @@
   координаты (широта −90…90, долгота −180…180). `None` — блока нет и при
   `ENABLE_CONCIERGE_CITY`. Источник — файл профиля; профиль без ключа переносит прежнее
   значение; демо-отелю сид ставит Алматы.
+- `TenantConfig.whatsapp_templates: dict[str, WhatsAppTemplate]` — вид уведомления гостю
+  (`WHATSAPP_TEMPLATE_KINDS`) → одобренный Meta шаблон: имя и языки, первый — запасной
+  ([spec 0102](../../../docs/specs/0102-whatsapp-channel.md) §4.3). Вида нет — гостю,
+  молчащему больше суток, уведомление не уходит. Пишется по рунбуку канала, онбординг
+  переносит прежнее значение.
 - `config.LocalizedText` — текст, который отель пишет сам на языках гостя (spec 0038
   Р-6): `en` обязателен, `ru` / `kk` — по желанию, пробельный перевод = нет перевода,
   чужой язык — ошибка; `text_for(language)` с откатом на английский, `as_json()` — форма
@@ -212,7 +237,7 @@
   `config.store_tenant_config(session, tenant_id, config)` — единственный
   путь чтения/записи конфига (P-12): только на нём гарантирована валидация
   схемой. Ошибки — `AppError` с кодами ERR-PLATFORM-004…006
-  (docs/runbooks/errors.md). Строгость к именам полей — на записи (#387):
+  (docs/runbooks/errors.md; `message` английский — разработчику, #47). Строгость к именам полей — на записи (#387):
   поле, которого код не знает (его записал образ новее — откат), чтение
   пропускает с WARNING `tenant_config_unknown_fields_ignored` (`fields` — пути
   полей), а `store_tenant_config` и `mutate_tenant_config` сохраняют такие поля
@@ -406,6 +431,12 @@
   - `staff_logins.count_staff_logins(tenant_id, *, created_after, created_before)
     -> StaffLogins(logins, people)` — новые сессии кабинета сотрудников отеля в
     полуоткрытом окне (spec 0035 §8.1); суперадмин не в счёте.
+  - `staff_logins.count_active_staff_accounts(tenant_id) -> int` — действующие членства
+    отеля с действующей личностью, без суперадмина, на момент вызова (spec 0097 §2.1).
+  - `staff_problem_reports` (spec 0097, под `tenant_context`): `record_report(text, page)`,
+    `list_reports(*, created_after, limit) -> list[ProblemReportRow]`,
+    `count_reports(*, created_after, created_before) -> int` (окно полуоткрытое) и
+    `delete_reports_before(cutoff) -> int` — шаг ретеншна. Текст в лог не пишется.
   - `staff_invite_limit.ensure_invite_budget(tenant_id, actor_user_id, *,
     amount=1)` / `record_invites_issued(...)` — лимит выпуска по (tenant,
     менеджер), `STAFF_INVITE_ISSUE_RATE_LIMIT_*` (умолчания — `shared/config.py`):
@@ -454,6 +485,14 @@
     ничего не меняет), иначе None. `superadmin_ids(user_ids) -> frozenset` — кто из учёток
     суперадмин (подпись его выгрузки). Строка списка несёт отметку
     (`TenantMemberView.memo_archive_keeper`).
+    Доступ к табелю (spec 0096 §8) —
+    `staff_timesheet_access.set_timesheet_access(user_id, tenant_id, *, access, actor)`:
+    `TimesheetAccess.KEEPER`, `VIEWER` или None (снять); те же отказы, что у хранителя архива,
+    сверх `timesheet.max_keepers` ведущих (конфига нет — 5) — `ERR-AUTH-022`; выдача гасит живые
+    ссылки нового пароля, новую такому сотруднику выдаёт только суперадмин, как хранителю архива.
+    `staff_timesheet_access.timesheet_access(user_id, tenant_id) -> TimesheetAccess | None` —
+    доступ по базе: действующие учётка и членство, не суперадмин; незнакомое значение — None.
+    Строка списка несёт признак (`TenantMemberView.timesheet_access`).
 - Подпись сотрудника — ключ устройства (passkey) и подтверждение действия
   ([ADR-008](../../../docs/adr/ADR-008-identity-and-access.md) §8,
   [spec 0077](../../../docs/specs/0077-staff-memos.md) §4; потребители — кабинет
@@ -556,6 +595,11 @@
     молчит, если песочница жива, иначе `SandboxFailedError` — так потребитель
     отличает файл, убивший ребёнка лимитом, от сломанной среды (#511). От stderr
     ребёнка родитель держит только хвост.
+  - `file_sandbox.read_table_isolated(data) -> tuple[TableRow, ...]` — строки CSV или
+    XLSX в дочернем процессе (spec 0096 §3; потребитель — адаптер `punch_file` табеля):
+    `TableRow(line, cells)`, ячейки — текст. Не читается — `TableError` с классом
+    (`format` | `size`) и номером строки; файл больше 10 МБ и таймаут — `size`; ребёнок
+    умер или ответил не таблицей — `SandboxFailedError`.
   - `upload_form.read_upload_form(request, *, max_body_bytes, max_files) -> UploadForm`
     (маркер CANONICAL) — тело формы с файлами: потолок до разбора (`Content-Length`
     и счёт байтов потока), файлы только в памяти — не `request.form()`, который
@@ -648,7 +692,7 @@
   ВНЕ RLS (ADR-008 §6; whitelist-исключения P-4 — docstring миграции):
   `users` (личность, без tenant_id), `user_identities` (способы входа;
   `secret_hash` — argon2id), `tenant_memberships` (уровень и службы живут здесь,
-  `service_keys VARCHAR(63)[]` — миграция `0033`; должность `job_title` — миграция `0087`; хранитель архива записок — `memo_archive_keeper`, миграция `0088`; этап подписи записок — `memo_stage`, `memo_stage_required`, миграция `0089`; отметка «Руководство» — `memo_leadership`, миграция `0096`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
+  `service_keys VARCHAR(63)[]` — миграция `0033`; должность `job_title` — миграция `0087`; хранитель архива записок — `memo_archive_keeper`, миграция `0088`; этап подписи записок — `memo_stage`, `memo_stage_required`, миграция `0089`; отметка «Руководство» — `memo_leadership`, миграция `0096`; отметка доступа к «Продажам» — `sales_access VARCHAR(16)[]`, миграция `0106`; доступ к табелю — `timesheet_access`, миграция `0104`; отметка бюджетов — `budget_access` (`controller` / `viewer`), миграция `0107`; UNIQUE user+tenant), `staff_sessions` (opaque-токен, в БД SHA-256; idle/absolute
   TTL; `remembered` — «Запомнить меня», миграция `0066`, умолчание `false`), `staff_invites` (одноразовые приглашения, в БД SHA-256 токена; логин
   сотрудника — колонка `login`, миграция `0028`; службы — `service_keys`,
   миграция `0033`; отзыв — `revoked_at`, миграция `0072`). У `kind=password`
@@ -708,6 +752,10 @@
   call_key)`, ключ — `new:<заявка>:<служба>`, `overdue:…`, `raised:…`,
   `call:<номер доски>:<шаг>`, без текста гостя. Проход оставляет в нём только то,
   что зовёт сейчас — ретеншн не нужен.
+- `staff_problem_reports` (миграция `0101`, spec 0097) — «Сообщить о проблеме»,
+  тенантная таблица с RLS-блоком 0002: `text` (≤ 1000), `page` (имя шаблона экрана,
+  пусто — неизвестен), `created_at` (индекс); без `user_id` и имени. Текст —
+  слова сотрудника (PII_REGISTRY), 90 дней — шаг ретеншна 15а.
 
 ## Зависимости
 
@@ -726,8 +774,9 @@ spec 0033 §3.1); `webauthn` (проверка ответов WebAuthn ключ�
 ## Типовые сценарии изменения
 
 - Новое НЕобязательное поле конфига тенанта → поле со значением по умолчанию
-  в `TenantConfig`/`HotelProfile` + тест валидации; `schema_version` не
-  меняется. Строки в таблице отката `deploy.md` (часть C) поле не требует:
+  в `TenantConfig` (`config_schema.py`; поле заявок и персонала — в `RequestSettings`,
+  `request_config.py`) или `HotelProfile` + тест валидации; `schema_version` не
+  меняется. Новое имя, нужное снаружи, — ещё и реэкспорт в `config.py`. Строки в таблице отката `deploy.md` (часть C) поле не требует:
   образ с правкой #387 незнакомое поле читает (абзац «Поле конфига тенанта» там же).
 - Несовместимое изменение конфига → повышение `TENANT_CONFIG_SCHEMA_VERSION`
   + скрипт миграции конфигов всех тенантов (§6; дисциплина как у Alembic) +

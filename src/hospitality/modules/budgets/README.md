@@ -1,0 +1,110 @@
+# budgets — бюджеты подразделений
+
+## Назначение
+
+Отель делит деньги на подразделения: контролёр бюджета ставит лимит на период, распорядитель
+подразделения просит закупку служебной запиской, отправка записки занимает сумму, одобрение
+держит её занятой, отказ и отзыв освобождают. Числа «Лимит / Занято / Оплачено / Свободно»
+считаются по журналу лимитов и закупкам — отдельного поля остатка нет
+([spec 0093](../../../../docs/specs/0093-department-budgets.md), [ADR-027](../../../../docs/adr/ADR-027-department-budgets.md), #1317).
+
+Серия (spec 0093 §10): **модуль — PR 1, миграция 0107** — экраны контролёра и распорядителя
+(PR 2) — закупка в записке (PR 3) — предупреждения о порогах и «К оплате» (PR 4) — оплаты
+(PR 5) — ИИ-инструменты (PR 6). Маршрутов, экранов и событий в модуле нет; флаг
+`budgets_enabled` проверяет кабинет.
+
+## Состав
+
+| Файл | Что даёт |
+| --- | --- |
+| `api.py` | Публичный интерфейс: единственная точка импорта извне (R-5) |
+| `models.py` | Пять тенантных таблиц (канон RLS); `AllocationKind`, `PurchaseState`, `MONEY` (NUMERIC 14,2) |
+| `schemas.py` | Ввод (`NameInput`, `LimitInput`, `TransferInput`, `PurchaseInput`), чтение (`DepartmentRead`, `ArticleRead`, `AllocationRead`, `PurchaseRead`, `BudgetNumbers`), пределы длины и `MAX_DEPARTMENT_OWNERS` (5) |
+| `access.py` | Кто что видит и может (§6): `BudgetViewer` по отметке членства и распорядительству; коды ERR-BUDGET-001…003 |
+| `periods.py` | Начало периода (месяц, квартал, год), охват чисел с переносом остатка (`budget_scope`), «сегодня» по поясу отеля |
+| `numbers.py` | Числа §3 одним запросом на подразделения; «% израсходовано» с округлением вниз; список по убыванию процента |
+| `service.py` | Справочники: подразделения с распорядителями, статьи; выключение вместо удаления |
+| `allocations.py` | Журнал лимитов: «Установить лимит», «Перенести» парой строк с общим `transfer_id`; причина — шифртекстом |
+| `purchases.py` | Закупка и её переходы: черновик, отправка занимает сумму под блокировкой подразделения, исход записки, «Закупка завершена» |
+
+## Публичный API
+
+Справочники и журнал открывают свою сессию; функции хода записки берут сессию кабинета.
+Всё без отметки и не своё — `ERR-BUDGET-001` (404): чужое и несуществующее неразличимы.
+
+- `create_department(staff, NameInput)`, `update_department(staff, id, NameInput, *,
+  is_active)`, `set_department_owners(staff, id, owner_ids)` — только контролёр; до
+  `MAX_DEPARTMENT_OWNERS` распорядителей из действующих членов отеля, набор заменяется
+  целиком. `list_departments(staff)` — видимые подразделения с `owner_ids`.
+- `create_article`, `update_article`, `list_articles` — статьи расходов, необязательные (§2).
+  Повтор названия у отеля — `VALIDATION_ERROR` (422).
+- `has_budget_access(staff) -> bool` — показывать ли раздел (отметка или распорядительство).
+- `add_limit(staff, LimitInput)`, `transfer(staff, TransferInput)` — только контролёр, в
+  действующие подразделения; дата приводится к началу периода отеля. Перенос свободного
+  остатка у отдающего не требует (P-9). `list_allocations(staff, *, department_id=None)`.
+- `department_numbers(staff, department_id) -> BudgetNumbers`, `list_numbers(staff)` — числа
+  на «сегодня» отеля; `paid` до PR 5 — ноль.
+- `create_purchase(session, staff, memo_id, PurchaseInput)` — закупка в `draft` к черновику
+  записки, только распорядителем действующего подразделения. `update_purchase(...)` — автор,
+  только черновик, иначе `ERR-BUDGET-002` (409).
+- `reserve_on_send(session, memo_id, *, memo_number, signer_ids) -> PurchaseRead | None` —
+  отправка записки: `FOR UPDATE` закупки и `FOR NO KEY UPDATE` подразделения (две отправки на
+  один лимит идут по очереди), числа, `over_limit_by`. Режим `overrun = controller` при
+  превышении требует контролёра среди подписантов кроме автора — иначе `ERR-BUDGET-003` (409),
+  ничего не занято. Без подписантов — 422. Не закупка — `None`; повтор — как есть.
+- `on_memo_status(session, memo_id, MemoOutcome) -> PurchaseRead | None` — `APPROVED`:
+  `pending → approved`; `NOT_APPROVED` (отказ, отзыв, удаление черновика): `draft | pending →
+  released`. Повтор — как есть; исход не по состоянию — warning `budgets.purchase_out_of_sync`
+  без ошибки: действие записки не падает из-за бюджета.
+- `complete_purchase(staff, purchase_id)` — «Закупка завершена»: `approved → closed`,
+  распорядитель или контролёр. `get_purchase`, `list_purchases(staff, *, department_id=None)` —
+  черновик видит только автор.
+- `period_start(day, period)` — начало периода для экранов; `AllocationKind`, `PurchaseState`,
+  `MemoOutcome` и коды ошибок — для кабинета.
+
+## Конфигурация
+
+`TenantConfig.budgets_enabled` (по умолчанию `false`, требует `memos_enabled`) и
+`TenantConfig.budgets` — `BudgetSettings` (`platform/budget_config.py`): период, перенос
+остатка, пороги предупреждений, режим превышения; умолчания — spec 0093 §9. Отметка
+`tenant_memberships.budget_access` (`controller` / `viewer`) — `platform/models.py`, читает
+`platform/staff_budget_access.py`. Онбординг переносит настройки из прежнего конфига.
+
+## События
+
+Нет. Предупреждения о порогах — PR 4 серии.
+
+## Таблицы
+
+Миграция 0107, RLS-канон 0002: `departments`, `budget_articles` (название уникально у отеля,
+`is_active`), `department_owners` (подразделение — сотрудник), `budget_allocations` (сумма
+со знаком, не ноль; `kind` `limit` / `transfer`, у переноса — `transfer_id`; причина —
+шифртекст), `purchases` (`memo_id` — FK `memos` `ON DELETE SET NULL` и номер записки
+снимком: закупка переживает удаление записки по сроку; сумма > 0; состояние, `period_start`
+и `over_limit_by` — с отправки). PII — строка в `docs/PII_REGISTRY.md`. FK `memos` объявлен
+только в миграции; `alembic check` пропускает его по имени (`_MIGRATION_ONLY_FOREIGN_KEYS`
+в `alembic/env.py`).
+
+## Зависимости
+
+Внутренние: `hospitality.shared` (Base, session_scope, AppError, логирование, utc_now),
+`hospitality.platform` (`StaffContext`, `field_encryption`, `config`, `budget_config`,
+`staff_budget_access`). Модуль записок не импортируется (ADR-027 §3): у `Purchase.memo_id`
+внешнего ключа в ORM нет, он только в миграции. Внешних сверх общих нет.
+
+## Метрики и логи
+
+`budgets.department_created`, `budgets.owners_set`, `budgets.article_created` /
+`_updated`, `budgets.limit_added`, `budgets.transfer_added`, `budgets.purchase_drafted`,
+`budgets.purchase_reserved` (`over_limit`), `budgets.purchase_moved`,
+`budgets.purchase_closed`, warning `budgets.purchase_out_of_sync` — только id и состояния,
+без сумм и текстов.
+
+## Типовые сценарии изменения
+
+- Оплаты (PR 5) → таблица оплат, `paid` в `compute_numbers`, переход `approved → closed` по
+  полной оплате; числа §3 и тесты `test_numbers.py`.
+- Новый режим превышения → значение `BudgetOverrun` и ветка в `reserve_on_send`; ошибка — в
+  `access.py` и статья в `docs/runbooks/errors.md`.
+- Новая отметка прав → значение `BudgetAccess` в `platform/models.py`, свойство
+  `BudgetViewer`, строка в `docs/RBAC.md`.

@@ -103,6 +103,14 @@ services:
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       TELEGRAM_TENANT_SLUG: ${TELEGRAM_TENANT_SLUG:-demo-hotel}
       TELEGRAM_STAFF_CHAT_ID: ${TELEGRAM_STAFF_CHAT_ID:-}
+      # Канал WhatsApp (spec 0102): умолчание false — вебхук 404.
+      ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_CHAT_KEY: ${WHATSAPP_CHAT_KEY:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_TENANT_SLUG: ${WHATSAPP_TENANT_SLUG:-demo-hotel}
       # Тюнинг AI Gateway (runbook errors.md, ERR-AI-001/002): без проброса
       # значения из .env не доходят до контейнера (docs-drift H-2). Дефолты — те
       # же, что в config.py и в ops/deploy/docker-compose.staging.yml.
@@ -139,6 +147,8 @@ services:
       ENABLE_DEMO_LOST_FOUND: ${ENABLE_DEMO_LOST_FOUND:-false}
       # Образец раздела «Продажи» (#1259): умолчание false.
       ENABLE_SALES_SAMPLE: ${ENABLE_SALES_SAMPLE:-false}
+      # «Сообщить о проблеме» (spec 0097): умолчание false.
+      ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
@@ -161,6 +171,9 @@ services:
       # Лист «Отчёт» (issue #950, spec 0083 §2.5): умолчание false — пункта нет;
       # гостевая копия — по слову основателя. Читает только app.
       ENABLE_MANAGER_REPORT: ${ENABLE_MANAGER_REPORT:-false}
+      # Учёт подписки отеля (issue #1195, spec 0097 §2.6): команда оператора
+      # `tools/billing`; умолчание false — команда отказывает. Читает только app.
+      ENABLE_BILLING_LEDGER: ${ENABLE_BILLING_LEDGER:-false}
       # Раздел «Диалоги» (issue #767, spec 0067 §2.6): умолчание false — пункта нет;
       # гостевая копия — по подписанному допсоглашению. Читает только app.
       ENABLE_STAFF_CONVERSATIONS: ${ENABLE_STAFF_CONVERSATIONS:-false}
@@ -265,6 +278,10 @@ services:
       # Уведомления Telegram персоналу (Task 0017) шлёт воркер.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_STAFF_CHAT_ID: ${TELEGRAM_STAFF_CHAT_ID:-}
+      # Итог заявки гостю в WhatsApp и дожим ответа (spec 0102 §4) шлёт воркер.
+      ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-dev}
       # Рассылка пуша (spec 0050 §6) — те же настройки, что у app.

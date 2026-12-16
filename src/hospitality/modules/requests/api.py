@@ -16,6 +16,7 @@ from hospitality.modules.requests.day_summary import (
 )
 from hospitality.modules.requests.details import append_request_details
 from hospitality.modules.requests.direction import direct_request
+from hospitality.modules.requests.erased_staff import clear_erased_staff_names
 from hospitality.modules.requests.events import (
     RequestCategoryChanged,
     RequestCreated,
@@ -154,6 +155,7 @@ __all__ = [
     "can_reopen",
     "change_request_status",
     "check_quota",
+    "clear_erased_staff_names",
     "complete_with_remainder",
     "create_category",
     "create_request",

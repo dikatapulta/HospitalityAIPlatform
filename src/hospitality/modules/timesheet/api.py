@@ -1,0 +1,103 @@
+"""Публичный интерфейс модуля timesheet (spec 0096, канон — `modules/requests/api.py`).
+
+Единственная точка входа в модуль снаружи: composition root (проход воркера), кабинет
+(#1477) и другие модули импортируют ТОЛЬКО отсюда — остальные файлы модуля приватны
+(контракт import-linter). Здесь нет логики, только контракт.
+"""
+
+from __future__ import annotations
+
+from hospitality.modules.timesheet.balance import (
+    OVERTIME_DAY_LIMIT_MINUTES,
+    OVERTIME_MONTH_LIMIT_MINUTES,
+    OVERTIME_YEAR_LIMIT_MINUTES,
+    employee_balance,
+)
+from hospitality.modules.timesheet.days import MAX_LIST_DAYS, list_days, recalculate_days
+from hospitality.modules.timesheet.errors import (
+    ERR_TIMESHEET_NOT_FOUND,
+    ERR_TIMESHEET_NUMBER_TAKEN,
+)
+from hospitality.modules.timesheet.models import PunchSource, ScheduleAccounting, ScheduleKind
+from hospitality.modules.timesheet.schedules import (
+    assign_schedule,
+    create_schedule,
+    get_schedule,
+    list_assignments,
+    list_schedules,
+)
+from hospitality.modules.timesheet.schemas import (
+    BLOCKING_DEVIATIONS,
+    AssignmentCreate,
+    AssignmentRead,
+    ClockIdRead,
+    DayRead,
+    Deviation,
+    DeviationKind,
+    EmployeeBalance,
+    EmployeeCreate,
+    EmployeeFields,
+    EmployeeRead,
+    OvertimeUsage,
+    PeriodBalance,
+    ScheduleFields,
+    ScheduleRead,
+    ShiftSpec,
+    UnmappedClockId,
+)
+from hospitality.modules.timesheet.service import (
+    add_employee,
+    get_employee,
+    list_employees,
+    list_unmapped_clock_ids,
+    map_clock_id,
+    unmap_clock_id,
+    update_employee,
+)
+from hospitality.modules.timesheet.sync import ERR_CLOCK_SYNC_FAILED, sync_punches
+
+__all__ = [
+    "BLOCKING_DEVIATIONS",
+    "ERR_CLOCK_SYNC_FAILED",
+    "ERR_TIMESHEET_NOT_FOUND",
+    "ERR_TIMESHEET_NUMBER_TAKEN",
+    "MAX_LIST_DAYS",
+    "OVERTIME_DAY_LIMIT_MINUTES",
+    "OVERTIME_MONTH_LIMIT_MINUTES",
+    "OVERTIME_YEAR_LIMIT_MINUTES",
+    "AssignmentCreate",
+    "AssignmentRead",
+    "ClockIdRead",
+    "DayRead",
+    "Deviation",
+    "DeviationKind",
+    "EmployeeBalance",
+    "EmployeeCreate",
+    "EmployeeFields",
+    "EmployeeRead",
+    "OvertimeUsage",
+    "PeriodBalance",
+    "PunchSource",
+    "ScheduleAccounting",
+    "ScheduleFields",
+    "ScheduleKind",
+    "ScheduleRead",
+    "ShiftSpec",
+    "UnmappedClockId",
+    "add_employee",
+    "assign_schedule",
+    "create_schedule",
+    "employee_balance",
+    "get_employee",
+    "get_schedule",
+    "list_assignments",
+    "list_days",
+    "list_employees",
+    "list_schedules",
+    "list_unmapped_clock_ids",
+    "map_clock_id",
+    "recalculate_days",
+    "sync_punches",
+    "unmap_clock_id",
+    "update_employee",
+]
