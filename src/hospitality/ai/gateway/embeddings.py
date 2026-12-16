@@ -28,6 +28,13 @@ import json
 import time
 from decimal import Decimal
 
+from hospitality.ai.gateway.budget import (
+    _TOKENS_PER_MTOK,
+    _ensure_tenant_budget,
+    _release_budget_reservation,
+    _reserve_amount,
+    _reserve_budget,
+)
 from hospitality.ai.gateway.cancellation import finish_despite_cancel
 from hospitality.ai.gateway.models import LlmCallStatus
 from hospitality.ai.gateway.price_list import EMBEDDING_DIMENSIONS, EMBEDDING_PRICING_USD_PER_MTOK
@@ -41,15 +48,10 @@ from hospitality.ai.gateway.purposes import LlmPurpose, require_purpose
 from hospitality.ai.gateway.retry import _sleep_before_retry, _transient_pause_seconds
 from hospitality.ai.gateway.schemas import EmbeddingResponse
 from hospitality.ai.gateway.service import (
-    _TOKENS_PER_MTOK,
     ERR_AI_PROVIDER_ERROR,
     ERR_AI_PROVIDER_TIMEOUT,
     _elapsed_ms,
-    _ensure_tenant_budget,
     _log_call,
-    _release_budget_reservation,
-    _reserve_amount,
-    _reserve_budget,
     log_aborted_call,
 )
 from hospitality.shared.config import get_settings

@@ -76,6 +76,8 @@ SECTIONS: Final[tuple[SectionEntry, ...]] = (
     SectionEntry(CabinetSection.IDEAS, "/ideas", ideas.NAV_TITLE, "bulb"),
     # Служебные записки и подпись (spec 0077 §5).
     SectionEntry(CabinetSection.MEMOS, "/memos", memos.NAV_TITLE, "pen"),
+    # Табель из отметок терминалов (spec 0096 §6); экраны — задача #1477.
+    SectionEntry(CabinetSection.TIMESHEET, "/timesheet", "Табель", "clock"),
     SectionEntry(CabinetSection.SUMMARY, "/summary", "Сводка дня", "chart"),
     SectionEntry(CabinetSection.KNOWLEDGE, "/knowledge", "Справочник отеля", "book", admin=True),
     SectionEntry(
@@ -140,6 +142,7 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         CabinetSection.SALES_SAMPLE: settings.enable_sales_sample,
         CabinetSection.IDEAS: ideas.section_on(config),
         CabinetSection.MEMOS: memos.section_on(config),
+        CabinetSection.TIMESHEET: config is not None and config.timesheet_enabled,
         CabinetSection.STATS: stats.section_enabled(),
         CabinetSection.REPORT: report.section_enabled(),
         CabinetSection.DEMO_DATA: demo_data.contour_allows(tenant_slug),

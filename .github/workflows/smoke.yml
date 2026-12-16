@@ -22,6 +22,9 @@ jobs:
   smoke:
     name: smoke
     runs-on: ubuntu-latest
+    # Предел (#1056 п. 5): зависший прогон не держит раннер 6 часов — и не платит модели
+    # дольше него. Последние прогоны до 16.12 — до 2,3 мин.
+    timeout-minutes: 20
     env:
       TELEGRAM_WEBHOOK_SECRET: ci-webhook-secret
     steps:
@@ -86,6 +89,7 @@ jobs:
     needs: [smoke]
     if: ${{ failure() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 

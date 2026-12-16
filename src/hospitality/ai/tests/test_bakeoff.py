@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from hospitality.ai import orchestrator
-from hospitality.ai.evals import bakeoff
+from hospitality.ai.evals import bakeoff, bakeoff_checks, bakeoff_scenarios
 from hospitality.ai.gateway.api import LlmProvider, MockLlmProvider
 from hospitality.shared.config import get_settings
 
@@ -85,7 +85,7 @@ async def test_only_narrows_the_run_and_skips_the_request_assert(
     out = capsys.readouterr().out
     assert "в --only нет request" in out
     assert "/request]" not in out
-    hotel_facts = [s for s in bakeoff.HOTEL_FACT_SCENARIOS if s.kind == "hotel_fact"]
+    hotel_facts = [s for s in bakeoff_scenarios.HOTEL_FACT_SCENARIOS if s.kind == "hotel_fact"]
     assert len(provider.calls) == len(hotel_facts)
 
 
@@ -106,9 +106,9 @@ async def test_only_narrows_the_run_and_skips_the_request_assert(
 def test_question_language_problem_by_script(language: str, question: str, caught: bool) -> None:
     """#342: вопрос-подтверждение на языке гостя — машинно, по письменности;
     казахский от русского — по буквам, которых в русском нет."""
-    scenario = bakeoff.Scenario(language, "request", "-", "-")
+    scenario = bakeoff_scenarios.Scenario(language, "request", "-", "-")
 
-    assert (bakeoff._question_language_problem(scenario, question) is not None) is caught
+    assert (bakeoff_checks.question_language_problem(scenario, question) is not None) is caught
 
 
 @pytest.mark.parametrize(
@@ -135,9 +135,9 @@ def test_reply_language_check_covers_every_non_cyrillic_language(
     language: str, reply: str, ok: bool
 ) -> None:
     """spec 0089 §5: проверка языка — не только английский."""
-    scenario = bakeoff.Scenario(language, "request", "-", "-")
+    scenario = bakeoff_scenarios.Scenario(language, "request", "-", "-")
 
-    assert bakeoff._check_language(scenario, reply)[0] is ok
+    assert bakeoff_checks._check_language(scenario, reply)[0] is ok
 
 
 def _mixed_turn(question: str, guest_language: str) -> orchestrator.OrchestratorTurn:
@@ -171,11 +171,13 @@ def test_mixed_turn_prints_and_checks_guest_language(
     видно, не он ли увёл вопрос в чужой язык."""
     scenario = next(
         s
-        for s in bakeoff.HOTEL_FACT_SCENARIOS
+        for s in bakeoff_scenarios.HOTEL_FACT_SCENARIOS
         if s.kind == "hotel_fact_mixed" and s.language == "en"
     )
 
-    passed, detail = bakeoff._check_hotel_fact_turn(scenario, _mixed_turn(question, guest_language))
+    passed, detail = bakeoff_checks.check_hotel_fact_turn(
+        scenario, _mixed_turn(question, guest_language)
+    )
 
     assert passed is ok
     assert printed in detail
@@ -195,8 +197,8 @@ def test_language_note_tells_whether_the_code_came_before_the_question() -> None
         ),
     )
 
-    assert bakeoff._language_note(after) == "guest_language='ru' (ПОСЛЕ вопроса)"
-    assert bakeoff._language_note(before) == "guest_language='en' (раньше вопроса)"
+    assert bakeoff_checks._language_note(after) == "guest_language='ru' (ПОСЛЕ вопроса)"
+    assert bakeoff_checks._language_note(before) == "guest_language='en' (раньше вопроса)"
 
 
 def test_only_rejects_an_unknown_scenario_kind(capsys: pytest.CaptureFixture[str]) -> None:

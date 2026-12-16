@@ -5,7 +5,8 @@
 #                             там же порог покрытия изменённых строк PR (#1056 п. 6);
 #                             в lint — и разбор JS движком Node и shellcheck (#1056).
 #   docs-tests → check      — лёгкий путь (#1057): тесты, читающие документы.
-#   dev-environment         — Task 0004: образ собирается, compose поднимается.
+#   migrations → check      — Task 0008: миграции на чистой базе, alembic check, откат.
+#   dev-environment → check — Task 0004: образ собирается, compose поднимается.
 #   deploy-staging          — Task 0006: катит main на staging после зелёного CI.
 #   release-image           — #1048: образ ветки починок release/* для копии отеля, без деплоя.
 #   alert-red-main          — issue #413: красный main → сообщение в канал команды.
@@ -17,6 +18,9 @@
 # пинится по SHA с первого дня + `sha_pinning_required` в настройках репозитория —
 # решение основателя 04.08; правило и обоснование — блок github-actions в .github/dependabot.yml.
 # R-9: Definition of Done = зелёный CI.
+# Предел времени — у каждой job (#1056 п. 5): по умолчанию GitHub ждёт зависшую 6 часов,
+# а очередь слияния (ops/pool-merge-check.sh) сдаётся через 40 минут. Предел — не меньше
+# двух самых долгих из 60 прогонов до 16.12 (в скобках у job); держит tests/test_ci_timeouts.py.
 name: CI
 
 on:
@@ -49,6 +53,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # (0,2)
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       light: ${{ steps.scope.outputs.light }}
@@ -70,6 +75,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.light != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # (1,5)
     steps:
       - uses: actions/checkout@v7
 
@@ -118,6 +124,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.light != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30  # (11,9)
     strategy:
       # Красная часть не гасит остальные: все падения PR видны за один прогон.
       fail-fast: false
@@ -185,6 +192,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.light == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # (2,5)
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -217,14 +225,18 @@ jobs:
 
   # Required check защиты main (R-9) — только эта job, её имя не менять: его ждут защита
   # ветки и очередь слияния (ops/pool-merge.sh). Итог пути, который выбрала changes:
-  # полный — lint и все части tests зелёные и порог покрытия по их сумме; лёгкий —
-  # зелёная docs-tests. always(): пропущенная job защита ветки считала бы зелёной,
-  # а здесь отмена или провал любой нужной — красный check.
+  # полный — lint, все части tests, migrations и dev-environment зелёные и порог покрытия
+  # по сумме частей; лёгкий — зелёная docs-tests. always(): пропущенная job защита ветки
+  # считала бы зелёной, а здесь отмена или провал любой нужной — красный check.
+  # migrations и dev-environment — здесь, а не отдельными контекстами защиты (#1056 п. 5):
+  # так их ждут и защита, и очередь слияния без правки настройки репозитория, а PR #889
+  # не слился бы при красной dev-environment. Обе короче tests — check не дольше.
   check:
     name: check
-    needs: [changes, lint, tests, docs-tests]
+    needs: [changes, lint, tests, docs-tests, migrations, dev-environment]
     if: ${{ always() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # (0,9)
     steps:
       - name: Итог пути
         env:
@@ -233,6 +245,8 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TESTS: ${{ needs.tests.result }}
           DOCS_TESTS: ${{ needs.docs-tests.result }}
+          MIGRATIONS: ${{ needs.migrations.result }}
+          DEV_ENVIRONMENT: ${{ needs.dev-environment.result }}
         run: |
           failed=0
           require() {
@@ -245,6 +259,8 @@ jobs:
           else
             require lint "$LINT"
             require tests "$TESTS"
+            require migrations "$MIGRATIONS"
+            require dev-environment "$DEV_ENVIRONMENT"
           fi
           exit "$failed"
 
@@ -323,6 +339,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.light != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # (0,9)
     steps:
       - uses: actions/checkout@v7
 
@@ -357,11 +374,13 @@ jobs:
 
   # Task 0008: миграции применяются на чистый Postgres, и модели не разошлись
   # с историей миграций (`alembic check` падает, если autogenerate нашёл diff).
+  # Её ждёт check (#1056 п. 5), как и dev-environment ниже.
   migrations:
     name: migrations
     needs: changes
     if: ${{ needs.changes.outputs.light != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # (1,0)
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -403,6 +422,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.light != 'true' }}
     runs-on: ubuntu-latest
+    # Запас больше: правка зависимостей пересобирает слои образа.
+    timeout-minutes: 15  # (1,4)
     steps:
       - uses: actions/checkout@v7
 
@@ -438,6 +459,10 @@ jobs:
       group: ${{ (github.ref != 'refs/heads/main' || needs.changes.outputs.docs_only == 'true') && format('deploy-staging-skip-{0}', github.run_id) || 'deploy-staging' }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # Предел — с самым большим запасом: обрыв посреди миграции хуже ожидания, а deploy.sh
+    # до 20 минут ждёт замок чужого деплоя. Без предела зависший деплой 6 часов держал бы
+    # группу deploy-staging — и каждый следующий merge.
+    timeout-minutes: 60  # (2,0)
     permissions:
       contents: read
       packages: write  # push образа в GitHub Container Registry (GHCR)
@@ -532,6 +557,7 @@ jobs:
     needs: [check, migrations, dev-environment]
     if: ${{ !cancelled() && (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/pilot-')) && needs.check.result == 'success' && needs.migrations.result == 'success' && needs.dev-environment.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30  # (прогонов не было; сборка образа — как у deploy-staging)
     permissions:
       contents: read
       packages: write  # push образа в GHCR
@@ -564,6 +590,7 @@ jobs:
     needs: [changes, lint, tests, check, audit, migrations, dev-environment, deploy-staging]
     if: ${{ failure() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # (0,7)
     steps:
       - uses: actions/checkout@v7
 

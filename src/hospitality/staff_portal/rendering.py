@@ -228,6 +228,14 @@ for _filename, _, _version_variable in _STATIC_FILES:
     _environment.globals[_version_variable] = STATIC_ASSETS[_filename].version
 _environment.globals["support_email"] = SUPPORT_EMAIL
 
+# Страницы кабинета — имена шаблонов без `.html` (частичные `_*.html` — не страницы): «экран»
+# формы «Сообщить о проблеме» принимается только из этого списка (spec 0097 §2).
+PAGE_TEMPLATES: Final = frozenset(
+    name.removesuffix(".html")
+    for name in _environment.list_templates(extensions=["html"])
+    if not name.startswith("_")
+)
+
 
 def render_page(template_name: str, **context: Any) -> str:
     """HTML страницы кабинета по шаблону из `templates/`."""

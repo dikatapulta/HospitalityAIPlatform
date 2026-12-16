@@ -22,8 +22,8 @@ HTTP-маршрутов и экранов у модуля пока нет — р
 
 | Файл | Что даёт |
 | --- | --- |
-| `client_models.py` | `SalesClient`, `SalesContact`, `SalesAgreement` (миграция 0101) — тенантные, RLS-канон; `ClientKind` (`company`, `agency`, `private`). «Что помнить» — шифртекст |
-| `models.py` | `SalesInquiry`, `SalesInquiryLine`, `SalesMilestone`, `SalesPayment` (миграция 0101); `InquiryKind`, `InquirySource`, `InquiryStatus`, `PaymentKind`. Номер — UNIQUE в отеле, причина отказа — ровно у `lost` (CHECK) |
+| `client_models.py` | `SalesClient`, `SalesContact`, `SalesAgreement` (миграция 0106) — тенантные, RLS-канон; `ClientKind` (`company`, `agency`, `private`). «Что помнить» — шифртекст |
+| `models.py` | `SalesInquiry`, `SalesInquiryLine`, `SalesMilestone`, `SalesPayment` (миграция 0106); `InquiryKind`, `InquirySource`, `InquiryStatus`, `PaymentKind`. Номер — UNIQUE в отеле, причина отказа — ровно у `lost` (CHECK) |
 | `steps.py` | Правила без базы: таблица переходов статуса, шаги по виду (`STEPS_BY_KIND`), надписи, обязательное значение, шаг только руководителя, виды отдела, `next_step` |
 | `schemas.py` | `SalesActor` (личность + отметка), `InquiryCreate`/`Update`/`Read`, `StatusChange`, `MilestoneMark`/`Read`, строки и итог расчёта, вехи оплаты |
 | `client_schemas.py` | Клиент, контакт, условия договора с тарифами по типам номеров |
@@ -80,7 +80,7 @@ spec 0098 §10): `group_min_rooms` (10), `group_manager_ids`, `booking_category_
 ## Таблицы
 
 `sales_clients`, `sales_contacts`, `sales_agreements`, `sales_inquiries`, `sales_inquiry_lines`,
-`sales_milestones`, `sales_payments` (миграция 0101) — тенантные, RLS по канону 0002; строки ПД —
+`sales_milestones`, `sales_payments` (миграция 0106) — тенантные, RLS по канону 0002; строки ПД —
 [PII_REGISTRY.md](../../../../docs/PII_REGISTRY.md). Срок клиентов (`client_retention_days`) джобой
 пока не применяется — запись [later](../../../../docs/later/2026-12-16-pr1512-sales-retention.md).
 

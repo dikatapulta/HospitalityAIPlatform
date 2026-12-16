@@ -1,0 +1,1 @@
+- [ ] 16.12 — ревью PR #1543 — [PII_REGISTRY.md](../PII_REGISTRY.md), строка `outbox_events.payload`: в перечне событий с текстом гостя транзитом есть `telegram_reply.undelivered`, но нет `whatsapp_reply.undelivered` ([spec 0102](../specs/0102-whatsapp-channel.md) §4.1) — ответ гостю, который может пересказывать его слова; срок тот же (30 дней), дописать событие в строку.
