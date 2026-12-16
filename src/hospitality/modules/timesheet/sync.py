@@ -8,7 +8,8 @@
 Пачка из порта вставляется `ON CONFLICT DO NOTHING` по ключу «терминал, номер, время», и
 курсор сохраняется той же транзакцией: оборванный проход повторит пачку целиком, а не
 потеряет её и не задвоит (P-8). Источник опрашивается вне транзакции — медленный терминал
-не держит строку состояния. Пересчёт задетых дней — задача #1476.
+не держит строку состояния. Дни вокруг новых отметок пересчитываются той же транзакцией, а в
+конце прохода — последние семь дней у всех работников отеля (`days.py`).
 """
 
 from __future__ import annotations
@@ -22,8 +23,13 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.modules.timesheet.days import recalculate_for_punches, settle_recent_days
 from hospitality.modules.timesheet.models import PunchSource, TimesheetPunch, TimesheetSyncState
-from hospitality.platform.config import list_configured_tenant_ids, load_tenant_config
+from hospitality.platform.config import (
+    TenantConfig,
+    list_configured_tenant_ids,
+    load_tenant_config,
+)
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -67,9 +73,10 @@ async def sync_punches() -> int:
 
 
 async def ingest_punches(
-    session: AsyncSession, punches: Sequence[ClockPunch], source: PunchSource
+    session: AsyncSession, punches: Sequence[ClockPunch], source: PunchSource, config: TenantConfig
 ) -> int:
-    """Вставить отметки в открытую транзакцию тенанта; вернуть число новых (повторы — мимо).
+    """Вставить отметки в открытую транзакцию тенанта и пересчитать дни вокруг новых; вернуть
+    число новых (повторы — мимо).
 
     Метрику новых отметок пишет вызывающий после коммита — иначе откат её завысил бы.
     """
@@ -89,23 +96,24 @@ async def ingest_punches(
         }
         for punch in punches
     ]
-    inserted = (
-        await session.scalars(
-            insert(TimesheetPunch)
-            .values(rows)
-            .on_conflict_do_nothing(
-                index_elements=["tenant_id", "terminal_key", "clock_user_id", "punched_at"]
-            )
-            .returning(TimesheetPunch.id)
+    result = await session.execute(
+        insert(TimesheetPunch)
+        .values(rows)
+        .on_conflict_do_nothing(
+            index_elements=["tenant_id", "terminal_key", "clock_user_id", "punched_at"]
         )
-    ).all()
+        .returning(TimesheetPunch.clock_user_id, TimesheetPunch.punched_at)
+    )
+    inserted = [(number, moment) for number, moment in result]
+    await recalculate_for_punches(session, inserted, config)
     return len(inserted)
 
 
 async def _sync_tenant(tenant_id: uuid.UUID) -> int | None:
     """Синхронизация одного отеля; None — табель у отеля выключен или конфиг не читается."""
     with structlog.contextvars.bound_contextvars(tenant_id=str(tenant_id)):
-        if not await _timesheet_enabled(tenant_id):
+        config = await _enabled_config(tenant_id)
+        if config is None:
             return None
         with tenant_context(tenant_id):
             async with session_scope() as session:
@@ -118,7 +126,7 @@ async def _sync_tenant(tenant_id: uuid.UUID) -> int | None:
             for _ in range(MAX_BATCHES_PER_PASS):
                 batch = await get_time_clock().fetch_punches(tenant_id, cursor=cursor)
                 async with session_scope() as session:
-                    new = await ingest_punches(session, batch.punches, PunchSource.SYNC)
+                    new = await ingest_punches(session, batch.punches, PunchSource.SYNC, config)
                     await _save_cursor(session, batch.cursor)
                 if new:
                     record_timesheet_punches_ingested(PunchSource.SYNC.value, new)
@@ -127,7 +135,11 @@ async def _sync_tenant(tenant_id: uuid.UUID) -> int | None:
                 if not batch.punches or batch.cursor == cursor:
                     break
                 cursor = batch.cursor
-            logger.info("timesheet.punches_synced", fetched=fetched, inserted=inserted)
+            async with session_scope() as session:
+                settled = await settle_recent_days(session, config)
+            logger.info(
+                "timesheet.punches_synced", fetched=fetched, inserted=inserted, days_settled=settled
+            )
             return inserted
 
 
@@ -142,12 +154,13 @@ async def _save_cursor(session: AsyncSession, cursor: str | None) -> None:
     )
 
 
-async def _timesheet_enabled(tenant_id: uuid.UUID) -> bool:
+async def _enabled_config(tenant_id: uuid.UUID) -> TenantConfig | None:
+    """Конфиг отеля с включённым табелем; выключен или не читается — None."""
     try:
         async with platform_session_scope() as session:
             config = await load_tenant_config(session, tenant_id)
     except AppError as error:
         # Дрейф схемы конфига или гонка с удалением тенанта: отель пропускаем.
         logger.warning("timesheet.sync_config_unavailable", error_code=error.code)
-        return False
-    return config.timesheet_enabled
+        return None
+    return config if config.timesheet_enabled else None
