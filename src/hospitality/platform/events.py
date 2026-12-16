@@ -83,6 +83,9 @@ class SuperadminActionKind(enum.StrEnum):
     MEMO_ARCHIVE_KEEPER_REMOVED = "memo_archive_keeper_removed"
     # Суперадмин скачал архив записок месяца как хранитель по умолчанию (#1358).
     MEMO_ARCHIVE_EXPORTED = "memo_archive_exported"
+    # Доступ к табелю (spec 0096 §8, `staff_timesheet_access`).
+    TIMESHEET_ACCESS_SET = "timesheet_access_set"
+    TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
     CREATED_ON_SERVER = "created_on_server"
     FACTOR_RESET_ON_SERVER = "factor_reset_on_server"
     PASSWORD_SET_ON_SERVER = "password_set_on_server"  # noqa: S105 — имя события, не пароль

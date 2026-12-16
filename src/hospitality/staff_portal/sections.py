@@ -47,6 +47,7 @@ _PAGES: Final[dict[str, CabinetSection]] = {
     "sales": CabinetSection.SALES_SAMPLE,
     "ideas": CabinetSection.IDEAS,
     "memos": CabinetSection.MEMOS,
+    "timesheet": CabinetSection.TIMESHEET,
     "summary": CabinetSection.SUMMARY,
     "knowledge": CabinetSection.KNOWLEDGE,
     "chat-look": CabinetSection.CHAT_LOOK,

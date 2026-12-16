@@ -29,6 +29,7 @@ from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.memo_config import MemoTemplate
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
 from hospitality.platform.models import Tenant
+from hospitality.platform.timesheet_config import TimesheetCodes, TimesheetConfig
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.onboard_tenant import (
@@ -795,6 +796,40 @@ async def test_onboarding_keeps_cabinet_sections_of_existing_tenant() -> None:
     await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
 
     assert (await _stored_config()).cabinet_sections == ("handover", "ideas", "memos")
+
+
+async def test_onboarding_keeps_timesheet_settings_of_existing_tenant() -> None:
+    """Флаг табеля и правила расчёта (spec 0096 §5, §9) в профиле отеля не живут — повторный
+    онбординг их не стирает (класс #177): иначе табель молча выключился бы, а коды дня
+    1С отеля вернулись бы к умолчаниям."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_telegram_only=True,
+    )
+    config = await _stored_config()
+    assert (config.timesheet_enabled, config.timesheet) == (False, TimesheetConfig())
+    rules = TimesheetConfig(
+        count_mode="fact",
+        trial=False,
+        codes=TimesheetCodes(worked="Р"),
+        correction_reasons=("Забыл(а) отметиться", "Другое"),
+    )
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session,
+            tenant_id,
+            config.model_copy(update={"timesheet_enabled": True, "timesheet": rules}),
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    stored = await _stored_config()
+    assert (stored.timesheet_enabled, stored.timesheet) == (True, rules)
 
 
 async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:

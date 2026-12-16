@@ -224,6 +224,18 @@ pms_report_uploads_total = Counter(
     "unauthorized | too_large | rate_limited | disabled — приём у отеля не включён",
     labelnames=("outcome",),
 )
+time_clock_sync_total = Counter(
+    "time_clock_sync_total",
+    "Синхронизации отметок табеля с источником у отеля (spec 0096 §8): ok | failed — источник "
+    "или база не ответили (ERR-CLOCK-001)",
+    labelnames=("outcome",),
+)
+timesheet_punches_ingested_total = Counter(
+    "timesheet_punches_ingested_total",
+    "Новые отметки табеля, записанные в базу (spec 0096 §8); повторы не считаются. source — "
+    "sync (синхронизация) | file (файл, загруженный ведущим)",
+    labelnames=("source",),
+)
 pms_availability_uploads_total = Counter(
     "pms_availability_uploads_total",
     "Файлы свободных номеров Opera на маршруте загрузки (spec 0059 §2.1): исходы — "
@@ -802,6 +814,19 @@ def record_pms_sync_action(action: str, count: int) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     pms_sync_actions_total.labels(tenant_id=tenant_label, action=action).inc(count)
+
+
+def record_time_clock_sync(outcome: str) -> None:
+    """Учесть синхронизацию отметок одного отеля (spec 0096 §8): ok | failed.
+
+    Без лейбла тенанта: вопрос к счётчику — «синхронизация идёт?»; какой отель — в логе.
+    """
+    time_clock_sync_total.labels(outcome=outcome).inc()
+
+
+def record_timesheet_punches_ingested(source: str, count: int) -> None:
+    """Учесть новые отметки табеля (spec 0096 §8); повторы пачки сюда не попадают."""
+    timesheet_punches_ingested_total.labels(source=source).inc(count)
 
 
 def record_pms_report_upload(outcome: str) -> None:
