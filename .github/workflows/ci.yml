@@ -1,7 +1,7 @@
 # CI/CD-пайплайн.
 #   changes                 — #1057: PR только с документами идёт лёгким путём.
 #   lint + tests → check    — Task 0002/0004: проверки идентичны `make check` (P-12);
-#                             тесты — тремя частями параллельно, порог покрытия — в check (#1057),
+#                             тесты — шестью частями параллельно (#1057, #1534), порог покрытия — в check,
 #                             там же порог покрытия изменённых строк PR (#1056 п. 6);
 #                             в lint — и разбор JS движком Node и shellcheck (#1056).
 #   docs-tests → check      — лёгкий путь (#1057): тесты, читающие документы.
@@ -116,9 +116,13 @@ jobs:
       - name: Shell scripts (shellcheck)
         run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
-  # Тесты — тремя частями параллельно (#1057): одним job прогон шёл 11 минут из 12.
-  # Часть выбирает tests/ci_select.py по CI_TEST_SHARD — каждый файл тестов ровно в одной
-  # части. Порог покрытия у части выключен: его считает job check по данным всех трёх.
+  # Тесты — шестью частями параллельно (#1057, #1534): одним job прогон шёл 11 минут из 12,
+  # тремя — 9,3. Часть выбирает tests/ci_select.py по CI_TEST_SHARD — каждый файл тестов ровно
+  # в одной части; части выровнены по замеру длительности файлов (tests/ci_durations.json),
+  # его же часть пишет заново — артефакт durations-<часть>, рецепт обновления — шапка
+  # tests/ci_durations.py. Больше шести частей — только по замеру: каждая часть — ещё одна
+  # одновременная задача у раннеров, а у волны облачных окон старт задачи уже ждал до 3,7 мин.
+  # Порог покрытия у части выключен: его считает job check по данным всех частей.
   tests:
     name: tests
     needs: changes
@@ -129,7 +133,7 @@ jobs:
       # Красная часть не гасит остальные: все падения PR видны за один прогон.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     # Тесты слоя БД (Task 0008) гоняются на настоящем Postgres — том же образе,
     # что и локальный `make dev`. Параметры совпадают с дефолтами Settings.
     services:
@@ -159,10 +163,11 @@ jobs:
 
       # Процессов — по ядрам раннера (#527): замер 29.10 — 4 процесса 6:40, 2 — 7:20, один — 8:11.
       # `make check` локально берёт 2: окна пула делят один Mac. nproc — в лог: число воркеров.
-      # Данные покрытия — под именем части: job check сводит три файла.
+      # Данные покрытия — под именем части: job check сводит их все.
       - name: Tests (pytest), часть ${{ matrix.shard }}
         env:
           CI_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          CI_TEST_DURATIONS: durations-${{ matrix.shard }}.json
         run: |
           nproc
           pytest -n auto --cov-fail-under=0 --cov-report=
@@ -174,6 +179,16 @@ jobs:
           path: coverage-${{ matrix.shard }}
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
+
+      # Замер длительностей части — для обновления tests/ci_durations.json руками. Неделя —
+      # чтобы успеть взять замер зелёного main; check его не читает.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: durations-${{ matrix.shard }}
+          path: durations-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
           overwrite: true
 
       # Task 0009, P-4: отдельный шаг, чтобы тест изоляции был виден как
