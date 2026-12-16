@@ -18,7 +18,7 @@ import pytest
 from prometheus_client import REGISTRY
 from sqlalchemy import select
 
-from hospitality.ai.gateway import service
+from hospitality.ai.gateway import budget, service
 from hospitality.ai.gateway.api import (
     ERR_AI_BUDGET_EXCEEDED,
     ERR_AI_PURPOSE_NOT_CONFIGURED,
@@ -156,19 +156,19 @@ def test_reserve_is_priced_by_the_purpose_model(mentor_enabled: None) -> None:
     finally:
         provider_for_model.cache_clear()
     assert model == MENTOR_MODEL
-    mentor_reserve = service._reserve_usd(MENTOR_REQUEST, model)
+    mentor_reserve = budget._reserve_usd(MENTOR_REQUEST, model)
     guest_price = MODEL_PRICING_USD_PER_MTOK["claude-sonnet-5"]
     mentor_price = MODEL_PRICING_USD_PER_MTOK[MENTOR_MODEL]
-    chars = len(service._request_payload(MENTOR_REQUEST))
+    chars = len(budget._request_payload(MENTOR_REQUEST))
 
-    expected = service._reserve_amount(
+    expected = budget._reserve_amount(
         chars=chars,
         input_price=mentor_price[0],
         output_tokens=MENTOR_REQUEST.max_tokens,
         output_price=mentor_price[1],
     )
     assert mentor_reserve == expected
-    guest_priced = service._reserve_amount(
+    guest_priced = budget._reserve_amount(
         chars=chars,
         input_price=guest_price[0],
         output_tokens=MENTOR_REQUEST.max_tokens,

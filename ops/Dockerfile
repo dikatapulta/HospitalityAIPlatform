@@ -45,6 +45,9 @@ COPY alembic ./alembic
 # из docs/legal/privacy-policy.md в рантайме (spec 0029 §2), а на неё ссылается
 # обязательный текст согласия гостя. Без этого COPY ссылка ведёт в 500.
 COPY docs/legal ./docs/legal
+# Каталог ошибок — часть образа: команда `hospitality.tools.incident` (spec 0097)
+# запускается в контейнере на сервере и подставляет статьи кодов в черновик отчёта.
+COPY docs/runbooks/errors.md ./docs/runbooks/errors.md
 # Профили онбординга — часть образа: команда `hospitality.tools.onboard_tenant`
 # (issue #123) запускается внутри контейнера на staging/проде и читает состав
 # служб отеля из файла. Без этого COPY онбординг требовал бы заливки файла на
