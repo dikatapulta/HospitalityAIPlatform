@@ -363,6 +363,7 @@ forbidden_modules = [
     "hospitality.channels.showroom",
     "hospitality.channels.telegram",
     "hospitality.channels.web",
+    "hospitality.channels.whatsapp",
 ]
 
 # Контракт 4 — LLM-провайдеры вызываются только из ai/gateway (§7.2, R-5;
@@ -395,6 +396,15 @@ source_modules = [
     "hospitality.tools",
     # Подпакеты ai/, кроме gateway (Task 0015): зовут LLM только через gateway.
     "hospitality.ai.orchestrator",
+    # Части хода оркестратора, вынесенные из него по R-3 (#345): типы исхода,
+    # блоки системного промпта, сигнал «факта нет», исполнение действий — LLM не
+    # зовут; гейт P-9 и вердикт хода подтверждения — только через gateway.
+    "hospitality.ai.turn_outcome",
+    "hospitality.ai.system_prompt_blocks",
+    "hospitality.ai.unanswered_question",
+    "hospitality.ai.action_execution",
+    "hospitality.ai.confirmation_gate",
+    "hospitality.ai.confirmation_classifier",
     # escalation.py — контракт эскалации к человеку, LLM не зовёт (spec 0022).
     "hospitality.ai.escalation",
     # translation.py — перевод сути заявки/статуса через gateway (баг #71, spec 0021).
@@ -463,6 +473,7 @@ source_modules = [
     # Доменные модули — друг другу соседи (§5.1). Свои внутренности модулю
     # доступны: пару «модуль → его же подмодуль» import-linter пропускает сам
     # (перекрытие source и forbidden, as_packages по умолчанию).
+    "hospitality.modules.billing",
     "hospitality.modules.concierge",
     "hospitality.modules.documents",
     "hospitality.modules.feedback",
@@ -474,8 +485,16 @@ source_modules = [
     "hospitality.modules.room_service",
     "hospitality.modules.showroom",
     "hospitality.modules.table_booking",
+    "hospitality.modules.timesheet",
 ]
 forbidden_modules = [
+    "hospitality.modules.billing.export",
+    "hospitality.modules.billing.models",
+    "hospitality.modules.billing.periods",
+    "hospitality.modules.billing.plans",
+    "hospitality.modules.billing.pricing",
+    "hospitality.modules.billing.schemas",
+    "hospitality.modules.billing.statements",
     "hospitality.modules.requests.models",
     "hospitality.modules.requests.service",
     "hospitality.modules.requests.day_summary",
@@ -608,6 +627,10 @@ forbidden_modules = [
     "hospitality.modules.memos.service",
     "hospitality.modules.memos.signing",
     "hospitality.modules.concierge.city_guide",
+    "hospitality.modules.timesheet.models",
+    "hospitality.modules.timesheet.schemas",
+    "hospitality.modules.timesheet.service",
+    "hospitality.modules.timesheet.sync",
 ]
 
 # Контракт 7 — кабинет персонала не импортируется никем, кроме composition root

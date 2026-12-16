@@ -27,9 +27,9 @@ from hospitality.ai.gateway.api import (
     compute_prompt_hash,
     refresh_budget_metrics,
 )
+from hospitality.ai.gateway.budget import _reserve_usd
 from hospitality.ai.gateway.models import LlmBudgetReservation, LlmCallLog, LlmCallStatus
 from hospitality.ai.gateway.provider import LlmProviderError, LlmProviderResult
-from hospitality.ai.gateway.service import _reserve_usd
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
@@ -286,7 +286,7 @@ async def test_budget_metrics_snapshot_is_empty_without_database(
     def explode() -> None:
         raise RuntimeError("postgres is down")
 
-    monkeypatch.setattr("hospitality.ai.gateway.service.platform_session_scope", explode)
+    monkeypatch.setattr("hospitality.ai.gateway.budget.platform_session_scope", explode)
     await refresh_budget_metrics()
 
     assert generate_latest().decode().count("llm_daily_spend_usd{") == 0

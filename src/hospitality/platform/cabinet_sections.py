@@ -56,6 +56,7 @@ class CabinetSection(enum.StrEnum):
     SALES_SAMPLE = "sales_sample"
     IDEAS = "ideas"
     MEMOS = "memos"
+    TIMESHEET = "timesheet"
     SUMMARY = "summary"
     KNOWLEDGE = "knowledge"
     CHAT_LOOK = "chat_look"

@@ -112,7 +112,7 @@ async def submit_act_request(data: ActRequestSubmit, files: list[UploadInput]) -
     category_id = await _accounting_category_id()
     if category_id is None:
         raise AppError(
-            code=ERR_DOCUMENTS_DISABLED, message="Приём реквизитов выключен.", status_code=404
+            code=ERR_DOCUMENTS_DISABLED, message="Document upload is turned off", status_code=404
         )
     guest_input = GuestInput(bill_to=data.bill_to.strip(), note=data.note.strip())
     if not guest_input.bill_to and not guest_input.note and not files:

@@ -218,9 +218,12 @@ def _member_row(
     # кнопки — у остальных строк и только под учёткой суперадмина.
     touchable = not is_self and not member.is_platform_admin
     superadmin = staff.is_platform_admin and touchable
-    # Пароль менеджера и хранителя архива сбрасывает только суперадмин (#944, spec 0088 §3).
+    # Пароль менеджера, хранителя архива и того, у кого доступ к табелю, сбрасывает только
+    # суперадмин (#944, spec 0088 §3, spec 0096 §8).
     resettable = staff.is_platform_admin or (
-        member.role_key in MANAGER_RESETTABLE_ROLES and not member.memo_archive_keeper
+        member.role_key in MANAGER_RESETTABLE_ROLES
+        and not member.memo_archive_keeper
+        and not member.timesheet_access
     )
     return {
         "user_id": str(member.user_id),

@@ -30,6 +30,14 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from decimal import Decimal
 
+from hospitality.ai.gateway.budget import (
+    _compute_cost,
+    _ensure_tenant_budget,
+    _release_budget_reservation,
+    _reserve_budget,
+    _reserve_usd,
+    billed_error_cost,
+)
 from hospitality.ai.gateway.cancellation import finish_despite_cancel
 from hospitality.ai.gateway.models import LlmCallStatus
 from hospitality.ai.gateway.provider import (
@@ -52,14 +60,8 @@ from hospitality.ai.gateway.schemas import (
 from hospitality.ai.gateway.service import (
     ERR_AI_PROVIDER_ERROR,
     ERR_AI_PROVIDER_TIMEOUT,
-    _compute_cost,
     _elapsed_ms,
-    _ensure_tenant_budget,
     _log_call,
-    _release_budget_reservation,
-    _reserve_budget,
-    _reserve_usd,
-    billed_error_cost,
     compute_prompt_hash,
 )
 from hospitality.shared.config import get_settings

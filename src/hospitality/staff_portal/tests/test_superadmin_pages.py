@@ -252,7 +252,7 @@ async def test_erase_removes_member_from_team_page(
 
     assert erased.status_code == 200
     assert "Старая Учётка" not in (await client.get(TEAM_PAGE)).text
-    # От `erased_at` проход ретеншна считает срок до обезличивания (spec 0097 §2.1).
+    # От `erased_at` проход ретеншна считает срок до обезличивания (spec 0105 §2.1).
     async with platform_session_scope() as session:
         user = await session.get(User, member_id)
         assert user is not None

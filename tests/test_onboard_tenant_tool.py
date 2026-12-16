@@ -21,6 +21,7 @@ from hospitality.modules.requests.api import RequestCategoryCreate, create_categ
 from hospitality.platform.config import (
     HotelFact,
     TenantConfig,
+    WhatsAppTemplate,
     load_tenant_config,
     store_tenant_config,
 )
@@ -28,6 +29,7 @@ from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.memo_config import MemoTemplate
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
 from hospitality.platform.models import Tenant
+from hospitality.platform.timesheet_config import TimesheetCodes, TimesheetConfig
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.onboard_tenant import (
@@ -323,6 +325,17 @@ def test_build_config_keeps_stalled_delays() -> None:
     assert rebuilt.request_stalled_minutes_by_category == {"maintenance": 360}
     fresh = build_config(_profile(), reception_phone=None, previous=None)
     assert fresh.min_stalled_delay() is None
+
+
+def test_build_config_keeps_whatsapp_templates() -> None:
+    """Шаблоны WhatsApp пишутся по рунбуку канала (spec 0102 §4.3), профиль их не
+    знает: повторный онбординг не должен молча оставить гостя без уведомлений."""
+    templates = {"request_done": WhatsAppTemplate(name="request_done", languages=("ru", "en"))}
+    previous = build_config(_profile(), reception_phone=None, previous=None).model_copy(
+        update={"whatsapp_templates": templates}
+    )
+    rebuilt = build_config(_profile(), reception_phone=None, previous=previous)
+    assert rebuilt.whatsapp_templates == templates
 
 
 def _room_service_data(category_key: str = "fnb", *, enabled: bool = True) -> dict[str, Any]:
@@ -785,8 +798,42 @@ async def test_onboarding_keeps_cabinet_sections_of_existing_tenant() -> None:
     assert (await _stored_config()).cabinet_sections == ("handover", "ideas", "memos")
 
 
+async def test_onboarding_keeps_timesheet_settings_of_existing_tenant() -> None:
+    """Флаг табеля и правила расчёта (spec 0096 §5, §9) в профиле отеля не живут — повторный
+    онбординг их не стирает (класс #177): иначе табель молча выключился бы, а коды дня
+    1С отеля вернулись бы к умолчаниям."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_telegram_only=True,
+    )
+    config = await _stored_config()
+    assert (config.timesheet_enabled, config.timesheet) == (False, TimesheetConfig())
+    rules = TimesheetConfig(
+        count_mode="fact",
+        trial=False,
+        codes=TimesheetCodes(worked="Р"),
+        correction_reasons=("Забыл(а) отметиться", "Другое"),
+    )
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session,
+            tenant_id,
+            config.model_copy(update={"timesheet_enabled": True, "timesheet": rules}),
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    stored = await _stored_config()
+    assert (stored.timesheet_enabled, stored.timesheet) == (True, rules)
+
+
 async def test_onboarding_keeps_erased_staff_retention_of_existing_tenant() -> None:
-    """Срок до обезличивания стёртой учётки (spec 0097 §2.1) в профиле не живёт — повторный
+    """Срок до обезличивания стёртой учётки (spec 0105 §2.1) в профиле не живёт — повторный
     онбординг его не возвращает к 90 дням (класс #177)."""
     await onboard_tenant(
         slug=_SLUG,
@@ -807,7 +854,6 @@ async def test_onboarding_keeps_erased_staff_retention_of_existing_tenant() -> N
     await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
 
     assert (await _stored_config()).erased_staff_retention_days == 180
-
 
 async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     """Флаг записок, шаблоны менеджера, срок хранения и праздники (spec 0077 §6–§8) в профиле

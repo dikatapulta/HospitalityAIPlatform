@@ -16,6 +16,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 _ROOT = Path(__file__).resolve().parent.parent
 _FETCH = _ROOT / "ops" / "backup" / "fetch.sh"
 _AGENT = _ROOT / "ops" / "backup" / "fetch-agent.sh"
@@ -54,8 +56,10 @@ def _tool(bin_dir: Path, name: str, body: str) -> None:
     path.chmod(0o755)
 
 
-def _server(tmp_path: Path, *, content: bytes, age_hours: float) -> Path:
-    backups = tmp_path / "server" / _REMOTE_BACKUPS
+def _server(
+    tmp_path: Path, *, content: bytes, age_hours: float, directory: str = _REMOTE_BACKUPS
+) -> Path:
+    backups = tmp_path / "server" / directory
     backups.mkdir(parents=True)
     dump = backups / _DUMP
     dump.write_bytes(content)
@@ -118,6 +122,47 @@ def test_stamp_carries_dump_time_and_second_run_does_not_download(tmp_path: Path
     assert "Уже скачан" in second.stdout
     assert "scp " not in _calls(tmp_path)
     assert stamp.exists()  # проверка ключом и метка — каждый прогон
+
+
+def _server_env(tmp_path: Path, text: str) -> None:
+    env_file = tmp_path / "server" / "home" / "deploy" / "hospitality-pilot" / ".env"
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(text)
+
+
+def test_fetch_follows_backup_dir_line_of_server_env(tmp_path: Path) -> None:
+    """Каталог переехал строкой BACKUP_DIR в .env сервера — забор идёт туда же (#290).
+
+    Это та строка, по которой compose монтирует каталог алертеру, поэтому метка копии
+    ложится туда, где её ищет ERR-OPS-023. Последняя строка выигрывает, как у compose.
+    """
+    moved = _server(
+        tmp_path, content=b"PGDMP-test", age_hours=7, directory="home/deploy/disk2/backups"
+    )
+    _server_env(
+        tmp_path,
+        "BACKUP_DIR=/home/deploy/old-backups\nTZ=UTC\nBACKUP_DIR=/home/deploy/disk2/backups\n",
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "local" / _DUMP).read_bytes() == b"PGDMP-test"
+    assert (moved / "offsite-copy.stamp").stat().st_mtime == (moved / _DUMP).stat().st_mtime
+    assert not (tmp_path / "server" / _REMOTE_BACKUPS).exists()
+
+
+@pytest.mark.parametrize("value", ["backups", "/home/deploy/my backups", "/home/deploy/x;id"])
+def test_fetch_refuses_backup_dir_unfit_for_server_shell(tmp_path: Path, value: str) -> None:
+    """Путь уходит в команды шелла сервера: относительный или с чужими символами — стоп."""
+    _server(tmp_path, content=b"PGDMP-test", age_hours=7)
+    _server_env(tmp_path, f"BACKUP_DIR={value}\n")
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert "BACKUP_DIR" in result.stderr and "абсолютный" in result.stderr
+    assert "ls " not in _calls(tmp_path) and "scp " not in _calls(tmp_path)
 
 
 def test_undecryptable_dump_leaves_no_stamp(tmp_path: Path) -> None:

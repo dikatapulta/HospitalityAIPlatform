@@ -38,6 +38,7 @@ from hospitality.modules.showroom import api as showroom_api
 from hospitality.modules.table_booking import api as table_booking_api
 from hospitality.platform.files import FilePurpose, delete_expired_files
 from hospitality.platform.staff_actions import delete_staff_actions_before
+from hospitality.platform.staff_problem_reports import delete_reports_before
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
@@ -91,16 +92,17 @@ class RetentionRunStats(NamedTuple):
     feedback_comments_cleared: int
     memos_deleted: int
     staff_help_unanswered_deleted: int
+    staff_problem_reports_deleted: int
     stays_deleted: int
     guests_deleted: int
     consent_records_deleted: int
-    # Снимки имён, строки журнала и приглашений, учёба «Наставника» стёртых учёток (spec 0097).
+    # Снимки имён, строки журнала и приглашений, учёба «Наставника» стёртых учёток (spec 0105).
     erased_staff_records_cleared: int
     # Тенанты, на которых упал прогон или хотя бы один шаг (ERR-CHANNEL-004, #410).
     tenants_failed: int = 0
     # Упавшие шаги всех тенантов (#1053 п. 5).
     steps_failed: int = 0
-    # Учётки, ставшие «Бывший сотрудник», — шаг после обхода отелей (spec 0097 §2.3).
+    # Учётки, ставшие «Бывший сотрудник», — шаг после обхода отелей (spec 0105 §2.3).
     erased_accounts_anonymized: int = 0
 
 
@@ -261,7 +263,11 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
             partial(staff_help_unanswered.delete_unanswered_before, cutoff),
             0,
         )
-        # Стёртые учётки — свой срок отеля от `users.erased_at` (spec 0097 §2.2).
+        # «Сообщить о проблеме» (spec 0097 §4) — тот же срок, 90 дней от записи.
+        problem_reports_deleted = await steps.run(
+            "staff_problem_reports", partial(delete_reports_before, cutoff), 0
+        )
+        # Стёртые учётки — свой срок отеля от `users.erased_at` (spec 0105 §2.2).
         erased_staff_cleared = 0
         due = await steps.run(
             "erased_staff",
@@ -332,6 +338,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         feedback_comments_cleared,
         memos_deleted,
         staff_help_deleted,
+        problem_reports_deleted,
         stay_data.stays_deleted,
         stay_data.guests_deleted,
         stay_data.consent_records_deleted,

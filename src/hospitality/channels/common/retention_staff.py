@@ -1,4 +1,4 @@
-"""Обезличивание стёртых учёток (spec 0097, issue #964) — шаги прохода ретеншна.
+"""Обезличивание стёртых учёток (spec 0105, issue #964) — шаги прохода ретеншна.
 
 Шаг отеля (`retention_steps.enforce_tenant`): `due_erased_staff` находит учётки, стёртые
 раньше срока отеля (`TenantConfig.erased_staff_retention_days`), а шаги `snapshot_steps` — по

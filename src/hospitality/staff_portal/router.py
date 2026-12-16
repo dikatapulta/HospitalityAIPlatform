@@ -80,6 +80,7 @@ from hospitality.staff_portal import (
     order_api,
     pages,
     passkey_notice_api,
+    problem_pages,
     push_api,
     queue_api,
     requests_pages,
@@ -200,6 +201,7 @@ router.include_router(showroom_pages.router)
 router.include_router(memos_pages.router)
 router.include_router(management_pages.router)
 router.include_router(demo_pages.router)
+router.include_router(problem_pages.router)
 
 # JSON-действия кабинета — в конце: служебные литеральные маршруты (/login,
 # /logout, /static/*, /invite/*) обязаны регистрироваться раньше шаблонных путей

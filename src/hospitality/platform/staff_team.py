@@ -95,6 +95,8 @@ class TenantMemberView(BaseModel):
     ai_consents: frozenset[AiRecipient] = frozenset()
     # Хранитель архива служебных записок (spec 0088 §3, `staff_memo_archive`).
     memo_archive_keeper: bool = False
+    # Есть доступ к табелю (spec 0096 §8, `staff_timesheet_access`).
+    timesheet_access: bool = False
     membership_status: MembershipStatus
     user_status: UserStatus
     last_active_at: datetime | None
@@ -209,6 +211,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             service_keys=list(membership.service_keys),
             ai_consents=AiRecipient.known(membership.ai_consents),
             memo_archive_keeper=membership.memo_archive_keeper,
+            timesheet_access=membership.timesheet_access is not None,
             membership_status=membership.status,
             user_status=user.status,
             last_active_at=last_active.get(user.id),

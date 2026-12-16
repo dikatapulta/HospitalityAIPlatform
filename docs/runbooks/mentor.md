@@ -122,7 +122,7 @@ WHERE slug = '<slug отеля>';
 
 По письму основатель стирает учётку и ставит удержание на спорные заявки —
 [subject-requests-staff.md](subject-requests-staff.md) §7, шаги 1–2; историю через срок отеля
-обезличит проход ретеншна ([spec 0097](../specs/0097-erased-staff-anonymization.md)).
+обезличит проход ретеншна ([spec 0105](../specs/0105-erased-staff-anonymization.md)).
 
 ## Назначить экзамен
 

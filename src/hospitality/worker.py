@@ -39,7 +39,9 @@ spec 0035 §8.1).
 автовыезд Stay, у которых вышел запас после расчётного часа (issue #225,
 spec 0043) — иначе забытый выезд держал бы комнату занятой вечно. Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
-со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058).
+со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058). Раз в
+`worker_timesheet_sync_interval_seconds` — `sync_punches()`: отметки терминалов
+учёта времени в табель у отелей с `timesheet_enabled` (spec 0096 §3).
 Планировщика по-прежнему нет (NG-8): «в 09:00 по времени отеля» — это условие
 внутри обычного шага цикла, а не расписание снаружи.
 
@@ -62,6 +64,9 @@ spec 0050 §6): раз в `worker_staff_push_interval_seconds` зовёт тел
 
 Подписчики регистрируются здесь явно — это аналог include_router в app.py:
 новый модуль добавляет свою пару (событие, обработчик) в register_subscribers.
+
+Счётчики этого процесса отдаёт его собственный адрес метрик — порт
+`WORKER_METRICS_PORT` внутри docker-сети (`shared/metrics_server.py`, #53).
 """
 
 from __future__ import annotations
@@ -94,13 +99,18 @@ from hospitality.channels.telegram.usage_pulse import ERR_USAGE_QUIET_DAY, send_
 from hospitality.channels.web.documents import messages as act_request_messages
 from hospitality.channels.web.menu import messages as room_service_messages
 from hospitality.channels.web.table import messages as table_booking_messages
+from hospitality.channels.whatsapp import push as whatsapp_push
+from hospitality.channels.whatsapp import redelivery as whatsapp_redelivery
+from hospitality.channels.whatsapp.client import build_whatsapp_sender
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.pms import build_pms
+from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.documents import api as documents_api
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.table_booking import api as table_booking_api
+from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.platform.events import CanaryCreated, SuperadminActed, echo_canary_created
 from hospitality.platform.superadmin_alerts import build_superadmin_alert_handler
 from hospitality.preflight import run_preflight
@@ -114,9 +124,11 @@ from hospitality.shared.events import (
 )
 from hospitality.shared.heartbeat import record_worker_heartbeat
 from hospitality.shared.logging import configure_logging, get_logger
+from hospitality.shared.metrics_server import start_worker_metrics_server
 from hospitality.shared.outbox_alerts import alert_dead_letter_events
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.pms import set_pms
+from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 from hospitality.shared.sentry import init_sentry
 from hospitality.staff_portal.memos_digest import send_memo_digests
@@ -198,6 +210,13 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # (issue #209): реплику кладёт в outbox процесс app (обработчик вебхука),
     # дожимает — этот процесс.
     telegram_redelivery.register(sender=sender)
+    # WhatsApp (spec 0102 §4): дожим ответа гостю и доставка итога заявки гостю,
+    # молчащему в WhatsApp, — окно 24 часа и шаблоны. Регистрируются и при снятом
+    # ENABLE_WHATSAPP: диалог, оставшийся с прошлого включения, получит «не ушло»
+    # (ERR-WHATSAPP-002) и «⚠️» службе, а не тихую запись в историю.
+    whatsapp_sender = build_whatsapp_sender(get_settings())
+    whatsapp_redelivery.register(sender=whatsapp_sender)
+    whatsapp_push.register(sender=whatsapp_sender)
     # Вход и действия суперадмина — уведомление основателю алерт-ботом
     # (spec 0044 §6): событие пишется в одной транзакции с действием, а пара
     # TELEGRAM_ALERT_* есть только у этого процесса.
@@ -265,6 +284,8 @@ async def run_worker(iterations: int | None = None) -> None:
     set_web_push(build_web_push(get_settings()))
     # Источник проживаний (spec 0058 §2.1): сверку со снимком ведёт этот процесс.
     set_pms(build_pms(get_settings(), max_guests=guests_api.MAX_GUESTS_PER_STAY))
+    # Источник отметок табеля (spec 0096 §3): синхронизацию ведёт этот процесс.
+    set_time_clock(build_time_clock(get_settings()))
     # Отправитель Telegram — один на процесс: его делят подписчики-уведомления
     # и напоминания о невзятых заявках (spec 0028).
     sender = build_telegram_sender(get_settings())
@@ -364,6 +385,9 @@ async def _run_cycle(
     )
     last_pms_sync_at = utc_now() - timedelta(
         seconds=get_settings().worker_pms_sync_interval_seconds
+    )
+    last_timesheet_sync_at = utc_now() - timedelta(
+        seconds=get_settings().worker_timesheet_sync_interval_seconds
     )
     last_dead_letter_alert_at = utc_now() - timedelta(
         seconds=get_settings().worker_dead_letter_alert_interval_seconds
@@ -504,6 +528,19 @@ async def _run_cycle(
                 )
             last_pms_sync_at = now
 
+        if (
+            now - last_timesheet_sync_at
+        ).total_seconds() >= get_settings().worker_timesheet_sync_interval_seconds:
+            try:
+                await timesheet_api.sync_punches()
+            except Exception:  # сбой отеля ловит сам проход; здесь — список отелей, БД
+                logger.error(
+                    "timesheet_sync_failed",
+                    error_code=timesheet_api.ERR_CLOCK_SYNC_FAILED,
+                    exc_info=True,
+                )
+            last_timesheet_sync_at = now
+
         retention_interval = get_settings().worker_retention_interval_seconds
         if (now - last_retention_at).total_seconds() >= retention_interval:
             try:
@@ -525,6 +562,9 @@ def main() -> None:  # pragma: no cover — точка входа процесс
     # Sentry воркера (Task 0018, §10.4): ERROR-логи (worker_iteration_failed
     # и т.п.) и падение процесса становятся событиями с контекстом тенанта.
     init_sentry(get_settings())
+    # Свой адрес метрик (#53, spec 0018 §2): счётчики этого процесса `/metrics`
+    # приложения не видит — реестр Prometheus у каждого процесса свой.
+    start_worker_metrics_server()
     logger.info("worker_started")
     asyncio.run(run_worker())
 

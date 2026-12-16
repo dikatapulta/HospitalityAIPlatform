@@ -121,7 +121,7 @@ def parse_password_external_id(external_id: str) -> tuple[uuid.UUID, str] | None
 
 
 def released_password_external_id(tenant_id: uuid.UUID, user_id: uuid.UUID) -> str:
-    """Логин обезличенной учётки (spec 0097 §2.3): `<tenant_id>:~<user_id>`. Знак `~` вне
+    """Логин обезличенной учётки (spec 0105 §2.3): `<tenant_id>:~<user_id>`. Знак `~` вне
     формата логина — `parse_password_external_id` вернёт None, войти этой строкой нельзя, а
     прежний логин свободен; `user_id` держит уникальность `(kind, external_id)`."""
     return f"{tenant_id}:~{user_id}"

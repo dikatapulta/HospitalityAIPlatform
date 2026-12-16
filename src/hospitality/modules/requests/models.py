@@ -308,7 +308,7 @@ class ServiceRequest(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     paid_by_display_name: Mapped[str | None] = mapped_column(String(255))
-    # Открытый спор с гостем (spec 0097 §2.4, миграция 0101): пока в будущем, обезличивание
+    # Открытый спор с гостем (spec 0105 §2.4, миграция 0105): пока в будущем, обезличивание
     # стёртой учётки не трогает имена сотрудников на этой заявке. Ставит суперадмин SQL'ом.
     staff_names_hold_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
     # Службы создателя формой кабинета на момент создания (spec 0063 §2,
