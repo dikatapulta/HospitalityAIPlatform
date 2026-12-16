@@ -64,7 +64,7 @@ AREAS: tuple[Area, ...] = (
             "src/hospitality/platform/staff_superadmin.py",
             "src/hospitality/staff_portal/login.py",
             "src/hospitality/staff_portal/entry_limits.py",
-            "src/hospitality/channels/telegram/binding.py",
+            "src/hospitality/channels/common/binding.py",
             "src/hospitality/modules/guests/bindlink.py",
             "src/hospitality/modules/guests/logins.py",
         ),

@@ -40,6 +40,10 @@ from hospitality.platform.room_service_config import RoomServiceCatalogConfig, R
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
+from hospitality.platform.whatsapp_config import (
+    WhatsAppTemplate,
+    ensure_known_whatsapp_template_kinds,
+)
 
 # Версия структуры конфига (§6). Повышается только при несовместимом
 # изменении схемы — вместе со скриптом миграции конфигов всех тенантов.
@@ -294,6 +298,17 @@ class TenantConfig(RequestSettings):
     # включённом `ENABLE_CONCIERGE_CITY`. Источник — файл профиля; нет ключа —
     # прежнее значение. Аддитивно → версия 1.
     concierge_city: ConciergeCity | None = None
+    # Шаблоны WhatsApp (spec 0102 §4.3): вид уведомления → одобренный Meta шаблон.
+    # Вида нет — гостю, молчащему больше суток, оно не уходит, служба получает «⚠️».
+    # Пишет основатель по docs/runbooks/whatsapp.md, шаг 5. Аддитивно → версия 1.
+    whatsapp_templates: dict[str, WhatsAppTemplate] = Field(default_factory=dict)
+
+    @field_validator("whatsapp_templates")
+    @classmethod
+    def _whatsapp_template_kinds_must_be_known(
+        cls, value: dict[str, WhatsAppTemplate]
+    ) -> dict[str, WhatsAppTemplate]:
+        return ensure_known_whatsapp_template_kinds(value)
 
     @field_validator("service_quotas")
     @classmethod

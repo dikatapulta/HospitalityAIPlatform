@@ -25,6 +25,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /api/v1/requests/{request_id}": (401, 404),
     "POST /api/v1/requests/{request_id}/status": (401, 422),
     "POST /channels/telegram/webhook": (403, 403),
+    # Канал WhatsApp (spec 0102): на копии ENABLE_WHATSAPP выключен — маршрута нет.
+    "GET /channels/whatsapp/webhook": (404, 404),
+    "POST /channels/whatsapp/webhook": (404, 404),
     "GET /g/static/almaty-wallpaper.jpg": (200, 200),
     "GET /g/static/chat-icon-180.png": (200, 200),
     "GET /g/static/chat-icon-192.png": (200, 200),
