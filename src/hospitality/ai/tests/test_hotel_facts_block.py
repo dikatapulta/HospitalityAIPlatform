@@ -73,7 +73,7 @@ def _today_in_almaty(monkeypatch: pytest.MonkeyPatch) -> None:
     границы по поясу отеля настоящим, а не тестовым.
     """
     monkeypatch.setattr(
-        "hospitality.platform.config.utc_now",
+        "hospitality.platform.hotel_facts.utc_now",
         lambda: datetime(2026, 8, 15, 6, 0, tzinfo=UTC),
     )
 
@@ -159,13 +159,13 @@ async def test_expired_fact_is_not_rendered_but_last_day_is(
     await _configure(demo_tenant, FACTS)
 
     monkeypatch.setattr(
-        "hospitality.platform.config.utc_now",
+        "hospitality.platform.hotel_facts.utc_now",
         lambda: datetime(2026, 8, 15, 6, 0, tzinfo=UTC),
     )
     assert "Бассейн" in await _system_prompt(demo_tenant)
 
     monkeypatch.setattr(
-        "hospitality.platform.config.utc_now",
+        "hospitality.platform.hotel_facts.utc_now",
         lambda: datetime(2026, 8, 15, 20, 0, tzinfo=UTC),
     )
     last_day_passed = await _system_prompt(demo_tenant)

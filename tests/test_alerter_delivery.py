@@ -15,17 +15,17 @@ import pytest
 from structlog.testing import capture_logs
 
 from hospitality.shared.config import Settings, get_settings
-from hospitality.tools.alerter import (
-    ERR_BACKUP_STALE,
+from hospitality.tools.alerter import run_alerter
+from hospitality.tools.alerter_app import (
     ERR_ERROR_SPIKE,
-    ERR_LLM_BUDGET_NEAR_LIMIT,
     ERR_OUTBOX_BACKLOG,
     ERR_READY_UNAVAILABLE,
     ERR_WORKER_STALLED,
-    ProbeResult,
-    run_alerter,
 )
+from hospitality.tools.alerter_backup import ERR_BACKUP_STALE
 from hospitality.tools.alerter_delivery import SendOutcome, TelegramAlertChannel
+from hospitality.tools.alerter_llm import ERR_LLM_BUDGET_NEAR_LIMIT
+from hospitality.tools.alerter_probe import ProbeResult
 from hospitality.tools.alerter_retention import ERR_GUEST_TEXT_OVERDUE
 from tests.test_alerter import (
     SAMPLE_METRICS,
