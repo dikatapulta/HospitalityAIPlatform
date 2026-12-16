@@ -82,7 +82,7 @@ guest.py:  request_origins(conversation) → ids
 ```
 
 Статус — описанием, не значением enum (#862): сырое `new` модель цитировала
-гостю. Таблица описаний — `_REQUEST_STATUS_FOR_MODEL` в `ai/orchestrator.py`.
+гостю. Таблица описаний — `_REQUEST_STATUS_FOR_MODEL` в `ai/system_prompt_blocks.py`.
 
 Промпт `concierge_v4` (версия — новая строка, §7.5) получает правила:
 
