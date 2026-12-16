@@ -40,7 +40,9 @@
   же транзакцией. Сбой отеля — ERR-CLOCK-001 в лог, остальные отели идут дальше.
 
 Права — отметка `timesheet_access` на членстве (`platform/staff_timesheet_access.py`, spec 0096
-§8): проверяет вызывающий (кабинет, #1477), сервис доступа не решает.
+§8): проверяет вызывающий (кабинет, #1477), сервис доступа не решает. Ставит её суперадмин,
+ведущих — не больше `timesheet.max_keepers` (ERR-AUTH-022); новую ссылку пароля сотруднику
+с доступом выдаёт только суперадмин.
 
 ## Конфигурация
 
@@ -76,7 +78,8 @@ Kernel: `platform` (конфиг тенанта, членство), `shared` (п
 
 - `time_clock_sync_total{outcome}` — синхронизации отеля: `ok` | `failed`.
 - `timesheet_punches_ingested_total{source}` — новые отметки после коммита; повторы не считаются.
-- Логи: `timesheet.punches_synced` (fetched, inserted), `timesheet.sync_failed` (ERR-CLOCK-001),
+- Логи: `timesheet.punches_synced` (fetched, inserted), `timesheet.sync_failed` (ERR-CLOCK-001,
+  отель), `timesheet_sync_failed` (ERR-CLOCK-001, весь проход — шаг `worker.py`),
   `timesheet.employee_added`, `timesheet.clock_id_mapped` — только id и счётчики, без ФИО и номеров.
 
 ## Типовые сценарии изменения
