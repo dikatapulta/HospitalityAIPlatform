@@ -85,6 +85,7 @@ from hospitality.platform.memo_config import (
     DEFAULT_MEMO_TEMPLATES,
 )
 from hospitality.platform.models import Tenant
+from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import QUOTA_PRICE_MINOR_PER_TENGE, ServiceQuota
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
@@ -249,7 +250,8 @@ def build_config(
     настройкой `memo_deposit_refund` (spec 0095 §3), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), табель — флаг `timesheet_enabled`
-    с правилами `timesheet` (spec 0096 §5), вид
+    с правилами `timesheet` (spec 0096 §5), раздел «Продажи» — флаг `sales_enabled`
+    с правилами отдела `sales` (spec 0098 §2, §10), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
     `guest_reminder_raise_after` (spec 0070 §6) переносятся из прежнего конфига — это
@@ -333,6 +335,8 @@ def build_config(
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
             cabinet_sections=previous.cabinet_sections if previous else None,
+            sales_enabled=previous.sales_enabled if previous else False,
+            sales=previous.sales if previous else SalesConfig(),
             erased_staff_retention_days=(
                 previous.erased_staff_retention_days
                 if previous

@@ -39,6 +39,7 @@ from hospitality.platform.models import (
     UserIdentityKind,
     UserStatus,
 )
+from hospitality.platform.sales_access import SalesAccess
 from hospitality.platform.staff_actions import StaffActor
 from hospitality.platform.staff_credentials import (
     TIMING_EQUALIZER_HASH,
@@ -197,6 +198,8 @@ class StaffContext(StaffAudience):
     session_locks_at: datetime | None = None
     # Отметки согласия на ИИ-разделы этого отеля (spec 0082 §2.1) — с членством.
     ai_consents: frozenset[AiRecipient] = frozenset()
+    # Отметка доступа к «Продажам» (spec 0098 §9) — с членством; пустая — раздела нет.
+    sales_access: SalesAccess = SalesAccess()
 
     def has_ai_consent(self, recipient: AiRecipient) -> bool:
         """Можно ли отдавать тексты этого человека получателю (spec 0082 §2.3).
@@ -559,6 +562,7 @@ async def load_staff_context(active: ActiveStaffUser, tenant_slug: str) -> Staff
         session_locked=active.locked,
         session_locks_at=active.locks_at,
         ai_consents=AiRecipient.known(membership.ai_consents),
+        sales_access=SalesAccess.from_marks(membership.sales_access),
     )
 
 
