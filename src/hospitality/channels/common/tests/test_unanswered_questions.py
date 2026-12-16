@@ -22,7 +22,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from hospitality.ai.gateway.api import MockTurn, ScriptedLlmProvider, ToolCall
-from hospitality.ai.orchestrator import UNANSWERED_QUESTION_TOOL_NAME
+from hospitality.ai.unanswered_question import UNANSWERED_QUESTION_TOOL_NAME
 from hospitality.channels.base import MessageKind, NormalizedMessage
 from hospitality.channels.common import guest_turn as guest_turn_module
 from hospitality.channels.common.guest_turn import run_guest_turn
