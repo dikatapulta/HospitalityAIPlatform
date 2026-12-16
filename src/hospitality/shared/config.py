@@ -349,6 +349,10 @@ class Settings(BaseSettings):
     # issue #950): False — пункта меню нет, страница 404. Черновик analytics v1:
     # гостевая копия — по слову основателя (docs/runbooks/pilot-copy.md). Читает только app.
     enable_manager_report: bool = False
+    # Учёт подписки отеля (issue #1195, spec 0097 §2.6): ведомость за месяц командой
+    # оператора `tools/billing`. Выключено — каждая команда отказывает и ничего не пишет;
+    # staging — через STAGING_ALL_FEATURES. Читает только команда в app.
+    enable_billing_ledger: bool = False
 
     # Раздел «Диалоги» — переписка гостя с ботом для ресепшена и менеджера (spec 0067
     # §2.6, issue #767): False — пункта меню и ссылки «Открыть диалог» нет, страницы 404.

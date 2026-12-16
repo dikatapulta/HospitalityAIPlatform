@@ -78,6 +78,8 @@ _READERS: dict[str, frozenset[str]] = {
             "DEMO_3D_URL",
             "ENABLE_STAFF_STATS",
             "ENABLE_MANAGER_REPORT",
+            # Учёт подписки (spec 0097 §2.6): команда оператора в app.
+            "ENABLE_BILLING_LEDGER",
             "ENABLE_STAFF_CONVERSATIONS",
             # Вопросы без ответа (#1161): ход гостя и кабинет — только app.
             "ENABLE_UNANSWERED_QUESTIONS",

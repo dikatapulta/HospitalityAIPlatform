@@ -49,7 +49,7 @@
 | `staff_invite_reissue.py` | «Новая ссылка» у приглашения и истёкшие в списке ([spec 0037](../../../docs/specs/0037-staff-hotel-login.md) §4): `reissue_invite` меняет токен и срок в той же строке, `list_expired_invites` — истёкшие за 14 дней; выделено из `staff_invites.py` (R-3) | #944 |
 | `staff_invite_batch.py` | Приглашения списком ([spec 0072](../../../docs/specs/0072-mentor-exam-rollout.md) §4): до 100 строк «имя — логин» с одними уровнем и службами — весь список или ни одного (`ERR-AUTH-012` с номерами строк в `details`), одной транзакцией; выделено из `staff_invites.py` (R-3) | #898 |
 | `staff_invite_limit.py` | Лимит выпуска приглашений по (tenant, менеджер), общий для трёх дверей выпуска — по одному, списком и «Новая ссылка» (`ERR-AUTH-019`, 429): проверка до записи, учёт только выпущенного | #163 |
-| `staff_logins.py` | Входы персонала отеля в кабинет за окно (`count_staff_logins` → `StaffLogins(logins, people)`): новые сессии по членству, без суперадмина — число «пульса пользы» копии сводки основателю ([spec 0035](../../../docs/specs/0035-pilot-measurability.md) §8.1) | #1050 |
+| `staff_logins.py` | Входы персонала отеля в кабинет за окно (`count_staff_logins` → `StaffLogins(logins, people)`): новые сессии по членству, без суперадмина — число «пульса пользы» копии сводки основателю ([spec 0035](../../../docs/specs/0035-pilot-measurability.md) §8.1); действующие учётки отеля (`count_active_staff_accounts`) — счётчик ведомости подписки ([spec 0097](../../../docs/specs/0097-subscription-ledger.md) §2.1) | #1050, #1195 |
 | `staff_problem_reports.py` | «Сообщить о проблеме» ([spec 0097](../../../docs/specs/0097-staff-problem-report.md)): модель `StaffProblemReport` — сообщение сотрудника о сбое кабинета без имени и `user_id`, запись, список суперадмина, счёт копии утренней сводки основателю и удаление ретеншном | #1055 |
 | `staff_team.py` | Состав команды тенанта (spec 0033 §7): список членств с логином, службами и активностью, смена уровня и служб, отметки согласия на ИИ-разделы (`set_member_ai_consents`, spec 0082), отключение сотрудника, «Сбросить подпись» (`reset_member_passkeys`, spec 0077 §4); службы, у которых есть активный сотрудник (`staffed_service_keys` — лестница spec 0045 §4), и активные сотрудники одной службы (`active_service_member_ids` — этажи spec 0053); выделено из `staff_auth.py` (R-3) | #48 PR F, #368, #472 |
 | `staff_services.py` | Службы сотрудника ([spec 0045](../../../docs/specs/0045-services-and-levels.md) §2, §3, §6): ключи служб ресепшена, уборки (spec 0046 §3) и бухгалтерии (spec 0049 Р-1), `has_reception`, `has_housekeeping`, `sees_all_services` (ресепшен и менеджер — заявки всех служб), приведение списка служб к записи по категориям отеля (`normalize_service_keys`, `ERR-AUTH-015`) | #472, #476 |
@@ -418,6 +418,8 @@
   - `staff_logins.count_staff_logins(tenant_id, *, created_after, created_before)
     -> StaffLogins(logins, people)` — новые сессии кабинета сотрудников отеля в
     полуоткрытом окне (spec 0035 §8.1); суперадмин не в счёте.
+  - `staff_logins.count_active_staff_accounts(tenant_id) -> int` — действующие членства
+    отеля с действующей личностью, без суперадмина, на момент вызова (spec 0097 §2.1).
   - `staff_problem_reports` (spec 0097, под `tenant_context`): `record_report(text, page)`,
     `list_reports(*, created_after, limit) -> list[ProblemReportRow]`,
     `count_reports(*, created_after, created_before) -> int` (окно полуоткрытое) и

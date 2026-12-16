@@ -473,6 +473,7 @@ source_modules = [
     # Доменные модули — друг другу соседи (§5.1). Свои внутренности модулю
     # доступны: пару «модуль → его же подмодуль» import-linter пропускает сам
     # (перекрытие source и forbidden, as_packages по умолчанию).
+    "hospitality.modules.billing",
     "hospitality.modules.concierge",
     "hospitality.modules.documents",
     "hospitality.modules.feedback",
@@ -486,6 +487,13 @@ source_modules = [
     "hospitality.modules.table_booking",
 ]
 forbidden_modules = [
+    "hospitality.modules.billing.export",
+    "hospitality.modules.billing.models",
+    "hospitality.modules.billing.periods",
+    "hospitality.modules.billing.plans",
+    "hospitality.modules.billing.pricing",
+    "hospitality.modules.billing.schemas",
+    "hospitality.modules.billing.statements",
     "hospitality.modules.requests.models",
     "hospitality.modules.requests.service",
     "hospitality.modules.requests.day_summary",

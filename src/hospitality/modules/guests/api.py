@@ -10,7 +10,10 @@ import-linter). Здесь нет логики, только контракт. H
 
 from __future__ import annotations
 
-from hospitality.modules.guests.arrivals import list_stays_checked_in_between
+from hospitality.modules.guests.arrivals import (
+    count_stays_checked_in_between,
+    list_stays_checked_in_between,
+)
 from hospitality.modules.guests.bindlink import (
     issue_bind_link,
     start_guest_session_by_bind_link,
@@ -112,6 +115,7 @@ __all__ = [
     "close_overdue_stays",
     "count_guest_logins",
     "count_stay_sessions",
+    "count_stays_checked_in_between",
     "delete_expired_stay_data",
     "extend_stay",
     "find_active_stay",
