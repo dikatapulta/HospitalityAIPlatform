@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from prometheus_client import REGISTRY
 
-from hospitality.ai.gateway import service
+from hospitality.ai.gateway import budget
 from hospitality.ai.gateway.api import refresh_call_outcome_metrics
 from hospitality.ai.gateway.models import LlmCallLog, LlmCallStatus
 from hospitality.ai.gateway.purposes import LlmPurpose
@@ -47,7 +47,7 @@ def _noon_utc() -> Iterator[None]:
     # Своя MonkeyPatch, как у `_frozen_ratelimit_clock` (tests/conftest.py): автофикстура
     # с `monkeypatch` откатывала бы POSTGRES_DB после удаления тестовой БД.
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(service, "utc_now", lambda: NOON)
+        patch.setattr(budget, "utc_now", lambda: NOON)
         yield
 
 
