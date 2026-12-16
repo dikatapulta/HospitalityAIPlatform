@@ -785,6 +785,30 @@ async def test_onboarding_keeps_cabinet_sections_of_existing_tenant() -> None:
     assert (await _stored_config()).cabinet_sections == ("handover", "ideas", "memos")
 
 
+async def test_onboarding_keeps_erased_staff_retention_of_existing_tenant() -> None:
+    """Срок до обезличивания стёртой учётки (spec 0097 §2.1) в профиле не живёт — повторный
+    онбординг его не возвращает к 90 дням (класс #177)."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_telegram_only=True,
+    )
+    config = await _stored_config()
+    assert config.erased_staff_retention_days == 90
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session, tenant_id, config.model_copy(update={"erased_staff_retention_days": 180})
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    assert (await _stored_config()).erased_staff_retention_days == 180
+
+
 async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     """Флаг записок, шаблоны менеджера, срок хранения и праздники (spec 0077 §6–§8) в профиле
     отеля не живут — повторный онбординг их не стирает (класс #177): иначе срок объяснения

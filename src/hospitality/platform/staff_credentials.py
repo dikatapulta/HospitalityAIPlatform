@@ -120,6 +120,13 @@ def parse_password_external_id(external_id: str) -> tuple[uuid.UUID, str] | None
         return None
 
 
+def released_password_external_id(tenant_id: uuid.UUID, user_id: uuid.UUID) -> str:
+    """Логин обезличенной учётки (spec 0097 §2.3): `<tenant_id>:~<user_id>`. Знак `~` вне
+    формата логина — `parse_password_external_id` вернёт None, войти этой строкой нельзя, а
+    прежний логин свободен; `user_id` держит уникальность `(kind, external_id)`."""
+    return f"{tenant_id}:~{user_id}"
+
+
 async def hash_password(password: str, *, personal: Iterable[str], hotel: Iterable[str]) -> str:
     """argon2id-хэш пароля; сначала политика (`staff_password_policy`: ERR-AUTH-007,
     ERR-AUTH-016) по логину и имени (`personal`) и словам отеля (`hotel`)."""

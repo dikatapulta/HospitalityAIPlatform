@@ -56,6 +56,7 @@
 | `staff_memo_archive.py` | Хранитель архива служебных записок ([spec 0088](../../../docs/specs/0088-memo-archive.md) §3): отметка на членстве, ставит и снимает только суперадмин (`set_memo_archive_keeper`), не больше двух действующих на отель, с флагом допсоглашения `memo_archive_selection_enabled` — пяти (`ERR-AUTH-021`, #1396); строка журнала изменений и `SuperadminActed` в транзакции действия; проверка права по базе (`memo_archive_access`): суперадмин отеля — хранитель по умолчанию, без отметки и вне предела | #1214, #1358, #1396 |
 | `superadmin_alerts.py` | Подписчик `SuperadminActed`: текст уведомления основателю (отель, время, роль — без логинов и имён) → алерт-бот `TELEGRAM_ALERT_*` (spec 0044 §6); тем же путём — сброс пароля менеджером (#944) и новый менеджер (#970) | #377 |
 | `staff_actions.py` | Журнал изменений кабинета ([spec 0041](../../../docs/specs/0041-staff-changes-log.md)): `StaffActor` (личность действия), запись строки в сессии действия, чтение дня для страницы, строки заявок для итогов по сотруднику ([spec 0065](../../../docs/specs/0065-staff-stats.md)), удаление по сроку для ретеншна | #370, #704 |
+| `staff_erasure.py` | Обезличивание стёртой учётки — доля ядра ([spec 0097](../../../docs/specs/0097-erased-staff-anonymization.md)): `FORMER_STAFF_NAME`, `erased_members(tenant_id, *, erased_before)`, `clear_erased_staff_records(user_ids)` — журнал изменений и приглашения отеля под `tenant_context`, `pending_accounts()`, `anonymize_accounts(user_ids)` — имя «Бывший сотрудник», логины `staff_credentials.released_password_external_id`. Порядок и сроки — `channels/common/retention_staff.py`; срок — `TenantConfig.erased_staff_retention_days` (30–365, умолчание 90), отсчёт — `users.erased_at` (ставит `staff_superadmin.erase_member`) |
 | `files.py` | Файлы тенанта ([spec 0047](../../../docs/specs/0047-file-storage.md), ADR-022) — единственная дверь модулей к хранилищу: модель `UploadedFile`, `store_upload`, `read_file`, `copy_file` (те же байты под новым ключом — «на основе» записки, spec 0077 §5.2), `delete_file`, ретеншн `delete_expired_files`, HTTP-выдача `file_response`; коды `ERR-FILES-004…006` | #491, #1369 |
 | `file_rejections.py` | Отказ в приёме файла: коды `ERR-FILES-001…003` и тексты по назначению — у вложения записки свои (spec 0077 §9) | #1369 |
 | `file_antivirus.py` | Антивирус на пути приёма ([spec 0075](../../../docs/specs/0075-guest-file-antivirus.md)): `scan_for_viruses` — PDF и DOCX через порт `VirusScanPort` до шифрования; заражён — `ERR-FILES-007`, антивирус не ответил — `ERR-FILES-008` (файл не принят) | #502 |
@@ -97,7 +98,9 @@
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,
   срок хранения `memo_retention_days`, праздники `holidays` и час утреннего уведомления
-  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), флаг
+  `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), срок
+  до обезличивания стёртой учётки `erased_staff_retention_days` (spec 0097 §2.1; 30–365, умолчание
+  90, онбординг переносит), флаг
   «На ознакомление» `memo_acknowledgements_enabled` (§13.7 там же; умолчание `false`, онбординг
   переносит), логотип печатных бумаг `document_logo_file_id` (§5.1 там же;
   менеджер в кабинете, онбординг переносит), вид гостевого чата `guest_chat_look`

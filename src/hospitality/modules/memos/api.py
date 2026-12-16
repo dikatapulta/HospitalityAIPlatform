@@ -61,6 +61,7 @@ from hospitality.modules.memos.digest import (
     mark_digest_sent,
     waiting_digest,
 )
+from hospitality.modules.memos.erased_staff import staff_held_by_memos
 from hospitality.modules.memos.evidence_schemas import (
     DeviceEvidence,
     MemoEvidence,
@@ -274,6 +275,7 @@ __all__ = [
     "revoke_signature_sample",
     "same_hotel_day",
     "set_signature_sample",
+    "staff_held_by_memos",
     "update_draft",
     "update_explanation",
     "waiting_digest",

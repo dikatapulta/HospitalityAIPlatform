@@ -8,6 +8,7 @@ import-linter). Здесь нет логики, только контракт.
 
 from __future__ import annotations
 
+from hospitality.modules.housekeeping.erased_staff import clear_erased_staff_names
 from hospitality.modules.housekeeping.events import (
     RoomTurnoverReported,
     RoomTurnoverStatusChanged,
@@ -60,6 +61,7 @@ __all__ = [
     "TurnoverReport",
     "TurnoverStatus",
     "change_turnover_status",
+    "clear_erased_staff_names",
     "clear_expired_inspection_notes",
     "count_cleaned_since",
     "floor_of_room",

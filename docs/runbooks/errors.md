@@ -1049,7 +1049,9 @@ spec 0027 назывался гостевой rate-limit, теперь — **ERR
   прошли, #1053), либо тенант целиком (`tenant_id` без `step`), либо прогон целиком
   (лог из `hospitality/worker.py` без `tenant_id`). Упал шаг `requests`,
   `room_service_orders` или `table_bookings` — данные о проживании этого тенанта ждут
-  следующего прогона (WARNING `guest_text_retention_stay_data_postponed`). Данные при этом НЕ
+  следующего прогона (WARNING `guest_text_retention_stay_data_postponed`). Упал шаг
+  `erased_staff` или `erased_staff:<таблица>` (тенант) либо `erased_accounts` (без `tenant_id`) —
+  имена стёртых учёток в этом прогоне не обезличены, следующий повторит (spec 0097). Данные при этом НЕ
   потеряны — наоборот: старые тексты (`messages`, вопросы без ответа
   `unanswered_questions`, опустевшие `conversations`, свободный текст заявок)
   не удалены/не обезличены в этом прогоне. Цикл

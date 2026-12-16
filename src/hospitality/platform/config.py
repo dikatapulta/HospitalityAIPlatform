@@ -108,6 +108,12 @@ DEFAULT_REQUEST_REMINDER_MINUTES: Final = 30
 DEFAULT_GUEST_REMINDER_RAISE_AFTER: Final = 2
 MAX_GUEST_REMINDER_RAISE_AFTER: Final = 10
 
+# Срок отеля от стирания учётки до обезличивания (spec 0097 §2.1): меньше 30 дней отель не
+# успеет назвать спор, больше года цели нет — спор держит удержание на заявке (§2.4).
+DEFAULT_ERASED_STAFF_RETENTION_DAYS: Final = 90
+MIN_ERASED_STAFF_RETENTION_DAYS: Final = 30
+MAX_ERASED_STAFF_RETENTION_DAYS: Final = 365
+
 # Запас автовыезда после расчётного часа по умолчанию (spec 0043 §2.1): к 14:00,
 # обычному часу заезда, комната свободна для следующего гостя. Чат гостя гаснет
 # ещё в расчётный час (ADR-008 Q8), поэтому длинный запас гостю ничего не даёт.
@@ -575,6 +581,14 @@ class TenantConfig(BaseModel):
     # ключ чтение не роняет (#387). Пишет `tools/cabinet_sections`; в профиле отеля поля
     # нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1 (§6).
     cabinet_sections: tuple[str, ...] | None = None
+    # Срок от «Стереть учётку» до обезличивания её имени и логина (spec 0097 §2.1, #964): время
+    # отелю назвать спор с гостем. В профиле отеля поля нет — онбординг переносит прежнее
+    # значение (класс #177). Аддитивно → версия 1 (§6).
+    erased_staff_retention_days: int = Field(
+        default=DEFAULT_ERASED_STAFF_RETENTION_DAYS,
+        ge=MIN_ERASED_STAFF_RETENTION_DAYS,
+        le=MAX_ERASED_STAFF_RETENTION_DAYS,
+    )
 
     @field_validator("cabinet_sections")
     @classmethod

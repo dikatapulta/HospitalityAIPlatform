@@ -241,6 +241,8 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(255))
     status: Mapped[UserStatus] = mapped_column(_user_status_column_type, default=UserStatus.ACTIVE)
     is_platform_admin: Mapped[bool] = mapped_column(default=False)
+    # Когда учётку стёрли (spec 0044 §5): от него срок отеля до обезличивания (spec 0097 §2.1).
+    erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 

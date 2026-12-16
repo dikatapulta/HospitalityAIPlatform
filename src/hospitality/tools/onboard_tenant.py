@@ -59,6 +59,7 @@ from hospitality.modules.requests.api import (
 )
 from hospitality.platform.config import (
     DEFAULT_DAILY_SUMMARY_LOCAL_TIME,
+    DEFAULT_ERASED_STAFF_RETENTION_DAYS,
     DEFAULT_GUEST_REMINDER_RAISE_AFTER,
     DEFAULT_MENTOR_EXAM_PASS_PERCENT,
     DEFAULT_MENTOR_EXAM_QUESTION_COUNT,
@@ -330,6 +331,11 @@ def build_config(
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
             cabinet_sections=previous.cabinet_sections if previous else None,
+            erased_staff_retention_days=(
+                previous.erased_staff_retention_days
+                if previous
+                else DEFAULT_ERASED_STAFF_RETENTION_DAYS
+            ),
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous
