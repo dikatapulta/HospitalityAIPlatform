@@ -7,7 +7,7 @@ BIN := $(VENV)/bin
 # Голый `make` создаёт окружение, как и до появления цели queue (она первая только для читаемости).
 .DEFAULT_GOAL := venv
 
-.PHONY: queue pool worktrees-clean later founder-review decisions venv lock check audit fmt test migrate seed dev dev-down dev-logs smoke smoke-staging backup-fetch backup-fetch-pilot deploy-staging
+.PHONY: queue pool worktrees-clean later founder-review decisions venv lock check audit fmt test migrate seed incident dev dev-down dev-logs smoke smoke-staging backup-fetch backup-fetch-pilot deploy-staging
 
 queue: ## С чего начинается сессия: очередь работ (docs/QUEUE.md) + живое состояние PR и issue
 	./ops/queue.sh
@@ -68,6 +68,12 @@ migrate: ## Применить миграции БД к локальной ср�
 
 seed: ## Создать демо-тенанта Demo Hotel и его категории заявок (идемпотентно; make dev и make migrate уже выполнены)
 	$(BIN)/python -m hospitality.tools.seed
+
+# На сервере та же команда идёт внутри контейнера app, логи — через вход (docs/runbooks/alerts.md).
+incident: ## Хронология запроса и черновик отчёта по correlation id (spec 0097): ID=<id> LOGS="<файлы, .gz тоже>"; черновик — incident-<ID>.md
+	@test -n "$(ID)" || { echo 'Нужен correlation id: make incident ID=<id> LOGS="<файлы логов>"' >&2; exit 2; }
+	@$(BIN)/python -m hospitality.tools.incident '$(ID)' $(LOGS) > 'incident-$(ID).md' || { status=$$?; rm -f 'incident-$(ID).md'; exit $$status; }
+	@cat 'incident-$(ID).md'
 
 dev: ## Поднять локальную среду одной командой: Postgres+pgvector, Redis, приложение
 	@test -f .env || cp .env.example .env
