@@ -1,7 +1,7 @@
 # ADR-029: Модель биллинга — номерной фонд с включённым расходом модели
 
 - **Статус:** proposed (accepted — словом основателя по записи
-  [founder-review](../founder-review/2026-12-16-issue1195-billing-model.md)); закрывает открытое
+  [founder-review](../founder-review/2026-12-16-pr1195-billing-model.md)); закрывает открытое
   решение [FOUNDATION.md](../../FOUNDATION.md) §17.5
 - **Дата:** 2026-12-16
 - **Автор:** облачное окно пула, issue #1195

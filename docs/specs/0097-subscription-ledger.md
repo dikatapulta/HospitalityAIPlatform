@@ -3,7 +3,7 @@
 - **Статус:** принята, код — тем же PR.
 - **Issue:** #1195 — блок вперёд первой очереди ([PHASES_AHEAD.md](../PHASES_AHEAD.md), слово основателя
   11.11.2026 в #1033). Модель биллинга — [ADR-029](../adr/ADR-029-billing-model.md); решения окна —
-  [founder-review](../founder-review/2026-12-16-issue1195-billing-model.md).
+  [founder-review](../founder-review/2026-12-16-pr1195-billing-model.md).
 - **Дата:** 2026-12-16
 
 ## 1. Проблема
