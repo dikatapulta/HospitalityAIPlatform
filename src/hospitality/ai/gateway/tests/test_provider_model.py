@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 import pytest
 from sqlalchemy import select
 
-from hospitality.ai.gateway import service
+from hospitality.ai.gateway import budget
 from hospitality.ai.gateway.anthropic_provider import AnthropicProvider
 from hospitality.ai.gateway.api import (
     LlmMessage,
@@ -136,8 +136,8 @@ async def test_reserve_and_aborted_row_are_priced_by_the_provider_model(
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    reserve_usd = service._reserve_usd(REQUEST, CANDIDATE)
-    assert reservation.amount_usd == reserve_usd > service._reserve_usd(REQUEST, GUEST_MODEL)
+    reserve_usd = budget._reserve_usd(REQUEST, CANDIDATE)
+    assert reservation.amount_usd == reserve_usd > budget._reserve_usd(REQUEST, GUEST_MODEL)
     [row], _ = await _journal(tenant_a)
     assert (row.status, row.model, row.cost_usd) == (
         LlmCallStatus.ABORTED,
