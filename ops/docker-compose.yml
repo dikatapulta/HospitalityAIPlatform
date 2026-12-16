@@ -171,6 +171,9 @@ services:
       # Лист «Отчёт» (issue #950, spec 0083 §2.5): умолчание false — пункта нет;
       # гостевая копия — по слову основателя. Читает только app.
       ENABLE_MANAGER_REPORT: ${ENABLE_MANAGER_REPORT:-false}
+      # Учёт подписки отеля (issue #1195, spec 0097 §2.6): команда оператора
+      # `tools/billing`; умолчание false — команда отказывает. Читает только app.
+      ENABLE_BILLING_LEDGER: ${ENABLE_BILLING_LEDGER:-false}
       # Раздел «Диалоги» (issue #767, spec 0067 §2.6): умолчание false — пункта нет;
       # гостевая копия — по подписанному допсоглашению. Читает только app.
       ENABLE_STAFF_CONVERSATIONS: ${ENABLE_STAFF_CONVERSATIONS:-false}

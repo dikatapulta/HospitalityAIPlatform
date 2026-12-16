@@ -1,7 +1,7 @@
 """табель: работники, номера в терминале, отметки, состояние синхронизации, доступ на членстве
 
 Revision ID: 0104
-Revises: 0102
+Revises: 0103
 Create Date: 2026-12-16
 
 Spec 0096 §4, §8 (issue #1475, ядро модуля `timesheet`):
@@ -26,7 +26,7 @@ from alembic import op
 from sqlalchemy.schema import SchemaItem
 
 revision = "0104"
-down_revision = "0102"
+down_revision = "0103"
 branch_labels = None
 depends_on = None
 

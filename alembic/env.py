@@ -28,6 +28,9 @@ from hospitality.channels.whatsapp import (
 from hospitality.integrations.pms.opera_report import (
     models as pms_report_models,  # noqa: F401  (pms_report_feeds — spec 0058 §2.4)
 )
+from hospitality.modules.billing import (
+    models as billing_models,  # noqa: F401  (billing_* — spec 0097)
+)
 from hospitality.modules.documents import (
     models as documents_models,  # noqa: F401  (act_requests — spec 0049)
 )
