@@ -153,6 +153,6 @@ async def read_request_photo(
     if linked is None:
         logger.info("request_photo_not_found", request_id=str(request_id), file_id=str(file_id))
         raise AppError(
-            code=ERR_REQUESTS_PHOTO_NOT_FOUND, message="Фото не найдено.", status_code=404
+            code=ERR_REQUESTS_PHOTO_NOT_FOUND, message="Request photo not found", status_code=404
         )
     return await read_file(file_id)
