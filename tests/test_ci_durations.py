@@ -32,6 +32,13 @@ def test_without_measure_weights_are_test_counts() -> None:
     assert ci_durations.weights({"a.py": 5, "b.py": 2}, {}) == {"a.py": 5.0, "b.py": 2.0}
 
 
+def test_committed_measure_covers_most_of_the_suite() -> None:
+    """Замер в репозитории читается и не пуст: иначе части молча вернутся к числу тестов."""
+    measured = ci_durations.load()
+    assert len(measured) > 100
+    assert all(seconds >= 0 for seconds in measured.values())
+
+
 def test_slow_file_gets_its_own_shard() -> None:
     # Число тестов разложило бы иначе: в «долгом» файле один тест на 5 минут.
     counts = {"slow.py": 1, "fast_a.py": 40, "fast_b.py": 40}
