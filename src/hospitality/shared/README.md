@@ -24,6 +24,7 @@
 | `telegram_api.py` | `TelegramApiError`, `raise_for_telegram_status(response, method)` — ответ-ошибка Bot API без адреса запроса: в адресе токен бота, а текст исключения уходит в логи, Sentry, `outbox_events.last_error` и алерт dead-letter. Зовут оба отправителя — гостевой бот и `alerting.py`; `raise_for_status()` к Bot API не звать | #485 |
 | `sentry.py` | `init_sentry()` — сбор необработанных ошибок с тэгами tenant_id/correlation_id (§10.4, §10.12); зовут app, worker и alerter (#229); без тела запроса, секреты путей замаскированы во всём событии (#433); заголовки запроса — белым списком `_REQUEST_HEADERS_KEPT`, без строки запроса, в крошках Redis — без ключа (адрес клиента, секрет вебхука Telegram, #972); `release` — тег образа `Settings.app_release` (#411); `DATA_COLLECTION` — что SDK 3.x собирает сам: каждая категория названа и выключена (адрес и пользователь, куки, тело, параметры SQL, промпты), интеграция логов — явно: события от ERROR, сами логи в Sentry не уходят (#1216) | 0018, #972, #1216 |
 | `metrics.py` | Метрики Prometheus-формата + роутер `GET /metrics`: RED по эндпоинтам, LLM, rate-limit гостя, ЧП-перехват и снятый гейт P-9 (spec 0034, #294), недоставленные реплики Telegram (#209, #294), логины кабинета (spec 0033), заявки из эскалаций (spec 0039 §8), отказы хода ИИ сотруднику (`mentor_turn_failures_total`, #1050), сигнал «тихий день» (`usage_quiet_alerts_total`, spec 0035 §8.1), выгрузки реквизитов для 1С (spec 0052), запросы к источникам погоды и курса (`concierge_source_calls_total`, spec 0084), глубина outbox и dead-letter, возраст пульса воркера, дневной расход LLM к лимиту (§10.7), возраст старейшего текста гостя по тенантам (`set_guest_text_oldest_ages`, считает ретеншн — #410), эскалации без адресата (`escalations_unaddressed_total`, #1050) и невзятые дольше срока команды заявки (`set_forgotten_requests`, считает кабинет — #1050); всё, что читается из БД, — не чаще раза в 15 с (#487) | 0018, #136, #103, #487, #410, #294, #1050 |
+| `metrics_server.py` | `start_worker_metrics_server()` — свой адрес метрик воркера, `worker:9100/metrics` внутри docker-сети (issue #53, spec 0018 §2): счётчики процесса воркера без gauge'ей `metrics.py` (их выставляет только `/metrics` приложения); через прокси — 404; занятый порт — WARNING, воркер работает дальше | #53 |
 | `ratelimit.py` | `consume_rate_limit()` — канонический Redis-счётчик rate-limit (CANONICAL, fail-open; `amount` — вес события, когда считаются не штуки, а объём: деньги чата, spec 0023 §5); `peek_rate_limit()` — остаток бюджета без списания (лимиты, которые тратит только исход, issue #207); `create_redis_client()` — канон подключения к Redis (§6) | issue #41 |
 | `redis_lock.py` | `hold_redis_lock(scope, key, *, ttl_seconds, wait_seconds)` — замок по ключу в Redis: дела одного ключа идут по очереди, и между процессами тоже (`SET NX PX`, снимает только владелец по токену). Fail-open, как rate-limit: Redis недоступен или ожидание вышло — дело идёт без замка с WARNING `redis_lock_*`. Клиент — из `ratelimit.create_redis_client`. Первый потребитель — ход гостя (`channels/common/guest_turn.py`) | issue #91 |
 | `clientip.py` | `client_ip(request)` — канон настоящего адреса клиента (CANONICAL): `CF-Connecting-IP` от доверенного прокси (`TRUSTED_PROXY_IPS`), иначе адрес сокета. За туннелем без него весь отель приходит с одного адреса, и лимиты по IP становятся общими. В лог — не адрес, а `client_network(request)`: его сеть `/24` (IPv6 — `/48`), адрес — ПД (PII_REGISTRY, правило 2). `came_through_proxy(request)` — запрос пришёл снаружи через прокси (по заголовкам, не по сокету; #1447). | issue #207, #173, #1447 |
@@ -275,6 +276,9 @@ R-5), считается её владельцем и подключается �
 (`set_llm_call_outcomes`, issue #374). `GET /metrics` без токена —
 явное решение §11 (симметрично `/health`): PII и секретов в метриках нет;
 запрос через прокси (`clientip.came_through_proxy`) получает 404 — spec 0018 §2, #1447.
+Реестр метрик — на процесс (#53): приложение — один процесс uvicorn, а счётчик,
+который растёт в воркере, виден на адресе воркера (`metrics_server.py`), не в
+`/metrics` приложения.
 Алерты по метрикам шлёт `hospitality.tools.alerter`, алерт о dead-letter —
 воркер (оба через `alerting.py`, docs/runbooks/alerts.md); за самим алертером
 следит внешняя проверка по его пульсу (`ALERT_HEARTBEAT_URL`, issue #229); OTel — заготовка,
@@ -336,7 +340,7 @@ R-7). Health адаптера — метод порта, его зовёт `/hea
 Внешние: fastapi/starlette, pydantic, structlog, asyncpg, redis,
 sqlalchemy (async), alembic, sentry-sdk, prometheus-client.
 Внутренние: только внутри `shared` (`errors` → `middleware` → `metrics` →
-`events`/`heartbeat`/`db`/`clientip`; `health` → `db`/`config`; `outbox_alerts` → `events`/`alerting`/`db`; `alerting` →
+`events`/`heartbeat`/`db`/`clientip`; `metrics_server` → `clientip`/`logging`; `health` → `db`/`config`; `outbox_alerts` → `events`/`alerting`/`db`; `alerting` →
 `config`; `middleware` → `logging`; `db` → `config`; `config` ни от чего
 не зависит — уровень логирования в `configure_logging` передаёт composition
 root `app.py`).
