@@ -1,4 +1,4 @@
-"""Схемы границ запроса (spec 0098 §3–§5): кто действует, запрос, строки, отметки, оплаты.
+"""Схемы границ запроса (spec 0098 §3–§5): кто действует, запрос, отметки, оплаты.
 
 `SalesActor` — личность, отметка и действующие замещения (spec 0108 §4): полномочие
 спрашивают у него (`can`), а не у отметки, — иначе заместитель не действовал бы «за» другого.
@@ -34,7 +34,6 @@ from hospitality.platform.staff_actions import StaffActor
 if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
 
-MAX_INQUIRY_LINES: Final = 50
 MAX_ROOMS: Final = 2000
 
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
@@ -294,56 +293,6 @@ class InquiryRead(BaseModel):
     def recipient_id(self) -> uuid.UUID | None:
         """Кто живёт или празднует: получатель услуг, не назван — заказчик (§3)."""
         return self.recipient_client_id or self.client_id
-
-
-class InquiryLineInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    room_type: str = Field(min_length=1, max_length=63)
-    rooms: int = Field(ge=1, le=MAX_ROOMS)
-    comp_rooms: int = Field(default=0, ge=0, le=MAX_ROOMS)
-    check_in: date
-    check_out: date
-    # Тариф за ночь; None — цена ещё не названа.
-    rate: Money | None = None
-
-    @model_validator(mode="after")
-    def _consistent(self) -> Self:
-        _check_dates(self.check_in, self.check_out)
-        if self.comp_rooms > self.rooms:
-            raise ValueError("comp_rooms cannot exceed rooms")
-        return self
-
-
-class InquiryLineRead(InquiryLineInput):
-    model_config = ConfigDict(from_attributes=True, extra="ignore")
-
-    position: int
-
-    @property
-    def nights(self) -> int:
-        return (self.check_out - self.check_in).days
-
-    @property
-    def amount(self) -> Decimal | None:
-        """(номеров − бесплатных) × ночей × тариф (§5); без тарифа — None."""
-        if self.rate is None:
-            return None
-        return (self.rooms - self.comp_rooms) * self.nights * self.rate
-
-
-class MonthAmount(BaseModel):
-    month: date  # первое число месяца, в котором ночь
-    amount: Decimal
-
-
-class InquiryTotal(BaseModel):
-    """Сумма расчёта: по строкам с тарифом; `complete` — тариф есть у всех строк."""
-
-    total: Decimal
-    complete: bool
-    by_month: list[MonthAmount]
-    lines: list[InquiryLineRead]
 
 
 class PaymentCreate(BaseModel):

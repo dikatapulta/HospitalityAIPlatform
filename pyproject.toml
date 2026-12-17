@@ -73,10 +73,11 @@ dependencies = [
     # Python без бинарных зависимостей; верхняя граница — по доводу `anthropic`
     # выше: мажор — осознанным PR, а не очередным обновлением лока (#305).
     "pypdf>=6.21,<8",
-    # PDF черновика АВР (spec 0086 Р-7): чистый Python, встраивает TTF-шрифт с
-    # казахскими буквами (`integrations/accounting/fonts/`). Только в
-    # `integrations/accounting/act_pdf.py`. Лицензия LGPL-3.0 — библиотеку
-    # используем без правок. Верхняя граница — по доводу `anthropic` выше (#305).
+    # PDF черновика АВР (spec 0086 Р-7) и коммерческого предложения (spec 0106 §5):
+    # чистый Python, встраивает TTF-шрифт с казахскими буквами (`shared/fonts/`).
+    # Только в `integrations/accounting/act_pdf.py`, `modules/sales/quote_pdf.py` и
+    # `shared/pdf_fonts.py`. Лицензия LGPL-3.0 — библиотеку используем без правок.
+    # Верхняя граница — по доводу `anthropic` выше (#305).
     "fpdf2>=2.9,<3",
     # Хранилище файлов (spec 0047, ADR-022). Pillow — проверка картинки
     # декодированием и перекодирование в WebP без метаданных (EXIF с
@@ -651,6 +652,13 @@ forbidden_modules = [
     "hospitality.modules.sales.milestones",
     "hospitality.modules.sales.models",
     "hospitality.modules.sales.payments",
+    "hospitality.modules.sales.quote_flow",
+    "hospitality.modules.sales.quote_models",
+    "hospitality.modules.sales.quote_pdf",
+    "hospitality.modules.sales.quote_pdf_text",
+    "hospitality.modules.sales.quote_rules",
+    "hospitality.modules.sales.quote_schemas",
+    "hospitality.modules.sales.quotes",
     "hospitality.modules.sales.requisites",
     "hospitality.modules.sales.schemas",
     "hospitality.modules.sales.service",

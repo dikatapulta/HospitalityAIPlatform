@@ -27,12 +27,18 @@ from hospitality.shared.tenancy import current_tenant_id
 
 ERR_SALES_NOT_FOUND: Final = "ERR-SALES-001"
 ERR_SALES_INVALID_TRANSITION: Final = "ERR-SALES-002"
-ERR_SALES_PRICE_NOT_APPROVED: Final = "ERR-SALES-003"
 ERR_SALES_FORBIDDEN: Final = "ERR-SALES-006"
 ERR_SALES_DUE_DATE_PAST: Final = "ERR-SALES-007"
 ERR_SALES_SETTING_MISSING: Final = "ERR-SALES-008"
 ERR_SALES_AVAILABILITY_UNCHECKED: Final = "ERR-SALES-009"
 ERR_SALES_ROLE_CLIENT: Final = "ERR-SALES-011"
+# Коммерческое предложение (spec 0106 §7); 031 заменил прежний смысл 003 — тот не выдаётся.
+ERR_SALES_QUOTE_NOT_DRAFT: Final = "ERR-SALES-030"
+ERR_SALES_QUOTE_NOT_APPROVED: Final = "ERR-SALES-031"
+ERR_SALES_QUOTE_OWN_APPROVAL: Final = "ERR-SALES-032"
+ERR_SALES_QUOTE_EXPIRED: Final = "ERR-SALES-033"
+ERR_SALES_LETTERHEAD_MISSING: Final = "ERR-SALES-034"
+ERR_SALES_QUOTE_EXPIRY_FAILED: Final = "ERR-SALES-035"
 
 
 def not_found(what: str = "Inquiry") -> AppError:
@@ -103,6 +109,18 @@ def require_any(actor: SalesActor, permission: SalesPermission) -> None:
     """Общее для отделов (клиенты, реквизиты): полномочие хоть в одном отделе, иначе 006."""
     if not any(actor.can(permission, department) for department in SalesDepartment):
         raise forbidden(f"Sales access does not allow {permission.value}")
+
+
+def can_approve_price(actor: SalesActor, department: SalesDepartment) -> bool:
+    """Полномочие «утверждать цену» (spec 0108 §3): своё или замещаемого."""
+    return actor.can(SalesPermission.APPROVE_PRICE, department)
+
+
+def require_approver(actor: SalesActor, department: SalesDepartment) -> uuid.UUID | None:
+    """Утверждать или возвращать версию предложения: `approve_price` в отделе, иначе 006.
+    Возвращает, за кого действует заместитель."""
+    require_edit(actor, department)
+    return require(actor, SalesPermission.APPROVE_PRICE, department)
 
 
 def require_any_edit(actor: SalesActor) -> None:

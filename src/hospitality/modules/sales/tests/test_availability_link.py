@@ -17,54 +17,43 @@ from hospitality.modules.sales.tests.conftest import (
     configure,
     create,
     hotel_today,
+    quote_draft,
     rooms_inquiry,
 )
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 
 Key = sales_api.MilestoneKey
-OFFER = sales_api.MilestoneMark(key=Key.OFFER_SENT)
 
 
-def _line(
-    days_ahead: int, *, rooms: int = 20, rate: str | None = None
-) -> sales_api.InquiryLineInput:
-    check_in = hotel_today() + timedelta(days=days_ahead)
-    return sales_api.InquiryLineInput(
-        room_type="Standard",
-        rooms=rooms,
-        check_in=check_in,
-        check_out=check_in + timedelta(days=2),
-        rate=Decimal(rate) if rate else None,
-    )
+LETTERHEAD = {"name": "Отель", "address": "Алматы", "phone": "+7 700 000 00 00", "email": "s@h.kz"}
 
 
-async def test_group_offer_needs_a_current_pms_check(hotel: Hotel) -> None:
-    await configure(hotel.tenant_id, group_price_needs_approval=False)
+async def test_group_quote_is_sent_only_with_a_current_pms_check(hotel: Hotel) -> None:
+    await configure(hotel.tenant_id, group_price_needs_approval=False, letterhead=LETTERHEAD)
     group = await create(hotel, rooms_inquiry(20))
     with tenant_context(hotel.tenant_id):
-        with pytest.raises(AppError) as error:
-            await sales_api.mark_milestone(hotel.rooms, group.id, OFFER)
-        assert error.value.code == sales_api.ERR_SALES_AVAILABILITY_UNCHECKED
         checked = await sales_api.mark_availability_checked(hotel.rooms, group.id)
         assert checked.availability_check is not None and not checked.availability_stale
         assert checked.availability_check.checked_by_user_id == hotel.rooms.user_id
-        # Строки расчёта вместо шапки — другой расчёт: отметка снята.
-        await sales_api.set_inquiry_lines(hotel.rooms, group.id, [_line(30)])
+        # Строки версии вместо шапки — другой расчёт: отметка снята.
+        quote = await sales_api.save_quote_draft(hotel.rooms, group.id, quote_draft(20))
         stale = await sales_api.get_inquiry(hotel.rooms, group.id)
         assert stale.availability_check is None and stale.availability_stale
         with pytest.raises(AppError) as error:
-            await sales_api.mark_milestone(hotel.rooms, group.id, OFFER)
+            await sales_api.send_quote(hotel.rooms, quote.id)
         assert error.value.code == sales_api.ERR_SALES_AVAILABILITY_UNCHECKED
         await sales_api.mark_availability_checked(hotel.rooms, group.id)
-        # Тариф наличия не меняет; даты меняют.
-        await sales_api.set_inquiry_lines(hotel.rooms, group.id, [_line(30, rate="45000")])
+        # Цена наличия не меняет; даты меняют.
+        await sales_api.save_quote_draft(hotel.rooms, group.id, quote_draft(20, price="45000"))
         assert (await sales_api.get_inquiry(hotel.rooms, group.id)).availability_check is not None
-        await sales_api.set_inquiry_lines(hotel.rooms, group.id, [_line(31, rate="45000")])
+        await sales_api.save_quote_draft(hotel.rooms, group.id, quote_draft(20, days_ahead=31))
         assert (await sales_api.get_inquiry(hotel.rooms, group.id)).availability_stale
         await sales_api.mark_availability_checked(hotel.rooms, group.id)
-        read = await sales_api.mark_milestone(hotel.rooms, group.id, OFFER)
-    assert Key.OFFER_SENT in {m.key for m in read.milestones}
+        sent = await sales_api.send_quote(hotel.rooms, quote.id)
+        card = await sales_api.get_inquiry(hotel.rooms, group.id)
+    assert sent.status is sales_api.QuoteStatus.SENT
+    assert Key.OFFER_SENT in {m.key for m in card.milestones}
 
 
 async def test_header_change_clears_the_check_and_rules(hotel: Hotel) -> None:
@@ -126,7 +115,7 @@ async def test_link_card_shows_state_without_money(hotel: Hotel) -> None:
     rooms = await create(hotel, rooms_inquiry(15, linked_inquiry_id=event.id), hotel.events)
     lonely = await create(hotel, rooms_inquiry(12))
     with tenant_context(hotel.tenant_id):
-        await sales_api.set_inquiry_lines(hotel.rooms, rooms.id, [_line(30, rate="45000")])
+        await sales_api.save_quote_draft(hotel.rooms, rooms.id, quote_draft(15))
         for key, value in ((Key.OPERA_BLOCK, "BLK1"), (Key.CONTRACT_SIGNED, None)):
             await sales_api.mark_milestone(
                 hotel.rooms, rooms.id, sales_api.MilestoneMark(key=key, value=value)

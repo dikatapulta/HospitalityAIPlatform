@@ -1,10 +1,11 @@
 """Отметка «Проверено в PMS» (spec 0098 §5): человек подтверждает наличие на нынешний расчёт.
 
 Отчёт PMS по категориям ещё не подключён, поэтому наличие подтверждает сотрудник отдела: кто,
-когда и на какой расчёт. Расчёт — отпечаток строк (тип, номеров, даты; тариф наличия не
-меняет), а пока строк нет — шапки запроса (даты и число номеров). Изменились даты или номера —
-отметка снята (`cleared_at`), и карточка просит проверить заново. Предложение группе без
-действующей отметки не отправить (ERR-SALES-009, `milestones.py`). Модель о наличии не говорит.
+когда и на какой расчёт. Расчёт — отпечаток строк номеров «живой» версии предложения (тип,
+номеров, даты; тариф наличия не меняет; spec 0106 §2), а пока строк нет — шапки запроса (даты и
+число номеров). Изменились даты или номера — отметка снята (`cleared_at`), и карточка просит
+проверить заново. Версию предложения группе без действующей отметки не отправить
+(ERR-SALES-009, `quote_flow.send_quote`). Модель о наличии не говорит.
 """
 
 from __future__ import annotations
@@ -22,10 +23,12 @@ from hospitality.modules.sales.access import (
     require_open,
     sales_config,
 )
-from hospitality.modules.sales.models import (
-    SalesAvailabilityCheck,
-    SalesInquiry,
-    SalesInquiryLine,
+from hospitality.modules.sales.models import SalesAvailabilityCheck, SalesInquiry
+from hospitality.modules.sales.quote_models import (
+    LIVE_STATUSES,
+    QuoteLineKind,
+    SalesQuote,
+    SalesQuoteLine,
 )
 from hospitality.modules.sales.schemas import InquiryRead, SalesActor
 from hospitality.modules.sales.service import build_read
@@ -36,11 +39,13 @@ from hospitality.shared.logging import get_logger
 logger = get_logger(module=__name__)
 
 
-def fingerprint(row: SalesInquiry, lines: Sequence[SalesInquiryLine]) -> str | None:
-    """Отпечаток расчёта для наличия; нечего проверять (ни строк, ни дат с номерами) — None."""
+def fingerprint(row: SalesInquiry, lines: Sequence[SalesQuoteLine]) -> str | None:
+    """Отпечаток расчёта для наличия по строкам номеров; нечего проверять (ни строк, ни дат с
+    номерами) — None."""
     if lines:
         parts = sorted(
-            f"{line.room_type.strip().casefold()}|{line.rooms}|{line.check_in}|{line.check_out}"
+            f"{(line.room_type or '').strip().casefold()}|{line.rooms}|{line.check_in}"
+            f"|{line.check_out}"
             for line in lines
         )
     elif row.check_in is not None and row.check_out is not None and row.rooms_count is not None:
@@ -51,8 +56,15 @@ def fingerprint(row: SalesInquiry, lines: Sequence[SalesInquiryLine]) -> str | N
 
 
 async def _current_fingerprint(session: AsyncSession, row: SalesInquiry) -> str | None:
+    """Отпечаток строк номеров «живой» версии (она одна на запрос — `uq_sales_quotes_live`)."""
     lines = await session.scalars(
-        select(SalesInquiryLine).where(SalesInquiryLine.inquiry_id == row.id)
+        select(SalesQuoteLine)
+        .join(SalesQuote, SalesQuote.id == SalesQuoteLine.quote_id)
+        .where(
+            SalesQuote.inquiry_id == row.id,
+            SalesQuote.status.in_(LIVE_STATUSES),
+            SalesQuoteLine.kind == QuoteLineKind.ROOM,
+        )
     )
     return fingerprint(row, list(lines))
 
@@ -64,7 +76,8 @@ async def _check(session: AsyncSession, inquiry_id: uuid.UUID) -> SalesAvailabil
 
 
 async def refresh_availability(session: AsyncSession, row: SalesInquiry) -> None:
-    """После правки дат, номеров или строк расчёта: расчёт другой — отметка снята."""
+    """После правки дат и номеров запроса или строк черновика версии: расчёт другой — отметка
+    снята."""
     check = await _check(session, row.id)
     if check is None or check.cleared_at is not None:
         return

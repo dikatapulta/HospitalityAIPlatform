@@ -1,7 +1,7 @@
 """продажи: роли сделки, реквизиты, передачи, «Проверено в PMS», замещения, полномочия
 
 Revision ID: 0113
-Revises: 0111
+Revises: 0112
 Create Date: 2026-12-17
 
 Spec 0098 §3–§5, spec 0108 §3–§4, spec 0100 §10 (issue #1599, задача Н-1 spec 0109):
@@ -34,7 +34,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import SchemaItem
 
 revision = "0113"
-down_revision = "0111"
+down_revision = "0112"
 branch_labels = None
 depends_on = None
 

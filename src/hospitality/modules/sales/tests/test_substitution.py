@@ -13,6 +13,7 @@ from hospitality.modules.sales.tests.conftest import (
     add_member,
     create,
     hotel_today,
+    quote_draft,
     rooms_inquiry,
     staff_context,
 )
@@ -23,7 +24,7 @@ from hospitality.shared.tenancy import tenant_context
 
 P = sales_api.SalesPermission
 ROOMS = sales_api.SalesDepartment.ROOMS
-APPROVE = sales_api.MilestoneMark(key=sales_api.MilestoneKey.PRICE_APPROVED)
+APPROVE = sales_api.QuoteApproval()
 
 
 def _vacation(
@@ -46,9 +47,12 @@ async def _deputy(hotel: Hotel) -> sales_api.SalesActor:
 
 async def test_deputy_acts_for_the_head_during_the_vacation(hotel: Hotel) -> None:
     group = await create(hotel, rooms_inquiry(30))
+    author = await add_member(hotel.tenant_id, ["rooms:member"])
     with tenant_context(hotel.tenant_id):
+        quote = await sales_api.save_quote_draft(author, group.id, quote_draft())
+        await sales_api.submit_quote(author, quote.id)
         with pytest.raises(AppError) as error:
-            await sales_api.mark_milestone(await _deputy(hotel), group.id, APPROVE)
+            await sales_api.approve_quote(await _deputy(hotel), quote.id, APPROVE)
         assert error.value.code == sales_api.ERR_SALES_FORBIDDEN
         # Руководитель назначает и себе.
         set_ = await sales_api.set_substitution(hotel.rooms_head, _vacation(hotel))
@@ -56,9 +60,19 @@ async def test_deputy_acts_for_the_head_during_the_vacation(hotel: Hotel) -> Non
         assert deputy.on_behalf_of(P.APPROVE_PRICE, ROOMS) == hotel.rooms_head.user_id
         assert deputy.on_behalf_of(P.WORK, ROOMS) is None  # своё полномочие — за себя
         with capture_logs() as logs:
-            await sales_api.mark_milestone(deputy, group.id, APPROVE)
-        marked = next(e for e in logs if e["event"] == "sales.milestone_marked")
-        assert marked["on_behalf_of_user_id"] == str(hotel.rooms_head.user_id)
+            approved = await sales_api.approve_quote(deputy, quote.id, APPROVE)
+        assert approved.approved_by_user_id == hotel.rooms.user_id
+        acted = next(e for e in logs if e["event"] == "sales.quote_action")
+        assert acted["on_behalf_of_user_id"] == str(hotel.rooms_head.user_id)
+        # Действующий заместитель — второй утверждающий: своё руководитель уже не утверждает.
+        own = await create(hotel, rooms_inquiry(30), hotel.rooms_head)
+        mine = await sales_api.save_quote_draft(hotel.rooms_head, own.id, quote_draft())
+        await sales_api.submit_quote(hotel.rooms_head, mine.id)
+        with pytest.raises(AppError) as error:
+            await sales_api.approve_quote(
+                hotel.rooms_head, mine.id, sales_api.QuoteApproval(comment="Сам")
+            )
+        assert error.value.code == sales_api.ERR_SALES_QUOTE_OWN_APPROVAL
         # Чужой запрос назначает «за» руководителя.
         passed = await sales_api.assign_inquiry_manager(deputy, group.id, hotel.rooms.user_id)
         assert passed.manager_user_id == hotel.rooms.user_id

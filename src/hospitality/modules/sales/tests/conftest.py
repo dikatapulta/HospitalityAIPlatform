@@ -154,6 +154,27 @@ def rooms_inquiry(
     )
 
 
+def quote_draft(
+    rooms: int = 30, *, days_ahead: int = 30, price: str = "25000"
+) -> sales_api.QuoteDraftInput:
+    """Черновик версии с одной строкой номеров (spec 0106 §2) — расчёт запроса."""
+    check_in = hotel_today() + timedelta(days=days_ahead)
+    return sales_api.QuoteDraftInput.model_validate(
+        {
+            "lines": [
+                {
+                    "kind": "room",
+                    "room_type": "Стандарт",
+                    "rooms": rooms,
+                    "check_in": check_in,
+                    "check_out": check_in + timedelta(days=5),
+                    "price": price,
+                }
+            ]
+        }
+    )
+
+
 async def create(
     hotel: Hotel, data: sales_api.InquiryCreate, actor: sales_api.SalesActor | None = None
 ) -> sales_api.InquiryRead:

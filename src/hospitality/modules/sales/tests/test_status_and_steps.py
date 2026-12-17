@@ -8,7 +8,7 @@ import uuid
 import pytest
 
 from hospitality.modules.sales import api as sales_api
-from hospitality.modules.sales.tests.conftest import Hotel, configure, create, rooms_inquiry
+from hospitality.modules.sales.tests.conftest import Hotel, create, rooms_inquiry
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 
@@ -42,7 +42,8 @@ def test_transition_table_is_the_spec() -> None:
 
 def test_steps_by_kind_and_next_step() -> None:
     assert sales_api.STEPS_BY_KIND[sales_api.InquiryKind.BOOKING] == (
-        Key.CONFIRMATION_SENT,
+        Key.OFFER_SENT,
+        Key.OFFER_ACCEPTED,
         Key.OPERA_BOOKING,
         Key.INVOICE_ISSUED,
         Key.PAYMENT_RECEIVED,
@@ -53,8 +54,11 @@ def test_steps_by_kind_and_next_step() -> None:
         Key.CONTRACT_SIGNED,
     )
     group = sales_api.STEPS_BY_KIND[sales_api.InquiryKind.GROUP]
-    assert (group[0], group[-1], len(group)) == (Key.PRICE_APPROVED, Key.SETTLED, 10)
-    assert len(sales_api.STEPS_BY_KIND[sales_api.InquiryKind.EVENT]) == 10
+    assert (group[0], group[-1], len(group)) == (Key.PRICE_APPROVED, Key.SETTLED, 11)
+    assert group.index(Key.OFFER_ACCEPTED) == group.index(Key.OPERA_BLOCK) + 1  # spec 0098 §4
+    event = sales_api.STEPS_BY_KIND[sales_api.InquiryKind.EVENT]
+    assert event[:4] == (Key.HALL_VIEWING, Key.OFFER_SENT, Key.HALL_HELD, Key.OFFER_ACCEPTED)
+    assert len(event) == 11
     assert sales_api.next_step(sales_api.InquiryKind.GROUP, {"price_approved"}) is Key.OFFER_SENT
     assert sales_api.next_step(sales_api.InquiryKind.AGREEMENT, set(Key)) is None
     assert all(key in sales_api.MILESTONE_LABELS for key in Key)
@@ -146,7 +150,7 @@ async def test_milestones_by_kind_and_value(hotel: Hotel) -> None:
             hotel.rooms, booking.id, sales_api.MilestoneMark(key=Key.OPERA_BOOKING, value="999")
         )
         assert [(m.key, m.value) for m in again.milestones] == [(Key.OPERA_BOOKING, "123456")]
-        assert again.next_step is Key.CONFIRMATION_SENT  # порядок не навязывается
+        assert again.next_step is Key.OFFER_SENT  # порядок не навязывается
         cleared = await sales_api.unmark_milestone(hotel.rooms, booking.id, Key.OPERA_BOOKING)
         assert cleared.milestones == []
         assert (
@@ -154,33 +158,16 @@ async def test_milestones_by_kind_and_value(hotel: Hotel) -> None:
         ).milestones == []
 
 
-async def test_group_offer_needs_head_approved_price(hotel: Hotel) -> None:
-    group = await create(hotel, rooms_inquiry(30))
-    offer = sales_api.MilestoneMark(key=Key.OFFER_SENT)
-    approve = sales_api.MilestoneMark(key=Key.PRICE_APPROVED)
-    with tenant_context(hotel.tenant_id):
-        with pytest.raises(AppError) as error:
-            await sales_api.mark_milestone(hotel.rooms, group.id, offer)
-        assert error.value.code == sales_api.ERR_SALES_PRICE_NOT_APPROVED
-        with pytest.raises(AppError) as error:
-            await sales_api.mark_milestone(hotel.rooms, group.id, approve)
-        assert error.value.code == sales_api.ERR_SALES_FORBIDDEN
-        await sales_api.mark_milestone(hotel.rooms_head, group.id, approve)
-        with pytest.raises(AppError) as error:
-            await sales_api.unmark_milestone(hotel.rooms, group.id, Key.PRICE_APPROVED)
-        assert error.value.code == sales_api.ERR_SALES_FORBIDDEN
-        await sales_api.mark_availability_checked(hotel.rooms, group.id)
-        read = await sales_api.mark_milestone(hotel.rooms, group.id, offer)
-    assert read.next_step is Key.OPERA_BLOCK
-    assert [m.label for m in read.milestones] == ["Цена утверждена", "Предложение отправлено"]
-
-
-async def test_offer_without_approval_when_hotel_allows(hotel: Hotel) -> None:
-    await configure(hotel.tenant_id, group_price_needs_approval=False)
+async def test_quote_steps_are_not_marked_by_hand(hotel: Hotel) -> None:
+    """«Цена утверждена», «Предложение отправлено», «Клиент принял» — только переход версии
+    предложения (spec 0106 §4): рукой не ставятся и не снимаются даже руководителем."""
     group = await create(hotel, rooms_inquiry(30))
     with tenant_context(hotel.tenant_id):
-        await sales_api.mark_availability_checked(hotel.rooms, group.id)
-        read = await sales_api.mark_milestone(
-            hotel.rooms, group.id, sales_api.MilestoneMark(key=Key.OFFER_SENT)
-        )
-    assert read.next_step is Key.PRICE_APPROVED
+        for key in (Key.PRICE_APPROVED, Key.OFFER_SENT, Key.OFFER_ACCEPTED):
+            mark = sales_api.MilestoneMark(key=key)
+            with pytest.raises(AppError) as error:
+                await sales_api.mark_milestone(hotel.rooms_head, group.id, mark)
+            assert error.value.code == sales_api.ERR_SALES_INVALID_TRANSITION
+            with pytest.raises(AppError) as error:
+                await sales_api.unmark_milestone(hotel.rooms_head, group.id, key)
+            assert error.value.code == sales_api.ERR_SALES_INVALID_TRANSITION

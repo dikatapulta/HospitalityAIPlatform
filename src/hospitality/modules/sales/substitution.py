@@ -13,9 +13,11 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
     ERR_SALES_DUE_DATE_PAST,
@@ -165,6 +167,29 @@ async def list_substitutions(actor: SalesActor) -> list[SubstitutionRead]:
             if _may_manage(actor, row.department)
             or actor.user_id in (row.absent_user_id, row.deputy_user_id)
         ]
+
+
+async def active_deputies(
+    session: AsyncSession, department: SalesDepartment, permission: SalesPermission, today: date
+) -> set[uuid.UUID]:
+    """Заместители, которые сегодня (день отеля) держат полномочие в отделе за отсутствующего, —
+    с тем же пересечением с его нынешней отметкой, что у `load_sales_actor`."""
+    rows = await session.scalars(
+        select(SalesSubstitution).where(
+            SalesSubstitution.department == department,
+            SalesSubstitution.ended_at.is_(None),
+            SalesSubstitution.starts_on <= today,
+            SalesSubstitution.ends_on >= today,
+        )
+    )
+    deputies: set[uuid.UUID] = set()
+    for row in rows:
+        if permission not in _read(row).permissions:
+            continue
+        absent = await load_member_sales_access(row.absent_user_id, current_tenant_id())
+        if absent is not None and absent.has(permission, department):
+            deputies.add(row.deputy_user_id)
+    return deputies
 
 
 async def load_sales_actor(staff: StaffContext) -> SalesActor:
