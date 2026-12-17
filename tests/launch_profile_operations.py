@@ -294,6 +294,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/superadmin": (422, 422),
     "GET /staff/{tenant_slug}/team": (303, 200),
     "GET /staff/{tenant_slug}/timesheet": (303, 404),
+    "GET /staff/{tenant_slug}/timesheet/export": (303, 404),
     "GET /staff/{tenant_slug}/timesheet/schedules": (303, 404),
     "GET /staff/{tenant_slug}/timesheet/workers": (303, 404),
     "GET /staff/{tenant_slug}/turnovers": (404, 404),

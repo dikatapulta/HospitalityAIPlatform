@@ -51,9 +51,9 @@ def _days(**marks: tuple[TimesheetDayEntry, ...]) -> tuple[tuple[TimesheetDayEnt
     return tuple(marks.get(f"d{day}", ()) for day in range(1, 29))
 
 
-def _row(number: str, name: str, department: str, **marks: tuple[TimesheetDayEntry, ...]) -> (
-    TimesheetEmployeeRow
-):
+def _row(
+    number: str, name: str, department: str, **marks: tuple[TimesheetDayEntry, ...]
+) -> TimesheetEmployeeRow:
     return TimesheetEmployeeRow(
         personnel_number=number,
         full_name=name,
@@ -156,7 +156,8 @@ def _xlsx_onec(content: bytes) -> list[Onec]:
     for number, _name, day, code, hours in table[1:]:
         assert isinstance(number, str) and isinstance(day, str) and isinstance(code, str)
         assert hours is None or isinstance(hours, Decimal)
-        found.append((number, datetime.strptime(day, "%d.%m.%Y").date().isoformat(), code, hours))
+        day_number, month, year = day.split(".")
+        found.append((number, f"{year}-{month}-{day_number}", code, hours))
     return found
 
 

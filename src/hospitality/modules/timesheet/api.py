@@ -19,6 +19,7 @@ from hospitality.modules.timesheet.errors import (
     ERR_TIMESHEET_NOT_FOUND,
     ERR_TIMESHEET_NUMBER_TAKEN,
 )
+from hospitality.modules.timesheet.export import export_month
 from hospitality.modules.timesheet.files import (
     MAX_LISTED_DISCREPANCIES,
     load_punch_file,
@@ -109,6 +110,7 @@ __all__ = [
     "assign_schedule",
     "create_schedule",
     "employee_balance",
+    "export_month",
     "get_employee",
     "get_schedule",
     "list_assignments",

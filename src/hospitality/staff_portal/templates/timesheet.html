@@ -1,4 +1,4 @@
-{# «Табель» (spec 0096 §6; #1477 PR 1): вкладки «Работники» и «Графики».
+{# «Табель» (spec 0096 §6; #1477 PR 1): вкладки «Работники» и «Графики», под ними — файл месяца (#1478).
    Контекст — timesheet_views.page_context. Кнопки и формы — только у ведущего табель
    (can_edit); смотрящий видит те же списки без них.
    Контракт селекторов timesheet.js: data-endpoint (адрес действий) / data-toggle=<имя> и
@@ -34,6 +34,13 @@
   <a class="tab" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
   {% endfor %}
 </nav>
+{# Файл месяца для 1С (spec 0096 §7, #1478) — ведущему и смотрящему; обычная ссылка-форма,
+   файл приходит вложением. Месяц-сетка (#1477 PR 2) заберёт форму на свою вкладку. #}
+<form class="card form ts-export" method="get" action="{{ export_href }}">
+  <label for="ts-export-month">Месяц<input id="ts-export-month" type="month" name="month" value="{{ export_month }}" required></label>
+  <button type="submit" class="btn btn-outline">Скачать Excel</button>
+  <p class="hint">Файл для бухгалтерии: табель месяца, строки для загрузки в 1С и исправления. Пока месяц не закрыт, это черновик.</p>
+</form>
 {% if tab == "workers" %}
 {% include "_timesheet_workers.html" %}
 {% else %}
