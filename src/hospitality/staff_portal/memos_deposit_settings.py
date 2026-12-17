@@ -7,7 +7,9 @@
 по слову основателя (`pilot-copy.md`). Правка — только `mutate_tenant_config` под блокировкой
 строки тенанта, настройка пишется целиком, как список шаблонов (`memos_templates.py`).
 Люди — действующие сотрудники отеля любого уровня, без суперадмина; кто ушёл потом, отправку
-записки остановит модуль (`not_a_member`).
+записки остановит модуль (`not_a_member`). Люди на шагах решают возврат денег, поэтому
+сохранение — с паролем того, кто действует (`memos_deposit_api`), и строкой журнала
+«Изменён шаблон «Возврат депозита»» той же транзакцией (sec#44).
 """
 
 from __future__ import annotations
@@ -30,10 +32,13 @@ from hospitality.platform.memo_deposit_config import (
     DepositRefundTemplate,
     DepositTier,
 )
+from hospitality.platform.models import StaffAction
+from hospitality.platform.staff_actions import StaffActionRecord, record_staff_action
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.logging import get_logger
+from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import memos_deposit_texts as dtexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.memos_people import Person, directory, picker_row
@@ -54,6 +59,8 @@ class DepositSettingsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(max_length=MAX_DEPOSIT_TITLE_CHARS)
+    # Пароль того, кто сохраняет (sec#44); проверяет `memos_deposit_api`.
+    password: str | None = Field(default=None, max_length=256)
     body: str = Field(max_length=MAX_DEPOSIT_BODY_CHARS)
     tiers: list[TierInput] = Field(max_length=MAX_DEPOSIT_TIERS)
     check_ids: list[uuid.UUID] = Field(max_length=MAX_DEPOSIT_STEP_PEOPLE)
@@ -112,14 +119,21 @@ def to_template(
 
 
 async def save_settings(staff: StaffContext, body: DepositSettingsInput) -> None:
-    """«Сохранить шаблон»: настройка целиком под блокировкой строки тенанта."""
+    """«Сохранить шаблон»: настройка целиком под блокировкой строки тенанта; строка
+    журнала — в той же транзакции, сессия — в контексте отеля (журнал под RLS)."""
     template = to_template(body, await directory(staff))
-    async with platform_session_scope() as session:
-        await mutate_tenant_config(
-            session,
-            staff.tenant_id,
-            lambda config: config.model_copy(update={"memo_deposit_refund": template}),
-        )
+    with tenant_context(staff.tenant_id):
+        async with session_scope() as session:
+            await mutate_tenant_config(
+                session,
+                staff.tenant_id,
+                lambda config: config.model_copy(update={"memo_deposit_refund": template}),
+            )
+            record_staff_action(
+                session,
+                staff.actor(),
+                StaffActionRecord(action=StaffAction.MEMO_DEPOSIT_TEMPLATE_SAVED),
+            )
     # Тексты, числа отеля и люди — данные отеля: в лог только сколько и кто (spec 0095 §7).
     logger.info(
         "staff.memo_deposit_template_saved",
@@ -182,6 +196,8 @@ async def settings_context(staff: StaffContext, config: TenantConfig) -> dict[st
             "tiers_tail": dtexts.TIERS_TAIL,
             "steps_hint": dtexts.STEPS_HINT,
             "not_ready": dtexts.NOT_READY,
+            "password": dtexts.SETTINGS_CONFIRM_LABEL,
+            "password_hint": dtexts.SETTINGS_CONFIRM_HINT,
             "save": dtexts.SETTINGS_SAVE,
         },
         "messages": dtexts.SETTINGS_MESSAGES,

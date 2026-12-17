@@ -30,6 +30,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     stand,  # noqa: F401  (фикстура для pytest)
 )
 from tests.conftest import fake_file_storage  # noqa: F401  (фикстура для pytest)
+from tests.test_staff_auth import PASSWORD
 
 ADMIN = ("housekeeping",)
 CHIP = f'<span class="team-services">{team.LEADERSHIP_CHIP}</span>'
@@ -38,7 +39,7 @@ CHIP = f'<span class="team-services">{team.LEADERSHIP_CHIP}</span>'
 async def _seat(
     manager: AsyncClient, user_id: uuid.UUID, stage: int | None, leadership: bool | None
 ) -> Response:
-    body: dict[str, object] = {"stage": stage, "required": False}
+    body: dict[str, object] = {"stage": stage, "required": False, "password": PASSWORD}
     if leadership is not None:
         body["leadership"] = leadership
     return await manager.post(

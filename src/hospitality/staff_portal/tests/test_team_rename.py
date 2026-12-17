@@ -42,7 +42,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     stages,
     stand,  # noqa: F401  (фикстура для pytest)
 )
-from tests.test_staff_auth import create_staff_user, unique_login
+from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
 from tests.test_staff_superadmin import create_superadmin
 
 TEAM = f"{HOME}/team"
@@ -54,7 +54,7 @@ async def _rename(
 ) -> Response:
     return await client.post(
         f"{HOME}/api/team/members/{user_id}/display-name",
-        json={"display_name": name},
+        json={"display_name": name, "password": PASSWORD},
         headers=SAME_ORIGIN if origin else {},
     )
 
