@@ -64,7 +64,7 @@
       <td>{{ employee.position or "—" }}</td>
       <td>{{ employee.department or "—" }}</td>
       <td>{{ employee.schedule }}</td>
-      <td>{{ employee.clock_ids | join(", ") or "—" }}</td>
+      <td>{{ employee.clock_ids | map(attribute="shown") | join(", ") or "—" }}</td>
       {% if can_edit %}
       <td><button type="button" class="btn btn-secondary" data-toggle="employee-{{ employee.id }}" aria-expanded="false">Изменить</button></td>
       {% endif %}
@@ -119,8 +119,8 @@
           <div class="form">
             <h3 class="ts-form-title">Номер в терминале</h3>
             {% for number in employee.clock_ids %}
-            <div class="ts-number"><span>{{ number }}</span>
-              <button type="button" class="btn btn-ghost" data-unmap="{{ number }}">Отвязать</button></div>
+            <div class="ts-number"><span>{{ number.shown }}</span>
+              <button type="button" class="btn btn-ghost" data-unmap="{{ number.value }}">Отвязать</button></div>
             {% endfor %}
             <p class="error" data-form-status role="alert" hidden></p>
           </div>
