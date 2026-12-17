@@ -71,7 +71,7 @@ async def test_person_is_found_by_any_key_and_erased_after_confirmation(hotel: H
 
         again = await sales_api.erase_person(sales_api.PersonQuery(phone="77015551122"), confirm=0)
         assert again == sales_api.ErasedPerson(
-            contacts_deleted=0, clients_anonymized=0, inquiries_anonymized=0
+            contacts_deleted=0, clients_anonymized=0, inquiries_anonymized=0, receipts_anonymized=0
         )
 
 
@@ -96,6 +96,8 @@ async def test_company_contact_is_deleted_and_the_deal_stays(hotel: Hotel) -> No
 def test_query_needs_a_key() -> None:
     with pytest.raises(ValueError, match="required"):
         sales_api.PersonQuery(email="  ")
+    with pytest.raises(ValueError, match="pattern"):
+        sales_api.PersonQuery(iin="12345")
     with pytest.raises(ValueError, match="digits"):
         sales_api.PersonQuery(phone="12-34")
 
@@ -111,7 +113,9 @@ async def test_command_shows_then_erases(hotel: Hotel, capsys: pytest.CaptureFix
     lines = await sales_erase_person._run(
         sales_erase_person._build_parser().parse_args([*base, "--confirm", "1"])
     )
-    assert lines == ["Удалено контактов: 1; обезличено частных заказчиков: 0, запросов: 0."]
+    assert lines == [
+        "Удалено контактов: 1; обезличено частных заказчиков: 0, запросов: 0, поступлений: 0."
+    ]
     with pytest.raises(sales_erase_person.EraseError):
         await sales_erase_person._run(
             sales_erase_person._build_parser().parse_args(["--tenant-slug", "nope", "--name", "x"])
