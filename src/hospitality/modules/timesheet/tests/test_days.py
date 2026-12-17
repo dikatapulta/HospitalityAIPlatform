@@ -101,7 +101,7 @@ async def test_sync_counts_days_of_mapped_worker(
     days = await week(hotel)
     monday = days[MONDAY]
     assert (monday.worked_minutes, monday.scheduled_minutes, monday.deviations) == (480, 480, ())
-    assert monday.first_in == at(MONDAY, 8, 55) and monday.calc_version == 1
+    assert monday.first_in == at(MONDAY, 8, 55) and monday.calc_version == 2
     # Остальные будни прошли без отметок — ждут решения; выходные — по графику.
     tuesday = days[MONDAY + timedelta(days=1)]
     assert [item.kind for item in tuesday.deviations] == [Kind.NO_PUNCHES]
