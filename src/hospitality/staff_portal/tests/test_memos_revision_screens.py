@@ -21,7 +21,12 @@ from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_team import deactivate_member
 from hospitality.staff_portal import memos_revision_texts as rtexts
 from hospitality.staff_portal.tests.conftest import PortalHotel
-from hospitality.staff_portal.tests.test_memos_deposit_screens import FIELDS, _hotel, _settings
+from hospitality.staff_portal.tests.test_memos_deposit_screens import (
+    FIELDS,
+    _hotel,
+    _settings,
+    _shown,
+)
 from hospitality.staff_portal.tests.test_memos_screens import (
     API,
     MEMOS,
@@ -186,7 +191,8 @@ async def test_chain_revision_over_http(
     assert rtexts.PREVIOUS in card.text and "Редакция 1 от " in card.text
     assert "Что исправить: Допишите номер договора" in card.text
     assert "ред. 1" in card.text and "Договор — в папке банкетов" in card.text
-    assert await _confirmed(accountant, memo_id, {"kind": "sign"}) == "signing"
+    assert _shown(card) == 3
+    assert await _confirmed(accountant, memo_id, {"kind": "sign", "revision": 3}) == "signing"
 
     # Печать: изменения, «ред. k» у подписей, прежние редакции и строка о них.
     sheet = await author.get(f"{MEMOS}/{memo_id}/print")

@@ -201,6 +201,8 @@ def card_block(
         if decision is not Decision.BY_RULES or record.calc.percent > 0
     ]
     return {
+        # Номер показанной редакции — в намерения подписи и решения (§5, sec#45).
+        "revision": card.revision,
         "fields": field_rows(record),
         "decision_line": decision_line,
         "decide": (

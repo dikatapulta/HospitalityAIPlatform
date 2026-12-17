@@ -60,9 +60,10 @@ async def _archived(
     memo_id = await _sent(hotel)
     if edited:
         await revise(hotel, a, memo_id, base=1, body=edited)
-    await act(hotel, a, memo_id, memos_api.SignIntent())
-    await act(hotel, boss, memo_id, decide)
-    await act(hotel, a, memo_id, memos_api.SignIntent())
+    shown = 2 if edited else 1  # редакция на экране (spec 0095 §5)
+    await act(hotel, a, memo_id, memos_api.SignIntent(revision=shown))
+    await act(hotel, boss, memo_id, decide.model_copy(update={"revision": shown}))
+    await act(hotel, a, memo_id, memos_api.SignIntent(revision=shown))
     moment = MARCH_START + timedelta(days=3)
     await _shift(hotel, memo_id, sent_at=moment - timedelta(hours=1), decided_at=moment)
     [memo] = (await _download(hotel, keeper)).memos
