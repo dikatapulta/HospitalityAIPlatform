@@ -1,7 +1,9 @@
 """Табель месяца книгой Excel: листы «Табель», «Для 1С», «Исправления» (spec 0096 §7, #1478).
 
-Раскладка — умолчание до образца бухгалтерии отеля: обязательной формы табеля нет, форму
-задаёт акт работодателя (ТК РК ст. 79 п. 3), и образец ляжет второй раскладкой адаптера.
+Лист «Табель» — форма ручного табеля пилотного отеля (#1597): обязательной формы нет, её задаёт
+акт работодателя (ТК РК ст. 79 п. 3). Слева направо — графы формы в её порядке, под числами
+месяца — дни недели; правее — чего в форме нет: дни явки, ночные, праздничные, табельный номер.
+Графа дней с кодом — по смыслу кода (`AbsenceKind`), сам код — настройка отеля.
 
 Значения — ровно из снимка `TimesheetDocument`: адаптер ничего не считает. Часы и итоги —
 числа, табельный номер и всё прочее — текст: ведущие нули целы, «=…» не формула. Клетка дня
@@ -24,6 +26,7 @@ from hospitality.integrations.accounting.xlsx import (
     build_book,
 )
 from hospitality.shared.ports.accounting import (
+    AbsenceKind,
     ExportFile,
     TimesheetDayEntry,
     TimesheetDocument,
@@ -47,14 +50,32 @@ MONTHS: Final = (
 TIMESHEET_SHEET: Final = "Табель"
 ONEC_SHEET: Final = "Для 1С"
 CORRECTIONS_SHEET: Final = "Исправления"
-TITLE: Final = "Табель учёта рабочего времени за {month} {year}"
+TITLE: Final = "ТАБЕЛЬ учёта рабочего времени"
+PERIOD: Final = "Период: {month} {year}"
 NOT_CLOSED: Final = "Не закрыт"
 CLOSED: Final = "Закрыт {date}, {who}"
 TRIAL_MARK: Final = "ПРОБНЫЙ — не для расчёта зарплаты"
 NO_DEPARTMENT: Final = "Без подразделения"
-PERSON_HEADER: Final = ("№", "Табельный номер", "ФИО", "Должность", "Подразделение")
-TOTALS_HEADER: Final = ("Дней явки", "Часов", "Ночных", "Выходные и праздники", "Сверхурочно")
-ABSENCE_HEADER: Final = "{code}, дней"
+PERSON_HEADER: Final = ("№", "ФИО", "Должность", "График работы по штатному расписанию")
+WEEKDAYS: Final = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+HOURS_HEADER: Final = ("Итого отработано за месяц, часов", "Отработано сверх нормы, часов")
+# Графы дней с кодом — в порядке формы отеля; последние три у части форм есть, у части нет.
+ABSENCE_HEADER: Final = {
+    AbsenceKind.INTERNSHIP: "Отработано стажировочных дней",
+    AbsenceKind.VACATION: "Кол-во дней трудового отпуска",
+    AbsenceKind.SICK_LEAVE: "Кол-во дней больничного",
+    AbsenceKind.CHILDCARE_LEAVE: "Кол-во дней отпуска по уходу",
+    AbsenceKind.BUSINESS_TRIP: "Кол-во дней командировки",
+    AbsenceKind.UNPAID_LEAVE: "Кол-во дней отпуска без сохранения",
+    AbsenceKind.TRUANCY: "Кол-во дней прогула",
+    AbsenceKind.UNEXPLAINED_ABSENCE: "Кол-во дней неявки по невыясненной причине",
+}
+EXTRA_HEADER: Final = (
+    "Отработано дней",
+    "Ночных, часов",
+    "Выходные и праздники, часов",
+    "Табельный номер",
+)
 ONEC_HEADER: Final = ("Табельный номер", "ФИО", "Дата", "Код", "Часы")
 CORRECTIONS_HEADER: Final = (
     "День",
@@ -71,9 +92,10 @@ _BOLD: Final = CellStyle(bold=True)
 _HEAD: Final = CellStyle(bold=True, border=True, center=True, wrap=True)
 _BOX: Final = CellStyle(border=True)
 _BOX_CENTER: Final = CellStyle(border=True, center=True)
-_PERSON_WIDTHS: Final = (5, 11, 32, 22, 20)
+_PERSON_WIDTHS: Final = (5, 32, 22, 18)
 _DAY_WIDTH: Final = 8
-_TOTAL_WIDTH: Final = 10
+_TOTAL_WIDTH: Final = 12
+_NUMBER_WIDTH: Final = 14
 
 
 def timesheet_filename(sheet: TimesheetDocument, extension: str) -> str:
@@ -105,53 +127,66 @@ def _timesheet(sheet: TimesheetDocument) -> Sheet:
         if sheet.closed_on is not None
         else NOT_CLOSED
     )
-    title = TITLE.format(month=MONTHS[sheet.month.month - 1], year=sheet.month.year)
+    period = PERIOD.format(month=MONTHS[sheet.month.month - 1], year=sheet.month.year)
     rows: list[Sequence[Cell | None]] = [
         [Cell(sheet.hotel, _BOLD)],
-        [Cell(title, _BOLD)],
+        [Cell(TITLE, _BOLD)],
+        [Cell(period, _PLAIN)],
         [Cell(closed, _PLAIN)],
     ]
     if sheet.trial:
         rows.append([Cell(TRIAL_MARK, _BOLD)])
     rows.append([])
-    header = [
-        *PERSON_HEADER,
-        *(str(day) for day in range(1, days + 1)),
-        *TOTALS_HEADER,
-        *(ABSENCE_HEADER.format(code=code) for code in sheet.absence_codes),
-    ]
-    rows.append([Cell(text, _HEAD) for text in header])
+    absence = [kind for kind in ABSENCE_HEADER if kind in sheet.absence_codes]
+    totals = [*HOURS_HEADER, *(ABSENCE_HEADER[kind] for kind in absence), *EXTRA_HEADER]
+    rows.append(
+        [
+            Cell(text, _HEAD)
+            for text in (*PERSON_HEADER, *(str(day) for day in range(1, days + 1)), *totals)
+        ]
+    )
+    weekdays = (WEEKDAYS[sheet.month.replace(day=day).weekday()] for day in range(1, days + 1))
+    rows.append(
+        [
+            *(Cell("", _HEAD) for _ in PERSON_HEADER),
+            *(Cell(text, _HEAD) for text in weekdays),
+            *(Cell("", _HEAD) for _ in totals),
+        ]
+    )
     department: str | None = None
     for number, row in enumerate(sheet.employees, start=1):
         if row.department != department:
             department = row.department
             rows.append([Cell(department or NO_DEPARTMENT, _BOLD)])
-        rows.append(_person_row(number, row))
+        rows.append(_person_row(number, row, absence))
     widths = (
         *_PERSON_WIDTHS,
         *(_DAY_WIDTH,) * days,
-        *(_TOTAL_WIDTH,) * (len(TOTALS_HEADER) + len(sheet.absence_codes)),
+        *(_TOTAL_WIDTH,) * (len(totals) - 1),
+        _NUMBER_WIDTH,
     )
     return Sheet(TIMESHEET_SHEET, rows, widths, landscape=True)
 
 
-def _person_row(number: int, row: TimesheetEmployeeRow) -> list[Cell | None]:
+def _person_row(
+    number: int, row: TimesheetEmployeeRow, absence: Sequence[AbsenceKind]
+) -> list[Cell | None]:
     totals = (
-        Decimal(row.days_worked),
         row.hours,
+        row.overtime_hours,
+        *(Decimal(row.absence_days[kind]) for kind in absence),
+        Decimal(row.days_worked),
         row.night_hours,
         row.holiday_hours,
-        row.overtime_hours,
-        *(Decimal(count) for count in row.absence_days),
     )
     return [
         Cell(str(number), _BOX_CENTER),
-        Cell(row.personnel_number, _BOX),
         Cell(row.full_name, _BOX),
         Cell(row.position, _BOX),
-        Cell(row.department, _BOX),
+        Cell(row.schedule, _BOX),
         *(Cell(day_text(entries), _BOX_CENTER) for entries in row.days),
         *(Cell(value, _BOX) for value in totals),
+        Cell(row.personnel_number, _BOX),
     ]
 
 

@@ -42,14 +42,14 @@
 <section class="card page-section">
   <h2 class="section-title">Сверка с ручным табелем</h2>
   <form class="form" data-upload-form="manual" data-path="/reconcile/manual"
-        data-problem-columns="не нашли колонки «Табельный номер», «Дней» и «Часов»."
-        data-problem-value="табельный номер, дни или часы не подходят — или табельный номер повторяется."
+        data-problem-columns="не нашли колонку «Табельный номер» или «ФИО» и колонку итогов — «Дней», «Часов» или «Итого отработано за месяц»."
+        data-problem-value="табельный номер, ФИО, дни или часы не подходят — или работник в файле повторяется."
         data-problem-size="файл слишком большой — больше 10 МБ или 100 000 строк.">
     <label for="manual-month">Месяц</label>
     <input id="manual-month" name="month" type="month" value="{{ month }}" required>
     <label for="manual-file">Итоги ручного табеля</label>
     <input id="manual-file" name="file" type="file" accept="{{ accept }}">
-    <p class="hint">CSV или XLSX с колонками «Табельный номер», «Дней», «Часов». Причину каждого расхождения выберите в таблице итога — она сохранится за этот месяц.</p>
+    <p class="hint">CSV или XLSX: колонка «Табельный номер» или «ФИО» и итоги — «Дней», «Часов» или «Итого отработано за месяц». Подойдёт и ручной табель отдела по форме отеля: он сверяется с работниками этого отдела. Причину каждого расхождения выберите в таблице итога — она сохранится за этот месяц.</p>
     <p class="error" data-form-status role="alert" hidden></p>
     <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить итоги ручного табеля</button>
   </form>

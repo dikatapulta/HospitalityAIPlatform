@@ -15,7 +15,7 @@ from sqlalchemy import select
 from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.modules.timesheet import days as timesheet_days
 from hospitality.modules.timesheet import files
-from hospitality.modules.timesheet.manual_totals import manual_totals
+from hospitality.modules.timesheet.manual_totals import ManualLine, manual_totals
 from hospitality.modules.timesheet.models import PunchSource, TimesheetPunch
 from hospitality.modules.timesheet.tests.conftest import Hotel, TerminalJournal
 from hospitality.platform.file_table import TableRow
@@ -336,7 +336,7 @@ async def test_totals_reason_is_kept_for_its_period_and_hotel(
     totals = "Таб. №;Дней;Часов\nT99;1;8\nT98;2;16\n".encode()
     sunday = MONDAY + timedelta(days=6)
 
-    async def reasons(target: Hotel, last: date = sunday) -> dict[str, object]:
+    async def reasons(target: Hotel, last: date = sunday) -> dict[str | None, object]:
         with tenant_context(target.tenant_id):
             rows = await timesheet_api.reconcile_manual_totals(totals, MONDAY, last)
         return {row.personnel_number: row.reason for row in rows}
@@ -376,19 +376,29 @@ def _table(*rows: list[str]) -> tuple[TableRow, ...]:
 )
 def test_manual_hours_formats(hours: str, minutes: int) -> None:
     rows = _table(["Табельный номер", "Дни", "Часы"], ["T17", "22", hours])
-    assert manual_totals(rows) == {"T17": (22, minutes)}
+    assert manual_totals(rows).lines == {"T17": ManualLine(2, 22, minutes)}
 
 
 @pytest.mark.parametrize(
     ("rows", "problem", "line"),
     [
-        (_table(["ФИО", "Дней"], ["Айгерим", "2"]), "columns", None),
+        (_table(["Должность", "Дней"], ["Горничная", "2"]), "columns", None),
+        (_table(["ФИО", "Должность"], ["Айгерим", "Горничная"]), "columns", None),
         (_table(["Таб. №", "Дней", "Часов"], ["T17", "2", "много"]), "value", 2),
         (_table(["Таб. №", "Дней", "Часов"], ["T17", "2,5", "16"]), "value", 2),
         (_table(["Таб. №", "Дней", "Часов"], ["T17", "2", "16"], ["T17", "1", "8"]), "value", 3),
         (_table(["Таб. №", "Дней", "Часов"], ["T17", "2", "16:75"]), "value", 2),
+        (_table(["ФИО", "Часов"], ["Иванов Иван", "8"], ["иванов  ИВАН", "9"]), "value", 3),
     ],
-    ids=["no-number-column", "hours-text", "fractional-days", "duplicate", "bad-minutes"],
+    ids=[
+        "no-person-column",
+        "no-totals-column",
+        "hours-text",
+        "fractional-days",
+        "duplicate",
+        "bad-minutes",
+        "duplicate-name",
+    ],
 )
 def test_manual_file_problems_name_the_line(
     rows: tuple[TableRow, ...], problem: str, line: int | None
