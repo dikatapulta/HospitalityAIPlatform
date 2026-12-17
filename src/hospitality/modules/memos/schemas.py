@@ -22,7 +22,12 @@ from pydantic import (
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
-from hospitality.modules.memos.deposit_schemas import DecideIntent, DepositFields, DepositRecord
+from hospitality.modules.memos.deposit_schemas import (
+    DecideIntent,
+    DepositFields,
+    DepositRecord,
+    ShownRevision,
+)
 from hospitality.modules.memos.evidence_schemas import MemoEvidence
 from hospitality.modules.memos.models import (
     DepositDecision,
@@ -128,10 +133,12 @@ class SendIntent(BaseModel):
 
 
 class SignIntent(BaseModel):
-    """Получатель своего этапа: «Подписать» (§3.4)."""
+    """Получатель своего этапа: «Подписать» (§3.4). `revision` — номер показанной редакции
+    (у записки о возврате обязателен, spec 0095 §5)."""
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["sign"] = "sign"
+    revision: ShownRevision = None
 
 
 class ReturnIntent(BaseModel):
@@ -140,6 +147,7 @@ class ReturnIntent(BaseModel):
     model_config = ConfigDict(frozen=True)
     kind: Literal["return"] = "return"
     comment: _Comment
+    revision: ShownRevision = None
 
 
 class RejectIntent(BaseModel):
@@ -148,6 +156,7 @@ class RejectIntent(BaseModel):
     model_config = ConfigDict(frozen=True)
     kind: Literal["reject"] = "reject"
     comment: _Comment
+    revision: ShownRevision = None
 
 
 MemoIntent = Annotated[

@@ -158,22 +158,24 @@ async def test_memo_goes_by_steps_to_execution_and_proofs_hold(hotel: Hotel) -> 
 
     a, boss = hotel.signer_a, hotel.boss
     assert (
-        await act(hotel, a, memo_id, memos_api.SignIntent(), device=keys[a.user_id])
+        await act(hotel, a, memo_id, memos_api.SignIntent(revision=1), device=keys[a.user_id])
         is Status.SIGNING
     )
     with tenant_context(hotel.tenant_id):
         waiting = await memos_api.list_memos(boss, memos_api.MemoBox.WAITING)
         assert [row.id for row in waiting] == [memo_id]
-        assert await _code(memos_api.begin_action(boss, memo_id, memos_api.SignIntent())) == (
-            memos_api.ERR_MEMO_WRONG_STATE
-        )
-    decide = memos_api.DecideIntent(decision=Decision.BY_RULES, comment="По пункту 3 инструкции")
+        assert await _code(
+            memos_api.begin_action(boss, memo_id, memos_api.SignIntent(revision=1))
+        ) == (memos_api.ERR_MEMO_WRONG_STATE)
+    decide = memos_api.DecideIntent(
+        decision=Decision.BY_RULES, comment="По пункту 3 инструкции", revision=1
+    )
     assert await act(hotel, boss, memo_id, decide, device=keys[boss.user_id]) is Status.SIGNING
     with tenant_context(hotel.tenant_id):
         late = memos_api.begin_action(a, memo_id, decide)
         assert await _code(late) == memos_api.ERR_MEMO_WRONG_STATE
     assert (
-        await act(hotel, a, memo_id, memos_api.SignIntent(), device=keys[a.user_id])
+        await act(hotel, a, memo_id, memos_api.SignIntent(revision=1), device=keys[a.user_id])
         is Status.APPROVED
     )
 
@@ -238,10 +240,12 @@ async def test_author_leaves_the_check_step_but_not_the_execution(hotel: Hotel) 
     assert stages == sorted(
         [(2, hotel.boss.user_id), (3, hotel.author.user_id), (3, hotel.signer_b.user_id)]
     )
-    decide = memos_api.DecideIntent(decision=Decision.NO_RETENTION)
+    decide = memos_api.DecideIntent(decision=Decision.NO_RETENTION, revision=1)
     await act(hotel, hotel.boss, memo_id, decide)
-    await act(hotel, hotel.signer_b, memo_id, memos_api.SignIntent())
-    assert await act(hotel, hotel.author, memo_id, memos_api.SignIntent()) is Status.APPROVED
+    await act(hotel, hotel.signer_b, memo_id, memos_api.SignIntent(revision=1))
+    assert (
+        await act(hotel, hotel.author, memo_id, memos_api.SignIntent(revision=1)) is Status.APPROVED
+    )
 
 
 async def test_sending_refuses_a_broken_route(hotel: Hotel) -> None:
@@ -294,12 +298,12 @@ async def test_decision_rules(hotel: Hotel) -> None:
     шаге — ERR-MEMO-002; «Отказ» ГМ закрывает записку, к исполнению она не идёт."""
     await _setup(hotel)
     far = await _sent(hotel, _fields(cancel=date(2026, 10, 1)))
-    await act(hotel, hotel.signer_a, far, memos_api.SignIntent())
-    by_rules = memos_api.DecideIntent(decision=Decision.BY_RULES)
+    await act(hotel, hotel.signer_a, far, memos_api.SignIntent(revision=1))
+    by_rules = memos_api.DecideIntent(decision=Decision.BY_RULES, revision=1)
     with tenant_context(hotel.tenant_id):
         refused = memos_api.begin_action(hotel.boss, far, by_rules)
         assert await _reason(refused) == "nothing_to_retain"
-    reject = memos_api.RejectIntent(comment="Заказчик нарушил договор")
+    reject = memos_api.RejectIntent(comment="Заказчик нарушил договор", revision=1)
     assert await act(hotel, hotel.boss, far, reject) is Status.REJECTED
 
     with tenant_context(hotel.tenant_id):
