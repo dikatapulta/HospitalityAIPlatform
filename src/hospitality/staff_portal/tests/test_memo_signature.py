@@ -309,11 +309,11 @@ async def test_manager_resets_signature_in_team(
         await _login(manager, portal_hotel.login)
         team = await manager.get(f"{HOME}/team")
         assert 'data-action="reset-signature"' in team.text
-        done = await manager.post(reset, json={}, headers=SAME_ORIGIN)
+        done = await manager.post(reset, json={"password": PASSWORD}, headers=SAME_ORIGIN)
         assert done.json() == {"passkeys_revoked": 1}
         # Себе — нет (RBAC.md, sec#35): своё отвязывают в «Моей подписи» с паролем.
         own = f"{HOME}/api/team/members/{portal_hotel.user_id}/signature-reset"
-        refused = await manager.post(own, json={}, headers=SAME_ORIGIN)
+        refused = await manager.post(own, json={"password": PASSWORD}, headers=SAME_ORIGIN)
         assert refused.status_code == 409 and _error(refused)[0] == "ERR-AUTH-011"
     assert await list_passkeys(user_id) == []
     page = await client.get(PAGE)

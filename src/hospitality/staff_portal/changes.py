@@ -10,6 +10,10 @@
 `scope`, та же, что у очереди. Строк заселения у него нет, как и пунктов
 фильтра о них; логины фильтра — только из строк его служб.
 
+Строки о сотруднике (sec#44: должность, этап подписи, сброс подписи) называют его по
+нынешнему имени учётки — одним чтением состава отеля на страницу; стёртой учётки в составе
+нет, и вместо имени — «—».
+
 Фильтры — GET-форма без JS: день (по поясу отеля, по умолчанию сегодня),
 сотрудник (логины из самого журнала), действие. Непонятное значение фильтра
 не даёт 422, а сбрасывается к умолчанию (канон `summary.parse_summary_day`):
@@ -18,13 +22,15 @@
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any, Final
 from urllib.parse import urlencode
 
 from hospitality.modules.requests import api as requests_api
-from hospitality.platform import staff_actions
+from hospitality.platform import staff_actions, staff_team
 from hospitality.platform.staff_actions import AUTOMATIC_ACTIONS, StaffAction, StaffActionRead
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.config import get_settings
@@ -73,12 +79,26 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.TIMESHEET_ACCESS_SET: "Выдан доступ к табелю",
     StaffAction.TIMESHEET_ACCESS_REMOVED: "Снят доступ к табелю",
     StaffAction.MEMBER_RENAMED: "Изменено имя",
+    StaffAction.MEMBER_JOB_TITLE_CHANGED: "Изменена должность",
+    StaffAction.MEMBER_MEMO_STAGE_CHANGED: "Изменён этап подписи",
+    StaffAction.MEMBER_SIGNATURE_RESET: "Сброшена подпись",
+    StaffAction.SEAT_INVITE_ISSUED: "Приглашение с этапом или должностью",
+    StaffAction.SEAT_INVITE_REISSUED: "Новая ссылка приглашения",
+    StaffAction.MEMO_DEPOSIT_TEMPLATE_SAVED: "Изменён шаблон «Возврат депозита»",
     # Журнал выгрузок «Продаж» (spec 0108 §3): что и сколько строк, без содержимого.
     StaffAction.SALES_EXPORT_GUESTS: "Выгружен список гостей",
     StaffAction.SALES_EXPORT_CLIENTS: "Выгружены клиенты и контакты",
     StaffAction.SALES_EXPORT_ATTACHMENT: "Скачано вложение",
     StaffAction.SALES_EXPORT_FINANCE: "Выгружен обзор с суммами",
 }
+# Строки о сотруднике (sec#44): «Что» — его имя, у должности и этапа — ещё было → стало.
+_MEMBER_ACTIONS: Final = frozenset(
+    {
+        StaffAction.MEMBER_JOB_TITLE_CHANGED,
+        StaffAction.MEMBER_MEMO_STAGE_CHANGED,
+        StaffAction.MEMBER_SIGNATURE_RESET,
+    }
+)
 # Действия с заявкой (и с запросом АВР — он тоже заявка) — пункты фильтра у
 # старшего: строк заселения он не видит.
 _REQUEST_ACTIONS: Final = frozenset(
@@ -169,6 +189,7 @@ async def build_changes_context(staff: StaffContext, query: dict[str, str]) -> d
     )
     logins = await staff_actions.list_staff_action_logins(category_ids=category_ids)
     has_more = len(rows) > PAGE_SIZE
+    names = await _member_names(staff, rows[:PAGE_SIZE])
     return {
         "tenant_name": staff.tenant_name,
         "tenant_slug": staff.tenant_slug,
@@ -183,12 +204,22 @@ async def build_changes_context(staff: StaffContext, query: dict[str, str]) -> d
             if category_ids is None or action in _REQUEST_ACTIONS
         ],
         "selected_action": filters.action.value if filters.action is not None else "",
-        "rows": [_row(row, zone, filters.day) for row in rows[:PAGE_SIZE]],
+        "rows": [_row(row, zone, filters.day, names) for row in rows[:PAGE_SIZE]],
         "earlier_href": _earlier_href(staff.tenant_slug, filters) if has_more else None,
     }
 
 
-def _row(row: StaffActionRead, zone: tzinfo, day: date) -> dict[str, str]:
+async def _member_names(staff: StaffContext, rows: list[StaffActionRead]) -> dict[uuid.UUID, str]:
+    """Имена учёток из строк о сотруднике; таких строк нет — состав не читается."""
+    if not any(row.action in _MEMBER_ACTIONS for row in rows):
+        return {}
+    members = await staff_team.list_tenant_members(staff.tenant_id)
+    return {member.user_id: member.display_name for member in members}
+
+
+def _row(
+    row: StaffActionRead, zone: tzinfo, day: date, names: Mapping[uuid.UUID, str]
+) -> dict[str, str]:
     return {
         "time": row.occurred_at.astimezone(zone).strftime("%H:%M"),
         "login": (
@@ -197,7 +228,7 @@ def _row(row: StaffActionRead, zone: tzinfo, day: date) -> dict[str, str]:
             else row.actor_login or _NO_LOGIN_LABEL
         ),
         "action": action_label(row),
-        "subject": subject_label(row, day),
+        "subject": subject_label(row, day, names=names),
     }
 
 
@@ -208,9 +239,12 @@ def action_label(row: StaffActionRead) -> str:
     return ACTION_LABELS[row.action]
 
 
-def subject_label(row: StaffActionRead, day: date) -> str:
+def subject_label(
+    row: StaffActionRead, day: date, *, names: Mapping[uuid.UUID, str] | None = None
+) -> str:
     """Колонка «Что» (§2.2): заявка — `#12 · Уборка · 305`, Stay — комната, смена
-    имени учётки — `было → стало` (#1335).
+    имени учётки — `было → стало` (#1335), должности и этапа подписи — `Имя: было →
+    стало`, сброс подписи — `Имя` (sec#44; имя — из `names`, нынешнее).
 
     У передачи служба — «откуда → куда» (`#12 · Уборка → Инженер · 305`,
     spec 0042 §2.3), по образцу переселения.
@@ -230,6 +264,11 @@ def subject_label(row: StaffActionRead, day: date) -> str:
     if row.action is StaffAction.MEMBER_RENAMED:
         # Имена обезличены по обращению уволенного (subject-requests-staff §7) — «—».
         return f"{row.subject_name or '—'} → {row.subject_name_to or '—'}"
+    if row.action in _MEMBER_ACTIONS:
+        whose = (names or {}).get(row.subject_user_id, "—") if row.subject_user_id else "—"
+        if row.action is StaffAction.MEMBER_SIGNATURE_RESET:
+            return whose
+        return f"{whose}: {row.subject_name or '—'} → {row.subject_name_to or '—'}"
     if row.rows_count is not None:
         return f"строк: {row.rows_count}"  # выгрузка «Продаж» (spec 0108 §3)
     room = row.room_number or "—"

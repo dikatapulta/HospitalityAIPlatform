@@ -53,6 +53,8 @@ SUMMARIZED_PERIOD: Final = "Суммированный, период {months} м
 HOLIDAYS_OFF: Final = "в праздники — выходной"
 HOLIDAYS_ON: Final = "праздники — по графику"
 EMPLOYEES_ON: Final = "Работников по графику сейчас: {count}"
+SHORT_CLOCK_NUMBER: Final = 6
+MASK: Final = "••••"
 
 
 def _day(value: date) -> str:
@@ -66,11 +68,23 @@ def unmapped_banner(count: int) -> str:
     return f"{count} {noun} терминала {verb} с работниками."
 
 
-def unmapped_line(row: timesheet_api.UnmappedClockId, config: TenantConfig) -> str:
-    """«Номер {n} — {k} отметок с {дата}»; дата — по поясу отеля."""
+def shown_clock_number(number: str) -> str:
+    """Номер в терминале на экране: у отеля это бывает ИИН работника (#1597), поэтому номер
+    длиннее `SHORT_CLOCK_NUMBER` знаков — последними четырьмя, «••••0123»; короткий — как есть."""
+    if len(number) <= SHORT_CLOCK_NUMBER:
+        return number
+    return MASK + number[-4:]
+
+
+def unmapped_line(
+    row: timesheet_api.UnmappedClockId, config: TenantConfig, *, full: bool = False
+) -> str:
+    """«Номер {n} — {k} отметок с {дата}»; дата — по поясу отеля. Номер целиком — только
+    ведущему табель (`full`): по нему он находит человека, чтобы сопоставить."""
+    number = row.clock_user_id if full else shown_clock_number(row.clock_user_id)
     punches = plural(row.punches, "отметка", "отметки", "отметок")
     since = _day(row.first_punched_at.astimezone(config.tzinfo).date())
-    return f"Номер {row.clock_user_id} — {row.punches} {punches} с {since}"
+    return f"Номер {number} — {row.punches} {punches} с {since}"
 
 
 def hotel_today(config: TenantConfig) -> date:
@@ -124,7 +138,10 @@ def _employee_row(
         if employee.dismissed_on
         else None,
         "schedule": _schedule_label(assignments, names, today),
-        "clock_ids": list(employee.clock_user_ids),
+        "clock_ids": [
+            {"value": number, "shown": shown_clock_number(number)}
+            for number in employee.clock_user_ids
+        ],
     }
 
 
@@ -137,6 +154,7 @@ async def workers_context(staff: StaffContext, config: TenantConfig) -> dict[str
         by_employee.setdefault(assignment.employee_id, []).append(assignment)
     unmapped = await timesheet_api.list_unmapped_clock_ids()
     today = hotel_today(config)
+    keeper = timesheet.can_edit(staff)
     return {
         "employees": [
             _employee_row(employee, by_employee.get(employee.id, ()), names, today)
@@ -152,8 +170,12 @@ async def workers_context(staff: StaffContext, config: TenantConfig) -> dict[str
             {"id": str(schedule.id), "label": schedule.name, "cycle": _is_cycle(schedule)}
             for schedule in schedules
         ],
+        # Номер целиком — только ведущему: формы «Сопоставить» и «Не работник» есть только у него.
         "unmapped": [
-            {"clock_user_id": row.clock_user_id, "line": unmapped_line(row, config)}
+            {
+                "clock_user_id": row.clock_user_id if keeper else None,
+                "line": unmapped_line(row, config, full=keeper),
+            }
             for row in unmapped
         ],
         "unmapped_banner": unmapped_banner(len(unmapped)) if unmapped else None,

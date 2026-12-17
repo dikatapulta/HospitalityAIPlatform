@@ -28,7 +28,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     shared_redis,  # noqa: F401  (фикстура для pytest)
     stand,  # noqa: F401  (фикстура для pytest)
 )
-from tests.test_staff_auth import create_staff_user, unique_login
+from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
 from tests.test_staff_superadmin import create_superadmin
 
 TEAM = f"{HOME}/team"
@@ -39,7 +39,7 @@ async def _set_stage(
 ) -> Response:
     return await client.post(
         f"{HOME}/api/team/members/{user_id}/memo-stage",
-        json={"stage": stage, "required": required},
+        json={"stage": stage, "required": required, "password": PASSWORD},
         headers=SAME_ORIGIN,
     )
 
@@ -75,7 +75,7 @@ async def test_manager_sets_stage_and_draft_shows_it(
 
     title = await manager.post(
         f"{HOME}/api/team/members/{deputy_id}/job-title",
-        json={"job_title": "Начальник приёмной"},
+        json={"job_title": "Начальник приёмной", "password": PASSWORD},
         headers=SAME_ORIGIN,
     )
     assert title.status_code == 200, title.text
