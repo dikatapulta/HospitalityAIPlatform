@@ -6,7 +6,8 @@
  *     (модуль). memos.js берёт поля из window.NecturnMemoDeposit: active(), fields() (null —
  *     поля не заполнены), fillText.
  *   Карточка ГМ: [data-memo-decide-form] (data-other — вариант с обязательным комментарием,
- *     data-msg-pick) — «Решить» окном подтверждения ({kind: "decide", decision, comment});
+ *     data-msg-pick) — «Решить» окном подтверждения ({kind: "decide", decision, comment, revision} —
+ *     revision из data-revision карточки);
  *     «Вопрос» — POST без него; «На переделку» и «Отказ» — окном подтверждения, с комментарием.
  * Тексты — data-msg-*; всё — textContent, разметки в JS нет.
  */
@@ -87,6 +88,7 @@
   var status = card.querySelector("[data-memo-status]");
 
   async function confirmed(intent) {
+    intent.revision = Number(cmsg.revision); // показанная редакция (§5): изменили — отказ
     var done = await window.NecturnMemoConfirm.run(cmsg.memoId, intent);
     if (done) window.location.reload();
   }

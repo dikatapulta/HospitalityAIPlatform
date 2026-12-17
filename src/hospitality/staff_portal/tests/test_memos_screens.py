@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -203,7 +203,7 @@ async def _draft(client: AsyncClient, boss: uuid.UUID, signers: list[uuid.UUID])
 
 
 async def _confirmed(
-    client: AsyncClient, memo_id: str, intent: dict[str, str], *, password: str = PASSWORD
+    client: AsyncClient, memo_id: str, intent: Mapping[str, object], *, password: str = PASSWORD
 ) -> str:
     """Окно подтверждения паролем кабинета: begin → complete; новый статус записи."""
     begun = await client.post(

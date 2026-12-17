@@ -18,7 +18,7 @@
 ERR-MEMO-002, как правка текста. Записка «Возврат депозита» (spec 0095) идёт шагами из
 настройки отеля — маршрут, решение ГМ и подпись исполнителя собирает `deposit.py`; у неё
 бывают редакции (§5, `editions.py`): получатель подтверждает последнюю, и строка листа несёт
-её номер.
+её номер; намерение несёт номер показанной ему редакции — не последняя, ERR-MEMO-002 (sec#45).
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from hospitality.modules.memos.access import (
     load_sheet,
     no_signature_sample,
     not_found,
+    outdated_revision,
     own_signer_row,
     reached,
     recipient_ids,
@@ -196,6 +197,10 @@ def _prepare(
         or own.stage != memo.current_stage
     ):
         raise wrong_state()
+    # Ответ ложится на ту редакцию, что была на экране (spec 0095 §5, sec#45): страница с прежней —
+    # отказ и в начале подтверждения, и в его конце.
+    if is_deposit(memo) and intent.revision != edition.number:
+        raise outdated_revision()
     if isinstance(intent, ReturnIntent):
         returned = subject(memo, ACTION_RETURN, memo_hash, intent.comment)
         return _Prepared(returned, memo_hash, own, plan, edition)

@@ -27,6 +27,9 @@ _Comment = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=DECISION_COMMENT_MAX_CHARS),
 ]
+# Номер редакции, которую получатель видел на карточке (§5, sec#45): у записки о возврате его ответ
+# ложится на неё, а не на последнюю на сервере; разошлись — отказ (`signing._prepare`).
+ShownRevision = Annotated[int, Field(ge=1)] | None
 
 
 def money(value: Decimal) -> str:
@@ -119,6 +122,7 @@ class DecideIntent(BaseModel):
     kind: Literal["decide"] = "decide"
     decision: DepositDecision
     comment: _Comment | None = None
+    revision: ShownRevision = None
 
     @model_validator(mode="after")
     def _other_needs_comment(self) -> Self:
