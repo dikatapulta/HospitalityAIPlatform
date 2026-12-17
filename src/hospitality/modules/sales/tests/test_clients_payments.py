@@ -41,7 +41,9 @@ async def test_client_remember_is_encrypted(hotel: Hotel) -> None:
             stored = await session.scalar(select(SalesClient).where(SalesClient.id == client.id))
         assert stored is not None and stored.remember_ciphertext is not None
         assert REMEMBER.encode() not in stored.remember_ciphertext
-        assert (await sales_api.get_client(hotel.viewer, client.id)).remember == REMEMBER
+        assert (await sales_api.get_client(hotel.events, client.id)).remember == REMEMBER
+        # «Смотрит» видит клиента, но не «Что помнить» (spec 0108 §3).
+        assert (await sales_api.get_client(hotel.viewer, client.id)).remember is None
         cleared = await sales_api.update_client(
             hotel.events, client.id, sales_api.ClientUpdate(remember=None, name="ТОО Ромашка 2")
         )
@@ -220,11 +222,20 @@ async def test_other_hotel_sees_nothing(hotel: Hotel) -> None:
         assert await sales_api.list_clients(other.viewer) == []
         for call in (
             sales_api.get_inquiry(other.rooms, read.id),
+            sales_api.get_link_card(other.rooms, read.id),
             sales_api.get_client(other.rooms, client.id),
-            sales_api.create_inquiry(other.rooms, rooms_inquiry(client_id=client.id)),
+            sales_api.get_client_requisites(other.rooms, client.id),
         ):
             with pytest.raises(AppError) as error:
                 await call
             assert error.value.code == sales_api.ERR_SALES_NOT_FOUND
+        for data in (
+            rooms_inquiry(client_id=client.id),
+            rooms_inquiry(payer_client_id=client.id),
+            rooms_inquiry(recipient_client_id=client.id),
+        ):
+            with pytest.raises(AppError) as error:
+                await sales_api.create_inquiry(other.rooms, data)
+            assert error.value.code == sales_api.ERR_SALES_ROLE_CLIENT  # роль — чужой клиент
         own = await sales_api.create_inquiry(other.rooms, rooms_inquiry(20))
     assert own.label == "П-1"  # нумерация своя у каждого отеля

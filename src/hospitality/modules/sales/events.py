@@ -11,6 +11,7 @@ import uuid
 from typing import ClassVar
 
 from hospitality.modules.sales.models import InquiryKind, InquirySource, InquiryStatus
+from hospitality.modules.sales.quote_models import QuoteStatus
 from hospitality.platform.sales_access import SalesDepartment
 from hospitality.shared.events import DomainEvent
 
@@ -46,3 +47,18 @@ class SalesMilestoneMarked(DomainEvent):
 
     inquiry_id: uuid.UUID
     key: str
+
+
+class SalesQuoteStatusChanged(DomainEvent):
+    """Факт «версия предложения сменила статус» (spec 0106 §7): без имён, условий и сумм.
+
+    `expired` — подписчик задач (#1514) ставит менеджеру «Срок предложения по П-{n} истёк»;
+    `accepted` — вехи оплаты от принятой версии (spec 0107 §3, Н-3)."""
+
+    event_name: ClassVar[str] = "sales_quote.status_changed"
+
+    quote_id: uuid.UUID
+    inquiry_id: uuid.UUID
+    version: int
+    from_status: QuoteStatus | None
+    to_status: QuoteStatus

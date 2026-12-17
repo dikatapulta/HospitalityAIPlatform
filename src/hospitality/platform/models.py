@@ -345,11 +345,11 @@ class TenantMembership(Base):
     # Доступ к бюджетам подразделений (spec 0093 §6): контролёр или наблюдатель; ставит только
     # суперадмин по приказу отеля (PR 2 серии). Уровень (`role_key`) прав на бюджет не даёт.
     budget_access: Mapped[BudgetAccess | None] = mapped_column(_budget_access_column_type)
-    # Отметка доступа к «Продажам» (spec 0098 §9): `rooms:member`, `events:head`, `viewer` —
-    # значение и права — `sales_access.py`, пишет `staff_sales_access`. Пусто — раздела нет;
-    # умолчание в БД — ради отката.
+    # Отметка доступа к «Продажам» (spec 0098 §9, spec 0108 §3): `rooms:member`, `events:head`,
+    # `viewer`, `accountant`, `+export_pd` — значение и права — `sales_access.py`, пишет
+    # `staff_sales_access`. Пусто — раздела нет; умолчание в БД — ради отката.
     sales_access: Mapped[list[str]] = mapped_column(
-        ARRAY(String(16)), default=list, server_default=text("'{}'")
+        ARRAY(String(32)), default=list, server_default=text("'{}'")
     )
     # Доступ к табелю (spec 0096 §8): значение `TimesheetAccess` или None — раздела нет.
     # Ставит только суперадмин (`staff_timesheet_access`); уровень прав на табель не даёт.

@@ -1,10 +1,11 @@
-"""Кто видит и кто правит в «Продажах» (spec 0098 §9), коды ошибок модуля.
+"""Кто видит и кто что делает в «Продажах» (spec 0098 §9, spec 0108 §3), коды ошибок модуля.
 
 Раздел открывает отметка `sales_access` (`platform/sales_access.py`), а не уровень: без отметки,
 при выключенном `TenantConfig.sales_enabled` и для запроса чужого отдела — ERR-SALES-001 (404),
-как несуществующее: чужое не подтверждается. Свой отдел или «смотрит», но действие не по
-отметке — ERR-SALES-006 (403): видит, а правит не он. Чужой отдел видит только связанный запрос
-и только на чтение. Изоляцию отелей держит RLS (P-4).
+как несуществующее: чужое не подтверждается. Отдел виден, но полномочия на действие нет —
+ERR-SALES-006 (403). Полномочие спрашивают у `SalesActor.can`: своё или замещаемого. Чужой
+отдел по связанному запросу видит только карточку связи (`link_card.py`). Изоляцию отелей
+держит RLS (P-4).
 """
 
 from __future__ import annotations
@@ -17,18 +18,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.schemas import SalesActor
+from hospitality.modules.sales.steps import is_open
 from hospitality.platform.config import TenantConfig, load_tenant_config
-from hospitality.platform.sales_access import SalesDepartment
+from hospitality.platform.sales_access import SalesDepartment, SalesPermission
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import current_tenant_id
 
 ERR_SALES_NOT_FOUND: Final = "ERR-SALES-001"
 ERR_SALES_INVALID_TRANSITION: Final = "ERR-SALES-002"
-ERR_SALES_PRICE_NOT_APPROVED: Final = "ERR-SALES-003"
 ERR_SALES_FORBIDDEN: Final = "ERR-SALES-006"
 ERR_SALES_DUE_DATE_PAST: Final = "ERR-SALES-007"
 ERR_SALES_SETTING_MISSING: Final = "ERR-SALES-008"
+ERR_SALES_AVAILABILITY_UNCHECKED: Final = "ERR-SALES-009"
+ERR_SALES_ROLE_CLIENT: Final = "ERR-SALES-011"
+# Коммерческое предложение (spec 0106 §7); 031 заменил прежний смысл 003 — тот не выдаётся.
+ERR_SALES_QUOTE_NOT_DRAFT: Final = "ERR-SALES-030"
+ERR_SALES_QUOTE_NOT_APPROVED: Final = "ERR-SALES-031"
+ERR_SALES_QUOTE_OWN_APPROVAL: Final = "ERR-SALES-032"
+ERR_SALES_QUOTE_EXPIRED: Final = "ERR-SALES-033"
+ERR_SALES_LETTERHEAD_MISSING: Final = "ERR-SALES-034"
+ERR_SALES_QUOTE_EXPIRY_FAILED: Final = "ERR-SALES-035"
 
 
 def not_found(what: str = "Inquiry") -> AppError:
@@ -47,56 +57,92 @@ def setting_missing(message: str) -> AppError:
     return AppError(code=ERR_SALES_SETTING_MISSING, message=message, status_code=409)
 
 
-async def sales_config(actor: SalesActor) -> TenantConfig:
-    """Конфиг отеля, если раздел у него включён и у сотрудника есть отметка; иначе 001."""
+def role_client_unknown(role: str) -> AppError:
+    """Роль сделки названа клиентом, которого в отеле нет: чужой, стёртый, опечатка id."""
+    return AppError(
+        code=ERR_SALES_ROLE_CLIENT, message=f"{role} is not a client of this hotel", status_code=422
+    )
+
+
+async def load_config(*, check_flag: bool = True) -> TenantConfig:
     async with session_scope() as session:
         config = await load_tenant_config(session, current_tenant_id())
-    if not config.sales_enabled or not actor.access.has_any:
+    if check_flag and not config.sales_enabled:
         raise not_found("Sales section")
     return config
+
+
+async def sales_config(actor: SalesActor) -> TenantConfig:
+    """Конфиг отеля, если раздел у него включён и у сотрудника есть отметка; иначе 001."""
+    config = await load_config()
+    if not actor.access.has_any:
+        raise not_found("Sales section")
+    return config
+
+
+def require_open(row: SalesInquiry) -> None:
+    if not is_open(row.status):
+        raise invalid_transition(f"Inquiry is {row.status.value}")
 
 
 def hotel_today(config: TenantConfig) -> date:
     return utc_now().astimezone(config.tzinfo).date()
 
 
-def require_edit(actor: SalesActor, department: SalesDepartment) -> None:
-    """Править отдел: свой отдел — 006, если только смотрит; чужой — 001."""
-    if actor.access.can_edit(department):
-        return
-    if actor.access.can_view(department):
-        raise forbidden("Sales access mark allows viewing only")
+def require(
+    actor: SalesActor, permission: SalesPermission, department: SalesDepartment
+) -> uuid.UUID | None:
+    """Полномочие в отделе: видит, но нет полномочия — 006; отдела не видит — 001.
+    Возвращает, за кого действует заместитель (None — своим полномочием)."""
+    if actor.can(permission, department):
+        return actor.on_behalf_of(permission, department)
+    if actor.can_view(department):
+        raise forbidden(f"Sales access does not allow {permission.value}")
     raise not_found()
 
 
-def require_head(actor: SalesActor, department: SalesDepartment) -> None:
+def require_edit(actor: SalesActor, department: SalesDepartment) -> None:
+    require(actor, SalesPermission.WORK, department)
+
+
+def require_any(actor: SalesActor, permission: SalesPermission) -> None:
+    """Общее для отделов (клиенты, реквизиты): полномочие хоть в одном отделе, иначе 006."""
+    if not any(actor.can(permission, department) for department in SalesDepartment):
+        raise forbidden(f"Sales access does not allow {permission.value}")
+
+
+def can_approve_price(actor: SalesActor, department: SalesDepartment) -> bool:
+    """Полномочие «утверждать цену» (spec 0108 §3): своё или замещаемого."""
+    return actor.can(SalesPermission.APPROVE_PRICE, department)
+
+
+def require_approver(actor: SalesActor, department: SalesDepartment) -> uuid.UUID | None:
+    """Утверждать или возвращать версию предложения: `approve_price` в отделе, иначе 006.
+    Возвращает, за кого действует заместитель."""
     require_edit(actor, department)
-    if not actor.access.is_head(department):
-        raise forbidden("Only the head of the department may do this")
+    return require(actor, SalesPermission.APPROVE_PRICE, department)
 
 
 def require_any_edit(actor: SalesActor) -> None:
-    """Клиенты общие для отделов: правит сотрудник любого из них, «смотрит» — нет (006)."""
-    if not actor.access.departments:
-        raise forbidden("Sales access mark allows viewing only")
+    """Клиенты общие для отделов: правит ведущий любого из них, «смотрит» — нет (006)."""
+    require_any(actor, SalesPermission.WORK)
 
 
 async def load_inquiry(
-    session: AsyncSession, actor: SalesActor, inquiry_id: uuid.UUID, *, edit: bool = False
+    session: AsyncSession,
+    actor: SalesActor,
+    inquiry_id: uuid.UUID,
+    *,
+    edit: bool = False,
+    need: SalesPermission | None = None,
 ) -> SalesInquiry:
-    """Запрос, который сотрудник видит (свой отдел, «смотрит» или связанный с видимым), и при
-    `edit` — правит (только свой отдел)."""
+    """Запрос отдела, который сотрудник видит; при `edit` — ведёт (`work`), при `need` — с этим
+    полномочием. Связанный запрос чужого отдела здесь не открывается — только карточка связи."""
     row = await session.get(SalesInquiry, inquiry_id)
-    if row is None:
+    if row is None or not actor.can_view(row.department):
         raise not_found()
-    if actor.access.can_view(row.department):
-        if edit:
-            require_edit(actor, row.department)
-        return row
-    if row.linked_inquiry_id is not None:
-        linked = await session.get(SalesInquiry, row.linked_inquiry_id)
-        if linked is not None and actor.access.can_view(linked.department):
-            if edit:
-                raise forbidden("A linked inquiry of another department is read-only")
-            return row
-    raise not_found()
+    if edit:
+        require_edit(actor, row.department)
+    if need is not None:
+        require(actor, need, row.department)
+    return row

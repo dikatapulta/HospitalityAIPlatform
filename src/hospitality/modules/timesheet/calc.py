@@ -3,7 +3,10 @@
 1. Отметки по времени; повтор ближе `duplicate_seconds` к последней учтённой — одна отметка.
    Сессия — от отметки прихода: следующая отметка — уход, если она ближе `max_session_hours`;
    дальше сессию продолжают отметки ближе `session_gap_hours` к предыдущей (выход на перерыв
-   и возврат), а разрыв от `session_gap_hours` начинает новую сессию.
+   и возврат), а разрыв от `session_gap_hours` начинает новую сессию. Пропущенный приход
+   не сдвигает пары до выходных (#1573): сессию, начатую отметкой «выход», отметка «вход»
+   не продолжает, а одиночный уход — «выход» или, без направления, отметка позже середины
+   своей смены — не берёт в пару отметку другой смены или вне смен.
 2. Сессия относится к смене, с которой пересекается больше всего; не пересекается — к ближайшей
    смене ближе `session_gap_hours`; иначе — к дню своей первой отметки, без смены.
 3. Время смены: по графику, если у смены одна сессия и приход и уход в пределах допуска, иначе
@@ -42,7 +45,7 @@ from hospitality.platform.timesheet_config import TimesheetConfig
 from hospitality.shared.ports.time_clock import ClockDirection
 
 # Версия правил расчёта: меняется вместе с ними, чтобы было видно, чем посчитан день.
-CALC_VERSION: Final = 1
+CALC_VERSION: Final = 2
 # Ночное время — с 22 до 6 часов (ТК РК ст. 76 п. 1).
 NIGHT_END: Final = time(6)
 NIGHT_START: Final = time(22)
@@ -125,7 +128,7 @@ def calculate_days(
     attached: defaultdict[date, list[_Session]] = defaultdict(list)
     loose: defaultdict[date, list[_Session]] = defaultdict(list)
     manual = manual or {}
-    for session in _sessions(punches, rules):
+    for session in _sessions(punches, plans, rules, zone):
         shift_date = _match_shift(session, plans, rules, zone)
         if (shift_date or _local_date(session.start, zone)) in manual:
             continue
@@ -149,10 +152,13 @@ def calculate_days(
     ]
 
 
-def _sessions(punches: Iterable[PunchMark], rules: TimesheetConfig) -> list[_Session]:
+def _sessions(
+    punches: Iterable[PunchMark],
+    plans: Mapping[date, DayPlan],
+    rules: TimesheetConfig,
+    zone: tzinfo,
+) -> list[_Session]:
     duplicate = timedelta(seconds=rules.duplicate_seconds)
-    gap = timedelta(hours=rules.session_gap_hours)
-    longest = timedelta(hours=rules.max_session_hours)
     kept: list[PunchMark] = []
     for punch in sorted(punches):
         if not kept or punch.at - kept[-1].at >= duplicate:
@@ -160,14 +166,43 @@ def _sessions(punches: Iterable[PunchMark], rules: TimesheetConfig) -> list[_Ses
     sessions: list[list[PunchMark]] = []
     for punch in kept:
         current = sessions[-1] if sessions else None
-        if current is not None and (
-            (len(current) == 1 and punch.at - current[0].at < longest)
-            or (len(current) > 1 and punch.at - current[-1].at < gap)
-        ):
+        if current is not None and _continues(current, punch, plans, rules, zone):
             current.append(punch)
         else:
             sessions.append([punch])
     return [_Session(tuple(items)) for items in sessions]
+
+
+def _continues(
+    current: Sequence[PunchMark],
+    punch: PunchMark,
+    plans: Mapping[date, DayPlan],
+    rules: TimesheetConfig,
+    zone: tzinfo,
+) -> bool:
+    """Отметка продолжает сессию `current` (п. 1 шапки модуля)."""
+    if current[0].direction is ClockDirection.OUT and punch.direction is ClockDirection.IN:
+        return False
+    if len(current) > 1:
+        return punch.at - current[-1].at < timedelta(hours=rules.session_gap_hours)
+    if punch.at - current[0].at >= timedelta(hours=rules.max_session_hours):
+        return False
+    own = _point_shift(current[0], plans, rules, zone)
+    if own is None or _arrival(current[0], _midpoint(plans, own)):
+        return True
+    return _point_shift(punch, plans, rules, zone) == own
+
+
+def _point_shift(
+    punch: PunchMark, plans: Mapping[date, DayPlan], rules: TimesheetConfig, zone: tzinfo
+) -> date | None:
+    """Смена одной отметки — по тому же правилу, что и смена сессии (п. 2)."""
+    return _match_shift(_Session((punch,)), plans, rules, zone)
+
+
+def _midpoint(plans: Mapping[date, DayPlan], day: date) -> datetime | None:
+    shift = plans[day].shift
+    return shift.start + (shift.end - shift.start) / 2 if shift is not None else None
 
 
 def _match_shift(
@@ -281,10 +316,7 @@ def _missing(
     if not session.closed(now, rules):
         return []
     if len(session.punches) == 1:
-        only = session.punches[0]
-        arrival = only.direction is ClockDirection.IN or (
-            only.direction is ClockDirection.UNKNOWN and (midpoint is None or only.at <= midpoint)
-        )
+        arrival = _arrival(session.punches[0], midpoint)
         return [Deviation(kind=DeviationKind.MISSING_OUT if arrival else DeviationKind.MISSING_IN)]
     found = []
     if session.punches[0].direction is ClockDirection.OUT:
@@ -292,6 +324,13 @@ def _missing(
     if session.punches[-1].direction is ClockDirection.IN:
         found.append(Deviation(kind=DeviationKind.MISSING_OUT))
     return found
+
+
+def _arrival(mark: PunchMark, midpoint: datetime | None) -> bool:
+    """Одиночная отметка — приход: по направлению, а без него — не позже середины смены."""
+    return mark.direction is ClockDirection.IN or (
+        mark.direction is ClockDirection.UNKNOWN and (midpoint is None or mark.at <= midpoint)
+    )
 
 
 def _flag_long(own: _Day, sessions: Sequence[_Session], rules: TimesheetConfig) -> None:

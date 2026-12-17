@@ -1,9 +1,11 @@
-"""Запрос отдела продаж: запись, карточка, список (spec 0098 §4).
+"""Запрос отдела продаж: запись, карточка, список (spec 0098 §3, §4).
 
 Номер «П-{n}» — сквозной в отеле: `max + 1`, гонку двух создателей ловит уникальный индекс, и
 номер пересчитывается (канон дневного номера заявки `requests.service`). Вид запроса отдела
 номеров выводит порог группы: от `group_min_rooms` — группа и менеджер по группам, ниже —
-бронь с подсказкой «Передать в отдел бронирования» (`grouping.py`).
+бронь с подсказкой «Передать в отдел бронирования» (`grouping.py`). Роли сделки — заказчик,
+плательщик, получатель услуг, контактное лицо: плательщик или получатель, совпавший с заказчиком,
+хранится как NULL — «тот же, кто заказчик», и следует за ним при смене заказчика.
 """
 
 from __future__ import annotations
@@ -19,8 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
     load_inquiry,
-    not_found,
     require_edit,
+    role_client_unknown,
     sales_config,
 )
 from hospitality.modules.sales.client_models import SalesClient, SalesContact
@@ -28,10 +30,12 @@ from hospitality.modules.sales.events import SalesInquiryCreated
 from hospitality.modules.sales.models import (
     InquiryKind,
     InquiryStatus,
+    SalesAvailabilityCheck,
     SalesInquiry,
     SalesMilestone,
 )
 from hospitality.modules.sales.schemas import (
+    AvailabilityCheckRead,
     InquiryCreate,
     InquiryRead,
     MilestoneRead,
@@ -82,7 +86,7 @@ def transfer_suggested(row: SalesInquiry) -> bool:
 
 
 async def check_manager(user_id: uuid.UUID, department: SalesDepartment) -> None:
-    """Менеджер запроса — сотрудник этого отдела с отметкой; иначе ошибка ввода (422)."""
+    """Менеджер запроса — сотрудник, ведущий этот отдел по своей отметке; иначе 422."""
     access = await load_member_sales_access(user_id, current_tenant_id())
     if access is None or not access.can_edit(department):
         raise AppError(
@@ -102,16 +106,31 @@ async def _group_manager(rules: SalesConfig, department: SalesDepartment) -> uui
     return None
 
 
-async def check_client_and_contact(
-    session: AsyncSession, client_id: uuid.UUID | None, contact_id: uuid.UUID | None
+async def check_roles(
+    session: AsyncSession,
+    *,
+    client_id: uuid.UUID | None,
+    contact_id: uuid.UUID | None,
+    payer_client_id: uuid.UUID | None = None,
+    recipient_client_id: uuid.UUID | None = None,
 ) -> None:
-    """Клиент есть в этом отеле (RLS), контакт — его; иначе 001."""
-    if client_id is not None and await session.get(SalesClient, client_id) is None:
-        raise not_found("Client")
+    """Роли сделки (§3) — клиенты этого отеля (RLS), контактное лицо — заказчика; иначе 011."""
+    for role, role_client_id in (
+        ("Customer", client_id),
+        ("Payer", payer_client_id),
+        ("Service recipient", recipient_client_id),
+    ):
+        if role_client_id is not None and await session.get(SalesClient, role_client_id) is None:
+            raise role_client_unknown(role)
     if contact_id is not None:
         contact = await session.get(SalesContact, contact_id)
         if contact is None or contact.client_id != client_id:
-            raise not_found("Contact")
+            raise role_client_unknown("Contact person")
+
+
+def own_role(role_client_id: uuid.UUID | None, client_id: uuid.UUID | None) -> uuid.UUID | None:
+    """Плательщик или получатель, совпавший с заказчиком, — «тот же, кто заказчик» (NULL)."""
+    return None if role_client_id == client_id else role_client_id
 
 
 async def create_inquiry(actor: SalesActor, data: InquiryCreate) -> InquiryRead:
@@ -159,7 +178,13 @@ async def _insert(
     kind: InquiryKind,
     manager_id: uuid.UUID | None,
 ) -> SalesInquiry:
-    await check_client_and_contact(session, data.client_id, data.contact_id)
+    await check_roles(
+        session,
+        client_id=data.client_id,
+        contact_id=data.contact_id,
+        payer_client_id=data.payer_client_id,
+        recipient_client_id=data.recipient_client_id,
+    )
     linked: SalesInquiry | None = None
     if data.linked_inquiry_id is not None:
         linked = await load_inquiry(session, actor, data.linked_inquiry_id, edit=True)
@@ -179,6 +204,9 @@ async def _insert(
         status=InquiryStatus.NEW,
         client_id=data.client_id,
         contact_id=data.contact_id,
+        payer_client_id=own_role(data.payer_client_id, data.client_id),
+        recipient_client_id=own_role(data.recipient_client_id, data.client_id),
+        showroom_request_id=data.showroom_request_id,
         summary=data.summary,
         check_in=data.check_in,
         check_out=data.check_out,
@@ -209,8 +237,7 @@ async def _insert(
 
 
 async def build_read(session: AsyncSession, actor: SalesActor, row: SalesInquiry) -> InquiryRead:
-    marks = await _milestones(session, [row.id])
-    return _to_read(actor, row, marks.get(row.id, []))
+    return (await list_reads(session, actor, [row]))[0]
 
 
 async def _milestones(
@@ -228,20 +255,37 @@ async def _milestones(
     return by_inquiry
 
 
-def _to_read(actor: SalesActor, row: SalesInquiry, marks: Sequence[MilestoneRead]) -> InquiryRead:
+async def _availability_checks(
+    session: AsyncSession, inquiry_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, SalesAvailabilityCheck]:
+    rows = await session.scalars(
+        select(SalesAvailabilityCheck).where(SalesAvailabilityCheck.inquiry_id.in_(inquiry_ids))
+    )
+    return {row.inquiry_id: row for row in rows}
+
+
+def _to_read(
+    actor: SalesActor,
+    row: SalesInquiry,
+    marks: Sequence[MilestoneRead],
+    check: SalesAvailabilityCheck | None,
+) -> InquiryRead:
     read = InquiryRead.model_validate(row)
+    valid = check is not None and check.cleared_at is None
     return read.model_copy(
         update={
             "milestones": list(marks),
             "next_step": next_step(row.kind, {mark.key for mark in marks}),
             "transfer_suggested": transfer_suggested(row),
-            "editable": actor.access.can_edit(row.department),
+            "editable": actor.can_edit(row.department),
+            "availability_check": AvailabilityCheckRead.model_validate(check) if valid else None,
+            "availability_stale": check is not None and not valid,
         }
     )
 
 
 async def get_inquiry(actor: SalesActor, inquiry_id: uuid.UUID) -> InquiryRead:
-    """Карточка запроса: свой отдел, «смотрит» или связанный с видимым; иначе 001."""
+    """Карточка запроса видимого отдела; иначе 001 (связанный чужой — `get_link_card`)."""
     await sales_config(actor)
     async with session_scope() as session:
         row = await load_inquiry(session, actor, inquiry_id)
@@ -257,7 +301,7 @@ async def list_inquiries(
     """Запросы видимых отделов, новые сверху. Связанный запрос чужого отдела сюда не попадает —
     его открывают из карточки."""
     await sales_config(actor)
-    departments = actor.access.visible_departments
+    departments = actor.visible_departments
     if department is not None:
         departments = departments & {department}
     if not departments:
@@ -273,5 +317,7 @@ async def list_inquiries(
 async def list_reads(
     session: AsyncSession, actor: SalesActor, rows: Sequence[SalesInquiry]
 ) -> list[InquiryRead]:
-    marks = await _milestones(session, [row.id for row in rows])
-    return [_to_read(actor, row, marks.get(row.id, [])) for row in rows]
+    ids = [row.id for row in rows]
+    marks = await _milestones(session, ids)
+    checks = await _availability_checks(session, ids)
+    return [_to_read(actor, row, marks.get(row.id, []), checks.get(row.id)) for row in rows]
