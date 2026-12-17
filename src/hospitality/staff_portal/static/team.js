@@ -376,6 +376,10 @@
       /* Доступ к табелю (spec 0096 §8) — только суперадмин; пустое значение — снять. */
       act("/members/" + button.dataset.userId + "/timesheet-access",
         { access: button.dataset.access || null }, button.dataset.confirm);
+    } else if (button.dataset.action === "sales-access") {
+      /* Доступ к «Продажам» (spec 0098 §9) — менеджер отеля; пустое значение — снять. */
+      act("/members/" + button.dataset.userId + "/sales-access",
+        { access: button.dataset.access }, button.dataset.confirm);
     } else if (button.dataset.action === "reset-signature") {
       /* «Сбросить подпись» (spec 0077 §4): телефон потерян — ключи и образец. */
       act("/members/" + button.dataset.userId + "/signature-reset", null,

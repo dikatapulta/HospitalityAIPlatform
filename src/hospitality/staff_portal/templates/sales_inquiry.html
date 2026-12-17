@@ -1,0 +1,127 @@
+{# Карточка запроса «Продаж» (spec 0098 §4–§5, §7; #1513). Контекст — sales_views.page_context
+   + sales_card.inquiry_context. Расчёт — только чтение (правка версии предложения — #1513 PR 2).
+   Кнопки — когда модуль даст действие (inquiry.editable, can_take, can_pass, can_unassign);
+   последнее слово у модуля. Контракт селекторов — шапка sales.html; select[data-clears=<имя>]
+   — смена клиента сбрасывает поле <имя> (контакт прежнего клиента новому не принадлежит). #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ inquiry.label }} — {{ page_title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/sales.css?v={{ sales_css_version }}">{% endblock %}
+{% block content %}
+{% set path = "/inquiries/" ~ inquiry.id %}
+<div class="sales-page" data-endpoint="{{ actions_endpoint }}">
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ inquiry.label }} <span class="badge {{ inquiry.badge }}">{{ inquiry.status }}</span></h1>
+    <p class="page-sub">{{ inquiry.head }}</p>
+  </div>
+  {% if inquiry.editable %}
+  <button type="button" class="btn btn-secondary" data-toggle="edit-inquiry" aria-expanded="false">{{ icon("pen", 18) }}Изменить</button>
+  {% endif %}
+</header>
+<div class="card notice notice-info" role="note">{{ icon("info", 18) }}<p>{{ training_notice }}</p></div>
+<p class="error" data-page-status role="alert" hidden></p>
+
+{% if transfer %}
+<div class="card notice notice-info" role="status">{{ icon("handover", 18) }}<p>{{ transfer.state }}{% if transfer.note %}. {{ transfer.note }}{% endif %}</p></div>
+{% endif %}
+{% if transfer_hint %}
+<div class="card notice notice-warn sales-hint" role="note">{{ icon("warn") }}
+  <div class="sales-hint-body">
+    <p>{{ transfer_hint }}</p>
+    <div class="sales-actions">
+      <button type="button" class="btn btn-primary" data-sales-act data-path="{{ path }}/transfer"
+        data-confirm="Передать {{ inquiry.label }} в отдел бронирования? Там появится заявка, запрос здесь станет «Передан в бронирование».">Передать в отдел бронирования</button>
+      <button type="button" class="btn btn-secondary" data-sales-act data-path="{{ path }}/keep">Оставить в отделе продаж</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if inquiry.editable %}
+<section class="card page-section" data-panel="edit-inquiry" hidden>
+  <h2 class="section-title">Изменить запрос</h2>
+  <form class="form" data-sales-form data-path="{{ path }}">
+    <label for="edit-summary">Что хочет клиент</label>
+    <textarea id="edit-summary" name="summary" rows="3" maxlength="500" required>{{ form.summary }}</textarea>
+    <label for="edit-source">Откуда пришёл</label>
+    <select id="edit-source" name="source">
+      {% for item in sources %}<option value="{{ item.value }}"{% if item.value == form.source %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+    <div class="sales-pair">
+      <label>Заезд<input name="check_in" type="date" value="{{ form.check_in }}"></label>
+      <label>Выезд<input name="check_out" type="date" value="{{ form.check_out }}"></label>
+    </div>
+    <div class="sales-pair">
+      <label>Номеров<input name="rooms_count" type="number" min="1" inputmode="numeric" value="{{ form.rooms }}" data-number></label>
+      <label>Гостей<input name="guests_count" type="number" min="1" inputmode="numeric" value="{{ form.guests }}" data-number></label>
+    </div>
+    <label for="edit-client">Заказчик</label>
+    <select id="edit-client" name="client_id" data-clears="contact_id">
+      <option value="">Не выбран</option>
+      {% for item in client_options %}<option value="{{ item.value }}"{% if item.value == form.client %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+    <label for="edit-contact">Контактное лицо</label>
+    <select id="edit-contact" name="contact_id">
+      <option value="">Не выбрано</option>
+      {% for item in contact_options %}<option value="{{ item.value }}"{% if item.value == form.contact %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+    <label for="edit-payer">Плательщик</label>
+    <select id="edit-payer" name="payer_client_id">
+      <option value="">Тот же, что заказчик</option>
+      {% for item in client_options %}<option value="{{ item.value }}"{% if item.value == form.payer %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+    <label for="edit-recipient">Получатель услуг</label>
+    <select id="edit-recipient" name="recipient_client_id">
+      <option value="">Тот же, что заказчик</option>
+      {% for item in client_options %}<option value="{{ item.value }}"{% if item.value == form.recipient %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+    <p class="hint">Контакты нового заказчика появятся в списке после сохранения.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Сохранить</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card page-section">
+  <dl class="sales-fields">
+    <dt>Даты</dt><dd>{{ inquiry.stay }}</dd>
+    <dt>Номера</dt><dd>{{ inquiry.rooms or "не названы" }}{% if inquiry.guests %} · гостей {{ inquiry.guests }}{% endif %}</dd>
+    <dt>Отдел</dt><dd>{{ inquiry.department }}</dd>
+    <dt>Менеджер</dt><dd>{{ inquiry.manager }}
+      {% if can_take %}<button type="button" class="btn btn-secondary" data-sales-act data-path="{{ path }}/take">Взять себе</button>{% endif %}</dd>
+    {% for role, name in inquiry.roles %}<dt>{{ role }}</dt><dd>{{ name }}{% if loop.first and inquiry.client_href %} · <a href="{{ inquiry.client_href }}">Карточка клиента</a>{% endif %}</dd>{% endfor %}
+    {% if inquiry.lost_reason %}<dt>Причина отказа</dt><dd>{{ inquiry.lost_reason }}</dd>{% endif %}
+  </dl>
+  <p class="sales-summary">{{ inquiry.summary }}</p>
+</section>
+
+<section class="card page-section">
+  <h2 class="section-title">Расчёт</h2>
+  {% if calculation %}
+  <p class="hint">{{ calculation.title }}</p>
+  {% if calculation.lines %}
+  <div class="sales-scroll">
+  <table class="data-table">
+    <thead><tr><th scope="col">Номер</th><th scope="col">Даты</th><th scope="col">Номеров</th><th scope="col">Цена за ночь</th><th scope="col">Сумма</th></tr></thead>
+    <tbody>
+      {% for line in calculation.lines %}
+      <tr><td>{{ line.room_type }}</td><td>{{ line.stay }}</td><td>{{ line.rooms }}{% if line.comp %} (+{{ line.comp }} бесплатно){% endif %}</td><td>{{ line.price }}</td><td>{{ line.amount }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  {% if calculation.other_lines %}<p class="hint">И ещё строк — залы, питание, услуги: {{ calculation.other_lines }}.</p>{% endif %}
+  <p><strong>Сумма: {{ calculation.total }}</strong></p>
+  {% else %}
+  <p class="hint">{{ no_calculation }}</p>
+  {% endif %}
+</section>
+
+{% include "_sales_steps.html" %}
+{% include "_sales_manager.html" %}
+</div>
+<script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
+{% endblock %}

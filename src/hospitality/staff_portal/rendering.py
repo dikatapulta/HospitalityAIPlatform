@@ -114,6 +114,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("timesheet.js", _JS, "timesheet_js_version"),
     # Месяц табеля (#1477): карточка дня, «Исправить день», закрытие и открытие месяца.
     ("timesheet_month.js", _JS, "timesheet_month_js_version"),
+    # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
+    ("sales.css", _CSS, "sales_css_version"),
+    ("sales.js", _JS, "sales_js_version"),
     # «Вид гостевого чата» (spec 0066 §6): варианты, предпросмотр, загрузка знака.
     ("chat_look.css", _CSS, "chat_look_css_version"),
     ("chat_look.js", _JS, "chat_look_js_version"),
@@ -140,7 +143,6 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("demo_lost_found_cosmetics.webp", _WEBP, "demo_lost_found_cosmetics_version"),
     ("demo_lost_found_thermos.webp", _WEBP, "demo_lost_found_thermos_version"),
     # Образец «Продажи» (#1259): раскладка блоков страницы на выдуманных данных.
-    ("sales_sample.css", _CSS, "sales_sample_css_version"),
     # «Тестовые данные» (#740): кнопка демо-картины на staging демо-отеля.
     ("demo_data.js", _JS, "demo_data_js_version"),
     # «3D-витрина» (spec 0069 §2.2): загрузка сцены и страница посетителя — менеджеру;
