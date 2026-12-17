@@ -14,7 +14,9 @@
 должна узнать сразу. Сеть, 5xx и ограничения частоты пробрасываются — воркер повторит
 событие (at-least-once, ADR-005).
 В историю диалога подписчик пишет текст уведомления и при отправке шаблоном: гость видит
-тот же смысл словами одобренного шаблона.
+тот же смысл словами одобренного шаблона. Уведомление тратит дневной потолок исходящих
+отеля (`ceiling.py`): сверх него — не уходит (`CHANNEL_UNAVAILABLE`), служба узнаёт об этом
+тем же «⚠️»; вместо wamid наружу и в счётчик идёт `message_ref`.
 """
 
 from __future__ import annotations
@@ -30,8 +32,9 @@ from hospitality.channels.common.guest_push import (
     UndeliveredReason,
     register_guest_push,
 )
+from hospitality.channels.whatsapp.ceiling import within_daily_ceiling
 from hospitality.channels.whatsapp.client import WhatsAppApiError, WhatsAppSender
-from hospitality.channels.whatsapp.normalize import CHANNEL
+from hospitality.channels.whatsapp.normalize import CHANNEL, message_ref
 from hospitality.channels.whatsapp.store import Contact, load_contact, record_sent
 from hospitality.platform.config import WhatsAppTemplate, load_tenant_config
 from hospitality.shared.config import get_settings
@@ -92,7 +95,7 @@ async def push_notice(
         )
         return _undelivered(notice, chat_id, UndeliveredReason.CHANNEL_UNAVAILABLE)
     contact = await load_contact(conversation_id)
-    if contact is None:
+    if contact is None or not await within_daily_ceiling(chat_id):
         return _undelivered(notice, chat_id, UndeliveredReason.CHANNEL_UNAVAILABLE)
     if window_open(contact.last_inbound_at):
         try:
@@ -102,9 +105,10 @@ async def push_notice(
                 return _rejected(error, notice, chat_id)
             logger.info("whatsapp_window_closed_by_meta", chat_id=chat_id)
         else:
-            await record_sent(wamid, "text")
+            ref = message_ref(wamid) if wamid else None
+            await record_sent(ref, "text")
             logger.info("whatsapp_push_sent", chat_id=chat_id, kind=notice.kind.value, mode="text")
-            return GuestPushOutcome(delivered=True, external_message_id=wamid)
+            return GuestPushOutcome(delivered=True, external_message_id=ref)
     return await _push_template(contact, chat_id, notice, sender=sender)
 
 
@@ -123,7 +127,8 @@ async def _push_template(
         )
     except WhatsAppApiError as error:
         return _rejected(error, notice, chat_id)
-    await record_sent(wamid, "template", template_name=template.name)
+    ref = message_ref(wamid) if wamid else None
+    await record_sent(ref, "template", template_name=template.name)
     logger.info(
         "whatsapp_push_sent",
         chat_id=chat_id,
@@ -132,7 +137,7 @@ async def _push_template(
         template=template.name,
         language=language,
     )
-    return GuestPushOutcome(delivered=True, external_message_id=wamid)
+    return GuestPushOutcome(delivered=True, external_message_id=ref)
 
 
 def _rejected(error: WhatsAppApiError, notice: GuestNotice, chat_id: str) -> GuestPushOutcome:

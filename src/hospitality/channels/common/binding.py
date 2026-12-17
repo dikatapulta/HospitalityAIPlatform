@@ -161,11 +161,18 @@ async def handle_unbound(
     kind: guests_api.GuestIdentityKind,
     language: str | None,
     reply: ReplySender,
+    emergency_reply: ReplySender | None = None,
 ) -> None:
-    """Текст непривязанного гостя: модель не зовётся, заявок и тревог нет (§2)."""
+    """Текст непривязанного гостя: модель не зовётся, заявок и тревог нет (§2).
+
+    `emergency_reply` — доставка текста ЧП, когда у канала она своя: WhatsApp отвечает
+    на ЧП одному чату не чаще окна, исходящее там платное (spec 0102 §4.6).
+    """
     chat_id = normalized.chat_id
     text = normalized.text or ""
-    if await answer_emergency_without_alarm(conversation_id, text, chat_id=chat_id, reply=reply):
+    if await answer_emergency_without_alarm(
+        conversation_id, text, chat_id=chat_id, reply=emergency_reply or reply
+    ):
         return
     if await refuse_if_rate_limited(chat_id, external_id=chat_id, reply=reply):
         return

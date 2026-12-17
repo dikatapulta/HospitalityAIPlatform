@@ -86,6 +86,7 @@ ZERO_ALLOWED = frozenset(
         "alert_llm_failure_streak_threshold",
         "alert_guest_door_threshold",
         "alert_offsite_backup_max_age_hours",
+        "whatsapp_daily_outbound_limit",
     }
 )
 
