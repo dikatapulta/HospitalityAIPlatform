@@ -561,6 +561,17 @@ class StaffAction(enum.StrEnum):
     TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
     # «Изменить имя» в «Сотрудниках» (#1335): «Что» — было → стало, чья — `subject_user_id`.
     MEMBER_RENAMED = "member_renamed"
+    # Рычаги маршрута записок под паролем того, кто действует (sec#44): должность и этап
+    # подписи — «Что» было → стало, чья — `subject_user_id`; сброс подписи — только чья.
+    MEMBER_JOB_TITLE_CHANGED = "member_job_title_changed"
+    MEMBER_MEMO_STAGE_CHANGED = "member_memo_stage_changed"
+    MEMBER_SIGNATURE_RESET = "member_signature_reset"
+    # Приглашение уровня ниже «Менеджера» с должностью или этапом и «Новая ссылка» у него
+    # (sec#44): «Что» — пусто, как у приглашения менеджера.
+    SEAT_INVITE_ISSUED = "seat_invite_issued"
+    SEAT_INVITE_REISSUED = "seat_invite_reissued"
+    # Шаблон «Возврат депозита» (spec 0095 §3, sec#44): «Что» — пусто, настройка — на странице.
+    MEMO_DEPOSIT_TEMPLATE_SAVED = "memo_deposit_template_saved"
 
 
 _staff_action_column_type = Enum(
@@ -580,7 +591,8 @@ class StaffActionLog(Base):
     журнал свидетельствует «как было в момент действия». `request_id`/`stay_id`
     без FK — ядро не ссылается на таблицы модулей. Текстов гостя здесь нет по
     построению: `with_note` говорит только, что примечание было. Имена сотрудников —
-    только у «Изменено имя» (#1335): было и стало, иначе строка не отвечает, что сменили.
+    только у «Изменено имя» (#1335): было и стало, иначе строка не отвечает, что сменили;
+    должность и этап подписи — так же было и стало (sec#44).
     Срок хранения — как у текстов гостей (spec 0032), удаляет джоба ретеншна.
     """
 
@@ -620,6 +632,7 @@ class StaffActionLog(Base):
     with_note: Mapped[bool] = mapped_column(default=False, server_default=false())
     # «Изменено имя» (#1335, миграция 0091): чья учётка, имя было и стало — PII
     # (docs/PII_REGISTRY.md), по обращению уволенного — NULL (subject-requests-staff §7).
+    # Та же пара — должность и этап подписи было и стало (sec#44).
     subject_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

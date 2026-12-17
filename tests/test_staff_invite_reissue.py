@@ -169,3 +169,56 @@ async def test_reissued_invite_dies_with_the_reissuer(hotel: tuple[Tenant, uuid.
     with pytest.raises(AppError) as error:
         await accept_invite(fresh.invite_token, password=PASSWORD)
     assert error.value.code == ERR_AUTH_INVITE_INVALID
+
+
+async def test_old_expired_invite_is_not_reissued_by_id(hotel: tuple[Tenant, uuid.UUID]) -> None:
+    """sec#44: список прячет истёкшее раньше двух недель — по известному id его тоже не
+    оживить, иначе «Новая ссылка» возвращала бы давнюю учётку с местом в записках."""
+    tenant, manager_id = hotel
+    old = await create_invite(
+        tenant.id, StaffRole.STAFF, "Ерлан", "ERLD", invited_by=manager_id, memo_stage=9
+    )
+    await _expire(old.invite_id, timedelta(days=EXPIRED_INVITE_SHOWN_DAYS, hours=1))
+    recent = await create_invite(tenant.id, StaffRole.STAFF, "Ерик", "ERLE", invited_by=manager_id)
+    await _expire(recent.invite_id, timedelta(days=EXPIRED_INVITE_SHOWN_DAYS - 1))
+
+    with pytest.raises(AppError) as error:
+        await reissue_invite(old.invite_id, tenant_id=tenant.id, actor_user_id=manager_id)
+    assert error.value.code == ERR_AUTH_INVITE_INVALID
+    fresh = await reissue_invite(recent.invite_id, tenant_id=tenant.id, actor_user_id=manager_id)
+    assert await describe_invite(fresh.invite_token) is not None
+
+
+async def test_seat_invite_dies_with_the_issuer(hotel: tuple[Tenant, uuid.UUID]) -> None:
+    """sec#44: приглашение уровня «Сотрудник» с этапом или должностью гаснет с отключением
+    выпустившего, как «Менеджер» и «Старший»; без них — живёт (пачка карточек, #970)."""
+    tenant, manager_id = hotel
+    issuer_id = await create_staff_user(unique_login(), tenant_id=tenant.id, role=StaffRole.MANAGER)
+    staged = await create_invite(
+        tenant.id,
+        StaffRole.STAFF,
+        "Сотрудник",
+        unique_login(),
+        invited_by=issuer_id,
+        memo_stage=9,
+        memo_stage_required=True,
+    )
+    titled = await create_invite(
+        tenant.id,
+        StaffRole.STAFF,
+        "Сотрудник",
+        unique_login(),
+        invited_by=issuer_id,
+        job_title="Генеральный директор",
+    )
+    plain = await create_invite(
+        tenant.id, StaffRole.STAFF, "Сотрудник", unique_login(), invited_by=issuer_id
+    )
+
+    await deactivate_member(issuer_id, tenant.id, actor_user_id=manager_id)
+
+    for gone in (staged, titled):
+        with pytest.raises(AppError) as error:
+            await accept_invite(gone.invite_token, password=PASSWORD)
+        assert error.value.code == ERR_AUTH_INVITE_INVALID
+    assert await describe_invite(plain.invite_token) is not None

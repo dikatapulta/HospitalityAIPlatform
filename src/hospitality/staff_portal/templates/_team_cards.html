@@ -24,14 +24,16 @@
 </fieldset>
 {% endmacro %}
 
-{# Пароль того, кто действует (#970, sec#30): в формах с уровнем — виден, пока выбран
-   «Менеджер» или человек сейчас менеджер (team_common.js), у «Новой ссылки», сброса
-   пароля и отключения — всегда внутри своей формы. #}
-{% macro manager_password(input_id, shown=False, hint="Менеджер получит доступ ко всему кабинету. Подтвердите своим паролем, что это делаете вы.") %}
+{# Пароль того, кто действует (#970, sec#30, sec#44): в формах с уровнем — виден, пока
+   выбран «Менеджер» или человек сейчас менеджер, в приглашении — ещё при должности или
+   этапе (`seat_hint` — подсказка для них, team_common.js); в формах имени, должности и этапа —
+   с первой правки (team.js); у «Новой ссылки», сброса пароля и подписи, отключения —
+   всегда внутри своей формы. #}
+{% macro manager_password(input_id, shown=False, hint="Менеджер получит доступ ко всему кабинету. Подтвердите своим паролем, что это делаете вы.", seat_hint=None) %}
 <div class="manager-password" data-manager-password{% if not shown %} hidden{% endif %}>
   <label for="{{ input_id }}">Ваш пароль</label>
   <input id="{{ input_id }}" name="password" type="password" autocomplete="current-password">
-  <p class="hint">{{ hint }}</p>
+  <p class="hint"{% if seat_hint %} data-password-hint data-manager-hint="{{ hint }}" data-seat-hint="{{ seat_hint }}"{% endif %}>{{ hint }}</p>
   <p class="error" data-password-error hidden></p>
 </div>
 {% endmacro %}
@@ -110,6 +112,7 @@
       <input id="name-{{ member.user_id }}" name="display_name" autocomplete="off" required
              maxlength="{{ name_texts.max }}" value="{{ member.display_name }}">
       <p class="hint">{{ name_texts.hint }}</p>
+      {{ manager_password("name-password-" ~ member.user_id, hint=name_texts.password_hint) }}
       <p class="error" data-job-title-error role="alert" hidden></p>
       <div class="request-actions">
         <button type="submit" class="btn btn-secondary">{{ name_texts.save }}</button>
@@ -123,6 +126,7 @@
       <input id="job-title-{{ member.user_id }}" name="job_title" autocomplete="off"
              maxlength="{{ job_title_texts.max }}" value="{{ member.job_title }}">
       <p class="hint">{{ job_title_texts.hint }}</p>
+      {{ manager_password("job-title-password-" ~ member.user_id, hint=job_title_texts.password_hint) }}
       <p class="error" data-job-title-error role="alert" hidden></p>
       <div class="request-actions">
         <button type="submit" class="btn btn-secondary">{{ job_title_texts.save }}</button>
@@ -143,6 +147,7 @@
       <label class="check"><input type="checkbox" name="leadership"{% if member.memo_leadership %} checked{% endif %}>{{ memo_stage_texts.leadership }}</label>
       <p class="hint">{{ memo_stage_texts.leadership_hint }}</p>
       {% endif %}
+      {{ manager_password("memo-stage-password-" ~ member.user_id, hint=memo_stage_texts.password_hint) }}
       <p class="error" data-job-title-error role="alert" hidden></p>
       <div class="request-actions">
         <button type="submit" class="btn btn-secondary">{{ memo_stage_texts.save }}</button>
@@ -177,7 +182,7 @@
               data-user-id="{{ member.user_id }}" data-login="{{ member.login }}">Сбросить пароль</button>
       {% endif %}
       {% if member.can_reset_signature %}
-      <button type="button" class="btn btn-ghost" data-action="reset-signature"
+      <button type="button" class="btn btn-ghost" data-action="reset-signature" aria-expanded="false"
               data-user-id="{{ member.user_id }}" data-name="{{ member.display_name }}">Сбросить подпись</button>
       {% endif %}
       {% if member.keeper_action %}
@@ -191,6 +196,9 @@
     </div>
     {% if member.can_reset %}
     {{ confirm_password_form("reset-password", member, "По ссылке можно задать новый пароль и войти под этим сотрудником. Подтвердите своим паролем, что это делаете вы.", "Выдать ссылку", "btn-primary") }}
+    {% endif %}
+    {% if member.can_reset_signature %}
+    {{ confirm_password_form("reset-signature", member, signature_reset_texts.password_hint, signature_reset_texts.submit, "btn-danger") }}
     {% endif %}
     {% endif %}
     {% if member.can_manage or member.can_erase %}
@@ -239,14 +247,18 @@
       <button type="button" class="btn btn-secondary" data-action="reissue-invite"
               data-invite-id="{{ invite.invite_id }}" data-login="{{ invite.login }}"
               data-expired="{{ 1 if invite.expired else 0 }}"
-              {%- if invite.is_manager %} data-manager-invite="1" aria-expanded="false"{% endif %}>Новая ссылка</button>
+              {%- if invite.reissue_password %} data-manager-invite="1" aria-expanded="false"{% endif %}>Новая ссылка</button>
       <button type="button" class="btn btn-ghost" data-action="revoke-invite"
               data-invite-id="{{ invite.invite_id }}"
               data-expired="{{ 1 if invite.expired else 0 }}">{{ "Убрать" if invite.expired else "Отозвать" }}</button>
     </div>
-    {% if invite.is_manager %}
+    {% if invite.reissue_password %}
     <form class="form reissue-password" data-reissue-password hidden>
+      {% if invite.reissue_hint %}
+      {{ manager_password("reissue-password-" ~ invite.invite_id, shown=True, hint=invite.reissue_hint) }}
+      {% else %}
       {{ manager_password("reissue-password-" ~ invite.invite_id, shown=True) }}
+      {% endif %}
       <button type="submit" class="btn btn-primary">Выдать ссылку</button>
     </form>
     {% endif %}

@@ -17,6 +17,12 @@
 `columns` с теми колонками, которых не нашлось в самой полной строке-кандидате: молча
 угадывать колонку по содержимому разбор не берётся.
 
+Отчёт ZKBioTime «First & Last» (#1597, настоящий файл отеля) — строка на работника за день:
+дата, первая и последняя отметка дня («First Punch», «Last Punch»), а колонки времени отметки
+нет. Из строки — две отметки с направлением `unknown`: у ночной смены первая отметка дня —
+уход прошлой смены, последняя — приход новой. Первая равна последней — отметка одна (день ждёт
+решения), обе пусты — у строки отметок нет. Отметки между первой и последней отчёт теряет.
+
 Колонки с именами, отделом, способом проверки и фото не читаются: их названий в списках нет,
 и значение такой колонки не попадает ни в отметку, ни в ошибку.
 
@@ -105,6 +111,9 @@ DATETIME_HEADERS: Final = (
     "время",
 )
 DATE_HEADERS: Final = ("punch date", "att date", "date", "дата")
+# Отчёт «First & Last»: английские — из файла отеля (#1597), русские — их переводы.
+FIRST_PUNCH_HEADERS: Final = ("first punch", "первая отметка")
+LAST_PUNCH_HEADERS: Final = ("last punch", "последняя отметка")
 TERMINAL_HEADERS: Final = (
     "device name",
     "device alias",
@@ -174,16 +183,21 @@ def _find(headers: Sequence[str], names: Sequence[str]) -> int | None:
 
 
 class _Layout:
-    """Где в строке какая колонка; `date` — None, когда время одной колонкой."""
+    """Где в строке какая колонка; `date` — None, когда время одной колонкой; `clocks` —
+    колонки времени отметок строки: одна, у «First & Last» — первая и последняя за день."""
 
     def __init__(self, row: TableRow) -> None:
         self.header = tuple(_normalize(cell) for cell in row.cells)
         self.line = row.line
         self.number = _find(self.header, NUMBER_HEADERS)
-        self.moment = _find(self.header, DATETIME_HEADERS)
         self.date = _find(self.header, DATE_HEADERS)
         self.terminal = _find(self.header, TERMINAL_HEADERS)
         self.direction = _find(self.header, DIRECTION_HEADERS)
+        moment = _find(self.header, DATETIME_HEADERS)
+        first = _find(self.header, FIRST_PUNCH_HEADERS)
+        last = _find(self.header, LAST_PUNCH_HEADERS)
+        self.day_report = moment is None and (first is not None or last is not None)
+        self.clocks: tuple[int | None, ...] = (first, last) if self.day_report else (moment,)
 
     @classmethod
     def attlog(cls) -> _Layout:
@@ -194,7 +208,7 @@ class _Layout:
     def missing(self) -> tuple[PunchColumn, ...]:
         found = {
             PunchColumn.NUMBER: self.number is not None,
-            PunchColumn.TIME: self.moment is not None or self.date is not None,
+            PunchColumn.TIME: self.date is not None or any(i is not None for i in self.clocks),
         }
         return tuple(column for column, present in found.items() if not present)
 
@@ -213,12 +227,10 @@ def punches_from_table(
     for row in rows:
         if row.line <= layout.line or tuple(map(_normalize, row.cells)) == layout.header:
             continue
-        punch = _punch(row, layout, zone)
-        if punch is None:
-            continue
-        if window is not None and punch.punched_at not in window:
-            raise PunchFileError(PunchFileProblem.TIME, line=row.line)
-        punches.append(punch)
+        for punch in _punches(row, layout, zone):
+            if window is not None and punch.punched_at not in window:
+                raise PunchFileError(PunchFileProblem.TIME, line=row.line)
+            punches.append(punch)
     return tuple(punches)
 
 
@@ -251,20 +263,32 @@ def _cell(row: TableRow, index: int | None) -> str:
     return row.cells[index].strip()
 
 
-def _punch(row: TableRow, layout: _Layout, zone: tzinfo) -> ClockPunch | None:
+def _punches(row: TableRow, layout: _Layout, zone: tzinfo) -> tuple[ClockPunch, ...]:
     number = _cell(row, layout.number)
     if not number:
-        return None
-    moment = _moment(_cell(row, layout.date), _cell(row, layout.moment), zone)
-    if moment is None:
-        raise PunchFileError(PunchFileProblem.TIME, line=row.line)
+        return ()
+    day = _cell(row, layout.date)
+    clocks = [_cell(row, index) for index in layout.clocks]
+    if layout.day_report:  # пустая ячейка — отметки нет, а не полночь из ячейки даты
+        clocks = [clock for clock in clocks if clock]
+    moments: list[datetime] = []
+    for clock in clocks:
+        moment = _moment(day, clock, zone)
+        if moment is None:
+            raise PunchFileError(PunchFileProblem.TIME, line=row.line)
+        if moment not in moments:  # первая равна последней — одна отметка
+            moments.append(moment)
     terminal = " ".join(_cell(row, layout.terminal).split())[:MAX_TERMINAL_KEY_LENGTH].strip()
+    direction = _direction(_cell(row, layout.direction))
     try:
-        return ClockPunch(
-            terminal_key=terminal or DEFAULT_TERMINAL,
-            clock_user_id=number,
-            punched_at=moment,
-            direction=_direction(_cell(row, layout.direction)),
+        return tuple(
+            ClockPunch(
+                terminal_key=terminal or DEFAULT_TERMINAL,
+                clock_user_id=number,
+                punched_at=moment,
+                direction=direction,
+            )
+            for moment in moments
         )
     except ValueError:  # номер длиннее 24 знаков или с управляющими символами
         raise PunchFileError(PunchFileProblem.VALUE, line=row.line) from None

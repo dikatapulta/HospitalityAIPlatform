@@ -8,8 +8,10 @@
 Новый менеджер — только с паролем того, кто действует (#970, слово основателя 14.11):
 приглашение уровня «Менеджер», «Новая ссылка» у такого приглашения и смена уровня на
 него зовут `staff_manager_grants.require_grant_password` до выпуска. Тот же пароль —
-перед ссылкой нового пароля, отключением и снятием с «Менеджера» (sec#30): из незапертой
-сессии менеджера их не сделать.
+перед ссылкой нового пароля, отключением и снятием с «Менеджера» (sec#30) и перед
+рычагами маршрута записок (sec#44): имя, должность, этап подписи, «Сбросить подпись»,
+приглашение с местом в записках и «Новая ссылка» у него. Из незапертой сессии менеджера
+их не сделать.
 
 Канон — `queue_api.py`: CSRF-щит `require_json_same_origin` и `require_role` напрямую.
 """
@@ -73,7 +75,7 @@ class InviteBody(BaseModel):
     job_title: str = Field(default="", max_length=MAX_JOB_TITLE_CHARS)
     memo_stage: int | None = Field(default=None, ge=1, le=MAX_MEMO_STAGE)
     memo_stage_required: bool = False
-    # Пароль того, кто приглашает, — только у уровня «Менеджер» (#970).
+    # Пароль того, кто приглашает, — у уровня «Менеджер» (#970) и с местом в записках (sec#44).
     password: str | None = Field(default=None, max_length=256)
 
     @field_validator("invited_name")
@@ -97,13 +99,15 @@ class AccessBody(BaseModel):
 
 
 class ReissueBody(BaseModel):
-    """«Новая ссылка»: пароль нужен только у приглашения уровня «Менеджер» (#970)."""
+    """«Новая ссылка»: пароль нужен у приглашения уровня «Менеджер» (#970) и с местом
+    в записках (sec#44)."""
 
     password: str | None = Field(default=None, max_length=256)
 
 
 class ConfirmBody(BaseModel):
-    """Пароль того, кто действует, — у ссылки нового пароля и отключения (sec#30)."""
+    """Пароль того, кто действует, — у ссылки нового пароля и отключения (sec#30), у сброса
+    подписи (sec#44)."""
 
     password: str | None = Field(default=None, max_length=256)
 
@@ -122,6 +126,7 @@ class JobTitleBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job_title: str = Field(max_length=MAX_JOB_TITLE_CHARS)
+    password: str | None = Field(default=None, max_length=256)
 
     _job_title_one_line = field_validator("job_title")(_one_line)
 
@@ -133,6 +138,7 @@ class DisplayNameBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     display_name: str = Field(min_length=1, max_length=MAX_DISPLAY_NAME_CHARS)
+    password: str | None = Field(default=None, max_length=256)
 
     @field_validator("display_name")
     @classmethod
@@ -146,13 +152,15 @@ class DisplayNameBody(BaseModel):
 class MemoStageBody(BaseModel):
     """Этап подписи записок (spec 0077 §3.0, #1278): номер 1…9 или None — снять;
     «обязательный» без номера не бывает — снимается вместе с ним. `leadership` — отметка
-    «Руководство» (#1394): форма шлёт её только у старшего, без неё — не меняется."""
+    «Руководство» (#1394): форма шлёт её только у старшего, без неё — не меняется.
+    `password` — у имени, должности и этапа: пароль того, кто меняет (sec#44)."""
 
     model_config = ConfigDict(extra="forbid")
 
     stage: int | None = Field(ge=1, le=MAX_MEMO_STAGE)
     required: bool = False
     leadership: bool | None = None
+    password: str | None = Field(default=None, max_length=256)
 
 
 class InviteLinkView(BaseModel):
@@ -174,8 +182,9 @@ async def require_grant_password(
     request: Request, context: staff_auth.StaffContext, password: str | None
 ) -> None:
     """Пароль того, кто действует, — перед новым менеджером (#970), ссылкой нового
-    пароля, отключением и снятием с «Менеджера» (sec#30): ERR-AUTH-017, бюджет —
-    ERR-AUTH-006. Зовёт и «Пригласить списком» (`team_invites_api.py`)."""
+    пароля, отключением и снятием с «Менеджера» (sec#30), рычагами маршрута записок
+    (sec#44): ERR-AUTH-017, бюджет — ERR-AUTH-006. Зовут и «Пригласить списком»
+    (`team_invites_api.py`), и шаблон «Возврат депозита» (`memos_deposit_api.py`)."""
     await staff_manager_grants.require_grant_password(
         context,
         password,
@@ -189,12 +198,14 @@ async def create_team_invite(request: Request, body: InviteBody) -> InviteLinkVi
     """Ссылку менеджер передаёт сам (WhatsApp/лично) — email-порта нет
     (spec 0033 §3.4). Старое приглашение того же человека не гасится
     автоматически: увидев две строки в списке, менеджер отзывает лишнюю.
-    Должность или этап при выключенных записках — 404, как у строки сотрудника."""
+    Должность или этап при выключенных записках — 404, как у строки сотрудника; с ними —
+    пароль, как у уровня «Менеджер» (sec#44)."""
     context = await _authorized_manager(request)
-    if body.job_title or body.memo_stage is not None:
+    seat = staff_invites.carries_seat(body.job_title or None, body.memo_stage)
+    if seat:
         await memos.require_section(context)
     service_keys = await team.normalized_service_keys(body.role_key, body.service_keys)
-    if body.role_key is StaffRole.MANAGER:
+    if body.role_key is StaffRole.MANAGER or seat:
         await require_grant_password(request, context, body.password)
     grant = await staff_invites.create_invite(
         context.tenant_id,
@@ -231,8 +242,7 @@ async def reissue_team_invite(
     """Прежняя ссылка гаснет; имя, логин, уровень и службы те же, срок заново.
     Логин истёкшего приглашения успели занять — ERR-AUTH-012 с 409."""
     context = await _authorized_manager(request)
-    role = await staff_invite_reissue.invite_role(invite_id, context.tenant_id)
-    if role is StaffRole.MANAGER:
+    if await staff_invite_reissue.reissue_needs_password(invite_id, context.tenant_id):
         await require_grant_password(request, context, body.password if body else None)
     grant = await staff_invite_reissue.reissue_invite(
         invite_id,
@@ -313,9 +323,11 @@ async def rename_team_member(
     request: Request, user_id: uuid.UUID, body: DisplayNameBody
 ) -> dict[str, bool]:
     """Себе — можно; суперадмину — 409 ERR-AUTH-013; не действующий, не из этого отеля или
-    состоит и в другом — 404 ERR-AUTH-008. Строка «Изменено имя» в журнале — тем же шагом;
+    состоит и в другом — 404 ERR-AUTH-008. Имя стоит в маршруте и на листе записки — только
+    с паролем того, кто меняет (sec#44). Строка «Изменено имя» в журнале — тем же шагом;
     подписанные записки остаются с именем на день подписи."""
     context = await _authorized_manager(request)
+    await require_grant_password(request, context, body.password)
     await staff_display_names.rename_member(
         user_id, context.tenant_id, body.display_name, actor=context.actor()
     )
@@ -330,11 +342,18 @@ async def set_team_member_job_title(
     request: Request, user_id: uuid.UUID, body: JobTitleBody
 ) -> dict[str, bool]:
     """Прав не даёт, поэтому себе — можно; суперадмину — 409 ERR-AUTH-013, не из этого
-    отеля — 404 ERR-AUTH-008. Записки у отеля выключены — 404: другой цели у поля нет."""
+    отеля — 404 ERR-AUTH-008. Записки у отеля выключены — 404: другой цели у поля нет.
+    На листе должность называет подписавшего — только с паролем того, кто меняет, и
+    строкой журнала (sec#44)."""
     context = await _authorized_manager(request)
     await memos.require_section(context)
+    await require_grant_password(request, context, body.password)
     await staff_job_titles.set_member_job_title(
-        user_id, context.tenant_id, body.job_title or None, actor_user_id=context.user_id
+        user_id,
+        context.tenant_id,
+        body.job_title or None,
+        actor_user_id=context.user_id,
+        actor=context.actor(),
     )
     return {"ok": True}
 
@@ -346,11 +365,13 @@ async def set_team_member_job_title(
 async def set_team_member_memo_stage(
     request: Request, user_id: uuid.UUID, body: MemoStageBody
 ) -> dict[str, bool]:
-    """Как должность: прав не даёт, поэтому себе — можно; суперадмину — 409 ERR-AUTH-013,
-    не из этого отеля — 404 ERR-AUTH-008. Записки у отеля выключены — 404. Маршрут уже
+    """Себе — можно; суперадмину — 409 ERR-AUTH-013, не из этого отеля — 404
+    ERR-AUTH-008. Записки у отеля выключены — 404. «Обязательный» читает и решает новые
+    записки — только с паролем того, кто меняет, и строкой журнала (sec#44). Маршрут уже
     отправленных записок правка не меняет: этап записан в их лист отправкой."""
     context = await _authorized_manager(request)
     await memos.require_section(context)
+    await require_grant_password(request, context, body.password)
     await staff_memo_stages.set_member_memo_stage(
         user_id,
         context.tenant_id,
@@ -358,6 +379,7 @@ async def set_team_member_memo_stage(
         required=body.required,
         actor_user_id=context.user_id,
         leadership=body.leadership,
+        actor=context.actor(),
     )
     return {"ok": True}
 
@@ -381,14 +403,18 @@ async def deactivate_team_member(
     "/team/members/{user_id}/signature-reset",
     summary="Сбросить подпись сотрудника: ключи устройств и образец (spec 0077 §4)",
 )
-async def reset_team_member_signature(request: Request, user_id: uuid.UUID) -> dict[str, int]:
+async def reset_team_member_signature(
+    request: Request, user_id: uuid.UUID, body: Annotated[ConfirmBody | None, Body()] = None
+) -> dict[str, int]:
     """Телефон потерян: ключи гаснут во всех отелях учётки (ключ принадлежит User),
     образец — в этом отеле. Раздел записок выключен — 404; чужого или суперадмина
-    не сбросить — отказ ядра (ERR-AUTH-008, ERR-AUTH-013) до образца."""
+    не сбросить — отказ ядра (ERR-AUTH-008, ERR-AUTH-013) до образца. Только с паролем
+    того, кто сбрасывает, и строкой журнала (sec#44)."""
     context = await _authorized_manager(request)
     await memos.require_section(context)
+    await require_grant_password(request, context, body.password if body else None)
     revoked = await staff_team.reset_member_passkeys(
-        user_id, context.tenant_id, actor_user_id=context.user_id
+        user_id, context.tenant_id, actor_user_id=context.user_id, actor=context.actor()
     )
     await memos_api.revoke_signature_sample(user_id)
     return {"passkeys_revoked": revoked}

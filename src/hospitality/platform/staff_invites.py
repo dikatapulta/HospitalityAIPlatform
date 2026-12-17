@@ -17,11 +17,14 @@
 тенант не нужен: его определяет сам токен.
 
 Должность и этап подписи записок (#1328) менеджер задаёт сразу в приглашении: при
-принятии они переходят в членство, а должность (PII) в приглашении стирается.
+принятии они переходят в членство, а должность (PII) в приглашении стирается. Такое
+приглашение («место в записках», `carries_seat`) — с паролем того, кто выпускает, и строкой
+журнала (sec#44): «обязательный» читает и решает записки, должность стоит на листе.
 
 Уровень «Менеджер» (#970): выпуск пишет след (`staff_manager_grants`) и держит
 потолок ожидающих (`ensure_manager_invite_room`); отключение и стирание учётки
-гасят выпущенные ею приглашения уровней выше «Сотрудника» (`revoke_issued_invites`).
+гасят выпущенные ею приглашения уровней выше «Сотрудника» и приглашения с местом
+в записках любого уровня (`revoke_issued_invites`).
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from datetime import datetime, timedelta
 from typing import Final
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,6 +45,7 @@ from hospitality.platform import staff_invite_limit, staff_manager_grants
 from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.models import (
     MAX_MEMO_STAGE,
+    StaffAction,
     StaffInvite,
     StaffRole,
     Tenant,
@@ -50,7 +54,7 @@ from hospitality.platform.models import (
     UserIdentity,
     UserIdentityKind,
 )
-from hospitality.platform.staff_actions import StaffActor
+from hospitality.platform.staff_actions import StaffActionRecord, StaffActor, record_staff_action
 from hospitality.platform.staff_credentials import (
     ERR_AUTH_LOGIN_INVALID,
     hash_password,
@@ -77,8 +81,16 @@ MAX_PENDING_MANAGER_INVITES: Final = 10
 
 # Уровни, приглашения которых гаснут с отключением выпустившего (#970). «Сотрудник»
 # остаётся: иначе отключение менеджера, раздававшего логины пачкой, погасило бы
-# сотни законных карточек.
+# сотни законных карточек. Его приглашение с местом в записках гаснет тоже (sec#44):
+# пачкой их не раздают, а «обязательный» из ссылки читает и решает записки.
 _REVOKED_WITH_ISSUER: Final = (StaffRole.MANAGER, StaffRole.SENIOR)
+
+
+def carries_seat(job_title: str | None, memo_stage: int | None) -> bool:
+    """Место в записках (sec#44): должность для листа или этап подписи — с ними человек
+    из ссылки сразу получает записки или назван на листе. Приглашение с местом — пароль
+    того, кто его выпускает или перевыпускает, и строка журнала."""
+    return job_title is not None or memo_stage is not None
 
 
 class StaffInviteGrant(BaseModel):
@@ -241,8 +253,9 @@ async def ensure_manager_invite_room(
 async def revoke_issued_invites(
     session: AsyncSession, user_id: uuid.UUID, *, tenant_id: uuid.UUID | None = None
 ) -> int:
-    """Погасить непринятые приглашения уровней «Менеджер» и «Старший», выпущенные
-    учёткой, — живые и истёкшие (#970); вернуть число. Зовут отключение
+    """Погасить непринятые приглашения уровней «Менеджер» и «Старший» и приглашения
+    с местом в записках любого уровня (`carries_seat`, sec#44), выпущенные учёткой, —
+    живые и истёкшие (#970); вернуть число. Зовут отключение
     (`staff_auth.deactivate_user`) и стирание (`staff_superadmin.erase_member`) в
     своей транзакции: иначе отключённый менеджер принимал бы ссылку, выпущенную себе
     перед отключением, и возвращался новой учёткой того же уровня. Отозванное как в
@@ -254,7 +267,11 @@ async def revoke_issued_invites(
     now = utc_now()
     conditions = [
         StaffInvite.invited_by == user_id,
-        StaffInvite.role_key.in_(_REVOKED_WITH_ISSUER),
+        or_(
+            StaffInvite.role_key.in_(_REVOKED_WITH_ISSUER),
+            StaffInvite.job_title.is_not(None),
+            StaffInvite.memo_stage.is_not(None),
+        ),
         StaffInvite.accepted_at.is_(None),
         StaffInvite.revoked_at.is_(None),
     ]
@@ -353,7 +370,8 @@ async def create_invite(
     Уровень «Менеджер» (#970) — под потолком ожидающих (ERR-AUTH-020) и со следом:
     строка журнала от `actor` (личность кабинета; None — путь без личности, строки
     нет) и уведомление основателю, в той же транзакции. Поэтому сессия — в контексте
-    тенанта: таблицы приглашений вне RLS, журнал — под ней.
+    тенанта: таблицы приглашений вне RLS, журнал — под ней. Приглашение другого уровня
+    с местом в записках — строка «Приглашение с этапом или должностью» (sec#44).
     """
     staff_login = require_login_format(staff_login)
     await staff_invite_limit.ensure_invite_budget(tenant_id, invited_by)
@@ -385,6 +403,10 @@ async def create_invite(
                     SuperadminActionKind.MANAGER_INVITE_ISSUED,
                     actor_user_id=invited_by,
                     actor=actor,
+                )
+            elif actor is not None and carries_seat(job_title, memo_stage):
+                record_staff_action(
+                    session, actor, StaffActionRecord(action=StaffAction.SEAT_INVITE_ISSUED)
                 )
     await staff_invite_limit.record_invites_issued(tenant_id, invited_by)
     logger.info(

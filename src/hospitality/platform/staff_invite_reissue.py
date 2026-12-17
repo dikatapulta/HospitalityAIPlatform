@@ -18,7 +18,9 @@
 UNIQUE идентичности при принятии, как у `create_invite`.
 
 Тенантная граница — та же, что у отзыва: чужой, принятый, отозванный инвайт и
-инвайт без логина — ERR-AUTH-004.
+инвайт без логина — ERR-AUTH-004. Так же — истёкший раньше `EXPIRED_INVITE_SHOWN_DAYS`
+(sec#44): список его уже не показывает, и перевыпуск по известному id не должен
+оживлять давнюю учётку с местом в записках.
 """
 
 from __future__ import annotations
@@ -32,12 +34,13 @@ from sqlalchemy import ColumnElement, and_, select
 
 from hospitality.platform import staff_invite_limit, staff_manager_grants
 from hospitality.platform.events import SuperadminActionKind
-from hospitality.platform.models import StaffInvite, StaffRole
-from hospitality.platform.staff_actions import StaffActor
+from hospitality.platform.models import StaffAction, StaffInvite, StaffRole
+from hospitality.platform.staff_actions import StaffActionRecord, StaffActor, record_staff_action
 from hospitality.platform.staff_credentials import ERR_AUTH_LOGIN_INVALID
 from hospitality.platform.staff_invites import (
     PendingInviteView,
     StaffInviteGrant,
+    carries_seat,
     ensure_manager_invite_room,
     hash_invite_token,
     invalid_invite,
@@ -78,17 +81,22 @@ async def list_expired_invites(tenant_id: uuid.UUID) -> list[PendingInviteView]:
         return [pending_view(invite) for invite in invites]
 
 
-async def invite_role(invite_id: uuid.UUID, tenant_id: uuid.UUID) -> StaffRole | None:
-    """Уровень приглашения этого отеля — до «Новой ссылки»: у «Менеджера» кабинет сперва
-    спрашивает пароль (#970). Уровень приглашения после выпуска не меняется, поэтому
-    чтение до действия с ним не гоняется. Чужое или несуществующее — None: отказ даст
-    сам `reissue_invite`."""
+async def reissue_needs_password(invite_id: uuid.UUID, tenant_id: uuid.UUID) -> bool:
+    """Нужен ли пароль того, кто выдаёт «Новую ссылку», — до неё: у приглашения уровня
+    «Менеджер» (#970) и с местом в записках (`carries_seat`, sec#44). Уровень, должность
+    и этап приглашения после выпуска не меняются, поэтому чтение до действия с ним не
+    гоняется. Чужое или несуществующее — False: отказ даст сам `reissue_invite`."""
     async with platform_session_scope() as session:
-        return await session.scalar(
-            select(StaffInvite.role_key).where(
-                StaffInvite.id == invite_id, StaffInvite.tenant_id == tenant_id
+        row = (
+            await session.execute(
+                select(StaffInvite.role_key, StaffInvite.job_title, StaffInvite.memo_stage).where(
+                    StaffInvite.id == invite_id, StaffInvite.tenant_id == tenant_id
+                )
             )
-        )
+        ).one_or_none()
+    if row is None:
+        return False
+    return row.role_key is StaffRole.MANAGER or carries_seat(row.job_title, row.memo_stage)
 
 
 async def reissue_invite(
@@ -110,7 +118,8 @@ async def reissue_invite(
 
     Новая ссылка уровня «Менеджер» — тоже новый менеджер (#970): след, как у
     `create_invite`; истёкшее приглашение снова становится ожидающим — под потолком
-    ERR-AUTH-020."""
+    ERR-AUTH-020. Новая ссылка с местом в записках — строка «Новая ссылка приглашения»
+    (sec#44). Истёкшее раньше `EXPIRED_INVITE_SHOWN_DAYS` — ERR-AUTH-004."""
     await staff_invite_limit.ensure_invite_budget(tenant_id, actor_user_id)
     token = secrets.token_urlsafe(32)
     with tenant_context(tenant_id):
@@ -125,6 +134,8 @@ async def reissue_invite(
             ):
                 raise invalid_invite()
             now = utc_now()
+            if invite.expires_at <= now - timedelta(days=EXPIRED_INVITE_SHOWN_DAYS):
+                raise invalid_invite()
             was_expired = invite.expires_at <= now
             if was_expired and await is_login_taken(session, tenant_id, invite.login):
                 raise AppError(
@@ -149,6 +160,10 @@ async def reissue_invite(
                     SuperadminActionKind.MANAGER_INVITE_ISSUED,
                     actor_user_id=actor_user_id,
                     actor=actor,
+                )
+            elif actor is not None and carries_seat(invite.job_title, invite.memo_stage):
+                record_staff_action(
+                    session, actor, StaffActionRecord(action=StaffAction.SEAT_INVITE_REISSUED)
                 )
     await staff_invite_limit.record_invites_issued(tenant_id, actor_user_id)
     logger.info(

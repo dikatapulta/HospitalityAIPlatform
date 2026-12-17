@@ -112,18 +112,32 @@
     return form.querySelector("select[name=role_key]").value;
   }
 
+  /* Место в записках в приглашении (sec#44): должность или этап — с ними человек сразу
+   * получает записки, поэтому тоже с паролем. Полей нет (записки выключены) — нет. */
+  function seatChosen(form) {
+    var stage = form.querySelector("select[name=memo_stage]");
+    if (!stage) return false;
+    return Boolean(stage.value || form.querySelector("input[name=job_title]").value.trim());
+  }
+
   /* Пароль нужен, когда выбран «Менеджер» (#970) или человек сейчас менеджер —
-   * снять его с уровня тоже только с паролем (sec#30, data-current-role карточки). */
+   * снять его с уровня тоже только с паролем (sec#30, data-current-role карточки), —
+   * и в приглашении с должностью или этапом (sec#44). */
   function needsPassword(form, managerRole) {
-    return selectedRole(form) === managerRole || form.dataset.currentRole === managerRole;
+    return selectedRole(form) === managerRole || form.dataset.currentRole === managerRole ||
+      seatChosen(form);
   }
 
   /* У менеджера блока служб нет — он видит всё; зато есть пароль того, кто его
-   * выпускает (#970) или снимает. */
+   * выпускает (#970) или снимает. Подсказка у пароля приглашения — по причине: уровень
+   * «Менеджер» или место в записках (data-password-hint). */
   function syncServices(form, managerRole) {
-    form.querySelector("[data-services]").hidden = selectedRole(form) === managerRole;
+    var manager = selectedRole(form) === managerRole;
+    form.querySelector("[data-services]").hidden = manager;
     var password = form.querySelector("[data-manager-password]");
     if (password) password.hidden = !needsPassword(form, managerRole);
+    var hint = form.querySelector("[data-password-hint]");
+    if (hint) hint.textContent = manager ? hint.dataset.managerHint : hint.dataset.seatHint;
   }
 
   function showServicesError(form, text) {
@@ -194,9 +208,11 @@
     return true;
   }
 
-  /* Форма с уровнем и службами: блок служб и пароль следуют за уровнем, ошибки гаснут. */
+  /* Форма с уровнем и службами: блок служб и пароль следуют за уровнем (и за должностью
+   * приглашения — она поле ввода, поэтому ещё `input`), ошибки гаснут. */
   function bindRoleForm(form, managerRole) {
     syncServices(form, managerRole);
+    form.addEventListener("input", function () { syncServices(form, managerRole); });
     form.addEventListener("change", function () {
       syncServices(form, managerRole);
       showServicesError(form, "");

@@ -381,7 +381,7 @@ def test_auto_checkout_row_is_signed_automatic_not_no_login() -> None:
         occurred_at=datetime(2026, 10, 21, 9, 0, tzinfo=UTC),
         actor_login=None,
     )
-    rendered = changes._row(row, UTC, date(2026, 10, 21))
+    rendered = changes._row(row, UTC, date(2026, 10, 21), {})
     assert rendered == {
         "time": "09:00",
         "login": "автоматически",

@@ -82,7 +82,11 @@ async def test_invite_carries_title_and_stage_to_member(
     assert INVITE_FIELD in (await manager.get(TEAM)).text
 
     created, staff_login = await _invite(
-        manager, job_title="  Главный\n инженер ", memo_stage=2, memo_stage_required=True
+        manager,
+        job_title="  Главный\n инженер ",
+        memo_stage=2,
+        memo_stage_required=True,
+        password=PASSWORD,  # место в записках — с паролем того, кто приглашает (sec#44)
     )
     assert created.status_code == 200, created.text
     assert await _stored_invite(staff_login) == ("Главный инженер", 2, True)
@@ -124,7 +128,7 @@ async def test_invite_memo_fields_checked_and_only_with_memos(
     await submit_login(manager, portal_hotel.login)
 
     for bad in ({"memo_stage": 0}, {"memo_stage": 10}, {"job_title": "Д" * 121}):
-        refused, _ = await _invite(manager, **bad)
+        refused, _ = await _invite(manager, password=PASSWORD, **bad)
         assert refused.status_code == 422, bad
     lone, staff_login = await _invite(manager, job_title="   ", memo_stage_required=True)
     assert lone.status_code == 200
@@ -134,7 +138,7 @@ async def test_invite_memo_fields_checked_and_only_with_memos(
     await _hotel(portal_hotel.tenant_id, enabled=False)
     assert INVITE_FIELD not in (await manager.get(TEAM)).text
     for memo in ({"job_title": "Директор"}, {"memo_stage": 1}):
-        refused, _ = await _invite(manager, **memo)
+        refused, _ = await _invite(manager, password=PASSWORD, **memo)
         assert refused.status_code == 404, memo
     plain, _ = await _invite(manager)
     assert plain.status_code == 200
