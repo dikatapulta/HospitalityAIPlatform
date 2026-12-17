@@ -110,6 +110,8 @@ _READERS: dict[str, frozenset[str]] = {
             "STAFF_PUSH_BACKEND",
             "STAFF_PUSH_VAPID_PRIVATE_KEY",
             "PMS_BACKEND",
+            # Источник отметок табеля (spec 0096 §3): загрузка файла — app, синхронизация — worker.
+            "TIME_CLOCK_BACKEND",
             "TELEGRAM_BOT_TOKEN",
             "TELEGRAM_STAFF_CHAT_ID",
             # Общий выключатель разделов staging (#940): оба процесса читают
