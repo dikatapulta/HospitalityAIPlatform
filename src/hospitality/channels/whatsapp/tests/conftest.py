@@ -59,6 +59,14 @@ WHATSAPP_ENV = {
 }
 
 
+def sent_wamid(number: int, to: str = GUEST_WA_ID) -> str:
+    """wamid N-го отправленного: номер собеседника внутри, как у Meta (там — в base64).
+
+    Проверки «номер не попал» ищут `GUEST_WA_ID` и потому ловят и сохранённый wamid.
+    """
+    return f"wamid.{to}.{number}"
+
+
 class RecordingWhatsAppSender:
     """Фейк порта `WhatsAppSender`: копит отправленное; `fail_with` — ошибка следующих вызовов."""
 
@@ -69,8 +77,8 @@ class RecordingWhatsAppSender:
         self.fail_with: Exception | None = None
         self.fail_text_with: Exception | None = None
 
-    def _wamid(self) -> str:
-        return f"wamid.{len(self.texts) + len(self.buttons) + len(self.templates)}"
+    def _wamid(self, to: str) -> str:
+        return sent_wamid(len(self.texts) + len(self.buttons) + len(self.templates), to)
 
     async def send_text(self, to: str, text: str) -> str | None:
         if self.fail_with is not None:
@@ -78,7 +86,7 @@ class RecordingWhatsAppSender:
         if self.fail_text_with is not None:
             raise self.fail_text_with
         self.texts.append((to, text))
-        return self._wamid()
+        return self._wamid(to)
 
     async def send_buttons(
         self, to: str, text: str, buttons: Sequence[tuple[str, str]]
@@ -86,7 +94,7 @@ class RecordingWhatsAppSender:
         if self.fail_with is not None:
             raise self.fail_with
         self.buttons.append((to, text, list(buttons)))
-        return self._wamid()
+        return self._wamid(to)
 
     async def send_template(
         self, to: str, name: str, language: str, parameters: Sequence[str]
@@ -94,7 +102,7 @@ class RecordingWhatsAppSender:
         if self.fail_with is not None:
             raise self.fail_with
         self.templates.append((to, name, language, list(parameters)))
-        return self._wamid()
+        return self._wamid(to)
 
 
 def window_closed_error() -> WhatsAppApiError:

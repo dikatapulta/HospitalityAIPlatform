@@ -10,20 +10,25 @@ import pytest
 from sqlalchemy import select
 
 from hospitality.channels.common.consent import CONSENT_VERSION
-from hospitality.channels.common.guest_push import GuestNoticeKind, unregister_guest_push
+from hospitality.channels.common.guest_push import (
+    GuestNoticeKind,
+    UndeliveredReason,
+    unregister_guest_push,
+)
 from hospitality.channels.common.models import Message
 from hospitality.channels.common.store import (
     ensure_conversation,
     record_consent,
     record_request_origin,
 )
+from hospitality.channels.common.undelivered import list_unresolved
 from hospitality.channels.telegram.notifications import notify_guest_on_request_closed
 from hospitality.channels.telegram.reopen_notice import notify_guest_on_request_reopened
 from hospitality.channels.telegram.tests.conftest import RecordingSender
 from hospitality.channels.whatsapp import push as whatsapp_push
 from hospitality.channels.whatsapp.client import WhatsAppApiError
 from hospitality.channels.whatsapp.models import WhatsAppSentMessage
-from hospitality.channels.whatsapp.normalize import CHANNEL, chat_key
+from hospitality.channels.whatsapp.normalize import CHANNEL, chat_key, message_ref
 from hospitality.channels.whatsapp.push import summary_parameter, template_language, window_open
 from hospitality.channels.whatsapp.store import (
     SentCounts,
@@ -36,6 +41,7 @@ from hospitality.channels.whatsapp.tests.conftest import (
     GUEST_WA_ID,
     RecordingWhatsAppSender,
     enable_whatsapp,
+    sent_wamid,
     window_closed_error,
 )
 from hospitality.channels.whatsapp.usage import month_start, usage_line
@@ -197,6 +203,23 @@ async def test_disabled_channel_reports_unavailable_to_staff(
     assert "канал сейчас не может его отправить." in warning
 
 
+async def test_daily_ceiling_reports_unavailable_to_staff(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _configure(stand.tenant_id, TEMPLATES)
+    request_id = await _done_request(stand, last_inbound_at=utc_now() - timedelta(hours=1))
+
+    async def ceiling_reached(chat_id: str) -> bool:
+        return False
+
+    monkeypatch.setattr(whatsapp_push, "within_daily_ceiling", ceiling_reached)
+    await _notify(stand, request_id)
+    assert stand.guest.texts == [] and stand.guest.templates == []
+    ((_, warning),) = stand.staff.sent
+    assert "канал сейчас не может его отправить." in warning
+    assert await _guest_history(stand.tenant_id) == []
+
+
 async def test_template_rejected_by_meta_warns_staff_instead_of_retrying(stand: Stand) -> None:
     await _configure(stand.tenant_id, TEMPLATES)
     stand.guest.fail_with = WhatsAppApiError(
@@ -207,6 +230,36 @@ async def test_template_rejected_by_meta_warns_staff_instead_of_retrying(stand: 
     ((_, warning),) = stand.staff.sent
     assert "канал сейчас не может его отправить." in warning
     assert await _guest_history(stand.tenant_id) == []
+
+
+async def test_hotel_without_staff_chat_gets_cabinet_plaque_until_guest_hears(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Чата службы в Telegram нет (#1571): «не ушло» — строкой для плашки кабинета, одной
+    на итог; дошедший до гостя следующий итог той же заявки плашку снимает."""
+    enable_whatsapp(monkeypatch, TELEGRAM_STAFF_CHAT_ID="")
+    await _configure(stand.tenant_id, {})
+    request_id = await _done_request(stand, last_inbound_at=utc_now() - timedelta(hours=30))
+    await _notify(stand, request_id)
+    await _notify(stand, request_id)  # повтор доставки события
+    assert stand.staff.sent == [] and stand.guest.texts == []
+    with tenant_context(stand.tenant_id):
+        (notice,) = await list_unresolved()
+        assert (notice.request_id, notice.kind, notice.reason) == (
+            request_id,
+            GuestNoticeKind.REQUEST_DONE,
+            UndeliveredReason.NO_TEMPLATE,
+        )
+        # Вернули в работу (поправки нет — итога гость не видел), гость написал, выполнили
+        # снова: окно открыто, второй итог уходит текстом.
+        await requests_api.reopen_request(request_id)
+        conversation_id = await ensure_conversation(CHANNEL, CHAT)
+        await remember_contact(conversation_id, GUEST_WA_ID, utc_now(), language="ru")
+        await requests_api.change_request_status(request_id, Status.DONE)
+    await _notify(stand, request_id)
+    with tenant_context(stand.tenant_id):
+        assert await list_unresolved() == []
+    assert len(stand.guest.texts) == 1 and stand.staff.sent == []
 
 
 @pytest.mark.parametrize(
@@ -232,9 +285,10 @@ async def test_statuses_fill_the_counter(stand: Stand) -> None:
     request_id = await _done_request(stand, last_inbound_at=utc_now() - timedelta(hours=30))
     await _notify(stand, request_id)
     with tenant_context(stand.tenant_id):
-        assert await apply_status("wamid.1", "sent", billable=True, pricing_category="utility")
-        assert await apply_status("wamid.1", "delivered", billable=None, pricing_category=None)
-        assert not await apply_status("wamid.unknown", "sent", billable=True, pricing_category=None)
+        sent = message_ref(sent_wamid(1))
+        assert await apply_status(sent, "sent", billable=True, pricing_category="utility")
+        assert await apply_status(sent, "delivered", billable=None, pricing_category=None)
+        assert not await apply_status(sent_wamid(1), "sent", billable=True, pricing_category=None)
         counts = await sent_counts_since(month_start(utc_now()))
     assert counts == SentCounts(sent=1, billable=1, billable_templates=1)
     assert usage_line(counts) == (
