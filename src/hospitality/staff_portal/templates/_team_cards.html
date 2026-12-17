@@ -78,6 +78,7 @@
         {% if member.login %}<span class="team-login" data-known-login="{{ member.login }}">{{ member.login }}</span>{% endif %}
         {% if member.is_self %}<em class="team-note">это вы</em>{% endif %}
         {% if member.keeper_note %}<em class="team-note">{{ member.keeper_note }}</em>{% endif %}
+        {% if member.timesheet_note %}<em class="team-note">{{ member.timesheet_note }}</em>{% endif %}
       </div>
       <div class="team-meta">
         <span class="badge badge-new">{{ member.role_label }}</span>
@@ -169,7 +170,7 @@
       </div>
     </form>
     {% endif %}
-    {% if member.can_reset or member.can_reset_signature or member.keeper_action %}
+    {% if member.can_reset or member.can_reset_signature or member.keeper_action or member.timesheet_actions %}
     <div class="request-actions">
       {% if member.can_reset %}
       <button type="button" class="btn btn-ghost" data-action="reset-password" aria-expanded="false"
@@ -183,6 +184,10 @@
       <button type="button" class="btn btn-ghost" data-action="{{ member.keeper_action.key }}"
               data-user-id="{{ member.user_id }}" data-confirm="{{ member.keeper_action.confirm }}">{{ member.keeper_action.label }}</button>
       {% endif %}
+      {% for action in member.timesheet_actions %}
+      <button type="button" class="btn btn-ghost" data-action="timesheet-access" data-access="{{ action.access }}"
+              data-user-id="{{ member.user_id }}" data-confirm="{{ action.confirm }}">{{ action.label }}</button>
+      {% endfor %}
     </div>
     {% if member.can_reset %}
     {{ confirm_password_form("reset-password", member, "По ссылке можно задать новый пароль и войти под этим сотрудником. Подтвердите своим паролем, что это делаете вы.", "Выдать ссылку", "btn-primary") }}

@@ -91,6 +91,8 @@ from hospitality.staff_portal import (
     stay_api,
     team_api,
     team_invites_api,
+    timesheet_api,
+    timesheet_pages,
     turnover_api,
 )
 from hospitality.staff_portal import home as home_page
@@ -199,6 +201,7 @@ router.include_router(room_service_pages.router)
 router.include_router(mentor_pages.router)
 router.include_router(showroom_pages.router)
 router.include_router(memos_pages.router)
+router.include_router(timesheet_pages.router)
 router.include_router(management_pages.router)
 router.include_router(demo_pages.router)
 router.include_router(problem_pages.router)
@@ -239,3 +242,4 @@ router.include_router(demo_data_api.router)
 router.include_router(chat_look_api.router)
 router.include_router(hotel_sections_api.router)
 router.include_router(staff_help_api.router)
+router.include_router(timesheet_api.router)

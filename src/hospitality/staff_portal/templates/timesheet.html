@@ -1,0 +1,44 @@
+{# «Табель» (spec 0096 §6; #1477 PR 1): вкладки «Работники» и «Графики».
+   Контекст — timesheet_views.page_context. Кнопки и формы — только у ведущего табель
+   (can_edit); смотрящий видит те же списки без них.
+   Контракт селекторов timesheet.js: data-endpoint (адрес действий) / data-toggle=<имя> и
+   data-panel=<имя> (кнопка раскрывает панель) / data-ts-form (+data-path, +data-taken —
+   надпись на ERR-TIMESHEET-006) — поля по name, пустое — null / data-form-status /
+   data-unmap=<номер> / data-not-employee=<номер> / select[data-schedule-select] (option
+   data-cycle="1") и data-cycle-only / data-schedule-form: select[name=kind],
+   input[name=cycle_days], select[name=accounting], data-summarized-only, data-days-weekly,
+   data-days-cycle, template data-day-template, строка data-day (data-day-label, data-rest,
+   data-start, data-end, data-break). #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{# Таблица работников — шесть столбцов: страница широкая, как доска этажей. #}
+{% block page_class %} page-wide{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/timesheet.css?v={{ timesheet_css_version }}">{% endblock %}
+{% block content %}
+<div class="ts-page" data-endpoint="{{ actions_endpoint }}">
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ page_title }}</h1>
+    <p class="page-sub">{{ page_sub }}</p>
+  </div>
+  {% if can_edit and tab == "workers" %}
+  <button type="button" class="btn btn-primary" data-toggle="add-employee" aria-expanded="false">{{ icon("user-plus", 18) }}Добавить работника</button>
+  {% elif can_edit %}
+  <button type="button" class="btn btn-primary" data-toggle="add-schedule" aria-expanded="false">{{ icon("plus", 18) }}Создать график</button>
+  {% endif %}
+</header>
+<nav class="tabs" aria-label="Разделы табеля">
+  {% for item in tabs %}
+  <a class="tab" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
+  {% endfor %}
+</nav>
+{% if tab == "workers" %}
+{% include "_timesheet_workers.html" %}
+{% else %}
+{% include "_timesheet_schedules.html" %}
+{% endif %}
+</div>
+<script src="/staff/static/timesheet.js?v={{ timesheet_js_version }}" defer></script>
+{% endblock %}

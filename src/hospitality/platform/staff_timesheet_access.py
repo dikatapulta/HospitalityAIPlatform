@@ -19,7 +19,6 @@ ERR-AUTH-022): счёт — под блокировкой строки отел�
 
 from __future__ import annotations
 
-import enum
 import uuid
 from typing import Final
 
@@ -43,6 +42,7 @@ from hospitality.platform.staff_superadmin import (
     load_member_target,
     require_active_superadmin,
 )
+from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.platform.timesheet_config import DEFAULT_TIMESHEET_MAX_KEEPERS
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -54,19 +54,6 @@ logger = get_logger(module=__name__)
 
 # Код каталога ошибок (docs/runbooks/errors.md, R-8).
 ERR_AUTH_TIMESHEET_KEEPERS_LIMIT: Final = "ERR-AUTH-022"
-
-
-class TimesheetAccess(enum.StrEnum):
-    """Отметка доступа к табелю на членстве (spec 0096 §8)."""
-
-    KEEPER = "keeper"  # «ведёт табель»: правит, закрывает месяц, грузит файлы
-    VIEWER = "viewer"  # «смотрит и скачивает»
-
-    @classmethod
-    def parse(cls, value: str | None) -> TimesheetAccess | None:
-        """Значение колонки; незнакомое (запись нового образа после отката) — нет доступа."""
-        known = {member.value: member for member in cls}
-        return known.get(value) if value is not None else None
 
 
 async def timesheet_access(user_id: uuid.UUID, tenant_id: uuid.UUID) -> TimesheetAccess | None:

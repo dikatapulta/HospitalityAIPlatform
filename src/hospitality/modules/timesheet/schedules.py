@@ -126,14 +126,16 @@ async def assign_schedule(
     return read
 
 
-async def list_assignments(employee_id: uuid.UUID) -> list[AssignmentRead]:
-    """Назначения работника по дате «с»: действует последнее не позже дня."""
+async def list_assignments(employee_id: uuid.UUID | None = None) -> list[AssignmentRead]:
+    """Назначения работника (None — всех работников отеля) по дате «с»: действует последнее
+    не позже дня. Колонке «График» кабинета нужны все сразу — одним запросом."""
+    query = select(TimesheetScheduleAssignment).order_by(
+        TimesheetScheduleAssignment.employee_id, TimesheetScheduleAssignment.valid_from
+    )
+    if employee_id is not None:
+        query = query.where(TimesheetScheduleAssignment.employee_id == employee_id)
     async with session_scope() as session:
-        rows = await session.scalars(
-            select(TimesheetScheduleAssignment)
-            .where(TimesheetScheduleAssignment.employee_id == employee_id)
-            .order_by(TimesheetScheduleAssignment.valid_from)
-        )
+        rows = await session.scalars(query)
         return [AssignmentRead.model_validate(item) for item in rows]
 
 
