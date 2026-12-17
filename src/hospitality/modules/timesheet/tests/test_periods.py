@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -19,6 +20,7 @@ from hospitality.shared.errors import AppError
 from hospitality.shared.ports.accounting import AccountingPort
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (  # noqa: F401  (фикстуры для pytest)
+    FakeRateLimitRedis,
     fake_accounting,
     fake_file_storage,
 )
@@ -27,6 +29,16 @@ from tests.test_staff_auth import PASSWORD
 
 NOVEMBER = MONDAY.replace(day=1)
 IP = "10.0.0.7"
+
+
+@pytest.fixture
+def shared_redis() -> Iterator[FakeRateLimitRedis]:
+    """Один фейк Redis на тест: вызов подтверждения живёт между `begin` и `complete`
+    (в CI живого Redis нет — канон `modules/memos/tests/conftest.fake_redis`)."""
+    fake = FakeRateLimitRedis()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("hospitality.shared.ratelimit.create_redis_client", lambda: fake)
+        yield fake
 
 
 async def code(call: Any) -> str:
@@ -40,6 +52,7 @@ async def test_month_closes_by_password_freezes_days_and_reopens_with_reason(
     fake_time_clock: TerminalJournal,
     fake_file_storage: object,
     fake_accounting: AccountingPort,
+    shared_redis: FakeRateLimitRedis,
 ) -> None:
     employee_id = await worker(hotel)
     keeper = (await staff_member(hotel.tenant_id, "timesheet-hotel")).context
