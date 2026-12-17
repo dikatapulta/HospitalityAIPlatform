@@ -64,6 +64,7 @@
     if (error.code === "ERR-AUTH-017") return msg.msgConfirmFailed;
     if (error.code === "ERR-AUTH-006") return msg.msgTooManyAttempts;
     if (error.code === "ERR-MEMO-003") return msg.msgNoSample;
+    if (error.code === "ERR-MEMO-002" && error.reason === "outdated") return msg.msgRevisionChanged;
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
     if (error.code === "ERR-FILES-005") return msg.msgUnreadable;
     if (error.code === "ERR-PLATFORM-002" && error.reason === "comment_required") {

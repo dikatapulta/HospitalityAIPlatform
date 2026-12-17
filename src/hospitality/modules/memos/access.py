@@ -67,6 +67,17 @@ def wrong_state() -> AppError:
     )
 
 
+def outdated_revision() -> AppError:
+    # Страница открыта на прежней редакции записки о возврате (spec 0095 §5): кабинет просит
+    # обновить её и прочитать новую — по причине `outdated` он узнаёт этот случай.
+    return AppError(
+        code=ERR_MEMO_WRONG_STATE,
+        message="Memo has a newer revision than the page shows — reload it",
+        status_code=409,
+        details=[{"field": "revision", "reason": "outdated"}],
+    )
+
+
 def no_signature_sample() -> AppError:
     return AppError(
         code=ERR_MEMO_NO_SIGNATURE_SAMPLE,
