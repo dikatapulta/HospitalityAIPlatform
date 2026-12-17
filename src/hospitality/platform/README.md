@@ -48,13 +48,13 @@
 | `staff_confirm.py` | Подтверждение действия сотрудника (spec 0077 §4): `ConfirmationSubject` (отель, запись, действие, SHA-256 содержимого), окно подтверждения, ключом устройства или паролем → `ConfirmationProof`; `verify_proof` — сходится ли сохранённое доказательство с нынешним содержимым (`DISOWNED` — сходится, но ключ отвергнут «Это не я») | #936 |
 | `staff_passkey_history.py` | Что лист подписей говорит о ключе (spec 0077 §4, §9): `passkey_history(ids)` — погашен ли ключ новым паролем по ссылке и был ли сброс пароля по ссылке до его привязки | #936 |
 | `staff_passkey_records.py` | Открытый ключ устройства для проверки подписи без программы (spec 0088 §4.1): `passkey_records(ids)` — и погашенные; SubjectPublicKeyInfo и алгоритм COSE, название, когда привязан и погашен; нечитаемый ключ в ответ не попадает (WARNING `staff.passkey_unreadable`) | #1240 |
-| `staff_invites.py` | Приглашения сотрудников (spec 0033 §3.4, spec 0037 §4): выпуск с логином (формат и занятость в отеле) / отзыв / принятие одноразовой ссылки — всегда новый User, список ожидающих и описание ссылки для страницы принятия; потолок ожидающих приглашений «Менеджер» (`ensure_manager_invite_room`, `ERR-AUTH-020`) и гашение приглашений «Менеджер»/«Старший» и с местом в записках любого уровня (`carries_seat`: должность или этап, sec#44) при отключении и стирании выпустившего и при снятии его с «Менеджера» — только этого отеля (`revoke_issued_invites`, sec#20); должность и этап подписи записок из приглашения переходят в членство при принятии, должность в приглашении стирается (#1328); приглашение с местом ниже «Менеджера» — строка журнала `seat_invite_issued` (sec#44) | #48 PR B/F, #368, #970, #1328, #1579 |
-| `staff_invite_reissue.py` | «Новая ссылка» у приглашения и истёкшие в списке ([spec 0037](../../../docs/specs/0037-staff-hotel-login.md) §4): `reissue_invite` меняет токен и срок в той же строке, `list_expired_invites` — истёкшие за 14 дней, старше — не перевыпускаются (`ERR-AUTH-004`, sec#44); `reissue_needs_password` — пароль у «Менеджера» и с местом в записках; строка журнала `seat_invite_reissued`; выделено из `staff_invites.py` (R-3) | #944, #1579 |
+| `staff_invites.py` | Приглашения сотрудников (spec 0033 §3.4, spec 0037 §4): выпуск с логином (формат и занятость в отеле) / отзыв / принятие одноразовой ссылки — всегда новый User, список ожидающих и описание ссылки для страницы принятия; потолок ожидающих приглашений «Менеджер» (`ensure_manager_invite_room`, `ERR-AUTH-020`) и гашение приглашений «Менеджер»/«Старший» и с местом в записках любого уровня (`carries_seat`: должность или этап, sec#44) при отключении и стирании выпустившего и при снятии его с «Менеджера» — только этого отеля (`revoke_issued_invites`, sec#20); должность и этап подписи записок из приглашения переходят в членство при принятии, должность в приглашении стирается (#1328); приглашение ниже «Менеджера» — строка журнала `seat_invite_issued` с местом, `staff_invite_issued` без него; первый отзыв — `invite_revoked` (sec#44) | #48 PR B/F, #368, #970, #1328, #1579 |
+| `staff_invite_reissue.py` | «Новая ссылка» у приглашения и истёкшие в списке ([spec 0037](../../../docs/specs/0037-staff-hotel-login.md) §4): `reissue_invite` меняет токен и срок в той же строке, `list_expired_invites` — истёкшие за 14 дней, старше — не перевыпускаются (`ERR-AUTH-004`, sec#44); `reissue_needs_password` — пароль у «Менеджера» и с местом в записках; строка журнала `seat_invite_reissued`, без места — `staff_invite_reissued`; выделено из `staff_invites.py` (R-3) | #944, #1579 |
 | `staff_invite_batch.py` | Приглашения списком ([spec 0072](../../../docs/specs/0072-mentor-exam-rollout.md) §4): до 100 строк «имя — логин» с одними уровнем и службами — весь список или ни одного (`ERR-AUTH-012` с номерами строк в `details`), одной транзакцией; выделено из `staff_invites.py` (R-3) | #898 |
 | `staff_invite_limit.py` | Лимит выпуска приглашений по (tenant, менеджер), общий для трёх дверей выпуска — по одному, списком и «Новая ссылка» (`ERR-AUTH-019`, 429): проверка до записи, учёт только выпущенного | #163 |
 | `staff_logins.py` | Входы персонала отеля в кабинет за окно (`count_staff_logins` → `StaffLogins(logins, people)`): новые сессии по членству, без суперадмина — число «пульса пользы» копии сводки основателю ([spec 0035](../../../docs/specs/0035-pilot-measurability.md) §8.1); действующие учётки отеля (`count_active_staff_accounts`) — счётчик ведомости подписки ([spec 0097](../../../docs/specs/0097-subscription-ledger.md) §2.1) | #1050, #1195 |
 | `staff_problem_reports.py` | «Сообщить о проблеме» ([spec 0097](../../../docs/specs/0097-staff-problem-report.md)): модель `StaffProblemReport` — сообщение сотрудника о сбое кабинета без имени и `user_id`, запись, список суперадмина, счёт копии утренней сводки основателю и удаление ретеншном | #1055 |
-| `staff_team.py` | Состав команды тенанта (spec 0033 §7): список членств с логином, службами и активностью, смена уровня и служб, отметки согласия на ИИ-разделы (`set_member_ai_consents`, spec 0082), отключение сотрудника, «Сбросить подпись» (`reset_member_passkeys`, spec 0077 §4; строка журнала `member_signature_reset`, sec#44); службы, у которых есть активный сотрудник (`staffed_service_keys` — лестница spec 0045 §4), и активные сотрудники одной службы (`active_service_member_ids` — этажи spec 0053); выделено из `staff_auth.py` (R-3) | #48 PR F, #368, #472 |
+| `staff_team.py` | Состав команды тенанта (spec 0033 §7): список членств с логином, службами и активностью, смена уровня и служб (строка журнала `member_access_changed`, sec#44), отметки согласия на ИИ-разделы (`set_member_ai_consents`, spec 0082; строка `member_ai_consents_changed`, sec#44), отключение сотрудника, «Сбросить подпись» (`reset_member_passkeys`, spec 0077 §4; строка журнала `member_signature_reset`, sec#44); службы, у которых есть активный сотрудник (`staffed_service_keys` — лестница spec 0045 §4), и активные сотрудники одной службы (`active_service_member_ids` — этажи spec 0053); выделено из `staff_auth.py` (R-3) | #48 PR F, #368, #472 |
 | `staff_services.py` | Службы сотрудника ([spec 0045](../../../docs/specs/0045-services-and-levels.md) §2, §3, §6): ключи служб ресепшена, уборки (spec 0046 §3) и бухгалтерии (spec 0049 Р-1), `has_reception`, `has_housekeeping`, `sees_all_services` (ресепшен и менеджер — заявки всех служб), приведение списка служб к записи по категориям отеля (`normalize_service_keys`, `ERR-AUTH-015`) | #472, #476 |
 | `staff_memo_stages.py` | Этап подписи записок у сотрудника ([spec 0077](../../../docs/specs/0077-staff-memos.md) §3.0): `set_member_memo_stage` — номер 1…`MAX_MEMO_STAGE` (9, `models.py` — его читает и приглашение) или None и «обязательный» (без номера снимается); членство этого отеля, и себе; суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`. Уровня не даёт, но «обязательный» читает и решает записки авторов ниже (sec#44): кабинет спрашивает пароль, смена — строка журнала `member_memo_stage_changed` от `actor` с «было → стало» (`stage_label`) в сессии отеля; читается `list_tenant_members` (`TenantMemberView.memo_stage`, `memo_stage_required`). Там же отметка «Руководство» (`leadership`, None — не менять; `memo_leadership`): у старшего она сужает, кто может требовать у него объяснение (`memos.access.demand_refusal`, #1394) | #1278, #1394, #1579 |
 | `sales_access.py`, `staff_sales_access.py` | Отметка доступа к «Продажам» ([spec 0098](../../../docs/specs/0098-sales-core.md) §9): `SalesAccess` — уровень по отделу (`SalesDepartment` `rooms`/`events`, `SalesLevel` `member`/`head`) и `viewer`; строки колонки `rooms:member`, `events:head`, `viewer`, незнакомая пропускается. `StaffContext.sales_access` читает её при входе. `set_member_sales_access` — запись целиком (суперадмину — `ERR-AUTH-013`, чужому — `ERR-AUTH-008`), `load_member_sales_access` — отметка действующего сотрудника (модуль `sales` проверяет менеджера запроса). Уровень `StaffRole` прав в разделе не даёт | #1512 |
@@ -406,8 +406,9 @@
     общая с истёкшими);
     `staff_invites.describe_invite(token)` — куда и кем зовёт ссылка (или None
     на все невалидные исходы). Отзыв тенантно-скоупный: `revoke_invite(id, *,
-    tenant_id, actor_user_id)` — чужой инвайт неотличим от несуществующего;
-    пишет `revoked_at` (миграция `0072`), отзывает и истёкшее («Убрать»).
+    tenant_id, actor_user_id, actor=None)` — чужой инвайт неотличим от несуществующего;
+    пишет `revoked_at` (миграция `0072`), отзывает и истёкшее («Убрать»); первый отзыв —
+    строка журнала «Отозвано приглашение» от `actor` в сессии отеля (sec#44).
   - `staff_invite_reissue.reissue_invite(invite_id, *, tenant_id,
     actor_user_id) -> StaffInviteGrant` — новая ссылка взамен прежней, данные
     те же, срок заново, `invited_by` — тот, кто выдал (sec#20); принятое, отозванное,
@@ -429,7 +430,8 @@
     формат, повтор в списке, занят — не выпускает ни одной: `ERR-AUTH-012` (422),
     `details` — `[{"row": N, "reason": "format" | "duplicate" | "taken"}]`, номер
     с 1. Иначе гранты в порядке строк, одной транзакцией; лог
-    `staff.invite_batch_created` — id и число, без имён, логинов и токенов.
+    `staff.invite_batch_created` — id и число, без имён, логинов и токенов; строка журнала
+    на каждое — «Приглашение менеджера» или «Приглашение сотрудника» (#970, sec#44).
   - `staff_logins.count_staff_logins(tenant_id, *, created_after, created_before)
     -> StaffLogins(logins, people)` — новые сессии кабинета сотрудников отеля в
     полуоткрытом окне (spec 0035 §8.1); суперадмин не в счёте.
@@ -447,14 +449,16 @@
     после. Бюджет тратит только выпущенное; Redis недоступен — fail-open.
   - `staff_team.list_tenant_members(tenant_id)` / `change_member_access(user_id,
     tenant_id, role, *, service_keys, actor_user_id, actor=None,
-    password_confirmed=False)` / `deactivate_member(user_id, tenant_id, *,
+    password_confirmed=False, access_label=…)` / `deactivate_member(user_id, tenant_id, *,
     actor_user_id, actor=None)` — состав отеля для страницы «Сотрудники»
     (`TenantMemberView.invite_accepted_at` — когда принято приглашение учётки,
     `staff_invites.accepted_at_by_user`, #1135). Снятие с «Менеджера» гасит его
     непринятые приглашения «Менеджер», «Старший» и с местом в записках (sec#44) этого отеля (`revoke_issued_invites(…,
     tenant_id=…)`, #970, sec#20) и без `password_confirmed` отказывает `ERR-AUTH-017`
     (sec#30). Снятие и отключение пишут строку журнала от `actor` — «Снят менеджер»,
-    «Отключён сотрудник»; отключение — одной транзакцией в сессии отеля.
+    «Отключён сотрудник»; отключение — одной транзакцией в сессии отеля. Смена ниже
+    «Менеджера» — строка «Изменены уровень и службы», было и стало — `access_label`
+    (`AccessLabel`: подписи уровня и служб даёт кабинет, без неё — ключи; sec#44).
     `staff_team.staffed_service_keys(tenant_id) -> frozenset[str]` — службы
     с хотя бы одним активным сотрудником (живое членство, не отключённая
     учётка): заявку службы без сотрудников лестница spec 0045 §4 сразу
@@ -471,10 +475,11 @@
     (spec 0077 §4), та же граница отеля и суперадмина; себе — нет (ERR-AUTH-011, sec#35);
     строка журнала «Сброшена подпись» от `actor` в сессии отеля (sec#44, пароль — у кабинета).
     `staff_team.set_member_ai_consents(user_id, tenant_id, recipients, *,
-    actor_user_id, kept=())` — отметки согласия на ИИ-разделы полным набором (spec 0082
+    actor_user_id, kept=(), actor=None, consents_label=…)` — отметки согласия на ИИ-разделы полным набором (spec 0082
     §2.2), прежние отметки получателей из `kept` (их галочек у отеля нет) не снимаются:
     та же граница отеля и суперадмина, себе — можно; лог
-    `staff.member_ai_consents_changed`, данные разделов не трогает.
+    `staff.member_ai_consents_changed`, данные разделов не трогает; смена — строка журнала
+    «Изменены согласия на ИИ» от `actor` в сессии отеля (`ConsentsLabel`, sec#44).
     Хранитель архива служебных записок (spec 0088 §3) —
     `staff_memo_archive.set_memo_archive_keeper(user_id, tenant_id, *, keeper, actor)`:
     только суперадмин (`ERR-AUTH-003`), не себе (`ERR-AUTH-011`) и не суперадмину
@@ -735,7 +740,8 @@
   (`category_name`/`category_name_to`, spec 0042) и их id `category_id`/`category_id_to`
   без FK — граница старшего (spec 0045 §3; строки до `0034` — NULL). Текстов гостя нет по построению; имена
   сотрудника — только у «Изменено имя» (`subject_user_id` FK SET NULL, `subject_name`/`subject_name_to`,
-  миграция `0091`, #1335); та же пара — должность и этап подписи «было → стало» (sec#44). Индекс
+  миграция `0091`, #1335); та же пара — должность, этап подписи, уровень и службы, согласия на ИИ
+  «было → стало» (sec#44). Индекс
   `(tenant_id, occurred_at DESC)`. Срок — как у текстов гостей (spec 0032),
   удаляет джоба ретеншна. PII: `actor_login`.
 

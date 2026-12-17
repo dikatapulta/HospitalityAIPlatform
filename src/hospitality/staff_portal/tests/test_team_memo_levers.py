@@ -4,8 +4,9 @@
 Имя, должность, этап подписи, «Сбросить подпись», приглашение с должностью или этапом и
 «Новая ссылка» у него: без пароля и с неверным — ERR-AUTH-017 и ничего не сделано; с паролем —
 действие и строка журнала от того, кто действовал. Приглашение без места в записках пароля
-по-прежнему не спрашивает. Карточка показывает поле пароля в каждой форме и форму под
-«Сбросить подпись»; журнал называет сотрудника и «было → стало».
+по-прежнему не спрашивает (его строка — `test_team_journal_lines.py`). Карточка показывает
+поле пароля в каждой форме и форму под «Сбросить подпись»; журнал называет сотрудника и
+«было → стало».
 """
 
 from __future__ import annotations
@@ -157,7 +158,8 @@ async def test_seat_invite_and_its_new_link_need_the_actors_password(
     )
     assert issued.status_code == 200, issued.text
     plain = await _post(client, "/invites", {**base, "login": unique_login()}, None)
-    assert plain.status_code == 200, plain.text  # без места в записках — без пароля и строки
+    # Без места в записках — без пароля, строка — «Приглашение сотрудника» (вторая часть sec#44).
+    assert plain.status_code == 200, plain.text
     async with platform_session_scope() as session:
         seat_invite = await session.scalar(
             select(StaffInvite.id).where(
@@ -172,6 +174,7 @@ async def test_seat_invite_and_its_new_link_need_the_actors_password(
     by = portal_hotel.login
     assert [row[:2] for row in await _journal(tenant_id)] == [
         (StaffAction.SEAT_INVITE_ISSUED, by),
+        (StaffAction.STAFF_INVITE_ISSUED, by),
         (StaffAction.SEAT_INVITE_REISSUED, by),
     ]
     page = (await client.get(f"/staff/{HOTEL_SLUG}/team")).text
