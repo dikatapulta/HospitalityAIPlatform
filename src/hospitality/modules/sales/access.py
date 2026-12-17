@@ -25,10 +25,16 @@ from hospitality.shared.tenancy import current_tenant_id
 
 ERR_SALES_NOT_FOUND: Final = "ERR-SALES-001"
 ERR_SALES_INVALID_TRANSITION: Final = "ERR-SALES-002"
-ERR_SALES_PRICE_NOT_APPROVED: Final = "ERR-SALES-003"
 ERR_SALES_FORBIDDEN: Final = "ERR-SALES-006"
 ERR_SALES_DUE_DATE_PAST: Final = "ERR-SALES-007"
 ERR_SALES_SETTING_MISSING: Final = "ERR-SALES-008"
+# Коммерческое предложение (spec 0106 §7); 031 заменил прежний смысл 003 — тот не выдаётся.
+ERR_SALES_QUOTE_NOT_DRAFT: Final = "ERR-SALES-030"
+ERR_SALES_QUOTE_NOT_APPROVED: Final = "ERR-SALES-031"
+ERR_SALES_QUOTE_OWN_APPROVAL: Final = "ERR-SALES-032"
+ERR_SALES_QUOTE_EXPIRED: Final = "ERR-SALES-033"
+ERR_SALES_LETTERHEAD_MISSING: Final = "ERR-SALES-034"
+ERR_SALES_QUOTE_EXPIRY_FAILED: Final = "ERR-SALES-035"
 
 
 def not_found(what: str = "Inquiry") -> AppError:
@@ -69,10 +75,15 @@ def require_edit(actor: SalesActor, department: SalesDepartment) -> None:
     raise not_found()
 
 
-def require_head(actor: SalesActor, department: SalesDepartment) -> None:
+def can_approve_price(actor: SalesActor, department: SalesDepartment) -> bool:
+    """Полномочие «утверждать цену» (spec 0108 §3): пока полномочий нет (Н-1) — руководитель."""
+    return actor.access.is_head(department)
+
+
+def require_approver(actor: SalesActor, department: SalesDepartment) -> None:
     require_edit(actor, department)
-    if not actor.access.is_head(department):
-        raise forbidden("Only the head of the department may do this")
+    if not can_approve_price(actor, department):
+        raise forbidden("Only a price approver of the department may do this")
 
 
 def require_any_edit(actor: SalesActor) -> None:
