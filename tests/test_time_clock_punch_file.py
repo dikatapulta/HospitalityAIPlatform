@@ -86,6 +86,15 @@ def test_unreadable_time_names_the_line_without_the_row(value: str) -> None:
     assert "Данияр" not in str(error.value)
 
 
+@pytest.mark.parametrize("day", ["2026-12-01T00:00:00", "01.12.2026"])
+@pytest.mark.parametrize("clock", ["25:00", "9ч00"])
+def test_unparsed_time_next_to_a_date_is_refused(day: str, clock: str) -> None:
+    rows = _rows(["ID", "Date", "Time"], ["17", day, clock])
+    with pytest.raises(PunchFileError) as error:
+        punches_from_table(rows, _ZONE)
+    assert (error.value.problem, error.value.line) == (PunchFileProblem.TIME, 2)
+
+
 def test_missing_columns_reject_the_whole_file() -> None:
     rows = _rows(["Name", "Department"], ["Айгерим", "Хозяйственная служба"])
     with pytest.raises(PunchFileError) as error:

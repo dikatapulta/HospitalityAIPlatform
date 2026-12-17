@@ -270,3 +270,59 @@ class EmployeeBalance(BaseModel):
     overtime: OvertimeUsage
     # Только у суммированного учёта в графике, действующем на `on_date`.
     summarized: PeriodBalance | None
+
+
+class PunchFileLoad(BaseModel):
+    """Итог загрузки выгрузки программы терминалов: отметок в файле и сколько из них новые."""
+
+    in_file: int
+    added: int
+
+
+class ClockSide(enum.StrEnum):
+    """Где есть отметка, которой нет на другой стороне сверки (spec 0096 §8)."""
+
+    PROGRAM_ONLY = "program_only"  # «Есть в программе терминалов, нет у нас»
+    OURS_ONLY = "ours_only"  # «Есть у нас, нет в программе»
+
+
+class ClockDiscrepancy(BaseModel):
+    side: ClockSide
+    clock_user_id: str
+    punched_at: datetime
+    # Работник, с которым сопоставлен номер; None — номер не сопоставлен или «не работник».
+    employee_id: uuid.UUID | None
+
+
+class ClockReconciliation(BaseModel):
+    """«Совпало {matched} · Есть в программе терминалов, нет у нас {program_only} · Есть у нас,
+    нет в программе {ours_only}» за местные дни `first_day`…`last_day`, которые покрывает файл.
+
+    Счётчики — полные; в `discrepancies` — первые `MAX_LISTED_DISCREPANCIES` по времени.
+    """
+
+    matched: int
+    program_only: int
+    ours_only: int
+    first_day: date | None
+    last_day: date | None
+    discrepancies: tuple[ClockDiscrepancy, ...]
+
+
+class ManualTotalsRow(BaseModel):
+    """Строка «Сверки с ручным табелем»: итоги вручную против дней табеля по отметкам.
+
+    `manual_*` — None, когда работника нет в файле; `employee_id` — None, когда табельного
+    номера нет среди работников табеля. Разница — «вручную минус по отметкам».
+    """
+
+    personnel_number: str
+    employee_id: uuid.UUID | None
+    manual_days: int | None
+    manual_minutes: int | None
+    days: int
+    minutes: int
+
+    @property
+    def differs(self) -> bool:
+        return (self.manual_days, self.manual_minutes) != (self.days, self.minutes)

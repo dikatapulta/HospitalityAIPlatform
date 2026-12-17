@@ -27,6 +27,7 @@ from hospitality.integrations.accounting import build_accounting
 from hospitality.integrations.exchange_rates import build_exchange_rates
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
+from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.virus_scan import build_virus_scanner
 from hospitality.integrations.weather import build_weather
 from hospitality.integrations.web_push import build_web_push
@@ -50,6 +51,7 @@ from hospitality.shared.ports.accounting import set_accounting
 from hospitality.shared.ports.exchange_rates import set_exchange_rates
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.pms import set_pms
+from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.virus_scan import set_virus_scanner
 from hospitality.shared.ports.weather import set_weather
 from hospitality.shared.ports.web_push import set_web_push
@@ -90,6 +92,9 @@ def create_app() -> FastAPI:
     # `ENABLE_CONCIERGE_CITY`; адаптер держит кэш и паузу после отказа — один на процесс.
     set_weather(build_weather(get_settings()))
     set_exchange_rates(build_exchange_rates(get_settings()))
+    # Источник отметок табеля (spec 0096 §3): файл программы терминалов грузится в кабинете
+    # (`timesheet_api.load_punch_file`, сверки) — разбирает его адаптер `TIME_CLOCK_BACKEND`.
+    set_time_clock(build_time_clock(get_settings()))
     # Описание API (`/docs`, `/redoc`, `/openapi.json`) — только в dev (ADR-006
     # §7 п. 7, #487): снаружи это карта всех маршрутов, включая вход суперадмина.
     docs_enabled = get_settings().sentry_environment == _DEV_ENVIRONMENT
