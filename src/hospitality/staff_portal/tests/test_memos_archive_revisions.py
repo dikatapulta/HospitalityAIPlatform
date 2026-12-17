@@ -50,10 +50,10 @@ async def _archived_with_revision(hotel: Hotel, keeper: StaffContext) -> dict[st
     memo_id = await _sent(hotel)
     later = _fields(cancel=date(2026, 12, 17))
     await revise(hotel, a, memo_id, base=1, fields=later, device=keys[a.user_id])
-    await act(hotel, a, memo_id, memos_api.SignIntent(), device=keys[a.user_id])
-    decide = memos_api.DecideIntent(decision=memos_api.DepositDecision.BY_RULES)
+    await act(hotel, a, memo_id, memos_api.SignIntent(revision=2), device=keys[a.user_id])
+    decide = memos_api.DecideIntent(decision=memos_api.DepositDecision.BY_RULES, revision=2)
     await act(hotel, boss, memo_id, decide, device=keys[boss.user_id])
-    await act(hotel, a, memo_id, memos_api.SignIntent(), device=keys[a.user_id])
+    await act(hotel, a, memo_id, memos_api.SignIntent(revision=2), device=keys[a.user_id])
     moment = MARCH_START + timedelta(days=3)
     await _shift(hotel, memo_id, sent_at=moment - timedelta(hours=1), decided_at=moment)
     [memo] = (await _download(hotel, keeper)).memos

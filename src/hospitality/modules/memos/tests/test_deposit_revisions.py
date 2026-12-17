@@ -95,7 +95,7 @@ async def test_signature_stays_with_its_revision_and_the_chain_holds(hotel: Hote
     await _setup(hotel, check=(a, b))
     keys = {staff.user_id: await _device(staff) for staff in (a, b, boss)}
     memo_id = await _sent(hotel)
-    await act(hotel, a, memo_id, memos_api.SignIntent(), device=keys[a.user_id])
+    await act(hotel, a, memo_id, memos_api.SignIntent(revision=1), device=keys[a.user_id])
 
     later = _fields(cancel=date(2026, 12, 17))  # за 3 дня — удержать 100 %
     saved = await revise(hotel, b, memo_id, base=1, fields=later, device=keys[b.user_id])
@@ -119,8 +119,8 @@ async def test_signature_stays_with_its_revision_and_the_chain_holds(hotel: Hote
     first = next(row for row in card.signatures if row.user_id == a.user_id and row.stage == 1)
     assert (first.revision, first.proof_status) == (1, ProofStatus.VERIFIED)
 
-    await act(hotel, b, memo_id, memos_api.SignIntent(), device=keys[b.user_id])
-    decide = memos_api.DecideIntent(decision=Decision.BY_RULES)
+    await act(hotel, b, memo_id, memos_api.SignIntent(revision=2), device=keys[b.user_id])
+    decide = memos_api.DecideIntent(decision=Decision.BY_RULES, revision=2)
     await act(hotel, boss, memo_id, decide, device=keys[boss.user_id])
     with tenant_context(hotel.tenant_id):  # после решения ГМ редакций нет (§5)
         late = memos_api.begin_revision(
@@ -128,7 +128,7 @@ async def test_signature_stays_with_its_revision_and_the_chain_holds(hotel: Hote
         )
         assert await _code(late) == WRONG
         assert await _code(memos_api.assign_revision(a, memo_id, _task(b))) == WRONG
-    done = await act(hotel, a, memo_id, memos_api.SignIntent(), device=keys[a.user_id])
+    done = await act(hotel, a, memo_id, memos_api.SignIntent(revision=2), device=keys[a.user_id])
     assert done is Status.APPROVED
 
     card = await _card(hotel, hotel.author, memo_id)
@@ -164,7 +164,8 @@ async def test_chain_hands_on_and_the_last_submits(hotel: Hotel) -> None:
     with tenant_context(hotel.tenant_id):
         assert await _code(memos_api.get_memo(out, memo_id)) == memos_api.ERR_MEMO_NOT_FOUND
         assert await memos_api.assign_revision(a, memo_id, _task(b, out)) == b.user_id
-        assert await _code(memos_api.begin_action(a, memo_id, memos_api.SignIntent())) == WRONG
+        signing = memos_api.begin_action(a, memo_id, memos_api.SignIntent(revision=1))
+        assert await _code(signing) == WRONG
 
     task = (await _card(hotel, out, memo_id)).revision_task
     assert task is not None and task.editor_id == b.user_id
@@ -212,7 +213,7 @@ async def test_chain_hands_on_and_the_last_submits(hotel: Hotel) -> None:
     ]
     assert memo_id not in await _box(hotel, out, Box.WAITING)
     assert memo_id in await _box(hotel, b, Box.ALL)
-    assert await act(hotel, a, memo_id, memos_api.SignIntent()) is Status.SIGNING
+    assert await act(hotel, a, memo_id, memos_api.SignIntent(revision=3)) is Status.SIGNING
 
 
 async def test_skip_recall_and_withdraw(hotel: Hotel) -> None:
@@ -321,9 +322,10 @@ async def test_task_texts_masked_and_hidden_from_acknowledger(hotel: Hotel) -> N
     assert all(card_number not in text and "1111]" in text for text in texts)
 
     await revise(hotel, b, memo_id, base=1)
-    await act(hotel, a, memo_id, memos_api.SignIntent())
-    await act(hotel, boss, memo_id, memos_api.DecideIntent(decision=Decision.NO_RETENTION))
-    assert await act(hotel, a, memo_id, memos_api.SignIntent()) is Status.APPROVED
+    await act(hotel, a, memo_id, memos_api.SignIntent(revision=2))
+    decide = memos_api.DecideIntent(decision=Decision.NO_RETENTION, revision=2)
+    await act(hotel, boss, memo_id, decide)
+    assert await act(hotel, a, memo_id, memos_api.SignIntent(revision=2)) is Status.APPROVED
     seen = (await _card(hotel, hotel.senior, memo_id)).revisions[1]
     assert (seen.editor_id, seen.assigned_by_id, seen.note) == (b.user_id, a.user_id, None)
     own = (await _card(hotel, a, memo_id)).revisions[1]

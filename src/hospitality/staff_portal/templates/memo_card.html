@@ -5,8 +5,9 @@
    текст, окошко «Вопросы к записке» (переписка рядом с запиской, не её часть — слово основателя
    03.12), ход записки по этапам (строки текстами §9, _memo_sheet.html), просмотры, кнопки вошедшего по его роли, статусу и этапу (#1278) и ссылка на печать
    отправленной (PR 4б-3). Контракт селекторов static/memos.js: [data-memo-card] (data-memo-id,
-   data-api, data-msg-*), [data-memo-intent] (data-kind: send), [data-memo-act-form] (кнопки
-   name=act: sign|question|return|reject), [data-memo-answer-form], [data-memo-post]
+   data-api, data-msg-*; у записки о возврате data-revision — номер показанной редакции, его
+   несут подпись, решение, «На переделку» и отказ, spec 0095 §5), [data-memo-intent]
+   (data-kind: send), [data-memo-act-form] (кнопки name=act: sign|question|return|reject), [data-memo-answer-form], [data-memo-post]
    (data-path, data-confirm), [data-memo-remind] (data-done) с [data-memo-remind-note] — «Напомнить»
    (§14.4, строка «у кого стоит» — memos_waiting.reminder), [data-memo-status]. Подпись, «на переделку» и отказ — через окно
    подтверждения (_memo_confirm.html); вопрос и ответ — POST без него.
@@ -34,7 +35,7 @@
 {% block brand %}{{ kind }} · {{ tenant_name }}{% endblock %}
 {% block content %}
 {% include "_memo_tabs.html" %}
-<article class="memo-card" data-memo-card data-memo-id="{{ memo_id }}" data-api="{{ memos_api }}"
+<article class="memo-card" data-memo-card data-memo-id="{{ memo_id }}" data-api="{{ memos_api }}"{% if deposit %} data-revision="{{ deposit.revision }}"{% endif %}
          {% for key, text in confirm_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
   <section class="card memo-block">
     <p class="hint"><span class="memo-status memo-status-{{ status_key }}">{{ status }}</span>{% if number %} · {{ number }}{% endif %}</p>

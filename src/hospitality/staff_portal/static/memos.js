@@ -353,8 +353,11 @@
   var memoId = cmsg.memoId;
   var cstatus = card.querySelector("[data-memo-status]");
 
+  /* Записка о возврате: ответ получателя несёт номер показанной редакции (spec 0095 §5) —
+   * сервер откажет, если с тех пор её изменили. */
   async function confirmed(intent) {
     show(cstatus, "");
+    if (intent.kind !== "send" && cmsg.revision) intent.revision = Number(cmsg.revision);
     var status = await window.NecturnMemoConfirm.run(memoId, intent);
     if (status) window.location.reload();
   }
