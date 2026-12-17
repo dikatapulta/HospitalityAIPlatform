@@ -35,6 +35,9 @@ managed-scraper.
   issue #410) — сторож обещания политики «тексты — 90 дней»; тем же путём:
   считает ретеншн (``channels/common/retention.py``), кладёт сюда
   ``set_guest_text_oldest_ages()``.
+- Возраст последней синхронизации отметок табеля по тенантам (``time_clock_sync_age_seconds``,
+  spec 0096 §8) — тем же путём: считает ``modules/timesheet``, кладёт сюда
+  ``set_time_clock_sync_ages()``.
 - Невзятые дольше срока команды заявки по тенантам (``service_requests_forgotten``,
   issue #1050, ERR-OPS-025) — тем же путём: сроки служб — в конфиге тенанта,
   считает ``staff_portal/unclaimed_watch.py``, кладёт сюда ``set_forgotten_requests()``.
@@ -229,6 +232,12 @@ time_clock_sync_total = Counter(
     "Синхронизации отметок табеля с источником у отеля (spec 0096 §8): ok | failed — источник "
     "или база не ответили (ERR-CLOCK-001)",
     labelnames=("outcome",),
+)
+time_clock_sync_age_seconds = Gauge(
+    "time_clock_sync_age_seconds",
+    "Секунд с последней удачной синхронизации отметок у отеля с табелем (spec 0096 §8); "
+    "отеля без синхронизаций в выдаче нет",
+    labelnames=("tenant_id",),
 )
 timesheet_punches_ingested_total = Counter(
     "timesheet_punches_ingested_total",
@@ -868,6 +877,17 @@ def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     pms_snapshot_age_seconds.clear()
     for tenant_label, age in ages.items():
         pms_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
+
+
+def set_time_clock_sync_ages(ages: Mapping[str, float]) -> None:
+    """Заменить возраст синхронизации отметок целиком: тенант → секунды (spec 0096 §8).
+
+    Состояние синхронизации — таблица `modules/timesheet`, kernel её не видит (R-5): зовётся
+    обновлятором, подключённым композиционным корнем.
+    """
+    time_clock_sync_age_seconds.clear()
+    for tenant_label, age in ages.items():
+        time_clock_sync_age_seconds.labels(tenant_id=tenant_label).set(age)
 
 
 def set_guest_text_oldest_ages(ages: Mapping[str, float]) -> None:

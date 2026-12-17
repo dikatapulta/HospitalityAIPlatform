@@ -33,6 +33,7 @@ from hospitality.integrations.weather import build_weather
 from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests.api import router as requests_router
+from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.platform.auth import (
     resolve_tenant_from_service_token,
     resolve_tenant_from_staff_session,
@@ -149,6 +150,8 @@ def create_app() -> FastAPI:
     # Невзятые дольше срока команды заявки (issue #1050, ERR-OPS-025): сроки служб —
     # в конфиге тенанта, лестница — в кабинете; kernel не видит ни того, ни другого.
     register_scrape_refresher("forgotten_requests", refresh_forgotten_request_metrics)
+    # Возраст синхронизации отметок табеля (spec 0096 §8): состояние — таблица модуля.
+    register_scrape_refresher("time_clock_sync_age", timesheet_api.refresh_sync_age_metrics)
     # Политика конфиденциальности (spec 0029 §2): публичная страница вне контекста
     # тенанта, как /health и /metrics, — на неё ссылается текст согласия гостя.
     app.include_router(legal_router)

@@ -10,20 +10,22 @@
 ## Что умеет
 
 Отдаёт отметки терминалов — терминал, номер работника в терминале, время в UTC, направление:
-`fetch_punches` пачкой после курсора, `read_punch_file(tenant_id, data, zone=…, window=…)` —
+`fetch_punches` пачкой после курсора (курсор, которого адаптер не выдавал, — `UnknownCursorError`), `read_punch_file(tenant_id, data, zone=…, window=…)` —
 разбор файла отметок (время без пояса — местное время отеля `zone`; отметка вне `PunchWindow` —
-отказ `time` с номером строки, sec#54), `terminal_states` — состояние терминалов,
+отказ `time` с номером строки, sec#54), `terminal_states` — состояние всех терминалов отеля (отвечает ли, причина `TerminalFailure`, расхождение
+часов; по нему ядро ведёт алерты и плашки, #1481),
 `check` — health. Имени, способа проверки и фото в контракте нет. Файл не разобран —
 `PunchFileError`: класс причины (`PunchFileProblem`) и номер строки, без её содержимого; при
 `columns` — ещё и каких колонок нет (`missing`: `number`, `time`), их называет кабинет.
 
 | Адаптер | Файл | Откуда отметки | Когда |
 |---|---|---|---|
-| `FakeTimeClockAdapter` | `fake.py` | память процесса: `publish()`, терминалы — `add_terminal()`, сбой — `fail_terminal()` | тесты, CI, dev (ADR-007) |
+| `FakeTimeClockAdapter` | `fake.py` | память процесса: `publish()`, терминалы — `add_terminal()`, сбой — `fail_terminal()`, часы — `set_clock_drift()`, `remove_terminal()`, очистка журнала — `clear_journal()` | тесты, CI, dev (ADR-007) |
 | `PunchFileTimeClockAdapter` | `punch_file.py`, `punch_table.py` | файл выгрузки программы подрядчика, загруженный в кабинете | первым из живых (#1479) |
 | `zk_pull` | — | журнал терминалов по TCP 4370, только чтение | задача #1480, после пробы терминала |
 
-**Fake.** Курсор — число уже отданных отметок журнала строкой; чужой курсор — `ValueError`. Файл —
+**Fake.** Курсор — число уже отданных отметок журнала строкой; чужой курсор или курсор длиннее
+журнала (журнал очищен) — `UnknownCursorError`: ядро читает журнал с начала (ERR-CLOCK-005). Файл —
 CSV в UTF-8 с заголовком `terminal,clock_user_id,punched_at,direction`, время — ISO 8601 с поясом.
 
 **`punch_file`.** Журнала нет: `fetch_punches` отдаёт пустую пачку, курсор возвращает как есть —
