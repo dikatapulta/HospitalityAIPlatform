@@ -25,6 +25,7 @@
     <p class="page-sub">{{ page_sub }}</p>
   </div>
   {% if can_edit and tab == "workers" %}
+  <button type="button" class="btn btn-outline" data-toggle="import-employees" aria-expanded="false">{{ icon("upload", 18) }}Загрузить список из Excel</button>
   <button type="button" class="btn btn-primary" data-toggle="add-employee" aria-expanded="false">{{ icon("user-plus", 18) }}Добавить работника</button>
   {% elif can_edit and tab == "schedules" %}
   <button type="button" class="btn btn-primary" data-toggle="add-schedule" aria-expanded="false">{{ icon("plus", 18) }}Создать график</button>

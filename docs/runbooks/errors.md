@@ -2416,8 +2416,10 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
 ## ERR-TIMESHEET-005 — файл не разобран
 
 - **Что значит:** файл, загруженный ведущим табель, не прочитан: выгрузка программы терминалов
-  (`load_punch_file`, `reconcile_clock_file`) или итоги ручного табеля (`reconcile_manual_totals`,
-  `modules/timesheet/files.py`, `manual_totals.py`, [spec 0096](../specs/0096-timesheet.md) §3, §8).
+  (`load_punch_file`, `reconcile_clock_file`), итоги ручного табеля (`reconcile_manual_totals`,
+  `modules/timesheet/files.py`, `manual_totals.py`, [spec 0096](../specs/0096-timesheet.md) §3, §8)
+  или список работников из 1С («Загрузить список из Excel», `import_employees`,
+  `employees_file.py`, порт бухгалтерии `read_employees`, §6–7).
   Ничего не записано. HTTP 422; в `details` — класс причины (`format`, `size`, `columns`, `time`,
   `value`) и номер строки файла, без её содержимого.
 - **Вероятные причины:** `format` — не CSV и не XLSX (старый `.xls`, PDF), битый архив;
@@ -2428,9 +2430,13 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   подрядчика назвала их иначе; `time` — время в строке не разобрано («12/01/2026», «25:00»)
   или оно старше 400 дней либо позже чем через сутки от «сейчас» (`PunchWindow`, опечатка
   в годе); `value` — номер длиннее 24 знаков, дробные дни, часы текстом, табельный номер дважды.
+- **У списка работников:** `columns` — не нашлись колонки табельного номера и ФИО (или фамилии
+  и имени); `value` — табельный номер без ФИО, длиннее 32 знаков или дважды в файле; `size` —
+  больше 5000 работников (`MAX_IMPORT_EMPLOYEES`) — это не список отеля.
 - **Что проверить:** строку с указанным номером в файле; при `columns` — заголовки выгрузки
   против списков названий в `integrations/time_clock/punch_table.py` (итоги —
-  `modules/timesheet/manual_totals.py`): новое название добавляется в список строкой. Песочница
+  `modules/timesheet/manual_totals.py`, список работников —
+  `integrations/accounting/employees_table.py`): новое название добавляется в список строкой. Песочница
   не отвечает и на пустом входе (сломан образ) — это не ERR-TIMESHEET-005, а ERR-PLATFORM-001
   с `SandboxFailedError` в логе.
 
