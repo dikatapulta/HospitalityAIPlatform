@@ -8,7 +8,8 @@
 
 Хранитель — назначенный сотрудник или суперадмин отеля, хранитель по умолчанию (#1358).
 Скачивание суперадмином — та же строка журнала и в той же транзакции `SuperadminActed`
-основателю; пуш менеджерам отеля шлёт кабинет по `ArchiveFile.by_superadmin`.
+основателю и строка «Журнала изменений» менеджерам (sec#47: она не зависит от пуша); пуш
+менеджерам отеля шлёт кабинет по `ArchiveFile.by_superadmin`.
 
 Месяц — календарный, по поясу отеля; предлагаются закончившиеся, от первой хранимой
 отправленной записки. Записка относится к месяцу завершения — решения, отзыва после
@@ -66,6 +67,11 @@ from hospitality.modules.memos.schemas import (
 from hospitality.modules.memos.service import hotel_config
 from hospitality.modules.memos.signing import confirm_answer
 from hospitality.platform.events import SuperadminActed, SuperadminActionKind
+from hospitality.platform.staff_actions import (
+    StaffAction,
+    StaffActionRecord,
+    record_staff_action,
+)
 from hospitality.platform.staff_confirm import (
     ConfirmationRequest,
     ConfirmationSubject,
@@ -252,6 +258,11 @@ async def export_archive(
     async with session_scope() as session:
         session.add(row)
         if by_superadmin:
+            record_staff_action(
+                session,
+                staff.actor(),
+                StaffActionRecord(action=StaffAction.MEMO_ARCHIVE_SUPERADMIN_EXPORT),
+            )
             await publish(
                 session,
                 SuperadminActed(

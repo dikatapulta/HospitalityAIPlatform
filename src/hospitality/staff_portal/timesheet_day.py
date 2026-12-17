@@ -43,6 +43,8 @@ ABSENCE_LABELS: Final = {
     "unpaid_leave": "отпуск без сохранения зарплаты",
     "unexplained_absence": "неявка по невыясненной причине",
     "truancy": "прогул",
+    "childcare_leave": "отпуск по уходу за ребёнком",
+    "internship": "стажировка (часы дня остаются)",
 }
 
 

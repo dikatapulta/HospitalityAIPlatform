@@ -80,7 +80,8 @@ async def notify_keeper_change(staff: StaffContext, keeper_id: uuid.UUID) -> int
 async def notify_superadmin_export(staff: StaffContext, body: str, export_id: uuid.UUID) -> int:
     """Суперадмин скачал архив месяца (#1358) или выгрузку за период (#1396) — всем
     действующим менеджерам отеля; текст — какой файл, метка — id выгрузки. Пуша на контуре
-    нет — выгрузку видят участники вошедших в неё записок на карточке."""
+    нет — менеджеры видят выгрузку в «Журнале изменений» (её пишет модуль, sec#47), участники
+    вошедших записок — на карточке."""
     return await notify(
         staff.tenant_id,
         export_id,

@@ -77,6 +77,7 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMBER_DEACTIVATED: "Отключён сотрудник",
     StaffAction.MEMO_ARCHIVE_KEEPER_SET: "Назначен хранитель архива записок",
     StaffAction.MEMO_ARCHIVE_KEEPER_REMOVED: "Снят хранитель архива записок",
+    StaffAction.MEMO_ARCHIVE_SUPERADMIN_EXPORT: "Суперадмин скачал записки из архива",
     StaffAction.TIMESHEET_ACCESS_SET: "Выдан доступ к табелю",
     StaffAction.TIMESHEET_ACCESS_REMOVED: "Снят доступ к табелю",
     StaffAction.MEMBER_RENAMED: "Изменено имя",
