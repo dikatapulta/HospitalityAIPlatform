@@ -8,7 +8,7 @@
 чтобы бухгалтер видел, к какому проживанию акт, и не сопоставлял их.
 
 Тот же адаптер собирает черновик АВР по форме Р-1 (spec 0086 Р-7): Excel —
-`act_xlsx.py`, PDF — `act_pdf.py`.
+`act_xlsx.py`, PDF — `act_pdf.py`; и табель месяца (spec 0096 §7) — `timesheet_xlsx.py`.
 """
 
 from __future__ import annotations
@@ -20,12 +20,14 @@ from typing import Final
 
 from hospitality.integrations.accounting.act_pdf import render_act_pdf
 from hospitality.integrations.accounting.act_xlsx import render_act_xlsx
+from hospitality.integrations.accounting.timesheet_xlsx import render_timesheet_xlsx
 from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE, build_xlsx
 from hospitality.shared.ports.accounting import (
     ActDocument,
     ActFileFormat,
     CounterpartyRow,
     ExportFile,
+    TimesheetDocument,
 )
 
 SHEET_NAME: Final = "Контрагенты"
@@ -76,6 +78,10 @@ class OneCXlsxAccountingAdapter:
                 return await asyncio.to_thread(render_act_pdf, act)
             case ActFileFormat.XLSX:
                 return render_act_xlsx(act)
+
+    async def export_timesheet(self, sheet: TimesheetDocument) -> ExportFile:
+        """Табель месяца книгой: «Табель», «Для 1С», «Исправления» (spec 0096 §7)."""
+        return render_timesheet_xlsx(sheet)
 
     async def check(self) -> bool:
         """Внешней системы нет — готов всегда."""

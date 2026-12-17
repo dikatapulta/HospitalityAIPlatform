@@ -240,5 +240,7 @@ async def page_context(staff: StaffContext, config: TenantConfig, tab: str) -> d
         "tab": tab,
         "can_edit": timesheet.can_edit(staff),
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/timesheet",
+        "export_href": f"/staff/{staff.tenant_slug}/timesheet/export",
+        "export_month": hotel_today(config).strftime("%Y-%m"),
         **await builder(staff, config),
     }
