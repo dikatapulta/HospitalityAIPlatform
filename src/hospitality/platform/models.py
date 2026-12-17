@@ -555,6 +555,9 @@ class StaffAction(enum.StrEnum):
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_memo_archive.py`).
     MEMO_ARCHIVE_KEEPER_SET = "memo_archive_keeper_set"
     MEMO_ARCHIVE_KEEPER_REMOVED = "memo_archive_keeper_removed"
+    # Суперадмин скачал архив месяца или выгрузку за период (spec 0088 §3, sec#47): второй
+    # канал к менеджерам помимо пуша. «Что» — пусто; что скачано — строка выгрузки в «Архиве».
+    MEMO_ARCHIVE_SUPERADMIN_EXPORT = "memo_archive_superadmin_export"
     # Доступ к табелю (spec 0096 §8): ставит, меняет и снимает суперадмин.
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_timesheet_access.py`).
     TIMESHEET_ACCESS_SET = "timesheet_access_set"
