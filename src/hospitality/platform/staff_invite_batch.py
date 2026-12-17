@@ -24,7 +24,12 @@ from pydantic import BaseModel
 from hospitality.platform import staff_invite_limit, staff_invites, staff_manager_grants
 from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.models import StaffRole
-from hospitality.platform.staff_actions import StaffActor
+from hospitality.platform.staff_actions import (
+    StaffAction,
+    StaffActionRecord,
+    StaffActor,
+    record_staff_action,
+)
 from hospitality.platform.staff_credentials import ERR_AUTH_LOGIN_INVALID, normalize_login
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
@@ -89,7 +94,8 @@ async def create_invites(
     Лимит выпуска (ERR-AUTH-019, `staff_invite_limit`) проверяется на весь список,
     как и потолок ожидающих приглашений уровня «Менеджер» (ERR-AUTH-020); след
     этого уровня — строка журнала на каждое и одно уведомление основателю на список
-    (#970, как у `create_invite`).
+    (#970, как у `create_invite`). Список другого уровня — строка «Приглашение
+    сотрудника» на каждое (sec#44).
     """
     if not 1 <= len(rows) <= MAX_BATCH_INVITES:
         raise ValueError(f"batch must have 1..{MAX_BATCH_INVITES} rows, got {len(rows)}")
@@ -134,6 +140,11 @@ async def create_invites(
                     actor=actor,
                     count=len(issued),
                 )
+            elif actor is not None:
+                for _ in issued:
+                    record_staff_action(
+                        session, actor, StaffActionRecord(action=StaffAction.STAFF_INVITE_ISSUED)
+                    )
     await staff_invite_limit.record_invites_issued(tenant_id, invited_by, amount=len(issued))
     # Ни имён, ни логинов, ни токенов: id и число — по ним журнал сверяется с базой.
     logger.info(
