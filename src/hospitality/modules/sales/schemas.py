@@ -1,5 +1,8 @@
 """Схемы границ запроса (spec 0098 §3–§5): кто действует, запрос, отметки, оплаты.
 
+`SalesActor` — личность, отметка и действующие замещения (spec 0108 §4): полномочие
+спрашивают у него (`can`), а не у отметки, — иначе заместитель не действовал бы «за» другого.
+
 Сумма — `Decimal` с двумя знаками, не float: расчёт уходит клиенту и сверяется с 1С.
 """
 
@@ -24,7 +27,8 @@ from hospitality.modules.sales.steps import (
     VALUE_REQUIRED,
     MilestoneKey,
 )
-from hospitality.platform.sales_access import SalesAccess, SalesDepartment
+from hospitality.platform.models import StaffRole
+from hospitality.platform.sales_access import SalesAccess, SalesDepartment, SalesPermission
 from hospitality.platform.staff_actions import StaffActor
 
 if TYPE_CHECKING:
@@ -36,21 +40,81 @@ Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 _Text500 = Annotated[str, Field(min_length=1, max_length=500)]
 
 
+class DeputyGrant(BaseModel):
+    """Действующее замещение: за кого, в каком отделе и какими полномочиями (spec 0108 §4)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    absent_user_id: uuid.UUID
+    department: SalesDepartment
+    permissions: frozenset[SalesPermission]
+
+
 class SalesActor(BaseModel):
-    """Кто действует: личность из кабинета и его отметка доступа на момент действия."""
+    """Кто действует: личность из кабинета, его отметка доступа и замещения на момент действия.
+
+    `hotel_manager` — уровень «Менеджер отеля»: назначает замещения без отметки раздела.
+    `deputy_for` заполняет `substitution.load_sales_actor`; без него заместитель действует
+    только своими полномочиями — отказ, а не лишнее право.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     staff: StaffActor
     access: SalesAccess
+    hotel_manager: bool = False
+    deputy_for: tuple[DeputyGrant, ...] = ()
 
     @classmethod
     def from_staff(cls, staff: StaffContext) -> SalesActor:
-        return cls(staff=staff.actor(), access=staff.sales_access)
+        return cls(
+            staff=staff.actor(),
+            access=staff.sales_access,
+            hotel_manager=staff.role_key is StaffRole.MANAGER,
+        )
 
     @property
     def user_id(self) -> uuid.UUID:
         return self.staff.user_id
+
+    def can(self, permission: SalesPermission, department: SalesDepartment) -> bool:
+        """Полномочие в отделе — своё или замещаемого."""
+        return (
+            self.access.has(permission, department)
+            or self.on_behalf_of(permission, department) is not None
+        )
+
+    def on_behalf_of(
+        self, permission: SalesPermission, department: SalesDepartment
+    ) -> uuid.UUID | None:
+        """За кого действует: None — своим полномочием (или его нет вовсе)."""
+        if self.access.has(permission, department):
+            return None
+        return next(
+            (
+                grant.absent_user_id
+                for grant in self.deputy_for
+                if grant.department is department and permission in grant.permissions
+            ),
+            None,
+        )
+
+    def can_view(self, department: SalesDepartment) -> bool:
+        return self.access.can_view(department) or any(
+            grant.department is department for grant in self.deputy_for
+        )
+
+    def can_edit(self, department: SalesDepartment) -> bool:
+        return self.can(SalesPermission.WORK, department)
+
+    @property
+    def visible_departments(self) -> frozenset[SalesDepartment]:
+        return frozenset(d for d in SalesDepartment if self.can_view(d))
+
+    @property
+    def works_anywhere(self) -> bool:
+        """Ведёт хоть один отдел — клиенты общие, правит их любой ведущий."""
+        return any(self.can_edit(d) for d in SalesDepartment)
 
 
 def _check_dates(check_in: date | None, check_out: date | None) -> None:
@@ -72,6 +136,8 @@ class InquiryCreate(BaseModel):
     summary: _Text500
     client_id: uuid.UUID | None = None
     contact_id: uuid.UUID | None = None
+    payer_client_id: uuid.UUID | None = None
+    recipient_client_id: uuid.UUID | None = None
     check_in: date | None = None
     check_out: date | None = None
     rooms_count: int | None = Field(default=None, ge=1, le=MAX_ROOMS)
@@ -79,6 +145,8 @@ class InquiryCreate(BaseModel):
     manager_user_id: uuid.UUID | None = None
     received_at: AwareDatetime | None = None
     linked_inquiry_id: uuid.UUID | None = None
+    # Строка 3D-витрины — её создаёт подписчик витрины (#1513), не форма.
+    showroom_request_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -99,6 +167,9 @@ class InquiryUpdate(BaseModel):
     summary: _Text500 | None = None
     client_id: uuid.UUID | None = None
     contact_id: uuid.UUID | None = None
+    # None — «тот же, кто заказчик».
+    payer_client_id: uuid.UUID | None = None
+    recipient_client_id: uuid.UUID | None = None
     check_in: date | None = None
     check_out: date | None = None
     rooms_count: int | None = Field(default=None, ge=1, le=MAX_ROOMS)
@@ -157,6 +228,15 @@ class MilestoneRead(BaseModel):
         return MILESTONE_LABELS[self.key]
 
 
+class AvailabilityCheckRead(BaseModel):
+    """«Проверил {кто}, {когда}» (§5)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    checked_at: datetime
+    checked_by_user_id: uuid.UUID
+
+
 class InquiryRead(BaseModel):
     """Запрос глазами сотрудника: шапка, отметки, следующий шаг, подсказка передачи."""
 
@@ -170,6 +250,8 @@ class InquiryRead(BaseModel):
     status: InquiryStatus
     client_id: uuid.UUID | None
     contact_id: uuid.UUID | None
+    payer_client_id: uuid.UUID | None
+    recipient_client_id: uuid.UUID | None
     summary: str
     check_in: date | None
     check_out: date | None
@@ -183,6 +265,7 @@ class InquiryRead(BaseModel):
     same_group_id: uuid.UUID | None
     kept_in_sales: bool
     booking_request_id: uuid.UUID | None
+    showroom_request_id: uuid.UUID | None
     confirmed_at: datetime | None
     closed_at: datetime | None
     created_at: datetime
@@ -190,12 +273,26 @@ class InquiryRead(BaseModel):
     next_step: MilestoneKey | None = None
     # «Брони до {n} номеров ведёт отдел бронирования» — кнопки «Передать» и «Оставить» (§4).
     transfer_suggested: bool = False
-    # Сотрудник правит запрос: свой отдел и не «смотрит»; связанный чужой — только чтение.
+    # Сотрудник ведёт запрос: полномочие `work` в его отделе (своё или замещаемого).
     editable: bool = False
+    # «Проверено в PMS» на нынешний расчёт; `availability_stale` — отметка была, но даты или
+    # номера с тех пор изменились: «проверьте наличие заново» (§5).
+    availability_check: AvailabilityCheckRead | None = None
+    availability_stale: bool = False
 
     @property
     def label(self) -> str:
         return f"П-{self.number}"
+
+    @property
+    def payer_id(self) -> uuid.UUID | None:
+        """Кому счёт: плательщик, не назван — заказчик (§3)."""
+        return self.payer_client_id or self.client_id
+
+    @property
+    def recipient_id(self) -> uuid.UUID | None:
+        """Кто живёт или празднует: получатель услуг, не назван — заказчик (§3)."""
+        return self.recipient_client_id or self.client_id
 
 
 class PaymentCreate(BaseModel):

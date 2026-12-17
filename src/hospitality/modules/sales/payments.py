@@ -1,8 +1,10 @@
 """Вехи оплаты запроса (spec 0098 §3): предоплата, остаток, возврат — сумма, срок, отметка.
 
 Сама оплата живёт в 1С: здесь срок, по которому напомнят (#1514), и отметка «оплачено» — кто,
-когда, по какому основанию. Срок раньше сегодняшнего дня отеля не ставится (ERR-SALES-007):
-веха с прошедшим сроком сразу была бы просрочена. Подтверждение ключом (`staff_confirm`) —
+когда, по какому основанию; ставит её сотрудник с полномочием `confirm_payment` (spec 0108 §3:
+сотрудник отдела и бухгалтер; поступления и распределение вместо отметки — spec 0107, Н-3).
+Срок раньше сегодняшнего дня отеля не ставится (ERR-SALES-007): веха с прошедшим сроком сразу
+была бы просрочена. Подтверждение ключом (`staff_confirm`) —
 кабинет (#1513).
 """
 
@@ -18,11 +20,13 @@ from hospitality.modules.sales.access import (
     invalid_transition,
     load_inquiry,
     not_found,
+    require,
+    require_open,
     sales_config,
 )
-from hospitality.modules.sales.lifecycle import require_open
 from hospitality.modules.sales.models import InquiryStatus, PaymentKind, SalesPayment
 from hospitality.modules.sales.schemas import PaymentCreate, PaymentRead, SalesActor
+from hospitality.platform.sales_access import SalesPermission
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.logging import get_logger
@@ -76,7 +80,8 @@ async def mark_payment_paid(actor: SalesActor, payment_id: uuid.UUID, *, basis: 
         payment = await session.get(SalesPayment, payment_id)
         if payment is None:
             raise not_found("Payment")
-        await load_inquiry(session, actor, payment.inquiry_id, edit=True)
+        row = await load_inquiry(session, actor, payment.inquiry_id)
+        on_behalf_of = require(actor, SalesPermission.CONFIRM_PAYMENT, row.department)
         if payment.paid_at is not None:
             raise invalid_transition("Payment is already marked as paid")
         payment.paid_at = utc_now()
@@ -89,6 +94,7 @@ async def mark_payment_paid(actor: SalesActor, payment_id: uuid.UUID, *, basis: 
         payment_id=str(payment_id),
         inquiry_id=str(read.inquiry_id),
         actor_user_id=str(actor.user_id),
+        on_behalf_of_user_id=str(on_behalf_of) if on_behalf_of else None,
     )
     return read
 

@@ -24,10 +24,11 @@ from hospitality.modules.sales.access import (
     invalid_transition,
     load_inquiry,
     not_found,
+    require_open,
     sales_config,
 )
+from hospitality.modules.sales.availability import refresh_availability
 from hospitality.modules.sales.events import SalesMilestoneMarked, SalesQuoteStatusChanged
-from hospitality.modules.sales.lifecycle import require_open
 from hospitality.modules.sales.models import SalesInquiry, SalesMilestone
 from hospitality.modules.sales.quote_models import (
     LIVE_STATUSES,
@@ -254,6 +255,7 @@ async def save_quote_draft(
         await write_lines(
             session, quote, [_line_read(n, line) for n, line in enumerate(data.lines, start=1)]
         )
+        await refresh_availability(session, row)
         if created:
             record_sales_quote_transition(QuoteStatus.DRAFT.value)
             await publish(
@@ -349,8 +351,6 @@ async def list_quotes(actor: SalesActor, inquiry_id: uuid.UUID) -> list[QuoteRea
     await sales_config(actor)
     async with session_scope() as session:
         row = await load_inquiry(session, actor, inquiry_id)
-        if not actor.access.can_view(row.department):
-            raise not_found()
         versions = await _versions(session, row.id)
         lines = await _lines_of(session, [quote.id for quote in versions])
         return [

@@ -1,5 +1,6 @@
-"""Правка шапки запроса, менеджер и смена статуса (spec 0098 §4).
+"""Правка шапки запроса и смена статуса (spec 0098 §3, §4); ответственный — `assignment.py`.
 
+Правка дат или числа номеров снимает «Проверено в PMS», если расчёт от неё изменился (§5).
 Переходы — таблица `steps.STATUS_TRANSITIONS`; повтор того же статуса — без изменений (P-8).
 Отказ — с причиной из списка отеля; причину «Группа пришла через другого заказчика» получает
 только запрос, признанный одной группой с другим: она не идёт в долю отказов (`grouping.py`).
@@ -16,23 +17,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.sales.access import (
     invalid_transition,
     load_inquiry,
+    require_open,
     sales_config,
     setting_missing,
 )
+from hospitality.modules.sales.availability import refresh_availability
 from hospitality.modules.sales.events import SalesInquiryStatusChanged
 from hospitality.modules.sales.models import (
     InquiryKind,
     InquiryStatus,
-    SalesInquiry,
     SalesMilestone,
 )
 from hospitality.modules.sales.schemas import InquiryRead, InquiryUpdate, SalesActor, StatusChange
-from hospitality.modules.sales.service import (
-    build_read,
-    check_client_and_contact,
-    check_manager,
-    derive_kind,
-)
+from hospitality.modules.sales.service import build_read, check_roles, derive_kind, own_role
 from hospitality.modules.sales.steps import can_transition, is_open
 from hospitality.platform.sales_access import SalesDepartment
 from hospitality.platform.sales_config import LOST_REASON_SAME_GROUP
@@ -42,10 +39,7 @@ from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
 
-
-def require_open(row: SalesInquiry) -> None:
-    if not is_open(row.status):
-        raise invalid_transition(f"Inquiry is {row.status.value}")
+_AVAILABILITY_FIELDS = frozenset({"check_in", "check_out", "rooms_count"})
 
 
 async def update_inquiry(
@@ -62,10 +56,20 @@ async def update_inquiry(
         contact_id = changes.get("contact_id", row.contact_id)
         if "client_id" in changes and "contact_id" not in changes and client_id != row.client_id:
             contact_id = None  # контакт прежнего клиента новому не принадлежит
-        await check_client_and_contact(session, client_id, contact_id)
+        payer_id = changes.get("payer_client_id", row.payer_client_id)
+        recipient_id = changes.get("recipient_client_id", row.recipient_client_id)
+        await check_roles(
+            session,
+            client_id=client_id,
+            contact_id=contact_id,
+            payer_client_id=payer_id,
+            recipient_client_id=recipient_id,
+        )
         for field, value in changes.items():
             setattr(row, field, value)
         row.client_id, row.contact_id = client_id, contact_id
+        row.payer_client_id = own_role(payer_id, client_id)
+        row.recipient_client_id = own_role(recipient_id, client_id)
         if (
             row.department is SalesDepartment.ROOMS
             and row.kind is not InquiryKind.AGREEMENT
@@ -74,6 +78,8 @@ async def update_inquiry(
         ):
             row.kind = derive_kind(row.department, row.kind, row.rooms_count, config.sales)
         await session.flush()
+        if _AVAILABILITY_FIELDS & changes.keys():
+            await refresh_availability(session, row)
         read = await build_read(session, actor, row)
     logger.info(
         "sales.inquiry_updated",
@@ -90,32 +96,6 @@ async def _has_milestones(session: AsyncSession, inquiry_id: uuid.UUID) -> bool:
         select(SalesMilestone.id).where(SalesMilestone.inquiry_id == inquiry_id).limit(1)
     )
     return found is not None
-
-
-async def assign_inquiry_manager(
-    actor: SalesActor, inquiry_id: uuid.UUID, manager_user_id: uuid.UUID | None
-) -> InquiryRead:
-    """Назначить менеджера открытого запроса (None — снять): сотрудник того же отдела."""
-    await sales_config(actor)
-    async with session_scope() as session:
-        row = await load_inquiry(session, actor, inquiry_id, edit=True)
-        require_open(row)
-        department = row.department
-    if manager_user_id is not None:
-        await check_manager(manager_user_id, department)
-    async with session_scope() as session:
-        row = await load_inquiry(session, actor, inquiry_id, edit=True)
-        require_open(row)
-        row.manager_user_id = manager_user_id
-        await session.flush()
-        read = await build_read(session, actor, row)
-    logger.info(
-        "sales.inquiry_manager_assigned",
-        inquiry_id=str(inquiry_id),
-        manager_user_id=str(manager_user_id) if manager_user_id else None,
-        actor_user_id=str(actor.user_id),
-    )
-    return read
 
 
 async def change_inquiry_status(

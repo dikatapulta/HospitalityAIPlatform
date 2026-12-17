@@ -144,6 +144,8 @@ class SalesConfig(BaseModel):
     prices_include_vat: bool = True
     # Срок клиентов, контактов и переписки после последнего закрытого запроса (§9, §10: 3 года).
     client_retention_days: int = Field(default=1095, ge=365, le=3650)
+    # Дольше скольких дней отеля замещение не назначается (spec 0108 §4: 45).
+    substitution_max_days: int = Field(default=45, ge=1, le=365)
 
     @field_validator("lost_reasons", "client_segments", "client_sources")
     @classmethod

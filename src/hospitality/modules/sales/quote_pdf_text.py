@@ -15,6 +15,8 @@ class QuoteLabels(BaseModel):
 
     title: str  # {label}, {date}
     client: str
+    payer: str
+    recipient: str
     contact: str
     number: str
     description: str
@@ -41,6 +43,8 @@ LABELS: Final[dict[str, QuoteLabels]] = {
     "ru": QuoteLabels(
         title="Коммерческое предложение {label} от {date}",
         client="Клиент",
+        payer="Плательщик",
+        recipient="Получатель услуг",
         contact="Контактное лицо",
         number="№",
         description="Наименование",
@@ -65,6 +69,8 @@ LABELS: Final[dict[str, QuoteLabels]] = {
     "kk": QuoteLabels(
         title="Коммерциялық ұсыныс {label}, {date}",
         client="Клиент",
+        payer="Төлеуші",
+        recipient="Қызмет алушы",
         contact="Байланыс тұлғасы",
         number="№",
         description="Атауы",
@@ -89,6 +95,8 @@ LABELS: Final[dict[str, QuoteLabels]] = {
     "en": QuoteLabels(
         title="Commercial proposal {label} of {date}",
         client="Client",
+        payer="Payer",
+        recipient="Service recipient",
         contact="Contact person",
         number="No.",
         description="Description",
