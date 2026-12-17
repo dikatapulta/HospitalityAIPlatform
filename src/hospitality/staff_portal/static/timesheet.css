@@ -1,6 +1,11 @@
 /* «Табель» (spec 0096 §6): таблица работников, панели правки, строки смен графика.
  * Цвета и размеры — токенами theme.css; компоненты — канон styles.css. */
 .ts-page { display: flex; flex-direction: column; gap: 16px; }
+/* «Скачать Excel»: месяц и кнопка в строку, на телефоне — друг под другом (канон .act-filters). */
+.ts-export { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.ts-export label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; min-width: 0; }
+.ts-export .btn { flex: 0 0 auto; }
+.ts-export .hint { flex-basis: 100%; margin: 0; }
 /* Шесть столбцов на 390 px не влезают — таблица листается вбок, а не давит ФИО в столбик. */
 .ts-scroll { overflow-x: auto; }
 .ts-table td:first-child { min-width: 180px; }

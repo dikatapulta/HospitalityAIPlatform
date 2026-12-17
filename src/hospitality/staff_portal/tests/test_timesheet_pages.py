@@ -1,5 +1,6 @@
 """«Табель» в кабинете (spec 0096 §6, §8; #1477 PR 1): кто видит раздел, кто правит, и путь
-ведущего табель — работник, график с даты, номер терминала без работника.
+ведущего табель — работник, график с даты, номер терминала без работника; файл месяца для 1С
+(§7, #1478) — ведущему и смотрящему.
 
 Раздел открывает только отметка доступа: менеджер и суперадмин без неё — 404, смотрящий
 видит без кнопок и получает 403 на действие. Отметку ставит суперадмин в «Сотрудниках».
@@ -9,7 +10,9 @@
 
 from __future__ import annotations
 
+import io
 import uuid
+import zipfile
 from collections.abc import AsyncIterator, Iterable
 from datetime import timedelta
 from typing import Protocol
@@ -39,6 +42,8 @@ HOME = f"/staff/{HOTEL_SLUG}"
 WORKERS = f"{HOME}/timesheet/workers"
 SCHEDULES = f"{HOME}/timesheet/schedules"
 API = f"{HOME}/api/timesheet"
+EXPORT = f"{HOME}/timesheet/export"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SAME_ORIGIN = {"origin": "https://test"}
 ZONE = ZoneInfo("Asia/Almaty")
 WEEKDAY_SHIFT = {"start": "09:00", "end": "18:00", "break_minutes": 60}
@@ -238,3 +243,37 @@ def test_unmapped_banner_agrees_with_the_number() -> None:
     assert (
         timesheet_views.unmapped_banner(11) == "11 номеров терминала не сопоставлены с работниками."
     )
+
+
+async def test_viewer_downloads_month_file_and_others_do_not(
+    client: AsyncClient, second_client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    await _hotel(portal_hotel.tenant_id)
+    viewer_id, viewer_login = await _member(portal_hotel.tenant_id, StaffRole.STAFF, "Бухгалтер")
+    await _grant(portal_hotel.tenant_id, viewer_id, TimesheetAccess.VIEWER)
+    with tenant_context(portal_hotel.tenant_id):
+        await timesheet_api.add_employee(
+            timesheet_api.EmployeeCreate(personnel_number="000017", full_name="Абаев Ерлан")
+        )
+    await submit_login(client, viewer_login)
+    await submit_login(second_client, portal_hotel.login)  # менеджер без отметки
+
+    page = (await client.get(WORKERS)).text
+    assert f'action="{EXPORT}"' in page and "Скачать Excel" in page
+    this_month = utc_now().astimezone(ZONE).strftime("%Y-%m")
+    assert f'value="{this_month}"' in page
+
+    response = await client.get(EXPORT, params={"month": "2026-11"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(XLSX)
+    assert response.headers["cache-control"] == "no-store"
+    assert "attachment" in response.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        workbook = archive.read("xl/workbook.xml").decode()
+        shared = archive.read("xl/sharedStrings.xml").decode()
+    assert all(f'name="{name}"' in workbook for name in ("Табель", "Для 1С", "Исправления"))
+    assert "000017" in shared and "Абаев Ерлан" in shared
+    assert (await client.get(EXPORT)).status_code == 200  # без месяца — текущий
+
+    assert (await client.get(EXPORT, params={"month": "2026-13"})).status_code == 404
+    assert (await second_client.get(EXPORT, params={"month": "2026-11"})).status_code == 404

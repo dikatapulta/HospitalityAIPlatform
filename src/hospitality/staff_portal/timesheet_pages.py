@@ -1,4 +1,5 @@
-"""Страницы раздела «Табель» (spec 0096 §6): «Работники» и «Графики» (#1477 PR 1).
+"""Страницы раздела «Табель» (spec 0096 §6): «Работники» и «Графики» (#1477 PR 1), файл
+месяца для 1С (§7, #1478).
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, затем отметка
 доступа (`timesheet.require_view`, 404 без неё). Действия — `timesheet_api.py`, после
@@ -8,10 +9,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request, Response
+import re
+from datetime import date
+from typing import Final
+
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from hospitality.modules.timesheet import api as timesheet_api
+from hospitality.platform.files import attachment_disposition
 from hospitality.staff_portal import pages, timesheet, timesheet_views
+
+_MONTH: Final = re.compile(r"(20\d\d)-(0[1-9]|1[0-2])")
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -47,6 +56,38 @@ async def timesheet_workers_page(request: Request, tenant_slug: str) -> Response
 async def timesheet_schedules_page(request: Request, tenant_slug: str) -> Response:
     del tenant_slug
     return await _tab(request, timesheet_views.TAB_SCHEDULES)
+
+
+@router.get(
+    "/{tenant_slug}/timesheet/export",
+    summary="Табель месяца файлом Excel для 1С (spec 0096 §7)",
+)
+async def timesheet_export(
+    request: Request, tenant_slug: str, month: str | None = None
+) -> Response:
+    """«Скачать Excel»: ведущий табель и смотрящий; `month` — «ГГГГ-ММ», без него — текущий
+    месяц отеля. Файл не хранится — вложением, `no-store`."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await timesheet.require_view(result)
+    if month is None:
+        first = timesheet_views.hotel_today(config).replace(day=1)
+    elif matched := _MONTH.fullmatch(month):
+        first = date(int(matched[1]), int(matched[2]), 1)
+    else:
+        raise HTTPException(status_code=404)
+    exported = await timesheet_api.export_month(first, actor_user_id=result.user_id)
+    return Response(
+        content=exported.content,
+        media_type=exported.content_type,
+        headers={
+            "Content-Disposition": attachment_disposition(exported.filename),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 async def _tab(request: Request, tab: str) -> Response:
