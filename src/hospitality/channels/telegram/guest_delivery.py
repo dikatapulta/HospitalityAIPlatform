@@ -6,8 +6,10 @@
 - диалог Telegram — push через `TelegramSender`, как было;
 - веб-чат — только строка `messages`: гость заберёт её poll'ом;
 - канал со своей доставкой (WhatsApp) — `channels/common/guest_push`: окно 24 часа и
-  шаблоны — его забота. Не ушло — служба заявки получает «⚠️ …» в свой чат: сообщение
-  гостю, которое ему не пришло, кто-то из людей должен передать иначе.
+  шаблоны — его забота. Не ушло — служба заявки получает «⚠️ …» в свой чат, а у отеля
+  без чата службы в Telegram — плашку в кабинете (`common/undelivered.py`, #1571):
+  сообщение гостю, которое ему не пришло, кто-то из людей должен передать иначе.
+  Дошло — плашки этой заявки сняты: гость уже знает, что с ней сейчас.
 
 Ключ предупреждения — от ключа итога: повторная доставка события второго «⚠️» не шлёт.
 """
@@ -28,6 +30,12 @@ from hospitality.channels.common.store import (
     notification_already_sent,
     record_outbound_message,
 )
+from hospitality.channels.common.undelivered import (
+    CHANNEL_LABELS,
+    REASON_TEXTS,
+    record_undelivered,
+    resolve_request,
+)
 from hospitality.channels.telegram.client import TelegramSender
 from hospitality.channels.telegram.normalize import CHANNEL
 from hospitality.channels.telegram.routing import (
@@ -44,18 +52,13 @@ from hospitality.shared.logging import get_logger
 logger = get_logger(module=__name__)
 
 # Тексты службе по причине (founder-review 2026-12-16-pr1192-whatsapp): не уходит только
-# в WhatsApp — у Telegram и веба окна нет.
+# в WhatsApp — у Telegram и веба окна нет. Причина — те же слова, что у плашки кабинета.
 _UNREACHABLE_HEAD: Final = "⚠️ {channel}: гостю {room} не ушло сообщение о заявке{number} — "
 _UNREACHABLE_TAIL: Final = " Текст: «{text}». Сообщите гостю иначе — например, позвоните в номер."
 GUEST_UNREACHABLE_TEXTS: Final = {
-    UndeliveredReason.NO_TEMPLATE: _UNREACHABLE_HEAD
-    + "он не писал больше суток, а шаблона для такого сообщения у отеля нет."
-    + _UNREACHABLE_TAIL,
-    UndeliveredReason.CHANNEL_UNAVAILABLE: _UNREACHABLE_HEAD
-    + "канал сейчас не может его отправить."
-    + _UNREACHABLE_TAIL,
+    reason: _UNREACHABLE_HEAD + middle + "." + _UNREACHABLE_TAIL
+    for reason, middle in REASON_TEXTS.items()
 }
-_CHANNEL_LABELS: Final = {"whatsapp": "WhatsApp"}
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,7 @@ async def deliver_to_guest(
     if outcome is None:
         return GuestDelivery(True)  # веб-чат: гость заберёт строку poll'ом
     if outcome.delivered:
+        await resolve_request(request.id)
         return GuestDelivery(True, outcome.external_message_id)
     await _warn_staff(
         request,
@@ -117,18 +121,25 @@ async def _warn_staff(
     category = await resolve_category(request.category_id)
     staff_chat_id = await staff_chat_for_category(category, default_staff_chat_id)
     if not staff_chat_id:
-        # Отель без чатов служб в Telegram: о неушедшем скажет только журнал канала
-        # (ERR-WHATSAPP-004) — spec 0102 §4.2, сигнал в кабинете — следующий шаг.
+        # Отель без чатов служб в Telegram: о неушедшем скажет плашка в кабинете (#1571).
         logger.warning(
             "telegram_staff_chat_not_configured",
             error_code=ERR_TELEGRAM_STAFF_CHAT_NOT_CONFIGURED,
             notice_kind=notice.kind.value,
             request_id=str(request.id),
         )
+        if await record_undelivered(request.id, channel, notice.kind, reason, key=key):
+            logger.info(
+                "cabinet_warned_guest_unreachable",
+                request_id=str(request.id),
+                channel=channel,
+                kind=notice.kind.value,
+                reason=reason.value,
+            )
         return
     log_routing(staff_chat_id, category, default_staff_chat_id)
     text = GUEST_UNREACHABLE_TEXTS[reason].format(
-        channel=_CHANNEL_LABELS.get(channel, channel),
+        channel=CHANNEL_LABELS.get(channel, channel),
         room=f"комн. {request.room_number}" if request.room_number else "(комната не указана)",
         number=f" #{request.daily_number}" if request.daily_number is not None else "",
         text=notice.text,

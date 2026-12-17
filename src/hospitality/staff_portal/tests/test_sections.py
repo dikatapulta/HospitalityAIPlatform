@@ -156,6 +156,7 @@ def test_common_routes_are_exactly_these() -> None:
         f"{prefix}/api/push/test",
         f"{prefix}/api/passkey-notice/{{passkey_id}}/ack",
         f"{prefix}/api/passkey-notice/{{passkey_id}}/disown",
+        f"{prefix}/api/guest-undelivered/{{request_id}}/resolve",
     }
 
 
