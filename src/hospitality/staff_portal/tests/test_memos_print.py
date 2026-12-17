@@ -55,7 +55,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
 )
 from tests.conftest import fake_file_storage  # noqa: F401  (фикстура для pytest)
 from tests.test_file_content import make_png
-from tests.test_staff_auth import create_staff_user, unique_login
+from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
 from tests.test_staff_superadmin import create_superadmin
 
 TEAM = f"{HOME}/team"
@@ -65,7 +65,7 @@ LOGO_API = f"{API}/logo"
 async def _set_title(client: AsyncClient, user_id: uuid.UUID, job_title: str) -> Response:
     return await client.post(
         f"{HOME}/api/team/members/{user_id}/job-title",
-        json={"job_title": job_title},
+        json={"job_title": job_title, "password": PASSWORD},
         headers=SAME_ORIGIN,
     )
 

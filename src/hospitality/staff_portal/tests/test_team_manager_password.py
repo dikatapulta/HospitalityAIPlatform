@@ -144,6 +144,8 @@ async def test_every_manager_door_needs_the_actors_password(
 async def test_other_levels_need_no_password(
     client: AsyncClient, portal_hotel: PortalHotel
 ) -> None:
+    """Без места в записках: приглашение с должностью или этапом и «Новая ссылка» у него —
+    с паролем (sec#44, `test_team_memo_levers.py`)."""
     tenant_id = portal_hotel.tenant_id
     pending = await staff_invites.create_invite(
         tenant_id,
