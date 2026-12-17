@@ -1,6 +1,6 @@
 """Минимальная книга Excel (.xlsx) из строк ячеек — без сторонних библиотек.
 
-Один лист. Текст — через общую таблицу строк (`sharedStrings`), как пишет сам
+Один лист (`build_sheet`) или несколько (`build_book`, табель — spec 0096 §7). Текст — через общую таблицу строк (`sharedStrings`), как пишет сам
 Excel: так файл читают и Excel, и загрузка 1С, а значение «=…» из реквизитов
 гостя остаётся строкой, а не формулой. Формат текстовых ячеек «@»: бухгалтер
 правит БИН/ИИН в Excel — ведущий ноль не пропадает. Число (`Decimal`) —
@@ -30,35 +30,46 @@ _NUMBER_FORMAT: Final = 0
 _MONEY_FORMAT: Final = 164
 
 _SPREADSHEET_TYPE: Final = "application/vnd.openxmlformats-officedocument.spreadsheetml"
-_PART_TYPES: Final = {
-    "/xl/workbook.xml": "sheet.main+xml",
-    "/xl/worksheets/sheet1.xml": "worksheet+xml",
-    "/xl/styles.xml": "styles+xml",
-    "/xl/sharedStrings.xml": "sharedStrings+xml",
-}
-_CONTENT_TYPES: Final = (
-    _HEADER + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-    '<Default Extension="rels" '
-    'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-    '<Default Extension="xml" ContentType="application/xml"/>'
-    + "".join(
-        f'<Override PartName="{part}" ContentType="{_SPREADSHEET_TYPE}.{kind}"/>'
-        for part, kind in _PART_TYPES.items()
-    )
-    + "</Types>"
-)
 _ROOT_RELS: Final = (
     _HEADER + f'<Relationships xmlns="{_PKG_REL_NS}">'
     f'<Relationship Id="rId1" Type="{_REL_NS}/officeDocument" Target="xl/workbook.xml"/>'
     "</Relationships>"
 )
-_WORKBOOK_RELS: Final = (
-    _HEADER + f'<Relationships xmlns="{_PKG_REL_NS}">'
-    f'<Relationship Id="rId1" Type="{_REL_NS}/worksheet" Target="worksheets/sheet1.xml"/>'
-    f'<Relationship Id="rId2" Type="{_REL_NS}/styles" Target="styles.xml"/>'
-    f'<Relationship Id="rId3" Type="{_REL_NS}/sharedStrings" Target="sharedStrings.xml"/>'
-    "</Relationships>"
-)
+
+
+def _content_types(sheet_count: int) -> str:
+    parts = {
+        "/xl/workbook.xml": "sheet.main+xml",
+        **{f"/xl/worksheets/sheet{n}.xml": "worksheet+xml" for n in range(1, sheet_count + 1)},
+        "/xl/styles.xml": "styles+xml",
+        "/xl/sharedStrings.xml": "sharedStrings+xml",
+    }
+    return (
+        _HEADER + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" '
+        'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        + "".join(
+            f'<Override PartName="{part}" ContentType="{_SPREADSHEET_TYPE}.{kind}"/>'
+            for part, kind in parts.items()
+        )
+        + "</Types>"
+    )
+
+
+def _workbook_rels(sheet_count: int) -> str:
+    """Листы — rId1…rIdN, за ними стили и общая таблица строк."""
+    sheets = "".join(
+        f'<Relationship Id="rId{n}" Type="{_REL_NS}/worksheet" Target="worksheets/sheet{n}.xml"/>'
+        for n in range(1, sheet_count + 1)
+    )
+    return (
+        _HEADER + f'<Relationships xmlns="{_PKG_REL_NS}">{sheets}'
+        f'<Relationship Id="rId{sheet_count + 1}" Type="{_REL_NS}/styles" Target="styles.xml"/>'
+        f'<Relationship Id="rId{sheet_count + 2}" Type="{_REL_NS}/sharedStrings" '
+        'Target="sharedStrings.xml"/>'
+        "</Relationships>"
+    )
 
 
 @dataclass(frozen=True)
@@ -108,6 +119,23 @@ def build_xlsx(sheet_name: str, rows: Sequence[Sequence[str]], *, widths: Sequen
     )
 
 
+@dataclass(frozen=True)
+class Sheet:
+    """Лист книги. None в строке — пустая ячейка.
+
+    `widths` — ширина столбцов в знаках, `merges` — объединения вида «A11:A12»,
+    `heights` — высота строки в пунктах по её номеру с единицы, `landscape` —
+    печать на A4 альбомом, вписанная в ширину листа (форма шире книжного A4).
+    """
+
+    name: str
+    rows: Sequence[Sequence[Cell | None]]
+    widths: Sequence[int]
+    merges: Sequence[str] = ()
+    heights: Mapping[int, int] | None = None
+    landscape: bool = False
+
+
 def build_sheet(
     sheet_name: str,
     rows: Sequence[Sequence[Cell | None]],
@@ -117,16 +145,65 @@ def build_sheet(
     heights: Mapping[int, int] | None = None,
     landscape: bool = False,
 ) -> bytes:
-    """Книга из одного листа ячеек. None — пустая ячейка.
+    """Книга из одного листа ячеек (параметры — как у `Sheet`)."""
+    return build_book(
+        [Sheet(sheet_name, rows, widths, merges=merges, heights=heights, landscape=landscape)]
+    )
 
-    `widths` — ширина столбцов в знаках, `merges` — объединения вида «A11:A12»,
-    `heights` — высота строки в пунктах по её номеру с единицы, `landscape` —
-    печать на A4 альбомом, вписанная в ширину листа (форма шире книжного A4).
-    """
+
+def build_book(sheets: Sequence[Sheet]) -> bytes:
+    """Книга из листов по порядку: таблицы строк и стилей — общие на всю книгу."""
     strings: dict[str, int] = {}
     styles: dict[tuple[int, CellStyle], int] = {}
+    sheet_parts = {
+        f"xl/worksheets/sheet{n}.xml": _sheet_xml(sheet, strings, styles)
+        for n, sheet in enumerate(sheets, start=1)
+    }
+    text_cells = sum(
+        1
+        for sheet in sheets
+        for row in sheet.rows
+        for cell in row
+        if cell is not None and isinstance(cell.value, str)
+    )
+    shared = (
+        _HEADER
+        + f'<sst xmlns="{_MAIN_NS}" count="{text_cells}" uniqueCount="{len(strings)}">'
+        + "".join(f'<si><t xml:space="preserve">{escape(text)}</t></si>' for text in strings)
+        + "</sst>"
+    )
+    sheet_list = "".join(
+        f'<sheet name="{escape(sheet.name, {chr(34): "&quot;"})}" sheetId="{n}" r:id="rId{n}"/>'
+        for n, sheet in enumerate(sheets, start=1)
+    )
+    workbook = (
+        _HEADER + f'<workbook xmlns="{_MAIN_NS}" xmlns:r="{_REL_NS}"><sheets>'
+        f"{sheet_list}</sheets></workbook>"
+    )
+    parts = {
+        "[Content_Types].xml": _content_types(len(sheets)),
+        "_rels/.rels": _ROOT_RELS,
+        "xl/workbook.xml": workbook,
+        "xl/_rels/workbook.xml.rels": _workbook_rels(len(sheets)),
+        "xl/styles.xml": _styles(list(styles)),
+        "xl/sharedStrings.xml": shared,
+        **sheet_parts,
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, text in parts.items():
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, text.encode("utf-8"))
+    return buffer.getvalue()
+
+
+def _sheet_xml(
+    sheet: Sheet, strings: dict[str, int], styles: dict[tuple[int, CellStyle], int]
+) -> str:
+    """XML листа; новые тексты и виды ячеек дописываются в общие таблицы книги."""
     sheet_rows: list[str] = []
-    for row_number, row in enumerate(rows, start=1):
+    for row_number, row in enumerate(sheet.rows, start=1):
         cells = []
         for column, cell in enumerate(row):
             if cell is None:
@@ -140,63 +217,33 @@ def build_sheet(
                 style = styles.setdefault((_TEXT_FORMAT, cell.style), len(styles) + 1)
                 index = strings.setdefault(clean_cell_text(cell.value), len(strings))
                 cells.append(f'<c r="{ref}" s="{style}" t="s"><v>{index}</v></c>')
-        height = (heights or {}).get(row_number)
+        height = (sheet.heights or {}).get(row_number)
         height_attrs = f' ht="{height}" customHeight="1"' if height else ""
         sheet_rows.append(f'<row r="{row_number}"{height_attrs}>{"".join(cells)}</row>')
     cols = "".join(
         f'<col min="{n}" max="{n}" width="{width}" customWidth="1"/>'
-        for n, width in enumerate(widths, start=1)
+        for n, width in enumerate(sheet.widths, start=1)
     )
     merged = (
-        f'<mergeCells count="{len(merges)}">'
-        + "".join(f'<mergeCell ref="{ref}"/>' for ref in merges)
+        f'<mergeCells count="{len(sheet.merges)}">'
+        + "".join(f'<mergeCell ref="{ref}"/>' for ref in sheet.merges)
         + "</mergeCells>"
-        if merges
+        if sheet.merges
         else ""
     )
     # Порядок частей листа задан схемой (CT_Worksheet): sheetPr — первым, pageSetup —
     # после mergeCells и полей страницы.
-    fit = '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' if landscape else ""
+    fit = '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' if sheet.landscape else ""
     page = (
         '<pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
         '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
-        if landscape
+        if sheet.landscape
         else ""
     )
-    sheet = (
+    return (
         _HEADER + f'<worksheet xmlns="{_MAIN_NS}">{fit}<cols>{cols}</cols>'
         f"<sheetData>{''.join(sheet_rows)}</sheetData>{merged}{page}</worksheet>"
     )
-    text_cells = sum(
-        1 for row in rows for cell in row if cell is not None and isinstance(cell.value, str)
-    )
-    shared = (
-        _HEADER
-        + f'<sst xmlns="{_MAIN_NS}" count="{text_cells}" uniqueCount="{len(strings)}">'
-        + "".join(f'<si><t xml:space="preserve">{escape(text)}</t></si>' for text in strings)
-        + "</sst>"
-    )
-    workbook = (
-        _HEADER + f'<workbook xmlns="{_MAIN_NS}" xmlns:r="{_REL_NS}"><sheets>'
-        f'<sheet name="{escape(sheet_name, {chr(34): "&quot;"})}" sheetId="1" r:id="rId1"/>'
-        "</sheets></workbook>"
-    )
-    parts = {
-        "[Content_Types].xml": _CONTENT_TYPES,
-        "_rels/.rels": _ROOT_RELS,
-        "xl/workbook.xml": workbook,
-        "xl/_rels/workbook.xml.rels": _WORKBOOK_RELS,
-        "xl/styles.xml": _styles(list(styles)),
-        "xl/sharedStrings.xml": shared,
-        "xl/worksheets/sheet1.xml": sheet,
-    }
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name, text in parts.items():
-            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, text.encode("utf-8"))
-    return buffer.getvalue()
 
 
 def _styles(used: Sequence[tuple[int, CellStyle]]) -> str:
