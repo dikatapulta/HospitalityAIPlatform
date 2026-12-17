@@ -39,7 +39,13 @@ WHATSAPP_ACCESS_TOKEN=<токен из шага 2.4>
 WHATSAPP_APP_SECRET=<приложение → «Настройки» → «Основное» → «Секрет приложения»>
 WHATSAPP_VERIFY_TOKEN=<openssl rand -hex 32>
 WHATSAPP_CHAT_KEY=<openssl rand -hex 32>
+# Необязательно: дневной потолок исходящих за UTC-сутки, умолчание 500 (spec 0102 §4.6)
+# WHATSAPP_DAILY_OUTBOUND_LIMIT=500
 ```
+
+Потолок держит расход, когда на номер пишут чужие: сверх него сообщения до 00:00 UTC (05:00 по Алматы) не
+уходят, в канал алертов приходит `ERR-WHATSAPP-007`. Число — с запасом над обычным днём отеля: строка «WhatsApp
+с начала месяца» в копии утренней сводки, делённая на число дней.
 
 Затем в папке контура `docker compose -f docker-compose.staging.yml --env-file .env up -d app worker`: вебхук
 принимает `app`, итог заявки гостю шлёт воркер. Образ контура должен уже содержать канал (на копии отеля —
@@ -71,6 +77,38 @@ UPDATE tenants SET config = jsonb_set(config, '{whatsapp_templates}', '{
 }') WHERE slug = '<адрес отеля>';
 ```
 
+Сразу после `UPDATE` — проверка, что конфиг отеля читается: опечатка в коде языка, виде или ключе база примет
+молча, а чат по QR и кабинет отеля через несколько секунд начнут отвечать ошибкой 500 (`ERR-PLATFORM-006`).
+Команда только читает; в ответе — список видов:
+
+```bash
+docker compose -f docker-compose.staging.yml --env-file .env exec -T app python - <<'PY'
+import asyncio
+from sqlalchemy import select
+from hospitality.platform.config import load_tenant_config
+from hospitality.platform.models import Tenant
+from hospitality.shared.db import platform_session_scope
+
+async def main() -> None:
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == "<адрес отеля>"))
+        print(sorted((await load_tenant_config(session, tenant_id)).whatsapp_templates))
+
+asyncio.run(main())
+PY
+```
+
+Для запроса выше ответ — `['request_cancelled', 'request_done', 'request_done_partial', 'request_reopened']`. Вместо списка —
+ошибка с `ERR-PLATFORM-006`: **сразу** откатить шаблоны тем же psql, ответ — `UPDATE 1`, затем повторить
+проверку (ответ — `[]`):
+
+```sql
+UPDATE tenants SET config = config - 'whatsapp_templates' WHERE slug = '<адрес отеля>';
+```
+
+Что именно не так, называет строка `tenant_config_invalid` в логах app (поле — путь до ошибки); исправить
+текст запроса и вписать заново.
+
 Языки — коды ровно как в WhatsApp Manager: шаблон, одобренный на «English (US)», — `en_US`, а не `en`.
 Шаблон, ещё не одобренный Meta, в конфиг не вписывать: Meta откажет, и гость, молчащий больше суток, итога
 не получит — служба увидит «⚠️ WhatsApp: … канал сейчас не может его отправить» (`ERR-WHATSAPP-004`).
@@ -82,4 +120,5 @@ UPDATE tenants SET config = jsonb_set(config, '{whatsapp_templates}', '{
 ## Сколько это стоит
 
 Строка «WhatsApp с начала месяца» в копии утренней сводки основателю: отправлено, платных по данным Meta,
-из них шаблонов. Ставка — карта тарифов Meta для Казахстана на дату включения (spec 0102 §2).
+из них шаблонов. Ставка — карта тарифов Meta для Казахстана на дату включения (spec 0102 §2). Больше
+`WHATSAPP_DAILY_OUTBOUND_LIMIT` сообщений за сутки канал не отправит (шаг 3).
