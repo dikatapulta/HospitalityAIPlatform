@@ -371,7 +371,8 @@ async def create_invite(
     строка журнала от `actor` (личность кабинета; None — путь без личности, строки
     нет) и уведомление основателю, в той же транзакции. Поэтому сессия — в контексте
     тенанта: таблицы приглашений вне RLS, журнал — под ней. Приглашение другого уровня
-    с местом в записках — строка «Приглашение с этапом или должностью» (sec#44).
+    с местом в записках — строка «Приглашение с этапом или должностью», без места —
+    «Приглашение сотрудника» (sec#44).
     """
     staff_login = require_login_format(staff_login)
     await staff_invite_limit.ensure_invite_budget(tenant_id, invited_by)
@@ -404,10 +405,10 @@ async def create_invite(
                     actor_user_id=invited_by,
                     actor=actor,
                 )
-            elif actor is not None and carries_seat(job_title, memo_stage):
-                record_staff_action(
-                    session, actor, StaffActionRecord(action=StaffAction.SEAT_INVITE_ISSUED)
-                )
+            elif actor is not None:
+                seat = carries_seat(job_title, memo_stage)
+                action = StaffAction.SEAT_INVITE_ISSUED if seat else StaffAction.STAFF_INVITE_ISSUED
+                record_staff_action(session, actor, StaffActionRecord(action=action))
     await staff_invite_limit.record_invites_issued(tenant_id, invited_by)
     logger.info(
         "staff.invite_created",
@@ -492,7 +493,11 @@ async def describe_invite(token: str) -> InviteInvitation | None:
 
 
 async def revoke_invite(
-    invite_id: uuid.UUID, *, tenant_id: uuid.UUID, actor_user_id: uuid.UUID
+    invite_id: uuid.UUID,
+    *,
+    tenant_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    actor: StaffActor | None = None,
 ) -> None:
     """Отозвать инвайт — живой или истёкший («Убрать», #944): `revoked_at = now`
     и, у живого, `expires_at = now` — так его видит мёртвым и старый образ при
@@ -503,16 +508,25 @@ async def revoke_invite(
     несуществующего, тем же ERR-AUTH-004.
 
     FOR UPDATE — сериализация с конкурентным `accept_invite` (блокер ревью
-    PR #148): отзыв не должен «не успеть» между проверкой и принятием."""
-    async with platform_session_scope() as session:
-        invite = await session.get(StaffInvite, invite_id, with_for_update=True)
-        if invite is None or invite.tenant_id != tenant_id or invite.accepted_at is not None:
-            raise invalid_invite()
-        now = utc_now()
-        if invite.revoked_at is None:
-            invite.revoked_at = now
-        if invite.expires_at > now:
-            invite.expires_at = now
+    PR #148): отзыв не должен «не успеть» между проверкой и принятием.
+
+    Первый отзыв — строка журнала «Отозвано приглашение» от `actor` той же транзакцией
+    (sec#44): тихий отказ во входе новому сотруднику отель должен видеть. Поэтому сессия —
+    в контексте отеля, как у `create_invite`."""
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            invite = await session.get(StaffInvite, invite_id, with_for_update=True)
+            if invite is None or invite.tenant_id != tenant_id or invite.accepted_at is not None:
+                raise invalid_invite()
+            now = utc_now()
+            if invite.revoked_at is None:
+                invite.revoked_at = now
+                if actor is not None:
+                    record_staff_action(
+                        session, actor, StaffActionRecord(action=StaffAction.INVITE_REVOKED)
+                    )
+            if invite.expires_at > now:
+                invite.expires_at = now
     logger.info("staff.invite_revoked", invite_id=str(invite_id), actor_user_id=str(actor_user_id))
 
 

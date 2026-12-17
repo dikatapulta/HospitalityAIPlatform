@@ -598,6 +598,7 @@ forbidden_modules = [
     "hospitality.modules.memos.acks",
     "hospitality.modules.memos.archive",
     "hospitality.modules.memos.archive_read",
+    "hospitality.modules.memos.assignments",
     "hospitality.modules.memos.attachment_schemas",
     "hospitality.modules.memos.attachments",
     "hospitality.modules.memos.cards",

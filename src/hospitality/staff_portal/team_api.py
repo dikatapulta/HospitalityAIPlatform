@@ -11,7 +11,9 @@
 перед ссылкой нового пароля, отключением и снятием с «Менеджера» (sec#30) и перед
 рычагами маршрута записок (sec#44): имя, должность, этап подписи, «Сбросить подпись»,
 приглашение с местом в записках и «Новая ссылка» у него. Из незапертой сессии менеджера
-их не сделать.
+их не сделать. Остальные действия страницы пароля не спрашивают, но пишут строку журнала
+изменений (sec#44): уровень и службы, согласия на ИИ, приглашение и «Новая ссылка» без
+места в записках, отзыв приглашения.
 
 Канон — `queue_api.py`: CSRF-щит `require_json_same_origin` и `require_role` напрямую.
 """
@@ -46,7 +48,7 @@ from hospitality.platform.models import (
 )
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
-from hospitality.staff_portal import ai_consent, memos, memos_push, queue, team
+from hospitality.staff_portal import ai_consent, changes, memos, memos_push, queue, team
 from hospitality.staff_portal.browser import STAFF_DEVICE_COOKIE, require_json_same_origin
 
 router = APIRouter(prefix="/{tenant_slug}/api", tags=["staff-portal"])
@@ -261,7 +263,7 @@ async def reissue_team_invite(
 async def revoke_team_invite(request: Request, invite_id: uuid.UUID) -> dict[str, bool]:
     context = await _authorized_manager(request)
     await staff_invites.revoke_invite(
-        invite_id, tenant_id=context.tenant_id, actor_user_id=context.user_id
+        invite_id, tenant_id=context.tenant_id, actor_user_id=context.user_id, actor=context.actor()
     )
     return {"ok": True}
 
@@ -289,6 +291,7 @@ async def change_team_member_access(
         actor_user_id=context.user_id,
         actor=context.actor(),
         password_confirmed=confirmed,
+        access_label=await changes.access_label(),
     )
     return {"ok": True}
 
@@ -311,6 +314,8 @@ async def set_team_member_ai_consent(
         body.recipients,
         actor_user_id=context.user_id,
         kept=set(AiRecipient) - set(shown),
+        actor=context.actor(),
+        consents_label=changes.consents_label,
     )
     return {"ok": True}
 

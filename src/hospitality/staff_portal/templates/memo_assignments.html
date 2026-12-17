@@ -1,0 +1,35 @@
+{# «Служебные записки» → «Мои поручения» (spec 0095 §5.1, #1621). Контекст —
+   memos_assignments.page_context: разделы «Не исполнено» (с плашкой memo-waiting, дольше ждущие
+   сверху) и «Исполнено» (свежие сверху); строка — ссылка на карточку записки, исполненная —
+   на её редакцию (#revision-k). #}
+{% extends "layout.html" %}
+{% block title %}Служебные записки — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block brand %}Служебные записки · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% include "_memo_tabs.html" %}
+<p class="mentor-note">{{ intro }}</p>
+{% for section in sections %}
+<section class="memo-assignments" data-memo-assignments="{{ section.key }}">
+  <h2>{{ section.title }}</h2>
+  {% if section.rows %}
+  <ul class="memo-list">
+    {% for row in section.rows %}
+    <li>
+      <a class="card memo-row" href="{{ row.href }}">
+        {% if row.waiting %}<span class="badge memo-waiting">{{ row.waiting }}</span>{% endif %}
+        <span class="memo-row-title"><b>{{ row.number }}</b>{% if row.title %} · {{ row.title }}{% endif %}</span>
+        <span class="hint">{{ row.line }}</span>
+        {% if row.note %}<span class="hint">{{ row.note }}</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">{{ section.empty }}</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

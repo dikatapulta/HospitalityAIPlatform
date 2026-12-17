@@ -101,6 +101,7 @@ def _previous(
     """Прежние редакции целиком, от поздней к ранней."""
     return [
         {
+            "number": revision.number,
             "line": revision_line(card, revision, people, zone),
             "method": _method(revision, zone),
             "note": (
@@ -124,6 +125,7 @@ def card_block(
         return None
     latest, previous = card.revisions[-1], card.revisions[-2]
     return {
+        "number": latest.number,
         "line": revision_line(card, latest, people, zone),
         "method": _method(latest, zone),
         "note": rtexts.TASK_NOTE.format(note=latest.note) if latest.note else None,
