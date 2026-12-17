@@ -26,8 +26,8 @@ HTTP-маршрутов и экранов у модуля пока нет — р
 | Файл | Что даёт |
 | --- | --- |
 | `client_models.py` | `SalesClient`, `SalesContact`, `SalesAgreement` (миграция 0106), `SalesClientRequisites` (0113) — тенантные, RLS-канон; `ClientKind` (`company`, `agency`, `private`). «Что помнить» — шифртекст |
-| `models.py` | `SalesInquiry` (роли сделки и ссылка на строку витрины — 0113), `SalesMilestone`, `SalesPayment` — веха (0106; версия предложения, номер счёта, номер записки, «Продолжить без полной оплаты» — 0114); `SalesHandover`, `SalesAvailabilityCheck`, `SalesSubstitution` (0113); `InquiryKind`, `InquirySource`, `InquiryStatus`, `PaymentKind`. Номер — UNIQUE в отеле, причина отказа — ровно у `lost` (CHECK), одна строка витрины — один запрос |
-| `money_models.py` | `SalesReceipt` — поступление, `SalesReceiptAllocation` — распределение с подтверждением (миграция 0114); `ReceiptDirection` (`in`, `out`), `ReceiptSource` (`manual`, `accounting`, `provider`), `ReceiptState` (`received`, `foreign`, `duplicate`). Ключ повтора — (отель, источник, внешний id) кроме `manual`; распределено не больше суммы — CHECK |
+| `models.py` | `SalesInquiry` (роли сделки и ссылка на строку витрины — 0113), `SalesMilestone`, `SalesPayment` — веха (0106; версия предложения, номер счёта, номер записки, «Продолжить без полной оплаты» — 0116); `SalesHandover`, `SalesAvailabilityCheck`, `SalesSubstitution` (0113); `InquiryKind`, `InquirySource`, `InquiryStatus`, `PaymentKind`. Номер — UNIQUE в отеле, причина отказа — ровно у `lost` (CHECK), одна строка витрины — один запрос |
+| `money_models.py` | `SalesReceipt` — поступление, `SalesReceiptAllocation` — распределение с подтверждением (миграция 0116); `ReceiptDirection` (`in`, `out`), `ReceiptSource` (`manual`, `accounting`, `provider`), `ReceiptState` (`received`, `foreign`, `duplicate`). Ключ повтора — (отель, источник, внешний id) кроме `manual`; распределено не больше суммы — CHECK |
 | `quote_models.py` | `SalesQuote`, `SalesQuoteLine` (миграция 0112); `QuoteStatus`, `QuoteLineKind`, `EventLineKind`. Одна «живая» и одна принятая версия на запрос — частичные уникальные индексы |
 | `steps.py` | Правила без базы: таблица переходов статуса, шаги по виду (`STEPS_BY_KIND`), надписи, обязательное значение, шаги версии предложения (`QUOTE_STEPS`), шаги денег (`MONEY_STEPS`) и шаги после предоплаты (`NEEDS_PREPAYMENT`), виды отдела, `next_step` |
 | `schemas.py` | `SalesActor` (личность, отметка, менеджер отеля, полученные замещения), `InquiryCreate`/`Update`/`Read`, `StatusChange`, `MilestoneMark`/`Read` |
@@ -155,7 +155,7 @@ spec 0098 §10): `group_min_rooms` (10), `group_manager_ids`, `booking_category_
 `sales_payments` (миграция 0106), `sales_quotes`, `sales_quote_lines` (миграция 0112; прежние
 `sales_inquiry_lines` перенесены черновиком версии 1); `sales_client_requisites`,
 `sales_handovers`, `sales_availability_checks`, `sales_substitutions` (0113); `sales_receipts`,
-`sales_receipt_allocations` (0114: отметки «оплачено» перенесены в поступление и подтверждённое
+`sales_receipt_allocations` (0116: отметки «оплачено» перенесены в поступление и подтверждённое
 распределение, колонки `paid_at`, `paid_by_user_id`, `basis` удалены) — тенантные, RLS по канону 0002; строки ПД — [PII_REGISTRY.md](../../../../docs/PII_REGISTRY.md). Срок клиентов
 (`client_retention_days`) джобой пока не применяется — запись
 [later](../../../../docs/later/2026-12-16-pr1512-sales-retention.md); срок замещений не назван —

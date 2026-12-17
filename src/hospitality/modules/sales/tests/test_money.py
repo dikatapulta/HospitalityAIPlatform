@@ -200,6 +200,13 @@ async def test_one_transfer_two_inquiries_and_over_allocation(hotel: Hotel) -> N
         )
     errors = [r for r in results if isinstance(r, AppError)]
     assert [e.code for e in errors] == [sales_api.ERR_SALES_OVER_ALLOCATED]
+    with tenant_context(hotel.tenant_id):
+        # Неподтверждённое снимается и возвращает остаток поступления.
+        winner = (await sales_api.get_receipt(both, second.id)).allocations[0]
+        freed = await sales_api.remove_allocation(both, winner.id)
+        assert (freed.allocated_amount, freed.allocations) == (D(0), [])
+        assert (await sales_api.inquiry_money(both, rooms.id)).received == D(60000)
+        assert (await sales_api.inquiry_money(both, banquet.id)).received == D(40000)
 
 
 async def test_confirmation_needs_permission_and_stays(

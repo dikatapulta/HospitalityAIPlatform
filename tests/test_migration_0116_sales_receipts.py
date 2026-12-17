@@ -1,4 +1,4 @@
-"""Миграция 0114 — поступления и распределения вместо отметки «оплачено» (spec 0107 §3, #1601).
+"""Миграция 0116 — поступления и распределения вместо отметки «оплачено» (spec 0107 §3, #1601).
 
 Канон `test_migration_0091`: БД до неё, отель с запросом, шаг вперёд. Предмет — отмеченная веха
 становится поступлением «рукой» (id вехи, основание — номер платёжки) и подтверждённым
@@ -21,11 +21,11 @@ from alembic.config import Config
 
 from tests.conftest import database_dsn, temporary_database
 
-_TENANT_ID = uuid.UUID("00000000-0000-4000-8000-000000011401")
-_USER = uuid.UUID("00000000-0000-4000-8000-000000011402")
-_INQUIRY = uuid.UUID("00000000-0000-4000-8000-000000011403")
-_PAID = uuid.UUID("00000000-0000-4000-8000-000000011404")
-_UNPAID = uuid.UUID("00000000-0000-4000-8000-000000011405")
+_TENANT_ID = uuid.UUID("00000000-0000-4000-8000-000000011601")
+_USER = uuid.UUID("00000000-0000-4000-8000-000000011602")
+_INQUIRY = uuid.UUID("00000000-0000-4000-8000-000000011603")
+_PAID = uuid.UUID("00000000-0000-4000-8000-000000011604")
+_UNPAID = uuid.UUID("00000000-0000-4000-8000-000000011605")
 _NOW = datetime(2026, 12, 10, 9, 30, tzinfo=UTC)
 
 
@@ -47,7 +47,7 @@ async def _fetch(dsn: str, sql: str) -> list[asyncpg.Record]:
 
 
 def _payment(payment_id: uuid.UUID, kind: str, paid: bool) -> tuple[str, tuple[object, ...]]:
-    """Веха так, как её пишет образ до 0114: с отметкой «оплачено» или без."""
+    """Веха так, как её пишет образ до 0116: с отметкой «оплачено» или без."""
     return (
         "INSERT INTO sales_payments (id, tenant_id, inquiry_id, kind, amount, due_date,"
         " paid_at, paid_by_user_id, basis, created_at, created_by_user_id)"
@@ -72,7 +72,7 @@ async def _seed(dsn: str) -> None:
         dsn,
         (
             "INSERT INTO tenants (id, slug, name, created_at, updated_at)"
-            " VALUES ($1, 'hotel-0114', 'Hotel 0114', $2, $2)",
+            " VALUES ($1, 'hotel-0116', 'Hotel 0116', $2, $2)",
             (_TENANT_ID, _NOW),
         ),
         (
@@ -93,10 +93,10 @@ async def _seed(dsn: str) -> None:
 
 @pytest.fixture
 def upgraded() -> Iterator[tuple[str, Config]]:
-    with temporary_database("0113") as (database_name, alembic_config):
+    with temporary_database("0114") as (database_name, alembic_config):
         dsn = database_dsn(database_name)
         asyncio.run(_seed(dsn))
-        command.upgrade(alembic_config, "0114")
+        command.upgrade(alembic_config, "0116")
         yield dsn, alembic_config
 
 
@@ -137,11 +137,11 @@ def test_paid_mark_becomes_confirmed_receipt(upgraded: tuple[str, Config]) -> No
 
 def test_downgrade_returns_the_mark_and_upgrade_again(upgraded: tuple[str, Config]) -> None:
     dsn, alembic_config = upgraded
-    command.downgrade(alembic_config, "0113")
+    command.downgrade(alembic_config, "0114")
     marks = asyncio.run(
         _fetch(dsn, "SELECT id, paid_at, paid_by_user_id FROM sales_payments ORDER BY kind DESC")
     )
     assert [tuple(row) for row in marks] == [(_PAID, _NOW, _USER), (_UNPAID, None, None)]
-    command.upgrade(alembic_config, "0114")
+    command.upgrade(alembic_config, "0116")
     count = asyncio.run(_fetch(dsn, "SELECT count(*) AS n FROM sales_receipt_allocations"))
     assert count[0]["n"] == 1
