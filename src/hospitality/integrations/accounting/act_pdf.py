@@ -6,8 +6,8 @@
 `act_form.py`. Подпись, печать и дату подписания ставят люди на бумаге — здесь
 только линии под них.
 
-Собирает `fpdf2` со встроенным шрифтом Noto Sans (`fonts/`, лицензия OFL —
-`fonts/NotoSans-OFL.txt`): в нём кириллица и казахские буквы, «₸» и «№».
+Собирает `fpdf2` со встроенным шрифтом Noto Sans (общий шрифт бумаг — `shared/pdf_fonts.py`):
+в нём кириллица и казахские буквы, «₸» и «№».
 Значения — ровно из снимка `ActDocument`, адаптер ничего не считает; числа —
 текстом по-русски: «45 000,00». Дата создания файла — дата составления акта,
 поэтому тот же снимок даёт те же байты.
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, time
 from decimal import Decimal
-from pathlib import Path
 from typing import Final
 
 from fpdf import FPDF
@@ -26,11 +25,11 @@ from fpdf.fonts import FontFace
 
 from hospitality.integrations.accounting import act_form as form
 from hospitality.integrations.accounting.act_form import act_filename
+from hospitality.shared.pdf_fonts import FONT_FAMILY, add_noto_sans
 from hospitality.shared.ports.accounting import ActDocument, ActParty, ExportFile
 
 PDF_CONTENT_TYPE: Final = "application/pdf"
-FONT_DIR: Final = Path(__file__).with_name("fonts")
-_FAMILY: Final = "NotoSans"
+_FAMILY: Final = FONT_FAMILY
 # A4 альбомом — 297 мм, поля по 10 мм.
 _MARGIN: Final = 10.0
 _WIDTH: Final = 277.0
@@ -54,8 +53,7 @@ def render_act_pdf(act: ActDocument) -> ExportFile:
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.set_margins(_MARGIN, _MARGIN, _MARGIN)
     pdf.set_auto_page_break(auto=True, margin=_MARGIN)
-    pdf.add_font(_FAMILY, "", FONT_DIR / "NotoSans-Regular.ttf")
-    pdf.add_font(_FAMILY, "B", FONT_DIR / "NotoSans-Bold.ttf")
+    add_noto_sans(pdf)
     pdf.set_creation_date(datetime.combine(act.composed_on, time(), tzinfo=UTC))
     pdf.add_page()
 

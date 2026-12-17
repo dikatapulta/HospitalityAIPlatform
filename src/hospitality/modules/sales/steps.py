@@ -3,7 +3,8 @@
 Статус: `new` → `in_work` ⇄ `waiting_client` → `confirmed` → `closed`; из открытого — `lost`
 (с причиной) или `transferred` (только «Передать в отдел бронирования», `grouping.py`).
 Шаги — отметки, а не одна линейка: набор и порядок задаёт вид запроса; «следующий шаг» —
-первая неотмеченная обязательная отметка. Ставит отметку человек (P-9).
+первая неотмеченная обязательная отметка. Ставит отметку человек (P-9); три отметки ставит и
+снимает только переход версии коммерческого предложения (`QUOTE_STEPS`, spec 0106 §4).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ class MilestoneKey(enum.StrEnum):
     PRICE_APPROVED = "price_approved"
     OFFER_SENT = "offer_sent"
     OPERA_BLOCK = "opera_block"
+    OFFER_ACCEPTED = "offer_accepted"
     CONTRACT_SIGNED = "contract_signed"
     INVOICE_ISSUED = "invoice_issued"
     PREPAYMENT_RECEIVED = "prepayment_received"
@@ -29,11 +31,9 @@ class MilestoneKey(enum.StrEnum):
     SERVICES_NOTIFIED = "services_notified"
     ARRIVED = "arrived"
     SETTLED = "settled"
-    CONFIRMATION_SENT = "confirmation_sent"
     OPERA_BOOKING = "opera_booking"
     PAYMENT_RECEIVED = "payment_received"
     HALL_VIEWING = "hall_viewing"
-    ESTIMATE_SENT = "estimate_sent"
     HALL_HELD = "hall_held"
     HALL_CONFIRMED = "hall_confirmed"
     MENU_AGREED = "menu_agreed"
@@ -44,6 +44,7 @@ MILESTONE_LABELS: Final[dict[MilestoneKey, str]] = {
     MilestoneKey.PRICE_APPROVED: "Цена утверждена",
     MilestoneKey.OFFER_SENT: "Предложение отправлено",
     MilestoneKey.OPERA_BLOCK: "Придержка в Opera",
+    MilestoneKey.OFFER_ACCEPTED: "Клиент принял предложение",
     MilestoneKey.CONTRACT_SIGNED: "Договор подписан",
     MilestoneKey.INVOICE_ISSUED: "Счёт выставлен",
     MilestoneKey.PREPAYMENT_RECEIVED: "Предоплата получена",
@@ -51,11 +52,9 @@ MILESTONE_LABELS: Final[dict[MilestoneKey, str]] = {
     MilestoneKey.SERVICES_NOTIFIED: "Передано службам",
     MilestoneKey.ARRIVED: "Заезд",
     MilestoneKey.SETTLED: "Расчёт закрыт",
-    MilestoneKey.CONFIRMATION_SENT: "Подтверждение отправлено",
     MilestoneKey.OPERA_BOOKING: "Бронь в Opera",
     MilestoneKey.PAYMENT_RECEIVED: "Оплата получена",
     MilestoneKey.HALL_VIEWING: "Показ зала",
-    MilestoneKey.ESTIMATE_SENT: "Смета отправлена",
     MilestoneKey.HALL_HELD: "Зал придержан",
     MilestoneKey.HALL_CONFIRMED: "Зал подтверждён",
     MilestoneKey.MENU_AGREED: "Меню согласовано",
@@ -67,6 +66,7 @@ STEPS_BY_KIND: Final[dict[InquiryKind, tuple[MilestoneKey, ...]]] = {
         MilestoneKey.PRICE_APPROVED,
         MilestoneKey.OFFER_SENT,
         MilestoneKey.OPERA_BLOCK,
+        MilestoneKey.OFFER_ACCEPTED,
         MilestoneKey.CONTRACT_SIGNED,
         MilestoneKey.INVOICE_ISSUED,
         MilestoneKey.PREPAYMENT_RECEIVED,
@@ -76,7 +76,8 @@ STEPS_BY_KIND: Final[dict[InquiryKind, tuple[MilestoneKey, ...]]] = {
         MilestoneKey.SETTLED,
     ),
     InquiryKind.BOOKING: (
-        MilestoneKey.CONFIRMATION_SENT,
+        MilestoneKey.OFFER_SENT,
+        MilestoneKey.OFFER_ACCEPTED,
         MilestoneKey.OPERA_BOOKING,
         MilestoneKey.INVOICE_ISSUED,
         MilestoneKey.PAYMENT_RECEIVED,
@@ -85,8 +86,9 @@ STEPS_BY_KIND: Final[dict[InquiryKind, tuple[MilestoneKey, ...]]] = {
     InquiryKind.AGREEMENT: (MilestoneKey.OFFER_SENT, MilestoneKey.CONTRACT_SIGNED),
     InquiryKind.EVENT: (
         MilestoneKey.HALL_VIEWING,
-        MilestoneKey.ESTIMATE_SENT,
+        MilestoneKey.OFFER_SENT,
         MilestoneKey.HALL_HELD,
+        MilestoneKey.OFFER_ACCEPTED,
         MilestoneKey.CONTRACT_SIGNED,
         MilestoneKey.PREPAYMENT_RECEIVED,
         MilestoneKey.HALL_CONFIRMED,
@@ -103,8 +105,10 @@ OPTIONAL_STEPS: Final = frozenset({MilestoneKey.HALL_VIEWING})
 VALUE_REQUIRED: Final = frozenset(
     {MilestoneKey.OPERA_BLOCK, MilestoneKey.OPERA_BOOKING, MilestoneKey.INVOICE_ISSUED}
 )
-# Ставит только руководитель отдела (§5, §9); запрос цены и «Утвердить» — #1514.
-HEAD_ONLY_STEPS: Final = frozenset({MilestoneKey.PRICE_APPROVED})
+# Ставит и снимает переход версии предложения (spec 0106 §4) — рукой нельзя (002).
+QUOTE_STEPS: Final = frozenset(
+    {MilestoneKey.PRICE_APPROVED, MilestoneKey.OFFER_SENT, MilestoneKey.OFFER_ACCEPTED}
+)
 
 # Какие виды ведёт отдел: номера — группы, брони, условия; залы — мероприятия и условия.
 KINDS_BY_DEPARTMENT: Final[dict[SalesDepartment, frozenset[InquiryKind]]] = {

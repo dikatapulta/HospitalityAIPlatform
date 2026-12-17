@@ -37,7 +37,9 @@ spec 0032). Раз в `worker_daily_summary_interval_seconds` —
 spec 0035 §8.1).
 Раз в `worker_stay_auto_checkout_interval_seconds` — `close_overdue_stays()`:
 автовыезд Stay, у которых вышел запас после расчётного часа (issue #225,
-spec 0043) — иначе забытый выезд держал бы комнату занятой вечно. Раз в
+spec 0043) — иначе забытый выезд держал бы комнату занятой вечно; тем же шагом
+`expire_quotes()` — «Истекло» у отправленных коммерческих предложений, чей срок
+прошёл (spec 0106 §4). Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
 со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058). Раз в
 `worker_timesheet_sync_interval_seconds` — `sync_punches()`: отметки терминалов
@@ -109,6 +111,7 @@ from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.documents import api as documents_api
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests import api as requests_api
+from hospitality.modules.sales import api as sales_api
 from hospitality.modules.table_booking import api as table_booking_api
 from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.platform.events import CanaryCreated, SuperadminActed, echo_canary_created
@@ -511,6 +514,14 @@ async def _run_cycle(
                 logger.error(
                     "stay_auto_checkout_failed",
                     error_code=guests_api.ERR_GUESTS_AUTO_CHECKOUT_FAILED,
+                    exc_info=True,
+                )
+            try:
+                await sales_api.expire_quotes()
+            except Exception:  # тот же класс шага — дата прошла; сбой не глушит автовыезд
+                logger.error(
+                    "sales.quote_expiry_failed",
+                    error_code=sales_api.ERR_SALES_QUOTE_EXPIRY_FAILED,
                     exc_info=True,
                 )
             last_stay_auto_checkout_at = now
