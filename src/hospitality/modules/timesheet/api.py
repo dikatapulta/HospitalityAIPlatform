@@ -15,9 +15,16 @@ from hospitality.modules.timesheet.balance import (
 )
 from hospitality.modules.timesheet.days import MAX_LIST_DAYS, list_days, recalculate_days
 from hospitality.modules.timesheet.errors import (
+    ERR_TIMESHEET_FILE_UNREADABLE,
     ERR_TIMESHEET_NOT_FOUND,
     ERR_TIMESHEET_NUMBER_TAKEN,
 )
+from hospitality.modules.timesheet.files import (
+    MAX_LISTED_DISCREPANCIES,
+    load_punch_file,
+    reconcile_clock_file,
+)
+from hospitality.modules.timesheet.manual_totals import reconcile_manual_totals
 from hospitality.modules.timesheet.models import PunchSource, ScheduleAccounting, ScheduleKind
 from hospitality.modules.timesheet.schedules import (
     assign_schedule,
@@ -30,7 +37,10 @@ from hospitality.modules.timesheet.schemas import (
     BLOCKING_DEVIATIONS,
     AssignmentCreate,
     AssignmentRead,
+    ClockDiscrepancy,
     ClockIdRead,
+    ClockReconciliation,
+    ClockSide,
     DayRead,
     Deviation,
     DeviationKind,
@@ -38,8 +48,10 @@ from hospitality.modules.timesheet.schemas import (
     EmployeeCreate,
     EmployeeFields,
     EmployeeRead,
+    ManualTotalsRow,
     OvertimeUsage,
     PeriodBalance,
+    PunchFileLoad,
     ScheduleFields,
     ScheduleRead,
     ShiftSpec,
@@ -59,15 +71,20 @@ from hospitality.modules.timesheet.sync import ERR_CLOCK_SYNC_FAILED, sync_punch
 __all__ = [
     "BLOCKING_DEVIATIONS",
     "ERR_CLOCK_SYNC_FAILED",
+    "ERR_TIMESHEET_FILE_UNREADABLE",
     "ERR_TIMESHEET_NOT_FOUND",
     "ERR_TIMESHEET_NUMBER_TAKEN",
+    "MAX_LISTED_DISCREPANCIES",
     "MAX_LIST_DAYS",
     "OVERTIME_DAY_LIMIT_MINUTES",
     "OVERTIME_MONTH_LIMIT_MINUTES",
     "OVERTIME_YEAR_LIMIT_MINUTES",
     "AssignmentCreate",
     "AssignmentRead",
+    "ClockDiscrepancy",
     "ClockIdRead",
+    "ClockReconciliation",
+    "ClockSide",
     "DayRead",
     "Deviation",
     "DeviationKind",
@@ -75,8 +92,10 @@ __all__ = [
     "EmployeeCreate",
     "EmployeeFields",
     "EmployeeRead",
+    "ManualTotalsRow",
     "OvertimeUsage",
     "PeriodBalance",
+    "PunchFileLoad",
     "PunchSource",
     "ScheduleAccounting",
     "ScheduleFields",
@@ -95,8 +114,11 @@ __all__ = [
     "list_employees",
     "list_schedules",
     "list_unmapped_clock_ids",
+    "load_punch_file",
     "map_clock_id",
     "recalculate_days",
+    "reconcile_clock_file",
+    "reconcile_manual_totals",
     "sync_punches",
     "unmap_clock_id",
     "update_employee",

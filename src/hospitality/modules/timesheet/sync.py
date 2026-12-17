@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Final
 
 import structlog
@@ -45,6 +46,9 @@ ERR_CLOCK_SYNC_FAILED: Final = "ERR-CLOCK-001"
 # Пачек за проход у одного отеля — не больше: первый проход после долгого простоя не держит
 # воркер, остаток заберёт следующий через 5 минут.
 MAX_BATCHES_PER_PASS: Final = 20
+# Отметок в одной вставке: 8 параметров на строку, предел asyncpg — 32 767; файл выгрузки
+# за месяц — десятки тысяч отметок.
+INSERT_CHUNK: Final = 1000
 
 
 async def sync_punches() -> int:
@@ -83,28 +87,30 @@ async def ingest_punches(
     if not punches:
         return 0
     tenant_id, now = current_tenant_id(), utc_now()
-    rows = [
-        {
-            "id": uuid.uuid4(),
-            "tenant_id": tenant_id,
-            "terminal_key": punch.terminal_key,
-            "clock_user_id": punch.clock_user_id,
-            "punched_at": punch.punched_at,
-            "direction": punch.direction,
-            "source": source,
-            "received_at": now,
-        }
-        for punch in punches
-    ]
-    result = await session.execute(
-        insert(TimesheetPunch)
-        .values(rows)
-        .on_conflict_do_nothing(
-            index_elements=["tenant_id", "terminal_key", "clock_user_id", "punched_at"]
+    inserted: list[tuple[str, datetime]] = []
+    for start in range(0, len(punches), INSERT_CHUNK):
+        rows = [
+            {
+                "id": uuid.uuid4(),
+                "tenant_id": tenant_id,
+                "terminal_key": punch.terminal_key,
+                "clock_user_id": punch.clock_user_id,
+                "punched_at": punch.punched_at,
+                "direction": punch.direction,
+                "source": source,
+                "received_at": now,
+            }
+            for punch in punches[start : start + INSERT_CHUNK]
+        ]
+        result = await session.execute(
+            insert(TimesheetPunch)
+            .values(rows)
+            .on_conflict_do_nothing(
+                index_elements=["tenant_id", "terminal_key", "clock_user_id", "punched_at"]
+            )
+            .returning(TimesheetPunch.clock_user_id, TimesheetPunch.punched_at)
         )
-        .returning(TimesheetPunch.clock_user_id, TimesheetPunch.punched_at)
-    )
-    inserted = [(number, moment) for number, moment in result]
+        inserted.extend((number, moment) for number, moment in result)
     await recalculate_for_punches(session, inserted, config)
     return len(inserted)
 

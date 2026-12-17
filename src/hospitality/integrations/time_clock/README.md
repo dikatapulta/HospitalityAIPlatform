@@ -2,9 +2,9 @@
 
 Реализации порта `TimeClockPort` (`shared/ports/time_clock.py`,
 [spec 0096](../../../../docs/specs/0096-timesheet.md) §3, [ADR-028](../../../../docs/adr/ADR-028-timesheet-clock-source.md)).
-Подключает только composition root — `worker.py` (синхронизация) зовёт `build_time_clock(settings)`
-и кладёт результат в порт (`set_time_clock`); `app.py` (файл в кабинете) — с PR загрузки
-отметок файлом (#1479). Ядро и модули
+Подключает только composition root — `worker.py` (синхронизация) и `app.py` (файл в кабинете,
+`timesheet_api.load_punch_file` и сверки) зовут `build_time_clock(settings)` и кладут результат
+в порт (`set_time_clock`). Ядро и модули
 адаптеры не импортируют (контракт 2 import-linter).
 
 ## Что умеет
@@ -26,7 +26,7 @@ CSV в UTF-8 с заголовком `terminal,clock_user_id,punched_at,directio
 
 **`punch_file`.** Журнала нет: `fetch_punches` отдаёт пустую пачку, курсор возвращает как есть —
 отель, перешедший с терминала на файл, не получает ERR-CLOCK-001 от старого курсора. Файл — CSV
-или XLSX до 10 МБ и 100 000 строк — читает песочница (`platform/file_sandbox.read_table_isolated`,
+или XLSX до 10 МБ, 100 000 строк и 500 000 ячеек (выгрузку длиннее — по неделям) — читает песочница (`platform/file_sandbox.read_table_isolated`,
 FOUNDATION §11). Образца выгрузки подрядчика пока нет, поэтому колонки ищутся по заголовку —
 списки названий в `punch_table.py`, на английском, как в программах ZKTeco, и на русском:
 
