@@ -46,7 +46,7 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.acks import ack_sheet, plan_acks
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
-from hospitality.modules.memos.attachments import memo_attachments
+from hospitality.modules.memos.attachments import memo_attachments, require_basis
 from hospitality.modules.memos.codec import (
     ACTION_REJECT,
     ACTION_RETURN,
@@ -142,17 +142,20 @@ async def _plan(
     acks: list[MemoAcknowledgement],
     intent: MemoIntent,
     revisions: list[MemoRevision],
+    attachments: list[MemoAttachmentRead],
 ) -> _Plan:
     """Маршрут и ознакомляемые действия: отправка записки собирает их по нынешним этапам
     и «Сотрудникам» и проверяет участников (кто-то мог уйти из отеля); остальные действия
     идут по листам. Пусты оба — отправить нечего (`empty`). Записка о возврате депозита
-    собирает маршрут шагами и расчёт по правилам на момент отправки (spec 0095 §4)."""
+    собирает маршрут шагами и расчёт по правилам на момент отправки (spec 0095 §4).
+    Денежная записка и возврат без вложения-основания не отправляются (§5.2, #1593)."""
     if not isinstance(intent, SendIntent) or memo.author_id != staff.user_id:
         return _Plan(route_of(rows), ack_ids(acks), memo_deposit(memo), tuple(revisions))
     if memo.kind is MemoKind.EXPLANATION:
         await check_explanation_addressee(staff, memo)
         return _Plan([], [])
     config = await hotel_config(staff.tenant_id)
+    require_basis(memo, config, attachments)
     deposit = None
     if is_deposit(memo):
         route, deposit = await plan_deposit_route(staff, memo, config)
@@ -224,7 +227,7 @@ async def begin_action(
         has_sample = await current_sample(session, staff.user_id) is not None
         attachments = await memo_attachments(session, memo)
         revisions = (await revision_rows(session, [memo.id]))[memo.id]
-    plan = await _plan(staff, memo, rows, acks, intent, revisions)
+    plan = await _plan(staff, memo, rows, acks, intent, revisions, attachments)
     prepared = _prepare(memo, rows, staff, intent, plan, attachments)
     if not has_sample:
         raise no_signature_sample()
@@ -265,7 +268,7 @@ async def complete_action(
         memo, rows, acks = await load_sheet(session, staff, memo_id)
         attachments = await memo_attachments(session, memo)
         revisions = (await revision_rows(session, [memo.id]))[memo.id]
-    plan = await _plan(staff, memo, rows, acks, intent, revisions)
+    plan = await _plan(staff, memo, rows, acks, intent, revisions, attachments)
     prepared = _prepare(memo, rows, staff, intent, plan, attachments)
     proof = await confirm_answer(staff, prepared.subject, answer)
     local_year = utc_now().astimezone((await hotel_config(staff.tenant_id)).tzinfo).year
@@ -273,7 +276,7 @@ async def complete_action(
         memo, rows, acks = await load_sheet(session, staff, memo_id, lock=True)
         attachments = await memo_attachments(session, memo)
         revisions = (await revision_rows(session, [memo.id]))[memo.id]
-        plan = await _plan(staff, memo, rows, acks, intent, revisions)
+        plan = await _plan(staff, memo, rows, acks, intent, revisions, attachments)
         again = _prepare(memo, rows, staff, intent, plan, attachments)
         if again.subject != prepared.subject:
             raise wrong_state()

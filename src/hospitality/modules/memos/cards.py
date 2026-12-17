@@ -223,6 +223,7 @@ def open_card(
             "withdrawn_at": memo.withdrawn_at,
             "questions": read_questions(questions),
             "attachments": list(attachments),
+            "monetary": memo.monetary,
             "content_intact": intact,
             "ack_service_keys": list(memo.ack_service_keys),
             "ack_user_ids": list(memo.ack_user_ids),

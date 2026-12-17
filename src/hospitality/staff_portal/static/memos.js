@@ -79,6 +79,8 @@
     /* «Возврат депозита» (static/memo_deposit.js): поля вместо получателей. */
     var deposit = window.NecturnMemoDeposit || null;
     var byTemplate = function () { return Boolean(deposit && deposit.active()); };
+    /* «Денежная записка» (#1593) — в блоке вложений; основание проверяет memo_attachments.js. */
+    var monetary = draft.querySelector("[data-memo-monetary]");
 
     var syncRecipients = function () {
       var picked = recipients.filter(function (box) { return box.checked; }).length;
@@ -142,7 +144,8 @@
         body: body.value.trim(),
         recipient_ids: recipients.filter(checked).map(function (box) { return box.value; }),
         ack_service_keys: ackServices.filter(checked).map(function (box) { return box.value; }),
-        ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; })
+        ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; }),
+        monetary: Boolean(monetary && monetary.checked && !byTemplate())
       };
     };
 
@@ -183,6 +186,10 @@
     sendButton.addEventListener("click", async function () {
       if (!byTemplate() && !recipients.some(checked) && !ackTotal()) {
         show(dstatus, dmsg.msgPickRecipients);
+        return;
+      }
+      if (window.NecturnMemoFiles && window.NecturnMemoFiles.basisMissing()) {
+        show(dstatus, dmsg.msgBasisRequired);
         return;
       }
       sendButton.disabled = true;

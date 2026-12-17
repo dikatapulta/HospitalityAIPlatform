@@ -76,7 +76,7 @@ class MemoDraftInput(BaseModel):
     добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя. «На
     ознакомление» (§13.1) — службы целиком и люди; раскрывает службы отправка. Шаблон
     «Возврат депозита» (spec 0095 §3) — с полями `deposit` и без получателей: маршрут задан
-    шаблоном."""
+    шаблоном. `monetary` — «Денежная записка» (§5.2, #1593): отправка требует вложение-основание."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -87,6 +87,7 @@ class MemoDraftInput(BaseModel):
     ack_service_keys: tuple[_ServiceKey, ...] = Field(default=(), max_length=MAX_ACK_SERVICES)
     ack_user_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_ACKNOWLEDGERS)
     deposit: DepositFields | None = None
+    monetary: bool = False
 
     @field_validator("recipient_ids", "ack_service_keys", "ack_user_ids")
     @classmethod
@@ -315,6 +316,8 @@ class MemoCard(MemoSummary):
     questions: list[QuestionRead] = []
     # Вложения в порядке «Приложений» (§5.2); сумма — от байтов хранилища.
     attachments: list[MemoAttachmentRead] = []
+    # Отметка автора «Денежная записка» (§5.2, #1593) — черновик показывает её отмеченной.
+    monetary: bool = False
     # Последние просмотры (`reading.MAX_VIEWS_READ`) по времени и их общее число.
     views: list[ViewRead]
     views_total: int = 0
