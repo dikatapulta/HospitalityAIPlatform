@@ -5,7 +5,9 @@
 ночные — всегда «Н», праздничные и выходные вне ночи — «РВ», остальное — «Я»; признанные
 сверхурочные — «С» сверх них; код отсутствия — без часов; выходной по графику без работы — «В».
 Итоги строки — числа дня как есть: «Ночных» и «Выходные и праздники» — части «Часов» и могут
-пересекаться (ночь в праздник входит в оба). Коды — `TimesheetConfig.codes` отеля.
+пересекаться (ночь в праздник входит в оба). Коды — `TimesheetConfig.codes` отеля; дни с кодом
+без часов считаются по смыслу кода (`AbsenceKind`), графу каждому смыслу ставит адаптер. График
+строки — названия графиков месяца: действующий на 1-е число и назначенные позже в этом месяце.
 
 Лист «Исправления» — строки журнала, задевающие месяц, по времени записи: день (у отсутствия на
 несколько дней — первый), работник, «что изменено» (`journal.change_text`), причина, кто и когда
@@ -18,7 +20,7 @@ from __future__ import annotations
 import calendar
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
@@ -27,7 +29,12 @@ from sqlalchemy import and_, or_, select
 
 from hospitality.modules.timesheet.days import hotel_config
 from hospitality.modules.timesheet.journal import change_text, latest_periods, ordered
-from hospitality.modules.timesheet.models import TimesheetDay, TimesheetEmployee
+from hospitality.modules.timesheet.models import (
+    TimesheetDay,
+    TimesheetEmployee,
+    TimesheetSchedule,
+    TimesheetScheduleAssignment,
+)
 from hospitality.modules.timesheet.month_models import PeriodStatus, TimesheetCorrection
 from hospitality.platform.config import load_tenant_name
 from hospitality.platform.staff_team import list_tenant_members
@@ -35,6 +42,7 @@ from hospitality.platform.timesheet_config import TimesheetCodes
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.accounting import (
+    AbsenceKind,
     ExportFile,
     TimesheetCorrectionRow,
     TimesheetDayEntry,
@@ -72,6 +80,19 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
             )
         )
         period = (await latest_periods(session, first, first)).get(first)
+        assigned: dict[uuid.UUID, list[tuple[date, str]]] = {}
+        for employee_id, valid_from, name in await session.execute(
+            select(
+                TimesheetScheduleAssignment.employee_id,
+                TimesheetScheduleAssignment.valid_from,
+                TimesheetSchedule.name,
+            )
+            .join(
+                TimesheetSchedule, TimesheetSchedule.id == TimesheetScheduleAssignment.schedule_id
+            )
+            .where(TimesheetScheduleAssignment.valid_from <= last)
+        ):
+            assigned.setdefault(employee_id, []).append((valid_from, name))
         with_days = {day.employee_id for day in days} | {row.employee_id for row in corrections}
         employees = (
             await session.scalars(
@@ -122,7 +143,14 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
         else None,
         absence_codes=absence,
         employees=tuple(
-            employee_row(item, by_employee.get(item.id, {}), first, last, codes, absence)
+            employee_row(
+                item,
+                by_employee.get(item.id, {}),
+                schedule_names(assigned.get(item.id, ()), first),
+                (first, last),
+                codes,
+                absence,
+            )
             for item in in_order
         ),
         corrections=tuple(
@@ -150,26 +178,31 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
     return exported
 
 
-def absence_codes(codes: TimesheetCodes) -> tuple[str, ...]:
-    """Коды отсутствия — столбцы «дней по кодам» в итогах."""
-    return (
-        codes.vacation,
-        codes.sick_leave,
-        codes.business_trip,
-        codes.unpaid_leave,
-        codes.unexplained_absence,
-        codes.truancy,
-    )
+def absence_codes(codes: TimesheetCodes) -> dict[AbsenceKind, str]:
+    """Коды дня без часов по смыслу — ими ведущий отмечает день, по ним итоги «дней с кодом»."""
+    return {kind: getattr(codes, kind.value) for kind in AbsenceKind}
+
+
+def schedule_names(assigned: Iterable[tuple[date, str]], first: date) -> str:
+    """«Пятидневка; 2/2 день»: назначения не позже конца месяца, раньше 1-го — только последнее."""
+    names: list[str] = []
+    for valid_from, name in sorted(assigned):
+        if valid_from <= first:
+            names = [name]
+        elif not names or names[-1] != name:
+            names.append(name)
+    return "; ".join(names)
 
 
 def employee_row(
     employee: TimesheetEmployee,
     days: dict[date, TimesheetDay],
-    first: date,
-    last: date,
+    schedule: str,
+    month: tuple[date, date],
     codes: TimesheetCodes,
-    absence: Sequence[str],
+    absence: Mapping[AbsenceKind, str],
 ) -> TimesheetEmployeeRow:
+    first, last = month
     month_days = [first.replace(day=number) for number in range(1, last.day + 1)]
     stored = [days[day] for day in month_days if day in days]
     absences = Counter(day.absence_code for day in stored if day.absence_code)
@@ -178,13 +211,14 @@ def employee_row(
         full_name=employee.full_name,
         position=employee.position or "",
         department=employee.department or "",
+        schedule=schedule,
         days=tuple(day_entries(days[day], codes) if day in days else () for day in month_days),
         days_worked=sum(1 for day in stored if day.worked_minutes > 0),
         hours=hours(sum(day.worked_minutes for day in stored)),
         night_hours=hours(sum(day.night_minutes for day in stored)),
         holiday_hours=hours(sum(day.holiday_minutes for day in stored)),
         overtime_hours=hours(sum(day.overtime_minutes for day in stored)),
-        absence_days=tuple(absences[code] for code in absence),
+        absence_days={kind: absences[code] for kind, code in absence.items()},
     )
 
 

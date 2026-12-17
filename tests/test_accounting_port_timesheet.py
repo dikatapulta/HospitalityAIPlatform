@@ -3,8 +3,9 @@
 Канон — `tests/test_accounting_port.py`: один набор на ВСЕ адаптеры, у каждого свой
 «читатель» файла. Контракт: строки «для 1С» — по одной на пару «день — вид времени», ровно
 из снимка; табельный номер с ведущими нулями цел; имя «Табель <месяц> <год>»; тот же снимок —
-те же байты. Ниже — раскладка Excel: шапка, пометка пробного месяца, клетки дня, итоги
-числами, группы по подразделениям, исправления, формул нет.
+те же байты. Ниже — раскладка Excel: шапка, пометка пробного месяца, графы формы ручного
+табеля отеля (#1597) и дни недели, клетки дня, итоги числами, группы по подразделениям,
+исправления, формул нет; лист «Табель» принимает обратно «Сверка с ручным табелем».
 """
 
 from __future__ import annotations
@@ -31,7 +32,10 @@ from hospitality.integrations.accounting.timesheet_xlsx import (
     TRIAL_MARK,
 )
 from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE
+from hospitality.modules.timesheet.manual_totals import ManualLine, manual_totals
+from hospitality.platform.file_table import read_table
 from hospitality.shared.ports.accounting import (
+    AbsenceKind,
     AccountingPort,
     TimesheetCorrectionRow,
     TimesheetDayEntry,
@@ -42,7 +46,7 @@ from hospitality.shared.ports.accounting import (
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 MONTH = date(2026, 2, 1)  # 28 дней
-ABSENCE = ("ОТ", "Б")
+ABSENCE = {AbsenceKind.VACATION: "ОТ", AbsenceKind.SICK_LEAVE: "Б"}
 Onec = tuple[str, str, str, Decimal | None]
 
 
@@ -64,8 +68,9 @@ def _row(
         hours=Decimal("19"),
         night_hours=Decimal("7"),
         holiday_hours=Decimal("0"),
-        overtime_hours=Decimal("0"),
-        absence_days=(1, 0),
+        overtime_hours=Decimal("1.5"),
+        absence_days={AbsenceKind.VACATION: 1, AbsenceKind.SICK_LEAVE: 0},
+        schedule="2/2 день" if department else "",
     )
 
 
@@ -215,7 +220,11 @@ def test_snapshot_rows_must_fit_the_month() -> None:
         )
     with pytest.raises(ValidationError):
         TimesheetDocument(
-            hotel="Отель", month=MONTH, trial=False, absence_codes=("ОТ",), employees=(row,)
+            hotel="Отель",
+            month=MONTH,
+            trial=False,
+            absence_codes={AbsenceKind.VACATION: "ОТ"},
+            employees=(row,),
         )
 
 
@@ -246,9 +255,10 @@ async def test_xlsx_sheets_in_order() -> None:
 async def test_xlsx_header_marks_trial_and_open_month() -> None:
     cells = (await _book(_sheet(trial=True)))[TIMESHEET_SHEET]
     assert cells["A1"] == "Отель «Тест»"
-    assert cells["A2"] == "Табель учёта рабочего времени за февраль 2026"
-    assert cells["A3"] == NOT_CLOSED
-    assert cells["A4"] == TRIAL_MARK
+    assert cells["A2"] == "ТАБЕЛЬ учёта рабочего времени"
+    assert cells["A3"] == "Период: февраль 2026"
+    assert cells["A4"] == NOT_CLOSED
+    assert cells["A5"] == TRIAL_MARK
     plain = (await _book(_sheet(trial=False)))[TIMESHEET_SHEET]
     assert TRIAL_MARK not in plain.values()
 
@@ -258,36 +268,81 @@ async def test_xlsx_closed_month_names_date_and_who() -> None:
         update={"closed_on": date(2026, 3, 2), "closed_by": "Сериков Ерлан"}
     )
     cells = (await _book(sheet))[TIMESHEET_SHEET]
-    assert cells["A3"] == "Закрыт 02.03.2026, Сериков Ерлан"
+    assert cells["A4"] == "Закрыт 02.03.2026, Сериков Ерлан"
 
 
-async def test_xlsx_rows_grouped_by_department_with_days_and_totals() -> None:
-    table = _rows((await _book(_sheet(trial=False)))[TIMESHEET_SHEET], _columns(5 + 28 + 5 + 2))
-    header = table[3]
-    assert header[:6] == ["№", "Табельный номер", "ФИО", "Должность", "Подразделение", "1"]
-    assert header[32] == "28"
-    assert header[33:] == [
-        "Дней явки",
-        "Часов",
-        "Ночных",
-        "Выходные и праздники",
-        "Сверхурочно",
-        "ОТ, дней",
-        "Б, дней",
+async def test_xlsx_timesheet_follows_the_hotel_form() -> None:
+    """Графы формы ручного табеля отеля в её порядке, дни недели под числами, правее — то,
+    чего в форме нет; строки по подразделениям (#1597)."""
+    table = _rows((await _book(_sheet(trial=False)))[TIMESHEET_SHEET], _columns(4 + 28 + 2 + 2 + 4))
+    header, weekdays = table[4], table[5]
+    assert header[:5] == ["№", "ФИО", "Должность", "График работы по штатному расписанию", "1"]
+    assert header[31] == "28"
+    assert header[32:] == [
+        "Итого отработано за месяц, часов",
+        "Отработано сверх нормы, часов",
+        "Кол-во дней трудового отпуска",
+        "Кол-во дней больничного",
+        "Отработано дней",
+        "Ночных, часов",
+        "Выходные и праздники, часов",
+        "Табельный номер",
     ]
-    assert table[4][0] == "Номерной фонд"
-    first = table[5]
-    assert first[:5] == ["1", "007", "Аманова Айгерим", "Горничная", "Номерной фонд"]
-    assert first[5 + 1 : 5 + 5] == ["Я 8", "Я 4 Н 7", "В", "ОТ"]
-    assert first[5] == ""
-    assert first[33:] == [Decimal(2), Decimal(19), Decimal(7), Decimal(0), Decimal(0)] + [
+    # 1 февраля 2026 — воскресенье.
+    assert weekdays[4:11] == ["вс", "пн", "вт", "ср", "чт", "пт", "сб"]
+    assert table[6][0] == "Номерной фонд"
+    first = table[7]
+    assert first[:4] == ["1", "Аманова Айгерим", "Горничная", "2/2 день"]
+    assert first[4] == ""
+    assert first[5:9] == ["Я 8", "Я 4 Н 7", "В", "ОТ"]
+    assert first[32:] == [
+        Decimal(19),
+        Decimal("1.5"),
         Decimal(1),
         Decimal(0),
+        Decimal(2),
+        Decimal(7),
+        Decimal(0),
+        "007",
     ]
-    assert table[6][1:3] == ["=1+1", "=HYPERLINK(1)"]  # текст, а не формула
-    assert table[7][0] == "Без подразделения"
-    assert table[8][:3] == ["3", "12", "Бекова Дана"]
-    assert table[8][5 + 8] == "Я 7,5"
+    assert (table[8][1], table[8][-1]) == ("=HYPERLINK(1)", "=1+1")  # текст, а не формула
+    assert table[9][0] == "Без подразделения"
+    assert table[10][:4] == ["3", "Бекова Дана", "Горничная", ""]
+    assert table[10][4 + 8] == "Я 7,5"
+    assert table[10][-1] == "12"
+
+
+async def test_xlsx_day_code_columns_in_the_hotel_form_order() -> None:
+    every = {kind: kind.value.upper() for kind in AbsenceKind}
+    row = _row("1", "Аманова Айгерим", "").model_copy(
+        update={"absence_days": {kind: 0 for kind in AbsenceKind}}
+    )
+    sheet = _sheet().model_copy(update={"absence_codes": every, "employees": (row,)})
+    header = _rows((await _book(sheet))[TIMESHEET_SHEET], _columns(4 + 28 + 2 + 8 + 4))[5]
+    assert header[34:42] == [
+        "Отработано стажировочных дней",
+        "Кол-во дней трудового отпуска",
+        "Кол-во дней больничного",
+        "Кол-во дней отпуска по уходу",
+        "Кол-во дней командировки",
+        "Кол-во дней отпуска без сохранения",
+        "Кол-во дней прогула",
+        "Кол-во дней неявки по невыясненной причине",
+    ]
+
+
+async def test_timesheet_sheet_reads_back_in_manual_reconciliation() -> None:
+    """Выгруженный «Табель» — годный файл «Сверки с ручным табелем»: по табельному номеру,
+    часы — «Итого отработано за месяц», дни — «Отработано дней»."""
+    exported = await OneCXlsxAccountingAdapter().export_timesheet(_sheet())
+    totals = manual_totals(read_table(exported.content))
+    assert not totals.by_name
+    assert {number: (line.days, line.minutes) for number, line in totals.lines.items()} == {
+        "007": (2, 19 * 60),
+        "=1+1": (2, 19 * 60),
+        "12": (2, 19 * 60),
+    }
+    assert all(isinstance(line, ManualLine) for line in totals.lines.values())
 
 
 async def test_xlsx_corrections_sheet_without_comments() -> None:
