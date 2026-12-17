@@ -16,10 +16,12 @@ import re
 import uuid
 
 from httpx import AsyncClient, Response
+from sqlalchemy import select
 
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
-from hospitality.platform.models import StaffRole
-from hospitality.shared.db import platform_session_scope
+from hospitality.platform.models import StaffAction, StaffActionLog, StaffRole
+from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import memos_deposit_texts as dtexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.tests.conftest import PortalHotel
@@ -37,6 +39,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     shared_redis,  # noqa: F401  (фикстура для pytest)
     stand,  # noqa: F401  (фикстура для pytest)
 )
+from tests.test_staff_auth import PASSWORD
 
 FIELDS = {"event_date": "2026-12-20", "cancel_date": "2026-12-15", "prepayment": "150000"}
 TIERS = [{"within_days": 3, "percent": 100}, {"within_days": 7, "percent": 50}]
@@ -72,6 +75,7 @@ def _settings(check: uuid.UUID, gm: uuid.UUID | None, **changes: object) -> dict
         "check_ids": [str(check)],
         "decider_id": str(gm) if gm else None,
         "execute_ids": [str(check)],
+        "password": PASSWORD,  # люди на шагах решают возврат денег — с паролем (sec#44)
         **changes,
     }
 
@@ -196,3 +200,35 @@ async def test_flag_off_hides_the_template(
     calc = await gm.post(f"{API}/deposit/calc", json=FIELDS, headers=SAME_ORIGIN)
     assert calc.status_code == 404
     assert "data-deposit" not in (await gm.get(f"{MEMOS}/new")).text
+
+
+async def _journal(tenant_id: uuid.UUID) -> list[StaffAction]:
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            return list(await session.scalars(select(StaffActionLog.action)))
+
+
+async def test_template_needs_the_savers_password(
+    stand: dict[str, AsyncClient], portal_hotel: PortalHotel
+) -> None:
+    """sec#44: люди на шагах решают возврат денег — без пароля того, кто сохраняет, и с
+    неверным — ERR-AUTH-017 и настройки нет; с паролем — строка журнала от него."""
+    await _hotel(portal_hotel.tenant_id)
+    gm = stand["boss"]
+    gm_id = await _member(gm, portal_hotel, "Ерлан Директор", StaffRole.MANAGER)
+    page = await gm.get(f"{MEMOS}/templates")
+    assert dtexts.SETTINGS_CONFIRM_HINT in page.text and 'name="password"' in page.text
+
+    for password in (None, "wrong-password!"):
+        body = {**_settings(gm_id, gm_id), "password": password}
+        refused = await gm.post(f"{API}/templates/deposit", json=body, headers=SAME_ORIGIN)
+        assert refused.status_code == 403
+        assert refused.json()["error"]["code"] == "ERR-AUTH-017"
+    assert await _journal(portal_hotel.tenant_id) == []
+    assert dtexts.NOT_READY in (await gm.get(f"{MEMOS}/templates")).text
+
+    saved = await gm.post(
+        f"{API}/templates/deposit", json=_settings(gm_id, gm_id), headers=SAME_ORIGIN
+    )
+    assert saved.status_code == 200, saved.text
+    assert await _journal(portal_hotel.tenant_id) == [StaffAction.MEMO_DEPOSIT_TEMPLATE_SAVED]
