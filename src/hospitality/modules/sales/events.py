@@ -10,7 +10,13 @@ from __future__ import annotations
 import uuid
 from typing import ClassVar
 
-from hospitality.modules.sales.models import InquiryKind, InquirySource, InquiryStatus
+from hospitality.modules.sales.models import (
+    InquiryKind,
+    InquirySource,
+    InquiryStatus,
+    PaymentKind,
+)
+from hospitality.modules.sales.money_models import ReceiptDirection, ReceiptSource
 from hospitality.modules.sales.quote_models import QuoteStatus
 from hospitality.platform.sales_access import SalesDepartment
 from hospitality.shared.events import DomainEvent
@@ -62,3 +68,31 @@ class SalesQuoteStatusChanged(DomainEvent):
     version: int
     from_status: QuoteStatus | None
     to_status: QuoteStatus
+
+
+class SalesReceiptRecorded(DomainEvent):
+    """Факт «записано поступление» (spec 0107 §4): «Получена информация об оплате» — не оплата.
+
+    Подписчик задач (#1514) ставит задачу менеджеру запроса (нет запроса — руководителю
+    отдела); `closed_inquiry` — «Оплата по закрытому запросу»: задача ещё и руководителю. Без
+    плательщика, назначения и суммы."""
+
+    event_name: ClassVar[str] = "sales_receipt.recorded"
+
+    receipt_id: uuid.UUID
+    inquiry_id: uuid.UUID | None
+    direction: ReceiptDirection
+    source: ReceiptSource
+    closed_inquiry: bool = False
+
+
+class SalesPaymentConfirmed(DomainEvent):
+    """Факт «человек подтвердил оплату по вехе» — одно событие на веху подтверждения; обзор
+    («Получено денег», #1514) пересчитывает свой показатель. Без сумм и плательщика."""
+
+    event_name: ClassVar[str] = "sales_payment.confirmed"
+
+    payment_id: uuid.UUID
+    inquiry_id: uuid.UUID
+    kind: PaymentKind
+    receipt_id: uuid.UUID

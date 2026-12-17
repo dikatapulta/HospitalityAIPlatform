@@ -13,7 +13,6 @@ from sqlalchemy.exc import IntegrityError
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.tests.conftest import (
     Hotel,
-    add_member,
     configure,
     create,
     hotel_today,
@@ -135,32 +134,22 @@ async def test_link_card_shows_state_without_money(hotel: Hotel) -> None:
         assert error.value.code == sales_api.ERR_SALES_NOT_FOUND
 
 
-async def test_payment_is_confirmed_by_permission(hotel: Hotel) -> None:
+async def test_accountant_sees_payments_but_does_not_add_them(hotel: Hotel) -> None:
     read = await create(hotel, rooms_inquiry(4))
     with tenant_context(hotel.tenant_id):
-        payments = [
-            await sales_api.add_payment(
-                hotel.rooms,
-                read.id,
-                sales_api.PaymentCreate(
-                    kind=sales_api.PaymentKind.PREPAYMENT,
-                    amount=Decimal("100000"),
-                    due_date=hotel_today(),
-                ),
-            )
-            for _ in range(2)
-        ]
-        # Бухгалтер не ведёт отдел, но подтверждает оплату (spec 0108 §3).
-        paid = await sales_api.mark_payment_paid(hotel.accountant, payments[0].id, basis="П/п 1")
-        assert paid.paid_by_user_id == hotel.accountant.user_id
+        payment = await sales_api.add_payment(
+            hotel.rooms,
+            read.id,
+            sales_api.PaymentCreate(
+                kind=sales_api.PaymentKind.PREPAYMENT,
+                amount=Decimal("100000"),
+                due_date=hotel_today(),
+            ),
+        )
+        # Бухгалтер не ведёт отдел: вехи видит, деньги подтверждает (test_money), но не ставит.
         assert [p.id for p in await sales_api.list_payments(hotel.accountant, read.id)] == [
-            p.id for p in payments
+            payment.id
         ]
-        only_accountant = await add_member(hotel.tenant_id, ["rooms:member", "-confirm_payment"])
-        for actor in (hotel.viewer, only_accountant):
-            with pytest.raises(AppError) as error:
-                await sales_api.mark_payment_paid(actor, payments[1].id, basis="П/п 2")
-            assert error.value.code == sales_api.ERR_SALES_FORBIDDEN
         with pytest.raises(AppError) as error:
             await sales_api.add_payment(
                 hotel.accountant,
