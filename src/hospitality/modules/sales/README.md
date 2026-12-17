@@ -114,7 +114,7 @@ spec 0098 §10): `group_min_rooms` (10), `group_manager_ids`, `booking_category_
 канону 0002; строки ПД — [PII_REGISTRY.md](../../../../docs/PII_REGISTRY.md). Срок клиентов
 (`client_retention_days`) джобой пока не применяется — запись
 [later](../../../../docs/later/2026-12-16-pr1512-sales-retention.md); срок замещений не назван —
-[later](../../../../docs/later/2026-12-17-pr0000-sales-substitution-retention.md).
+[later](../../../../docs/later/2026-12-17-pr1624-sales-substitution-retention.md).
 
 **«Проверено в PMS»** (spec 0098 §5) — строка `sales_availability_checks` с отпечатком строк расчёта
 (тип, число номеров, даты; без них — дат и числа номеров шапки). Правка дат, числа номеров или
