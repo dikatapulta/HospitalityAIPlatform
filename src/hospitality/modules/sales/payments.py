@@ -154,6 +154,9 @@ async def update_payment(
             setattr(payment, field, value)
         payment.quote_id = await _accepted_quote(session, row.id)
         await session.flush()
+        # Сумма до подтверждённого закрывает веху — шаг денег ставится сразу, а не при
+        # следующем подтверждении.
+        await sync_money_steps(session, actor, row)
         read = await _read(session, payment)
     logger.info(
         "sales.payment_updated",

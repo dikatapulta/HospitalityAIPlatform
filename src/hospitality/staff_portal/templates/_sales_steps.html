@@ -1,6 +1,7 @@
 {# Карточка запроса: «Шаги», «Следующий шаг» одной кнопкой и статус (spec 0098 §4–§5).
    Контекст — sales_card.inquiry_context; path — адрес действий запроса. Три шага версии
-   предложения (`by_quote`) отмечаются сами переходом КП — кнопки у них нет. #}
+   предложения и два шага денег (`next_step.auto` — подсказка) отмечаются сами — кнопки
+   у них нет. #}
 <section class="card page-section">
   <h2 class="section-title">Шаги</h2>
   <ol class="sales-steps">
@@ -19,8 +20,8 @@
   {% if next_step and inquiry.editable %}
   <div class="sales-next">
     <h3 class="sales-next-title">Следующий шаг: {{ next_step.label }}</h3>
-    {% if next_step.by_quote %}
-    <p class="hint">{{ by_quote }}</p>
+    {% if next_step.auto %}
+    <p class="hint">{{ next_step.auto }}</p>
     {% elif next_step.value_label %}
     <form class="form sales-inline" data-sales-form data-path="{{ path }}/milestones">
       <input type="hidden" name="key" value="{{ next_step.key }}">

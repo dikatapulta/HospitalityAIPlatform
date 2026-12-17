@@ -1,0 +1,153 @@
+{# Карточка запроса: «Коммерческое предложение» (spec 0106 §4–§5, #1642). Контекст —
+   sales_quotes.quote_context; path — адрес действий запроса. Версии последней первой; у последней —
+   кнопки по её статусу; черновик правится формой [data-quote-form]: строки [data-quote-line]
+   (data-line-kind room|event), поля строки — [data-field] (+data-int — целое, +data-money — сумма),
+   «+ Номера» / «+ Строка сметы» — [data-line-add] клонирует template[data-line-template],
+   «Убрать» — [data-line-remove]. Ответ клиента — форма с [data-bool]. #}
+{% macro line_row(line, kinds) %}
+<fieldset class="sales-line" data-quote-line data-line-kind="{{ line.kind }}">
+  {% if line.kind == "room" %}
+  <legend>Номера</legend>
+  <div class="sales-pair">
+    <label>Тип номера<input data-field="room_type" maxlength="63" value="{{ line.room_type }}" required></label>
+    <label>Номеров<input data-field="rooms" data-int type="number" min="1" inputmode="numeric" value="{{ line.rooms }}" required></label>
+    <label>Из них бесплатно<input data-field="comp_rooms" data-int type="number" min="0" inputmode="numeric" value="{{ line.comp_rooms }}"></label>
+  </div>
+  <div class="sales-pair">
+    <label>Заезд<input data-field="check_in" type="date" value="{{ line.check_in }}" required></label>
+    <label>Выезд<input data-field="check_out" type="date" value="{{ line.check_out }}" required></label>
+  </div>
+  <div class="sales-pair">
+    <label>Цена за ночь, ₸<input data-field="price" data-money inputmode="decimal" value="{{ line.price }}"></label>
+    <label>Скидка суммой, ₸<input data-field="discount" data-money inputmode="decimal" value="{{ line.discount }}"></label>
+  </div>
+  <label>Что включено<input data-field="included" maxlength="255" value="{{ line.included }}" placeholder="Например: завтрак, парковка"></label>
+  {% else %}
+  <legend>Строка сметы</legend>
+  <div class="sales-pair">
+    <label>Вид<select data-field="event_kind">
+      {% for item in kinds %}<option value="{{ item.value }}"{% if item.value == line.event_kind %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select></label>
+    <label>Название<input data-field="title" maxlength="120" value="{{ line.title }}" required></label>
+  </div>
+  <div class="sales-pair">
+    <label>Количество<input data-field="quantity" data-money inputmode="decimal" value="{{ line.quantity }}" required></label>
+    <label>Цена, ₸ (у сбора — %)<input data-field="price" data-money inputmode="decimal" value="{{ line.price }}"></label>
+    <label>Скидка суммой, ₸<input data-field="discount" data-money inputmode="decimal" value="{{ line.discount }}"></label>
+  </div>
+  {% endif %}
+  <button type="button" class="btn btn-ghost" data-line-remove>Убрать строку</button>
+</fieldset>
+{% endmacro %}
+<section class="card page-section">
+  <div class="sales-section-head">
+    <h2 class="section-title">Коммерческое предложение</h2>
+    {% if quote_editor and not quote_versions %}
+    <button type="button" class="btn btn-primary" data-toggle="quote-editor" aria-expanded="false">Составить предложение</button>
+    {% endif %}
+  </div>
+  {% if availability %}
+  <div class="sales-availability">
+    <p>{{ availability.text }}</p>
+    {% if availability.group %}<p class="hint">{{ availability.group }}</p>{% endif %}
+    {% if availability.button and availability.has_rooms %}
+    <button type="button" class="btn btn-secondary" data-sales-act data-path="{{ path }}/availability" data-confirm="{{ availability.confirm }}">Проверено в PMS</button>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if quote_texts.no_letterhead and (quote_editor or quote_actions) %}<p class="hint">{{ quote_texts.no_letterhead }}</p>{% endif %}
+  {% if not quote_versions %}<p class="hint">{{ quote_texts.none }}</p>{% endif %}
+
+  {% for v in quote_versions %}
+  <details class="sales-quote"{% if loop.first and not quote_editor %} open{% endif %}>
+    <summary><strong>{{ v.label }}</strong> · {{ v.status }} · {{ v.total }}</summary>
+    {% if v.lines %}
+    <ul class="sales-plain sales-quote-lines">
+      {% for line in v.lines %}<li><span>{{ line.what }}</span> <span class="hint">{{ line.detail }}</span> <strong>{{ line.amount }}</strong></li>{% endfor %}
+    </ul>
+    {% endif %}
+    <p><strong>Итог: {{ v.total }}</strong> · {{ v.vat }} · действует до {{ v.valid_until }}</p>
+    {% if v.payment_terms %}<p class="sales-note">Оплата: {{ v.payment_terms }}</p>{% endif %}
+    {% if v.cancellation_terms %}<p class="sales-note">Отмена: {{ v.cancellation_terms }}</p>{% endif %}
+    {% if v.changes %}
+    <h3 class="sales-sub">Что изменилось против версии {{ v.previous }}</h3>
+    <ul class="sales-plain">
+      {% for change in v.changes %}<li>{{ change.what }}: было «{{ change.before }}», стало «{{ change.after }}»</li>{% endfor %}
+    </ul>
+    {% endif %}
+    <ul class="sales-log">
+      {% for line in v.history %}<li class="hint">{{ line }}</li>{% endfor %}
+    </ul>
+    <div class="sales-actions">
+      {% if v.pdf %}<a class="btn btn-secondary" href="{{ v.pdf }}" download>Скачать PDF</a>{% endif %}
+      {% if loop.first and quote_actions %}{% set a = quote_actions %}
+      {% if a.submit %}<button type="button" class="btn btn-primary" data-sales-act data-path="/quotes/{{ v.id }}/submit">На утверждение</button>{% endif %}
+      {% if a.send %}<button type="button" class="btn btn-primary" data-sales-act data-path="/quotes/{{ v.id }}/send"
+        data-confirm="Отметить, что {{ v.label }} отправлено клиенту? Письмом отсюда предложение пока не уходит — отправьте PDF сами.">Отправить клиенту</button>{% endif %}
+      {% if a.approve %}
+      <button type="button" class="btn btn-primary" data-toggle="quote-approve" aria-expanded="false">Утвердить</button>
+      <button type="button" class="btn btn-secondary" data-toggle="quote-return" aria-expanded="false">Вернуть на доработку</button>
+      {% endif %}
+      {% if a.accept %}<button type="button" class="btn btn-primary" data-toggle="quote-accept" aria-expanded="false">Клиент согласился</button>{% endif %}
+      {% if a.answer %}<button type="button" class="btn btn-secondary" data-toggle="quote-decline" aria-expanded="false">Клиент отказался</button>{% endif %}
+      {% if a.revise %}<button type="button" class="btn btn-ghost" data-sales-act data-path="/quotes/{{ v.id }}/revise" data-confirm="{{ a.revise_confirm }}">{{ a.revise_label }}</button>{% endif %}
+      {% endif %}
+    </div>
+    {% if loop.first and quote_actions %}{% set a = quote_actions %}
+    {% if a.waits %}<p class="hint">{{ quote_texts.waits }}</p>{% endif %}
+    {% if a.approve %}
+    <form class="form" data-panel="quote-approve" data-sales-form data-path="/quotes/{{ v.id }}/approve" hidden>
+      {% if a.own %}<p class="hint">{{ quote_texts.own }}</p>{% endif %}
+      <label for="quote-approve-comment">Комментарий{% if not a.own %} (необязательно){% endif %}</label>
+      <textarea id="quote-approve-comment" name="comment" rows="2" maxlength="500"{% if a.own %} required{% endif %}></textarea>
+      <p class="error" data-form-status role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">Утвердить</button>
+    </form>
+    <form class="form" data-panel="quote-return" data-sales-form data-path="/quotes/{{ v.id }}/return" hidden>
+      <label for="quote-return-comment">Что поправить</label>
+      <textarea id="quote-return-comment" name="comment" rows="2" maxlength="500" required></textarea>
+      <p class="error" data-form-status role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">Вернуть на доработку</button>
+    </form>
+    {% endif %}
+    {% if a.answer %}
+    {% for panel, accepted, title in (("quote-accept", "true", "Клиент согласился"), ("quote-decline", "false", "Клиент отказался")) %}
+    {% if accepted == "false" or a.accept %}
+    <form class="form" data-panel="{{ panel }}" data-sales-form data-path="/quotes/{{ v.id }}/answer" hidden>
+      <input type="hidden" name="accepted" value="{{ accepted }}" data-bool>
+      <label for="{{ panel }}-basis">Основание — где клиент ответил</label>
+      <input id="{{ panel }}-basis" name="basis" maxlength="255" required placeholder="Например: письмо от 12 мая или звонок, записан разговор">
+      <p class="error" data-form-status role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">{{ title }}</button>
+    </form>
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+    {% endif %}
+  </details>
+  {% endfor %}
+
+  {% if quote_editor %}
+  <form class="form" data-panel="quote-editor" data-sales-form data-quote-form data-path="{{ path }}/quote"{% if not quote_versions %} hidden{% endif %}>
+    <h3 class="sales-sub">{% if quote_versions %}Черновик {{ quote_versions[0].label }}{% else %}Новое предложение{% endif %}</h3>
+    <div class="sales-lines" data-lines>
+      {% for line in quote_editor.lines %}{{ line_row(line, quote_event_kinds) }}{% endfor %}
+    </div>
+    <div class="sales-actions">
+      <button type="button" class="btn btn-secondary" data-line-add="room">+ Номера</button>
+      <button type="button" class="btn btn-secondary" data-line-add="event">+ Строка сметы</button>
+    </div>
+    <template data-line-template="room">{{ line_row({"kind": "room", "room_type": "", "rooms": "", "comp_rooms": "", "check_in": "", "check_out": "", "price": "", "discount": "", "included": ""}, quote_event_kinds) }}</template>
+    <template data-line-template="event">{{ line_row({"kind": "event", "event_kind": "item", "title": "", "quantity": "1", "price": "", "discount": ""}, quote_event_kinds) }}</template>
+    <label for="quote-valid">Предложение действует до</label>
+    <input id="quote-valid" name="valid_until" type="date" value="{{ quote_editor.valid_until }}">
+    <label for="quote-payment">Условия оплаты</label>
+    <textarea id="quote-payment" name="payment_terms" rows="2" maxlength="2000">{{ quote_editor.payment_terms }}</textarea>
+    <label for="quote-cancellation">Условия отмены</label>
+    <textarea id="quote-cancellation" name="cancellation_terms" rows="2" maxlength="2000">{{ quote_editor.cancellation_terms }}</textarea>
+    <p class="hint">{{ quote_texts.edit_hint }}</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Сохранить черновик</button>
+  </form>
+  {% endif %}
+</section>

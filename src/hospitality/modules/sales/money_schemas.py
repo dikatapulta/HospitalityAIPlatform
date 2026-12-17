@@ -58,6 +58,14 @@ class PaymentUpdate(BaseModel):
     due_date: date | None = None
     invoice_number: str | None = Field(default=None, min_length=1, max_length=64)
 
+    @model_validator(mode="after")
+    def _no_null_amount_or_due(self) -> Self:
+        """Сумму и срок не стирают: явный `null` — 422, а не 500 на NOT NULL."""
+        for field in ("amount", "due_date"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
 
 class RefundCreate(BaseModel):
     """Веха возврата (§4): сколько и к какому сроку вернуть; депозит банкета — номер записки."""
@@ -188,6 +196,10 @@ class AllocationRead(BaseModel):
     confirmed_by_user_id: uuid.UUID | None
     confirmed_at: datetime | None
     on_behalf_of_user_id: uuid.UUID | None
+    # Подпись строки «П-{n} · Предоплата» в кабинете: веха может быть у другого запроса.
+    inquiry_id: uuid.UUID | None = None
+    inquiry_number: int | None = None
+    payment_kind: PaymentKind | None = None
 
 
 class HintReason(enum.StrEnum):

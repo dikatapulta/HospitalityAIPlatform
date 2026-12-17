@@ -195,11 +195,18 @@ async def suggest_allocation(session: AsyncSession, receipt: SalesReceipt) -> Al
 async def build_receipt_read(
     session: AsyncSession, actor: SalesActor, receipt: SalesReceipt, config: TenantConfig
 ) -> ReceiptRead:
-    allocations = await session.scalars(
-        select(SalesReceiptAllocation)
-        .where(SalesReceiptAllocation.receipt_id == receipt.id)
-        .order_by(SalesReceiptAllocation.allocated_at)
-    )
+    allocations = [
+        AllocationRead.model_validate(allocation).model_copy(
+            update={"inquiry_id": inquiry_id, "inquiry_number": number, "payment_kind": kind}
+        )
+        for allocation, kind, inquiry_id, number in await session.execute(
+            select(SalesReceiptAllocation, SalesPayment.kind, SalesInquiry.id, SalesInquiry.number)
+            .join(SalesPayment, SalesPayment.id == SalesReceiptAllocation.payment_id)
+            .join(SalesInquiry, SalesInquiry.id == SalesPayment.inquiry_id)
+            .where(SalesReceiptAllocation.receipt_id == receipt.id)
+            .order_by(SalesReceiptAllocation.allocated_at)
+        )
+    ]
     hint = await suggest_allocation(session, receipt)
     if hint is not None:
         department = await session.scalar(
@@ -210,7 +217,7 @@ async def build_receipt_read(
     duplicates = await find_duplicates(session, receipt, config.sales.receipt_match_days)
     return ReceiptRead.model_validate(receipt).model_copy(
         update={
-            "allocations": [AllocationRead.model_validate(a) for a in allocations],
+            "allocations": allocations,
             "hint": hint,
             "possible_duplicates": [
                 DuplicateCandidate(

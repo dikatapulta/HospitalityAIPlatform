@@ -1,5 +1,6 @@
-"""Страницы раздела «Продажи» (spec 0098 §4, §7; #1513): «Запросы» с отборами, «Клиенты»,
-карточка запроса и карточка клиента.
+"""Страницы раздела «Продажи» (spec 0098 §4, §7; #1513, #1642): «Запросы» с отборами, «Клиенты»,
+«Деньги» (`?dept=`, `?show=`), карточка запроса и карточка клиента, «Скачать PDF» версии
+коммерческого предложения.
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, затем отметка доступа
 (`sales.require_view`, 404 без неё или при выключенном разделе). Действия — `sales_api.py`,
@@ -17,7 +18,8 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.modules.sales import api as sales_api
-from hospitality.staff_portal import pages, sales, sales_card, sales_views
+from hospitality.platform.files import attachment_disposition
+from hospitality.staff_portal import pages, sales, sales_card, sales_money, sales_views
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -132,3 +134,54 @@ async def sales_client_page(request: Request, tenant_slug: str, client_id: uuid.
     context = sales_views.page_context(result, actor, config, sales_views.TAB_CLIENTS)
     context.update(await sales_card.client_context(result, actor, config, client_id))
     return await pages.hotel_page(result, "sales_client.html", **context)
+
+
+@router.get(
+    "/{tenant_slug}/sales/money",
+    response_class=HTMLResponse,
+    summary="«Продажи»: деньги отдела — поступления, подтверждение, задолженность (spec 0107 §5)",
+)
+async def sales_money_page(
+    request: Request, tenant_slug: str, dept: str | None = None, show: str | None = None
+) -> Response:
+    """Не ведёт отдел, не видит его денег и не подтверждает оплату — 404, как без отметки."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await sales.require_view(result)
+    actor = await sales.actor_of(result)
+    context = sales_views.page_context(result, actor, config, sales_views.TAB_MONEY)
+    context.update(await sales_money.tab_context(result, actor, config, department=dept, show=show))
+    context.update(
+        memos_api=f"/staff/{result.tenant_slug}/api/sales/receipts",
+        confirm_messages=sales_card.CONFIRM_MESSAGES,
+        signature_href="#",
+    )
+    return await pages.hotel_page(result, "sales.html", **context)
+
+
+@router.get(
+    "/{tenant_slug}/sales/quotes/{quote_id}.pdf",
+    summary="«Продажи»: PDF версии коммерческого предложения (spec 0106 §5)",
+    include_in_schema=False,
+)
+async def sales_quote_pdf(request: Request, tenant_slug: str, quote_id: uuid.UUID) -> Response:
+    """Вложением, без кэша: в листе контактное лицо клиента. «Смотрит» — 403 ERR-SALES-006,
+    чужой отдел — 404, бланк не настроен — 409 ERR-SALES-034 (проверяет модуль)."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    await sales.require_view(result)
+    actor = await sales.actor_of(result)
+    pdf = await sales_api.render_quote_pdf(actor, quote_id)
+    return Response(
+        content=pdf.content,
+        media_type=pdf.content_type,
+        headers={
+            "Content-Disposition": attachment_disposition(pdf.filename),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

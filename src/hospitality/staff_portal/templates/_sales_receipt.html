@@ -1,0 +1,78 @@
+{# Поступление одной карточкой (spec 0107 §4–§5, #1642) — в разделе «Деньги» карточки запроса
+   и во вкладке «Деньги». Контекст — sales_money.receipt_view. Кнопки — data-sales-act
+   (адрес действий — data-endpoint страницы); «Подтвердить оплату» — [data-sales-confirm]
+   (+data-receipt, +data-allocations JSON, +data-confirm) открывает окно _memo_confirm.html;
+   «Не наша оплата» — форма в панели receipt-foreign-<id>. #}
+{% macro receipt_card(r) %}
+<li class="card sales-receipt">
+  <div class="sales-row-head"><strong>{{ r.title }}</strong>{% if r.outgoing %} · возврат клиенту{% endif %}
+    <span class="badge">{{ r.state }}</span></div>
+  <p class="hint">{{ r.source }}{% if r.payer %} · {{ r.payer }}{% endif %}{% if r.inquiry %} · <a href="{{ r.inquiry.href }}">{{ r.inquiry.label }}</a>{% endif %}</p>
+  {% if r.purpose %}<p class="sales-note">Назначение: {{ r.purpose }}</p>{% endif %}
+  {% if r.closed_inquiry %}<p class="sales-mark">{{ r.closed_inquiry }}</p>{% endif %}
+  {% if r.foreign_reason %}<p class="hint">Причина: {{ r.foreign_reason }}</p>{% endif %}
+  {% if r.allocations %}
+  <ul class="sales-plain">
+    {% for item in r.allocations %}
+    <li><span>{{ item.line }}</span> <span class="hint">{{ item.by }}</span>
+      {% if item.confirmed %}<span class="hint">· {{ item.confirmed }}</span>{% else %}<span class="sales-mark">ждёт подтверждения</span>{% endif %}
+      {% if item.remove %}<button type="button" class="btn btn-ghost" data-sales-act data-path="/allocations/{{ item.id }}/remove"
+        data-confirm="Снять это распределение? Деньги снова станут неотнесёнными.">Снять</button>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if r.unallocated %}<p class="hint">Не отнесено: {{ r.unallocated }}</p>{% endif %}
+  {% if r.hint %}
+  <div class="sales-actions"><p class="hint">{{ r.hint.text }}</p>
+    <button type="button" class="btn btn-secondary" data-sales-act data-path="/allocations" data-payload='{{ r.hint.payload | tojson }}'>Отнести</button></div>
+  {% endif %}
+  {% for dup in r.duplicates %}
+  <div class="sales-actions"><p class="sales-mark">{{ dup.text }}</p>
+    <button type="button" class="btn btn-secondary" data-sales-act data-path="/receipts/{{ r.id }}/same" data-payload='{{ {"other_id": dup.other} | tojson }}'
+      data-confirm="Это то же поступление? В суммах оно будет учтено один раз.">Это то же поступление</button>
+    <button type="button" class="btn btn-ghost" data-sales-act data-path="/receipts/{{ r.id }}/different" data-payload='{{ {"other_id": dup.other} | tojson }}'>Это другое</button></div>
+  {% endfor %}
+  {% if r.confirm or r.foreign %}
+  <div class="sales-actions">
+    {% if r.confirm %}<button type="button" class="btn btn-primary" data-sales-confirm data-receipt="{{ r.id }}"
+      data-allocations='{{ r.confirm.ids | tojson }}' data-confirm="{{ r.confirm.text }}">{{ r.confirm.label }}</button>{% endif %}
+    {% if r.foreign %}<button type="button" class="btn btn-ghost" data-toggle="receipt-foreign-{{ r.id }}" aria-expanded="false">Не наша оплата</button>{% endif %}
+  </div>
+  {% endif %}
+  {% if r.foreign %}
+  <form class="form" data-panel="receipt-foreign-{{ r.id }}" data-sales-form data-path="/receipts/{{ r.id }}/foreign" hidden>
+    <label for="foreign-{{ r.id }}">Почему это не наша оплата</label>
+    <input id="foreign-{{ r.id }}" name="reason" maxlength="500" required>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Не наша оплата</button>
+  </form>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# Форма «Добавить поступление» (spec 0107 §6): в карточке — с inquiry_id, во вкладке — без. #}
+{% macro receipt_form(panel, inquiry_id=None) %}
+<form class="form" data-panel="{{ panel }}" data-sales-form data-path="/receipts" hidden>
+  {% if inquiry_id %}<input type="hidden" name="inquiry_id" value="{{ inquiry_id }}">{% endif %}
+  <label for="{{ panel }}-direction">Что за деньги</label>
+  <select id="{{ panel }}-direction" name="direction">
+    <option value="in">От клиента</option>
+    <option value="out">Возврат клиенту</option>
+  </select>
+  <div class="sales-pair">
+    <label>Дата<input name="received_on" type="date" required></label>
+    <label>Сумма, ₸<input name="amount" data-money inputmode="decimal" required></label>
+  </div>
+  <div class="sales-pair">
+    <label>Плательщик<input name="payer_name" maxlength="255"></label>
+    <label>БИН/ИИН<input name="payer_bin_iin" inputmode="numeric" pattern="[0-9]{12}" maxlength="12"></label>
+  </div>
+  <label for="{{ panel }}-purpose">Назначение платежа</label>
+  <input id="{{ panel }}-purpose" name="purpose" maxlength="500">
+  <label for="{{ panel }}-basis">Основание — номер платёжки</label>
+  <input id="{{ panel }}-basis" name="basis" maxlength="128" required>
+  <p class="hint">Поступление — ещё не оплата: оплатой его делает подтверждение человеком.</p>
+  <p class="error" data-form-status role="alert" hidden></p>
+  <button type="submit" class="btn btn-primary">Добавить поступление</button>
+</form>
+{% endmacro %}

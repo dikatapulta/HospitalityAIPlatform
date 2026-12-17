@@ -1,0 +1,51 @@
+{# Вкладка «Деньги» (spec 0107 §5, #1642): отдел, очереди «Новые поступления» · «Без запроса» ·
+   «Ждут подтверждения» · «Задолженность», поступления карточками и долги таблицей. Контекст —
+   sales_money.tab_context; поступление — макрос _sales_receipt.html, окно «Подтвердить
+   оплату» — _memo_confirm.html (подключает sales.html). #}
+{% from "_sales_receipt.html" import receipt_card, receipt_form %}
+{% set tab_data = money_tab %}
+{% if tab_data.departments %}
+<nav class="chips chips-wrap" aria-label="Отдел">
+  {% for item in tab_data.departments %}
+  <a class="chip{% if item.current %} chip-active{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+<nav class="chips chips-wrap" aria-label="Деньги отдела">
+  {% for item in tab_data.queues %}
+  <a class="chip{% if item.current %} chip-active{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
+  {% endfor %}
+</nav>
+{% if tab_data.add_receipt %}
+<section class="card page-section">
+  <div class="sales-section-head">
+    <p class="hint">Деньги, о которых узнали из банка или от клиента, — поступлением. Запрос к нему найдётся позже.</p>
+    <button type="button" class="btn btn-secondary" data-toggle="add-receipt" aria-expanded="false">Добавить поступление</button>
+  </div>
+  {{ receipt_form("add-receipt") }}
+</section>
+{% endif %}
+{% if tab_data.hint %}<p class="hint">{{ tab_data.hint }}</p>{% endif %}
+
+<section class="page-section">
+{% if tab_data.debts_shown %}
+  {% if tab_data.debts %}
+  <div class="sales-scroll">
+  <table class="data-table">
+    <thead><tr><th scope="col">Плательщик</th><th scope="col">Запрос</th><th scope="col">Веха</th><th scope="col">Срок</th><th scope="col">Просрочено</th><th scope="col">Долг</th></tr></thead>
+    <tbody>
+      {% for d in tab_data.debts %}
+      <tr><td>{{ d.payer }}</td><td><a href="{{ d.href }}">{{ d.inquiry }}</a></td><td>{{ d.kind }}<br><span class="hint">{{ d.paid }}</span></td><td>{{ d.due }}</td><td>{{ d.overdue }}</td><td><strong>{{ d.outstanding }}</strong></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="card hint">{{ tab_data.empty }}</p>
+  {% endif %}
+{% elif tab_data.receipts %}
+  <ul class="sales-list">{% for r in tab_data.receipts %}{{ receipt_card(r) }}{% endfor %}</ul>
+{% else %}
+  <p class="card hint">{{ tab_data.empty }}</p>
+{% endif %}
+</section>
