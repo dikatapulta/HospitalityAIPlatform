@@ -23,6 +23,7 @@ from sqlalchemy import select
 
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.sales.access import (
+    acting,
     invalid_transition,
     load_inquiry,
     require_open,
@@ -76,7 +77,7 @@ async def keep_in_sales(actor: SalesActor, inquiry_id: uuid.UUID) -> InquiryRead
             logger.info(
                 "sales.inquiry_kept_in_sales",
                 inquiry_id=str(inquiry_id),
-                actor_user_id=str(actor.user_id),
+                **acting(actor, row.department),
             )
         return await build_read(session, actor, row)
 
@@ -132,7 +133,7 @@ async def transfer_to_booking(actor: SalesActor, inquiry_id: uuid.UUID) -> Inqui
                 "sales.inquiry_transferred",
                 inquiry_id=str(inquiry_id),
                 request_id=str(request_id),
-                actor_user_id=str(actor.user_id),
+                **acting(actor, row.department),
             )
         return await build_read(session, actor, row)
 
@@ -233,7 +234,7 @@ async def link_same_group(
         inquiry_id=str(inquiry_id),
         other_id=str(other_id),
         group_size=len(reads),
-        actor_user_id=str(actor.user_id),
+        **acting(actor, reads[0].department),
     )
     return reads
 
@@ -254,7 +255,7 @@ async def mark_different_groups(
         "sales.inquiries_marked_different_groups",
         inquiry_id=str(inquiry_id),
         other_id=str(other_id),
-        actor_user_id=str(actor.user_id),
+        **acting(actor, rows[0].department),
     )
 
 

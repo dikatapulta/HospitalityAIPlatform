@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.sales.access import (
     ERR_SALES_QUOTE_EXPIRED,
     ERR_SALES_QUOTE_NOT_DRAFT,
+    acting,
     hotel_today,
     invalid_transition,
     load_inquiry,
@@ -276,7 +277,7 @@ async def save_quote_draft(
         version=read.version,
         lines=len(read.lines),
         complete=read.complete,
-        actor_user_id=str(actor.user_id),
+        **acting(actor, row.department),
     )
     return read
 
@@ -340,7 +341,7 @@ async def revise_quote(actor: SalesActor, quote_id: uuid.UUID) -> QuoteRead:
         quote_id=str(read.id),
         inquiry_id=str(row.id),
         version=read.version,
-        actor_user_id=str(actor.user_id),
+        **acting(actor, row.department),
     )
     return read
 

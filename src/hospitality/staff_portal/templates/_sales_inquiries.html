@@ -1,0 +1,79 @@
+{# Вкладка «Запросы» (spec 0098 §4, §7): отборы, канал и вид, строки, «Добавить запрос».
+   Контекст — sales_views.inquiries_context; контракт селекторов — шапка sales.html. #}
+{% if new_form %}
+<section class="card page-section" data-panel="add-inquiry"{% if not new_form.open %} hidden{% endif %}>
+  <h2 class="section-title">Добавить запрос</h2>
+  <form class="form" data-sales-form data-path="/inquiries" data-go>
+    {% if new_form.departments | length > 1 %}
+    <label for="new-department">Отдел</label>
+    <select id="new-department" name="department">
+      {% for item in new_form.departments %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <input type="hidden" name="department" value="{{ new_form.departments[0].value }}">
+    {% endif %}
+    <label for="new-source">Откуда пришёл</label>
+    <select id="new-source" name="source">
+      {% for item in new_form.sources %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <label for="new-summary">Что хочет клиент</label>
+    <textarea id="new-summary" name="summary" rows="3" maxlength="500" required placeholder="Например: 12 номеров на 14–17 мая, конференция"></textarea>
+    <label for="new-client">Клиент</label>
+    <select id="new-client" name="client_id">
+      <option value="">Не выбран</option>
+      {% for item in new_form.clients %}<option value="{{ item.value }}"{% if item.value == new_form.selected_client %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+    <div class="sales-pair">
+      <label>Заезд<input name="check_in" type="date"></label>
+      <label>Выезд<input name="check_out" type="date"></label>
+    </div>
+    <div class="sales-pair">
+      <label>Номеров<input name="rooms_count" type="number" min="1" inputmode="numeric" data-number></label>
+      <label>Гостей<input name="guests_count" type="number" min="1" inputmode="numeric" data-number></label>
+    </div>
+    <p class="hint">Нового клиента сначала добавьте на вкладке «Клиенты». Запрос станет вашим, группу от {{ group_min_rooms }} номеров получит менеджер по группам. Передать запрос можно из карточки.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Добавить запрос</button>
+  </form>
+</section>
+{% endif %}
+
+<nav class="chips chips-wrap" aria-label="Отбор запросов">
+  {% for item in filters %}
+  <a class="chip{% if item.current %} chip-active{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }} <span class="num">{{ item.count }}</span></a>
+  {% endfor %}
+</nav>
+<form class="sales-filters" method="get" action="{{ base }}">
+  {% if show != "all" %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+  <label>Канал
+    <select name="source" data-autosubmit>
+      <option value="">Все каналы</option>
+      {% for item in sources %}<option value="{{ item.value }}"{% if item.value == source_value %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Вид
+    <select name="kind" data-autosubmit>
+      <option value="">Все виды</option>
+      {% for item in kinds %}<option value="{{ item.value }}"{% if item.value == kind_value %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <noscript><button type="submit" class="btn btn-secondary">Показать</button></noscript>
+</form>
+
+<section class="page-section">
+{% if rows %}
+<ul class="sales-list">
+  {% for row in rows %}
+  <li><a class="card sales-row" href="{{ row.href }}">
+    <span class="sales-row-head"><strong>{{ row.label }}</strong> · {{ row.client }}
+      {% if row.badge %}<span class="badge {{ row.badge }}">{{ row.status }}</span>{% else %}<span class="badge">{{ row.status }}</span>{% endif %}</span>
+    <span class="sales-row-summary">{{ row.summary }}</span>
+    <span class="hint">{{ row.stay }}{% if row.rooms %} · {{ row.rooms }} ном.{% endif %} · {{ row.kind }} · {{ row.source }} · {{ row.manager }}</span>
+    {% if row.marks %}<span class="sales-marks">{% for mark in row.marks %}<span class="sales-mark">{{ mark }}</span>{% endfor %}</span>{% endif %}
+  </a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="card hint">{{ empty }}</p>
+{% endif %}
+</section>

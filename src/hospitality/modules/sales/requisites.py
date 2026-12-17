@@ -15,12 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
+    acting,
     forbidden,
     invalid_transition,
+    lock_row,
     require_any,
     sales_config,
 )
-from hospitality.modules.sales.client_models import SalesClientRequisites
+from hospitality.modules.sales.client_models import SalesClient, SalesClientRequisites
 from hospitality.modules.sales.client_schemas import RequisitesInput, RequisitesRead
 from hospitality.modules.sales.clients import load_client
 from hospitality.modules.sales.schemas import SalesActor
@@ -64,6 +66,7 @@ async def set_client_requisites(
     require_any(actor, SalesPermission.TRANSFER_ACCOUNTING)
     values = data.model_dump()
     async with session_scope() as session:
+        await lock_row(session, SalesClient.id, client_id)
         await load_client(session, client_id)
         row = await _row(session, client_id)
         if row is not None and all(getattr(row, k) == v for k, v in values.items()):
@@ -80,7 +83,9 @@ async def set_client_requisites(
         await session.flush()
         read = RequisitesRead.model_validate(row)
     logger.info(
-        "sales.client_requisites_set", client_id=str(client_id), actor_user_id=str(actor.user_id)
+        "sales.client_requisites_set",
+        client_id=str(client_id),
+        **acting(actor, permission=SalesPermission.TRANSFER_ACCOUNTING),
     )
     return read
 
@@ -101,6 +106,6 @@ async def verify_client_requisites(actor: SalesActor, client_id: uuid.UUID) -> R
             logger.info(
                 "sales.client_requisites_verified",
                 client_id=str(client_id),
-                actor_user_id=str(actor.user_id),
+                **acting(actor, permission=SalesPermission.TRANSFER_ACCOUNTING),
             )
         return RequisitesRead.model_validate(row)

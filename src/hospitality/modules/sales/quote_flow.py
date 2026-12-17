@@ -26,6 +26,7 @@ from hospitality.modules.sales.access import (
     ERR_SALES_QUOTE_EXPIRY_FAILED,
     ERR_SALES_QUOTE_NOT_APPROVED,
     ERR_SALES_QUOTE_OWN_APPROVAL,
+    acting,
     hotel_today,
     invalid_transition,
     require_approver,
@@ -252,7 +253,11 @@ async def _finish(
         version=quote.version,
         status=quote.status.value,
         actor_user_id=str(actor.user_id),
-        on_behalf_of_user_id=str(on_behalf_of) if on_behalf_of else None,
+        on_behalf_of_user_id=(
+            str(on_behalf_of)
+            if on_behalf_of
+            else acting(actor, row.department)["on_behalf_of_user_id"]
+        ),
     )
     return await build_quote_read(session, row, quote)
 

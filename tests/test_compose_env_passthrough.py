@@ -70,7 +70,6 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_ROOM_BOARD",
             "ENABLE_HANDOVER_MANUAL",
             "ENABLE_DEMO_LOST_FOUND",
-            "ENABLE_SALES_SAMPLE",
             # «Сообщить о проблеме» (spec 0097): подвал и форма кабинета — только app.
             "ENABLE_STAFF_PROBLEM_REPORT",
             "DEMO_MENTOR_URL",

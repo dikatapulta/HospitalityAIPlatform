@@ -1,0 +1,42 @@
+{# Вкладка «Клиенты» (spec 0098 §3): поиск, вид, строки, «Добавить клиента». Контекст —
+   sales_views.clients_context; контракт селекторов — шапка sales.html; форма клиента —
+   _sales_client_form.html. #}
+{% if can_work %}
+<section class="card page-section" data-panel="add-client" hidden>
+  <h2 class="section-title">Добавить клиента</h2>
+  <form class="form" data-sales-form data-path="/clients" data-go>
+    {% set client = {} %}
+    {% include "_sales_client_form.html" %}
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Добавить клиента</button>
+  </form>
+</section>
+{% endif %}
+
+<form class="sales-filters" method="get" action="{{ base }}/clients" role="search">
+  {% if kind_value %}<input type="hidden" name="kind" value="{{ kind_value }}">{% endif %}
+  <label class="sales-grow">Поиск
+    <input type="search" name="q" value="{{ search }}" maxlength="120" placeholder="Найти компанию или агентство">
+  </label>
+  <button type="submit" class="btn btn-secondary">{{ icon("search", 18) }}Найти</button>
+</form>
+<nav class="chips chips-wrap" aria-label="Вид клиента">
+  {% for item in client_filters %}
+  <a class="chip{% if item.current %} chip-active{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
+  {% endfor %}
+</nav>
+
+<section class="page-section">
+{% if client_rows %}
+<ul class="sales-list">
+  {% for row in client_rows %}
+  <li><a class="card sales-row" href="{{ row.href }}">
+    <span class="sales-row-head"><strong>{{ row.name }}</strong> <span class="badge">{{ row.kind }}</span></span>
+    <span class="hint">{% if row.bin_iin %}БИН/ИИН {{ row.bin_iin }} · {% endif %}запросов: {{ row.inquiries }}{% if row.manager %} · {{ row.manager }}{% endif %}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="card hint">{{ empty }}</p>
+{% endif %}
+</section>
