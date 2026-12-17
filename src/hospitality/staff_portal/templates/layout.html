@@ -36,6 +36,8 @@
    пуш работает только у кабинета с иконки.
    passkey_notice — плашка о привязке устройства подписи (spec 0077 §4,
    pages.hotel_page): есть, пока владелец не ответил; подключает static/passkey_notice.js.
+   guest_undelivered — плашка «гостю не ушло сообщение» (spec 0102 §4.2, #1571,
+   pages.hotel_page): есть, пока кто-то не ответил; подключает static/guest_undelivered.js.
    Окна (#636): «Новая заявка» поверх страницы и всплывашка — _app_windows.html,
    только при shell. app_windows.js — в <head> с defer: он выполняется раньше
    скриптов страниц, и queue.js уже застаёт window.StaffWindows. Ссылки
@@ -273,6 +275,23 @@
   {% endfor %}
 </div>
 <script src="/staff/static/passkey_notice.js?v={{ passkey_notice_js_version }}" defer></script>
+{% endif %}
+{% if guest_undelivered %}
+{# Итог заявки не ушёл гостю (spec 0102 §4.2; guest_undelivered_api.notice_context): кнопка
+   снимает плашку у всех. JS — static/guest_undelivered.js, текст сбоя — data-msg-failed. #}
+<div class="guest-undelivered" data-guest-undelivered data-msg-failed="{{ guest_undelivered.failed_text }}">
+  {% for item in guest_undelivered["items"] %}
+  <div class="card signal-banner signal-banner-alert guest-undelivered-item" role="alert" data-guest-undelivered-item
+       data-resolve-url="{{ item.resolve_url }}">
+    {{ icon("warn") }}<span>{{ item.text }}</span>
+    <div class="request-actions">
+      <button type="button" class="btn btn-primary" data-guest-undelivered-resolve>{{ guest_undelivered.resolve_label }}</button>
+    </div>
+    <p class="hint" data-guest-undelivered-status role="status" hidden></p>
+  </div>
+  {% endfor %}
+</div>
+<script src="/staff/static/guest_undelivered.js?v={{ guest_undelivered_js_version }}" defer></script>
 {% endif %}
 {% block content %}{% endblock %}
 <footer class="page-foot">Что-то не работает? {% if problem_href %}<a href="{{ problem_href }}">Сообщить о проблеме</a> или напишите в поддержку кабинета:{% else %}Поддержка кабинета:{% endif %}
