@@ -8,7 +8,8 @@
 сроком от создания, но не раньше последней объяснительной по нему: иначе поданная
 потеряла бы «по требованию» и срок. Фото требования удаляется до строки (канон
 `files.delete_expired_files`: сначала файл, потом строка) — не удалилось, строка
-доживёт до следующего прохода. Погашенный образец подписи, на который больше не
+доживёт до следующего прохода. Действующий образец ушедшего из отеля (учётка отключена или
+стёрта, членство отозвано) проход гасит (sec#46), а погашенный, на который больше не
 ссылается ни один лист, удаляется тем же проходом. Строка журнала выгрузок архива —
 тем же сроком отеля от выгрузки (spec 0088 §5). Конфиг отеля не читается (не
 задан, дрейф) — удаляются только черновики: срок отправленных неизвестен, и короче
@@ -34,6 +35,7 @@ from hospitality.modules.memos.models import (
     MemoSignature,
     MemoSignatureSample,
 )
+from hospitality.modules.memos.samples import revoke_departed_samples
 from hospitality.modules.memos.service import hotel_config
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -78,12 +80,15 @@ async def delete_expired_memos(*, drafts_before: datetime) -> int:
                 )
             )
             expired_demands = [(demand_id, file_id) for demand_id, file_id in rows]
+        departed = await revoke_departed_samples(session)
         await session.execute(
             delete(MemoSignatureSample).where(
                 MemoSignatureSample.revoked_at.is_not(None),
                 ~exists().where(MemoSignature.sample_id == MemoSignatureSample.id),
             )
         )
+    if departed:
+        logger.info("memo_signature_samples_departed_revoked", revoked=departed)
     for demand_id, file_id in expired_demands:
         if not await delete_photo_quietly(file_id):
             continue

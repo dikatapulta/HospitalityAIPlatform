@@ -1,5 +1,6 @@
 """Команда тенанта: список, уровень и службы, отметки согласия на ИИ, отключение, сброс
-подписи (spec 0033 §7, spec 0082 §2.2).
+подписи (spec 0033 §7, spec 0082 §2.2). Смена с личностью кабинета — со строкой журнала
+изменений той же транзакцией (sec#30, sec#44).
 
 Выделено из `staff_auth.py` (R-3, тот же довод, что у `staff_credentials.py`
 на ревью PR #153): там — вход и авторизация запроса, здесь — управление
@@ -19,7 +20,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -29,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.platform import staff_manager_grants
 from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.models import (
+    MAX_DISPLAY_NAME_CHARS,
     AiRecipient,
     MembershipStatus,
     StaffRole,
@@ -70,6 +72,25 @@ ERR_AUTH_SELF_ACTION = "ERR-AUTH-011"
 # Учётку суперадмина из кабинета не меняет никто (spec 0044 §2): код здесь, а
 # не в `staff_superadmin`, — его проверяют и смена роли, и отключение.
 ERR_AUTH_SUPERADMIN_TARGET = "ERR-AUTH-013"
+
+# «Было → стало» строк журнала об уровне и службах, о согласиях на ИИ (sec#44) — словами
+# кабинета: названий уровней и служб отеля ядро не знает (R-5). Без подписи — ключи как есть.
+AccessLabel = Callable[[StaffRole, Sequence[str]], str]
+ConsentsLabel = Callable[[Sequence[str]], str]
+
+
+def _keys_access_label(role: StaffRole, service_keys: Sequence[str]) -> str:
+    return f"{role.value} ({', '.join(service_keys)})" if service_keys else role.value
+
+
+def _keys_consents_label(recipients: Sequence[str]) -> str:
+    return ", ".join(recipients) or "—"
+
+
+def _fit(text: str) -> str:
+    """Подпись — в колонку журнала (255 знаков): у отеля бывает много служб с длинными
+    названиями, и длинная строка не должна отказывать самой смене."""
+    return text if len(text) <= MAX_DISPLAY_NAME_CHARS else text[: MAX_DISPLAY_NAME_CHARS - 1] + "…"
 
 
 class TenantMemberView(BaseModel):
@@ -280,6 +301,7 @@ async def change_member_access(
     actor_user_id: uuid.UUID,
     actor: StaffActor | None = None,
     password_confirmed: bool = False,
+    access_label: AccessLabel = _keys_access_label,
 ) -> None:
     """Сменить уровень и службы сотрудника в ЭТОМ отеле (spec 0033 §7, spec 0045 §6).
 
@@ -300,6 +322,10 @@ async def change_member_access(
     HTTP-действие (`password_confirmed`), а прежний уровень читается здесь, в
     транзакции смены, — чтение до неё гонялось бы с соседней сменой. Без пароля —
     ERR-AUTH-017 и ничего не меняется; плюс строка журнала «Снят менеджер» от `actor`.
+
+    Смена ниже «Менеджера» (уровень staff↔senior, службы) пароля не спрашивает, но пишет
+    строку «Изменены уровень и службы» от `actor` (sec#44): чья — `subject_user_id`, было
+    и стало — `access_label`.
     """
     _forbid_self_action(user_id, actor_user_id)
     with tenant_context(tenant_id):
@@ -329,7 +355,8 @@ async def change_member_access(
                     record_staff_action(
                         session, actor, StaffActionRecord(action=StaffAction.MANAGER_ROLE_REMOVED)
                     )
-            if role_key is StaffRole.MANAGER and previous_role is not StaffRole.MANAGER:
+            raised = role_key is StaffRole.MANAGER and previous_role is not StaffRole.MANAGER
+            if raised:
                 await staff_manager_grants.record_manager_grant(
                     session,
                     SuperadminActionKind.MEMBER_MADE_MANAGER,
@@ -337,6 +364,17 @@ async def change_member_access(
                     actor=actor,
                     target_user_id=user_id,
                     target_role=previous_role,
+                )
+            elif not lowered and actor is not None:
+                record_staff_action(
+                    session,
+                    actor,
+                    StaffActionRecord(
+                        action=StaffAction.MEMBER_ACCESS_CHANGED,
+                        subject_user_id=user_id,
+                        subject_name=_fit(access_label(previous_role, previous_services)),
+                        subject_name_to=_fit(access_label(role_key, service_keys)),
+                    ),
                 )
     logger.info(
         "staff.member_access_changed",
@@ -358,6 +396,8 @@ async def set_member_ai_consents(
     *,
     actor_user_id: uuid.UUID,
     kept: Collection[AiRecipient] = (),
+    actor: StaffActor | None = None,
+    consents_label: ConsentsLabel = _keys_consents_label,
 ) -> None:
     """Отметки согласия сотрудника на ИИ-разделы в ЭТОМ отеле — полным набором (spec 0082 §2.2).
 
@@ -367,27 +407,43 @@ async def set_member_ai_consents(
     Суперадмину — нет (ERR-AUTH-013): его разделы отметку не спрашивают. Идемпотентна;
     действует со следующего запроса сотрудника, как смена уровня. Данные раздела снятие
     не удаляет — рунбук subject-requests-staff §5.
+
+    Смена — строка журнала «Изменены согласия на ИИ» от `actor` той же транзакцией (sec#44):
+    отметка открывает передачу текстов сотрудника получателю, и отель должен видеть, кто её
+    поставил. Сессия — в контексте отеля: журнал под RLS (как у `reset_member_passkeys`).
     """
     kept_values = {recipient.value for recipient in kept}
-    async with platform_session_scope() as session:
-        membership = await session.scalar(
-            select(TenantMembership).where(
-                TenantMembership.user_id == user_id,
-                TenantMembership.tenant_id == tenant_id,
-                TenantMembership.status == MembershipStatus.ACTIVE,
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            membership = await session.scalar(
+                select(TenantMembership).where(
+                    TenantMembership.user_id == user_id,
+                    TenantMembership.tenant_id == tenant_id,
+                    TenantMembership.status == MembershipStatus.ACTIVE,
+                )
             )
-        )
-        if membership is None:
-            raise _member_not_found(user_id)
-        await _forbid_superadmin_target(session, user_id)
-        previous = sorted(membership.ai_consents)
-        wanted = sorted(
-            {recipient.value for recipient in recipients}
-            | {value for value in previous if value in kept_values}
-        )
-        if previous == wanted:
-            return
-        membership.ai_consents = wanted
+            if membership is None:
+                raise _member_not_found(user_id)
+            await _forbid_superadmin_target(session, user_id)
+            previous = sorted(membership.ai_consents)
+            wanted = sorted(
+                {recipient.value for recipient in recipients}
+                | {value for value in previous if value in kept_values}
+            )
+            if previous == wanted:
+                return
+            membership.ai_consents = wanted
+            if actor is not None:
+                record_staff_action(
+                    session,
+                    actor,
+                    StaffActionRecord(
+                        action=StaffAction.MEMBER_AI_CONSENTS_CHANGED,
+                        subject_user_id=user_id,
+                        subject_name=_fit(consents_label(previous)),
+                        subject_name_to=_fit(consents_label(wanted)),
+                    ),
+                )
     logger.info(
         "staff.member_ai_consents_changed",
         user_id=str(user_id),

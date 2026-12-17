@@ -1,7 +1,7 @@
 """продажи: сроки хранения, журнал выгрузок, передача дел
 
-Revision ID: 0115
-Revises: 0113
+Revision ID: 0117
+Revises: 0115
 Create Date: 2026-12-17
 
 Spec 0108 §3–§5 (issue #1603, задача Н-5 spec 0109):
@@ -15,7 +15,9 @@ Spec 0108 §3–§5 (issue #1603, задача Н-5 spec 0109):
 
 Таблицы уже тенантные с RLS (0002, 0106, 0113) — колонки политики не меняют. Шаг
 обратно-совместим: старый образ новых колонок не видит, автоматических передач не пишет.
-Downgrade удаляет строки передач без автора — иначе NOT NULL не вернуть.
+Downgrade удаляет строки передач без автора — иначе NOT NULL не вернуть; удаление —
+через `_backfill_tenant_table` (канон 0002, #312): под RLS без обхода оно иначе удалило бы
+ноль строк молча, и NOT NULL упал бы на оставшихся.
 """
 
 from __future__ import annotations
@@ -23,10 +25,18 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0115"
-down_revision = "0113"
+revision = "0117"
+down_revision = "0115"
 branch_labels = None
 depends_on = None
+
+
+def _backfill_tenant_table(sql: str) -> None:
+    """CANONICAL копия из 0002: `row_security = off` — громкая ошибка вместо тихого
+    «0 строк» под ролью без обхода RLS; `on` вернуть — прогон в одной транзакции."""
+    op.execute("SET LOCAL row_security = off")
+    op.execute(sql)
+    op.execute("SET LOCAL row_security = on")
 
 
 def upgrade() -> None:
@@ -42,7 +52,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_column("staff_action_log", "rows_count")
-    op.execute("DELETE FROM sales_handovers WHERE by_user_id IS NULL")
+    _backfill_tenant_table("DELETE FROM sales_handovers WHERE by_user_id IS NULL")
     op.alter_column("sales_handovers", "by_user_id", existing_type=sa.Uuid(), nullable=False)
     op.drop_column("sales_clients", "anonymized_at")
     op.drop_column("sales_inquiries", "anonymized_at")

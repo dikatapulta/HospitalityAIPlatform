@@ -79,6 +79,8 @@
     /* «Возврат депозита» (static/memo_deposit.js): поля вместо получателей. */
     var deposit = window.NecturnMemoDeposit || null;
     var byTemplate = function () { return Boolean(deposit && deposit.active()); };
+    /* «Денежная записка» (#1593) — в блоке вложений; основание проверяет memo_attachments.js. */
+    var monetary = draft.querySelector("[data-memo-monetary]");
 
     var syncRecipients = function () {
       var picked = recipients.filter(function (box) { return box.checked; }).length;
@@ -142,7 +144,8 @@
         body: body.value.trim(),
         recipient_ids: recipients.filter(checked).map(function (box) { return box.value; }),
         ack_service_keys: ackServices.filter(checked).map(function (box) { return box.value; }),
-        ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; })
+        ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; }),
+        monetary: Boolean(monetary && monetary.checked && !byTemplate())
       };
     };
 
@@ -183,6 +186,10 @@
     sendButton.addEventListener("click", async function () {
       if (!byTemplate() && !recipients.some(checked) && !ackTotal()) {
         show(dstatus, dmsg.msgPickRecipients);
+        return;
+      }
+      if (window.NecturnMemoFiles && window.NecturnMemoFiles.basisMissing()) {
+        show(dstatus, dmsg.msgBasisRequired);
         return;
       }
       sendButton.disabled = true;
@@ -352,6 +359,15 @@
   var cmsg = card.dataset;
   var memoId = cmsg.memoId;
   var cstatus = card.querySelector("[data-memo-status]");
+
+  /* «Мои поручения» ведут на редакцию (#revision-k, spec 0095 §5.1): прежняя лежит
+   * в свёрнутом «Прежние редакции» — раскрыть и показать. */
+  var revisionTarget = location.hash && document.getElementById(location.hash.slice(1));
+  var revisionBox = revisionTarget && revisionTarget.closest("details");
+  if (revisionBox) {
+    revisionBox.open = true;
+    revisionTarget.scrollIntoView();
+  }
 
   /* Записка о возврате: ответ получателя несёт номер показанной редакции (spec 0095 §5) —
    * сервер откажет, если с тех пор её изменили. */

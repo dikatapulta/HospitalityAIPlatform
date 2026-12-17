@@ -555,6 +555,9 @@ class StaffAction(enum.StrEnum):
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_memo_archive.py`).
     MEMO_ARCHIVE_KEEPER_SET = "memo_archive_keeper_set"
     MEMO_ARCHIVE_KEEPER_REMOVED = "memo_archive_keeper_removed"
+    # Суперадмин скачал архив месяца или выгрузку за период (spec 0088 §3, sec#47): второй
+    # канал к менеджерам помимо пуша. «Что» — пусто; что скачано — строка выгрузки в «Архиве».
+    MEMO_ARCHIVE_SUPERADMIN_EXPORT = "memo_archive_superadmin_export"
     # Доступ к табелю (spec 0096 §8): ставит, меняет и снимает суперадмин.
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_timesheet_access.py`).
     TIMESHEET_ACCESS_SET = "timesheet_access_set"
@@ -572,6 +575,17 @@ class StaffAction(enum.StrEnum):
     SEAT_INVITE_REISSUED = "seat_invite_reissued"
     # Шаблон «Возврат депозита» (spec 0095 §3, sec#44): «Что» — пусто, настройка — на странице.
     MEMO_DEPOSIT_TEMPLATE_SAVED = "memo_deposit_template_saved"
+    # Остальные действия менеджера в «Сотрудниках» и «Шаблонах записок» — без пароля, но
+    # со строкой (sec#44): уровень и службы, согласия на ИИ — «Что» было → стало, чья —
+    # `subject_user_id`; приглашение без места в записках, его «Новая ссылка», отзыв любого
+    # приглашения, шаблоны записок и логотип для печати — «Что» пусто.
+    MEMBER_ACCESS_CHANGED = "member_access_changed"
+    MEMBER_AI_CONSENTS_CHANGED = "member_ai_consents_changed"
+    STAFF_INVITE_ISSUED = "staff_invite_issued"
+    STAFF_INVITE_REISSUED = "staff_invite_reissued"
+    INVITE_REVOKED = "invite_revoked"
+    MEMO_TEMPLATES_SAVED = "memo_templates_saved"
+    MEMO_LOGO_CHANGED = "memo_logo_changed"
     # Журнал выгрузок «Продаж» (spec 0108 §3): что выгружено и сколько строк — без содержимого.
     SALES_EXPORT_GUESTS = "sales_export_guests"
     SALES_EXPORT_CLIENTS = "sales_export_clients"
@@ -597,7 +611,7 @@ class StaffActionLog(Base):
     без FK — ядро не ссылается на таблицы модулей. Текстов гостя здесь нет по
     построению: `with_note` говорит только, что примечание было. Имена сотрудников —
     только у «Изменено имя» (#1335): было и стало, иначе строка не отвечает, что сменили;
-    должность и этап подписи — так же было и стало (sec#44).
+    должность, этап подписи, уровень и службы, согласия на ИИ — так же было и стало (sec#44).
     Срок хранения — как у текстов гостей (spec 0032), удаляет джоба ретеншна.
     """
 
@@ -637,13 +651,13 @@ class StaffActionLog(Base):
     with_note: Mapped[bool] = mapped_column(default=False, server_default=false())
     # «Изменено имя» (#1335, миграция 0091): чья учётка, имя было и стало — PII
     # (docs/PII_REGISTRY.md), по обращению уволенного — NULL (subject-requests-staff §7).
-    # Та же пара — должность и этап подписи было и стало (sec#44).
+    # Та же пара — должность, этап подписи, уровень и службы, согласия на ИИ (sec#44).
     subject_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
     subject_name: Mapped[str | None] = mapped_column(String(255))
     subject_name_to: Mapped[str | None] = mapped_column(String(255))
-    # Сколько строк выгружено (журнал выгрузок «Продаж», spec 0108 §3, миграция 0115).
+    # Сколько строк выгружено (журнал выгрузок «Продаж», spec 0108 §3, миграция 0117).
     rows_count: Mapped[int | None] = mapped_column(Integer())
 
 

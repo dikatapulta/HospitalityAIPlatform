@@ -126,7 +126,7 @@
 `list_exports`, `enforce_sales_retention` (шаг 18 ретеншна), `find_person`, `erase_person` (команда
 `tools/sales_erase_person.py`, рунбук subject-requests §3.8); сроки — `SalesConfig.client_retention_days`,
 `lost_retention_days`. Журнал выгрузок — `StaffAction.SALES_EXPORT_*` и `staff_action_log.rows_count`
-(миграция 0115).
+(миграция 0117).
 
 - Уровень даёт набор по умолчанию; снятое полномочие — ERR-SALES-006; `viewer` и `accountant` не читают
   переписку и список гостей (тест сверяет поля ответа).

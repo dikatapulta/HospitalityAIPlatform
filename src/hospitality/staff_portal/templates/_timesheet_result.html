@@ -1,6 +1,7 @@
 {# Итог файла вкладки «Сверка» (spec 0096 §8; #1479) — ответ timesheet_files_api, без каркаса:
    timesheet.js кладёт его в [data-result]. Контекст — timesheet_reconcile.*_result (kind:
-   load | clock | manual). Причина расхождения — select[data-reason] (data-number) в таблице
+   load | clock | manual). Причина расхождения — select[data-reason] (data-number; у строки по ФИО
+   без работника номера нет — и выбора нет) в таблице
    с data-month: timesheet.js шлёт её JSON-действием /reconcile/reasons, итог — [data-reason-status]. #}
 <p class="ts-result-summary">{{ summary }}</p>
 {% if kind == "clock" %}
@@ -37,17 +38,20 @@
     <tr>
       <td>{{ row.employee }}</td><td>{{ row.days }}</td><td>{{ row.hours }}</td><td>{{ row.difference }}</td>
       <td>
+        {% if row.number %}
         <select data-reason data-number="{{ row.number }}" aria-label="Причина расхождения: {{ row.employee }}">
           {% for option in reasons %}
           <option value="{{ option.value }}"{% if option.value == row.reason %} selected{% endif %}>{{ option.label }}</option>
           {% endfor %}
         </select>
+        {% else %}—{% endif %}
       </td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
 </div>
+{% if not_found %}<p class="hint">{{ not_found }}</p>{% endif %}
 <p class="hint" data-reason-status role="status" hidden></p>
 {% endif %}
 {% endif %}

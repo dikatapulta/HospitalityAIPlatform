@@ -146,7 +146,7 @@ spec 0098 §10): `group_min_rooms` (10), `group_manager_ids`, `booking_category_
 `sales_payments` (миграция 0106), `sales_quotes`, `sales_quote_lines` (миграция 0112; прежние
 `sales_inquiry_lines` перенесены черновиком версии 1); `sales_client_requisites`,
 `sales_handovers`, `sales_availability_checks`, `sales_substitutions` (0113) — тенантные, RLS по
-канону 0002; строки ПД — [PII_REGISTRY.md](../../../../docs/PII_REGISTRY.md). Миграция 0115 —
+канону 0002; строки ПД — [PII_REGISTRY.md](../../../../docs/PII_REGISTRY.md). Миграция 0117 —
 `anonymized_at` у запросов и клиентов, `by_user_id` передачи допускает NULL.
 
 **Сроки хранения** (spec 0108 §5, `retention.py`) — обезличивание, а не удаление сделки: лента

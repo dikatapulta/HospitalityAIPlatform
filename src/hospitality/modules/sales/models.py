@@ -164,7 +164,7 @@ class SalesInquiry(Base):
     booking_request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
-    # Лента обезличена проходом сроков или стиранием (spec 0108 §5, миграция 0115).
+    # Лента обезличена проходом сроков или стиранием (spec 0108 §5, миграция 0117).
     anonymized_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

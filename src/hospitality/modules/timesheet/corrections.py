@@ -168,7 +168,7 @@ def _check(correction: CorrectionCreate, config: TenantConfig, today: date) -> N
     if correction.reason == OTHER_REASON and correction.comment is None:
         raise bad_correction("comment")
     if correction.kind is CorrectionKind.ABSENCE:
-        if correction.code not in absence_codes(rules.codes):
+        if correction.code not in absence_codes(rules.codes).values():
             raise bad_correction("code")
     elif correction.work_date > today:
         raise bad_correction("future")

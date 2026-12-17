@@ -107,12 +107,14 @@ async def test_manager_invite_by_every_door_leaves_journal_row_and_alert(
     invite_id = (await staff_invites.list_pending_invites(portal_hotel.tenant_id))[0].invite_id
     reissued = await _post(client, f"/invites/{invite_id}/reissue", _password("manager"))
     assert reissued.status_code == 200
-    # Остальные уровни — без следа: их сотни в день запуска.
+    # Остальные уровни — без уведомления основателю (их сотни в день запуска), но со строкой
+    # «Приглашение сотрудника» на каждое (sec#44).
     assert (await _invite(client, "senior")).status_code == 200
     assert (await _batch(client, "staff", 3)).status_code == 200
 
     issued = (StaffAction.MANAGER_INVITE_ISSUED, portal_hotel.login)
-    assert await _journal(portal_hotel.tenant_id) == [issued] * 4
+    staff_issued = (StaffAction.STAFF_INVITE_ISSUED, portal_hotel.login)
+    assert await _journal(portal_hotel.tenant_id) == [issued] * 4 + [staff_issued] * 4
     alerts = await _alerts()
     assert [(alert["kind"], alert["count"]) for alert in alerts] == [
         (SuperadminActionKind.MANAGER_INVITE_ISSUED.value, 1),

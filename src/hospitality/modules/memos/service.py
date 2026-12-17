@@ -142,6 +142,7 @@ def _write_draft(memo: Memo, draft: MemoDraftInput, deposit: DepositRecord | Non
     memo.deposit_ciphertext = None if deposit is None else seal_deposit(memo, deposit)
     memo.ack_service_keys = list(draft.ack_service_keys)
     memo.ack_user_ids = list(draft.ack_user_ids)
+    memo.monetary = draft.monetary
 
 
 async def create_draft(staff: StaffContext, draft: MemoDraftInput) -> uuid.UUID:
@@ -202,7 +203,8 @@ async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
 
 async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
-    текстом, получателями, выбором «На ознакомление» (§13.5), вложениями и ссылкой «взамен»;
+    текстом, получателями, выбором «На ознакомление» (§13.5), вложениями, отметкой «Денежная
+    записка» и ссылкой «взамен»;
     маршрут проходится с начала; у записки о возврате — текст и поля последней редакции
     (spec 0095 §5), маршрут шагами соберёт отправка (§4). Ушедших из отеля и потерявших этап
     черновик не берёт — автор увидит список заново; выключил отель ознакомление — выбора нет.
@@ -236,6 +238,7 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
                 author_id=staff.user_id,
                 status=MemoStatus.DRAFT,
                 based_on_id=source.id,
+                monetary=source.monetary,
                 ack_service_keys=list(source.ack_service_keys) if acks_on else [],
                 ack_user_ids=(
                     [user_id for user_id in source.ack_user_ids if user_id in active]

@@ -1,5 +1,6 @@
 """Номера и срок хранения (spec 0077 §3.2, §8, §12 PR 3): номера без дыр и дублей при
-гонке (чередование — по `pg_locks`), истёкшие записи и брошенные образцы удаляются."""
+гонке (чередование — по `pg_locks`), истёкшие записи и брошенные образцы удаляются, образец
+ушедшего из отеля гаснет (sec#46)."""
 
 from __future__ import annotations
 
@@ -9,13 +10,21 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import select, text, update
+from structlog.testing import capture_logs
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.models import Memo, MemoKind, MemoSignature, MemoSignatureSample
 from hospitality.modules.memos.service import next_number
 from hospitality.modules.memos.tests.conftest import STROKES, Hotel, configure, draft, sent_memo
 from hospitality.platform.config_cache import clear_tenant_config_cache
-from hospitality.platform.models import Tenant
+from hospitality.platform.models import (
+    MembershipStatus,
+    Tenant,
+    TenantMembership,
+    User,
+    UserStatus,
+)
+from hospitality.platform.staff_auth import deactivate_user
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
 
@@ -102,6 +111,19 @@ async def _expire(hotel: Hotel) -> int:
         return await memos_api.delete_expired_memos(drafts_before=utc_now() - timedelta(days=90))
 
 
+async def _samples(hotel: Hotel) -> dict[uuid.UUID, list[bool]]:
+    """Образцы отеля по сотруднику: True — действующий, False — погашенный."""
+    with tenant_context(hotel.tenant_id):
+        async with session_scope() as session:
+            rows = await session.execute(
+                select(MemoSignatureSample.user_id, MemoSignatureSample.revoked_at.is_(None))
+            )
+            by_user: dict[uuid.UUID, list[bool]] = {}
+            for user_id, current in rows:
+                by_user.setdefault(user_id, []).append(current)
+    return {user_id: sorted(flags) for user_id, flags in by_user.items()}
+
+
 async def test_retention_deletes_old_drafts_and_expired_memos(hotel: Hotel) -> None:
     """Черновик — 90 дней с правки; отправленная — срок отеля от отправки, вместе с листом.
     Погашенный образец без ссылок уходит, на который ссылается лист — остаётся."""
@@ -129,15 +151,46 @@ async def test_retention_deletes_old_drafts_and_expired_memos(hotel: Hotel) -> N
                 select(MemoSignature.id).where(MemoSignature.memo_id == old_sent)
             )
             assert list(orphan_rows) == []
-            samples = await session.execute(
-                select(MemoSignatureSample.user_id, MemoSignatureSample.revoked_at.is_(None))
-            )
-            by_user: dict[uuid.UUID, list[bool]] = {}
-            for user_id, current in samples:
-                by_user.setdefault(user_id, []).append(current)
-    assert sorted(by_user[hotel.author.user_id]) == [False, True]
-    assert hotel.signer_b.user_id not in by_user
+    samples = await _samples(hotel)
+    assert samples[hotel.author.user_id] == [False, True]
+    assert hotel.signer_b.user_id not in samples
     assert await _expire(hotel) == 0
+
+
+async def test_retention_revokes_samples_of_staff_who_left(hotel: Hotel) -> None:
+    """Учётка отключена, стёрта или членство в отеле отозвано — действующий образец гаснет:
+    без ссылок листа уходит тем же проходом, подписавший живёт сроком записки. У работающего
+    образец остаётся действующим (sec#46)."""
+    memo_id = await sent_memo(hotel, signers=(hotel.boss,))  # лист держит образец автора
+    await deactivate_user(hotel.author.user_id, actor_user_id=hotel.boss.user_id)
+    async with platform_session_scope() as session:
+        await session.execute(
+            update(User).where(User.id == hotel.signer_a.user_id).values(status=UserStatus.ERASED)
+        )
+        await session.execute(
+            update(TenantMembership)
+            .where(
+                TenantMembership.user_id == hotel.signer_b.user_id,
+                TenantMembership.tenant_id == hotel.tenant_id,
+            )
+            .values(status=MembershipStatus.REVOKED)
+        )
+
+    with capture_logs() as logs:
+        assert await _expire(hotel) == 0
+
+    samples = await _samples(hotel)
+    assert samples[hotel.author.user_id] == [False]
+    assert hotel.signer_a.user_id not in samples
+    assert hotel.signer_b.user_id not in samples
+    assert samples[hotel.boss.user_id] == [True]
+    assert memo_id in await _memo_ids(hotel)
+    assert [
+        log["revoked"] for log in logs if log["event"] == "memo_signature_samples_departed_revoked"
+    ] == [3]
+    with capture_logs() as again:
+        await _expire(hotel)
+    assert not [log for log in again if log["event"] == "memo_signature_samples_departed_revoked"]
 
 
 async def test_retention_without_config_keeps_sent_memos(hotel: Hotel) -> None:

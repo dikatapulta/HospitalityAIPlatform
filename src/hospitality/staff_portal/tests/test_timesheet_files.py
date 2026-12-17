@@ -107,6 +107,13 @@ async def test_keeper_reconciles_with_terminal_program_and_manual_totals(
     assert broken.status_code == 422
     assert broken.json()["error"]["details"] == [{"problem": "time", "line": 3}]
 
+    # Форма отеля по ФИО: ненайденному — подсказка и без выбора причины.
+    form = "№;ФИО;Итого отработано за месяц\n1;Ким Виктор;8\n".encode()
+    status, html = await _upload(client, "/reconcile/manual", form, month=month)
+    assert status == 200
+    assert "Ким Виктор — по ФИО не нашли работника табеля" in html
+    assert timesheet_reconcile.NOT_FOUND_HINT in html and "<select data-reason" not in html
+
     # Ручной табель: расхождения с выбором причины; причина держится за месяц.
     totals = "Таб. №;Дней;Часов\nT17;1;0\nT99;1;8\n".encode()
     status, html = await _upload(client, "/reconcile/manual", totals, month=month)
@@ -202,3 +209,28 @@ def test_month_period_and_difference_texts() -> None:
         "дней +1 · часов −1:30",
     )
     assert (second["days"], second["difference"]) == ("— / 3", "нет в файле")
+    assert result["not_found"] is None
+
+    # Форма без колонки дней: дни не сравниваются; строка по ФИО без работника — без номера.
+    by_name = (
+        rows[0].model_copy(update={"manual_days": None, "manual_minutes": 10_140}),
+        timesheet_api.ManualTotalsRow(
+            personnel_number=None,
+            full_name="Ким Виктор",
+            employee_id=None,
+            manual_days=None,
+            manual_minutes=480,
+            days=0,
+            minutes=0,
+        ),
+    )
+    result = timesheet_reconcile.manual_result(by_name, {known: "Абаев Ерлан"}, "2026-12")
+    assert result["summary"] == "Работников в сверке: 2 · совпало 1 · расходится 1"
+    (only,) = result["rows"]
+    assert (only["number"], only["employee"], only["hours"], only["difference"]) == (
+        "",
+        "Ким Виктор — по ФИО не нашли работника табеля",
+        "8:00 / 0:00",
+        "часов +8:00",
+    )
+    assert result["not_found"] == timesheet_reconcile.NOT_FOUND_HINT
