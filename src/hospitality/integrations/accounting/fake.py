@@ -5,11 +5,15 @@
 не плодит вторую. Файл — JSON той же таблицы, что у Excel-адаптера: тестам и
 демо его легко прочитать. Черновик АВР (spec 0086) — JSON снимка `ActDocument`
 под тем же именем, что у Excel, табель месяца (spec 0096 §7) — JSON снимка
-`TimesheetDocument` и строк «для 1С». Для тестов, CI и локального запуска.
+`TimesheetDocument` и строк «для 1С». Список работников «из 1С» (`read_employees`) —
+простой CSV UTF-8 с заголовком `EMPLOYEES_HEADER` (ADR-029 §7). Для тестов, CI
+и локального запуска.
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from collections.abc import Sequence
 from datetime import date
@@ -18,9 +22,12 @@ from hospitality.integrations.accounting.act_form import act_filename
 from hospitality.integrations.accounting.timesheet_xlsx import timesheet_filename
 from hospitality.integrations.accounting.xlsx import clean_cell_text
 from hospitality.shared.ports.accounting import (
+    AccountingFileError,
+    AccountingFileProblem,
     ActDocument,
     ActFileFormat,
     CounterpartyRow,
+    EmployeeRecord,
     ExportFile,
     TimesheetDocument,
 )
@@ -36,6 +43,7 @@ FIELDS = (
     "check_in",
     "check_out",
 )
+EMPLOYEES_HEADER = ("personnel_number", "full_name", "position", "department")
 
 
 class FakeAccountingAdapter:
@@ -99,5 +107,36 @@ class FakeAccountingAdapter:
             content=json.dumps(payload, ensure_ascii=False, sort_keys=True).encode(),
         )
 
+    async def read_employees(self, data: bytes) -> tuple[EmployeeRecord, ...]:
+        return parse_employees_csv(data)
+
     async def check(self) -> bool:
         return True
+
+
+def parse_employees_csv(data: bytes) -> tuple[EmployeeRecord, ...]:
+    """CSV Fake: строго `EMPLOYEES_HEADER`; ошибка — номер строки без её содержимого."""
+    try:
+        rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+    except (UnicodeDecodeError, csv.Error):
+        raise AccountingFileError(AccountingFileProblem.FORMAT) from None
+    if not rows or tuple(cell.strip() for cell in rows[0]) != EMPLOYEES_HEADER:
+        raise AccountingFileError(AccountingFileProblem.COLUMNS, line=1)
+    records: list[EmployeeRecord] = []
+    for line, row in enumerate(rows[1:], start=2):
+        cells = [cell.strip() for cell in row] + [""] * len(EMPLOYEES_HEADER)
+        number, full_name, position, department = cells[: len(EMPLOYEES_HEADER)]
+        if not number:
+            continue
+        if not full_name:
+            raise AccountingFileError(AccountingFileProblem.VALUE, line=line)
+        records.append(
+            EmployeeRecord(
+                line=line,
+                personnel_number=number,
+                full_name=full_name,
+                position=position,
+                department=department,
+            )
+        )
+    return tuple(records)

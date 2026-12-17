@@ -654,6 +654,7 @@ forbidden_modules = [
     "hospitality.modules.timesheet.balance",
     "hospitality.modules.timesheet.calc",
     "hospitality.modules.timesheet.days",
+    "hospitality.modules.timesheet.employees_file",
     "hospitality.modules.timesheet.errors",
     "hospitality.modules.timesheet.export",
     "hospitality.modules.timesheet.files",

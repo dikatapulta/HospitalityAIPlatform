@@ -41,6 +41,7 @@ from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_timesheet_punches_ingested
+from hospitality.shared.ports.accounting import AccountingFileProblem
 from hospitality.shared.ports.time_clock import (
     PUNCH_FILE_BACKEND,
     ClockPunch,
@@ -62,10 +63,13 @@ MAX_LISTED_DISCREPANCIES: Final = 1000
 
 
 def file_error(
-    problem: PunchFileProblem, line: int | None, missing: tuple[PunchColumn, ...] = ()
+    problem: PunchFileProblem | AccountingFileProblem,
+    line: int | None,
+    missing: tuple[PunchColumn, ...] = (),
 ) -> AppError:
     """ERR-TIMESHEET-005: класс причины, номер строки и каких колонок нет — без содержимого
-    файла."""
+    файла; причина — `PunchFileProblem` порта отметок или `AccountingFileProblem` порта
+    бухгалтерии, `missing` — только у выгрузки отметок."""
     names = [column.value for column in missing]
     logger.info(
         "timesheet.file_rejected",

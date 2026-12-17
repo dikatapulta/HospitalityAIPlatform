@@ -1,10 +1,30 @@
-{# Вкладка «Работники» (spec 0096 §6): список, «Добавить работника», «Изменить», «Уволен с…»,
-   график с даты и «Номера терминала без работника». Контекст — timesheet_views.workers_context. #}
+{# Вкладка «Работники» (spec 0096 §6): список, «Загрузить список из Excel», «Добавить работника»,
+   «Изменить», «Уволен с…», график с даты и «Номера терминала без работника». Контекст —
+   timesheet_views.workers_context. Загрузка списка — контракт timesheet.js: data-import-form
+   (+data-path, +data-problem-<класс> — надпись отказа; файл в поле file, ответ — счётчики) /
+   data-import-note — итог после перезагрузки. #}
+<div class="card notice notice-info" data-import-note role="status" hidden>{{ icon("check", 18) }}<p></p></div>
 {% if unmapped_banner %}
 <div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>{{ unmapped_banner }} <a href="#unmapped">Сопоставить</a></p></div>
 {% endif %}
 
 {% if can_edit %}
+<section class="card page-section" data-panel="import-employees" hidden>
+  <h2 class="section-title">Загрузить список из Excel</h2>
+  <form class="form" data-import-form data-path="/employee-list"
+    data-problem-format="файл не прочитан — нужен CSV или XLSX (старый .xls сохраните как XLSX)."
+    data-problem-size="файл слишком большой — больше 10 МБ или больше 5000 работников."
+    data-problem-columns="не нашли колонки «Табельный номер» и «ФИО» — проверьте заголовок таблицы."
+    data-problem-value="нет ФИО, табельный номер длиннее 32 знаков или повторяется.">
+    <label for="employee-list-file">Файл CSV или XLSX</label>
+    <input id="employee-list-file" name="file" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+    <p class="hint">Файл из 1С: табельный номер, ФИО, должность, подразделение. Совпавшие по табельному номеру обновятся, новые добавятся, никто не удалится.</p>
+    <p class="hint">Пустая должность или подразделение в файле не сотрут то, что вписано здесь.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Загрузить</button>
+  </form>
+</section>
+
 <section class="card page-section" data-panel="add-employee" hidden>
   <h2 class="section-title">Добавить работника</h2>
   <form class="form" data-ts-form data-path="/employees" data-taken="Этот табельный номер уже есть у другого работника.">
