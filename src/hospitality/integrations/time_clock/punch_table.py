@@ -1,11 +1,21 @@
 """Отметки из таблицы выгрузки программы терминалов (spec 0096 §3, ADR-028 §3).
 
-Образца выгрузки подрядчика пока нет (#1479, «Что требует рук основателя»), поэтому колонки
-ищутся по заголовку, а не по месту: номер в терминале, время (одной колонкой или датой
-и временем порознь), терминал и направление — по спискам названий ниже, на английском, как
-в программах ZKTeco, и на русском. Строка заголовка — первая из `HEADER_SEARCH_ROWS`, где
-нашлись номер и время: строки названия отчёта над ней пропускаются, повтор заголовка на
-каждой странице — тоже. Образец придёт — его заголовки встают в списки строкой.
+Образца выгрузки подрядчика нет — слово основателя 17.12 в #1479: «сам придумай», поэтому
+колонки ищутся по заголовку, а не по месту: номер в терминале, время (одной колонкой или датой
+и временем порознь), терминал и направление — по спискам названий ниже. Английские — из
+публичных описаний программ ZKTeco: ZKBioTime («Employee ID», «Punch Time», «Punch State»,
+поля API `emp_code`, `punch_time`, `terminal_sn`), ZKTime 5.0 и ZKTime.Net («AC-No.», «No.»,
+«Date/Time», «Location ID», «Status»); русские — их переводы, проверяются на первом настоящем
+файле (шаг приёмки — `docs/runbooks/timesheet.md`). Строка заголовка — первая из
+`HEADER_SEARCH_ROWS`, где нашлись номер и время: строки названия отчёта над ней пропускаются,
+повтор заголовка на каждой странице — тоже. Новое название встаёт в список строкой.
+
+Заголовка нет нигде — файл может быть `attlog.dat` с флешки терминала: строки через табуляцию
+без заголовка, «номер, время ГГГГ-ММ-ДД ЧЧ:ММ:СС, коды». Узнаётся только по первой непустой
+строке ровно такого вида; коды после времени не читаются: какой из них направление, описания
+расходятся, и флаг «приход/уход» у моделей ненадёжен — направление `unknown`. Иначе — отказ
+`columns` с теми колонками, которых не нашлось в самой полной строке-кандидате: молча
+угадывать колонку по содержимому разбор не берётся.
 
 Колонки с именами, отделом, способом проверки и фото не читаются: их названий в списках нет,
 и значение такой колонки не попадает ни в отметку, ни в ошибку.
@@ -15,7 +25,7 @@
   «2026/12/01 09:00». «12/01/2026» не принимается: день и месяц в нём не различить. Непустая
   ячейка времени, которая не разобралась («25:00»), — отказ, а не полночь из ячейки даты;
   время вне окна `PunchWindow` вызывающего (опечатка в годе) — тоже отказ `time`.
-- Терминала в файле нет — `file`; длиннее 32 знаков — первые 32.
+- Терминала в файле нет (и у `attlog.dat`) — `file`; длиннее 32 знаков — первые 32.
 - Направление — «Check In» / «Вход» и подобные — `in`, «Check Out» / «Выход» — `out`,
   прочее и пусто — `unknown`: день считается по первой и последней отметке (spec 0096 §9).
 """
@@ -32,6 +42,7 @@ from hospitality.shared.ports.time_clock import (
     MAX_TERMINAL_KEY_LENGTH,
     ClockDirection,
     ClockPunch,
+    PunchColumn,
     PunchFileError,
     PunchFileProblem,
     PunchWindow,
@@ -40,25 +51,37 @@ from hospitality.shared.ports.time_clock import (
 HEADER_SEARCH_ROWS: Final = 20
 DEFAULT_TERMINAL: Final = "file"
 
-# Названия колонок после `_normalize`. Порядок — приоритет: первое найденное побеждает,
-# поэтому общее «id» — последним.
+# Названия колонок после `_normalize` (регистр, «ё», «_» и хвостовые «.:#№» не важны). Порядок —
+# приоритет: первое найденное побеждает, поэтому общие «id», «no» и «номер» — последними.
+# Не брать: «userid» базы ZKTime (внутренний ключ, не номер в терминале), «ID Number» (номер
+# удостоверения), «Табельный номер» (номер 1С, а не терминала) — молча дали бы чужой номер.
 NUMBER_HEADERS: Final = (
     "user id",
     "employee id",
     "emp id",
+    "emp code",
+    "employee code",
+    "employee no",
     "personnel id",
     "person id",
     "enroll id",
     "enroll no",
+    "enrollnumber",
     "ac-no",
+    "ac no",
     "pin",
     "номер в терминале",
     "id сотрудника",
+    "id пользователя",
     "id персонала",
+    "код сотрудника",
     "номер сотрудника",
+    "номер пользователя",
     "персональный номер",
     "пин",
     "id",
+    "no",
+    "номер",
 )
 DATETIME_HEADERS: Final = (
     "punch time",
@@ -66,14 +89,18 @@ DATETIME_HEADERS: Final = (
     "event time",
     "verify time",
     "attendance time",
+    "clock time",
     "date time",
     "datetime",
     "date and time",
     "date/time",
+    "date & time",
     "время отметки",
     "время события",
+    "время регистрации",
     "дата и время",
     "дата/время",
+    "дата время",
     "time",
     "время",
 )
@@ -82,29 +109,39 @@ TERMINAL_HEADERS: Final = (
     "device name",
     "device alias",
     "terminal alias",
+    "terminal name",
     "device",
     "terminal",
     "device sn",
+    "terminal sn",
     "serial number",
     "sn",
     "reader name",
     "event point",
+    "location id",
+    "machine no",
     "имя устройства",
     "название устройства",
+    "имя терминала",
     "устройство",
     "терминал",
     "серийный номер",
     "точка события",
+    "номер устройства",
 )
 DIRECTION_HEADERS: Final = (
     "punch state",
     "att state",
     "check type",
     "in/out",
+    "in/out mode",
+    "inoutmode",
     "direction",
     "state",
     "status",
     "тип отметки",
+    "статус отметки",
+    "состояние отметки",
     "направление",
     "вход/выход",
     "состояние",
@@ -118,6 +155,10 @@ _OUT: Final = frozenset(
 _DATE_FORMATS: Final = ("%d.%m.%Y", "%Y/%m/%d", "%d.%m.%y")
 _TIME_FORMATS: Final = ("%H:%M:%S", "%H:%M")
 _LETTERS = re.compile(r"[^a-zа-я]")
+# Строка `attlog.dat`: номер, время «ГГГГ-ММ-ДД ЧЧ:ММ:СС», дальше только числовые коды.
+_ATTLOG_NUMBER = re.compile(r"[0-9A-Za-z]{1,24}")
+_ATTLOG_MOMENT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
+_ATTLOG_CODE = re.compile(r"\d{0,9}")
 
 
 def _normalize(cell: str) -> str:
@@ -144,26 +185,30 @@ class _Layout:
         self.terminal = _find(self.header, TERMINAL_HEADERS)
         self.direction = _find(self.header, DIRECTION_HEADERS)
 
+    @classmethod
+    def attlog(cls) -> _Layout:
+        """`attlog.dat` без заголовка: номер — первая ячейка, время — вторая."""
+        return cls(TableRow(0, ("user id", "punch time")))
+
+    @property
+    def missing(self) -> tuple[PunchColumn, ...]:
+        found = {
+            PunchColumn.NUMBER: self.number is not None,
+            PunchColumn.TIME: self.moment is not None or self.date is not None,
+        }
+        return tuple(column for column, present in found.items() if not present)
+
     @property
     def complete(self) -> bool:
-        return self.number is not None and (self.moment is not None or self.date is not None)
+        return not self.missing
 
 
 def punches_from_table(
     rows: Sequence[TableRow], zone: tzinfo, window: PunchWindow | None = None
 ) -> tuple[ClockPunch, ...]:
     """Отметки из строк таблицы; не разобрано или время вне `window` — `PunchFileError`
-    с номером строки файла."""
-    layout = next(
-        (
-            candidate
-            for candidate in (_Layout(row) for row in rows[:HEADER_SEARCH_ROWS])
-            if candidate.complete
-        ),
-        None,
-    )
-    if layout is None:
-        raise PunchFileError(PunchFileProblem.COLUMNS)
+    с номером строки файла; колонок нет — `columns` с тем, каких не хватает."""
+    layout = _header_layout(rows)
     punches: list[ClockPunch] = []
     for row in rows:
         if row.line <= layout.line or tuple(map(_normalize, row.cells)) == layout.header:
@@ -175,6 +220,29 @@ def punches_from_table(
             raise PunchFileError(PunchFileProblem.TIME, line=row.line)
         punches.append(punch)
     return tuple(punches)
+
+
+def _header_layout(rows: Sequence[TableRow]) -> _Layout:
+    candidates = [_Layout(row) for row in rows[:HEADER_SEARCH_ROWS]]
+    for candidate in candidates:
+        if candidate.complete:
+            return candidate
+    if rows and _is_attlog_row(rows[0]):
+        return _Layout.attlog()
+    # Самая полная строка-кандидат называет, чего не хватает; ничьей — первая из равных.
+    fullest = min(candidates, key=lambda candidate: len(candidate.missing), default=None)
+    missing = fullest.missing if fullest is not None else tuple(PunchColumn)
+    raise PunchFileError(PunchFileProblem.COLUMNS, missing=missing)
+
+
+def _is_attlog_row(row: TableRow) -> bool:
+    cells = [cell.strip() for cell in row.cells]
+    return (
+        len(cells) >= 2
+        and _ATTLOG_NUMBER.fullmatch(cells[0]) is not None
+        and _ATTLOG_MOMENT.fullmatch(cells[1]) is not None
+        and all(_ATTLOG_CODE.fullmatch(cell) for cell in cells[2:])
+    )
 
 
 def _cell(row: TableRow, index: int | None) -> str:
