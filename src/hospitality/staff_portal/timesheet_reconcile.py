@@ -15,6 +15,7 @@ from typing import Any, Final
 from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.humanize import plural
+from hospitality.staff_portal.timesheet_views import shown_clock_number
 
 REASON_LABELS: Final = {
     timesheet_api.TotalsReason.MANUAL_ERROR: "Ошибка ручного табеля",
@@ -100,7 +101,7 @@ def clock_result(
         "rows": [
             {
                 "moment": item.punched_at.astimezone(zone).strftime("%d.%m.%Y %H:%M:%S"),
-                "number": item.clock_user_id,
+                "number": shown_clock_number(item.clock_user_id),
                 "employee": names.get(item.employee_id, NOT_MAPPED)
                 if item.employee_id is not None
                 else NOT_MAPPED,
