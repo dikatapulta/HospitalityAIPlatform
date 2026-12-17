@@ -45,6 +45,7 @@ from hospitality.shared.ports.accounting import AccountingFileProblem
 from hospitality.shared.ports.time_clock import (
     PUNCH_FILE_BACKEND,
     ClockPunch,
+    PunchColumn,
     PunchFileError,
     PunchFileProblem,
     PunchWindow,
@@ -61,21 +62,31 @@ MATCH_TOLERANCE: Final = timedelta(minutes=1)
 MAX_LISTED_DISCREPANCIES: Final = 1000
 
 
-def file_error(problem: PunchFileProblem | AccountingFileProblem, line: int | None) -> AppError:
-    """ERR-TIMESHEET-005: класс причины и номер строки — без содержимого файла; причина —
-    `PunchFileProblem` порта отметок или `AccountingFileProblem` порта бухгалтерии."""
+def file_error(
+    problem: PunchFileProblem | AccountingFileProblem,
+    line: int | None,
+    missing: tuple[PunchColumn, ...] = (),
+) -> AppError:
+    """ERR-TIMESHEET-005: класс причины, номер строки и каких колонок нет — без содержимого
+    файла; причина — `PunchFileProblem` порта отметок или `AccountingFileProblem` порта
+    бухгалтерии, `missing` — только у выгрузки отметок."""
+    names = [column.value for column in missing]
     logger.info(
         "timesheet.file_rejected",
         error_code=ERR_TIMESHEET_FILE_UNREADABLE,
         problem=problem.value,
         line=line,
+        missing=names,
     )
     where = "" if line is None else f" at line {line}"
+    detail: dict[str, object] = {"problem": problem.value, "line": line}
+    if names:
+        detail["missing"] = names
     return AppError(
         code=ERR_TIMESHEET_FILE_UNREADABLE,
         message=f"File not parsed: {problem.value}{where}",
         status_code=422,
-        details=[{"problem": problem.value, "line": line}],
+        details=[detail],
     )
 
 
@@ -194,7 +205,7 @@ async def _read(data: bytes, config: TenantConfig) -> Sequence[ClockPunch]:
             current_tenant_id(), data, zone=config.tzinfo, window=window
         )
     except PunchFileError as error:
-        raise file_error(error.problem, error.line) from None
+        raise file_error(error.problem, error.line, error.missing) from None
     # Адаптер называет строку; здесь — второй рубеж на случай адаптера, забывшего окно.
     if any(punch.punched_at not in window for punch in punches):
         raise file_error(PunchFileProblem.TIME, None)

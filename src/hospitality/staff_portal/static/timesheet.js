@@ -199,6 +199,17 @@
     time: "время отметки не прочитано, старше 400 дней или в будущем.",
     value: "номер в терминале, терминал или направление не подходят."
   };
+  /* Отказ «columns» с details.missing — какой колонки нет и под какими названиями мы её узнаём (#1479). */
+  var MISSING_COLUMNS = {
+    number: "не нашли колонку номера в терминале — например, «User ID», «AC-No.» или «Номер в терминале».",
+    time: "не нашли колонку времени отметки — например, «Punch Time», «Date/Time» или «Время отметки».",
+    both: "не нашли колонки номера в терминале и времени отметки — например, «User ID» и «Punch Time»."
+  };
+
+  function missingColumns(missing) {
+    if (!Array.isArray(missing) || !missing.length) return null;
+    return missing.length > 1 ? MISSING_COLUMNS.both : MISSING_COLUMNS[missing[0]] || null;
+  }
 
   function capitalize(text) {
     return text.charAt(0).toUpperCase() + text.slice(1);
@@ -212,7 +223,8 @@
     var problem = response.status === 413 || code === "ERR-FILES-001" ? "size" : detail && detail.problem;
     if (!problem) return MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз.";
     var key = "problem" + capitalize(problem);
-    var text = form.dataset[key] || FILE_PROBLEMS[problem] || FILE_PROBLEMS.format;
+    var text = form.dataset[key] || (problem === "columns" && detail && missingColumns(detail.missing)) ||
+      FILE_PROBLEMS[problem] || FILE_PROBLEMS.format;
     return detail && detail.line ? "Строка " + detail.line + ": " + text : capitalize(text);
   }
 

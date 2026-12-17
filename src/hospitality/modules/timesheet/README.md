@@ -99,7 +99,7 @@
 - `set_totals_reason(TotalsReasonWrite, actor_user_id=…)` — причина расхождения итогов
   (`TotalsReason`) за период по табельному номеру; новый выбор заменяет прежний, `None` снимает.
 - Файл не разобран — ERR-TIMESHEET-005 (422): класс причины и номер строки в `details`, без
-  содержимого. Отметка файла вне окна `PunchWindow` (старше 400 дней или позже чем через сутки)
+  содержимого; при `columns` от адаптера — ещё `missing` (`number`, `time`): каких колонок нет. Отметка файла вне окна `PunchWindow` (старше 400 дней или позже чем через сутки)
   — `time` с номером строки, файл отметок шире `MAX_LIST_DAYS` дней — `size` (sec#54): пересчёт
   дней идёт в запросе кабинета. Файл не хранится; права (`keeper`) проверяет вызывающий — кабинет.
 - `correct_day(CorrectionCreate, actor_user_id=…) -> CorrectionRead` — «Исправить день»: строка
@@ -209,10 +209,11 @@ root — `worker.py` (синхронизация) и `app.py` (файлы в к�
   (changed), `timesheet.punch_file_loaded` (in_file, added, actor_user_id),
   `timesheet.clock_file_reconciled` (matched, program_only, ours_only),
   `timesheet.manual_totals_reconciled` (rows, differing), `timesheet.totals_reason_set`
-  (reason, actor_user_id), `timesheet.file_rejected` (ERR-TIMESHEET-005, problem, line),
+  (reason, actor_user_id), `timesheet.file_rejected` (ERR-TIMESHEET-005, problem, line, missing),
   `timesheet.exported` (employees, days, backend, user_id), `timesheet.day_corrected`
   (employee_id, kind, days, changed, actor_user_id), `timesheet.month_closed` (month, method,
-  actor_user_id), `timesheet.month_reopened` (month, changed, actor_user_id) — только id и счётчики, без ФИО,
+  actor_user_id), `timesheet.month_reopened` (month, changed, actor_user_id) — только id
+  и счётчики, без ФИО,
   номеров и времени отметок.
 
 ## Типовые сценарии изменения
