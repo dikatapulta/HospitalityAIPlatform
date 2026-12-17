@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from hospitality.modules.timesheet import api as timesheet_api
-from hospitality.modules.timesheet import files, sync
+from hospitality.modules.timesheet import files
 from hospitality.modules.timesheet.manual_totals import manual_totals
 from hospitality.modules.timesheet.models import PunchSource, TimesheetPunch
 from hospitality.modules.timesheet.tests.conftest import Hotel, TerminalJournal
@@ -105,14 +105,16 @@ async def test_load_adds_punches_once_and_counts_days(
     assert (monday.worked_minutes, monday.first_in) == (480, at(MONDAY, 8, 55))
 
 
-async def test_long_file_goes_in_chunks(
-    hotel: Hotel, fake_time_clock: TerminalJournal, monkeypatch: pytest.MonkeyPatch
+async def test_file_over_the_driver_parameter_limit_is_loaded(
+    hotel: Hotel, fake_time_clock: TerminalJournal
 ) -> None:
-    monkeypatch.setattr(sync, "INSERT_CHUNK", 2)
-    data = punch_file(*(("17", at(MONDAY, 9, minute)) for minute in range(5)))
+    # asyncpg принимает не больше 32 767 параметров, у отметки их 8: одной вставкой — ~4 095.
+    count = 32_767 // 8 + 500
+    start = at(MONDAY, 0)
+    data = punch_file(*(("17", start + timedelta(minutes=minute)) for minute in range(count)))
 
-    assert (await load(hotel, data)).added == 5
-    assert len(await stored(hotel)) == 5
+    assert await load(hotel, data) == timesheet_api.PunchFileLoad(in_file=count, added=count)
+    assert len(await stored(hotel)) == count
 
 
 async def test_unreadable_file_is_refused_without_its_content(
