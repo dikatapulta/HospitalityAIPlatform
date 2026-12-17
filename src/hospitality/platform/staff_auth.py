@@ -57,6 +57,7 @@ from hospitality.platform.staff_services import (
     has_reception,
     sees_all_services,
 )
+from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -200,6 +201,9 @@ class StaffContext(StaffAudience):
     ai_consents: frozenset[AiRecipient] = frozenset()
     # Отметка доступа к «Продажам» (spec 0098 §9) — с членством; пустая — раздела нет.
     sales_access: SalesAccess = SalesAccess()
+    # Отметка доступа к табелю (spec 0096 §8) — с членством; None — раздела нет. У суперадмина
+    # её нет никогда: он настраивает источник, а не читает табель.
+    timesheet_access: TimesheetAccess | None = None
 
     def has_ai_consent(self, recipient: AiRecipient) -> bool:
         """Можно ли отдавать тексты этого человека получателю (spec 0082 §2.3).
@@ -563,6 +567,9 @@ async def load_staff_context(active: ActiveStaffUser, tenant_slug: str) -> Staff
         session_locks_at=active.locks_at,
         ai_consents=AiRecipient.known(membership.ai_consents),
         sales_access=SalesAccess.from_marks(membership.sales_access),
+        timesheet_access=None
+        if active.is_platform_admin
+        else TimesheetAccess.parse(membership.timesheet_access),
     )
 
 

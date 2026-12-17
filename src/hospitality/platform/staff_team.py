@@ -57,6 +57,7 @@ from hospitality.platform.staff_passkeys import (
     confirmation_refused,
     revoke_user_passkeys,
 )
+from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -95,8 +96,8 @@ class TenantMemberView(BaseModel):
     ai_consents: frozenset[AiRecipient] = frozenset()
     # Хранитель архива служебных записок (spec 0088 §3, `staff_memo_archive`).
     memo_archive_keeper: bool = False
-    # Есть доступ к табелю (spec 0096 §8, `staff_timesheet_access`).
-    timesheet_access: bool = False
+    # Отметка доступа к табелю (spec 0096 §8, `staff_timesheet_access`); None — нет.
+    timesheet_access: TimesheetAccess | None = None
     membership_status: MembershipStatus
     user_status: UserStatus
     last_active_at: datetime | None
@@ -211,7 +212,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             service_keys=list(membership.service_keys),
             ai_consents=AiRecipient.known(membership.ai_consents),
             memo_archive_keeper=membership.memo_archive_keeper,
-            timesheet_access=membership.timesheet_access is not None,
+            timesheet_access=TimesheetAccess.parse(membership.timesheet_access),
             membership_status=membership.status,
             user_status=user.status,
             last_active_at=last_active.get(user.id),

@@ -37,10 +37,10 @@ from hospitality.platform.staff_team import (
 )
 from hospitality.platform.staff_timesheet_access import (
     ERR_AUTH_TIMESHEET_KEEPERS_LIMIT,
-    TimesheetAccess,
     set_timesheet_access,
     timesheet_access,
 )
+from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.platform.timesheet_config import TimesheetConfig
 from hospitality.shared.db import platform_session_scope
 from tests.test_staff_memo_archive import (

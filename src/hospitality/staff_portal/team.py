@@ -40,7 +40,7 @@ from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.web_push import web_push_or_none
-from hospitality.staff_portal import ai_consent, memos, queue, staff_help
+from hospitality.staff_portal import ai_consent, memos, queue, staff_help, timesheet
 
 # Часовой пояс отеля и формат локального времени — общий помощник кабинета
 # (`checkin.py`): третьей копии правила «конфиг тенанта → пояс, иначе UTC»
@@ -206,6 +206,7 @@ def _member_row(
     *,
     zone: tzinfo,
     memos_on: bool = False,
+    timesheet_on: bool = False,
     ai_recipients: Sequence[AiRecipient] = (),
     push_members: frozenset[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
@@ -223,7 +224,7 @@ def _member_row(
     resettable = staff.is_platform_admin or (
         member.role_key in MANAGER_RESETTABLE_ROLES
         and not member.memo_archive_keeper
-        and not member.timesheet_access
+        and member.timesheet_access is None
     )
     return {
         "user_id": str(member.user_id),
@@ -284,6 +285,11 @@ def _member_row(
         # суперадмин; снять можно и с отключённого — назначить нельзя.
         "keeper_note": KEEPER_NOTE if active and member.memo_archive_keeper else None,
         "keeper_action": _keeper_action(member) if superadmin and memos_on else None,
+        # Доступ к табелю (spec 0096 §8) — так же: пометку видят менеджеры, кнопки — суперадмину.
+        "timesheet_note": timesheet.team_note(member, active=active),
+        "timesheet_actions": timesheet.team_actions(member, section=timesheet_on)
+        if superadmin
+        else [],
         # Отметки согласия на ИИ-разделы (spec 0082 §2.2) — и у своей строки: это факт
         # бумаги, а не право. Суперадмину не нужны; у отключённого — не меняются.
         "ai_consents": [
@@ -361,6 +367,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
     now = utc_now()
     config = await queue.tenant_config(staff)
     memos_on = memos.section_on(config)
+    timesheet_on = timesheet.section_on(config)
     ai_recipients = ai_consent.team_recipients(config)
     push_members = await staff_push.subscribed_members() if web_push_or_none() else None
     return {
@@ -375,6 +382,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
                 service_names,
                 zone=zone,
                 memos_on=memos_on,
+                timesheet_on=timesheet_on,
                 ai_recipients=ai_recipients,
                 push_members=push_members,
             )

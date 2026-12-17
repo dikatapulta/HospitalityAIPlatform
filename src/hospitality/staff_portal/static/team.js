@@ -372,6 +372,10 @@
       /* Хранитель архива записок (spec 0088 §3) — только суперадмин; вопрос — из шаблона. */
       act("/members/" + button.dataset.userId + "/archive-keeper",
         { keeper: button.dataset.action === "keeper-set" }, button.dataset.confirm);
+    } else if (button.dataset.action === "timesheet-access") {
+      /* Доступ к табелю (spec 0096 §8) — только суперадмин; пустое значение — снять. */
+      act("/members/" + button.dataset.userId + "/timesheet-access",
+        { access: button.dataset.access || null }, button.dataset.confirm);
     } else if (button.dataset.action === "reset-signature") {
       /* «Сбросить подпись» (spec 0077 §4): телефон потерян — ключи и образец. */
       act("/members/" + button.dataset.userId + "/signature-reset", null,
