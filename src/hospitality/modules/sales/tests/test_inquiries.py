@@ -63,7 +63,7 @@ async def test_events_department_and_agreement_kinds(hotel: Hotel) -> None:
         hotel.events,
     )
     assert event.kind is sales_api.InquiryKind.EVENT
-    assert event.next_step is sales_api.MilestoneKey.ESTIMATE_SENT  # показ зала необязателен
+    assert event.next_step is sales_api.MilestoneKey.OFFER_SENT  # показ зала необязателен
     agreement = await create(hotel, rooms_inquiry(40, kind="agreement"))
     assert agreement.kind is sales_api.InquiryKind.AGREEMENT
     with pytest.raises(ValueError, match="does not handle"):
@@ -153,9 +153,9 @@ async def test_update_rederives_kind_until_first_milestone(hotel: Hotel) -> None
         )
         assert grown.kind is sales_api.InquiryKind.GROUP
         await sales_api.mark_milestone(
-            hotel.rooms_head,
+            hotel.rooms,
             read.id,
-            sales_api.MilestoneMark(key=sales_api.MilestoneKey.PRICE_APPROVED),
+            sales_api.MilestoneMark(key=sales_api.MilestoneKey.OPERA_BLOCK, value="GRP1"),
         )
         shrunk = await sales_api.update_inquiry(
             hotel.rooms, read.id, sales_api.InquiryUpdate(rooms_count=3, summary="Меньше")

@@ -1,4 +1,4 @@
-"""ORM-модели запроса отдела продаж (spec 0098 §3, §4): запрос, строки расчёта, отметки, оплаты.
+"""ORM-модели запроса отдела продаж (spec 0098 §3, §4): запрос, отметки, оплаты.
 
 Таблицы тенантные: канон RLS скопирован с `TenantIsolationCanary` (`platform/models.py`),
 RLS-блок — в миграции 0106 (копия канона 0002). Сотрудник — id учётки без каскада (учётку не
@@ -21,7 +21,6 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     Numeric,
-    SmallInteger,
     String,
     UniqueConstraint,
     Uuid,
@@ -78,7 +77,7 @@ class PaymentKind(enum.StrEnum):
     REFUND = "refund"
 
 
-def _enum_type[E: enum.StrEnum](enum_class: type[E], name: str) -> Enum:
+def enum_type[E: enum.StrEnum](enum_class: type[E], name: str) -> Enum:
     return Enum(
         enum_class,
         name=name,
@@ -92,9 +91,10 @@ class SalesInquiry(Base):
     """Запрос клиента — номер «П-{n}», уникальный в отеле (повтор при гонке — `service`).
 
     Даты и число номеров запроса — шапка для порога группы и поиска «одной группы»; расчёт —
-    строки `sales_inquiry_lines`. `same_group_id` — общий id запросов, признанных одной группой;
-    `not_same_group_ids` — запросы, про которые сказано «Разные группы»: их больше не
-    предлагают. `lost_reason` — ключ из `TenantConfig.sales.lost_reasons`, есть ровно у отказа.
+    строки черновика коммерческого предложения (`quote_models.py`, spec 0106). `same_group_id` —
+    общий id запросов, признанных одной группой; `not_same_group_ids` — запросы, про которые
+    сказано «Разные группы»: их больше не предлагают. `lost_reason` — ключ из
+    `TenantConfig.sales.lost_reasons`, есть ровно у отказа.
     """
 
     __tablename__ = "sales_inquiries"
@@ -112,12 +112,12 @@ class SalesInquiry(Base):
     )
     number: Mapped[int] = mapped_column(Integer())
     department: Mapped[SalesDepartment] = mapped_column(
-        _enum_type(SalesDepartment, "sales_department")
+        enum_type(SalesDepartment, "sales_department")
     )
-    kind: Mapped[InquiryKind] = mapped_column(_enum_type(InquiryKind, "sales_inquiry_kind"))
-    source: Mapped[InquirySource] = mapped_column(_enum_type(InquirySource, "sales_inquiry_source"))
+    kind: Mapped[InquiryKind] = mapped_column(enum_type(InquiryKind, "sales_inquiry_kind"))
+    source: Mapped[InquirySource] = mapped_column(enum_type(InquirySource, "sales_inquiry_source"))
     status: Mapped[InquiryStatus] = mapped_column(
-        _enum_type(InquiryStatus, "sales_inquiry_status"), default=InquiryStatus.NEW, index=True
+        enum_type(InquiryStatus, "sales_inquiry_status"), default=InquiryStatus.NEW, index=True
     )
     client_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sales_clients.id", ondelete="SET NULL"), index=True
@@ -149,38 +149,6 @@ class SalesInquiry(Base):
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
-
-
-class SalesInquiryLine(Base):
-    """Строка расчёта (§5): тип номера, номеров, даты, тариф за ночь, бесплатных номеров.
-
-    Тариф NULL — цена ещё не названа: сумма по такой строке не считается, расчёт помечен
-    неполным. Порядок строк — `position`, как в предложении клиенту.
-    """
-
-    __tablename__ = "sales_inquiry_lines"
-    __table_args__ = (
-        UniqueConstraint("inquiry_id", "position", name="uq_sales_inquiry_lines_position"),
-        CheckConstraint("check_out > check_in", name="check_out_after_check_in"),
-        CheckConstraint("rooms > 0", name="rooms_positive"),
-        CheckConstraint("comp_rooms >= 0 AND comp_rooms <= rooms", name="comp_rooms_range"),
-        CheckConstraint("rate >= 0", name="rate_not_negative"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
-    tenant_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("tenants.id", ondelete="CASCADE"), index=True, default=current_tenant_id
-    )
-    inquiry_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("sales_inquiries.id", ondelete="CASCADE"), index=True
-    )
-    position: Mapped[int] = mapped_column(SmallInteger())
-    room_type: Mapped[str] = mapped_column(String(63))
-    rooms: Mapped[int] = mapped_column(Integer())
-    comp_rooms: Mapped[int] = mapped_column(Integer(), default=0, server_default=text("0"))
-    check_in: Mapped[date] = mapped_column(Date())
-    check_out: Mapped[date] = mapped_column(Date())
-    rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 
 
 class SalesMilestone(Base):
@@ -217,7 +185,7 @@ class SalesPayment(Base):
     inquiry_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("sales_inquiries.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[PaymentKind] = mapped_column(_enum_type(PaymentKind, "sales_payment_kind"))
+    kind: Mapped[PaymentKind] = mapped_column(enum_type(PaymentKind, "sales_payment_kind"))
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     due_date: Mapped[date] = mapped_column(Date())
     paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

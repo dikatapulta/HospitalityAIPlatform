@@ -82,6 +82,27 @@ class SalesWorkingHours(BaseModel):
         return time.fromisoformat(self.end)
 
 
+class SalesLetterhead(BaseModel):
+    """Бланк отеля для коммерческого предложения (spec 0106 §5): шапка PDF. Логотип — общий
+    логотип печатных бумаг `TenantConfig.document_logo_file_id`, второго файла нет."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=120)
+    address: str = Field(min_length=1, max_length=255)
+    phone: str = Field(min_length=1, max_length=40)
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+
+
+class SalesQuoteTerms(BaseModel):
+    """Шаблон условий предложения (§3): подсказка нового черновика, менеджер правит."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    payment: str | None = Field(default=None, max_length=2000)
+    cancellation: str | None = Field(default=None, max_length=2000)
+
+
 class SalesConfig(BaseModel):
     """Правила отдела (§10). Поля, которые читает только следующая задача блока, — здесь же:
     отель вписывает их один раз при включении раздела."""
@@ -115,6 +136,12 @@ class SalesConfig(BaseModel):
     # Сегменты и источники клиентов — списки отеля (§3); пусто — поле у клиента не ставится.
     client_segments: tuple[SalesListItem, ...] = ()
     client_sources: tuple[SalesListItem, ...] = ()
+    # Коммерческое предложение (spec 0106): бланк — без него PDF не собрать и версию не
+    # отправить (ERR-SALES-034); срок действия — подсказка в днях; шаблон условий; «цены с НДС».
+    letterhead: SalesLetterhead | None = None
+    quote_valid_days: int = Field(default=7, ge=1, le=90)
+    quote_terms: SalesQuoteTerms = Field(default_factory=SalesQuoteTerms)
+    prices_include_vat: bool = True
     # Срок клиентов, контактов и переписки после последнего закрытого запроса (§9, §10: 3 года).
     client_retention_days: int = Field(default=1095, ge=365, le=3650)
 

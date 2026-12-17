@@ -311,6 +311,12 @@ sales_inquiries_total = Counter(
     "whatsapp | phone | booking_site | site | linkedin | news | other",
     labelnames=("tenant_id", "department", "source"),
 )
+sales_quote_transitions_total = Counter(
+    "sales_quote_transitions_total",
+    "Переходы версий коммерческого предложения (spec 0106 §4): status — draft | pending | "
+    "approved | sent | accepted | declined | expired | replaced",
+    labelnames=("tenant_id", "status"),
+)
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
     "Отправки веб-пуша на телефоны персонала (spec 0050 §9): delivered | gone — подписки "
@@ -734,6 +740,13 @@ def record_sales_inquiry(department: str, source: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     sales_inquiries_total.labels(tenant_id=tenant_label, department=department, source=source).inc()
+
+
+def record_sales_quote_transition(status: str) -> None:
+    """Учесть переход версии предложения в статус (зовёт modules/sales, spec 0106 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
 
 
 def record_staff_push_send(outcome: str) -> None:
