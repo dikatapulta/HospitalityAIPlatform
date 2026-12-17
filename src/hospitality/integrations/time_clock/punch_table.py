@@ -13,7 +13,8 @@
 - Строка без номера — событие без человека (тревога двери, кнопка выхода): пропускается.
 - Время без пояса — местное время отеля `zone`; форматы — ISO 8601, «01.12.2026 09:00[:00]»,
   «2026/12/01 09:00». «12/01/2026» не принимается: день и месяц в нём не различить. Непустая
-  ячейка времени, которая не разобралась («25:00»), — отказ, а не полночь из ячейки даты.
+  ячейка времени, которая не разобралась («25:00»), — отказ, а не полночь из ячейки даты;
+  время вне окна `PunchWindow` вызывающего (опечатка в годе) — тоже отказ `time`.
 - Терминала в файле нет — `file`; длиннее 32 знаков — первые 32.
 - Направление — «Check In» / «Вход» и подобные — `in`, «Check Out» / «Выход» — `out`,
   прочее и пусто — `unknown`: день считается по первой и последней отметке (spec 0096 §9).
@@ -33,6 +34,7 @@ from hospitality.shared.ports.time_clock import (
     ClockPunch,
     PunchFileError,
     PunchFileProblem,
+    PunchWindow,
 )
 
 HEADER_SEARCH_ROWS: Final = 20
@@ -147,8 +149,11 @@ class _Layout:
         return self.number is not None and (self.moment is not None or self.date is not None)
 
 
-def punches_from_table(rows: Sequence[TableRow], zone: tzinfo) -> tuple[ClockPunch, ...]:
-    """Отметки из строк таблицы; не разобрано — `PunchFileError` с номером строки файла."""
+def punches_from_table(
+    rows: Sequence[TableRow], zone: tzinfo, window: PunchWindow | None = None
+) -> tuple[ClockPunch, ...]:
+    """Отметки из строк таблицы; не разобрано или время вне `window` — `PunchFileError`
+    с номером строки файла."""
     layout = next(
         (
             candidate
@@ -164,8 +169,11 @@ def punches_from_table(rows: Sequence[TableRow], zone: tzinfo) -> tuple[ClockPun
         if row.line <= layout.line or tuple(map(_normalize, row.cells)) == layout.header:
             continue
         punch = _punch(row, layout, zone)
-        if punch is not None:
-            punches.append(punch)
+        if punch is None:
+            continue
+        if window is not None and punch.punched_at not in window:
+            raise PunchFileError(PunchFileProblem.TIME, line=row.line)
+        punches.append(punch)
     return tuple(punches)
 
 

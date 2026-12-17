@@ -1,0 +1,53 @@
+{# Итог файла вкладки «Сверка» (spec 0096 §8; #1479) — ответ timesheet_files_api, без каркаса:
+   timesheet.js кладёт его в [data-result]. Контекст — timesheet_reconcile.*_result (kind:
+   load | clock | manual). Причина расхождения — select[data-reason] (data-number) в таблице
+   с data-month: timesheet.js шлёт её JSON-действием /reconcile/reasons, итог — [data-reason-status]. #}
+<p class="ts-result-summary">{{ summary }}</p>
+{% if kind == "clock" %}
+{% if period %}<p class="hint">{{ period }}</p>{% endif %}
+{% if empty %}<p>{{ empty }}</p>{% endif %}
+{% if rows %}
+<div class="ts-scroll">
+<table class="data-table text-table ts-table">
+  <thead>
+    <tr><th scope="col">Время</th><th scope="col">Номер в терминале</th><th scope="col">Работник</th><th scope="col">Где есть</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr><td>{{ row.moment }}</td><td>{{ row.number }}</td><td>{{ row.employee }}</td><td>{{ row.side }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% if truncated %}<p class="hint">{{ truncated }}</p>{% endif %}
+{% elif kind == "manual" %}
+{% if empty %}<p>{{ empty }}</p>{% endif %}
+{% if rows %}
+<div class="ts-scroll">
+<table class="data-table text-table ts-table" data-month="{{ month }}">
+  <thead>
+    <tr>
+      <th scope="col">Работник</th><th scope="col">Дней: вручную / по отметкам</th>
+      <th scope="col">Часов: вручную / по отметкам</th><th scope="col">Разница</th><th scope="col">Причина</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.employee }}</td><td>{{ row.days }}</td><td>{{ row.hours }}</td><td>{{ row.difference }}</td>
+      <td>
+        <select data-reason data-number="{{ row.number }}" aria-label="Причина расхождения: {{ row.employee }}">
+          {% for option in reasons %}
+          <option value="{{ option.value }}"{% if option.value == row.reason %} selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+        </select>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="hint" data-reason-status role="status" hidden></p>
+{% endif %}
+{% endif %}

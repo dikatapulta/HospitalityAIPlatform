@@ -9,7 +9,8 @@
 
 Отметку ставит и снимает суперадмин кнопками карточки сотрудника (`team_actions`); менеджер
 видит пометку. Экраны — `timesheet_views.py`, страницы — `timesheet_pages.py`, действия —
-`timesheet_api.py`. Тексты — запись founder-review PR #1474 и PR этой задачи.
+`timesheet_api.py`, файлы вкладки «Сверка» — `timesheet_files_api.py` и `timesheet_reconcile.py`.
+Тексты — запись founder-review PR #1474 и PR этой задачи.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from hospitality.platform.staff_team import TenantMemberView
 from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.shared.errors import AppError
 from hospitality.staff_portal import queue
-from hospitality.staff_portal.browser import require_json_same_origin
+from hospitality.staff_portal.browser import require_json_same_origin, require_upload_same_origin
 
 NAV_TITLE: Final = "Табель"
 PAGE_SUB: Final = "Отработанное время по отметкам терминалов"
@@ -77,6 +78,18 @@ def can_edit(staff: StaffContext) -> bool:
 async def keeper_action(request: Request) -> tuple[StaffContext, TenantConfig]:
     """Действие раздела: CSRF-щит, любой уровень, отметка; смотрящему — 403."""
     require_json_same_origin(request)
+    return await _keeper(request)
+
+
+async def keeper_upload(request: Request) -> tuple[StaffContext, TenantConfig]:
+    """Загрузка файла во вкладке «Сверка»: CSRF-щит multipart, дальше — как `keeper_action`.
+
+    Тело маршрут читает только после этой проверки (канон `platform/upload_form.py`)."""
+    require_upload_same_origin(request)
+    return await _keeper(request)
+
+
+async def _keeper(request: Request) -> tuple[StaffContext, TenantConfig]:
     staff = await _any_role(request)
     config = await require_view(staff)
     if not can_edit(staff):

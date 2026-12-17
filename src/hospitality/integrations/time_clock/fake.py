@@ -29,6 +29,7 @@ from hospitality.shared.ports.time_clock import (
     ClockPunch,
     PunchFileError,
     PunchFileProblem,
+    PunchWindow,
     TerminalFailure,
     TerminalState,
 )
@@ -54,9 +55,9 @@ class FakeTimeClockAdapter:
         return ClockBatch(punches=tuple(journal[start:end]), cursor=str(end))
 
     async def read_punch_file(
-        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo
+        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo, window: PunchWindow | None = None
     ) -> tuple[ClockPunch, ...]:
-        return parse_punch_csv(data)
+        return parse_punch_csv(data, window)
 
     async def terminal_states(self, tenant_id: uuid.UUID) -> tuple[TerminalState, ...]:
         return tuple(self._terminals.get(tenant_id, {}).values())
@@ -106,7 +107,7 @@ def _offset(cursor: str | None, journal_length: int) -> int:
     return int(cursor)
 
 
-def parse_punch_csv(data: bytes) -> tuple[ClockPunch, ...]:
+def parse_punch_csv(data: bytes, window: PunchWindow | None = None) -> tuple[ClockPunch, ...]:
     """Разбор CSV Fake; ошибка — `PunchFileError` с номером строки, без её содержимого."""
     try:
         text = data.decode("utf-8-sig")
@@ -119,7 +120,10 @@ def parse_punch_csv(data: bytes) -> tuple[ClockPunch, ...]:
     for number, row in enumerate(rows[1:], start=2):
         if not any(cell.strip() for cell in row):
             continue
-        punches.append(_parse_row(row, number))
+        punch = _parse_row(row, number)
+        if window is not None and punch.punched_at not in window:
+            raise PunchFileError(PunchFileProblem.TIME, line=number)
+        punches.append(punch)
     return tuple(punches)
 
 

@@ -4,7 +4,7 @@
 Spec 0096 §4.
 
 Таблицы тенантные: канон RLS скопирован с `TenantIsolationCanary` (`platform/models.py`),
-RLS-блок — в миграциях 0104 и 0108 (копия канона 0002). Время — UTC (§9 FOUNDATION), день
+RLS-блок — в миграциях 0104, 0108 и 0109 (копия канона 0002). Время — UTC (§9 FOUNDATION), день
 табеля — дата по поясу отеля. Исправления и месяцы — следующая задача серии (#1477).
 
 Отметки — только вставка: изменить их функции нет ни у сервиса, ни у кабинета; удаляет их
@@ -65,6 +65,16 @@ class ScheduleKind(enum.StrEnum):
     CYCLE = "cycle"
 
 
+class TotalsReason(enum.StrEnum):
+    """Причина расхождения итогов ручного табеля с табелем по отметкам (§8, «Сверка»)."""
+
+    MANUAL_ERROR = "manual_error"
+    NO_PUNCHES = "no_punches"
+    WRONG_SCHEDULE = "wrong_schedule"
+    CALC_RULE = "calc_rule"
+    OTHER = "other"
+
+
 class ScheduleAccounting(enum.StrEnum):
     """Учёт рабочего времени (§4): подённый или суммированный за учётный период (ТК ст. 75)."""
 
@@ -85,6 +95,13 @@ _source_column_type = Enum(
     name="punch_source",
     native_enum=False,
     length=8,
+    values_callable=lambda members: [member.value for member in members],
+)
+_reason_column_type = Enum(
+    TotalsReason,
+    name="totals_reason",
+    native_enum=False,
+    length=16,
     values_callable=lambda members: [member.value for member in members],
 )
 _kind_column_type = Enum(
@@ -323,3 +340,36 @@ class TimesheetDay(Base):
     deviations: Mapped[list[Any]] = mapped_column(JSONB())
     calc_version: Mapped[int] = mapped_column(SmallInteger())
     calculated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
+class TimesheetTotalsReason(Base):
+    """Причина расхождения итогов за период по табельному номеру — выбор ведущего табель.
+
+    Файл итогов не хранится (spec 0096 §8): строка держит только ключ «период, табельный
+    номер» и выбранную причину, чтобы повторная сверка за тот же период её показала. Одна
+    строка на ключ: новый выбор заменяет прежний, «не выбрано» удаляет строку.
+    """
+
+    __tablename__ = "timesheet_totals_reasons"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "date_from",
+            "date_to",
+            "personnel_number",
+            name="uq_timesheet_totals_reasons_period_number",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True, default=current_tenant_id
+    )
+    date_from: Mapped[date] = mapped_column(Date())
+    date_to: Mapped[date] = mapped_column(Date())
+    personnel_number: Mapped[str] = mapped_column(String(MAX_PERSONNEL_NUMBER_LENGTH))
+    reason: Mapped[TotalsReason] = mapped_column(_reason_column_type)
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    decided_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

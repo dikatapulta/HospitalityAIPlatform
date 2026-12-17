@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from hospitality.modules.timesheet import api as timesheet_api
+from hospitality.modules.timesheet import days as timesheet_days
 from hospitality.modules.timesheet import files
 from hospitality.modules.timesheet.manual_totals import manual_totals
 from hospitality.modules.timesheet.models import PunchSource, TimesheetPunch
@@ -32,6 +34,17 @@ FIVE_DAYS = timesheet_api.ScheduleFields(
     days=(timesheet_api.ShiftSpec(start=time(9), end=time(18)),) * 5 + (None, None),
 )
 Side = timesheet_api.ClockSide
+Reason = timesheet_api.TotalsReason
+
+
+@pytest.fixture(autouse=True)
+def _frozen_now() -> Iterator[None]:
+    """«Сейчас» окна отметок файла — через месяц после MONDAY: даты тестов не стареют.
+
+    Контекст, а не общий `monkeypatch`: автофикстура с ним ломает порядок teardown БД."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(files, "utc_now", lambda: datetime(2026, 12, 1, 6, tzinfo=UTC))
+        yield
 
 
 def at(day: date, hour: int, minute: int = 0, second: int = 0) -> datetime:
@@ -129,6 +142,71 @@ async def test_unreadable_file_is_refused_without_its_content(
     assert error.value.details == [{"problem": "time", "line": 3}]
     assert "999999" not in str(error.value)
     assert await stored(hotel) == []
+
+
+async def test_punch_years_off_is_refused_with_its_line(
+    hotel: Hotel, fake_time_clock: TerminalJournal
+) -> None:
+    """sec#54: опечатка в годе одной строки — отказ `time` с её номером, ни отметок, ни дней."""
+    await employee(hotel, "17")
+    with tenant_context(hotel.tenant_id):
+        days_before = await timesheet_api.list_days(MONDAY, MONDAY + timedelta(days=6))
+    typo = at(MONDAY.replace(year=2006), 9)
+    for data in (
+        punch_file(("17", at(MONDAY, 9)), ("17", typo)),
+        punch_file(("17", at(MONDAY, 9)), ("17", at(MONDAY + timedelta(days=40), 9))),
+    ):
+        with pytest.raises(AppError) as error:
+            await load(hotel, data)
+        assert error.value.details == [{"problem": "time", "line": 3}]
+    assert await stored(hotel) == []
+    with tenant_context(hotel.tenant_id):
+        assert await timesheet_api.list_days(MONDAY, MONDAY + timedelta(days=6)) == days_before
+        with pytest.raises(AppError):
+            await timesheet_api.reconcile_clock_file(punch_file(("17", typo)))
+
+
+async def test_file_wider_than_the_list_period_is_refused(
+    hotel: Hotel, fake_time_clock: TerminalJournal
+) -> None:
+    """Пересчёт дней идёт в запросе кабинета: файл шире `MAX_LIST_DAYS` дней — отказ `size`."""
+    wide = punch_file(
+        ("17", at(MONDAY, 9)),
+        ("17", at(MONDAY - timedelta(days=timesheet_api.MAX_LIST_DAYS), 9)),
+    )
+    with pytest.raises(AppError) as error:
+        await load(hotel, wide)
+    assert error.value.details == [{"problem": "size", "line": None}]
+    assert await stored(hotel) == []
+    with tenant_context(hotel.tenant_id), pytest.raises(AppError):
+        await timesheet_api.reconcile_clock_file(wide)
+    edge = punch_file(
+        ("17", at(MONDAY, 9)),
+        ("17", at(MONDAY - timedelta(days=timesheet_api.MAX_LIST_DAYS - 1), 9)),
+    )
+    assert (await load(hotel, edge)).added == 2
+
+
+async def test_terminal_numbers_are_looked_up_in_chunks(
+    hotel: Hotel, fake_time_clock: TerminalJournal
+) -> None:
+    """Номеров в файле больше, чем параметров в запросе: работник находится в любом куске."""
+    for number in ("17", "18", "19"):
+        await employee(hotel, number)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(timesheet_days, "_NUMBERS_CHUNK", 2)
+        await load(
+            hotel,
+            punch_file(
+                *(
+                    (number, at(MONDAY, hour))
+                    for number in ("15", "16", "17", "18", "19")
+                    for hour in (9, 18)
+                )
+            ),
+        )
+    with tenant_context(hotel.tenant_id):
+        assert len(await timesheet_api.list_days(MONDAY, MONDAY)) == 3
 
 
 async def test_clock_reconciliation_counts_and_writes_nothing(
@@ -234,6 +312,39 @@ async def test_manual_totals_against_days(hotel: Hotel, fake_time_clock: Termina
         ("T18", second, None, None, 1, 480, True),
         ("T99", None, 1, 510, 0, 0, True),
     ]
+
+
+async def test_totals_reason_is_kept_for_its_period_and_hotel(
+    hotel: Hotel, other_hotel: Hotel
+) -> None:
+    """Причина держится за «период, табельный номер»: повторная сверка её показывает, новый
+    выбор заменяет, «не выбрано» снимает; другой период и другой отель её не видят."""
+    totals = "Таб. №;Дней;Часов\nT99;1;8\nT98;2;16\n".encode()
+    sunday = MONDAY + timedelta(days=6)
+
+    async def reasons(target: Hotel, last: date = sunday) -> dict[str, object]:
+        with tenant_context(target.tenant_id):
+            rows = await timesheet_api.reconcile_manual_totals(totals, MONDAY, last)
+        return {row.personnel_number: row.reason for row in rows}
+
+    async def choose(reason: timesheet_api.TotalsReason | None) -> None:
+        with tenant_context(hotel.tenant_id):
+            await timesheet_api.set_totals_reason(
+                timesheet_api.TotalsReasonWrite(
+                    date_from=MONDAY, date_to=sunday, personnel_number="T99", reason=reason
+                ),
+                actor_user_id=hotel.member_id,
+            )
+
+    await choose(Reason.MANUAL_ERROR)
+    await choose(Reason.MANUAL_ERROR)
+    assert await reasons(hotel) == {"T98": None, "T99": Reason.MANUAL_ERROR}
+    await choose(Reason.OTHER)
+    assert await reasons(hotel) == {"T98": None, "T99": Reason.OTHER}
+    assert await reasons(hotel, sunday - timedelta(days=1)) == {"T98": None, "T99": None}
+    assert await reasons(other_hotel) == {"T98": None, "T99": None}
+    await choose(None)
+    assert await reasons(hotel) == {"T98": None, "T99": None}
 
 
 async def test_manual_totals_period_is_bounded(hotel: Hotel) -> None:

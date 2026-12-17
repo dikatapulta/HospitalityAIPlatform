@@ -21,10 +21,12 @@ from hospitality.integrations.time_clock.punch_table import punches_from_table
 from hospitality.platform.file_sandbox import read_table_isolated
 from hospitality.platform.file_table import TableError, TableProblem, TableRow
 from hospitality.shared.ports.time_clock import (
+    PUNCH_FILE_BACKEND,
     ClockBatch,
     ClockPunch,
     PunchFileError,
     PunchFileProblem,
+    PunchWindow,
     TerminalState,
 )
 
@@ -37,7 +39,7 @@ _PROBLEMS: Final = {
 
 
 class PunchFileTimeClockAdapter:
-    backend = "punch_file"
+    backend = PUNCH_FILE_BACKEND
 
     def __init__(self, *, read_table: TableReader = read_table_isolated) -> None:
         self._read_table = read_table
@@ -46,13 +48,13 @@ class PunchFileTimeClockAdapter:
         return ClockBatch(punches=(), cursor=cursor)
 
     async def read_punch_file(
-        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo
+        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo, window: PunchWindow | None = None
     ) -> tuple[ClockPunch, ...]:
         try:
             rows = await self._read_table(data)
         except TableError as error:
             raise PunchFileError(_PROBLEMS[error.problem], line=error.line) from None
-        return punches_from_table(rows, zone)
+        return punches_from_table(rows, zone, window)
 
     async def terminal_states(self, tenant_id: uuid.UUID) -> tuple[TerminalState, ...]:
         return ()

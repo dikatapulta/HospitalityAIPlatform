@@ -1,4 +1,5 @@
-"""Экраны «Табеля»: вкладки «Работники» и «Графики» (spec 0096 §6; #1477 PR 1).
+"""Экраны «Табеля»: вкладки «Работники», «Графики» (spec 0096 §6; #1477 PR 1)
+и «Сверка» (§8; #1479).
 
 Данные — только через `modules/timesheet/api.py`; здесь — строки экрана по-русски. Дни
 недели и сутки — местное время отеля: «сегодня» для колонки «График» — по его поясу.
@@ -21,7 +22,12 @@ from hospitality.staff_portal import timesheet
 
 TAB_WORKERS: Final = "workers"
 TAB_SCHEDULES: Final = "schedules"
-_TABS: Final = ((TAB_WORKERS, "Работники"), (TAB_SCHEDULES, "Графики"))
+TAB_RECONCILE: Final = "reconcile"
+_TABS: Final = (
+    (TAB_WORKERS, "Работники"),
+    (TAB_SCHEDULES, "Графики"),
+    (TAB_RECONCILE, "Сверка"),
+)
 
 WEEKDAYS: Final = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 KIND_LABELS: Final = {
@@ -206,9 +212,25 @@ async def schedules_context(staff: StaffContext, config: TenantConfig) -> dict[s
     }
 
 
+async def reconcile_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
+    """«Сверка»: какие формы показать — по источнику отметок отеля; итоги рисует ответ формы."""
+    del staff
+    return {
+        "file_is_source": timesheet_api.file_is_source(),
+        "month": hotel_today(config).strftime("%Y-%m"),
+    }
+
+
+_BUILDERS: Final = {
+    TAB_WORKERS: workers_context,
+    TAB_SCHEDULES: schedules_context,
+    TAB_RECONCILE: reconcile_context,
+}
+
+
 async def page_context(staff: StaffContext, config: TenantConfig, tab: str) -> dict[str, Any]:
     """Общее страницы: шапка, вкладки, право править, адрес действий и данные вкладки."""
-    builder = workers_context if tab == TAB_WORKERS else schedules_context
+    builder = _BUILDERS[tab]
     return {
         "tenant_name": staff.tenant_name,
         "tenant_slug": staff.tenant_slug,

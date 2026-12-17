@@ -50,6 +50,7 @@ SETTLE_DAYS: Final = 7
 MAX_LIST_DAYS: Final = 62
 # Строк дня в одной вставке: ~20 параметров на строку, предел Postgres — 32 767.
 _WRITE_CHUNK: Final = 500
+_NUMBERS_CHUNK: Final = 10_000
 
 _DAY_FIELDS: Final = (
     "schedule_id",
@@ -161,14 +162,17 @@ async def recalculate_for_punches(
     """Дни вокруг новых отметок (номер в терминале, время) — у сопоставленных работников."""
     if not punches:
         return 0
-    numbers = {number for number, _ in punches}
-    rows = await session.execute(
-        select(TimesheetClockId.employee_id).where(
-            TimesheetClockId.clock_user_id.in_(numbers),
-            TimesheetClockId.employee_id.is_not(None),
+    numbers = sorted({number for number, _ in punches})
+    employee_ids: set[uuid.UUID] = set()
+    # Кусками: число параметров запроса у asyncpg ограничено (32 767).
+    for start in range(0, len(numbers), _NUMBERS_CHUNK):
+        rows = await session.execute(
+            select(TimesheetClockId.employee_id).where(
+                TimesheetClockId.clock_user_id.in_(numbers[start : start + _NUMBERS_CHUNK]),
+                TimesheetClockId.employee_id.is_not(None),
+            )
         )
-    )
-    employee_ids = {employee_id for (employee_id,) in rows if employee_id is not None}
+        employee_ids.update(employee_id for (employee_id,) in rows if employee_id is not None)
     zone = config.tzinfo
     local_dates = [moment.astimezone(zone).date() for _, moment in punches]
     return await recalculate_in_session(

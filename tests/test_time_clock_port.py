@@ -30,6 +30,7 @@ from hospitality.shared.ports.time_clock import (
     ClockPunch,
     PunchFileError,
     PunchFileProblem,
+    PunchWindow,
     TerminalFailure,
     TimeClockPort,
 )
@@ -215,6 +216,32 @@ async def test_unreadable_row_is_named_without_its_content(source: Source) -> No
 async def test_empty_file_is_rejected(source: Source) -> None:
     with pytest.raises(PunchFileError):
         await source.port.read_punch_file(_HOTEL, b"", zone=_ZONE)
+
+
+async def test_punch_outside_the_window_names_its_line(source: Source) -> None:
+    """Отметка вне окна вызывающего — `TIME` с номером её строки (sec#54): опечатка в годе
+    не попадает в табель. Без окна файл читается как есть."""
+    window = PunchWindow(_START - timedelta(days=1), _START + timedelta(days=1))
+    inside = (_punch(0), _punch(60))
+    read = await source.port.read_punch_file(
+        _HOTEL, source.write_file(inside), zone=_ZONE, window=window
+    )
+    assert read == inside
+    typo = ClockPunch("entrance", "17", _START - timedelta(days=20 * 365), ClockDirection.IN)
+    for outside in (typo, _punch(3 * 24 * 60)):
+        content = source.write_file([_punch(0), outside])
+        with pytest.raises(PunchFileError) as error:
+            await source.port.read_punch_file(_HOTEL, content, zone=_ZONE, window=window)
+        assert (error.value.line, error.value.problem) == (3, PunchFileProblem.TIME)
+        assert len(await source.port.read_punch_file(_HOTEL, content, zone=_ZONE)) == 2
+
+
+def test_window_around_now_is_four_hundred_days_back_and_a_day_ahead() -> None:
+    window = PunchWindow.around(_START)
+    assert _START - timedelta(days=400) in window
+    assert _START - timedelta(days=401) not in window
+    assert _START + timedelta(hours=24) in window
+    assert _START + timedelta(hours=25) not in window
 
 
 # --- Отметка и пачка проверяют себя -------------------------------------------

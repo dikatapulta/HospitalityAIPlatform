@@ -9,18 +9,21 @@ FOUNDATION §11); файл не хранится. Колонки ищутся п
 По отметкам: дней — дни табеля с отработанными минутами, часов — их сумма (`timesheet_days`,
 минуты — календарная доля дня). Строка — на каждый табельный номер файла и на каждого работника
 с отработанным временем за период, которого в файле нет. Причину расхождения выбирает ведущий
-табель на вкладке «Сверка» — хранение причины приходит с ней (#1477).
+табель на вкладке «Сверка» (`set_totals_reason`); она хранится по ключу «период, табельный
+номер» и возвращается в строке при повторной сверке за тот же период.
 """
 
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Final
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from hospitality.modules.timesheet.days import MAX_LIST_DAYS
 from hospitality.modules.timesheet.files import file_error
@@ -28,13 +31,15 @@ from hospitality.modules.timesheet.models import (
     MAX_PERSONNEL_NUMBER_LENGTH,
     TimesheetDay,
     TimesheetEmployee,
+    TimesheetTotalsReason,
 )
-from hospitality.modules.timesheet.schemas import ManualTotalsRow
+from hospitality.modules.timesheet.schemas import ManualTotalsRow, TotalsReasonWrite
 from hospitality.platform.file_sandbox import read_table_isolated
 from hospitality.platform.file_table import TableError, TableProblem, TableRow
-from hospitality.shared.db import session_scope
+from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.time_clock import PunchFileProblem
+from hospitality.shared.tenancy import current_tenant_id
 
 logger = get_logger(module=__name__)
 
@@ -90,12 +95,16 @@ def _find(keys: Sequence[str], names: frozenset[str]) -> int | None:
     return next((index for index, key in enumerate(keys) if key in names), None)
 
 
+def _check_period(date_from: date, date_to: date) -> None:
+    if date_to < date_from or (date_to - date_from).days >= MAX_LIST_DAYS:
+        raise ValueError(f"period is 1..{MAX_LIST_DAYS} days")
+
+
 async def reconcile_manual_totals(
     data: bytes, date_from: date, date_to: date
 ) -> tuple[ManualTotalsRow, ...]:
     """Итоги ручного табеля за период против дней табеля; не разобран — ERR-TIMESHEET-005."""
-    if date_to < date_from or (date_to - date_from).days >= MAX_LIST_DAYS:
-        raise ValueError(f"period is 1..{MAX_LIST_DAYS} days")
+    _check_period(date_from, date_to)
     try:
         rows = await read_table_isolated(data)
     except TableError as error:
@@ -123,6 +132,15 @@ async def reconcile_manual_totals(
                 .group_by(TimesheetDay.employee_id)
             )
         }
+        reasons = {
+            number: reason
+            for number, reason in await session.execute(
+                select(TimesheetTotalsReason.personnel_number, TimesheetTotalsReason.reason).where(
+                    TimesheetTotalsReason.date_from == date_from,
+                    TimesheetTotalsReason.date_to == date_to,
+                )
+            )
+        }
     numbers = set(manual) | {
         number for number, employee_id in employees.items() if employee_id in worked
     }
@@ -139,6 +157,7 @@ async def reconcile_manual_totals(
                 manual_minutes=manual_minutes,
                 days=int(days),
                 minutes=int(minutes),
+                reason=reasons.get(number),
             )
         )
     logger.info(
@@ -147,6 +166,47 @@ async def reconcile_manual_totals(
         differing=sum(row.differs for row in result),
     )
     return tuple(result)
+
+
+async def set_totals_reason(choice: TotalsReasonWrite, *, actor_user_id: uuid.UUID) -> None:
+    """Причина расхождения за период по табельному номеру; `reason` None — снять выбор.
+
+    Повтор того же выбора ничего не ломает (P-8): строка одна на «период, номер».
+    """
+    _check_period(choice.date_from, choice.date_to)
+    key = (
+        TimesheetTotalsReason.date_from == choice.date_from,
+        TimesheetTotalsReason.date_to == choice.date_to,
+        TimesheetTotalsReason.personnel_number == choice.personnel_number,
+    )
+    async with session_scope() as session:
+        if choice.reason is None:
+            await session.execute(delete(TimesheetTotalsReason).where(*key))
+        else:
+            statement = insert(TimesheetTotalsReason).values(
+                id=uuid.uuid4(),
+                tenant_id=current_tenant_id(),
+                date_from=choice.date_from,
+                date_to=choice.date_to,
+                personnel_number=choice.personnel_number,
+                reason=choice.reason,
+                decided_by_id=actor_user_id,
+                decided_at=utc_now(),
+            )
+            await session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=["tenant_id", "date_from", "date_to", "personnel_number"],
+                    set_={
+                        name: statement.excluded[name]
+                        for name in ("reason", "decided_by_id", "decided_at")
+                    },
+                )
+            )
+    logger.info(
+        "timesheet.totals_reason_set",
+        reason=choice.reason.value if choice.reason is not None else None,
+        actor_user_id=str(actor_user_id),
+    )
 
 
 def manual_totals(rows: Sequence[TableRow]) -> dict[str, tuple[int, int]]:

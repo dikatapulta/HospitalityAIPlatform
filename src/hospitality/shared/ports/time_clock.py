@@ -26,6 +26,11 @@ from typing import Final, Protocol
 MAX_TERMINAL_KEY_LENGTH: Final = 32
 MAX_CLOCK_USER_ID_LENGTH: Final = 24
 MAX_CURSOR_LENGTH: Final = 255
+# Адаптер «файл программы подрядчика»: у отеля с ним отметки загружает ведущий табель.
+PUNCH_FILE_BACKEND: Final = "punch_file"
+# Окно правдоподобной отметки файла: выгрузка — это месяц-два, а не годы (sec#54).
+PUNCH_FILE_MAX_AGE: Final = timedelta(days=400)
+PUNCH_FILE_MAX_AHEAD: Final = timedelta(days=1)
 
 
 class ClockDirection(enum.StrEnum):
@@ -75,6 +80,25 @@ class ClockPunch:
 
 
 @dataclass(frozen=True)
+class PunchWindow:
+    """Время, в котором отметка файла правдоподобна: `earliest <= время <= latest`.
+
+    Вне окна — `PunchFileError(TIME)` с номером строки: опечатка в годе не должна попасть
+    в табель и растянуть пересчёт дней на годы.
+    """
+
+    earliest: datetime
+    latest: datetime
+
+    @classmethod
+    def around(cls, now: datetime) -> PunchWindow:
+        return cls(now - PUNCH_FILE_MAX_AGE, now + PUNCH_FILE_MAX_AHEAD)
+
+    def __contains__(self, moment: object) -> bool:
+        return isinstance(moment, datetime) and self.earliest <= moment <= self.latest
+
+
+@dataclass(frozen=True)
 class ClockBatch:
     """Отметки после курсора и курсор, с которого спросить в следующий раз.
 
@@ -115,9 +139,9 @@ class PunchFileProblem(enum.StrEnum):
     """Класс причины, по которой файл отметок не разобран."""
 
     FORMAT = "format"  # не CSV и не XLSX, кодировка, битый архив
-    SIZE = "size"  # больше потолка: байтов, строк или времени разбора
+    SIZE = "size"  # больше потолка: байтов, строк, времени разбора или периода отметок
     COLUMNS = "columns"  # нет колонок номера и времени или строка не той ширины
-    TIME = "time"  # время не разобрано
+    TIME = "time"  # время не разобрано или вне окна `PunchWindow`
     VALUE = "value"  # номер, терминал или направление не подходят
 
 
@@ -148,6 +172,7 @@ class TimeClockPort(Protocol):
       Адаптер без журнала (`punch_file`) отдаёт пустую пачку и курсор возвращает как есть;
     - `read_punch_file` — разбор файла отметок в те же `ClockPunch`; файл не хранится;
       время без пояса — местное время отеля в `zone`; не разобран — `PunchFileError`;
+      отметка вне `window` (если задано) — `PunchFileError(TIME)` с номером её строки;
     - `terminal_states` — терминалы отеля и их состояние;
     - отметки и терминалы отелей независимы: данные одного отеля не видны другому;
     - `check` — health адаптера (§8 правило 1): `True`, если источник готов.
@@ -158,7 +183,7 @@ class TimeClockPort(Protocol):
     async def fetch_punches(self, tenant_id: uuid.UUID, *, cursor: str | None) -> ClockBatch: ...
 
     async def read_punch_file(
-        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo
+        self, tenant_id: uuid.UUID, data: bytes, *, zone: tzinfo, window: PunchWindow | None = None
     ) -> tuple[ClockPunch, ...]: ...
 
     async def terminal_states(self, tenant_id: uuid.UUID) -> tuple[TerminalState, ...]: ...
