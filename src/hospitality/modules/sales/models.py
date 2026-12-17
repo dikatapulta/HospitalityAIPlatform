@@ -164,6 +164,8 @@ class SalesInquiry(Base):
     booking_request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Лента обезличена проходом сроков или стиранием (spec 0108 §5, миграция 0115).
+    anonymized_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
@@ -217,7 +219,8 @@ class SalesHandover(Base):
     """Смена ответственного запроса (§4): «Взять себе», «Назначить», «Передать…», снять.
     Строка ленты «Передан: {от кого} → {кому}»; `to_user_id` NULL — запрос ушёл в «Без
     ответственного». `on_behalf_of_user_id` — заместитель действовал «за» руководителя
-    (spec 0108 §4). «Что важно знать преемнику» — шифртекст: бывает о людях клиента."""
+    (spec 0108 §4); `by_user_id` NULL — запрос отпустил проход «ничьих» дел (доступ менеджера
+    снят без передачи). «Что важно знать преемнику» — шифртекст: бывает о людях клиента."""
 
     __tablename__ = "sales_handovers"
 
@@ -230,7 +233,7 @@ class SalesHandover(Base):
     )
     from_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     to_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
-    by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     on_behalf_of_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     note_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

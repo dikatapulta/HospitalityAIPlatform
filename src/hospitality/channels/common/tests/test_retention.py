@@ -293,6 +293,10 @@ async def test_run_is_idempotent(demo_tenant: uuid.UUID) -> None:
         guests_deleted=0,
         consent_records_deleted=0,
         erased_staff_records_cleared=0,
+        sales_inquiries_anonymized=0,
+        sales_clients_anonymized=0,
+        sales_contacts_deleted=0,
+        sales_substitutions_deleted=0,
     )
 
 

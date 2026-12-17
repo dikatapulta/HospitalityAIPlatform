@@ -73,6 +73,11 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.TIMESHEET_ACCESS_SET: "Выдан доступ к табелю",
     StaffAction.TIMESHEET_ACCESS_REMOVED: "Снят доступ к табелю",
     StaffAction.MEMBER_RENAMED: "Изменено имя",
+    # Журнал выгрузок «Продаж» (spec 0108 §3): что и сколько строк, без содержимого.
+    StaffAction.SALES_EXPORT_GUESTS: "Выгружен список гостей",
+    StaffAction.SALES_EXPORT_CLIENTS: "Выгружены клиенты и контакты",
+    StaffAction.SALES_EXPORT_ATTACHMENT: "Скачано вложение",
+    StaffAction.SALES_EXPORT_FINANCE: "Выгружен обзор с суммами",
 }
 # Действия с заявкой (и с запросом АВР — он тоже заявка) — пункты фильтра у
 # старшего: строк заселения он не видит.
@@ -225,6 +230,8 @@ def subject_label(row: StaffActionRead, day: date) -> str:
     if row.action is StaffAction.MEMBER_RENAMED:
         # Имена обезличены по обращению уволенного (subject-requests-staff §7) — «—».
         return f"{row.subject_name or '—'} → {row.subject_name_to or '—'}"
+    if row.rows_count is not None:
+        return f"строк: {row.rows_count}"  # выгрузка «Продаж» (spec 0108 §3)
     room = row.room_number or "—"
     if row.action in (StaffAction.STAY_MOVED, StaffAction.STAY_PMS_MOVED):
         return f"{room} → {row.room_number_to or '—'}"

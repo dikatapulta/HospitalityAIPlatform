@@ -561,6 +561,11 @@ class StaffAction(enum.StrEnum):
     TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
     # «Изменить имя» в «Сотрудниках» (#1335): «Что» — было → стало, чья — `subject_user_id`.
     MEMBER_RENAMED = "member_renamed"
+    # Журнал выгрузок «Продаж» (spec 0108 §3): что выгружено и сколько строк — без содержимого.
+    SALES_EXPORT_GUESTS = "sales_export_guests"
+    SALES_EXPORT_CLIENTS = "sales_export_clients"
+    SALES_EXPORT_ATTACHMENT = "sales_export_attachment"
+    SALES_EXPORT_FINANCE = "sales_export_finance"
 
 
 _staff_action_column_type = Enum(
@@ -625,6 +630,8 @@ class StaffActionLog(Base):
     )
     subject_name: Mapped[str | None] = mapped_column(String(255))
     subject_name_to: Mapped[str | None] = mapped_column(String(255))
+    # Сколько строк выгружено (журнал выгрузок «Продаж», spec 0108 §3, миграция 0115).
+    rows_count: Mapped[int | None] = mapped_column(Integer())
 
 
 # Единственное чтение журнала — день тенанта, новые сверху (страница

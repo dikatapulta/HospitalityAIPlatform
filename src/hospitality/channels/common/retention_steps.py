@@ -34,6 +34,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
+from hospitality.modules.sales import api as sales_api
 from hospitality.modules.showroom import api as showroom_api
 from hospitality.modules.table_booking import api as table_booking_api
 from hospitality.platform.files import FilePurpose, delete_expired_files
@@ -62,6 +63,7 @@ _NO_MENTOR: Final = mentor_api.MentorRetentionStats(
 )
 _NO_SHOWROOM: Final = showroom_api.ShowroomRetention(anonymized=0, abandoned_deleted=0)
 _NO_ERASED_STAFF: Final[tuple[uuid.UUID, ...]] = ()
+_NO_SALES: Final = sales_api.SalesRetention(0, 0, 0, 0)
 _NO_STAY_DATA: Final = guests_api.StayDataRetentionStats(
     stays_deleted=0, guests_deleted=0, consent_records_deleted=0, deleted_identity_ids=()
 )
@@ -98,6 +100,11 @@ class RetentionRunStats(NamedTuple):
     consent_records_deleted: int
     # Снимки имён, строки журнала и приглашений, учёба «Наставника» стёртых учёток (spec 0105).
     erased_staff_records_cleared: int
+    # «Продажи» по своим срокам (spec 0108 §5): лента запросов, клиенты, контакты, замещения.
+    sales_inquiries_anonymized: int
+    sales_clients_anonymized: int
+    sales_contacts_deleted: int
+    sales_substitutions_deleted: int
     # Тенанты, на которых упал прогон или хотя бы один шаг (ERR-CHANNEL-004, #410).
     tenants_failed: int = 0
     # Упавшие шаги всех тенантов (#1053 п. 5).
@@ -139,7 +146,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
     тексты заявок → журнал → замечания → файлы → запросы АВР → тексты «Наставника» →
     заказы в номер → брони столика → запросы из 3D-витрины → комментарии к оценкам →
     служебные записки → вопросы «Помощнику» без ответа → имена стёртых учёток →
-    данные о проживании.
+    «Продажи» → данные о проживании.
 
     Порядок важен: диалог, чьё последнее сообщение только что удалено,
     становится пустым и уходит в этом же прогоне (его `updated_at` не моложе
@@ -279,6 +286,8 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
                 erased_staff_cleared += await steps.run(
                     f"erased_staff:{name}", partial(clear, due), 0
                 )
+        # «Продажи» — свои сроки отеля по виду данных (spec 0108 §5), не `cutoff` гостя.
+        sales = await steps.run("sales", partial(sales_api.enforce_sales_retention, now), _NO_SALES)
         stay_data = _NO_STAY_DATA
         postponed_by = [step for step in steps.failed if step in STAY_LINK_STEPS]
         if postponed_by:
@@ -343,5 +352,6 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         stay_data.guests_deleted,
         stay_data.consent_records_deleted,
         erased_staff_cleared,
+        *sales,
         steps_failed=len(steps.failed),
     )

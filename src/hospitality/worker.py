@@ -39,7 +39,8 @@ spec 0035 §8.1).
 автовыезд Stay, у которых вышел запас после расчётного часа (issue #225,
 spec 0043) — иначе забытый выезд держал бы комнату занятой вечно; тем же шагом
 `expire_quotes()` — «Истекло» у отправленных коммерческих предложений, чей срок
-прошёл (spec 0106 §4). Раз в
+прошёл (spec 0106 §4), и `release_orphaned_work()` — открытые запросы менеджера, у которого
+сняли доступ без «Передать дела», — в «Без ответственного» (spec 0108 §4). Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
 со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058). Раз в
 `worker_timesheet_sync_interval_seconds` — `sync_punches()`: отметки терминалов
@@ -522,6 +523,14 @@ async def _run_cycle(
                 logger.error(
                     "sales.quote_expiry_failed",
                     error_code=sales_api.ERR_SALES_QUOTE_EXPIRY_FAILED,
+                    exc_info=True,
+                )
+            try:
+                await sales_api.release_orphaned_work()
+            except Exception:  # тот же класс шага — доступ сняли без «Передать дела»
+                logger.error(
+                    "sales.release_failed",
+                    error_code=sales_api.ERR_SALES_RELEASE_FAILED,
                     exc_info=True,
                 )
             last_stay_auto_checkout_at = now

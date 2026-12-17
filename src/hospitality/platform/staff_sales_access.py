@@ -63,6 +63,22 @@ async def list_price_approvers(
         )
 
 
+async def list_member_sales_access(tenant_id: uuid.UUID) -> dict[uuid.UUID, SalesAccess]:
+    """Отметки действующих сотрудников ЭТОГО отеля. Кого здесь нет — снят, отключён или стёрт:
+    модуль `sales` отпускает его запросы в «Без ответственного» (spec 0108 §4)."""
+    async with platform_session_scope() as session:
+        rows = await session.execute(
+            select(TenantMembership.user_id, TenantMembership.sales_access)
+            .join(User, TenantMembership.user_id == User.id)
+            .where(
+                TenantMembership.tenant_id == tenant_id,
+                TenantMembership.status == MembershipStatus.ACTIVE,
+                User.status == UserStatus.ACTIVE,
+            )
+        )
+        return {user_id: SalesAccess.from_marks(marks) for user_id, marks in rows}
+
+
 async def set_member_sales_access(
     user_id: uuid.UUID,
     tenant_id: uuid.UUID,

@@ -76,6 +76,8 @@ class SalesClient(Base):
     manager_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     # «Что помнить» — шифртекст: привычки и пожелания людей клиента бывают личными.
     remember_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    # Частный заказчик обезличен проходом сроков или стиранием (spec 0108 §5, миграция 0115).
+    anonymized_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
