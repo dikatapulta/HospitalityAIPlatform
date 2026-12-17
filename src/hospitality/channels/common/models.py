@@ -330,3 +330,32 @@ class GuestReplyLanguageCheck(Base):
     reply_alphabet: Mapped[str] = mapped_column(String(16))
     # Читается только окном суток — индекс по образцу `unanswered_questions.created_at`.
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
+
+
+class GuestUndeliveredNotice(Base):
+    """Итог заявки, не ушедший гостю, — для плашки в кабинете (spec 0102 §4.2, #1571).
+
+    Пишет доставка итога (`telegram/guest_delivery.py`), когда гостю не ушло, а чата службы
+    в Telegram у отеля нет: о неушедшем узнает кабинет, а не только журнал. Одна строка
+    на итог — ключ от ключа итога. `resolved_at` ставит «Сообщили гостю» в кабинете или
+    следующее уведомление, дошедшее до гостя по той же заявке.
+
+    Текста гостю здесь нет — вид итога и причина; суть и комнату кабинет берёт из заявки.
+    Носителем ПД таблица не является. `request_id` — без FK, как у `RequestOrigin`.
+    """
+
+    __tablename__ = "guest_undelivered_notices"
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True, default=current_tenant_id
+    )
+    request_id: Mapped[uuid.UUID] = mapped_column(Uuid(), index=True)
+    channel: Mapped[str] = mapped_column(String(32))
+    # Значения `guest_push.GuestNoticeKind` и `guest_push.UndeliveredReason`.
+    notice_kind: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(String(32))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

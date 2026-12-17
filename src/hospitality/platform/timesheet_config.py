@@ -59,6 +59,10 @@ class TimesheetCodes(BaseModel):
     unpaid_leave: str = Field(default="А", pattern=_CODE_PATTERN)
     unexplained_absence: str = Field(default="НН", pattern=_CODE_PATTERN)
     truancy: str = Field(default="ПР", pattern=_CODE_PATTERN)
+    # Графы формы ручного табеля отеля (#1597): отпуск по уходу за ребёнком и стажировка.
+    # Стажировка — отметка дня, а не отсутствие: часы дня она не снимает.
+    childcare_leave: str = Field(default="ОЖ", pattern=_CODE_PATTERN)
+    internship: str = Field(default="СТ", pattern=_CODE_PATTERN)
 
     @model_validator(mode="after")
     def _codes_must_differ(self) -> TimesheetCodes:

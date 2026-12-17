@@ -324,12 +324,15 @@ class ClockReconciliation(BaseModel):
 class ManualTotalsRow(BaseModel):
     """Строка «Сверки с ручным табелем»: итоги вручную против дней табеля по отметкам.
 
-    `manual_*` — None, когда работника нет в файле; `employee_id` — None, когда табельного
-    номера нет среди работников табеля. Разница — «вручную минус по отметкам». `reason` —
-    причина, выбранная ведущим за этот же период раньше, или None.
+    `manual_*` — None, когда работника нет в файле или такой колонки в файле нет (сравнивается
+    то, что есть); `employee_id` — None, когда работника нет среди работников табеля.
+    `personnel_number` — None у строки файла по ФИО, чей работник не найден (`full_name` — ФИО
+    из файла). Разница — «вручную минус по отметкам». `reason` — причина, выбранная ведущим за
+    этот же период раньше, или None.
     """
 
-    personnel_number: str
+    personnel_number: str | None
+    full_name: str | None = None
     employee_id: uuid.UUID | None
     manual_days: int | None
     manual_minutes: int | None
@@ -338,8 +341,16 @@ class ManualTotalsRow(BaseModel):
     reason: TotalsReason | None = None
 
     @property
+    def in_file(self) -> bool:
+        return self.manual_days is not None or self.manual_minutes is not None
+
+    @property
     def differs(self) -> bool:
-        return (self.manual_days, self.manual_minutes) != (self.days, self.minutes)
+        return (
+            not self.in_file
+            or self.manual_days not in (None, self.days)
+            or self.manual_minutes not in (None, self.minutes)
+        )
 
 
 class TotalsReasonWrite(BaseModel):

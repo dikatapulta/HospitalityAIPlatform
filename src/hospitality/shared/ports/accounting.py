@@ -110,6 +110,23 @@ class ActFileFormat(enum.StrEnum):
     XLSX = "xlsx"
 
 
+class AbsenceKind(enum.StrEnum):
+    """Смысл кода дня без часов — по нему адаптер ставит графу итогов (spec 0096 §7).
+
+    Значение — имя поля `TimesheetCodes` отеля, сам код — его настройка. Стажировка — отметка
+    дня, а не отсутствие, но считается так же: днями с кодом.
+    """
+
+    VACATION = "vacation"
+    SICK_LEAVE = "sick_leave"
+    BUSINESS_TRIP = "business_trip"
+    UNPAID_LEAVE = "unpaid_leave"
+    UNEXPLAINED_ABSENCE = "unexplained_absence"
+    TRUANCY = "truancy"
+    CHILDCARE_LEAVE = "childcare_leave"
+    INTERNSHIP = "internship"
+
+
 class TimesheetDayEntry(BaseModel):
     """Вид времени дня табеля: код по классификатору 1С отеля и часы; у кода без часов —
     выходного, отпуска, больничного — `hours` None."""
@@ -129,14 +146,16 @@ class TimesheetEmployeeRow(BaseModel):
     full_name: str
     position: str
     department: str
+    # Названия графиков, действующих в месяце, по дате назначения; пусто — графика нет.
+    schedule: str = ""
     days: tuple[tuple[TimesheetDayEntry, ...], ...]
     days_worked: int
     hours: Decimal
     night_hours: Decimal
     holiday_hours: Decimal
     overtime_hours: Decimal
-    # Дней с кодом отсутствия — по порядку `TimesheetDocument.absence_codes`.
-    absence_days: tuple[int, ...]
+    # Дней с кодом — по каждому смыслу из `TimesheetDocument.absence_codes`.
+    absence_days: dict[AbsenceKind, int]
 
 
 class TimesheetCorrectionRow(BaseModel):
@@ -169,7 +188,8 @@ class TimesheetDocument(BaseModel):
     closed_on: date | None = None
     closed_by: str | None = None
     trial: bool
-    absence_codes: tuple[str, ...]
+    # Смысл → код дня отеля; у каждой строки итоги ровно по этим смыслам.
+    absence_codes: dict[AbsenceKind, str]
     employees: tuple[TimesheetEmployeeRow, ...]
     corrections: tuple[TimesheetCorrectionRow, ...] = ()
 
@@ -179,7 +199,7 @@ class TimesheetDocument(BaseModel):
             raise ValueError("month is the first day of the month")
         days = calendar.monthrange(self.month.year, self.month.month)[1]
         for row in self.employees:
-            if len(row.days) != days or len(row.absence_days) != len(self.absence_codes):
+            if len(row.days) != days or row.absence_days.keys() != self.absence_codes.keys():
                 raise ValueError("timesheet row does not fit the month or the absence codes")
         return self
 

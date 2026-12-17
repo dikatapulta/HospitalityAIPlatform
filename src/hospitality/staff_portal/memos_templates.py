@@ -24,9 +24,12 @@ from hospitality.platform.memo_config import (
     MAX_TEMPLATE_TITLE_CHARS,
     MemoTemplate,
 )
+from hospitality.platform.models import StaffAction
+from hospitality.platform.staff_actions import StaffActionRecord, record_staff_action
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import session_scope
 from hospitality.shared.logging import get_logger
+from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import memos, memos_deposit_settings
 from hospitality.staff_portal import memos_texts as texts
 
@@ -117,9 +120,15 @@ def replacing(items: Sequence[TemplateInput]) -> Callable[[TenantConfig], Tenant
 
 
 async def save_templates(staff: StaffContext, items: Sequence[TemplateInput]) -> list[str]:
-    """«Сохранить»: ключи шаблонов в порядке экрана — экран запомнит ключи новых."""
-    async with platform_session_scope() as session:
-        updated = await mutate_tenant_config(session, staff.tenant_id, replacing(items))
+    """«Сохранить»: ключи шаблонов в порядке экрана — экран запомнит ключи новых. Строка
+    журнала «Изменены шаблоны записок» — той же транзакцией, сессия — в контексте отеля
+    (журнал под RLS; sec#44, как у шаблона «Возврат депозита»)."""
+    with tenant_context(staff.tenant_id):
+        async with session_scope() as session:
+            updated = await mutate_tenant_config(session, staff.tenant_id, replacing(items))
+            record_staff_action(
+                session, staff.actor(), StaffActionRecord(action=StaffAction.MEMO_TEMPLATES_SAVED)
+            )
     # Тексты шаблонов — данные отеля, но в лог не идут: только число и кто (spec 0033 §9).
     logger.info(
         "staff.memo_templates_saved",

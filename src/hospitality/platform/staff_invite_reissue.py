@@ -118,8 +118,9 @@ async def reissue_invite(
 
     Новая ссылка уровня «Менеджер» — тоже новый менеджер (#970): след, как у
     `create_invite`; истёкшее приглашение снова становится ожидающим — под потолком
-    ERR-AUTH-020. Новая ссылка с местом в записках — строка «Новая ссылка приглашения»
-    (sec#44). Истёкшее раньше `EXPIRED_INVITE_SHOWN_DAYS` — ERR-AUTH-004."""
+    ERR-AUTH-020. Новая ссылка с местом в записках — строка «Новая ссылка приглашения
+    с этапом или должностью», без места — «Новая ссылка приглашения сотрудника» (sec#44).
+    Истёкшее раньше `EXPIRED_INVITE_SHOWN_DAYS` — ERR-AUTH-004."""
     await staff_invite_limit.ensure_invite_budget(tenant_id, actor_user_id)
     token = secrets.token_urlsafe(32)
     with tenant_context(tenant_id):
@@ -161,10 +162,13 @@ async def reissue_invite(
                     actor_user_id=actor_user_id,
                     actor=actor,
                 )
-            elif actor is not None and carries_seat(invite.job_title, invite.memo_stage):
-                record_staff_action(
-                    session, actor, StaffActionRecord(action=StaffAction.SEAT_INVITE_REISSUED)
+            elif actor is not None:
+                action = (
+                    StaffAction.SEAT_INVITE_REISSUED
+                    if carries_seat(invite.job_title, invite.memo_stage)
+                    else StaffAction.STAFF_INVITE_REISSUED
                 )
+                record_staff_action(session, actor, StaffActionRecord(action=action))
     await staff_invite_limit.record_invites_issued(tenant_id, actor_user_id)
     logger.info(
         "staff.invite_reissued",

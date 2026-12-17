@@ -1,7 +1,7 @@
 """продажи: поступления и распределения вместо отметки «оплачено» у вехи
 
 Revision ID: 0116
-Revises: 0114
+Revises: 0115
 Create Date: 2026-12-17
 
 Spec 0107 §3 (issue #1601, задача Н-3 spec 0109):
@@ -31,7 +31,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import SchemaItem
 
 revision = "0116"
-down_revision = "0114"
+down_revision = "0115"
 branch_labels = None
 depends_on = None
 

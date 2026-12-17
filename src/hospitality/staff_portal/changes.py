@@ -10,9 +10,9 @@
 `scope`, та же, что у очереди. Строк заселения у него нет, как и пунктов
 фильтра о них; логины фильтра — только из строк его служб.
 
-Строки о сотруднике (sec#44: должность, этап подписи, сброс подписи) называют его по
-нынешнему имени учётки — одним чтением состава отеля на страницу; стёртой учётки в составе
-нет, и вместо имени — «—».
+Строки о сотруднике (sec#44: должность, этап подписи, сброс подписи, уровень и службы,
+согласия на ИИ) называют его по нынешнему имени учётки — одним чтением состава отеля на
+страницу; стёртой учётки в составе нет, и вместо имени — «—».
 
 Фильтры — GET-форма без JS: день (по поясу отеля, по умолчанию сегодня),
 сотрудник (логины из самого журнала), действие. Непонятное значение фильтра
@@ -23,7 +23,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any, Final
@@ -31,11 +31,12 @@ from urllib.parse import urlencode
 
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform import staff_actions, staff_team
+from hospitality.platform.models import AiRecipient, StaffRole
 from hospitality.platform.staff_actions import AUTOMATIC_ACTIONS, StaffAction, StaffActionRead
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import checkin, scope
+from hospitality.staff_portal import ai_consent, checkin, scope, team
 
 # Страница журнала — 200 строк, дальше «Показать более ранние» (§2.4).
 PAGE_SIZE: Final = 200
@@ -76,6 +77,7 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMBER_DEACTIVATED: "Отключён сотрудник",
     StaffAction.MEMO_ARCHIVE_KEEPER_SET: "Назначен хранитель архива записок",
     StaffAction.MEMO_ARCHIVE_KEEPER_REMOVED: "Снят хранитель архива записок",
+    StaffAction.MEMO_ARCHIVE_SUPERADMIN_EXPORT: "Суперадмин скачал записки из архива",
     StaffAction.TIMESHEET_ACCESS_SET: "Выдан доступ к табелю",
     StaffAction.TIMESHEET_ACCESS_REMOVED: "Снят доступ к табелю",
     StaffAction.MEMBER_RENAMED: "Изменено имя",
@@ -83,15 +85,24 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMBER_MEMO_STAGE_CHANGED: "Изменён этап подписи",
     StaffAction.MEMBER_SIGNATURE_RESET: "Сброшена подпись",
     StaffAction.SEAT_INVITE_ISSUED: "Приглашение с этапом или должностью",
-    StaffAction.SEAT_INVITE_REISSUED: "Новая ссылка приглашения",
+    StaffAction.SEAT_INVITE_REISSUED: "Новая ссылка приглашения с этапом или должностью",
     StaffAction.MEMO_DEPOSIT_TEMPLATE_SAVED: "Изменён шаблон «Возврат депозита»",
+    StaffAction.MEMBER_ACCESS_CHANGED: "Изменены уровень и службы",
+    StaffAction.MEMBER_AI_CONSENTS_CHANGED: "Изменены согласия на ИИ",
+    StaffAction.STAFF_INVITE_ISSUED: "Приглашение сотрудника",
+    StaffAction.STAFF_INVITE_REISSUED: "Новая ссылка приглашения сотрудника",
+    StaffAction.INVITE_REVOKED: "Отозвано приглашение",
+    StaffAction.MEMO_TEMPLATES_SAVED: "Изменены шаблоны записок",
+    StaffAction.MEMO_LOGO_CHANGED: "Изменён логотип для печати",
 }
-# Строки о сотруднике (sec#44): «Что» — его имя, у должности и этапа — ещё было → стало.
+# Строки о сотруднике (sec#44): «Что» — его имя, кроме сброса подписи — ещё было → стало.
 _MEMBER_ACTIONS: Final = frozenset(
     {
         StaffAction.MEMBER_JOB_TITLE_CHANGED,
         StaffAction.MEMBER_MEMO_STAGE_CHANGED,
         StaffAction.MEMBER_SIGNATURE_RESET,
+        StaffAction.MEMBER_ACCESS_CHANGED,
+        StaffAction.MEMBER_AI_CONSENTS_CHANGED,
     }
 )
 # Действия с заявкой (и с запросом АВР — он тоже заявка) — пункты фильтра у
@@ -204,6 +215,30 @@ async def build_changes_context(staff: StaffContext, query: dict[str, str]) -> d
     }
 
 
+async def access_label() -> staff_team.AccessLabel:
+    """«Было → стало» строки «Изменены уровень и службы» (sec#44): «Старший службы (Ресепшен,
+    Уборка)» — названия служб отеля на момент смены, снимком. Зовёт HTTP-действие в контексте
+    отеля; ядро названий уровней и служб не знает."""
+    names = {category.key: category.name for category in await requests_api.list_categories()}
+
+    def label(role: StaffRole, service_keys: Sequence[str]) -> str:
+        services = ", ".join(names.get(key, key) for key in service_keys)
+        return f"{team.role_label(role)} ({services})" if services else team.role_label(role)
+
+    return label
+
+
+def consents_label(recipients: Sequence[str]) -> str:
+    """«Было → стало» строки «Изменены согласия на ИИ» (sec#44) — подписями галочек
+    «Сотрудников», в их порядке: «Наставник — OpenAI, Помощник — Anthropic»; пусто — «нет»."""
+    chips = [
+        ai_consent.RECIPIENT_CHIPS[recipient]
+        for recipient in AiRecipient
+        if recipient.value in recipients
+    ]
+    return ", ".join(chips) or "нет"
+
+
 async def _member_names(staff: StaffContext, rows: list[StaffActionRead]) -> dict[uuid.UUID, str]:
     """Имена учёток из строк о сотруднике; таких строк нет — состав не читается."""
     if not any(row.action in _MEMBER_ACTIONS for row in rows):
@@ -238,8 +273,9 @@ def subject_label(
     row: StaffActionRead, day: date, *, names: Mapping[uuid.UUID, str] | None = None
 ) -> str:
     """Колонка «Что» (§2.2): заявка — `#12 · Уборка · 305`, Stay — комната, смена
-    имени учётки — `было → стало` (#1335), должности и этапа подписи — `Имя: было →
-    стало`, сброс подписи — `Имя` (sec#44; имя — из `names`, нынешнее).
+    имени учётки — `было → стало` (#1335), должности, этапа подписи, уровня и служб,
+    согласий на ИИ — `Имя: было → стало`, сброс подписи — `Имя` (sec#44; имя — из
+    `names`, нынешнее).
 
     У передачи служба — «откуда → куда» (`#12 · Уборка → Инженер · 305`,
     spec 0042 §2.3), по образцу переселения.
