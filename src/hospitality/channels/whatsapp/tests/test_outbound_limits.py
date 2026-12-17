@@ -142,6 +142,18 @@ async def test_daily_ceiling_stops_outbound_and_queues_one_alert(
             assert len(list(await session.scalars(select(WhatsAppSentMessage)))) == 2
 
 
+async def test_emergency_text_goes_out_over_the_ceiling(
+    stand: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sender, _ = stand
+    enable_whatsapp(monkeypatch, WHATSAPP_DAILY_OUTBOUND_LIMIT="1")
+    await _send(client, text_message("w0", "алло"))
+    await _send(client, text_message("w1", "алло ещё"))  # сверх потолка — без экрана
+    await _send(client, text_message("w2", FIRE))
+    assert len(sender.buttons) == 1
+    assert [text for _, text in sender.texts] == [urgency.emergency_reply("ru", None)]
+
+
 async def test_zero_ceiling_is_off(stand: Client, monkeypatch: pytest.MonkeyPatch) -> None:
     client, sender, tenant_id = stand
     enable_whatsapp(monkeypatch, WHATSAPP_DAILY_OUTBOUND_LIMIT="0")

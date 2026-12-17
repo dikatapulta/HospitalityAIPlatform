@@ -47,9 +47,13 @@ async def send_reply(
     correlation_id: str,
     idempotency_key: str | None = None,
     buttons: list[tuple[str, str]] | None = None,
+    essential: bool = False,
 ) -> ReplyOutcome:
-    """Отправить текст (опц. с кнопками) и записать его исходящим `Message`."""
-    if not await within_daily_ceiling(chat_id):
+    """Отправить текст (опц. с кнопками) и записать его исходящим `Message`.
+
+    `essential` — текст ЧП: уходит и сверх дневного потолка (`ceiling.py`).
+    """
+    if not await within_daily_ceiling(chat_id, essential=essential):
         return ReplyOutcome(ReplyDelivery.CAPPED)
     try:
         if buttons:

@@ -140,6 +140,7 @@ async def _answer_emergency(
             sender=sender,
             correlation_id=correlation_id,
             idempotency_key=key,
+            essential=True,
         )
 
     return await answer_emergency_without_alarm(

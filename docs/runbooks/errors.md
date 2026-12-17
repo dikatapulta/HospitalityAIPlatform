@@ -1109,7 +1109,8 @@ spec 0027 назывался гостевой rate-limit, теперь — **ERR
   сообщений WhatsApp (по умолчанию 500, [spec 0102](../specs/0102-whatsapp-channel.md) §4.6),
   и следующее не ушло: ответ гостю — без ответа и без дожима, уведомление об итоге
   заявки — «⚠️ WhatsApp: … канал сейчас не может его отправить» в чат службы
-  (рядом `ERR-WHATSAPP-004`). WARNING, событие `whatsapp_outbound_ceiling_reached`, поля
+  (рядом `ERR-WHATSAPP-004`). Текст ЧП гостю до согласия и непривязанному уходит и сверх
+  потолка (поле `sent=true`). WARNING, событие `whatsapp_outbound_ceiling_reached`, поля
   `count` и `limit`. Первый отказ суток — алерт в канал команды тем же кодом (его шлёт
   воркер); не дошло событие до очереди — ERROR `whatsapp_ceiling_alert_not_queued`.
   Снимается само в 00:00 UTC (05:00 по Алматы). Веб-чат по QR и Telegram работают.

@@ -7,9 +7,11 @@
 
 - **дневной потолок отеля** `WHATSAPP_DAILY_OUTBOUND_LIMIT` — ответы (`outbound.py`) и
   уведомления (`push.py`) за UTC-сутки. Сверх него сообщение не уходит, WARNING
-  `ERR-WHATSAPP-007`; первый отказ суток — событие `whatsapp_outbound.ceiling_reached`, его
-  подписчик в воркере шлёт алерт в канал команды (пара `TELEGRAM_ALERT_*` есть только у
-  воркера — канон `platform/superadmin_alerts.py`). Дожим (`redelivery.py`) потолок не
+  `ERR-WHATSAPP-007`; текст ЧП (`essential`) уходит и сверх — он единственная помощь гостю,
+  которого канал ещё не знает, а его частоту держит ступень ниже. Первый отказ суток —
+  событие `whatsapp_outbound.ceiling_reached`, его подписчик в воркере шлёт алерт в канал
+  команды (пара `TELEGRAM_ALERT_*` есть только у воркера — канон
+  `platform/superadmin_alerts.py`). Дожим (`redelivery.py`) потолок не
   тратит: он повторяет уже учтённый ответ. 0 — потолок выключен (страховочный люк, как у
   лимитов spec 0023);
 - **ответ ЧП одному чату** — один на окно `EMERGENCY_REPLY_INTERVAL_SECONDS`: ЧП-маркер до
@@ -55,8 +57,11 @@ class WhatsAppOutboundCeilingReached(DomainEvent):
     limit: int
 
 
-async def within_daily_ceiling(chat_id: str) -> bool:
-    """Учесть исходящее в потолке отеля; False — не отправлять (внутри `tenant_context`)."""
+async def within_daily_ceiling(chat_id: str, *, essential: bool = False) -> bool:
+    """Учесть исходящее в потолке отеля; False — не отправлять (внутри `tenant_context`).
+
+    `essential` — текст ЧП: учитывается и уходит и сверх потолка (`sent=True` в логе).
+    """
     limit = get_settings().whatsapp_daily_outbound_limit
     if limit <= 0:
         return True
@@ -71,10 +76,11 @@ async def within_daily_ceiling(chat_id: str) -> bool:
         chat_id=chat_id,
         count=decision.count,
         limit=limit,
+        sent=essential,
     )
     if decision.first_rejection:
         await _publish_ceiling_reached(limit)
-    return False
+    return essential
 
 
 async def _publish_ceiling_reached(limit: int) -> None:

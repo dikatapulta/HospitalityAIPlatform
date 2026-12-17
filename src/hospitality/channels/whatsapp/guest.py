@@ -40,7 +40,7 @@ async def handle_guest_message(
 ) -> None:
     """Сообщение гостя после согласия (внутри `tenant_context` канала)."""
 
-    async def reply(text: str) -> None:
+    async def reply(text: str, *, essential: bool = False) -> None:
         await send_reply(
             conversation_id,
             wa_id,
@@ -48,11 +48,12 @@ async def handle_guest_message(
             text,
             sender=sender,
             correlation_id=correlation_id,
+            essential=essential,
         )
 
     async def emergency_reply(text: str) -> None:
         if await emergency_reply_allowed(normalized.chat_id):
-            await reply(text)
+            await reply(text, essential=True)
 
     if normalized.kind is MessageKind.CALLBACK:
         logger.info("guest_callback_ignored", chat_id=normalized.chat_id)
