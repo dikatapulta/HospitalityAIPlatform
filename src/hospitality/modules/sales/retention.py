@@ -8,6 +8,9 @@
 - **Клиент** — контакты, «Что помнить», частный заказчик и плательщик-человек — через
   `client_retention_days` после последнего закрытого запроса, где он заказчик, плательщик или
   получатель, и пока открытых нет. Название и БИН компании — не ПД, бессрочно.
+- **Поступление** запроса уходит с лентой запроса, с ИИН частного заказчика — вместе с ним;
+  **без запроса** («Не наша оплата», не разобранное) — через `lost_retention_days` от
+  получения: сделки по нему нет.
 - **Запрос с 3D-витрины** — через срок политики витрины от запроса посетителя (`received_at`),
   без исключений до её новой редакции: и лента, и контакт или частный заказчик, заведённые
   по этому запросу (созданы не раньше него).
@@ -21,13 +24,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Final, NamedTuple
 
 from sqlalchemy import ColumnElement, delete, exists, func, or_, select
 
 from hospitality.modules.sales.client_models import SalesClient, SalesContact
 from hospitality.modules.sales.models import SalesInquiry, SalesSubstitution
+from hospitality.modules.sales.money_models import SalesReceipt, SalesReceiptAllocation
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.scrub import (
     clear_remember,
@@ -35,6 +39,7 @@ from hospitality.modules.sales.scrub import (
     rowcount,
     scrub_inquiries,
     scrub_private_clients,
+    scrub_receipts,
 )
 from hospitality.modules.sales.steps import FINAL_STATUSES
 from hospitality.modules.showroom import api as showroom_api
@@ -60,6 +65,8 @@ class SalesRetention(NamedTuple):
     clients_anonymized: int
     contacts_deleted: int
     substitutions_deleted: int
+    # Поступления без запроса по своему сроку; поступления запроса считаются в его ленте.
+    receipts_anonymized: int
 
 
 def _closed_at() -> ColumnElement[datetime]:
@@ -88,6 +95,7 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
     showroom = await _showroom(now)
     inquiries = showroom.inquiries_anonymized
     clients, contacts = showroom.clients_anonymized, showroom.contacts_deleted
+    receipts = 0
     if rules is not None:
         inquiries += await _closed_inquiries(now, rules)
         more_clients, more_contacts = await _clients(
@@ -95,12 +103,15 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
         )
         clients += more_clients
         contacts += more_contacts
+        receipts = await _receipts_without_inquiry(
+            (now - timedelta(days=rules.lost_retention_days)).date()
+        )
     async with session_scope() as session:
         last_day = (now - timedelta(days=SUBSTITUTION_RETENTION_DAYS)).date()
         substitutions = await rowcount(
             session, delete(SalesSubstitution).where(SalesSubstitution.ends_on < last_day)
         )
-    return SalesRetention(inquiries, clients, contacts, substitutions)
+    return SalesRetention(inquiries, clients, contacts, substitutions, receipts)
 
 
 async def _closed_inquiries(now: datetime, rules: SalesConfig) -> int:
@@ -125,6 +136,21 @@ async def _closed_inquiries(now: datetime, rules: SalesConfig) -> int:
             return total
 
 
+async def _receipts_without_inquiry(received_before: date) -> int:
+    """«Не наша оплата» и не разобранное: ни запроса, ни распределения. Дата получения —
+    дата отеля; строгое «раньше» даёт запас в часы его пояса, срок не короче."""
+    allocated = exists().where(SalesReceiptAllocation.receipt_id == SalesReceipt.id)
+    async with session_scope() as session:
+        return await scrub_receipts(
+            session,
+            select(SalesReceipt.id).where(
+                SalesReceipt.inquiry_id.is_(None),
+                ~allocated,
+                SalesReceipt.received_on < received_before,
+            ),
+        )
+
+
 async def _showroom(now: datetime) -> SalesRetention:
     """Запрос посетителя витрины: срок политики, пока у неё нет новой редакции (spec 0108 §5)."""
     cutoff = now - timedelta(days=showroom_api.CONTACTS_RETENTION_DAYS)
@@ -144,7 +170,7 @@ async def _showroom(now: datetime) -> SalesRetention:
             )
         ).all()
         if not rows:
-            return SalesRetention(0, 0, 0, 0)
+            return SalesRetention(0, 0, 0, 0, 0)
         contact_ids: set[uuid.UUID] = set()
         client_ids: set[uuid.UUID] = set()
         for _, received_at, contact_id, client_id in rows:
@@ -170,7 +196,7 @@ async def _showroom(now: datetime) -> SalesRetention:
         clients = await scrub_private_clients(session, client_ids, now)
     if inquiries:
         logger.info("sales.showroom_inquiries_anonymized", inquiries=inquiries, clients=clients)
-    return SalesRetention(inquiries, clients, contacts, 0)
+    return SalesRetention(inquiries, clients, contacts, 0, 0)
 
 
 def _role_of_client() -> ColumnElement[bool]:
