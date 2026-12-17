@@ -23,6 +23,7 @@
 | `binding.py` | Привязка гостя кодом заселения и auth-only до неё (spec 0074 §2): разбор «<комната> <код>», лимиты попыток по чату, подсказки, ЧП без тревоги. Вид идентичности (`GuestIdentityKind`) — аргумент: общий для Telegram и WhatsApp (spec 0102 §3); переехал из `channels/telegram` с приходом второго мессенджера, поведение не менялось |
 | `greeting.py` | Первое касание: приветствие консьержа с именем отеля без LLM (issue #39), непривязанному — с подсказкой кода; общее для Telegram и WhatsApp |
 | `guest_push.py` | Реестр доставки уведомления гостю по каналу диалога (spec 0102 §4.2): `GuestNotice` (вид, текст, суть заявки, язык), канал с push'ем регистрирует функцию (`register_guest_push`, воркер), подписчики зовут `push_to_guest`; исход — `GuestPushOutcome` с причиной недоставки `UndeliveredReason`. Канала нет в реестре (web) — `None`, исходящее ляжет под poll. Реестр, а не импорт: ядро не знает транспортов (контракт import-linter) |
+| `undelivered.py` | Итог заявки, не ушедший гостю, — для плашки кабинета (spec 0102 §4.2, #1571): `record_undelivered` — строка `guest_undelivered_notices`, одна на ключ итога (повтор события — `False`); `list_unresolved` — неотмеченные, по одной (последней) на заявку; `resolve_request` — «Сообщили гостю» или дошедший до гостя следующий итог. `REASON_TEXTS` и `CHANNEL_LABELS` — одни слова причины у «⚠️» в чате службы (`telegram/guest_delivery.py`) и у плашки (`staff_portal/guest_undelivered_api.py`) |
 | `unanswered_questions.py` | Вопрос гостя, не покрытый справочником отеля (spec 0036 §6): `record_unanswered_question` — одна строка `unanswered_questions` по полю исхода `OrchestratorTurn.unanswered_question`, только при выключателе `ENABLE_UNANSWERED_QUESTIONS` (`recording_enabled()`, #1161: выключен — строки нет, лог `unanswered_question_not_recorded`; той же проверкой кабинет прячет блок «Справочника» и строку «Отчёта»); `list_unanswered_questions(created_after=, limit=)` — новые сверху для раздела «Гости спрашивали, а ответа не было» страницы «Справочник отеля» (окно и предел задаёт страница — канон `count_escalations`). `count_unanswered_questions(created_after=, created_before=)` — их число за окно для листа «Отчёт» (spec 0083 §2.3). Канон — сосед `events.py` (факт целиком в одном файле), но события здесь нет: человека звать не нужно, эскалацией это не является. В `store.py` не уехало по R-3 — тот файл уже на границе ~400 строк |
 | `dialogue_count.py` | `count_guest_dialogues(created_after=, created_before=)` — сколько разных диалогов получили входящее сообщение гостя в окне: счётчик «Диалоги гостей» ведомости подписки ([spec 0097](../../../../docs/specs/0097-subscription-ledger.md) §2.1). Ответы бота диалога не делают. Отдельный файл: `store.py` за границей R-3 |
 | `events.py` | Факт эскалации целиком: событие `ConversationEscalated`, `publish_escalation` (пишет строку `conversation_escalations` — со ссылкой `request_id` на заведённую заявку, если она есть, — в ТОЙ ЖЕ транзакции, что публикует событие — spec 0035 §6.1), `list_escalation_request_ids(conversation_id)` — заявки, заведённые эскалациями диалога (опора дедупликации spec 0039 §2.5), и `count_escalations(created_after=, created_before=)` — число «бот звал сотрудника» за окно, которое задаёт вызывающая сторона (канон `platform/events.py`) |
@@ -125,6 +126,14 @@ push через `guest_push.py`, web — запись исходящего по�
 диалог: носителем ПД таблица не является, в ретеншн гостевых текстов не входит;
 диалог несовпадения находится по логу `guest_reply_language_mismatch`.
 
+`guest_undelivered_notices` (0115, spec 0102 §4.2, #1571) — итоги заявок, не ушедшие
+гостю у отеля без чата службы в Telegram: `tenant_id`, `request_id` (UUID **без FK**,
+довод `request_origins.request_id`; индекс — снятие по заявке), `channel`, `notice_kind`
+(`GuestNoticeKind`), `reason` (`UndeliveredReason`), `idempotency_key` (уникален с
+`tenant_id` — одна строка на итог), `created_at`, `resolved_at` (NULL — плашка висит).
+Текста гостю нет — суть и комнату кабинет берёт из заявки: носителем ПД таблица не
+является, в ретеншн гостевых текстов не входит.
+
 `conversation_escalations.request_id` (0029, spec 0039 §2.5) — UUID NULL **без
 FK**: заявка, которую эскалация завела (непрозрачная ссылка на таблицу чужого
 модуля, довод `request_origins.request_id`). NULL — заявки нет: служба
@@ -154,6 +163,9 @@ ERROR-лог уходит событием в Sentry вместе с телом 
 `reply_alphabet`), `guest_reply_language_record_failed` (WARNING с трейсбеком), метрика
 `guest_reply_language_checks_total{result}`: `match` | `mismatch` | `failed`; алерта нет —
 число за сутки идёт строкой копии сводки основателю. Текста гостя в журнале нет.
+Неушедший итог у отеля без чата службы (#1571): `cabinet_warned_guest_unreachable`
+(INFO: `request_id`, `channel`, `kind`, `reason`) — плашка записана; рядом WARNING
+`telegram_staff_chat_not_configured` и `ERR-WHATSAPP-004` канала.
 
 Фото гостя (spec 0081 §10): `guest_photo_received` (`outcome`: `attached` |
 `pending` | `awaiting_confirmation` | `request_full`, `request_id`) и метрика

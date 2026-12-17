@@ -65,9 +65,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f(f"pk_{_TABLE}")),
-        sa.UniqueConstraint(
-            "tenant_id", "idempotency_key", name=op.f(f"uq_{_TABLE}_tenant_id")
-        ),
+        sa.UniqueConstraint("tenant_id", "idempotency_key", name=op.f(f"uq_{_TABLE}_tenant_id")),
     )
     op.create_index(op.f(f"ix_{_TABLE}_tenant_id"), _TABLE, ["tenant_id"])
     op.create_index(op.f(f"ix_{_TABLE}_request_id"), _TABLE, ["request_id"])
