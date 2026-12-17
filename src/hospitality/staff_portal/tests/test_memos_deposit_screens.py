@@ -12,9 +12,10 @@ F811 отключён на файл: фикстуры реимпортирова
 
 from __future__ import annotations
 
+import re
 import uuid
 
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import StaffRole
@@ -39,6 +40,13 @@ from hospitality.staff_portal.tests.test_memos_screens import (
 
 FIELDS = {"event_date": "2026-12-20", "cancel_date": "2026-12-15", "prepayment": "150000"}
 TIERS = [{"within_days": 3, "percent": 100}, {"within_days": 7, "percent": 50}]
+
+
+def _shown(card: Response) -> int:
+    """Номер редакции, который карточка кладёт в намерение (`data-revision`, spec 0095 §5)."""
+    found = re.search(r'data-revision="(\d+)"', card.text)
+    assert found is not None, "карточка записки о возврате без номера редакции"
+    return int(found.group(1))
 
 
 async def _hotel(tenant_id: uuid.UUID, *, flag: bool = True) -> None:
@@ -135,7 +143,9 @@ async def test_deposit_memo_over_http(
     card = await accountant.get(f"{MEMOS}/{memo_id}")
     assert "На шаге «Проверка»" in card.text and "Шаг 1. Проверка" in card.text
     assert 'value="sign">Подписать<' in card.text and "data-memo-decide-form" not in card.text
-    assert await _confirmed(accountant, memo_id, {"kind": "sign"}) == "signing"
+    assert await _confirmed(accountant, memo_id, {"kind": "sign", "revision": _shown(card)}) == (
+        "signing"
+    )
     assert [push["body"] for push in _pushes(fake_push, phones["gm"])] == [dtexts.PUSH_DECIDE]
 
     # ГМ — «Решить» с вариантами; «По инструкции» — с суммами расчёта.
@@ -143,14 +153,17 @@ async def test_deposit_memo_over_http(
     assert "data-memo-decide-form" in card.text
     assert "Айгуль Автор просит решения по возврату депозита." in card.text
     assert "По инструкции: удержать 50 % — 75 000,00 ₸, вернуть 75 000,00 ₸" in (card.text)
-    decided = await _confirmed(gm, memo_id, {"kind": "decide", "decision": "no_retention"})
+    decide = {"kind": "decide", "decision": "no_retention", "revision": _shown(card)}
+    decided = await _confirmed(gm, memo_id, decide)
     assert decided == "signing"
 
     # Главбух — шаг 3: «Принять к исполнению» на своей второй строке листа и решение ГМ.
     card = await accountant.get(f"{MEMOS}/{memo_id}")
     assert f'value="sign">{dtexts.EXECUTE}<' in card.text
     assert "Решение: Без удержания — вернуть всё — " in card.text
-    assert await _confirmed(accountant, memo_id, {"kind": "sign"}) == "approved"
+    assert await _confirmed(accountant, memo_id, {"kind": "sign", "revision": _shown(card)}) == (
+        "approved"
+    )
 
     card = await author.get(f"{MEMOS}/{memo_id}")
     assert dtexts.STATUS_APPROVED in card.text and dtexts.DECIDED in card.text
