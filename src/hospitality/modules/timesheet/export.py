@@ -7,8 +7,10 @@
 Итоги строки — числа дня как есть: «Ночных» и «Выходные и праздники» — части «Часов» и могут
 пересекаться (ночь в праздник входит в оба). Коды — `TimesheetConfig.codes` отеля.
 
-Файл не хранится. Исправлений и закрытия месяца ещё нет (#1477, второй PR): лист
-«Исправления» пуст, месяц — «Не закрыт»; тот PR дописывает их в снимок здесь.
+Лист «Исправления» — строки журнала, задевающие месяц, по времени записи: день (у отсутствия на
+несколько дней — первый), работник, «что изменено» (`journal.change_text`), причина, кто и когда
+по поясу отеля; комментария в файле нет. Шапка «Закрыт {дата}, {кто}» — по последней строке
+журнала месяца, если она «закрыт». Файл не хранится.
 """
 
 from __future__ import annotations
@@ -24,13 +26,17 @@ from typing import Final
 from sqlalchemy import and_, or_, select
 
 from hospitality.modules.timesheet.days import hotel_config
+from hospitality.modules.timesheet.journal import change_text, latest_periods, ordered
 from hospitality.modules.timesheet.models import TimesheetDay, TimesheetEmployee
+from hospitality.modules.timesheet.month_models import PeriodStatus, TimesheetCorrection
 from hospitality.platform.config import load_tenant_name
+from hospitality.platform.staff_team import list_tenant_members
 from hospitality.platform.timesheet_config import TimesheetCodes
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.accounting import (
     ExportFile,
+    TimesheetCorrectionRow,
     TimesheetDayEntry,
     TimesheetDocument,
     TimesheetEmployeeRow,
@@ -41,6 +47,8 @@ from hospitality.shared.tenancy import current_tenant_id
 logger = get_logger(module=__name__)
 
 _CENT: Final = Decimal("0.01")
+# Автор исправления, чья учётка стёрта или выведена из отеля.
+_NOBODY: Final = "—"
 
 
 async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
@@ -56,7 +64,15 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
                 select(TimesheetDay).where(TimesheetDay.work_date.between(first, last))
             )
         ).all()
-        with_days = {day.employee_id for day in days}
+        corrections = ordered(
+            await session.scalars(
+                select(TimesheetCorrection).where(
+                    TimesheetCorrection.date_from <= last, TimesheetCorrection.date_to >= first
+                )
+            )
+        )
+        period = (await latest_periods(session, first, first)).get(first)
+        with_days = {day.employee_id for day in days} | {row.employee_id for row in corrections}
         employees = (
             await session.scalars(
                 select(TimesheetEmployee).where(
@@ -81,7 +97,7 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
     by_employee: dict[uuid.UUID, dict[date, TimesheetDay]] = {}
     for day in days:
         by_employee.setdefault(day.employee_id, {})[day.work_date] = day
-    ordered = sorted(
+    in_order = sorted(
         employees,
         key=lambda item: (
             not item.department,
@@ -90,14 +106,36 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
             item.personnel_number,
         ),
     )
+    names = {
+        member.user_id: member.display_name
+        for member in await list_tenant_members(current_tenant_id())
+    }
+    closed = period if period is not None and period.status is PeriodStatus.CLOSED else None
+    people = {item.id: item for item in employees}
     sheet = TimesheetDocument(
         hotel=hotel,
         month=first,
         trial=config.timesheet.trial,
+        closed_on=closed.created_at.astimezone(config.tzinfo).date() if closed else None,
+        closed_by=names.get(closed.actor_user_id, _NOBODY)
+        if closed and closed.actor_user_id
+        else None,
         absence_codes=absence,
         employees=tuple(
             employee_row(item, by_employee.get(item.id, {}), first, last, codes, absence)
-            for item in ordered
+            for item in in_order
+        ),
+        corrections=tuple(
+            TimesheetCorrectionRow(
+                work_date=max(row.date_from, first),
+                personnel_number=people[row.employee_id].personnel_number,
+                full_name=people[row.employee_id].full_name,
+                change=change_text(row, config.tzinfo),
+                reason=row.reason,
+                author=names.get(row.created_by_id, _NOBODY) if row.created_by_id else _NOBODY,
+                made_at=row.created_at.astimezone(config.tzinfo),
+            )
+            for row in corrections
         ),
     )
     accounting = get_accounting()

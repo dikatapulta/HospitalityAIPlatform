@@ -1,7 +1,8 @@
-{# «Табель» (spec 0096 §6–§8): вкладки «Работники», «Графики» (#1477 PR 1) и «Сверка» (#1479),
-   под ними — файл месяца (#1478).
-   Контекст — timesheet_views.page_context. Кнопки и формы — только у ведущего табель
-   (can_edit); смотрящий видит те же списки без них.
+{# «Табель» (spec 0096 §6–§8): вкладки «Табель» и «Требует внимания» с карточкой дня (#1477),
+   «Работники», «Графики» (#1477) и «Сверка» (#1479); файл месяца (#1478) — на вкладке «Табель».
+   Контекст — timesheet_views.page_context (+ timesheet_month.*_context у вкладок месяца).
+   Кнопки и формы — только у ведущего табель (can_edit); смотрящий видит те же списки без них.
+   Вкладки месяца — контракт timesheet_month.js в шапке _timesheet_month_head.html.
    Контракт селекторов timesheet.js: data-endpoint (адрес действий) / data-toggle=<имя> и
    data-panel=<имя> (кнопка раскрывает панель) / data-ts-form (+data-path, +data-taken —
    надпись на ERR-TIMESHEET-006) — поля по name, пустое — null / data-form-status /
@@ -33,23 +34,41 @@
 </header>
 <nav class="tabs" aria-label="Разделы табеля">
   {% for item in tabs %}
-  <a class="tab" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
+  <a class="tab" href="{{ item.href }}{% if month_value and item.key in ('month', 'attention') %}?month={{ month_value }}{% endif %}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
   {% endfor %}
 </nav>
-{# Файл месяца для 1С (spec 0096 §7, #1478) — ведущему и смотрящему; обычная ссылка-форма,
-   файл приходит вложением. Месяц-сетка (#1477 PR 2) заберёт форму на свою вкладку. #}
-<form class="card form ts-export" method="get" action="{{ export_href }}">
-  <label for="ts-export-month">Месяц<input id="ts-export-month" type="month" name="month" value="{{ export_month }}" required></label>
-  <button type="submit" class="btn btn-outline">Скачать Excel</button>
-  <p class="hint">Файл для бухгалтерии: табель месяца, строки для загрузки в 1С и исправления. Пока месяц не закрыт, это черновик.</p>
-</form>
-{% if tab == "workers" %}
+{% if tab == "month" %}
+{% include "_timesheet_month.html" %}
+{% elif tab == "attention" %}
+{% include "_timesheet_attention.html" %}
+{% elif tab == "workers" %}
 {% include "_timesheet_workers.html" %}
 {% elif tab == "schedules" %}
 {% include "_timesheet_schedules.html" %}
 {% else %}
 {% include "_timesheet_reconcile.html" %}
 {% endif %}
+{% if tab in ("month", "attention") %}
+{# Карточка дня — панелью справа (канон панели заявки в queue.html, app_windows.js). #}
+<div class="app-overlay app-overlay-side" id="ts-day-panel" data-window data-day-href="{{ day_href }}" hidden>
+  <div class="app-scrim" data-window-close></div>
+  <section class="app-drawer" role="dialog" aria-modal="true" aria-labelledby="ts-day-title" tabindex="-1">
+    <header class="app-window-head">
+      <div class="app-stack app-grow">
+        <h2 class="app-window-title" id="ts-day-title" data-panel-title></h2>
+        <p class="app-window-sub" data-panel-sub></p>
+      </div>
+      <button type="button" class="app-icon-btn app-window-close" data-window-close aria-label="Закрыть">{{ icon("close", 20) }}</button>
+    </header>
+    <div class="app-window-body">
+      <p class="error" data-panel-status role="alert" hidden></p>
+      <div data-panel-body></div>
+    </div>
+  </section>
 </div>
+{% endif %}
+</div>
+{% if tab == "month" and can_close %}{% include "_memo_confirm.html" %}{% endif %}
 <script src="/staff/static/timesheet.js?v={{ timesheet_js_version }}" defer></script>
+{% if tab in ("month", "attention") %}<script src="/staff/static/timesheet_month.js?v={{ timesheet_month_js_version }}" defer></script>{% endif %}
 {% endblock %}

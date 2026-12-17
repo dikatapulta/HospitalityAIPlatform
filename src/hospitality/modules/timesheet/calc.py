@@ -17,6 +17,8 @@
 `now` задаёт, что уже случилось: смена без отметок — отклонение, только когда она кончилась;
 нет прихода или ухода — только у закрытой сессии, к которой новая отметка уже не присоединится.
 С теми же отметками, планом, правилами и `now` итог один и тот же при любом порядке отметок.
+`manual` — исправленные дни (#1477): их сессии заменяет одна — приход и уход, названные
+человеком; «слишком длинной» она не бывает.
 """
 
 from __future__ import annotations
@@ -78,6 +80,7 @@ class DayResult:
 @dataclass(frozen=True)
 class _Session:
     punches: tuple[PunchMark, ...]
+    manual: bool = False
 
     def closed(self, now: datetime, rules: TimesheetConfig) -> bool:
         """К сессии уже не присоединится отметка: отметки ухода больше ждать нечего."""
@@ -115,17 +118,25 @@ def calculate_days(
     holidays: frozenset[date],
     now: datetime,
     dates: Sequence[date],
+    manual: Mapping[date, Interval] | None = None,
 ) -> list[DayResult]:
     """Дни `dates`; `plans` — на них и на два дня по краям: сессии на границе ищут смену соседа."""
     days: defaultdict[date, _Day] = defaultdict(_Day)
     attached: defaultdict[date, list[_Session]] = defaultdict(list)
     loose: defaultdict[date, list[_Session]] = defaultdict(list)
+    manual = manual or {}
     for session in _sessions(punches, rules):
         shift_date = _match_shift(session, plans, rules, zone)
+        if (shift_date or _local_date(session.start, zone)) in manual:
+            continue
         if shift_date is not None:
             attached[shift_date].append(session)
         else:
             loose[_local_date(session.start, zone)].append(session)
+    for day, (start, end) in manual.items():
+        marks = (PunchMark(start, ClockDirection.IN), PunchMark(end, ClockDirection.OUT))
+        plan = plans.get(day)
+        (attached if plan is not None and plan.shift else loose)[day].append(_Session(marks, True))
     for day, plan in plans.items():
         if plan.shift is not None:
             _shift_day(days, day, plan.shift, attached[day], rules, zone, holidays, now)
@@ -285,7 +296,7 @@ def _missing(
 
 def _flag_long(own: _Day, sessions: Sequence[_Session], rules: TimesheetConfig) -> None:
     limit = timedelta(hours=rules.max_session_hours)
-    if any(item.end - item.start >= limit for item in sessions):
+    if any(item.end - item.start >= limit and not item.manual for item in sessions):
         own.deviations.append(Deviation(kind=DeviationKind.SESSION_TOO_LONG))
 
 

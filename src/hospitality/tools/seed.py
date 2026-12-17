@@ -41,6 +41,7 @@ from typing import Final
 from pydantic import ValidationError
 
 from hospitality.integrations.file_storage import build_file_storage
+from hospitality.integrations.time_clock import build_time_clock
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.modules.requests.api import (
     ERR_REQUESTS_CATEGORY_KEY_TAKEN,
@@ -65,6 +66,7 @@ from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import configure_logging, get_logger
 from hospitality.shared.ports.file_storage import set_file_storage
+from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.staging_features import staging_models_without_key
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.demo_room_service import seed_demo_room_service
@@ -275,6 +277,8 @@ def main() -> None:  # pragma: no cover — точка входа; логика 
     # Фото товаров демо-отеля (#794) идут каноном приёма файла — ему нужен
     # адаптер хранилища; кладёт его composition root, а сид запускается сам по себе.
     set_file_storage(build_file_storage(settings))
+    # Отметки табеля демо-отеля (#1477) — файлом источника отметок, тоже через порт.
+    set_time_clock(build_time_clock(settings))
     asyncio.run(seed_demo_data())
 
 

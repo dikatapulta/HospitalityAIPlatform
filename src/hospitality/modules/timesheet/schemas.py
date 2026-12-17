@@ -244,6 +244,8 @@ class DayRead(BaseModel):
     overtime_minutes: int
     absence_code: str | None
     needs_decision: bool
+    # Есть действующее исправление человека (`journal.py`) — «Исправлено вручную».
+    corrected: bool = False
     deviations: tuple[Deviation, ...]
     calc_version: int
 

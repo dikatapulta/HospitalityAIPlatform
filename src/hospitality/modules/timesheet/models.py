@@ -5,7 +5,7 @@ Spec 0096 §4.
 
 Таблицы тенантные: канон RLS скопирован с `TenantIsolationCanary` (`platform/models.py`),
 RLS-блок — в миграциях 0104, 0108 и 0109 (копия канона 0002). Время — UTC (§9 FOUNDATION), день
-табеля — дата по поясу отеля. Исправления и месяцы — следующая задача серии (#1477).
+табеля — дата по поясу отеля. Исправления и месяцы — `month_models.py` (#1477).
 
 Отметки — только вставка: изменить их функции нет ни у сервиса, ни у кабинета; удаляет их
 только ретеншн месяцем целиком (spec 0096 §8). Работник с номером в терминале связан не в
@@ -30,6 +30,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -297,10 +298,11 @@ class TimesheetScheduleAssignment(Base):
 class TimesheetDay(Base):
     """День табеля (GLOSSARY) `(работник, дата по поясу отеля)` — итог расчёта §5.
 
-    Пересчитывается из отметок и графика (`days.py`), руками не правится: исправления — журнал
-    #1477. Минуты дня — его календарная доля (смена через полночь делится); `night_minutes`
-    и `holiday_minutes` — части `worked_minutes`. Приход, уход, «сверх графика» и отклонения —
-    у даты смены. `deviations` — массив `{"kind", "minutes"}` (`DeviationKind`).
+    Пересчитывается из отметок, графика и исправлений (`days.py`), руками не правится:
+    исправление — строка журнала `timesheet_corrections`. Минуты дня — его календарная доля
+    (смена через полночь делится); `night_minutes` и `holiday_minutes` — части `worked_minutes`.
+    Приход, уход, «сверх графика» и отклонения — у даты смены. `deviations` — массив
+    `{"kind", "minutes"}` (`DeviationKind`).
     """
 
     __tablename__ = "timesheet_days"
@@ -333,10 +335,12 @@ class TimesheetDay(Base):
     night_minutes: Mapped[int] = mapped_column(Integer())
     holiday_minutes: Mapped[int] = mapped_column(Integer())
     over_schedule_minutes: Mapped[int] = mapped_column(Integer())
-    # Признанные сверхурочные и код отсутствия ставит только исправление человека (#1477).
+    # Признанные сверхурочные и код отсутствия ставит только исправление человека.
     overtime_minutes: Mapped[int] = mapped_column(Integer())
     absence_code: Mapped[str | None] = mapped_column(String(MAX_DAY_CODE_LENGTH))
     needs_decision: Mapped[bool] = mapped_column(Boolean())
+    # Есть действующее исправление человека — карандаш «Исправлено вручную» (миграция 0110).
+    corrected: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     deviations: Mapped[list[Any]] = mapped_column(JSONB())
     calc_version: Mapped[int] = mapped_column(SmallInteger())
     calculated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

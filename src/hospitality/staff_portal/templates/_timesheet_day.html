@@ -1,0 +1,72 @@
+{# Карточка дня «Табеля» (spec 0096 §6, #1477) — фрагмент панели справа: график, отметки, расчёт,
+   отклонения, журнал дня и форма «Исправить день» (ведущему в открытом месяце). Контекст —
+   timesheet_day.day_context. Контракт timesheet_month.js: [data-card-title], [data-card-sub] —
+   заголовок панели / [data-correct-toggle] раскрывает [data-correct-form] (data-employee,
+   data-day, data-other — причина, требующая комментария) / select[name=kind] и
+   [data-kind-only=<вид>] — поля вида; поля по name: came, left, work_date, date_to, code,
+   minutes, start, end, break_minutes, reason, comment / [data-form-status] — отказ. #}
+<div class="ts-card" data-card-title="{{ title }}" data-card-sub="{{ subtitle }}">
+  <p>{{ schedule_line }}</p>
+  <div>
+    <h3 class="ts-form-title">Отметки</h3>
+    {% if punches %}
+    <ul class="ts-plain">{% for line in punches %}<li>{{ line }}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="hint">{{ no_punches }}</p>
+    {% endif %}
+  </div>
+  {% if figures %}<p>{{ figures | join(" · ") }}</p>{% endif %}
+  {% if pending %}<p class="hint hint-alert">Ждёт решения: {{ pending | join(" · ") }}</p>{% endif %}
+  {% if info %}<p class="hint">{{ info | join(" · ") }}</p>{% endif %}
+  {% if journal %}
+  <div>
+    <h3 class="ts-form-title">Журнал дня</h3>
+    <ul class="ts-plain">
+      {% for row in journal %}<li>{{ row.line }}{% if row.comment %}<span class="ts-note">{{ row.comment }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if closed_note %}<p class="hint">{{ closed_note }}</p>{% endif %}
+  {% if can_correct %}
+  <button type="button" class="btn btn-primary" data-correct-toggle aria-expanded="false">Исправить день</button>
+  <form class="form ts-correct" data-correct-form data-employee="{{ employee_id }}" data-day="{{ work_date }}" data-other="{{ other_reason }}" hidden>
+    <label for="ts-kind">Что исправить</label>
+    <select id="ts-kind" name="kind">
+      {% for item in kinds %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <div class="ts-pair" data-kind-only="time">
+      <label for="ts-came">Пришёл<input id="ts-came" type="time" name="came"></label>
+      <label for="ts-left">Ушёл<input id="ts-left" type="time" name="left"></label>
+    </div>
+    <div class="ts-pair" data-kind-only="absence" hidden>
+      <label for="ts-from">С<input id="ts-from" type="date" name="work_date" value="{{ work_date }}"></label>
+      <label for="ts-to">По<input id="ts-to" type="date" name="date_to" value="{{ work_date }}"></label>
+      <label for="ts-code">Код
+        <select id="ts-code" name="code">
+          {% for item in absence_codes %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div data-kind-only="overtime" hidden>
+      <label for="ts-minutes">Сколько, мин<input id="ts-minutes" type="number" name="minutes" min="1" max="1440" step="1"></label>
+      <p class="hint hint-alert">Сверхурочная работа — только с письменного согласия работника. За сутки — не больше 2 часов.</p>
+    </div>
+    <div class="ts-pair" data-kind-only="shift" hidden>
+      <label for="ts-start">Начало<input id="ts-start" type="time" name="start"></label>
+      <label for="ts-end">Конец<input id="ts-end" type="time" name="end"></label>
+      <label for="ts-break">Перерыв, мин<input id="ts-break" type="number" name="break_minutes" min="0" max="240" step="1"></label>
+    </div>
+    <label for="ts-reason">Причина исправления</label>
+    <select id="ts-reason" name="reason" required>
+      <option value="">Выберите причину</option>
+      {% for item in reasons %}<option>{{ item }}</option>{% endfor %}
+    </select>
+    <label for="ts-comment">Комментарий</label>
+    <textarea id="ts-comment" name="comment" maxlength="{{ max_comment }}" rows="2"></textarea>
+    <p class="hint">Обязателен, если причина — «Другое».</p>
+    <p class="hint">Исправление не стирает отметки терминала. В журнале видно, кто, когда и почему изменил день.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Сохранить исправление</button>
+  </form>
+  {% endif %}
+</div>
