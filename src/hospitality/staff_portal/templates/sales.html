@@ -1,5 +1,5 @@
-{# «Продажи» (spec 0098 §4, §7; #1513): вкладки «Запросы» и «Клиенты». Контекст —
-   sales_views.page_context + inquiries_context / clients_context. Кнопки и формы — у того,
+{# «Продажи» (spec 0098 §4, §7; #1513, #1642): вкладки «Запросы», «Клиенты» и «Деньги». Контекст —
+   sales_views.page_context + inquiries_context / clients_context / sales_money.tab_context. Кнопки и формы — у того,
    кто ведёт запросы (can_work, new_form); смотрящий и бухгалтер видят те же списки без них.
    Контракт селекторов sales.js: data-endpoint (адрес действий) / data-toggle=<имя> и
    data-panel=<имя> / form[data-sales-form] (+data-path, +data-go — после успеха открыть
@@ -25,6 +25,7 @@
   {% endif %}
 </header>
 <div class="card notice notice-info" role="note">{{ icon("info", 18) }}<p>{{ training_notice }}</p></div>
+<p class="error" data-page-status role="alert" hidden></p>
 <nav class="tabs" aria-label="Разделы продаж">
   {% for item in tabs %}
   <a class="tab" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
@@ -32,9 +33,12 @@
 </nav>
 {% if tab == "inquiries" %}
 {% include "_sales_inquiries.html" %}
+{% elif tab == "money" %}
+{% include "_sales_money_tab.html" %}
 {% else %}
 {% include "_sales_clients.html" %}
 {% endif %}
 </div>
+{% if tab == "money" %}{% include "_memo_confirm.html" %}{% endif %}
 <script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
 {% endblock %}

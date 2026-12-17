@@ -1,10 +1,11 @@
-"""Карточки «Продаж»: запрос и клиент (spec 0098 §3–§5, §7; #1513).
+"""Карточки «Продаж»: запрос и клиент (spec 0098 §3–§5, §7; #1513, #1642).
 
-Карточка запроса: шапка «П-{n} · {канал} · {вид} · пришёл {когда}», роли сделки, расчёт —
-строки текущей версии коммерческого предложения (spec 0106, только чтение), шаги с одной кнопкой
-следующего, подсказка порога группы и состояние заявки, переданной в бронирование, менеджер
-и журнал передач. Три шага ставит переход версии предложения (`QUOTE_STEPS`) — у них кнопки
-нет. Карточка клиента: условия, контакты, «Что помнить», история запросов по всем ролям.
+Карточка запроса: шапка «П-{n} · {канал} · {вид} · пришёл {когда}», роли сделки, коммерческое
+предложение (`sales_quotes.py`), деньги (`sales_money.py`), шаги с одной кнопкой следующего,
+подсказка порога группы и состояние заявки, переданной в бронирование, менеджер и журнал
+передач. Три шага ставит переход версии предложения (`QUOTE_STEPS`), два — подтверждённые
+деньги (`MONEY_STEPS`): у них подсказка вместо кнопки и нет «Снять». Карточка клиента:
+условия, контакты, «Что помнить», история запросов по всем ролям.
 
 Что можно нажать, решают полномочия: кнопка показывается, когда модуль даст действие
 (`InquiryRead.editable`), а последнее слово — у модуля (403/409 на устаревшей странице).
@@ -24,12 +25,13 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import list_tenant_members
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import sales
+from hospitality.staff_portal import memos_texts, sales, sales_money, sales_quotes
 from hospitality.staff_portal.sales_views import (
     NO_MANAGER,
     base_path,
     client_kinds,
     day,
+    hotel_today,
     inquiry_row,
     member_names,
     moment,
@@ -43,11 +45,19 @@ Status = sales_api.InquiryStatus
 
 SAME_AS_CLIENT: Final = "тот же, что заказчик"
 NO_CLIENT: Final = "не выбран"
-NO_CALCULATION: Final = "Расчёта пока нет."
 BY_QUOTE: Final = (
     "Этот шаг отметится сам по коммерческому предложению: когда версия утверждена, "
     "отправлена клиенту или принята им."
 )
+BY_MONEY: Final = (
+    "Этот шаг отметится сам, когда подтверждённые деньги закроют вехи оплаты — или "
+    "руководитель решит «Продолжить без полной оплаты». Деньги — в разделе «Деньги» ниже."
+)
+# Шаги, которые ставит не рука: у них подсказка, кнопки нет и «Снять» нет (002 у модуля).
+_AUTO_STEPS: Final = {
+    **dict.fromkeys(sales_api.QUOTE_STEPS, BY_QUOTE),
+    **dict.fromkeys(sales_api.MONEY_STEPS, BY_MONEY),
+}
 TRANSFER_HINT: Final = "Брони до {n} номеров ведёт отдел бронирования. Передать запрос туда?"
 TRANSFER_STATE: Final = {
     requests_api.RequestStatus.NEW: "Заявка в бронировании не взята {time}",
@@ -63,8 +73,6 @@ STEP_BUTTONS: Final[dict[sales_api.MilestoneKey, str]] = {
     Key.OPERA_BOOKING: "Вписать номер брони Opera",
     Key.CONTRACT_SIGNED: "Договор подписан",
     Key.INVOICE_ISSUED: "Вписать номер счёта",
-    Key.PREPAYMENT_RECEIVED: "Отметить предоплату",
-    Key.PAYMENT_RECEIVED: "Отметить оплату",
     Key.ROOMING_FINAL: "Список гостей окончательный",
     Key.SERVICES_NOTIFIED: "Передано службам",
     Key.ARRIVED: "Группа заехала",
@@ -81,14 +89,21 @@ VALUE_LABELS: Final = {
     Key.INVOICE_ISSUED: "Номер счёта",
 }
 STEP_CONFIRMS: Final = {
-    Key.PREPAYMENT_RECEIVED: (
-        "Отметить предоплату? Отметку об оплате ставит человек. Программа сама деньги "
-        "не подтверждает."
-    ),
-    Key.PAYMENT_RECEIVED: (
-        "Отметить оплату? Отметку об оплате ставит человек. Программа сама деньги не подтверждает."
-    ),
     Key.SETTLED: "Закрыть расчёт? После закрытия суммы не правятся.",
+}
+# Окно «Подтвердить оплату» — общее окно подтверждения действия под именем (как у табеля).
+CONFIRM_MESSAGES: Final = {
+    key: memos_texts.MESSAGES[key]
+    for key in (
+        "confirm_title",
+        "confirm_device",
+        "confirm_password",
+        "confirm_failed",
+        "expired",
+        "password",
+        "too_many_attempts",
+        "failed",
+    )
 }
 STATUS_BUTTONS: Final = {
     Status.IN_WORK: "В работу",
@@ -109,38 +124,6 @@ async def _or_404[T](call: Any) -> T:
     return result
 
 
-def _current_quote(quotes: list[sales_api.QuoteRead]) -> sales_api.QuoteRead | None:
-    """Принятая версия, иначе последняя не заменённая: по ней — расчёт карточки."""
-    accepted = [q for q in quotes if q.status is sales_api.QuoteStatus.ACCEPTED]
-    if accepted:
-        return accepted[-1]
-    live = [q for q in quotes if q.status is not sales_api.QuoteStatus.REPLACED]
-    return max(live, key=lambda q: q.version) if live else None
-
-
-def _calculation(quote: sales_api.QuoteRead | None) -> dict[str, Any] | None:
-    if quote is None:
-        return None
-    label = sales_api.QUOTE_STATUS_LABELS[quote.status]
-    rooms = [line for line in quote.lines if line.kind is sales_api.QuoteLineKind.ROOM]
-    return {
-        "title": f"КП П-{quote.inquiry_number}/{quote.version} · {label}",
-        "lines": [
-            {
-                "room_type": line.room_type or "",
-                "rooms": line.rooms,
-                "comp": line.comp_rooms or 0,
-                "stay": stay(line.check_in, line.check_out),
-                "price": money(line.price) if line.price is not None else "не назван",
-                "amount": money(line.amount),
-            }
-            for line in rooms
-        ],
-        "other_lines": len(quote.lines) - len(rooms),
-        "total": money(quote.total),
-    }
-
-
 def _steps(read: sales_api.InquiryRead, names: dict[uuid.UUID, str], config: TenantConfig) -> Any:
     marks = {mark.key: mark for mark in read.milestones}
     rows = []
@@ -156,9 +139,7 @@ def _steps(read: sales_api.InquiryRead, names: dict[uuid.UUID, str], config: Ten
                 "by": names.get(mark.marked_by_user_id, "")
                 if mark is not None and mark.marked_by_user_id is not None
                 else "",
-                "can_unmark": mark is not None
-                and read.editable
-                and key not in sales_api.QUOTE_STEPS,
+                "can_unmark": mark is not None and read.editable and key not in _AUTO_STEPS,
                 "current": key is read.next_step,
             }
         )
@@ -168,7 +149,7 @@ def _steps(read: sales_api.InquiryRead, names: dict[uuid.UUID, str], config: Ten
         nxt = {
             "key": step.value,
             "label": sales_api.MILESTONE_LABELS[step],
-            "by_quote": step in sales_api.QUOTE_STEPS,
+            "auto": _AUTO_STEPS.get(step),
             "button": STEP_BUTTONS.get(step, sales_api.MILESTONE_LABELS[step]),
             "value_label": VALUE_LABELS.get(step),
             "confirm": STEP_CONFIRMS.get(step, ""),
@@ -227,6 +208,14 @@ async def inquiry_context(
         if item.key != "same_group" or read.same_group_id is not None
     ]
     return {
+        **sales_quotes.quote_context(
+            read, quotes, actor, config, names, base=base, today=hotel_today(config)
+        ),
+        "money": await sales_money.card_money(read, actor, config, names, base=base, open_=open_),
+        # Окно «Подтвердить оплату» (_memo_confirm.html): begin/complete — у поступления.
+        "memos_api": f"/staff/{staff.tenant_slug}/api/sales/receipts",
+        "confirm_messages": CONFIRM_MESSAGES,
+        "signature_href": "#",
         "inquiry": {
             "id": str(read.id),
             "label": read.label,
@@ -271,11 +260,8 @@ async def inquiry_context(
         "sources": [{"value": s.value, "label": label} for s, label in sales.SOURCE_LABELS.items()],
         "client_options": [{"value": str(c.id), "label": c.name} for c in clients],
         "contact_options": [{"value": str(c.id), "label": c.full_name} for c in contacts],
-        "calculation": _calculation(_current_quote(quotes)),
-        "no_calculation": NO_CALCULATION,
         "steps": steps,
         "next_step": nxt,
-        "by_quote": BY_QUOTE,
         "status_actions": [
             {"value": s.value, "label": STATUS_BUTTONS[s]}
             for s in Status

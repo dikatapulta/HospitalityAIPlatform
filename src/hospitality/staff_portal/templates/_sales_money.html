@@ -1,0 +1,105 @@
+{# Карточка запроса: «Деньги» (spec 0107 §3–§5, #1642). Контекст — sales_money.card_money (None —
+   сотрудник не видит денег отдела, раздела нет); path — адрес действий запроса. Строка денег,
+   вехи («Оплачено {x} из {y}», правка, «Продолжить без полной оплаты»), поступления и формы
+   «Отнести к вехе…» и «Добавить поступление». Поступление — макрос _sales_receipt.html. #}
+{% from "_sales_receipt.html" import receipt_card, receipt_form %}
+{% if money %}
+<section class="card page-section">
+  <h2 class="section-title">Деньги</h2>
+  <p><strong>{{ money.line }}</strong></p>
+  {% if money.plan %}<p class="sales-mark">{{ money.plan }}</p>{% endif %}
+  {% if money.refunds %}<p class="hint">{{ money.refunds }}</p>{% endif %}
+
+  <h3 class="sales-sub">Вехи оплаты</h3>
+  {% if money.payments %}
+  <ul class="sales-plain">
+    {% for p in money.payments %}
+    <li class="sales-money-item">
+      <span><strong>{{ p.title }}</strong> · {{ p.paid }} · {% if p.overdue %}<span class="sales-mark">{{ p.due }}</span>{% else %}{{ p.due }}{% endif %}{% if p.invoice %} · {{ p.invoice }}{% endif %}{% if p.memo %} · {{ p.memo }}{% endif %}</span>
+      {% if p.waived %}<p class="hint">{{ p.waived }}</p>{% endif %}
+      {% if p.edit or p.waive %}
+      <div class="sales-actions">
+        {% if p.edit %}<button type="button" class="btn btn-ghost" data-toggle="payment-{{ p.id }}" aria-expanded="false">Поправить</button>{% endif %}
+        {% if p.waive %}<button type="button" class="btn btn-ghost" data-toggle="waive-{{ p.id }}" aria-expanded="false">Продолжить без полной оплаты</button>{% endif %}
+      </div>
+      {% endif %}
+      {% if p.edit %}
+      <form class="form" data-panel="payment-{{ p.id }}" data-sales-form data-path="/payments/{{ p.id }}" hidden>
+        <div class="sales-pair">
+          <label>Сумма, ₸<input name="amount" data-money inputmode="decimal" value="{{ p.form.amount }}" required></label>
+          <label>Срок<input name="due_date" type="date" value="{{ p.form.due_date }}" required></label>
+        </div>
+        <label for="invoice-{{ p.id }}">Номер счёта 1С</label>
+        <input id="invoice-{{ p.id }}" name="invoice_number" maxlength="64" value="{{ p.form.invoice_number }}">
+        <p class="error" data-form-status role="alert" hidden></p>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </form>
+      {% endif %}
+      {% if p.waive %}
+      <form class="form" data-panel="waive-{{ p.id }}" data-sales-form data-path="/payments/{{ p.id }}/waive" hidden>
+        <label for="waive-reason-{{ p.id }}">Почему</label>
+        <textarea id="waive-reason-{{ p.id }}" name="reason" rows="2" maxlength="500" required></textarea>
+        <p class="hint">Шаги, которым нужна эта оплата, откроются без полной суммы. Решение видно в запросе.</p>
+        <p class="error" data-form-status role="alert" hidden></p>
+        <button type="submit" class="btn btn-primary">Продолжить без полной оплаты</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">{{ money.texts.no_payments }}</p>
+  {% endif %}
+
+  <h3 class="sales-sub">Поступления</h3>
+  {% if money.receipts %}
+  <ul class="sales-list">{% for r in money.receipts %}{{ receipt_card(r) }}{% endfor %}</ul>
+  {% else %}
+  <p class="hint">{{ money.texts.no_receipts }}</p>
+  {% endif %}
+
+  {% if money.can_work or money.allocate %}
+  <div class="sales-actions">
+    {% if money.can_work %}
+    <button type="button" class="btn btn-secondary" data-toggle="add-payment" aria-expanded="false">Добавить веху</button>
+    <button type="button" class="btn btn-secondary" data-toggle="add-receipt" aria-expanded="false">Добавить поступление</button>
+    {% endif %}
+    {% if money.allocate %}<button type="button" class="btn btn-primary" data-toggle="allocate" aria-expanded="false">Отнести к вехе…</button>{% endif %}
+  </div>
+  {% endif %}
+  {% if money.can_work %}
+  <form class="form" data-panel="add-payment" data-sales-form data-path="{{ path }}/payments" hidden>
+    <label for="payment-kind">Веха</label>
+    <select id="payment-kind" name="kind">
+      {% for item in money.kinds %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <div class="sales-pair">
+      <label>Сумма, ₸<input name="amount" data-money inputmode="decimal" required></label>
+      <label>Срок<input name="due_date" type="date" required></label>
+    </div>
+    <label for="payment-invoice">Номер счёта 1С</label>
+    <input id="payment-invoice" name="invoice_number" maxlength="64">
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Добавить веху</button>
+  </form>
+  {{ receipt_form("add-receipt", inquiry.id) }}
+  {% endif %}
+  {% if money.allocate %}
+  <form class="form" data-panel="allocate" data-sales-form data-path="/allocations" hidden>
+    <label for="allocate-receipt">Поступление</label>
+    <select id="allocate-receipt" name="receipt_id" required>
+      {% for item in money.allocate.receipts %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <label for="allocate-payment">Веха</label>
+    <select id="allocate-payment" name="payment_id" required>
+      {% for item in money.allocate.payments %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <label for="allocate-amount">Сумма, ₸</label>
+    <input id="allocate-amount" name="amount" data-money inputmode="decimal" required>
+    <p class="hint">Отнести — ещё не подтвердить: оплатой деньги станут после «Подтвердить оплату».</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Отнести</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

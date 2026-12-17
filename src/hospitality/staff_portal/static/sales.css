@@ -57,3 +57,26 @@
 .sales-note { margin: 4px 0 0; white-space: pre-line; color: var(--muted); }
 .sales-agreement { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .sales-agreement p { margin: 0; }
+
+/* Коммерческое предложение (spec 0106, #1642): версии раскрываются, черновик — строками. */
+.sales-sub { margin: 8px 0 0; font-size: var(--fs-base); font-weight: 600; }
+.sales-quote { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.sales-quote > summary { cursor: pointer; }
+.sales-quote > :not(summary) { margin-top: 8px; }
+.sales-quote-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sales-quote-lines li strong { margin-left: auto; }
+.sales-availability { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sales-availability p { margin: 0; }
+.sales-lines { display: flex; flex-direction: column; gap: 8px; }
+.sales-line { border: 1px solid var(--line-soft); border-radius: var(--radius-sm); margin: 0; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.sales-line legend { padding: 0 4px; font-weight: 600; }
+.sales-line label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sales-line [data-line-remove] { align-self: flex-start; }
+
+/* Деньги (spec 0107 §5): вехи и поступления. */
+.sales-money-item { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.sales-money-item:first-child { border-top: 0; padding-top: 0; }
+.sales-money-item p { margin: 0; }
+.sales-receipt { display: flex; flex-direction: column; gap: 6px; }
+.sales-receipt p { margin: 0; }
+.sales-receipt .sales-actions p { flex: 1 1 100%; }

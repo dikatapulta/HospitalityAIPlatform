@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
@@ -159,7 +160,10 @@ async def remove_allocation(actor: SalesActor, allocation_id: uuid.UUID) -> Rece
         if allocation is None:
             raise not_found("Allocation")
         receipt = await load_receipt(session, actor, allocation.receipt_id, lock=True)
-        await session.refresh(allocation, with_for_update=True)
+        try:
+            await session.refresh(allocation, with_for_update=True)
+        except InvalidRequestError:  # параллельное «Снять» успело первым — строки уже нет
+            raise not_found("Allocation") from None
         payment = await session.get(SalesPayment, allocation.payment_id)
         assert payment is not None
         row = await load_inquiry(session, actor, payment.inquiry_id)

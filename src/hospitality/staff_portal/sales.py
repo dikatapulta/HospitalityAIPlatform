@@ -135,6 +135,25 @@ async def action(request: Request) -> tuple[StaffContext, TenantConfig, sales_ap
     return staff, config, await actor_of(staff)
 
 
+def money_departments(actor: sales_api.SalesActor) -> list[sales_api.SalesDepartment]:
+    """Отделы вкладки «Деньги» (spec 0107 §5): ведёт отдел, видит его деньги (`finance`) или
+    подтверждает в нём оплату. Пусто — вкладки нет."""
+    return [
+        department
+        for department in sales_api.SalesDepartment
+        if actor.can_view(department)
+        and (
+            sees_money(actor, department)
+            or actor.can(sales_api.SalesPermission.CONFIRM_PAYMENT, department)
+        )
+    ]
+
+
+def sees_money(actor: sales_api.SalesActor, department: sales_api.SalesDepartment) -> bool:
+    """Строка денег запроса и «Задолженность» — `work` или `finance`, как модуль."""
+    return actor.can_edit(department) or actor.can(sales_api.SalesPermission.FINANCE, department)
+
+
 def access_key(access: sales_api.SalesAccess) -> str | None:
     """Кнопка «Сотрудников», которой соответствует отметка; поправки и два отдела — None."""
     return next((key for key, (_, value) in TEAM_ACCESS.items() if value == access), None)

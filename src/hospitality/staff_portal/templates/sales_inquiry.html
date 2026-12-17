@@ -1,5 +1,6 @@
-{# Карточка запроса «Продаж» (spec 0098 §4–§5, §7; #1513). Контекст — sales_views.page_context
-   + sales_card.inquiry_context. Расчёт — только чтение (правка версии предложения — #1513 PR 2).
+{# Карточка запроса «Продаж» (spec 0098 §4–§5, §7; #1513, #1642). Контекст — sales_views.page_context
+   + sales_card.inquiry_context. Коммерческое предложение — _sales_quote.html, деньги —
+   _sales_money.html (окно «Подтвердить оплату» — _memo_confirm.html).
    Кнопки — когда модуль даст действие (inquiry.editable, can_take, can_pass, can_unassign);
    последнее слово у модуля. Контракт селекторов — шапка sales.html; select[data-clears=<имя>]
    — смена клиента сбрасывает поле <имя> (контакт прежнего клиента новому не принадлежит). #}
@@ -97,31 +98,11 @@
   <p class="sales-summary">{{ inquiry.summary }}</p>
 </section>
 
-<section class="card page-section">
-  <h2 class="section-title">Расчёт</h2>
-  {% if calculation %}
-  <p class="hint">{{ calculation.title }}</p>
-  {% if calculation.lines %}
-  <div class="sales-scroll">
-  <table class="data-table">
-    <thead><tr><th scope="col">Номер</th><th scope="col">Даты</th><th scope="col">Номеров</th><th scope="col">Цена за ночь</th><th scope="col">Сумма</th></tr></thead>
-    <tbody>
-      {% for line in calculation.lines %}
-      <tr><td>{{ line.room_type }}</td><td>{{ line.stay }}</td><td>{{ line.rooms }}{% if line.comp %} (+{{ line.comp }} бесплатно){% endif %}</td><td>{{ line.price }}</td><td>{{ line.amount }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-  {% if calculation.other_lines %}<p class="hint">И ещё строк — залы, питание, услуги: {{ calculation.other_lines }}.</p>{% endif %}
-  <p><strong>Сумма: {{ calculation.total }}</strong></p>
-  {% else %}
-  <p class="hint">{{ no_calculation }}</p>
-  {% endif %}
-</section>
-
+{% include "_sales_quote.html" %}
+{% include "_sales_money.html" %}
 {% include "_sales_steps.html" %}
 {% include "_sales_manager.html" %}
 </div>
+{% if money %}{% include "_memo_confirm.html" %}{% endif %}
 <script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
 {% endblock %}

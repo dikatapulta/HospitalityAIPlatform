@@ -1,4 +1,5 @@
 """Экраны «Продаж»: вкладки «Запросы» и «Клиенты», общее страницы (spec 0098 §4, §7; #1513).
+Вкладка «Деньги» (#1642) — `sales_money.py`; здесь — только её место среди вкладок.
 
 Данные — только через `modules/sales/api.py`; здесь — строки экрана по-русски. «Ждут ответа» —
 новый запрос без первого ответа; «Нерабочее время» — пришёл вне рабочего времени отдела по
@@ -26,7 +27,12 @@ from hospitality.staff_portal import sales
 
 TAB_INQUIRIES: Final = "inquiries"
 TAB_CLIENTS: Final = "clients"
-_TABS: Final = ((TAB_INQUIRIES, "Запросы", ""), (TAB_CLIENTS, "Клиенты", "/clients"))
+TAB_MONEY: Final = "money"
+_TABS: Final = (
+    (TAB_INQUIRIES, "Запросы", ""),
+    (TAB_CLIENTS, "Клиенты", "/clients"),
+    (TAB_MONEY, "Деньги", "/money"),
+)
 
 SHOW_ALL: Final = "all"
 SHOW_WAITING: Final = "waiting"
@@ -106,6 +112,11 @@ def moment(value: datetime, config: TenantConfig) -> str:
     return f"{month_day_ru(local.date())}, {local:%H:%M}"
 
 
+def hotel_today(config: TenantConfig) -> date:
+    """Сегодня по поясу отеля: срок вехи и предложения — день отеля (spec 0106 §4)."""
+    return utc_now().astimezone(config.tzinfo).date()
+
+
 def off_hours(received_at: datetime, config: TenantConfig) -> bool:
     """Запрос пришёл вне рабочего времени отдела — по поясу отеля (spec 0098 §8)."""
     local = received_at.astimezone(config.tzinfo)
@@ -152,6 +163,7 @@ def page_context(
         "tabs": [
             {"key": key, "title": title, "href": base + tail, "current": key == tab}
             for key, title, tail in _TABS
+            if key != TAB_MONEY or sales.money_departments(actor)
         ],
         "base": base,
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/sales",
