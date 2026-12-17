@@ -1,6 +1,7 @@
 """Образец подписи (spec 0077 §4): штрихи пальцем, действующий один на сотрудника; новый гасит
 прежний, а погашенный живёт, пока на него ссылается лист. Без образца действие под именем не
-начинается (ERR-MEMO-003, `signing.py`, `demands.py`).
+начинается (ERR-MEMO-003, `signing.py`, `demands.py`). Образец ушедшего из отеля гасит
+проход ретеншна (§8, `revoke_departed_samples`).
 """
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,7 @@ from hospitality.modules.memos.access import wrong_state
 from hospitality.modules.memos.codec import seal_strokes, strokes
 from hospitality.modules.memos.models import MemoSignatureSample
 from hospitality.modules.memos.schemas import SignatureSampleRead, SignatureStrokes
+from hospitality.platform.models import MembershipStatus, TenantMembership, User, UserStatus
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -79,3 +81,24 @@ async def revoke_signature_sample(user_id: uuid.UUID) -> bool:
         revoked = result.first() is not None
     logger.info("memo_signature_sample_revoked", user_id=str(user_id), revoked=revoked)
     return revoked
+
+
+async def revoke_departed_samples(session: AsyncSession) -> int:
+    """Погасить действующие образцы тех, кто в этом отеле больше не работает (§8, sec#46):
+    учётка отключена или стёрта, членство в отеле отозвано. Погашенный живёт, пока на него
+    ссылается лист; без ссылок его удаляет тот же проход. Под `tenant_context`: RLS
+    оставляет строки текущего отеля. Вернуть число погашенных."""
+    works_here = exists().where(
+        TenantMembership.user_id == MemoSignatureSample.user_id,
+        TenantMembership.tenant_id == MemoSignatureSample.tenant_id,
+        TenantMembership.status == MembershipStatus.ACTIVE,
+        User.id == MemoSignatureSample.user_id,
+        User.status == UserStatus.ACTIVE,
+    )
+    result = await session.execute(
+        update(MemoSignatureSample)
+        .where(MemoSignatureSample.revoked_at.is_(None), ~works_here)
+        .values(revoked_at=utc_now())
+        .returning(MemoSignatureSample.id)
+    )
+    return len(result.all())
