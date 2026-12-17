@@ -21,7 +21,12 @@ import pytest
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import StaffRole, Tenant, TenantMembership, User
 from hospitality.shared.db import platform_session_scope
-from hospitality.shared.ports.time_clock import ClockPunch, TimeClockPort
+from hospitality.shared.ports.time_clock import (
+    ClockPunch,
+    TerminalFailure,
+    TerminalState,
+    TimeClockPort,
+)
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
     _clean_log_context,
     _isolated_event_subscribers,
@@ -33,9 +38,24 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
 
 class TerminalJournal(TimeClockPort, Protocol):
     """Fake-источник в порту (`tests/conftest.fake_time_clock`): адаптер модулю недоступен
-    (контракт 2 import-linter), тесту нужен ещё и `publish` — «терминал записал отметки»."""
+    (контракт 2 import-linter), тесту нужны ещё и правки «терминалов»: `publish` — «терминал
+    записал отметки», остальное — состояние терминалов для наблюдения (#1481)."""
 
     def publish(self, tenant_id: uuid.UUID, punches: Iterable[ClockPunch]) -> None: ...
+
+    def add_terminal(self, tenant_id: uuid.UUID, key: str, name: str) -> TerminalState: ...
+
+    def fail_terminal(
+        self, tenant_id: uuid.UUID, key: str, failure: TerminalFailure | None
+    ) -> TerminalState: ...
+
+    def set_clock_drift(
+        self, tenant_id: uuid.UUID, key: str, seconds: int | None
+    ) -> TerminalState: ...
+
+    def remove_terminal(self, tenant_id: uuid.UUID, key: str) -> None: ...
+
+    def clear_journal(self, tenant_id: uuid.UUID) -> None: ...
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-{# Шапка вкладок месяца «Табеля» (spec 0096 §6, §8; #1477): плашки, состояние месяца, «Закрыть месяц»,
+{# Шапка вкладок месяца «Табеля» (spec 0096 §6, §8; #1477, #1481): плашки, в том числе о терминалах, состояние месяца, «Закрыть месяц»,
    «Открыть месяц заново», журнал месяца. Контекст — timesheet_month._month_header.
    Контракт timesheet_month.js: [data-month-state] (data-month — ГГГГ-ММ, data-months-endpoint) /
    [data-close-month] (data-confirm-text — вопрос перед окном подтверждения; окно — _memo_confirm.html,
@@ -11,6 +11,9 @@
 {% if pending_banner %}
 <div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>{{ pending_banner }}{% if tab != "attention" %} <a href="{{ attention_href }}?month={{ month_value }}">Требует внимания</a>{% endif %}</p></div>
 {% endif %}
+{% for banner in terminal_banners %}
+<div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>{{ banner }}</p></div>
+{% endfor %}
 {% if unmapped_banner %}
 <div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>{{ unmapped_banner }} <a href="{{ workers_href }}#unmapped">Сопоставить</a></p></div>
 {% endif %}

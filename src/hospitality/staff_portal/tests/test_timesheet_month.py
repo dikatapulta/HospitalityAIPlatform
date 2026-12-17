@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, time
+from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from httpx import AsyncClient
 
 from hospitality.modules.timesheet import api as timesheet_api
+from hospitality.platform.config import HotelProfile, TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.shared.ports.time_clock import ClockDirection, ClockPunch
@@ -155,6 +157,57 @@ async def test_month_tabs_need_the_mark(
     for path in ("timesheet", "timesheet/attention", f"timesheet/days/{uuid.uuid4()}/{MONDAY}"):
         assert (await client.get(f"{HOME}/{path}")).status_code == 404
     assert (await _post(client, f"{API}/months/{NOVEMBER}/reopen", {"reason": "x"}))[0] == 404
+
+
+class TerminalStates(TerminalJournal, Protocol):
+    """Тот же Fake-источник — ещё и с терминалами (#1481)."""
+
+    def add_terminal(self, tenant_id: uuid.UUID, key: str, name: str) -> object: ...
+
+    def set_clock_drift(self, tenant_id: uuid.UUID, key: str, seconds: int | None) -> object: ...
+
+
+async def test_terminal_banner_on_month_tabs(
+    client: AsyncClient, portal_hotel: PortalHotel, fake_time_clock: TerminalStates
+) -> None:
+    await _hotel(portal_hotel.tenant_id)
+    keeper_id, keeper_login = await _member(portal_hotel.tenant_id, StaffRole.STAFF, "Ведущая")
+    await _grant(portal_hotel.tenant_id, keeper_id, TimesheetAccess.KEEPER)
+    fake_time_clock.add_terminal(portal_hotel.tenant_id, "entrance", "Служебный вход")
+    fake_time_clock.set_clock_drift(portal_hotel.tenant_id, "entrance", 300)
+    await timesheet_api.sync_punches()
+    await submit_login(client, keeper_login)
+
+    for path in ("timesheet", "timesheet/attention"):
+        page = (await client.get(f"{HOME}/{path}", params={"month": NOVEMBER})).text
+        assert "Часы терминала «Служебный вход» расходятся с сервером на 5 мин." in page
+
+
+def test_terminal_banner_wording() -> None:
+    config = TenantConfig(
+        profile=HotelProfile(city="Almaty", country_code="KZ"),
+        timezone="Asia/Almaty",
+        default_language="ru",
+    )
+    since = datetime(2026, 12, 17, 3, 5, tzinfo=UTC)
+    kind = timesheet_api.NoticeKind
+    banner = timesheet_month.terminal_banner
+    assert banner(timesheet_api.TerminalNotice(kind.SILENT, "Вход", since), config) == (
+        "Терминал «Вход» не отвечает с 17.12.2026 08:05. Отметки, сделанные на нём, придут, "
+        "когда связь вернётся. Если терминал выключен, отметиться на нём нельзя — сообщите IT "
+        "отеля."
+    )
+    assert banner(timesheet_api.TerminalNotice(kind.LOG_CLEARED, None, since), config) == (
+        "Журнал терминалов очищен 17.12.2026 08:05. Отметки, которые не успели прийти, могли "
+        "пропасть — сверьте эти дни с программой терминалов на вкладке «Сверка»."
+    )
+    assert banner(timesheet_api.TerminalNotice(kind.LOG_CLEARED, "Вход", since), config).startswith(
+        "Журнал терминала «Вход» очищен 17.12.2026 08:05."
+    )
+    assert banner(timesheet_api.TerminalNotice(kind.CLOCK_DRIFT, "Вход", since, -150), config) == (
+        "Часы терминала «Вход» расходятся с сервером на 2 мин. Время отметок с него сдвинуто "
+        "на столько же — попросите IT отеля выставить время на терминале."
+    )
 
 
 def test_hours_and_banner_wording() -> None:

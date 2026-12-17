@@ -532,7 +532,7 @@ async def _run_cycle(
             now - last_timesheet_sync_at
         ).total_seconds() >= get_settings().worker_timesheet_sync_interval_seconds:
             try:
-                await timesheet_api.sync_punches()
+                await timesheet_api.sync_punches(alert_sender=alert_sender)
             except Exception:  # сбой отеля ловит сам проход; здесь — список отелей, БД
                 logger.error(
                     "timesheet_sync_failed",

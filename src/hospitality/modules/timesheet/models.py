@@ -218,7 +218,7 @@ class TimesheetSyncState(Base):
 
     `cursor` — непрозрачный курсор адаптера; пишется той же транзакцией, что пачка отметок:
     оборванный проход повторит пачку, а не потеряет её. `last_synced_at` — последняя удачная
-    синхронизация (для плашки «терминал молчит» и метрики возраста, #1481).
+    синхронизация (метрика возраста, #1481).
     """
 
     __tablename__ = "timesheet_sync_state"
@@ -228,6 +228,8 @@ class TimesheetSyncState(Base):
     )
     cursor: Mapped[str | None] = mapped_column(String(MAX_CURSOR_LENGTH))
     last_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Источник не признал курсор — журнал читается с начала (миграция 0111, плашка ведущему).
+    log_reset_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class TimesheetSchedule(Base):

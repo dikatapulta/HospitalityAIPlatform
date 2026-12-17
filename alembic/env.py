@@ -73,6 +73,9 @@ from hospitality.modules.timesheet import (
 from hospitality.modules.timesheet import (
     month_models as timesheet_month_models,  # noqa: F401  (spec 0096 §6)
 )
+from hospitality.modules.timesheet import (
+    terminal_models as timesheet_terminal_models,  # noqa: F401  (spec 0096 §8)
+)
 from hospitality.platform import (
     files,  # noqa: F401  (uploaded_files — spec 0047)
     models,  # noqa: F401  (регистрирует таблицы в Base.metadata)

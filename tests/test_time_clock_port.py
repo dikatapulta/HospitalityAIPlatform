@@ -33,6 +33,7 @@ from hospitality.shared.ports.time_clock import (
     PunchWindow,
     TerminalFailure,
     TimeClockPort,
+    UnknownCursorError,
 )
 
 _ZONE = ZoneInfo("Asia/Almaty")
@@ -172,7 +173,7 @@ async def test_nothing_new_keeps_cursor_usable(source: Source) -> None:
 
 async def test_foreign_cursor_is_rejected(source: Source) -> None:
     _record(source)
-    with pytest.raises(ValueError):
+    with pytest.raises(UnknownCursorError):
         await source.port.fetch_punches(_HOTEL, cursor="not-a-cursor-of-this-adapter")
 
 

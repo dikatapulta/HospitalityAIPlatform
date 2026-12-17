@@ -37,8 +37,9 @@ async def _run(iterations: int) -> None:
 async def test_sync_runs_first_lap_and_then_by_interval(quiet_cycle: pytest.MonkeyPatch) -> None:
     calls = 0
 
-    async def fake_sync() -> None:
+    async def fake_sync(**kwargs: object) -> None:
         nonlocal calls
+        assert "alert_sender" in kwargs  # тракт алертов о терминалах (#1481)
         calls += 1
 
     quiet_cycle.setattr("hospitality.worker.timesheet_api.sync_punches", fake_sync)
@@ -52,7 +53,7 @@ async def test_sync_runs_first_lap_and_then_by_interval(quiet_cycle: pytest.Monk
 
 
 async def test_sync_failure_is_logged_and_cycle_goes_on(quiet_cycle: pytest.MonkeyPatch) -> None:
-    async def broken_sync() -> None:
+    async def broken_sync(**kwargs: object) -> None:
         raise RuntimeError("db is down")
 
     quiet_cycle.setattr("hospitality.worker.timesheet_api.sync_punches", broken_sync)
