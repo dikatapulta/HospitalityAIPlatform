@@ -1,0 +1,153 @@
+{# Вкладка «Работники» (spec 0096 §6): список, «Добавить работника», «Изменить», «Уволен с…»,
+   график с даты и «Номера терминала без работника». Контекст — timesheet_views.workers_context. #}
+{% if unmapped_banner %}
+<div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>{{ unmapped_banner }} <a href="#unmapped">Сопоставить</a></p></div>
+{% endif %}
+
+{% if can_edit %}
+<section class="card page-section" data-panel="add-employee" hidden>
+  <h2 class="section-title">Добавить работника</h2>
+  <form class="form" data-ts-form data-path="/employees" data-taken="Этот табельный номер уже есть у другого работника.">
+    <label for="new-full-name">ФИО</label>
+    <input id="new-full-name" name="full_name" autocomplete="off" required>
+    <label for="new-number">Табельный номер</label>
+    <input id="new-number" name="personnel_number" autocomplete="off" required>
+    <label for="new-position">Должность</label>
+    <input id="new-position" name="position" autocomplete="off">
+    <label for="new-department">Подразделение</label>
+    <input id="new-department" name="department" autocomplete="off">
+    <label for="new-hired">Дата приёма</label>
+    <input id="new-hired" name="hired_on" type="date">
+    <p class="hint">Табельный номер — как в 1С: по нему работник находится при загрузке списка, поменять его потом нельзя.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Добавить работника</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="page-section">
+{% if employees %}
+<div class="ts-scroll">
+<table class="data-table text-table ts-table">
+  <thead>
+    <tr>
+      <th scope="col">ФИО</th><th scope="col">Табельный номер</th><th scope="col">Должность</th>
+      <th scope="col">Подразделение</th><th scope="col">График</th><th scope="col">Номер в терминале</th>
+      {% if can_edit %}<th scope="col"><span class="ts-sr">Действия</span></th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for employee in employees %}
+    <tr data-employee="{{ employee.id }}"{% if employee.dismissed %} class="ts-dismissed"{% endif %}>
+      <td>{{ employee.full_name }}{% if employee.dismissed %}<span class="ts-note">{{ employee.dismissed }}</span>{% endif %}</td>
+      <td>{{ employee.personnel_number }}</td>
+      <td>{{ employee.position or "—" }}</td>
+      <td>{{ employee.department or "—" }}</td>
+      <td>{{ employee.schedule }}</td>
+      <td>{{ employee.clock_ids | join(", ") or "—" }}</td>
+      {% if can_edit %}
+      <td><button type="button" class="btn btn-secondary" data-toggle="employee-{{ employee.id }}" aria-expanded="false">Изменить</button></td>
+      {% endif %}
+    </tr>
+    {% if can_edit %}
+    <tr class="ts-edit" data-panel="employee-{{ employee.id }}" hidden>
+      <td colspan="7">
+        <div class="ts-edit-grid">
+          <form class="form" data-ts-form data-path="/employees/{{ employee.id }}">
+            <h3 class="ts-form-title">Карточка</h3>
+            <label for="name-{{ employee.id }}">ФИО</label>
+            <input id="name-{{ employee.id }}" name="full_name" value="{{ employee.full_name }}" required>
+            <label for="position-{{ employee.id }}">Должность</label>
+            <input id="position-{{ employee.id }}" name="position" value="{{ employee.position }}">
+            <label for="department-{{ employee.id }}">Подразделение</label>
+            <input id="department-{{ employee.id }}" name="department" value="{{ employee.department }}">
+            <label for="hired-{{ employee.id }}">Дата приёма</label>
+            <input id="hired-{{ employee.id }}" name="hired_on" type="date" value="{{ employee.hired_on }}">
+            <p class="error" data-form-status role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary">Сохранить</button>
+          </form>
+          <form class="form" data-ts-form data-path="/assignments">
+            <h3 class="ts-form-title">График</h3>
+            <input type="hidden" name="employee_id" value="{{ employee.id }}">
+            {% if schedule_choices %}
+            <label for="schedule-{{ employee.id }}">График</label>
+            <select id="schedule-{{ employee.id }}" name="schedule_id" data-schedule-select required>
+              {% for schedule in schedule_choices %}
+              <option value="{{ schedule.id }}"{% if schedule.cycle %} data-cycle="1"{% endif %}>{{ schedule.label }}</option>
+              {% endfor %}
+            </select>
+            <label for="from-{{ employee.id }}">С какого дня</label>
+            <input id="from-{{ employee.id }}" name="valid_from" type="date" value="{{ today }}" required>
+            <label for="cycle-{{ employee.id }}" data-cycle-only hidden>Первый день цикла</label>
+            <input id="cycle-{{ employee.id }}" name="cycle_start" type="date" data-cycle-only hidden>
+            <p class="hint">Дни с этой даты пересчитаются по новому графику; до неё — останутся как были.</p>
+            <p class="error" data-form-status role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary">Назначить график</button>
+            {% else %}
+            <p class="hint">Графиков пока нет — создайте его на вкладке «Графики».</p>
+            {% endif %}
+          </form>
+          <form class="form" data-ts-form data-path="/employees/{{ employee.id }}/dismissal">
+            <h3 class="ts-form-title">Уволен с…</h3>
+            <label for="dismissed-{{ employee.id }}">Дата увольнения</label>
+            <input id="dismissed-{{ employee.id }}" name="dismissed_on" type="date" value="{{ employee.dismissed_on }}">
+            <p class="hint">Табель за прошлые месяцы сохранится. Пустая дата — работник не уволен.</p>
+            <p class="error" data-form-status role="alert" hidden></p>
+            <button type="submit" class="btn btn-secondary">Сохранить</button>
+          </form>
+          {% if employee.clock_ids %}
+          <div class="form">
+            <h3 class="ts-form-title">Номер в терминале</h3>
+            {% for number in employee.clock_ids %}
+            <div class="ts-number"><span>{{ number }}</span>
+              <button type="button" class="btn btn-ghost" data-unmap="{{ number }}">Отвязать</button></div>
+            {% endfor %}
+            <p class="error" data-form-status role="alert" hidden></p>
+          </div>
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+    {% endif %}
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("people", 20) }}</span>
+  <p class="empty-title">Работников пока нет</p>
+  <p class="empty-sub">Добавьте работника — ФИО и табельный номер, как в 1С.</p>
+</div></div>
+{% endif %}
+</section>
+
+<section class="card page-section" id="unmapped">
+  <h2 class="section-title">Номера терминала без работника</h2>
+  {% if unmapped %}
+  <div class="list">
+    {% for row in unmapped %}
+    <div class="ts-unmapped">
+      <span class="list-item-title">{{ row.line }}</span>
+      {% if can_edit %}
+      <form class="ts-map" data-ts-form data-path="/clock-ids" data-taken="Этот номер уже сопоставлен с другим работником — сначала отвяжите его.">
+        <input type="hidden" name="clock_user_id" value="{{ row.clock_user_id }}">
+        <label class="ts-sr" for="map-{{ loop.index }}">Работник</label>
+        <select id="map-{{ loop.index }}" name="employee_id" required>
+          <option value="">Работник</option>
+          {% for choice in employee_choices %}
+          <option value="{{ choice.id }}">{{ choice.label }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary">Сопоставить</button>
+        <button type="button" class="btn btn-ghost" data-not-employee="{{ row.clock_user_id }}">Не работник</button>
+        <p class="error" data-form-status role="alert" hidden></p>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="hint">Все номера с отметками сопоставлены. Новый номер появится здесь с первой отметкой.</p>
+  {% endif %}
+</section>
