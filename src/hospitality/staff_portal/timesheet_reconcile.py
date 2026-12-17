@@ -43,7 +43,13 @@ NOTHING_LOADED: Final = "В файле отметок нет."
 MANUAL_SUMMARY: Final = "Работников в сверке: {total} · совпало {same} · расходится {differ}"
 ALL_SAME: Final = "Итоги совпали у всех."
 NOT_EMPLOYEE: Final = "{number} — нет среди работников табеля"
+NOT_FOUND_BY_NAME: Final = "{name} — по ФИО не нашли работника табеля"
+NOT_FOUND_HINT: Final = (
+    "Кого не нашли по ФИО — поправьте ФИО в файле так, как в списке «Работники», "
+    "и загрузите файл снова."
+)
 NOT_IN_FILE: Final = "нет в файле"
+NO_COLUMN: Final = "—"
 
 _MONTH = re.compile(r"(\d{4})-(0[1-9]|1[0-2])", re.ASCII)
 _FIRST_YEAR: Final = 2000
@@ -122,17 +128,25 @@ def _signed(value: int, text: str) -> str:
 
 
 def _difference(row: timesheet_api.ManualTotalsRow) -> str:
-    """«Разница» — вручную минус по отметкам: «дней +1 · часов −1:30»."""
-    if row.manual_days is None or row.manual_minutes is None:
+    """«Разница» — вручную минус по отметкам: «дней +1 · часов −1:30»; колонки нет — молчит."""
+    if not row.in_file:
         return NOT_IN_FILE
     parts = []
-    days = row.manual_days - row.days
+    days = row.manual_days - row.days if row.manual_days is not None else 0
     if days:
         parts.append(f"дней {_signed(days, str(abs(days)))}")
-    minutes = row.manual_minutes - row.minutes
+    minutes = row.manual_minutes - row.minutes if row.manual_minutes is not None else 0
     if minutes:
         parts.append(f"часов {_signed(minutes, _hours(abs(minutes)))}")
     return " · ".join(parts)
+
+
+def _employee(row: timesheet_api.ManualTotalsRow, names: dict[uuid.UUID, str]) -> str:
+    if row.personnel_number is None:
+        return NOT_FOUND_BY_NAME.format(name=row.full_name or "")
+    if row.employee_id is not None and row.employee_id in names:
+        return f"{names[row.employee_id]} · {row.personnel_number}"
+    return NOT_EMPLOYEE.format(number=row.personnel_number)
 
 
 def manual_result(
@@ -140,7 +154,9 @@ def manual_result(
     names: dict[uuid.UUID, str],
     month: str,
 ) -> dict[str, Any]:
-    """«Сверка с ручным табелем»: итог и строки, где итоги расходятся, с выбором причины."""
+    """«Сверка с ручным табелем»: итог и строки, где итоги расходятся, с выбором причины.
+
+    Строке по ФИО без работника причину не выбрать — она хранится за табельным номером."""
     differing = [row for row in rows if row.differs]
     return {
         "kind": "manual",
@@ -148,20 +164,17 @@ def manual_result(
             total=len(rows), same=len(rows) - len(differing), differ=len(differing)
         ),
         "empty": ALL_SAME if not differing else None,
+        "not_found": NOT_FOUND_HINT if any(row.personnel_number is None for row in rows) else None,
         "month": month,
         "reasons": [{"value": "", "label": NO_REASON}]
         + [{"value": reason.value, "label": label} for reason, label in REASON_LABELS.items()],
         "rows": [
             {
-                "number": row.personnel_number,
-                "employee": (
-                    f"{names[row.employee_id]} · {row.personnel_number}"
-                    if row.employee_id is not None and row.employee_id in names
-                    else NOT_EMPLOYEE.format(number=row.personnel_number)
-                ),
-                "days": f"{'—' if row.manual_days is None else row.manual_days} / {row.days}",
+                "number": row.personnel_number or "",
+                "employee": _employee(row, names),
+                "days": f"{NO_COLUMN if row.manual_days is None else row.manual_days} / {row.days}",
                 "hours": (
-                    f"{'—' if row.manual_minutes is None else _hours(row.manual_minutes)}"
+                    f"{NO_COLUMN if row.manual_minutes is None else _hours(row.manual_minutes)}"
                     f" / {_hours(row.minutes)}"
                 ),
                 "difference": _difference(row),

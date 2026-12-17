@@ -112,6 +112,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/api/chat-look/preview": (422, 422),
     "POST /staff/{tenant_slug}/api/demo-data": (404, 404),
     "POST /staff/{tenant_slug}/api/floors": (422, 422),
+    "POST /staff/{tenant_slug}/api/guest-undelivered/{request_id}/resolve": (401, 200),
     "POST /staff/{tenant_slug}/api/help/ask": (422, 422),
     "POST /staff/{tenant_slug}/api/ideas/all/{idea_id}/reviewed": (401, 403),
     "GET /staff/{tenant_slug}/api/ideas/export": (401, 403),

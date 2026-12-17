@@ -1,5 +1,6 @@
 """Табель месяца файлом (spec 0096 §7, §10 «Excel и сверка»): снимок для порта бухгалтерии —
-виды времени дня, итоги, порядок по подразделениям, кто попадает в месяц, изоляция отелей.
+виды времени дня, итоги, дни с кодом по смыслу, графики месяца, порядок по подразделениям, кто
+попадает в месяц, изоляция отелей.
 
 Порт — Fake (`tests/conftest.fake_accounting`): файл — JSON снимка, его и читает тест.
 """
@@ -17,7 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import update
 
 from hospitality.modules.timesheet import api as timesheet_api
-from hospitality.modules.timesheet.export import day_entries, hours
+from hospitality.modules.timesheet.export import day_entries, hours, schedule_names
 from hospitality.modules.timesheet.models import TimesheetDay
 from hospitality.modules.timesheet.tests.conftest import Hotel, TerminalJournal
 from hospitality.platform.timesheet_config import TimesheetCodes
@@ -80,6 +81,20 @@ def test_day_without_work_is_absence_or_day_off_or_empty() -> None:
 
 def test_hours_are_decimal_to_hundredths() -> None:
     assert [str(hours(m)) for m in (470, 0, 1, 30)] == ["7.83", "0.00", "0.02", "0.50"]
+
+
+def test_schedule_names_of_the_month() -> None:
+    """Действующий на 1-е число и назначенные позже в месяце; повтор подряд — один раз."""
+    assigned = [
+        (date(2026, 9, 1), "Старый"),
+        (date(2026, 10, 15), "Пятидневка"),
+        (date(2026, 11, 10), "2/2 день"),
+        (date(2026, 11, 20), "2/2 день"),
+    ]
+    assert schedule_names(assigned, MONTH) == "Пятидневка; 2/2 день"
+    assert schedule_names([(MONTH, "Сутки")], MONTH) == "Сутки"
+    assert schedule_names([(date(2026, 11, 5), "Сутки")], MONTH) == "Сутки"
+    assert schedule_names([], MONTH) == ""
 
 
 def _punch(day: date, hour: int, number: str) -> ClockPunch:
@@ -155,7 +170,16 @@ async def test_month_snapshot_rows_days_and_totals(
         True,
     )
     assert (sheet["closed_on"], sheet["corrections"]) == (None, [])
-    assert sheet["absence_codes"] == ["ОТ", "Б", "К", "А", "НН", "ПР"]
+    assert sheet["absence_codes"] == {
+        "vacation": "ОТ",
+        "sick_leave": "Б",
+        "business_trip": "К",
+        "unpaid_leave": "А",
+        "unexplained_absence": "НН",
+        "truancy": "ПР",
+        "childcare_leave": "ОЖ",
+        "internship": "СТ",
+    }
     rows = sheet["employees"]
     # По подразделениям, внутри — по ФИО; без подразделения — в конце.
     assert [(row["department"], row["personnel_number"]) for row in rows] == [
@@ -168,12 +192,13 @@ async def test_month_snapshot_rows_days_and_totals(
     assert worker["days"][MONDAY.day - 1] == [{"code": "Я", "hours": "8.00"}]
     assert worker["days"][MONDAY.day + 4] == [{"code": "В", "hours": None}]  # суббота
     assert worker["days"][0] == [{"code": "В", "hours": None}]  # воскресенье 1-го
-    assert (worker["days_worked"], worker["hours"], worker["absence_days"]) == (
+    assert (worker["days_worked"], worker["hours"], worker["schedule"]) == (
         1,
         "8.00",
-        [0, 0, 0, 0, 0, 0],
+        "Пятидневка 9–18",
     )
-    assert rows[0]["days"] == [[] for _ in range(30)]
+    assert set(worker["absence_days"].values()) == {0}
+    assert (rows[0]["days"], rows[0]["schedule"]) == ([[] for _ in range(30)], "")
     assert ["2026-11-02", "Я", "8.00"] in [line[1:] for line in sheet["for_1c"]]
 
 
@@ -197,4 +222,6 @@ async def test_absence_code_counts_by_code(
 
     row = (await _export(hotel))["employees"][0]
     assert row["days"][MONDAY.day - 1] == [{"code": "Б", "hours": None}]
-    assert row["absence_days"] == [0, 2, 0, 0, 0, 0]
+    assert {kind: count for kind, count in row["absence_days"].items() if count} == {
+        "sick_leave": 2
+    }

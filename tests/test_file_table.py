@@ -117,7 +117,8 @@ def test_csv_rows_keep_file_line_numbers() -> None:
 
 
 def test_csv_cells_and_columns_are_capped() -> None:
-    wide = ",".join(str(index) for index in range(40)) + "\n" + "x" * 500 + "\n"
+    columns = file_table.MAX_TABLE_COLUMNS + 8
+    wide = ",".join(str(index) for index in range(columns)) + "\n" + "x" * 500 + "\n"
     first, second = read_table(wide.encode())
     assert len(first.cells) == file_table.MAX_TABLE_COLUMNS
     assert second.cells == ("x" * file_table.MAX_CELL_CHARS,)

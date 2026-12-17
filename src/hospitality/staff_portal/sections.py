@@ -67,13 +67,16 @@ _ACTIONS: Final[dict[str, tuple[CabinetSection, ...]]] = {
     "turnovers": (CabinetSection.TURNOVERS, CabinetSection.ROOMS),
 }
 
-# Общее кабинета: главная, двери входа, сессия, подписки пуша, плашка о привязке
-# устройства, экран самого набора (`hotel_sections.py`, только суперадмин), «Помощник» (кнопка
-# на каждой странице и «Без ответа» суперадмина, spec 0094), «Сообщить о проблеме» (ссылка в
-# подвале каждой страницы и список суперадмина, spec 0097) и сигнал — он сам молчит о
+# Общее кабинета: главная, двери входа, сессия, подписки пуша, плашки о привязке
+# устройства и «гостю не ушло сообщение» (spec 0102 §4.2), экран самого набора
+# (`hotel_sections.py`, только суперадмин), «Помощник» (кнопка на каждой странице
+# и «Без ответа» суперадмина, spec 0094), «Сообщить о проблеме» (ссылка в подвале
+# каждой страницы и список суперадмина, spec 0097) и сигнал — он сам молчит о
 # закрытых разделах (`signal.build_signal`).
 _COMMON_PAGES: Final = frozenset({"", "login", "superadmin", "sections", "help", "problem"})
-_COMMON_ACTIONS: Final = frozenset({"session", "push", "passkey-notice", "sections", "help"})
+_COMMON_ACTIONS: Final = frozenset(
+    {"session", "push", "passkey-notice", "guest-undelivered", "sections", "help"}
+)
 _SIGNAL: Final = ["api", "requests", "signal"]
 
 

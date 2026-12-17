@@ -24,10 +24,13 @@ from hospitality.platform.files import (
     read_file,
     store_upload,
 )
+from hospitality.platform.models import StaffAction
+from hospitality.platform.staff_actions import StaffActionRecord, record_staff_action
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
+from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import memos
 from hospitality.staff_portal import memos_texts as texts
 
@@ -119,15 +122,21 @@ def _logo_url(staff: StaffContext, file_id: uuid.UUID) -> str:
 
 
 async def _swap(staff: StaffContext, new_id: uuid.UUID | None) -> uuid.UUID | None:
-    """Поставить ссылку под блокировкой; вернуть прежний id — его файл удаляет вызывающий."""
+    """Поставить ссылку под блокировкой; вернуть прежний id — его файл удаляет вызывающий.
+    Смена — строка журнала «Изменён логотип для печати» той же транзакцией (sec#44)."""
     previous: list[uuid.UUID | None] = []
 
     def mutate(config: TenantConfig) -> TenantConfig:
         previous.append(config.document_logo_file_id)
         return config.model_copy(update={"document_logo_file_id": new_id})
 
-    async with platform_session_scope() as session:
-        await mutate_tenant_config(session, staff.tenant_id, mutate)
+    with tenant_context(staff.tenant_id):
+        async with session_scope() as session:
+            await mutate_tenant_config(session, staff.tenant_id, mutate)
+            if previous[-1] != new_id:
+                record_staff_action(
+                    session, staff.actor(), StaffActionRecord(action=StaffAction.MEMO_LOGO_CHANGED)
+                )
     return previous[-1]
 
 

@@ -296,6 +296,12 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
+def visible_to(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Записи, которые сотрудник видит во «Всех» (§5): этим же условием другие выборки модуля
+    не открывают больше реестра («Мои поручения», spec 0095 §5.1)."""
+    return _box_filter(MemoBox.ALL, user_id)
+
+
 async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
     """Вкладка реестра: «Ждут меня», «Мои» или «Все» — свежие сверху; с получателями
     каждой записи — для поиска по имени участника и «Кому» (§5) — и временем, с которого
