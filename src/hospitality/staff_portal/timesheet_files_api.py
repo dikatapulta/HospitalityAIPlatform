@@ -1,4 +1,8 @@
-"""Файлы вкладки «Сверка» раздела «Табель» (spec 0096 §3, §8; #1479); зовёт `static/timesheet.js`.
+"""Файлы раздела «Табель» (spec 0096 §3, §6–8): вкладка «Сверка» (#1479) и список работников
+из 1С (#1477); зовёт `static/timesheet.js`.
+
+- «Загрузить список из Excel» на вкладке «Работники» — работники из выгрузки 1С (разбирает порт
+  бухгалтерии через модуль); ответ — JSON со счётчиками, страница после него перезагружается;
 
 - «Загрузить отметки» — отметки выгрузки программы терминалов ложатся в табель; только когда
   источник отметок отеля — файл (`timesheet_api.file_is_source`), иначе 404;
@@ -43,6 +47,15 @@ router = APIRouter(prefix="/{tenant_slug}/api/timesheet", tags=["staff-portal"])
 # Тело: потолок файла песочницы (10 МБ) и запас на разметку multipart и поле месяца.
 _FILE_BODY_BYTES: Final = DOCUMENT_MAX_BYTES + 64 * 1024
 _RESULT_TEMPLATE: Final = "_timesheet_result.html"
+
+
+@router.post("/employee-list", summary="Табель: загрузить список работников из 1С")
+async def import_timesheet_employees(request: Request) -> dict[str, int]:
+    """«Загрузить список из Excel»: один файл; итог — счётчики для надписи над таблицей."""
+    staff, _ = await timesheet.keeper_upload(request)
+    form = await _read_form(request)
+    result = await timesheet_api.import_employees(form.files[0].data, actor_user_id=staff.user_id)
+    return result.model_dump()
 
 
 class ReasonBody(BaseModel):

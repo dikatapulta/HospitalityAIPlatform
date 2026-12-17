@@ -82,7 +82,8 @@ async def keeper_action(request: Request) -> tuple[StaffContext, TenantConfig]:
 
 
 async def keeper_upload(request: Request) -> tuple[StaffContext, TenantConfig]:
-    """Загрузка файла во вкладке «Сверка»: CSRF-щит multipart, дальше — как `keeper_action`.
+    """Загрузка файла («Сверка», список работников): CSRF-щит multipart, дальше — как
+    `keeper_action`.
 
     Тело маршрут читает только после этой проверки (канон `platform/upload_form.py`)."""
     require_upload_same_origin(request)

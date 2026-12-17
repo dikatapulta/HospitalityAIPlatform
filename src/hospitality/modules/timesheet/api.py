@@ -14,6 +14,7 @@ from hospitality.modules.timesheet.balance import (
     employee_balance,
 )
 from hospitality.modules.timesheet.days import MAX_LIST_DAYS, list_days, recalculate_days
+from hospitality.modules.timesheet.employees_file import MAX_IMPORT_EMPLOYEES, import_employees
 from hospitality.modules.timesheet.errors import (
     ERR_TIMESHEET_FILE_UNREADABLE,
     ERR_TIMESHEET_NOT_FOUND,
@@ -55,6 +56,7 @@ from hospitality.modules.timesheet.schemas import (
     EmployeeBalance,
     EmployeeCreate,
     EmployeeFields,
+    EmployeeImport,
     EmployeeRead,
     ManualTotalsRow,
     OvertimeUsage,
@@ -84,6 +86,7 @@ __all__ = [
     "ERR_TIMESHEET_NOT_FOUND",
     "ERR_TIMESHEET_NUMBER_TAKEN",
     "MAX_CYCLE_DAYS",
+    "MAX_IMPORT_EMPLOYEES",
     "MAX_LISTED_DISCREPANCIES",
     "MAX_LIST_DAYS",
     "OVERTIME_DAY_LIMIT_MINUTES",
@@ -101,6 +104,7 @@ __all__ = [
     "EmployeeBalance",
     "EmployeeCreate",
     "EmployeeFields",
+    "EmployeeImport",
     "EmployeeRead",
     "ManualTotalsRow",
     "OvertimeUsage",
@@ -123,6 +127,7 @@ __all__ = [
     "file_is_source",
     "get_employee",
     "get_schedule",
+    "import_employees",
     "list_assignments",
     "list_days",
     "list_employees",

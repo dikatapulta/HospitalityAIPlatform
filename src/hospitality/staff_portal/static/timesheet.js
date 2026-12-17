@@ -1,4 +1,5 @@
-/* «Табель» (spec 0096 §6, §8): работники, номера терминала, графики (#1477 PR 1), «Сверка» (#1479).
+/* «Табель» (spec 0096 §6, §8): работники, номера терминала, графики (#1477 PR 1), «Сверка» (#1479),
+ * «Загрузить список из Excel» (#1477).
  *
  * Ванильный JS без сборки (ADR-014, канон knowledge.js): кнопка раскрывает панель, формы
  * уходят POST по CSRF-контракту (Content-Type: application/json + Origin от fetch), после
@@ -105,6 +106,59 @@
         return;
       }
       act(form.dataset.path, collect(form), status, form.dataset.taken);
+    });
+  });
+
+  /* ---------- «Загрузить список из Excel» (#1477) ----------
+   * Файл уходит multipart (Origin от fetch), ответ — счётчики; отказ — тот же разбор, что у
+   * «Сверки» (uploadFailure, надписи — data-problem-* формы). После успеха страница
+   * перезагружается, чтобы таблица показала новый список, а итог переживает перезагрузку
+   * в sessionStorage и встаёт в [data-import-note]. */
+  var LIST_NOTE = "timesheet-employee-list";
+
+  var listNote = root.querySelector("[data-import-note]");
+  if (listNote) {
+    var saved = null;
+    try {
+      saved = window.sessionStorage.getItem(LIST_NOTE);
+      window.sessionStorage.removeItem(LIST_NOTE);
+    } catch (error) { /* хранилище закрыто — итог не показываем */ }
+    if (saved) {
+      listNote.querySelector("p").textContent = saved;
+      listNote.hidden = false;
+    }
+  }
+
+  root.querySelectorAll("[data-import-form]").forEach(function (form) {
+    var status = form.querySelector("[data-form-status]");
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (!form.querySelector("input[type=file]").files.length) {
+        show(status, "Выберите файл.");
+        return;
+      }
+      setBusy(true);
+      show(status, "");
+      try {
+        var response = await fetch(endpoint + form.dataset.path, { method: "POST", body: new FormData(form) });
+        if (!response.ok) {
+          show(status, await uploadFailure(response, form));
+        } else {
+          var data = await response.json();
+          if (data.in_file) {
+            try {
+              window.sessionStorage.setItem(LIST_NOTE, "Список загружен: добавлено " + data.added +
+                ", обновлено " + data.updated + ", без изменений " + data.unchanged + ".");
+            } catch (error) { /* хранилище закрыто — список обновится без итога */ }
+            window.location.reload();
+            return;
+          }
+          show(status, "В файле не нашлось ни одного работника — проверьте, что это список из 1С.");
+        }
+      } catch (error) {
+        show(status, "Нет связи — попробуйте ещё раз.");
+      }
+      setBusy(false);
     });
   });
 

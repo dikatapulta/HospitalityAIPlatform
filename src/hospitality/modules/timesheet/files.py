@@ -41,6 +41,7 @@ from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_timesheet_punches_ingested
+from hospitality.shared.ports.accounting import AccountingFileProblem
 from hospitality.shared.ports.time_clock import (
     PUNCH_FILE_BACKEND,
     ClockPunch,
@@ -60,8 +61,9 @@ MATCH_TOLERANCE: Final = timedelta(minutes=1)
 MAX_LISTED_DISCREPANCIES: Final = 1000
 
 
-def file_error(problem: PunchFileProblem, line: int | None) -> AppError:
-    """ERR-TIMESHEET-005: класс причины и номер строки — без содержимого файла."""
+def file_error(problem: PunchFileProblem | AccountingFileProblem, line: int | None) -> AppError:
+    """ERR-TIMESHEET-005: класс причины и номер строки — без содержимого файла; причина —
+    `PunchFileProblem` порта отметок или `AccountingFileProblem` порта бухгалтерии."""
     logger.info(
         "timesheet.file_rejected",
         error_code=ERR_TIMESHEET_FILE_UNREADABLE,

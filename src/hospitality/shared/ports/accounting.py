@@ -10,7 +10,9 @@
 свою учётную систему (spec 0052), собрать файл черновика АВР по форме Р-1 из
 снимка, который подтвердил бухгалтер (spec 0086), и отдать табель месяца файлом
 (spec 0096 §7). Формат файла, раскладка и имя — дело адаптера: ядро передаёт
-значения и не знает, что за ними.
+значения и не знает, что за ними. Обратно — «снимок внутрь» (ADR-029 §1): список
+работников из выгрузки учётной системы (`read_employees`, spec 0096 §6–7); раскладку
+входного файла тоже знает только адаптер.
 """
 
 from __future__ import annotations
@@ -182,6 +184,45 @@ class TimesheetDocument(BaseModel):
         return self
 
 
+class EmployeeRecord(BaseModel):
+    """Работник из выгрузки списка учётной системы (spec 0096 §7): строка снимка.
+
+    `line` — строка файла (с 1): по ней модуль называет строку в отказе, не повторяя её
+    содержимого. Пустая должность или подразделение — в файле нет колонки или ячейка пуста.
+    Значения — текст ячейки без пробелов по краям; проверку длины и формы делает модуль.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    line: int
+    personnel_number: str
+    full_name: str
+    position: str = ""
+    department: str = ""
+
+
+class AccountingFileProblem(enum.StrEnum):
+    """Класс причины, по которой выгрузка учётной системы не разобрана."""
+
+    FORMAT = "format"  # не CSV и не XLSX, кодировка, битый архив
+    SIZE = "size"  # больше потолка: байтов, строк или времени разбора
+    COLUMNS = "columns"  # нет обязательных колонок
+    VALUE = "value"  # обязательная ячейка пуста или значение не подходит
+
+
+class AccountingFileError(ValueError):
+    """Выгрузка не разобрана. `line` — строка файла (с 1), `None` — файл целиком.
+
+    Текст — класс причины и номер строки, без содержимого: в строке ФИО и табельный номер,
+    а сообщение уходит в лог.
+    """
+
+    def __init__(self, problem: AccountingFileProblem, *, line: int | None = None) -> None:
+        super().__init__(problem.value if line is None else f"line {line}: {problem.value}")
+        self.problem = problem
+        self.line = line
+
+
 class AccountingNotConfiguredError(RuntimeError):
     """Composition root не положил адаптер — программная ошибка сборки процесса."""
 
@@ -204,6 +245,11 @@ class AccountingPort(Protocol):
       виды времени дня и итоги — ровно из снимка, строка «для 1С» на пару «день — вид
       времени», исправления; табельный номер — текст с ведущими нулями; имя — «Табель
       <месяц> <год>» и расширение формата; тот же снимок — те же байты;
+    - `read_employees` — разбор выгрузки списка работников (общие тесты —
+      `tests/test_accounting_port_employees.py`): строки в порядке файла, табельный номер —
+      текст с ведущими нулями; строка без табельного номера (заголовок группы, итог)
+      пропускается; табельный номер без ФИО — `VALUE`; файл не хранится и ничего
+      не записывает; не разобран — `AccountingFileError`;
     - `check` — health адаптера (§8 правило 1): `True`, если готов выгружать.
     """
 
@@ -216,6 +262,8 @@ class AccountingPort(Protocol):
     async def render_act(self, act: ActDocument, *, file_format: ActFileFormat) -> ExportFile: ...
 
     async def export_timesheet(self, sheet: TimesheetDocument) -> ExportFile: ...
+
+    async def read_employees(self, data: bytes) -> tuple[EmployeeRecord, ...]: ...
 
     async def check(self) -> bool: ...
 

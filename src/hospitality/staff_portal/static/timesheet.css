@@ -1,6 +1,8 @@
 /* «Табель» (spec 0096 §6): таблица работников, панели правки, строки смен графика.
  * Цвета и размеры — токенами theme.css; компоненты — канон styles.css. */
 .ts-page { display: flex; flex-direction: column; gap: 16px; }
+/* Шапка «Работников» — две кнопки: на компьютере рядом справа, текст забирает остаток строки. */
+.ts-page .page-head-text { flex: 1 1 auto; }
 /* «Скачать Excel»: месяц и кнопка в строку, на телефоне — друг под другом (канон .act-filters). */
 .ts-export { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .ts-export label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; min-width: 0; }
