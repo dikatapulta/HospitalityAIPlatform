@@ -10,8 +10,9 @@
 
 Ядро модуля (#1475): работники, номера в терминале, отметки, синхронизация; графики и расчёт
 дня (#1476); файл программы подрядчика, сверки и причины расхождений (#1479); исправления дня
-и месяц (#1477). Кабинет — `staff_portal/timesheet*.py` (#1477, вкладка «Сверка» — #1479),
-файл Excel для 1С — #1478 (`export.py`), алерты и пробный месяц — #1481.
+и месяц (#1477); наблюдение за терминалами (#1481). Кабинет — `staff_portal/timesheet*.py`
+(#1477, вкладка «Сверка» — #1479), файл Excel для 1С — #1478 (`export.py`), команда пробного
+месяца — `tools/timesheet_trial.py` (#1481).
 
 ## Состав
 
@@ -27,7 +28,9 @@
 | `calc.py` | расчёт дня (spec 0096 §5) — чистая функция без БД и часов |
 | `days.py` | пересчёт дней в БД под замком отеля, чтение дней |
 | `balance.py` | сверхурочные против пределов ТК РК ст. 78, баланс суммированного учёта |
-| `sync.py` | проход синхронизации отметок с источником |
+| `sync.py` | проход синхронизации отметок с источником, сброс непризнанного курсора, метрика возраста |
+| `terminals.py` | наблюдение за терминалами: опрос, эпизоды «молчит», «журнал очищен», «часы расходятся», алерты и плашки |
+| `terminal_models.py` | `TimesheetTerminal` — терминал глазами сервера |
 | `files.py` | файл выгрузки программы терминалов: загрузка отметок и сверка с ними |
 | `manual_totals.py` | «Сверка с ручным табелем»: файл итогов против дней табеля, причина расхождения |
 | `export.py` | табель месяца файлом для 1С: снимок дней, итогов, исправлений и закрытия в порт бухгалтерии |
@@ -59,11 +62,24 @@
   график и номера терминала загрузка не трогает; повтор файла ничего не меняет. Номер дважды,
   длиннее 32 знаков или без ФИО — `value` со строкой, больше `MAX_IMPORT_EMPLOYEES` (5000)
   работников — `size`: ERR-TIMESHEET-005, ничего не записано.
-- `sync_punches() -> int` — проход воркера по отелям с `timesheet_enabled`: пачка из порта
+- `sync_punches(*, alert_sender=None) -> int` — проход воркера по отелям с `timesheet_enabled`.
+  Сначала опрос терминалов (`terminal_states`): строки `timesheet_terminals` и эпизоды —
+  терминал не отвечает дольше `silence_minutes` (ERR-CLOCK-004; порт не ответил — молчат все),
+  журнал очищен (ERR-CLOCK-005), часы дальше `MAX_CLOCK_DRIFT_SECONDS` (120) от сервера
+  (ERR-CLOCK-006): сообщение в `alert_sender` на входе и ✅ на выходе, начало эпизода — в строке
+  той же транзакцией. Затем пачка из порта
   вставляется `ON CONFLICT DO NOTHING` по ключу «терминал, номер, время», курсор и пересчёт
-  дней вокруг новых отметок — той же транзакцией; в конце прохода — пересчёт последних семи дней
+  дней вокруг новых отметок — той же транзакцией; курсор, который порт не признал
+  (`UnknownCursorError`), сбрасывается — журнал читается с начала, `log_reset_at` и
+  ERR-CLOCK-005. В конце прохода — пересчёт последних семи дней
   у всех работников (смена кончилась без отметок, сессия закрылась). Сбой отеля —
   ERR-CLOCK-001 в лог, остальные отели идут дальше.
+- `list_terminal_notices() -> list[TerminalNotice]` — плашки ведущему табель: идущие эпизоды
+  терминалов (`NoticeKind`: `silent` — с последнего ответа, `log_cleared`, `clock_drift` —
+  с расхождением в секундах) и сброс курсора за последние `LOG_RESET_NOTICE` (7 дней, имя
+  терминала `None`). Терминал кабинет не опрашивает. `drift_text(секунды)` — «3 мин».
+- `refresh_sync_age_metrics()` — обновлятор scrape `/metrics` (подключает `app.py`): возраст
+  последней удачной синхронизации отелей с табелем.
 - `create_schedule(ScheduleFields)`, `get_schedule(id)`, `list_schedules()` — график: `weekly`
   (семь дней с понедельника) или `cycle` (2–62 дня), смена — `ShiftSpec` по местному времени,
   `None` — выходной; учёт `daily` | `summarized` с учётным периодом 1–12 месяцев от 1 января;
@@ -157,7 +173,9 @@
 ## Конфигурация
 
 `TenantConfig.timesheet_enabled` (умолчание `false`) — раздел и синхронизация; правила расчёта —
-`TenantConfig.timesheet` (`platform/timesheet_config.py`, умолчания spec 0096 §9). Ключ раздела
+`TenantConfig.timesheet` (`platform/timesheet_config.py`, умолчания spec 0096 §9), там же
+`silence_minutes` (30) и пробный месяц `trial` — его переключает команда
+`python -m hospitality.tools.timesheet_trial --tenant-slug <отель> --end|--start`. Ключ раздела
 кабинета — `timesheet` (spec 0087). Окружение: `WORKER_TIMESHEET_SYNC_INTERVAL_SECONDS`
 (умолчание 300), `TIME_CLOCK_BACKEND` (`fake`).
 
@@ -170,14 +188,15 @@
 
 ## Таблицы
 
-Все тенантные, под RLS (миграции 0104, 0108, 0109 и 0110, канон 0002).
+Все тенантные, под RLS (миграции 0104, 0108–0111, канон 0002).
 
 | Таблица | Что | Ключ |
 |---|---|---|
 | `timesheet_employees` | работник табеля: табельный номер, ФИО, должность, подразделение, даты приёма и увольнения, `user_id` | UNIQUE (отель, табельный номер) |
 | `timesheet_clock_ids` | номер в терминале → работник; `employee_id` NULL — «не работник» | UNIQUE (отель, номер) |
 | `timesheet_punches` | отметки, только вставка: терминал, номер, время UTC, направление, источник (`sync` \| `file`) | UNIQUE (отель, терминал, номер, время) |
-| `timesheet_sync_state` | курсор источника и время последней удачной синхронизации | отель |
+| `timesheet_sync_state` | курсор источника, время последней удачной синхронизации, сброс курсора (`log_reset_at`, 0111) | отель |
+| `timesheet_terminals` | терминал: название, отвечает ли, причина, расхождение часов, первый и последний ответ, начала идущих эпизодов (0111) | отель, ключ терминала |
 | `timesheet_schedules` | график: вид, учёт, учётный период, смены массивом JSONB, праздник — выходной ли | id |
 | `timesheet_schedule_assignments` | график работнику с даты, первый день цикла, кто назначил | UNIQUE (отель, работник, дата) |
 | `timesheet_days` | день табеля: смена, приход, уход, минуты, отклонения, `corrected` (0110), версия расчёта | UNIQUE (отель, работник, дата) |
@@ -194,17 +213,22 @@
 
 Kernel: `platform` (конфиг тенанта, членство и имена учёток, песочница таблиц, имя отеля,
 шифрование полей, подтверждение действия `staff_confirm`), `shared` (порты
-`time_clock` и `accounting`, БД, метрики). Адаптер источника кладёт в порт только composition
-root — `worker.py` (синхронизация) и `app.py` (файлы в кабинете); адаптер бухгалтерии — `app.py`.
+`time_clock` и `accounting`, БД, метрики, тракт алертов `alerting`). Адаптер источника кладёт
+в порт только composition root — `worker.py` (синхронизация, он же даёт `alert_sender`) и
+`app.py` (файлы в кабинете, обновлятор метрики); адаптер бухгалтерии — `app.py`.
 
 ## Метрики и логи
 
 - `time_clock_sync_total{outcome}` — синхронизации отеля: `ok` | `failed`.
 - `timesheet_punches_ingested_total{source}` — новые отметки после коммита (`sync` | `file`);
   повторы не считаются.
+- `time_clock_sync_age_seconds{tenant_id}` — секунд с последней удачной синхронизации (scrape).
 - Логи: `timesheet.punches_synced` (fetched, inserted, days_settled), `timesheet.sync_failed`
   (ERR-CLOCK-001, отель), `timesheet_sync_failed` (ERR-CLOCK-001, весь проход — шаг
-  `worker.py`), `timesheet.employee_added`, `timesheet.clock_id_mapped`,
+  `worker.py`), `timesheet.terminal_states_failed` (ERR-CLOCK-001), `timesheet.terminal_silent`
+  (ERR-CLOCK-004, failure), `timesheet.terminal_log_cleared` и `timesheet.cursor_reset`
+  (ERR-CLOCK-005), `timesheet.terminal_clock_drift` (ERR-CLOCK-006, drift),
+  `timesheet.terminals_removed` (count), `timesheet.alert_failed` (код алерта, не ушёл в канал), `timesheet.employee_added`, `timesheet.clock_id_mapped`,
   `timesheet.schedule_created`, `timesheet.schedule_assigned`, `timesheet.days_recalculated`
   (changed), `timesheet.punch_file_loaded` (in_file, added, actor_user_id),
   `timesheet.clock_file_reconciled` (matched, program_only, ours_only),

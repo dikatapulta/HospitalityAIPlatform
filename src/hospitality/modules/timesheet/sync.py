@@ -5,11 +5,15 @@
 `tenant_context` каждого (P-4), сбой одного отеля не останавливает остальных
 (ERR-CLOCK-001). Синхронизация идёт только у отеля с `TenantConfig.timesheet_enabled`.
 
-Пачка из порта вставляется `ON CONFLICT DO NOTHING` по ключу «терминал, номер, время», и
-курсор сохраняется той же транзакцией: оборванный проход повторит пачку целиком, а не
-потеряет её и не задвоит (P-8). Источник опрашивается вне транзакции — медленный терминал
-не держит строку состояния. Дни вокруг новых отметок пересчитываются той же транзакцией, а в
-конце прохода — последние семь дней у всех работников отеля (`days.py`).
+Проход отеля начинается с опроса терминалов (`terminals.py`, #1481): молчание терминала
+копится и тогда, когда забор отметок за ним падает. Пачка из порта вставляется
+`ON CONFLICT DO NOTHING` по ключу «терминал, номер, время», и курсор сохраняется той же
+транзакцией: оборванный проход повторит пачку целиком, а не потеряет её и не задвоит (P-8).
+Курсор, который источник не признал (`UnknownCursorError` — журнал очищен), сбрасывается:
+журнал читается с начала, повторы мимо (ERR-CLOCK-005). Источник опрашивается вне
+транзакции — медленный терминал не держит строку состояния. Дни вокруг новых отметок
+пересчитываются той же транзакцией, а в конце прохода — последние семь дней у всех
+работников отеля (`days.py`).
 """
 
 from __future__ import annotations
@@ -26,16 +30,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.timesheet.days import recalculate_for_punches, settle_recent_days
 from hospitality.modules.timesheet.models import PunchSource, TimesheetPunch, TimesheetSyncState
+from hospitality.modules.timesheet.terminals import report_log_reset, watch_terminals
 from hospitality.platform.config import (
     TenantConfig,
     list_configured_tenant_ids,
     load_tenant_config,
 )
+from hospitality.shared.alerting import AlertSender
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.shared.metrics import record_time_clock_sync, record_timesheet_punches_ingested
-from hospitality.shared.ports.time_clock import ClockPunch, get_time_clock
+from hospitality.shared.metrics import (
+    record_time_clock_sync,
+    record_timesheet_punches_ingested,
+    set_time_clock_sync_ages,
+)
+from hospitality.shared.ports.time_clock import (
+    ClockBatch,
+    ClockPunch,
+    UnknownCursorError,
+    get_time_clock,
+)
 from hospitality.shared.tenancy import current_tenant_id, tenant_context
 
 logger = get_logger(module=__name__)
@@ -51,15 +66,19 @@ MAX_BATCHES_PER_PASS: Final = 20
 INSERT_CHUNK: Final = 1000
 
 
-async def sync_punches() -> int:
-    """Один проход по всем отелям с табелем; вернуть число новых отметок."""
+async def sync_punches(*, alert_sender: AlertSender | None = None) -> int:
+    """Один проход по всем отелям с табелем; вернуть число новых отметок.
+
+    `alert_sender` — тракт алертов команды о терминалах (канон `guests.sync_stays_from_pms`);
+    `None` — эпизоды и плашки ведутся, сообщений нет.
+    """
     with structlog.contextvars.bound_contextvars(correlation_id=uuid.uuid4().hex):
         async with platform_session_scope() as session:
             tenant_ids = await list_configured_tenant_ids(session)
         inserted = 0
         for tenant_id in tenant_ids:
             try:
-                synced = await _sync_tenant(tenant_id)
+                synced = await _sync_tenant(tenant_id, alert_sender)
             except Exception:
                 # Молчащий терминал или мигнувшая БД одного отеля не отменяют остальных.
                 record_time_clock_sync("failed")
@@ -115,13 +134,14 @@ async def ingest_punches(
     return len(inserted)
 
 
-async def _sync_tenant(tenant_id: uuid.UUID) -> int | None:
+async def _sync_tenant(tenant_id: uuid.UUID, alert_sender: AlertSender | None) -> int | None:
     """Синхронизация одного отеля; None — табель у отеля выключен или конфиг не читается."""
     with structlog.contextvars.bound_contextvars(tenant_id=str(tenant_id)):
         config = await _enabled_config(tenant_id)
         if config is None:
             return None
         with tenant_context(tenant_id):
+            await watch_terminals(tenant_id, config, alert_sender)
             async with session_scope() as session:
                 cursor = await session.scalar(
                     select(TimesheetSyncState.cursor).where(
@@ -130,7 +150,7 @@ async def _sync_tenant(tenant_id: uuid.UUID) -> int | None:
                 )
             fetched = inserted = 0
             for _ in range(MAX_BATCHES_PER_PASS):
-                batch = await get_time_clock().fetch_punches(tenant_id, cursor=cursor)
+                batch = await _fetch(tenant_id, cursor, alert_sender)
                 async with session_scope() as session:
                     new = await ingest_punches(session, batch.punches, PunchSource.SYNC, config)
                     await _save_cursor(session, batch.cursor)
@@ -147,6 +167,27 @@ async def _sync_tenant(tenant_id: uuid.UUID) -> int | None:
                 "timesheet.punches_synced", fetched=fetched, inserted=inserted, days_settled=settled
             )
             return inserted
+
+
+async def _fetch(
+    tenant_id: uuid.UUID, cursor: str | None, alert_sender: AlertSender | None
+) -> ClockBatch:
+    """Пачка после курсора; курсор не признан — сбросить его и читать журнал с начала."""
+    try:
+        return await get_time_clock().fetch_punches(tenant_id, cursor=cursor)
+    except UnknownCursorError:
+        if cursor is None:
+            raise
+    async with session_scope() as session:
+        await session.execute(
+            insert(TimesheetSyncState)
+            .values(tenant_id=current_tenant_id(), cursor=None, log_reset_at=utc_now())
+            .on_conflict_do_update(
+                index_elements=["tenant_id"], set_={"cursor": None, "log_reset_at": utc_now()}
+            )
+        )
+    await report_log_reset(tenant_id, alert_sender)
+    return await get_time_clock().fetch_punches(tenant_id, cursor=None)
 
 
 async def _save_cursor(session: AsyncSession, cursor: str | None) -> None:
@@ -170,3 +211,24 @@ async def _enabled_config(tenant_id: uuid.UUID) -> TenantConfig | None:
         logger.warning("timesheet.sync_config_unavailable", error_code=error.code)
         return None
     return config if config.timesheet_enabled else None
+
+
+async def refresh_sync_age_metrics() -> None:
+    """Секунды с последней удачной синхронизации отелей с табелем — в `/metrics` (spec 0096 §8).
+
+    Обновлятор scrape: подключает `app.py` (`register_scrape_refresher`). Отель с выключенным
+    табелем или без синхронизаций в выдаче не появляется.
+    """
+    async with platform_session_scope() as session:
+        tenant_ids = await list_configured_tenant_ids(session)
+    now = utc_now()
+    ages: dict[str, float] = {}
+    for tenant_id in tenant_ids:
+        if await _enabled_config(tenant_id) is None:
+            continue
+        with tenant_context(tenant_id):
+            async with session_scope() as session:
+                synced_at = await session.scalar(select(TimesheetSyncState.last_synced_at))
+        if synced_at is not None:
+            ages[str(tenant_id)] = (now - synced_at).total_seconds()
+    set_time_clock_sync_ages(ages)

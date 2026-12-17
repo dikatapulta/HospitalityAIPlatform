@@ -102,7 +102,17 @@ from hospitality.modules.timesheet.service import (
     unmap_clock_id,
     update_employee,
 )
-from hospitality.modules.timesheet.sync import ERR_CLOCK_SYNC_FAILED, sync_punches
+from hospitality.modules.timesheet.sync import (
+    ERR_CLOCK_SYNC_FAILED,
+    refresh_sync_age_metrics,
+    sync_punches,
+)
+from hospitality.modules.timesheet.terminals import (
+    NoticeKind,
+    TerminalNotice,
+    drift_text,
+    list_terminal_notices,
+)
 
 __all__ = [
     "BLOCKING_DEVIATIONS",
@@ -192,4 +202,9 @@ __all__ = [
     "sync_punches",
     "unmap_clock_id",
     "update_employee",
+    "NoticeKind",
+    "TerminalNotice",
+    "drift_text",
+    "list_terminal_notices",
+    "refresh_sync_age_metrics",
 ]

@@ -32,6 +32,7 @@ from hospitality.shared.ports.time_clock import (
     PunchWindow,
     TerminalFailure,
     TerminalState,
+    UnknownCursorError,
 )
 
 DEFAULT_BATCH_SIZE: Final = 500
@@ -87,6 +88,20 @@ class FakeTimeClockAdapter:
         terminals[key] = TerminalState(key=key, name=name, responding=True)
         return terminals[key]
 
+    def set_clock_drift(self, tenant_id: uuid.UUID, key: str, seconds: int | None) -> TerminalState:
+        """Часы терминала разошлись с сервером на `seconds` (плюс — терминал спешит)."""
+        terminals = self._terminals[tenant_id]
+        terminals[key] = dataclasses.replace(terminals[key], clock_drift_seconds=seconds)
+        return terminals[key]
+
+    def remove_terminal(self, tenant_id: uuid.UUID, key: str) -> None:
+        """Терминал убрали из настроек отеля: в `terminal_states` его больше нет."""
+        del self._terminals[tenant_id][key]
+
+    def clear_journal(self, tenant_id: uuid.UUID) -> None:
+        """Журнал терминалов очищен: прежние курсоры больше не признаются."""
+        self._journal[tenant_id] = []
+
     def fail_terminal(
         self, tenant_id: uuid.UUID, key: str, failure: TerminalFailure | None
     ) -> TerminalState:
@@ -99,11 +114,11 @@ class FakeTimeClockAdapter:
 
 
 def _offset(cursor: str | None, journal_length: int) -> int:
-    """Курсор Fake — число отданных отметок; чужой или из будущего — `ValueError`."""
+    """Курсор Fake — число отданных отметок; чужой или из будущего — `UnknownCursorError`."""
     if cursor is None:
         return 0
     if not cursor.isdigit() or int(cursor) > journal_length:
-        raise ValueError("cursor was not issued by this adapter")
+        raise UnknownCursorError("cursor was not issued by this adapter")
     return int(cursor)
 
 

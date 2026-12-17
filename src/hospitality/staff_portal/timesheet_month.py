@@ -45,6 +45,19 @@ TRIAL_BANNER: Final = (
     "Пробный месяц: табель ведётся параллельно с прежним. Зарплату по нему не считают, "
     "пока не подписан акт сверки."
 )
+# Плашки терминалов (spec 0096 §8, #1481); ведут их проходы синхронизации воркера.
+TERMINAL_SILENT: Final = (
+    "Терминал «{name}» не отвечает с {since}. Отметки, сделанные на нём, придут, когда связь "
+    "вернётся. Если терминал выключен, отметиться на нём нельзя — сообщите IT отеля."
+)
+TERMINAL_LOG_CLEARED: Final = (
+    "{subject} очищен {since}. Отметки, которые не успели прийти, могли пропасть — сверьте эти "
+    "дни с программой терминалов на вкладке «Сверка»."
+)
+TERMINAL_CLOCK_DRIFT: Final = (
+    "Часы терминала «{name}» расходятся с сервером на {drift}. Время отметок с него сдвинуто "
+    "на столько же — попросите IT отеля выставить время на терминале."
+)
 MONTH_OPEN: Final = "Месяц открыт"
 MONTH_CLOSED: Final = "Месяц закрыт {date}, {who}"
 CLOSE_CONFIRM: Final = (
@@ -175,6 +188,22 @@ def _when(moment: datetime, config: TenantConfig) -> str:
     return f"{moment.astimezone(config.tzinfo):%d.%m.%Y %H:%M}"
 
 
+def terminal_banner(notice: timesheet_api.TerminalNotice, config: TenantConfig) -> str:
+    """Текст плашки о терминале; время — по поясу отеля."""
+    since = _when(notice.since, config)
+    if notice.kind is timesheet_api.NoticeKind.SILENT:
+        return TERMINAL_SILENT.format(name=notice.terminal_name, since=since)
+    if notice.kind is timesheet_api.NoticeKind.LOG_CLEARED:
+        subject = (
+            f"Журнал терминала «{notice.terminal_name}»"
+            if notice.terminal_name
+            else "Журнал терминалов"
+        )
+        return TERMINAL_LOG_CLEARED.format(subject=subject, since=since)
+    drift = timesheet_api.drift_text(notice.drift_seconds or 0)
+    return TERMINAL_CLOCK_DRIFT.format(name=notice.terminal_name, drift=drift)
+
+
 async def _month_header(staff: StaffContext, config: TenantConfig, first: date) -> dict[str, Any]:
     """Состояние месяца, журнал, кнопки и плашки — общее у обеих вкладок месяца."""
     state = await timesheet_api.month_state(first)
@@ -222,6 +251,10 @@ async def _month_header(staff: StaffContext, config: TenantConfig, first: date) 
         "trial_banner": TRIAL_BANNER if config.timesheet.trial else None,
         "pending_banner": pending_banner(state.pending_days) if state.pending_days else None,
         "unmapped_banner": (timesheet_views.unmapped_banner(len(unmapped)) if unmapped else None),
+        "terminal_banners": [
+            terminal_banner(notice, config)
+            for notice in await timesheet_api.list_terminal_notices()
+        ],
         "max_reopen_reason": timesheet_api.MAX_REOPEN_REASON_CHARS,
         "attention_href": f"{base}/attention",
         "workers_href": f"{base}/workers",
