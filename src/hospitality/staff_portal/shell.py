@@ -22,9 +22,8 @@
 «Номера» — тем же, кто видит «Выезды и уборку», при своём выключателе (spec 0061
 §7); демо-раздел «Забытые вещи» (#604) — всем при своём выключателе; «Тестовые
 данные» (#740) — менеджеру и только на staging демо-отеля (`demo_data.nav_visible`).
-«Продажи (образец)» (#1259) — всем при `ENABLE_SALES_SAMPLE`: выдуманные данные, пожелания —
-через «Предложить идею». «Продажи» (spec 0098) — при `TenantConfig.sales_enabled` и только с
-отметкой доступа `sales_access` на членстве; страницы раздела — #1513.
+«Продажи» (spec 0098) — при `TenantConfig.sales_enabled` и только с отметкой доступа
+`sales_access` на членстве (`sales.py`).
 Демо-ссылки «Наставник» и «Кодекс отеля» (#628) — всем, если задан адрес;
 открываются в новой вкладке, и «Наставник»-ссылки нет, когда у отеля включён
 настоящий раздел; демо-ссылка «3D-модель» (#792) — так же, но только менеджеру и
@@ -118,7 +117,9 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "team.html": "team",
     "demo_data.html": "demo_data",
     "showroom.html": "showroom",
-    "sales_sample.html": "sales_sample",
+    "sales.html": "sales",
+    "sales_inquiry.html": "sales",
+    "sales_client.html": "sales",
     "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
@@ -136,6 +137,8 @@ _NESTED_TEMPLATES: Final = frozenset(
         "memo_demand.html",
         "memo_demand_new.html",
         "memo_explanation.html",
+        "sales_inquiry.html",
+        "sales_client.html",
     }
 )
 
@@ -173,8 +176,6 @@ def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSec
         CabinetSection.MODEL_3D_LINK: is_manager,
         # «Продажи» (spec 0098 §9) — только с отметкой доступа: уровень прав не даёт.
         CabinetSection.SALES: staff.sales_access.has_any,
-        # Образец «Продажи» (#1259) — всем: данных в нём нет, состав задают флаг и набор отеля.
-        CabinetSection.SALES_SAMPLE: True,
         CabinetSection.MEMOS: True,
         # Табель — только с отметкой `timesheet_access` (spec 0096 §8): уровень прав не даёт.
         CabinetSection.TIMESHEET: staff.timesheet_access is not None,

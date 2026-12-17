@@ -41,6 +41,7 @@ from hospitality.platform.models import (
     UserIdentityKind,
     UserStatus,
 )
+from hospitality.platform.sales_access import SalesAccess
 from hospitality.platform.staff_actions import (
     StaffAction,
     StaffActionRecord,
@@ -119,6 +120,8 @@ class TenantMemberView(BaseModel):
     memo_archive_keeper: bool = False
     # Отметка доступа к табелю (spec 0096 §8, `staff_timesheet_access`); None — нет.
     timesheet_access: TimesheetAccess | None = None
+    # Отметка доступа к «Продажам» (spec 0098 §9, `staff_sales_access`); пустая — раздела нет.
+    sales_access: SalesAccess = SalesAccess()
     membership_status: MembershipStatus
     user_status: UserStatus
     last_active_at: datetime | None
@@ -234,6 +237,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             ai_consents=AiRecipient.known(membership.ai_consents),
             memo_archive_keeper=membership.memo_archive_keeper,
             timesheet_access=TimesheetAccess.parse(membership.timesheet_access),
+            sales_access=SalesAccess.from_marks(membership.sales_access),
             membership_status=membership.status,
             user_status=user.status,
             last_active_at=last_active.get(user.id),

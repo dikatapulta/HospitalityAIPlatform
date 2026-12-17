@@ -25,7 +25,8 @@
    data-action="erase" (+data-name) и при записках
    data-action="keeper-set" / "keeper-remove" (+data-user-id, +data-confirm, spec 0088);
    data-action="timesheet-access" (+data-access keeper|viewer|"" — снять, +data-user-id, +data-confirm,
-   spec 0096 §8); при записках
+   spec 0096 §8); менеджеру — data-action="sales-access" (+data-access — ключ
+   sales.TEAM_ACCESS или "" — снять, +data-user-id, +data-confirm, spec 0098 §9); при записках
    (spec 0077 §4) — data-action="reset-signature" (+data-user-id, +data-name); галочки
    согласия на ИИ-разделы (spec 0082) — data-ai-consent (+data-user-id, +data-saved,
    +data-failed), input[name=recipient], data-ai-consent-status; имя учётки (#1335) —
@@ -223,7 +224,7 @@
         </span>
       </div>
       {% set editable = member.can_manage or member.can_edit_job_title or member.can_rename or member.can_reset
-         or member.can_reset_signature or member.keeper_action or member.timesheet_actions
+         or member.can_reset_signature or member.keeper_action or member.timesheet_actions or member.sales_actions
          or member.can_erase or member.ai_consents %}
       <button type="button" class="btn btn-secondary" data-card-open="member-{{ member.user_id }}"
               aria-haspopup="dialog">{{ "Изменить" if editable else "Открыть" }}</button>

@@ -1,0 +1,146 @@
+{# Карточка клиента «Продаж» (spec 0098 §3; #1513): условия, контакты, «Что помнить», история
+   запросов по всем ролям. Контекст — sales_views.page_context + sales_card.client_context.
+   Формы — у того, кто ведёт запросы (can_edit). Контракт селекторов — шапка sales.html;
+   тарифы договора — строки [data-rate] с полями [data-rate-type] и [data-rate-value]
+   (sales.js собирает непустые в rates). #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ client.name }} — {{ page_title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/sales.css?v={{ sales_css_version }}">{% endblock %}
+{% block content %}
+{% set path = "/clients/" ~ client.id %}
+<div class="sales-page" data-endpoint="{{ actions_endpoint }}">
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ client.name }} <span class="badge">{{ client.kind }}</span></h1>
+    <p class="page-sub">{% if client.bin_iin %}БИН/ИИН {{ client.bin_iin }}{% else %}БИН/ИИН не вписан{% endif %}{% if client.manager %} · ведёт {{ client.manager }}{% endif %}</p>
+  </div>
+  {% if can_edit %}
+  <a class="btn btn-primary" href="{{ new_inquiry_href }}">{{ icon("plus", 18) }}Новый запрос</a>
+  <button type="button" class="btn btn-secondary" data-toggle="edit-client" aria-expanded="false">{{ icon("pen", 18) }}Изменить</button>
+  {% endif %}
+</header>
+<div class="card notice notice-info" role="note">{{ icon("info", 18) }}<p>{{ training_notice }}</p></div>
+
+{% if can_edit %}
+<section class="card page-section" data-panel="edit-client" hidden>
+  <h2 class="section-title">Изменить клиента</h2>
+  <form class="form" data-sales-form data-path="{{ path }}">
+    {% include "_sales_client_form.html" %}
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Сохранить</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card page-section">
+  <dl class="sales-fields">
+    <dt>Сегмент</dt><dd>{{ client.segment or "не указан" }}</dd>
+    <dt>Откуда пришёл</dt><dd>{{ client.source or "не указано" }}</dd>
+  </dl>
+  <h2 class="section-title">Что помнить</h2>
+  <p class="sales-summary">{{ client.remember or "Пока ничего. Впишите через «Изменить» то, что важно знать любому менеджеру." }}</p>
+</section>
+
+<section class="card page-section">
+  <div class="sales-section-head">
+    <h2 class="section-title">Условия</h2>
+    {% if can_edit %}<button type="button" class="btn btn-secondary" data-toggle="add-agreement" aria-expanded="false">{{ icon("plus", 18) }}Добавить договор</button>{% endif %}
+  </div>
+  {% if can_edit %}
+  <form class="form" data-panel="add-agreement" data-sales-form data-path="{{ path }}/agreements" hidden>
+    <label for="agreement-number">Номер договора</label>
+    <input id="agreement-number" name="number" maxlength="64" autocomplete="off" required>
+    <div class="sales-pair">
+      <label>Действует с<input name="valid_from" type="date" required></label>
+      <label>по<input name="valid_to" type="date" required></label>
+    </div>
+    <fieldset class="sales-rates">
+      <legend>Тарифы за ночь</legend>
+      {% for _ in range(3) %}
+      <div class="sales-pair" data-rate>
+        <label>Тип номера<input data-rate-type maxlength="63" autocomplete="off"></label>
+        <label>Цена, ₸<input data-rate-value inputmode="decimal" autocomplete="off"></label>
+      </div>
+      {% endfor %}
+    </fieldset>
+    <label for="agreement-included">Что входит</label>
+    <input id="agreement-included" name="included" maxlength="500" placeholder="Например: завтрак, парковка">
+    <label for="agreement-payment">Оплата</label>
+    <input id="agreement-payment" name="payment_terms" maxlength="500" placeholder="Например: постоплата 10 банковских дней">
+    <label for="agreement-cancellation">Отмена</label>
+    <input id="agreement-cancellation" name="cancellation_terms" maxlength="500" placeholder="Например: бесплатно за 3 дня до заезда">
+    <label for="agreement-commission">Комиссия агентству, %</label>
+    <input id="agreement-commission" name="commission_percent" inputmode="decimal" autocomplete="off">
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Добавить договор</button>
+  </form>
+  {% endif %}
+  {% for item in agreements %}
+  <div class="sales-agreement">
+    <h3 class="sales-next-title">{{ item.title }}</h3>
+    <p class="hint">С {{ item.since }}</p>
+    {% if item.rates %}<ul class="sales-plain">{% for rate in item.rates %}<li>{{ rate }}</li>{% endfor %}</ul>{% endif %}
+    {% if item.included %}<p>Входит: {{ item.included }}</p>{% endif %}
+    {% if item.payment %}<p>Оплата: {{ item.payment }}</p>{% endif %}
+    {% if item.cancellation %}<p>Отмена: {{ item.cancellation }}</p>{% endif %}
+    {% if item.commission %}<p>Комиссия: {{ item.commission }}</p>{% endif %}
+  </div>
+  {% else %}
+  <p class="hint">Договора пока нет.</p>
+  {% endfor %}
+</section>
+
+<section class="card page-section">
+  <div class="sales-section-head">
+    <h2 class="section-title">Контакты</h2>
+    {% if can_edit %}<button type="button" class="btn btn-secondary" data-toggle="add-contact" aria-expanded="false">{{ icon("user-plus", 18) }}Добавить контакт</button>{% endif %}
+  </div>
+  {% if can_edit %}
+  <form class="form" data-panel="add-contact" data-sales-form data-path="{{ path }}/contacts" hidden>
+    <label for="contact-name">ФИО</label>
+    <input id="contact-name" name="full_name" maxlength="255" autocomplete="off" required>
+    <label for="contact-position">Должность</label>
+    <input id="contact-position" name="position" maxlength="120" autocomplete="off">
+    <label for="contact-phone">Телефон</label>
+    <input id="contact-phone" name="phone" type="tel" maxlength="31" autocomplete="off">
+    <label for="contact-email">Почта</label>
+    <input id="contact-email" name="email" type="email" maxlength="254" autocomplete="off">
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Добавить контакт</button>
+  </form>
+  {% endif %}
+  {% if contacts %}
+  <ul class="sales-plain">
+    {% for item in contacts %}
+    <li><strong>{{ item.name }}</strong>{% if item.position %}, {{ item.position }}{% endif %}
+      {% if item.phone %} · <a href="tel:{{ item.phone | replace(' ', '') }}">{{ item.phone }}</a>{% endif %}
+      {% if item.email %} · <a href="mailto:{{ item.email }}">{{ item.email }}</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">{{ no_contacts }}</p>
+  {% endif %}
+</section>
+
+<section class="page-section">
+  <h2 class="section-title">История запросов</h2>
+  {% if history %}
+  <ul class="sales-list">
+    {% for row in history %}
+    <li><a class="card sales-row" href="{{ row.href }}">
+      <span class="sales-row-head"><strong>{{ row.label }}</strong> · {{ row.role }}
+        <span class="badge {{ row.badge }}">{{ row.status }}</span></span>
+      <span class="sales-row-summary">{{ row.summary }}</span>
+      <span class="hint">{{ row.stay }} · {{ row.kind }} · {{ row.manager }}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="card hint">Запросов от этого клиента пока нет.</p>
+  {% endif %}
+</section>
+</div>
+<script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
+{% endblock %}

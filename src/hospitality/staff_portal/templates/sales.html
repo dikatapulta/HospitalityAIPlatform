@@ -1,0 +1,40 @@
+{# «Продажи» (spec 0098 §4, §7; #1513): вкладки «Запросы» и «Клиенты». Контекст —
+   sales_views.page_context + inquiries_context / clients_context. Кнопки и формы — у того,
+   кто ведёт запросы (can_work, new_form); смотрящий и бухгалтер видят те же списки без них.
+   Контракт селекторов sales.js: data-endpoint (адрес действий) / data-toggle=<имя> и
+   data-panel=<имя> / form[data-sales-form] (+data-path, +data-go — после успеха открыть
+   href из ответа) — поля по name, пустое — null, data-number — число / data-form-status /
+   button[data-sales-act] (+data-path, +data-payload JSON, +data-confirm) /
+   select[data-autosubmit] — отбор уходит сразу. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/sales.css?v={{ sales_css_version }}">{% endblock %}
+{% block content %}
+<div class="sales-page" data-endpoint="{{ actions_endpoint }}">
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ page_title }}</h1>
+    <p class="page-sub">{{ page_sub }}</p>
+  </div>
+  {% if tab == "inquiries" and new_form %}
+  <button type="button" class="btn btn-primary" data-toggle="add-inquiry" aria-expanded="{{ 'true' if new_form.open else 'false' }}">{{ icon("plus", 18) }}Добавить запрос</button>
+  {% elif tab == "clients" and can_work %}
+  <button type="button" class="btn btn-primary" data-toggle="add-client" aria-expanded="false">{{ icon("user-plus", 18) }}Добавить клиента</button>
+  {% endif %}
+</header>
+<div class="card notice notice-info" role="note">{{ icon("info", 18) }}<p>{{ training_notice }}</p></div>
+<nav class="tabs" aria-label="Разделы продаж">
+  {% for item in tabs %}
+  <a class="tab" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
+  {% endfor %}
+</nav>
+{% if tab == "inquiries" %}
+{% include "_sales_inquiries.html" %}
+{% else %}
+{% include "_sales_clients.html" %}
+{% endif %}
+</div>
+<script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
+{% endblock %}

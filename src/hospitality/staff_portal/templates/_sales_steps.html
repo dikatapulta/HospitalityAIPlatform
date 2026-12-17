@@ -1,0 +1,65 @@
+{# Карточка запроса: «Шаги», «Следующий шаг» одной кнопкой и статус (spec 0098 §4–§5).
+   Контекст — sales_card.inquiry_context; path — адрес действий запроса. Три шага версии
+   предложения (`by_quote`) отмечаются сами переходом КП — кнопки у них нет. #}
+<section class="card page-section">
+  <h2 class="section-title">Шаги</h2>
+  <ol class="sales-steps">
+    {% for step in steps %}
+    <li class="sales-step{% if step.done %} is-done{% elif step.current %} is-current{% endif %}">
+      <span class="sales-step-mark" aria-hidden="true">{% if step.done %}{{ icon("check", 16) }}{% endif %}</span>
+      <span class="sales-step-text">{{ step.label }}{% if step.value %}: <strong>{{ step.value }}</strong>{% endif %}
+        {% if step.done %}<span class="hint">{{ step.when }}{% if step.by %}, {{ step.by }}{% endif %}</span>{% endif %}</span>
+      {% if step.can_unmark %}
+      <button type="button" class="btn btn-ghost" data-sales-act data-path="{{ path }}/milestones/{{ step.key }}/unmark"
+        data-confirm="Снять отметку «{{ step.label }}»?">Снять</button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if next_step and inquiry.editable %}
+  <div class="sales-next">
+    <h3 class="sales-next-title">Следующий шаг: {{ next_step.label }}</h3>
+    {% if next_step.by_quote %}
+    <p class="hint">{{ by_quote }}</p>
+    {% elif next_step.value_label %}
+    <form class="form sales-inline" data-sales-form data-path="{{ path }}/milestones">
+      <input type="hidden" name="key" value="{{ next_step.key }}">
+      <label for="step-value">{{ next_step.value_label }}</label>
+      <input id="step-value" name="value" maxlength="64" autocomplete="off" required>
+      <p class="error" data-form-status role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">{{ next_step.button }}</button>
+    </form>
+    {% else %}
+    <button type="button" class="btn btn-primary" data-sales-act data-path="{{ path }}/milestones"
+      data-payload='{"key": "{{ next_step.key }}"}'{% if next_step.confirm %} data-confirm="{{ next_step.confirm }}"{% endif %}>{{ next_step.button }}</button>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{% if inquiry.editable and (status_actions or can_lose) %}
+<section class="card page-section">
+  <h2 class="section-title">Статус</h2>
+  <div class="sales-actions">
+    {% for action in status_actions %}
+    <button type="button" class="btn btn-secondary" data-sales-act data-path="{{ path }}/status"
+      data-payload='{"status": "{{ action.value }}"}'>{{ action.label }}</button>
+    {% endfor %}
+    {% if can_lose %}
+    <button type="button" class="btn btn-ghost" data-toggle="lose" aria-expanded="false">Отказ</button>
+    {% endif %}
+  </div>
+  {% if can_lose %}
+  <form class="form" data-panel="lose" data-sales-form data-path="{{ path }}/status" hidden>
+    <input type="hidden" name="status" value="lost">
+    <label for="lost-reason">Причина отказа</label>
+    <select id="lost-reason" name="lost_reason" required>
+      <option value="">Выберите причину</option>
+      {% for item in lost_reasons %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Записать отказ</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

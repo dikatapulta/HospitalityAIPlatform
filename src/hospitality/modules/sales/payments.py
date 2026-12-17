@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.sales.access import (
     ERR_SALES_DUE_DATE_PAST,
     ERR_SALES_REFUND_WITHOUT_MONEY,
+    acting,
     hotel_today,
     invalid_transition,
     load_inquiry,
@@ -116,7 +117,7 @@ async def add_payment(actor: SalesActor, inquiry_id: uuid.UUID, data: PaymentCre
         inquiry_id=str(inquiry_id),
         payment_id=str(read.id),
         kind=read.kind.value,
-        actor_user_id=str(actor.user_id),
+        **acting(actor, row.department),
     )
     return read
 

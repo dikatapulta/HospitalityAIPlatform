@@ -40,7 +40,7 @@ from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.web_push import web_push_or_none
-from hospitality.staff_portal import ai_consent, memos, queue, staff_help, timesheet
+from hospitality.staff_portal import ai_consent, memos, queue, sales, staff_help, timesheet
 
 # Часовой пояс отеля и формат локального времени — общий помощник кабинета
 # (`checkin.py`): третьей копии правила «конфиг тенанта → пояс, иначе UTC»
@@ -229,6 +229,7 @@ def _member_row(
     zone: tzinfo,
     memos_on: bool = False,
     timesheet_on: bool = False,
+    sales_on: bool = False,
     ai_recipients: Sequence[AiRecipient] = (),
     push_members: frozenset[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
@@ -311,6 +312,12 @@ def _member_row(
         "timesheet_note": timesheet.team_note(member, active=active),
         "timesheet_actions": timesheet.team_actions(member, section=timesheet_on)
         if superadmin
+        else [],
+        # Доступ к «Продажам» (spec 0098 §9) ставит менеджер отеля — страница и так только его;
+        # и себе: единственный менеджер, он же руководитель отдела, иначе ждал бы суперадмина.
+        "sales_note": sales.team_note(member, active=active),
+        "sales_actions": sales.team_actions(member, section=sales_on)
+        if not member.is_platform_admin
         else [],
         # Отметки согласия на ИИ-разделы (spec 0082 §2.2) — и у своей строки: это факт
         # бумаги, а не право. Суперадмину не нужны; у отключённого — не меняются.
@@ -395,6 +402,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
     config = await queue.tenant_config(staff)
     memos_on = memos.section_on(config)
     timesheet_on = timesheet.section_on(config)
+    sales_on = sales.section_on(config)
     ai_recipients = ai_consent.team_recipients(config)
     push_members = await staff_push.subscribed_members() if web_push_or_none() else None
     return {
@@ -410,6 +418,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
                 zone=zone,
                 memos_on=memos_on,
                 timesheet_on=timesheet_on,
+                sales_on=sales_on,
                 ai_recipients=ai_recipients,
                 push_members=push_members,
             )
