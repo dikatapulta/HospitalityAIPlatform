@@ -94,6 +94,11 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.INVITE_REVOKED: "Отозвано приглашение",
     StaffAction.MEMO_TEMPLATES_SAVED: "Изменены шаблоны записок",
     StaffAction.MEMO_LOGO_CHANGED: "Изменён логотип для печати",
+    # Журнал выгрузок «Продаж» (spec 0108 §3): что и сколько строк, без содержимого.
+    StaffAction.SALES_EXPORT_GUESTS: "Выгружен список гостей",
+    StaffAction.SALES_EXPORT_CLIENTS: "Выгружены клиенты и контакты",
+    StaffAction.SALES_EXPORT_ATTACHMENT: "Скачано вложение",
+    StaffAction.SALES_EXPORT_FINANCE: "Выгружен обзор с суммами",
 }
 # Строки о сотруднике (sec#44): «Что» — его имя, кроме сброса подписи — ещё было → стало.
 _MEMBER_ACTIONS: Final = frozenset(
@@ -300,6 +305,8 @@ def subject_label(
         if row.action is StaffAction.MEMBER_SIGNATURE_RESET:
             return whose
         return f"{whose}: {row.subject_name or '—'} → {row.subject_name_to or '—'}"
+    if row.rows_count is not None:
+        return f"строк: {row.rows_count}"  # выгрузка «Продаж» (spec 0108 §3)
     room = row.room_number or "—"
     if row.action in (StaffAction.STAY_MOVED, StaffAction.STAY_PMS_MOVED):
         return f"{room} → {row.room_number_to or '—'}"

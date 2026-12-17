@@ -16,6 +16,7 @@ from collections.abc import Collection
 from typing import Final
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
     forbidden,
@@ -53,7 +54,7 @@ def _note_aad(handover_id: uuid.UUID) -> str:
     return field_aad(current_tenant_id(), _HANDOVERS, handover_id, _NOTE)
 
 
-def _clean_note(note: str | None) -> str | None:
+def clean_note(note: str | None) -> str | None:
     note = (note or "").strip()
     if len(note) > MAX_HANDOVER_NOTE:
         raise AppError(
@@ -62,6 +63,33 @@ def _clean_note(note: str | None) -> str | None:
             status_code=422,
         )
     return note or None
+
+
+def write_handover(
+    session: AsyncSession,
+    row: SalesInquiry,
+    to_user_id: uuid.UUID | None,
+    *,
+    by_user_id: uuid.UUID | None,
+    on_behalf_of: uuid.UUID | None = None,
+    note: str | None = None,
+    handover_id: uuid.UUID | None = None,
+) -> None:
+    """Сменить менеджера и добавить строку ленты в сессию действия. `by_user_id` None — отпустил
+    проход «ничьих» дел (`handover.py`)."""
+    handover_id = handover_id or uuid.uuid4()
+    session.add(
+        SalesHandover(
+            id=handover_id,
+            inquiry_id=row.id,
+            from_user_id=row.manager_user_id,
+            to_user_id=to_user_id,
+            by_user_id=by_user_id,
+            on_behalf_of_user_id=on_behalf_of,
+            note_ciphertext=encrypt_field(note, _note_aad(handover_id)) if note else None,
+        )
+    )
+    row.manager_user_id = to_user_id
 
 
 def _may_assign(
@@ -98,7 +126,7 @@ async def assign_inquiry_manager(
     """«Назначить» и «Передать…» открытый запрос сотруднику его отдела; None — снять
     (запрос уходит в «Без ответственного»)."""
     await sales_config(actor)
-    note = _clean_note(note)
+    note = clean_note(note)
     async with session_scope() as session:
         row = await load_inquiry(session, actor, inquiry_id)
         require_open(row)
@@ -117,17 +145,14 @@ async def assign_inquiry_manager(
             return await build_read(session, actor, row)
         if row.manager_user_id != previous:
             raise invalid_transition("The inquiry changed hands meanwhile")
-        row.manager_user_id = manager_user_id
-        session.add(
-            SalesHandover(
-                id=handover_id,
-                inquiry_id=row.id,
-                from_user_id=previous,
-                to_user_id=manager_user_id,
-                by_user_id=actor.user_id,
-                on_behalf_of_user_id=on_behalf_of,
-                note_ciphertext=encrypt_field(note, _note_aad(handover_id)) if note else None,
-            )
+        write_handover(
+            session,
+            row,
+            manager_user_id,
+            by_user_id=actor.user_id,
+            on_behalf_of=on_behalf_of,
+            note=note,
+            handover_id=handover_id,
         )
         await session.flush()
         read = await build_read(session, actor, row)

@@ -68,6 +68,15 @@ from hospitality.modules.sales.clients import (
     update_client,
     update_contact,
 )
+from hospitality.modules.sales.erasure import (
+    ErasedPerson,
+    FoundClient,
+    FoundContact,
+    PersonMatches,
+    PersonQuery,
+    erase_person,
+    find_person,
+)
 from hospitality.modules.sales.events import (
     SalesInquiryCreated,
     SalesInquiryStatusChanged,
@@ -76,6 +85,7 @@ from hospitality.modules.sales.events import (
     SalesQuoteStatusChanged,
     SalesReceiptRecorded,
 )
+from hospitality.modules.sales.exports import list_exports, record_export
 from hospitality.modules.sales.grouping import (
     counts_as_loss,
     find_similar_inquiries,
@@ -86,6 +96,21 @@ from hospitality.modules.sales.grouping import (
     same_group_losses,
     transfer_summary,
     transfer_to_booking,
+)
+from hospitality.modules.sales.handover import (
+    ERR_SALES_RELEASE_FAILED,
+    handover,
+    handover_preview,
+    release_orphaned_work,
+)
+from hospitality.modules.sales.handover_schemas import (
+    ExportKind,
+    ExportRead,
+    HandoverDone,
+    HandoverInquiry,
+    HandoverItem,
+    HandoverPlan,
+    HandoverPreview,
 )
 from hospitality.modules.sales.lifecycle import change_inquiry_status, update_inquiry
 from hospitality.modules.sales.link_card import get_link_card
@@ -176,6 +201,11 @@ from hospitality.modules.sales.requisites import (
     set_client_requisites,
     verify_client_requisites,
 )
+from hospitality.modules.sales.retention import (
+    SUBSTITUTION_RETENTION_DAYS,
+    SalesRetention,
+    enforce_sales_retention,
+)
 from hospitality.modules.sales.schemas import (
     AvailabilityCheckRead,
     DeputyGrant,
@@ -187,6 +217,7 @@ from hospitality.modules.sales.schemas import (
     SalesActor,
     StatusChange,
 )
+from hospitality.modules.sales.scrub import SCRUBBED_CLIENT_NAME, SCRUBBED_SUMMARY
 from hospitality.modules.sales.service import (
     create_inquiry,
     derive_kind,
@@ -241,6 +272,7 @@ __all__ = [
     "ERR_SALES_QUOTE_OWN_APPROVAL",
     "ERR_SALES_RECEIPT_SETTLED",
     "ERR_SALES_REFUND_WITHOUT_MONEY",
+    "ERR_SALES_RELEASE_FAILED",
     "ERR_SALES_ROLE_CLIENT",
     "ERR_SALES_SETTING_MISSING",
     "KINDS_BY_DEPARTMENT",
@@ -249,8 +281,11 @@ __all__ = [
     "QUOTE_STATUS_LABELS",
     "QUOTE_STEPS",
     "RECEIPT_STATE_LABELS",
+    "SCRUBBED_CLIENT_NAME",
+    "SCRUBBED_SUMMARY",
     "STATUS_TRANSITIONS",
     "STEPS_BY_KIND",
+    "SUBSTITUTION_RETENTION_DAYS",
     "AgreementInput",
     "AgreementRate",
     "AgreementRead",
@@ -269,9 +304,19 @@ __all__ = [
     "DebtRead",
     "DeputyGrant",
     "DuplicateCandidate",
+    "ErasedPerson",
     "EventLineInput",
     "EventLineKind",
+    "ExportKind",
+    "ExportRead",
     "ForeignMark",
+    "FoundClient",
+    "FoundContact",
+    "HandoverDone",
+    "HandoverInquiry",
+    "HandoverItem",
+    "HandoverPlan",
+    "HandoverPreview",
     "HandoverRead",
     "HintReason",
     "IngestResult",
@@ -295,6 +340,8 @@ __all__ = [
     "PaymentRead",
     "PaymentUpdate",
     "PaymentWaiver",
+    "PersonMatches",
+    "PersonQuery",
     "QuoteAnswer",
     "QuoteApproval",
     "QuoteChange",
@@ -326,6 +373,7 @@ __all__ = [
     "SalesPermission",
     "SalesQuoteStatusChanged",
     "SalesReceiptRecorded",
+    "SalesRetention",
     "StatusChange",
     "SubstitutionCreate",
     "SubstitutionRead",
@@ -350,13 +398,18 @@ __all__ = [
     "create_inquiry",
     "derive_kind",
     "end_substitution",
+    "enforce_sales_retention",
+    "erase_person",
     "expire_quotes",
+    "find_person",
     "find_similar_inquiries",
     "get_client",
     "get_client_requisites",
     "get_inquiry",
     "get_link_card",
     "get_receipt",
+    "handover",
+    "handover_preview",
     "ingest_receipts",
     "inquiry_money",
     "keep_in_sales",
@@ -367,6 +420,7 @@ __all__ = [
     "list_clients",
     "list_contacts",
     "list_debts",
+    "list_exports",
     "list_handovers",
     "list_inquiries",
     "list_payments",
@@ -383,7 +437,9 @@ __all__ = [
     "mark_receipt_foreign",
     "mark_receipts_different",
     "next_step",
+    "record_export",
     "record_receipt",
+    "release_orphaned_work",
     "remove_allocation",
     "render_quote_pdf",
     "return_quote",

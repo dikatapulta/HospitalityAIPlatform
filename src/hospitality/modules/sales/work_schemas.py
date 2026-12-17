@@ -25,13 +25,14 @@ class UnassignedRead(BaseModel):
 
 class HandoverRead(BaseModel):
     """Строка ленты «Передан: {от кого} → {кому}»; `to_user_id` None — в «Без ответственного».
-    `note` — «Что важно знать преемнику», видит только тот, кто ведёт отдел."""
+    `note` — «Что важно знать преемнику», видит только тот, кто ведёт отдел. `by_user_id` None —
+    отпущен автоматически: доступ менеджера сняли без «Передать дела» (spec 0108 §4)."""
 
     id: uuid.UUID
     inquiry_id: uuid.UUID
     from_user_id: uuid.UUID | None
     to_user_id: uuid.UUID | None
-    by_user_id: uuid.UUID
+    by_user_id: uuid.UUID | None
     on_behalf_of_user_id: uuid.UUID | None
     note: str | None
     created_at: datetime

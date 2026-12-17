@@ -81,6 +81,8 @@ class StaffActionRecord(BaseModel):
     subject_user_id: uuid.UUID | None = None
     subject_name: str | None = Field(default=None, max_length=255)
     subject_name_to: str | None = Field(default=None, max_length=255)
+    # Выгрузка «Продаж» (spec 0108 §3): сколько строк ушло файлом; у остальных действий — None.
+    rows_count: int | None = Field(default=None, ge=0)
 
 
 class StaffActionRead(StaffActionRecord):
@@ -179,6 +181,25 @@ async def list_staff_action_logins(
     async with session_scope() as session:
         rows = await session.scalars(query.distinct().order_by(StaffActionLog.actor_login))
         return [login for login in rows if login is not None]
+
+
+async def list_actor_actions(
+    user_id: uuid.UUID, actions: frozenset[StaffAction], *, since: datetime, limit: int = 200
+) -> list[StaffActionRead]:
+    """Строки сотрудника с `since`, новые сверху: «Выгрузки сотрудника за 30 дней» при передаче
+    дел «Продаж» (spec 0108 §4). По id учётки, а не по логину: логин стёртого обнулён."""
+    async with session_scope() as session:
+        rows = await session.scalars(
+            select(StaffActionLog)
+            .where(
+                StaffActionLog.actor_user_id == user_id,
+                StaffActionLog.action.in_(actions),
+                StaffActionLog.occurred_at >= since,
+            )
+            .order_by(StaffActionLog.occurred_at.desc(), StaffActionLog.id)
+            .limit(limit)
+        )
+        return [StaffActionRead.model_validate(row) for row in rows]
 
 
 # Строки о заявке, из которых страница «Статистика» считает итоги сотрудника
