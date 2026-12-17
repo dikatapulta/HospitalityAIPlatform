@@ -262,8 +262,9 @@
   хранителю по умолчанию, без отметки (#1358; `platform/staff_memo_archive.memo_archive_access`,
   проверка по базе на каждом шаге), остальным, менеджеру тоже, — ERR-AUTH-003.
   `is_archive_keeper(staff)` — показывать ли вкладку. Скачал суперадмин — в транзакции строки журнала
-  `SuperadminActed` (`memo_archive_exported`) основателю, `ArchiveFile.by_superadmin` и `export_id` —
-  кабинету для пуша менеджерам.
+  `SuperadminActed` (`memo_archive_exported`) основателю и строка «Журнала изменений»
+  `memo_archive_superadmin_export` менеджерам (sec#47: она не зависит от пуша), `ArchiveFile.by_superadmin`
+  и `export_id` — кабинету для пуша менеджерам.
   `list_archive_months(staff) -> list[ArchiveMonth]` — закончившиеся месяцы по поясу отеля от первой
   хранимой отправленной записки, новые сверху: число записок и выгрузки.
   `begin_archive(staff, month) -> ConfirmationRequest` → окно подтверждения →
