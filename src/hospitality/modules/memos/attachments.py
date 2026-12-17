@@ -14,6 +14,10 @@
 коды узла (ERR-FILES-005, -006): ни карточка, ни подтверждение без проверки вложений не
 проходят. Порядок «файл, потом строка», как у фото требования (`demands.py`). В логах —
 id, место, тип и размер, без имён (§8).
+
+Вложение-основание (#1593): «Денежную записку» (отметка автора) и «Возврат депозита» без
+хотя бы одного файла не отправить — `require_basis`, пока у отеля включён приём: без него
+приложить нечем, и записку на возврат не отправить было бы вовсе.
 """
 
 from __future__ import annotations
@@ -28,15 +32,21 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.access import load_visible, not_found, require_author
+from hospitality.modules.memos.access import (
+    invalid_input,
+    load_visible,
+    not_found,
+    require_author,
+)
 from hospitality.modules.memos.attachment_schemas import (
     MAX_ATTACHMENTS,
     AttachedFile,
     MemoAttachmentRead,
 )
 from hospitality.modules.memos.codec import attachment_name, seal_attachment_name
+from hospitality.modules.memos.deposit import is_deposit
 from hospitality.modules.memos.models import Memo, MemoAttachment, MemoKind, MemoStatus
-from hospitality.platform.config import load_tenant_config
+from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.platform.files import (
     ERR_FILE_NOT_FOUND,
     ERR_FILE_STORAGE,
@@ -120,6 +130,14 @@ async def read_attachments(rows: Iterable[MemoAttachment]) -> list[MemoAttachmen
 async def memo_attachments(session: AsyncSession, memo: Memo) -> list[MemoAttachmentRead]:
     """Вложения одной записки для расчёта хэша — в транзакции вызывающего."""
     return await read_attachments((await attachment_rows(session, [memo.id]))[memo.id])
+
+
+def require_basis(memo: Memo, config: TenantConfig, attachments: list[MemoAttachmentRead]) -> None:
+    """Отправка денежной записки и «Возврата депозита» без вложения-основания — ERR-PLATFORM-002
+    `basis_required` (поле `attachments`); приём вложений у отеля выключен — требования нет."""
+    needs_basis = memo.monetary or is_deposit(memo)
+    if config.memo_attachments_enabled and needs_basis and not attachments:
+        raise invalid_input("attachments", "basis_required")
 
 
 async def _own_draft(

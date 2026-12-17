@@ -159,7 +159,9 @@ async def test_flag_off_keeps_attached_files_and_stops_new_ones(
     offer = await _upload(author, memo_id, PDF, OFFER, "application/pdf")
     await _accepting(portal_hotel, on=False)
 
-    assert files_texts.ATTACH_BUTTON not in (await author.get(f"{MEMOS}/new")).text
+    new_page = (await author.get(f"{MEMOS}/new")).text
+    assert files_texts.ATTACH_BUTTON not in new_page
+    assert files_texts.MONEY_LABEL not in new_page  # без приёма основание не требуется (#1593)
     edit = (await author.get(f"{MEMOS}/{memo_id}/edit")).text
     assert OFFER in edit and files_texts.REMOVE in edit
     assert files_texts.ATTACH_BUTTON not in edit
@@ -203,3 +205,38 @@ async def test_sixth_file_and_body_ceiling_refused_with_screen_text(
     )
     assert huge.status_code == 413
     assert huge.json()["error"]["message"].startswith("Файл больше 10 МБ.")
+
+
+async def test_monetary_mark_needs_a_basis_file(
+    stand: dict[str, AsyncClient],
+    portal_hotel: PortalHotel,
+    fake_file_storage: FileStoragePort,
+) -> None:
+    """«Денежная записка» (#1593): отметка и подсказка в черновике, отметка сохраняется,
+    отправка без файла — `basis_required` с текстом экрана, с файлом — уходит."""
+    author = stand["author"]
+    signer, boss = await _stand(stand, portal_hotel)
+    new_page = (await author.get(f"{MEMOS}/new")).text
+    assert files_texts.MONEY_LABEL in new_page and files_texts.MONEY_HINT in new_page
+    assert texts.MESSAGES["basis_required"] in new_page
+
+    memo_id = await _draft(author, boss, [signer])
+    marked = await author.post(
+        f"{API}/{memo_id}/draft",
+        json={
+            "title": "Оплата комиссионных",
+            "body": "Банкет проведён и оплачен.",
+            "recipient_ids": [str(signer), str(boss)],
+            "monetary": True,
+        },
+        headers=SAME_ORIGIN,
+    )
+    assert marked.status_code == 200, marked.text
+    assert "data-memo-monetary checked" in (await author.get(f"{MEMOS}/{memo_id}/edit")).text
+    begun = await author.post(
+        f"{API}/{memo_id}/begin", json={"intent": {"kind": "send"}}, headers=SAME_ORIGIN
+    )
+    assert begun.status_code == 422
+    assert begun.json()["error"]["details"][0]["reason"] == "basis_required"
+    await _upload(author, memo_id, PDF, "акт_сверки.pdf", "application/pdf")
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
