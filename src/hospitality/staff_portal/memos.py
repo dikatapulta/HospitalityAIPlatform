@@ -47,6 +47,10 @@ TABS: Final = {
     "all": "Все",
     "signature": "Моя подпись",
 }
+# «Мои поручения» (spec 0095 §5.1, #1621) — после «Все», только тому, кто давал или получал
+# доработку; страница — `memos_assignments.py`.
+ASSIGNMENTS_TAB: Final = "assignments"
+ASSIGNMENTS_TITLE: Final = "Мои поручения"
 # Вкладка реестра → ящик модуля (§5); «Моя подпись» — своя страница.
 BOXES: Final = {
     "waiting": memos_api.MemoBox.WAITING,
@@ -212,6 +216,10 @@ async def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
     """Полоса вкладок (`_memo_tabs.html`); `tab` None — страница записи, ни одна не текущая."""
     path = base_path(staff.tenant_slug)
     tabs = dict(TABS)
+    if tab == ASSIGNMENTS_TAB or await memos_api.has_assignments(staff):
+        signature = tabs.pop("signature")
+        tabs[ASSIGNMENTS_TAB] = ASSIGNMENTS_TITLE
+        tabs["signature"] = signature
     if manages_templates(staff):
         tabs["templates"] = memos_texts.TEMPLATES_TAB
     # Отметка хранителя — на членстве, в сессии её нет: читается по базе (spec 0088 §3).

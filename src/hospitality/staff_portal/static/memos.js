@@ -360,6 +360,15 @@
   var memoId = cmsg.memoId;
   var cstatus = card.querySelector("[data-memo-status]");
 
+  /* «Мои поручения» ведут на редакцию (#revision-k, spec 0095 §5.1): прежняя лежит
+   * в свёрнутом «Прежние редакции» — раскрыть и показать. */
+  var revisionTarget = location.hash && document.getElementById(location.hash.slice(1));
+  var revisionBox = revisionTarget && revisionTarget.closest("details");
+  if (revisionBox) {
+    revisionBox.open = true;
+    revisionTarget.scrollIntoView();
+  }
+
   /* Записка о возврате: ответ получателя несёт номер показанной редакции (spec 0095 §5) —
    * сервер откажет, если с тех пор её изменили. */
   async function confirmed(intent) {
