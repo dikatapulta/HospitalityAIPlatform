@@ -83,6 +83,7 @@ async def test_draft_is_the_only_editable_version(letterhead: Hotel) -> None:
         error = await _error(sales_api.save_quote_draft(hotel.rooms, group.id, draft()))
         assert error.code == sales_api.ERR_SALES_QUOTE_NOT_DRAFT
         await sales_api.approve_quote(hotel.rooms_head, v1.id, sales_api.QuoteApproval())
+        await sales_api.mark_availability_checked(hotel.rooms, group.id)
         await sales_api.send_quote(hotel.rooms, v1.id)
         v2 = await sales_api.revise_quote(hotel.rooms, v1.id)
         assert (v2.version, v2.status, v2.lines[0].rooms) == (2, Status.DRAFT, 28)
@@ -189,11 +190,31 @@ async def test_author_approves_own_only_without_second_approver(letterhead: Hote
     assert not done.approved_by_author
 
 
+async def test_price_approver_is_the_permission_not_the_level(letterhead: Hotel) -> None:
+    """Утверждает полномочие `approve_price` (spec 0108 §3): сотрудник с «+approve_price» —
+    второй утверждающий, руководитель с «-approve_price» не утверждает."""
+    hotel = letterhead
+    approver = await add_member(hotel.tenant_id, ["rooms:member", "+approve_price"])
+    stripped = await add_member(hotel.tenant_id, ["rooms:head", "-approve_price"])
+    with tenant_context(hotel.tenant_id):
+        own = await create(hotel, rooms_inquiry(30), hotel.rooms_head)
+        mine = await sales_api.save_quote_draft(hotel.rooms_head, own.id, draft())
+        await sales_api.submit_quote(hotel.rooms_head, mine.id)
+        approval = sales_api.QuoteApproval(comment="Сам")
+        error = await _error(sales_api.approve_quote(hotel.rooms_head, mine.id, approval))
+        assert error.code == sales_api.ERR_SALES_QUOTE_OWN_APPROVAL
+        error = await _error(sales_api.approve_quote(stripped, mine.id, sales_api.QuoteApproval()))
+        assert error.code == sales_api.ERR_SALES_FORBIDDEN
+        done = await sales_api.approve_quote(approver, mine.id, sales_api.QuoteApproval())
+    assert (done.status, done.approved_by_author) == (Status.APPROVED, False)
+
+
 async def _sent_group(hotel: Hotel, rooms: int = 30) -> tuple[Any, Any]:
     group = await create(hotel, rooms_inquiry(rooms))
     quote = await sales_api.save_quote_draft(hotel.rooms, group.id, draft(rooms))
     await sales_api.submit_quote(hotel.rooms, quote.id)
     await sales_api.approve_quote(hotel.rooms_head, quote.id, sales_api.QuoteApproval())
+    await sales_api.mark_availability_checked(hotel.rooms, group.id)
     return group, await sales_api.send_quote(hotel.rooms, quote.id)
 
 
@@ -219,6 +240,9 @@ async def test_accepted_stays_in_force_until_new_version_accepted(letterhead: Ho
         ]
         await sales_api.submit_quote(hotel.rooms, v2.id)
         await sales_api.approve_quote(hotel.rooms_head, v2.id, sales_api.QuoteApproval())
+        error = await _error(sales_api.send_quote(hotel.rooms, v2.id))
+        assert error.code == sales_api.ERR_SALES_AVAILABILITY_UNCHECKED  # 18 номеров — проверить
+        await sales_api.mark_availability_checked(hotel.rooms, group.id)
         await sales_api.send_quote(hotel.rooms, v2.id)
         await sales_api.mark_quote_answer(hotel.rooms, v2.id, yes)
         versions = await sales_api.list_quotes(hotel.rooms, group.id)
@@ -292,7 +316,7 @@ async def test_access_other_department_and_other_hotel(letterhead: Hotel) -> Non
         ):
             assert (await _error(call)).code == sales_api.ERR_SALES_NOT_FOUND
         error = await _error(sales_api.submit_quote(hotel.events, quote.id))
-        assert error.code == sales_api.ERR_SALES_FORBIDDEN  # связанный запрос — только чтение
+        assert error.code == sales_api.ERR_SALES_NOT_FOUND  # чужой отдел по связи не правит
         assert (await _error(sales_api.render_quote_pdf(hotel.viewer, quote.id))).code == (
             sales_api.ERR_SALES_FORBIDDEN
         )

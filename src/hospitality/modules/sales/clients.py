@@ -1,9 +1,10 @@
 """Клиенты, контактные лица и условия договора (spec 0098 §3).
 
-Клиент общий для обоих отделов: видит любой с отметкой, правит сотрудник любого отдела, а
-«смотрит» — нет (006). Сегмент и источник — ключи из списков отеля (`TenantConfig.sales`),
-чужой ключ — 008. «Что помнить» — шифртекст (канон `platform/field_encryption.py`, AAD строки):
-привычки людей клиента бывают личными. В логах — id, без имён и контактов.
+Клиент общий для обоих отделов: видит любой с отметкой, правит ведущий любого отдела, а
+«смотрит» и бухгалтер — нет (006). Сегмент и источник — ключи из списков отеля
+(`TenantConfig.sales`), чужой ключ — 008. «Что помнить» — шифртекст (канон
+`platform/field_encryption.py`, AAD строки): привычки людей клиента бывают личными, и тем, кто
+не ведёт отдел, поле не показывается (spec 0108 §3). В логах — id, без имён и контактов.
 """
 
 from __future__ import annotations
@@ -54,9 +55,9 @@ def _remember_aad(client_id: uuid.UUID) -> str:
     return field_aad(current_tenant_id(), CLIENTS_TABLE, client_id, REMEMBER_COLUMN)
 
 
-def _to_read(row: SalesClient) -> ClientRead:
+def _to_read(row: SalesClient, actor: SalesActor) -> ClientRead:
     remember = None
-    if row.remember_ciphertext is not None:
+    if row.remember_ciphertext is not None and actor.works_anywhere:
         remember = decrypt_field(row.remember_ciphertext, _remember_aad(row.id))
     return ClientRead(
         id=row.id,
@@ -111,7 +112,7 @@ async def create_client(actor: SalesActor, data: ClientCreate) -> ClientRead:
         )
         session.add(row)
         await session.flush()
-        read = _to_read(row)
+        read = _to_read(row, actor)
     logger.info(
         "sales.client_created",
         client_id=str(client_id),
@@ -129,7 +130,7 @@ async def update_client(actor: SalesActor, client_id: uuid.UUID, data: ClientUpd
     if changes.get("manager_user_id") is not None:
         await _check_client_manager(changes["manager_user_id"])
     async with session_scope() as session:
-        row = await _client(session, client_id)
+        row = await load_client(session, client_id)
         if "remember" in changes:
             remember = changes.pop("remember")
             row.remember_ciphertext = (
@@ -138,7 +139,7 @@ async def update_client(actor: SalesActor, client_id: uuid.UUID, data: ClientUpd
         for field, value in changes.items():
             setattr(row, field, value)
         await session.flush()
-        read = _to_read(row)
+        read = _to_read(row, actor)
     logger.info(
         "sales.client_updated",
         client_id=str(client_id),
@@ -148,7 +149,7 @@ async def update_client(actor: SalesActor, client_id: uuid.UUID, data: ClientUpd
     return read
 
 
-async def _client(session: AsyncSession, client_id: uuid.UUID) -> SalesClient:
+async def load_client(session: AsyncSession, client_id: uuid.UUID) -> SalesClient:
     row = await session.get(SalesClient, client_id)
     if row is None:
         raise not_found("Client")
@@ -158,7 +159,7 @@ async def _client(session: AsyncSession, client_id: uuid.UUID) -> SalesClient:
 async def get_client(actor: SalesActor, client_id: uuid.UUID) -> ClientRead:
     await sales_config(actor)
     async with session_scope() as session:
-        return _to_read(await _client(session, client_id))
+        return _to_read(await load_client(session, client_id), actor)
 
 
 async def list_clients(actor: SalesActor) -> list[ClientRead]:
@@ -167,14 +168,14 @@ async def list_clients(actor: SalesActor) -> list[ClientRead]:
         rows = await session.scalars(
             select(SalesClient).order_by(SalesClient.name).limit(_LIST_LIMIT)
         )
-        return [_to_read(row) for row in rows]
+        return [_to_read(row, actor) for row in rows]
 
 
 async def add_contact(actor: SalesActor, client_id: uuid.UUID, data: ContactInput) -> ContactRead:
     await sales_config(actor)
     require_any_edit(actor)
     async with session_scope() as session:
-        await _client(session, client_id)
+        await load_client(session, client_id)
         row = SalesContact(client_id=client_id, **data.model_dump())
         session.add(row)
         await session.flush()
@@ -211,7 +212,7 @@ async def update_contact(
 async def list_contacts(actor: SalesActor, client_id: uuid.UUID) -> list[ContactRead]:
     await sales_config(actor)
     async with session_scope() as session:
-        await _client(session, client_id)
+        await load_client(session, client_id)
         rows = await session.scalars(
             select(SalesContact)
             .where(SalesContact.client_id == client_id)
@@ -229,7 +230,7 @@ async def add_agreement(
     values = data.model_dump(exclude={"rates"})
     rates = [{"room_type": r.room_type, "rate": str(r.rate)} for r in data.rates]
     async with session_scope() as session:
-        await _client(session, client_id)
+        await load_client(session, client_id)
         row = SalesAgreement(client_id=client_id, rates=rates, **values)
         session.add(row)
         await session.flush()
@@ -247,7 +248,7 @@ async def add_agreement(
 async def list_agreements(actor: SalesActor, client_id: uuid.UUID) -> list[AgreementRead]:
     await sales_config(actor)
     async with session_scope() as session:
-        await _client(session, client_id)
+        await load_client(session, client_id)
         rows = await session.scalars(
             select(SalesAgreement)
             .where(SalesAgreement.client_id == client_id)

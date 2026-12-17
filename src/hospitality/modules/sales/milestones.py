@@ -13,13 +13,19 @@ import uuid
 
 from sqlalchemy import select
 
-from hospitality.modules.sales.access import invalid_transition, load_inquiry, sales_config
+from hospitality.modules.sales.access import (
+    invalid_transition,
+    load_inquiry,
+    require,
+    require_open,
+    sales_config,
+)
 from hospitality.modules.sales.events import SalesMilestoneMarked
-from hospitality.modules.sales.lifecycle import require_open
 from hospitality.modules.sales.models import SalesMilestone
 from hospitality.modules.sales.schemas import InquiryRead, MilestoneMark, SalesActor
 from hospitality.modules.sales.service import build_read
 from hospitality.modules.sales.steps import QUOTE_STEPS, STEPS_BY_KIND, MilestoneKey
+from hospitality.platform.sales_access import SalesPermission
 from hospitality.shared.db import session_scope
 from hospitality.shared.events import publish
 from hospitality.shared.logging import get_logger
@@ -38,6 +44,7 @@ async def mark_milestone(
         require_open(row)
         if mark.key not in STEPS_BY_KIND[row.kind]:
             raise invalid_transition(f"{mark.key.value} is not a step of {row.kind.value}")
+        on_behalf_of = require(actor, SalesPermission.WORK, row.department)
         existing = await session.scalar(
             select(SalesMilestone).where(
                 SalesMilestone.inquiry_id == row.id, SalesMilestone.key == mark.key.value
@@ -61,6 +68,7 @@ async def mark_milestone(
         inquiry_id=str(inquiry_id),
         key=mark.key.value,
         actor_user_id=str(actor.user_id),
+        on_behalf_of_user_id=str(on_behalf_of) if on_behalf_of else None,
     )
     return read
 
@@ -75,6 +83,7 @@ async def unmark_milestone(
     async with session_scope() as session:
         row = await load_inquiry(session, actor, inquiry_id, edit=True)
         require_open(row)
+        on_behalf_of = require(actor, SalesPermission.WORK, row.department)
         existing = await session.scalar(
             select(SalesMilestone).where(
                 SalesMilestone.inquiry_id == row.id, SalesMilestone.key == key.value
@@ -90,6 +99,7 @@ async def unmark_milestone(
             inquiry_id=str(inquiry_id),
             key=key.value,
             actor_user_id=str(actor.user_id),
+            on_behalf_of_user_id=str(on_behalf_of) if on_behalf_of else None,
         )
     return read
 

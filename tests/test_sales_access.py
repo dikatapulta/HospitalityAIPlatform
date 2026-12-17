@@ -11,7 +11,12 @@ from pydantic import ValidationError
 
 from hospitality.platform.config import HotelProfile, TenantConfig
 from hospitality.platform.models import StaffRole, Tenant, TenantMembership, User
-from hospitality.platform.sales_access import SalesAccess, SalesDepartment, SalesLevel
+from hospitality.platform.sales_access import (
+    SalesAccess,
+    SalesDepartment,
+    SalesLevel,
+    SalesPermission,
+)
 from hospitality.platform.sales_config import DEFAULT_LOST_REASONS, SalesConfig, SalesWorkingHours
 from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND, StaffContext
 from hospitality.platform.staff_sales_access import (
@@ -41,6 +46,50 @@ def test_marks_round_trip_and_rights() -> None:
     # Незнакомая строка (образ новее) пропускается: откат доступа не расширяет.
     assert SalesAccess.from_marks(["spa:head", "rooms:boss", "x"]) == SalesAccess()
     assert not SalesAccess().has_any
+
+
+P = SalesPermission
+ROOMS, EVENTS = SalesDepartment.ROOMS, SalesDepartment.EVENTS
+
+
+def test_levels_are_permission_sets_of_spec_0108() -> None:
+    member = SalesAccess(rooms=SalesLevel.MEMBER)
+    assert member.permissions(ROOMS) == {P.WORK, P.CONFIRM_PAYMENT, P.TRANSFER_ACCOUNTING}
+    assert member.permissions(EVENTS) == frozenset()
+    assert SalesAccess(events=SalesLevel.HEAD).permissions(EVENTS) == frozenset(SalesPermission)
+    viewer = SalesAccess(viewer=True)
+    assert viewer.permissions(ROOMS) == viewer.permissions(EVENTS) == {P.FINANCE}
+    accountant = SalesAccess.from_marks(["accountant"])
+    assert accountant.has_any and accountant.visible_departments == frozenset(SalesDepartment)
+    assert accountant.permissions(EVENTS) == {
+        P.CONFIRM_PAYMENT,
+        P.TRANSFER_ACCOUNTING,
+        P.FINANCE,
+    }
+    assert not accountant.can_edit(ROOMS)
+
+
+def test_overrides_on_top_of_the_level() -> None:
+    access = SalesAccess.from_marks(["rooms:member", "+export_pd", "-confirm_payment"])
+    assert access.marks() == ["rooms:member", "+export_pd", "-confirm_payment"]
+    assert access.has(P.EXPORT_PD, ROOMS) and not access.has(P.CONFIRM_PAYMENT, ROOMS)
+    # Добавленное действует только там, где есть уровень: «смотрит» правами не обрастает.
+    viewer = SalesAccess.from_marks(["viewer", "+approve_price", "-finance"])
+    assert viewer.permissions(ROOMS) == frozenset() and viewer.has_any
+    # «Оставить подтверждение оплаты только бухгалтеру» — снять у сотрудников (spec 0108 §3).
+    assert not SalesAccess.from_marks(["accountant", "-confirm_payment"]).has(
+        P.CONFIRM_PAYMENT, EVENTS
+    )
+    # `work` задаёт уровень; незнакомое и противоречивое при чтении — пропуск или снятие.
+    assert SalesAccess.from_marks(["+work", "+spa", "-"]) == SalesAccess()
+    both = SalesAccess.from_marks(["rooms:member", "+export_pd", "-export_pd"])
+    assert both.removed == {P.EXPORT_PD} and both.added == frozenset()
+    with pytest.raises(ValidationError):
+        SalesAccess(added=frozenset({P.WORK}))
+    with pytest.raises(ValidationError):
+        SalesAccess(added=frozenset({P.ASSIGN}), removed=frozenset({P.ASSIGN}))
+    longest = max((mark for p in SalesPermission for mark in (f"+{p}", f"-{p}")), key=len)
+    assert len(longest) <= 32  # колонка VARCHAR(32)[] (миграция 0113)
 
 
 def test_viewer_sees_both_departments_and_edits_none() -> None:
@@ -114,7 +163,9 @@ async def test_set_and_load_member_sales_access() -> None:
     user_id = await _member(tenant_id)
     assert await load_member_sales_access(user_id, tenant_id) == SalesAccess()
     assert await load_member_sales_access(user_id, other_tenant) is None
-    access = SalesAccess(rooms=SalesLevel.HEAD, viewer=True)
+    access = SalesAccess(
+        rooms=SalesLevel.HEAD, viewer=True, removed=frozenset({P.TRANSFER_ACCOUNTING})
+    )
     for _ in range(2):  # повтор — без изменений
         await set_member_sales_access(user_id, tenant_id, access, actor_user_id=user_id)
     assert await load_member_sales_access(user_id, tenant_id) == access

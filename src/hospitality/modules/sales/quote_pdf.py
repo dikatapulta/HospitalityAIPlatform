@@ -3,9 +3,10 @@
 Лист A4: логотип и реквизиты бланка (`TenantConfig.sales.letterhead`, логотип — общий логотип
 бумаг `document_logo_file_id`); «Коммерческое предложение КП П-{n}/{v} от {дата}»; клиент и
 контактное лицо; строки с суммами; итог; «Цены указаны с НДС» или «без НДС»; условия оплаты и
-отмены; срок действия; менеджер и рабочие контакты отдела. Суммы — ровно из версии, PDF ничего
-не пересчитывает. Версия, которую не утверждали и не отправляли, — с косой надписью «Черновик —
-не отправлять клиенту». Отдельно PDF не хранится (§5): тот же снимок — те же байты.
+отмены; срок действия; менеджер и рабочие контакты отдела. Плательщик и получатель услуг —
+строкой, только когда это не заказчик (роли сделки, spec 0098 §3). Суммы — ровно из версии, PDF
+ничего не пересчитывает. Версия, которую не утверждали и не отправляли, — с косой надписью
+«Черновик — не отправлять клиенту». Отдельно PDF не хранится (§5): тот же снимок — те же байты.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 from fpdf.fonts import FontFace
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
     ERR_SALES_LETTERHEAD_MISSING,
@@ -69,6 +71,8 @@ class QuoteDocument(BaseModel):
     letterhead: SalesLetterhead
     logo: bytes | None
     client_name: str | None
+    payer_name: str | None
+    recipient_name: str | None
     contact_name: str | None
     manager_name: str | None
     manager_title: str | None
@@ -143,7 +147,12 @@ def render_quote_document(doc: QuoteDocument) -> bytes:
     pdf.multi_cell(_WIDTH, 7, title, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(2)
     pdf.set_font(FONT_FAMILY, "", _BODY)
-    for caption, value in ((labels.client, doc.client_name), (labels.contact, doc.contact_name)):
+    for caption, value in (
+        (labels.client, doc.client_name),
+        (labels.payer, doc.payer_name),
+        (labels.recipient, doc.recipient_name),
+        (labels.contact, doc.contact_name),
+    ):
         if value:
             _pair(pdf, caption, value)
     pdf.ln(3)
@@ -242,11 +251,11 @@ async def render_quote_pdf(actor: SalesActor, quote_id: uuid.UUID) -> QuotePdf:
         if quote is None:
             raise not_found("Quote")
         row = await load_inquiry(session, actor, quote.inquiry_id)
-        if not actor.access.can_view(row.department):
-            raise not_found()
         require_edit(actor, row.department)
         read = await build_quote_read(session, row, quote)
         client = await session.get(SalesClient, row.client_id) if row.client_id else None
+        payer = await _other_role(session, row.payer_client_id, row.client_id)
+        recipient = await _other_role(session, row.recipient_client_id, row.client_id)
         contact = await session.get(SalesContact, row.contact_id) if row.contact_id else None
         manager: tuple[str | None, str | None] = (None, None)
         if row.manager_user_id is not None:
@@ -259,6 +268,8 @@ async def render_quote_pdf(actor: SalesActor, quote_id: uuid.UUID) -> QuotePdf:
         letterhead=letterhead,
         logo=await _logo(config.document_logo_file_id),
         client_name=client.name if client else None,
+        payer_name=payer,
+        recipient_name=recipient,
         contact_name=contact.full_name if contact else None,
         manager_name=manager[0],
         manager_title=manager[1],
@@ -275,6 +286,16 @@ async def render_quote_pdf(actor: SalesActor, quote_id: uuid.UUID) -> QuotePdf:
         actor_user_id=str(actor.user_id),
     )
     return QuotePdf(filename=f"KP-P-{read.inquiry_number}-{read.version}.pdf", content=content)
+
+
+async def _other_role(
+    session: AsyncSession, role_client_id: uuid.UUID | None, client_id: uuid.UUID | None
+) -> str | None:
+    """Имя клиента роли сделки, если это не заказчик; NULL — «тот же, кто заказчик» (§3)."""
+    if role_client_id is None or role_client_id == client_id:
+        return None
+    other = await session.get(SalesClient, role_client_id)
+    return other.name if other else None
 
 
 async def _logo(file_id: uuid.UUID | None) -> bytes | None:

@@ -13,7 +13,7 @@ import uuid
 from sqlalchemy import select
 
 from hospitality.platform.models import MembershipStatus, TenantMembership, User, UserStatus
-from hospitality.platform.sales_access import SalesAccess, SalesDepartment
+from hospitality.platform.sales_access import SalesAccess, SalesDepartment, SalesPermission
 from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND
 from hospitality.platform.staff_team import ERR_AUTH_SUPERADMIN_TARGET
 from hospitality.shared.db import platform_session_scope
@@ -40,11 +40,12 @@ async def load_member_sales_access(user_id: uuid.UUID, tenant_id: uuid.UUID) -> 
     return None if marks is None else SalesAccess.from_marks(marks)
 
 
-async def list_department_heads(
+async def list_price_approvers(
     tenant_id: uuid.UUID, department: SalesDepartment
 ) -> list[uuid.UUID]:
-    """Действующие руководители отдела ЭТОГО отеля — кто утверждает цену (spec 0106 §4): модулю
-    `sales` нужно знать, есть ли у автора версии второй утверждающий."""
+    """Действующие сотрудники ЭТОГО отеля с полномочием «утверждать цену» в отделе по своей
+    отметке (spec 0106 §4, spec 0108 §3): модулю `sales` нужно знать, есть ли у автора версии
+    второй утверждающий."""
     async with platform_session_scope() as session:
         rows = await session.execute(
             select(TenantMembership.user_id, TenantMembership.sales_access)
@@ -56,7 +57,9 @@ async def list_department_heads(
             )
         )
         return sorted(
-            user_id for user_id, marks in rows if SalesAccess.from_marks(marks).is_head(department)
+            user_id
+            for user_id, marks in rows
+            if SalesAccess.from_marks(marks).has(SalesPermission.APPROVE_PRICE, department)
         )
 
 

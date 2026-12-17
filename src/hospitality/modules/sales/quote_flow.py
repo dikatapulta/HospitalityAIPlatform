@@ -3,10 +3,12 @@
 
 `draft` → `pending` → `approved` → `sent` → `accepted` | `declined` | `expired`; `pending` →
 `draft` — «Вернуть на доработку». Версии без утверждения (`quote_rules.approval_reasons` пуст)
-«Отправить» ведёт из черновика сразу в `sent`. Утверждает руководитель отдела (полномочие
-«утверждать цену» — Н-1); автор своё не утверждает, если в отделе есть второй руководитель (032),
-иначе — сам, с комментарием и пометкой «утверждено автором». Срок прошёл — `expired` ставит
-проход воркера: дата — факт, а не решение. Повтор того же действия — та же версия (P-8).
+«Отправить» ведёт из черновика сразу в `sent`; группе — только с действующей отметкой «Проверено
+в PMS» на её расчёт (009, spec 0098 §5). Утверждает сотрудник с полномочием «утверждать цену»
+(`approve_price`, spec 0108 §3) — своим или по замещению; автор своё не утверждает, если в отделе
+есть второй утверждающий или действующий заместитель с этим полномочием (032), иначе — сам,
+с комментарием и пометкой «утверждено автором». Срок прошёл — `expired` ставит проход воркера:
+дата — факт, а не решение. Повтор того же действия — та же версия (P-8).
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
+    ERR_SALES_AVAILABILITY_UNCHECKED,
     ERR_SALES_LETTERHEAD_MISSING,
     ERR_SALES_QUOTE_EXPIRY_FAILED,
     ERR_SALES_QUOTE_NOT_APPROVED,
@@ -28,8 +31,9 @@ from hospitality.modules.sales.access import (
     require_approver,
     sales_config,
 )
+from hospitality.modules.sales.availability import availability_current
 from hospitality.modules.sales.calculation import agreement_rates
-from hospitality.modules.sales.models import SalesInquiry
+from hospitality.modules.sales.models import InquiryKind, SalesInquiry
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.quote_rules import approval_reasons, is_complete
 from hospitality.modules.sales.quote_schemas import (
@@ -49,8 +53,10 @@ from hospitality.modules.sales.quotes import (
     transition,
 )
 from hospitality.modules.sales.schemas import SalesActor
+from hospitality.modules.sales.substitution import active_deputies
 from hospitality.platform.config import TenantConfig, list_configured_tenant_ids, load_tenant_config
-from hospitality.platform.staff_sales_access import list_department_heads
+from hospitality.platform.sales_access import SalesPermission
+from hospitality.platform.staff_sales_access import list_price_approvers
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.events import publish
@@ -106,12 +112,12 @@ async def submit_quote(actor: SalesActor, quote_id: uuid.UUID) -> QuoteRead:
 async def approve_quote(
     actor: SalesActor, quote_id: uuid.UUID, decision: QuoteApproval
 ) -> QuoteRead:
-    """«Утвердить»: `pending` → `approved`. Своё — только без второго руководителя отдела, с
+    """«Утвердить»: `pending` → `approved`. Своё — только без второго утверждающего в отделе, с
     комментарием; иначе 032."""
     config = await sales_config(actor)
     async with session_scope() as session:
         row, quote = await lock_quote(session, actor, quote_id)
-        require_approver(actor, row.department)
+        on_behalf_of = require_approver(actor, row.department)
         if quote.status is QuoteStatus.APPROVED:
             return await build_quote_read(session, row, quote)
         if quote.status is not QuoteStatus.PENDING:
@@ -119,8 +125,11 @@ async def approve_quote(
         _require_ready(quote, await quote_lines(session, quote.id), config)
         own = actor.user_id in (quote.created_by_user_id, quote.edited_by_user_id)
         if own:
-            heads = await list_department_heads(current_tenant_id(), row.department)
-            if any(user_id != actor.user_id for user_id in heads):
+            approvers = set(await list_price_approvers(current_tenant_id(), row.department))
+            approvers |= await active_deputies(
+                session, row.department, SalesPermission.APPROVE_PRICE, hotel_today(config)
+            )
+            if any(user_id != actor.user_id for user_id in approvers):
                 raise AppError(
                     code=ERR_SALES_QUOTE_OWN_APPROVAL,
                     message="Another approver of the department approves this version",
@@ -133,7 +142,7 @@ async def approve_quote(
         quote.approval_comment = decision.comment
         quote.approved_by_author = own
         await publish(session, transition(quote, QuoteStatus.APPROVED))
-        return await _finish(session, row, quote, actor)
+        return await _finish(session, row, quote, actor, on_behalf_of)
 
 
 async def return_quote(actor: SalesActor, quote_id: uuid.UUID, data: QuoteReturn) -> QuoteRead:
@@ -141,7 +150,7 @@ async def return_quote(actor: SalesActor, quote_id: uuid.UUID, data: QuoteReturn
     await sales_config(actor)
     async with session_scope() as session:
         row, quote = await lock_quote(session, actor, quote_id)
-        require_approver(actor, row.department)
+        on_behalf_of = require_approver(actor, row.department)
         if quote.status is not QuoteStatus.PENDING:
             raise invalid_transition(f"Quote version {quote.version} is not on approval")
         quote.returned_by_user_id = actor.user_id
@@ -150,14 +159,15 @@ async def return_quote(actor: SalesActor, quote_id: uuid.UUID, data: QuoteReturn
         quote.submitted_at = None
         quote.needs_approval = None
         await publish(session, transition(quote, QuoteStatus.DRAFT))
-        return await _finish(session, row, quote, actor)
+        return await _finish(session, row, quote, actor, on_behalf_of)
 
 
 async def send_quote(
     actor: SalesActor, quote_id: uuid.UUID, *, message_id: uuid.UUID | None = None
 ) -> QuoteRead:
     """«Отправить клиенту»: утверждённая версия или черновик, которому утверждение не нужно,
-    → `sent`. Нужно и не утверждено — 031; бланк не настроен — 034; срок прошёл — 033."""
+    → `sent`. Нужно и не утверждено — 031; бланк не настроен — 034; срок прошёл — 033; группе
+    без действующей «Проверено в PMS» — 009."""
     config = await sales_config(actor)
     if config.sales.letterhead is None:
         raise AppError(
@@ -180,6 +190,12 @@ async def send_quote(
         elif quote.status is not QuoteStatus.APPROVED:
             raise invalid_transition(f"Quote version {quote.version} is {quote.status.value}")
         _require_ready(quote, lines, config)
+        if row.kind is InquiryKind.GROUP and not await availability_current(session, row):
+            raise AppError(
+                code=ERR_SALES_AVAILABILITY_UNCHECKED,
+                message="Room availability is not checked in PMS for this calculation",
+                status_code=409,
+            )
         quote.sent_by_user_id = actor.user_id
         quote.sent_at = utc_now()
         quote.sent_message_id = message_id
@@ -222,7 +238,11 @@ async def mark_quote_answer(
 
 
 async def _finish(
-    session: AsyncSession, row: SalesInquiry, quote: SalesQuote, actor: SalesActor
+    session: AsyncSession,
+    row: SalesInquiry,
+    quote: SalesQuote,
+    actor: SalesActor,
+    on_behalf_of: uuid.UUID | None = None,
 ) -> QuoteRead:
     await sync_marks(session, row)
     logger.info(
@@ -232,6 +252,7 @@ async def _finish(
         version=quote.version,
         status=quote.status.value,
         actor_user_id=str(actor.user_id),
+        on_behalf_of_user_id=str(on_behalf_of) if on_behalf_of else None,
     )
     return await build_quote_read(session, row, quote)
 

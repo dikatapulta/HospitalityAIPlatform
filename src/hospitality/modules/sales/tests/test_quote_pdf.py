@@ -79,6 +79,15 @@ async def test_pdf_draft_mark_sums_language_and_logo(hotel: Hotel) -> None:
             hotel.rooms, inquiry.id, sales_api.QuoteDraftInput.model_validate({"lines": lines})
         )
         draft_text = _text(await sales_api.render_quote_pdf(hotel.rooms, quote.id))
+        # Плательщик — другое юрлицо: строкой в листе; получатель — тот же, кто заказчик.
+        payer = await sales_api.create_client(
+            hotel.rooms, sales_api.ClientCreate(kind=sales_api.ClientKind.COMPANY, name="ТОО Бета")
+        )
+        await sales_api.update_inquiry(
+            hotel.rooms,
+            inquiry.id,
+            sales_api.InquiryUpdate(payer_client_id=payer.id, recipient_client_id=client.id),
+        )
         await sales_api.submit_quote(hotel.rooms, quote.id)
         await sales_api.approve_quote(hotel.rooms_head, quote.id, sales_api.QuoteApproval())
         approved = await sales_api.render_quote_pdf(hotel.rooms, quote.id)
@@ -88,10 +97,12 @@ async def test_pdf_draft_mark_sums_language_and_logo(hotel: Hotel) -> None:
     assert quote.total == 311006
     assert "Жоба — клиентке жібермеңіз" in draft_text
     assert "Жоба" not in approved_text
+    assert "Қызмет алушы" not in approved_text and "Төлеуші" not in draft_text
     for expected in (
         "Коммерциялық ұсыныс КП П-1/1",
         "ТОО Альфа",
         "Айгерим",
+        "Төлеуші: ТОО Бета",
         "275 006 ₸",
         "36 000 ₸",
         "311 006 ₸",

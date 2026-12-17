@@ -1,4 +1,4 @@
-"""Схемы границ клиентов (spec 0098 §3): клиент, контактное лицо, условия договора."""
+"""Схемы границ клиентов (spec 0098 §3): клиент, контактное лицо, условия договора, реквизиты."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from hospitality.modules.sales.client_models import ClientKind
 from hospitality.modules.sales.schemas import Money
@@ -118,3 +118,37 @@ class AgreementRead(AgreementInput):
 
     id: uuid.UUID
     client_id: uuid.UUID
+
+
+class RequisitesInput(BaseModel):
+    """Реквизиты для счёта (§3, spec 0100 §5). ИИК — казахстанский IBAN (KZ, 20 знаков), БИК —
+    8 или 11 знаков; пробелы из скопированного текста убираются, буквы — заглавные."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    legal_address: str = Field(min_length=1, max_length=500)
+    iik: str = Field(pattern=r"^KZ[0-9]{2}[0-9A-Z]{16}$")
+    bik: str = Field(pattern=r"^[A-Z0-9]{8}([A-Z0-9]{3})?$")
+    bank_name: str = Field(min_length=1, max_length=255)
+
+    @field_validator("iik", "bik", mode="before")
+    @classmethod
+    def _compact_upper(cls, value: object) -> object:
+        return "".join(value.split()).upper() if isinstance(value, str) else value
+
+
+class RequisitesRead(RequisitesInput):
+    """«Проверено бухгалтером: {кто}, {когда}» · «Не проверено»; код контрагента 1С — #1520."""
+
+    model_config = ConfigDict(from_attributes=True, extra="ignore")
+
+    client_id: uuid.UUID
+    onec_counterparty_code: str | None
+    verified_at: datetime | None
+    verified_by_user_id: uuid.UUID | None
+    updated_at: datetime
+    updated_by_user_id: uuid.UUID
+
+    @property
+    def verified(self) -> bool:
+        return self.verified_at is not None
