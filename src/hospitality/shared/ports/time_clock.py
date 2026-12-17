@@ -145,17 +145,35 @@ class PunchFileProblem(enum.StrEnum):
     VALUE = "value"  # номер, терминал или направление не подходят
 
 
+class PunchColumn(enum.StrEnum):
+    """Колонка, без которой отметку не собрать: её называет отказ `columns` (#1479)."""
+
+    NUMBER = "number"  # номер работника в терминале
+    TIME = "time"  # время отметки — одной колонкой или датой и временем порознь
+
+
 class PunchFileError(ValueError):
     """Файл отметок не разобран. `line` — номер строки файла (с 1), `None` — файл целиком.
 
-    Текст — класс причины и номер строки, без содержимого: в строке номер работника и,
-    у выгрузки подрядчика, его имя, а сообщение уходит в лог.
+    `missing` — при `columns`: каких колонок не нашлось (пусто — адаптер не называет).
+    Текст — класс причины, номер строки и названия ролей колонок, без содержимого: в строке
+    номер работника и, у выгрузки подрядчика, его имя, а сообщение уходит в лог.
     """
 
-    def __init__(self, problem: PunchFileProblem, *, line: int | None = None) -> None:
-        super().__init__(problem.value if line is None else f"line {line}: {problem.value}")
+    def __init__(
+        self,
+        problem: PunchFileProblem,
+        *,
+        line: int | None = None,
+        missing: tuple[PunchColumn, ...] = (),
+    ) -> None:
+        text = problem.value if line is None else f"line {line}: {problem.value}"
+        if missing:
+            text += " (" + ", ".join(column.value for column in missing) + ")"
+        super().__init__(text)
         self.problem = problem
         self.line = line
+        self.missing = missing
 
 
 class TimeClockNotConfiguredError(RuntimeError):

@@ -6,6 +6,8 @@
    фрагмент _timesheet_result.html в [data-result=<имя>]. Контекст —
    timesheet_views.reconcile_context. #}
 {% set accept = ".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" %}
+{# Отметки — ещё и attlog.dat с флешки терминала (текст через табуляцию) и TXT-выгрузка программы. #}
+{% set punch_accept = accept ~ ",.dat,.txt,text/plain" %}
 {% if not can_edit %}
 <div class="card notice notice-info" role="note">{{ icon("info") }}<p>Загружать файлы для сверки может только ведущий табель.</p></div>
 {% else %}
@@ -14,8 +16,8 @@
   <h2 class="section-title">Отметки из программы терминалов</h2>
   <form class="form" data-upload-form="load" data-path="/punch-file">
     <label for="punch-file">Файл выгрузки</label>
-    <input id="punch-file" name="file" type="file" accept="{{ accept }}">
-    <p class="hint">Выгрузка программы терминалов — CSV или XLSX, до 10 МБ. Повторная загрузка того же файла ничего не удвоит.</p>
+    <input id="punch-file" name="file" type="file" accept="{{ punch_accept }}">
+    <p class="hint">Выгрузка программы терминалов — CSV или XLSX — или файл attlog.dat с флешки терминала, до 10 МБ. Повторная загрузка того же файла ничего не удвоит.</p>
     <p class="error" data-form-status role="alert" hidden></p>
     <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить отметки</button>
   </form>
@@ -26,8 +28,8 @@
   <h2 class="section-title">Сверка с программой терминалов</h2>
   <form class="form" data-upload-form="clock" data-path="/reconcile/clock">
     <label for="clock-file">Выгрузка отметок</label>
-    <input id="clock-file" name="file" type="file" accept="{{ accept }}">
-    <p class="hint">Раз в неделю в пробный месяц: выгрузка программы терминалов — CSV или XLSX, до 10 МБ. Сверка сравнивает отметки за дни файла и ничего не меняет в табеле.</p>
+    <input id="clock-file" name="file" type="file" accept="{{ punch_accept }}">
+    <p class="hint">Раз в неделю в пробный месяц: выгрузка программы терминалов — CSV или XLSX — или файл attlog.dat с флешки терминала, до 10 МБ. Сверка сравнивает отметки за дни файла и ничего не меняет в табеле.</p>
     <p class="error" data-form-status role="alert" hidden></p>
     <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить выгрузку отметок</button>
   </form>

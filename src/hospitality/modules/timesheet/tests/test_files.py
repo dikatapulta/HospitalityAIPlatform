@@ -22,7 +22,12 @@ from hospitality.platform.file_table import TableRow
 from hospitality.shared import metrics
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
-from hospitality.shared.ports.time_clock import ClockDirection, ClockPunch
+from hospitality.shared.ports.time_clock import (
+    ClockDirection,
+    ClockPunch,
+    PunchColumn,
+    PunchFileProblem,
+)
 from hospitality.shared.tenancy import tenant_context
 
 ZONE = ZoneInfo("Asia/Almaty")
@@ -142,6 +147,15 @@ async def test_unreadable_file_is_refused_without_its_content(
     assert error.value.details == [{"problem": "time", "line": 3}]
     assert "999999" not in str(error.value)
     assert await stored(hotel) == []
+
+
+def test_missing_columns_are_named_in_the_details() -> None:
+    """Отказ `columns` называет роли колонок, которых нет, — их показывает кабинет (#1479)."""
+    error = files.file_error(PunchFileProblem.COLUMNS, None, (PunchColumn.TIME,))
+    assert error.details == [{"problem": "columns", "line": None, "missing": ["time"]}]
+    assert files.file_error(PunchFileProblem.COLUMNS, None).details == [
+        {"problem": "columns", "line": None}
+    ]
 
 
 async def test_punch_years_off_is_refused_with_its_line(
