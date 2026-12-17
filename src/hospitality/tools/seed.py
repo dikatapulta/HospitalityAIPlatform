@@ -4,9 +4,10 @@ room service — конфиг, каталоги и стоковые фото т�
 вымышленный кодекс «Наставника» (spec 0048 §10, PR 3), факт справочника «Нужен
 АВР» (spec 0049 Р-12), выдуманный исполнитель черновика АВР (spec 0086 Р-4), город
 погоды консьержа — Алматы (spec 0084 §4), выдуманные
-рестораны брони столика с её фактом (spec 0064, `tools/demo_table_booking.py`) и
+рестораны брони столика с её фактом (spec 0064, `tools/demo_table_booking.py`),
 вымышленное здание 3D-витрины со службами продаж и бронирования (spec 0069,
-`tools/demo_showroom.py`); имена служб — языком отеля (#833);
+`tools/demo_showroom.py`), выдуманные работники и графики табеля (spec 0096,
+`tools/demo_timesheet.py`); имена служб — языком отеля (#833);
 под `STAGING_ALL_FEATURES` — все флаги разделов демо-отеля (#940). На гостевой копии
 отеля — только тенант и его службы, без демо-разделов (#1053, `demo_sections_refusals`).
 
@@ -70,6 +71,7 @@ from hospitality.tools.demo_room_service import seed_demo_room_service
 from hospitality.tools.demo_showcase import staging_refusals
 from hospitality.tools.demo_showroom import DEMO_SHOWROOM_CATEGORIES, seed_demo_showroom
 from hospitality.tools.demo_table_booking import seed_demo_table_booking
+from hospitality.tools.demo_timesheet import seed_demo_timesheet
 
 logger = get_logger(module=__name__)
 
@@ -152,6 +154,7 @@ async def seed_demo_data() -> None:
     await seed_demo_room_service(tenant_id)
     await seed_demo_table_booking(tenant_id)
     await seed_demo_showroom(tenant_id)
+    await seed_demo_timesheet(tenant_id)
     with tenant_context(tenant_id):
         await _rename_demo_categories()
     async with platform_session_scope() as session:

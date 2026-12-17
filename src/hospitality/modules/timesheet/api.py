@@ -35,6 +35,7 @@ from hospitality.modules.timesheet.schedules import (
 )
 from hospitality.modules.timesheet.schemas import (
     BLOCKING_DEVIATIONS,
+    MAX_CYCLE_DAYS,
     AssignmentCreate,
     AssignmentRead,
     ClockDiscrepancy,
@@ -74,6 +75,7 @@ __all__ = [
     "ERR_TIMESHEET_FILE_UNREADABLE",
     "ERR_TIMESHEET_NOT_FOUND",
     "ERR_TIMESHEET_NUMBER_TAKEN",
+    "MAX_CYCLE_DAYS",
     "MAX_LISTED_DISCREPANCIES",
     "MAX_LIST_DAYS",
     "OVERTIME_DAY_LIMIT_MINUTES",

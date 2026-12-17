@@ -1,0 +1,77 @@
+{# Вкладка «Графики» (spec 0096 §4, §6): список графиков и «Создать график».
+   Контекст — timesheet_views.schedules_context. График не правится — только новый. #}
+{% macro day_row(label, start="", end="", rest=False) -%}
+<div class="ts-day" data-day>
+  <span class="ts-day-label" data-day-label>{{ label }}</span>
+  <label class="check"><input type="checkbox" data-rest{% if rest %} checked{% endif %}> Выходной</label>
+  <label class="ts-day-field">Начало <input type="time" data-start value="{{ start }}"></label>
+  <label class="ts-day-field">Конец <input type="time" data-end value="{{ end }}"></label>
+  <label class="ts-day-field">Перерыв, мин <input type="number" min="0" max="240" inputmode="numeric" data-break></label>
+</div>
+{%- endmacro %}
+
+{% if can_edit %}
+<section class="card page-section" data-panel="add-schedule" hidden>
+  <h2 class="section-title">Новый график</h2>
+  <p class="hint">График не правится: чтобы сменить режим, создайте новый и назначьте его
+    работникам с нужной даты — прошлые дни останутся посчитанными по прежнему.</p>
+  <form class="form" data-schedule-form>
+    <label for="schedule-name">Название</label>
+    <input id="schedule-name" name="name" autocomplete="off" required placeholder="Пятидневка 09:00–18:00">
+    <label for="schedule-kind">Вид</label>
+    <select id="schedule-kind" name="kind">
+      {% for choice in kind_choices %}<option value="{{ choice.value }}">{{ choice.label }}</option>{% endfor %}
+    </select>
+    <label for="schedule-cycle-days" data-cycle-only hidden>Дней в цикле</label>
+    <input id="schedule-cycle-days" name="cycle_days" type="number" min="2" max="{{ max_cycle_days }}"
+           value="4" inputmode="numeric" data-cycle-only hidden>
+    <label for="schedule-accounting">Учёт времени</label>
+    <select id="schedule-accounting" name="accounting">
+      {% for choice in accounting_choices %}<option value="{{ choice.value }}">{{ choice.label }}</option>{% endfor %}
+    </select>
+    <label for="schedule-period" data-summarized-only hidden>Учётный период</label>
+    <select id="schedule-period" name="period_months" data-summarized-only hidden>
+      {% for months in period_choices %}<option value="{{ months }}">{{ months }} мес.</option>{% endfor %}
+    </select>
+    <label class="check"><input type="checkbox" name="holidays_off" checked> В праздники — выходной</label>
+    <fieldset class="field">
+      <legend>Смены</legend>
+      <div class="ts-days" data-days-weekly>
+        {% for weekday in weekdays %}
+        {{ day_row(weekday, "09:00" if loop.index <= 5 else "", "18:00" if loop.index <= 5 else "", loop.index > 5) }}
+        {% endfor %}
+      </div>
+      <div class="ts-days" data-days-cycle hidden></div>
+      <template data-day-template>{{ day_row("") }}</template>
+      <p class="hint">Конец раньше начала — смена через полночь. Перерыв пустой — по правилу отеля.</p>
+    </fieldset>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Создать график</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="page-section">
+{% if schedules %}
+<div class="list">
+  {% for schedule in schedules %}
+  <article class="card ts-schedule">
+    <div class="request-head">
+      <span class="list-item-title">{{ schedule.name }}</span>
+      <span class="badge">{{ schedule.kind }}</span>
+    </div>
+    <p class="hint">{{ schedule.accounting }} · {{ schedule.holidays }} · {{ schedule.employees }}</p>
+    <ul class="ts-shifts">
+      {% for line in schedule.days %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("clock", 20) }}</span>
+  <p class="empty-title">Графиков пока нет</p>
+  <p class="empty-sub">Создайте график, затем назначьте его работникам на вкладке «Работники».</p>
+</div></div>
+{% endif %}
+</section>
