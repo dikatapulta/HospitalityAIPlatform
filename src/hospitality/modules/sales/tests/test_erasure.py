@@ -116,3 +116,8 @@ async def test_command_shows_then_erases(hotel: Hotel, capsys: pytest.CaptureFix
         await sales_erase_person._run(
             sales_erase_person._build_parser().parse_args(["--tenant-slug", "nope", "--name", "x"])
         )
+
+
+def test_command_refuses_an_empty_query(capsys: pytest.CaptureFixture[str]) -> None:
+    assert sales_erase_person.main(["--tenant-slug", "hotel-sales", "--email", " "]) == 1
+    assert "Запрос не принят" in capsys.readouterr().err

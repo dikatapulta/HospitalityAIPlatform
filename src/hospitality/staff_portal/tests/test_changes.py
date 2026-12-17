@@ -388,3 +388,15 @@ def test_auto_checkout_row_is_signed_automatic_not_no_login() -> None:
         "action": "Выезд по сроку",
         "subject": "305",
     }
+
+
+def test_sales_export_row_shows_its_size_without_contents() -> None:
+    """Журнал выгрузок «Продаж» (spec 0108 §3): «Что» — сколько строк, содержимого нет."""
+    row = StaffActionRead(
+        action=StaffAction.SALES_EXPORT_GUESTS,
+        rows_count=25,
+        occurred_at=datetime.now(UTC),
+        actor_login="SALE",
+    )
+    assert changes.action_label(row) == "Выгружен список гостей"
+    assert changes.subject_label(row, datetime.now(UTC).date()) == "строк: 25"

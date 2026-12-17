@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from sqlalchemy import select
 
@@ -86,6 +88,15 @@ async def test_handover_needs_assign_and_a_successor_of_the_department(hotel: Ho
                 sales_api.HandoverPlan(successor_user_id=hotel.events.user_id),
             )
         assert wrong.value.status_code == 422
+        for plan in (
+            sales_api.HandoverPlan(successor_user_id=leaving.user_id),
+            sales_api.HandoverPlan(
+                items=(sales_api.HandoverItem(inquiry_id=uuid.uuid4(), to_user_id=None),)
+            ),
+        ):
+            with pytest.raises(AppError) as refused:
+                await sales_api.handover(hotel.rooms_head, leaving.user_id, plan)
+            assert refused.value.code == sales_api.ERR_SALES_INVALID_TRANSITION
         assert (await sales_api.get_inquiry(hotel.rooms_head, inquiry.id)).manager_user_id == (
             leaving.user_id
         )
@@ -182,3 +193,22 @@ async def test_export_needs_its_permission_and_leaves_a_journal_row(hotel: Hotel
         (hotel.viewer.user_id, StaffAction.SALES_EXPORT_FINANCE, 7),
     ]
     assert [(item.kind, item.rows_count) for item in exports] == [(sales_api.ExportKind.GUESTS, 42)]
+
+
+async def test_hotel_manager_hands_over_without_a_sales_mark(hotel: Hotel) -> None:
+    leaving = await add_member(hotel.tenant_id, ["rooms:member"])
+    inquiry = await _assigned(hotel, leaving)
+    manager = sales_api.SalesActor(
+        staff=hotel.nobody.staff, access=SalesAccess(), hotel_manager=True
+    )
+    with tenant_context(hotel.tenant_id):
+        done = await sales_api.handover(
+            manager, leaving.user_id, sales_api.HandoverPlan(successor_user_id=hotel.rooms.user_id)
+        )
+        assert done.transferred == 1
+        assert (await sales_api.get_inquiry(hotel.rooms, inquiry.id)).manager_user_id == (
+            hotel.rooms.user_id
+        )
+        with pytest.raises(AppError) as hidden:
+            await sales_api.handover_preview(hotel.nobody, leaving.user_id)
+        assert hidden.value.code == sales_api.ERR_SALES_NOT_FOUND
