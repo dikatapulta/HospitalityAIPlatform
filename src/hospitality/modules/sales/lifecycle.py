@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
+    acting,
     invalid_transition,
     load_inquiry,
     require_open,
@@ -86,7 +87,7 @@ async def update_inquiry(
         inquiry_id=str(inquiry_id),
         fields=sorted(changes),
         kind=read.kind.value,
-        actor_user_id=str(actor.user_id),
+        **acting(actor, read.department),
     )
     return read
 
@@ -141,6 +142,6 @@ async def change_inquiry_status(
         from_status=previous.value,
         to_status=change.status.value,
         lost_reason=change.lost_reason,
-        actor_user_id=str(actor.user_id),
+        **acting(actor, read.department),
     )
     return read
