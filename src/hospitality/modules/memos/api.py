@@ -31,6 +31,12 @@ from hospitality.modules.memos.archive import (
     is_archive_keeper,
     list_archive_months,
 )
+from hospitality.modules.memos.assignments import (
+    AssignmentRead,
+    AssignmentState,
+    has_assignments,
+    list_assignments,
+)
 from hospitality.modules.memos.attachment_schemas import (
     MAX_ATTACHMENTS,
     AttachedFile,
@@ -297,4 +303,8 @@ __all__ = [
     "complete_revision",
     "recall_revision",
     "skip_revision",
+    "AssignmentRead",
+    "AssignmentState",
+    "has_assignments",
+    "list_assignments",
 ]

@@ -44,6 +44,9 @@
 .memo-row-title { font-size: var(--fs-md); }
 /* «ждёт 2 дня» (§14.2): серая — срока ответа у отеля нет, «просрочено» не рисуем. */
 .memo-waiting { justify-self: start; }
+/* «Мои поручения» (spec 0095 §5.1): два раздела одной лентой. */
+.memo-assignments { margin: 0 0 16px; }
+.memo-assignments h2 { font-size: var(--fs-md); margin: 0 0 8px; }
 .memo-status { font-weight: 600; }
 .memo-status-approved { color: var(--ok); }
 .memo-status-rejected, .memo-status-withdrawn { color: var(--danger); }
