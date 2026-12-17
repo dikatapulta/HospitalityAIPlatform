@@ -23,6 +23,7 @@ from typing import Any
 
 from sqlalchemy import (
     ARRAY,
+    Boolean,
     Date,
     Enum,
     ForeignKey,
@@ -135,6 +136,8 @@ class Memo(Base):
     `ack_service_keys`, `ack_user_ids` — выбор черновика «На ознакомление» как есть (§13.1):
     службы раскрываются в людей отправкой (`memo_acknowledgements`), выбор переносит «на
     основе». `ack_reminded_at` — последнее «Напомнить» автора (§13.5).
+    `monetary` — отметка автора «Денежная записка» (§5.2, #1593): при включённых вложениях без
+    вложения-основания записка не отправляется; у «Возврата депозита» основание нужно всегда.
     Текст, заголовок и поля здесь — редакции 1; следующие — `memo_revisions` (spec 0095 §5).
     `revision_*` — открытая доработка (`revising`): кто поручил и когда, и право правки — чья
     очередь в цепочке исполнителей (`memo_revision_assignees`) и с какого времени (миграция
@@ -165,6 +168,7 @@ class Memo(Base):
     )
     decision_comment_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     deposit_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    monetary: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)

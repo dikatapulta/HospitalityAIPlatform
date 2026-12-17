@@ -2,6 +2,10 @@
 и карточки. Тексты — запись founder-review PR #1377 («тексты вложений», вариант 1); отказ
 в приёме файла пишет узел файлов (`platform/file_rejections.py`), шестой файл — модуль.
 
+Вложение-основание (#1593): при флаге приёма — отметка «Денежная записка» у обычной записки
+и подсказка у «Возврата депозита»; без файла отправку держат страница и модуль (`basis_required`).
+Тексты — запись founder-review PR #1628.
+
 Данные — `MemoCard.attachments` модуля (сумма от байтов хранилища) и `AttachedFile` —
 строка, только что прикреплённая (`memos_attachments_api`). Файл открывает маршрут
 `memos_pages.memo_attachment` (`files.file_response`): фото — просмотром, PDF, Word
@@ -31,6 +35,14 @@ REMOVE: Final = "Убрать"
 DRAFT_TITLE: Final = "Вложения"
 CARD_TITLE: Final = "Вложения ({count})"
 SIGN_HINT: Final = "Перед подписью откройте вложения — подпись ставится и под ними."
+MONEY_LABEL: Final = "Денежная записка — возврат, оплата, комиссионные"
+MONEY_HINT: Final = (
+    "Приложите основание — например, акт сверки, письмо заказчика или акт о проведённом "
+    "и оплаченном банкете. Без файла записку не отправить."
+)
+DEPOSIT_BASIS_HINT: Final = (
+    "Приложите основание возврата: письмо заказчика и акт сверки. Без файла записку не отправить."
+)
 _MB: Final = 1024 * 1024
 
 # Выбор файла — без HEIC: iPhone тогда сам отдаёт JPEG из галереи и с камеры (канон
@@ -88,9 +100,10 @@ def file_row(
 def draft_block(
     staff: StaffContext, config: TenantConfig, card: memos_api.MemoCard | None
 ) -> dict[str, Any] | None:
-    """Блок черновика: строки с «Убрать» и «Прикрепить файл» при флаге приёма. Флаг снят —
-    приложенное раньше («на основе») видно и убирается, нового не прикрепить; файлов нет —
-    блока нет."""
+    """Блок черновика: строки с «Убрать» и «Прикрепить файл» при флаге приёма, с ним же —
+    отметка «Денежная записка» и подсказка основания «Возврата депозита» (#1593). Флаг снят —
+    приложенное раньше («на основе») видно и убирается, нового не прикрепить, основание не
+    требуется; файлов нет — блока нет."""
     rows = [file_row(staff, card.id, item) for item in card.attachments] if card else []
     accepting = config.memo_attachments_enabled
     if not accepting and not rows:
@@ -107,6 +120,10 @@ def draft_block(
         "hint": ATTACH_HINT.format(count=limit),
         "full": ATTACH_FULL.format(count=limit),
         "remove": REMOVE,
+        "money_label": MONEY_LABEL,
+        "money_hint": MONEY_HINT,
+        "money_checked": bool(card and card.monetary),
+        "deposit_hint": DEPOSIT_BASIS_HINT,
     }
 
 
