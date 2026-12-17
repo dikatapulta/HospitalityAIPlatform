@@ -9,7 +9,12 @@ import pytest
 
 from hospitality.channels.base import MessageKind
 from hospitality.channels.whatsapp.client import HttpxWhatsAppSender, WhatsAppApiError
-from hospitality.channels.whatsapp.normalize import bounded_key, chat_key, normalize_message
+from hospitality.channels.whatsapp.normalize import (
+    bounded_key,
+    chat_key,
+    message_ref,
+    normalize_message,
+)
 from hospitality.channels.whatsapp.schemas import WhatsAppInboundMessage
 from hospitality.channels.whatsapp.tests.conftest import GUEST_WA_ID, button_message, text_message
 
@@ -105,7 +110,8 @@ def test_bounded_key_fits_the_column() -> None:
 def test_normalization_kinds() -> None:
     text = normalize_message(WhatsAppInboundMessage.model_validate(text_message("w1", "hi")), "c")
     assert text is not None and text.kind is MessageKind.TEXT and text.text == "hi"
-    assert text.idempotency_key == "whatsapp:message:w1"
+    assert text.external_message_id == message_ref("w1")
+    assert text.idempotency_key == "whatsapp:message:" + message_ref("w1")
     assert text.actor_external_id == "c"  # псевдоним, не номер
 
     button = normalize_message(

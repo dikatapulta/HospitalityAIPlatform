@@ -573,6 +573,10 @@ class Settings(BaseSettings):
     whatsapp_tenant_slug: str = "demo-hotel"
     whatsapp_api_base_url: str = "https://graph.facebook.com"
     whatsapp_api_version: str = "v26.0"
+    # Дневной потолок исходящих WhatsApp отеля за UTC-сутки (spec 0102 §4.6): сообщения Meta
+    # платные, а отвечает канал и незнакомым номерам. Сверх — не уходят (ERR-WHATSAPP-007),
+    # первый отказ суток — алерт воркера. 0 — потолок выключен. Читают app и worker.
+    whatsapp_daily_outbound_limit: int = Field(default=500, ge=0)
 
     # Наблюдаемость (Task 0018, FOUNDATION §10.4, §10.12). Пустой SENTRY_DSN —
     # Sentry выключен (dev/CI работают без внешнего сервиса); DSN — не секрет

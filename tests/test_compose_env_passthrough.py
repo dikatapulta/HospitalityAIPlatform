@@ -120,10 +120,12 @@ _READERS: dict[str, frozenset[str]] = {
             # процессе, который его получает, — без адреса воркер отказал бы ему.
             "PUBLIC_BASE_URL",
             "TELEGRAM_TENANT_SLUG",
-            # WhatsApp (spec 0102): ответ гостю шлёт app, итог заявки и дожим — воркер.
+            # WhatsApp (spec 0102): ответ гостю шлёт app, итог заявки и дожим — воркер;
+            # дневной потолок исходящих тратят оба (§4.6).
             "ENABLE_WHATSAPP",
             "WHATSAPP_ACCESS_TOKEN",
             "WHATSAPP_PHONE_NUMBER_ID",
+            "WHATSAPP_DAILY_OUTBOUND_LIMIT",
         ),
         _APP_WORKER,
     ),

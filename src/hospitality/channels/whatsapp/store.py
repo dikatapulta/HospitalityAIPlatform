@@ -80,17 +80,21 @@ async def load_contact(conversation_id: uuid.UUID) -> Contact | None:
 
 
 async def record_sent(
-    wamid: str | None, message_type: str, *, template_name: str | None = None
+    ref: str | None, message_type: str, *, template_name: str | None = None
 ) -> None:
-    """Строка счётчика на каждое отправленное (§4.4); без wamid считать нечего."""
-    if not wamid:
+    """Строка счётчика на каждое отправленное (§4.4); `ref` — `message_ref(wamid)`.
+
+    Сам wamid сюда не попадает: он несёт номер гостя (`normalize.message_ref`). Без
+    wamid считать нечего.
+    """
+    if not ref:
         return
     statement = (
         pg_insert(WhatsAppSentMessage)
         .values(
             id=uuid.uuid4(),
             tenant_id=current_tenant_id(),
-            wamid=wamid[:128],
+            wamid=ref[:128],
             message_type=message_type,
             template_name=template_name,
             sent_at=utc_now(),
@@ -102,13 +106,13 @@ async def record_sent(
 
 
 async def apply_status(
-    wamid: str, status: str, *, billable: bool | None, pricing_category: str | None
+    ref: str, status: str, *, billable: bool | None, pricing_category: str | None
 ) -> bool:
-    """Статус Meta к отправленному; False — сообщение не наше (или не записано)."""
+    """Статус Meta к отправленному по `message_ref(wamid)`; False — не наше (или не записано)."""
     async with session_scope() as session:
         result = await session.execute(
             update(WhatsAppSentMessage)
-            .where(WhatsAppSentMessage.wamid == wamid[:128])
+            .where(WhatsAppSentMessage.wamid == ref[:128])
             .values(
                 status=status[:16],
                 billable=func.coalesce(billable, WhatsAppSentMessage.billable),
