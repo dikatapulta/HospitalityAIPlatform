@@ -249,6 +249,53 @@ def test_punches_further_than_longest_session_are_two_sessions() -> None:
     assert kinds(day)[:2] == [DeviationKind.MISSING_IN, DeviationKind.MISSING_OUT]
 
 
+@pytest.mark.parametrize(("arrive", "leave"), [(ANY, ANY), (IN, OUT)], ids=["plan", "direction"])
+def test_missed_arrival_does_not_shift_the_week(
+    arrive: ClockDirection, leave: ClockDirection
+) -> None:
+    """Пятидневка 9–18: в понедельник только уход — пары со вторника на месте (#1573)."""
+    punches = [PunchMark(at(MONDAY, 18, 2), leave)]
+    for day in (MONDAY + timedelta(days=offset) for offset in range(1, 5)):
+        punches += [PunchMark(at(day, 8, 55), arrive), PunchMark(at(day, 18, 3), leave)]
+    monday, *rest = calculate(punches, days=5)
+    assert monday.worked_minutes == 0 and kinds(monday) == [DeviationKind.MISSING_IN]
+    assert [(day.worked_minutes, day.deviations) for day in rest] == [(480, ())] * 4
+
+
+def test_missed_arrival_on_nights_does_not_shift_the_week() -> None:
+    """Ночи 20–08 пять через два: в первую ночь только уход (#1573)."""
+    punches = [PunchMark(at(MONDAY + timedelta(days=1), 8, 2), ANY)]
+    for day in (MONDAY + timedelta(days=offset) for offset in range(1, 5)):
+        evening, morning = at(day, 19, 55), at(day + timedelta(days=1), 8, 3)
+        punches += [PunchMark(evening, ANY), PunchMark(morning, ANY)]
+    nights = cycle(*(NIGHT_SHIFT,) * 5, None, None)
+    results = calculate(punches, schedule=nights, days=6)
+    assert [day.worked_minutes for day in results] == [0, 240, 660, 660, 660, 420]
+    assert [day.needs_decision for day in results] == [True] + [False] * 5
+
+
+def test_departure_without_arrival_does_not_take_next_arrival_without_schedule() -> None:
+    """Без графика середины смены нет — пару разрывает направление отметок (#1573)."""
+    tuesday = MONDAY + timedelta(days=1)
+    first, second = calculate(
+        [
+            PunchMark(at(MONDAY, 18, 2), OUT),
+            PunchMark(at(tuesday, 8, 55), IN),
+            PunchMark(at(tuesday, 18, 3), OUT),
+        ],
+        schedule=None,
+        days=2,
+    )
+    assert first.worked_minutes == 0 and DeviationKind.MISSING_IN in kinds(first)
+    assert second.worked_minutes == 488 and kinds(second) == [DeviationKind.NO_SCHEDULE]
+
+
+def test_late_arrival_after_middle_of_shift_still_pairs() -> None:
+    """Отметка позже середины смены — уход только для отметки другой смены."""
+    [day] = calculate([PunchMark(at(MONDAY, 14), ANY), PunchMark(at(MONDAY, 18), ANY)])
+    assert day.worked_minutes == 240 and kinds(day) == [DeviationKind.LATE]
+
+
 def test_over_schedule_is_informed_not_counted() -> None:
     [day] = calculate([PunchMark(at(MONDAY, 8), IN), PunchMark(at(MONDAY, 19, 30), OUT)])
     assert day.worked_minutes == 480 and day.over_schedule_minutes == 150
