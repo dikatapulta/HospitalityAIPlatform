@@ -1,7 +1,7 @@
 """продажи: сроки хранения, журнал выгрузок, передача дел
 
 Revision ID: 0117
-Revises: 0115
+Revises: 0116
 Create Date: 2026-12-17
 
 Spec 0108 §3–§5 (issue #1603, задача Н-5 spec 0109):
@@ -26,7 +26,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0117"
-down_revision = "0115"
+down_revision = "0116"
 branch_labels = None
 depends_on = None
 

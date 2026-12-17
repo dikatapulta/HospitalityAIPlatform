@@ -1,4 +1,4 @@
-"""ORM-модели запроса отдела продаж (spec 0098 §3–§5, spec 0108 §4): запрос, отметки, оплаты,
+"""ORM-модели запроса отдела продаж (spec 0098 §3–§5, spec 0108 §4): запрос, отметки, вехи оплаты,
 передачи ответственного, «Проверено в PMS», замещения. Строки расчёта — версии предложения
 (`quote_models.py`, spec 0106).
 
@@ -14,6 +14,7 @@ import enum
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -30,7 +31,7 @@ from sqlalchemy import (
     false,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from hospitality.platform.sales_access import SalesDepartment
@@ -192,11 +193,19 @@ class SalesMilestone(Base):
 
 
 class SalesPayment(Base):
-    """Веха оплаты: вид, сумма, срок; отметка «оплачено» — кто, когда, основание (номер
-    платёжки или выписки). Сама оплата живёт в 1С — здесь только срок и отметка."""
+    """Веха оплаты (spec 0107 §3): вид, сумма, срок, версия предложения, от которой посчитана,
+    номер счёта 1С. Отметки «оплачено» нет — сколько оплачено, считают подтверждённые
+    распределения поступлений (`money_models.py`).
+
+    «Продолжить без полной оплаты» (§4) — кто, когда и почему (`waived_*`): шаги, которым нужна
+    оплата, открываются и без полной суммы. У возврата — номер записки о возврате депозита
+    (spec 0095) и доказательство окна подтверждения, с которым его создали (`proof`)."""
 
     __tablename__ = "sales_payments"
-    __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount_positive"),
+        CheckConstraint("(waived_at IS NULL) = (waive_reason IS NULL)", name="waived_has_reason"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -208,9 +217,16 @@ class SalesPayment(Base):
     kind: Mapped[PaymentKind] = mapped_column(enum_type(PaymentKind, "sales_payment_kind"))
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     due_date: Mapped[date] = mapped_column(Date())
-    paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
-    paid_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
-    basis: Mapped[str | None] = mapped_column(String(255))
+    quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_quotes.id", ondelete="SET NULL")
+    )
+    invoice_number: Mapped[str | None] = mapped_column(String(64))
+    memo_number: Mapped[str | None] = mapped_column(String(32))
+    waived_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    waived_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    waive_reason: Mapped[str | None] = mapped_column(String(500))
+    on_behalf_of_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    proof: Mapped[dict[str, Any] | None] = mapped_column(JSONB())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 

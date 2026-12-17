@@ -15,13 +15,14 @@ F811 отключён на файл: фикстура-параметр обяз�
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import update
 
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
@@ -32,6 +33,7 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
+    FakeRateLimitRedis,
     _clean_log_context,
     _frozen_ratelimit_clock,
     _isolated_event_subscribers,
@@ -39,6 +41,8 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     fake_file_storage,
     migrated_database_name,
 )
+from tests.passkey_authenticator import staff_member
+from tests.test_staff_auth import PASSWORD
 
 TIMEZONE = "Asia/Almaty"
 
@@ -129,6 +133,39 @@ def staff_context(
         tenant_slug="hotel-sales",
         tenant_name="hotel-sales",
         sales_access=actor.access,
+    )
+
+
+@pytest.fixture
+def fake_redis() -> Iterator[FakeRateLimitRedis]:
+    """Вызов окна подтверждения живёт между `begin` и `confirm` (канон
+    `modules/memos/tests/conftest.fake_redis`: в CI живого Redis нет)."""
+    fake = FakeRateLimitRedis()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("hospitality.shared.ratelimit.create_redis_client", lambda: fake)
+        yield fake
+
+
+async def signer(hotel: Hotel, marks: Sequence[str]) -> StaffContext:
+    """Сотрудник с паролем кабинета и отметкой раздела — тот, кто проходит окно
+    подтверждения (`platform/staff_confirm`)."""
+    context = (await staff_member(hotel.tenant_id, "hotel-sales")).context
+    async with platform_session_scope() as session:
+        await session.execute(
+            update(TenantMembership)
+            .where(
+                TenantMembership.user_id == context.user_id,
+                TenantMembership.tenant_id == hotel.tenant_id,
+            )
+            .values(sales_access=list(marks))
+        )
+    return context.model_copy(update={"sales_access": sales_api.SalesAccess.from_marks(marks)})
+
+
+def password(request: Any) -> sales_api.PasswordAnswer:
+    """Ответ окна паролем: `request` — `ConfirmationRequest` из `begin_…`."""
+    return sales_api.PasswordAnswer(
+        challenge_id=request.challenge_id, password=PASSWORD, client_ip="10.0.0.9"
     )
 
 

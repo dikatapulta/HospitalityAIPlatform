@@ -41,6 +41,12 @@ ERR_SALES_QUOTE_OWN_APPROVAL: Final = "ERR-SALES-032"
 ERR_SALES_QUOTE_EXPIRED: Final = "ERR-SALES-033"
 ERR_SALES_LETTERHEAD_MISSING: Final = "ERR-SALES-034"
 ERR_SALES_QUOTE_EXPIRY_FAILED: Final = "ERR-SALES-035"
+# Деньги (spec 0107 §7).
+ERR_SALES_OVER_ALLOCATED: Final = "ERR-SALES-040"
+ERR_SALES_RECEIPT_SETTLED: Final = "ERR-SALES-041"
+ERR_SALES_POSSIBLE_DUPLICATE: Final = "ERR-SALES-042"
+ERR_SALES_ALLOCATION_CONFIRMED: Final = "ERR-SALES-043"
+ERR_SALES_REFUND_WITHOUT_MONEY: Final = "ERR-SALES-044"
 
 
 def not_found(what: str = "Inquiry") -> AppError:
@@ -53,6 +59,11 @@ def invalid_transition(message: str) -> AppError:
 
 def forbidden(message: str) -> AppError:
     return AppError(code=ERR_SALES_FORBIDDEN, message=message, status_code=403)
+
+
+def money_conflict(code: str, message: str) -> AppError:
+    """Деньги (ERR-SALES-040…044): состояние поступления или вехи не даёт действия — 409."""
+    return AppError(code=code, message=message, status_code=409)
 
 
 def setting_missing(message: str) -> AppError:

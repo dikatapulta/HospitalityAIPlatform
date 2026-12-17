@@ -4,7 +4,8 @@
 (с причиной) или `transferred` (только «Передать в отдел бронирования», `grouping.py`).
 Шаги — отметки, а не одна линейка: набор и порядок задаёт вид запроса; «следующий шаг» —
 первая неотмеченная обязательная отметка. Ставит отметку человек (P-9); три отметки ставит и
-снимает только переход версии коммерческого предложения (`QUOTE_STEPS`, spec 0106 §4).
+снимает только переход версии коммерческого предложения (`QUOTE_STEPS`, spec 0106 §4), две —
+подтверждённые человеком деньги (`MONEY_STEPS`, spec 0107 §4).
 """
 
 from __future__ import annotations
@@ -109,6 +110,12 @@ VALUE_REQUIRED: Final = frozenset(
 QUOTE_STEPS: Final = frozenset(
     {MilestoneKey.PRICE_APPROVED, MilestoneKey.OFFER_SENT, MilestoneKey.OFFER_ACCEPTED}
 )
+
+# Ставит программа, когда подтверждённые деньги закрывают вехи (spec 0107 §4, spec 0098 §4):
+# «Предоплата получена» — все вехи предоплаты, «Оплата получена» — все вехи к получению.
+# Рукой нельзя (002). «Зал подтверждён» ставит человек, но только при закрытой предоплате.
+MONEY_STEPS: Final = frozenset({MilestoneKey.PREPAYMENT_RECEIVED, MilestoneKey.PAYMENT_RECEIVED})
+NEEDS_PREPAYMENT: Final = frozenset({MilestoneKey.HALL_CONFIRMED})
 
 # Какие виды ведёт отдел: номера — группы, брони, условия; залы — мероприятия и условия.
 KINDS_BY_DEPARTMENT: Final[dict[SalesDepartment, frozenset[InquiryKind]]] = {
