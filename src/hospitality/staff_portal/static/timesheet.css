@@ -34,3 +34,7 @@
 .ts-sr {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
+/* «Сверка» (#1479): итог файла под формой; выбор причины не раздвигает таблицу. */
+.ts-result { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.ts-result-summary { margin: 0; font-weight: 600; }
+.ts-result select { min-width: 0; max-width: 100%; }

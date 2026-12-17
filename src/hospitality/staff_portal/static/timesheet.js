@@ -1,11 +1,13 @@
-/* «Табель» (spec 0096 §6; #1477 PR 1): работники, номера терминала, графики.
+/* «Табель» (spec 0096 §6, §8): работники, номера терминала, графики (#1477 PR 1), «Сверка» (#1479).
  *
  * Ванильный JS без сборки (ADR-014, канон knowledge.js): кнопка раскрывает панель, формы
  * уходят POST по CSRF-контракту (Content-Type: application/json + Origin от fetch), после
  * успеха страница перезагружается. Разметку JS не рисует — только прячет и показывает
  * готовую из шаблона; строки дней сменного цикла — копии <template> той же разметки.
  * Поля формы — по name: пустое уходит null, флажок — true/false. Сервер — последнее слово:
- * проверки здесь только ловят пустое до отправки.
+ * проверки здесь только ловят пустое до отправки. «Сверка»: файл уходит multipart (Origin от
+ * fetch), итог рисует сервер — JS кладёт готовый фрагмент в [data-result] без перезагрузки:
+ * итог сверки нигде не хранится; причина расхождения сохраняется JSON-действием.
  */
 (function () {
   "use strict";
@@ -133,6 +135,79 @@
       act("/clock-ids", { clock_user_id: clockId, employee_id: null },
         notEmployee.form.querySelector("[data-form-status]"));
     }
+  });
+
+  /* ---------- «Сверка»: файл уходит multipart, ответ — готовый фрагмент итога ---------- */
+  var FILE_PROBLEMS = {
+    format: "файл не прочитан — нужен CSV или XLSX.",
+    size: "файл слишком большой или охватывает больше двух месяцев — разбейте выгрузку по неделям.",
+    columns: "не нашли колонки номера в терминале и времени отметки.",
+    time: "время отметки не прочитано, старше 400 дней или в будущем.",
+    value: "номер в терминале, терминал или направление не подходят."
+  };
+
+  function capitalize(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  async function uploadFailure(response, form) {
+    var data = null;
+    try { data = await response.json(); } catch (error) { /* не конверт */ }
+    var code = data && data.error && data.error.code;
+    var detail = (code === "ERR-TIMESHEET-005" && data.error.details && data.error.details[0]) || null;
+    var problem = response.status === 413 || code === "ERR-FILES-001" ? "size" : detail && detail.problem;
+    if (!problem) return MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз.";
+    var key = "problem" + capitalize(problem);
+    var text = form.dataset[key] || FILE_PROBLEMS[problem] || FILE_PROBLEMS.format;
+    return detail && detail.line ? "Строка " + detail.line + ": " + text : capitalize(text);
+  }
+
+  root.querySelectorAll("[data-upload-form]").forEach(function (form) {
+    var status = form.querySelector("[data-form-status]");
+    var result = root.querySelector('[data-result="' + form.dataset.uploadForm + '"]');
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var file = form.querySelector("input[type=file]");
+      if (!file.files.length) {
+        show(status, "Выберите файл.");
+        return;
+      }
+      setBusy(true);
+      show(status, "");
+      result.hidden = true;
+      try {
+        var response = await fetch(endpoint + form.dataset.path, { method: "POST", body: new FormData(form) });
+        if (response.ok) {
+          result.innerHTML = await response.text();
+          result.hidden = false;
+        } else {
+          show(status, await uploadFailure(response, form));
+        }
+      } catch (error) {
+        show(status, "Нет связи — попробуйте ещё раз.");
+      }
+      setBusy(false);
+    });
+  });
+
+  /* Причина расхождения итогов сохраняется сразу, без перезагрузки: итог сверки не хранится. */
+  root.addEventListener("change", async function (event) {
+    var select = event.target.closest("[data-reason]");
+    if (!select) return;
+    var table = select.closest("[data-month]");
+    var status = table.closest("[data-result]").querySelector("[data-reason-status]");
+    select.disabled = true;
+    try {
+      var failure = await post("/reconcile/reasons", {
+        month: table.dataset.month,
+        personnel_number: select.dataset.number,
+        reason: select.value || null
+      });
+      show(status, failure || "Причина сохранена.");
+    } catch (error) {
+      show(status, "Нет связи — попробуйте ещё раз.");
+    }
+    select.disabled = false;
   });
 
   /* ---------- Новый график ---------- */

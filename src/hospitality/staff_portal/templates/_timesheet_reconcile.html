@@ -1,0 +1,54 @@
+{# Вкладка «Сверка» (spec 0096 §8; #1479). «Загрузить отметки» — когда источник отметок отеля
+   файл программы подрядчика, «Сверка с программой терминалов» — когда источник терминал,
+   «Сверка с ручным табелем» — всегда. Формы — только у ведущего табель (can_edit).
+   Контракт timesheet.js: form[data-upload-form=<имя>] (+data-path; +data-problem-<класс> —
+   своя надпись на отказ ERR-TIMESHEET-005 этого класса) уходит multipart, ответ —
+   фрагмент _timesheet_result.html в [data-result=<имя>]. Контекст —
+   timesheet_views.reconcile_context. #}
+{% set accept = ".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" %}
+{% if not can_edit %}
+<div class="card notice notice-info" role="note">{{ icon("info") }}<p>Загружать файлы для сверки может только ведущий табель.</p></div>
+{% else %}
+{% if file_is_source %}
+<section class="card page-section">
+  <h2 class="section-title">Отметки из программы терминалов</h2>
+  <form class="form" data-upload-form="load" data-path="/punch-file">
+    <label for="punch-file">Файл выгрузки</label>
+    <input id="punch-file" name="file" type="file" accept="{{ accept }}">
+    <p class="hint">Выгрузка программы терминалов — CSV или XLSX, до 10 МБ. Повторная загрузка того же файла ничего не удвоит.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить отметки</button>
+  </form>
+  <div class="ts-result" data-result="load" role="status" hidden></div>
+</section>
+{% else %}
+<section class="card page-section">
+  <h2 class="section-title">Сверка с программой терминалов</h2>
+  <form class="form" data-upload-form="clock" data-path="/reconcile/clock">
+    <label for="clock-file">Выгрузка отметок</label>
+    <input id="clock-file" name="file" type="file" accept="{{ accept }}">
+    <p class="hint">Раз в неделю в пробный месяц: выгрузка программы терминалов — CSV или XLSX, до 10 МБ. Сверка сравнивает отметки за дни файла и ничего не меняет в табеле.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить выгрузку отметок</button>
+  </form>
+  <div class="ts-result" data-result="clock" role="status" hidden></div>
+</section>
+{% endif %}
+
+<section class="card page-section">
+  <h2 class="section-title">Сверка с ручным табелем</h2>
+  <form class="form" data-upload-form="manual" data-path="/reconcile/manual"
+        data-problem-columns="не нашли колонки «Табельный номер», «Дней» и «Часов»."
+        data-problem-value="табельный номер, дни или часы не подходят — или табельный номер повторяется."
+        data-problem-size="файл слишком большой — больше 10 МБ или 100 000 строк.">
+    <label for="manual-month">Месяц</label>
+    <input id="manual-month" name="month" type="month" value="{{ month }}" required>
+    <label for="manual-file">Итоги ручного табеля</label>
+    <input id="manual-file" name="file" type="file" accept="{{ accept }}">
+    <p class="hint">CSV или XLSX с колонками «Табельный номер», «Дней», «Часов». Причину каждого расхождения выберите в таблице итога — она сохранится за этот месяц.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить итоги ручного табеля</button>
+  </form>
+  <div class="ts-result" data-result="manual" role="status" hidden></div>
+</section>
+{% endif %}

@@ -21,11 +21,17 @@ from hospitality.modules.timesheet.errors import (
 )
 from hospitality.modules.timesheet.files import (
     MAX_LISTED_DISCREPANCIES,
+    file_is_source,
     load_punch_file,
     reconcile_clock_file,
 )
-from hospitality.modules.timesheet.manual_totals import reconcile_manual_totals
-from hospitality.modules.timesheet.models import PunchSource, ScheduleAccounting, ScheduleKind
+from hospitality.modules.timesheet.manual_totals import reconcile_manual_totals, set_totals_reason
+from hospitality.modules.timesheet.models import (
+    PunchSource,
+    ScheduleAccounting,
+    ScheduleKind,
+    TotalsReason,
+)
 from hospitality.modules.timesheet.schedules import (
     assign_schedule,
     create_schedule,
@@ -56,6 +62,7 @@ from hospitality.modules.timesheet.schemas import (
     ScheduleFields,
     ScheduleRead,
     ShiftSpec,
+    TotalsReasonWrite,
     UnmappedClockId,
 )
 from hospitality.modules.timesheet.service import (
@@ -104,11 +111,14 @@ __all__ = [
     "ScheduleKind",
     "ScheduleRead",
     "ShiftSpec",
+    "TotalsReason",
+    "TotalsReasonWrite",
     "UnmappedClockId",
     "add_employee",
     "assign_schedule",
     "create_schedule",
     "employee_balance",
+    "file_is_source",
     "get_employee",
     "get_schedule",
     "list_assignments",
@@ -121,6 +131,7 @@ __all__ = [
     "recalculate_days",
     "reconcile_clock_file",
     "reconcile_manual_totals",
+    "set_totals_reason",
     "sync_punches",
     "unmap_clock_id",
     "update_employee",

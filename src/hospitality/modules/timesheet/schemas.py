@@ -17,6 +17,7 @@ from hospitality.modules.timesheet.models import (
     MAX_SCHEDULE_NAME_LENGTH,
     ScheduleAccounting,
     ScheduleKind,
+    TotalsReason,
 )
 from hospitality.shared.ports.time_clock import MAX_CLOCK_USER_ID_LENGTH
 
@@ -313,7 +314,8 @@ class ManualTotalsRow(BaseModel):
     """Строка «Сверки с ручным табелем»: итоги вручную против дней табеля по отметкам.
 
     `manual_*` — None, когда работника нет в файле; `employee_id` — None, когда табельного
-    номера нет среди работников табеля. Разница — «вручную минус по отметкам».
+    номера нет среди работников табеля. Разница — «вручную минус по отметкам». `reason` —
+    причина, выбранная ведущим за этот же период раньше, или None.
     """
 
     personnel_number: str
@@ -322,7 +324,24 @@ class ManualTotalsRow(BaseModel):
     manual_minutes: int | None
     days: int
     minutes: int
+    reason: TotalsReason | None = None
 
     @property
     def differs(self) -> bool:
         return (self.manual_days, self.manual_minutes) != (self.days, self.minutes)
+
+
+class TotalsReasonWrite(BaseModel):
+    """Выбор ведущего: причина расхождения итогов за период по табельному номеру.
+
+    `reason` None — выбор снять. Период — тот же, что у сверки (`reconcile_manual_totals`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    date_from: date
+    date_to: date
+    personnel_number: str = Field(
+        min_length=1, max_length=MAX_PERSONNEL_NUMBER_LENGTH, pattern=_NUMBER_PATTERN
+    )
+    reason: TotalsReason | None

@@ -9,7 +9,9 @@
 
 Файл разбирает адаптер порта (`read_punch_file`) в песочнице и не хранит: байты живут в памяти
 процесса на время запроса. Не разобран — ERR-TIMESHEET-005 с классом причины и номером строки,
-без содержимого. Права (`keeper`) проверяет вызывающий — кабинет. В логах — id и счётчики.
+без содержимого; отметка старше `PUNCH_FILE_MAX_AGE` или в будущем — `time`, файл шире
+`MAX_LIST_DAYS` дней — `size`: пересчёт дней идёт в запросе кабинета и не растягивается на годы.
+Права (`keeper`) проверяет вызывающий — кабинет. В логах — id и счётчики.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from typing import Final
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.timesheet.days import hotel_config
+from hospitality.modules.timesheet.days import MAX_LIST_DAYS, hotel_config
 from hospitality.modules.timesheet.errors import ERR_TIMESHEET_FILE_UNREADABLE
 from hospitality.modules.timesheet.models import PunchSource, TimesheetClockId, TimesheetPunch
 from hospitality.modules.timesheet.plan import local_midnight
@@ -35,15 +37,18 @@ from hospitality.modules.timesheet.schemas import (
 )
 from hospitality.modules.timesheet.sync import ingest_punches
 from hospitality.platform.config import TenantConfig
-from hospitality.shared.db import session_scope
+from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_timesheet_punches_ingested
 from hospitality.shared.ports.time_clock import (
+    PUNCH_FILE_BACKEND,
     ClockPunch,
     PunchFileError,
     PunchFileProblem,
+    PunchWindow,
     get_time_clock,
+    time_clock_or_none,
 )
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -70,6 +75,13 @@ def file_error(problem: PunchFileProblem, line: int | None) -> AppError:
         status_code=422,
         details=[{"problem": problem.value, "line": line}],
     )
+
+
+def file_is_source() -> bool:
+    """Источник отметок отеля — файл программы подрядчика: «Загрузить отметки» есть, а сверки
+    с программой терминалов нет (сверять файл не с чем); иначе — наоборот."""
+    port = time_clock_or_none()
+    return port is not None and port.backend == PUNCH_FILE_BACKEND
 
 
 async def load_punch_file(data: bytes, *, actor_user_id: uuid.UUID) -> PunchFileLoad:
@@ -172,10 +184,22 @@ def match_times(
 
 
 async def _read(data: bytes, config: TenantConfig) -> Sequence[ClockPunch]:
+    """Отметки файла: время — в окне `PunchWindow` от «сейчас», период — не длиннее
+    `MAX_LIST_DAYS` местных дней; иначе ERR-TIMESHEET-005 (sec#54)."""
+    window = PunchWindow.around(utc_now())
     try:
-        return await get_time_clock().read_punch_file(current_tenant_id(), data, zone=config.tzinfo)
+        punches = await get_time_clock().read_punch_file(
+            current_tenant_id(), data, zone=config.tzinfo, window=window
+        )
     except PunchFileError as error:
         raise file_error(error.problem, error.line) from None
+    # Адаптер называет строку; здесь — второй рубеж на случай адаптера, забывшего окно.
+    if any(punch.punched_at not in window for punch in punches):
+        raise file_error(PunchFileProblem.TIME, None)
+    days = {punch.punched_at.astimezone(config.tzinfo).date() for punch in punches}
+    if days and (max(days) - min(days)).days >= MAX_LIST_DAYS:
+        raise file_error(PunchFileProblem.SIZE, None)
+    return punches
 
 
 async def _stored_punches(

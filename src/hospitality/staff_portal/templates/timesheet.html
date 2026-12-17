@@ -1,4 +1,4 @@
-{# «Табель» (spec 0096 §6; #1477 PR 1): вкладки «Работники» и «Графики».
+{# «Табель» (spec 0096 §6, §8): вкладки «Работники», «Графики» (#1477 PR 1) и «Сверка» (#1479).
    Контекст — timesheet_views.page_context. Кнопки и формы — только у ведущего табель
    (can_edit); смотрящий видит те же списки без них.
    Контракт селекторов timesheet.js: data-endpoint (адрес действий) / data-toggle=<имя> и
@@ -8,7 +8,7 @@
    data-cycle="1") и data-cycle-only / data-schedule-form: select[name=kind],
    input[name=cycle_days], select[name=accounting], data-summarized-only, data-days-weekly,
    data-days-cycle, template data-day-template, строка data-day (data-day-label, data-rest,
-   data-start, data-end, data-break). #}
+   data-start, data-end, data-break). Формы файлов «Сверки» — контракт в _timesheet_reconcile.html. #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
@@ -25,7 +25,7 @@
   </div>
   {% if can_edit and tab == "workers" %}
   <button type="button" class="btn btn-primary" data-toggle="add-employee" aria-expanded="false">{{ icon("user-plus", 18) }}Добавить работника</button>
-  {% elif can_edit %}
+  {% elif can_edit and tab == "schedules" %}
   <button type="button" class="btn btn-primary" data-toggle="add-schedule" aria-expanded="false">{{ icon("plus", 18) }}Создать график</button>
   {% endif %}
 </header>
@@ -36,8 +36,10 @@
 </nav>
 {% if tab == "workers" %}
 {% include "_timesheet_workers.html" %}
-{% else %}
+{% elif tab == "schedules" %}
 {% include "_timesheet_schedules.html" %}
+{% else %}
+{% include "_timesheet_reconcile.html" %}
 {% endif %}
 </div>
 <script src="/staff/static/timesheet.js?v={{ timesheet_js_version }}" defer></script>

@@ -1,4 +1,5 @@
-"""Страницы раздела «Табель» (spec 0096 §6): «Работники» и «Графики» (#1477 PR 1).
+"""Страницы раздела «Табель» (spec 0096 §6, §8): «Работники», «Графики» (#1477 PR 1)
+и «Сверка» (#1479).
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, затем отметка
 доступа (`timesheet.require_view`, 404 без неё). Действия — `timesheet_api.py`, после
@@ -47,6 +48,16 @@ async def timesheet_workers_page(request: Request, tenant_slug: str) -> Response
 async def timesheet_schedules_page(request: Request, tenant_slug: str) -> Response:
     del tenant_slug
     return await _tab(request, timesheet_views.TAB_SCHEDULES)
+
+
+@router.get(
+    "/{tenant_slug}/timesheet/reconcile",
+    response_class=HTMLResponse,
+    summary="Табель: загрузка отметок файлом и сверки (spec 0096 §8)",
+)
+async def timesheet_reconcile_page(request: Request, tenant_slug: str) -> Response:
+    del tenant_slug
+    return await _tab(request, timesheet_views.TAB_RECONCILE)
 
 
 async def _tab(request: Request, tab: str) -> Response:
