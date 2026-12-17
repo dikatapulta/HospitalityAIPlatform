@@ -22,7 +22,10 @@
    _memo_files.html с «Убрать», «Прикрепить файл» при флаге приёма отеля; контракт
    static/memo_attachments.js — [data-memo-files] (data-api, data-max, data-label-busy),
    [data-files-list], <template data-file-row>, [data-files-input], [data-files-pick],
-   [data-files-full], [data-files-status].
+   [data-files-full], [data-files-status]. Основание (#1593) при флаге приёма: [data-memo-monetary]
+   (отметка «Денежная записка», поле monetary черновика) в [data-files-money] и
+   [data-files-deposit-hint]; при шаблоне «Возврат депозита» первое прячется, второе видно;
+   без файла «Отправить…» держит data-msg-basis-required.
    «Возврат депозита» (spec 0095 §3, §8; контекст deposit — memos_deposit.draft_block): его
    <option> с data-deposit; [data-deposit-fields] (data-calc-api, data-msg-fill) с полями
    event_date, cancel_date, prepayment и [data-deposit-calc]; получатели — в
@@ -101,6 +104,11 @@
     <button type="button" class="btn btn-secondary" data-files-pick>{{ attachments.button }}</button>
     <p class="hint" data-files-full hidden>{{ attachments.full }}</p>
     <p class="hint">{{ attachments.hint }}</p>
+    <div data-files-money>
+      <label class="check"><input type="checkbox" name="monetary" data-memo-monetary{% if attachments.money_checked %} checked{% endif %}>{{ attachments.money_label }}</label>
+      <p class="hint">{{ attachments.money_hint }}</p>
+    </div>
+    {% if deposit %}<p class="hint" data-files-deposit-hint hidden>{{ attachments.deposit_hint }}</p>{% endif %}
     {% endif %}
     <p class="hint hint-alert" data-files-status role="status" hidden></p>
   </div>
