@@ -1,11 +1,12 @@
 """«Стереть данные человека» в «Продажах» (spec 0108 §5): запрос субъекта, действие суперадмина.
 
-Человек находится по почте, телефону или имени: контактные лица и частные заказчики (они же
-плательщики и получатели — роли сделки ссылаются на клиента). Суперадмин видит найденное
-(`find_person`) и подтверждает его числом (`erase_person`): нашлось другое число — ERR-SALES-002,
-ничего не тронуто. Контакт удаляется, частный заказчик и лента его запросов обезличиваются
-(`scrub.py`); у запроса компании уходит только ссылка на контакт. Текст писем шифрован, по нему
-поиск не идёт — письма находятся по адресу (задача почты #1516 добавит адресатов сюда же).
+Человек находится по почте, телефону, имени или ИИН: контактные лица, частные заказчики (они же
+плательщики и получатели — роли сделки ссылаются на клиента) и поступления, где он плательщик —
+по ИИН или имени, с запросом или без. Суперадмин видит найденное (`find_person`) и подтверждает
+его числом (`erase_person`): нашлось другое число — ERR-SALES-002, ничего не тронуто. Контакт
+удаляется, частный заказчик, лента его запросов и поступления обезличиваются (`scrub.py`); у
+запроса компании уходит только ссылка на контакт. Текст писем шифрован, по нему поиск не идёт —
+письма находятся по адресу (задача почты #1516 добавит адресатов сюда же).
 Флаг раздела не важен. Работает под `tenant_context` вызывающего (`tools/sales_erase_person.py`).
 """
 
@@ -13,15 +14,25 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import date
+from decimal import Decimal
 from typing import Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import ColumnElement, SQLColumnExpression, func, or_, select
+from sqlalchemy import ColumnElement, SQLColumnExpression, false, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import invalid_transition
 from hospitality.modules.sales.client_models import ClientKind, SalesClient, SalesContact
 from hospitality.modules.sales.models import SalesInquiry
-from hospitality.modules.sales.scrub import delete_contacts, scrub_inquiries, scrub_private_clients
+from hospitality.modules.sales.money_models import SalesReceipt
+from hospitality.modules.sales.scrub import (
+    delete_contacts,
+    payer_is_person,
+    scrub_inquiries,
+    scrub_private_clients,
+    scrub_receipts,
+)
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -35,21 +46,21 @@ _TRUNK_EIGHT: Final = re.compile(r"^8([0-9]{10})$")
 
 class PersonQuery(BaseModel):
     """По чему искать: хоть одно поле. Телефон сравнивается цифрами («8…» = «+7…»), почта и имя —
-    без регистра,
-    имя — целиком (однофамильца суперадмин отсеет по выдаче)."""
+    без регистра, имя — целиком (однофамильца суперадмин отсеет по выдаче), ИИН — 12 цифр."""
 
     model_config = ConfigDict(frozen=True)
 
     email: str | None = Field(default=None, max_length=254)
     phone: str | None = Field(default=None, max_length=32)
     name: str | None = Field(default=None, max_length=255)
+    iin: str | None = Field(default=None, pattern=r"^[0-9]{12}$")
 
     @model_validator(mode="after")
     def _something(self) -> Self:
         if self.phone is not None and len(_NOT_DIGIT.sub("", self.phone)) < _MIN_PHONE_DIGITS:
             raise ValueError(f"phone needs at least {_MIN_PHONE_DIGITS} digits")
-        if not any(_clean(value) for value in (self.email, self.phone, self.name)):
-            raise ValueError("email, phone or name is required")
+        if not any(_clean(value) for value in (self.email, self.phone, self.name, self.iin)):
+            raise ValueError("email, phone, name or iin is required")
         return self
 
 
@@ -67,29 +78,40 @@ class FoundClient(BaseModel):
     name: str
 
 
+class FoundReceipt(BaseModel):
+    id: uuid.UUID
+    received_on: date
+    amount: Decimal
+    payer_name: str | None
+
+
 class PersonMatches(BaseModel):
     """Выдача суперадмину — с именами: он сверяет, тот ли человек. В логи не пишется."""
 
     contacts: list[FoundContact]
     clients: list[FoundClient]
+    receipts: list[FoundReceipt]
     inquiry_ids: list[uuid.UUID]
 
     @property
     def total(self) -> int:
-        return len(self.contacts) + len(self.clients)
+        return len(self.contacts) + len(self.clients) + len(self.receipts)
 
 
 class ErasedPerson(BaseModel):
     contacts_deleted: int
     clients_anonymized: int
     inquiries_anonymized: int
+    receipts_anonymized: int
 
 
 def _clean(value: str | None) -> str:
     return " ".join((value or "").split()).lower()
 
 
-def _same_name(column: SQLColumnExpression[str], name: str) -> ColumnElement[bool]:
+def _same_name(
+    column: SQLColumnExpression[str] | SQLColumnExpression[str | None], name: str
+) -> ColumnElement[bool]:
     return func.lower(func.regexp_replace(func.btrim(column), r"\s+", " ", "g")) == name
 
 
@@ -103,7 +125,7 @@ def _contact_filter(query: PersonQuery) -> ColumnElement[bool]:
         parts.append(func.regexp_replace(stored, _TRUNK_EIGHT.pattern, r"7\1") == digits)
     if name := _clean(query.name):
         parts.append(_same_name(SalesContact.full_name, name))
-    return or_(*parts)
+    return or_(false(), *parts)  # только ИИН — у контакта его нет
 
 
 async def find_person(query: PersonQuery) -> PersonMatches:
@@ -120,24 +142,32 @@ async def find_person(query: PersonQuery) -> PersonMatches:
         private_ids = {
             contact.client_id for contact, _, kind in contact_rows if kind is ClientKind.PRIVATE
         }
-        if name := _clean(query.name):
+        name = _clean(query.name)
+        if name or query.iin:
             private_ids.update(
                 await session.scalars(
                     select(SalesClient.id).where(
                         SalesClient.kind == ClientKind.PRIVATE,
                         SalesClient.anonymized_at.is_(None),
-                        _same_name(SalesClient.name, name),
+                        or_(
+                            _same_name(SalesClient.name, name) if name else false(),
+                            SalesClient.bin_iin == query.iin if query.iin else false(),
+                        ),
                     )
                 )
             )
         clients = list(
             await session.execute(
-                select(SalesClient.id, SalesClient.name)
+                select(SalesClient.id, SalesClient.name, SalesClient.bin_iin)
                 .where(SalesClient.id.in_(private_ids), SalesClient.anonymized_at.is_(None))
                 .order_by(SalesClient.name)
             )
         )
         client_ids = [row.id for row in clients]
+        iins = {row.bin_iin for row in clients if row.bin_iin}
+        if query.iin:
+            iins.add(query.iin)
+        receipts = await _payer_receipts(session, iins, name)
         inquiry_ids = list(
             await session.scalars(
                 select(SalesInquiry.id)
@@ -164,8 +194,34 @@ async def find_person(query: PersonQuery) -> PersonMatches:
             for contact, client_name, _ in contact_rows
         ],
         clients=[FoundClient(id=row.id, name=row.name) for row in clients],
+        receipts=receipts,
         inquiry_ids=inquiry_ids,
     )
+
+
+async def _payer_receipts(session: AsyncSession, iins: set[str], name: str) -> list[FoundReceipt]:
+    """Поступления, где человек — плательщик: по ИИН или имени целиком, с запросом и без."""
+    if not iins and not name:
+        return []
+    rows = await session.execute(
+        select(
+            SalesReceipt.id, SalesReceipt.received_on, SalesReceipt.amount, SalesReceipt.payer_name
+        )
+        .where(
+            payer_is_person(),
+            or_(
+                SalesReceipt.payer_bin_iin.in_(iins) if iins else false(),
+                _same_name(SalesReceipt.payer_name, name) if name else false(),
+            ),
+        )
+        .order_by(SalesReceipt.received_on, SalesReceipt.id)
+    )
+    return [
+        FoundReceipt(
+            id=row.id, received_on=row.received_on, amount=row.amount, payer_name=row.payer_name
+        )
+        for row in rows
+    ]
 
 
 async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
@@ -176,6 +232,8 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         raise invalid_transition(f"Found {found.total} records, confirmed {confirm}")
     now = utc_now()
     async with session_scope() as session:
+        # Сначала найденные поступления: часть из них ушла бы с лентой запроса без счёта.
+        receipts = await scrub_receipts(session, [item.id for item in found.receipts])
         inquiries = await scrub_inquiries(session, found.inquiry_ids, now)
         clients = await scrub_private_clients(session, [item.id for item in found.clients], now)
         contacts = await delete_contacts(session, [item.id for item in found.contacts])
@@ -184,7 +242,11 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         contacts_deleted=contacts,
         clients_anonymized=clients,
         inquiries_anonymized=inquiries,
+        receipts_anonymized=receipts,
     )
     return ErasedPerson(
-        contacts_deleted=contacts, clients_anonymized=clients, inquiries_anonymized=inquiries
+        contacts_deleted=contacts,
+        clients_anonymized=clients,
+        inquiries_anonymized=inquiries,
+        receipts_anonymized=receipts,
     )

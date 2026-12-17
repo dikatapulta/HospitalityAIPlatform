@@ -4,8 +4,9 @@
     python -m hospitality.tools.sales_erase_person --tenant-slug <код> --email <почта>
     python -m hospitality.tools.sales_erase_person --tenant-slug <код> --email <почта> --confirm 3
 
-Без `--confirm` команда только показывает найденное: контакты с клиентом, частных заказчиков
-и число их запросов. С `--confirm N` обезличивает, если найдено ровно N записей — то, что
+Без `--confirm` команда только показывает найденное: контакты с клиентом, частных заказчиков,
+поступления, где человек — плательщик, и число запросов. Ключи поиска — `--email`, `--phone`,
+`--name`, `--iin`. С `--confirm N` обезличивает, если найдено ровно N записей — то, что
 суперадмин видел; иначе ERR-SALES-002 и ничего не тронуто. Найденное — ПД: печатается в
 терминал, в лог не пишется (в логе — только счётчики).
 """
@@ -49,6 +50,11 @@ def _describe(found: sales_api.PersonMatches) -> list[str]:
         )
     for client in found.clients:
         lines.append(f"  частный заказчик {client.name}")
+    for receipt in found.receipts:
+        lines.append(
+            f"  поступление от {receipt.received_on:%d.%m.%Y} на {receipt.amount} — "
+            f"плательщик {receipt.payer_name or '—'}"
+        )
     lines.append(
         f"Запросов частных заказчиков, чья лента будет обезличена: {len(found.inquiry_ids)}."
     )
@@ -56,7 +62,7 @@ def _describe(found: sales_api.PersonMatches) -> list[str]:
 
 
 async def _run(args: argparse.Namespace) -> list[str]:
-    query = sales_api.PersonQuery(email=args.email, phone=args.phone, name=args.name)
+    query = sales_api.PersonQuery(email=args.email, phone=args.phone, name=args.name, iin=args.iin)
     with tenant_context(await _tenant_id(args.tenant_slug)):
         if args.confirm is None:
             found = await sales_api.find_person(query)
@@ -67,7 +73,8 @@ async def _run(args: argparse.Namespace) -> list[str]:
         done = await sales_api.erase_person(query, confirm=args.confirm)
     return [
         f"Удалено контактов: {done.contacts_deleted}; обезличено частных заказчиков: "
-        f"{done.clients_anonymized}, запросов: {done.inquiries_anonymized}."
+        f"{done.clients_anonymized}, запросов: {done.inquiries_anonymized}, "
+        f"поступлений: {done.receipts_anonymized}."
     ]
 
 
@@ -77,6 +84,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--email")
     parser.add_argument("--phone")
     parser.add_argument("--name")
+    parser.add_argument("--iin")
     parser.add_argument("--confirm", type=int)
     return parser
 

@@ -63,7 +63,7 @@ _NO_MENTOR: Final = mentor_api.MentorRetentionStats(
 )
 _NO_SHOWROOM: Final = showroom_api.ShowroomRetention(anonymized=0, abandoned_deleted=0)
 _NO_ERASED_STAFF: Final[tuple[uuid.UUID, ...]] = ()
-_NO_SALES: Final = sales_api.SalesRetention(0, 0, 0, 0)
+_NO_SALES: Final = sales_api.SalesRetention(0, 0, 0, 0, 0)
 _NO_STAY_DATA: Final = guests_api.StayDataRetentionStats(
     stays_deleted=0, guests_deleted=0, consent_records_deleted=0, deleted_identity_ids=()
 )
@@ -100,11 +100,13 @@ class RetentionRunStats(NamedTuple):
     consent_records_deleted: int
     # Снимки имён, строки журнала и приглашений, учёба «Наставника» стёртых учёток (spec 0105).
     erased_staff_records_cleared: int
-    # «Продажи» по своим срокам (spec 0108 §5): лента запросов, клиенты, контакты, замещения.
+    # «Продажи» по своим срокам (spec 0108 §5): лента запросов, клиенты, контакты, замещения,
+    # поступления без запроса.
     sales_inquiries_anonymized: int
     sales_clients_anonymized: int
     sales_contacts_deleted: int
     sales_substitutions_deleted: int
+    sales_receipts_anonymized: int
     # Тенанты, на которых упал прогон или хотя бы один шаг (ERR-CHANNEL-004, #410).
     tenants_failed: int = 0
     # Упавшие шаги всех тенантов (#1053 п. 5).

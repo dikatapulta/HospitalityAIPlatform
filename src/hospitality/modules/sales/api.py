@@ -72,6 +72,7 @@ from hospitality.modules.sales.erasure import (
     ErasedPerson,
     FoundClient,
     FoundContact,
+    FoundReceipt,
     PersonMatches,
     PersonQuery,
     erase_person,
@@ -217,7 +218,7 @@ from hospitality.modules.sales.schemas import (
     SalesActor,
     StatusChange,
 )
-from hospitality.modules.sales.scrub import SCRUBBED_CLIENT_NAME, SCRUBBED_SUMMARY
+from hospitality.modules.sales.scrub import SCRUBBED_CLIENT_NAME, SCRUBBED_REASON, SCRUBBED_SUMMARY
 from hospitality.modules.sales.service import (
     create_inquiry,
     derive_kind,
@@ -282,6 +283,7 @@ __all__ = [
     "QUOTE_STEPS",
     "RECEIPT_STATE_LABELS",
     "SCRUBBED_CLIENT_NAME",
+    "SCRUBBED_REASON",
     "SCRUBBED_SUMMARY",
     "STATUS_TRANSITIONS",
     "STEPS_BY_KIND",
@@ -312,6 +314,7 @@ __all__ = [
     "ForeignMark",
     "FoundClient",
     "FoundContact",
+    "FoundReceipt",
     "HandoverDone",
     "HandoverInquiry",
     "HandoverItem",

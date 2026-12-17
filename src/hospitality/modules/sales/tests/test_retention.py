@@ -111,7 +111,7 @@ async def test_lost_inquiry_feed_goes_after_a_year_and_repeat_is_empty(hotel: Ho
     second = await _run(hotel)
 
     assert first.inquiries_anonymized == 1
-    assert second == sales_api.SalesRetention(0, 0, 0, 0)
+    assert second == sales_api.SalesRetention(0, 0, 0, 0, 0)
     scrubbed = await _get(hotel, SalesInquiry, old)
     assert scrubbed.summary == sales_api.SCRUBBED_SUMMARY
     assert scrubbed.contact_id is None and scrubbed.anonymized_at is not None
@@ -181,7 +181,7 @@ async def test_client_term_counts_from_the_last_closed_inquiry_in_any_role(hotel
         async with session_scope() as session:
             assert await session.scalar(select(SalesClientRequisites.id)) is None
             assert await session.get(SalesContact, company_contact) is None
-    assert await _run(hotel) == sales_api.SalesRetention(0, 0, 0, 0)
+    assert await _run(hotel) == sales_api.SalesRetention(0, 0, 0, 0, 0)
 
 
 async def test_showroom_inquiry_goes_after_the_policy_term_even_open(hotel: Hotel) -> None:
