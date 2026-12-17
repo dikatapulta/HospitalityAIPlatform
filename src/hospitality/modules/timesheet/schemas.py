@@ -63,6 +63,15 @@ class EmployeeRead(BaseModel):
     clock_user_ids: tuple[str, ...] = ()
 
 
+class EmployeeImport(BaseModel):
+    """Итог «Загрузить список из Excel» (spec 0096 §6): работников в файле и что с ними стало."""
+
+    in_file: int
+    added: int
+    updated: int
+    unchanged: int
+
+
 class ClockIdRead(BaseModel):
     """Сопоставление номера в терминале: работник или «не работник» (`employee_id` None)."""
 
