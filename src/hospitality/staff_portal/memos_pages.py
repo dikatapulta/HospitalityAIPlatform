@@ -24,6 +24,7 @@ from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
     memos,
     memos_archive,
+    memos_assignments,
     memos_card,
     memos_demands,
     memos_explanations,
@@ -278,14 +279,18 @@ async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
 )
 @router.get("/{tenant_slug}/memos/{tab}", response_class=HTMLResponse, include_in_schema=False)
 async def memos_page(request: Request, tenant_slug: str, tab: str | None = None) -> Response:
-    """Вкладка раздела (`memos.TABS`) — любому уровню, только своё. Без вкладки — первая
-    («Ждут меня»). Раздел выключен у отеля или вкладки нет — 404. Поиск и фильтры
+    """Вкладка раздела (`memos.TABS`, «Мои поручения») — любому уровню, только своё. Без
+    вкладки — первая («Ждут меня»). Раздел выключен у отеля или вкладки нет — 404. Поиск и фильтры
     реестра — параметры запроса (`memos_search.parse_filter`)."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):
         return result
     tab = tab or next(iter(memos.TABS))
+    if tab == memos.ASSIGNMENTS_TAB:  # «Мои поручения» (spec 0095 §5.1) — только своё
+        config = await memos.require_section(result)
+        context = await memos_assignments.page_context(result, config.tzinfo)
+        return await pages.hotel_page(result, "memo_assignments.html", **context)
     if tab not in memos.TABS:
         raise HTTPException(status_code=404)
     config = await memos.require_section(result)
