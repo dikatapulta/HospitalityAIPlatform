@@ -39,10 +39,14 @@
    input[name=memo_stage_required]. Пароль перед новым
    менеджером (#970) — data-manager-password / input[name=password] /
    data-password-error в форме приглашения, списка и карточки (у карточки —
-   data-current-role: менеджера снимают тоже с паролем, sec#30); у приглашения
-   «Менеджер» — data-manager-invite на «Новой ссылке» и форма data-reissue-password;
-   сброс пароля и отключение (sec#30) — форма data-confirm-password="reset-password" /
-   "deactivate" под кнопкой того же data-action.
+   data-current-role: менеджера снимают тоже с паролем, sec#30); в приглашении при
+   должности или этапе (sec#44) — тот же блок, подсказка data-password-hint
+   (+data-manager-hint, +data-seat-hint); в формах имени, должности и этапа (sec#44) —
+   data-manager-password внутри формы; у приглашения «Менеджер» и с должностью или
+   этапом — data-manager-invite на «Новой ссылке» и форма data-reissue-password;
+   сброс пароля, сброс подписи (sec#44) и отключение (sec#30) — форма
+   data-confirm-password="reset-password" / "reset-signature" / "deactivate" под кнопкой
+   того же data-action.
    «Пригласить списком» (spec 0072 §4) — team_batch.js: data-batch-open /
    data-batch-panel / data-batch-form / data-batch-build / data-batch-status /
    data-batch-table / data-batch-rows / data-batch-count / template data-batch-row
@@ -115,7 +119,7 @@
       Ресепшен видит заявки всех служб и заселяет гостей.</p>
     <p class="hint">Сотрудник видит и ведёт только заявки своих служб. Если в службе нет
       ни одного сотрудника, её заявки сразу слышат ресепшен и менеджер.</p>
-    {{ manager_password("invite-password") }}
+    {{ manager_password("invite-password", seat_hint=seat_invite_password_hint if memos_on else None) }}
     <button type="submit" class="btn btn-primary btn-wide">Создать ссылку</button>
   </form>
   <div data-invite-result hidden>

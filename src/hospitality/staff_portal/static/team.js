@@ -17,7 +17,10 @@
  * Новый менеджер — с паролем того, кто действует (#970): поле в форме появляется
  * при уровне «Менеджер» (и в карточке менеджера — снять его тоже с паролем, sec#30),
  * у «Новой ссылки» приглашения менеджера, сброса пароля и отключения — по кнопке,
- * формой под ней. Отказ пароля показывается под полем (team_common.js).
+ * формой под ней. Рычаги маршрута записок (sec#44): в приглашении — при должности или
+ * этапе, в формах имени, должности и этапа — с первой правки, у «Новой ссылки» такого
+ * приглашения и «Сбросить подпись» — формой под кнопкой. Отказ пароля показывается под
+ * полем (team_common.js).
  *
  * Состав и роли меняются редко — поллинга здесь нет: после успешного действия
  * страница перезагружается (`TeamList.reload` — карточка откроется снова), свежий
@@ -216,14 +219,15 @@
     button.setAttribute("aria-expanded", "false");
   }
 
-  /* Приглашение менеджера (#970): «Новая ссылка» раскрывает под строкой форму
-   * с паролем, ссылку выдаёт её кнопка. */
+  /* Приглашение менеджера (#970) и с местом в записках (sec#44): «Новая ссылка»
+   * раскрывает под строкой форму с паролем, ссылку выдаёт её кнопка. */
   function toggleReissuePassword(button) {
     togglePasswordForm(button,
       button.closest("[data-card]").querySelector("[data-reissue-password]"));
   }
 
-  /* Сброс пароля и отключение (sec#30): кнопка карточки — форма с паролем под ней. */
+  /* Сброс пароля, отключение (sec#30) и сброс подписи (sec#44): кнопка карточки — форма
+   * с паролем под ней. */
   function cardPasswordForm(button) {
     return button.closest("[data-card]")
       .querySelector('[data-confirm-password="' + button.dataset.action + '"]');
@@ -238,6 +242,11 @@
         .querySelector('[data-action="' + form.dataset.confirmPassword + '"]');
       if (form.dataset.confirmPassword === "reset-password") {
         resetPassword(button, form, password);
+      } else if (form.dataset.confirmPassword === "reset-signature") {
+        /* «Сбросить подпись» (spec 0077 §4, sec#44): телефон потерян — ключи и образец. */
+        act("/members/" + button.dataset.userId + "/signature-reset", { password: password },
+          "Сбросить подпись " + button.dataset.name + "? Привязанные устройства и образец " +
+          "подписи удалятся — сотрудник настроит подпись заново.", form);
       } else {
         act("/members/" + button.dataset.userId + "/deactivate", { password: password },
           "Отключить сотрудника? Он выйдет из кабинета сразу, вернуть можно только новым " +
@@ -364,7 +373,8 @@
       if (button.dataset.managerInvite === "1") toggleReissuePassword(button);
       else reissueInvite(button, null, "");
     } else if (button.dataset.action === "deactivate" ||
-        button.dataset.action === "reset-password") {
+        button.dataset.action === "reset-password" ||
+        button.dataset.action === "reset-signature") {
       togglePasswordForm(button, cardPasswordForm(button));
     } else if (button.dataset.action === "erase") {
       act("/members/" + button.dataset.userId + "/erase", null, eraseConfirmText(button));
@@ -380,11 +390,6 @@
       /* Доступ к «Продажам» (spec 0098 §9) — менеджер отеля; пустое значение — снять. */
       act("/members/" + button.dataset.userId + "/sales-access",
         { access: button.dataset.access }, button.dataset.confirm);
-    } else if (button.dataset.action === "reset-signature") {
-      /* «Сбросить подпись» (spec 0077 §4): телефон потерян — ключи и образец. */
-      act("/members/" + button.dataset.userId + "/signature-reset", null,
-        "Сбросить подпись " + button.dataset.name + "? Привязанные устройства и образец " +
-        "подписи удалятся — сотрудник настроит подпись заново.");
     }
   });
 
@@ -412,7 +417,8 @@
     });
   });
 
-  /* ---- Имя (#1335), для записок — должность (spec 0077 §5.1) и этап подписи (#1278) ---- */
+  /* ---- Имя (#1335), для записок — должность (spec 0077 §5.1) и этап подписи (#1278) ----
+   * Все три — с паролем того, кто меняет (sec#44): поле появляется с первой правки. */
   function rowField(form) {
     if (form.matches("[data-name-form]")) {
       return ["/display-name", { display_name: form.querySelector("input[name=display_name]").value }];
@@ -434,17 +440,29 @@
   root.querySelectorAll(rowForms).forEach(function (form) {
     var failed = form.querySelector("[data-job-title-error]");
     var button = form.querySelector("button[type=submit]");
+    var passwordBlock = form.querySelector("[data-manager-password]");
+    function revealPassword(event) {
+      if (event.target.name !== "password") passwordBlock.hidden = false;
+    }
+    form.addEventListener("input", revealPassword);
+    form.addEventListener("change", revealPassword);
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
+      passwordBlock.hidden = false;
+      var password = Team.grantPassword(form, null);
+      if (password === null) return;
       button.disabled = true;
       failed.hidden = true;
       var call = rowField(form);
+      call[1].password = password;
       try {
         await post("/members/" + form.dataset.userId + call[0], call[1]);
         TeamList.reload();
       } catch (error) {
-        failed.textContent = form.dataset.failed;
-        failed.hidden = false;
+        if (!Team.showPasswordRefusal(form, error)) {
+          failed.textContent = form.dataset.failed;
+          failed.hidden = false;
+        }
         button.disabled = false;
       }
     });

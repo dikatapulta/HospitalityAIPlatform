@@ -5,7 +5,8 @@
    [data-tier] (поля within_days, percent; [data-tier-delete]), <template data-tier-blank>,
    [data-tier-add]; шаги [data-deposit-step] (data-key: check|decide|execute, data-max) —
    выбор людей поиском (контракт [data-people-*] — шапка static/memo_people_search.js), галочки
-   [data-step-person]; [data-deposit-status]. «Сохранить шаблон» — POST настройки целиком. #}
+   [data-step-person]; пароль того, кто сохраняет (sec#44) — input[name=password];
+   [data-deposit-status]. «Сохранить шаблон» — POST настройки целиком. #}
 {% macro tier_row(tier) %}
 <div class="memo-tier" data-tier>
   <label>{{ deposit.texts.tier_days }}
@@ -66,6 +67,10 @@
   {% endfor %}
   <p class="hint">{{ deposit.texts.steps_hint }}</p>
   {% if not deposit.ready %}<p class="hint hint-alert">{{ deposit.texts.not_ready }}</p>{% endif %}
+  <label>{{ deposit.texts.password }}
+    <input name="password" type="password" autocomplete="current-password">
+  </label>
+  <p class="hint">{{ deposit.texts.password_hint }}</p>
   <div class="request-actions">
     <button type="submit" class="btn btn-primary">{{ deposit.texts.save }}</button>
   </div>

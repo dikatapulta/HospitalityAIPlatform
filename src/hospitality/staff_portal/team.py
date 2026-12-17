@@ -103,6 +103,28 @@ LEADERSHIP_HINT: Final = (
 )
 LEADERSHIP_CHIP: Final = "руководство"
 
+# Пароль того, кто действует, перед рычагами маршрута записок (sec#44; тексты — запись
+# founder-review PR #1625): подсказка под полем «Ваш пароль».
+_CONFIRM: Final = "Подтвердите своим паролем, что это делаете вы."
+NAME_PASSWORD_HINT: Final = f"Имя стоит в маршруте записок и на печатном листе. {_CONFIRM}"
+JOB_TITLE_PASSWORD_HINT: Final = (
+    f"Должность стоит на печатном листе записки рядом с именем. {_CONFIRM}"
+)
+MEMO_STAGE_PASSWORD_HINT: Final = (
+    f"Этап решает, чьи записки человек читает и подписывает. {_CONFIRM}"
+)
+SIGNATURE_RESET_PASSWORD_HINT: Final = (
+    "Привязанные устройства и образец подписи удалятся — сотрудник настроит подпись заново. "
+    f"{_CONFIRM}"
+)
+SIGNATURE_RESET_SUBMIT: Final = "Сбросить подпись"
+SEAT_INVITE_PASSWORD_HINT: Final = (
+    f"С должностью или этапом подписи человек сразу будет получать записки. {_CONFIRM}"
+)
+SEAT_REISSUE_PASSWORD_HINT: Final = (
+    f"Кто откроет ссылку, войдёт с должностью и этапом подписи из приглашения. {_CONFIRM}"
+)
+
 # Хранитель архива записок (spec 0088 §3; тексты — запись founder-review PR #1238).
 KEEPER_NOTE: Final = "хранитель архива записок"
 KEEPER_SET: Final = "Сделать хранителем архива"
@@ -340,6 +362,7 @@ def _invite_row(
     expired: bool,
     memos_on: bool,
 ) -> dict[str, Any]:
+    seat = staff_invites.carries_seat(invite.job_title, invite.memo_stage)
     return {
         "invite_id": str(invite.invite_id),
         # Истёкшее — с пометкой, «Новой ссылкой» и «Убрать» (spec 0037 §4).
@@ -347,8 +370,12 @@ def _invite_row(
         "invited_name": invite.invited_name,
         "login": invite.login,
         "role_label": role_label(invite.role_key),
-        # «Новая ссылка» уровня «Менеджер» — с паролем того, кто выдаёт (#970).
-        "is_manager": invite.role_key is StaffRole.MANAGER,
+        # «Новая ссылка» уровня «Менеджер» (#970) и с местом в записках (sec#44) — с паролем
+        # того, кто выдаёт; подсказка у места — своя.
+        "reissue_password": invite.role_key is StaffRole.MANAGER or seat,
+        "reissue_hint": SEAT_REISSUE_PASSWORD_HINT
+        if seat and invite.role_key is not StaffRole.MANAGER
+        else None,
         "services_label": services_label(invite.service_keys, service_names),
         "expires_local": format_local(invite.expires_at, zone),
         # Должность и этап из приглашения (#1328) — как у строки сотрудника, при записках.
@@ -412,6 +439,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "max": MAX_DISPLAY_NAME_CHARS,
             "label": NAME_LABEL,
             "hint": NAME_HINT,
+            "password_hint": NAME_PASSWORD_HINT,
             "save": NAME_SAVE,
             "failed": JOB_TITLE_FAILED,
         },
@@ -419,6 +447,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "max": MAX_JOB_TITLE_CHARS,
             "label": JOB_TITLE_LABEL,
             "hint": JOB_TITLE_HINT,
+            "password_hint": JOB_TITLE_PASSWORD_HINT,
             "save": JOB_TITLE_SAVE,
             "failed": JOB_TITLE_FAILED,
         },
@@ -427,6 +456,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "none": MEMO_STAGE_NONE,
             "required": MEMO_STAGE_REQUIRED,
             "hint": MEMO_STAGE_HINT,
+            "password_hint": MEMO_STAGE_PASSWORD_HINT,
             "save": MEMO_STAGE_SAVE,
             "choices": list(range(1, MAX_MEMO_STAGE + 1)),
             "leadership": LEADERSHIP_LABEL,
@@ -439,6 +469,11 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
         ],
         # Должность и этап в форме приглашения (#1328) — при записках, как у строки.
         "memos_on": memos_on,
+        "seat_invite_password_hint": SEAT_INVITE_PASSWORD_HINT,
+        "signature_reset_texts": {
+            "password_hint": SIGNATURE_RESET_PASSWORD_HINT,
+            "submit": SIGNATURE_RESET_SUBMIT,
+        },
         "role_choices": role_choices(),
         "service_choices": service_choices(categories),
         "manager_role_key": StaffRole.MANAGER.value,

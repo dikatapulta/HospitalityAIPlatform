@@ -440,7 +440,11 @@ async def deactivate_member(
 
 
 async def reset_member_passkeys(
-    user_id: uuid.UUID, tenant_id: uuid.UUID, *, actor_user_id: uuid.UUID
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    *,
+    actor_user_id: uuid.UUID,
+    actor: StaffActor | None = None,
 ) -> int:
     """«Сбросить подпись» (spec 0077 §4): погасить ключи подписи сотрудника этого отеля.
 
@@ -449,20 +453,31 @@ async def reset_member_passkeys(
     User (ADR-008 §8), поэтому гаснет везде. Образец подписи сбрасывает модуль
     записок тем же действием страницы. Себе — нельзя (ERR-AUTH-011, RBAC.md): свои
     устройства сотрудник отвязывает сам в «Моей подписи» с паролем, а сброс без пароля
-    за чужой незапертой сессией гасил бы ключи и образец менеджера (sec#35)."""
+    за чужой незапертой сессией гасил бы ключи и образец менеджера (sec#35). Пароль того,
+    кто сбрасывает, спрашивает HTTP-действие (sec#44); здесь — строка журнала «Сброшена
+    подпись» от `actor` той же транзакцией, в сессии отеля, как у отключения."""
     _forbid_self_action(user_id, actor_user_id)
-    async with platform_session_scope() as session:
-        membership_exists = await session.scalar(
-            select(TenantMembership.id).where(
-                TenantMembership.user_id == user_id,
-                TenantMembership.tenant_id == tenant_id,
-                TenantMembership.status == MembershipStatus.ACTIVE,
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            membership_exists = await session.scalar(
+                select(TenantMembership.id).where(
+                    TenantMembership.user_id == user_id,
+                    TenantMembership.tenant_id == tenant_id,
+                    TenantMembership.status == MembershipStatus.ACTIVE,
+                )
             )
-        )
-        if membership_exists is None:
-            raise _member_not_found(user_id)
-        await _forbid_superadmin_target(session, user_id)
-        revoked = await revoke_user_passkeys(session, user_id, PasskeyRevokeReason.MANAGER)
+            if membership_exists is None:
+                raise _member_not_found(user_id)
+            await _forbid_superadmin_target(session, user_id)
+            revoked = await revoke_user_passkeys(session, user_id, PasskeyRevokeReason.MANAGER)
+            if actor is not None:
+                record_staff_action(
+                    session,
+                    actor,
+                    StaffActionRecord(
+                        action=StaffAction.MEMBER_SIGNATURE_RESET, subject_user_id=user_id
+                    ),
+                )
     logger.info(
         "staff.member_passkeys_reset",
         user_id=str(user_id),

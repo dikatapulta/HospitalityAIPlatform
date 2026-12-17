@@ -4,7 +4,9 @@
  * (static/memo_people_search.js): на шаге «Решение» — один человек, новая галочка снимает
  * прежнюю; на других — не больше data-max. «Сохранить шаблон» — POST настройки целиком; до него
  * — те же проверки, что у сервера: люди на всех шагах, сроки не повторяются, ближе к
- * мероприятию процент не меньше. Тексты — data-msg-*; всё — textContent.
+ * мероприятию процент не меньше. Сохранение — с паролем того, кто сохраняет (sec#44): пустое
+ * поле — до запроса, отказ (ERR-AUTH-017, бюджет — ERR-AUTH-006) — по коду ответа. Тексты —
+ * data-msg-*; всё — textContent.
  */
 (function () {
   "use strict";
@@ -17,6 +19,8 @@
   var add = form.querySelector("[data-tier-add]");
   var status = form.querySelector("[data-deposit-status]");
   var save = form.querySelector("button[type=submit]");
+  var password = form.querySelector("[name=password]");
+  var PASSWORD_REFUSALS = { "ERR-AUTH-017": msg.msgRefused, "ERR-AUTH-006": msg.msgBudget };
   var steps = Array.prototype.slice.call(form.querySelectorAll("[data-deposit-step]"));
   var maxTiers = Number(msg.maxTiers);
 
@@ -120,6 +124,8 @@
       return;
     }
     if (!tiersInOrder(tiers)) { show(msg.msgTiers); return; }
+    if (!password.value) { show(msg.msgPassword); password.focus(); return; }
+    data.password = password.value;
     save.disabled = true;
     show("");
     try {
@@ -130,10 +136,16 @@
       });
       var answer = null;
       try { answer = await response.json(); } catch (error) { /* не конверт */ }
+      var envelope = (answer && answer.error) || {};
       if (response.ok) {
+        password.value = "";
         show(msg.msgSaved);
+      } else if (PASSWORD_REFUSALS[envelope.code]) {
+        password.value = "";
+        password.focus();
+        show(PASSWORD_REFUSALS[envelope.code]);
       } else {
-        var detail = answer && answer.error && answer.error.details && answer.error.details[0];
+        var detail = envelope.details && envelope.details[0];
         var reason = detail ? detail.reason : "";
         show({ fill: msg.msgFill, people: msg.msgPeople, tiers: msg.msgTiers }[reason] || msg.msgFailed);
       }

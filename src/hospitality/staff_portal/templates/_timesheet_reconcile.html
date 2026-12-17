@@ -18,6 +18,7 @@
     <label for="punch-file">Файл выгрузки</label>
     <input id="punch-file" name="file" type="file" accept="{{ punch_accept }}">
     <p class="hint">Выгрузка программы терминалов — CSV или XLSX — или файл attlog.dat с флешки терминала, до 10 МБ. Повторная загрузка того же файла ничего не удвоит.</p>
+    <p class="hint">Подойдёт и отчёт «First &amp; Last», но он беднее: в нём только первая и последняя отметка дня, перерывов не видно. Если программа умеет, выгрузите полный журнал отметок («Transaction»).</p>
     <p class="error" data-form-status role="alert" hidden></p>
     <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить отметки</button>
   </form>
@@ -30,6 +31,7 @@
     <label for="clock-file">Выгрузка отметок</label>
     <input id="clock-file" name="file" type="file" accept="{{ punch_accept }}">
     <p class="hint">Раз в неделю в пробный месяц: выгрузка программы терминалов — CSV или XLSX — или файл attlog.dat с флешки терминала, до 10 МБ. Сверка сравнивает отметки за дни файла и ничего не меняет в табеле.</p>
+    <p class="hint">Для сверки нужен полный журнал отметок («Transaction»): в отчёте «First &amp; Last» только первая и последняя отметка дня, и остальные отметки покажутся расхождением.</p>
     <p class="error" data-form-status role="alert" hidden></p>
     <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить выгрузку отметок</button>
   </form>

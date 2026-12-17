@@ -5,6 +5,9 @@
  * «Убрать» — POST {api}/{id}/attachments/{файл}/remove по CSRF-контракту JSON. Пять файлов —
  * вместо кнопки «Прикреплено 5 файлов — больше нельзя.». Отказ узла файлов и шестой файл —
  * `message` конверта сервера (по-русски), прочее — общие тексты формы (data-msg-*).
+ * Основание (#1593): отметка «Денежная записка» [data-files-money] прячется при шаблоне
+ * «Возврат депозита», вместо неё — [data-files-deposit-hint]. window.NecturnMemoFiles.basisMissing()
+ * — memos.js перед «Отправить…»: приём включён, нужно основание, а файлов нет.
  * Только textContent, разметки в JS нет.
  */
 (function () {
@@ -21,6 +24,10 @@
   var full = root.querySelector("[data-files-full]");
   var status = root.querySelector("[data-files-status]");
   var max = Number(root.dataset.max);
+  var money = root.querySelector("[data-files-money]");
+  var moneyBox = root.querySelector("[data-memo-monetary]");
+  var depositHint = root.querySelector("[data-files-deposit-hint]");
+  var template = draft.querySelector("[data-template]");
 
   function show(text) {
     status.textContent = text || "";
@@ -116,5 +123,26 @@
     sync();
   });
 
+  function byDeposit() {
+    return Boolean(window.NecturnMemoDeposit && window.NecturnMemoDeposit.active());
+  }
+
+  function syncBasis() {
+    if (!money) return;
+    var deposit = byDeposit();
+    money.hidden = deposit;
+    if (depositHint) depositHint.hidden = !deposit;
+  }
+
+  /* Без кнопки «Прикрепить файл» приём у отеля выключен — основание не требуется. */
+  function basisMissing() {
+    if (!pick) return false;
+    var needs = byDeposit() || Boolean(moneyBox && moneyBox.checked);
+    return needs && !list.querySelectorAll("[data-file]").length;
+  }
+
+  template.addEventListener("change", syncBasis);
+  window.NecturnMemoFiles = { basisMissing: basisMissing };
+  syncBasis();
   sync();
 })();
