@@ -2,8 +2,9 @@
 общие DB-фикстуры реимпортируются из `tests/conftest.py`.
 
 Отель с включённым разделом: сотрудник и руководитель отдела номеров, менеджер по группам,
-сотрудник отдела залов, «смотрит» и сотрудник без отметки. Отметка лежит на членстве, как её
-ставит менеджер (`set_member_sales_access`), — проверка менеджера запроса читает её из базы.
+сотрудник отдела залов, «смотрит», бухгалтер и сотрудник без отметки. Отметка лежит на членстве,
+как её ставит менеджер (`set_member_sales_access`), — проверка менеджера запроса читает её из
+базы.
 
 F811 отключён на файл: фикстура-параметр обязана называться как реимпортированная
 фикстура — так pytest связывает их.
@@ -27,6 +28,7 @@ from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant
 from hospitality.platform.models import StaffRole, Tenant, TenantMembership, User
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.staff_actions import StaffActor
+from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
@@ -49,6 +51,7 @@ class Hotel:
     group_manager: sales_api.SalesActor
     events: sales_api.SalesActor
     viewer: sales_api.SalesActor
+    accountant: sales_api.SalesActor
     nobody: sales_api.SalesActor
 
 
@@ -107,7 +110,25 @@ async def make_hotel(slug: str, **sales: Any) -> Hotel:
         group_manager=group_manager,
         events=await add_member(tenant_id, ["events:member"]),
         viewer=await add_member(tenant_id, ["viewer"]),
+        accountant=await add_member(tenant_id, ["accountant"]),
         nobody=await add_member(tenant_id, []),
+    )
+
+
+def staff_context(
+    hotel: Hotel, actor: sales_api.SalesActor, role: StaffRole = StaffRole.STAFF
+) -> StaffContext:
+    """Вход сотрудника в кабинет — то, из чего кабинет строит `SalesActor`."""
+    return StaffContext(
+        tenant_id=hotel.tenant_id,
+        role_key=role,
+        session_id=uuid.uuid4(),
+        user_id=actor.user_id,
+        display_name=actor.staff.display_name,
+        is_platform_admin=False,
+        tenant_slug="hotel-sales",
+        tenant_name="hotel-sales",
+        sales_access=actor.access,
     )
 
 

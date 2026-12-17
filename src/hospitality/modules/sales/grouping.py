@@ -25,11 +25,11 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.modules.sales.access import (
     invalid_transition,
     load_inquiry,
+    require_open,
     sales_config,
     setting_missing,
 )
 from hospitality.modules.sales.events import SalesInquiryStatusChanged
-from hospitality.modules.sales.lifecycle import require_open
 from hospitality.modules.sales.models import InquiryKind, InquiryStatus, SalesInquiry
 from hospitality.modules.sales.schemas import InquiryRead, SalesActor
 from hospitality.modules.sales.service import build_read, list_reads
@@ -166,7 +166,7 @@ async def find_similar_inquiries(actor: SalesActor, inquiry_id: uuid.UUID) -> li
         if (
             row.department is not SalesDepartment.ROOMS
             or row.check_in is None
-            or not actor.access.can_view(SalesDepartment.ROOMS)
+            or not actor.can_view(SalesDepartment.ROOMS)
         ):
             return []
         window = timedelta(days=_SIMILAR_DAYS)
@@ -263,7 +263,7 @@ async def list_same_group(actor: SalesActor, inquiry_id: uuid.UUID) -> list[Inqu
     await sales_config(actor)
     async with session_scope() as session:
         row = await load_inquiry(session, actor, inquiry_id)
-        if row.same_group_id is None or not actor.access.can_view(SalesDepartment.ROOMS):
+        if row.same_group_id is None or not actor.can_view(SalesDepartment.ROOMS):
             return await list_reads(session, actor, [row])
         group = await session.scalars(
             select(SalesInquiry)

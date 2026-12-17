@@ -13,7 +13,7 @@ from collections.abc import Collection
 from typing import Final
 
 from hospitality.modules.sales.models import InquiryKind, InquiryStatus
-from hospitality.platform.sales_access import SalesDepartment
+from hospitality.platform.sales_access import SalesDepartment, SalesPermission
 
 
 class MilestoneKey(enum.StrEnum):
@@ -103,8 +103,11 @@ OPTIONAL_STEPS: Final = frozenset({MilestoneKey.HALL_VIEWING})
 VALUE_REQUIRED: Final = frozenset(
     {MilestoneKey.OPERA_BLOCK, MilestoneKey.OPERA_BOOKING, MilestoneKey.INVOICE_ISSUED}
 )
-# Ставит только руководитель отдела (§5, §9); запрос цены и «Утвердить» — #1514.
-HEAD_ONLY_STEPS: Final = frozenset({MilestoneKey.PRICE_APPROVED})
+# Отметки, которые ставит и снимает только сотрудник с полномочием (spec 0108 §3); остальные —
+# любой, кто ведёт отдел. Утверждение версии предложения вместо отметки — spec 0106 (Н-2).
+STEP_PERMISSIONS: Final[dict[MilestoneKey, SalesPermission]] = {
+    MilestoneKey.PRICE_APPROVED: SalesPermission.APPROVE_PRICE,
+}
 
 # Какие виды ведёт отдел: номера — группы, брони, условия; залы — мероприятия и условия.
 KINDS_BY_DEPARTMENT: Final[dict[SalesDepartment, frozenset[InquiryKind]]] = {

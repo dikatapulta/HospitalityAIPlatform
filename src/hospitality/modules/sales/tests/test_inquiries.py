@@ -113,7 +113,7 @@ async def test_section_switched_off_is_not_found(hotel: Hotel) -> None:
     assert error.value.status_code == 404
 
 
-async def test_linked_inquiry_of_other_department_is_read_only(hotel: Hotel) -> None:
+async def test_linked_inquiry_of_other_department_is_a_link_card(hotel: Hotel) -> None:
     event = await create(
         hotel,
         sales_api.InquiryCreate(
@@ -127,22 +127,26 @@ async def test_linked_inquiry_of_other_department_is_read_only(hotel: Hotel) -> 
     rooms = await create(hotel, rooms_inquiry(15, linked_inquiry_id=event.id), hotel.events)
     with tenant_context(hotel.tenant_id):
         assert (await sales_api.get_inquiry(hotel.rooms, rooms.id)).editable
-        seen = await sales_api.get_inquiry(hotel.events, rooms.id)
-        assert seen.linked_inquiry_id == event.id
-        assert not seen.editable
         assert (await sales_api.get_inquiry(hotel.events, event.id)).linked_inquiry_id == rooms.id
         assert [i.id for i in await sales_api.list_inquiries(hotel.events)] == [event.id]
-        with pytest.raises(AppError) as error:
-            await sales_api.update_inquiry(
+        # Чужой отдел по связи видит карточку связи, а не запрос (spec 0108 §3).
+        for call in (
+            sales_api.get_inquiry(hotel.events, rooms.id),
+            sales_api.inquiry_total(hotel.events, rooms.id),
+            sales_api.list_payments(hotel.events, rooms.id),
+            sales_api.update_inquiry(
                 hotel.events, rooms.id, sales_api.InquiryUpdate(summary="Правка")
-            )
-        assert error.value.code == sales_api.ERR_SALES_FORBIDDEN
+            ),
+        ):
+            with pytest.raises(AppError) as error:
+                await call
+            assert error.value.code == sales_api.ERR_SALES_NOT_FOUND
         with pytest.raises(AppError) as error:
             await sales_api.create_inquiry(hotel.rooms, rooms_inquiry(linked_inquiry_id=rooms.id))
         assert error.value.status_code == 422
         with pytest.raises(AppError) as error:
             await sales_api.create_inquiry(hotel.rooms, rooms_inquiry(linked_inquiry_id=event.id))
-        assert error.value.code == sales_api.ERR_SALES_FORBIDDEN  # видит по связи, не правит
+        assert error.value.code == sales_api.ERR_SALES_NOT_FOUND  # чужой отдел не правит
 
 
 async def test_update_rederives_kind_until_first_milestone(hotel: Hotel) -> None:
@@ -180,10 +184,10 @@ async def test_client_contact_and_manager_checks(hotel: Hotel) -> None:
             await sales_api.create_inquiry(
                 hotel.rooms, rooms_inquiry(client_id=client.id, contact_id=contact.id)
             )
-        assert error.value.code == sales_api.ERR_SALES_NOT_FOUND
+        assert error.value.code == sales_api.ERR_SALES_ROLE_CLIENT
         with pytest.raises(AppError) as error:
             await sales_api.create_inquiry(hotel.rooms, rooms_inquiry(client_id=uuid.uuid4()))
-        assert error.value.code == sales_api.ERR_SALES_NOT_FOUND
+        assert error.value.code == sales_api.ERR_SALES_ROLE_CLIENT
         with pytest.raises(AppError) as error:
             await sales_api.create_inquiry(
                 hotel.rooms, rooms_inquiry(manager_user_id=hotel.events.user_id)
@@ -196,7 +200,9 @@ async def test_client_contact_and_manager_checks(hotel: Hotel) -> None:
             hotel.rooms, read.id, sales_api.InquiryUpdate(client_id=client.id)
         )
         assert (moved.client_id, moved.contact_id) == (client.id, None)
-        assigned = await sales_api.assign_inquiry_manager(hotel.rooms, read.id, hotel.rooms.user_id)
+        assigned = await sales_api.assign_inquiry_manager(
+            hotel.rooms_head, read.id, hotel.rooms.user_id
+        )
         assert assigned.manager_user_id == hotel.rooms.user_id
 
 

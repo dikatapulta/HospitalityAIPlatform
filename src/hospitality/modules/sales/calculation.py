@@ -19,9 +19,9 @@ from decimal import Decimal
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.sales.access import load_inquiry, sales_config
+from hospitality.modules.sales.access import load_inquiry, require_open, sales_config
+from hospitality.modules.sales.availability import refresh_availability
 from hospitality.modules.sales.client_models import SalesAgreement
-from hospitality.modules.sales.lifecycle import require_open
 from hospitality.modules.sales.models import InquiryKind, SalesInquiryLine
 from hospitality.modules.sales.schemas import (
     MAX_INQUIRY_LINES,
@@ -80,7 +80,8 @@ async def _lines(session: AsyncSession, inquiry_id: uuid.UUID) -> list[InquiryLi
 async def set_inquiry_lines(
     actor: SalesActor, inquiry_id: uuid.UUID, lines: Sequence[InquiryLineInput]
 ) -> InquiryTotal:
-    """Заменить строки расчёта открытого запроса целиком (повтор — тот же итог, P-8)."""
+    """Заменить строки расчёта открытого запроса целиком (повтор — тот же итог, P-8). Другие
+    даты, типы или число номеров снимают «Проверено в PMS» (§5)."""
     if len(lines) > MAX_INQUIRY_LINES:
         raise AppError(
             code=VALIDATION_ERROR_CODE,
@@ -95,6 +96,7 @@ async def set_inquiry_lines(
         for position, line in enumerate(lines, start=1):
             session.add(SalesInquiryLine(inquiry_id=row.id, position=position, **line.model_dump()))
         await session.flush()
+        await refresh_availability(session, row)
         total = compute_total(await _lines(session, row.id))
     logger.info(
         "sales.inquiry_lines_set",

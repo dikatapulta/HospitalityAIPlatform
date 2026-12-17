@@ -1,4 +1,5 @@
-"""ORM-модели клиентов отдела продаж (spec 0098 §3): клиент, контактное лицо, условия договора.
+"""ORM-модели клиентов отдела продаж (spec 0098 §3): клиент, контактное лицо, условия договора,
+реквизиты для счёта.
 
 Таблицы тенантные: канон RLS скопирован с `TenantIsolationCanary` (`platform/models.py`),
 RLS-блок — в миграции 0106 (копия канона 0002). Клиент общий для обоих отделов: у компании
@@ -22,6 +23,7 @@ from sqlalchemy import (
     LargeBinary,
     Numeric,
     String,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -130,3 +132,28 @@ class SalesAgreement(Base):
     commission_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+
+
+class SalesClientRequisites(Base):
+    """Реквизиты клиента для счёта (§3, spec 0100 §5): юридический адрес, ИИК, БИК, банк —
+    одни на клиента, к проживанию не привязаны (у банкета его нет). «Проверено бухгалтером» —
+    кто и когда; правка любого поля проверку снимает. Код контрагента в 1С ставит
+    «Связать с контрагентом 1С» (#1520). У частного заказчика ИИК — ПД (PII_REGISTRY)."""
+
+    __tablename__ = "sales_client_requisites"
+    __table_args__ = (UniqueConstraint("client_id", name="uq_sales_client_requisites_client_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True, default=current_tenant_id
+    )
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sales_clients.id", ondelete="CASCADE"))
+    legal_address: Mapped[str] = mapped_column(String(500))
+    iik: Mapped[str] = mapped_column(String(34))
+    bik: Mapped[str] = mapped_column(String(11))
+    bank_name: Mapped[str] = mapped_column(String(255))
+    onec_counterparty_code: Mapped[str | None] = mapped_column(String(64))
+    verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    verified_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    updated_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

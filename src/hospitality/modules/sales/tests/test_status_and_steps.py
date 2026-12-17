@@ -169,6 +169,7 @@ async def test_group_offer_needs_head_approved_price(hotel: Hotel) -> None:
         with pytest.raises(AppError) as error:
             await sales_api.unmark_milestone(hotel.rooms, group.id, Key.PRICE_APPROVED)
         assert error.value.code == sales_api.ERR_SALES_FORBIDDEN
+        await sales_api.mark_availability_checked(hotel.rooms, group.id)
         read = await sales_api.mark_milestone(hotel.rooms, group.id, offer)
     assert read.next_step is Key.OPERA_BLOCK
     assert [m.label for m in read.milestones] == ["Цена утверждена", "Предложение отправлено"]
@@ -178,6 +179,7 @@ async def test_offer_without_approval_when_hotel_allows(hotel: Hotel) -> None:
     await configure(hotel.tenant_id, group_price_needs_approval=False)
     group = await create(hotel, rooms_inquiry(30))
     with tenant_context(hotel.tenant_id):
+        await sales_api.mark_availability_checked(hotel.rooms, group.id)
         read = await sales_api.mark_milestone(
             hotel.rooms, group.id, sales_api.MilestoneMark(key=Key.OFFER_SENT)
         )
