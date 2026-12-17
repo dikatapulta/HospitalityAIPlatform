@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 
 import pytest
@@ -113,9 +114,11 @@ async def test_empty_app_secret_closes_webhook(
     enable_whatsapp(monkeypatch, WHATSAPP_APP_SECRET="")
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        # Подпись пустым ключом — тоже не пропуск.
+        # Подпись пустым ключом — тоже не пропуск: без проверки пустого секрета HMAC
+        # пустым ключом совпал бы.
         payload = webhook_payload(messages=[text_message("w1", "hi")])
-        response = await post_webhook(client, payload, signature=None)
+        signature = sign(json.dumps(payload).encode(), secret="")
+        response = await post_webhook(client, payload, signature=signature)
     get_settings.cache_clear()
     assert response.status_code == 403
     assert await _conversations(demo_tenant) == 0

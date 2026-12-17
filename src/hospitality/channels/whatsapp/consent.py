@@ -9,7 +9,10 @@
   дальнейших подсказок (`whatsapp_contacts.language`);
 - **экран — на каждое сообщение до согласия**, под лимитом spec 0023 по ключу чата:
   команды `/start` в WhatsApp нет, и гость, пролиставший экран, иначе остался бы без
-  кнопок. Повтор вебхука гасит ключ исходящего `guest:consent_prompt:<wamid>`.
+  кнопок. Повтор вебхука гасит ключ исходящего `guest:consent_prompt:<ref>` (`ref` —
+  хэш wamid, `normalize.message_ref`);
+- **ответ ЧП — один на окно чата** (`ceiling.emergency_reply_allowed`): перехват ЧП стоит
+  раньше лимита чата, а исходящее платное.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from hospitality.channels.common.consent import (
 )
 from hospitality.channels.common.greeting import greeting_text
 from hospitality.channels.common.store import notification_already_sent, record_consent
+from hospitality.channels.whatsapp.ceiling import emergency_reply_allowed
 from hospitality.channels.whatsapp.client import WhatsAppSender
 from hospitality.channels.whatsapp.normalize import bounded_key
 from hospitality.channels.whatsapp.outbound import ReplyDelivery, send_reply
@@ -116,11 +120,17 @@ async def _answer_emergency(
     sender: WhatsAppSender,
     correlation_id: str,
 ) -> bool:
-    """ЧП до согласия (spec 0029 §4): текст ЧП без записи и без тревоги; True — ответил."""
+    """ЧП до согласия (spec 0029 §4): текст ЧП без записи и без тревоги; True — перехвачено.
+
+    Повтор вебхука гасит ключ исходящего; новый ЧП-маркер того же чата внутри окна
+    `ceiling.EMERGENCY_REPLY_INTERVAL_SECONDS` остаётся без второго ответа.
+    """
     key = bounded_key("guest:emergency_before_consent:", normalized.idempotency_key)
 
     async def reply(text: str) -> None:
         if await notification_already_sent(key):
+            return
+        if not await emergency_reply_allowed(normalized.chat_id):
             return
         await send_reply(
             conversation_id,
@@ -215,7 +225,7 @@ async def _prompt(
         idempotency_key=key,
         buttons=consent_buttons(),
     )
-    if outcome.delivery is ReplyDelivery.LOST:
+    if outcome.delivery in (ReplyDelivery.LOST, ReplyDelivery.CAPPED):
         return
     logger.info(
         "guest_consent_required",

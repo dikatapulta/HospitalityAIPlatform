@@ -30,6 +30,7 @@ from hospitality.channels.whatsapp.guest import handle_guest_message
 from hospitality.channels.whatsapp.normalize import (
     CHANNEL,
     chat_key,
+    message_ref,
     message_time,
     normalize_message,
 )
@@ -163,7 +164,7 @@ async def _apply_status(status: WhatsAppStatus) -> None:
     """Статус отправленного → счётчик (§4.4); `failed` — WARNING с кодом Meta (§4.5)."""
     pricing = status.pricing
     await apply_status(
-        status.id,
+        message_ref(status.id),
         status.status,
         billable=pricing.billable if pricing is not None else None,
         pricing_category=pricing.category if pricing is not None else None,

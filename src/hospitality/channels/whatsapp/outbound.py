@@ -2,7 +2,9 @@
 
 Копия канона `channels/telegram/outbound.py`: отправка не роняет вебхук, не ушедшее
 встаёт в дожим (`redelivery.py`), в историю пишется только отправленное. Номер
-(`to`) — из вебхука или `whatsapp_contacts`; в логи идёт псевдоним `chat_id`.
+(`to`) — из вебхука или `whatsapp_contacts`; в логи идёт псевдоним `chat_id`, в историю
+и счётчик — `message_ref` вместо wamid. Каждый ответ тратит дневной потолок отеля
+(`ceiling.py`): сверх него не уходит и в дожим не встаёт.
 """
 
 from __future__ import annotations
@@ -12,7 +14,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from hospitality.channels.common.store import record_outbound_message
+from hospitality.channels.whatsapp.ceiling import within_daily_ceiling
 from hospitality.channels.whatsapp.client import WhatsAppApiError, WhatsAppSender
+from hospitality.channels.whatsapp.normalize import message_ref
 from hospitality.channels.whatsapp.redelivery import queue_undelivered_reply
 from hospitality.channels.whatsapp.store import record_sent
 from hospitality.shared.logging import get_logger
@@ -24,6 +28,7 @@ class ReplyDelivery(StrEnum):
     SENT = "sent"
     QUEUED = "queued"
     LOST = "lost"  # ERR-WHATSAPP-006 уже в логе
+    CAPPED = "capped"  # дневной потолок отеля выбран, ERR-WHATSAPP-007 уже в логе
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,8 @@ async def send_reply(
     buttons: list[tuple[str, str]] | None = None,
 ) -> ReplyOutcome:
     """Отправить текст (опц. с кнопками) и записать его исходящим `Message`."""
+    if not await within_daily_ceiling(chat_id):
+        return ReplyOutcome(ReplyDelivery.CAPPED)
     try:
         if buttons:
             wamid = await sender.send_buttons(to, text, buttons)
@@ -55,15 +62,16 @@ async def send_reply(
             conversation_id, chat_id, text, idempotency_key=idempotency_key, buttons=buttons
         )
         return ReplyOutcome(ReplyDelivery.QUEUED if queued else ReplyDelivery.LOST)
+    ref = message_ref(wamid) if wamid else None
     await record_outbound_message(
         conversation_id,
         text,
         correlation_id,
-        external_message_id=wamid,
+        external_message_id=ref,
         idempotency_key=idempotency_key,
     )
-    await record_sent(wamid, "buttons" if buttons else "text")
-    return ReplyOutcome(ReplyDelivery.SENT, wamid)
+    await record_sent(ref, "buttons" if buttons else "text")
+    return ReplyOutcome(ReplyDelivery.SENT, ref)
 
 
 def log_send_failure(error: Exception, *, chat_id: str) -> None:
