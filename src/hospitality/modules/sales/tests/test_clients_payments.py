@@ -26,6 +26,9 @@ from hospitality.shared.tenancy import tenant_context
 REMEMBER = "Директор не ест острое, звонить после 15:00"
 
 
+D = Decimal
+
+
 async def test_client_remember_is_encrypted(hotel: Hotel) -> None:
     with tenant_context(hotel.tenant_id):
         client = await sales_api.create_client(
@@ -174,17 +177,22 @@ async def test_payments(hotel: Hotel) -> None:
             hotel.rooms,
             read.id,
             sales_api.PaymentCreate(
-                kind=sales_api.PaymentKind.PREPAYMENT, amount=Decimal("500000"), due_date=today
+                kind=sales_api.PaymentKind.PREPAYMENT,
+                amount=Decimal("500000"),
+                due_date=today,
+                invoice_number=" 77 ",
             ),
         )
-        paid = await sales_api.mark_payment_paid(hotel.rooms, payment.id, basis=" П/п 77 ")
-        assert (paid.basis, paid.paid_by_user_id) == ("П/п 77", hotel.rooms.user_id)
-        with pytest.raises(AppError) as error:
-            await sales_api.mark_payment_paid(hotel.rooms, payment.id, basis="П/п 78")
-        assert error.value.code == sales_api.ERR_SALES_INVALID_TRANSITION
-        with pytest.raises(AppError) as error:
-            await sales_api.mark_payment_paid(hotel.rooms, payment.id, basis=" ")
-        assert error.value.status_code == 422
+        # Отметки «оплачено» нет: оплачено — подтверждённые распределения (spec 0107 §3).
+        assert (payment.confirmed, payment.closed, payment.invoice_number) == (D(0), False, "77")
+        with pytest.raises(ValueError, match="refund is created with confirmation"):
+            sales_api.PaymentCreate(
+                kind=sales_api.PaymentKind.REFUND, amount=Decimal("1"), due_date=today
+            )
+        changed = await sales_api.update_payment(
+            hotel.rooms, payment.id, sales_api.PaymentUpdate(amount=Decimal("400000"))
+        )
+        assert (changed.amount, changed.due_date) == (Decimal("400000"), today)
         await sales_api.change_inquiry_status(
             hotel.rooms,
             read.id,
@@ -192,21 +200,21 @@ async def test_payments(hotel: Hotel) -> None:
                 status=sales_api.InquiryStatus.LOST, lost_reason="trip_cancelled"
             ),
         )
-        refund = sales_api.PaymentCreate(
-            kind=sales_api.PaymentKind.REFUND, amount=Decimal("500000"), due_date=today
-        )
-        await sales_api.add_payment(hotel.rooms, read.id, refund)
         with pytest.raises(AppError) as error:
             await sales_api.add_payment(
                 hotel.rooms,
                 read.id,
-                refund.model_copy(update={"kind": sales_api.PaymentKind.BALANCE}),
+                sales_api.PaymentCreate(
+                    kind=sales_api.PaymentKind.BALANCE, amount=Decimal("1"), due_date=today
+                ),
             )
         assert error.value.code == sales_api.ERR_SALES_INVALID_TRANSITION
         kinds = [p.kind for p in await sales_api.list_payments(hotel.viewer, read.id)]
-        assert kinds == [sales_api.PaymentKind.PREPAYMENT, sales_api.PaymentKind.REFUND]
+        assert kinds == [sales_api.PaymentKind.PREPAYMENT]
         with pytest.raises(AppError) as error:
-            await sales_api.mark_payment_paid(hotel.rooms, uuid.uuid4(), basis="x")
+            await sales_api.update_payment(
+                hotel.rooms, uuid.uuid4(), sales_api.PaymentUpdate(due_date=today)
+            )
         assert error.value.code == sales_api.ERR_SALES_NOT_FOUND
 
 

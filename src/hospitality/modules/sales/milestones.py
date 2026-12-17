@@ -3,8 +3,10 @@
 Набор и порядок отметок — `steps.STEPS_BY_KIND`; отметка не из набора вида — 002. Порядок не
 навязывается: договор бывает подписан раньше счёта, а отметку забыли поставить вовремя. «Цена
 утверждена», «Предложение отправлено» и «Клиент принял предложение» рукой не ставятся и не
-снимаются (002): их ведёт переход версии предложения (`quote_flow.py`, spec 0106 §4). Повтор
-отметки — та же отметка без изменений (P-8); исправить значение — снять и поставить заново.
+снимаются (002): их ведёт переход версии предложения (`quote_flow.py`, spec 0106 §4); так же
+«Предоплата получена» и «Оплата получена» — их ставят подтверждённые деньги (`money.py`,
+spec 0107 §4). «Зал подтверждён» — только при закрытой предоплате (002). Повтор отметки — та же
+отметка без изменений (P-8); исправить значение — снять и поставить заново.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
     invalid_transition,
@@ -21,10 +24,17 @@ from hospitality.modules.sales.access import (
     sales_config,
 )
 from hospitality.modules.sales.events import SalesMilestoneMarked
-from hospitality.modules.sales.models import SalesMilestone
+from hospitality.modules.sales.models import SalesInquiry, SalesMilestone
+from hospitality.modules.sales.money import payment_reads, prepayment_closed
 from hospitality.modules.sales.schemas import InquiryRead, MilestoneMark, SalesActor
 from hospitality.modules.sales.service import build_read
-from hospitality.modules.sales.steps import QUOTE_STEPS, STEPS_BY_KIND, MilestoneKey
+from hospitality.modules.sales.steps import (
+    MONEY_STEPS,
+    NEEDS_PREPAYMENT,
+    QUOTE_STEPS,
+    STEPS_BY_KIND,
+    MilestoneKey,
+)
 from hospitality.platform.sales_access import SalesPermission
 from hospitality.shared.db import session_scope
 from hospitality.shared.events import publish
@@ -44,6 +54,7 @@ async def mark_milestone(
         require_open(row)
         if mark.key not in STEPS_BY_KIND[row.kind]:
             raise invalid_transition(f"{mark.key.value} is not a step of {row.kind.value}")
+        await _require_paid(session, row, mark.key)
         on_behalf_of = require(actor, SalesPermission.WORK, row.department)
         existing = await session.scalar(
             select(SalesMilestone).where(
@@ -107,3 +118,12 @@ async def unmark_milestone(
 def _refuse_quote_step(key: MilestoneKey) -> None:
     if key in QUOTE_STEPS:
         raise invalid_transition(f"{key.value} is set by a quote version, not by hand")
+    if key in MONEY_STEPS:
+        raise invalid_transition(f"{key.value} is set by confirmed payments, not by hand")
+
+
+async def _require_paid(session: AsyncSession, row: SalesInquiry, key: MilestoneKey) -> None:
+    """Шаг, которому нужна предоплата, — когда её вехи закрыты подтверждёнными деньгами или
+    «Продолжить без полной оплаты» (spec 0107 §4)."""
+    if key in NEEDS_PREPAYMENT and not prepayment_closed(await payment_reads(session, [row.id])):
+        raise invalid_transition(f"{key.value} needs a confirmed prepayment")

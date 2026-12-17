@@ -146,6 +146,8 @@ class SalesConfig(BaseModel):
     client_retention_days: int = Field(default=1095, ge=365, le=3650)
     # Дольше скольких дней отеля замещение не назначается (spec 0108 §4: 45).
     substitution_max_days: int = Field(default=45, ge=1, le=365)
+    # «Похоже на уже учтённое поступление»: та же сумма из другого источника ± дней (spec 0107 §4).
+    receipt_match_days: int = Field(default=5, ge=0, le=31)
 
     @field_validator("lost_reasons", "client_segments", "client_sources")
     @classmethod

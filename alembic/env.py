@@ -59,6 +59,9 @@ from hospitality.modules.sales import (
 )
 from hospitality.modules.sales import models as sales_models  # noqa: F401  (spec 0098)
 from hospitality.modules.sales import (
+    money_models as sales_money_models,  # noqa: F401  (spec 0107)
+)
+from hospitality.modules.sales import (
     quote_models as sales_quote_models,  # noqa: F401  (spec 0106)
 )
 from hospitality.modules.showroom import (

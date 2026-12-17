@@ -1,4 +1,5 @@
-"""Схемы границ запроса (spec 0098 §3–§5): кто действует, запрос, отметки, оплаты.
+"""Схемы границ запроса (spec 0098 §3–§5): кто действует, запрос, отметки. Деньги —
+`money_schemas.py` (spec 0107).
 
 `SalesActor` — личность, отметка и действующие замещения (spec 0108 §4): полномочие
 спрашивают у него (`can`), а не у отметки, — иначе заместитель не действовал бы «за» другого.
@@ -19,7 +20,6 @@ from hospitality.modules.sales.models import (
     InquiryKind,
     InquirySource,
     InquiryStatus,
-    PaymentKind,
 )
 from hospitality.modules.sales.steps import (
     KINDS_BY_DEPARTMENT,
@@ -293,25 +293,3 @@ class InquiryRead(BaseModel):
     def recipient_id(self) -> uuid.UUID | None:
         """Кто живёт или празднует: получатель услуг, не назван — заказчик (§3)."""
         return self.recipient_client_id or self.client_id
-
-
-class PaymentCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: PaymentKind
-    amount: Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
-    due_date: date
-
-
-class PaymentRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    inquiry_id: uuid.UUID
-    kind: PaymentKind
-    amount: Decimal
-    due_date: date
-    paid_at: datetime | None
-    paid_by_user_id: uuid.UUID | None
-    basis: str | None
-    created_at: datetime
