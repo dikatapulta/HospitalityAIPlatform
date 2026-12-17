@@ -14,8 +14,9 @@
   значение, которое сохранил Excel.
 
 Строка таблицы помнит номер строки файла — по нему потребитель называет строку в отказе.
-Пустые строки не возвращаются; ячейка длиннее `MAX_CELL_CHARS` обрезается, столбцы правее
-`MAX_TABLE_COLUMNS` не читаются.
+Пустые строки и пустые ячейки в конце строки не возвращаются; ячейка длиннее `MAX_CELL_CHARS`
+обрезается, столбцы правее `MAX_TABLE_COLUMNS` не читаются; строк, ячеек или знаков больше
+потолков — отказ `size` с номером строки.
 """
 
 from __future__ import annotations
@@ -35,9 +36,12 @@ from xml.parsers import expat
 MAX_TABLE_ROWS: Final = 100_000
 MAX_TABLE_COLUMNS: Final = 32
 MAX_CELL_CHARS: Final = 100
-# Знаков во всех ячейках: месяц отметок отеля — единицы мегабайт; потолок держит память
-# родителя, который получает таблицу из песочницы.
-MAX_TABLE_CHARS: Final = 24 * 1024 * 1024
+# Ячеек и знаков во всей таблице. Потолки держат память родителя, который получает таблицу
+# из песочницы: ячейка в нём — отдельный объект Python (~80 байт), и 100 000 строк по 32
+# ячейки занимали ~250 МБ процесса кабинета (sec#53). Под этими потолками худшая таблица —
+# ~75 МБ на пике. Месяц отметок отеля в 400 работников — около 30 000 строк по 10–13 ячеек.
+MAX_TABLE_CELLS: Final = 500_000
+MAX_TABLE_CHARS: Final = 8 * 1024 * 1024
 # Часть XLSX после распаковки: лист в 100 000 строк — десятки мегабайт, больше — бомба.
 _PART_MAX_BYTES: Final = 64 * 1024 * 1024
 _CHUNK: Final = 1024 * 1024
@@ -74,7 +78,7 @@ class TableError(ValueError):
         self.line = line
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TableRow:
     line: int
     cells: tuple[str, ...]
@@ -90,20 +94,31 @@ def read_table(data: bytes) -> tuple[TableRow, ...]:
 
 
 class _Rows:
-    """Непустые строки таблицы с потолками числа строк и знаков."""
+    """Непустые строки таблицы с потолками числа строк, ячеек и знаков.
+
+    Пустые ячейки в конце строки отбрасываются: они не несут данных, а в потолок ячеек шли бы.
+    """
 
     def __init__(self) -> None:
         self.rows: list[TableRow] = []
+        self._cells = 0
         self._chars = 0
 
     def add(self, line: int, cells: list[str]) -> None:
-        cut = tuple(cell.strip()[:MAX_CELL_CHARS] for cell in cells[:MAX_TABLE_COLUMNS])
-        if not any(cut):
+        cut = [cell.strip()[:MAX_CELL_CHARS] for cell in cells[:MAX_TABLE_COLUMNS]]
+        while cut and not cut[-1]:
+            cut.pop()
+        if not cut:
             return
+        self._cells += len(cut)
         self._chars += sum(len(cell) for cell in cut)
-        if len(self.rows) >= MAX_TABLE_ROWS or self._chars > MAX_TABLE_CHARS:
+        if (
+            len(self.rows) >= MAX_TABLE_ROWS
+            or self._cells > MAX_TABLE_CELLS
+            or self._chars > MAX_TABLE_CHARS
+        ):
             raise TableError(TableProblem.SIZE, line=line)
-        self.rows.append(TableRow(line, cut))
+        self.rows.append(TableRow(line, tuple(cut)))
 
 
 # --- CSV ----------------------------------------------------------------------

@@ -20,7 +20,8 @@ WebP и сам считает sha256.
 
 Третья операция — `read_table` (spec 0096 §3): строки CSV или XLSX, загруженного в кабинет
 (`file_table.read_table`). Ребёнок отвечает таблицей JSON, родитель проверяет её форму
-и потолки `file_table` — сверх них ответ не принимается.
+и потолки `file_table` — строк, ячеек, знаков и длины самого ответа до разбора JSON; сверх
+них ответ не принимается (sec#53).
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ from hospitality.platform.file_content import (
 )
 from hospitality.platform.file_table import (
     MAX_CELL_CHARS,
+    MAX_TABLE_CELLS,
+    MAX_TABLE_CHARS,
     MAX_TABLE_COLUMNS,
     MAX_TABLE_ROWS,
     TableError,
@@ -63,6 +66,9 @@ _STDERR_TAIL = 500
 # Операция ребёнка в argv рядом с назначениями файла: значения не пересекаются.
 _EXTRACT_TEXT = "extract_text"
 _READ_TABLE = "read_table"
+# Самый длинный ответ таблицей в потолках `file_table`: знак в JSON — до 6 байт (`\u0001`),
+# ячейка — кавычки и запятая, строка — номер и скобки. Длиннее — ребёнок вышел из потолков.
+TABLE_ANSWER_MAX_BYTES = 6 * MAX_TABLE_CHARS + 4 * MAX_TABLE_CELLS + 16 * MAX_TABLE_ROWS
 
 _semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     weakref.WeakKeyDictionary()
@@ -127,12 +133,17 @@ async def extract_text_isolated(data: bytes) -> ExtractedText:
 async def read_table_isolated(data: bytes) -> tuple[TableRow, ...]:
     """`file_table.read_table` в дочернем процессе (spec 0096 §3).
 
-    Таблица не читается — `TableError`; файл больше 10 МБ и таймаут — тоже вердикт о файле
-    (`size`); ребёнок умер без ответа или ответил не таблицей — `SandboxFailedError`.
+    Таблица не читается — `TableError`; файл больше 10 МБ, таймаут и ребёнок, убитый лимитом
+    на этом файле, — тоже вердикт о файле (`size`). Песочница не отвечает и на пустом входе
+    или ребёнок ответил не таблицей — `SandboxFailedError`: сбой среды, а не файла (issue #511).
     """
     if len(data) > DOCUMENT_MAX_BYTES:
         raise TableError(TableProblem.SIZE)
-    answer = await _run_child(_READ_TABLE, data)
+    try:
+        answer = await _run_child(_READ_TABLE, data)
+    except SandboxFailedError:
+        await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+        raise TableError(TableProblem.SIZE) from None
     if answer is None:
         raise TableError(TableProblem.SIZE)
     header, body = answer
@@ -146,6 +157,8 @@ async def read_table_isolated(data: bytes) -> tuple[TableRow, ...]:
 
 def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
     """Таблица из ответа ребёнка — только в форме и потолках `file_table`."""
+    if len(body) > TABLE_ANSWER_MAX_BYTES:
+        raise SandboxFailedError("sandbox returned a table over the ceilings")
     try:
         raw = json.loads(body)
     except ValueError:
@@ -153,6 +166,7 @@ def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
     if not isinstance(raw, list) or len(raw) > MAX_TABLE_ROWS:
         raise SandboxFailedError("sandbox returned a malformed table")
     rows: list[TableRow] = []
+    cells = chars = 0
     for item in raw:
         if not (
             isinstance(item, list)
@@ -163,6 +177,10 @@ def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
             and all(isinstance(cell, str) and len(cell) <= MAX_CELL_CHARS for cell in item[1])
         ):
             raise SandboxFailedError("sandbox returned a malformed table")
+        cells += len(item[1])
+        chars += sum(map(len, item[1]))
+        if cells > MAX_TABLE_CELLS or chars > MAX_TABLE_CHARS:
+            raise SandboxFailedError("sandbox returned a table over the ceilings")
         rows.append(TableRow(item[0], tuple(item[1])))
     return tuple(rows)
 
