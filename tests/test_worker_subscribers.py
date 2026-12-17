@@ -42,6 +42,10 @@ EXPECTED_SUBSCRIBERS = {
     "telegram_reply.undelivered": [
         "hospitality.channels.telegram.redelivery.register.<locals>.on_telegram_reply_undelivered",
     ],
+    "whatsapp_outbound.ceiling_reached": [
+        "hospitality.channels.whatsapp.ceiling.build_ceiling_alert_handler"
+        ".<locals>.alert_whatsapp_ceiling_reached",
+    ],
     "whatsapp_reply.undelivered": [
         "hospitality.channels.whatsapp.redelivery.register.<locals>.on_whatsapp_reply_undelivered",
     ],
