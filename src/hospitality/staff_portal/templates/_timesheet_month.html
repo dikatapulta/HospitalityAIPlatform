@@ -1,0 +1,50 @@
+{# Вкладка «Табель» (spec 0096 §6, #1477): отбор, «Скачать Excel» (§7, #1478), строка на работника —
+   дни месяца и итоги. В клетке — часы или код; точка — «Ждёт решения», карандаш — «Исправлено
+   вручную». Клетка открывает карточку дня ([data-open-day] в строке [data-employee]).
+   Контекст — timesheet_month.month_context. #}
+{% include "_timesheet_month_head.html" %}
+<form class="card form ts-filters" method="get" action="{{ tabs[0].href }}">
+  <label for="ts-month">Месяц<input id="ts-month" type="month" name="month" value="{{ month_value }}" required></label>
+  <label for="ts-department">Подразделение
+    <select id="ts-department" name="department">
+      <option value="">Все подразделения</option>
+      {% for item in departments %}<option{% if item == department %} selected{% endif %}>{{ item }}</option>{% endfor %}
+    </select>
+  </label>
+  <label for="ts-search">Поиск<input id="ts-search" type="search" name="q" value="{{ search }}" placeholder="ФИО или табельный номер" autocomplete="off"></label>
+  <button type="submit" class="btn btn-outline">Показать</button>
+  <a class="btn btn-outline" href="{{ export_href }}?month={{ month_value }}">Скачать Excel</a>
+  <p class="hint">Файл для бухгалтерии: табель месяца, строки для загрузки в 1С и исправления. Пока месяц не закрыт, это черновик.</p>
+</form>
+
+<section class="page-section">
+{% if rows %}
+<div class="ts-scroll">
+<table class="data-table ts-grid">
+  <thead>
+    <tr>
+      <th scope="col" class="ts-grid-name">Работник</th>
+      {% for item in dates %}<th scope="col" class="ts-grid-day{% if item.weekend %} is-weekend{% endif %}">{{ item.day }}<span class="ts-note">{{ item.weekday }}</span></th>{% endfor %}
+      <th scope="col" class="ts-total">Дней</th><th scope="col" class="ts-total">Часов</th>
+      <th scope="col" class="ts-total">Ночных</th><th scope="col" class="ts-total">Выходные и праздники</th>
+      <th scope="col" class="ts-total">Сверхурочно</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr data-employee="{{ row.id }}">
+      <th scope="row" class="ts-grid-name">{{ row.full_name }}<span class="ts-note">{{ row.personnel_number }}</span></th>
+      {% for cell in row.cells %}<td><button type="button" class="ts-cell" data-open-day="{{ cell.date }}">{{ cell.text }}{% if cell.pending %}<span class="ts-dot" title="Ждёт решения"><span class="ts-sr">Ждёт решения</span></span>{% endif %}{% if cell.corrected %}<span class="ts-pencil" title="Исправлено вручную" aria-hidden="true">✎</span><span class="ts-sr">Исправлено вручную</span>{% endif %}</button></td>{% endfor %}
+      {% for total in row.totals %}<td class="ts-total">{{ total }}</td>{% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="hint ts-legend"><span class="ts-dot" aria-hidden="true"></span> — ждёт решения · ✎ — исправлено вручную · В — выходной по графику. Нажмите на день, чтобы открыть карточку.</p>
+{% elif search or department %}
+<p class="hint">Никого не нашли — измените отбор.</p>
+{% else %}
+<p class="hint">Работников пока нет — добавьте их на вкладке «Работники».</p>
+{% endif %}
+</section>

@@ -7,8 +7,10 @@
 
 Кто зовёт: пачка отметок (`sync.ingest_punches`) — дни вокруг новых отметок той же транзакцией;
 проход синхронизации — последние семь дней у всех работников (смена кончилась без отметок, сессия
-закрылась); сопоставление номера и назначение графика — дни работника. Правила и праздники
-отеля применяются к дням, пересчитанным после их смены; прошлый период — `recalculate_days`.
+закрылась); сопоставление номера и назначение графика — дни работника; исправление дня и повторное
+открытие месяца (#1477). Правила и праздники отеля применяются к дням, пересчитанным после их
+смены; прошлый период — `recalculate_days`. Исправления человека входят в расчёт поверх отметок
+(`journal.py`), дни закрытого месяца не пересчитываются и не удаляются.
 """
 
 from __future__ import annotations
@@ -24,6 +26,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.timesheet.calc import CALC_VERSION, DayResult, PunchMark, calculate_days
+from hospitality.modules.timesheet.journal import (
+    DayEffect,
+    bare_result,
+    closed_months,
+    corrected_plans,
+    decided,
+    load_effects,
+    month_of,
+)
 from hospitality.modules.timesheet.models import (
     TimesheetClockId,
     TimesheetDay,
@@ -33,7 +44,7 @@ from hospitality.modules.timesheet.models import (
     TimesheetScheduleAssignment,
 )
 from hospitality.modules.timesheet.plan import AssignedSchedule, local_midnight, plan_days
-from hospitality.modules.timesheet.schemas import DayRead, ShiftSpec
+from hospitality.modules.timesheet.schemas import BLOCKING_DEVIATIONS, DayRead, ShiftSpec
 from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.logging import get_logger
@@ -67,6 +78,7 @@ _DAY_FIELDS: Final = (
     "overtime_minutes",
     "absence_code",
     "needs_decision",
+    "corrected",
     "deviations",
     "calc_version",
 )
@@ -107,10 +119,11 @@ async def recalculate_in_session(
         return 0
     config = config or await hotel_config()
     now = now or utc_now()
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"timesheet_days:{current_tenant_id()}"},
-    )
+    await lock_days(session)
+    closed = await closed_months(session, date_from, date_to)
+    dates = [day for day in date_range(date_from, date_to) if month_of(day) not in closed]
+    if not dates:
+        return 0
     query = select(TimesheetEmployee)
     if employee_ids is not None:
         query = query.where(TimesheetEmployee.id.in_(employee_ids))
@@ -121,17 +134,18 @@ async def recalculate_in_session(
     zone, holidays = config.tzinfo, frozenset(config.holidays)
     margin = timedelta(days=_PLAN_MARGIN_DAYS)
     plan_dates = date_range(date_from - margin, date_to + margin)
-    dates = date_range(date_from, date_to)
     assignments = await load_assignments(session, ids)
+    effects = await load_effects(session, ids, plan_dates[0], plan_dates[-1])
     punches = await _punches(
         session,
         ids,
         local_midnight(date_from - timedelta(days=_PUNCH_MARGIN_DAYS), zone),
         local_midnight(date_to + timedelta(days=_PUNCH_MARGIN_DAYS), zone),
     )
-    stored = await _stored_days(session, ids, date_from, date_to)
+    stored = await _stored_days(session, ids, dates)
     changed = 0
     for employee in employees:
+        own = effects.get(employee.id, {})
         plans = plan_days(
             assignments.get(employee.id, []),
             plan_dates,
@@ -141,6 +155,7 @@ async def recalculate_in_session(
             employed_from=employee.hired_on,
             employed_to=employee.dismissed_on,
         )
+        plans, manual = corrected_plans(plans, own, zone=zone, rules=config.timesheet)
         results = calculate_days(
             plans,
             punches.get(employee.id, []),
@@ -149,9 +164,22 @@ async def recalculate_in_session(
             holidays=holidays,
             now=now,
             dates=dates,
+            manual=manual,
         )
-        changed += await _write(session, employee.id, results, stored.get(employee.id, {}), now)
+        fresh = {result.work_date: _values(result, own.get(result.work_date)) for result in results}
+        for day in dates:
+            if day in own and day not in fresh:
+                fresh[day] = _values(bare_result(day, plans.get(day)), own[day])
+        changed += await _write(session, employee.id, fresh, stored.get(employee.id, {}), now)
     return changed
+
+
+async def lock_days(session: AsyncSession) -> None:
+    """Транзакционный замок дней отеля: пересчёт, исправление и закрытие месяца — по очереди."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"timesheet_days:{current_tenant_id()}"},
+    )
 
 
 async def recalculate_for_punches(
@@ -283,12 +311,13 @@ async def _punches(
 
 
 async def _stored_days(
-    session: AsyncSession, employee_ids: Collection[uuid.UUID], date_from: date, date_to: date
+    session: AsyncSession, employee_ids: Collection[uuid.UUID], dates: Sequence[date]
 ) -> dict[uuid.UUID, dict[date, dict[str, Any]]]:
+    """Записанные дни на `dates` (только открытые месяцы: дни закрытого не трогаются)."""
     rows = await session.scalars(
         select(TimesheetDay).where(
             TimesheetDay.employee_id.in_(employee_ids),
-            TimesheetDay.work_date.between(date_from, date_to),
+            TimesheetDay.work_date.in_(dates),
         )
     )
     found: defaultdict[uuid.UUID, dict[date, dict[str, Any]]] = defaultdict(dict)
@@ -297,7 +326,8 @@ async def _stored_days(
     return dict(found)
 
 
-def _values(result: DayResult) -> dict[str, Any]:
+def _values(result: DayResult, effect: DayEffect | None) -> dict[str, Any]:
+    deviations = decided(result, effect)
     return {
         "schedule_id": result.schedule_id,
         "shift_start": result.shift_start,
@@ -310,11 +340,12 @@ def _values(result: DayResult) -> dict[str, Any]:
         "night_minutes": result.night_minutes,
         "holiday_minutes": result.holiday_minutes,
         "over_schedule_minutes": result.over_schedule_minutes,
-        # Признанные сверхурочные и код отсутствия ставит исправление (#1477), не отметки.
-        "overtime_minutes": 0,
-        "absence_code": None,
-        "needs_decision": result.needs_decision,
-        "deviations": [item.model_dump(mode="json") for item in result.deviations],
+        # Признанные сверхурочные и код отсутствия ставит только исправление, не отметки.
+        "overtime_minutes": (effect.overtime_minutes or 0) if effect else 0,
+        "absence_code": effect.absence_code if effect else None,
+        "needs_decision": any(item.kind in BLOCKING_DEVIATIONS for item in deviations),
+        "corrected": effect is not None,
+        "deviations": [item.model_dump(mode="json") for item in deviations],
         "calc_version": CALC_VERSION,
     }
 
@@ -322,11 +353,10 @@ def _values(result: DayResult) -> dict[str, Any]:
 async def _write(
     session: AsyncSession,
     employee_id: uuid.UUID,
-    results: Sequence[DayResult],
+    fresh: dict[date, dict[str, Any]],
     stored: dict[date, dict[str, Any]],
     now: datetime,
 ) -> int:
-    fresh = {result.work_date: _values(result) for result in results}
     rows = [
         {
             "id": uuid.uuid4(),

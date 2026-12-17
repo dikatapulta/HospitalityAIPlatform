@@ -45,3 +45,45 @@
 .ts-result { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 .ts-result-summary { margin: 0; font-weight: 600; }
 .ts-result select { min-width: 0; max-width: 100%; }
+/* Вкладки месяца (#1477): отбор в строку, на телефоне — друг под другом (канон .ts-export). */
+.ts-filters { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.ts-filters label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; min-width: 0; }
+.ts-filters select { min-width: 0; max-width: 100%; }
+.ts-filters .btn { flex: 0 0 auto; }
+.ts-filters .hint { flex-basis: 100%; margin: 0; }
+.ts-month-state { display: flex; flex-direction: column; gap: 8px; }
+.ts-month-status { margin: 0; }
+.ts-month-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ts-month-actions .hint { margin: 0; }
+.ts-month-journal ul { margin: 8px 0 0; padding-left: 20px; }
+/* Сетка месяца: ФИО прилипает слева, дни — узкие клетки-кнопки, таблица листается вбок. */
+.ts-grid { border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
+.ts-grid th, .ts-grid td { padding: 0; text-align: center; white-space: nowrap; }
+.ts-grid .ts-grid-name {
+  position: sticky; left: 0; z-index: 1; min-width: 180px; padding: 4px 8px;
+  text-align: left; white-space: normal; background: var(--card);
+}
+.ts-grid-day { min-width: 34px; padding: 4px 2px; }
+.ts-grid-day.is-weekend { color: var(--muted); }
+.ts-grid .ts-total { padding: 4px 8px; font-weight: 600; }
+.ts-cell {
+  position: relative; display: block; width: 100%; min-width: 34px; min-height: 36px; padding: 4px 2px;
+  border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.ts-cell:hover, .ts-cell:focus-visible { background: var(--surface-2); }
+.ts-dot {
+  position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--danger);
+}
+.ts-legend .ts-dot { position: static; display: inline-block; vertical-align: middle; }
+.ts-pencil { position: absolute; bottom: 1px; right: 2px; font-size: 10px; color: var(--muted); }
+/* «Требует внимания»: день и работник — кнопкой, отклонения — рядом. */
+.ts-attention { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.ts-attention li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.ts-attention li:first-child { border-top: 0; }
+.ts-attention-day { border: 0; background: none; padding: 0; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+/* Карточка дня в панели. */
+.ts-card { display: flex; flex-direction: column; gap: 12px; }
+.ts-card p { margin: 0; }
+.ts-plain { margin: 4px 0 0; padding-left: 20px; }
+.ts-pair { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.ts-pair label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 120px; min-width: 0; }

@@ -111,11 +111,14 @@ def plan_days(
         if spec is None or (holiday and assignment.holidays_off):
             plans[day] = DayPlan(day, assignment.schedule_id, None, holiday)
             continue
-        plans[day] = DayPlan(day, assignment.schedule_id, _planned(spec, day, zone, rules), holiday)
+        plans[day] = DayPlan(
+            day, assignment.schedule_id, planned_shift(spec, day, zone, rules), holiday
+        )
     return plans
 
 
-def _planned(spec: ShiftSpec, day: date, zone: tzinfo, rules: TimesheetConfig) -> PlannedShift:
+def planned_shift(spec: ShiftSpec, day: date, zone: tzinfo, rules: TimesheetConfig) -> PlannedShift:
+    """Смена `spec` в день `day` по поясу отеля; у исправления «Другая смена» — тоже."""
     start = datetime.combine(day, spec.start, tzinfo=zone).astimezone(UTC)
     end_day = day if spec.end > spec.start else day + timedelta(days=1)
     end = datetime.combine(end_day, spec.end, tzinfo=zone).astimezone(UTC)

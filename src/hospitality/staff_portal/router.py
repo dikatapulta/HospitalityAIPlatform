@@ -93,6 +93,7 @@ from hospitality.staff_portal import (
     team_invites_api,
     timesheet_api,
     timesheet_files_api,
+    timesheet_month_api,
     timesheet_pages,
     turnover_api,
 )
@@ -245,3 +246,4 @@ router.include_router(hotel_sections_api.router)
 router.include_router(staff_help_api.router)
 router.include_router(timesheet_api.router)
 router.include_router(timesheet_files_api.router)
+router.include_router(timesheet_month_api.router)

@@ -1,5 +1,5 @@
-"""Экраны «Табеля»: вкладки «Работники», «Графики» (spec 0096 §6; #1477 PR 1)
-и «Сверка» (§8; #1479).
+"""Экраны «Табеля»: вкладки «Работники», «Графики» (spec 0096 §6; #1477) и «Сверка» (§8; #1479);
+общее страницы — шапка и вкладки. Вкладки месяца — `timesheet_month.py`.
 
 Данные — только через `modules/timesheet/api.py`; здесь — строки экрана по-русски. Дни
 недели и сутки — местное время отеля: «сегодня» для колонки «График» — по его поясу.
@@ -20,10 +20,14 @@ from hospitality.shared.db import utc_now
 from hospitality.shared.humanize import plural
 from hospitality.staff_portal import timesheet
 
+TAB_MONTH: Final = "month"
+TAB_ATTENTION: Final = "attention"
 TAB_WORKERS: Final = "workers"
 TAB_SCHEDULES: Final = "schedules"
 TAB_RECONCILE: Final = "reconcile"
 _TABS: Final = (
+    (TAB_MONTH, "Табель"),
+    (TAB_ATTENTION, "Требует внимания"),
     (TAB_WORKERS, "Работники"),
     (TAB_SCHEDULES, "Графики"),
     (TAB_RECONCILE, "Сверка"),
@@ -74,9 +78,16 @@ def hotel_today(config: TenantConfig) -> date:
 
 
 def tabs(staff: StaffContext, current: str) -> list[dict[str, Any]]:
+    """Вкладки; «Табель» — адрес раздела из меню. Выбранный месяц между вкладками месяца
+    переносит шаблон (`month_value`)."""
     base = f"/staff/{staff.tenant_slug}/timesheet"
     return [
-        {"key": key, "title": title, "href": f"{base}/{key}", "current": key == current}
+        {
+            "key": key,
+            "title": title,
+            "href": base if key == TAB_MONTH else f"{base}/{key}",
+            "current": key == current,
+        }
         for key, title in _TABS
     ]
 
@@ -230,7 +241,7 @@ _BUILDERS: Final = {
 
 async def page_context(staff: StaffContext, config: TenantConfig, tab: str) -> dict[str, Any]:
     """Общее страницы: шапка, вкладки, право править, адрес действий и данные вкладки."""
-    builder = _BUILDERS[tab]
+    builder = _BUILDERS.get(tab)
     return {
         "tenant_name": staff.tenant_name,
         "tenant_slug": staff.tenant_slug,
@@ -242,5 +253,5 @@ async def page_context(staff: StaffContext, config: TenantConfig, tab: str) -> d
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/timesheet",
         "export_href": f"/staff/{staff.tenant_slug}/timesheet/export",
         "export_month": hotel_today(config).strftime("%Y-%m"),
-        **await builder(staff, config),
+        **(await builder(staff, config) if builder is not None else {}),
     }

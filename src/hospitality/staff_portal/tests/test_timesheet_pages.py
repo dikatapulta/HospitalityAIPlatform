@@ -1,6 +1,6 @@
-"""«Табель» в кабинете (spec 0096 §6, §8; #1477 PR 1): кто видит раздел, кто правит, и путь
+"""«Табель» в кабинете (spec 0096 §6, §8; #1477): кто видит раздел, кто правит, и путь
 ведущего табель — работник, график с даты, номер терминала без работника; файл месяца для 1С
-(§7, #1478) — ведущему и смотрящему.
+(§7, #1478) — ведущему и смотрящему с вкладки «Табель».
 
 Раздел открывает только отметка доступа: менеджер и суперадмин без неё — 404, смотрящий
 видит без кнопок и получает 403 на действие. Отметку ставит суперадмин в «Сотрудниках».
@@ -132,8 +132,8 @@ async def test_only_the_mark_opens_the_section_and_only_superadmin_sets_it(
     assert "ведёт табель" in seen and "смотрит табель" in seen
 
     await submit_login(keeper, keeper_login)
-    redirect = await keeper.get(f"{HOME}/timesheet")
-    assert redirect.status_code == 303 and redirect.headers["location"] == WORKERS
+    month_page = await keeper.get(f"{HOME}/timesheet")
+    assert month_page.status_code == 200 and "Требует внимания" in month_page.text
     page = (await keeper.get(WORKERS)).text
     assert "Добавить работника" in page and f'href="{HOME}/timesheet"' in page
 
@@ -258,9 +258,9 @@ async def test_viewer_downloads_month_file_and_others_do_not(
     await submit_login(client, viewer_login)
     await submit_login(second_client, portal_hotel.login)  # менеджер без отметки
 
-    page = (await client.get(WORKERS)).text
-    assert f'action="{EXPORT}"' in page and "Скачать Excel" in page
+    page = (await client.get(f"{HOME}/timesheet")).text
     this_month = utc_now().astimezone(ZONE).strftime("%Y-%m")
+    assert f'href="{EXPORT}?month={this_month}"' in page and "Скачать Excel" in page
     assert f'value="{this_month}"' in page
 
     response = await client.get(EXPORT, params={"month": "2026-11"})

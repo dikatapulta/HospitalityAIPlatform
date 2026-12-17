@@ -1,0 +1,44 @@
+{# Шапка вкладок месяца «Табеля» (spec 0096 §6, §8; #1477): плашки, состояние месяца, «Закрыть месяц»,
+   «Открыть месяц заново», журнал месяца. Контекст — timesheet_month._month_header.
+   Контракт timesheet_month.js: [data-month-state] (data-month — ГГГГ-ММ, data-months-endpoint) /
+   [data-close-month] (data-confirm-text — вопрос перед окном подтверждения; окно — _memo_confirm.html,
+   window.NecturnMemoConfirm.run(месяц, {kind: "close"})) / [data-reopen-toggle] раскрывает
+   [data-reopen-form] (поле reason) / [data-month-status] — отказ. Клетка дня и строка «Требует
+   внимания» — [data-open-day]=ГГГГ-ММ-ДД внутри [data-employee]=id: открывают карточку дня. #}
+{% if trial_banner %}
+<div class="card notice notice-info" role="note">{{ icon("info") }}<p>{{ trial_banner }}</p></div>
+{% endif %}
+{% if pending_banner %}
+<div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>{{ pending_banner }}{% if tab != "attention" %} <a href="{{ attention_href }}?month={{ month_value }}">Требует внимания</a>{% endif %}</p></div>
+{% endif %}
+{% if unmapped_banner %}
+<div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>{{ unmapped_banner }} <a href="{{ workers_href }}#unmapped">Сопоставить</a></p></div>
+{% endif %}
+<section class="card ts-month-state" data-month-state data-month="{{ month_value }}" data-months-endpoint="{{ months_endpoint }}">
+  <p class="ts-month-status"><strong>{{ month_title | capitalize }}</strong> · {{ month_status }}</p>
+  {% if can_close %}
+  <div class="ts-month-actions">
+    <button type="button" class="btn btn-primary" data-close-month data-confirm-text="{{ close_confirm }}"{% if close_refused %} disabled{% endif %}>Закрыть месяц</button>
+    {% if close_refused %}<p class="hint">{{ close_refused }}</p>{% endif %}
+  </div>
+  {% elif not_ended %}
+  <p class="hint">{{ not_ended }}</p>
+  {% endif %}
+  {% if can_reopen %}
+  <button type="button" class="btn btn-outline" data-reopen-toggle aria-expanded="false">Открыть месяц заново</button>
+  <form class="form" data-reopen-form hidden>
+    <label for="ts-reopen-reason">Причина</label>
+    <textarea id="ts-reopen-reason" name="reason" maxlength="{{ max_reopen_reason }}" rows="2" required></textarea>
+    <p class="hint">Причина останется в журнале месяца.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Открыть месяц заново</button>
+  </form>
+  {% endif %}
+  <p class="error" data-month-status role="alert" hidden></p>
+  {% if month_journal %}
+  <details class="ts-month-journal">
+    <summary>Журнал месяца</summary>
+    <ul>{% for line in month_journal %}<li>{{ line }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>

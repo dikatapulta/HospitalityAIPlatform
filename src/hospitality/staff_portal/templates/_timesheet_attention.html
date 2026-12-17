@@ -1,0 +1,25 @@
+{# Вкладка «Требует внимания» (spec 0096 §5 п. 4, §6; #1477): дни месяца с отклонениями — сначала
+   ждущие решения (без них месяц не закрыть), ниже — для сведения. Строка открывает карточку дня
+   ([data-open-day] в [data-employee]). Контекст — timesheet_month.attention_context. #}
+{% include "_timesheet_month_head.html" %}
+<form class="card form ts-filters" method="get" action="{{ attention_href }}">
+  <label for="ts-month">Месяц<input id="ts-month" type="month" name="month" value="{{ month_value }}" required></label>
+  <button type="submit" class="btn btn-outline">Показать</button>
+</form>
+{% for section, items, empty in (("Ждут решения", pending, "Дней, ждущих решения, нет."), ("Для сведения", info, "Ничего для сведения.")) %}
+<section class="card page-section">
+  <h2 class="section-title">{{ section }}</h2>
+  {% if items %}
+  <ul class="ts-attention">
+    {% for item in items %}
+    <li data-employee="{{ item.employee_id }}">
+      <button type="button" class="ts-attention-day" data-open-day="{{ item.date }}"><span class="ts-note">{{ item.day }}</span> {{ item.full_name }}</button>
+      <span>{{ item.texts | join(" · ") }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">{{ empty }}</p>
+  {% endif %}
+</section>
+{% endfor %}
