@@ -294,7 +294,8 @@
   записи по сроку отеля, строки журнала выгрузок — тем же сроком от выгрузки; требование — тем же сроком от создания, но пока хранится объяснительная
   по нему, живёт и оно; фото требования удаляется до строки. Файлы вложений истёкших записей —
   до их строк, под блокировкой записей (прикрепление ждёт); не удалился хоть один — запись
-  ждёт следующего прохода целиком.
+  ждёт следующего прохода целиком. Действующий образец ушедшего из отеля (учётка не `active` или
+  членство отозвано) гасится (`samples.revoke_departed_samples`, sec#46), погашенный без ссылок листа — удаляется.
 
 Коды — [errors.md](../../../../docs/runbooks/errors.md): ERR-MEMO-001 (404), -002 (409), -003 (409).
 
@@ -381,7 +382,7 @@ tenancy), `hospitality.platform` — `config` (конфиг отеля), `field_
 `memo_demand_photo_cleanup_failed` (WARNING), `memo_attachment_added` (position, content_type,
 size_bytes), `memo_attachment_removed`, `memo_attachment_cleanup_failed` (WARNING),
 `memo_attachment_file_missing` (WARNING: строка есть, файла нет — ERR-FILES-006), `memo_signature_sample_set`,
-`memo_signature_sample_revoked`, `memo_content_changed_after_send` (WARNING),
+`memo_signature_sample_revoked`, `memo_signature_samples_departed_revoked` (revoked), `memo_content_changed_after_send` (WARNING),
 `memo_retention_config_unavailable` (WARNING), `memo_archive_exported` (month, selection, memos,
 unfinished, method), `memo_archive_selection_too_large` (WARNING: число записок и байтов),
 `memo_archive_denied` (WARNING), `memo_archive_unreadable` (WARNING, запись, из-за которой
