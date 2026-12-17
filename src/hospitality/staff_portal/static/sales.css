@@ -1,0 +1,59 @@
+/* «Продажи» (spec 0098 §4, #1513): список запросов и клиентов, карточки, шаги.
+ * Цвета и размеры — токенами theme.css; компоненты — канон styles.css. */
+.sales-page { display: flex; flex-direction: column; gap: 16px; }
+.sales-page .page-head-text { flex: 1 1 auto; }
+.sales-page .page-head { flex-wrap: wrap; gap: 8px 12px; }
+
+/* Канал и вид, поиск клиента: в строку, на телефоне — друг под другом. */
+.sales-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.sales-filters label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.sales-filters select, .sales-filters input { min-width: 0; max-width: 100%; }
+.sales-grow { flex: 3 1 240px; }
+
+.sales-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sales-row { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; }
+.sales-row:hover { background: var(--row-hover); }
+.sales-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.sales-row-head .badge { margin-left: auto; }
+.sales-row-summary { overflow-wrap: anywhere; }
+.sales-marks { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.sales-mark { font-size: var(--fs-sm); font-weight: 600; color: var(--warn-title); }
+
+/* Два поля рядом (заезд и выезд, номера и гости); на узком экране — друг под другом. */
+.sales-pair { display: grid; gap: 8px 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.sales-pair label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sales-rates { border: 0; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sales-rates legend { padding: 0; margin-bottom: 4px; }
+
+.sales-fields { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px 16px; margin: 0; }
+.sales-fields dt { color: var(--muted); }
+.sales-fields dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
+.sales-summary { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.sales-scroll { overflow-x: auto; }
+
+.sales-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.sales-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sales-hint { align-items: flex-start; }
+.sales-hint-body { display: flex; flex-direction: column; gap: 8px; }
+.sales-hint-body p { margin: 0; }
+
+.sales-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sales-step { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.sales-step:first-child { border-top: 0; }
+.sales-step-mark {
+  flex: none; width: 22px; height: 22px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: inset 0 0 0 1.5px var(--field-line);
+}
+.sales-step.is-done .sales-step-mark { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.sales-step.is-current .sales-step-mark { box-shadow: inset 0 0 0 2px var(--accent-text); }
+.sales-step.is-current .sales-step-text { font-weight: 600; }
+.sales-step-text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.sales-next { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.sales-next-title { margin: 0; font-size: var(--fs-base); font-weight: 600; }
+.sales-inline { max-width: 420px; }
+
+.sales-log, .sales-plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sales-note { margin: 4px 0 0; white-space: pre-line; color: var(--muted); }
+.sales-agreement { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.sales-agreement p { margin: 0; }

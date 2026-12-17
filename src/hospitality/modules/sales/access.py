@@ -14,7 +14,9 @@ import uuid
 from datetime import date
 from typing import Final
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.schemas import SalesActor
@@ -101,14 +103,41 @@ def require(
     raise not_found()
 
 
-def require_edit(actor: SalesActor, department: SalesDepartment) -> None:
-    require(actor, SalesPermission.WORK, department)
+def require_edit(actor: SalesActor, department: SalesDepartment) -> uuid.UUID | None:
+    """`work` в отделе; возвращает, за кого действует заместитель."""
+    return require(actor, SalesPermission.WORK, department)
 
 
-def require_any(actor: SalesActor, permission: SalesPermission) -> None:
-    """Общее для отделов (клиенты, реквизиты): полномочие хоть в одном отделе, иначе 006."""
-    if not any(actor.can(permission, department) for department in SalesDepartment):
+def require_any(actor: SalesActor, permission: SalesPermission) -> uuid.UUID | None:
+    """Общее для отделов (клиенты, реквизиты): полномочие хоть в одном отделе, иначе 006.
+    Своё полномочие в любом отделе важнее замещения: тогда None."""
+    departments = [d for d in SalesDepartment if actor.can(permission, d)]
+    if not departments:
         raise forbidden(f"Sales access does not allow {permission.value}")
+    behalf = [actor.on_behalf_of(permission, d) for d in departments]
+    return None if None in behalf else behalf[0]
+
+
+def acting(
+    actor: SalesActor,
+    department: SalesDepartment | None = None,
+    permission: SalesPermission = SalesPermission.WORK,
+) -> dict[str, str | None]:
+    """Поля лога «кто и за кого» (spec 0108 §4): действие заместителя пишется от имени
+    отсутствующего. Без отдела — общее для отделов (клиенты, реквизиты), как `require_any`."""
+    if department is not None:
+        behalf = actor.on_behalf_of(permission, department)
+    elif any(actor.access.has(permission, d) for d in SalesDepartment):
+        behalf = None
+    else:
+        behalf = next(
+            (b for d in SalesDepartment if (b := actor.on_behalf_of(permission, d)) is not None),
+            None,
+        )
+    return {
+        "actor_user_id": str(actor.user_id),
+        "on_behalf_of_user_id": str(behalf) if behalf is not None else None,
+    }
 
 
 def can_approve_price(actor: SalesActor, department: SalesDepartment) -> bool:
@@ -126,6 +155,16 @@ def require_approver(actor: SalesActor, department: SalesDepartment) -> uuid.UUI
 def require_any_edit(actor: SalesActor) -> None:
     """Клиенты общие для отделов: правит ведущий любого из них, «смотрит» — нет (006)."""
     require_any(actor, SalesPermission.WORK)
+
+
+async def lock_row(
+    session: AsyncSession, key: InstrumentedAttribute[uuid.UUID], row_id: uuid.UUID
+) -> None:
+    """Строка под `FOR UPDATE` до чтения «что уже есть»: две одновременные первые записи
+    (отметка «Проверено в PMS», реквизиты, смена ответственного) идут по одной, и вторая видит
+    первую — повтор без изменений, а не 500 на UNIQUE или две строки журнала (P-8). Чужая
+    строка RLS не видна — блокировать нечего, дальше ответит 001."""
+    await session.scalar(select(key).where(key == row_id).with_for_update())
 
 
 async def load_inquiry(

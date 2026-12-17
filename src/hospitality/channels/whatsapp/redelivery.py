@@ -4,7 +4,8 @@
 проверок («уже отправлено» раньше «слишком старо») там. Отличие одно: адрес. Номер
 гостя в outbox не кладётся — событие несёт псевдоним чата и диалог, а номер дожим берёт
 из `whatsapp_contacts` в момент отправки. Номера нет (гость не дал согласия, диалог
-удалён) — ответ потерян: `ERR-WHATSAPP-006`, `reason=no_contact`.
+удалён) — ответ потерян: `ERR-WHATSAPP-006`, `reason=no_contact`. Дневной потолок отеля
+(`ceiling.py`) дожим не тратит: ответ учтён первой попыткой.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import structlog
 
 from hospitality.channels.common.store import notification_already_sent, record_outbound_message
 from hospitality.channels.whatsapp.client import WhatsAppSender
+from hospitality.channels.whatsapp.normalize import message_ref
 from hospitality.channels.whatsapp.store import load_contact, record_sent
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.events import DomainEvent, publish, subscribe
@@ -97,14 +99,15 @@ async def redeliver_reply(event: WhatsAppReplyUndelivered, *, sender: WhatsAppSe
         wamid = await sender.send_buttons(contact.wa_id, event.text, event.buttons)
     else:
         wamid = await sender.send_text(contact.wa_id, event.text)
+    ref = message_ref(wamid) if wamid else None
     await record_outbound_message(
         event.conversation_id,
         event.text,
         _correlation_id(),
-        external_message_id=wamid,
+        external_message_id=ref,
         idempotency_key=event.idempotency_key,
     )
-    await record_sent(wamid, "buttons" if event.buttons else "text")
+    await record_sent(ref, "buttons" if event.buttons else "text")
     logger.info(
         "whatsapp_reply_redelivered",
         conversation_id=str(event.conversation_id),

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
+    acting,
     not_found,
     require_any_edit,
     sales_config,
@@ -117,7 +118,7 @@ async def create_client(actor: SalesActor, data: ClientCreate) -> ClientRead:
         "sales.client_created",
         client_id=str(client_id),
         kind=data.kind.value,
-        actor_user_id=str(actor.user_id),
+        **acting(actor),
     )
     return read
 
@@ -144,7 +145,7 @@ async def update_client(actor: SalesActor, client_id: uuid.UUID, data: ClientUpd
         "sales.client_updated",
         client_id=str(client_id),
         fields=sorted(data.model_fields_set),
-        actor_user_id=str(actor.user_id),
+        **acting(actor),
     )
     return read
 
@@ -184,7 +185,7 @@ async def add_contact(actor: SalesActor, client_id: uuid.UUID, data: ContactInpu
         "sales.contact_added",
         client_id=str(client_id),
         contact_id=str(read.id),
-        actor_user_id=str(actor.user_id),
+        **acting(actor),
     )
     return read
 
@@ -203,9 +204,7 @@ async def update_contact(
             setattr(row, field, value)
         await session.flush()
         read = ContactRead.model_validate(row)
-    logger.info(
-        "sales.contact_updated", contact_id=str(contact_id), actor_user_id=str(actor.user_id)
-    )
+    logger.info("sales.contact_updated", contact_id=str(contact_id), **acting(actor))
     return read
 
 
@@ -240,7 +239,7 @@ async def add_agreement(
         client_id=str(client_id),
         agreement_id=str(read.id),
         rates=len(rates),
-        actor_user_id=str(actor.user_id),
+        **acting(actor),
     )
     return read
 

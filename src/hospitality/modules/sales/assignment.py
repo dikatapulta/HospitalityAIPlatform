@@ -22,6 +22,7 @@ from hospitality.modules.sales.access import (
     forbidden,
     invalid_transition,
     load_inquiry,
+    lock_row,
     require,
     require_open,
     sales_config,
@@ -137,8 +138,11 @@ async def assign_inquiry_manager(
         await check_manager(manager_user_id, department)
     handover_id = uuid.uuid4()
     async with session_scope() as session:
+        await lock_row(session, SalesInquiry.id, inquiry_id)
         row = await load_inquiry(session, actor, inquiry_id)
         require_open(row)
+        if row.manager_user_id == manager_user_id:  # тот же ответ параллельного нажатия
+            return await build_read(session, actor, row)
         if row.manager_user_id != previous:
             raise invalid_transition("The inquiry changed hands meanwhile")
         write_handover(

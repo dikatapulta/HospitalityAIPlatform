@@ -73,6 +73,9 @@ NOT_REDELIVERED = {
     # с той же опорой на ключ исходящего; повтор доставки — в тестах канала
     # (`channels/whatsapp/tests/test_redelivery.py`), сценарий здесь без диалога WhatsApp.
     "whatsapp_reply.undelivered",
+    # Алерт о дневном потолке исходящих WhatsApp (spec 0102 §4.6) — как у суперадмина:
+    # повтор доставки — повтор алерта команде, дубль безвреден, пропуск — нет.
+    "whatsapp_outbound.ceiling_reached",
 }
 STAFF_CHAT = "staff-default"
 CHATS = {"telegram": "100", "web": "w-1"}

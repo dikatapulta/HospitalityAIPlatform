@@ -1,0 +1,40 @@
+{# Карточка запроса: «Передать…» другому менеджеру отдела с запиской, «Без ответственного» и
+   журнал передач (spec 0109 §4). Контекст — sales_card.inquiry_context; path — адрес действий. #}
+{% if can_pass or can_unassign or handovers %}
+<section class="card page-section">
+  <h2 class="section-title">Менеджер</h2>
+  {% if can_pass or can_unassign %}
+  <div class="sales-actions">
+    {% if can_pass and members %}
+    <button type="button" class="btn btn-secondary" data-toggle="pass" aria-expanded="false">Передать другому</button>
+    {% endif %}
+    {% if can_unassign %}
+    <button type="button" class="btn btn-ghost" data-sales-act data-path="{{ path }}/manager"
+      data-payload='{"manager_user_id": null}'
+      data-confirm="Снять менеджера? Запрос попадёт в «Без ответственного», его возьмёт любой менеджер отдела.">В «Без ответственного»</button>
+    {% endif %}
+  </div>
+  {% if can_pass and members %}
+  <form class="form" data-panel="pass" data-sales-form data-path="{{ path }}/manager" hidden>
+    <label for="pass-to">Кому</label>
+    <select id="pass-to" name="manager_user_id" required>
+      <option value="">Выберите менеджера</option>
+      {% for item in members %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <label for="pass-note">Записка преемнику</label>
+    <textarea id="pass-note" name="note" rows="2" maxlength="1000" placeholder="Что обещали клиенту и что сделать дальше"></textarea>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Передать</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% if handovers %}
+  <ul class="sales-log">
+    {% for item in handovers %}
+    <li><span>{{ item.line }}</span> <span class="hint">{{ item.when }}{% if item.behalf %} · за {{ item.behalf }}{% endif %}</span>
+      {% if item.note %}<p class="sales-note">{{ item.note }}</p>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}

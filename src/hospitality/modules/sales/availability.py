@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.sales.access import (
     invalid_transition,
     load_inquiry,
+    lock_row,
     require_open,
     sales_config,
 )
@@ -99,6 +100,7 @@ async def mark_availability_checked(actor: SalesActor, inquiry_id: uuid.UUID) ->
     расчёт — без изменений (P-8); нечего проверять — 002."""
     await sales_config(actor)
     async with session_scope() as session:
+        await lock_row(session, SalesInquiry.id, inquiry_id)
         row = await load_inquiry(session, actor, inquiry_id, edit=True)
         require_open(row)
         if row.department is not SalesDepartment.ROOMS:

@@ -17,7 +17,8 @@
 
 Раздел включается флагом `TenantConfig.sales_enabled` (умолчание `false`; на staging — через
 `STAGING_ALL_FEATURES`); на копии отеля — после допсоглашения с новыми категориями данных (§9).
-HTTP-маршрутов и экранов у модуля пока нет — раздел кабинета #1513; модель — #1517, почта — #1516.
+Своих HTTP-маршрутов у модуля нет: экраны и действия — раздел кабинета «Продажи»
+([staff_portal/readme/sales.md](../../staff_portal/readme/sales.md), #1513); модель — #1517, почта — #1516.
 
 ## Состав
 
@@ -32,7 +33,7 @@ HTTP-маршрутов и экранов у модуля пока нет — р
 | `quote_rules.py` | Без базы: сумма строки и сбор с округлением «половина — вверх», ночи по месяцам, подсказка бесплатных номеров, почему нужно утверждение, «Что изменилось» |
 | `client_schemas.py` | Клиент, контакт, условия договора с тарифами по типам номеров, реквизиты (ИИК, БИК — формой) |
 | `work_schemas.py` | «Без ответственного», журнал передач, замещение, карточка связи |
-| `access.py` | Коды ERR-SALES-*, конфиг отеля с проверкой флага и отметки, `require` — полномочие в отделе (с замещением), `load_inquiry` — видимость и право правки, `require_approver` — `approve_price` |
+| `access.py` | Коды ERR-SALES-*, конфиг отеля с проверкой флага и отметки, `require` — полномочие в отделе (с замещением), `load_inquiry` — видимость и право правки, `require_approver` — `approve_price`; `acting` — поля журнала «кто и за кого» (`actor_user_id`, `on_behalf_of_user_id`) для каждого лога действия, `lock_row` — `FOR UPDATE` строки до первой записи: два одновременных нажатия дают один результат (P-8) |
 | `service.py` | Запись запроса (номер «П-{n}» с повтором при гонке, вид по порогу, менеджер по группам, роли сделки, связь с запросом другого отдела, событие, метрика), карточка, список |
 | `lifecycle.py` | Правка шапки (вид следует за числом номеров до первой отметки, роли сделки), смена статуса |
 | `assignment.py` | Назначить и передать менеджера с запиской (журнал `sales_handovers`), «Взять», «Без ответственного», журнал передач |
@@ -98,7 +99,7 @@ HTTP-маршрутов и экранов у модуля пока нет — р
 ## Права
 
 Отметка `TenantMembership.sales_access` (`platform/sales_access.py`; пишет
-`platform/staff_sales_access.set_member_sales_access`, экран — #1513): по отделу `member` или
+`platform/staff_sales_access.set_member_sales_access`, кнопки менеджера отеля в «Сотрудниках» — #1513): по отделу `member` или
 `head`, отдельно `viewer` и `accountant`, и поправки `+полномочие` / `-полномочие`
 ([spec 0108](../../../../docs/specs/0108-sales-access-retention.md) §3). Полномочия
 (`SalesPermission`): `work`, `assign`, `approve_price`, `confirm_payment`, `transfer_accounting`,
@@ -175,7 +176,8 @@ NULL, частный заказчик — «Частный заказчик (о�
 
 Метрики `sales_inquiries_total{tenant_id, department, source}` и
 `sales_quote_transitions_total{tenant_id, status}`. Логи `sales.*` — id, номер, отдел, вид,
-статус, ключ отметки, версия, `actor_user_id`, у действия по замещению — `on_behalf_of_user_id`;
+статус, ключ отметки, версия, `actor_user_id`, у действия по замещению — `on_behalf_of_user_id`
+(каждый лог действия собирает их `access.acting`);
 без имён, сути запроса, контактов, реквизитов, записки передачи, комментариев и сумм. Новые в Н-1:
 `sales.inquiry_manager_assigned`, `sales.substitution_set` / `_ended`,
 `sales.availability_checked` / `_check_cleared`, `sales.client_requisites_set` / `_verified`.

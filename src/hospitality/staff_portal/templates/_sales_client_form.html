@@ -1,0 +1,28 @@
+{# Поля клиента — общие у «Добавить клиента» и «Изменить» карточки (ClientCreate/ClientUpdate).
+   Контекст: client (пустой dict у новой), client_kinds, segments, client_sources. #}
+{% set prefix = client.id or "new" %}
+<label for="client-name-{{ prefix }}">Название или ФИО</label>
+<input id="client-name-{{ prefix }}" name="name" value="{{ client.name or '' }}" maxlength="255" autocomplete="off" required>
+<label for="client-kind-{{ prefix }}">Вид</label>
+<select id="client-kind-{{ prefix }}" name="kind">
+  {% for item in client_kinds %}<option value="{{ item.value }}"{% if item.value == client.kind_value %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+</select>
+<label for="client-bin-{{ prefix }}">БИН или ИИН</label>
+<input id="client-bin-{{ prefix }}" name="bin_iin" value="{{ client.bin_iin or '' }}" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" autocomplete="off">
+{% if segments %}
+<label for="client-segment-{{ prefix }}">Сегмент</label>
+<select id="client-segment-{{ prefix }}" name="segment_key">
+  <option value="">Не указан</option>
+  {% for item in segments %}<option value="{{ item.value }}"{% if item.value == client.segment_value %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+</select>
+{% endif %}
+{% if client_sources %}
+<label for="client-source-{{ prefix }}">Откуда пришёл</label>
+<select id="client-source-{{ prefix }}" name="source_key">
+  <option value="">Не указано</option>
+  {% for item in client_sources %}<option value="{{ item.value }}"{% if item.value == client.source_value %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+</select>
+{% endif %}
+<label for="client-remember-{{ prefix }}">Что помнить</label>
+<textarea id="client-remember-{{ prefix }}" name="remember" rows="3" maxlength="2000" placeholder="Например: директор любит номера с видом на горы, счёт — только на ТОО">{{ client.remember or '' }}</textarea>
+<p class="hint">БИН или ИИН — 12 цифр; у частного клиента можно не вписывать.</p>

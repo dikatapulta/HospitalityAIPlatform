@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
+    acting,
     load_inquiry,
     require_edit,
     role_client_unknown,
@@ -164,7 +165,7 @@ async def create_inquiry(actor: SalesActor, data: InquiryCreate) -> InquiryRead:
             department=read.department.value,
             kind=read.kind.value,
             source=read.source.value,
-            actor_user_id=str(actor.user_id),
+            **acting(actor, read.department),
         )
         return read
     raise AssertionError("unreachable: цикл выше либо возвращает, либо пробрасывает")

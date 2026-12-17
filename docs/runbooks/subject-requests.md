@@ -15,7 +15,8 @@
    N.5.3) или контакт оператора из политики конфиденциальности.
 2. **Верификация — через отель**: гость обращается на ресепшен, отель
    подтверждает личность заселённого гостя (это его штатная компетенция) и
-   передаёт: имя, номер комнаты, период проживания, канал (Telegram/веб).
+   передаёт: имя, номер комнаты, период проживания, канал (Telegram/веб/WhatsApp;
+   для WhatsApp — номер телефона, с которого гость писал).
    Дистанционное обращение без подтверждения отеля не исполняется на
    удаление/выдачу (риск отдать чужую переписку) — только консультация.
 3. Каждое обращение — строка в журнале обращений (файл у ответственного
@@ -53,7 +54,7 @@ docker compose -f docker-compose.staging.yml --env-file .env \
   exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-Диалоги гостя — два пути:
+Диалоги гостя — три пути:
 
 ```sql
 -- Путь А: Telegram (гость знает свой чат / отель знает chat_id из заявки)
@@ -68,7 +69,15 @@ JOIN guest_sessions gs   ON gs.stay_id = s.id
 JOIN conversations c     ON c.guest_identity_id = gs.guest_identity_id
 WHERE s.room_number = '<room>'
   AND s.check_in_at >= '<check_in_date>'::timestamptz - interval '1 day';
+
+-- Путь В: WhatsApp — по номеру телефона, только цифры: '77011234567'
+-- (путь Б диалог WhatsApp не находит: у него guest_identity_id пуст)
+SELECT conversation_id FROM whatsapp_contacts WHERE wa_id = '<цифры номера>';
 ```
+
+Номер есть в базе только у того, кто нажал согласие в WhatsApp. Строки нет — согласия
+не было: от гостя в базе только наши экраны согласия и текст ЧП, без его текста и номера,
+их уберёт ретеншн ([spec 0102](../specs/0102-whatsapp-channel.md) §3.3–3.4).
 
 Найденные `conversations.id` — вход для процедур ниже (`<conv_ids>`).
 Если найдено несколько диалогов — сверить с отелем, прежде чем продолжать.
@@ -261,7 +270,9 @@ DELETE FROM uploaded_files WHERE id IN (<file_ids>);
 -- 4. Сами диалоги — ПОСЛЕДНИМ шагом (шаги 2–3 ходят через эти строки):
 --    conversations.external_id (chat_id / веб-идентификатор) — тоже ПД
 --    («идентификатор», закон № 231-VIII); каскадом уйдут остатки
---    request_origins, messages и unanswered_questions.
+--    request_origins, messages, unanswered_questions и номер гостя
+--    WhatsApp (whatsapp_contacts). Счётчик whatsapp_sent_messages ПД
+--    не несёт (wamid в нём — хэшем) и не удаляется.
 DELETE FROM conversations WHERE id IN (<conv_ids>);
 COMMIT;
 ```

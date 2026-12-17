@@ -41,7 +41,7 @@ def hotel_foot(template: str) -> str:
 
 @pytest.fixture
 def problem_report_enabled(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Включённый выключатель на один тест — канон `test_sales_sample`."""
+    """Включённый выключатель на один тест: переменная окружения и сброс кэша настроек."""
     monkeypatch.setenv("ENABLE_STAFF_PROBLEM_REPORT", "true")
     get_settings.cache_clear()
     try:

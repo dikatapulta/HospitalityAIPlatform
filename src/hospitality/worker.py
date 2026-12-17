@@ -104,6 +104,10 @@ from hospitality.channels.web.menu import messages as room_service_messages
 from hospitality.channels.web.table import messages as table_booking_messages
 from hospitality.channels.whatsapp import push as whatsapp_push
 from hospitality.channels.whatsapp import redelivery as whatsapp_redelivery
+from hospitality.channels.whatsapp.ceiling import (
+    WhatsAppOutboundCeilingReached,
+    build_ceiling_alert_handler,
+)
 from hospitality.channels.whatsapp.client import build_whatsapp_sender
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.pms import build_pms
@@ -221,6 +225,9 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     whatsapp_sender = build_whatsapp_sender(get_settings())
     whatsapp_redelivery.register(sender=whatsapp_sender)
     whatsapp_push.register(sender=whatsapp_sender)
+    # Дневной потолок исходящих WhatsApp выбран (spec 0102 §4.6) — алерт в канал команды:
+    # отказ случается в app, а пара TELEGRAM_ALERT_* есть только у этого процесса.
+    subscribe(WhatsAppOutboundCeilingReached, build_ceiling_alert_handler(alert_sender))
     # Вход и действия суперадмина — уведомление основателю алерт-ботом
     # (spec 0044 §6): событие пишется в одной транзакции с действием, а пара
     # TELEGRAM_ALERT_* есть только у этого процесса.
