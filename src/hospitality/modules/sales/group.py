@@ -2,7 +2,7 @@
 
 Срок группы — поставленный рукой, иначе по правилу отеля: `*_days` до заезда
 (`TenantConfig.sales`); правила нет — срок не задан, его ставит менеджер. Срок рукой в прошлом —
-ERR-SALES-007; пусто — снова по правилу. Задачи по срокам ставит правило задач (#1654) по
+ERR-SALES-007; пусто — снова по правилу. Задачи по срокам ставит `task_group_rules.py` по
 `group_deadlines_due`. Наличие по категориям PMS ещё не отдаёт — клетка «нет данных»; число
 по всему отелю — из отчёта свободных номеров (spec 0059), подпись «не подтверждение».
 """
@@ -148,8 +148,8 @@ async def set_group_deadlines(
 
 
 async def group_deadlines_due(until: date) -> list[GroupDeadlineDue]:
-    """Сроки открытых групп не позже `until` — для правила задач (#1654). Под `tenant_context`
-    вызывающего; флаг раздела не важен — его проверяет правило."""
+    """Сроки открытых групп не позже `until` — для задач по срокам и обзора. Под
+    `tenant_context` вызывающего; флаг раздела не важен — его проверяет вызывающий."""
     rules = (await load_config(check_flag=False)).sales
     result: list[GroupDeadlineDue] = []
     async with session_scope() as session:
@@ -169,6 +169,7 @@ async def group_deadlines_due(until: date) -> list[GroupDeadlineDue]:
                         GroupDeadlineDue(
                             inquiry_id=row.id,
                             number=row.number,
+                            department=row.department,
                             manager_user_id=row.manager_user_id,
                             key=item.key,
                             due=item.due,

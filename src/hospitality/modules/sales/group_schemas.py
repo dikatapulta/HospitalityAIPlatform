@@ -14,6 +14,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from hospitality.modules.sales.group_models import PmsRowStatus
+from hospitality.platform.sales_access import SalesDepartment
 
 MAX_ROOMING_ROWS: Final = 1000
 _LOCAL_TIME: Final = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
@@ -22,7 +23,7 @@ _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class DeadlineKey(enum.StrEnum):
-    """Срок группы (§6): каждый порождает задачу менеджеру (#1654)."""
+    """Срок группы (§6): каждый порождает задачу менеджеру (`task_group_rules.py`)."""
 
     HOLD = "hold"
     PREPAYMENT = "prepayment"
@@ -58,10 +59,11 @@ class GroupDeadlinesWrite(BaseModel):
 
 
 class GroupDeadlineDue(BaseModel):
-    """Срок открытой группы для правила задач (#1654): «Придержка по П-{n} истекает завтра»."""
+    """Срок открытой группы — для задачи менеджеру и «Что может сорваться» обзора."""
 
     inquiry_id: uuid.UUID
     number: int
+    department: SalesDepartment
     manager_user_id: uuid.UUID | None
     key: DeadlineKey
     due: date
@@ -248,14 +250,17 @@ class ServiceSheet(BaseModel):
 
 
 class SheetAwaitingAck(BaseModel):
-    """Лист без «Принято» за `sheet_ack_hours` до заезда — для задачи менеджеру (#1654)."""
+    """Лист без «Принято» за `sheet_ack_hours` до заезда — для задачи менеджеру
+    (`task_group_rules.py`). `arrival_at` — заезд по поясу отеля."""
 
     inquiry_id: uuid.UUID
     number: int
+    department: SalesDepartment
     manager_user_id: uuid.UUID | None
     sheet_id: uuid.UUID
     version: int
     arrival_date: date
+    arrival_at: datetime
     pending_services: list[str]
 
 

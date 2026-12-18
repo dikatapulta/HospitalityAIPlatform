@@ -12,7 +12,8 @@
 - «Договор клиента кончается» — ответственному клиента за `agreement_notice_days` до конца
   (договор дольше этого);
 - «Закрыть расчёт» — менеджеру с начала рабочего дня выезда (шаг «Расчёт закрыт»);
-- «Поступление» — менеджеру, без запроса — руководителю (распределено, «не наше», повтор).
+- «Поступление» — менеджеру, без запроса — руководителю (распределено, «не наше», повтор);
+- сроки группы и лист без «Принято» — менеджеру (`task_group_rules.py`, #1654).
 
 Задача правила не хранит текста и носит `rule_key` «правило:id предмета» — UNIQUE в отеле:
 повтор прохода и события второй задачи не ставит (P-8). Менеджер запроса сменился — задача
@@ -25,7 +26,6 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -40,9 +40,11 @@ from hospitality.modules.sales.models import InquiryStatus, SalesInquiry, SalesM
 from hospitality.modules.sales.money_models import ReceiptDirection, SalesReceipt
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.steps import FINAL_STATUSES, STEPS_BY_KIND, MilestoneKey
+from hospitality.modules.sales.task_group_rules import group_wants, resolve_group_gone
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
 from hospitality.modules.sales.task_upkeep import (
     HEAD_RECEIPT,
+    RuleWant,
     follow_assignees,
     resolve_gone,
     rule_key,
@@ -72,18 +74,7 @@ _SETTLED_KINDS: Final = frozenset(
 _HEAD_RECEIPT: Final = HEAD_RECEIPT
 
 
-@dataclass(frozen=True)
-class _Want:
-    rule: TaskRule
-    key: str
-    due_at: datetime
-    department: SalesDepartment | None
-    assignee: uuid.UUID | None
-    inquiry_id: uuid.UUID | None = None
-    client_id: uuid.UUID | None = None
-
-
-async def add_rule_task(session: AsyncSession, want: _Want) -> bool:
+async def add_rule_task(session: AsyncSession, want: RuleWant) -> bool:
     """Поставить задачу правила, если её ещё нет: True — поставлена."""
     statement = (
         insert(SalesTask)
@@ -118,7 +109,7 @@ async def task_on_quote_status(event: SalesQuoteStatusChanged) -> None:
             return
         added = await add_rule_task(
             session,
-            _Want(
+            RuleWant(
                 rule=TaskRule.QUOTE_EXPIRED,
                 key=rule_key(TaskRule.QUOTE_EXPIRED, event.quote_id),
                 due_at=utc_now(),
@@ -147,10 +138,10 @@ async def task_on_receipt(event: SalesReceiptRecorded) -> None:
         )
         department = inquiry.department if inquiry is not None else None
         manager = inquiry.manager_user_id if inquiry is not None else None
-        wants: list[_Want] = []
+        wants: list[RuleWant] = []
         if manager is None or manager != receipt.created_by_user_id:
             wants.append(
-                _Want(
+                RuleWant(
                     TaskRule.RECEIPT,
                     rule_key(TaskRule.RECEIPT, receipt.id),
                     now,
@@ -161,7 +152,7 @@ async def task_on_receipt(event: SalesReceiptRecorded) -> None:
             )
         if event.closed_inquiry and manager is not None:
             wants.append(
-                _Want(
+                RuleWant(
                     TaskRule.RECEIPT,
                     rule_key(_HEAD_RECEIPT, receipt.id),
                     now,
@@ -207,12 +198,14 @@ async def _pass_for_tenant() -> int:
         return 0
     now = utc_now()
     access = await list_member_sales_access(current_tenant_id())
+    groups = await group_wants(config, now)
     async with session_scope() as session:
         wants = [
             *await _reply_wants(session, config, now),
             *await _silent_wants(session, config),
             *await _agreement_wants(session, config, now),
             *await _settlement_wants(session, config),
+            *groups,
         ]
         until = day_end(now.astimezone(config.tzinfo).date(), config.tzinfo)
         added = 0
@@ -221,11 +214,14 @@ async def _pass_for_tenant() -> int:
                 added += await add_rule_task(session, want)
     async with session_scope() as session:
         await resolve_gone(session, now)
+        await resolve_group_gone(session, config, now)
         await follow_assignees(session, access)
     return added
 
 
-async def _reply_wants(session: AsyncSession, config: TenantConfig, now: datetime) -> list[_Want]:
+async def _reply_wants(
+    session: AsyncSession, config: TenantConfig, now: datetime
+) -> list[RuleWant]:
     rules = config.sales
     rows = await session.execute(
         select(
@@ -235,14 +231,14 @@ async def _reply_wants(session: AsyncSession, config: TenantConfig, now: datetim
             SalesInquiry.received_at,
         ).where(SalesInquiry.status.not_in(FINAL_STATUSES), SalesInquiry.first_reply_at.is_(None))
     )
-    wants: list[_Want] = []
+    wants: list[RuleWant] = []
     for inquiry_id, department, manager, received_at in rows:
         due = working_deadline(
             received_at, rules.first_reply_minutes, rules.working_hours, config.tzinfo
         )
         if manager is not None:
             wants.append(
-                _Want(
+                RuleWant(
                     TaskRule.FIRST_REPLY,
                     rule_key(TaskRule.FIRST_REPLY, inquiry_id),
                     due,
@@ -253,7 +249,7 @@ async def _reply_wants(session: AsyncSession, config: TenantConfig, now: datetim
             )
         elif due <= now:
             wants.append(
-                _Want(
+                RuleWant(
                     TaskRule.UNASSIGNED,
                     rule_key(TaskRule.UNASSIGNED, inquiry_id),
                     due,
@@ -265,7 +261,7 @@ async def _reply_wants(session: AsyncSession, config: TenantConfig, now: datetim
     return wants
 
 
-async def _silent_wants(session: AsyncSession, config: TenantConfig) -> list[_Want]:
+async def _silent_wants(session: AsyncSession, config: TenantConfig) -> list[RuleWant]:
     rules = config.sales
     rows = await session.execute(
         select(
@@ -279,7 +275,7 @@ async def _silent_wants(session: AsyncSession, config: TenantConfig) -> list[_Wa
         .where(SalesQuote.status == QuoteStatus.SENT, SalesInquiry.status.not_in(FINAL_STATUSES))
     )
     return [
-        _Want(
+        RuleWant(
             TaskRule.CLIENT_SILENT,
             rule_key(TaskRule.CLIENT_SILENT, quote_id),
             after_working_days(sent_at, rules.silence_days, rules.working_hours, config.tzinfo),
@@ -294,7 +290,7 @@ async def _silent_wants(session: AsyncSession, config: TenantConfig) -> list[_Wa
 
 async def _agreement_wants(
     session: AsyncSession, config: TenantConfig, now: datetime
-) -> list[_Want]:
+) -> list[RuleWant]:
     rules = config.sales
     today = now.astimezone(config.tzinfo).date()
     later = SalesAgreement.__table__.alias("later")
@@ -314,7 +310,7 @@ async def _agreement_wants(
         )
     )
     return [
-        _Want(
+        RuleWant(
             TaskRule.AGREEMENT_ENDING,
             rule_key(TaskRule.AGREEMENT_ENDING, agreement_id),
             working_day_start(
@@ -330,7 +326,7 @@ async def _agreement_wants(
     ]
 
 
-async def _settlement_wants(session: AsyncSession, config: TenantConfig) -> list[_Want]:
+async def _settlement_wants(session: AsyncSession, config: TenantConfig) -> list[RuleWant]:
     rules = config.sales
     settled = exists().where(
         SalesMilestone.inquiry_id == SalesInquiry.id, SalesMilestone.key == MilestoneKey.SETTLED
@@ -349,7 +345,7 @@ async def _settlement_wants(session: AsyncSession, config: TenantConfig) -> list
         )
     )
     return [
-        _Want(
+        RuleWant(
             TaskRule.CLOSE_SETTLEMENT,
             rule_key(TaskRule.CLOSE_SETTLEMENT, inquiry_id),
             working_day_start(check_out, rules.working_hours, config.tzinfo),
