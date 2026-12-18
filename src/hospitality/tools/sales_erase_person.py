@@ -69,6 +69,11 @@ def _describe(found: sales_api.PersonMatches) -> list[str]:
         lines.append(
             f"  гость {row.full_name} — список П-{row.inquiry_number}, версия {row.version}"
         )
+    for note in found.notes:
+        lines.append(
+            f"  запись разговора {note.happened_at:%d.%m.%Y}"
+            + (f" — с кем: {note.with_whom}" if note.with_whom else "")
+        )
     lines.append(
         f"Запросов частных заказчиков, чья лента будет обезличена: {len(found.inquiry_ids)}."
     )
@@ -89,7 +94,9 @@ async def _run(args: argparse.Namespace) -> list[str]:
         f"Удалено контактов: {done.contacts_deleted}; обезличено частных заказчиков: "
         f"{done.clients_anonymized}, запросов: {done.inquiries_anonymized}, "
         f"поступлений: {done.receipts_anonymized}, писем: {done.messages_anonymized}, "
-        f"текстов задач: {done.tasks_scrubbed}, строк списков гостей: {done.guest_rows_anonymized}."
+        f"текстов задач: {done.tasks_scrubbed}, "
+        f"строк списков гостей: {done.guest_rows_anonymized}, "
+        f"записей разговоров: {done.notes_anonymized}."
     ]
 
 

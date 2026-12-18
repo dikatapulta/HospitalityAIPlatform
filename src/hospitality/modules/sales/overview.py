@@ -22,7 +22,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import forbidden, hotel_today, not_found, sales_config
@@ -50,6 +50,7 @@ from hospitality.modules.sales.task_models import SalesTask
 from hospitality.modules.sales.working_time import is_off_hours, working_seconds
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.sales_access import SalesDepartment, SalesPermission
+from hospitality.platform.sales_config import LOST_REASON_DUPLICATE
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -103,6 +104,10 @@ async def _load(
     session: AsyncSession, department: SalesDepartment, start: datetime, end: datetime
 ) -> _Rows:
     in_department = SalesInquiry.department == department
+    # «Дубль» — второй запрос той же продажи (§7): ни в запросах месяца, ни в отказах его нет.
+    not_duplicate = or_(
+        SalesInquiry.lost_reason.is_(None), SalesInquiry.lost_reason != LOST_REASON_DUPLICATE
+    )
     return _Rows(
         open=list(
             await session.scalars(
@@ -115,7 +120,10 @@ async def _load(
             await session.scalars(
                 select(SalesInquiry)
                 .where(
-                    in_department, SalesInquiry.received_at >= start, SalesInquiry.received_at < end
+                    in_department,
+                    not_duplicate,
+                    SalesInquiry.received_at >= start,
+                    SalesInquiry.received_at < end,
                 )
                 .order_by(SalesInquiry.number)
             )
@@ -125,6 +133,7 @@ async def _load(
                 select(SalesInquiry)
                 .where(
                     in_department,
+                    not_duplicate,
                     SalesInquiry.status == InquiryStatus.LOST,
                     SalesInquiry.closed_at >= start,
                     SalesInquiry.closed_at < end,

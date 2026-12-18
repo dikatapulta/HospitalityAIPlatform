@@ -27,6 +27,10 @@ _MAX_LIST_ITEMS: Final = 30
 
 # Причина отказа «одна группа — несколько заказчиков» (§4): в долю отказов не идёт.
 LOST_REASON_SAME_GROUP: Final = "same_group"
+# «Дубль» (§7): второй запрос закрыт объединением или рукой — тоже не отказ клиента.
+LOST_REASON_DUPLICATE: Final = "duplicate"
+# Причины, которые ставит программа: подпись есть и у отеля, чей список их не называет.
+_SYSTEM_LOST_REASONS: Final = {LOST_REASON_DUPLICATE: "Дубль"}
 
 
 class SalesListItem(BaseModel):
@@ -48,6 +52,7 @@ DEFAULT_LOST_REASONS: Final = (
     SalesListItem(key="trip_cancelled", label="Поездка отменена или перенесена"),
     SalesListItem(key=LOST_REASON_SAME_GROUP, label="Группа пришла через другого заказчика"),
     SalesListItem(key="late_reply", label="Не ответили вовремя"),
+    SalesListItem(key=LOST_REASON_DUPLICATE, label="Дубль"),
     SalesListItem(key="other", label="Другое"),
 )
 
@@ -232,4 +237,5 @@ class SalesConfig(BaseModel):
         return next((box for box in self.mailboxes if box.department is department), None)
 
     def lost_reason_label(self, key: str) -> str | None:
-        return next((item.label for item in self.lost_reasons if item.key == key), None)
+        label = next((item.label for item in self.lost_reasons if item.key == key), None)
+        return label or _SYSTEM_LOST_REASONS.get(key)

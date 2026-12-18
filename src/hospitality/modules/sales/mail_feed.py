@@ -152,7 +152,7 @@ async def inquiry_mail(actor: SalesActor, inquiry_id: uuid.UUID) -> InquiryMail:
                 .order_by(SalesMessage.occurred_at, SalesMessage.created_at)
             )
         )
-        moves = await _moves(session, inquiry.id)
+        moves = await message_moves(session, inquiry.id)
         status = await mailbox_status(session, config, inquiry.department)
         return InquiryMail(
             messages=[message_read(row) for row in messages],
@@ -162,7 +162,7 @@ async def inquiry_mail(actor: SalesActor, inquiry_id: uuid.UUID) -> InquiryMail:
         )
 
 
-async def _moves(session: AsyncSession, inquiry_id: uuid.UUID) -> list[MoveRead]:
+async def message_moves(session: AsyncSession, inquiry_id: uuid.UUID) -> list[MoveRead]:
     rows = await session.scalars(
         select(SalesMessageMove)
         .where(

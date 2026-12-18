@@ -33,6 +33,7 @@ ERR_SALES_FORBIDDEN: Final = "ERR-SALES-006"
 ERR_SALES_DUE_DATE_PAST: Final = "ERR-SALES-007"
 ERR_SALES_SETTING_MISSING: Final = "ERR-SALES-008"
 ERR_SALES_AVAILABILITY_UNCHECKED: Final = "ERR-SALES-009"
+ERR_SALES_MERGE_REFUSED: Final = "ERR-SALES-010"
 ERR_SALES_ROLE_CLIENT: Final = "ERR-SALES-011"
 # Коммерческое предложение (spec 0106 §7); 031 заменил прежний смысл 003 — тот не выдаётся.
 ERR_SALES_QUOTE_NOT_DRAFT: Final = "ERR-SALES-030"
@@ -64,6 +65,13 @@ def forbidden(message: str) -> AppError:
 def money_conflict(code: str, message: str) -> AppError:
     """Деньги (ERR-SALES-040…044): состояние поступления или вехи не даёт действия — 409."""
     return AppError(code=code, message=message, status_code=409)
+
+
+def merge_refused(message: str) -> AppError:
+    """Объединение невозможно (§7): разные отделы, закрытый или обезличенный запрос, у обоих
+    своя часть, которая не сливается (версии предложения, вехи, список гостей), разные
+    реквизиты клиентов — 409."""
+    return AppError(code=ERR_SALES_MERGE_REFUSED, message=message, status_code=409)
 
 
 def setting_missing(message: str) -> AppError:

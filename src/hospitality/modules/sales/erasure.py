@@ -4,7 +4,8 @@
 плательщики и получатели — роли сделки ссылаются на клиента), поступления, где он плательщик —
 по ИИН или имени, с запросом или без, письма, где он отправитель, адресат или в копии: по
 почте из запроса и почте найденных контактов, — и ручные задачи, в тексте которых он назван
-(#1514). Суперадмин видит найденное (`find_person`) и подтверждает его числом (`erase_person`):
+(#1514), и записи звонков, встреч и показов — с его контактом или где он назван в тексте (Н-4).
+Суперадмин видит найденное (`find_person`) и подтверждает его числом (`erase_person`):
 нашлось другое число — ERR-SALES-002, ничего не тронуто. Контакт удаляется, частный заказчик,
 лента его запросов и поступления обезличиваются (`scrub.py`); у запроса компании уходит только
 ссылка на контакт; у найденного письма — тема, текст, адреса и вложения (`mail_scrub.py`); текст
@@ -37,6 +38,7 @@ from hospitality.modules.sales.mail_models import MessageDirection, SalesMessage
 from hospitality.modules.sales.mail_scrub import scrub_messages
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.money_models import SalesReceipt
+from hospitality.modules.sales.notes import FoundNote, find_notes, scrub_notes
 from hospitality.modules.sales.scrub import (
     SCRUBBED_SUMMARY,
     delete_contacts,
@@ -47,6 +49,7 @@ from hospitality.modules.sales.scrub import (
     scrub_tasks,
 )
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
+from hospitality.modules.sales.timeline_models import SalesNote
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -126,6 +129,7 @@ class PersonMatches(BaseModel):
     messages: list[FoundMessage]
     inquiry_ids: list[uuid.UUID]
     guest_rows: list[FoundGuestRow] = []
+    notes: list[FoundNote] = []
 
     @property
     def total(self) -> int:
@@ -136,6 +140,7 @@ class PersonMatches(BaseModel):
             + len(self.messages)
             + len(self.tasks)
             + len(self.guest_rows)
+            + len(self.notes)
         )
 
 
@@ -147,6 +152,7 @@ class ErasedPerson(BaseModel):
     tasks_scrubbed: int
     messages_anonymized: int
     guest_rows_anonymized: int = 0
+    notes_anonymized: int = 0
 
 
 def _clean(value: str | None) -> str:
@@ -238,6 +244,14 @@ async def find_person(query: PersonQuery) -> PersonMatches:
             addresses.add(email)
         messages = await _letters(session, addresses)
         guest_rows = await find_guest_rows(session, name)
+        notes = await find_notes(
+            session,
+            {contact.id for contact, _, _ in contact_rows},
+            email=query.email,
+            phone=query.phone,
+            name=query.name,
+            iin=query.iin,
+        )
         inquiry_ids = list(
             await session.scalars(
                 select(SalesInquiry.id)
@@ -277,6 +291,7 @@ async def find_person(query: PersonQuery) -> PersonMatches:
         messages=messages,
         inquiry_ids=inquiry_ids,
         guest_rows=guest_rows,
+        notes=notes,
     )
 
 
@@ -345,6 +360,8 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         # Сначала найденные поступления и письма: часть ушла бы с лентой запроса без счёта.
         receipts = await scrub_receipts(session, [item.id for item in found.receipts])
         messages = await scrub_messages(session, [item.id for item in found.messages], now)
+        # Записи с его контактом — до удаления контакта: ссылка на него ушла бы в NULL.
+        notes = await scrub_notes(session, SalesNote.id.in_([item.id for item in found.notes]))
         # И задачи его запросов и заказчика — здесь, чтобы число вернулось целиком.
         tasks = await scrub_tasks(
             session,
@@ -367,6 +384,7 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         tasks_scrubbed=tasks,
         messages_anonymized=messages,
         guest_rows_anonymized=guests,
+        notes_anonymized=notes,
     )
     return ErasedPerson(
         contacts_deleted=contacts,
@@ -376,4 +394,5 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         tasks_scrubbed=tasks,
         messages_anonymized=messages,
         guest_rows_anonymized=guests,
+        notes_anonymized=notes,
     )
