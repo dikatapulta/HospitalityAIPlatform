@@ -102,7 +102,8 @@ class RetentionRunStats(NamedTuple):
     erased_staff_records_cleared: int
     # «Продажи» по своим срокам (spec 0108 §5): лента запросов, клиенты, контакты, замещения,
     # поступления без запроса, письма «Входящих» и «Не запрос», файлы вложений переписки,
-    # строки списков гостей групп; порядок полей — как у `SalesRetention` (`*sales`).
+    # строки списков гостей групп, закрытые задачи и планы менеджеров (#1514); порядок
+    # полей — как у `SalesRetention`: итог шага ложится сюда распаковкой (`*sales`).
     sales_inquiries_anonymized: int
     sales_clients_anonymized: int
     sales_contacts_deleted: int
@@ -111,6 +112,8 @@ class RetentionRunStats(NamedTuple):
     sales_messages_deleted: int
     sales_attachments_deleted: int
     sales_rooming_rows_deleted: int
+    sales_tasks_deleted: int
+    sales_targets_deleted: int
     # Тенанты, на которых упал прогон или хотя бы один шаг (ERR-CHANNEL-004, #410).
     tenants_failed: int = 0
     # Упавшие шаги всех тенантов (#1053 п. 5).

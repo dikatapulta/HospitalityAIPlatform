@@ -301,6 +301,8 @@ async def test_run_is_idempotent(demo_tenant: uuid.UUID) -> None:
         sales_messages_deleted=0,
         sales_attachments_deleted=0,
         sales_rooming_rows_deleted=0,
+        sales_tasks_deleted=0,
+        sales_targets_deleted=0,
     )
 
 

@@ -3,8 +3,8 @@
 
 Обезличить — убрать то, что называет человека, и оставить сделку: номер, вид, статус, даты,
 число гостей и номеров, отметки, версии предложения с ценами, вехи оплаты и суммы поступлений
-остаются отчётам. Все функции — в сессии и `tenant_context` вызывающего; повтор ничего не
-меняет (P-8).
+остаются отчётам; у задач — правило, срок и исполнитель. Все функции — в сессии и
+`tenant_context` вызывающего; повтор ничего не меняет (P-8).
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from hospitality.modules.sales.money_models import (
     SalesReceiptAllocation,
 )
 from hospitality.modules.sales.quote_models import SalesQuote, SalesQuoteLine
+from hospitality.modules.sales.task_models import SalesTask, TaskRule
 
 # Суть запроса — обязательное поле; после срока вместо неё эта строка (видна в карточке).
 SCRUBBED_SUMMARY: Final = "Обезличено по сроку хранения"
@@ -125,18 +126,36 @@ async def scrub_receipts(
     )
 
 
+async def scrub_tasks(session: AsyncSession, *conditions: ColumnElement[bool]) -> int:
+    """Текст ручных задач — слова сотрудника, бывают с именами (#1514): вместо него
+    `SCRUBBED_SUMMARY`. У задач правил текста нет — их надпись из правила."""
+    if not conditions:
+        return 0
+    return await rowcount(
+        session,
+        update(SalesTask)
+        .where(
+            SalesTask.rule == TaskRule.MANUAL,
+            SalesTask.text != SCRUBBED_SUMMARY,
+            or_(*conditions),
+        )
+        .values(text=SCRUBBED_SUMMARY),
+    )
+
+
 async def scrub_inquiries(
     session: AsyncSession, inquiry_ids: Collection[uuid.UUID], now: datetime
 ) -> int:
     """Лента запроса: суть, контактное лицо, письма (`mail_scrub.scrub_messages`), заметки
     преемнику, комментарии и основание ответа версий, названия и «что включено» строк сметы,
-    поступления запроса (`scrub_receipts`) и причины «Продолжить без полной оплаты» его вех,
-    текст листов для служб. Вернуть число обезличенных запросов."""
+    поступления запроса (`scrub_receipts`), причины «Продолжить без полной оплаты» его вех,
+    текст листов для служб и текст его задач. Вернуть число обезличенных запросов."""
     if not inquiry_ids:
         return 0
     ids = list(inquiry_ids)
     await scrub_messages(session, messages_of_inquiries(ids), now)
     await scrub_receipts(session, receipts_of_inquiries(ids))
+    await scrub_tasks(session, SalesTask.inquiry_id.in_(ids))
     await scrub_sheet_texts(session, ids)
     await session.execute(
         update(SalesPayment)
@@ -195,9 +214,10 @@ async def delete_contacts(session: AsyncSession, contact_ids: Collection[uuid.UU
 
 
 async def clear_remember(session: AsyncSession, client_ids: Collection[uuid.UUID]) -> int:
-    """«Что помнить» — заметки о людях клиента, у клиента любого вида."""
+    """«Что помнить» и текст задач клиента — заметки о его людях, у клиента любого вида."""
     if not client_ids:
         return 0
+    await scrub_tasks(session, SalesTask.client_id.in_(list(client_ids)))
     return await rowcount(
         session,
         update(SalesClient)
@@ -210,8 +230,8 @@ async def scrub_private_clients(
     session: AsyncSession, client_ids: Collection[uuid.UUID], now: datetime
 ) -> int:
     """Частный заказчик (он же плательщик-человек): имя, ИИН, «Что помнить», реквизиты,
-    контакты и поступления с его ИИН — в любом запросе и без запроса. У компании и агентства
-    не трогает ничего — их название и БИН не ПД."""
+    контакты, текст его задач и поступления с его ИИН — в любом запросе и без запроса. У
+    компании и агентства не трогает ничего — их название и БИН не ПД."""
     if not client_ids:
         return 0
     rows = (
@@ -232,6 +252,7 @@ async def scrub_private_clients(
         delete(SalesClientRequisites).where(SalesClientRequisites.client_id.in_(ids))
     )
     await session.execute(delete(SalesContact).where(SalesContact.client_id.in_(ids)))
+    await scrub_tasks(session, SalesTask.client_id.in_(ids))
     return await rowcount(
         session,
         update(SalesClient)

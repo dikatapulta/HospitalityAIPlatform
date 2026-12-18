@@ -1,0 +1,15 @@
+{# Вкладка «Мои дела» (spec 0098 §8, #1514): просроченные и на сегодня — свои, замещаемого,
+   руководителю — задачи отдела без исполнителя. Контекст — sales_tasks_view.tasks_context. #}
+{% if task_form %}
+{% with form = task_form, panel = "add-task", inquiry_id = "", boxed = true %}{% include "_sales_task_form.html" %}{% endwith %}
+{% endif %}
+{% if tasks_empty %}
+<p class="card hint">{{ tasks_empty }}</p>
+{% else %}
+{% for section in task_sections %}{% if section.rows %}
+<section class="page-section">
+  <h2 class="section-title">{{ section.title }}</h2>
+  {% with task_rows = section.rows %}{% include "_sales_task_rows.html" %}{% endwith %}
+</section>
+{% endif %}{% endfor %}
+{% endif %}
