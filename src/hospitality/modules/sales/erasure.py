@@ -7,8 +7,9 @@
 его числом (`erase_person`): нашлось другое число — ERR-SALES-002, ничего не тронуто. Контакт
 удаляется, частный заказчик, лента его запросов и поступления обезличиваются (`scrub.py`); у
 запроса компании уходит только ссылка на контакт; текст задач — найденных, его запросов и его
-частного заказчика — обезличивается. Текст писем шифрован, по нему поиск не идёт —
-письма находятся по адресу (задача почты #1516 добавит адресатов сюда же).
+частного заказчика — обезличивается. Гость в списке группы находится по имени целиком
+(`group_retention.py`): строка обезличивается, упоминание соседом — тоже. Текст писем шифрован,
+по нему поиск не идёт — письма находятся по адресу (задача почты #1516 добавит адресатов сюда же).
 Флаг раздела не важен. Работает под `tenant_context` вызывающего (`tools/sales_erase_person.py`).
 """
 
@@ -26,6 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import invalid_transition
 from hospitality.modules.sales.client_models import ClientKind, SalesClient, SalesContact
+from hospitality.modules.sales.group_retention import (
+    FoundGuestRow,
+    find_guest_rows,
+    scrub_guest_rows,
+)
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.money_models import SalesReceipt
 from hospitality.modules.sales.scrub import (
@@ -105,10 +111,17 @@ class PersonMatches(BaseModel):
     receipts: list[FoundReceipt]
     tasks: list[FoundTask]
     inquiry_ids: list[uuid.UUID]
+    guest_rows: list[FoundGuestRow] = []
 
     @property
     def total(self) -> int:
-        return len(self.contacts) + len(self.clients) + len(self.receipts) + len(self.tasks)
+        return (
+            len(self.contacts)
+            + len(self.clients)
+            + len(self.receipts)
+            + len(self.tasks)
+            + len(self.guest_rows)
+        )
 
 
 class ErasedPerson(BaseModel):
@@ -117,6 +130,7 @@ class ErasedPerson(BaseModel):
     inquiries_anonymized: int
     receipts_anonymized: int
     tasks_scrubbed: int
+    guest_rows_anonymized: int = 0
 
 
 def _clean(value: str | None) -> str:
@@ -203,6 +217,7 @@ async def find_person(query: PersonQuery) -> PersonMatches:
         if query.iin:
             iins.add(query.iin)
         receipts = await _payer_receipts(session, iins, name)
+        guest_rows = await find_guest_rows(session, name)
         inquiry_ids = list(
             await session.scalars(
                 select(SalesInquiry.id)
@@ -240,6 +255,7 @@ async def find_person(query: PersonQuery) -> PersonMatches:
         receipts=receipts,
         tasks=tasks,
         inquiry_ids=inquiry_ids,
+        guest_rows=guest_rows,
     )
 
 
@@ -288,6 +304,9 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         inquiries = await scrub_inquiries(session, found.inquiry_ids, now)
         clients = await scrub_private_clients(session, [item.id for item in found.clients], now)
         contacts = await delete_contacts(session, [item.id for item in found.contacts])
+        guests = await scrub_guest_rows(
+            session, [item.id for item in found.guest_rows], _clean(query.name)
+        )
     logger.info(
         "sales.person_erased",
         contacts_deleted=contacts,
@@ -295,6 +314,7 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         inquiries_anonymized=inquiries,
         receipts_anonymized=receipts,
         tasks_scrubbed=tasks,
+        guest_rows_anonymized=guests,
     )
     return ErasedPerson(
         contacts_deleted=contacts,
@@ -302,4 +322,5 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         inquiries_anonymized=inquiries,
         receipts_anonymized=receipts,
         tasks_scrubbed=tasks,
+        guest_rows_anonymized=guests,
     )

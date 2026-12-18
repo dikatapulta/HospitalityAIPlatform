@@ -58,6 +58,10 @@ def _describe(found: sales_api.PersonMatches) -> list[str]:
         )
     for task in found.tasks:
         lines.append(f"  задача «{task.text}»")
+    for row in found.guest_rows:
+        lines.append(
+            f"  гость {row.full_name} — список П-{row.inquiry_number}, версия {row.version}"
+        )
     lines.append(
         f"Запросов частных заказчиков, чья лента будет обезличена: {len(found.inquiry_ids)}."
     )
@@ -77,7 +81,8 @@ async def _run(args: argparse.Namespace) -> list[str]:
     return [
         f"Удалено контактов: {done.contacts_deleted}; обезличено частных заказчиков: "
         f"{done.clients_anonymized}, запросов: {done.inquiries_anonymized}, "
-        f"поступлений: {done.receipts_anonymized}, текстов задач: {done.tasks_scrubbed}."
+        f"поступлений: {done.receipts_anonymized}, текстов задач: {done.tasks_scrubbed}, "
+        f"строк списков гостей: {done.guest_rows_anonymized}."
     ]
 
 

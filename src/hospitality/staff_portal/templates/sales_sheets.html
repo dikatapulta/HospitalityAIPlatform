@@ -1,0 +1,52 @@
+{# «Листы для служб» (spec 0098 §6, #1515). Контекст — sales_sheets.sales_sheets_page: листы
+   заезда групп, где служба сотрудника среди получателей (менеджер отеля — все). «Принято» —
+   кнопка [data-sales-act] из sales.js (CSRF-контракт JSON), после неё страница перезагружается.
+   Список гостей — только ресепшену и менеджеру (sheet.guests не None). #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/sales.css?v={{ sales_css_version }}">{% endblock %}
+{% block content %}
+<div class="sales-page" data-endpoint="{{ actions_endpoint }}">
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ page_title }}</h1>
+    <p class="page-sub">{{ page_sub }}</p>
+  </div>
+</header>
+<p class="error" data-page-status role="alert" hidden></p>
+{% if not sheets %}<section class="card page-section"><p class="hint">{{ empty }}</p></section>{% endif %}
+{% for sheet in sheets %}
+<section class="card page-section">
+  <div class="sales-section-head">
+    <h2 class="section-title">{{ sheet.title }}</h2>
+    {% if sheet.new %}<span class="badge badge-new">{{ new_label }}</span>{% endif %}
+  </div>
+  <p class="hint">Отправлен {{ sheet.sent }}</p>
+  {% if sheet.changes %}
+  <div class="card notice notice-warn" role="note">{{ icon("warn") }}<ul class="sales-plain">{% for text in sheet.changes %}<li>{{ text }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <dl class="sales-fields">
+    {% for label, value in sheet.lines %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+  </dl>
+  {% if sheet.guests is not none %}
+  <details class="sales-quote">
+    <summary>Список гостей: {{ sheet.guests|length }}</summary>
+    <div class="sales-scroll">
+      <table class="data-table">
+        <thead><tr><th>Гость</th><th>Тип номера</th><th>Даты</th><th>Сосед по номеру</th><th>Примечание</th></tr></thead>
+        <tbody>{% for row in sheet.guests %}<tr><td>{{ row.person }}</td><td>{{ row.room_type }}</td><td>{{ row.dates }}</td><td>{{ row.roommate }}</td><td>{{ row.note }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+  <ul class="sales-plain">{% for ack in sheet.acks %}<li>{% if ack.done %}{{ ack.text }}{% else %}<span class="sales-mark">{{ ack.text }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% if sheet.can_ack %}
+  <div class="sales-actions"><button type="button" class="btn btn-primary" data-sales-act data-path="/{{ sheet.id }}/ack">Принято</button></div>
+  {% endif %}
+</section>
+{% endfor %}
+</div>
+<script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
+{% endblock %}

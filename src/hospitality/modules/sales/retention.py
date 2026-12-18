@@ -15,6 +15,8 @@
   без исключений до её новой редакции: и лента, и контакт или частный заказчик, заведённые
   по этому запросу (созданы не раньше него).
 - **Замещение** — через `SUBSTITUTION_RETENTION_DAYS` после последнего дня.
+- **Строки списка гостей** — как данные гостя, от выезда группы или дня отмены
+  (`group_retention.py`); срок платформы, идёт всегда.
 - **Задачи** (#1514): текст ручной задачи уходит с лентой её запроса или с клиентом (`scrub.py`);
   закрытая задача удаляется через `lost_retention_days` после «Готово» — рабочая пометка, не
   сделка.
@@ -34,6 +36,7 @@ from typing import Final, NamedTuple
 from sqlalchemy import ColumnElement, delete, exists, func, or_, select
 
 from hospitality.modules.sales.client_models import SalesClient, SalesContact
+from hospitality.modules.sales.group_retention import enforce_rooming_retention
 from hospitality.modules.sales.models import SalesInquiry, SalesSubstitution
 from hospitality.modules.sales.money_models import SalesReceipt, SalesReceiptAllocation
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
@@ -72,6 +75,8 @@ class SalesRetention(NamedTuple):
     substitutions_deleted: int
     # Поступления без запроса по своему сроку; поступления запроса считаются в его ленте.
     receipts_anonymized: int
+    # Строки списков гостей групп (spec 0108 §5) — срок данных гостя.
+    rooming_rows_deleted: int = 0
     # Закрытые задачи и планы менеджеров по своим срокам (#1514).
     tasks_deleted: int = 0
     targets_deleted: int = 0
@@ -120,7 +125,17 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
         substitutions = await rowcount(
             session, delete(SalesSubstitution).where(SalesSubstitution.ends_on < last_day)
         )
-    return SalesRetention(inquiries, clients, contacts, substitutions, receipts, tasks, targets)
+    rooming = await enforce_rooming_retention(now)
+    return SalesRetention(
+        inquiries,
+        clients,
+        contacts,
+        substitutions,
+        receipts,
+        rooming_rows_deleted=rooming,
+        tasks_deleted=tasks,
+        targets_deleted=targets,
+    )
 
 
 async def _tasks_and_targets(now: datetime, rules: SalesConfig) -> tuple[int, int]:

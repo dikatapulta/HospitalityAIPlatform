@@ -196,6 +196,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/requests/{request_id}/requeue": (401, 404),
     "POST /staff/{tenant_slug}/api/requests/{request_id}/transfer": (422, 422),
     # «Продажи» (spec 0098, #1513): на копии раздел выключен — «своему» 404, если тело прошло схему.
+    "POST /staff/{tenant_slug}/api/sales-sheets/{sheet_id}/ack": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/allocations": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/allocations/{allocation_id}/remove": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/clients": (422, 422),
@@ -206,6 +207,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/availability": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/first-reply": (401, 404),
+    # Группа (spec 0098 §6): пустое тело сроков и листа — схема пускает, раздел выключен — 404;
+    # «Загрузить список» без multipart — CSRF-щит загрузки (403) раньше раздела.
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/group/deadlines": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/keep": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/manager": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/milestones": (422, 422),
@@ -215,6 +219,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     ),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/payments": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/quote": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/rooming": (403, 403),
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/rooming/pms": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/sheet": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/status": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/take": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/transfer": (401, 404),
@@ -334,6 +341,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/rooms": (404, 404),
     "GET /staff/{tenant_slug}/rooms/fragment": (404, 404),
     "GET /staff/{tenant_slug}/sales": (303, 404),
+    "GET /staff/{tenant_slug}/sales-sheets": (303, 404),
     "GET /staff/{tenant_slug}/sales/clients": (303, 404),
     "GET /staff/{tenant_slug}/sales/clients/{client_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/inquiries/{inquiry_id}": (303, 404),

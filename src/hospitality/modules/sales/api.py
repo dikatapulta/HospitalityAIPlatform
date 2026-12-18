@@ -4,8 +4,10 @@
 Единственная точка входа в модуль снаружи: кабинет (#1513), подписчики и следующие задачи
 блока импортируют ТОЛЬКО отсюда — остальные файлы модуля приватны (контракт import-linter).
 Здесь нет логики, только контракт: сервисные функции, схемы границ, события и коды ошибок.
-HTTP-маршрутов у модуля пока нет — раздел кабинета (#1513). Кабинет строит `SalesActor`
-через `load_sales_actor(staff)`: без него заместитель действует только своими полномочиями.
+HTTP-маршрутов у модуля нет — раздел кабинета (#1513). Страница «Листы для служб» зовёт
+`service_sheets` и `ack_sheet` без `SalesActor`: их открывает служба сотрудника, а не отметка.
+Кабинет строит `SalesActor` через `load_sales_actor(staff)`: без него заместитель действует
+только своими полномочиями.
 """
 
 from __future__ import annotations
@@ -88,6 +90,40 @@ from hospitality.modules.sales.events import (
     SalesReceiptRecorded,
 )
 from hospitality.modules.sales.exports import list_exports, record_export
+from hospitality.modules.sales.group import (
+    get_group,
+    group_deadlines_due,
+    night_table,
+    set_group_deadlines,
+)
+from hospitality.modules.sales.group_models import PmsRowStatus
+from hospitality.modules.sales.group_retention import SCRUBBED_GUEST, FoundGuestRow
+from hospitality.modules.sales.group_schemas import (
+    DEADLINE_LABELS,
+    MAX_ROOMING_ROWS,
+    DeadlineKey,
+    GroupDeadline,
+    GroupDeadlineDue,
+    GroupDeadlinesWrite,
+    GroupRead,
+    NightCell,
+    NightRow,
+    NightTable,
+    PmsMark,
+    RoomingChange,
+    RoomingDiff,
+    RoomingRemark,
+    RoomingRemarkCode,
+    RoomingRowRead,
+    RoomingVersionRead,
+    ServiceSheet,
+    SheetAckRead,
+    SheetAwaitingAck,
+    SheetDraft,
+    SheetInput,
+    SheetRead,
+    SheetRooms,
+)
 from hospitality.modules.sales.grouping import (
     counts_as_loss,
     find_similar_inquiries,
@@ -216,6 +252,13 @@ from hospitality.modules.sales.retention import (
     SalesRetention,
     enforce_sales_retention,
 )
+from hospitality.modules.sales.rooming import (
+    ERR_SALES_ROOMING_UNREADABLE,
+    get_rooming_diff,
+    mark_rooming_pms,
+    upload_rooming,
+)
+from hospitality.modules.sales.rooming_parse import TEMPLATE_HEADERS
 from hospitality.modules.sales.schemas import (
     AvailabilityCheckRead,
     DeputyGrant,
@@ -234,6 +277,12 @@ from hospitality.modules.sales.service import (
     get_inquiry,
     list_inquiries,
 )
+from hospitality.modules.sales.service_sheets import (
+    ack_sheet,
+    service_sheets,
+    sheets_awaiting_ack,
+)
+from hospitality.modules.sales.sheets import list_sheets, send_sheet
 from hospitality.modules.sales.steps import (
     KINDS_BY_DEPARTMENT,
     MILESTONE_LABELS,
@@ -295,6 +344,7 @@ from hospitality.platform.sales_access import (
 __all__ = [
     "CANNOT_SELL_REASONS",
     "CLOSED_INQUIRY_LABEL",
+    "DEADLINE_LABELS",
     "ERR_SALES_ALLOCATION_CONFIRMED",
     "ERR_SALES_AVAILABILITY_UNCHECKED",
     "ERR_SALES_DUE_DATE_PAST",
@@ -313,9 +363,11 @@ __all__ = [
     "ERR_SALES_REFUND_WITHOUT_MONEY",
     "ERR_SALES_RELEASE_FAILED",
     "ERR_SALES_ROLE_CLIENT",
+    "ERR_SALES_ROOMING_UNREADABLE",
     "ERR_SALES_SETTING_MISSING",
     "ERR_SALES_TASK_RULES_FAILED",
     "KINDS_BY_DEPARTMENT",
+    "MAX_ROOMING_ROWS",
     "MILESTONE_LABELS",
     "MONEY_STEPS",
     "QUOTE_STATUS_LABELS",
@@ -323,12 +375,14 @@ __all__ = [
     "RECEIPT_STATE_LABELS",
     "RULE_LABELS",
     "SCRUBBED_CLIENT_NAME",
+    "SCRUBBED_GUEST",
     "SCRUBBED_REASON",
     "SCRUBBED_SUMMARY",
     "STATUS_TRANSITIONS",
     "STEPS_BY_KIND",
     "SUBSTITUTION_RETENTION_DAYS",
     "TASK_PUSH_TITLE",
+    "TEMPLATE_HEADERS",
     "AgreementInput",
     "AgreementRate",
     "AgreementRead",
@@ -345,6 +399,7 @@ __all__ = [
     "ClientUpdate",
     "ContactInput",
     "ContactRead",
+    "DeadlineKey",
     "DebtRead",
     "DeputyGrant",
     "DuplicateCandidate",
@@ -356,8 +411,13 @@ __all__ = [
     "ForeignMark",
     "FoundClient",
     "FoundContact",
+    "FoundGuestRow",
     "FoundReceipt",
     "FoundTask",
+    "GroupDeadline",
+    "GroupDeadlineDue",
+    "GroupDeadlinesWrite",
+    "GroupRead",
     "HandoverDone",
     "HandoverInquiry",
     "HandoverItem",
@@ -383,6 +443,9 @@ __all__ = [
     "MyTasks",
     "Overview",
     "OverviewInquiry",
+    "NightCell",
+    "NightRow",
+    "NightTable",
     "PasskeyAnswer",
     "PasswordAnswer",
     "PaymentCreate",
@@ -392,6 +455,8 @@ __all__ = [
     "PaymentWaiver",
     "PersonMatches",
     "PersonQuery",
+    "PmsMark",
+    "PmsRowStatus",
     "QuoteAnswer",
     "QuoteApproval",
     "QuoteChange",
@@ -412,6 +477,12 @@ __all__ = [
     "RequisitesInput",
     "RequisitesRead",
     "RoomLineInput",
+    "RoomingChange",
+    "RoomingDiff",
+    "RoomingRemark",
+    "RoomingRemarkCode",
+    "RoomingRowRead",
+    "RoomingVersionRead",
     "SalesAccess",
     "SalesActor",
     "SalesDepartment",
@@ -425,6 +496,13 @@ __all__ = [
     "SalesReceiptRecorded",
     "SalesRetention",
     "StaffRow",
+    "ServiceSheet",
+    "SheetAckRead",
+    "SheetAwaitingAck",
+    "SheetDraft",
+    "SheetInput",
+    "SheetRead",
+    "SheetRooms",
     "StatusChange",
     "SubstitutionCreate",
     "SubstitutionRead",
@@ -435,6 +513,7 @@ __all__ = [
     "TaskRead",
     "TaskRule",
     "UnassignedRead",
+    "ack_sheet",
     "add_agreement",
     "add_contact",
     "add_payment",
@@ -465,9 +544,12 @@ __all__ = [
     "find_similar_inquiries",
     "get_client",
     "get_client_requisites",
+    "get_group",
     "get_inquiry",
     "get_link_card",
     "get_receipt",
+    "get_rooming_diff",
+    "group_deadlines_due",
     "handover",
     "handover_preview",
     "ingest_receipts",
@@ -490,6 +572,7 @@ __all__ = [
     "list_receipts",
     "list_same_group",
     "list_subject_tasks",
+    "list_sheets",
     "list_substitutions",
     "list_targets",
     "list_unassigned",
@@ -502,7 +585,9 @@ __all__ = [
     "mark_receipt_foreign",
     "mark_receipts_different",
     "mark_tasks_pushed",
+    "mark_rooming_pms",
     "next_step",
+    "night_table",
     "record_export",
     "record_first_reply",
     "record_receipt",
@@ -516,9 +601,13 @@ __all__ = [
     "same_group_losses",
     "save_quote_draft",
     "send_quote",
+    "send_sheet",
+    "service_sheets",
     "set_client_requisites",
+    "set_group_deadlines",
     "set_substitution",
     "set_target",
+    "sheets_awaiting_ack",
     "submit_quote",
     "suggest_rate",
     "take_inquiry",
@@ -532,6 +621,7 @@ __all__ = [
     "update_contact",
     "update_inquiry",
     "update_payment",
+    "upload_rooming",
     "verify_client_requisites",
     "working_seconds",
 ]
