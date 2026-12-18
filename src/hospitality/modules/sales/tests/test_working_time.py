@@ -10,6 +10,7 @@ from hospitality.modules.sales.working_time import (
     after_working_days,
     day_end,
     is_off_hours,
+    working_day_before,
     working_day_start,
     working_deadline,
     working_seconds,
@@ -51,6 +52,12 @@ def test_silence_counts_working_days_and_day_start_skips_weekend() -> None:
     assert after_working_days(local(17, 15), 3, HOURS, ZONE) == local(22, 10)
     assert working_day_start(date(2026, 12, 19), HOURS, ZONE) == local(21, 10)
     assert day_end(date(2026, 12, 18), ZONE) == local(19, 0)
+
+
+def test_working_day_before_a_group_deadline_skips_weekend() -> None:
+    # Срок группы в понедельник — задача в пятницу утром; во вторник — в понедельник.
+    assert working_day_before(date(2026, 12, 21), HOURS, ZONE) == local(18, 10)
+    assert working_day_before(date(2026, 12, 15), HOURS, ZONE) == local(14, 10)
 
 
 def test_custom_week_without_weekends() -> None:

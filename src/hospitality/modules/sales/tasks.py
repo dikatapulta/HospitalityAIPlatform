@@ -43,10 +43,10 @@ from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
 from hospitality.modules.sales.task_schemas import (
     MANUAL_LABEL,
-    RULE_LABELS,
     MyTasks,
     TaskCreate,
     TaskRead,
+    rule_label,
 )
 from hospitality.modules.sales.working_time import day_end, working_seconds
 from hospitality.platform.config import TenantConfig
@@ -69,11 +69,11 @@ def _invalid(message: str) -> AppError:
     return AppError(code=VALIDATION_ERROR_CODE, message=message, status_code=422)
 
 
-def task_label(rule: TaskRule, text: str | None) -> str:
+def task_label(row: SalesTask) -> str:
     """Надпись задачи: ручная — слова сотрудника, правила — надпись правила."""
-    if rule is TaskRule.MANUAL:
-        return text or MANUAL_LABEL
-    return RULE_LABELS[rule]
+    if row.rule is TaskRule.MANUAL:
+        return row.text or MANUAL_LABEL
+    return rule_label(row.rule, row.rule_key)
 
 
 def _behalf(actor: SalesActor, row: SalesTask) -> uuid.UUID | None:
@@ -112,7 +112,7 @@ def read_task(
     return TaskRead(
         id=row.id,
         rule=row.rule,
-        label=label or task_label(row.rule, row.text),
+        label=label or task_label(row),
         department=row.department,
         inquiry_id=row.inquiry_id,
         inquiry_number=number,

@@ -3,7 +3,8 @@
 Службы видят лист без отметки раздела: страницу открывает служба сотрудника среди получателей
 последней версии; менеджер отеля видит все. Гостей поимённо видит ресепшен, остальные — числа.
 «Принято» ставится на последнюю версию: прежняя — 002 («лист изменился»). Листы без «Принято»
-за `sheet_ack_hours` до заезда отдаёт `sheets_awaiting_ack` — правилу задач менеджеру (#1654).
+за `sheet_ack_hours` до заезда отдаёт `sheets_awaiting_ack` — задаче менеджеру
+(`task_group_rules.py`).
 """
 
 from __future__ import annotations
@@ -140,7 +141,7 @@ def arrival_moment(sheet: SalesSheet | SheetRead, config: TenantConfig) -> datet
 
 async def sheets_awaiting_ack(now: datetime) -> list[SheetAwaitingAck]:
     """Последние листы открытых групп без «Принято» какой-то службы, когда до заезда осталось
-    меньше `sheet_ack_hours` (для задачи менеджеру, #1654). Под `tenant_context` вызывающего."""
+    меньше `sheet_ack_hours` (для задачи менеджеру). Под `tenant_context` вызывающего."""
     config = await load_config(check_flag=False)
     window = timedelta(hours=config.sales.sheet_ack_hours)
     result: list[SheetAwaitingAck] = []
@@ -158,17 +159,19 @@ async def sheets_awaiting_ack(now: datetime) -> list[SheetAwaitingAck]:
             read = await sheet_read(session, sheet, number)
             if not read.pending_services:
                 continue
-            manager = await session.scalar(
-                select(SalesInquiry.manager_user_id).where(SalesInquiry.id == sheet.inquiry_id)
-            )
+            inquiry = await session.get(SalesInquiry, sheet.inquiry_id)
+            if inquiry is None:
+                continue
             result.append(
                 SheetAwaitingAck(
                     inquiry_id=sheet.inquiry_id,
                     number=number,
-                    manager_user_id=manager,
+                    department=inquiry.department,
+                    manager_user_id=inquiry.manager_user_id,
                     sheet_id=sheet.id,
                     version=sheet.version,
                     arrival_date=sheet.arrival_date,
+                    arrival_at=arrival,
                     pending_services=read.pending_services,
                 )
             )

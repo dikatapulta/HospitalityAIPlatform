@@ -22,7 +22,8 @@ from hospitality.shared.tenancy import current_tenant_id
 
 
 class TaskRule(enum.StrEnum):
-    """Откуда задача: поставил человек или правило отдела (§8). Набор правил задан в коде."""
+    """Откуда задача: поставил человек или правило отдела (§8). Набор правил задан в коде;
+    значение — до 16 знаков (столбец `String(16)` без перечня в базе, миграция не нужна)."""
 
     MANUAL = "manual"
     FIRST_REPLY = "first_reply"
@@ -32,6 +33,12 @@ class TaskRule(enum.StrEnum):
     AGREEMENT_ENDING = "agreement_ending"
     CLOSE_SETTLEMENT = "close_settlement"
     RECEIPT = "receipt"
+    # Сроки группы и лист для служб (§6, #1654) — `task_group_rules.py`.
+    GROUP_HOLD = "group_hold"
+    GROUP_PREPAYMENT = "group_prepayment"
+    GROUP_FINAL_LIST = "group_final_list"
+    GROUP_REDUCTION = "group_reduction"
+    SHEET_UNACKED = "sheet_unacked"
 
 
 class SalesTask(Base):

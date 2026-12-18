@@ -247,10 +247,22 @@ async def test_open_rule_tasks_of_the_duplicate_close(hotel: Hotel) -> None:
                     due_at=utc_now() + timedelta(hours=1),
                 )
             )
+            # Срок группы несёт id второго в ключе — у остающегося проход поставит свою.
+            session.add(
+                SalesTask(
+                    rule=sales_api.TaskRule.GROUP_HOLD,
+                    rule_key=f"group_hold:2026-12-20:{merged.id}",
+                    department=sales_api.SalesDepartment.ROOMS,
+                    inquiry_id=merged.id,
+                    assignee_user_id=actor.user_id,
+                    due_at=utc_now() + timedelta(hours=1),
+                )
+            )
         await sales_api.merge_inquiries(actor, kept.id, merged.id)
         async with session_scope() as session:
-            task = await session.scalar(select(SalesTask))
-        assert task is not None and task.inquiry_id == kept.id and task.done_at is not None
+            tasks = list(await session.scalars(select(SalesTask)))
+        assert len(tasks) == 2
+        assert all(task.inquiry_id == kept.id and task.done_at is not None for task in tasks)
 
 
 async def test_merge_clients_moves_every_row(hotel: Hotel) -> None:

@@ -107,6 +107,7 @@ async def test_overview_plan_and_file(
         sales_overview_view.NO_PLAN,
         "Сотрудники",
         "План на месяц",
+        sales_overview_view.NO_RISK.format(days=7),
     ):
         assert text in page.text, text
 

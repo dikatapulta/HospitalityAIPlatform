@@ -85,6 +85,18 @@ def working_day_start(day: date, hours: SalesWorkingHours, zone: tzinfo) -> date
     return _at(day, hours.start_time, zone)
 
 
+def working_day_before(day: date, hours: SalesWorkingHours, zone: tzinfo) -> datetime:
+    """Начало последнего рабочего дня до `day` — срок задачи «за день до срока группы»: срок
+    в понедельник — задача в пятницу утром."""
+    previous = day - timedelta(days=1)
+    for _ in range(7):
+        window = _window(previous, hours, zone)
+        if window is not None:
+            return window[0]
+        previous -= timedelta(days=1)
+    return _at(day - timedelta(days=1), hours.start_time, zone)
+
+
 def after_working_days(
     moment: datetime, days: int, hours: SalesWorkingHours, zone: tzinfo
 ) -> datetime:

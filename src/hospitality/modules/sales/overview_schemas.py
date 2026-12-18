@@ -87,8 +87,10 @@ class Overview(BaseModel):
     expected_count: int
     overdue: Decimal
     overdue_count: int
-    # Вопрос 4 — что может сорваться: просроченные дела отдела по правилам.
+    # Вопрос 4 — что может сорваться: просроченные дела отдела по правилам и сроки групп
+    # на `RISK_DAYS` вперёд по видам (ключ — правило задачи срока).
     overdue_tasks: list[Bucket]
+    group_deadlines: list[Bucket]
     # Четыре показателя денег.
     in_work: Decimal
     confirmed: Decimal

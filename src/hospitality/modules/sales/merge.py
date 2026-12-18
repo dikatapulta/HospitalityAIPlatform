@@ -20,7 +20,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Final, cast
 
-from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +48,7 @@ from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.status_journal import apply_status
 from hospitality.modules.sales.steps import is_open
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
+from hospitality.modules.sales.task_schemas import DEADLINE_RULES
 from hospitality.modules.sales.task_upkeep import rule_key
 from hospitality.modules.sales.timeline_models import MergeKind, SalesMerge, SalesNote
 from hospitality.modules.sales.timeline_schemas import MergeResult
@@ -96,6 +97,9 @@ _ROWS: Final[tuple[tuple[str, type[Any]], ...]] = (
 )
 # Задачи правил, у которых предмет — сам запрос: второй закрыт, их условие ушло.
 _OWN_RULES: Final = (TaskRule.FIRST_REPLY, TaskRule.UNASSIGNED, TaskRule.CLOSE_SETTLEMENT)
+# У задачи срока группы id запроса — в ключе (`task_schemas.deadline_key`): перенесённая
+# осталась бы рядом с той, что проход поставит остающемуся по тому же сроку.
+_DEADLINE_RULES: Final = tuple(DEADLINE_RULES.values())
 _FILLED: Final = (
     "client_id",
     "payer_client_id",
@@ -168,7 +172,10 @@ async def _move(session: AsyncSession, kept: SalesInquiry, merged: SalesInquiry)
     await _update(
         session,
         SalesTask,
-        SalesTask.rule_key.in_([rule_key(rule, merged.id) for rule in _OWN_RULES]),
+        or_(
+            SalesTask.rule_key.in_([rule_key(rule, merged.id) for rule in _OWN_RULES]),
+            and_(SalesTask.inquiry_id == merged.id, SalesTask.rule.in_(_DEADLINE_RULES)),
+        ),
         SalesTask.done_at.is_(None),
         done_at=now,
     )

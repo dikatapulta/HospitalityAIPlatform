@@ -2,7 +2,9 @@
 
 Открывается четырьмя вопросами руководителя: что в работе (открытые по статусам); кому не
 ответили («Без ответственного» и ждут первого ответа дольше нормы); какие деньги ожидаются (вехи
-месяца) и просрочены (задолженность); что может сорваться (просроченные дела отдела). Ниже —
+месяца) и просрочены (задолженность); что может сорваться — сроки групп отдела на `RISK_DAYS`
+вперёд, кроме тех, чья задача уже закрыта, и просроченные дела отдела (среди них — листы без
+«Принято», #1654). Ниже —
 четыре показателя денег (`overview_money.py`) и доля плана от «Подтверждено», нерабочее время,
 источники и доля дошедших, сотрудники, сегменты, причины отказа, «Не смогли продать».
 
@@ -17,7 +19,7 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final
@@ -27,6 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import forbidden, hotel_today, not_found, sales_config
 from hospitality.modules.sales.client_models import SalesClient
+from hospitality.modules.sales.group import group_deadlines_due
+from hospitality.modules.sales.group_schemas import GroupDeadlineDue
 from hospitality.modules.sales.models import InquiryStatus, SalesInquiry
 from hospitality.modules.sales.overview_money import (
     confirmed_by_inquiry,
@@ -47,6 +51,7 @@ from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.steps import FINAL_STATUSES
 from hospitality.modules.sales.targets import month_targets
 from hospitality.modules.sales.task_models import SalesTask
+from hospitality.modules.sales.task_schemas import DEADLINE_RULES, deadline_key
 from hospitality.modules.sales.working_time import is_off_hours, working_seconds
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.sales_access import SalesDepartment, SalesPermission
@@ -60,6 +65,8 @@ _ZERO: Final = Decimal(0)
 REACHED: Final = frozenset({InquiryStatus.CONFIRMED, InquiryStatus.CLOSED})
 # «Не смогли продать» (§8): нет номеров на даты, зал занят.
 CANNOT_SELL_REASONS: Final = frozenset({"no_rooms", "hall_busy"})
+# «Что может сорваться»: сроки групп от сегодня на столько дней вперёд.
+RISK_DAYS: Final = 7
 
 
 def _next_month(first: date) -> date:
@@ -170,6 +177,11 @@ async def department_overview(
     start = datetime.combine(first, time(0), tzinfo=zone)
     end = datetime.combine(following, time(0), tzinfo=zone)
     now, today = utc_now(), hotel_today(config)
+    ahead = [
+        item
+        for item in await group_deadlines_due(today + timedelta(days=RISK_DAYS))
+        if item.department is department and item.due >= today
+    ]
     async with session_scope() as session:
         rows = await _load(session, department, start, end)
         latest = await latest_totals(session, [r.id for r in (*rows.open, *rows.month, *rows.lost)])
@@ -179,6 +191,7 @@ async def department_overview(
             session, department, first, following, today
         )
         overdue_tasks = await _overdue_tasks(session, department, now)
+        group_deadlines = await _deadlines_ahead(session, ahead)
         received = await received_amount(session, department, start, end)
         targets = await month_targets(session, department, first)
     amounts = {inquiry_id: amount for inquiry_id, (_, amount) in confirmed.items()}
@@ -209,6 +222,7 @@ async def department_overview(
         overdue=overdue,
         overdue_count=overdue_count,
         overdue_tasks=overdue_tasks,
+        group_deadlines=group_deadlines,
         in_work=in_work_amount([r.id for r in rows.open], latest),
         confirmed=sum(amounts.values(), _ZERO),
         delivered=None,
@@ -304,3 +318,27 @@ async def _overdue_tasks(
     )
     counts = Counter(rule.value for rule in rows)
     return [Bucket(key=rule, count=count) for rule, count in counts.most_common()]
+
+
+async def _deadlines_ahead(session: AsyncSession, items: list[GroupDeadlineDue]) -> list[Bucket]:
+    """Сроки групп по видам (ключ — правило задачи срока); срок, чья задача уже закрыта, —
+    сделан и не считается."""
+    keys = {
+        deadline_key(DEADLINE_RULES[item.key], item.due, item.inquiry_id): DEADLINE_RULES[item.key]
+        for item in items
+    }
+    if not keys:
+        return []
+    done = set(
+        await session.scalars(
+            select(SalesTask.rule_key).where(
+                SalesTask.rule_key.in_(keys), SalesTask.done_at.is_not(None)
+            )
+        )
+    )
+    counts = Counter(rule for key, rule in keys.items() if key not in done)
+    return [
+        Bucket(key=rule.value, count=counts[rule])
+        for rule in DEADLINE_RULES.values()
+        if counts[rule]
+    ]

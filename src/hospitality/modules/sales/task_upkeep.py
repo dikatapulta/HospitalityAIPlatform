@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Final
 
@@ -29,7 +30,7 @@ from hospitality.modules.sales.money_models import ReceiptState, SalesReceipt
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.steps import FINAL_STATUSES, MilestoneKey
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
-from hospitality.modules.sales.task_schemas import MANUAL_LABEL, RULE_LABELS, TaskPush
+from hospitality.modules.sales.task_schemas import MANUAL_LABEL, TaskPush, rule_label
 from hospitality.platform.config import load_tenant_config
 from hospitality.platform.sales_access import SalesAccess, SalesDepartment, SalesPermission
 from hospitality.platform.staff_sales_access import list_member_sales_access
@@ -51,8 +52,27 @@ _MANAGER_RULES: Final = frozenset(
         TaskRule.CLIENT_SILENT,
         TaskRule.QUOTE_EXPIRED,
         TaskRule.CLOSE_SETTLEMENT,
+        TaskRule.GROUP_HOLD,
+        TaskRule.GROUP_PREPAYMENT,
+        TaskRule.GROUP_FINAL_LIST,
+        TaskRule.GROUP_REDUCTION,
+        TaskRule.SHEET_UNACKED,
     }
 )
+
+
+@dataclass(frozen=True)
+class RuleWant:
+    """Задача, которую правило хочет поставить: ставит `task_rules.add_rule_task`, если
+    задачи с этим `key` в отеле ещё нет."""
+
+    rule: TaskRule
+    key: str
+    due_at: datetime
+    department: SalesDepartment | None
+    assignee: uuid.UUID | None
+    inquiry_id: uuid.UUID | None = None
+    client_id: uuid.UUID | None = None
 
 
 def rule_key(rule: TaskRule | str, subject_id: uuid.UUID) -> str:
@@ -185,9 +205,9 @@ async def follow_assignees(session: AsyncSession, access: Mapping[uuid.UUID, Sal
     return moved
 
 
-def push_body(rule: TaskRule, number: int | None) -> str:
+def push_body(task: SalesTask, number: int | None) -> str:
     """«Срок: Ответить клиенту · П-12» — без имён, текста задачи и сумм."""
-    label = MANUAL_LABEL if rule is TaskRule.MANUAL else RULE_LABELS[rule]
+    label = MANUAL_LABEL if task.rule is TaskRule.MANUAL else rule_label(task.rule, task.rule_key)
     return f"Срок: {label}" + (f" · П-{number}" if number is not None else "")
 
 
@@ -266,9 +286,7 @@ async def tasks_to_push() -> list[TaskPush]:
                     session, task.assignee_user_id, task.department, today
                 )
             pushes.append(
-                TaskPush(
-                    task_id=task.id, user_ids=frozenset(users), body=push_body(task.rule, number)
-                )
+                TaskPush(task_id=task.id, user_ids=frozenset(users), body=push_body(task, number))
             )
     return pushes
 

@@ -30,7 +30,7 @@ async def task_entries(session: AsyncSession, inquiry: SalesInquiry) -> list[Tim
     """Задача поставлена; задача сделана (без автора — условие правила ушло само)."""
     entries = []
     for row in await session.scalars(select(SalesTask).where(SalesTask.inquiry_id == inquiry.id)):
-        label = task_label(row.rule, row.text)
+        label = task_label(row)
         entries.append(
             TimelineEntry(
                 kind=TimelineKind.TASK,

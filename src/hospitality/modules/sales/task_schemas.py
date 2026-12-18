@@ -1,5 +1,5 @@
 """Схемы границ дел и планов (spec 0098 §8, #1514): новая задача, задача глазами сотрудника,
-«Мои дела», план менеджера."""
+«Мои дела», план менеджера; надпись задачи правила и ключ задачи по сроку группы (#1654)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ from typing import Annotated, Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from hospitality.modules.sales.group_schemas import DeadlineKey
 from hospitality.modules.sales.task_models import TaskRule
 from hospitality.platform.sales_access import SalesDepartment
+from hospitality.shared.humanize import month_day_ru
 
 # Надпись задачи правила — экран и пуш (без имён и сумм: пуш видно на заблокированном экране).
 RULE_LABELS: Final[dict[TaskRule, str]] = {
@@ -22,9 +24,44 @@ RULE_LABELS: Final[dict[TaskRule, str]] = {
     TaskRule.AGREEMENT_ENDING: "Договор клиента кончается",
     TaskRule.CLOSE_SETTLEMENT: "Закрыть расчёт",
     TaskRule.RECEIPT: "Поступление — отнести к вехе",
+    TaskRule.GROUP_HOLD: "Придержка номеров группы",
+    TaskRule.GROUP_PREPAYMENT: "Предоплата группы",
+    TaskRule.GROUP_FINAL_LIST: "Список гостей группы",
+    TaskRule.GROUP_REDUCTION: "Бесплатное уменьшение группы",
+    TaskRule.SHEET_UNACKED: "Службы не приняли лист заезда",
 }
 CLOSED_INQUIRY_RECEIPT: Final = "Оплата по закрытому запросу"
 MANUAL_LABEL: Final = "Дело"
+
+# Срок группы (§6) — своё правило задачи; дата срока — в `rule_key`: срок сдвинули — это
+# другая задача, прежняя закрывается сама (`task_group_rules.py`).
+DEADLINE_RULES: Final[dict[DeadlineKey, TaskRule]] = {
+    DeadlineKey.HOLD: TaskRule.GROUP_HOLD,
+    DeadlineKey.PREPAYMENT: TaskRule.GROUP_PREPAYMENT,
+    DeadlineKey.FINAL_LIST: TaskRule.GROUP_FINAL_LIST,
+    DeadlineKey.FREE_REDUCTION: TaskRule.GROUP_REDUCTION,
+}
+
+
+def deadline_key(rule: TaskRule, due: date, inquiry_id: uuid.UUID) -> str:
+    """«group_hold:2026-12-20:{id запроса}» — id предмета последним, как у всех правил."""
+    return f"{rule.value}:{due.isoformat()}:{inquiry_id}"
+
+
+def deadline_of(rule: TaskRule, key: str | None) -> date | None:
+    """Дата срока группы из `rule_key`; не правило срока — None."""
+    if key is None or rule not in DEADLINE_RULES.values():
+        return None
+    return date.fromisoformat(key.split(":")[1])
+
+
+def rule_label(rule: TaskRule, key: str | None) -> str:
+    """Надпись задачи правила: у срока группы — с датой срока («Предоплата группы до 20
+    декабря»): дело ставится за рабочий день до него, и срок дела — не срок группы."""
+    day = deadline_of(rule, key)
+    label = RULE_LABELS[rule]
+    return f"{label} до {month_day_ru(day)}" if day is not None else label
+
 
 Amount = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
