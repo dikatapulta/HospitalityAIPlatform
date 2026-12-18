@@ -17,8 +17,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -31,6 +31,8 @@ from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.staff_actions import StaffActor
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope, utc_now
+from hospitality.shared.ports.mailbox import IncomingMail, MailAttachment, MailboxPort, OutgoingMail
+from hospitality.shared.ports.virus_scan import VirusScanPort
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
     FakeRateLimitRedis,
@@ -39,6 +41,8 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     _isolated_event_subscribers,
     canonical_database,
     fake_file_storage,
+    fake_mailbox,
+    fake_virus_scanner,
     migrated_database_name,
 )
 from tests.passkey_authenticator import staff_member
@@ -217,3 +221,74 @@ async def create(
 ) -> sales_api.InquiryRead:
     with tenant_context(hotel.tenant_id):
         return await sales_api.create_inquiry(actor or hotel.rooms, data)
+
+
+class MailboxJournal(MailboxPort, Protocol):
+    """Fake-ящик в порту (`tests/conftest.fake_mailbox`): адаптер модулю недоступен (контракт 2
+    import-linter), тесту нужны ещё и правки «ящика»: письмо клиента, «Отправленные», сбои."""
+
+    def deliver(self, tenant_id: uuid.UUID, mailbox: str, mail: IncomingMail) -> None: ...
+
+    def sent(self, tenant_id: uuid.UUID, mailbox: str) -> dict[str, OutgoingMail]: ...
+
+    def reject_next_send(self, tenant_id: uuid.UUID, mailbox: str) -> None: ...
+
+    def break_next_send(
+        self,
+        tenant_id: uuid.UUID,
+        mailbox: str,
+        *,
+        delivered: bool,
+        sent_folder_readable: bool = True,
+    ) -> None: ...
+
+    def set_available(self, available: bool) -> None: ...
+
+
+class ScannerControl(VirusScanPort, Protocol):
+    """Fake-антивирус в порту (`tests/conftest.fake_virus_scanner`): недоступен или видит
+    заданную сигнатуру."""
+
+    unavailable: bool
+
+    def add_signature(self, marker: bytes, name: str) -> None: ...
+
+
+ROOMS_MAILBOX = "sales@hotel.test"
+EVENTS_MAILBOX = "events@hotel.test"
+MAILBOXES = [
+    {"department": "rooms", "address": ROOMS_MAILBOX},
+    {"department": "events", "address": EVENTS_MAILBOX},
+]
+
+
+@pytest.fixture
+async def mail_hotel(
+    canonical_database: None, fake_file_storage: object, fake_mailbox: object
+) -> Hotel:
+    """Отель с общими ящиками отдела номеров и отдела залов (spec 0100 §3)."""
+    return await make_hotel("hotel-sales", mailboxes=MAILBOXES)
+
+
+def letter(
+    message_id: str,
+    *,
+    sender: str = "client@company.test",
+    subject: str = "Группа на конференцию",
+    text: str = "Нужно 20 номеров на 3 ночи",
+    mailbox: str = ROOMS_MAILBOX,
+    reply_to: str | None = None,
+    attachments: Sequence[MailAttachment] = (),
+    minutes_ago: int = 5,
+) -> IncomingMail:
+    """Письмо клиента в ящик отдела; `reply_to` — ответ в цепочку письма с этим Message-ID."""
+    return IncomingMail(
+        message_id=f"<{message_id}@company.test>",
+        from_address=sender,
+        to_addresses=(mailbox,),
+        subject=subject,
+        text=text,
+        received_at=datetime.now(UTC) - timedelta(minutes=minutes_ago),
+        in_reply_to=reply_to,
+        attachments=tuple(attachments),
+    )

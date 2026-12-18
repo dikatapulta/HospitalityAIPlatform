@@ -211,6 +211,9 @@ services:
       # подрядчика — TIME_CLOCK_BACKEND=punch_file в .env. Значение — то же, что
       # у worker: курсор отметок он хранит в БД.
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
+      # Почта отдела продаж (spec 0100 §3): Fake — письма клиентам не уходят, раздел пишет
+      # «Учебный режим». Значение — то же, что у worker: кабинет по нему пишет плашку.
+      MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
       # Уведомления на телефон (spec 0050 §8): локально — подделка в памяти
       # (умолчание кода), staging задаёт vapid сам.
       STAFF_PUSH_BACKEND: ${STAFF_PUSH_BACKEND:-fake}
@@ -319,6 +322,8 @@ services:
       PMS_BACKEND: ${PMS_BACKEND:-opera_report}
       # Синхронизация отметок табеля (spec 0096 §3) — тот же адаптер, что у app.
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
+      # Чтение ящиков и отправка писем отдела продаж (spec 0100 §3) — тот же адаптер, что у app.
+      MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
     depends_on:
       db:
         condition: service_healthy

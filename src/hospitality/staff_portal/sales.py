@@ -25,9 +25,10 @@ from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import TenantMemberView
 from hospitality.staff_portal import queue
-from hospitality.staff_portal.browser import require_json_same_origin
+from hospitality.staff_portal.browser import require_json_same_origin, require_upload_same_origin
 
 NAV_TITLE: Final = "Продажи"
+SHEETS_NAV_TITLE: Final = "Листы для служб"
 PAGE_SUB: Final = "Запросы клиентов отдела продаж и карточки клиентов"
 # Учебный режим (spec 0100 §1): пока у почты, Opera и 1С стоят Fake-адаптеры — на каждом экране.
 TRAINING_NOTICE: Final = (
@@ -114,6 +115,16 @@ def section_on(config: TenantConfig | None) -> bool:
     return config is not None and config.sales_enabled
 
 
+def sheets_recipient(staff: StaffContext, config: TenantConfig | None) -> bool:
+    """«Листы для служб» (spec 0098 §6): «Продажи» у отеля включены, и служба сотрудника —
+    получатель листа заезда группы или это менеджер отеля. Отметка доступа не нужна."""
+    if config is None or not section_on(config):
+        return False
+    if staff.role_key is StaffRole.MANAGER:
+        return True
+    return not staff.service_keys.isdisjoint(config.sales.group_sheet_services)
+
+
 async def require_view(staff: StaffContext) -> TenantConfig:
     """Конфиг отеля, если раздел включён и у сотрудника есть отметка; иначе 404."""
     config = await queue.tenant_config(staff)
@@ -130,6 +141,19 @@ async def actor_of(staff: StaffContext) -> sales_api.SalesActor:
 async def action(request: Request) -> tuple[StaffContext, TenantConfig, sales_api.SalesActor]:
     """Действие раздела: CSRF-щит, любой уровень, отметка; полномочие проверяет модуль."""
     require_json_same_origin(request)
+    return await _acting(request)
+
+
+async def upload_action(
+    request: Request,
+) -> tuple[StaffContext, TenantConfig, sales_api.SalesActor]:
+    """Загрузка файла раздела («Загрузить список» группы): CSRF-щит multipart, дальше — как
+    `action`. Тело маршрут читает только после этой проверки (канон `platform/upload_form.py`)."""
+    require_upload_same_origin(request)
+    return await _acting(request)
+
+
+async def _acting(request: Request) -> tuple[StaffContext, TenantConfig, sales_api.SalesActor]:
     staff = await _any_role(request)
     config = await require_view(staff)
     return staff, config, await actor_of(staff)

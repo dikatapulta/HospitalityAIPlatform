@@ -80,3 +80,8 @@
 .sales-receipt { display: flex; flex-direction: column; gap: 6px; }
 .sales-receipt p { margin: 0; }
 .sales-receipt .sales-actions p { flex: 1 1 100%; }
+/* Переписка (#1516): исходящее — с полосой слева, тема — строкой над текстом. */
+.sales-letter { display: flex; flex-direction: column; gap: 6px; }
+.sales-letter.is-out { border-left: 3px solid var(--accent, currentColor); }
+.sales-letter-subject { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sales-letter-body summary { cursor: pointer; color: var(--muted); }

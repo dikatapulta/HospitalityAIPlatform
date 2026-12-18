@@ -38,7 +38,9 @@ _SVG: Final = "image/svg+xml"
 # Стоковые фото демо «Забытые вещи» (#794).
 _WEBP: Final = "image/webp"
 _MANIFEST: Final = "application/manifest+json"
-_BINARY_TYPES: Final = frozenset({_FONT, _PNG, _WEBP})
+# Шаблон списка гостей группы «Скачать шаблон» (spec 0098 §6).
+_XLSX: Final = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_BINARY_TYPES: Final = frozenset({_FONT, _PNG, _WEBP, _XLSX})
 
 # Единственный список статики кабинета: файл, MIME-тип, имя переменной шаблона
 # с версией для кэш-бастинга (`href=…?v={{ styles_version }}`).
@@ -118,6 +120,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
     ("sales.css", _CSS, "sales_css_version"),
     ("sales.js", _JS, "sales_js_version"),
+    # Шапка шаблона — `sales_api.TEMPLATE_HEADERS`; сверяет тест `test_sales_group_pages.py`.
+    ("sales-rooming-template.xlsx", _XLSX, "sales_rooming_template_version"),
     # «Вид гостевого чата» (spec 0066 §6): варианты, предпросмотр, загрузка знака.
     ("chat_look.css", _CSS, "chat_look_css_version"),
     ("chat_look.js", _JS, "chat_look_js_version"),

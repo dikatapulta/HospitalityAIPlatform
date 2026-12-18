@@ -25,7 +25,7 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import list_tenant_members
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import memos_texts, sales, sales_money, sales_quotes
+from hospitality.staff_portal import memos_texts, sales, sales_group, sales_money, sales_quotes
 from hospitality.staff_portal.sales_views import (
     NO_MANAGER,
     base_path,
@@ -212,6 +212,7 @@ async def inquiry_context(
             read, quotes, actor, config, names, base=base, today=hotel_today(config)
         ),
         "money": await sales_money.card_money(read, actor, config, names, base=base, open_=open_),
+        "group": await sales_group.group_context(read, actor, config, names),
         # Окно «Подтвердить оплату» (_memo_confirm.html): begin/complete — у поступления.
         "memos_api": f"/staff/{staff.tenant_slug}/api/sales/receipts",
         "confirm_messages": CONFIRM_MESSAGES,
