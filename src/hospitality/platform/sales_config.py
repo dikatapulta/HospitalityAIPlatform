@@ -18,6 +18,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
+from hospitality.platform.sales_access import SalesDepartment
 
 # Ключ пункта списка отеля (причина отказа, сегмент, источник клиента).
 _LIST_KEY_PATTERN: Final = r"^[a-z][a-z0-9_]{0,31}$"
@@ -104,6 +105,21 @@ class SalesQuoteTerms(BaseModel):
     cancellation: str | None = Field(default=None, max_length=2000)
 
 
+class SalesMailbox(BaseModel):
+    """Общий ящик отдела (spec 0100 §3): адрес и отдел, чьи письма в нём. Личные ящики
+    сотрудников не подключаются; один адрес — один отдел."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    department: SalesDepartment
+    address: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+
+    @field_validator("address")
+    @classmethod
+    def _lower(cls, value: str) -> str:
+        return value.lower()
+
+
 class SalesConfig(BaseModel):
     """Правила отдела (§10). Поля, которые читает только следующая задача блока, — здесь же:
     отель вписывает их один раз при включении раздела."""
@@ -160,6 +176,15 @@ class SalesConfig(BaseModel):
     substitution_max_days: int = Field(default=45, ge=1, le=365)
     # «Похоже на уже учтённое поступление»: та же сумма из другого источника ± дней (spec 0107 §4).
     receipt_match_days: int = Field(default=5, ge=0, le=31)
+    # Почта отдела (spec 0100 §3): общие ящики отделов; пусто — почта не читается и письмо
+    # из карточки не отправить (ERR-SALES-008).
+    mailboxes: tuple[SalesMailbox, ...] = ()
+    # Молчание синхронизации ящика дольше — алерт команде и плашка в разделе (spec 0100 §3).
+    mailbox_silence_minutes: int = Field(default=60, ge=15, le=1440)
+    # Вложения переписки — дней после закрытия запроса (spec 0108 §5: 90).
+    attachment_retention_days: int = Field(default=90, ge=30, le=1095)
+    # «Входящие без запроса», не разобранные, — дней от получения (spec 0108 §5: 90).
+    inbox_retention_days: int = Field(default=90, ge=30, le=365)
 
     @field_validator("lost_reasons", "client_segments", "client_sources")
     @classmethod
@@ -179,6 +204,13 @@ class SalesConfig(BaseModel):
             raise ValueError("lost_reasons must not be empty")
         return value
 
+    @field_validator("mailboxes")
+    @classmethod
+    def _mailboxes_unique(cls, value: tuple[SalesMailbox, ...]) -> tuple[SalesMailbox, ...]:
+        if len({box.address for box in value}) != len(value):
+            raise ValueError("mailbox addresses must be unique")
+        return value
+
     @field_validator("group_sheet_services")
     @classmethod
     def _services_are_keys(cls, value: tuple[str, ...]) -> tuple[str, ...]:
@@ -194,6 +226,10 @@ class SalesConfig(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("group_manager_ids must be unique")
         return value
+
+    def mailbox_of(self, department: SalesDepartment) -> SalesMailbox | None:
+        """Первый ящик отдела — от него уходит письмо из карточки."""
+        return next((box for box in self.mailboxes if box.department is department), None)
 
     def lost_reason_label(self, key: str) -> str | None:
         return next((item.label for item in self.lost_reasons if item.key == key), None)

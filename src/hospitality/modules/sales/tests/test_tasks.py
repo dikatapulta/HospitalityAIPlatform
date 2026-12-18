@@ -218,3 +218,26 @@ async def test_first_reply_once_metric_and_reply_tasks_closed(hotel: Hotel) -> N
     seconds = REGISTRY.get_sample_value("sales_first_reply_seconds_sum", labels) or 0
     assert seconds >= 2 * 3600
     assert [e["event"] for e in logs].count("sales.first_reply_recorded") == 1
+
+
+async def test_phone_reply_of_mail_closes_reply_task_and_counts(hotel: Hotel) -> None:
+    """«Ответил по телефону» и ушедшее письмо почты (#1516) ставят первый ответ тем же
+    `mark_first_reply`: задача «Ответить клиенту» закрыта, метрика учтена."""
+    await configure(
+        hotel.tenant_id,
+        group_manager_ids=[str(hotel.group_manager.user_id)],
+        first_reply_minutes=60,
+        working_hours={"weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "00:00", "end": "23:59"},
+    )
+    group = await create(hotel, rooms_inquiry(20, received_at=utc_now() - timedelta(hours=3)))
+    labels = {"tenant_id": str(hotel.tenant_id), "department": "rooms"}
+    before = REGISTRY.get_sample_value("sales_first_reply_seconds_count", labels) or 0
+    with tenant_context(hotel.tenant_id):
+        await sales_api.run_task_rules()
+        (reply,) = await sales_api.list_subject_tasks(hotel.rooms_head, inquiry_id=group.id)
+        await sales_api.mark_replied_by_phone(hotel.group_manager, group.id)
+        assert await sales_api.list_subject_tasks(hotel.rooms_head, inquiry_id=group.id) == []
+        async with session_scope() as session:
+            closed = await session.get(SalesTask, reply.id)
+            assert closed is not None and closed.done_by_user_id == hotel.group_manager.user_id
+    assert REGISTRY.get_sample_value("sales_first_reply_seconds_count", labels) == before + 1

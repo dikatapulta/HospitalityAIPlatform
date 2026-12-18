@@ -111,6 +111,7 @@ from hospitality.channels.whatsapp.ceiling import (
 )
 from hospitality.channels.whatsapp.client import build_whatsapp_sender
 from hospitality.integrations.file_storage import build_file_storage
+from hospitality.integrations.mailbox import build_mailbox
 from hospitality.integrations.pms import build_pms
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.web_push import build_web_push
@@ -136,6 +137,7 @@ from hospitality.shared.logging import configure_logging, get_logger
 from hospitality.shared.metrics_server import start_worker_metrics_server
 from hospitality.shared.outbox_alerts import alert_dead_letter_events
 from hospitality.shared.ports.file_storage import set_file_storage
+from hospitality.shared.ports.mailbox import set_mailbox
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
@@ -254,6 +256,9 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # поступление — менеджеру запроса; повтор доставки находит задачу по ключу правила.
     subscribe(sales_api.SalesQuoteStatusChanged, sales_api.task_on_quote_status)
     subscribe(sales_api.SalesReceiptRecorded, sales_api.task_on_receipt)
+    # Письмо отдела продаж (spec 0100 §3): «Отправить» кладёт его в outbox, уходит отсюда —
+    # сеть вне транзакции (ADR-016), повтор события второго письма не шлёт (ключ — id письма).
+    subscribe(sales_api.SalesMailQueued, sales_api.deliver_queued_mail)
 
 
 def build_alert_sender() -> AlertSender | None:
@@ -302,6 +307,8 @@ async def run_worker(iterations: int | None = None) -> None:
     set_pms(build_pms(get_settings(), max_guests=guests_api.MAX_GUESTS_PER_STAY))
     # Источник отметок табеля (spec 0096 §3): синхронизацию ведёт этот процесс.
     set_time_clock(build_time_clock(get_settings()))
+    # Почта отдела продаж (spec 0100 §3): чтение ящиков и отправка писем — здесь.
+    set_mailbox(build_mailbox(get_settings()))
     # Отправитель Telegram — один на процесс: его делят подписчики-уведомления
     # и напоминания о невзятых заявках (spec 0028).
     sender = build_telegram_sender(get_settings())
@@ -404,6 +411,9 @@ async def _run_cycle(
     )
     last_timesheet_sync_at = utc_now() - timedelta(
         seconds=get_settings().worker_timesheet_sync_interval_seconds
+    )
+    last_mailbox_sync_at = utc_now() - timedelta(
+        seconds=get_settings().worker_mailbox_sync_interval_seconds
     )
     last_dead_letter_alert_at = utc_now() - timedelta(
         seconds=get_settings().worker_dead_letter_alert_interval_seconds
@@ -580,6 +590,19 @@ async def _run_cycle(
                     exc_info=True,
                 )
             last_timesheet_sync_at = now
+
+        if (
+            now - last_mailbox_sync_at
+        ).total_seconds() >= get_settings().worker_mailbox_sync_interval_seconds:
+            try:
+                await sales_api.sync_mailboxes(alert_sender=alert_sender)
+            except Exception:  # сбой ящика ловит сам проход; здесь — список отелей, БД
+                logger.error(
+                    "sales.mailbox_pass_failed",
+                    error_code=sales_api.ERR_SALES_MAIL_SYNC_FAILED,
+                    exc_info=True,
+                )
+            last_mailbox_sync_at = now
 
         retention_interval = get_settings().worker_retention_interval_seconds
         if (now - last_retention_at).total_seconds() >= retention_interval:

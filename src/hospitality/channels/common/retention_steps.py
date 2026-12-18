@@ -101,13 +101,16 @@ class RetentionRunStats(NamedTuple):
     # Снимки имён, строки журнала и приглашений, учёба «Наставника» стёртых учёток (spec 0105).
     erased_staff_records_cleared: int
     # «Продажи» по своим срокам (spec 0108 §5): лента запросов, клиенты, контакты, замещения,
-    # поступления без запроса, строки списков гостей групп, закрытые задачи и планы менеджеров
-    # (#1514). Порядок полей — как у `SalesRetention`: итог шага ложится сюда распаковкой.
+    # поступления без запроса, письма «Входящих» и «Не запрос», файлы вложений переписки,
+    # строки списков гостей групп, закрытые задачи и планы менеджеров (#1514); порядок
+    # полей — как у `SalesRetention`: итог шага ложится сюда распаковкой (`*sales`).
     sales_inquiries_anonymized: int
     sales_clients_anonymized: int
     sales_contacts_deleted: int
     sales_substitutions_deleted: int
     sales_receipts_anonymized: int
+    sales_messages_deleted: int
+    sales_attachments_deleted: int
     sales_rooming_rows_deleted: int
     sales_tasks_deleted: int
     sales_targets_deleted: int

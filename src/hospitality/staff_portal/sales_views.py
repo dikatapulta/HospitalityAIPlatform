@@ -32,9 +32,12 @@ TAB_CLIENTS: Final = "clients"
 TAB_MONEY: Final = "money"
 TAB_TASKS: Final = "tasks"
 TAB_OVERVIEW: Final = "overview"
+# «Входящие без запроса» — письма ящиков отделов, которые не легли в запрос (`sales_mail.py`).
+TAB_INBOX: Final = "inbox"
 _TABS: Final = (
     (TAB_TASKS, "Мои дела", "/tasks"),
     (TAB_INQUIRIES, "Запросы", ""),
+    (TAB_INBOX, "Входящие", "/inbox"),
     (TAB_CLIENTS, "Клиенты", "/clients"),
     (TAB_MONEY, "Деньги", "/money"),
     (TAB_OVERVIEW, "Обзор", "/overview"),
@@ -169,6 +172,7 @@ def page_context(
             for key, title, tail in _TABS
             if (key != TAB_MONEY or sales.money_departments(actor))
             and (key != TAB_TASKS or actor.works_anywhere or _heads_any(actor))
+            and (key != TAB_INBOX or actor.works_anywhere)
             and (key != TAB_OVERVIEW or _finance_any(actor))
         ],
         "base": base,

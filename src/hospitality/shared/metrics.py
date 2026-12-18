@@ -42,6 +42,10 @@ managed-scraper.
 - Возраст последней синхронизации отметок табеля по тенантам (``time_clock_sync_age_seconds``,
   spec 0096 §8) — тем же путём: считает ``modules/timesheet``, кладёт сюда
   ``set_time_clock_sync_ages()``.
+- Возраст последнего чтения ящика отдела продаж по тенантам и отделам
+  (``sales_mailbox_sync_age_seconds``, issue #1516) — тем же путём: считает
+  ``modules/sales``, кладёт сюда ``set_sales_mailbox_sync_ages()``; рядом счётчики
+  ``sales_mailbox_sync_total`` и ``sales_mail_sent_total`` (ERR-SALES-050/051/005).
 - Невзятые дольше срока команды заявки по тенантам (``service_requests_forgotten``,
   issue #1050, ERR-OPS-025) — тем же путём: сроки служб — в конфиге тенанта,
   считает ``staff_portal/unclaimed_watch.py``, кладёт сюда ``set_forgotten_requests()``.
@@ -332,6 +336,24 @@ sales_task_pass_age_seconds = Gauge(
     "sales_task_pass_age_seconds",
     "Секунд с конца последнего прохода сроков и задач продаж (spec 0098 §8); 0 — в процессе "
     "прохода не было",
+)
+sales_mailbox_sync_total = Counter(
+    "sales_mailbox_sync_total",
+    "Чтения общего ящика отдела продаж (spec 0098 §9, spec 0100 §3): ok | failed — ящик или "
+    "база не ответили (ERR-SALES-050)",
+    labelnames=("outcome",),
+)
+sales_mailbox_sync_age_seconds = Gauge(
+    "sales_mailbox_sync_age_seconds",
+    "Секунд с последнего удачного чтения ящика отдела продаж (spec 0100 §3); ящика, который "
+    "ещё не читали, в выдаче нет",
+    labelnames=("tenant_id", "department"),
+)
+sales_mail_sent_total = Counter(
+    "sales_mail_sent_total",
+    "Отправки писем отдела продаж воркером (spec 0100 §3): sent | failed — сервер отказал | "
+    "unknown — связь оборвалась, письма в «Отправленных» не нашли (ERR-SALES-005)",
+    labelnames=("outcome",),
 )
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
@@ -777,6 +799,32 @@ def mark_sales_task_pass() -> None:
     считается в момент scrape, остановившийся проход растит его, а не замораживает."""
     finished = time.monotonic()
     sales_task_pass_age_seconds.set_function(lambda: time.monotonic() - finished)
+
+
+def record_sales_mailbox_sync(outcome: str) -> None:
+    """Учесть чтение одного ящика отдела продаж (spec 0100 §3): ok | failed.
+
+    Без лейбла тенанта, как `record_time_clock_sync`: какой отель — в логе.
+    """
+    sales_mailbox_sync_total.labels(outcome=outcome).inc()
+
+
+def record_sales_mail_sent(outcome: str) -> None:
+    """Учесть исход отправки письма отдела продаж (spec 0100 §3): sent | failed | unknown."""
+    sales_mail_sent_total.labels(outcome=outcome).inc()
+
+
+def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:
+    """Заменить возраст чтения ящиков целиком: (тенант, отдел) → секунды (spec 0100 §3).
+
+    Состояние ящика — таблица `modules/sales`, kernel её не видит (R-5): зовётся обновлятором,
+    подключённым композиционным корнем.
+    """
+    sales_mailbox_sync_age_seconds.clear()
+    for (tenant_label, department), age in ages.items():
+        sales_mailbox_sync_age_seconds.labels(tenant_id=tenant_label, department=department).set(
+            age
+        )
 
 
 def record_staff_push_send(outcome: str) -> None:

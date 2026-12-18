@@ -1,7 +1,7 @@
 """продажи: задачи и планы менеджеров
 
 Revision ID: 0121
-Revises: 0119
+Revises: 0120
 Create Date: 2026-12-18
 
 Spec 0098 §8 (issue #1514):
@@ -23,7 +23,7 @@ from alembic import op
 from sqlalchemy.schema import SchemaItem
 
 revision = "0121"
-down_revision = "0119"
+down_revision = "0120"
 branch_labels = None
 depends_on = None
 

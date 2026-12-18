@@ -34,7 +34,8 @@ _MEMO_MACROS_TEXT = (
 
 
 def rejection_error(purpose: FilePurpose, reason: RejectReason) -> AppError:
-    memo = purpose is FilePurpose.MEMO_ATTACHMENT
+    # Вложение письма продаж — те же типы и тот же потолок, что у вложения записки.
+    memo = purpose in (FilePurpose.MEMO_ATTACHMENT, FilePurpose.SALES_ATTACHMENT)
     if reason is RejectReason.TOO_LARGE:
         message = _MEMO_TOO_LARGE_TEXT if memo else _TOO_LARGE_TEXT
         return AppError(code=ERR_FILE_TOO_LARGE, message=message, status_code=413)

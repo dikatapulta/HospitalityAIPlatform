@@ -37,6 +37,7 @@ from hypothesis import HealthCheck, settings
 from hospitality.app import create_app
 from hospitality.integrations.accounting import FakeAccountingAdapter
 from hospitality.integrations.file_storage import FakeFileStorageAdapter
+from hospitality.integrations.mailbox import FakeMailboxAdapter
 from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
 from hospitality.platform.config_cache import clear_tenant_config_cache
@@ -47,6 +48,7 @@ from hospitality.shared.errors import AppError
 from hospitality.shared.middleware import get_correlation_id
 from hospitality.shared.ports.accounting import accounting_or_none, set_accounting
 from hospitality.shared.ports.file_storage import file_storage_or_none, set_file_storage
+from hospitality.shared.ports.mailbox import mailbox_or_none, set_mailbox
 from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
@@ -506,6 +508,20 @@ def fake_time_clock() -> Iterator[FakeTimeClockAdapter]:
     finally:
         if previous is not None:
             set_time_clock(previous)
+
+
+@pytest.fixture
+def fake_mailbox() -> Iterator[FakeMailboxAdapter]:
+    """Fake-ящик отдела продаж в порту (spec 0100 §3), пачки по два письма — так тесты видят
+    несколько пачек за проход; прежний адаптер — обратно после теста."""
+    previous = mailbox_or_none()
+    mailbox = FakeMailboxAdapter(batch_size=2)
+    set_mailbox(mailbox)
+    try:
+        yield mailbox
+    finally:
+        if previous is not None:
+            set_mailbox(previous)
 
 
 @pytest.fixture

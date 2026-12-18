@@ -81,6 +81,10 @@ NOT_REDELIVERED = {
     # в сценарии заявок гостя событий продаж нет.
     "sales_quote.status_changed",
     "sales_receipt.recorded",
+    # Письмо отдела продаж клиенту (spec 0100 §3): ключ повтора — `Message-ID` из id строки,
+    # повтор доставки — в тестах модуля (`modules/sales/tests/test_mail_send.py`: письмо
+    # уходит один раз); сценарий здесь без «Продаж».
+    "sales_mail.queued",
 }
 STAFF_CHAT = "staff-default"
 CHATS = {"telegram": "100", "web": "w-1"}
