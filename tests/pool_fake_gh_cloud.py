@@ -4,7 +4,8 @@
 вызовы ops/pool-cloud.sh, снимка сторожа и ops/queue.sh; `--jq` исполняет настоящий jq. Каждый
 вызов — строкой «слово слово» в gh.log (как фейк tests/test_pool_spawn.py), правка метки —
 строкой «add|remove <issue> <метка>» в labels.log: по ней тест сверяет порядок меток.
-Файл-флаг `fail-<действие>` в $FAKE — отказ GitHub на это действие.
+Файл-флаг `fail-<действие>` в $FAKE — отказ GitHub на это действие, `fail-late-add-<метка>` —
+метка встала, но ответ — ошибка.
 """
 
 from __future__ import annotations
@@ -101,6 +102,8 @@ def issue_edit(args: list[str]) -> None:
     save("issues.json", issues)
     with (STATE / "labels.log").open("a", encoding="utf-8") as log:
         log.write(f"{'add' if add else 'remove'} {number} {label}\n")
+    if add and fails(f"late-add-{label}"):  # метка встала, а ответ до скрипта не дошёл
+        sys.exit("fake gh: connection reset")
 
 
 def main(args: list[str]) -> None:
@@ -121,9 +124,13 @@ def main(args: list[str]) -> None:
         body = Path(opt(args, "--body-file") or "").read_text(encoding="utf-8")
         (STATE / f"comment-{args[2]}.txt").write_text(body, encoding="utf-8")
     elif call == ["issue", "view"]:
-        if not [i for i in load("issues.json") if i["number"] == int(args[2])]:
+        found = [i for i in load("issues.json") if i["number"] == int(args[2])]
+        if not found or fails("issue-view"):
             sys.exit("fake gh: no such issue")
-        print("OPEN")
+        if opt(args, "--json") == "labels":
+            out(args, found[0])
+        else:
+            print("OPEN")
     elif call == ["label", "create"]:
         pass
     else:
