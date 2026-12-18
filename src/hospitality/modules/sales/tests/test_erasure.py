@@ -114,7 +114,8 @@ async def test_command_shows_then_erases(hotel: Hotel, capsys: pytest.CaptureFix
         sales_erase_person._build_parser().parse_args([*base, "--confirm", "1"])
     )
     assert lines == [
-        "Удалено контактов: 1; обезличено частных заказчиков: 0, запросов: 0, поступлений: 0."
+        "Удалено контактов: 1; обезличено частных заказчиков: 0, запросов: 0, поступлений: 0, "
+        "строк списков гостей: 0."
     ]
     with pytest.raises(sales_erase_person.EraseError):
         await sales_erase_person._run(

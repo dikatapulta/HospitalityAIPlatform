@@ -56,18 +56,23 @@ def fingerprint(row: SalesInquiry, lines: Sequence[SalesQuoteLine]) -> str | Non
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
-async def _current_fingerprint(session: AsyncSession, row: SalesInquiry) -> str | None:
-    """Отпечаток строк номеров «живой» версии (она одна на запрос — `uq_sales_quotes_live`)."""
+async def live_room_lines(session: AsyncSession, inquiry_id: uuid.UUID) -> list[SalesQuoteLine]:
+    """Строки номеров «живой» версии (она одна на запрос — `uq_sales_quotes_live`)."""
     lines = await session.scalars(
         select(SalesQuoteLine)
         .join(SalesQuote, SalesQuote.id == SalesQuoteLine.quote_id)
         .where(
-            SalesQuote.inquiry_id == row.id,
+            SalesQuote.inquiry_id == inquiry_id,
             SalesQuote.status.in_(LIVE_STATUSES),
             SalesQuoteLine.kind == QuoteLineKind.ROOM,
         )
+        .order_by(SalesQuoteLine.position)
     )
-    return fingerprint(row, list(lines))
+    return list(lines)
+
+
+async def _current_fingerprint(session: AsyncSession, row: SalesInquiry) -> str | None:
+    return fingerprint(row, await live_room_lines(session, row.id))
 
 
 async def _check(session: AsyncSession, inquiry_id: uuid.UUID) -> SalesAvailabilityCheck | None:

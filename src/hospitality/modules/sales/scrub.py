@@ -25,6 +25,7 @@ from hospitality.modules.sales.client_models import (
     SalesClientRequisites,
     SalesContact,
 )
+from hospitality.modules.sales.group_retention import scrub_sheet_texts
 from hospitality.modules.sales.models import SalesHandover, SalesInquiry, SalesPayment
 from hospitality.modules.sales.money_models import (
     ReceiptSource,
@@ -123,11 +124,13 @@ async def scrub_inquiries(
 ) -> int:
     """Лента запроса: суть, контактное лицо, заметки преемнику, комментарии и основание ответа
     версий, названия и «что включено» строк сметы, поступления запроса (`scrub_receipts`) и
-    причины «Продолжить без полной оплаты» его вех. Вернуть число обезличенных запросов."""
+    причины «Продолжить без полной оплаты» его вех, текст листов для служб. Вернуть число
+    обезличенных запросов."""
     if not inquiry_ids:
         return 0
     ids = list(inquiry_ids)
     await scrub_receipts(session, receipts_of_inquiries(ids))
+    await scrub_sheet_texts(session, ids)
     await session.execute(
         update(SalesPayment)
         .where(
