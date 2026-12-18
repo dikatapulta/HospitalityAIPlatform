@@ -9,6 +9,9 @@
  * (form[data-quote-form]) несёт строки [data-quote-line] полями [data-field]; пустое поле
  * строки не уходит — действует умолчание модуля. «Подтвердить оплату» ([data-sales-confirm]) —
  * окно подтверждения действия под именем (window.NecturnMemoConfirm из memo_confirm.js).
+ * Группа (spec 0098 §6): «Загрузить список» ([data-sales-upload]) уходит FormData сразу после
+ * выбора файла, отметка PMS ([data-pms-form]) — по отмеченным строкам [data-row]. «Листы для
+ * служб» берут этот же файл: «Принято» — кнопка [data-sales-act].
  * Сервер — последнее слово: здесь только ловим пустое обязательное до отправки.
  */
 (function () {
@@ -24,6 +27,7 @@
     "ERR-PLATFORM-002": "Проверьте поля — не сохранили.",
     "ERR-SALES-001": "Запрос или клиент не найден — обновите страницу.",
     "ERR-SALES-002": "Пока вы смотрели, запрос изменился — обновите страницу.",
+    "ERR-SALES-004": "Файл не прочитан как список гостей — проверьте шапку по шаблону отеля или скачайте шаблон.",
     "ERR-SALES-006": "Это действие вам недоступно: запрос ведёт другой отдел или менеджер.",
     "ERR-SALES-007": "Дата уже прошла — проверьте даты.",
     "ERR-SALES-008": "В настройках отдела этого нет — обратитесь к руководителю отдела.",
@@ -38,7 +42,8 @@
     "ERR-SALES-041": "Это поступление уже учтено иначе — обновите страницу.",
     "ERR-SALES-042": "Сначала ответьте, то же ли это поступление, что и похожее.",
     "ERR-SALES-043": "Подтверждённое распределение не снимается: ошибку исправляют возвратом.",
-    "ERR-SALES-044": "Вернуть можно не больше, чем получено по запросу."
+    "ERR-SALES-044": "Вернуть можно не больше, чем получено по запросу.",
+    "ERR-FILES-001": "Файл больше 10 МБ — сохраните список без лишних листов."
   };
 
   function setBusy(busy) {
@@ -57,6 +62,10 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
+    return answer(response);
+  }
+
+  async function answer(response) {
     var data = null;
     try { data = await response.json(); } catch (error) { /* не конверт */ }
     if (response.ok) return { data: data };
@@ -186,6 +195,63 @@
       if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;
       var payload = button.dataset.payload ? JSON.parse(button.dataset.payload) : {};
       act(button.dataset.path, payload, pageStatus, false);
+    });
+  });
+
+  /* ---------- «Загрузить список» гостей группы: файл уходит сразу после выбора ---------- */
+  root.querySelectorAll("[data-sales-upload]").forEach(function (form) {
+    var input = form.querySelector("[data-upload-input]");
+    var status = form.querySelector("[data-form-status]");
+    if (!input) return;
+    input.addEventListener("change", async function () {
+      if (!input.files.length) return;
+      setBusy(true);
+      show(status, "");
+      try {
+        var body = new FormData();
+        body.append("file", input.files[0]);
+        var result = await answer(await fetch(endpoint + form.dataset.path, { method: "POST", body: body }));
+        if (!result.failure && result.data && result.data.created === false) {
+          show(status, "Этот список уже загружен — версия " + result.data.version + ".");
+        } else if (!result.failure) {
+          window.location.reload();
+          return;
+        } else {
+          show(status, result.failure);
+        }
+      } catch (error) {
+        show(status, "Нет связи — попробуйте ещё раз.");
+      }
+      input.value = "";
+      setBusy(false);
+    });
+  });
+
+  /* ---------- Отметка PMS по строкам списка: выбранные строки и одна отметка ---------- */
+  root.querySelectorAll("[data-pms-form]").forEach(function (form) {
+    var status = form.querySelector("[data-form-status]");
+    var all = form.querySelector("[data-rows-all]");
+    if (all) {
+      all.addEventListener("change", function () {
+        form.querySelectorAll("[data-row]").forEach(function (box) { box.checked = all.checked; });
+      });
+    }
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var ids = Array.prototype.map.call(form.querySelectorAll("[data-row]:checked"), function (box) {
+        return box.value;
+      });
+      if (!ids.length) {
+        show(status, "Выберите строки списка.");
+        return;
+      }
+      var choice = form.querySelector('[name="status"]').value;
+      var reason = form.querySelector('[name="reason"]').value.trim();
+      if (choice === "rejected" && !reason) {
+        show(status, "Напишите, почему PMS не приняла.");
+        return;
+      }
+      act(form.dataset.path, { row_ids: ids, status: choice || null, reason: reason || null }, status, false);
     });
   });
 

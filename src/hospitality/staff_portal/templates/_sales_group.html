@@ -1,0 +1,118 @@
+{# Карточка запроса: раздел «Группа» (spec 0098 §6, #1515). Контекст — sales_group.group_context
+   (group), path — адрес действий запроса. Кнопки — при group.can_work; последнее слово у модуля.
+   «Загрузить список» — form[data-sales-upload] уходит FormData (multipart, CSRF-канон загрузки);
+   отметки PMS — form[data-pms-form]: отмеченные input[data-row] и выбранная отметка, у «PMS не
+   приняла» — причина. Лист — форма [data-sales-form], поля по name. #}
+<section class="card page-section" id="group">
+  <h2 class="section-title">Группа</h2>
+
+  <h3 class="sales-sub">Сроки</h3>
+  <dl class="sales-fields">
+    {% for item in group.deadlines %}<dt>{{ item.label }}</dt><dd>{{ item.text }}{% if item.manual %} <span class="hint">задан рукой</span>{% endif %}</dd>{% endfor %}
+  </dl>
+  {% if group.can_work %}
+  <button type="button" class="btn btn-secondary" data-toggle="group-deadlines" aria-expanded="false">Изменить сроки</button>
+  <form class="form" data-sales-form data-path="{{ path }}/group/deadlines" data-panel="group-deadlines" hidden>
+    <div class="sales-pair">
+      {% for item in group.deadlines %}<label>{{ item.label }}<input name="{{ item.key }}" type="date" value="{{ item.value if item.manual else '' }}" placeholder="{{ item.value }}"></label>{% endfor %}
+    </div>
+    <p class="hint">Пустое поле — срок по правилу отеля от даты заезда. На каждый срок появится задача.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Сохранить сроки</button>
+  </form>
+  {% endif %}
+
+  <h3 class="sales-sub">Список гостей</h3>
+  {% if group.can_work %}
+  <form class="sales-actions" data-sales-upload data-path="{{ path }}/rooming">
+    <label class="btn btn-secondary">Загрузить список<input type="file" name="file" accept=".xlsx,.csv" hidden data-upload-input></label>
+    <a class="btn btn-ghost" href="/staff/static/{{ group.texts.template }}?v={{ sales_rooming_template_version }}" download="Список гостей — шаблон.xlsx">Скачать шаблон</a>
+    <p class="hint">{{ group.texts.upload_hint }}</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+  </form>
+  {% endif %}
+  {% if group.rooming %}
+  <p><strong>{{ group.rooming.title }}</strong> · загрузил {{ group.rooming.who }} · номеров по списку {{ group.rooming.rooms }}{% if group.rooming.versions|length > 1 %} · версий {{ group.rooming.versions|length }}{% endif %}</p>
+  {% if group.rooming.remarks %}
+  <div class="card notice notice-warn" role="note"><ul class="sales-plain">{% for text in group.rooming.remarks %}<li>{{ text }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if group.diff %}
+  <details class="sales-quote">
+    <summary>{{ group.diff.summary }}</summary>
+    <ul class="sales-plain">{% for text in group.diff.lines %}<li>{{ text }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  <form data-pms-form data-path="{{ path }}/rooming/pms">
+    <div class="sales-scroll">
+      <table class="data-table">
+        <thead><tr>{% if group.can_work %}<th><input type="checkbox" data-rows-all aria-label="Выбрать все строки"></th>{% endif %}<th>Строка</th><th>Гость</th><th>Тип номера</th><th>Даты</th><th>Сосед по номеру</th><th>Примечание</th><th>PMS</th></tr></thead>
+        <tbody>
+          {% for row in group.rooming.rows %}
+          <tr>
+            {% if group.can_work %}<td><input type="checkbox" data-row value="{{ row.id }}" aria-label="Строка {{ row.line }}"></td>{% endif %}
+            <td>{{ row.line }}</td><td>{{ row.person }}</td><td>{{ row.room_type }}</td><td>{{ row.dates }}</td><td>{{ row.roommate }}</td><td>{{ row.note }}</td>
+            <td>{% if row.pms_bad %}<span class="sales-mark">{{ row.pms }}</span>{% else %}{{ row.pms }}{% endif %}{% if row.pms_reason %}: {{ row.pms_reason }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if group.can_work %}
+    <div class="sales-pair">
+      <label>Отметка PMS для выбранных строк<select name="status">
+        {% for item in group.pms_statuses %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+        <option value="">Снять отметку</option>
+      </select></label>
+      <label>Причина, если PMS не приняла<input name="reason" maxlength="200"></label>
+    </div>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-secondary">Отметить</button>
+    {% endif %}
+  </form>
+  {% else %}
+  <p class="hint">{{ group.texts.no_rooming }}</p>
+  {% endif %}
+
+  {% if group.nights %}
+  <h3 class="sales-sub">Номера по ночам</h3>
+  <div class="sales-scroll">
+    <table class="data-table">
+      <thead><tr><th>Ночь</th>{% for name in group.nights.categories %}<th>{{ name }}</th>{% endfor %}<th>Всего</th></tr></thead>
+      <tbody>{% for row in group.nights.rows %}<tr><td>{{ row.night }}</td>{% for value in row.cells %}<td>{{ value }}</td>{% endfor %}<td>{{ row.needed }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <p class="hint">{{ group.nights.free }}</p>
+  {% endif %}
+
+  <h3 class="sales-sub">{{ group.sheet.title }}</h3>
+  <dl class="sales-fields">
+    {% for label, value in group.sheet.draft %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    <dt>Список гостей</dt><dd>{{ group.sheet.rooming }}</dd>
+    {% if group.sheet.services %}<dt>Получатели</dt><dd>{{ group.sheet.services }}</dd>{% endif %}
+  </dl>
+  {% if group.sheet.no_services %}<p class="hint">{{ group.sheet.no_services }}</p>{% endif %}
+  {% if group.sheet.needs %}<p class="hint">{{ group.sheet.needs }}</p>{% endif %}
+  {% if group.sheet.last %}
+  <div class="sales-money-item">
+    <p><strong>{{ group.sheet.last.title }}</strong></p>
+    {% if group.sheet.last.changes %}<ul class="sales-plain">{% for text in group.sheet.last.changes %}<li>{{ text }}</li>{% endfor %}</ul>{% endif %}
+    <ul class="sales-plain">{% for ack in group.sheet.last.acks %}<li>{% if ack.done %}{{ ack.text }}{% else %}<span class="sales-mark">{{ ack.text }}</span>{% endif %}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if group.can_work and not group.sheet.no_services and not group.sheet.needs %}
+  <form class="form" data-sales-form data-path="{{ path }}/sheet">
+    <div class="sales-pair">
+      <label>Время заезда<input name="arrival_time" type="time" value="{{ group.sheet.form.arrival_time }}"></label>
+      <label>Ранний заезд<input name="early_check_in" maxlength="200" value="{{ group.sheet.form.early_check_in }}"></label>
+      <label>Поздний выезд<input name="late_check_out" maxlength="200" value="{{ group.sheet.form.late_check_out }}"></label>
+    </div>
+    <label for="sheet-meals">Питание</label>
+    <textarea id="sheet-meals" name="meals" rows="2" maxlength="500">{{ group.sheet.form.meals }}</textarea>
+    <label for="sheet-wishes">Пожелания</label>
+    <textarea id="sheet-wishes" name="wishes" rows="3" maxlength="1000">{{ group.sheet.form.wishes }}</textarea>
+    <p class="hint">Даты, гости и номера — из запроса и расчёта. Правка после отправки — новая версия: службы увидят, что изменилось, и снова отметят «Принято».</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Отправить службам</button>
+  </form>
+  {% endif %}
+</section>
