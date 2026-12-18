@@ -8,7 +8,7 @@
   [ADR-030](../adr/ADR-030-sales-module-and-ports.md), обмен с 1С —
   [ADR-029](../adr/ADR-029-accounting-exchange-layer.md); деньги — [spec 0107](0107-sales-payments.md);
   источники сверки и юридические позиции — [founder-review PR #1501](../founder-review/2026-12-16-pr1501-sales-crm.md),
-  правки по аудиту — [founder-review #1592](../founder-review/2026-12-17-pr1651-sales-audit.md).
+  правки по аудиту — [founder-review #1592](../founder-review/2026-12-17-pr0000-sales-audit.md).
 - **Дата:** 2026-12-16, правки 2026-12-17
 - **Меняет:** [spec 0069](0069-sales-showroom-3d.md) §2.4 — у отеля с разделом «Продажи» запрос группы из
   3D-витрины приходит запросом раздела, а не заявкой службы продаж (§10).

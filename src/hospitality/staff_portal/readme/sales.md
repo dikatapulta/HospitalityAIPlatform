@@ -24,6 +24,6 @@
 
 Пункт меню — `section_list.py` (`CabinetSection.SALES`, право — отметка в `shell._rights`), раздел адреса `sales` — `sections.py`. «Листы для служб» — свой пункт `CabinetSection.SALES_SHEETS` (право — `sales.sheets_recipient`), адрес `sales-sheets`; набор разделов отеля его не закрывает, пока у отеля включены «Продажи» и заданы службы листа (`cabinet_sections.required_sections`). Тексты группы — запись founder-review `2026-12-18-pr1651-sales-group-sheets.md`. Тексты экранов — запись founder-review `2026-12-17-pr1639-sales-cabinet.md`.
 
-Тексты предложения и денег — запись founder-review аудита продаж `2026-12-17-pr1651-sales-audit.md` и `2026-12-18-pr1645-sales-quote-money-screens.md`.
+Тексты предложения и денег — запись founder-review аудита продаж `2026-12-17-pr0000-sales-audit.md` и `2026-12-18-pr1645-sales-quote-money-screens.md`.
 
 Ещё не в кабинете (#1513, второй PR): «Загрузить клиентов из Excel», запрос 3D-витрины подписчиком, подсказка похожих запросов. Веха возврата окном подтверждения и отнесение поступления к вехе другого запроса из вкладки — [later](../../../../docs/later/2026-12-18-pr1645-sales-refund-and-cross-allocation.md).
