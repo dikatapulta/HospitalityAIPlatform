@@ -357,8 +357,13 @@
 .sheet-sign-title { margin-top: 0.5mm; font-size: 10pt; font-weight: 700; letter-spacing: 0.03em; }
 .sheet-sign-line { display: flex; align-items: flex-end; gap: 1.5mm; height: 9mm; }
 .sheet-sign-number { width: 6mm; font-size: 10pt; font-weight: 700; }
-.sheet-sign-blank { flex: 1; height: 100%; border-bottom: 1pt solid #000; }
-.sheet-sign-caption { height: 3.4mm; padding-left: 7.5mm; font-size: 7pt; font-style: italic; color: var(--ink-3); text-align: center; }
+/* Строка подписи (#1661): слева имя — вписывается в ручном режиме, справа — черта
+ * под ручку; подписи «ФИО» и «подпись» стоят под своими частями. */
+.sheet-sign-name { flex: 3; min-width: 0; overflow: hidden; border-bottom: 1pt solid #000; font-family: var(--serif); font-size: 11pt; line-height: 6mm; white-space: nowrap; }
+.sheet-sign-blank { flex: 2; height: 100%; border-bottom: 1pt solid #000; }
+.sheet-sign-caption { display: flex; gap: 1.5mm; height: 3.4mm; padding-left: 7.5mm; font-size: 7pt; font-style: italic; color: var(--ink-3); }
+.sheet-sign-caption > span { flex: 2; text-align: center; }
+.sheet-sign-caption > span:first-child { flex: 3; }
 
 .sheet-demo { position: absolute; right: 10mm; bottom: 4.5mm; font-size: 6.5pt; color: var(--ink-4); }
 
