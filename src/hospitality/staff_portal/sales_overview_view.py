@@ -33,7 +33,8 @@ OVER_NORM: Final = "Ждут первого ответа дольше нормы
 EXPECTED: Final = "Ожидается до конца месяца: {amount} · вех оплаты: {n}"
 OVERDUE: Final = "Задолженность: {amount} · вех оплаты: {n}"
 NO_OPEN: Final = "Открытых запросов нет."
-NO_RISK: Final = "Просроченных дел нет."
+DEADLINES_AHEAD: Final = "{label} — в ближайшие {days} дней: {n}"
+NO_RISK: Final = "Сроков групп в ближайшие {days} дней и просроченных дел нет."
 IN_WORK_HINT: Final = "последняя версия предложения, ещё не принятая клиентом"
 CONFIRMED_HINTS: Final = {
     "stay": "принятые клиентом версии — по ночам и дню мероприятия месяца",
@@ -167,7 +168,13 @@ async def overview_context(
 
 def _questions(data: sales_api.Overview, labels: dict[str, dict[str | None, str]]) -> list[Any]:
     in_work = [f"{labels['status'].get(b.key, b.key)}: {b.count}" for b in data.open_by_status]
-    risks = [f"{labels['rule'].get(b.key, b.key)}: {b.count}" for b in data.overdue_tasks]
+    days = sales_api.RISK_DAYS
+    ahead = [
+        DEADLINES_AHEAD.format(label=labels["rule"].get(b.key, b.key), days=days, n=b.count)
+        for b in data.group_deadlines
+    ]
+    overdue = [f"{labels['rule'].get(b.key, b.key)}: {b.count}" for b in data.overdue_tasks]
+    risks = ahead + overdue
     return [
         {"title": Q_IN_WORK, "lines": in_work or [NO_OPEN]},
         {
@@ -184,7 +191,7 @@ def _questions(data: sales_api.Overview, labels: dict[str, dict[str | None, str]
                 OVERDUE.format(amount=money(data.overdue), n=data.overdue_count),
             ],
         },
-        {"title": Q_RISK, "lines": risks or [NO_RISK]},
+        {"title": Q_RISK, "lines": risks or [NO_RISK.format(days=days)]},
     ]
 
 

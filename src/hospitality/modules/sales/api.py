@@ -229,7 +229,11 @@ from hospitality.modules.sales.money_schemas import (
     ReceiptRead,
     RefundCreate,
 )
-from hospitality.modules.sales.overview import CANNOT_SELL_REASONS, department_overview
+from hospitality.modules.sales.overview import (
+    CANNOT_SELL_REASONS,
+    RISK_DAYS,
+    department_overview,
+)
 from hospitality.modules.sales.overview_schemas import (
     Bucket,
     LostSale,
@@ -420,6 +424,7 @@ __all__ = [
     "QUOTE_STATUS_LABELS",
     "QUOTE_STEPS",
     "RECEIPT_STATE_LABELS",
+    "RISK_DAYS",
     "RULE_LABELS",
     "SCRUBBED_CLIENT_NAME",
     "SCRUBBED_GUEST",
