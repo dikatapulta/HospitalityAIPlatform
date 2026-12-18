@@ -62,7 +62,7 @@
 | `allocations.py` | «Отнести к вехе…» (`work` в отделе вехи; не больше остатка поступления — 040 и при гонке, не больше остатка вехи), снять неподтверждённое (043 — подтверждённое), «Подтвердить оплату» окном `staff_confirm` (`confirm_payment`, при возможном повторе — 042) |
 | `money.py` | Суммы вех по подтверждённым распределениям, строка денег запроса, очереди вкладки «Деньги», задолженность с возрастом, переплата клиента; шаги «Предоплата получена» и «Оплата получена» ставятся по закрытым вехам |
 | `clients.py` | Клиенты (сегмент и источник — из списков отеля, иначе 008), контакты, условия договора |
-| `mail_models.py` | `SalesMessage` — письмо ленты (запроса или «Входящих без запроса»), `SalesMessageMove` — журнал переноса, `SalesMailboxState` — курсор и время чтения ящика (миграция 0119); `MessageChannel`, `MessageDirection`, `DeliveryState` (`queued`, `sent`, `failed`, `unknown`), `AttachmentState` (`stored`, `rejected`, `deleted`). Ключ повтора — (отель, ящик, `Message-ID`); тема и текст — шифртекст |
+| `mail_models.py` | `SalesMessage` — письмо ленты (запроса или «Входящих без запроса»), `SalesMessageMove` — журнал переноса, `SalesMailboxState` — курсор и время чтения ящика (миграция 0120); `MessageChannel`, `MessageDirection`, `DeliveryState` (`queued`, `sent`, `failed`, `unknown`), `AttachmentState` (`stored`, `rejected`, `deleted`). Ключ повтора — (отель, ящик, `Message-ID`); тема и текст — шифртекст |
 | `mail_schemas.py` | `MailDraft` (кому, копия, тема, текст), `MessageRead`, `AttachmentRead`, `MoveRead`, `InboxInquiry`, `MailboxStatus`, `InquiryMail` — лента запроса со статусом ящика |
 | `mail_ingest.py` | Воркер: чтение ящиков отдела (`sync_mailboxes`) пачками после курсора, вложения — `store_upload` с антивирусом, отклонённое — строкой; курсор — той же транзакцией; молчание дольше `mailbox_silence_minutes` — один алерт на эпизод (051); метрика возраста чтения |
 | `mail_routing.py` | Куда письмо: по цепочке (`In-Reply-To`, `References`) — в свой запрос, кроме обезличенного; от адреса ровно одного клиента — в его единственный открытый запрос или в новый (менеджер — менеджер клиента); несколько открытых запросов, общий адрес или незнакомый — во «Входящие без запроса» |
@@ -193,7 +193,7 @@ spec 0098 §10): `group_min_rooms` (10), `group_manager_ids`, `booking_category_
 `sales_handovers`, `sales_availability_checks`, `sales_substitutions` (0113); `sales_receipts`,
 `sales_receipt_allocations` (0116: отметки «оплачено» перенесены в поступление и подтверждённое
 распределение, колонки `paid_at`, `paid_by_user_id`, `basis` удалены) — тенантные, RLS по канону 0002; строки ПД — [PII_REGISTRY.md](../../../../docs/PII_REGISTRY.md). Миграция 0117 —
-`anonymized_at` у запросов и клиентов, `by_user_id` передачи допускает NULL. Миграция 0119 —
+`anonymized_at` у запросов и клиентов, `by_user_id` передачи допускает NULL. Миграция 0120 —
 `sales_messages`, `sales_message_moves`, `sales_mailbox_state` (последняя — без ПД: адрес ящика отдела).
 
 **Сроки хранения** (spec 0108 §5, `retention.py`) — обезличивание, а не удаление сделки: лента

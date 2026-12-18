@@ -1,6 +1,6 @@
 """продажи: почта отдела — лента переписки запроса и «Входящие без запроса»
 
-Revision ID: 0119
+Revision ID: 0120
 Revises: 0117
 Create Date: 2026-12-18
 
@@ -27,7 +27,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.sql.schema import SchemaItem
 
-revision = "0119"
+revision = "0120"
 down_revision = "0117"
 branch_labels = None
 depends_on = None
