@@ -343,6 +343,7 @@ cmd_status() {
     else
         echo "    диспетчер: нет — вопросы основателю окна задают в своём чате"
     fi
+    awake_status
     merge_status
     spawn_status
     for q in "$POOL_DIR"/ask/*.md; do
@@ -436,10 +437,13 @@ cmd_wait() {
 . "$(dirname "$0")/pool-supervise.sh"
 # shellcheck source=ops/pool-clean.sh
 . "$(dirname "$0")/pool-clean.sh"
+# shellcheck source=ops/pool-awake.sh
+. "$(dirname "$0")/pool-awake.sh"
 
 cmd="${1:-status}"
 if [ $# -gt 0 ]; then shift; fi
 keep_fresh
+awake_fix # ops/pool-awake.sh: пул не работает, а сон Mac запрещён — вернуть
 case "$cmd" in
 status) cmd_status ;;
 slot) cmd_slot ;;
@@ -456,6 +460,7 @@ request-changes) cmd_verdict REQUEST_CHANGES "$@" ;;
 enqueue) cmd_enqueue "$@" ;;
 start) cmd_start ;;
 _bg) cmd_bg_run "$@" ;;
+_awake) cmd_awake_watch ;;
 merge-one) cmd_merge_one "$@" ;;
 merge-worker) cmd_merge_worker ;;
 merge-enter) cmd_merge_enter ;;
