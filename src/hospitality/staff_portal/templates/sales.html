@@ -1,5 +1,6 @@
-{# «Продажи» (spec 0098 §4, §7; #1513, #1642): вкладки «Запросы», «Клиенты» и «Деньги». Контекст —
-   sales_views.page_context + inquiries_context / clients_context / sales_money.tab_context. Кнопки и формы — у того,
+{# «Продажи» (spec 0098 §4, §7; #1513, #1642, #1516): вкладки «Запросы», «Входящие», «Клиенты» и
+   «Деньги». Контекст — sales_views.page_context + inquiries_context / clients_context /
+   sales_money.tab_context / sales_mail.sales_inbox_page. Кнопки и формы — у того,
    кто ведёт запросы (can_work, new_form); смотрящий и бухгалтер видят те же списки без них.
    Контракт селекторов sales.js: data-endpoint (адрес действий) / data-toggle=<имя> и
    data-panel=<имя> / form[data-sales-form] (+data-path, +data-go — после успеха открыть
@@ -35,6 +36,8 @@
 {% include "_sales_inquiries.html" %}
 {% elif tab == "money" %}
 {% include "_sales_money_tab.html" %}
+{% elif tab == "inbox" %}
+{% include "_sales_inbox.html" %}
 {% else %}
 {% include "_sales_clients.html" %}
 {% endif %}

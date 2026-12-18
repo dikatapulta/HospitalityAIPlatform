@@ -44,6 +44,7 @@ class FilePurpose(enum.StrEnum):
     DOCUMENT_LOGO = "document_logo"  # логотип на печатных бумагах отеля (spec 0077 §5.1)
     MEMO_DEMAND = "memo_demand"  # фото бумажного требования объяснения (spec 0077 §6)
     MEMO_ATTACHMENT = "memo_attachment"  # вложение служебной записки (spec 0077 §5.2)
+    SALES_ATTACHMENT = "sales_attachment"  # вложение письма отдела продаж (spec 0100 §3)
 
 
 class FileKind(enum.StrEnum):
@@ -118,6 +119,13 @@ PURPOSE_RULES: dict[FilePurpose, PurposeRules] = {
     # Вложение записки — КП, счёт, фото поломки (spec 0077 §5.2): снимок счёта с телефона
     # бывает больше 5 МБ, а автор записки видит одно число — 10 МБ на любой файл.
     FilePurpose.MEMO_ATTACHMENT: PurposeRules(
+        frozenset({FileKind.IMAGE, FileKind.PDF, FileKind.DOCX, FileKind.XLSX}),
+        1600,
+        max_bytes=DOCUMENT_MAX_BYTES,
+    ),
+    # Вложение письма клиента (spec 0100 §3): договор, список гостей, реквизиты, фото зала —
+    # читают глазами, как вложение записки; прочие типы отклоняются строкой в ленте.
+    FilePurpose.SALES_ATTACHMENT: PurposeRules(
         frozenset({FileKind.IMAGE, FileKind.PDF, FileKind.DOCX, FileKind.XLSX}),
         1600,
         max_bytes=DOCUMENT_MAX_BYTES,

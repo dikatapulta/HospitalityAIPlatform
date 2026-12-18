@@ -210,6 +210,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     # «Загрузить список» без multipart — CSRF-щит загрузки (403) раньше раздела.
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/group/deadlines": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/keep": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/mail": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/manager": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/milestones": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/milestones/{key}/unmark": (
@@ -217,6 +218,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
         404,
     ),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/payments": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/phone-reply": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/quote": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/rooming": (403, 403),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/rooming/pms": (422, 422),
@@ -225,6 +227,11 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/take": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/transfer": (401, 404),
     # Предложение и деньги (spec 0106, spec 0107; #1642).
+    "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/dismiss": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/inquiry": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/move": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/retry": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/sent": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}/waive": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/answer": (422, 422),
@@ -339,7 +346,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/sales-sheets": (303, 404),
     "GET /staff/{tenant_slug}/sales/clients": (303, 404),
     "GET /staff/{tenant_slug}/sales/clients/{client_id}": (303, 404),
+    "GET /staff/{tenant_slug}/sales/inbox": (303, 404),
     "GET /staff/{tenant_slug}/sales/inquiries/{inquiry_id}": (303, 404),
+    "GET /staff/{tenant_slug}/sales/mail/{message_id}/files/{file_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/money": (303, 404),
     "GET /staff/{tenant_slug}/sales/quotes/{quote_id}.pdf": (303, 404),
     "GET /staff/{tenant_slug}/sections": (303, 403),

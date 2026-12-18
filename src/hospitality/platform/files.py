@@ -323,10 +323,15 @@ async def delete_expired_files(purpose: FilePurpose, *, created_before: datetime
     return deleted or 0
 
 
-# Не кэшировать нигде: документ гостя, фото требования (сведения о проступке, spec 0077 §6)
-# и вложение записки (§5.2).
+# Не кэшировать нигде: документ гостя, фото требования (сведения о проступке, spec 0077 §6),
+# вложение записки (§5.2) и вложение письма клиента (spec 0100 §3).
 _NO_STORE = frozenset(
-    {FilePurpose.GUEST_DOCUMENT, FilePurpose.MEMO_DEMAND, FilePurpose.MEMO_ATTACHMENT}
+    {
+        FilePurpose.GUEST_DOCUMENT,
+        FilePurpose.MEMO_DEMAND,
+        FilePurpose.MEMO_ATTACHMENT,
+        FilePurpose.SALES_ATTACHMENT,
+    }
 )
 
 
