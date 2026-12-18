@@ -26,6 +26,7 @@ from hospitality.channels.whatsapp.router import router as whatsapp_router
 from hospitality.integrations.accounting import build_accounting
 from hospitality.integrations.exchange_rates import build_exchange_rates
 from hospitality.integrations.file_storage import build_file_storage
+from hospitality.integrations.mailbox import build_mailbox
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.virus_scan import build_virus_scanner
@@ -33,6 +34,7 @@ from hospitality.integrations.weather import build_weather
 from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests.api import router as requests_router
+from hospitality.modules.sales import api as sales_api
 from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.platform.auth import (
     resolve_tenant_from_service_token,
@@ -51,6 +53,7 @@ from hospitality.shared.middleware import CorrelationIdMiddleware
 from hospitality.shared.ports.accounting import set_accounting
 from hospitality.shared.ports.exchange_rates import set_exchange_rates
 from hospitality.shared.ports.file_storage import set_file_storage
+from hospitality.shared.ports.mailbox import set_mailbox
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.virus_scan import set_virus_scanner
@@ -96,6 +99,8 @@ def create_app() -> FastAPI:
     # Источник отметок табеля (spec 0096 §3): файл программы терминалов грузится в кабинете
     # (`timesheet_api.load_punch_file`, сверки) — разбирает его адаптер `TIME_CLOCK_BACKEND`.
     set_time_clock(build_time_clock(get_settings()))
+    # Почта отдела продаж (spec 0100 §3): шлёт и читает воркер, кабинет — только плашка.
+    set_mailbox(build_mailbox(get_settings()))
     # Описание API (`/docs`, `/redoc`, `/openapi.json`) — только в dev (ADR-006
     # §7 п. 7, #487): снаружи это карта всех маршрутов, включая вход суперадмина.
     docs_enabled = get_settings().sentry_environment == _DEV_ENVIRONMENT
@@ -152,6 +157,7 @@ def create_app() -> FastAPI:
     register_scrape_refresher("forgotten_requests", refresh_forgotten_request_metrics)
     # Возраст синхронизации отметок табеля (spec 0096 §8): состояние — таблица модуля.
     register_scrape_refresher("time_clock_sync_age", timesheet_api.refresh_sync_age_metrics)
+    register_scrape_refresher("sales_mailbox_sync_age", sales_api.refresh_mailbox_sync_age_metrics)
     # Политика конфиденциальности (spec 0029 §2): публичная страница вне контекста
     # тенанта, как /health и /metrics, — на неё ссылается текст согласия гостя.
     app.include_router(legal_router)

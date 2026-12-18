@@ -139,7 +139,7 @@ async def test_inquiry_receipts_go_with_its_feed_and_the_company_stays(hotel: Ho
     assert (twin.payer_name, twin.external_id) == (None, "1С-78")
     assert (await _get(hotel, SalesPayment, payment)).waive_reason == sales_api.SCRUBBED_REASON
     assert (await _get(hotel, SalesReceipt, kept)).payer_name == "Иван Петров"
-    assert await _run(hotel) == sales_api.SalesRetention(0, 0, 0, 0, 0)
+    assert await _run(hotel) == sales_api.SalesRetention(0, 0, 0, 0, 0, 0, 0)
 
 
 async def test_receipt_without_inquiry_goes_after_the_lost_term(hotel: Hotel) -> None:

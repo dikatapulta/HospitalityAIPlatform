@@ -111,6 +111,8 @@ _READERS: dict[str, frozenset[str]] = {
             "PMS_BACKEND",
             # Источник отметок табеля (spec 0096 §3): загрузка файла — app, синхронизация — worker.
             "TIME_CLOCK_BACKEND",
+            # Почта отдела продаж (spec 0100 §3): плашка «Учебный режим» — app, ящик — worker.
+            "MAILBOX_BACKEND",
             "TELEGRAM_BOT_TOKEN",
             "TELEGRAM_STAFF_CHAT_ID",
             # Общий выключатель разделов staging (#940): оба процесса читают
