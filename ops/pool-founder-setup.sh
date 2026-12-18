@@ -7,14 +7,16 @@
 # Шаг 1 — Mac не засыпает на зарядке с закрытой крышкой, пока работает пул. Пулу даётся право
 #   на две команды от имени системы: запретить и вернуть сон (`pmset -a disablesleep 1` и
 #   `… 0`; ops/pool-awake.sh). Остальные команды sudo по-прежнему спрашивают пароль.
-#   Отменить: `sudo rm /etc/sudoers.d/necturn-pool`.
+#   Заодно ставится служба загрузки: при каждом включении Mac она возвращает сон — запрет
+#   переживает перезагрузку, и после ночного обновления macOS Mac иначе не уснул бы в сумке.
+#   Отменить: `sudo rm /etc/sudoers.d/necturn-pool /Library/LaunchDaemons/com.necturn.pool-sleep-reset.plist`.
 # Шаг 2 — окну с человеком staging без вопроса. В `~/.claude/settings.json` дописываются три
 #   правила защитному классификатору Claude Code: что на сервере staging, а что копия отеля;
 #   на staging — можно, кроме секретов; копия отеля и команды на весь сервер — только с «да»
 #   основателя. Прежний файл остаётся рядом с окончанием `.bak-necturn`.
 #   Отменить: вернуть файл из копии.
-# `bash ops/pool-founder-setup.sh automode <файл>` — только шаг 2 над названным файлом: тесты
-# (tests/test_pool_founder_setup.py).
+# `bash ops/pool-founder-setup.sh automode <файл>` — только шаг 2 над названным файлом,
+# `… plist` — печать службы загрузки: тесты (tests/test_pool_founder_setup.py).
 
 set -euo pipefail
 
@@ -69,6 +71,32 @@ print(f"Шаг 2: правила staging записаны в {path}. Дейст�
 PY
 }
 
+boot_plist() { # служба загрузки: вернуть сон при каждом включении Mac
+    cat <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.necturn.pool-sleep-reset</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/pmset</string>
+        <string>-a</string>
+        <string>disablesleep</string>
+        <string>0</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+}
+
+if [ "${1:-}" = plist ]; then
+    boot_plist
+    exit 0
+fi
 if [ "${1:-}" = automode ]; then
     [ $# -eq 2 ] || { echo "использование: ops/pool-founder-setup.sh automode <файл настроек>" >&2; exit 2; }
     automode "$2"
@@ -90,6 +118,8 @@ echo "Шаг 1: нужен пароль Mac. Пулу даётся право т
 # Проверка до установки: файл с ошибкой в /etc/sudoers.d ломает sudo целиком.
 sudo visudo -cf "$tmp" >/dev/null
 sudo install -o root -g wheel -m 0440 "$tmp" "$target"
+boot_plist >"$tmp"
+sudo install -o root -g wheel -m 0644 "$tmp" /Library/LaunchDaemons/com.necturn.pool-sleep-reset.plist
 if sudo -n -l /usr/bin/pmset -a disablesleep 1 >/dev/null 2>&1; then
     echo "Шаг 1: готово. Пока работает пул и Mac на зарядке, он не уснёт и с закрытой крышкой (make pool, строка «сон Mac»)."
 else

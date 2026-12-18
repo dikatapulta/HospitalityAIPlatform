@@ -111,11 +111,18 @@ cloud_unlaunch_pending() {
 
 # Заявка, запуск, метка запуска снята — строго в этом порядке (шапка файла). 0 — окно запущено.
 cloud_launch() { # issue вид
+    local labels
     cloud_labels_ready
     gh issue edit "$1" --add-label "$CLOUD_LABEL" >/dev/null 2>&1 || return 1
     if ! gh issue edit "$1" --add-label "${CLOUD_LAUNCH}-$2" >/dev/null 2>&1; then
-        gh issue edit "$1" --remove-label "$CLOUD_LABEL" >/dev/null 2>&1 || true
-        return 1
+        # Ошибка ответа не значит, что метка не встала (обрыв связи после записи). Метки на issue
+        # нет — запуска не было: заявку снять, повторит следующий ход. Метка есть или узнать
+        # не вышло — окно могло стартовать: заявка остаётся, метка запуска снимается ниже.
+        if labels="$(gh issue view "$1" --json labels --jq '.labels[].name' 2>/dev/null)" &&
+            ! grep -qx "${CLOUD_LAUNCH}-$2" <<<"$labels"; then
+            gh issue edit "$1" --remove-label "$CLOUD_LABEL" >/dev/null 2>&1 || true
+            return 1
+        fi
     fi
     sleep "$CLOUD_UNLAUNCH_DELAY_SEC" # событие метки уже ушло; пауза — запас на его доставку
     cloud_unlaunch "$1" "$2"

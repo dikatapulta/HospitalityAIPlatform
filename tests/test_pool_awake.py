@@ -146,9 +146,12 @@ def test_stopped_pool_returns_sleep(mac: Mac) -> None:
     assert other.run("status").returncode == 0
     assert mac.changes() == ["-a disablesleep 1"], "диспетчер жив — пул работает, сон не возвращать"
 
+    (mac.fake / "lid-closed").touch()  # крышка закрыта, зарядка и внешний монитор
     mac.pool.dispatcher.close()  # окно-диспетчер закрыто: пул остановлен
     assert other.run("status").returncode == 0
-    assert mac.changes() == ["-a disablesleep 1", "-a disablesleep 0"]
+    assert mac.changes() == ["-a disablesleep 1", "-a disablesleep 0"], (
+        "на зарядке сон возвращается, но Mac не усыпляется под руками"
+    )
 
 
 def test_sleep_watch_leaves_with_the_dispatcher(mac: Mac) -> None:
