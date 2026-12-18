@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import select
 
@@ -29,7 +30,7 @@ ROOMS = sales_api.SalesDepartment.ROOMS
 Deadlines = sales_api.GroupDeadlinesWrite
 
 
-async def _setup(hotel: Hotel, **sales: object) -> None:
+async def _setup(hotel: Hotel, **sales: Any) -> None:
     """Рабочее время круглые сутки: «за рабочий день до срока» — вчера-сегодня, без часа прогона."""
     await configure(
         hotel.tenant_id,
