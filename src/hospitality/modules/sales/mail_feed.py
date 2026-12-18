@@ -16,7 +16,13 @@ from typing import Final
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.sales.access import load_inquiry, not_found, require, sales_config
+from hospitality.modules.sales.access import (
+    invalid_transition,
+    load_inquiry,
+    not_found,
+    require,
+    sales_config,
+)
 from hospitality.modules.sales.exports import record_export
 from hospitality.modules.sales.handover_schemas import ExportKind
 from hospitality.modules.sales.mail_models import (
@@ -55,6 +61,13 @@ def unseal(blob: bytes | None, row_id: uuid.UUID, column: str) -> str | None:
     if blob is None:
         return None
     return decrypt_field(blob, field_aad(current_tenant_id(), MESSAGES_TABLE, row_id, column))
+
+
+def require_live_feed(inquiry: SalesInquiry) -> None:
+    """Лента обезличена по сроку или стиранием — новое письмо в неё не ложится (002): повторно
+    проход её не обезличит, и письмо пережило бы срок. Ответ клиента ждёт во «Входящих»."""
+    if inquiry.anonymized_at is not None:
+        raise invalid_transition("Inquiry feed is anonymized")
 
 
 def message_read(row: SalesMessage) -> MessageRead:

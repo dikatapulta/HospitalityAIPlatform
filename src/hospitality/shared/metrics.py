@@ -38,6 +38,10 @@ managed-scraper.
 - Возраст последней синхронизации отметок табеля по тенантам (``time_clock_sync_age_seconds``,
   spec 0096 §8) — тем же путём: считает ``modules/timesheet``, кладёт сюда
   ``set_time_clock_sync_ages()``.
+- Возраст последнего чтения ящика отдела продаж по тенантам и отделам
+  (``sales_mailbox_sync_age_seconds``, issue #1516) — тем же путём: считает
+  ``modules/sales``, кладёт сюда ``set_sales_mailbox_sync_ages()``; рядом счётчики
+  ``sales_mailbox_sync_total`` и ``sales_mail_sent_total`` (ERR-SALES-050/051/005).
 - Невзятые дольше срока команды заявки по тенантам (``service_requests_forgotten``,
   issue #1050, ERR-OPS-025) — тем же путём: сроки служб — в конфиге тенанта,
   считает ``staff_portal/unclaimed_watch.py``, кладёт сюда ``set_forgotten_requests()``.

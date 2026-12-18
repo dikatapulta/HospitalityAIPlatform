@@ -83,6 +83,7 @@ async def route(
                 SalesInquiry.department == box.department,
                 SalesInquiry.status.not_in(FINAL_STATUSES),
                 SalesInquiry.client_id == contact.client_id,
+                SalesInquiry.anonymized_at.is_(None),
             )
         )
     )

@@ -25,7 +25,13 @@ from hospitality.modules.sales.access import (
     require_edit,
     sales_config,
 )
-from hospitality.modules.sales.mail_feed import SUBJECT_COLUMN, load_message, message_read, unseal
+from hospitality.modules.sales.mail_feed import (
+    SUBJECT_COLUMN,
+    load_message,
+    message_read,
+    require_live_feed,
+    unseal,
+)
 from hospitality.modules.sales.mail_models import MessageDirection, SalesMessage, SalesMessageMove
 from hospitality.modules.sales.mail_routing import NO_SUBJECT_SUMMARY
 from hospitality.modules.sales.mail_schemas import InboxInquiry, MessageRead
@@ -147,6 +153,7 @@ async def move_message(
         if inquiry_id is not None:
             target = await load_inquiry(session, actor, inquiry_id, edit=True)
             behalf = require_edit(actor, target.department) or behalf
+            require_live_feed(target)
         await _move(session, actor, row, inquiry_id, behalf)
         read = message_read(row)
     logger.info(

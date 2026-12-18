@@ -32,15 +32,14 @@ from hospitality.staff_portal.sales_views import (
 router = APIRouter(tags=["staff-portal"])
 
 NO_MAILBOX: Final = (
-    "Ящик отдела не настроен: письма клиентов сюда не приходят, отправить отсюда нельзя. "
-    "Ящик подключает руководитель отдела."
+    "Ящик отдела не подключён: письма клиентов сюда не приходят, отправить отсюда нельзя."
 )
-SILENT: Final = "Почта не читается с {since} — проверяйте ящик отдела сами."
+SILENT: Final = "Почта не читается с {since} — проверяйте ящик сами."
 NO_LETTERS: Final = "Писем по запросу пока нет."
 EMPTY_INBOX: Final = "Новых писем без запроса нет."
 SEND_HINT: Final = "Ответ уйдёт с адреса {address} в цепочку последнего письма клиента."
 FIRST_REPLY: Final = "Первый ответ клиенту: {moment}"
-ANONYMIZED: Final = "Письмо обезличено по сроку хранения."
+ANONYMIZED: Final = "Письмо обезличено."
 OWN_SENDER: Final = "Отдел"
 INBOX: Final = "«Входящие»"
 MOVED: Final = "Перенесено: {who}, {moment} — из {source} в {target}"
@@ -48,12 +47,10 @@ DELIVERY: Final = {
     sales_api.DeliveryState.QUEUED: "Отправляется…",
     sales_api.DeliveryState.SENT: "Отправлено {moment}",
     sales_api.DeliveryState.FAILED: "Не отправлено: почта отдела не приняла письмо.",
-    sales_api.DeliveryState.UNKNOWN: (
-        "Не знаем, ушло ли письмо: проверьте «Отправленные» в ящике отдела."
-    ),
+    sales_api.DeliveryState.UNKNOWN: "Письмо могло уйти. Проверьте отправленные.",
 }
 ATTACHMENT_NOTES: Final = {
-    sales_api.AttachmentState.REJECTED: "не принято: файл не того типа или с вирусом",
+    sales_api.AttachmentState.REJECTED: "вложение отклонено",
     sales_api.AttachmentState.DELETED: "удалено по сроку хранения",
 }
 

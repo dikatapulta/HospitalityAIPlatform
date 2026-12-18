@@ -36,6 +36,7 @@ from hospitality.modules.sales.mail_feed import (
     SUBJECT_COLUMN,
     load_message,
     message_read,
+    require_live_feed,
     seal,
     unseal,
 )
@@ -79,6 +80,7 @@ async def send_mail(actor: SalesActor, inquiry_id: uuid.UUID, draft: MailDraft) 
     async with session_scope() as session:
         inquiry = await load_inquiry(session, actor, inquiry_id, edit=True)
         behalf = require_edit(actor, inquiry.department)
+        require_live_feed(inquiry)
         box = config.sales.mailbox_of(inquiry.department)
         if box is None:
             raise setting_missing("Department mailbox is not configured")

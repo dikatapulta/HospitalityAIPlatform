@@ -8,6 +8,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from sqlalchemy import func, select, update
 
 from hospitality.modules.sales import api as sales_api
@@ -23,6 +24,7 @@ from hospitality.modules.sales.tests.conftest import (
 )
 from hospitality.platform.files import UploadedFile
 from hospitality.shared.db import session_scope, utc_now
+from hospitality.shared.errors import AppError
 from hospitality.shared.ports.mailbox import MailAttachment
 from hospitality.shared.tenancy import tenant_context
 
@@ -101,8 +103,18 @@ async def test_letters_go_with_inquiry_feed_and_late_reply_goes_to_inbox(
         mail_hotel.tenant_id, ROOMS_MAILBOX, letter("late", reply_to="<a@company.test>")
     )
     await sales_api.sync_mailboxes()
+    draft = sales_api.MailDraft(to=["client@company.test"], subject="Re", text="Здравствуйте")
     with tenant_context(mail_hotel.tenant_id):
-        assert len(await sales_api.list_inbox(mail_hotel.rooms)) == 1
+        [late] = await sales_api.list_inbox(mail_hotel.rooms)
+        # В обезличенную ленту новое письмо не ложится: второй раз проход её не обезличит.
+        for call in (
+            sales_api.move_message(mail_hotel.rooms, late.id, inquiry_id),
+            sales_api.send_mail(mail_hotel.rooms, inquiry_id, draft),
+        ):
+            with pytest.raises(AppError) as error:
+                await call
+            assert error.value.code == "ERR-SALES-002"
+    assert len(await _rows(mail_hotel)) == 2
 
 
 async def test_inbox_and_dismissed_letters_expire(
