@@ -4,7 +4,7 @@
   [spec 0109](0109-sales-first-version.md), после встречи с отделом залов и кухней (этап 0).
 - **Основание:** слово основателя 16.12.2026. Архитектура — [ADR-030](../adr/ADR-030-sales-module-and-ports.md);
   решения окна и надписи экранов — [founder-review PR #1501](../founder-review/2026-12-16-pr1501-sales-crm.md)
-  и [#1592](../founder-review/2026-12-17-pr0000-sales-audit.md).
+  и [#1592](../founder-review/2026-12-17-pr1650-sales-audit.md).
 - **Дата:** 2026-12-16, правки 2026-12-17
 
 ## 1. Проблема
