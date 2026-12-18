@@ -72,6 +72,7 @@ from hospitality.modules.sales.erasure import (
     ErasedPerson,
     FoundClient,
     FoundContact,
+    FoundMessage,
     FoundReceipt,
     PersonMatches,
     PersonQuery,
@@ -118,6 +119,7 @@ from hospitality.modules.sales.handover_schemas import (
 from hospitality.modules.sales.lifecycle import change_inquiry_status, update_inquiry
 from hospitality.modules.sales.link_card import get_link_card
 from hospitality.modules.sales.mail_feed import (
+    download_attachment,
     get_message,
     inquiry_mail,
     list_inbox,
@@ -345,6 +347,7 @@ __all__ = [
     "ForeignMark",
     "FoundClient",
     "FoundContact",
+    "FoundMessage",
     "FoundReceipt",
     "HandoverDone",
     "HandoverInquiry",
@@ -456,6 +459,7 @@ __all__ = [
     "deliver_queued_mail",
     "derive_kind",
     "dismiss_message",
+    "download_attachment",
     "end_substitution",
     "enforce_sales_retention",
     "erase_person",

@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import func, select, update
 
 from hospitality.integrations.mailbox.fake import FakeMailboxAdapter
@@ -21,8 +23,9 @@ from hospitality.modules.sales.tests.conftest import (
     make_hotel,
     rooms_inquiry,
 )
-from hospitality.platform.files import UploadedFile, read_file
+from hospitality.platform.files import UploadedFile
 from hospitality.shared.db import session_scope, utc_now
+from hospitality.shared.errors import AppError
 from hospitality.shared.ports.mailbox import MailAttachment
 from hospitality.shared.tenancy import tenant_context
 
@@ -194,7 +197,17 @@ async def test_attachments_stored_or_rejected(
     stored_id = message.attachments[0].file_id
     assert stored_id is not None
     with tenant_context(mail_hotel.tenant_id):
-        assert (await read_file(stored_id)).data == PDF
+        with pytest.raises(AppError) as member:  # файлом — только с `export_pd`
+            await sales_api.download_attachment(mail_hotel.rooms, message.id, stored_id)
+        with pytest.raises(AppError) as rejected:
+            await sales_api.download_attachment(mail_hotel.rooms_head, message.id, uuid.uuid4())
+        downloaded = await sales_api.download_attachment(
+            mail_hotel.rooms_head, message.id, stored_id
+        )
+        exports = await sales_api.list_exports(mail_hotel.rooms_head.user_id)
+    assert (member.value.code, rejected.value.code) == ("ERR-SALES-006", "ERR-SALES-001")
+    assert downloaded.data == PDF
+    assert [(e.kind, e.rows_count) for e in exports] == [(sales_api.ExportKind.ATTACHMENT, 1)]
 
 
 async def test_antivirus_down_keeps_cursor_and_next_pass_takes_the_letter(

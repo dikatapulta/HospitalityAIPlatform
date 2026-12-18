@@ -55,6 +55,13 @@ def _describe(found: sales_api.PersonMatches) -> list[str]:
             f"  поступление от {receipt.received_on:%d.%m.%Y} на {receipt.amount} — "
             f"плательщик {receipt.payer_name or '—'}"
         )
+    for message in found.messages:
+        where = "во «Входящих»" if message.inquiry_id is None else "в запросе"
+        way = "входящее от" if message.direction.value == "in" else "исходящее от"
+        lines.append(
+            f"  письмо {message.occurred_at:%d.%m.%Y} {where}, {way} "
+            f"{message.from_address or 'ящика отдела'}"
+        )
     lines.append(
         f"Запросов частных заказчиков, чья лента будет обезличена: {len(found.inquiry_ids)}."
     )
@@ -74,7 +81,7 @@ async def _run(args: argparse.Namespace) -> list[str]:
     return [
         f"Удалено контактов: {done.contacts_deleted}; обезличено частных заказчиков: "
         f"{done.clients_anonymized}, запросов: {done.inquiries_anonymized}, "
-        f"поступлений: {done.receipts_anonymized}."
+        f"поступлений: {done.receipts_anonymized}, писем: {done.messages_anonymized}."
     ]
 
 

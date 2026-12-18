@@ -27,15 +27,17 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Final, NamedTuple
 
-from sqlalchemy import ColumnElement, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, delete, exists, or_, select
 
 from hospitality.modules.sales.client_models import SalesClient, SalesContact
+from hospitality.modules.sales.mail_retention import enforce_mail_retention
 from hospitality.modules.sales.models import SalesInquiry, SalesSubstitution
 from hospitality.modules.sales.money_models import SalesReceipt, SalesReceiptAllocation
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.scrub import (
     clear_remember,
     delete_contacts,
+    inquiry_closed_at,
     rowcount,
     scrub_inquiries,
     scrub_private_clients,
@@ -67,10 +69,10 @@ class SalesRetention(NamedTuple):
     substitutions_deleted: int
     # Поступления без запроса по своему сроку; поступления запроса считаются в его ленте.
     receipts_anonymized: int
-
-
-def _closed_at() -> ColumnElement[datetime]:
-    return func.coalesce(SalesInquiry.closed_at, SalesInquiry.updated_at)
+    # «Входящие» и «Не запрос» по своим срокам; письма запроса считаются в его ленте.
+    messages_deleted: int
+    # Файлы вложений переписки: срок после закрытия, удалённые письма «Входящих».
+    attachments_deleted: int
 
 
 def _had_deal() -> ColumnElement[bool]:
@@ -95,7 +97,7 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
     showroom = await _showroom(now)
     inquiries = showroom.inquiries_anonymized
     clients, contacts = showroom.clients_anonymized, showroom.contacts_deleted
-    receipts = 0
+    receipts = messages = attachments = 0
     if rules is not None:
         inquiries += await _closed_inquiries(now, rules)
         more_clients, more_contacts = await _clients(
@@ -106,18 +108,21 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
         receipts = await _receipts_without_inquiry(
             (now - timedelta(days=rules.lost_retention_days)).date()
         )
+        messages, attachments = await enforce_mail_retention(now, rules)
     async with session_scope() as session:
         last_day = (now - timedelta(days=SUBSTITUTION_RETENTION_DAYS)).date()
         substitutions = await rowcount(
             session, delete(SalesSubstitution).where(SalesSubstitution.ends_on < last_day)
         )
-    return SalesRetention(inquiries, clients, contacts, substitutions, receipts)
+    return SalesRetention(
+        inquiries, clients, contacts, substitutions, receipts, messages, attachments
+    )
 
 
 async def _closed_inquiries(now: datetime, rules: SalesConfig) -> int:
     deal_cutoff = now - timedelta(days=rules.client_retention_days)
     lost_cutoff = now - timedelta(days=rules.lost_retention_days)
-    closed_at = _closed_at()
+    closed_at = inquiry_closed_at()
     due = select(SalesInquiry.id).where(
         SalesInquiry.status.in_(FINAL_STATUSES),
         # Запрос открыли снова и закрыли позже обезличивания — новая лента, новый срок.
@@ -170,7 +175,7 @@ async def _showroom(now: datetime) -> SalesRetention:
             )
         ).all()
         if not rows:
-            return SalesRetention(0, 0, 0, 0, 0)
+            return SalesRetention(0, 0, 0, 0, 0, 0, 0)
         contact_ids: set[uuid.UUID] = set()
         client_ids: set[uuid.UUID] = set()
         for _, received_at, contact_id, client_id in rows:
@@ -196,7 +201,7 @@ async def _showroom(now: datetime) -> SalesRetention:
         clients = await scrub_private_clients(session, client_ids, now)
     if inquiries:
         logger.info("sales.showroom_inquiries_anonymized", inquiries=inquiries, clients=clients)
-    return SalesRetention(inquiries, clients, contacts, 0, 0)
+    return SalesRetention(inquiries, clients, contacts, 0, 0, 0, 0)
 
 
 def _role_of_client() -> ColumnElement[bool]:
@@ -211,7 +216,7 @@ async def _clients(cutoff: datetime, now: datetime) -> tuple[int, int]:
     """Клиенты без открытых запросов и без закрытых после `cutoff`, заведённые и правленные
     до него: с клиентом, чью карточку правят, ещё работают."""
     open_inquiry = exists().where(_role_of_client(), SalesInquiry.status.not_in(FINAL_STATUSES))
-    recent = exists().where(_role_of_client(), _closed_at() >= cutoff)
+    recent = exists().where(_role_of_client(), inquiry_closed_at() >= cutoff)
     async with session_scope() as session:
         due = list(
             await session.scalars(

@@ -71,7 +71,11 @@ async def test_person_is_found_by_any_key_and_erased_after_confirmation(hotel: H
 
         again = await sales_api.erase_person(sales_api.PersonQuery(phone="77015551122"), confirm=0)
         assert again == sales_api.ErasedPerson(
-            contacts_deleted=0, clients_anonymized=0, inquiries_anonymized=0, receipts_anonymized=0
+            contacts_deleted=0,
+            clients_anonymized=0,
+            inquiries_anonymized=0,
+            receipts_anonymized=0,
+            messages_anonymized=0,
         )
 
 

@@ -130,7 +130,7 @@ async def test_rights_and_departments(mail_hotel: Hotel, fake_mailbox: FakeMailb
         viewer_dismiss = await _code(sales_api.dismiss_message(mail_hotel.viewer, incoming.id))
         events_read = await _code(sales_api.get_message(mail_hotel.events, incoming.id))
         to_foreign = await _code(sales_api.move_message(mail_hotel.rooms, incoming.id, event.id))
-    assert [m.id for m in viewer_sees] == [incoming.id]  # «смотрит» видит, но не разбирает
+    assert viewer_sees == []  # «смотрит» переписки не видит (spec 0108 §3)
     assert (viewer_create, viewer_dismiss) == ("ERR-SALES-006", "ERR-SALES-006")
     assert events_read == "ERR-SALES-001"
     assert to_foreign == "ERR-SALES-001"  # запрос чужого отдела не виден

@@ -1,12 +1,14 @@
 """«Стереть данные человека» в «Продажах» (spec 0108 §5): запрос субъекта, действие суперадмина.
 
 Человек находится по почте, телефону, имени или ИИН: контактные лица, частные заказчики (они же
-плательщики и получатели — роли сделки ссылаются на клиента) и поступления, где он плательщик —
-по ИИН или имени, с запросом или без. Суперадмин видит найденное (`find_person`) и подтверждает
-его числом (`erase_person`): нашлось другое число — ERR-SALES-002, ничего не тронуто. Контакт
-удаляется, частный заказчик, лента его запросов и поступления обезличиваются (`scrub.py`); у
-запроса компании уходит только ссылка на контакт. Текст писем шифрован, по нему поиск не идёт —
-письма находятся по адресу (задача почты #1516 добавит адресатов сюда же).
+плательщики и получатели — роли сделки ссылаются на клиента), поступления, где он плательщик —
+по ИИН или имени, с запросом или без, — и письма, где он отправитель, адресат или в копии: по
+почте из запроса и почте найденных контактов. Суперадмин видит найденное (`find_person`) и
+подтверждает его числом (`erase_person`): нашлось другое число — ERR-SALES-002, ничего не
+тронуто. Контакт удаляется, частный заказчик, лента его запросов и поступления обезличиваются
+(`scrub.py`); у запроса компании уходит только ссылка на контакт; у найденного письма — тема,
+текст, адреса и вложения (`mail_scrub.py`). Текст писем шифрован, по нему поиск не идёт —
+письма находятся по адресу.
 Флаг раздела не важен. Работает под `tenant_context` вызывающего (`tools/sales_erase_person.py`).
 """
 
@@ -14,7 +16,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Final, Self
 
@@ -24,6 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import invalid_transition
 from hospitality.modules.sales.client_models import ClientKind, SalesClient, SalesContact
+from hospitality.modules.sales.mail_models import MessageDirection, SalesMessage
+from hospitality.modules.sales.mail_scrub import scrub_messages
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.money_models import SalesReceipt
 from hospitality.modules.sales.scrub import (
@@ -85,17 +89,28 @@ class FoundReceipt(BaseModel):
     payer_name: str | None
 
 
+class FoundMessage(BaseModel):
+    """Письмо, где адрес человека — отправитель, адресат или копия; тему суперадмин не видит."""
+
+    id: uuid.UUID
+    occurred_at: datetime
+    direction: MessageDirection
+    from_address: str | None
+    inquiry_id: uuid.UUID | None
+
+
 class PersonMatches(BaseModel):
     """Выдача суперадмину — с именами: он сверяет, тот ли человек. В логи не пишется."""
 
     contacts: list[FoundContact]
     clients: list[FoundClient]
     receipts: list[FoundReceipt]
+    messages: list[FoundMessage]
     inquiry_ids: list[uuid.UUID]
 
     @property
     def total(self) -> int:
-        return len(self.contacts) + len(self.clients) + len(self.receipts)
+        return len(self.contacts) + len(self.clients) + len(self.receipts) + len(self.messages)
 
 
 class ErasedPerson(BaseModel):
@@ -103,6 +118,7 @@ class ErasedPerson(BaseModel):
     clients_anonymized: int
     inquiries_anonymized: int
     receipts_anonymized: int
+    messages_anonymized: int
 
 
 def _clean(value: str | None) -> str:
@@ -168,6 +184,10 @@ async def find_person(query: PersonQuery) -> PersonMatches:
         if query.iin:
             iins.add(query.iin)
         receipts = await _payer_receipts(session, iins, name)
+        addresses = {_clean(contact.email) for contact, _, _ in contact_rows if contact.email}
+        if email := _clean(query.email):
+            addresses.add(email)
+        messages = await _letters(session, addresses)
         inquiry_ids = list(
             await session.scalars(
                 select(SalesInquiry.id)
@@ -195,6 +215,7 @@ async def find_person(query: PersonQuery) -> PersonMatches:
         ],
         clients=[FoundClient(id=row.id, name=row.name) for row in clients],
         receipts=receipts,
+        messages=messages,
         inquiry_ids=inquiry_ids,
     )
 
@@ -224,6 +245,35 @@ async def _payer_receipts(session: AsyncSession, iins: set[str], name: str) -> l
     ]
 
 
+async def _letters(session: AsyncSession, addresses: set[str]) -> list[FoundMessage]:
+    """Не обезличенные письма с этими адресами — в отправителе, адресатах или копии."""
+    if not addresses:
+        return []
+    values = sorted(addresses)
+    rows = await session.scalars(
+        select(SalesMessage)
+        .where(
+            SalesMessage.anonymized_at.is_(None),
+            or_(
+                SalesMessage.from_address.in_(values),
+                SalesMessage.to_addresses.overlap(values),
+                SalesMessage.cc_addresses.overlap(values),
+            ),
+        )
+        .order_by(SalesMessage.occurred_at, SalesMessage.id)
+    )
+    return [
+        FoundMessage(
+            id=row.id,
+            occurred_at=row.occurred_at,
+            direction=row.direction,
+            from_address=row.from_address,
+            inquiry_id=row.inquiry_id,
+        )
+        for row in rows
+    ]
+
+
 async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
     """Обезличить найденное одним действием; `confirm` — число найденного, которое видел
     суперадмин. Повтор находит пустое и с `confirm=0` ничего не меняет (P-8)."""
@@ -232,8 +282,9 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         raise invalid_transition(f"Found {found.total} records, confirmed {confirm}")
     now = utc_now()
     async with session_scope() as session:
-        # Сначала найденные поступления: часть из них ушла бы с лентой запроса без счёта.
+        # Сначала найденные поступления и письма: часть ушла бы с лентой запроса без счёта.
         receipts = await scrub_receipts(session, [item.id for item in found.receipts])
+        messages = await scrub_messages(session, [item.id for item in found.messages], now)
         inquiries = await scrub_inquiries(session, found.inquiry_ids, now)
         clients = await scrub_private_clients(session, [item.id for item in found.clients], now)
         contacts = await delete_contacts(session, [item.id for item in found.contacts])
@@ -243,10 +294,12 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         clients_anonymized=clients,
         inquiries_anonymized=inquiries,
         receipts_anonymized=receipts,
+        messages_anonymized=messages,
     )
     return ErasedPerson(
         contacts_deleted=contacts,
         clients_anonymized=clients,
         inquiries_anonymized=inquiries,
         receipts_anonymized=receipts,
+        messages_anonymized=messages,
     )

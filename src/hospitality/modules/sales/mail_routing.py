@@ -3,7 +3,7 @@
 
 1. **Цепочка.** `In-Reply-To` или `References` называют письмо того же ящика, лежащее в запросе, —
    в этот запрос (свежее письмо цепочки важнее: его могли перенести). Цепочка ещё во «Входящих» —
-   туда же: разбирает человек.
+   туда же: разбирает человек. Запрос цепочки обезличен по сроку — цепочка не в счёт.
 2. **Известный контакт.** Адрес отправителя — почта контактного лица одного клиента: открытый
    запрос этого клиента в отделе ящика один — в него; открытых нет — новый запрос «П-{n}»
    с источником «Почта», заказчиком и контактом; открытых несколько — во «Входящие»: какой из
@@ -51,9 +51,12 @@ async def route(
         thread = list(
             await session.execute(
                 select(SalesMessage.inquiry_id)
+                .outerjoin(SalesInquiry, SalesInquiry.id == SalesMessage.inquiry_id)
                 .where(
                     SalesMessage.mailbox == box.address,
                     SalesMessage.external_id.in_(mail.thread_ids),
+                    # Лента обезличена по сроку — письмо в неё не ложится, его разберёт человек.
+                    SalesInquiry.anonymized_at.is_(None),
                 )
                 .order_by(SalesMessage.occurred_at.desc())
             )

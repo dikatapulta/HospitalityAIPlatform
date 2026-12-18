@@ -25,6 +25,7 @@ from hospitality.modules.sales.client_models import (
     SalesClientRequisites,
     SalesContact,
 )
+from hospitality.modules.sales.mail_scrub import messages_of_inquiries, scrub_messages
 from hospitality.modules.sales.models import SalesHandover, SalesInquiry, SalesPayment
 from hospitality.modules.sales.money_models import (
     ReceiptSource,
@@ -42,6 +43,11 @@ SCRUBBED_REASON: Final = SCRUBBED_SUMMARY
 # Пятый разряд БИН не бывает 0–3 (правила формирования ИИН и БИН), у ИИН это первая цифра дня
 # рождения — 0–3. Компания и ИП(С) платят с БИН: их название и номер — не ПД.
 _IIN_FIFTH_DIGITS: Final = ("0", "1", "2", "3")
+
+
+def inquiry_closed_at() -> ColumnElement[datetime]:
+    """Когда запрос закрыт: `closed_at`, у строк до него — последняя правка."""
+    return func.coalesce(SalesInquiry.closed_at, SalesInquiry.updated_at)
 
 
 async def rowcount(session: AsyncSession, statement: Executable) -> int:
@@ -121,12 +127,14 @@ async def scrub_receipts(
 async def scrub_inquiries(
     session: AsyncSession, inquiry_ids: Collection[uuid.UUID], now: datetime
 ) -> int:
-    """Лента запроса: суть, контактное лицо, заметки преемнику, комментарии и основание ответа
-    версий, названия и «что включено» строк сметы, поступления запроса (`scrub_receipts`) и
-    причины «Продолжить без полной оплаты» его вех. Вернуть число обезличенных запросов."""
+    """Лента запроса: суть, контактное лицо, письма (`mail_scrub.scrub_messages`), заметки
+    преемнику, комментарии и основание ответа версий, названия и «что включено» строк сметы,
+    поступления запроса (`scrub_receipts`) и причины «Продолжить без полной оплаты» его вех.
+    Вернуть число обезличенных запросов."""
     if not inquiry_ids:
         return 0
     ids = list(inquiry_ids)
+    await scrub_messages(session, messages_of_inquiries(ids), now)
     await scrub_receipts(session, receipts_of_inquiries(ids))
     await session.execute(
         update(SalesPayment)

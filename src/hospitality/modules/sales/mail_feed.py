@@ -1,8 +1,10 @@
 """Чтение переписки (spec 0098 §7, spec 0100 §3): лента запроса, «Входящие без запроса»,
 состояние ящиков отделов. Общие помощники шифрования строки письма — здесь же.
 
-Видит переписку тот, кто видит отдел запроса (письмо без запроса — отдел ящика); у связанного
-запроса другого отдела переписки нет — только карточка связи (`link_card.py`).
+Переписку видит тот, кто ведёт запросы отдела (`work`; письмо без запроса — отдел ящика):
+«смотрит» и бухгалтер её не видят (spec 0108 §3), отдела не видно — 001, видно без `work` — 006.
+У связанного запроса другого отдела переписки нет — только карточка связи (`link_card.py`).
+Вложение файлом — полномочие `export_pd` и строка журнала выгрузок (`exports.record_export`).
 """
 
 from __future__ import annotations
@@ -14,7 +16,9 @@ from typing import Final
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.sales.access import load_inquiry, not_found, sales_config
+from hospitality.modules.sales.access import load_inquiry, not_found, require, sales_config
+from hospitality.modules.sales.exports import record_export
+from hospitality.modules.sales.handover_schemas import ExportKind
 from hospitality.modules.sales.mail_models import (
     MESSAGES_TABLE,
     AttachmentState,
@@ -33,7 +37,8 @@ from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.schemas import SalesActor
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
-from hospitality.platform.sales_access import SalesDepartment
+from hospitality.platform.files import StoredFile, read_file
+from hospitality.platform.sales_access import SalesDepartment, SalesPermission
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -116,7 +121,7 @@ async def mailbox_statuses(actor: SalesActor) -> list[MailboxStatus]:
         statuses = [
             await mailbox_status(session, config, department)
             for department in SalesDepartment
-            if actor.can_view(department)
+            if actor.can(SalesPermission.WORK, department)
         ]
     return [status for status in statuses if status is not None]
 
@@ -126,6 +131,7 @@ async def inquiry_mail(actor: SalesActor, inquiry_id: uuid.UUID) -> InquiryMail:
     config = await sales_config(actor)
     async with session_scope() as session:
         inquiry = await load_inquiry(session, actor, inquiry_id)
+        require(actor, SalesPermission.WORK, inquiry.department)
         messages = list(
             await session.scalars(
                 select(SalesMessage)
@@ -183,7 +189,9 @@ async def list_inbox(
 ) -> list[MessageRead]:
     """«Входящие без запроса» видимых отделов, старые сверху: «Не запрос» сюда не попадает."""
     await sales_config(actor)
-    departments = [d for d in SalesDepartment if actor.can_view(d) and department in (None, d)]
+    departments = [
+        d for d in SalesDepartment if actor.can(SalesPermission.WORK, d) and department in (None, d)
+    ]
     if not departments:
         return []
     async with session_scope() as session:
@@ -192,6 +200,8 @@ async def list_inbox(
             .where(
                 SalesMessage.inquiry_id.is_(None),
                 SalesMessage.dismissed_at.is_(None),
+                # Стёртое по обращению человека письмо ждёт срока «Входящих» без текста.
+                SalesMessage.anonymized_at.is_(None),
                 SalesMessage.department.in_(departments),
             )
             .order_by(SalesMessage.occurred_at)
@@ -218,8 +228,33 @@ async def load_message(
     row = await session.scalar(statement)
     if row is None:
         raise not_found("Message")
+    department = row.department
     if row.inquiry_id is not None:
-        await load_inquiry(session, actor, row.inquiry_id)
-    elif not actor.can_view(row.department):
+        department = (await load_inquiry(session, actor, row.inquiry_id)).department
+    elif not actor.can_view(department):
         raise not_found("Message")
+    require(actor, SalesPermission.WORK, department)
     return row
+
+
+async def download_attachment(
+    actor: SalesActor, message_id: uuid.UUID, file_id: uuid.UUID
+) -> StoredFile:
+    """Вложение письма файлом: `export_pd` в отделе и строка журнала выгрузок; файла нет
+    у письма или он удалён по сроку — 001."""
+    await sales_config(actor)
+    async with session_scope() as session:
+        row = await load_message(session, actor, message_id)
+        department = row.department
+        if row.inquiry_id is not None:
+            inquiry = await session.get(SalesInquiry, row.inquiry_id)
+            department = inquiry.department if inquiry is not None else department
+        stored = {
+            item["file_id"]
+            for item in row.attachments
+            if item.get("file_id") and item["state"] == AttachmentState.STORED
+        }
+    if str(file_id) not in stored:
+        raise not_found("Attachment")
+    await record_export(actor, ExportKind.ATTACHMENT, 1, department=department)
+    return await read_file(file_id)
