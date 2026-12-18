@@ -29,6 +29,7 @@ from hospitality.staff_portal import (
     sales_money,
     sales_overview_view,
     sales_tasks_view,
+    sales_timeline,
     sales_views,
 )
 
@@ -130,6 +131,19 @@ async def sales_inquiry_page(request: Request, tenant_slug: str, inquiry_id: uui
     read = await sales_api.get_inquiry(actor, inquiry_id)  # карточка выше уже проверила доступ
     context.update(await sales_mail.mail_context(result, actor, config, read))
     context.update(await sales_tasks_view.card_tasks_context(result, actor, config, read))
+    contacts = (
+        await sales_api.list_contacts(actor, read.client_id) if read.client_id is not None else []
+    )
+    context.update(
+        await sales_timeline.timeline_context(
+            actor,
+            config,
+            read,
+            await sales_views.member_names(result),
+            contacts,
+            sales_views.base_path(result),
+        )
+    )
     return await pages.hotel_page(result, "sales_inquiry.html", **context)
 
 
@@ -165,6 +179,13 @@ async def sales_client_page(request: Request, tenant_slug: str, client_id: uuid.
     actor = await sales.actor_of(result)
     context = sales_views.page_context(result, actor, config, sales_views.TAB_CLIENTS)
     context.update(await sales_card.client_context(result, actor, config, client_id))
+    client = await sales_api.get_client(actor, client_id)  # карточка выше уже проверила доступ
+    clients = await sales_api.list_clients(actor)
+    context.update(
+        await sales_timeline.client_merge_context(
+            actor, client, clients, sales_views.base_path(result)
+        )
+    )
     return await pages.hotel_page(result, "sales_client.html", **context)
 
 

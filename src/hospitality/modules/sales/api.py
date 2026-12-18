@@ -19,6 +19,7 @@ from hospitality.modules.sales.access import (
     ERR_SALES_FORBIDDEN,
     ERR_SALES_INVALID_TRANSITION,
     ERR_SALES_LETTERHEAD_MISSING,
+    ERR_SALES_MERGE_REFUSED,
     ERR_SALES_NOT_FOUND,
     ERR_SALES_OVER_ALLOCATED,
     ERR_SALES_POSSIBLE_DUPLICATE,
@@ -46,6 +47,7 @@ from hospitality.modules.sales.assignment import (
 )
 from hospitality.modules.sales.availability import mark_availability_checked
 from hospitality.modules.sales.calculation import suggest_rate
+from hospitality.modules.sales.client_merge import CLIENT_MOVED, merge_clients
 from hospitality.modules.sales.client_models import ClientKind
 from hospitality.modules.sales.client_schemas import (
     AgreementInput,
@@ -70,6 +72,7 @@ from hospitality.modules.sales.clients import (
     update_client,
     update_contact,
 )
+from hospitality.modules.sales.duplicates import client_duplicates, inquiry_duplicates
 from hospitality.modules.sales.erasure import (
     ErasedPerson,
     FoundClient,
@@ -194,6 +197,9 @@ from hospitality.modules.sales.mail_send import (
     retry_mail,
     send_mail,
 )
+from hospitality.modules.sales.merge import MOVED as INQUIRY_MOVED
+from hospitality.modules.sales.merge import STAYS as INQUIRY_STAYS
+from hospitality.modules.sales.merge import merge_inquiries
 from hospitality.modules.sales.milestones import mark_milestone, unmark_milestone
 from hospitality.modules.sales.models import (
     InquiryKind,
@@ -229,6 +235,7 @@ from hospitality.modules.sales.money_schemas import (
     ReceiptRead,
     RefundCreate,
 )
+from hospitality.modules.sales.notes import FoundNote, record_note
 from hospitality.modules.sales.overview import (
     CANNOT_SELL_REASONS,
     RISK_DAYS,
@@ -372,6 +379,20 @@ from hospitality.modules.sales.tasks import (
     mark_first_reply,
     record_first_reply,
 )
+from hospitality.modules.sales.timeline import IN_TIMELINE, NOT_IN_TIMELINE, inquiry_timeline
+from hospitality.modules.sales.timeline_models import MergeKind, NoteKind
+from hospitality.modules.sales.timeline_schemas import (
+    ClientDuplicate,
+    DuplicateReason,
+    InquiryDuplicate,
+    MergeResult,
+    NoteCreate,
+    NoteRead,
+    QuoteEvent,
+    Timeline,
+    TimelineEntry,
+    TimelineKind,
+)
 from hospitality.modules.sales.work_schemas import (
     HandoverRead,
     LinkCard,
@@ -389,6 +410,7 @@ from hospitality.platform.sales_access import (
 
 __all__ = [
     "CANNOT_SELL_REASONS",
+    "CLIENT_MOVED",
     "CLOSED_INQUIRY_LABEL",
     "DEADLINE_LABELS",
     "ERR_SALES_ALLOCATION_CONFIRMED",
@@ -400,6 +422,7 @@ __all__ = [
     "ERR_SALES_MAILBOX_SILENT",
     "ERR_SALES_MAIL_NOT_SENT",
     "ERR_SALES_MAIL_SYNC_FAILED",
+    "ERR_SALES_MERGE_REFUSED",
     "ERR_SALES_NOT_FOUND",
     "ERR_SALES_OVER_ALLOCATED",
     "ERR_SALES_POSSIBLE_DUPLICATE",
@@ -415,12 +438,16 @@ __all__ = [
     "ERR_SALES_ROOMING_UNREADABLE",
     "ERR_SALES_SETTING_MISSING",
     "ERR_SALES_TASK_RULES_FAILED",
+    "IN_TIMELINE",
+    "INQUIRY_MOVED",
+    "INQUIRY_STAYS",
     "KINDS_BY_DEPARTMENT",
     "MAX_DRAFT_TEXT",
     "MAX_RECIPIENTS",
     "MAX_ROOMING_ROWS",
     "MILESTONE_LABELS",
     "MONEY_STEPS",
+    "NOT_IN_TIMELINE",
     "QUOTE_STATUS_LABELS",
     "QUOTE_STEPS",
     "RECEIPT_STATE_LABELS",
@@ -447,6 +474,7 @@ __all__ = [
     "AvailabilityCheckRead",
     "Bucket",
     "ClientCreate",
+    "ClientDuplicate",
     "ClientKind",
     "ClientMoney",
     "ClientRead",
@@ -458,6 +486,7 @@ __all__ = [
     "DeliveryState",
     "DeputyGrant",
     "DuplicateCandidate",
+    "DuplicateReason",
     "ErasedPerson",
     "EventLineInput",
     "EventLineKind",
@@ -468,6 +497,7 @@ __all__ = [
     "FoundContact",
     "FoundGuestRow",
     "FoundMessage",
+    "FoundNote",
     "FoundReceipt",
     "FoundTask",
     "GroupDeadline",
@@ -484,6 +514,7 @@ __all__ = [
     "InboxInquiry",
     "IngestResult",
     "InquiryCreate",
+    "InquiryDuplicate",
     "InquiryKind",
     "InquiryMail",
     "InquiryMoney",
@@ -495,6 +526,8 @@ __all__ = [
     "LostSale",
     "MailDraft",
     "MailboxStatus",
+    "MergeKind",
+    "MergeResult",
     "MessageDirection",
     "MessageRead",
     "MilestoneKey",
@@ -509,6 +542,9 @@ __all__ = [
     "NightCell",
     "NightRow",
     "NightTable",
+    "NoteCreate",
+    "NoteKind",
+    "NoteRead",
     "PasskeyAnswer",
     "PasswordAnswer",
     "PaymentCreate",
@@ -524,6 +560,7 @@ __all__ = [
     "QuoteApproval",
     "QuoteChange",
     "QuoteDraftInput",
+    "QuoteEvent",
     "QuoteLineKind",
     "QuoteLineRead",
     "QuotePdf",
@@ -577,6 +614,9 @@ __all__ = [
     "TaskPush",
     "TaskRead",
     "TaskRule",
+    "Timeline",
+    "TimelineEntry",
+    "TimelineKind",
     "UnassignedRead",
     "ack_sheet",
     "add_agreement",
@@ -590,6 +630,7 @@ __all__ = [
     "begin_add_refund",
     "begin_confirm_allocation",
     "change_inquiry_status",
+    "client_duplicates",
     "client_money",
     "comp_rooms_hint",
     "complete_task",
@@ -625,8 +666,10 @@ __all__ = [
     "handover",
     "handover_preview",
     "ingest_receipts",
+    "inquiry_duplicates",
     "inquiry_mail",
     "inquiry_money",
+    "inquiry_timeline",
     "is_off_hours",
     "keep_in_sales",
     "line_amounts",
@@ -662,11 +705,14 @@ __all__ = [
     "mark_tasks_pushed",
     "mark_replied_by_phone",
     "mark_rooming_pms",
+    "merge_clients",
+    "merge_inquiries",
     "move_message",
     "next_step",
     "night_table",
     "record_export",
     "record_first_reply",
+    "record_note",
     "record_receipt",
     "refresh_mailbox_sync_age_metrics",
     "release_orphaned_work",

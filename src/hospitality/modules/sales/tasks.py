@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Final
 
 from sqlalchemy import ColumnElement, and_, false, or_, select, update
@@ -126,14 +126,15 @@ def read_task(
     )
 
 
-def _due(data: TaskCreate, config: TenantConfig, now: datetime) -> datetime:
+def task_due(due_on: date, due_time: time | None, config: TenantConfig, now: datetime) -> datetime:
     """Срок задачи. Без времени — конец рабочего дня, а когда он сегодня уже прошёл — конец
-    дня отеля: задача «на сегодня» вечером не должна получать отказ «срок в прошлом»."""
-    if data.due_time is not None:
-        return datetime.combine(data.due_on, data.due_time, tzinfo=config.tzinfo)
-    due = datetime.combine(data.due_on, config.sales.working_hours.end_time, tzinfo=config.tzinfo)
+    дня отеля: задача «на сегодня» вечером не должна получать отказ «срок в прошлом».
+    Тот же срок у обещания из записи общения (`notes.py`)."""
+    if due_time is not None:
+        return datetime.combine(due_on, due_time, tzinfo=config.tzinfo)
+    due = datetime.combine(due_on, config.sales.working_hours.end_time, tzinfo=config.tzinfo)
     if due < now:
-        due = max(due, day_end(data.due_on, config.tzinfo) - timedelta(minutes=1))
+        due = max(due, day_end(due_on, config.tzinfo) - timedelta(minutes=1))
     return due
 
 
@@ -158,7 +159,7 @@ async def create_task(actor: SalesActor, data: TaskCreate) -> TaskRead:
     """«Поставить задачу». Другому — `assign` в отделе и исполнитель ведёт отдел (иначе 422)."""
     config = await sales_config(actor)
     now = utc_now()
-    due_at = _due(data, config, now)
+    due_at = task_due(data.due_on, data.due_time, config, now)
     if due_at < now:
         raise AppError(code=ERR_SALES_DUE_DATE_PAST, message="Due in the past", status_code=422)
     async with session_scope() as session:

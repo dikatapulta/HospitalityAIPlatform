@@ -33,8 +33,10 @@ from hospitality.modules.sales.money_models import (
     SalesReceipt,
     SalesReceiptAllocation,
 )
+from hospitality.modules.sales.notes import scrub_notes
 from hospitality.modules.sales.quote_models import SalesQuote, SalesQuoteLine
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
+from hospitality.modules.sales.timeline_models import SalesNote
 
 # Суть запроса — обязательное поле; после срока вместо неё эта строка (видна в карточке).
 SCRUBBED_SUMMARY: Final = "Обезличено по сроку хранения"
@@ -146,16 +148,18 @@ async def scrub_tasks(session: AsyncSession, *conditions: ColumnElement[bool]) -
 async def scrub_inquiries(
     session: AsyncSession, inquiry_ids: Collection[uuid.UUID], now: datetime
 ) -> int:
-    """Лента запроса: суть, контактное лицо, письма (`mail_scrub.scrub_messages`), заметки
-    преемнику, комментарии и основание ответа версий, названия и «что включено» строк сметы,
-    поступления запроса (`scrub_receipts`), причины «Продолжить без полной оплаты» его вех,
-    текст листов для служб и текст его задач. Вернуть число обезличенных запросов."""
+    """Лента запроса: суть, контактное лицо, письма (`mail_scrub.scrub_messages`), записи
+    звонков, встреч и показов (`notes.scrub_notes`), заметки преемнику, комментарии и основание
+    ответа версий, названия и «что включено» строк сметы, поступления запроса
+    (`scrub_receipts`), причины «Продолжить без полной оплаты» его вех, текст листов для служб
+    и текст его задач. Вернуть число обезличенных запросов."""
     if not inquiry_ids:
         return 0
     ids = list(inquiry_ids)
     await scrub_messages(session, messages_of_inquiries(ids), now)
     await scrub_receipts(session, receipts_of_inquiries(ids))
     await scrub_tasks(session, SalesTask.inquiry_id.in_(ids))
+    await scrub_notes(session, SalesNote.inquiry_id.in_(ids))
     await scrub_sheet_texts(session, ids)
     await session.execute(
         update(SalesPayment)

@@ -1,0 +1,84 @@
+{# «История» карточки запроса (spec 0098 §7, Н-4): лента всех частей раздела, «Записать» звонок,
+   встречу или показ, «Объединить с…» и подсказка дубля. Контекст — sales_timeline.timeline_context;
+   timeline None — у сотрудника нет `work` в отделе запроса: раздела нет, как у «Переписки».
+   path — адрес действий запроса. #}
+{% if timeline %}
+{% if timeline.duplicates %}
+<div class="card notice notice-warn sales-hint" role="note">{{ icon("warn") }}
+  <div class="sales-hint-body">
+    <p>{{ timeline.duplicate_hint }}</p>
+    <ul class="sales-log">
+      {% for d in timeline.duplicates %}
+      <li class="sales-actions"><a href="{{ d.href }}">{{ d.line }}</a>
+        <button type="button" class="btn btn-secondary" data-sales-act data-path="{{ path }}/merge"
+          data-payload='{{ d.payload | tojson }}' data-confirm="{{ d.confirm }}">Объединить с {{ d.label }}</button></li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+<section class="card page-section">
+  <div class="sales-section-head">
+    <h2 class="section-title">История</h2>
+    <div class="sales-actions">
+      {% if timeline.can_note %}<button type="button" class="btn btn-secondary" data-toggle="record-note" aria-expanded="false">{{ icon("pen", 18) }}Записать</button>{% endif %}
+      {% if timeline.can_merge %}<button type="button" class="btn btn-ghost" data-toggle="merge-inquiry" aria-expanded="false">Объединить с…</button>{% endif %}
+    </div>
+  </div>
+  {% if timeline.can_note %}
+  <form class="form" data-panel="record-note" data-sales-form data-path="{{ path }}/notes" hidden>
+    <label for="note-kind">Что было</label>
+    <select id="note-kind" name="kind">
+      {% for item in timeline.note_kinds %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <div class="sales-pair">
+      <label>Когда<input name="happened_on" type="date" value="{{ timeline.today }}" max="{{ timeline.today }}" required></label>
+      <label>Время<input name="happened_time" type="time"></label>
+    </div>
+    <p class="hint">Без времени — сейчас.</p>
+    {% if timeline.contacts %}
+    <label for="note-contact">С кем</label>
+    <select id="note-contact" name="contact_id">
+      <option value="">Нет в контактах клиента</option>
+      {% for item in timeline.contacts %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <label for="note-with">{% if timeline.contacts %}Или словами{% else %}С кем{% endif %}</label>
+    <input id="note-with" name="with_whom" maxlength="255" autocomplete="off">
+    <label for="note-about">О чём говорили</label>
+    <textarea id="note-about" name="about" rows="4" maxlength="4000" required></textarea>
+    <label for="note-promise">Что обещали</label>
+    <input id="note-promise" name="promise" maxlength="500" autocomplete="off">
+    <div class="sales-pair">
+      <label>Срок обещания<input name="promise_due_on" type="date" min="{{ timeline.today }}"></label>
+      <label>Время<input name="promise_due_time" type="time"></label>
+    </div>
+    <p class="hint">{{ timeline.note_hint }}</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Записать</button>
+  </form>
+  {% endif %}
+  {% if timeline.can_merge %}
+  <form class="form" data-panel="merge-inquiry" data-sales-form data-path="{{ path }}/merge" data-confirm="{{ timeline.merge_confirm }}" hidden>
+    <p class="hint">{{ timeline.merge_hint }}</p>
+    <label for="merge-number">Номер другого запроса, П-</label>
+    <input id="merge-number" name="number" type="number" min="1" inputmode="numeric" required data-number>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Объединить</button>
+  </form>
+  {% endif %}
+  {% if timeline.rows %}
+  <ul class="sales-timeline">
+    {% for row in timeline.rows %}
+    <li class="sales-timeline-row" data-kind="{{ row.kind }}">
+      <span class="hint">{{ row.when }} · {{ row.who }}</span>
+      <p>{% if row.href %}<a href="{{ row.href }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</p>
+      {% if row.detail %}<p class="hint sales-timeline-detail">{{ row.detail }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">{{ timeline.empty }}</p>
+  {% endif %}
+</section>
+{% endif %}

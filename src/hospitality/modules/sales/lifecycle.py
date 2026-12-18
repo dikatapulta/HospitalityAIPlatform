@@ -26,13 +26,13 @@ from hospitality.modules.sales.availability import refresh_availability
 from hospitality.modules.sales.events import SalesInquiryStatusChanged
 from hospitality.modules.sales.models import (
     InquiryKind,
-    InquiryStatus,
     SalesMilestone,
 )
 from hospitality.modules.sales.schemas import InquiryRead, InquiryUpdate, SalesActor, StatusChange
 from hospitality.modules.sales.service import build_read, check_roles, derive_kind, own_role
-from hospitality.modules.sales.steps import can_transition, is_open
-from hospitality.platform.sales_access import SalesDepartment
+from hospitality.modules.sales.status_journal import apply_status
+from hospitality.modules.sales.steps import can_transition
+from hospitality.platform.sales_access import SalesDepartment, SalesPermission
 from hospitality.platform.sales_config import LOST_REASON_SAME_GROUP
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.events import publish
@@ -118,13 +118,15 @@ async def change_inquiry_status(
             raise invalid_transition(f"{previous.value} → {change.status.value} is not allowed")
         if change.lost_reason == LOST_REASON_SAME_GROUP and row.same_group_id is None:
             raise invalid_transition("Same-group loss needs inquiries linked as one group")
-        now = utc_now()
-        row.status = change.status
-        row.lost_reason = change.lost_reason
-        if change.status is InquiryStatus.CONFIRMED:
-            row.confirmed_at = now
-        if not is_open(change.status):
-            row.closed_at = now
+        apply_status(
+            session,
+            row,
+            change.status,
+            lost_reason=change.lost_reason,
+            by_user_id=actor.user_id,
+            on_behalf_of_user_id=actor.on_behalf_of(SalesPermission.WORK, row.department),
+            now=utc_now(),
+        )
         await session.flush()
         await publish(
             session,

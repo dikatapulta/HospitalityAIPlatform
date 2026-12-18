@@ -73,6 +73,9 @@ from hospitality.modules.sales import (
 from hospitality.modules.sales import (
     task_models as sales_task_models,  # noqa: F401  (spec 0098 §8, дела и планы)
 )
+from hospitality.modules.sales import (
+    timeline_models as sales_timeline_models,  # noqa: F401  (spec 0098 §7, лента и объединения)
+)
 from hospitality.modules.showroom import (
     models as showroom_models,  # noqa: F401  (spec 0069)
 )
