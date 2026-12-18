@@ -67,9 +67,7 @@ class SalesTask(Base):
     client_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sales_clients.id", ondelete="CASCADE"), index=True
     )
-    assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id"), index=True
-    )
+    assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     # Слова сотрудника — бывают с именами: ПД (PII_REGISTRY), обезличиваются с лентой запроса.
     text: Mapped[str | None] = mapped_column(String(500))
     due_at: Mapped[datetime] = mapped_column(UTCDateTime())

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Final
 
 from sqlalchemy import func, select, update
@@ -191,7 +191,7 @@ def push_body(rule: TaskRule, number: int | None) -> str:
 
 
 async def _deputies(
-    session: AsyncSession, absent: uuid.UUID, department: SalesDepartment | None, today: object
+    session: AsyncSession, absent: uuid.UUID, department: SalesDepartment | None, today: date
 ) -> set[uuid.UUID]:
     query = select(SalesSubstitution.deputy_user_id, SalesSubstitution.permissions).where(
         SalesSubstitution.absent_user_id == absent,
