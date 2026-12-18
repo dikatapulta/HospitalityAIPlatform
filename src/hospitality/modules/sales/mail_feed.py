@@ -126,10 +126,12 @@ async def inquiry_mail(actor: SalesActor, inquiry_id: uuid.UUID) -> InquiryMail:
     config = await sales_config(actor)
     async with session_scope() as session:
         inquiry = await load_inquiry(session, actor, inquiry_id)
-        messages = await session.scalars(
-            select(SalesMessage)
-            .where(SalesMessage.inquiry_id == inquiry.id)
-            .order_by(SalesMessage.occurred_at, SalesMessage.created_at)
+        messages = list(
+            await session.scalars(
+                select(SalesMessage)
+                .where(SalesMessage.inquiry_id == inquiry.id)
+                .order_by(SalesMessage.occurred_at, SalesMessage.created_at)
+            )
         )
         moves = await _moves(session, inquiry.id)
         status = await mailbox_status(session, config, inquiry.department)
@@ -154,13 +156,12 @@ async def _moves(session: AsyncSession, inquiry_id: uuid.UUID) -> list[MoveRead]
     )
     moves = list(rows)
     ids = {i for move in moves for i in (move.from_inquiry_id, move.to_inquiry_id) if i}
-    numbers = dict(
-        (
-            await session.execute(
-                select(SalesInquiry.id, SalesInquiry.number).where(SalesInquiry.id.in_(ids))
-            )
-        ).tuples()
-    )
+    numbers = {
+        row.id: row.number
+        for row in await session.execute(
+            select(SalesInquiry.id, SalesInquiry.number).where(SalesInquiry.id.in_(ids))
+        )
+    }
     return [
         MoveRead(
             id=move.id,

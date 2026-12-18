@@ -375,13 +375,12 @@ async def refresh_mailbox_sync_age_metrics() -> None:
             continue
         with tenant_context(tenant_id):
             async with session_scope() as session:
-                synced = dict(
-                    (
-                        await session.execute(
-                            select(SalesMailboxState.mailbox, SalesMailboxState.last_synced_at)
-                        )
-                    ).tuples()
-                )
+                synced = {
+                    row.mailbox: row.last_synced_at
+                    for row in await session.execute(
+                        select(SalesMailboxState.mailbox, SalesMailboxState.last_synced_at)
+                    )
+                }
         for box in config.sales.mailboxes:
             if (synced_at := synced.get(box.address)) is not None:
                 ages[(str(tenant_id), box.department.value)] = (now - synced_at).total_seconds()
