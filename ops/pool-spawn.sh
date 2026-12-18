@@ -312,6 +312,7 @@ cmd_spawner() {
     while spawner_is_me; do
         keep_fresh # ops/pool-supervise.sh: ночная чистка /tmp (#1313)
         pool_stall # ops/pool-spawn-reap.sh
+        awake_hold # ops/pool-awake.sh: сторож сна — на зарядке Mac не спит и с закрытой крышкой
         spawn_tick
         # shellcheck disable=SC2034 # читает ops/pool-spawn-reap.sh (сон Mac)
         LAST_TICK="$(now)"
