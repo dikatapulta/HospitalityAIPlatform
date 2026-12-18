@@ -698,6 +698,7 @@ forbidden_modules = [
     "hospitality.modules.sales.steps",
     "hospitality.modules.sales.substitution",
     "hospitality.modules.sales.targets",
+    "hospitality.modules.sales.task_group_rules",
     "hospitality.modules.sales.task_models",
     "hospitality.modules.sales.task_rules",
     "hospitality.modules.sales.task_schemas",
