@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -52,7 +52,9 @@ def note(**fields: Any) -> sales_api.NoteCreate:
     )
 
 
-async def client_with_contact(hotel: Hotel, name: str = "ТОО Ромашка") -> tuple[uuid.UUID, uuid.UUID]:
+async def client_with_contact(
+    hotel: Hotel, name: str = "ТОО Ромашка"
+) -> tuple[uuid.UUID, uuid.UUID]:
     with tenant_context(hotel.tenant_id):
         client = await sales_api.create_client(
             hotel.rooms, sales_api.ClientCreate(kind=sales_api.ClientKind.COMPANY, name=name)
@@ -218,9 +220,7 @@ async def test_note_checks_and_rights(hotel: Hotel) -> None:
         for actor in (hotel.viewer, hotel.accountant):
             assert await code(sales_api.record_note(actor, inquiry.id, note())) == "ERR-SALES-006"
             assert await code(sales_api.inquiry_timeline(actor, inquiry.id)) == "ERR-SALES-006"
-        assert await code(sales_api.inquiry_timeline(hotel.events, inquiry.id)) == (
-            "ERR-SALES-001"
-        )
+        assert await code(sales_api.inquiry_timeline(hotel.events, inquiry.id)) == ("ERR-SALES-001")
         past = await sales_api.record_note(
             hotel.rooms, inquiry.id, note(happened_on=hotel_today() - timedelta(days=2))
         )
@@ -232,7 +232,7 @@ async def test_note_checks_and_rights(hotel: Hotel) -> None:
             "ERR-SALES-002"
         )
     with pytest.raises(ValueError, match="promise"):
-        note(promise_due_on=date.today())
+        note(promise_due_on=hotel_today())
     del other_client
 
 
