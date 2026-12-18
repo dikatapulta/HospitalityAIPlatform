@@ -1,6 +1,7 @@
 """Страницы раздела «Продажи» (spec 0098 §4, §7; #1513, #1642): «Запросы» с отборами, «Клиенты»,
-«Деньги» (`?dept=`, `?show=`), карточка запроса и карточка клиента, «Скачать PDF» версии
-коммерческого предложения.
+«Деньги» (`?dept=`, `?show=`), «Мои дела», «Обзор» (`?department=`, `?month=2026-12`) и его
+«Скачать Excel», карточка запроса и карточка клиента, «Скачать PDF» версии коммерческого
+предложения (#1514 — дела и обзор).
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, затем отметка доступа
 (`sales.require_view`, 404 без неё или при выключенном разделе). Действия — `sales_api.py`,
@@ -14,16 +15,18 @@ from __future__ import annotations
 import uuid
 from typing import Final
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.files import attachment_disposition
+from hospitality.platform.staff_team import list_tenant_members
 from hospitality.staff_portal import (
     pages,
     sales,
     sales_card,
     sales_money,
+    sales_overview_view,
     sales_tasks_view,
     sales_views,
 )
@@ -208,6 +211,78 @@ async def sales_quote_pdf(request: Request, tenant_slug: str, quote_id: uuid.UUI
         media_type=pdf.content_type,
         headers={
             "Content-Disposition": attachment_disposition(pdf.filename),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def _overview_department(
+    actor: sales_api.SalesActor, value: str | None
+) -> sales_api.SalesDepartment:
+    """Отдел обзора: названный, если в нём есть `finance`, иначе первый такой; нет — 404."""
+    departments = sales_overview_view.finance_departments(actor)
+    if not departments:
+        raise HTTPException(status_code=404)
+    return next((d for d in departments if d.value == value), departments[0])
+
+
+@router.get(
+    "/{tenant_slug}/sales/overview",
+    response_class=HTMLResponse,
+    summary="«Продажи»: обзор отдела за месяц (spec 0098 §8)",
+)
+async def sales_overview_page(
+    request: Request, tenant_slug: str, department: str | None = None, month: str | None = None
+) -> Response:
+    """Без `finance` ни в одном отделе — 404, как без отметки."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await sales.require_view(result)
+    actor = await sales.actor_of(result)
+    chosen = _overview_department(actor, department)
+    context = sales_views.page_context(result, actor, config, sales_views.TAB_OVERVIEW)
+    context.update(
+        await sales_overview_view.overview_context(
+            result, actor, config, chosen, sales_overview_view.parse_month(month, config)
+        )
+    )
+    return await pages.hotel_page(result, "sales.html", **context)
+
+
+@router.get(
+    "/{tenant_slug}/sales/overview.csv",
+    summary="«Продажи»: «Скачать Excel» — обзор и запросы месяца (spec 0098 §8)",
+    include_in_schema=False,
+)
+async def sales_overview_file(
+    request: Request, tenant_slug: str, department: str | None = None, month: str | None = None
+) -> Response:
+    """Файл не хранится; выгрузка — строка журнала изменений (`finance`, spec 0108 §3)."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await sales.require_view(result)
+    actor = await sales.actor_of(result)
+    chosen = _overview_department(actor, department)
+    data = await sales_api.department_overview(
+        actor, chosen, sales_overview_view.parse_month(month, config)
+    )
+    await sales_api.record_export(
+        actor, sales_api.ExportKind.FINANCE, len(data.inquiries), department=chosen
+    )
+    names = {m.user_id: m.display_name for m in await list_tenant_members(result.tenant_id)}
+    filename = sales_overview_view.CSV_NAME.format(
+        department=chosen.value, month=f"{data.month:%Y-%m}"
+    )
+    return Response(
+        content=sales_overview_view.overview_csv(data, config, names),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": attachment_disposition(filename),
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
         },

@@ -83,3 +83,9 @@
 
 /* «Мои дела» (spec 0098 §8, #1514): просроченная задача — с полосой слева. */
 .sales-task-overdue { border-left: 3px solid var(--danger, #c0392b); }
+
+/* «Обзор» (spec 0098 §8, #1514): вопросы и показатели — плитками, на телефоне — столбиком. */
+.sales-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sales-overview-grid .card p { margin: 4px 0; }
+.sales-figure { font-size: 1.4rem; font-weight: 600; }
+.sales-month a { text-decoration: none; padding: 0 6px; }

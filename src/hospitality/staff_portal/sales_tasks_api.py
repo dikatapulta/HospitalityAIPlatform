@@ -1,8 +1,9 @@
-"""JSON-действия дел «Продаж» (spec 0098 §8, #1514); зовёт `static/sales.js`.
+"""JSON-действия дел и планов «Продаж» (spec 0098 §8, #1514); зовёт `static/sales.js`.
 
 Канон — `sales_api.py`: CSRF-щит и отметка (`sales.action`), тело — схема модуля
-(`extra="forbid"`). Полномочие проверяет модуль: другому — `assign` (403 ERR-SALES-006), срок
-в прошлом — 422 ERR-SALES-007, чужое — 404 ERR-SALES-001. Ответ — `{"ok": true}`.
+(`extra="forbid"`). Полномочие проверяет модуль: задача другому — `assign`, план — `settings`
+(иначе 403 ERR-SALES-006), срок в прошлом — 422 ERR-SALES-007, чужое — 404 ERR-SALES-001.
+Ответ — `{"ok": true}`.
 """
 
 from __future__ import annotations
@@ -41,4 +42,11 @@ async def complete_sales_task(request: Request, task_id: uuid.UUID) -> dict[str,
 async def record_sales_first_reply(request: Request, inquiry_id: uuid.UUID) -> dict[str, bool]:
     _, _, actor = await sales.action(request)
     await sales_api.record_first_reply(actor, inquiry_id)
+    return _OK
+
+
+@router.post("/sales/targets", summary="Продажи: план менеджера на месяц (spec 0098 §8)")
+async def set_sales_target(request: Request, body: sales_api.TargetSet) -> dict[str, bool]:
+    _, _, actor = await sales.action(request)
+    await sales_api.set_target(actor, body)
     return _OK

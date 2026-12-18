@@ -108,9 +108,9 @@ async def test_confirmed_by_nights_plan_and_staff(hotel: Hotel) -> None:
         assert await code(sales_api.department_overview(hotel.rooms, ROOMS, later)) == (
             sales_api.ERR_SALES_FORBIDDEN
         )
-        assert await code(
-            sales_api.department_overview(hotel.events, ROOMS, later)
-        ) == (sales_api.ERR_SALES_NOT_FOUND)
+        assert await code(sales_api.department_overview(hotel.events, ROOMS, later)) == (
+            sales_api.ERR_SALES_NOT_FOUND
+        )
     assert (head.confirmed, head.plan, head.delivered) == (D(3_750_000), D(3_000_000), None)
     assert (now.confirmed, now.in_work) == (D(0), D(0))
     assert head.staff is not None
