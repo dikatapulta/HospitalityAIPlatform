@@ -31,6 +31,10 @@ managed-scraper.
   по любой причине — счётчик процесса ``mentor_turn_failures_total`` (issue #1050):
   ход идёт в процессе приложения, и серия по журналу не видит ни исключения кода,
   ни незаданной модели, ни неразобранной оценки (ERR-OPS-021).
+- Время первого ответа отдела продаж (``sales_first_reply_seconds``, spec 0098 §9, #1514) — в
+  рабочих секундах отдела; зовёт ``modules/sales`` при первом ответе. Возраст последнего прохода
+  сроков и задач продаж (``sales_task_pass_age_seconds``) считается в момент scrape от отметки
+  ``mark_sales_task_pass()``: в процессе, где прохода не было (приложение), — 0.
 - Возраст старейшего текста гостя по тенантам (``guest_text_oldest_age_seconds``,
   issue #410) — сторож обещания политики «тексты — 90 дней»; тем же путём:
   считает ретеншн (``channels/common/retention.py``), кладёт сюда
@@ -316,6 +320,18 @@ sales_quote_transitions_total = Counter(
     "Переходы версий коммерческого предложения (spec 0106 §4): status — draft | pending | "
     "approved | sent | accepted | declined | expired | replaced",
     labelnames=("tenant_id", "status"),
+)
+sales_first_reply_seconds = Histogram(
+    "sales_first_reply_seconds",
+    "Время первого ответа на запрос отдела продаж в рабочих секундах отдела (spec 0098 §8–§9): "
+    "department — rooms | events",
+    labelnames=("tenant_id", "department"),
+    buckets=(900, 1800, 3600, 7200, 14400, 28800, 57600, 115200, 288000),
+)
+sales_task_pass_age_seconds = Gauge(
+    "sales_task_pass_age_seconds",
+    "Секунд с конца последнего прохода сроков и задач продаж (spec 0098 §8); 0 — в процессе "
+    "прохода не было",
 )
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
@@ -747,6 +763,22 @@ def record_sales_quote_transition(status: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
+
+
+def record_sales_first_reply(department: str, seconds: float) -> None:
+    """Учесть первый ответ на запрос (зовёт modules/sales, spec 0098 §8): рабочие секунды."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    sales_first_reply_seconds.labels(tenant_id=tenant_label, department=department).observe(
+        seconds
+    )
+
+
+def mark_sales_task_pass() -> None:
+    """Проход сроков и задач продаж закончился (зовёт modules/sales в воркере): возраст
+    считается в момент scrape, остановившийся проход растит его, а не замораживает."""
+    finished = time.monotonic()
+    sales_task_pass_age_seconds.set_function(lambda: time.monotonic() - finished)
 
 
 def record_staff_push_send(outcome: str) -> None:

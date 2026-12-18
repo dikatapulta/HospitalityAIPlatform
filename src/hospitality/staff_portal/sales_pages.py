@@ -19,7 +19,14 @@ from fastapi.responses import HTMLResponse
 
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.files import attachment_disposition
-from hospitality.staff_portal import pages, sales, sales_card, sales_money, sales_views
+from hospitality.staff_portal import (
+    pages,
+    sales,
+    sales_card,
+    sales_money,
+    sales_tasks_view,
+    sales_views,
+)
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -116,7 +123,27 @@ async def sales_inquiry_page(request: Request, tenant_slug: str, inquiry_id: uui
     actor = await sales.actor_of(result)
     context = sales_views.page_context(result, actor, config, sales_views.TAB_INQUIRIES)
     context.update(await sales_card.inquiry_context(result, actor, config, inquiry_id))
+    read = await sales_api.get_inquiry(actor, inquiry_id)
+    context.update(await sales_tasks_view.card_tasks_context(result, actor, config, read))
     return await pages.hotel_page(result, "sales_inquiry.html", **context)
+
+
+@router.get(
+    "/{tenant_slug}/sales/tasks",
+    response_class=HTMLResponse,
+    summary="«Продажи»: мои дела — просроченные и на сегодня (spec 0098 §8)",
+)
+async def sales_tasks_page(request: Request, tenant_slug: str) -> Response:
+    """Свои, замещаемого и, у руководителя, задачи отдела без исполнителя."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await sales.require_view(result)
+    actor = await sales.actor_of(result)
+    context = sales_views.page_context(result, actor, config, sales_views.TAB_TASKS)
+    context.update(await sales_tasks_view.tasks_context(result, actor, config))
+    return await pages.hotel_page(result, "sales.html", **context)
 
 
 @router.get(

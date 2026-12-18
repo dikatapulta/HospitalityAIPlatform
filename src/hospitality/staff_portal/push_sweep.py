@@ -12,7 +12,8 @@ root, и этот модуль — единственное, что он бер�
    §4): у группы ответ сигнала один, адресаты — те же, что у вкладки (P-12);
 3. у каждого сотрудника — что нового против журнала, как `signal.js`
    `compare()`; новое уходит на все его телефоны;
-4. журнал записывается целиком: в нём остаётся только то, что зовёт сейчас.
+4. журнал записывается целиком: в нём остаётся только то, что зовёт сейчас;
+5. наступившие сроки задач «Продаж» (`sales_push.py`, spec 0098 §8) — тем же сотрудникам.
 
 Первое включение (ни один телефон сотрудника его не прошёл) — тихо, кроме
 срочных (spec 0039 §3.3). Ключ пишется, если дошло хотя бы на один телефон или
@@ -34,7 +35,7 @@ from hospitality.platform.staff_push import PushMessage, StaffPushSubscription
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.web_push import PushDelivery, PushOutcome, web_push_or_none
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import floors, push_texts
+from hospitality.staff_portal import floors, push_texts, sales_push
 from hospitality.staff_portal.signal import SignalView, build_signal, signal_context
 
 logger = get_logger(module=__name__)
@@ -198,6 +199,10 @@ async def _sweep_tenant(tenant_id: uuid.UUID, tenant_slug: str, sender: _Sender)
     await staff_push_journal.save_announced(previous, current)
     await staff_push_journal.mark_primed(
         [row.id for recipient in recipients for row in recipient.subscriptions]
+    )
+    # Сроки задач «Продаж» (spec 0098 §8): тем же сотрудникам, своим журналом — `pushed_at`.
+    await sales_push.announce_sales_tasks(
+        recipients, tenant_slug, lambda live, message: _deliver_to_all(live, message, sender)
     )
 
 

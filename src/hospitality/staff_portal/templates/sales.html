@@ -1,5 +1,6 @@
-{# «Продажи» (spec 0098 §4, §7; #1513, #1642): вкладки «Запросы», «Клиенты» и «Деньги». Контекст —
-   sales_views.page_context + inquiries_context / clients_context / sales_money.tab_context. Кнопки и формы — у того,
+{# «Продажи» (spec 0098 §4, §7, §8; #1513, #1642, #1514): вкладки «Мои дела», «Запросы», «Клиенты» и
+   «Деньги». Контекст — sales_views.page_context + inquiries_context / clients_context /
+   sales_money.tab_context / sales_tasks_view.tasks_context. Кнопки и формы — у того,
    кто ведёт запросы (can_work, new_form); смотрящий и бухгалтер видят те же списки без них.
    Контракт селекторов sales.js: data-endpoint (адрес действий) / data-toggle=<имя> и
    data-panel=<имя> / form[data-sales-form] (+data-path, +data-go — после успеха открыть
@@ -20,6 +21,8 @@
   </div>
   {% if tab == "inquiries" and new_form %}
   <button type="button" class="btn btn-primary" data-toggle="add-inquiry" aria-expanded="{{ 'true' if new_form.open else 'false' }}">{{ icon("plus", 18) }}Добавить запрос</button>
+  {% elif tab == "tasks" and task_form %}
+  <button type="button" class="btn btn-primary" data-toggle="add-task" aria-expanded="false">{{ icon("plus", 18) }}Поставить задачу</button>
   {% elif tab == "clients" and can_work %}
   <button type="button" class="btn btn-primary" data-toggle="add-client" aria-expanded="false">{{ icon("user-plus", 18) }}Добавить клиента</button>
   {% endif %}
@@ -35,6 +38,8 @@
 {% include "_sales_inquiries.html" %}
 {% elif tab == "money" %}
 {% include "_sales_money_tab.html" %}
+{% elif tab == "tasks" %}
+{% include "_sales_tasks.html" %}
 {% else %}
 {% include "_sales_clients.html" %}
 {% endif %}

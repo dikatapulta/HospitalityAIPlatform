@@ -4,8 +4,10 @@
 Данные — только через `modules/sales/api.py`; здесь — строки экрана по-русски. «Ждут ответа» —
 новый запрос без первого ответа; «Нерабочее время» — пришёл вне рабочего времени отдела по
 поясу отеля (`TenantConfig.sales.working_hours`); «Без ответственного» — открытый без
-менеджера, самый старый сверху. Ожидание — календарное: норма в рабочих часах и «дольше
-нормы» — #1514. Карточки запроса и клиента — `sales_card.py`.
+менеджера, самый старый сверху. Ожидание — в рабочем времени отдела, «дольше нормы» — сверх
+`first_reply_minutes` (#1514); счёт — `sales_api.working_seconds`, тот же, что у задачи
+«Ответить клиенту». Карточки запроса и клиента — `sales_card.py`, «Мои дела» —
+`sales_tasks_view.py`.
 """
 
 from __future__ import annotations
@@ -28,7 +30,9 @@ from hospitality.staff_portal import sales
 TAB_INQUIRIES: Final = "inquiries"
 TAB_CLIENTS: Final = "clients"
 TAB_MONEY: Final = "money"
+TAB_TASKS: Final = "tasks"
 _TABS: Final = (
+    (TAB_TASKS, "Мои дела", "/tasks"),
     (TAB_INQUIRIES, "Запросы", ""),
     (TAB_CLIENTS, "Клиенты", "/clients"),
     (TAB_MONEY, "Деньги", "/money"),
@@ -56,6 +60,7 @@ EMPTY_INQUIRIES: Final = "Здесь пусто: все запросы разо�
 EMPTY_CLIENTS: Final = "Клиентов пока нет. Добавьте первого или загрузите список отдела."
 NO_MANAGER: Final = "Менеджер не назначен"
 WAITING: Final = "ждёт {time}"
+OVER_NORM: Final = "дольше нормы"
 OFF_HOURS: Final = "нерабочее время"
 FEW_ROOMS: Final = "меньше {n} номеров"
 _DAY_SECONDS: Final = 86_400
@@ -119,10 +124,7 @@ def hotel_today(config: TenantConfig) -> date:
 
 def off_hours(received_at: datetime, config: TenantConfig) -> bool:
     """Запрос пришёл вне рабочего времени отдела — по поясу отеля (spec 0098 §8)."""
-    local = received_at.astimezone(config.tzinfo)
-    hours = config.sales.working_hours
-    inside = hours.start_time <= local.time() < hours.end_time
-    return local.isoweekday() not in hours.weekdays or not inside
+    return sales_api.is_off_hours(received_at, config.sales.working_hours, config.tzinfo)
 
 
 def is_waiting(read: sales_api.InquiryRead) -> bool:
@@ -163,13 +165,18 @@ def page_context(
         "tabs": [
             {"key": key, "title": title, "href": base + tail, "current": key == tab}
             for key, title, tail in _TABS
-            if key != TAB_MONEY or sales.money_departments(actor)
+            if (key != TAB_MONEY or sales.money_departments(actor))
+            and (key != TAB_TASKS or actor.works_anywhere or _heads_any(actor))
         ],
         "base": base,
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/sales",
         "can_work": actor.works_anywhere,
         "group_min_rooms": config.sales.group_min_rooms,
     }
+
+
+def _heads_any(actor: sales_api.SalesActor) -> bool:
+    return any(actor.can(sales_api.SalesPermission.ASSIGN, d) for d in sales_api.SalesDepartment)
 
 
 def _matches(
@@ -202,8 +209,11 @@ def inquiry_row(
 ) -> dict[str, Any]:
     marks: list[str] = []
     if is_waiting(read) or is_unassigned(read):
-        seconds = max(0, int((now - read.received_at).total_seconds()))
+        hours = config.sales.working_hours
+        seconds = sales_api.working_seconds(read.received_at, now, hours, config.tzinfo)
         marks.append(WAITING.format(time=waited(seconds)))
+        if read.first_reply_at is None and seconds > config.sales.first_reply_minutes * 60:
+            marks.append(OVER_NORM)
     if off_hours(read.received_at, config):
         marks.append(OFF_HOURS)
     if read.transfer_suggested:

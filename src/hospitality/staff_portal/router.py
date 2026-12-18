@@ -90,6 +90,7 @@ from hospitality.staff_portal import (
     sales_money_api,
     sales_pages,
     sales_quotes_api,
+    sales_tasks_api,
     showroom_api,
     showroom_pages,
     staff_help_api,
@@ -257,3 +258,4 @@ router.include_router(timesheet_month_api.router)
 router.include_router(sales_api.router)
 router.include_router(sales_quotes_api.router)
 router.include_router(sales_money_api.router)
+router.include_router(sales_tasks_api.router)

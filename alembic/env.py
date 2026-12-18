@@ -64,6 +64,9 @@ from hospitality.modules.sales import (
 from hospitality.modules.sales import (
     quote_models as sales_quote_models,  # noqa: F401  (spec 0106)
 )
+from hospitality.modules.sales import (
+    task_models as sales_task_models,  # noqa: F401  (spec 0098 §8, дела и планы)
+)
 from hospitality.modules.showroom import (
     models as showroom_models,  # noqa: F401  (spec 0069)
 )

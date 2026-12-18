@@ -80,3 +80,6 @@
 .sales-receipt { display: flex; flex-direction: column; gap: 6px; }
 .sales-receipt p { margin: 0; }
 .sales-receipt .sales-actions p { flex: 1 1 100%; }
+
+/* «Мои дела» (spec 0098 §8, #1514): просроченная задача — с полосой слева. */
+.sales-task-overdue { border-left: 3px solid var(--danger, #c0392b); }
