@@ -71,7 +71,11 @@ async def test_person_is_found_by_any_key_and_erased_after_confirmation(hotel: H
 
         again = await sales_api.erase_person(sales_api.PersonQuery(phone="77015551122"), confirm=0)
         assert again == sales_api.ErasedPerson(
-            contacts_deleted=0, clients_anonymized=0, inquiries_anonymized=0, receipts_anonymized=0
+            contacts_deleted=0,
+            clients_anonymized=0,
+            inquiries_anonymized=0,
+            receipts_anonymized=0,
+            tasks_scrubbed=0,
         )
 
 
@@ -114,7 +118,8 @@ async def test_command_shows_then_erases(hotel: Hotel, capsys: pytest.CaptureFix
         sales_erase_person._build_parser().parse_args([*base, "--confirm", "1"])
     )
     assert lines == [
-        "Удалено контактов: 1; обезличено частных заказчиков: 0, запросов: 0, поступлений: 0."
+        "Удалено контактов: 1; обезличено частных заказчиков: 0, запросов: 0, поступлений: 0, "
+        "текстов задач: 0."
     ]
     with pytest.raises(sales_erase_person.EraseError):
         await sales_erase_person._run(

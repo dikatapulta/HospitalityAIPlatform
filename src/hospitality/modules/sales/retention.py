@@ -15,6 +15,10 @@
   без исключений до её новой редакции: и лента, и контакт или частный заказчик, заведённые
   по этому запросу (созданы не раньше него).
 - **Замещение** — через `SUBSTITUTION_RETENTION_DAYS` после последнего дня.
+- **Задачи** (#1514): текст ручной задачи уходит с лентой её запроса или с клиентом (`scrub.py`);
+  закрытая задача удаляется через `lost_retention_days` после «Готово» — рабочая пометка, не
+  сделка.
+- **План менеджера** — через `client_retention_days` после конца месяца плана (spec 0108 §5).
 
 Сроки отеля не читаются (конфиг не задан, дрейф) — шаги с ними пропускаются с WARNING: срок
 неизвестен, короче него не стираем (канон `memos/retention.py`). Сроки витрины и замещений —
@@ -42,6 +46,7 @@ from hospitality.modules.sales.scrub import (
     scrub_receipts,
 )
 from hospitality.modules.sales.steps import FINAL_STATUSES
+from hospitality.modules.sales.task_models import SalesTarget, SalesTask
 from hospitality.modules.showroom import api as showroom_api
 from hospitality.platform.config import load_tenant_config
 from hospitality.platform.sales_config import SalesConfig
@@ -67,6 +72,9 @@ class SalesRetention(NamedTuple):
     substitutions_deleted: int
     # Поступления без запроса по своему сроку; поступления запроса считаются в его ленте.
     receipts_anonymized: int
+    # Закрытые задачи и планы менеджеров по своим срокам (#1514).
+    tasks_deleted: int = 0
+    targets_deleted: int = 0
 
 
 def _closed_at() -> ColumnElement[datetime]:
@@ -95,7 +103,7 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
     showroom = await _showroom(now)
     inquiries = showroom.inquiries_anonymized
     clients, contacts = showroom.clients_anonymized, showroom.contacts_deleted
-    receipts = 0
+    receipts = tasks = targets = 0
     if rules is not None:
         inquiries += await _closed_inquiries(now, rules)
         more_clients, more_contacts = await _clients(
@@ -106,12 +114,30 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
         receipts = await _receipts_without_inquiry(
             (now - timedelta(days=rules.lost_retention_days)).date()
         )
+        tasks, targets = await _tasks_and_targets(now, rules)
     async with session_scope() as session:
         last_day = (now - timedelta(days=SUBSTITUTION_RETENTION_DAYS)).date()
         substitutions = await rowcount(
             session, delete(SalesSubstitution).where(SalesSubstitution.ends_on < last_day)
         )
-    return SalesRetention(inquiries, clients, contacts, substitutions, receipts)
+    return SalesRetention(inquiries, clients, contacts, substitutions, receipts, tasks, targets)
+
+
+async def _tasks_and_targets(now: datetime, rules: SalesConfig) -> tuple[int, int]:
+    """Закрытые задачи — `lost_retention_days` после «Готово»; план — `client_retention_days`
+    после конца своего месяца: месяц плана раньше месяца отсечки (строго — запас не короче)."""
+    plan_cutoff = (now - timedelta(days=rules.client_retention_days)).date().replace(day=1)
+    async with session_scope() as session:
+        tasks = await rowcount(
+            session,
+            delete(SalesTask).where(
+                SalesTask.done_at < now - timedelta(days=rules.lost_retention_days)
+            ),
+        )
+        targets = await rowcount(
+            session, delete(SalesTarget).where(SalesTarget.month < plan_cutoff)
+        )
+    return tasks, targets
 
 
 async def _closed_inquiries(now: datetime, rules: SalesConfig) -> int:

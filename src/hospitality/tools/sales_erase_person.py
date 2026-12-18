@@ -5,7 +5,8 @@
     python -m hospitality.tools.sales_erase_person --tenant-slug <код> --email <почта> --confirm 3
 
 Без `--confirm` команда только показывает найденное: контакты с клиентом, частных заказчиков,
-поступления, где человек — плательщик, и число запросов. Ключи поиска — `--email`, `--phone`,
+поступления, где человек — плательщик, ручные задачи, в тексте которых он назван, и число
+запросов. Ключи поиска — `--email`, `--phone`,
 `--name`, `--iin`. С `--confirm N` обезличивает, если найдено ровно N записей — то, что
 суперадмин видел; иначе ERR-SALES-002 и ничего не тронуто. Найденное — ПД: печатается в
 терминал, в лог не пишется (в логе — только счётчики).
@@ -55,6 +56,8 @@ def _describe(found: sales_api.PersonMatches) -> list[str]:
             f"  поступление от {receipt.received_on:%d.%m.%Y} на {receipt.amount} — "
             f"плательщик {receipt.payer_name or '—'}"
         )
+    for task in found.tasks:
+        lines.append(f"  задача «{task.text}»")
     lines.append(
         f"Запросов частных заказчиков, чья лента будет обезличена: {len(found.inquiry_ids)}."
     )
@@ -74,7 +77,7 @@ async def _run(args: argparse.Namespace) -> list[str]:
     return [
         f"Удалено контактов: {done.contacts_deleted}; обезличено частных заказчиков: "
         f"{done.clients_anonymized}, запросов: {done.inquiries_anonymized}, "
-        f"поступлений: {done.receipts_anonymized}."
+        f"поступлений: {done.receipts_anonymized}, текстов задач: {done.tasks_scrubbed}."
     ]
 
 
