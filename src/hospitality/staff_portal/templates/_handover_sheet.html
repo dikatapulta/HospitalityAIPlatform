@@ -14,7 +14,9 @@
    на месте суммы, видна, когда заполнено всё из data-need; data-format —
    tg / amount / whole / count / pieces; data-zero — пустое поле стоит нулём
    («0,00 тг» на экране и на печати) и в формулах не считается заполненным
-   (#469). manual_only — чистый бланк без пометки «Демо». #}
+   (#469); data-sign — имя в строке подписи: вписывается в ручном режиме,
+   пустое на печати — черта под ручку (#1661). manual_only — чистый бланк без
+   пометки «Демо». #}
 {% set mismatch = sheet.key == "mismatch" %}
 {% set opera_names %}{% for bank in sheet.banks %}opera_{{ bank.name | lower }} {% endfor %}{% endset %}
 {% set x_names %}{% for bank in sheet.banks %}x_{{ bank.name | lower }} {% endfor %}{% endset %}
@@ -167,12 +169,12 @@
 
   <h3 class="sheet-section"><span class="sheet-section-number">04</span>ПОДПИСИ</h3>
   <div class="sheet-signatures">
-    {% for side in ("СМЕНУ СДАЛ", "СМЕНУ ПРИНЯЛ") %}
+    {% for side, key in (("СМЕНУ СДАЛ", "gave"), ("СМЕНУ ПРИНЯЛ", "took")) %}
     <div>
       <p class="sheet-sign-title">{{ side }}</p>
       {% for number in range(1, 4) %}
-      <div class="sheet-sign-line"><span class="sheet-sign-number">{{ number }}.</span><span class="sheet-sign-blank"></span></div>
-      <p class="sheet-sign-caption">ФИО&nbsp;&nbsp;/&nbsp;&nbsp;подпись</p>
+      <div class="sheet-sign-line"><span class="sheet-sign-number">{{ number }}.</span><span class="sheet-sign-name" data-in="{{ key }}_{{ number }}" data-kind="text" data-sign></span><span class="sheet-sign-blank"></span></div>
+      <p class="sheet-sign-caption"><span>ФИО</span><span>подпись</span></p>
       {% endfor %}
     </div>
     {% endfor %}
