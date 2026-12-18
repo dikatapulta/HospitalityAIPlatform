@@ -11,7 +11,7 @@
   и сроки хранения — [spec 0108](0108-sales-access-retention.md); что входит в первую версию и в каком
   порядке делается — [spec 0109](0109-sales-first-version.md). Решения окна, надписи экранов и сравнение
   с образцом — [founder-review PR #1501](../founder-review/2026-12-16-pr1501-sales-crm.md), правки по аудиту —
-  [founder-review #1592](../founder-review/2026-12-17-pr1652-sales-audit.md).
+  [founder-review #1592](../founder-review/2026-12-17-pr0000-sales-audit.md).
 - **Дата:** 2026-12-16, правки 2026-12-17
 - **Меняет:** образец «Продажи (образец)» (#1259) снимается первым PR кабинета.
 
