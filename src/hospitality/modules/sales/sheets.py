@@ -232,7 +232,8 @@ async def send_sheet(actor: SalesActor, inquiry_id: uuid.UUID, data: SheetInput)
             on_behalf_of_user_id=require_edit(actor, row.department),
         )
         if last is not None and _same(last, sheet):
-            return await sheet_read(session, last, row.number)
+            same = await sheet_read(session, last, row.number)
+            return same.model_copy(update={"created": False})
         if last is not None:
             previous_rooming = draft.last.rooming_version_id if draft.last else None
             sheet.changes = changes(

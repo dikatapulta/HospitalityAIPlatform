@@ -204,6 +204,8 @@ class SheetRead(BaseModel):
     sent_at: datetime
     sent_by_user_id: uuid.UUID
     acks: list[SheetAckRead]
+    # False — «Отправить службам» без изменений вернул прежнюю версию: пуша нет.
+    created: bool = True
 
     @property
     def pending_services(self) -> list[str]:

@@ -1,8 +1,9 @@
 """Сроки и стирание данных группы (spec 0108 §5): строки списка гостей и текст листа.
 
 - **Строки списка гостей** — данные гостя: тот же срок, что у данных о проживании
-  (`messages_retention_days`, spec 0032 §6), от выезда группы; у отказа и переданного запроса —
-  от дня отмены (`closed_at`). Строки удаляются; у версии остаются номер, число гостей и номеров.
+  (`messages_retention_days`, spec 0032 §6), от выезда группы; у отказа — от дня отмены
+  (`closed_at`). Переданная в бронирование группа приезжает — срок от выезда; закрытая без дат —
+  от закрытия. Строки удаляются; у версии остаются номер, число гостей и номеров.
 - **Текст листа** — ранний заезд, поздний выезд, питание, пожелания — пишет менеджер, бывает
   о людях: уходит с лентой запроса (`scrub.scrub_inquiries`).
 - **«Стереть данные человека»** — строки, где человек — гость (фамилия и имя целиком), и
@@ -17,7 +18,7 @@ from datetime import datetime, timedelta
 from typing import Final
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, Date, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.group_models import SalesRoomingRow, SalesRoomingVersion, SalesSheet
@@ -38,7 +39,8 @@ class FoundGuestRow(BaseModel):
 
 
 def _cancelled() -> ColumnElement[bool]:
-    return SalesInquiry.status.in_([InquiryStatus.LOST, InquiryStatus.TRANSFERRED])
+    """Отказ — группа не приедет. Переданная в бронирование приедет: срок — от выезда."""
+    return SalesInquiry.status == InquiryStatus.LOST
 
 
 async def enforce_rooming_retention(now: datetime) -> int:
@@ -52,7 +54,12 @@ async def enforce_rooming_retention(now: datetime) -> int:
         .where(
             or_(
                 _cancelled() & (SalesInquiry.closed_at < cutoff),
-                ~_cancelled() & (SalesInquiry.check_out < cutoff.date()),
+                # Без дат выезда — от закрытия: иначе строки закрытой группы жили бы вечно.
+                ~_cancelled()
+                & (
+                    func.coalesce(SalesInquiry.check_out, cast(SalesInquiry.closed_at, Date))
+                    < cutoff.date()
+                ),
             )
         )
     )

@@ -54,6 +54,7 @@ class CabinetSection(enum.StrEnum):
     SHOWROOM = "showroom"
     MODEL_3D_LINK = "model_3d_link"
     SALES = "sales"
+    SALES_SHEETS = "sales_sheets"
     IDEAS = "ideas"
     MEMOS = "memos"
     TIMESHEET = "timesheet"
@@ -80,6 +81,7 @@ _REQUIRED_TITLES: Final[dict[CabinetSection, str]] = {
     CabinetSection.REQUESTS: "Очередь заявок",
     CabinetSection.ACT_REQUESTS: "Документы для АВР",
     CabinetSection.TURNOVERS: "Выезды и уборка",
+    CabinetSection.SALES_SHEETS: "Листы для служб",
 }
 
 
@@ -128,6 +130,13 @@ def required_sections(config: TenantConfig) -> dict[CabinetSection, tuple[str, .
             (
                 settings.enable_turnover_board and _writes_turnovers(config.cabinet_sections),
                 "выезды, которые отмечает стойка",
+            ),
+        ),
+        # Лист заезда группы службам-получателям (spec 0098 §6) и их «Принято».
+        CabinetSection.SALES_SHEETS: (
+            (
+                config.sales_enabled and bool(config.sales.group_sheet_services),
+                "листы заезда групп для служб",
             ),
         ),
     }

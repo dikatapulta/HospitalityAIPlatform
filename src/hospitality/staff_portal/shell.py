@@ -57,6 +57,7 @@ from hospitality.staff_portal import (
     ideas,
     mentor,
     new_request,
+    sales,
     scope,
     section_list,
     showroom,
@@ -120,6 +121,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "sales.html": "sales",
     "sales_inquiry.html": "sales",
     "sales_client.html": "sales",
+    "sales_sheets.html": "sales_sheets",
     "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
@@ -176,6 +178,8 @@ def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSec
         CabinetSection.MODEL_3D_LINK: is_manager,
         # «Продажи» (spec 0098 §9) — только с отметкой доступа: уровень прав не даёт.
         CabinetSection.SALES: staff.sales_access.has_any,
+        # «Листы для служб» (spec 0098 §6) — службы-получатели листа и менеджер.
+        CabinetSection.SALES_SHEETS: sales.sheets_recipient(staff, config),
         CabinetSection.MEMOS: True,
         # Табель — только с отметкой `timesheet_access` (spec 0096 §8): уровень прав не даёт.
         CabinetSection.TIMESHEET: staff.timesheet_access is not None,

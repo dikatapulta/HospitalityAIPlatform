@@ -1,5 +1,6 @@
 {# Карточка запроса «Продаж» (spec 0098 §4–§5, §7; #1513, #1642). Контекст — sales_views.page_context
-   + sales_card.inquiry_context. Коммерческое предложение — _sales_quote.html, деньги —
+   + sales_card.inquiry_context. Коммерческое предложение — _sales_quote.html, группа —
+   _sales_group.html (spec 0098 §6), деньги —
    _sales_money.html (окно «Подтвердить оплату» — _memo_confirm.html).
    Кнопки — когда модуль даст действие (inquiry.editable, can_take, can_pass, can_unassign);
    последнее слово у модуля. Контракт селекторов — шапка sales.html; select[data-clears=<имя>]
@@ -99,6 +100,7 @@
 </section>
 
 {% include "_sales_quote.html" %}
+{% if group %}{% include "_sales_group.html" %}{% endif %}
 {% include "_sales_money.html" %}
 {% include "_sales_steps.html" %}
 {% include "_sales_manager.html" %}

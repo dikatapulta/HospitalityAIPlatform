@@ -175,12 +175,16 @@ async def test_upload_versions_diff_and_pms_marks(hotel: Hotel) -> None:
         await sales_api.mark_rooming_pms(
             hotel.rooms,
             group.id,
-            sales_api.PmsMark(row_ids=[rows["Иванов"], rows["Петров"]], status="accepted"),
+            sales_api.PmsMark(
+                row_ids=[rows["Иванов"], rows["Петров"]], status=sales_api.PmsRowStatus.ACCEPTED
+            ),
         )
         marked = await sales_api.mark_rooming_pms(
             hotel.rooms,
             group.id,
-            sales_api.PmsMark(row_ids=[rows["Смирнов"]], status="rejected", reason="нет Люкс"),
+            sales_api.PmsMark(
+                row_ids=[rows["Смирнов"]], status=sales_api.PmsRowStatus.REJECTED, reason="нет Люкс"
+            ),
         )
         assert {row.last_name: row.pms_status for row in marked.rows} == {
             "Иванов": sales_api.PmsRowStatus.ACCEPTED,
@@ -198,7 +202,7 @@ async def test_upload_versions_diff_and_pms_marks(hotel: Hotel) -> None:
             await sales_api.mark_rooming_pms(
                 hotel.rooms,
                 group.id,
-                sales_api.PmsMark(row_ids=[rows["Иванов"]], status="manual"),
+                sales_api.PmsMark(row_ids=[rows["Иванов"]], status=sales_api.PmsRowStatus.MANUAL),
             )
         diff = await sales_api.get_rooming_diff(hotel.rooms, group.id, 2)
         against_first = await sales_api.get_rooming_diff(hotel.rooms, group.id, 2, against=1)
