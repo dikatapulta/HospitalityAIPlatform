@@ -81,7 +81,8 @@ class SalesTask(Base):
 
 class SalesTarget(Base):
     """План менеджера на месяц отдела (§8): только вставка — правка плана новой строкой, в силе
-    последняя. Ставит руководитель (`assign`). Показатель работника — ПД (PII_REGISTRY)."""
+    последняя. Ставит руководитель (`settings`, spec 0108 §3). Показатель работника — ПД
+    (PII_REGISTRY)."""
 
     __tablename__ = "sales_targets"
     __table_args__ = (

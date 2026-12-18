@@ -42,6 +42,7 @@ type _Items = tuple[SalesListItem, ...]
 DEFAULT_LOST_REASONS: Final = (
     SalesListItem(key="price", label="Цена"),
     SalesListItem(key="no_rooms", label="Нет номеров на даты"),
+    SalesListItem(key="hall_busy", label="Зал занят"),
     SalesListItem(key="other_hotel", label="Выбрали другой отель"),
     SalesListItem(key="trip_cancelled", label="Поездка отменена или перенесена"),
     SalesListItem(key=LOST_REASON_SAME_GROUP, label="Группа пришла через другого заказчика"),

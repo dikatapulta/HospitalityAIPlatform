@@ -112,7 +112,7 @@ def test_sales_config_defaults_are_spec_section_10() -> None:
     assert [item.label for item in rules.lost_reasons][-1] == "Другое"
     assert rules.lost_reason_label("same_group") == "Группа пришла через другого заказчика"
     assert rules.lost_reason_label("nope") is None
-    assert len(DEFAULT_LOST_REASONS) == 7
+    assert len(DEFAULT_LOST_REASONS) == 8
 
 
 @pytest.mark.parametrize(

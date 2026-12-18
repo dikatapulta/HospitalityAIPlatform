@@ -150,6 +150,14 @@ from hospitality.modules.sales.money_schemas import (
     ReceiptRead,
     RefundCreate,
 )
+from hospitality.modules.sales.overview import CANNOT_SELL_REASONS, department_overview
+from hospitality.modules.sales.overview_schemas import (
+    Bucket,
+    LostSale,
+    Overview,
+    OverviewInquiry,
+    StaffRow,
+)
 from hospitality.modules.sales.payments import (
     add_payment,
     add_refund,
@@ -241,6 +249,7 @@ from hospitality.modules.sales.substitution import (
     load_sales_actor,
     set_substitution,
 )
+from hospitality.modules.sales.targets import list_targets, set_target
 from hospitality.modules.sales.task_models import TaskRule
 from hospitality.modules.sales.task_rules import (
     ERR_SALES_TASK_RULES_FAILED,
@@ -251,6 +260,8 @@ from hospitality.modules.sales.task_rules import (
 from hospitality.modules.sales.task_schemas import (
     RULE_LABELS,
     MyTasks,
+    TargetRead,
+    TargetSet,
     TaskCreate,
     TaskPush,
     TaskRead,
@@ -281,6 +292,7 @@ from hospitality.platform.sales_access import (
 )
 
 __all__ = [
+    "CANNOT_SELL_REASONS",
     "CLOSED_INQUIRY_LABEL",
     "ERR_SALES_ALLOCATION_CONFIRMED",
     "ERR_SALES_AVAILABILITY_UNCHECKED",
@@ -324,6 +336,7 @@ __all__ = [
     "AllocationPart",
     "AllocationRead",
     "AvailabilityCheckRead",
+    "Bucket",
     "ClientCreate",
     "ClientKind",
     "ClientMoney",
@@ -359,12 +372,15 @@ __all__ = [
     "InquiryStatus",
     "InquiryUpdate",
     "LinkCard",
+    "LostSale",
     "MilestoneKey",
     "MilestoneMark",
     "MilestoneRead",
     "MoneyQueue",
     "MonthAmount",
     "MyTasks",
+    "Overview",
+    "OverviewInquiry",
     "PasskeyAnswer",
     "PasswordAnswer",
     "PaymentCreate",
@@ -406,9 +422,12 @@ __all__ = [
     "SalesQuoteStatusChanged",
     "SalesReceiptRecorded",
     "SalesRetention",
+    "StaffRow",
     "StatusChange",
     "SubstitutionCreate",
     "SubstitutionRead",
+    "TargetRead",
+    "TargetSet",
     "TaskCreate",
     "TaskPush",
     "TaskRead",
@@ -434,6 +453,7 @@ __all__ = [
     "create_client",
     "create_inquiry",
     "create_task",
+    "department_overview",
     "derive_kind",
     "end_substitution",
     "enforce_sales_retention",
@@ -469,6 +489,7 @@ __all__ = [
     "list_same_group",
     "list_subject_tasks",
     "list_substitutions",
+    "list_targets",
     "list_unassigned",
     "load_sales_actor",
     "mark_availability_checked",
@@ -495,6 +516,7 @@ __all__ = [
     "send_quote",
     "set_client_requisites",
     "set_substitution",
+    "set_target",
     "submit_quote",
     "suggest_rate",
     "take_inquiry",
