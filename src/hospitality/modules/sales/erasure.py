@@ -2,14 +2,15 @@
 
 Человек находится по почте, телефону, имени или ИИН: контактные лица, частные заказчики (они же
 плательщики и получатели — роли сделки ссылаются на клиента), поступления, где он плательщик —
-по ИИН или имени, с запросом или без, — и письма, где он отправитель, адресат или в копии: по
-почте из запроса и почте найденных контактов. Суперадмин видит найденное (`find_person`) и
-подтверждает его числом (`erase_person`): нашлось другое число — ERR-SALES-002, ничего не
-тронуто. Контакт удаляется, частный заказчик, лента его запросов и поступления обезличиваются
-(`scrub.py`); у запроса компании уходит только ссылка на контакт; у найденного письма — тема,
-текст, адреса и вложения (`mail_scrub.py`). Гость в списке группы находится по имени целиком
-(`group_retention.py`): строка обезличивается, упоминание соседом — тоже. Текст писем шифрован,
-по нему поиск не идёт — письма находятся по адресу.
+по ИИН или имени, с запросом или без, письма, где он отправитель, адресат или в копии: по
+почте из запроса и почте найденных контактов, — и ручные задачи, в тексте которых он назван
+(#1514). Суперадмин видит найденное (`find_person`) и подтверждает его числом (`erase_person`):
+нашлось другое число — ERR-SALES-002, ничего не тронуто. Контакт удаляется, частный заказчик,
+лента его запросов и поступления обезличиваются (`scrub.py`); у запроса компании уходит только
+ссылка на контакт; у найденного письма — тема, текст, адреса и вложения (`mail_scrub.py`); текст
+задач — найденных, его запросов и его частного заказчика — обезличивается. Гость в списке группы
+находится по имени целиком (`group_retention.py`): строка обезличивается, упоминание соседом —
+тоже. Текст писем шифрован, по нему поиск не идёт — письма находятся по адресу.
 Флаг раздела не важен. Работает под `tenant_context` вызывающего (`tools/sales_erase_person.py`).
 """
 
@@ -22,7 +23,7 @@ from decimal import Decimal
 from typing import Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import ColumnElement, SQLColumnExpression, false, func, or_, select
+from sqlalchemy import ColumnElement, SQLColumnExpression, and_, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import invalid_transition
@@ -37,12 +38,15 @@ from hospitality.modules.sales.mail_scrub import scrub_messages
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.money_models import SalesReceipt
 from hospitality.modules.sales.scrub import (
+    SCRUBBED_SUMMARY,
     delete_contacts,
     payer_is_person,
     scrub_inquiries,
     scrub_private_clients,
     scrub_receipts,
+    scrub_tasks,
 )
+from hospitality.modules.sales.task_models import SalesTask, TaskRule
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -52,6 +56,8 @@ _NOT_DIGIT: Final = re.compile(r"\D")
 _MIN_PHONE_DIGITS: Final = 7
 # «8 701 …» и «+7 701 …» — один номер Казахстана: сравниваем с семёркой.
 _TRUNK_EIGHT: Final = re.compile(r"^8([0-9]{10})$")
+# В тексте задачи номер ищется по последним цифрам: «8 701…», «+7 701…» и «701…» — один номер.
+_PHONE_TAIL: Final = 10
 
 
 class PersonQuery(BaseModel):
@@ -95,6 +101,11 @@ class FoundReceipt(BaseModel):
     payer_name: str | None
 
 
+class FoundTask(BaseModel):
+    id: uuid.UUID
+    text: str
+
+
 class FoundMessage(BaseModel):
     """Письмо, где адрес человека — отправитель, адресат или копия; тему суперадмин не видит."""
 
@@ -111,6 +122,7 @@ class PersonMatches(BaseModel):
     contacts: list[FoundContact]
     clients: list[FoundClient]
     receipts: list[FoundReceipt]
+    tasks: list[FoundTask]
     messages: list[FoundMessage]
     inquiry_ids: list[uuid.UUID]
     guest_rows: list[FoundGuestRow] = []
@@ -122,6 +134,7 @@ class PersonMatches(BaseModel):
             + len(self.clients)
             + len(self.receipts)
             + len(self.messages)
+            + len(self.tasks)
             + len(self.guest_rows)
         )
 
@@ -131,6 +144,7 @@ class ErasedPerson(BaseModel):
     clients_anonymized: int
     inquiries_anonymized: int
     receipts_anonymized: int
+    tasks_scrubbed: int
     messages_anonymized: int
     guest_rows_anonymized: int = 0
 
@@ -156,6 +170,27 @@ def _contact_filter(query: PersonQuery) -> ColumnElement[bool]:
     if name := _clean(query.name):
         parts.append(_same_name(SalesContact.full_name, name))
     return or_(false(), *parts)  # только ИИН — у контакта его нет
+
+
+def _task_filter(query: PersonQuery) -> ColumnElement[bool]:
+    """Текст ручной задачи называет человека: почта, имя целиком или ИИН — подстрокой без
+    регистра, телефон — последними цифрами среди цифр текста."""
+    text = func.lower(func.regexp_replace(SalesTask.text, r"\s+", " ", "g"))
+    digits = func.regexp_replace(SalesTask.text, r"\D", "", "g")
+    needles: list[tuple[ColumnElement[str], str]] = []
+    if email := _clean(query.email):
+        needles.append((text, email))
+    if query.phone:
+        needles.append((digits, _NOT_DIGIT.sub("", query.phone)[-_PHONE_TAIL:]))
+    if name := _clean(query.name):
+        needles.append((text, name))
+    if query.iin:
+        needles.append((digits, query.iin))
+    return and_(
+        SalesTask.rule == TaskRule.MANUAL,
+        SalesTask.text != SCRUBBED_SUMMARY,
+        or_(false(), *(func.strpos(haystack, needle) > 0 for haystack, needle in needles)),
+    )
 
 
 async def find_person(query: PersonQuery) -> PersonMatches:
@@ -216,6 +251,14 @@ async def find_person(query: PersonQuery) -> PersonMatches:
                 .order_by(SalesInquiry.number)
             )
         )
+        tasks = [
+            FoundTask(id=row.id, text=row.text or "")
+            for row in await session.execute(
+                select(SalesTask.id, SalesTask.text)
+                .where(_task_filter(query))
+                .order_by(SalesTask.created_at, SalesTask.id)
+            )
+        ]
     return PersonMatches(
         contacts=[
             FoundContact(
@@ -230,6 +273,7 @@ async def find_person(query: PersonQuery) -> PersonMatches:
         ],
         clients=[FoundClient(id=row.id, name=row.name) for row in clients],
         receipts=receipts,
+        tasks=tasks,
         messages=messages,
         inquiry_ids=inquiry_ids,
         guest_rows=guest_rows,
@@ -301,6 +345,13 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         # Сначала найденные поступления и письма: часть ушла бы с лентой запроса без счёта.
         receipts = await scrub_receipts(session, [item.id for item in found.receipts])
         messages = await scrub_messages(session, [item.id for item in found.messages], now)
+        # И задачи его запросов и заказчика — здесь, чтобы число вернулось целиком.
+        tasks = await scrub_tasks(
+            session,
+            SalesTask.id.in_([item.id for item in found.tasks]),
+            SalesTask.inquiry_id.in_(found.inquiry_ids),
+            SalesTask.client_id.in_([item.id for item in found.clients]),
+        )
         inquiries = await scrub_inquiries(session, found.inquiry_ids, now)
         clients = await scrub_private_clients(session, [item.id for item in found.clients], now)
         contacts = await delete_contacts(session, [item.id for item in found.contacts])
@@ -313,6 +364,7 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         clients_anonymized=clients,
         inquiries_anonymized=inquiries,
         receipts_anonymized=receipts,
+        tasks_scrubbed=tasks,
         messages_anonymized=messages,
         guest_rows_anonymized=guests,
     )
@@ -321,6 +373,7 @@ async def erase_person(query: PersonQuery, *, confirm: int) -> ErasedPerson:
         clients_anonymized=clients,
         inquiries_anonymized=inquiries,
         receipts_anonymized=receipts,
+        tasks_scrubbed=tasks,
         messages_anonymized=messages,
         guest_rows_anonymized=guests,
     )

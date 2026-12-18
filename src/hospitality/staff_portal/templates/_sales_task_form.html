@@ -1,0 +1,21 @@
+{# Форма «Поставить задачу» (spec 0098 §8, #1514): общая для вкладки «Мои дела» и карточки запроса.
+   Ждёт form (sales_tasks_view._form), panel — имя панели, inquiry_id — запрос карточки или пусто, boxed — форма отдельной карточкой. #}
+<form class="form{% if boxed %} card page-section{% endif %}" data-panel="{{ panel }}" data-sales-form data-path="/tasks" hidden>
+  {% if inquiry_id %}<input type="hidden" name="inquiry_id" value="{{ inquiry_id }}">{% endif %}
+  <label for="{{ panel }}-text">Что сделать</label>
+  <textarea id="{{ panel }}-text" name="text" rows="2" maxlength="500" required placeholder="Например: позвонить и уточнить число номеров"></textarea>
+  <div class="sales-pair">
+    <label>Когда<input name="due_on" type="date" min="{{ form.today }}" value="{{ form.today }}" required></label>
+    <label>Время<input name="due_time" type="time"></label>
+  </div>
+  <p class="hint">{{ form.time_hint }}</p>
+  {% if form.assignees %}
+  <label for="{{ panel }}-who">Кому</label>
+  <select id="{{ panel }}-who" name="assignee_user_id">
+    <option value="">Себе</option>
+    {% for item in form.assignees %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <p class="error" data-form-status role="alert" hidden></p>
+  <button type="submit" class="btn btn-primary">Поставить</button>
+</form>

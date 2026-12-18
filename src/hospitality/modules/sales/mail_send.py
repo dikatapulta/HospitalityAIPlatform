@@ -10,7 +10,8 @@
 Проверьте отправленные» с кнопками «Оно ушло» · «Отправить снова»; воркер такое письмо сам
 второй раз не шлёт (ERR-SALES-005).
 
-Первый ответ запроса (`first_reply_at`) — первое ушедшее письмо или «Ответил по телефону».
+Первый ответ запроса (`first_reply_at`) — первое ушедшее письмо или «Ответил по телефону»;
+ставит его `tasks.mark_first_reply` — метрика и задачи «Ответить клиенту» (#1514).
 """
 
 from __future__ import annotations
@@ -49,6 +50,8 @@ from hospitality.modules.sales.mail_models import (
 from hospitality.modules.sales.mail_schemas import MailDraft, MessageRead
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.schemas import SalesActor
+from hospitality.modules.sales.tasks import mark_first_reply
+from hospitality.platform.config import load_tenant_config
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.events import publish
 from hospitality.shared.logging import get_logger
@@ -184,12 +187,24 @@ async def deliver_queued_mail(event: SalesMailQueued) -> None:
 
 
 async def _first_reply(
-    session: AsyncSession, inquiry_id: uuid.UUID | None, moment: datetime
+    session: AsyncSession,
+    inquiry_id: uuid.UUID | None,
+    moment: datetime,
+    by_user_id: uuid.UUID | None = None,
 ) -> None:
+    """Первого ответа не было — `mark_first_reply` задач (#1514): время, метрика, задачи
+    «Ответить клиенту» закрыты. Был позже ушедшего письма — время сдвигается к письму."""
     if inquiry_id is None:
         return
     inquiry = await session.get(SalesInquiry, inquiry_id, with_for_update=True)
-    if inquiry is not None and (inquiry.first_reply_at is None or moment < inquiry.first_reply_at):
+    if inquiry is None:
+        return
+    if inquiry.first_reply_at is None:
+        config = await load_tenant_config(session, current_tenant_id())
+        if config is not None:
+            await mark_first_reply(session, inquiry, moment, config, by_user_id=by_user_id)
+            return
+    if inquiry.first_reply_at is None or moment < inquiry.first_reply_at:
         inquiry.first_reply_at = moment
 
 
@@ -218,7 +233,9 @@ async def confirm_mail_sent(actor: SalesActor, message_id: uuid.UUID) -> Message
             raise invalid_transition(f"Message is {row.delivery}")
         row.delivery = DeliveryState.SENT
         row.delivery_confirmed_by_user_id = actor.user_id
-        await _first_reply(session, row.inquiry_id, row.delivered_at or row.occurred_at)
+        await _first_reply(
+            session, row.inquiry_id, row.delivered_at or row.occurred_at, actor.user_id
+        )
         read = message_read(row)
     logger.info(
         "sales.mail_confirmed_sent", message_id=str(message_id), **acting(actor, read.department)
@@ -241,7 +258,7 @@ async def mark_replied_by_phone(actor: SalesActor, inquiry_id: uuid.UUID) -> dat
     await sales_config(actor)
     async with session_scope() as session:
         inquiry = await load_inquiry(session, actor, inquiry_id, edit=True)
-        await _first_reply(session, inquiry.id, utc_now())
+        await _first_reply(session, inquiry.id, utc_now(), actor.user_id)
         await session.flush()
         await session.refresh(inquiry)
         assert inquiry.first_reply_at is not None

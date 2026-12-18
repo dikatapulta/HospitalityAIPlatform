@@ -22,7 +22,7 @@ _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class DeadlineKey(enum.StrEnum):
-    """Срок группы (§6): каждый порождает задачу менеджеру (#1514)."""
+    """Срок группы (§6): каждый порождает задачу менеджеру (#1654)."""
 
     HOLD = "hold"
     PREPAYMENT = "prepayment"
@@ -58,7 +58,7 @@ class GroupDeadlinesWrite(BaseModel):
 
 
 class GroupDeadlineDue(BaseModel):
-    """Срок открытой группы для правила задач (#1514): «Придержка по П-{n} истекает завтра»."""
+    """Срок открытой группы для правила задач (#1654): «Придержка по П-{n} истекает завтра»."""
 
     inquiry_id: uuid.UUID
     number: int
@@ -248,7 +248,7 @@ class ServiceSheet(BaseModel):
 
 
 class SheetAwaitingAck(BaseModel):
-    """Лист без «Принято» за `sheet_ack_hours` до заезда — для задачи менеджеру (#1514)."""
+    """Лист без «Принято» за `sheet_ack_hours` до заезда — для задачи менеджеру (#1654)."""
 
     inquiry_id: uuid.UUID
     number: int
