@@ -12,11 +12,17 @@
 #   - «[ждёт #N]» сразу после номера (и после «[ждёт основателя]») — пропускают, пока issue N
 #     открыт: пункт, который по своей строке идёт после другого (#1168);
 #   - модель пункта — «**Fable …**» в любой строке пункта (продолжения — с отступом), иначе Opus;
-#   - многоагентный режим (#959) — `ultracode` вместо effort в метке модели: «**Opus 5.5 `ultracode`**».
+#   - многоагентный режим (#959) — `ultracode` вместо effort в метке модели: «**Opus 5.5 `ultracode`**»;
+#   - «[облако]» в ряду пометок сразу после номера — пункт годится облачному окну (#1538): его
+#     запускает сторож меткой (ops/pool-cloud.sh), окна Mac пропускают; effort облачного окна —
+#     `xhigh`, если пункт несёт «**Opus … `xhigh`**», иначе `high`, пункт Fable — окно Fable;
+#   - метка «облако» на issue — заявка облачного окна (#1535): пункт занят, как при открытом PR
+#     с его номером в заголовке.
 # Раздел 0 (открытые PR) в файле не ведётся — печатается отсюда, живьём из GitHub.
 # `--free` — тот же разбор для сторожа пула (ops/pool-spawn-work.sh, #743): строки «pr N состояние»
 # по каждому открытому PR и «item N opus|fable» по незанятым пунктам раздела 1, не ждущим
-# основателя или открытого issue, у пункта многоагентного режима — третьим словом «ultracode»; GitHub не ответил
+# основателя или открытого issue, у пункта многоагентного режима — третьим словом «ultracode»,
+# у пункта «[облако]» — «cloud-high», «cloud-xhigh» или «cloud-fable»; GitHub не ответил
 # или раздел 1 не разобран — ненулевой код.
 # Статус PR — не голый `reviewDecision`: GitHub держит там CHANGES_REQUESTED до тех
 # пор, пока не подан НОВЫЙ review, то есть и после того, как автор запушил доработку
@@ -57,6 +63,8 @@ cd "$(dirname "$0")/.."
 # shellcheck source=ops/pool-trust.sh
 . ops/pool-trust.sh
 QUEUE_FILE="${QUEUE_FILE:-docs/QUEUE.md}"
+CLOUD_LABEL="${POOL_CLOUD_LABEL:-облако}"              # та же метка, что в ops/pool-cloud.sh
+CLOUD_SILENT_HOURS="${POOL_CLOUD_SILENT_HOURS:-8}" # и тот же срок, что CLOUD_SILENT_SEC там
 case "${1:-}" in
 '') FREE=0 ;;
 --free) FREE=1 ;;
@@ -82,8 +90,10 @@ gh pr list --state open --limit 100 \
     --json number,title,isDraft,reviewDecision,createdAt,closingIssuesReferences,headRefOid,reviews,comments,author,isCrossRepository \
     >"$tmp/all_prs.json" 2>/dev/null || show_file_only "GitHub недоступен (gh pr list)"
 gh issue list --state open --limit 300 \
-    --json number,title,author >"$tmp/issues.json" 2>/dev/null ||
+    --json number,title,author,labels >"$tmp/issues.json" 2>/dev/null ||
     show_file_only "GitHub недоступен (gh issue list)"
+jq -r --arg label "$CLOUD_LABEL" '.[] | select(any(.labels[]?; .name == $label)) | .number' \
+    "$tmp/issues.json" >"$tmp/cloud.txt"
 # Свой PR — не из форка (поле не пришло — тоже чужой) и автор из списка своих.
 jq --arg own "$POOL_TRUSTED_AUTHORS" '($own | split(" ")) as $own
     | map(. + {foreign: (.isCrossRepository != false
@@ -154,17 +164,24 @@ jq -r '.[] | ([.title | gsub("#[0-9]+\\s*[-–—]\\s*#?[0-9]+"; "") | scan("#[0
     "$tmp/prs.json" | sort -u >"$tmp/busy.txt"
 
 # Пункт раздела 1 — строка «- **#N …» и её продолжения с отступом; на пункт — строка
-# «модель<TAB>ждёт основателя 0|1<TAB>ждёт пунктов<TAB>первая строка», модель — «opus|fable»
-# или «… ultracode»; ждёт пунктов — номера из пометок «[ждёт #N]» через пробел, нет — «-»
+# «модель<TAB>ждёт основателя 0|1<TAB>ждёт пунктов<TAB>первая строка», модель — «opus|fable»,
+# «… ultracode» или «… cloud-<вид>» (пометка «[облако]»; многоагентный пункт облаку не идёт);
+# ждёт пунктов — номера из пометок «[ждёт #N]» через пробел, нет — «-»
 # (пустое поле read с IFS=таб схлопнул бы). Эти пометки — только сразу после номера (#1168).
 awk '/^## 1\. /,/^## 2\. /' "$QUEUE_FILE" | awk '
+    function kind() {
+        if (ultra) return " ultracode"
+        if (!cloud) return ""
+        return " cloud-" (model == "fable" ? "fable" : (xhigh ? "xhigh" : "high"))
+    }
     function flush() {
-        if (first != "") printf "%s%s\t%d\t%s\t%s\n", model, (ultra ? " ultracode" : ""), held, (waits == "" ? "-" : waits), first
+        if (first != "") printf "%s%s\t%d\t%s\t%s\n", model, kind(), held, (waits == "" ? "-" : waits), first
         first = ""
     }
     function marks(line) {
         if (line ~ /\*\*Fable [0-9]/) model = "fable"
         if (line ~ /\*\*(Opus|Fable) [0-9.]+ `ultracode`\*\*/) ultra = 1
+        if (line ~ /\*\*Opus [0-9.]+ `xhigh`\*\*/) xhigh = 1
     }
     function waits_of(line,    out, mark) {
         sub(/^- \*\*#[0-9]+( \+ #[0-9]+)*\*\*/, "", line)
@@ -173,13 +190,15 @@ awk '/^## 1\. /,/^## 2\. /' "$QUEUE_FILE" | awk '
             if (match(line, /^ \[ждёт #[0-9]+\]/)) {
                 mark = substr(line, 1, RLENGTH); gsub(/[^0-9]/, "", mark)
                 out = out (out == "" ? "" : " ") mark
-            } else if (!match(line, /^ \[ждёт основателя\]/)) break
+            } else if (match(line, /^ \[облако\]/)) cloud = 1
+            else if (!match(line, /^ \[ждёт основателя\]/)) break
             line = substr(line, RLENGTH + 1)
         }
         return out
     }
     /^- \*\*#[0-9]+/ {
-        flush(); first = $0; model = "opus"; ultra = 0; held = index($0, "[ждёт основателя]") > 0
+        flush(); first = $0; model = "opus"; ultra = 0; xhigh = 0; cloud = 0
+        held = index($0, "[ждёт основателя]") > 0
         waits = waits_of($0)
         marks($0)
         next
@@ -215,6 +234,11 @@ while IFS=$'\t' read -r model held waits line; do
     for n in $nums; do
         grep -qx "$n" "$tmp/busy.txt" && busy=" ← занято: открытый PR с #$n в заголовке"
     done
+    for n in $nums; do
+        if [ -z "$busy" ] && grep -qx "$n" "$tmp/cloud.txt"; then
+            busy=" ← занято: облачное окно (метка «${CLOUD_LABEL}» на issue #$n)"
+        fi
+    done
     if [ -z "$busy" ] && [ "$held" = 1 ]; then busy=" ← ждёт основателя — окна пропускают"; fi
     # «[ждёт #N]» держит пункт, пока issue N открыт: закрыт — пункт свободен сам, без PR очереди.
     if [ -z "$busy" ] && [ "$waits" != - ]; then
@@ -226,12 +250,35 @@ while IFS=$'\t' read -r model held waits line; do
         if [ -z "$busy" ]; then echo "item $first $model"; fi
         continue
     fi
-    case "$model" in *" ultracode") [ -n "$busy" ] || busy=" ← многоагентно — только окно с --effort ultracode" ;; esac
+    case "$model" in
+    *" ultracode") [ -n "$busy" ] || busy=" ← многоагентно — только окно с --effort ultracode" ;;
+    *" cloud-"*) [ -n "$busy" ] || busy=" ← облако (${model##* cloud-}) — запускает сторож, окна Mac не берут" ;;
+    esac
     printf '    %2d. #%-4s %s%s\n' "$pos" "$first" "${title:0:70}" "$busy"
     shown=$((shown + 1))
 done <"$tmp/ordered.tsv"
 if [ "$FREE" = 1 ]; then exit 0; fi
 echo "    (полный список, модель и effort по каждому пункту — $QUEUE_FILE)"
+
+# Облачные окна (#1535): метка-заявка висит до PR, который открывает сторож. Висит дольше срока —
+# окно молчит: пункт занят, а работы нет. Возраст метки — из событий issue; GitHub не ответил —
+# строка без возраста.
+if [ -s "$tmp/cloud.txt" ]; then
+    echo
+    echo "==> Облачные окна — issue с меткой «${CLOUD_LABEL}» (заявка до PR; ops/pool-cloud.sh)"
+    while read -r n; do
+        hours="$(gh api "repos/{owner}/{repo}/issues/$n/events?per_page=100" --jq \
+            "[.[] | select(.event == \"labeled\" and .label.name == \"$CLOUD_LABEL\")] | last | (now - (.created_at | fromdateiso8601)) / 3600 | floor" \
+            2>/dev/null || true)"
+        if [[ ! "$hours" =~ ^[0-9]+$ ]]; then
+            echo "    #$n — облачное окно; сколько работает, не узнал (GitHub не ответил)"
+        elif [ "$hours" -ge "$CLOUD_SILENT_HOURS" ]; then
+            echo "    ! #$n — облако молчит: метка висит ${hours} ч, а PR нет. Диспетчеру: нет и ветки pool/cloud-$n-* — снять метку (gh issue edit $n --remove-label ${CLOUD_LABEL}), пункт освободится"
+        else
+            echo "    #$n — облачное окно работает ${hours} ч"
+        fi
+    done <"$tmp/cloud.txt"
+fi
 
 # Комментарии — отдельным запросом и не для сторожа: с ними ответ вдесятеро тяжелее (#1149).
 # GitHub не ответил — говорим: молчание читалось бы как «посторонних нет».
