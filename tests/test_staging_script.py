@@ -192,7 +192,13 @@ def test_set_replaces_the_line_and_keeps_the_rest_and_the_file_mode(server: Serv
         "BACKUP_DIR",
         "COMPOSE_PROJECT_NAME",
         "COMPOSE_FILE",
+        "COMPOSE_PROFILES",
         "DOCKER_HOST",
+        "APP_MEM_LIMIT",
+        "DB_CPUS",
+        "LLM_TENANT_DAILY_BUDGET_USD",
+        "GUEST_CHAT_DAILY_BUDGET_SHARE",
+        "SENTRY_ENVIRONMENT",
         "APP_IMAGE",
         "enable_room_board",
         "ENABLE ROOM",
@@ -235,9 +241,8 @@ def test_odd_values_are_refused_before_ssh(server: Server, value: str) -> None:
 def test_plain_values_pass(server: Server) -> None:
     for value in ("", "Asia/Almaty", "172.16.0.0/12", "kk,ru,en", "0.1", "clamav"):
         assert server.run("set", "SOME_SETTING", value).returncode == 0, value
-    assert server.run("set", "COMPOSE_PROFILES", "clamav").returncode == 0
     text = server.env.read_text(encoding="utf-8")
-    assert text.endswith("SOME_SETTING=clamav\nCOMPOSE_PROFILES=clamav\n")
+    assert text.endswith("SOME_SETTING=clamav\n")
 
 
 def test_env_shows_names_but_never_values(server: Server) -> None:

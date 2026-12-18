@@ -19,9 +19,11 @@
 #
 # Секреты вводит только основатель: имя с KEY, TOKEN, SECRET, PASS, DSN, URL и подобными — отказ;
 # имя пути (_FILE, _DIR, _PATH) — отказ: путь можно навести на файлы копии (туннель, бэкапы);
-# COMPOSE_* (кроме COMPOSE_PROFILES) — отказ: COMPOSE_PROJECT_NAME увёл бы деплой staging
-# на проект копии. `tool` идёт с пустыми ключами провайдеров модели: платный прогон — только
-# ops/paid-run.sh. `set` и `apply` ждут замок деплоя (.deploy.lock, #286): .env переписывает
+# COMPOSE_* — отказ: COMPOSE_PROJECT_NAME увёл бы деплой staging на проект копии,
+# а COMPOSE_PROFILES и *_MEM_LIMIT / *_CPUS делят память сервера с копией (ClamAV — 1,2–2,4 ГБ;
+# pilot-copy.md, «Документы гостя для АВР»). *BUDGET* и SENTRY_ENVIRONMENT — отказ: потолок трат
+# модели и метка алертов staging. `tool` идёт с пустыми ключами провайдеров модели: платный
+# прогон — только ops/paid-run.sh. `set` и `apply` ждут замок деплоя (.deploy.lock, #286): .env переписывает
 # и деплой из CI.
 #
 # Коды выхода: 2 — отказ или ошибка вызова (на сервер ничего не ушло); иначе — код команды
@@ -57,8 +59,14 @@ name_refusal() {
         echo "${name} — секрет или адрес с секретом: значение вводит только основатель"
     elif [[ "$name" =~ _(FILE|DIR|PATH)$ ]]; then
         echo "${name} — путь на сервере: его можно навести на файлы копии отеля, только окно с человеком"
-    elif [[ "$name" == COMPOSE_* && "$name" != COMPOSE_PROFILES ]] || [[ "$name" == DOCKER_* ]]; then
-        echo "${name} меняет сам docker compose (проект, файлы) — только окно с человеком"
+    elif [[ "$name" == COMPOSE_* || "$name" == DOCKER_* ]]; then
+        echo "${name} меняет сам docker compose (проект, файлы, профили сервисов) — только окно с человеком"
+    elif [[ "$name" =~ _(MEM_LIMIT|CPUS)$ ]]; then
+        echo "${name} — ресурсы сервера, общего с копией отеля: только окно с человеком"
+    elif [[ "$name" == *BUDGET* ]]; then
+        echo "${name} — потолок трат модели на staging: только окно с человеком (платный прогон окна — ops/paid-run.sh)"
+    elif [ "$name" = SENTRY_ENVIRONMENT ]; then
+        echo "SENTRY_ENVIRONMENT отличает алерты staging от алертов копии отеля — только окно с человеком"
     elif [ "$name" = APP_IMAGE ]; then
         echo "APP_IMAGE пишет деплой: образ staging меняет выкладка из CI"
     fi
