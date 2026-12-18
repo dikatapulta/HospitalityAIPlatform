@@ -769,9 +769,7 @@ def record_sales_first_reply(department: str, seconds: float) -> None:
     """Учесть первый ответ на запрос (зовёт modules/sales, spec 0098 §8): рабочие секунды."""
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
-    sales_first_reply_seconds.labels(tenant_id=tenant_label, department=department).observe(
-        seconds
-    )
+    sales_first_reply_seconds.labels(tenant_id=tenant_label, department=department).observe(seconds)
 
 
 def mark_sales_task_pass() -> None:

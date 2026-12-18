@@ -9,10 +9,13 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from prometheus_client import REGISTRY
 from sqlalchemy import select, update
+from structlog.testing import capture_logs
 
 from hospitality.modules.sales import api as sales_api
+from hospitality.modules.sales import task_rules
 from hospitality.modules.sales.models import SalesInquiry, SalesMilestone
 from hospitality.modules.sales.money_models import ReceiptState, SalesReceipt
 from hospitality.modules.sales.quote_models import SalesQuote
@@ -27,7 +30,7 @@ from hospitality.modules.sales.tests.conftest import (
     rooms_inquiry,
 )
 from hospitality.shared.db import session_scope, utc_now
-from hospitality.shared.tenancy import tenant_context
+from hospitality.shared.tenancy import current_tenant_id, tenant_context
 
 Rule = sales_api.TaskRule
 ROOMS = sales_api.SalesDepartment.ROOMS
@@ -263,3 +266,27 @@ async def test_disabled_hotel_is_skipped_and_pass_age_is_kept(hotel: Hotel) -> N
         assert await sales_api.tasks_to_push() == []
     age = REGISTRY.get_sample_value("sales_task_pass_age_seconds")
     assert age is not None and age < 60
+
+
+async def test_failed_hotel_does_not_stop_the_pass(
+    hotel: Hotel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = await make_hotel("hotel-sales-broken")
+    await all_day(hotel)
+    await create(hotel, rooms_inquiry(4, received_at=utc_now() - timedelta(days=7)))
+    real = task_rules._pass_for_tenant
+
+    async def flaky() -> int:
+        if current_tenant_id() == broken.tenant_id:
+            raise RuntimeError("database went away")
+        return await real()
+
+    monkeypatch.setattr(task_rules, "_pass_for_tenant", flaky)
+    with capture_logs() as logs:
+        await sales_api.run_task_rules()
+
+    failed = [entry for entry in logs if entry["event"] == "sales.task_pass_failed"]
+    assert [entry["tenant_id"] for entry in failed] == [str(broken.tenant_id)]
+    assert failed[0]["error_code"] == sales_api.ERR_SALES_TASK_RULES_FAILED
+    assert any(entry["event"] == "sales.task_pass_finished" for entry in logs)
+    assert await open_tasks(hotel) != set()

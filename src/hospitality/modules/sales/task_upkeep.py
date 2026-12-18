@@ -34,6 +34,7 @@ from hospitality.platform.config import load_tenant_config
 from hospitality.platform.sales_access import SalesAccess, SalesDepartment, SalesPermission
 from hospitality.platform.staff_sales_access import list_member_sales_access
 from hospitality.shared.db import session_scope, utc_now
+from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -221,10 +222,14 @@ def _heads(
 
 async def tasks_to_push() -> list[TaskPush]:
     """Задачи отеля, чей срок наступил и о которых ещё не звали; давние — отметить без пуша.
-    Работает под `tenant_context` вызывающего; раздел выключен — пусто."""
-    async with session_scope() as session:
-        config = await load_tenant_config(session, current_tenant_id())
-    if config is None or not config.sales_enabled:
+    Работает под `tenant_context` вызывающего; раздел выключен или конфиг отеля не читается
+    (онбординг не закончен) — пусто: проход рассылки зовёт это для каждого отеля."""
+    try:
+        async with session_scope() as session:
+            config = await load_tenant_config(session, current_tenant_id())
+    except AppError:
+        return []
+    if not config.sales_enabled:
         return []
     now = utc_now()
     today = now.astimezone(config.tzinfo).date()

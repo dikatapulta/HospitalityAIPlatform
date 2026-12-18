@@ -35,6 +35,8 @@ EXPECTED_SUBSCRIBERS = {
         "hospitality.channels.web.table.messages.on_request_status_changed",
         "hospitality.modules.table_booking.reopen.withdraw_answer_on_reopen",
     ],
+    "sales_quote.status_changed": ["hospitality.modules.sales.task_rules.task_on_quote_status"],
+    "sales_receipt.recorded": ["hospitality.modules.sales.task_rules.task_on_receipt"],
     "staff.superadmin_acted": [
         "hospitality.platform.superadmin_alerts.build_superadmin_alert_handler"
         ".<locals>.notify_superadmin_acted",
