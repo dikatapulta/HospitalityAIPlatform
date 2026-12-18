@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import time
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -43,6 +43,7 @@ type _Items = tuple[SalesListItem, ...]
 DEFAULT_LOST_REASONS: Final = (
     SalesListItem(key="price", label="Цена"),
     SalesListItem(key="no_rooms", label="Нет номеров на даты"),
+    SalesListItem(key="hall_busy", label="Зал занят"),
     SalesListItem(key="other_hotel", label="Выбрали другой отель"),
     SalesListItem(key="trip_cancelled", label="Поездка отменена или перенесена"),
     SalesListItem(key=LOST_REASON_SAME_GROUP, label="Группа пришла через другого заказчика"),
@@ -138,6 +139,11 @@ class SalesConfig(BaseModel):
     first_reply_minutes: int = Field(default=120, ge=15, le=2880)
     # «Клиент молчит» — рабочих дней после предложения (§10: 3).
     silence_days: int = Field(default=3, ge=1, le=60)
+    # «Договор клиента кончается» — задача за столько дней до конца срока (§8, #1514).
+    agreement_notice_days: int = Field(default=30, ge=1, le=365)
+    # План сверяется с «Подтверждено» (§8): `stay` — по ночам и дню мероприятия месяца,
+    # `accepted` — по дню, когда клиент принял версию.
+    plan_basis: Literal["stay", "accepted"] = "stay"
     # Сроки группы в днях до заезда (§6); None — не заданы, срок ставит менеджер.
     hold_days: int | None = Field(default=None, ge=0, le=365)
     prepayment_days: int | None = Field(default=None, ge=0, le=365)

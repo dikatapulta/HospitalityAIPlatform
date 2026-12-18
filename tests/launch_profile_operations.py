@@ -206,6 +206,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/inquiries": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/availability": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/first-reply": (401, 404),
     # Группа (spec 0098 §6): пустое тело сроков и листа — схема пускает, раздел выключен — 404;
     # «Загрузить список» без multipart — CSRF-щит загрузки (403) раньше раздела.
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/group/deadlines": (401, 404),
@@ -246,6 +247,10 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/receipts/{receipt_id}/different": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/receipts/{receipt_id}/foreign": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/receipts/{receipt_id}/same": (422, 422),
+    # Дела, планы и обзор (spec 0098 §8, #1514).
+    "POST /staff/{tenant_slug}/api/sales/targets": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/tasks": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/tasks/{task_id}/done": (401, 404),
     "POST /staff/{tenant_slug}/api/sections": (422, 422),
     "POST /staff/{tenant_slug}/api/sections/ai": (422, 422),
     "POST /staff/{tenant_slug}/api/session/keepalive": (401, 204),
@@ -350,7 +355,10 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/sales/inquiries/{inquiry_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/mail/{message_id}/files/{file_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/money": (303, 404),
+    "GET /staff/{tenant_slug}/sales/overview": (303, 404),
+    "GET /staff/{tenant_slug}/sales/overview.csv": (303, 404),
     "GET /staff/{tenant_slug}/sales/quotes/{quote_id}.pdf": (303, 404),
+    "GET /staff/{tenant_slug}/sales/tasks": (303, 404),
     "GET /staff/{tenant_slug}/sections": (303, 403),
     "GET /staff/{tenant_slug}/showroom": (303, 404),
     "POST /staff/{tenant_slug}/showroom/access-cookie": (401, 404),

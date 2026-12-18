@@ -40,7 +40,8 @@ spec 0035 §8.1).
 spec 0043) — иначе забытый выезд держал бы комнату занятой вечно; тем же шагом
 `expire_quotes()` — «Истекло» у отправленных коммерческих предложений, чей срок
 прошёл (spec 0106 §4), и `release_orphaned_work()` — открытые запросы менеджера, у которого
-сняли доступ без «Передать дела», — в «Без ответственного» (spec 0108 §4). Раз в
+сняли доступ без «Передать дела», — в «Без ответственного» (spec 0108 §4), и `run_task_rules()` —
+сроки и задачи отдела продаж по правилам (spec 0098 §8). Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
 со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058). Раз в
 `worker_timesheet_sync_interval_seconds` — `sync_punches()`: отметки терминалов
@@ -251,6 +252,10 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # Отвеченную бронь вернули в работу (#998): ответ ресторана снимается, чтобы
     # стадия брони и «Ответить» в кабинете вернулись к «ждём ответа».
     subscribe(requests_api.RequestStatusChanged, table_booking_api.withdraw_answer_on_reopen)
+    # Задачи «Продаж» по событиям (spec 0098 §8, #1514): «Срок предложения истёк» и
+    # поступление — менеджеру запроса; повтор доставки находит задачу по ключу правила.
+    subscribe(sales_api.SalesQuoteStatusChanged, sales_api.task_on_quote_status)
+    subscribe(sales_api.SalesReceiptRecorded, sales_api.task_on_receipt)
     # Письмо отдела продаж (spec 0100 §3): «Отправить» кладёт его в outbox, уходит отсюда —
     # сеть вне транзакции (ADR-016), повтор события второго письма не шлёт (ключ — id письма).
     subscribe(sales_api.SalesMailQueued, sales_api.deliver_queued_mail)
@@ -548,6 +553,14 @@ async def _run_cycle(
                 logger.error(
                     "sales.release_failed",
                     error_code=sales_api.ERR_SALES_RELEASE_FAILED,
+                    exc_info=True,
+                )
+            try:
+                await sales_api.run_task_rules()
+            except Exception:  # тот же класс шага — сроки и задачи отдела продаж
+                logger.error(
+                    "sales.task_pass_failed",
+                    error_code=sales_api.ERR_SALES_TASK_RULES_FAILED,
                     exc_info=True,
                 )
             last_stay_auto_checkout_at = now

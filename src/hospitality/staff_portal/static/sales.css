@@ -80,6 +80,16 @@
 .sales-receipt { display: flex; flex-direction: column; gap: 6px; }
 .sales-receipt p { margin: 0; }
 .sales-receipt .sales-actions p { flex: 1 1 100%; }
+
+/* «Мои дела» (spec 0098 §8, #1514): просроченная задача — с полосой слева. */
+.sales-task-overdue { border-left: 3px solid var(--danger, #c0392b); }
+
+/* «Обзор» (spec 0098 §8, #1514): вопросы и показатели — плитками, на телефоне — столбиком. */
+.sales-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sales-overview-grid .card p { margin: 4px 0; }
+.sales-figure { font-size: 1.4rem; font-weight: 600; }
+.sales-month a { text-decoration: none; padding: 0 6px; }
+
 /* Переписка (#1516): исходящее — с полосой слева, тема — строкой над текстом. */
 .sales-letter { display: flex; flex-direction: column; gap: 6px; }
 .sales-letter.is-out { border-left: 3px solid var(--accent, currentColor); }
