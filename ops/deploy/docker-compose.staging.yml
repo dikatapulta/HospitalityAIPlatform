@@ -318,6 +318,9 @@ services:
       # сервер отеля — punch_file в .env (docs/runbooks/timesheet.md). Значение —
       # то же, что у worker: курсор отметок он хранит в БД.
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
+      # Почта отдела продаж (spec 0100 §3): Fake — письма клиентам не уходят, раздел пишет
+      # «Учебный режим»; настоящий ящик — #1523. Значение — то же, что у worker.
+      MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
       # Уведомления на телефон (spec 0050 §8): пустой ключ = пуша нет — кнопки
       # на телефоне нет. Ключ — секрет (docs/runbooks/secrets.md).
       STAFF_PUSH_BACKEND: vapid
@@ -522,6 +525,8 @@ services:
       PMS_BACKEND: ${PMS_BACKEND:-opera_report}
       # Синхронизация отметок табеля (spec 0096 §3) — тот же адаптер, что у app.
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
+      # Почта отдела продаж (spec 0100 §3) — тот же адаптер, что у app.
+      MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
       # Рассылка пуша на телефоны (spec 0050 §6) — тот же ключ, что у app.
       STAFF_PUSH_BACKEND: vapid
       STAFF_PUSH_VAPID_PRIVATE_KEY: ${STAFF_PUSH_VAPID_PRIVATE_KEY:-}

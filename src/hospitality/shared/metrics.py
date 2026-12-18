@@ -317,6 +317,24 @@ sales_quote_transitions_total = Counter(
     "approved | sent | accepted | declined | expired | replaced",
     labelnames=("tenant_id", "status"),
 )
+sales_mailbox_sync_total = Counter(
+    "sales_mailbox_sync_total",
+    "Чтения общего ящика отдела продаж (spec 0098 §9, spec 0100 §3): ok | failed — ящик или "
+    "база не ответили (ERR-SALES-050)",
+    labelnames=("outcome",),
+)
+sales_mailbox_sync_age_seconds = Gauge(
+    "sales_mailbox_sync_age_seconds",
+    "Секунд с последнего удачного чтения ящика отдела продаж (spec 0100 §3); ящика, который "
+    "ещё не читали, в выдаче нет",
+    labelnames=("tenant_id", "department"),
+)
+sales_mail_sent_total = Counter(
+    "sales_mail_sent_total",
+    "Отправки писем отдела продаж воркером (spec 0100 §3): sent | failed — сервер отказал | "
+    "unknown — связь оборвалась, письма в «Отправленных» не нашли (ERR-SALES-005)",
+    labelnames=("outcome",),
+)
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
     "Отправки веб-пуша на телефоны персонала (spec 0050 §9): delivered | gone — подписки "
@@ -747,6 +765,32 @@ def record_sales_quote_transition(status: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
+
+
+def record_sales_mailbox_sync(outcome: str) -> None:
+    """Учесть чтение одного ящика отдела продаж (spec 0100 §3): ok | failed.
+
+    Без лейбла тенанта, как `record_time_clock_sync`: какой отель — в логе.
+    """
+    sales_mailbox_sync_total.labels(outcome=outcome).inc()
+
+
+def record_sales_mail_sent(outcome: str) -> None:
+    """Учесть исход отправки письма отдела продаж (spec 0100 §3): sent | failed | unknown."""
+    sales_mail_sent_total.labels(outcome=outcome).inc()
+
+
+def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:
+    """Заменить возраст чтения ящиков целиком: (тенант, отдел) → секунды (spec 0100 §3).
+
+    Состояние ящика — таблица `modules/sales`, kernel её не видит (R-5): зовётся обновлятором,
+    подключённым композиционным корнем.
+    """
+    sales_mailbox_sync_age_seconds.clear()
+    for (tenant_label, department), age in ages.items():
+        sales_mailbox_sync_age_seconds.labels(tenant_id=tenant_label, department=department).set(
+            age
+        )
 
 
 def record_staff_push_send(outcome: str) -> None:
