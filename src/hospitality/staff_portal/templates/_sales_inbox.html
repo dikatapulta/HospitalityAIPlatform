@@ -1,0 +1,14 @@
+{# Вкладка «Входящие» — «Входящие без запроса» (spec 0098 §7; #1516). Контекст —
+   sales_mail.sales_inbox_page: inbox — письма (sales_mail._letter), inbox_notices — «Почта не
+   читается с …» или «Ящик не настроен». Три кнопки письма — в _sales_letter.html. #}
+{% from "_sales_letter.html" import letter %}
+{% for notice in inbox_notices %}
+<div class="card notice notice-warn" role="status">{{ icon("warn") }}<p>{{ notice }}</p></div>
+{% endfor %}
+<section class="page-section">
+{% if inbox %}
+<ul class="sales-list">{% for item in inbox %}{{ letter(item, "inbox") }}{% endfor %}</ul>
+{% else %}
+<p class="card hint">{{ inbox_empty }}</p>
+{% endif %}
+</section>

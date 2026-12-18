@@ -8,11 +8,11 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from hospitality.integrations.mailbox.fake import FakeMailboxAdapter
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.tests.conftest import (
     ROOMS_MAILBOX,
     Hotel,
+    MailboxJournal,
     configure,
     create,
     letter,
@@ -28,7 +28,7 @@ DRAFT = sales_api.MailDraft(
 )
 
 
-async def _inquiry_with_letter(hotel: Hotel, fake_mailbox: FakeMailboxAdapter) -> uuid.UUID:
+async def _inquiry_with_letter(hotel: Hotel, fake_mailbox: MailboxJournal) -> uuid.UUID:
     """Запрос, в который пришло письмо клиента: письмо — во «Входящих», «К запросу…»."""
     inquiry = await create(hotel, rooms_inquiry(20))
     fake_mailbox.deliver(hotel.tenant_id, ROOMS_MAILBOX, letter("start"))
@@ -59,7 +59,7 @@ async def _first_reply(hotel: Hotel, inquiry_id: uuid.UUID) -> object:
 
 
 async def test_send_answers_in_thread_once_and_reply_comes_back(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry_id = await _inquiry_with_letter(mail_hotel, fake_mailbox)
     queued = await _send(mail_hotel, inquiry_id)
@@ -98,7 +98,7 @@ async def test_send_answers_in_thread_once_and_reply_comes_back(
 
 
 async def test_failed_send_is_visible_and_retry_sends_once(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry = await create(mail_hotel, rooms_inquiry(20))
     fake_mailbox.reject_next_send(mail_hotel.tenant_id, ROOMS_MAILBOX)
@@ -118,7 +118,7 @@ async def test_failed_send_is_visible_and_retry_sends_once(
 
 
 async def test_unknown_outcome_retry_does_not_send_twice(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry = await create(mail_hotel, rooms_inquiry(20))
     fake_mailbox.break_next_send(
@@ -134,7 +134,7 @@ async def test_unknown_outcome_retry_does_not_send_twice(
 
 
 async def test_unknown_outcome_confirmed_by_manager(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry = await create(mail_hotel, rooms_inquiry(20))
     fake_mailbox.break_next_send(
@@ -154,7 +154,7 @@ async def test_unknown_outcome_confirmed_by_manager(
 
 
 async def test_send_needs_mailbox_and_work_right(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry = await create(mail_hotel, rooms_inquiry(20))
     with tenant_context(mail_hotel.tenant_id), pytest.raises(AppError) as viewer:
@@ -169,7 +169,7 @@ async def test_send_needs_mailbox_and_work_right(
 
 
 async def test_incoming_letter_cannot_be_retried(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry_id = await _inquiry_with_letter(mail_hotel, fake_mailbox)
     with tenant_context(mail_hotel.tenant_id):

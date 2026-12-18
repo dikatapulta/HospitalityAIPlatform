@@ -9,14 +9,14 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select, update
 
-from hospitality.integrations.mailbox.fake import FakeMailboxAdapter
-from hospitality.integrations.virus_scan.fake import EICAR_TEST_FILE, FakeVirusScanAdapter
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.mail_models import SalesMailboxState, SalesMessage
 from hospitality.modules.sales.tests.conftest import (
     EVENTS_MAILBOX,
     ROOMS_MAILBOX,
     Hotel,
+    MailboxJournal,
+    ScannerControl,
     configure,
     create,
     letter,
@@ -31,6 +31,8 @@ from hospitality.shared.tenancy import tenant_context
 
 PDF = b"%PDF-1.4\nconference programme\n"
 CLIENT = "client@company.test"
+# Тестовый «вирус» EICAR — его видит любой антивирус и Fake-адаптер (spec 0075).
+EICAR_TEST_FILE = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 
 async def _client(
@@ -61,7 +63,7 @@ async def _inbox(hotel: Hotel) -> list[sales_api.MessageRead]:
 
 
 async def test_unknown_sender_goes_to_inbox_and_repeat_pass_stores_nothing(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     for number in range(3):
         fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, letter(f"m{number}"))
@@ -83,7 +85,7 @@ async def test_unknown_sender_goes_to_inbox_and_repeat_pass_stores_nothing(
 
 
 async def test_known_contact_without_open_inquiry_gets_new_inquiry(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     client, contact = await _client(mail_hotel, email=" Client@Company.TEST")
     fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, letter("new"))
@@ -103,7 +105,7 @@ async def test_known_contact_without_open_inquiry_gets_new_inquiry(
 
 
 async def test_known_contact_one_open_inquiry_files_there_many_go_to_inbox(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     client, _ = await _client(mail_hotel)
     first = await create(mail_hotel, rooms_inquiry(20, client_id=client.id))
@@ -120,7 +122,7 @@ async def test_known_contact_one_open_inquiry_files_there_many_go_to_inbox(
 
 
 async def test_contact_address_shared_by_two_clients_goes_to_inbox(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     await _client(mail_hotel)
     await _client(mail_hotel, name="ТОО Лютик")
@@ -132,7 +134,7 @@ async def test_contact_address_shared_by_two_clients_goes_to_inbox(
 
 
 async def test_reply_in_thread_follows_the_thread(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, letter("start", sender="x@y.test"))
     await _sync(mail_hotel)
@@ -155,7 +157,7 @@ async def test_reply_in_thread_follows_the_thread(
 
 
 async def test_events_mailbox_files_into_events_department(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     fake_mailbox.deliver(
         mail_hotel.tenant_id, EVENTS_MAILBOX, letter("hall", mailbox=EVENTS_MAILBOX)
@@ -169,7 +171,7 @@ async def test_events_mailbox_files_into_events_department(
 
 
 async def test_attachments_stored_or_rejected(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter, fake_virus_scanner: FakeVirusScanAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal, fake_virus_scanner: ScannerControl
 ) -> None:
     fake_virus_scanner.add_signature(b"VIRUS-MARK", "Test.Signature")
     fake_mailbox.deliver(
@@ -211,7 +213,7 @@ async def test_attachments_stored_or_rejected(
 
 
 async def test_antivirus_down_keeps_cursor_and_next_pass_takes_the_letter(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter, fake_virus_scanner: FakeVirusScanAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal, fake_virus_scanner: ScannerControl
 ) -> None:
     attachment = MailAttachment("Программа.pdf", "application/pdf", PDF)
     fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, letter("a", attachments=[attachment]))
@@ -227,7 +229,7 @@ async def test_antivirus_down_keeps_cursor_and_next_pass_takes_the_letter(
 
 
 async def test_unknown_cursor_rereads_from_start_without_duplicates(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, letter("a"))
     await _sync(mail_hotel)
@@ -240,7 +242,7 @@ async def test_unknown_cursor_rereads_from_start_without_duplicates(
 
 
 async def test_silent_mailbox_alerts_once_per_episode(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     alerts: list[str] = []
 
@@ -273,7 +275,7 @@ async def test_silent_mailbox_alerts_once_per_episode(
 
 
 async def test_disabled_section_and_other_hotel_are_not_read(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     other = await make_hotel("hotel-other", mailboxes=[])
     fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, letter("a"))

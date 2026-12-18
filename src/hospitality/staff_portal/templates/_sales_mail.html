@@ -1,0 +1,47 @@
+{# «Переписка» карточки запроса (spec 0098 §7, spec 0100 §3; #1516). Контекст —
+   sales_mail.mail_context; mail None — у сотрудника нет `work` в отделе запроса: раздела нет
+   («смотрит» и бухгалтер переписку не видят, spec 0108 §3). path — адрес действий запроса. #}
+{% from "_sales_letter.html" import letter %}
+{% if mail %}
+<section class="card page-section">
+  <div class="sales-section-head">
+    <h2 class="section-title">Переписка</h2>
+    {% if mail.can_send %}
+    <button type="button" class="btn btn-secondary" data-toggle="send-mail" aria-expanded="false">{{ icon("pen", 18) }}Написать письмо</button>
+    {% endif %}
+  </div>
+  {% if mail.no_mailbox %}<p class="hint">{{ mail.no_mailbox }}</p>{% endif %}
+  {% if mail.silent %}<div class="notice notice-warn" role="status">{{ icon("warn") }}<p>{{ mail.silent }}</p></div>{% endif %}
+  {% if mail.first_reply %}<p class="hint">{{ mail.first_reply }}</p>{% endif %}
+  {% if mail.can_phone %}
+  <div class="sales-actions">
+    <button type="button" class="btn btn-ghost" data-sales-act data-path="{{ path }}/phone-reply"
+      data-confirm="Отметить, что вы уже ответили клиенту по телефону?">{{ icon("phone", 18) }}Ответил по телефону</button>
+  </div>
+  {% endif %}
+  {% if mail.can_send %}
+  <form class="form" data-panel="send-mail" data-sales-form data-path="{{ path }}/mail" hidden>
+    <p class="hint">{{ mail.send_hint }}</p>
+    <label for="mail-to">Кому</label>
+    <input id="mail-to" name="to" maxlength="2000" autocomplete="off" value="{{ mail.reply_to }}" required>
+    <label for="mail-cc">Копия</label>
+    <input id="mail-cc" name="cc" maxlength="2000" autocomplete="off">
+    <p class="hint">Несколько адресов — через запятую.</p>
+    <label for="mail-subject">Тема</label>
+    <input id="mail-subject" name="subject" maxlength="1000" value="{{ mail.reply_subject }}" required>
+    <label for="mail-text">Текст</label>
+    <textarea id="mail-text" name="text" rows="8" maxlength="20000" required></textarea>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Отправить</button>
+  </form>
+  {% endif %}
+  {% if mail.letters %}
+  <ul class="sales-list">{% for item in mail.letters %}{{ letter(item, "card") }}{% endfor %}</ul>
+  {% else %}
+  <p class="hint">{{ mail.empty }}</p>
+  {% endif %}
+  {% if mail.moves %}
+  <ul class="sales-log">{% for line in mail.moves %}<li class="hint">{{ line }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}

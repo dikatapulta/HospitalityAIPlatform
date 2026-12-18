@@ -13,6 +13,7 @@ from __future__ import annotations
 import uuid
 from typing import Final
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from hospitality.modules.sales.access import (
     acting,
     invalid_transition,
     load_inquiry,
+    not_found,
     require_edit,
     sales_config,
 )
@@ -27,7 +29,7 @@ from hospitality.modules.sales.mail_feed import SUBJECT_COLUMN, load_message, me
 from hospitality.modules.sales.mail_models import MessageDirection, SalesMessage, SalesMessageMove
 from hospitality.modules.sales.mail_routing import NO_SUBJECT_SUMMARY
 from hospitality.modules.sales.mail_schemas import InboxInquiry, MessageRead
-from hospitality.modules.sales.models import InquirySource
+from hospitality.modules.sales.models import InquirySource, SalesInquiry
 from hospitality.modules.sales.schemas import InquiryCreate, SalesActor
 from hospitality.modules.sales.service import _insert, derive_kind
 from hospitality.shared.db import session_scope, utc_now
@@ -111,6 +113,19 @@ async def create_inquiry_from_message(
         )
         return read
     raise AssertionError("unreachable: цикл выше либо возвращает, либо пробрасывает")
+
+
+async def find_inquiry_id(actor: SalesActor, number: int) -> uuid.UUID:
+    """«К запросу…» по номеру «П-{n}»: запрос, который сотрудник видит; иначе 001."""
+    await sales_config(actor)
+    async with session_scope() as session:
+        inquiry_id = await session.scalar(
+            select(SalesInquiry.id).where(SalesInquiry.number == number)
+        )
+        if inquiry_id is None:
+            raise not_found()
+        await load_inquiry(session, actor, inquiry_id)
+    return inquiry_id
 
 
 async def move_message(

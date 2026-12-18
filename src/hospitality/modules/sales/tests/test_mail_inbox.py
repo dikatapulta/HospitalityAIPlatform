@@ -7,11 +7,11 @@ import uuid
 
 import pytest
 
-from hospitality.integrations.mailbox.fake import FakeMailboxAdapter
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.tests.conftest import (
     ROOMS_MAILBOX,
     Hotel,
+    MailboxJournal,
     create,
     letter,
     make_hotel,
@@ -22,7 +22,7 @@ from hospitality.shared.tenancy import tenant_context
 
 
 async def _incoming(
-    hotel: Hotel, fake_mailbox: FakeMailboxAdapter, message_id: str = "m1", subject: str = "Свадьба"
+    hotel: Hotel, fake_mailbox: MailboxJournal, message_id: str = "m1", subject: str = "Свадьба"
 ) -> sales_api.MessageRead:
     fake_mailbox.deliver(hotel.tenant_id, ROOMS_MAILBOX, letter(message_id, subject=subject))
     await sales_api.sync_mailboxes()
@@ -37,9 +37,7 @@ async def _code(call: object) -> str:
     return error.value.code
 
 
-async def test_create_inquiry_from_letter(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
-) -> None:
+async def test_create_inquiry_from_letter(mail_hotel: Hotel, fake_mailbox: MailboxJournal) -> None:
     incoming = await _incoming(mail_hotel, fake_mailbox)
     with tenant_context(mail_hotel.tenant_id):
         client = await sales_api.create_client(
@@ -69,7 +67,7 @@ async def test_create_inquiry_from_letter(
 
 
 async def test_move_between_inquiries_and_back_to_inbox(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     first = await create(mail_hotel, rooms_inquiry(20))
     second = await create(mail_hotel, rooms_inquiry(30))
@@ -96,7 +94,7 @@ async def test_move_between_inquiries_and_back_to_inbox(
 
 
 async def test_dismiss_is_idempotent_and_hides_letter(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     incoming = await _incoming(mail_hotel, fake_mailbox)
     inquiry = await create(mail_hotel, rooms_inquiry(20))
@@ -109,7 +107,7 @@ async def test_dismiss_is_idempotent_and_hides_letter(
     assert moved == "ERR-SALES-002"
 
 
-async def test_rights_and_departments(mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter) -> None:
+async def test_rights_and_departments(mail_hotel: Hotel, fake_mailbox: MailboxJournal) -> None:
     incoming = await _incoming(mail_hotel, fake_mailbox)
     event = await create(
         mail_hotel,
@@ -137,7 +135,7 @@ async def test_rights_and_departments(mail_hotel: Hotel, fake_mailbox: FakeMailb
 
 
 async def test_outgoing_letter_is_not_moved(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     first = await create(mail_hotel, rooms_inquiry(20))
     second = await create(mail_hotel, rooms_inquiry(30))
@@ -150,7 +148,7 @@ async def test_outgoing_letter_is_not_moved(
 
 
 async def test_other_hotel_does_not_see_letter(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     incoming = await _incoming(mail_hotel, fake_mailbox)
     other = await make_hotel("hotel-other")

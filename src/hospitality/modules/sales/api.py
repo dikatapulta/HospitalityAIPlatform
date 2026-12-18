@@ -128,6 +128,7 @@ from hospitality.modules.sales.mail_feed import (
 from hospitality.modules.sales.mail_inbox import (
     create_inquiry_from_message,
     dismiss_message,
+    find_inquiry_id,
     move_message,
 )
 from hospitality.modules.sales.mail_ingest import (
@@ -138,6 +139,8 @@ from hospitality.modules.sales.mail_ingest import (
 )
 from hospitality.modules.sales.mail_models import AttachmentState, DeliveryState, MessageDirection
 from hospitality.modules.sales.mail_schemas import (
+    MAX_DRAFT_TEXT,
+    MAX_RECIPIENTS,
     AttachmentRead,
     InboxInquiry,
     InquiryMail,
@@ -295,6 +298,8 @@ from hospitality.platform.sales_access import (
 )
 
 __all__ = [
+    "MAX_DRAFT_TEXT",
+    "MAX_RECIPIENTS",
     "AgreementInput",
     "AgreementRate",
     "AgreementRead",
@@ -464,6 +469,7 @@ __all__ = [
     "enforce_sales_retention",
     "erase_person",
     "expire_quotes",
+    "find_inquiry_id",
     "find_person",
     "find_similar_inquiries",
     "get_client",

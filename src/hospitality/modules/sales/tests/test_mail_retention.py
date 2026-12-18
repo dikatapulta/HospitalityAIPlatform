@@ -10,13 +10,13 @@ from typing import Any
 
 from sqlalchemy import func, select, update
 
-from hospitality.integrations.mailbox.fake import FakeMailboxAdapter
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.mail_models import SalesMessage
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.tests.conftest import (
     ROOMS_MAILBOX,
     Hotel,
+    MailboxJournal,
     create,
     letter,
     rooms_inquiry,
@@ -54,7 +54,7 @@ async def _run(hotel: Hotel) -> sales_api.SalesRetention:
         return await sales_api.enforce_sales_retention(utc_now())
 
 
-async def _filed_letter(hotel: Hotel, fake_mailbox: FakeMailboxAdapter, key: str) -> uuid.UUID:
+async def _filed_letter(hotel: Hotel, fake_mailbox: MailboxJournal, key: str) -> uuid.UUID:
     """Запрос с письмом клиента и вложением: письмо — «К запросу…»."""
     inquiry = await create(hotel, rooms_inquiry(20))
     fake_mailbox.deliver(hotel.tenant_id, ROOMS_MAILBOX, letter(key, attachments=[PDF]))
@@ -67,7 +67,7 @@ async def _filed_letter(hotel: Hotel, fake_mailbox: FakeMailboxAdapter, key: str
 
 
 async def test_attachments_go_after_term_and_letter_stays(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry_id = await _filed_letter(mail_hotel, fake_mailbox, "a")
     await _set(mail_hotel, SalesInquiry, inquiry_id, closed_at=utc_now() - timedelta(days=60))
@@ -85,7 +85,7 @@ async def test_attachments_go_after_term_and_letter_stays(
 
 
 async def test_letters_go_with_inquiry_feed_and_late_reply_goes_to_inbox(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     inquiry_id = await _filed_letter(mail_hotel, fake_mailbox, "a")
     await _set(mail_hotel, SalesInquiry, inquiry_id, closed_at=utc_now() - timedelta(days=366))
@@ -106,7 +106,7 @@ async def test_letters_go_with_inquiry_feed_and_late_reply_goes_to_inbox(
 
 
 async def test_inbox_and_dismissed_letters_expire(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     for key, minutes_ago in (("old", 91 * 24 * 60), ("fresh", 5), ("dismissed", 5)):
         attachments = [PDF] if key == "old" else []
@@ -138,7 +138,7 @@ async def test_inbox_and_dismissed_letters_expire(
 
 
 async def test_erase_person_erases_letters_by_address(
-    mail_hotel: Hotel, fake_mailbox: FakeMailboxAdapter
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:
     with tenant_context(mail_hotel.tenant_id):
         client = await sales_api.create_client(
