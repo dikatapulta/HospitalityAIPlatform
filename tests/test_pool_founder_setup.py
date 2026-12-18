@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import plistlib
 import subprocess
 from pathlib import Path
 
@@ -69,4 +70,18 @@ def test_missing_settings_file_is_created(tmp_path: Path) -> None:
         "environment",
         "allow",
         "soft_deny",
+    }
+
+
+def test_boot_service_returns_sleep_and_nothing_else() -> None:
+    """Запрет сна переживает перезагрузку: служба загрузки снимает его при каждом включении."""
+    printed = subprocess.run(["bash", str(SCRIPT), "plist"], capture_output=True, check=True)
+
+    service = plistlib.loads(printed.stdout)
+
+    assert service["ProgramArguments"] == ["/usr/bin/pmset", "-a", "disablesleep", "0"]
+    assert service["RunAtLoad"] is True and set(service) == {
+        "Label",
+        "ProgramArguments",
+        "RunAtLoad",
     }
