@@ -112,7 +112,10 @@ def test_sales_config_defaults_are_spec_section_10() -> None:
     assert [item.label for item in rules.lost_reasons][-1] == "Другое"
     assert rules.lost_reason_label("same_group") == "Группа пришла через другого заказчика"
     assert rules.lost_reason_label("nope") is None
-    assert len(DEFAULT_LOST_REASONS) == 8
+    assert len(DEFAULT_LOST_REASONS) == 9
+    # «Дубль» ставит объединение (#1602): подпись есть и у отеля, чей список его не называет.
+    own = SalesConfig.model_validate({"lost_reasons": [{"key": "price", "label": "Цена"}]})
+    assert rules.lost_reason_label("duplicate") == own.lost_reason_label("duplicate") == "Дубль"
 
 
 @pytest.mark.parametrize(
