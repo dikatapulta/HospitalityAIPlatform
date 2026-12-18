@@ -246,15 +246,17 @@ spawn_tick() {
     local id busy limit
     for id in $(ids_in_state ended); do reap "$id"; done
     if [ "$SUPERVISE" = 1 ]; then supervise merge-worker; fi # ops/pool-supervise.sh
+    # shellcheck disable=SC2034 # читает ops/pool-spawn-work.sh: пусто — в этом ходу не спрашивали
+    WORK_RC=""
+    cloud_open_ready # ops/pool-cloud.sh: PR из готовых облачных веток — и на паузе, модели не тратит
     if [ -f "$PAUSE_FLAG" ]; then say_once "пауза — новых окон нет"; return 0; fi
     if held; then say_once "стою до $(clock "$(held_till)" '%H:%M')"; return 0; fi
+    cloud_launch_tick # облачные окна номеров и памяти Mac не занимают — до их проверки
     busy="$(busy_count)" limit="$(cap)"
     if [ "$busy" -ge "$limit" ]; then say_once "окон ${busy} — предел ${limit}, новых нет"; return 0; fi
     if ! memory_allows "$busy"; then say_once "давление памяти $(memory_level) при ${busy} окнах — жду"; return 0; fi
     if ! SNAP="$(snapshot idle 2>/dev/null)"; then say_once "GitHub не отвечает — жду"; return 0; fi
     id="$(next_wanted)"
-    # shellcheck disable=SC2034 # читает ops/pool-spawn-work.sh: пусто — в этом ходу не спрашивали
-    WORK_RC=""
     if [ -n "$id" ]; then
         launch "$id" "$(rec_get "$id" want)"
     # ultra раньше fable: окно ultra на пункте Fable тоже тратит час Fable, и обычное окно
