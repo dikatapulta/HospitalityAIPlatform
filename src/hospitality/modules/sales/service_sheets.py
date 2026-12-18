@@ -3,7 +3,7 @@
 Службы видят лист без отметки раздела: страницу открывает служба сотрудника среди получателей
 последней версии; менеджер отеля видит все. Гостей поимённо видит ресепшен, остальные — числа.
 «Принято» ставится на последнюю версию: прежняя — 002 («лист изменился»). Листы без «Принято»
-за `sheet_ack_hours` до заезда отдаёт `sheets_awaiting_ack` — правилу задач менеджеру (#1514).
+за `sheet_ack_hours` до заезда отдаёт `sheets_awaiting_ack` — правилу задач менеджеру (#1654).
 """
 
 from __future__ import annotations
@@ -140,7 +140,7 @@ def arrival_moment(sheet: SalesSheet | SheetRead, config: TenantConfig) -> datet
 
 async def sheets_awaiting_ack(now: datetime) -> list[SheetAwaitingAck]:
     """Последние листы открытых групп без «Принято» какой-то службы, когда до заезда осталось
-    меньше `sheet_ack_hours` (для задачи менеджеру, #1514). Под `tenant_context` вызывающего."""
+    меньше `sheet_ack_hours` (для задачи менеджеру, #1654). Под `tenant_context` вызывающего."""
     config = await load_config(check_flag=False)
     window = timedelta(hours=config.sales.sheet_ack_hours)
     result: list[SheetAwaitingAck] = []

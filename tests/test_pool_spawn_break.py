@@ -94,7 +94,7 @@ def test_mac_sleep_is_one_journal_entry_after_the_pool_wakes(pool: Pool) -> None
     assert "Mac спал, запись в журнале" in out
     text = pool.journal.read_text()
     assert text.count("· Сторож · пул стоял 60 мин, с ") == 1
-    assert "От тебя: ничего, если Mac усыпили нарочно" in text
+    assert "От тебя: ничего, если Mac был на батарее или усыплён нарочно" in text
 
 
 def test_ordinary_gap_between_ticks_is_not_a_stall(pool: Pool) -> None:
