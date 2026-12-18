@@ -3,7 +3,8 @@
 # доработку и merge, ожидание работы без трат, журнал основателя; конвейер слияния —
 # ops/pool-merge.sh и ops/pool-merge-check.sh, вердикт ревью и постановка в очередь —
 # ops/pool-verdict.sh, свои авторы — ops/pool-trust.sh, «занять номер» — ops/pool-reserve.sh, сторож безголовых окон —
-# ops/pool-spawn.sh, ops/pool-spawn-reap.sh, ops/pool-spawn-work.sh и ops/pool-spawn-ctl.sh, надзор за воркером
+# ops/pool-spawn.sh, ops/pool-spawn-reap.sh, ops/pool-spawn-work.sh и ops/pool-spawn-ctl.sh, облачные окна
+# (запуск меткой, PR из их веток) — ops/pool-cloud.sh, надзор за воркером
 # и сторожем — ops/pool-supervise.sh, чистка копий — ops/pool-clean.sh (подключаются ниже). Шаги окна и окна-диспетчера — docs/QUEUE.md,
 # раздел «Пул окон».
 #
@@ -59,6 +60,9 @@ ops/pool.sh — пул окон (docs/QUEUE.md, «Пул окон»)
   make-room [K]               пауза и остановить K окон: сначала ждущие, потом самые молодые
   windows [N]                 сторожу: держать не больше N окон (N = номеров — снять предел)
   idle                        безголовое окно: брать нечего (вместо wait work)
+  cloud [N]                   облачных окон разом не больше N (0 — не запускать); без N — показать
+  cloud-launch <issue> [вид]  пункт — облачному окну, меткой: вид high (по умолчанию), xhigh или fable
+  cloud-open                  сторожа нет: открыть PR из готовых облачных веток одним проходом
   clean-worktrees [--yes]     копии в .claude/worktrees: что удалить и почему; --yes — удалить
   free <замок>                снять замок вручную — только по слову основателя
 EOF
@@ -345,6 +349,7 @@ cmd_status() {
     fi
     merge_status
     spawn_status
+    cloud_status
     for q in "$POOL_DIR"/ask/*.md; do
         [ -f "$q" ] || continue
         [ -f "${q%.md}.answer" ] && continue
@@ -432,6 +437,8 @@ cmd_wait() {
 . "$(dirname "$0")/pool-spawn-work.sh"
 # shellcheck source=ops/pool-spawn-ctl.sh
 . "$(dirname "$0")/pool-spawn-ctl.sh"
+# shellcheck source=ops/pool-cloud.sh
+. "$(dirname "$0")/pool-cloud.sh"
 # shellcheck source=ops/pool-supervise.sh
 . "$(dirname "$0")/pool-supervise.sh"
 # shellcheck source=ops/pool-clean.sh
@@ -461,6 +468,7 @@ merge-worker) cmd_merge_worker ;;
 merge-enter) cmd_merge_enter ;;
 merge-leave) cmd_merge_leave ;;
 spawner | pause | resume | make-room | windows | idle | _run) spawn_cmd "$cmd" "$@" ;;
+cloud | cloud-launch | cloud-open) cloud_cmd "$cmd" "$@" ;;
 clean-worktrees) cmd_clean_worktrees "$@" ;;
 free) cmd_free "$@" ;;
 help | -h | --help) usage ;;
