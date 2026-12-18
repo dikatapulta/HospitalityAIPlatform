@@ -359,6 +359,33 @@ def test_stuck_launch_label_is_removed_on_next_tick(launcher: Cloud) -> None:
     )
 
 
+@pytest.mark.parametrize("answer", ["label-set", "label-not-set", "unknown"])
+def test_error_on_launch_label_never_starts_a_second_window(launcher: Cloud, answer: str) -> None:
+    """Ошибка ответа GitHub на метку запуска не значит, что метка не встала.
+
+    Метка на issue есть или узнать не вышло — окно могло стартовать: заявка остаётся, метка
+    запуска снимается, второго запуска нет. Метки нет — запуска не было: следующий ход повторит.
+    """
+    launcher.pool.queue("- **#5** [облако] — один пункт облака — **Opus 5.5 `xhigh`**")
+    flag = (
+        "fail-add-облако-пуск-xhigh"
+        if answer == "label-not-set"
+        else "fail-late-add-облако-пуск-xhigh"
+    )
+    (launcher.fake / flag).touch()
+    if answer == "unknown":
+        (launcher.fake / "fail-issue-view").touch()
+
+    launcher.tick()
+    for name in (flag, "fail-issue-view"):
+        (launcher.fake / name).unlink(missing_ok=True)
+    launcher.tick()
+
+    starts = [line for line in launcher.label_log() if line.startswith("add 5 облако-пуск-")]
+    assert launcher.labels_of(5) == ["облако"], "заявка стоит, метка запуска снята"
+    assert len(starts) == 1, "на пункт — одно облачное окно"
+
+
 def test_window_with_human_launches_item_by_command(launcher: Cloud) -> None:
     window = launcher.pool.window()
 
