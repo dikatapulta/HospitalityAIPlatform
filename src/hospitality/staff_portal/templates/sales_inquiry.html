@@ -1,5 +1,6 @@
 {# Карточка запроса «Продаж» (spec 0098 §4–§5, §7; #1513, #1642). Контекст — sales_views.page_context
-   + sales_card.inquiry_context + sales_mail.mail_context. Переписка — _sales_mail.html,
+   + sales_card.inquiry_context + sales_mail.mail_context + sales_timeline.timeline_context.
+   «История» — _sales_history.html (spec 0098 §7, Н-4), переписка — _sales_mail.html,
    коммерческое предложение — _sales_quote.html, группа — _sales_group.html (spec 0098 §6),
    деньги — _sales_money.html (окно «Подтвердить оплату» — _memo_confirm.html).
    Кнопки — когда модуль даст действие (inquiry.editable, can_take, can_pass, can_unassign);
@@ -100,6 +101,7 @@
 </section>
 
 {% include "_sales_card_tasks.html" %}
+{% include "_sales_history.html" %}
 {% include "_sales_mail.html" %}
 {% include "_sales_quote.html" %}
 {% if group %}{% include "_sales_group.html" %}{% endif %}

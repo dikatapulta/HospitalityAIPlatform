@@ -269,6 +269,8 @@ class InquiryRead(BaseModel):
     confirmed_at: datetime | None
     closed_at: datetime | None
     created_at: datetime
+    # Лента обезличена сроком или стиранием: запись в неё — 002, объединение — 010.
+    anonymized_at: datetime | None = None
     milestones: list[MilestoneRead] = []
     next_step: MilestoneKey | None = None
     # «Брони до {n} номеров ведёт отдел бронирования» — кнопки «Передать» и «Оставить» (§4).

@@ -1,5 +1,6 @@
 {# Карточка клиента «Продаж» (spec 0098 §3; #1513): условия, контакты, «Что помнить», история
-   запросов по всем ролям. Контекст — sales_views.page_context + sales_card.client_context.
+   запросов по всем ролям, «Объединить клиентов» — _sales_client_merge.html (spec 0098 §7).
+   Контекст — sales_views.page_context + sales_card.client_context + sales_timeline.client_merge_context.
    Формы — у того, кто ведёт запросы (can_edit). Контракт селекторов — шапка sales.html;
    тарифы договора — строки [data-rate] с полями [data-rate-type] и [data-rate-value]
    (sales.js собирает непустые в rates). #}
@@ -141,6 +142,7 @@
   <p class="card hint">Запросов от этого клиента пока нет.</p>
   {% endif %}
 </section>
+{% include "_sales_client_merge.html" %}
 </div>
 <script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
 {% endblock %}
