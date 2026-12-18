@@ -87,11 +87,13 @@ from hospitality.staff_portal import (
     requests_pages,
     room_service_pages,
     sales_api,
+    sales_group_api,
     sales_mail,
     sales_mail_api,
     sales_money_api,
     sales_pages,
     sales_quotes_api,
+    sales_sheets,
     showroom_api,
     showroom_pages,
     staff_help_api,
@@ -213,6 +215,7 @@ router.include_router(memos_pages.router)
 router.include_router(timesheet_pages.router)
 router.include_router(sales_pages.router)
 router.include_router(sales_mail.router)
+router.include_router(sales_sheets.router)
 router.include_router(management_pages.router)
 router.include_router(demo_pages.router)
 router.include_router(problem_pages.router)
@@ -261,3 +264,4 @@ router.include_router(sales_api.router)
 router.include_router(sales_quotes_api.router)
 router.include_router(sales_mail_api.router)
 router.include_router(sales_money_api.router)
+router.include_router(sales_group_api.router)

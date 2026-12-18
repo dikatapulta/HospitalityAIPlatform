@@ -1,0 +1,1 @@
+- [ ] 18.12 — ревью PR #1651 — проверка `ck_sales_rooming_rows_rejected_has_reason` (миграция 0119: `(pms_status = 'rejected') = (pms_reason IS NOT NULL)`) при `pms_status IS NULL` даёт NULL и пропускает причину без отметки; держит это сейчас только схема `PmsMark`. Следующей миграцией продаж — `(pms_status IS NOT DISTINCT FROM 'rejected') = (pms_reason IS NOT NULL)`.

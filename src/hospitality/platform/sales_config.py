@@ -143,6 +143,10 @@ class SalesConfig(BaseModel):
     prepayment_days: int | None = Field(default=None, ge=0, le=365)
     free_reduction_days: int | None = Field(default=None, ge=0, le=365)
     final_list_days: int = Field(default=3, ge=0, le=60)
+    # Лист заезда группы (§6): службы-получатели — ключи служб отеля; пусто — «Отправить
+    # службам» отвечает 008. Лист без «Принято» за столько часов до заезда — задача менеджеру.
+    group_sheet_services: tuple[str, ...] = ()
+    sheet_ack_hours: int = Field(default=48, ge=1, le=720)
     # Один бесплатный номер на столько платных (§5); None — строки нет.
     comp_rooms_per: int | None = Field(default=None, ge=2, le=100)
     # Цена группы (§5, §10): договорной тариф группе не подставляется, утверждает руководитель.
@@ -199,6 +203,15 @@ class SalesConfig(BaseModel):
     def _mailboxes_unique(cls, value: tuple[SalesMailbox, ...]) -> tuple[SalesMailbox, ...]:
         if len({box.address for box in value}) != len(value):
             raise ValueError("mailbox addresses must be unique")
+        return value
+
+    @field_validator("group_sheet_services")
+    @classmethod
+    def _services_are_keys(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value) or len(value) > _MAX_LIST_ITEMS:
+            raise ValueError(f"group_sheet_services must be unique, at most {_MAX_LIST_ITEMS}")
+        if not all(CATEGORY_KEY_PATTERN.fullmatch(key) for key in value):
+            raise ValueError("group_sheet_services must be service keys")
         return value
 
     @field_validator("group_manager_ids")

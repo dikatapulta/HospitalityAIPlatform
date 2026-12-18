@@ -1,11 +1,11 @@
 """продажи: почта отдела — лента переписки запроса и «Входящие без запроса»
 
 Revision ID: 0120
-Revises: 0117
+Revises: 0119
 Create Date: 2026-12-18
 
 Spec 0098 §3, §7 и spec 0100 §3 (issue #1516). Номер 0118 занят веткой #1514: кто сливается
-вторым, ставит `down_revision` на миграцию первого.
+вторым, ставит `down_revision` на миграцию первого; 0119 (#1515) уже в `main`.
 
 - `sales_messages` — письма общего ящика отдела: входящие и исходящие, тема и текст —
   шифртекст, адреса — открыто (цепочка, контакт, стирание по адресу), вложения — список файлов
@@ -28,7 +28,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.sql.schema import SchemaItem
 
 revision = "0120"
-down_revision = "0117"
+down_revision = "0119"
 branch_labels = None
 depends_on = None
 

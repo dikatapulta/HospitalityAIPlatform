@@ -15,6 +15,8 @@
   без исключений до её новой редакции: и лента, и контакт или частный заказчик, заведённые
   по этому запросу (созданы не раньше него).
 - **Замещение** — через `SUBSTITUTION_RETENTION_DAYS` после последнего дня.
+- **Строки списка гостей** — как данные гостя, от выезда группы или дня отмены
+  (`group_retention.py`); срок платформы, идёт всегда.
 
 Сроки отеля не читаются (конфиг не задан, дрейф) — шаги с ними пропускаются с WARNING: срок
 неизвестен, короче него не стираем (канон `memos/retention.py`). Сроки витрины и замещений —
@@ -30,6 +32,7 @@ from typing import Final, NamedTuple
 from sqlalchemy import ColumnElement, delete, exists, or_, select
 
 from hospitality.modules.sales.client_models import SalesClient, SalesContact
+from hospitality.modules.sales.group_retention import enforce_rooming_retention
 from hospitality.modules.sales.mail_retention import enforce_mail_retention
 from hospitality.modules.sales.models import SalesInquiry, SalesSubstitution
 from hospitality.modules.sales.money_models import SalesReceipt, SalesReceiptAllocation
@@ -73,6 +76,8 @@ class SalesRetention(NamedTuple):
     messages_deleted: int
     # Файлы вложений переписки: срок после закрытия, удалённые письма «Входящих».
     attachments_deleted: int
+    # Строки списков гостей групп (spec 0108 §5) — срок данных гостя.
+    rooming_rows_deleted: int = 0
 
 
 def _had_deal() -> ColumnElement[bool]:
@@ -114,8 +119,9 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
         substitutions = await rowcount(
             session, delete(SalesSubstitution).where(SalesSubstitution.ends_on < last_day)
         )
+    rooming = await enforce_rooming_retention(now)
     return SalesRetention(
-        inquiries, clients, contacts, substitutions, receipts, messages, attachments
+        inquiries, clients, contacts, substitutions, receipts, messages, attachments, rooming
     )
 
 

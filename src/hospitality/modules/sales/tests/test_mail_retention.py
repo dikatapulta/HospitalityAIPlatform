@@ -137,14 +137,17 @@ async def test_inbox_and_dismissed_letters_expire(
         inbox["dismissed"].id,
         dismissed_at=utc_now() - timedelta(days=29),
     )
-    assert (await _run(mail_hotel))[-2:] == (1, 1)  # старое и его файл; «Не запрос» ещё ждёт
+    done = await _run(mail_hotel)
+    # Старое и его файл; «Не запрос» ещё ждёт.
+    assert (done.messages_deleted, done.attachments_deleted) == (1, 1)
     await _set(
         mail_hotel,
         SalesMessage,
         inbox["dismissed"].id,
         dismissed_at=utc_now() - timedelta(days=31),
     )
-    assert (await _run(mail_hotel))[-2:] == (1, 0)
+    done = await _run(mail_hotel)
+    assert (done.messages_deleted, done.attachments_deleted) == (1, 0)
     assert [row.id for row in await _rows(mail_hotel)] == [inbox["fresh"].id]
     assert await _files(mail_hotel) == 0
 
