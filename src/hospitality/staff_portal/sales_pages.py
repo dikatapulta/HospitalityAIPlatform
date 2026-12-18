@@ -19,7 +19,14 @@ from fastapi.responses import HTMLResponse
 
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.files import attachment_disposition
-from hospitality.staff_portal import pages, sales, sales_card, sales_money, sales_views
+from hospitality.staff_portal import (
+    pages,
+    sales,
+    sales_card,
+    sales_mail,
+    sales_money,
+    sales_views,
+)
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -116,6 +123,8 @@ async def sales_inquiry_page(request: Request, tenant_slug: str, inquiry_id: uui
     actor = await sales.actor_of(result)
     context = sales_views.page_context(result, actor, config, sales_views.TAB_INQUIRIES)
     context.update(await sales_card.inquiry_context(result, actor, config, inquiry_id))
+    read = await sales_api.get_inquiry(actor, inquiry_id)  # карточка выше уже проверила доступ
+    context.update(await sales_mail.mail_context(result, actor, config, read))
     return await pages.hotel_page(result, "sales_inquiry.html", **context)
 
 

@@ -57,6 +57,12 @@ from hospitality.modules.room_service import (
 from hospitality.modules.sales import (
     client_models as sales_client_models,  # noqa: F401  (spec 0098 §3, клиенты)
 )
+from hospitality.modules.sales import (
+    group_models as sales_group_models,  # noqa: F401  (spec 0098 §6, группа)
+)
+from hospitality.modules.sales import (
+    mail_models as sales_mail_models,  # noqa: F401  (spec 0100 §3, переписка)
+)
 from hospitality.modules.sales import models as sales_models  # noqa: F401  (spec 0098)
 from hospitality.modules.sales import (
     money_models as sales_money_models,  # noqa: F401  (spec 0107)

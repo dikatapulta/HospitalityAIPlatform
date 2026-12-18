@@ -28,8 +28,11 @@ from hospitality.staff_portal import sales
 TAB_INQUIRIES: Final = "inquiries"
 TAB_CLIENTS: Final = "clients"
 TAB_MONEY: Final = "money"
+# «Входящие без запроса» — письма ящиков отделов, которые не легли в запрос (`sales_mail.py`).
+TAB_INBOX: Final = "inbox"
 _TABS: Final = (
     (TAB_INQUIRIES, "Запросы", ""),
+    (TAB_INBOX, "Входящие", "/inbox"),
     (TAB_CLIENTS, "Клиенты", "/clients"),
     (TAB_MONEY, "Деньги", "/money"),
 )
@@ -163,7 +166,8 @@ def page_context(
         "tabs": [
             {"key": key, "title": title, "href": base + tail, "current": key == tab}
             for key, title, tail in _TABS
-            if key != TAB_MONEY or sales.money_departments(actor)
+            if (key != TAB_MONEY or sales.money_departments(actor))
+            and (key != TAB_INBOX or actor.works_anywhere)
         ],
         "base": base,
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/sales",

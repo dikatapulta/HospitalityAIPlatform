@@ -76,6 +76,10 @@ NOT_REDELIVERED = {
     # Алерт о дневном потолке исходящих WhatsApp (spec 0102 §4.6) — как у суперадмина:
     # повтор доставки — повтор алерта команде, дубль безвреден, пропуск — нет.
     "whatsapp_outbound.ceiling_reached",
+    # Письмо отдела продаж клиенту (spec 0100 §3): ключ повтора — `Message-ID` из id строки,
+    # повтор доставки — в тестах модуля (`modules/sales/tests/test_mail_send.py`: письмо
+    # уходит один раз); сценарий здесь без «Продаж».
+    "sales_mail.queued",
 }
 STAFF_CHAT = "staff-default"
 CHATS = {"telegram": "100", "web": "w-1"}
