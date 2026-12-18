@@ -35,6 +35,7 @@ EXPECTED_SUBSCRIBERS = {
         "hospitality.channels.web.table.messages.on_request_status_changed",
         "hospitality.modules.table_booking.reopen.withdraw_answer_on_reopen",
     ],
+    "sales_mail.queued": ["hospitality.modules.sales.mail_send.deliver_queued_mail"],
     "staff.superadmin_acted": [
         "hospitality.platform.superadmin_alerts.build_superadmin_alert_handler"
         ".<locals>.notify_superadmin_acted",
