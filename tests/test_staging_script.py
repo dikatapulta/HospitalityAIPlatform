@@ -193,6 +193,8 @@ def test_set_replaces_the_line_and_keeps_the_rest_and_the_file_mode(server: Serv
         "COMPOSE_PROJECT_NAME",
         "COMPOSE_FILE",
         "COMPOSE_PROFILES",
+        "VIRUS_SCAN_BACKEND",
+        "CLAMAV_HOST",
         "DOCKER_HOST",
         "APP_MEM_LIMIT",
         "DB_CPUS",
@@ -209,6 +211,18 @@ def test_secret_path_and_compose_names_are_refused_before_ssh(server: Server, na
 
     assert refused.returncode == 2
     assert "отказ" in refused.stderr
+    assert server.ssh_commands() == []
+
+
+@pytest.mark.parametrize("name", ["COMPOSE_PROFILES", "VIRUS_SCAN_BACKEND", "CLAMAV_HOST"])
+def test_antivirus_is_refused_with_its_own_reason(server: Server, name: str) -> None:
+    # Слово основателя 18.12 (PR #1669): антивирус на staging не включает никто, и отказ
+    # называет причину, а не отсылает к окну с человеком.
+    refused = server.run("set", name, "antivirus")
+
+    assert refused.returncode == 2
+    assert "#1406" in refused.stderr
+    assert "окно с человеком" not in refused.stderr
     assert server.ssh_commands() == []
 
 

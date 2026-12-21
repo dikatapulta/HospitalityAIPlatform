@@ -19,9 +19,11 @@
 #
 # Секреты вводит только основатель: имя с KEY, TOKEN, SECRET, PASS, DSN, URL и подобными — отказ;
 # имя пути (_FILE, _DIR, _PATH) — отказ: путь можно навести на файлы копии (туннель, бэкапы);
-# COMPOSE_* — отказ: COMPOSE_PROJECT_NAME увёл бы деплой staging на проект копии,
-# а COMPOSE_PROFILES и *_MEM_LIMIT / *_CPUS делят память сервера с копией (ClamAV — 1,2–2,4 ГБ;
-# pilot-copy.md, «Документы гостя для АВР»). *BUDGET* и SENTRY_ENVIRONMENT — отказ: потолок трат
+# COMPOSE_* — отказ: COMPOSE_PROJECT_NAME увёл бы деплой staging на проект копии; *_MEM_LIMIT /
+# *_CPUS — отказ: память сервера общая с копией. Антивирус на staging не включает никто — ни
+# COMPOSE_PROFILES, ни VIRUS_SCAN_BACKEND и CLAMAV_*: ClamAV берёт 1,2–2,4 ГБ (pilot-copy.md,
+# «Документы гостя для АВР»), он — на сервере гостиницы (#1406, слово основателя 18.12, PR #1669).
+# *BUDGET* и SENTRY_ENVIRONMENT — отказ: потолок трат
 # модели и метка алертов staging. `tool` идёт с пустыми ключами провайдеров модели: платный
 # прогон — только ops/paid-run.sh. `set` и `apply` ждут замок деплоя (.deploy.lock, #286): .env переписывает
 # и деплой из CI.
@@ -55,6 +57,8 @@ name_refusal() {
     local name="$1"
     if [[ ! "$name" =~ ^[A-Z][A-Z0-9_]{0,63}$ ]]; then
         echo "имя переменной — латиница в верхнем регистре, цифры и _, а не «${name}»"
+    elif [[ "$name" == COMPOSE_PROFILES || "$name" == VIRUS_SCAN_BACKEND || "$name" == CLAMAV_* ]]; then
+        echo "${name}: антивирус на staging не включается — только на сервере гостиницы вместе с вложениями (#1406, слово основателя 18.12)"
     elif [[ "$name" =~ (KEY|TOKEN|SECRET|PASS|PWD|DSN|URL|CRED|PRIVATE|AUTH|CERT|SALT) ]]; then
         echo "${name} — секрет или адрес с секретом: значение вводит только основатель"
     elif [[ "$name" =~ _(FILE|DIR|PATH)$ ]]; then
