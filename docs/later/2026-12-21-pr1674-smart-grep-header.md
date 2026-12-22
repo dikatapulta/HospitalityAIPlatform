@@ -1,0 +1,1 @@
+- [ ] 21.12 — ревью PR #1674 — [hotel-server.md](../runbooks/hotel-server.md), 2.0.6: `grep` после `smartctl -x` срезает у SATA-диска строку заголовка таблицы атрибутов (`ID# ATTRIBUTE_NAME … VALUE WORST THRESH FAIL RAW_VALUE`), а таблица шага велит читать столбцы `VALUE` и `RAW_VALUE` по имени — без заголовка их легко перепутать. Добавить `|attribute_name` в шаблон `grep`.
