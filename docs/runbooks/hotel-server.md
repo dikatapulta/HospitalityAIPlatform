@@ -571,6 +571,40 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    [pilot-copy.md](pilot-copy.md), «Выпуск в отель» и «Обновить копию», с
    `ssh <ssh-хост>.necturn.com` вместо `ssh deploy@<IP>`. Тем же днём — PR: «Что это и где
    живёт» и «Известные отличия» в pilot-copy.md, раздел 2а [secrets.md](secrets.md).
+9. **Учебное восстановление — утром после первой ночи, до шага 4.3** (слово основателя 22.12.2026).
+   Агент (п. 7) проверяет только, что дамп открывается новым ключом age; что из него собирается
+   целая база, а архив файлов читается до конца, видно лишь здесь — а после 4.3 прежней копии уже
+   нет. Ночной дамп разворачивается в отдельной базе в памяти сервера: рабочую базу эти команды
+   только читают, открытые данные на диск не пишут. На сервере отеля:
+   ```bash
+   docker run -d --rm --name rehearsal-db --network none --tmpfs /var/lib/postgresql/data \
+     -e POSTGRES_USER="$(grep '^POSTGRES_USER=' .env | cut -d= -f2-)" -e POSTGRES_DB=rehearsal \
+     -e POSTGRES_HOST_AUTH_METHOD=trust pgvector/pgvector:pg16
+   until docker exec rehearsal-db pg_isready -q -h 127.0.0.1; do sleep 1; done
+   rehearsal() { docker exec -i rehearsal-db sh -c 'psql -U "$POSTGRES_USER" -d rehearsal -At'; }
+   echo 'CREATE ROLE hospitality_app NOLOGIN;' | rehearsal
+   ```
+   На Mac — свежий ночной дамп агент (п. 7) уже забрал. Метка в имени — по UTC: бэкап в 03:15 по
+   Алматы — это `T2215…Z` вчерашней даты; дата старше — сначала разобраться с агентом:
+   ```bash
+   F="$(ls -1 ~/necturn-pilot-backups/hospitality-*.dump.age | tail -1)"; echo "$F"
+   age -d -i ~/.config/age/hotel-server.key "$F" | ssh <ssh-хост>.necturn.com \
+     "docker exec -i rehearsal-db sh -c 'pg_restore -U \$POSTGRES_USER -d rehearsal --no-owner --exit-on-error'" &&
+     echo '✔ дамп открылся и восстановлен'
+   age -d -i ~/.config/age/hotel-server.key "${F%.dump.age}.files.tar.age" | tar -tf - | grep -vc '/$'
+   ```
+   Снова на сервере, в том же окне, — сверка с рабочей базой (`sql` — как в части 3):
+   ```bash
+   Q="$(for t in tenants stays messages service_requests memos uploaded_files; do echo "SELECT '$t', count(*) FROM $t;"; done)"
+   echo "$Q" | rehearsal; echo '--- рабочая'; echo "$Q" | sql
+   dc exec -T app find /var/lib/hospitality/files -type f | wc -l
+   docker stop rehearsal-db        # база в памяти исчезает вместе с контейнером
+   ```
+   Норма: строка с `✔`; числа двух списков совпадают или расходятся на записанное и удалённое по
+   сроку после 03:15; файлов в архиве столько же, сколько на сервере, с той же поправкой.
+   `no identity matched` — дамп закрыт не этим ключом. Галочки нет или числа не сходятся — шаг 4.3
+   не делать, сказать окну: прежняя копия пока единственная проверенная. Итог — строкой в журнал
+   [restore.md](restore.md): дата, длительность, сошлось ли, без данных отеля.
 
 **Откат до шага 4.3** — на сервере отеля `dc stop cloudflared` и вернуть JSON и
 `cloudflared/config.yml` проверочного туннеля на место кредов `hospitality-pilot`: одного `stop` мало,
@@ -579,6 +613,8 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 после п. 5 при этом не вернётся.
 
 ### 4.3. Удаление с прежнего сервера — не позже 5 рабочих дней (п. 4.3.2)
+
+Только после учебного восстановления (4.2, п. 9): удалённое здесь не вернуть.
 
 1. На staging-сервере, в каталоге копии:
    ```bash
