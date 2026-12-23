@@ -169,7 +169,17 @@ function feedback(bubble, state) {
 // Сообщение сервера — в ленту, если его там ещё нет: своё сообщение гостя опрос узнаёт
 // по client_message_id, остальное — по id. Фото гостя (spec 0081) — картинкой.
 function show(m) {
-  if (shown.has(m.id) || shown.has(m.client_message_id)) return;
+  if (shown.has(m.id)) return;
+  if (shown.has(m.client_message_id)) {
+    // Ответ отправки оборвался, а ход прошёл (#1687): «Не доставлено» — уже неправда, и текст
+    // в поле не должен уйти вторым ходом.
+    if (retry && retry.cid === m.client_message_id) {
+      retry.mine.classList.remove("failed"); retry.mine.nextSibling.remove();
+      if (input.value === retry.text) input.value = "";
+      retry = null;
+    }
+    return;
+  }
   shown.add(m.id);
   const div = append(m.direction, m.text, m.created_at);
   // Фото гостя (spec 0081): загрузчик картинки — только в странице, где фото включены.
