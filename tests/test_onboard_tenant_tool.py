@@ -962,7 +962,13 @@ async def test_onboarding_keeps_sales_settings_of_existing_tenant() -> None:
 async def test_onboarding_keeps_shift_handover_settings_of_existing_tenant() -> None:
     """Передача смены (spec 0103 §9): флаг, смены и банки отеля задаёт суперадмин на сервере
     отеля, профиль их не несёт — повторный онбординг блок не стирает (класс #177)."""
-    await onboard_tenant(slug=_SLUG, name="Pilot Hotel", profile=_profile(), reception_phone=None)
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_category_key="housekeeping",
+    )
     config = await _stored_config()
     assert config.shift_handover == ShiftHandoverConfig()
     rules = ShiftHandoverConfig(enabled=True, banks=("Банк Альфа", "Банк Бета"), trial=False)

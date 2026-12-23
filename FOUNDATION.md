@@ -139,6 +139,7 @@
 │  showroom/      — 3D-витрина: сцена, запросы групп и на бронирование (ADR-025)        │
 │  sales/         — продажи: клиенты, запросы отделов номеров и залов, расчёт (ADR-030) │
 │  timesheet/     — табель рабочего времени из отметок терминалов (ADR-028)             │
+│  shift_handover/ — передача смены ресепшена: касса по бланку отеля (ADR-034)          │
 │  analytics/     — витрины и отчёты                                                    │
 │                                                                                       │
 │  platform/      — тенанты, пользователи, RBAC, аудит, конфигурация, фиче-флаги        │
@@ -353,7 +354,7 @@ LLM-провайдер недоступен → канал сообщает го
 │       ├── platform/        # тенанты, пользователи, RBAC, аудит, конфиг
 │       ├── channels/        # telegram, whatsapp, email, web — нормализация
 │       ├── ai/              # gateway/, orchestrator, tools/, rag/, prompts/, evals/
-│       ├── modules/         # guests, requests, housekeeping, concierge, stays, documents, budgets, feedback, mentor, showroom, sales, timesheet, analytics
+│       ├── modules/         # guests, requests, housekeeping, concierge, stays, documents, budgets, feedback, mentor, showroom, sales, timesheet, shift_handover, analytics
 │       ├── integrations/    # адаптеры портов: opera, onec, google_maps, dgis, kaspi, ...
 │       └── shared/          # логгер, события, ошибки, идемпотентность — общая инфраструктура
 ├── tests/

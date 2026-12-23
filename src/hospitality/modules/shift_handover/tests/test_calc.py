@@ -122,7 +122,8 @@ def test_check_appears_only_when_both_sides_are_filled() -> None:
     assert (numbers.card_check, numbers.cash_check) == (None, None)
     assert numbers.pms_total == _d("100") and numbers.terminal_total is None
     empty = compute(SheetKind.MISMATCH, {}, banks=BANKS, denominations=NOTES)
-    assert (empty.count_total, empty.refund_card, empty.bills) == (None, 0, 0)
+    assert empty.count_total is None
+    assert (empty.refund_card, empty.bills) == (Decimal(0), 0)
 
 
 @pytest.mark.parametrize(

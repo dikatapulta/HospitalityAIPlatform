@@ -132,6 +132,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("demo_handover.js", _JS, "demo_handover_js_version"),
     ("demo_handover_board.css", _CSS, "demo_handover_board_css_version"),
     ("demo_handover_board.js", _JS, "demo_handover_board_js_version"),
+    # Касса модуля передачи смены (spec 0103 §4, #1561): свои поля и ячейки поверх листа.
+    ("handover.css", _CSS, "handover_css_version"),
+    ("handover.js", _JS, "handover_js_version"),
     # Демо «Забытые вещи» (#604): поиск, форма и выдача — только в браузере.
     ("demo_lost_found.css", _CSS, "demo_lost_found_css_version"),
     ("demo_lost_found.js", _JS, "demo_lost_found_js_version"),
