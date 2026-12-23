@@ -46,6 +46,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from hospitality.shared.static_cache import versioned_cache_control
 from hospitality.staff_portal import (
     act_request_api,
     booking_api,
@@ -126,9 +127,10 @@ router = APIRouter(
 
 
 @router.get("/static/{filename}", include_in_schema=False)
-async def static_asset(filename: str) -> Response:
-    """Статика кабинета (CSS-канон и ванильный JS страниц) — из памяти, кэш
-    навсегда, версию меняет URL; CSP пускает только эти файлы.
+async def static_asset(filename: str, v: str | None = None) -> Response:
+    """Статика кабинета (CSS-канон и ванильный JS страниц) — из памяти; кэш
+    навсегда — только адресу с версией этого файла (`static_cache`, #1709), версию
+    меняет URL; CSP пускает только эти файлы.
 
     Один маршрут на все файлы (PR F): четвёртая копия одного и того же
     обработчика ради `team.js` — ровно то дублирование, которое запрещает
@@ -143,7 +145,7 @@ async def static_asset(filename: str) -> Response:
         asset.content,
         media_type=asset.media_type,
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": versioned_cache_control(v, asset.version),
             "ETag": f'"{asset.version}"',
         },
     )
