@@ -36,6 +36,7 @@ from hospitality.platform.memo_config import (
     ensure_valid_memo_templates,
 )
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate
+from hospitality.platform.prearrival_config import PrearrivalConfig
 from hospitality.platform.request_config import RequestSettings
 from hospitality.platform.room_service_config import RoomServiceCatalogConfig, RoomServiceConfig
 from hospitality.platform.sales_config import SalesConfig
@@ -316,6 +317,9 @@ class TenantConfig(RequestSettings):
     # пилота — только в `*.local`; пусто — доска знает только номера с гостями и
     # уборкой. Аддитивно → версия 1.
     hotel_rooms: tuple[HotelRoom, ...] = ()
+    # Самозаселение по этапам (spec 0101 §7): ссылки заезда, письма, анкета. Включают по слову
+    # основателя, онбординг переносит прежнее значение. Аддитивно → версия 1 (§6).
+    prearrival: PrearrivalConfig = Field(default_factory=PrearrivalConfig)
 
     @field_validator("hotel_rooms")
     @classmethod
@@ -378,6 +382,13 @@ class TenantConfig(RequestSettings):
         # spec 0093 §2: закупку несёт на подпись служебная записка — без записок её не оформить.
         if self.budgets_enabled and not self.memos_enabled:
             raise ValueError("budgets_enabled requires memos_enabled")
+        return self
+
+    @model_validator(mode="after")
+    def _prearrival_needs_opera(self) -> TenantConfig:
+        # spec 0101 §2: ссылка заезда стоит на чтении Opera — без него проживание брони не придёт.
+        if self.prearrival.links_enabled and self.pms_source != "opera_report":
+            raise ValueError("prearrival.links_enabled requires pms_source = opera_report")
         return self
 
     @property
