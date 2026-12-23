@@ -10,7 +10,9 @@
    .toc-sec[data-section], .kx-link[data-anchor]; «Неточность в статье» (spec 0072 §6) —
    .mentor-flag[data-article] сразу за статьёй, не внутри: поиск пересобирает разметку
    статьи и снял бы обработчик кнопки (прячется вместе со статьёй — CSS), и
-   #mentor-flags-state (static/mentor_flags.js). #}
+   #mentor-flags-state (static/mentor_flags.js). Утверждение по главам (spec 0110 §3.2):
+   .kx-approved — «Утверждена …» под заголовком главы, .kx-draft-mark — пометка «проект»
+   у статьи неутверждённой главы (approval.marks, mentor_flags.py). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Кодекс — {{ tenant_name }}{% endblock %}
@@ -88,10 +90,13 @@
           <section class="kx-ch" id="{{ chapter.anchor }}"{% if not general %} data-position="{{ chapter.anchor }}"{% endif %}>
             <h4 class="kx-ch-title">Глава {{ chapter.number }}. {{ chapter.title }}</h4>
             {% if chapter.note %}<p class="kx-note">{{ chapter.note }}</p>{% endif %}
+            {% if approved_lines.get(chapter.number) %}<p class="kx-approved">{{ approved_lines[chapter.number] }}</p>{% endif %}
+            {% set unapproved = approval.marks(chapter.number) %}
             {% for article in chapter.articles %}
             <article class="kx-art" id="{{ article.anchor }}">
               <h5><a href="#{{ article.anchor }}">Статья {{ article.number }}.</a> <span>{{ article.title }}</span>
                 <button type="button" class="kx-link" data-anchor="{{ article.anchor }}" title="Скопировать ссылку на статью" aria-label="Скопировать ссылку на статью {{ article.number }}">#</button></h5>
+              {% if unapproved %}<p class="kx-draft-mark">{{ draft_mark }}</p>{% endif %}
               {% for point in article.points %}
               <p class="kx-p">{% if point.number %}<span class="kx-n">{{ point.number }}.</span> {% endif %}{{ point.text }}</p>
               {% if point.subpoints %}<ol class="kx-subs">{% for number, text in point.subpoints %}<li><span class="kx-n">{{ number }})</span> {{ text }}</li>{% endfor %}</ol>{% endif %}

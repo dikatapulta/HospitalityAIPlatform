@@ -447,10 +447,9 @@ async def test_home_tile_counts_the_board(
 
     assert 'data-kpi="turnovers"' in page
     assert 'data-metric="turnovers">2<' in page
-    assert "Ждут проверки <strong>1</strong>" in page
-    assert "Проверены <strong>1</strong>" in page
-    assert "Готовы сегодня: 1" in page
-    assert "Убираются <strong>" not in page  # пустой шаг не показывается
+    legend = dict(re.findall(r"<span>([^<]+)</span>\s*<strong>(\d+)</strong>", page))
+    # Пустой шаг («Убираются») не показывается.
+    assert legend == {"Ждут проверки": "1", "Проверены": "1", "Готовы сегодня": "1"}
 
     await _login_as(second_client, portal_hotel, StaffRole.STAFF, ("maintenance",))
     assert 'data-kpi="turnovers"' not in (await second_client.get(HOME)).text
