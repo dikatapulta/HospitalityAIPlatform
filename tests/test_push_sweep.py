@@ -26,7 +26,7 @@ from hospitality.integrations.web_push import FakeWebPushAdapter
 from hospitality.modules.housekeeping import api as housekeeping_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform import staff_push, staff_push_journal
-from hospitality.platform.models import StaffRole, Tenant
+from hospitality.platform.models import MembershipStatus, StaffRole, Tenant, TenantMembership
 from hospitality.platform.staff_auth import deactivate_user
 from hospitality.platform.staff_push import StaffPushSubscription
 from hospitality.platform.staff_superadmin import erase_member
@@ -449,6 +449,44 @@ async def test_other_hotel_phones_do_not_hear_this_hotel(
 
     assert len(_titles(fake_push, here)) == 1
     assert _titles(fake_push, there) == []
+
+
+async def test_phone_follows_membership_of_its_own_hotel(
+    hotel: uuid.UUID, fake_push: FakeWebPushAdapter
+) -> None:
+    """Учётка в двух отелях (ревью PR #547, Н-1): телефон, подписанный в этом отеле, зовёт
+    по членству этого отеля. Выведенный отсюда, но активный в соседнем не слышит заявок
+    отсюда (номер комнаты) уровнем соседнего, а активный в обоих слышит их один раз."""
+    other = await _hotel("push-other")
+    gone = await _member(hotel, HOUSEKEEPING)
+    both = await _member(hotel, HOUSEKEEPING)
+    gone_phone = await _phone(hotel, gone, "gone")
+    both_phone = await _phone(hotel, both, "both")
+    async with platform_session_scope() as session:
+        for user_id in (gone, both):
+            session.add(
+                TenantMembership(
+                    user_id=user_id,
+                    tenant_id=other,
+                    role_key=StaffRole.STAFF,
+                    service_keys=list(HOUSEKEEPING),
+                )
+            )
+        membership = await session.scalar(
+            select(TenantMembership).where(
+                TenantMembership.user_id == gone, TenantMembership.tenant_id == hotel
+            )
+        )
+        assert membership is not None
+        membership.status = MembershipStatus.REVOKED
+    await _sweep()
+
+    request = await _make_request(hotel, room_number="305")
+    await _sweep()
+
+    assert _titles(fake_push, gone_phone) == []
+    assert _titles(fake_push, both_phone) == [f"Новая заявка #{request.daily_number}"]
+    assert [row.user_id for row in await _subscriptions(hotel)] == [both]
 
 
 async def test_failing_hotel_does_not_stop_the_others(

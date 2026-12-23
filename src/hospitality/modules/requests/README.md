@@ -242,9 +242,10 @@
   лестница сравнивает `created_at`/`claimed_at`); `None` — заявки нет или её уже
   закрыли. Событий нет; лог `guest_reminder_recorded` (id и число, без текста).
   Кого звать, решает лестница кабинета по настройке отеля, не модуль.
-- `list_guest_reminded_requests(limit=, category_ids=None, floor_scope=None) -> list[ServiceRequestRead]`
+- `list_guest_reminded_requests(limit=, status=None, category_ids=None, floor_scope=None) -> list[ServiceRequestRead]`
   — открытые заявки, о которых гость напоминал, свежие напоминания сверху
-  (spec 0070 §5: взятую поднятую сигнал зовёт и без срока «долго в работе»).
+  (spec 0070 §5: взятую поднятую сигнал зовёт и без срока «долго в работе»);
+  `status` — только этого статуса, в SQL до `limit` (сигналу — `in_progress`).
 - `list_flagged_unclaimed_requests(created_before=, limit=, created_at_or_before=None,
   flagged_category_ids=(), category_ids=None, floor_scope=None) -> list[ServiceRequestRead]`
   — невзятые (`new`) с признаком: срочная, эскалация, гость напоминал, создана не позже

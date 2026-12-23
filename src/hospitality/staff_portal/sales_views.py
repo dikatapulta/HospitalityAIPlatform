@@ -165,7 +165,7 @@ def page_context(
         "page_title": sales.NAV_TITLE,
         "page_sub": sales.PAGE_SUB,
         "tenant_name": staff.tenant_name,
-        "training_notice": sales.TRAINING_NOTICE,
+        "training_notice": sales.training_notice(),
         "tab": tab,
         "tabs": [
             {"key": key, "title": title, "href": base + tail, "current": key == tab}

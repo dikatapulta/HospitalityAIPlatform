@@ -16,9 +16,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from hospitality.app import create_app
+from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import StaffRole
 from hospitality.shared.db import platform_session_scope
+from hospitality.shared.errors import AppError
 from hospitality.staff_portal import sales, sales_views
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from tests.test_staff_auth import create_staff_user, unique_login
@@ -185,3 +187,29 @@ async def test_manager_adds_client_and_inquiry_and_moves_it_along(
     # Незнакомое значение отбора не ломает страницу; чужой запрос — 404.
     assert (await seller.get(f"{SALES}?show=nope&source=fax")).status_code == 200
     assert (await seller.get(f"{SALES}/inquiries/{uuid.uuid4()}")).status_code == 404
+
+
+async def test_failed_take_after_add_still_returns_the_card(
+    client: AsyncClient,
+    second_client: AsyncClient,
+    portal_hotel: PortalHotel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«Добавить запрос» — запись и «Взять себе» двумя шагами: сбой второго не отдаёт форме
+    ошибку, иначе повторная отправка заводит второй «П-…» (docs/later, PR #1639)."""
+    await _hotel(portal_hotel.tenant_id)
+    seller_id, seller_login = await _member(portal_hotel.tenant_id, "Продажник Номеров")
+    await submit_login(client, portal_hotel.login)
+    assert (await _post(client, ACCESS.format(seller_id), {"access": "rooms_member"}))[0] == 200
+    await submit_login(second_client, seller_login)
+
+    async def taken_meanwhile(*_: object) -> None:
+        raise AppError(code="ERR-SALES-002", message="The inquiry changed hands", status_code=409)
+
+    monkeypatch.setattr(sales_api, "take_inquiry", taken_meanwhile)
+    inquiry = {"department": "rooms", "source": "phone", "summary": "Номер на ночь"}
+    created = await second_client.post(f"{API}/inquiries", json=inquiry, headers=SAME_ORIGIN)
+    assert created.status_code == 200
+    assert created.json()["href"].endswith(created.json()["id"])
+    unassigned = (await second_client.get(f"{SALES}?show=unassigned")).text
+    assert unassigned.count("Номер на ночь") == 1

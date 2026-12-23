@@ -9,7 +9,7 @@
  * (Content-Type: application/json + Origin от fetch). «Сразу взять себе» —
  * второй POST, существующий …/requests/{id}/claim с теми же правами.
  * Успех: окно закрывается со всплывашкой (window.StaffWindows, app_windows.js)
- * и сообщает очереди staff-request-created; страница уходит в очередь с плашкой.
+ * и сообщает очереди и «Обзору» staff-request-created; страница уходит в очередь с плашкой.
  */
 (function () {
   "use strict";
@@ -175,6 +175,18 @@
       var chosen = chosenService();
       var claim = field("[data-claim-toggle]");
       var wanted = claim.checked && !claim.disabled;
+      /* Окно закрыли (Esc) и, может быть, открыли снова, пока шёл запрос: ответ — о прошлой
+         форме. Новую он не закрывает и не пишет в неё ошибку, а итог говорит всплывашкой. */
+      var opened = loadSeq;
+      function left() { return dialogMode && (opened !== loadSeq || win.hidden); }
+      function refuse(text) {
+        if (left()) {
+          window.StaffWindows.toast("Новая заявка: " + text.charAt(0).toLowerCase() + text.slice(1), null);
+          return;
+        }
+        showStatus(text);
+        submit.disabled = false;
+      }
       /* Кнопка гаснет на время запроса: второе нажатие завело бы вторую заявку
          (дневной номер выдаёт сервер, повтор он не склеит). */
       submit.disabled = true;
@@ -184,13 +196,11 @@
         try { data = await response.json(); } catch (error) { /* не конверт */ }
         if (!response.ok) {
           var code = data && data.error && data.error.code;
-          showStatus(MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз.");
-          submit.disabled = false;
+          refuse(MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз.");
           return;
         }
       } catch (error) {
-        showStatus(OFFLINE);
-        submit.disabled = false;
+        refuse(OFFLINE);
         return;
       }
       var taken = wanted && data && data.id ? await claimCreated(data.id) : false;
@@ -204,9 +214,11 @@
           : queuePath;
         return;
       }
-      window.StaffWindows.close();
-      window.StaffWindows.toast(createdText(number, chosen, wanted, taken), null);
-      document.dispatchEvent(new Event("staff-request-created"));
+      var text = createdText(number, chosen, wanted, taken);
+      if (!left()) window.StaffWindows.close();
+      window.StaffWindows.toast(text, null);
+      /* detail.text — «Обзору»: он перезагружается и показывает ту же всплывашку (home.js). */
+      document.dispatchEvent(new CustomEvent("staff-request-created", { detail: { text: text } }));
       /* Сигнал кабинета (signal.js) перечитывает невзятые сразу. */
       document.dispatchEvent(new Event("staff-queue-changed"));
     });

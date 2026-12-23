@@ -228,6 +228,31 @@ async def test_antivirus_down_keeps_cursor_and_next_pass_takes_the_letter(
     assert files == 1  # недописанная пачка файлов не оставила
 
 
+async def test_failed_write_leaves_no_attachment_files(
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Упала транзакция записи писем — вложения пачки удаляются: иначе файлы без строки
+    письма жили бы бессрочно (docs/later, PR #1652)."""
+    attachment = MailAttachment("Программа.pdf", "application/pdf", PDF)
+    fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, letter("a", attachments=[attachment]))
+
+    async def database_blinked(*_: object) -> None:
+        raise ConnectionError("database went away")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("hospitality.modules.sales.mail_ingest.route", database_blinked)
+        assert await _sync(mail_hotel) == 0
+
+    async def files() -> int | None:
+        with tenant_context(mail_hotel.tenant_id):
+            async with session_scope() as session:
+                return await session.scalar(select(func.count()).select_from(UploadedFile))
+
+    assert await files() == 0
+    assert await _sync(mail_hotel) == 1
+    assert await files() == 1
+
+
 async def test_unknown_cursor_rereads_from_start_without_duplicates(
     mail_hotel: Hotel, fake_mailbox: MailboxJournal
 ) -> None:

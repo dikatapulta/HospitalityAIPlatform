@@ -1,0 +1,97 @@
+{# Вкладка «Настройки» (spec 0093 §3, §6, §9) — только контролёру: подразделения и их
+   распорядители, статьи, правила отеля строкой. Выключение вместо удаления: на справочники
+   ссылаются журнал и закупки. Контекст — budgets_settings.settings_context. #}
+{% macro rename_form(path, item, id_prefix) -%}
+<form class="form" data-budget-form data-path="{{ path }}">
+  <label for="{{ id_prefix }}-name-{{ item.id }}">Название</label>
+  <input id="{{ id_prefix }}-name-{{ item.id }}" name="name" value="{{ item.name }}" autocomplete="off" required maxlength="80">
+  <label class="check"><input type="checkbox" name="is_active"{% if item.is_active %} checked{% endif %}> Действует</label>
+  <p class="error" data-form-status role="alert" hidden></p>
+  <button type="submit" class="btn btn-primary">Сохранить</button>
+</form>
+{%- endmacro %}
+
+<p class="hint page-section">{{ rules }}</p>
+
+<section class="page-section">
+  <header class="budgets-section-head">
+    <h2 class="section-title">Подразделения</h2>
+    <button type="button" class="btn btn-outline" data-toggle="add-department" aria-expanded="false">{{ icon("plus", 18) }}Добавить подразделение</button>
+  </header>
+  <div class="card" data-panel="add-department" hidden>
+    <form class="form" data-budget-form data-path="/departments">
+      <label for="new-department">Название</label>
+      <input id="new-department" name="name" autocomplete="off" required maxlength="80" placeholder="Служба номерного фонда">
+      <p class="error" data-form-status role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">Добавить</button>
+    </form>
+  </div>
+  {% if departments %}
+  <div class="list">
+    {% for department in departments %}
+    <article class="card">
+      <div class="request-head">
+        <span class="list-item-title">{{ department.name }}</span>
+        {% if not department.is_active %}<span class="badge">{{ inactive_label }}</span>{% endif %}
+      </div>
+      <p class="hint">{{ department.owners }}</p>
+      <div class="request-actions">
+        <button type="button" class="btn btn-ghost" data-toggle="department-{{ department.id }}" aria-expanded="false">Изменить</button>
+        <button type="button" class="btn btn-ghost" data-toggle="owners-{{ department.id }}" aria-expanded="false">Распорядители</button>
+      </div>
+      <div data-panel="department-{{ department.id }}" hidden>
+        {{ rename_form("/departments/" ~ department.id, department, "department") }}
+      </div>
+      <div data-panel="owners-{{ department.id }}" hidden>
+        <form class="form" data-budget-form data-path="/departments/{{ department.id }}/owners">
+          <p class="hint">{{ owners_hint }}</p>
+          <fieldset class="field budgets-owners">
+            <legend>Распорядители</legend>
+            {% for person in department.choices %}
+            <label class="check"><input type="checkbox" name="owner_ids" value="{{ person.id }}" data-many{% if person.checked %} checked{% endif %}> {{ person.name }}</label>
+            {% endfor %}
+          </fieldset>
+          <p class="error" data-form-status role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card"><p class="hint">Подразделений пока нет. Подразделение — кому выделены деньги: служба, отдел или кухня.</p></div>
+  {% endif %}
+</section>
+
+<section class="page-section">
+  <header class="budgets-section-head">
+    <h2 class="section-title">Статьи расходов</h2>
+    <button type="button" class="btn btn-outline" data-toggle="add-article" aria-expanded="false">{{ icon("plus", 18) }}Добавить статью</button>
+  </header>
+  <div class="card" data-panel="add-article" hidden>
+    <form class="form" data-budget-form data-path="/articles">
+      <label for="new-article">Название</label>
+      <input id="new-article" name="name" autocomplete="off" required maxlength="80" placeholder="Моющие средства">
+      <p class="error" data-form-status role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">Добавить</button>
+    </form>
+  </div>
+  {% if articles %}
+  <div class="list">
+    {% for article in articles %}
+    <article class="card">
+      <div class="request-head">
+        <span class="list-item-title">{{ article.name }}</span>
+        {% if not article.is_active %}<span class="badge">{{ inactive_label }}</span>{% endif %}
+        <button type="button" class="btn btn-ghost" data-toggle="article-{{ article.id }}" aria-expanded="false">Изменить</button>
+      </div>
+      <div data-panel="article-{{ article.id }}" hidden>
+        {{ rename_form("/articles/" ~ article.id, article, "article") }}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card"><p class="hint">Статей пока нет. Статья — метка закупки для «Куда ушли деньги»; без статей закупка идёт «Без статьи».</p></div>
+  {% endif %}
+</section>
