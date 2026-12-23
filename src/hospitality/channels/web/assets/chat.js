@@ -293,6 +293,8 @@ async function poll() {
     if (!r.ok || !r.data) return;
     for (const m of r.data.messages) {
       const div = show(m); if (div) noteIncoming(div, m.direction); lastId = m.id;
+      // Ответ хода, начатого до перезагрузки, — точки «печатает» больше не нужны.
+      if (div && m.direction === "outbound" && !send.disabled) typing(false);
     }
     if (lastId) empty(false);
     if (!document.hidden) markSeen();
@@ -392,6 +394,12 @@ __PHOTO_LOADER__
     toChat();
     const divs = r.data.messages.map((m) => { lastId = m.id; return show(m); });
     if (!divs.length) { greet(); empty(true); }
+    // Гость обновил страницу, пока его ход идёт (#1687): последнее — его сообщение моложе минуты
+    // (ход с ожиданием замка короче) — «печатает», чтобы он не послал то же вторым ходом.
+    const last = r.data.messages.at(-1);
+    if (last && last.direction === "inbound" && Date.now() - new Date(last.created_at) < 6e4) {
+      typing(true); setTimeout(() => send.disabled || typing(false), 6e4);
+    }
     markHistory(r.data.messages, divs);
     if (!document.hidden) markSeen();
   } else {

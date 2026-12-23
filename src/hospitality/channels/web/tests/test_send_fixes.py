@@ -33,3 +33,14 @@ def test_poll_clears_not_delivered_when_the_turn_went_through() -> None:
     assert 'retry.mine.classList.remove("failed"); retry.mine.nextSibling.remove();' in branch
     assert 'if (input.value === retry.text) input.value = "";' in branch
     assert "retry = null;" in branch and branch.rstrip().endswith("return;\n}")
+
+
+def test_reload_during_a_turn_shows_typing_until_the_reply() -> None:
+    """Гость обновил страницу, пока ход идёт: «печатает» не показывалось, и гость слал то же
+    ещё раз — второй оплаченный ход. Точки — пока последнее сообщение его и моложе минуты;
+    снимает их ответ отеля из опроса или минута, но не чужая отправка в полёте."""
+    start = page._JS.rsplit("(async () => {", 1)[1]
+    assert 'last.direction === "inbound" && Date.now() - new Date(last.created_at) < 6e4' in start
+    assert "typing(true); setTimeout(() => send.disabled || typing(false), 6e4);" in start
+    poll = _between("async function poll() {", "\nconst enter")
+    assert 'if (div && m.direction === "outbound" && !send.disabled) typing(false);' in poll
