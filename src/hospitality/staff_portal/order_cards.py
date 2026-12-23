@@ -40,6 +40,7 @@ _STAGE_LABELS: Final[dict[Stage, str]] = {
     Stage.CANCELLED: "Отменён",
 }
 OVERDUE_LABEL: Final = "Просрочен"
+STALLED_LABEL: Final = "Долго в работе"
 _PAID_HINTS: Final[dict[Catalog, str]] = {
     Catalog.RESTAURANT: (
         "Нажимайте, когда деньги у вас — заказ будет принят. Затем пробейте его в кассе ресторана"
@@ -77,8 +78,12 @@ def order_card(
     config: TenantConfig | None,
     *,
     is_overdue: bool,
+    is_stalled: bool,
 ) -> dict[str, Any]:
-    """Поля карточки заказа поверх общей карточки очереди (`queue._card`)."""
+    """Поля карточки заказа поверх общей карточки очереди (`queue._card`).
+
+    Метка «просрочен» / «долго в работе» важнее этапа — как у общей карточки:
+    красная рамка без своей надписи читалась бы этапом заказа."""
     stage = order.stage
     is_open = stage not in (Stage.DELIVERED, Stage.CANCELLED)
     is_new = request.status is requests_api.RequestStatus.NEW
@@ -90,7 +95,11 @@ def order_card(
         "title": f"{panel_title} · {money_label(order.total_minor)}",
         "panel_title": panel_title,
         "icon": _ICONS[order.catalog],
-        "badge_label": OVERDUE_LABEL if is_overdue else _STAGE_LABELS[stage],
+        "badge_label": OVERDUE_LABEL
+        if is_overdue
+        else STALLED_LABEL
+        if is_stalled
+        else _STAGE_LABELS[stage],
         "lines": [
             f"{line.names.text_for(_STAFF_LANGUAGE)} ×{line.quantity} — "
             f"{money_label(line.line_total_minor)}"

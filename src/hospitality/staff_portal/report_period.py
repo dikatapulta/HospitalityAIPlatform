@@ -26,6 +26,8 @@ PERIOD_TITLES: Final = {
     PERIOD_CUSTOM: "Свои даты",
 }
 MAX_CUSTOM_DAYS: Final = 92
+# Раньше — ошибка, а не 500: от 0001-01-01 прошлый период уходит за `date.min` (#1016).
+EARLIEST_CUSTOM_DAY: Final = date(2000, 1, 1)
 CUSTOM_ERROR: Final = "Период — от одного дня до 92 дней и не позже сегодняшнего."
 
 
@@ -107,7 +109,7 @@ def _custom(raw_first: str | None, raw_last: str | None, *, today: date) -> Repo
     except ValueError:
         return None
     days = (last - first).days + 1
-    if not 1 <= days <= MAX_CUSTOM_DAYS or last > today:
+    if not 1 <= days <= MAX_CUSTOM_DAYS or last > today or first < EARLIEST_CUSTOM_DAY:
         return None
     previous_last = first - timedelta(days=1)
     return ReportPeriod(

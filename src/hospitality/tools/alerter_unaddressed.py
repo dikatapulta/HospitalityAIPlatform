@@ -14,11 +14,14 @@
 Поштучный алерт без ✅. ЧП — сразу, на каждом опросе с новым ЧП, без паузы: ЧП редки,
 и второе в паузе первого — уже другой гость. Остальные причины — первый случай
 сразу, дальше по тенанту не чаще ``ALERT_COOLDOWN_SECONDS``, случаи паузы — числом с
-разбивкой по причинам. Первый снимок после старта алертера — базовая линия.
+разбивкой по причинам. Первый снимок после старта алертера — базовая линия, кроме
+серий, рождённых после старта алертера (``started_at``): деплой перезапускает и
+приложение, и алертер, и ЧП до первого опроса иначе не попало бы в алерт (#1695).
 """
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -81,6 +84,8 @@ class UnaddressedEscalationLine:
 
     # Последний снимок; None — снимка ещё не было (старт алертера).
     last_seen: dict[SeriesKey, FailedEscalations] | None = None
+    # Старт алертера — Unix-секунды, как ``created`` у серии (не монотонные ``now``).
+    started_at: float = field(default_factory=time.time)
     # Не названные в канале случаи: тенант → причина → сколько.
     pending: dict[str, dict[str, int]] = field(default_factory=dict)
     # Последнее сообщение не о ЧП — по тенанту (пауза только у них).
@@ -93,10 +98,8 @@ class UnaddressedEscalationLine:
         if series is None:
             return []
         previous, self.last_seen = self.last_seen, dict(series)
-        if previous is None:
-            return []
         for (tenant_id, reason), counter in series.items():
-            added = counter_increase(previous.get((tenant_id, reason)), counter)
+            added = self._added(previous, (tenant_id, reason), counter)
             if added > 0:
                 by_reason = self.pending.setdefault(tenant_id, {})
                 by_reason[reason] = by_reason.get(reason, 0) + added
@@ -113,6 +116,18 @@ class UnaddressedEscalationLine:
                 self.last_alert_at[tenant_id] = now
         self.pending = {tenant: reasons for tenant, reasons in self.pending.items() if reasons}
         return messages
+
+    def _added(
+        self,
+        previous: dict[SeriesKey, FailedEscalations] | None,
+        key: SeriesKey,
+        counter: FailedEscalations,
+    ) -> int:
+        """Прирост серии; в первом снимке — только серия, рождённая после старта."""
+        if previous is not None:
+            return counter_increase(previous.get(key), counter)
+        born_after_start = counter.created is not None and counter.created > self.started_at
+        return int(counter.total) if born_after_start else 0
 
     def _emergency(self, tenant_id: str, count: int) -> str:
         return format_alert(

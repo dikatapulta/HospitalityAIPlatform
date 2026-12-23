@@ -57,6 +57,9 @@ def with_booking(
         "booking": fields,
         "badge_label": fields["badge_label"],
         "badge_tone": fields["badge_tone"],
+        # После часа брони ответить уже нельзя (#1094): вернуть в работу — значит
+        # пообещать гостю «ресторан ещё проверяет места», а следом — «не ответил».
+        "can_reopen": card["can_reopen"] and booking.before_booking_hour,
     }
 
 

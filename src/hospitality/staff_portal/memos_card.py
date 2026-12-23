@@ -1,9 +1,8 @@
-"""Контекст страниц записок: вкладки реестра с поиском (`memos_search`), карточка
-с ходом записки по этапам и форма черновика (spec 0077 §3, §5, §9; #936, PR 4б-2 и 4б-3;
-этапы — #1278). Ответ и способ подтверждения строки листа отсюда берёт и печать
-(`memos_print`). Объяснительная (PR 5б) — та же карточка со своими статусом, кнопками
-и строками (`memos_explanations`); требования объяснения стоят в тех же вкладках
-(`memos_demands`).
+"""Контекст карточки записки с ходом по этапам и формы черновика (spec 0077 §3, §5, §9;
+#936, PR 4б-2 и 4б-3; этапы — #1278). Список слева и вкладки реестра — `memos_list`, путь
+подписей шагами — `memos_path`. Ответ и способ подтверждения строки листа отсюда берёт и
+печать (`memos_print`). Объяснительная (PR 5б) — та же карточка со своими статусом, кнопками
+и строками (`memos_explanations`).
 
 Данные — только через `modules/memos/api.py`: участника, статус и этап проверяет модуль
 (чужая запись — ERR-MEMO-001, 404). Здесь — что показать вошедшему: имена и службы
@@ -14,7 +13,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, tzinfo
+from datetime import tzinfo
 from typing import Any, Final
 
 from fastapi import HTTPException
@@ -27,30 +26,25 @@ from hospitality.staff_portal import (
     memos_acks,
     memos_archive,
     memos_attachments,
-    memos_demands,
     memos_deposit,
     memos_explanations,
+    memos_path,
     memos_revision_history,
     memos_revisions,
-    memos_search,
     memos_waiting,
 )
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import (
-    BOXES,
     base_path,
-    card_href,
     confirm_context,
     confirmation_line,
     confirmation_parts,
     format_on,
     strokes_points,
-    tabs_context,
 )
 from hospitality.staff_portal.memos_people import (
     Person,
-    can_demand,
     directory,
     participant_name,
     person_name,
@@ -69,10 +63,6 @@ VIEWS_SHOWN: Final = 50
 _OPEN: Final = (Status.SIGNING, Status.QUESTION, Status.REVISING)
 
 
-def _day(moment: datetime, zone: tzinfo) -> str:
-    return format_local(moment, zone)[:10]
-
-
 def to_whom(memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person]) -> str:
     """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1);
     на карточке и в архиве подписавший назван снимком подписи (#1335), в реестре — нынешним."""
@@ -82,58 +72,6 @@ def to_whom(memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person]) -> str
     return ", ".join(
         participant_name(people, signatures, user_id) for user_id in memo.final_recipient_ids
     )
-
-
-async def list_context(
-    staff: StaffContext, tab: str, zone: tzinfo, condition: memos_search.MemoFilter
-) -> dict[str, Any]:
-    """Вкладка реестра (шаблон `memo_list.html`): свежие сверху, «Ждут меня» — старые сверху
-    с плашкой «ждёт …» (§14.2, `memos_waiting`); без текста записи, с поиском и фильтрами по
-    своим строкам (§5, `memos_search`). Требования объяснения вкладки (§5, §6) — строками рядом
-    с записками; в «Ждут меня» требование ждёт с вручения."""
-    box = BOXES[tab]
-    waiting = box is memos_api.MemoBox.WAITING
-    rows = await memos_api.list_memos(staff, box)
-    demands = await memos_api.list_demands(staff, box)
-    people = await directory(staff) if rows or demands else {}
-
-    def name(user_id: uuid.UUID) -> str:
-        return person_name(people, user_id)
-
-    entries = [
-        (
-            (memo.waiting_since or memo.updated_at) if waiting else memo.updated_at,
-            {
-                "href": card_href(staff, memo.id),
-                "number": memo.number or texts.STATUS[Status.DRAFT],
-                "title": memo.title,
-                "status": memos_deposit.status_text(memo),
-                "status_key": memo.status.value,
-                "author": name(memo.author_id),
-                "addressee": to_whom(memo, people),
-                "day": _day(memo.sent_at or memo.created_at, zone),
-            },
-        )
-        for memo in rows
-        if memos_search.matches(memo, condition, name, zone)
-    ]
-    entries += memos_demands.list_rows(staff, demands, condition, name, zone)
-    path = base_path(staff.tenant_slug)
-    return {
-        **await tabs_context(staff, tab),
-        **memos_search.form_context(condition, f"{path}/{tab}"),
-        "empty_text": texts.SEARCH_EMPTY if condition.active else texts.EMPTY[box],
-        "found_text": (
-            texts.SEARCH_FOUND.format(count=len(entries)) if condition.active and entries else None
-        ),
-        "new_href": f"{path}/new",
-        "explanation_href": f"{path}/explanations/new",
-        "explanation_button": texts.EXPLANATION_NEW,
-        "demand_new_href": f"{path}/demands/new" if can_demand(staff) else None,
-        "demand_button": texts.DEMAND_NEW,
-        "order_hint": texts.WAITING_ORDER if waiting and entries else None,
-        "memos": memos_waiting.arrange(entries, waiting=waiting, now=utc_now()),
-    }
 
 
 def response_text(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str:
@@ -318,6 +256,9 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "content_changed": not card.content_intact,
         "content_changed_text": memos_attachments.content_changed_text(card),
         "attachments": memos_attachments.card_block(staff, card),
+        "path": memos_path.steps(
+            card, people, zone, response_text, signer_id=staff.user_id if actions["sign"] else None
+        ),
         "sheet": sheet_groups(card, people, zone),
         "questions": question_rows(card, people, zone),
         "chat_title": texts.CHAT_TITLE,
@@ -354,6 +295,8 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             "answer_button": texts.ANSWER_BUTTON,
         },
         "decision_hint": texts.DECISION_HINT,
+        "decision_hint_title": texts.DECISION_HINT_TITLE,
+        "comment_placeholder": texts.COMMENT_PLACEHOLDER,
         "edit_href": f"{path}/{card.id}/edit",
         "supplement_href": f"{path}/{card.id}/supplement",
         "supplement_button": texts.SUPPLEMENT,

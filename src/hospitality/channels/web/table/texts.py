@@ -137,13 +137,13 @@ MESSAGES: Final[dict[str, tuple[str, str, str]]] = {
     ),
     "other_time": (
         "В ресторане «{restaurant}» на {time} мест нет — ресторан предлагает {new_time}, "
-        "{date}. Подходит — откройте «🍽 Забронировать столик» вверху чата и отправьте запрос "
+        "{date}. Подходит — откройте «Забронировать столик» внизу чата и отправьте запрос "
         "на {new_time} одной кнопкой.",
         "«{restaurant}» мейрамханасында {time} уақытына орын жоқ — мейрамхана {date}, "
-        "{new_time} уақытын ұсынады. Қолайлы болса, чаттың жоғарғы жағындағы «🍽 Үстел "
+        "{new_time} уақытын ұсынады. Қолайлы болса, чаттың төменгі жағындағы «Үстел "
         "брондау» батырмасын ашып, {new_time} уақытына сұранысты бір батырмамен жіберіңіз.",
         'The restaurant "{restaurant}" has no tables at {time} — it suggests {new_time}, '
-        '{date}. If that works, open "🍽 Book a table" at the top of the chat and send a '
+        '{date}. If that works, open "Book a table" at the bottom of the chat and send a '
         "request for {new_time} with one tap.",
     ),
     "no_seats": (

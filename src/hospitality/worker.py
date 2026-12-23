@@ -43,9 +43,10 @@ spec 0043) — иначе забытый выезд держал бы комна
 сняли доступ без «Передать дела», — в «Без ответственного» (spec 0108 §4), и `run_task_rules()` —
 сроки и задачи отдела продаж по правилам (spec 0098 §8). Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
-со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058). Раз в
+со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058), следом —
+`sync_arrivals_from_pms()`: приглашения к заезду из отчёта заездов (spec 0101 §4). Раз в
 `worker_payment_reconcile_interval_seconds` — `reconcile_pending_payments()`: сверка
-платежей, ждущих уведомления провайдера (spec 0112 §4).
+платежей, ждущих уведомления провайдера (spec 0112 §4). Раз в
 `worker_timesheet_sync_interval_seconds` — `sync_punches()`: отметки терминалов
 учёта времени в табель у отелей с `timesheet_enabled` (spec 0096 §3).
 Планировщика по-прежнему нет (NG-8): «в 09:00 по времени отеля» — это условие
@@ -121,6 +122,7 @@ from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.documents import api as documents_api
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.payments import api as payments_api
+from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
 from hospitality.modules.sales import api as sales_api
@@ -588,6 +590,15 @@ async def _run_cycle(
                 logger.error(
                     "pms_sync_failed",
                     error_code=guests_api.ERR_GUESTS_PMS_SYNC_FAILED,
+                    exc_info=True,
+                )
+            try:
+                # Следом за проживаниями: сверка заездов смотрит, есть ли Stay брони.
+                await prearrival_api.sync_arrivals_from_pms()
+            except Exception:  # тот же класс шага — сбой не глушит сверку проживаний
+                logger.error(
+                    "prearrival_sync_failed",
+                    error_code=prearrival_api.ERR_PREARRIVAL_SYNC_FAILED,
                     exc_info=True,
                 )
             last_pms_sync_at = now

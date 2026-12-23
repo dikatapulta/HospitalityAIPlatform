@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from hospitality.modules.sales import api as sales_api
+from hospitality.modules.sales.mail_scrub import scrub_messages
 from hospitality.modules.sales.tests.conftest import (
     ROOMS_MAILBOX,
     Hotel,
@@ -18,7 +19,7 @@ from hospitality.modules.sales.tests.conftest import (
     letter,
     rooms_inquiry,
 )
-from hospitality.shared.db import session_scope
+from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import OutboxEvent
 from hospitality.shared.tenancy import tenant_context
@@ -177,6 +178,26 @@ async def test_incoming_letter_cannot_be_retried(
         with pytest.raises(AppError) as error:
             await sales_api.retry_mail(mail_hotel.rooms, incoming.id)
     assert error.value.code == "ERR-SALES-002"
+
+
+async def test_erased_letter_is_not_retried_and_not_sent(
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
+) -> None:
+    """Стёртое «Стереть данные человека» письмо без адресатов: «Отправить снова» — 002, а
+    стёртое в очереди не роняет доставку до мёртвой буквы outbox (docs/later, PR #1652)."""
+    inquiry = await create(mail_hotel, rooms_inquiry(20))
+    fake_mailbox.reject_next_send(mail_hotel.tenant_id, ROOMS_MAILBOX)
+    failed = await _deliver(mail_hotel, await _send(mail_hotel, inquiry.id))
+    queued = await _send(mail_hotel, inquiry.id)
+    with tenant_context(mail_hotel.tenant_id):
+        async with session_scope() as session:
+            assert await scrub_messages(session, [failed.id, queued.id], utc_now()) == 2
+        with pytest.raises(AppError) as erased:
+            await sales_api.retry_mail(mail_hotel.rooms, failed.id)
+    assert erased.value.code == "ERR-SALES-002"
+    dropped = await _deliver(mail_hotel, queued)
+    assert dropped.delivery is sales_api.DeliveryState.FAILED and dropped.anonymized
+    assert fake_mailbox.sent(mail_hotel.tenant_id, ROOMS_MAILBOX) == {}
 
 
 async def test_phone_reply_sets_first_reply_once(mail_hotel: Hotel) -> None:

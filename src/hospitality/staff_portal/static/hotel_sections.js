@@ -2,7 +2,8 @@
  * application/json + Origin от fetch). «Показывать все разделы» прячет список и шлёт
  * null — набора нет; иначе уходит набор целиком: отмеченные галочки, несъёмные (disabled)
  * тоже. Успех — перезагрузка с ?saved=1 (канон floors.js): меню слева сразу новое. Отказ —
- * `message` конверта сервера («Нельзя скрыть …»), его нет — общий; только textContent.
+ * текст по коду конверта (образец — MESSAGES в floors.js): по-русски сервер пишет только
+ * ERR-PLATFORM-013 («Нельзя скрыть …»), остальные коды — свой текст или общий; только textContent.
  * Блок «ИИ-помощники» (spec 0094 §2) — свой POST: обе галочки целиком, итог — тот же.
  */
 (function () {
@@ -17,6 +18,18 @@
   var done = document.querySelector("[data-sections-done]");
   var saveButton = form.querySelector("button[type=submit]");
   var FAILED = form.dataset.failed;
+  /* Сессия суперадмина живёт час: «Сохранить» после неё — ERR-AUTH-002 с английским текстом. */
+  var MESSAGES = {
+    "ERR-AUTH-002": "Сессия истекла — войдите заново.",
+    "ERR-AUTH-003": "Это может только суперадмин — войдите его учётной записью.",
+    "ERR-PLATFORM-005": "У отеля ещё нет настроек — сначала закончите его подключение."
+  };
+
+  function refusal(data) {
+    var error = (data && data.error) || {};
+    if (error.code === "ERR-PLATFORM-013" && error.message) return error.message;
+    return MESSAGES[error.code] || FAILED;
+  }
 
   function show(text) {
     failed.textContent = text;
@@ -57,7 +70,7 @@
       }
       var data = null;
       try { data = await response.json(); } catch (error) { /* не JSON */ }
-      report((data && data.error && data.error.message) || FAILED);
+      report(refusal(data));
     } catch (error) {
       report(FAILED);
     }

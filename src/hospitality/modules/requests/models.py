@@ -309,7 +309,7 @@ class ServiceRequest(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     paid_by_display_name: Mapped[str | None] = mapped_column(String(255))
-    # «Оплачено» поставил провайдер (миграция 0124): `paid_by_user_id` тогда NULL.
+    # «Оплачено» поставил провайдер (миграция 0135): `paid_by_user_id` тогда NULL.
     paid_online: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     # Открытый спор с гостем (spec 0105 §2.4, миграция 0105): пока в будущем, обезличивание
     # стёртой учётки не трогает имена сотрудников на этой заявке. Ставит суперадмин SQL'ом.

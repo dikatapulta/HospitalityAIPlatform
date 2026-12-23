@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any, NamedTuple
 
 import asyncpg
@@ -376,6 +376,41 @@ async def _redeliver(event_id: uuid.UUID) -> None:
 async def test_redelivered_events_change_nothing(
     owner: asyncpg.Connection, sender: RecordingSender, script: list[Action], data: st.DataObject
 ) -> None:
+    def draw_repeats(delivered: list[uuid.UUID]) -> list[uuid.UUID]:
+        # Каждое событие — ещё раз в случайном порядке, и сверх того любые — сколько угодно раз.
+        return data.draw(st.permutations(delivered), label="each once") + data.draw(
+            st.lists(st.sampled_from(delivered), max_size=6), label="extra"
+        )
+
+    await _assert_redelivery_changes_nothing(owner, sender, script, draw_repeats)
+
+
+async def test_reopen_chain_redelivered_changes_nothing(
+    owner: asyncpg.Connection, sender: RecordingSender
+) -> None:
+    """Цепочка «заявка из Telegram → в работу → „Готово“ → возврат» руками: случайный
+    `Move` до неё доходит редко, и мутация «убрать дубль поправки» проходила зелёной
+    (docs/later 2026-12-02-pr1247-p8-multistep, #1689). Повтор — каждое событие дважды."""
+    script: list[Action] = [
+        NewRequest("telegram", "housekeeping", None),
+        Move(request=0, choice=1, by_guest=False, with_note=False),  # new → in_progress
+        Move(request=0, choice=1, by_guest=False, with_note=False),  # in_progress → done
+        Deliver(),  # «выполнена» ушла гостю — поправке есть что поправлять
+        Move(request=0, choice=0, by_guest=False, with_note=False),  # done → reopen
+    ]
+    await _assert_redelivery_changes_nothing(
+        owner, sender, script, lambda delivered: [*delivered, *delivered]
+    )
+    reopened = [text for chat, text in sender.sent if chat == CHATS["telegram"]]
+    assert len(reopened) == 2 and "ещё не выполнена" in reopened[1]
+
+
+async def _assert_redelivery_changes_nothing(
+    owner: asyncpg.Connection,
+    sender: RecordingSender,
+    script: list[Action],
+    repeats_of: Callable[[list[uuid.UUID]], list[uuid.UUID]],
+) -> None:
     hotel_id = await _new_hotel()
     scenario = _Scenario()
     with tenant_context(hotel_id):
@@ -388,13 +423,12 @@ async def test_redelivered_events_change_nothing(
         return
     before = await _snapshot(owner, sender)
 
-    # Каждое событие — ещё раз в случайном порядке, и сверх того любые — сколько угодно раз.
-    repeats = data.draw(st.permutations(delivered), label="each once") + data.draw(
-        st.lists(st.sampled_from(delivered), max_size=6), label="extra"
-    )
-    for event_id in repeats:
+    for event_id in repeats_of(delivered):
         await _redeliver(event_id)
 
+    # Подписчик, упавший на повторе, откатывает свою транзакцию — база и чат те же, а в
+    # бою событие уходит в повторы и dead-letter (ERR-EVENTS-002): его след — `last_error`.
+    await _delivered_events(hotel_id)
     after = await _snapshot(owner, sender)
     changed = {key for key in before if before[key] != after[key]}
     assert changed == set(), {key: (before[key], after[key]) for key in changed}

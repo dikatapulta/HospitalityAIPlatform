@@ -250,9 +250,10 @@
   лестница сравнивает `created_at`/`claimed_at`); `None` — заявки нет или её уже
   закрыли. Событий нет; лог `guest_reminder_recorded` (id и число, без текста).
   Кого звать, решает лестница кабинета по настройке отеля, не модуль.
-- `list_guest_reminded_requests(limit=, category_ids=None, floor_scope=None) -> list[ServiceRequestRead]`
+- `list_guest_reminded_requests(limit=, status=None, category_ids=None, floor_scope=None) -> list[ServiceRequestRead]`
   — открытые заявки, о которых гость напоминал, свежие напоминания сверху
-  (spec 0070 §5: взятую поднятую сигнал зовёт и без срока «долго в работе»).
+  (spec 0070 §5: взятую поднятую сигнал зовёт и без срока «долго в работе»);
+  `status` — только этого статуса, в SQL до `limit` (сигналу — `in_progress`).
 - `list_flagged_unclaimed_requests(created_before=, limit=, created_at_or_before=None,
   flagged_category_ids=(), category_ids=None, floor_scope=None) -> list[ServiceRequestRead]`
   — невзятые (`new`) с признаком: срочная, эскалация, гость напоминал, создана не позже
@@ -493,7 +494,7 @@ new ⇄ in_progress ⇄ done
   (VARCHAR(255), NULL — PII сотрудника, docs/PII_REGISTRY.md); CHECK
   `ck_service_requests_paid_requires_payment` (`paid_at IS NULL OR
   payment_required`; все четыре — spec 0038 §3 / миграция `0037`), `paid_online`
-  (BOOLEAN NOT NULL DEFAULT false — отметку поставил провайдер; миграция `0124`),
+  (BOOLEAN NOT NULL DEFAULT false — отметку поставил провайдер; миграция `0135`),
   `created_by_service_keys` (VARCHAR(63)[] NOT NULL DEFAULT `'{}'` — службы
   создателя формой на момент создания; ключи, не ПД; `server_default` навсегда —
   откат образа; spec 0063 §2 / миграция `0056`), `guest_reminder_count` (INT NOT NULL

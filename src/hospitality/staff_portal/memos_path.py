@@ -1,0 +1,87 @@
+"""Путь подписей записки шагами (spec 0077 §9, #1683): автор и каждый подписант по порядку
+этапов — кто подписал, кого ждём, до кого ещё не дошла. Это сводка над текстом карточки
+(`_memo_path.html`); комментарии, способ подтверждения и образцы подписи — в «Ходе записки»
+ниже (`memos_card.sheet_groups`), их путь не повторяет.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from datetime import tzinfo
+from typing import Any, Final
+
+from hospitality.modules.memos import api as memos_api
+from hospitality.staff_portal import memos_deposit
+from hospitality.staff_portal import memos_texts as texts
+from hospitality.staff_portal.checkin import format_local
+from hospitality.staff_portal.memos_people import Person, row_name
+
+Status = memos_api.MemoStatus
+Response = memos_api.SignatureResponse
+# Шагов больше — путь столбиком и на компьютере: в ряд имена уже не читаются (memo_desk.css).
+ROW_STEPS: Final = 5
+# Этап ещё собирает ответы: на вопросе и на доработке записка стоит на том же этапе.
+_OPEN: Final = (Status.SIGNING, Status.QUESTION, Status.REVISING)
+
+
+def initials(name: str) -> str:
+    """Буквы кружка: «Данияр Ахметов» — «ДА»; имени нет — точка."""
+    return "".join(word[0] for word in name.split()[:2]).upper() or "·"
+
+
+def state(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str:
+    """Вид шага: done — ответил, bad — вернул или отказал, now — ждём, next — не дошла."""
+    if row.role is memos_api.SignatureRole.AUTHOR or row.response is Response.SIGNED:
+        return "done"
+    if row.response is not None:
+        return "bad"
+    return "now" if card.status in _OPEN and row.stage == card.current_stage else "next"
+
+
+def steps(
+    card: memos_api.MemoCard,
+    people: dict[uuid.UUID, Person],
+    zone: tzinfo,
+    response: Callable[[memos_api.MemoCard, memos_api.SignatureRead], str],
+    *,
+    signer_id: uuid.UUID | None,
+) -> dict[str, Any] | None:
+    """Шаги пути; `signer_id` — вошедший, чья сейчас очередь (кнопки у него внизу), иначе
+    None. Подписантов нет (объяснительная, «на ознакомление») — пути нет."""
+    ordered = sorted(card.signatures, key=lambda row: -1 if row.stage is None else row.stage)
+    if not any(row.stage is not None for row in ordered):
+        return None
+    items: list[dict[str, Any]] = []
+    for row in ordered:
+        name = row_name(people, row)
+        step = state(card, row)
+        mine = step == "now" and row.user_id == signer_id
+        items.append(
+            {
+                "name": name,
+                "initials": initials(name),
+                "stage": (
+                    texts.ROLE[row.role]
+                    if row.stage is None
+                    else memos_deposit.stage_title(card, row.stage)
+                ),
+                "state": step,
+                "text": _your_turn(card) if mine else response(card, row),
+                "when": format_local(row.signed_at, zone) if row.signed_at else None,
+            }
+        )
+    # Телефон подписывает словами не все шаги (memo_desk.css), а те, на которых записка
+    # стоит; таких нет (согласована, отозвана) — последний ответивший, у черновика — первый.
+    current = [item for item in items if item["state"] in ("now", "bad")]
+    answered = [item for item in items if item["state"] == "done"]
+    for item in current or answered[-1:] or items[:1]:
+        item["focus"] = True
+    return {"title": texts.PATH_TITLE, "steps": items, "column": len(items) > ROW_STEPS}
+
+
+def _your_turn(card: memos_api.MemoCard) -> str:
+    """Своя очередь: подпись, а на шаге «Решение» записки о возврате — решение."""
+    if memos_deposit.is_deposit(card) and card.current_stage == memos_deposit.STEP_DECIDE:
+        return texts.WAITING_YOUR_DECISION
+    return texts.WAITING_YOU
