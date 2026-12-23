@@ -3,9 +3,10 @@
 Механика — канон утренней сводки (spec 0035 §8): воркер зовёт `send_memo_digests` раз в
 `worker_daily_summary_interval_seconds`, и у каждого отеля проверяется, наступило ли его
 время `memo_digest_local_time` в рабочий день (пн–пт минус `holidays` — календарь срока
-объяснительной). Одна рассылка на сутки отеля: отметка дня пишется после отправки, повтора
-по телефонам нет — как у сводки. Зовёт её задача пуша (`run_push_lane`), а не общий цикл:
-служба пуша, которая не отвечает по 10 с, не держит доставку событий (spec 0050 §6).
+объяснительной) и не прошло ли с него `DIGEST_LATE_AFTER`. Одна рассылка на сутки отеля:
+отметка дня пишется после отправки, повтора по телефонам нет — как у сводки. Зовёт её задача
+пуша (`run_push_lane`), а не общий цикл: служба пуша, которая не отвечает по 10 с, не держит
+доставку событий (spec 0050 §6).
 
 Кому и сколько — модуль (`memos_api.waiting_digest`): то же число, что у «Ждут меня» в меню.
 Только телефоны с включёнными уведомлениями — сотрудники с живым членством
@@ -16,7 +17,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import time
+from datetime import datetime, time, timedelta
 from typing import Final
 
 import structlog
@@ -42,6 +43,9 @@ ERR_MEMO_DIGEST_FAILED: Final = "ERR-PUSH-005"
 # К вечеру «вас ждут с утра» устарело, а утром придёт новое — не копить.
 DIGEST_TTL_SECONDS: Final = 12 * 3600
 DIGEST_TAG: Final = "memo-digest"
+# Пропущенное утро не догоняется (#1700): воркер простоял утро или деплой был вечером — позже
+# этого от `memo_digest_local_time` «Вас ждут» в этот день не уходит, иначе пришло бы в 21:00.
+DIGEST_LATE_AFTER: Final = timedelta(hours=3)
 
 
 async def send_memo_digests() -> int:
@@ -75,7 +79,8 @@ async def _send_tenant(tenant_id: uuid.UUID, tenant_slug: str) -> int:
     local = now.astimezone(config.tzinfo)
     if not memos_api.is_working_day(local.date(), config.holidays):
         return 0
-    if local.time() < time.fromisoformat(config.memo_digest_local_time):
+    start = datetime.combine(local.date(), time.fromisoformat(config.memo_digest_local_time))
+    if not timedelta(0) <= local.replace(tzinfo=None) - start < DIGEST_LATE_AFTER:
         return 0
     with tenant_context(tenant_id):
         if await memos_api.digest_sent(local.date()):
