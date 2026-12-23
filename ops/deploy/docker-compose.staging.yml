@@ -632,6 +632,9 @@ services:
       # Сторож сторожа (issue #229): пульс на проверку внешнего сервиса — у
       # каждого контура свой адрес (secrets.md); пустой — пульса нет.
       ALERT_HEARTBEAT_URL: ${ALERT_HEARTBEAT_URL:-}
+      # Отметка круга цикла (#1754): по ней `release_check --alerter` видит живой цикл.
+      # Путь задан явно: пустой выключил бы отметку.
+      ALERT_CYCLE_MARKER_PATH: /tmp/alerter-cycle
       # Префикс контура в тексте алерта — [staging], у копии отеля [pilot] (#389);
       # DSN — ошибки самого алертера в Sentry, как у app и worker (issue #229).
       SENTRY_DSN: ${SENTRY_DSN:-}
