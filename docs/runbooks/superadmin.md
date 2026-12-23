@@ -5,8 +5,9 @@
 менеджера и у хранителя архива (остальным сотрудникам и старшим пароль сбрасывает и
 менеджер отеля, #944), а в «Служебных записках» — «Архив» без назначения (#1358). Входит она
 своей страницей — логин, пароль и код из приложения на телефоне, — сессия
-живёт час, о каждом входе и действии приходит уведомление алерт-ботом в
-Telegram. Устройство и почему так — [spec 0044](../specs/0044-superadmin.md).
+живёт час, о каждом входе и действии с учётками сотрудников и архивом записок приходит
+уведомление алерт-ботом в Telegram; «Разделы отеля» и «Все идеи» пишут только строку в лог.
+Устройство и почему так — [spec 0044](../specs/0044-superadmin.md).
 
 Все команды ниже — на сервере по SSH-ключу (`deploy@<IP>`, [deploy.md](deploy.md)),
 внутри контейнера `app` и **без `-T`**: без терминала пароль виден на экране.
@@ -130,7 +131,7 @@ docker compose -f docker-compose.staging.yml --env-file .env exec app \
    уведомления (логинов в логах нет, только `user_id`):
    ```bash
    docker compose -f docker-compose.staging.yml --env-file .env logs app --since 24h \
-     | grep -E 'staff.superadmin_login|staff.password_reset|staff.member_erased|memo_archive'
+     | grep -E 'staff.superadmin_login|staff.password_reset|staff.member_erased|memo_archive|cabinet_sections_updated|ai_helpers_updated|superadmin.ideas'
    ```
    Кто стоит за `user_id` — запросом только на чтение (вход в psql — канон
    [subject-requests.md](subject-requests.md) §2, из каталога своего контура):
@@ -145,6 +146,11 @@ docker compose -f docker-compose.staging.yml --env-file .env exec app \
    «Снять с архива». `memo_archive_exported` после него или с `access=superadmin` (уведомление
    «Суперадмин скачал архив записок отеля») — архив записок уже скачан: какой месяц и кем, видят
    участники записок и вкладка «Архив»; файл не отозвать — это утечка, шаги —
+   [breach-response.md](breach-response.md).
+   `cabinet_sections_updated` и `ai_helpers_updated` — уведомления о них нет: менялись разделы
+   кабинета или «ИИ-помощники», было и стало — `before` и `after`. Вернуть — «Разделы отеля»,
+   галочки как в `before`, «Сохранить». `superadmin.ideas_exported` с `"names": true` — скачаны
+   идеи сотрудников с именами: файл не отозвать, шаги — те же
    [breach-response.md](breach-response.md).
 3. **Стёртую по ошибке учётку не вернуть**: пригласите человека заново под
    другим логином.
