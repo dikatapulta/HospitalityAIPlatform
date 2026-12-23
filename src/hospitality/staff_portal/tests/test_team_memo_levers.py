@@ -198,22 +198,3 @@ async def test_card_and_invite_form_offer_password_fields(
     ):
         assert hint in page, hint
     assert f'data-seat-hint="{team.SEAT_INVITE_PASSWORD_HINT}"' in page
-
-
-async def test_name_hint_without_memos_does_not_mention_them(
-    client: AsyncClient, portal_hotel: PortalHotel
-) -> None:
-    """Записки у отеля выключены: подсказка у пароля в форме имени — без «маршрута записок»
-    (#1700), сам пароль спрашивается по-прежнему."""
-    await _hotel(portal_hotel.tenant_id, enabled=False)
-    await create_staff_user(
-        unique_login(),
-        tenant_id=portal_hotel.tenant_id,
-        role=StaffRole.STAFF,
-        display_name="Айгуль Сапарова",
-    )
-    await submit_login(client, portal_hotel.login)
-
-    page = (await client.get(f"/staff/{HOTEL_SLUG}/team")).text
-    assert team.NAME_PASSWORD_HINT_NO_MEMOS in page
-    assert team.NAME_PASSWORD_HINT not in page

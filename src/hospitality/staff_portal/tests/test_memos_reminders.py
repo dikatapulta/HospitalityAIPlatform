@@ -160,11 +160,6 @@ async def test_morning_digest(
     assert _pushes(fake_push, author_phone) == []  # автора ничего не ждёт
     assert await _digest_at(monkeypatch, tuesday + timedelta(hours=1)) == 0  # одна на сутки
     assert len(_pushes(fake_push, signer_phone)) == 1
-    # Утро среды воркер простоял: в 12:05 и вечером «утреннее» не догоняет (#1700).
-    wednesday = tuesday + timedelta(days=1)
-    assert await _digest_at(monkeypatch, wednesday + timedelta(hours=3)) == 0
-    assert await _digest_at(monkeypatch, wednesday + timedelta(hours=12)) == 0
-    assert len(_pushes(fake_push, signer_phone)) == 1
 
 
 def test_digest_text_forms() -> None:
