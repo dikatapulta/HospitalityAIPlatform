@@ -102,6 +102,19 @@ async def test_deadline_task_the_day_before_moves_and_leaves(hotel: Hotel) -> No
     assert await open_tasks(hotel) == set()
     moved = await _task(hotel, Rule.GROUP_PREPAYMENT)
     assert moved.done_at is not None and moved.done_by_user_id is None
+    # Срок вернули на прежнюю дату — та же задача открыта снова, второй нет (#1666).
+    with tenant_context(hotel.tenant_id):
+        await sales_api.set_group_deadlines(
+            hotel.rooms, group.id, Deadlines(hold=tomorrow, prepayment=tomorrow)
+        )
+    assert await sales_api.run_task_rules() == 1
+    assert await open_tasks(hotel) == {(Rule.GROUP_PREPAYMENT, group.id, manager)}
+    assert (await _task(hotel, Rule.GROUP_PREPAYMENT)).id == moved.id
+    assert await sales_api.run_task_rules() == 0  # повтор прохода (P-8)
+    with tenant_context(hotel.tenant_id):
+        await sales_api.complete_task(hotel.group_manager, moved.id)
+    assert await sales_api.run_task_rules() == 0  # закрытую человеком не открываем
+    assert await open_tasks(hotel) == set()
 
     with tenant_context(hotel.tenant_id):
         await sales_api.set_group_deadlines(
