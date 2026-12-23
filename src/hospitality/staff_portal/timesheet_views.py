@@ -209,9 +209,15 @@ def _accounting_line(schedule: timesheet_api.ScheduleRead) -> str:
 async def schedules_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
     schedules = await timesheet_api.list_schedules()
     today = hotel_today(config)
+    # Уволенный раньше сегодняшнего дня отеля — уже не «по графику сейчас».
+    working = {
+        employee.id
+        for employee in await timesheet_api.list_employees()
+        if employee.dismissed_on is None or employee.dismissed_on >= today
+    }
     latest: dict[uuid.UUID, timesheet_api.AssignmentRead] = {}
     for assignment in await timesheet_api.list_assignments():
-        if assignment.valid_from <= today:
+        if assignment.valid_from <= today and assignment.employee_id in working:
             latest[assignment.employee_id] = assignment
     counts: dict[uuid.UUID, int] = {}
     for assignment in latest.values():
