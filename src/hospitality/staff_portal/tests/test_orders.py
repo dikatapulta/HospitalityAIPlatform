@@ -373,6 +373,8 @@ async def test_order_paid_online_is_taken_then_delivered(
     assert "Иду за оплатой" not in paid_card
     assert "Оплачено онлайн: " in paid_card and ">Принят<" in paid_card
     assert "Заказ оплачен — берите и готовьте" in paid_card
+    assert "через кабинет платёжного провайдера, не через кассу" in paid_card
+    assert "через кассу ресторана" not in paid_card
     assert taken.status_code == 200
     assert 'data-action="deliver">Доставлено<' in taken_card
     assert 'data-action="paid"' not in taken_card

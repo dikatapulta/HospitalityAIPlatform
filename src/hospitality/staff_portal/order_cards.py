@@ -57,6 +57,10 @@ _REFUND_HINTS: Final[dict[Catalog, str]] = {
     Catalog.RESTAURANT: "Оплата отмечена — верните деньги гостю через кассу ресторана",
     Catalog.SHOP: "Оплата отмечена — верните деньги гостю",
 }
+# Онлайн-деньги у провайдера, касса их не вернёт (ERR-PAYMENTS-006, spec 0112 §5).
+_ONLINE_REFUND_HINT: Final = (
+    "Оплачено онлайн — деньги гостю возвращают через кабинет платёжного провайдера, не через кассу"
+)
 # Порядок — порядок списка «Причина» (spec 0038 §5); «Нет блюда / товара» — по каталогу.
 _REASON_LABELS: Final[tuple[tuple[Reason, str, str], ...]] = (
     (Reason.NOT_ORDERED, "Гость не заказывал", "Гость не заказывал"),
@@ -104,7 +108,7 @@ def order_card(
         "can_deliver": is_open and not is_new and is_paid,
         "paid_hint": _PAID_HINTS[order.catalog],
         "can_cancel": is_open,
-        "refund_hint": _REFUND_HINTS[order.catalog] if is_paid else None,
+        "refund_hint": _refund_hint(order, request) if is_paid else None,
         # Отметку оплаты не снять (ревью PR #497, Н-7): у оплаченного «Отказался платить» нет.
         "reasons": [
             {"value": reason.value, "label": shop if order.catalog is Catalog.SHOP else restaurant}
@@ -112,6 +116,13 @@ def order_card(
             if not (is_paid and reason is Reason.PAYMENT_REFUSED)
         ],
     }
+
+
+def _refund_hint(
+    order: room_service_api.OrderRead, request: requests_api.ServiceRequestRead
+) -> str:
+    """Подсказка при отмене оплаченного: онлайн-оплату возвращают не кассой."""
+    return _ONLINE_REFUND_HINT if request.paid_online else _REFUND_HINTS[order.catalog]
 
 
 def _totals(order: room_service_api.OrderRead) -> str:

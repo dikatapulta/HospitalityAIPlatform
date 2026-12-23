@@ -190,9 +190,7 @@ async def test_online_payment_marks_order_paid_without_staff(
     assert StaffAction.REQUEST_PAID_ONLINE in AUTOMATIC_ACTIONS
 
 
-async def test_redelivered_event_marks_once(
-    stand: Stand, fake_payments: FakePayments
-) -> None:
+async def test_redelivered_event_marks_once(stand: Stand, fake_payments: FakePayments) -> None:
     with tenant_context(stand.tenant_id):
         order = await _order(stand)
         link = await _pay_online(fake_payments, stand, order)

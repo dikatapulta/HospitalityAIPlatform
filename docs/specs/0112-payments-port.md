@@ -34,7 +34,8 @@ Kaspi, протокол — по договору), останется напи�
 - `payment_events` — события платежа: `kind` (`link_issued`, `create_failed`, `paid`, `declined`,
   `expired`, `refund_requested`, `refunded`, `refund_failed`), `source` (`platform`,
   `provider_notification`, `provider_status`, `staff`), `provider_payment_id`, `provider_event_id`,
-  `amount_minor`, `payment_url`, `expires_at`, `refund_id`, `actor_user_id` (FK `users` SET NULL),
+  `amount_minor`, `payment_url`, `expires_at`, `refund_id`, `actor_user_id` (FK `users` без SET NULL:
+  строка не правится, учётки не удаляются — ADR-008 §1),
   `occurred_at`, `recorded_at`. UNIQUE `(tenant_id, provider_event_id)`; частичные UNIQUE — один
   `link_issued` и один `paid` на платёж, один `refunded` на `refund_id`.
 - `service_requests.paid_online` BOOLEAN NOT NULL DEFAULT false — «Оплачено» поставил провайдер.
@@ -89,7 +90,8 @@ the staff member at your door — cash or card»; «Онлайн-оплата с
 available right now — please pay the staff member at your door»; назначение платежа у провайдера —
 «Заказ в номер #{n}» / «Нөмірге тапсырыс №{n}» / «Room service order #{n}». Персоналу: «Взять заказ»,
 «Оплачено онлайн», подсказка у оплаченного и не взятого «Заказ оплачен — берите и готовьте»
-(магазин — «…берите и собирайте»), шаг «Взят: {имя}».
+(магазин — «…берите и собирайте»), шаг «Взят: {имя}»; при отмене оплаченного онлайн — «Оплачено
+онлайн — деньги гостю возвращают через кабинет платёжного провайдера, не через кассу».
 Страница Fake (только staging): «Тестовая оплата», «Это тестовый провайдер staging: деньги не
 списываются», «Оплатить», «Отказаться».
 

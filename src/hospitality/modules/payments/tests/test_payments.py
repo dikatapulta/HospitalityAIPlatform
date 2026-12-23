@@ -60,9 +60,7 @@ async def _provider_id(fake: FakePayments, payment_id: uuid.UUID) -> str:
     return provider_id
 
 
-async def test_start_issues_link_and_reuses_it(
-    hotels: Hotels, fake_payments: FakePayments
-) -> None:
+async def test_start_issues_link_and_reuses_it(hotels: Hotels, fake_payments: FakePayments) -> None:
     with tenant_context(hotels[0]):
         start = order_payment()
         first = await payments_api.start_payment(start)
@@ -327,9 +325,7 @@ async def test_refund_part_rest_over_and_repeat(
         assert [e.actor_user_id for e in refunded] == [staff.user_id, staff.user_id]
 
 
-async def test_refund_of_unpaid_is_rejected(
-    hotels: Hotels, fake_payments: FakePayments
-) -> None:
+async def test_refund_of_unpaid_is_rejected(hotels: Hotels, fake_payments: FakePayments) -> None:
     staff = await _staff()
     with tenant_context(hotels[0]):
         link = await payments_api.start_payment(order_payment())
