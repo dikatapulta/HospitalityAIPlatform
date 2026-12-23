@@ -81,6 +81,15 @@ async def notify_guest_on_request_reopened(
     request = await requests_api.get_request(event.request_id)
     if request.reopen_count < 1:  # pragma: no cover — событие пишет только reopen_request
         return
+    if request.status is not requests_api.RequestStatus.IN_PROGRESS:
+        # Повтор опоздал: заявку уже снова закрыли, и новый итог гость получил или
+        # получит — «ещё не выполнена» после него было бы неправдой (spec 0080 §4).
+        logger.info(
+            "guest_reopen_notice_skipped_closed_again",
+            request_id=str(request.id),
+            status=request.status.value,
+        )
+        return
     # Итог закрытия, которое отменили, — его ключ на номер возврата раньше.
     closed_key = guest_close_key(GUEST_DONE_KEY_TEMPLATE, request.id, request.reopen_count - 1)
     if not await notification_already_sent(closed_key):
