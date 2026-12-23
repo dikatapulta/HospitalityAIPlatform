@@ -118,6 +118,14 @@ def _what(event: SuperadminActed) -> tuple[str, str]:
             "🕒",
             f"Суперадмин снял доступ к табелю у сотрудника с ролью {role}",
         ),
+        SuperadminActionKind.BUDGET_ACCESS_SET: (
+            "💰",
+            f"Суперадмин дал доступ к бюджетам сотруднику с ролью {role}",
+        ),
+        SuperadminActionKind.BUDGET_ACCESS_REMOVED: (
+            "💰",
+            f"Суперадмин снял доступ к бюджетам у сотрудника с ролью {role}",
+        ),
         SuperadminActionKind.CREATED_ON_SERVER: ("🛠", "На сервере заведён суперадмин"),
         SuperadminActionKind.FACTOR_RESET_ON_SERVER: (
             "🛠",

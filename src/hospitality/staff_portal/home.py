@@ -43,6 +43,7 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.shared.humanize import month_day_ru, plural
 from hospitality.staff_portal import (
+    budgets,
     floors,
     guest_reminders,
     home_cards,
@@ -141,7 +142,10 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
     config = await queue.tenant_config(staff)
     now = utc_now()
     local_now = now.astimezone(config.tzinfo) if config is not None else now.astimezone(UTC)
-    nav = {item["key"]: item for item in shell.nav_items(staff, config)}
+    nav = {
+        item["key"]: item
+        for item in shell.nav_items(staff, config, budgets=await budgets.nav_open(staff, config))
+    }
 
     if "requests" not in nav:
         return await _without_queue(staff, config, local_now, nav)
