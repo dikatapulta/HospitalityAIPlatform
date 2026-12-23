@@ -30,6 +30,7 @@ from hospitality.platform.memo_config import MemoTemplate
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
 from hospitality.platform.models import Tenant
 from hospitality.platform.sales_config import SalesConfig
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.timesheet_config import TimesheetCodes, TimesheetConfig
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
@@ -956,6 +957,25 @@ async def test_onboarding_keeps_sales_settings_of_existing_tenant() -> None:
 
     stored = await _stored_config()
     assert (stored.sales_enabled, stored.sales) == (True, rules)
+
+
+async def test_onboarding_keeps_shift_handover_settings_of_existing_tenant() -> None:
+    """Передача смены (spec 0103 §9): флаг, смены и банки отеля задаёт суперадмин на сервере
+    отеля, профиль их не несёт — повторный онбординг блок не стирает (класс #177)."""
+    await onboard_tenant(slug=_SLUG, name="Pilot Hotel", profile=_profile(), reception_phone=None)
+    config = await _stored_config()
+    assert config.shift_handover == ShiftHandoverConfig()
+    rules = ShiftHandoverConfig(enabled=True, banks=("Банк Альфа", "Банк Бета"), trial=False)
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session, tenant_id, config.model_copy(update={"shift_handover": rules})
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    assert (await _stored_config()).shift_handover == rules
 
 
 async def test_onboarding_keeps_guest_chat_look_of_existing_tenant() -> None:
