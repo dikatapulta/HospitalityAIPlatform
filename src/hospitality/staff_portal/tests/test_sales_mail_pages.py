@@ -13,13 +13,15 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from httpx import AsyncClient
+from sqlalchemy import text
 
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.sales_config import SalesConfig
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.events import deliver_pending_events, subscribe
 from hospitality.shared.ports.mailbox import IncomingMail, MailAttachment, OutgoingMail
+from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import sales_mail
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_sales_pages import (  # noqa: F401  (фикстура)
@@ -163,3 +165,70 @@ async def test_inbox_card_send_and_rights(
     downloaded = await head.get(match.group(1))
     assert downloaded.status_code == 200 and downloaded.content == PDF
     assert (await seller.get(match.group(1))).status_code == 404
+
+
+async def test_anonymized_inquiry_offers_no_new_letter(
+    client: AsyncClient, second_client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """Обезличенная лента (запрос с 3D-витрины — и открытым) нового письма не примет: кнопки
+    «Написать письмо» нет, а не общая ошибка на «Отправить» (docs/later, PR #1652)."""
+    tenant_id = portal_hotel.tenant_id
+    await _hotel(tenant_id)
+    seller_id, seller_login = await _member(tenant_id, "Продажник")
+    await submit_login(client, portal_hotel.login)
+    assert (await _post(client, ACCESS.format(seller_id), {"access": "rooms_member"}))[0] == 200
+    await submit_login(second_client, seller_login)
+    inquiry = {"department": "rooms", "source": "phone", "summary": "Номер на ночь"}
+    created = await second_client.post(f"{API}/inquiries", json=inquiry, headers=SAME_ORIGIN)
+    card_href = created.json()["href"]
+    assert "Написать письмо" in (await second_client.get(card_href)).text
+
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            await session.execute(
+                text("UPDATE sales_inquiries SET anonymized_at = now() WHERE id = :id"),
+                {"id": created.json()["id"]},
+            )
+    card = (await second_client.get(card_href)).text
+    assert "Переписка" in card and "Написать письмо" not in card
+
+
+def test_erased_letter_has_no_retry_button() -> None:
+    """Стёртое письмо без адресатов «Отправить снова» не предлагает: модуль ответит 002
+    (docs/later, PR #1652)."""
+    read = sales_api.MessageRead.model_validate(
+        {
+            "id": uuid.uuid4(),
+            "inquiry_id": uuid.uuid4(),
+            "department": "rooms",
+            "channel": "mail",
+            "direction": "out",
+            "mailbox": BOX,
+            "from_address": None,
+            "to_addresses": [],
+            "cc_addresses": [],
+            "subject": None,
+            "text": None,
+            "attachments": [],
+            "occurred_at": datetime.now(UTC),
+            "delivery": "failed",
+            "delivered_at": None,
+            "dismissed_at": None,
+            "created_by_user_id": None,
+            "anonymized": True,
+        }
+    )
+    config = TenantConfig(
+        profile=HotelProfile(city="Almaty", country_code="KZ"),
+        timezone="Asia/Almaty",
+        default_language="ru",
+    )
+
+    def retry(message: sales_api.MessageRead) -> object:
+        letter = sales_mail._letter(
+            message, config, files_base="", can_download=False, editable=True
+        )
+        return letter["failed"]
+
+    assert retry(read) is False
+    assert retry(read.model_copy(update={"anonymized": False})) is True

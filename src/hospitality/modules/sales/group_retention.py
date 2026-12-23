@@ -128,15 +128,30 @@ async def find_guest_rows(session: AsyncSession, name: str) -> list[FoundGuestRo
     ]
 
 
+def _name_orders(name: str) -> set[str]:
+    """Имя целиком в порядках, какими его пишут соседом: «фамилия имя [отчество]» и «имя
+    [отчество] фамилия»; «ё» — как «е», как сверяет соседей разбор списка."""
+    words = name.replace("ё", "е").split()
+    if not words:
+        return set()
+    return {" ".join(words), " ".join(words[1:] + words[:1]), " ".join(words[-1:] + words[:-1])}
+
+
 async def scrub_guest_rows(session: AsyncSession, row_ids: Collection[uuid.UUID], name: str) -> int:
-    """Обезличить найденные строки и упоминание человека соседом; число строк-гостей."""
-    if not row_ids:
-        return 0
-    result = await session.execute(
-        update(SalesRoomingRow)
-        .where(SalesRoomingRow.id.in_(list(row_ids)))
-        .values(last_name=SCRUBBED_GUEST, first_name=None, roommate=None, note=None)
-    )
-    mate = func.lower(func.regexp_replace(func.btrim(SalesRoomingRow.roommate), r"\s+", " ", "g"))
-    await session.execute(update(SalesRoomingRow).where(mate == name).values(roommate=None))
-    return int(getattr(result, "rowcount", 0) or 0)
+    """Обезличить найденные строки и упоминание человека соседом — и там, где своей строки у
+    него нет; число строк-гостей."""
+    count = 0
+    if row_ids:
+        result = await session.execute(
+            update(SalesRoomingRow)
+            .where(SalesRoomingRow.id.in_(list(row_ids)))
+            .values(last_name=SCRUBBED_GUEST, first_name=None, roommate=None, note=None)
+        )
+        count = int(getattr(result, "rowcount", 0) or 0)
+    if orders := _name_orders(name):
+        spaced = func.regexp_replace(func.btrim(SalesRoomingRow.roommate), r"\s+", " ", "g")
+        mate = func.replace(func.lower(spaced), "ё", "е")
+        await session.execute(
+            update(SalesRoomingRow).where(mate.in_(sorted(orders))).values(roommate=None)
+        )
+    return count
