@@ -109,12 +109,13 @@ async def _close(
     *,
     note: str | None = None,
     initiator: requests_api.RequestInitiator = requests_api.RequestInitiator.STAFF,
+    reason: requests_api.CancelReason | None = None,
 ) -> None:
     """Сменить статус заявки и доставить событие подписчику — как это сделал бы воркер."""
     with tenant_context(web_hotel.tenant_id):
         before = await requests_api.get_request(request_id)
         await requests_api.change_request_status(
-            request_id, status, resolution_note=note, initiator=initiator
+            request_id, status, resolution_note=note, cancel_reason=reason, initiator=initiator
         )
         await messages.on_request_status_changed(
             requests_api.RequestStatusChanged(
@@ -375,6 +376,32 @@ async def test_ready_is_one_message_per_stay_returned_one_per_request(
         "📄 Accounting returned your request: нет БИН. Please send the documents again — "
         "paperclip below."
     ]
+
+
+async def test_duplicate_cancelled_from_queue_does_not_ask_to_resend(
+    client: AsyncClient,
+    web_hotel: WebHotel,
+    accounting: uuid.UUID,
+    documents_switch: pytest.MonkeyPatch,
+    fake_file_storage: FileStoragePort,
+) -> None:
+    """Отмена дубля из общей очереди причиной «Дубль» (#1687): «вернули, пришлите ещё раз»
+    было неправдой — первый запрос в работе, и повтор родил бы третий."""
+    await _sign_in(client, web_hotel)
+    for _ in range(2):
+        sent = await client.post(FORM, data=_form(bill_to="ТОО Ромашка"), files=NO_FILES)
+        assert sent.status_code == 200, sent.text
+    duplicate, _first = await _act_requests(web_hotel)  # новые сверху
+    before = await _chat_texts(client)
+
+    await _close(
+        web_hotel,
+        duplicate.request_id,
+        requests_api.RequestStatus.CANCELLED,
+        reason=requests_api.CancelReason.DUPLICATE,
+    )
+
+    assert await _chat_texts(client) == before
 
 
 async def test_cancel_by_guest_and_other_requests_write_nothing(
