@@ -28,6 +28,7 @@ from hospitality.integrations.exchange_rates import build_exchange_rates
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.mailbox import build_mailbox
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
+from hospitality.integrations.speech import build_speech
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.virus_scan import build_virus_scanner
 from hospitality.integrations.weather import build_weather
@@ -50,11 +51,12 @@ from hospitality.shared.logging import configure_logging
 from hospitality.shared.metrics import register_scrape_refresher
 from hospitality.shared.metrics import router as metrics_router
 from hospitality.shared.middleware import CorrelationIdMiddleware
-from hospitality.shared.ports.accounting import set_accounting
+from hospitality.shared.ports.accounting.port import set_accounting
 from hospitality.shared.ports.exchange_rates import set_exchange_rates
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox
 from hospitality.shared.ports.pms import set_pms
+from hospitality.shared.ports.speech import set_speech
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.virus_scan import set_virus_scanner
 from hospitality.shared.ports.weather import set_weather
@@ -101,6 +103,8 @@ def create_app() -> FastAPI:
     set_time_clock(build_time_clock(get_settings()))
     # Почта отдела продаж (spec 0100 §3): шлёт и читает воркер, кабинет — только плашка.
     set_mailbox(build_mailbox(get_settings()))
+    # Речь «Наставника» (ADR-035): распознавание и озвучка в кабинете, только app.
+    set_speech(build_speech())
     # Описание API (`/docs`, `/redoc`, `/openapi.json`) — только в dev (ADR-006
     # §7 п. 7, #487): снаружи это карта всех маршрутов, включая вход суперадмина.
     docs_enabled = get_settings().sentry_environment == _DEV_ENVIRONMENT

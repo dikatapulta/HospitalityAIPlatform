@@ -57,6 +57,7 @@ from hospitality.modules.requests.api import (
     create_category,
     list_categories,
 )
+from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
 from hospitality.platform.config import (
     DEFAULT_DAILY_SUMMARY_LOCAL_TIME,
@@ -252,7 +253,8 @@ def build_config(
     `budgets_enabled` с настройками `budgets` (spec 0093 §2), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), табель — флаг `timesheet_enabled`
-    с правилами `timesheet` (spec 0096 §5), раздел «Продажи» — флаг `sales_enabled`
+    с правилами `timesheet` (spec 0096 §5), этапы обмена с 1С `accounting` (ADR-029 п. 1),
+    раздел «Продажи» — флаг `sales_enabled`
     с правилами отдела `sales` (spec 0098 §2, §10), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
@@ -348,6 +350,7 @@ def build_config(
             ),
             timesheet_enabled=previous.timesheet_enabled if previous else False,
             timesheet=previous.timesheet if previous else TimesheetConfig(),
+            accounting=previous.accounting if previous else AccountingSettings(),
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous

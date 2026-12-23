@@ -7,8 +7,13 @@
 карточке контрагента 1С и на странице (spec 0049 §6); номер и даты — в конце,
 чтобы бухгалтер видел, к какому проживанию акт, и не сопоставлял их.
 
+Строка без проживания (плательщик раздела «Продажи», spec 0100 §5) — с пустыми номером
+и датами.
+
 Тот же адаптер собирает черновик АВР по форме Р-1 (spec 0086 Р-7): Excel —
-`act_xlsx.py`, PDF — `act_pdf.py`; и табель месяца (spec 0096 §7) — `timesheet_xlsx.py`.
+`act_xlsx.py`, PDF — `act_pdf.py`; табель месяца (spec 0096 §7) — `timesheet_xlsx.py`;
+«Данные счёта» и «Строки для акта» продаж (spec 0100 §5) — `sales_xlsx.py`. Этап обмена
+у всех направлений — файл (ADR-029 п. 2): `capabilities` других не называет.
 Обратно он читает список работников, выгруженный из 1С (spec 0096 §6–7): файл CSV или XLSX
 разбирает песочница (`platform/file_sandbox.read_table_isolated`, FOUNDATION §11) — разбор
 XLSX не идёт в процессе кабинета; строки в работников раскладывает `employees_table.py`.
@@ -24,20 +29,26 @@ from typing import Final
 from hospitality.integrations.accounting.act_pdf import render_act_pdf
 from hospitality.integrations.accounting.act_xlsx import render_act_xlsx
 from hospitality.integrations.accounting.employees_table import employees_from_table
+from hospitality.integrations.accounting.sales_xlsx import (
+    render_invoice_request_xlsx,
+    render_sale_lines_xlsx,
+)
 from hospitality.integrations.accounting.timesheet_xlsx import render_timesheet_xlsx
 from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE, build_xlsx
 from hospitality.platform.file_sandbox import read_table_isolated
 from hospitality.platform.file_table import TableError, TableProblem, TableRow
-from hospitality.shared.ports.accounting import (
+from hospitality.shared.ports.accounting.core import (
+    AccountingDirection,
     AccountingFileError,
     AccountingFileProblem,
-    ActDocument,
-    ActFileFormat,
     CounterpartyRow,
-    EmployeeRecord,
+    CounterpartyStay,
+    ExchangeMode,
     ExportFile,
-    TimesheetDocument,
 )
+from hospitality.shared.ports.accounting.documents import ActDocument, ActFileFormat
+from hospitality.shared.ports.accounting.sales import InvoiceRequest, SaleLines
+from hospitality.shared.ports.accounting.timesheet import EmployeeRecord, TimesheetDocument
 
 TableReader = Callable[[bytes], Awaitable[tuple[TableRow, ...]]]
 
@@ -45,6 +56,7 @@ SHEET_NAME: Final = "Контрагенты"
 HEADER: Final = ("Контрагент", "БИН/ИИН", "Адрес", "ИИК", "БИК", "Банк", "Номер", "Заезд", "Выезд")
 # Ширина в знаках: название и адрес длинные, коды — по своей длине.
 _WIDTHS: Final = (40, 14, 50, 24, 12, 30, 8, 11, 11)
+_FILE_ONLY: Final = frozenset({ExchangeMode.FILE})
 _PROBLEMS: Final = {
     TableProblem.FORMAT: AccountingFileProblem.FORMAT,
     TableProblem.SIZE: AccountingFileProblem.SIZE,
@@ -72,9 +84,7 @@ class OneCXlsxAccountingAdapter:
                     row.iik,
                     row.bik,
                     row.bank_name,
-                    row.room_number,
-                    f"{row.check_in:%d.%m.%Y}",
-                    f"{row.check_out:%d.%m.%Y}",
+                    *_stay_cells(row.stay),
                 )
                 for row in rows
             ),
@@ -109,6 +119,25 @@ class OneCXlsxAccountingAdapter:
             raise AccountingFileError(_PROBLEMS[error.problem], line=error.line) from None
         return employees_from_table(rows)
 
+    async def export_invoice_request(self, invoice: InvoiceRequest) -> ExportFile:
+        """«Данные счёта» по принятой версии предложения — лист для переноса (spec 0100 §5)."""
+        return render_invoice_request_xlsx(invoice)
+
+    async def export_sale_lines(self, sale: SaleLines) -> ExportFile:
+        """«Строки для акта» после выезда — лист для переноса (spec 0100 §5)."""
+        return render_sale_lines_xlsx(sale)
+
+    def capabilities(self, direction: AccountingDirection) -> frozenset[ExchangeMode]:
+        """С 1С адаптер не соединяется: у каждого направления — только файл."""
+        return _FILE_ONLY
+
     async def check(self) -> bool:
         """Внешней системы нет — готов всегда."""
         return True
+
+
+def _stay_cells(stay: CounterpartyStay | None) -> tuple[str, str, str]:
+    """Номер, заезд и выезд; строки без проживания — пустые ячейки (spec 0052 Р-3)."""
+    if stay is None:
+        return ("", "", "")
+    return (stay.room_number, f"{stay.check_in:%d.%m.%Y}", f"{stay.check_out:%d.%m.%Y}")

@@ -17,7 +17,7 @@ issue #493). Запрос — заявка в службе «Бухгалтер�
 Из строки «Проверено» бухгалтер кнопкой формирует черновик АВР по форме Р-1
 ([spec 0086](../../../../docs/specs/0086-work-completion-act-draft.md)): снимок
 реквизитов, исполнитель из конфига тенанта, услуги и суммы, которые он вписал; файл —
-PDF или Excel через порт `AccountingPort`. Автоматического выпуска нет.
+PDF или Excel через порт (направление «документы» `AccountingPort`). Автоматического выпуска нет.
 
 ## Состав
 
@@ -87,7 +87,7 @@ PDF или Excel через порт `AccountingPort`. Автоматическ�
   zone, acting_user) -> RequisitesExport` — файл для 1С (spec 0052): строки «Проверено»
   за окно, без обезличенных и возвращённых гостю, новые сверху; даты — дни отеля (`zone`).
   Исход `ExportOutcome`: `exported` (с файлом), `empty`, `too_many` (больше
-  `EXPORT_LIMIT`). Формат — адаптер порта `AccountingPort` (`get_accounting()`); журнал
+  `EXPORT_LIMIT`). Формат — адаптер порта, направление «документы» (`get_documents_accounting()`); журнал
   не пишется — выгрузка ничего не меняет, след — лог `act_requisites_exported` без значений.
 - `create_work_completion_act(act_request_id, WorkCompletionActCreate, *, acting_user)
   -> WorkCompletionActRead` — черновик АВР (spec 0086 Р-2): строка «Проверено», не
@@ -133,7 +133,7 @@ ERR-FILES-005: ни строка, ни файлы не пишутся. `act_requ
 `platform/config` (исполнитель АВР — `act_executor`);
 `platform/files` (узел файлов), `platform/staff_actions` (журнал изменений), `platform/file_sandbox` и `platform/field_encryption`,
 `platform/staff_services` (`ACCOUNTING_SERVICE_KEY`), `shared` (в том числе порт
-`shared/ports/accounting`). Внешняя — `pypdf` (только
+`shared/ports/accounting` — ядро и направление `documents`, ADR-029 п. 1). Внешняя — `pypdf` (только
 в дочернем процессе песочницы).
 
 ## Типовые сценарии изменения
