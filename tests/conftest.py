@@ -171,6 +171,14 @@ def _drop_closed_stream_handlers() -> None:
             root.removeHandler(handler)
 
 
+# Уровень корня до первого теста: к нему автофикстура ниже возвращает корень (#1096).
+_ROOT_LEVEL_AT_START = logging.getLogger().level
+
+
+def _restore_root_level() -> None:
+    logging.getLogger().setLevel(_ROOT_LEVEL_AT_START)
+
+
 @pytest.fixture(autouse=True)
 def _no_root_log_handler_on_closed_stream() -> Iterator[None]:
     """Обработчик корневого логгера на закрытом потоке не переживает тест (#1073).
@@ -182,10 +190,16 @@ def _no_root_log_handler_on_closed_stream() -> Iterator[None]:
     от литерала теста. Снимать только закрытые: обработчики pytest (caplog) живут по фазам
     теста, их добавляет и снимает он сам. До теста — на случай виновника из модульных
     тестов `src/`, этот conftest их не видит.
+
+    Уровень корня — тоже: `configure_logging("WARNING")` из `main()` инструмента
+    (`tools/effects_run.py`) оставлял корень на WARNING, и тест того же процесса,
+    ловящий INFO через `caplog` без `set_level`, видел пустой журнал (#1096).
     """
     _drop_closed_stream_handlers()
+    _restore_root_level()
     yield
     _drop_closed_stream_handlers()
+    _restore_root_level()
 
 
 @pytest.fixture(autouse=True)

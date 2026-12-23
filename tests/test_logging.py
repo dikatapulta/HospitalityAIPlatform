@@ -368,3 +368,17 @@ def test_root_handler_on_closed_stream_is_dropped() -> None:
     finally:
         root.removeHandler(stale)
         root.removeHandler(alive)
+
+
+def test_root_level_left_by_configure_logging_is_restored() -> None:
+    """Автофикстура tests/conftest.py возвращает уровень корня, который оставил
+    `configure_logging` из `main()` инструмента, — иначе INFO-записи следующего теста
+    не доходят до `caplog` (#1096)."""
+    from tests.conftest import _ROOT_LEVEL_AT_START, _restore_root_level
+
+    root = logging.getLogger()
+    root.setLevel(logging.CRITICAL)
+    _restore_root_level()
+
+    assert root.level == _ROOT_LEVEL_AT_START
+    assert root.level != logging.CRITICAL
