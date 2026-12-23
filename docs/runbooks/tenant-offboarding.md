@@ -23,9 +23,12 @@
 
 Оператору — то же для себя: ведомости учёта подписки этого отеля удаляются с ним
 ([spec 0097](../specs/0097-subscription-ledger.md) §2.3). Учёт вёлся — выгрузить каждый месяц
-для своей бухгалтерии до шага 4 (какие месяцы — `… billing --tenant-slug <код> list`):
-`<compose> exec -T app python -m hospitality.tools.billing
---tenant-slug <код> export --month <ГГГГ-ММ> > <файл>.csv` (команда только читает).
+для своей бухгалтерии до шага 4; команды только читают, `list` называет месяцы:
+
+```bash
+<compose> exec app python -m hospitality.tools.billing --tenant-slug <код> list
+<compose> exec -T app python -m hospitality.tools.billing --tenant-slug <код> export --month <ГГГГ-ММ> > ведомость-<ГГГГ-ММ>.csv
+```
 
 ## Шаг 2. Выгрузка (если отель выбрал экспорт)
 

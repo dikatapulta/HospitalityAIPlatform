@@ -296,7 +296,7 @@ zgrep -h <correlation_id> /opt/hospitality/logs/containers-*.log.gz
 - **Что проверить:** повторить ту же команду: она идемпотентна — отель, которого уже нет, команда не
   найдёт («не найден»); тогда остаток — строки без отеля, и их состав назван в ошибке. Таблицу без
   каскада — issue с её именем: удалить её строки руками по `tenant_id` из лога (`offboarded_tenant_id`)
-  можно только по слову основателя ([tenant-offboarding.md](tenant-offboarding.md), шаг 4).
+  можно только по слову основателя, как и сама команда ([tenant-offboarding.md](tenant-offboarding.md)).
 
 ## ERR-AUTH-001 — неверный логин или пароль
 
