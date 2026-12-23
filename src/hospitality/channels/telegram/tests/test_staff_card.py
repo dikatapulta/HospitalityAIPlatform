@@ -158,53 +158,6 @@ async def test_done_button_closes_card_and_posts_outcome(demo_tenant: uuid.UUID)
     assert len(sender.sent) == 2 and "— выполнена." in sender.sent[1][1]
 
 
-async def test_transition_outside_chat_redraws_card(demo_tenant: uuid.UUID) -> None:
-    """Закрыли в кабинете: карточка в группе — «выполнена», без кнопок «Готово» (#213)."""
-    sender = RecordingSender()
-    request = await _notified_request(demo_tenant, sender)
-    with tenant_context(demo_tenant):
-        await requests_api.change_request_status(request.id, IN_PROGRESS)
-        await requests_api.change_request_status(request.id, DONE)
-        await staff_card.refresh_on_status_changed(
-            requests_api.RequestStatusChanged(
-                request_id=request.id, old_status=IN_PROGRESS, new_status=DONE
-            ),
-            sender=sender,
-        )
-
-    ((chat, message_id, card, markup),) = sender.text_edits
-    assert (chat, message_id) == (STAFF_CHAT, CARD_ID)
-    assert card.startswith(f"✅ Заявка #{request.daily_number} — выполнена")
-    assert markup == keyboards.keyboard_for_status(request.id, DONE, reopenable=True)
-    assert len(sender.sent) == 1  # в группу — ничего нового
-
-
-async def test_request_without_card_is_not_redrawn(demo_tenant: uuid.UUID) -> None:
-    sender = RecordingSender()
-    with tenant_context(demo_tenant):
-        category = await requests_api.create_category(
-            requests_api.RequestCategoryCreate(key="housekeeping", name="Уборка")
-        )
-        request = await requests_api.create_request(
-            requests_api.ServiceRequestCreate(
-                category_id=category.id,
-                origin=requests_api.ServiceRequestOrigin.STAFF_MANUAL,
-                summary="убрать 305",
-                room_number="305",
-            )
-        )
-        await requests_api.change_request_status(request.id, IN_PROGRESS)
-        await staff_card.refresh_on_status_changed(
-            requests_api.RequestStatusChanged(
-                request_id=request.id,
-                old_status=requests_api.RequestStatus.NEW,
-                new_status=IN_PROGRESS,
-            ),
-            sender=sender,
-        )
-    assert sender.text_edits == [] and sender.keyboard_edits == []
-
-
 async def test_partial_done_command_puts_note_on_card(demo_tenant: uuid.UUID) -> None:
     """`/done N <текст>`: карточка «выполнена частично» с примечанием; ответ команде — как был."""
     sender = RecordingSender()

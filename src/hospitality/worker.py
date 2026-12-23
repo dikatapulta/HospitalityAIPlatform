@@ -89,7 +89,6 @@ from hospitality.channels.common.retention import (
 from hospitality.channels.telegram import notifications as telegram_notifications
 from hospitality.channels.telegram import redelivery as telegram_redelivery
 from hospitality.channels.telegram import reopen_notice as telegram_reopen_notice
-from hospitality.channels.telegram import staff_card as telegram_staff_card
 from hospitality.channels.telegram.client import TelegramSender, build_telegram_sender
 from hospitality.channels.telegram.daily_summary import (
     ERR_TELEGRAM_DAILY_SUMMARY_FAILED,
@@ -218,8 +217,6 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # Поправка гостю: выполненную вернули в работу (spec 0080 §4) — тот же адрес и
     # язык, что у итога выше.
     telegram_reopen_notice.register(sender=sender)
-    # Карточка заявки в чате службы — под статус и после перехода из кабинета (#213).
-    telegram_staff_card.register(sender=sender)
     # Дожим ответа в чат (гостю или персоналу), не ушедшего с первой попытки
     # (issue #209): реплику кладёт в outbox процесс app (обработчик вебхука),
     # дожимает — этот процесс.

@@ -30,7 +30,6 @@ EXPECTED_SUBSCRIBERS = {
     "request.status_changed": [
         "hospitality.channels.telegram.notifications.register.<locals>.on_request_status_changed",
         "hospitality.channels.telegram.reopen_notice.register.<locals>.on_request_status_changed",
-        "hospitality.channels.telegram.staff_card.register.<locals>.on_request_status_changed",
         "hospitality.channels.web.documents.messages.on_request_status_changed",
         "hospitality.channels.web.menu.messages.on_request_status_changed",
         "hospitality.channels.web.table.messages.on_request_status_changed",
