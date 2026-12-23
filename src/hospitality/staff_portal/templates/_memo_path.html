@@ -1,0 +1,18 @@
+{# Путь подписей шагами (spec 0077 §9, #1683) — над текстом записки. Контекст — path:
+   memos_path.steps: автор и подписанты по этапам; state — done, now, next, bad (memos.css
+   красит кружок), text — тот же ответ, что в «Ходе записки», у вошедшего — «Ждём вашей
+   подписи». Больше пяти шагов — столбиком и на компьютере. #}
+{% from "_icons.html" import icon %}
+<ol class="memo-path{% if path.column %} memo-path-column{% endif %}" aria-label="{{ path.title }}">
+  {% for step in path.steps %}
+  <li class="memo-step" data-state="{{ step.state }}">
+    <span class="memo-step-dot" aria-hidden="true">{{ step.initials }}{% if step.state == "done" %}<i>{{ icon("check", 12) }}</i>{% elif step.state == "bad" %}<i>{{ icon("close", 12) }}</i>{% endif %}</span>
+    <span class="memo-step-text">
+      <span class="hint">{{ step.stage }}</span>
+      <b>{{ step.name }}</b>
+      <span class="memo-step-state">{{ step.text }}</span>
+      {% if step.when %}<span class="hint">{{ step.when }}</span>{% endif %}
+    </span>
+  </li>
+  {% endfor %}
+</ol>
