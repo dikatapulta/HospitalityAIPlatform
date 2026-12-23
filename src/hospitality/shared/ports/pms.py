@@ -13,6 +13,10 @@
 spec 0059): ни броней, ни комнат, ни гостей, только число на ночь. Его читает
 `modules/guests`, чтобы бот знал, есть ли в отеле места на продление.
 
+Третий файл — заезды (`PmsArrivals`, spec 0101 §3): брони, ожидающие заезда, — номер
+брони, дата заезда и, для письма до заезда, почта и язык. Комнаты, имён и телефонов нет.
+Его читает `modules/prearrival`: приглашение к заезду рождается из строки этого файла.
+
 Строки и снимок проверяют себя при создании: адаптер не может отдать ядру
 строку, которая не ляжет в колонки `stays` (длины — те же, что у колонок), комнату
 со «/», бронь с выездом раньше заезда, снимок с одной бронью дважды или ночи вразнобой.
@@ -29,6 +33,8 @@ from typing import Final, Protocol
 # Длины — колонки `stays.room_number` (20) и `stays.pms_booking_ref` (64, spec 0058 §3).
 MAX_ROOM_NUMBER_LENGTH: Final = 20
 MAX_BOOKING_REF_LENGTH: Final = 64
+# Почта гостя в отчёте заездов: предел адреса по RFC 5321 (spec 0101 §3).
+MAX_EMAIL_LENGTH: Final = 254
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,55 @@ class PmsAvailability:
                 raise ValueError("nights must be consecutive, ascending and without repeats")
 
 
+@dataclass(frozen=True)
+class PmsArrivalRow:
+    """Бронь, ожидающая заезда: номер брони, день заезда по календарю отеля, почта и язык.
+
+    `email` и `lang` — только для письма до заезда; при выключенных письмах адаптер
+    отбрасывает их до записи (spec 0101 §3). `lang` — код ISO 639-1 в нижнем регистре.
+    """
+
+    booking_ref: str
+    arrival: date
+    email: str | None = None
+    lang: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.booking_ref.strip() or len(self.booking_ref) > MAX_BOOKING_REF_LENGTH:
+            raise ValueError("booking_ref must be 1..64 non-blank characters")
+        if self.email is not None and (
+            len(self.email) > MAX_EMAIL_LENGTH or "@" not in self.email.strip("@")
+        ):
+            raise ValueError("email must be an address of at most 254 characters")
+        if self.lang is not None and not (
+            len(self.lang) == 2
+            and self.lang.isascii()
+            and self.lang.isalpha()
+            and self.lang.islower()
+        ):
+            raise ValueError("lang must be a two-letter lowercase ISO 639-1 code")
+
+
+@dataclass(frozen=True)
+class PmsArrivals:
+    """Отчёт заездов на момент `taken_at` (UTC); `source_id` — у каждого файла свой.
+
+    Повтор того же `source_id` значит «нового файла не было» — сверка заездов его
+    пропускает, как сверка проживаний (ADR-004 п. 6).
+    """
+
+    source_id: uuid.UUID
+    taken_at: datetime
+    rows: tuple[PmsArrivalRow, ...]
+
+    def __post_init__(self) -> None:
+        if self.taken_at.utcoffset() != timedelta(0):
+            raise ValueError("taken_at must be an aware UTC datetime")
+        refs = [row.booking_ref for row in self.rows]
+        if len(refs) != len(set(refs)):
+            raise ValueError("booking_ref repeats within one arrivals report")
+
+
 class PmsNotConfiguredError(RuntimeError):
     """Composition root не положил адаптер — программная ошибка сборки процесса."""
 
@@ -115,6 +170,9 @@ class PmsPort(Protocol):
       не было; повторный вызов без нового снимка отдаёт тот же `source_id` (P-8);
     - `fetch_availability` — последний принятый файл свободных номеров; `None` —
       файлов ещё не было; со снимком не связан: один приходит без другого;
+    - `fetch_arrivals` — последний принятый отчёт заездов (spec 0101 §3); `None` —
+      отчётов ещё не было; повторный вызов без нового отчёта отдаёт тот же `source_id`;
+      со снимком и свободными номерами не связан;
     - снимки и файлы тенантов независимы: данные одного отеля не видны другому;
     - `check` — health адаптера (§8 правило 1): `True`, если источник готов.
     """
@@ -124,6 +182,8 @@ class PmsPort(Protocol):
     async def fetch_snapshot(self, tenant_id: uuid.UUID) -> PmsSnapshot | None: ...
 
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None: ...
+
+    async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None: ...
 
     async def check(self) -> bool: ...
 

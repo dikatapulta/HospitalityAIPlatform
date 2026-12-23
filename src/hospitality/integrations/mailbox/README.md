@@ -81,7 +81,7 @@
 | `MAILBOX_BACKEND` | `fake` (умолчание) или `imap_smtp`; у app и worker — одно значение (по нему кабинет пишет плашку); compose передаёт переменную насквозь |
 | `WORKER_MAILBOX_SYNC_INTERVAL_SECONDS` | период чтения ящиков воркером, по умолчанию 300 |
 
-Ключей у Fake нет. Ящик `imap_smtp` — строка таблицы адаптера `mailbox_accounts` (миграция 0128,
+Ключей у Fake нет. Ящик `imap_smtp` — строка таблицы адаптера `mailbox_accounts` (миграция 0133,
 RLS): адрес как в `sales.mailboxes` отдела, серверы IMAP и SMTP с портом и способом TLS, логин,
 пароль шифртекстом (`FILE_ENCRYPTION_KEY`, [secrets.md](../../../../docs/runbooks/secrets.md)),
 `save_to_sent`, `sent_folder`, `read_since`. Заводит её суперадмин на сервере, внутри контейнера `app`, без `-T`:

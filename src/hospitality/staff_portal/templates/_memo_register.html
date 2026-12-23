@@ -1,0 +1,62 @@
+{# Реестр записок списком (spec 0077 §5, §9; #1683): поиск и строки вкладки — слева на странице
+   вкладок (memo_list.html) и рядом с открытой запиской (memo_card.html). Контекст —
+   memos_list.list_context: строки без текста записи, свежие сверху, «Ждут меня» — старые
+   сверху с плашкой memo.waiting (§14.2, #1381); требования объяснения (PR 5б) — строками рядом;
+   memo.current — открытая записка. Поиск и фильтры (PR 4б-3) — обычная GET-форма без JS,
+   условия — memos_search: блок раскрыт, когда условие задано. [data-memo-register] —
+   static/memos.js докручивает список до открытой записки. #}
+<aside class="card memo-register" aria-label="Список записок" data-memo-register>
+<details class="memo-search"{% if search.active %} open{% endif %}>
+  <summary>{{ search.title }}</summary>
+  <form class="form memo-search-form" method="get" action="{{ search.action }}">
+    <div class="memo-search-grid">
+      <label class="field">Номер или заголовок
+        <input type="search" name="q" value="{{ search.q }}" maxlength="{{ search.max_chars }}" placeholder="СЗ-2026/14 или полотенца">
+      </label>
+      <label class="field">Участник
+        <input type="search" name="who" value="{{ search.who }}" maxlength="{{ search.max_chars }}" placeholder="Имя">
+      </label>
+      <label class="field">Вид
+        <select name="kind">
+          <option value="">{{ search.any }}</option>
+          {% for option in search.kinds %}<option value="{{ option.value }}"{% if option.value == search.kind %} selected{% endif %}>{{ option.title }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field">Статус
+        <select name="status">
+          <option value="">{{ search.any }}</option>
+          {% for option in search.statuses %}<option value="{{ option.value }}"{% if option.value == search.status %} selected{% endif %}>{{ option.title }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field">Дата с
+        <input type="date" name="since" value="{{ search.since }}">
+      </label>
+      <label class="field">по
+        <input type="date" name="until" value="{{ search.until }}">
+      </label>
+    </div>
+    <div class="request-actions">
+      <button type="submit" class="btn btn-primary">Найти</button>
+      <a class="btn btn-secondary" href="{{ search.action }}">Сбросить</a>
+    </div>
+    <p class="hint">{{ search.hint }}</p>
+  </form>
+</details>
+{% if found_text %}<p class="hint memo-register-note" role="status">{{ found_text }}</p>{% endif %}
+{% if order_hint %}<p class="hint memo-register-note">{{ order_hint }}</p>{% endif %}
+{% if memos %}
+<ul class="memo-rows">
+  {% for memo in memos %}
+  <li>
+    <a class="memo-line" href="{{ memo.href }}"{% if memo.current %} aria-current="true"{% endif %}>
+      <span class="memo-line-top"><b>{{ memo.number }}</b>{% if memo.waiting %} <span class="badge memo-waiting">{{ memo.waiting }}</span>{% endif %}</span>
+      {% if memo.title %}<span class="memo-line-title">{{ memo.title }}</span>{% endif %}
+      <span class="hint"><span class="memo-status memo-status-{{ memo.status_key }}">{{ memo.status }}</span> · от {{ memo.author }} · кому {{ memo.addressee }} · {{ memo.day }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="memo-register-empty">{{ empty_text }}</p>
+{% endif %}
+</aside>

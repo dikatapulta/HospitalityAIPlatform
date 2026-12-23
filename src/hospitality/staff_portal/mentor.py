@@ -43,9 +43,11 @@ from hospitality.staff_portal import (
     mentor_assignments,
     mentor_results,
     mentor_stats,
+    mentor_unanswered,
     queue,
 )
 from hospitality.staff_portal.ai_consent import AiSection
+from hospitality.staff_portal.mentor_flags import approved_lines
 from hospitality.staff_portal.mentor_flags import page_context as flags_context
 from hospitality.staff_portal.mentor_limit import ERR_MENTOR_TURN_LIMIT
 
@@ -59,6 +61,7 @@ TABS: Final = {
     "codex": "Кодекс",
     "stats": "Где ошибаются",
     "results": mentor_results.TAB_TITLE,
+    "unanswered": mentor_unanswered.TAB_TITLE,
 }
 _TEMPLATES: Final = {
     "ask": "mentor_chat.html",
@@ -67,6 +70,7 @@ _TEMPLATES: Final = {
     "codex": "mentor_codex.html",
     "stats": "mentor_stats.html",
     "results": "mentor_results.html",
+    "unanswered": "mentor_unanswered.html",
 }
 # Шапка раздела и пустой «Спросить» (#888; показаны основателю 08.11 в чате окна).
 PAGE_SUB: Final = "Отвечает по кодексу отеля"
@@ -124,6 +128,7 @@ def exam_intro(question_count: int, pass_percent: int) -> str:
 any_role: Final = staff_auth.require_role(StaffRole.STAFF, StaffRole.SENIOR, StaffRole.MANAGER)
 _senior_role: Final = staff_auth.require_role(StaffRole.SENIOR, StaffRole.MANAGER)
 manager_role: Final = staff_auth.require_role(StaffRole.MANAGER)
+_MANAGER_TABS: Final = frozenset({"results", "unanswered"})
 
 
 def section_on(config: TenantConfig | None) -> bool:
@@ -148,15 +153,15 @@ async def require_section(staff: StaffContext) -> TenantConfig:
 
 def page_role(tab: str) -> Callable[[Request], Awaitable[StaffContext]]:
     """Зависимость прав вкладки (§6): «Где ошибаются» — старшему и менеджеру,
-    «Итоги экзаменов» — менеджеру (§12, имена и результаты всех служб)."""
-    if tab == "results":
+    «Итоги экзаменов» и «Без ответа» — менеджеру (§12; spec 0110 §3.3)."""
+    if tab in _MANAGER_TABS:
         return manager_role
     return _senior_role if tab == "stats" else any_role
 
 
 def _tab_visible(key: str, role: StaffRole) -> bool:
     """Вкладка в полосе — только тем, кому её страница открыта (`page_role`)."""
-    if key == "results":
+    if key in _MANAGER_TABS:
         return role is StaffRole.MANAGER
     return key != "stats" or role is not StaffRole.STAFF
 
@@ -218,6 +223,8 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
         codex = await mentor_api.load_codex_document()
         outline = _topic_groups(codex) if codex else []
         context.update(await mentor_results.results_context(staff, config, outline=outline))
+    elif tab == "unanswered":
+        context.update(await mentor_unanswered.unanswered_context(config.tzinfo))
     else:
         context.update(
             await mentor_stats.stats_context(staff, config.tzinfo, with_names=sees_names(staff))
@@ -239,6 +246,7 @@ async def _chat_context(
     messages = conversation.messages if conversation else []
     cited = sorted({number for m in messages for number in m.cited_articles})
     articles = await mentor_api.get_articles(cited)
+    approval = await mentor_api.codex_approval()
     quiz = mode is ConversationMode.QUIZ
     codex = await mentor_api.load_codex_document() if has_codex else None
     score = None
@@ -272,6 +280,7 @@ async def _chat_context(
                         "number": articles[n].number,
                         "title": articles[n].title,
                         "href": f"{path}/codex#{articles[n].anchor}",
+                        "unapproved": approval.marks(articles[n].chapter_number),
                     }
                     for n in m.cited_articles
                     if n in articles
@@ -405,7 +414,12 @@ def _topic_groups(codex: mentor_api.Codex) -> list[dict[str, Any]]:
 async def _codex_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any]:
     """Дерево кодекса для страницы и, менеджеру, — блок загрузки со сведениями."""
     codex = await mentor_api.load_codex_document()
-    context: dict[str, Any] = {"codex": codex, "can_upload": sees_names(staff), "uploaded": None}
+    context: dict[str, Any] = {
+        "codex": codex,
+        "can_upload": sees_names(staff),
+        "uploaded": None,
+        "approved_lines": approved_lines(codex) if codex else {},
+    }
     if sees_names(staff) and codex is not None:
         info = await mentor_api.get_codex()
         if info is not None:

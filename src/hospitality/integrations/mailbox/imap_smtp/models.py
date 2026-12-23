@@ -1,6 +1,6 @@
 """Таблица адаптера IMAP/SMTP: ящики отдела отеля и как к ним войти (spec 0100 §3, #1523).
 
-Тенантная таблица по канону `TenantIsolationCanary` (P-4, ADR-003): RLS — в миграции 0128,
+Тенантная таблица по канону `TenantIsolationCanary` (P-4, ADR-003): RLS — в миграции 0133,
 `tenant_id` по умолчанию — из `tenant_context`. Своя у адаптера, а не у модуля `sales`: модуль
 знает ящик по адресу (`TenantConfig.sales.mailboxes`), а сервер, логин и пароль — дело
 адаптера (P-3). Пароль — шифртекст канона `platform/field_encryption.py` с AAD строки

@@ -324,7 +324,10 @@ SENTRY_ENVIRONMENT` → `SENTRY_ENVIRONMENT=pilot`. Показало `staging` �
 сборка до `pilot-rc1` на базе, уже ушедшей вперёд). Миграция метки —
 `git ls-tree --name-only '<метка>^{commit}' alembic/versions/ | tail -1`: у прежней та же,
 что у нынешней, — откат только образом; ниже — сначала база, потом образ: порядок —
-«Запуск 01.12», абзац «Откат». Восстановление
+«Запуск 01.12», абзац «Откат». Прежний образ на новой схеме не поднимется: его `alembic`
+не знает новой ревизии («Can't locate revision»). Снимок перед миграцией возвращает базу
+к моменту обновления, и всё записанное копией после него теряется — гости, заявки, учётки;
+поэтому после первых записей сотрудников — починка вперёд, а не откат. Восстановление
 базы из снимка — [restore.md](restore.md), случай В, из каталога копии: там
 `<каталог>` — `/home/deploy/hospitality-pilot`, том БД — `hospitality-pilot_db_data`, вход —
 `<ssh-хост>.necturn.com` вместо `-i ~/.ssh/staging-founder deploy@<IP>`, ключ age —
@@ -433,7 +436,9 @@ docker compose -f docker-compose.staging.yml --env-file .env up -d alerter
 нужна и после него) — сначала строку
 `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` из `.env` копии, иначе через 48 ч придёт алерт, затем:
 `launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-fetch && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-fetch.plist && rm -r ~/.necturn/backup-agent`,
-`launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-retention && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-retention.plist && rm -f ~/necturn-pilot-backups/*.dump.age ~/necturn-pilot-backups/*.files.tar.age`.
+`launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-retention && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-retention.plist && find ~/necturn-pilot-backups \( -name '*.dump.age' -o -name '*.files.tar.age' \) -delete`.
+Не `rm -f` с масками: в zsh (оболочка Mac) одна пустая маска роняет всю команду
+с `no matches found`, и дампы с данными гостей остаются на Mac сверх срока.
 
 ## Отель в копии
 
@@ -796,10 +801,16 @@ WHERE slug = '<slug отеля>';
 редакции ([запись «крупное»](../founder-review/2026-12-09-pr1377-memo-attachments-legal.md)): без них файлы в
 записке — обработка данных работников, которую подписанные бумаги не называют. До первого включения — живая
 проверка на iPhone (#1406): фото из галереи и с камеры приходит JPEG. И находки безопасности раздела —
-sec#42, раздел «Вложения к служебным запискам», в приватном репозитории (разбор #1436). Флаг — SQL шага 2 раздела «Включить
+sec#42, раздел «Вложения к служебным запискам», в приватном репозитории (разбор #1436); условия включения
+сведены в sec#62 — у отеля должна стоять версия с её починкой (#1743). **Антивирус — предусловие:** PDF, Word
+и Excel записки проверяет ClamAV, без него они не примутся (ERR-FILES-008), примутся только фото. До флага —
+шаги абзаца «Документы гостя для АВР» ниже от памяти сервера до проверки `check()` → `True` включительно:
+строка `COMPOSE_PROFILES=antivirus` в `.env`, `clamav` в состоянии `healthy`; `ENABLE_GUEST_DOCUMENTS` из того
+абзаца здесь не нужен. Флаг — SQL шага 2 раздела «Включить
 на staging» [mentor.md](mentor.md) с `{memo_attachments_enabled}` вместо `{mentor_enabled}` и `slug` отеля, из
 каталога копии, как у записок выше (только этот флаг: `.env` и перезапуск не нужны). Проверка —
-«Новая записка»: под текстом блок «Вложения» с «Прикрепить файл»; PDF встаёт строкой «имя · PDF, размер», у
+«Новая записка»: под текстом блок «Вложения» с «Прикрепить файл»; PDF встаёт строкой «имя · PDF, размер» с
+галочкой (пока грузится — значок и «Загружается…»), у
 получателя на карточке — «Вложения (1)», файл скачивается, на печати — «Приложения:» с суммой. Выключить — тот
 же SQL с `false`: кнопка пропадёт, приложенные файлы видны, подписываются и уходят в архив. С флагом
 включается и основание (#1593, spec 0077 §5.2): «Возврат депозита» и записка с отметкой «Денежная записка» без

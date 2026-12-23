@@ -48,6 +48,9 @@
   var currentEndpoint = null;
   /* Что показывает пункт «Уведомления» (#1362); сверка ниже его уточняет. */
   var menuState = ["desktop"];
+  /* Сверка подписки при открытии страницы ещё идёт: пункт меню ждёт её, а не
+   * говорит подписанному телефону «выключены» (#1364). */
+  var checking = null;
 
   function show() {
     var visible = Array.prototype.slice.call(arguments);
@@ -142,6 +145,10 @@
   /* Меню и лист закрывает shell.js (data-menu-close) и отдаёт фокус «Ещё» —
    * поэтому прокрутка и фокус на кнопку блока — следующим шагом. */
   function openFromMenu() {
+    if (checking) {
+      checking.then(openFromMenu);
+      return;
+    }
     showTestResult(null);
     show.apply(null, menuState);
     showBell();
@@ -213,11 +220,15 @@
     menuState = ["denied"];
     show("denied");
   } else if (Notification.permission === "granted") {
-    ensureSubscription().then(function (subscription) {
-      subscribed(subscription);
-      show();
-      showBell();
-    }, failed);
+    checking = ensureSubscription()
+      .then(function (subscription) {
+        subscribed(subscription);
+        show();
+        showBell();
+      }, failed)
+      .then(function () {
+        checking = null;
+      });
   } else {
     show("offer");
   }
