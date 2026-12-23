@@ -11,8 +11,9 @@ import itertools
 import time
 
 import pytest
+from structlog.testing import capture_logs
 
-from hospitality.shared.ratelimit import consume_rate_limit, peek_rate_limit
+from hospitality.shared.ratelimit import consume_rate_limit, peek_rate_limit, refund_rate_limit
 from tests.conftest import FakeRateLimitRedis
 
 LIMIT = 3
@@ -140,6 +141,48 @@ async def test_expire_is_set_on_key_creation() -> None:
     )
     (redis_key,) = client.counters
     assert redis_key == f"ratelimit:test_scope:{WINDOW}:tenant:chat:0"
+    assert client.ttls[redis_key] == WINDOW * 2
+
+
+async def test_refund_returns_the_reserved_event() -> None:
+    """Возврат резерва (#1133) попадает в окно резерва и снимает его с счёта."""
+    client = FakeRateLimitRedis()
+    for _ in range(LIMIT):
+        await consume_rate_limit(
+            "test_scope", "tenant:chat", limit=LIMIT, window_seconds=WINDOW, client=client, now=0
+        )
+    await refund_rate_limit(
+        "test_scope", "tenant:chat", window_seconds=WINDOW, now=0, client=client
+    )
+    after = await peek_rate_limit(
+        "test_scope", "tenant:chat", limit=LIMIT, window_seconds=WINDOW, client=client, now=0
+    )
+    assert after.allowed
+    assert after.count == LIMIT - 1
+
+
+async def test_refund_fails_open_when_redis_is_down() -> None:
+    """Redis упал на возврате — WARNING и ничего: вход с доказанным паролем не падает,
+    резерв остаётся списанием (ревью PR #1137)."""
+    client = FakeRateLimitRedis()
+    client.fail = True
+    with capture_logs() as logs:
+        await refund_rate_limit(
+            "test_scope", "tenant:chat", window_seconds=WINDOW, now=0, client=client
+        )
+    assert [entry["event"] for entry in logs] == ["rate_limit_backend_unavailable"]
+    assert logs[0]["log_level"] == "warning"
+
+
+async def test_refund_of_lost_key_gets_expiry() -> None:
+    """Ключ пропал между резервом и возвратом (рестарт Redis): INCRBY -1 создаёт его со
+    счётом −1 — без срока он жил бы вечно (ревью PR #1137)."""
+    client = FakeRateLimitRedis()
+    await refund_rate_limit(
+        "test_scope", "tenant:chat", window_seconds=WINDOW, now=0, client=client
+    )
+    (redis_key,) = client.counters
+    assert client.counters[redis_key] == -1
     assert client.ttls[redis_key] == WINDOW * 2
 
 
