@@ -35,6 +35,7 @@ from hospitality.shared.db import utc_now
 from hospitality.shared.humanize import duration_label_ru, month_day_ru
 from hospitality.staff_portal import ideas, mentor, mentor_results, queue
 from hospitality.staff_portal.report_period import (
+    EARLIEST_CUSTOM_DAY,
     PERIOD_CUSTOM,
     PERIOD_TITLES,
     parse_report_period,
@@ -86,6 +87,7 @@ async def build_report_context(staff: StaffContext, params: Mapping[str, str]) -
             "first": period.first_day.isoformat(),
             "last": period.last_day.isoformat(),
             "max": now.astimezone(zone).date().isoformat(),
+            "min": EARLIEST_CUSTOM_DAY.isoformat(),
         },
         "error": period.error,
         "range_label": range_label(period.first_day, period.last_day),

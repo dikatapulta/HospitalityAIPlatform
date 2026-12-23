@@ -241,6 +241,8 @@ async def test_old_custom_period_shows_dash_for_deleted_questions(
 
     wrong = (await client.get(PAGE, params={"period": "custom", "from": "x", "to": "y"})).text
     assert CUSTOM_ERROR in wrong
+    # Поля дат не дают выбрать раньше границы разбора (#1016).
+    assert wrong.count('min="2000-01-01"') == 2
 
 
 async def test_previous_week_before_first_question_is_a_dash(
