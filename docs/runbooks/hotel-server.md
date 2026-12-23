@@ -567,14 +567,28 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    проверочной базы. Строки порога `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` в `.env` нет — вписать её
    после первого забора: раньше алерт ERR-OPS-023 сработал бы на отсутствие метки. Ключ агента без
    пароля: `ssh-keygen -t ed25519 -N '' -f ~/.ssh/hotel-backup -C necturn-backup-agent`, его
-   `.pub` — строкой в `/home/deploy/.ssh/authorized_keys`. В `~/.ssh/config`:
+   `.pub` — строкой в `/home/deploy/.ssh/authorized_keys`, с `from="127.0.0.1,::1",restrict ` перед
+   ним: ключ без пароля действует только через туннель. Service token — файлом
+   `~/.config/necturn/hotel-backup.env` (права 600), строки `TUNNEL_SERVICE_TOKEN_ID=` и
+   `TUNNEL_SERVICE_TOKEN_SECRET=`: в аргументах команды секрет был бы виден в списке процессов.
+   Рядом — `hotel-backup-proxy.sh` (права 700):
+   ```bash
+   #!/bin/bash
+   set -a; . "$HOME/.config/necturn/hotel-backup.env"; set +a
+   exec /opt/homebrew/bin/cloudflared access ssh --hostname "$1"
+   ```
+   В `~/.ssh/config` (`HostKeyAlias` — имя, под которым ключ сервера уже есть в `known_hosts`):
    ```
    Host hotel-backup
      HostName <ssh-хост>.necturn.com
      User deploy
      IdentityFile ~/.ssh/hotel-backup
-     ProxyCommand /opt/homebrew/bin/cloudflared access ssh --hostname %h --service-token-id <id> --service-token-secret <секрет>
+     IdentitiesOnly yes
+     HostKeyAlias <IP>
+     ProxyCommand ~/.config/necturn/hotel-backup-proxy.sh %h
    ```
+   `403` вместо входа — токен верный, а политики Service Auth с ним в приложении нет; `401` — неверен
+   сам токен.
    Затем `STAGING_HOST=hotel-backup STAGING_SSH_KEY=~/.ssh/hotel-backup BACKUP_AGE_KEY=~/.config/age/hotel-server.key make backup-fetch-pilot`
    — агент запоминает эти три значения ([pilot-copy.md](pilot-copy.md), «Копия вне сервера»).
    Дальше `make backup-fetch-pilot` — только с ними: без них агент снова смотрел бы на staging.
