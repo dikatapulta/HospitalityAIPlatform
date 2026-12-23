@@ -44,3 +44,13 @@ def test_reload_during_a_turn_shows_typing_until_the_reply() -> None:
     assert "typing(true); setTimeout(() => send.disabled || typing(false), 6e4);" in start
     poll = _between("async function poll() {", "\nconst enter")
     assert 'if (div && m.direction === "outbound" && !send.disabled) typing(false);' in poll
+
+
+def test_go_key_in_code_field_leads_to_the_consent_button() -> None:
+    """У поля кода `enterkeyhint="go"`, а Enter не слушался: «Перейти» ничего не делало, кнопка
+    — ниже экрана под согласием. Enter ведёт к ней, но не входит сам: кнопка — согласие."""
+    assert 'id="code"' in page.render() and 'enterkeyhint="go"' in page.render()
+    handler = _between('$("code").addEventListener("keydown", (e) => {', "\n});")
+    assert 'e.key === "Enter"' in handler
+    assert 'enter.focus(); enter.scrollIntoView({block: "center"});' in handler
+    assert "enter.click()" not in handler and "/session" not in handler

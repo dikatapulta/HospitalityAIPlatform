@@ -304,6 +304,11 @@ async function poll() {
 }
 
 const enter = $("enter");
+// «Перейти» на клавиатуре (#1687): вход — только кнопкой, она же согласие (spec 0029), поэтому
+// Enter не входит сам, а ведёт к кнопке под текстом согласия.
+$("code").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); enter.focus(); enter.scrollIntoView({block: "center"}); }
+});
 enter.addEventListener("click", async (e) => {
   e.preventDefault();
   const typedRoom = roomField.value.trim();
