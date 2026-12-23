@@ -224,8 +224,7 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # WhatsApp (spec 0102 §4): дожим ответа гостю и доставка итога заявки гостю,
     # молчащему в WhatsApp, — окно 24 часа и шаблоны. Регистрируются и при снятом
     # ENABLE_WHATSAPP: диалог, оставшийся с прошлого включения, получит «не ушло»
-    # (ERR-WHATSAPP-002) и «⚠️» службе, а не тихую запись в историю; ответ, вставший
-    # в дожим до снятия, не уходит (ERR-WHATSAPP-006, `reason=disabled`).
+    # (ERR-WHATSAPP-002) и «⚠️» службе, а не тихую запись в историю.
     whatsapp_sender = build_whatsapp_sender(get_settings())
     whatsapp_redelivery.register(sender=whatsapp_sender)
     whatsapp_push.register(sender=whatsapp_sender)
