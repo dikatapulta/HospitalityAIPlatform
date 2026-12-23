@@ -34,6 +34,13 @@ _AI_PACKAGE_DIR = _REPO_ROOT / "src" / "hospitality" / "ai"
 _MODULES_PACKAGE_DIR = _REPO_ROOT / "src" / "hospitality" / "modules"
 _PYPROJECT_PATH = _REPO_ROOT / "pyproject.toml"
 _MODULES_PREFIX = "hospitality.modules."
+_ACCOUNTING_PACKAGE_DIR = _REPO_ROOT / "src" / "hospitality" / "shared" / "ports" / "accounting"
+_ACCOUNTING_PREFIX = "hospitality.shared.ports.accounting."
+# Части пакета порта учётной системы, которые не направления (ADR-029 п. 1):
+#   core — общее ядро, его видит любой модуль;
+#   port — дверь целиком: composition root, адаптеры, контрактные тесты.
+# Остальные файлы пакета — направления, по одному на доменный модуль с тем же именем.
+_ACCOUNTING_NOT_DIRECTIONS = frozenset({"core", "port"})
 
 # Подмодули доменного модуля, которые НЕ внутренности, — единственные законные
 # отсутствующие в forbidden_modules контракта 5 (явное исключение вместо
@@ -203,4 +210,49 @@ def test_every_domain_module_is_a_source_of_module_internals_contract() -> None:
         f"запрещает соседям лезть во внутренности модулей: {missing} нет в "
         "source_modules (pyproject.toml). Добавьте каждый как "
         f"'{_MODULES_PREFIX}<модуль>'."
+    )
+
+
+def test_every_accounting_direction_has_its_own_contract() -> None:
+    """Каждое направление порта учётной системы — свой forbidden-контракт (ADR-029 п. 1).
+
+    Модуль с именем направления не видит других направлений и двери целиком: сведения
+    о работниках менеджеру продаж не видны. Новое направление без контракта валит CI;
+    контракт без направления — тоже.
+    """
+    parts = sorted(module.name for module in pkgutil.iter_modules([str(_ACCOUNTING_PACKAGE_DIR)]))
+    assert "core" in parts, (
+        f"pkgutil не нашёл core.py в {_ACCOUNTING_PACKAGE_DIR} — проверьте путь до пакета порта."
+    )
+    directions = [name for name in parts if name not in _ACCOUNTING_NOT_DIRECTIONS]
+    pyproject: dict[str, Any] = tomllib.loads(_PYPROJECT_PATH.read_text(encoding="utf-8"))
+    contracts: list[dict[str, Any]] = [
+        contract
+        for contract in pyproject["tool"]["importlinter"]["contracts"]
+        if any(
+            name.startswith(_ACCOUNTING_PREFIX) for name in contract.get("forbidden_modules", [])
+        )
+    ]
+    domain_modules = set(_discover_domain_modules())
+
+    for direction in directions:
+        assert direction in domain_modules, (
+            f"Направление порта учётной системы {direction!r} без доменного модуля того же имени."
+        )
+        forbidden = {f"{_ACCOUNTING_PREFIX}{name}" for name in directions if name != direction}
+        forbidden.add(f"{_ACCOUNTING_PREFIX}port")
+        matching = [
+            contract
+            for contract in contracts
+            if contract.get("source_modules") == [f"{_MODULES_PREFIX}{direction}"]
+            and set(contract["forbidden_modules"]) == forbidden
+        ]
+        assert len(matching) == 1, (
+            f"Нет контракта import-linter, закрывающего модулю {direction!r} чужие направления "
+            f"порта учётной системы: нужен source_modules = ['{_MODULES_PREFIX}{direction}'] и "
+            f"forbidden_modules = {sorted(forbidden)} (pyproject.toml, контракты 8–11)."
+        )
+    assert len(contracts) == len(directions), (
+        "Контрактов направлений порта учётной системы больше, чем направлений: "
+        f"{[contract['name'] for contract in contracts]}. Уберите контракт удалённого направления."
     )
