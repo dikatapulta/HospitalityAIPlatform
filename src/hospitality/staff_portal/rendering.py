@@ -119,6 +119,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("timesheet.js", _JS, "timesheet_js_version"),
     # Месяц табеля (#1477): карточка дня, «Исправить день», закрытие и открытие месяца.
     ("timesheet_month.js", _JS, "timesheet_month_js_version"),
+    # «Бюджеты» (spec 0093 §8): сводка, подразделение, справочники, лимит и перенос.
+    ("budgets.css", _CSS, "budgets_css_version"),
+    ("budgets.js", _JS, "budgets_js_version"),
     # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
     ("sales.css", _CSS, "sales_css_version"),
     ("sales.js", _JS, "sales_js_version"),

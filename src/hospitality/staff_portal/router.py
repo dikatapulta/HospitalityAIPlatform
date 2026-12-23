@@ -50,6 +50,8 @@ from hospitality.shared.static_cache import versioned_cache_control
 from hospitality.staff_portal import (
     act_request_api,
     booking_api,
+    budgets_api,
+    budgets_pages,
     catalog_api,
     chat_look_api,
     checkin_pages,
@@ -217,6 +219,7 @@ router.include_router(mentor_pages.router)
 router.include_router(showroom_pages.router)
 router.include_router(memos_pages.router)
 router.include_router(timesheet_pages.router)
+router.include_router(budgets_pages.router)
 router.include_router(sales_pages.router)
 router.include_router(sales_mail.router)
 router.include_router(sales_sheets.router)
@@ -264,6 +267,7 @@ router.include_router(staff_help_api.router)
 router.include_router(timesheet_api.router)
 router.include_router(timesheet_files_api.router)
 router.include_router(timesheet_month_api.router)
+router.include_router(budgets_api.router)
 router.include_router(sales_api.router)
 router.include_router(sales_quotes_api.router)
 router.include_router(sales_mail_api.router)
