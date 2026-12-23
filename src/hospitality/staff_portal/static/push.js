@@ -260,14 +260,23 @@
     }).catch(failed);
   });
 
-  states.ready.querySelector("[data-push-test]").addEventListener("click", function () {
-    showTestResult(null);
+  /* «Проверить» (#1744): сервер шлёт уведомление через 4 секунды — сотрудник
+   * гасит экран и видит, доходит ли оно до заблокированного телефона. Пауза — на
+   * сервере: таймер уснувшей страницы не сработал бы. Обрыв соединения — чаще
+   * всего и есть погашенный экран: исход неизвестен, и «не дошло» говорит только
+   * ответ сервера. */
+  var testButton = states.ready.querySelector("[data-push-test]");
+  testButton.addEventListener("click", function () {
+    testButton.disabled = true;
+    showTestResult("waiting");
     postJson(testUrl, { endpoint: currentEndpoint }).then(function (response) {
       return response.ok ? response.json() : { outcome: "failed" };
     }).then(function (result) {
       showTestResult(result.outcome === "delivered" ? "sent" : "not-sent");
     }, function () {
-      showTestResult("not-sent");
+      showTestResult("unknown");
+    }).then(function () {
+      testButton.disabled = false;
     });
   });
 
