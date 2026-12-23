@@ -789,14 +789,9 @@ Telegram-чата персонала — «обратитесь на ресеп�
 Все команды — на сервере под `deploy`, в каталоге контура из заголовка алерта:
 `[staging]` — `/opt/hospitality`, `[pilot]` — `/home/deploy/hospitality-pilot`.
 
-1. Какие отказы: `docker compose -f docker-compose.staging.yml logs --since 1h app | grep -E '"staff\.(superadmin_)?login"' | grep -o '"reason": "[^"]*"' | sort | uniq -c`
+1. Какие отказы: `docker compose -f docker-compose.staging.yml logs --since 1h app | grep '"staff.login"' | grep -o '"reason": "[^"]*"' | sort | uniq -c`
    — `bad_password` (пароль к настоящей учётке) и `unknown_login` (выдуманный логин).
    Логина в логах нет (персональные данные); у `bad_password` есть `user_id`.
-   Алерт считает и отказы двери суперадмина ([superadmin.md](superadmin.md)), сколько их —
-   `docker compose -f docker-compose.staging.yml logs --since 1h app | grep '"staff.superadmin_login"' | grep -c rejected`.
-   Причина `bad_code` бывает только там: пароль суперадмина верный, код из приложения нет —
-   пароль знает кто-то ещё, сразу «Если вход или действие не ваши» в
-   [superadmin.md](superadmin.md).
 2. Чьи учётки: `docker compose -f docker-compose.staging.yml logs --since 1h app | grep bad_password | grep -o '"user_id": "[^"]*"' | sort | uniq -c | sort -rn | head`.
    - Один `user_id` десятки раз — подбирают пароль этой учётки. Кто это — psql (канон
      входа — [subject-requests.md](subject-requests.md), §2):
