@@ -105,6 +105,13 @@ from hospitality.ai.urgency import EmergencyKind
         ("I don't want to live anymore.", EmergencyKind.CRISIS, "en"),
         ("I want to die", EmergencyKind.CRISIS, "en"),
         ("I'm going to kill myself", EmergencyKind.CRISIS, "en"),
+        # «Не хочу умереть» — не кризис, когда рядом названо ЧП (ревью PR #1258, П-1):
+        # гость получает текст своего ЧП; без него — по-прежнему перехват.
+        ("Пожар! помогите, я не хочу умереть", EmergencyKind.FIRE, "ru"),
+        ("I don't want to die, there's smoke everywhere", EmergencyKind.FIRE, "en"),
+        ("I do not want to die, my husband is unconscious", EmergencyKind.MEDICAL, "en"),
+        ("помогите, я не хочу умереть", EmergencyKind.CRISIS, "ru"),
+        ("please, I don't want to die", EmergencyKind.CRISIS, "en"),
         # Проводка своими словами (#1288) — фразы сыгранного гостя 03.12, на которые
         # персонал не узнавал ничего, и парные строки к щитам ниже.
         (

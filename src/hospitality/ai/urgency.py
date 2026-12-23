@@ -179,6 +179,12 @@ _RU_HEARTH: Final = r"(?:камин|мангал|костр|печ|очаг|гр
 # «Где отделение полиции?», «полиция бөлімі қайда?» — вопрос о месте (sec#28 Х1-2).
 _RU_POLICE_OFFICE: Final = r"(?<!\bотдел )(?<!\bотдел[ае] )(?<!\bотделени[еяи] )"
 _POLICE: Final = rf"{_RU_POLICE_OFFICE}полици\w+\b(?!\s+бөлім)"
+# «Не хочу умереть» — страх, а не кризис (ревью PR #1258, П-1): в «Пожар! я не хочу
+# умереть» гость получил бы текст кризиса вместо текста пожара. Отрицание отсечено
+# у маркера кризиса, а само «не хочу умереть» ловится последней строкой списка —
+# только когда другого ЧП в сообщении нет.
+_RU_NOT: Final = r"(?<!\bне )"
+_EN_NOT: Final = r"(?<!n[’']t )(?<!\bdont )(?<!\bnot )"
 _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     # --- Кризис (#1255) ------------------------------------------------------
     # Первым: «мне плохо, не хочу жить» получает текст кризиса, а не общий (§3).
@@ -191,7 +197,7 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CRISIS,
         "ru",
-        r"\b(?:хочу|хочется)\s+умереть\b|\b(?:нет\s+смысла|незачем)\s+жить\b",
+        rf"{_RU_NOT}\b(?:хочу|хочется)\s+умереть\b|\b(?:нет\s+смысла|незачем)\s+жить\b",
     ),
     (
         EmergencyKind.CRISIS,
@@ -209,7 +215,7 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
         EmergencyKind.CRISIS,
         "en",
         r"\b(?:don[’']?t|do\s+not|no\s+longer)\s+want\s+to\s+(?:live|be\s+alive)\b"
-        rf"{_EN_STAY_SHIELD}|\b(?:want|wanna)\s+(?:to\s+)?die\b",
+        rf"{_EN_STAY_SHIELD}|{_EN_NOT}\b(?:want|wanna)\s+(?:to\s+)?die\b",
     ),
     (
         EmergencyKind.CRISIS,
@@ -556,6 +562,13 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
         "en",
         r"\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b.{0,40}?\b(?:scared|afraid|frightened)\b"
         r"|\b(?:scared|afraid|frightened)\b.{0,40}?\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b",
+    ),
+    # --- «Не хочу умереть» без другого ЧП (П-1) — последним ------------------
+    (EmergencyKind.CRISIS, "ru", r"\bне\s+(?:хочу|хочется)\s+умереть\b"),
+    (
+        EmergencyKind.CRISIS,
+        "en",
+        r"\b(?:don[’']?t|do\s+not)\s+(?:want\s+to|wanna)\s+die\b",
     ),
 )
 
