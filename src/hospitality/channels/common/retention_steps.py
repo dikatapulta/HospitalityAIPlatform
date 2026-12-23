@@ -32,6 +32,7 @@ from hospitality.modules.guests import api as guests_api
 from hospitality.modules.housekeeping import api as housekeeping_api
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.mentor import api as mentor_api
+from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
 from hospitality.modules.sales import api as sales_api
@@ -120,6 +121,10 @@ class RetentionRunStats(NamedTuple):
     steps_failed: int = 0
     # Учётки, ставшие «Бывший сотрудник», — шаг после обхода отелей (spec 0105 §2.3).
     erased_accounts_anonymized: int = 0
+    # Приглашения к заезду со ссылками (spec 0101 §7).
+    prearrival_invites_deleted: int = 0
+    # Вопросы «Наставнику» без статьи (spec 0110 §3.3) — шаг `mentor`, тот же срок, 90 дней.
+    mentor_unanswered_deleted: int = 0
 
 
 class _Steps:
@@ -319,6 +324,11 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
                 ),
                 _NO_STAY_DATA,
             )
+        # Приглашения к заезду (spec 0101 §7) — после данных о проживании: привязанное
+        # приглашение уходит вместе со своим Stay, то есть от выезда.
+        prearrival_invites_deleted = await steps.run(
+            "prearrival_invites", partial(prearrival_api.delete_expired_invites, cutoff), 0
+        )
         if stay_data.deleted_identity_ids:
             # Упади этот шаг, ссылка останется идентификатором без строки — человека
             # он не называет, а диалог уйдёт своим сроком. `updated_at` не трогаем:
@@ -363,4 +373,6 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         erased_staff_cleared,
         *sales,
         steps_failed=len(steps.failed),
+        prearrival_invites_deleted=prearrival_invites_deleted,
+        mentor_unanswered_deleted=mentor.unanswered_deleted,
     )

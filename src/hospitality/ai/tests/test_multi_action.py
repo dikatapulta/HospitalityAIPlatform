@@ -194,6 +194,36 @@ async def test_urgent_is_created_now_and_the_rest_waits(demo_tenant: uuid.UUID) 
     assert "Оформить инженерам?" not in turn.reply_text  # вопрос о созданной — ложь
 
 
+@pytest.mark.usefixtures("service_requests_enabled")
+async def test_classifier_failure_after_urgent_keeps_the_created_request(
+    demo_tenant: uuid.UUID,
+) -> None:
+    """Срочное создано до классификатора повтора вопроса (#858): его сбой хода не роняет.
+
+    Иначе ход падал в деградацию канала, и созданная заявка не привязывалась к
+    диалогу — служба её получала, гость её итог нет (аудит PR #1045). Гость
+    получает вопрос, как до #858.
+    """
+    leak = _call("течёт вода с потолка", "Оформить инженерам?", category_key="engineering")
+    leak.arguments["is_urgent"] = True
+    provider = ScriptedLlmProvider(
+        [MockTurn(tool_calls=[leak, _towels()]), MockTurn(stop_reason="refusal")]
+    )
+    history = [
+        LlmMessage(role="user", content="принесите полотенца"),
+        LlmMessage(role="assistant", content=TOWELS_QUESTION),
+    ]
+    with tenant_context(demo_tenant):
+        turn = await orchestrator.handle_message(
+            message="да, и заливает с потолка", history=history, provider=provider
+        )
+        assert await _summaries() == ["течёт вода с потолка"]
+    assert len(provider.calls) == 2  # классификатор звали, и он отказал
+    assert turn.kind is TurnKind.AWAITING_CONFIRMATION
+    assert len(turn.created_request_ids) == 1
+    assert turn.reply_text.endswith(TOWELS_QUESTION)
+
+
 async def test_failed_urgent_escalates_and_asks_nothing(demo_tenant: uuid.UUID) -> None:
     leak = _call("течёт вода с потолка", "Оформить?", category_key="spa")  # вне enum тенанта
     leak.arguments["is_urgent"] = True

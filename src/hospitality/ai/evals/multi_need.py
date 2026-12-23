@@ -41,7 +41,8 @@ from hospitality.shared.tenancy import tenant_context
 Kind = Literal["two", "three", "yes", "four", "five", "seven"]
 ROOM = "305"
 # Потолок хода гостя — `GUEST_TURN_DEADLINE_SECONDS` канала (spec 0055); импортом
-# его не взять: `ai` и `channels` друг друга не видят (контракт слоёв).
+# его не взять: `ai` и `channels` друг друга не видят (контракт слоёв). Копию сверяет
+# `tests/test_eval_turn_ceiling.py`.
 GUEST_TURN_SECONDS = 25.0
 # Время завтрака из справочника eval-тенанта (`bakeoff_scenarios.EVAL_HOTEL_FACTS`).
 BREAKFAST_TIME = "07:00"
