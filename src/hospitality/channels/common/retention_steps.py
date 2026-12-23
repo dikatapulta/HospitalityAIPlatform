@@ -120,6 +120,8 @@ class RetentionRunStats(NamedTuple):
     steps_failed: int = 0
     # Учётки, ставшие «Бывший сотрудник», — шаг после обхода отелей (spec 0105 §2.3).
     erased_accounts_anonymized: int = 0
+    # Вопросы «Наставнику» без статьи (spec 0110 §3.3) — шаг `mentor`, тот же срок, 90 дней.
+    mentor_unanswered_deleted: int = 0
 
 
 class _Steps:
@@ -363,4 +365,5 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         erased_staff_cleared,
         *sales,
         steps_failed=len(steps.failed),
+        mentor_unanswered_deleted=mentor.unanswered_deleted,
     )

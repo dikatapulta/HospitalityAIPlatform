@@ -5,6 +5,12 @@
 резюме, история, вопрос) → поток ответа → ссылки на статьи → запись вопроса и
 ответа → резюме старой истории → событие `done`.
 
+Правда прежде всего (spec 0110 §4): ответ без ссылки на существующую статью как ответ
+не показывается. Поток держится, пока в тексте не появится ссылка на статью из промпта,
+— выдумку без ссылки сотрудник не увидит и кусками. Ссылки так и не нашлось —
+сотрудник получает постоянный `NO_RULE_TEXT` (он же пишется в диалог), а вопрос
+ложится в «Без ответа» модуля.
+
 Вопрос и ответ пишутся только после конца потока: оборванный ответ не
 запоминается. Ошибки шлюза (ERR-AI-001/002/003/006) и ERR-MENTOR-002 «кодекс не
 загружен» уходят вызывающему — текст сотруднику по коду выбирает кабинет (§7).
@@ -29,6 +35,7 @@ from hospitality.ai.mentor.common import (
     article_block,
     articles_within_budget,
     cited_sources,
+    cites_any,
     embed_query,
     ensure_article_embeddings,
     estimate_tokens,
@@ -56,6 +63,12 @@ FOLLOW_UP_MAX_CHARS: Final = 80
 KEEP_LAST_MESSAGES: Final = 2
 
 _NOTHING_FOUND: Final = "(ничего не найдено)"
+# Нет статьи — постоянный текст, а не текст модели (spec 0110 §4, §7; образец показан
+# основателю 17.12 — founder-review 2026-12-17-pr1610-mentor-voice, п. 2).
+NO_RULE_TEXT: Final = (
+    "В стандартах отеля этого нет. Придумывать не буду — спросите руководителя смены. "
+    "Вопрос записан, чтобы правило добавили."
+)
 
 
 async def ask(
@@ -92,14 +105,25 @@ async def ask(
         purpose="mentor",
     )
     response: gateway.LlmResponse | None = None
+    known = {article.number for article in articles}
+    held = ""
+    released = False
     async with aclosing(stream_reply(request, providers)) as replies:
         async for item in replies:
-            if isinstance(item, MentorDelta):
+            if not isinstance(item, MentorDelta):
+                response = item
+            elif released:
                 yield item
             else:
-                response = item
+                held += item.text
+                if cites_any(held, known):
+                    released = True
+                    yield MentorDelta(text=held)
     answer = require_text(response, flow="ask")
     sources = await cited_sources(answer)
+    if not sources:
+        answer = NO_RULE_TEXT
+        await mentor.record_unanswered(question)
     conversation = await mentor.append_messages(
         user_id,
         mentor.ConversationMode.ASK,
@@ -122,6 +146,7 @@ async def ask(
         articles_found=len(found),
         articles_used=len(articles),
         sources=len(sources),
+        unanswered=not sources,
     )
     yield MentorDone(answer=answer, sources=sources)
 

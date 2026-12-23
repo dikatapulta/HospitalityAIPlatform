@@ -166,7 +166,8 @@ async def test_ask_streams_deltas_then_done_and_keeps_history(
 ) -> None:
     await _hotel(portal_hotel.tenant_id)
     await _login(portal.client, portal_hotel, StaffRole.STAFF)
-    portal.answer_with(providers(answer="Поздоровайтесь в течение десяти секунд [Статья 2]."))
+    # Ссылка — в начале: текст до первой ссылки на статью держится (spec 0110 §4).
+    portal.answer_with(providers(answer="Поздоровайтесь [Статья 2] в течение десяти секунд."))
 
     response = await _post(portal.client, "/ask", {"message": "  Как встретить гостя?  "})
     assert response.status_code == 200

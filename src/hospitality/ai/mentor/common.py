@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -140,6 +140,11 @@ def article_block(article: mentor.CodexArticleRead) -> str:
 
 def source_of(article: mentor.CodexArticleRead) -> MentorSource:
     return MentorSource(number=article.number, title=article.title, anchor=article.anchor)
+
+
+def cites_any(text: str, numbers: Collection[str]) -> bool:
+    """Есть ли в тексте ссылка `[Статья N]` на одну из статей `numbers`."""
+    return any(number in numbers for number in _CITATION.findall(text))
 
 
 async def cited_sources(answer: str) -> list[MentorSource]:
