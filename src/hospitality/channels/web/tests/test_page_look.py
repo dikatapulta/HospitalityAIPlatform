@@ -35,7 +35,7 @@ _CONSENT_RECIPIENTS_ALLOWANCE = 512
 # И починки отправки и входа, заметные гостю (#1687): потолок ожидания ответа, снятие ложного
 # «Не доставлено», «печатает» после перезагрузки, «Перейти» у поля кода, предел длины поля —
 # ~730 байт скрипта. Это не вид, а исправные кнопки. Решение окна —
-# docs/founder-review/2026-12-23-pr0000-chat-weight-fixes.md.
+# docs/founder-review/2026-12-23-pr1714-chat-weight-fixes.md.
 _DEFECT_FIXES_ALLOWANCE = 768
 _ALLOWANCE = _OUTAGE_TEXTS_ALLOWANCE + _CONSENT_RECIPIENTS_ALLOWANCE + _DEFECT_FIXES_ALLOWANCE
 
