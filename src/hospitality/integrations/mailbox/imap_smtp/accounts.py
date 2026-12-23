@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -46,7 +46,7 @@ class MailboxAccountSettings(BaseModel):
     """Всё о ящике, кроме пароля: так его показывает `list` команды.
 
     `read_since` — письма, пришедшие раньше этой даты, в раздел не идут. Не задана — при
-    заведении ящика сегодняшняя, при замене серверов или пароля прежняя (`save_account`).
+    заведении ящика вчерашняя, при замене серверов или пароля прежняя (`save_account`).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
@@ -113,8 +113,9 @@ async def save_account(
                     id=uuid.uuid4(),
                     tenant_id=tenant_id,
                     address=settings.address,
-                    # День по UTC не позже дня отеля: письма дня подключения не теряются.
-                    read_since=utc_now().date(),
+                    # Накануне: SINCE сравнивает дни по часам сервера почты, и утро дня
+                    # подключения у сервера западнее UTC — ещё вчера.
+                    read_since=utc_now().date() - timedelta(days=1),
                 )
                 session.add(row)
             if settings.read_since is not None:

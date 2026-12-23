@@ -239,6 +239,24 @@ def test_endless_headers_are_cut_before_parsing() -> None:
     assert mail.references[-1] == "<2999@company.example>"
 
 
+def test_repeated_headers_do_not_add_up() -> None:
+    """Повторы длинного заголовка: читается первый, остальные времени не берут (все — ~40 с)."""
+    crooked = letter(TEXT, *[f"From: <{'@' * 15_900}"] * 40)
+    words = "a " * 8000
+    crowd = [f"{name}: {words}" for name in ("To", "Cc", "References") for _ in range(20)]
+    crowded = letter(TEXT, FROM, "To: guest@company.example", "Cc: boss@company.example", *crowd)
+    started = time.process_time()
+
+    for too_large in (False, True):  # целиком и по одним заголовкам
+        skipped = RawLetter(uid=1, received_at=WHEN, data=crooked, too_large=too_large)
+        assert _parsed(skipped) is None
+        mail = _parsed(RawLetter(uid=1, received_at=WHEN, data=crowded, too_large=too_large))
+        assert mail is not None
+        assert mail.to_addresses == ("guest@company.example",)
+        assert mail.cc_addresses == ("boss@company.example",)
+    assert time.process_time() - started < 10
+
+
 def test_long_thread_ids_leave_as_they_came() -> None:
     long = f"<{'A' * 85}@prod.outlook.example>"
     mail = OutgoingMail(

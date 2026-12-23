@@ -4,8 +4,10 @@
 
 - строки для базы проходят `letter_body.clean`, длинное обрезается до пределов порта;
 - заголовок длиннее предела читается не весь: разбор адресов в стандартной библиотеке растёт
-  квадратом длины. Письмо, чей разбор занял бы минуты или сотни мегабайт (`_MAX_LINES`,
-  `_MAX_MULTIPARTS`, `_MAX_PART_HEADERS`), целиком не разбирается — `LetterTooComplexError`;
+  квадратом длины. Из повторов одного заголовка читается первый (`_header`): RFC 5322 §3.6
+  разрешает один, а разбор сотен занял бы минуты. Письмо, чей разбор занял бы минуты или сотни
+  мегабайт (`_MAX_LINES`, `_MAX_MULTIPARTS`, `_MAX_PART_HEADERS`), целиком не разбирается —
+  `LetterTooComplexError`;
 - письмо, которое не разобрать целиком, приходит по заголовкам со строкой-пометкой
   (`letter_by_headers`).
 
@@ -56,7 +58,9 @@ _MAX_LONG_HEADER: Final = 16 * 1024
 _MAX_HEADER: Final = 2 * 1024
 _MAX_REFERENCES: Final = 50
 _MESSAGE_ID: Final = re.compile(r"<[^<>\s]+>")
-_BRACKETED_ADDRESS: Final = re.compile(r"<([!-;=?-~]+@[!-;=?-~]+)>")
+# Печатный ASCII без `<`, `>` и `@`: `@` в обеих частях дал бы на `<@@@…` квадрат длины, а `re`
+# держит GIL до конца поиска — встали бы все полосы воркера, включая срочную.
+_BRACKETED_ADDRESS: Final = re.compile(r"<([!-;=?A-~]+@[!-;=?A-~]+)>")
 _MULTIPART: Final = re.compile(rb"multipart/", re.IGNORECASE)
 _PART_HEADER: Final = re.compile(rb"^content-", re.IGNORECASE | re.MULTILINE)
 _SYNTHETIC_DOMAIN: Final = "no-message-id.invalid"
@@ -134,7 +138,7 @@ def _letter(
         from_address=sender,
         to_addresses=tuple(_addresses(_header(message, "to")))[:MAX_ADDRESSES],
         cc_addresses=tuple(_addresses(_header(message, "cc")))[:MAX_ADDRESSES],
-        subject=" ".join(" ".join(_header(message, "subject")[:1]).split())[:MAX_SUBJECT_LENGTH],
+        subject=" ".join(_header(message, "subject").split())[:MAX_SUBJECT_LENGTH],
         text=text,
         received_at=received_at.astimezone(UTC),
         in_reply_to=in_reply_to[0] if in_reply_to else None,
@@ -143,12 +147,13 @@ def _letter(
     )
 
 
-def _header(message: EmailMessage, name: str) -> list[str]:
-    """Значения заголовка; на испорченном стандартная библиотека падает — тогда его нет."""
+def _header(message: EmailMessage, name: str) -> str:
+    """Первое значение заголовка — `get` разбирает только его, `get_all` разобрал бы все повторы.
+    Заголовка нет или стандартная библиотека на нём падает — пустая строка."""
     try:
-        return [clean(str(value)) for value in message.get_all(name, [])]
+        return clean(str(message.get(name, "")))
     except Exception:
-        return []
+        return ""
 
 
 def _synthetic_id(raw: bytes) -> str:
@@ -156,7 +161,7 @@ def _synthetic_id(raw: bytes) -> str:
 
 
 def _message_ids(message: EmailMessage, name: str) -> list[str]:
-    ids = (match for value in _header(message, name) for match in _MESSAGE_ID.findall(value))
+    ids = _MESSAGE_ID.findall(_header(message, name))
     return list(dict.fromkeys(item for item in ids if len(item) <= MAX_MESSAGE_ID_LENGTH))
 
 
@@ -164,18 +169,14 @@ def _sender(message: EmailMessage) -> str | None:
     if found := _addresses(_header(message, "from")):
         return found[0]
     # `From` с незакрытой скобкой или кавычкой: адрес берётся, только если он в нём один.
-    raw = " ".join(
-        str(value)[:_MAX_LONG_HEADER]
-        for name, value in message.raw_items()
-        if name.lower() == "from"
-    )
-    guessed = _normalized(_BRACKETED_ADDRESS.findall(raw))
+    values = (str(value) for name, value in message.raw_items() if name.lower() == "from")
+    guessed = _normalized(_BRACKETED_ADDRESS.findall(next(values, "")[:_MAX_LONG_HEADER]))
     return guessed[0] if len(guessed) == 1 else None
 
 
-def _addresses(values: list[str]) -> list[str]:
+def _addresses(value: str) -> list[str]:
     return _normalized(
-        address for _, address in getaddresses(values) if not set("<>") & set(address)
+        address for _, address in getaddresses([value]) if not set("<>") & set(address)
     )
 
 

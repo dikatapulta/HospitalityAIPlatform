@@ -122,12 +122,13 @@ async def test_letters_that_came_before_the_mailbox_was_set_up_are_not_read(
     today = utc_now()
     for number in range(6):
         box.inbox.add(_good(number), today - timedelta(days=2))
-    box.inbox.add(_good(6), today)
+    box.inbox.add(_good(6), today - timedelta(days=1))  # сервер западнее UTC: у него ещё вчера
+    box.inbox.add(_good(7), today)
 
     batch = await adapter.fetch_messages(tenant_id, MAILBOX, cursor=None)
-    assert [mail.message_id for mail in batch.messages] == ["<good6@x>"]
-    assert batch.cursor == "7:7"
-    assert (await adapter.fetch_messages(tenant_id, MAILBOX, cursor="7:7")).messages == ()
+    assert [mail.message_id for mail in batch.messages] == ["<good6@x>", "<good7@x>"]
+    assert batch.cursor == "7:8"
+    assert (await adapter.fetch_messages(tenant_id, MAILBOX, cursor="7:8")).messages == ()
 
 
 async def test_new_password_keeps_the_day_the_mailbox_is_read_from(sim: MailServerSim) -> None:

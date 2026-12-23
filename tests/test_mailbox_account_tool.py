@@ -79,14 +79,14 @@ async def test_set_check_list_remove(sim: MailServerSim, tenant_id: uuid.UUID) -
 
     lines = await set_account(SLUG, _settings(sim, "--no-save-to-sent"), PASSWORD)
     assert lines[0] == f"Ящик {MAILBOX} заведён."
-    today = f"{utc_now():%d.%m.%Y}"
-    assert lines[1] == f"В раздел идут письма, пришедшие с {today}."
+    eve = f"{utc_now() - timedelta(days=1):%d.%m.%Y}"
+    assert lines[1] == f"В раздел идут письма, пришедшие с {eve}."
     assert "нет в TenantConfig.sales.mailboxes" in lines[2]
 
     healthy, report = await check_account(SLUG, MAILBOX, context=client_context())
     assert healthy is True
     assert report == [
-        f"IMAP: да, во «Входящих» писем: 2, из них в раздел пойдут (пришли с {today}): 1.",
+        f"IMAP: да, во «Входящих» писем: 2, из них в раздел пойдут (пришли с {eve}): 1.",
         "«Отправленные»: Sent.",
         "SMTP: да, вход прошёл; письмо не отправлялось.",
     ]
@@ -94,7 +94,7 @@ async def test_set_check_list_remove(sim: MailServerSim, tenant_id: uuid.UUID) -
 
     (row,) = await show_accounts(SLUG)
     assert "логин sales-login" in row and "копия в «Отправленные» — нет" in row
-    assert row.endswith(f"письма с {today}")
+    assert row.endswith(f"письма с {eve}")
     assert PASSWORD not in row
     assert await drop_account(SLUG, MAILBOX) == [f"Ящик {MAILBOX} убран."]
     assert await load_account(tenant_id, MAILBOX) is None
