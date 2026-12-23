@@ -50,6 +50,8 @@ const setup = {
   desktop: { ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)", permission: "default" },
   off: { ua: ANDROID, permission: "default" },
   on: { ua: ANDROID, permission: "granted", subscribed: true },
+  // Сверка при открытии страницы ждёт ответа сервера, пока не наступит шаг "answer".
+  "on-slow": { ua: ANDROID, permission: "granted", subscribed: true, slow: true },
   denied: { ua: ANDROID, permission: "denied" },
   "ios-dismissed": { ua: IPHONE, permission: "default", dismissed: true },
   "no-push": { ua: ANDROID, permission: "default", noPush: true },
@@ -105,6 +107,8 @@ const registration = {
   },
 };
 const posts = [];
+let answer = () => {};
+const answered = setup.slow ? new Promise((done) => (answer = done)) : Promise.resolve();
 const page = {
   document: {
     getElementById: (id) => (id === "push" ? root : null),
@@ -121,6 +125,7 @@ const page = {
   Notification: { permission: setup.permission, requestPermission: async () => "granted" },
   fetch: async (url, init) => {
     posts.push([url, JSON.parse(init.body)]);
+    await answered;
     return { status: 200, ok: true, json: async () => ({ outcome: "delivered" }) };
   },
   setTimeout,
@@ -138,6 +143,7 @@ const steps = {
   enable: () => byName.offer.querySelector("[data-push-on]").click(),
   test: () => byName.ready.querySelector("[data-push-test]").click(),
   close: () => byName.desktop.querySelector("[data-push-close]").click(),
+  answer: () => answer(),
 };
 
 (async () => {
@@ -223,6 +229,14 @@ def test_subscribed_phone_menu_shows_on_and_check_calls_send_test() -> None:
     ]
     assert result["posts"][1] == ["/test", {"endpoint": "FCM-phone"}]
     assert result["results"] == ["sent"]
+
+
+def test_menu_waits_for_the_subscription_check_of_a_subscribed_phone() -> None:
+    """#1364: пункт открыли, пока сверка подписки ещё идёт (медленная сеть), — блок
+    ждёт её и показывает «включены», а не «выключены» с кнопкой «Включить»."""
+    result = play("on-slow", "menu", "answer")
+    assert result["shown"] == [[], [], ["ready"]]
+    assert result["bell"] is True
 
 
 def test_enabling_from_menu_turns_it_into_on() -> None:
