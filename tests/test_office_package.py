@@ -318,6 +318,17 @@ def test_macros_under_any_name_are_rejected(data: bytes) -> None:
             id="attached-template",
         ),
         pytest.param(
+            word_document(
+                rels=[(f"{_R}/aFChunk", "afchunk.rtf", False)],
+                defaults=[("rtf", "application/rtf")],
+                parts={
+                    "word/afchunk.rtf": rb"{\rtf1 {\object\objemb {\*\objclass Package}"
+                    rb"{\*\objdata 0105000002000000}}}"
+                },
+            ),
+            id="alt-chunk",
+        ),
+        pytest.param(
             word_document(rels=[(f"{_R}/image", "https://example.kz/logo.png", True)]),
             id="linked-image",
         ),

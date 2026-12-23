@@ -150,15 +150,8 @@
       };
     };
 
-    /* Сохранить; вернуть id черновика или null (текст отказа уже показан). */
-    var save = async function () {
-      var data = collect();
-      if (!data.title || !data.body) { show(dstatus, dmsg.msgFillTitleBody); return null; }
-      if (byTemplate()) {
-        data.recipient_ids = [];
-        data.deposit = deposit.fields();
-        if (!data.deposit) { show(dstatus, deposit.fillText); return null; }
-      }
+    /* Запрос сохранения; вернуть черновик или null (текст отказа уже показан). */
+    var write = async function (data) {
       var id = draft.dataset.draftId;
       try {
         var saved = await post(dmsg.api, id ? "/" + id + "/draft" : "/drafts", data);
@@ -175,6 +168,27 @@
         return null;
       }
     };
+
+    /* Новый черновик создаётся одним запросом: уход из поля (`change`, memo_attachments.js)
+     * приходит раньше нажатия (`click`) — второе сохранение ждёт первое и пишет уже в созданный
+     * черновик, а не создаёт второй, куда файл не попадёт (#1749). */
+    var creating = null;
+
+    /* Сохранить; вернуть id черновика или null (текст отказа уже показан). */
+    var save = async function () {
+      while (creating) await creating;
+      var data = collect();
+      if (!data.title || !data.body) { show(dstatus, dmsg.msgFillTitleBody); return null; }
+      if (byTemplate()) {
+        data.recipient_ids = [];
+        data.deposit = deposit.fields();
+        if (!data.deposit) { show(dstatus, deposit.fillText); return null; }
+      }
+      if (draft.dataset.draftId) return write(data);
+      creating = write(data);
+      try { return await creating; } finally { creating = null; }
+    };
+
     // Вложения (static/memo_attachments.js): новый черновик сохраняется до первого файла.
     window.NecturnMemoDraft = { save: save };
 
