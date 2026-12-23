@@ -3,7 +3,7 @@
 #
 #   ops/load/run.sh                 # сборка образа, стенд, данные, прогон 25 минут, отчёт
 #   LOAD_MINUTES=3 ops/load/run.sh  # короткая проба сценариев
-#   LOAD_KEEP=1 ops/load/run.sh     # стенд не гасить после прогона (посмотреть руками)
+#   LOAD_KEEP=1 ops/load/run.sh     # стенд не гасить после прогона и ошибки (посмотреть руками)
 #   LOAD_RAMP="2 3 4 6" ops/load/run.sh  # после прогона — лестница: опросы в N раз чаще,
 #                                        # по LOAD_RAMP_MINUTES (3) минуты на ступень
 #
@@ -19,6 +19,7 @@ OUT=${LOAD_OUT:-/tmp/necturn-load}
 MINUTES=${LOAD_MINUTES:-25}
 IMAGE=necturn-load-app:local
 mkdir -p "$OUT"
+rm -f "$OUT"/ramp-*.json "$OUT"/ramp-*.log  # ступени прошлого прогона отчёт принял бы за свои
 chmod 777 "$OUT"  # контейнеры пишут сюда от своего пользователя (uid 10001)
 ENV_FILE="$OUT/stand.env"
 if [ ! -f "$ENV_FILE" ]; then
@@ -48,6 +49,15 @@ sql() {
     compose exec -T db psql -U hospitality -d hospitality -At -c "$1"
 }
 
+# Стенд гаснет и при ошибке посреди прогона: иначе он держит память docker на Mac.
+SAMPLER=
+cleanup() {
+    [ -z "$SAMPLER" ] || kill "$SAMPLER" 2>/dev/null || true
+    compose logs --no-color app worker >"$OUT/containers.log" 2>&1 || true
+    [ "${LOAD_KEEP:-0}" = 1 ] || compose down --remove-orphans
+}
+trap cleanup EXIT
+
 if [ "${LOAD_SKIP_BUILD:-0}" != 1 ]; then
     echo "==> Образ $IMAGE (цель production, как у копии)"
     docker build -q -f "$ROOT/ops/Dockerfile" --target production -t "$IMAGE" "$ROOT" >/dev/null
@@ -65,7 +75,6 @@ echo "==> Замеры каждые 10 с → $OUT/samples.jsonl"
 : >"$OUT/samples.jsonl"
 "$ROOT/ops/load/sample.sh" "$OUT/samples.jsonl" &
 SAMPLER=$!
-trap 'kill "$SAMPLER" 2>/dev/null || true' EXIT
 
 echo "==> Прогон: $MINUTES мин"
 compose run --rm --no-deps loadclient --seed /load-out/seed.json --minutes "$MINUTES" \
@@ -99,11 +108,6 @@ sql "select client_order_key from room_service_orders" >"$OUT/orders.txt"
     echo "memos_approved $(sql "select count(*) from memos where status = 'approved'")"
     echo "llm_calls $(sql 'select count(*) from llm_call_log')"
 } >"$OUT/db.txt"
-compose logs --no-color app worker >"$OUT/containers.log" 2>&1 || true
 
 python3 "$ROOT/ops/load/report.py" "$OUT" >"$OUT/report.md"
 echo "==> Отчёт: $OUT/report.md"
-
-if [ "${LOAD_KEEP:-0}" != 1 ]; then
-    compose down --remove-orphans
-fi

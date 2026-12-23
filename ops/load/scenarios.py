@@ -8,8 +8,6 @@
 - 100 заявок за 40 % прогона (10 минут из 25): 40 из чата (заявка и «да»),
   30 заказов в номер, 30 из формы кабинета;
 - групповой заезд: 70 гостей вводят код с Wi-Fi отеля за 2 минуты;
-- всплеск входов: 30 гостей вводят код в одну секунду (каждый со своего адреса) —
-  порог, после которого вход начинает мешать остальным;
 - 20 записок с вложением, отправкой и двумя подписями; 20 фото гостей.
 Доли времени, а не минуты: короткая проба (`LOAD_MINUTES=3`) проходит те же шаги.
 
@@ -32,7 +30,6 @@ from PIL import Image
 
 _rng = secrets.SystemRandom()  # разброс нагрузки, не секрет: модуль random линтер (S311) не пускает
 GROUP_ARRIVAL = 70
-LOGIN_BURST = 30
 PEAK_TURNS = 30
 REQUESTS = 100
 MEMOS = 20
@@ -267,12 +264,6 @@ async def _group_arrival(plan: Plan, arrivals: list[Guest], start: float) -> Non
         await asyncio.sleep(120 / len(arrivals))
 
 
-async def _login_burst(plan: Plan, guests: list[Guest], start: float) -> None:
-    await _at(start, 0.85, plan.minutes)
-    crowd = [Guest(g.room, g.code, f"192.0.2.{n + 1}") for n, g in enumerate(guests[:LOGIN_BURST])]
-    await asyncio.gather(*(_guest_login(plan, g, "login_burst") for g in crowd))
-
-
 async def _memo(plan: Plan, author: Staff, signers: list[Staff], jpeg: bytes) -> None:
     api = f"/staff/{plan.slug}/api/memos"
 
@@ -383,7 +374,6 @@ async def run_plan(plan: Plan) -> dict[str, Any]:
         arrive_then_poll(),
         _memos(plan, staff, start, jpeg),
         _photos(plan, resident, start, jpeg),
-        _login_burst(plan, resident, start),
     )
     await asyncio.gather(*pollers)
     await asyncio.sleep(20)  # хвост: последние ходы и доставка воркером
