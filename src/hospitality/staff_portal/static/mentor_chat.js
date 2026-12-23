@@ -23,6 +23,7 @@
   var api = root.dataset.api;
   var codexHref = root.dataset.codex;
   var hasCodex = root.dataset.hasCodex === "true";
+  var draftMark = root.dataset.draftMark || "";
   var quizOpen = root.dataset.quizOpen === "true";
   var log = document.getElementById("mentor-log");
   var hello = document.getElementById("mentor-hello");
@@ -126,6 +127,13 @@
         link.appendChild(number);
         link.appendChild(document.createTextNode(" " + source.title));
         line.appendChild(link);
+        /* Глава статьи не утверждена (spec 0110 §3.2) — пометка «проект» рядом со ссылкой. */
+        if (source.unapproved) {
+          var mark = document.createElement("span");
+          mark.className = "mentor-source-draft";
+          mark.textContent = draftMark;
+          line.appendChild(mark);
+        }
       });
       msg.appendChild(line);
       addFlags(line);
