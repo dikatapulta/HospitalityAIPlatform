@@ -1,0 +1,165 @@
+/* «Служебные записки» двумя половинами (#1683; memo_list.html, memo_card.html): слева список,
+ * справа записка сплошным листом, под ним плавающая панель действий. Вторая половина — от
+ * 860 px ширины страницы (не окна: рядом меню), уже — одна колонка: на вкладках список, на
+ * карточке лист. Общие части записок (строки листа, формы, чат) — memos.css, палитра — theme.css. */
+
+.has-shell .page.page-memos { max-width: 1280px; container: memos / inline-size; }
+.memo-head { display: grid; gap: 12px; }
+.memo-head-tabs { min-width: 0; display: grid; gap: 8px; }
+.memo-head .tabs, .memo-head .memo-list-head { margin-bottom: 0; }
+.memo-desk { display: grid; gap: 16px; align-items: start; }
+.memo-pick { display: none; }
+/* Телефон: кнопки шапки заполняют ряд, а не висят у правого края лесенкой. */
+.memo-head .memo-list-head .btn { flex: 1 1 auto; }
+/* Узкая страница: карточка — только лист, к списку ведёт стрелка вверху. */
+.page-memo-open .memo-head, .page-memo-open .memo-register { display: none; }
+
+@container memos (min-width: 860px) {
+  .memo-desk { grid-template-columns: clamp(290px, 32cqi, 356px) minmax(0, 1fr); }
+  .page-memo-open > .page-back { display: none; }
+  .page-memo-open .memo-head { display: grid; }
+  .page-memo-open .memo-register { display: block; }
+  .memo-register { position: sticky; top: 14px; max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); overflow-y: auto; overscroll-behavior: contain; }
+  .memo-pick { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 420px; padding: 24px; text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); }
+}
+/* Пять вкладок и три кнопки встают в один ряд только здесь; уже — кнопки вторым рядом. */
+@container memos (min-width: 1060px) { .memo-head { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } }
+@container memos (min-width: 620px) { .memo-head .memo-list-head .btn { flex: 0 0 auto; } }
+.memo-pick-icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 6px; border-radius: 50%; background: var(--plate); color: var(--accent-text); box-shadow: var(--shadow-sm); }
+.memo-pick-title { font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-title); }
+
+/* ---------- список ---------- */
+.card.memo-register { padding: 10px; }
+.memo-register .memo-search { margin: 0; padding: 8px 10px; }
+.memo-register .memo-search-grid { grid-template-columns: minmax(0, 1fr); }
+.memo-register-note { padding: 4px 10px 8px; }
+.memo-register-empty { padding: 20px 12px 24px; color: var(--muted); text-align: center; }
+.memo-rows { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.memo-line {
+  display: grid; gap: 3px; min-width: 0; padding: 11px 12px; border-radius: var(--radius-sm);
+  color: var(--text); text-decoration: none; overflow-wrap: anywhere;
+}
+.memo-line:hover { background: var(--row-hover); }
+.memo-line[aria-current] { background: var(--card); box-shadow: var(--shadow-sm); }
+.memo-line-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; font-size: var(--fs-sm); color: var(--text-2); }
+.memo-line-title { font-weight: 600; }
+
+/* ---------- лист ---------- */
+/* Записка — документ: сплошной лист, как бумага, без стекла и узора под текстом. */
+.memo-card { gap: 14px; min-width: 0; container: memo / inline-size; }
+.memo-leaf {
+  display: grid; gap: 18px; min-width: 0; padding: 20px 18px;
+  background: var(--card); border: 1px solid var(--line-soft); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.memo-leaf > *, .memo-leaf-head { min-width: 0; }
+.memo-leaf-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+.memo-leaf-head > * { grid-column: 1 / -1; }
+.memo-leaf-head > :first-child { grid-column: 1; }
+.memo-leaf-head > .btn { grid-column: 2; margin: -6px -8px -6px 0; }
+.memo-leaf .memo-title { margin: 4px 0; font-family: var(--font-display); font-size: clamp(20px, 3.4cqi, 26px); line-height: 1.2; letter-spacing: -0.01em; }
+.memo-text > .memo-body { max-width: 68ch; font-size: var(--fs-md); line-height: 1.6; }
+.memo-part { padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.memo-remind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+/* Последняя строка хода — без черты: следующий раздел листа отбит своей. */
+.memo-leaf .memo-sheet:last-child > .memo-sheet-row:last-child { border-bottom: 0; padding-bottom: 0; }
+@container memo (min-width: 620px) {
+  .memo-leaf { padding: 26px 32px 30px; }
+  /* Место под образец подписи — и у строки без него: ответы стоят столбцом. */
+  .memo-leaf .memo-sheet-row:not(.memo-ack-row) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 160px; }
+}
+/* Телефон: ссылка печати уходит под статус, иначе статус жмётся в три строки. */
+@container memo (max-width: 460px) {
+  .memo-leaf-head { grid-template-columns: minmax(0, 1fr); }
+  .memo-leaf-head > .btn { grid-column: 1; order: 1; justify-self: start; margin: 0 0 -6px -10px; }
+}
+
+/* ---------- путь подписей ---------- */
+.memo-path { margin: 0; padding: 0; list-style: none; display: grid; }
+.memo-step { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 12px; min-width: 0; padding-bottom: 16px; }
+.memo-step:last-child { padding-bottom: 0; }
+/* Дорожка к следующему шагу: пройденная — зелёная, дальше — серая. */
+.memo-step:not(:last-child)::before { content: ""; position: absolute; top: 42px; bottom: 4px; left: 18px; width: 2px; border-radius: 1px; background: var(--line-strong); }
+.memo-step[data-state="done"]:not(:last-child)::before { background: var(--ok); }
+.memo-step-dot {
+  position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+  background: var(--surface-2); color: var(--text-2); font-size: var(--fs-sm); font-weight: 600;
+}
+.memo-step[data-state="done"] .memo-step-dot { background: var(--ok-soft); color: var(--ok); }
+.memo-step[data-state="bad"] .memo-step-dot { background: var(--danger-soft); color: var(--danger); }
+.memo-step[data-state="now"] .memo-step-dot { background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: var(--on-accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.memo-step-dot i { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--ok); color: var(--card); box-shadow: 0 0 0 2px var(--card); }
+.memo-step[data-state="bad"] .memo-step-dot i { background: var(--danger); }
+/* Столбиком — в две строки: имя, под ним этап, ответ и время. В ряд — друг под другом. */
+.memo-step-text { display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; gap: 1px 10px; min-width: 0; min-height: 38px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.memo-step-text b { flex: 1 0 100%; order: -1; }
+.memo-step-text .hint { font-size: var(--fs-xs); }
+.memo-step-state { color: var(--text-2); }
+.memo-step[data-state="now"] .memo-step-state { color: var(--accent-text); font-weight: 600; }
+.memo-step[data-state="bad"] .memo-step-state { color: var(--danger); font-weight: 600; }
+@container memo (min-width: 620px) {
+  .memo-path:not(.memo-path-column) { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .memo-path:not(.memo-path-column) .memo-step { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; padding: 0 14px 0 0; }
+  .memo-path:not(.memo-path-column) .memo-step-text { display: grid; align-content: start; }
+  .memo-path:not(.memo-path-column) .memo-step-text b { order: 0; }
+  .memo-path:not(.memo-path-column) .memo-step:not(:last-child)::before { top: 18px; bottom: auto; left: 48px; right: 10px; width: auto; height: 2px; }
+}
+/* Телефон: столбик имён занимал бы весь первый экран, и под панель действий уходил бы сам
+ * текст записки. Поэтому — строка кружков, под ней словами только шаг, на котором записка
+ * стоит; остальные имена читает программа экрана, глазами они — в «Ходе записки» ниже. */
+@container memo (max-width: 619px) {
+  .memo-path { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; }
+  .memo-step { display: contents; }
+  .memo-step:not(:last-child)::before { content: none; }
+  .memo-step + .memo-step::before { content: ""; position: static; flex: 0 1 28px; width: auto; min-width: 6px; height: 2px; border-radius: 1px; background: var(--line-strong); }
+  .memo-step[data-state="done"] + .memo-step::before { background: var(--ok); }
+  .memo-step-dot { width: 34px; height: 34px; font-size: var(--fs-xs); }
+  .memo-step-dot i { right: -6px; bottom: -6px; width: 15px; height: 15px; }
+  .memo-step-text { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .memo-step[data-focus] .memo-step-text { position: static; order: 1; flex: 1 0 100%; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+}
+
+/* ---------- плавающая панель действий ---------- */
+/* Плывёт над текстом листа, поэтому плотное стекло --panel-over с размытием. На телефоне —
+ * выше нижней панели разделов (shell.css, .app-bnav: 66 px + 10 px от края). */
+.memo-dock {
+  position: sticky; z-index: 5; bottom: 14px; display: grid; gap: 8px; min-width: 0; padding: 14px 16px;
+  background: var(--panel-over); border: 1px solid var(--panel-edge); border-radius: var(--radius-lg);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+  box-shadow: var(--shadow-pop);
+}
+.memo-dock-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; align-items: end; }
+.memo-dock-form > * { grid-column: 1 / -1; min-width: 0; }
+.memo-dock-ask { font-weight: 600; font-size: var(--fs-sm); }
+.memo-dock textarea { width: 100%; min-height: 44px; max-height: 30vh; field-sizing: content; }
+.memo-dock-question { max-height: 5.5em; overflow-y: auto; }
+.memo-dock-actions { display: contents; }
+.memo-dock-actions .btn { min-width: 0; padding-inline: 6px; }
+.memo-dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.memo-dock-row > .hint { flex: 1 1 260px; }
+.memo-dock-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.memo-dock-help[open] { flex-basis: 100%; }
+.memo-dock .memo-decide-option { align-items: center; }
+.memo-dock .memo-decide-option input { margin-top: 0; }
+.memo-dock-help summary { min-height: 24px; cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--accent-text); }
+.memo-dock-help .hint { margin-top: 4px; }
+@container memo (max-width: 619px) {
+  /* Телефон: поле и главная кнопка рядом, остальные ответы — рядом ниже; подпись поля
+   * читает программа экрана, глазу хватает слова внутри. */
+  .memo-dock { padding: 12px; }
+  .memo-dock-top > .memo-dock-ask { display: none; }
+  .memo-dock-form > textarea { grid-column: span 2; }
+  .memo-dock-form > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@container memo (min-width: 620px) {
+  .memo-dock-form { grid-template-columns: minmax(0, 1fr) auto; }
+  .memo-dock-form > textarea { grid-column: 1; }
+  .memo-dock-actions { display: flex; gap: 8px; grid-column: 2; }
+  .memo-dock-actions .btn { padding-inline: 14px; }
+}
+@media (max-width: 960px) { .memo-dock { bottom: calc(88px + env(safe-area-inset-bottom)); } }
+/* Высокая панель решения и низкий экран (телефон на боку): закрывала бы пол-листа. */
+@media (max-width: 960px), (max-height: 820px) { .memo-dock-tall { position: static; } }
+@media (max-height: 560px) { .memo-dock { position: static; } }
+@media print { .memo-dock { display: none; } }

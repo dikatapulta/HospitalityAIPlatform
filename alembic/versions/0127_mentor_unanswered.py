@@ -1,7 +1,7 @@
 """mentor: вопросы «Спросить» без статьи — mentor_unanswered
 
 Revision ID: 0127
-Revises: 0122
+Revises: 0123
 Create Date: 2026-12-23
 
 Spec 0110 §3.3 п. 3 и §4 (issue #1613): вопрос «Наставнику», на который в кодексе не
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0127"
-down_revision = "0122"
+down_revision = "0123"
 branch_labels = None
 depends_on = None
 

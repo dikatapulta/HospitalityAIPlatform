@@ -18,7 +18,7 @@ from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.modules.timesheet import employees_file
 from hospitality.modules.timesheet.tests.conftest import Hotel
 from hospitality.shared.errors import AppError
-from hospitality.shared.ports.accounting import AccountingPort
+from hospitality.shared.ports.accounting.timesheet import TimesheetAccounting
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import fake_accounting  # noqa: F401  (фикстура для pytest)
 
@@ -42,7 +42,7 @@ async def cards(hotel: Hotel) -> dict[str, tuple[str, str | None, str | None]]:
 
 
 async def test_new_are_added_matched_updated_nobody_removed(
-    hotel: Hotel, fake_accounting: AccountingPort
+    hotel: Hotel, fake_accounting: TimesheetAccounting
 ) -> None:
     with tenant_context(hotel.tenant_id):
         kept = await timesheet_api.add_employee(
@@ -86,7 +86,7 @@ async def test_new_are_added_matched_updated_nobody_removed(
 
 
 async def test_empty_cell_does_not_erase_and_repeat_changes_nothing(
-    hotel: Hotel, fake_accounting: AccountingPort
+    hotel: Hotel, fake_accounting: TimesheetAccounting
 ) -> None:
     await load(hotel, roster("00012,Айгерим,Горничная,Хозяйственная служба"))
 
@@ -108,7 +108,7 @@ async def test_empty_cell_does_not_erase_and_repeat_changes_nothing(
 )
 async def test_bad_row_rejects_whole_file_without_content(
     hotel: Hotel,
-    fake_accounting: AccountingPort,
+    fake_accounting: TimesheetAccounting,
     rows: tuple[str, ...],
     line: int,
 ) -> None:
@@ -121,7 +121,9 @@ async def test_bad_row_rejects_whole_file_without_content(
     assert await cards(hotel) == {}
 
 
-async def test_unreadable_file_is_rejected(hotel: Hotel, fake_accounting: AccountingPort) -> None:
+async def test_unreadable_file_is_rejected(
+    hotel: Hotel, fake_accounting: TimesheetAccounting
+) -> None:
     with pytest.raises(AppError) as error:
         await load(hotel, b"\xff\xfe\x00broken")
 
@@ -129,7 +131,7 @@ async def test_unreadable_file_is_rejected(hotel: Hotel, fake_accounting: Accoun
 
 
 async def test_too_many_employees_is_size(
-    hotel: Hotel, fake_accounting: AccountingPort, monkeypatch: pytest.MonkeyPatch
+    hotel: Hotel, fake_accounting: TimesheetAccounting, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(employees_file, "MAX_IMPORT_EMPLOYEES", 2)
     with pytest.raises(AppError) as error:
@@ -139,7 +141,7 @@ async def test_too_many_employees_is_size(
 
 
 async def test_hotels_are_isolated(
-    hotel: Hotel, other_hotel: Hotel, fake_accounting: AccountingPort
+    hotel: Hotel, other_hotel: Hotel, fake_accounting: TimesheetAccounting
 ) -> None:
     await load(other_hotel, roster("00012,Из другого отеля,,"))
 

@@ -127,7 +127,8 @@ async def start_assigned_exam(
     `service_keys` — нынешние службы сотрудника (spec 0045). Назначение снято, не для его
     служб или ни одной его главы нет в нынешнем кодексе — ERR-MENTOR-006, попытки нет.
     Тема попытки — единственная найденная глава; глав несколько или весь кодекс — `NULL`,
-    тему держит назначение (`exam_attempt_chapters`).
+    тему держит назначение (`exam_attempt_chapters`). Найденные главы утверждены — попытка
+    зачётная, иначе пробная (spec 0110 §3.2).
     """
     await require_codex()
     async with session_scope() as session:
@@ -138,6 +139,7 @@ async def start_assigned_exam(
         if not assignment.is_for(service_keys):
             raise _unavailable("Exam assignment is not for the employee's services")
         chapter: tuple[int, str] | None = None
+        found: list[int] | None = None
         if assignment.chapters:
             codex = await _codex_chapters(session)
             found = _found(assignment.chapters, codex)
@@ -150,6 +152,7 @@ async def start_assigned_exam(
             user_id,
             assignment_id=assignment.id,
             chapter=chapter,
+            scope=found,
             question_count=question_count,
             pass_percent=pass_percent,
         )
@@ -189,10 +192,11 @@ async def assigned_exam_results(
 
     Сдан однажды — сдан: первая сданная попытка (её дата), пересдача результат не
     отнимает; не сдавал — последняя законченная; не заканчивал ни одной — ключа нет.
-    Пробная попытка — начатая на проекте кодекса (`on_draft_codex`, spec 0072 §6, вариант (в))
-    — не засчитывается: она в итоге, только пока зачётных нет (последняя пробная), и
-    `passes_assignment` у неё ложно. Брошенные и идущие попытки и экзамен для себя не идут.
-    Учётки передаёт кабинет — стёртых модуль не знает.
+    Пробная попытка — начатая, когда глава её темы была проектом (`on_draft_codex`, spec
+    0072 §6, вариант (в); по главам — spec 0110 §3.2) — не засчитывается: она в итоге, только
+    пока зачётных нет (последняя пробная), и `passes_assignment` у неё ложно. Брошенные и
+    идущие попытки и экзамен для себя не идут. Учётки передаёт кабинет — стёртых модуль не
+    знает.
     """
     if not assignment_ids or not user_ids:
         return {}

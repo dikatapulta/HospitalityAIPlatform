@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
 from hospitality.platform.config_values import LOCAL_TIME_PATTERN
 from hospitality.platform.guest_chat_look import GuestChatLook
@@ -255,6 +256,9 @@ class TenantConfig(RequestSettings):
     # (класс #177). Аддитивно → версия 1 (§6).
     timesheet_enabled: bool = False
     timesheet: TimesheetConfig = Field(default_factory=TimesheetConfig)
+    # Этап обмена с 1С у каждого направления (ADR-029 п. 1–2), нет ключа — файл. В профиле
+    # отеля поля нет — онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1.
+    accounting: AccountingSettings = Field(default_factory=AccountingSettings)
     # Раздел «Продажи» (spec 0098 §2, ADR-030): `false` — операции модуля `sales` отвечают 404
     # ERR-SALES-001. Включают руками после допсоглашения о новых категориях данных (§9); на
     # staging — сид под `STAGING_ALL_FEATURES`. Правила отдела — `sales` (`sales_config.py`,
