@@ -136,9 +136,10 @@ CATALOG: Final[tuple[CatalogPage, ...]] = (
 PAGES: Final[dict[str, CatalogPage]] = {page.key: page for page in CATALOG}
 
 # Страница, на которой стоит сотрудник, → ключ (spec 0094 §3 п. 2): первый ключ пути, а
-# «Служебные записки» без вкладки — это «Ждут меня».
+# «Служебные записки» без вкладки — это «Ждут меня». Путь "" у «Уведомлений» — лишь место
+# кнопки в меню профиля: главная отеля своего ключа не имеет.
 _CURRENT: Final[dict[str, str]] = {
-    **{page.path: page.key for page in reversed(CATALOG)},
+    **{page.path: page.key for page in reversed(CATALOG) if page.path},
     "memos": "memos_waiting",
 }
 
