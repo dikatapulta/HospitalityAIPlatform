@@ -9,7 +9,7 @@
  * (Content-Type: application/json + Origin от fetch). «Сразу взять себе» —
  * второй POST, существующий …/requests/{id}/claim с теми же правами.
  * Успех: окно закрывается со всплывашкой (window.StaffWindows, app_windows.js)
- * и сообщает очереди staff-request-created; страница уходит в очередь с плашкой.
+ * и сообщает очереди и «Обзору» staff-request-created; страница уходит в очередь с плашкой.
  */
 (function () {
   "use strict";
@@ -214,9 +214,11 @@
           : queuePath;
         return;
       }
+      var text = createdText(number, chosen, wanted, taken);
       if (!left()) window.StaffWindows.close();
-      window.StaffWindows.toast(createdText(number, chosen, wanted, taken), null);
-      document.dispatchEvent(new Event("staff-request-created"));
+      window.StaffWindows.toast(text, null);
+      /* detail.text — «Обзору»: он перезагружается и показывает ту же всплывашку (home.js). */
+      document.dispatchEvent(new CustomEvent("staff-request-created", { detail: { text: text } }));
       /* Сигнал кабинета (signal.js) перечитывает невзятые сразу. */
       document.dispatchEvent(new Event("staff-queue-changed"));
     });

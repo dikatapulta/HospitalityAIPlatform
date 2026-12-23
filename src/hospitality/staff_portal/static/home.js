@@ -8,7 +8,7 @@
  * CSRF-контрактом (Content-Type: application/json, Origin браузер ставит сам).
  * После ответа — перезагрузка: числа карточек, вкладок и меню пересчитывает
  * сервер, а итог показывается всплывающей строкой (sessionStorage переживает
- * перезагрузку этой вкладки и только её).
+ * перезагрузку этой вкладки и только её). Так же — после заявки окном «Новая заявка».
  */
 (function () {
   "use strict";
@@ -98,6 +98,24 @@
       if (button && !button.disabled) claim(button);
     });
   }
+
+  /* Заявку создали окном «Новая заявка» (new_request.js): числа карточек и строки вкладок
+   * пересчитывает сервер — перезагрузка с той же всплывашкой. Окно открыли снова и пишут
+   * вторую заявку — перезагрузка ждёт, пока его закроют. */
+  var pendingFlash = null;
+  document.addEventListener("staff-request-created", function (event) {
+    if (!panel) return;
+    var text = (event.detail && event.detail.text) || "";
+    var open = document.querySelector("[data-window]:not([hidden])");
+    if (!open) {
+      reloadWith(text);
+      return;
+    }
+    if (pendingFlash === null) {
+      open.addEventListener("staff-window-close", function () { reloadWith(pendingFlash); }, { once: true });
+    }
+    pendingFlash = text;
+  });
 
   try {
     var savedTab = sessionStorage.getItem(TAB_KEY);
