@@ -1,0 +1,15 @@
+/* «Бюджеты» (spec 0093 §8): полоса «Израсходовано», превышение, шапки разделов настроек.
+ * Цвета и размеры — токенами theme.css; компоненты — канон styles.css. */
+.budgets-page { display: flex; flex-direction: column; gap: 16px; }
+.budgets-page .page-head-text { flex: 1 1 auto; }
+.budgets-table td:first-child { min-width: 160px; }
+.budgets-over { color: var(--danger); }
+.budgets-spent { display: flex; flex-direction: column; gap: 6px; }
+.budgets-bar { width: 100%; height: 10px; border: none; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.budgets-bar::-webkit-progress-bar { background: var(--surface-2); border-radius: 999px; }
+.budgets-bar::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+.budgets-bar::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+.budgets-bar-over::-webkit-progress-value { background: var(--danger); }
+.budgets-bar-over::-moz-progress-bar { background: var(--danger); }
+.budgets-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.budgets-owners { max-height: 280px; overflow-y: auto; }

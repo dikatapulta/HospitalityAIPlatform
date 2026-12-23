@@ -23,7 +23,9 @@
 §7); демо-раздел «Забытые вещи» (#604) — всем при своём выключателе; «Тестовые
 данные» (#740) — менеджеру и только на staging демо-отеля (`demo_data.nav_visible`).
 «Продажи» (spec 0098) — при `TenantConfig.sales_enabled` и только с отметкой доступа
-`sales_access` на членстве (`sales.py`).
+`sales_access` на членстве (`sales.py`). «Бюджеты» (spec 0093) — при
+`TenantConfig.budgets_enabled` с отметкой `budget_access` или распорядителю подразделения:
+это база модуля, поэтому флаг (`budgets.nav_open`) передаёт вызывающий.
 Демо-ссылки «Наставник» и «Кодекс отеля» (#628) — всем, если задан адрес;
 открываются в новой вкладке, и «Наставник»-ссылки нет, когда у отеля включён
 настоящий раздел; демо-ссылка «3D-модель» (#792) — так же, но только менеджеру и
@@ -122,6 +124,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "sales_inquiry.html": "sales",
     "sales_client.html": "sales",
     "sales_sheets.html": "sales_sheets",
+    "budgets.html": "budgets",
     "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
@@ -145,9 +148,13 @@ _NESTED_TEMPLATES: Final = frozenset(
 )
 
 
-def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSection, bool]:
+def _rights(
+    staff: StaffContext, config: TenantConfig | None, *, budgets: bool
+) -> dict[CabinetSection, bool]:
     """Кому раздел положен по уровню, службе и согласию. Строка есть у каждого раздела:
-    новый без неё — `KeyError` на любой странице, а не пункт у всех молча."""
+    новый без неё — `KeyError` на любой странице, а не пункт у всех молча. `budgets` —
+    у сотрудника есть «Бюджеты» (отметка или подразделение, `budgets.nav_open`): это база
+    модуля, а не членство, поэтому его спрашивает вызывающий."""
     is_reception = can_check_in(staff)
     is_manager = staff.role_key is StaffRole.MANAGER
     # Сводка и журнал старшего — по его службам (spec 0045 §3).
@@ -183,6 +190,8 @@ def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSec
         CabinetSection.MEMOS: True,
         # Табель — только с отметкой `timesheet_access` (spec 0096 §8): уровень прав не даёт.
         CabinetSection.TIMESHEET: staff.timesheet_access is not None,
+        # Бюджеты — с отметкой `budget_access` или распорядителю подразделения (spec 0093 §6).
+        CabinetSection.BUDGETS: budgets,
         CabinetSection.SUMMARY: is_senior,
         CabinetSection.KNOWLEDGE: is_manager,
         CabinetSection.CHAT_LOOK: is_manager,
@@ -194,7 +203,9 @@ def _rights(staff: StaffContext, config: TenantConfig | None) -> dict[CabinetSec
     }
 
 
-def nav_items(staff: StaffContext, config: TenantConfig | None) -> list[dict[str, Any]]:
+def nav_items(
+    staff: StaffContext, config: TenantConfig | None, *, budgets: bool = False
+) -> list[dict[str, Any]]:
     """Разделы, открытые роли, в порядке меню (`section_list.SECTIONS`).
 
     `config` — конфиг отеля (None до онбординга): «Товары и меню» есть, только
@@ -205,7 +216,7 @@ def nav_items(staff: StaffContext, config: TenantConfig | None) -> list[dict[str
     base = f"/staff/{staff.tenant_slug}"
     open_keys = cabinet_sections.open_sections(config)
     on_keys = section_list.switched_on(config, staff.tenant_slug)
-    rights = _rights(staff, config)
+    rights = _rights(staff, config, budgets=budgets)
     items = [
         {
             "key": entry.key.value,
@@ -295,12 +306,13 @@ def shell_context(
     open_requests: int = 0,
     memos_waiting: int = 0,
     several_hotels: bool = False,
+    budgets: bool = False,
 ) -> dict[str, Any]:
     """Контекст каркаса для `layout.html`: меню, текущий пункт, карточка вошедшего,
     нижняя панель телефона, стрелка в раздел у вложенной страницы. `several_hotels` —
     ссылка «Сменить отель» на выбор (`/staff/`, как на главной до #635); при одном
     членстве её нет."""
-    items = nav_items(staff, config)
+    items = nav_items(staff, config, budgets=budgets)
     active = _ACTIVE_BY_TEMPLATE.get(template)
     by_key = {item["key"]: item for item in items}
     labels = _SET_BOTTOM_LABELS if cabinet_sections.has_set(config) else _BOTTOM_LABELS
