@@ -16,7 +16,7 @@ import uuid
 import zipfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -39,7 +39,14 @@ from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.ports.file_storage import build_storage_key, set_file_storage
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.tests.conftest import _fake_rate_limit  # noqa: F401
-from hospitality.tools.offboard_export import README, REQUESTS_FILE, STATS_FILE, TIMESHEET_FOLDER
+from hospitality.tools import offboard_tenant
+from hospitality.tools.offboard_export import (
+    README,
+    REQUESTS_FILE,
+    STATS_FILE,
+    TIMESHEET_FOLDER,
+    build_export,
+)
 from hospitality.tools.offboard_tenant import (
     CODE_MISMATCH,
     OffboardCommandError,
@@ -232,15 +239,35 @@ async def test_execute_erases_the_hotel_and_only_it(stand: Stand, tmp_path: Path
     assert shared_memberships == [stand.staying.tenant_id]
 
     (draft,) = tmp_path.iterdir()
-    assert lines[-1] == f"Черновик подтверждения: {draft}"
     letter = draft.read_text()
+    assert lines[1:] == [f"Черновик подтверждения: {draft}", "", letter]  # и в терминале — целиком
     assert f"Отель: Отель {LEAVING}" in letter
     assert f"Дата удаления: {utc_now():%d.%m.%Y}" in letter
     assert "- Заявки и оценки гостей — записей: 2" in letter
     assert "- Файлы — 1: фото к заявкам — 1" in letter
-    assert "- Учётные записи работников Отеля — 1; у 2 учётных записей" in letter
+    # Среди двух — суперадмин: «работает в других отелях» было бы неправдой отелю.
+    assert (
+        "- Учётные записи работников Отеля — 1; ещё у 2 учётных записей, которыми пользуются "
+        "и вне Отеля, удалён доступ к Отелю" in letter
+    )
     assert "docs/runbooks/restore.md" in letter
     assert draft.stat().st_mode & 0o777 == 0o600
+
+
+async def test_unwritten_draft_is_printed_whole(
+    stand: Stand, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Отеля уже нет, повтор черновик не соберёт: файл не записался — текст весь в терминале."""
+
+    def full_disk(path: Path, content: bytes) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(offboard_tenant, "_write", full_disk)
+    lines = await _command("erase", "--execute", "--out", str(tmp_path))
+    assert await find_hotel(LEAVING) is None
+    assert lines[1].startswith("Черновик в файл не записан")
+    assert "ПОДТВЕРЖДЕНИЕ УДАЛЕНИЯ ДАННЫХ" in lines[-1]
+    assert "- Заявки и оценки гостей — записей: 2" in lines[-1]
 
 
 async def test_repeat_after_erase_reports_unknown_hotel(stand: Stand, tmp_path: Path) -> None:
@@ -274,6 +301,47 @@ async def test_export_is_one_zip_with_requests_stats_and_timesheets(
     assert archive.stat().st_mode & 0o777 == 0o600
     # Выгрузка ничего не удаляет.
     assert await find_hotel(LEAVING) is not None
+
+
+async def test_month_with_only_closing_and_rating_is_in_the_stats(stand: Stand) -> None:
+    """Заявка от 31.10 закрыта 01.11 и оценена 01.12, новых нет — ноябрь и декабрь в статистике."""
+    tenant_id = stand.leaving.tenant_id
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            request_id, category_id = (
+                await session.execute(text("SELECT id, category_id FROM service_requests"))
+            ).one()
+            await session.execute(
+                text(
+                    "UPDATE service_requests SET service_day = '2026-10-31', status = 'done', "
+                    "created_at = '2026-10-31T10:00Z', closed_at = '2026-11-01T10:00Z'"
+                )
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO request_feedback (id, tenant_id, request_id, category_id, "
+                    "rating, created_at, updated_at) VALUES (gen_random_uuid(), :t, :r, :c, 'up', "
+                    "'2026-12-01T10:00Z', now())"
+                ),
+                {"t": tenant_id, "r": request_id, "c": category_id},
+            )
+    hotel = await find_hotel(LEAVING)
+    assert hotel is not None
+    # 31.12 20:00 UTC — в Алматы уже январь: последний месяц считается по поясу отеля.
+    exported = await build_export(hotel, now=datetime(2026, 12, 31, 20, tzinfo=UTC))
+    assert exported.filename == f"{LEAVING}-выгрузка-2027-01-01.zip"
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as package:
+        rows = package.read(STATS_FILE).decode("utf-8-sig").replace('"', "").splitlines()[1:]
+    # Месяц, служба, создано, выполнено, отменено, просрочено, медианы, хороших, плохих.
+    assert [row.split(";")[:5] + row.split(";")[8:] for row in rows] == [
+        ["10.2026", "Все службы", "1", "0", "0", "0", "0"],
+        ["10.2026", "Хаускипинг", "1", "0", "0", "0", "0"],
+        ["11.2026", "Все службы", "0", "1", "0", "0", "0"],
+        ["11.2026", "Хаускипинг", "0", "1", "0", "0", "0"],
+        ["12.2026", "Все службы", "0", "0", "0", "1", "0"],
+        ["12.2026", "Хаускипинг", "0", "0", "0", "1", "0"],
+        ["01.2027", "Все службы", "0", "0", "0", "0", "0"],
+    ]
 
 
 async def test_leftover_after_erase_is_err_platform_014(

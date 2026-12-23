@@ -8,8 +8,8 @@
 `export` — архив операционных данных для отеля (§2.1). `erase` без `--execute` — сухой прогон:
 сколько строк в какой таблице и сколько файлов уйдёт, ничего не трогает. С `--execute` команда
 показывает то же, спрашивает код отеля и, только если он введён верно, удаляет все данные отеля
-необратимо (§2.3), затем кладёт в `--out` черновик письменного подтверждения (§2.4). Ничем,
-кроме рук оператора, команда не вызывается.
+необратимо (§2.3), затем кладёт в `--out` черновик письменного подтверждения и печатает его
+(§2.4): повторить команду уже нельзя. Ничем, кроме рук оператора, команда не вызывается.
 """
 
 from __future__ import annotations
@@ -141,9 +141,10 @@ def confirmation_text(hotel: HotelRef, erasure: HotelErasure) -> str:
         items.append(f"- Файлы — {data.total_files}: {files}")
     accounts = f"- Учётные записи работников Отеля — {erasure.accounts_deleted}"
     if data.accounts_kept:
+        # И суперадмин, и работник другого отеля: что из двух — письмо не утверждает.
         accounts += (
-            f"; у {data.accounts_kept} учётных записей, работающих и в других отелях "
-            "Платформы, удалён доступ к Отелю"
+            f"; ещё у {data.accounts_kept} учётных записей, которыми пользуются и вне Отеля, "
+            "удалён доступ к Отелю"
         )
     items.append(accounts)
     moment = erasure.erased_at
@@ -160,7 +161,7 @@ async def run(args: argparse.Namespace, *, ask: Callable[[str], str] = input) ->
     hotel = await _hotel(args.tenant_slug)
     if args.command == "export":
         folder = _out_folder(args.out)
-        exported = await build_export(hotel, today=utc_now().date())
+        exported = await build_export(hotel, now=utc_now())
         path = folder / exported.filename
         _write(path, exported.content)
         return [
@@ -192,12 +193,20 @@ async def run(args: argparse.Namespace, *, ask: Callable[[str], str] = input) ->
         logger.info("tenant_offboarding_refused", offboarded_tenant_id=str(hotel.id))
         raise OffboardCommandError(CODE_MISMATCH)
     erasure = await erase_hotel(hotel.id)
+    letter = confirmation_text(hotel, erasure)
     path = folder / f"{hotel.slug}-подтверждение-{erasure.erased_at:%Y-%m-%d}.txt"
-    _write(path, confirmation_text(hotel, erasure).encode())
+    try:
+        _write(path, letter.encode())
+        saved = f"Черновик подтверждения: {path}"
+    except OSError as error:
+        saved = f"Черновик в файл не записан ({error}) — сохраните текст ниже."
+    # Отеля уже нет, и второй раз команда черновик не соберёт — он весь и в терминале.
     return [
         f"Удалено: строк {data.total_rows}, объектов хранилища {erasure.objects_deleted}, "
         f"учёток {erasure.accounts_deleted}.",
-        f"Черновик подтверждения: {path}",
+        saved,
+        "",
+        letter,
     ]
 
 

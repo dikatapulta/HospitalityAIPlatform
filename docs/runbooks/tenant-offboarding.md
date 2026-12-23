@@ -32,14 +32,27 @@
 
 ## Шаг 2. Выгрузка (если отель выбрал экспорт)
 
-```bash
-<compose> exec app python -m hospitality.tools.offboard_tenant --tenant-slug <код> export --out /tmp/offboarding
-<compose> cp app:/tmp/offboarding/. ./offboarding-<код>
-<compose> exec app rm -rf /tmp/offboarding
-```
+1. Собрать. Команда только читает. Архив `<код>-выгрузка-<дата>.zip`: «Прочти меня.txt»,
+   «Заявки.csv», «Статистика по месяцам.csv», папка «Табель» и контрольные суммы (spec 0113 §2.1).
 
-Команда только читает. Архив `<код>-выгрузка-<дата>.zip`: «Прочти меня.txt», «Заявки.csv»,
-«Статистика по месяцам.csv», папка «Табель» и контрольные суммы (spec 0113 §2.1).
+   ```bash
+   <compose> exec app python -m hospitality.tools.offboard_tenant --tenant-slug <код> export --out /tmp/offboarding
+   ```
+
+2. Забрать на сервер. Именно потоком `tar`: `/tmp` контейнера — память (tmpfs), и
+   `docker compose cp` файлов оттуда не видит.
+
+   ```bash
+   mkdir -p -m 700 ./offboarding-<код>
+   <compose> exec -T app tar -C /tmp/offboarding -cf - . </dev/null | tar -C ./offboarding-<код> -xf -
+   ls -l ./offboarding-<код>
+   ```
+
+3. Только когда `ls -l` показал архив и размер у него не ноль — убрать из контейнера:
+
+   ```bash
+   <compose> exec app rm -rf /tmp/offboarding
+   ```
 
 ## Шаг 3. Передача отелю
 
@@ -63,15 +76,28 @@
 
    ```bash
    <compose> exec app python -m hospitality.tools.offboard_tenant --tenant-slug <код> erase --execute --out /tmp/offboarding
-   <compose> cp app:/tmp/offboarding/. ./offboarding-<код>
-   <compose> exec app rm -rf /tmp/offboarding
    ```
 
    Уходят: строка отеля и всё с его `tenant_id` (каскад), все его файлы на томе, учётки, у
    которых все членства были в этом отеле. После этого вход `/staff/<код>/login` и чат гостя
-   `/g/<код>/…` отвечают «не найдено». Итог — строка «Удалено: …» и путь черновика. Ошибка
-   `ERR-PLATFORM-014` — что-то осталось, черновика нет: статья в [errors.md](errors.md).
-3. Бот Telegram или номер WhatsApp контура были у этого отеля (`TELEGRAM_TENANT_SLUG` или
+   `/g/<код>/…` отвечают «не найдено». Итог — строка «Удалено: …», путь черновика и он сам
+   целиком. Ошибка `ERR-PLATFORM-014` — что-то осталось, черновика нет: статья в
+   [errors.md](errors.md).
+3. Забрать черновик подтверждения сразу: второй раз его не собрать, отеля уже нет.
+
+   ```bash
+   mkdir -p -m 700 ./offboarding-<код>
+   <compose> exec -T app tar -C /tmp/offboarding -cf - . </dev/null | tar -C ./offboarding-<код> -xf -
+   ls -l ./offboarding-<код>
+   ```
+
+   Не забрался — текст из терминала (п. 2) сохранить в файл руками. Черновик на месте и размер
+   не ноль — убрать из контейнера:
+
+   ```bash
+   <compose> exec app rm -rf /tmp/offboarding
+   ```
+4. Бот Telegram или номер WhatsApp контура были у этого отеля (`TELEGRAM_TENANT_SLUG` или
    `WHATSAPP_TENANT_SLUG` в `.env` — `<код>`, шаг 3 [tenant-onboarding.md](tenant-onboarding.md)):
    после удаления канал гостям молчит, а лог на каждое сообщение пишет, что отеля нет. Что
    делать с ботом и номером — слово основателя ([telegram.md](telegram.md), [whatsapp.md](whatsapp.md)).

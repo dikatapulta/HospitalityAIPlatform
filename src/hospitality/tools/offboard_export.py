@@ -194,11 +194,12 @@ def _request_row(
     ]
 
 
-def _months(items: list[requests_api.ServiceRequestRead], zone: tzinfo) -> list[date]:
+def _months(items: list[requests_api.ServiceRequestRead], zone: tzinfo, today: date) -> list[date]:
+    """Месяцы от первой заявки по день выгрузки — и те, где только закрывали или оценивали."""
     days = [item.service_day or item.created_at.astimezone(zone).date() for item in items]
     if not days:
         return []
-    month, last = min(days).replace(day=1), max(days).replace(day=1)
+    month, last = min(days).replace(day=1), max(*days, today).replace(day=1)
     months = []
     while month <= last:
         months.append(month)
@@ -219,15 +220,18 @@ async def _stats_rows(months: list[date], services: dict[uuid.UUID, str]) -> lis
         lines: list[tuple[str, requests_api.PeriodCounts, int, int]] = [
             (ALL_SERVICES, summary.total, sum(up.values()), sum(down.values()))
         ]
-        for service in sorted(
-            summary.by_service, key=lambda row: services.get(row.category_id, "")
-        ):
+        by_service: dict[uuid.UUID, requests_api.PeriodCounts] = {
+            row.category_id: row for row in summary.by_service
+        }
+        # Служба, которую в этом месяце только оценили, — тоже строка: иначе её оценка есть
+        # в «Все службы», а чья она — не видно.
+        for category_id in sorted(by_service.keys() | up.keys(), key=lambda k: services.get(k, "")):
             lines.append(
                 (
-                    services.get(service.category_id, ""),
-                    service,
-                    up.get(service.category_id, 0),
-                    down.get(service.category_id, 0),
+                    services.get(category_id, ""),
+                    by_service.get(category_id, requests_api.PeriodCounts()),
+                    up.get(category_id, 0),
+                    down.get(category_id, 0),
                 )
             )
         for name, counts, good, bad in lines:
@@ -248,16 +252,17 @@ async def _stats_rows(months: list[date], services: dict[uuid.UUID, str]) -> lis
     return rows
 
 
-async def build_export(hotel: HotelRef, *, today: date) -> HotelExport:
+async def build_export(hotel: HotelRef, *, now: datetime) -> HotelExport:
     """Собрать архив отеля (§2.1) в памяти: файлы, «Прочти меня», контрольные суммы."""
     zone = await _zone(hotel)
+    today = now.astimezone(zone).date()
     files: dict[str, bytes] = {}
     with tenant_context(hotel.id):
         services: dict[uuid.UUID, str] = {
             category.id: category.name for category in await requests_api.list_categories()
         }
         items = await _all_requests()
-        months = _months(items, zone)
+        months = _months(items, zone, today)
         files[REQUESTS_FILE] = csv_bytes(
             REQUEST_COLUMNS, [_request_row(item, services, zone) for item in items]
         )
