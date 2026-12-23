@@ -225,4 +225,4 @@ async def check_quiz_answer(
             created_at=utc_now(),
         ),
     )
-    yield MentorDone(answer=verdict, sources=[source_of(article)])
+    yield MentorDone(answer=verdict, sources=[source_of(article, await mentor.codex_approval())])

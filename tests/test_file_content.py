@@ -357,6 +357,24 @@ def test_unreadable_profile_keeps_photo_as_is() -> None:
     assert red > 200 and blue < 60
 
 
+def test_unexpected_colour_conversion_error_keeps_photo_as_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ревью PR #549, Н-7: сбой перевода цвета неожиданного типа — не отказ 415
+    законному фото, а картинка без перевода, как при нечитаемом профиле."""
+
+    def failing_conversion(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("unexpected ImageCms failure")
+
+    monkeypatch.setattr(ImageCms, "profileToProfile", failing_conversion)
+    prepared = prepare_upload(
+        FilePurpose.MENU_PHOTO, _png_with_profile(_swapped_primaries_profile())
+    )
+
+    red, _, blue = _webp_of(prepared.data).convert("RGB").getpixel((10, 10))  # type: ignore[misc]
+    assert red > 200 and blue < 60
+
+
 async def test_sandbox_converts_colours_by_profile() -> None:
     prepared = await prepare_upload_isolated(
         FilePurpose.MENU_PHOTO, _png_with_profile(_swapped_primaries_profile())

@@ -308,7 +308,16 @@ def test_code_attempt_is_parsed(text: str, expected: tuple[str, str]) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["почините сейф в 402", "482-913", "во сколько завтрак?", "", "305 48-913"]
+    "text",
+    [
+        "почините сейф в 402",
+        "482-913",
+        "во сколько завтрак?",
+        "",
+        "305 48-913",
+        "+77012345678",  # телефон: не комната 77012 с кодом 345678 (#1689)
+        "мой номер 87012345678",
+    ],
 )
 def test_plain_message_is_not_an_attempt(text: str) -> None:
     assert parse_code_attempt(text) is None

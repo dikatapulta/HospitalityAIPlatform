@@ -22,7 +22,7 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.platform.files import attachment_disposition
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.config import get_settings
-from hospitality.shared.ports.accounting import ActFileFormat
+from hospitality.shared.ports.accounting.documents import ActFileFormat
 
 _NBSP: Final = " "
 # Первая строка формы — проживание из строки запроса (§4); цену вписывает бухгалтер.

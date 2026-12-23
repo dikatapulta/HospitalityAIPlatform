@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -29,6 +30,8 @@ _HEADER: Final = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 _TEXT_FORMAT: Final = 49
 _NUMBER_FORMAT: Final = 0
 _MONEY_FORMAT: Final = 164
+# Знаки, которых не вынесет имя файла в «Сохранить как» на Windows и macOS.
+_FILENAME_UNSAFE: Final = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 _SPREADSHEET_TYPE: Final = "application/vnd.openxmlformats-officedocument.spreadsheetml"
 _ROOT_RELS: Final = (
@@ -90,6 +93,11 @@ class Cell:
 
     value: str | Decimal
     style: CellStyle = CellStyle()
+
+
+def filename_part(value: str) -> str:
+    """Часть имени файла: знаки, которых не вынесет «Сохранить как» на Windows и macOS, — дефис."""
+    return _FILENAME_UNSAFE.sub("-", value)
 
 
 def clean_cell_text(value: str) -> str:
