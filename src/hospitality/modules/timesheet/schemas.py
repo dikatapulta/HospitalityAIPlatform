@@ -346,8 +346,11 @@ class ManualTotalsRow(BaseModel):
 
     @property
     def differs(self) -> bool:
+        # Строка по ФИО без найденного работника — всегда в таблице: иначе «… | 0» сочтётся
+        # совпавшей, и ведущий не увидит, кого не нашли.
         return (
-            not self.in_file
+            self.personnel_number is None
+            or not self.in_file
             or self.manual_days not in (None, self.days)
             or self.manual_minutes not in (None, self.minutes)
         )
