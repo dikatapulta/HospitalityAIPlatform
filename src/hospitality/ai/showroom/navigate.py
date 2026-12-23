@@ -36,6 +36,7 @@ from hospitality.ai.gateway.api import (
     ERR_AI_PROVIDER_ERROR,
     ERR_AI_PROVIDER_TIMEOUT,
     ERR_AI_PURPOSE_NOT_CONFIGURED,
+    Deadline,
     LlmMessage,
     LlmProvider,
     LlmRequest,
@@ -69,6 +70,9 @@ MAX_TEXT_LENGTH: Final = 300
 # Запрос гостя — не дальше 400 дней (§2.4): дальше черновик дат не заполняет.
 MAX_DAYS_AHEAD: Final = 400
 MAX_BOOKING_ROOMS: Final = 3
+# Потолок ожидания модели на ход (spec 0055) — как у хода гостя (`GUEST_TURN_DEADLINE_SECONDS`):
+# без него лежащий провайдер держал посетителя три попытки по 30 с до «Помощник отдыхает».
+TURN_DEADLINE_SECONDS: Final = 25.0
 
 # Инструменты назначения `showroom` — единственный их список. Все без побочных
 # эффектов (P-9): структурный инвариант стережёт тест, а не текст промпта.
@@ -135,7 +139,9 @@ async def navigate(
         return _resting(language)
     try:
         response = await gateway.complete(
-            build_request(text, scene=scene, audience=audience, today=today), provider=provider
+            build_request(text, scene=scene, audience=audience, today=today),
+            provider=provider,
+            deadline=Deadline.after(TURN_DEADLINE_SECONDS),
         )
     except AppError as error:
         if error.code not in _FALLBACK_CODES:
