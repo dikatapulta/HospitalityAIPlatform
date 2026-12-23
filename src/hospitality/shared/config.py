@@ -364,6 +364,10 @@ class Settings(BaseSettings):
     # оператора `tools/billing`. Выключено — каждая команда отказывает и ничего не пишет;
     # staging — через STAGING_ALL_FEATURES. Читает только команда в app.
     enable_billing_ledger: bool = False
+    # Панель оператора платформы `/operator/…` (issue #1194, spec 0097 §7): вход оператора
+    # и список отелей. False — все `/operator/…` отвечают 404. Копия отеля — выключено;
+    # staging — через STAGING_ALL_FEATURES. Читает только app.
+    enable_operator_panel: bool = False
 
     # Раздел «Диалоги» — переписка гостя с ботом для ресепшена и менеджера (spec 0067
     # §2.6, issue #767): False — пункта меню и ссылки «Открыть диалог» нет, страницы 404.

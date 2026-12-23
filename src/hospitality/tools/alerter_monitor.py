@@ -43,6 +43,7 @@ from hospitality.tools.alerter_mentor import (
 )
 from hospitality.tools.alerter_mentor_turns import MentorTurnFailureLine
 from hospitality.tools.alerter_offsite import ERR_OFFSITE_STALE, OffsiteCopyLine
+from hospitality.tools.alerter_operator_login import OperatorLoginLine
 from hospitality.tools.alerter_probe import ProbeResult
 from hospitality.tools.alerter_raid import ERR_RAID_DEGRADED, RaidLine
 from hospitality.tools.alerter_repeat import ActiveStateAlert, StateAlertRepeater
@@ -100,6 +101,7 @@ class AlertMonitor:
     guest_door_line: GuestDoorLine = field(init=False)
     # Линия ERR-OPS-026 (issue #1473); порогов нет — настраивать нечего.
     raid_line: RaidLine = field(default_factory=RaidLine)
+    operator_login: OperatorLoginLine = field(default_factory=OperatorLoginLine)
     # Напоминания об открытых алертах состояния (issue #1050) — последняя линия опроса.
     state_repeat: StateAlertRepeater = field(init=False)
 
@@ -232,6 +234,9 @@ class AlertMonitor:
             ),
             lambda: self.login_guessing.evaluate(
                 probe.staff_login_rejected_total, now=now, environment=env, runbook_url=runbook
+            ),
+            lambda: self.operator_login.evaluate(
+                probe.operator_logins, environment=env, runbook_url=runbook
             ),
             lambda: self.guest_text_retention.evaluate(
                 probe.guest_text_ages, environment=env, runbook_url=runbook

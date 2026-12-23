@@ -1,0 +1,165 @@
+"""Панель оператора платформы `/operator/…` (spec 0097 §2, §3, §7).
+
+Вне кабинета отеля: свой префикс, своя cookie `operator_session` (`path=/operator`),
+тенанта у запросов нет — в цепочку `TenantResolver` сессия оператора не входит (ADR-008
+§6, ревизия 16.12.2026). Выключатель `ENABLE_OPERATOR_PANEL` выключен — каждая операция
+отвечает 404 раньше всех проверок, как будто маршрута нет.
+
+- `GET/POST /operator/login` — дверь: логин, пароль, код; любой отказ — один текст.
+- `POST /operator/logout` — выход; сессия кабинета отеля в том же браузере живёт.
+- `GET /operator` — «Отели» (§3); без живой сессии оператора — переход на вход.
+
+CSRF-щит каждой формы — `browser.is_cross_origin` до чтения формы и до записи (канон
+`superadmin.py`); страницы — через `browser.html_page` (`PAGE_HEADERS`).
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Final
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from hospitality.platform import operator_auth, operator_hotels
+from hospitality.platform.operator_auth import OPERATOR_COOKIE_PATH, OPERATOR_SESSION_COOKIE
+from hospitality.platform.staff_auth import ERR_AUTH_INVALID_CREDENTIALS
+from hospitality.shared.clientip import client_ip
+from hospitality.shared.config import get_settings
+from hospitality.shared.errors import AppError
+from hospitality.staff_portal import browser
+from hospitality.staff_portal.rendering import render_page
+
+LOGIN_PATH: Final = "/operator/login"
+LOGOUT_PATH: Final = "/operator/logout"
+HOTELS_PATH: Final = "/operator"
+
+# Надписи — founder-review 2026-12-16-pr1194-operator-panel («Вход»).
+_REJECTED: Final = "Неверный логин, пароль или код."
+_EMPTY: Final = "Введите логин, пароль и код."
+_NOT_CONNECTED: Final = "Подключение не завершено"
+
+
+def require_operator_panel_enabled() -> None:
+    """Панель выключена — маршрута как будто нет (spec 0097 §7)."""
+    if not get_settings().enable_operator_panel:
+        raise HTTPException(status_code=404)
+
+
+router = APIRouter(
+    prefix="/operator",
+    tags=["operator-panel"],
+    dependencies=[Depends(require_operator_panel_enabled)],
+)
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    """Cookie сессии оператора: срок — как у сессии (60 мин); срок и отзыв всё равно
+    проверяет сервер на каждом запросе (`operator_auth.resolve_operator`)."""
+    response.set_cookie(
+        OPERATOR_SESSION_COOKIE,
+        token,
+        max_age=get_settings().staff_superadmin_session_ttl_minutes * 60,
+        path=OPERATOR_COOKIE_PATH,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        OPERATOR_SESSION_COOKIE,
+        path=OPERATOR_COOKIE_PATH,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
+
+
+def _login_form(
+    *, operator_login: str = "", error: str | None = None, status: int = 200
+) -> Response:
+    return browser.html_page(
+        render_page(
+            "operator_login.html", action=LOGIN_PATH, operator_login=operator_login, error=error
+        ),
+        status_code=status,
+    )
+
+
+@router.get("/login", response_class=HTMLResponse, summary="Вход оператора: форма")
+async def operator_login_page(request: Request) -> Response:
+    """Живая сессия оператора — сразу «Отели»; иначе форма."""
+    token = request.cookies.get(OPERATOR_SESSION_COOKIE, "")
+    if await operator_auth.resolve_operator(token) is not None:
+        return RedirectResponse(HOTELS_PATH, status_code=303)
+    return _login_form()
+
+
+@router.post("/login", response_class=HTMLResponse, summary="Вход оператора: логин + пароль + код")
+async def operator_login_submit(
+    request: Request,
+    login: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    code: Annotated[str, Form()] = "",
+) -> Response:
+    """Успех → cookie, прежняя сессия оператора этого браузера погашена, 303 на «Отели»;
+    отказ → та же форма с текстом. Дефолты пустые — урезанный POST получает форму, а не
+    JSON-конверт 422 (канон `login.py`)."""
+    if browser.is_cross_origin(request):
+        return browser.cross_origin_rejected(request)
+    if not login.strip() or not password or not code.strip():
+        return _login_form(operator_login=login.strip(), error=_EMPTY, status=422)
+    try:
+        grant = await operator_auth.operator_login(
+            login, password, code, client_ip=client_ip(request)
+        )
+    except AppError as rejected:
+        error = (
+            _REJECTED
+            if rejected.code == ERR_AUTH_INVALID_CREDENTIALS
+            else browser.AUTH_ERROR_MESSAGES.get(rejected.code, _REJECTED)
+        )
+        return _login_form(operator_login=login.strip(), error=error, status=rejected.status_code)
+    await operator_auth.operator_logout(request.cookies.get(OPERATOR_SESSION_COOKIE, ""))
+    response: Response = RedirectResponse(HOTELS_PATH, status_code=303)
+    _set_session_cookie(response, grant.session_token)
+    return response
+
+
+@router.post("/logout", summary="Выход оператора")
+async def operator_logout_submit(request: Request) -> Response:
+    """Гасит сессию оператора и cookie; сессию кабинета отеля не трогает."""
+    if browser.is_cross_origin(request):
+        return browser.cross_origin_rejected(request)
+    await operator_auth.operator_logout(request.cookies.get(OPERATOR_SESSION_COOKIE, ""))
+    response: Response = RedirectResponse(LOGIN_PATH, status_code=303)
+    _clear_session_cookie(response)
+    return response
+
+
+@router.get("", response_class=HTMLResponse, summary="Панель оператора: отели")
+async def hotels_page(request: Request) -> Response:
+    """Все отели платформы (§3); без живой сессии оператора — 303 на вход."""
+    try:
+        operator = await operator_auth.require_operator(request)
+    except AppError:
+        return RedirectResponse(LOGIN_PATH, status_code=303)
+    hotels = [
+        {
+            "name": hotel.name,
+            "slug": hotel.slug,
+            "connected": (
+                hotel.connected_on.strftime("%d.%m.%Y") if hotel.connected_on else _NOT_CONNECTED
+            ),
+        }
+        for hotel in await operator_hotels.list_hotels()
+    ]
+    return browser.html_page(
+        render_page(
+            "operator_hotels.html",
+            hotels=hotels,
+            display_name=operator.display_name,
+            logout_action=LOGOUT_PATH,
+        )
+    )

@@ -61,6 +61,7 @@ from hospitality.shared.ports.weather import set_weather
 from hospitality.shared.ports.web_push import set_web_push
 from hospitality.shared.sentry import init_sentry
 from hospitality.shared.tenancy import TenantContextMiddleware, chain_resolvers
+from hospitality.staff_portal.operator_pages import router as operator_router
 from hospitality.staff_portal.router import router as staff_portal_router
 from hospitality.staff_portal.unclaimed_watch import refresh_forgotten_request_metrics
 
@@ -199,6 +200,9 @@ def create_app() -> FastAPI:
     # тенанта ставит звено staff-сессии в цепочке выше, авторизацию действия —
     # сама страница (require_role). Появление входа — решение спеки 0033 (PR C).
     app.include_router(staff_portal_router)
+    # Панель оператора платформы (spec 0097): `/operator/…` вне кабинета отеля — своя
+    # cookie, тенанта у запроса нет; выключена `ENABLE_OPERATOR_PANEL` — 404.
+    app.include_router(operator_router)
     return app
 
 

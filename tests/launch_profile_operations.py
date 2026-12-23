@@ -67,6 +67,11 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /legal/privacy/{tenant_slug}": (200, 200),
     "GET /legal/showroom-privacy": (200, 200),
     "GET /metrics": (200, 200),
+    # Панель оператора платформы (spec 0097 §7): на копии ENABLE_OPERATOR_PANEL выключен.
+    "GET /operator": (404, 404),
+    "GET /operator/login": (404, 404),
+    "POST /operator/login": (404, 404),
+    "POST /operator/logout": (404, 404),
     "GET /showroom/static/{name}": (404, 404),
     "GET /showroom/{tenant_slug}": (404, 404),
     "POST /showroom/{tenant_slug}/access": (422, 422),

@@ -124,13 +124,16 @@ class UserStatus(enum.StrEnum):
 class UserIdentityKind(enum.StrEnum):
     """Способ входа сотрудника (ADR-008 §1, инвариант б).
 
-    В v1 реально создаётся только `PASSWORD`; `OIDC` и `TELEGRAM` —
-    зарезервированные значения контракта, веток кода нет (P-1): SSO — новый
-    kind и шаг login-flow, привязка Telegram сотрудника — follow-up после
-    серии 0033.
+    Создаются `PASSWORD` (логин отеля) и `OPERATOR` — логин оператора платформы,
+    `external_id` — сам логин, уникален на платформе (spec 0097 §2, ADR-008 §1,
+    ревизия 16.12.2026); `OIDC` и `TELEGRAM` — зарезервированные значения
+    контракта, веток кода нет (P-1): SSO — новый kind и шаг login-flow, привязка
+    Telegram сотрудника — follow-up после серии 0033. Колонка — `VARCHAR(16)` без
+    CHECK: новое значение миграции не требует.
     """
 
     PASSWORD = "password"  # noqa: S105 — способ входа, не пароль
+    OPERATOR = "operator"
     OIDC = "oidc"
     TELEGRAM = "telegram"
 
