@@ -182,6 +182,16 @@ DELETE FROM mentor_article_flags WHERE user_id = '<user_id>' AND tenant_id = '<t
 COMMIT;
 ```
 
+Вопрос «Спросить» без статьи («Без ответа», [spec 0110](../specs/0110-mentor-voice.md) §3.3) лежит без
+имени и без `user_id` — тем же порядком, что вопрос «Помощнику» ниже: по тексту, который сотрудник
+назовёт сам; не назвал — связанных с ним вопросов у Сервиса нет, они уйдут сами через 90 дней.
+
+```sql
+SELECT id, created_at, question FROM mentor_unanswered
+  WHERE tenant_id = '<tenant_id>' AND question ILIKE '%<слова из вопроса>%';
+DELETE FROM mentor_unanswered WHERE tenant_id = '<tenant_id>' AND id IN ('<id>', …);
+```
+
 «Предложить идею»: разговоры об идее и интервью — карточки идей и итоги интервью уходят с ними
 каскадом ([spec 0071](../specs/0071-staff-ideas.md) §8):
 
