@@ -116,6 +116,22 @@ def test_first_snapshot_is_baseline_then_emergency_alerts_at_once() -> None:
     assert f"tenant: {TENANT_A}" in alert[0]
 
 
+def test_first_snapshot_reports_series_born_after_alerter_start() -> None:
+    """Деплой перезапускает приложение и алертер: ЧП до первого опроса — не базовая
+    линия, если серия родилась после старта алертера (#1695, ревью PR #1099)."""
+    monitor = make_monitor()
+    monitor.unaddressed_line.started_at = _STARTED
+    series = {
+        FIRE: FailedEscalations(total=1.0, created=_STARTED + 20),  # после старта
+        (TENANT_B, "emergency"): FailedEscalations(total=2.0, created=_STARTED - 600),
+    }
+
+    alert = monitor.evaluate(ready_probe(ok=True, unaddressed_escalations=series), now=0.0)
+
+    assert len(alert) == 1 and "🚨 ЧП без адресата: 1" in alert[0]
+    assert f"tenant: {TENANT_A}" in alert[0]  # серия TENANT_B старше старта — прошлое
+
+
 def test_every_new_emergency_alerts_without_pause() -> None:
     """Второе ЧП через минуту — уже другой гость: пауза его не держит."""
     monitor = make_monitor()
