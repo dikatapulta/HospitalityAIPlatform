@@ -104,6 +104,19 @@
   .memo-path:not(.memo-path-column) .memo-step-text b { order: 0; }
   .memo-path:not(.memo-path-column) .memo-step:not(:last-child)::before { top: 18px; bottom: auto; left: 48px; right: 10px; width: auto; height: 2px; }
 }
+/* Телефон: столбик имён занимал бы весь первый экран, и под панель действий уходил бы сам
+ * текст записки. Поэтому — строка кружков, под ней словами только шаг, на котором записка
+ * стоит; остальные имена читает программа экрана, глазами они — в «Ходе записки» ниже. */
+@container memo (max-width: 619px) {
+  .memo-path { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; }
+  .memo-step { display: contents; }
+  .memo-step:not(:last-child)::before { content: none; }
+  .memo-step + .memo-step::before { content: ""; position: static; flex: 0 1 28px; width: auto; min-width: 6px; height: 2px; border-radius: 1px; background: var(--line-strong); }
+  .memo-step[data-state="done"] + .memo-step::before { background: var(--ok); }
+  .memo-step-dot { width: 34px; height: 34px; }
+  .memo-step-text { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .memo-step[data-focus] .memo-step-text { position: static; order: 1; flex: 1 0 100%; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+}
 
 /* ---------- плавающая панель действий ---------- */
 /* Плывёт над текстом листа, поэтому плотное стекло --panel-over с размытием. На телефоне —

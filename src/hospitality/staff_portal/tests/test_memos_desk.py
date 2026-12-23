@@ -31,11 +31,16 @@ __all__ = ["app", "shared_redis", "stand"]
 def _steps(html: str) -> list[tuple[str, str, str]]:
     """Шаги пути: (вид, имя, ответ)."""
     return re.findall(
-        r'class="memo-step" data-state="(\w+)">.*?<b>([^<]+)</b>\s*'
+        r'class="memo-step" data-state="(\w+)"(?: data-focus)?>.*?<b>([^<]+)</b>\s*'
         r'<span class="memo-step-state">([^<]*)</span>',
         html,
         re.S,
     )
+
+
+def _focus(html: str) -> list[str]:
+    """Шаги, которые телефон подписывает словами."""
+    return re.findall(r'data-state="\w+" data-focus>.*?<b>([^<]+)</b>', html, re.S)
 
 
 def _back(html: str) -> str:
@@ -63,6 +68,7 @@ async def test_card_keeps_the_list_it_was_opened_from(
     draft = (await author.get(f"{MEMOS}/{memo_id}?tab=mine")).text
     assert "Отправить на подпись" in draft.partition('class="memo-dock')[2]
     assert [step[0] for step in _steps(draft)] == ["next", "next"]  # автор ещё не отправил
+    assert _focus(draft) == ["Дана Подписант"]
     await _confirmed(author, memo_id, {"kind": "send"})
 
     # Строка списка несёт вкладку и поиск; карточка показывает тот же список и ведёт в него.
@@ -107,6 +113,7 @@ async def test_path_and_dock_follow_the_turn(
         ("now", "Дана Подписант", texts.WAITING),
         ("next", "Ерлан Старший", texts.NOT_YET),
     ]
+    assert _focus(sent) == ["Дана Подписант"]
     # Автору на подписи делать нечего: панели нет, «Отозвать» — на листе.
     assert "memo-dock" not in sent and 'data-path="/withdraw"' in sent
 
@@ -121,6 +128,7 @@ async def test_path_and_dock_follow_the_turn(
     await _confirmed(signer, memo_id, {"kind": "sign"})
     signed = (await signer.get(page)).text
     assert [step[0] for step in _steps(signed)] == ["done", "done", "now"]
+    assert _focus(signed) == ["Ерлан Старший"]
     assert "memo-dock" not in signed
     await _confirmed(boss, memo_id, {"kind": "reject", "comment": "Дорого"})
     closed = (await author.get(page)).text

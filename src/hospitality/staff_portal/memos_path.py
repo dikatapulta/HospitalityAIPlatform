@@ -19,7 +19,7 @@ from hospitality.staff_portal.memos_people import Person, row_name
 
 Status = memos_api.MemoStatus
 Response = memos_api.SignatureResponse
-# Шагов больше — путь столбиком и на компьютере: в ряд имена уже не читаются (memos.css).
+# Шагов больше — путь столбиком и на компьютере: в ряд имена уже не читаются (memo_desk.css).
 ROW_STEPS: Final = 5
 # Этап ещё собирает ответы: на вопросе и на доработке записка стоит на том же этапе.
 _OPEN: Final = (Status.SIGNING, Status.QUESTION, Status.REVISING)
@@ -52,7 +52,7 @@ def steps(
     ordered = sorted(card.signatures, key=lambda row: -1 if row.stage is None else row.stage)
     if not any(row.stage is not None for row in ordered):
         return None
-    items = []
+    items: list[dict[str, Any]] = []
     for row in ordered:
         name = row_name(people, row)
         step = state(card, row)
@@ -71,6 +71,12 @@ def steps(
                 "when": format_local(row.signed_at, zone) if row.signed_at else None,
             }
         )
+    # Телефон подписывает словами не все шаги (memo_desk.css), а те, на которых записка
+    # стоит; таких нет (согласована, отозвана) — последний ответивший, у черновика — первый.
+    current = [item for item in items if item["state"] in ("now", "bad")]
+    answered = [item for item in items if item["state"] == "done"]
+    for item in current or answered[-1:] or items[:1]:
+        item["focus"] = True
     return {"title": texts.PATH_TITLE, "steps": items, "column": len(items) > ROW_STEPS}
 
 
