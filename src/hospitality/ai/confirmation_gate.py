@@ -258,13 +258,20 @@ async def _gate(
     # вопрос, как раньше. Вердикт на неё уже вынесен (`classified`) — второй не
     # нужен: он стоил бы вызова и мог разойтись с первым (#861).
     if not classified and repeated_confirmation.asked_just_before(history, confirmation):
-        decision, reply, classifier_cost = await classify_confirmation(
-            message=message,
-            history=history,
-            pending_action=pending,
-            provider=provider,
-            deadline=deadline,
-        )
+        try:
+            decision, reply, classifier_cost = await classify_confirmation(
+                message=message,
+                history=history,
+                pending_action=pending,
+                provider=provider,
+                deadline=deadline,
+            )
+        except AppError as error:
+            # Срочное этого хода уже создано: сбой здесь уронил бы ход в деградацию
+            # канала, и заявка осталась бы без привязки к диалогу — гость не узнал бы
+            # её итог (аудит PR #1045). Вопрос — как до #858; вызов шлюз уже записал.
+            logger.warning("repeated_confirmation_unclassified", error_code=error.code)
+            decision, reply = ConfirmationDecision.OTHER, ""
         if decision is ConfirmationDecision.CONFIRM:
             logger.info(
                 "pending_action_confirmed",
