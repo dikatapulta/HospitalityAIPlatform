@@ -15,6 +15,7 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from hospitality.modules.shift_handover import api as handover_api
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 
 _NBSP: Final = "\u00a0"
 _STATUS_LABELS: Final = {
@@ -128,9 +129,10 @@ def status_line(handover: handover_api.HandoverRead, zone: ZoneInfo) -> str:
 def actions(handover: handover_api.HandoverRead, *, senior: bool) -> dict[str, bool]:
     """Какие кнопки показать по состоянию передачи и праву вошедшего."""
     status, revision = handover.status, handover.revision
-    draft = revision.frozen_at is None and status in (
-        handover_api.HandoverStatus.DRAFT,
-        handover_api.HandoverStatus.CLOSED,
+    draft = (
+        revision.frozen_at is None
+        and status in (handover_api.HandoverStatus.DRAFT, handover_api.HandoverStatus.CLOSED)
+        and (senior or not revision.after_close)
     )
     return {
         "edit": draft,
@@ -167,6 +169,21 @@ def sheet_context(
         "actions": actions(handover, senior=senior),
         "frozen": handover.revision.frozen_at is not None,
         "code": (handover.revision.content_sha256 or "")[:8],
+    }
+
+
+def previous_link(
+    handover: handover_api.HandoverRead, config: ShiftHandoverConfig, now: datetime
+) -> dict[str, str] | None:
+    """Ссылка на прошлую смену с бланка идущей: в 08:05 ночной черновик дописывают и закрывают
+    все, а не только старший, у которого есть «Прошлые смены»."""
+    found = handover_api.previous_shift(config, handover.shift_date, handover.shift_key, now)
+    if found is None:
+        return None
+    shift_date, shift = found
+    return {
+        "query": f"date={shift_date.isoformat()}&shift={shift.key}",
+        "title": f"{shift.label}, {shift_date:%d.%m.%Y}",
     }
 
 

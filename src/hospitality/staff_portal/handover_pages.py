@@ -19,7 +19,7 @@ from hospitality.platform import staff_auth
 from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.staff_portal import handover_cash, memos_texts, pages
 from hospitality.staff_portal.timesheet_month import CONFIRM_KEYS
@@ -83,11 +83,13 @@ async def cash_page(request: Request, staff: StaffContext, config: TenantConfig)
             raise HTTPException(status_code=404) from error
         raise
     api = f"{base}/api/handover"
+    now = utc_now().astimezone(config.tzinfo)
     return await pages.hotel_page(
         staff,
         "handover.html",
         **common,
         **handover_cash.sheet_context(handover, config.tzinfo, senior=senior),
+        previous=handover_cash.previous_link(handover, config.shift_handover, now),
         api_href=f"{api}/{handover.id}",
         paper_api_href=f"{api}/paper",
         # Окно подтверждения исправления после закрытия — `_memo_confirm.html` (канон окна).

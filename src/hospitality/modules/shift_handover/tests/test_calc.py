@@ -13,8 +13,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 
-from hospitality.modules.shift_handover.access import is_future, shift_at
-from hospitality.modules.shift_handover.blank import number_field, on_blank, parse_sum
+from hospitality.modules.shift_handover.access import is_future, previous_shift, shift_at
+from hospitality.modules.shift_handover.blank import number_field, on_blank, parse_sum, signer_slot
 from hospitality.modules.shift_handover.calc import Lines, compute
 from hospitality.modules.shift_handover.models import LineSource, SheetKind
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
@@ -163,11 +163,21 @@ def test_unreadable_or_negative_sum_is_refused(text: str, whole: bool) -> None:
     assert caught.value.code == "ERR-HANDOVER-004"
 
 
-@pytest.mark.parametrize("name", ["pms.Дельта", "terminal.альфа", "count.200", "count.x", "cash"])
+@pytest.mark.parametrize(
+    "name",
+    ["pms.Дельта", "terminal.альфа", "count.200", "count.x", "count.0500", "count.²", "cash"],
+)
 def test_field_outside_the_hotel_blank_is_refused(name: str) -> None:
     with pytest.raises(AppError) as caught:
         number_field(name, BANKS, NOTES)
     assert caught.value.code == "ERR-HANDOVER-003"
+
+
+def test_signature_lines_are_only_the_three_of_each_side() -> None:
+    assert (signer_slot("out.1"), signer_slot("in.3")) == (("out", 0), ("in", 2))
+    assert [signer_slot(name) for name in ("out.0", "in.4", "out.02", "out.²", "no.1")] == [
+        None
+    ] * 5
 
 
 def test_mismatch_only_lines_are_not_on_the_match_blank() -> None:
@@ -202,6 +212,17 @@ def test_future_shift_is_recognised() -> None:
     assert not is_future(config, date(2026, 12, 10), day, now)
     assert is_future(config, date(2026, 12, 10), night, now)
     assert not is_future(config, date(2026, 12, 9), night, now)
+
+
+def test_previous_shift_is_offered_only_from_the_current_one() -> None:
+    config = ShiftHandoverConfig()
+    day, night = config.shifts
+    morning = datetime(2026, 12, 10, 8, 5, tzinfo=ZONE)
+    after_midnight = datetime(2026, 12, 10, 2, 0, tzinfo=ZONE)
+    today, yesterday = date(2026, 12, 10), date(2026, 12, 9)
+    assert previous_shift(config, today, "day", morning) == (yesterday, night)
+    assert previous_shift(config, yesterday, "night", after_midnight) == (yesterday, day)
+    assert previous_shift(config, yesterday, "night", morning) is None
 
 
 @pytest.mark.parametrize(

@@ -23,7 +23,7 @@
 | `models.py` | Три тенантные таблицы (канон RLS); `HandoverStatus`, `SheetKind`, `LineSource`, `LineOrigin`, `MONEY` (NUMERIC 14,2) |
 | `schemas.py` | Ввод поля (`FieldChange`), ответы подтверждения (`PasskeyAnswer`, `PasswordAnswer`), чтение (`HandoverRead`, `RevisionRead`, `SheetNumbers`, `HandoverSummary`) |
 | `errors.py` | Коды ERR-HANDOVER-001…005 |
-| `access.py` | Раздел и права (`Desk`): ресепшен любого уровня и менеджер, «старший» — `senior` и менеджер; текущая смена по поясу отеля |
+| `access.py` | Раздел и права (`Desk`): ресепшен любого уровня и менеджер, «старший» — `senior` и менеджер; текущая и прошлая смена по поясу отеля |
 | `blank.py` | Имена полей бланка и куда ложится сумма; разбор «484 667,19» и «100+37»; поля только бланка «Не сходится» |
 | `calc.py` | Все ячейки обоих видов бланка и две проверки — чистая функция |
 | `reading.py` | Тексты редакции шифртекстом, строки, сборка `HandoverRead`, хэш содержимого |
@@ -47,6 +47,10 @@
 - `pass_on_paper(staff, shift_date, shift_key)` — «Передана на бумаге», старший.
 - `begin_correction` / `complete_correction(staff, handover_id, reason, answer)` — исправление
   закрытой, старший, с подтверждением; `ACTION_CORRECT` — действие предмета подтверждения.
+  Черновик этого исправления правит (`save_field`) и фиксирует (`freeze`) тоже только старший —
+  ERR-HANDOVER-005.
+- `previous_shift(config, shift_date, shift_key, now)` — смена перед идущей; у бланка не идущей
+  смены — None.
 - `list_handovers(staff, limit=62)` → `HandoverSummary`, старший.
 
 ## Конфигурация

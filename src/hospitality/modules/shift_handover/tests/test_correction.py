@@ -77,7 +77,15 @@ async def test_correction_after_close_needs_senior_confirmation_and_stays_marked
             "ERR-HANDOVER-002"
         )
 
-    await fill(hotel, handover.id, {"refund_card": "41415,25"}, manager)
+    # Поля и фиксация исправления — тоже только старшему, а не всему ресепшену (sec#61).
+    change = handover_api.FieldChange(name="refund_card", value="1")
+    with tenant_context(hotel.tenant_id):
+        assert await code(handover_api.save_field(hotel.desk, handover.id, change)) == (
+            "ERR-HANDOVER-005"
+        )
+        assert await code(handover_api.freeze(hotel.desk, handover.id)) == "ERR-HANDOVER-005"
+
+    await fill(hotel, handover.id, {"refund_card": "41415,25"}, hotel.senior)
     with tenant_context(hotel.tenant_id):
         corrected = await handover_api.freeze(manager, handover.id)
         rows = await handover_api.list_handovers(hotel.senior)

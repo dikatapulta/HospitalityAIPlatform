@@ -162,11 +162,51 @@ async def test_manager_corrects_a_closed_shift_with_password_and_sees_the_mark(
     page = (await client.get(PAGE, params=SHIFT)).text
     assert "Исправление после закрытия — черновик редакции 2" in page
     assert "Причина исправления: Сумма Бета с чека другая" in page
+    assert 'data-action="freeze"' in page
     await _post(client, f"{api}/fields", {"name": "terminal.Банк Бета", "value": "12"})
     await _post(client, f"{api}/freeze")
 
     history = (await client.get(PAGE, params={"tab": "history"})).text
     assert "01.12.2026" in history and "исправлено после закрытия" in history
+
+
+async def test_open_correction_is_read_only_for_the_desk(
+    client: AsyncClient, portal_hotel: PortalHotel, shared_redis: object
+) -> None:
+    await _configure(portal_hotel.tenant_id)
+    await submit_login(client, portal_hotel.login)  # менеджер
+    api = f"{API}/{_handover_id((await client.get(PAGE, params=SHIFT)).text)}"
+    await _post(client, f"{api}/freeze")
+    await _post(client, f"{api}/signed-on-paper")
+    intent = {"intent": {"kind": "correct", "reason": "Сумма с чека другая"}}
+    _, begun = await _post(client, f"{api}/begin", intent)
+    answer = {**intent, "challenge_id": begun["challenge_id"], "password": PASSWORD}
+    assert (await _post(client, f"{api}/complete", answer))[0] == 200
+
+    client.cookies.clear()
+    await _sign_in(client, portal_hotel, StaffRole.STAFF)
+    page = (await client.get(PAGE, params=SHIFT)).text
+    assert "Исправление после закрытия — черновик редакции 2" in page
+    assert 'data-action="freeze"' not in page and "data-kind=" not in page and "readonly" in page
+    for path, body in (("fields", {"name": "coins", "value": "1"}), ("freeze", {})):
+        status, refused = await _post(client, f"{api}/{path}", body)
+        assert (status, refused["error"]["code"]) == (403, "ERR-HANDOVER-005")
+
+
+async def test_desk_returns_to_the_previous_shift_from_the_current_one(
+    client: AsyncClient, portal_hotel: PortalHotel, shared_redis: object, no_legacy_switches: None
+) -> None:
+    """В 08:05 ночной черновик дописывает и рядовой сотрудник; с прошлой смены дальше назад
+    ссылки нет — иначе пролистывание плодит пустые черновики."""
+    await _configure(portal_hotel.tenant_id)
+    await _sign_in(client, portal_hotel, StaffRole.STAFF)
+    page = (await client.get(PAGE)).text
+    link = re.search(r'Прошлая смена: <a href="([^"]+)">', page)
+    assert link is not None
+    before = await client.get(link.group(1).replace("&amp;", "&"))
+    assert before.status_code == 200
+    assert "Черновик · редакция 1" in before.text and "Прошлая смена" not in before.text
+    assert _handover_id(before.text) != _handover_id(page)
 
 
 async def test_flag_off_keeps_the_manual_blank_and_unknown_address_without_switches(

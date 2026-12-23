@@ -105,10 +105,13 @@ async def get_handover(staff: StaffContext, handover_id: uuid.UUID) -> HandoverR
         return await read_in_session(session, desk, handover)
 
 
-async def _draft(session: AsyncSession, handover: ShiftHandover) -> HandoverRevision:
+async def _draft(session: AsyncSession, desk: Desk, handover: ShiftHandover) -> HandoverRevision:
+    """Черновик, который правят и фиксируют; исправление закрытой передачи — только старший."""
     revision = await latest_revision(session, handover.id)
     if revision.frozen_at is not None or handover.status not in _EDITABLE:
         raise wrong_state()
+    if revision.after_close:
+        desk.require_senior()
     return revision
 
 
@@ -116,11 +119,12 @@ async def save_field(
     staff: StaffContext, handover_id: uuid.UUID, change: FieldChange
 ) -> HandoverRead:
     """Записать одно поле черновика и вернуть бланк с посчитанными ячейками; черновика нет
-    (зафиксирован, передан на бумаге) — ERR-HANDOVER-002."""
+    (зафиксирован, передан на бумаге) — ERR-HANDOVER-002, исправление закрытой правит не
+    старший — ERR-HANDOVER-005."""
     desk = await load_desk(staff)
     async with session_scope() as session:
         handover = await locked(session, handover_id)
-        revision = await _draft(session, handover)
+        revision = await _draft(session, desk, handover)
         name, value = change.name, change.value
         slot = signer_slot(name)
         if name == FIELD_KIND:
@@ -190,11 +194,12 @@ async def _save_number(
 
 async def freeze(staff: StaffContext, handover_id: uuid.UUID) -> HandoverRead:
     """«Зафиксировать и напечатать»: проверки и хэш — на сервере, строки больше не меняются.
-    «Другое» с суммой без примечания — ERR-HANDOVER-004 (`note_required`)."""
+    «Другое» с суммой без примечания — ERR-HANDOVER-004 (`note_required`), исправление
+    закрытой фиксирует не старший — ERR-HANDOVER-005."""
     desk = await load_desk(staff)
     async with session_scope() as session:
         handover = await locked(session, handover_id)
-        revision = await _draft(session, handover)
+        revision = await _draft(session, desk, handover)
         kind = revision.kind
         texts = texts_of(revision)
         if kind is SheetKind.MATCH:

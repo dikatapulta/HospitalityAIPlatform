@@ -66,6 +66,7 @@
 .hs-history-table td { padding: 6px 8px; border-bottom: 1px solid var(--line, #e3e6ea); text-align: left; }
 .hs-history-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .hs-history-table .hs-red td { background: #fde9e7; color: #8a1a12; }
+.hs-history-table .hs-red a { color: inherit; }
 
 @media print {
   .hs-screen-only { display: none !important; }

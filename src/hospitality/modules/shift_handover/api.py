@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from hospitality.modules.shift_handover.access import previous_shift
 from hospitality.modules.shift_handover.closing import pass_on_paper, reopen, sign_on_paper
 from hospitality.modules.shift_handover.correction import (
     ACTION_CORRECT,
@@ -72,6 +73,7 @@ __all__ = [
     "open_current",
     "open_handover",
     "pass_on_paper",
+    "previous_shift",
     "reopen",
     "save_field",
     "sign_on_paper",

@@ -57,10 +57,12 @@
      data-shift-date="{{ handover.shift_date.isoformat() }}" data-shift-key="{{ handover.shift_key }}"
      data-msg-failed="Не сохранилось — проверьте сумму и попробуйте ещё раз."
      data-msg-stale="Передача уже изменилась — обновляем страницу."
+     data-msg-note="У «Другого» есть сумма — напишите примечание."
      data-msg-reason="Напишите причину исправления.">
   <section class="card handover-panel" aria-labelledby="hs-title">
     <h2 class="section-title" id="hs-title">{{ shift_title }}</h2>
     <p class="hs-status" data-status>{{ status_line }}</p>
+    {% if previous %}<p class="hint">Прошлая смена: <a href="{{ base_href }}?{{ previous.query }}">{{ previous.title }}</a></p>{% endif %}
     {% if actions.edit %}
     <div class="handover-switch">
       <span class="hint">Бланк</span>

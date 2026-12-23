@@ -65,7 +65,8 @@ def number_field(name: str, banks: tuple[str, ...], denominations: tuple[int, ..
     prefix, _, rest = name.partition(".")
     if prefix in ("pms", "terminal") and rest in banks:
         return NumberField(LineSource.PMS if prefix == "pms" else LineSource.TERMINAL, rest)
-    if prefix == "count" and rest.isdigit() and int(rest) in denominations:
+    # Сверка со строкой номинала, а не int(): «0500» и «²» — не поля бланка.
+    if prefix == "count" and rest in {str(note) for note in denominations}:
         return NumberField(LineSource.COUNT, rest, whole=True)
     raise unknown_field(name)
 
@@ -89,8 +90,9 @@ def on_blank(source: LineSource, key: str, kind: SheetKind) -> bool:
 def signer_slot(name: str) -> tuple[str, int] | None:
     """`out.2` → («out», 1); не строка подписи — None."""
     side, _, number = name.partition(".")
-    if side in SIGNER_SIDES and number.isdigit() and 1 <= int(number) <= SIGNERS_PER_SIDE:
-        return side, int(number) - 1
+    slots = [str(slot) for slot in range(1, SIGNERS_PER_SIDE + 1)]
+    if side in SIGNER_SIDES and number in slots:
+        return side, slots.index(number)
     return None
 
 

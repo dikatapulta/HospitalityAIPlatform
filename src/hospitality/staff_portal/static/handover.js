@@ -3,11 +3,13 @@
  * Формул здесь нет: ушли из поля — POST {api}/fields {name, value}; ответ сервера —
  * {values, cells, checks}: вписанное строкой бланка, посчитанные ячейки и обе проверки.
  * Поле с курсором скрипт не трогает — второй человек на стойке не сбивает первого, а его
- * поля приходят с ответом на любую правку. Вид бланка — поле kind и перезагрузка: раскладка
- * у видов разная. Кнопки — POST действия и перезагрузка той же смены; «Зафиксировать и
- * напечатать» печатает после перезагрузки (?print=1). Исправление после закрытия — окно
- * подтверждения (memo_confirm.js, window.NecturnMemoConfirm.run). Тексты — data-msg-*,
- * всё — textContent, разметки в JS нет.
+ * поля приходят с ответом на любую правку. Вписанное, чего сервер ещё не принял (unsaved),
+ * не затирается, и пока такое есть, ни фиксации, ни смены вида нет: иначе касса замерла бы
+ * с прежней суммой, а ошибка пропала бы с перезагрузкой. Вид бланка — поле kind
+ * и перезагрузка: раскладка у видов разная. Кнопки — POST действия и перезагрузка той же
+ * смены; «Зафиксировать и напечатать» печатает после перезагрузки (?print=1). Исправление
+ * после закрытия — окно подтверждения (memo_confirm.js, window.NecturnMemoConfirm.run).
+ * Тексты — data-msg-*, всё — textContent, разметки в JS нет.
  */
 (function () {
   "use strict";
@@ -33,6 +35,7 @@
       var envelope = (data && data.error) || {};
       var failure = new Error(envelope.code || String(response.status));
       failure.code = envelope.code;
+      failure.problem = ((envelope.details || [])[0] || {}).problem;
       throw failure;
     }
     return data;
@@ -52,10 +55,15 @@
     if (error.code === "ERR-HANDOVER-002") {
       show(root.dataset.msgStale);
       window.setTimeout(function () { reload(); }, 1500);
+    } else if (error.problem === "note_required") {
+      show(root.dataset.msgNote);
     } else {
       show(root.dataset.msgFailed);
     }
   }
+
+  var unsaved = new Set(); // поля, вписанное в которые сервер ещё не принял
+  var queue = Promise.resolve(); // поля уходят по одному: ответы не обгоняют друг друга
 
   function apply(view) {
     Object.keys(view.cells).forEach(function (key) {
@@ -64,7 +72,8 @@
       });
     });
     root.querySelectorAll("[data-field]").forEach(function (el) {
-      if (el !== document.activeElement) el.value = view.values[el.dataset.field] || "";
+      if (el === document.activeElement || unsaved.has(el)) return;
+      el.value = view.values[el.dataset.field] || "";
     });
     ["card", "cash"].forEach(function (key) {
       var el = root.querySelector('[data-check="' + key + '"]');
@@ -77,17 +86,41 @@
     });
   }
 
-  async function save(el) {
+  async function send(el) {
+    var typed = el.value;
     try {
-      var view = await post(api + "/fields", { name: el.dataset.field, value: el.value });
-      el.classList.remove("is-invalid");
-      show("");
+      var view = await post(api + "/fields", { name: el.dataset.field, value: typed });
+      // Пока ответ шёл, поле могли поправить снова — тогда оно ждёт своей отправки.
+      if (el.value === typed) {
+        unsaved.delete(el);
+        el.classList.remove("is-invalid");
+        el.value = view.values[el.dataset.field] || "";
+      }
+      if (!root.querySelector(".is-invalid")) show("");
       apply(view);
-      el.value = view.values[el.dataset.field] || "";
     } catch (error) {
       el.classList.add("is-invalid");
       refused(error);
     }
+  }
+
+  function save(el) {
+    unsaved.add(el);
+    queue = queue.then(function () { return send(el); });
+    return queue;
+  }
+
+  // Всё вписанное принято сервером? Непринятое отправляется ещё раз (связь могла вернуться);
+  // отказ — ошибка на экране и курсор в поле, а действие не идёт.
+  async function settled() {
+    var active = document.activeElement;
+    if (active && active.dataset.field !== undefined) active.blur(); // change ещё не ушёл
+    await queue;
+    unsaved.forEach(save);
+    await queue;
+    if (!unsaved.size) return true;
+    unsaved.values().next().value.focus();
+    return false;
   }
 
   root.addEventListener("change", function (event) {
@@ -109,6 +142,7 @@
     button.addEventListener("click", async function () {
       if (button.getAttribute("aria-pressed") === "true") return;
       try {
+        if (!(await settled())) return;
         await post(api + "/fields", { name: "kind", value: button.dataset.kind });
         reload();
       } catch (error) {
@@ -118,7 +152,11 @@
   });
 
   var actions = {
-    freeze: function () { return post(api + "/freeze").then(function () { reload("print"); }); },
+    freeze: async function () {
+      if (!(await settled())) return;
+      await post(api + "/freeze");
+      reload("print");
+    },
     reopen: function () { return post(api + "/reopen", { reason: "" }).then(function () { reload(); }); },
     "sign-on-paper": function () {
       return post(api + "/signed-on-paper").then(function () { reload(); });

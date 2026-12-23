@@ -72,6 +72,20 @@ def shift_at(config: ShiftHandoverConfig, local: datetime) -> tuple[date, Handov
     return local.date() - timedelta(days=1), config.shifts[-1]
 
 
+def previous_shift(
+    config: ShiftHandoverConfig, shift_date: date, shift_key: str, now: datetime
+) -> tuple[date, HandoverShift] | None:
+    """Смена перед идущей в местное время `now`; у бланка не идущей смены — None: по одной
+    ссылке назад дальше прошлой смены не уходят и черновики давних смен не плодятся."""
+    current_date, current = shift_at(config, now)
+    if (shift_date, shift_key) != (current_date, current.key):
+        return None
+    index = config.shifts.index(current)
+    if index > 0:
+        return current_date, config.shifts[index - 1]
+    return current_date - timedelta(days=1), config.shifts[-1]
+
+
 def is_future(
     config: ShiftHandoverConfig, shift_date: date, shift: HandoverShift, now: datetime
 ) -> bool:
