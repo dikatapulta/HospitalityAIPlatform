@@ -14,6 +14,7 @@ from typing import Final
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_confirm import ProofStatus
+from hospitality.staff_portal.ai_consent import AiSection, closed_context
 
 STATUS: Final = {
     memos_api.MemoStatus.DRAFT: "Черновик",
@@ -146,6 +147,10 @@ FORMAT_MESSAGES: Final = {
     "budget": "На сегодня оформлений больше нет. Оформите текст сами или попробуйте завтра.",
     "incomplete": "ИИ не смог оформить текст целиком. Сократите его или оформите сами.",
     "unavailable": "ИИ сейчас не отвечает. Попробуйте через минуту или оформите текст сами.",
+    # Отказ кабинета, а не ИИ (#1700): сессия истекла — словами остальных разделов; отметку
+    # согласия сняли, пока страница открыта, — текстом закрытого раздела (spec 0082 §3).
+    "session": "Сессия истекла — войдите заново.",
+    "consent": closed_context(AiSection.MEMO_FORMAT)["closed_text"],
 }
 
 # «Шаблоны записок» — экран менеджера (§7; запись founder-review PR #1097).
@@ -211,6 +216,11 @@ MESSAGES: Final = {
         "проверьте получателей."
     ),
     "failed": "Не получилось. Попробуйте ещё раз.",
+    # Менеджер удалил шаблон, пока черновик был открыт (`unknown_template`, #1700).
+    "template_gone": (
+        "Этот шаблон удалили, пока черновик был открыт. Выберите другой шаблон или "
+        "«Свободную форму»."
+    ),
     "archive_busy": "Собираем архив — не закрывайте страницу.",
     "unreadable": "Одна из записок не читается, архив не собран. Напишите в поддержку кабинета.",
     # Новая редакция без изменений (spec 0095 §5, `unchanged`).
