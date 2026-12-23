@@ -11,12 +11,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -44,7 +45,8 @@ class MailboxAccount(Base):
     командой: 143, 587); открытого соединения нет — пароль по сети открытым не ходит.
     `save_to_sent` — класть ли отправленное в «Отправленные» самим: сервер, который делает это
     сам (Gmail, Microsoft 365), получил бы второй экземпляр. `sent_folder` — имя папки
-    «Отправленные» на сервере, как его отдаёт LIST; пусто — папку ищет адаптер.
+    «Отправленные» на сервере, как его отдаёт LIST; пусто — папку ищет адаптер. `read_since` —
+    письма, пришедшие во «Входящие» раньше этой даты, не читаются: история ящика не нужна.
     """
 
     __tablename__ = ACCOUNTS_TABLE
@@ -73,5 +75,6 @@ class MailboxAccount(Base):
         Boolean(), default=True, server_default=sql_text("true")
     )
     sent_folder: Mapped[str | None] = mapped_column(String(MAX_FOLDER_LENGTH))
+    read_since: Mapped[date] = mapped_column(Date())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

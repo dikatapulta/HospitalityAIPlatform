@@ -11,6 +11,10 @@
 
 Курсор — `«UIDVALIDITY»:«последний отданный UID»`: UID писем растут в порядке прихода, смена
 UIDVALIDITY (ящик пересоздали) или UID из будущего — курсор не наш (`UnknownCursorError`).
+
+Читаются письма, пришедшие с даты ящика `read_since` (`SEARCH … SINCE`): история «Входящих»,
+накопленная до подключения, в раздел не идёт. Пачка ограничена и числом писем, и их общим
+размером (`MAX_BATCH_BYTES`): он известен до скачивания, а пачка целиком лежит в памяти воркера.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ import ssl
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Final
 
 from hospitality.integrations.mailbox.imap_smtp.accounts import MailboxCredentials
@@ -31,6 +35,7 @@ from hospitality.integrations.mailbox.imap_smtp.letters import MAX_LETTER_BYTES
 from hospitality.shared.ports.mailbox import UnknownCursorError
 
 INBOX: Final = "INBOX"
+MAX_BATCH_BYTES: Final = MAX_LETTER_BYTES
 # Имена «Отправленных», если сервер не пометил папку флагом \Sent (RFC 6154).
 _SENT_NAMES: Final = (
     "Sent",
@@ -91,6 +96,15 @@ class RawLetter:
     received_at: datetime
     data: bytes
     too_large: bool
+
+
+@dataclass(frozen=True)
+class InboxProbe:
+    """Проба ящика: писем во «Входящих», из них с даты ящика, папка «Отправленные»."""
+
+    letters: int
+    fresh: int
+    sent_folder: str | None
 
 
 @dataclass(frozen=True)
@@ -212,7 +226,8 @@ def read_inbox(
     context: ssl.SSLContext,
     timeout: float,
 ) -> InboxBatch:
-    """Письма «Входящих» после курсора — не больше `batch_size`, по возрастанию UID."""
+    """Письма «Входящих» после курсора по возрастанию UID — не больше `batch_size` писем
+    и `MAX_BATCH_BYTES` байтов, но хотя бы одно; остальные — следующей пачкой."""
     with session(account, context, timeout) as imap:
         _ok(imap.select(INBOX, readonly=True))
         validity = _code_number(imap, "UIDVALIDITY")
@@ -226,10 +241,34 @@ def read_inbox(
             if stale or future:
                 raise UnknownCursorError("cursor does not match this mailbox")
             last = cursor.last_uid
-        found = _ok(imap.uid("SEARCH", f"UID {last + 1}:*"))
+        found = _ok(imap.uid("SEARCH", f"UID {last + 1}:* {_since(account)}"))
         uids = sorted(int(item) for item in _words(found) if int(item) > last)[:batch_size]
-        letters = tuple(_letter(imap, uid, meta) for uid, meta in _meta(imap, uids).items())
-        return InboxBatch(letters, Cursor(validity, uids[-1] if uids else last))
+        metas = _fitting(_meta(imap, uids))
+        letters = tuple(_letter(imap, uid, meta) for uid, meta in metas.items())
+        return InboxBatch(letters, Cursor(validity, max(metas, default=last)))
+
+
+def _since(account: MailboxCredentials) -> str:
+    since = account.settings.read_since
+    if since is None:  # у заведённого ящика дата есть всегда (`save_account`)
+        raise MailboxAccessError("not_configured")
+    return f"SINCE {imap_day(since)}"
+
+
+def imap_day(day: date) -> str:
+    """Дата для SEARCH — `23-Dec-2026`; месяц — по-английски всегда."""
+    return f"{day.day}-{list(_MONTHS)[day.month - 1]}-{day.year}"
+
+
+def _fitting(metas: dict[int, tuple[datetime, int]]) -> dict[int, tuple[datetime, int]]:
+    taken: dict[int, tuple[datetime, int]] = {}
+    total = 0
+    for uid, meta in metas.items():
+        total += meta[1]
+        if taken and total > MAX_BATCH_BYTES:
+            break
+        taken[uid] = meta
+    return taken
 
 
 def _code_number(imap: imaplib.IMAP4, code: str) -> int | None:
@@ -342,11 +381,10 @@ def append_sent(
         _ok(imap.append(_quoted(folder), "(\\Seen)", imaplib.Time2Internaldate(when), raw))
 
 
-def probe(
-    account: MailboxCredentials, *, context: ssl.SSLContext, timeout: float
-) -> tuple[int, str | None]:
-    """Для команды суперадмина: писем во «Входящих» и найденная папка «Отправленные»."""
+def probe(account: MailboxCredentials, *, context: ssl.SSLContext, timeout: float) -> InboxProbe:
+    """Вход и счёт писем без их чтения — для `check()` и команды суперадмина."""
     with session(account, context, timeout) as imap:
         data = _ok(imap.select(INBOX, readonly=True))
         count = int(data[0]) if data and isinstance(data[0], bytes) and data[0].isdigit() else 0
-        return count, sent_folder(imap, account.settings.sent_folder)
+        fresh = len(_words(_ok(imap.uid("SEARCH", _since(account)))))
+        return InboxProbe(count, fresh, sent_folder(imap, account.settings.sent_folder))

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
 from hospitality.integrations.mailbox.imap_smtp import MailboxAccountSettings, load_account
 from hospitality.platform.models import Tenant
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.tools import mailbox_account
 from hospitality.tools.mailbox_account import (
     MailboxAccountError,
@@ -73,16 +73,20 @@ def _settings(sim: MailServerSim, *extra: str) -> MailboxAccountSettings:
 
 async def test_set_check_list_remove(sim: MailServerSim, tenant_id: uuid.UUID) -> None:
     box = sim.add_box("sales-login", PASSWORD)
-    box.inbox.add(b"From: a@b.example\r\n\r\nhi\r\n", datetime.now(UTC))
+    now = datetime.now(UTC)
+    box.inbox.add(b"From: a@b.example\r\n\r\nold\r\n", now - timedelta(days=2))
+    box.inbox.add(b"From: a@b.example\r\n\r\nhi\r\n", now)
 
     lines = await set_account(SLUG, _settings(sim, "--no-save-to-sent"), PASSWORD)
     assert lines[0] == f"Ящик {MAILBOX} заведён."
-    assert "нет в TenantConfig.sales.mailboxes" in lines[1]
+    today = f"{utc_now():%d.%m.%Y}"
+    assert lines[1] == f"В раздел идут письма, пришедшие с {today}."
+    assert "нет в TenantConfig.sales.mailboxes" in lines[2]
 
     healthy, report = await check_account(SLUG, MAILBOX, context=client_context())
     assert healthy is True
     assert report == [
-        "IMAP: да, во «Входящих» писем: 1.",
+        f"IMAP: да, во «Входящих» писем: 2, из них в раздел пойдут (пришли с {today}): 1.",
         "«Отправленные»: Sent.",
         "SMTP: да, вход прошёл; письмо не отправлялось.",
     ]
@@ -90,6 +94,7 @@ async def test_set_check_list_remove(sim: MailServerSim, tenant_id: uuid.UUID) -
 
     (row,) = await show_accounts(SLUG)
     assert "логин sales-login" in row and "копия в «Отправленные» — нет" in row
+    assert row.endswith(f"письма с {today}")
     assert PASSWORD not in row
     assert await drop_account(SLUG, MAILBOX) == [f"Ящик {MAILBOX} убран."]
     assert await load_account(tenant_id, MAILBOX) is None
@@ -123,6 +128,11 @@ async def test_untrusted_certificate_and_missing_mailbox(
     )
     with pytest.raises(MailboxAccountError, match="не найден"):
         await show_accounts("no-such-hotel")
+
+
+def test_since_sets_the_first_day(sim: MailServerSim) -> None:
+    assert _settings(sim).read_since is None
+    assert _settings(sim, "--since", "2026-12-01").read_since == date(2026, 12, 1)
 
 
 def test_default_ports_follow_the_tls_kind(sim: MailServerSim) -> None:

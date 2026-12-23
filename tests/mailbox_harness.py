@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -32,6 +33,7 @@ async def provision_mailbox(
     save_to_sent: bool,
     security: str = "ssl",
     sent_folder: str | None = None,
+    read_since: date | None = date(2026, 1, 1),
 ) -> MailboxAccountSettings:
     """Отель в БД и строка `mailbox_accounts` на ящик симулятора — как завёл бы суперадмин."""
     async with platform_session_scope() as session:
@@ -55,6 +57,7 @@ async def provision_mailbox(
             "username": username,
             "save_to_sent": save_to_sent,
             "sent_folder": sent_folder,
+            "read_since": read_since,
         }
     )
     assert isinstance(settings.imap, MailServer)

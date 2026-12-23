@@ -1,9 +1,17 @@
 """Письмо RFC 5322 ↔ письмо порта (spec 0100 §3, #1523): разбор входящего и сборка исходящего.
 
-Разбор не угадывает: адрес, который не разобрать, отбрасывается; письмо без годного адреса
-отправителя — `None` (ERR-MAILBOX-003): ответить на него нельзя, в ящике отеля оно остаётся.
-Текст — часть `text/plain`, а нет её — `text/html` без разметки; длинное обрезается до
-пределов порта. `Message-ID` нет или он негоден — свой из SHA-256 байтов письма: повтор
+Содержимому входящего письма веры нет — его пишет кто угодно:
+
+- строки для базы проходят `letter_body.clean`, длинное обрезается до пределов порта;
+- заголовок длиннее предела читается не весь: разбор адресов в стандартной библиотеке растёт
+  квадратом длины. Письмо, чей разбор занял бы минуты или сотни мегабайт (`_MAX_LINES`,
+  `_MAX_MULTIPARTS`, `_MAX_PART_HEADERS`), целиком не разбирается — `LetterTooComplexError`;
+- письмо, которое не разобрать целиком, приходит по заголовкам со строкой-пометкой
+  (`letter_by_headers`).
+
+Адрес, который не разобрать, отбрасывается; письмо без годного адреса отправителя — `None`
+(ERR-MAILBOX-003): ответить на него нельзя, в ящике отеля оно остаётся. Текст и вложения —
+`letter_body.py`. `Message-ID` нет или он негоден — свой из SHA-256 байтов письма: повтор
 того же письма даёт тот же идентификатор (P-8).
 """
 
@@ -14,18 +22,16 @@ import re
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from email import policy
-from email.message import EmailMessage, Message
+from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import format_datetime, getaddresses
-from html.parser import HTMLParser
-from typing import Final
+from typing import Any, Final
 
+from hospitality.integrations.mailbox.imap_smtp.letter_body import clean, read_body
 from hospitality.shared.ports.mailbox import (
     MAX_ADDRESSES,
-    MAX_ATTACHMENTS,
     MAX_MESSAGE_ID_LENGTH,
     MAX_SUBJECT_LENGTH,
-    MAX_TEXT_LENGTH,
     IncomingMail,
     MailAttachment,
     OutgoingMail,
@@ -37,148 +43,150 @@ MAX_LETTER_BYTES: Final = 25 * 1024 * 1024
 TOO_LARGE_TEXT: Final = (
     "Письмо больше 25 МБ: текст и вложения не загружены — откройте его в почте отдела."
 )
+UNREADABLE_TEXT: Final = (
+    "Письмо не удалось разобрать: текст и вложения не загружены — откройте его в почте отдела."
+)
+# 25 МБ вложений в base64 — до 400 тысяч строк; вложенных частей у живых писем — единицы.
+_MAX_LINES: Final = 500_000
+_MAX_MULTIPARTS: Final = 100
+_MAX_PART_HEADERS: Final = 500
+_MAX_HEADERS_BYTES: Final = 256 * 1024
+_LONG_HEADERS: Final = frozenset({"from", "to", "cc", "subject", "references", "in-reply-to"})
+_MAX_LONG_HEADER: Final = 16 * 1024
+_MAX_HEADER: Final = 2 * 1024
 _MAX_REFERENCES: Final = 50
 _MESSAGE_ID: Final = re.compile(r"<[^<>\s]+>")
+_BRACKETED_ADDRESS: Final = re.compile(r"<([!-;=?-~]+@[!-;=?-~]+)>")
+_MULTIPART: Final = re.compile(rb"multipart/", re.IGNORECASE)
+_PART_HEADER: Final = re.compile(rb"^content-", re.IGNORECASE | re.MULTILINE)
 _SYNTHETIC_DOMAIN: Final = "no-message-id.invalid"
-_BLOCK_TAGS: Final = frozenset({"br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "table"})
 
 
-class _HtmlText(HTMLParser):
-    """Текст письма из HTML: разметка, стили и скрипты — мимо, блоки — с новой строки."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self._skip = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in {"script", "style", "head"}:
-            self._skip += 1
-        elif tag in _BLOCK_TAGS:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in {"script", "style", "head"} and self._skip:
-            self._skip -= 1
-
-    def handle_data(self, data: str) -> None:
-        if not self._skip:
-            self.parts.append(data)
+class LetterTooComplexError(ValueError):
+    """Письмо целиком не разбирается: строк или частей больше предела."""
 
 
-def html_to_text(html: str) -> str:
-    parser = _HtmlText()
-    parser.feed(html)
-    parser.close()
-    lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
-    return "\n".join(line for line in lines if line)
+class _InboxPolicy(policy.EmailPolicy):
+    """Разбор заголовков стандартной библиотеки, но не длиннее предела."""
+
+    def header_fetch_parse(self, name: str, value: str) -> Any:
+        return super().header_fetch_parse(name, _shortened(name.lower(), value))
+
+
+_POLICY: Final = _InboxPolicy()
+
+
+def _shortened(name: str, value: str) -> str:
+    limit = _MAX_LONG_HEADER if name in _LONG_HEADERS else _MAX_HEADER
+    if len(value) <= limit:
+        return value
+    if name == "references":
+        return value[-limit:]  # ближайшие письма цепочки — в конце
+    if name in {"to", "cc"}:
+        return value[:limit].rpartition(",")[0]  # без адреса, разрезанного пополам
+    return value[:limit]
 
 
 def parse_letter(raw: bytes, received_at: datetime) -> IncomingMail | None:
     """Письмо из байтов ящика; без годного отправителя — `None`."""
-    message = BytesParser(policy=policy.default).parsebytes(raw)
-    senders = _addresses(message.get_all("from", []))
-    if not senders:
+    if max(raw.count(b"\n"), raw.count(b"\r")) > _MAX_LINES:
+        raise LetterTooComplexError("too many lines")
+    if sum(1 for _ in _MULTIPART.finditer(raw)) > _MAX_MULTIPARTS:
+        raise LetterTooComplexError("too many nested parts")
+    if sum(1 for _ in _PART_HEADER.finditer(raw)) > _MAX_PART_HEADERS:
+        raise LetterTooComplexError("too many parts")
+    message = _message(raw)
+    sender = _sender(message)
+    if sender is None:
         return None
-    return _letter(
-        message,
-        raw,
-        received_at,
-        from_address=senders[0],
-        text=_text(message),
-        attachments=_attachments(message),
-    )
+    text, attachments = read_body(message)
+    return _letter(message, raw, received_at, sender=sender, text=text, attachments=attachments)
 
 
-def parse_large_letter(header: bytes, received_at: datetime) -> IncomingMail | None:
-    """Письмо больше `MAX_LETTER_BYTES` — по заголовкам; текст — пометка, вложений нет."""
-    message = BytesParser(policy=policy.default).parsebytes(header, headersonly=True)
-    senders = _addresses(message.get_all("from", []))
-    if not senders:
+def letter_by_headers(raw: bytes, received_at: datetime, text: str) -> IncomingMail | None:
+    """Письмо, которое целиком не скачано или не разобрано: заголовки и пометка `text`."""
+    message = _message(raw[:_MAX_HEADERS_BYTES], headersonly=True)
+    sender = _sender(message)
+    if sender is None:
         return None
-    return _letter(
-        message, header, received_at, from_address=senders[0], text=TOO_LARGE_TEXT, attachments=()
-    )
+    return _letter(message, raw, received_at, sender=sender, text=text, attachments=())
+
+
+def _message(raw: bytes, *, headersonly: bool = False) -> EmailMessage:
+    message = BytesParser(policy=_POLICY).parsebytes(raw, headersonly=headersonly)
+    assert isinstance(message, EmailMessage)  # так собирает письмо `EmailPolicy`
+    return message
 
 
 def _letter(
-    message: Message,
+    message: EmailMessage,
     raw: bytes,
     received_at: datetime,
     *,
-    from_address: str,
+    sender: str,
     text: str,
     attachments: tuple[MailAttachment, ...],
 ) -> IncomingMail:
-    in_reply_to = _message_ids(message.get_all("in-reply-to", []))
+    own_ids = _message_ids(message, "message-id")
+    in_reply_to = _message_ids(message, "in-reply-to")
     return IncomingMail(
-        message_id=_own_id(message.get("message-id"), raw),
-        from_address=from_address,
-        to_addresses=tuple(_addresses(message.get_all("to", [])))[:MAX_ADDRESSES],
-        cc_addresses=tuple(_addresses(message.get_all("cc", [])))[:MAX_ADDRESSES],
-        subject=" ".join(str(message.get("subject", "")).split())[:MAX_SUBJECT_LENGTH],
-        text=text[:MAX_TEXT_LENGTH],
+        message_id=own_ids[0] if own_ids else _synthetic_id(raw),
+        from_address=sender,
+        to_addresses=tuple(_addresses(_header(message, "to")))[:MAX_ADDRESSES],
+        cc_addresses=tuple(_addresses(_header(message, "cc")))[:MAX_ADDRESSES],
+        subject=" ".join(" ".join(_header(message, "subject")[:1]).split())[:MAX_SUBJECT_LENGTH],
+        text=text,
         received_at=received_at.astimezone(UTC),
         in_reply_to=in_reply_to[0] if in_reply_to else None,
-        references=tuple(_message_ids(message.get_all("references", [])))[-_MAX_REFERENCES:],
+        references=tuple(_message_ids(message, "references"))[-_MAX_REFERENCES:],
         attachments=attachments,
     )
 
 
-def _own_id(value: object, raw: bytes) -> str:
-    found = _message_ids([value] if value is not None else [])
-    if found:
-        return found[0]
+def _header(message: EmailMessage, name: str) -> list[str]:
+    """Значения заголовка; на испорченном стандартная библиотека падает — тогда его нет."""
+    try:
+        return [clean(str(value)) for value in message.get_all(name, [])]
+    except Exception:
+        return []
+
+
+def _synthetic_id(raw: bytes) -> str:
     return f"<{hashlib.sha256(raw).hexdigest()[:40]}@{_SYNTHETIC_DOMAIN}>"
 
 
-def _message_ids(values: Iterable[object]) -> list[str]:
-    ids = (match for value in values for match in _MESSAGE_ID.findall(str(value)))
+def _message_ids(message: EmailMessage, name: str) -> list[str]:
+    ids = (match for value in _header(message, name) for match in _MESSAGE_ID.findall(value))
     return list(dict.fromkeys(item for item in ids if len(item) <= MAX_MESSAGE_ID_LENGTH))
 
 
-def _addresses(values: Iterable[object]) -> list[str]:
+def _sender(message: EmailMessage) -> str | None:
+    if found := _addresses(_header(message, "from")):
+        return found[0]
+    # `From` с незакрытой скобкой или кавычкой: адрес берётся, только если он в нём один.
+    raw = " ".join(
+        str(value)[:_MAX_LONG_HEADER]
+        for name, value in message.raw_items()
+        if name.lower() == "from"
+    )
+    guessed = _normalized(_BRACKETED_ADDRESS.findall(raw))
+    return guessed[0] if len(guessed) == 1 else None
+
+
+def _addresses(values: list[str]) -> list[str]:
+    return _normalized(
+        address for _, address in getaddresses(values) if not set("<>") & set(address)
+    )
+
+
+def _normalized(values: Iterable[str]) -> list[str]:
     found: list[str] = []
-    for _, address in getaddresses([str(value) for value in values]):
+    for value in values:
         try:
-            found.append(normalize_address(address))
+            found.append(normalize_address(value))
         except ValueError:
             continue
     return list(dict.fromkeys(found))
-
-
-def _text(message: EmailMessage) -> str:
-    body = message.get_body(preferencelist=("plain", "html"))
-    if body is None:
-        return ""
-    try:
-        content = body.get_content()
-    except (LookupError, ValueError):
-        payload = body.get_payload(decode=True)
-        content = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else ""
-    if not isinstance(content, str):
-        return ""
-    return html_to_text(content) if body.get_content_type() == "text/html" else content.strip()
-
-
-def _attachments(message: EmailMessage) -> tuple[MailAttachment, ...]:
-    found: list[MailAttachment] = []
-    for part in message.iter_attachments():
-        if len(found) == MAX_ATTACHMENTS:
-            break
-        if part.get_content_maintype() == "message":
-            data = part.as_bytes()
-        else:
-            payload = part.get_payload(decode=True)
-            data = payload if isinstance(payload, bytes) else b""
-        found.append(
-            MailAttachment(
-                filename=part.get_filename() or "attachment",
-                content_type=part.get_content_type(),
-                data=data,
-            )
-        )
-    return tuple(found)
 
 
 def build_letter(mailbox: str, message_id: str, mail: OutgoingMail, now: datetime) -> bytes:
@@ -192,12 +200,10 @@ def build_letter(mailbox: str, message_id: str, mail: OutgoingMail, now: datetim
     letter["Subject"] = mail.subject
     letter["Date"] = format_datetime(now.astimezone(UTC))
     letter["Message-ID"] = message_id
-    if mail.in_reply_to:
-        letter["In-Reply-To"] = mail.in_reply_to
-    if mail.references:
-        letter["References"] = " ".join(mail.references)
+    head = _verbatim("In-Reply-To", [mail.in_reply_to] if mail.in_reply_to else [])
+    head += _verbatim("References", mail.references)
     if mail.list_unsubscribe:
-        letter["List-Unsubscribe"] = f"<{mail.list_unsubscribe}>"
+        head += _verbatim("List-Unsubscribe", [f"<{mail.list_unsubscribe}>"])
         if mail.list_unsubscribe.startswith("https://"):
             letter["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     letter.set_content(mail.text, charset="utf-8")
@@ -209,4 +215,15 @@ def build_letter(mailbox: str, message_id: str, mail: OutgoingMail, now: datetim
             subtype=subtype or "octet-stream",
             filename=attachment.filename,
         )
-    return letter.as_bytes()
+    return head + letter.as_bytes()
+
+
+def _verbatim(name: str, tokens: Iterable[str]) -> bytes:
+    """Заголовок из `<…>` как есть, по одному на строку: `EmailMessage` значение длиннее строки
+    кодирует (`=?utf-8?q?…?=`), и почта клиента цепочку по нему не узнаёт."""
+    good = [
+        token
+        for token in tokens
+        if _MESSAGE_ID.fullmatch(token) and token.isascii() and token.isprintable()
+    ]
+    return f"{name}: {'\r\n '.join(good)}\r\n".encode() if good else b""

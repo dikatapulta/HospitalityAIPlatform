@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -42,7 +43,11 @@ class MailServer(BaseModel):
 
 
 class MailboxAccountSettings(BaseModel):
-    """Всё о ящике, кроме пароля: так его показывает `list` команды."""
+    """Всё о ящике, кроме пароля: так его показывает `list` команды.
+
+    `read_since` — письма, пришедшие раньше этой даты, в раздел не идут. Не задана — при
+    заведении ящика сегодняшняя, при замене серверов или пароля прежняя (`save_account`).
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
@@ -52,6 +57,7 @@ class MailboxAccountSettings(BaseModel):
     username: str = Field(min_length=1, max_length=MAX_ADDRESS_LENGTH)
     save_to_sent: bool = True
     sent_folder: str | None = Field(default=None, min_length=1, max_length=MAX_FOLDER_LENGTH)
+    read_since: date | None = None
 
     @field_validator("address")
     @classmethod
@@ -84,6 +90,7 @@ def _settings(row: MailboxAccount) -> MailboxAccountSettings:
         username=row.username,
         save_to_sent=row.save_to_sent,
         sent_folder=row.sent_folder,
+        read_since=row.read_since,
     )
 
 
@@ -102,8 +109,16 @@ async def save_account(
             )
             created = row is None
             if row is None:
-                row = MailboxAccount(id=uuid.uuid4(), tenant_id=tenant_id, address=settings.address)
+                row = MailboxAccount(
+                    id=uuid.uuid4(),
+                    tenant_id=tenant_id,
+                    address=settings.address,
+                    # День по UTC не позже дня отеля: письма дня подключения не теряются.
+                    read_since=utc_now().date(),
+                )
                 session.add(row)
+            if settings.read_since is not None:
+                row.read_since = settings.read_since
             row.imap_host, row.imap_port = settings.imap.host, settings.imap.port
             row.imap_security = settings.imap.security
             row.smtp_host, row.smtp_port = settings.smtp.host, settings.smtp.port

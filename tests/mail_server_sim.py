@@ -119,6 +119,7 @@ class Box:
     commands: list[str] = field(default_factory=list)
     reject_next: bool = False
     break_next: tuple[bool, bool] | None = None
+    smtp_refuses_login: bool = False
     sent_unreadable: int = 0
 
     @property
@@ -245,7 +246,9 @@ class MailServerSim:
     def _smtp_login(self, line: str) -> Box | None:
         _, user, password = (base64.b64decode(line.split()[-1]).decode() + "\0\0").split("\0")[:3]
         box = self.boxes.get(user)
-        return box if box is not None and box.password == password else None
+        if box is None or box.password != password or box.smtp_refuses_login:
+            return None
+        return box
 
     async def _smtp_data(self, box: Box, reader: asyncio.StreamReader, say: _Say) -> bool:
         lines: list[bytes] = []
@@ -365,10 +368,13 @@ class _ImapSession:
                 needle = f"{words[1]}: {words[2]}".lower().encode()
                 found = [m.uid for m in letters if needle in m.data.lower()]
             else:
-                first = int(words[1].split(":")[0])
-                found = [m.uid for m in letters if m.uid >= first] or (
-                    [letters[-1].uid] if letters else []
-                )
+                found = [m.uid for m in letters]
+                if words[0].upper() == "UID":
+                    first = int(words[1].split(":")[0])
+                    found = [uid for uid in found if uid >= first] or found[-1:]
+                since = dt.datetime.strptime(words[-1], "%d-%b-%Y").date()  # noqa: DTZ007
+                old = {m.uid for m in letters if m.received_at.date() < since}
+                found = [uid for uid in found if uid not in old]
             await self.say("* SEARCH " + " ".join(map(str, found)))
             return
         wanted, _, items = rest.partition(" ")

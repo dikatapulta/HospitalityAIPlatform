@@ -11,9 +11,11 @@
 
 Пароль ящика спрашивается дважды без эха: в аргументах и истории shell его нет, в базе он —
 шифртекстом (`FILE_ENCRYPTION_KEY`). Порты по умолчанию — 993 и 465 (`ssl`), с `starttls` —
-143 и 587. `check` входит в IMAP и SMTP, считает письма во «Входящих», ищет «Отправленные»
-и письма не шлёт. Адрес ящика — тот же, что в `TenantConfig.sales.mailboxes` отдела: иначе
-ящик не читается, и команда об этом предупреждает.
+143 и 587. В раздел идут письма, пришедшие со дня заведения ящика; другой день — `--since`
+(повторный `set` без него дату не меняет, уже прочитанное назад не отматывает). `check` входит
+в IMAP и SMTP, считает письма во «Входящих» — все и те, что пойдут в раздел, — ищет
+«Отправленные» и письма не шлёт. Адрес ящика — тот же, что в `TenantConfig.sales.mailboxes`
+отдела: иначе ящик не читается, и команда об этом предупреждает.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import getpass
 import ssl
 import sys
 import uuid
+from datetime import date
 from typing import Final
 
 from pydantic import ValidationError
@@ -85,6 +88,9 @@ async def set_account(slug: str, settings: MailboxAccountSettings, password: str
     created = await save_account(tenant_id, settings, password)
     logger.info("mailbox_account_saved", tenant_id=str(tenant_id), created=created)
     lines = [f"Ящик {settings.address} {'заведён' if created else 'обновлён'}."]
+    for item in await list_accounts(tenant_id):
+        if item.address == settings.address and item.read_since is not None:
+            lines.append(f"В раздел идут письма, пришедшие с {_day(item.read_since)}.")
     if not await _in_config(tenant_id, settings.address):
         lines.append(
             "Внимание: этого адреса нет в TenantConfig.sales.mailboxes — воркер его не читает."
@@ -108,19 +114,23 @@ async def check_account(
     lines: list[str] = []
     healthy = True
     try:
-        letters, folder = await asyncio.to_thread(
+        inbox = await asyncio.to_thread(
             imap.probe, account, context=tls, timeout=DEFAULT_TIMEOUT_SECONDS
         )
     except MailboxAccessError as failure:
         healthy = False
         lines.append(f"IMAP: нет — {REASONS.get(failure.reason, failure.reason)}.")
     else:
-        lines.append(f"IMAP: да, во «Входящих» писем: {letters}.")
-        if folder is None:
+        since = account.settings.read_since
+        lines.append(
+            f"IMAP: да, во «Входящих» писем: {inbox.letters}, из них в раздел пойдут "
+            f"(пришли с {_day(since) if since else '?'}): {inbox.fresh}."
+        )
+        if inbox.sent_folder is None:
             healthy = False
             lines.append(f"«Отправленные»: нет — {REASONS['sent_folder']}.")
         else:
-            lines.append(f"«Отправленные»: {imap.imap_utf7_decode(folder)}.")
+            lines.append(f"«Отправленные»: {imap.imap_utf7_decode(inbox.sent_folder)}.")
     try:
         await asyncio.to_thread(smtp.login, account, context=tls, timeout=DEFAULT_TIMEOUT_SECONDS)
     except MailboxAccessError as failure:
@@ -141,6 +151,7 @@ async def show_accounts(slug: str) -> list[str]:
         f"SMTP {item.smtp.host}:{item.smtp.port} {item.smtp.security}, логин {item.username}, "
         f"копия в «Отправленные» — {'да' if item.save_to_sent else 'нет'}"
         + (f", папка {item.sent_folder}" if item.sent_folder else "")
+        + (f", письма с {_day(item.read_since)}" if item.read_since else "")
         for item in accounts
     ]
 
@@ -150,6 +161,10 @@ async def drop_account(slug: str, address: str) -> list[str]:
     removed = await remove_account(tenant_id, address)
     logger.info("mailbox_account_removed", tenant_id=str(tenant_id), removed=removed)
     return [f"Ящик {normalize_address(address)} {'убран' if removed else 'и не был заведён'}."]
+
+
+def _day(value: date) -> str:
+    return value.strftime("%d.%m.%Y")
 
 
 async def _in_config(tenant_id: uuid.UUID, address: str) -> bool:
@@ -186,6 +201,7 @@ def settings_from(args: argparse.Namespace) -> MailboxAccountSettings:
                 "username": args.username,
                 "save_to_sent": not args.no_save_to_sent,
                 "sent_folder": args.sent_folder,
+                "read_since": args.since,
             }
         )
     except (ValidationError, ValueError) as error:
@@ -217,6 +233,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Сервер сам кладёт отправленное в «Отправленные» (Gmail, Microsoft 365).",
     )
     put.add_argument("--sent-folder", default=None, help="Имя папки «Отправленные», если не та.")
+    put.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        default=None,
+        metavar="ГГГГ-ММ-ДД",
+        help="Читать письма, пришедшие с этого дня; без него — со дня заведения ящика.",
+    )
     return parser
 
 

@@ -302,6 +302,30 @@ async def test_wrong_password_pauses_the_mailbox_and_success_lifts_it(
     assert await adapter.check() is True
 
 
+async def test_smtp_login_failures_pause_sending_but_not_reading(
+    sim: MailServerSim, adapter: ImapSmtpMailboxAdapter, clock: _Clock
+) -> None:
+    """Перед каждой отправкой IMAP отвечает — счёт сбоев SMTP это не обнуляет."""
+    tenant_id, box = await _hotel(sim)
+    box.smtp_refuses_login = True
+    for _ in range(adapter_module.FAILURES_BEFORE_PAUSE):
+        failed = await adapter.send_message(tenant_id, MAILBOX, _reply(), idempotency_key="k1")
+        assert failed.outcome is SendOutcome.FAILED
+    box.smtp_refuses_login = False
+    tries = len(box.commands)
+
+    paused = await adapter.send_message(tenant_id, MAILBOX, _reply(), idempotency_key="k1")
+    assert paused.outcome is SendOutcome.FAILED
+    assert len(box.commands) == tries and box.received == []  # на паузе к серверу не ходим
+    assert await adapter.check() is False
+    assert (await adapter.fetch_messages(tenant_id, MAILBOX, cursor=None)).messages == ()
+
+    clock.now += adapter_module.FIRST_PAUSE.total_seconds() + 1
+    sent = await adapter.send_message(tenant_id, MAILBOX, _reply(), idempotency_key="k1")
+    assert sent.outcome is SendOutcome.SENT
+    assert await adapter.check() is True
+
+
 async def test_unknown_server_certificate_is_refused(sim: MailServerSim) -> None:
     tenant_id, _ = await _hotel(sim)
     strict = ImapSmtpMailboxAdapter(timeout=5)

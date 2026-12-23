@@ -10,7 +10,8 @@ Spec 0100 §3, issue #1523. Номера 0123–0127 заняты ветками
 - `mailbox_accounts` — строка на общий ящик отдела отеля: адрес (как в конфиге отдела),
   серверы IMAP и SMTP с портом и способом TLS, логин и пароль — шифртекст
   `platform/field_encryption` с AAD строки; класть ли отправленное в «Отправленные» и имя
-  этой папки. Ключ — (отель, адрес). Строку заводит суперадмин командой
+  этой папки; дата, с которой читаются «Входящие». Ключ — (отель, адрес). Строку заводит
+  суперадмин командой
   `python -m hospitality.tools.mailbox_account`.
 
 Таблица новая, тенантная, RLS по канону 0002. Шаг обратно-совместим: старый образ новой
@@ -69,6 +70,7 @@ def upgrade() -> None:
         sa.Column("secret_ciphertext", sa.LargeBinary(), nullable=False),
         sa.Column("save_to_sent", sa.Boolean(), server_default=sa.text("true"), nullable=False),
         sa.Column("sent_folder", sa.String(length=255), nullable=True),
+        sa.Column("read_since", sa.Date(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f(f"pk_{_TABLE}")),

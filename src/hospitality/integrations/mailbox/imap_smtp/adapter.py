@@ -6,14 +6,17 @@
 показывает плашку «Почта не читается», а команда получает алерт (ERR-SALES-051).
 
 - **Чтение** (`imap.py`) — «Входящие» только на чтение, пачка по UID после курсора; письмо —
-  `letters.parse_letter`. Письмо без годного отправителя пропускается (ERR-MAILBOX-003), курсор
-  идёт дальше: в ящике отеля оно остаётся.
+  `letters.parse_letter`. Содержимое письма пачку не останавливает: не разобралось целиком —
+  приходит по заголовкам с пометкой, не разобралось и так или без годного отправителя —
+  пропускается (ERR-MAILBOX-003), в ящике отеля оно остаётся. Курсор идёт дальше в любом случае.
 - **Отправка.** Сначала — нет ли в «Отправленных» письма с нашим `Message-ID` (повтор тем же
   ключом второго письма не шлёт); «Отправленные» не прочитать — `failed`, письма нет. Затем
   SMTP (`smtp.py`): принято — `sent` и копия в «Отправленные» (`save_to_sent`); отказ —
   `failed`; обрыв после передачи — поиск в «Отправленных»: нашёл — `sent`, нет — `unknown`.
 - **Пауза после сбоев** (P-8, FOUNDATION §8 правило 2): `FAILURES_BEFORE_PAUSE` сбоев связи или
   входа подряд — ящик на паузе, адаптер его не трогает: чтение — `paused`, отправка — `failed`.
+  IMAP и SMTP считаются порознь: удачное чтение не прощает сбоев отправки. Пауза SMTP держит
+  отправку, пауза IMAP — и чтение, и отправку (без «Отправленных» письмо не уходит).
   Пауза растёт вдвое до `MAX_PAUSE`; удача её снимает. Так неверный пароль не выбивает
   блокировку ящика у почтового сервера отеля за частые попытки входа (ERR-MAILBOX-002).
 - **Health** — `check()`: каждый заведённый ящик пускает по IMAP и не стоит на паузе.
@@ -30,7 +33,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, ParamSpec, TypeVar
+from typing import Final, Literal, ParamSpec, TypeVar
 
 from hospitality.integrations.mailbox.imap_smtp import imap, smtp
 from hospitality.integrations.mailbox.imap_smtp.accounts import (
@@ -38,10 +41,18 @@ from hospitality.integrations.mailbox.imap_smtp.accounts import (
     accounts_by_tenant,
     load_account,
 )
-from hospitality.integrations.mailbox.imap_smtp.imap import Cursor, MailboxAccessError, parse_cursor
+from hospitality.integrations.mailbox.imap_smtp.imap import (
+    Cursor,
+    InboxProbe,
+    MailboxAccessError,
+    RawLetter,
+    parse_cursor,
+)
 from hospitality.integrations.mailbox.imap_smtp.letters import (
+    TOO_LARGE_TEXT,
+    UNREADABLE_TEXT,
     build_letter,
-    parse_large_letter,
+    letter_by_headers,
     parse_letter,
 )
 from hospitality.shared.db import utc_now
@@ -74,6 +85,8 @@ MAX_PAUSE: Final = timedelta(hours=2)
 _NO_PAUSE: Final = frozenset({"not_configured", "secret", "sent_folder", "paused"})
 
 type _Box = tuple[uuid.UUID, str]
+type _Protocol = Literal["imap", "smtp"]
+type _Link = tuple[_Box, _Protocol]
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
@@ -102,7 +115,7 @@ class ImapSmtpMailboxAdapter:
         self._timeout = timeout
         self._batch_size = batch_size
         self._clock = clock
-        self._health: dict[_Box, _Health] = {}
+        self._health: dict[_Link, _Health] = {}
 
     async def fetch_messages(
         self, tenant_id: uuid.UUID, mailbox: str, *, cursor: str | None
@@ -122,7 +135,7 @@ class ImapSmtpMailboxAdapter:
         message_id = build_message_id(idempotency_key, mailbox)
         box = (tenant_id, normalize_address(mailbox))
         try:
-            account = await self._ready(box, "send")
+            account = await self._ready(box, "send", protocols=("imap", "smtp"))
             if await self._found(box, account, message_id):
                 return SentMail(message_id=message_id, outcome=SendOutcome.SENT, sent_at=utc_now())
             now = utc_now()
@@ -153,7 +166,7 @@ class ImapSmtpMailboxAdapter:
             for address in addresses:
                 box = (tenant_id, address)
                 try:
-                    account = await self._ready(box, "check")
+                    account = await self._ready(box, "check", protocols=("imap", "smtp"))
                     await self._call(box, "check", self._probe, account)
                 except MailboxAccessError:
                     healthy = False
@@ -161,11 +174,14 @@ class ImapSmtpMailboxAdapter:
 
     # --- Ящик и его здоровье ---------------------------------------------
 
-    async def _ready(self, box: _Box, operation: str) -> MailboxCredentials:
+    async def _ready(
+        self, box: _Box, operation: str, *, protocols: tuple[_Protocol, ...] = ("imap",)
+    ) -> MailboxCredentials:
         """Ящик с паролем, если он заведён и не на паузе; иначе — `MailboxAccessError`."""
-        health = self._health.get(box)
-        if health is not None and health.paused_until > self._clock():
-            raise MailboxAccessError("paused")
+        for protocol in protocols:
+            health = self._health.get((box, protocol))
+            if health is not None and health.paused_until > self._clock():
+                raise MailboxAccessError("paused")
         try:
             account = await load_account(*box)
         except AppError:
@@ -180,19 +196,20 @@ class ImapSmtpMailboxAdapter:
     async def _call(
         self, box: _Box, operation: str, func: Callable[_P, _R], *args: _P.args, **kwargs: _P.kwargs
     ) -> _R:
-        """Синхронную работу с сервером — в поток; сбой связи копит паузу ящика."""
+        """Синхронную работу с сервером — в поток; сбой связи копит паузу протокола ящика."""
+        link: _Link = (box, "smtp" if operation == "send" else "imap")
         try:
             result = await asyncio.to_thread(func, *args, **kwargs)
         except MailboxAccessError as failure:
             self._log_failure(operation, failure.reason)
             if failure.reason not in _NO_PAUSE:
-                self._count_failure(box)
+                self._count_failure(link)
             raise
-        self._health.pop(box, None)
+        self._health.pop(link, None)
         return result
 
-    def _count_failure(self, box: _Box) -> None:
-        health = self._health.setdefault(box, _Health())
+    def _count_failure(self, link: _Link) -> None:
+        health = self._health.setdefault(link, _Health())
         health.failures += 1
         if health.failures < FAILURES_BEFORE_PAUSE:
             return
@@ -202,6 +219,7 @@ class ImapSmtpMailboxAdapter:
         logger.warning(
             "mailbox.paused",
             error_code=ERR_MAILBOX_PAUSED,
+            protocol=link[1],
             failures=health.failures,
             pause_minutes=int(health.pause_seconds // 60),
         )
@@ -228,11 +246,7 @@ class ImapSmtpMailboxAdapter:
         )
         letters: list[IncomingMail] = []
         for raw in batch.letters:
-            parse = parse_large_letter if raw.too_large else parse_letter
-            try:
-                mail = parse(raw.data, raw.received_at)
-            except ValueError:
-                mail = None
+            mail = _parsed(raw)
             if mail is None:
                 logger.warning(
                     "mailbox.letter_skipped", error_code=ERR_MAILBOX_LETTER_SKIPPED, uid=raw.uid
@@ -246,7 +260,7 @@ class ImapSmtpMailboxAdapter:
     ) -> smtp.Transmission:
         return smtp.transmit(account, recipients, raw, context=self._context, timeout=self._timeout)
 
-    def _probe(self, account: MailboxCredentials) -> tuple[int, str | None]:
+    def _probe(self, account: MailboxCredentials) -> InboxProbe:
         return imap.probe(account, context=self._context, timeout=self._timeout)
 
     async def _found(self, box: _Box, account: MailboxCredentials, message_id: str) -> bool:
@@ -277,3 +291,23 @@ class ImapSmtpMailboxAdapter:
             )
         except MailboxAccessError:
             logger.warning("mailbox.sent_copy_missing", error_code=ERR_MAILBOX_UNAVAILABLE)
+
+
+def _parsed(raw: RawLetter) -> IncomingMail | None:
+    """Письмо из байтов. Его пишет посторонний, поэтому сбой разбора — любой: письмо приходит
+    по заголовкам с пометкой, а не разобрались и они — `None`; пачка читается дальше."""
+    try:
+        if raw.too_large:
+            return letter_by_headers(raw.data, raw.received_at, TOO_LARGE_TEXT)
+        return parse_letter(raw.data, raw.received_at)
+    except Exception as error:
+        logger.warning(
+            "mailbox.letter_unreadable",
+            error_code=ERR_MAILBOX_LETTER_SKIPPED,
+            uid=raw.uid,
+            error=type(error).__name__,
+        )
+    try:
+        return letter_by_headers(raw.data, raw.received_at, UNREADABLE_TEXT)
+    except Exception:
+        return None  # пропуск письма запишет вызывающий
