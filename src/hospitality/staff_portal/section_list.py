@@ -15,6 +15,7 @@ from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.config import get_settings
 from hospitality.staff_portal import (
+    budgets,
     catalog,
     conversations,
     demo_data,
@@ -78,6 +79,8 @@ SECTIONS: Final[tuple[SectionEntry, ...]] = (
     SectionEntry(CabinetSection.MEMOS, "/memos", memos.NAV_TITLE, "pen"),
     # Табель из отметок терминалов (spec 0096 §6) — только с отметкой доступа.
     SectionEntry(CabinetSection.TIMESHEET, "/timesheet", timesheet.NAV_TITLE, "clock"),
+    # Бюджеты подразделений (spec 0093 §8) — с отметкой доступа или подразделением.
+    SectionEntry(CabinetSection.BUDGETS, "/budgets", budgets.NAV_TITLE, "wallet"),
     SectionEntry(CabinetSection.SUMMARY, "/summary", "Сводка дня", "chart"),
     SectionEntry(CabinetSection.KNOWLEDGE, "/knowledge", "Справочник отеля", "book", admin=True),
     SectionEntry(
@@ -147,6 +150,7 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         CabinetSection.IDEAS: ideas.section_on(config),
         CabinetSection.MEMOS: memos.section_on(config),
         CabinetSection.TIMESHEET: timesheet.section_on(config),
+        CabinetSection.BUDGETS: budgets.section_on(config),
         CabinetSection.STATS: stats.section_enabled(),
         CabinetSection.REPORT: report.section_enabled(),
         CabinetSection.DEMO_DATA: demo_data.contour_allows(tenant_slug),
