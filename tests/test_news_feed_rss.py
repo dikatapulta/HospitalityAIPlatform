@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import gzip
 import ipaddress
+import tracemalloc
+import zlib
 from datetime import timedelta
 
 import httpx
@@ -193,6 +195,23 @@ async def test_gzip_answer_is_read(server: FeedServer) -> None:
     server.answers[SOURCE] = lambda _: streamed(200, body, {"content-encoding": "gzip"})
     batch = await adapter(server).fetch_items(SOURCE, cursor=None)
     assert [item.link for item in batch.items] == ["https://news.example.kz/n/3"]
+
+
+async def test_gzip_bomb_is_cut_without_inflating_memory(server: FeedServer) -> None:
+    packer = zlib.compressobj(wbits=31)  # gzip
+    block = b"\0" * (1024 * 1024)
+    bomb = b"".join(packer.compress(block) for _ in range(64)) + packer.flush()
+    server.answers[SOURCE] = lambda _: streamed(200, bomb, {"content-encoding": "gzip"})
+
+    tracemalloc.start()
+    try:
+        with pytest.raises(NewsFeedUnavailableError, match="larger"):
+            await adapter(server).fetch_items(SOURCE, cursor=None)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # 64 МБ нулей в одном куске сети: без предела распаковки пик — десятки мегабайт.
+    assert peak < 8 * MAX_BODY_BYTES
 
 
 @pytest.mark.parametrize(
