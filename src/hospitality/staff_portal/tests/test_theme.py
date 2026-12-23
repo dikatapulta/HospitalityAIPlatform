@@ -102,7 +102,7 @@ def test_every_table_sits_in_the_glass_wrapper() -> None:
     checked = 0
     for page in sorted((_STATIC.parent / "templates").rglob("*.html")):
         html = page.read_text(encoding="utf-8")
-        for table in re.finditer(r'<table class="[^"]*\bdata-table\b', html):
+        for table in re.finditer(r'<table\b[^>]*\bclass="[^"]*\bdata-table\b', html):
             opener = html[: table.start()].rstrip().rsplit("<", 1)[-1]
             assert opener.startswith("div class=") and "table-wrap" in opener, page.name
             checked += 1

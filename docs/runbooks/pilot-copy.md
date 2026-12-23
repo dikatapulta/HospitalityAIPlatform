@@ -324,7 +324,10 @@ SENTRY_ENVIRONMENT` → `SENTRY_ENVIRONMENT=pilot`. Показало `staging` �
 сборка до `pilot-rc1` на базе, уже ушедшей вперёд). Миграция метки —
 `git ls-tree --name-only '<метка>^{commit}' alembic/versions/ | tail -1`: у прежней та же,
 что у нынешней, — откат только образом; ниже — сначала база, потом образ: порядок —
-«Запуск 01.12», абзац «Откат». Восстановление
+«Запуск 01.12», абзац «Откат». Прежний образ на новой схеме не поднимется: его `alembic`
+не знает новой ревизии («Can't locate revision»). Снимок перед миграцией возвращает базу
+к моменту обновления, и всё записанное копией после него теряется — гости, заявки, учётки;
+поэтому после первых записей сотрудников — починка вперёд, а не откат. Восстановление
 базы из снимка — [restore.md](restore.md), случай В, из каталога копии: там
 `<каталог>` — `/home/deploy/hospitality-pilot`, том БД — `hospitality-pilot_db_data`, вход —
 `<ssh-хост>.necturn.com` вместо `-i ~/.ssh/staging-founder deploy@<IP>`, ключ age —
@@ -433,7 +436,9 @@ docker compose -f docker-compose.staging.yml --env-file .env up -d alerter
 нужна и после него) — сначала строку
 `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` из `.env` копии, иначе через 48 ч придёт алерт, затем:
 `launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-fetch && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-fetch.plist && rm -r ~/.necturn/backup-agent`,
-`launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-retention && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-retention.plist && rm -f ~/necturn-pilot-backups/*.dump.age ~/necturn-pilot-backups/*.files.tar.age`.
+`launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-retention && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-retention.plist && find ~/necturn-pilot-backups \( -name '*.dump.age' -o -name '*.files.tar.age' \) -delete`.
+Не `rm -f` с масками: в zsh (оболочка Mac) одна пустая маска роняет всю команду
+с `no matches found`, и дампы с данными гостей остаются на Mac сверх срока.
 
 ## Отель в копии
 
