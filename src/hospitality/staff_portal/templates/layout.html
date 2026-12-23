@@ -97,8 +97,8 @@
    иначе первый кадр рисуется системным шрифтом и строки перескакивают. Частые
    наборы знаков; адрес — ровно как в @font-face, иначе файл скачается дважды. crossorigin обязателен: шрифт
    грузится в режиме CORS и со своего сайта. #}
-<link rel="preload" href="/staff/static/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/staff/static/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-cyrillic.woff2?v={{ onest_cyrillic_version }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-latin.woff2?v={{ onest_latin_version }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/staff/static/theme.css?v={{ theme_css_version }}">
 <link rel="stylesheet" href="/staff/static/styles.css?v={{ styles_version }}">
 <link rel="stylesheet" href="/staff/static/shell.css?v={{ shell_css_version }}">
