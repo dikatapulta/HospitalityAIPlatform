@@ -149,8 +149,8 @@ async def _sync_mailbox(tenant_id: uuid.UUID, box: SalesMailbox, config: TenantC
         batch = await _fetch(tenant_id, box, cursor)
         stored += await _store_batch(box, batch, config)
         fetched += len(batch.messages)
-        if not batch.messages or batch.cursor == cursor:
-            break
+        if batch.cursor == cursor:
+            break  # пустая пачка с новым курсором — письма пропущены адаптером, за ними есть ещё
         cursor = batch.cursor
     logger.info(
         "sales.mailbox_synced", department=box.department.value, fetched=fetched, stored=stored

@@ -440,9 +440,12 @@ async def _stalled(
         requests += [
             request
             for request in await requests_api.list_guest_reminded_requests(
-                limit=_SIGNAL_LIMIT, category_ids=allowed, floor_scope=floor_scope
+                limit=_SIGNAL_LIMIT,
+                status=requests_api.RequestStatus.IN_PROGRESS,
+                category_ids=allowed,
+                floor_scope=floor_scope,
             )
-            if request.status is requests_api.RequestStatus.IN_PROGRESS and request.id not in listed
+            if request.id not in listed
         ]
     names = {category.id: category.name for category in categories}
     keys = {category.id: category.key for category in categories}

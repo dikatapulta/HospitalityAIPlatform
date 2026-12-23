@@ -151,10 +151,16 @@ async def list_departments(staff: StaffContext) -> list[DepartmentRead]:
         ]
 
 
+async def budget_viewer(staff: StaffContext) -> BudgetViewer:
+    """Права сотрудника — экрану кабинета, чтобы решить, что показать (вкладки, кнопки).
+    Каждое действие проверяет их само заново: экран решает только вид."""
+    async with session_scope() as session:
+        return await load_viewer(session, staff)
+
+
 async def has_budget_access(staff: StaffContext) -> bool:
     """Есть ли у сотрудника раздел «Бюджеты» (§6): отметка или распорядительство."""
-    async with session_scope() as session:
-        return (await load_viewer(session, staff)).has_access
+    return (await budget_viewer(staff)).has_access
 
 
 async def create_article(staff: StaffContext, data: NameInput) -> ArticleRead:

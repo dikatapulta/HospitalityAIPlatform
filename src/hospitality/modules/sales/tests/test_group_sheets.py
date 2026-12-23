@@ -177,14 +177,15 @@ async def test_rooming_rows_leave_with_guest_data_term_and_on_erasure(hotel: Hot
         )
         card = await sales_api.get_group(hotel.rooms, group.id)
         repeat = await sales_api.find_person(sales_api.PersonQuery(name="Петров Пётр"))
-        # Группа выехала дольше срока данных гостя назад — строки списка уходят.
+        # Группа выехала дольше срока данных гостя назад — строки списка уходят. День запаса:
+        # срок считается по UTC, а он с полуночи до пяти утра отеля на дату позади.
         async with session_scope() as session:
             await session.execute(
                 update(SalesInquiry)
                 .where(SalesInquiry.id == group.id)
                 .values(
-                    check_in=hotel_today() - timedelta(days=94),
-                    check_out=hotel_today() - timedelta(days=91),
+                    check_in=hotel_today() - timedelta(days=95),
+                    check_out=hotel_today() - timedelta(days=92),
                 )
             )
         first = await sales_api.enforce_sales_retention(utc_now())
