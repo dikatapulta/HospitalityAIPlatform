@@ -22,6 +22,7 @@ import json
 import sys
 import uuid
 import zipfile
+import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
@@ -518,6 +519,7 @@ class Archive:
     def __init__(self, path: Path) -> None:
         self._folder = path if path.is_dir() else None
         self._package = None if self._folder else zipfile.ZipFile(path)
+        self.damaged: set[str] = set()  # файлы zip, которые не распаковались
 
     def names(self, folder: str, suffix: str) -> list[str]:
         if self._package is not None:
@@ -525,14 +527,18 @@ class Archive:
         else:
             assert self._folder is not None
             names = [f"{folder}/{entry.name}" for entry in (self._folder / folder).glob("*")]
+        # «._имя» — служебный файл macOS на флешке exFAT, а не записка.
         return sorted(
             name
             for name in names
-            if PurePosixPath(name).parent.as_posix() == folder and name.endswith(suffix)
+            if PurePosixPath(name).parent.as_posix() == folder
+            and name.endswith(suffix)
+            and not PurePosixPath(name).name.startswith("._")
         )
 
     def read(self, name: str) -> bytes | None:
-        """Содержимое файла; нет такого или имя ведёт из архива — None."""
+        """Содержимое файла; нет такого, имя ведёт из архива или байты в zip повреждены — None
+        (повреждённый — ещё и в `damaged`)."""
         if name.startswith("/") or ".." in PurePosixPath(name).parts:
             return None
         try:
@@ -541,6 +547,9 @@ class Archive:
             assert self._folder is not None
             return (self._folder / name).read_bytes()
         except (KeyError, OSError):
+            return None
+        except (zipfile.BadZipFile, zlib.error, EOFError):
+            self.damaged.add(name)
             return None
 
 
@@ -553,7 +562,9 @@ def checksum_problems(archive: Archive) -> list[str]:
         expected, _, name = line.partition("  ")
         found = archive.read(name)
         if found is None:
-            problems.append(f"нет файла {name}")
+            problems.append(
+                f"файл повреждён: {name}" if name in archive.damaged else f"нет файла {name}"
+            )
         elif hashlib.sha256(found).hexdigest() != expected:
             problems.append(f"файл изменён: {name}")
     return problems
@@ -625,7 +636,10 @@ class Report:
 
 def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) -> None:
     """Ответы по одной записке: лист против доказательств и каждая подпись."""
-    memo: dict[str, Any] = json.loads(archive.read(name) or b"{}")
+    raw = archive.read(name)
+    if raw is None and name in archive.damaged:
+        raise ValueError("файл повреждён")
+    memo: dict[str, Any] = json.loads(raw or b"{}")
     if memo.get("format") != FORMAT:
         raise ValueError(f"формат доказательств {memo.get('format')} этой проверке неизвестен")
     say()
@@ -675,27 +689,33 @@ def revision_rows(memo: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _devices(memos: list[dict[str, Any]]) -> list[str]:
-    """Ключи архива с отпечатками; ключ, стоящий у двух учёток, — проблема."""
+    """Ключи архива с отпечатками; ключ, стоящий у двух учёток или без даты привязки, —
+    проблема."""
     owners: dict[str, dict[str, str]] = {}
+    problems: list[str] = []
     for memo in memos:
         for row in [*memo["signatures"], *revision_rows(memo), *memo["acknowledgements"]]:
             if row["device"] is None:
                 continue
             device = row["device"]
+            bound = device.get("bound_at")
+            if not isinstance(bound, str):
+                problems.append(f"у ключа {fingerprint(device['public_key'])} нет даты привязки")
+                bound = "?"
             owners.setdefault(device["public_key"], {})[row["user_id"]] = (
-                f"{row['name']} — {device['label']}, привязан {device['bound_at'][:10]}"
+                f"{row['name']} — {device['label']}, привязан {bound[:10]}"
             )
     if owners:
         say()
         say("Ключи устройств (сравните с архивами других месяцев; даты — UTC):")
-    shared = []
     for public_key, users in owners.items():
         for line in users.values():
             say(f"{fingerprint(public_key)}  {line}", 2)
         if len(users) > 1:
-            shared.append(f"ключ {fingerprint(public_key)} стоит у двух учёток")
-            say(f"Внимание: {shared[-1]}", 2)
-    return shared
+            problems.append(f"ключ {fingerprint(public_key)} стоит у двух учёток")
+    for problem in problems:
+        say(f"Внимание: {problem}", 2)
+    return problems
 
 
 def run(path: Path, *, show_text: bool) -> int:
