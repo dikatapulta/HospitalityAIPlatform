@@ -1,25 +1,22 @@
 /* Документы для АВР (spec 0049 §6, issue #493): таблица на десять столбцов —
  * страница шире ленты 640px; на телефоне таблица листается вбок, а не сжимает
  * БИН и ИИК в столбик цифр. Свой файл: styles.css и так за границей размера. */
-.page.page-act-requests { max-width: none; padding-left: 32px; padding-right: 32px; }
+.page.page-act-requests { max-width: none; }
 .act-filters { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .act-filters label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; }
 .act-filters .btn { flex: 0 0 auto; }
-.act-scroll { overflow-x: auto; }
-/* Канон .data-table обрезает выступ (overflow: hidden) — здесь таблица растёт и листается. */
-.act-table { overflow: visible; }
 .act-table th, .act-table td { padding: 10px 8px; }
 .act-table td[data-field="company_name"], .act-table td[data-field="address"],
 .act-table td[data-field="bank_name"] { min-width: 120px; }
 .act-table th, .act-table td { text-align: left; vertical-align: top; overflow-wrap: break-word; }
 /* Номер, даты и коды (БИН, ИИК, БИК) — одной строкой: разорванный ИИК не перепечатать.
- * Не влезло — таблица листается вбок (.act-scroll). Подсказка под кодом переносится. */
+ * Не влезло — таблица листается вбок (.table-wrap). Подсказка под кодом переносится. */
 .act-table th, .act-nowrap, .act-status { white-space: nowrap; }
 .act-nowrap .act-warning { white-space: normal; min-width: 140px; }
 .act-table tbody.act-request { border-top: 2px solid var(--line); }
 .act-table tbody tr { border-top: 0; }
 .act-table tr.act-details td { padding-top: 0; }
-.act-room { font-size: 18px; font-weight: 700; }
+.act-room { font-size: 18px; font-weight: var(--fw-title); }
 .act-table input[data-input] { width: 100%; min-width: 100px; padding: 6px 8px; box-sizing: border-box; }
 /* В правке текста поля нет — ширину столбца кода держит само поле ввода. */
 .act-table td[data-field="bin_iin"] input { min-width: 150px; }
@@ -34,15 +31,12 @@
 .act-request.act-editing [data-value] { display: none; }
 /* Значение копируется по нажатию — для карточки контрагента в 1С. */
 .act-table [data-copy] { cursor: copy; border-bottom: 1px dashed var(--line); }
-@media (max-width: 899px) {
-  .page.page-act-requests { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
-}
 /* Черновик АВР (spec 0086 §4): форма под строкой «Проверено». Строка акта — поля
  * с подписью над каждым и переносом: на телефоне ложатся в столбик, а не в таблицу.
  * Ячейка — во всю ширину таблицы, а она на телефоне листается вбок: форма и список
  * не шире экрана, иначе их тоже пришлось бы листать. */
 .act-form { max-width: min(960px, calc(100vw - 64px)); margin-top: 12px; gap: 12px; }
-.act-form-title { margin: 0; font-weight: 700; }
+.act-form-title { margin: 0; font-weight: var(--fw-title); }
 .act-form-head, .act-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
 .act-form label, .act-line-cost { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 13px; }
 .act-form-head label { flex: 0 1 180px; }
@@ -55,6 +49,6 @@
 .act-line-cost { flex: 0 1 120px; }
 .act-line-cost output { padding: 6px 0; font-size: 15px; white-space: nowrap; }
 .act-form input { width: 100%; box-sizing: border-box; }
-.act-total { margin: 0; font-weight: 700; white-space: nowrap; }
+.act-total { margin: 0; font-weight: var(--fw-title); white-space: nowrap; }
 .act-list { max-width: min(960px, calc(100vw - 64px)); margin: 8px 0 0; padding-left: 20px; }
 .act-form [data-act-add-line] { align-self: flex-start; }

@@ -1,5 +1,5 @@
-/* Тема кабинета: шрифты, палитра светлой и тёмной темы, шкала размеров.
- * Вид — «небо и стекло» образца «Бюджеты» (#1322; до него — макет v3, #635).
+/* Тема кабинета: шрифт, палитра светлой и тёмной темы, шкала размеров.
+ * Вид — «Liquid Glass 2.0» с фоном «Узор» (#1682; до него — «небо и стекло», #1322).
  * Единственное место цветов кабинета — правила остальных файлов берут только
  * var(--…): цвет в правиле — повод завести токен здесь, иначе тема разойдётся.
  * Подключается первым на всех страницах кабинета, включая вход (layout.html).
@@ -9,84 +9,44 @@
  * этого браузера).
  */
 
-/* Шрифты — свои файлы, а не Google Fonts: CSP кабинета чужие шрифты не пускает,
- * и Google не узнаёт о каждом открытии кабинета. Четыре набора знаков на шрифт;
- * браузер качает только те, что встретились на странице (казахские буквы —
- * cyrillic-ext, кроме ұ и і — они в cyrillic). Лицензия OFL — *-OFL.txt рядом.
- *
- * Текст — Inter. Заголовки и крупные числа — Golos Text: в образце они Manrope,
- * но в Manrope нет ә ғ қ ң ұ (проверено по cmap файлов, #1322), и заголовок
- * по-казахски собирался бы из двух шрифтов. В Inter и Golos Text есть все
- * девять казахских букв в обоих регистрах. */
+/* Шрифт — свои файлы, а не Google Fonts: CSP кабинета чужие шрифты не пускает,
+ * и Google не узнаёт о каждом открытии кабинета. Onest — и текст, и заголовки:
+ * в нём есть все девять казахских букв в обоих регистрах и ₸ (проверено по cmap
+ * файлов, #1682). Четыре набора знаков; браузер качает только те, что встретились
+ * на странице (казахские буквы — cyrillic-ext, кроме ұ и і — они в cyrillic).
+ * Лицензия OFL — onest-OFL.txt рядом. */
 @font-face {
-  font-family: "Inter";
+  font-family: "Onest";
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url("/staff/static/inter-cyrillic-ext.woff2") format("woff2");
+  src: url("/staff/static/onest-cyrillic-ext.woff2") format("woff2");
   unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Onest";
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url("/staff/static/inter-cyrillic.woff2") format("woff2");
+  src: url("/staff/static/onest-cyrillic.woff2") format("woff2");
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Onest";
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url("/staff/static/inter-latin-ext.woff2") format("woff2");
+  src: url("/staff/static/onest-latin-ext.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
     U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
     U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Onest";
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url("/staff/static/inter-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
-    U+FEFF, U+FFFD;
-}
-/* Golos Text, вариативный (400–900). */
-@font-face {
-  font-family: "Golos Text";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url("/staff/static/golos-text-cyrillic-ext.woff2") format("woff2");
-  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
-}
-@font-face {
-  font-family: "Golos Text";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url("/staff/static/golos-text-cyrillic.woff2") format("woff2");
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-@font-face {
-  font-family: "Golos Text";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url("/staff/static/golos-text-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
-    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
-    U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Golos Text";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url("/staff/static/golos-text-latin.woff2") format("woff2");
+  src: url("/staff/static/onest-latin.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
     U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
     U+FEFF, U+FFFD;
@@ -98,89 +58,103 @@
    * в iOS, светлую плашку автозаполнения поверх полей входа, светлые
    * выпадающие списки и полосы прокрутки. */
   color-scheme: light dark;
-  /* Палитра «небесный и золото» — цвета флага Казахстана (решение основателя
-   * 20.10.2026, #464); вид — образец «Бюджеты» (#1322): небесный градиент,
-   * стеклянные панели, голубая кнопка-градиент, золото — только марка.
-   * Сплошной цвет страницы — под небом и вместо него (настройки системы ниже). */
-  --bg: #e6f3fb;
-  /* Небо: верх и низ градиента и светлые пятна «солнца» (--sky ниже). */
-  --sky-a: #c9e6f7;
-  --sky-b: #f5fbff;
-  --sun: rgba(255, 255, 255, 0.95);
-  /* Стекло — панели, карточки и меню на небе; светлая кромка по краю.
-   * Компоненты берут не их, а --panel* (шкала ниже): те гасит настройка системы. */
-  --glass: rgba(255, 255, 255, 0.56);
-  --glass-edge: rgba(255, 255, 255, 0.8);
-  /* Сплошная поверхность: поля ввода и окна поверх страницы — их текст не
-   * должен просвечивать содержимым под ними. */
-  --card: #ffffff;
-  /* Ступени подложки на панели: строка, вкладки, плашка (2) и выбранное (3). */
-  --surface-2: rgba(16, 70, 104, 0.08);
-  --surface-3: rgba(16, 70, 104, 0.15);
+  /* Сплошной цвет страницы — под небом и вместо него (настройки системы ниже). */
+  --bg: #dbe8f4;
+  /* Небо — четыре мягких пятна на --bg: голубые сверху слева и снизу справа
+   * (--sky-*), золотистые напротив (--sun*); поверх — тонкий рисунок «Узор»
+   * (кэш статики вечный: новый рисунок — новое имя файла). */
+  --sky-a: #b7d6f1;
+  --sky-b: #c4def4;
+  --sun: #f2e4bd;
+  --sun-2: #ecdfc2;
+  --pattern: url("/staff/static/pattern-day.svg");
+  /* Стекло трёх видов: карточка — почти сплошная (по ней читают), плавающее —
+   * меню и шапка, окно — поверх страницы. Компоненты берут не их, а --panel*
+   * (шкала ниже): те гасит настройка системы. */
+  --glass: linear-gradient(158deg, rgba(255, 255, 255, 0.95), rgba(250, 253, 255, 0.9) 58%, rgba(253, 254, 255, 0.93));
+  --glass-float: linear-gradient(158deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.46) 60%, rgba(255, 255, 255, 0.6));
+  /* Подложка плавающего, под которым едет страница: без неё белый лист передачи или
+   * тёмное фото просвечивают, и надписи нижней панели теряют 4,5:1. */
+  --glass-under: rgba(226, 239, 248, 0.5);
+  --glass-window: linear-gradient(160deg, rgba(255, 255, 255, 0.97), rgba(246, 251, 254, 0.94));
+  --glass-edge: rgba(255, 255, 255, 0.95);
+  /* Кромка стекла: блик сверху и слева, голубой отсвет снизу. */
+  --rim: inset 0 1.5px 0 rgba(255, 255, 255, 0.98), inset 1px 0 0 rgba(255, 255, 255, 0.7),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.55), inset 0 -14px 22px -18px rgba(38, 132, 186, 0.32);
+  /* Плашка на стекле: текущий раздел меню, выбранная вкладка, вторичная кнопка. */
+  --plate: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.78));
+  /* Сплошная поверхность: поля ввода и всплывающие меню — их текст не должен
+   * просвечивать содержимым под ними. */
+  --card: #fdfeff;
+  /* Ступени подложки на стекле: дорожка вкладок, плашка (2) и счётчик (3). */
+  --surface-2: rgba(12, 74, 112, 0.075);
+  --surface-3: rgba(12, 74, 112, 0.13);
   /* Подложка чипсов и наведения в меню — та же ступень 2. */
-  --chip: rgba(16, 70, 104, 0.08);
-  --row-hover: rgba(255, 255, 255, 0.72);
-  --line: rgba(16, 70, 104, 0.13);
-  --line-soft: rgba(16, 70, 104, 0.08);
-  --line-strong: rgba(16, 70, 104, 0.24);
+  --chip: rgba(12, 74, 112, 0.075);
+  --row-hover: rgba(28, 134, 189, 0.09);
+  --line: rgba(10, 66, 102, 0.13);
+  --line-soft: rgba(10, 66, 102, 0.1);
+  --line-strong: rgba(10, 66, 102, 0.24);
   /* Граница поля ввода — единственное, что его очерчивает, поэтому она держит
    * 3:1 к полю и к стеклу вокруг, а не «еле видно». */
-  --field-line: #6d8494;
+  --field-line: #6b8597;
   /* Акцент — голубой градиент кнопки (--accent-2 сверху, --accent снизу) и
    * сплошная заливка выбранного; текст на нём тёмный (--on-accent ≥ 4.5:1). */
-  --accent: #35a6dc;
-  --accent-2: #7ccdf3;
-  --accent-press: #2e9ad0;
-  /* Акцент текстом (ссылки, «Вся очередь») — тёмно-голубой: на небе под
-   * стеклом ≥ 4.5:1 (замеры образца 01.12). */
-  --accent-text: #0a628c;
-  --accent-soft: rgba(53, 166, 220, 0.15);
-  --accent-line: rgba(53, 166, 220, 0.38);
-  --info-bg: rgba(234, 246, 253, 0.85);
-  --on-accent: #052738;
+  --accent: #3fb0e6;
+  --accent-2: #8fd8fb;
+  --accent-press: #2e9fd6;
+  /* Акцент текстом (ссылки, «Вся очередь») — тёмно-голубой. Как и остальные цвета
+   * текста ниже, держит 4.5:1 и на небе, и на линии узора под буквой. */
+  --accent-text: #064d73;
+  --accent-soft: rgba(47, 147, 201, 0.16);
+  --accent-line: rgba(47, 147, 201, 0.4);
+  --info-bg: rgba(236, 247, 254, 0.94);
+  --on-accent: #03202f;
   /* Золото флага — только знак отеля в меню (shell.css): кнопкой или статусом
    * оно спорило бы с янтарём просрочки. Градиент от --brand к --brand-2. */
   --brand: #c39c22;
-  --brand-2: #e8cf7a;
+  --brand-2: #f0d88a;
   --on-brand: #2a2000;
-  --avatar-bg: rgba(53, 166, 220, 0.16);
-  --text: #0e2a3b;
-  --text-2: #22404f;
-  /* Тихий текст — на ступень темнее прежнего: на небе под стеклом 4.5:1. */
-  --muted: #456072;
+  --avatar-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.45));
+  --text: #08263a;
+  --text-2: #21465c;
+  --muted: #2f4e62;
   /* Самый тихий текст (подписи групп меню) — всё ещё ≥ 4.5:1 к небу. */
-  --faint: #4b6475;
+  --faint: #304f64;
   /* «В работе» — фиолетовый: синий рядом с голубым акцентом («новая») сливался
    * бы, янтарь занят просрочкой. --info — текстом, --info-strong — заливкой. */
-  --info: #5a49d6;
-  --info-strong: #7b6cf0;
-  --info-soft: rgba(123, 108, 240, 0.14);
-  --danger: #a8221a;
-  --danger-soft: rgba(226, 98, 90, 0.17);
+  --info: #4434ba;
+  --info-strong: #6a59e0;
+  --info-soft: rgba(112, 96, 232, 0.15);
+  --danger: #921810;
+  --danger-soft: rgba(222, 84, 74, 0.16);
   /* Жёлтый и красный — только просрочка, расхождение и отказ. Просрочка — не
    * разрушительное действие: янтарный, чтобы не сливаться с кнопкой «Отменить»
    * (единственное красное на карточке). Тон держит 4.5:1 на --warn-soft. */
-  --warn: #8a4f00;
+  --warn: #6e3c00;
   --warn-strong: #f0a040;
   --warn-on: #2a1a00;
-  --warn-soft: rgba(239, 178, 63, 0.26);
+  --warn-soft: rgba(242, 176, 62, 0.28);
   --warn-bg: #fff6e8;
   --warn-line: #f1d3a6;
   --warn-fg: #6b4a1f;
   --warn-title: #3d2a0e;
-  --ok: #17694a;
-  --ok-soft: rgba(40, 160, 110, 0.16);
-  --scrim: rgba(14, 42, 59, 0.34);
+  --ok: #0c5439;
+  --ok-soft: rgba(34, 156, 106, 0.17);
+  --scrim: rgba(8, 38, 58, 0.3);
   /* Всплывашка внизу экрана (#636): тёмная плашка на светлой теме и светлая на
    * тёмной — видна поверх любой страницы; кнопка «Отменить» — акцентом. */
-  --toast-bg: #0e2a3b;
-  --toast-fg: #eef7fc;
-  --toast-action: #8fd6f7;
-  /* Мягкая тень стеклянной панели; --shadow-sm — выбранная вкладка. */
-  --shadow: 0 14px 36px rgba(18, 74, 110, 0.13);
-  --shadow-sm: 0 2px 8px rgba(18, 74, 110, 0.12);
-  /* Всплывающее поверх страницы: меню профиля, лист «Ещё», круглая «+». */
-  --shadow-pop: 0 18px 48px rgba(18, 74, 110, 0.22);
+  --toast-bg: rgba(8, 38, 58, 0.94);
+  --toast-fg: #f4f8fc;
+  --toast-action: #bfe9ff;
+  /* Тени: --lift — карточка и меню, --lift-pop — всплывающее поверх страницы,
+   * --shadow-sm — плашка, --shadow-btn и --shadow-accent — кнопки. */
+  --lift: 0 1px 2px rgba(12, 64, 98, 0.1), 0 14px 34px -8px rgba(12, 64, 98, 0.2);
+  --lift-pop: 0 2px 4px rgba(12, 64, 98, 0.12), 0 26px 60px -10px rgba(12, 64, 98, 0.36);
+  --shadow-sm: inset 0 1px 0 #fff, 0 3px 9px rgba(12, 64, 98, 0.18);
+  --shadow-btn: inset 0 1px 0 #fff, 0 3px 8px rgba(12, 64, 98, 0.1);
+  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -1px 0 rgba(3, 60, 92, 0.2),
+    0 5px 14px rgba(28, 134, 189, 0.34);
   /* Статусы доски «Номера» (spec 0061; «нет данных» — серый, #666) и метки листа
    * передачи смены (демо #452) — свои тона разделов, но тоже здесь: тема
    * переключается одним местом. */
@@ -211,59 +185,70 @@
  * shell.js); значения обязаны совпадать — это проверяет tests/test_theme.py. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0a2031;
-    --sky-a: #0e3550;
-    --sky-b: #081a28;
-    --sun: rgba(124, 205, 243, 0.1);
-    --glass: rgba(255, 255, 255, 0.07);
-    --glass-edge: rgba(255, 255, 255, 0.14);
-    --card: #14314a;
-    --surface-2: rgba(255, 255, 255, 0.06);
-    --surface-3: rgba(255, 255, 255, 0.12);
-    --chip: rgba(255, 255, 255, 0.06);
-    --row-hover: rgba(255, 255, 255, 0.11);
-    --line: rgba(255, 255, 255, 0.11);
-    --line-soft: rgba(255, 255, 255, 0.07);
-    --line-strong: rgba(255, 255, 255, 0.22);
-    --field-line: #83a1b5;
-    --accent: #35a6dc;
-    --accent-2: #7ccdf3;
-    --accent-press: #2e9ad0;
-    --accent-text: #9cdcf9;
-    --accent-soft: rgba(124, 205, 243, 0.1);
-    --accent-line: rgba(124, 205, 243, 0.3);
-    --info-bg: rgba(14, 40, 60, 0.85);
-    --on-accent: #052738;
-    --brand: #d9b84a;
-    --brand-2: #e8cf7a;
+    --bg: #0c1625;
+    --sky-a: #15294a;
+    --sky-b: #1a3454;
+    --sun: #262a33;
+    --sun-2: #2b2a1f;
+    --pattern: url("/staff/static/pattern-night.svg");
+    --glass: linear-gradient(158deg, rgba(27, 58, 84, 0.95), rgba(14, 38, 58, 0.94) 55%, rgba(18, 46, 68, 0.94));
+    --glass-float: linear-gradient(158deg, rgba(96, 160, 200, 0.32), rgba(20, 56, 84, 0.5) 60%, rgba(40, 92, 126, 0.42));
+    --glass-under: rgba(14, 40, 62, 0.86);
+    --glass-window: linear-gradient(160deg, rgba(28, 72, 102, 0.97), rgba(12, 42, 64, 0.97));
+    --glass-edge: rgba(168, 227, 255, 0.22);
+    --rim: inset 0 1.5px 0 rgba(200, 238, 255, 0.36), inset 1px 0 0 rgba(200, 238, 255, 0.12),
+      inset 0 -1px 0 rgba(200, 238, 255, 0.1), inset 0 -16px 24px -18px rgba(88, 200, 255, 0.3);
+    --plate: linear-gradient(180deg, rgba(168, 227, 255, 0.24), rgba(168, 227, 255, 0.13));
+    --card: #10324a;
+    --surface-2: rgba(168, 227, 255, 0.09);
+    --surface-3: rgba(168, 227, 255, 0.17);
+    --chip: rgba(168, 227, 255, 0.09);
+    --row-hover: rgba(168, 227, 255, 0.1);
+    --line: rgba(168, 227, 255, 0.15);
+    --line-soft: rgba(168, 227, 255, 0.12);
+    --line-strong: rgba(168, 227, 255, 0.28);
+    --field-line: #7fa3b8;
+    --accent: #4bbcf2;
+    --accent-2: #9be0ff;
+    --accent-press: #35a9e0;
+    --accent-text: #a8e3ff;
+    --accent-soft: rgba(88, 200, 255, 0.16);
+    --accent-line: rgba(124, 205, 243, 0.34);
+    --info-bg: rgba(18, 54, 80, 0.94);
+    --on-accent: #03202f;
+    --brand: #c39c22;
+    --brand-2: #f0d88a;
     --on-brand: #2a2000;
-    --avatar-bg: rgba(124, 205, 243, 0.16);
-    --text: #e9f5fc;
-    --text-2: #c9dde8;
-    --muted: #bcd3e0;
-    --faint: #b9d0dd;
-    --info: #d3ccff;
-    --info-strong: #b3a6ff;
-    --info-soft: rgba(179, 166, 255, 0.14);
-    --danger: #ffbab3;
-    --danger-soft: rgba(226, 98, 90, 0.16);
-    --warn: #f7cd7f;
+    --avatar-bg: linear-gradient(150deg, rgba(168, 227, 255, 0.17), rgba(168, 227, 255, 0.07));
+    --text: #f4f8fc;
+    --text-2: #cfe2ee;
+    --muted: #bdd6e5;
+    --faint: #b3cddc;
+    --info: #d0c8ff;
+    --info-strong: #8d72ea;
+    --info-soft: rgba(160, 146, 255, 0.22);
+    --danger: #ffb9b1;
+    --danger-soft: rgba(236, 102, 92, 0.24);
+    --warn: #ffd083;
     --warn-strong: #f2a94e;
     --warn-on: #2a1a00;
-    --warn-soft: rgba(239, 178, 63, 0.14);
-    --warn-bg: #241f14;
-    --warn-line: #4a3518;
-    --warn-fg: #cdbda5;
-    --warn-title: #f0e4d2;
-    --ok: #8ae6bd;
-    --ok-soft: rgba(40, 160, 110, 0.2);
-    --scrim: rgba(3, 12, 20, 0.62);
+    --warn-soft: rgba(242, 176, 62, 0.15);
+    --warn-bg: #2c2716;
+    --warn-line: #5c4420;
+    --warn-fg: #dccdb4;
+    --warn-title: #f5ead9;
+    --ok: #8ee8c0;
+    --ok-soft: rgba(52, 190, 132, 0.2);
+    --scrim: rgba(2, 10, 17, 0.6);
     --toast-bg: #e9f5fc;
-    --toast-fg: #0e2a3b;
-    --toast-action: #0a628c;
-    --shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
-    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
-    --shadow-pop: 0 18px 48px rgba(0, 0, 0, 0.5);
+    --toast-fg: #08263a;
+    --toast-action: #064d73;
+    --lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 38px -8px rgba(0, 0, 0, 0.45);
+    --lift-pop: 0 2px 6px rgba(0, 0, 0, 0.35), 0 30px 70px -10px rgba(0, 0, 0, 0.7);
+    --shadow-sm: inset 0 1px 0 rgba(220, 244, 255, 0.4), 0 3px 10px rgba(0, 0, 0, 0.32);
+    --shadow-btn: inset 0 1px 0 rgba(220, 244, 255, 0.3), 0 3px 8px rgba(0, 0, 0, 0.22);
+    --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -1px 0 rgba(3, 60, 92, 0.2),
+      0 5px 14px rgba(8, 60, 92, 0.5);
     --room-occupied: #5ec4f0;
     --room-due_out: #f5c518;
     --room-reported: #ff922b;
@@ -283,59 +268,70 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0a2031;
-  --sky-a: #0e3550;
-  --sky-b: #081a28;
-  --sun: rgba(124, 205, 243, 0.1);
-  --glass: rgba(255, 255, 255, 0.07);
-  --glass-edge: rgba(255, 255, 255, 0.14);
-  --card: #14314a;
-  --surface-2: rgba(255, 255, 255, 0.06);
-  --surface-3: rgba(255, 255, 255, 0.12);
-  --chip: rgba(255, 255, 255, 0.06);
-  --row-hover: rgba(255, 255, 255, 0.11);
-  --line: rgba(255, 255, 255, 0.11);
-  --line-soft: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.22);
-  --field-line: #83a1b5;
-  --accent: #35a6dc;
-  --accent-2: #7ccdf3;
-  --accent-press: #2e9ad0;
-  --accent-text: #9cdcf9;
-  --accent-soft: rgba(124, 205, 243, 0.1);
-  --accent-line: rgba(124, 205, 243, 0.3);
-  --info-bg: rgba(14, 40, 60, 0.85);
-  --on-accent: #052738;
-  --brand: #d9b84a;
-  --brand-2: #e8cf7a;
+  --bg: #0c1625;
+  --sky-a: #15294a;
+  --sky-b: #1a3454;
+  --sun: #262a33;
+  --sun-2: #2b2a1f;
+  --pattern: url("/staff/static/pattern-night.svg");
+  --glass: linear-gradient(158deg, rgba(27, 58, 84, 0.95), rgba(14, 38, 58, 0.94) 55%, rgba(18, 46, 68, 0.94));
+  --glass-float: linear-gradient(158deg, rgba(96, 160, 200, 0.32), rgba(20, 56, 84, 0.5) 60%, rgba(40, 92, 126, 0.42));
+  --glass-under: rgba(14, 40, 62, 0.86);
+  --glass-window: linear-gradient(160deg, rgba(28, 72, 102, 0.97), rgba(12, 42, 64, 0.97));
+  --glass-edge: rgba(168, 227, 255, 0.22);
+  --rim: inset 0 1.5px 0 rgba(200, 238, 255, 0.36), inset 1px 0 0 rgba(200, 238, 255, 0.12),
+    inset 0 -1px 0 rgba(200, 238, 255, 0.1), inset 0 -16px 24px -18px rgba(88, 200, 255, 0.3);
+  --plate: linear-gradient(180deg, rgba(168, 227, 255, 0.24), rgba(168, 227, 255, 0.13));
+  --card: #10324a;
+  --surface-2: rgba(168, 227, 255, 0.09);
+  --surface-3: rgba(168, 227, 255, 0.17);
+  --chip: rgba(168, 227, 255, 0.09);
+  --row-hover: rgba(168, 227, 255, 0.1);
+  --line: rgba(168, 227, 255, 0.15);
+  --line-soft: rgba(168, 227, 255, 0.12);
+  --line-strong: rgba(168, 227, 255, 0.28);
+  --field-line: #7fa3b8;
+  --accent: #4bbcf2;
+  --accent-2: #9be0ff;
+  --accent-press: #35a9e0;
+  --accent-text: #a8e3ff;
+  --accent-soft: rgba(88, 200, 255, 0.16);
+  --accent-line: rgba(124, 205, 243, 0.34);
+  --info-bg: rgba(18, 54, 80, 0.94);
+  --on-accent: #03202f;
+  --brand: #c39c22;
+  --brand-2: #f0d88a;
   --on-brand: #2a2000;
-  --avatar-bg: rgba(124, 205, 243, 0.16);
-  --text: #e9f5fc;
-  --text-2: #c9dde8;
-  --muted: #bcd3e0;
-  --faint: #b9d0dd;
-  --info: #d3ccff;
-  --info-strong: #b3a6ff;
-  --info-soft: rgba(179, 166, 255, 0.14);
-  --danger: #ffbab3;
-  --danger-soft: rgba(226, 98, 90, 0.16);
-  --warn: #f7cd7f;
+  --avatar-bg: linear-gradient(150deg, rgba(168, 227, 255, 0.17), rgba(168, 227, 255, 0.07));
+  --text: #f4f8fc;
+  --text-2: #cfe2ee;
+  --muted: #bdd6e5;
+  --faint: #b3cddc;
+  --info: #d0c8ff;
+  --info-strong: #8d72ea;
+  --info-soft: rgba(160, 146, 255, 0.22);
+  --danger: #ffb9b1;
+  --danger-soft: rgba(236, 102, 92, 0.24);
+  --warn: #ffd083;
   --warn-strong: #f2a94e;
   --warn-on: #2a1a00;
-  --warn-soft: rgba(239, 178, 63, 0.14);
-  --warn-bg: #241f14;
-  --warn-line: #4a3518;
-  --warn-fg: #cdbda5;
-  --warn-title: #f0e4d2;
-  --ok: #8ae6bd;
-  --ok-soft: rgba(40, 160, 110, 0.2);
-  --scrim: rgba(3, 12, 20, 0.62);
+  --warn-soft: rgba(242, 176, 62, 0.15);
+  --warn-bg: #2c2716;
+  --warn-line: #5c4420;
+  --warn-fg: #dccdb4;
+  --warn-title: #f5ead9;
+  --ok: #8ee8c0;
+  --ok-soft: rgba(52, 190, 132, 0.2);
+  --scrim: rgba(2, 10, 17, 0.6);
   --toast-bg: #e9f5fc;
-  --toast-fg: #0e2a3b;
-  --toast-action: #0a628c;
-  --shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
-  --shadow-pop: 0 18px 48px rgba(0, 0, 0, 0.5);
+  --toast-fg: #08263a;
+  --toast-action: #064d73;
+  --lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 38px -8px rgba(0, 0, 0, 0.45);
+  --lift-pop: 0 2px 6px rgba(0, 0, 0, 0.35), 0 30px 70px -10px rgba(0, 0, 0, 0.7);
+  --shadow-sm: inset 0 1px 0 rgba(220, 244, 255, 0.4), 0 3px 10px rgba(0, 0, 0, 0.32);
+  --shadow-btn: inset 0 1px 0 rgba(220, 244, 255, 0.3), 0 3px 8px rgba(0, 0, 0, 0.22);
+  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -1px 0 rgba(3, 60, 92, 0.2),
+    0 5px 14px rgba(8, 60, 92, 0.5);
   --room-occupied: #5ec4f0;
   --room-due_out: #f5c518;
   --room-reported: #ff922b;
@@ -356,53 +352,70 @@
 
 /* Шкала кабинета (#635): разделы берут размеры отсюда, а не заводят свои. */
 :root {
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  /* Заголовки и крупные числа (#1322). */
-  --font-display: "Golos Text", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  /* Заголовки и крупные числа — тот же шрифт, плотнее (--fw-title). */
+  --font-display: var(--font);
+  --fw-title: 640;
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-base: 15px;
   --fs-md: 16px;
-  --fs-lg: 18px;
-  --fs-h1: 24px;
+  --fs-lg: 17px;
+  --fs-h1: 28px;
   /* Крупное число карточки главной («6 заявок просрочено»). */
-  --fs-display: 34px;
-  --radius-sm: 12px;
-  --radius: 20px;
+  --fs-display: 36px;
+  --radius-sm: 15px;
+  --radius: 24px;
+  /* Меню и окна — на ступень круглее карточки. */
+  --radius-lg: 28px;
   /* Отступ страницы от края и между блоками страницы. */
   --gutter: 16px;
   --gap: 16px;
-  /* Небо за страницей (styles.css, body::before) и панель на нём. Компоненты
-   * берут --panel, --panel-edge и --panel-blur, а не --glass: так одна
-   * настройка системы ниже меняет стекло на сплошной фон во всём кабинете.
-   * Размытие — только у того, что плывёт над содержимым (нижняя панель
-   * телефона, липкая шапка): над гладким небом карточка без размытия выглядит
-   * так же, а прокрутка длинной очереди не дорожает (замер образца 01.12: со
-   * стеклом на каждой карточке кадр без видеокарты — 11 мс против 2,5). */
-  --sky: radial-gradient(60rem 30rem at 88% -8%, var(--sun), transparent 60%),
-    radial-gradient(42rem 26rem at -4% 24%, var(--sun), transparent 65%),
-    linear-gradient(180deg, var(--sky-a), var(--sky-b) 72%);
+  /* Небо с узором за страницей (styles.css, body::before) и стекло на нём.
+   * Компоненты берут --panel*, а не --glass*: так одна настройка системы ниже
+   * меняет стекло на сплошной фон во всём кабинете.
+   * Размытие — только у плавающего (меню, шапка, нижняя панель, «Новая заявка»
+   * наверху «Обзора»), карточки без него: над ровным небом вид тот же, а длинная
+   * очередь листается без лишней работы видеокарты (замеры — README). */
+  --sky: var(--pattern) 0 0 / 780px 780px,
+    radial-gradient(circle at 12% 16%, var(--sky-a), transparent 55%),
+    radial-gradient(circle at 90% 30%, var(--sun), transparent 52%),
+    radial-gradient(circle at 82% 88%, var(--sky-b), transparent 56%),
+    radial-gradient(circle at 16% 80%, var(--sun-2), transparent 52%);
   --panel: var(--glass);
+  --panel-float: var(--glass-float);
+  --panel-over: var(--glass-float), linear-gradient(var(--glass-under), var(--glass-under));
+  --panel-window: var(--glass-window);
   --panel-edge: var(--glass-edge);
-  --panel-blur: blur(20px) saturate(1.5);
+  --panel-blur: blur(20px) saturate(1.7);
+  --shadow: var(--rim), var(--lift);
+  --shadow-pop: var(--rim), var(--lift-pop);
+  /* Рамка вторичной кнопки и чипса: тонкая — на стекле их держат блик и тень. */
+  --control-line: var(--line-strong);
 }
 @media (min-width: 961px) {
   :root {
     --fs-base: 14px;
-    --fs-h1: 30px;
-    --fs-display: 44px;
-    --gutter: 32px;
-    --gap: 24px;
+    --fs-h1: 34px;
+    --fs-display: 46px;
+    --gutter: 26px;
+    --gap: 18px;
   }
 }
 /* «Меньше прозрачности», «больше контраста» и «меньше движения» в настройках
- * системы — сплошной фон вместо неба и сплошные панели вместо стекла: текст
- * на полупрозрачном и размытом таким людям читать тяжелее. */
+ * системы — сплошной фон вместо неба с узором и сплошные панели вместо стекла:
+ * текст на полупрозрачном и размытом таким людям читать тяжелее. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-reduced-motion: reduce) {
   :root {
     --sky: none;
     --panel: var(--card);
+    --panel-float: var(--card);
+    --panel-over: var(--card);
+    --panel-window: var(--card);
     --panel-edge: var(--line-strong);
     --panel-blur: none;
+    --shadow: var(--lift);
+    --shadow-pop: var(--lift-pop);
+    --control-line: var(--field-line);
   }
 }

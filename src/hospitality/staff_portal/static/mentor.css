@@ -1,7 +1,7 @@
 /* «Наставник» (spec 0048 §2; #492, #888): шапка и вкладки, чат, кодекс, «Где ошибаются».
  * Перенос style.css и kodeks.css «Наставника» на токены кабинета (styles.css):
- * свои цвета не заводятся, тёмная тема — через те же переменные. Вид «небо и стекло»
- * (#1322): карточки — стекло --panel, цветные плашки — дымкой по нему, поле — сплошное. */
+ * свои цвета не заводятся, тёмная тема — через те же переменные. Вид Liquid Glass
+ * (#1682): карточки — стекло --panel, цветные плашки — дымкой по нему, поле — сплошное. */
 
 .page.page-mentor { max-width: 760px; }
 .page.page-mentor-codex { max-width: 1160px; }
@@ -11,12 +11,12 @@
 @media (max-width: 960px) {
   /* Четыре вкладки сотрудника — в ширину телефона 390 px без прокрутки. */
   .mentor-tabs > .tab { padding: 0 10px; font-size: 14px; }
-  .mentor-tabs:has(.tab:nth-child(5)) {
+  .mentor-tabs:has(.tab:nth-child(5)):not(:has(> :last-child[aria-current="page"])) {
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
     mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
   }
 }
-.mentor-h2 { margin: 24px 0 8px; font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; }
+.mentor-h2 { margin: 24px 0 8px; font-family: var(--font-display); font-size: 1.05rem; font-weight: var(--fw-title); }
 
 /* ---------- чат ---------- */
 .mentor-chat { display: flex; flex-direction: column; gap: 12px; }
@@ -158,7 +158,7 @@
   position: sticky; bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
   padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
   /* Плывёт над лентой — стекло с размытием (#1322). */
-  border-radius: var(--radius); background: var(--panel);
+  border-radius: var(--radius); background: var(--panel-over);
   -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur);
 }
 .mentor-setup {
@@ -211,7 +211,6 @@
 .mentor-upload[open] > summary .btn { display: none; }
 .mentor-upload .form { padding: 0 16px 16px; }
 .mentor-upload label { font-size: 15px; color: var(--text); }
-.mentor-scroll { overflow-x: auto; }
 .mentor-stats td:first-child { min-width: 180px; }
 .mentor-few td { color: var(--muted); }
 /* Доля ошибок — числом и шкалой: глаз сравнивает длины быстрее, чем проценты. */
@@ -261,7 +260,7 @@
 .mentor-service .mentor-parts { grid-column: 1 / -1; }
 .mentor-service .mentor-parts { font-size: 14px; color: var(--muted); }
 .mentor-parts span { white-space: nowrap; }
-.mentor-service .mentor-scroll { padding: 0 16px 12px; }
+.mentor-service .table-wrap { margin: 0 16px 16px; }
 .mentor-results th, .mentor-results td { text-align: left; vertical-align: top; }
 .mentor-results td:last-child, .mentor-results td > span { white-space: nowrap; }
 .mentor-results small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
@@ -368,7 +367,7 @@
 .kx-p { margin: 0 0 6px; }
 .kx-subs { list-style: none; margin: 0 0 8px; padding-left: 1.6em; }
 .kx-subs li { margin: 2px 0; }
-.kx-n { font-weight: 600; font-variant-numeric: tabular-nums; }
+.kx-n { font-weight: 600; }
 .kx-src { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 .kx-empty { margin: 8px 0; text-align: center; color: var(--muted); }
 .kx-text mark { background: var(--chip); color: inherit; border-radius: 4px; padding: 0 1px; outline: 1px solid var(--accent-text); }

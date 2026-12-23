@@ -12,7 +12,7 @@
 {% block brand %}Где ошибаются · {{ tenant_name }}{% endblock %}
 
 {% macro stats_table(first_column, rows) -%}
-<div class="mentor-scroll">
+<div class="table-wrap">
 <table class="data-table mentor-stats">
   <thead>
     <tr><th scope="col">{{ first_column }}</th><th scope="col">Ошибок</th><th scope="col">Ответов</th><th scope="col">Неверно</th><th scope="col">Частично</th><th scope="col">Верно</th></tr>
@@ -53,7 +53,7 @@
 <h2 class="section-title mentor-h2">{{ flags_title }}</h2>
 {% if flag_rows %}
 <p class="hint">{{ flags_hint }}</p>
-<div class="mentor-scroll">
+<div class="table-wrap">
 <table class="data-table mentor-stats">
   <thead><tr><th scope="col">Статья</th><th scope="col">Отметили</th></tr></thead>
   <tbody>

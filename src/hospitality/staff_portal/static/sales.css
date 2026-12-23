@@ -12,7 +12,7 @@
 
 .sales-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .sales-row { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; }
-.sales-row:hover { background: var(--row-hover); }
+.sales-row:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--panel); }
 .sales-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .sales-row-head .badge { margin-left: auto; }
 .sales-row-summary { overflow-wrap: anywhere; }
@@ -29,7 +29,6 @@
 .sales-fields dt { color: var(--muted); }
 .sales-fields dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
 .sales-summary { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.sales-scroll { overflow-x: auto; }
 
 .sales-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .sales-actions { display: flex; flex-wrap: wrap; gap: 8px; }

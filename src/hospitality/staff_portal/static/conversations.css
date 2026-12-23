@@ -1,6 +1,6 @@
 /* «Диалоги» (spec 0067, #767): список веб-диалогов отеля и лента гостя с ботом.
  * Только токены кабинета (theme.css): тёмная тема — через те же переменные. Вид
- * «небо и стекло» (#1322): строки и реплики — стекло --panel, ответ бота — с голубой
+ * Liquid Glass (#1682): строки и реплики — стекло --panel, ответ бота — с голубой
  * дымкой; наведение — рамкой: светлая подложка ночью роняет тихий текст ниже 4.5:1. */
 
 .conv-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; }
@@ -21,12 +21,11 @@
 .conv-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .conv-room {
   min-width: 56px; padding: 7px 10px; border-radius: 12px; background: var(--accent-soft);
-  color: var(--accent-text); font-family: var(--font-display); font-weight: 800; text-align: center;
-  font-variant-numeric: tabular-nums;
+  color: var(--accent-text); font-family: var(--font-display); font-weight: var(--fw-title); text-align: center;
 }
 .conv-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv-preview-bot { color: var(--muted); }
-.conv-when { color: var(--muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.conv-when { color: var(--muted); font-size: 13px; white-space: nowrap; }
 
 /* ---------- лента: гость слева, бот справа ---------- */
 .conv-feed { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 760px; }

@@ -1,6 +1,6 @@
 /* Страницы хаускипинга — «Выезды и уборка» и «Этажи» (кабинет v3, #639).
  * Подключаются блоком head этих двух страниц; общие компоненты — styles.css,
- * цвета — только токены theme.css. Вид «небо и стекло» (#1322): плитки, этажи
+ * цвета — только токены theme.css. Вид Liquid Glass (#1682): плитки, этажи
  * и горничные — стекло --panel; наведение — рамкой, не светлой подложкой. */
 
 /* Доска «Выезды и уборка» (spec 0046 §6, вид — #639). Шаг пути — цветной точкой
@@ -42,7 +42,7 @@ a.turnover-step:hover { border-color: var(--line-strong); }
 }
 /* Точка — у первой строки: на телефоне «Ждут проверки» переносится. */
 .turnover-step-label > .step-dot { margin-top: 0.3em; }
-.turnover-step-num { font-family: var(--font-display); font-size: var(--fs-h1); font-weight: 800; line-height: 1; }
+.turnover-step-num { font-family: var(--font-display); font-size: var(--fs-h1); font-weight: var(--fw-title); line-height: 1; }
 .turnover-step.is-zero .turnover-step-num { color: var(--faint); }
 .turnover-cleaned { display: flex; align-items: center; gap: 6px; }
 .turnover-cleaned > .icon { color: var(--ok); }
@@ -70,7 +70,7 @@ a.turnover-step:hover { border-color: var(--line-strong); }
 .turnover-row { display: flex; flex-direction: column; gap: 12px; }
 .turnover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .turnover-id { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.turnover-room { font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: -0.01em; }
+.turnover-room { font-family: var(--font-display); font-size: 24px; font-weight: var(--fw-title); line-height: 1.1; letter-spacing: -0.01em; }
 .turnover-when {
   display: flex; align-items: flex-start; gap: 6px;
   font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;
@@ -115,7 +115,7 @@ a.turnover-step:hover { border-color: var(--line-strong); }
 .floors-people { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .floors-person {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  min-height: 44px; padding: 6px 14px; border-radius: 14px;
+  min-height: 44px; padding: 6px 14px; border-radius: 18px;
   border: 1px solid var(--panel-edge); background: var(--panel); color: var(--text);
   font: inherit; text-align: left; cursor: grab; touch-action: manipulation;
 }
@@ -141,7 +141,7 @@ a.turnover-step:hover { border-color: var(--line-strong); }
 .floor-cell.is-over { border-style: solid; border-color: var(--accent-text); }
 .floor-cell-title {
   align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; border-radius: 6px; background: none;
-  color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer;
+  color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-title); cursor: pointer;
 }
 .floor-cards { display: flex; flex-direction: column; gap: 4px; }
 .floor-card {

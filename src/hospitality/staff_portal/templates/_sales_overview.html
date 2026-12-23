@@ -39,7 +39,7 @@
 {% if rows %}
 <section class="page-section">
   <h2 class="section-title">{{ title }}</h2>
-  <div class="sales-scroll">
+  <div class="table-wrap">
   <table class="data-table">
     <thead><tr><th scope="col"></th><th scope="col">Запросов</th>{% if reached %}<th scope="col">Дошли до подтверждения</th><th scope="col">Доля, %</th>{% endif %}{% if amounts %}<th scope="col">Подтверждено</th>{% endif %}</tr></thead>
     <tbody>
@@ -59,7 +59,7 @@
 <section class="page-section">
   <h2 class="section-title">Сотрудники</h2>
   {% if o.staff %}
-  <div class="sales-scroll">
+  <div class="table-wrap">
   <table class="data-table">
     <thead><tr><th scope="col">Сотрудник</th><th scope="col">Запросов</th><th scope="col">Дошли</th><th scope="col">Подтверждено</th><th scope="col">План</th><th scope="col">Выполнено, %</th><th scope="col">Первый ответ, в среднем</th></tr></thead>
     <tbody>

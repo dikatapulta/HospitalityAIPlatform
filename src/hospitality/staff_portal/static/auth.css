@@ -4,8 +4,8 @@
  * пояснения, форма; ниже — строки под карточкой. Колонка узкая (форма из
  * двух полей шире не читается); на компьютере — по центру экрана, на телефоне
  * — сверху: клавиатура поднимается и не закрывает поля. Кнопки, поля, чипы и
- * шкала — компоненты styles.css; цвета — только токены theme.css. Вид — «небо
- * и стекло» (#1322): карточка — стеклянная панель на небе, отель — золотым знаком. */
+ * шкала — компоненты styles.css; цвета — только токены theme.css. Вид —
+ * Liquid Glass (#1682): карточка — стеклянная панель на небе с узором, отель — золотым знаком. */
 
 .page-auth {
   max-width: 440px;
@@ -21,14 +21,14 @@
 .auth-brand { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 4px; }
 .auth-brand-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .auth-brand-name {
-  font-family: var(--font-display); font-size: var(--fs-md); font-weight: 800; color: var(--text);
+  font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-title); color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .auth-brand-sub { font-size: var(--fs-xs); color: var(--muted); }
 .auth-switch { flex: none; }
 
 /* ===== Карточка ===== */
-.auth-card { display: flex; flex-direction: column; gap: 20px; padding: 20px; border-radius: 24px; }
+.auth-card { display: flex; flex-direction: column; gap: 20px; padding: 20px; border-radius: 30px; }
 @media (min-width: 600px) { .auth-card { padding: 32px; } }
 
 /* Поле пароля с кнопкой-глазом внутри справа (auth.js). */
@@ -77,7 +77,7 @@
   color: inherit; text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.auth-hotel:hover { border-color: var(--line-strong); background: var(--row-hover); }
+.auth-hotel:hover { border-color: var(--line-strong); background: linear-gradient(var(--row-hover), var(--row-hover)), var(--panel); }
 /* Роль — под названием: рядом она отжимала длинное название в столбик на телефоне. */
 .auth-hotel-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .auth-hotel-name { font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
