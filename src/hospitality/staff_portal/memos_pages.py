@@ -1,8 +1,8 @@
 """Страницы раздела «Служебные записки» (`readme/memos.md`): вкладки с поиском, карточка
 записи и её вложения (§5.2), страница печати, форма черновика; объяснительные — требование,
 его фото, черновик и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6); «Архив»
-хранителя (#1214). Контекст собирают `memos.py` («Моя подпись»), `memos_card.py` (с
-`memos_search.py`, `memos_attachments.py`),
+хранителя (#1214). Контекст собирают `memos.py` («Моя подпись»), `memos_list.py` (вкладки
+и список рядом с карточкой, с `memos_search.py`), `memos_card.py` (с `memos_attachments.py`),
 `memos_print.py`, `memos_explanations.py`, `memos_demands.py`, `memos_templates.py`,
 `memos_logo.py` и `memos_archive.py`.
 
@@ -28,6 +28,7 @@ from hospitality.staff_portal import (
     memos_card,
     memos_demands,
     memos_explanations,
+    memos_list,
     memos_logo,
     memos_print,
     memos_search,
@@ -261,14 +262,16 @@ async def memo_print(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> 
 )
 async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> Response:
     """Карточка записи — только участнику; чужая — ERR-MEMO-001 (404). Открытие
-    отправленной пишет строку журнала просмотров (модуль)."""
+    отправленной пишет строку журнала просмотров (модуль). Слева — тот же список, из
+    которого её открыли: вкладка и поиск в параметрах адреса (`memos_list.beside_card`)."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):
         return result
     config = await memos.require_section(result)
     card = await memos_card.card_context(result, memo_id, config.tzinfo)
-    context = {**await memos.tabs_context(result, None), **card}
+    beside = await memos_list.beside_card(result, memo_id, config.tzinfo, request.query_params)
+    context = {**beside, **card}
     return await pages.hotel_page(result, "memo_card.html", **context)
 
 
@@ -296,7 +299,7 @@ async def memos_page(request: Request, tenant_slug: str, tab: str | None = None)
     config = await memos.require_section(result)
     if tab in memos.BOXES:
         condition = memos_search.parse_filter(request.query_params)
-        context = await memos_card.list_context(result, tab, config.tzinfo, condition)
+        context = await memos_list.list_context(result, tab, config.tzinfo, condition)
         return await pages.hotel_page(result, "memo_list.html", **context)
     context = await memos.signature_page(result, config, request.headers.get("user-agent", ""))
     return await pages.hotel_page(result, "memo_signature.html", **context)
