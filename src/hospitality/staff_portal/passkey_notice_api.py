@@ -18,15 +18,12 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 
 from hospitality.platform import staff_auth, staff_passkey_notice
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.platform.staff_passkeys import StaffPasskey
 from hospitality.shared.clientip import client_ip
-from hospitality.shared.db import platform_session_scope
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import browser
 from hospitality.staff_portal.browser import require_json_same_origin
@@ -47,10 +44,6 @@ DISOWNED_TEXT: Final = "Устройство отвязано. Попросит�
 GONE_TEXT: Final = (
     "Это устройство уже подтвердили из другого входа. Если это были не вы — попросите "
     "у менеджера новый пароль и «Сбросить подпись»."
-)
-# Ключ погасили раньше ответа: «Сбросить подпись», отвязка, новый пароль (ревью PR #987).
-REVOKED_TEXT: Final = (
-    "Это устройство уже отвязано. Если привязывали его не вы — попросите у менеджера новый пароль."
 )
 PASSWORD_TEXT: Final = "Пароль не подошёл."  # noqa: S105 — текст экрана, не пароль
 ATTEMPTS_TEXT: Final = "Слишком много попыток. Подождите и попробуйте снова."
@@ -97,28 +90,9 @@ async def _actor(request: Request) -> StaffContext:
     return await _any_role(request)
 
 
-async def _outcome(staff: StaffContext, passkey_id: uuid.UUID, done: bool) -> dict[str, bool | str]:
-    """`ok: false` с `revoked: true` и `message` — ключ учётки уже погашен («Сбросить подпись»,
-    отвязка, новый пароль): плашка, открытая до гашения, покажет `message`, а не «уже
-    подтвердили» (ревью PR #987). Текст — в ответе, а не в data-msg-* плашки: так его
-    добавление не трогает общий `layout.html`."""
-    if done:
-        return {"ok": True}
-    async with platform_session_scope() as session:
-        revoked_at = await session.scalar(
-            select(StaffPasskey.revoked_at).where(
-                StaffPasskey.id == passkey_id, StaffPasskey.user_id == staff.user_id
-            )
-        )
-    if revoked_at is None:
-        return {"ok": False}
-    return {"ok": False, "revoked": True, "message": REVOKED_TEXT}
-
-
 @router.post("/{passkey_id}/ack", summary="«Это я»: плашка о привязке закрыта")
-async def acknowledge(request: Request, passkey_id: uuid.UUID) -> dict[str, bool | str]:
-    """`ok: false` — закрывать нечего: уже закрыта, ключ свой из этой сессии или чужой;
-    `revoked: true` — ключ погашен."""
+async def acknowledge(request: Request, passkey_id: uuid.UUID) -> dict[str, bool]:
+    """`ok: false` — закрывать нечего: уже закрыта, ключ свой из этой сессии или чужой."""
     staff = await _actor(request)
     acknowledged = await staff_passkey_notice.acknowledge_binding(staff, passkey_id)
     # «Это я» снимает предупреждение навсегда — след для разбора спора о подписи.
@@ -128,16 +102,13 @@ async def acknowledge(request: Request, passkey_id: uuid.UUID) -> dict[str, bool
         passkey_id=str(passkey_id),
         acknowledged=acknowledged,
     )
-    return await _outcome(staff, passkey_id, acknowledged)
+    return {"ok": acknowledged}
 
 
 @router.post("/{passkey_id}/disown", summary="«Это не я»: отвязать устройство с паролем")
-async def disown(
-    request: Request, passkey_id: uuid.UUID, body: DisownBody
-) -> dict[str, bool | str]:
+async def disown(request: Request, passkey_id: uuid.UUID, body: DisownBody) -> dict[str, bool]:
     """Пароль — под бюджетами входа (ERR-AUTH-017, ERR-AUTH-006); `ok: false` — гасить
-    нечего из этой сессии (плашку уже закрыли «Это я», ключ погашен или привязан ею);
-    `revoked: true` — ключ погашен."""
+    нечего из этой сессии (плашку уже закрыли «Это я», ключ погашен или привязан ею)."""
     staff = await _actor(request)
     disowned = await staff_passkey_notice.disown_binding(
         staff,
@@ -146,4 +117,4 @@ async def disown(
         client_ip=client_ip(request),
         device_token=request.cookies.get(browser.STAFF_DEVICE_COOKIE),
     )
-    return await _outcome(staff, passkey_id, disowned)
+    return {"ok": disowned}

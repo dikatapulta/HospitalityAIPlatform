@@ -1,9 +1,8 @@
 /* Плашка «Привязано устройство для подписи» (spec 0077 §4, §9; layout.html,
  * passkey_notice_api.py). «Это я» — POST ack и плашка уходит; «Это не я» открывает поле
  * пароля, POST disown: отвязано — текст «попросите новый пароль», кнопок больше нет.
- * Ответ `ok: false` — плашку закрыли из другого входа раньше, с `revoked: true` — ключ уже
- * погашен («Сбросить подпись», новый пароль): тогда текст — `message` ответа. Остальные
- * тексты — data-msg-* у [data-passkey-notices]; всё — textContent, разметки в JS нет.
+ * Ответ `ok: false` — плашку закрыли из другого входа раньше: тоже текстом. Тексты —
+ * data-msg-* у [data-passkey-notices]; всё — textContent, разметки в JS нет.
  */
 (function () {
   "use strict";
@@ -34,10 +33,6 @@
     return root.dataset.msgFailed;
   }
 
-  function gone(result) {
-    return (result.revoked && result.message) || root.dataset.msgGone;
-  }
-
   root.querySelectorAll("[data-passkey-notice]").forEach(function (notice) {
     var buttons = notice.querySelector("[data-passkey-buttons]");
     var form = notice.querySelector("[data-passkey-disown]");
@@ -56,7 +51,7 @@
       try {
         var result = await post(notice.dataset.ackUrl);
         if (result.ok) notice.remove();
-        else show(gone(result), true);
+        else show(root.dataset.msgGone, true);
       } catch (error) {
         show(message(error), false);
       }
@@ -74,7 +69,7 @@
       submit.disabled = true;
       try {
         var result = await post(notice.dataset.disownUrl, { password: input.value });
-        show(result.ok ? root.dataset.msgDisowned : gone(result), true);
+        show(result.ok ? root.dataset.msgDisowned : root.dataset.msgGone, true);
       } catch (error) {
         show(message(error), false);
       } finally {
