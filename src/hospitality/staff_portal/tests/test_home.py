@@ -110,12 +110,6 @@ def _metric(html: str, key: str) -> int:
     return int(match.group(1))
 
 
-def _legend(html: str, tone: str) -> int:
-    match = re.search(rf'data-legend="{tone}">.*?<strong>(\d+)</strong>', html)
-    assert match is not None, f"no legend {tone}"
-    return int(match.group(1))
-
-
 def _tab_count(html: str, key: str) -> int | None:
     match = re.search(
         rf'class="tab home-tab" data-home-tab="{key}".*?home-count[^"]*">(\d+)<', html
@@ -230,10 +224,10 @@ async def test_queue_numbers_summary_and_tabs(
 
     fresh = (await client.get(HOME)).text
     assert _metric(fresh, "open") == 3
-    assert (_legend(fresh, "new"), _legend(fresh, "progress")) == (2, 1)
+    assert (_metric(fresh, "new"), _metric(fresh, "progress")) == (2, 1)
     assert '<progress class="home-bar" value="2" max="3"' in fresh
     assert _metric(fresh, "late") == 0
-    assert "home-kpi-warn" not in fresh
+    assert "home-late-warn" not in fresh
     assert "Все заявки укладываются в срок" in fresh
     assert "Просроченных заявок нет." in fresh
     # Просроченных нет — открыта первая непустая вкладка, «Новые».
@@ -242,7 +236,7 @@ async def test_queue_numbers_summary_and_tabs(
     monkeypatch.setattr(home, "utc_now", lambda: utc_now() + timedelta(minutes=31))
     later = (await client.get(HOME)).text
     assert _metric(later, "late") == 2
-    assert "home-kpi-warn" in later
+    assert "home-late-warn" in later
     assert "2 просроченные заявки. Начните с них." in later
     assert "Дольше всех ждёт №305: 31 мин" in later
     assert [_tab_count(later, key) for key in ("late", "new", "progress", "all")] == [2, 2, 1, 3]
@@ -256,6 +250,9 @@ async def test_queue_numbers_summary_and_tabs(
     assert "вода" not in later
     # «Взять себе» — только у невзятых; ссылка строки — поиск в очереди по номеру.
     assert later.count("data-claim=") == 2
+    # Кольцо ожидания — у них же: срок 30 минут вышел, дуга полная (#1683).
+    assert later.count('class="home-ring home-ring-late"') == 2
+    assert later.count('stroke-dasharray="100 100"') == 2
     assert f'href="{HOME}/requests?q=%23' in later
 
 
@@ -343,17 +340,17 @@ async def test_today_numbers_follow_the_hotel_local_day(
     monkeypatch.setattr(home, "utc_now", lambda: midnight - timedelta(seconds=1))
     before = (await client.get(HOME)).text
     assert _metric(before, "today") == 2
-    assert "Выездов сегодня: 0" in before
+    assert _metric(before, "leaving") == 0
 
     monkeypatch.setattr(home, "utc_now", lambda: midnight)
     after = (await client.get(HOME)).text
     assert _metric(after, "today") == 0
-    assert "Выездов сегодня: 2" in after
+    assert _metric(after, "leaving") == 2
 
     with tenant_context(portal_hotel.tenant_id):
         await guests_api.check_out(stay.id)
     checked_out = (await client.get(HOME)).text
-    assert "Выездов сегодня: 1" in checked_out  # выехавший уже не «выезжает»
+    assert _metric(checked_out, "leaving") == 1  # выехавший уже не «выезжает»
 
 
 async def test_greeting_and_date_use_the_hotel_timezone(
