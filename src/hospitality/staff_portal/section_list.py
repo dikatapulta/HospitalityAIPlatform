@@ -103,10 +103,12 @@ SCREEN_PATH: Final = "/sections"
 SCREEN_TITLE: Final = "Разделы отеля"
 
 
-def is_demo(entry: SectionEntry) -> bool:
-    """Пометка «демо»; «Передача смены» — демо целиком или только ручной бланк (#469)."""
+def is_demo(entry: SectionEntry, config: TenantConfig | None = None) -> bool:
+    """Пометка «демо»; «Передача смены» — демо целиком или только ручной бланк (#469),
+    а с флагом отеля `shift_handover.enabled` — касса модуля, не демо (spec 0103 §2)."""
     if entry.key is CabinetSection.HANDOVER:
-        return get_settings().enable_demo_handover
+        module = config is not None and config.shift_handover.enabled
+        return get_settings().enable_demo_handover and not module
     return entry.demo
 
 
@@ -130,7 +132,9 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         CabinetSection.ROOMS: room_board.board_enabled(),
         CabinetSection.FLOORS: floors.section_enabled(),
         CabinetSection.LOST_FOUND: settings.enable_demo_lost_found,
-        CabinetSection.HANDOVER: settings.enable_demo_handover or settings.enable_handover_manual,
+        CabinetSection.HANDOVER: settings.enable_demo_handover
+        or settings.enable_handover_manual
+        or (config is not None and config.shift_handover.enabled),
         CabinetSection.CATALOG: catalog.room_service_on(config),
         CabinetSection.ACT_REQUESTS: settings.enable_guest_documents,
         CabinetSection.MENTOR: mentor.section_on(config),

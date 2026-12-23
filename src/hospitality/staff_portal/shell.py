@@ -109,6 +109,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "memo_templates.html": "memos",
     "memo_archive.html": "memos",
     "demo_handover.html": "handover",
+    "handover.html": "handover",
     "room_board.html": "rooms",
     "demo_lost_found.html": "lost_found",
     "summary.html": "summary",
@@ -223,7 +224,7 @@ def nav_items(
             "href": section_list.external_url(entry.key) if entry.external else base + entry.path,
             "title": entry.title,
             "icon": entry.icon,
-            "demo": section_list.is_demo(entry),
+            "demo": section_list.is_demo(entry, config),
             "group": "admin" if entry.admin else "work",
             # Внешний сайт: новая вкладка, значок ↗, подсветки текущего нет.
             "external": entry.external,

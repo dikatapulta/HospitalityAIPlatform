@@ -83,6 +83,9 @@ from hospitality.modules.sales import (
 from hospitality.modules.sales import (
     timeline_models as sales_timeline_models,  # noqa: F401  (spec 0098 §7, лента и объединения)
 )
+from hospitality.modules.shift_handover import (
+    models as shift_handover_models,  # noqa: F401  (spec 0103)
+)
 from hospitality.modules.showroom import (
     models as showroom_models,  # noqa: F401  (spec 0069)
 )
