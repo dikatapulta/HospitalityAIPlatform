@@ -1,0 +1,1 @@
+- [ ] 23.12 — ревью PR #1730 — docstring `channels/telegram/guest_fallback.py` ссылается на запись «founder-review 2026-12-23-pr0000-guest-fallback», а файл переименован в `2026-12-23-pr1730-guest-fallback.md`: `cloud_rename` (`ops/pool-cloud.sh`) ищет имя вместе с `.md`, а здесь оно без расширения. Поправить имя в docstring.

@@ -39,10 +39,16 @@ from hospitality.modules.memos.assignments import (
 )
 from hospitality.modules.memos.attachment_schemas import (
     MAX_ATTACHMENTS,
+    UNSENT_MAX_BYTES,
     AttachedFile,
     MemoAttachmentRead,
 )
-from hospitality.modules.memos.attachments import attach_file, read_attachment, remove_attachment
+from hospitality.modules.memos.attachments import (
+    attach_file,
+    check_attach,
+    read_attachment,
+    remove_attachment,
+)
 from hospitality.modules.memos.deadline import explanation_due, is_working_day
 from hospitality.modules.memos.demands import (
     begin_receipt,
@@ -164,6 +170,7 @@ from hospitality.modules.memos.selection_schemas import (
     ArchiveSelection,
 )
 from hospitality.modules.memos.service import (
+    BasedOn,
     create_based_on,
     create_draft,
     update_draft,
@@ -185,6 +192,7 @@ __all__ = [
     "MAX_RECIPIENTS",
     "MAX_SELECTION_ATTACHMENT_BYTES",
     "TITLE_MAX_CHARS",
+    "UNSENT_MAX_BYTES",
     "AcknowledgementRead",
     "ArchiveBuilder",
     "ArchiveExportDetail",
@@ -195,6 +203,7 @@ __all__ = [
     "ArchivedMemo",
     "AttachedFile",
     "AttachmentReader",
+    "BasedOn",
     "DecideIntent",
     "DemandCard",
     "DemandExplanation",
@@ -248,6 +257,7 @@ __all__ = [
     "begin_selection",
     "calculate_deposit",
     "cancel_demand",
+    "check_attach",
     "complete_action",
     "complete_archive",
     "complete_selection",

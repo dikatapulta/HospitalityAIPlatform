@@ -206,8 +206,13 @@ async def _handle_new_request(
     context: ToolTurnContext,
     provider: LlmProvider | None,
     deadline: Deadline | None,
+    classified: bool = False,
 ) -> OrchestratorTurn:
-    """Обычный ход: консьерж-промпт + инструменты реестра, гейт на предложении."""
+    """Обычный ход: консьерж-промпт + инструменты реестра, гейт на предложении.
+
+    `classified` — реплику гостя уже судил классификатор хода подтверждения
+    (вердикт `other`): гейт её второй раз не классифицирует (#861).
+    """
     logger.info("active_requests_in_context", count=len(context.active_requests))
     # Конфиг тенанта читается РОВНО ОДИН раз на ход и разъезжается по двум
     # потребителям: справочник отеля — в системный промпт, подсказки служб —
@@ -277,6 +282,7 @@ async def _handle_new_request(
         history=history,
         provider=provider,
         deadline=deadline,
+        classified=classified,
     )
     # У хода может быть и цена классификатора гейта (#858) — складываем.
     return replace(turn, llm_cost_usd=turn.llm_cost_usd + response.cost_usd)
@@ -332,7 +338,12 @@ async def _handle_confirmation_reply(
     logger.info("pending_action_superseded", tool=pending_action.tool_name)
     # Второй вызов хода — в остаток того же потолка, а не в свежий (spec 0055).
     turn = await _handle_new_request(
-        message=message, history=history, context=context, provider=provider, deadline=deadline
+        message=message,
+        history=history,
+        context=context,
+        provider=provider,
+        deadline=deadline,
+        classified=True,
     )
     return replace(turn, llm_cost_usd=turn.llm_cost_usd + cost_usd)
 
