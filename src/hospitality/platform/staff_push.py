@@ -255,9 +255,7 @@ async def send_test(user_id: uuid.UUID, endpoint: str, *, url: str) -> PushOutco
     return task.result()
 
 
-async def _send_test_after_pause(
-    user_id: uuid.UUID, endpoint: str, url: str
-) -> PushOutcome | None:
+async def _send_test_after_pause(user_id: uuid.UUID, endpoint: str, url: str) -> PushOutcome | None:
     await _pause(TEST_DELAY_SECONDS)
     async with session_scope() as session:
         subscription = await session.scalar(
