@@ -23,6 +23,10 @@ from hospitality.shared.ports.time_clock import MAX_CLOCK_USER_ID_LENGTH
 
 # Табельный номер и номер в терминале — без пробелов по краям и переносов: ключи сопоставления.
 _NUMBER_PATTERN = r"^\S(.*\S)?$"
+# Нижние границы дат от опечатки года (Chrome принимает «26» как 0026): график с даты
+# пересчитывает дни работника с неё по сегодня одной транзакцией под замком отеля.
+MIN_ASSIGNMENT_DATE: Final = date(2000, 1, 1)
+MIN_HIRE_DATE: Final = date(1900, 1, 1)
 
 
 class EmployeeFields(BaseModel):
@@ -33,7 +37,7 @@ class EmployeeFields(BaseModel):
     full_name: str = Field(min_length=1, max_length=MAX_FULL_NAME_LENGTH)
     position: str | None = Field(default=None, max_length=MAX_POSITION_LENGTH)
     department: str | None = Field(default=None, max_length=MAX_DEPARTMENT_LENGTH)
-    hired_on: date | None = None
+    hired_on: date | None = Field(default=None, ge=MIN_HIRE_DATE)
     dismissed_on: date | None = None
     user_id: uuid.UUID | None = None
 
@@ -171,8 +175,8 @@ class AssignmentCreate(BaseModel):
 
     employee_id: uuid.UUID
     schedule_id: uuid.UUID
-    valid_from: date
-    cycle_start: date | None = None
+    valid_from: date = Field(ge=MIN_ASSIGNMENT_DATE)
+    cycle_start: date | None = Field(default=None, ge=MIN_ASSIGNMENT_DATE)
 
 
 class AssignmentRead(BaseModel):
