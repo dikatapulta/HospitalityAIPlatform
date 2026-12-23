@@ -25,6 +25,7 @@ from hospitality.channels.common.store import (
     notification_already_sent,
     record_outbound_message,
 )
+from hospitality.channels.telegram import guest_fallback
 from hospitality.channels.telegram.client import TelegramSender
 from hospitality.channels.telegram.guest_delivery import deliver_to_guest
 from hospitality.channels.telegram.notifications import (
@@ -109,6 +110,7 @@ async def notify_guest_on_request_reopened(
         target_language,
         translate_provider,
         Deadline.after(NOTIFICATION_LLM_DEADLINE_SECONDS),
+        fallback=guest_fallback.trilingual(GUEST_REOPENED_TEXT, summary=request.summary),
     )
     delivery = await deliver_to_guest(
         conversation_id,
