@@ -285,8 +285,10 @@ def _to_srgb(image: Image.Image, icc: object) -> Image.Image:
     try:
         profile = ImageCms.ImageCmsProfile(io.BytesIO(icc))
         converted = ImageCms.profileToProfile(image, profile, _SRGB_PROFILE, outputMode=image.mode)
-    except (ImageCms.PyCMSError, OSError, ValueError, TypeError):
-        # Профиль CMYK у картинки, уже ставшей RGB, битый профиль и прочее.
+    except Exception:
+        # Профиль CMYK у картинки, уже ставшей RGB, битый профиль и любой иной
+        # сбой перевода: картинка уже декодирована, и отказ ей стал бы 415
+        # законному фото (ревью PR #549, Н-7) — как у кривого EXIF ниже.
         return image
     return converted if converted is not None else image
 
