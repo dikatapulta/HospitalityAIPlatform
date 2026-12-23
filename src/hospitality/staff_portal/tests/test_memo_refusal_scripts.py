@@ -28,10 +28,12 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const [script, rootSelector, dataset, click, status, httpStatus, envelope] = process.argv.slice(1);
 const nodes = {};
+// data-* узла, которого нет в заглушке, — пустая строка, как у браузера без атрибута.
+const data = (values) => new Proxy(values, { get: (all, key) => (key in all ? all[key] : "") });
 function element(selector) {
   const listeners = {};
   return {
-    dataset: {}, value: "Текст записки", textContent: "", hidden: false, disabled: false,
+    dataset: data({}), value: "Текст записки", textContent: "", hidden: false, disabled: false,
     checked: false, selectedOptions: [{ dataset: {} }],
     addEventListener(type, run) { (listeners[type] = listeners[type] || []).push(run); },
     async fire(type) {
@@ -43,7 +45,7 @@ function element(selector) {
   };
 }
 function node(selector) { return (nodes[selector] = nodes[selector] || element(selector)); }
-node(rootSelector).dataset = JSON.parse(dataset);
+node(rootSelector).dataset = data(JSON.parse(dataset));
 vm.runInNewContext(fs.readFileSync(script, "utf8"), {
   document: {
     querySelector: (selector) => (selector === rootSelector ? node(selector) : null),
@@ -124,3 +126,28 @@ def _format_refusal(http_status: int, code: str) -> str:
 def test_format_refusal_names_what_happened(http_status: int, code: str, key: str) -> None:
     """Истёкшая сессия и снятая отметка согласия — не «ИИ сейчас не отвечает»."""
     assert _format_refusal(http_status, code) == texts.FORMAT_MESSAGES[key]
+
+
+def test_deleted_template_is_named_on_save() -> None:
+    """Шаблон удалили, пока черновик открыт: «Сохранить» и «Отправить…» получают 422
+    `unknown_template` — текст называет причину и выход, а не общее «Не получилось»."""
+    dataset = {"api": "/api/memos"}
+    dataset |= {
+        "msg" + "".join(part.capitalize() for part in key.split("_")): text
+        for key, text in texts.MESSAGES.items()
+    }
+    envelope: dict[str, object] = {
+        "code": "ERR-PLATFORM-002",
+        "message": "x",
+        "details": [{"field": "template_key", "reason": "unknown_template"}],
+    }
+    shown = _shown(
+        "memos.js",
+        "[data-memo-draft]",
+        dataset,
+        "[data-draft-save]",
+        "[data-draft-status]",
+        422,
+        envelope,
+    )
+    assert shown == texts.MESSAGES["template_gone"]
