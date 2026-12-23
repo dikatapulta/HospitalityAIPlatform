@@ -113,7 +113,8 @@
   .memo-step:not(:last-child)::before { content: none; }
   .memo-step + .memo-step::before { content: ""; position: static; flex: 0 1 28px; width: auto; min-width: 6px; height: 2px; border-radius: 1px; background: var(--line-strong); }
   .memo-step[data-state="done"] + .memo-step::before { background: var(--ok); }
-  .memo-step-dot { width: 34px; height: 34px; }
+  .memo-step-dot { width: 34px; height: 34px; font-size: var(--fs-xs); }
+  .memo-step-dot i { right: -6px; bottom: -6px; width: 15px; height: 15px; }
   .memo-step-text { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .memo-step[data-focus] .memo-step-text { position: static; order: 1; flex: 1 0 100%; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
 }
