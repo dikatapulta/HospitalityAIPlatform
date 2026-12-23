@@ -1,7 +1,7 @@
 """продажи: личные ссылки на ленту календаря сотрудника
 
 Revision ID: 0130
-Revises: 0122
+Revises: 0123
 Create Date: 2026-12-23
 
 Spec 0100 §9 (issue #1526): `sales_calendar_tokens` — чья лента календаря и SHA-256 её токена;
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0130"
-down_revision = "0122"
+down_revision = "0123"
 branch_labels = None
 depends_on = None
 
