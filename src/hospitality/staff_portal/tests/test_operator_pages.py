@@ -152,7 +152,7 @@ async def test_wrong_code_shows_one_text_and_no_session(
 async def test_forms_refuse_foreign_origin_before_writing(
     canonical_database: None, client: AsyncClient, panel_on: None, origin: str
 ) -> None:
-    """CSRF-щит (later 2026-12-16-pr1502): чужой `Origin` и `Origin: null` — 403 до записи."""
+    """CSRF-щит (spec 0097 §10): чужой `Origin` и `Origin: null` — 403 до записи."""
     operator = unique_login()
     _, secret = await create_operator(operator)
 

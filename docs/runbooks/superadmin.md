@@ -216,3 +216,34 @@ docker compose -f docker-compose.staging.yml --env-file .env exec app \
 3. **Сменить пароль менеджеру, чьей сессией воспользовались**, — ссылка
    суперадмина (раздел «Сотрудник забыл пароль»): с новым паролем его остальные
    сессии закроются.
+
+## Оператор платформы
+
+Оператор — отдельная учётка над отелями ([spec 0097](../specs/0097-operator-panel.md) §2):
+членства ни в одном отеле у неё нет, в кабинет отеля она не входит, данных гостей и
+сотрудников не видит. Входит своей страницей `/operator/login` — логин платформы, пароль и
+код из приложения, — сессия живёт час; там — список отелей платформы. Панель открыта,
+только когда на контуре `ENABLE_OPERATOR_PANEL=true` (на staging — общим
+`STAGING_ALL_FEATURES`); выключена — `/operator/…` отвечает 404. О каждом входе и о
+верном пароле с неверным кодом сообщает алертер ([ERR-OPS-027](alerts.md#err-ops-027)) с
+задержкой до минуты; сами команды ниже пишут только в лог.
+
+Логин — 3–12 латинских букв и цифр, первой — буква, уникален на всей платформе (может
+совпадать с логином суперадмина отеля — это другая учётка). Команды — те же, что у
+суперадмина, без кода отеля:
+
+```bash
+docker compose -f docker-compose.staging.yml --env-file .env exec app \
+    python -m hospitality.tools.superadmin create-operator <ЛОГИН> --name "Имя"
+docker compose -f docker-compose.staging.yml --env-file .env exec app \
+    python -m hospitality.tools.superadmin reset-factor <ЛОГИН> --operator     # потерян телефон
+docker compose -f docker-compose.staging.yml --env-file .env exec app \
+    python -m hospitality.tools.superadmin set-password <ЛОГИН> --operator     # забыт пароль
+```
+
+Пароль, QR и код — как в «Завести суперадмина», шаги 1–3; код не подошёл — ничего не
+записано. Адрес входа печатает команда: `https://<адрес>/operator/login` — в закладки.
+`reset-factor` и `set-password` закрывают все сессии оператора. Проверка: войти по
+закладке — откроется «Отели», а в чате алертов в течение минуты — 🔐 ERR-OPS-027. Вход
+или ⚠️ не ваши — сразу `set-password` и `reset-factor` выше, затем шаги
+[ERR-OPS-027](alerts.md#err-ops-027).
