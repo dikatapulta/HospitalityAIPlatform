@@ -9,6 +9,9 @@ from typing import Final
 from pydantic import BaseModel
 
 MAX_ATTACHMENTS: Final = 5
+# Вложения всех неотправленных записей автора — черновиков и отозванных черновиков, которые
+# ждут срока (§5.2, sec#62): два полных черновика по 5 файлов на 10 МБ.
+UNSENT_MAX_BYTES: Final = 100 * 1024 * 1024
 
 
 class AttachedFile(BaseModel):

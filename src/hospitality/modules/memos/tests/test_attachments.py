@@ -280,7 +280,7 @@ async def test_based_on_copies_files_byte_for_byte(
     memo_id = await _sent_with_offer(hotel)
     await act(hotel, hotel.signer_a, memo_id, memos_api.ReturnIntent(comment="Добавьте счёт"))
     with tenant_context(hotel.tenant_id):
-        new_id = await memos_api.create_based_on(hotel.author, memo_id)
+        new_id = (await memos_api.create_based_on(hotel.author, memo_id)).id
     source = (await _card(hotel, hotel.author, memo_id)).attachments
     copy = (await _card(hotel, hotel.author, new_id)).attachments
     assert [(a.name, a.sha256) for a in copy] == [(a.name, a.sha256) for a in source]
