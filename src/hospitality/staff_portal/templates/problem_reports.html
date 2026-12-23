@@ -14,6 +14,7 @@
   </div>
 </header>
 {% if rows %}
+<div class="table-wrap">
 <table class="data-table">
   <thead>
     <tr><th scope="col">Когда</th><th scope="col">Экран</th><th scope="col">Сообщение</th></tr>
@@ -24,6 +25,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <div class="card"><div class="empty">
   <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("help", 20) }}</span>
