@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable
 from typing import Any, NamedTuple
 
 import asyncpg
@@ -214,23 +214,14 @@ async def _snapshot(owner: asyncpg.Connection, sender: RecordingSender) -> dict[
         table: sorted(repr(tuple(row)) for row in await owner.fetch(f'SELECT * FROM "{table}"'))
         for table in tables
     }
-    # Правка сообщения — его итоговый вид, а не число вызовов: перерисовка карточки под
-    # текущий статус (`staff_card.refresh_on_status_changed`) на повторе ставит тот же вид,
-    # и Bot API отвечает «не изменилось». Другой вид после повтора тест по-прежнему ловит.
     effect["telegram"] = (
         list(sender.sent),
         list(sender.markups),
-        _last_edit(sender.keyboard_edits),
-        _last_edit(sender.text_edits),
+        list(sender.keyboard_edits),
+        list(sender.text_edits),
         list(sender.toasts),
     )
     return effect
-
-
-def _last_edit(edits: Sequence[tuple[Any, ...]]) -> list[str]:
-    """Последняя правка каждого сообщения (чат, id) — вид, в котором его видит чат."""
-    last = {(edit[0], edit[1]): edit[2:] for edit in edits}
-    return sorted(repr(item) for item in last.items())
 
 
 async def _new_hotel() -> uuid.UUID:
