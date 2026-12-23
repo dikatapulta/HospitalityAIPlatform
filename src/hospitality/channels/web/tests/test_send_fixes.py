@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from hospitality.channels.web import page
+from hospitality.channels.web.schemas import SendMessageBody
 
 
 def _between(start: str, end: str) -> str:
@@ -54,3 +55,17 @@ def test_go_key_in_code_field_leads_to_the_consent_button() -> None:
     assert 'e.key === "Enter"' in handler
     assert 'enter.focus(); enter.scrollIntoView({block: "center"});' in handler
     assert "enter.click()" not in handler and "/session" not in handler
+
+
+def test_message_field_stops_at_the_schema_limit() -> None:
+    """Длиннее предела схемы — 422, и страница писала «Не доставлено, попробуйте ещё раз»,
+    хотя повтор не поможет никогда. Поле не берёт больше: до предела гость получает вежливый
+    ответ о длине (`MESSAGE_TOO_LONG_REPLY`), а не ложное «попробуйте ещё раз»."""
+    limit = next(
+        rule.max_length
+        for rule in SendMessageBody.model_fields["text"].metadata
+        if hasattr(rule, "max_length")
+    )
+    assert f'<input id="text" autocomplete="off" enterkeyhint="send" maxlength="{limit}">' in (
+        page.render()
+    )
