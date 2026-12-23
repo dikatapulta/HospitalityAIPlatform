@@ -38,6 +38,7 @@ from hospitality.modules.mentor.schemas import (
     MentorRetentionStats,
     NewMentorMessage,
 )
+from hospitality.modules.mentor.unanswered import delete_unanswered_before
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -226,7 +227,7 @@ async def delete_expired_mentor_texts(*, created_before: datetime) -> MentorRete
     жил бы в нём, пока сотрудник спрашивает (ревью PR #512, Н-2). Пересказанные
     реплики (`in_summary`) лежат в диалоге до этого же прохода, поэтому резюме
     обнуляется раньше, чем они удаляются. Оценки «Тренировки» текста не содержат и
-    живут, пока живёт учётка.
+    живут, пока живёт учётка. Вопросы «Без ответа» (spec 0110 §3.3) уходят тем же сроком.
     """
     async with session_scope() as session:
         retells_expired = select(MentorMessage.conversation_id).where(
@@ -253,10 +254,12 @@ async def delete_expired_mentor_texts(*, created_before: datetime) -> MentorRete
             ),
         )
         ideas_deleted = await delete_expired_ideas(session, drafts_before=created_before)
+        unanswered_deleted = await delete_unanswered_before(session, created_before)
     return MentorRetentionStats(
         messages_deleted=deleted.rowcount or 0,
         summaries_cleared=cleared.rowcount or 0,
         ideas_deleted=ideas_deleted,
+        unanswered_deleted=unanswered_deleted,
     )
 
 

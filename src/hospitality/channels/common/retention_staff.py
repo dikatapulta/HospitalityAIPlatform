@@ -2,7 +2,8 @@
 
 Шаг отеля (`retention_steps.enforce_tenant`): `due_erased_staff` находит учётки, стёртые
 раньше срока отеля (`TenantConfig.erased_staff_retention_days`), а шаги `snapshot_steps` — по
-одному на владельца таблицы, каждый в своём `try` прохода — обнуляют их имена. Шаг учётки
+одному на владельца таблицы, каждый в своём `try` прохода — обнуляют их имена; стёртым только в
+этом отеле (#162) шаг `hotel_logins` освобождает и логин этого отеля. Шаг учётки
 (`retention.py`, после обхода всех отелей): `anonymize_erased_accounts` — имя «Бывший
 сотрудник» и логин вне формата, когда учётку не держит ни один её отель: срок там истёк и нет
 отправленной записки с её участием (§2.3). Конфиг отеля не читается — срок неизвестен, и
@@ -41,6 +42,7 @@ def snapshot_steps() -> tuple[tuple[str, SnapshotStep], ...]:
         ("table_bookings", table_booking_api.clear_erased_staff_names),
         ("documents", documents_api.clear_erased_staff_names),
         ("staff_records", staff_erasure.clear_erased_staff_records),
+        ("hotel_logins", staff_erasure.release_hotel_logins),
         ("mentor", mentor_api.delete_erased_staff_learning),
     )
 
