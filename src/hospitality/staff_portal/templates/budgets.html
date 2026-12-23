@@ -9,6 +9,8 @@
 {% from "_icons.html" import icon %}
 {% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
 {% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{# Суммы от шести цифр в плитках и пять-шесть столбцов таблиц — страница широкая, как «Табель». #}
+{% block page_class %} page-wide{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/budgets.css?v={{ budgets_css_version }}">{% endblock %}
 {% block content %}
 <div class="budgets-page" data-endpoint="{{ actions_endpoint }}">

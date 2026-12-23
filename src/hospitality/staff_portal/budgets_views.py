@@ -171,12 +171,15 @@ async def summary_context(staff: StaffContext, config: TenantConfig) -> dict[str
 
 
 def notice(
-    numbers: budgets_api.BudgetNumbers, thresholds: tuple[int, ...], period: str
+    numbers: budgets_api.BudgetNumbers, thresholds: tuple[int, ...], period: str, *, limit_set: bool
 ) -> str | None:
-    """Плашка экрана подразделения (§8): лимита нет, исчерпан или подходит к концу."""
+    """Плашка экрана подразделения (§8): лимита нет, исчерпан или подходит к концу.
+
+    Процента нет и у лимита, который задали, а потом сняли или перенесли до нуля
+    (`limit_set`): он не «ещё не задан», а исчерпан."""
     percent = numbers.spent_percent
     if percent is None:
-        return NO_LIMIT.format(period=period)
+        return EXHAUSTED if limit_set else NO_LIMIT.format(period=period)
     if percent >= 100:
         return EXHAUSTED
     if any(threshold <= percent for threshold in thresholds if threshold < 100):
@@ -285,6 +288,12 @@ async def department_context(
     people = {
         member.user_id: member.display_name for member in await list_tenant_members(staff.tenant_id)
     }
+    allocations = await budgets_api.list_allocations(staff)
+    limit_set = any(
+        row.department_id == department_id
+        and numbers.scope_start <= row.period_start <= numbers.period_start
+        for row in allocations
+    )
     settings = config.budgets
     period = period_label(numbers.period_start, settings.period)
     context.update(
@@ -298,11 +307,9 @@ async def department_context(
             "label": SPENT.format(n=numbers.spent_percent),
         },
         over=numbers.free < 0,
-        notice=notice(numbers, settings.alert_thresholds, period),
+        notice=notice(numbers, settings.alert_thresholds, period, limit_set=limit_set),
         purchases=[_purchase_row(purchase, articles) for purchase in purchases],
         spending=_spending(purchases, numbers, articles),
-        journal=_journal(
-            await budgets_api.list_allocations(staff), department_id, departments, people, config
-        ),
+        journal=_journal(allocations, department_id, departments, people, config),
     )
     return context

@@ -2,7 +2,7 @@
    порога, закупки, «Куда ушли деньги» и журнал лимитов. Контекст —
    budgets_views.department_context. «Новая закупка» — PR 3 серии (spec 0093 §10). #}
 {% if tabs %}<p class="hint"><a href="{{ base_href }}">← Все подразделения</a></p>{% endif %}
-{% if notice %}<div class="notice notice-warn page-section" role="status">{{ icon("warn") }}<p>{{ notice }}</p></div>{% endif %}
+{% if notice %}<div class="card notice notice-warn" role="status">{{ icon("warn") }}<p>{{ notice }}</p></div>{% endif %}
 <div class="tiles page-section">
   {% for tile in tiles %}
   <div class="card tile">
@@ -26,7 +26,7 @@
     <thead><tr><th scope="col">Что закупаем</th><th scope="col">Записка</th><th scope="col">Статья</th><th scope="col">Сумма</th><th scope="col">Статус</th></tr></thead>
     <tbody>
       {% for purchase in purchases %}
-      <tr><td>{{ purchase.description }}</td><td>{{ purchase.number or "—" }}</td><td>{{ purchase.article }}</td><td>{{ purchase.amount }}</td><td>{{ purchase.state }}</td></tr>
+      <tr><td>{{ purchase.description }}</td><td>{{ purchase.number or "—" }}</td><td>{{ purchase.article }}</td><td class="budgets-money">{{ purchase.amount }}</td><td>{{ purchase.state }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -60,7 +60,7 @@
     <thead><tr><th scope="col">Когда</th><th scope="col">Период</th><th scope="col">Что</th><th scope="col">Сумма</th><th scope="col">Основание</th><th scope="col">Кто</th></tr></thead>
     <tbody>
       {% for row in journal %}
-      <tr><td>{{ row.when }}</td><td>{{ row.period }}</td><td>{{ row.what }}</td><td>{{ row.amount }}</td><td>{{ row.reason }}</td><td>{{ row.who }}</td></tr>
+      <tr><td>{{ row.when }}</td><td>{{ row.period }}</td><td>{{ row.what }}</td><td class="budgets-money">{{ row.amount }}</td><td>{{ row.reason }}</td><td>{{ row.who }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

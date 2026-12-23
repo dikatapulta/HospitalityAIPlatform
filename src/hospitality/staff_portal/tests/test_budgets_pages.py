@@ -212,6 +212,14 @@ async def test_controller_keeps_directories_limits_and_transfers(
     department = (await client.get(f"{PAGE}/departments/{kitchen['id']}")).text
     assert "Приказ № 1" in department and "Перенос в «Номерной фонд»" in department
 
+    # Лимит сняли до нуля строкой с минусом: экран не говорит «ещё не задан».
+    page = (await client.get(f"{PAGE}/departments/{rooms['id']}")).text
+    assert "ещё не задан" not in page and budgets_views.EXHAUSTED not in page
+    undo = limit | {"department_id": rooms["id"], "amount": "-125000.50", "reason": "Возврат"}
+    assert (await _post(client, f"{API}/limits", undo))[0] == 200
+    page = (await client.get(f"{PAGE}/departments/{rooms['id']}")).text
+    assert budgets_views.EXHAUSTED in page and "ещё не задан" not in page
+
     # Выключенному подразделению лимит не задают.
     rename = {"name": "Номерной фонд", "is_active": False}
     assert (await _post(client, f"{API}/departments/{rooms['id']}", rename))[0] == 200
@@ -261,11 +269,18 @@ def test_notice_by_threshold() -> None:
         )
 
     thresholds = (80, 100)
-    assert budgets_views.notice(numbers("0", "0"), thresholds, "декабрь 2026") == (
+    assert budgets_views.notice(numbers("0", "0"), thresholds, "декабрь 2026", limit_set=False) == (
         "Лимит на декабрь 2026 ещё не задан."
     )
-    assert budgets_views.notice(numbers("100", "50"), thresholds, "") is None
-    assert budgets_views.notice(numbers("100", "85"), thresholds, "") == (
+    # Лимит задали, а потом сняли или перенесли до нуля — он не «ещё не задан».
+    assert budgets_views.notice(numbers("0", "50"), thresholds, "", limit_set=True) == (
+        budgets_views.EXHAUSTED
+    )
+    assert budgets_views.notice(numbers("100", "50"), thresholds, "", limit_set=True) is None
+    assert budgets_views.notice(numbers("100", "85"), thresholds, "", limit_set=True) == (
         "Бюджет подходит к концу: израсходовано 85 %."
     )
-    assert budgets_views.notice(numbers("100", "120"), thresholds, "") == budgets_views.EXHAUSTED
+    assert (
+        budgets_views.notice(numbers("100", "120"), thresholds, "", limit_set=True)
+        == budgets_views.EXHAUSTED
+    )
