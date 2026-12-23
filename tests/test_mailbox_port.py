@@ -4,28 +4,45 @@
 читает ящик, поэтому у адаптера в `ADAPTERS` есть способ «прислать письмо» и задать сбой
 отправки — у Fake это `deliver`, `reject_next_send`, `break_next_send`, у живых — их
 симулятор сервера. Новый адаптер — строкой в `ADAPTERS`.
+
+`imap_smtp` — настоящий адаптер против почтового сервера `tests/mail_server_sim.py` на TLS
+и таблицы ящиков во временной базе: у каждого отеля, с которым говорит тест, ящик заведён
+(`_ImapSmtpHarness.ensure`), как его завёл бы суперадмин командой.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from hospitality.integrations.mailbox import FakeMailboxAdapter, build_mailbox
+from hospitality.integrations.mailbox import (
+    FakeMailboxAdapter,
+    ImapSmtpMailboxAdapter,
+    build_mailbox,
+)
 from hospitality.shared.config import Settings
 from hospitality.shared.ports.mailbox import (
     IncomingMail,
+    MailBatch,
     MailboxPort,
     MailboxUnavailableError,
     OutgoingMail,
     SendOutcome,
+    SentMail,
     UnknownCursorError,
     build_message_id,
     normalize_address,
+)
+from tests.mail_server_sim import MailServerSim, client_context
+from tests.mailbox_harness import (
+    letter_bytes,
+    outgoing_from_bytes,
+    provision_mailbox,
+    sim_username,
 )
 
 MAILBOX = "Sales@Hotel.example"
@@ -43,7 +60,7 @@ class Server:
     set_available: Callable[[bool], None]
 
 
-def _fake() -> Server:
+def _fake(request: pytest.FixtureRequest) -> Server:
     adapter = FakeMailboxAdapter(batch_size=2)
     return Server(
         port=adapter,
@@ -55,12 +72,111 @@ def _fake() -> Server:
     )
 
 
-ADAPTERS = {"fake": _fake}
+PROBE_HOTEL = uuid.UUID("00000000-0000-4000-8000-00000000c0de")
+
+
+class _ImapSmtpHarness:
+    """Ящики отелей на симуляторе; строка `mailbox_accounts` — при первом вызове порта."""
+
+    def __init__(self, sim: MailServerSim) -> None:
+        self.sim = sim
+        self.adapter = ImapSmtpMailboxAdapter(ssl_context=client_context(), timeout=5, batch_size=2)
+        self._provisioned: set[tuple[uuid.UUID, str]] = set()
+
+    def box(self, tenant_id: uuid.UUID, mailbox: str):  # type: ignore[no-untyped-def]
+        username = sim_username(tenant_id, mailbox)
+        return self.sim.boxes.get(username) or self.sim.add_box(username, "s3cret-" + username)
+
+    async def ensure(self, tenant_id: uuid.UUID, mailbox: str) -> None:
+        key = (tenant_id, normalize_address(mailbox))
+        if key not in self._provisioned:
+            self.box(tenant_id, mailbox)
+            await provision_mailbox(self.sim, tenant_id, mailbox, save_to_sent=False)
+            self._provisioned.add(key)
+
+    def deliver(self, tenant_id: uuid.UUID, mailbox: str, mail: IncomingMail) -> None:
+        self.box(tenant_id, mailbox).inbox.add(letter_bytes(mail), mail.received_at)
+
+    def sent(self, tenant_id: uuid.UUID, mailbox: str) -> dict[str, OutgoingMail]:
+        received = self.box(tenant_id, mailbox).received
+        return dict(outgoing_from_bytes(raw) for raw in received)
+
+    def reject_next(self, tenant_id: uuid.UUID, mailbox: str) -> None:
+        self.box(tenant_id, mailbox).reject_next = True
+
+    def break_next(
+        self,
+        tenant_id: uuid.UUID,
+        mailbox: str,
+        *,
+        delivered: bool,
+        sent_folder_readable: bool = True,
+    ) -> None:
+        self.box(tenant_id, mailbox).break_next = (delivered, sent_folder_readable)
+
+    def set_available(self, available: bool) -> None:
+        self.sim.available = available
+
+
+class _ProvisionedPort:
+    """Порт `imap_smtp` с заведёнными ящиками: каждый вызов — к настоящему адаптеру."""
+
+    backend = "imap_smtp"
+
+    def __init__(self, harness: _ImapSmtpHarness) -> None:
+        self._harness = harness
+
+    async def fetch_messages(
+        self, tenant_id: uuid.UUID, mailbox: str, *, cursor: str | None
+    ) -> MailBatch:
+        await self._harness.ensure(tenant_id, mailbox)
+        return await self._harness.adapter.fetch_messages(tenant_id, mailbox, cursor=cursor)
+
+    async def send_message(
+        self, tenant_id: uuid.UUID, mailbox: str, message: OutgoingMail, *, idempotency_key: str
+    ) -> SentMail:
+        await self._harness.ensure(tenant_id, mailbox)
+        return await self._harness.adapter.send_message(
+            tenant_id, mailbox, message, idempotency_key=idempotency_key
+        )
+
+    async def check(self) -> bool:
+        await self._harness.ensure(PROBE_HOTEL, MAILBOX)
+        return await self._harness.adapter.check()
+
+
+def _imap_smtp(request: pytest.FixtureRequest) -> Server:
+    request.getfixturevalue("canonical_database")
+    request.getfixturevalue("fake_file_storage")  # ключ шифрования пароля ящика
+    harness = _ImapSmtpHarness(request.getfixturevalue("mail_sim"))
+    return Server(
+        port=_ProvisionedPort(harness),
+        deliver=harness.deliver,
+        sent=harness.sent,
+        reject_next=harness.reject_next,
+        break_next=harness.break_next,
+        set_available=harness.set_available,
+    )
+
+
+ADAPTERS: dict[str, Callable[[pytest.FixtureRequest], Server]] = {
+    "fake": _fake,
+    "imap_smtp": _imap_smtp,
+}
+
+
+@pytest.fixture
+async def mail_sim() -> AsyncIterator[MailServerSim]:
+    sim = await MailServerSim().start()
+    try:
+        yield sim
+    finally:
+        await sim.stop()
 
 
 @pytest.fixture(params=sorted(ADAPTERS))
 def server(request: pytest.FixtureRequest) -> Server:
-    return ADAPTERS[request.param]()
+    return ADAPTERS[request.param](request)
 
 
 def letter(number: int, **fields: object) -> IncomingMail:
@@ -239,3 +355,5 @@ def test_message_id_key_must_be_a_token() -> None:
 
 def test_build_mailbox_follows_the_setting() -> None:
     assert isinstance(build_mailbox(Settings(mailbox_backend="fake")), FakeMailboxAdapter)
+    live = build_mailbox(Settings(mailbox_backend="imap_smtp"))
+    assert isinstance(live, ImapSmtpMailboxAdapter)
