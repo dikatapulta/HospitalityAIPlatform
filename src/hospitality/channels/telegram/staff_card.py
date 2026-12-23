@@ -11,6 +11,11 @@ spec 0080 §3) и отмена гостем (`notifications.py`).
 моделью один раз) и статуса заявки, `body_of` достаёт тело из текста, с которым
 уведомление ушло. Перевод при смене статуса заново не зовётся: тело берётся из
 исходящего `Message` уведомления.
+
+Переход не из чата (кабинет, гость, API) карточку перерисовывает подписчик
+`request.status_changed` (`register`): иначе закрытая в кабинете заявка висела бы в
+группе «в работе» с живыми кнопками. Переход из чата перерисован уже в `staff.py` —
+повтор подписчиком лишь ещё раз ставит тот же вид (Bot API ответит «не изменилось»).
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from hospitality.channels.common.store import (
 from hospitality.channels.telegram import keyboards, staff_cancel
 from hospitality.channels.telegram.client import TelegramSender
 from hospitality.modules.requests import api as requests_api
+from hospitality.shared.events import subscribe
 from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
@@ -112,6 +118,31 @@ async def refresh(
         if (chat_id, message_id) not in done:
             await _edit_keyboard(chat_id, message_id, markup, sender)
             done.add((chat_id, message_id))
+
+
+def register(*, sender: TelegramSender) -> None:
+    """Подписать перерисовку карточки на `request.status_changed` — зовёт `worker.py`."""
+
+    async def on_request_status_changed(event: requests_api.RequestStatusChanged) -> None:
+        await refresh_on_status_changed(event, sender=sender)
+
+    subscribe(requests_api.RequestStatusChanged, on_request_status_changed)
+
+
+async def refresh_on_status_changed(
+    event: requests_api.RequestStatusChanged, *, sender: TelegramSender
+) -> None:
+    """Карточка и кнопки — под текущий статус заявки (а не под статус события): повтор
+    доставки и опоздавшее событие рисуют то же, что есть сейчас (P-8). Best-effort, как
+    `refresh`: сбой не роняет событие, иначе ретрай задержал бы соседних подписчиков."""
+    try:
+        if await load_staff_notification_target(event.request_id) is None and not (
+            await load_staff_reminder_targets(event.request_id)
+        ):
+            return  # заявка в чат службы не уходила — перерисовывать нечего
+        await refresh(await requests_api.get_request(event.request_id), sender)
+    except Exception:
+        logger.warning("staff_card_refresh_failed", request_id=str(event.request_id), exc_info=True)
 
 
 async def _edit_card(
