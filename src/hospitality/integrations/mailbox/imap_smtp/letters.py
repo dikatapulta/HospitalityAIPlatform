@@ -183,7 +183,8 @@ def _attachments(message: EmailMessage) -> tuple[MailAttachment, ...]:
 
 def build_letter(mailbox: str, message_id: str, mail: OutgoingMail, now: datetime) -> bytes:
     """Байты письма к отправке: от адреса ящика, `Message-ID` — наш, цепочка — из письма."""
-    letter = EmailMessage(policy=policy.SMTP)
+    # 7bit: текст и вложения — base64 или quoted-printable, письмо не требует от сервера 8BITMIME.
+    letter = EmailMessage(policy=policy.SMTP.clone(cte_type="7bit"))
     letter["From"] = mailbox
     letter["To"] = ", ".join(mail.to_addresses)
     if mail.cc_addresses:

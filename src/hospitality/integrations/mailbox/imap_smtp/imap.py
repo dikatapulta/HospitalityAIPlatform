@@ -151,7 +151,12 @@ def session(
             )
         else:
             connection = imaplib.IMAP4(server.host, server.port, timeout=timeout)
-            connection.starttls(ssl_context=context)
+            try:
+                connection.starttls(ssl_context=context)
+            except imaplib.IMAP4.abort:
+                raise
+            except imaplib.IMAP4.error:
+                raise MailboxAccessError("tls") from None  # сервер не умеет STARTTLS
         try:
             connection.login(account.settings.username, account.password)
         except imaplib.IMAP4.abort:
