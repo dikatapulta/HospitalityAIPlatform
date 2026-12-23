@@ -144,7 +144,8 @@ async def mail_context(
             "silent": SILENT.format(since=moment(box.silent_since, config))
             if box is not None and box.silent_since is not None
             else "",
-            "can_send": box is not None and inquiry.editable,
+            # Обезличенная лента нового письма не примет (002, `require_live_feed`).
+            "can_send": box is not None and inquiry.editable and inquiry.anonymized_at is None,
             "reply_to": last.from_address if last is not None else "",
             "reply_subject": subject,
             "send_hint": SEND_HINT.format(address=box.address) if box is not None else "",
