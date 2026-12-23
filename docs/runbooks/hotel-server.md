@@ -532,8 +532,11 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    `dc up -d --wait db` и роль приложения — шаг 3 случая А [restore.md](restore.md) (в дамп она
    не входит). Удаляются только проверочные данные этого сервера.
 2. **Копия — стоп приёма.** На staging-сервере, в каталоге копии:
-   `docker compose -f docker-compose.staging.yml --env-file .env stop cloudflared app worker`.
-   С этого шага до п. 5 гостевой адрес не отвечает.
+   `docker compose -f docker-compose.staging.yml --env-file .env stop cloudflared app worker alerter`.
+   С этого шага до п. 5 гостевой адрес не отвечает. Алертер — тоже: живой, он слал бы до
+   удаления по 4.3 алерты с той же меткой «[pilot]», что сервер отеля, и пинговал бы тот же
+   `ALERT_HEARTBEAT_URL` — смерть алертера сервера отеля проверка `alerter pilot` не заметила
+   бы. Откат (`up -d` ниже) поднимет и его.
 3. **Копия — свежий бэкап**: строка cron из «[Ночного бэкапа](pilot-copy.md#ночной-бэкап)» копии
    без расписания, руками. Ночной не годится: записанного после 03:15 в нём нет.
 4. **Перенос** — с Mac, ключом копии (общим со staging): оба файла с меткой из п. 3 — `scp` в
