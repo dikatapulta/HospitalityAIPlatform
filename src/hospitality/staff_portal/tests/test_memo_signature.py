@@ -267,6 +267,10 @@ async def test_banner_is_for_other_logins_and_disown_needs_password(
         disowned = await owner.post(url, json={"password": PASSWORD}, headers=SAME_ORIGIN)
         assert disowned.json() == {"ok": True} and await list_passkeys(user_id) == []
         assert "data-passkey-notice" not in (await owner.get(HOME)).text
+        # Вторая вкладка того же входа с прежней плашкой: «Это я» — «уже отвязано» (PR #987).
+        ack = f"{HOME}/api/passkey-notice/{device.id}/ack"
+        again = await owner.post(ack, json={}, headers=SAME_ORIGIN)
+        assert again.json() == {"ok": False, "revoked": True}
     # Остальные входы учётки погашены — привязавший выходит на страницу входа.
     assert (await client.get(PAGE)).status_code == 303
 
@@ -291,6 +295,33 @@ async def test_acknowledge_hides_banner(
         disown = f"{HOME}/api/passkey-notice/{device.id}/disown"
         late = await owner.post(disown, json={"password": PASSWORD}, headers=SAME_ORIGIN)
         assert late.json() == {"ok": False} and await list_passkeys(user_id)
+
+
+async def test_banner_opened_before_signature_reset_says_key_is_revoked(
+    app: FastAPI, client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """Ревью PR #987: ключ погасили «Сбросить подпись», пока плашка была открыта, — «Это не
+    я» отвечает «уже отвязано», а не «уже подтвердили из другого входа»."""
+    await _hotel(portal_hotel.tenant_id)
+    staff_login, user_id = await _staff(portal_hotel)
+    await _login(client, staff_login)
+    await _bind(client, SoftAuthenticator())
+    [device] = await list_passkeys(user_id)
+
+    async with await _client(app) as owner:
+        await _login(owner, staff_login)
+        assert passkey_notice_api.REVOKED_TEXT in (await owner.get(HOME)).text
+        async with await _client(app) as manager:
+            await _login(manager, portal_hotel.login)
+            reset = f"{HOME}/api/team/members/{user_id}/signature-reset"
+            done = await manager.post(reset, json={"password": PASSWORD}, headers=SAME_ORIGIN)
+            assert done.json() == {"passkeys_revoked": 1}
+
+        notice = f"{HOME}/api/passkey-notice/{device.id}"
+        late = await owner.post(
+            f"{notice}/disown", json={"password": PASSWORD}, headers=SAME_ORIGIN
+        )
+        assert late.json() == {"ok": False, "revoked": True}
 
 
 async def test_manager_resets_signature_in_team(

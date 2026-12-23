@@ -253,6 +253,7 @@
    тексты ответов — data-msg-* (разметки в JS нет). #}
 <div class="passkey-notices" data-passkey-notices
      data-msg-disowned="{{ passkey_notice.disowned_text }}" data-msg-gone="{{ passkey_notice.gone_text }}"
+     data-msg-revoked="{{ passkey_notice.revoked_text }}"
      data-msg-password="{{ passkey_notice.password_text }}" data-msg-attempts="{{ passkey_notice.attempts_text }}"
      data-msg-failed="{{ passkey_notice.failed_text }}">
   {% for item in passkey_notice["items"] %}
