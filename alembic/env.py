@@ -26,6 +26,9 @@ from hospitality.channels.common import (
 from hospitality.channels.whatsapp import (
     models as whatsapp_models,  # noqa: F401  (whatsapp_contacts, whatsapp_sent_messages — spec 0102)
 )
+from hospitality.integrations.mailbox.imap_smtp import (
+    models as mailbox_account_models,  # noqa: F401  (mailbox_accounts — spec 0100 §3)
+)
 from hospitality.integrations.pms.opera_report import (
     models as pms_report_models,  # noqa: F401  (pms_report_feeds — spec 0058 §2.4)
 )

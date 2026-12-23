@@ -59,6 +59,7 @@
       return msg.msgMembersChanged;
     }
     if (error.reason === "empty") return msg.msgPickRecipients;
+    if (error.reason === "unknown_template" && msg.msgTemplateGone) return msg.msgTemplateGone;
     return msg.msgFailed;
   }
 
