@@ -43,6 +43,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.ports.pms import (
+    PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
     PmsSnapshot,
@@ -145,6 +146,9 @@ class _FixedAvailability:
 
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None:
         return self.availability
+
+    async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
 
     async def check(self) -> bool:
         return True

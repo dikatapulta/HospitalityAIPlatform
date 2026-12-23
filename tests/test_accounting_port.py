@@ -25,7 +25,15 @@ from hospitality.integrations.accounting import (
 )
 from hospitality.integrations.accounting.onec_xlsx import HEADER
 from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE, build_xlsx
-from hospitality.shared.ports.accounting import AccountingPort, CounterpartyRow, ExportFile
+from hospitality.shared.ports.accounting.core import (
+    DIRECTION_MODES,
+    AccountingDirection,
+    CounterpartyRow,
+    CounterpartyStay,
+    ExchangeMode,
+    ExportFile,
+)
+from hospitality.shared.ports.accounting.port import AccountingPort
 
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 PERIOD = {"period_from": date(2026, 10, 1), "period_to": date(2026, 10, 29)}
@@ -83,8 +91,17 @@ def case(request: pytest.FixtureRequest) -> Case:
     return CASES[request.param]
 
 
+STAY = CounterpartyStay(
+    room_number="512", check_in=date(2026, 10, 20), check_out=date(2026, 10, 23)
+)
+
+
 def counterparty(
-    name: str = "ТОО «Арман»", bin_iin: str = "940140000385", **extra: str
+    name: str = "ТОО «Арман»",
+    bin_iin: str = "940140000385",
+    *,
+    stay: CounterpartyStay | None = STAY,
+    **extra: str,
 ) -> CounterpartyRow:
     values = {
         "company_name": name,
@@ -93,12 +110,9 @@ def counterparty(
         "iik": "KZ86125KZT5004100100",
         "bik": "HSBKKZKX",
         "bank_name": "АО «Народный Банк Казахстана»",
-        "room_number": "512",
-        "check_in": "2026-10-20",
-        "check_out": "2026-10-23",
     }
     values.update(extra)
-    return CounterpartyRow.model_validate(values)
+    return CounterpartyRow.model_validate({**values, "stay": stay})
 
 
 def _texts(row: CounterpartyRow) -> list[str]:
@@ -109,7 +123,7 @@ def _texts(row: CounterpartyRow) -> list[str]:
         row.iik,
         row.bik,
         row.bank_name,
-        row.room_number,
+        row.stay.room_number if row.stay else "",
     ]
 
 
@@ -153,8 +167,27 @@ async def test_filename_has_period_and_extension(case: Case) -> None:
     assert "29.10.2026" in exported.filename or "2026-10-29" in exported.filename
 
 
+async def test_row_without_stay_has_empty_room_and_dates(case: Case) -> None:
+    """Плательщик продаж — реквизиты без проживания (spec 0052 Р-3, spec 0100 §5)."""
+    rows = [counterparty("ТОО Банкет", stay=None), counterparty()]
+
+    exported = await case.make().export_counterparties(rows, **PERIOD)
+
+    assert case.rows(exported.content) == [_texts(row) for row in rows]
+    assert case.rows(exported.content)[0][6] == ""
+
+
 async def test_check_is_ready(case: Case) -> None:
     assert await case.make().check() is True
+
+
+async def test_every_direction_can_exchange_files(case: Case) -> None:
+    """Файловый путь не выключается (ADR-029 п. 2); прочие этапы — только свои у направления."""
+    adapter = case.make()
+
+    for direction in AccountingDirection:
+        modes = adapter.capabilities(direction)
+        assert ExchangeMode.FILE in modes and modes <= DIRECTION_MODES[direction]
 
 
 # --- Excel для 1С ---------------------------------------------------------------
@@ -170,6 +203,14 @@ async def test_xlsx_has_no_formulas_and_every_cell_is_text() -> None:
     cells = list(sheet.iter(f"{_MAIN}c"))
     assert cells and all(cell.get("t") == "s" for cell in cells)
     assert not list(sheet.iter(f"{_MAIN}f"))
+
+
+async def test_xlsx_row_without_stay_keeps_nine_columns() -> None:
+    exported = await OneCXlsxAccountingAdapter().export_counterparties(
+        [counterparty(stay=None)], **PERIOD
+    )
+
+    assert read_xlsx(exported.content)[1][6:] == ["", "", ""]
 
 
 async def test_xlsx_header_dates_type_and_name() -> None:

@@ -14,6 +14,9 @@
 своя задача планировщика, свои колонки той же строки тенанта; повтор — по тому
 же правилу. Порт отдаёт его боту о продлении (`fetch_availability`).
 
+Третий файл — отчёт заездов (spec 0101 §3): его приём пишет #1551, а до него
+`fetch_arrivals` отвечает «отчётов ещё не было».
+
 Токен загрузки — на тенанта, в БД только SHA-256 (ADR-008); plaintext
 печатает один раз выпуск (`python -m hospitality.tools.pms_token`).
 """
@@ -33,6 +36,7 @@ from hospitality.integrations.pms.opera_report.models import PmsReportFeed
 from hospitality.integrations.pms.opera_report.parse import parse_availability, parse_report
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.ports.pms import (
+    PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
     PmsSnapshot,
@@ -119,6 +123,12 @@ class OperaReportPmsAdapter:
             taken_at=feed.availability_taken_at,
             nights=tuple(_night_from_json(night) for night in feed.availability_nights),
         )
+
+    async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        # Отчёт заездов — третий файл этого адаптера (spec 0101 §3); его приём — #1551,
+        # до него файлов не бывает, и ответ контракта — «отчётов ещё не было».
+        del tenant_id
+        return None
 
     async def check(self) -> bool:
         # Источник — таблица в той же БД: её готовность проверяет `/health/ready`,

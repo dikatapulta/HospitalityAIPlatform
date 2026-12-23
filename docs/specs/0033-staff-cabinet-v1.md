@@ -181,7 +181,9 @@
 - Деактивация (`manager` в кабинете): `users.status=deactivated`, все
   `staff_sessions` revoked, memberships revoked — одна транзакция, одно
   действие в UI. Аудит: структурированный лог-событие с actor
-  (`staff.user_deactivated`); отдельная таблица аудита — RBAC v1.
+  (`staff.user_deactivated`); отдельная таблица аудита — RBAC v1. С ревизии ADR-008
+  23.12.2026 (#162) так — у последнего отеля учётки; иначе отключение отзывает только
+  членство этого отеля ([RBAC.md](../RBAC.md) §4).
 - **Бутстрап**: первого `manager` создаёт CLI `tools/staff_bootstrap`
   (onboarding-шаг платформы, по образцу `tools/checkin`); дальше — только
   приглашения из UI. Ничего через env/разработчика (§6 FOUNDATION).

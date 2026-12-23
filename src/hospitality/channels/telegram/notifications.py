@@ -61,7 +61,7 @@ from hospitality.channels.common.store import (
     notification_already_sent,
     record_outbound_message,
 )
-from hospitality.channels.telegram import keyboards, staff_card
+from hospitality.channels.telegram import guest_fallback, keyboards, staff_card
 from hospitality.channels.telegram.client import TelegramSender
 from hospitality.channels.telegram.guest_delivery import deliver_to_guest
 from hospitality.channels.telegram.normalize import CHANNEL
@@ -541,7 +541,15 @@ async def notify_guest_on_request_closed(
         text, translated = composed, False
     else:
         text, translated = await _localize_for_guest(
-            canonical, target_language, translate_provider, deadline
+            canonical,
+            target_language,
+            translate_provider,
+            deadline,
+            fallback=guest_fallback.trilingual(
+                reason_template or template,
+                summary=request.summary,
+                staff_note=request.resolution_note if reason_template is None else None,
+            ),
         )
     # Канал-осознанная доставка (spec 0027 §2, spec 0102 §4.2): telegram — push через
     # sender, web — только запись исходящего, WhatsApp — свой push с окном 24 часа.
@@ -619,14 +627,20 @@ async def _compose_partial(
 
 
 async def _localize_for_guest(
-    canonical: str, target: str, translate_provider: LlmProvider | None, deadline: Deadline
+    canonical: str,
+    target: str,
+    translate_provider: LlmProvider | None,
+    deadline: Deadline,
+    *,
+    fallback: str | None = None,
 ) -> tuple[str, bool]:
     """Текст гостю на целевом языке; возвращает (текст, переводили ли).
 
     Целевой язык считает вызывающая сторона: язык заявки → `default_language`
     тенанта (поле оживает, issue #66) → платформенный «ru». Русский не
-    переводится (канон уже русский); сбой перевода — деградация к каноническому
-    тексту (§7.8: уведомление важнее перевода), с warning-логом.
+    переводится (канон уже русский); сбой перевода — деградация к `fallback` (тот же
+    текст на трёх языках, `guest_fallback.py`) или, без него, к каноническому тексту
+    (§7.8: уведомление важнее перевода), с warning-логом.
     """
     if target == _PLATFORM_FALLBACK_LANGUAGE:
         return canonical, False
@@ -636,7 +650,7 @@ async def _localize_for_guest(
         )
     except AppError as error:
         logger.warning("guest_translation_failed", error_code=error.code, guest_language=target)
-        return canonical, False
+        return fallback or canonical, False
     return translated, True
 
 
