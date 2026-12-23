@@ -37,6 +37,7 @@
       var detail = envelope.details && envelope.details[0];
       failure.reason = detail ? detail.reason : null;
       failure.field = detail ? detail.field : null;
+      failure.text = envelope.message || null;
       throw failure;
     }
     return data || {};
@@ -59,6 +60,8 @@
       return msg.msgMembersChanged;
     }
     if (error.reason === "empty") return msg.msgPickRecipients;
+    // «На основе» при полном потолке вложений — текст сервера, как у «Прикрепить файл».
+    if (error.reason === "unsent_attachments_full" && error.text) return error.text;
     return msg.msgFailed;
   }
 
