@@ -1,16 +1,37 @@
 """`проверка.py` на редкой записке и испорченном архиве (#1700): ответ проверяющему, а не
 трассировка или ложное «не читается». Подмена подписи — `test_memos_archive_verify_unit.py`."""
 
+# ruff: noqa: F811
+
 from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 import zipfile
 from pathlib import Path
 
 import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
 
+from hospitality.shared.db import session_scope
+from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import memos_archive_verify as verify
+from hospitality.staff_portal.tests.conftest import PortalHotel
+from hospitality.staff_portal.tests.test_memos_archive_verify import (
+    People,
+    _archive,
+    _by_passwords,
+    people,  # noqa: F401  (фикстура для pytest)
+)
+from hospitality.staff_portal.tests.test_memos_screens import (
+    app,  # noqa: F401  (фикстура для pytest)
+    fake_push,  # noqa: F401  (фикстура для pytest)
+    shared_redis,  # noqa: F401  (фикстура для pytest)
+    stand,  # noqa: F401  (фикстура для pytest)
+)
+from tests.conftest import fake_file_storage  # noqa: F401  (фикстура для pytest)
 
 
 def test_title_or_text_starting_with_deposit_is_not_refund_fields() -> None:
@@ -72,3 +93,27 @@ def test_key_without_binding_date_is_named(capsys: pytest.CaptureFixture[str]) -
     problems = verify._devices([memo])
     assert problems == [f"у ключа {verify.fingerprint('AAAA')} нет даты привязки"]
     assert f"Внимание: {problems[0]}" in capsys.readouterr().out
+
+
+async def test_password_memo_edited_in_database_is_named(
+    stand: dict[str, AsyncClient],
+    portal_hotel: PortalHotel,
+    people: People,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Всё подтверждено паролями, содержимое правлено в базе: ключу сверять нечего, лист собран
+    из той же правленой строки — правку называет отметка программы `content_intact`, и код 1
+    (до #1700 — «Лист: совпадает», «других расхождений: 0», код 0)."""
+    memo_id = await _by_passwords(stand, portal_hotel, people)
+    with tenant_context(portal_hotel.tenant_id):
+        async with session_scope() as session:
+            await session.execute(
+                text("UPDATE memos SET based_on_id = id WHERE id = :id"),
+                {"id": uuid.UUID(memo_id)},
+            )
+    path = await _archive(stand, tmp_path)
+    assert verify.main([str(path)]) == 1
+    out = capsys.readouterr().out
+    assert f"  Лист: {verify.EDITED_IN_DATABASE}" in out
+    assert "— не сходится" not in out and "других расхождений: 1." in out

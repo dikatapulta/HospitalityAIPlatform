@@ -104,6 +104,11 @@ CALC_NONE: Final = (
 )
 DECISIONS: Final = {"by_rules": "По инструкции", "no_retention": "Без удержания", "other": "Другое"}
 IN_COMMENT: Final = "в комментарии"
+# `content_intact: false` — программа при сборке архива пересчитала хэш, и он не сошёлся с
+# отправленным: правка видна и там, где всё подтверждено паролем и ключу сверять нечего.
+EDITED_IN_DATABASE: Final = (
+    "по отметке программы содержимое записки изменено в базе после отправки (content_intact)"
+)
 # Алгоритмы ключей, которые кабинет принимает при привязке устройства (COSE).
 ES256: Final = -7
 EDDSA: Final = -8
@@ -646,6 +651,8 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     say(f"{memo['number']} — {memo['content'][2]}")
     sheet = archive.read(f"{SHEETS_DIR}/{PurePosixPath(name).stem}.html")
     problems = roster_problems(memo) + revision_problems(memo)
+    if memo.get("content_intact") is False:
+        problems.append(EDITED_IN_DATABASE)
     if sheet is None:
         problems.append("листа записки в архиве нет")
     else:
