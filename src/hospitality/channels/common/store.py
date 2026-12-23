@@ -16,7 +16,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, NamedTuple
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, false, func, not_, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from hospitality.channels.base import NormalizedMessage
@@ -218,8 +218,18 @@ async def load_dialog_history(
     `DESC + LIMIT`), но в хронологическом порядке — как история диалога.
     Входящие длиннее `MAX_GUEST_MESSAGE_CHARS` пропускаются: модель их не
     видела (отказ по длине, spec 0023 §5) и не должна платить за них 20 ходов.
+    Входящие новее текущего тоже пропускаются: их записал канал, пока этот ход ждал
+    замка, и ответит на них свой ход — иначе гость получил бы на них два ответа.
     """
     async with session_scope() as session:
+        current_at = await session.scalar(
+            select(Message.created_at).where(Message.id == exclude_message_id)
+        )
+        later_inbound = (
+            and_(Message.direction == MessageDirection.INBOUND, Message.created_at > current_at)
+            if current_at is not None
+            else false()
+        )
         rows = await session.execute(
             select(Message.direction, Message.text)
             .where(
@@ -231,6 +241,7 @@ async def load_dialog_history(
                     Message.direction != MessageDirection.INBOUND,
                     func.char_length(func.coalesce(Message.text, "")) <= MAX_GUEST_MESSAGE_CHARS,
                 ),
+                not_(later_inbound),
             )
             .order_by(Message.created_at.desc(), Message.id.desc())
             .limit(MAX_HISTORY_MESSAGES)

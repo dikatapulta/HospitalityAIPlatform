@@ -21,9 +21,7 @@ from typing import Final
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.mentor.codex import is_draft_status
 from hospitality.modules.mentor.models import (
-    MentorCodex,
     MentorCodexArticle,
     MentorExamAttempt,
     QuizGrade,
@@ -33,6 +31,7 @@ from hospitality.modules.mentor.service import (
     ERR_MENTOR_CODEX_MISSING,
     QUIZ_MIN_ARTICLE_CHARS,
     _quiz_candidates,
+    approval_in,
     has_codex,
 )
 from hospitality.shared.db import session_scope, utc_now
@@ -83,6 +82,7 @@ async def start_exam(
             user_id,
             assignment_id=None,
             chapter=None if chapter_number is None else (chapter_number, chapter_title or ""),
+            scope=None if chapter_number is None else [chapter_number],
             question_count=question_count,
             pass_percent=pass_percent,
         )
@@ -112,12 +112,18 @@ async def add_attempt(
     *,
     assignment_id: uuid.UUID | None,
     chapter: tuple[int, str] | None,
+    scope: Collection[int] | None,
     question_count: int,
     pass_percent: int,
 ) -> ExamAttemptRead:
     """Строка попытки: тема (`chapter` — номер и снимок названия, `None` — весь кодекс
-    или тема назначения), снимок настроек отеля и статуса кодекса (spec 0072 §6)."""
-    meta = await session.scalar(select(MentorCodex.meta))
+    или тема назначения), снимок настроек отеля и утверждения глав попытки.
+
+    `scope` — главы, из которых пойдут вопросы (`None` — весь кодекс): хоть одна не
+    утверждена — попытка пробная (`on_draft_codex`, spec 0110 §3.2). Редакция без строк
+    «Утверждена:» — по шапке, как до глав (spec 0072 §6).
+    """
+    approval = await approval_in(session)
     attempt = MentorExamAttempt(
         user_id=user_id,
         assignment_id=assignment_id,
@@ -125,7 +131,7 @@ async def add_attempt(
         chapter_title=None if chapter is None else chapter[1],
         question_count=question_count,
         pass_percent=pass_percent,
-        on_draft_codex=meta is not None and is_draft_status(meta),
+        on_draft_codex=not approval.approves_all(scope),
         started_at=utc_now(),
     )
     session.add(attempt)

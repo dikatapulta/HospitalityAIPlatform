@@ -57,9 +57,10 @@ def chat_code_scope(kind: guests_api.GuestIdentityKind) -> str:
     return f"guest_code_verify_{kind.value}"
 
 
-# Код — шесть цифр в конце сообщения (`482913`, `482-913`, `482 913`); комната —
-# последнее слово с цифрой перед ним. Потолок длины комнаты — колонка `stays.room_number`.
-_ATTEMPT = re.compile(r"^(?P<head>.*?)(?P<code>\d{3}[ -]?\d{3})\W*$", re.DOTALL)
+# Код — шесть цифр в конце сообщения (`482913`, `482-913`, `482 913`), отдельным словом:
+# хвост телефона «+77012345678» — не код; комната — последнее слово с цифрой перед ним.
+# Потолок длины комнаты — колонка `stays.room_number`.
+_ATTEMPT = re.compile(r"^(?P<head>.*?)(?<!\w)(?P<code>\d{3}[ -]?\d{3})\W*$", re.DOTALL)
 _WORD = re.compile(r"\w[\w-]*")
 _ROOM_MAX_LENGTH: Final = 20
 

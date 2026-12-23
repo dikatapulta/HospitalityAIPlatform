@@ -94,6 +94,14 @@ from hospitality.ai.urgency import EmergencyKind
         ("I can't find my mom", EmergencyKind.CHILD, "en"),
         ("my mom left and hasn't come back", EmergencyKind.CHILD, "en"),
         ("I'm alone and scared", EmergencyKind.CHILD, "en"),
+        # Второй признак — на следующей строке того же сообщения (ревью PR #1258, П-5).
+        ("мама ушла\nмне страшно", EmergencyKind.CHILD, "ru"),
+        ("я боюсь\nмама ушла", EmergencyKind.CHILD, "ru"),
+        ("я один в номере\nмне страшно", EmergencyKind.CHILD, "ru"),
+        ("анам кетті\nқорқамын", EmergencyKind.CHILD, "kk"),
+        ("жалғызбын\nқорқамын", EmergencyKind.CHILD, "kk"),
+        ("my mom went out\nand hasn't come back", EmergencyKind.CHILD, "en"),
+        ("I'm alone\nI'm scared", EmergencyKind.CHILD, "en"),
         ("my son is missing", EmergencyKind.CHILD, "en"),
         ("Я больше не хочу жить.", EmergencyKind.CRISIS, "ru"),
         ("не хочу жить в этом мире", EmergencyKind.CRISIS, "ru"),
@@ -105,6 +113,18 @@ from hospitality.ai.urgency import EmergencyKind
         ("I don't want to live anymore.", EmergencyKind.CRISIS, "en"),
         ("I want to die", EmergencyKind.CRISIS, "en"),
         ("I'm going to kill myself", EmergencyKind.CRISIS, "en"),
+        # «Не хочу умереть» — не кризис, когда рядом названо ЧП (ревью PR #1258, П-1):
+        # гость получает текст своего ЧП; без него — по-прежнему перехват.
+        ("Пожар! помогите, я не хочу умереть", EmergencyKind.FIRE, "ru"),
+        ("I don't want to die, there's smoke everywhere", EmergencyKind.FIRE, "en"),
+        ("I do not want to die, my husband is unconscious", EmergencyKind.MEDICAL, "en"),
+        ("помогите, я не хочу умереть", EmergencyKind.CRISIS, "ru"),
+        ("please, I don't want to die", EmergencyKind.CRISIS, "en"),
+        # Щит отрицания не шире последней строки списка (ревью PR #1725).
+        ("please help i don't want die", EmergencyKind.CRISIS, "en"),
+        ("i dont wanna die", EmergencyKind.CRISIS, "en"),
+        ("my wife does not want to die", EmergencyKind.CRISIS, "en"),
+        ("he doesn’t want to die", EmergencyKind.CRISIS, "en"),
         # Проводка своими словами (#1288) — фразы сыгранного гостя 03.12, на которые
         # персонал не узнавал ничего, и парные строки к щитам ниже.
         (
@@ -123,6 +143,21 @@ from hospitality.ai.urgency import EmergencyKind
         ("розеткадан ұшқын шығып жатыр", EmergencyKind.FIRE, "kk"),
         ("күйген пластиктің иісі бар", EmergencyKind.FIRE, "kk"),
         ("the socket in the bathroom is sparking", EmergencyKind.FIRE, "en"),
+        # Голое «spark» — где бы искра ни была; щит — только машина (ревью PR #1725).
+        ("there's a spark from the light switch", EmergencyKind.FIRE, "en"),
+        ("a spark came out of the switch", EmergencyKind.FIRE, "en"),
+        ("I saw a spark when I plugged in my phone", EmergencyKind.FIRE, "en"),
+        ("There was a spark when I plugged in my charger", EmergencyKind.FIRE, "en"),
+        ("electric spark in my room", EmergencyKind.FIRE, "en"),
+        ("spark from the power strip", EmergencyKind.FIRE, "en"),
+        ("the kettle made a spark", EmergencyKind.FIRE, "en"),
+        ("sparks from the outlet!", EmergencyKind.FIRE, "en"),
+        ("there's a spark from the socket", EmergencyKind.FIRE, "en"),
+        ("a spark came out of the outlet", EmergencyKind.FIRE, "en"),
+        ("the charger sparked", EmergencyKind.FIRE, "en"),
+        ("розетка искрится", EmergencyKind.FIRE, "ru"),
+        # Щит игристого — только у «искрится» (ревью PR #1725).
+        ("пролили вино искрит розетка", EmergencyKind.FIRE, "ru"),
         ("it smells like burnt plastic", EmergencyKind.FIRE, "en"),
         ("the outlet is melting", EmergencyKind.FIRE, "en"),
         ("浴室的插座一直在冒火花，还有一股塑料烧焦的味道", EmergencyKind.FIRE, "zh"),
@@ -134,6 +169,11 @@ from hospitality.ai.urgency import EmergencyKind
         ("PRİZDEN KIVILCIMLAR ÇIKIYOR", EmergencyKind.FIRE, "tr"),
         ("odada yangın var", EmergencyKind.FIRE, "tr"),
         ("prizden duman çıkıyor", EmergencyKind.FIRE, "tr"),
+        # Латинская клавиатура без турецких букв: ç→c, ı→i, ş→s (ревью PR #1291).
+        ("kivilcim cikiyor prizden", EmergencyKind.FIRE, "tr"),
+        ("odada yangin var", EmergencyKind.FIRE, "tr"),
+        ("yanik plastik kokusu var", EmergencyKind.FIRE, "tr"),
+        ("yanmis kablo kokusu geliyor", EmergencyKind.FIRE, "tr"),
         ("बाथरूम का सॉकेट चिंगारी दे रहा है", EmergencyKind.FIRE, "hi"),
         ("कमरे में आग लगी है", EmergencyKind.FIRE, "hi"),
         ("कमरे में धुआँ है", EmergencyKind.FIRE, "hi"),
@@ -279,6 +319,13 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         "можно поплавать в бассейне?",
         "Ұшқын деген досым келеді",
         "sparkling water, please",
+        # Chevrolet Spark — частая машина в РК; «Искра» — имя, игристое искрится (ревью PR #1291).
+        "I have a Chevrolet Spark, where can I park?",
+        "Where can I park my Spark?",
+        "my Spark is in the parking lot, can I charge my phone there?",
+        "do you sell spark plugs?",
+        "Мы встречаемся у Искры в лобби",
+        "шампанское искрится, спасибо за подарок",
         "the toast is burnt",
         "my ice cream melted",
         # Китайский без пробелов: «一起火锅» — «вместе на хого»; «焦味» у кофе — вкус.
@@ -287,6 +334,8 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         # Пожарный выход и лестница, сигарета соседа, свет не горит — не пожар.
         "Yangın çıkışı nerede?",
         "yangın merdiveni nerede",
+        "yangin cikisi nerede?",
+        "Kivilcim Hanim ile gorusmek istiyorum",
         "sigara dumanı geliyor, odayı değiştirebilir miyim?",
         "Kıvılcım Hanım ile görüşmek istiyorum",
         "ışık yanmıyor",
@@ -326,6 +375,10 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         "өрт шығатын есік қайда?",
         "полиция бөлімі қайда?",
         "темекі түтіні шығып тұр",
+        # Перенос строки не делает обычные слова взрослого ЧП (П-5): «страшно хочу» —
+        # усилитель, без второго признака «мама ушла» — не ЧП.
+        "Мама ушла на завтрак.\nСтрашно хочу есть, когда откроется ресторан?",
+        "мама ушла на завтрак\nво сколько закрывается ресторан?",
         "",
     ],
 )
@@ -361,8 +414,8 @@ def test_emergency_reply_without_room_dial_names_no_digit() -> None:
 def test_crisis_reply_hears_the_guest_and_sends_to_reception() -> None:
     """У кризиса свой текст (#1255): сначала — что человека услышали.
 
-    Действие то же, что у ЧП, — ресепшен с цифрой и телефоном; лифт и ребёнок
-    получают общий текст.
+    Действие то же, что у ЧП, — ресепшен с цифрой и телефоном; ребёнок получает
+    общий текст.
     """
     reply = urgency.emergency_reply(
         "ru", "+7 727 000 00 00", reception_room_dial="0", kind=EmergencyKind.CRISIS
@@ -373,11 +426,34 @@ def test_crisis_reply_hears_the_guest_and_sends_to_reception() -> None:
         "Там выслушают и помогут.\n"
         "📞 Ресепшен: +7 727 000 00 00"
     )
-    for kind in (EmergencyKind.LIFT, EmergencyKind.CHILD):
-        assert urgency.emergency_reply("ru", None, kind=kind) == urgency.emergency_reply("ru", None)
+    assert urgency.emergency_reply("ru", None, kind=EmergencyKind.CHILD) == urgency.emergency_reply(
+        "ru", None
+    )
 
 
-@pytest.mark.parametrize("kind", [None, EmergencyKind.CRISIS])
+def test_lift_reply_sends_to_call_button_and_mobile() -> None:
+    """Из кабины не позвонить с телефона в номере и не подойти к стойке (#1694):
+    кнопка связи в кабине и мобильный — строка 📞; цифры из номера нет."""
+    reply = urgency.emergency_reply(
+        "ru", "+7 727 000 00 00", reception_room_dial="0", kind=EmergencyKind.LIFT
+    )
+    assert reply == (
+        "Нажмите в кабине кнопку связи с диспетчером и позвоните на ресепшен "
+        "с мобильного телефона. Не пытайтесь выбраться сами.\n"
+        "📞 Ресепшен: +7 727 000 00 00"
+    )
+    for language in ("ru", "kk", "en"):
+        for dial in (None, "0"):
+            text = urgency.emergency_reply(
+                language, None, reception_room_dial=dial, kind=EmergencyKind.LIFT
+            )
+            assert text == urgency._LIFT[language]
+            assert "0" not in text
+    assert "в номере" not in urgency._LIFT["ru"]
+    assert "стойк" not in urgency._LIFT["ru"]
+
+
+@pytest.mark.parametrize("kind", [None, EmergencyKind.CRISIS, EmergencyKind.LIFT])
 @pytest.mark.parametrize(
     ("language", "staff_word"),
     [
@@ -457,6 +533,8 @@ def test_every_marker_language_has_its_own_text() -> None:
         crisis = kind is EmergencyKind.CRISIS
         with_dial = urgency._CRISIS_DIAL if crisis else urgency._GO_TO_RECEPTION_DIAL
         without_dial = urgency._CRISIS if crisis else urgency._GO_TO_RECEPTION
+        if kind is EmergencyKind.LIFT:
+            assert language in urgency._LIFT, (kind, language)
         assert language in with_dial, (kind, language)
         assert language in without_dial, (kind, language)
         assert language in urgency._RECEPTION_LABEL, (kind, language)
@@ -484,3 +562,4 @@ def test_unknown_language_degrades_to_russian(language: str | None) -> None:
     assert urgency.emergency_reply(
         language, None, kind=EmergencyKind.CRISIS
     ) == urgency.emergency_reply("ru", None, kind=EmergencyKind.CRISIS)
+    assert urgency.emergency_reply(language, None, kind=EmergencyKind.LIFT) == urgency._LIFT["ru"]

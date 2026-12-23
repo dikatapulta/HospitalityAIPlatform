@@ -10,6 +10,11 @@ import-linter). Здесь нет логики, только контракт. H
 
 from __future__ import annotations
 
+from hospitality.modules.guests.arrival_links import (
+    attach_arrival_link,
+    booking_refs_in_house,
+    existing_stay_ids,
+)
 from hospitality.modules.guests.arrivals import (
     count_stays_checked_in_between,
     list_stays_checked_in_between,
@@ -43,6 +48,9 @@ from hospitality.modules.guests.schemas import (
     MAX_GUESTS_PER_STAY,
     ROOM_NUMBER_PATTERN,
     ActiveGuestSession,
+    ArrivalAttachOutcome,
+    ArrivalLinkAttach,
+    ArrivalLinkAttachResult,
     GuestSessionBind,
     GuestSessionGrant,
     GuestSessionStart,
@@ -93,6 +101,9 @@ __all__ = [
     "ROOM_NUMBER_PATTERN",
     "WEB_IDENTITY_KIND",
     "ActiveGuestSession",
+    "ArrivalAttachOutcome",
+    "ArrivalLinkAttach",
+    "ArrivalLinkAttachResult",
     "GuestIdentityKind",
     "GuestSessionBind",
     "GuestSessionGrant",
@@ -110,6 +121,8 @@ __all__ = [
     "StayRead",
     "StaySource",
     "StayStatus",
+    "attach_arrival_link",
+    "booking_refs_in_house",
     "check_in",
     "check_out",
     "close_overdue_stays",
@@ -117,6 +130,7 @@ __all__ = [
     "count_stay_sessions",
     "count_stays_checked_in_between",
     "delete_expired_stay_data",
+    "existing_stay_ids",
     "extend_stay",
     "find_active_stay",
     "format_access_code",
