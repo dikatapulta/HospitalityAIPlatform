@@ -55,6 +55,16 @@ def test_stale_copy_alerts_once_and_recovers() -> None:
     assert "9 ч" in recovery[0]
 
 
+def test_first_alert_just_past_threshold_reads_above_it() -> None:
+    """48,02 ч — «49 ч (порог 48 ч)», а не «48 ч»: сработала не без причины (#1695)."""
+    monitor = make_monitor(offsite_max_age_hours=48.0)
+    probe = OffsiteProbe(age_seconds=48.02 * _HOUR)
+
+    stale = monitor.evaluate(ready_probe(ok=True, offsite=probe), now=0.0)
+
+    assert len(stale) == 1 and "49 ч (порог 48 ч)" in stale[0]
+
+
 def test_missing_stamp_is_an_alert_not_silence() -> None:
     """Метки нет — копию вне сервера не забирали ни разу: это и есть отказ."""
     monitor = make_monitor(offsite_max_age_hours=48.0)
@@ -146,4 +156,5 @@ def test_run_alerter_reports_stale_stamp_from_disk(
 
     texts = [message["text"] for message in stack.sent_messages]
     assert len(texts) == 1, texts
-    assert ERR_OFFSITE_STALE in texts[0] and "60 ч (порог 48 ч)" in texts[0]
+    # Метка — 60 ч и секунды прогона назад: часы вверх (#1695) — «61 ч».
+    assert ERR_OFFSITE_STALE in texts[0] and "61 ч (порог 48 ч)" in texts[0]

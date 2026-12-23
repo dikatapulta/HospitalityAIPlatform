@@ -138,6 +138,23 @@ async def test_buttons_stand_under_done_and_not_under_cancel(stand: Stand) -> No
     ]
 
 
+async def test_feedback_failure_drops_buttons_not_the_history(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сбой оценок (#1687) — без кнопок, а не 500 всей истории: на старте страница по 500
+    уводила гостя на экран кода."""
+    await _closed_request(stand)
+
+    async def broken(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("feedback states blip")
+
+    monkeypatch.setattr(
+        "hospitality.channels.web.feedback.states.feedback_api.feedback_states", broken
+    )
+
+    assert await _feedback_by_message(stand) == [None]
+
+
 async def test_thumbs_down_then_comment_reaches_the_card(stand: Stand) -> None:
     request_id = str(await _closed_request(stand))
 

@@ -167,6 +167,13 @@ OpenAI → нет» (подписи уровней, служб и галочек
   `#12 (15.10) · Уборка · 305`. Иначе её не отличить от сегодняшней `#12`.
 - Сортировка — новые сверху, страница 200 строк, ссылка «Показать более ранние» (`offset`,
   канон `list_requests`). Время — `ЧЧ:ММ` по поясу отеля.
+- Плотный вид (#1684): над фильтрами — семь дней ссылками. Это последняя неделя отеля, если
+  выбранный день в ней, иначе выбранный день посередине. У дня — число строк с фильтрами
+  страницы и границей старшего: один запрос `count_staff_actions` по индексу
+  `(tenant_id, occurred_at)`. У выбранного дня оно же стоит справа от фильтров — «N записей».
+  Запись — одна строка, не влезло — многоточие; строка в фокусе (Tab, щелчок, касание)
+  показывает текст целиком. Час — свой `<tbody>`, шапка столбцов липнет к верху окна. На
+  телефоне — две строки.
 - Тексты страницы — §4.
 
 ### 2.5. Срок хранения
@@ -186,7 +193,9 @@ OpenAI → нет» (подписи уровней, служб и галочек
   делает только `session.add` и не открывает свою транзакцию.
 - `list_staff_actions(*, day_start: datetime, day_end: datetime, actor_login: str | None,
   actions: frozenset[StaffAction] | None, limit: int, offset: int) -> list[StaffActionRead]`
-  и `list_staff_action_logins() -> list[str]` открывают свой `session_scope()`.
+  и `list_staff_action_logins() -> list[str]` открывают свой `session_scope()`;
+  `count_staff_actions(*, windows, actor_login, actions, category_ids=None) -> list[int]` —
+  числа дней полосы (#1684), фильтры — те же.
 - `delete_staff_actions_before(cutoff: datetime) -> int`.
 - `requests.api.ActingUser` = `StaffActor` (реэкспорт); `create_request(data, *, acting_user=None)`.
 - `guests.api.check_in/check_out/move_stay/extend_stay/reissue_access_code(..., *, acting_user=None)`;

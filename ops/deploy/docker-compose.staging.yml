@@ -104,6 +104,12 @@ services:
     # Этот же предел у разовых `run --rm app` деплоя: миграции и сид.
     mem_limit: ${APP_MEM_LIMIT:-1536m}
     cpus: ${APP_CPUS:-1.0}
+    # Выкатка останавливает app посреди хода гостя: uvicorn по SIGTERM дожидается
+    # открытых запросов, а docker без этой строки убивает его через 10 с. Ход —
+    # до GUEST_TURN_DEADLINE_SECONDS (25 с, channels/common/guest_turn.py) и запись
+    # реплики; убитый ход оставляет гостя без ответа: повтор с тем же
+    # client_message_id — duplicate (#1695). Держит tests/test_compose_stop_grace.py.
+    stop_grace_period: 40s
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
