@@ -102,7 +102,7 @@ def test_section_required_keeps_server_reason() -> None:
     [
         ("ERR-AUTH-003", "Only the superadmin can do this"),
         ("ERR-PLATFORM-005", "Tenant config is not set: onboarding is not finished"),
-        ("ERR-INTERNAL-001", "Internal server error"),
+        ("ERR-PLATFORM-001", "Internal server error"),
     ],
 )
 def test_english_server_text_never_reaches_the_screen(code: str, message: str) -> None:
@@ -112,5 +112,5 @@ def test_english_server_text_never_reaches_the_screen(code: str, message: str) -
 
 
 def test_unknown_refusal_and_broken_answer_show_generic_text() -> None:
-    assert refusal_text(500, _envelope("ERR-INTERNAL-001", "Internal server error")) == FAILED_TEXT
+    assert refusal_text(500, _envelope("ERR-PLATFORM-001", "Internal server error")) == FAILED_TEXT
     assert refusal_text(502, None) == FAILED_TEXT
