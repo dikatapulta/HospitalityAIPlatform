@@ -16,6 +16,7 @@
  *   Объяснительная (PR 5б): черновик, «Дополнить» и «Подать» — как черновик записки;
  *     требование — «Получил(а)» окном подтверждения, «Отозвать требование» — POST без него,
  *     «Затребовать объяснение» — фото multipart.
+ *   [data-memo-register] — список рядом с карточкой: докрутить до открытой записки (#1683).
  * Тексты — data-msg-*; всё — textContent, разметки в JS нет.
  */
 (function () {
@@ -353,6 +354,13 @@
   if (paged && document.querySelector(".memo-paper")) document.documentElement.classList.add("memo-paged");
 
   /* ---------- Карточка ---------- */
+
+  /* Список рядом с запиской: открытая — в видимой части списка, страница не прыгает. */
+  var register = document.querySelector("[data-memo-register]");
+  var opened = register && register.querySelector("[aria-current]");
+  if (opened && opened.getBoundingClientRect().bottom > window.innerHeight) {
+    register.scrollTop = opened.offsetTop - register.clientHeight / 3;
+  }
 
   var card = document.querySelector("[data-memo-card]");
   if (!card) return;

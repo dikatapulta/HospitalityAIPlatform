@@ -9,9 +9,10 @@
 (spec 0043 §2.3) и сверка со снимком Opera (spec 0058 §2.5) — без строки
 менеджер не узнал бы, кто заселил, переселил или выписал комнату.
 
-Читают страница кабинета (`list_staff_actions`, `list_staff_action_logins`),
-итоги по сотруднику (`list_request_events`, spec 0065) и ретеншн
-(`delete_staff_actions_before`, срок — как у текстов гостей, spec 0032).
+Читают страница кабинета (`list_staff_actions`, `list_staff_action_logins`,
+`count_staff_actions` — числа на плашках дней, #1684), итоги по сотруднику
+(`list_request_events`, spec 0065) и ретеншн (`delete_staff_actions_before`,
+срок — как у текстов гостей, spec 0032).
 Все функции работают в контексте тенанта под RLS (P-4).
 
 Текстов гостя и примечаний в журнале нет по построению — у `StaffActionRecord`
@@ -23,11 +24,12 @@ PII: в логи не пишутся. Должность и этап подпи�
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, delete, false, or_, select
+from sqlalchemy import ColumnElement, and_, delete, false, func, or_, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -150,14 +152,10 @@ async def list_staff_actions(
     перекрываются (канон `list_requests`).
     """
     query = select(StaffActionLog).where(
-        StaffActionLog.occurred_at >= day_start, StaffActionLog.occurred_at < day_end
+        StaffActionLog.occurred_at >= day_start,
+        StaffActionLog.occurred_at < day_end,
+        *_page_filters(actor_login, actions, category_ids),
     )
-    if category_ids is not None:
-        query = query.where(_in_services(category_ids))
-    if actor_login is not None:
-        query = query.where(StaffActionLog.actor_login == actor_login)
-    if actions is not None:
-        query = query.where(StaffActionLog.action.in_(actions))
     async with session_scope() as session:
         rows = await session.scalars(
             query.order_by(StaffActionLog.occurred_at.desc(), StaffActionLog.id)
@@ -165,6 +163,53 @@ async def list_staff_actions(
             .offset(offset)
         )
         return [StaffActionRead.model_validate(row) for row in rows]
+
+
+async def count_staff_actions(
+    *,
+    windows: Sequence[tuple[datetime, datetime]],
+    actor_login: str | None,
+    actions: frozenset[StaffAction] | None,
+    category_ids: frozenset[uuid.UUID] | None = None,
+) -> list[int]:
+    """Сколько строк журнала в каждом полуинтервале `windows` с фильтрами страницы —
+    числа на плашках дней «Журнала изменений» (#1684), в порядке `windows`.
+
+    Один запрос: общий диапазон `[min начала, max конца)` идёт по индексу
+    `(tenant_id, occurred_at)`, каждое окно — свой `count(*) FILTER`. Фильтры и
+    граница службы — те же, что у `list_staff_actions`."""
+    if not windows:
+        return []
+    counters = [
+        func.count().filter(
+            and_(StaffActionLog.occurred_at >= start, StaffActionLog.occurred_at < end)
+        )
+        for start, end in windows
+    ]
+    query = select(*counters).where(
+        StaffActionLog.occurred_at >= min(start for start, _ in windows),
+        StaffActionLog.occurred_at < max(end for _, end in windows),
+        *_page_filters(actor_login, actions, category_ids),
+    )
+    async with session_scope() as session:
+        row = (await session.execute(query)).one()
+        return [int(count) for count in row]
+
+
+def _page_filters(
+    actor_login: str | None,
+    actions: frozenset[StaffAction] | None,
+    category_ids: frozenset[uuid.UUID] | None,
+) -> list[ColumnElement[bool]]:
+    """Фильтры страницы «Журнал изменений»: сотрудник, действие, граница службы."""
+    conditions: list[ColumnElement[bool]] = []
+    if category_ids is not None:
+        conditions.append(_in_services(category_ids))
+    if actor_login is not None:
+        conditions.append(StaffActionLog.actor_login == actor_login)
+    if actions is not None:
+        conditions.append(StaffActionLog.action.in_(actions))
+    return conditions
 
 
 async def list_staff_action_logins(

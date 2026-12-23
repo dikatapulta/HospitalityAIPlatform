@@ -394,6 +394,19 @@ concierge_source_calls_total = Counter(
     "отказ или ответ не по формату (ERR-CONCIERGE-001/002)",
     labelnames=("source", "outcome"),
 )
+speech_calls_total = Counter(
+    "speech_calls_total",
+    "Вызовы порта речи «Наставника» (ADR-035): operation — transcribe | synthesize; outcome — "
+    "ok | rejected — звук не принят (ERR-SPEECH-003) | busy — сервис занят (ERR-SPEECH-002) | "
+    "unavailable — нет ответа (ERR-SPEECH-001) | error — дефект адаптера",
+    labelnames=("backend", "operation", "outcome"),
+)
+speech_call_duration_seconds = Histogram(
+    "speech_call_duration_seconds",
+    "Время ответа порта речи с любым исходом (ADR-035 п. 10): успевает ли сервис речи",
+    labelnames=("backend", "operation"),
+    buckets=(0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0),
+)
 outbox_pending_events = Gauge(
     "outbox_pending_events",
     "События outbox в очереди на доставку (не доставлены и не похоронены); NaN — БД недоступна",
@@ -854,6 +867,17 @@ def record_concierge_source_call(source: str, outcome: str) -> None:
     ответ из кэша адаптера запросом не считается.
     """
     concierge_source_calls_total.labels(source=source, outcome=outcome).inc()
+
+
+def record_speech_call(backend: str, operation: str, outcome: str, elapsed_seconds: float) -> None:
+    """Учесть вызов порта речи (зовёт `integrations/speech/metered.py`, ADR-035).
+
+    Без лейбла тенанта, как `record_concierge_source_call`: сервис речи один на контур.
+    """
+    speech_calls_total.labels(backend=backend, operation=operation, outcome=outcome).inc()
+    speech_call_duration_seconds.labels(backend=backend, operation=operation).observe(
+        elapsed_seconds
+    )
 
 
 def record_escalation_request(outcome: str) -> None:

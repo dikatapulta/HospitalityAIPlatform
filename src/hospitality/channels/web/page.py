@@ -187,7 +187,8 @@ _PAGE: Final = tight_html(
   <div class="row">
     __DOCUMENTS_CLIP__
     __PHOTO_BUTTON__
-    <div class="field glass"><input id="text" autocomplete="off" enterkeyhint="send"></div>
+    <div class="field glass"><input id="text" autocomplete="off" enterkeyhint="send"
+      maxlength="4000"></div>
     <button class="circle send" id="send" type="submit"><svg viewBox="0 0 24 24"
       aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
   </div>
