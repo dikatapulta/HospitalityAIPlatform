@@ -140,10 +140,19 @@ def test_match_rooms_filters_and_orders_top_down() -> None:
         {
             "number": 4,
             "kind": "rooms",
+            "sellable": True,
             "rooms": [
                 {"number": "402", "side": "south", "type_key": "standard"},
                 {"number": "401", "side": "north", "type_key": "standard"},
             ],
+        }
+    )
+    # Помесячный этаж — номера есть, но не в продаже: подбор их не предлагает (#808).
+    document["floors"].append(
+        {
+            "number": 5,
+            "kind": "rooms",
+            "rooms": [{"number": "501", "side": "north", "type_key": "standard"}],
         }
     )
     scene = showroom_api.parse_scene(json.dumps(document))
