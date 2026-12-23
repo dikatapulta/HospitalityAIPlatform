@@ -44,7 +44,7 @@
     return true;
   }
 
-  /* Вкладки панели и карточки «Просрочено» / «Открытые заявки» над ней. */
+  /* Вкладки панели и метка «Просрочено» карточки «Заявки» над ней. */
   document.addEventListener("click", function (event) {
     var trigger = event.target.closest("[data-home-tab]");
     if (!trigger || !selectTab(trigger.dataset.homeTab)) return;

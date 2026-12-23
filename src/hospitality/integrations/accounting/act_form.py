@@ -7,10 +7,10 @@
 
 from __future__ import annotations
 
-import re
 from typing import Final
 
-from hospitality.shared.ports.accounting import ActDocument, ActParty
+from hospitality.integrations.accounting.xlsx import filename_part
+from hospitality.shared.ports.accounting.documents import ActDocument, ActParty
 
 TITLE: Final = "АКТ ВЫПОЛНЕННЫХ РАБОТ (ОКАЗАННЫХ УСЛУГ)*"
 FORM_NAME: Final = "Форма Р-1"
@@ -60,13 +60,11 @@ FOOTNOTES: Final = (
     "***Заполняется в случае наличия отчета о научных исследованиях, маркетинговых, "
     "консультационных и прочих услугах.",
 )
-# Знаки, которых не вынесет имя файла в «Сохранить как» на Windows и macOS.
-_FILENAME_UNSAFE: Final = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
 def act_filename(act: ActDocument, extension: str) -> str:
     """«АВР № 15 от 11.11.2026.xlsx»; знаки, недопустимые в имени файла, — дефис."""
-    number = _FILENAME_UNSAFE.sub("-", act.number)
+    number = filename_part(act.number)
     return f"АВР № {number} от {act.composed_on:%d.%m.%Y}.{extension}"
 
 

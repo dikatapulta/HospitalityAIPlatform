@@ -1,18 +1,20 @@
-{# Главная кабинета v3 (issue #635, PR 2; макет основателя 02.11). Контекст —
-   home.build_home_context:
+{# Главная кабинета v3 (issue #635, PR 2), раскладка Liquid Glass — #1683. Контекст —
+   home.build_home_context, карточки — home_cards.py:
    - шапка: дата и приветствие по часам отеля, summary — строка-итог (tone:
      urgent — невзятая срочная, #1223 / warn / ok / muted). Рядом — «Новая заявка» (окно
      каркаса — data-new-request-open, #636) и «Передать смену» (handover_href — только у кого
-     открыт раздел): капсулой справа наверху, при прокрутке остаётся на виду (#1682), поэтому
-     в разметке она перед шапкой; на телефоне обе — под приветствием, «+» каркаса здесь нет (#852);
+     открыт раздел): на компьютере капсулой справа наверху, при прокрутке остаётся на виду
+     (#1682), на телефоне — под приветствием, «+» каркаса здесь нет (#852);
    - escalation_notice — плашка менеджеру «не выбрана служба эскалаций» (#786);
-   - kpis — карточки с числами (tone: warn — есть просрочка, quiet — ноль;
-     tab — карточка переключает вкладку ниже, иначе ведёт в раздел; bar —
-     доля новых среди открытых, <progress>: CSP не пускает style=);
+   - карточка есть только у того, кому открыт её раздел (иначе None): day_card — заезды и
+     выезды дня; requests_card — открытые, новые, в работе (число выбирает вкладку ниже) и
+     метка late «Просрочено» (None — у отеля нет срока ответа), <progress> — доля новых;
+     cleaning_card — шаги уборки полосой SVG с подписями;
    - queue_href — None: очередь вне набора отеля (spec 0087), «Требует внимания»
      и «Новой заявки» нет, а быстрые действия — список открытых разделов;
    - «Требует внимания» — tabs и rows: строка видна во вкладках из row.tabs,
-     вкладки переключает home.js без запроса; «Взять себе» — POST
+     вкладки переключает home.js без запроса; ring — кольцо ожидания невзятой: число, единица
+     и доля срока отеля (share None — срока нет, дуги нет); «Взять себе» — POST
      `claim_endpoint/{id}/claim` (тот же, что у очереди), итог — после
      перезагрузки всплывающей строкой; has_urgent — есть невзятая срочная:
      вкладка «Новые» открыта сервером, запомненную home.js не возвращает (#1223);
@@ -26,6 +28,13 @@
 {% block page_class %} page-home{% endblock %}
 {% block brand %}{{ tenant_name }}{% endblock %}
 {% block content %}
+<header class="page-head home-hero">
+  <div class="page-head-text">
+    {% if date_label %}<p class="home-date">{{ date_label }}</p>{% endif %}
+    <h1>{{ greeting }}, {{ first_name }}</h1>
+    {% if summary %}<p class="home-sum home-sum-{{ summary.tone }}" data-summary="{{ summary.tone }}">{{ icon(summary.icon, 18) }}<span>{{ summary.text }}</span></p>{% endif %}
+  </div>
+</header>
 {% if handover_href or new_request_href %}
 <div class="home-hero-actions">
   <div class="home-actions-cap">
@@ -34,35 +43,35 @@
   </div>
 </div>
 {% endif %}
-<header class="page-head home-hero">
-  <div class="page-head-text">
-    {% if date_label %}<p class="home-date">{{ date_label }}</p>{% endif %}
-    <h1>{{ greeting }}, {{ first_name }}</h1>
-    {% if summary %}<p class="home-sum home-sum-{{ summary.tone }}" data-summary="{{ summary.tone }}">{{ icon(summary.icon, 18) }}<span>{{ summary.text }}</span></p>{% endif %}
-  </div>
-</header>
 
 {% if escalation_notice %}<div class="card notice notice-warn" role="note" data-escalation-notice>{{ icon("warn") }}<p><strong>{{ escalation_notice.title }}</strong> {{ escalation_notice.text }}</p></div>{% endif %}
 
-{% if kpis %}
-<section class="home-kpis" aria-label="Сводка смены">
-  {% for kpi in kpis %}
-  <a class="home-kpi{% if kpi.tone %} home-kpi-{{ kpi.tone }}{% endif %}" href="{{ kpi.href }}" data-kpi="{{ kpi.key }}"{% if kpi.tab %} data-home-tab="{{ kpi.tab }}"{% endif %}>
-    <span class="home-kpi-head"><span>{{ icon(kpi.icon, 18) }}{{ kpi.title }}</span>{{ icon("arrow", 18) }}</span>
-    <span class="home-kpi-value"><span class="home-kpi-num" data-metric="{{ kpi.key }}">{{ kpi.value }}</span><span class="home-kpi-unit">{{ kpi.unit }}</span></span>
-    {% if kpi.foot or kpi.legend %}
-    <span class="home-kpi-foot">
-      {% if kpi.bar %}<progress class="home-bar" value="{{ kpi.bar.value }}" max="{{ kpi.bar.max }}" aria-hidden="true"></progress>{% endif %}
-      {% if kpi.legend %}
-      <span class="home-legend">
-        {% for item in kpi.legend %}<span data-legend="{{ item.tone }}"><i class="home-dot home-dot-{{ item.tone }}" aria-hidden="true"></i>{{ item.label }} <strong>{{ item.value }}</strong></span>{% endfor %}
-      </span>
-      {% endif %}
-      {% if kpi.foot %}<span data-kpi-foot>{{ kpi.foot }}</span>{% endif %}
+{% if day_card or requests_card %}
+<section class="home-top" aria-label="Сводка смены">
+  {% if day_card %}
+  <a class="card home-card home-day" href="{{ day_card.href }}" data-kpi="today">
+    <span class="home-card-head"><span class="home-card-title">{{ icon("key", 18) }}Сегодня в отеле</span>{{ icon("arrow", 18) }}</span>
+    <span class="home-day-nums">
+      <span class="home-day-num"><b data-metric="today">{{ day_card.arrived }}</b> {{ day_card.arrived_unit }}</span>
+      <span class="home-day-num"><b data-metric="leaving">{{ day_card.leaving }}</b> {{ day_card.leaving_unit }}</span>
     </span>
-    {% endif %}
   </a>
-  {% endfor %}
+  {% endif %}
+  {% if requests_card %}
+  <div class="card home-card home-reqs">
+    <div class="home-card-head">
+      <h2 class="home-card-title">{{ icon("inbox", 18) }}Заявки</h2>
+      {% if requests_card.late is not none %}<a class="home-late{% if requests_card.late %} home-late-warn{% endif %}" href="#attention" data-kpi="late" data-home-tab="late">Просрочено: <b data-metric="late">{{ requests_card.late }}</b></a>{% endif %}
+    </div>
+    <ul class="home-nums">
+      <li><a href="#attention" data-kpi="open" data-home-tab="all"><b data-metric="open">{{ requests_card.open }}</b>Открытые</a></li>
+      <li><a href="#attention" data-home-tab="new"><b data-metric="new">{{ requests_card.new }}</b><span><i class="home-dot home-tone-new" aria-hidden="true"></i>Новые</span></a></li>
+      <li><a href="#attention" data-home-tab="progress"><b data-metric="progress">{{ requests_card.progress }}</b><span><i class="home-dot home-tone-progress" aria-hidden="true"></i>В работе</span></a></li>
+    </ul>
+    {% if requests_card.open %}<progress class="home-bar" value="{{ requests_card.new }}" max="{{ requests_card.open }}" aria-hidden="true"></progress>{% endif %}
+    {% if requests_card.foot %}<p class="home-card-foot" data-kpi-foot>{{ requests_card.foot }}</p>{% endif %}
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 
@@ -92,20 +101,21 @@
         <span class="home-room" aria-hidden="true">{{ row.room }}</span>
         <div class="home-row-main">
           <a class="home-row-title" href="{{ row.href }}"><span class="sr-only">Номер {{ row.room }}. </span>{{ row.summary }}</a>
-          {% if row.meta %}<span class="home-row-meta">{{ row.meta }}</span>{% endif %}
+          <span class="home-row-meta">{% if row.urgent %}<span class="badge badge-urgent">Срочно</span> {% endif %}<span class="home-state home-state-{{ row.tone }}" data-status="{{ row.tone }}">{{ row.label }}</span>{% if row.meta %} · {{ row.meta }}{% endif %}</span>
         </div>
-        <div class="home-row-side">
-          {% if row.urgent %}<span class="badge badge-urgent">Срочно</span>{% endif %}
-          <span class="badge badge-{{ row.tone }}" data-status="{{ row.tone }}">{{ row.label }}</span>
-          <span class="home-wait{% if row.late %} home-wait-late{% endif %}">{{ icon("warn" if row.late else "clock", 16) }}<span class="sr-only">{{ row.wait_prefix }} </span>{{ row.wait }}</span>
-          {% if row.can_claim %}
-          <button type="button" class="btn btn-secondary home-take" data-claim="{{ row.id }}">{{ icon("user-plus", 16) }}Взять себе<span class="sr-only">, номер {{ row.room }}</span></button>
-          {% elif row.assignee %}
-          <span class="home-assignee"><span class="home-av" aria-hidden="true">{{ row.assignee_initials }}</span><span><span class="sr-only">Исполнитель: </span>{{ row.assignee }}</span></span>
-          {% else %}
-          <span class="home-assignee"></span>
-          {% endif %}
-        </div>
+        {% if row.ring %}
+        <span class="home-ring{% if row.late %} home-ring-late{% endif %}">
+          <svg viewBox="0 0 44 44" width="48" height="48" aria-hidden="true"><circle class="home-ring-track" cx="22" cy="22" r="19.5"/>{% if row.ring.share %}<circle class="home-ring-arc" cx="22" cy="22" r="19.5" pathLength="100" stroke-dasharray="{{ row.ring.share }} 100"/>{% endif %}</svg>
+          <span class="sr-only">Ждёт {{ row.wait }}</span><b aria-hidden="true">{{ row.ring.value }}</b><small aria-hidden="true">{{ row.ring.unit }}</small>
+        </span>
+        <button type="button" class="btn btn-secondary home-take" data-claim="{{ row.id }}">{{ icon("user-plus", 16) }}Взять себе<span class="sr-only">, номер {{ row.room }}</span></button>
+        {% else %}
+        <span class="home-taken">
+          {% if row.assignee %}<span class="home-av" aria-hidden="true">{{ row.assignee_initials }}</span>{% endif %}
+          <span class="home-taken-text">{% if row.assignee %}<span class="home-assignee"><span class="sr-only">Исполнитель: </span>{{ row.assignee }}</span>{% endif %}
+          <span class="home-wait{% if row.late %} home-wait-late{% endif %}"><span class="sr-only">В работе </span>{{ row.wait }}</span></span>
+        </span>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>
@@ -123,6 +133,25 @@
   {% endif %}
 
   <div class="home-side">
+    {% if cleaning_card %}
+    <section class="card home-panel home-clean" aria-labelledby="home-clean-title" data-kpi="turnovers">
+      <div class="home-card-head">
+        <h2 id="home-clean-title"><a class="home-clean-link" href="{{ cleaning_card.href }}">Уборка после выезда</a></h2>
+        {{ icon("arrow", 18) }}
+      </div>
+      {% if cleaning_card.stack %}
+      <p class="home-panel-sub"><b data-metric="turnovers">{{ cleaning_card.value }}</b> {{ cleaning_card.unit }}</p>
+      {# Ширины — атрибутами SVG: CSP не пускает style=. Числа — в подписях, полоса — картинка. #}
+      <svg class="home-stack" width="100%" height="20" aria-hidden="true">{% for part in cleaning_card.stack %}<rect class="home-tone-{{ part.tone }}" x="{{ part.x }}%" width="{{ part.width }}%" height="20" rx="4"/>{% endfor %}</svg>
+      <ul class="home-legend">
+        {% for item in cleaning_card.legend %}<li data-step="{{ item.tone }}"><i class="home-dot home-tone-{{ item.tone }}" aria-hidden="true"></i><span>{{ item.label }}</span> <strong>{{ item.value }}</strong></li>{% endfor %}
+      </ul>
+      {% else %}
+      <p class="home-panel-sub">{{ cleaning_card.empty }}</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
     {% if quick_actions %}
     <section class="card home-panel" aria-labelledby="home-quick-title">
       <h2 class="home-panel-title" id="home-quick-title">{{ quick_title }}</h2>
