@@ -73,8 +73,13 @@ ERR-FILES-006.
 - Картинка перекодируется без метаданных: EXIF (геолокация телефона), XMP, ICC не уезжают;
   поворот из EXIF применяется до этого, цвета переводятся в sRGB по встроенному ICC (фото
   iPhone — Display P3 — без перевода тусклее); ICC не читается — картинка как есть. Не декодировалась — ERR-FILES-002 (415).
-- SVG, HTML, исполняемые, произвольный zip, старые `.doc` и `.xls` — ERR-FILES-002. DOCX и XLSX с `vbaProject.bin`
-  или macro-enabled типом — ERR-FILES-003 (415). PDF, DOCX и XLSX хранятся как есть и здесь не разбираются;
+- SVG, HTML, исполняемые, произвольный zip, старые `.doc` и `.xls` — ERR-FILES-002. DOCX и XLSX с макросами
+  (`vbaProject` по типу содержимого и типу связи, macro-enabled тип, макролист) — ERR-FILES-003 (415); с ActiveX,
+  встроенным объектом OLE, связью с внешней книгой, DDE или внешними данными, подключённым шаблоном, встроенным
+  фрагментом `altChunk` (sec#63), любой связью с адресом вне файла, кроме гиперссылки `http`, `https`, `mailto`, — тоже ERR-FILES-003, `reason=external_content`
+  (sec#62, `office_package.py`). `[Content_Types].xml` и `*.rels` разбираются без DTD и сущностей, с потолками
+  1 МБ на часть, 5000 частей и 32 МБ прочитанного (больше — ERR-FILES-002); встроенная книга диаграммы — тем же
+  разбором на уровень вглубь, глубже — отказ. PDF, DOCX и XLSX хранятся как есть и здесь не разбираются;
   до хранилища их проверяет антивирус — [spec 0075](0075-guest-file-antivirus.md) (ERR-FILES-007, 008).
 - Шифрование: AES-256-GCM ключом `FILE_ENCRYPTION_KEY`, AAD — ключ объекта; формат — версия
   (1 байт) + nonce (12) + шифртекст. Ключа нет — ERR-FILES-005 (503).
@@ -124,6 +129,8 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
 - Содержимое (`tests/test_file_content.py`): PNG с EXIF → WebP ≤ 960 без EXIF; JPEG с GPS и
   поворотом → 1600 px без EXIF; текст под `.jpg`, SVG, HTML, exe → отказ; DOCX с
   `vbaProject.bin` и docm → отказ; XLSX принят, xlsm и `.xls` → отказ; 11 МБ → отказ; бомба 64 Мп → отказ; шифр привязан к ключу.
+  Пакет (`tests/test_office_package.py`): DOCX и XLSX со структурой Word и Excel и гиперссылками `https`, `mailto` приняты,
+  книга диаграммы принята; по образцу на каждый отказ, `&#109;acroEnabled`, `.rels` с DTD и больше потолка.
 - Сервис на живом Postgres (`tests/test_files.py`): шифртекст на томе; ключ несёт тенант; чужой
   тенант не читает и не удаляет по id; RLS на сыром SQL, UPDATE, DELETE и INSERT; отказ ничего не
   оставляет; без ключа — 005; строка без файла и смерть песочницы — 006; заголовки выдачи; `copy_file` — та же сумма,
