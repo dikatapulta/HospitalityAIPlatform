@@ -74,6 +74,11 @@ async def set_sales_target(request: Request, body: sales_api.TargetSet) -> dict[
 async def upload_sales_market_report(request: Request) -> dict[str, bool]:
     """Один файл отчёта; хранятся числа, файл — нет."""
     _, _, actor = await sales.upload_action(request)
+    if not sales_api.market_report_enabled():
+        # Выключатель — до чтения тела: тёмный маршрут не принимает 5 МБ, чтобы ответить 404.
+        raise AppError(
+            code=sales_api.ERR_SALES_NOT_FOUND, message="Market report not found", status_code=404
+        )
     try:
         form = await read_upload_form(request, max_body_bytes=_MARKET_BODY_BYTES, max_files=1)
     except UploadBodyTooLargeError as exc:
