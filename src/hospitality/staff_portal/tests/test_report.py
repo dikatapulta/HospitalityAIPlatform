@@ -77,7 +77,7 @@ def test_week_and_month_are_previous_calendar_periods() -> None:
 
 def test_custom_dates_compare_with_as_many_days_before() -> None:
     """§2.2: свои даты включительно; сравнение — столько же дней прямо перед ними.
-    93 дня, конец в будущем и мусор — прошлая неделя с надписью, без 422."""
+    93 дня, конец в будущем, мусор и год 0001 — прошлая неделя с надписью, без 422 и 500."""
     today = date(2026, 11, 11)
     custom = parse_report_period(
         {"period": PERIOD_CUSTOM, "from": "2026-11-01", "to": "2026-11-10"}, today=today
@@ -85,7 +85,13 @@ def test_custom_dates_compare_with_as_many_days_before() -> None:
     assert (custom.key, custom.error) == (PERIOD_CUSTOM, None)
     assert (custom.previous_first, custom.previous_last) == (date(2026, 10, 22), date(2026, 10, 31))
 
-    for first, last in (("2026-08-01", "2026-11-01"), ("2026-11-10", "2026-11-12"), ("x", "")):
+    for first, last in (
+        ("2026-08-01", "2026-11-01"),
+        ("2026-11-10", "2026-11-12"),
+        ("x", ""),
+        ("0001-01-01", "0001-01-02"),  # прошлый период — за date.min (#1016)
+        ("0001-01-02", "0001-01-03"),
+    ):
         wrong = parse_report_period(
             {"period": PERIOD_CUSTOM, "from": first, "to": last}, today=today
         )
