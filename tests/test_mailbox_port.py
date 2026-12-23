@@ -98,8 +98,10 @@ class _ImapSmtpHarness:
         self.box(tenant_id, mailbox).inbox.add(letter_bytes(mail), mail.received_at)
 
     def sent(self, tenant_id: uuid.UUID, mailbox: str) -> dict[str, OutgoingMail]:
-        received = self.box(tenant_id, mailbox).received
-        return dict(outgoing_from_bytes(raw) for raw in received)
+        letters = [outgoing_from_bytes(raw) for raw in self.box(tenant_id, mailbox).received]
+        # Словарь склеил бы два письма с одним `Message-ID`: второе письмо клиенту — провал.
+        assert len({message_id for message_id, _ in letters}) == len(letters), "sent twice"
+        return dict(letters)
 
     def reject_next(self, tenant_id: uuid.UUID, mailbox: str) -> None:
         self.box(tenant_id, mailbox).reject_next = True
