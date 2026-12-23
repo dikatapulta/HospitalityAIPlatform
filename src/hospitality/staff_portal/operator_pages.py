@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from hospitality.platform import operator_auth, operator_hotels
 from hospitality.platform.operator_auth import OPERATOR_COOKIE_PATH, OPERATOR_SESSION_COOKIE
 from hospitality.platform.staff_auth import ERR_AUTH_INVALID_CREDENTIALS
+from hospitality.platform.staff_credentials import ERR_AUTH_LOGIN_RATE_LIMITED
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
@@ -36,6 +37,8 @@ HOTELS_PATH: Final = "/operator"
 # Надписи — founder-review 2026-12-16-pr1194-operator-panel («Вход»).
 _REJECTED: Final = "Неверный логин, пароль или код."
 _EMPTY: Final = "Введите логин, пароль и код."
+# Знакомого устройства у двери оператора нет — подсказки кабинета о нём здесь неверны.
+_RATE_LIMITED: Final = "Слишком много неудачных попыток входа. Подождите несколько минут."
 _NOT_CONNECTED: Final = "Подключение не завершено"
 
 
@@ -115,11 +118,12 @@ async def operator_login_submit(
             login, password, code, client_ip=client_ip(request)
         )
     except AppError as rejected:
-        error = (
-            _REJECTED
-            if rejected.code == ERR_AUTH_INVALID_CREDENTIALS
-            else browser.AUTH_ERROR_MESSAGES.get(rejected.code, _REJECTED)
-        )
+        if rejected.code == ERR_AUTH_INVALID_CREDENTIALS:
+            error = _REJECTED
+        elif rejected.code == ERR_AUTH_LOGIN_RATE_LIMITED:
+            error = _RATE_LIMITED
+        else:
+            error = browser.AUTH_ERROR_MESSAGES.get(rejected.code, _REJECTED)
         return _login_form(operator_login=login.strip(), error=error, status=rejected.status_code)
     await operator_auth.operator_logout(request.cookies.get(OPERATOR_SESSION_COOKIE, ""))
     response: Response = RedirectResponse(HOTELS_PATH, status_code=303)

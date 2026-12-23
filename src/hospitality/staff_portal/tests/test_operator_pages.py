@@ -25,6 +25,7 @@ from hospitality.staff_portal.tests.conftest import (
     PortalHotel,
     submit_login,
 )
+from tests.conftest import FakeRateLimitRedis
 from tests.test_operator_auth import create_operator, current_code
 from tests.test_staff_auth import PASSWORD, unique_login
 
@@ -146,6 +147,29 @@ async def test_wrong_code_shows_one_text_and_no_session(
     assert OPERATOR_SESSION_COOKIE not in response.headers.get("set-cookie", "")
     empty = await client.post("/operator/login", data={"login": operator}, headers=SAME_ORIGIN)
     assert empty.status_code == 422 and "Введите логин, пароль и код." in empty.text
+
+
+async def test_rate_limit_text_has_no_known_device_hint(
+    canonical_database: None, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """У двери оператора знакомого устройства нет — и подсказки о нём в тексте лимита."""
+    monkeypatch.setenv("STAFF_LOGIN_RATE_LIMIT_ATTEMPTS", "1")
+    fake_redis = FakeRateLimitRedis()  # один на тест: счёт должен копиться
+    monkeypatch.setattr("hospitality.shared.ratelimit.create_redis_client", lambda: fake_redis)
+    get_settings.cache_clear()
+    try:
+        monkeypatch.setattr(get_settings(), "enable_operator_panel", True)
+        operator = unique_login()
+        await create_operator(operator)
+        data = {"login": operator, "password": "wrong-password-123", "code": "000000"}
+        first = await client.post("/operator/login", data=data, headers=SAME_ORIGIN)
+        limited = await client.post("/operator/login", data=data, headers=SAME_ORIGIN)
+    finally:
+        get_settings.cache_clear()
+
+    assert first.status_code == 401
+    assert limited.status_code == 429
+    assert "Подождите несколько минут." in limited.text and "устройства" not in limited.text
 
 
 @pytest.mark.parametrize("origin", ["https://evil.example", "null"])

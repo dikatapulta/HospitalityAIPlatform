@@ -1060,7 +1060,8 @@ Telegram-чата персонала (issue #1050). Гость получил «
    `set-password <ЛОГИН> --operator` и `reset-factor <ЛОГИН> --operator`
    ([superadmin.md](superadmin.md), «Оператор платформы»): новый пароль, новый код, все
    сессии оператора закрыты.
-3. Что успели: `docker compose -f docker-compose.staging.yml logs --since 24h app | grep '"operator.'`
+3. Что успели — на сервере под `deploy`, в каталоге контура из заголовка алерта (таблица в шапке
+   [superadmin.md](superadmin.md)): `docker compose -f docker-compose.staging.yml logs --since 24h app | grep '"operator.'`
    — входы (`operator.login`) с `user_id`; логина в логах нет. Действия над отелями
    появятся с мастером (PR 4–5 плана spec 0097 §11) — уведомлениями из outbox отеля.
 

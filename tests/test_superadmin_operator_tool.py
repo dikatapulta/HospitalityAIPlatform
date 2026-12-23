@@ -21,10 +21,10 @@ from hospitality.platform.totp import code_at, time_step
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import OutboxEvent
-from hospitality.tools.superadmin import (
-    SuperadminError,
+from hospitality.tools.superadmin import main
+from hospitality.tools.superadmin_common import SuperadminError
+from hospitality.tools.superadmin_operator import (
     create_operator,
-    main,
     reset_operator_factor,
     set_operator_password,
 )
