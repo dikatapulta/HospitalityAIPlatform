@@ -191,15 +191,21 @@ async def _store_batch(box: SalesMailbox, batch: MailBatch, config: TenantConfig
     created: list[SalesInquiry] = []
     orphaned: list[uuid.UUID] = []
     stored = 0
-    async with session_scope() as session:
-        for item in prepared:
-            inserted, inquiry = await _store(session, box, item, config)
-            stored += inserted
-            if not inserted:
-                orphaned.extend(item.file_ids)
-            if inquiry is not None:
-                created.append(inquiry)
-        await _save_cursor(session, box.address, batch.cursor)
+    try:
+        async with session_scope() as session:
+            for item in prepared:
+                inserted, inquiry = await _store(session, box, item, config)
+                stored += inserted
+                if not inserted:
+                    orphaned.extend(item.file_ids)
+                if inquiry is not None:
+                    created.append(inquiry)
+            await _save_cursor(session, box.address, batch.cursor)
+    except Exception:
+        # Транзакция откатилась: строк писем нет, курсор прежний — следующий проход положит
+        # вложения заново, а эти без строки не нашёл бы ни один срок хранения.
+        await _drop([file_id for item in prepared for file_id in item.file_ids])
+        raise
     await _drop(orphaned)
     for inquiry in created:
         record_sales_inquiry(inquiry.department.value, inquiry.source.value)
