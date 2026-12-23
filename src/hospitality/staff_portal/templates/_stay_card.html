@@ -51,7 +51,7 @@
       <p class="hint" data-code-hint data-ready="{{ code_ready_hint }}">
         {%- if card.access_code %}{{ code_ready_hint }}{% else %}Код показан при заселении. Гость потерял листок — перевыпустите: старые код и QR погаснут.{% endif -%}
       </p>
-      <p class="stay-bindings" data-bindings>Подключений: <span data-bindings-count>{{ card.bindings_count }}</span> — ждём гостя…</p>
+      <p class="stay-bindings" data-bindings>Подключений: <span data-bindings-count>{{ card.bindings_count }}</span>{% if not card.bindings_count %} — ждём гостя…{% endif %}</p>
       <button type="button" class="btn btn-secondary" data-action="print">Распечатать QR и код</button>
       <p class="hint">Листок для гостя: QR входа в чат (действует до выезда) и код заселения. Кода на экране нет — печатайте без него: по QR гость войдёт и так.</p>
     </section>

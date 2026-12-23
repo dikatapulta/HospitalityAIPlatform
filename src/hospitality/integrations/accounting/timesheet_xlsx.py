@@ -25,9 +25,9 @@ from hospitality.integrations.accounting.xlsx import (
     Sheet,
     build_book,
 )
-from hospitality.shared.ports.accounting import (
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.timesheet import (
     AbsenceKind,
-    ExportFile,
     TimesheetDayEntry,
     TimesheetDocument,
     TimesheetEmployeeRow,
