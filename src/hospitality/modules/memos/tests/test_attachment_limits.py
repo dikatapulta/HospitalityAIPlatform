@@ -153,7 +153,7 @@ async def test_based_on_copies_fit_the_unsent_ceiling(
     blocker = await _new_draft(hotel)
     taken = await _attach(hotel, blocker, PDF, "занято.pdf")
     stored = len(fake_file_storage.keys())
-    copy_files = service.copy_attachments
+    copy_files = attachments.copy_attachments
 
     async def must_not_copy(rows: Iterable[MemoAttachment]) -> list[CopiedAttachment]:
         raise AssertionError("копирование без места под потолком")
