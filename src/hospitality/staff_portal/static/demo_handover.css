@@ -2,7 +2,7 @@
  *
  * Подключается только страницей демо (block head в layout.html). Панель — на
  * токенах канона styles.css (светлая и тёмная тема), стеклянная .card (#1322).
- * Бланк — всегда бумага, вид «небо и стекло» его не трогает:
+ * Бланк — всегда бумага, вид кабинета его не трогает:
  * белый лист и чёрный текст в любой теме, размеры в мм и pt — экран показывает
  * ровно то, что выйдет на A4 в 100%. Сетка бланка — как у Excel-образца:
  * левая зона 95 мм, зазор 5,6 мм, справа рамка 89 × 138 мм под чек X-отчёта
@@ -75,7 +75,7 @@
   place-items: center;
   background: var(--card);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: var(--fw-title);
   color: var(--card);
 }
 .handover-step[data-state="load"] .handover-step-icon {
@@ -99,7 +99,7 @@
   transition: color 0.2s ease;
 }
 .handover-step[data-state="wait"] .handover-step-title { color: var(--muted); font-weight: 500; }
-.handover-step-detail { grid-column: 2; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.handover-step-detail { grid-column: 2; font-size: 13px; color: var(--muted); }
 .handover-step[data-state="wait"] .handover-step-detail { visibility: hidden; }
 .handover-step:not([data-state="done"]) .handover-step-value,
 .handover-step[data-state="done"] .handover-step-loading { display: none; }
@@ -119,10 +119,9 @@
   font-family: var(--font-display);
   font-size: 44px;
   line-height: 1.05;
-  font-weight: 800;
+  font-weight: var(--fw-title);
   letter-spacing: -0.02em;
   color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 .handover-result > .hint { margin-top: -10px; }
 /* Итог проверок — плашкой с иконкой: сходится — зелёным, расхождение — красным. */
@@ -213,12 +212,12 @@
   padding-top: 2.5mm;
   border: 1.2pt dashed var(--hair);
   font-size: 7pt;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   letter-spacing: 0.06em;
   color: var(--ink-4);
 }
 
-.sheet-title { font-family: var(--serif); font-size: 19pt; font-weight: 700; line-height: 1.1; letter-spacing: 0.01em; }
+.sheet-title { font-family: var(--serif); font-size: 19pt; font-weight: var(--fw-title); line-height: 1.1; letter-spacing: 0.01em; }
 .sheet-subtitle {
   margin-bottom: 3mm;
   padding: 0.5mm 0 1.5mm;
@@ -228,7 +227,7 @@
   color: var(--ink-2);
 }
 .sheet-field { display: flex; flex-direction: column; margin-bottom: 1.6mm; }
-.sheet-label { font-size: 7pt; font-weight: 700; letter-spacing: 0.04em; color: var(--ink-3); }
+.sheet-label { font-size: 7pt; font-weight: var(--fw-title); letter-spacing: 0.04em; color: var(--ink-3); }
 .sheet-field-value {
   height: 8mm;
   line-height: 8mm;
@@ -245,7 +244,7 @@
   padding-bottom: 0.8mm;
   border-bottom: 1.5pt solid #000;
   font-size: 10pt;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   letter-spacing: 0.03em;
 }
 .sheet-section-number { font-size: 9pt; font-weight: 400; color: var(--ink-3); }
@@ -258,7 +257,7 @@
   background: #000;
   color: #fff;
   font-size: 8pt;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   letter-spacing: 0.03em;
   text-align: left;
 }
@@ -269,11 +268,11 @@
 .sheet-banks tbody tr { border-bottom: 0.5pt solid var(--hair); }
 .sheet-banks tbody th,
 .sheet-banks td { height: 7.6mm; padding: 0 2mm; font-family: var(--serif); }
-.sheet-banks tbody th { font-size: 11pt; font-weight: 700; text-align: left; white-space: nowrap; }
+.sheet-banks tbody th { font-size: 11pt; font-weight: var(--fw-title); text-align: left; white-space: nowrap; }
 .sheet-banks td { font-size: 10.5pt; font-variant-numeric: lining-nums tabular-nums; }
 .sheet-banks tfoot tr { border-top: 0.75pt solid #000; border-bottom: 2.25pt double #000; }
-.sheet-banks tfoot th { height: 8.2mm; padding: 0 2mm; font-size: 9pt; font-weight: 700; text-align: left; }
-.sheet-banks tfoot td { padding: 0 2mm; font-family: var(--serif); font-size: 11pt; font-weight: 700; }
+.sheet-banks tfoot th { height: 8.2mm; padding: 0 2mm; font-size: 9pt; font-weight: var(--fw-title); text-align: left; }
+.sheet-banks tfoot td { padding: 0 2mm; font-family: var(--serif); font-size: 11pt; font-weight: var(--fw-title); }
 /* «Сходится»: возврат между чертами — прибавляется к итогу, как на бумаге. */
 .sheet-banks .sheet-banks-refund { border-top: 0.75pt solid #000; border-bottom: 0; }
 .sheet-plus { margin-left: 1mm; font-weight: 400; color: var(--ink-3); }
@@ -285,19 +284,19 @@
   color: #1e7b34;
   font-family: var(--sans);
   font-size: 6.5pt;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   vertical-align: 0.4mm;
 }
 .sheet-mark:not(.is-filled) { visibility: hidden; }
 
 .sheet-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 2mm; min-height: 6.2mm; padding: 0 2mm; }
 .sheet-row-label { padding-bottom: 0.4mm; font-size: 8pt; color: var(--ink-3); white-space: nowrap; }
-.sheet-row-strong .sheet-row-label { font-weight: 700; color: var(--ink-2); }
+.sheet-row-strong .sheet-row-label { font-weight: var(--fw-title); color: var(--ink-2); }
 .sheet-row-value { font-family: var(--serif); font-size: 10.5pt; text-align: right; white-space: nowrap; }
-.sheet-row-strong .sheet-row-value { font-weight: 700; }
+.sheet-row-strong .sheet-row-value { font-weight: var(--fw-title); }
 .sheet-row-input { min-width: 39mm; border-bottom: 0.75pt dotted var(--hair); }
 
-.sheet-check { width: fit-content; margin-top: 1mm; padding: 0.6mm 2mm; font-size: 9pt; font-weight: 700; }
+.sheet-check { width: fit-content; margin-top: 1mm; padding: 0.6mm 2mm; font-size: 9pt; font-weight: var(--fw-title); }
 .sheet-check-end { margin-left: auto; }
 .sheet-check-ok.is-filled { color: #1e7b34; }
 .sheet-check-bad.is-filled { background: #fde9e7; color: #c00000; }
@@ -316,7 +315,7 @@
 .sheet-leader { display: flex; align-items: flex-end; gap: 1.5mm; height: 7.2mm; padding-bottom: 0.8mm; }
 .sheet-leader > span:first-child { font-family: var(--serif); font-size: 11pt; white-space: nowrap; }
 .sheet-leader-dots { flex: 1; margin-bottom: 1.2mm; border-bottom: 1pt dotted var(--ink-3); }
-.sheet-leader-value { min-width: 45mm; font-family: var(--serif); font-size: 12pt; font-weight: 700; text-align: right; white-space: nowrap; }
+.sheet-leader-value { min-width: 45mm; font-family: var(--serif); font-size: 12pt; font-weight: var(--fw-title); text-align: right; white-space: nowrap; }
 .sheet-leader-minor .sheet-leader-value { font-size: 11pt; font-weight: 400; }
 
 .sheet-cash-sum { display: grid; grid-template-columns: 1fr 11mm 1fr 11mm 1fr; align-items: end; margin-top: 2mm; }
@@ -329,7 +328,7 @@
   border-bottom: 0.75pt solid var(--rule);
   font-family: var(--serif);
   font-size: 12pt;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   text-align: center;
 }
 .sheet-cash-total { border-top: 1.5pt solid #000; background: var(--total); }
@@ -344,19 +343,19 @@
 .sheet-count thead th:nth-child(3),
 .sheet-count thead th:nth-child(8) { width: 22.4mm; }
 .sheet-count thead th:nth-child(n + 4):nth-child(-n + 7) { width: 16.8mm; }
-.sheet-count tbody th { height: 8mm; padding-left: 2mm; font-size: 8pt; font-weight: 700; color: var(--ink-3); text-align: left; }
+.sheet-count tbody th { height: 8mm; padding-left: 2mm; font-size: 8pt; font-weight: var(--fw-title); color: var(--ink-3); text-align: left; }
 .sheet-count td { border-left: 0.5pt solid #737373; font-size: 9.5pt; text-align: center; font-variant-numeric: lining-nums tabular-nums; }
 .sheet-count tbody tr:first-child { border-bottom: 0.5pt solid var(--hair); }
 .sheet-count tbody tr:last-child { border-bottom: 1.5pt solid #000; }
 .sheet-count-input { font-family: var(--serif); font-size: 12pt; }
 .sheet-count-hint { font-size: 7pt; font-style: italic; color: var(--ink-4); }
-.sheet-count .sheet-count-total { background: var(--total); font-size: 9pt; font-weight: 700; }
+.sheet-count .sheet-count-total { background: var(--total); font-size: 9pt; font-weight: var(--fw-title); }
 .sheet-count .sheet-count-grand { font-family: var(--serif); font-size: 11pt; }
 
 .sheet-signatures { display: grid; grid-template-columns: 1fr 89mm; column-gap: 5.6mm; }
-.sheet-sign-title { margin-top: 0.5mm; font-size: 10pt; font-weight: 700; letter-spacing: 0.03em; }
+.sheet-sign-title { margin-top: 0.5mm; font-size: 10pt; font-weight: var(--fw-title); letter-spacing: 0.03em; }
 .sheet-sign-line { display: flex; align-items: flex-end; gap: 1.5mm; height: 9mm; }
-.sheet-sign-number { width: 6mm; font-size: 10pt; font-weight: 700; }
+.sheet-sign-number { width: 6mm; font-size: 10pt; font-weight: var(--fw-title); }
 /* Строка подписи (#1661): слева имя — вписывается в ручном режиме, справа — черта
  * под ручку; подписи «ФИО» и «подпись» стоят под своими частями. */
 .sheet-sign-name { flex: 3; min-width: 0; overflow: hidden; border-bottom: 1pt solid #000; font-family: var(--serif); font-size: 11pt; line-height: 6mm; white-space: nowrap; }

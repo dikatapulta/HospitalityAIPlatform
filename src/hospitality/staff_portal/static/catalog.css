@@ -4,9 +4,9 @@
  * тёмная тема одними переменными), своей палитры здесь нет. Классы — с
  * префиксом cat-: .badge, .tile и .chip-active уже заняты другими страницами.
  * Нажимаемое — не ниже 44px (канон): мелкий рисунок переключателя живёт внутри
- * крупной кнопки вместе с подписью. Фото товаров — PR 7 серии. Вид «небо и
- * стекло» (#1322): карточки и плашки чисел — стекло --panel, поля, меню «…» и
- * выдвижная форма — сплошные (--card); выбор и фокус — рамкой --accent-text. */
+ * крупной кнопки вместе с подписью. Фото товаров — PR 7 серии. Вид Liquid Glass
+ * (#1682): карточки и плашки чисел — стекло --panel, поля и меню «…» —
+ * сплошные (--card), выдвижная форма — окно --panel-window; выбор и фокус — рамкой --accent-text. */
 
 .page.page-catalog { max-width: 1120px; gap: 14px; }
 /* Дети фрагмента (вкладки, «Заказы в номер», поиск, разделы) — тем же шагом,
@@ -21,7 +21,7 @@
 }
 
 /* Вкладки каталогов — канон .tabs (styles.css); число — серым рядом. */
-.cat-count { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cat-count { font-size: 13px; font-weight: 600; color: var(--muted); }
 
 /* ===== Переключатели: «принимаем», «в наличии» ===== */
 .cat-toggle {
@@ -59,7 +59,7 @@
   border: 1px solid var(--panel-edge); background: var(--panel); color: var(--text-2);
   font-size: 13px; font-weight: 500; white-space: nowrap;
 }
-.cat-stat b { font-variant-numeric: tabular-nums; }
+.cat-stat b { }
 .cat-stat i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .cat-stat-ok i { background: var(--ok); }
 .cat-stat-stop i { background: var(--warn); }
@@ -70,7 +70,7 @@
 .cat-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cat-search {
   flex: 1 1 240px; display: flex; align-items: center; gap: 8px; min-height: 44px;
-  padding: 0 12px; border-radius: 12px; border: 1px solid var(--field-line);
+  padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--field-line);
   background: var(--card); color: var(--muted);
 }
 .cat-search input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: transparent; }
@@ -79,12 +79,13 @@
 /* Нажатый фильтр — как .chip-active канона: голубой градиент. */
 .cat-filters .chip[aria-pressed="true"] {
   background: linear-gradient(180deg, var(--accent-2), var(--accent)); border-color: transparent; color: var(--on-accent);
+  box-shadow: var(--shadow-accent);
 }
 
 /* ===== Разделы и карточки ===== */
 .cat-section { display: flex; flex-direction: column; gap: 10px; }
 .cat-section-head { display: flex; align-items: center; gap: 10px; }
-.cat-section-head h2 { font-family: var(--font-display); font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.cat-section-head h2 { font-family: var(--font-display); font-size: 18px; font-weight: var(--fw-title); overflow-wrap: anywhere; }
 .cat-tools { margin-left: auto; display: flex; gap: 2px; }
 .cat-mini {
   display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px;
@@ -101,14 +102,14 @@
 .cat-card.is-hidden { opacity: .6; }
 .cat-card.is-selected { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .cat-card-body { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 52px 8px 14px; }
-.cat-price { font-family: var(--font-display); font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cat-price { font-family: var(--font-display); font-size: 17px; font-weight: var(--fw-title); white-space: nowrap; }
 .cat-name { font-size: 15px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
 .cat-desc {
   font-size: 13px; color: var(--muted); overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
 .cat-badge {
-  margin-bottom: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  margin-bottom: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: var(--fw-title);
   background: var(--chip); color: var(--muted);
 }
 .cat-badge-stop { color: var(--warn); }
@@ -130,11 +131,11 @@
 .cat-menu {
   position: absolute; right: 6px; bottom: calc(100% - 4px); z-index: 5; min-width: 220px;
   display: flex; flex-direction: column; padding: 6px;
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); border: 1px solid var(--panel-edge); border-radius: 20px;
   box-shadow: var(--shadow-pop);
 }
 .cat-menu button {
-  min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none;
+  min-height: 44px; padding: 0 12px; border: 0; border-radius: 14px; background: none;
   color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer;
 }
 .cat-menu button:hover:not(:disabled) { background: var(--chip); }
@@ -157,8 +158,8 @@
 }
 .cat-bulk-inner {
   pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  padding: 10px 14px; border-radius: 14px; background: var(--text); color: var(--bg);
-  box-shadow: var(--shadow-pop);
+  padding: 10px 14px; border-radius: 26px; background: var(--text); color: var(--bg);
+  box-shadow: var(--lift-pop);
 }
 .cat-bulk-inner b { margin-right: 6px; }
 .cat-bulk .btn {
@@ -174,20 +175,29 @@
   padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
     calc(24px + env(safe-area-inset-bottom)) 20px;
 }
+/* Шире телефона — плавающей панелью с отступом от краёв, как окна каркаса (shell.css). */
+@media (min-width: 641px) {
+  .cat-drawer {
+    top: 14px; right: 14px; bottom: 14px; border: 1px solid var(--panel-edge); border-radius: 30px;
+    background: var(--panel-window); box-shadow: var(--shadow-pop); padding: 20px 20px 20px 24px;
+    -webkit-backdrop-filter: var(--panel-blur);
+    backdrop-filter: var(--panel-blur);
+  }
+}
 .cat-form { display: flex; flex-direction: column; gap: 14px; }
 .cat-drawer-head { display: flex; align-items: center; gap: 10px; }
-.cat-drawer-head h2 { flex: 1; font-family: var(--font-display); font-size: 20px; font-weight: 700; }
+.cat-drawer-head h2 { flex: 1; font-family: var(--font-display); font-size: 20px; font-weight: var(--fw-title); }
 .cat-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cat-field > label { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cat-field select {
   min-height: 44px; padding: 10px 40px 10px 12px; font-size: 16px; border: 1px solid var(--field-line);
-  border-radius: 10px; background-color: var(--card); color: var(--text);
+  border-radius: var(--radius-sm); background-color: var(--card); color: var(--text);
 }
 .cat-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cat-lang-tabs { display: flex; gap: 4px; }
 .cat-lang-tab {
-  min-height: 36px; min-width: 52px; padding: 0 12px; border: 0; border-radius: 8px;
-  background: var(--chip); color: var(--muted); font: inherit; font-size: 13px; font-weight: 700;
+  min-height: 36px; min-width: 52px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: var(--chip); color: var(--muted); font: inherit; font-size: 13px; font-weight: var(--fw-title);
   cursor: pointer;
 }
 .cat-lang-tab[aria-selected="true"] { background: var(--text); color: var(--bg); }
@@ -207,7 +217,7 @@
   border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
   background: linear-gradient(140deg, var(--chip), var(--line)); user-select: none;
 }
-.cat-photo-letter { font-size: 34px; font-weight: 700; color: var(--muted); }
+.cat-photo-letter { font-size: 34px; font-weight: var(--fw-title); color: var(--muted); }
 .cat-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cat-photo small, .cat-preview-note {
   position: absolute; left: 10px; bottom: 8px; padding: 3px 8px; border-radius: 999px;
@@ -231,9 +241,9 @@
 .cat-preview-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .cat-btn-danger { color: var(--danger); }
 
-/* На компьютере полоса — над страницей, а не над боковым меню (shell.css, 256px). */
+/* На компьютере полоса — над страницей, а не над боковым меню (shell.css: 266 px и отступ 14). */
 @media (min-width: 900px) {
-  .cat-bulk { left: 256px; }
+  .cat-bulk { left: 280px; }
 }
 @media (max-width: 899px) {
   .cat-toolbar { grid-template-columns: 1fr; }

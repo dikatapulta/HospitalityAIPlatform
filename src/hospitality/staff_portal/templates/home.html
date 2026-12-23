@@ -1,10 +1,10 @@
 {# Главная кабинета v3 (issue #635, PR 2; макет основателя 02.11). Контекст —
    home.build_home_context:
    - шапка: дата и приветствие по часам отеля, summary — строка-итог (tone:
-     urgent — невзятая срочная, #1223 / warn / ok / muted), «Передать смену» (handover_href — только у кого открыт
-     раздел) и «Новая заявка» (окно каркаса — data-new-request-open, #636); на
-     телефоне — только «Новая заявка» во всю ширину, «+» каркаса здесь нет:
-     ложилась на карточки сводки (#852);
+     urgent — невзятая срочная, #1223 / warn / ok / muted). Рядом — «Новая заявка» (окно
+     каркаса — data-new-request-open, #636) и «Передать смену» (handover_href — только у кого
+     открыт раздел): капсулой справа наверху, при прокрутке остаётся на виду (#1682), поэтому
+     в разметке она перед шапкой; на телефоне обе — под приветствием, «+» каркаса здесь нет (#852);
    - escalation_notice — плашка менеджеру «не выбрана служба эскалаций» (#786);
    - kpis — карточки с числами (tone: warn — есть просрочка, quiet — ноль;
      tab — карточка переключает вкладку ниже, иначе ведёт в раздел; bar —
@@ -26,18 +26,20 @@
 {% block page_class %} page-home{% endblock %}
 {% block brand %}{{ tenant_name }}{% endblock %}
 {% block content %}
+{% if handover_href or new_request_href %}
+<div class="home-hero-actions">
+  <div class="home-actions-cap">
+    {% if new_request_href %}<a class="btn btn-primary" href="{{ new_request_href }}" data-new-request-open>{{ icon("plus", 18) }}<span>Новая заявка</span></a>{% endif %}
+    {% if handover_href %}<a class="btn btn-secondary" href="{{ handover_href }}">{{ icon("handover", 18) }}<span>Передать смену</span></a>{% endif %}
+  </div>
+</div>
+{% endif %}
 <header class="page-head home-hero">
   <div class="page-head-text">
     {% if date_label %}<p class="home-date">{{ date_label }}</p>{% endif %}
     <h1>{{ greeting }}, {{ first_name }}</h1>
     {% if summary %}<p class="home-sum home-sum-{{ summary.tone }}" data-summary="{{ summary.tone }}">{{ icon(summary.icon, 18) }}<span>{{ summary.text }}</span></p>{% endif %}
   </div>
-  {% if handover_href or new_request_href %}
-  <div class="home-hero-actions">
-    {% if handover_href %}<a class="btn btn-secondary" href="{{ handover_href }}">{{ icon("handover", 18) }}<span>Передать смену</span></a>{% endif %}
-    {% if new_request_href %}<a class="btn btn-primary" href="{{ new_request_href }}" data-new-request-open>{{ icon("plus", 18) }}<span>Новая заявка</span></a>{% endif %}
-  </div>
-  {% endif %}
 </header>
 
 {% if escalation_notice %}<div class="card notice notice-warn" role="note" data-escalation-notice>{{ icon("warn") }}<p><strong>{{ escalation_notice.title }}</strong> {{ escalation_notice.text }}</p></div>{% endif %}

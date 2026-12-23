@@ -33,7 +33,7 @@
   {% if sheet.guests is not none %}
   <details class="sales-quote">
     <summary>Список гостей: {{ sheet.guests|length }}</summary>
-    <div class="sales-scroll">
+    <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>Гость</th><th>Тип номера</th><th>Даты</th><th>Сосед по номеру</th><th>Примечание</th></tr></thead>
         <tbody>{% for row in sheet.guests %}<tr><td>{{ row.person }}</td><td>{{ row.room_type }}</td><td>{{ row.dates }}</td><td>{{ row.roommate }}</td><td>{{ row.note }}</td></tr>{% endfor %}</tbody>

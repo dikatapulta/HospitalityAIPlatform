@@ -1,4 +1,4 @@
-/* Страница заселения (spec 0033 §6; вид — кабинет v3, #641, «небо и стекло» — #1322).
+/* Страница заселения (spec 0033 §6; вид — кабинет v3, #641, Liquid Glass — #1682).
  * Подключается блоком head checkin.html; общие компоненты (кнопки, чипы,
  * поля, плашки, печатный листок гостю) — styles.css, цвета — только токены
  * theme.css. */
@@ -20,10 +20,11 @@
 .checkin-chips .chip:has(input:checked) { font-weight: 600; }
 /* «Другое» — поле той же высоты и формы, что кнопки ряда: читается как ещё один вариант. */
 .checkin-custom { width: 96px; border-radius: 999px; text-align: center; }
+@media (min-width: 961px) and (pointer: fine) { .checkin-custom { min-height: 38px; padding-block: 6px; } }
 /* Вписано «другое» — оно и побеждает кнопку (checkin.parse_checkin_form): кнопка
  * гаснет, поле — акцентом, и на экране выбран ровно один вариант. */
 .checkin-chips:has(.checkin-custom:not(:placeholder-shown)) .chip:has(input:checked) {
-  background: var(--panel); border-color: var(--panel-edge); color: var(--text-2); font-weight: 500;
+  background: var(--panel); border-color: var(--control-line); color: var(--text-2); font-weight: 500; box-shadow: none;
 }
 .checkin-custom:not(:placeholder-shown) { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); font-weight: 600; }
 .checkin-custom[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
@@ -94,7 +95,7 @@
 .stay-card { display: flex; flex-direction: column; gap: 16px; }
 .stay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .stay-id { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.stay-room { font-family: var(--font-display); font-size: var(--fs-h1); line-height: 1.15; font-weight: 800; letter-spacing: -0.01em; }
+.stay-room { font-family: var(--font-display); font-size: var(--fs-h1); line-height: 1.15; font-weight: var(--fw-title); letter-spacing: -0.01em; }
 .stay-when { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
 .stay-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 
