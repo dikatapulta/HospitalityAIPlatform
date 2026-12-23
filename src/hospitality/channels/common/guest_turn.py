@@ -313,6 +313,10 @@ async def _answer(
         # честный ответ гостю, приём не падает. Эскалация — ДО реплики «уже зову
         # сотрудника», чтобы обещание было правдой (spec 0022).
         logger.warning("guest_turn_degraded", error_code=error.code)
+        if pending is not None:
+            # Ожидание снимается (безопасная сторона P-9): его суть уходит персоналу
+            # эскалацией, и «да» после восстановления модели не исполнит его второй раз.
+            await set_pending_action(conversation_id, None)
         await _degrade(
             conversation_id,
             inbound_message_id,
@@ -322,6 +326,7 @@ async def _answer(
             reply=reply,
             verified_room_number=verified_room_number,
             verified_stay_id=verified_stay_id,
+            pending=pending,
         )
         return None
 
@@ -404,6 +409,7 @@ async def _degrade(
     reply: ReplySender,
     verified_room_number: str | None,
     verified_stay_id: uuid.UUID | None,
+    pending: PendingAction | None = None,
 ) -> None:
     """Деградация §7.8: позвать человека, затем честная реплика гостю.
 
@@ -413,6 +419,8 @@ async def _degrade(
     ответить гостю некому (issue #43). Причина — `llm_unavailable` и для
     упавшего хода: персонал видит тот же случай «бот не смог ответить»
     (spec 0039 §2.2), а что именно сломалось — по `error_code` в журнале.
+    `pending` — предложение, на которое гость отвечал: его суть едет в эскалацию,
+    иначе персонал видит одно «да» и не знает, на что гость согласился.
     """
     try:
         staff_reached = await escalate(
@@ -423,6 +431,8 @@ async def _degrade(
             escalation=EscalationContext(
                 reason=EscalationReason.LLM_UNAVAILABLE,
                 error_code=error_code,
+                tool_name=None if pending is None else pending.tool_name,
+                action_summary=_pending_summary(pending),
                 # Комната из привязки (web): персоналу есть куда прийти к гостю,
                 # у которого нет Telegram-чата (spec 0027 §3.2).
                 room_number=verified_room_number,
@@ -591,6 +601,14 @@ def _to_llm_history(rows: list[tuple[MessageDirection, str]]) -> list[LlmMessage
         )
         for direction, text in rows
     ]
+
+
+def _pending_summary(pending: PendingAction | None) -> str | None:
+    """Суть действий, ждущих «да», одной строкой для персонала; нет её — None."""
+    if pending is None:
+        return None
+    summaries = (str(call.arguments.get("summary") or "").strip() for call in pending.calls())
+    return "; ".join(summary for summary in summaries if summary) or None
 
 
 def _serialize_pending(pending: PendingAction | None) -> dict[str, Any] | None:

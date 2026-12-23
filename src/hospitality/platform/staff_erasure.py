@@ -13,7 +13,7 @@ from collections.abc import Collection
 from datetime import datetime
 from typing import Any, Final, NamedTuple, cast
 
-from sqlalchemy import exists, or_, select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.engine import CursorResult
 
 from hospitality.platform.models import (
@@ -53,19 +53,53 @@ class PendingAccount(NamedTuple):
 
 
 async def erased_members(tenant_id: uuid.UUID, *, erased_before: datetime) -> list[uuid.UUID]:
-    """Стёртые раньше `erased_before` учётки с членством в отеле (любого статуса, §2.2)."""
+    """Стёртые раньше `erased_before` учётки с членством в отеле (любого статуса, §2.2) и
+    стёртые раньше него только в этом отеле (`tenant_memberships.erased_at`, #162)."""
     async with platform_session_scope() as session:
         rows = await session.scalars(
             select(User.id)
             .join(TenantMembership, TenantMembership.user_id == User.id)
             .where(
                 TenantMembership.tenant_id == tenant_id,
-                User.status == UserStatus.ERASED,
-                User.erased_at < erased_before,
+                or_(
+                    and_(User.status == UserStatus.ERASED, User.erased_at < erased_before),
+                    TenantMembership.erased_at < erased_before,
+                ),
             )
             .order_by(User.id)
         )
         return list(rows)
+
+
+async def release_hotel_logins(user_ids: Collection[uuid.UUID]) -> int:
+    """Логин этого отеля у учёток, стёртых только в нём (#162), — строкой вне формата, как у
+    шага учётки (§2.3); вернуть число. Имя учётки не трогает: его держит другой отель, а
+    логин этого на листе записки не стоит. Стёртые целиком ждут шага учётки.
+
+    Под `tenant_context` вызывающего; таблицы без RLS — отель явным условием."""
+    tenant_id = current_tenant_id()
+    erased_here = select(TenantMembership.user_id).where(
+        TenantMembership.tenant_id == tenant_id,
+        TenantMembership.user_id.in_(user_ids),
+        TenantMembership.erased_at.is_not(None),
+    )
+    released = 0
+    async with platform_session_scope() as session:
+        for identity in await session.scalars(
+            select(UserIdentity).where(
+                UserIdentity.user_id.in_(erased_here),
+                UserIdentity.kind == UserIdentityKind.PASSWORD,
+                _FORMATTED_LOGIN,
+            )
+        ):
+            parsed = parse_password_external_id(identity.external_id)
+            if parsed is None or parsed[0] != tenant_id:
+                continue
+            identity.external_id = released_password_external_id(tenant_id, identity.user_id)
+            released += 1
+    if released:
+        logger.info("erased_hotel_logins_released", released=released)
+    return released
 
 
 async def _rowcount(statement: Any) -> int:

@@ -27,9 +27,9 @@
     <input type="hidden" name="period" value="custom">
     <span class="report-custom-title">{{ custom_title }}</span>
     <label for="report-from">С</label>
-    <input id="report-from" type="date" name="from" value="{{ form.first }}" max="{{ form.max }}" required>
+    <input id="report-from" type="date" name="from" value="{{ form.first }}" min="{{ form.min }}" max="{{ form.max }}" required>
     <label for="report-to">по</label>
-    <input id="report-to" type="date" name="to" value="{{ form.last }}" max="{{ form.max }}" required>
+    <input id="report-to" type="date" name="to" value="{{ form.last }}" min="{{ form.min }}" max="{{ form.max }}" required>
     <button type="submit" class="btn btn-quiet">Показать</button>
   </form>
   {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
@@ -115,7 +115,7 @@
 <section class="page-section">
   <h2 class="section-title">Вопросы гостей без ответа</h2>
   <div class="card report-line"><b>{{ unanswered.value }}</b><span class="report-prev">было {{ unanswered.previous }}</span></div>
-  <p class="hint">{% if unanswered.value == "—" or unanswered.previous == "—" %}— {{ unanswered.note }}. {% endif %}{% if knowledge_path %}Сами вопросы — в <a href="{{ knowledge_path }}">«Справочнике отеля»</a>.{% endif %}</p>
+  <p class="hint">{% if unanswered.note %}— {{ unanswered.note }}. {% endif %}{% if knowledge_path %}Сами вопросы — в <a href="{{ knowledge_path }}">«Справочнике отеля»</a>.{% endif %}</p>
 </section>
 {% endif %}
 </div>
