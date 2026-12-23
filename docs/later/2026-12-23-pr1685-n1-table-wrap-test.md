@@ -1,0 +1,1 @@
+- [ ] 23.12 — ревью PR #1685 — тест `test_every_table_sits_in_the_glass_wrapper` (`staff_portal/tests/test_theme.py`) ищет `<table class=` и не видит таблицу «Документов для АВР»: у неё первым стоит `id` (`templates/act_requests.html`). Проверено мутацией: без обёртки тест зелёный. Искать `<table\b[^>]*class=`; сейчас обёртка на месте.

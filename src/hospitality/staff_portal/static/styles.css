@@ -20,7 +20,7 @@ html { -webkit-text-size-adjust: 100%; }
  * JS «прятал» формы и кнопки, оставляя их на экране. */
 [hidden] { display: none !important; }
 body {
-  /* Inter — свой файл (@font-face в theme.css, #1322); пока он грузится
+  /* Onest — свой файл (@font-face в theme.css, #1682); пока он грузится
    * и для знаков вне его набора — системный шрифт. */
   font: var(--fs-base) / 1.5 var(--font);
   -webkit-font-smoothing: antialiased;
@@ -28,8 +28,8 @@ body {
   color: var(--text);
   min-height: 100dvh;
 }
-/* Небо за страницей (#1322): неподвижный слой под содержимым — при прокрутке
- * едут карточки, а не небо. Слоем, а не `background-attachment: fixed`:
+/* Небо с узором за страницей (#1682): неподвижный слой под содержимым — при
+ * прокрутке едут карточки, а не небо. Слоем, а не `background-attachment: fixed`:
  * iPhone его не умеет. Настройка «меньше прозрачности» гасит небо (theme.css). */
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -42,8 +42,9 @@ body::before {
 a { color: var(--accent-text); text-underline-offset: 2px; }
 /* Поля и кнопки шрифт не наследуют по умолчанию — без этого в них системный. */
 input, button, textarea, select { font-family: inherit; }
-/* Числа в столбик — моноширинными цифрами: соседние строки не пляшут. */
-.num { font-variant-numeric: tabular-nums; }
+/* Числа в столбик — моноширинными цифрами: соседние строки не пляшут. Только там:
+ * в Onest такая единица стоит с просветами, и «11 мин» в строке читается «1 1». */
+td.num { font-variant-numeric: tabular-nums; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
@@ -78,12 +79,12 @@ input, button, textarea, select { font-family: inherit; }
   padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   padding-top: max(10px, env(safe-area-inset-top));
   /* Липкая шапка плывёт над содержимым — стекло с размытием. */
-  background: var(--panel);
+  background: var(--panel-over);
   -webkit-backdrop-filter: var(--panel-blur);
   backdrop-filter: var(--panel-blur);
   border-bottom: 1px solid var(--panel-edge);
 }
-.topbar-brand { font-family: var(--font-display); font-size: var(--fs-md); font-weight: 800; }
+.topbar-brand { font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-title); }
 .topbar-user {
   display: flex;
   align-items: center;
@@ -101,13 +102,12 @@ input, button, textarea, select { font-family: inherit; }
   flex-direction: column;
   gap: var(--gap);
 }
-/* Заголовки и крупные числа — Golos Text жирным (#1322, theme.css). */
 h1 {
   font-family: var(--font-display);
   font-size: var(--fs-h1);
-  line-height: 1.15;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-weight: var(--fw-title);
+  letter-spacing: -0.028em;
   text-wrap: balance;
 }
 /* Шапка страницы — одна на все разделы (#635): заголовок, под ним строка
@@ -124,39 +124,51 @@ h1 {
 .page-head-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .page-sub { font-size: var(--fs-base); color: var(--muted); }
 /* Заголовок раздела внутри страницы («По этажам») — ступенью ниже h1. */
-.section-title { font-family: var(--font-display); font-size: var(--fs-lg); line-height: 1.3; font-weight: 700; }
+.section-title { font-family: var(--font-display); font-size: var(--fs-lg); line-height: 1.3; font-weight: var(--fw-title); letter-spacing: -0.012em; }
 /* Раздел страницы: заголовок .section-title и под ним его список или таблица. */
 .page-section { display: flex; flex-direction: column; gap: 10px; }
 
 /* Вкладки — один компонент на кабинет (#758): разделы страницы, а не фильтры
  * (фильтр — .chip). Выбранная — ссылка с aria-current, кнопка с aria-pressed или
- * вкладка с aria-selected. На телефоне — во всю ширину, лишние листаются пальцем. */
+ * вкладка с aria-selected. На телефоне — во всю ширину, лишние листаются пальцем.
+ * На небе — сплошная дорожка и голубая выбранная (#1682); внутри карточки или окна
+ * дорожка вдавлена, а выбранная — светлой плашкой: голубой там — главная кнопка. */
 .tabs {
+  --tab-track: var(--card); --tab-track-shadow: var(--lift), inset 0 0 0 1px var(--line);
+  --tab-thumb: linear-gradient(180deg, var(--accent-2), var(--accent)); --tab-thumb-text: var(--on-accent);
+  --tab-thumb-shadow: var(--shadow-accent);
   display: inline-flex; gap: 3px; padding: 3px; width: fit-content; max-width: 100%;
-  background: var(--surface-2); border-radius: 14px;
+  background: var(--tab-track); border-radius: 999px; box-shadow: var(--tab-track-shadow);
   overflow-x: auto; scrollbar-width: none;
+}
+:is(.card, .app-dialog, .app-drawer) .tabs {
+  --tab-track: var(--surface-2); --tab-track-shadow: inset 0 1px 3px var(--line);
+  --tab-thumb: var(--plate); --tab-thumb-text: var(--text); --tab-thumb-shadow: var(--shadow-sm);
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
   flex: 1 0 auto; min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
-  gap: 8px; padding: 0 14px; border: 0; border-radius: 11px; background: transparent;
-  color: var(--muted); font: inherit; font-size: var(--fs-base); font-weight: 600;
+  gap: 8px; padding: 0 15px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--text-2); font: inherit; font-size: var(--fs-base); font-weight: 550;
   white-space: nowrap; text-decoration: none; cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .tab:hover { color: var(--text); }
 .tab:is([aria-current="page"], [aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--card); color: var(--text); box-shadow: var(--shadow-sm);
+  background: var(--tab-thumb); color: var(--tab-thumb-text); box-shadow: var(--tab-thumb-shadow); font-weight: 620;
 }
+/* Счётчик и значок выбранной вкладки — цветом её надписи: на голубом тихий тон не читается. */
+.tab:is([aria-current="page"], [aria-pressed="true"], [aria-selected="true"]) > :not([class*="-warn"]) { color: inherit; }
 .tab:disabled { cursor: default; }
+@media (min-width: 961px) and (pointer: fine) { .tab { min-height: 34px; } }
 @media (max-width: 960px) {
   .tabs { width: 100%; }
   .tab { min-height: 44px; }
 }
 
-/* Карточка — стеклянная панель на небе (#1322): полупрозрачная, светлая
- * кромка, мягкая тень. Без размытия: над гладким небом вид тот же, а длинная
- * очередь листается без лишней работы видеокарты (theme.css, --panel-blur). */
+/* Карточка — стеклянная панель на небе (#1682): почти сплошная — по ней читают, —
+ * блик по кромке (он внутри --shadow) и мягкая тень. Без размытия: длинная очередь
+ * листается без лишней работы видеокарты (theme.css, --panel-blur). */
 .card {
   background: var(--panel);
   border: 1px solid var(--panel-edge);
@@ -178,7 +190,7 @@ h1 {
 }
 /* «Данных ещё нет» — серым диском: зелёная галочка значит «всё сделано». */
 .empty-icon.empty-icon-neutral { background: var(--surface-2); color: var(--muted); }
-.empty-title { font-family: var(--font-display); font-size: var(--fs-md); font-weight: 700; color: var(--text); }
+.empty-title { font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-title); color: var(--text); }
 .empty-sub { font-size: var(--fs-sm); max-width: 40ch; }
 
 /* Плашка в потоке страницы (#639): иконка и фраза. Справка — голубым («Ваши
@@ -248,7 +260,7 @@ input[type="checkbox"]:focus, input[type="radio"]:focus { box-shadow: none; }
 input[type="file"] { padding: 6px; font-size: var(--fs-sm); color: var(--muted); }
 input[type="file"]::file-selector-button {
   min-height: 32px; margin-right: 12px; padding: 0 12px;
-  border: 1px solid var(--line-strong); border-radius: 8px;
+  border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--surface-2); color: var(--text);
   font: inherit; font-weight: 600; cursor: pointer;
 }
@@ -273,9 +285,10 @@ textarea { min-height: 88px; font-family: inherit; resize: vertical; }
 }
 .check:has(input:disabled) { color: var(--faint); cursor: not-allowed; }
 
-/* Кнопки (#635): одна высота 44px, один радиус и вес — во всех разделах.
- * Главная — голубой градиент с тёмной надписью (#1322), вторичная — стекло
- * с рамкой, тихая — без подложки, опасная — красный контур. */
+/* Кнопки (#635): одна высота, один радиус и вес — во всех разделах. Под пальцем
+ * 44 px, под мышью 40. Главная — голубой градиент с тёмной надписью и бликом
+ * (#1682), вторичная — светлая плашка, тихая — без подложки, опасная — красный
+ * контур. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -291,10 +304,14 @@ textarea { min-height: 88px; font-family: inherit; resize: vertical; }
   cursor: pointer;
   text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease,
-    transform 0.06s ease;
+    transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-.btn:active { transform: scale(0.985); }
-.btn-primary { background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: var(--on-accent); }
+@media (min-width: 961px) and (pointer: fine) { .btn { min-height: 40px; padding-block: 8px; } }
+.btn:active { transform: scale(0.96); }
+.btn-primary {
+  background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: var(--on-accent);
+  box-shadow: var(--shadow-accent);
+}
 .btn-primary:hover,
 .btn-primary:active { background: linear-gradient(180deg, var(--accent), var(--accent-press)); }
 .btn-ghost { background: transparent; color: var(--accent-text); padding: 6px 10px; }
@@ -302,18 +319,19 @@ textarea { min-height: 88px; font-family: inherit; resize: vertical; }
 .btn-quiet { background: transparent; color: var(--muted); font-weight: 500; }
 .btn-quiet:hover { background: var(--surface-2); color: var(--text); }
 .btn-wide { width: 100%; margin-top: 8px; }
-/* Второстепенное действие (вернуть в очередь, передать): стекло без акцента —
- * не спорит с «Взять»/«Готово» и не читается как опасное. Рамка — тоном поля
- * ввода (3:1 к стеклу в обеих темах, #757): подложка к панели почти не
- * отличается, и кнопку очерчивает только рамка. */
+/* Второстепенное действие (вернуть в очередь, передать): светлая плашка без
+ * акцента — не спорит с «Взять»/«Готово» и не читается как опасное. Держат её
+ * блик, тень и тонкая рамка (#1682); при «больше контраста» рамка — тоном поля
+ * ввода (--control-line, theme.css). */
 .btn-outline,
 .btn-secondary {
-  background: var(--panel);
+  background: var(--plate);
   color: var(--text);
-  border-color: var(--field-line);
+  border-color: var(--control-line);
+  box-shadow: var(--shadow-btn);
 }
 .btn-outline:hover,
-.btn-secondary:hover { background: var(--row-hover); }
+.btn-secondary:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--plate); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Опасное действие (отмена заявки): контурная, не заливка — не перетягивает
  * взгляд с основного действия, но читается как «осторожно». */
@@ -352,8 +370,8 @@ textarea { min-height: 88px; font-family: inherit; resize: vertical; }
   text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-a.list-item:hover { background: var(--row-hover); }
-.list-item:active { background: var(--surface-2); }
+a.list-item:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--panel); }
+.list-item:active { background: linear-gradient(var(--surface-2), var(--surface-2)), var(--panel); }
 .list-item-title { font-size: var(--fs-md); font-weight: 600; }
 
 /* Статус-«чип» (#635): заливка тоном статуса, без рамки, — один вид во всех
@@ -370,7 +388,6 @@ a.list-item:hover { background: var(--row-hover); }
   border: 1px solid transparent;
   color: var(--muted);
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Чипсы-фильтры очереди (PR D): горизонтальная лента ссылок-таблеток,
@@ -401,12 +418,13 @@ a.list-item:hover { background: var(--row-hover); }
 .chip {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   flex: none;
   min-height: 44px;
   padding: 0 14px;
   font-size: 14px;
   white-space: nowrap;
-  border: 1px solid var(--panel-edge);
+  border: 1px solid var(--control-line);
   border-radius: 999px;
   background: var(--panel);
   color: var(--text-2);
@@ -414,11 +432,12 @@ a.list-item:hover { background: var(--row-hover); }
   text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.chip:hover { background: var(--row-hover); color: var(--text); }
+.chip:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--panel); color: var(--text); }
+@media (min-width: 961px) and (pointer: fine) { .chip { min-height: 38px; } }
 .chip-active,
 .chip-active:hover {
   background: linear-gradient(180deg, var(--accent-2), var(--accent)); border-color: transparent;
-  color: var(--on-accent); font-weight: 600;
+  color: var(--on-accent); font-weight: 600; box-shadow: var(--shadow-accent);
 }
 
 /* Поиск очереди (#221): поле тянется, кнопки рядом — одна строка и на телефоне. */
@@ -437,6 +456,7 @@ a.list-item:hover { background: var(--row-hover); }
   border-color: transparent;
   color: var(--on-accent);
   font-weight: 600;
+  box-shadow: var(--shadow-accent);
 }
 /* Радио спрятано — фокус с клавиатуры виден на самом чипсе. */
 .choice-chips .chip:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
@@ -445,10 +465,9 @@ a.list-item:hover { background: var(--row-hover); }
 .access-code {
   font-family: var(--font-display);
   font-size: 44px;
-  font-weight: 800;
+  font-weight: var(--fw-title);
   letter-spacing: 4px;
   text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 /* Белая подложка QR — не здесь: segno рисует её внутрь самой картинки вместе с
  * зоной тишины (`checkin.qr_svg`, `light="#ffffff"`). В CSS она зависела бы от
@@ -511,7 +530,7 @@ body:has(.print-slip) { page: slip; }
 /* Карточка заявки (PR D): шапка «#N · статус · возраст», мета, текст, действия. */
 .request-card { display: flex; flex-direction: column; gap: 6px; }
 .request-head { display: flex; align-items: center; gap: 8px; }
-.request-number { font-family: var(--font-display); font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.request-number { font-family: var(--font-display); font-size: 17px; font-weight: var(--fw-title); }
 /* Номер — кнопка панели заявки (#636): с клавиатуры карточка открывается им,
  * мышью и пальцем — кликом по карточке. Вид — тот же номер, не кнопка. */
 button.request-number {
@@ -529,10 +548,10 @@ button.request-number:hover { color: var(--accent-text); }
 .app-drawer .request-list-only { display: none; }
 .app-drawer .request-facts {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 24px; margin: 4px 0;
-  padding: 14px 16px; border-radius: 12px; background: var(--surface-2);
+  padding: 14px 16px; border-radius: var(--radius-sm); background: var(--surface-2);
 }
 .request-facts dt { color: var(--muted); }
-.request-facts dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.request-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .request-head .hint { margin-left: auto; }
 /* Комнату персонал ищет глазами первой — она темнее и жирнее остальной меты. */
 .request-room { color: var(--text); font-weight: 600; }
@@ -566,36 +585,36 @@ button.request-number:hover { color: var(--accent-text); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .tile { display: flex; flex-direction: column; gap: 2px; }
 .tile-label { font-size: 13px; color: var(--muted); }
-/* tabular-nums — как у номера заявки: числа в соседних плитках не пляшут. */
 .tile-value {
-  font-family: var(--font-display); font-size: 28px; font-weight: 800; letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-display); font-size: 28px; font-weight: var(--fw-title); letter-spacing: -0.035em;
 }
 /* Плитка «Оценки гостей» (spec 0076 §6): строка на службу не влезла бы в узкую
  * плитку, поэтому она во всю ширину сетки — `1 / -1` не рождает лишних колонок
  * и при одной колонке на узком телефоне. */
 .tile-wide { grid-column: 1 / -1; }
-/* Таблица — стеклом, как карточка, но без размытия: `backdrop-filter` на
- * <table> браузеры рисуют ненадёжно (замеры образца 01.12, #1322). */
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
+/* Таблица — в обёртке .table-wrap: стекло, кромка и тень — на ней, а не на
+ * <table> (#1682): скругление и блик браузеры рисуют на таблице ненадёжно.
+ * Не влезла по ширине — листается обёртка, а не страница. */
+.table-wrap {
   background: var(--panel);
   border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  overflow: hidden;
+  overflow: auto hidden;
 }
+/* Таблица внутри карточки или окна — без второго стекла: только рамка. */
+:is(.card, .app-dialog, .app-drawer) .table-wrap {
+  background: none; border-color: var(--line); border-radius: var(--radius-sm); box-shadow: none;
+}
+.data-table { width: 100%; border-collapse: collapse; }
 .data-table th, .data-table td { padding: 10px 12px; text-align: right; }
 .data-table th:first-child, .data-table td:first-child { text-align: left; }
 .data-table th { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); background: var(--surface-2); }
-/* Шире телефона — поля просторнее и заголовки капсом: на 390 px капс раздвигал
- * четыре столбца журнала за край экрана. */
 @media (min-width: 961px) {
   .data-table th, .data-table td { padding: 12px 16px; }
-  .data-table th { font-size: var(--fs-xs); letter-spacing: 0.04em; text-transform: uppercase; }
+  .data-table th { padding-block: 9px; }
 }
-.data-table td { font-variant-numeric: tabular-nums; }
+.data-table:not(.text-table, .changes-table, .ts-grid) td:not(:first-child) { font-variant-numeric: tabular-nums; }
 .data-table tbody tr { border-top: 1px solid var(--line-soft); }
 .data-table tbody tr:hover { background: var(--row-hover); }
 /* Колонки страницы (раздача этажей и «По этажам»): на телефоне — друг под другом,
@@ -624,8 +643,7 @@ button.request-number:hover { color: var(--accent-text); }
   .changes-table td:nth-child(4) { grid-column: 1 / -1; }
 }
 /* Статистика (spec 0065): семь столбцов на 390 px не влезают — таблица листается
- * вбок, а не давит имя в столбик. Логин — второй строкой под именем. */
-.stats-scroll { overflow-x: auto; }
+ * вбок (.table-wrap), а не давит имя в столбик. Логин — второй строкой под именем. */
 .stats-table td:first-child { min-width: 140px; }
 .stats-login { display: block; font-size: 13px; color: var(--muted); }
 
@@ -636,13 +654,14 @@ button.request-number:hover { color: var(--accent-text); }
 .signal { display: contents; }
 .signal-banner {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-  padding: 12px 12px 12px 16px; border-radius: 12px;
+  padding: 12px 12px 12px 16px; border-radius: 20px;
   background: var(--info-bg); border-color: var(--accent-line); box-shadow: none;
 }
 .signal-banner span { flex: 1 1 240px; }
 .signal-banner > .icon { flex: none; color: var(--accent-text); }
 .signal-banner-alert {
-  background: var(--danger-soft); border-color: var(--danger); font-weight: 600; color: var(--text);
+  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--card);
+  border-color: var(--danger); font-weight: 600; color: var(--text);
 }
 .signal-banner-alert > .icon { color: var(--danger); }
 /* Телефон: кнопка — в строку с текстом, а не отдельной строкой под ним (#757):
