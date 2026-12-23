@@ -125,9 +125,13 @@ __UNREAD_JS__
 async function api(path, options, from) {
   let response;
   try {
-    response = await fetch((from || base) + path, Object.assign({headers: {"Content-Type": "application/json"}}, options));
+    // Потолок ожидания (#1687): сеть пропала без ошибки — без него кнопка отправки и «печатает»
+    // висели бы до перезагрузки. Дольше хода с ожиданием замка (spec 0055); браузер без
+    // AbortSignal.timeout ждёт, как раньше.
+    const signal = AbortSignal.timeout && AbortSignal.timeout(9e4);
+    response = await fetch((from || base) + path, Object.assign({headers: {"Content-Type": "application/json"}, signal}, options));
   } catch (e) {
-    // сети нет — как «не доставлено»
+    // сети нет или потолок вышел — как «не доставлено»
     return {ok: false, status: 0, data: null};
   }
   let data = null;
