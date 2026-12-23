@@ -14,7 +14,8 @@
 - `issue_password_reset` — одноразовая ссылка нового пароля (§4); принимает
   её анонимная дверь `staff_password_reset`. Её же выдаёт менеджер отеля —
   сотруднику и старшему (#944): та же ссылка и тот же путь уведомления.
-- `erase_member` — стирание учётки (§5).
+- `erase_member` — стирание учётки (§5); сотрудника, которого держит другой отель, —
+  только в этом отеле (`staff_removal.erase_in_hotel`, #162).
 
 Каждое действие и каждый вход публикуют `SuperadminActed` В ТОЙ ЖЕ транзакции
 (P-6): уведомление основателю не может потеряться отдельно от действия.
@@ -68,7 +69,6 @@ from hospitality.platform.staff_auth import (
 )
 from hospitality.platform.staff_credentials import (
     TIMING_EQUALIZER_HASH,
-    parse_password_external_id,
     password_external_id,
     require_login_format,
     reserve_login_attempt,
@@ -77,6 +77,12 @@ from hospitality.platform.staff_credentials import (
 from hospitality.platform.staff_devices import known_device_key, remember_device
 from hospitality.platform.staff_invites import revoke_issued_invites
 from hospitality.platform.staff_passkeys import PasskeyRevokeReason, revoke_user_passkeys
+from hospitality.platform.staff_removal import (
+    erase_in_hotel,
+    expire_live_resets,
+    hotel_identity,
+    keeps_other_hotel,
+)
 from hospitality.platform.staff_team import ERR_AUTH_SELF_ACTION, ERR_AUTH_SUPERADMIN_TARGET
 from hospitality.platform.totp import matching_step
 from hospitality.shared.config import get_settings
@@ -305,7 +311,8 @@ async def load_member_target(
     actor_user_id: uuid.UUID,
 ) -> tuple[User, TenantMembership]:
     """Цель действия: учётка, у которой есть членство В ЭТОМ отеле (любого
-    статуса — отключённых тоже стирают), не стёртая, не своя, не суперадмин.
+    статуса — отключённых тоже стирают), не стёртая ни целиком, ни в этом отеле
+    (`tenant_memberships.erased_at`, #162), не своя, не суперадмин.
 
     FOR UPDATE на строке `users` — сериализация двух действий над одной учёткой
     (стирание или назначение хранителя архива против выдачи ссылки). Членство читается
@@ -322,7 +329,12 @@ async def load_member_target(
             TenantMembership.user_id == user_id, TenantMembership.tenant_id == tenant_id
         )
     )
-    if membership is None or user is None or user.status is UserStatus.ERASED:
+    if (
+        membership is None
+        or membership.erased_at is not None
+        or user is None
+        or user.status is UserStatus.ERASED
+    ):
         raise AppError(
             code=ERR_AUTH_USER_NOT_FOUND,
             message=f"User {user_id} is not a member of this hotel",
@@ -335,21 +347,6 @@ async def load_member_target(
             status_code=409,
         )
     return user, membership
-
-
-async def _hotel_identity(
-    session: AsyncSession, user_id: uuid.UUID, tenant_id: uuid.UUID
-) -> tuple[UserIdentity, str] | None:
-    """Идентичность-пароль учётки В ЭТОМ отеле и её логин; нет — None."""
-    for identity in await session.scalars(
-        select(UserIdentity).where(
-            UserIdentity.user_id == user_id, UserIdentity.kind == UserIdentityKind.PASSWORD
-        )
-    ):
-        parsed = parse_password_external_id(identity.external_id)
-        if parsed is not None and parsed[0] == tenant_id:
-            return identity, parsed[1]
-    return None
 
 
 async def _holds_guarded_access(session: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -377,24 +374,7 @@ async def expire_member_resets(session: AsyncSession, user_id: uuid.UUID) -> Non
     identity_ids = list(
         await session.scalars(select(UserIdentity.id).where(UserIdentity.user_id == user_id))
     )
-    await _expire_live_resets(session, identity_ids, utc_now())
-
-
-async def _expire_live_resets(
-    session: AsyncSession, identity_ids: list[uuid.UUID], now: datetime
-) -> None:
-    """Погасить живые ссылки нового пароля (`expires_at = now`, канон инвайта)."""
-    if not identity_ids:
-        return
-    await session.execute(
-        update(StaffPasswordReset)
-        .where(
-            StaffPasswordReset.identity_id.in_(identity_ids),
-            StaffPasswordReset.used_at.is_(None),
-            StaffPasswordReset.expires_at > now,
-        )
-        .values(expires_at=now)
-    )
+    await expire_live_resets(session, identity_ids, utc_now())
 
 
 async def _active_role(
@@ -473,19 +453,19 @@ async def issue_password_reset(
                     message="Only the superadmin can reset the password of this member",
                     status_code=403,
                 )
-            hotel_identity = await _hotel_identity(session, user_id, tenant_id)
+            found = await hotel_identity(session, user_id, tenant_id)
             if (
                 user.status is not UserStatus.ACTIVE
                 or membership.status is not MembershipStatus.ACTIVE
-                or hotel_identity is None
+                or found is None
             ):
                 raise AppError(
                     code=ERR_AUTH_USER_NOT_FOUND,
                     message=f"User {user_id} has no active login in this hotel",
                     status_code=404,
                 )
-            identity, staff_login = hotel_identity
-            await _expire_live_resets(session, [identity.id], now)
+            identity, staff_login = found
+            await expire_live_resets(session, [identity.id], now)
             session.add(
                 StaffPasswordReset(
                     identity_id=identity.id,
@@ -520,6 +500,36 @@ async def issue_password_reset(
     return PasswordResetGrant(reset_token=token, login=staff_login, expires_at=expires_at)
 
 
+async def _erase_account(session: AsyncSession, user: User, now: datetime) -> int:
+    """Стирание учётки целиком; вернуть число отозванных приглашений (#970)."""
+    user.status = UserStatus.ERASED
+    user.erased_at = now
+    await session.execute(
+        update(StaffSession)
+        .where(StaffSession.user_id == user.id, StaffSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await session.execute(
+        update(TenantMembership)
+        .where(
+            TenantMembership.user_id == user.id,
+            TenantMembership.status == MembershipStatus.ACTIVE,
+        )
+        .values(status=MembershipStatus.REVOKED)
+    )
+    # Должность нужна только печати записок (spec 0077 §5.1): у стёртого её нет ни в
+    # одном отеле, отозванные раньше членства — тоже.
+    await session.execute(
+        update(TenantMembership).where(TenantMembership.user_id == user.id).values(job_title=None)
+    )
+    await session.execute(
+        update(UserIdentity).where(UserIdentity.user_id == user.id).values(secret_hash=None)
+    )
+    await expire_member_resets(session, user.id)
+    await revoke_user_passkeys(session, user.id, PasskeyRevokeReason.ERASED)
+    return await revoke_issued_invites(session, user.id)
+
+
 async def erase_member(
     user_id: uuid.UUID, tenant_id: uuid.UUID, *, actor_user_id: uuid.UUID
 ) -> None:
@@ -531,41 +541,24 @@ async def erase_member(
     подписки телефонов на уведомления этого
     отеля удалены (spec 0050 §4; в других отелях их удалит рассылка — членство
     там отозвано), должность стёрта, `erased_at` — сейчас. Имя и логин остаются до срока отеля:
-    их обезличивает проход ретеншна (spec 0105)."""
+    их обезличивает проход ретеншна (spec 0105).
+
+    Действующую учётку, которую держит другой отель, — только в этом отеле
+    (`staff_removal.erase_in_hotel`, ADR-008 §1, ревизия 23.12.2026, #162): членство здесь
+    стёрто, логин этого отеля не входит, учётка, имя, сессии, ключи подписи и чужие
+    членства не тронуты. Решение — под FOR UPDATE строки `users` (`load_member_target`)."""
     now = utc_now()
     with tenant_context(tenant_id):
         async with session_scope() as session:
             await require_active_superadmin(session, actor_user_id)
             user, membership = await load_member_target(session, user_id, tenant_id, actor_user_id)
             was_active = user.status is UserStatus.ACTIVE
-            user.status = UserStatus.ERASED
-            user.erased_at = now
-            await session.execute(
-                update(StaffSession)
-                .where(StaffSession.user_id == user_id, StaffSession.revoked_at.is_(None))
-                .values(revoked_at=now)
-            )
-            await session.execute(
-                update(TenantMembership)
-                .where(
-                    TenantMembership.user_id == user_id,
-                    TenantMembership.status == MembershipStatus.ACTIVE,
-                )
-                .values(status=MembershipStatus.REVOKED)
-            )
-            # Должность нужна только печати записок (spec 0077 §5.1): у стёртого её нет ни в
-            # одном отеле, отозванные раньше членства — тоже.
-            await session.execute(
-                update(TenantMembership)
-                .where(TenantMembership.user_id == user_id)
-                .values(job_title=None)
-            )
-            await session.execute(
-                update(UserIdentity).where(UserIdentity.user_id == user_id).values(secret_hash=None)
-            )
-            await expire_member_resets(session, user_id)
-            await revoke_user_passkeys(session, user_id, PasskeyRevokeReason.ERASED)
-            invites_revoked = await revoke_issued_invites(session, user_id)
+            in_hotel_only = was_active and await keeps_other_hotel(session, user_id, tenant_id)
+            if in_hotel_only:
+                counts = await erase_in_hotel(session, membership, now)
+                invites_revoked = counts["invites_revoked"]
+            else:
+                invites_revoked = await _erase_account(session, user, now)
             push_subscriptions = await staff_push.delete_member_subscriptions(session, user_id)
             await _announce(
                 session,
@@ -581,6 +574,7 @@ async def erase_member(
         tenant_id=str(tenant_id),
         actor_user_id=str(actor_user_id),
         was_active=was_active,
+        in_hotel_only=in_hotel_only,
         push_subscriptions_deleted=push_subscriptions,
         invites_revoked=invites_revoked,
     )

@@ -11,7 +11,7 @@
   const sheet = $("#sheet"), scrim = $("#scrim"), toastEl = $("#toast");
   const LANGS = ["kk", "ru", "en"], LANG_LABELS = {kk: "ҚАЗ", ru: "РУС", en: "ENG"};
   const state = {lang: "en", data: null, restaurant: null, date: null, time: null, party: 2,
-    name: "", wishes: "", key: null, sending: false, poll: null, cancelId: null};
+    name: "", wishes: "", key: null, keyFor: null, sending: false, poll: null, cancelId: null};
 
   const ESC = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"};
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -158,9 +158,14 @@
     return false;
   }
   async function submit() {
-    if (!state.key) state.key = newKey();
-    const ok = await send({client_key: state.key, restaurant_key: state.restaurant, date: state.date, time: state.time,
-      party_size: state.party, guest_name: state.name || null, wishes: state.wishes || null});
+    const body = {restaurant_key: state.restaurant, date: state.date, time: state.time,
+      party_size: state.party, guest_name: state.name || null, wishes: state.wishes || null};
+    // Ключ идемпотентности — у одного содержания формы: повтор той же формы после сбоя
+    // не создаст вторую бронь, а изменённая получит новый ключ — иначе сервер вернул бы
+    // прежнюю бронь, а страница сказала бы «отправлено» про новое время.
+    const filled = JSON.stringify(body);
+    if (!state.key || state.keyFor !== filled) { state.key = newKey(); state.keyFor = filled; }
+    const ok = await send(Object.assign({client_key: state.key}, body));
     if (ok) { state.key = null; state.time = null; state.wishes = ""; await refresh(); window.scrollTo(0, 0); }
     else render();
   }

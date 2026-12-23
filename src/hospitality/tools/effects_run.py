@@ -14,8 +14,8 @@ HTTP разными «браузерами» со своими cookie. Моде�
 (`shared/staging_features.py`), и флаг `--i-know-this-is-staging`. Пишет только в
 демо-отель: менеджер и сотрудник прогона (логины `EFM…`/`EFS…` с меткой времени), тестовый
 гость в номере `9901`, назначение экзамена службе «Хаускипинг», карточка ЧП. В конце всё
-это гасится — и при упавшем шаге: карточка отменена причиной «дубль» (гостю ничего не
-уходит), гость выселен, назначение снято, обе учётки отключены. Отключённые учётки и
+это гасится — и при упавшем шаге: карточки тестового гостя отменены причиной «дубль» (гостю
+ничего не уходит), гость выселен, назначение снято, обе учётки отключены. Отключённые учётки и
 сданная попытка остаются в истории кабинета, как у любого уволенного сотрудника.
 
 Код возврата: 0 — все шаги ✓; 1 — есть ✗ или «не дошли»; 2 — контур не staging.
@@ -65,6 +65,7 @@ from hospitality.shared.logging import configure_logging, get_logger
 from hospitality.shared.staging_features import staging_contour_refusals
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.effects_run_paths import (
+    TEST_ROOM,
     Recorder,
     Run,
     StepResult,
@@ -239,21 +240,13 @@ async def cleanup(run: Run, inviter_id: uuid.UUID) -> list[StepResult]:
         with tenant_context(run.tenant_id):
             return await call
 
-    if created.card_id is not None:
-        card_id = created.card_id
-        await step(
-            "Карточка ЧП отменена причиной «дубль»",
-            "«Очередь заявок» → карточка → «Отменить», «Дубль»",
-            lambda: in_tenant(
-                requests_api.change_request_status(
-                    card_id,
-                    requests_api.RequestStatus.CANCELLED,
-                    cancel_reason=requests_api.CancelReason.DUPLICATE,
-                )
-            ),
-        )
     if created.stay_id is not None:
         stay_id = created.stay_id
+        await step(
+            "Карточки тестового гостя отменены причиной «дубль»",
+            f"«Очередь заявок» → карточки номера {TEST_ROOM} → «Отменить», «Дубль»",
+            lambda: in_tenant(_cancel_stay_cards(stay_id)),
+        )
         await step(
             "Тестовый гость выселен",
             "«Заселение» → карточка гостя → «Выселить»",
@@ -287,6 +280,18 @@ async def cleanup(run: Run, inviter_id: uuid.UUID) -> list[StepResult]:
         lambda: _revoke_invites(run, inviter_id),
     )
     return results
+
+
+async def _cancel_stay_cards(stay_id: uuid.UUID) -> None:
+    """Все открытые карточки проживания прогона, а не одна записанная: карточку ЧП заводит
+    ход гостя, и путь, упавший на её проверке, не успевает её записать (#1690)."""
+    for card in await requests_api.list_open_requests(limit=100):
+        if card.stay_id == stay_id:
+            await requests_api.change_request_status(
+                card.id,
+                requests_api.RequestStatus.CANCELLED,
+                cancel_reason=requests_api.CancelReason.DUPLICATE,
+            )
 
 
 async def _revoke_invites(run: Run, inviter_id: uuid.UUID) -> None:

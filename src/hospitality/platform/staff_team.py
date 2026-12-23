@@ -9,9 +9,8 @@
 Все операции ТЕНАНТНО-СКОУПНЫЕ: менеджер отеля видит и меняет только членства
 своего тенанта, id сотрудника чужого отеля не даёт ничего (ERR-AUTH-008) —
 `require_role` доказывает роль в тенанте, а не право на конкретного человека.
-Деактивация при этом остаётся платформенной по замыслу v1 (spec 0033 §3.3:
-гасит сессии и ВСЕ членства User разом); здесь у неё появляется тенантная
-граница входа — «отключить можно того, кто состоит в моём отеле».
+Отключение — тоже: оно убирает из этого отеля, а учётку целиком отключает, только
+когда это её последний отель (`staff_removal`, ADR-008 §1, ревизия 23.12.2026, #162).
 
 Таблицы — платформенные, вне RLS (ADR-008 §6): единственный доступ к ним —
 через этот модуль и `staff_auth`/`staff_invites` (граница R-5).
@@ -49,11 +48,7 @@ from hospitality.platform.staff_actions import (
     StaffActor,
     record_staff_action,
 )
-from hospitality.platform.staff_auth import (
-    ERR_AUTH_USER_NOT_FOUND,
-    deactivate_user_in,
-    log_user_deactivated,
-)
+from hospitality.platform.staff_auth import ERR_AUTH_USER_NOT_FOUND
 from hospitality.platform.staff_credentials import parse_password_external_id
 from hospitality.platform.staff_invites import accepted_at_by_user, revoke_issued_invites
 from hospitality.platform.staff_passkeys import (
@@ -61,8 +56,9 @@ from hospitality.platform.staff_passkeys import (
     confirmation_refused,
     revoke_user_passkeys,
 )
+from hospitality.platform.staff_removal import lock_account, log_hotel_removal, remove_from_hotel
 from hospitality.platform.timesheet_access import TimesheetAccess
-from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.tenancy import tenant_context
@@ -99,9 +95,9 @@ class TenantMemberView(BaseModel):
     """Строка списка «Сотрудники» (spec 0033 §7).
 
     Статус — две независимые величины: членство в этом отеле
-    (`membership_status`) и учётка на платформе (`user_status`). Деактивация
-    v1 гасит обе, отзыв членства (RBAC v1) погасит только первую — страница
-    показывает их одной подписью, но данные не склеены заранее.
+    (`membership_status`) и учётка на платформе (`user_status`). Отключение
+    последнего отеля учётки гасит обе, а сотрудника, которого держит другой отель, —
+    только первую (`staff_removal`, #162): страница показывает их одной подписью.
     `login` — логин в ЭТОМ отеле; None — учётка без логина (старая, до spec
     0037, или заведённая старым образом при откате): её отключают и
     приглашают заново. `display_name` и `login` — PII (docs/PII_REGISTRY.md):
@@ -186,7 +182,8 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
     стёртых суперадмином (spec 0044 §5).
 
     Отозванные не прячутся: «почему Айгуль не видит заявки» — первый вопрос
-    менеджера, и ответ должен быть на той же странице. «Активность» —
+    менеджера, и ответ должен быть на той же странице. Стёртые только в этом отеле
+    (`tenant_memberships.erased_at`, #162) прячутся, как стёртые целиком. «Активность» —
     последнее использование не отозванной сессии кабинета (`staff_sessions.
     last_used_at`, обновляется не чаще раза в несколько минут); истёкшая
     сессия тоже считается: менеджеру важно, когда человек заходил, а не жив ли
@@ -200,6 +197,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
                 .join(User, TenantMembership.user_id == User.id)
                 .where(
                     TenantMembership.tenant_id == tenant_id,
+                    TenantMembership.erased_at.is_(None),
                     User.status != UserStatus.ERASED,
                 )
             )
@@ -469,34 +467,37 @@ async def deactivate_member(
     actor_user_id: uuid.UUID,
     actor: StaffActor | None = None,
 ) -> None:
-    """Отключить сотрудника из кабинета отеля (spec 0033 §3.3/§7).
+    """Отключить сотрудника из кабинета отеля (spec 0033 §3.3/§7) — убрать из ЭТОГО отеля.
 
-    Тенантная граница входа: отключить можно только состоящего в этом отеле —
-    дальше платформенное отключение `staff_auth.deactivate_user_in` (сессии
-    погашены, все членства отозваны). Одна транзакция в сессии отеля: в ней же
-    строка журнала «Отключён сотрудник» от `actor` (sec#30) — журнал тенантный,
-    а платформенные таблицы вне RLS пишутся в этой сессии так же. Пароль того,
-    кто отключает, спрашивает HTTP-действие до вызова.
+    Отключить можно только состоящего в этом отеле. Дальше `staff_removal.remove_from_hotel`:
+    членство здесь отозвано, логин этого отеля больше не входит; последний отель учётки —
+    учётка отключена целиком (`staff_auth.deactivate_user_in`: сессии, все членства), а
+    сотрудника, которого держит другой отель, там ничего не меняется (#162). Доступ сюда
+    закрыт следующим же запросом. Одна транзакция в сессии отеля: в ней же строка журнала
+    «Отключён сотрудник» от `actor` (sec#30) — журнал тенантный, а платформенные таблицы вне
+    RLS пишутся в этой сессии так же. Пароль того, кто отключает, спрашивает HTTP-действие
+    до вызова.
     """
     _forbid_self_action(user_id, actor_user_id)
     with tenant_context(tenant_id):
         async with session_scope() as session:
-            membership_exists = await session.scalar(
-                select(TenantMembership.id).where(
+            await lock_account(session, user_id)
+            membership = await session.scalar(
+                select(TenantMembership).where(
                     TenantMembership.user_id == user_id,
                     TenantMembership.tenant_id == tenant_id,
                     TenantMembership.status == MembershipStatus.ACTIVE,
                 )
             )
-            if membership_exists is None:
+            if membership is None:
                 raise _member_not_found(user_id)
             await _forbid_superadmin_target(session, user_id)
-            counts = await deactivate_user_in(session, user_id)
+            removal = await remove_from_hotel(session, membership, utc_now())
             if actor is not None:
                 record_staff_action(
                     session, actor, StaffActionRecord(action=StaffAction.MEMBER_DEACTIVATED)
                 )
-    log_user_deactivated(user_id, actor_user_id, counts)
+    log_hotel_removal(user_id, tenant_id, actor_user_id, removal)
 
 
 async def reset_member_passkeys(

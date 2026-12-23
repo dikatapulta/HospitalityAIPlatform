@@ -142,6 +142,7 @@ async def find_rooms(query: RoomQuery) -> list[RoomMatch]:
 def match_rooms(scene: SceneDocument, query: RoomQuery) -> list[RoomMatch]:
     """Подбор по сцене: этажи, сторона, вид, тип; порядок — этаж сверху вниз, затем номер.
 
+    Только этажи `sellable` — помесячные и закрытые не предлагаются ни панелью, ни помощником.
     Вид номера — его `view_keys`, а если они пусты — виды его стороны.
     """
     matches = [
@@ -162,6 +163,8 @@ def room_views(scene: SceneDocument, room: Room) -> tuple[str, ...]:
 
 
 def _fits(floor: Floor, room: Room, scene: SceneDocument, query: RoomQuery) -> bool:
+    if not floor.sellable:
+        return False
     if query.floor_from is not None and floor.number < query.floor_from:
         return False
     if query.floor_to is not None and floor.number > query.floor_to:

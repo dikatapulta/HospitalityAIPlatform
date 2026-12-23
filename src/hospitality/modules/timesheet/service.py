@@ -180,6 +180,18 @@ async def unmap_clock_id(clock_user_id: str) -> bool:
     return removed is not None
 
 
+async def list_not_employee_clock_ids() -> list[str]:
+    """Номера, отмеченные «Не работник», по возрастанию: ошибочную отметку снимает
+    `unmap_clock_id`, и номер снова ждёт сопоставления."""
+    async with session_scope() as session:
+        numbers = await session.scalars(
+            select(TimesheetClockId.clock_user_id)
+            .where(TimesheetClockId.employee_id.is_(None))
+            .order_by(TimesheetClockId.clock_user_id)
+        )
+        return list(numbers)
+
+
 async def list_unmapped_clock_ids() -> list[UnmappedClockId]:
     """Номера с отметками, но без сопоставления — сначала те, у кого отметки раньше."""
     async with session_scope() as session:

@@ -1,0 +1,81 @@
+{# Плавающая панель карточки записки (spec 0077 §3, §9; #1683): то, что вошедший может сделать
+   сейчас, — всегда под рукой у нижнего края окна, текст едет под ней. Одно из: ответ
+   получателя своего этапа, решение по возврату депозита (spec 0095 §4), ответ автора на вопрос,
+   «Ознакомлен(а)», кнопки автора. Кнопки — подсказка: право проверяет модуль. Селекторы —
+   контракт static/memos.js и static/memo_deposit.js (шапка memo_card.html). Подпись поля на
+   телефоне спрятана (sr-only), остаётся слово внутри; длинное пояснение кнопок — свёрнуто. #}
+{% macro choices(primary, value) %}
+      <div class="memo-dock-actions">
+        <button type="submit" class="btn btn-primary" name="act" value="{{ value }}">{{ primary }}</button>
+        <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
+        <button type="submit" class="btn btn-secondary" name="act" value="return">{{ action_texts.return }}</button>
+        <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
+      </div>
+{% endmacro %}
+{% macro comment() %}
+      <label for="memo-comment">{{ action_texts.comment }}</label>
+      <textarea id="memo-comment" name="comment" rows="1" maxlength="{{ comment_max }}" placeholder="{{ comment_placeholder }}"></textarea>
+{% endmacro %}
+<div class="memo-dock{% if deposit and deposit.decide %} memo-dock-tall{% endif %}">
+  <p class="hint hint-alert" data-memo-status role="status" hidden></p>
+  {% if actions.sign and deposit and deposit.decide %}
+  <form class="memo-dock-form" data-memo-decide-form data-other="{{ deposit.decide.other }}" data-msg-pick="{{ deposit.decide.pick }}">
+    <div class="memo-dock-top">
+      <p class="memo-dock-ask">{{ sign_request }}</p>
+      <details class="memo-dock-help"><summary>{{ decision_hint_title }}</summary>
+        <p class="hint">{{ deposit.decide.hint }}</p>
+        <p class="hint">{{ deposit.decide.reject_hint }}</p>
+      </details>
+    </div>
+    <fieldset class="memo-decide-options">
+      {% for option in deposit.decide.options %}
+      <label class="memo-decide-option"><input type="radio" name="decision" value="{{ option.value }}"> <span>{{ option.label }}</span></label>
+      {% endfor %}
+    </fieldset>
+    {{ comment() }}
+    {{ choices(deposit.decide.button, "decide") }}
+    <p class="hint">{{ deposit.decide.other_hint }}</p>
+    {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
+  </form>
+  {% elif actions.sign %}
+  <form class="memo-dock-form" data-memo-act-form>
+    <div class="memo-dock-top">
+      <p class="memo-dock-ask">{{ sign_request }}</p>
+      <details class="memo-dock-help"><summary>{{ decision_hint_title }}</summary><p class="hint">{{ decision_hint }}</p></details>
+    </div>
+    {{ comment() }}
+    {{ choices((deposit and deposit.sign_label) or action_texts.sign, "sign") }}
+    {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
+  </form>
+  {% endif %}
+
+  {% if acks and acks.reader and not acks.done %}
+  <div class="memo-dock-row">
+    <p class="hint">{{ acks.hint }}</p>
+    <button type="button" class="btn btn-primary" data-memo-ack>{{ acks.button }}</button>
+  </div>
+  {% endif %}
+
+  {% if open_question and actions.answer %}
+  <form class="memo-dock-form" data-memo-answer-form>
+    <p class="memo-dock-ask">{{ open_question.asked }}</p>
+    <div class="memo-body memo-dock-question">{{ open_question.text }}</div>
+    <label for="memo-answer">{{ action_texts.answer_label }}</label>
+    <textarea id="memo-answer" name="text" rows="1" maxlength="{{ comment_max }}" placeholder="{{ action_texts.answer_label }}" required></textarea>
+    <div class="memo-dock-actions">
+      <button type="submit" class="btn btn-primary">{{ action_texts.answer_button }}</button>
+    </div>
+    <p class="hint">{{ open_question.hint }}</p>
+  </form>
+  {% endif %}
+
+  {% if author_dock %}
+  <div class="memo-dock-row">
+    {% if actions.send %}<button type="button" class="btn btn-primary" data-memo-intent data-kind="send">{{ send_label }}</button>{% endif %}
+    {% if actions.based_on %}<button type="button" class="btn btn-primary" data-memo-post data-path="/based-on">Создать новую на основе этой</button>{% endif %}
+    {% if actions.supplement %}<a class="btn btn-primary" href="{{ supplement_href }}">{{ supplement_button }}</a>{% endif %}
+    {% if actions.edit %}<a class="btn btn-secondary" href="{{ edit_href }}">Изменить</a>{% endif %}
+    {% if actions.withdraw %}<button type="button" class="btn btn-ghost" data-memo-post data-path="/withdraw" data-confirm="{{ withdraw_confirm }}">{{ withdraw_label }}</button>{% endif %}
+  </div>
+  {% endif %}
+</div>

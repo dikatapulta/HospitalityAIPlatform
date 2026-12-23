@@ -7,14 +7,14 @@
 сотрудника и потолок, что у ленты очереди, spec 0045 §5), просрочка —
 `queue.is_overdue` и «долго в работе» — `queue.is_stalled` (одно правило с
 карточкой очереди и сигналом кабинета, P-12), заезды и выезды — `guests_api.list_active_stays`,
-выезды и уборка — срезы самой доски (`turnovers.board_counts`).
-Здесь только раскладка и граница местного дня отеля.
+выезды и уборка — срезы самой доски (`turnovers.board_counts`). Карточки, полосу уборки
+и кольцо ожидания раскладывает `home_cards.py` (#1683); здесь — что кому показать.
 
 «Просрочено» — только невзятые сверх срока отеля, как метка «просрочена» в
 очереди; «долго в работе» видно меткой строки, но в это число не идёт. Отель
 без срока ответа (напоминания выключены или конфига нет) просрочки не имеет
-по определению: карточки «Просрочено» и вкладки «Просроченные» у него нет —
-ноль читался бы как «сроки соблюдены».
+по определению: метки «Просрочено», вкладки «Просроченные» и дуги у кольца ожидания
+у него нет — ноль читался бы как «сроки соблюдены».
 
 Невзятая срочная — раньше всего (#1223): срок о ней не знает, а ЧП ждать срока не
 может. Она меняет строку-итог на красную, открывает вкладку «Новые» (в ней все
@@ -36,7 +36,6 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
-from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
@@ -47,11 +46,11 @@ from hospitality.staff_portal import (
     budgets,
     floors,
     guest_reminders,
+    home_cards,
     queue,
     queue_filters,
     scope,
     shell,
-    turnovers,
 )
 
 # Потолок среза открытых заявок — тот же, что у ленты очереди: число на карточке
@@ -104,15 +103,6 @@ _TABS: Final = (
     ("progress", "В работе", "Заявок в работе нет"),
     ("all", "Все", "Открытых заявок нет"),
 )
-
-# Цвет точки легенды «Выезды и уборка» по плитке доски: срочный номер — красным
-# (spec 0062 §2); новый выезд — акцентом, как новая заявка; уборка идёт —
-# фиолетовым, как заявка в работе.
-_TURNOVER_TONES: Final = {
-    turnovers.URGENT_KEY: "urgent",
-    turnovers.TurnoverStatus.REPORTED.value: "new",
-    turnovers.TurnoverStatus.CLEANING.value: "progress",
-}
 
 
 def greeting(local_hour: int | None) -> str:
@@ -196,9 +186,6 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
         (r for r in requests if r.id in overdue_ids), key=lambda r: r.created_at, default=None
     )
     urgent = [r for r in requests if _is_urgent_unclaimed(r)]
-    kpis = [_late_kpi(len(overdue_ids), oldest_late, now, len(urgent))] if tracked else []
-    kpis.append(_open_kpi(len(requests), new_count))
-    kpis += await _section_kpis(nav, config, local_now)
 
     queue_href = nav["requests"]["href"]
     tabs, rows = _attention(
@@ -208,6 +195,7 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
         raised_ids=raised_ids,
         tracked=tracked,
         names=names,
+        deadlines=_deadlines(requests, keys, config),
         now=now,
         tenant_slug=staff.tenant_slug,
     )
@@ -219,7 +207,15 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
     return _hero(staff, config, local_now, nav) | {
         "summary": None if no_services else summary,
         "new_request_href": f"{queue_href}/new",
-        "kpis": kpis,
+        "requests_card": home_cards.requests_card(
+            open_count=len(requests),
+            new_count=new_count,
+            late_count=len(overdue_ids) if tracked else None,
+            oldest_late=oldest_late,
+            urgent_count=len(urgent),
+            now=now,
+        ),
+        **await _section_cards(nav, config, local_now),
         "tabs": tabs,
         "active_tab": (
             "new" if urgent else next((tab["key"] for tab in tabs if tab["count"]), "all")
@@ -263,16 +259,22 @@ def _hero(
     }
 
 
-async def _section_kpis(
+async def _section_cards(
     nav: dict[str, dict[str, Any]], config: TenantConfig | None, local_now: datetime
-) -> list[dict[str, Any]]:
-    """Карточки разделов кроме очереди — только открытых сотруднику."""
-    kpis = []
-    if "checkin" in nav:
-        kpis.append(await _today_kpi(nav["checkin"]["href"], local_now))
-    if "turnovers" in nav:
-        kpis.append(await _turnovers_kpi(nav["turnovers"]["href"], config))
-    return kpis
+) -> dict[str, Any]:
+    """Карточки разделов кроме очереди — только открытых сотруднику, иначе None."""
+    return {
+        "day_card": (
+            await home_cards.day_card(nav["checkin"]["href"], local_now)
+            if "checkin" in nav
+            else None
+        ),
+        "cleaning_card": (
+            await home_cards.cleaning_card(nav["turnovers"]["href"], config)
+            if "turnovers" in nav
+            else None
+        ),
+    }
 
 
 async def _without_queue(
@@ -287,7 +289,8 @@ async def _without_queue(
         "summary": None,
         "new_request_href": None,
         "queue_href": None,
-        "kpis": await _section_kpis(nav, config, local_now),
+        "requests_card": None,
+        **await _section_cards(nav, config, local_now),
         "quick_title": "Разделы",
         "quick_actions": [item for key, item in nav.items() if key != "home"],
         "handover_numbers": None,
@@ -344,110 +347,6 @@ def _summary(tracked: bool, late_count: int, open_count: int) -> dict[str, str]:
     return {"tone": "muted", "icon": "inbox", "text": f"{open_count} {word}."}
 
 
-def _late_kpi(
-    count: int,
-    oldest: requests_api.ServiceRequestRead | None,
-    now: datetime,
-    urgent_count: int,
-) -> dict[str, Any]:
-    """«Просрочено»: невзятые сверх срока; подпись — кто ждёт дольше всех.
-
-    «Укладываются в срок» — только без невзятых срочных (#1223)."""
-    if oldest is None and urgent_count:
-        foot = f"Срочных не взято: {urgent_count}"
-    elif oldest is None:
-        foot = "Все заявки укладываются в срок"
-    else:
-        who = f"№{oldest.room_number}" if oldest.room_number else "заявка"
-        foot = f"Дольше всех ждёт {who}: {queue.age_label(oldest.created_at, now)}"
-    return {
-        "key": "late",
-        "title": "Просрочено",
-        "icon": "clock",
-        "href": "#attention",
-        "tab": "late",
-        "value": count,
-        "unit": _requests_word(count),
-        "tone": "warn" if count else "quiet",
-        "foot": foot,
-        "legend": [],
-        "bar": None,
-    }
-
-
-def _open_kpi(count: int, new_count: int) -> dict[str, Any]:
-    """«Открытые заявки»: всего и полоса «новые / в работе»."""
-    return {
-        "key": "open",
-        "title": "Открытые заявки",
-        "icon": "inbox",
-        "href": "#attention",
-        "tab": "all",
-        "value": count,
-        "unit": _requests_word(count),
-        "tone": None,
-        "foot": None,
-        "legend": [
-            {"label": "Новые", "value": new_count, "tone": "new"},
-            {"label": "В работе", "value": count - new_count, "tone": "progress"},
-        ],
-        # Полоса — <progress>: доля новых среди открытых (CSP не пускает style=).
-        "bar": {"value": new_count, "max": count} if count else None,
-    }
-
-
-async def _today_kpi(href: str, local_now: datetime) -> dict[str, Any]:
-    """«Сегодня в отеле»: заезды и выезды по местному дню отеля.
-
-    Оба числа — по живущим сейчас (`checked_in`): выехавший уже не «выезжает
-    сегодня»; гость, заселённый и выселенный в один день, в заезды не
-    попадает — для гостиницы без дневных номеров это пренебрежимо, а лишнего
-    запроса к модулю guests ради него не заводим. Броней у нас нет (с Opera не
-    связаны), поэтому заезд — это уже заселённый сегодня гость.
-    """
-    day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    day_end = day_start + timedelta(days=1)
-    stays = await guests_api.list_active_stays()
-    arrived = sum(1 for stay in stays if day_start <= stay.check_in_at < day_end)
-    leaving = sum(1 for stay in stays if day_start <= stay.check_out_at < day_end)
-    return {
-        "key": "today",
-        "title": "Сегодня в отеле",
-        "icon": "key",
-        "href": href,
-        "tab": None,
-        "value": arrived,
-        "unit": plural(arrived, "заезд", "заезда", "заездов"),
-        "tone": None if arrived else "quiet",
-        "foot": f"Выездов сегодня: {leaving}",
-        "legend": [],
-        "bar": None,
-    }
-
-
-async def _turnovers_kpi(href: str, config: TenantConfig | None) -> dict[str, Any]:
-    """«Выезды и уборка» (#606): номеров в пути, непустые шаги доски и «Готовы
-    сегодня» — числа и названия шагов берёт у доски (`turnovers.board_counts`)."""
-    steps, ready_today = await turnovers.board_counts(config)
-    in_work = sum(count for _, _, count in steps)
-    return {
-        "key": "turnovers",
-        "title": "Выезды и уборка",
-        "icon": "broom",
-        "href": href,
-        "tab": None,
-        "value": in_work,
-        "unit": plural(in_work, "номер в работе", "номера в работе", "номеров в работе"),
-        "tone": None if in_work else "quiet",
-        "foot": f"Готовы сегодня: {ready_today}",
-        "legend": [
-            {"label": title, "value": count, "tone": _TURNOVER_TONES.get(key, "muted")}
-            for key, title, count in steps
-        ],
-        "bar": None,
-    }
-
-
 def _attention(
     requests: list[requests_api.ServiceRequestRead],
     *,
@@ -456,6 +355,7 @@ def _attention(
     raised_ids: set[Any],
     tracked: bool,
     names: dict[Any, str],
+    deadlines: dict[Any, timedelta | None],
     now: datetime,
     tenant_slug: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -497,6 +397,7 @@ def _attention(
             overdue_ids | stalled_ids | raised_ids,
             raised_ids,
             names,
+            deadlines[request.id],
             now,
             tenant_slug,
         )
@@ -504,6 +405,18 @@ def _attention(
         if request.id in shown
     ]
     return tabs, rows
+
+
+def _deadlines(
+    requests: list[requests_api.ServiceRequestRead],
+    keys: dict[Any, str],
+    config: TenantConfig | None,
+) -> dict[Any, timedelta | None]:
+    """Срок отеля по службе каждой заявки — тот же, по которому она просрочена."""
+    return {
+        r.id: config.reminder_delay_for(keys.get(r.category_id)) if config is not None else None
+        for r in requests
+    }
 
 
 def _attention_order(request: requests_api.ServiceRequestRead) -> tuple[bool, datetime]:
@@ -516,6 +429,7 @@ def _row(
     late_ids: set[Any],
     raised_ids: set[Any],
     names: dict[Any, str],
+    deadline: timedelta | None,
     now: datetime,
     tenant_slug: str,
 ) -> dict[str, Any]:
@@ -550,7 +464,8 @@ def _row(
         "late": late,
         "urgent": request.is_urgent,
         "wait": queue.age_label(since, now),
-        "wait_prefix": "Ждёт" if is_new else "В работе",
+        # Кольцо — у невзятой: взятую уже делают, у неё — кто взял и сколько она в работе.
+        "ring": home_cards.wait_ring(since, now, deadline) if is_new else None,
         "href": queue_filters.queue_path(
             tenant_slug,
             tab=queue_filters.QUEUE_TAB_OPEN,

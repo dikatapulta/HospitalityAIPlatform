@@ -1,5 +1,5 @@
 {# Вкладка «Работники» (spec 0096 §6): список, «Загрузить список из Excel», «Добавить работника»,
-   «Изменить», «Уволен с…», график с даты и «Номера терминала без работника». Контекст —
+   «Изменить», «Уволен с…», график с даты и «Номера терминала без работника» (с «Не работник» и «Отвязать»). Контекст —
    timesheet_views.workers_context. Загрузка списка — контракт timesheet.js: data-import-form
    (+data-path, +data-problem-<класс> — надпись отказа; файл в поле file, ответ — счётчики) /
    data-import-note — итог после перезагрузки. #}
@@ -169,5 +169,16 @@
   </div>
   {% else %}
   <p class="hint">Все номера с отметками сопоставлены. Новый номер появится здесь с первой отметкой.</p>
+  {% endif %}
+  {% if not_employee %}
+  <div class="form">
+    <h3 class="ts-form-title">Отмечены «Не работник»</h3>
+    <p class="hint">Отметки этих номеров в табель не попадают. Отметили по ошибке — «Отвязать», и номер снова будет ждать сопоставления.</p>
+    {% for number in not_employee %}
+    <div class="ts-number"><span>{{ number.shown }}</span>
+      {% if can_edit %}<button type="button" class="btn btn-ghost" data-unmap="{{ number.value }}">Отвязать</button>{% endif %}</div>
+    {% endfor %}
+    <p class="error" data-form-status role="alert" hidden></p>
+  </div>
   {% endif %}
 </section>
