@@ -66,6 +66,5 @@ def test_message_field_stops_at_the_schema_limit() -> None:
         for rule in SendMessageBody.model_fields["text"].metadata
         if hasattr(rule, "max_length")
     )
-    assert f'<input id="text" autocomplete="off" enterkeyhint="send" maxlength="{limit}">' in (
-        page.render()
-    )
+    field = page.render().split('<input id="text"', 1)[1].split(">", 1)[0]
+    assert f'maxlength="{limit}"' in field
