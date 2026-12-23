@@ -4,8 +4,13 @@
 .budgets-page .page-head-text { flex: 1 1 auto; }
 .budgets-table td:first-child { min-width: 160px; }
 .budgets-over { color: var(--danger); }
-/* Сумма не рвётся посреди цифр: `.text-table td` переносит слова где угодно. */
+/* Суммы и слова не рвутся посреди («1 500 0 / 00 ₸», «Лими / т»), как разрешает
+ * `.text-table td`: на телефоне листается таблица в своей обёртке. */
+.budgets-page .text-table td { overflow-wrap: break-word; }
 .budgets-page .budgets-money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Плитка вмещает «10 000 000,50 ₸» в строку; на телефоне плитки — столбиком. */
+.budgets-page .tiles { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.budgets-page .tile-value { font-size: 22px; white-space: nowrap; }
 .budgets-spent { display: flex; flex-direction: column; gap: 6px; }
 .budgets-bar { width: 100%; height: 10px; border: none; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .budgets-bar::-webkit-progress-bar { background: var(--surface-2); border-radius: 999px; }
