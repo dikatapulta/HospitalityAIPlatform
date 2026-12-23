@@ -96,6 +96,7 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("passkey_notice.js", _JS, "passkey_notice_js_version"),
     ("guest_undelivered.js", _JS, "guest_undelivered_js_version"),
     ("memos.css", _CSS, "memos_css_version"),
+    ("memo_desk.css", _CSS, "memo_desk_css_version"),
     # Печатный лист записки и логотип на нём (spec 0077 §5.1).
     ("memo_print.css", _CSS, "memo_print_css_version"),
     ("memo_logo.js", _JS, "memo_logo_js_version"),
@@ -161,6 +162,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Отчёт» (spec 0083 §2.4): лист для печати и кнопка печати браузера.
     ("report.css", _CSS, "report_css_version"),
     ("report.js", _JS, "report_js_version"),
+    # «Журнал изменений» (#1684): полоса дней и плотная таблица — запись в строку.
+    ("changes.css", _CSS, "changes_css_version"),
     ("signal.js", _JS, "signal_js_version"),
     # Веб-пуш (spec 0050): кнопка и подписка телефона; service worker отдаёт
     # свой маршрут `/staff/sw.js` — его область обязана покрывать весь `/staff/`.

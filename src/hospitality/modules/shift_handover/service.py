@@ -207,7 +207,7 @@ async def freeze(staff: StaffContext, handover_id: uuid.UUID) -> HandoverRead:
         lines = await lines_of(session, revision.id)
         stale = [line.id for line in lines if not on_blank(line.source, line.key, kind)]
         if stale:
-            # До заморозки редакции: после неё строки удалить не даст триггер (миграция 0125).
+            # До заморозки редакции: после неё строки удалить не даст триггер (миграция 0134).
             await session.execute(delete(HandoverLine).where(HandoverLine.id.in_(stale)))
             lines = [line for line in lines if line.id not in stale]
         blank = blank_of(desk.config, lines)

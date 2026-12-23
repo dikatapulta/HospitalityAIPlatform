@@ -1,12 +1,16 @@
 {# Журнал изменений (spec 0041 §2.4, §4; issue #370): кто из сотрудников что
    сделал с заявками и заселением за один день отеля. Контекст собирает
-   changes.build_changes_context; фильтры — GET-форма без JS, как переключатель
-   сводки дня. Своего JS у страницы нет: она только читает. Старший службы
-   видит строки своих служб (spec 0045 §3). #}
+   changes.build_changes_context; дни — ссылками, фильтры — GET-форма без JS,
+   как переключатель сводки дня. Своего JS у страницы нет: она только читает.
+   Старший службы видит строки своих служб (spec 0045 §3).
+   Плотный вид (#1684): запись — одна строка, час — свой <tbody>; обрезанное
+   многоточием строка показывает целиком в фокусе — Tab, щелчок или касание. #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Журнал изменений — {{ tenant_name }}{% endblock %}
 {% block brand %}Журнал изменений · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/changes.css?v={{ changes_css_version }}">{% endblock %}
+{% block page_class %} page-wide page-changes{% endblock %}
 {% block content %}
 <header class="page-head">
   <div class="page-head-text">
@@ -18,36 +22,54 @@
     {% endif %}
   </div>
 </header>
-<form class="card form changes-filters" method="get" action="/staff/{{ tenant_slug }}/changes">
-  <label for="day">День</label>
-  <input id="day" type="date" name="day" value="{{ day_value }}">
-  <label for="login">Сотрудник</label>
-  <select id="login" name="login">
-    <option value="">Все</option>
-    {% for login in login_options %}
-    <option value="{{ login }}"{% if login == selected_login %} selected{% endif %}>{{ login }}</option>
-    {% endfor %}
-  </select>
-  <label for="action">Действие</label>
-  <select id="action" name="action">
-    <option value="">Все действия</option>
-    {% for option in action_options %}
-    <option value="{{ option.value }}"{% if option.value == selected_action %} selected{% endif %}>{{ option.label }}</option>
-    {% endfor %}
-  </select>
-  <button type="submit" class="btn btn-primary btn-wide">Показать</button>
+<nav class="changes-days" aria-label="Дни журнала">
+  {% for day in days %}
+  <a href="{{ day.href }}"{% if day.current %} aria-current="{{ day.current }}"{% endif %}>
+    {% if day.today_label %}<span class="changes-day-today">{{ day.today_label }}</span><span class="changes-day-week" aria-hidden="true">{{ day.weekday }}</span>{% else %}<span>{{ day.weekday }}</span>{% endif %}
+    <b aria-hidden="true">{{ day.number }}</b><span class="sr-only">{{ day.date_label }}, записей:</span>
+    <small>{{ day.count }}</small>
+  </a>
+  {% endfor %}
+</nav>
+<form class="changes-filters" method="get" action="/staff/{{ tenant_slug }}/changes">
+  <div class="changes-field">
+    <label for="day">День</label>
+    <input id="day" type="date" name="day" value="{{ day_value }}">
+  </div>
+  <div class="changes-field">
+    <label for="login">Сотрудник</label>
+    <select id="login" name="login">
+      <option value="">Все</option>
+      {% for login in login_options %}
+      <option value="{{ login }}"{% if login == selected_login %} selected{% endif %}>{{ login }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="changes-field">
+    <label for="action">Действие</label>
+    <select id="action" name="action">
+      <option value="">Все действия</option>
+      {% for option in action_options %}
+      <option value="{{ option.value }}"{% if option.value == selected_action %} selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="btn btn-secondary">Показать</button>
+  <p class="changes-total">{{ total_label }}</p>
 </form>
-{% if rows %}
-<div class="table-wrap">
+{% if hours %}
+<div class="table-wrap changes-wrap">
 <table class="data-table changes-table">
   <thead>
     <tr><th scope="col">Время</th><th scope="col">Сотрудник</th><th scope="col">Действие</th><th scope="col">Что</th></tr>
   </thead>
+  {% for hour in hours %}
   <tbody>
-    {% for row in rows %}
-    <tr><td>{{ row.time }}</td><td>{{ row.login }}</td><td>{{ row.action }}</td><td>{{ row.subject }}</td></tr>
+    {% for row in hour %}
+    <tr tabindex="0"><td>{{ row.time }}</td><td>{{ row.login }}</td><td>{{ row.action }}</td><td>{{ row.subject }}</td></tr>
     {% endfor %}
   </tbody>
+  {% endfor %}
 </table>
 </div>
 {% if earlier_href %}<p><a class="btn btn-ghost" href="{{ earlier_href }}">Показать более ранние</a></p>{% endif %}

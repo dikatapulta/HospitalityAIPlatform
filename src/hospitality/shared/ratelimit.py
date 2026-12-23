@@ -204,7 +204,10 @@ async def refund_rate_limit(
         client = own_client = create_redis_client()
     redis_key = _window_key(scope, key, window_seconds=window_seconds, now=now)
     try:
-        await client.incr(redis_key, -amount)
+        if int(await client.incr(redis_key, -amount)) == -amount:
+            # Ключ пропал между резервом и возвратом (рестарт Redis): INCRBY создал его
+            # заново без срока — тот же срок, что у резерва, иначе он жил бы вечно.
+            await client.expire(redis_key, window_seconds * 2)
     except (OSError, redis.RedisError, TimeoutError):
         logger.warning("rate_limit_backend_unavailable", scope=scope, exc_info=True)
     finally:

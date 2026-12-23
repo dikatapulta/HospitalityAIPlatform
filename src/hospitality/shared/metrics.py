@@ -228,6 +228,25 @@ pms_snapshot_age_seconds = Gauge(
     "тенанта без снимков в выдаче нет",
     labelnames=("tenant_id",),
 )
+prearrival_invites_total = Counter(
+    "prearrival_invites_total",
+    "Приглашения к заезду (spec 0101 §7): created — новая бронь отчёта заездов | expired — "
+    "погасло (бронь пропала из двух отчётов или Stay не появился к концу дня arrival + 1)",
+    labelnames=("result",),
+)
+prearrival_bindings_total = Counter(
+    "prearrival_bindings_total",
+    "Входы по ссылке заезда со дня заезда (spec 0101 §7): ok | wrong_room | locked — ссылка "
+    "заперта или комната под лимитом | not_in_house — проживания брони нет | expired | "
+    "refused — код проживания перевыпущен",
+    labelnames=("result",),
+)
+prearrival_matched_ratio = Gauge(
+    "prearrival_matched_ratio",
+    "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
+    "§7, порог включения листков — 95 % за неделю); отеля без броней вчера в выдаче нет",
+    labelnames=("tenant_id",),
+)
 pms_report_uploads_total = Counter(
     "pms_report_uploads_total",
     "Файлы выгрузки Opera на маршруте загрузки (spec 0058 §2.4): accepted | duplicate — "
@@ -406,6 +425,19 @@ concierge_source_calls_total = Counter(
     "exchange_rates; outcome — ok | not_modified — копия ещё верна (304) | error — нет ответа, "
     "отказ или ответ не по формату (ERR-CONCIERGE-001/002)",
     labelnames=("source", "outcome"),
+)
+speech_calls_total = Counter(
+    "speech_calls_total",
+    "Вызовы порта речи «Наставника» (ADR-035): operation — transcribe | synthesize; outcome — "
+    "ok | rejected — звук не принят (ERR-SPEECH-003) | busy — сервис занят (ERR-SPEECH-002) | "
+    "unavailable — нет ответа (ERR-SPEECH-001) | error — дефект адаптера",
+    labelnames=("backend", "operation", "outcome"),
+)
+speech_call_duration_seconds = Histogram(
+    "speech_call_duration_seconds",
+    "Время ответа порта речи с любым исходом (ADR-035 п. 10): успевает ли сервис речи",
+    labelnames=("backend", "operation"),
+    buckets=(0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0),
 )
 outbox_pending_events = Gauge(
     "outbox_pending_events",
@@ -883,6 +915,17 @@ def record_concierge_source_call(source: str, outcome: str) -> None:
     concierge_source_calls_total.labels(source=source, outcome=outcome).inc()
 
 
+def record_speech_call(backend: str, operation: str, outcome: str, elapsed_seconds: float) -> None:
+    """Учесть вызов порта речи (зовёт `integrations/speech/metered.py`, ADR-035).
+
+    Без лейбла тенанта, как `record_concierge_source_call`: сервис речи один на контур.
+    """
+    speech_calls_total.labels(backend=backend, operation=operation, outcome=outcome).inc()
+    speech_call_duration_seconds.labels(backend=backend, operation=operation).observe(
+        elapsed_seconds
+    )
+
+
 def record_escalation_request(outcome: str) -> None:
     """Учесть исход заявки из эскалации (зовёт channels/common, spec 0039 §8).
 
@@ -995,6 +1038,27 @@ def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     pms_snapshot_age_seconds.clear()
     for tenant_label, age in ages.items():
         pms_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
+
+
+def record_prearrival_invites(result: str, count: int) -> None:
+    """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
+    if count:
+        prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_binding(result: str) -> None:
+    """Учесть вход по ссылке заезда (spec 0101 §7); без лейбла тенанта — отель в логе."""
+    prearrival_bindings_total.labels(result=result).inc()
+
+
+def set_prearrival_matched_ratios(ratios: Mapping[str, float]) -> None:
+    """Заменить долю совпадений заездов целиком: тенант → доля (прогон сверки заездов).
+
+    Считает её `modules/prearrival` — kernel его не видит (R-5), поэтому зовёт сама сверка.
+    """
+    prearrival_matched_ratio.clear()
+    for tenant_label, ratio in ratios.items():
+        prearrival_matched_ratio.labels(tenant_id=tenant_label).set(ratio)
 
 
 def set_time_clock_sync_ages(ages: Mapping[str, float]) -> None:

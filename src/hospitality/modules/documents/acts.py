@@ -5,7 +5,7 @@
 джобы и инструмента ИИ, создающих акт, нет. В акт ложится снимок — реквизиты
 строки, кто их проверил, исполнитель из конфига тенанта, номер, дата, строки и
 суммы; правки акта нет, ошибка — новый акт (Р-2, Р-5). Файл собирает адаптер
-порта `AccountingPort` из снимка при каждом скачивании (Р-7).
+порта (`DocumentsAccounting`) из снимка при каждом скачивании (Р-7).
 """
 
 from __future__ import annotations
@@ -41,13 +41,13 @@ from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_work_completion_act
-from hospitality.shared.ports.accounting import (
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.documents import (
     ActDocument,
     ActFileFormat,
     ActLine,
     ActParty,
-    ExportFile,
-    get_accounting,
+    get_documents_accounting,
 )
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -152,7 +152,7 @@ async def render_work_completion_act(
         snapshot = decrypt_act(act) if act is not None else None
     if snapshot is None:
         raise _rejected(ERR_DOCUMENTS_NOT_FOUND, "Акт не найден.", 404)
-    accounting = get_accounting()
+    accounting = get_documents_accounting()
     rendered = await accounting.render_act(snapshot.document, file_format=file_format)
     logger.info(
         "work_completion_act_rendered",

@@ -129,7 +129,7 @@ async def test_freeze_writes_checks_and_hash_and_the_frozen_revision_never_chang
         )
         assert await code(handover_api.freeze(hotel.desk, handover.id)) == "ERR-HANDOVER-002"
 
-        # Мимо сервиса — тоже нет: триггеры миграции 0125.
+        # Мимо сервиса — тоже нет: триггеры миграции 0134.
         for statement in (
             "UPDATE handover_lines SET amount = 1",
             "DELETE FROM handover_lines",

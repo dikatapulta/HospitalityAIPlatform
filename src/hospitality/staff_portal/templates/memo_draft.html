@@ -20,8 +20,10 @@
    [data-format-undo], [data-format-status]; поле — #memo-body, шаблон — [data-template].
    «Вложения» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.draft_block): строки
    _memo_files.html с «Убрать», «Прикрепить файл» при флаге приёма отеля; контракт
-   static/memo_attachments.js — [data-memo-files] (data-api, data-max, data-label-busy),
-   [data-files-list], <template data-file-row>, [data-files-input], [data-files-pick],
+   static/memo_attachments.js — [data-memo-files] (data-api, data-max, data-label-*, data-msg-*),
+   [data-files-list], <template data-file-row>, <template data-file-pending> (файл, ещё не ставший
+   строкой черновика: [data-pending-spinner], [data-pending-name], [data-pending-state],
+   [data-pending-retry], [data-pending-remove]; #1743), [data-files-input], [data-files-pick],
    [data-files-full], [data-files-status]. Основание (#1593) при флаге приёма: [data-memo-monetary]
    (отметка «Денежная записка», поле monetary черновика) в [data-files-money] и
    [data-files-deposit-hint]; при шаблоне «Возврат депозита» первое прячется, второе видно;
@@ -93,12 +95,23 @@
 
   {% if attachments %}
   <div class="memo-files" data-memo-files data-api="{{ memos_api }}" data-max="{{ attachments.max }}"
-       data-label-busy="{{ attachments.busy }}">
+       data-label-uploading="{{ attachments.uploading }}" data-label-percent="{{ attachments.percent }}"
+       data-label-waiting="{{ attachments.waiting }}" data-label-failed="{{ attachments.failed }}"
+       data-msg-wait="{{ attachments.send_wait }}" data-msg-failed-file="{{ attachments.send_failed }}">
     <span class="label">{{ attachments.title }}</span>
     <ul class="memo-file-list" data-files-list>
       {% for file in attachments.rows %}{{ file_row(file, attachments.remove) }}{% endfor %}
     </ul>
     <template data-file-row>{{ file_row({"id": "", "name": "", "meta": "", "href": ""}, attachments.remove) }}</template>
+    <template data-file-pending>
+      <li class="memo-file" data-file-pending>
+        <span class="memo-file-spinner" data-pending-spinner aria-hidden="true"></span>
+        <span class="memo-file-name" data-pending-name></span>
+        <span class="hint" data-pending-state role="status"></span>
+        <button type="button" class="btn btn-ghost" data-pending-retry hidden>{{ attachments.retry }}</button>
+        <button type="button" class="btn btn-ghost" data-pending-remove>{{ attachments.remove }}</button>
+      </li>
+    </template>
     {% if attachments.accepting %}
     <input type="file" accept="{{ attachments.accept }}" data-files-input hidden>
     <button type="button" class="btn btn-secondary" data-files-pick>{{ attachments.button }}</button>
