@@ -61,7 +61,7 @@
 
 ПД: только `actor_user_id` — строка [PII_REGISTRY](../../../../docs/PII_REGISTRY.md). Плательщика порт
 не передаёт. Строки не удаляются, как заказы, на которые они ссылаются; срок по закону —
-[later](../../../../docs/later/2026-12-23-pr0000-payments-retention.md).
+[later](../../../../docs/later/2026-12-23-pr1737-payments-retention.md).
 
 ## Зависимости
 
