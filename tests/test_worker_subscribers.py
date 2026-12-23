@@ -68,3 +68,17 @@ def test_worker_registers_every_subscriber() -> None:
         for name, handlers in events._subscribers.items()
     }
     assert registered == EXPECTED_SUBSCRIBERS
+
+
+def test_telegram_subscribers_of_request_events_run_last() -> None:
+    """Сбой Bot API не прерывает подписчиков, которые пишут только в базу: веб-гость
+    получает «Заказ отправлен», даже пока Telegram лежит (#1689)."""
+    events._subscribers.clear()
+    events._event_types.clear()
+
+    register_subscribers(build_telegram_sender(get_settings()), alert_sender=None)
+
+    for name in ("request.created", "request.status_changed"):
+        modules = [handler.__module__ for handler in events._subscribers[name]]
+        is_telegram = [module.startswith("hospitality.channels.telegram.") for module in modules]
+        assert is_telegram == sorted(is_telegram), (name, modules)

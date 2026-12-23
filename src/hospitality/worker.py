@@ -207,19 +207,6 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     публикующий событие, о подписчиках не знает (P-6). Аналог `include_router`.
     """
     subscribe(CanaryCreated, echo_canary_created)
-    # Уведомления Telegram (Task 0017): служба узнаёт о новой заявке, гость —
-    # о её выполнении. Отправитель и ДЕФОЛТНЫЙ staff-чат берутся из настроек
-    # окружения; чат конкретной службы подписчик выбирает по категории заявки
-    # из конфига тенанта (spec 0026).
-    telegram_notifications.register(
-        sender=sender,
-        default_staff_chat_id=get_settings().telegram_staff_chat_id,
-    )
-    # Поправка гостю: выполненную вернули в работу (spec 0080 §4) — тот же адрес и
-    # язык, что у итога выше.
-    telegram_reopen_notice.register(sender=sender)
-    # Карточка заявки в чате службы — под статус и после перехода из кабинета (#213).
-    telegram_staff_card.register(sender=sender)
     # Дожим ответа в чат (гостю или персоналу), не ушедшего с первой попытки
     # (issue #209): реплику кладёт в outbox процесс app (обработчик вебхука),
     # дожимает — этот процесс.
@@ -256,6 +243,23 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # Отвеченную бронь вернули в работу (#998): ответ ресторана снимается, чтобы
     # стадия брони и «Ответить» в кабинете вернулись к «ждём ответа».
     subscribe(requests_api.RequestStatusChanged, table_booking_api.withdraw_answer_on_reopen)
+    # Подписчики одного события зовутся по очереди, и исключение прерывает следующих
+    # (`shared/events.py`): поэтому подписчики Telegram — внешнего API — стоят после
+    # тех, кто пишет только в базу. Иначе сбой Bot API задерживал бы веб-гостю «Заказ
+    # отправлен», а после dead-letter оно не писалось бы вовсе (#1689).
+    # Уведомления Telegram (Task 0017): служба узнаёт о новой заявке, гость —
+    # о её выполнении. Отправитель и ДЕФОЛТНЫЙ staff-чат берутся из настроек
+    # окружения; чат конкретной службы подписчик выбирает по категории заявки
+    # из конфига тенанта (spec 0026).
+    telegram_notifications.register(
+        sender=sender,
+        default_staff_chat_id=get_settings().telegram_staff_chat_id,
+    )
+    # Поправка гостю: выполненную вернули в работу (spec 0080 §4) — тот же адрес и
+    # язык, что у итога выше.
+    telegram_reopen_notice.register(sender=sender)
+    # Карточка заявки в чате службы — под статус и после перехода из кабинета (#213).
+    telegram_staff_card.register(sender=sender)
     # Задачи «Продаж» по событиям (spec 0098 §8, #1514): «Срок предложения истёк» и
     # поступление — менеджеру запроса; повтор доставки находит задачу по ключу правила.
     subscribe(sales_api.SalesQuoteStatusChanged, sales_api.task_on_quote_status)
