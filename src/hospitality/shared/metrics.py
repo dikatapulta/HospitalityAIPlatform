@@ -228,6 +228,25 @@ pms_snapshot_age_seconds = Gauge(
     "тенанта без снимков в выдаче нет",
     labelnames=("tenant_id",),
 )
+prearrival_invites_total = Counter(
+    "prearrival_invites_total",
+    "Приглашения к заезду (spec 0101 §7): created — новая бронь отчёта заездов | expired — "
+    "погасло (бронь пропала из двух отчётов или Stay не появился к концу дня arrival + 1)",
+    labelnames=("result",),
+)
+prearrival_bindings_total = Counter(
+    "prearrival_bindings_total",
+    "Входы по ссылке заезда со дня заезда (spec 0101 §7): ok | wrong_room | locked — ссылка "
+    "заперта или комната под лимитом | not_in_house — проживания брони нет | expired | "
+    "refused — код проживания перевыпущен",
+    labelnames=("result",),
+)
+prearrival_matched_ratio = Gauge(
+    "prearrival_matched_ratio",
+    "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
+    "§7, порог включения листков — 95 % за неделю); отеля без броней вчера в выдаче нет",
+    labelnames=("tenant_id",),
+)
 pms_report_uploads_total = Counter(
     "pms_report_uploads_total",
     "Файлы выгрузки Opera на маршруте загрузки (spec 0058 §2.4): accepted | duplicate — "
@@ -992,6 +1011,27 @@ def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     pms_snapshot_age_seconds.clear()
     for tenant_label, age in ages.items():
         pms_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
+
+
+def record_prearrival_invites(result: str, count: int) -> None:
+    """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
+    if count:
+        prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_binding(result: str) -> None:
+    """Учесть вход по ссылке заезда (spec 0101 §7); без лейбла тенанта — отель в логе."""
+    prearrival_bindings_total.labels(result=result).inc()
+
+
+def set_prearrival_matched_ratios(ratios: Mapping[str, float]) -> None:
+    """Заменить долю совпадений заездов целиком: тенант → доля (прогон сверки заездов).
+
+    Считает её `modules/prearrival` — kernel его не видит (R-5), поэтому зовёт сама сверка.
+    """
+    prearrival_matched_ratio.clear()
+    for tenant_label, ratio in ratios.items():
+        prearrival_matched_ratio.labels(tenant_id=tenant_label).set(ratio)
 
 
 def set_time_clock_sync_ages(ages: Mapping[str, float]) -> None:
