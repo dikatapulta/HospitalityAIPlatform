@@ -128,6 +128,8 @@ _READERS: dict[str, frozenset[str]] = {
             "WHATSAPP_ACCESS_TOKEN",
             "WHATSAPP_PHONE_NUMBER_ID",
             "WHATSAPP_DAILY_OUTBOUND_LIMIT",
+            # Онлайн-оплата (spec 0112): ссылку и вебхук ведёт app, сверку — воркер.
+            "ENABLE_ONLINE_PAYMENTS",
         ),
         _APP_WORKER,
     ),

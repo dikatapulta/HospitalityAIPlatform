@@ -85,6 +85,10 @@ NOT_REDELIVERED = {
     # повтор доставки — в тестах модуля (`modules/sales/tests/test_mail_send.py`: письмо
     # уходит один раз); сценарий здесь без «Продаж».
     "sales_mail.queued",
+    # Онлайн-оплата заказа в номер (spec 0112 §5): повтор доставки второй отметки и второй
+    # строки журнала не даёт — `mark_request_paid_online` отвечает `already_marked`; повтор —
+    # в тестах модуля (`room_service/tests/test_online_payment.py`), в сценарии заказов нет.
+    "payment.succeeded",
 }
 STAFF_CHAT = "staff-default"
 CHATS = {"telegram": "100", "web": "w-1"}

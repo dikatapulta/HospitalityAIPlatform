@@ -28,6 +28,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     # Канал WhatsApp (spec 0102): на копии ENABLE_WHATSAPP выключен — маршрута нет.
     "GET /channels/whatsapp/webhook": (404, 404),
     "POST /channels/whatsapp/webhook": (404, 404),
+    "POST /payments/notifications/{tenant_slug}": (404, 404),
     "GET /g/static/almaty-wallpaper.jpg": (200, 200),
     "GET /g/static/chat-icon-180.png": (200, 200),
     "GET /g/static/chat-icon-192.png": (200, 200),
@@ -51,6 +52,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /g/{tenant_slug}/{room_number}/orders": (401, 422),
     "GET /g/{tenant_slug}/{room_number}/orders/{order_id}": (401, 404),
     "POST /g/{tenant_slug}/{room_number}/orders/{order_id}/cancel": (401, 404),
+    # Онлайн-оплата (spec 0112): на копии ENABLE_ONLINE_PAYMENTS выключен — 404, страницы
+    # «Тестовая оплата» (`/payments/fake/…`) нет вовсе.
+    "POST /g/{tenant_slug}/{room_number}/orders/{order_id}/pay": (401, 404),
     "POST /g/{tenant_slug}/{room_number}/photos": (401, 404),
     "GET /g/{tenant_slug}/{room_number}/photos/{file_id}": (401, 404),
     "POST /g/{tenant_slug}/{room_number}/session": (422, 422),
