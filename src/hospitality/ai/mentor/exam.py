@@ -170,7 +170,7 @@ async def check_exam_answer(
     verdict = require_text(response, flow="exam_check")
     yield ExamDone(
         answer=verdict,
-        sources=[source_of(article)],
+        sources=[source_of(article, await mentor.codex_approval())],
         exam=ExamProgress.of(attempt, counted=grade is not None),
     )
 
