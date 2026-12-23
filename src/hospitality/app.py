@@ -30,6 +30,7 @@ from hospitality.integrations.mailbox import build_mailbox
 from hospitality.integrations.payments import FakePaymentAdapter, build_payments
 from hospitality.integrations.payments.fake_page import build_fake_payment_router
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
+from hospitality.integrations.speech import build_speech
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.virus_scan import build_virus_scanner
 from hospitality.integrations.weather import build_weather
@@ -59,6 +60,7 @@ from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox
 from hospitality.shared.ports.payments import set_payments
 from hospitality.shared.ports.pms import set_pms
+from hospitality.shared.ports.speech import set_speech
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.virus_scan import set_virus_scanner
 from hospitality.shared.ports.weather import set_weather
@@ -108,6 +110,8 @@ def create_app() -> FastAPI:
     # Онлайн-оплата (spec 0112, ADR-037): None — выключатель снят или копия отеля.
     payments = build_payments(get_settings())
     set_payments(payments)
+    # Речь «Наставника» (ADR-035): распознавание и озвучка в кабинете, только app.
+    set_speech(build_speech())
     # Описание API (`/docs`, `/redoc`, `/openapi.json`) — только в dev (ADR-006
     # §7 п. 7, #487): снаружи это карта всех маршрутов, включая вход суперадмина.
     docs_enabled = get_settings().sentry_environment == _DEV_ENVIRONMENT
