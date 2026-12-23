@@ -46,6 +46,7 @@ from hospitality.staff_portal import (
     queue,
 )
 from hospitality.staff_portal.ai_consent import AiSection
+from hospitality.staff_portal.mentor_flags import approved_lines
 from hospitality.staff_portal.mentor_flags import page_context as flags_context
 from hospitality.staff_portal.mentor_limit import ERR_MENTOR_TURN_LIMIT
 
@@ -239,6 +240,7 @@ async def _chat_context(
     messages = conversation.messages if conversation else []
     cited = sorted({number for m in messages for number in m.cited_articles})
     articles = await mentor_api.get_articles(cited)
+    approval = await mentor_api.codex_approval()
     quiz = mode is ConversationMode.QUIZ
     codex = await mentor_api.load_codex_document() if has_codex else None
     score = None
@@ -272,6 +274,7 @@ async def _chat_context(
                         "number": articles[n].number,
                         "title": articles[n].title,
                         "href": f"{path}/codex#{articles[n].anchor}",
+                        "unapproved": approval.marks(articles[n].chapter_number),
                     }
                     for n in m.cited_articles
                     if n in articles
@@ -405,7 +408,12 @@ def _topic_groups(codex: mentor_api.Codex) -> list[dict[str, Any]]:
 async def _codex_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any]:
     """Дерево кодекса для страницы и, менеджеру, — блок загрузки со сведениями."""
     codex = await mentor_api.load_codex_document()
-    context: dict[str, Any] = {"codex": codex, "can_upload": sees_names(staff), "uploaded": None}
+    context: dict[str, Any] = {
+        "codex": codex,
+        "can_upload": sees_names(staff),
+        "uploaded": None,
+        "approved_lines": approved_lines(codex) if codex else {},
+    }
     if sees_names(staff) and codex is not None:
         info = await mentor_api.get_codex()
         if info is not None:
