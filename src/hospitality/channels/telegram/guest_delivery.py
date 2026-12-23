@@ -9,7 +9,8 @@
   шаблоны — его забота. Не ушло — служба заявки получает «⚠️ …» в свой чат, а у отеля
   без чата службы в Telegram — плашку в кабинете (`common/undelivered.py`, #1571):
   сообщение гостю, которое ему не пришло, кто-то из людей должен передать иначе.
-  Дошло — плашки этой заявки сняты: гость уже знает, что с ней сейчас.
+  Дошло — плашки этой заявки сняты: гость уже знает, что с ней сейчас. Сбой снятия
+  доставку не ретраит: итог у гостя, повтор события прислал бы его второй раз.
 
 Ключ предупреждения — от ключа итога: повторная доставка события второго «⚠️» не шлёт.
 """
@@ -87,7 +88,7 @@ async def deliver_to_guest(
     if outcome is None:
         return GuestDelivery(True)  # веб-чат: гость заберёт строку poll'ом
     if outcome.delivered:
-        await resolve_request(request.id)
+        await _resolve_plaques(request.id)
         return GuestDelivery(True, outcome.external_message_id)
     await _warn_staff(
         request,
@@ -103,6 +104,14 @@ async def deliver_to_guest(
         ),
     )
     return GuestDelivery(False)
+
+
+async def _resolve_plaques(request_id: uuid.UUID) -> None:
+    """Снять плашки после доставки; сбой — WARNING: плашка останется, менеджер снимет её сам."""
+    try:
+        await resolve_request(request_id)
+    except Exception:
+        logger.warning("cabinet_plaques_not_resolved", request_id=str(request_id), exc_info=True)
 
 
 async def _warn_staff(
