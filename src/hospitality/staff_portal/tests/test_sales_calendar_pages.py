@@ -1,7 +1,7 @@
 """Лента календаря «Продаж» в кабинете (spec 0100 §9, #1526): «Подписаться на календарь» на
 «Моих делах» отдаёт адрес один раз, лента открывается без входа, отозванная — 404; флаг контура
 выключен — ни кнопки, ни ленты; раздел закрыт набором отеля — 404; частое чтение — 429
-ERR-SALES-060; токена нет ни в логе, ни на странице."""
+ERR-SALES-070; токена нет ни в логе, ни на странице."""
 
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ async def test_frequent_reads_are_limited_and_the_token_is_not_logged(
             assert (await second_client.get(path)).status_code == 200
         limited = await second_client.get(path)
     assert limited.status_code == 429
-    assert limited.json()["error"]["code"] == "ERR-SALES-060"
+    assert limited.json()["error"]["code"] == "ERR-SALES-070"
     assert limited.headers["retry-after"] == "3600"
     assert not any(token in key for key in shared.counters)
 

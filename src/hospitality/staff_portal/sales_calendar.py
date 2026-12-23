@@ -6,7 +6,7 @@
 1. флаг контура `ENABLE_SALES_CALENDAR` — иначе 404, маршрута как бы нет;
 2. отель по slug — неизвестный 404;
 3. частота: не больше `FEED_READS_PER_HOUR` чтений одной ссылки (ключ — отель и начало хэша
-   токена, сам токен в Redis не попадает) — иначе 429 ERR-SALES-060 с `Retry-After`;
+   токена, сам токен в Redis не попадает) — иначе 429 ERR-SALES-070 с `Retry-After`;
 4. раздел открыт в наборе разделов отеля, ссылка жива, у хозяина действующее членство
    и отметка раздела — иначе 404: неизвестная, отозванная, заменённая ссылка и ссылка ушедшего
    неразличимы.
@@ -46,7 +46,7 @@ logger = get_logger(module=__name__)
 router = APIRouter(tags=["staff-portal"])
 
 # Код каталога ошибок (docs/runbooks/errors.md, R-8).
-ERR_SALES_CALENDAR_RATE_LIMITED: Final = "ERR-SALES-060"
+ERR_SALES_CALENDAR_RATE_LIMITED: Final = "ERR-SALES-070"
 # Чтений одной ссылки в час: календарь телефона просит ленту раз в 5–15 минут, Outlook и
 # Google — раз в несколько часов; одна ссылка на трёх устройствах — до 40 в час.
 FEED_READS_PER_HOUR: Final = 60
