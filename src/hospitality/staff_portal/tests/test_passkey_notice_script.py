@@ -1,8 +1,9 @@
 """Плашка о привязке: какой текст выбирает `static/passkey_notice.js` (ревью PR #987).
 
 `ok: false` значило одно — «уже подтвердили из другого входа», хотя ключ мог быть погашен
-«Сбросить подпись». Теперь у `revoked: true` свой текст. Скрипт исполняется настоящим node
-на странице-заглушке, как `test_auth_script.py`; нет node — тест красный, а не пропущен.
+«Сбросить подпись». Теперь у `revoked: true` свой текст — `message` ответа. Скрипт
+исполняется настоящим node на странице-заглушке, как `test_auth_script.py`; нет node — тест
+красный, а не пропущен.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ const notice = element({
   remove() { status.textContent = "removed"; },
 });
 const root = element({
-  dataset: { msgGone: "GONE", msgRevoked: "REVOKED", msgDisowned: "DISOWNED", msgFailed: "FAILED" },
+  dataset: { msgGone: "GONE", msgDisowned: "DISOWNED", msgFailed: "FAILED" },
   querySelectorAll: () => [notice],
 });
 const answer = JSON.parse(process.argv[3]);
@@ -65,7 +66,7 @@ setTimeout(() => console.log(JSON.stringify(status.textContent)), 0);
 """
 
 
-def shown(button: str, answer: dict[str, bool]) -> str:
+def shown(button: str, answer: dict[str, bool | str]) -> str:
     done = subprocess.run(
         ["node", "-e", _HARNESS, str(SCRIPT), button, json.dumps(answer)],
         capture_output=True,
@@ -79,7 +80,7 @@ def shown(button: str, answer: dict[str, bool]) -> str:
 
 @pytest.mark.parametrize("button", ["ack", "disown"])
 def test_revoked_key_is_not_called_confirmed(button: str) -> None:
-    assert shown(button, {"ok": False, "revoked": True}) == "REVOKED"
+    assert shown(button, {"ok": False, "revoked": True, "message": "REVOKED"}) == "REVOKED"
 
 
 @pytest.mark.parametrize("button", ["ack", "disown"])

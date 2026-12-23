@@ -270,7 +270,7 @@ async def test_banner_is_for_other_logins_and_disown_needs_password(
         # Вторая вкладка того же входа с прежней плашкой: «Это я» — «уже отвязано» (PR #987).
         ack = f"{HOME}/api/passkey-notice/{device.id}/ack"
         again = await owner.post(ack, json={}, headers=SAME_ORIGIN)
-        assert again.json() == {"ok": False, "revoked": True}
+        assert again.json()["revoked"] is True
     # Остальные входы учётки погашены — привязавший выходит на страницу входа.
     assert (await client.get(PAGE)).status_code == 303
 
@@ -310,7 +310,7 @@ async def test_banner_opened_before_signature_reset_says_key_is_revoked(
 
     async with await _client(app) as owner:
         await _login(owner, staff_login)
-        assert passkey_notice_api.REVOKED_TEXT in (await owner.get(HOME)).text
+        assert "data-passkey-notice" in (await owner.get(HOME)).text
         async with await _client(app) as manager:
             await _login(manager, portal_hotel.login)
             reset = f"{HOME}/api/team/members/{user_id}/signature-reset"
@@ -321,7 +321,11 @@ async def test_banner_opened_before_signature_reset_says_key_is_revoked(
         late = await owner.post(
             f"{notice}/disown", json={"password": PASSWORD}, headers=SAME_ORIGIN
         )
-        assert late.json() == {"ok": False, "revoked": True}
+        assert late.json() == {
+            "ok": False,
+            "revoked": True,
+            "message": passkey_notice_api.REVOKED_TEXT,
+        }
 
 
 async def test_manager_resets_signature_in_team(

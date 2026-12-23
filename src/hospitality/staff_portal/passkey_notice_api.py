@@ -74,7 +74,6 @@ async def notice_context(staff: StaffContext, config: TenantConfig | None) -> di
         "disown_hint": DISOWN_HINT,
         "disowned_text": DISOWNED_TEXT,
         "gone_text": GONE_TEXT,
-        "revoked_text": REVOKED_TEXT,
         "password_text": PASSWORD_TEXT,
         "attempts_text": ATTEMPTS_TEXT,
         "failed_text": FAILED_TEXT,
@@ -98,9 +97,11 @@ async def _actor(request: Request) -> StaffContext:
     return await _any_role(request)
 
 
-async def _outcome(staff: StaffContext, passkey_id: uuid.UUID, done: bool) -> dict[str, bool]:
-    """`ok: false` с `revoked: true` — ключ учётки уже погашен («Сбросить подпись», отвязка,
-    новый пароль): плашка, открытая до гашения, не скажет «уже подтвердили» (ревью PR #987)."""
+async def _outcome(staff: StaffContext, passkey_id: uuid.UUID, done: bool) -> dict[str, bool | str]:
+    """`ok: false` с `revoked: true` и `message` — ключ учётки уже погашен («Сбросить подпись»,
+    отвязка, новый пароль): плашка, открытая до гашения, покажет `message`, а не «уже
+    подтвердили» (ревью PR #987). Текст — в ответе, а не в data-msg-* плашки: так его
+    добавление не трогает общий `layout.html`."""
     if done:
         return {"ok": True}
     async with platform_session_scope() as session:
@@ -109,11 +110,13 @@ async def _outcome(staff: StaffContext, passkey_id: uuid.UUID, done: bool) -> di
                 StaffPasskey.id == passkey_id, StaffPasskey.user_id == staff.user_id
             )
         )
-    return {"ok": False, "revoked": True} if revoked_at is not None else {"ok": False}
+    if revoked_at is None:
+        return {"ok": False}
+    return {"ok": False, "revoked": True, "message": REVOKED_TEXT}
 
 
 @router.post("/{passkey_id}/ack", summary="«Это я»: плашка о привязке закрыта")
-async def acknowledge(request: Request, passkey_id: uuid.UUID) -> dict[str, bool]:
+async def acknowledge(request: Request, passkey_id: uuid.UUID) -> dict[str, bool | str]:
     """`ok: false` — закрывать нечего: уже закрыта, ключ свой из этой сессии или чужой;
     `revoked: true` — ключ погашен."""
     staff = await _actor(request)
@@ -129,7 +132,9 @@ async def acknowledge(request: Request, passkey_id: uuid.UUID) -> dict[str, bool
 
 
 @router.post("/{passkey_id}/disown", summary="«Это не я»: отвязать устройство с паролем")
-async def disown(request: Request, passkey_id: uuid.UUID, body: DisownBody) -> dict[str, bool]:
+async def disown(
+    request: Request, passkey_id: uuid.UUID, body: DisownBody
+) -> dict[str, bool | str]:
     """Пароль — под бюджетами входа (ERR-AUTH-017, ERR-AUTH-006); `ok: false` — гасить
     нечего из этой сессии (плашку уже закрыли «Это я», ключ погашен или привязан ею);
     `revoked: true` — ключ погашен."""

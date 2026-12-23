@@ -2,8 +2,8 @@
  * passkey_notice_api.py). «Это я» — POST ack и плашка уходит; «Это не я» открывает поле
  * пароля, POST disown: отвязано — текст «попросите новый пароль», кнопок больше нет.
  * Ответ `ok: false` — плашку закрыли из другого входа раньше, с `revoked: true` — ключ уже
- * погашен («Сбросить подпись», новый пароль): у каждого свой текст. Тексты —
- * data-msg-* у [data-passkey-notices]; всё — textContent, разметки в JS нет.
+ * погашен («Сбросить подпись», новый пароль): тогда текст — `message` ответа. Остальные
+ * тексты — data-msg-* у [data-passkey-notices]; всё — textContent, разметки в JS нет.
  */
 (function () {
   "use strict";
@@ -35,7 +35,7 @@
   }
 
   function gone(result) {
-    return result.revoked ? root.dataset.msgRevoked : root.dataset.msgGone;
+    return (result.revoked && result.message) || root.dataset.msgGone;
   }
 
   root.querySelectorAll("[data-passkey-notice]").forEach(function (notice) {
