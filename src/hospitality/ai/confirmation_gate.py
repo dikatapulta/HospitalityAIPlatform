@@ -60,6 +60,7 @@ async def turn_from_response(
     history: list[LlmMessage] | None,
     provider: LlmProvider | None,
     deadline: Deadline | None,
+    classified: bool = False,
 ) -> OrchestratorTurn:
     """Ответ модели на обычный ход → итог: реплика, эскалация, гейт P-9 или исполнение.
 
@@ -67,6 +68,8 @@ async def turn_from_response(
     только их вызов (sec#32): провайдер имя по списку `tools` не сверяет, и
     выключенное флагом создание заявки модель может позвать по памяти промпта.
     Вызов вне списка — путь `unknown_tool`, как у имени вне реестра.
+    `classified` — классификатор уже вынес вердикт на эту реплику гостя (ход
+    подтверждения с `other`): повтор вопроса (#858) её второй раз не судит (#861).
     """
     foreign = [call for call in response.tool_calls if call.name not in offered]
     # Сопутствующие вызовы — напоминание гостя (spec 0070 §4) и сигнал «факта
@@ -164,6 +167,7 @@ async def turn_from_response(
         history=history,
         provider=provider,
         deadline=deadline,
+        classified=classified,
     )
 
 
@@ -200,6 +204,7 @@ async def _gate(
     history: list[LlmMessage] | None,
     provider: LlmProvider | None,
     deadline: Deadline | None,
+    classified: bool,
 ) -> OrchestratorTurn:
     """Гейт P-9 над действиями хода: исполнить сразу или спросить гостя (spec 0078 §3).
 
@@ -250,8 +255,9 @@ async def _gate(
     classifier_cost = Decimal(0)
     # Кроме случая, когда гость уже ответил на этот же вопрос (#858): тогда
     # реплика гостя — ход подтверждения, тем же классификатором; не `confirm` —
-    # вопрос, как раньше.
-    if repeated_confirmation.asked_just_before(history, confirmation):
+    # вопрос, как раньше. Вердикт на неё уже вынесен (`classified`) — второй не
+    # нужен: он стоил бы вызова и мог разойтись с первым (#861).
+    if not classified and repeated_confirmation.asked_just_before(history, confirmation):
         decision, reply, classifier_cost = await classify_confirmation(
             message=message,
             history=history,
