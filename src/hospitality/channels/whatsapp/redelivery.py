@@ -4,8 +4,10 @@
 проверок («уже отправлено» раньше «слишком старо») там. Отличие одно: адрес. Номер
 гостя в outbox не кладётся — событие несёт псевдоним чата и диалог, а номер дожим берёт
 из `whatsapp_contacts` в момент отправки. Номера нет (гость не дал согласия, диалог
-удалён) — ответ потерян: `ERR-WHATSAPP-006`, `reason=no_contact`. Дневной потолок отеля
-(`ceiling.py`) дожим не тратит: ответ учтён первой попыткой.
+удалён) — ответ потерян: `ERR-WHATSAPP-006`, `reason=no_contact`. Канал выключен или без
+токена (`ENABLE_WHATSAPP`, те же настройки, что проверяет `push.py`) — тоже потерян, `reason=disabled`:
+выключатель останавливает и ответы, вставшие в дожим до него, как итог заявки (`push.py`).
+Дневной потолок отеля (`ceiling.py`) дожим не тратит: ответ учтён первой попыткой.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from hospitality.channels.common.store import notification_already_sent, record_
 from hospitality.channels.whatsapp.client import WhatsAppSender
 from hospitality.channels.whatsapp.normalize import message_ref
 from hospitality.channels.whatsapp.store import load_contact, record_sent
+from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.events import DomainEvent, publish, subscribe
 from hospitality.shared.logging import get_logger
@@ -90,6 +93,14 @@ async def redeliver_reply(event: WhatsAppReplyUndelivered, *, sender: WhatsAppSe
     age_seconds = (utc_now() - event.queued_at).total_seconds()
     if age_seconds > REPLY_MAX_AGE_SECONDS:
         _log_lost("too_stale", event.conversation_id, event.chat_id, age_seconds=round(age_seconds))
+        return
+    settings = get_settings()
+    if not (
+        settings.enable_whatsapp
+        and settings.whatsapp_access_token
+        and settings.whatsapp_phone_number_id
+    ):
+        _log_lost("disabled", event.conversation_id, event.chat_id)
         return
     contact = await load_contact(event.conversation_id)
     if contact is None:
