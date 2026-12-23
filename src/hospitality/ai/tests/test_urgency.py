@@ -138,6 +138,12 @@ from hospitality.ai.urgency import EmergencyKind
         ("розеткадан ұшқын шығып жатыр", EmergencyKind.FIRE, "kk"),
         ("күйген пластиктің иісі бар", EmergencyKind.FIRE, "kk"),
         ("the socket in the bathroom is sparking", EmergencyKind.FIRE, "en"),
+        # Голое «spark» — только рядом с проводкой: «Spark» ещё и машина (ревью PR #1291).
+        ("sparks from the outlet!", EmergencyKind.FIRE, "en"),
+        ("there's a spark from the socket", EmergencyKind.FIRE, "en"),
+        ("a spark came out of the outlet", EmergencyKind.FIRE, "en"),
+        ("the charger sparked", EmergencyKind.FIRE, "en"),
+        ("розетка искрится", EmergencyKind.FIRE, "ru"),
         ("it smells like burnt plastic", EmergencyKind.FIRE, "en"),
         ("the outlet is melting", EmergencyKind.FIRE, "en"),
         ("浴室的插座一直在冒火花，还有一股塑料烧焦的味道", EmergencyKind.FIRE, "zh"),
@@ -294,6 +300,13 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         "можно поплавать в бассейне?",
         "Ұшқын деген досым келеді",
         "sparkling water, please",
+        # Chevrolet Spark — частая машина в РК; «Искра» — имя, игристое искрится (ревью PR #1291).
+        "I have a Chevrolet Spark, where can I park?",
+        "Where can I park my Spark?",
+        "my Spark is in the parking lot, can I charge my phone there?",
+        "do you sell spark plugs?",
+        "Мы встречаемся у Искры в лобби",
+        "шампанское искрится, спасибо за подарок",
         "the toast is burnt",
         "my ice cream melted",
         # Китайский без пробелов: «一起火锅» — «вместе на хого»; «焦味» у кофе — вкус.
