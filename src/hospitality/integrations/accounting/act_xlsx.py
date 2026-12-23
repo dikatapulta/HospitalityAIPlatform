@@ -24,7 +24,8 @@ from hospitality.integrations.accounting.xlsx import (
     CellStyle,
     build_sheet,
 )
-from hospitality.shared.ports.accounting import ActDocument, ExportFile
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.documents import ActDocument
 
 SHEET_NAME: Final = "АВР"
 # Ширина граф 1–8 в знаках: наименование и сведения об отчёте — длинные.

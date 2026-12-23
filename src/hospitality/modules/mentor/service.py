@@ -18,8 +18,15 @@ from typing import Final
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.mentor.codex import Codex, CodexMarkupError, is_draft_status, parse_codex
+from hospitality.modules.mentor.codex import (
+    Codex,
+    CodexApproval,
+    CodexMarkupError,
+    is_draft_status,
+    parse_codex,
+)
 from hospitality.modules.mentor.flags import drop_stale_flags
 from hospitality.modules.mentor.models import MentorCodex, MentorCodexArticle
 from hospitality.modules.mentor.schemas import (
@@ -137,6 +144,25 @@ async def codex_is_draft() -> bool:
     return meta is not None and is_draft_status(meta)
 
 
+async def codex_approval() -> CodexApproval:
+    """Что утверждено в загруженной редакции (spec 0110 §3.2): по индексу, без разбора файлов.
+    Кодекса нет — глав нет, утверждать нечего."""
+    async with session_scope() as session:
+        return await approval_in(session)
+
+
+async def approval_in(session: AsyncSession) -> CodexApproval:
+    """`codex_approval` в транзакции вызывающего — снимок при начале попытки экзамена."""
+    meta = await session.scalar(select(MentorCodex.meta))
+    rows = await session.execute(
+        select(MentorCodexArticle.chapter_number, MentorCodexArticle.chapter_approved).distinct()
+    )
+    return CodexApproval(
+        chapters={number: approved for number, approved in rows},
+        draft=meta is not None and is_draft_status(meta),
+    )
+
+
 async def load_codex_document() -> Codex | None:
     """Дерево кодекса для страницы «Кодекс» — разбором загруженных файлов."""
     async with session_scope() as session:
@@ -201,7 +227,11 @@ async def has_codex() -> bool:
 
 
 async def pick_quiz_article(
-    *, chapter_number: int | None, near: list[float] | None, exclude: Sequence[str]
+    *,
+    chapter_number: int | None,
+    near: list[float] | None,
+    exclude: Sequence[str],
+    approved_only: bool = False,
 ) -> CodexArticleRead | None:
     """Статья для вопроса «Тренировки» (spec 0048 §5); `None` — в главе нет статей.
 
@@ -210,10 +240,18 @@ async def pick_quiz_article(
     вектором темы — ближайшая из трёх ближайших, которую не спрашивали недавно
     (`exclude`), иначе самая близкая. Без темы — случайная из не спрошенных недавно,
     а если спрошены все — случайная из всех.
+
+    `approved_only` — только утверждённые главы (spec 0110 §3.2): так выбирают голос и
+    урок дня; утверждённых нет — `None`. Текстовая «Тренировка» спрашивает и по проекту.
     """
+    chapters = None if chapter_number is None else [chapter_number]
+    if approved_only:
+        approval = await codex_approval()
+        chapters = [n for n in (chapters or approval.chapters) if approval.approves(n)]
+        if not chapters:
+            return None
     rows: list[CodexArticleRead] = []
     for min_chars in (QUIZ_MIN_ARTICLE_CHARS, 0):
-        chapters = None if chapter_number is None else [chapter_number]
         rows = await _quiz_candidates(chapters=chapters, near=near, min_chars=min_chars)
         if rows:
             break
@@ -264,6 +302,7 @@ def _drafts(codex: Codex) -> list[CodexArticleDraft]:
             title=article.title,
             chapter_number=chapter.number,
             chapter_title=chapter.title,
+            chapter_approved=chapter.approved,
             part_number=part.number,
             position=position,
             body=article.body,

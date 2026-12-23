@@ -781,3 +781,58 @@ ignore_imports = [
     "hospitality.tools.played_guest -> hospitality.app",
     "hospitality.tools.played_guest_drill -> hospitality.app",
 ]
+
+# Контракты 8–11 — направления порта учётной системы (ADR-029 п. 1): одна дверь
+# `AccountingPort`, но модуль видит только ядро (`core`) и своё направление — сведения
+# о работниках менеджеру продаж не видны, оплаты покупателей табелю не нужны. Дверь
+# целиком (`port`) — для composition root, адаптеров и контрактных тестов. Запрещён
+# именно прямой импорт: чужой модуль через свой api.py — законный путь. Новое
+# направление — файл в `shared/ports/accounting/` и свой контракт здесь; мета-тест
+# tests/test_import_contracts.py сверяет их в обе стороны.
+[[tool.importlinter.contracts]]
+name = "Accounting directions: documents sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.documents"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.budgets",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.sales",
+    "hospitality.shared.ports.accounting.timesheet",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Accounting directions: timesheet sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.timesheet"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.budgets",
+    "hospitality.shared.ports.accounting.documents",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.sales",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Accounting directions: budgets sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.budgets"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.documents",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.sales",
+    "hospitality.shared.ports.accounting.timesheet",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Accounting directions: sales sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.sales"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.budgets",
+    "hospitality.shared.ports.accounting.documents",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.timesheet",
+]
+allow_indirect_imports = true
