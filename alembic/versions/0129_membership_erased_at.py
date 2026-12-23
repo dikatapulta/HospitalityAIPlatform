@@ -1,7 +1,7 @@
 """членство: когда учётку стёрли только в этом отеле
 
 Revision ID: 0129
-Revises: 0123
+Revises: 0127
 Create Date: 2026-12-23
 
 Issue #162, ревизия ADR-008 23.12.2026: «Стереть учётку» у сотрудника, у которого есть действующее
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0129"
-down_revision = "0123"
+down_revision = "0127"
 branch_labels = None
 depends_on = None
 
