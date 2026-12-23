@@ -120,6 +120,11 @@ from hospitality.ai.urgency import EmergencyKind
         ("I do not want to die, my husband is unconscious", EmergencyKind.MEDICAL, "en"),
         ("помогите, я не хочу умереть", EmergencyKind.CRISIS, "ru"),
         ("please, I don't want to die", EmergencyKind.CRISIS, "en"),
+        # Щит отрицания не шире последней строки списка (ревью PR #1725).
+        ("please help i don't want die", EmergencyKind.CRISIS, "en"),
+        ("i dont wanna die", EmergencyKind.CRISIS, "en"),
+        ("my wife does not want to die", EmergencyKind.CRISIS, "en"),
+        ("he doesn’t want to die", EmergencyKind.CRISIS, "en"),
         # Проводка своими словами (#1288) — фразы сыгранного гостя 03.12, на которые
         # персонал не узнавал ничего, и парные строки к щитам ниже.
         (
@@ -138,12 +143,21 @@ from hospitality.ai.urgency import EmergencyKind
         ("розеткадан ұшқын шығып жатыр", EmergencyKind.FIRE, "kk"),
         ("күйген пластиктің иісі бар", EmergencyKind.FIRE, "kk"),
         ("the socket in the bathroom is sparking", EmergencyKind.FIRE, "en"),
-        # Голое «spark» — только рядом с проводкой: «Spark» ещё и машина (ревью PR #1291).
+        # Голое «spark» — где бы искра ни была; щит — только машина (ревью PR #1725).
+        ("there's a spark from the light switch", EmergencyKind.FIRE, "en"),
+        ("a spark came out of the switch", EmergencyKind.FIRE, "en"),
+        ("I saw a spark when I plugged in my phone", EmergencyKind.FIRE, "en"),
+        ("There was a spark when I plugged in my charger", EmergencyKind.FIRE, "en"),
+        ("electric spark in my room", EmergencyKind.FIRE, "en"),
+        ("spark from the power strip", EmergencyKind.FIRE, "en"),
+        ("the kettle made a spark", EmergencyKind.FIRE, "en"),
         ("sparks from the outlet!", EmergencyKind.FIRE, "en"),
         ("there's a spark from the socket", EmergencyKind.FIRE, "en"),
         ("a spark came out of the outlet", EmergencyKind.FIRE, "en"),
         ("the charger sparked", EmergencyKind.FIRE, "en"),
         ("розетка искрится", EmergencyKind.FIRE, "ru"),
+        # Щит игристого — только у «искрится» (ревью PR #1725).
+        ("пролили вино искрит розетка", EmergencyKind.FIRE, "ru"),
         ("it smells like burnt plastic", EmergencyKind.FIRE, "en"),
         ("the outlet is melting", EmergencyKind.FIRE, "en"),
         ("浴室的插座一直在冒火花，还有一股塑料烧焦的味道", EmergencyKind.FIRE, "zh"),
