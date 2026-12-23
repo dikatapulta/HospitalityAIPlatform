@@ -402,7 +402,9 @@ docker compose -f docker-compose.staging.yml --env-file .env up -d alerter
 Снять (после переезда в РК, когда копия больше не нужна) — сначала строку
 `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` из `.env` копии, иначе через 48 ч придёт алерт, затем:
 `launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-fetch && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-fetch.plist && rm -r ~/.necturn/backup-agent`,
-`launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-retention && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-retention.plist && rm -f ~/necturn-pilot-backups/*.dump.age ~/necturn-pilot-backups/*.files.tar.age`.
+`launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-retention && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-retention.plist && find ~/necturn-pilot-backups \( -name '*.dump.age' -o -name '*.files.tar.age' \) -delete`.
+Не `rm -f` с масками: в zsh (оболочка Mac) одна пустая маска роняет всю команду
+с `no matches found`, и дампы с данными гостей остаются на Mac сверх срока.
 
 ## Отель в копии
 
