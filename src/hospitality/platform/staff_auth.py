@@ -453,9 +453,10 @@ async def deactivate_user(user_id: uuid.UUID, *, actor_user_id: uuid.UUID) -> No
     подписи погашены (ADR-008 §8), непринятые приглашения уровней «Менеджер» и
     «Старший», выпущенные учёткой, отозваны (#970, `staff_invites.revoke_issued_invites`).
 
-    Действует на ВСЮ платформу, не на один тенант (v1: у пилота один отель;
-    пер-тенантный отзыв — это revoke membership, появится с RBAC v1, если
-    попросит сеть отелей). Аудит — лог-событие с actor; таблица аудита — RBAC v1.
+    Действует на ВСЮ платформу, не на один тенант: это право оператора платформы, а не
+    отеля (ADR-008 §1, ревизия 23.12.2026, #162). Кабинет отеля зовёт
+    `staff_removal.remove_from_hotel` — отзыв членства, а тело этой функции — только у
+    последнего отеля учётки. Аудит — лог-событие с actor; таблица аудита — RBAC v1.
     """
     async with platform_session_scope() as session:
         counts = await deactivate_user_in(session, user_id)
