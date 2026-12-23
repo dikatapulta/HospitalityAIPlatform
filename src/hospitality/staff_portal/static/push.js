@@ -48,6 +48,9 @@
   var currentEndpoint = null;
   /* Что показывает пункт «Уведомления» (#1362); сверка ниже его уточняет. */
   var menuState = ["desktop"];
+  /* Сверка подписки при открытии страницы ещё идёт: пункт меню ждёт её, а не
+   * говорит подписанному телефону «выключены» (#1364). */
+  var checking = null;
 
   function show() {
     var visible = Array.prototype.slice.call(arguments);
@@ -142,6 +145,10 @@
   /* Меню и лист закрывает shell.js (data-menu-close) и отдаёт фокус «Ещё» —
    * поэтому прокрутка и фокус на кнопку блока — следующим шагом. */
   function openFromMenu() {
+    if (checking) {
+      checking.then(openFromMenu);
+      return;
+    }
     showTestResult(null);
     show.apply(null, menuState);
     showBell();
@@ -213,11 +220,15 @@
     menuState = ["denied"];
     show("denied");
   } else if (Notification.permission === "granted") {
-    ensureSubscription().then(function (subscription) {
-      subscribed(subscription);
-      show();
-      showBell();
-    }, failed);
+    checking = ensureSubscription()
+      .then(function (subscription) {
+        subscribed(subscription);
+        show();
+        showBell();
+      }, failed)
+      .then(function () {
+        checking = null;
+      });
   } else {
     show("offer");
   }
@@ -249,14 +260,23 @@
     }).catch(failed);
   });
 
-  states.ready.querySelector("[data-push-test]").addEventListener("click", function () {
-    showTestResult(null);
+  /* «Проверить» (#1744): сервер шлёт уведомление через 4 секунды — сотрудник
+   * гасит экран и видит, доходит ли оно до заблокированного телефона. Пауза — на
+   * сервере: таймер уснувшей страницы не сработал бы. Обрыв соединения — чаще
+   * всего и есть погашенный экран: исход неизвестен, и «не дошло» говорит только
+   * ответ сервера. */
+  var testButton = states.ready.querySelector("[data-push-test]");
+  testButton.addEventListener("click", function () {
+    testButton.disabled = true;
+    showTestResult("waiting");
     postJson(testUrl, { endpoint: currentEndpoint }).then(function (response) {
       return response.ok ? response.json() : { outcome: "failed" };
     }).then(function (result) {
       showTestResult(result.outcome === "delivered" ? "sent" : "not-sent");
     }, function () {
-      showTestResult("not-sent");
+      showTestResult("unknown");
+    }).then(function () {
+      testButton.disabled = false;
     });
   });
 

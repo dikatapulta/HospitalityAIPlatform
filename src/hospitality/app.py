@@ -52,7 +52,7 @@ from hospitality.shared.logging import configure_logging
 from hospitality.shared.metrics import register_scrape_refresher
 from hospitality.shared.metrics import router as metrics_router
 from hospitality.shared.middleware import CorrelationIdMiddleware
-from hospitality.shared.ports.accounting import set_accounting
+from hospitality.shared.ports.accounting.port import set_accounting
 from hospitality.shared.ports.exchange_rates import set_exchange_rates
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox

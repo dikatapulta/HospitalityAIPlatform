@@ -47,7 +47,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import APP_DB_ROLE, get_engine
 from hospitality.shared.errors import AppError
 from hospitality.shared.middleware import get_correlation_id
-from hospitality.shared.ports.accounting import accounting_or_none, set_accounting
+from hospitality.shared.ports.accounting.port import accounting_or_none, set_accounting
 from hospitality.shared.ports.file_storage import file_storage_or_none, set_file_storage
 from hospitality.shared.ports.mailbox import mailbox_or_none, set_mailbox
 from hospitality.shared.ports.market_report import (

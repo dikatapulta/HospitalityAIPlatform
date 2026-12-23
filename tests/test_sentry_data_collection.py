@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import pytest
 import sentry_sdk
+from sentry_sdk import data_collection as sentry_data_collection
 from sqlalchemy import create_engine, text
 
 from hospitality.shared.config import Settings
@@ -34,14 +35,50 @@ def sentry_transport() -> Iterator[CapturingTransport]:
     sentry_sdk.get_global_scope().set_client(None)
 
 
+def _field_paths(options: Mapping[str, Any], prefix: str = "") -> set[str]:
+    """Пути всех полей настройки, вложенных тоже: `http_headers.request.mode`."""
+    paths: set[str] = set()
+    for key, value in options.items():
+        path = f"{prefix}{key}"
+        paths.add(path)
+        if isinstance(value, Mapping):
+            paths |= _field_paths(value, f"{path}.")
+    return paths
+
+
+def _field_mismatch() -> set[str]:
+    """Поля, названные только у SDK или только в `DATA_COLLECTION`."""
+    resolved = sentry_sdk.get_client().options["data_collection"]
+    return _field_paths(resolved) ^ _field_paths(DATA_COLLECTION)
+
+
 def test_every_data_collection_category_is_named(sentry_transport: CapturingTransport) -> None:
     """Категория, которой нет в `DATA_COLLECTION`, собирается по умолчанию SDK.
     Новую категорию приносит обновление SDK — тест краснеет на его PR, и
-    решение «собирать или нет» принимается глазами, а не умолчанием."""
+    решение «собирать или нет» принимается глазами, а не умолчанием. Поле
+    внутри категории — так же: SDK дополняет недостающее своим умолчанием."""
     del sentry_transport
-    resolved = sentry_sdk.get_client().options["data_collection"]
 
-    assert set(resolved) == set(DATA_COLLECTION)
+    assert _field_mismatch() == set()
+
+
+def test_new_field_inside_a_category_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ревью PR #1248: минорная 3.x добавит под-поле (`http_headers.response`) с
+    умолчанием «собирать» — сверка только верхних ключей его не видела."""
+    original = sentry_data_collection._http_headers_from_value
+
+    def with_response_headers(value: dict[str, Any]) -> dict[str, Any]:
+        return {**original(value), "response": {"mode": "denylist"}}
+
+    monkeypatch.setattr(sentry_data_collection, "_http_headers_from_value", with_response_headers)
+    init_sentry(
+        Settings(sentry_dsn="https://public@sentry.invalid/1", sentry_environment="test"),
+        transport=CapturingTransport(),
+    )
+    try:
+        assert _field_mismatch() == {"http_headers.response", "http_headers.response.mode"}
+    finally:
+        sentry_sdk.get_global_scope().set_client(None)
 
 
 def test_sql_parameters_reach_sentry_nowhere(sentry_transport: CapturingTransport) -> None:

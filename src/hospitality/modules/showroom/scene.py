@@ -175,6 +175,9 @@ def _parse(raw: str | bytes) -> SceneDocument:
         line = getattr(error, "lineno", None)
         where = f"(файл, строка {line})" if line else "(файл)"
         raise SceneError(where, "не JSON") from error
+    except RecursionError as error:
+        # Глубоко вложенный JSON рушит разбор раньше схемы — это тоже битый файл, не 500.
+        raise SceneError("(файл)", "слишком глубокая вложенность") from error
     try:
         scene = SceneDocument.model_validate(document)
     except ValidationError as error:

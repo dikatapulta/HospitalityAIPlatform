@@ -1,0 +1,99 @@
+# shift_handover — передача смены ресепшена
+
+## Назначение
+
+Смена ресепшена передаётся каждые 12 часов, касса сверяется по бумажному бланку отеля. Модуль
+хранит этот бланк на сервере: черновик сохраняется по полю, ячейки и обе проверки считает
+сервер в `Decimal`, «Зафиксировать» замораживает редакцию с хэшем содержимого, исправление —
+новая редакция, прежняя остаётся
+([spec 0103](../../../../docs/specs/0103-shift-handover.md) §2–§4,
+[ADR-034](../../../../docs/adr/ADR-034-shift-handover.md), #1561).
+
+Серия (spec 0103 §11): **касса — модуль, миграция 0134, расчёт, редакции и экран «Касса»**
+(#1561) — хвосты (#1562) — печать (#1563) — подписи (#1564, #1565) — оплаты Opera (#1566).
+Маршрутов и экранов в модуле нет — экран в кабинете (`staff_portal/readme/handover.md`);
+событий модуль пока не публикует. Флаг раздела `TenantConfig.shift_handover.enabled`
+проверяет сам модуль: выключен — ERR-HANDOVER-001, и кабинет показывает прежний ручной бланк.
+
+## Состав
+
+| Файл | Что даёт |
+| --- | --- |
+| `api.py` | Публичный интерфейс: единственная точка импорта извне (R-5) |
+| `models.py` | Три тенантные таблицы (канон RLS); `HandoverStatus`, `SheetKind`, `LineSource`, `LineOrigin`, `MONEY` (NUMERIC 14,2) |
+| `schemas.py` | Ввод поля (`FieldChange`), ответы подтверждения (`PasskeyAnswer`, `PasswordAnswer`), чтение (`HandoverRead`, `RevisionRead`, `SheetNumbers`, `HandoverSummary`) |
+| `errors.py` | Коды ERR-HANDOVER-001…005 |
+| `access.py` | Раздел и права (`Desk`): ресепшен любого уровня и менеджер, «старший» — `senior` и менеджер; текущая и прошлая смена по поясу отеля |
+| `blank.py` | Имена полей бланка и куда ложится сумма; разбор «484 667,19» и «100+37»; поля только бланка «Не сходится» |
+| `calc.py` | Все ячейки обоих видов бланка и две проверки — чистая функция |
+| `reading.py` | Тексты редакции шифртекстом, строки, сборка `HandoverRead`, хэш содержимого |
+| `store.py` | Замок передачи, открытие смены с черновиком (ON CONFLICT), новая редакция копией прежней |
+| `service.py` | Открыть смену, правка поля, «Зафиксировать» |
+| `closing.py` | «Исправить», «Подписано на бумаге», «Передана на бумаге» |
+| `correction.py` | Исправление закрытой передачи с подтверждением `platform/staff_confirm` |
+| `history.py` | Список прошлых смен: красные, «исправлено после закрытия» с итогом до исправления |
+
+## Публичный API
+
+- `open_current(staff)`, `open_handover(staff, shift_date, shift_key)` — передача смены
+  с черновиком; будущая смена или смена не из конфига — ERR-HANDOVER-004 (`shift`).
+- `get_handover(staff, handover_id)` → `HandoverRead`: бланк последней редакции, вписанные
+  значения по именам полей и посчитанные ячейки `SheetNumbers`.
+- `save_field(staff, handover_id, FieldChange)` — одно поле черновика: `kind`, `note`,
+  `out.1…3`, `in.1…3`, `pms.<банк>`, `terminal.<банк>`, `refund_card`, `other`, `x_cash`,
+  `refund_cash`, `count.<номинал>`, `coins` (`blank.py`); пустое значение очищает поле.
+- `freeze(staff, handover_id)` — «Зафиксировать»; `reopen(staff, handover_id, reason)` —
+  «Исправить» до закрытия; `sign_on_paper(staff, handover_id)` — «Подписано на бумаге».
+- `pass_on_paper(staff, shift_date, shift_key)` — «Передана на бумаге», старший.
+- `begin_correction` / `complete_correction(staff, handover_id, reason, answer)` — исправление
+  закрытой, старший, с подтверждением; `ACTION_CORRECT` — действие предмета подтверждения.
+  Черновик этого исправления правит (`save_field`) и фиксирует (`freeze`) тоже только старший —
+  ERR-HANDOVER-005.
+- `previous_shift(config, shift_date, shift_key, now)` — смена перед идущей; у бланка не идущей
+  смены — None.
+- `list_handovers(staff, limit=62)` → `HandoverSummary`, старший.
+
+## Конфигурация
+
+`TenantConfig.shift_handover` (`platform/shift_handover_config.py`, spec 0103 §10): `enabled`,
+`trial`, `shifts` (ключ, подпись, начало), `banks` — в порядке строк бланка, `denominations` —
+по убыванию, `fiscal_cash_line`, `currency`. Банки задаёт суперадмин на сервере отеля; с пустым
+списком раздел не включается. Онбординг переносит блок из прежнего конфига (класс #177).
+
+## Таблицы
+
+- `shift_handovers` — передача: `shift_date` (местная дата начала), `shift_key`, `status`,
+  кто и когда закрыл; уникальна по `(tenant_id, shift_date, shift_key)`.
+- `handover_revisions` — редакция: `number`, `kind`, тексты шифртекстом, `frozen_at`,
+  `content_sha256`, итог проверок (`card_unexplained`, `cash_difference`), причина
+  исправления шифртекстом, `after_close`, доказательство подтверждения шифртекстом;
+  незамороженная у передачи одна (частичный уникальный индекс).
+- `handover_lines` — строки: `source`, `key` (банк, номинал или поле), `amount` или `quantity`,
+  `currency`, `origin`; уникальны по `(revision_id, source, key)`.
+
+Замороженное не меняется и в базе: триггеры миграции 0134 отвергают правку и удаление
+замороженной редакции и её строк и удаление передачи с замороженной редакцией; каскад от
+удаления отеля проходит. Срок хранения (`retention_days`, §8) приходит отдельным шагом.
+
+## Зависимости
+
+Kernel: `platform/config` (настройка отеля), `platform/field_encryption` (тексты, причина,
+доказательство), `platform/staff_confirm` (исправление после закрытия, хэш содержимого),
+`shared/db`, `shared/metrics`. Других доменных модулей не импортирует; портов нет (NG-8,
+ADR-034 §6).
+
+## Метрики и логи
+
+`shift_handover_total{tenant_id, outcome}` — `frozen` | `signed_on_paper` | `passed_on_paper` |
+`corrected_after_close`; `shift_handover_unexplained_total{tenant_id}` — зафиксировано с
+остатком. Логи `shift_handover.opened | frozen | reopened | closed | passed_on_paper |
+corrected_after_close` — id, номер редакции, вид бланка, исход проверок; сумм, имён и текстов
+в логах нет.
+
+## Типовые сценарии изменения
+
+- **Новое поле бланка** — имя и строка в `blank.py`, ячейка в `calc.py` и `SheetNumbers`, тест
+  в `tests/test_calc.py`; поле только «Не сходится» — в `_MISMATCH_ONLY`.
+- **Новая формула проверки** — только по слову основателя: проверок ровно две (ADR-034 §3).
+- **Новое действие с передачей** — замок `store.locked`, проверка состояния, ERR-HANDOVER-002
+  на чужом состоянии; замороженную редакцию не трогать — следующая редакция `copy_revision`.

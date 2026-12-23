@@ -249,6 +249,17 @@
     var form = event.target;
     var status = form.querySelector(".sr-status");
     var payload = body(form);
+    // Форма стоит с novalidate (свой вид ошибок), поэтому пустое обязательное поле
+    // («Компания», «Имя», «Гостей», даты) назовёт сам браузер у этого поля — иначе
+    // сервер ответил бы 422, и посетитель прочёл бы про даты и номера, а не про него.
+    var invalid = Array.prototype.find.call(form.elements, function (input) {
+      return input.willValidate && !input.checkValidity();
+    });
+    if (invalid) {
+      status.textContent = "";
+      invalid.reportValidity();
+      return;
+    }
     if (!payload.phone && !payload.email) {
       status.textContent = t.need_contact;
       return;

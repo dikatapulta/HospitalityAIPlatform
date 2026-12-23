@@ -34,9 +34,9 @@ from hospitality.integrations.accounting.timesheet_xlsx import (
 from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE
 from hospitality.modules.timesheet.manual_totals import ManualLine, manual_totals
 from hospitality.platform.file_table import read_table
-from hospitality.shared.ports.accounting import (
+from hospitality.shared.ports.accounting.port import AccountingPort
+from hospitality.shared.ports.accounting.timesheet import (
     AbsenceKind,
-    AccountingPort,
     TimesheetCorrectionRow,
     TimesheetDayEntry,
     TimesheetDocument,
