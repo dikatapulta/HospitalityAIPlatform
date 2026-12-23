@@ -9,6 +9,7 @@ F811 отключён на файл: фикстура-параметр обяз�
 from __future__ import annotations
 
 import uuid
+from typing import Protocol
 
 import pytest
 
@@ -16,6 +17,7 @@ from hospitality.modules.payments import api as payments_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import Tenant
 from hospitality.shared.db import platform_session_scope
+from hospitality.shared.ports.payments import PaymentCreate, PaymentLink
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
     _clean_log_context,
     _isolated_event_subscribers,
@@ -25,6 +27,40 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
 )
 
 ORDER_TOTAL = 572_000
+
+
+class SignedNotification(Protocol):
+    @property
+    def body(self) -> bytes: ...
+
+    @property
+    def headers(self) -> dict[str, str]: ...
+
+
+class FakePayment(Protocol):
+    @property
+    def request(self) -> PaymentCreate: ...
+
+
+class FakePayments(Protocol):
+    """Fake-провайдер из фикстуры `fake_payments` — модуль не импортирует `integrations`
+    и в тестах (контракт import-linter); канон `modules/memos/tests/test_attachments.py`."""
+
+    backend: str
+    unavailable: bool
+    create_calls: int
+
+    async def create_payment(self, request: PaymentCreate) -> PaymentLink: ...
+
+    def pay(self, provider_payment_id: str) -> SignedNotification: ...
+
+    def decline(self, provider_payment_id: str) -> SignedNotification: ...
+
+    def payment(self, provider_payment_id: str) -> FakePayment: ...
+
+    def provider_id_for(self, payment_id: uuid.UUID) -> str | None: ...
+
+    def _sign(self, body: bytes) -> str: ...
 
 
 @pytest.fixture

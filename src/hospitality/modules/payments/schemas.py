@@ -61,6 +61,8 @@ class PaymentRead(BaseModel):
     refunded_minor: int
     provider_payment_id: str | None
     created_at: datetime
+    # Когда записана оплата: из двух оплат одного заказа применена та, что записана первой.
+    paid_at: datetime | None = None
 
 
 class RefundRead(BaseModel):

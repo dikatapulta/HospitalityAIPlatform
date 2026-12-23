@@ -75,11 +75,16 @@ async def on_payment_succeeded(event: payments_api.PaymentSucceeded) -> None:
     if order.total_minor != event.amount_minor:
         _not_applied(event, "amount_differs_from_order_total")
         return
-    paid = [
-        payment
-        for payment in await payments_api.list_payments(_PURPOSE, order.id)
-        if payment.status is payments_api.PaymentStatus.PAID
-    ]
+    # Отметку ставит оплата, записанная первой; любая другая — деньги взяты дважды. Порядок
+    # создания ссылок не годится: гость может оплатить новую ссылку раньше старой.
+    paid = sorted(
+        (
+            payment
+            for payment in await payments_api.list_payments(_PURPOSE, order.id)
+            if payment.status is payments_api.PaymentStatus.PAID
+        ),
+        key=lambda payment: (payment.paid_at or payment.created_at, payment.created_at),
+    )
     if paid and paid[0].id != event.payment_id:
         _not_applied(event, "second_online_payment")
         return

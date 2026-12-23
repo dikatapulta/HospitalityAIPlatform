@@ -7,13 +7,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from decimal import Decimal
+from typing import Protocol, cast
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from hospitality.app import create_app
 from hospitality.channels.web.tests.conftest import HOTEL_SLUG, RECEPTION_PHONE, ROOM, WebHotel
-from hospitality.integrations.payments import FakePaymentAdapter
 from hospitality.modules.payments import api as payments_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
@@ -94,14 +94,21 @@ async def _order(client: AsyncClient, web_hotel: WebHotel, item_id: uuid.UUID) -
     return str(created.json()["id"])
 
 
-def _app_fake() -> FakePaymentAdapter:
+class FakePayments(Protocol):
+    """Fake-провайдер из фикстуры `fake_payments` — канал не импортирует `integrations`
+    и в тестах (контракт import-linter); канон `modules/memos/tests/test_attachments.py`."""
+
+    unavailable: bool
+
+
+def _app_fake() -> FakePayments:
     adapter = payments_or_none()
-    assert isinstance(adapter, FakePaymentAdapter)
-    return adapter
+    assert adapter is not None and adapter.backend == "fake"
+    return cast(FakePayments, adapter)
 
 
 async def test_guest_pays_online_and_order_is_accepted(
-    fake_payments: FakePaymentAdapter, web_hotel: WebHotel, lagman: uuid.UUID, client: AsyncClient
+    fake_payments: FakePayments, web_hotel: WebHotel, lagman: uuid.UUID, client: AsyncClient
 ) -> None:
     order_id = await _order(client, web_hotel, lagman)
     data = (await client.get(f"{BASE}/menu/data")).json()
@@ -123,7 +130,7 @@ async def test_guest_pays_online_and_order_is_accepted(
 
 
 async def test_provider_down_leaves_door_payment(
-    fake_payments: FakePaymentAdapter, web_hotel: WebHotel, lagman: uuid.UUID, client: AsyncClient
+    fake_payments: FakePayments, web_hotel: WebHotel, lagman: uuid.UUID, client: AsyncClient
 ) -> None:
     order_id = await _order(client, web_hotel, lagman)
     _app_fake().unavailable = True

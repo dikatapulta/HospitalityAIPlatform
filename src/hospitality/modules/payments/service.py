@@ -65,6 +65,8 @@ _TERMINAL_UNPAID: Final = {
     PaymentEventKind.EXPIRED: PaymentStatus.EXPIRED,
     PaymentEventKind.CREATE_FAILED: PaymentStatus.FAILED,
 }
+# После такого события платёж не «ждёт» (`payment_status`) — по ним сверка отбирает ждущие.
+CLOSING_KINDS: Final = frozenset({PaymentEventKind.PAID, *_TERMINAL_UNPAID})
 
 
 def online_payments_enabled() -> bool:
@@ -97,6 +99,7 @@ def payment_read(payment: Payment, events: Sequence[PaymentEvent]) -> PaymentRea
     paid = sum(e.amount_minor or 0 for e in events if e.kind is PaymentEventKind.PAID)
     refunded = sum(e.amount_minor or 0 for e in events if e.kind is PaymentEventKind.REFUNDED)
     provider_ids = [e.provider_payment_id for e in events if e.provider_payment_id]
+    paid_at = min((e.recorded_at for e in events if e.kind is PaymentEventKind.PAID), default=None)
     return PaymentRead(
         id=payment.id,
         purpose=payment.purpose,
@@ -108,6 +111,7 @@ def payment_read(payment: Payment, events: Sequence[PaymentEvent]) -> PaymentRea
         refunded_minor=refunded,
         provider_payment_id=provider_ids[0] if provider_ids else None,
         created_at=payment.created_at,
+        paid_at=paid_at,
     )
 
 

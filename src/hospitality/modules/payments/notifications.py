@@ -12,7 +12,8 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
+from sqlalchemy.orm import aliased
 
 from hospitality.modules.payments.events import PaymentSucceeded
 from hospitality.modules.payments.models import (
@@ -23,6 +24,7 @@ from hospitality.modules.payments.models import (
 )
 from hospitality.modules.payments.schemas import PaymentStatus
 from hospitality.modules.payments.service import (
+    CLOSING_KINDS,
     ERR_PAYMENTS_BAD_SIGNATURE,
     ERR_PAYMENTS_NOT_APPLIED,
     ERR_PAYMENTS_NOT_FOUND,
@@ -180,6 +182,9 @@ async def _reconcile_tenant() -> int:
     port = payment_port()
     now = utc_now()
     async with session_scope() as session:
+        # «Ждёт» — в самом запросе: иначе пачку займут уже закрытые платежи, и потерянное
+        # уведомление у отеля с сотней оплат за двое суток не сверится до конца окна.
+        closed = aliased(PaymentEvent)
         links = list(
             await session.scalars(
                 select(PaymentEvent)
@@ -187,6 +192,10 @@ async def _reconcile_tenant() -> int:
                     PaymentEvent.kind == PaymentEventKind.LINK_ISSUED,
                     PaymentEvent.recorded_at <= now - RECONCILE_AFTER,
                     PaymentEvent.recorded_at > now - RECONCILE_WITHIN,
+                    ~exists().where(
+                        closed.payment_id == PaymentEvent.payment_id,
+                        closed.kind.in_(CLOSING_KINDS),
+                    ),
                 )
                 .order_by(PaymentEvent.recorded_at)
                 .limit(RECONCILE_BATCH)

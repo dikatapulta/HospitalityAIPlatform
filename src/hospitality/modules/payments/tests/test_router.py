@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from typing import cast
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from hospitality.app import create_app
-from hospitality.integrations.payments import FakePaymentAdapter
 from hospitality.modules.payments import api as payments_api
-from hospitality.modules.payments.tests.conftest import order_payment
+from hospitality.modules.payments.tests.conftest import FakePayments, order_payment
 from hospitality.shared.ports.payments import payments_or_none
 from hospitality.shared.tenancy import tenant_context
 
@@ -28,10 +28,10 @@ async def client(hotels: Hotels) -> AsyncIterator[AsyncClient]:
         yield c
 
 
-def _app_fake() -> FakePaymentAdapter:
+def _app_fake() -> FakePayments:
     adapter = payments_or_none()
-    assert isinstance(adapter, FakePaymentAdapter)
-    return adapter
+    assert adapter is not None and adapter.backend == "fake"
+    return cast(FakePayments, adapter)
 
 
 async def _paid_notification(hotel: uuid.UUID) -> tuple[uuid.UUID, bytes, dict[str, str]]:
@@ -46,7 +46,7 @@ async def _paid_notification(hotel: uuid.UUID) -> tuple[uuid.UUID, bytes, dict[s
 
 
 async def test_webhook_records_once(
-    fake_payments: FakePaymentAdapter, hotels: Hotels, client: AsyncClient
+    fake_payments: FakePayments, hotels: Hotels, client: AsyncClient
 ) -> None:
     reference_id, body, headers = await _paid_notification(hotels[0])
     first = await client.post("/payments/notifications/hotel-a", content=body, headers=headers)
@@ -61,7 +61,7 @@ async def test_webhook_records_once(
 
 
 async def test_webhook_refuses_bad_signature_wrong_hotel_and_unknown_slug(
-    fake_payments: FakePaymentAdapter, hotels: Hotels, client: AsyncClient
+    fake_payments: FakePayments, hotels: Hotels, client: AsyncClient
 ) -> None:
     _, body, headers = await _paid_notification(hotels[0])
     bad = await client.post(
@@ -81,7 +81,7 @@ async def test_webhook_is_dark_without_online_payments(hotels: Hotels, client: A
 
 
 async def test_fake_page_pays_and_returns_guest(
-    fake_payments: FakePaymentAdapter, hotels: Hotels, client: AsyncClient
+    fake_payments: FakePayments, hotels: Hotels, client: AsyncClient
 ) -> None:
     with tenant_context(hotels[0]):
         start = order_payment()

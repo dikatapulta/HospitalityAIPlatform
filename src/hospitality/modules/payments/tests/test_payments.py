@@ -12,12 +12,11 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from structlog.testing import capture_logs
 
-from hospitality.integrations.payments import FakePaymentAdapter
 from hospitality.modules.payments import api as payments_api
-from hospitality.modules.payments import notifications
+from hospitality.modules.payments import notifications, service
 from hospitality.modules.payments.models import Payment, PaymentEvent, PaymentEventKind
 from hospitality.modules.payments.notifications import accept_notification
-from hospitality.modules.payments.tests.conftest import ORDER_TOTAL, order_payment
+from hospitality.modules.payments.tests.conftest import ORDER_TOTAL, FakePayments, order_payment
 from hospitality.platform.models import User
 from hospitality.platform.staff_actions import StaffActor
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
@@ -55,14 +54,14 @@ async def _succeeded_in_outbox() -> int:
     return int(count or 0)
 
 
-async def _provider_id(fake: FakePaymentAdapter, payment_id: uuid.UUID) -> str:
+async def _provider_id(fake: FakePayments, payment_id: uuid.UUID) -> str:
     provider_id = fake.provider_id_for(payment_id)
     assert provider_id is not None
     return provider_id
 
 
 async def test_start_issues_link_and_reuses_it(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     with tenant_context(hotels[0]):
         start = order_payment()
@@ -80,7 +79,7 @@ async def test_start_issues_link_and_reuses_it(
 
 
 async def test_declined_payment_gets_a_new_link(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     with tenant_context(hotels[0]):
         start = order_payment()
@@ -96,7 +95,7 @@ async def test_declined_payment_gets_a_new_link(
 
 
 async def test_unavailable_provider_is_503_and_next_try_is_new_payment(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     with tenant_context(hotels[0]):
         start = order_payment()
@@ -119,7 +118,7 @@ async def test_unavailable_provider_is_503_and_next_try_is_new_payment(
 
 
 async def test_paid_notification_publishes_once_and_blocks_new_payment(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     with tenant_context(hotels[0]):
         start = order_payment()
@@ -145,7 +144,7 @@ async def test_paid_notification_publishes_once_and_blocks_new_payment(
 
 
 async def test_notification_before_create_response_finds_payment(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     """Строка платежа уже есть, провайдер создал платёж, а ответ до нас не дошёл."""
     with tenant_context(hotels[0]):
@@ -180,7 +179,7 @@ async def test_notification_before_create_response_finds_payment(
 
 
 async def test_wrong_amount_is_recorded_but_not_published(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     with tenant_context(hotels[0]):
         link = await payments_api.start_payment(order_payment())
@@ -199,7 +198,7 @@ async def test_wrong_amount_is_recorded_but_not_published(
         )
 
 
-async def test_bad_signature_is_403(hotels: Hotels, fake_payments: FakePaymentAdapter) -> None:
+async def test_bad_signature_is_403(hotels: Hotels, fake_payments: FakePayments) -> None:
     with tenant_context(hotels[0]):
         link = await payments_api.start_payment(order_payment())
         signed = fake_payments.pay(await _provider_id(fake_payments, link.payment_id))
@@ -213,7 +212,7 @@ async def test_bad_signature_is_403(hotels: Hotels, fake_payments: FakePaymentAd
 
 
 async def test_other_hotel_cannot_see_or_settle_payment(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     with tenant_context(hotels[0]):
         start = order_payment()
@@ -229,7 +228,7 @@ async def test_other_hotel_cannot_see_or_settle_payment(
 
 
 async def test_database_refuses_to_change_journal(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     with tenant_context(hotels[0]):
         await payments_api.start_payment(order_payment())
@@ -240,7 +239,7 @@ async def test_database_refuses_to_change_journal(
 
 
 async def test_reconcile_records_payment_whose_notification_was_lost(
-    hotels: Hotels, fake_payments: FakePaymentAdapter, monkeypatch: pytest.MonkeyPatch
+    hotels: Hotels, fake_payments: FakePayments, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(notifications, "RECONCILE_AFTER", timedelta(0))
     with tenant_context(hotels[0]):
@@ -257,12 +256,50 @@ async def test_reconcile_records_payment_whose_notification_was_lost(
         assert await _succeeded_in_outbox() == 1
 
 
+async def test_reconcile_batch_skips_closed_payments(
+    hotels: Hotels, fake_payments: FakePayments, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Пачку сверки не занимают закрытые платежи: старый оплачен, у нового уведомление потеряно."""
+    monkeypatch.setattr(notifications, "RECONCILE_AFTER", timedelta(0))
+    monkeypatch.setattr(notifications, "RECONCILE_BATCH", 1)
+    with tenant_context(hotels[0]):
+        closed = await payments_api.start_payment(order_payment())
+        signed = fake_payments.pay(await _provider_id(fake_payments, closed.payment_id))
+        assert await accept_notification(signed.body, signed.headers) is True
+        start = order_payment()
+        lost = await payments_api.start_payment(start)
+        fake_payments.pay(await _provider_id(fake_payments, lost.payment_id))
+    assert await payments_api.reconcile_pending_payments() == 1
+    with tenant_context(hotels[0]):
+        [read] = await payments_api.list_payments(start.purpose, start.reference_id)
+    assert read.status is payments_api.PaymentStatus.PAID
+
+
+async def test_paid_at_orders_two_paid_links_by_payment_not_creation(
+    hotels: Hotels, fake_payments: FakePayments, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Новая ссылка выпущена у срока старой, обе оплачены, новая — первой: `paid_at` это видит."""
+    monkeypatch.setattr(service, "LINK_REUSE_MARGIN", service.LINK_TTL)
+    start = order_payment()
+    with tenant_context(hotels[0]):
+        old = await payments_api.start_payment(start)
+        new = await payments_api.start_payment(start)
+        assert (new.reused, new.payment_id != old.payment_id) == (False, True)
+        for link in (new, old):
+            signed = fake_payments.pay(await _provider_id(fake_payments, link.payment_id))
+            assert await accept_notification(signed.body, signed.headers) is True
+        first, second = await payments_api.list_payments(start.purpose, start.reference_id)
+    assert (first.id, second.id) == (old.payment_id, new.payment_id)  # старые первыми
+    assert first.paid_at is not None and second.paid_at is not None
+    assert second.paid_at < first.paid_at
+
+
 async def test_reconcile_is_off_without_online_payments(hotels: Hotels) -> None:
     assert await payments_api.reconcile_pending_payments() == 0
 
 
 async def test_refund_part_rest_over_and_repeat(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     staff = await _staff()
     with tenant_context(hotels[0]):
@@ -291,7 +328,7 @@ async def test_refund_part_rest_over_and_repeat(
 
 
 async def test_refund_of_unpaid_is_rejected(
-    hotels: Hotels, fake_payments: FakePaymentAdapter
+    hotels: Hotels, fake_payments: FakePayments
 ) -> None:
     staff = await _staff()
     with tenant_context(hotels[0]):
