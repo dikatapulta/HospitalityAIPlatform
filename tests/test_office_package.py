@@ -203,10 +203,10 @@ def _reason(data: bytes) -> RejectReason:
 
 def test_ordinary_word_and_excel_with_web_and_mail_links_are_accepted() -> None:
     word, book = word_document(), excel_book()
+    # Только назначения выпуска `pilot-rc7.1`: починка едет и поверх него (sec#62).
     for data, content_type in ((word, DOCX_CONTENT_TYPE), (book, XLSX_CONTENT_TYPE)):
-        for purpose in (FilePurpose.MEMO_ATTACHMENT, FilePurpose.SALES_ATTACHMENT):
-            prepared = prepare_upload(purpose, data)
-            assert (prepared.data, prepared.content_type) == (data, content_type)
+        prepared = prepare_upload(FilePurpose.MEMO_ATTACHMENT, data)
+        assert (prepared.data, prepared.content_type) == (data, content_type)
     assert prepare_upload(FilePurpose.GUEST_DOCUMENT, word).data == word
 
 
