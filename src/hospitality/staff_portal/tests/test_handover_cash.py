@@ -17,10 +17,12 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import StaffRole
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
+from hospitality.staff_portal import section_list
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_memos_screens import (  # noqa: F401  (фикстура)
     shared_redis,
@@ -191,3 +193,25 @@ async def test_cash_is_for_reception_and_managers(
     await _configure(portal_hotel.tenant_id)
     await _sign_in(client, portal_hotel, StaffRole.STAFF, services=("housekeeping",))
     assert (await client.get(PAGE)).status_code == 403
+
+
+def test_module_hotel_section_is_not_marked_demo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """На staging демо-выключатель включён, но у отеля с флагом модуля раздел — не демо:
+    ни в меню, ни на экране «Разделы отеля»."""
+    monkeypatch.setenv("ENABLE_DEMO_HANDOVER", "true")
+    get_settings.cache_clear()
+    try:
+        entry = next(e for e in section_list.SECTIONS if e.key is CabinetSection.HANDOVER)
+        module = TenantConfig.model_validate(
+            {
+                "profile": HotelProfile(city="Almaty", country_code="KZ"),
+                "timezone": "Asia/Almaty",
+                "default_language": "ru",
+                "shift_handover": {"enabled": True, "banks": BANKS},
+            }
+        )
+        assert section_list.is_demo(entry)
+        assert not section_list.is_demo(entry, module)
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
