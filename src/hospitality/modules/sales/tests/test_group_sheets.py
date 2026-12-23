@@ -200,6 +200,26 @@ async def test_rooming_rows_leave_with_guest_data_term_and_on_erasure(hotel: Hot
     assert (first.rooming_rows_deleted, second.rooming_rows_deleted, left) == (2, 0, 2)
 
 
+async def test_roommate_mention_goes_in_any_word_order_without_own_row(hotel: Hotel) -> None:
+    """«Стереть данные человека» снимает его упоминание соседом в любом порядке слов и с «е»
+    вместо «ё» — и в списке, где своей строки у него нет (docs/later, PR #1651)."""
+    group = await create(hotel, rooms_inquiry(20))
+    rows = _csv("Иванов;Иван;;;;Пётр  Петров;", "Сидоров;Олег;;;;петров петр;", "Ким;Анна;;;;;")
+    with tenant_context(hotel.tenant_id):
+        await sales_api.upload_rooming(hotel.rooms, group.id, rows)
+        query = sales_api.PersonQuery(name="Петров Пётр")
+        found = await sales_api.find_person(query)
+        assert found.guest_rows == []
+        await sales_api.erase_person(query, confirm=found.total)
+        card = await sales_api.get_group(hotel.rooms, group.id)
+    assert card.rooming is not None
+    assert [(row.last_name, row.roommate) for row in card.rooming.rows] == [
+        ("Иванов", None),
+        ("Сидоров", None),
+        ("Ким", None),
+    ]
+
+
 async def test_lost_group_list_and_sheet_texts_leave_with_the_feed(hotel: Hotel) -> None:
     await configure(hotel.tenant_id, group_sheet_services=["reception"])
     group = await create(hotel, rooms_inquiry(20))
