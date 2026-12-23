@@ -205,6 +205,7 @@ async def test_timeout_before_first_chunk_is_retried(
     assert provider.calls == 2
     assert isinstance(received[-1], LlmStreamCompleted)
     assert [row.status for row in await _rows(tenant_a)] == [LlmCallStatus.OK]
+    assert await _reservations(tenant_a) == []
 
 
 async def test_transient_error_before_first_chunk_is_retried(
@@ -222,6 +223,7 @@ async def test_transient_error_before_first_chunk_is_retried(
     assert provider.calls == 2
     assert isinstance(received[-1], LlmStreamCompleted)
     assert [row.status for row in await _rows(tenant_a)] == [LlmCallStatus.OK]
+    assert await _reservations(tenant_a) == []
 
 
 async def test_transient_error_after_first_chunk_is_not_retried(
@@ -242,6 +244,7 @@ async def test_transient_error_after_first_chunk_is_not_retried(
     [row] = await _rows(tenant_a)
     assert row.status is LlmCallStatus.ERROR
     assert row.cost_usd == budget._reserve_usd(REQUEST, MENTOR_MODEL)
+    assert await _reservations(tenant_a) == []
 
 
 async def test_failure_after_first_chunk_is_not_retried_and_costs_the_reserve(
@@ -261,6 +264,7 @@ async def test_failure_after_first_chunk_is_not_retried_and_costs_the_reserve(
     [row] = await _rows(tenant_a)
     assert row.status is LlmCallStatus.ERROR
     assert row.cost_usd == budget._reserve_usd(REQUEST, MENTOR_MODEL)
+    assert await _reservations(tenant_a) == []
 
 
 @pytest.mark.parametrize("tokens", [(120, 9), (None, None)], ids=["usage", "no-usage"])
@@ -288,6 +292,8 @@ async def test_billed_failure_before_first_chunk_is_logged_with_its_cost(
         assert row.cost_usd == Decimal("0.000017")  # NUMERIC(12,6) округляет
     else:
         assert row.cost_usd == budget._reserve_usd(REQUEST, MENTOR_MODEL)
+    # Резерв снят на любом исходе (#273): `finally`, а не ветка успеха.
+    assert await _reservations(tenant_a) == []
 
 
 async def test_stream_without_usage_costs_the_reserve_not_zero(

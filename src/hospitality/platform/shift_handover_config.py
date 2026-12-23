@@ -1,0 +1,100 @@
+"""Передача смены ресепшена: смены, банки и номиналы бланка кассы отеля (spec 0103 §9, §10).
+
+Данные тенанта (P-11, NG-7): какие смены, какие банковские терминалы и в каком порядке они
+стоят на бланке, какие купюры считаются по номиналам, с какой строкой X-отчёта кассы сверяется
+пересчёт наличных. Поле `TenantConfig.shift_handover`; отдельный файл, а не ещё один класс
+в `config_schema.py` (#340). Онбординг переносит его из прежнего конфига
+(`tools/onboard_tenant.build_config`, класс #177): профиль отеля его не несёт.
+
+Банки отеля задаёт суперадмин на сервере отеля: в коде и файлах репозитория их нет, и с пустым
+списком раздел не включается. Умолчания — таблица spec 0103 §10. Поля хвостов, подписей, оплат
+Opera и срока хранения приходят со своими шагами (#1562–#1566) — машинерию впрок не строим.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from hospitality.platform.config_values import LOCAL_TIME_PATTERN
+
+MAX_SHIFTS: Final = 4
+MAX_BANKS: Final = 8
+MAX_BANK_CHARS: Final = 24
+MAX_DENOMINATIONS: Final = 12
+# Купюры тенге, как на нынешнем бланке; мелочь — одной суммой «монеты» (§10).
+DEFAULT_DENOMINATIONS: Final = (20_000, 10_000, 5_000, 2_000, 1_000, 500)
+# Строка X-отчёта кассы, с которой сверяется пересчёт (§10; подтверждает отель по образцу).
+DEFAULT_FISCAL_CASH_LINE: Final = "Наличные"
+
+
+class HandoverShift(BaseModel):
+    """Смена ресепшена: ключ, подпись на бланке и местное время начала по поясу отеля."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,15}$")
+    label: str = Field(min_length=1, max_length=40)
+    starts_at: str = Field(pattern=LOCAL_TIME_PATTERN)
+
+
+DEFAULT_SHIFTS: Final = (
+    HandoverShift(key="day", label="Дневная", starts_at="08:00"),
+    HandoverShift(key="night", label="Ночная", starts_at="20:00"),
+)
+
+
+class ShiftHandoverConfig(BaseModel):
+    """Настройка раздела «Передача смены» отеля; умолчания — spec 0103 §10."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # `false` — работает прежний ручной бланк кабинета; `true` — модуль `shift_handover`.
+    enabled: bool = False
+    # Пробные две недели (§9): плашка «ПРОБНЫЙ», бумажный лист хвостов параллельно.
+    trial: bool = True
+    shifts: tuple[HandoverShift, ...] = DEFAULT_SHIFTS
+    # Банковские терминалы в порядке строк бланка.
+    banks: tuple[str, ...] = ()
+    denominations: tuple[int, ...] = DEFAULT_DENOMINATIONS
+    fiscal_cash_line: str = Field(default=DEFAULT_FISCAL_CASH_LINE, min_length=1, max_length=60)
+    # Валюта кассы отеля, ISO 4217: в ней все строки бланка.
+    currency: str = Field(default="KZT", pattern=r"^[A-Z]{3}$")
+
+    @field_validator("shifts")
+    @classmethod
+    def _shifts_must_be_valid(cls, value: tuple[HandoverShift, ...]) -> tuple[HandoverShift, ...]:
+        if not 0 < len(value) <= MAX_SHIFTS:
+            raise ValueError(f"shift_handover.shifts: 1..{MAX_SHIFTS} items")
+        if len({shift.key for shift in value}) != len(value):
+            raise ValueError("shift keys must differ")
+        if len({shift.starts_at for shift in value}) != len(value):
+            raise ValueError("shift start times must differ")
+        return tuple(sorted(value, key=lambda shift: shift.starts_at))
+
+    @field_validator("banks")
+    @classmethod
+    def _banks_must_be_valid(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(value) > MAX_BANKS:
+            raise ValueError(f"shift_handover.banks: at most {MAX_BANKS}")
+        if any(bank != bank.strip() or not 0 < len(bank) <= MAX_BANK_CHARS for bank in value):
+            raise ValueError(f"bank name must be 1..{MAX_BANK_CHARS} characters, no edge spaces")
+        if len({bank.casefold() for bank in value}) != len(value):
+            raise ValueError("bank names must differ")
+        return value
+
+    @field_validator("denominations")
+    @classmethod
+    def _denominations_must_be_valid(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        if not 0 < len(value) <= MAX_DENOMINATIONS:
+            raise ValueError(f"shift_handover.denominations: 1..{MAX_DENOMINATIONS} items")
+        if any(note <= 0 for note in value) or list(value) != sorted(set(value), reverse=True):
+            raise ValueError("denominations must be positive, distinct and descending")
+        return value
+
+    @model_validator(mode="after")
+    def _enabled_needs_banks(self) -> ShiftHandoverConfig:
+        if self.enabled and not self.banks:
+            raise ValueError("shift_handover cannot be enabled without banks")
+        return self

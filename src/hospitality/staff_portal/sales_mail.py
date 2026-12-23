@@ -94,7 +94,7 @@ def _letter(
             for item in read.attachments
         ],
         "delivery": delivery,
-        "failed": read.delivery in retryable and editable,
+        "failed": read.delivery in retryable and editable and not read.anonymized,
         "unknown": read.delivery is sales_api.DeliveryState.UNKNOWN and editable,
         "movable": incoming and editable and not read.anonymized,
     }
@@ -144,7 +144,8 @@ async def mail_context(
             "silent": SILENT.format(since=moment(box.silent_since, config))
             if box is not None and box.silent_since is not None
             else "",
-            "can_send": box is not None and inquiry.editable,
+            # Обезличенная лента нового письма не примет (002, `require_live_feed`).
+            "can_send": box is not None and inquiry.editable and inquiry.anonymized_at is None,
             "reply_to": last.from_address if last is not None else "",
             "reply_subject": subject,
             "send_hint": SEND_HINT.format(address=box.address) if box is not None else "",

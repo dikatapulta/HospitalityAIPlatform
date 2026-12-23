@@ -64,29 +64,37 @@ def _push(
 
 
 async def _push_next(
-    background: BackgroundTasks, staff: StaffContext, memo_id: uuid.UUID, stage_before: int | None
+    background: BackgroundTasks,
+    staff: StaffContext,
+    memo_id: uuid.UUID,
+    stage_before: int | None,
+    status: memos_api.MemoStatus,
 ) -> None:
     """Пуш тому, чья теперь очередь (§3, #1278): получателям нового этапа «ждёт подписи»,
     ГМ записки о возврате — «ждёт вашего решения» (spec 0095 §8), автору — решение, выданным
     на ознакомление — «Вам на ознакомление» (§13.3); поданная
     объяснительная — адресату своим текстом (§9). Подпись на этапе, где ещё ждут других
-    (этап не сменился), пуша не даёт: те свой уже получили."""
+    (этап не сменился), пуша не даёт: те свой уже получили.
+
+    Ветку выбирает `status` — что дало само действие под блокировкой записки, а не статус,
+    перечитанный после commit: два получателя последнего этапа подписали почти разом — оба
+    перечитали бы `approved`, и автор с ознакомляемыми (до 300) получили бы пуш дважды."""
     who = await memos_api.memo_participants(staff, memo_id)
     if who.kind is memos_api.MemoKind.EXPLANATION:
         if who.addressee_id is not None:
             _push(background, staff, memo_id, [who.addressee_id], texts.PUSH_EXPLANATION)
-    elif who.status is memos_api.MemoStatus.SIGNING:
-        if who.current_stage != stage_before:
+    elif status is memos_api.MemoStatus.SIGNING:
+        if who.current_stage != stage_before and who.waiting_ids:
             body = memos_deposit.step_push(who) or texts.PUSH_SIGN
             _push(background, staff, memo_id, who.waiting_ids, body)
-    elif who.status in (
+    elif status in (
         memos_api.MemoStatus.APPROVED,
         memos_api.MemoStatus.REJECTED,
         memos_api.MemoStatus.RETURNED,
     ):
         _push(background, staff, memo_id, [who.author_id], texts.PUSH_DECIDED)
     # Выдача ознакомления (§13.3): после последней подписи или отправкой без подписантов.
-    if who.status in (memos_api.MemoStatus.APPROVED, memos_api.MemoStatus.ISSUED):
+    if status in (memos_api.MemoStatus.APPROVED, memos_api.MemoStatus.ISSUED):
         body = ack_texts.PUSH_ACK.format(number=who.number)
         _push(background, staff, memo_id, who.ack_waiting_ids, body)
 
@@ -178,8 +186,10 @@ async def remind(
 @router.post("/{memo_id:uuid}/based-on", summary="Новая записка на основе возвращённой")
 async def based_on(request: Request, memo_id: uuid.UUID) -> dict[str, str]:
     staff = await _actor(request)
-    new_id = await memos_api.create_based_on(staff, memo_id)
-    return {"id": str(new_id), "href": f"{card_href(staff, new_id)}/edit"}
+    made = await memos_api.create_based_on(staff, memo_id)
+    # Уже созданная раньше и отправленная (sec#62) — её карточка: правки отправленной нет.
+    href = card_href(staff, made.id) + ("/edit" if made.draft else "")
+    return {"id": str(made.id), "href": href}
 
 
 @router.post("/{memo_id:uuid}/begin", summary="Окно подтверждения: начать действие")
@@ -197,5 +207,5 @@ async def complete(
     answer = module_answer(request, body)
     before = (await memos_api.memo_participants(staff, memo_id)).current_stage
     status = await memos_api.complete_action(staff, memo_id, body.intent, answer)
-    await _push_next(background, staff, memo_id, before)
+    await _push_next(background, staff, memo_id, before, status)
     return {"status": status.value}

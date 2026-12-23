@@ -46,7 +46,7 @@ issue #799). Модуль владеет **сценой** — зданием о�
 - `replace_scene(document, *, acting_user)` — заменить целиком: версия +1 под `FOR UPDATE`;
   с личностью — строка журнала `showroom_scene_replaced` (spec 0041), без неё (сид) — нет.
 - `find_rooms(RoomQuery) -> list[RoomMatch]` и чистая `match_rooms(scene, query)` — номера под
-  условия; порядок — этаж сверху вниз, затем номер; вид номера — его `view_keys`, пусто — виды его
+  условия, только с этажей `sellable`; порядок — этаж сверху вниз, затем номер; вид номера — его `view_keys`, пусто — виды его
   стороны (`room_views`). Тот же подбор у панели страницы и у команды помощника `FindRooms` (P-5).
 - `set_access_code(code) -> int` — хэш в конфиг, версия +1 (витрины в конфиге нет — `ValueError`);
   `check_access_code_format` — 8–64 знака, ≤ 72 байт (предел bcrypt), без крайних пробелов;
