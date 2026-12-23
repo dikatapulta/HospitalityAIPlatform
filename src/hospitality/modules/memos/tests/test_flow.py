@@ -256,7 +256,7 @@ async def test_returned_memo_is_rewritten_as_a_new_draft(hotel: Hotel) -> None:
     back = memos_api.ReturnIntent(comment="Добавьте смету")
     assert await act(hotel, hotel.signer_a, memo_id, back) is Status.RETURNED
     with tenant_context(hotel.tenant_id):
-        new_id = await memos_api.create_based_on(hotel.author, memo_id)
+        new_id = (await memos_api.create_based_on(hotel.author, memo_id)).id
     card = await _card(hotel, new_id)
     assert (card.status, card.based_on_id, card.number) == (Status.DRAFT, memo_id, None)
     assert card.body == (await _card(hotel, memo_id)).body
