@@ -176,7 +176,9 @@ async def test_ask_streams_deltas_then_done_and_keeps_history(
     assert kinds[-1] == "done" and set(kinds[:-1]) == {"delta"} and len(kinds) > 2
     done = events[-1][1]
     assert "".join(data["text"] for kind, data in events[:-1]) == done["answer"]
-    assert done["sources"] == [{"number": "2", "title": "Встреча гостя у стойки", "anchor": "st-2"}]
+    assert done["sources"] == [
+        {"number": "2", "title": "Встреча гостя у стойки", "anchor": "st-2", "unapproved": False}
+    ]
 
     page = (await portal.client.get(PAGE)).text
     assert "Как встретить гостя?" in page

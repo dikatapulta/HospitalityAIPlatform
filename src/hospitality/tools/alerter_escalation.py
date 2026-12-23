@@ -130,9 +130,10 @@ class EscalationFailureLine:
             error_code=ERR_ESCALATION_CARD_FAILED,
             title=f"эскалаций без карточки в кабинете: {count}",
             detail=(
-                "бот звал сотрудника, а карточка в кабинете не создалась — персонал "
-                "этих гостей не видит. Если у отеля нет Telegram-чата персонала, бот "
-                "направил гостя на ресепшен. Причина — escalation_request_skipped в "
+                "бот звал сотрудника, а карточка в кабинете не создалась — в кабинете "
+                "этих гостей нет. Если у отеля нет Telegram-чата персонала, персонал о "
+                "них не знает, а бот направил гостя на ресепшен. Причина — "
+                "escalation_request_skipped в "
                 f"логе app; новые случаи — не чаще раза в {cooldown_minutes} мин"
             ),
             environment=self.environment,

@@ -120,3 +120,13 @@ async def count_unanswered_questions(*, created_after: datetime, created_before:
             )
         )
     return total or 0
+
+
+async def first_unanswered_question_at() -> datetime | None:
+    """Время самой ранней живой строки текущего тенанта; строк нет — `None`.
+
+    Нужна листу «Отчёт» (#1171): до первой строки выключатель мог быть выключен, и ноль
+    за такое окно ложный — показывающая сторона ставит прочерк.
+    """
+    async with session_scope() as session:
+        return await session.scalar(select(func.min(UnansweredQuestion.created_at)))

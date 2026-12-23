@@ -29,6 +29,8 @@ class CodexArticleDraft(BaseModel):
     title: str
     chapter_number: int
     chapter_title: str
+    # У главы есть строка «Утверждена:»; итог — `CodexApproval` (spec 0110 §3.2).
+    chapter_approved: bool = False
     part_number: int
     position: int
     body: str
