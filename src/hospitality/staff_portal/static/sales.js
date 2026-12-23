@@ -29,6 +29,7 @@
     "ERR-SALES-001": "Запрос или клиент не найден — обновите страницу.",
     "ERR-SALES-002": "Пока вы смотрели, запрос изменился — обновите страницу.",
     "ERR-SALES-004": "Файл не прочитан как список гостей — проверьте шапку по шаблону отеля или скачайте шаблон.",
+    "ERR-SALES-060": "Отчёт о рынке не прочитан:",
     "ERR-SALES-006": "Это действие вам недоступно: запрос ведёт другой отдел или менеджер.",
     "ERR-SALES-007": "Дата уже прошла — проверьте даты.",
     "ERR-SALES-008": "В настройках отдела этого нет — обратитесь к руководителю отдела.",
@@ -72,9 +73,9 @@
     try { data = await response.json(); } catch (error) { /* не конверт */ }
     if (response.ok) return { data: data };
     var code = data && data.error && data.error.code;
-    return {
-      failure: MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз."
-    };
+    var reason = data && data.error && data.error.details && data.error.details[0] && data.error.details[0].reason;
+    var text = MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз.";
+    return { failure: reason ? text + " " + reason : text };
   }
 
   async function act(path, payload, status, go) {

@@ -236,6 +236,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/move": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/retry": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/sent": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/market-report": (403, 403),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}/waive": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/answer": (422, 422),

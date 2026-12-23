@@ -38,6 +38,7 @@ from hospitality.app import create_app
 from hospitality.integrations.accounting import FakeAccountingAdapter
 from hospitality.integrations.file_storage import FakeFileStorageAdapter
 from hospitality.integrations.mailbox import FakeMailboxAdapter
+from hospitality.integrations.market_report import FakeMarketReportAdapter
 from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
 from hospitality.platform.config_cache import clear_tenant_config_cache
@@ -49,6 +50,10 @@ from hospitality.shared.middleware import get_correlation_id
 from hospitality.shared.ports.accounting import accounting_or_none, set_accounting
 from hospitality.shared.ports.file_storage import file_storage_or_none, set_file_storage
 from hospitality.shared.ports.mailbox import mailbox_or_none, set_mailbox
+from hospitality.shared.ports.market_report import (
+    market_report_reader_or_none,
+    set_market_report_reader,
+)
 from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
@@ -522,6 +527,24 @@ def fake_mailbox() -> Iterator[FakeMailboxAdapter]:
     finally:
         if previous is not None:
             set_mailbox(previous)
+
+
+@pytest.fixture
+def market_report() -> Iterator[None]:
+    """Отчёт о рынке (spec 0100 §8): включённый `ENABLE_SALES_MARKET_REPORT` и Fake-адаптер
+    разбора в порту; после теста — прежний выключатель и адаптер."""
+    previous = market_report_reader_or_none()
+    set_market_report_reader(FakeMarketReportAdapter())
+    patcher = pytest.MonkeyPatch()
+    patcher.setenv("ENABLE_SALES_MARKET_REPORT", "true")
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        patcher.undo()
+        get_settings.cache_clear()
+        if previous is not None:
+            set_market_report_reader(previous)
 
 
 @pytest.fixture

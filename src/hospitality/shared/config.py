@@ -402,6 +402,12 @@ class Settings(BaseSettings):
     # (docs/runbooks/pilot-copy.md). Читает только app.
     enable_concierge_city: bool = False
 
+    # «Отель и рынок» обзора «Продаж» и «Загрузить отчёт о рынке» (spec 0100 §8, #1525):
+    # False — блока и формы нет, загрузка 404 ERR-SALES-001. Не в первой версии раздела
+    # (spec 0109 §2): гостевая копия — по слову основателя; staging — через
+    # STAGING_ALL_FEATURES. Читает только app.
+    enable_sales_market_report: bool = False
+
     # Staging показывает всё из `main` одной строкой `.env` (#940): все `enable_*`
     # и модели разделов — правило и исключения в `shared/staging_features.py`.
     # Только `.env` staging; на гостевой копии отеля строки нет никогда.
