@@ -1202,8 +1202,8 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_ALERT_BOT_TOKEN/sendMessage" \
    'alerting_disabled|alerter_heartbeat_failed'`: `alerting_disabled` — пара
    `TELEGRAM_ALERT_*` пуста, алерты выключены; `alerter_heartbeat_failed` —
    алертер жив, но пульс не уходит ([errors.md](errors.md#err-ops-011)).
-3. Сервер не отвечает по SSH, письма пришли по обеим проверкам сразу — умер
-   сервер или сеть хостинга: консоль Hetzner, статус сервера.
+3. Сервер не отвечает по SSH — умер сервер или его сеть. Staging — консоль Hetzner, статус
+   сервера; копия отеля — «Внешний монитор» ниже, шаг 2.
 
 Письмо **«… is UP»** следом — сбой прошёл сам (обычно деплой или перезагрузка).
 
@@ -1221,8 +1221,11 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_ALERT_BOT_TOKEN/sendMessage" \
    - `502` — туннель жив, не отвечает приложение за ним;
    - `503` — приложение живо, но не видит Postgres или Redis; Telegram-алерт про тот же контур
      обычно приходит тоже — дальше по нему.
-2. `ssh deploy@<IP>` не отвечает — умер сервер или сеть хостинга: консоль Hetzner, статус
-   сервера (тогда же придут письма пульса алертера, раздел выше). Отвечает — из каталога
+2. Вход по SSH (staging — `ssh deploy@<IP>`, копия — `ssh <ssh-хост>.necturn.com`,
+   [hotel-server.md](hotel-server.md), 2.3) не отвечает — умер сервер или его сеть. Staging —
+   консоль Hetzner, статус сервера. Копия стоит в отеле: позвонить IT-специалисту отеля —
+   включён ли сервер, есть ли питание, кабель и интернет; после включения диск открывается и
+   программа поднимается сама. Отвечает — из каталога
    контура (`cd /home/deploy/hospitality-pilot`, staging — `cd /opt/hospitality`):
    `docker compose -f docker-compose.staging.yml ps cloudflared app`.
    - `cloudflared` `(unhealthy)` — процесс жив, а соединений с Cloudflare нет (healthcheck,

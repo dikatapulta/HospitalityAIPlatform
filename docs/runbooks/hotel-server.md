@@ -110,15 +110,20 @@ Ubuntu не ставить, фото экрана с адресами ошибо
 
 #### 2.0.4. Установка Ubuntu — по экранам
 
-Флешка Ubuntu, `Try or Install Ubuntu Server`. Экраны и что выбрать:
+Флешка Ubuntu, `Try or Install Ubuntu Server`. На экране сети нет проводного порта — ядро 6.8 не
+знает сетевую карту (22.12.2026 так было с Realtek RTL8125D): перезагрузиться и взять вторую строку
+меню, `Ubuntu Server with the HWE kernel`. Экраны и что выбрать:
 1. **Language** — `English`: вывод команд в этом рунбуке — английский. **Keyboard** — `English (US)`.
    Предложено обновить установщик — `Update to the new installer`.
 2. **Type of installation** — `Ubuntu Server` (не `minimized`: в нём нет привычных утилит),
    `Search for third-party drivers` — без галочки.
 3. **Network** — проводной порт: `Edit IPv4` → `Manual`, значения от IT (`Subnet` вида
-   `192.168.1.0/24`, `Address`, `Gateway`, `Name servers`) — или DHCP с резервом адреса в роутере.
+   `192.168.1.0/24`, `Address`, `Gateway`, `Name servers`) — или DHCP с резервом адреса в роутере. DHCP не ответил —
+   адрес от IT вручную, а IT исключает его из раздачи.
    **Proxy** — пусто, **Mirror** — как предложено.
-4. **Storage** — `Custom storage layout`. Оба SSD одного размера; флешку не трогать.
+4. **Storage** — `Custom storage layout`; флешку не трогать. Диски разного размера — у большого
+   раздела на обоих одинаковый размер, чуть меньше малого диска (22.12.2026: диски 1000 и 960 ГБ,
+   разделы `2G` и `880G`).
    - первый SSD → `Use As Boot Device`, второй → `Add As Another Boot Device`: загрузочный раздел
      (ESP) и загрузчик — на каждом, сервер загрузится с любого диска;
    - на каждом SSD `free space` → `Add GPT Partition`: размер `2G`, Format `Leave unformatted`;
@@ -234,14 +239,18 @@ sudo modprobe sp5100_tco && cat /sys/class/watchdog/watchdog*/identity    # SP51
 не даёт: строкой в `hotel-server.md.local`, дальше — `sudo reboot` и проверки ниже, кроме таймера
 и зависания. Получилось:
 ```bash
-echo sp5100_tco | sudo tee -a /etc/initramfs-tools/modules >/dev/null && sudo update-initramfs -u -k all
+printf '%s\n' '[Unit]' 'Description=Hardware watchdog driver sp5100_tco' 'DefaultDependencies=no' \
+  'Before=sysinit.target' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' \
+  'ExecStart=/usr/sbin/modprobe sp5100_tco' '' '[Install]' 'WantedBy=sysinit.target' \
+  | sudo tee /etc/systemd/system/necturn-watchdog.service >/dev/null
+sudo systemctl enable necturn-watchdog.service
 sudo mkdir -p /etc/systemd/system.conf.d
 printf '%s\n' '[Manager]' 'RuntimeWatchdogSec=30s' 'RebootWatchdogSec=10min' \
   | sudo tee /etc/systemd/system.conf.d/necturn-watchdog.conf >/dev/null
 sudo reboot
 ```
-Драйвер — через initramfs: Ubuntu не загружает драйверы сторожевых таймеров сама, и
-`/etc/modules-load.d` их тоже пропускает.
+Драйвер — своей службой: Ubuntu держит драйверы сторожевых таймеров в чёрном списке, и ни
+`/etc/modules-load.d`, ни `/etc/initramfs-tools/modules` их не загружают (проверено 22.12.2026).
 
 После перезагрузки — проверки:
 - **диск открылся сам:** запрос пароля мелькнул или не появился, сервер дошёл до входа без ввода.
@@ -428,7 +437,7 @@ scp /tmp/pilot.env <ssh-хост>.necturn.com:/home/deploy/hospitality-pilot/.en
 1. `chmod 600 .env`, и в нём: `PUBLIC_BASE_URL=https://<проверочный-хост>.necturn.com`,
    `BACKUP_AGE_RECIPIENT=<age1… новой пары>`, `SENTRY_ENVIRONMENT=hotel-test` (алерты этого
    сервера не спутать с копией); строки `ALERT_HEARTBEAT_URL` и
-   `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` удалить — они вернутся с `.env` копии в день переезда.
+   `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` удалить — их возвращает день переезда (4.2, п. 5 и 7).
    Строку `CLOUDFLARED_CREDS_FILE` не трогать: по её пути — JSON временного туннеля с Mac, права
    644 ([deploy.md](deploy.md), A4b).
 2. `cloudflared/config.yml` — как у staging
@@ -484,15 +493,15 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 
 | Мера | Команда | Ожидается |
 |---|---|---|
-| И-1 изоляция данных отеля (RLS) | `printf '%s\n' "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND NOT (c.relrowsecurity AND c.relforcerowsecurity);" "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'hospitality_app';" \| sql` | `0` — у каждой таблицы с `tenant_id` политика включена и обязательна; `f` — роль приложения политики не обходит |
+| И-1 изоляция данных отеля (RLS) | `printf '%s\n' "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND c.relname NOT IN ('tenant_memberships', 'staff_invites') AND NOT (c.relrowsecurity AND c.relforcerowsecurity);" "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'hospitality_app';" \| sql` | `0` — у каждой таблицы с `tenant_id` политика включена и обязательна (две названные в запросе без неё намеренно — [ADR-008](../adr/ADR-008-identity-and-access.md) §6); `f` — роль приложения политики не обходит |
 | И-2 TLS, нет входящих портов | `sudo ss -tlnH \| awk '{print $4}' \| grep -vE '^(127\.\|\[::1\])'`; `sudo docker ps --format '{{.Names}} {{.Ports}}' \| grep -E '0\.0\.0\.0\|\[::\]\|:::'`; с любого компьютера — `curl -sI https://app.necturn.com/health/ready \| head -1` | только `0.0.0.0:22` и `[::]:22` (SSH для сети отеля); второе — пусто; `HTTP/2 200` по https. В роутере отеля проброса портов на сервер нет |
 | И-3 хеш паролей, лимит попыток | `echo "SELECT count(*) FROM user_identities WHERE kind = 'password' AND secret_hash NOT LIKE '\$argon2id\$%';" \| sql`; `dc exec -T app python -c "from hospitality.shared.config import get_settings as g; s = g(); print(s.staff_login_rate_limit_attempts, s.guest_code_verify_rate_limit_attempts)"` | `0` — открытых паролей нет; два числа больше нуля (по умолчанию `10 10`), сверх них — «Слишком много неудачных попыток входа…» (ERR-AUTH-006, [errors.md](errors.md)) |
 | И-4 тексты не в журналах, записки зашифрованы | `echo "SELECT table_name \|\| '.' \|\| column_name FROM information_schema.columns WHERE table_name IN ('memos', 'memo_signature_samples') AND data_type = 'bytea' ORDER BY 1;" \| sql`; `sudo grep -c '^FILE_ENCRYPTION_KEY=.' .env`; `dc logs --since 24h app worker \| tail -20` | колонки текста и подписи — только `…_ciphertext`; `1` — ключ шифрования задан; в журналах — события, id и коды, без текстов сообщений |
 | И-5 бэкапы | `sudo crontab -u deploy -l \| grep -c 'BACKUP_RETENTION_DAYS=12 .*backup.sh'`; `ls -l --time-style=+%F backups/ \| tail -4`; `sudo find backups -maxdepth 1 \( -name '*.dump' -o -name '*.files.tar' \) \| wc -l`; `sudo grep -rIlE 'AGE-SECRET-KEY-1[0-9A-Z]{50,}' /home /root /etc /opt 2>/dev/null` | `1`; файлы `*.age` за каждую ночь и `pre-migrate-*` перед обновлением, не старше 13 суток; `0` — открытых копий нет; пусто — ключа расшифровки на сервере нет |
 | И-6 исправления безопасности | `apt-config dump \| grep -E 'Periodic::Unattended-Upgrade\|Automatic-Reboot '`; `sudo tail -5 /var/log/unattended-upgrades/unattended-upgrades.log`; `systemctl list-timers apt-daily-upgrade.timer`; `timedatectl \| grep 'Time zone'` | `"1"` и `"true"`; прогоны за последние дни; следующий прогон — в 04:00; `Asia/Almaty (+05, +0500)` — ночь по Алматы, не по UTC |
 | И-7 вход только по ключу | с компьютера IT-специалиста: `ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive <учётка-отеля>@<IP>`; на сервере: `sudo sshd -T \| grep -E '^(passwordauthentication\|kbdinteractiveauthentication\|permitrootlogin) '` | `Permission denied (publickey)`; все три — `no` |
-| И-8 журнал входа и команд | `sudo auditctl -s \| grep enabled`; `sudo ausearch -m USER_LOGIN,USER_START -i -ts today \| tail -4`; `sudo ausearch -k admin-cmd -i -ts recent --format text \| tail -5` | `enabled 2`; свой вход (`acct=<учётка-отеля>`, `res=success`); только что выполненные команды, с учётной записью входа |
-| И-9 сигнал об остановке | `dc ps alerter`; `sudo grep -cE '^(TELEGRAM_ALERT_CHAT_ID\|ALERT_HEARTBEAT_URL)=.' .env` | `Up`; `2` — после переезда (до него — `1`); основатель показывает проверки UptimeRobot `app (гости)` и healthchecks.io `alerter pilot` ([alerts.md](alerts.md)) |
+| И-8 журнал входа и команд | `sudo auditctl -s \| grep enabled`; `sudo ausearch -m USER_LOGIN,USER_START -i -ts today \| tail -4`; `sudo ausearch -k admin-cmd -ts recent --format text \| tail -5` (без `-i`: с `--format` он не сочетается) | `enabled 2`; свой вход (`acct=<учётка-отеля>`, `res=success`); только что выполненные команды, с учётной записью входа |
+| И-9 сигнал об остановке | `dc ps alerter`; `sudo grep -cE '^(TELEGRAM_ALERT_CHAT_ID\|ALERT_HEARTBEAT_URL)=.' .env` | `Up`; `1` — адрес сигналов задан, `2` — задан и пульс алертера (на 23.12.2026 не задан, [alerts.md](alerts.md), «Сторож сторожа»); основатель показывает проверку UptimeRobot `app (гости)`, а при `2` — и healthchecks.io `alerter pilot` |
 | И-10 секреты только на сервере | `sudo stat -c '%a %U %n' .env "$(sudo grep '^CLOUDFLARED_CREDS_FILE=' .env \| cut -d= -f2-)"`; `dc exec -T app sh -c 'grep -rIlE "sk-(ant\|proj)-[A-Za-z0-9_-]{40,}\|AGE-SECRET-KEY-1[0-9A-Z]{50,}" /app/src \| head -1'` | `600 deploy …/.env`, `644 deploy …json`; пусто — в коде Программы ключей нет |
 | И-11 доступ Исполнителя | `getent group sudo docker`; `awk -F: '$3 >= 1000 && $7 !~ /(nologin\|false)$/ {print $1}' /etc/passwd` | в `sudo` — `deploy` и `<учётка-отеля>`, в `docker` — `deploy`; людей-учётных записей только две. Открытие записок Исполнителем видно в журнале И-8 |
 
@@ -532,16 +541,19 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    `dc up -d --wait db` и роль приложения — шаг 3 случая А [restore.md](restore.md) (в дамп она
    не входит). Удаляются только проверочные данные этого сервера.
 2. **Копия — стоп приёма.** На staging-сервере, в каталоге копии:
-   `docker compose -f docker-compose.staging.yml --env-file .env stop cloudflared app worker`.
-   С этого шага до п. 5 гостевой адрес не отвечает.
+   `docker compose -f docker-compose.staging.yml --env-file .env stop cloudflared app worker alerter`
+   — и алертер: иначе об одном отеле сигналят двое. С этого шага до п. 5 гостевой адрес не отвечает.
 3. **Копия — свежий бэкап**: строка cron из «[Ночного бэкапа](pilot-copy.md#ночной-бэкап)» копии
    без расписания, руками. Ночной не годится: записанного после 03:15 в нём нет.
 4. **Перенос** — с Mac, ключом копии (общим со staging): оба файла с меткой из п. 3 — `scp` в
    `backups/` репозитория, затем шаг 4 случая А [restore.md](restore.md) — дамп и том файлов,
    с хостом `<ssh-хост>.necturn.com` вместо `-i … deploy@<IP>` у `ssh` и каталогом
    `/home/deploy/hospitality-pilot`.
-5. **`.env` и туннель копии — на сервер отеля.** `.env` копии — заново, как в шаге 2.5, и в нём
-   меняется одна строка — `BACKUP_AGE_RECIPIENT` новой пары. `FILE_ENCRYPTION_KEY` остаётся
+5. **`.env` и туннель копии — на сервер отеля.** Секреты в `.env` сервера — уже ключи копии (шаг
+   2.5), поэтому файл не переносится, а правится: `PUBLIC_BASE_URL` — адрес копии,
+   `SENTRY_ENVIRONMENT=pilot`, вернуть строки, удалённые в 2.5, если они были у копии;
+   `BACKUP_AGE_RECIPIENT` остаётся новой парой. Прежний `.env` — рядом, `.env.hotel-test` (права
+   600), до 4.3. `FILE_ENCRYPTION_KEY` остаётся
    ключом копии: с новым перенесённые записки, реквизиты АВР и файлы не прочитать
    ([restore.md](restore.md), «Устройство бэкапов»). С копии — `cloudflared/config.yml`
    и JSON по пути её `CLOUDFLARED_CREDS_FILE` (тем же путём, права 644). Затем
@@ -552,8 +564,8 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    `dc exec alerter env | grep SENTRY_ENVIRONMENT` → `pilot`.
 7. **Копии вне сервера** (п. 4.3.4) — агент на Mac смотрит на сервер отеля. Сначала на сервере
    отеля — бэкап руками строкой его cron (шаг 2.5, п. 4): иначе свежайший ночной дамп там — ещё
-   проверочной базы. Алерт ERR-OPS-023 с п. 5 до конца этого пункта ожидаем: строка его порога
-   пришла с `.env` копии, а метки забора на новом сервере ещё нет. Ключ агента без
+   проверочной базы. Строки порога `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` в `.env` нет — вписать её
+   после первого забора: раньше алерт ERR-OPS-023 сработал бы на отсутствие метки. Ключ агента без
    пароля: `ssh-keygen -t ed25519 -N '' -f ~/.ssh/hotel-backup -C necturn-backup-agent`, его
    `.pub` — строкой в `/home/deploy/.ssh/authorized_keys`. В `~/.ssh/config`:
    ```
