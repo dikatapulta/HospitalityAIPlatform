@@ -120,6 +120,14 @@ def test_oversized_file_is_rejected_before_parsing() -> None:
     assert caught.value.message.startswith("(файл)")
 
 
+def test_deeply_nested_json_is_rejected_not_crashed() -> None:
+    """Вложенность глубже стека разбора — 422 ERR-SHOWROOM-002, а не RecursionError (500)."""
+    with pytest.raises(AppError) as caught:
+        showroom_api.parse_scene('{"building": ' + "[" * 100_000)
+    assert caught.value.code == "ERR-SHOWROOM-002"
+    assert caught.value.message.startswith("(файл)")
+
+
 def test_not_json_names_the_line() -> None:
     with pytest.raises(AppError) as caught:
         showroom_api.parse_scene('{\n"building": ')
