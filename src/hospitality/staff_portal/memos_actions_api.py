@@ -178,8 +178,10 @@ async def remind(
 @router.post("/{memo_id:uuid}/based-on", summary="Новая записка на основе возвращённой")
 async def based_on(request: Request, memo_id: uuid.UUID) -> dict[str, str]:
     staff = await _actor(request)
-    new_id = await memos_api.create_based_on(staff, memo_id)
-    return {"id": str(new_id), "href": f"{card_href(staff, new_id)}/edit"}
+    made = await memos_api.create_based_on(staff, memo_id)
+    # Уже созданная раньше и отправленная (sec#62) — её карточка: правки отправленной нет.
+    href = card_href(staff, made.id) + ("/edit" if made.draft else "")
+    return {"id": str(made.id), "href": href}
 
 
 @router.post("/{memo_id:uuid}/begin", summary="Окно подтверждения: начать действие")

@@ -166,6 +166,8 @@
           // Перезагрузка страницы не создаст второй черновик: адрес — уже правка этого.
           window.history.replaceState(null, "", saved.href + "/edit");
         }
+        // Файлы, выбранные до сохранения, идут в загрузку (#1743).
+        if (window.NecturnMemoFiles) window.NecturnMemoFiles.saved();
         return saved;
       } catch (error) {
         show(dstatus, refusal(dmsg, error));
@@ -188,11 +190,19 @@
         show(dstatus, dmsg.msgPickRecipients);
         return;
       }
-      if (window.NecturnMemoFiles && window.NecturnMemoFiles.basisMissing()) {
-        show(dstatus, dmsg.msgBasisRequired);
+      sendButton.disabled = true;
+      // Файл ждёт, грузится или не загрузился — отправка не уходит (#1743).
+      var wait = window.NecturnMemoFiles ? await window.NecturnMemoFiles.hold() : "";
+      if (wait !== "") {
+        if (wait) show(dstatus, wait);
+        sendButton.disabled = false;
         return;
       }
-      sendButton.disabled = true;
+      if (window.NecturnMemoFiles && window.NecturnMemoFiles.basisMissing()) {
+        show(dstatus, dmsg.msgBasisRequired);
+        sendButton.disabled = false;
+        return;
+      }
       show(dstatus, "");
       var saved = await save();
       if (saved) {
