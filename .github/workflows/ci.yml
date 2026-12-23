@@ -339,7 +339,13 @@ jobs:
   #   * красный только «Всё окружение» — инструмент, в образ он не попадает.
   #     Поднять обычным PR, фикса нет — игнор с причиной «только dev».
   # Игнор — `--ignore-vuln GHSA-…` в красном шаге, с датой, причиной и условием
-  # снятия; рантайм-находку — в обоих шагах. Пустой список игноров — норма.
+  # снятия; рантайм-находку — в обоих шагах и в `make audit`. Пустой список
+  # игноров — норма. Сейчас в нём:
+  #   * GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), pillow 13.0.0 — 23.12.2026, #1741.
+  #     Деление INT32_MIN на -1 в `ImageMath` роняет процесс. `ImageMath` не
+  #     вызываем ни мы, ни пакеты из лока, а нужный для неё TIFF приём файлов
+  #     не открывает (`formats=` в `platform/file_content.py`). Снять — тем же PR,
+  #     что поднимет pillow выше 13.0.0: исправленной версии на PyPI ещё нет.
   #
   # pip-audit сам стоит в `[dev]`, значит и в обязательном `check` (#184) — так
   # и оставлено: версию его и всего его дерева держит uv.lock (ADR-026), `check`
@@ -373,7 +379,7 @@ jobs:
       - name: "Рантайм — то, что едет в образ (pip-audit по uv.lock без dev)"
         run: |
           python -m uv export --locked --no-emit-project --format requirements-txt --quiet --output-file "$RUNNER_TEMP/runtime-requirements.txt"
-          pip-audit --desc --disable-pip --require-hashes -r "$RUNNER_TEMP/runtime-requirements.txt"
+          pip-audit --desc --disable-pip --require-hashes --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r "$RUNNER_TEMP/runtime-requirements.txt"
 
       # Красный рантайм не прячет этот шаг: вместе они и отвечают, рантайм это
       # или инструмент.
@@ -385,7 +391,7 @@ jobs:
       # ненулевой код и без `--strict` — то есть смысл шага сохранён.
       - name: "Всё окружение CI — рантайм и dev-инструменты (pip-audit)"
         if: ${{ !cancelled() }}
-        run: pip-audit --desc --skip-editable
+        run: pip-audit --desc --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   # Task 0008: миграции применяются на чистый Postgres, и модели не разошлись
   # с историей миграций (`alembic check` падает, если autogenerate нашёл diff).
