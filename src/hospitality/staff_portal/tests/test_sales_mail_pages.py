@@ -163,3 +163,44 @@ async def test_inbox_card_send_and_rights(
     downloaded = await head.get(match.group(1))
     assert downloaded.status_code == 200 and downloaded.content == PDF
     assert (await seller.get(match.group(1))).status_code == 404
+
+
+def test_erased_letter_has_no_retry_button() -> None:
+    """Стёртое письмо без адресатов «Отправить снова» не предлагает: модуль ответит 002
+    (docs/later, PR #1652)."""
+    read = sales_api.MessageRead.model_validate(
+        {
+            "id": uuid.uuid4(),
+            "inquiry_id": uuid.uuid4(),
+            "department": "rooms",
+            "channel": "mail",
+            "direction": "out",
+            "mailbox": BOX,
+            "from_address": None,
+            "to_addresses": [],
+            "cc_addresses": [],
+            "subject": None,
+            "text": None,
+            "attachments": [],
+            "occurred_at": datetime.now(UTC),
+            "delivery": "failed",
+            "delivered_at": None,
+            "dismissed_at": None,
+            "created_by_user_id": None,
+            "anonymized": True,
+        }
+    )
+    config = TenantConfig(
+        profile=HotelProfile(city="Almaty", country_code="KZ"),
+        timezone="Asia/Almaty",
+        default_language="ru",
+    )
+
+    def retry(message: sales_api.MessageRead) -> object:
+        letter = sales_mail._letter(
+            message, config, files_base="", can_download=False, editable=True
+        )
+        return letter["failed"]
+
+    assert retry(read) is False
+    assert retry(read.model_copy(update={"anonymized": False})) is True

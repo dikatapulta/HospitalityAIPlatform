@@ -94,7 +94,7 @@ def _letter(
             for item in read.attachments
         ],
         "delivery": delivery,
-        "failed": read.delivery in retryable and editable,
+        "failed": read.delivery in retryable and editable and not read.anonymized,
         "unknown": read.delivery is sales_api.DeliveryState.UNKNOWN and editable,
         "movable": incoming and editable and not read.anonymized,
     }
