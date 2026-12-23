@@ -69,7 +69,7 @@
 
 ## Таблицы
 
-Миграция 0126, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
+Миграция 0132, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
 
 - `arrival_invites` — `booking_ref` (UNIQUE `(tenant_id, booking_ref)`), `arrival_date`
   (индекс), `state`, `message_state` (пока `none`; письмо — #1553), `email_hmac` (#1553),

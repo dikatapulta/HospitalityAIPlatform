@@ -1,9 +1,11 @@
-"""«Спросить» (spec 0048 §5.1–5.4, §11): поиск, поток, ссылки, запись, резюме — на Mock."""
+"""«Спросить» (spec 0048 §5.1–5.4, §11): поиск, поток, ссылки, запись, резюме — на Mock.
+Ответ без ссылки на статью — постоянный текст и «Без ответа» (spec 0110 §4, §11)."""
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
@@ -15,7 +17,7 @@ from hospitality.ai.gateway.api import (
 )
 from hospitality.ai.gateway.models import LlmCallLog, LlmCallStatus
 from hospitality.ai.gateway.provider import LlmProviderResult
-from hospitality.ai.mentor.ask import ask
+from hospitality.ai.mentor.ask import NO_RULE_TEXT, ask
 from hospitality.ai.mentor.codex_upload import upload_codex
 from hospitality.ai.mentor.common import MentorDelta, MentorDone, MentorEvent, MentorProviders
 from hospitality.ai.mentor.tests.conftest import codex_files, providers
@@ -36,6 +38,11 @@ async def _article_text(number: str) -> str:
     return (await mentor.get_articles([number]))[number].full_text
 
 
+async def _unanswered() -> list[str]:
+    rows = await mentor.list_unanswered(created_after=utc_now() - timedelta(days=1), limit=10)
+    return [row.question for row in rows]
+
+
 @pytest.mark.usefixtures("mentor_enabled")
 async def test_answer_streams_cites_known_articles_and_is_saved(
     hotel: tuple[uuid.UUID, uuid.UUID],
@@ -51,6 +58,9 @@ async def test_answer_streams_cites_known_articles_and_is_saved(
         *deltas, done = events
         assert all(isinstance(event, MentorDelta) for event in deltas)
         assert "".join(event.text for event in deltas if isinstance(event, MentorDelta)) == ANSWER
+        # Текст до первой ссылки на статью промпта держится и уходит одним куском.
+        first = deltas[0]
+        assert isinstance(first, MentorDelta) and first.text == "Поприветствуйте гостя [Статья 2]. "
         assert isinstance(done, MentorDone)
         assert done.answer == ANSWER
         # Ссылка на несуществующую статью 99 отброшена.
@@ -74,11 +84,40 @@ async def test_answer_streams_cites_known_articles_and_is_saved(
             (mentor.MessageRole.USER, question, []),
             (mentor.MessageRole.ASSISTANT, ANSWER, ["2", "3"]),
         ]
+        assert await _unanswered() == []
         async with session_scope() as session:
             rows = list(await session.scalars(select(LlmCallLog)))
         # Эмбеддинги кодекса, эмбеддинг вопроса, поток ответа — всё из бюджета наставника.
         assert {row.purpose for row in rows} == {"mentor"}
         assert len(rows) == 3
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param("Счёт подают за пять минут — так принято везде.", id="no-citation"),
+        pytest.param("Счёт подают за пять минут [Статья 99].", id="missing-article"),
+    ],
+)
+@pytest.mark.usefixtures("mentor_enabled")
+async def test_answer_without_an_article_is_the_fixed_text_and_unanswered(
+    hotel: tuple[uuid.UUID, uuid.UUID], answer: str
+) -> None:
+    """Spec 0110 §4: выдумку без статьи сотрудник не видит ни кусками, ни целиком."""
+    tenant_id, user_id = hotel
+    fakes = providers(answer=answer)
+    with tenant_context(tenant_id):
+        await upload_codex(codex_files(), uploaded_by_user_id=None, providers=fakes)
+        events = await _collect(ask(user_id, "За сколько минут подать счёт?", providers=fakes))
+
+        assert events == [MentorDone(answer=NO_RULE_TEXT, sources=[])]
+        conversation = await mentor.get_conversation(user_id, mentor.ConversationMode.ASK)
+        assert conversation is not None
+        assert [(m.text, m.cited_articles) for m in conversation.messages] == [
+            ("За сколько минут подать счёт?", []),
+            (NO_RULE_TEXT, []),
+        ]
+        assert await _unanswered() == ["За сколько минут подать счёт?"]
 
 
 @pytest.mark.usefixtures("mentor_enabled")
@@ -102,7 +141,7 @@ async def test_short_follow_up_is_searched_with_previous_question(
 @pytest.mark.usefixtures("mentor_enabled")
 async def test_aborted_answer_is_not_remembered(hotel: tuple[uuid.UUID, uuid.UUID]) -> None:
     tenant_id, user_id = hotel
-    fakes = providers(answer="Длинный ответ из многих слов")
+    fakes = providers(answer="Поприветствуйте гостя [Статья 2], даже если вы говорите по телефону")
     with tenant_context(tenant_id):
         await upload_codex(codex_files(), uploaded_by_user_id=None, providers=fakes)
         events = ask(user_id, "Как встречать гостя?", providers=fakes)
