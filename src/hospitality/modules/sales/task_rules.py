@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 from typing import Final
 
 import structlog
-from sqlalchemy import exists, select
+from sqlalchemy import and_, exists, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,6 +42,7 @@ from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.steps import FINAL_STATUSES, STEPS_BY_KIND, MilestoneKey
 from hospitality.modules.sales.task_group_rules import group_wants, resolve_group_gone
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
+from hospitality.modules.sales.task_schemas import DEADLINE_RULES
 from hospitality.modules.sales.task_upkeep import (
     HEAD_RECEIPT,
     RuleWant,
@@ -75,7 +76,12 @@ _HEAD_RECEIPT: Final = HEAD_RECEIPT
 
 
 async def add_rule_task(session: AsyncSession, want: RuleWant) -> bool:
-    """Поставить задачу правила, если её ещё нет: True — поставлена."""
+    """Поставить задачу правила, если её ещё нет: True — поставлена.
+
+    Задача срока группы с тем же ключом, закрытая программой (без автора), открывается
+    снова (#1666): срок сдвинули и вернули на прежнюю дату — условие вернулось, а второй
+    задачи с той же датой ключ не даст. Закрытую человеком не трогаем.
+    """
     statement = (
         insert(SalesTask)
         .values(
@@ -90,7 +96,15 @@ async def add_rule_task(session: AsyncSession, want: RuleWant) -> bool:
             due_at=want.due_at,
             created_at=utc_now(),
         )
-        .on_conflict_do_nothing(constraint="uq_sales_tasks_rule_key")
+        .on_conflict_do_update(
+            constraint="uq_sales_tasks_rule_key",
+            set_={"done_at": None},
+            where=and_(
+                SalesTask.rule.in_(DEADLINE_RULES.values()),
+                SalesTask.done_at.is_not(None),
+                SalesTask.done_by_user_id.is_(None),
+            ),
+        )
         .returning(SalesTask.id)
     )
     return (await session.scalar(statement)) is not None

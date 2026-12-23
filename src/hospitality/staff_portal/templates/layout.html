@@ -7,7 +7,8 @@
    снизу — в его меню тема «Системная / Тёмная / Светлая» и «Выйти». Телефон
    (≤ 960 px): шапка с отелем, нижняя панель на 4 раздела + «Ещё» (остальные
    разделы, тема, выход) и круглая «+» — новая заявка. Вложенная страница (#1428) —
-   стрелка «← <раздел>» первой строкой страницы: shell.back, ссылка на раздел меню;
+   стрелка «← <раздел>» первой строкой страницы: shell.back, ссылка на раздел меню
+   (page_back_href — на ту его вкладку, откуда пришли: карточка записки, #1683);
    у приложения кабинета на компьютере и iPhone своей «назад» нет. Тема и меню — shell.js,
    он подключён в <head> без defer: тема ставится до первой отрисовки.
    Без shell — простая шапка: block brand, display_name включает блок «кто
@@ -96,8 +97,8 @@
    иначе первый кадр рисуется системным шрифтом и строки перескакивают. Частые
    наборы знаков; адрес — ровно как в @font-face, иначе файл скачается дважды. crossorigin обязателен: шрифт
    грузится в режиме CORS и со своего сайта. #}
-<link rel="preload" href="/staff/static/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/staff/static/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-cyrillic.woff2?v={{ onest_cyrillic_version }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-latin.woff2?v={{ onest_latin_version }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/staff/static/theme.css?v={{ theme_css_version }}">
 <link rel="stylesheet" href="/staff/static/styles.css?v={{ styles_version }}">
 <link rel="stylesheet" href="/staff/static/shell.css?v={{ shell_css_version }}">
@@ -183,7 +184,7 @@
 {% endif %}
 <main class="page{% block page_class %}{% endblock %}">
 {% if shell and shell.back %}
-<a class="page-back" href="{{ shell.back.href }}">{{ icon("arrow-left", 18) }}<span>{{ shell.back.label }}</span></a>
+<a class="page-back" href="{{ page_back_href or shell.back.href }}">{{ icon("arrow-left", 18) }}<span>{{ shell.back.label }}</span></a>
 {% endif %}
 {% if signal %}
 <div id="signal" class="signal" data-url="{{ signal.url }}" data-queue-url="{{ signal.queue_url }}" data-turnovers-url="{{ signal.turnovers_url }}" data-keepalive-url="{{ signal.keepalive_url }}"{% if not signal_calls %} data-silent{% endif %}>

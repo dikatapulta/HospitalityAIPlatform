@@ -38,6 +38,7 @@ from hospitality.staff_portal.tests.conftest import (
     store_hotel_config,
     submit_login,
 )
+from hospitality.staff_portal.tests.test_knowledge import _questions
 from hospitality.staff_portal.tests.test_mentor import _hotel as mentor_hotel
 from tests.test_staff_auth import create_staff_user, unique_login
 
@@ -77,7 +78,7 @@ def test_week_and_month_are_previous_calendar_periods() -> None:
 
 def test_custom_dates_compare_with_as_many_days_before() -> None:
     """§2.2: свои даты включительно; сравнение — столько же дней прямо перед ними.
-    93 дня, конец в будущем и мусор — прошлая неделя с надписью, без 422."""
+    93 дня, конец в будущем, мусор и год 0001 — прошлая неделя с надписью, без 422 и 500."""
     today = date(2026, 11, 11)
     custom = parse_report_period(
         {"period": PERIOD_CUSTOM, "from": "2026-11-01", "to": "2026-11-10"}, today=today
@@ -85,7 +86,13 @@ def test_custom_dates_compare_with_as_many_days_before() -> None:
     assert (custom.key, custom.error) == (PERIOD_CUSTOM, None)
     assert (custom.previous_first, custom.previous_last) == (date(2026, 10, 22), date(2026, 10, 31))
 
-    for first, last in (("2026-08-01", "2026-11-01"), ("2026-11-10", "2026-11-12"), ("x", "")):
+    for first, last in (
+        ("2026-08-01", "2026-11-01"),
+        ("2026-11-10", "2026-11-12"),
+        ("x", ""),
+        ("0001-01-01", "0001-01-02"),  # прошлый период — за date.min (#1016)
+        ("0001-01-02", "0001-01-03"),
+    ):
         wrong = parse_report_period(
             {"period": PERIOD_CUSTOM, "from": first, "to": last}, today=today
         )
@@ -234,6 +241,36 @@ async def test_old_custom_period_shows_dash_for_deleted_questions(
 
     wrong = (await client.get(PAGE, params={"period": "custom", "from": "x", "to": "y"})).text
     assert CUSTOM_ERROR in wrong
+    # Поля дат не дают выбрать раньше границы разбора (#1016).
+    assert wrong.count('min="2000-01-01"') == 2
+
+
+async def test_previous_week_before_first_question_is_a_dash(
+    client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """#1171: строки пишутся только при выключателе, дата включения не хранится — прошлая
+    неделя, кончившаяся до первого записанного вопроса, «—», а не ложное «было 0»."""
+    await store_hotel_config(portal_hotel.tenant_id)
+    week = parse_report_period({}, today=utc_now().astimezone(ALMATY).date())
+
+    def age(day: date) -> timedelta:
+        return utc_now() - datetime.combine(day, time(12), tzinfo=ALMATY)
+
+    def line(html: str) -> str:
+        return html.split("Вопросы гостей без ответа", 1)[1].split("</section>", 1)[0]
+
+    await submit_login(client, portal_hotel.login)
+    await _questions(portal_hotel.tenant_id, ("Есть ли сауна?", age(week.first_day)))
+    shown = line((await client.get(PAGE)).text)
+    assert "<b>1</b>" in shown
+    assert "было —" in shown
+    assert "— раньше вопросы ещё не записывались." in shown
+
+    await _questions(portal_hotel.tenant_id, ("Где парковка?", age(week.previous_last)))
+    shown = line((await client.get(PAGE)).text)
+    assert "было 1" in shown
+    assert "раньше вопросы" not in shown
+    assert "хранятся" not in shown
 
 
 async def test_exam_block_shows_service_lines_without_names(

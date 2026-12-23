@@ -54,7 +54,8 @@ async def test_font_is_served_as_binary_woff2(client: AsyncClient) -> None:
         assert response.status_code == 200
         assert response.headers["content-type"] == "font/woff2"
         assert response.content[:4] == b"wOF2"
-        assert f'url("/staff/static/onest-{subset}.woff2")' in css
+        version = STATIC_ASSETS[f"onest-{subset}.woff2"].version
+        assert f'url("/staff/static/onest-{subset}.woff2?v={version}")' in css
     assert (_STATIC / "onest-OFL.txt").exists()  # лицензия OFL — рядом с файлами
 
 
@@ -65,7 +66,8 @@ async def test_sky_pattern_is_served_for_day_and_night(client: AsyncClient) -> N
         response = await client.get(f"/staff/static/pattern-{part}.svg")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("image/svg+xml")
-        assert f'--pattern: url("/staff/static/pattern-{part}.svg");' in css
+        version = STATIC_ASSETS[f"pattern-{part}.svg"].version
+        assert f'--pattern: url("/staff/static/pattern-{part}.svg?v={version}");' in css
 
 
 def test_every_file_of_the_theme_is_served() -> None:
@@ -102,7 +104,7 @@ def test_every_table_sits_in_the_glass_wrapper() -> None:
     checked = 0
     for page in sorted((_STATIC.parent / "templates").rglob("*.html")):
         html = page.read_text(encoding="utf-8")
-        for table in re.finditer(r'<table class="[^"]*\bdata-table\b', html):
+        for table in re.finditer(r'<table\b[^>]*\bclass="[^"]*\bdata-table\b', html):
             opener = html[: table.start()].rstrip().rsplit("<", 1)[-1]
             assert opener.startswith("div class=") and "table-wrap" in opener, page.name
             checked += 1
@@ -114,7 +116,9 @@ async def test_select_arrow_is_a_same_origin_file(client: AsyncClient) -> None:
     response = await client.get("/staff/static/select-chevron.svg")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/svg+xml")
-    assert 'url("/staff/static/select-chevron.svg")' in str(STATIC_ASSETS["styles.css"].content)
+    version = STATIC_ASSETS["select-chevron.svg"].version
+    css = str(STATIC_ASSETS["styles.css"].content)
+    assert f'url("/staff/static/select-chevron.svg?v={version}")' in css
 
 
 def test_form_select_is_not_wider_than_its_form() -> None:
@@ -138,9 +142,12 @@ def test_preloaded_fonts_are_the_font_face_files() -> None:
     preload = r'<link rel="preload" href="([^"]+)" as="font" type="font/woff2" crossorigin>'
     preloads = re.findall(preload, layout)
     assert preloads == [
-        "/staff/static/onest-cyrillic.woff2",
-        "/staff/static/onest-latin.woff2",
+        "/staff/static/onest-cyrillic.woff2?v={{ onest_cyrillic_version }}",
+        "/staff/static/onest-latin.woff2?v={{ onest_latin_version }}",
     ]
-    css = (_STATIC / "theme.css").read_text(encoding="utf-8")
-    for href in preloads:
+    css = str(STATIC_ASSETS["theme.css"].content)
+    for subset in ("cyrillic", "latin"):
+        href = (
+            f"/staff/static/onest-{subset}.woff2?v={STATIC_ASSETS[f'onest-{subset}.woff2'].version}"
+        )
         assert f'url("{href}")' in css, href

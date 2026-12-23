@@ -18,6 +18,7 @@ inline-`<script>`: CSP кабинета `default-src 'self'` inline-скрипт
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -96,6 +97,7 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("passkey_notice.js", _JS, "passkey_notice_js_version"),
     ("guest_undelivered.js", _JS, "guest_undelivered_js_version"),
     ("memos.css", _CSS, "memos_css_version"),
+    ("memo_desk.css", _CSS, "memo_desk_css_version"),
     # Печатный лист записки и логотип на нём (spec 0077 §5.1).
     ("memo_print.css", _CSS, "memo_print_css_version"),
     ("memo_logo.js", _JS, "memo_logo_js_version"),
@@ -117,6 +119,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("timesheet.js", _JS, "timesheet_js_version"),
     # Месяц табеля (#1477): карточка дня, «Исправить день», закрытие и открытие месяца.
     ("timesheet_month.js", _JS, "timesheet_month_js_version"),
+    # «Бюджеты» (spec 0093 §8): сводка, подразделение, справочники, лимит и перенос.
+    ("budgets.css", _CSS, "budgets_css_version"),
+    ("budgets.js", _JS, "budgets_js_version"),
     # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
     ("sales.css", _CSS, "sales_css_version"),
     ("sales.js", _JS, "sales_js_version"),
@@ -132,6 +137,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("demo_handover.js", _JS, "demo_handover_js_version"),
     ("demo_handover_board.css", _CSS, "demo_handover_board_css_version"),
     ("demo_handover_board.js", _JS, "demo_handover_board_js_version"),
+    # Касса модуля передачи смены (spec 0103 §4, #1561): свои поля и ячейки поверх листа.
+    ("handover.css", _CSS, "handover_css_version"),
+    ("handover.js", _JS, "handover_js_version"),
     # Демо «Забытые вещи» (#604): поиск, форма и выдача — только в браузере.
     ("demo_lost_found.css", _CSS, "demo_lost_found_css_version"),
     ("demo_lost_found.js", _JS, "demo_lost_found_js_version"),
@@ -228,9 +236,39 @@ def _load(filename: str, media_type: str) -> StaticAsset:
     )
 
 
-STATIC_ASSETS: Final[dict[str, StaticAsset]] = {
-    filename: _load(filename, media_type) for filename, media_type, _ in _STATIC_FILES
-}
+# Ссылка одного файла статики на другой без версии — шрифт и узор в `theme.css`, стрелка
+# в `styles.css`, иконки в манифесте и `sw.js`. Без `?v=` маршрут не обещает кэш навсегда
+# (`shared/static_cache.py`, #1709), поэтому версию ссылке ставит загрузка: файл в папке
+# остаётся читаемым, а браузер получает адрес с версией.
+_REFERENCE: Final = re.compile(r"/staff/static/([A-Za-z0-9_.-]+)(?=[\"')])")
+
+
+def _with_versions(raw: dict[str, StaticAsset]) -> dict[str, StaticAsset]:
+    """Версии в ссылках текстовой статики; версия файла — хэш уже с ними.
+
+    Ссылаться можно только на файл без своих ссылок: иначе версия в ссылке на него
+    устарела бы раньше, чем её прочтут, — такой список не загрузится."""
+    referenced: set[str] = set()
+
+    def versioned(match: re.Match[str]) -> str:
+        referenced.add(match.group(1))
+        return f"{match.group(0)}?v={raw[match.group(1)].version}"
+
+    assets = dict(raw)
+    for filename, asset in raw.items():
+        if isinstance(asset.content, str) and _REFERENCE.search(asset.content):
+            content = _REFERENCE.sub(versioned, asset.content)
+            version = hashlib.sha256(content.encode()).hexdigest()[:8]
+            assets[filename] = StaticAsset(content, asset.media_type, version)
+    chained = sorted(name for name in referenced if assets[name] is not raw[name])
+    if chained:
+        raise RuntimeError(f"static file with references is referenced itself: {chained}")
+    return assets
+
+
+STATIC_ASSETS: Final[dict[str, StaticAsset]] = _with_versions(
+    {filename: _load(filename, media_type) for filename, media_type, _ in _STATIC_FILES}
+)
 
 _environment: Final = Environment(
     loader=FileSystemLoader(_PACKAGE_DIR / "templates"),

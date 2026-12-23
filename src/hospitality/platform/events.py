@@ -86,6 +86,9 @@ class SuperadminActionKind(enum.StrEnum):
     # Доступ к табелю (spec 0096 §8, `staff_timesheet_access`).
     TIMESHEET_ACCESS_SET = "timesheet_access_set"
     TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
+    # Доступ к бюджетам подразделений (spec 0093 §6, `staff_budget_access`).
+    BUDGET_ACCESS_SET = "budget_access_set"
+    BUDGET_ACCESS_REMOVED = "budget_access_removed"
     CREATED_ON_SERVER = "created_on_server"
     FACTOR_RESET_ON_SERVER = "factor_reset_on_server"
     PASSWORD_SET_ON_SERVER = "password_set_on_server"  # noqa: S105 — имя события, не пароль

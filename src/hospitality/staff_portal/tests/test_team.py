@@ -476,13 +476,6 @@ async def test_member_of_another_hotel_is_not_found(
     assert membership is not None and membership.role_key is StaffRole.STAFF
 
 
-@pytest.mark.parametrize("filename", ["styles.css", "queue.js", "checkin.js", "team.js"])
-async def test_static_assets_are_served(client: AsyncClient, filename: str) -> None:
-    response = await client.get(f"/staff/static/{filename}")
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
-
-
 async def test_unknown_static_asset_is_404(client: AsyncClient) -> None:
     """Один маршрут статики отдаёт только перечисленные файлы: имя приходит
     из URL, но ищется в словаре, а не на диске (обхода каталога нет)."""

@@ -60,6 +60,7 @@ from hospitality.platform.config import (
     mutate_tenant_config,
 )
 from hospitality.platform.seed import seed_demo_tenant
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.staff_services import ACCOUNTING_SERVICE_KEY
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
@@ -130,6 +131,10 @@ DEMO_ACT_EXECUTOR = ActExecutor(
 # из compose контура (#389), но не `dev`.
 LOCAL_ENVIRONMENT: Final = "dev"
 
+# Банки кассы передачи смены демо-отеля (spec 0103 §9): выдуманные — банки отеля задаёт
+# суперадмин на его сервере, в репозитории их нет.
+DEMO_HANDOVER_BANKS: Final = ("Демо-банк Север", "Демо-банк Юг", "Демо-банк Восток")
+
 # Вымышленный кодекс демо-отеля: разметка «Наставника» без данных настоящего
 # отеля — репозиторий публичный.
 DEMO_CODEX_PATH = Path(__file__).with_name("demo_codex.md")
@@ -194,7 +199,22 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
     for name in staging_models_without_key(settings):
         logger.warning("staging_all_features_model_without_key", setting=name.upper())
     async with platform_session_scope() as session:
-        await mutate_tenant_config(session, tenant_id, _with_all_sections)
+        await mutate_tenant_config(
+            session, tenant_id, lambda config: _with_shift_handover(_with_all_sections(config))
+        )
+
+
+def _with_shift_handover(config: TenantConfig) -> TenantConfig:
+    """Касса передачи смены (spec 0103 §9): флаг — внутри блока, общий проход `*_enabled`
+    его не видит; без банков раздел не включается — демо-отелю выдуманные."""
+    rules = config.shift_handover
+    if rules.enabled:
+        return config
+    enabled = ShiftHandoverConfig.model_validate(
+        {**rules.model_dump(), "enabled": True, "banks": rules.banks or DEMO_HANDOVER_BANKS}
+    )
+    logger.info("staging_section_flag_enabled", flag="shift_handover.enabled")
+    return config.model_copy(update={"shift_handover": enabled})
 
 
 def _with_all_sections(config: TenantConfig) -> TenantConfig:

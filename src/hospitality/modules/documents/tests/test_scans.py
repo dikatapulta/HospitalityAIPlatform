@@ -98,6 +98,24 @@ async def test_model_fills_only_empty_fields_the_human_left_alone(hotels: Hotels
     assert row.status is RequisitesStatus.TO_CHECK
 
 
+async def test_field_the_human_cleared_stays_empty(hotels: Hotels) -> None:
+    """Очистил человек — модель поле не заполняет: пустое значение охраняет только `edited`."""
+    accountant = await make_acting_user("Айгуль")
+    act_id = await _submitted(hotels.a, [("photo.png", make_png())], note=f"БИН {BIN}")
+    with tenant_context(hotels.a.tenant_id):
+        await documents_api.update_requisites(
+            act_id, RequisitesUpdate(bin_iin=""), acting_user=accountant
+        )
+        (scan,) = await documents_api.scan_images(act_id)
+        filled = await documents_api.apply_scan_requisites(
+            act_id, {RequisiteField.BIN_IIN: OTHER_BIN}, file_ids=[scan.file_id]
+        )
+    row = await _row(hotels.a)
+
+    assert filled == 0
+    assert row.requisites.bin_iin == ""
+
+
 async def test_wrong_format_is_dropped_and_the_photo_stays_for_the_human(hotels: Hotels) -> None:
     """Ответ модели — данные: БИН не из 12 цифр в строку не попадает (§7.6)."""
     act_id = await _submitted(hotels.a, [("photo.png", make_png())])
