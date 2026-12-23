@@ -69,6 +69,20 @@ def parse_filter(params: Mapping[str, str]) -> MemoFilter:
     )
 
 
+def params(condition: MemoFilter) -> dict[str, str]:
+    """Заданные условия — параметрами адреса, обратное к `parse_filter`: строка реестра несёт
+    их на карточку, чтобы список рядом с запиской был тем же (`memos_list`)."""
+    values = {
+        "q": condition.text,
+        "who": condition.who,
+        "kind": condition.kind.value if condition.kind else "",
+        "status": condition.status.value if condition.status else "",
+        "since": condition.since.isoformat() if condition.since else "",
+        "until": condition.until.isoformat() if condition.until else "",
+    }
+    return {key: value for key, value in values.items() if value}
+
+
 def matches(
     memo: memos_api.MemoSummary,
     condition: MemoFilter,
