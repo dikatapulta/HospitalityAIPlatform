@@ -1,6 +1,6 @@
 """Табель месяца файлом для 1С (spec 0096 §7, #1478): снимок дней и итогов — в порт бухгалтерии.
 
-Модуль считает всё, что ляжет в файл, а раскладка — дело адаптера `AccountingPort`. Клетка
+Модуль считает всё, что ляжет в файл, а раскладка — дело адаптера `TimesheetAccounting`. Клетка
 дня — виды времени, сумма часов которых равна отработанному («Я 4 Н 7» — 11 часов):
 ночные — всегда «Н», праздничные и выходные вне ночи — «РВ», остальное — «Я»; признанные
 сверхурочные — «С» сверх них; код отсутствия — без часов; выходной по графику без работы — «В».
@@ -41,14 +41,14 @@ from hospitality.platform.staff_team import list_tenant_members
 from hospitality.platform.timesheet_config import TimesheetCodes
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.logging import get_logger
-from hospitality.shared.ports.accounting import (
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.timesheet import (
     AbsenceKind,
-    ExportFile,
     TimesheetCorrectionRow,
     TimesheetDayEntry,
     TimesheetDocument,
     TimesheetEmployeeRow,
-    get_accounting,
+    get_timesheet_accounting,
 )
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -186,7 +186,7 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID | None) -> Expor
             for row in corrections
         ),
     )
-    accounting = get_accounting()
+    accounting = get_timesheet_accounting()
     exported = await accounting.export_timesheet(sheet)
     logger.info(
         "timesheet.exported",

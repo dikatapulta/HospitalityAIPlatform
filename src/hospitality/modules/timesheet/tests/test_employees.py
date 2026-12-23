@@ -125,6 +125,19 @@ def test_dismissal_before_hire_is_rejected() -> None:
         _employee(hired_on=date(2026, 5, 1), dismissed_on=date(2026, 4, 30))
 
 
+def test_year_typo_in_dates_is_rejected() -> None:
+    # «26» вместо «2026» в поле даты: график с 0026 года пересчитал бы века дней работника.
+    with pytest.raises(ValueError):
+        _employee(hired_on=date(26, 5, 1))
+    with pytest.raises(ValueError):
+        timesheet_api.AssignmentCreate(
+            employee_id=uuid.uuid4(), schedule_id=uuid.uuid4(), valid_from=date(26, 5, 1)
+        )
+    timesheet_api.AssignmentCreate(
+        employee_id=uuid.uuid4(), schedule_id=uuid.uuid4(), valid_from=date(2026, 5, 1)
+    )
+
+
 async def test_unmapped_numbers_wait_and_mapping_hides_them(hotel: Hotel) -> None:
     with tenant_context(hotel.tenant_id):
         await _punch("17", 60)

@@ -563,6 +563,9 @@
     offset, category_ids=None)` и `list_staff_action_logins(*, category_ids=None)`
     — страница «Журнал изменений»; `category_ids` — граница старшего: строки, где
     служба «откуда» или «куда» из набора (spec 0045 §3);
+    `count_staff_actions(*, windows, actor_login, actions, category_ids=None) -> list[int]` —
+    числа плашек дней той же страницы (#1684): одним запросом по индексу
+    `(tenant_id, occurred_at)`, с теми же фильтрами;
     `list_request_events(*, since, until, category_ids) -> list[RequestEventRead]` —
     строки `REQUEST_EVENT_ACTIONS` (взятие, «Готово», возврат, передача, возврат
     выполненной в работу `request_reopened` — spec 0080 §2.4) заявок,

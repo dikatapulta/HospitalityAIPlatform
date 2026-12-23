@@ -35,7 +35,7 @@
 </form>
 {% endmacro %}
 {% if revision.task or revision.edit %}
-<section class="card memo-block memo-revision">
+<section class="memo-part memo-block memo-revision">
   {% if revision.task %}{% set task = revision.task %}
   <h2>{{ task.title }}</h2>
   <p class="hint">{{ task.assigned }}</p>
@@ -118,7 +118,7 @@
 </section>
 {% endif %}
 {% if revision.notes or revision.note_form %}
-<section class="card memo-block memo-chat">
+<section class="memo-part memo-block memo-chat">
   <h2>{{ revision.notes_title }}</h2>
   <p class="hint">{{ revision.notes_hint }}</p>
   {% for note in revision.notes %}

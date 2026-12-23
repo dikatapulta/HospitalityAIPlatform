@@ -10,6 +10,9 @@
   ## Раздел 1. …           раздел, номера подряд с 1
   ### Глава 1. …           глава, сквозная нумерация
   > …                      примечание к главе, сразу под её заголовком
+  Утверждена: 01.12.2026, должность
+                           глава утверждена (spec 0110 §3.2), тоже сразу под заголовком;
+                           должность, а не имя. Внутри статьи такая строка — её абзац
   #### Статья 1. …         статья, сквозная нумерация; вставка — «Статья 14-1»
   1. …                     пункт статьи
   1) …                     подпункт последнего пункта
@@ -23,8 +26,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Final, NoReturn
 
 _HEADING = re.compile(r"^(#{1,4})\s+(.+)$")
@@ -35,6 +39,8 @@ _POINT = re.compile(r"^(\d+)\.\s+(.+)$")
 _SUBPOINT = re.compile(r"^(\d+)\)\s+(.+)$")
 _SOURCE = re.compile(r"^Источник:\s*(.+)$")
 _META = re.compile(r"^([^:#>]{1,40}):\s+(.+)$")
+_APPROVED = re.compile(r"^Утверждена:\s*(.*)$", re.IGNORECASE)
+_APPROVAL = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4}),\s*(.+)$")
 # «Статус: проект», «Статус: Проект от 01.11» — редакция ещё не утверждена (spec 0072 §6).
 _DRAFT_STATUS = re.compile(r"^проект\b", re.IGNORECASE)
 
@@ -96,10 +102,51 @@ class CodexChapter:
     title: str
     note: str = ""
     articles: list[CodexArticle] = field(default_factory=list)
+    # Строка «Утверждена: <дата>, <должность>» (spec 0110 §3.2); нет строки — `None` и "".
+    approved_on: date | None = None
+    approved_by: str = ""
 
     @property
     def anchor(self) -> str:
         return f"glava-{self.number}"
+
+    @property
+    def approved(self) -> bool:
+        """У главы есть строка «Утверждена:»; что это значит для редакции — `CodexApproval`."""
+        return self.approved_on is not None
+
+
+@dataclass(frozen=True)
+class CodexApproval:
+    """Чему учит редакция кодекса (spec 0110 §3.2).
+
+    Есть хоть одна строка «Утверждена:» — утверждение по главам: глава без строки — проект,
+    что бы ни стояло в шапке. Строк нет — как до глав (spec 0072 §6): редакция утверждена
+    или проект целиком, по шапке «Статус:», и пометки «проект» у статей нет — её место
+    занимает «Проект кодекса» на всю редакцию.
+    """
+
+    chapters: Mapping[int, bool]  # номер главы → у неё есть строка «Утверждена:»
+    draft: bool  # шапка «Статус: проект»
+
+    @property
+    def by_chapter(self) -> bool:
+        return any(self.chapters.values())
+
+    def approves(self, chapter_number: int) -> bool:
+        """Глава утверждена: учит вслух и уроком дня, экзамен по ней зачётный."""
+        if self.by_chapter:
+            return self.chapters.get(chapter_number, False)
+        return not self.draft
+
+    def approves_all(self, chapter_numbers: Iterable[int] | None) -> bool:
+        """Все главы утверждены; `None` — все главы кодекса."""
+        numbers = self.chapters if chapter_numbers is None else chapter_numbers
+        return all(self.approves(number) for number in numbers)
+
+    def marks(self, chapter_number: int) -> bool:
+        """У статей главы — пометка «проект»: глава не утверждена в редакции по главам."""
+        return self.by_chapter and not self.chapters.get(chapter_number, False)
 
 
 @dataclass
@@ -145,6 +192,13 @@ class Codex:
     def positions(self) -> list[CodexChapter]:
         """Главы для фильтра «Для кого»: всё, кроме первой (общей) части."""
         return [c for p in self.parts[1:] for s in p.sections for c in s.chapters]
+
+    @property
+    def approval(self) -> CodexApproval:
+        chapters = {
+            c.number: c.approved for p in self.parts for s in p.sections for c in s.chapters
+        }
+        return CodexApproval(chapters=chapters, draft=is_draft_status(self.meta))
 
 
 def parse_codex(files: list[tuple[str, str]]) -> Codex:
@@ -209,6 +263,9 @@ class _Parser:
                 self.fail("до первого заголовка ждём строки «Ключ: значение»")
             self.meta[meta.group(1).strip()] = meta.group(2).strip()
             return
+        if self.article is None and (approval := _APPROVED.match(line)):
+            self._approve(self._chapter(), approval.group(1).strip())
+            return
         if line.startswith(">"):
             chapter = self._chapter()
             if chapter.articles:
@@ -240,6 +297,20 @@ class _Parser:
             article.points.append(CodexPoint(point.group(1), point.group(2).strip()))
             return
         article.points.append(CodexPoint("", line))
+
+    def _approve(self, chapter: CodexChapter, value: str) -> None:
+        """Строка «Утверждена:» сразу под заголовком главы: дата и должность утвердившего."""
+        if chapter.approved:
+            self.fail(f"у главы {chapter.number} вторая строка «Утверждена:»")
+        match = _APPROVAL.match(value)
+        if not match:
+            self.fail("строка утверждения: «Утверждена: 01.12.2026, должность»")
+        day, month, year = (int(match.group(i)) for i in (1, 2, 3))
+        try:
+            chapter.approved_on = date(year, month, day)
+        except ValueError:
+            self.fail(f"в строке «Утверждена:» нет такой даты — {value.split(',')[0]}")
+        chapter.approved_by = match.group(4).strip()
 
     def _add_part(self, title: str) -> None:
         self.parts.append(CodexPart(len(self.parts) + 1, title))
