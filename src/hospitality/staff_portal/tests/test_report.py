@@ -38,6 +38,7 @@ from hospitality.staff_portal.tests.conftest import (
     store_hotel_config,
     submit_login,
 )
+from hospitality.staff_portal.tests.test_knowledge import _questions
 from hospitality.staff_portal.tests.test_mentor import _hotel as mentor_hotel
 from tests.test_staff_auth import create_staff_user, unique_login
 
@@ -240,6 +241,34 @@ async def test_old_custom_period_shows_dash_for_deleted_questions(
 
     wrong = (await client.get(PAGE, params={"period": "custom", "from": "x", "to": "y"})).text
     assert CUSTOM_ERROR in wrong
+
+
+async def test_previous_week_before_first_question_is_a_dash(
+    client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """#1171: строки пишутся только при выключателе, дата включения не хранится — прошлая
+    неделя, кончившаяся до первого записанного вопроса, «—», а не ложное «было 0»."""
+    await store_hotel_config(portal_hotel.tenant_id)
+    week = parse_report_period({}, today=utc_now().astimezone(ALMATY).date())
+
+    def age(day: date) -> timedelta:
+        return utc_now() - datetime.combine(day, time(12), tzinfo=ALMATY)
+
+    def line(html: str) -> str:
+        return html.split("Вопросы гостей без ответа", 1)[1].split("</section>", 1)[0]
+
+    await submit_login(client, portal_hotel.login)
+    await _questions(portal_hotel.tenant_id, ("Есть ли сауна?", age(week.first_day)))
+    shown = line((await client.get(PAGE)).text)
+    assert "<b>1</b>" in shown
+    assert "было —" in shown
+    assert "— раньше вопросы ещё не записывались." in shown
+
+    await _questions(portal_hotel.tenant_id, ("Где парковка?", age(week.previous_last)))
+    shown = line((await client.get(PAGE)).text)
+    assert "было 1" in shown
+    assert "раньше вопросы" not in shown
+    assert "хранятся" not in shown
 
 
 async def test_exam_block_shows_service_lines_without_names(
