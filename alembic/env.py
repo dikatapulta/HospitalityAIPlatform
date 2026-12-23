@@ -50,6 +50,9 @@ from hospitality.modules.memos import (
     revision_models as memos_revision_models,  # noqa: F401  (spec 0095 §7)
 )
 from hospitality.modules.mentor import models as mentor_models  # noqa: F401  (spec 0048)
+from hospitality.modules.payments import (
+    models as payments_models,  # noqa: F401  (payments, payment_events — spec 0112)
+)
 from hospitality.modules.requests import models as requests_models  # noqa: F401  (Task 0012)
 from hospitality.modules.room_service import (
     models as room_service_models,  # noqa: F401  (spec 0038)

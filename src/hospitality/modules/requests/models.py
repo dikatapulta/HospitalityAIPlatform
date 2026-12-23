@@ -300,14 +300,17 @@ class ServiceRequest(Base):
     # Оплата при выполнении (spec 0038 Р-2, миграция 0037): у заявки с признаком
     # домен не ставит `done`, пока сотрудник не отметил «Оплачено». Отметка, а не
     # статус: это факт о деньгах, не стадия работы. Тройка `paid_*` — зеркало
-    # `claimed_*`; ставит её только человек из кабинета (P-9), снимать её нечем.
-    # Не финансовая запись: чек — в кассе отеля, денег платформа не видит (NG-3).
+    # `claimed_*`; ставит её человек из кабинета (P-9) или подписанное уведомление
+    # провайдера об онлайн-оплате (`paid_online`, spec 0112 §5, ADR-037 п. 3); снимать
+    # её нечем. Не финансовая запись: денег и карт платформа не видит (NG-3).
     payment_required: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     paid_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
     paid_by_display_name: Mapped[str | None] = mapped_column(String(255))
+    # «Оплачено» поставил провайдер (миграция 0124): `paid_by_user_id` тогда NULL.
+    paid_online: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     # Открытый спор с гостем (spec 0105 §2.4, миграция 0105): пока в будущем, обезличивание
     # стёртой учётки не трогает имена сотрудников на этой заявке. Ставит суперадмин SQL'ом.
     staff_names_hold_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
