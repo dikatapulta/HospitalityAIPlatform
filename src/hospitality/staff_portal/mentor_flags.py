@@ -31,7 +31,7 @@ DRAFT_EXAM_TEXT: Final = (
     "не утвердят. Заметили неточность — отметьте её под проверкой ответа."
 )
 # Утверждение по главам (spec 0110 §7 — пометка; остальное — запись
-# docs/founder-review/2026-12-23-pr0000-mentor-chapter-approval.md).
+# docs/founder-review/2026-12-23-pr1706-mentor-chapter-approval.md).
 ARTICLE_DRAFT_MARK: Final = "Статья из проекта — ещё не утверждена"
 APPROVED_LINE: Final = "Утверждена {date}, {position}"
 CHAPTERS_BADGE: Final = "Не все главы утверждены"
