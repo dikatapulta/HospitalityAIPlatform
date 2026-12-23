@@ -1,7 +1,7 @@
 """самозаселение: приглашения к заезду, ссылки заезда, отказы от писем; stay_bind_links.ask_room
 
 Revision ID: 0132
-Revises: 0127
+Revises: 0129
 Create Date: 2026-12-23
 
 Spec 0101 §4 (issue #1550, ADR-033), модуль `prearrival`:
@@ -30,7 +30,7 @@ from alembic import op
 from sqlalchemy.schema import SchemaItem
 
 revision = "0132"
-down_revision = "0127"
+down_revision = "0129"
 branch_labels = None
 depends_on = None
 

@@ -354,6 +354,10 @@ class TenantMembership(Base):
     # Доступ к табелю (spec 0096 §8): значение `TimesheetAccess` или None — раздела нет.
     # Ставит только суперадмин (`staff_timesheet_access`); уровень прав на табель не даёт.
     timesheet_access: Mapped[str | None] = mapped_column(String(16))
+    # Учётку стёрли только в этом отеле (ADR-008 §1, ревизия 23.12.2026, #162): у неё есть
+    # действующее членство в другом. Строки нет в «Сотрудниках», от этого момента проход
+    # ретеншна считает срок отеля (spec 0105 §2.2). Стёртую целиком метит `users.erased_at`.
+    erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
