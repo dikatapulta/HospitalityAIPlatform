@@ -215,6 +215,11 @@ async def test_keeper_adds_workers_schedules_and_maps_terminal_numbers(
     assert "Все номера с отметками сопоставлены" in page and 'data-unmap="17"' in page
     assert (await _post(client, f"{API}/clock-ids/unmap", {"clock_user_id": "17"}))[0] == 200
     assert "Номер 17 — 2 отметки с" in (await client.get(WORKERS)).text
+    # «Не работник» по ошибке — номер виден с «Отвязать» и возвращается в ожидающие.
+    assert 'data-unmap="99"' in page
+    assert (await _post(client, f"{API}/clock-ids/unmap", {"clock_user_id": "99"}))[0] == 200
+    page = (await client.get(WORKERS)).text
+    assert "Номер 99 — 1 отметка с" in page and 'data-unmap="99"' not in page
 
     # «Изменить» не трогает дату увольнения, «Уволен с…» — карточку; увольнение до приёма — 422.
     edit = {"full_name": "Абаев Ерлан Серикович", "hired_on": "2026-01-10"}

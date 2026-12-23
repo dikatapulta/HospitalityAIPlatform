@@ -179,6 +179,11 @@ async def workers_context(staff: StaffContext, config: TenantConfig) -> dict[str
             for row in unmapped
         ],
         "unmapped_banner": unmapped_banner(len(unmapped)) if unmapped else None,
+        # «Не работник» по ошибке снимает «Отвязать»: номер целиком — только ведущему.
+        "not_employee": [
+            {"value": number if keeper else None, "shown": shown_clock_number(number)}
+            for number in await timesheet_api.list_not_employee_clock_ids()
+        ],
         "today": today.isoformat(),
     }
 
