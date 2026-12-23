@@ -1,0 +1,12 @@
+{# Шапка реестра и карточки записки (#1683): вкладки и кнопки «Новая записка», «Объяснительная»,
+   «Затребовать объяснение» — одни и те же на обеих страницах, поэтому переход со списка на
+   записку страницу не сдвигает. Контекст — memos_list.list_context. data-hint — цели
+   «Помощника» (spec 0094 §4). #}
+<header class="memo-head">
+  <div class="memo-head-tabs">{% include "_memo_tabs.html" %}</div>
+  <div class="memo-list-head">
+    {% if demand_new_href %}<a class="btn btn-secondary" href="{{ demand_new_href }}" data-hint="memo-demand-new">{{ demand_button }}</a>{% endif %}
+    <a class="btn btn-secondary" href="{{ explanation_href }}" data-hint="memo-explanation-new">{{ explanation_button }}</a>
+    <a class="btn btn-primary" href="{{ new_href }}" data-hint="memo-new">Новая записка</a>
+  </div>
+</header>
