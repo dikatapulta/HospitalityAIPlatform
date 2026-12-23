@@ -37,8 +37,8 @@ def with_showroom(
     if showroom is None:
         return card | {"showroom": None}
     fields = showroom_card(showroom, request)
-    # Номера и желание — уже в строках карточки: `details` заявки их повторил бы.
-    return card | {"showroom": fields, "summary": fields["title"], "details": None}
+    # Номера и желание — уже в строках карточки: `details_lines` заявки их повторили бы.
+    return card | {"showroom": fields, "summary": fields["title"], "details_lines": []}
 
 
 def showroom_card(

@@ -25,6 +25,7 @@ from hospitality.ai.gateway.api import (
 )
 from hospitality.ai.gateway.provider import LlmProviderError
 from hospitality.ai.staff_help import ask as ask_module
+from hospitality.ai.staff_help import catalog
 from hospitality.ai.staff_help.ask import UNAVAILABLE_TEXT, UNKNOWN_TEXT, HistoryTurn, ask
 from hospitality.ai.staff_help.models import StaffHelpUnanswered
 from hospitality.ai.staff_help.tests.conftest import (
@@ -246,3 +247,13 @@ async def test_retention_deletes_unanswered_older_than_the_cutoff(hotel: uuid.UU
 
     assert stats.staff_help_unanswered_deleted == 1 and stats.steps_failed == 0
     assert await _unanswered(hotel) == ["новый вопрос"]
+
+
+def test_hotel_home_is_no_catalog_page() -> None:
+    """Главная отеля — не «Уведомления» (#1378): у кнопки пуша путь "", но сотрудник,
+    стоящий на главной, не на её странице — `current_page` пуст, «здесь» не о пуше."""
+    pages = list(catalog.CATALOG)
+
+    assert catalog.current_page_key("/staff/demo/", "demo", pages) is None
+    assert catalog.current_page_key("/staff/demo", "demo", pages) is None
+    assert catalog.current_page_key("/staff/demo/memos", "demo", pages) == "memos_waiting"
