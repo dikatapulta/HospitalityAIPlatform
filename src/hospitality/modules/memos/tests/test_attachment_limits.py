@@ -1,5 +1,6 @@
-"""Потолки вложений записки (spec 0077 §5.2, sec#62): объём неотправленных записей автора,
-проверка до чтения тела и одна «на основе» у возвращённой записки с вложениями."""
+"""Потолки вложений записки (spec 0077 §5.2, sec#62, sec#63): объём неотправленных записей
+автора — и копиями «на основе», проверка до чтения тела и одна «на основе» у возвращённой
+записки с вложениями."""
 
 # ruff: noqa: F811
 
@@ -7,13 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Iterable
 
 import pytest
 from sqlalchemy import func, select
 
 from hospitality.modules.memos import api as memos_api
-from hospitality.modules.memos import attachments
-from hospitality.modules.memos.models import Memo
+from hospitality.modules.memos import attachments, service
+from hospitality.modules.memos.attachments import CopiedAttachment
+from hospitality.modules.memos.models import Memo, MemoAttachment
 from hospitality.modules.memos.tests.conftest import Hotel, act, draft
 from hospitality.modules.memos.tests.test_attachments import (
     PDF,
@@ -137,3 +140,40 @@ async def test_returned_memo_without_files_keeps_new_drafts(accepting: Hotel) ->
         one = await memos_api.create_based_on(hotel.author, memo_id)
         two = await memos_api.create_based_on(hotel.author, memo_id)
     assert one.id != two.id and one.draft and two.draft
+
+
+async def test_based_on_copies_fit_the_unsent_ceiling(
+    accepting: Hotel, fake_file_storage: FakeFileStorageAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Копии «на основе» входят в потолок неотправленных (sec#63): нет места — отказ до
+    копирования; место заняли, пока шло копирование, — копии удаляются, черновика нет."""
+    hotel = accepting
+    source = await _returned_with_offer(hotel)
+    monkeypatch.setattr(attachments, "UNSENT_MAX_BYTES", len(PDF))
+    blocker = await _new_draft(hotel)
+    taken = await _attach(hotel, blocker, PDF, "занято.pdf")
+    stored = len(fake_file_storage.keys())
+    copy_files = service.copy_attachments
+
+    async def must_not_copy(rows: Iterable[MemoAttachment]) -> list[CopiedAttachment]:
+        raise AssertionError("копирование без места под потолком")
+
+    monkeypatch.setattr(service, "copy_attachments", must_not_copy)
+    with tenant_context(hotel.tenant_id), pytest.raises(AppError) as full:
+        await memos_api.create_based_on(hotel.author, source)
+    assert full.value.details == _FULL
+    assert (await _based_on_count(hotel, source), len(fake_file_storage.keys())) == (0, stored)
+
+    with tenant_context(hotel.tenant_id):
+        await memos_api.remove_attachment(hotel.author, blocker, taken)
+
+    async def copy_then_fill(rows: Iterable[MemoAttachment]) -> list[CopiedAttachment]:
+        copies = await copy_files(rows)
+        await _attach(hotel, blocker, PDF, "пока копировали.pdf")
+        return copies
+
+    monkeypatch.setattr(service, "copy_attachments", copy_then_fill)
+    with tenant_context(hotel.tenant_id), pytest.raises(AppError) as raced:
+        await memos_api.create_based_on(hotel.author, source)
+    assert raced.value.details == _FULL
+    assert (await _based_on_count(hotel, source), len(fake_file_storage.keys())) == (0, stored)
