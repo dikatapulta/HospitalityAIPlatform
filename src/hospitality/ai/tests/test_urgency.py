@@ -155,6 +155,11 @@ from hospitality.ai.urgency import EmergencyKind
         ("PRİZDEN KIVILCIMLAR ÇIKIYOR", EmergencyKind.FIRE, "tr"),
         ("odada yangın var", EmergencyKind.FIRE, "tr"),
         ("prizden duman çıkıyor", EmergencyKind.FIRE, "tr"),
+        # Латинская клавиатура без турецких букв: ç→c, ı→i, ş→s (ревью PR #1291).
+        ("kivilcim cikiyor prizden", EmergencyKind.FIRE, "tr"),
+        ("odada yangin var", EmergencyKind.FIRE, "tr"),
+        ("yanik plastik kokusu var", EmergencyKind.FIRE, "tr"),
+        ("yanmis kablo kokusu geliyor", EmergencyKind.FIRE, "tr"),
         ("बाथरूम का सॉकेट चिंगारी दे रहा है", EmergencyKind.FIRE, "hi"),
         ("कमरे में आग लगी है", EmergencyKind.FIRE, "hi"),
         ("कमरे में धुआँ है", EmergencyKind.FIRE, "hi"),
@@ -315,6 +320,8 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         # Пожарный выход и лестница, сигарета соседа, свет не горит — не пожар.
         "Yangın çıkışı nerede?",
         "yangın merdiveni nerede",
+        "yangin cikisi nerede?",
+        "Kivilcim Hanim ile gorusmek istiyorum",
         "sigara dumanı geliyor, odayı değiştirebilir miyim?",
         "Kıvılcım Hanım ile görüşmek istiyorum",
         "ışık yanmıyor",

@@ -325,13 +325,15 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     # «一起火锅» («вместе на хого») содержит «起火» — щит.
     (EmergencyKind.FIRE, "zh", r"着火|(?<!一)起火(?!锅)|失火|火灾|冒烟|火花"),
     (EmergencyKind.FIRE, "zh", r"烧焦[^，。！？,.!?\s]{0,6}?味|焦(?:臭|糊味)"),
-    # «Yangın çıkışı / merdiveni» — пожарный выход и лестница: вопрос, а не ЧП.
-    (EmergencyKind.FIRE, "tr", r"\byangın\w*\b(?!\s+(?:çıkış|merdiven))"),
+    # «Yangın çıkışı / merdiveni» — пожарный выход и лестница: вопрос, а не ЧП. Турецкие
+    # буквы — классом с латинской (ревью PR #1291): с латинской клавиатуры гость пишет
+    # «cikiyor», а не «çıkıyor»; ı/i склеивает сам IGNORECASE.
+    (EmergencyKind.FIRE, "tr", r"\byangın\w*\b(?!\s+(?:[çc]ıkı[şs]|merdiven))"),
     # «Sigara dumanı» — дым соседской сигареты: жалоба, а не пожар.
     (EmergencyKind.FIRE, "tr", r"(?<!sigara )(?<!nargile )\bduman\w*"),
     # «Kıvılcım» — ещё и имя: только с окончанием или глаголом.
-    (EmergencyKind.FIRE, "tr", r"\bkıvılcım(?:\w+|\s+(?:çık|saç|at|geli|var|ol)\w*)"),
-    (EmergencyKind.FIRE, "tr", rf"\b(?:yanık|yanmış)\s+(?:{_W}){{0,2}}?koku\w*"),
+    (EmergencyKind.FIRE, "tr", r"\bkıvılcım(?:\w+|\s+(?:[çc]ık|sa[çc]|at|geli|var|ol)\w*)"),
+    (EmergencyKind.FIRE, "tr", rf"\b(?:yanık|yanmı[şs])\s+(?:{_W}){{0,2}}?koku\w*"),
     (EmergencyKind.FIRE, "hi", rf"{_HI_BEFORE}(?:आग{_HI_AFTER}|चिंगार)"),
     (EmergencyKind.FIRE, "hi", rf"(?<!सिगरेट का )(?<!सिगरेट के ){_HI_BEFORE}धु(?:[ंँ]?आ|ए)"),
     (
