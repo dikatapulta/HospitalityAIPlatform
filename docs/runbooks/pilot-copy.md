@@ -22,7 +22,7 @@
 | Данные | синтетика | живые гости пилотного отеля |
 | Обновление | само, на каждый merge в `main` (CI) | только по слову основателя, руками, на метку кандидата — «[Выпуск в отель](#выпуск-в-отель-метка-кандидата-и-ветка-починок)» |
 | Ночной бэкап | cron 03:00 | cron 03:15 с путями копии — строка в «[Ночной бэкап](#ночной-бэкап)» |
-| Копия вне сервера | `make backup-fetch` → `backups/` | агент раз в час (ставит `make backup-fetch-pilot`) → `~/necturn-pilot-backups`, 14 суток; старше 48 ч — алерт ERR-OPS-023 — «[Копия вне сервера](#копия-вне-сервера-каждый-час)». На 23.12.2026 агент ещё смотрит на прежний сервер: до [hotel-server.md](hotel-server.md), 4.2 п. 7, копию забирают руками, а порога ERR-OPS-023 в `.env` нет |
+| Копия вне сервера | `make backup-fetch` → `backups/` | агент раз в час → `~/necturn-pilot-backups`, 14 суток; старше 48 ч — алерт ERR-OPS-023 — «[Копия вне сервера](#копия-вне-сервера-каждый-час)». **На 23.12.2026 агент ещё смотрит на прежний сервер**, а порога ERR-OPS-023 в `.env` нет: до [hotel-server.md](hotel-server.md), 4.2 п. 7, копию забирают руками — командой из того раздела, не `make backup-fetch-pilot` |
 | Telegram-бот | есть | **нет** (решение основателя 29.09): персонал работает в кабинете |
 
 Код отеля (slug) — только в `.env` копии (`TELEGRAM_TENANT_SLUG`), в
@@ -326,7 +326,10 @@ SENTRY_ENVIRONMENT` → `SENTRY_ENVIRONMENT=pilot`. Показало `staging` �
 что у нынешней, — откат только образом; ниже — сначала база, потом образ: порядок —
 «Запуск 01.12», абзац «Откат». Восстановление
 базы из снимка — [restore.md](restore.md), случай В, из каталога копии: там
-`<каталог>` — `/home/deploy/hospitality-pilot`, том БД — `hospitality-pilot_db_data`. Приёмка —
+`<каталог>` — `/home/deploy/hospitality-pilot`, том БД — `hospitality-pilot_db_data`, вход —
+`<ssh-хост>.necturn.com` вместо `-i ~/.ssh/staging-founder deploy@<IP>`, ключ age —
+`~/.config/age/hotel-server.key` вместо `hospitality-backup.key` (прежний открывает только дампы,
+снятые до переезда 23.12.2026). Приёмка —
 `curl` адреса копии из «Обновить копию», а не `make smoke-staging` из шага 7
 случая А: он проверяет staging. Новое поле конфига тенанта откат между метками
 не ломает: все метки новее PR #693 (#387) и незнакомое поле читают ([deploy.md](deploy.md),
@@ -352,20 +355,42 @@ SENTRY_ENVIRONMENT` → `SENTRY_ENVIRONMENT=pilot`. Показало `staging` �
 
 ### Копия вне сервера (каждый час)
 
+**Пока не сделан [hotel-server.md](hotel-server.md), 4.2 п. 7 (на 23.12.2026 не сделан), копию базы
+отеля с сервера никто сам не забирает.** Агент и `make backup-fetch-pilot` без трёх переменных ходят на прежний сервер: там
+каждую ночь снимается дамп остановленной базы, забор открывает его прежним ключом и пишет «OK» —
+о старой базе. Пока так, копию забирают руками, раз в день после ночного бэкапа, на Mac:
+
+```bash
+H=<ssh-хост>.necturn.com
+R="$(ssh "$H" 'ls -1t /home/deploy/hospitality-pilot/backups/hospitality-*.dump.age | head -1')"; echo "$R"
+scp -p "${H}:${R}" "${H}:${R%.dump.age}.files.tar.age" ~/necturn-pilot-backups/
+F=~/necturn-pilot-backups/"${R##*/}"
+age -d -i ~/.config/age/hotel-server.key "$F" | head -c 5; echo
+```
+
+Норма — `PGDMP` в конце, а метка в имени (UTC) — последней ночи: 03:15 по Алматы — это `T2215…Z`
+вчерашней даты. `no identity matched` — файл закрыт не ключом сервера отеля, копией не считается.
+`-p` хранит дату дампа: по ней файл удалится через 14 суток, как забранный агентом.
+
 Агент launchd `com.necturn.pilot-backup-fetch` на машине основателя раз в час и при входе
 в систему забирает свежайший `hospitality-*.dump.age` копии (и архив тома файлов рядом,
 если он есть) в `~/necturn-pilot-backups` (другой каталог — `PILOT_BACKUP_LOCAL_DIR`) и
-расшифровывает его в поток ключом основателя — тем же, что у staging. Уже скачанный дамп
+расшифровывает его в поток ключом основателя — `~/.config/age/hotel-server.key`, своим у сервера
+отеля ([secrets.md](secrets.md), 2а). Уже скачанный дамп
 не качается заново, но ключом проверяется каждый прогон. Проверив, ставит на сервере
 метку `backups/offsite-copy.stamp` со временем этого дампа; её возраст сторожит алертер
 копии — ERR-OPS-023 (issue #1061, разбор — [alerts.md](alerts.md#err-ops-023)). Сторожит
 сервер, а не ноутбук: выключенный или потерянный ноутбук о себе не скажет.
 
-**Поставить или обновить** — с машины основателя, из корня репозитория:
+**Поставить или обновить** — с машины основателя, из корня репозитория; хост `hotel-backup`, его ключ
+и service token заводит [hotel-server.md](hotel-server.md), 4.2 п. 7:
 
 ```bash
-make backup-fetch-pilot
+STAGING_HOST=hotel-backup STAGING_SSH_KEY=~/.ssh/hotel-backup BACKUP_AGE_KEY=~/.config/age/hotel-server.key make backup-fetch-pilot
 ```
+
+**Все три переменные — каждый раз.** Без них адрес и ключи берутся от staging: забор пойдёт на
+прежний сервер, напишет «OK» о старой базе и переставит туда же агента.
 
 Тот же забор руками; в конце он раскладывает скрипты агента в `~/.necturn/backup-agent`
 (launchd не читает `~/Desktop`, где лежит репозиторий), ставит агента заново и ждёт его
@@ -373,11 +398,11 @@ make backup-fetch-pilot
 работает …`; ошибка первого прогона — код 1 и хвост его лога. Остальные концовки — код
 выхода 1 и причина в тексте (нет ключа, нет `age`, дамп не зашифрован) — разбор как у
 staging, [restore.md](restore.md), «Шифрование». Ключ SSH у агента — без пароля: у него
-нет терминала, чтобы его спросить. Сменился адрес сервера, ключ SSH или ключ age (строки
-`.env`) — снова `make backup-fetch-pilot`: агент берёт их из прогона, который его ставил.
+нет терминала, чтобы его спросить. Сменился адрес сервера, ключ SSH или ключ age — снова эта
+команда с новыми значениями: агент берёт их из прогона, который его ставил.
 
 **Алерт включает строка в `.env` копии** — один раз, в каталоге копии на сервере, после
-первого удачного `make backup-fetch-pilot` (иначе алерт придёт сразу — по делу: метки
+первого удачного забора этой командой (иначе алерт придёт сразу — по делу: метки
 ещё нет):
 
 ```bash
@@ -399,9 +424,12 @@ docker compose -f docker-compose.staging.yml --env-file .env up -d alerter
 туда macOS агенту доступа не даёт. Только macOS: на другой машине скрипт
 остановится до скачивания.
 
-Проверить агентов: `launchctl print gui/$(id -u)/com.necturn.pilot-backup-fetch | grep -E 'state|last exit'`
-(то же для `com.necturn.pilot-backup-retention`); что делал забор — `tail ~/necturn-pilot-backups/fetch-agent.log`.
-Снять (после переезда в РК, когда копия больше не нужна) — сначала строку
+Проверить агентов: `launchctl print gui/$(id -u)/com.necturn.pilot-backup-fetch | grep -E 'state|last exit|STAGING_HOST'`
+— `STAGING_HOST => hotel-backup`; другой адрес — агент на прежнем сервере, и его «OK» не о базе отеля
+(для `com.necturn.pilot-backup-retention` — та же команда без `STAGING_HOST`); что делал забор —
+`tail ~/necturn-pilot-backups/fetch-agent.log`.
+Снять — только когда программа отель больше не обслуживает (переезд в РК не повод: копия вне сервера
+нужна и после него) — сначала строку
 `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` из `.env` копии, иначе через 48 ч придёт алерт, затем:
 `launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-fetch && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-fetch.plist && rm -r ~/.necturn/backup-agent`,
 `launchctl bootout gui/$(id -u)/com.necturn.pilot-backup-retention && rm ~/Library/LaunchAgents/com.necturn.pilot-backup-retention.plist && rm -f ~/necturn-pilot-backups/*.dump.age ~/necturn-pilot-backups/*.files.tar.age`.
@@ -1175,10 +1203,14 @@ WHERE slug = '<код-отеля>';
 ([ADR-006](../adr/ADR-006-hosting-data-residency-kz.md), редакция 04.12.2026) — тот же каталог,
 проект compose и туннель, поэтому процедуры этого рунбука там работают без правки, меняется
 только вход по SSH. Установка, приёмка мер и шаги дня переезда — [hotel-server.md](hotel-server.md).
+Находки безопасности sec#39 и sec#42 (раздел «Переезд на сервер отеля» приватного репозитория, разбор
+#1436) на 23.12.2026 открыты — прочитать до шага 4.2 п. 7.
 
 **Прежняя копия на staging-сервере** стоит до шага 4.3 того рунбука: `cloudflared`, `app`, `worker`
 и `alerter` остановлены, база и Redis работают. Не поднимать там `cloudflared`: у туннеля стало бы
-два коннектора, и часть гостей попадала бы в старую базу.
+два коннектора, и часть гостей попадала бы в старую базу. Его поднимают и `./deploy.sh`, и `up -d` без
+имени службы — там их не запускать; единственное исключение — «Откат до шага 4.3» того рунбука, где
+туннель сервера отеля сначала остановлен.
 
 ## Ротация кредов туннеля
 

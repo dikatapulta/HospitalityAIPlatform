@@ -551,12 +551,21 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    `/home/deploy/hospitality-pilot`.
 5. **`.env` и туннель копии — на сервер отеля.** Секреты в `.env` сервера — уже ключи копии (шаг
    2.5), поэтому файл не переносится, а правится: `PUBLIC_BASE_URL` — адрес копии,
-   `SENTRY_ENVIRONMENT=pilot`, вернуть строки, удалённые в 2.5, если они были у копии;
-   `BACKUP_AGE_RECIPIENT` остаётся новой парой. Прежний `.env` — рядом, `.env.hotel-test` (права
-   600), до 4.3. `FILE_ENCRYPTION_KEY` остаётся
+   `SENTRY_ENVIRONMENT=pilot`, вернуть `ALERT_HEARTBEAT_URL`, если строка была у копии (порог
+   `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS` вписывает п. 7, не раньше);
+   `BACKUP_AGE_RECIPIENT` остаётся новой парой. `FILE_ENCRYPTION_KEY` остаётся
    ключом копии: с новым перенесённые записки, реквизиты АВР и файлы не прочитать
    ([restore.md](restore.md), «Устройство бэкапов»). С копии — `cloudflared/config.yml`
-   и JSON по пути её `CLOUDFLARED_CREDS_FILE` (тем же путём, права 644). Затем
+   и JSON по пути её `CLOUDFLARED_CREDS_FILE` (тем же путём, права 644). Прежние три файла — рядом,
+   с окончанием `.hotel-test` (`.env.hotel-test` — права 600): они нужны откату, удаляет их 4.3, п. 4.
+   `.env` копии мог измениться после 2.5 — сверка с Mac печатает только имена разошедшихся строк,
+   без значений:
+   ```bash
+   envs() { ssh "$1" "grep -E '^[A-Z0-9_]+=' /home/deploy/hospitality-pilot/.env" | sort; }
+   comm -3 <(envs deploy@<IP-копии>) <(envs <ssh-хост>.necturn.com) | tr -d '\t' | sed 's/=.*//' | sort -u
+   ```
+   Норма — `BACKUP_AGE_RECIPIENT` и, если был у копии, `ALERT_OFFSITE_BACKUP_MAX_AGE_HOURS`; другое
+   имя — перенести значение строки с копии. Затем
    `./deploy.sh "$(grep '^APP_IMAGE=' .env | cut -d= -f2-)"`: снимок новым ключом, миграции —
    пустой проход, подъём, проверка туннеля.
 6. **Проверка.** `curl -s -o /dev/null -w '%{http_code}\n' https://app.necturn.com/health/ready`
@@ -578,6 +587,7 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    Затем `STAGING_HOST=hotel-backup STAGING_SSH_KEY=~/.ssh/hotel-backup BACKUP_AGE_KEY=~/.config/age/hotel-server.key make backup-fetch-pilot`
    — агент запоминает эти три значения ([pilot-copy.md](pilot-copy.md), «Копия вне сервера»).
    Дальше `make backup-fetch-pilot` — только с ними: без них агент снова смотрел бы на staging.
+   Пока этот пункт не сделан, копии вне сервера нет — забирать руками, команда — там же.
    Машина с `~/necturn-pilot-backups` из РК не вывозится (ADR-006, редакция 04.12, п. 7).
 8. **Тексты.** Merge PR текстов, метка починки и обновление копии уже на сервере отеля —
    [pilot-copy.md](pilot-copy.md), «Выпуск в отель» и «Обновить копию», с
@@ -597,7 +607,9 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    echo 'CREATE ROLE hospitality_app NOLOGIN;' | rehearsal
    ```
    На Mac — свежий ночной дамп агент (п. 7) уже забрал. Метка в имени — по UTC: бэкап в 03:15 по
-   Алматы — это `T2215…Z` вчерашней даты; дата старше — сначала разобраться с агентом:
+   Алматы — это `T2215…Z` вчерашней даты; дата старше — сначала разобраться с агентом. П. 7 ещё не
+   сделан — забрать руками ([pilot-copy.md](pilot-copy.md), «Копия вне сервера») и дальше в том же окне,
+   без строки `F=` ниже: `F` уже задана там, а последним по имени стоит дамп прежнего сервера:
    ```bash
    F="$(ls -1 ~/necturn-pilot-backups/hospitality-*.dump.age | tail -1)"; echo "$F"
    age -d -i ~/.config/age/hotel-server.key "$F" | ssh <ssh-хост>.necturn.com \
@@ -654,9 +666,15 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    `rm -rf <каталог или файл>` и проверку заново. Письмо отелю (п. 5) — после чистой проверки.
 3. В панели Hetzner — снимки и бэкапы сервера, если включены: удалить сделанные до п. 1.
 4. На Mac — файлы прежнего ключа: перенесённые в `backups/` репозитория (шаг 4.2, п. 4) и
-   скачанные агентом в `~/necturn-pilot-backups` до переезда (`ls -l --time-style=+%F`).
+   скачанные агентом с прежнего сервера. По дате их не отличить — до 4.2 п. 7 агент забирал их и
+   после переезда; команда печатает те, что ключом сервера отеля не открываются:
+   ```bash
+   for f in ~/necturn-pilot-backups/*.age; do age -d -i ~/.config/age/hotel-server.key "$f" >/dev/null 2>&1 || echo "$f"; done
+   ```
    Временный туннель: `cloudflared tunnel delete hospitality-hotel-test` и его DNS-запись в
-   панели Cloudflare.
+   панели Cloudflare. На сервере отеля — файлы проверочного туннеля, оставленные для отката (4.2,
+   п. 5), в `.env.hotel-test` — вторая копия секретов:
+   `find /home/deploy -name '*.hotel-test' -print -delete`, повтор — пусто.
 5. Письмо отелю в переписке по п. 7.1: сведения проверки перенесены (дата) и удалены с прежнего
    сервера вместе с резервными копиями (дата).
 
