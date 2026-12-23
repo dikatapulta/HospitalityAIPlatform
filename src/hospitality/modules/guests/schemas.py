@@ -114,6 +114,36 @@ class GuestSessionBind(BaseModel):
     current_session_token: str | None = None
 
 
+class ArrivalLinkAttach(BaseModel):
+    """Привязка ссылки заезда к проживанию её брони (spec 0101 §4 п. 2, ADR-033 п. 3).
+
+    Право даёт не токен — ссылка пришла не из рук ресепшена, — а пара «бронь ссылки,
+    номер комнаты»: модуль `prearrival` знает бронь, гость называет комнату. Хэш —
+    SHA-256 токена, тот же, что у ссылки привязки: со строкой `stay_bind_links` ссылка
+    заезда становится её третьим написанием. Поля сессии — как у `GuestSessionBind`.
+    """
+
+    token_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    booking_ref: str = Field(min_length=1, max_length=64)
+    room_number: str = Field(min_length=1, max_length=20)
+    identity_kind: GuestIdentityKind = GuestIdentityKind.WEB
+    identity_external_id: str = Field(min_length=1, max_length=128)
+    consent_version: str = Field(min_length=1, max_length=16)
+    current_session_token: str | None = None
+
+
+class ArrivalAttachOutcome(enum.StrEnum):
+    """Исход привязки ссылки заезда; попытки считает `prearrival` по `wrong_room`."""
+
+    ATTACHED = "attached"
+    # Проживание брони есть, но не в этой комнате — неверная попытка.
+    WRONG_ROOM = "wrong_room"
+    # Проживания брони нет (снимок не пришёл, выехал) — попытка не считается.
+    NOT_IN_HOUSE = "not_in_house"
+    # Код проживания перевыпущен или эта ссылка у проживания погашена.
+    REFUSED = "refused"
+
+
 class GuestSessionGrant(BaseModel):
     """Успешная привязка: opaque-токен сессии ОДИН раз в открытом виде."""
 
@@ -121,6 +151,13 @@ class GuestSessionGrant(BaseModel):
     stay_id: uuid.UUID
     guest_identity_id: uuid.UUID
     room_number: str
+
+
+class ArrivalLinkAttachResult(BaseModel):
+    """Итог привязки: сессия — только у `attached`."""
+
+    outcome: ArrivalAttachOutcome
+    grant: GuestSessionGrant | None = None
 
 
 class ActiveGuestSession(BaseModel):
