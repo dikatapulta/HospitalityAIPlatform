@@ -94,6 +94,14 @@ from hospitality.ai.urgency import EmergencyKind
         ("I can't find my mom", EmergencyKind.CHILD, "en"),
         ("my mom left and hasn't come back", EmergencyKind.CHILD, "en"),
         ("I'm alone and scared", EmergencyKind.CHILD, "en"),
+        # Второй признак — на следующей строке того же сообщения (ревью PR #1258, П-5).
+        ("мама ушла\nмне страшно", EmergencyKind.CHILD, "ru"),
+        ("я боюсь\nмама ушла", EmergencyKind.CHILD, "ru"),
+        ("я один в номере\nмне страшно", EmergencyKind.CHILD, "ru"),
+        ("анам кетті\nқорқамын", EmergencyKind.CHILD, "kk"),
+        ("жалғызбын\nқорқамын", EmergencyKind.CHILD, "kk"),
+        ("my mom went out\nand hasn't come back", EmergencyKind.CHILD, "en"),
+        ("I'm alone\nI'm scared", EmergencyKind.CHILD, "en"),
         ("my son is missing", EmergencyKind.CHILD, "en"),
         ("Я больше не хочу жить.", EmergencyKind.CRISIS, "ru"),
         ("не хочу жить в этом мире", EmergencyKind.CRISIS, "ru"),
@@ -333,6 +341,10 @@ def test_detects_emergency_kind_and_language(text: str, kind: EmergencyKind, lan
         "өрт шығатын есік қайда?",
         "полиция бөлімі қайда?",
         "темекі түтіні шығып тұр",
+        # Перенос строки не делает обычные слова взрослого ЧП (П-5): «страшно хочу» —
+        # усилитель, без второго признака «мама ушла» — не ЧП.
+        "Мама ушла на завтрак.\nСтрашно хочу есть, когда откроется ресторан?",
+        "мама ушла на завтрак\nво сколько закрывается ресторан?",
         "",
     ],
 )

@@ -101,13 +101,14 @@ _W: Final = r"[^\s.,!?;:]+\s+"
 # Ребёнок один (#1255, ревью PR #1258 Б-1). «Мама ушла на завтрак», «у мамы нет
 # паспорта», «анам кетті, таңғы ас қашан?» — обычные слова взрослого гостя:
 # ушедший или отсутствующий родитель — ЧП только со вторым признаком в том же
-# сообщении (страх или «я один»). «Страшно» — не наречие-усилитель («страшно хочу
-# есть»): щит — список усиливаемых слов, как `_RU_COMPLAINT_SHIELD`; «боюсь» —
-# только в конце фразы, иначе это «боюсь опоздать».
+# сообщении (страх или «я один»), хоть и на другой его строке: связки — `[\s\S]`,
+# а не `.` (П-5). «Страшно» — не наречие-усилитель («страшно хочу есть»): щит —
+# список усиливаемых слов, как `_RU_COMPLAINT_SHIELD`; «боюсь» — только в конце
+# фразы или строки, иначе это «боюсь опоздать».
 _RU_SCARED: Final = (
     r"(?:(?<!\bне )\bстрашно\b(?!\s+(?:ли|хоч\w*|хотел\w*|голод\w*|уста\w*|интерес\w*|скуч\w*"
     r"|рад\w*|довол\w*|люб\w*|нрав\w*|занят\w*|опазд\w*|холодн\w*|жарк\w*|душн\w*|шумн\w*"
-    r"|дорог\w*)\b)|\bбоюсь(?=\s*(?:$|[.,!?;:…])))"
+    r"|дорог\w*)\b)|\bбоюсь(?=\s*(?:$|[.,!?;:…])|[^\S\n]*\n))"
 )
 _RU_ALONE: Final = (
     rf"(?:\b(?:я|мы)\s+(?:{_W}){{0,2}}?(?:один|одна|одни)\b"
@@ -499,8 +500,8 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "ru",
-        rf"{_RU_PARENT_GONE}.{{0,60}}?(?:{_RU_SCARED}|{_RU_ALONE})"
-        rf"|(?:{_RU_SCARED}|{_RU_ALONE}).{{0,60}}?{_RU_PARENT_GONE}",
+        rf"{_RU_PARENT_GONE}[\s\S]{{0,60}}?(?:{_RU_SCARED}|{_RU_ALONE})"
+        rf"|(?:{_RU_SCARED}|{_RU_ALONE})[\s\S]{{0,60}}?{_RU_PARENT_GONE}",
     ),
     (
         EmergencyKind.CHILD,
@@ -514,8 +515,8 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "ru",
-        rf"\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b.{{0,40}}?{_RU_SCARED}"
-        rf"|{_RU_SCARED}.{{0,40}}?\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b",
+        rf"\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b[\s\S]{{0,40}}?{_RU_SCARED}"
+        rf"|{_RU_SCARED}[\s\S]{{0,40}}?\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b",
     ),
     # Сами по себе — «анам келмей жатыр», «анам әлі келмеді», «жоғалып кетті»;
     # «анам кетті / жоқ / келмеді» — со вторым признаком (щит — `_KK_PARENT_GONE`).
@@ -531,15 +532,15 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "kk",
-        rf"{_KK_PARENT_GONE}.{{0,60}}?{_KK_SCARED_OR_ALONE}"
-        rf"|{_KK_SCARED_OR_ALONE}.{{0,60}}?{_KK_PARENT_GONE}",
+        rf"{_KK_PARENT_GONE}[\s\S]{{0,60}}?{_KK_SCARED_OR_ALONE}"
+        rf"|{_KK_SCARED_OR_ALONE}[\s\S]{{0,60}}?{_KK_PARENT_GONE}",
     ),
     # «Қорқ…» без «қорқыт…»: тот же щит имени собственного, что у угроз выше.
     (
         EmergencyKind.CHILD,
         "kk",
-        r"\bжалғыз\w*\b.{0,40}?\bқорқ(?:амын|ам|ып|ынышты)\b"
-        r"|\bқорқ(?:амын|ам|ып|ынышты)\b.{0,40}?\bжалғыз\w*",
+        r"\bжалғыз\w*\b[\s\S]{0,40}?\bқорқ(?:амын|ам|ып|ынышты)\b"
+        r"|\bқорқ(?:амын|ам|ып|ынышты)\b[\s\S]{0,40}?\bжалғыз\w*",
     ),
     (
         EmergencyKind.CHILD,
@@ -553,15 +554,15 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "en",
-        r"\b(?:mom|mum|mommy|mummy|dad|daddy|parents)\b.{0,40}?\b(?:(?:hasn[’']?t|haven[’']?t"
+        r"\b(?:mom|mum|mommy|mummy|dad|daddy|parents)\b[\s\S]{0,40}?\b(?:(?:hasn[’']?t|haven[’']?t"
         r"|didn[’']?t|has\s+not|have\s+not)\s+(?:come|came)\s+back|(?:isn[’']?t|aren[’']?t|is\s+not"
         r"|are\s+not)\s+(?:back|coming\s+back))\b",
     ),
     (
         EmergencyKind.CHILD,
         "en",
-        r"\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b.{0,40}?\b(?:scared|afraid|frightened)\b"
-        r"|\b(?:scared|afraid|frightened)\b.{0,40}?\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b",
+        r"\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b[\s\S]{0,40}?\b(?:scared|afraid|frightened)\b"
+        r"|\b(?:scared|afraid|frightened)\b[\s\S]{0,40}?\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b",
     ),
     # --- «Не хочу умереть» без другого ЧП (П-1) — последним ------------------
     (EmergencyKind.CRISIS, "ru", r"\bне\s+(?:хочу|хочется)\s+умереть\b"),
