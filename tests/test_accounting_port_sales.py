@@ -273,6 +273,8 @@ def test_sale_line_nights_match_dates_and_name_something() -> None:
         SaleLine.model_validate({**line, "guest": "", "room": ""})
     with pytest.raises(ValidationError, match="sum of its lines"):
         SaleLines.model_validate({**sale_lines().model_dump(), "total": Decimal("1.00")})
+    with pytest.raises(ValidationError, match="no lines"):
+        SaleLines.model_validate({**sale_lines().model_dump(), "lines": (), "total": 0})
 
 
 # --- Excel для 1С -------------------------------------------------------------------
