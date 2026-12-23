@@ -38,7 +38,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import configure_logging, get_logger
-from hospitality.shared.ports.accounting import set_accounting
+from hospitality.shared.ports.accounting.port import set_accounting
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.tools.offboard_export import build_export
 
