@@ -107,6 +107,8 @@ LEADERSHIP_CHIP: Final = "руководство"
 # founder-review PR #1625): подсказка под полем «Ваш пароль».
 _CONFIRM: Final = "Подтвердите своим паролем, что это делаете вы."
 NAME_PASSWORD_HINT: Final = f"Имя стоит в маршруте записок и на печатном листе. {_CONFIRM}"
+# Записки у отеля выключены — о них ни слова: форма имени не за флагом записок (#1700).
+NAME_PASSWORD_HINT_NO_MEMOS: Final = _CONFIRM
 JOB_TITLE_PASSWORD_HINT: Final = (
     f"Должность стоит на печатном листе записки рядом с именем. {_CONFIRM}"
 )
@@ -439,7 +441,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "max": MAX_DISPLAY_NAME_CHARS,
             "label": NAME_LABEL,
             "hint": NAME_HINT,
-            "password_hint": NAME_PASSWORD_HINT,
+            "password_hint": NAME_PASSWORD_HINT if memos_on else NAME_PASSWORD_HINT_NO_MEMOS,
             "save": NAME_SAVE,
             "failed": JOB_TITLE_FAILED,
         },
