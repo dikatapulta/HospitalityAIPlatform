@@ -33,7 +33,7 @@ class EmergencyKind(enum.StrEnum):
     """Вид ЧП — для логов и метрик (spec 0034 §1).
 
     Персонал видит одно «🚨 ЧП», гость — один текст на любой вид, кроме
-    кризиса: у него свой (§3, #1255). Вид нужен, чтобы по логам было видно,
+    кризиса и лифта: у них свои (§3, #1255, #1694). Вид нужен, чтобы по логам было видно,
     на чём перехват срабатывает и не начал ли он ловить лишнее.
     """
 
@@ -693,6 +693,24 @@ _CRISIS: Final[dict[str, str]] = {
         "right now from your room phone, or go to the front desk. They'll listen and help."
     ),
 }
+# Текст застрявшему в лифте (вариант окна — docs/founder-review/
+# 2026-12-23-pr0000-lift-text.md): из кабины не позвонить с телефона в номере и не
+# дойти до стойки — кнопка связи в кабине и мобильный, номер — строкой 📞 ниже.
+# Маркеры лифта — только ru/kk/en, поэтому и языков три.
+_LIFT: Final[dict[str, str]] = {
+    "ru": (
+        "Нажмите в кабине кнопку связи с диспетчером и позвоните на ресепшен "
+        "с мобильного телефона. Не пытайтесь выбраться сами."
+    ),
+    "kk": (
+        "Кабинадағы диспетчермен байланыс түймесін басып, ұялы телефоннан ресепшнге "
+        "қоңырау шалыңыз. Өз бетіңізше шығуға тырыспаңыз."
+    ),
+    "en": (
+        "Press the alarm button inside the lift and call reception from your mobile "
+        "phone. Don't try to get out on your own."
+    ),
+}
 _RECEPTION_LABEL: Final[dict[str, str]] = {
     "ru": "Ресепшен",
     "kk": "Ресепшн",
@@ -733,24 +751,28 @@ def emergency_reply(
     reception_room_dial: str | None = None,
     kind: EmergencyKind | None = None,
 ) -> str:
-    """Текст ЧП-перехвата (spec 0034 §3); у кризиса — свой (#1255).
+    """Текст ЧП-перехвата (spec 0034 §3); у кризиса и лифта — свои (#1255, #1694).
 
     `reception_phone` — `TenantConfig.reception_phone`; не задан — строки с
     номером нет вовсе («📞 Ресепшен: —» это не контакт). `reception_room_dial` —
     `TenantConfig.reception_room_dial`, что набрать на телефоне в номере; не задан
     — фраза без цифры. Текст действует и без обоих: «позвоните с телефона в
-    номере или подойдите к стойке» от настроек не зависит.
+    номере или подойдите к стойке» от настроек не зависит. У лифта цифры нет
+    никогда: телефона в номере в кабине нет.
 
-    Язык — по таблице выбранного текста: у общего текста их шесть, у кризиса —
-    три (маркеров кризиса на zh/tr/hi нет); чего в таблице нет — русский.
+    Язык — по таблице выбранного текста: у общего текста их шесть, у кризиса и
+    лифта — три (их маркеров на zh/tr/hi нет); чего в таблице нет — русский.
     """
     crisis = kind is EmergencyKind.CRISIS
-    if reception_room_dial:
+    dial = None if kind is EmergencyKind.LIFT else reception_room_dial
+    if kind is EmergencyKind.LIFT:
+        texts = _LIFT
+    elif dial:
         texts = _CRISIS_DIAL if crisis else _GO_TO_RECEPTION_DIAL
     else:
         texts = _CRISIS if crisis else _GO_TO_RECEPTION
     code = language if language in texts else FALLBACK_LANGUAGE
-    lines = [texts[code].format(dial=reception_room_dial) if reception_room_dial else texts[code]]
+    lines = [texts[code].format(dial=dial) if dial else texts[code]]
     if reception_phone:
         lines.append(f"📞 {_RECEPTION_LABEL[code]}: {reception_phone}")
     return "\n".join(lines)

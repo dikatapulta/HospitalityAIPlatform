@@ -400,8 +400,8 @@ def test_emergency_reply_without_room_dial_names_no_digit() -> None:
 def test_crisis_reply_hears_the_guest_and_sends_to_reception() -> None:
     """У кризиса свой текст (#1255): сначала — что человека услышали.
 
-    Действие то же, что у ЧП, — ресепшен с цифрой и телефоном; лифт и ребёнок
-    получают общий текст.
+    Действие то же, что у ЧП, — ресепшен с цифрой и телефоном; ребёнок получает
+    общий текст.
     """
     reply = urgency.emergency_reply(
         "ru", "+7 727 000 00 00", reception_room_dial="0", kind=EmergencyKind.CRISIS
@@ -412,11 +412,34 @@ def test_crisis_reply_hears_the_guest_and_sends_to_reception() -> None:
         "Там выслушают и помогут.\n"
         "📞 Ресепшен: +7 727 000 00 00"
     )
-    for kind in (EmergencyKind.LIFT, EmergencyKind.CHILD):
-        assert urgency.emergency_reply("ru", None, kind=kind) == urgency.emergency_reply("ru", None)
+    assert urgency.emergency_reply("ru", None, kind=EmergencyKind.CHILD) == urgency.emergency_reply(
+        "ru", None
+    )
 
 
-@pytest.mark.parametrize("kind", [None, EmergencyKind.CRISIS])
+def test_lift_reply_sends_to_call_button_and_mobile() -> None:
+    """Из кабины не позвонить с телефона в номере и не подойти к стойке (#1694):
+    кнопка связи в кабине и мобильный — строка 📞; цифры из номера нет."""
+    reply = urgency.emergency_reply(
+        "ru", "+7 727 000 00 00", reception_room_dial="0", kind=EmergencyKind.LIFT
+    )
+    assert reply == (
+        "Нажмите в кабине кнопку связи с диспетчером и позвоните на ресепшен "
+        "с мобильного телефона. Не пытайтесь выбраться сами.\n"
+        "📞 Ресепшен: +7 727 000 00 00"
+    )
+    for language in ("ru", "kk", "en"):
+        for dial in (None, "0"):
+            text = urgency.emergency_reply(
+                language, None, reception_room_dial=dial, kind=EmergencyKind.LIFT
+            )
+            assert text == urgency._LIFT[language]
+            assert "0" not in text
+    assert "в номере" not in urgency._LIFT["ru"]
+    assert "стойк" not in urgency._LIFT["ru"]
+
+
+@pytest.mark.parametrize("kind", [None, EmergencyKind.CRISIS, EmergencyKind.LIFT])
 @pytest.mark.parametrize(
     ("language", "staff_word"),
     [
@@ -496,6 +519,8 @@ def test_every_marker_language_has_its_own_text() -> None:
         crisis = kind is EmergencyKind.CRISIS
         with_dial = urgency._CRISIS_DIAL if crisis else urgency._GO_TO_RECEPTION_DIAL
         without_dial = urgency._CRISIS if crisis else urgency._GO_TO_RECEPTION
+        if kind is EmergencyKind.LIFT:
+            assert language in urgency._LIFT, (kind, language)
         assert language in with_dial, (kind, language)
         assert language in without_dial, (kind, language)
         assert language in urgency._RECEPTION_LABEL, (kind, language)
@@ -523,3 +548,4 @@ def test_unknown_language_degrades_to_russian(language: str | None) -> None:
     assert urgency.emergency_reply(
         language, None, kind=EmergencyKind.CRISIS
     ) == urgency.emergency_reply("ru", None, kind=EmergencyKind.CRISIS)
+    assert urgency.emergency_reply(language, None, kind=EmergencyKind.LIFT) == urgency._LIFT["ru"]
