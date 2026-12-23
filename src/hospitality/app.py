@@ -29,6 +29,7 @@ from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.mailbox import build_mailbox
 from hospitality.integrations.market_report import build_market_report_reader
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
+from hospitality.integrations.speech import build_speech
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.virus_scan import build_virus_scanner
 from hospitality.integrations.weather import build_weather
@@ -57,6 +58,7 @@ from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox
 from hospitality.shared.ports.market_report import set_market_report_reader
 from hospitality.shared.ports.pms import set_pms
+from hospitality.shared.ports.speech import set_speech
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.virus_scan import set_virus_scanner
 from hospitality.shared.ports.weather import set_weather
@@ -105,6 +107,8 @@ def create_app() -> FastAPI:
     set_mailbox(build_mailbox(get_settings()))
     # Отчёт о рынке (spec 0100 §8): файл руководителя отдела разбирает адаптер порта.
     set_market_report_reader(build_market_report_reader())
+    # Речь «Наставника» (ADR-035): распознавание и озвучка в кабинете, только app.
+    set_speech(build_speech())
     # Описание API (`/docs`, `/redoc`, `/openapi.json`) — только в dev (ADR-006
     # §7 п. 7, #487): снаружи это карта всех маршрутов, включая вход суперадмина.
     docs_enabled = get_settings().sentry_environment == _DEV_ENVIRONMENT
