@@ -43,7 +43,6 @@ from hospitality.channels.common.store import (
 from hospitality.channels.telegram import notifications as telegram_notifications
 from hospitality.channels.telegram import redelivery as telegram_redelivery
 from hospitality.channels.telegram import reopen_notice as telegram_reopen_notice
-from hospitality.channels.telegram import staff_card as telegram_staff_card
 from hospitality.channels.telegram.tests.conftest import RecordingSender
 from hospitality.channels.web.documents import messages as act_request_messages
 from hospitality.channels.web.menu import messages as room_service_messages
@@ -162,17 +161,15 @@ def sender() -> RecordingSender:
     recording = RecordingSender()
     model = MockLlmProvider(text="Перевод")
     subscribe(CanaryCreated, echo_canary_created)
+    telegram_notifications.register(
+        sender=recording, default_staff_chat_id=STAFF_CHAT, translate_provider=model
+    )
+    telegram_reopen_notice.register(sender=recording, translate_provider=model)
     telegram_redelivery.register(sender=recording)
     act_request_messages.register()
     room_service_messages.register()
     table_booking_messages.register()
     subscribe(requests_api.RequestStatusChanged, table_booking_api.withdraw_answer_on_reopen)
-    # Telegram — последним, как в воркере: сбой Bot API не прерывает подписчиков базы.
-    telegram_notifications.register(
-        sender=recording, default_staff_chat_id=STAFF_CHAT, translate_provider=model
-    )
-    telegram_reopen_notice.register(sender=recording, translate_provider=model)
-    telegram_staff_card.register(sender=recording)
     return recording
 
 
