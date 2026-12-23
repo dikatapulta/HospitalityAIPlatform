@@ -348,7 +348,9 @@ def deposit_cells(memo: dict[str, Any]) -> list[str]:
     """Ячейки полей и расчёта последней редакции, как их ставит лист; без частей
     «deposit:» — пусто."""
     found = {}
-    for part in latest_content(memo):
+    # Только хвост после маршрута, как у вложений: тема или текст, начатые с «deposit:», —
+    # не поля возврата.
+    for part in latest_content(memo)[6:]:
         if part.startswith(DEPOSIT_PREFIX):
             name, _, value = part[len(DEPOSIT_PREFIX) :].partition(":")
             found[name] = value
