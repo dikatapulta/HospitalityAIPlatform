@@ -1,0 +1,36 @@
+{# «Наставник» → «Без ответа» (spec 0110 §3.3 п. 3; #1613) — только менеджеру: вопросы
+   «Спросить», на которые в кодексе не нашлось статьи, — по ним дописывают кодекс. Контекст —
+   mentor_unanswered.unanswered_context. Имён нет — только текст и дата по часам отеля.
+   Своего JS нет: вкладка только читает (канон — staff_help_unanswered.html). #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ tab_title }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block brand %}{{ tab_title }} · {{ tenant_name }}{% endblock %}
+
+{% block content %}
+{% include "_mentor_tabs.html" %}
+<h2 class="section-title">{{ tab_title }}</h2>
+{% if unanswered_rows %}
+<p class="hint">{{ unanswered_hint }}</p>
+<div class="table-wrap">
+<table class="data-table">
+  <thead>
+    <tr><th scope="col">Когда</th><th scope="col">Вопрос</th></tr>
+  </thead>
+  <tbody>
+    {% for row in unanswered_rows %}
+    <tr><td>{{ row.created }}</td><td>{{ row.question }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon mentor-empty-icon" aria-hidden="true">{{ icon("help", 20) }}</span>
+  <p class="empty-title">{{ unanswered_empty }}</p>
+  <p class="empty-sub">{{ unanswered_empty_sub }}</p>
+</div></div>
+{% endif %}
+{% endblock %}
