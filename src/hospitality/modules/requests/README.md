@@ -17,7 +17,7 @@
 | `models.py` | `RequestCategory`, `ServiceRequest` — тенантные таблицы (канон RLS Task 0009); `RequestStatus` — жизненный цикл; `ServiceRequestOrigin` — источник заявки; `CancelReason` и `CANCEL_REASON_LABELS` — причина отмены и её подписи персоналу (spec 0057) |
 | `service.py` | `create_category`, `rename_category`, `create_request`, `change_request_status`, `transfer_request`, `get_request`, `list_requests`, `list_categories`, `find_open_requests_by_daily_number`, `list_open_requests_by_ids`, `list_requests_by_ids`, `list_unclaimed_requests`, `list_stalled_requests`, `list_open_requests`, `list_requests_created_since`, `list_requests_closed_since`, `anonymize_expired_request_texts`; карта переходов `STATUS_TRANSITIONS`; присвоение дневного номера; коды ошибок |
 | `day_summary.py` | `day_summary(service_day, *, category_ids=None)` + схемы `RequestsDaySummary` / `DayServiceCounts` — числа заявок за сутки отеля (spec 0035 §6). Отдельным файлом, а не в `service.py`: тот и без него за границей R-3 (~400 строк) |
-| `payment.py` | `mark_request_paid` — отметка «Оплачено» (spec 0038 Р-2). Отдельным файлом по той же причине, что `day_summary.py` |
+| `payment.py` | `mark_request_paid` — отметка «Оплачено» сотрудником (spec 0038 Р-2), `mark_request_paid_online` — по уведомлению провайдера (spec 0112 §5). Отдельным файлом по той же причине, что `day_summary.py` |
 | `direction.py` | `direct_request` — «Направить» невзятую заявку сотруднику (spec 0053 §4а, #856): `directed_to_*` и строка журнала `request_directed`. Отдельным файлом по той же причине |
 | `staff_stats.py` | `staff_stats(*, since, until, category_ids)` + схема `StaffStatsRow` — итоги по сотруднику за период из журнала изменений (spec 0065 §2.2). Отдельным файлом по той же причине |
 | `period_summary.py` | `period_summary(first_day, last_day)` + схемы `RequestsPeriodSummary` / `PeriodCounts` / `ServicePeriodCounts` — числа заявок за дни отеля для листа «Отчёт» (spec 0083 §2.3). Предикат просрочки, границы суток и конфиг — из `day_summary.py`, второй копии нет |
@@ -31,7 +31,7 @@
 | `remainder.py` | `complete_with_remainder` — «Готово» с остатком: закрытие исходной и заявка на остаток одной транзакцией ([spec 0079](../../../../docs/specs/0079-partial-completion-remainder.md) §2.1, #58). Отдельным файлом по той же причине; общие куски с `service.py` — `_apply_status_change` и `_insert_request` (тело перехода и вставки в сессии вызывающего) |
 | `reopen.py` | `reopen_request`, `can_reopen`, `reopen_allowed`, `list_remainder_parent_ids`, `REOPEN_WINDOW`, `MAX_REOPENS` — «Вернуть в работу» выполненную: `done → in_progress` в течение суток после закрытия, не больше двух раз и не закрытие с остатком ([spec 0080](../../../../docs/specs/0080-reopen-done-request.md) §2, #1183). Отдельным файлом по той же причине |
 | `events.py` | `RequestCreated`, `RequestStatusChanged`, `RequestCategoryChanged` (канон событий Task 0010; передача — spec 0042), `RequestPaymentMarked` (spec 0038); `RequestInitiator` (spec 0025) |
-| `schemas.py` | Pydantic-схемы границ: `*Create` на входе, `*Read` на выходе (R-6); страница списка `ServiceRequestPage`; `FloorScope` — срез лент по этажам (spec 0053 §2). `ServiceRequestRead` отдаёт `origin`, `claimed_at`, `closed_at`, `claimed_by_*`, `directed_to_*` (кому направили, spec 0053 §4а), `closed_by_display_name` (карточка заказа показывает, кто нажал каждый шаг, spec 0038 §5; до неё наружу уходил только момент закрытия), оплату — `payment_required`, `paid_at`, `paid_by_display_name` — и напоминания гостя `guest_reminder_count`, `guest_reminded_at` (spec 0070 §3), исходную заявку остатка `parent_request_id` (spec 0079), число возвратов в работу `reopen_count` (spec 0080); `RemainderOutcome` — итог «Готово» с остатком. Id пользователей закрывшего и отметившего оплату наружу не уходят |
+| `schemas.py` | Pydantic-схемы границ: `*Create` на входе, `*Read` на выходе (R-6); страница списка `ServiceRequestPage`; `FloorScope` — срез лент по этажам (spec 0053 §2). `ServiceRequestRead` отдаёт `origin`, `claimed_at`, `closed_at`, `claimed_by_*`, `directed_to_*` (кому направили, spec 0053 §4а), `closed_by_display_name` (карточка заказа показывает, кто нажал каждый шаг, spec 0038 §5; до неё наружу уходил только момент закрытия), оплату — `payment_required`, `paid_at`, `paid_by_display_name`, `paid_online` — и напоминания гостя `guest_reminder_count`, `guest_reminded_at` (spec 0070 §3), исходную заявку остатка `parent_request_id` (spec 0079), число возвратов в работу `reopen_count` (spec 0080); `RemainderOutcome` — итог «Готово» с остатком. Id пользователей закрывшего и отметившего оплату наружу не уходят |
 | `router.py` | **CANONICAL ENDPOINT** (Task 0013): HTTP API `/api/v1/requests` поверх `service.py` |
 | `tests/` | Жизненный цикл, публикация событий, изоляция тенантов, HTTP API, метки времени и «кто закрыл» (`test_measurability.py`), числа сводки дня (`test_day_summary.py`), числа листа «Отчёт» за период (`test_period_summary.py`), возврат в очередь и передача (`test_handover.py`), граница службы — срезы лент в SQL и `ERR-REQUESTS-007` под блокировкой строки (`test_service_scope.py`), оплата при выполнении, повтор по `request_id` и `only_from` с гонкой (`test_payment.py`), счёт квоты по дню отеля (`test_quota.py`), итоги по сотруднику — возврат, передача, срок службы строки взятия, граница старшего (`test_staff_stats.py`), снимок служб создателя и выборка «Отправленных» (`test_sent.py`), счёт напоминаний гостя — гонка, закрытая, RLS — и их выборка (`test_reminders.py`), дописывание в подробности только невзятой и без обрезки (`test_details.py`), «Готово» с остатком — поля остатка, два события, журнал, отказ без остатка, повтор при коллизии номера (`test_remainder.py`), «Вернуть в работу» — снятые метки закрытия, событие и журнал, сутки, заявка формы, только `done`, устаревшее «Взять», итоги по сотруднику, третий возврат и закрытие с остатком — отказ, остатки чужого отеля не видны (`test_reopen.py`), фото к заявке — предел пять и гонка, закрытая, повтор, чужой файл и назначение, каскад удаления файла, RLS, граница службы при чтении (`test_photos.py`) |
 
@@ -203,6 +203,14 @@
   как у `change_request_status` (`ERR-REQUESTS-007` под той же блокировкой
   строки; ревью PR #497, Н-4). Снять отметку нечем. Не финансовая запись: чек —
   в кассе отеля (NG-3). Кнопка — карточка заказа кабинета (spec 0038 §6 PR 6).
+- `mark_request_paid_online(request_id) -> OnlinePaymentOutcome` — «Оплачено» по
+  подписанному уведомлению провайдера (spec 0112 §5, ADR-037 п. 3): к `new` или
+  `in_progress` заявке с признаком без отметки — `paid_at`, `paid_online`, имя
+  `ONLINE_PAYMENT_DISPLAY_NAME`, строка журнала «Оплачено онлайн» без личности
+  (`request_paid_online`, `record_automatic_action`) и `request.payment_marked` той же
+  транзакцией под той же блокировкой строки. Отметка онлайн уже стоит —
+  `already_marked`; оплачена у двери, закрыта или без признака — `not_applicable`
+  (возврат решает подписчик). Зовёт подписчик `room_service` на `payment.succeeded`.
 - `append_request_details(request_id, line) -> ServiceRequestRead | None` —
   дописать `line` новой строкой в `details` заявки в статусе `new` (`details.py`,
   spec 0039 §2.5, #863): так дедупликация эскалаций не теряет новую просьбу гостя.
@@ -428,7 +436,8 @@ new ⇄ in_progress ⇄ done
   `guest`/`staff`/`service`/None, кто инициировал переход; по нему подписчики выбирают
   адресата — гостя не извещают о его собственной отмене, персонал — извещают),
   `request.payment_marked` (`RequestPaymentMarked`: request_id — сотрудник
-  отметил оплату, spec 0038; подписчик — сообщение гостю, PR 5 серии).
+  отметил оплату, spec 0038, или пришла онлайн-оплата, spec 0112; подписчик —
+  сообщение гостю, PR 5 серии).
   Публикация — атомарно с бизнес-записью (P-6, outbox ADR-005).
 - Потребляет: ничего. Подписчики (уведомление службы и подтверждение гостю —
   `channels/telegram/notifications.py`, Task 0017) регистрируются composition
@@ -484,7 +493,8 @@ new ⇄ in_progress ⇄ done
   (UUID, NULL — FK на `users`, ondelete SET NULL) + `paid_by_display_name`
   (VARCHAR(255), NULL — PII сотрудника, docs/PII_REGISTRY.md); CHECK
   `ck_service_requests_paid_requires_payment` (`paid_at IS NULL OR
-  payment_required`; все четыре — spec 0038 §3 / миграция `0037`),
+  payment_required`; все четыре — spec 0038 §3 / миграция `0037`), `paid_online`
+  (BOOLEAN NOT NULL DEFAULT false — отметку поставил провайдер; миграция `0138`),
   `created_by_service_keys` (VARCHAR(63)[] NOT NULL DEFAULT `'{}'` — службы
   создателя формой на момент создания; ключи, не ПД; `server_default` навсегда —
   откат образа; spec 0063 §2 / миграция `0056`), `guest_reminder_count` (INT NOT NULL

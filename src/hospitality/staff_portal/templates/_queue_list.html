@@ -58,6 +58,7 @@
       <span class="queue-row-action request-list-only">
         {% if card.order %}
         {% if card.order.can_accept %}<button type="button" class="btn btn-secondary" data-action="claim">Иду за оплатой</button>
+        {% elif card.order.can_take %}<button type="button" class="btn btn-secondary" data-action="claim">Взять заказ</button>
         {% elif card.order.can_mark_paid %}<button type="button" class="btn btn-secondary" data-action="paid">Оплачено</button>
         {% elif card.order.can_deliver %}<button type="button" class="btn btn-secondary" data-action="deliver">Доставлено</button>{% endif %}
         {% elif card.booking %}
