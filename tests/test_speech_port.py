@@ -2,10 +2,11 @@
 
 Канон — `tests/test_file_storage_port.py`: один набор на все адаптеры параметризацией
 фикстуры. Фикстура отдаёт пару: порт под тестом и Fake, который решает за сервис речи —
-лежит ли он, занят ли, что расслышал. Адаптер к сервису речи (`local_http`, второй PR
-#1614) добавляется строкой в `ADAPTERS`: он говорит с тестовым сервером, ответы
-которому даёт тот же Fake, и обязан пройти тот же набор. `metered` — обёртка метрик и
-журнала, которую кладёт в порт `build_speech`.
+лежит ли он, занят ли, что расслышал. `local_http` говорит с настоящим приложением
+сервиса речи (`ops/speech/service.py`) в том же процессе, а движки сервиса — тот же
+Fake (`tests/speech_server.py`): адаптер, HTTP и сервис обязаны пройти тот же набор.
+`metered` — обёртка метрик и журнала, которую кладёт в порт `build_speech`. Сверх
+контракта `local_http` и сервис проверяет `tests/test_speech_local_http.py`.
 
 Образцы WebM, Ogg и MP4 — только сигнатура контейнера: настоящий сжатый звук без ffmpeg
 не собрать, а сервис речи в CI не поднимается.
@@ -25,7 +26,7 @@ import pytest
 from prometheus_client import REGISTRY
 from structlog.testing import capture_logs
 
-from hospitality.integrations.speech import FakeSpeechAdapter, MeteredSpeech, build_speech
+from hospitality.integrations.speech import FakeSpeechAdapter, MeteredSpeech
 from hospitality.shared.ports import speech
 from hospitality.shared.ports.speech import (
     MAX_AUDIO_BYTES,
@@ -42,6 +43,7 @@ from hospitality.shared.ports.speech import (
     Transcript,
     get_speech,
 )
+from tests.speech_server import ServiceEnginesOnFake, local_http_on
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,16 @@ def _metered() -> SpeechUnderTest:
     return SpeechUnderTest(port=MeteredSpeech(engine), engine=engine)
 
 
-ADAPTERS: dict[str, Callable[[], SpeechUnderTest]] = {"fake": _fake, "metered": _metered}
+def _local_http() -> SpeechUnderTest:
+    engine = FakeSpeechAdapter()
+    return SpeechUnderTest(port=local_http_on(ServiceEnginesOnFake(engine)), engine=engine)
+
+
+ADAPTERS: dict[str, Callable[[], SpeechUnderTest]] = {
+    "fake": _fake,
+    "local_http": _local_http,
+    "metered": _metered,
+}
 
 _ANSWER = "Гостя встречаю у двери и предлагаю меню"
 _ARTICLE = "Статья 4.2. Официант подходит к столу в течение двух минут."
@@ -379,13 +390,6 @@ async def test_fake_speaks_a_wav_as_long_as_reading_the_text() -> None:
     assert result.content_type == "audio/wav"
     assert seconds == pytest.approx(10.0)
     assert result.duration_seconds == pytest.approx(seconds)
-
-
-def test_build_speech_puts_metered_fake() -> None:
-    port = build_speech()
-    assert isinstance(port, MeteredSpeech)
-    assert isinstance(port.adapter, FakeSpeechAdapter)
-    assert port.backend == "fake"
 
 
 def test_get_speech_without_composition_root_fails_loudly(
