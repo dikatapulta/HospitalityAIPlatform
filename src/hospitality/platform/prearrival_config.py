@@ -8,7 +8,7 @@
 
 Умолчания (§7) — всё выключено, письма `off`; заезды на день вперёд (предел 3); письмо
 в 12 часов по поясу отеля; тихие часы 21–9; потолок писем за проход — 200; пять неверных
-номеров комнаты запирают ссылку заезда.
+номеров комнаты запирают ссылку заезда; отчёт заездов — раз в 60 минут (от 30 до 60, §3).
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from hospitality.platform.config_values import LocalizedText
 PrearrivalMessages = Literal["off", "dry_run", "auto"]
 
 DEFAULT_PREARRIVAL_ROOM_ATTEMPTS: Final = 5
+DEFAULT_ARRIVALS_INTERVAL_MINUTES: Final = 60
 # Пунктов «Что подготовить?» в анкете — не больше (spec 0104 §3).
 MAX_PREARRIVAL_REQUEST_OPTIONS: Final = 8
 
@@ -50,6 +51,8 @@ class PrearrivalConfig(BaseModel):
     daily_cap: int = Field(default=200, ge=1, le=2000)
     # Неверных номеров комнаты до замка ссылки заезда (§4 п. 4).
     room_attempts: int = Field(default=DEFAULT_PREARRIVAL_ROOM_ATTEMPTS, ge=1, le=10)
+    # Как часто отель шлёт отчёт заездов, минуты: три интервала без файла — «устарел» (§3, §7).
+    arrivals_interval_minutes: int = Field(default=DEFAULT_ARRIVALS_INTERVAL_MINUTES, ge=30, le=60)
 
     @model_validator(mode="after")
     def _stages_stand_on_previous(self) -> PrearrivalConfig:
