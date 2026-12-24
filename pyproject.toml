@@ -691,6 +691,8 @@ forbidden_modules = [
     "hospitality.modules.sales.mail_schemas",
     "hospitality.modules.sales.mail_scrub",
     "hospitality.modules.sales.mail_send",
+    "hospitality.modules.sales.market",
+    "hospitality.modules.sales.market_models",
     "hospitality.modules.sales.merge",
     "hospitality.modules.sales.milestones",
     "hospitality.modules.sales.models",

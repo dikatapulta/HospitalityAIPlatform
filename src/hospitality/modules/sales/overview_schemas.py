@@ -107,3 +107,26 @@ class Overview(BaseModel):
     # None — сотрудник не руководитель отдела: показатели сотрудников ему не показываются.
     staff: list[StaffRow] | None
     inquiries: list[OverviewInquiry]
+
+
+class MarketReportRead(BaseModel):
+    """Блок «Отель и рынок» (spec 0100 §8): снимок отчёта о рынке за период. Загрузка —
+    в процентах, цена ночи и доход на номер — в валюте отчёта, индексы — отель к рынку × 100;
+    `backend` `fake` — учебный режим."""
+
+    model_config = ConfigDict(frozen=True, from_attributes=True)
+
+    period_start: date
+    period_end: date
+    currency: str
+    hotel_occupancy: Decimal
+    hotel_adr: Decimal
+    hotel_revpar: Decimal
+    market_occupancy: Decimal
+    market_adr: Decimal
+    market_revpar: Decimal
+    occupancy_index: Decimal
+    adr_index: Decimal
+    revpar_index: Decimal
+    backend: str
+    uploaded_at: datetime

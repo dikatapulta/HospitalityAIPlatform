@@ -92,6 +92,8 @@ _READERS: dict[str, frozenset[str]] = {
             "VIRUS_SCAN_BACKEND",
             # Погода и курс консьержа (spec 0084): блок хода гостя — только app.
             "ENABLE_CONCIERGE_CITY",
+            # Отчёт о рынке (spec 0100 §8): блок обзора и загрузка — только app.
+            "ENABLE_SALES_MARKET_REPORT",
             "WEATHER_BACKEND",
             "EXCHANGE_RATES_BACKEND",
         ),
