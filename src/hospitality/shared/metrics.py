@@ -46,6 +46,9 @@ managed-scraper.
   (``sales_mailbox_sync_age_seconds``, issue #1516) — тем же путём: считает
   ``modules/sales``, кладёт сюда ``set_sales_mailbox_sync_ages()``; рядом счётчики
   ``sales_mailbox_sync_total`` и ``sales_mail_sent_total`` (ERR-SALES-050/051/005).
+- Возраст последних отчётов Opera для «Продаж» по тенантам и видам
+  (``sales_pms_report_age_seconds``, spec 0100 §2, #1522) — тем же путём: отчёт читает
+  ``modules/sales`` через порт PMS, кладёт сюда ``set_sales_pms_report_ages()`` (ERR-SALES-080).
 - Невзятые дольше срока команды заявки по тенантам (``service_requests_forgotten``,
   issue #1050, ERR-OPS-025) — тем же путём: сроки служб — в конфиге тенанта,
   считает ``staff_portal/unclaimed_watch.py``, кладёт сюда ``set_forgotten_requests()``.
@@ -416,6 +419,19 @@ sales_mail_sent_total = Counter(
     "Отправки писем отдела продаж воркером (spec 0100 §3): sent | failed — сервер отказал | "
     "unknown — связь оборвалась, письма в «Отправленных» не нашли (ERR-SALES-005)",
     labelnames=("outcome",),
+)
+sales_pms_report_age_seconds = Gauge(
+    "sales_pms_report_age_seconds",
+    "Секунд с последнего принятого отчёта Opera для «Продаж» (spec 0100 §2): report — "
+    "availability_by_type | blocks; отчёта, который ещё не приходил, в выдаче нет",
+    labelnames=("tenant_id", "report"),
+)
+pms_sales_report_uploads_total = Counter(
+    "pms_sales_report_uploads_total",
+    "Отчёты Opera для «Продаж» на маршруте загрузки (spec 0100 §2): report — "
+    "availability_by_type | blocks; исходы — те же, что у pms_report_uploads_total, disabled — "
+    "ещё и раздел «Продажи» у отеля выключен",
+    labelnames=("report", "outcome"),
 )
 sales_market_reports_total = Counter(
     "sales_market_reports_total",
@@ -933,6 +949,22 @@ def record_sales_mailbox_sync(outcome: str) -> None:
 def record_sales_mail_sent(outcome: str) -> None:
     """Учесть исход отправки письма отдела продаж (spec 0100 §3): sent | failed | unknown."""
     sales_mail_sent_total.labels(outcome=outcome).inc()
+
+
+def record_pms_sales_report_upload(report: str, outcome: str) -> None:
+    """Учесть запрос на маршрут отчёта Opera для «Продаж» (spec 0100 §2); без тенанта."""
+    pms_sales_report_uploads_total.labels(report=report, outcome=outcome).inc()
+
+
+def set_sales_pms_report_ages(ages: Mapping[tuple[str, str], float]) -> None:
+    """Заменить возраст отчётов Opera для «Продаж» целиком: (тенант, вид) → секунды.
+
+    Отчёт читает `modules/sales` через порт PMS — kernel его не видит (R-5): зовётся
+    обновлятором, подключённым композиционным корнем.
+    """
+    sales_pms_report_age_seconds.clear()
+    for (tenant_label, report), age in ages.items():
+        sales_pms_report_age_seconds.labels(tenant_id=tenant_label, report=report).set(age)
 
 
 def record_sales_market_report(outcome: str) -> None:

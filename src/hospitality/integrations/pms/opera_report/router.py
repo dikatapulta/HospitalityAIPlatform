@@ -79,7 +79,7 @@ class _Feed:
     `unchanged` — что остаётся в силе при отказе файлу: для текста ответа IT.
     """
 
-    name: Literal["in_house", "availability", "arrivals"]
+    name: Literal["in_house", "availability", "arrivals", "availability_by_type", "blocks"]
     rate_scope: str
     record: Callable[[str], None]
     unchanged: str

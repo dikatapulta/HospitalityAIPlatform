@@ -92,6 +92,7 @@
 | `task_upkeep.py` | Снять задачи ушедших запросов и шагов, отдать открытые новому ответственному, push о сроке без имён и сумм |
 | `targets.py` | «План на месяц» (`settings`; менеджер ведёт отдел, иначе 422), чтение действующих планов — последняя строка |
 | `overview.py`, `overview_money.py`, `overview_schemas.py` | «Обзор» отдела за месяц (`finance`; строки сотрудников — `assign`): четыре вопроса (что в работе, кому не ответили, какие деньги ожидаются и просрочены, что может сорваться — сроки групп на `RISK_DAYS` вперёд без сделанных и просроченные дела), «В работе», «Подтверждено» по `plan_basis`, «Получено», доля плана, нерабочее время, источники, сегменты, причины отказа, «Не смогли продать» |
+| `pms_reports.py`, `pms_report_models.py` | Свежесть отчётов Opera для «Продаж» (spec 0100 §2, #1522): наличие по категориям и блоки — через порт PMS у отеля с разделом и `pms_source: opera_report`; возраст — в `/metrics` (`refresh_pms_report_age_metrics`), молчание дольше `pms_report_silence_minutes` — один алерт на эпизод (080, `watch_pms_reports`, воркер); отчёт, который не приходил, — не молчание. `SalesPmsReportState` — когда ушёл алерт (миграция 0145) |
 | `market.py`, `market_models.py` | Отчёт о рынке (spec 0100 §8, #1525; при `ENABLE_SALES_MARKET_REPORT`): «Загрузить отчёт о рынке» (`settings` в `rooms`, иначе 006) — файл разбирает порт `MarketReportPort`, хранится снимок `SalesMarketReport` (числа отеля и рынка, индексы, адаптер), файл — нет; не разобран — 060 с причиной в `details`; блок «Отель и рынок» обзора отдела номеров (`finance`) — снимок, период которого кончается в месяце, с самым поздним концом (миграция 0139). Схема — `MarketReportRead` в `overview_schemas.py` |
 | `timeline_models.py` | `SalesNote` — запись звонка, встречи или показа (тексты — шифртекст, обещание — задача), `SalesStatusChange` — смена статуса строкой ленты, `SalesMerge` — журнал объединений (миграция 0122); `NoteKind` (`call`, `meeting`, `showing`), `MergeKind` (`inquiry`, `client`) |
 | `timeline_schemas.py` | «Записать» (`NoteCreate`), `NoteRead`, строка ленты (`TimelineEntry`: вид и его поля, надписи — кабинет), `Timeline`, итог объединения, подсказки дубля и их причины |
@@ -183,8 +184,9 @@
 больше полученного; почта: **005** — письмо не ушло (лог воркера, в ленте «Не отправлено»), **050** —
 ящик не прочитан, **051** — ящик молчит дольше нормы (алерт); **010** (409) — объединение
 невозможно (§7: отделы, закрытый или обезличенный запрос, у обоих своя часть, разные реквизиты); **060** (422) —
-отчёт о рынке не разобран; листы для 1С (409): **090** — «Данные счёта» не собрать, **091** —
-«Строки для акта» не собрать (причина — ключом в тексте). Ошибка ввода — `ERR-PLATFORM-002` (422); 003 не выдаётся — смысл перешёл к 031.
+отчёт о рынке не разобран; **080** — отчёт Opera для «Продаж» не приходит (алерт); листы для 1С (409):
+**090** — «Данные счёта» не собрать, **091** — «Строки для акта» не собрать (причина — ключом в тексте).
+Ошибка ввода — `ERR-PLATFORM-002` (422); 003 не выдаётся — смысл перешёл к 031.
 
 ## Права
 
@@ -253,6 +255,7 @@ spec 0098 §10): `group_min_rooms` (10), `group_manager_ids`, `booking_category_
 `sheet_ack_hours` (48: лист без «Принято» за столько часов до заезда — задача менеджеру); почта — `mailboxes`
 (адрес ящика отдела; нет ящика — «Отправить» даёт 008, раздел пишет «Ящик отдела не подключён»),
 `mailbox_silence_minutes` (60), `attachment_retention_days` (90), `inbox_retention_days` (90);
+`pms_report_silence_minutes` (180, отчёт Opera для «Продаж» не приходит — алерт 080);
 задачи и обзор (#1514) — `agreement_notice_days` (30, за сколько дней до конца договора клиента
 задача), `plan_basis` (`stay` — подтверждённое по месяцам проживания и мероприятия, `accepted` —
 по месяцу принятия версии); причина отказа «Зал занят» (`hall_busy`) — в списке по умолчанию; «Дубль» (`duplicate`, #1602) —
@@ -280,6 +283,7 @@ spec 0098 §10): `group_min_rooms` (10), `group_manager_ids`, `booking_category_
 Миграция 0136 — `sales_calendar_tokens` (UNIQUE отель + сотрудник и хэш токена).
 Миграция 0139 — `sales_market_reports` (числа отеля и рынка за период, CHECK порядка дат; без ПД:
 кто загрузил — только в логе). Сроков хранения у снимка нет — живёт с отелем.
+Миграция 0145 — `sales_pms_report_state` (отель и вид отчёта Opera → `silence_alerted_at`; без ПД).
 
 **Сроки хранения** (spec 0108 §5, `retention.py`) — обезличивание, а не удаление сделки: лента
 закрытого запроса (суть, контакт, заметки преемнику, комментарии версий, названия строк сметы) —
@@ -360,7 +364,9 @@ NULL, частный заказчик — «Частный заказчик (о�
 `sales.task_pass_failed` (037), `sales.target_set`, `sales.overview_viewed` — без текста задачи и
 сумм плана. Воркер раз в `worker_stay_auto_checkout_interval_seconds` зовёт `expire_quotes`,
 `release_orphaned_work` и `run_task_rules`, раз в `worker_mailbox_sync_interval_seconds` —
-`sync_mailboxes`.
+`sync_mailboxes`, раз в `worker_pms_sync_interval_seconds` — `watch_pms_reports`.
+Отчёты Opera (#1522): gauge `sales_pms_report_age_seconds{tenant_id, report}`, логи `sales.pms_report_silent`
+(080, вид и часы), `sales.pms_report_fresh_again`, `sales.pms_report_watch_failed` — без данных отчёта.
 Отчёт о рынке (#1525): метрика `sales_market_reports_total{outcome}` (`stored`, `unreadable`), логи
 `sales.market_report_uploaded` (период, адаптер, кто) и `sales.market_report_unreadable` (060) — без чисел.
 Листы для 1С (#1520): метрика `sales_accounting_files_total{kind, outcome}` (`invoice`, `sale_lines`;

@@ -610,6 +610,15 @@ async def _run_cycle(
             # Почта гостя в снимке заездов — не дольше суток и только при письмах (spec 0101 §7);
             # сбой отеля шаг ловит сам (ERR-PMS-006).
             await purge_arrival_contacts()
+            try:
+                # Свежесть отчётов Opera для «Продаж» (spec 0100 §2): алерт молчания.
+                await sales_api.watch_pms_reports(alert_sender=alert_sender)
+            except Exception:  # сбой отеля ловит сам проход; здесь — список отелей, БД
+                logger.error(
+                    "sales.pms_report_watch_failed",
+                    error_code=sales_api.ERR_SALES_PMS_REPORT_SILENT,
+                    exc_info=True,
+                )
             last_pms_sync_at = now
 
         if (

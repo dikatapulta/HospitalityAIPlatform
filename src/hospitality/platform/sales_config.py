@@ -186,6 +186,9 @@ class SalesConfig(BaseModel):
     mailboxes: tuple[SalesMailbox, ...] = ()
     # Молчание синхронизации ящика дольше — алерт команде и плашка в разделе (spec 0100 §3).
     mailbox_silence_minutes: int = Field(default=60, ge=15, le=1440)
+    # Отчёт Opera для «Продаж» (наличие по категориям, блоки) не приходит дольше — алерт команде
+    # (spec 0100 §2, ERR-SALES-080); отчёт, который ещё не приходил, — не молчание.
+    pms_report_silence_minutes: int = Field(default=180, ge=30, le=2880)
     # Вложения переписки — дней после закрытия запроса (spec 0108 §5: 90).
     attachment_retention_days: int = Field(default=90, ge=30, le=1095)
     # «Входящие без запроса», не разобранные, — дней от получения (spec 0108 §5: 90).

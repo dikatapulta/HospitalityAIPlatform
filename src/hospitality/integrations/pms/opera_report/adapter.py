@@ -21,6 +21,9 @@
 Четвёртый — отчёт оплат за бизнес-дату (spec 0103 §7): его приём ждёт образца файла
 (#1567), до него `fetch_payment_totals` отвечает «отчётов ещё не было».
 
+Ещё два — для «Продаж» (spec 0100 §2): наличие по категориям и блоки групп
+(`accept_sales_report`, строки и чтение — `sales_feed.py`, таблица `pms_sales_feeds`).
+
 Токен загрузки — на тенанта, в БД только SHA-256 (ADR-008); plaintext
 печатает один раз выпуск (`python -m hospitality.tools.pms_token`).
 """
@@ -43,6 +46,12 @@ from hospitality.integrations.pms.opera_report.arrivals import (
 )
 from hospitality.integrations.pms.opera_report.models import PmsReportFeed
 from hospitality.integrations.pms.opera_report.parse import parse_availability, parse_report
+from hospitality.integrations.pms.opera_report.sales_feed import (
+    load_blocks,
+    load_type_availability,
+    parse_sales_report,
+)
+from hospitality.integrations.pms.opera_report.sales_models import PmsSalesFeed, SalesReport
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.ports.pms import (
     PmsArrivals,
@@ -52,6 +61,7 @@ from hospitality.shared.ports.pms import (
     PmsSnapshot,
     PmsStayRow,
 )
+from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsTypeAvailability
 from hospitality.shared.tenancy import tenant_context
 
 # Тот же файл в пределах минуты — повтор задачи Windows, а не второй снимок (§2.4).
@@ -135,6 +145,12 @@ class OperaReportPmsAdapter:
             taken_at=feed.availability_taken_at,
             nights=tuple(_night_from_json(night) for night in feed.availability_nights),
         )
+
+    async def fetch_availability_by_type(self, tenant_id: uuid.UUID) -> PmsTypeAvailability | None:
+        return await load_type_availability(tenant_id)
+
+    async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
+        return await load_blocks(tenant_id)
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return await load_arrivals(tenant_id)
@@ -232,6 +248,44 @@ class OperaReportPmsAdapter:
         )
         emails = sum(1 for row in rows if row.email is not None)
         return UploadResult(accepted=accepted, rows=len(rows), emails=emails)
+
+    async def accept_sales_report(
+        self,
+        tenant_id: uuid.UUID,
+        report: SalesReport,
+        body: bytes,
+        *,
+        now: datetime | None = None,
+    ) -> UploadResult:
+        """Принять отчёт «Продаж» вида `report` (spec 0100 §2): разбор, повтор, замена целиком.
+
+        Не по контракту — `ReportRejectedError`, прежний файл этого вида остаётся в силе.
+        `rows` итога — строк данных файла (пар «ночь × категория» или «блок × категория»).
+        """
+        rows, count = parse_sales_report(report, body)
+        digest = hashlib.sha256(body).hexdigest()
+        moment = now if now is not None else utc_now()
+        with tenant_context(tenant_id):
+            async with session_scope() as session:
+                # FOR UPDATE строки токена: два одновременных файла отеля не примут один
+                # повтор дважды и не заведут строку вида дважды.
+                if await session.get(PmsReportFeed, tenant_id, with_for_update=True) is None:
+                    raise UploadFeedMissingError(str(tenant_id))
+                feed = await session.get(PmsSalesFeed, (tenant_id, report.value))
+                if (
+                    feed is not None
+                    and feed.content_sha256 == digest
+                    and moment - feed.taken_at < DUPLICATE_WINDOW
+                ):
+                    return UploadResult(accepted=False, rows=count)
+                if feed is None:
+                    feed = PmsSalesFeed(tenant_id=tenant_id, report=report.value)
+                    session.add(feed)
+                feed.source_id = uuid.uuid4()
+                feed.taken_at = moment
+                feed.content_sha256 = digest
+                feed.rows = rows
+        return UploadResult(accepted=True, rows=count)
 
 
 def _night_from_json(night: dict[str, Any]) -> PmsNightAvailability:
