@@ -1,6 +1,6 @@
 /* Список «Сотрудников» и карточки поверх него (#1395).
  *
- * Строка списка — имя, должность и вход; «Изменить» открывает карточку человека
+ * Строка списка — имя, должность, логин и вход; «Изменить» открывает карточку человека
  * окном кабинета (app_windows.js — канон окон, #636). Карточка живёт в истории
  * браузера: «Назад» телефона закрывает её, а не уводит со страницы, а список
  * остаётся на том же месте. После действия team.js перезагружает страницу через
@@ -81,6 +81,26 @@
     var id = openId();
     return id ? document.getElementById(id).querySelector("[data-card-status]") : null;
   }
+
+  /* «Скопировать» у логина в карточке (#1816): логин диктуют и пересылают сотруднику.
+   * Удалось — надпись кнопки на две секунды «Скопировано»; буфер закрыт — подсказка
+   * в карточке, логин виден рядом. */
+  document.addEventListener("click", async function (event) {
+    var button = event.target.closest("[data-login-copy]");
+    if (!button) return;
+    try {
+      await navigator.clipboard.writeText(button.dataset.loginCopy);
+    } catch (error) {
+      var box = statusBox();
+      if (box) {
+        box.textContent = "Скопируйте логин вручную — доступ к буферу обмена закрыт.";
+        box.hidden = false;
+      }
+      return;
+    }
+    button.textContent = "Скопировано";
+    window.setTimeout(function () { button.textContent = "Скопировать"; }, 2000);
+  });
 
   /* Страницу перезагрузили руками при открытой карточке — шаг истории без карточки. */
   if (cardState(history.state)) history.replaceState(null, "");
