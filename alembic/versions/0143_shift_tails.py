@@ -1,6 +1,6 @@
 """передача смены: хвосты — позиция номера с историей и снимок в редакции
 
-Revision ID: 0140
+Revision ID: 0143
 Revises: 0139
 Create Date: 2026-12-24
 
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.schema import SchemaItem
 
-revision = "0140"
+revision = "0143"
 down_revision = "0139"
 branch_labels = None
 depends_on = None
