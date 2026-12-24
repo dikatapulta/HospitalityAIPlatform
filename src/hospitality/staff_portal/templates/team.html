@@ -1,13 +1,14 @@
 {# Страница «Сотрудники» (spec 0033 §7, PR F серии #48; логин — spec 0037
    §4/§5; вид — кабинет v3, #758): состав отеля первым, форма приглашения — по
    кнопке «Пригласить» в шапке, ожидающие ссылки, как войти. Список короткий (#1395):
-   строка — имя, должность (нет её — уровень) и когда заходил, «Изменить» открывает
+   строка — имя, должность (нет её — уровень), логин и когда заходил, «Изменить» открывает
    карточку поверх списка (_team_cards.html), в ней — всё остальное.
    Контракт селекторов team_list.js (#1395): строка data-team-row (+data-search —
    имя, вторая строка и логин строчными), data-card-open (+id карточки), карточка
    data-card (окно data-window, app_windows.js), поиск data-team-search, пустой
    итог data-team-empty, секция приглашений data-invites; ошибка действия в открытой
-   карточке — её data-card-status. Несохранённая правка формы карточки (team_unsaved.js,
+   карточке — её data-card-status; «Скопировать» у логина в карточке — data-login-copy
+   (+логин, #1816). Несохранённая правка формы карточки (team_unsaved.js,
    #1813) — строка data-unsaved над её кнопкой.
    Контракт селекторов team.js: data-endpoint (корень, .team-root) /
    data-invite-open / data-invite-panel / data-invite-form /
@@ -212,7 +213,7 @@
     <input type="search" data-search-input data-team-search placeholder="Имя, должность или логин" autocomplete="off">
   </label>
   <p class="empty" data-team-empty hidden>Никого не нашли</p>
-  {# Строка — имя, должность (нет её — уровень) и когда заходил; остальное — в карточке (#1395). #}
+  {# Строка — имя, должность (нет её — уровень), логин (#1816) и когда заходил; остальное — в карточке (#1395). #}
   <div class="list">
     {% for member in members %}
     {% set second = member.job_title or member.role_label %}
@@ -221,6 +222,7 @@
         <span class="list-item-title">{{ member.display_name }}{% if member.is_self %} <em class="team-note">это вы</em>{% endif %}</span>
         <span class="team-sub">
           {% if member.job_title %}<span class="team-title">{{ member.job_title }}</span>{% else %}<span>{{ member.role_label }}</span>{% endif %}
+          {% if member.login %}<span class="team-row-login">логин {{ member.login }}</span>{% endif %}
           <span class="team-seen"><i class="team-dot{% if member.active and member.has_entered %} team-dot-on{% endif %}" aria-hidden="true"></i>
             {%- if not member.active %}{{ member.status_label }}{% elif member.has_entered %}заходил {{ member.last_active_label }}{% else %}{{ member.last_active_label }}{% endif %}</span>
         </span>
@@ -258,6 +260,7 @@
         <span class="list-item-title">{{ invite.invited_name }}</span>
         <span class="team-sub">
           {% if invite.job_title %}<span class="team-title">{{ invite.job_title }}</span>{% else %}<span>{{ invite.role_label }}</span>{% endif %}
+          <span class="team-row-login">логин {{ invite.login }}</span>
           {{ invite_state(invite) }}
         </span>
       </div>
