@@ -39,7 +39,8 @@ def unknown_field(name: str) -> AppError:
 
 def bad_value(problem: str) -> AppError:
     """Значение не принято; `problem` — класс причины (422): `amount`, `quantity`, `text`,
-    `note_required`, `reason_required`, `shift`."""
+    `note_required`, `reason_required`, `shift`; у хвоста — ещё `rooms`, `text_required`,
+    `currency`, `tail_kind`, `confirmation`, `outcome`."""
     return AppError(
         code=ERR_HANDOVER_BAD_VALUE,
         message=f"Handover value rejected: {problem}",

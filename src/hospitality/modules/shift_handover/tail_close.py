@@ -95,15 +95,21 @@ def _subject(tail: ShiftTail, outcome: TailOutcome) -> ConfirmationSubject:
 
 async def _close(
     staff: StaffContext,
+    desk: Desk,
     tail_id: uuid.UUID,
     outcome: TailOutcome,
     *,
     proof: ConfirmationProof | None,
     sha: str | None,
 ) -> TailRead:
+    """Закрыть под замком хвоста; правила исхода проверяются здесь же, а не до замка: сумма,
+    вписанная коллегой между проверкой и записью, не даст закрыть без подтверждения."""
     async with session_scope() as session:
         tail = await locked_tail(session, tail_id)
-        if tail.outcome is not None or (sha is not None and _tail_sha(tail) != sha):
+        _check(desk, tail, outcome)
+        if proof is None and needs_confirmation(tail, outcome):
+            raise bad_value("confirmation")
+        if sha is not None and _tail_sha(tail) != sha:
             raise wrong_state()
         now = utc_now()
         tail.outcome = outcome
@@ -135,12 +141,7 @@ async def close_tail(staff: StaffContext, tail_id: uuid.UUID, outcome: TailOutco
     Исходу нужно подтверждение — ERR-HANDOVER-004 (`confirmation`), не старший у «Списано» —
     ERR-HANDOVER-005, хвост уже закрыт — ERR-HANDOVER-002."""
     desk = await load_desk(staff)
-    async with session_scope() as session:
-        tail = await locked_tail(session, tail_id)
-        _check(desk, tail, outcome)
-        if needs_confirmation(tail, outcome):
-            raise bad_value("confirmation")
-    return await _close(staff, tail_id, outcome, proof=None, sha=None)
+    return await _close(staff, desk, tail_id, outcome, proof=None, sha=None)
 
 
 async def _subject_for(desk: Desk, tail_id: uuid.UUID, outcome: TailOutcome) -> ConfirmationSubject:
@@ -174,7 +175,7 @@ async def complete_tail_close(
     desk = await load_desk(staff)
     subject = await _subject_for(desk, tail_id, outcome)
     proof = await _confirm(staff, subject, answer)
-    return await _close(staff, tail_id, outcome, proof=proof, sha=subject.content_sha256)
+    return await _close(staff, desk, tail_id, outcome, proof=proof, sha=subject.content_sha256)
 
 
 async def erase_tail_text(staff: StaffContext, tail_id: uuid.UUID) -> TailRead:
