@@ -44,7 +44,8 @@ class Chrome:
         self._log = self._log_path.open("wb")
         to_chrome, self._out = os.pipe()
         self._in, from_chrome = os.pipe()
-        # Канал протокола — дескрипторы 3 и 4 процесса Chrome; переставляет их оболочка.
+        # Канал протокола — дескрипторы 3 и 4 процесса Chrome; переставляет их bash.
+        # Не /bin/sh: dash раннера CI не понимает номер дескриптора больше 9 («Bad fd number»).
         script = f'exec "$0" "$@" 3<&{to_chrome} 4>&{from_chrome}'
         args = [
             "--headless=new",
@@ -58,7 +59,7 @@ class Chrome:
             "about:blank",
         ]
         self._proc = subprocess.Popen(  # noqa: S603 — свой Chrome и свои флаги
-            ["/bin/sh", "-c", script, path, *args],
+            ["bash", "-c", script, path, *args],
             pass_fds=(to_chrome, from_chrome),
             stdout=self._log,
             stderr=subprocess.STDOUT,
