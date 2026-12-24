@@ -22,7 +22,8 @@ Room service (#418) принимает фото блюд и товаров, ре
 ## 3. Контракты
 
 **Порт** `shared/ports/file_storage.py` — `FileStoragePort`: `put(key, data, content_type)`,
-`get(key) -> bytes`, `delete(key)`, `check() -> bool`. Ключ — `{tenant_id}/{purpose}/{uuid}.{ext}`;
+`get(key) -> bytes`, `delete(key)`, `delete_tenant(tenant_id) -> int` (все объекты отеля — оффбординг,
+[spec 0113](0113-tenant-offboarding.md) §2.3), `check() -> bool`. Ключ — `{tenant_id}/{purpose}/{uuid}.{ext}`;
 формат проверяется до адаптера (ключ с `..` — `ValueError`). `get` отсутствующего —
 `StoredObjectNotFoundError`, `delete` отсутствующего — не ошибка. Адаптеры: `fake` (память) и
 `local` (каталог `FILE_STORAGE_ROOT`, файлы 0600, запись атомарна). Адаптер кладёт в порт только
