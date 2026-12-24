@@ -5,7 +5,8 @@
  *   Черновик: «Сохранить черновик» → POST drafts (новый) или {id}/draft; «Отправить…» —
  *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278);
  *     «На ознакомление» (§13, #1371) — службы и люди, без подписантов — «Отправить на
- *     ознакомление». «Возврат депозита» (spec 0095) — поля вместо получателей из
+ *     ознакомление»; сколько их, считает static/memo_picker.js — окна выбора (#1786, стоят
+ *     вне формы, грузится раньше). «Возврат депозита» (spec 0095) — поля вместо получателей из
  *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше).
  *     Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
  *     «Напомнить» автора — POST {id}/ack/remind без него.
@@ -75,11 +76,10 @@
     var template = draft.querySelector("[data-template]");
     var body = draft.querySelector("#memo-body");
     var sendButton = draft.querySelector("[data-draft-send]");
-    var recipients = Array.prototype.slice.call(draft.querySelectorAll("[data-recipient]"));
+    var recipients = Array.prototype.slice.call(document.querySelectorAll("[data-recipient]"));
     /* Обязательные приходят отмеченными и выключенными (§3.1): их не снять и не трогать. */
     var required = recipients.filter(function (box) { return box.disabled; });
     var maxRecipients = Number(dmsg.maxRecipients);
-    var summary = draft.querySelector("[data-recipients-summary]");
     var lastTemplateBody = template.selectedOptions[0] ? template.selectedOptions[0].dataset.body : "";
     /* «Возврат депозита» (static/memo_deposit.js): поля вместо получателей. */
     var deposit = window.NecturnMemoDeposit || null;
@@ -92,46 +92,28 @@
       recipients.forEach(function (box) {
         if (required.indexOf(box) < 0) box.disabled = !box.checked && picked >= maxRecipients;
       });
-      if (summary) {
-        summary.textContent = picked ? summary.dataset.picked.replace("{count}", picked) : summary.dataset.pick;
-      }
     };
     recipients.forEach(function (box) { box.addEventListener("change", syncRecipients); });
     syncRecipients();
 
-    /* «На ознакомление» (§13.1, #1371): службы целиком и люди поиском. Сколько получат —
-     * без автора (его нет в списках) и без отмеченных «На подпись»: они выпадут при отправке. */
-    var ackPeople = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-person]"));
-    var ackServices = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-service]"));
-    var ackCount = draft.querySelector("[data-ack-count]");
-    var ackSummary = draft.querySelector("[data-ack-summary]");
+    /* «На ознакомление» (§13.1, #1371): службы целиком и люди. Сколько получат — без автора
+     * (его нет в списках) и без отмеченных подписантов: они выпадут при отправке. */
+    var ackPeople = Array.prototype.slice.call(document.querySelectorAll("[data-ack-person]"));
+    var ackServices = Array.prototype.slice.call(document.querySelectorAll("[data-ack-service]"));
     var ackTotal = function () {
-      var people = {};
-      ackServices.filter(checked).forEach(function (box) {
-        box.dataset.members.split(" ").forEach(function (id) { if (id) people[id] = true; });
-      });
-      ackPeople.filter(checked).forEach(function (box) { people[box.value] = true; });
-      recipients.filter(checked).forEach(function (box) { delete people[box.value]; });
-      return Object.keys(people).length;
+      return window.NecturnMemoPicker ? window.NecturnMemoPicker.count("memo-acks") : 0;
     };
-    var syncAcks = function () {
-      var total = ackTotal();
-      if (ackCount) {
-        ackCount.textContent = ackCount.dataset.text.replace("{count}", total);
-        ackCount.hidden = !total;
-      }
-      if (ackSummary) {
-        var picked = ackPeople.filter(checked).length;
-        ackSummary.textContent = picked ? ackSummary.dataset.picked.replace("{count}", picked) : ackSummary.dataset.pick;
-      }
-      /* «Возврат депозита» идёт на подпись по шагам шаблона при любых ознакомляемых. */
-      if (dmsg.labelAck) {
-        var ackOnly = !byTemplate() && !recipients.some(checked) && total;
-        sendButton.textContent = ackOnly ? dmsg.labelAck : dmsg.labelSign;
-      }
+    /* «Возврат депозита» идёт на подпись по шагам шаблона при любых ознакомляемых. */
+    var syncSend = function () {
+      if (!dmsg.labelAck) return;
+      var ackOnly = !byTemplate() && !recipients.some(checked) && ackTotal();
+      sendButton.textContent = ackOnly ? dmsg.labelAck : dmsg.labelSign;
     };
-    draft.addEventListener("change", syncAcks);
-    syncAcks();
+    /* Галочки — в окнах вне формы, шаблон — в форме. */
+    recipients.concat(ackPeople, ackServices, [template]).forEach(function (field) {
+      field.addEventListener("change", syncSend);
+    });
+    syncSend();
 
     template.addEventListener("change", function () {
       var next = template.selectedOptions[0].dataset.body || "";
@@ -162,7 +144,11 @@
         if (!id) {
           draft.dataset.draftId = saved.id;
           // Перезагрузка страницы не создаст второй черновик: адрес — уже правка этого.
-          window.history.replaceState(null, "", saved.href + "/edit");
+          var readdress = function () { window.history.replaceState(null, "", saved.href + "/edit"); };
+          // Открыто окно выбора — верхний шаг истории его (#1786): адрес черновика — под ним.
+          var step = window.history.state;
+          if (step && step.memoPicker) window.addEventListener("popstate", readdress, { once: true });
+          else readdress();
         }
         // Файлы, выбранные до сохранения, идут в загрузку (#1743).
         if (window.NecturnMemoFiles) window.NecturnMemoFiles.saved();
