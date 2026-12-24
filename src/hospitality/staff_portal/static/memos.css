@@ -145,12 +145,40 @@
 .memo-recipients { margin: 4px 0 8px; }
 .memo-recipients > summary { cursor: pointer; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .memo-recipients[open] > summary { margin-bottom: 8px; }
-/* «На ознакомление» (spec 0077 §13.1): «Вся служба» — чипсы-галочки, длинное имя службы
- * переносится; бейдж «без подписи · N» — мелко рядом с заголовком блока. */
-.memo-ack-block { display: grid; gap: 4px; width: 100%; }
-.memo-ack-services { margin: 4px 0; }
-.memo-ack-services .chip { white-space: normal; }
-.memo-ack-count { font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+/* Выбор людей в черновике (#1786): в форме — кнопка во всю ширину и плашки выбранных, список —
+ * в окне каркаса; высота окна постоянная, чтобы оно не прыгало от поиска и вкладок. */
+.memo-pick { display: grid; gap: 6px; width: 100%; min-width: 0; }
+.memo-pick .memo-picked { margin: 2px 0 0; }
+.memo-pick-open {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; min-height: 48px; padding: 10px 16px; text-align: left; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--card);
+  color: var(--accent-text); font: inherit; font-weight: 600;
+}
+.memo-pick-open:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--card); }
+.memo-picker .app-dialog { height: min(680px, 100%); }
+.memo-picker-find { display: grid; gap: 12px; padding: 16px 24px 8px; }
+.memo-picker-find .memo-people-search { margin: 0; }
+.memo-picker-find .tabs { width: 100%; }
+.memo-picker .app-window-body { gap: 0; padding-top: 0; }
+.memo-picker .memo-signers { gap: 0; min-width: 0; margin: 0; padding: 0; border: 0; }
+.memo-picker .memo-signers legend { padding: 12px 0 4px; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+/* Службы и сотрудники называет переключатель; при поиске его нет — называют заголовки групп. */
+.memo-picker:not(.is-searching) [data-pick-panel] legend { display: none; }
+.memo-picker .memo-signer {
+  gap: 12px; min-height: 48px; padding: 8px 0; cursor: pointer; overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line-soft);
+}
+.memo-pick-service .memo-signer-main { flex: 1; min-width: 0; font-weight: 500; }
+.memo-pick-size { color: var(--muted); font-variant-numeric: tabular-nums; }
+.memo-picker .app-window-foot .btn { flex: 1; }
+@media (max-width: 640px) {
+  .memo-picker .app-dialog { height: 92%; }
+  .memo-picker-find { padding: 12px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }
+  /* Над клавиатурой места мало: пояснение уступает его списку. */
+  .memo-picker.has-keyboard .app-dialog { height: 100%; }
+  .memo-picker.has-keyboard .app-window-sub { display: none; }
+}
 .memo-ack-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 640px) {
   .memo-ack-row { grid-template-columns: minmax(0, 1fr); }

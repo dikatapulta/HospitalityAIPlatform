@@ -342,6 +342,7 @@ async def draft_context(
             {**group, "title": texts.STAGE.format(stage=group["stage"])} for group in groups
         ],
         "recipient_texts": texts.RECIPIENT_TEXTS,
+        "picker_words": texts.PICKER_WORDS,
         "no_stages": texts.NO_STAGES,
         "send_to_signers": texts.SEND_TO_SIGNERS,
         "acks": await memos_acks.draft_block(staff, config, people, card),
@@ -364,7 +365,6 @@ async def draft_context(
         "format_accept": texts.FORMAT_ACCEPT,
         "format_undo": texts.FORMAT_UNDO,
         "format_messages": texts.FORMAT_MESSAGES,
-        "draft_hint": texts.DRAFT_HINT,
         "max_recipients": memos_api.MAX_RECIPIENTS,
         "title_max": memos_api.TITLE_MAX_CHARS,
         "body_max": memos_api.BODY_MAX_CHARS,
