@@ -119,7 +119,8 @@ a.app-hotel:hover { background: var(--row-hover); }
   font-family: var(--font-display); font-weight: var(--fw-title); font-size: 14px;
 }
 .app-user-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-user-role { font-size: var(--fs-xs); color: var(--muted); }
+/* Свой логин (#1816) — строкой под уровнем, тем же мелким шрифтом. */
+.app-user-role, .app-user-login { font-size: var(--fs-xs); color: var(--muted); }
 .app-menu {
   position: absolute; left: 8px; right: 8px; bottom: calc(100% - 4px); z-index: 20;
   display: flex; flex-direction: column; gap: 4px; padding: 8px;
