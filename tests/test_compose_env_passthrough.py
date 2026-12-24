@@ -90,6 +90,9 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_GUEST_REQUEST_PHOTOS",
             # Антивирус (spec 0075): файлы гостя принимает только app.
             "VIRUS_SCAN_BACKEND",
+            # Речь «Наставника» (ADR-035): распознавание и озвучка — только кабинет в app.
+            "SPEECH_BACKEND",
+            "SPEECH_SERVICE_URL",
             # Погода и курс консьержа (spec 0084): блок хода гостя — только app.
             "ENABLE_CONCIERGE_CITY",
             # Отчёт о рынке (spec 0100 §8): блок обзора и загрузка — только app.

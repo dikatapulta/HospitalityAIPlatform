@@ -3,8 +3,8 @@
 Реализации порта `SpeechPort` (`shared/ports/speech.py`,
 [ADR-035](../../../../docs/adr/ADR-035-speech-port-and-voice-device.md),
 [spec 0110](../../../../docs/specs/0110-mentor-voice.md) §5). Подключает только composition root —
-`app.py` зовёт `build_speech()` и кладёт результат в порт (`set_speech`). Ядро и модули адаптеры
-не импортируют (контракт 2 import-linter).
+`app.py` зовёт `build_speech(settings)` и кладёт результат в порт (`set_speech`). Ядро и модули
+адаптеры не импортируют (контракт 2 import-linter).
 
 ## Что умеет
 
@@ -19,14 +19,20 @@
 | Адаптер | Файл | Для чего |
 |---|---|---|
 | `FakeSpeechAdapter` | `fake.py` | dev, CI, staging (ADR-007): на любой принятый звук — `transcript_text`; длительность знает у WAV, у WebM, Ogg и MP4 сверяет сигнатуру; озвучка — WAV с гудками по длительности чтения; `unavailable` — сервис лежит, `busy` — занят |
+| `LocalHttpSpeechAdapter` | `local_http.py` | сервер отеля: HTTP к сервису речи [`ops/speech/`](../../../../ops/speech/README.md) — отдельный контейнер с открытыми моделями (ADR-035 п. 2); 422 с причиной — `SpeechAudioRejectedError`, 429 — `SpeechBusyError`, нет ответа, таймаут и любой другой ответ — `SpeechUnavailableError` |
 | `MeteredSpeech` | `metered.py` | не адаптер, а обёртка: её кладёт в порт `build_speech` вокруг адаптера — метрики и журнал одни на все адаптеры |
-
-Адаптер к сервису речи на сервере отеля (`local_http`) и сам сервис — второй PR #1614.
 
 ## Конфигурация
 
-Пока нет: адаптер один. Настройка выбора адаптера и адрес сервиса речи приходят вместе с
-`local_http`. Ключей нет и не будет: сервис речи — в сети compose сервера отеля.
+| Переменная | Значение |
+|---|---|
+| `SPEECH_BACKEND` | `fake` (умолчание кода и обоих compose — staging и сервер отеля тоже) или `local_http` |
+| `SPEECH_SERVICE_URL` | адрес сервиса речи; умолчание `http://speech:8000` — имя сервиса в сети compose |
+| `SPEECH_TIMEOUT_SECONDS` | таймаут распознавания и озвучки, 90 с: минуту ответа процессор распознаёт десятки секунд, а ответ кабинету Cloudflare обрывает через 100 с; `check()` — 3 с |
+
+Ключей нет и не будет: сервис речи — в сети compose без выхода наружу (`speech`), порт не
+открыт. Контейнер `speech` поднимается только с профилем compose `speech`; включение на
+сервере отеля, образ и модели — [ops/speech/README.md](../../../../ops/speech/README.md).
 
 ## Лимиты
 
@@ -41,7 +47,8 @@
 ## Health и метрики
 
 - `check()` — сервис отвечает; занятый сервис тоже `True`: занятость видна по отказу вызова
-  (`SpeechBusyError`, ERR-SPEECH-002). Fake — `not unavailable`. В `/health/ready` не входит:
+  (`SpeechBusyError`, ERR-SPEECH-002). Fake — `not unavailable`; `local_http` — `GET /health`
+  сервиса отвечает 200, то есть модель распознавания загружена. В `/health/ready` не входит:
   без речи кабинет работает текстом (ADR-035 п. 10).
 - `speech_calls_total{backend, operation, outcome}` — исход каждого вызова: `ok`, `rejected`,
   `busy`, `unavailable`, `error` (дефект адаптера); `speech_call_duration_seconds{backend,
@@ -52,6 +59,9 @@
 ## Тесты
 
 Один контрактный набор на все адаптеры — `tests/test_speech_port.py` (R-7): Fake, Fake в
-обёртке, а с `local_http` — он сам против тестового сервера, ответы которому даёт Fake. В
-наборе — что звук не пишется на диск, а звук и текст не попадают в журнал и сообщения
-исключений.
+обёртке и `local_http` против настоящего приложения сервиса речи (`ops/speech/service.py`) в
+том же процессе, движки которому — Fake (`tests/speech_server.py`). В наборе — что звук не
+пишется на диск, а звук и текст не попадают в журнал и сообщения исключений. Сверх контракта —
+`tests/test_speech_local_http.py`: сервис без моделей отвечает «недоступен», полная очередь —
+«занят», ответы сервиса, которых адаптер не ждёт, выбор адаптера настройкой, контейнер речи
+в compose. Движки с моделями в CI не проверяются — моделей там нет.

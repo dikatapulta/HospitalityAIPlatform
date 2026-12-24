@@ -1,7 +1,8 @@
 /* Экран «Касса» модуля передачи смены (spec 0103 §4, #1561; templates/handover.html).
  * Лист бланка — стили static/demo_handover.css (раскладка нынешнего бланка, не меняются);
  * здесь — только своё модулю: поля ввода в клетках листа, срок источника под колонкой,
- * разница по банку для экрана, плашки «ЧЕРНОВИК» и «ПРОБНЫЙ», код редакции, список смен. */
+ * разница по банку для экрана, плашки «ЧЕРНОВИК» и «ПРОБНЫЙ», код редакции, список смен,
+ * пометки «Подтянуть из Opera». */
 
 .hs-status { margin: 0 0 8px; font-weight: 600; }
 .hs-correct { margin-top: 12px; }
@@ -44,6 +45,10 @@
 .hs-sheet thead .hs-term th { padding-top: 0; color: rgba(255, 255, 255, 0.78); }
 .hs-sheet span.hs-term { display: block; margin-top: 0.5mm; }
 .hs-sheet .sheet-section .hs-term { display: inline; margin-left: 3mm; }
+/* «Подтянуть из Opera» (#1566): время отчёта под колонкой, «изменено вручную» у суммы банка. */
+.hs-sheet .hs-pms-taken { display: block; }
+.hs-sheet .hs-pms-mark { display: block; font-size: 6.5pt; line-height: 1.1; color: #8a5a00; }
+.hs-sheet .hs-pms-mark:empty { display: none; }
 
 .hs-plate {
   position: absolute;

@@ -41,6 +41,7 @@ from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
+    PmsPaymentTotals,
     PmsSnapshot,
     pms_or_none,
     set_pms,
@@ -239,6 +240,9 @@ class _OperaFilePms:
         return self._availability if tenant_id == self._tenant_id else None
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
 
     async def check(self) -> bool:

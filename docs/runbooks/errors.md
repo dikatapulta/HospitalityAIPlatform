@@ -3213,6 +3213,20 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
 - **Что проверить:** `tenant_memberships.role_key` сотрудника; при необходимости — попросить
   старшего смены.
 
+## ERR-HANDOVER-006 — суммы Opera подтянуть не из чего
+
+- **Что значит:** «Подтянуть из Opera» не нашла, откуда взять суммы
+  (`modules/shift_handover/pms_pull.py`, [spec 0103](../specs/0103-shift-handover.md) §7). Ничего не записано. HTTP 409; в
+  `details` — класс причины: `not_configured` — у отеля нет соответствия кодов оплаты банкам
+  (`shift_handover.pms_payment_codes` пуст); `no_report` — отчёта оплат от Opera ещё не было.
+  Касса работает дальше: суммы Opera вписывают руками.
+- **Вероятные причины:** коды оплаты не заданы или страница открыта до того, как их убрали;
+  отчёт оплат Opera ещё не настроен или его приём не готов (адаптер Opera отчёт оплат пока не
+  принимает — #1567; на staging у Fake отчёта нет).
+- **Что проверить:** блок `shift_handover` в `tenants.config` отеля (`pms_payment_codes`);
+  `PMS_BACKEND` процесса; лог `shift_handover.pulled_from_pms` — когда суммы подтягивались
+  в последний раз.
+
 ## ERR-FILES-001 — файл слишком большой
 
 - **Что значит:** загруженный файл больше лимита назначения — фото 5 МБ, PDF,
@@ -3558,8 +3572,11 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   или не успел загрузить модели; не хватило памяти; у Fake (dev, CI, staging) — тест
   поставил `unavailable = True`.
 - **Что проверить:** `speech_calls_total{outcome="unavailable"}` и
-  `speech_call_duration_seconds` — растёт ли время ответа перед отказами; состояние и журнал
-  контейнера речи (адаптер и сервис — второй PR #1614).
+  `speech_call_duration_seconds` — растёт ли время ответа перед отказами; `docker compose ps
+  speech` и журнал `docker compose logs speech`: `speech_model_missing` — нет файла модели или
+  голоса (каталог `SPEECH_MODELS_DIR`, [ops/speech/README.md](../../ops/speech/README.md)),
+  `outcome=unavailable` в `speech_request` — отказ движка; у app — `SPEECH_BACKEND=local_http`
+  без профиля `speech` в `COMPOSE_PROFILES` значит, что контейнера нет вовсе.
 
 ## ERR-SPEECH-002 — сервис речи занят
 
@@ -3570,7 +3587,7 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   другой работой.
 - **Что проверить:** `speech_calls_total{outcome="busy"}` — разовые в пересменку норма,
   подряд весь день — предел одновременных распознаваний ниже нагрузки отеля: замер сервера
-  (spec 0110 §10, этап 2).
+  (spec 0110 §10, этап 2), затем `SPEECH_MAX_TRANSCRIPTIONS` и `SPEECH_CPUS` в `.env` сервера.
 
 ## ERR-SPEECH-003 — звук не принят
 

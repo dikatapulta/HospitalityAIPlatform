@@ -160,6 +160,10 @@ class HandoverRevision(Base):
     correction_reason_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     after_close: Mapped[bool] = mapped_column(Boolean(), default=False)
     proof_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    # «Подтянуть из Opera» (§7, миграция 0142): бизнес-дата и время снимка отчёта оплат.
+    # Заполнены — вид бланка ставит сервер (ADR-034 §3); пусто — суммы Opera вписаны руками.
+    pms_business_date: Mapped[date | None] = mapped_column(Date())
+    pms_taken_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class HandoverLine(Base):

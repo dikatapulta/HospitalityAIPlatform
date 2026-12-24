@@ -18,6 +18,9 @@
 почты — `arrivals.py`, своя таблица `pms_arrival_reports`; повтор — по тому же правилу.
 Порт отдаёт его сверке заездов (`fetch_arrivals`).
 
+Четвёртый — отчёт оплат за бизнес-дату (spec 0103 §7): его приём ждёт образца файла
+(#1567), до него `fetch_payment_totals` отвечает «отчётов ещё не было».
+
 Токен загрузки — на тенанта, в БД только SHA-256 (ADR-008); plaintext
 печатает один раз выпуск (`python -m hospitality.tools.pms_token`).
 """
@@ -45,6 +48,7 @@ from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
+    PmsPaymentTotals,
     PmsSnapshot,
     PmsStayRow,
 )
@@ -134,6 +138,12 @@ class OperaReportPmsAdapter:
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return await load_arrivals(tenant_id)
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
+        # Отчёт оплат — четвёртый файл (spec 0103 §7); маршрут и разбор — #1567 по образцу
+        # файла от IT отеля, до него ответ контракта — «отчётов ещё не было».
+        del tenant_id
+        return None
 
     async def check(self) -> bool:
         # Источник — таблица в той же БД: её готовность проверяет `/health/ready`,

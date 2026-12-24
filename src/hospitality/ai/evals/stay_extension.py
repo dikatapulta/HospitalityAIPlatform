@@ -46,6 +46,7 @@ from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
+    PmsPaymentTotals,
     PmsSnapshot,
     set_pms,
 )
@@ -148,6 +149,9 @@ class _FixedAvailability:
         return self.availability
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
 
     async def check(self) -> bool:

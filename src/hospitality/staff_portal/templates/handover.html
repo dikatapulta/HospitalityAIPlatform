@@ -2,9 +2,10 @@
    «Хвосты» (_handover_tails.html, #1562) и «Прошлые смены» (старший ресепшена и менеджер). Контекст — handover_pages.cash_page,
    бланк — _handover_cash.html, поведение — static/handover.js: [data-handover-cash]
    (data-api — …/api/handover/{id}, data-paper-api, data-shift-date, data-shift-key),
-   data-id; [data-kind] — вид бланка, [data-action] — кнопки (freeze | reopen | sign-on-paper |
-   pass-on-paper | correct | print), [data-correct-reason] — причина исправления после
-   закрытия. Окно подтверждения исправления — _memo_confirm.html (канон окна). Стили листа —
+   data-id; [data-kind] — вид бланка (у подтянутой из Opera его нет), [data-action] — кнопки
+   (freeze | reopen | sign-on-paper | pass-on-paper | correct | print | pull-pms —
+   _handover_pms.html), [data-correct-reason] — причина исправления после закрытия. Окно
+   подтверждения исправления — _memo_confirm.html (канон окна). Стили листа —
    static/demo_handover.css (раскладка нынешнего бланка), свои — static/handover.css. #}
 {% extends "layout.html" %}
 {% block title %}Передача смены — {{ tenant_name }}{% endblock %}
@@ -15,6 +16,7 @@
 <link rel="stylesheet" href="/staff/static/handover_tails.css?v={{ handover_tails_css_version }}">{% endif %}{% endblock %}
 {% block page_class %} page-wide{% endblock %}
 {% block content %}
+{% import "_handover_pms.html" as opera %}
 <header class="page-head">
   <div class="page-head-text">
     <div class="handover-title"><h1>Передача смены</h1>{% if trial %}<span class="app-tag-demo">пробный</span>{% endif %}</div>
@@ -62,12 +64,14 @@
      data-msg-failed="Не сохранилось — проверьте сумму и попробуйте ещё раз."
      data-msg-stale="Передача уже изменилась — обновляем страницу."
      data-msg-note="У «Другого» есть сумма — напишите примечание."
-     data-msg-reason="Напишите причину исправления.">
+     data-msg-reason="Напишите причину исправления."
+     data-msg-pms="Отчёта оплат из Opera ещё не было — впишите суммы руками.">
   <section class="card handover-panel" aria-labelledby="hs-title">
     <h2 class="section-title" id="hs-title">{{ shift_title }}</h2>
     <p class="hs-status" data-status>{{ status_line }}</p>
     {% if previous %}<p class="hint">Прошлая смена: <a href="{{ base_href }}?{{ previous.query }}">{{ previous.title }}</a></p>{% endif %}
     {% if actions.edit %}
+    {% if pms.pulled %}{{ opera.kind_hint() }}{% else %}
     <div class="handover-switch">
       <span class="hint">Бланк</span>
       <div class="tabs segmented" role="group" aria-label="Бланк">
@@ -76,11 +80,13 @@
         {% endfor %}
       </div>
     </div>
+    {% endif %}
     <p class="hint">Суммы — числом, например 484667,19, или сложением: 100+37. Поле сохраняется само, когда вы переходите к следующему; итоги и проверки считает программа. Остаток «не объяснено» фиксации не мешает.</p>
     {% endif %}
     {% if handover.revision.correction_reason %}<p class="hint">Причина исправления: {{ handover.revision.correction_reason }}</p>{% endif %}
     <p class="hint hint-alert" data-error role="status" hidden></p>
     <div class="handover-actions">
+      {{ opera.button(pms) }}
       {% if actions.freeze %}<button type="button" class="btn btn-primary" data-action="freeze">Зафиксировать и напечатать</button>{% endif %}
       {% if actions.print %}<button type="button" class="btn btn-secondary" data-action="print">Печать</button>{% endif %}
       {% if actions.sign_on_paper %}<button type="button" class="btn btn-primary" data-action="sign-on-paper">Подписано на бумаге</button>{% endif %}
