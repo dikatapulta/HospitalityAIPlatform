@@ -192,6 +192,7 @@ services:
       # Образец раздела «Продажи» (#1259): умолчание false.
       # «Сообщить о проблеме» (spec 0097): умолчание false.
       ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
+      ENABLE_SALES_CALENDAR: ${ENABLE_SALES_CALENDAR:-false}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
@@ -251,6 +252,9 @@ services:
       # слову основателя после шагов у Meta (docs/runbooks/whatsapp.md). Пустые секреты
       # закрывают вебхук (fail-closed) — без :?, как у Telegram.
       ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
+      # Онлайн-оплата (spec 0112): умолчание false — кнопки и вебхука нет; на копии отеля
+      # Fake не запускается (SENTRY_ENVIRONMENT=pilot). Staging — STAGING_ALL_FEATURES.
+      ENABLE_ONLINE_PAYMENTS: ${ENABLE_ONLINE_PAYMENTS:-false}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
@@ -314,6 +318,9 @@ services:
       # и только при ENABLE_CONCIERGE_CITY: умолчание false — блока нет; гостевая копия —
       # по слову основателя (docs/runbooks/pilot-copy.md).
       ENABLE_CONCIERGE_CITY: ${ENABLE_CONCIERGE_CITY:-false}
+      # «Отель и рынок» обзора «Продаж» (issue #1525, spec 0100 §8): умолчание false —
+      # блока и загрузки нет; гостевая копия — по слову основателя. Читает только app.
+      ENABLE_SALES_MARKET_REPORT: ${ENABLE_SALES_MARKET_REPORT:-false}
       WEATHER_BACKEND: ${WEATHER_BACKEND:-met_norway}
       EXCHANGE_RATES_BACKEND: ${EXCHANGE_RATES_BACKEND:-nbk}
       # Источник проживаний (spec 0058 §2.1): адаптер Opera — маршрут приёма
@@ -509,6 +516,8 @@ services:
       TELEGRAM_STAFF_CHAT_ID: ${TELEGRAM_STAFF_CHAT_ID:-}
       # Итог заявки гостю в WhatsApp и дожим ответа (spec 0102 §4) шлёт воркер.
       ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
+      # Сверка платежей с провайдером (spec 0112 §4) — воркер.
+      ENABLE_ONLINE_PAYMENTS: ${ENABLE_ONLINE_PAYMENTS:-false}
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       WHATSAPP_DAILY_OUTBOUND_LIMIT: ${WHATSAPP_DAILY_OUTBOUND_LIMIT:-500}

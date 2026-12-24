@@ -122,6 +122,19 @@ PAGE_TEXTS: Final[dict[str, tuple[str, str, str]]] = {
         "Қызметкер төлемге келеді — қолма-қол немесе картамен",
         "A staff member will come for payment — cash or card",
     ),
+    # Онлайн-оплата ссылкой провайдера (spec 0112 §6): решение окна — founder-review 23.12.
+    "pay_online": ("Оплатить онлайн", "Онлайн төлеу", "Pay online"),
+    "pay_online_or_door": (
+        "Или оплатите сотруднику у двери — наличными или картой",
+        "Немесе есік алдында қызметкерге төлеңіз — қолма-қол немесе картамен",
+        "Or pay the staff member at your door — cash or card",
+    ),
+    "err_pay_online": (
+        "Онлайн-оплата сейчас недоступна — оплатите сотруднику у двери",
+        "Онлайн төлем қазір қолжетімсіз — есік алдында қызметкерге төлеңіз",
+        "Online payment isn't available right now — please pay the staff member at your door",
+    ),
+    "pay_description": ("Заказ в номер #{n}", "Нөмірге тапсырыс №{n}", "Room service order #{n}"),
     "items": ("Состав", "Құрамы", "Items"),
     "comment": ("Пожелания", "Тілектер", "Notes"),
     "comment_placeholder_restaurant": (

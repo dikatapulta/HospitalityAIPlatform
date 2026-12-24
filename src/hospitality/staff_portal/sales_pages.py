@@ -24,6 +24,7 @@ from hospitality.platform.staff_team import list_tenant_members
 from hospitality.staff_portal import (
     pages,
     sales,
+    sales_calendar,
     sales_card,
     sales_mail,
     sales_money,
@@ -162,6 +163,7 @@ async def sales_tasks_page(request: Request, tenant_slug: str) -> Response:
     actor = await sales.actor_of(result)
     context = sales_views.page_context(result, actor, config, sales_views.TAB_TASKS)
     context.update(await sales_tasks_view.tasks_context(result, actor, config))
+    context.update(await sales_calendar.calendar_context(actor, config))
     return await pages.hotel_page(result, "sales.html", **context)
 
 

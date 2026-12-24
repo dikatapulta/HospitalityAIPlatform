@@ -25,6 +25,7 @@ from hospitality.channels.common.store import (
     notification_already_sent,
     record_outbound_message,
 )
+from hospitality.channels.telegram import guest_fallback
 from hospitality.channels.telegram.client import TelegramSender
 from hospitality.channels.telegram.guest_delivery import deliver_to_guest
 from hospitality.channels.telegram.notifications import (
@@ -81,6 +82,15 @@ async def notify_guest_on_request_reopened(
     request = await requests_api.get_request(event.request_id)
     if request.reopen_count < 1:  # pragma: no cover — событие пишет только reopen_request
         return
+    if request.status is not requests_api.RequestStatus.IN_PROGRESS:
+        # Повтор опоздал: заявку уже снова закрыли, и новый итог гость получил или
+        # получит — «ещё не выполнена» после него было бы неправдой (spec 0080 §4).
+        logger.info(
+            "guest_reopen_notice_skipped_closed_again",
+            request_id=str(request.id),
+            status=request.status.value,
+        )
+        return
     # Итог закрытия, которое отменили, — его ключ на номер возврата раньше.
     closed_key = guest_close_key(GUEST_DONE_KEY_TEMPLATE, request.id, request.reopen_count - 1)
     if not await notification_already_sent(closed_key):
@@ -100,6 +110,7 @@ async def notify_guest_on_request_reopened(
         target_language,
         translate_provider,
         Deadline.after(NOTIFICATION_LLM_DEADLINE_SECONDS),
+        fallback=guest_fallback.trilingual(GUEST_REOPENED_TEXT, summary=request.summary),
     )
     delivery = await deliver_to_guest(
         conversation_id,

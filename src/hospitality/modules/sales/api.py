@@ -47,6 +47,14 @@ from hospitality.modules.sales.assignment import (
 )
 from hospitality.modules.sales.availability import mark_availability_checked
 from hospitality.modules.sales.calculation import suggest_rate
+from hospitality.modules.sales.calendar_feed import (
+    CALENDAR_NAME,
+    calendar_feed,
+    calendar_issued_at,
+    hash_calendar_token,
+    revoke_calendar,
+    subscribe_calendar,
+)
 from hospitality.modules.sales.client_merge import CLIENT_MOVED, merge_clients
 from hospitality.modules.sales.client_models import ClientKind
 from hospitality.modules.sales.client_schemas import (
@@ -197,6 +205,14 @@ from hospitality.modules.sales.mail_send import (
     retry_mail,
     send_mail,
 )
+from hospitality.modules.sales.market import (
+    ERR_SALES_MARKET_REPORT_UNREADABLE,
+    MARKET_DEPARTMENT,
+    can_upload_market_report,
+    market_report_enabled,
+    month_market_report,
+    upload_market_report,
+)
 from hospitality.modules.sales.merge import MOVED as INQUIRY_MOVED
 from hospitality.modules.sales.merge import STAYS as INQUIRY_STAYS
 from hospitality.modules.sales.merge import merge_inquiries
@@ -244,6 +260,7 @@ from hospitality.modules.sales.overview import (
 from hospitality.modules.sales.overview_schemas import (
     Bucket,
     LostSale,
+    MarketReportRead,
     Overview,
     OverviewInquiry,
     StaffRow,
@@ -409,6 +426,7 @@ from hospitality.platform.sales_access import (
 )
 
 __all__ = [
+    "CALENDAR_NAME",
     "CANNOT_SELL_REASONS",
     "CLIENT_MOVED",
     "CLOSED_INQUIRY_LABEL",
@@ -422,6 +440,7 @@ __all__ = [
     "ERR_SALES_MAILBOX_SILENT",
     "ERR_SALES_MAIL_NOT_SENT",
     "ERR_SALES_MAIL_SYNC_FAILED",
+    "ERR_SALES_MARKET_REPORT_UNREADABLE",
     "ERR_SALES_MERGE_REFUSED",
     "ERR_SALES_NOT_FOUND",
     "ERR_SALES_OVER_ALLOCATED",
@@ -438,10 +457,11 @@ __all__ = [
     "ERR_SALES_ROOMING_UNREADABLE",
     "ERR_SALES_SETTING_MISSING",
     "ERR_SALES_TASK_RULES_FAILED",
-    "IN_TIMELINE",
     "INQUIRY_MOVED",
     "INQUIRY_STAYS",
+    "IN_TIMELINE",
     "KINDS_BY_DEPARTMENT",
+    "MARKET_DEPARTMENT",
     "MAX_DRAFT_TEXT",
     "MAX_RECIPIENTS",
     "MAX_ROOMING_ROWS",
@@ -526,6 +546,7 @@ __all__ = [
     "LostSale",
     "MailDraft",
     "MailboxStatus",
+    "MarketReportRead",
     "MergeKind",
     "MergeResult",
     "MessageDirection",
@@ -537,14 +558,14 @@ __all__ = [
     "MonthAmount",
     "MoveRead",
     "MyTasks",
-    "Overview",
-    "OverviewInquiry",
     "NightCell",
     "NightRow",
     "NightTable",
     "NoteCreate",
     "NoteKind",
     "NoteRead",
+    "Overview",
+    "OverviewInquiry",
     "PasskeyAnswer",
     "PasswordAnswer",
     "PaymentCreate",
@@ -597,7 +618,6 @@ __all__ = [
     "SalesQuoteStatusChanged",
     "SalesReceiptRecorded",
     "SalesRetention",
-    "StaffRow",
     "ServiceSheet",
     "SheetAckRead",
     "SheetAwaitingAck",
@@ -605,6 +625,7 @@ __all__ = [
     "SheetInput",
     "SheetRead",
     "SheetRooms",
+    "StaffRow",
     "StatusChange",
     "SubstitutionCreate",
     "SubstitutionRead",
@@ -629,6 +650,9 @@ __all__ = [
     "assign_inquiry_manager",
     "begin_add_refund",
     "begin_confirm_allocation",
+    "calendar_feed",
+    "calendar_issued_at",
+    "can_upload_market_report",
     "change_inquiry_status",
     "client_duplicates",
     "client_money",
@@ -665,6 +689,7 @@ __all__ = [
     "group_deadlines_due",
     "handover",
     "handover_preview",
+    "hash_calendar_token",
     "ingest_receipts",
     "inquiry_duplicates",
     "inquiry_mail",
@@ -688,8 +713,8 @@ __all__ = [
     "list_quotes",
     "list_receipts",
     "list_same_group",
-    "list_subject_tasks",
     "list_sheets",
+    "list_subject_tasks",
     "list_substitutions",
     "list_targets",
     "list_unassigned",
@@ -702,11 +727,13 @@ __all__ = [
     "mark_quote_answer",
     "mark_receipt_foreign",
     "mark_receipts_different",
-    "mark_tasks_pushed",
     "mark_replied_by_phone",
     "mark_rooming_pms",
+    "mark_tasks_pushed",
+    "market_report_enabled",
     "merge_clients",
     "merge_inquiries",
+    "month_market_report",
     "move_message",
     "next_step",
     "night_table",
@@ -721,6 +748,7 @@ __all__ = [
     "retry_mail",
     "return_quote",
     "revise_quote",
+    "revoke_calendar",
     "round_amount",
     "run_task_rules",
     "same_group_losses",
@@ -735,6 +763,7 @@ __all__ = [
     "set_target",
     "sheets_awaiting_ack",
     "submit_quote",
+    "subscribe_calendar",
     "suggest_rate",
     "sync_mailboxes",
     "take_inquiry",
@@ -748,6 +777,7 @@ __all__ = [
     "update_contact",
     "update_inquiry",
     "update_payment",
+    "upload_market_report",
     "upload_rooming",
     "verify_client_requisites",
     "working_seconds",

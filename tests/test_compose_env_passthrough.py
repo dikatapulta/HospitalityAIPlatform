@@ -72,6 +72,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_DEMO_LOST_FOUND",
             # «Сообщить о проблеме» (spec 0097): подвал и форма кабинета — только app.
             "ENABLE_STAFF_PROBLEM_REPORT",
+            # Лента календаря «Продаж» (spec 0100 §9): кнопка и лента кабинета — только app.
+            "ENABLE_SALES_CALENDAR",
             "DEMO_MENTOR_URL",
             "DEMO_CODEX_URL",
             "DEMO_3D_URL",
@@ -90,6 +92,8 @@ _READERS: dict[str, frozenset[str]] = {
             "VIRUS_SCAN_BACKEND",
             # Погода и курс консьержа (spec 0084): блок хода гостя — только app.
             "ENABLE_CONCIERGE_CITY",
+            # Отчёт о рынке (spec 0100 §8): блок обзора и загрузка — только app.
+            "ENABLE_SALES_MARKET_REPORT",
             "WEATHER_BACKEND",
             "EXCHANGE_RATES_BACKEND",
         ),
@@ -128,6 +132,8 @@ _READERS: dict[str, frozenset[str]] = {
             "WHATSAPP_ACCESS_TOKEN",
             "WHATSAPP_PHONE_NUMBER_ID",
             "WHATSAPP_DAILY_OUTBOUND_LIMIT",
+            # Онлайн-оплата (spec 0112): ссылку и вебхук ведёт app, сверку — воркер.
+            "ENABLE_ONLINE_PAYMENTS",
         ),
         _APP_WORKER,
     ),

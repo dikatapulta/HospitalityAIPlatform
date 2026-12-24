@@ -37,6 +37,10 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         ),
     ),
     (
+        "Приглашения к заезду",
+        ("arrival_invites", "arrival_links", "arrival_optouts", "prearrival_sync_state"),
+    ),
+    (
         "Переписка с гостями",
         (
             "conversations",
@@ -64,6 +68,7 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "room_service_settings",
         ),
     ),
+    ("Онлайн-оплата", ("payments", "payment_events")),
     ("Бронь столиков", ("table_bookings",)),
     ("Выезды и уборка номеров", ("room_turnovers", "housekeeping_floor_assignments")),
     ("Документы для АВР", ("act_requests", "act_request_files", "work_completion_acts")),
@@ -102,6 +107,7 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "timesheet_sync_state",
         ),
     ),
+    ("Передача смены", ("shift_handovers", "handover_revisions", "handover_lines")),
     (
         "Бюджеты подразделений и закупки",
         ("departments", "department_owners", "budget_articles", "budget_allocations", "purchases"),
@@ -136,6 +142,9 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "sales_notes",
             "sales_status_changes",
             "sales_merges",
+            "sales_calendar_tokens",
+            "sales_market_reports",
+            "mailbox_accounts",
         ),
     ),
     (
@@ -151,6 +160,7 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "mentor_ideas",
             "mentor_article_flags",
             "staff_help_unanswered",
+            "mentor_unanswered",
         ),
     ),
     ("3D-витрина", ("showroom_scenes", "showroom_requests")),

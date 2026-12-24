@@ -15,6 +15,7 @@ from hospitality.modules.budgets.access import (
     ERR_BUDGET_NOT_FOUND,
     ERR_BUDGET_OVERRUN_NEEDS_CONTROLLER,
     ERR_BUDGET_WRONG_STATE,
+    BudgetViewer,
 )
 from hospitality.modules.budgets.allocations import add_limit, list_allocations, transfer
 from hospitality.modules.budgets.models import AllocationKind, PurchaseState
@@ -43,6 +44,7 @@ from hospitality.modules.budgets.schemas import (
     TransferInput,
 )
 from hospitality.modules.budgets.service import (
+    budget_viewer,
     create_article,
     create_department,
     has_budget_access,
@@ -62,6 +64,7 @@ __all__ = [
     "AllocationRead",
     "ArticleRead",
     "BudgetNumbers",
+    "BudgetViewer",
     "DepartmentRead",
     "LimitInput",
     "MemoOutcome",
@@ -71,6 +74,7 @@ __all__ = [
     "PurchaseState",
     "TransferInput",
     "add_limit",
+    "budget_viewer",
     "complete_purchase",
     "create_article",
     "create_department",

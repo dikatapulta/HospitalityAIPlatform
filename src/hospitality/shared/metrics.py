@@ -228,6 +228,25 @@ pms_snapshot_age_seconds = Gauge(
     "тенанта без снимков в выдаче нет",
     labelnames=("tenant_id",),
 )
+prearrival_invites_total = Counter(
+    "prearrival_invites_total",
+    "Приглашения к заезду (spec 0101 §7): created — новая бронь отчёта заездов | expired — "
+    "погасло (бронь пропала из двух отчётов или Stay не появился к концу дня arrival + 1)",
+    labelnames=("result",),
+)
+prearrival_bindings_total = Counter(
+    "prearrival_bindings_total",
+    "Входы по ссылке заезда со дня заезда (spec 0101 §7): ok | wrong_room | locked — ссылка "
+    "заперта или комната под лимитом | not_in_house — проживания брони нет | expired | "
+    "refused — код проживания перевыпущен",
+    labelnames=("result",),
+)
+prearrival_matched_ratio = Gauge(
+    "prearrival_matched_ratio",
+    "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
+    "§7, порог включения листков — 95 % за неделю); отеля без броней вчера в выдаче нет",
+    labelnames=("tenant_id",),
+)
 pms_report_uploads_total = Counter(
     "pms_report_uploads_total",
     "Файлы выгрузки Opera на маршруте загрузки (spec 0058 §2.4): accepted | duplicate — "
@@ -325,6 +344,19 @@ sales_quote_transitions_total = Counter(
     "approved | sent | accepted | declined | expired | replaced",
     labelnames=("tenant_id", "status"),
 )
+shift_handover_total = Counter(
+    "shift_handover_total",
+    "Передачи смены ресепшена (spec 0103 §9): frozen — редакция зафиксирована | "
+    "signed_on_paper — закрыта «Подписано на бумаге» | passed_on_paper — смена отмечена "
+    "«Передана на бумаге» | corrected_after_close — открыто исправление закрытой",
+    labelnames=("tenant_id", "outcome"),
+)
+shift_handover_unexplained_total = Counter(
+    "shift_handover_unexplained_total",
+    "Зафиксированные редакции передачи смены с остатком: проверка по карте или по наличным "
+    "бланка «Не сходится» не ноль (spec 0103 §4)",
+    labelnames=("tenant_id",),
+)
 sales_first_reply_seconds = Histogram(
     "sales_first_reply_seconds",
     "Время первого ответа на запрос отдела продаж в рабочих секундах отдела (spec 0098 §8–§9): "
@@ -353,6 +385,12 @@ sales_mail_sent_total = Counter(
     "sales_mail_sent_total",
     "Отправки писем отдела продаж воркером (spec 0100 §3): sent | failed — сервер отказал | "
     "unknown — связь оборвалась, письма в «Отправленных» не нашли (ERR-SALES-005)",
+    labelnames=("outcome",),
+)
+sales_market_reports_total = Counter(
+    "sales_market_reports_total",
+    "Загрузки отчёта о рынке руководителем отдела продаж (spec 0100 §8): stored | "
+    "unreadable — файл не разобран (ERR-SALES-060)",
     labelnames=("outcome",),
 )
 staff_push_sends_total = Counter(
@@ -800,6 +838,20 @@ def record_sales_quote_transition(status: str) -> None:
     sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
 
 
+def record_shift_handover(outcome: str) -> None:
+    """Учесть шаг передачи смены (зовёт modules/shift_handover, spec 0103 §9)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_handover_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def record_shift_handover_unexplained() -> None:
+    """Учесть зафиксированную редакцию с остатком в проверке (spec 0103 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
+
+
 def record_sales_first_reply(department: str, seconds: float) -> None:
     """Учесть первый ответ на запрос (зовёт modules/sales, spec 0098 §8): рабочие секунды."""
     tenant_id = current_tenant_id_or_none()
@@ -825,6 +877,11 @@ def record_sales_mailbox_sync(outcome: str) -> None:
 def record_sales_mail_sent(outcome: str) -> None:
     """Учесть исход отправки письма отдела продаж (spec 0100 §3): sent | failed | unknown."""
     sales_mail_sent_total.labels(outcome=outcome).inc()
+
+
+def record_sales_market_report(outcome: str) -> None:
+    """Учесть загрузку отчёта о рынке (spec 0100 §8): stored | unreadable."""
+    sales_market_reports_total.labels(outcome=outcome).inc()
 
 
 def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:
@@ -992,6 +1049,27 @@ def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     pms_snapshot_age_seconds.clear()
     for tenant_label, age in ages.items():
         pms_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
+
+
+def record_prearrival_invites(result: str, count: int) -> None:
+    """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
+    if count:
+        prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_binding(result: str) -> None:
+    """Учесть вход по ссылке заезда (spec 0101 §7); без лейбла тенанта — отель в логе."""
+    prearrival_bindings_total.labels(result=result).inc()
+
+
+def set_prearrival_matched_ratios(ratios: Mapping[str, float]) -> None:
+    """Заменить долю совпадений заездов целиком: тенант → доля (прогон сверки заездов).
+
+    Считает её `modules/prearrival` — kernel его не видит (R-5), поэтому зовёт сама сверка.
+    """
+    prearrival_matched_ratio.clear()
+    for tenant_label, ratio in ratios.items():
+        prearrival_matched_ratio.labels(tenant_id=tenant_label).set(ratio)
 
 
 def set_time_clock_sync_ages(ages: Mapping[str, float]) -> None:

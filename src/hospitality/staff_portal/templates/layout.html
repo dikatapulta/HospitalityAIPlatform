@@ -97,8 +97,8 @@
    иначе первый кадр рисуется системным шрифтом и строки перескакивают. Частые
    наборы знаков; адрес — ровно как в @font-face, иначе файл скачается дважды. crossorigin обязателен: шрифт
    грузится в режиме CORS и со своего сайта. #}
-<link rel="preload" href="/staff/static/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/staff/static/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-cyrillic.woff2?v={{ onest_cyrillic_version }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-latin.woff2?v={{ onest_latin_version }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/staff/static/theme.css?v={{ theme_css_version }}">
 <link rel="stylesheet" href="/staff/static/styles.css?v={{ styles_version }}">
 <link rel="stylesheet" href="/staff/static/shell.css?v={{ shell_css_version }}">
@@ -231,8 +231,10 @@
   <div class="card signal-banner" data-push-state="ready" role="status" hidden>
     <span>Уведомления на этом телефоне включены — он позовёт о новых заявках и записках, даже когда кабинет закрыт.</span>
     <button type="button" class="btn btn-ghost" data-push-test>Проверить</button>
-    <span class="hint" data-push-test-result="sent" hidden>Отправили — уведомление придёт через несколько секунд.</span>
+    <span class="hint" data-push-test-result="waiting" hidden>Заблокируйте экран — уведомление придёт через 4 секунды.</span>
+    <span class="hint" data-push-test-result="sent" hidden>Отправили — уведомление уже должно быть на экране.</span>
     <span class="hint" data-push-test-result="not-sent" hidden>Уведомление не дошло — попробуйте ещё раз через минуту.</span>
+    <span class="hint" data-push-test-result="unknown" hidden>Уведомление пришло? Если нет — нажмите «Проверить» ещё раз.</span>
   </div>
   <p class="card signal-banner" data-push-state="ios-hint" hidden>
     {{ icon("phone") }}<span>Чтобы iPhone звал о заявках и записках, даже когда кабинет закрыт: «Поделиться» → «На экран „Домой“», затем откройте кабинет с иконки.</span>

@@ -15,6 +15,7 @@ from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.config import get_settings
 from hospitality.staff_portal import (
+    budgets,
     catalog,
     conversations,
     demo_data,
@@ -78,6 +79,8 @@ SECTIONS: Final[tuple[SectionEntry, ...]] = (
     SectionEntry(CabinetSection.MEMOS, "/memos", memos.NAV_TITLE, "pen"),
     # Табель из отметок терминалов (spec 0096 §6) — только с отметкой доступа.
     SectionEntry(CabinetSection.TIMESHEET, "/timesheet", timesheet.NAV_TITLE, "clock"),
+    # Бюджеты подразделений (spec 0093 §8) — с отметкой доступа или подразделением.
+    SectionEntry(CabinetSection.BUDGETS, "/budgets", budgets.NAV_TITLE, "wallet"),
     SectionEntry(CabinetSection.SUMMARY, "/summary", "Сводка дня", "chart"),
     SectionEntry(CabinetSection.KNOWLEDGE, "/knowledge", "Справочник отеля", "book", admin=True),
     SectionEntry(
@@ -100,10 +103,12 @@ SCREEN_PATH: Final = "/sections"
 SCREEN_TITLE: Final = "Разделы отеля"
 
 
-def is_demo(entry: SectionEntry) -> bool:
-    """Пометка «демо»; «Передача смены» — демо целиком или только ручной бланк (#469)."""
+def is_demo(entry: SectionEntry, config: TenantConfig | None = None) -> bool:
+    """Пометка «демо»; «Передача смены» — демо целиком или только ручной бланк (#469),
+    а с флагом отеля `shift_handover.enabled` — касса модуля, не демо (spec 0103 §2)."""
     if entry.key is CabinetSection.HANDOVER:
-        return get_settings().enable_demo_handover
+        module = config is not None and config.shift_handover.enabled
+        return get_settings().enable_demo_handover and not module
     return entry.demo
 
 
@@ -127,7 +132,9 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         CabinetSection.ROOMS: room_board.board_enabled(),
         CabinetSection.FLOORS: floors.section_enabled(),
         CabinetSection.LOST_FOUND: settings.enable_demo_lost_found,
-        CabinetSection.HANDOVER: settings.enable_demo_handover or settings.enable_handover_manual,
+        CabinetSection.HANDOVER: settings.enable_demo_handover
+        or settings.enable_handover_manual
+        or (config is not None and config.shift_handover.enabled),
         CabinetSection.CATALOG: catalog.room_service_on(config),
         CabinetSection.ACT_REQUESTS: settings.enable_guest_documents,
         CabinetSection.MENTOR: mentor.section_on(config),
@@ -143,6 +150,7 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         CabinetSection.IDEAS: ideas.section_on(config),
         CabinetSection.MEMOS: memos.section_on(config),
         CabinetSection.TIMESHEET: timesheet.section_on(config),
+        CabinetSection.BUDGETS: budgets.section_on(config),
         CabinetSection.STATS: stats.section_enabled(),
         CabinetSection.REPORT: report.section_enabled(),
         CabinetSection.DEMO_DATA: demo_data.contour_allows(tenant_slug),

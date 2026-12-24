@@ -6,8 +6,9 @@
 (Telegram-суррогат, отмена гостем, заявка от ИИ, HTTP API) ничего не пишет,
 строка «кто-то» на вопрос «кто из сотрудников» не отвечает (§2.2).
 Исключение — действия системы (`record_automatic_action`): автовыезд по сроку
-(spec 0043 §2.3) и сверка со снимком Opera (spec 0058 §2.5) — без строки
-менеджер не узнал бы, кто заселил, переселил или выписал комнату.
+(spec 0043 §2.3), сверка со снимком Opera (spec 0058 §2.5) и «Оплачено» онлайн
+(spec 0112 §5) — без строки менеджер не узнал бы, кто заселил, переселил или
+выписал комнату и кто принял оплату заказа.
 
 Читают страница кабинета (`list_staff_actions`, `list_staff_action_logins`,
 `count_staff_actions` — числа на плашках дней, #1684), итоги по сотруднику
@@ -129,6 +130,8 @@ AUTOMATIC_ACTIONS: frozenset[StaffAction] = frozenset(
         StaffAction.STAY_PMS_MOVED,
         StaffAction.STAY_PMS_EXTENDED,
         StaffAction.STAY_PMS_CHECKED_OUT,
+        # «Оплачено» поставил провайдер онлайн-оплаты (spec 0112 §5, ADR-037 п. 3).
+        StaffAction.REQUEST_PAID_ONLINE,
     }
 )
 
