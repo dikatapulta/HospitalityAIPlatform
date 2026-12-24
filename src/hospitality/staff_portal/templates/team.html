@@ -7,7 +7,8 @@
    имя, вторая строка и логин строчными), data-card-open (+id карточки), карточка
    data-card (окно data-window, app_windows.js), поиск data-team-search, пустой
    итог data-team-empty, секция приглашений data-invites; ошибка действия в открытой
-   карточке — её data-card-status.
+   карточке — её data-card-status. Несохранённая правка формы карточки (team_unsaved.js,
+   #1813) — строка data-unsaved над её кнопкой.
    Контракт селекторов team.js: data-endpoint (корень, .team-root) /
    data-invite-open / data-invite-panel / data-invite-form /
    data-login-error / data-invite-result / data-invite-login / data-invite-url /
@@ -293,6 +294,7 @@
 {% for invite in invites %}{{ invite_card(invite) }}{% endfor %}
 </div>
 <script src="/staff/static/team_common.js?v={{ team_common_js_version }}" defer></script>
+<script src="/staff/static/team_unsaved.js?v={{ team_unsaved_js_version }}" defer></script>
 <script src="/staff/static/team_list.js?v={{ team_list_js_version }}" defer></script>
 <script src="/staff/static/team.js?v={{ team_js_version }}" defer></script>
 <script src="/staff/static/team_batch.js?v={{ team_batch_js_version }}" defer></script>
