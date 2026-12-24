@@ -26,6 +26,12 @@
 }
 .auth-brand-sub { font-size: var(--fs-xs); color: var(--muted); }
 .auth-switch { flex: none; }
+/* Линии «Алматы» на входе заметнее, чем внутри (spec 0115 §8): под подписями вне карточки их
+ * гасит ореол цвета неба — читаемость даёт фон, а не жирность букв. */
+:root[data-phone-background] .page-auth > :not(.auth-card, .auth-brand),
+:root[data-phone-background] :is(.auth-brand-text, .auth-switch) {
+  text-shadow: 0 0 2px var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg), 0 0 8px var(--bg), 0 0 12px var(--bg);
+}
 
 /* ===== Карточка ===== */
 .auth-card { display: flex; flex-direction: column; gap: 20px; padding: 20px; border-radius: 30px; }

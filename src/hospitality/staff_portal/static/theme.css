@@ -68,6 +68,14 @@
   --sun: #f2e4bd;
   --sun-2: #ecdfc2;
   --pattern: url("/staff/static/pattern-day.svg");
+  /* Цвет за краем страницы, когда её тянут пальцем дальше конца: край неба внизу. */
+  --sky-edge: #d2dfe5;
+  /* Линии «Алматы» — фон телефона по выбору отеля (spec 0115 §8). Сила линий: внутри
+   * кабинета любой цвет текста ниже держит 4.5:1 и на самой линии; на входе заметнее,
+   * там подписи вне карточки гасят линии под собой (auth.css). */
+  --almaty: url("/staff/static/almaty-day.webp");
+  --almaty-inside: 0.17;
+  --almaty-login: 0.32;
   /* Стекло трёх видов: карточка — почти сплошная (по ней читают), плавающее —
    * меню и шапка, окно — поверх страницы. Компоненты берут не их, а --panel*
    * (шкала ниже): те гасит настройка системы. */
@@ -191,6 +199,10 @@
     --sun: #262a33;
     --sun-2: #2b2a1f;
     --pattern: url("/staff/static/pattern-night.svg");
+    --sky-edge: #1e3043;
+    --almaty: url("/staff/static/almaty-night.webp");
+    --almaty-inside: 0.17;
+    --almaty-login: 0.34;
     --glass: linear-gradient(158deg, rgba(27, 58, 84, 0.95), rgba(14, 38, 58, 0.94) 55%, rgba(18, 46, 68, 0.94));
     --glass-float: linear-gradient(158deg, rgba(96, 160, 200, 0.32), rgba(20, 56, 84, 0.5) 60%, rgba(40, 92, 126, 0.42));
     --glass-under: rgba(14, 40, 62, 0.86);
@@ -274,6 +286,10 @@
   --sun: #262a33;
   --sun-2: #2b2a1f;
   --pattern: url("/staff/static/pattern-night.svg");
+  --sky-edge: #1e3043;
+  --almaty: url("/staff/static/almaty-night.webp");
+  --almaty-inside: 0.17;
+  --almaty-login: 0.34;
   --glass: linear-gradient(158deg, rgba(27, 58, 84, 0.95), rgba(14, 38, 58, 0.94) 55%, rgba(18, 46, 68, 0.94));
   --glass-float: linear-gradient(158deg, rgba(96, 160, 200, 0.32), rgba(20, 56, 84, 0.5) 60%, rgba(40, 92, 126, 0.42));
   --glass-under: rgba(14, 40, 62, 0.86);
@@ -377,11 +393,17 @@
    * Размытие — только у плавающего (меню, шапка, нижняя панель, «Новая заявка»
    * наверху «Обзора»), карточки без него: над ровным небом вид тот же, а длинная
    * очередь листается без лишней работы видеокарты (замеры — README). */
-  --sky: var(--pattern) 0 0 / 780px 780px,
-    radial-gradient(circle at 12% 16%, var(--sky-a), transparent 55%),
+  --sky-lines: var(--pattern);
+  --sky-glow: radial-gradient(circle at 12% 16%, var(--sky-a), transparent 55%),
     radial-gradient(circle at 90% 30%, var(--sun), transparent 52%),
     radial-gradient(circle at 82% 88%, var(--sky-b), transparent 56%),
     radial-gradient(circle at 16% 80%, var(--sun-2), transparent 52%);
+  --sky: var(--sky-lines) 0 0 / 780px 780px, var(--sky-glow);
+  /* Сплошной цвет под небом — он же за краем страницы. */
+  --canvas: var(--sky-edge);
+  /* Рисунок «Алматы» и свободное место под подвалом, чтобы его было видно, — ниже. */
+  --wallpaper: none;
+  --wallpaper-room: 0px;
   --panel: var(--glass);
   --panel-float: var(--glass-float);
   --panel-over: var(--glass-float), linear-gradient(var(--glass-under), var(--glass-under));
@@ -402,12 +424,24 @@
     --gap: 18px;
   }
 }
+/* Отель выбрал фон «Алматы» (spec 0115 §8): на телефоне вместо «Узора» — рисунок города
+ * отдельным слоем (styles.css, body::after). `screen` — чтобы лист A4, который уже 960 px,
+ * не получил ни рисунка, ни лишнего места внизу. */
+@media screen and (max-width: 960px) {
+  :root[data-phone-background="almaty"] {
+    --sky-lines: none;
+    --wallpaper: var(--almaty);
+    --wallpaper-room: 25vh;
+  }
+}
 /* «Меньше прозрачности», «больше контраста» и «меньше движения» в настройках
  * системы — сплошной фон вместо неба с узором и сплошные панели вместо стекла:
  * текст на полупрозрачном и размытом таким людям читать тяжелее. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-reduced-motion: reduce) {
+  :root[data-phone-background] { --wallpaper: none; --wallpaper-room: 0px; }
   :root {
     --sky: none;
+    --canvas: var(--bg);
     --panel: var(--card);
     --panel-float: var(--card);
     --panel-over: var(--card);

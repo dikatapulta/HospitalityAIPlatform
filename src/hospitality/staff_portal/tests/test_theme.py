@@ -10,10 +10,13 @@
 
 from __future__ import annotations
 
+import io
 import re
 from pathlib import Path
 
+import pytest
 from httpx import AsyncClient
+from PIL import Image
 
 from hospitality.staff_portal.rendering import STATIC_ASSETS
 
@@ -70,6 +73,64 @@ async def test_sky_pattern_is_served_for_day_and_night(client: AsyncClient) -> N
         assert f'--pattern: url("/staff/static/pattern-{part}.svg?v={version}");' in css
 
 
+async def test_almaty_lines_are_served_light_for_day_and_night(client: AsyncClient) -> None:
+    """#1793 (spec 0115 §8): линии — свои файлы не тяжелее 150 КБ, с прозрачностью."""
+    css = (await client.get("/staff/static/theme.css")).text
+    for part in ("day", "night"):
+        response = await client.get(f"/staff/static/almaty-{part}.webp")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/webp"
+        assert len(response.content) <= 150_000
+        assert Image.open(io.BytesIO(response.content)).mode == "RGBA"
+        version = STATIC_ASSETS[f"almaty-{part}.webp"].version
+        assert f'--almaty: url("/staff/static/almaty-{part}.webp?v={version}");' in css
+
+
+_Color = tuple[float, float, float]
+
+
+def _rgb(value: str) -> _Color:
+    red, green, blue = (int(value[i : i + 2], 16) for i in (1, 3, 5))
+    return (red, green, blue)
+
+
+def _contrast(first: _Color, second: _Color) -> float:
+    """Контраст WCAG 2.1 двух цветов sRGB."""
+
+    def luminance(color: _Color) -> float:
+        linear = [
+            v / 255 / 12.92 if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4
+            for v in color
+        ]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    dark, light = sorted((luminance(first), luminance(second)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+@pytest.mark.parametrize(
+    ("theme", "opener"), [("day", ":root {"), ("night", ':root[data-theme="dark"] {')]
+)
+def test_text_is_readable_on_an_almaty_line(theme: str, opener: str) -> None:
+    """Внутри кабинета текст вне карточек держит 4,5:1 и там, где линия рисунка прошла
+    прямо под буквой: на любом цвете неба, линия — в полную силу слоя. Не держит —
+    слабее линии (`--almaty-inside`), а не жирнее текст (#1793)."""
+    css = re.sub(r"/\*.*?\*/", "", (_STATIC / "theme.css").read_text(encoding="utf-8"), flags=re.S)
+    tokens = _block(css, opener)
+    strength = float(tokens["--almaty-inside"])
+    picture = Image.open(_STATIC / f"almaty-{theme}.webp").convert("RGBA")
+    line = max(picture.get_flattened_data(), key=lambda pixel: pixel[3])
+    assert line[3] == 255
+    for sky in ("--bg", "--sky-a", "--sky-b", "--sun", "--sun-2"):
+        red, green, blue = (
+            under * (1 - strength) + over * strength
+            for under, over in zip(_rgb(tokens[sky]), line[:3], strict=True)
+        )
+        for text in ("--text", "--text-2", "--muted", "--faint", "--accent-text", "--danger"):
+            ratio = _contrast(_rgb(tokens[text]), (red, green, blue))
+            assert ratio >= 4.5, f"{text} на линии поверх {sky}: {ratio:.2f}"
+
+
 def test_every_file_of_the_theme_is_served() -> None:
     """Файл из theme.css, которого нет в списке статики, отдаётся 404 — и текст
     молча рисуется системным шрифтом, а небо остаётся без узора."""
@@ -88,6 +149,8 @@ def test_glass_is_taken_through_the_panel_switch() -> None:
     names = ("--sky", "--panel", "--panel-float", "--panel-over", "--panel-window")
     for name in (*names, "--panel-edge", "--panel-blur", "--shadow", "--shadow-pop"):
         assert f"{name}:" in switch, name
+    # Рисунок «Алматы» и место под него (spec 0115 §8) гаснут там же.
+    assert "--wallpaper: none; --wallpaper-room: 0px;" in switch
     for asset in sorted(_STATIC.glob("*.css")):
         if asset.name == "theme.css":
             continue
