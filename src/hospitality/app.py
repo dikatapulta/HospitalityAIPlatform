@@ -27,6 +27,8 @@ from hospitality.integrations.accounting import build_accounting
 from hospitality.integrations.exchange_rates import build_exchange_rates
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.mailbox import build_mailbox
+from hospitality.integrations.payments import FakePaymentAdapter, build_payments
+from hospitality.integrations.payments.fake_page import build_fake_payment_router
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
 from hospitality.integrations.speech import build_speech
 from hospitality.integrations.time_clock import build_time_clock
@@ -34,6 +36,7 @@ from hospitality.integrations.virus_scan import build_virus_scanner
 from hospitality.integrations.weather import build_weather
 from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.payments import api as payments_api
 from hospitality.modules.requests.api import router as requests_router
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.timesheet import api as timesheet_api
@@ -55,6 +58,7 @@ from hospitality.shared.ports.accounting.port import set_accounting
 from hospitality.shared.ports.exchange_rates import set_exchange_rates
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox
+from hospitality.shared.ports.payments import set_payments
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.speech import set_speech
 from hospitality.shared.ports.time_clock import set_time_clock
@@ -103,6 +107,9 @@ def create_app() -> FastAPI:
     set_time_clock(build_time_clock(get_settings()))
     # Почта отдела продаж (spec 0100 §3): шлёт и читает воркер, кабинет — только плашка.
     set_mailbox(build_mailbox(get_settings()))
+    # Онлайн-оплата (spec 0112, ADR-037): None — выключатель снят или копия отеля.
+    payments = build_payments(get_settings())
+    set_payments(payments)
     # Речь «Наставника» (ADR-035): распознавание и озвучка в кабинете, только app.
     set_speech(build_speech())
     # Описание API (`/docs`, `/redoc`, `/openapi.json`) — только в dev (ADR-006
@@ -199,6 +206,14 @@ def create_app() -> FastAPI:
     pms_upload_router = build_pms_upload_router(pms)
     if pms_upload_router is not None:
         app.include_router(pms_upload_router)
+    # Уведомления платёжного провайдера (spec 0112 §4): подлинность — подпись тела,
+    # тенант — slug пути; без онлайн-оплаты на контуре — 404. Страница «Тестовая
+    # оплата» — только у Fake (staging): гость «платит» там вместо страницы провайдера.
+    app.include_router(payments_api.router)
+    if isinstance(payments, FakePaymentAdapter):
+        app.include_router(
+            build_fake_payment_router(payments, payments_api.deliver_to_notification_url)
+        )
     # Кабинет персонала (spec 0033, ADR-014): server-rendered страницы; контекст
     # тенанта ставит звено staff-сессии в цепочке выше, авторизацию действия —
     # сама страница (require_role). Появление входа — решение спеки 0033 (PR C).
