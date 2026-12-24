@@ -173,8 +173,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # свой маршрут `/staff/sw.js` — его область обязана покрывать весь `/staff/`.
     ("push.js", _JS, "push_js_version"),
     ("sw.js", _JS, "sw_js_version"),
-    # Манифест ссылается на иконки без версии в URL, как шрифты в shell.css:
-    # новая картинка — новое имя файла.
+    # Ссылкам манифеста на иконки версию ставит `_with_versions`: новая картинка —
+    # в тот же файл.
     ("manifest.webmanifest", _MANIFEST, "manifest_version"),
     ("icon-192.png", _PNG, "icon_192_version"),
     ("icon-512.png", _PNG, "icon_512_version"),
@@ -197,8 +197,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Стрелка выпадающего списка (styles.css): файлом, а не data: — CSP
     # `default-src 'self'` картинки data: не пускает.
     ("select-chevron.svg", _SVG, "select_chevron_version"),
-    # Фон «Узор» (#1682) и шрифты подключает theme.css без версии в URL: файл
-    # кэшируется навсегда, поэтому новый рисунок или шрифт — новое имя файла.
+    # Фон «Узор» (#1682) и шрифты подключает theme.css; версию ссылкам в нём ставит
+    # `_with_versions`, поэтому новый рисунок или шрифт кладут в тот же файл.
     ("pattern-day.svg", _SVG, "pattern_day_version"),
     ("pattern-night.svg", _SVG, "pattern_night_version"),
     ("onest-latin.woff2", _FONT, "onest_latin_version"),
