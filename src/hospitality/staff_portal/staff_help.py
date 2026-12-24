@@ -1,13 +1,13 @@
 """«Помощник» кабинета персонала — экран (spec 0094 §2, §4, §6–§8; PR 3 серии).
 
 Кнопка «?» — в шапке телефона рядом с колокольчиком и в шапке бокового меню компьютера,
-панель — окно каркаса на любой странице отеля (`layout.html`; контекст — `layout_context`
-из `pages.hotel_page`). Вопрос — `staff_help_api.py`, ход вопроса — `ai/staff_help/ask.py`.
-Кнопка есть, когда у отеля включён переключатель «Помощник» (блок «ИИ-помощники» на
-«Разделах отеля»), на деплойменте задана модель `LLM_MODEL_STAFF_HELP` и у сотрудника есть
-отметка согласия `anthropic_help` (суперадмину она не нужна, spec 0082 §2.2). Разговор живёт
-в браузере (`static/staff_help.js`, `sessionStorage` под ключом с `user_id`), сервер его не
-хранит (§6).
+панель — окно каркаса на любой странице отеля, там же плашка «Провести по шагам» (§12)
+(`layout.html`; контекст — `layout_context` из `pages.hotel_page`). Вопрос —
+`staff_help_api.py`, ход вопроса — `ai/staff_help/ask.py`. Кнопка есть, когда у отеля
+включён переключатель «Помощник» (блок «ИИ-помощники» на «Разделах отеля»), на деплойменте
+задана модель `LLM_MODEL_STAFF_HELP` и у сотрудника есть отметка согласия `anthropic_help`
+(суперадмину она не нужна, spec 0082 §2.2). Разговор живёт в браузере (`static/staff_help.js`,
+`sessionStorage` под ключом с `user_id`), сервер его не хранит (§6).
 
 Тексты — запись founder-review PR #1367; «Не знаю» и «Сейчас недоступен» — постоянные
 тексты сервера из `ai/staff_help/ask.py`, второй копии здесь нет.
@@ -52,6 +52,13 @@ DONE_FOR_TODAY: Final = (
     "На сегодня помощник отвечать закончил — продолжим завтра. Пока спросите коллегу или менеджера."
 )
 HINT_NOT_FOUND: Final = "Не нашёл эту кнопку на странице — спросите помощника ещё раз."
+# «Провести по шагам» (§12, #1780; показ основателю 24.12 файлом через диспетчера). Шаги —
+# `ai/staff_help/tours.py`.
+TOUR_BUTTON: Final = "Провести по шагам"
+TOUR_COUNT: Final = "Шаг {n} из {total}"
+TOUR_NEXT: Final = "Далее"
+TOUR_DONE: Final = "Готово"
+TOUR_CLOSE: Final = "Закрыть"
 
 # Блок «ИИ-помощники» на «Разделах отеля» и строка менеджеру в «Сотрудниках» (§2).
 AI_TITLE: Final = "ИИ-помощники"
@@ -117,6 +124,11 @@ def layout_context(staff: StaffContext, config: TenantConfig | None) -> dict[str
         "done_for_today": DONE_FOR_TODAY,
         "unavailable": ask.UNAVAILABLE_TEXT,
         "not_found": HINT_NOT_FOUND,
+        "tour_button": TOUR_BUTTON,
+        "tour_count": TOUR_COUNT,
+        "tour_next": TOUR_NEXT,
+        "tour_done": TOUR_DONE,
+        "tour_close": TOUR_CLOSE,
         "question_max": QUESTION_MAX_CHARS,
         "history_max": ask.HISTORY_MAX_TURNS,
         "answer_max": ask.ANSWER_MAX_CHARS,

@@ -28,7 +28,8 @@
    «Возврат депозита» (spec 0095 §3, §8; контекст deposit — memos_deposit.draft_block): его
    <option> с data-deposit; [data-deposit-fields] (data-calc-api, data-msg-fill) с полями
    event_date, cancel_date, prepayment и [data-deposit-calc]; получатели — в
-   [data-recipients-block], при шаблоне их прячет static/memo_deposit.js. #}
+   [data-recipients-block], при шаблоне их прячет static/memo_deposit.js.
+   data-hint — шаги «Провести по шагам» «Помощника» (spec 0094 §12, ai/staff_help/tours.py). #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
 {% import "_memo_picker.html" as picker %}
@@ -55,7 +56,7 @@
   </select>
 
   <label for="memo-title">Заголовок</label>
-  <input id="memo-title" name="title" maxlength="{{ title_max }}" value="{{ draft.title }}" required>
+  <input id="memo-title" name="title" maxlength="{{ title_max }}" value="{{ draft.title }}" required data-hint="memo-title">
 
   <label for="memo-body">Текст</label>
   {% if format_on %}
@@ -140,7 +141,7 @@
 
   <div class="request-actions">
     <button type="button" class="btn btn-secondary" data-draft-save>Сохранить черновик</button>
-    <button type="button" class="btn btn-primary" data-draft-send>{{ send_to_signers }}</button>
+    <button type="button" class="btn btn-primary" data-draft-send data-hint="memo-send">{{ send_to_signers }}</button>
     <a class="btn btn-ghost" href="{{ list_href }}">Назад</a>
   </div>
   <p class="hint hint-alert" data-draft-status role="status" hidden></p>

@@ -1,6 +1,7 @@
-/* «Помощник» (spec 0094 §2–§4): панель вопроса и вспышка подсветки `#hint=`.
+/* «Помощник» (spec 0094 §2–§4, §12): панель вопроса, вспышка подсветки `#hint=` и плашка
+ * «Провести по шагам».
  * Окно и его шапка — канон окон каркаса (shell.css, #636); здесь — реплики, форма и
- * вспышка. Цвета — только токены theme.css. Поведение — staff_help.js. */
+ * вспышка. Цвета — только токены theme.css. Поведение — staff_help.js и staff_help_tour.js. */
 
 .help-log { gap: 12px; }
 .help-turns { display: flex; flex-direction: column; gap: 16px; }
@@ -12,7 +13,8 @@
 }
 .help-msg-bot { align-self: flex-start; background: var(--surface-2); color: var(--text); border-bottom-left-radius: 6px; }
 .help-msg-me { align-self: flex-end; background: var(--accent-soft); color: var(--text); border-bottom-right-radius: 6px; }
-.help-link { align-self: flex-start; }
+.help-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.help-actions:not(:has(> :not([hidden]))) { display: none; }
 
 .help-form { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
 .help-form textarea { width: 100%; min-height: 64px; resize: vertical; }
@@ -28,4 +30,29 @@
 .hint-flash { animation: hint-flash 0.6s ease-in-out 3; }
 @media (prefers-reduced-motion: reduce) {
   .hint-flash { animation: none; outline: 3px solid var(--accent); outline-offset: 2px; }
+}
+
+/* «Провести по шагам» (§12): плашка шага над окнами каркаса (z-index 50) и всплывашкой (60) —
+ * шаг бывает внутри окна. Внизу экрана, а если элемент шага внизу — вверху (.tour-bar-top). */
+.tour-bar {
+  position: fixed; z-index: 70; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  width: min(440px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 12px;
+  border: 1px solid var(--panel-edge); border-radius: 20px;
+  background: var(--panel-window); color: var(--text); box-shadow: var(--shadow-pop);
+}
+.tour-bar-top { bottom: auto; top: calc(16px + env(safe-area-inset-top)); }
+.tour-count { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.tour-text { margin: 0; font-size: var(--fs-base); line-height: 1.45; }
+.tour-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* Элемент шага — рамка, пока шаг не пройден. */
+@keyframes tour-ring {
+  0%, 100% { box-shadow: 0 0 0 3px var(--accent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 35%, transparent); }
+}
+.tour-target { animation: tour-ring 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tour-target { animation: none; outline: 3px solid var(--accent); outline-offset: 2px; }
 }

@@ -10,7 +10,8 @@ ADR-024), принудительный инструмент `staff_help_reply`, 
 
 Разбор ответа (§3 п. 5): `article = null` — постоянный текст «Не знаю», вопрос — в «Без
 ответа», страница отбрасывается; страница вне доступных сотруднику — отброшена
-(`staff_help.page_dropped`); аргументы не прошли схему, оборваны или модель отказалась —
+(`staff_help.page_dropped`), как и маршрут «Провести по шагам», закрытый ему (§12,
+`staff_help.tour_dropped`); аргументы не прошли схему, оборваны или модель отказалась —
 текст «Сейчас недоступен» (`staff_help.bad_reply`). Ошибки шлюза (ERR-AI-001/002/003/006)
 уходят вызывающему: текст по коду выбирает кабинет (§3 п. 6).
 
@@ -21,15 +22,16 @@ ADR-024), принудительный инструмент `staff_help_reply`, 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Literal
 
 from hospitality.ai.gateway import api as gateway
 from hospitality.ai.prompts import load_prompt
-from hospitality.ai.staff_help import catalog, guide, unanswered
+from hospitality.ai.staff_help import catalog, guide, tours, unanswered
 from hospitality.ai.staff_help.catalog import CatalogPage, PageLink
 from hospitality.ai.staff_help.models import QUESTION_MAX_CHARS
 from hospitality.ai.staff_help.snapshot import build_snapshot, render_snapshot
+from hospitality.ai.staff_help.tours import TourStepView
 from hospitality.ai.tools import staff_help_reply
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
@@ -39,7 +41,7 @@ from hospitality.shared.metrics import record_staff_help_question
 
 logger = get_logger(module=__name__)
 
-PROMPT_NAME: Final = "staff_help_v1"
+PROMPT_NAME: Final = "staff_help_v2"
 # Spec 0094 §3: ответ ≤ 600 знаков; с вынужденным `tool_choice` Haiku 5.5 не думает.
 MAX_TOKENS: Final = 600
 HISTORY_MAX_TURNS: Final = 6
@@ -69,15 +71,21 @@ class HelpAnswer:
     reply: str
     link: PageLink | None
     unanswered: bool
+    # Шаги «Провести по шагам» со ссылками для отеля сотрудника (§12); пусто — кнопки нет.
+    tour: tuple[TourStepView, ...] = ()
 
 
 def build_system(config: TenantConfig) -> str:
     """Системный промпт отеля — он же префикс кэша: одинаков для всех его сотрудников."""
     pages = "\n".join(f"- {page.key}: {page.about}" for page in hotel_pages(config))
+    walks = "\n".join(
+        f"- {tour.key} (page {tour.page}): {tour.about}" for tour in tours.hotel_tours(config)
+    )
     articles = guide.render_guide(guide.articles_for(config))
     return (
         load_prompt(PROMPT_NAME)
         .replace("{pages}", pages or "(none)")
+        .replace("{tours}", walks or "(none)")
         .replace("{guide}", articles or "(empty)")
     )
 
@@ -124,6 +132,7 @@ def build_request(
             staff_help_reply.build_spec(
                 [article.key for article in guide.articles_for(config)],
                 [page.key for page in hotel_pages(config)],
+                [tour.key for tour in tours.hotel_tours(config)],
             )
         ],
         forced_tool=staff_help_reply.NAME,
@@ -178,9 +187,16 @@ async def ask(  # noqa: PLR0913 — вопрос, разговор и стран
     if dropped:
         logger.warning("staff_help.page_dropped", page=reply.page)
     link = catalog.link(page, staff.tenant_slug) if page is not None else None
-    return _finish(
+    tour = tours.open_tour(reply.tour, available)
+    if reply.tour is not None and tour is None:
+        logger.warning("staff_help.tour_dropped", tour=reply.tour)
+    answer = _finish(
         "answered", reply.reply, link, article=reply.article, page=reply.page, dropped=dropped
     )
+    if tour is None:
+        return answer
+    logger.info("staff_help.tour_offered", tour=tour.key)
+    return replace(answer, tour=tours.steps_view(tour, staff.tenant_slug))
 
 
 def _article_keys(config: TenantConfig) -> frozenset[str]:

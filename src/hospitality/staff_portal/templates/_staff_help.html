@@ -3,7 +3,9 @@
    Контекст — staff_help.layout_context, тексты — staff_portal/staff_help.py. Поведение —
    static/staff_help.js: вопрос → data-endpoint, разговор — в sessionStorage этой вкладки под
    data-storage-key (с user_id), реплики — клоны <template data-help-turn> и только textContent;
-   отказы — data-msg-*. Разметки JS не рисует. #}
+   отказы — data-msg-*. Разметки JS не рисует. «Провести по шагам» (§12, #1780) — кнопка
+   [data-help-tour] у реплики и плашка [data-help-tour-bar] вне окна: шаги ведёт
+   static/staff_help_tour.js, плашка стоит над окнами каркаса — шаг бывает и внутри окна. #}
 {% from "_icons.html" import icon %}
 <div class="app-overlay app-overlay-side" id="staff-help" data-window data-staff-help hidden
      data-endpoint="{{ staff_help.endpoint }}" data-storage-key="{{ staff_help.storage_key }}"
@@ -37,7 +39,19 @@
     <div class="help-turn">
       <p class="help-msg help-msg-me" data-help-q></p>
       <p class="help-msg help-msg-bot" data-help-a></p>
-      <a class="btn btn-ghost help-link" data-help-link hidden>{{ staff_help.show_where }}</a>
+      <div class="help-actions">
+        <button type="button" class="btn btn-secondary" data-help-tour hidden>{{ staff_help.tour_button }}</button>
+        <a class="btn btn-ghost" data-help-link hidden>{{ staff_help.show_where }}</a>
+      </div>
     </div>
   </template>
+</div>
+<div class="tour-bar" data-help-tour-bar data-count="{{ staff_help.tour_count }}" role="status" aria-live="polite" hidden>
+  <p class="tour-count" data-tour-count></p>
+  <p class="tour-text" data-tour-text></p>
+  <div class="tour-actions">
+    <button type="button" class="btn btn-ghost" data-tour-close>{{ staff_help.tour_close }}</button>
+    <button type="button" class="btn btn-primary" data-tour-next>{{ staff_help.tour_next }}</button>
+    <button type="button" class="btn btn-primary" data-tour-done hidden>{{ staff_help.tour_done }}</button>
+  </div>
 </div>

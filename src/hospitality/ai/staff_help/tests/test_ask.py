@@ -25,7 +25,7 @@ from hospitality.ai.gateway.api import (
 )
 from hospitality.ai.gateway.provider import LlmProviderError
 from hospitality.ai.staff_help import ask as ask_module
-from hospitality.ai.staff_help import catalog
+from hospitality.ai.staff_help import catalog, tours
 from hospitality.ai.staff_help.ask import UNAVAILABLE_TEXT, UNKNOWN_TEXT, HistoryTurn, ask
 from hospitality.ai.staff_help.models import StaffHelpUnanswered
 from hospitality.ai.staff_help.tests.conftest import (
@@ -39,6 +39,7 @@ from hospitality.ai.staff_help.tests.conftest import (
 from hospitality.ai.tools import staff_help_reply
 from hospitality.channels.common import retention_steps
 from hospitality.modules.memos import api as memos_api
+from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import session_scope, utc_now
@@ -247,6 +248,53 @@ async def test_retention_deletes_unanswered_older_than_the_cutoff(hotel: uuid.UU
 
     assert stats.staff_help_unanswered_deleted == 1 and stats.steps_failed == 0
     assert await _unanswered(hotel) == ["новый вопрос"]
+
+
+async def test_tour_named_by_the_model_comes_with_server_built_steps(hotel: uuid.UUID) -> None:
+    """Маршрут (§12): модель называет ключ, шаги и ссылки — из каталога для отеля сотрудника;
+    перечень маршрутов отеля — в инструменте и в промпте, общих для всех его сотрудников."""
+    staff = await member(hotel)
+    provider = _model(
+        language="ru", article="memo_write", reply="Нажмите «Новая записка».",
+        page="memo_new", tour="memo_write",
+    )  # fmt: skip
+
+    with capture_logs() as logs:
+        answer = await _ask(staff, provider, question="как написать записку?")
+
+    assert [step.href for step in answer.tour] == [
+        "/staff/help-hotel/memos",
+        *["/staff/help-hotel/memos/new"] * 5,
+    ]
+    assert answer.tour == tours.steps_view(tours.TOURS_BY_KEY["memo_write"], "help-hotel")
+    assert any(log["event"] == "staff_help.tour_offered" for log in logs)
+    request = _request(provider)
+    assert request.tools[0].input_schema["properties"]["tour"]["enum"] == ["memo_write", None]
+    assert "- memo_write (page memo_new):" in (request.system or "")
+
+
+@pytest.mark.parametrize(
+    ("article", "tour", "config"),
+    [
+        ("memo_write", "no_such_tour", MEMOS_CONFIG),
+        (None, "memo_write", MEMOS_CONFIG),
+        ("login", "memo_write", MEMOS_CONFIG.model_copy(update={"memos_enabled": False})),
+    ],
+    ids=["unknown", "unanswered", "memos_off"],
+)
+async def test_tour_is_dropped_when_it_is_not_open(
+    hotel: uuid.UUID, article: str | None, tour: str, config: TenantConfig
+) -> None:
+    staff = await member(hotel)
+    provider = _model(language="ru", article=article, reply="Да.", page=None, tour=tour)
+
+    with tenant_context(staff.tenant_id):
+        answer = await ask(staff, config, question="как написать записку?", provider=provider)
+
+    assert answer.tour == ()
+    if config is not MEMOS_CONFIG:
+        tool = _request(provider).tools[0].input_schema["properties"]["tour"]
+        assert tool["enum"] == [None]
 
 
 def test_hotel_home_is_no_catalog_page() -> None:
