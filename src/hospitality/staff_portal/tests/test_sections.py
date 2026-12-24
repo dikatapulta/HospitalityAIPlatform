@@ -156,6 +156,7 @@ def test_common_routes_are_exactly_these() -> None:
         f"{prefix}/api/cabinet-mark",
         f"{prefix}/api/cabinet-mark/sign",
         f"{prefix}/api/cabinet-mark/remove",
+        f"{prefix}/api/cabinet-mark/phone-background",
         f"{prefix}/api/requests/signal",
         f"{prefix}/api/push/subscriptions",
         f"{prefix}/api/push/subscriptions/delete",

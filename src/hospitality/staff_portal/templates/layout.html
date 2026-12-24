@@ -81,7 +81,8 @@
 {% if push %}<button type="button" class="app-menu-item" data-push-open data-menu-close data-hint="push" aria-controls="push">{{ icon("bell", 18) }}<span>Уведомления</span></button>{% endif %}
 {%- endmacro %}
 <!doctype html>
-<html lang="ru">
+{# Фон телефона — выбор отеля (spec 0115 §8): атрибут читает theme.css; «Узор» — без него. #}
+<html lang="ru"{% if app_mark and app_mark.phone_background != "pattern" %} data-phone-background="{{ app_mark.phone_background }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 {# viewport-fit=cover: без него на телефоне с вырезом остаются чёрные поля по

@@ -1,4 +1,4 @@
-"""Знак отеля в кабинете: манифест и картинки до входа, действия менеджера (spec 0115 §4–§5).
+"""Знак отеля в кабинете: манифест и картинки до входа, действия менеджера (spec 0115 §4–§5, §8).
 
 Манифест и картинки — без сессии, как знак гостевого чата (`channels/web/router.hotel_logo`):
 страница входа показывает их до пароля, а манифест браузер запрашивает без cookie. Это не
@@ -17,7 +17,11 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from hospitality.platform import staff_auth
-from hospitality.platform.cabinet_mark import APP_NAME_MAX_LENGTH, CabinetMarkBackground
+from hospitality.platform.cabinet_mark import (
+    APP_NAME_MAX_LENGTH,
+    CabinetMarkBackground,
+    CabinetPhoneBackground,
+)
 from hospitality.platform.config import (
     TENANT_NOT_CONFIGURED_ERROR_CODE,
     TenantConfig,
@@ -57,6 +61,12 @@ class SettingsBody(BaseModel):
             strip_whitespace=True, max_length=APP_NAME_MAX_LENGTH, pattern=r"^[^\x00-\x1f\x7f]*$"
         ),
     ]
+
+
+class PhoneBackgroundBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    background: CabinetPhoneBackground
 
 
 @router.get("/manifest.webmanifest", include_in_schema=False)
@@ -105,6 +115,14 @@ async def save_settings(request: Request, body: SettingsBody) -> dict[str, bool]
     await cabinet_mark.save_settings(
         staff, await _config(staff), body.background, body.app_name or None
     )
+    return {"ok": True}
+
+
+@router.post("/api/cabinet-mark/phone-background", summary="Фон кабинета на телефоне")
+async def save_phone_background(request: Request, body: PhoneBackgroundBody) -> dict[str, bool]:
+    require_json_same_origin(request)
+    staff = await _manager_role(request)
+    await cabinet_mark.save_phone_background(staff, body.background)
     return {"ok": True}
 
 

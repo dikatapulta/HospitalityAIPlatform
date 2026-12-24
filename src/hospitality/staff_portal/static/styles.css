@@ -24,7 +24,8 @@ body {
    * и для знаков вне его набора — системный шрифт. */
   font: var(--fs-base) / 1.5 var(--font);
   -webkit-font-smoothing: antialiased;
-  background: var(--bg);
+  /* Цвет body браузер рисует на всём холсте — и за упругим краем страницы. */
+  background: var(--canvas);
   color: var(--text);
   min-height: 100dvh;
 }
@@ -35,7 +36,17 @@ body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: var(--sky);
 }
-@media print { body::before { display: none; } }
+/* Рисунок «Алматы» на телефоне (spec 0115 §8) — второй слой: у линий своя сила. Высота —
+ * экран без строки адреса (lvh), а не видимая его часть: строка прячется или выезжает
+ * клавиатура — рисунок не меняет размера и не прыгает. Прижат к низу: там гостиница и барс. */
+:root[data-phone-background] body::after {
+  content: ""; position: fixed; top: 0; left: 0; right: 0; z-index: -1; pointer-events: none;
+  height: 100vh; height: 100lvh; min-height: 100%;
+  background: var(--wallpaper) center bottom / cover no-repeat;
+  opacity: var(--almaty-login);
+}
+:root[data-phone-background] body.has-shell::after { opacity: var(--almaty-inside); }
+@media print { body::before, :root[data-phone-background] body::after { display: none; } }
 /* Ссылки в тексте — цветом кабинета: браузерные синий и фиолетовый «посещённой»
  * не из палитры и в тёмной теме не читаются. Ссылки-кнопки и пункты меню задают
  * свой цвет классом — он сильнее. */
