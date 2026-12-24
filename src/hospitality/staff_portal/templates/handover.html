@@ -11,6 +11,7 @@
 {% block brand %}Передача смены · {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/demo_handover.css?v={{ demo_handover_css_version }}">
 <link rel="stylesheet" href="/staff/static/handover.css?v={{ handover_css_version }}">{% if tab == "tails" %}
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{# закрытое окно подтверждения скрывает он #}
 <link rel="stylesheet" href="/staff/static/handover_tails.css?v={{ handover_tails_css_version }}">{% endif %}{% endblock %}
 {% block page_class %} page-wide{% endblock %}
 {% block content %}

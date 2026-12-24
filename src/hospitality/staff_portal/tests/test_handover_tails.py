@@ -78,6 +78,8 @@ async def test_desk_records_and_closes_tails_with_confirmation(
     assert "без имени и телефона гостя" in page and "Ценности на хранении" in page
     assert f'href="{PAGE}?tab=tails" aria-current="page"' in page
     assert "Прошлые смены" not in page  # не старший
+    # Без `memos.css` закрытое окно «Подтвердите, что это вы» стоит на странице открытым.
+    assert "data-memo-confirm" in page and "/staff/static/memos.css?" in page
 
     status, paid = await _post(client, API, _tail("305", "pay_later", "15000"))
     assert status == 200 and paid["outcome"] is None
@@ -102,7 +104,9 @@ async def test_desk_records_and_closes_tails_with_confirmation(
         f"{API}/{deposit['id']}/complete",
         {**intent, "challenge_id": begun["challenge_id"], "password": PASSWORD},
     )
-    assert done == (200, {"id": deposit["id"], "outcome": "returned"})
+    # `status` ждёт окно подтверждения (`memo_confirm.js`): без него страница не перечитается —
+    # тот же ответ у сервера-заглушки `test_handover_tails_script.py`.
+    assert done == (200, {"id": deposit["id"], "outcome": "returned", "status": "closed"})
     page = (await client.get(PAGE, params={"tab": "tails"})).text
     assert "Закрыты за смену" in page and "Возвращено гостю" in page
     assert "закрыт: Возвращено гостю (подтверждено)" in page
@@ -141,3 +145,21 @@ async def test_departed_guest_tail_is_red_counted_and_marked_on_the_stay(
     assert 'data-outcome="written_off"' in page  # менеджер списывает
     home = (await client.get(HOME)).text
     assert 'aria-label="гость выехал, хвост не закрыт: 1"' in home
+
+
+async def test_note_written_after_the_erasure_can_be_erased_too(
+    client: AsyncClient,
+    portal_hotel: PortalHotel,
+    shared_redis: object,
+    no_legacy_switches: None,
+) -> None:
+    """Кнопка стирания остаётся, пока в истории есть текст о госте (spec 0103 §8)."""
+    await _configure(portal_hotel.tenant_id)
+    await submit_login(client, portal_hotel.login)  # менеджер
+    _, tail = await _post(client, API, _tail("305", "other"))
+    button = 'data-tail-action="erase-text"'
+    assert button in (await client.get(PAGE, params={"tab": "tails"})).text
+    assert (await _post(client, f"{API}/{tail['id']}/erase-text"))[0] == 200
+    assert button not in (await client.get(PAGE, params={"tab": "tails"})).text
+    assert (await _post(client, f"{API}/{tail['id']}/notes", {"text": "Звонили"}))[0] == 200
+    assert button in (await client.get(PAGE, params={"tab": "tails"})).text

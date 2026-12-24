@@ -285,11 +285,13 @@ COMMIT;
 
 ```sql
 BEGIN;
--- RLS здесь не держит (§2): отель — явным условием, хвосты — сверить с отелем до UPDATE
+-- RLS здесь не держит (§2): отель — явным условием, хвосты — сверить с отелем до UPDATE.
+-- Даты — без времени; день выезда входит (поздний выезд и штраф пишут как раз тогда).
+-- created_at — в UTC: хвост, записанный ночью, может стоять соседней датой — сверить и её.
 SELECT t.id, t.rooms, t.created_at, t.outcome FROM shift_tails t
 JOIN tenants n ON n.id = t.tenant_id
 WHERE n.slug = '<код отеля>' AND t.rooms LIKE '%<номер>%'
-  AND t.created_at BETWEEN '<заезд>' AND '<выезд>';
+  AND t.created_at >= '<заезд>'::date AND t.created_at < '<выезд>'::date + 1;
 UPDATE shift_tail_events SET text_ciphertext = NULL WHERE tail_id IN (<tail_ids>);
 UPDATE shift_tails SET text_ciphertext = NULL, text_erased_at = now() WHERE id IN (<tail_ids>);
 COMMIT;

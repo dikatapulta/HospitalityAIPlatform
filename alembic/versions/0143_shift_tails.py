@@ -13,10 +13,13 @@ Spec 0103 §3, §5 (issue #1562):
 
 Все три тенантные, RLS по канону 0002. История только дописывается: триггер отвергает её
 правку — кроме стирания текста (`text_ciphertext` → NULL, остальное как было; срок текстов
-гостя и обращение гостя, spec 0103 §8) — и удаление; хвост не удаляется сам, чтобы с ним не
-ушла история. Снимок в редакции не меняется: вставка — только в незамороженную редакцию,
-правка — никогда. Удаление пропускается только каскадом (`pg_trigger_depth() > 1`), как
-в 0134: отель удаляется целиком (оффбординг #1191).
+гостя и обращение гостя, spec 0103 §8) — и удаление строки, у которой есть хвост; хвост с
+историей (она есть у каждого: «записан») не удаляется сам, чтобы с ним не ушла она. Снимок
+в редакции не меняется: вставка — только в незамороженную редакцию, правка — никогда,
+удаление — пока редакция не заморожена. Прочее удаление пропускается только каскадом
+(`pg_trigger_depth() > 1`), как в 0134: отель удаляется целиком (оффбординг #1191).
+Условия `EXISTS` — тоже канон 0134: проверка изоляции (`tests/test_property_tenant_isolation.py`)
+удаляет от имени отеля его строки без родителя.
 Новые таблицы, старый образ их не видит — шаг обратно-совместим; downgrade удаляет таблицы
 вместе с политиками и индексами, затем функции триггеров.
 """
@@ -50,7 +53,9 @@ _OUTCOMES = ("paid", "returned", "written_off", "mistake")
 _TAIL_GUARD = """
 CREATE FUNCTION shift_tail_delete_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF pg_trigger_depth() = 1 THEN
+    IF pg_trigger_depth() = 1 AND EXISTS (
+        SELECT 1 FROM shift_tail_events WHERE tail_id = OLD.id
+    ) THEN
         RAISE EXCEPTION 'shift tail is not deleted, its history is append-only'
             USING ERRCODE = 'integrity_constraint_violation';
     END IF;
@@ -62,7 +67,9 @@ _EVENT_GUARD = """
 CREATE FUNCTION shift_tail_event_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        IF pg_trigger_depth() = 1 THEN
+        IF pg_trigger_depth() = 1 AND EXISTS (
+            SELECT 1 FROM shift_tails WHERE id = OLD.tail_id
+        ) THEN
             RAISE EXCEPTION 'shift tail history is append-only'
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
@@ -86,8 +93,11 @@ _LINE_GUARD = """
 CREATE FUNCTION handover_tail_line_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        IF pg_trigger_depth() = 1 THEN
-            RAISE EXCEPTION 'tails of a handover revision are not deleted'
+        IF pg_trigger_depth() = 1 AND EXISTS (
+            SELECT 1 FROM handover_revisions
+            WHERE id = OLD.revision_id AND frozen_at IS NOT NULL
+        ) THEN
+            RAISE EXCEPTION 'tails of a frozen handover revision are not deleted'
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
         RETURN OLD;

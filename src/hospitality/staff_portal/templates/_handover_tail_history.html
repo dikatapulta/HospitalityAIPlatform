@@ -6,5 +6,5 @@
 <label>Примечание<input data-tail-note maxlength="{{ tail_limits.note }}" autocomplete="off"></label>
 <div class="handover-actions">
   <button type="button" class="btn btn-secondary" data-tail-action="note">Добавить примечание</button>
-  {% if tail_senior and tail.text is not none %}<button type="button" class="btn btn-quiet" data-tail-action="erase-text">Стереть текст по обращению гостя</button>{% endif %}
+  {% if tail_senior and tail.erasable %}<button type="button" class="btn btn-quiet" data-tail-action="erase-text">Стереть текст по обращению гостя</button>{% endif %}
 </div>

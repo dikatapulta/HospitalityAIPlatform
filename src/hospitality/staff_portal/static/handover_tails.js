@@ -8,6 +8,11 @@
  * «Открыть заново» — {api}/{id}/reopen, «Стереть текст» — {api}/{id}/erase-text. Валюта
  * выбирается только у «Ценностей на хранении», у остальных видов — валюта отеля. После
  * перезагрузки раскрыт тот хвост, с которым работали (#tail-{id}). Тексты — data-msg-*.
+ *
+ * Вписанное, чего сервер ещё не принял (unsaved), держит любое действие, как на «Кассе»
+ * (handover.js): иначе хвост закрылся бы с прежней суммой, а ошибка пропала бы с
+ * перезагрузкой. После принятой правки страница перечитывается — у хвоста могли смениться
+ * кнопки и итоги, — но не под рукой: пока вписывают рядом, нажимают или на экране ошибка, ждёт.
  */
 (function () {
   "use strict";
@@ -17,6 +22,12 @@
   var api = root.dataset.api;
   var errorBox = root.querySelector("[data-error]");
   var VALUABLES = "valuables";
+  var unsaved = new Set(); // поля, вписанное в которые сервер ещё не принял
+  var queue = Promise.resolve(); // поля уходят по одному: ответы не обгоняют друг друга
+  var accepted = null; // поле, чья правка принята, а страница ещё прежняя
+  var acting = false; // идёт действие: страницу перечитает оно само
+  var pressed = false; // кнопка нажата, но не отпущена: change из поля уходит раньше click
+  var leaving = false; // страница уже перечитывается: новое действие оборвалось бы на полпути
 
   function show(text) {
     errorBox.textContent = text || "";
@@ -41,13 +52,21 @@
   }
 
   function reload(tailId) {
+    leaving = true;
     var hash = tailId ? "#tail-" + tailId : "";
     window.history.replaceState(null, "", window.location.pathname + window.location.search + hash);
     window.location.reload();
   }
 
+  // Хвост изменил коллега (или своя правка), и кнопка страницы ему уже не подходит: закрыт,
+  // исходу теперь нужно подтверждение или старший — перечитать.
+  function outdated(error) {
+    return error.code === "ERR-HANDOVER-002" || error.code === "ERR-HANDOVER-005" ||
+      error.problem === "confirmation";
+  }
+
   function refused(error) {
-    if (error.code === "ERR-HANDOVER-002") {
+    if (outdated(error)) {
       show(root.dataset.msgStale);
       window.setTimeout(function () { reload(); }, 1500);
     } else if (error.problem === "text_required" || error.problem === "rooms") {
@@ -56,6 +75,82 @@
       show(root.dataset.msgFailed);
     }
   }
+
+  function tailId(field) { return field.closest("[data-tail]").dataset.id; }
+
+  function refresh() {
+    if (!accepted || acting || pressed || leaving || unsaved.size || !errorBox.hidden) return;
+    var active = document.activeElement;
+    var typing = active !== accepted && root.contains(active) && active.matches("input, select");
+    root.querySelectorAll("[data-tail-note], [data-tail-new] input").forEach(function (el) {
+      if (el.value) typing = true;
+    });
+    if (!typing) reload(tailId(accepted));
+  }
+
+  async function send(field) {
+    var typed = field.value;
+    try {
+      await post(api + "/" + tailId(field) + "/fields", { name: field.name, value: typed });
+      // Пока ответ шёл, поле могли поправить снова — тогда оно ждёт своей отправки.
+      if (field.value === typed) {
+        unsaved.delete(field);
+        field.classList.remove("is-invalid");
+        accepted = field;
+      }
+      if (!root.querySelector(".is-invalid")) show("");
+    } catch (error) {
+      field.classList.add("is-invalid");
+      refused(error);
+    }
+  }
+
+  function save(field) {
+    unsaved.add(field);
+    queue = queue.then(function () { return send(field); });
+    return queue;
+  }
+
+  // Всё вписанное принято сервером? Непринятое отправляется ещё раз (связь могла вернуться);
+  // отказ — ошибка на экране и курсор в поле, а действие не идёт.
+  async function settled() {
+    var active = document.activeElement;
+    if (active && active.dataset.tailField !== undefined) active.blur(); // change ещё не ушёл
+    await queue;
+    unsaved.forEach(save);
+    await queue;
+    if (!unsaved.size) return true;
+    var field = unsaved.values().next().value;
+    field.closest("details").open = true;
+    field.focus();
+    return false;
+  }
+
+  // Одно действие за раз и только после принятых полей.
+  async function perform(button, action) {
+    if (acting || leaving) return;
+    acting = true;
+    button.disabled = true;
+    try {
+      if (await settled()) await action();
+    } catch (error) {
+      refused(error);
+    } finally {
+      acting = false;
+      button.disabled = false;
+      refresh();
+    }
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    pressed = Boolean(event.target.closest("button"));
+  });
+  ["pointerup", "pointercancel"].forEach(function (type) {
+    document.addEventListener(type, function () {
+      window.setTimeout(function () { pressed = false; refresh(); }, 0); // click — раньше
+    });
+  });
+  root.addEventListener("focusout", function () { window.setTimeout(refresh, 0); });
 
   // Валюта — только у «Ценностей на хранении»; у остальных видов — валюта отеля (первая в списке).
   function syncCurrency(kindSelect, currencySelect) {
@@ -71,12 +166,10 @@
     var currency = form.querySelector("[data-tail-currency]");
     syncCurrency(kind, currency);
     kind.addEventListener("change", function () { syncCurrency(kind, currency); });
-    form.addEventListener("submit", async function (event) {
+    form.addEventListener("submit", function (event) {
       event.preventDefault();
-      var data = new FormData(form);
-      var button = form.querySelector("[type=submit]");
-      button.disabled = true;
-      try {
+      perform(form.querySelector("[type=submit]"), async function () {
+        var data = new FormData(form);
         await post(api, {
           rooms: data.get("rooms") || "",
           kind: data.get("kind"),
@@ -85,11 +178,7 @@
           text: data.get("text") || ""
         });
         reload();
-      } catch (error) {
-        refused(error);
-      } finally {
-        button.disabled = false;
-      }
+      });
     });
   }
 
@@ -102,14 +191,7 @@
     syncCurrency(kindField, currencyField);
 
     card.querySelectorAll("[data-tail-field]").forEach(function (field) {
-      field.addEventListener("change", async function () {
-        try {
-          await post(base + "/fields", { name: field.name, value: field.value });
-          reload(id);
-        } catch (error) {
-          refused(error);
-        }
-      });
+      field.addEventListener("change", function () { save(field).then(refresh); });
     });
 
     async function act(button) {
@@ -139,15 +221,8 @@
     }
 
     card.querySelectorAll("[data-tail-close], [data-tail-action]").forEach(function (button) {
-      button.addEventListener("click", async function () {
-        button.disabled = true;
-        try {
-          await act(button);
-        } catch (error) {
-          refused(error);
-        } finally {
-          button.disabled = false;
-        }
+      button.addEventListener("click", function () {
+        return perform(button, function () { return act(button); });
       });
     });
   });

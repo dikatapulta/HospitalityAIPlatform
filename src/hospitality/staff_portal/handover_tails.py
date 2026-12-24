@@ -103,6 +103,13 @@ def _event_line(event: handover_api.TailEventRead) -> str:
     return "текст стёрт по обращению гостя"
 
 
+def _has_text(event: handover_api.TailEventRead) -> bool:
+    """Есть ли в строке истории текст о госте: примечание, дописанное после стирания, — тоже."""
+    return event.text is not None or (
+        event.field == "text" and (event.before is not None or event.after is not None)
+    )
+
+
 def _tail(
     tail: handover_api.TailRead,
     zone: ZoneInfo,
@@ -119,6 +126,7 @@ def _tail(
         "amount_input": amount(tail.amount),
         "currency": tail.currency or board.currency,
         "text": tail.text,
+        "erasable": tail.text is not None or any(_has_text(event) for event in tail.events),
         "departed": tail.departed_open,
         "created": _local(tail.created_at, zone),
         "outcome": OUTCOME_LABELS[tail.outcome] if tail.outcome else None,

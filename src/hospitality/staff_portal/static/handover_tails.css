@@ -10,9 +10,11 @@
 .ht-red { border-color: var(--danger); }
 .ht-closed { color: var(--text-2); }
 .ht-head { font-size: 1.05rem; }
+.ht-tail .is-invalid { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 .ht-text { margin: 6px 0; overflow-wrap: anywhere; }
 .ht-tag-red { font-size: var(--fs-sm); color: var(--danger); margin-left: 6px; }
 .ht-departed { font-weight: 600; }
 .ht-history { margin: 8px 0; padding-left: 1.2rem; font-size: var(--fs-sm); }
 .ht-more { margin-top: 8px; }
+.ht-more > label { display: grid; gap: 4px; margin-top: 8px; }
 .ht-more summary { cursor: pointer; color: var(--accent-text); }

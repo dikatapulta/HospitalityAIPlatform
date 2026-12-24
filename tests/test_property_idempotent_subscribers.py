@@ -89,6 +89,11 @@ NOT_REDELIVERED = {
     # строки журнала не даёт — `mark_request_paid_online` отвечает `already_marked`; повтор —
     # в тестах модуля (`room_service/tests/test_online_payment.py`), в сценарии заказов нет.
     "payment.succeeded",
+    # Выезд гостя с открытым хвостом (spec 0103 §5): повтор доставки второй отметки не ставит —
+    # обновляется только пустой `guest_left_at`; повтор — в тестах модуля
+    # (`shift_handover/tests/test_tails.py`,
+    # `test_checkout_marks_once_and_the_next_guest_does_not_inherit`), в сценарии выездов нет.
+    "stay.checked_out",
 }
 STAFF_CHAT = "staff-default"
 CHATS = {"telegram": "100", "web": "w-1"}

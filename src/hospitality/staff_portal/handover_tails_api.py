@@ -7,7 +7,8 @@
 422 ERR-HANDOVER-003, значение не принято — 422 ERR-HANDOVER-004, не старший — 403
 ERR-HANDOVER-005. «Возвращено гостю», «Списано» и «Внесено по ошибке» у хвоста с суммой —
 окно подтверждения действия под именем (`static/memo_confirm.js`): `begin` отдаёт вызов,
-`complete` принимает ключ устройства или пароль. В логах — id, без номеров, сумм и текста.
+`complete` принимает ключ устройства или пароль и отвечает ещё и `status`: по нему окно узнаёт,
+что закрытие прошло, и страница перечитывается. В логах — id, без номеров, сумм и текста.
 """
 
 from __future__ import annotations
@@ -129,4 +130,4 @@ async def complete_shift_tail_close(
             device_token=request.cookies.get(browser.STAFF_DEVICE_COOKIE),
         )
     tail = await handover_api.complete_tail_close(staff, tail_id, body.intent.outcome, answer)
-    return _state(tail)
+    return {**_state(tail), "status": "closed"}
