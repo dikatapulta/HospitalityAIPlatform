@@ -1,7 +1,7 @@
 """передача смены: отметка «Подтянуть из Opera» в редакции
 
 Revision ID: 0142
-Revises: 0139
+Revises: 0140
 Create Date: 2026-12-24
 
 Spec 0103 §7 (issue #1566): «Подтянуть из Opera» заполняет строки `pms` черновика суммами отчёта
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0142"
-down_revision = "0139"
+down_revision = "0140"
 branch_labels = None
 depends_on = None
 

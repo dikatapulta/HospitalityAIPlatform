@@ -14,9 +14,12 @@
 своя задача планировщика, свои колонки той же строки тенанта; повтор — по тому
 же правилу. Порт отдаёт его боту о продлении (`fetch_availability`).
 
-Третий файл — отчёт заездов (spec 0101 §3): его приём пишет #1551, а до него
-`fetch_arrivals` отвечает «отчётов ещё не было». Четвёртый — отчёт оплат за бизнес-дату
-(spec 0103 §7): его приём ждёт образца файла (#1567), до него `fetch_payment_totals` — так же.
+Третий файл — отчёт заездов (spec 0101 §3, `accept_arrivals`): разбор, хранение и стирание
+почты — `arrivals.py`, своя таблица `pms_arrival_reports`; повтор — по тому же правилу.
+Порт отдаёт его сверке заездов (`fetch_arrivals`).
+
+Четвёртый — отчёт оплат за бизнес-дату (spec 0103 §7): его приём ждёт образца файла
+(#1567), до него `fetch_payment_totals` отвечает «отчётов ещё не было».
 
 Токен загрузки — на тенанта, в БД только SHA-256 (ADR-008); plaintext
 печатает один раз выпуск (`python -m hospitality.tools.pms_token`).
@@ -33,6 +36,11 @@ from typing import Any, Final
 
 from sqlalchemy import select
 
+from hospitality.integrations.pms.opera_report.arrivals import (
+    load_arrivals,
+    parse_arrivals,
+    store_arrivals,
+)
 from hospitality.integrations.pms.opera_report.models import PmsReportFeed
 from hospitality.integrations.pms.opera_report.parse import parse_availability, parse_report
 from hospitality.shared.db import session_scope, utc_now
@@ -54,11 +62,13 @@ DUPLICATE_WINDOW: Final = timedelta(seconds=60)
 class UploadResult:
     """Итог приёма файла: `accepted=False` — повтор, прежний файл не менялся.
 
-    `rows` — строк данных в файле: броней у снимка, ночей у свободных номеров.
+    `rows` — строк данных в файле: броней у снимка и заездов, ночей у свободных номеров.
+    `emails` — строк с адресом почты в отчёте заездов, сохранённых или нет; у других — None.
     """
 
     accepted: bool
     rows: int
+    emails: int | None = None
 
 
 class UploadFeedMissingError(LookupError):
@@ -127,10 +137,7 @@ class OperaReportPmsAdapter:
         )
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
-        # Отчёт заездов — третий файл этого адаптера (spec 0101 §3); его приём — #1551,
-        # до него файлов не бывает, и ответ контракта — «отчётов ещё не было».
-        del tenant_id
-        return None
+        return await load_arrivals(tenant_id)
 
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         # Отчёт оплат — четвёртый файл (spec 0103 §7); маршрут и разбор — #1567 по образцу
@@ -200,6 +207,31 @@ class OperaReportPmsAdapter:
                     for night in nights
                 ]
         return UploadResult(accepted=True, rows=len(nights))
+
+    async def accept_arrivals(
+        self,
+        tenant_id: uuid.UUID,
+        body: bytes,
+        *,
+        keep_contacts: bool,
+        now: datetime | None = None,
+    ) -> UploadResult:
+        """Принять отчёт заездов: разбор, повтор, замена целиком (`arrivals.py`).
+
+        Не по контракту — `ReportRejectedError`, прежний отчёт остаётся в силе.
+        `keep_contacts=False` (письма выключены) — почта и язык не ложатся в базу.
+        """
+        rows = parse_arrivals(body)
+        accepted = await store_arrivals(
+            tenant_id,
+            rows,
+            hashlib.sha256(body).hexdigest(),
+            keep_contacts=keep_contacts,
+            now=now if now is not None else utc_now(),
+            duplicate_window=DUPLICATE_WINDOW,
+        )
+        emails = sum(1 for row in rows if row.email is not None)
+        return UploadResult(accepted=accepted, rows=len(rows), emails=emails)
 
 
 def _night_from_json(night: dict[str, Any]) -> PmsNightAvailability:

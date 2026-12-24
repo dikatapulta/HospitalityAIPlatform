@@ -2,8 +2,9 @@
 
 `POST /integrations/pms/{tenant_slug}/opera-report` — снимок «кто в доме»,
 `POST /integrations/pms/{tenant_slug}/opera-availability` — свободные номера по
-ночам; `Authorization: Bearer <токен загрузки>` у обоих один, тело — файл отчёта
-как есть. Шлют их две задачи планировщика Windows на компьютере отеля (рунбук
+ночам, `POST /integrations/pms/{tenant_slug}/opera-arrivals` — отчёт заездов (spec 0101
+§3); `Authorization: Bearer <токен загрузки>` у всех один, тело — файл отчёта
+как есть. Шлют их задачи планировщика Windows на компьютере отеля (рунбук
 `docs/runbooks/opera-report-upload.md`). Путь проверок у файлов общий, а счётчик
 частоты и метрика — свои (`_Feed`): частый второй файл не съест лимит снимка.
 
@@ -37,6 +38,7 @@ from hospitality.integrations.pms.opera_report.adapter import (
     UploadResult,
     upload_token_matches,
 )
+from hospitality.integrations.pms.opera_report.arrivals import arrival_contacts_wanted
 from hospitality.integrations.pms.opera_report.parse import ReportRejectedError
 from hospitality.platform.config import TENANT_NOT_CONFIGURED_ERROR_CODE, load_tenant_config
 from hospitality.platform.models import Tenant
@@ -44,7 +46,11 @@ from hospitality.shared.body_limit import RequestBodyTooLargeError, raise_body_l
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import AppError, ErrorResponse
 from hospitality.shared.logging import get_logger
-from hospitality.shared.metrics import record_pms_availability_upload, record_pms_report_upload
+from hospitality.shared.metrics import (
+    record_pms_arrivals_upload,
+    record_pms_availability_upload,
+    record_pms_report_upload,
+)
 from hospitality.shared.ratelimit import consume_rate_limit
 from hospitality.shared.tenancy import tenant_context
 
@@ -58,7 +64,8 @@ ERR_PMS_RATE_LIMITED = "ERR-PMS-004"
 ERR_PMS_UPLOAD_DISABLED = "ERR-PMS-005"
 
 MAX_REPORT_BYTES: Final = 1024 * 1024  # 1 МБ: отчёт на 350 номеров — десятки КБ
-# Снимок раз в 3–10 минут — до 20 в час; свободные номера раз в 5–30 — до 12; запас на повторы.
+# Снимок раз в 3–10 минут — до 20 в час; свободные номера раз в 5–30 — до 12; заезды раз
+# в 30–60 — до 2; запас на повторы.
 UPLOADS_PER_HOUR: Final = 30
 _ERROR_RESPONSES: Final[dict[int | str, dict[str, object]]] = {
     status: {"model": ErrorResponse} for status in (400, 401, 409, 413, 429)
@@ -72,7 +79,7 @@ class _Feed:
     `unchanged` — что остаётся в силе при отказе файлу: для текста ответа IT.
     """
 
-    name: Literal["in_house", "availability"]
+    name: Literal["in_house", "availability", "arrivals"]
     rate_scope: str
     record: Callable[[str], None]
     unchanged: str
@@ -84,6 +91,9 @@ _AVAILABILITY: Final = _Feed(
     "pms_availability_upload",
     record_pms_availability_upload,
     "the free-room figures",
+)
+_ARRIVALS: Final = _Feed(
+    "arrivals", "pms_arrivals_upload", record_pms_arrivals_upload, "the arrivals report"
 )
 
 
@@ -100,6 +110,19 @@ class AvailabilityAck(BaseModel):
 
     accepted: bool
     nights: int | None = None
+    duplicate: bool | None = None
+
+
+class ArrivalsAck(BaseModel):
+    """`{"accepted": true, "rows": N, "emails": M}` или повтор `{"accepted": false, ...}`.
+
+    `emails` — строк с адресом почты в файле; сохраняются они, только когда у отеля включены
+    письма до заезда (spec 0101 §3) — по этому числу IT и основатель видят первый файл.
+    """
+
+    accepted: bool
+    rows: int | None = None
+    emails: int | None = None
     duplicate: bool | None = None
 
 
@@ -144,6 +167,27 @@ def build_upload_router(adapter: OperaReportPmsAdapter) -> APIRouter:
         if not result.accepted:
             return AvailabilityAck(accepted=False, duplicate=True)
         return AvailabilityAck(accepted=True, nights=result.rows)
+
+    async def accept_arrivals(tenant_id: uuid.UUID, body: bytes) -> UploadResult:
+        keep_contacts = await arrival_contacts_wanted(tenant_id)
+        return await adapter.accept_arrivals(tenant_id, body, keep_contacts=keep_contacts)
+
+    @router.post(
+        "/{tenant_slug}/opera-arrivals",
+        response_model=ArrivalsAck,
+        response_model_exclude_none=True,
+        summary="Приём отчёта Opera «заезды»",
+        responses=_ERROR_RESPONSES,
+    )
+    async def upload_opera_arrivals(
+        tenant_slug: str,
+        request: Request,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> ArrivalsAck:
+        result = await _accept(_ARRIVALS, accept_arrivals, tenant_slug, request, authorization)
+        if not result.accepted:
+            return ArrivalsAck(accepted=False, duplicate=True)
+        return ArrivalsAck(accepted=True, rows=result.rows, emails=result.emails)
 
     return router
 
