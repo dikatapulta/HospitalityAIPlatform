@@ -52,7 +52,7 @@
 
 ## Таблицы
 
-Миграция 0135, RLS-канон 0002; право UPDATE у роли приложения отозвано — правку отвергает база.
+Миграция 0138, RLS-канон 0002; право UPDATE у роли приложения отозвано — правку отвергает база.
 
 - `payments` — `purpose`, `reference_id`, `amount_minor` BIGINT > 0, `currency`, `backend`, `created_at`.
 - `payment_events` — `payment_id` (CASCADE), `kind`, `source`, `provider_payment_id`, `provider_event_id`

@@ -494,7 +494,7 @@ new ⇄ in_progress ⇄ done
   (VARCHAR(255), NULL — PII сотрудника, docs/PII_REGISTRY.md); CHECK
   `ck_service_requests_paid_requires_payment` (`paid_at IS NULL OR
   payment_required`; все четыре — spec 0038 §3 / миграция `0037`), `paid_online`
-  (BOOLEAN NOT NULL DEFAULT false — отметку поставил провайдер; миграция `0135`),
+  (BOOLEAN NOT NULL DEFAULT false — отметку поставил провайдер; миграция `0138`),
   `created_by_service_keys` (VARCHAR(63)[] NOT NULL DEFAULT `'{}'` — службы
   создателя формой на момент создания; ключи, не ПД; `server_default` навсегда —
   откат образа; spec 0063 §2 / миграция `0056`), `guest_reminder_count` (INT NOT NULL

@@ -72,6 +72,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_DEMO_LOST_FOUND",
             # «Сообщить о проблеме» (spec 0097): подвал и форма кабинета — только app.
             "ENABLE_STAFF_PROBLEM_REPORT",
+            # Лента календаря «Продаж» (spec 0100 §9): кнопка и лента кабинета — только app.
+            "ENABLE_SALES_CALENDAR",
             "DEMO_MENTOR_URL",
             "DEMO_CODEX_URL",
             "DEMO_3D_URL",

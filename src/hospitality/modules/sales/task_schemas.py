@@ -63,6 +63,12 @@ def rule_label(rule: TaskRule, key: str | None) -> str:
     return f"{label} до {month_day_ru(day)}" if day is not None else label
 
 
+def public_label(rule: TaskRule, key: str | None) -> str:
+    """Надпись задачи там, где её читают чужие глаза, — пуш на экране блокировки и лента
+    календаря (spec 0100 §9): у ручной задачи «Дело», её текст бывает с именами."""
+    return MANUAL_LABEL if rule is TaskRule.MANUAL else rule_label(rule, key)
+
+
 Amount = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
 

@@ -1,7 +1,7 @@
 """платежи: журнал платежей и отметка онлайн-оплаты у заявки
 
-Revision ID: 0135
-Revises: 0134
+Revision ID: 0138
+Revises: 0136
 Create Date: 2026-12-23
 
 Spec 0112 §3 (issue #1193, ADR-037):
@@ -23,8 +23,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0135"
-down_revision = "0134"
+revision = "0138"
+down_revision = "0136"
 branch_labels = None
 depends_on = None
 
