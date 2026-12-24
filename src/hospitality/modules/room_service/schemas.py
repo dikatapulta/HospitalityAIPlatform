@@ -251,6 +251,8 @@ class OrderRead(BaseModel):
     # «Иду за оплатой» — момент взятия заявки; «принят» — `paid_at`.
     coming_at: datetime | None
     paid_at: datetime | None
+    # «Принят» по онлайн-оплате провайдера, а не у двери (spec 0112 §5).
+    paid_online: bool = False
     closed_at: datetime | None
 
 

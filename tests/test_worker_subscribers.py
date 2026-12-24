@@ -26,6 +26,7 @@ EXPECTED_SUBSCRIBERS = {
         "hospitality.channels.web.menu.messages.on_request_created",
         "hospitality.channels.web.table.messages.on_request_created",
     ],
+    "payment.succeeded": ["hospitality.modules.room_service.online_payment.on_payment_succeeded"],
     "request.payment_marked": ["hospitality.channels.web.menu.messages.on_request_payment_marked"],
     "request.status_changed": [
         "hospitality.channels.telegram.notifications.register.<locals>.on_request_status_changed",

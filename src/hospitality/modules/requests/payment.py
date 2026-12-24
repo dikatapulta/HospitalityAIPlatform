@@ -1,5 +1,9 @@
 """Отметка «Оплачено» у заявки с оплатой при выполнении (spec 0038 Р-2, §4).
 
+Ставят её два пути: сотрудник из кабинета (`mark_request_paid`) и подписанное
+уведомление провайдера об онлайн-оплате (`mark_request_paid_online`, spec 0112 §5,
+ADR-037 п. 3) — гость двинул деньги сам, отметка записывает факт.
+
 Отдельный файл, а не ещё одна функция в `service.py`: тот и без неё за
 границей R-3 (~400 строк) — тот же довод, что у `day_summary.py`. Вход снаружи —
 реэкспорт через `api.py` (контракт import-linter), как у всего в модуле.
@@ -10,6 +14,7 @@
 
 from __future__ import annotations
 
+import enum
 import uuid
 from collections.abc import Collection
 
@@ -22,7 +27,11 @@ from hospitality.modules.requests.service import (
     _get_request_or_raise,
     _request_action,
 )
-from hospitality.platform.staff_actions import StaffAction, record_staff_action
+from hospitality.platform.staff_actions import (
+    StaffAction,
+    record_automatic_action,
+    record_staff_action,
+)
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import publish
@@ -88,3 +97,56 @@ async def mark_request_paid(
         await publish(session, RequestPaymentMarked(request_id=request.id))
     logger.info("service_request_payment_marked", request_id=str(request.id))
     return ServiceRequestRead.model_validate(request)
+
+
+# Имя в `paid_by_display_name` у онлайн-оплаты: строка карточки «Оплачено: …» в кабинете.
+ONLINE_PAYMENT_DISPLAY_NAME = "Онлайн-оплата"
+
+
+class OnlinePaymentOutcome(enum.StrEnum):
+    """Итог отметки онлайн-оплаты: подписчик решает по нему, нужен ли возврат."""
+
+    MARKED = "marked"
+    # Отметка онлайн уже стоит — повтор события (P-8).
+    ALREADY_MARKED = "already_marked"
+    # Оплачено у двери, заявка закрыта или без оплаты: деньги вернёт сотрудник.
+    NOT_APPLICABLE = "not_applicable"
+
+
+async def mark_request_paid_online(request_id: uuid.UUID) -> OnlinePaymentOutcome:
+    """«Оплачено» по подписанному уведомлению провайдера (spec 0112 §5).
+
+    Применима к открытой (`new` или `in_progress`) заявке с `payment_required` без
+    отметки: онлайн платят, не дожидаясь сотрудника. Под той же блокировкой строки,
+    что «Оплачено» у двери и отмена гостем, — выигрывает один. Строка журнала изменений
+    «Оплачено онлайн» без личности (`record_automatic_action`) и `request.payment_marked`
+    — той же транзакцией, что отметка. Нет заявки — ERR-REQUESTS-002.
+    """
+    async with session_scope() as session:
+        request = await _get_request_or_raise(session, request_id, for_update=True)
+        if request.paid_at is not None and request.paid_online:
+            return OnlinePaymentOutcome.ALREADY_MARKED
+        if (
+            request.status not in (RequestStatus.NEW, RequestStatus.IN_PROGRESS)
+            or not request.payment_required
+            or request.paid_at is not None
+        ):
+            logger.warning(
+                "service_request_online_payment_not_applicable",
+                request_id=str(request.id),
+                status=request.status.value,
+                payment_required=request.payment_required,
+                already_paid=request.paid_at is not None,
+            )
+            return OnlinePaymentOutcome.NOT_APPLICABLE
+        request.paid_at = utc_now()
+        request.paid_online = True
+        request.paid_by_user_id = None
+        request.paid_by_display_name = ONLINE_PAYMENT_DISPLAY_NAME
+        category = await session.get(RequestCategory, request.category_id)
+        record_automatic_action(
+            session, _request_action(request, category, StaffAction.REQUEST_PAID_ONLINE)
+        )
+        await publish(session, RequestPaymentMarked(request_id=request.id))
+    logger.info("service_request_paid_online", request_id=str(request_id))
+    return OnlinePaymentOutcome.MARKED
