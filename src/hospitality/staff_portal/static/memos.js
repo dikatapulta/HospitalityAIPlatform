@@ -60,6 +60,7 @@
       return msg.msgMembersChanged;
     }
     if (error.reason === "empty") return msg.msgPickRecipients;
+    if (error.reason === "unknown_template" && msg.msgTemplateGone) return msg.msgTemplateGone;
     // «На основе» при полном потолке вложений — текст сервера, как у «Прикрепить файл».
     if (error.reason === "unsent_attachments_full" && error.text) return error.text;
     return msg.msgFailed;

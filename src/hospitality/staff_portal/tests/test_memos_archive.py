@@ -349,7 +349,7 @@ async def test_only_the_keeper_sees_the_tab_and_the_file(
     begun = await _begin(keeper)
     no_csrf = await keeper.post(f"{API}/archive/{MONTH}/begin", json={"intent": INTENT})
     assert no_csrf.status_code == 403
-    for month in ("2026-13", "1999-01", "march", "2026-3"):
+    for month in ("2026-13", "1999-01", "march", "2026-3", "20２６-03"):
         assert (await _begin(keeper, month)).status_code == 422
     assert (await _begin(keeper, "2026-01")).status_code == 422  # записок тогда ещё не было
     wrong = await keeper.post(

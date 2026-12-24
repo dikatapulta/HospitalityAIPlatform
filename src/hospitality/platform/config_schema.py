@@ -42,6 +42,7 @@ from hospitality.platform.request_config import RequestSettings
 from hospitality.platform.room_service_config import RoomServiceCatalogConfig, RoomServiceConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
 from hospitality.platform.timesheet_config import TimesheetConfig
@@ -267,6 +268,11 @@ class TenantConfig(RequestSettings):
     # Аддитивно → версия 1 (§6).
     sales_enabled: bool = False
     sales: SalesConfig = Field(default_factory=SalesConfig)
+    # Передача смены ресепшена (spec 0103 §2, §9, ADR-034): `enabled` — флаг раздела
+    # («выключен» — прежний ручной бланк кабинета), смены, банки и номиналы бланка —
+    # `shift_handover_config.py`. В профиле отеля полей нет — онбординг переносит блок
+    # (класс #177). Аддитивно → версия 1 (§6).
+    shift_handover: ShiftHandoverConfig = Field(default_factory=ShiftHandoverConfig)
 
     @field_validator("cabinet_sections")
     @classmethod

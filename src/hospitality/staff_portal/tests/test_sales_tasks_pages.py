@@ -8,13 +8,17 @@
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from hospitality.modules.sales import api as sales_api
 from hospitality.platform.models import StaffAction, StaffActionLog
+from hospitality.platform.staff_actions import StaffActor
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import sales_overview_view, sales_tasks_view
@@ -136,3 +140,19 @@ async def test_overview_plan_and_file(
                 )
             )
     assert exported == 1
+
+
+def test_assignees_come_only_from_departments_the_author_assigns() -> None:
+    """«Кому» в «Моих делах»: руководитель номеров, работающий и в залах, назначает только
+    сотрудникам номеров — сотрудник залов получил бы отказ (docs/later, PR #1650)."""
+    marks = sales_api.SalesAccess.from_marks
+    author = sales_api.SalesActor(
+        staff=StaffActor(user_id=uuid.uuid4(), display_name="Руководитель"),
+        access=marks(["rooms:head", "events:member"]),
+    )
+    members = [
+        SimpleNamespace(user_id=uuid.uuid4(), display_name=name, sales_access=marks([mark]))
+        for name, mark in (("Номера", "rooms:member"), ("Залы", "events:member"))
+    ]
+    assignees = sales_tasks_view._assignees(author, members, None)
+    assert [item["label"] for item in assignees] == ["Номера"]

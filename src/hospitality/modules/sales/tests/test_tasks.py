@@ -19,6 +19,7 @@ from hospitality.modules.sales.task_models import SalesTask
 from hospitality.modules.sales.tests.conftest import (
     TIMEZONE,
     Hotel,
+    add_member,
     configure,
     create,
     hotel_today,
@@ -106,6 +107,23 @@ async def test_task_for_self_for_other_and_due_in_the_past(hotel: Hotel) -> None
         }
     (created,) = [entry for entry in logs if entry["event"] == "sales.task_created"]
     assert created["rule"] == "manual" and TEXT not in str(created)
+
+
+async def test_head_of_both_departments_sets_a_task_in_the_assignee_department(
+    hotel: Hotel,
+) -> None:
+    """«Поставить задачу» в «Моих делах» отдела не передаёт: руководитель обоих отделов,
+    выбравший сотрудника мероприятий, ставит задачу в его отдел, а не получает 422 по первому
+    своему (docs/later, PR #1650)."""
+    both = await add_member(hotel.tenant_id, ["rooms:head", "events:head"])
+    with tenant_context(hotel.tenant_id):
+        given = await sales_api.create_task(both, task(assignee_user_id=hotel.events.user_id))
+        own = await sales_api.create_task(both, task())
+    assert (given.assignee_user_id, given.department) == (
+        hotel.events.user_id,
+        sales_api.SalesDepartment.EVENTS,
+    )
+    assert own.department is ROOMS
 
 
 async def test_done_by_assignee_deputy_or_head_and_repeat(hotel: Hotel) -> None:
