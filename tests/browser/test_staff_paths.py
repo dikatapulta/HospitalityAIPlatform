@@ -15,6 +15,7 @@ from hospitality.modules.requests import api as requests_api
 from tests.browser.chrome import Tab
 from tests.browser.live import Live
 from tests.browser.test_guest_paths import PDF
+from tests.test_file_icons import make_sign
 
 pytestmark = pytest.mark.browser
 
@@ -75,3 +76,40 @@ def test_staff_memo_draft_keeps_its_file(tab: Tab, live: Live, tmp_path: Path) -
 
     tab.goto(tab.eval("location.href"))
     tab.wait(done)
+
+
+def test_staff_cabinet_mark_reaches_header_and_login(tab: Tab, live: Live, tmp_path: Path) -> None:
+    """«Шаблоны» → «Загрузить» знак → фон и подпись → «Сохранить» → знак в шапке и на входе,
+    а не битая картинка; манифест и подпись страницы — отеля (spec 0115)."""
+
+    def tap(selector: str) -> None:
+        """Касание с прокруткой к середине экрана: у края кнопку накрывает нижняя панель."""
+        tab.eval(f"document.querySelector('{selector}').scrollIntoView({{block: 'center'}})")
+        tab.tap(selector)
+
+    staff_login(tab, live)
+    tab.goto(f"{live.base}/staff/{live.slug}/memos/templates")
+    sign = tmp_path / "sign.png"
+    sign.write_bytes(make_sign((200, 200)))
+    tab.upload("[data-mark-input]", str(sign))
+    tab.wait('document.readyState === "complete" && document.querySelector("[data-mark-remove]")')
+    tap('label.chip:has(input[value="navy"])')
+    tab.type('[name="app_name"]', "Отель А")
+    tap('[data-mark-settings] button[type="submit"]')
+    title = 'document.querySelector("meta[name=apple-mobile-web-app-title]")?.content'
+    tab.wait(f'document.readyState === "complete" && {title} === "Отель А"')
+    signs = '[...document.querySelectorAll(".app-brand-sign img")]'
+    assert tab.eval(f"{signs}.length") == 2
+    tab.wait(f"{signs}.every((image) => image.naturalWidth === 192)")
+
+    tab.forget(live.base)
+    tab.goto(f"{live.base}/staff/{live.slug}/login")
+    assert tab.eval(f"{signs}.length") == 1
+    tab.wait(f"{signs}.every((image) => image.naturalWidth === 192)")
+    manifest = tab.eval(
+        'fetch(document.querySelector("link[rel=manifest]").href, {credentials: "omit"})'
+        ".then((response) => response.json())"
+    )
+    assert manifest["short_name"] == "Отель А" and len(manifest["icons"]) == 3
+    # Приложение ставит браузер — пусть манифест разберёт он сам.
+    assert tab.send("Page.getAppManifest")["errors"] == []

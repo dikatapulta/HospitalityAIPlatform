@@ -64,6 +64,7 @@ ERR-FILES-006.
 | `guest_document` | фото, PDF, DOCX | 1600 px | срок текстов гостя (§6) |
 | `hotel_logo` | фото | 256 px | пока знак стоит в настройках отеля ([spec 0066](0066-guest-chat-look.md) §4) |
 | `document_logo` | фото | 1024 px | пока логотип стоит в настройках отеля ([spec 0077](0077-staff-memos.md) §5.1) |
+| `cabinet_mark` | фото; собранные из него иконки — PNG | 1024 px | пока знак стоит в настройках отеля ([spec 0115](0115-cabinet-hotel-mark.md) §3) |
 | `memo_demand` | фото | 1600 px | пока живёт требование объяснения ([spec 0077](0077-staff-memos.md) §6, §8) |
 | `memo_attachment` | фото, PDF, DOCX, XLSX | 1600 px | срок записки ([spec 0077](0077-staff-memos.md) §5.2, §8) |
 
@@ -101,7 +102,7 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
 Срок и его владелец — [spec 0032](0032-guest-text-retention.md) §2: файлы, присланные гостем
 (`guest_document`, `request_photo`), живут столько же, сколько его тексты, от загрузки. Джоба
 `channels/common/retention.py` зовёт `delete_expired_files` по обоим назначениям; счётчик
-`guest_files_deleted` — в логе `guest_text_retention_completed`. `menu_photo`, `hotel_logo` и `document_logo` джоба не трогает;
+`guest_files_deleted` — в логе `guest_text_retention_completed`. `menu_photo`, `hotel_logo`, `document_logo` и `cabinet_mark` джоба не трогает;
 `memo_demand` и `memo_attachment` удаляет модуль `memos` вместе с требованием и запиской (шаг ретеншна записок).
 
 ## 7. Наблюдаемость

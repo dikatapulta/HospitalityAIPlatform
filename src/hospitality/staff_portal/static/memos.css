@@ -140,6 +140,11 @@
   border: 1px solid var(--line); border-radius: var(--radius); background: #fff;
 }
 
+/* «Знак отеля в кабинете» (spec 0115 §5): иконка так, как её увидят на телефоне. */
+.mark-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.mark-icon { display: grid; justify-items: center; gap: 6px; width: 84px; margin: 0; font-size: var(--fs-xs); text-align: center; }
+.mark-icon img { width: 64px; height: 64px; border-radius: 15px; box-shadow: var(--shadow-btn); }
+
 /* Ход записки по этапам (#1278): заголовок группы «Этап N»; получатели — выпадающим списком. */
 .memo-stage { margin: 12px 0 4px; font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-title); }
 .memo-recipients { margin: 4px 0 8px; }

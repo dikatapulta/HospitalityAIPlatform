@@ -54,6 +54,7 @@
    бокового меню компьютера; панель — окно каркаса _staff_help.html, поведение и подсветка
    #hint= — static/staff_help.js. #}
 {% from "_icons.html" import icon %}
+{% from "_brand_mark.html" import brand_mark %}
 {% macro nav_link(item, active) -%}
 <a class="app-nav-item" href="{{ item.href }}"{% if item.external %} target="_blank" rel="noopener noreferrer"{% elif item.key == active %} aria-current="page"{% endif %}>
       {{ icon(item.icon, 18) }}
@@ -88,8 +89,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>{% block title %}Кабинет персонала{% endblock %}</title>
+{# Иконка и подпись на экране «Домой»: отель настроил свои (spec 0115 §4) — его манифест;
+   app_mark — cabinet_mark.page_mark. iPhone берёт link и meta, Android — манифест. #}
+{% if app_mark %}
+<link rel="manifest" href="{{ app_mark.manifest_url }}">
+<link rel="apple-touch-icon" href="{{ app_mark.touch_icon_url }}">
+<meta name="apple-mobile-web-app-title" content="{{ app_mark.title }}">
+{% else %}
 <link rel="manifest" href="/staff/static/manifest.webmanifest?v={{ manifest_version }}">
 <link rel="apple-touch-icon" href="/staff/static/apple-touch-icon.png?v={{ apple_touch_icon_version }}">
+{% endif %}
 {# Полоса браузера над страницей — цветом верха неба (theme.css, --sky-a), днём и ночью. #}
 <meta name="theme-color" content="#b7d6f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#15294a" media="(prefers-color-scheme: dark)">
@@ -117,7 +126,7 @@
   {% else %}
   <div class="app-hotel">
   {% endif %}
-    <span class="app-brand-mark" aria-hidden="true">{{ shell.tenant_initial }}</span>
+    {{ brand_mark(app_mark, shell.tenant_initial) }}
     <span class="app-stack app-grow">
       <span class="app-brand-name">{{ shell.tenant_name }}</span>
       <span class="app-brand-sub">Кабинет персонала</span>
@@ -160,7 +169,7 @@
 <div class="app-main">
 <header class="app-top">
   {% if shell.several_hotels %}<a class="app-top-brand" href="/staff/" aria-label="{{ shell.tenant_name }}. Сменить отель">{% else %}<span class="app-top-brand">{% endif %}
-    <span class="app-brand-mark" aria-hidden="true">{{ shell.tenant_initial }}</span>
+    {{ brand_mark(app_mark, shell.tenant_initial) }}
     <span class="app-brand-name">{{ shell.tenant_name }}</span>
     {% if shell.several_hotels %}{{ icon("chevron-down", 16) }}{% endif %}
   {% if shell.several_hotels %}</a>{% else %}</span>{% endif %}
