@@ -118,7 +118,7 @@
 
 **Контур — по префиксу** (#389): `[staging]` — staging (`/opt/hospitality`,
 `staging.necturn.com`), `[pilot]` — гостевая копия с живыми гостями
-(`/home/deploy/hospitality-pilot`, `app.necturn.com`, [pilot-copy.md](pilot-copy.md)).
+(`/home/deploy/hospitality-pilot`, `<адрес-отеля>`, [pilot-copy.md](pilot-copy.md)).
 Команды статей ниже и в [errors.md](errors.md) записаны для staging: у алерта `[pilot]` —
 те же команды из каталога копии и с её адресом. Пока копия не обновлена на compose с #389
 или в её `.env` нет строки `SENTRY_ENVIRONMENT=pilot`, копия тоже подписывается `[staging]` —
@@ -725,7 +725,7 @@ Telegram-чат персонала — вызов ушёл туда; нет — 
    `docker compose -f docker-compose.staging.yml restart worker`. Старейший текст
    помолодеет, и алертер сам пришлёт ✅. Возраст числом (секунды, по тенантам):
    `docker compose -f docker-compose.staging.yml exec -T app python -c "import httpx; print(httpx.get('http://localhost:8000/metrics').text)" | grep guest_text_oldest_age_seconds`
-   (у копии — `app.necturn.com`; обновляется не чаще раза в 15 с).
+   (у копии — `<адрес-отеля>`; обновляется не чаще раза в 15 с).
 
 Ложного случая нет: моложе срока с запасом текст бывает всегда, когда ретеншн
 работает. Порог меняется только вместе со сроком — `MESSAGES_RETENTION_DAYS`
@@ -1229,7 +1229,7 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_ALERT_BOT_TOKEN/sendMessage" \
 §6, issue #407) открывают `/health/ready` снаружи — через Cloudflare и туннель, как гость.
 Пришло письмо, что проверка упала (**Down**):
 
-1. С Mac: `curl -s -o /dev/null -w '%{http_code}\n' https://app.necturn.com/health/ready`
+1. С Mac: `curl -s -o /dev/null -w '%{http_code}\n' https://<адрес-отеля>/health/ready`
    (проверка `staging` — адрес `staging.necturn.com`):
    - `200` — уже прошло, письмо **Up** придёт следом;
    - `530` (у гостя — страница Cloudflare с ошибкой 1033) — у Cloudflare нет связи с туннелем:
