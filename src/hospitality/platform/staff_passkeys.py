@@ -47,6 +47,7 @@ from hospitality.shared import ratelimit
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import Base, UTCDateTime, platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, hash_slot
 from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -186,21 +187,26 @@ async def require_password(
 
     Вторая дверь, где доказывается пароль, рядом со входом: ключи бюджета те же
     (`staff_credentials`), отказ тратит попытку, исчерпанный бюджет — ERR-AUTH-006.
-    Не подошёл — ERR-AUTH-017 с причиной `password`."""
+    Не подошёл — ERR-AUTH-017 с причиной `password`. Место argon2 — до резерва, как
+    у входа (#1765): не дождался — ERR-PLATFORM-015, бюджет цел."""
     login = staff.login
     if login is None:
         raise confirmation_refused("password")
     device_key = await known_device_key(device_token, staff.tenant_id, login)
-    attempt = await reserve_login_attempt(staff.tenant_id, login, client_ip, device_key=device_key)
-    async with platform_session_scope() as session:
-        secret_hash = await session.scalar(
-            select(UserIdentity.secret_hash).where(
-                UserIdentity.user_id == staff.user_id,
-                UserIdentity.kind == UserIdentityKind.PASSWORD,
-                UserIdentity.external_id == password_external_id(staff.tenant_id, login),
-            )
+    async with hash_slot(HashKind.ARGON2):
+        attempt = await reserve_login_attempt(
+            staff.tenant_id, login, client_ip, device_key=device_key
         )
-    if secret_hash is not None and await verify_password(password, secret_hash):
+        async with platform_session_scope() as session:
+            secret_hash = await session.scalar(
+                select(UserIdentity.secret_hash).where(
+                    UserIdentity.user_id == staff.user_id,
+                    UserIdentity.kind == UserIdentityKind.PASSWORD,
+                    UserIdentity.external_id == password_external_id(staff.tenant_id, login),
+                )
+            )
+        proved = secret_hash is not None and await verify_password(password, secret_hash)
+    if proved:
         await attempt.proved()
         return
     await attempt.failed(known_login=True)

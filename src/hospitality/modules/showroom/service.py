@@ -13,7 +13,6 @@ spec 0027 §1.2), сам код не хранится и не логируетс
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import uuid
@@ -40,6 +39,7 @@ from hospitality.platform.staff_actions import (
 )
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, run_hash
 from hospitality.shared.logging import get_logger
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -204,7 +204,9 @@ async def set_access_code(code: str) -> int:
     Витрина у отеля не настроена — `ValueError`: включает её онбординг, а не команда.
     """
     check_access_code_format(code)
-    code_hash = (await asyncio.to_thread(bcrypt.hashpw, code.encode(), bcrypt.gensalt())).decode()
+    code_hash = (
+        await run_hash(HashKind.BCRYPT, bcrypt.hashpw, code.encode(), bcrypt.gensalt())
+    ).decode()
 
     def with_new_code(config: TenantConfig) -> TenantConfig:
         if config.showroom is None:
@@ -232,8 +234,9 @@ async def verify_access_code(code: str) -> bool:
         return False
     if not code or len(code) > MAX_ACCESS_CODE_LENGTH or len(code.encode()) > _BCRYPT_MAX_BYTES:
         return False
-    return await asyncio.to_thread(
-        bcrypt.checkpw, code.encode(), settings.access_code_hash.encode()
+    # Место bcrypt общее с кодом заселения (#1765): не больше двух разом на процесс.
+    return await run_hash(
+        HashKind.BCRYPT, bcrypt.checkpw, code.encode(), settings.access_code_hash.encode()
     )
 
 
