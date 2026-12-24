@@ -114,8 +114,9 @@ def create_app() -> FastAPI:
     # Онлайн-оплата (spec 0112, ADR-037): None — выключатель снят или копия отеля.
     payments = build_payments(get_settings())
     set_payments(payments)
-    # Речь «Наставника» (ADR-035): распознавание и озвучка в кабинете, только app.
-    set_speech(build_speech())
+    # Речь «Наставника» (ADR-035): распознавание и озвучка в кабинете, только app;
+    # `SPEECH_BACKEND` выбирает Fake или сервис речи сервера отеля.
+    set_speech(build_speech(get_settings()))
     # Описание API (`/docs`, `/redoc`, `/openapi.json`) — только в dev (ADR-006
     # §7 п. 7, #487): снаружи это карта всех маршрутов, включая вход суперадмина.
     docs_enabled = get_settings().sentry_environment == _DEV_ENVIRONMENT

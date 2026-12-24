@@ -9,6 +9,7 @@ from hospitality.integrations.pms.opera_report import (
     OperaReportPmsAdapter,
     build_upload_router,
     issue_upload_token,
+    purge_arrival_contacts,
 )
 from hospitality.integrations.pms.opera_report.sales_router import build_sales_upload_router
 from hospitality.shared.config import Settings
@@ -20,6 +21,7 @@ __all__ = [
     "build_pms",
     "build_pms_upload_router",
     "issue_upload_token",
+    "purge_arrival_contacts",
 ]
 
 

@@ -35,6 +35,24 @@ services:
     volumes:
       - clamav_data:/var/lib/clamav
 
+  # Сервис речи «Наставника» (ADR-035) — только с `--profile speech` и SPEECH_BACKEND=local_http
+  # в .env. Модели — файлы каталога ops/speech/models (он под .gitignore), без них сервис
+  # отвечает «недоступен». Корень контейнера — только для чтения: звук на диск не ляжет.
+  # Устройство и проверка — ops/speech/README.md.
+  speech:
+    build:
+      context: ..
+      dockerfile: ops/speech/Dockerfile
+    profiles: ["speech"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    volumes:
+      - ./speech/models:/models:ro
+    # Только сеть без выхода наружу — как на контурах (docker-compose.staging.yml).
+    networks:
+      - speech
+
   app:
     build:
       context: ..
@@ -49,6 +67,9 @@ services:
       - /tmp:size=128m
     ports:
       - "${APP_PORT}:8000"
+    networks:
+      - default
+      - speech
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -199,6 +220,10 @@ services:
       # Антивирус для PDF и DOCX гостя (spec 0075): локально — Fake (находит EICAR);
       # настоящий — `--profile antivirus` и VIRUS_SCAN_BACKEND=clamav в .env.
       VIRUS_SCAN_BACKEND: ${VIRUS_SCAN_BACKEND:-fake}
+      # Речь «Наставника» (ADR-035): локально — Fake; сервис речи — `--profile speech`
+      # и SPEECH_BACKEND=local_http в .env. Распознаёт и озвучивает только app.
+      SPEECH_BACKEND: ${SPEECH_BACKEND:-fake}
+      SPEECH_SERVICE_URL: ${SPEECH_SERVICE_URL:-http://speech:8000}
       # Погода и курс в ходе гостя (spec 0084 §4): умолчание false — блока нет.
       ENABLE_CONCIERGE_CITY: ${ENABLE_CONCIERGE_CITY:-false}
       # «Отель и рынок» обзора «Продаж» (issue #1525, spec 0100 §8): умолчание false —
@@ -333,6 +358,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+# Сеть сервиса речи (ADR-035 п. 9): без выхода наружу; в ней app и speech.
+networks:
+  speech:
+    internal: true
 
 volumes:
   db_data:

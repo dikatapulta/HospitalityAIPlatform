@@ -7,15 +7,15 @@
 `test_pms_opera_report.py`). Так же второй файл — свободные номера по ночам
 (`_Harness.publish_availability`, spec 0059 §2.2; у Opera — файл через
 `accept_availability`). Третий файл — отчёт заездов (spec 0101 §3,
-`_Harness.publish_arrivals`); его приём у адаптера Opera — #1551, до него набор
-заездов идёт на Fake, а Opera проверяет одно: «отчётов ещё не было». Новый адаптер —
-строкой в `ADAPTERS`: не прошёл контракт — дефект адаптера.
+`_Harness.publish_arrivals`; у Opera — файл через `accept_arrivals` при включённых
+письмах, чтобы почта дошла до порта; маршрут и стирание почты — `test_pms_opera_arrivals.py`).
+Новый адаптер — строкой в `ADAPTERS`: не прошёл контракт — дефект адаптера.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Protocol
 
@@ -28,7 +28,7 @@ from hospitality.integrations.pms import (
     issue_upload_token,
 )
 from hospitality.platform.models import Tenant
-from hospitality.shared.config import Settings
+from hospitality.shared.config import Settings, get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.ports import pms as pms_port
 from hospitality.shared.ports.pms import (
@@ -43,6 +43,7 @@ from hospitality.shared.ports.pms import (
     get_pms,
     set_pms,
 )
+from tests.conftest import TEST_FILE_ENCRYPTION_KEY
 
 _HOTEL = uuid.UUID("11111111-2222-3333-4444-555555555555")
 _OTHER_HOTEL = uuid.UUID("66666666-7777-8888-9999-000000000000")
@@ -129,6 +130,14 @@ def _report_file(rows: Sequence[PmsStayRow]) -> bytes:
     return ("\n".join(lines) + "\n").encode()
 
 
+def _arrivals_file(rows: Sequence[PmsArrivalRow]) -> bytes:
+    """Файл отчёта заездов по контракту spec 0101 §3: номер брони, дата, почта и язык."""
+    lines = ["confirmation_no,arrival,email,lang"]
+    for row in rows:
+        lines.append(f"{row.booking_ref},{row.arrival},{row.email or ''},{row.lang or ''}")
+    return ("\n".join(lines) + "\n").encode()
+
+
 def _availability_file(nights: Sequence[PmsNightAvailability]) -> bytes:
     """Файл свободных номеров по контракту spec 0059 §2.1: `date`, `free_rooms`."""
     lines = ["date,free_rooms", *(f"{night.night},{night.free_rooms}" for night in nights)]
@@ -161,7 +170,10 @@ class _OperaHarness:
         )
 
     async def publish_arrivals(self, tenant_id: uuid.UUID, rows: Sequence[PmsArrivalRow]) -> None:
-        raise NotImplementedError("приём отчёта заездов адаптером Opera — #1551")
+        await self._hotel(tenant_id)
+        await self.adapter.accept_arrivals(
+            tenant_id, _arrivals_file(rows), keep_contacts=True, now=self._clock
+        )
 
     async def _hotel(self, tenant_id: uuid.UUID) -> None:
         """Отель в БД с выпущенным токеном — один раз; часы — на следующий файл."""
@@ -179,8 +191,8 @@ ADAPTERS: dict[str, Callable[[], _Harness]] = {
 }
 # Адаптеры, чей снимок живёт в БД: набору нужна временная база на `head`.
 _NEEDS_DATABASE = frozenset({"opera_report"})
-# Адаптеры, принимающие отчёт заездов (spec 0101 §3): Opera — строкой сюда в #1551.
-_ARRIVALS_ADAPTERS = ("fake",)
+# Адаптеры, принимающие отчёт заездов (spec 0101 §3).
+_ARRIVALS_ADAPTERS = ("fake", "opera_report")
 
 
 @pytest.fixture(params=sorted(ADAPTERS))
@@ -191,10 +203,18 @@ def harness(request: pytest.FixtureRequest) -> _Harness:
 
 
 @pytest.fixture(params=_ARRIVALS_ADAPTERS)
-def arrivals_harness(request: pytest.FixtureRequest) -> _Harness:
+def arrivals_harness(request: pytest.FixtureRequest) -> Iterator[_Harness]:
     if request.param in _NEEDS_DATABASE:
         request.getfixturevalue("canonical_database")
-    return ADAPTERS[request.param]()
+    # Почта в снимке Opera — шифртекстом (`platform/field_encryption`): нужен ключ полей.
+    # Своим `MonkeyPatch.context()`: откат окружения — до удаления временной БД (канон conftest).
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("FILE_ENCRYPTION_KEY", TEST_FILE_ENCRYPTION_KEY)
+        get_settings.cache_clear()
+        try:
+            yield ADAPTERS[request.param]()
+        finally:
+            get_settings.cache_clear()
 
 
 async def _fetch(harness: _Harness, tenant_id: uuid.UUID = _HOTEL) -> PmsSnapshot:

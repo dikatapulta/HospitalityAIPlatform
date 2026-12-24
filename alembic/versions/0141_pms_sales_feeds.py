@@ -1,7 +1,7 @@
 """Opera для продаж: наличие по категориям и блоки групп, сторож их молчания
 
 Revision ID: 0141
-Revises: 0139
+Revises: 0140
 Create Date: 2026-12-24
 
 Spec 0100 §2 (issue #1522, первый PR): два новых отчёта планировщика Opera тем же маршрутом
@@ -26,7 +26,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0141"
-down_revision = "0139"
+down_revision = "0140"
 branch_labels = None
 depends_on = None
 

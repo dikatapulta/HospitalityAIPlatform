@@ -313,6 +313,11 @@ services:
       # а не примет непроверенным. Staging на выдуманных данных — `fake` в .env.
       # Файлы принимает только app.
       VIRUS_SCAN_BACKEND: ${VIRUS_SCAN_BACKEND:-clamav}
+      # Речь «Наставника» (ADR-035): умолчание fake — и на staging, и у отеля; сервис речи
+      # (local_http) — только на сервере отеля вместе с профилем `speech` (сервис ниже).
+      # Распознаёт и озвучивает только app.
+      SPEECH_BACKEND: ${SPEECH_BACKEND:-fake}
+      SPEECH_SERVICE_URL: ${SPEECH_SERVICE_URL:-http://speech:8000}
       # Погода и официальный курс для консьержа (spec 0084): открытые источники без
       # ключа — MET Norway и Национальный банк РК. Спрашивает их только ход гостя в app,
       # и только при ENABLE_CONCIERGE_CITY: умолчание false — блока нет; гостевая копия —
@@ -350,6 +355,10 @@ services:
     # который достаёт app по имени сервиса внутри compose-сети (http://app:8000).
     expose:
       - "8000"
+    # default — база, Redis, cloudflared и выход в интернет; speech — сервис речи (ниже).
+    networks:
+      - default
+      - speech
     depends_on:
       db:
         condition: service_healthy
@@ -383,6 +392,53 @@ services:
     cpus: 1.0
     volumes:
       - clamav_data:/var/lib/clamav
+
+  # Сервис речи «Наставника» (ADR-035 п. 2, 9, 10): распознавание и озвучка открытыми
+  # моделями на процессоре сервера отеля. Только с профилем `speech` (`COMPOSE_PROFILES`
+  # в .env) и SPEECH_BACKEND=local_http у app: сам не поднимается ни на staging, ни у отеля.
+  # Образ собирается из ops/speech/ на сервере отеля (SPEECH_IMAGE), модели — файлы
+  # каталога SPEECH_MODELS_DIR хоста, не в образе: без них сервис отвечает «недоступен».
+  # Корень контейнера и модели — только для чтения: звук на диск не ляжет (п. 9). Порт
+  # наружу не открыт: app ходит к нему по сети compose (`speech:8000`). Устройство —
+  # ops/speech/README.md.
+  speech:
+    image: ${SPEECH_IMAGE:-hospitality-speech:local}
+    # Образ собран на этом сервере, в реестре его нет: без never `compose pull` в начале
+    # deploy.sh падал бы на нём и останавливал выкатку всего стека.
+    pull_policy: never
+    restart: unless-stopped
+    logging: *logging
+    profiles: ["speech"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    # Whisper large-v3-turbo в сборке для процессора — 1,6 ГБ (ADR-035, «Что проверено»),
+    # озвучка — процесс Piper на вызов, до двух разом; предел с запасом над этим. Сервис
+    # делит сервер с гостевой копией: процессор — не больше одного ядра, пока замер (#1616)
+    # не покажет, сколько можно отдать речи, не замедлив гостя. Распознавание берёт
+    # столько потоков, сколько ядер здесь (SPEECH_CPUS ниже — то же число).
+    mem_limit: ${SPEECH_MEM_LIMIT:-3g}
+    cpus: ${SPEECH_CPUS:-1.0}
+    environment:
+      SPEECH_CPUS: ${SPEECH_CPUS:-1.0}
+      # Распознаваний разом (ADR-035 п. 10); сверх — «занят», кнопки голоса скрыты.
+      SPEECH_MAX_TRANSCRIPTIONS: ${SPEECH_MAX_TRANSCRIPTIONS:-1}
+    volumes:
+      - ${SPEECH_MODELS_DIR:-./speech-models}:/models:ro
+    # Только сеть `speech` без выхода наружу: голос работника не уйдёт из контейнера, даже
+    # если библиотека движка решит позвонить домой. App — в ней же и в общей сети.
+    networks:
+      - speech
+    expose:
+      - "8000"
+    # /health/live — процесс жив; есть ли модели, говорит /health (его спрашивает app).
+    # Модель грузится до старта HTTP — отсюда start_period.
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import sys,urllib.request; sys.exit(0 if urllib.request.urlopen(\"http://localhost:8000/health/live\").status==200 else 1)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
 
   # Постоянный HTTPS-вход (issue #65): именованный Cloudflare-туннель как сервис.
   # Держит исходящее соединение к Cloudflare — порт наружу не нужен. Конфиг
@@ -657,6 +713,11 @@ services:
     # алертер гостевой копии иначе сторожил бы бэкапы staging (#1180).
     volumes:
       - ${BACKUP_DIR:-./backups}:/backups:ro
+
+# Сеть сервиса речи (ADR-035 п. 9): internal — без выхода наружу; в ней app и speech.
+networks:
+  speech:
+    internal: true
 
 volumes:
   db_data:
