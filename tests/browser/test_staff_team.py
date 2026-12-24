@@ -148,3 +148,47 @@ def test_typed_name_survives_saving_services(tab: Tab, live: Live) -> None:
     tab.wait(f'!document.getElementById("member-{user_id}").hidden')
     assert _stored(live, user_id) == (NEW_NAME, both)
     assert tab.eval(f"document.querySelector({json.dumps(name_form + ' [data-unsaved]')}).hidden")
+
+
+LONG_NAME = "Айгерим-Жанар Сапарбекова-Нурмухамедова"
+LONG_TITLE = "Старший администратор службы приёма и размещения гостей"
+LONG_LOGIN = "AIGERIMSAPAR"  # 12 знаков — наибольший логин (spec 0037 §2)
+
+
+def test_login_fits_the_phone_and_copies(tab: Tab, live: Live) -> None:
+    """Логин в строке и в карточке (#1816): длинные имя, должность и логин не раздвигают
+    телефон вбок; «Скопировать» кладёт логин в буфер и говорит «Скопировано»."""
+
+    async def create() -> uuid.UUID:
+        user_id = await create_staff_user(
+            LONG_LOGIN, tenant_id=live.tenant_id, role=StaffRole.STAFF, display_name=LONG_NAME
+        )
+        async with platform_session_scope() as session:
+            membership = await session.scalar(
+                select(TenantMembership).where(TenantMembership.user_id == user_id)
+            )
+            assert membership is not None
+            membership.job_title = LONG_TITLE
+        return user_id
+
+    user_id = str(live.check(create))
+    staff_login(tab, live)
+    tab.goto(f"{live.base}/staff/{live.slug}/team")
+
+    own = live.staff[0]["login"]
+    assert f"Логин: {own}" in tab.eval("document.querySelector('.app-sheet-head').textContent")
+    row = f'[data-team-row]:has([data-card-open="member-{user_id}"])'
+    assert f"логин {LONG_LOGIN}" in tab.eval(
+        f"document.querySelector({json.dumps(row)}).textContent"
+    )
+    assert tab.eval("document.documentElement.scrollWidth") <= Tab.WIDTH
+
+    tab.tap(f'[data-card-open="member-{user_id}"]')
+    tab.wait(f'!document.getElementById("member-{user_id}").hidden')
+    assert tab.eval("document.documentElement.scrollWidth") <= Tab.WIDTH
+    tab.eval("navigator.clipboard.writeText = async (text) => { window.__copied = text; }")
+    copy = f'#member-{user_id} [data-login-copy="{LONG_LOGIN}"]'
+    tab.tap(copy)
+    tab.wait(f"document.querySelector({json.dumps(copy)}).textContent === 'Скопировано'")
+    assert tab.eval("window.__copied") == LONG_LOGIN
+    tab.wait(f"document.querySelector({json.dumps(copy)}).textContent === 'Скопировать'", 4.0)
