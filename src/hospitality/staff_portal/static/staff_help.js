@@ -9,6 +9,9 @@
  * ERR-HELP-001 (50 вопросов сотрудника) и ERR-AI-002 (потолок отеля) — «на сегодня всё»,
  * остальное — «недоступен»; отказы в историю для модели не идут. После ответа на сенсорном
  * экране поле теряет фокус — клавиатура уходит, ответ виден с первой строки (#1779).
+ * Ответ с шагами (§12) — ещё кнопка «Провести по шагам» [data-help-tour]: она шлёт документу
+ * событие staff-help-tour с шагами, дальше ведёт staff_help_tour.js; его состояние — под
+ * ключом data-storage-key + ":tour", и стирается оно вместе с разговором.
  *
  * Подсветка (§4) — на любой странице с панелью: адрес с #hint=<элемент> → видимый
  * [data-hint="<элемент>"]; спрятан в закрытом меню — клик по видимой кнопке
@@ -48,13 +51,13 @@
     try { return window.sessionStorage; } catch (error) { return null; }
   }
 
-  /* `except` — ключ, который оставить; null — стереть все разговоры помощника. */
+  /* `except` — ключ, который оставить (с шагами под ним); null — стереть все разговоры. */
   function forget(except) {
     var box = store();
     if (!box) return;
     for (var i = box.length - 1; i >= 0; i -= 1) {
       var name = box.key(i);
-      if (name && name.indexOf(PREFIX) === 0 && name !== except) box.removeItem(name);
+      if (name && name.indexOf(PREFIX) === 0 && !(except && name.indexOf(except) === 0)) box.removeItem(name);
     }
   }
 
@@ -84,6 +87,13 @@
     var node = rowTemplate.content.firstElementChild.cloneNode(true);
     node.querySelector("[data-help-q]").textContent = turn.q;
     node.querySelector("[data-help-a]").textContent = turn.a;
+    if (Array.isArray(turn.tour) && turn.tour.length) {
+      var tour = node.querySelector("[data-help-tour]");
+      tour.hidden = false;
+      tour.addEventListener("click", function () {
+        document.dispatchEvent(new CustomEvent("staff-help-tour", { detail: turn.tour }));
+      });
+    }
     var href = ownHref(turn.link);
     if (href) {
       var link = node.querySelector("[data-help-link]");
@@ -121,7 +131,7 @@
     var history = turns.filter(function (turn) { return turn.h; }).slice(-historyMax).map(function (turn) {
       return { q: turn.q.slice(0, questionMax), a: turn.a.slice(0, answerMax) };
     });
-    var turn = { q: question, a: msg.msgUnavailable, link: null, h: false };
+    var turn = { q: question, a: msg.msgUnavailable, link: null, tour: null, h: false };
     try {
       var response = await fetch(msg.endpoint, {
         method: "POST",
@@ -133,6 +143,7 @@
       if (response.ok && data && typeof data.reply === "string") {
         turn.a = data.reply;
         turn.link = data.link || null;
+        turn.tour = Array.isArray(data.tour) ? data.tour : null;
         turn.h = true;
       } else {
         turn.a = refusal(data && data.error ? data.error.code : null);
