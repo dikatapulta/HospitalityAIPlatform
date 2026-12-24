@@ -44,7 +44,9 @@ spec 0043) — иначе забытый выезд держал бы комна
 сроки и задачи отдела продаж по правилам (spec 0098 §8). Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
 со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058), следом —
-`sync_arrivals_from_pms()`: приглашения к заезду из отчёта заездов (spec 0101 §4). Раз в
+`sync_arrivals_from_pms()`: приглашения к заезду из отчёта заездов (spec 0101 §4), и
+`purge_arrival_contacts()`: почта гостя уходит из снимка заездов, когда письма выключены или
+файлу больше суток (spec 0101 §7). Раз в
 `worker_payment_reconcile_interval_seconds` — `reconcile_pending_payments()`: сверка
 платежей, ждущих уведомления провайдера (spec 0112 §4). Раз в
 `worker_timesheet_sync_interval_seconds` — `sync_punches()`: отметки терминалов
@@ -116,7 +118,7 @@ from hospitality.channels.whatsapp.client import build_whatsapp_sender
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.mailbox import build_mailbox
 from hospitality.integrations.payments import build_payments
-from hospitality.integrations.pms import build_pms
+from hospitality.integrations.pms import build_pms, purge_arrival_contacts
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.documents import api as documents_api
@@ -598,13 +600,16 @@ async def _run_cycle(
                 )
             try:
                 # Следом за проживаниями: сверка заездов смотрит, есть ли Stay брони.
-                await prearrival_api.sync_arrivals_from_pms()
+                await prearrival_api.sync_arrivals_from_pms(alert_sender=alert_sender)
             except Exception:  # тот же класс шага — сбой не глушит сверку проживаний
                 logger.error(
                     "prearrival_sync_failed",
                     error_code=prearrival_api.ERR_PREARRIVAL_SYNC_FAILED,
                     exc_info=True,
                 )
+            # Почта гостя в снимке заездов — не дольше суток и только при письмах (spec 0101 §7);
+            # сбой отеля шаг ловит сам (ERR-PMS-006).
+            await purge_arrival_contacts()
             last_pms_sync_at = now
 
         if (

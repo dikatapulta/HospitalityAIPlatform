@@ -62,11 +62,11 @@ async def test_report_rows_in_horizon_become_invites(pms: FakePmsAdapter, hotel:
 
 async def test_same_report_twice_counts_no_miss(pms: FakePmsAdapter, hotel: uuid.UUID) -> None:
     await report(pms, hotel, ("A1", today()), ("A2", today()))
-    pms.set_arrivals(hotel, [])
-    await prearrival_api.sync_arrivals_from_pms()
+    await report(pms, hotel, ("B1", today()))
     await prearrival_api.sync_arrivals_from_pms()  # тот же source_id — ноль действий
 
-    assert {i.missed_snapshots for i in (await invites(hotel)).values()} == {1}
+    found = await invites(hotel)
+    assert {found[ref].missed_snapshots for ref in ("A1", "A2")} == {1}
 
 
 async def test_booking_gone_from_two_reports_expires_with_links(
@@ -89,8 +89,8 @@ async def test_booking_in_house_lives_until_check_out(
 ) -> None:
     await report(pms, hotel, ("A1", today()))
     await check_in_booking(pms, hotel, "305", "A1")
-    await report(pms, hotel)
-    await report(pms, hotel)  # заселённой брони в отчёте заездов нет — а в доме есть
+    await report(pms, hotel, ("B1", today()))
+    await report(pms, hotel, ("B1", today()))  # заселённой брони в отчёте заездов нет — в доме есть
 
     seen = (await invites(hotel))["A1"]
     assert (seen.state, seen.stay_seen_at is not None) == (InviteState.EXPECTED, True)
@@ -121,8 +121,8 @@ async def test_stay_that_never_came_expires_after_arrival_plus_one(
 
 async def test_rescheduled_booking_comes_back(pms: FakePmsAdapter, hotel: uuid.UUID) -> None:
     await report(pms, hotel, ("A1", today()))
-    await report(pms, hotel)
-    await report(pms, hotel)
+    await report(pms, hotel, ("B1", today()))
+    await report(pms, hotel, ("B1", today()))
     assert (await invites(hotel))["A1"].state == InviteState.EXPIRED
 
     await report(pms, hotel, ("A1", today() + timedelta(days=1)))
@@ -132,6 +132,57 @@ async def test_rescheduled_booking_comes_back(pms: FakePmsAdapter, hotel: uuid.U
         InviteState.EXPECTED,
         today() + timedelta(days=1),
     )
+
+
+async def test_empty_report_is_no_miss(pms: FakePmsAdapter, hotel: uuid.UUID) -> None:
+    """Файл без строк в горизонте — сбой выгрузки, а не «все брони пропали» (#1551)."""
+    await report(pms, hotel, ("A1", today()))
+    await issue(hotel, "A1")
+    await report(pms, hotel)
+    await report(pms, hotel, ("FAR", today() + timedelta(days=3)))  # строки — только за горизонтом
+    await report(pms, hotel)
+
+    found = (await invites(hotel))["A1"]
+    assert (found.state, found.missed_snapshots) == (InviteState.EXPECTED, 0)
+    assert all(link.revoked_at is None for link in await invite_links(hotel, found.id))
+
+
+async def test_booking_back_on_same_date_revives_without_old_stay(
+    pms: FakePmsAdapter, hotel: uuid.UUID
+) -> None:
+    """Погашенная бронь снова в отчёте с той же датой — живая, без прежнего проживания (#1551)."""
+    await report(pms, hotel, ("A1", today()))
+    await issue(hotel, "A1", LinkDelivery.PAPER)
+    await report(pms, hotel, ("B1", today()))
+    await report(pms, hotel, ("B1", today()))
+    with tenant_context(hotel):
+        async with session_scope() as session:
+            invite = (
+                await session.scalars(
+                    select(ArrivalInvite).where(ArrivalInvite.booking_ref == "A1")
+                )
+            ).one()
+            assert invite.state == InviteState.EXPIRED
+            # Заселили и отменили заселение: след прежнего проживания остался в приглашении.
+            invite.stay_seen_at = utc_now()
+            invite.attached_stay_id = uuid.uuid4()
+
+    await report(pms, hotel, ("A1", today()), ("B1", today()))
+
+    revived = (await invites(hotel))["A1"]
+    assert (revived.state, revived.arrival_date, revived.missed_snapshots) == (
+        InviteState.EXPECTED,
+        today(),
+        0,
+    )
+    assert (revived.stay_seen_at, revived.attached_stay_id, revived.expired_at) == (
+        None,
+        None,
+        None,
+    )
+    old_paper = (await invite_links(hotel, revived.id))[0]
+    assert old_paper.revoked_at is not None  # прежний листок погашен, новый выпускается
+    assert await issue(hotel, "A1", LinkDelivery.PAPER)
 
 
 async def test_matched_ratio_counts_yesterdays_arrivals(
@@ -189,8 +240,8 @@ async def test_reprint_revokes_previous_paper_only(pms: FakePmsAdapter, hotel: u
 
 async def test_expired_invite_gets_no_link(pms: FakePmsAdapter, hotel: uuid.UUID) -> None:
     await report(pms, hotel, ("A1", today()))
-    await report(pms, hotel)
-    await report(pms, hotel)
+    await report(pms, hotel, ("B1", today()))
+    await report(pms, hotel, ("B1", today()))
 
     with pytest.raises(AppError) as error:
         await issue(hotel, "A1")

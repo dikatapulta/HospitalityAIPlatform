@@ -30,6 +30,9 @@ from hospitality.integrations.mailbox.imap_smtp import (
     models as mailbox_account_models,  # noqa: F401  (mailbox_accounts — spec 0100 §3)
 )
 from hospitality.integrations.pms.opera_report import (
+    arrival_models as pms_arrival_models,  # noqa: F401  (pms_arrival_reports — spec 0101 §3)
+)
+from hospitality.integrations.pms.opera_report import (
     models as pms_report_models,  # noqa: F401  (pms_report_feeds — spec 0058 §2.4)
 )
 from hospitality.modules.billing import (
