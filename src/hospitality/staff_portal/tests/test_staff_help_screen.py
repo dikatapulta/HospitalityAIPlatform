@@ -87,16 +87,13 @@ async def browsers(app: FastAPI) -> AsyncIterator[list[AsyncClient]]:
         await client.aclose()
 
 
-def _answer(app: FastAPI, article: str | None, reply: str, page: str | None) -> MockLlmProvider:
+def _answer(
+    app: FastAPI, article: str | None, reply: str, page: str | None, tour: str | None = None
+) -> MockLlmProvider:
+    arguments = {"language": "ru", "article": article, "reply": reply, "page": page, "tour": tour}
     provider = MockLlmProvider(
         text="",
-        tool_calls=[
-            ToolCall(
-                id="call-1",
-                name=staff_help_reply.NAME,
-                arguments={"language": "ru", "article": article, "reply": reply, "page": page},
-            )
-        ],
+        tool_calls=[ToolCall(id="call-1", name=staff_help_reply.NAME, arguments=arguments)],
     )
     app.dependency_overrides[get_staff_help_provider] = lambda: provider
     return provider
@@ -205,12 +202,33 @@ async def test_question_gets_reply_and_a_link_built_by_the_server(
             "label": "«Образец подписи»",
         },
         "unanswered": False,
+        "tour": None,
     }
     (request,) = provider.calls
     assert [message.role for message in request.messages] == ["user", "assistant", "user"]
     last = request.messages[-1].content
     assert "<current_page>memo_signature_sample</current_page>" in last
     assert HOTEL_NAME not in (request.system or "") and HOTEL_NAME not in last
+
+
+async def test_tour_steps_come_in_the_answer_and_the_bar_is_on_every_page(
+    app: FastAPI, portal_hotel: PortalHotel, browsers: list[AsyncClient]
+) -> None:
+    """«Провести по шагам» (§12): шаги со ссылками отеля — в ответе, плашка и скрипт — в каркасе."""
+    await _hotel(portal_hotel.tenant_id)
+    await _enter(browsers[0], portal_hotel)
+    _answer(app, "memo_write", "Нажмите «Новая записка».", "memo_new", tour="memo_write")
+
+    tour = (await _ask(browsers[0], "как написать записку?")).json()["tour"]
+
+    assert [(step["href"], step["hint"]) for step in tour[:2]] == [
+        (f"{HOME}/memos", "memo-new"),
+        (f"{HOME}/memos/new", "memo-title"),
+    ]
+    assert tour[0]["click"] and not tour[1]["click"] and tour[4]["optional"]
+    html = (await browsers[0].get(HOME)).text
+    assert "data-help-tour-bar" in html and "/staff/static/staff_help_tour.js" in html
+    assert staff_help.TOUR_BUTTON in html and 'data-count="Шаг {n} из {total}"' in html
 
 
 async def test_unanswered_question_is_seen_by_the_superadmin_only(
@@ -223,7 +241,12 @@ async def test_unanswered_question_is_seen_by_the_superadmin_only(
 
     response = await _ask(employee, "как отменить бронь гостя?")
 
-    assert response.json() == {"reply": UNKNOWN_TEXT, "link": None, "unanswered": True}
+    assert response.json() == {
+        "reply": UNKNOWN_TEXT,
+        "link": None,
+        "unanswered": True,
+        "tour": None,
+    }
     await _superadmin_session(superadmin, portal_hotel)
     page = await superadmin.get(UNANSWERED)
     assert page.status_code == 200
