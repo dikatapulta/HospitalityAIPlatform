@@ -61,6 +61,19 @@
 .hs-plate-trial { right: auto; left: 10mm; border-color: var(--ink-3); color: var(--ink-3); }
 .hs-footer { margin: 4mm 0 0; color: var(--ink-4); font-size: 7pt; text-align: right; }
 
+/* Подписи смены в программе (#1564): выбор состава в строке подписи, отметка у подписи,
+   строка подписей над бланком и вкладка «Подписи». */
+.hs-sheet select.hs-signer { width: 100%; min-width: 0; font: inherit; }
+.hs-sign-mark { display: block; color: var(--ink-3); font-size: 6.5pt; line-height: 1.2; }
+.hs-signers { margin-top: 8px; }
+.hs-signers-side { margin: 4px 0; }
+.hs-signers-title { font-weight: 600; margin-right: 4px; }
+.hs-signer.is-signed { color: #1d6b35; }
+.hs-awaiting-list { list-style: none; margin: 0; padding: 0; }
+.hs-awaiting-item { padding: 10px 0; border-bottom: 1px solid var(--line, #e3e6ea); }
+.hs-awaiting-head { margin: 0 0 4px; }
+.hs-remark { margin-top: 6px; }
+
 .hs-history-table { width: 100%; border-collapse: collapse; }
 .hs-history-table th,
 .hs-history-table td { padding: 6px 8px; border-bottom: 1px solid var(--line, #e3e6ea); text-align: left; }

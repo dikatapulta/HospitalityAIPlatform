@@ -5,7 +5,9 @@
    data-id; [data-kind] — вид бланка, [data-action] — кнопки (freeze | reopen | sign-on-paper |
    pass-on-paper | correct | print), [data-correct-reason] — причина исправления после
    закрытия. Окно подтверждения исправления — _memo_confirm.html (канон окна). Стили листа —
-   static/demo_handover.css (раскладка нынешнего бланка), свои — static/handover.css. #}
+   static/demo_handover.css (раскладка нынешнего бланка), свои — static/handover.css.
+   Подписи смены в программе (signatures, #1564): вкладка «Подписи» — _handover_signatures.html
+   и static/handover_signatures.js, над бланком — кто подписал (signer_rows). #}
 {% extends "layout.html" %}
 {% block title %}Передача смены — {{ tenant_name }}{% endblock %}
 {% block brand %}Передача смены · {{ tenant_name }}{% endblock %}
@@ -19,13 +21,16 @@
     <p class="page-sub">Касса смены: впишите суммы — итоги и проверки посчитает программа.</p>
   </div>
 </header>
-{% if senior %}
+{% if senior or signatures %}
 <nav class="tabs handover-tabs" aria-label="Передача смены">
   <a class="tab" href="{{ base_href }}"{% if tab == "cash" %} aria-current="page"{% endif %}>Касса</a>
-  <a class="tab" href="{{ base_href }}?tab=history"{% if tab == "history" %} aria-current="page"{% endif %}>Прошлые смены</a>
+  {% if signatures %}<a class="tab" href="{{ base_href }}?tab=signatures"{% if tab == "signatures" %} aria-current="page"{% endif %}>Подписи</a>{% endif %}
+  {% if senior %}<a class="tab" href="{{ base_href }}?tab=history"{% if tab == "history" %} aria-current="page"{% endif %}>Прошлые смены</a>{% endif %}
 </nav>
 {% endif %}
-{% if tab == "history" %}
+{% if tab == "signatures" %}
+{% include "_handover_signatures.html" %}
+{% elif tab == "history" %}
 <section class="card hs-history" aria-labelledby="hs-history-title">
   <h2 class="section-title" id="hs-history-title">Прошлые смены</h2>
   <p class="hint">Красная строка — проверка бланка «Не сходится» не сошлась: это сигнал проверить, а не вывод о виновном.</p>
@@ -58,7 +63,10 @@
      data-msg-failed="Не сохранилось — проверьте сумму и попробуйте ещё раз."
      data-msg-stale="Передача уже изменилась — обновляем страницу."
      data-msg-note="У «Другого» есть сумма — напишите примечание."
-     data-msg-reason="Напишите причину исправления.">
+     data-msg-reason="Напишите причину исправления."
+     data-msg-signer-twice="Этот человек уже стоит в составе смены — выберите другого."
+     data-msg-signer="Этого сотрудника нет в списке ресепшена — выберите другого."
+     data-msg-roster="Выберите хотя бы одного, кто сдаёт смену, и одного, кто принимает.">
   <section class="card handover-panel" aria-labelledby="hs-title">
     <h2 class="section-title" id="hs-title">{{ shift_title }}</h2>
     <p class="hs-status" data-status>{{ status_line }}</p>
@@ -73,6 +81,17 @@
       </div>
     </div>
     <p class="hint">Суммы — числом, например 484667,19, или сложением: 100+37. Поле сохраняется само, когда вы переходите к следующему; итоги и проверки считает программа. Остаток «не объяснено» фиксации не мешает.</p>
+    {% if roster_mode %}<p class="hint">Состав смены — внизу бланка, выбором из списка: «Сдают» по умолчанию — те, кто принял прошлую смену. Один человек стоит только на одной стороне.</p>{% endif %}
+    {% endif %}
+    {% if signer_rows %}
+    <div class="hs-signers" aria-label="Подписи в программе">
+      {% for side in signer_rows %}
+      <p class="hs-signers-side"><span class="hs-signers-title">{{ side.title }}:</span>
+        {% for person in side.people %}<span class="hs-signer{% if person.signed %} is-signed{% endif %}">{{ person.name }} — {{ person.state }}{% if person.remark %}: «{{ person.remark }}»{% endif %}</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      {% endfor %}
+      {% if handover.status.value == "frozen" %}<p class="hint">Каждый подписывает в своей сессии — со своего телефона: «Передача смены» → «Подписи». Смена закроется, когда подпишут хотя бы один сдающий и один принимающий.</p>{% endif %}
+      {% if awaits_me %}<p class="hint">Ваша подпись ждёт: <a href="{{ base_href }}?tab=signatures">Подписи</a></p>{% endif %}
+    </div>
     {% endif %}
     {% if handover.revision.correction_reason %}<p class="hint">Причина исправления: {{ handover.revision.correction_reason }}</p>{% endif %}
     <p class="hint hint-alert" data-error role="status" hidden></p>
