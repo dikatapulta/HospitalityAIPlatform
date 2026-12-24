@@ -65,8 +65,10 @@ docker compose -f ops/docker-compose.yml --profile speech up -d speech # лок�
 ```
 
 Контуры: сервис `speech` в `ops/deploy/docker-compose.staging.yml` — только с профилем `speech`
-и образом `SPEECH_IMAGE`; строки `.env` — `ops/deploy/.env.staging.example`. Порядок включения на
-сервере отеля, проверка здоровья и замер — рунбук задачи #1616.
+и образом `SPEECH_IMAGE`; строки `.env` — `ops/deploy/.env.staging.example`. Образ собирают на
+сервере отеля (`pull_policy: never` — деплой его не тянет из реестра) и сразу включают профиль:
+`deploy.sh` чистит образы, которые не использует ни один контейнер, и собранный, но ещё не
+запущенный образ удалил бы. Порядок включения, проверка здоровья и замер — рунбук задачи #1616.
 
 ## Тесты
 

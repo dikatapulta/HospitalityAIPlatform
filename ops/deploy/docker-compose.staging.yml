@@ -403,6 +403,9 @@ services:
   # ops/speech/README.md.
   speech:
     image: ${SPEECH_IMAGE:-hospitality-speech:local}
+    # Образ собран на этом сервере, в реестре его нет: без never `compose pull` в начале
+    # deploy.sh падал бы на нём и останавливал выкатку всего стека.
+    pull_policy: never
     restart: unless-stopped
     logging: *logging
     profiles: ["speech"]

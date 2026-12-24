@@ -321,3 +321,6 @@ def test_speech_container_starts_only_on_request_and_keeps_audio_off_disk(compos
     assert networks["speech"]["internal"] is True
     assert services["app"]["networks"] == ["default", "speech"]
     assert services["app"]["environment"]["SPEECH_BACKEND"] == "${SPEECH_BACKEND:-fake}"
+    if compose == "ops/deploy/docker-compose.staging.yml":
+        # Образ собран на сервере отеля: `compose pull` деплоя его не ищет в реестре.
+        assert speech["pull_policy"] == "never"
