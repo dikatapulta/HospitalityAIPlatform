@@ -5,14 +5,17 @@
 в той же изоляции, что первая (FOUNDATION §11). `split_icons` зовёт родитель: ответ
 ребёнка на веру не берётся.
 
-Поле вокруг знака — 15 % с каждой стороны; у maskable больше: Android вырезает из неё
-круг, и знак целиком обязан лежать в круге диаметром 80 % картинки (w3.org/TR/appmanifest,
-«Icon masks and safe zone»). Фон непрозрачный: на прозрачном iPhone рисует чёрный.
+Поле вокруг знака — 10 % с каждой стороны (слово основателя 24.12, #1802). У maskable
+по диагонали: Android вырезает из неё круг, и знак целиком обязан лежать в круге диаметром
+80 % картинки (w3.org/TR/appmanifest, «Icon masks and safe zone»): в круг вписана диагональ
+рамки знака, так высокий узкий знак не мельчит. Фон непрозрачный: на прозрачном iPhone
+рисует чёрный.
 """
 
 from __future__ import annotations
 
 import io
+import math
 import struct
 import warnings
 from dataclasses import dataclass
@@ -23,19 +26,23 @@ from PIL import Image, ImageColor
 
 @dataclass(frozen=True)
 class IconSpec:
-    """Имя поля `CabinetIcons`, сторона картинки и доля стороны под знак."""
+    """Имя поля `CabinetIcons`, сторона картинки и доля стороны под знак.
+
+    `diagonal` — долю занимает диагональ рамки знака, иначе её длинная сторона.
+    """
 
     name: str
     side: int
     share: float
+    diagonal: bool = False
 
 
 ICON_SPECS: Final = (
-    IconSpec("apple", 180, 0.70),
-    IconSpec("small", 192, 0.70),
-    IconSpec("large", 512, 0.70),
-    # Квадратный знак вписан в круг 80 %: 0,8 / √2 ≈ 0,565.
-    IconSpec("maskable", 512, 0.56),
+    IconSpec("apple", 180, 0.80),
+    IconSpec("small", 192, 0.80),
+    IconSpec("large", 512, 0.80),
+    # 79, а не 80: пиксель запаса на округление, и рамка знака не задевает круг 80 %.
+    IconSpec("maskable", 512, 0.79, diagonal=True),
 )
 ICON_CONTENT_TYPE: Final = "image/png"
 _PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
@@ -62,7 +69,8 @@ def render_icons(sign: bytes, background: str) -> list[bytes]:
 
 
 def _icon(sign: Image.Image, spec: IconSpec, color: tuple[int, ...]) -> bytes:
-    scale = spec.side * spec.share / max(sign.size)
+    extent = math.hypot(*sign.size) if spec.diagonal else max(sign.size)
+    scale = spec.side * spec.share / extent
     size = (max(1, round(sign.width * scale)), max(1, round(sign.height * scale)))
     resized = sign.resize(size, Image.Resampling.LANCZOS)
     canvas = Image.new("RGB", (spec.side, spec.side), color[:3])

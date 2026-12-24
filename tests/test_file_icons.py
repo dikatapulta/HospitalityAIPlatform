@@ -66,19 +66,26 @@ def test_icons_have_their_sides_and_background() -> None:
 
 @pytest.mark.parametrize("size", [(120, 120), (300, 60), (40, 200)])
 def test_sign_is_centred_and_its_own_margins_do_not_count(size: tuple[int, int]) -> None:
-    """Прозрачные поля файла не уменьшают знак: он занимает 70 % стороны при любом исходнике."""
+    """Прозрачные поля файла не уменьшают знак: он занимает 80 % стороны при любом исходнике."""
     large = _open(render_icons(_stored(make_sign(size)), "#0c1625")[2])
     left, top, right, bottom = _sign_box(large, NAVY)
-    assert max(right - left, bottom - top) == pytest.approx(512 * 0.70, abs=4)
+    assert max(right - left, bottom - top) == pytest.approx(512 * 0.80, abs=4)
     assert left == pytest.approx(512 - right, abs=2) and top == pytest.approx(512 - bottom, abs=2)
 
 
-def test_maskable_sign_stays_inside_the_circle() -> None:
-    """Android вырезает из maskable круг: квадратный знак — худший случай."""
-    maskable = _open(render_icons(_stored(make_sign((200, 200))), "#0c1625")[3])
+def test_tall_sign_takes_80_percent_of_iphone_icon_height() -> None:
+    apple = _open(render_icons(_stored(make_sign((40, 200))), "#0c1625")[0])
+    left, top, right, bottom = _sign_box(apple, NAVY)
+    assert bottom - top == pytest.approx(180 * 0.80, abs=2)
+
+
+@pytest.mark.parametrize("size", [(200, 200), (40, 200), (300, 60)])
+def test_maskable_sign_fills_the_circle_but_stays_inside(size: tuple[int, int]) -> None:
+    """Android вырезает из maskable круг 80 %: углы рамки знака — у самой его границы."""
+    maskable = _open(render_icons(_stored(make_sign(size)), "#0c1625")[3])
     box = _sign_box(maskable, NAVY)
     farthest = max(math.dist((256, 256), (x, y)) for x in box[::2] for y in box[1::2])
-    assert farthest <= 512 * 0.4
+    assert 512 * 0.39 <= farthest <= 512 * 0.4
 
 
 def test_empty_transparent_sign_still_gives_icons() -> None:
