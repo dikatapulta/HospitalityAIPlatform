@@ -1,0 +1,1 @@
+- [ ] 23.12 — окно задачи #1191 — CSV «для Excel» (BOM, `;`, апостроф перед формулой) теперь в трёх копиях: `modules/billing/export.py`, `staff_portal/memos_archive_file.csv_bytes` и `tools/offboard_export.csv_bytes` (кабинет `tools/` импортировать не вправе — контракт 7). Вынести одну функцию в `shared/` и звать её из всех трёх.

@@ -60,6 +60,9 @@ class FileStoragePort(Protocol):
     - `get` отсутствующего ключа — `StoredObjectNotFoundError`;
     - `delete` отсутствующего ключа — не ошибка (повтор ретеншна безопасен, P-8);
     - ключ вне формата — `ValueError` во всех трёх методах;
+    - `delete_tenant` удаляет все объекты отеля — всё под префиксом `{tenant_id}/`, и
+      бесхозный шифртекст без строки тоже — и возвращает их число; объектов нет — 0,
+      повтор безопасен (P-8). Зовёт только оффбординг (spec 0113 §2.3);
     - `check` — health адаптера (§8 правило 1): `True`, если носитель готов писать.
     """
 
@@ -70,6 +73,8 @@ class FileStoragePort(Protocol):
     async def get(self, key: str) -> bytes: ...
 
     async def delete(self, key: str) -> None: ...
+
+    async def delete_tenant(self, tenant_id: uuid.UUID) -> int: ...
 
     async def check(self) -> bool: ...
 
