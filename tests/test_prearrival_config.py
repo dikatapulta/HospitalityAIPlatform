@@ -31,6 +31,7 @@ def test_defaults_are_the_list_of_section_7() -> None:
     assert (prearrival.form_enabled, prearrival.document_fields) == (False, False)
     assert (prearrival.days_ahead, prearrival.send_hour, prearrival.quiet_hours) == (1, 12, (21, 9))
     assert (prearrival.daily_cap, prearrival.room_attempts) == (200, 5)
+    assert prearrival.arrivals_interval_minutes == 60
 
 
 def test_links_need_opera() -> None:
@@ -55,6 +56,8 @@ def test_links_need_opera() -> None:
         ({"quiet_hours": (9, 9)}, "quiet_hours"),
         ({"quiet_hours": (21, 24)}, "quiet_hours"),
         ({"days_ahead": 4}, "days_ahead"),
+        ({"arrivals_interval_minutes": 15}, "arrivals_interval_minutes"),
+        ({"arrivals_interval_minutes": 61}, "arrivals_interval_minutes"),
     ],
 )
 def test_stage_stands_on_the_previous_one(fields: dict[str, Any], reason: str) -> None:
