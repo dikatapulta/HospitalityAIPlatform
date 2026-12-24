@@ -73,11 +73,11 @@
     <p class="request-summary">{% if card.act_request_href %}{{ icon("doc", 16) }}{% endif %}{{ card.summary }}</p>
     {% for line in card.details_lines %}<p class="hint">{{ line }}</p>{% endfor %}
     {% if card.photos %}
-    {# Фото гостя (spec 0081 §7): миниатюры 72 px, касание — фото целиком в новой вкладке. #}
+    {# Фото гостя (spec 0081 §7): миниатюры 72 px, касание — фото целиком окном _file_viewer.html (#1782). #}
     <div class="request-photos">
       <p class="request-photos-title">Фото гостя</p>
       <div class="request-photos-grid">
-        {% for photo in card.photos %}<a href="{{ photo.href }}" target="_blank" rel="noopener"><img src="{{ photo.href }}" alt="{{ photo.alt }}" width="72" height="72" loading="lazy"></a>{% endfor %}
+        {% for photo in card.photos %}<a href="{{ photo.href }}" target="_blank" rel="noopener" data-file-view="photo" data-file-name="{{ photo.alt }}"><img src="{{ photo.href }}" alt="{{ photo.alt }}" width="72" height="72" loading="lazy"></a>{% endfor %}
       </div>
     </div>
     {% endif %}
