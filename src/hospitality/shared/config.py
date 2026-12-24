@@ -457,6 +457,14 @@ class Settings(BaseSettings):
     virus_scan_backend: Literal["fake", "clamav"] = "fake"
     clamav_host: str = "clamav"
     clamav_port: int = Field(default=3310, ge=1, le=65535)
+    # Речь «Наставника» (ADR-035, spec 0110 §5). `fake` — dev, CI, staging (ADR-007);
+    # `local_http` — сервис речи `ops/speech/` по адресу ниже: контейнер `speech` в сети
+    # compose сервера отеля, только с профилем `speech`. Ключей нет: наружу он не открыт.
+    # Ответ до минуты процессор распознаёт десятки секунд, а ответ кабинету Cloudflare
+    # обрывает через 100 с — отсюда таймаут вызова.
+    speech_backend: Literal["fake", "local_http"] = "fake"
+    speech_service_url: str = "http://speech:8000"
+    speech_timeout_seconds: float = Field(default=90.0, gt=0)
     # Ключ AES-256-GCM файлов на томе (FOUNDATION §11: документы и реквизиты
     # шифруются приложением): 32 байта в base64 — `openssl rand -base64 32`.
     # Пусто — приём и выдача файлов отвечают ERR-FILES-005, остальное работает.
