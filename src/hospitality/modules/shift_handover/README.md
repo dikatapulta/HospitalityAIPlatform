@@ -99,6 +99,11 @@ Kernel: `platform/config` (настройка отеля), `platform/field_encry
 `shared/db`, `shared/metrics`, порт PMS `shared/ports/pms` — отчёт оплат Opera (ADR-034 §6).
 Других доменных модулей не импортирует; терминалы и касса — без порта (NG-8).
 
+Тесты «Подтянуть из Opera» — в корне: `tests/test_handover_pms_pull.py` (модуль) и
+`tests/test_handover_pms_screen.py` (экран). Им нужен Fake-адаптер PMS, а тестам модуля
+импортировать `integrations/` нельзя (контракт import-linter); отель и сотрудники — фикстуры
+`tests/conftest.py` этого модуля.
+
 ## Метрики и логи
 
 `shift_handover_total{tenant_id, outcome}` — `frozen` | `signed_on_paper` | `passed_on_paper` |
