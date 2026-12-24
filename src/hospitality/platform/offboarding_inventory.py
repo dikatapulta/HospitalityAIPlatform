@@ -143,6 +143,8 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "sales_messages",
             "sales_message_moves",
             "sales_mailbox_state",
+            "sales_pms_report_state",
+            "pms_sales_feeds",
             "sales_tasks",
             "sales_targets",
             "sales_notes",

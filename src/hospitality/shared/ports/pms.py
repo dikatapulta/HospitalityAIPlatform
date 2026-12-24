@@ -20,6 +20,9 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 Четвёртый файл — оплаты за бизнес-дату (`PmsPaymentTotals`, spec 0103 §7): код оплаты
 и сумма, без гостей, комнат и карт. Его читает `modules/shift_handover` — «Подтянуть из Opera».
 
+Ещё два файла — для раздела «Продажи» (spec 0100 §2): наличие по категориям
+(`PmsTypeAvailability`) и блоки групп (`PmsBlockSnapshot`); их типы — `pms_sales.py`.
+
 Строки и снимок проверяют себя при создании: адаптер не может отдать ядру
 строку, которая не ляжет в колонки `stays` (длины — те же, что у колонок), комнату
 со «/», бронь с выездом раньше заезда, снимок с одной бронью дважды или ночи вразнобой.
@@ -33,6 +36,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Protocol
+
+from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsTypeAvailability
 
 # Длины — колонки `stays.room_number` (20) и `stays.pms_booking_ref` (64, spec 0058 §3).
 MAX_ROOM_NUMBER_LENGTH: Final = 20
@@ -223,6 +228,9 @@ class PmsPort(Protocol):
       не было; повторный вызов без нового снимка отдаёт тот же `source_id` (P-8);
     - `fetch_availability` — последний принятый файл свободных номеров; `None` —
       файлов ещё не было; со снимком не связан: один приходит без другого;
+    - `fetch_availability_by_type` и `fetch_blocks` — последние принятые наличие по
+      категориям и блоки групп (spec 0100 §2); `None` — файлов этого вида ещё не было;
+      каждый принятый файл блоков — новый `source_id`; с остальными файлами не связаны;
     - `fetch_arrivals` — последний принятый отчёт заездов (spec 0101 §3); `None` —
       отчётов ещё не было; повторный вызов без нового отчёта отдаёт тот же `source_id`;
       со снимком и свободными номерами не связан;
@@ -238,6 +246,12 @@ class PmsPort(Protocol):
     async def fetch_snapshot(self, tenant_id: uuid.UUID) -> PmsSnapshot | None: ...
 
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None: ...
+
+    async def fetch_availability_by_type(
+        self, tenant_id: uuid.UUID
+    ) -> PmsTypeAvailability | None: ...
+
+    async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None: ...
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None: ...
 

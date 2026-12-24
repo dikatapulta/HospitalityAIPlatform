@@ -35,6 +35,9 @@ from hospitality.integrations.pms.opera_report import (
 from hospitality.integrations.pms.opera_report import (
     models as pms_report_models,  # noqa: F401  (pms_report_feeds — spec 0058 §2.4)
 )
+from hospitality.integrations.pms.opera_report import (
+    sales_models as pms_sales_models,  # noqa: F401  (pms_sales_feeds — spec 0100 §2)
+)
 from hospitality.modules.billing import (
     models as billing_models,  # noqa: F401  (billing_* — spec 0097)
 )
@@ -85,6 +88,9 @@ from hospitality.modules.sales import (
 from hospitality.modules.sales import models as sales_models  # noqa: F401  (spec 0098)
 from hospitality.modules.sales import (
     money_models as sales_money_models,  # noqa: F401  (spec 0107)
+)
+from hospitality.modules.sales import (
+    pms_report_models as sales_pms_report_models,  # noqa: F401  (spec 0100 §2, сторож Opera)
 )
 from hospitality.modules.sales import (
     quote_models as sales_quote_models,  # noqa: F401  (spec 0106)
