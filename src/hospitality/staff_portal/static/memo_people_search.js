@@ -1,5 +1,5 @@
-/* Поиск сотрудника в списке с галочками и плашки выбранных (#1368; templates/memo_draft.html —
- * «Получатели»). Фильтр — в браузере по уже отданному списку, без запросов к серверу; кого
+/* Поиск сотрудника в списке с галочками и плашки выбранных (#1368; окна выбора черновика —
+ * templates/_memo_picker.html, поручение и настройка шаблона возврата). Фильтр — в браузере по уже отданному списку, без запросов к серверу; кого
  * можно выбрать, решает сервер, как и раньше. Контракт внутри [data-people-search]:
  *   [data-people-search-input] — поле; [data-people-search-note] (data-all; data-found с {count});
  *   [data-people-search-empty] — «Никого не нашли»; [data-people-group] — группа «Этап N»,
@@ -7,7 +7,7 @@
  *   должность и имя строчными, «ё» как «е» (memos_people.search_key); [data-person-main]
  *   и [data-person-sub] — строки, где подсвечено совпадение; data-person-required —
  *   обязательный: его плашка без «Убрать»; [data-people-chips] (data-remove, data-required) —
- *   плашки отмеченных, их фильтр не прячет.
+ *   плашки отмеченных, их фильтр не прячет; стоят вне корня — их id в data-chips корня (#1786).
  * «Убрать» снимает галочку событием change — его же слушает счётчик static/memos.js.
  * Тексты — data-*; всё — textContent и узлы DOM, разметки строкой нет.
  */
@@ -73,7 +73,8 @@
     var input = root.querySelector("[data-people-search-input]");
     var note = root.querySelector("[data-people-search-note]");
     var empty = root.querySelector("[data-people-search-empty]");
-    var chips = root.querySelector("[data-people-chips]");
+    var chips = root.dataset.chips
+      ? document.getElementById(root.dataset.chips) : root.querySelector("[data-people-chips]");
     var groups = Array.prototype.slice.call(root.querySelectorAll("[data-people-group]"));
     var rows = Array.prototype.slice.call(root.querySelectorAll("[data-person]"));
 
@@ -91,7 +92,7 @@
       groups.forEach(function (group) { group.hidden = !group.querySelector("[data-person]:not([hidden])"); });
       if (note) {
         note.textContent = needles.length ? note.dataset.found.replace("{count}", found) : note.dataset.all;
-        note.hidden = found === 0;
+        note.hidden = found === 0 || !note.textContent;
       }
       if (empty) empty.hidden = found > 0;
     };

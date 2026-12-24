@@ -137,7 +137,7 @@ async def test_draft_block_only_with_the_flag(
     maid_id = await _reader(stand["signer"], portal_hotel, "Гульнара Горничная", SERVICE)
 
     form = (await author.get(f"{MEMOS}/new")).text
-    assert ack_texts.ACK_BLOCK not in form and "data-ack-block" not in form
+    assert ack_texts.ACK_PICKER["label"] not in form and "data-ack-block" not in form
     assert texts.RECIPIENT_TEXTS["label"] in form
     refused = await _draft(author, ack_user_ids=[str(maid_id)])
     assert refused.status_code == 422
@@ -146,10 +146,12 @@ async def test_draft_block_only_with_the_flag(
     await _config(portal_hotel.tenant_id, acks=True)
     form = (await author.get(f"{MEMOS}/new")).text
     for expected in (
-        ack_texts.SIGN_BLOCK,
-        ack_texts.ACK_BLOCK,
-        ack_texts.ACK_HINT,
-        f"{ack_texts.WHOLE_SERVICE} IT · 1",
+        f'data-empty="{ack_texts.ACK_PICKER["add"]}"',
+        ack_texts.ACK_PICKER["title"],
+        ack_texts.ACK_PICKER["hint"],
+        'data-person data-search="it"',
+        "data-person-main>IT</span>",
+        '<span class="memo-pick-size">1</span>',
         f'placeholder="{ack_texts.ACK_PICKER["search"]}"',
         f'data-label-ack="{ack_texts.SEND_TO_ACK}"',
         f'data-members="{maid_id}"',

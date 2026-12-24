@@ -1,0 +1,75 @@
+{# Выбор людей в черновике записки (#1786): в форме — одна кнопка, список — в окне поверх
+   страницы. Два окна одного вида: «Кто подписывает» и «На ознакомление» (memo_draft.html).
+   Окно — каркаса (#636, app_windows.js), а не <dialog>: поле поиска само держится над
+   клавиатурой телефона (#1779), Esc и возврат фокуса — оттуда же. Стоит вне .card: у стекла
+   backdrop-filter, и position: fixed внутри него считался бы от карточки, а не от экрана.
+   Контракт static/memo_picker.js: [data-memo-pick] с [data-pick-label], [data-pick-open]
+   (aria-controls — id окна), [data-pick-text] и [data-pick-more] (data-empty, data-picked);
+   окно [data-memo-picker] (data-one, data-few, data-many с {count}; data-except — id окна,
+   чьих людей не считать), [data-pick-tab] и [data-pick-panel], [data-pick-done] (data-empty,
+   data-picked с {people}). Поиск и плашки — [data-people-*], шапка memo_people_search.js. #}
+{% from "_icons.html" import icon %}
+
+{% macro opener(id, texts, words) %}
+<div class="memo-pick" data-memo-pick role="group" aria-labelledby="{{ id }}-label">
+  <span class="label" id="{{ id }}-label" data-pick-label hidden>{{ texts.label }}</span>
+  <button type="button" class="memo-pick-open" data-pick-open aria-haspopup="dialog" aria-controls="{{ id }}">
+    <span data-pick-text data-empty="{{ texts.add }}">{{ texts.add }}</span>
+    <span data-pick-more data-empty="+" data-picked="{{ words.change }}">+</span>
+  </button>
+  <div class="chips chips-wrap memo-picked" id="{{ id }}-chips" data-people-chips
+       data-remove="{{ texts.remove }}" data-required="{{ texts.required_chip or '' }}" hidden></div>
+</div>
+{% endmacro %}
+
+{% macro window(id, texts, words, tabs=(), except="") %}
+<div class="app-overlay app-overlay-center memo-picker" id="{{ id }}" data-window data-memo-picker
+     data-people-search data-chips="{{ id }}-chips" data-except="{{ except }}"
+     data-one="{{ words.one }}" data-few="{{ words.few }}" data-many="{{ words.many }}" hidden>
+  <div class="app-scrim" data-window-close></div>
+  <section class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="{{ id }}-title" tabindex="-1">
+    <header class="app-window-head">
+      <div class="app-stack app-grow">
+        <h2 class="app-window-title" id="{{ id }}-title">{{ texts.title }}</h2>
+        <p class="app-window-sub">{{ texts.hint }}</p>
+      </div>
+      <button type="button" class="app-icon-btn app-window-close" data-window-close aria-label="Закрыть">{{ icon("close", 20) }}</button>
+    </header>
+    <div class="memo-picker-find">
+      <input type="search" class="memo-people-search" data-people-search-input
+             placeholder="{{ texts.search }}" aria-label="{{ texts.search }}" autocomplete="off">
+      {% if tabs %}
+      <div class="tabs" data-pick-tabs>
+        {% for key, title in tabs %}
+        <button type="button" class="tab" data-pick-tab="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ title }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <p class="hint" data-people-search-note data-all="" data-found="{{ texts.found }}" role="status" hidden></p>
+    </div>
+    <div class="app-window-body">
+      {{ caller() }}
+      <div class="memo-people-empty" data-people-search-empty hidden>
+        <strong>{{ texts.none }}</strong>
+        <p class="hint">{{ texts.none_hint }}</p>
+      </div>
+    </div>
+    <footer class="app-window-foot">
+      <button type="button" class="btn btn-primary" data-window-close data-pick-done
+              data-empty="{{ words.done }}" data-picked="{{ words.done_count }}">{{ words.done }}</button>
+    </footer>
+  </section>
+</div>
+{% endmacro %}
+
+{# Строка сотрудника; `kind` — атрибут галочки, по нему выбор собирает static/memos.js. #}
+{% macro person_row(person, kind, required="") %}
+<label class="memo-signer" data-person data-search="{{ person.search }}"{% if person.required %} data-person-required{% endif %}>
+  <input type="checkbox" value="{{ person.id }}" {{ kind }}{% if person.checked %} checked{% endif %}{% if person.required %} disabled{% endif %}>
+  <span class="memo-signer-text">
+    <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span>
+      {%- if person.required %} <span class="hint">· {{ required }}</span>{% endif %}</span>
+    {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+  </span>
+</label>
+{% endmacro %}
