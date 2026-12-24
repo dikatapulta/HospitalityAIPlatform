@@ -90,6 +90,7 @@
     row.dataset.id = file.id;
     var link = row.querySelector("[data-file-link]");
     link.href = file.href;
+    link.dataset.fileView = file.view;
     link.textContent = file.name;
     row.querySelector("[data-file-meta]").textContent = file.meta;
     list.insertBefore(row, before || null);

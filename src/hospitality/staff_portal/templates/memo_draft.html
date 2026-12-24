@@ -102,7 +102,7 @@
     <ul class="memo-file-list" data-files-list>
       {% for file in attachments.rows %}{{ file_row(file, attachments.remove) }}{% endfor %}
     </ul>
-    <template data-file-row>{{ file_row({"id": "", "name": "", "meta": "", "href": ""}, attachments.remove) }}</template>
+    <template data-file-row>{{ file_row({"id": "", "name": "", "meta": "", "href": "", "view": ""}, attachments.remove) }}</template>
     <template data-file-pending>
       <li class="memo-file" data-file-pending>
         <span class="memo-file-spinner" data-pending-spinner aria-hidden="true"></span>
@@ -213,6 +213,7 @@
   <p class="hint hint-alert" data-draft-status role="status" hidden></p>
 </form>
 {% include "_memo_confirm.html" %}
+{% if attachments %}{% include "_file_viewer.html" %}{% endif %}
 <script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
 {% if deposit %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>

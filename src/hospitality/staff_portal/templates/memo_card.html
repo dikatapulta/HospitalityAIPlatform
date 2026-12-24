@@ -203,6 +203,7 @@
 </article>
 </div>
 {% include "_memo_confirm.html" %}
+{% if attachments %}{% include "_file_viewer.html" %}{% endif %}
 {% if deposit and deposit.decide %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 {% if revision and revision.assign %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
 {% if revision %}<script src="/staff/static/memo_revision.js?v={{ memo_revision_js_version }}" defer></script>{% endif %}

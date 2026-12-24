@@ -14,7 +14,8 @@
 Данные — `MemoCard.attachments` модуля (сумма от байтов хранилища) и `AttachedFile` —
 строка, только что прикреплённая (`memos_attachments_api`). Файл открывает маршрут
 `memos_pages.memo_attachment` (`files.file_response`): фото — просмотром, PDF, Word
-и Excel — скачиванием. Кто видит файл — модуль, как карточку.
+и Excel — скачиванием; на странице — окном просмотра `_file_viewer.html` (#1782).
+Кто видит файл — модуль, как карточку.
 """
 
 from __future__ import annotations
@@ -99,12 +100,14 @@ def file_row(
     memo_id: uuid.UUID,
     attachment: memos_api.MemoAttachmentRead | memos_api.AttachedFile,
 ) -> dict[str, str]:
-    """Строка файла — одна у черновика, карточки и ответа прикрепления."""
+    """Строка файла — одна у черновика, карточки и ответа прикрепления; `view` — чем её
+    открывает `static/file_viewer.js`."""
     return {
         "id": str(attachment.id),
         "name": attachment.name,
         "meta": f"{kind_text(attachment.content_type)}, {size_text(attachment.size_bytes)}",
         "href": file_href(staff, memo_id, attachment.id),
+        "view": "photo" if attachment.content_type.startswith("image/") else "file",
     }
 
 
