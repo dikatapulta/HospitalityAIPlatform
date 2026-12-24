@@ -38,7 +38,13 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ),
     (
         "Приглашения к заезду",
-        ("arrival_invites", "arrival_links", "arrival_optouts", "prearrival_sync_state"),
+        (
+            "arrival_invites",
+            "arrival_links",
+            "arrival_optouts",
+            "prearrival_sync_state",
+            "pms_arrival_reports",
+        ),
     ),
     (
         "Переписка с гостями",

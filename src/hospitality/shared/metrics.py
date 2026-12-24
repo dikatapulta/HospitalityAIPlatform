@@ -233,6 +233,12 @@ pms_snapshot_age_seconds = Gauge(
     "тенанта без снимков в выдаче нет",
     labelnames=("tenant_id",),
 )
+pms_arrivals_snapshot_age_seconds = Gauge(
+    "pms_arrivals_snapshot_age_seconds",
+    "Секунд с последнего принятого отчёта заездов Opera у отеля с Opera (spec 0101 §7); "
+    "отеля без отчётов в выдаче нет",
+    labelnames=("tenant_id",),
+)
 prearrival_invites_total = Counter(
     "prearrival_invites_total",
     "Приглашения к заезду (spec 0101 §7): created — новая бронь отчёта заездов | expired — "
@@ -281,6 +287,12 @@ pms_availability_uploads_total = Counter(
     "pms_availability_uploads_total",
     "Файлы свободных номеров Opera на маршруте загрузки (spec 0059 §2.1): исходы — "
     "те же, что у pms_report_uploads_total; счётчик частоты у файла свой",
+    labelnames=("outcome",),
+)
+pms_arrivals_uploads_total = Counter(
+    "pms_arrivals_uploads_total",
+    "Отчёты заездов Opera на маршруте загрузки (spec 0101 §3): исходы — те же, что у "
+    "pms_report_uploads_total; счётчик частоты у файла свой",
     labelnames=("outcome",),
 )
 file_operations_total = Counter(
@@ -1064,6 +1076,11 @@ def record_pms_availability_upload(outcome: str) -> None:
     pms_availability_uploads_total.labels(outcome=outcome).inc()
 
 
+def record_pms_arrivals_upload(outcome: str) -> None:
+    """Учесть один запрос на маршрут отчёта заездов Opera (spec 0101 §3); без тенанта."""
+    pms_arrivals_uploads_total.labels(outcome=outcome).inc()
+
+
 def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     """Заменить возраст снимков целиком: тенант → секунды (обновлятор scrape, spec 0058).
 
@@ -1073,6 +1090,16 @@ def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     pms_snapshot_age_seconds.clear()
     for tenant_label, age in ages.items():
         pms_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
+
+
+def set_pms_arrivals_snapshot_ages(ages: Mapping[str, float]) -> None:
+    """Заменить возраст отчётов заездов целиком: тенант → секунды (обновлятор scrape).
+
+    Считает `modules/prearrival` через порт PMS (spec 0101 §7) — kernel его не видит (R-5).
+    """
+    pms_arrivals_snapshot_age_seconds.clear()
+    for tenant_label, age in ages.items():
+        pms_arrivals_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
 
 
 def record_prearrival_invites(result: str, count: int) -> None:

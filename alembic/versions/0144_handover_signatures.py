@@ -1,7 +1,7 @@
 """передача смены: подписи в своей сессии — состав смены в редакции и подписи редакции
 
 Revision ID: 0144
-Revises: 0139
+Revises: 0140
 Create Date: 2026-12-24
 
 Spec 0103 §3, §6 (issue #1564):
@@ -26,7 +26,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "0144"
-down_revision = "0139"
+down_revision = "0140"
 branch_labels = None
 depends_on = None
 

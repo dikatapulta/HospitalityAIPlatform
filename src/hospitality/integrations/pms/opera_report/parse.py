@@ -11,6 +11,7 @@
   держится кодом, а не договорённостью (ADR-004).
 - Свободные номера (`parse_availability`, spec 0059 §2.1): колонки — ровно
   `date` и `free_rooms`; ночи — подряд, без повторов и пропусков, от 1 до 62.
+- Отчёт заездов (spec 0101 §3) — свой файл `arrivals.py` на тех же общих правилах.
 
 Причина отказа — класс и номер строки, без содержимого файла: ни ответ, ни
 лог не несут номеров броней, комнат и того, что IT по ошибке выгрузил лишним.
@@ -51,6 +52,8 @@ RejectReason = Literal[
     "duplicate_night",
     "night_gap",
     "nights_count",
+    # Отчёт заездов (spec 0101 §3, `arrivals.py`).
+    "arrival_columns",
 ]
 
 REQUIRED_COLUMNS: Final = ("room", "confirmation_no", "arrival", "departure")
@@ -86,6 +89,8 @@ _EXPLANATIONS: Final[dict[RejectReason, str]] = {
     "duplicate_night": "a date repeats",
     "night_gap": "a night is missing: the dates must follow one another day by day",
     "nights_count": f"the file must have from 1 to {MAX_AVAILABILITY_NIGHTS} nights",
+    "arrival_columns": "the columns must be confirmation_no and arrival, optionally email "
+    "and lang; no other column is allowed",
 }
 
 

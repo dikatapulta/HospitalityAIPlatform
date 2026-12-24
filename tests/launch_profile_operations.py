@@ -65,6 +65,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /g/{tenant_slug}/{room_number}/table/data": (401, 404),
     "GET /health/live": (200, 200),
     "GET /health/ready": (200, 200),
+    "POST /integrations/pms/{tenant_slug}/opera-arrivals": (401, 401),
     "POST /integrations/pms/{tenant_slug}/opera-availability": (401, 401),
     "POST /integrations/pms/{tenant_slug}/opera-report": (401, 401),
     "GET /legal/privacy": (200, 200),

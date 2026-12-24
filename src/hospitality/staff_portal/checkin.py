@@ -16,7 +16,8 @@ UTC (spec 0033 §6; час — `TenantConfig.stay_checkout_hour`, spec 0058 §3,
 конфига тенанта; та же подпись — строкой на карточке просроченного Stay.
 
 Выгрузка Opera (spec 0058 §2.5, только у `pms_source: opera_report`): полоса
-над формой, блок «Не сходится с Opera» и строка карточки — тексты в `opera.py`.
+над формой, блок «Не сходится с Opera» и строка карточки — тексты в `opera.py`; там же
+полоса «Заезды из Opera не обновлялись…» (spec 0101 §7, только со ссылками заезда).
 
 «Заселены за день» (#832): справа от формы — заселения дня `?day=` по поясу
 отеля и подключился ли гость; расчёты строк — `checkin_arrivals.py`.
@@ -34,6 +35,7 @@ from urllib.parse import quote
 import segno
 
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.platform.config import (
     DEFAULT_STAY_CHECKOUT_HOUR,
     TENANT_NOT_CONFIGURED_ERROR_CODE,
@@ -379,6 +381,7 @@ async def build_checkin_context(
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/stays",
         "overdue": [],
         "pms_strip": None,
+        "arrivals_strip": None,
         "pms_discrepancies": [],
         "arrivals": None,
     }
@@ -395,6 +398,8 @@ async def build_checkin_context(
     if pms is not None:
         context["pms_strip"] = opera.strip_text(pms, timing.zone, now)
         context["pms_discrepancies"] = opera.discrepancy_rows(pms)
+        stale_since = await prearrival_api.arrivals_report_stale_since()
+        context["arrivals_strip"] = opera.arrivals_strip_text(stale_since, timing.zone, now)
     context["overdue"] = overdue_rows(await guests_api.list_overdue_stays(now=now), timing, now)
     day = checkin_arrivals.parse_arrivals_day(day_query, today=now.astimezone(timing.zone).date())
     arrivals = await guests_api.list_stays_checked_in_between(
