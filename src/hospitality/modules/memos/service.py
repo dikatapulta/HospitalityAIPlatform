@@ -31,6 +31,7 @@ from hospitality.modules.memos.access import (
 from hospitality.modules.memos.acks import plan_acks
 from hospitality.modules.memos.attachments import (
     attachment_rows,
+    check_unsent_room,
     copied_rows,
     copy_attachments,
     delete_copies,
@@ -236,13 +237,17 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> BasedOn:
     Вложения — копии
     байт в байт (§5.2): не скопировался файл или не записался черновик — копии удаляются,
     черновика нет. У возвращённой записки с вложениями «на основе» одна (sec#62): повтор
-    открывает уже созданную, а не копирует файлы ещё раз."""
+    открывает уже созданную, а не копирует файлы ещё раз. Копии не войдут в потолок
+    неотправленных автора — `unsent_attachments_full` до копирования (sec#63)."""
     async with session_scope() as session:
         source, rows = await load_visible(session, staff, memo_id)
         require_author(source, staff, MemoStatus.RETURNED)
         attached = (await attachment_rows(session, [source.id]))[source.id]
         revisions = (await revision_rows(session, [source.id]))[source.id]
         earlier = await _earlier_copy(session, source.id) if attached else None
+        size = sum(row.size_bytes for row in attached)
+        if earlier is None:
+            await check_unsent_room(session, staff, size, lock=False)
     if earlier is not None:
         return earlier
     active = await active_members(staff.tenant_id)
@@ -263,6 +268,7 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> BasedOn:
             if earlier is not None:
                 await delete_copies(copies)
                 return earlier
+            await check_unsent_room(session, staff, size, lock=True)
             memo = Memo(
                 id=uuid.uuid4(),
                 tenant_id=source.tenant_id,

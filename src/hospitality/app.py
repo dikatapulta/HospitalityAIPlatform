@@ -27,6 +27,7 @@ from hospitality.integrations.accounting import build_accounting
 from hospitality.integrations.exchange_rates import build_exchange_rates
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.mailbox import build_mailbox
+from hospitality.integrations.market_report import build_market_report_reader
 from hospitality.integrations.payments import FakePaymentAdapter, build_payments
 from hospitality.integrations.payments.fake_page import build_fake_payment_router
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
@@ -58,6 +59,7 @@ from hospitality.shared.ports.accounting.port import set_accounting
 from hospitality.shared.ports.exchange_rates import set_exchange_rates
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox
+from hospitality.shared.ports.market_report import set_market_report_reader
 from hospitality.shared.ports.payments import set_payments
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.speech import set_speech
@@ -107,6 +109,8 @@ def create_app() -> FastAPI:
     set_time_clock(build_time_clock(get_settings()))
     # Почта отдела продаж (spec 0100 §3): шлёт и читает воркер, кабинет — только плашка.
     set_mailbox(build_mailbox(get_settings()))
+    # Отчёт о рынке (spec 0100 §8): файл руководителя отдела разбирает адаптер порта.
+    set_market_report_reader(build_market_report_reader())
     # Онлайн-оплата (spec 0112, ADR-037): None — выключатель снят или копия отеля.
     payments = build_payments(get_settings())
     set_payments(payments)

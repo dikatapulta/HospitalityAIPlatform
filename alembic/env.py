@@ -76,6 +76,9 @@ from hospitality.modules.sales import (
 from hospitality.modules.sales import (
     mail_models as sales_mail_models,  # noqa: F401  (spec 0100 §3, переписка)
 )
+from hospitality.modules.sales import (
+    market_models as sales_market_models,  # noqa: F401  (spec 0100 §8, отчёт о рынке)
+)
 from hospitality.modules.sales import models as sales_models  # noqa: F401  (spec 0098)
 from hospitality.modules.sales import (
     money_models as sales_money_models,  # noqa: F401  (spec 0107)

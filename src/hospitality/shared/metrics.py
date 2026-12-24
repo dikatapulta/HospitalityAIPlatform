@@ -392,6 +392,12 @@ sales_mail_sent_total = Counter(
     "unknown — связь оборвалась, письма в «Отправленных» не нашли (ERR-SALES-005)",
     labelnames=("outcome",),
 )
+sales_market_reports_total = Counter(
+    "sales_market_reports_total",
+    "Загрузки отчёта о рынке руководителем отдела продаж (spec 0100 §8): stored | "
+    "unreadable — файл не разобран (ERR-SALES-060)",
+    labelnames=("outcome",),
+)
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
     "Отправки веб-пуша на телефоны персонала (spec 0050 §9): delivered | gone — подписки "
@@ -882,6 +888,11 @@ def record_sales_mailbox_sync(outcome: str) -> None:
 def record_sales_mail_sent(outcome: str) -> None:
     """Учесть исход отправки письма отдела продаж (spec 0100 §3): sent | failed | unknown."""
     sales_mail_sent_total.labels(outcome=outcome).inc()
+
+
+def record_sales_market_report(outcome: str) -> None:
+    """Учесть загрузку отчёта о рынке (spec 0100 §8): stored | unreadable."""
+    sales_market_reports_total.labels(outcome=outcome).inc()
 
 
 def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:

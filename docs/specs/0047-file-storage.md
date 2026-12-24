@@ -22,7 +22,8 @@ Room service (#418) принимает фото блюд и товаров, ре
 ## 3. Контракты
 
 **Порт** `shared/ports/file_storage.py` — `FileStoragePort`: `put(key, data, content_type)`,
-`get(key) -> bytes`, `delete(key)`, `check() -> bool`. Ключ — `{tenant_id}/{purpose}/{uuid}.{ext}`;
+`get(key) -> bytes`, `delete(key)`, `delete_tenant(tenant_id) -> int` (все объекты отеля — оффбординг,
+[spec 0113](0113-tenant-offboarding.md) §2.3), `check() -> bool`. Ключ — `{tenant_id}/{purpose}/{uuid}.{ext}`;
 формат проверяется до адаптера (ключ с `..` — `ValueError`). `get` отсутствующего —
 `StoredObjectNotFoundError`, `delete` отсутствующего — не ошибка. Адаптеры: `fake` (память) и
 `local` (каталог `FILE_STORAGE_ROOT`, файлы 0600, запись атомарна). Адаптер кладёт в порт только
@@ -76,10 +77,13 @@ ERR-FILES-006.
 - SVG, HTML, исполняемые, произвольный zip, старые `.doc` и `.xls` — ERR-FILES-002. DOCX и XLSX с макросами
   (`vbaProject` по типу содержимого и типу связи, macro-enabled тип, макролист) — ERR-FILES-003 (415); с ActiveX,
   встроенным объектом OLE, связью с внешней книгой, DDE или внешними данными, подключённым шаблоном, встроенным
-  фрагментом `altChunk` (sec#63), любой связью с адресом вне файла, кроме гиперссылки `http`, `https`, `mailto`, — тоже ERR-FILES-003, `reason=external_content`
-  (sec#62, `office_package.py`). `[Content_Types].xml` и `*.rels` разбираются без DTD и сущностей, с потолками
-  1 МБ на часть, 5000 частей и 32 МБ прочитанного (больше — ERR-FILES-002); встроенная книга диаграммы — тем же
-  разбором на уровень вглубь, глубже — отказ. PDF, DOCX и XLSX хранятся как есть и здесь не разбираются;
+  фрагментом `altChunk` (sec#63), любой связью с адресом вне файла, кроме гиперссылки `http`, `https`, `mailto`, полем
+  Word, которое тянет внешнее (`DDE`, `DDEAUTO`, `INCLUDEPICTURE`, `INCLUDETEXT`, `LINK`, `DATABASE`, старые `INCLUDE`
+  и `IMPORT`; имя поля, которое достраивает вложенное поле, — тоже), — тоже ERR-FILES-003, `reason=external_content`
+  (sec#62, sec#63, `office_package.py`). `[Content_Types].xml` и `*.rels` разбираются без DTD и сущностей, с потолками
+  1 МБ на часть, 5000 частей и 32 МБ прочитанного (больше — ERR-FILES-002); поля ищутся в частях с текстом
+  документа (тело, колонтитулы, сноски, примечания, стандартные блоки) — тем же разбором, потоком, в те же 32 МБ;
+  встроенная книга диаграммы — тем же разбором на уровень вглубь, глубже — отказ. PDF, DOCX и XLSX хранятся как есть и здесь не разбираются;
   до хранилища их проверяет антивирус — [spec 0075](0075-guest-file-antivirus.md) (ERR-FILES-007, 008).
 - Шифрование: AES-256-GCM ключом `FILE_ENCRYPTION_KEY`, AAD — ключ объекта; формат — версия
   (1 байт) + nonce (12) + шифртекст. Ключа нет — ERR-FILES-005 (503).
