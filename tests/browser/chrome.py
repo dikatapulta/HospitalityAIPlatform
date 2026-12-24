@@ -39,6 +39,9 @@ class Chrome:
 
     def __init__(self, path: str) -> None:
         self._profile = tempfile.TemporaryDirectory(prefix="necturn-browser-test-")
+        # Вывод Chrome — в файл: умер Chrome — его последние строки идут в текст ошибки.
+        self._log_path = Path(self._profile.name) / "chrome.log"
+        self._log = self._log_path.open("wb")
         to_chrome, self._out = os.pipe()
         self._in, from_chrome = os.pipe()
         # Канал протокола — дескрипторы 3 и 4 процесса Chrome; переставляет их оболочка.
@@ -57,8 +60,8 @@ class Chrome:
         self._proc = subprocess.Popen(  # noqa: S603 — свой Chrome и свои флаги
             ["/bin/sh", "-c", script, path, *args],
             pass_fds=(to_chrome, from_chrome),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=self._log,
+            stderr=subprocess.STDOUT,
         )
         os.close(to_chrome)
         os.close(from_chrome)
@@ -73,7 +76,10 @@ class Chrome:
         message: dict[str, Any] = {"id": self._next_id, "method": method, "params": params or {}}
         if session:
             message["sessionId"] = session
-        os.write(self._out, json.dumps(message).encode() + b"\0")
+        try:
+            os.write(self._out, json.dumps(message).encode() + b"\0")
+        except BrokenPipeError as exc:
+            raise RuntimeError(f"Chrome закрыл канал протокола{self.last_words()}") from exc
         while True:
             reply = self._read(30.0)
             if reply is None:
@@ -100,11 +106,19 @@ class Chrome:
                 return None
             chunk = os.read(self._in, 1 << 16)
             if not chunk:
-                raise RuntimeError("Chrome закрыл канал протокола")
+                raise RuntimeError(f"Chrome закрыл канал протокола{self.last_words()}")
             self._buffer += chunk
         line, self._buffer = self._buffer.split(b"\0", 1)
         result: dict[str, Any] = json.loads(line)
         return result
+
+    def last_words(self) -> str:
+        """Код выхода и хвост вывода Chrome — для текста ошибки."""
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self._proc.wait(timeout=2)
+        self._log.flush()
+        tail = self._log_path.read_bytes()[-4000:].decode(errors="replace")
+        return f" (код выхода {self._proc.returncode}); вывод Chrome:\n{tail}"
 
     def tab(self) -> Tab:
         target = self.send("Target.createTarget", {"url": "about:blank"})["targetId"]
@@ -120,6 +134,7 @@ class Chrome:
             self._proc.kill()
         os.close(self._out)
         os.close(self._in)
+        self._log.close()
         self._profile.cleanup()
 
 
