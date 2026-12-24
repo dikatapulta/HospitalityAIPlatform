@@ -601,6 +601,15 @@ async def _run_cycle(
                     error_code=prearrival_api.ERR_PREARRIVAL_SYNC_FAILED,
                     exc_info=True,
                 )
+            try:
+                # Свежесть отчётов Opera для «Продаж» (spec 0100 §2): алерт молчания.
+                await sales_api.watch_pms_reports(alert_sender=alert_sender)
+            except Exception:  # сбой отеля ловит сам проход; здесь — список отелей, БД
+                logger.error(
+                    "sales.pms_report_watch_failed",
+                    error_code=sales_api.ERR_SALES_PMS_REPORT_SILENT,
+                    exc_info=True,
+                )
             last_pms_sync_at = now
 
         if (

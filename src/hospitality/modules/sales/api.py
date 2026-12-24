@@ -273,6 +273,11 @@ from hospitality.modules.sales.payments import (
     list_payments,
     update_payment,
 )
+from hospitality.modules.sales.pms_reports import (
+    ERR_SALES_PMS_REPORT_SILENT,
+    refresh_pms_report_age_metrics,
+    watch_pms_reports,
+)
 from hospitality.modules.sales.quote_flow import (
     approve_quote,
     expire_quotes,
@@ -444,6 +449,7 @@ __all__ = [
     "ERR_SALES_MERGE_REFUSED",
     "ERR_SALES_NOT_FOUND",
     "ERR_SALES_OVER_ALLOCATED",
+    "ERR_SALES_PMS_REPORT_SILENT",
     "ERR_SALES_POSSIBLE_DUPLICATE",
     "ERR_SALES_QUOTE_EXPIRED",
     "ERR_SALES_QUOTE_EXPIRY_FAILED",
@@ -742,6 +748,7 @@ __all__ = [
     "record_note",
     "record_receipt",
     "refresh_mailbox_sync_age_metrics",
+    "refresh_pms_report_age_metrics",
     "release_orphaned_work",
     "remove_allocation",
     "render_quote_pdf",
@@ -780,5 +787,6 @@ __all__ = [
     "upload_market_report",
     "upload_rooming",
     "verify_client_requisites",
+    "watch_pms_reports",
     "working_seconds",
 ]

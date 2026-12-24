@@ -7,6 +7,8 @@
 сверка видит то же, что видела бы при выгрузке раз в 5 минут. Свободные номера
 по ночам (spec 0059) и отчёт заездов (spec 0101 §3) — отдельно: `set_availability`
 и `set_arrivals` кладут «принятый файл» сразу, каждый `set_arrivals` — новый `source_id`.
+Так же — отчёты для «Продаж» (spec 0100 §2): `set_availability_by_type` и `set_blocks`
+(каждый `set_blocks` — новый `source_id`).
 
 Для тестов, dev и демо; на staging и копии сверки по нему нет — у тенанта
 там `pms_source: manual`, а память у каждого процесса своя.
@@ -28,6 +30,12 @@ from hospitality.shared.ports.pms import (
     PmsSnapshot,
     PmsStayRow,
 )
+from hospitality.shared.ports.pms_sales import (
+    PmsBlock,
+    PmsBlockSnapshot,
+    PmsRoomTypeNight,
+    PmsTypeAvailability,
+)
 
 
 class FakePmsAdapter:
@@ -37,6 +45,8 @@ class FakePmsAdapter:
         self._house: dict[uuid.UUID, dict[str, PmsStayRow]] = {}
         self._published: dict[uuid.UUID, PmsSnapshot] = {}
         self._availability: dict[uuid.UUID, PmsAvailability] = {}
+        self._type_availability: dict[uuid.UUID, PmsTypeAvailability] = {}
+        self._blocks: dict[uuid.UUID, PmsBlockSnapshot] = {}
         self._arrivals: dict[uuid.UUID, PmsArrivals] = {}
 
     async def fetch_snapshot(self, tenant_id: uuid.UUID) -> PmsSnapshot | None:
@@ -44,6 +54,12 @@ class FakePmsAdapter:
 
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None:
         return self._availability.get(tenant_id)
+
+    async def fetch_availability_by_type(self, tenant_id: uuid.UUID) -> PmsTypeAvailability | None:
+        return self._type_availability.get(tenant_id)
+
+    async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
+        return self._blocks.get(tenant_id)
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return self._arrivals.get(tenant_id)
@@ -123,6 +139,42 @@ class FakePmsAdapter:
         )
         self._availability[tenant_id] = availability
         return availability
+
+    # --- Отчёты для «Продаж»: наличие по категориям и блоки (spec 0100 §2) ---
+
+    def set_availability_by_type(
+        self,
+        tenant_id: uuid.UUID,
+        rows: Sequence[PmsRoomTypeNight],
+        *,
+        taken_at: datetime | None = None,
+    ) -> PmsTypeAvailability:
+        """Принять «файл» наличия по категориям: строки — в любом порядке, Fake их сортирует.
+
+        Дыра в ночах, ночь без категории или повтор — `ValueError` от `PmsTypeAvailability`.
+        """
+        availability = PmsTypeAvailability(
+            taken_at=taken_at if taken_at is not None else utc_now(),
+            rows=tuple(sorted(rows, key=lambda row: (row.night, row.room_type))),
+        )
+        self._type_availability[tenant_id] = availability
+        return availability
+
+    def set_blocks(
+        self,
+        tenant_id: uuid.UUID,
+        blocks: Sequence[PmsBlock],
+        *,
+        taken_at: datetime | None = None,
+    ) -> PmsBlockSnapshot:
+        """Принять «файл» блоков: новый `source_id`; блок дважды — `ValueError`."""
+        snapshot = PmsBlockSnapshot(
+            source_id=uuid.uuid4(),
+            taken_at=taken_at if taken_at is not None else utc_now(),
+            blocks=tuple(blocks),
+        )
+        self._blocks[tenant_id] = snapshot
+        return snapshot
 
     # --- Отчёт заездов (spec 0101 §3) ----------------------------------------
 

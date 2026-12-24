@@ -173,6 +173,7 @@ def create_app() -> FastAPI:
     # Возраст синхронизации отметок табеля (spec 0096 §8): состояние — таблица модуля.
     register_scrape_refresher("time_clock_sync_age", timesheet_api.refresh_sync_age_metrics)
     register_scrape_refresher("sales_mailbox_sync_age", sales_api.refresh_mailbox_sync_age_metrics)
+    register_scrape_refresher("sales_pms_report_age", sales_api.refresh_pms_report_age_metrics)
     # Политика конфиденциальности (spec 0029 §2): публичная страница вне контекста
     # тенанта, как /health и /metrics, — на неё ссылается текст согласия гостя.
     app.include_router(legal_router)
