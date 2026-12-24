@@ -48,6 +48,7 @@ class Live:
     tenant_id: uuid.UUID
     staff: list[dict[str, Any]]
     guests: list[dict[str, str]]
+    housekeeping_category_id: str
 
     def check(self, read: Callable[[], Awaitable[T]]) -> T:
         """Прочитать базу приложения каноном модуля — внутри контекста отеля (RLS)."""
@@ -142,6 +143,7 @@ def live_app(database: str) -> Iterator[Live]:
                 tenant_id=uuid.UUID(seed["tenant_id"]),
                 staff=seed["staff"],
                 guests=seed["guests"],
+                housekeeping_category_id=seed["housekeeping_category_id"],
             )
         finally:
             server.terminate()

@@ -27,6 +27,7 @@ pytestmark = pytest.mark.browser
 # Опросы раз в 5–8 с тест ждёт десятые доли секунды: долгие таймеры страницы — 60 мс.
 FAST_TIMERS = """(() => { const later = window.setTimeout.bind(window);
   window.setTimeout = (run, ms, ...rest) => later(run, ms >= 5000 ? 60 : ms, ...rest); })();"""
+BILL_TO = "ТОО «Ромашка», БИН 000000000000"
 # Самый маленький PDF, который принимает приём файла (тот же, что у нагрузочного стенда).
 PDF = (
     b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
@@ -143,11 +144,13 @@ def test_documents_for_the_act(tab: Tab, live: Live, tmp_path: Path) -> None:
     enter_chat(tab, live, guest)
     tab.tap("#clip")
     tab.wait('document.getElementById("bill-to")')
-    tab.type("#bill-to", "ТОО «Ромашка», БИН 000000000000")
+    tab.type("#bill-to", BILL_TO)
     card = tmp_path / "card.pdf"
     card.write_bytes(PDF)
     tab.upload("#file", str(card))
     tab.wait('document.querySelector(".chip")')
+    # Файл добавлен — форма нарисована заново, но набранное гостем на месте.
+    assert tab.eval('document.getElementById("bill-to").value') == BILL_TO
     tab.tap('[data-act="submit"]')
     tab.wait('document.querySelector(".status-ico")')
 
@@ -158,7 +161,7 @@ def test_documents_for_the_act(tab: Tab, live: Live, tmp_path: Path) -> None:
         )
     )
     mine = [r for r in rows if r.room_number == guest["room"]]
-    assert [r.bill_to for r in mine] == ["ТОО «Ромашка», БИН 000000000000"]
+    assert [r.bill_to for r in mine] == [BILL_TO]
 
 
 def uuid_of(guest: dict[str, str]) -> uuid.UUID:
