@@ -353,7 +353,9 @@ shift_handover_total = Counter(
     "shift_handover_total",
     "Передачи смены ресепшена (spec 0103 §9): frozen — редакция зафиксирована | "
     "signed_on_paper — закрыта «Подписано на бумаге» | passed_on_paper — смена отмечена "
-    "«Передана на бумаге» | corrected_after_close — открыто исправление закрытой",
+    "«Передана на бумаге» | corrected_after_close — открыто исправление закрытой | "
+    "signed_out, signed_in — подпись сдающего, принимающего | signed_in_program — закрыта "
+    "подписями (#1564)",
     labelnames=("tenant_id", "outcome"),
 )
 shift_handover_unexplained_total = Counter(
