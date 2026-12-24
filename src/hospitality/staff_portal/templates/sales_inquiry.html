@@ -2,7 +2,8 @@
    + sales_card.inquiry_context + sales_mail.mail_context + sales_timeline.timeline_context.
    «История» — _sales_history.html (spec 0098 §7, Н-4), переписка — _sales_mail.html,
    коммерческое предложение — _sales_quote.html, группа — _sales_group.html (spec 0098 §6),
-   деньги — _sales_money.html (окно «Подтвердить оплату» — _memo_confirm.html).
+   деньги — _sales_money.html (окно «Подтвердить оплату» — _memo_confirm.html), листы для 1С —
+   _sales_accounting.html (spec 0100 §5).
    Кнопки — когда модуль даст действие (inquiry.editable, can_take, can_pass, can_unassign);
    последнее слово у модуля. Контракт селекторов — шапка sales.html; select[data-clears=<имя>]
    — смена клиента сбрасывает поле <имя> (контакт прежнего клиента новому не принадлежит). #}
@@ -104,6 +105,7 @@
 {% include "_sales_history.html" %}
 {% include "_sales_mail.html" %}
 {% include "_sales_quote.html" %}
+{% include "_sales_accounting.html" %}
 {% if group %}{% include "_sales_group.html" %}{% endif %}
 {% include "_sales_money.html" %}
 {% include "_sales_steps.html" %}

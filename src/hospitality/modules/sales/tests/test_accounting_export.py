@@ -13,11 +13,10 @@ import json
 from collections.abc import Awaitable
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 import pytest
 
-from hospitality.integrations.accounting import FakeAccountingAdapter
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.accounting_lines import compose_sale_lines
 from hospitality.modules.sales.tests.conftest import (
@@ -32,6 +31,7 @@ from hospitality.modules.sales.tests.test_rooming import _csv, _d
 from hospitality.platform.staff_actions import StaffAction, list_actor_actions
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.ports.accounting.sales import InvoiceRequest, SaleLines
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import fake_accounting  # noqa: F401  (фикстура)
 
@@ -43,6 +43,15 @@ REQUISITES = sales_api.RequisitesInput(
     bank_name="Банк",
 )
 YES = sales_api.QuoteAnswer(accepted=True, basis="Письмо клиента")
+
+
+class FakeAccounting(Protocol):
+    """Что тест видит у Fake-адаптера фикстуры: модуль не импортирует `integrations/`."""
+
+    @property
+    def invoices(self) -> list[InvoiceRequest]: ...
+    @property
+    def sale_lines(self) -> list[SaleLines]: ...
 
 
 async def code(call: Awaitable[object]) -> str:
@@ -130,7 +139,7 @@ async def _accepted(
 
 
 async def test_invoice_data_from_accepted_version_and_payer(
-    letterhead: Hotel, fake_accounting: FakeAccountingAdapter
+    letterhead: Hotel, fake_accounting: FakeAccounting
 ) -> None:
     hotel = letterhead
     with tenant_context(hotel.tenant_id):
@@ -169,7 +178,7 @@ async def test_invoice_data_from_accepted_version_and_payer(
 
 
 async def test_invoice_data_refusals_and_rights(
-    letterhead: Hotel, fake_accounting: FakeAccountingAdapter
+    letterhead: Hotel, fake_accounting: FakeAccounting
 ) -> None:
     hotel = letterhead
     with tenant_context(hotel.tenant_id):
@@ -193,7 +202,7 @@ async def test_invoice_data_refusals_and_rights(
 
 
 async def test_sale_lines_by_room_after_departure_with_journal(
-    letterhead: Hotel, fake_accounting: FakeAccountingAdapter, monkeypatch: pytest.MonkeyPatch
+    letterhead: Hotel, fake_accounting: FakeAccounting, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hotel = letterhead
     with tenant_context(hotel.tenant_id):
