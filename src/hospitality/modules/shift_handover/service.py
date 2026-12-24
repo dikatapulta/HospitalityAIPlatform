@@ -6,8 +6,9 @@
 проверки и хэш и замораживает редакцию. Остаток «не объяснено» фиксации не мешает (§10).
 
 Права и смена — `access.py`, расчёт — `calc.py`, «Исправить» и закрытие — `closing.py`,
-исправление после закрытия — `correction.py`. В логах — id, номер редакции, вид и исход
-проверок, без сумм, имён и текстов.
+исправление после закрытия — `correction.py`, «Подтянуть из Opera» — `pms_pull.py`, вид бланка
+по отчёту — `pms_kind.py`. В логах — id, номер редакции, вид и исход проверок, без сумм, имён
+и текстов.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from hospitality.modules.shift_handover.models import (
     SheetKind,
     ShiftHandover,
 )
+from hospitality.modules.shift_handover.pms_kind import server_kind
 from hospitality.modules.shift_handover.reading import (
     Texts,
     blank_of,
@@ -113,7 +115,9 @@ async def get_handover(staff: StaffContext, handover_id: uuid.UUID) -> HandoverR
         return await read_in_session(session, desk, handover)
 
 
-async def _draft(session: AsyncSession, desk: Desk, handover: ShiftHandover) -> HandoverRevision:
+async def editable_draft(
+    session: AsyncSession, desk: Desk, handover: ShiftHandover
+) -> HandoverRevision:
     """Черновик, который правят и фиксируют; исправление закрытой передачи — только старший."""
     revision = await latest_revision(session, handover.id)
     if revision.frozen_at is not None or handover.status not in _EDITABLE:
@@ -132,10 +136,13 @@ async def save_field(
     desk = await load_desk(staff)
     async with session_scope() as session:
         handover = await locked(session, handover_id)
-        revision = await _draft(session, desk, handover)
+        revision = await editable_draft(session, desk, handover)
         name, value = change.name, change.value
         slot = signer_slot(name)
         if name == FIELD_KIND:
+            if revision.pms_taken_at is not None:
+                # Суммы Opera пришли отчётом — вид ставит сервер (ADR-034 §3); страница устарела.
+                raise wrong_state()
             revision.kind = parse_kind(value)
         elif name == FIELD_NOTE:
             texts = texts_of(revision)
@@ -209,13 +216,19 @@ async def freeze(staff: StaffContext, handover_id: uuid.UUID) -> HandoverRead:
     desk = await load_desk(staff)
     async with session_scope() as session:
         handover = await locked(session, handover_id)
-        revision = await _draft(session, desk, handover)
-        kind = revision.kind
+        revision = await editable_draft(session, desk, handover)
         texts = texts_of(revision)
+        lines = await lines_of(session, revision.id)
+        pulled = revision.pms_taken_at is not None
+        if pulled:
+            revision.kind = server_kind(desk.config, texts, lines)
+        kind = revision.kind
         if kind is SheetKind.MATCH:
             texts = Texts(note="", out=texts.out, into=texts.into)
-        lines = await lines_of(session, revision.id)
-        stale = [line.id for line in lines if not on_blank(line.source, line.key, kind)]
+        # Подтянутая из Opera хранит всё вписанное: суммы Opera — основание вида бланка.
+        stale = [
+            line.id for line in lines if not pulled and not on_blank(line.source, line.key, kind)
+        ]
         if stale:
             # До заморозки редакции: после неё строки удалить не даст триггер (миграция 0134).
             await session.execute(delete(HandoverLine).where(HandoverLine.id.in_(stale)))
@@ -252,6 +265,7 @@ async def freeze(staff: StaffContext, handover_id: uuid.UUID) -> HandoverRead:
         handover_id=str(handover_id),
         revision=result.revision.number,
         kind=kind.value,
+        kind_by_server=pulled,
         unexplained=unexplained,
         actor_user_id=str(staff.user_id),
     )

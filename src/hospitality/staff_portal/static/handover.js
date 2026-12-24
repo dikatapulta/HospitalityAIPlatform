@@ -7,8 +7,10 @@
  * не затирается, и пока такое есть, ни фиксации, ни смены вида нет: иначе касса замерла бы
  * с прежней суммой, а ошибка пропала бы с перезагрузкой. Вид бланка — поле kind
  * и перезагрузка: раскладка у видов разная. Кнопки — POST действия и перезагрузка той же
- * смены; «Зафиксировать и напечатать» печатает после перезагрузки (?print=1). Исправление
- * после закрытия — окно подтверждения (memo_confirm.js, window.NecturnMemoConfirm.run).
+ * смены; «Зафиксировать и напечатать» печатает после перезагрузки (?print=1). «Подтянуть из
+ * Opera» (#1566) ждёт приёма вписанного, как фиксация, и перезагружает: колонка «Опера» и пометки
+ * приходят со страницей. Исправление после закрытия — окно подтверждения (memo_confirm.js,
+ * window.NecturnMemoConfirm.run).
  * Тексты — data-msg-*, всё — textContent, разметки в JS нет.
  */
 (function () {
@@ -63,6 +65,8 @@
       show(root.dataset.msgSigner);
     } else if (error.problem === "roster") {
       show(root.dataset.msgRoster);
+    } else if (error.code === "ERR-HANDOVER-006" && error.problem === "no_report") {
+      show(root.dataset.msgPms);
     } else {
       show(root.dataset.msgFailed);
     }
@@ -162,6 +166,11 @@
       if (!(await settled())) return;
       await post(api + "/freeze");
       reload("print");
+    },
+    "pull-pms": async function () {
+      if (!(await settled())) return;
+      await post(api + "/pull-pms");
+      reload();
     },
     reopen: function () { return post(api + "/reopen", { reason: "" }).then(function () { reload(); }); },
     "sign-on-paper": function () {

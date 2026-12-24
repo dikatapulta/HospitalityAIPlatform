@@ -3,7 +3,8 @@
 Тексты редакции — примечание и имена «Смену сдал/принял» — один шифртекст JSON (канон
 `platform/field_encryption.py`, AAD строки редакции). Хэш (`content_sha256`) — SHA-256
 канонического JSON всего подписываемого: отель, передача, смена, номер и вид редакции,
-тексты, строки и итог проверок (`platform/staff_confirm.content_sha256`, P-12).
+тексты, строки и итог проверок, у подтянутой из Opera — ещё бизнес-дата и время отчёта
+(`platform/staff_confirm.content_sha256`, P-12).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from hospitality.modules.shift_handover.errors import not_found
 from hospitality.modules.shift_handover.models import (
     HandoverLine,
     HandoverRevision,
+    LineOrigin,
     LineSource,
     SheetKind,
     ShiftHandover,
@@ -155,6 +157,13 @@ def revision_read(
         ),
         after_close=revision.after_close,
         roster=roster_read(revision),
+        pms_business_date=revision.pms_business_date,
+        pms_taken_at=revision.pms_taken_at,
+        pms_report_fields=tuple(
+            field_name(line.source, line.key)
+            for line in lines
+            if line.origin is LineOrigin.PMS_REPORT
+        ),
     )
 
 
@@ -180,6 +189,7 @@ def handover_read(
         trial=config.trial,
         signed_revision=signed[0] if signed is not None else None,
         signatures=signed[1] if signed is not None else (),
+        pms_payments=bool(config.pms_payment_codes),
     )
 
 
@@ -222,6 +232,12 @@ def content_digest(
     if revision.roster is not None:
         # Состав смены входит в подписываемое (§6, #1564); у редакции без него хэш прежний.
         content["roster"] = revision.roster
+    if revision.pms_taken_at is not None and revision.pms_business_date is not None:
+        # Только у подтянутой из Opera: хэш ручных редакций остаётся прежним.
+        content["pms_report"] = {
+            "business_date": revision.pms_business_date.isoformat(),
+            "taken_at": revision.pms_taken_at.isoformat(),
+        }
     return content_sha256(
         json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     )

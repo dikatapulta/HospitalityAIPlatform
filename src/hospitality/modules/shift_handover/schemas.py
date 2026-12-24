@@ -108,6 +108,11 @@ class RevisionRead(BaseModel):
     after_close: bool
     # Состав смены (§6, #1564); None — подписей в программе у редакции нет.
     roster: Roster | None = None
+    # «Подтянуть из Opera» (§7): бизнес-дата и время снимка отчёта оплат; поля, чья сумма
+    # пришла отчётом (`pms.<банк>`). Пусто — суммы Opera вписаны руками, вид выбирает человек.
+    pms_business_date: date | None = None
+    pms_taken_at: datetime | None = None
+    pms_report_fields: tuple[str, ...] = ()
 
 
 class HandoverRead(BaseModel):
@@ -127,6 +132,8 @@ class HandoverRead(BaseModel):
     # «Исправить» и без состава — None и пусто.
     signed_revision: int | None = None
     signatures: tuple[SignatureRead, ...] = ()
+    # У отеля задано соответствие кодов оплаты Opera банкам — «Подтянуть из Opera» есть.
+    pms_payments: bool = False
 
 
 class HandoverSummary(BaseModel):

@@ -164,6 +164,10 @@ class HandoverRevision(Base):
     # Состав смены (§6, #1564): {"out": [id | None, …], "in": […]} по строкам бланка; NULL —
     # подписей в программе у редакции нет. Входит в хэш замороженной редакции (`roster.py`).
     roster: Mapped[dict[str, list[str | None]] | None] = mapped_column(JSONB(none_as_null=True))
+    # «Подтянуть из Opera» (§7, миграция 0142): бизнес-дата и время снимка отчёта оплат.
+    # Заполнены — вид бланка ставит сервер (ADR-034 §3); пусто — суммы Opera вписаны руками.
+    pms_business_date: Mapped[date | None] = mapped_column(Date())
+    pms_taken_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class HandoverLine(Base):

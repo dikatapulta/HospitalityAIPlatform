@@ -7,8 +7,10 @@
 (`tools/onboard_tenant.build_config`, класс #177): профиль отеля его не несёт.
 
 Банки отеля задаёт суперадмин на сервере отеля: в коде и файлах репозитория их нет, и с пустым
-списком раздел не включается. Умолчания — таблица spec 0103 §10. Поля хвостов, подписей, оплат
-Opera и срока хранения приходят со своими шагами (#1562–#1566) — машинерию впрок не строим.
+списком раздел не включается. Умолчания — таблица spec 0103 §10. Соответствие кодов оплаты Opera
+банкам бланка (`pms_payment_codes`, §7) — шаг «Подтянуть из Opera» (#1566): пусто — кнопки нет,
+суммы Opera вписывают руками. Поля хвостов, подписей и срока хранения приходят со своими шагами
+(#1562–#1565) — машинерию впрок не строим.
 """
 
 from __future__ import annotations
@@ -23,6 +25,9 @@ MAX_SHIFTS: Final = 4
 MAX_BANKS: Final = 8
 MAX_BANK_CHARS: Final = 24
 MAX_DENOMINATIONS: Final = 12
+MAX_PMS_PAYMENT_CODES: Final = 32
+# Тот же предел, что у кода в отчёте оплат порта (`shared/ports/pms.MAX_PAYMENT_CODE_LENGTH`).
+MAX_PMS_PAYMENT_CODE_CHARS: Final = 20
 # Купюры тенге, как на нынешнем бланке; мелочь — одной суммой «монеты» (§10).
 DEFAULT_DENOMINATIONS: Final = (20_000, 10_000, 5_000, 2_000, 1_000, 500)
 # Строка X-отчёта кассы, с которой сверяется пересчёт (§10; подтверждает отель по образцу).
@@ -64,6 +69,9 @@ class ShiftHandoverConfig(BaseModel):
     # Подписи смены в программе (§6, #1564): `true` — состав смены при фиксации и подписи
     # каждого в своей сессии вместо «Подписано на бумаге»; на копии отеля выключено.
     signatures_enabled: bool = False
+    # Код оплаты Opera → банк бланка (§7): сумма банка в колонке «Опера» — сумма его кодов
+    # из отчёта оплат. Код без банка (наличные, city ledger) в колонку не идёт.
+    pms_payment_codes: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("shifts")
     @classmethod
@@ -95,6 +103,26 @@ class ShiftHandoverConfig(BaseModel):
         if any(note <= 0 for note in value) or list(value) != sorted(set(value), reverse=True):
             raise ValueError("denominations must be positive, distinct and descending")
         return value
+
+    @field_validator("pms_payment_codes")
+    @classmethod
+    def _payment_codes_must_be_valid(cls, value: dict[str, str]) -> dict[str, str]:
+        if len(value) > MAX_PMS_PAYMENT_CODES:
+            raise ValueError(f"shift_handover.pms_payment_codes: at most {MAX_PMS_PAYMENT_CODES}")
+        for code in value:
+            if code != code.strip() or not 0 < len(code) <= MAX_PMS_PAYMENT_CODE_CHARS:
+                raise ValueError(
+                    f"payment code must be 1..{MAX_PMS_PAYMENT_CODE_CHARS} characters,"
+                    " no edge spaces"
+                )
+        return value
+
+    @model_validator(mode="after")
+    def _payment_codes_need_known_banks(self) -> ShiftHandoverConfig:
+        unknown = sorted(set(self.pms_payment_codes.values()) - set(self.banks))
+        if unknown:
+            raise ValueError(f"pms_payment_codes point to banks not on the blank: {unknown}")
+        return self
 
     @model_validator(mode="after")
     def _enabled_needs_banks(self) -> ShiftHandoverConfig:

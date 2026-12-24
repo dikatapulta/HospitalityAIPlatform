@@ -41,10 +41,12 @@ from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
+    PmsPaymentTotals,
     PmsSnapshot,
     pms_or_none,
     set_pms,
 )
+from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsTypeAvailability
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.demo_room_service import DEMO_ROOM_SERVICE, seed_demo_room_service
 from hospitality.tools.demo_showcase_staff import ensure_reception_category
@@ -238,7 +240,16 @@ class _OperaFilePms:
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None:
         return self._availability if tenant_id == self._tenant_id else None
 
+    async def fetch_availability_by_type(self, tenant_id: uuid.UUID) -> PmsTypeAvailability | None:
+        return None
+
+    async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
+        return None
+
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
 
     async def check(self) -> bool:

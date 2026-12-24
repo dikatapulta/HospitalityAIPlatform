@@ -167,7 +167,8 @@ async def test_switch_enables_shift_handover_with_made_up_banks(
     staging_switch: None, on_staging: None
 ) -> None:
     """Флаги кассы передачи смены и подписей смены в программе — внутри блока (spec 0103 §9,
-    §6): сид включает их отдельно, с выдуманными банками; без выключателя оба выключены."""
+    §6): сид включает их отдельно, с выдуманными банками и кодами оплаты Opera (§7); без
+    выключателя оба выключены."""
     tenant_id = await seed_demo_tenant()
     async with platform_session_scope() as session:
         rules = (await load_tenant_config(session, tenant_id)).shift_handover
@@ -179,3 +180,5 @@ async def test_switch_enables_shift_handover_with_made_up_banks(
         rules = (await load_tenant_config(session, tenant_id)).shift_handover
     assert (rules.enabled, rules.banks) == (True, seed.DEMO_HANDOVER_BANKS)
     assert rules.signatures_enabled
+    assert set(rules.pms_payment_codes) == set(seed.DEMO_PMS_PAYMENT_CODES)
+    assert set(rules.pms_payment_codes.values()) == set(seed.DEMO_HANDOVER_BANKS)

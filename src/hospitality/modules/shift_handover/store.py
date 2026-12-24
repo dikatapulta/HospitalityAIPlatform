@@ -133,11 +133,16 @@ async def copy_revision(
     reason: str | None,
     after_close: bool = False,
 ) -> HandoverRevision:
-    """Следующая редакция — черновик с теми же видом, текстами и строками; причина
-    исправления — шифртекстом. Прежняя редакция остаётся как есть."""
-    revision = new_revision(source.handover_id, source.number + 1, user_id, source.kind)
+    """Следующая редакция — черновик с теми же видом, текстами, строками и отметкой
+    «из Opera»; причина исправления — шифртекстом. Прежняя редакция остаётся как есть.
+    У подтянутой из Opera черновик — в виде «Не сходится»: вид снова ставит фиксация."""
+    pulled = source.pms_taken_at is not None
+    kind = SheetKind.MISMATCH if pulled else source.kind
+    revision = new_revision(source.handover_id, source.number + 1, user_id, kind)
     revision.after_close = after_close
     revision.roster = source.roster
+    revision.pms_business_date = source.pms_business_date
+    revision.pms_taken_at = source.pms_taken_at
     store_texts(revision, texts_of(source))
     if reason:
         revision.correction_reason_ciphertext = encrypt_field(

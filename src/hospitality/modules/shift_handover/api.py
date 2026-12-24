@@ -6,6 +6,7 @@
 только контракт. Событий модуль пока не публикует: выезд гостя с хвостом — шаг хвостов (#1562).
 Подписи смены в своей сессии — `signer_options`, `awaiting_signatures`, `begin_signature` /
 `complete_signature` (§6, #1564).
+Суммы Opera модуль читает портом PMS (`shared/ports/pms.fetch_payment_totals`, spec 0103 §7).
 """
 
 from __future__ import annotations
@@ -20,12 +21,14 @@ from hospitality.modules.shift_handover.correction import (
 from hospitality.modules.shift_handover.errors import (
     ERR_HANDOVER_BAD_VALUE,
     ERR_HANDOVER_NOT_FOUND,
+    ERR_HANDOVER_PMS_UNAVAILABLE,
     ERR_HANDOVER_SENIOR_ONLY,
     ERR_HANDOVER_UNKNOWN_FIELD,
     ERR_HANDOVER_WRONG_STATE,
 )
 from hospitality.modules.shift_handover.history import list_handovers
 from hospitality.modules.shift_handover.models import HandoverStatus, SheetKind
+from hospitality.modules.shift_handover.pms_pull import pull_from_pms
 from hospitality.modules.shift_handover.schemas import (
     BankRow,
     BlankRead,
@@ -69,6 +72,7 @@ __all__ = [
     "ACTION_HAND_OVER",
     "ERR_HANDOVER_BAD_VALUE",
     "ERR_HANDOVER_NOT_FOUND",
+    "ERR_HANDOVER_PMS_UNAVAILABLE",
     "ERR_HANDOVER_SENIOR_ONLY",
     "ERR_HANDOVER_UNKNOWN_FIELD",
     "ERR_HANDOVER_WRONG_STATE",
@@ -104,6 +108,7 @@ __all__ = [
     "open_handover",
     "pass_on_paper",
     "previous_shift",
+    "pull_from_pms",
     "reopen",
     "save_field",
     "sign_on_paper",

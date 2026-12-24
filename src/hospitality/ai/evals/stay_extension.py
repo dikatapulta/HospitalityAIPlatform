@@ -46,9 +46,11 @@ from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
+    PmsPaymentTotals,
     PmsSnapshot,
     set_pms,
 )
+from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsTypeAvailability
 from hospitality.shared.tenancy import tenant_context
 
 Kind = Literal["free", "full", "beyond", "late", "unasked"]
@@ -147,7 +149,16 @@ class _FixedAvailability:
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None:
         return self.availability
 
+    async def fetch_availability_by_type(self, tenant_id: uuid.UUID) -> PmsTypeAvailability | None:
+        return None
+
+    async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
+        return None
+
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
 
     async def check(self) -> bool:
