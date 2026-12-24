@@ -87,6 +87,8 @@ async def test_almaty_lines_are_served_light_for_day_and_night(client: AsyncClie
 
 
 _Color = tuple[float, float, float]
+_TEXT_TOKENS = ("--text", "--text-2", "--muted", "--faint", "--accent-text", "--info", "--danger",
+                "--warn", "--ok")  # fmt: skip
 
 
 def _rgb(value: str) -> _Color:
@@ -118,15 +120,15 @@ def test_text_is_readable_on_an_almaty_line(theme: str, opener: str) -> None:
     css = re.sub(r"/\*.*?\*/", "", (_STATIC / "theme.css").read_text(encoding="utf-8"), flags=re.S)
     tokens = _block(css, opener)
     strength = float(tokens["--almaty-inside"])
-    picture = Image.open(_STATIC / f"almaty-{theme}.webp").convert("RGBA")
-    line = max(picture.get_flattened_data(), key=lambda pixel: pixel[3])
-    assert line[3] == 255
+    pixels = Image.open(_STATIC / f"almaty-{theme}.webp").convert("RGBA").tobytes()
+    solid = pixels[3::4].index(255) * 4  # самая плотная точка линии: дальше решает сила слоя
+    line = pixels[solid : solid + 3]
     for sky in ("--bg", "--sky-a", "--sky-b", "--sun", "--sun-2"):
         red, green, blue = (
             under * (1 - strength) + over * strength
-            for under, over in zip(_rgb(tokens[sky]), line[:3], strict=True)
+            for under, over in zip(_rgb(tokens[sky]), line, strict=True)
         )
-        for text in ("--text", "--text-2", "--muted", "--faint", "--accent-text", "--danger"):
+        for text in _TEXT_TOKENS:
             ratio = _contrast(_rgb(tokens[text]), (red, green, blue))
             assert ratio >= 4.5, f"{text} на линии поверх {sky}: {ratio:.2f}"
 
