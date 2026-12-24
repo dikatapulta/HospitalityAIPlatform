@@ -16,7 +16,7 @@ from collections.abc import Collection
 
 from sqlalchemy import select, update
 
-from hospitality.modules.requests.models import ServiceRequest
+from hospitality.modules.requests.models import RequestStatus, ServiceRequest
 from hospitality.modules.requests.schemas import FloorScope, ServiceRequestRead
 from hospitality.modules.requests.service import _OPEN_STATUSES, _list_scoped
 from hospitality.shared.db import session_scope, utc_now
@@ -59,6 +59,7 @@ async def record_guest_reminder(request_id: uuid.UUID) -> ServiceRequestRead | N
 async def list_guest_reminded_requests(
     *,
     limit: int,
+    status: RequestStatus | None = None,
     category_ids: Collection[uuid.UUID] | None = None,
     floor_scope: FloorScope | None = None,
 ) -> list[ServiceRequestRead]:
@@ -66,12 +67,14 @@ async def list_guest_reminded_requests(
 
     Вопрос сигнала кабинета (spec 0070 §5): взятую заявку, о которой напомнил
     гость, лестница зовёт и без срока «долго в работе». Поднята ли она, решает
-    вызывающая сторона по настройке отеля. `category_ids` — срез по службам
+    вызывающая сторона по настройке отеля. `status` — только заявки этого статуса
+    (None — все открытые): сигналу нужны взятые, и невзятые с напоминаниями не
+    должны занять `limit` до них (#1690). `category_ids` — срез по службам
     (spec 0045 §5), `floor_scope` — по этажам (spec 0053 §2), `limit` — страховка
     от неограниченного скана.
     """
     query = select(ServiceRequest).where(
-        ServiceRequest.status.in_(_OPEN_STATUSES),
+        ServiceRequest.status.in_(_OPEN_STATUSES if status is None else [status]),
         ServiceRequest.guest_reminded_at.is_not(None),
     )
     return await _list_scoped(

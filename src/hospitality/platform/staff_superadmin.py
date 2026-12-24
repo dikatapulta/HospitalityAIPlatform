@@ -350,9 +350,9 @@ async def load_member_target(
 
 
 async def _holds_guarded_access(session: AsyncSession, user_id: uuid.UUID) -> bool:
-    """Хранитель архива записок или доступ к табелю (spec 0096 §8) хоть в одном отеле:
-    новый пароль открывает учётку, а не членство, и ссылка, выданная в соседнем отеле,
-    открыла бы архив или табель этого."""
+    """Хранитель архива записок, доступ к табелю (spec 0096 §8) или к бюджетам (spec 0093
+    §6) хоть в одном отеле: новый пароль открывает учётку, а не членство, и ссылка, выданная
+    в соседнем отеле, открыла бы архив, табель или бюджеты этого."""
     found = await session.scalar(
         select(TenantMembership.id)
         .where(
@@ -360,6 +360,7 @@ async def _holds_guarded_access(session: AsyncSession, user_id: uuid.UUID) -> bo
             or_(
                 TenantMembership.memo_archive_keeper.is_(True),
                 TenantMembership.timesheet_access.is_not(None),
+                TenantMembership.budget_access.is_not(None),
             ),
             TenantMembership.status == MembershipStatus.ACTIVE,
         )
@@ -429,8 +430,8 @@ async def issue_password_reset(
 
     Цель — активный сотрудник этого отеля с логином. Выдаёт суперадмин — любому,
     кроме себя и суперадмина; менеджер отеля — только сотруднику и старшему
-    (`MANAGER_RESETTABLE_ROLES`), не хранящим архив записок и без доступа к табелю, иначе
-    ERR-AUTH-003; себе — ERR-AUTH-011.
+    (`MANAGER_RESETTABLE_ROLES`), не хранящим архив записок и без доступа к табелю и
+    бюджетам, иначе ERR-AUTH-003; себе — ERR-AUTH-011.
     Уведомление основателю — в обоих случаях, своим текстом; строка журнала отеля
     «Выдана ссылка нового пароля» от `actor` — тоже (sec#30). Пароль того, кто выдаёт,
     спрашивает HTTP-действие до вызова. Новая ссылка гасит прежние того же
