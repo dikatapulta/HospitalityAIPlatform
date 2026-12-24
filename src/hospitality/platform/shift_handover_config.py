@@ -30,7 +30,7 @@ DEFAULT_DENOMINATIONS: Final = (20_000, 10_000, 5_000, 2_000, 1_000, 500)
 DEFAULT_FISCAL_CASH_LINE: Final = "Наличные"
 MAX_TAIL_CURRENCIES: Final = 8
 # Наличная валюта гостя на хранении (§5): частые у гостей отеля в Казахстане; отель правит список
-# (решение — docs/founder-review/2026-12-24-pr0000-tail-currencies.md).
+# (решение — docs/founder-review/2026-12-24-pr1820-tail-currencies.md).
 DEFAULT_TAIL_CURRENCIES: Final = ("USD", "EUR", "RUB")
 
 
