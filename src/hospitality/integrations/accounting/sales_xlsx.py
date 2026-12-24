@@ -2,7 +2,8 @@
 
 Это листы для переноса бухгалтером в 1С, а не файл загрузки: загрузит ли их 1С сама, зависит
 от конфигурации отеля и до пробы на копии базы не обещается. Поэтому раскладка — для глаз:
-шапка «надпись — значение», под ней таблица строк и «Итого». Значения — ровно из снимка,
+шапка «надпись — значение» (надпись — в объединённых A–B, значение — в C: в узком столбце
+«№» надпись обрезалась бы), под ней таблица строк и «Итого». Значения — ровно из снимка,
 адаптер ничего не считает. Количество, ночей, цена, скидка и сумма — числами (деньги —
 денежным форматом), всё прочее — текстом: БИН/ИИН и ИИК с ведущим нулём целы, «=…» — строка.
 Надписи и имена файлов — здесь же, у Fake те же имена.
@@ -72,8 +73,17 @@ def _day(value: date) -> str:
     return f"{value:%d.%m.%Y}"
 
 
+# Шапка «надпись — значение» начинается со второй строки листа: первая — заголовок.
+_FIRST_PAIR_ROW: Final = 2
+
+
 def _pairs(pairs: Sequence[tuple[str, str]]) -> list[list[Cell | None]]:
-    return [[Cell(label, _LABEL), Cell(value, _PLAIN)] for label, value in pairs]
+    return [[Cell(label, _LABEL), None, Cell(value, _PLAIN)] for label, value in pairs]
+
+
+def _pair_merges(count: int) -> list[str]:
+    """Надпись шапки — в объединённых A–B каждой строки пары."""
+    return [f"A{row}:B{row}" for row in range(_FIRST_PAIR_ROW, _FIRST_PAIR_ROW + count)]
 
 
 def _head(columns: Sequence[str]) -> list[Cell | None]:
@@ -87,24 +97,23 @@ def _total(total: Decimal, width: int) -> list[Cell | None]:
 def render_invoice_request_xlsx(invoice: InvoiceRequest) -> ExportFile:
     """Шапка счёта, строки, «Итого»: тот же снимок — те же байты."""
     payer = invoice.payer
+    pairs = [
+        ("Коммерческое предложение", invoice.reference),
+        ("Дата", _day(invoice.composed_on)),
+        ("Плательщик", payer.company_name),
+        ("БИН/ИИН", payer.bin_iin),
+        ("Адрес", payer.address),
+        ("ИИК", payer.iik),
+        ("БИК", payer.bik),
+        ("Банк", payer.bank_name),
+        ("Заказчик", invoice.customer),
+        ("Получатель услуг", invoice.recipient),
+        ("Договор", invoice.contract or NO_CONTRACT),
+        ("Цены", vat_text(invoice.prices_include_vat)),
+    ]
     rows: list[Sequence[Cell | None]] = [
         [Cell(INVOICE_TITLE, _LABEL)],
-        *_pairs(
-            [
-                ("Коммерческое предложение", invoice.reference),
-                ("Дата", _day(invoice.composed_on)),
-                ("Плательщик", payer.company_name),
-                ("БИН/ИИН", payer.bin_iin),
-                ("Адрес", payer.address),
-                ("ИИК", payer.iik),
-                ("БИК", payer.bik),
-                ("Банк", payer.bank_name),
-                ("Заказчик", invoice.customer),
-                ("Получатель услуг", invoice.recipient),
-                ("Договор", invoice.contract or NO_CONTRACT),
-                ("Цены", vat_text(invoice.prices_include_vat)),
-            ]
-        ),
+        *_pairs(pairs),
         [],
         _head(INVOICE_COLUMNS),
     ]
@@ -130,22 +139,23 @@ def render_invoice_request_xlsx(invoice: InvoiceRequest) -> ExportFile:
     return ExportFile(
         filename=invoice_filename(invoice, "xlsx"),
         content_type=XLSX_CONTENT_TYPE,
-        content=build_sheet("Данные счёта", rows, widths=_INVOICE_WIDTHS),
+        content=build_sheet(
+            "Данные счёта", rows, widths=_INVOICE_WIDTHS, merges=_pair_merges(len(pairs))
+        ),
     )
 
 
 def render_sale_lines_xlsx(sale: SaleLines) -> ExportFile:
     """Шапка, строка на гостя или номер, «Итого»: тот же снимок — те же байты."""
+    pairs = [
+        ("Запрос", sale.reference),
+        ("Дата", _day(sale.composed_on)),
+        ("Заказчик", sale.customer),
+        ("Цены", vat_text(sale.prices_include_vat)),
+    ]
     rows: list[Sequence[Cell | None]] = [
         [Cell(SALE_LINES_TITLE, _LABEL)],
-        *_pairs(
-            [
-                ("Запрос", sale.reference),
-                ("Дата", _day(sale.composed_on)),
-                ("Заказчик", sale.customer),
-                ("Цены", vat_text(sale.prices_include_vat)),
-            ]
-        ),
+        *_pairs(pairs),
         [],
         _head(SALE_LINES_COLUMNS),
     ]
@@ -166,5 +176,7 @@ def render_sale_lines_xlsx(sale: SaleLines) -> ExportFile:
     return ExportFile(
         filename=sale_lines_filename(sale, "xlsx"),
         content_type=XLSX_CONTENT_TYPE,
-        content=build_sheet(SALE_LINES_TITLE, rows, widths=_SALE_LINES_WIDTHS),
+        content=build_sheet(
+            SALE_LINES_TITLE, rows, widths=_SALE_LINES_WIDTHS, merges=_pair_merges(len(pairs))
+        ),
     )
