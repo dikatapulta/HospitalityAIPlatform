@@ -95,7 +95,9 @@ async def complete_correction(
     if not text:
         raise bad_value("reason_required")
     sha = await _closed_sha(handover_id)
-    proof = await _confirm(staff, correction_subject(staff.tenant_id, handover_id, sha), answer)
+    proof = await confirm_answer(
+        staff, correction_subject(staff.tenant_id, handover_id, sha), answer
+    )
     async with session_scope() as session:
         handover = await locked(session, handover_id)
         frozen = await latest_revision(session, handover_id)
@@ -119,9 +121,10 @@ async def complete_correction(
     return result
 
 
-async def _confirm(
+async def confirm_answer(
     staff: StaffContext, subject: ConfirmationSubject, answer: PasskeyAnswer | PasswordAnswer
 ) -> ConfirmationProof:
+    """Ответ окна подтверждения — ключ устройства или пароль; его же принимает подпись смены."""
     if isinstance(answer, PasskeyAnswer):
         return await confirm_with_passkey(
             staff, subject, challenge_id=answer.challenge_id, credential_json=answer.credential_json

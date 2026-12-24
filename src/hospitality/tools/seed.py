@@ -205,15 +205,22 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
 
 
 def _with_shift_handover(config: TenantConfig) -> TenantConfig:
-    """Касса передачи смены (spec 0103 §9): флаг — внутри блока, общий проход `*_enabled`
-    его не видит; без банков раздел не включается — демо-отелю выдуманные."""
+    """Касса передачи смены (spec 0103 §9) и подписи смены в программе (§6, #1564): флаги —
+    внутри блока, общий проход `*_enabled` их не видит; без банков раздел не включается —
+    демо-отелю выдуманные."""
     rules = config.shift_handover
-    if rules.enabled:
+    if rules.enabled and rules.signatures_enabled:
         return config
     enabled = ShiftHandoverConfig.model_validate(
-        {**rules.model_dump(), "enabled": True, "banks": rules.banks or DEMO_HANDOVER_BANKS}
+        {
+            **rules.model_dump(),
+            "enabled": True,
+            "signatures_enabled": True,
+            "banks": rules.banks or DEMO_HANDOVER_BANKS,
+        }
     )
     logger.info("staging_section_flag_enabled", flag="shift_handover.enabled")
+    logger.info("staging_section_flag_enabled", flag="shift_handover.signatures_enabled")
     return config.model_copy(update={"shift_handover": enabled})
 
 

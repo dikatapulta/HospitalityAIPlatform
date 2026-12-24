@@ -166,14 +166,16 @@ def test_demo_sections_are_seeded_on_developer_machine_and_staging(
 async def test_switch_enables_shift_handover_with_made_up_banks(
     staging_switch: None, on_staging: None
 ) -> None:
-    """Флаг кассы передачи смены — внутри блока (spec 0103 §9): сид включает его отдельно,
-    с выдуманными банками; без выключателя касса выключена."""
+    """Флаги кассы передачи смены и подписей смены в программе — внутри блока (spec 0103 §9,
+    §6): сид включает их отдельно, с выдуманными банками; без выключателя оба выключены."""
     tenant_id = await seed_demo_tenant()
     async with platform_session_scope() as session:
-        assert not (await load_tenant_config(session, tenant_id)).shift_handover.enabled
+        rules = (await load_tenant_config(session, tenant_id)).shift_handover
+    assert (rules.enabled, rules.signatures_enabled) == (False, False)
 
     await seed_demo_data()
 
     async with platform_session_scope() as session:
         rules = (await load_tenant_config(session, tenant_id)).shift_handover
     assert (rules.enabled, rules.banks) == (True, seed.DEMO_HANDOVER_BANKS)
+    assert rules.signatures_enabled

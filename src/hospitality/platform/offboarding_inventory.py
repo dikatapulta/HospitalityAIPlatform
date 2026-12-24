@@ -107,7 +107,10 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "timesheet_sync_state",
         ),
     ),
-    ("Передача смены", ("shift_handovers", "handover_revisions", "handover_lines")),
+    (
+        "Передача смены",
+        ("shift_handovers", "handover_revisions", "handover_lines", "handover_signatures"),
+    ),
     (
         "Бюджеты подразделений и закупки",
         ("departments", "department_owners", "budget_articles", "budget_allocations", "purchases"),

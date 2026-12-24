@@ -15,8 +15,13 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import select
 
 from hospitality.modules.shift_handover.access import load_desk
-from hospitality.modules.shift_handover.models import HandoverRevision, ShiftHandover
+from hospitality.modules.shift_handover.models import (
+    HandoverRevision,
+    HandoverStatus,
+    ShiftHandover,
+)
 from hospitality.modules.shift_handover.schemas import HandoverSummary
+from hospitality.modules.shift_handover.signature_models import HandoverSignature
 from hospitality.shared.db import session_scope
 
 if TYPE_CHECKING:
@@ -42,6 +47,7 @@ async def list_handovers(
             )
         )
         frozen: defaultdict[uuid.UUID, list[HandoverRevision]] = defaultdict(list)
+        signed: set[uuid.UUID] = set()
         if handovers:
             for revision in await session.scalars(
                 select(HandoverRevision)
@@ -52,11 +58,27 @@ async def list_handovers(
                 .order_by(HandoverRevision.number)
             ):
                 frozen[revision.handover_id].append(revision)
-    return [_summary(handover, frozen[handover.id], labels) for handover in handovers]
+            revision_ids = [rev.id for revisions in frozen.values() for rev in revisions]
+            signed = set(
+                await session.scalars(
+                    select(HandoverRevision.handover_id)
+                    .join(HandoverSignature, HandoverSignature.revision_id == HandoverRevision.id)
+                    .where(HandoverRevision.id.in_(revision_ids))
+                    .distinct()
+                )
+            )
+    return [
+        _summary(handover, frozen[handover.id], labels, signed=handover.id in signed)
+        for handover in handovers
+    ]
 
 
 def _summary(
-    handover: ShiftHandover, revisions: list[HandoverRevision], labels: dict[str, str]
+    handover: ShiftHandover,
+    revisions: list[HandoverRevision],
+    labels: dict[str, str],
+    *,
+    signed: bool,
 ) -> HandoverSummary:
     last = revisions[-1] if revisions else None
     corrected = next((index for index, rev in enumerate(revisions) if rev.after_close), None)
@@ -76,4 +98,5 @@ def _summary(
         corrected_after_close=corrected is not None,
         card_unexplained_before=before.card_unexplained if before else None,
         cash_difference_before=before.cash_difference if before else None,
+        signed_in_program=signed and handover.status is HandoverStatus.CLOSED,
     )

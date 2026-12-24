@@ -14,6 +14,7 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field
 
 from hospitality.modules.shift_handover.models import HandoverStatus, SheetKind
+from hospitality.modules.shift_handover.signature_schemas import Roster, SignatureRead
 
 MAX_FIELD_CHARS: Final = 300
 MAX_REASON_CHARS: Final = 300
@@ -105,6 +106,8 @@ class RevisionRead(BaseModel):
     content_sha256: str | None
     correction_reason: str | None
     after_close: bool
+    # Состав смены (§6, #1564); None — подписей в программе у редакции нет.
+    roster: Roster | None = None
 
 
 class HandoverRead(BaseModel):
@@ -120,6 +123,10 @@ class HandoverRead(BaseModel):
     closed_at: datetime | None
     closed_by_user_id: uuid.UUID | None
     trial: bool
+    # Подписи редакции под подпись (§6, #1564): её номер и подписи; у черновика после
+    # «Исправить» и без состава — None и пусто.
+    signed_revision: int | None = None
+    signatures: tuple[SignatureRead, ...] = ()
 
 
 class HandoverSummary(BaseModel):
@@ -140,6 +147,8 @@ class HandoverSummary(BaseModel):
     corrected_after_close: bool
     card_unexplained_before: Decimal | None
     cash_difference_before: Decimal | None
+    # Закрыта подписями в программе (§6, #1564), а не «Подписано на бумаге».
+    signed_in_program: bool = False
 
 
 class PasskeyAnswer(BaseModel):

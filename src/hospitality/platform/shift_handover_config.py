@@ -61,6 +61,9 @@ class ShiftHandoverConfig(BaseModel):
     fiscal_cash_line: str = Field(default=DEFAULT_FISCAL_CASH_LINE, min_length=1, max_length=60)
     # Валюта кассы отеля, ISO 4217: в ней все строки бланка.
     currency: str = Field(default="KZT", pattern=r"^[A-Z]{3}$")
+    # Подписи смены в программе (§6, #1564): `true` — состав смены при фиксации и подписи
+    # каждого в своей сессии вместо «Подписано на бумаге»; на копии отеля выключено.
+    signatures_enabled: bool = False
 
     @field_validator("shifts")
     @classmethod
