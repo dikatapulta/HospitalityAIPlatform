@@ -2,7 +2,9 @@
 
 > **Роль:** шаги процедуры — что делает IT отеля и что делаем мы, чтобы отчёт Opera раз в
 > несколько минут сам попадал в платформу. Контракт файла, коды ответов и числа — у владельца,
-> [spec 0058](../specs/0058-pms-stay-sync.md) §2.4; решение и его причины —
+> [spec 0058](../specs/0058-pms-stay-sync.md) §2.4 (свободных номеров —
+> [spec 0059](../specs/0059-stay-extension-availability.md) §2.1, заездов —
+> [spec 0101](../specs/0101-self-checkin-ladder.md) §3); решение и его причины —
 > [ADR-004](../adr/ADR-004-pms-stay-source-opera-report-snapshot.md). Коды ошибок —
 > [errors.md](errors.md), `ERR-PMS-*`.
 
