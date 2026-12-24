@@ -158,11 +158,12 @@
         <button type="submit" class="app-menu-item">{{ icon("logout", 18) }}<span>Выйти</span></button>
       </form>
     </div>
-    <button type="button" class="app-profile" data-profile-toggle{% if push %} data-hint-opener="push"{% endif %} aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}. Тема{% if push %}, уведомления{% endif %} и выход">
+    <button type="button" class="app-profile" data-profile-toggle{% if push %} data-hint-opener="push"{% endif %} aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}{% if shell.user_login %}, логин {{ shell.user_login }}{% endif %}. Тема{% if push %}, уведомления{% endif %} и выход">
       <span class="app-avatar" aria-hidden="true">{{ shell.user_initial }}</span>
       <span class="app-stack app-grow">
         <span class="app-user-name">{{ shell.user_name }}</span>
         <span class="app-user-role">{{ shell.role_label }}</span>
+        {% if shell.user_login %}<span class="app-user-login">Логин: {{ shell.user_login }}</span>{% endif %}
       </span>
       {{ icon("updown", 16) }}
     </button>
@@ -333,6 +334,7 @@
       <span class="app-stack app-grow">
         <span class="app-user-name" id="app-more-title">{{ shell.user_name }}</span>
         <span class="app-user-role">{{ shell.role_label }} · {{ shell.tenant_name }}</span>
+        {% if shell.user_login %}<span class="app-user-login">Логин: {{ shell.user_login }}</span>{% endif %}
       </span>
       <button type="button" class="app-icon-btn" data-more-close aria-label="Закрыть">{{ icon("close", 20) }}</button>
     </header>
