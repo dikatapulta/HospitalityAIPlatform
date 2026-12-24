@@ -2,7 +2,7 @@
  *
  * Только раскладка: цвета и размеры — токены theme.css. Список короткий (#1395):
  * строка — имя, под ним должность и вход точкой, «Изменить» справа; всё остальное —
- * в карточке поверх списка (окно кабинета, shell.css): логин моноширинным, уровень
+ * в карточке поверх списка (окно кабинета, shell.css): логин с подписью, уровень
  * значком, службы текстом, формы и действия, «Отключить» и «Стереть» — внизу. */
 
 /* Корень контракта team.js (data-endpoint) — обёртка без своей коробки:
@@ -31,10 +31,12 @@
 /* Карточка: сведения сверху, формы — разделами через линию, опасное — в самом низу. */
 .team-facts { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
 .team-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.team-login {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--fs-sm); color: var(--text-2);
-}
+/* Логин (#1816): в строке списка — целиком, не разрываясь; в карточке — подписью
+ * и обычным шрифтом в рост текста: мелкий серый моноширинный не узнавали. */
+.team-row-login { white-space: nowrap; }
+.team-login-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.team-login-label { font-size: var(--fs-sm); color: var(--muted); }
+.team-login { font-weight: 600; color: var(--text); letter-spacing: 0.02em; }
 .team-note { font-size: var(--fs-sm); color: var(--muted); }
 .team-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .team-services { font-size: var(--fs-sm); color: var(--text-2); }

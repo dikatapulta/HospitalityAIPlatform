@@ -1,6 +1,6 @@
 {# Карточки страницы «Сотрудники» (#1395): всё о человеке и все действия с ним — окном
    поверх списка, по канону окон кабинета (#636: .app-overlay-side + .app-drawer,
-   app_windows.js); строка списка — только имя, должность и вход. Импортируется
+   app_windows.js); строка списка — только имя, должность, логин и вход. Импортируется
    в team.html `with context`: формы берут выборы и тексты страницы. Права и тексты
    действий — прежние; селекторы — контракт team.js и team_list.js в шапке team.html. #}
 {% from "_icons.html" import icon %}
@@ -73,11 +73,21 @@
 </div>
 {% endmacro %}
 
+{# Логин в карточке (#1816): подпись, значение обычным шрифтом и «Скопировать» —
+   логин диктуют сотруднику и пересылают. `data-known-login` — для team_batch.js. #}
+{% macro login_line(login) %}
+<div class="team-login-line">
+  <span class="team-login-label">Логин</span>
+  <span class="team-login" data-known-login="{{ login }}">{{ login }}</span>
+  <button type="button" class="btn btn-ghost" data-login-copy="{{ login }}" aria-label="Скопировать логин {{ login }}">Скопировать</button>
+</div>
+{% endmacro %}
+
 {% macro member_card(member) %}
 {% call card("member-" ~ member.user_id, member.display_name, member.job_title) %}
     <div class="team-facts">
+      {% if member.login %}{{ login_line(member.login) }}{% endif %}
       <div class="team-name">
-        {% if member.login %}<span class="team-login" data-known-login="{{ member.login }}">{{ member.login }}</span>{% endif %}
         {% if member.is_self %}<em class="team-note">это вы</em>{% endif %}
         {% if member.keeper_note %}<em class="team-note">{{ member.keeper_note }}</em>{% endif %}
         {% if member.timesheet_note %}<em class="team-note">{{ member.timesheet_note }}</em>{% endif %}
@@ -247,9 +257,7 @@
 {% macro invite_card(invite) %}
 {% call card("invite-" ~ invite.invite_id, invite.invited_name, invite.job_title) %}
     <div class="team-facts">
-      <div class="team-name">
-        <span class="team-login" data-known-login="{{ invite.login }}">{{ invite.login }}</span>
-      </div>
+      {{ login_line(invite.login) }}
       <div class="team-meta">
         <span class="badge badge-new">{{ invite.role_label }}</span>
         {% if invite.services_label %}<span class="team-services">{{ invite.services_label }}</span>{% endif %}
