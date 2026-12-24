@@ -59,6 +59,7 @@ from hospitality.modules.requests.api import (
 )
 from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
+from hospitality.platform.cabinet_mark import CabinetMark
 from hospitality.platform.config import (
     DEFAULT_DAILY_SUMMARY_LOCAL_TIME,
     DEFAULT_ERASED_STAFF_RETENTION_DAYS,
@@ -341,6 +342,7 @@ def build_config(
             budgets_enabled=previous.budgets_enabled if previous else False,
             budgets=previous.budgets if previous else BudgetSettings(),
             document_logo_file_id=previous.document_logo_file_id if previous else None,
+            cabinet_mark=previous.cabinet_mark if previous else CabinetMark(),
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
             cabinet_sections=previous.cabinet_sections if previous else None,

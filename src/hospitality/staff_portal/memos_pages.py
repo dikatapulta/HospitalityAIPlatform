@@ -22,6 +22,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.files import file_response
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
+    cabinet_mark,
     memos,
     memos_archive,
     memos_assignments,
@@ -69,6 +70,7 @@ async def memo_templates(request: Request, tenant_slug: str) -> Response:
     context = {
         **await memos_templates.page_context(result, config),
         **memos_logo.card_context(result, config),
+        **cabinet_mark.card_context(result, config),
     }
     return await pages.hotel_page(result, "memo_templates.html", **context)
 
