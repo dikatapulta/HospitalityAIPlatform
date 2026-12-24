@@ -3,10 +3,10 @@
 Адрес и ключ раздела прежние (`/handover`, `handover`): маршрут — `demo_pages.py`, он отдаёт
 сюда, когда `TenantConfig.shift_handover.enabled`; выключен — прежний ручной бланк. Вкладки:
 «Касса» — передача идущей смены или смены из `?date=ГГГГ-ММ-ДД&shift=ключ` (открытие создаёт
-черновик, как «взять бланк»), «Прошлые смены» (`?tab=history`) — старшему ресепшена и
-менеджеру, «Подписи» (`?tab=signatures`) — всем, когда у отеля подписи смены в программе
-(`handover_signatures.py`, #1564). Расчёт и права — модуль `shift_handover`; вид —
-`handover_cash.py`.
+черновик, как «взять бланк»), «Хвосты» (`?tab=tails`, #1562) — всему ресепшену, «Прошлые
+смены» (`?tab=history`) — старшему ресепшена и менеджеру, «Подписи» (`?tab=signatures`) — всем,
+когда у отеля подписи смены в программе (`handover_signatures.py`, #1564). Расчёт и права —
+модуль `shift_handover`; вид — `handover_cash.py` и `handover_tails.py`.
 """
 
 from __future__ import annotations
@@ -23,7 +23,13 @@ from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import handover_cash, handover_signatures, memos_texts, pages
+from hospitality.staff_portal import (
+    handover_cash,
+    handover_signatures,
+    handover_tails,
+    memos_texts,
+    pages,
+)
 from hospitality.staff_portal.timesheet_month import CONFIRM_KEYS
 
 
@@ -72,6 +78,18 @@ async def cash_page(request: Request, staff: StaffContext, config: TenantConfig)
     }
     if tab == "signatures":
         return await handover_signatures.signatures_page(staff, common)
+    if tab == "tails":
+        return await pages.hotel_page(
+            staff,
+            "handover.html",
+            **common,
+            **await handover_tails.tails_context(staff, config),
+            tails_api=f"{base}/api/handover/tails",
+            # Окно подтверждения закрытия хвоста — тот же канон окна, что у кассы.
+            memos_api=f"{base}/api/handover/tails",
+            confirm_messages={key: memos_texts.MESSAGES[key] for key in CONFIRM_KEYS},
+            signature_href="#",
+        )
     if tab == "history":
         rows = await handover_api.list_handovers(staff)
         return await pages.hotel_page(

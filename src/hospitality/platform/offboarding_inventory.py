@@ -115,7 +115,15 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ),
     (
         "Передача смены",
-        ("shift_handovers", "handover_revisions", "handover_lines", "handover_signatures"),
+        (
+            "shift_handovers",
+            "handover_revisions",
+            "handover_lines",
+            "shift_tails",
+            "shift_tail_events",
+            "handover_tail_lines",
+            "handover_signatures",
+        ),
     ),
     (
         "Бюджеты подразделений и закупки",

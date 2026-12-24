@@ -151,6 +151,8 @@ def tab_of(request: Request, *, senior: bool, signatures: bool) -> str:
     tab = request.query_params.get("tab")
     if tab == "history" and senior:
         return "history"
+    if tab == "tails":
+        return "tails"
     if tab == "signatures" and signatures:
         return "signatures"
     return "cash"

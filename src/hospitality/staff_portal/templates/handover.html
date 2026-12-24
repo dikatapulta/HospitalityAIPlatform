@@ -1,5 +1,5 @@
-{# Раздел «Передача смены» при включённом флаге отеля (spec 0103 §4, #1561): вкладки «Касса»
-   и «Прошлые смены» (старший ресепшена и менеджер). Контекст — handover_pages.cash_page,
+{# Раздел «Передача смены» при включённом флаге отеля (spec 0103 §4, #1561): вкладки «Касса»,
+   «Хвосты» (_handover_tails.html, #1562) и «Прошлые смены» (старший ресепшена и менеджер). Контекст — handover_pages.cash_page,
    бланк — _handover_cash.html, поведение — static/handover.js: [data-handover-cash]
    (data-api — …/api/handover/{id}, data-paper-api, data-shift-date, data-shift-key),
    data-id; [data-kind] — вид бланка (у подтянутой из Opera его нет), [data-action] — кнопки
@@ -13,24 +13,28 @@
 {% block title %}Передача смены — {{ tenant_name }}{% endblock %}
 {% block brand %}Передача смены · {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/demo_handover.css?v={{ demo_handover_css_version }}">
-<link rel="stylesheet" href="/staff/static/handover.css?v={{ handover_css_version }}">{% endblock %}
+<link rel="stylesheet" href="/staff/static/handover.css?v={{ handover_css_version }}">{% if tab == "tails" %}
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{# закрытое окно подтверждения скрывает он #}
+<link rel="stylesheet" href="/staff/static/handover_tails.css?v={{ handover_tails_css_version }}">{% endif %}{% endblock %}
 {% block page_class %} page-wide{% endblock %}
 {% block content %}
 {% import "_handover_pms.html" as opera %}
 <header class="page-head">
   <div class="page-head-text">
     <div class="handover-title"><h1>Передача смены</h1>{% if trial %}<span class="app-tag-demo">пробный</span>{% endif %}</div>
-    <p class="page-sub">Касса смены: впишите суммы — итоги и проверки посчитает программа.</p>
+    {% if tab == "tails" %}<p class="page-sub">Хвосты — то, что по номеру ещё не закрыто: оплата потом, депозит, ценности на хранении. Хвост живёт, пока его не закроют.</p>
+    {% else %}<p class="page-sub">Касса смены: впишите суммы — итоги и проверки посчитает программа.</p>{% endif %}
   </div>
 </header>
-{% if senior or signatures %}
 <nav class="tabs handover-tabs" aria-label="Передача смены">
   <a class="tab" href="{{ base_href }}"{% if tab == "cash" %} aria-current="page"{% endif %}>Касса</a>
+  <a class="tab" href="{{ base_href }}?tab=tails"{% if tab == "tails" %} aria-current="page"{% endif %}>Хвосты</a>
   {% if signatures %}<a class="tab" href="{{ base_href }}?tab=signatures"{% if tab == "signatures" %} aria-current="page"{% endif %}>Подписи</a>{% endif %}
   {% if senior %}<a class="tab" href="{{ base_href }}?tab=history"{% if tab == "history" %} aria-current="page"{% endif %}>Прошлые смены</a>{% endif %}
 </nav>
-{% endif %}
-{% if tab == "signatures" %}
+{% if tab == "tails" %}
+{% include "_handover_tails.html" %}
+{% elif tab == "signatures" %}
 {% include "_handover_signatures.html" %}
 {% elif tab == "history" %}
 <section class="card hs-history" aria-labelledby="hs-history-title">

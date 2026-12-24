@@ -7,10 +7,11 @@
 (`tools/onboard_tenant.build_config`, класс #177): профиль отеля его не несёт.
 
 Банки отеля задаёт суперадмин на сервере отеля: в коде и файлах репозитория их нет, и с пустым
-списком раздел не включается. Умолчания — таблица spec 0103 §10. Соответствие кодов оплаты Opera
-банкам бланка (`pms_payment_codes`, §7) — шаг «Подтянуть из Opera» (#1566): пусто — кнопки нет,
-суммы Opera вписывают руками. Поля хвостов, подписей и срока хранения приходят со своими шагами
-(#1562–#1565) — машинерию впрок не строим.
+списком раздел не включается. Умолчания — таблица spec 0103 §10. Валюты «Ценностей на хранении»
+хвостов — `tail_currencies` (#1562). Соответствие кодов оплаты Opera банкам бланка
+(`pms_payment_codes`, §7) — шаг «Подтянуть из Opera» (#1566): пусто — кнопки нет, суммы Opera
+вписывают руками. Поля подписей и срока хранения приходят со своими шагами (#1564, #1565) —
+машинерию впрок не строим.
 """
 
 from __future__ import annotations
@@ -32,6 +33,10 @@ MAX_PMS_PAYMENT_CODE_CHARS: Final = 20
 DEFAULT_DENOMINATIONS: Final = (20_000, 10_000, 5_000, 2_000, 1_000, 500)
 # Строка X-отчёта кассы, с которой сверяется пересчёт (§10; подтверждает отель по образцу).
 DEFAULT_FISCAL_CASH_LINE: Final = "Наличные"
+MAX_TAIL_CURRENCIES: Final = 8
+# Наличная валюта гостя на хранении (§5): частые у гостей отеля в Казахстане; отель правит список
+# (решение — docs/founder-review/2026-12-24-pr1820-tail-currencies.md).
+DEFAULT_TAIL_CURRENCIES: Final = ("USD", "EUR", "RUB")
 
 
 class HandoverShift(BaseModel):
@@ -66,6 +71,8 @@ class ShiftHandoverConfig(BaseModel):
     fiscal_cash_line: str = Field(default=DEFAULT_FISCAL_CASH_LINE, min_length=1, max_length=60)
     # Валюта кассы отеля, ISO 4217: в ней все строки бланка.
     currency: str = Field(default="KZT", pattern=r"^[A-Z]{3}$")
+    # Иностранные валюты хвоста «Ценности на хранении», ISO 4217 (§5); итоги — по валютам.
+    tail_currencies: tuple[str, ...] = DEFAULT_TAIL_CURRENCIES
     # Подписи смены в программе (§6, #1564): `true` — состав смены при фиксации и подписи
     # каждого в своей сессии вместо «Подписано на бумаге»; на копии отеля выключено.
     signatures_enabled: bool = False
@@ -102,6 +109,17 @@ class ShiftHandoverConfig(BaseModel):
             raise ValueError(f"shift_handover.denominations: 1..{MAX_DENOMINATIONS} items")
         if any(note <= 0 for note in value) or list(value) != sorted(set(value), reverse=True):
             raise ValueError("denominations must be positive, distinct and descending")
+        return value
+
+    @field_validator("tail_currencies")
+    @classmethod
+    def _tail_currencies_must_be_valid(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(value) > MAX_TAIL_CURRENCIES or len(set(value)) != len(value):
+            raise ValueError(
+                f"shift_handover.tail_currencies: at most {MAX_TAIL_CURRENCIES}, distinct"
+            )
+        if any(len(code) != 3 or not code.isascii() or not code.isupper() for code in value):
+            raise ValueError("tail currency must be an ISO 4217 code")
         return value
 
     @field_validator("pms_payment_codes")

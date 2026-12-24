@@ -40,7 +40,8 @@ def unknown_field(name: str) -> AppError:
 
 def bad_value(problem: str) -> AppError:
     """Значение не принято; `problem` — класс причины (422): `amount`, `quantity`, `text`,
-    `note_required`, `reason_required`, `shift`; подписи смены (#1564) — `signer` (не из
+    `note_required`, `reason_required`, `shift`; у хвоста — ещё `rooms`, `text_required`,
+    `currency`, `tail_kind`, `confirmation`, `outcome`; подписи смены (#1564) — `signer` (не из
     списка состава), `signer_twice` (человек уже в составе), `roster` (нет сдающего или
     принимающего), `remark` (замечание — только у принимающего)."""
     return AppError(

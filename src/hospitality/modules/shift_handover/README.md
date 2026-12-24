@@ -9,15 +9,20 @@
 ([spec 0103](../../../../docs/specs/0103-shift-handover.md) §2–§4,
 [ADR-034](../../../../docs/adr/ADR-034-shift-handover.md), #1561).
 
-Серия (spec 0103 §11): **касса — модуль, миграция 0134, расчёт, редакции и экран «Касса»**
-(#1561) — хвосты (#1562) — печать (#1563) — **подписи в своей сессии — миграция 0147,
-состав смены и закрытие подписями** (#1564) — подтверждение коллеги (#1565) — **оплаты Opera:
-«Подтянуть из Opera», миграция 0142** (#1566).
-Маршрутов и экранов в модуле нет — экран в кабинете (`staff_portal/readme/handover.md`);
-событий модуль пока не публикует. Флаг раздела `TenantConfig.shift_handover.enabled`
-проверяет сам модуль: выключен — ERR-HANDOVER-001, и кабинет показывает прежний ручной бланк.
-Подписи смены в программе — второй флаг `shift_handover.signatures_enabled`: выключен — смену
-закрывает «Подписано на бумаге», как было.
+Хвосты (spec 0103 §5, #1562) — открытые позиции номера: оплата потом, депозит, ценности на
+хранении и другие виды. Хвост живёт от записи до закрытия с исходом, история только дописывается,
+«Зафиксировать» снимает хвосты в редакцию кассы без текста; у отеля с чтением Opera выезд гостя
+ставит хвосту отметку.
+
+Серия (spec 0103 §11): касса — модуль, миграция 0134, расчёт, редакции и экран «Касса» (#1561) —
+**хвосты, миграция 0146, вкладка «Хвосты»** (#1562) — печать (#1563) — **подписи в своей сессии —
+миграция 0147, состав смены и закрытие подписями** (#1564) — подтверждение коллеги (#1565) —
+**оплаты Opera: «Подтянуть из Opera», миграция 0142** (#1566). Маршрутов и экранов в модуле нет —
+экран в кабинете (`staff_portal/readme/handover.md`); событий модуль не публикует, подписан на
+`stay.checked_out`. Флаг раздела `TenantConfig.shift_handover.enabled` проверяет сам модуль:
+выключен — ERR-HANDOVER-001, и кабинет показывает прежний ручной бланк. Подписи смены
+в программе — второй флаг `shift_handover.signatures_enabled`: выключен — смену закрывает
+«Подписано на бумаге», как было.
 
 ## Состав
 
@@ -38,6 +43,14 @@
 | `history.py` | Список прошлых смен: красные, «исправлено после закрытия» с итогом до исправления, закрытые подписями |
 | `pms_pull.py` | «Подтянуть из Opera»: отчёт оплат порта PMS → строки `pms` черновика по `pms_payment_codes` |
 | `pms_kind.py` | Вид бланка подтянутой редакции при фиксации — по двум проверкам бланка «Не сходится» |
+| `tail_models.py` | Три тенантные таблицы хвостов; `TailKind`, `TailOutcome`, `TailEventKind` |
+| `tail_schemas.py` | Ввод (`TailInput`, `TailChange`, `TailNote`), чтение (`TailRead`, `TailEventRead`, `TailBoard`) |
+| `tail_store.py` | Разбор номера, суммы, валюты и сути (маска карт), шифртекст, замок хвоста, история |
+| `tails.py` | Записать, изменить, примечание, «Открыть заново», лист; связь с проживанием |
+| `tail_close.py` | Закрытие с исходом, подтверждение `platform/staff_confirm`, «Стереть текст» |
+| `tail_departure.py` | Подписчик `stay.checked_out`: `guest_left_at` хвостам проживания |
+| `tail_snapshot.py` | Хвосты в редакции кассы при «Зафиксировать» |
+| `tail_retention.py` | Стирание текста хвостов по сроку текстов гостя и по обращению |
 | `signature_models.py` | Таблица подписей `handover_signatures` (только вставка); `SignatureSide`, `SignatureMethod` |
 | `signature_schemas.py` | `Roster`, `SignatureRead`, `SignerOption`, `AwaitingSignature` |
 | `signature_reading.py` | Редакция под подпись, состав смены и подписи редакции |
@@ -74,6 +87,16 @@
   нет или отчёта не было — ERR-HANDOVER-006 (`not_configured` | `no_report`).
   `HandoverRead.pms_payments` — коды у отеля заданы, кнопка есть.
 - `list_handovers(staff, limit=62)` → `HandoverSummary`, старший.
+- Хвосты: `open_tail(staff, TailInput)`, `change_tail(staff, tail_id, TailChange)` — поле
+  `rooms` | `kind` | `amount` | `currency` | `text`, `add_note`, `reopen_tail`, `tail_board(staff)`
+  → `TailBoard` (открытые — выехавшие гости первыми, закрытые за идущую смену, итоги по
+  валютам). Закрытие: `close_tail(staff, tail_id, outcome)` — «Оплачено» и «Внесено по ошибке»
+  у хвоста без суммы; `begin_tail_close` / `complete_tail_close(…, answer)` — «Возвращено гостю»
+  (своё подтверждение), «Списано» и «Внесено по ошибке» у хвоста, у которого была сумма
+  (старший, ERR-HANDOVER-005); `needs_confirmation(tail, outcome)`. `erase_tail_text` — старший.
+- Кабинету: `count_departed_open()` — число у пункта меню, `stays_with_open_tails(stay_ids)` —
+  метка в карточке проживания. Воркеру: `on_stay_checked_out(event)`; ретеншну:
+  `clear_expired_tail_texts(cutoff)`.
 - Подписи смены (§6, #1564; при `signatures_enabled`, иначе ERR-HANDOVER-001):
   `signer_options(staff)` — кого можно поставить в состав (служба ресепшена любого уровня
   и менеджеры); строки `out.N` / `in.N` в `save_field` несут id из него, один человек —
@@ -88,7 +111,8 @@
 
 `TenantConfig.shift_handover` (`platform/shift_handover_config.py`, spec 0103 §10): `enabled`,
 `trial`, `shifts` (ключ, подпись, начало), `banks` — в порядке строк бланка, `denominations` —
-по убыванию, `fiscal_cash_line`, `currency`, `pms_payment_codes` — код оплаты Opera → банк
+по убыванию, `fiscal_cash_line`, `currency`, `tail_currencies` — иностранные валюты «Ценностей
+на хранении» (умолчание USD, EUR, RUB), `pms_payment_codes` — код оплаты Opera → банк
 бланка (до 32 кодов, код до 20 знаков, банк — из `banks`; пусто — «Подтянуть из Opera» нет),
 `signatures_enabled` — подписи смены в программе (#1564). Банки и коды задаёт суперадмин
 на сервере отеля; с пустым списком банков раздел не включается. Онбординг переносит блок
@@ -118,13 +142,26 @@
 миграции 0147 — правку подписи, подпись незамороженной редакции и удаление подписи; каскад от
 удаления отеля проходит. Срок хранения (`retention_days`, §8) приходит отдельным шагом.
 
+- `shift_tails` — хвост: `rooms` (до 24 знаков), `kind`, `amount` и `currency` (обе пусты или
+  обе есть), `had_amount`, суть шифртекстом, `outcome` (`NULL` — открыт), `stay_id` без FK
+  (граница модулей), `guest_left_at`, кто и когда записал и закрыл.
+- `shift_tail_events` — история: `opened` | `changed` («было → стало»; суть — шифртекстом) |
+  `note` | `closed` (исход, доказательство подтверждения) | `reopened` | `text_erased`.
+- `handover_tail_lines` — хвосты редакции кассы: id, номер, вид, сумма, валюта, исход и
+  `text_sha256`; входят в `content_sha256`, только когда есть, — хэш прежних редакций тот же.
+
+Триггеры миграции 0146: история не меняется и не удаляется, кроме обнуления текста; хвост с
+историей (есть у каждого) сам не удаляется; снимок вставляется только в незамороженную редакцию,
+не меняется и из замороженной не удаляется.
+
 ## Зависимости
 
 Kernel: `platform/config` (настройка отеля), `platform/field_encryption` (тексты, причина,
 доказательство), `platform/staff_confirm` (исправление после закрытия, хэш содержимого),
 `platform/staff_team` и `platform/staff_job_titles` (состав смены, снимок подписанта),
-`shared/db`, `shared/metrics`, порт PMS `shared/ports/pms` — отчёт оплат Opera (ADR-034 §6).
-Других доменных модулей не импортирует; терминалы и касса — без порта (NG-8).
+`shared/db`, `shared/metrics`, `shared/pii` (маска карт), порт PMS `shared/ports/pms` — отчёт
+оплат Opera (ADR-034 §6). Из доменных — только `modules/guests/api.py`: заселённое проживание
+номера и событие выезда; терминалы и касса — без порта (NG-8).
 
 Тесты «Подтянуть из Opera» — в корне: `tests/test_handover_pms_pull.py` (модуль) и
 `tests/test_handover_pms_screen.py` (экран). Им нужен Fake-адаптер PMS, а тестам модуля
@@ -135,7 +172,10 @@ Kernel: `platform/config` (настройка отеля), `platform/field_encry
 
 `shift_handover_total{tenant_id, outcome}` — `frozen` | `signed_on_paper` | `passed_on_paper` |
 `corrected_after_close` | `pulled_from_pms` | `signed_out` | `signed_in` | `signed_in_program`;
-`shift_handover_unexplained_total{tenant_id}` — зафиксировано с остатком. Логи
+`shift_handover_unexplained_total{tenant_id}` — зафиксировано с остатком;
+`shift_tails_open{tenant_id}` — открытые хвосты; `shift_tails_departed_open_total{tenant_id}` —
+гость выехал, хвост открыт. Логи хвостов `shift_tail.opened | changed | noted | closed |
+reopened | text_erased | guest_left | texts_expired` — id, вид, исход, id сотрудника. Логи
 `shift_handover.opened | frozen | reopened | closed | passed_on_paper | corrected_after_close |
 pulled_from_pms | signed` — id, номер редакции, вид бланка (у `frozen` — `kind_by_server`),
 исход проверок, у подтягивания — число банков и кодов отчёта без банка, у подписи — сторона
@@ -148,3 +188,9 @@ pulled_from_pms | signed` — id, номер редакции, вид бланк
 - **Новая формула проверки** — только по слову основателя: проверок ровно две (ADR-034 §3).
 - **Новое действие с передачей** — замок `store.locked`, проверка состояния, ERR-HANDOVER-002
   на чужом состоянии; замороженную редакцию не трогать — следующая редакция `copy_revision`.
+- **Новый вид хвоста** — значение `TailKind`, перечень `_KINDS` новой миграцией (VARCHAR со
+  списком значений), подпись в `staff_portal/handover_tails.KIND_LABELS`; валюта — правилом
+  `tail_store.checked_currency`.
+- **Новое действие с хвостом** — замок `tail_store.locked_tail`, строка истории `add_event`
+  (текст — только шифртекстом в `text`), правила исхода — под тем же замком, как в
+  `tail_close._close`.

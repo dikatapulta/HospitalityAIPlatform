@@ -23,6 +23,7 @@ from hospitality.staff_portal import (
     budgets,
     cabinet_mark,
     guest_undelivered_api,
+    handover_tails,
     memos,
     problem,
     shell,
@@ -124,6 +125,8 @@ async def hotel_page(
                 config,
                 open_requests=await shell.open_requests_count(staff, config),
                 memos_waiting=await memos.waiting_count(staff, config),
+                # «Гость выехал, хвост не закрыт» (spec 0103 §5) — у «Передачи смены».
+                tails_departed=await handover_tails.departed_count(staff, config),
                 several_hotels=len(memberships) > 1,
                 budgets=await budgets.nav_open(staff, config),
             ),

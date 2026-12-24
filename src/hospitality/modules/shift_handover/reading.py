@@ -203,9 +203,11 @@ def content_digest(
     kind: SheetKind,
     texts: Texts,
     lines: Sequence[HandoverLine],
+    tails: Sequence[Sequence[str | None]] = (),
 ) -> str:
-    """Хэш подписываемого содержимого редакции; суммы — с двумя знаками, строки — по ключу."""
-    content = {
+    """Хэш подписываемого содержимого редакции; суммы — с двумя знаками, строки — по ключу.
+    Хвосты (`tail_snapshot.py`) входят, только когда они есть: хэш прежних редакций тот же."""
+    content: dict[str, object] = {
         "tenant": str(handover.tenant_id),
         "handover": str(handover.id),
         "shift_date": handover.shift_date.isoformat(),
@@ -232,6 +234,8 @@ def content_digest(
     if revision.roster is not None:
         # Состав смены входит в подписываемое (§6, #1564); у редакции без него хэш прежний.
         content["roster"] = revision.roster
+    if tails:
+        content["tails"] = [list(tail) for tail in tails]
     if revision.pms_taken_at is not None and revision.pms_business_date is not None:
         # Только у подтянутой из Opera: хэш ручных редакций остаётся прежним.
         content["pms_report"] = {

@@ -277,6 +277,26 @@ DELETE FROM conversations WHERE id IN (<conv_ids>);
 COMMIT;
 ```
 
+Хвосты передачи смены ([spec 0103](../specs/0103-shift-handover.md) §8), если отель ведёт их
+в программе: открытый хвост номера гостя старший ресепшена или менеджер стирает сам — «Передача
+смены» → «Хвосты» → «Изменить и история» → «Стереть текст по обращению гостя». Закрытые хвосты
+на листе не видны — их суть и тексты истории стираются в psql (триггер истории пропускает ровно
+это обнуление; номер и суммы остаются):
+
+```sql
+BEGIN;
+-- RLS здесь не держит (§2): отель — явным условием, хвосты — сверить с отелем до UPDATE.
+-- Даты — без времени; день выезда входит (поздний выезд и штраф пишут как раз тогда).
+-- created_at — в UTC: хвост, записанный ночью, может стоять соседней датой — сверить и её.
+SELECT t.id, t.rooms, t.created_at, t.outcome FROM shift_tails t
+JOIN tenants n ON n.id = t.tenant_id
+WHERE n.slug = '<код отеля>' AND t.rooms LIKE '%<номер>%'
+  AND t.created_at >= '<заезд>'::date AND t.created_at < '<выезд>'::date + 1;
+UPDATE shift_tail_events SET text_ciphertext = NULL WHERE tail_id IN (<tail_ids>);
+UPDATE shift_tails SET text_ciphertext = NULL, text_erased_at = now() WHERE id IN (<tail_ids>);
+COMMIT;
+```
+
 Записи о согласии — строки `consent_records` — **не удаляются**: доказательство
 того, что обработка была законной; имени и идентификатора чата в них нет, срок —
 3 года с даты согласия ([spec 0032](../specs/0032-guest-text-retention.md) §6).

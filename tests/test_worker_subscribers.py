@@ -39,6 +39,7 @@ EXPECTED_SUBSCRIBERS = {
     "sales_mail.queued": ["hospitality.modules.sales.mail_send.deliver_queued_mail"],
     "sales_quote.status_changed": ["hospitality.modules.sales.task_rules.task_on_quote_status"],
     "sales_receipt.recorded": ["hospitality.modules.sales.task_rules.task_on_receipt"],
+    "stay.checked_out": ["hospitality.modules.shift_handover.tail_departure.on_stay_checked_out"],
     "staff.superadmin_acted": [
         "hospitality.platform.superadmin_alerts.build_superadmin_alert_handler"
         ".<locals>.notify_superadmin_acted",

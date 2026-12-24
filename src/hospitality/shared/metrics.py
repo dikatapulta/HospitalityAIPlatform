@@ -379,6 +379,18 @@ shift_handover_unexplained_total = Counter(
     "бланка «Не сходится» не ноль (spec 0103 §4)",
     labelnames=("tenant_id",),
 )
+shift_tails_open = Gauge(
+    "shift_tails_open",
+    "Открытые хвосты передачи смены отеля (spec 0103 §5, §9) — после каждого шага, меняющего "
+    "их число; отеля без хвостов в выдаче нет",
+    labelnames=("tenant_id",),
+)
+shift_tails_departed_open_total = Counter(
+    "shift_tails_departed_open_total",
+    "Хвосты, чей гость выехал, а хвост не закрыт (spec 0103 §5, «Выезд»): отметка подписчика "
+    "выезда у отеля с чтением Opera",
+    labelnames=("tenant_id",),
+)
 sales_first_reply_seconds = Histogram(
     "sales_first_reply_seconds",
     "Время первого ответа на запрос отдела продаж в рабочих секундах отдела (spec 0098 §8–§9): "
@@ -897,6 +909,20 @@ def record_shift_handover_unexplained() -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
+
+
+def set_shift_tails_open(count: int) -> None:
+    """Число открытых хвостов отеля (зовёт modules/shift_handover, spec 0103 §9)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_tails_open.labels(tenant_id=tenant_label).set(count)
+
+
+def record_shift_tails_departed_open(count: int = 1) -> None:
+    """Учесть хвосты, оставшиеся открытыми при выезде гостя (spec 0103 §5)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_tails_departed_open_total.labels(tenant_id=tenant_label).inc(count)
 
 
 def record_sales_first_reply(department: str, seconds: float) -> None:

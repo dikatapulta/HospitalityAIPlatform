@@ -107,6 +107,9 @@ from hospitality.modules.shift_handover import (
 from hospitality.modules.shift_handover import (
     signature_models as shift_handover_signature_models,  # noqa: F401  (spec 0103 §6)
 )
+from hospitality.modules.shift_handover import (
+    tail_models as shift_handover_tail_models,  # noqa: F401  (spec 0103 §5, хвосты)
+)
 from hospitality.modules.showroom import (
     models as showroom_models,  # noqa: F401  (spec 0069)
 )
