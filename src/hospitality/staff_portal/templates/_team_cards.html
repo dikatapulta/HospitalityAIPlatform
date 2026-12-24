@@ -116,6 +116,7 @@
       <p class="hint">{{ name_texts.hint }}</p>
       {{ manager_password("name-password-" ~ member.user_id, hint=name_texts.password_hint) }}
       <p class="error" data-job-title-error role="alert" hidden></p>
+      <p class="error" data-unsaved role="alert" hidden>{{ name_texts.unsaved }}</p>
       <div class="request-actions">
         <button type="submit" class="btn btn-secondary">{{ name_texts.save }}</button>
       </div>
@@ -130,6 +131,7 @@
       <p class="hint">{{ job_title_texts.hint }}</p>
       {{ manager_password("job-title-password-" ~ member.user_id, hint=job_title_texts.password_hint) }}
       <p class="error" data-job-title-error role="alert" hidden></p>
+      <p class="error" data-unsaved role="alert" hidden>{{ job_title_texts.unsaved }}</p>
       <div class="request-actions">
         <button type="submit" class="btn btn-secondary">{{ job_title_texts.save }}</button>
       </div>
@@ -151,6 +153,7 @@
       {% endif %}
       {{ manager_password("memo-stage-password-" ~ member.user_id, hint=memo_stage_texts.password_hint) }}
       <p class="error" data-job-title-error role="alert" hidden></p>
+      <p class="error" data-unsaved role="alert" hidden>{{ memo_stage_texts.unsaved }}</p>
       <div class="request-actions">
         <button type="submit" class="btn btn-secondary">{{ memo_stage_texts.save }}</button>
       </div>
@@ -172,8 +175,9 @@
       {% else %}
       {{ manager_password("password-" ~ member.user_id) }}
       {% endif %}
+      <p class="error" data-unsaved role="alert" hidden>{{ access_texts.unsaved }}</p>
       <div class="request-actions">
-        <button type="submit" class="btn btn-primary">Сохранить</button>
+        <button type="submit" class="btn btn-primary">{{ access_texts.save }}</button>
       </div>
     </form>
     {% endif %}

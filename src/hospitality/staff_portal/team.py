@@ -82,6 +82,11 @@ NAME_HINT: Final = (
     "а не новое имя."
 )
 NAME_SAVE: Final = "Сохранить имя"
+# Правка осталась в своей форме, а нажата другая кнопка (#1813; тексты — запись
+# founder-review PR #1815).
+NAME_UNSAVED: Final = f"Новое имя ещё не сохранено. Нажмите «{NAME_SAVE}»."
+ACCESS_SAVE: Final = "Сохранить уровень и службы"
+ACCESS_UNSAVED: Final = f"Уровень и службы ещё не сохранены. Нажмите «{ACCESS_SAVE}»."
 
 # Должность для печати записок (spec 0077 §5.1; тексты — запись founder-review PR #1232).
 JOB_TITLE_LABEL: Final = "Должность"
@@ -89,6 +94,7 @@ JOB_TITLE_HINT: Final = (
     "Печатается в служебных записках перед именем. Пусто — на печати уровень и службы."
 )
 JOB_TITLE_SAVE: Final = "Сохранить должность"
+JOB_TITLE_UNSAVED: Final = f"Новая должность ещё не сохранена. Нажмите «{JOB_TITLE_SAVE}»."
 JOB_TITLE_FAILED: Final = "Не получилось сохранить. Попробуйте ещё раз."
 
 # Этап подписи записок (spec 0077 §3.0, #1278; тексты — founder-review PR #1280).
@@ -101,6 +107,7 @@ MEMO_STAGE_HINT: Final = (
     "или нет этапа, и снять его нельзя."
 )
 MEMO_STAGE_SAVE: Final = "Сохранить этап"
+MEMO_STAGE_UNSAVED: Final = f"Изменения этапа ещё не сохранены. Нажмите «{MEMO_STAGE_SAVE}»."
 MEMO_STAGE_CHIP: Final = "этап {stage}"
 MEMO_STAGE_CHIP_REQUIRED: Final = "этап {stage}, обязательный"
 # Отметка «Руководство» у старшего (#1394; тексты — ответ основателя 10.12 через консультанта).
@@ -456,6 +463,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": NAME_HINT,
             "password_hint": NAME_PASSWORD_HINT,
             "save": NAME_SAVE,
+            "unsaved": NAME_UNSAVED,
             "failed": JOB_TITLE_FAILED,
         },
         "job_title_texts": {
@@ -464,8 +472,10 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": JOB_TITLE_HINT,
             "password_hint": JOB_TITLE_PASSWORD_HINT,
             "save": JOB_TITLE_SAVE,
+            "unsaved": JOB_TITLE_UNSAVED,
             "failed": JOB_TITLE_FAILED,
         },
+        "access_texts": {"save": ACCESS_SAVE, "unsaved": ACCESS_UNSAVED},
         "memo_stage_texts": {
             "label": MEMO_STAGE_LABEL,
             "none": MEMO_STAGE_NONE,
@@ -473,6 +483,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": MEMO_STAGE_HINT,
             "password_hint": MEMO_STAGE_PASSWORD_HINT,
             "save": MEMO_STAGE_SAVE,
+            "unsaved": MEMO_STAGE_UNSAVED,
             "choices": list(range(1, MAX_MEMO_STAGE + 1)),
             "leadership": LEADERSHIP_LABEL,
             "leadership_hint": LEADERSHIP_HINT,

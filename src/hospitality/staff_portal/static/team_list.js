@@ -56,11 +56,15 @@
   });
 
   /* Перезагрузка после действия: сначала шаг карточки из истории, иначе после
-   * перезагрузки «Назад» вёл бы на ту же страницу. */
-  function reload() {
+   * перезагрузки «Назад» вёл бы на ту же страницу. `saved` — сохранённая форма:
+   * правки остальных переживают перезагрузку (team_unsaved.js, #1813). */
+  function reload(saved) {
     var id = openId();
     try {
-      if (id) sessionStorage.setItem(REOPEN_KEY, id);
+      if (id) {
+        sessionStorage.setItem(REOPEN_KEY, id);
+        window.TeamUnsaved.keep(id, saved);
+      }
     } catch (error) {
       /* хранилище закрыто — карточка просто не откроется снова */
     }
