@@ -134,6 +134,9 @@ LOCAL_ENVIRONMENT: Final = "dev"
 # Банки кассы передачи смены демо-отеля (spec 0103 §9): выдуманные — банки отеля задаёт
 # суперадмин на его сервере, в репозитории их нет.
 DEMO_HANDOVER_BANKS: Final = ("Демо-банк Север", "Демо-банк Юг", "Демо-банк Восток")
+# Коды оплаты Opera демо-отеля (spec 0103 §7): выдуманные, по одному на банк — кнопка
+# «Подтянуть из Opera» видна; отчёта у Fake staging нет, она отвечает «ещё не было».
+DEMO_PMS_PAYMENT_CODES: Final = ("DEMO-N", "DEMO-S", "DEMO-E")
 
 # Вымышленный кодекс демо-отеля: разметка «Наставника» без данных настоящего
 # отеля — репозиторий публичный.
@@ -206,14 +209,20 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
 
 def _with_shift_handover(config: TenantConfig) -> TenantConfig:
     """Касса передачи смены (spec 0103 §9): флаг — внутри блока, общий проход `*_enabled`
-    его не видит; без банков раздел не включается — демо-отелю выдуманные."""
+    его не видит; без банков раздел не включается — демо-отелю выдуманные, как и коды оплаты
+    Opera (§7) у демо-банков."""
     rules = config.shift_handover
-    if rules.enabled:
+    banks = rules.banks or DEMO_HANDOVER_BANKS
+    codes = rules.pms_payment_codes
+    if not codes and banks == DEMO_HANDOVER_BANKS:
+        codes = dict(zip(DEMO_PMS_PAYMENT_CODES, banks, strict=True))
+    if rules.enabled and codes == rules.pms_payment_codes:
         return config
     enabled = ShiftHandoverConfig.model_validate(
-        {**rules.model_dump(), "enabled": True, "banks": rules.banks or DEMO_HANDOVER_BANKS}
+        {**rules.model_dump(), "enabled": True, "banks": banks, "pms_payment_codes": codes}
     )
-    logger.info("staging_section_flag_enabled", flag="shift_handover.enabled")
+    if not rules.enabled:
+        logger.info("staging_section_flag_enabled", flag="shift_handover.enabled")
     return config.model_copy(update={"shift_handover": enabled})
 
 

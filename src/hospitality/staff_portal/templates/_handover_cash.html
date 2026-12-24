@@ -4,7 +4,9 @@
    [data-check] получают текст от сервера — контекст handover_cash.sheet_context, правка поля —
    static/handover.js. Срок источника — подпись под колонкой (.hs-term); разница по банку —
    строкой под таблицей только для экрана (.hs-screen-only). Плашки «ЧЕРНОВИК — не подписывать» и
-   «ПРОБНЫЙ», внизу — редакция и код хэша. #}
+   «ПРОБНЫЙ», внизу — редакция и код хэша. Подпись колонки «Опера» и пометки у её сумм —
+   _handover_pms.html (#1566). #}
+{% import "_handover_pms.html" as opera %}
 {% macro field(name, kind="amount", cls="") -%}
 <input class="hs-input{% if kind != 'text' %} hs-num{% endif %} {{ cls }}" data-field="{{ name }}" value="{{ values.get(name, '') }}"
        {% if kind == "amount" %}inputmode="decimal"{% elif kind == "count" %}inputmode="numeric"{% endif %}
@@ -34,13 +36,13 @@
       <table class="sheet-table sheet-banks sheet-banks-two">
         <thead>
           <tr><th scope="col">БАНК</th><th scope="col" class="num">ОПЕРА, ТГ</th><th scope="col" class="num">X-ОТЧЁТ, ТГ</th></tr>
-          <tr class="hs-term"><th></th><th class="num">Opera — за бизнес-дату</th><th class="num">Терминал — с 00:00</th></tr>
+          <tr class="hs-term"><th></th><th class="num">{{ opera.term(pms) }}</th><th class="num">Терминал — с 00:00</th></tr>
         </thead>
         <tbody>
           {% for bank in banks %}
           <tr{% if loop.index == 2 %} class="sheet-zebra"{% endif %}>
             <th scope="row">{{ bank }}</th>
-            <td class="num">{{ field("pms." ~ bank) }}</td>
+            <td class="num">{{ field("pms." ~ bank) }}{{ opera.mark(pms, cells, bank) }}</td>
             <td class="num">{{ field("terminal." ~ bank) }}</td>
           </tr>
           {% endfor %}
