@@ -48,6 +48,7 @@ from hospitality.platform.models import Tenant
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
+from hospitality.shared.hash_slots import HashBusyError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_guest_rate_limited, record_guest_web_session
 from hospitality.shared.ratelimit import consume_rate_limit, peek_rate_limit
@@ -91,6 +92,11 @@ _CODE_RATE_LIMITED_TEXT = (
     "Тым көп әрекет жасалды. Кейінірек қайталап көріңіз немесе ресепшенге хабарласыңыз.\n"
     "Слишком много попыток. Попробуйте позже или обратитесь на ресепшен.\n"
     "Too many attempts. Please try again later or contact the reception."
+)
+_HASH_BUSY_TEXT = (
+    "Қазір кірушілер көп. Бір минуттан кейін қайталап көріңіз.\n"
+    "Сейчас много входов одновременно. Попробуйте ещё раз через минуту.\n"
+    "Too many sign-ins right now. Please try again in a minute."
 )
 _BINDLINK_EXPIRED_TEXT = (
     "Бұл QR-код енді жарамсыз — ресепшенге хабарласыңыз.\n"
@@ -266,17 +272,22 @@ async def start_session(
         room_number=room_number,
     )
 
-    grant = await guests_api.start_guest_session(
-        guests_api.GuestSessionStart(
-            room_number=room_number,
-            code=code,
-            identity_kind=guests_api.WEB_IDENTITY_KIND,
-            # У веба нет внешнего провайдера с готовым id: идентичность клиента
-            # рождается здесь (каждая привязка — своя, ADR-008 §3).
-            identity_external_id=str(uuid.uuid4()),
-            consent_version=CONSENT_VERSION,
+    try:
+        grant = await guests_api.start_guest_session(
+            guests_api.GuestSessionStart(
+                room_number=room_number,
+                code=code,
+                identity_kind=guests_api.WEB_IDENTITY_KIND,
+                # У веба нет внешнего провайдера с готовым id: идентичность клиента
+                # рождается здесь (каждая привязка — своя, ADR-008 §3).
+                identity_external_id=str(uuid.uuid4()),
+                consent_version=CONSENT_VERSION,
+            )
         )
-    )
+    except HashBusyError as busy:
+        # Место bcrypt не освободилось (#1765): код не проверялся. Тот же код каталога,
+        # текст — трёхъязычный: страница гостя показывает `message` как есть.
+        raise AppError(code=busy.code, message=_HASH_BUSY_TEXT, status_code=429) from None
     if grant is None:
         record_guest_web_session("rejected")
         raise AppError(code=ERR_WEB_CODE_REJECTED, message=_CODE_REJECTED_TEXT, status_code=403)

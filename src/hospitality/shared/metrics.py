@@ -167,6 +167,11 @@ staff_logins_total = Counter(
     "Попытки входа в кабинет персонала (spec 0033 §9): ok | rejected | rate_limited",
     labelnames=("outcome",),
 )
+hash_busy_total = Counter(
+    "hash_busy_total",
+    "Отказы «занято»: дорогой хэш не дождался места (shared/hash_slots.py, #1765): argon2 | bcrypt",
+    labelnames=("kind",),
+)
 staff_checkins_total = Counter(
     "staff_checkins_total",
     "Заселения со страницы кабинета (spec 0033 §9)",
@@ -671,6 +676,12 @@ def record_telegram_reply_undelivered(outcome: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     telegram_replies_undelivered_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def record_hash_busy(kind: str) -> None:
+    """Учесть отказ «занято» дорогого хэша (зовёт shared/hash_slots.py): без тенанта —
+    место общее на процесс, отказ касается всех отелей разом."""
+    hash_busy_total.labels(kind=kind).inc()
 
 
 def record_staff_login(outcome: str) -> None:

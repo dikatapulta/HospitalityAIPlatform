@@ -28,6 +28,7 @@ from hospitality.platform.staff_password_policy import (
 from hospitality.shared.clientip import client_network
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import ERR_HASH_BUSY
 from hospitality.shared.humanize import plural
 from hospitality.shared.logging import get_logger
 
@@ -92,6 +93,8 @@ AUTH_ERROR_MESSAGES: Final[dict[str, str]] = {
         "Слишком много неудачных попыток входа. Подождите несколько минут "
         "или войдите с устройства, на котором уже входили."
     ),
+    # Место argon2 не освободилось (#1765): пароль не проверялся, бюджет цел.
+    ERR_HASH_BUSY: "Сейчас много входов одновременно. Подождите минуту и попробуйте ещё раз.",
     ERR_AUTH_PASSWORD_TOO_SHORT: "Пароль должен быть не короче 8 символов.",
     # Текст #967 — решение по рекомендации окна, docs/founder-review.
     ERR_AUTH_PASSWORD_GUESSABLE: (

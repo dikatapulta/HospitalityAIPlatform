@@ -61,6 +61,7 @@ from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, hash_slot
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_staff_login
 from hospitality.shared.tenancy import current_tenant_id_or_none
@@ -271,7 +272,8 @@ async def login(
     Отказы: ERR-AUTH-012 (не тот формат — до поиска и без траты бюджета:
     пароль не проверялся, а формат не секрет), ERR-AUTH-001 (нет логина /
     неверный пароль — неразличимы, время выравнено), ERR-AUTH-005
-    (деактивирован), ERR-AUTH-006 (rate-limit). Каждый логин — новая сессия
+    (деактивирован), ERR-AUTH-006 (rate-limit), ERR-PLATFORM-015 (место argon2 не
+    освободилось — пароль не проверялся, бюджет цел). Каждый логин — новая сессия
     (второе устройство — норма); отзыв разом — деактивация.
 
     Бюджет попыток тратят только отказы ERR-AUTH-001 (`LoginAttempt.failed`,
@@ -286,6 +288,31 @@ async def login(
     """
     staff_login = require_login_format(staff_login)
     device_key = await known_device_key(device_token, tenant_id, staff_login)
+    # Место argon2 — до резерва попытки и до транзакции (staff_credentials, #1765):
+    # отказ «занято» не тратит бюджет и не держит соединение базы.
+    async with hash_slot(HashKind.ARGON2):
+        return await _login_in_slot(
+            tenant_id,
+            staff_login,
+            password,
+            client_ip=client_ip,
+            remember=remember,
+            device_token=device_token,
+            device_key=device_key,
+        )
+
+
+async def _login_in_slot(
+    tenant_id: uuid.UUID,
+    staff_login: str,
+    password: str,
+    *,
+    client_ip: str,
+    remember: bool,
+    device_token: str | None,
+    device_key: str | None,
+) -> StaffSessionGrant:
+    """Тело `login` под занятым местом argon2: резерв попытки, пароль, сессия."""
     attempt = await reserve_login_attempt(tenant_id, staff_login, client_ip, device_key=device_key)
     token = secrets.token_urlsafe(32)
     async with platform_session_scope() as session:
