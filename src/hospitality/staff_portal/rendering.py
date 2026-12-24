@@ -106,6 +106,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Печатный лист записки и логотип на нём (spec 0077 §5.1).
     ("memo_print.css", _CSS, "memo_print_css_version"),
     ("memo_logo.js", _JS, "memo_logo_js_version"),
+    # Знак отеля в кабинете и иконка приложения (spec 0115 §5): карточка экрана «Шаблоны».
+    ("cabinet_mark.js", _JS, "cabinet_mark_js_version"),
     ("checkin.js", _JS, "checkin_js_version"),
     # Страница заселения (кабинет v3, #641): форма, панели и карточка комнаты.
     ("checkin.css", _CSS, "checkin_css_version"),
@@ -178,8 +180,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # свой маршрут `/staff/sw.js` — его область обязана покрывать весь `/staff/`.
     ("push.js", _JS, "push_js_version"),
     ("sw.js", _JS, "sw_js_version"),
-    # Ссылкам манифеста на иконки версию ставит `_with_versions`: новая картинка —
-    # в тот же файл.
+    # Общие манифест и иконки (рисунок — icon-source.svg): отель со своим знаком получает
+    # свои (`cabinet_mark.py`, spec 0115). Ссылкам манифеста на иконки версию ставит
+    # `_with_versions`: новая картинка — в тот же файл.
     ("manifest.webmanifest", _MANIFEST, "manifest_version"),
     ("icon-192.png", _PNG, "icon_192_version"),
     ("icon-512.png", _PNG, "icon_512_version"),

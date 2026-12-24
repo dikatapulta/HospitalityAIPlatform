@@ -35,7 +35,8 @@
 - **iPhone** — только iOS/iPadOS 16.4+ и только веб-приложение с экрана «Домой»: манифест с
   `display: standalone`, разрешение — по нажатию пользователя (webkit.org/blog/13878). В Safari
   кабинет показывает подсказку, как добавить его на экран «Домой»; на старой iOS — «нужна 16.4».
-- **Манифест** — статический `/staff/static/manifest.webmanifest`, `start_url` и `scope` —
+- **Манифест** — статический `/staff/static/manifest.webmanifest` (отель настроил свой знак или
+  подпись — свой, [spec 0115](0115-cabinet-hotel-mark.md) §4), `start_url` и `scope` —
   `/staff/`: вход по коду отеля (spec 0037) приводит в свой кабинет, отдельный анонимный
   маршрут на отель не нужен. Иконки — PNG 192/512 и `apple-touch-icon` 180.
 - **Service worker** — `/staff/sw.js`, область `/staff/`. Обработчика `fetch` нет: кабинет не

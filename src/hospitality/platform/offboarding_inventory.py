@@ -213,6 +213,7 @@ FILE_PURPOSES: Final[Mapping[FilePurpose, str]] = MappingProxyType(
         FilePurpose.MENU_PHOTO: "фото блюд и товаров",
         FilePurpose.HOTEL_LOGO: "знак отеля в чате гостя",
         FilePurpose.DOCUMENT_LOGO: "логотип на бумагах отеля",
+        FilePurpose.CABINET_MARK: "знак отеля в кабинете и иконки приложения",
         FilePurpose.MEMO_DEMAND: "фото требований объяснения",
         FilePurpose.MEMO_ATTACHMENT: "вложения служебных записок",
         FilePurpose.SALES_ATTACHMENT: "вложения писем отдела продаж",

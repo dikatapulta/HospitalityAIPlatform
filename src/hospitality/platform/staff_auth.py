@@ -253,6 +253,19 @@ async def find_hotel(slug: str) -> StaffHotel | None:
     return StaffHotel(tenant_id=tenant.id, slug=tenant.slug, name=tenant.name)
 
 
+async def sole_hotel() -> StaffHotel | None:
+    """Единственный отель сервера; отелей несколько или ни одного — None (spec 0115 §4).
+
+    На сервере одного отеля общий адрес входа — тоже его страница: значок «На экран „Домой“»
+    берётся с неё."""
+    async with platform_session_scope() as session:
+        tenants = (await session.scalars(select(Tenant).limit(2))).all()
+    if len(tenants) != 1:
+        return None
+    tenant = tenants[0]
+    return StaffHotel(tenant_id=tenant.id, slug=tenant.slug, name=tenant.name)
+
+
 async def login(
     tenant_id: uuid.UUID,
     staff_login: str,

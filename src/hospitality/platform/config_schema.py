@@ -20,6 +20,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
+from hospitality.platform.cabinet_mark import CabinetMark
 from hospitality.platform.config_values import LOCAL_TIME_PATTERN
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_facts import HotelFact, ensure_valid_hotel_facts
@@ -231,6 +232,9 @@ class TenantConfig(RequestSettings):
     # `document_logo`, грузит менеджер; `None` — нет. Гостю не виден — знак чата живёт в
     # `guest_chat_look`. Онбординг переносит (класс #177). Аддитивно → версия 1.
     document_logo_file_id: uuid.UUID | None = None
+    # Знак отеля в шапке и на входе кабинета, фон и подпись иконки приложения (spec 0115) —
+    # `cabinet_mark.py`, ставит менеджер. Онбординг переносит (класс #177). Аддитивно → версия 1.
+    cabinet_mark: CabinetMark = CabinetMark()
     # «Помощник» кабинета персонала (spec 0094 §2): `false` — кнопки нет, вопрос отвечает 404.
     # Ставит суперадмин на «Разделах отеля» (раздел включает Исполнитель по договору); в
     # профиле отеля поля нет — онбординг переносит (класс #177). Аддитивно → версия 1.

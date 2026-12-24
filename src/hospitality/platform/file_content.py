@@ -43,6 +43,8 @@ class FilePurpose(enum.StrEnum):
     REQUEST_PHOTO = "request_photo"  # фото к заявке (#82)
     HOTEL_LOGO = "hotel_logo"  # знак отеля в шапке гостевого чата (spec 0066 §4)
     DOCUMENT_LOGO = "document_logo"  # логотип на печатных бумагах отеля (spec 0077 §5.1)
+    # Знак отеля в кабинете и собранные из него иконки приложения (spec 0115).
+    CABINET_MARK = "cabinet_mark"
     MEMO_DEMAND = "memo_demand"  # фото бумажного требования объяснения (spec 0077 §6)
     MEMO_ATTACHMENT = "memo_attachment"  # вложение служебной записки (spec 0077 §5.2)
     SALES_ATTACHMENT = "sales_attachment"  # вложение письма отдела продаж (spec 0100 §3)
@@ -110,6 +112,8 @@ PURPOSE_RULES: dict[FilePurpose, PurposeRules] = {
     FilePurpose.HOTEL_LOGO: PurposeRules(frozenset({FileKind.IMAGE}), 256),
     # Логотип на бумаге — около 36 мм шириной: 1024 px — с запасом на 600 точек на дюйм.
     FilePurpose.DOCUMENT_LOGO: PurposeRules(frozenset({FileKind.IMAGE}), 1024),
+    # Из знака собирается иконка 512 px (`file_icons.py`): запас вдвое — чёткие тонкие линии.
+    FilePurpose.CABINET_MARK: PurposeRules(frozenset({FileKind.IMAGE}), 1024),
     FilePurpose.GUEST_DOCUMENT: PurposeRules(
         frozenset({FileKind.IMAGE, FileKind.PDF, FileKind.DOCX}), 1600
     ),

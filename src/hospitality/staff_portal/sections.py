@@ -73,11 +73,31 @@ _ACTIONS: Final[dict[str, tuple[CabinetSection, ...]]] = {
 # устройства и «гостю не ушло сообщение» (spec 0102 §4.2), экран самого набора
 # (`hotel_sections.py`, только суперадмин), «Помощник» (кнопка на каждой странице
 # и «Без ответа» суперадмина, spec 0094), «Сообщить о проблеме» (ссылка в подвале
-# каждой страницы и список суперадмина, spec 0097) и сигнал — он сам молчит о
+# каждой страницы и список суперадмина, spec 0097), знак отеля и манифест приложения
+# (они в голове каждой страницы, spec 0115) и сигнал — он сам молчит о
 # закрытых разделах (`signal.build_signal`).
-_COMMON_PAGES: Final = frozenset({"", "login", "superadmin", "sections", "help", "problem"})
+_COMMON_PAGES: Final = frozenset(
+    {
+        "",
+        "login",
+        "superadmin",
+        "sections",
+        "help",
+        "problem",
+        "mark",
+        "manifest.webmanifest",
+    }
+)
 _COMMON_ACTIONS: Final = frozenset(
-    {"session", "push", "passkey-notice", "guest-undelivered", "sections", "help"}
+    {
+        "session",
+        "push",
+        "passkey-notice",
+        "guest-undelivered",
+        "sections",
+        "help",
+        "cabinet-mark",
+    }
 )
 _SIGNAL: Final = ["api", "requests", "signal"]
 
