@@ -30,6 +30,8 @@ from hospitality.modules.shift_handover.models import (
     ShiftHandover,
 )
 from hospitality.modules.shift_handover.schemas import BlankRead, HandoverRead, RevisionRead
+from hospitality.modules.shift_handover.signature_reading import roster_read
+from hospitality.modules.shift_handover.signature_schemas import SignatureRead
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.staff_confirm import content_sha256
@@ -154,6 +156,7 @@ def revision_read(
             else None
         ),
         after_close=revision.after_close,
+        roster=roster_read(revision),
         pms_business_date=revision.pms_business_date,
         pms_taken_at=revision.pms_taken_at,
         pms_report_fields=tuple(
@@ -169,6 +172,7 @@ def handover_read(
     revision: HandoverRevision,
     lines: Sequence[HandoverLine],
     config: ShiftHandoverConfig,
+    signed: tuple[int, tuple[SignatureRead, ...]] | None = None,
 ) -> HandoverRead:
     blank = blank_of(config, lines)
     label = next((shift.label for shift in config.shifts if shift.key == handover.shift_key), "")
@@ -183,6 +187,8 @@ def handover_read(
         closed_at=handover.closed_at,
         closed_by_user_id=handover.closed_by_user_id,
         trial=config.trial,
+        signed_revision=signed[0] if signed is not None else None,
+        signatures=signed[1] if signed is not None else (),
         pms_payments=bool(config.pms_payment_codes),
     )
 
@@ -225,6 +231,9 @@ def content_digest(
         "card_unexplained": _money(revision.card_unexplained),
         "cash_difference": _money(revision.cash_difference),
     }
+    if revision.roster is not None:
+        # Состав смены входит в подписываемое (§6, #1564); у редакции без него хэш прежний.
+        content["roster"] = revision.roster
     if tails:
         content["tails"] = [list(tail) for tail in tails]
     if revision.pms_taken_at is not None and revision.pms_business_date is not None:

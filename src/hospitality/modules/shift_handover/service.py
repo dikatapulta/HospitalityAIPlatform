@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from functools import partial
 from typing import TYPE_CHECKING
 
 from sqlalchemy import delete
@@ -54,6 +55,7 @@ from hospitality.modules.shift_handover.reading import (
     store_texts,
     texts_of,
 )
+from hospitality.modules.shift_handover.roster import prefill, save_slot, seal_roster
 from hospitality.modules.shift_handover.schemas import FieldChange, HandoverRead
 from hospitality.modules.shift_handover.store import ensure, locked, read_in_session
 from hospitality.modules.shift_handover.tail_snapshot import snapshot_tails
@@ -94,8 +96,14 @@ async def open_handover(staff: StaffContext, shift_date: date, shift_key: str) -
 
 
 async def _open(staff: StaffContext, desk: Desk, shift_date: date, shift_key: str) -> HandoverRead:
+    # Подписи в программе (§6): новый черновик получает «Сдают» — принявших прошлую смену.
+    on_create = (
+        partial(prefill, desk.config, shift_date, shift_key)
+        if desk.config.signatures_enabled
+        else None
+    )
     async with session_scope() as session:
-        handover = await ensure(session, staff, shift_date, shift_key)
+        handover = await ensure(session, staff, shift_date, shift_key, on_create)
         return await read_in_session(session, desk, handover)
 
 
@@ -140,6 +148,8 @@ async def save_field(
         elif name == FIELD_NOTE:
             texts = texts_of(revision)
             store_texts(revision, Texts(clean_text(value, MAX_NOTE_CHARS), texts.out, texts.into))
+        elif slot is not None and desk.config.signatures_enabled:
+            await save_slot(revision, *slot, value)
         elif slot is not None:
             side, index = slot
             text = clean_text(value, MAX_NAME_CHARS)
@@ -233,6 +243,10 @@ async def freeze(staff: StaffContext, handover_id: uuid.UUID) -> HandoverRead:
         )
         if numbers.other != 0 and not texts.note:
             raise bad_value("note_required")
+        if desk.config.signatures_enabled:
+            texts = await seal_roster(revision, texts)
+        else:
+            revision.roster = None
         store_texts(revision, texts)
         revision.card_unexplained = numbers.card_check.amount if numbers.card_check else None
         revision.cash_difference = numbers.cash_check.amount if numbers.cash_check else None

@@ -33,6 +33,7 @@ from sqlalchemy import (
     Uuid,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from hospitality.shared.db import Base, UTCDateTime, utc_now
@@ -160,6 +161,9 @@ class HandoverRevision(Base):
     correction_reason_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     after_close: Mapped[bool] = mapped_column(Boolean(), default=False)
     proof_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    # Состав смены (§6, #1564): {"out": [id | None, …], "in": […]} по строкам бланка; NULL —
+    # подписей в программе у редакции нет. Входит в хэш замороженной редакции (`roster.py`).
+    roster: Mapped[dict[str, list[str | None]] | None] = mapped_column(JSONB(none_as_null=True))
     # «Подтянуть из Opera» (§7, миграция 0142): бизнес-дата и время снимка отчёта оплат.
     # Заполнены — вид бланка ставит сервер (ADR-034 §3); пусто — суммы Opera вписаны руками.
     pms_business_date: Mapped[date | None] = mapped_column(Date())

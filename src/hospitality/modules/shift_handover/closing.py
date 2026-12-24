@@ -3,8 +3,9 @@
 - «Исправить» до закрытия — следующая редакция копией замороженной, передача снова `draft`;
   прежняя редакция остаётся как есть. Причина необязательна: до закрытия бумагу ещё не
   подписали.
-- «Подписано на бумаге» — принимающая смена закрывает замороженную передачу: подписей в
-  программе на этом шаге нет (§4, «Закрытие»).
+- «Подписано на бумаге» — принимающая смена закрывает замороженную передачу, когда подписей
+  в программе у отеля нет (§4, «Закрытие»); с ними (`signatures_enabled`) смену закрывают
+  подписи (`signing.py`), и кнопки нет — ERR-HANDOVER-002.
 - «Передана на бумаге» — старший ресепшена или менеджер отмечает смену, прошедшую мимо
   программы; ставится вместо незакрытой передачи, в том числе ещё не открытой.
 """
@@ -59,7 +60,7 @@ async def sign_on_paper(staff: StaffContext, handover_id: uuid.UUID) -> Handover
     desk = await load_desk(staff)
     async with session_scope() as session:
         handover = await locked(session, handover_id)
-        if handover.status is not HandoverStatus.FROZEN:
+        if handover.status is not HandoverStatus.FROZEN or desk.config.signatures_enabled:
             raise wrong_state()
         handover.status = HandoverStatus.CLOSED
         handover.closed_at = utc_now()

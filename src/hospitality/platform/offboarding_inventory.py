@@ -122,6 +122,7 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "shift_tails",
             "shift_tail_events",
             "handover_tail_lines",
+            "handover_signatures",
         ),
     ),
     (

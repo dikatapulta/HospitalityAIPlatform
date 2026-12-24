@@ -5,12 +5,23 @@
    static/handover.js. Срок источника — подпись под колонкой (.hs-term); разница по банку —
    строкой под таблицей только для экрана (.hs-screen-only). Плашки «ЧЕРНОВИК — не подписывать» и
    «ПРОБНЫЙ», внизу — редакция и код хэша. Подпись колонки «Опера» и пометки у её сумм —
-   _handover_pms.html (#1566). #}
+   _handover_pms.html (#1566). С подписями смены в программе (roster_mode, #1564) строка
+   подписи черновика — выбор из списка состава (signer_options), у замороженной — имя
+   и отметка «✓ в программе …» / «не подписал(а) в программе» (sign_marks). #}
 {% import "_handover_pms.html" as opera %}
 {% macro field(name, kind="amount", cls="") -%}
 <input class="hs-input{% if kind != 'text' %} hs-num{% endif %} {{ cls }}" data-field="{{ name }}" value="{{ values.get(name, '') }}"
        {% if kind == "amount" %}inputmode="decimal"{% elif kind == "count" %}inputmode="numeric"{% endif %}
        autocomplete="off" aria-label="{{ name }}"{% if not actions.edit %} readonly{% endif %}>
+{%- endmacro %}
+{% macro signer(key, label, name) -%}
+{% if roster_mode and actions.edit %}
+<select class="hs-input hs-signer" data-field="{{ key }}" aria-label="{{ label }}">
+  <option value="">—</option>
+  {% for option in signer_options %}<option value="{{ option.id }}"{% if values.get(key) == option.id %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+</select>
+{%- elif roster_mode %}<span class="hs-signer-name">{{ name }}</span>
+{%- else %}{{ field(key, "text") }}{% endif %}
 {%- endmacro %}
 {% macro check(key) -%}
 {% set item = checks[key] %}
@@ -176,7 +187,7 @@
     <div>
       <p class="sheet-sign-title">{{ side }}</p>
       {% for number in range(1, 4) %}
-      <div class="sheet-sign-line"><span class="sheet-sign-number">{{ number }}.</span><span class="sheet-sign-name">{{ field(key ~ "." ~ number, "text") }}</span><span class="sheet-sign-blank"></span></div>
+      <div class="sheet-sign-line"><span class="sheet-sign-number">{{ number }}.</span><span class="sheet-sign-name">{{ signer(key ~ "." ~ number, side ~ ", строка " ~ number, (handover.revision.signers_out if key == "out" else handover.revision.signers_in)[number - 1]) }}</span><span class="sheet-sign-blank">{% if sign_marks.get(key ~ "." ~ number) %}<span class="hs-sign-mark">{{ sign_marks[key ~ "." ~ number] }}</span>{% endif %}</span></div>
       <p class="sheet-sign-caption"><span>ФИО</span><span>подпись</span></p>
       {% endfor %}
     </div>

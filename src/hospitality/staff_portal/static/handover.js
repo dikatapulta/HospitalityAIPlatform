@@ -59,6 +59,12 @@
       window.setTimeout(function () { reload(); }, 1500);
     } else if (error.problem === "note_required") {
       show(root.dataset.msgNote);
+    } else if (error.problem === "signer_twice") {
+      show(root.dataset.msgSignerTwice);
+    } else if (error.problem === "signer") {
+      show(root.dataset.msgSigner);
+    } else if (error.problem === "roster") {
+      show(root.dataset.msgRoster);
     } else if (error.code === "ERR-HANDOVER-006" && error.problem === "no_report") {
       show(root.dataset.msgPms);
     } else {

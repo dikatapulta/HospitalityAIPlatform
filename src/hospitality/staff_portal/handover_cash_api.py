@@ -7,14 +7,16 @@ ERR-HANDOVER-002, поля нет на бланке — 422 ERR-HANDOVER-003, з
 ERR-HANDOVER-004, не старший — 403 ERR-HANDOVER-005. Исправление после закрытия — окно
 подтверждения действия под именем, тот же путь, что у закрытия месяца табеля
 (`timesheet_month_api.py`, `static/memo_confirm.js`): `begin` отдаёт вызов, `complete`
-принимает ключ устройства или пароль. В логах — id, без сумм и имён.
+принимает ключ устройства или пароль. Тем же окном подписывают смену в своей сессии
+(намерение `sign`, spec 0103 §6, #1564): номер редакции, которую человек видел, и замечание
+принимающего. В логах — id, без сумм и имён.
 """
 
 from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -58,14 +60,26 @@ class CorrectIntent(BaseModel):
     reason: str = Field(min_length=1, max_length=300)
 
 
+class SignIntent(BaseModel):
+    """Подпись смены в своей сессии: редакция, которую подписант видел, и замечание."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: Literal["sign"] = "sign"
+    revision: int = Field(ge=1)
+    remark: str = Field(default="", max_length=handover_api.MAX_REMARK_CHARS)
+
+
+Intent = Annotated[CorrectIntent | SignIntent, Field(discriminator="kind")]
+
+
 class BeginBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    intent: CorrectIntent
+    intent: Intent
 
 
 class CompleteBody(ConfirmAnswer):
-    intent: CorrectIntent
+    intent: Intent
 
 
 def _status(handover: handover_api.HandoverRead) -> dict[str, str]:
@@ -104,16 +118,22 @@ async def pass_handover_on_paper(request: Request, body: PaperBody) -> dict[str,
     return _status(await handover_api.pass_on_paper(staff, body.shift_date, body.shift_key))
 
 
-@router.post("/{handover_id}/begin", summary="Касса: исправление после закрытия — окно")
+@router.post("/{handover_id}/begin", summary="Касса: исправление или подпись смены — окно")
 async def begin_handover_correction(
     request: Request, handover_id: uuid.UUID, body: BeginBody
 ) -> dict[str, str | None]:
-    del body  # причину примет `complete`
-    started = await handover_api.begin_correction(await _staff(request), handover_id)
+    staff = await _staff(request)
+    if isinstance(body.intent, SignIntent):
+        intent = body.intent
+        started = await handover_api.begin_signature(
+            staff, handover_id, intent.revision, intent.remark
+        )
+    else:
+        started = await handover_api.begin_correction(staff, handover_id)  # причину — `complete`
     return {"challenge_id": started.challenge_id, "options": started.options_json}
 
 
-@router.post("/{handover_id}/complete", summary="Касса: исправление — ключ или пароль")
+@router.post("/{handover_id}/complete", summary="Касса: исправление или подпись — ключ, пароль")
 async def complete_handover_correction(
     request: Request, handover_id: uuid.UUID, body: CompleteBody
 ) -> dict[str, str]:
@@ -131,7 +151,12 @@ async def complete_handover_correction(
             client_ip=client_ip(request),
             device_token=request.cookies.get(browser.STAFF_DEVICE_COOKIE),
         )
-    handover = await handover_api.complete_correction(
-        staff, handover_id, body.intent.reason, answer
-    )
+    if isinstance(body.intent, SignIntent):
+        handover = await handover_api.complete_signature(
+            staff, handover_id, body.intent.revision, body.intent.remark, answer
+        )
+    else:
+        handover = await handover_api.complete_correction(
+            staff, handover_id, body.intent.reason, answer
+        )
     return _status(handover)

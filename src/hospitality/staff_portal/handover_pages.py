@@ -4,8 +4,9 @@
 сюда, когда `TenantConfig.shift_handover.enabled`; выключен — прежний ручной бланк. Вкладки:
 «Касса» — передача идущей смены или смены из `?date=ГГГГ-ММ-ДД&shift=ключ` (открытие создаёт
 черновик, как «взять бланк»), «Хвосты» (`?tab=tails`, #1562) — всему ресепшену, «Прошлые
-смены» (`?tab=history`) — старшему ресепшена и менеджеру. Расчёт и права — модуль
-`shift_handover`; вид — `handover_cash.py` и `handover_tails.py`.
+смены» (`?tab=history`) — старшему ресепшена и менеджеру, «Подписи» (`?tab=signatures`) — всем,
+когда у отеля подписи смены в программе (`handover_signatures.py`, #1564). Расчёт и права —
+модуль `shift_handover`; вид — `handover_cash.py` и `handover_tails.py`.
 """
 
 from __future__ import annotations
@@ -22,7 +23,13 @@ from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import handover_cash, handover_tails, memos_texts, pages
+from hospitality.staff_portal import (
+    handover_cash,
+    handover_signatures,
+    handover_tails,
+    memos_texts,
+    pages,
+)
 from hospitality.staff_portal.timesheet_month import CONFIRM_KEYS
 
 
@@ -59,15 +66,18 @@ def _shift_date(text: str | None) -> date | None:
 async def cash_page(request: Request, staff: StaffContext, config: TenantConfig) -> Response:
     base = f"/staff/{staff.tenant_slug}"
     senior = is_senior(staff)
-    asked = request.query_params.get("tab")
-    tab = "history" if asked == "history" and senior else "tails" if asked == "tails" else "cash"
+    signatures = config.shift_handover.signatures_enabled
+    tab = handover_signatures.tab_of(request, senior=senior, signatures=signatures)
     common: dict[str, Any] = {
         "tenant_name": staff.tenant_name,
         "trial": config.shift_handover.trial,
         "senior": senior,
+        "signatures": signatures,
         "tab": tab,
         "base_href": f"{base}/handover",
     }
+    if tab == "signatures":
+        return await handover_signatures.signatures_page(staff, common)
     if tab == "tails":
         return await pages.hotel_page(
             staff,
@@ -98,11 +108,18 @@ async def cash_page(request: Request, staff: StaffContext, config: TenantConfig)
         raise
     api = f"{base}/api/handover"
     now = utc_now().astimezone(config.tzinfo)
+    signers = await handover_api.signer_options(staff) if signatures else []
     return await pages.hotel_page(
         staff,
         "handover.html",
         **common,
-        **handover_cash.sheet_context(handover, config.tzinfo, senior=senior),
+        **handover_cash.sheet_context(
+            handover, config.tzinfo, senior=senior, signatures=signatures
+        ),
+        signer_options=handover_signatures.option_rows(signers),
+        signer_rows=handover_signatures.signer_rows(handover, config.tzinfo),
+        sign_marks=handover_signatures.sign_marks(handover, config.tzinfo),
+        awaits_me=handover_signatures.awaits_me(handover, staff),
         previous=handover_cash.previous_link(handover, config.shift_handover, now),
         api_href=f"{api}/{handover.id}",
         paper_api_href=f"{api}/paper",

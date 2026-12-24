@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -31,6 +32,7 @@ from hospitality.modules.shift_handover.reading import (
     texts_of,
 )
 from hospitality.modules.shift_handover.schemas import HandoverRead
+from hospitality.modules.shift_handover.signature_reading import signable_revision, signatures_of
 from hospitality.platform.field_encryption import encrypt_field
 from hospitality.shared.db import utc_now
 from hospitality.shared.logging import get_logger
@@ -61,7 +63,10 @@ async def read_in_session(
 ) -> HandoverRead:
     await session.flush()
     revision = await latest_revision(session, handover.id)
-    return handover_read(handover, revision, await lines_of(session, revision.id), desk.config)
+    signable = await signable_revision(session, handover)
+    signed = (signable.number, await signatures_of(session, signable)) if signable else None
+    lines = await lines_of(session, revision.id)
+    return handover_read(handover, revision, lines, desk.config, signed)
 
 
 def new_revision(
@@ -82,9 +87,14 @@ def new_revision(
 
 
 async def ensure(
-    session: AsyncSession, staff: StaffContext, shift_date: date, shift_key: str
+    session: AsyncSession,
+    staff: StaffContext,
+    shift_date: date,
+    shift_key: str,
+    on_create: Callable[[AsyncSession, HandoverRevision], Awaitable[None]] | None = None,
 ) -> ShiftHandover:
-    """Передача смены под замком, с черновиком; гонка двух открытий — одна строка."""
+    """Передача смены под замком, с черновиком; гонка двух открытий — одна строка.
+    `on_create` дополняет черновик новой передачи — состав смены по умолчанию (`roster`)."""
     created = await session.scalar(
         insert(ShiftHandover)
         .values(
@@ -100,7 +110,10 @@ async def ensure(
         .returning(ShiftHandover.id)
     )
     if created is not None:
-        session.add(new_revision(created, 1, staff.user_id))
+        draft = new_revision(created, 1, staff.user_id)
+        session.add(draft)
+        if on_create is not None:
+            await on_create(session, draft)
         logger.info("shift_handover.opened", handover_id=str(created), shift_key=shift_key)
     handover = await session.scalar(
         select(ShiftHandover)
@@ -127,6 +140,7 @@ async def copy_revision(
     kind = SheetKind.MISMATCH if pulled else source.kind
     revision = new_revision(source.handover_id, source.number + 1, user_id, kind)
     revision.after_close = after_close
+    revision.roster = source.roster
     revision.pms_business_date = source.pms_business_date
     revision.pms_taken_at = source.pms_taken_at
     store_texts(revision, texts_of(source))

@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from hospitality.modules.shift_handover import api as handover_api
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
-from hospitality.staff_portal import handover_pms
+from hospitality.staff_portal import handover_pms, handover_signatures
 
 _NBSP: Final = "\u00a0"
 _STATUS_LABELS: Final = {
@@ -93,6 +93,11 @@ def _values(revision: handover_api.RevisionRead) -> dict[str, str]:
     for side, names in (("out", revision.signers_out), ("in", revision.signers_in)):
         for number, name in enumerate(names, start=1):
             values[f"{side}.{number}"] = name
+    if revision.roster is not None:
+        # Состав смены (#1564): строка подписи — выбор из списка, её значение — id.
+        for side, ids in (("out", revision.roster.out), ("in", revision.roster.into)):
+            for number, user_id in enumerate(ids, start=1):
+                values[f"{side}.{number}"] = str(user_id) if user_id is not None else ""
     return values
 
 
@@ -121,14 +126,19 @@ def status_line(handover: handover_api.HandoverRead, zone: ZoneInfo) -> str:
     if revision.frozen_at is not None and handover.status is handover_api.HandoverStatus.FROZEN:
         parts[0] = f"Зафиксирована {_local(revision.frozen_at, zone)}"
     if handover.closed_at is not None:
-        parts[0] = f"{parts[0]} {_local(handover.closed_at, zone)}"
+        parts[0] = handover_signatures.closed_line(handover, zone) or (
+            f"{parts[0]} {_local(handover.closed_at, zone)}"
+        )
     if revision.content_sha256:
         parts.append(f"код {revision.content_sha256[:8]}")
     return " · ".join(parts)
 
 
-def actions(handover: handover_api.HandoverRead, *, senior: bool) -> dict[str, bool]:
-    """Какие кнопки показать по состоянию передачи и праву вошедшего."""
+def actions(
+    handover: handover_api.HandoverRead, *, senior: bool, signatures: bool = False
+) -> dict[str, bool]:
+    """Какие кнопки показать по состоянию передачи и праву вошедшего; с подписями смены
+    в программе (`signatures`, #1564) смену закрывают подписи, а не «Подписано на бумаге»."""
     status, revision = handover.status, handover.revision
     draft = (
         revision.frozen_at is None
@@ -140,7 +150,7 @@ def actions(handover: handover_api.HandoverRead, *, senior: bool) -> dict[str, b
         "freeze": draft,
         "print": revision.frozen_at is not None,
         "reopen": status is handover_api.HandoverStatus.FROZEN,
-        "sign_on_paper": status is handover_api.HandoverStatus.FROZEN,
+        "sign_on_paper": status is handover_api.HandoverStatus.FROZEN and not signatures,
         "pass_on_paper": senior
         and status in (handover_api.HandoverStatus.DRAFT, handover_api.HandoverStatus.FROZEN),
         "correct": senior
@@ -150,7 +160,7 @@ def actions(handover: handover_api.HandoverRead, *, senior: bool) -> dict[str, b
 
 
 def sheet_context(
-    handover: handover_api.HandoverRead, zone: ZoneInfo, *, senior: bool
+    handover: handover_api.HandoverRead, zone: ZoneInfo, *, senior: bool, signatures: bool = False
 ) -> dict[str, Any]:
     """Контекст бланка `_handover_cash.html` и панели над ним."""
     blank = handover.blank
@@ -167,7 +177,8 @@ def sheet_context(
         "checks": payload["checks"],
         "status_line": status_line(handover, zone),
         "shift_title": f"{handover.shift_label}, {handover.shift_date:%d.%m.%Y}",
-        "actions": actions(handover, senior=senior),
+        "actions": actions(handover, senior=senior, signatures=signatures),
+        "roster_mode": signatures,
         "pms": handover_pms.view(handover, zone, edit=actions(handover, senior=senior)["edit"]),
         "frozen": handover.revision.frozen_at is not None,
         "code": (handover.revision.content_sha256 or "")[:8],
@@ -197,7 +208,7 @@ def history_rows(rows: list[handover_api.HandoverSummary]) -> list[dict[str, Any
             "href_query": f"date={row.shift_date.isoformat()}&shift={row.shift_key}",
             "date": f"{row.shift_date:%d.%m.%Y}",
             "shift": row.shift_label,
-            "status": _STATUS_LABELS[row.status],
+            "status": "Смена передана" if row.signed_in_program else _STATUS_LABELS[row.status],
             "revision": row.revision or "",
             "card": tg(row.card_unexplained),
             "cash": tg(row.cash_difference),

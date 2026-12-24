@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from hospitality.modules.shift_handover.access import Desk, load_desk
-from hospitality.modules.shift_handover.correction import _confirm
+from hospitality.modules.shift_handover.correction import confirm_answer
 from hospitality.modules.shift_handover.errors import bad_value, not_found, wrong_state
 from hospitality.modules.shift_handover.schemas import PasskeyAnswer, PasswordAnswer
 from hospitality.modules.shift_handover.tail_models import (
@@ -174,7 +174,7 @@ async def complete_tail_close(
     хвост за это время закрыли или изменили — ERR-HANDOVER-002, подтверждение израсходовано."""
     desk = await load_desk(staff)
     subject = await _subject_for(desk, tail_id, outcome)
-    proof = await _confirm(staff, subject, answer)
+    proof = await confirm_answer(staff, subject, answer)
     return await _close(staff, desk, tail_id, outcome, proof=proof, sha=subject.content_sha256)
 
 

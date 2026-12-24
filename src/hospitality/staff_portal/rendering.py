@@ -148,6 +148,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Касса модуля передачи смены (spec 0103 §4, #1561): свои поля и ячейки поверх листа.
     ("handover.css", _CSS, "handover_css_version"),
     ("handover.js", _JS, "handover_js_version"),
+    # Подписи смены в своей сессии (spec 0103 §6, #1564): вкладка «Подписи».
+    ("handover_signatures.js", _JS, "handover_signatures_js_version"),
     # Хвосты передачи смены (spec 0103 §5, #1562): запись, правка, закрытие с исходом.
     ("handover_tails.css", _CSS, "handover_tails_css_version"),
     ("handover_tails.js", _JS, "handover_tails_js_version"),

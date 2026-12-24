@@ -73,6 +73,9 @@ class ShiftHandoverConfig(BaseModel):
     currency: str = Field(default="KZT", pattern=r"^[A-Z]{3}$")
     # Иностранные валюты хвоста «Ценности на хранении», ISO 4217 (§5); итоги — по валютам.
     tail_currencies: tuple[str, ...] = DEFAULT_TAIL_CURRENCIES
+    # Подписи смены в программе (§6, #1564): `true` — состав смены при фиксации и подписи
+    # каждого в своей сессии вместо «Подписано на бумаге»; на копии отеля выключено.
+    signatures_enabled: bool = False
     # Код оплаты Opera → банк бланка (§7): сумма банка в колонке «Опера» — сумма его кодов
     # из отчёта оплат. Код без банка (наличные, city ledger) в колонку не идёт.
     pms_payment_codes: dict[str, str] = Field(default_factory=dict)
