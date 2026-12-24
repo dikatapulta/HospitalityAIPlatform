@@ -1,0 +1,77 @@
+"""Сквозные пути кабинета персонала в браузере против настоящего приложения и базы (#1751).
+
+Приложение — `live` (`tests/browser/live.py`). Сотрудник — менеджер сида с паролем,
+входит обычной формой. Итог — в базе (канон модуля внутри контекста отеля) или на экране
+после перезагрузки страницы, то есть то, что сервер сохранил.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from hospitality.modules.requests import api as requests_api
+from tests.browser.chrome import Tab
+from tests.browser.live import Live
+from tests.browser.test_guest_paths import PDF
+
+pytestmark = pytest.mark.browser
+
+
+def staff_login(tab: Tab, live: Live) -> None:
+    """Менеджер сида входит логином и паролем, как в отеле."""
+    manager = live.staff[0]
+    login = f"/staff/{live.slug}/login"
+    tab.forget(live.base)
+    tab.goto(live.base + login)
+    tab.type("#login", manager["login"])
+    tab.type("#password", manager["password"])
+    tab.tap('button[type="submit"]')
+    tab.wait(f'location.pathname !== "{login}" && document.readyState === "complete"')
+
+
+def test_staff_creates_a_request(tab: Tab, live: Live) -> None:
+    """Вход → «Новая заявка» → комната, служба, что сделать → «Создать» дважды → одна заявка."""
+    staff_login(tab, live)
+    tab.goto(f"{live.base}/staff/{live.slug}/requests/new")
+    tab.type("#page-room", "305")
+    category = live.housekeeping_category_id
+    tab.tap(f'label.chip:has(input[value="{category}"])')
+    tab.type("#page-summary", "Принести утюг в 305")
+    tab.tap('[data-new-request-form] button[type="submit"]', times=2)
+    tab.wait('location.search.includes("created=")')
+
+    page = live.check(lambda: requests_api.list_requests(limit=50, offset=0))
+    mine = [r for r in page.items if r.summary == "Принести утюг в 305"]
+    assert len(mine) == 1, "двойное «Создать заявку» — две заявки"
+    assert (mine[0].room_number, str(mine[0].category_id)) == ("305", category)
+
+
+def test_staff_memo_draft_keeps_its_file(tab: Tab, live: Live, tmp_path: Path) -> None:
+    """Вход → «Новая записка» → заголовок, текст, файл → черновик сохранён с файлом.
+
+    Сохранение черновика не перерисовывает форму: поле заголовка — тот же узел с тем же
+    текстом. После перезагрузки файл на месте — его сохранил сервер.
+    """
+    staff_login(tab, live)
+    tab.goto(f"{live.base}/staff/{live.slug}/memos/new")
+    tab.type("#memo-title", "Проверка: записка с файлом")
+    tab.type("#memo-body", "Прошу согласовать закупку полотенец.")
+    tab.eval('window.__title = document.getElementById("memo-title"); 1')
+    paper = tmp_path / "invoice.pdf"
+    paper.write_bytes(PDF)
+    tab.upload("[data-files-input]", str(paper))
+    # Строка файла черновика — не «Загружается…» (у той есть [data-pending-name]).
+    done = (
+        '[...document.querySelectorAll("[data-files-list] > *")].some((r) =>'
+        ' r.textContent.includes("invoice.pdf") && !r.querySelector("[data-pending-name]"))'
+    )
+    tab.wait(f'location.pathname.endsWith("/edit") && {done}')
+    assert tab.eval(
+        'window.__title === document.getElementById("memo-title")'
+        ' && window.__title.value === "Проверка: записка с файлом"'
+    )
+
+    tab.goto(tab.eval("location.href"))
+    tab.wait(done)
