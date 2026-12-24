@@ -22,6 +22,9 @@ WebP и сам считает sha256.
 (`file_table.read_table`). Ребёнок отвечает таблицей JSON, родитель проверяет её форму
 и потолки `file_table` — строк, ячеек, знаков и длины самого ответа до разбора JSON; сверх
 них ответ не принимается (sec#53).
+
+Четвёртая операция — `render_icons` (spec 0115 §3): иконки приложения из знака отеля
+(`file_icons.render_icons`); родитель сверяет число, подпись PNG и сторону каждой.
 """
 
 from __future__ import annotations
@@ -45,6 +48,7 @@ from hospitality.platform.file_content import (
     RejectReason,
     prepare_upload,
 )
+from hospitality.platform.file_icons import IconsError, render_icons, split_icons
 from hospitality.platform.file_table import (
     MAX_CELL_CHARS,
     MAX_TABLE_CELLS,
@@ -66,6 +70,7 @@ _STDERR_TAIL = 500
 # Операция ребёнка в argv рядом с назначениями файла: значения не пересекаются.
 _EXTRACT_TEXT = "extract_text"
 _READ_TABLE = "read_table"
+_RENDER_ICONS = "render_icons"
 # Самый длинный ответ таблицей в потолках `file_table`: знак в JSON — до 6 байт (`\u0001`),
 # ячейка — кавычки и запятая, строка — номер и скобки. Длиннее — ребёнок вышел из потолков.
 TABLE_ANSWER_MAX_BYTES = 6 * MAX_TABLE_CHARS + 4 * MAX_TABLE_CELLS + 16 * MAX_TABLE_ROWS
@@ -153,6 +158,21 @@ async def read_table_isolated(data: bytes) -> tuple[TableRow, ...]:
             TableProblem(header["table_error"]), line=line if isinstance(line, int) else None
         )
     return _table_from_child(body)
+
+
+async def render_icons_isolated(sign: bytes, background: str) -> dict[str, bytes]:
+    """`file_icons.render_icons` в дочернем процессе (spec 0115 §3): имя иконки → PNG.
+
+    Знак уже прошёл приём файла, поэтому любой другой исход — сбой среды, `SandboxFailedError`.
+    """
+    answer = await _run_child(_RENDER_ICONS, background.encode() + b"\n" + sign)
+    if answer is None:
+        raise SandboxFailedError("sandbox timed out on icons")
+    header, body = answer
+    try:
+        return split_icons(header.get("icons"), body)
+    except IconsError as exc:
+        raise SandboxFailedError(f"sandbox returned bad icons: {exc}") from None
 
 
 def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
@@ -287,6 +307,11 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
     data = sys.stdin.buffer.read()
     if sys.argv[1] == _READ_TABLE:
         _answer_table(data)
+        return
+    if sys.argv[1] == _RENDER_ICONS:
+        background, _, sign = data.partition(b"\n")
+        icons = render_icons(sign, background.decode())
+        _answer({"icons": [len(icon) for icon in icons]}, b"".join(icons))
         return
     if sys.argv[1] == _EXTRACT_TEXT:
         # pypdf пишет предупреждение на каждый кривой объект: PDF в 15 КБ давал

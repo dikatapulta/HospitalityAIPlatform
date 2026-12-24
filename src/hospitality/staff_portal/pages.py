@@ -21,6 +21,7 @@ from hospitality.shared.errors import AppError
 from hospitality.staff_portal import (
     browser,
     budgets,
+    cabinet_mark,
     guest_undelivered_api,
     memos,
     problem,
@@ -101,6 +102,8 @@ async def hotel_page(
     return html_page(
         render_page(
             template,
+            # Знак отеля, иконка и подпись приложения (spec 0115); None — общие.
+            app_mark=cabinet_mark.page_mark(staff.tenant_slug, config),
             signal=signal.signal_context(staff.tenant_slug),
             signal_calls=signal.calls_staff(config),
             # Уведомления на телефон (spec 0050): None — пуша на контуре нет.

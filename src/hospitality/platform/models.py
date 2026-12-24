@@ -596,6 +596,8 @@ class StaffAction(enum.StrEnum):
     INVITE_REVOKED = "invite_revoked"
     MEMO_TEMPLATES_SAVED = "memo_templates_saved"
     MEMO_LOGO_CHANGED = "memo_logo_changed"
+    # Знак кабинета, фон или подпись иконки (spec 0115): «Что» — пусто, сам знак — в шапке.
+    CABINET_MARK_CHANGED = "cabinet_mark_changed"
     # Журнал выгрузок «Продаж» (spec 0108 §3): что выгружено и сколько строк — без содержимого.
     SALES_EXPORT_GUESTS = "sales_export_guests"
     SALES_EXPORT_CLIENTS = "sales_export_clients"

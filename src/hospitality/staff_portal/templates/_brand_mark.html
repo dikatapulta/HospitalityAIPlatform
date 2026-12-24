@@ -1,0 +1,6 @@
+{# Знак отеля в шапке и на входе (spec 0115 §2): картинка отеля, без неё — буква или знак-дверь
+   (`fallback`). `mark` — контекст `app_mark` (cabinet_mark.page_mark); None — знака нет. #}
+{% macro brand_mark(mark, fallback) -%}
+{% if mark and mark.sign_url %}<span class="app-brand-mark app-brand-sign" aria-hidden="true"><img src="{{ mark.sign_url }}" alt="" width="192" height="192"></span>
+{%- else %}<span class="app-brand-mark" aria-hidden="true">{{ fallback }}</span>{% endif %}
+{%- endmacro %}

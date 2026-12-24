@@ -52,6 +52,7 @@ from hospitality.staff_portal import (
     booking_api,
     budgets_api,
     budgets_pages,
+    cabinet_mark_api,
     catalog_api,
     chat_look_api,
     checkin_pages,
@@ -262,6 +263,8 @@ router.include_router(memos_templates_api.router)
 router.include_router(memos_deposit_api.router)
 router.include_router(memos_revision_api.router)
 router.include_router(memos_logo_api.router)
+# Знак отеля: манифест и картинки до входа и действия менеджера (spec 0115).
+router.include_router(cabinet_mark_api.router)
 router.include_router(passkey_notice_api.router)
 router.include_router(guest_undelivered_api.router)
 router.include_router(showroom_api.router)

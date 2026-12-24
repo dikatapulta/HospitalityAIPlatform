@@ -44,6 +44,10 @@ a.app-hotel:hover { background: var(--row-hover); }
   background: linear-gradient(140deg, var(--brand-2), var(--brand)); color: var(--on-brand);
   font-family: var(--font-display); font-weight: var(--fw-title); font-size: 17px; box-shadow: var(--shadow-btn);
 }
+/* Картинка отеля вместо буквы (spec 0115 §2) — его же иконка с экрана «Домой», с фоном отеля.
+ * Поля иконки здесь лишние: в 36 px знак крупнее, поэтому картинка чуть больше рамки. */
+.app-brand-sign { overflow: hidden; background: none; }
+.app-brand-sign img { width: 118%; height: 118%; margin: -9%; max-width: none; display: block; }
 .app-brand-name {
   font-family: var(--font-display); font-size: 15px; font-weight: var(--fw-title); letter-spacing: -0.01em;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
