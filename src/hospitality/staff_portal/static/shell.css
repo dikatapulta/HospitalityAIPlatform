@@ -268,6 +268,18 @@ a.app-hotel:hover { background: var(--row-hover); }
   body:has(.checkin-actions, .page-head > .report-form, .page-head > .btn-primary, .cat-head-actions,
     .floors-board, [data-invite-form], [data-showroom-admin], .memo-dock,
     .home-actions-cap > .btn-primary) .app-fab { display: none; }
+  /* Пока печатают, нижней панели и «+» нет, как в обычных приложениях (#1804): при открытой
+   * клавиатуре iPhone считает `fixed` от низа страницы под ней, и они гуляли посреди текста.
+   * Клавиатуру вызывает поле `:read-write` — текстовый input, textarea, contenteditable;
+   * галочка, переключатель, файл и select — нет. Только сенсорный экран: узкое окно
+   * компьютера меню не мигает. Возвращаются через 0,4 с: палец на кнопке у края снял фокус
+   * с поля, и вернувшаяся сразу панель приняла бы касание вместо кнопки. Задержка — не
+   * движение, поэтому `!important` держит её и при «меньше движения» (styles.css).
+   * Плавающая панель записки `.memo-dock` не прячется: в ней своё поле ответа. */
+  @media (pointer: coarse) {
+    .app-bnav, .app-fab { transition: visibility 0s .4s !important; }
+    body:has(:read-write:focus) :is(.app-bnav, .app-fab) { visibility: hidden; transition-delay: 0s !important; }
+  }
 }
 
 /* Лист «Ещё»: поверх страницы, снизу, до 92% высоты. */

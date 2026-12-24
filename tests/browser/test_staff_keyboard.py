@@ -125,3 +125,65 @@ def test_new_request_window_fits_above_the_keyboard(tab: Tab, live: Live) -> Non
     _assert_above_keyboard(tab, "#new-request-title", field, "#new-request-dialog [type=submit]")
     _, body_bottom = _box(tab, "#new-request-dialog .app-window-body")
     assert _box(tab, field)[1] <= body_bottom + 1, "поле ушло под нижние кнопки окна"
+
+
+MONEY = "[data-memo-monetary]"
+# Видны ли нижняя панель и «+» — по стилю, не по месту: «+» на части страниц нет вовсе.
+SHOWN = (
+    '[".app-bnav", ".app-fab"].map((s) =>'
+    ' getComputedStyle(document.querySelector(s)).visibility === "visible")'
+)
+
+
+def _menu_shown(tab: Tab, focus: str = "") -> list[bool]:
+    """`focus` — сначала фокус в этот элемент, тем же шагом: возврат панели ещё не начался."""
+    shown: list[bool] = tab.eval(
+        f"(() => {{ const focus = {json.dumps(focus)};"
+        f" if (focus) document.querySelector(focus).focus(); return {SHOWN}; }})()"
+    )
+    return shown
+
+
+def test_menu_hides_while_typing(tab: Tab, live: Live) -> None:
+    """Пока печатают в поле, нижней панели и «+» нет; галочка их не прячет; кнопка на месте
+    панели жмётся с первого касания — панель возвращается не сразу (#1804)."""
+
+    async def files_on() -> None:
+        async with platform_session_scope() as session:
+            await mutate_tenant_config(
+                session,
+                live.tenant_id,
+                lambda config: config.model_copy(update={"memo_attachments_enabled": True}),
+            )
+
+    live.check(files_on)
+    _phone(tab, live)
+    # Приложение видит новую настройку отеля не сразу — кэш конфига другого процесса.
+    for _ in range(8):
+        tab.goto(f"{live.base}/staff/{live.slug}/memos/new")
+        if tab.eval(f"Boolean(document.querySelector({json.dumps(MONEY)}))"):
+            break
+        tab.sleep(1)
+    assert _menu_shown(tab) == [True, True]
+    tab.type("#memo-title", "Замена графика уборки")
+    assert _menu_shown(tab) == [False, False], "меню видно, пока печатают"
+    assert _menu_shown(tab, MONEY) == [False, False], "меню вернулось без задержки"
+    assert tab.eval(f"document.activeElement.matches({json.dumps(MONEY)})")
+    tab.wait(f"{SHOWN}.every(Boolean)", timeout=3)
+
+    # «Сохранить черновик» — там, где стоит панель: касание снимает фокус с поля, панель
+    # возвращается, но касание достаётся кнопке.
+    tab.type("#memo-body", "Прошу согласовать новый график.")
+    save = "[data-draft-save]"
+    nav, button = (
+        f"document.querySelector({json.dumps(s)}).getBoundingClientRect()"
+        for s in (".app-bnav", save)
+    )
+    under = tab.eval(
+        f"(() => {{ const middle = (r) => r.top + r.height / 2; const nav = {nav};"
+        f" window.scrollBy(0, middle({button}) - middle(nav));"
+        f" const y = middle({button}); return nav.top < y && y < nav.bottom; }})()"
+    )
+    assert under, "кнопка не под панелью — проверка ничего не говорит"
+    tab.tap(save)
+    tab.wait('location.pathname.endsWith("/edit")')
