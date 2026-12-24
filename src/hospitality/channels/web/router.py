@@ -52,6 +52,7 @@ from hospitality.shared.db import utc_now
 from hospitality.shared.errors import ErrorResponse
 from hospitality.shared.logging import get_logger
 from hospitality.shared.middleware import get_correlation_id
+from hospitality.shared.static_cache import versioned_cache_control
 from hospitality.shared.tenancy import tenant_context
 
 logger = get_logger(module=__name__)
@@ -80,29 +81,29 @@ def get_web_llm_provider() -> LlmProvider | None:
 
 
 @router.get(wallpaper.PATH.removeprefix(router.prefix), include_in_schema=False)
-async def wallpaper_image() -> Response:
+async def wallpaper_image(v: str | None = None) -> Response:
     """Обои гостевого чата (#773) — общие для всех отелей, без тенанта и сессии.
 
     Объявлен раньше страницы чата: тот же путь подошёл бы под `/{tenant_slug}/{room_number}`.
-    Кэш навсегда — версию меняет адрес (`wallpaper.URL`), как у статики кабинета.
+    Кэш навсегда — только адресу с версией файла (`wallpaper.URL`), как у статики кабинета.
     """
     return Response(
         wallpaper.IMAGE,
         media_type="image/jpeg",
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": versioned_cache_control(v, wallpaper.VERSION),
             "ETag": f'"{wallpaper.VERSION}"',
         },
     )
 
 
 def _icon_route(name: str) -> Callable[[], Awaitable[Response]]:
-    async def icon() -> Response:
+    async def icon(v: str | None = None) -> Response:
         return Response(
             homescreen.ICONS[name],
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=31536000, immutable",
+                "Cache-Control": versioned_cache_control(v, homescreen.icon_version(name)),
                 "ETag": homescreen.icon_etag(name),
             },
         )

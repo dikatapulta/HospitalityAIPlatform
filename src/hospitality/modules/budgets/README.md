@@ -8,10 +8,10 @@
 считаются по журналу лимитов и закупкам — отдельного поля остатка нет
 ([spec 0093](../../../../docs/specs/0093-department-budgets.md), [ADR-027](../../../../docs/adr/ADR-027-department-budgets.md), #1317).
 
-Серия (spec 0093 §10): **модуль — PR 1, миграция 0107** — экраны контролёра и распорядителя
-(PR 2) — закупка в записке (PR 3) — предупреждения о порогах и «К оплате» (PR 4) — оплаты
-(PR 5) — ИИ-инструменты (PR 6). Маршрутов, экранов и событий в модуле нет; флаг
-`budgets_enabled` проверяет кабинет.
+Серия (spec 0093 §10): модуль — PR 1, миграция 0107; **экраны контролёра и распорядителя —
+PR 2** (кабинет, [readme/budgets.md](../../staff_portal/readme/budgets.md)) — закупка в записке
+(PR 3) — предупреждения о порогах и «К оплате» (PR 4) — оплаты (PR 5) — ИИ-инструменты (PR 6).
+Маршрутов, экранов и событий в модуле нет; флаг `budgets_enabled` проверяет кабинет.
 
 ## Состав
 
@@ -38,7 +38,9 @@
   целиком. `list_departments(staff)` — видимые подразделения с `owner_ids`.
 - `create_article`, `update_article`, `list_articles` — статьи расходов, необязательные (§2).
   Повтор названия у отеля — `VALIDATION_ERROR` (422).
-- `has_budget_access(staff) -> bool` — показывать ли раздел (отметка или распорядительство).
+- `has_budget_access(staff) -> bool` — показывать ли раздел (отметка или распорядительство);
+  `budget_viewer(staff) -> BudgetViewer` — те же права целиком (`is_controller`, `sees_all`,
+  `owned`): экрану кабинета — что показать; каждое действие проверяет их само.
 - `add_limit(staff, LimitInput)`, `transfer(staff, TransferInput)` — только контролёр, в
   действующие подразделения; дата приводится к началу периода отеля. Перенос свободного
   остатка у отдающего не требует (P-9). `list_allocations(staff, *, department_id=None)`.
@@ -67,8 +69,8 @@
 `TenantConfig.budgets_enabled` (по умолчанию `false`, требует `memos_enabled`) и
 `TenantConfig.budgets` — `BudgetSettings` (`platform/budget_config.py`): период, перенос
 остатка, пороги предупреждений, режим превышения; умолчания — spec 0093 §9. Отметка
-`tenant_memberships.budget_access` (`controller` / `viewer`) — `platform/models.py`, читает
-`platform/staff_budget_access.py`. Онбординг переносит настройки из прежнего конфига.
+`tenant_memberships.budget_access` (`controller` / `viewer`) — `platform/models.py`, читает и
+пишет `platform/staff_budget_access.py` (ставит суперадмин, контролёров до трёх — ERR-AUTH-023). Онбординг переносит настройки из прежнего конфига.
 
 ## События
 

@@ -1,6 +1,7 @@
 {# Вкладка «Обзор» (spec 0098 §8, #1514): отдел и месяц, четыре вопроса руководителя, четыре показателя
    денег раздельно, доля плана, разбивки, «Не смогли продать», «Скачать Excel», «План на месяц».
-   Контекст — sales_overview_view.overview_context (overview, plan_form). #}
+   «Отель и рынок» и «Загрузить отчёт о рынке» (spec 0100 §8, #1525) — sales_market_view.
+   Контекст — sales_overview_view.overview_context (overview, plan_form, market, market_form). #}
 {% set o = overview %}
 {% if o.departments|length > 1 %}
 <nav class="chips chips-wrap" aria-label="Отдел">
@@ -34,6 +35,25 @@
 </div>
 <p class="page-section">{{ o.plan }}</p>
 <p class="hint page-section">{{ o.off_hours }}</p>
+
+{% if market %}
+<section class="card page-section">
+  <h2 class="section-title">{{ market.title }}</h2>
+  <p class="hint">{{ market.period }}</p>
+  {% if market.training %}<p class="card notice notice-warn" role="note">{{ market.training }}</p>{% endif %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th scope="col"></th><th scope="col">Отель</th><th scope="col">Рынок</th><th scope="col">Индекс</th></tr></thead>
+    <tbody>
+      {% for r in market.rows %}
+      <tr><td>{{ r.label }}</td><td>{{ r.hotel }}</td><td>{{ r.market }}</td><td>{{ r.index }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="hint">{{ market.hint }}</p>
+</section>
+{% endif %}
 
 {% macro breakdown(title, rows, amounts=false, reached=true) %}
 {% if rows %}
@@ -107,6 +127,17 @@
     <p class="hint">Новый план заменяет прежний; прежний остаётся в истории.</p>
     <p class="error" data-form-status role="alert" hidden></p>
     <button type="submit" class="btn btn-primary">Сохранить план</button>
+  </form>
+</section>
+{% endif %}
+
+{% if market_form %}
+<section class="card page-section">
+  <form class="sales-actions" data-sales-upload data-path="/market-report">
+    <label class="btn btn-secondary">{{ market_form.label }}<input type="file" name="file" accept=".csv" hidden data-upload-input></label>
+    <p class="hint">{{ market_form.hint }}</p>
+    {% if market_form.training %}<p class="hint">{{ market_form.training }}</p>{% endif %}
+    <p class="error" data-form-status role="alert" hidden></p>
   </form>
 </section>
 {% endif %}

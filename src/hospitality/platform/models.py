@@ -517,6 +517,8 @@ class StaffAction(enum.StrEnum):
     REQUEST_DIRECTED = "request_directed"
     # Отметка «Оплачено» у заказа в номер (spec 0038 Р-2, spec 0041 §2.2).
     REQUEST_PAYMENT_MARKED = "request_payment_marked"
+    # «Оплачено» по уведомлению провайдера об онлайн-оплате (spec 0112 §5) — без человека.
+    REQUEST_PAID_ONLINE = "request_paid_online"
     # Выполненную вернули в работу (spec 0080 §2): закрытие было ошибкой.
     REQUEST_REOPENED = "request_reopened"
     STAY_CHECKED_IN = "stay_checked_in"
@@ -566,6 +568,10 @@ class StaffAction(enum.StrEnum):
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_timesheet_access.py`).
     TIMESHEET_ACCESS_SET = "timesheet_access_set"
     TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
+    # Доступ к бюджетам подразделений (spec 0093 §6) — так же, суперадмином; «Что» — пусто
+    # (`platform/staff_budget_access.py`).
+    BUDGET_ACCESS_SET = "budget_access_set"
+    BUDGET_ACCESS_REMOVED = "budget_access_removed"
     # «Изменить имя» в «Сотрудниках» (#1335): «Что» — было → стало, чья — `subject_user_id`.
     MEMBER_RENAMED = "member_renamed"
     # Рычаги маршрута записок под паролем того, кто действует (sec#44): должность и этап

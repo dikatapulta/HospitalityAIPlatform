@@ -209,6 +209,9 @@ __DISHES_JS__
       '<div class="label">' + esc(t("items")) + '</div><div class="card">' + lineRows(fromOrder(o.lines), false) + "</div>" +
       (o.comment ? '<div class="card card-pad"><span class="line-sub">' + esc(t("comment")) + "</span><div>" + esc(o.comment) + "</div></div>" : "") +
       '<div class="card card-pad">' + sums(o) + '</div><div class="actions">' +
+      /* Онлайн-оплата (spec 0112 §5) — рядом с оплатой у двери, не вместо неё. */
+      ((s === "sent" || s === "coming") && state.data.online_payment ? '<button class="cta center" data-act="pay-online"' + (state.sending ? " disabled" : "") + ">" +
+        esc(t("pay_online")) + '</button><p class="pay-hint">' + esc(t("pay_online_or_door")) + "</p>" : "") +
       /* Заказ принят только после оплаты: до неё гость отменяет сам. */
       (s === "sent" || s === "coming" ? '<button class="ghost-btn danger" data-act="ask-cancel">' + esc(t("cancel")) + "</button>" : "") +
       '<a class="ghost-btn" href="' + esc(base) + '">' + I.chat + esc(t("write_chat")) + "</a></div>";
@@ -276,6 +279,15 @@ __SHEET_JS__
     await failed(r);
     refreshOrder();
   }
+  // «Оплатить онлайн»: страница уходит на провайдера; не вышло — платить у двери (spec 0112 §5).
+  async function payOnline() {
+    state.sending = true; render();
+    const r = await api("/orders/" + encodeURIComponent(state.order.id) + "/pay", {method: "POST"});
+    if (r.ok && r.data && r.data.payment_url) { location.href = r.data.payment_url; return; }
+    state.sending = false;
+    if (r.code === "ERR-ROOMSERVICE-010" || r.code === "ERR-PAYMENTS-003") { refreshOrder(); return; }
+    toast(t(r.status === 0 ? "err_offline" : "err_pay_online")); render();
+  }
   // Свежие каталоги и заказы в фоне; на меню — перерисовать, если на экране уже не они.
   async function refreshData() {
     if ((await loadData()) && state.screen === "menu" && JSON.stringify(state.data) !== JSON.stringify(state.drawn)) render();
@@ -316,6 +328,7 @@ __SHEET_JS__
         '</p><div class="actions"><button class="cta center danger" data-act="do-cancel">' + esc(t("cancel")) + '</button><button class="ghost-btn" data-act="close-sheet">' + esc(t("keep")) + "</button></div>");
     }
     else if (d.act === "do-cancel") cancelOrder();
+    else if (d.act === "pay-online") payOnline();
     else if (d.act === "close-sheet") closeSheet();
   }
 

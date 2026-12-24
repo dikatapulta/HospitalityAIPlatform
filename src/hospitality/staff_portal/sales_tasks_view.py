@@ -77,14 +77,15 @@ def task_row(
 def _assignees(
     actor: sales_api.SalesActor, members: list[Any], department: sales_api.SalesDepartment | None
 ) -> list[dict[str, str]]:
-    """«Кому» — у кого `assign`: сотрудники отдела (или ведущие любой отдел)."""
+    """«Кому» — у кого `assign`: сотрудники отдела (или отделов, где автор назначает)."""
     departments = [department] if department is not None else list(sales_api.SalesDepartment)
-    if not any(actor.can(sales_api.SalesPermission.ASSIGN, d) for d in departments):
+    assignable = [d for d in departments if actor.can(sales_api.SalesPermission.ASSIGN, d)]
+    if not assignable:
         return []
     return [
         {"value": str(m.user_id), "label": m.display_name}
         for m in members
-        if m.user_id != actor.user_id and any(m.sales_access.can_edit(d) for d in departments)
+        if m.user_id != actor.user_id and any(m.sales_access.can_edit(d) for d in assignable)
     ]
 
 

@@ -184,6 +184,39 @@ async def test_client_term_counts_from_the_last_closed_inquiry_in_any_role(hotel
     assert await _run(hotel) == sales_api.SalesRetention(0, 0, 0, 0, 0, 0, 0)
 
 
+async def test_anonymized_private_client_taken_again_is_anonymized_again(hotel: Hotel) -> None:
+    """Обезличенную карточку частного заказчика взяли снова и вписали имя, ИИН и реквизиты —
+    их убирает следующий срок, а поиск человека находит (docs/later, PR #1638)."""
+    person, _ = await _client(hotel, "private", name="Иван Петров")
+    long_ago = utc_now() - timedelta(days=1200)
+    await _set(hotel, SalesClient, person, created_at=long_ago, updated_at=long_ago)
+    assert (await _run(hotel)).clients_anonymized == 1
+
+    with tenant_context(hotel.tenant_id):
+        await sales_api.update_client(
+            hotel.rooms,
+            person,
+            sales_api.ClientUpdate(name="Иван Петров", bin_iin="123456789012"),
+        )
+        await sales_api.set_client_requisites(
+            hotel.rooms,
+            person,
+            sales_api.RequisitesInput(
+                legal_address="Алматы", iik="KZ123456789012345678", bik="HSBKKZKX", bank_name="Банк"
+            ),
+        )
+        found = await sales_api.find_person(sales_api.PersonQuery(iin="123456789012"))
+    assert [client.id for client in found.clients] == [person]
+    await _set(hotel, SalesClient, person, updated_at=long_ago)
+
+    assert (await _run(hotel)).clients_anonymized == 1
+    gone = await _get(hotel, SalesClient, person)
+    assert (gone.name, gone.bin_iin) == (sales_api.SCRUBBED_CLIENT_NAME, None)
+    with tenant_context(hotel.tenant_id):
+        async with session_scope() as session:
+            assert await session.scalar(select(SalesClientRequisites.id)) is None
+
+
 async def test_showroom_inquiry_goes_after_the_policy_term_even_open(hotel: Hotel) -> None:
     long_known, known_contact = await _client(hotel)
     old = utc_now() - timedelta(days=500)
