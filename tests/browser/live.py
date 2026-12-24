@@ -5,7 +5,7 @@
 (менеджер, сотрудник, заселённые гости с кодами). Приложение — `ops/load/load_app.py`:
 боевое `create_app()`, у которого каждый провайдер модели подменён `ops/load/fake_model.py`,
 под uvicorn отдельным процессом — браузер ходит в него по HTTP, как телефон гостя.
-Платных вызовов нет: ключей модели в окружении процессов нет, а промах подмены — ошибка.
+Платных вызовов нет: годных ключей модели в окружении процессов нет, а промах подмены — ошибка.
 Файлы — локальное хранилище во временной папке: фото блюд кладёт сид, отдаёт приложение.
 Redis — заведомо пустой порт: лимиты пропускают (как в CI), общий Redis пула окон не мешает.
 """
@@ -86,6 +86,9 @@ def _environment(database: str, files: Path, port: int) -> dict[str, str]:
             "STAFF_PUSH_BACKEND": "fake",
             "ENABLE_SERVICE_REQUESTS": "true",
             "ENABLE_GUEST_DOCUMENTS": "true",
+            # Кнопке «Помощника» нужны модель и непустой ключ; ключ — заведомо негодный.
+            "LLM_MODEL_STAFF_HELP": "claude-haiku-5-5",
+            "ANTHROPIC_API_KEY": "not-a-key",
             "PUBLIC_BASE_URL": f"http://127.0.0.1:{port}",
             "LOG_LEVEL": "WARNING",
             "LOAD_LLM_DELAY_MIN_SECONDS": "0.2",
