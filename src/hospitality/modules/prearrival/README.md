@@ -21,7 +21,8 @@
 | `api.py` | Публичный интерфейс: единственная точка импорта извне (R-5) |
 | `models.py` | `ArrivalInvite`, `ArrivalLink`, `ArrivalOptout`, `PrearrivalSyncState` — тенантные таблицы (канон RLS); `InviteState`, `MessageState`, `LinkDelivery` |
 | `schemas.py` | `ArrivalLinkEntry` (вход гостя), `ArrivalLinkEntryResult`, `ArrivalEntryOutcome` |
-| `sync.py` | `sync_arrivals_from_pms` — шаг воркера: отчёт заездов → приглашения, гашение, `prearrival_matched_ratio`; ERR-PREARRIVAL-001 |
+| `sync.py` | `sync_arrivals_from_pms` — шаг воркера: отчёт заездов → приглашения, гашение, `prearrival_matched_ratio`, `pms_arrivals_snapshot_age_seconds`; ERR-PREARRIVAL-001 |
+| `freshness.py` | Свежесть отчёта заездов: эпизод «устарел» (три интервала) — алерт ERR-PREARRIVAL-004; `arrivals_report_stale_since` — для полосы кабинета |
 | `links.py` | `issue_arrival_link`, `enter_by_arrival_link`, `hash_arrival_token`; замок неверных номеров и лимит по комнате; ERR-PREARRIVAL-002, -003 |
 | `retention.py` | `delete_expired_invites` — срок данных о проживании (spec 0032) |
 
@@ -30,14 +31,21 @@
 
 ## Публичный API
 
-- `sync_arrivals_from_pms() -> int` — прогон по отелям с `pms_source: opera_report`; вернуть
-  число новых приглашений. Идёт и без выключателя ссылок: этап «отчёт заездов без листков»
-  меряет совпадение броней (§7). Новый отчёт (`source_id` не тот, что применён): строки
-  с заездом в `[сегодня − 1, сегодня + days_ahead]` по поясу отеля — приглашения (новая бронь —
-  новое, известная — новая дата, погашенная с более поздней датой — снова живая), живые без
-  строки — +1 пропуск. Каждый прогон: проживание брони в доме — `stay_seen_at`; нет, и брони
-  нет в двух отчётах подряд — гаснет; нет, Stay так и не появился, а день `arrival + 1`
-  кончился — гаснет. Гаснет — `expired`, все ссылки погашены. Тот же отчёт — ноль действий.
+- `sync_arrivals_from_pms(*, alert_sender=None) -> int` — прогон по отелям с `pms_source:
+  opera_report`; вернуть число новых приглашений. Идёт и без выключателя ссылок: этап «отчёт
+  заездов без листков» меряет совпадение броней (§7). Отчёт старше трёх интервалов — алерт
+  ERR-PREARRIVAL-004 в `alert_sender` (один на эпизод, ✅ на выходе). Новый отчёт (`source_id`
+  не тот, что применён): строки с заездом в `[сегодня − 1, сегодня + days_ahead]` по поясу
+  отеля — приглашения (новая бронь — новое, известная — новая дата, погашенная — снова живая
+  с датой отчёта, без `stay_seen_at` и `attached_stay_id` прежнего проживания, прежние ссылки
+  остаются погашенными), живые без строки — +1 пропуск; отчёт без строк в горизонте пропуском
+  не считается. Каждый прогон: проживание брони в доме — `stay_seen_at`; нет, и брони нет
+  в двух отчётах подряд — гаснет; нет, Stay так и не появился, а день `arrival + 1` кончился —
+  гаснет. Гаснет — `expired`, все ссылки погашены. Тот же отчёт — ноль действий.
+- `arrivals_report_stale_since() -> datetime | None` — для полосы «Заезды из Opera не
+  обновлялись с …» (внутри `tenant_context`): момент приёма последнего применённого отчёта,
+  пока идёт эпизод «устарел»; None — эпизода нет или у отеля нет ссылок заезда. Зовёт страница
+  заселения (`staff_portal/checkin.py`, текст полосы — `staff_portal/opera.py`).
 - `issue_arrival_link(invite_id, *, delivered_via) -> str` — токен ссылки заезда (256 бит, в БД
   SHA-256), РОВНО ОДИН РАЗ. Бумажная гасит прежнюю бумажную, письмо не трогает (§5). Ссылки
   выключены — ERR-PREARRIVAL-003 (404); приглашения нет или погасло — ERR-PREARRIVAL-002 (404).
@@ -59,7 +67,8 @@
 только с `pms_source: opera_report`), `messages` (`off` | `dry_run` | `auto`, только со ссылками),
 `form_enabled` (только с `messages: auto`), `document_fields` (только с анкетой),
 `request_options`, `days_ahead` (1, предел 3), `send_hour` (12), `quiet_hours` (21–9),
-`daily_cap` (200), `room_attempts` (5). Включают по слову основателя; онбординг переносит
+`daily_cap` (200), `room_attempts` (5), `arrivals_interval_minutes` (60, от 30 до 60 —
+интервал отчёта заездов; «устарел» — три интервала). Включают по слову основателя; онбординг переносит
 прежнее значение (`build_config`). Лимит по паре «отель, комната» — настройки ввода кода
 (`GUEST_CODE_VERIFY_RATE_LIMIT_*`), своя ступень `prearrival_room`, тратит её только неверный номер.
 
@@ -69,7 +78,7 @@
 
 ## Таблицы
 
-Миграция 0132, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
+Миграции 0132 и 0140, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
 
 - `arrival_invites` — `booking_ref` (UNIQUE `(tenant_id, booking_ref)`), `arrival_date`
   (индекс), `state`, `message_state` (пока `none`; письмо — #1553), `email_hmac` (#1553),
@@ -77,7 +86,8 @@
 - `arrival_links` — `invite_id` (CASCADE), `token_hash` (UNIQUE `(tenant_id, token_hash)`),
   `delivered_via` (`paper` | `email`), `room_attempts`, `locked_at`, `revoked_at`, `created_at`.
 - `arrival_optouts` — `email_hmac` (UNIQUE в отеле), `created_at`; пишет #1553.
-- `prearrival_sync_state` — строка отеля: `last_source_id`, `last_applied_at`.
+- `prearrival_sync_state` — строка отеля: `last_source_id`, `last_applied_at`, `last_taken_at`
+  (момент приёма применённого отчёта), `stale_alerted_at` (эпизод «устарел», 0140).
 
 ПД — строки [PII_REGISTRY](../../../../docs/PII_REGISTRY.md): номер брони и дата заезда живут срок
 данных о проживании; адреса почты в таблицах нет.
@@ -85,7 +95,7 @@
 ## Зависимости
 
 Внутренние: `hospitality.shared` (Base/UTCDateTime/utc_now, session_scope, AppError, логи,
-метрики, `ratelimit`, порт `PmsPort`), `hospitality.platform.config` (конфиг и список отелей),
+метрики, `ratelimit`, `alerting`, порт `PmsPort`), `hospitality.platform.config` (конфиг и список отелей),
 `hospitality.modules.guests.api` (брони в доме, привязка ссылки, живые Stay). Внешних нет.
 
 ## Метрики и логи
@@ -93,9 +103,10 @@
 `prearrival_invites_total{result}` — `created` | `expired`; `prearrival_bindings_total{result}` —
 `ok` | `wrong_room` | `locked` | `not_in_house` | `expired` | `refused`;
 `prearrival_matched_ratio{tenant_id}` — доля броней вчерашнего заезда, чьё проживание сверка
-увидела в день заезда (порог включения листков — 95 % за неделю, §7). Логи `arrival_link_issued`,
-`arrival_link_entry`, `prearrival_sync_applied` — с id приглашения и исходом, без брони,
-комнаты и токена. Возраст отчёта заездов и его алерт — с приёмом файла (#1551).
+увидела в день заезда (порог включения листков — 95 % за неделю, §7);
+`pms_arrivals_snapshot_age_seconds{tenant_id}` — возраст последнего отчёта заездов. Логи
+`arrival_link_issued`, `arrival_link_entry`, `prearrival_sync_applied`, `prearrival_report_stale`,
+`prearrival_report_without_rows` — с id приглашения и исходом, без брони, комнаты и токена.
 
 ## Типовые сценарии изменения
 
