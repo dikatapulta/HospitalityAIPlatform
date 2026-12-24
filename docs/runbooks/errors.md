@@ -1839,9 +1839,10 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   прошёл; повтор — через интервал сверки. Только лог ERROR `pms_arrival_contacts_purge_failed`.
 - **Вероятные причины:** мигнула БД; конфиг отеля не читается.
 - **Что проверить:** трассировку в Sentry по `tenant_id` лога. Падает дольше суток — стереть
-  руками в psql контейнера базы:
-  `UPDATE pms_arrival_reports SET contacts_ciphertext = NULL WHERE tenant_id = '<id отеля>'`;
-  брони снимка остаются, письма до заезда без адресов не уйдут до следующего файла.
+  руками (вход в psql — [subject-requests.md](subject-requests.md) §2, `tenant_id` — из лога):
+  `UPDATE pms_arrival_reports SET contacts_ciphertext = NULL WHERE tenant_id = '<tenant_id>'`.
+  Меняется одна строка этого отеля: брони снимка остаются, письма до заезда без адресов не
+  уйдут до следующего файла.
 
 ## ERR-PREARRIVAL-001 — прогон сверки заездов упал
 
