@@ -50,6 +50,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("theme.css", _CSS, "theme_css_version"),
     ("styles.css", _CSS, "styles_version"),
     ("queue.js", _JS, "queue_js_version"),
+    # Просмотр фото и документа поверх страницы (#1782): записки, требования, заявки.
+    ("file_viewer.css", _CSS, "file_viewer_css_version"),
+    ("file_viewer.js", _JS, "file_viewer_js_version"),
     # Действия пути номера (spec 0046 §5): общие для «Выездов и уборки» и «Номеров».
     ("turnover_actions.js", _JS, "turnover_actions_js_version"),
     ("turnovers.js", _JS, "turnovers_js_version"),

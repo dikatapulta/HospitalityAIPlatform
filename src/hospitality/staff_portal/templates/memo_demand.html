@@ -3,7 +3,7 @@
    получения, объяснительные по нему. Контракт селекторов static/memos.js: [data-memo-demand]
    (data-demand-id, data-api, data-msg-*), [data-demand-receive], [data-demand-cancel]
    (data-confirm), [data-demand-status]. «Получил(а)» — через окно подтверждения
-   (_memo_confirm.html), как подпись в листе; «Отозвать требование» — POST без него (#1201). #}
+   (_memo_confirm.html), как подпись в листе; фото — окном _file_viewer.html (#1782); «Отозвать требование» — POST без него (#1201). #}
 {% extends "layout.html" %}
 {% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -28,10 +28,10 @@
   </section>
 
   <section class="card memo-block">
-    <a href="{{ photo_href }}" target="_blank" rel="noopener">
+    <a href="{{ photo_href }}" target="_blank" rel="noopener" data-file-view="photo" data-file-name="Фото требования">
       <img class="memo-demand-photo" src="{{ photo_href }}" alt="Фото требования">
     </a>
-    <a class="btn btn-ghost" href="{{ photo_href }}" target="_blank" rel="noopener">Открыть фото</a>
+    <a class="btn btn-ghost" href="{{ photo_href }}" target="_blank" rel="noopener" data-file-view="photo" data-file-name="Фото требования">Открыть фото</a>
   </section>
 
   {% if explanations %}
@@ -46,5 +46,6 @@
   {% endif %}
 </article>
 {% include "_memo_confirm.html" %}
+{% include "_file_viewer.html" %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% endblock %}
