@@ -54,7 +54,7 @@ room;confirmation_no;arrival;departure;guests
 
 `POST https://<домен контура>/integrations/pms/<код-отеля>/opera-report`, заголовок
 `Authorization: Bearer <токен>`, тело — файл как есть. Домен гостевой копии —
-`app.necturn.com`, staging — `staging.necturn.com`.
+`<адрес-отеля>`, staging — `staging.necturn.com`.
 
 ## Шаг 3. Задача планировщика Windows (IT отеля)
 
@@ -71,7 +71,7 @@ if ($null -eq $report -or
     Write-Output "no fresh Opera report"; exit 1
 }
 Invoke-RestMethod -Method Post `
-    -Uri "https://app.necturn.com/integrations/pms/<код-отеля>/opera-report" `
+    -Uri "https://<адрес-отеля>/integrations/pms/<код-отеля>/opera-report" `
     -Headers @{ Authorization = "Bearer <токен>" } `
     -InFile $report.FullName -ContentType "text/csv"
 ```
@@ -165,7 +165,7 @@ if ($null -eq $report -or
     Write-Output "no fresh Opera availability report"; exit 1
 }
 Invoke-RestMethod -Method Post `
-    -Uri "https://app.necturn.com/integrations/pms/<код-отеля>/opera-availability" `
+    -Uri "https://<адрес-отеля>/integrations/pms/<код-отеля>/opera-availability" `
     -Headers @{ Authorization = "Bearer <токен>" } `
     -InFile $report.FullName -ContentType "text/csv"
 ```

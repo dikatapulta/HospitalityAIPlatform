@@ -494,7 +494,7 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 | Мера | Команда | Ожидается |
 |---|---|---|
 | И-1 изоляция данных отеля (RLS) | `printf '%s\n' "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND c.relname NOT IN ('tenant_memberships', 'staff_invites') AND NOT (c.relrowsecurity AND c.relforcerowsecurity);" "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'hospitality_app';" \| sql` | `0` — у каждой таблицы с `tenant_id` политика включена и обязательна (две названные в запросе без неё намеренно — [ADR-008](../adr/ADR-008-identity-and-access.md) §6); `f` — роль приложения политики не обходит |
-| И-2 TLS, нет входящих портов | `sudo ss -tlnH \| awk '{print $4}' \| grep -vE '^(127\.\|\[::1\])'`; `sudo docker ps --format '{{.Names}} {{.Ports}}' \| grep -E '0\.0\.0\.0\|\[::\]\|:::'`; с любого компьютера — `curl -sI https://<проверочный-хост>.necturn.com/health/ready \| head -1` (после переезда — `app.necturn.com`: до него этот адрес ведёт на копию, а не сюда) | только `0.0.0.0:22` и `[::]:22` (SSH для сети отеля); второе — пусто; `HTTP/2 200` по https. В роутере отеля проброса портов на сервер нет |
+| И-2 TLS, нет входящих портов | `sudo ss -tlnH \| awk '{print $4}' \| grep -vE '^(127\.\|\[::1\])'`; `sudo docker ps --format '{{.Names}} {{.Ports}}' \| grep -E '0\.0\.0\.0\|\[::\]\|:::'`; с любого компьютера — `curl -sI https://<проверочный-хост>.necturn.com/health/ready \| head -1` (после переезда — `<адрес-отеля>`) | только `0.0.0.0:22` и `[::]:22` (SSH для сети отеля); второе — пусто; `HTTP/2 200` по https. В роутере отеля проброса портов на сервер нет |
 | И-3 хеш паролей, лимит попыток | `echo "SELECT count(*) FROM user_identities WHERE kind = 'password' AND secret_hash NOT LIKE '\$argon2id\$%';" \| sql`; `dc exec -T app python -c "from hospitality.shared.config import get_settings as g; s = g(); print(s.staff_login_rate_limit_attempts, s.guest_code_verify_rate_limit_attempts)"` | `0` — открытых паролей нет; два числа больше нуля (по умолчанию `10 10`), сверх них — «Слишком много неудачных попыток входа…» (ERR-AUTH-006, [errors.md](errors.md)) |
 | И-4 тексты не в журналах, записки зашифрованы | `echo "SELECT table_name \|\| '.' \|\| column_name FROM information_schema.columns WHERE table_name IN ('memos', 'memo_signature_samples') AND data_type = 'bytea' ORDER BY 1;" \| sql`; `sudo grep -c '^FILE_ENCRYPTION_KEY=.' .env`; `dc logs --since 24h app worker \| tail -20` | колонки текста и подписи — только `…_ciphertext`; `1` — ключ шифрования задан; в журналах — события, id и коды, без текстов сообщений |
 | И-5 бэкапы | `sudo crontab -u deploy -l \| grep -c 'BACKUP_RETENTION_DAYS=12 .*backup.sh'`; `ls -l --time-style=+%F backups/ \| tail -4`; `sudo find backups -maxdepth 1 \( -name '*.dump' -o -name '*.files.tar' \) \| wc -l`; `sudo grep -rIlE 'AGE-SECRET-KEY-1[0-9A-Z]{50,}' /home /root /etc /opt 2>/dev/null` | `1`; файлы `*.age` за каждую ночь и `pre-migrate-*` перед обновлением, не старше 13 суток; `0` — открытых копий нет; пусто — ключа расшифровки на сервере нет |
@@ -574,8 +574,8 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
    имя — перенести значение строки с копии. Затем
    `./deploy.sh "$(grep '^APP_IMAGE=' .env | cut -d= -f2-)"`: снимок новым ключом, миграции —
    пустой проход, подъём, проверка туннеля.
-6. **Проверка.** `curl -s -o /dev/null -w '%{http_code}\n' https://app.necturn.com/health/ready`
-   → `200`, тем же заходом `…/metrics` → `404`; вход в `app.necturn.com/staff` и последнее заселение, сделанное до п. 2;
+6. **Проверка.** `curl -s -o /dev/null -w '%{http_code}\n' https://<адрес-отеля>/health/ready`
+   → `200`, тем же заходом `…/metrics` → `404`; вход в `<адрес-отеля>/staff` и последнее заселение, сделанное до п. 2;
    `dc exec alerter env | grep SENTRY_ENVIRONMENT` → `pilot`.
 7. **Копии вне сервера** (п. 4.3.4) — агент на Mac смотрит на сервер отеля. Сначала на сервере
    отеля — бэкап руками строкой его cron (шаг 2.5, п. 4): иначе свежайший ночной дамп там — ещё
@@ -718,7 +718,7 @@ sql() { dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
   случаи А и Б (репозиторий публичный): с `.env` этого сервера, а сервер потерян — новый `.env`
   с `FILE_ENCRYPTION_KEY` из конверта, не с новым ключом;
 - что в конверт не входит: домен `necturn.com`, туннели и учётные записи у получателей
-  оформлены на Исполнителя (п. 8.4); адрес `app.necturn.com` работает, пока домен оплачен, —
+  оформлены на Исполнителя (п. 8.4); адрес `<адрес-отеля>` работает, пока домен оплачен, —
   дата продления строкой.
 
 Сменился ключ age, `FILE_ENCRYPTION_KEY`, пароль диска или порядок доступа — новый конверт, прежний
