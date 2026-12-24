@@ -663,6 +663,8 @@ forbidden_modules = [
     "hospitality.modules.budgets.schemas",
     "hospitality.modules.budgets.service",
     "hospitality.modules.sales.access",
+    "hospitality.modules.sales.accounting_export",
+    "hospitality.modules.sales.accounting_lines",
     "hospitality.modules.sales.allocations",
     "hospitality.modules.sales.assignment",
     "hospitality.modules.sales.availability",

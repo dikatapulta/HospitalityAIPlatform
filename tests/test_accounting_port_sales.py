@@ -277,6 +277,20 @@ def test_sale_line_nights_match_dates_and_name_something() -> None:
         SaleLines.model_validate({**sale_lines().model_dump(), "lines": (), "total": 0})
 
 
+def test_snapshot_error_does_not_carry_its_input() -> None:
+    """Текст отказа уходит в журнал и Sentry: ФИО гостя и реквизитов плательщика в нём нет."""
+    line = {**sale_lines().lines[0].model_dump(), "guest": "Сейткали Айгерим", "nights": 5}
+    with pytest.raises(ValidationError) as sale_error:
+        SaleLine.model_validate(line)
+    payer = {**PAYER.model_dump(), "bin_iin": 40140000385}
+    with pytest.raises(ValidationError) as invoice_error:
+        InvoiceRequest.model_validate({**invoice().model_dump(), "payer": payer})
+
+    assert "Сейткали" not in str(sale_error.value)
+    assert "40140000385" not in str(invoice_error.value)
+    assert "Арман" not in str(invoice_error.value)
+
+
 # --- Excel для 1С -------------------------------------------------------------------
 
 
@@ -285,14 +299,21 @@ def _sheet_xml(content: bytes) -> ElementTree.Element:
         return ElementTree.fromstring(archive.read("xl/worksheets/sheet1.xml"))
 
 
+def _merges(content: bytes) -> list[str]:
+    """Объединённые ячейки листа: надпись шапки не обрезается узким столбцом «№» (#1719)."""
+    return [cell.attrib["ref"] for cell in _sheet_xml(content).iter(f"{_MAIN}mergeCell")]
+
+
 async def test_xlsx_invoice_layout() -> None:
     exported = await OneCXlsxAccountingAdapter().export_invoice_request(invoice(contract=""))
 
     cells = read_cells(exported.content)
     assert exported.content_type == XLSX_CONTENT_TYPE
     assert cells["A1"] == "Данные счёта для 1С"
-    labels = {cells[f"A{n}"]: cells[f"B{n}"] for n in range(2, 14)}
+    labels = {cells[f"A{n}"]: cells[f"C{n}"] for n in range(2, 14)}
     assert labels["Договор"] == "не заключён" and labels["Цены"] == "с НДС"
+    assert labels["Коммерческое предложение"] == "КП П-17/2"
+    assert _merges(exported.content) == [f"A{n}:B{n}" for n in range(2, 14)]
     assert labels["БИН/ИИН"] == "040140000385" and labels["Дата"] == "23.12.2026"
     assert [cells[f"{col}15"] for col in "ABCDEFGH"] == [
         "№",
@@ -314,7 +335,8 @@ async def test_xlsx_sale_lines_layout() -> None:
 
     cells = read_cells(exported.content)
     assert cells["A1"] == "Строки для акта"
-    assert {cells[f"A{n}"]: cells[f"B{n}"] for n in range(2, 6)} == {
+    assert _merges(exported.content) == [f"A{n}:B{n}" for n in range(2, 6)]
+    assert {cells[f"A{n}"]: cells[f"C{n}"] for n in range(2, 6)} == {
         "Запрос": "П-17",
         "Дата": "24.12.2026",
         "Заказчик": "ТОО «Арман»",
