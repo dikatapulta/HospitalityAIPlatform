@@ -7,7 +7,8 @@
  * data-storage-key с user_id: другой вошедший прежний разговор не видит, «Выйти» и «Новый
  * разговор» его стирают; сервер разговор не хранит. Отказ — текст по коду из data-msg-*:
  * ERR-HELP-001 (50 вопросов сотрудника) и ERR-AI-002 (потолок отеля) — «на сегодня всё»,
- * остальное — «недоступен»; отказы в историю для модели не идут.
+ * остальное — «недоступен»; отказы в историю для модели не идут. После ответа на сенсорном
+ * экране поле теряет фокус — клавиатура уходит, ответ виден с первой строки (#1779).
  *
  * Подсветка (§4) — на любой странице с панелью: адрес с #hint=<элемент> → видимый
  * [data-hint="<элемент>"]; спрятан в закрытом меню — клик по видимой кнопке
@@ -27,6 +28,8 @@
   /* Сколько реплик держит вкладка: модели уходят только последние data-history-max. */
   var KEPT = 30;
   var FLASH_MS = 2000;
+  /* Просвет над ответом, показанным с начала. */
+  var ANSWER_GAP_PX = 12;
   var msg = root.dataset;
   var key = msg.storageKey;
   var historyMax = Number(msg.historyMax) || 6;
@@ -91,7 +94,19 @@
     list.appendChild(node);
   }
 
-  function scrollDown() { log.scrollTop = log.scrollHeight; }
+  /* Клавиатура сжимает и разжимает окно: кто был у конца разговора, остаётся у конца. */
+  var atEnd = true;
+  function noteEnd() { atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8; }
+  function scrollDown() { log.scrollTop = log.scrollHeight; atEnd = true; }
+  log.addEventListener("scroll", noteEnd);
+  if (window.ResizeObserver) new ResizeObserver(function () { if (atEnd) scrollDown(); }).observe(log);
+
+  /* Ответ — с первой строки: короткий виден вместе с вопросом, длинный — от своего начала. */
+  function showAnswer() {
+    var answer = list.lastElementChild.querySelector("[data-help-a]");
+    log.scrollTop += answer.getBoundingClientRect().top - log.getBoundingClientRect().top - ANSWER_GAP_PX;
+    noteEnd();
+  }
 
   var turns = load();
   forget(key);
@@ -142,8 +157,9 @@
     pending = false;
     send.disabled = false;
     busy.hidden = true;
-    scrollDown();
-    field.focus();
+    showAnswer();
+    if (window.matchMedia("(pointer: coarse)").matches) field.blur();
+    else field.focus();
   });
 
   /* Enter — спросить, Shift+Enter — новая строка. */
