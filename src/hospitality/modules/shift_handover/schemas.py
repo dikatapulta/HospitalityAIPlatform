@@ -105,6 +105,11 @@ class RevisionRead(BaseModel):
     content_sha256: str | None
     correction_reason: str | None
     after_close: bool
+    # «Подтянуть из Opera» (§7): бизнес-дата и время снимка отчёта оплат; поля, чья сумма
+    # пришла отчётом (`pms.<банк>`). Пусто — суммы Opera вписаны руками, вид выбирает человек.
+    pms_business_date: date | None = None
+    pms_taken_at: datetime | None = None
+    pms_report_fields: tuple[str, ...] = ()
 
 
 class HandoverRead(BaseModel):
@@ -120,6 +125,8 @@ class HandoverRead(BaseModel):
     closed_at: datetime | None
     closed_by_user_id: uuid.UUID | None
     trial: bool
+    # У отеля задано соответствие кодов оплаты Opera банкам — «Подтянуть из Opera» есть.
+    pms_payments: bool = False
 
 
 class HandoverSummary(BaseModel):

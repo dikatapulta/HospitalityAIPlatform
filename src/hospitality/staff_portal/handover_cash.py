@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from hospitality.modules.shift_handover import api as handover_api
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
+from hospitality.staff_portal import handover_pms
 
 _NBSP: Final = "\u00a0"
 _STATUS_LABELS: Final = {
@@ -100,7 +101,7 @@ def cells_payload(handover: handover_api.HandoverRead) -> dict[str, Any]:
     numbers = handover.revision.numbers
     return {
         "values": _values(handover.revision),
-        "cells": _cells(numbers),
+        "cells": _cells(numbers) | handover_pms.mark_cells(handover.revision, handover.blank.banks),
         "checks": {
             "card": _check(numbers.card_check, "card"),
             "cash": _check(numbers.cash_check, "cash"),
@@ -167,6 +168,7 @@ def sheet_context(
         "status_line": status_line(handover, zone),
         "shift_title": f"{handover.shift_label}, {handover.shift_date:%d.%m.%Y}",
         "actions": actions(handover, senior=senior),
+        "pms": handover_pms.view(handover, zone, edit=actions(handover, senior=senior)["edit"]),
         "frozen": handover.revision.frozen_at is not None,
         "code": (handover.revision.content_sha256 or "")[:8],
     }
