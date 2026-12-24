@@ -27,13 +27,17 @@ from hospitality.shared.ports.accounting.core import (
     ExportFile,
 )
 
+# Отказ проверки снимка — без входа в тексте: в снимке ФИО гостя и реквизиты плательщика,
+# а текст `ValidationError` уходит в журнал и Sentry (ревью #1719).
+_SNAPSHOT: Final = ConfigDict(frozen=True, hide_input_in_errors=True)
+
 
 class InvoiceLine(BaseModel):
     """Строка «Данных счёта»: услуга, период оказания, единица, количество, цена, скидка
     суммой и сумма строки (spec 0100 §5). Период — у проживания; у строки сметы без дат —
     None обоих концов."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = _SNAPSHOT
 
     service: str
     period_from: date | None = None
@@ -63,7 +67,7 @@ class InvoiceRequest(BaseModel):
     `total` — сумма строк; адаптер ничего не считает и не округляет.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = _SNAPSHOT
 
     reference: str
     composed_on: date
@@ -90,7 +94,7 @@ class SaleLine(BaseModel):
     Пустой `guest` — строка по номеру, пустой `room` — номер ещё не назван; хотя бы одно есть.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = _SNAPSHOT
 
     guest: str
     room: str
@@ -114,7 +118,7 @@ class SaleLines(BaseModel):
     акт: бухгалтер переносит их в реализацию. `reference` — запрос («П-17»), `customer` —
     заказчик акта по названию; `total` — сумма строк, адаптер ничего не считает."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = _SNAPSHOT
 
     reference: str
     composed_on: date
