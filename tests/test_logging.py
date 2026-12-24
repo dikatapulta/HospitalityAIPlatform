@@ -117,6 +117,14 @@ def test_httpx_logger_is_muted_below_warning(capsys: pytest.CaptureFixture[str])
         # только сегмент СРАЗУ после /staff/invite/, а не любой второй сегмент.
         ("/staff/invite/team", "/staff/invite/***"),
         ("/staff/hotel-invite/team", "/staff/hotel-invite/team"),
+        # Лента календаря «Продаж» (spec 0100 §9): токен — пропуск к срокам сотрудника,
+        # пока ссылку не отозвали; кнопки той же ленты секрета в пути не несут.
+        ("/staff/hotel-astana/sales/calendar/Zx9_kQ.ics", "/staff/hotel-astana/sales/calendar/***"),
+        (
+            "https://necturn.com/staff/h/sales/calendar/SECRET.ics?x=1",
+            "https://necturn.com/staff/h/sales/calendar/***?x=1",
+        ),
+        ("/staff/hotel-astana/api/sales/calendar", "/staff/hotel-astana/api/sales/calendar"),
         # Токен Telegram-бота в адресе Bot API (#433) — и голым URL, и внутри
         # текста исключения httpx, где за ним идут кавычки.
         (
