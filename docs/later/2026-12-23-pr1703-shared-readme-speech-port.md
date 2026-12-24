@@ -1,1 +1,1 @@
-- [ ] 23.12 — ревью PR #1703 — В таблице [shared/README.md](../../src/hospitality/shared/README.md) нет строки `ports/speech.py`, а в строке `metrics.py` — `speech_calls_total` и `speech_call_duration_seconds` (R-4). Там же нет и `ports/mailbox.py`. Дописать вторым PR #1614, когда появится `local_http`.
+- [ ] 23.12 — ревью PR #1703 — В таблице [shared/README.md](../../src/hospitality/shared/README.md) нет строки `ports/mailbox.py` (R-4). Строку `ports/speech.py` и метрики речи в строке `metrics.py` дописал второй PR #1614.

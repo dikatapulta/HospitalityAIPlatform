@@ -32,6 +32,7 @@ ZERO_REJECTED = frozenset(
         "consent_record_retention_days",
         "worker_staff_push_interval_seconds",
         "llm_timeout_seconds",
+        "speech_timeout_seconds",
         "llm_max_attempts",
         "guest_chat_rate_limit_window_seconds",
         "staff_login_rate_limit_window_seconds",

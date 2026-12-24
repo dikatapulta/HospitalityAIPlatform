@@ -3554,8 +3554,11 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   или не успел загрузить модели; не хватило памяти; у Fake (dev, CI, staging) — тест
   поставил `unavailable = True`.
 - **Что проверить:** `speech_calls_total{outcome="unavailable"}` и
-  `speech_call_duration_seconds` — растёт ли время ответа перед отказами; состояние и журнал
-  контейнера речи (адаптер и сервис — второй PR #1614).
+  `speech_call_duration_seconds` — растёт ли время ответа перед отказами; `docker compose ps
+  speech` и журнал `docker compose logs speech`: `speech_model_missing` — нет файла модели или
+  голоса (каталог `SPEECH_MODELS_DIR`, [ops/speech/README.md](../../ops/speech/README.md)),
+  `outcome=unavailable` в `speech_request` — отказ движка; у app — `SPEECH_BACKEND=local_http`
+  без профиля `speech` в `COMPOSE_PROFILES` значит, что контейнера нет вовсе.
 
 ## ERR-SPEECH-002 — сервис речи занят
 
@@ -3566,7 +3569,7 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   другой работой.
 - **Что проверить:** `speech_calls_total{outcome="busy"}` — разовые в пересменку норма,
   подряд весь день — предел одновременных распознаваний ниже нагрузки отеля: замер сервера
-  (spec 0110 §10, этап 2).
+  (spec 0110 §10, этап 2), затем `SPEECH_MAX_TRANSCRIPTIONS` и `SPEECH_CPUS` в `.env` сервера.
 
 ## ERR-SPEECH-003 — звук не принят
 
