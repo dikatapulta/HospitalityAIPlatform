@@ -240,16 +240,32 @@ jobs:
         run: pytest -n auto --no-cov
 
   # Страницы гостя в настоящем браузере (#1751): headless Chrome раннера по DevTools Protocol,
-  # tests/browser. Только PR, что трогают страницы (static/, assets/, templates/) или сами
-  # тесты; без базы и модели — страницы отвечают заглушкой. Неделю job необязательна: её нет
-  # в needs у check и в защите main, ложные падения чинят или убирают тест; включить в check —
-  # решение записью в docs/founder-review/ (слово основателя 23.12 в #1751).
+  # tests/browser. Только PR, что трогают страницы (static/, assets/, templates/), сами
+  # тесты или приложение стенда (ops/load/). Тесты страниц отвечают заглушкой; сквозные пути
+  # (test_*_paths.py) идут в настоящее приложение с моделью-заглушкой — им нужна база.
+  # Неделю job необязательна: её нет в needs у check и в защите main, ложные падения чинят
+  # или убирают тест; включить в check — решение записью в docs/founder-review/ (слово
+  # основателя 23.12 в #1751).
   browser:
     name: browser
     needs: changes
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.light != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10  # (новая)
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hospitality
+          POSTGRES_PASSWORD: hospitality
+          POSTGRES_DB: hospitality
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hospitality -d hospitality"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
     steps:
       # Глубина 2: проверочный merge-коммит PR с обоими родителями — разница с базой.
       - uses: actions/checkout@v7
@@ -259,7 +275,7 @@ jobs:
       - name: PR трогает страницы?
         id: pages
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '/(static|assets|templates)/|^tests/browser/'; then
+          if git diff --name-only HEAD^1 HEAD | grep -qE '/(static|assets|templates)/|^tests/browser/|^ops/load/'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
