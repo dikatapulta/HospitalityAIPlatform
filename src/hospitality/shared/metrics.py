@@ -398,6 +398,12 @@ sales_market_reports_total = Counter(
     "unreadable — файл не разобран (ERR-SALES-060)",
     labelnames=("outcome",),
 )
+sales_accounting_files_total = Counter(
+    "sales_accounting_files_total",
+    "Листы «Продаж» для 1С (spec 0100 §5): kind — invoice «Данные счёта» | sale_lines «Строки "
+    "для акта»; outcome — exported | refused (ERR-SALES-080, 081)",
+    labelnames=("kind", "outcome"),
+)
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
     "Отправки веб-пуша на телефоны персонала (spec 0050 §9): delivered | gone — подписки "
@@ -893,6 +899,11 @@ def record_sales_mail_sent(outcome: str) -> None:
 def record_sales_market_report(outcome: str) -> None:
     """Учесть загрузку отчёта о рынке (spec 0100 §8): stored | unreadable."""
     sales_market_reports_total.labels(outcome=outcome).inc()
+
+
+def record_sales_accounting_file(kind: str, outcome: str) -> None:
+    """Учесть лист для 1С (spec 0100 §5): invoice | sale_lines; exported | refused."""
+    sales_accounting_files_total.labels(kind=kind, outcome=outcome).inc()
 
 
 def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:
