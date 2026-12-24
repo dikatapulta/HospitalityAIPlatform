@@ -91,6 +91,7 @@ from hospitality.staff_portal import (
     queue_api,
     requests_pages,
     room_service_pages,
+    sales_accounting_pages,
     sales_api,
     sales_calendar,
     sales_group_api,
@@ -224,6 +225,7 @@ router.include_router(memos_pages.router)
 router.include_router(timesheet_pages.router)
 router.include_router(budgets_pages.router)
 router.include_router(sales_pages.router)
+router.include_router(sales_accounting_pages.router)
 router.include_router(sales_mail.router)
 router.include_router(sales_sheets.router)
 # Лента календаря «Продаж» без сессии и её кнопки (spec 0100 §9) — один файл: дверь и действия.
