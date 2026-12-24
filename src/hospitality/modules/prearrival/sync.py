@@ -9,11 +9,17 @@
 и дата заезда; почту и язык строки сверка не читает.
 
 Прогон отеля:
+0. Свежесть отчёта (`freshness.py`): старше трёх интервалов — алерт ERR-PREARRIVAL-004;
+   возраст — `pms_arrivals_snapshot_age_seconds`.
 1. Новый отчёт (другой `source_id`, чем применённый) — его строки в горизонте
    `[сегодня − 1, сегодня + days_ahead]` по поясу отеля становятся приглашениями: новая
-   бронь — новое приглашение, известная — новая дата и ноль пропусков, погашенная с более
-   поздней датой — снова живая (бронь перенесли). Живые приглашения без строки — +1 пропуск.
-   Нижний край — на день раньше: бизнес-дата Opera отстаёт до ночного аудита.
+   бронь — новое приглашение, известная — новая дата и ноль пропусков, погашенная — снова
+   живая с датой из отчёта, без прежнего проживания и с прежними ссылками погашенными (бронь
+   перенесли, отменили и вернули, отчёты её теряли). Живые приглашения без строки — +1
+   пропуск, но только у отчёта, где в горизонте есть хоть одна строка: файл без строк
+   (сбой выгрузки или пустой горизонт) пропуском не считается, а отменённые брони гаснут
+   по второму правилу шага 2. Нижний край — на день раньше: бизнес-дата Opera отстаёт до
+   ночного аудита.
 2. Каждый прогон — живые приглашения против дома (`guests_api.booking_refs_in_house`):
    проживание брони есть — `stay_seen_at`; нет, и брони нет в двух отчётах подряд — гаснет;
    нет, проживания так и не было, а день `arrival + 1` кончился — гаснет. Гаснет —
@@ -27,6 +33,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 import structlog
@@ -34,6 +41,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.prearrival.freshness import watch_arrivals_freshness
 from hospitality.modules.prearrival.models import (
     ArrivalInvite,
     ArrivalLink,
@@ -41,10 +49,15 @@ from hospitality.modules.prearrival.models import (
     PrearrivalSyncState,
 )
 from hospitality.platform.config import TenantConfig, list_configured_tenant_ids, load_tenant_config
+from hospitality.shared.alerting import AlertSender
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.shared.metrics import record_prearrival_invites, set_prearrival_matched_ratios
+from hospitality.shared.metrics import (
+    record_prearrival_invites,
+    set_pms_arrivals_snapshot_ages,
+    set_prearrival_matched_ratios,
+)
 from hospitality.shared.ports.pms import PmsArrivals, get_pms
 from hospitality.shared.tenancy import tenant_context
 
@@ -57,16 +70,29 @@ ERR_PREARRIVAL_SYNC_FAILED = "ERR-PREARRIVAL-001"
 MISSED_REPORTS_TO_EXPIRE = 2
 
 
-async def sync_arrivals_from_pms() -> int:
-    """Один прогон по всем отелям с Opera; вернуть число новых приглашений."""
+@dataclass(frozen=True)
+class _TenantPass:
+    created: int = 0
+    ratio: float | None = None
+    # Секунд с приёма последнего отчёта; None — отчётов ещё не было.
+    report_age: float | None = None
+
+
+async def sync_arrivals_from_pms(*, alert_sender: AlertSender | None = None) -> int:
+    """Один прогон по всем отелям с Opera; вернуть число новых приглашений.
+
+    `alert_sender` — тракт алертов команды (канон `guests.sync_stays_from_pms`): кладёт
+    композиционный корень, None — алерты не настроены, только логи.
+    """
     with structlog.contextvars.bound_contextvars(correlation_id=uuid.uuid4().hex):
         async with platform_session_scope() as session:
             tenant_ids = await list_configured_tenant_ids(session)
         created = 0
         ratios: dict[str, float] = {}
+        ages: dict[str, float] = {}
         for tenant_id in tenant_ids:
             try:
-                tenant_created, ratio = await _sync_tenant(tenant_id)
+                tenant_pass = await _sync_tenant(tenant_id, alert_sender)
             except Exception:
                 logger.error(
                     "prearrival_sync_failed",
@@ -75,23 +101,28 @@ async def sync_arrivals_from_pms() -> int:
                     exc_info=True,
                 )
                 continue
-            created += tenant_created
-            if ratio is not None:
-                ratios[str(tenant_id)] = ratio
+            created += tenant_pass.created
+            if tenant_pass.ratio is not None:
+                ratios[str(tenant_id)] = tenant_pass.ratio
+            if tenant_pass.report_age is not None:
+                ages[str(tenant_id)] = tenant_pass.report_age
         set_prearrival_matched_ratios(ratios)
+        set_pms_arrivals_snapshot_ages(ages)
         return created
 
 
-async def _sync_tenant(tenant_id: uuid.UUID) -> tuple[int, float | None]:
-    """Сверка одного отеля: новые приглашения и доля совпадений вчерашнего заезда."""
+async def _sync_tenant(tenant_id: uuid.UUID, alert_sender: AlertSender | None) -> _TenantPass:
+    """Сверка одного отеля: новые приглашения, доля совпадений вчерашнего заезда, возраст."""
     with structlog.contextvars.bound_contextvars(tenant_id=str(tenant_id)):
         config = await _opera_config(tenant_id)
         if config is None:
-            return 0, None
+            return _TenantPass()
         with tenant_context(tenant_id):
             arrivals = await get_pms().fetch_arrivals(tenant_id)
             now = utc_now()
             today = now.astimezone(config.tzinfo).date()
+            if arrivals is not None:
+                await watch_arrivals_freshness(tenant_id, arrivals, config, alert_sender, now=now)
             async with session_scope() as session:
                 state = await session.get(PrearrivalSyncState, tenant_id)
                 fresh = arrivals is not None and (
@@ -119,13 +150,14 @@ async def _sync_tenant(tenant_id: uuid.UUID) -> tuple[int, float | None]:
         record_prearrival_invites("expired", expired)
         if created or expired:
             logger.info("prearrival_sync_applied", created=created, expired=expired)
-        return created, ratio
+        age = (now - arrivals.taken_at).total_seconds() if arrivals is not None else None
+        return _TenantPass(created=created, ratio=ratio, report_age=age)
 
 
 async def _apply_report(
     session: AsyncSession, arrivals: PmsArrivals, *, today: date, days_ahead: int
 ) -> int:
-    """Строки нового отчёта — в приглашения; живые без строки — +1 пропуск."""
+    """Строки нового отчёта — в приглашения; живые без строки — +1 пропуск (докстринг, шаг 1)."""
     window_start, window_end = today - timedelta(days=1), today + timedelta(days=days_ahead)
     rows = {
         row.booking_ref: row.arrival
@@ -147,12 +179,19 @@ async def _apply_report(
         elif invite.state == InviteState.EXPECTED:
             invite.arrival_date = arrival
             invite.missed_snapshots = 0
-        elif arrival > invite.arrival_date:
-            # Бронь перенесли на позже — приглашение снова живое; прежние ссылки погашены.
+        else:
+            # Погашенная бронь снова в отчёте — приглашение снова живое; прежние ссылки
+            # погашены, прежнее проживание (заселение отменили) — не его.
             invite.state = InviteState.EXPECTED
             invite.arrival_date = arrival
             invite.missed_snapshots = 0
             invite.expired_at = None
+            invite.stay_seen_at = None
+            invite.attached_stay_id = None
+    if not rows:
+        # Файл без строк в горизонте — не «все брони пропали»: пропуски не считаем.
+        logger.info("prearrival_report_without_rows")
+        return created
     await session.execute(
         update(ArrivalInvite)
         .where(

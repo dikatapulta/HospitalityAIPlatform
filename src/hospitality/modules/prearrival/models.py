@@ -146,7 +146,8 @@ class ArrivalOptout(Base):
 class PrearrivalSyncState(Base):
     """Последний применённый отчёт заездов отеля: тот же `source_id` — ноль действий (P-8).
 
-    Без неё повтор того же отчёта считал бы пропуск брони дважды.
+    Без неё повтор того же отчёта считал бы пропуск брони дважды. `stale_alerted_at` —
+    эпизод «отчёт заездов устарел» (ERR-PREARRIVAL-004, миграция 0140): алерт — на входе.
     """
 
     __tablename__ = "prearrival_sync_state"
@@ -156,3 +157,4 @@ class PrearrivalSyncState(Base):
     )
     last_source_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
     last_applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    stale_alerted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
