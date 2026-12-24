@@ -161,6 +161,10 @@ class Tab:
         """JS, который выполнится до скриптов каждой следующей страницы вкладки."""
         self.send("Page.addScriptToEvaluateOnNewDocument", {"source": source})
 
+    def forget(self, origin: str) -> None:
+        """Как новый телефон: у адреса `origin` ни cookie, ни хранилища страниц."""
+        self.send("Storage.clearDataForOrigin", {"origin": origin, "storageTypes": "all"})
+
     def goto(self, url: str) -> None:
         self.send("Page.navigate", {"url": url})
         self.wait("document.readyState === 'complete'")
@@ -178,7 +182,14 @@ class Tab:
         """Ждать, пока выражение станет истинным; вернуть его значение."""
         end = time.monotonic() + timeout
         while True:
-            value = self.eval(expression)
+            try:
+                value = self.eval(expression)
+            except RuntimeError:
+                # Страница уходит на новый адрес: старого документа уже нет, нового ещё нет.
+                if time.monotonic() > end:
+                    raise
+                self._chrome.pump(0.05)
+                continue
             # Узел DOM приходит пустым объектом `{}` — он тоже «есть».
             if value is not None and value is not False and value not in (0, ""):
                 return value
@@ -190,21 +201,40 @@ class Tab:
         """Подождать, принимая события вкладки (канал не переполняется)."""
         self._chrome.pump(seconds)
 
-    def tap(self, selector: str) -> None:
-        """Касание пальцем по центру видимого элемента (как телефон, не клик мышью)."""
+    def tap(self, selector: str, times: int = 1) -> None:
+        """Касание пальцем по центру элемента (как телефон, не клик мышью); `times=2` — двойное.
+
+        Касание ждёт, как палец гостя: элемент стоит на месте два кадра подряд (появление
+        с анимацией закончилось) и в его центре — он сам, а не то, что его накрыло.
+        """
         box = self.wait(
-            f"""(() => {{ const node = document.querySelector({json.dumps(selector)});
+            f"""(async () => {{ const node = document.querySelector({json.dumps(selector)});
             if (!node) return null; node.scrollIntoView({{block: "nearest", inline: "nearest"}});
+            const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+            const box = () => {{ const r = node.getBoundingClientRect();
+              return r.width ? [r.left, r.top, r.width, r.height].join() : ""; }};
+            const before = box(); await frame(); await frame();
+            if (!before || box() !== before) return null;
             const r = node.getBoundingClientRect();
-            return r.width ? {{x: r.left + r.width / 2, y: r.top + r.height / 2}} : null; }})()"""
+            const x = r.left + r.width / 2, y = r.top + r.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            return hit && node.contains(hit) ? {{x, y}} : null; }})()"""
         )
         point = {"x": box["x"], "y": box["y"]}
-        self.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
-        self.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        for _ in range(times):
+            self.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+            self.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
     def type(self, selector: str, text: str) -> None:
         self.eval(f"document.querySelector({json.dumps(selector)}).focus()")
         self.send("Input.insertText", {"text": text})
+
+    def upload(self, selector: str, path: str) -> None:
+        """Файл в поле выбора файла — как выбранный гостем: поле шлёт `change`."""
+        node = self.send(
+            "Runtime.evaluate", {"expression": f"document.querySelector({json.dumps(selector)})"}
+        )["result"]["objectId"]
+        self.send("DOM.setFileInputFiles", {"files": [path], "objectId": node})
 
     def close(self) -> None:
         self._chrome.send("Target.closeTarget", {"targetId": self._target})
