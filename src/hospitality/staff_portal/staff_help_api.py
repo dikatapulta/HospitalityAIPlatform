@@ -8,7 +8,8 @@ ERR-AUTH-003); дневной лимит сотрудника — 50 вопро�
 `ratelimit.consume_rate_limit` по `user_id`, как у «Наставника»), иначе 429 ERR-HELP-001.
 Ход — `ai/staff_help/ask.py`; ошибки шлюза уходят конвертом с кодом (ERR-AI-002 — потолок
 отеля, ERR-AI-001/003 — модель не ответила), текст сотруднику по коду выбирает
-`static/staff_help.js`. Текстов вопроса и ответа в логах нет.
+`static/staff_help.js`. Шаги «Провести по шагам» (§12) — в ответе списком со ссылками, их
+ведёт `static/staff_help_tour.js`. Текстов вопроса и ответа в логах нет.
 """
 
 from __future__ import annotations
@@ -98,10 +99,20 @@ class LinkView(BaseModel):
     label: str
 
 
+class TourStepOut(BaseModel):
+    href: str
+    hint: str
+    text: str
+    click: bool
+    optional: bool
+
+
 class AnswerView(BaseModel):
     reply: str
     link: LinkView | None
     unanswered: bool
+    # Шаги «Провести по шагам» (spec 0094 §12); None — кнопки нет.
+    tour: list[TourStepOut] | None = None
 
 
 async def _require_on(staff: StaffContext) -> TenantConfig:
@@ -153,4 +164,6 @@ async def ask_helper(request: Request, body: AskBody, provider: HelpProvider) ->
         reply=answer.reply,
         link=LinkView(href=link.href, label=link.label) if link is not None else None,
         unanswered=answer.unanswered,
+        tour=[TourStepOut.model_validate(step, from_attributes=True) for step in answer.tour]
+        or None,
     )

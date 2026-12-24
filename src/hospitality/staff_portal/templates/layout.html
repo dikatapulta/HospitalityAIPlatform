@@ -52,7 +52,7 @@
    только когда у отеля он включён, на сервере задана модель и у вошедшего есть отметка
    согласия. Кнопка «?» [data-help-open] — в шапке телефона рядом с колокольчиком и в шапке
    бокового меню компьютера; панель — окно каркаса _staff_help.html, поведение и подсветка
-   #hint= — static/staff_help.js. #}
+   #hint= — static/staff_help.js, «Провести по шагам» — static/staff_help_tour.js. #}
 {% from "_icons.html" import icon %}
 {% from "_brand_mark.html" import brand_mark %}
 {% macro nav_link(item, active) -%}
@@ -362,7 +362,8 @@
 {% include "_app_windows.html" %}
 {% if staff_help %}{% include "_staff_help.html" %}{% endif %}
 <script src="/staff/static/new_request.js?v={{ new_request_js_version }}" defer></script>
-{% if staff_help %}<script src="/staff/static/staff_help.js?v={{ staff_help_js_version }}" defer></script>{% endif %}
+{% if staff_help %}<script src="/staff/static/staff_help.js?v={{ staff_help_js_version }}" defer></script>
+<script src="/staff/static/staff_help_tour.js?v={{ staff_help_tour_js_version }}" defer></script>{% endif %}
 {% endif %}
 {% if signal %}<script src="/staff/static/signal.js?v={{ signal_js_version }}" defer></script>{% endif %}
 {% if push %}<script src="/staff/static/push.js?v={{ push_js_version }}" defer></script>{% endif %}

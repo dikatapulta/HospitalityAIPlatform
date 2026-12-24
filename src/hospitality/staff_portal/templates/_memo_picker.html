@@ -7,13 +7,14 @@
    (aria-controls — id окна), [data-pick-text] и [data-pick-more] (data-empty, data-picked);
    окно [data-memo-picker] (data-one, data-few, data-many с {count}; data-except — id окна,
    чьих людей не считать), [data-pick-tab] и [data-pick-panel], [data-pick-done] (data-empty,
-   data-picked с {people}). Поиск и плашки — [data-people-*], шапка memo_people_search.js. #}
+   data-picked с {people}). Поиск и плашки — [data-people-*], шапка memo_people_search.js.
+   data-hint — цели «Помощника» (spec 0094 §4, §12): кнопка — id окна, «Готово» — id-done. #}
 {% from "_icons.html" import icon %}
 
 {% macro opener(id, texts, words) %}
 <div class="memo-pick" data-memo-pick role="group" aria-labelledby="{{ id }}-label">
   <span class="label" id="{{ id }}-label" data-pick-label hidden>{{ texts.label }}</span>
-  <button type="button" class="memo-pick-open" data-pick-open aria-haspopup="dialog" aria-controls="{{ id }}">
+  <button type="button" class="memo-pick-open" data-pick-open data-hint="{{ id }}" aria-haspopup="dialog" aria-controls="{{ id }}">
     <span data-pick-text data-empty="{{ texts.add }}">{{ texts.add }}</span>
     <span data-pick-more data-empty="+" data-picked="{{ words.change }}">+</span>
   </button>
@@ -55,7 +56,7 @@
       </div>
     </div>
     <footer class="app-window-foot">
-      <button type="button" class="btn btn-primary" data-window-close data-pick-done
+      <button type="button" class="btn btn-primary" data-window-close data-pick-done data-hint="{{ id }}-done"
               data-empty="{{ words.done }}" data-picked="{{ words.done_count }}">{{ words.done }}</button>
     </footer>
   </section>
