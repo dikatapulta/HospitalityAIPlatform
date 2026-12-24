@@ -215,6 +215,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales-sheets/{sheet_id}/ack": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/allocations": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/allocations/{allocation_id}/remove": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/calendar": (404, 404),
+    "POST /staff/{tenant_slug}/api/sales/calendar/revoke": (404, 404),
     "POST /staff/{tenant_slug}/api/sales/clients": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/clients/{client_id}": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/clients/{client_id}/agreements": (422, 422),
@@ -373,6 +375,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/rooms/fragment": (404, 404),
     "GET /staff/{tenant_slug}/sales": (303, 404),
     "GET /staff/{tenant_slug}/sales-sheets": (303, 404),
+    # Лента календаря «Продаж» (spec 0100 §9): на копии ENABLE_SALES_CALENDAR выключен.
+    "GET /staff/{tenant_slug}/sales/calendar/{token}.ics": (404, 404),
     "GET /staff/{tenant_slug}/sales/clients": (303, 404),
     "GET /staff/{tenant_slug}/sales/clients/{client_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/inbox": (303, 404),

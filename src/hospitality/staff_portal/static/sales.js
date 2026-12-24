@@ -13,6 +13,8 @@
  * выбора файла, отметка PMS ([data-pms-form]) — по отмеченным строкам [data-row]. «Листы для
  * служб» берут этот же файл: «Принято» — кнопка [data-sales-act].
  * Форма с data-confirm («Объединить с…», spec 0098 §7) спрашивает подтверждение перед отправкой.
+ * «Подписаться на календарь» ([data-sales-calendar], spec 0100 §9) страницу не перезагружает:
+ * адрес ленты из ответа показывается в [data-calendar-link] один раз.
  * Сервер — последнее слово: здесь только ловим пустое обязательное до отправки.
  */
 (function () {
@@ -270,6 +272,28 @@
       var intent = { kind: "confirm", allocation_ids: JSON.parse(button.dataset.allocations) };
       var done = await window.NecturnMemoConfirm.run(button.dataset.receipt, intent);
       if (done) window.location.reload();
+    });
+  });
+
+  /* ---------- «Подписаться на календарь»: адрес ленты — из ответа, один раз ---------- */
+  root.querySelectorAll("[data-sales-calendar]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;
+      var box = root.querySelector("[data-calendar-link]");
+      setBusy(true);
+      show(pageStatus, "");
+      try {
+        var result = await post(button.dataset.path, {});
+        if (result.failure) show(pageStatus, result.failure);
+        else if (box && result.data && result.data.url) {
+          box.querySelector("[data-calendar-url]").value = result.data.url;
+          box.querySelector("[data-calendar-open]").href = result.data.url.replace(/^https?:/, "webcal:");
+          box.hidden = false;
+        }
+      } catch (error) {
+        show(pageStatus, "Нет связи — попробуйте ещё раз.");
+      }
+      setBusy(false);
     });
   });
 })();

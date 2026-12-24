@@ -47,6 +47,14 @@ from hospitality.modules.sales.assignment import (
 )
 from hospitality.modules.sales.availability import mark_availability_checked
 from hospitality.modules.sales.calculation import suggest_rate
+from hospitality.modules.sales.calendar_feed import (
+    CALENDAR_NAME,
+    calendar_feed,
+    calendar_issued_at,
+    hash_calendar_token,
+    revoke_calendar,
+    subscribe_calendar,
+)
 from hospitality.modules.sales.client_merge import CLIENT_MOVED, merge_clients
 from hospitality.modules.sales.client_models import ClientKind
 from hospitality.modules.sales.client_schemas import (
@@ -418,6 +426,7 @@ from hospitality.platform.sales_access import (
 )
 
 __all__ = [
+    "CALENDAR_NAME",
     "CANNOT_SELL_REASONS",
     "CLIENT_MOVED",
     "CLOSED_INQUIRY_LABEL",
@@ -641,6 +650,8 @@ __all__ = [
     "assign_inquiry_manager",
     "begin_add_refund",
     "begin_confirm_allocation",
+    "calendar_feed",
+    "calendar_issued_at",
     "can_upload_market_report",
     "change_inquiry_status",
     "client_duplicates",
@@ -678,6 +689,7 @@ __all__ = [
     "group_deadlines_due",
     "handover",
     "handover_preview",
+    "hash_calendar_token",
     "ingest_receipts",
     "inquiry_duplicates",
     "inquiry_mail",
@@ -736,6 +748,7 @@ __all__ = [
     "retry_mail",
     "return_quote",
     "revise_quote",
+    "revoke_calendar",
     "round_amount",
     "run_task_rules",
     "same_group_losses",
@@ -750,6 +763,7 @@ __all__ = [
     "set_target",
     "sheets_awaiting_ack",
     "submit_quote",
+    "subscribe_calendar",
     "suggest_rate",
     "sync_mailboxes",
     "take_inquiry",
