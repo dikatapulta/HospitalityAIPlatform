@@ -144,6 +144,20 @@
 .mark-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .mark-icon { display: grid; justify-items: center; gap: 6px; width: 84px; margin: 0; font-size: var(--fs-xs); text-align: center; }
 .mark-icon img { width: 64px; height: 64px; border-radius: 15px; box-shadow: var(--shadow-btn); }
+/* «Фон кабинета на телефоне» (spec 0115 §8): два маленьких телефона вместо слов. */
+.phone-backgrounds { display: flex; flex-wrap: wrap; gap: 16px; }
+.phone-background { display: grid; justify-items: center; gap: 8px; cursor: pointer; font-size: var(--fs-sm); }
+.phone-background input { position: absolute; opacity: 0; pointer-events: none; }
+.phone-background-sample {
+  position: relative; overflow: hidden; width: 112px; height: 224px;
+  border-radius: 20px; background: var(--sky-glow), var(--bg); box-shadow: 0 0 0 1px var(--line-strong);
+}
+.phone-background-sample::before { content: ""; position: absolute; inset: 0; }
+.phone-background-pattern::before { background: var(--pattern) 0 0 / 390px 390px; }
+.phone-background-almaty::before { background: var(--almaty) center bottom / cover; opacity: var(--almaty-login); }
+.phone-background input:checked + .phone-background-sample { box-shadow: 0 0 0 3px var(--accent); }
+.phone-background input:checked ~ span:last-child { font-weight: 600; }
+.phone-background input:focus-visible + .phone-background-sample { outline: 2px solid var(--accent-text); outline-offset: 5px; }
 
 /* Ход записки по этапам (#1278): заголовок группы «Этап N»; получатели — выпадающим списком. */
 .memo-stage { margin: 12px 0 4px; font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-title); }

@@ -113,3 +113,46 @@ def test_staff_cabinet_mark_reaches_header_and_login(tab: Tab, live: Live, tmp_p
     assert manifest["short_name"] == "Отель А" and len(manifest["icons"]) == 3
     # Приложение ставит браузер — пусть манифест разберёт он сам.
     assert tab.send("Page.getAppManifest")["errors"] == []
+
+
+def test_staff_phone_background_is_chosen_and_stays_on_the_phone(tab: Tab, live: Live) -> None:
+    """«Шаблоны» → «Алматы» → «Сохранить» → рисунок за страницей телефона и на входе, под
+    подвалом место; на компьютере, на печати и при «меньше движения» — ничего (spec 0115 §8)."""
+    look = """(() => {
+        const layer = getComputedStyle(document.body, "::after");
+        const page = getComputedStyle(document.querySelector(".page"));
+        const shown = layer.display !== "none" && layer.backgroundImage.includes("almaty-");
+        return [shown, layer.height, parseFloat(page.paddingBottom)];
+    })()"""
+
+    def tap(selector: str) -> None:
+        tab.eval(f"document.querySelector('{selector}').scrollIntoView({{block: 'center'}})")
+        tab.tap(selector)
+
+    staff_login(tab, live)
+    home = f"{live.base}/staff/{live.slug}"
+    tab.goto(f"{home}/memos/templates")
+    assert tab.eval(look)[0] is False
+    room = tab.eval(look)[2]
+    tap('.phone-background:has(input[value="almaty"])')
+    tap('[data-phone-background-form] button[type="submit"]')
+    chosen = 'document.documentElement.dataset.phoneBackground === "almaty"'
+    tab.wait(f'document.readyState === "complete" && {chosen}')
+    height = tab.eval("innerHeight")
+    assert tab.eval(look) == [True, f"{height}px", room + height / 4]
+
+    tab.send("Emulation.setEmulatedMedia", {"media": "print"})
+    assert tab.eval(look)[::2] == [False, room]
+    calm = [{"name": "prefers-reduced-motion", "value": "reduce"}]
+    tab.send("Emulation.setEmulatedMedia", {"media": "", "features": calm})
+    assert tab.eval(look)[::2] == [False, room]
+    tab.send("Emulation.setEmulatedMedia", {"media": "", "features": []})
+    desktop = {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False}
+    tab.send("Emulation.setDeviceMetricsOverride", desktop)
+    assert tab.eval(look)[0] is False
+
+    phone = {"width": tab.WIDTH, "height": tab.HEIGHT, "deviceScaleFactor": 1, "mobile": True}
+    tab.send("Emulation.setDeviceMetricsOverride", phone)
+    tab.forget(live.base)
+    tab.goto(f"{home}/login")
+    assert tab.eval(look)[0] is True

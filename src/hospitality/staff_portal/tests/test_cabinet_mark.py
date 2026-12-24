@@ -1,4 +1,4 @@
-"""Знак отеля в кабинете и иконка приложения (spec 0115, #1787).
+"""Знак отеля в кабинете, иконка приложения и фон на телефоне (spec 0115, #1787, #1793).
 
 Знака нет — буква, общие иконка и манифест. Загружен — картинка в шапке и на входе, свой
 манифест и apple-touch-icon на страницах отеля, а на сервере одного отеля — и на общем входе.
@@ -307,3 +307,66 @@ async def test_mark_survives_reading_by_id(
     assert max(Image.open(io.BytesIO(stored.data)).size) == 1024
     with tenant_context(hotel.tenant_id), pytest.raises(AppError):
         await read_file(uuid.uuid4())
+
+
+async def _save_phone_background(client: AsyncClient, background: str) -> Response:
+    return await client.post(
+        f"{API}/phone-background", json={"background": background}, headers=SAME_ORIGIN
+    )
+
+
+async def test_phone_background_reaches_hotel_pages_and_login(
+    client: AsyncClient, hotel: PortalHotel, fake_file_storage: FileStoragePort
+) -> None:
+    """§8: умолчание — «Узор», страницы прежние; «Алматы» — на страницах отеля и на входе."""
+    chosen = '<html lang="ru" data-phone-background="almaty">'
+    await submit_login(client, hotel.login)
+    card = (await client.get(TEMPLATES)).text
+    assert '<html lang="ru">' in card and 'value="pattern" checked' in card
+
+    for _ in range(2):  # тот же выбор ещё раз — не изменение: строка журнала одна
+        assert (await _save_phone_background(client, "almaty")).status_code == 200
+    assert (await _upload(client, make_sign((200, 200)))).status_code == 200
+    page = (await client.get(TEMPLATES)).text
+    assert chosen in page and 'value="almaty" checked' in page
+    client.cookies.clear()
+    for address in (f"{HOME}/login", f"{HOME}/superadmin", "/staff/login"):
+        assert chosen in (await client.get(address)).text, address
+
+    await submit_login(client, hotel.login)
+    assert (await _save_phone_background(client, "pattern")).status_code == 200
+    assert '<html lang="ru">' in (await client.get(HOME)).text
+    with tenant_context(hotel.tenant_id):
+        async with session_scope() as session:
+            actions = list(await session.scalars(select(StaffActionLog.action)))
+    assert actions.count(StaffAction.CABINET_PHONE_BACKGROUND_CHANGED) == 2
+
+
+async def test_phone_background_alone_keeps_the_general_icon(
+    client: AsyncClient, hotel: PortalHotel
+) -> None:
+    """Знака нет, фон выбран: буква, общая иконка и общая подпись на месте."""
+    await submit_login(client, hotel.login)
+    await _save_phone_background(client, "almaty")
+    page = (await client.get(HOME)).text
+    assert 'class="app-brand-mark"' in page and "app-brand-sign" not in page
+    assert _href(page, "apple-touch-icon").startswith("/staff/static/apple-touch-icon.png?v=")
+    manifest = (await client.get(_href(page, "manifest"))).json()
+    general = (await client.get("/staff/static/manifest.webmanifest")).json()
+    assert manifest == general
+
+
+async def test_phone_background_rights_and_refusals(
+    client: AsyncClient, hotel: PortalHotel
+) -> None:
+    assert (await _save_phone_background(client, "almaty")).status_code == 401
+    login = unique_login()
+    await create_staff_user(login, tenant_id=hotel.tenant_id, role=StaffRole.SENIOR)
+    await submit_login(client, login)
+    assert (await _save_phone_background(client, "almaty")).status_code == 403
+    client.cookies.clear()
+    await submit_login(client, hotel.login)
+    assert (await _save_phone_background(client, "beach")).status_code == 422
+    foreign = await client.post(f"{API}/phone-background", json={"background": "almaty"})
+    assert foreign.status_code == 403
+    assert '<html lang="ru">' in (await client.get(HOME)).text

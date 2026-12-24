@@ -1,4 +1,5 @@
-"""Знак отеля в кабинете и иконка приложения (spec 0115, #1787): карточка, правки, голова страниц.
+"""Знак отеля в кабинете, иконка приложения и фон на телефоне (spec 0115): карточки, правки, голова
+страниц.
 
 Выбор — `TenantConfig.cabinet_mark` (`platform/cabinet_mark.py`), файлы — назначение
 `cabinet_mark`: картинка отеля и четыре иконки, собранные из неё. Замена — канон
@@ -6,8 +7,8 @@
 прежних после коммита.
 
 `page_mark` — то, что страница отеля кладёт в контекст как `app_mark`: `layout.html` берёт
-оттуда манифест, иконку и подпись, шапка и вход — знак. None — у отеля ничего не настроено:
-общая иконка и буква, как до spec 0115.
+оттуда манифест, иконку, подпись и фон телефона, шапка и вход — знак. None — у отеля ничего
+не настроено: общая иконка, буква и «Узор», как до spec 0115.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from hospitality.platform.cabinet_mark import (
     CabinetIcons,
     CabinetMark,
     CabinetMarkBackground,
+    CabinetPhoneBackground,
 )
 from hospitality.platform.config import TenantConfig, mutate_tenant_config
 from hospitality.platform.files import (
@@ -56,6 +58,10 @@ BACKGROUND_TITLES: Final[dict[CabinetMarkBackground, str]] = {
     "sand": "Песочный",
     "navy": "Тёмно-синий",
 }
+PHONE_BACKGROUND_TITLES: Final[dict[CabinetPhoneBackground, str]] = {
+    "pattern": "Узор",
+    "almaty": "Алматы",
+}
 _GENERAL_MANIFEST: Final[dict[str, Any]] = json.loads(STATIC_ASSETS["manifest.webmanifest"].content)
 _GENERAL_APP_NAME: Final[str] = _GENERAL_MANIFEST["short_name"]
 
@@ -64,10 +70,12 @@ _GENERAL_APP_NAME: Final[str] = _GENERAL_MANIFEST["short_name"]
 
 
 def page_mark(tenant_slug: str, config: TenantConfig | None) -> dict[str, str | None] | None:
-    """Контекст `app_mark` страницы отеля; None — хватает общей иконки и манифеста."""
-    mark = config.cabinet_mark if config is not None else CabinetMark()
-    if mark.is_default:
+    """Контекст `app_mark` страницы отеля; None — хватает общей иконки, манифеста и «Узора»."""
+    if config is None or (
+        config.cabinet_mark.is_default and config.cabinet_phone_background == "pattern"
+    ):
         return None
+    mark = config.cabinet_mark
     icons = mark.icons
     version = manifest_version(tenant_slug, mark)
     return {
@@ -77,6 +85,7 @@ def page_mark(tenant_slug: str, config: TenantConfig | None) -> dict[str, str | 
         ),
         "title": mark.app_name or _GENERAL_APP_NAME,
         "sign_url": _file_url(tenant_slug, icons.small) if icons else None,
+        "phone_background": config.cabinet_phone_background,
     }
 
 
@@ -140,7 +149,8 @@ async def read_mark_file(tenant_slug: str, file_id: uuid.UUID) -> StoredFile:
 
 
 def card_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
-    """Карточка «Знак отеля в кабинете» на экране «Шаблоны» (`_cabinet_mark.html`)."""
+    """Карточки «Знак отеля в кабинете» и «Фон кабинета на телефоне» на экране «Шаблоны»
+    (`_cabinet_mark.html`, `_phone_background.html`)."""
     mark = config.cabinet_mark
     slug = staff.tenant_slug
     return {
@@ -157,7 +167,14 @@ def card_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
                 {"key": key, "title": title, "checked": key == mark.background}
                 for key, title in BACKGROUND_TITLES.items()
             ],
-        }
+        },
+        "phone_background": {
+            "api": f"{_base(slug)}/api/cabinet-mark/phone-background",
+            "options": [
+                {"key": key, "title": title, "checked": key == config.cabinet_phone_background}
+                for key, title in PHONE_BACKGROUND_TITLES.items()
+            ],
+        },
     }
 
 
@@ -200,6 +217,32 @@ async def remove_sign(staff: StaffContext, config: TenantConfig) -> None:
         return
     await _apply(
         staff, before, sign_file_id=None, background=before.background, app_name=before.app_name
+    )
+
+
+async def save_phone_background(staff: StaffContext, background: CabinetPhoneBackground) -> None:
+    """«Фон кабинета на телефоне» (§8): тот же фон — без изменений и без строки журнала."""
+    changed = False
+
+    def mutate(config: TenantConfig) -> TenantConfig:
+        nonlocal changed
+        changed = config.cabinet_phone_background != background
+        return config.model_copy(update={"cabinet_phone_background": background})
+
+    with tenant_context(staff.tenant_id):
+        async with session_scope() as session:
+            await mutate_tenant_config(session, staff.tenant_id, mutate)
+            if not changed:
+                return
+            record_staff_action(
+                session,
+                staff.actor(),
+                StaffActionRecord(action=StaffAction.CABINET_PHONE_BACKGROUND_CHANGED),
+            )
+    logger.info(
+        "staff.cabinet_phone_background_changed",
+        background=background,
+        user_id=str(staff.user_id),
     )
 
 

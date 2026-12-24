@@ -598,6 +598,8 @@ class StaffAction(enum.StrEnum):
     MEMO_LOGO_CHANGED = "memo_logo_changed"
     # Знак кабинета, фон или подпись иконки (spec 0115): «Что» — пусто, сам знак — в шапке.
     CABINET_MARK_CHANGED = "cabinet_mark_changed"
+    # Фон кабинета на телефоне (spec 0115 §8): «Что» — пусто, сам фон — в карточке.
+    CABINET_PHONE_BACKGROUND_CHANGED = "cabinet_phone_background_changed"
     # Журнал выгрузок «Продаж» (spec 0108 §3): что выгружено и сколько строк — без содержимого.
     SALES_EXPORT_GUESTS = "sales_export_guests"
     SALES_EXPORT_CLIENTS = "sales_export_clients"
