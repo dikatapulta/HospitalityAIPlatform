@@ -6,7 +6,7 @@
 «Скачать список». «Данные счёта» — по версии, которую принял клиент, и реквизитам плательщика,
 проверенным бухгалтером (spec 0052 Р-2). Снимок собирает модуль (`accounting_lines.py`),
 адаптер ничего не считает. Файл не хранится: собран, отдан, забыт. Не собрать — 409
-ERR-SALES-080 / 081, причина — ключом; в тексте и логе нет ни ФИО, ни реквизитов.
+ERR-SALES-090 / 091, причина — ключом; в тексте и логе нет ни ФИО, ни реквизитов.
 """
 
 from __future__ import annotations
@@ -64,8 +64,8 @@ from hospitality.shared.ports.accounting.sales import (
 
 logger = get_logger(module=__name__)
 
-ERR_SALES_INVOICE_REFUSED: Final = "ERR-SALES-080"
-ERR_SALES_SALE_LINES_REFUSED: Final = "ERR-SALES-081"
+ERR_SALES_INVOICE_REFUSED: Final = "ERR-SALES-090"
+ERR_SALES_SALE_LINES_REFUSED: Final = "ERR-SALES-091"
 CONTRACT: Final = "№ {number}, действует с {start:%d.%m.%Y} по {end:%d.%m.%Y}"
 
 

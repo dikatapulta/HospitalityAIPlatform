@@ -40,7 +40,7 @@ _ONE: Final = Decimal("1")
 
 
 class InvoiceProblem(enum.StrEnum):
-    """Почему «Данные счёта» не собрать (ERR-SALES-080)."""
+    """Почему «Данные счёта» не собрать (ERR-SALES-090)."""
 
     NO_ACCEPTED = "no_accepted"  # клиент не принял ни одной версии
     NO_PAYER = "no_payer"  # у запроса нет ни заказчика, ни плательщика
@@ -49,7 +49,7 @@ class InvoiceProblem(enum.StrEnum):
 
 
 class SaleLinesProblem(enum.StrEnum):
-    """Почему «Строки для акта» не собрать (ERR-SALES-081)."""
+    """Почему «Строки для акта» не собрать (ERR-SALES-091)."""
 
     NO_ACCEPTED = "no_accepted"
     NO_ROOMS = "no_rooms"  # в принятой версии нет номеров

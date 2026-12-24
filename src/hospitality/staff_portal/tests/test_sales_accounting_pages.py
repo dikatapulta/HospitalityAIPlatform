@@ -109,7 +109,7 @@ async def test_invoice_data_button_and_sale_lines_hint(
     assert invoice.headers["cache-control"] == "no-store"
     assert "attachment" in invoice.headers["content-disposition"]
     early = await head.get(f"{SALES}/inquiries/{created.json()['id']}/sale-lines")
-    assert (early.status_code, early.json()["error"]["code"]) == (409, "ERR-SALES-081")
+    assert (early.status_code, early.json()["error"]["code"]) == (409, "ERR-SALES-091")
 
     # Отдел залов запроса номеров не видит: ни раздела, ни файла.
     events = third_client

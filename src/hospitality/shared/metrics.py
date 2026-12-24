@@ -401,7 +401,7 @@ sales_market_reports_total = Counter(
 sales_accounting_files_total = Counter(
     "sales_accounting_files_total",
     "Листы «Продаж» для 1С (spec 0100 §5): kind — invoice «Данные счёта» | sale_lines «Строки "
-    "для акта»; outcome — exported | refused (ERR-SALES-080, 081)",
+    "для акта»; outcome — exported | refused (ERR-SALES-090, 091)",
     labelnames=("kind", "outcome"),
 )
 staff_push_sends_total = Counter(
