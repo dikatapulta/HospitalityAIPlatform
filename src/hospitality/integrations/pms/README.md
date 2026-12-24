@@ -32,6 +32,15 @@
 только пока у отеля включены письма до заезда (`prearrival.messages` не `off`) и файлу меньше
 суток: иначе их не записывают или стирают (spec 0101 §3, §7).
 
+Четвёртый файл — отчёт оплат за бизнес-дату ([spec 0103](../../../../docs/specs/0103-shift-handover.md) §7):
+`fetch_payment_totals(tenant_id)` — `PmsPaymentTotals` (бизнес-дата Opera, `taken_at` в UTC,
+строки `PmsPaymentRow`: код оплаты до 20 знаков и сумма со знаком, не больше двух знаков после
+запятой; код в отчёте один раз) или `None`, если отчётов ещё не было. Гостей, комнат и карт нет.
+Новый отчёт заменяет прежний целиком. Читает «Подтянуть из Opera» модуля `shift_handover`.
+Приём файла адаптером Opera — #1567 (ждёт образца файла): до него
+`OperaReportPmsAdapter.fetch_payment_totals` всегда отвечает `None`. Контракт —
+`tests/test_pms_port_payments.py`.
+
 Ещё два файла — для раздела «Продажи» ([spec 0100](../../../../docs/specs/0100-sales-integrations.md) §2;
 типы — `shared/ports/pms_sales.py`): `fetch_availability_by_type(tenant_id)` — `PmsTypeAvailability`
 (`taken_at`, строки `PmsRoomTypeNight` по возрастанию «ночь, категория»: у каждой ночи те же категории,
@@ -42,8 +51,8 @@
 
 | Адаптер | Файл | Откуда снимок | Для чего |
 |---|---|---|---|
-| `FakePmsAdapter` | `fake.py` | память процесса: «дом отеля» двигают `check_in_room` / `check_out_booking` / `move_booking` / `set_departure`, снимок выпускает `publish()`; свободные номера и заезды кладут сразу `set_availability()` и `set_arrivals()`, отчёты «Продаж» — `set_availability_by_type()` и `set_blocks()` | тесты, CI, локальный uvicorn (ADR-007) |
-| `OperaReportPmsAdapter` | `opera_report/` | файлы отчётов Opera, принятые маршрутами загрузки: снимок «кто в доме», свободные номера по ночам, отчёт заездов, наличие по категориям и блоки; последний файл каждого вида — в таблицах `pms_report_feeds` (миграции 0052, 0053), `pms_arrival_reports` (0140) и `pms_sales_feeds` (0141) | staging, гостевая копия |
+| `FakePmsAdapter` | `fake.py` | память процесса: «дом отеля» двигают `check_in_room` / `check_out_booking` / `move_booking` / `set_departure`, снимок выпускает `publish()`; свободные номера, заезды и оплаты кладут сразу `set_availability()`, `set_arrivals()` и `set_payment_totals()`, отчёты «Продаж» — `set_availability_by_type()` и `set_blocks()` | тесты, CI, локальный uvicorn (ADR-007) |
+| `OperaReportPmsAdapter` | `opera_report/` | файлы отчётов Opera, принятые маршрутами загрузки: снимок «кто в доме», свободные номера по ночам, отчёт заездов, наличие по категориям и блоки; последний файл каждого вида — в таблицах `pms_report_feeds` (миграции 0052, 0053), `pms_arrival_reports` (0140) и `pms_sales_feeds` (0145) | staging, гостевая копия |
 
 Правки «дома» Fake в снимок не попадают до `publish()`; каждый `publish()` — новый
 `source_id`, даже если строки те же (так сверка отличает новый снимок от повтора).
@@ -57,7 +66,7 @@
 | Файл | Что делает |
 |---|---|
 | `parse.py` | `parse_report` — файл → строки снимка по контракту spec 0058 §2.4; `parse_availability` — файл → ночи по spec 0059 §2.1 (колонки `date`, `free_rooms`, ночи подряд, 1…62); нарушение — `ReportRejectedError` (класс причины и номер строки, без содержимого) |
-| `adapter.py` | `OperaReportPmsAdapter` (`fetch_snapshot`, `fetch_availability`, `fetch_arrivals`, `check`, `accept_upload`, `accept_availability`, `accept_arrivals`); токен загрузки — `issue_upload_token`, `upload_token_matches` (в БД — SHA-256, ADR-008) |
+| `adapter.py` | `OperaReportPmsAdapter` (`fetch_snapshot`, `fetch_availability`, `fetch_arrivals`, `fetch_payment_totals` — пока `None`, `check`, `accept_upload`, `accept_availability`, `accept_arrivals`); токен загрузки — `issue_upload_token`, `upload_token_matches` (в БД — SHA-256, ADR-008) |
 | `arrivals.py` | Отчёт заездов (spec 0101 §3): `parse_arrivals` — колонки ровно `confirmation_no`, `arrival` и необязательные `email`, `lang` (лишняя — отказ `arrival_columns`; неверные почта и язык — строка без них); `store_arrivals` / `load_arrivals` — последний файл, почта и язык шифртекстом (`platform/field_encryption`, AAD — отель, таблица, `source_id`) и только при `keep_contacts`; `purge_arrival_contacts` — шаг воркера: стирает почту, когда письма выключены или файл старше суток (ERR-PMS-006) |
 | `router.py` | `POST /integrations/pms/{tenant_slug}/opera-report`, `…/opera-availability` и `…/opera-arrivals`: токен → частота → приём включён у отеля → размер → разбор; коды `ERR-PMS-001…005`; ответ второго — `{"accepted": true, "nights": N}`, третьего — `{"accepted": true, "rows": N, "emails": M}` (M — строк с адресом, сохранены они или нет). Почту отчёта заездов маршрут сохраняет, только если у отеля включены письма. Счётчик частоты и метрика у маршрутов свои |
 | `models.py` | `PmsReportFeed` — строка на тенанта: хэш токена, последний снимок и последний файл свободных номеров (RLS, канон `TenantIsolationCanary`) |

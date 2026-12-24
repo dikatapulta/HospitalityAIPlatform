@@ -5,10 +5,10 @@
 (брони, которые тесты и dev двигают методами ниже) и последний выпущенный
 снимок. Правки дома в снимок не попадают, пока не вызван `publish`: так
 сверка видит то же, что видела бы при выгрузке раз в 5 минут. Свободные номера
-по ночам (spec 0059) и отчёт заездов (spec 0101 §3) — отдельно: `set_availability`
-и `set_arrivals` кладут «принятый файл» сразу, каждый `set_arrivals` — новый `source_id`.
-Так же — отчёты для «Продаж» (spec 0100 §2): `set_availability_by_type` и `set_blocks`
-(каждый `set_blocks` — новый `source_id`).
+по ночам (spec 0059), отчёт заездов (spec 0101 §3) и отчёт оплат (spec 0103 §7) — отдельно:
+`set_availability`, `set_arrivals` и `set_payment_totals` кладут «принятый файл» сразу,
+каждый `set_arrivals` — новый `source_id`. Так же — отчёты для «Продаж» (spec 0100 §2):
+`set_availability_by_type` и `set_blocks` (каждый `set_blocks` — новый `source_id`).
 
 Для тестов, dev и демо; на staging и копии сверки по нему нет — у тенанта
 там `pms_source: manual`, а память у каждого процесса своя.
@@ -27,6 +27,8 @@ from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
+    PmsPaymentRow,
+    PmsPaymentTotals,
     PmsSnapshot,
     PmsStayRow,
 )
@@ -48,6 +50,7 @@ class FakePmsAdapter:
         self._type_availability: dict[uuid.UUID, PmsTypeAvailability] = {}
         self._blocks: dict[uuid.UUID, PmsBlockSnapshot] = {}
         self._arrivals: dict[uuid.UUID, PmsArrivals] = {}
+        self._payments: dict[uuid.UUID, PmsPaymentTotals] = {}
 
     async def fetch_snapshot(self, tenant_id: uuid.UUID) -> PmsSnapshot | None:
         return self._published.get(tenant_id)
@@ -63,6 +66,9 @@ class FakePmsAdapter:
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return self._arrivals.get(tenant_id)
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
+        return self._payments.get(tenant_id)
 
     async def check(self) -> bool:
         return True
@@ -196,6 +202,28 @@ class FakePmsAdapter:
         )
         self._arrivals[tenant_id] = arrivals
         return arrivals
+
+    # --- Отчёт оплат за бизнес-дату (spec 0103 §7) ----------------------------
+
+    def set_payment_totals(
+        self,
+        tenant_id: uuid.UUID,
+        rows: Sequence[PmsPaymentRow],
+        *,
+        business_date: date,
+        taken_at: datetime | None = None,
+    ) -> PmsPaymentTotals:
+        """Принять «файл» оплат: заменяет прежний целиком, `taken_at` — сейчас или заданный тестом.
+
+        Код оплаты дважды — `ValueError` от `PmsPaymentTotals`.
+        """
+        totals = PmsPaymentTotals(
+            business_date=business_date,
+            taken_at=taken_at if taken_at is not None else utc_now(),
+            rows=tuple(rows),
+        )
+        self._payments[tenant_id] = totals
+        return totals
 
     def _row(self, tenant_id: uuid.UUID, booking_ref: str) -> PmsStayRow:
         try:

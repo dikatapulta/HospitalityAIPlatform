@@ -140,6 +140,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/handover/{handover_id}/complete": (422, 422),
     "POST /staff/{tenant_slug}/api/handover/{handover_id}/fields": (422, 422),
     "POST /staff/{tenant_slug}/api/handover/{handover_id}/freeze": (401, 404),
+    "POST /staff/{tenant_slug}/api/handover/{handover_id}/pull-pms": (401, 404),
     "POST /staff/{tenant_slug}/api/handover/{handover_id}/reopen": (401, 404),
     "POST /staff/{tenant_slug}/api/handover/{handover_id}/signed-on-paper": (401, 404),
     "POST /staff/{tenant_slug}/api/help/ask": (422, 422),

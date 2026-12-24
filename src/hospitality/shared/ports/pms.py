@@ -17,6 +17,9 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 брони, дата заезда и, для письма до заезда, почта и язык. Комнаты, имён и телефонов нет.
 Его читает `modules/prearrival`: приглашение к заезду рождается из строки этого файла.
 
+Четвёртый файл — оплаты за бизнес-дату (`PmsPaymentTotals`, spec 0103 §7): код оплаты
+и сумма, без гостей, комнат и карт. Его читает `modules/shift_handover` — «Подтянуть из Opera».
+
 Ещё два файла — для раздела «Продажи» (spec 0100 §2): наличие по категориям
 (`PmsTypeAvailability`) и блоки групп (`PmsBlockSnapshot`); их типы — `pms_sales.py`.
 
@@ -30,6 +33,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Protocol
 
@@ -40,6 +44,10 @@ MAX_ROOM_NUMBER_LENGTH: Final = 20
 MAX_BOOKING_REF_LENGTH: Final = 64
 # Почта гостя в отчёте заездов: предел адреса по RFC 5321 (spec 0101 §3).
 MAX_EMAIL_LENGTH: Final = 254
+# Код оплаты в отчёте оплат (spec 0103 §7); тот же предел — у `shift_handover.pms_payment_codes`.
+MAX_PAYMENT_CODE_LENGTH: Final = 20
+# Сумма оплаты ложится в строку кассы `NUMERIC(14,2)`: не больше 12 знаков до запятой.
+_MAX_PAYMENT_AMOUNT: Final = Decimal("999999999999.99")
 
 
 @dataclass(frozen=True)
@@ -163,6 +171,51 @@ class PmsArrivals:
             raise ValueError("booking_ref repeats within one arrivals report")
 
 
+@dataclass(frozen=True)
+class PmsPaymentRow:
+    """Итог одного кода оплаты за бизнес-дату: код, как в Opera, и сумма со знаком.
+
+    Сумма бывает отрицательной — возвраты за день больше оплат; знаков после запятой — не больше
+    двух, как у тенге и у строки кассы.
+    """
+
+    payment_code: str
+    amount: Decimal
+
+    def __post_init__(self) -> None:
+        code = self.payment_code
+        if not code.strip() or code != code.strip() or len(code) > MAX_PAYMENT_CODE_LENGTH:
+            raise ValueError("payment_code must be 1..20 characters without edge spaces")
+        amount = self.amount
+        exponent = amount.as_tuple().exponent
+        if (
+            not amount.is_finite()
+            or not isinstance(exponent, int)
+            or exponent < -2
+            or abs(amount) > _MAX_PAYMENT_AMOUNT
+        ):
+            raise ValueError("amount must be finite, with at most 2 decimals and 12 integer digits")
+
+
+@dataclass(frozen=True)
+class PmsPaymentTotals:
+    """Отчёт оплат за бизнес-дату Opera `business_date`, принятый в `taken_at` (UTC).
+
+    Код в отчёте один раз: строка — итог кода за день, а не платёж.
+    """
+
+    business_date: date
+    taken_at: datetime
+    rows: tuple[PmsPaymentRow, ...]
+
+    def __post_init__(self) -> None:
+        if self.taken_at.utcoffset() != timedelta(0):
+            raise ValueError("taken_at must be an aware UTC datetime")
+        codes = [row.payment_code for row in self.rows]
+        if len(codes) != len(set(codes)):
+            raise ValueError("payment_code repeats within one payments report")
+
+
 class PmsNotConfiguredError(RuntimeError):
     """Composition root не положил адаптер — программная ошибка сборки процесса."""
 
@@ -181,6 +234,9 @@ class PmsPort(Protocol):
     - `fetch_arrivals` — последний принятый отчёт заездов (spec 0101 §3); `None` —
       отчётов ещё не было; повторный вызов без нового отчёта отдаёт тот же `source_id`;
       со снимком и свободными номерами не связан;
+    - `fetch_payment_totals` — последний принятый отчёт оплат за бизнес-дату (spec 0103 §7,
+      тесты — `tests/test_pms_port_payments.py`); `None` — отчётов ещё не было; новый отчёт
+      заменяет прежний целиком; с другими файлами не связан;
     - снимки и файлы тенантов независимы: данные одного отеля не видны другому;
     - `check` — health адаптера (§8 правило 1): `True`, если источник готов.
     """
@@ -198,6 +254,8 @@ class PmsPort(Protocol):
     async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None: ...
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None: ...
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None: ...
 
     async def check(self) -> bool: ...
 

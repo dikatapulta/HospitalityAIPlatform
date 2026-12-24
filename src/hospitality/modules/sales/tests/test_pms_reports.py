@@ -24,6 +24,7 @@ from hospitality.shared.metrics import sales_pms_report_age_seconds
 from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
+    PmsPaymentTotals,
     PmsSnapshot,
     pms_or_none,
     set_pms,
@@ -66,6 +67,9 @@ class _Reports:
         return self.blocks.get(tenant_id)
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
 
     async def check(self) -> bool:

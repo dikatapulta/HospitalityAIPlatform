@@ -11,6 +11,7 @@ ERR_HANDOVER_WRONG_STATE: Final = "ERR-HANDOVER-002"
 ERR_HANDOVER_UNKNOWN_FIELD: Final = "ERR-HANDOVER-003"
 ERR_HANDOVER_BAD_VALUE: Final = "ERR-HANDOVER-004"
 ERR_HANDOVER_SENIOR_ONLY: Final = "ERR-HANDOVER-005"
+ERR_HANDOVER_PMS_UNAVAILABLE: Final = "ERR-HANDOVER-006"
 
 
 def not_found() -> AppError:
@@ -54,4 +55,15 @@ def senior_only() -> AppError:
         code=ERR_HANDOVER_SENIOR_ONLY,
         message="Senior reception or manager only",
         status_code=403,
+    )
+
+
+def pms_unavailable(problem: str) -> AppError:
+    """«Подтянуть из Opera» не из чего (409); `problem`: `not_configured` — у отеля нет
+    соответствия кодов оплаты банкам, `no_report` — отчёта оплат ещё не было."""
+    return AppError(
+        code=ERR_HANDOVER_PMS_UNAVAILABLE,
+        message=f"Opera payments unavailable: {problem}",
+        status_code=409,
+        details=[{"problem": problem}],
     )
