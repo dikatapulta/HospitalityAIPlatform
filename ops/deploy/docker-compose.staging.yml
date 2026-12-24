@@ -98,9 +98,9 @@ services:
     # CF-Connecting-IP. Тот же флаг стоит в CMD образа (ops/Dockerfile) — здесь
     # он повторён потому, что command переопределяет CMD целиком.
     command: ["uvicorn", "hospitality.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
-    # Процесс — около 150 МБ после импорта; сверху при волне входов — до шести
-    # argon2 по 64 МБ разом (`asyncio.to_thread`, platform/staff_credentials.py), при
-    # загрузке фото — до двух дочерних разборов файла (platform/file_sandbox.py).
+    # Процесс — около 150 МБ после импорта; сверху при волне входов — не больше двух
+    # argon2 по 64 МБ разом (места shared/hash_slots.py, #1765), при загрузке фото —
+    # до двух дочерних разборов файла (platform/file_sandbox.py).
     # Этот же предел у разовых `run --rm app` деплоя: миграции и сид.
     mem_limit: ${APP_MEM_LIMIT:-1536m}
     cpus: ${APP_CPUS:-1.0}
