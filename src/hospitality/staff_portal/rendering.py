@@ -198,6 +198,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("app_windows.js", _JS, "app_windows_js_version"),
     # «Помощник» (spec 0094 §4, §6): панель вопроса и подсветка `#hint=` на любой странице.
     ("staff_help.js", _JS, "staff_help_js_version"),
+    # «Провести по шагам» (spec 0094 §12, #1780): рамка у кнопки шага и плашка с подписью.
+    ("staff_help_tour.js", _JS, "staff_help_tour_js_version"),
     ("staff_help.css", _CSS, "staff_help_css_version"),
     # Страницы до входа (#637): раскладка и кнопка «Показать пароль».
     ("auth.css", _CSS, "auth_css_version"),
