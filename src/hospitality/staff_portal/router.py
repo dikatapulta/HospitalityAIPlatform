@@ -62,6 +62,7 @@ from hospitality.staff_portal import (
     floors_api,
     guest_undelivered_api,
     handover_cash_api,
+    handover_tails_api,
     hotel_sections_api,
     housekeeping_pages,
     ideas_api,
@@ -231,6 +232,7 @@ router.include_router(sales_calendar.router)
 router.include_router(management_pages.router)
 router.include_router(demo_pages.router)
 router.include_router(handover_cash_api.router)
+router.include_router(handover_tails_api.router)
 router.include_router(problem_pages.router)
 
 # JSON-действия кабинета — в конце: служебные литеральные маршруты (/login,

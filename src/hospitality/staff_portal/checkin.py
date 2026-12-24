@@ -34,6 +34,7 @@ from urllib.parse import quote
 import segno
 
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.shift_handover import api as handover_api
 from hospitality.platform.config import (
     DEFAULT_STAY_CHECKOUT_HOUR,
     TENANT_NOT_CONFIGURED_ERROR_CODE,
@@ -348,6 +349,12 @@ async def stay_card(
         "access_code": guests_api.format_access_code(access_code) if access_code else None,
         "qr_svg": qr_svg(bind_link_url(staff.tenant_slug, bind_token)) if bind_token else None,
         "pms_note": opera.card_note(stay, pms),
+        # Метка «хвост» (spec 0103 §5): у проживания есть открытый хвост передачи смены.
+        "tails_href": (
+            f"/staff/{staff.tenant_slug}/handover?tab=tails"
+            if stay.id in await handover_api.stays_with_open_tails([stay.id])
+            else None
+        ),
     }
 
 

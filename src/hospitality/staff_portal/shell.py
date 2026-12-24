@@ -306,6 +306,7 @@ def shell_context(
     *,
     open_requests: int = 0,
     memos_waiting: int = 0,
+    tails_departed: int = 0,
     several_hotels: bool = False,
     budgets: bool = False,
 ) -> dict[str, Any]:
@@ -333,6 +334,8 @@ def shell_context(
         "open_count": count_label(open_requests),
         # «Ждут меня» служебных записок (spec 0077 §5) — тем же значком.
         "memos_count": count_label(memos_waiting),
+        # Хвосты выехавших гостей (spec 0103 §5) — у «Передачи смены» тем же значком.
+        "tails_count": count_label(tails_departed),
         "bottom": [{**by_key[key], "short": labels[key]} for key in bottom_keys],
         "more_work": [item for item in rest if item["group"] == "work"],
         "more_admin": [item for item in rest if item["group"] == "admin"],

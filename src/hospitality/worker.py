@@ -126,6 +126,7 @@ from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
 from hospitality.modules.sales import api as sales_api
+from hospitality.modules.shift_handover import api as shift_handover_api
 from hospitality.modules.table_booking import api as table_booking_api
 from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.platform.events import CanaryCreated, SuperadminActed, echo_canary_created
@@ -270,6 +271,9 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # Онлайн-оплата заказа в номер (spec 0112 §5): «Оплачено» по `payment.succeeded`;
     # повтор доставки — без второй отметки (`mark_request_paid_online`).
     subscribe(payments_api.PaymentSucceeded, room_service_api.on_payment_succeeded)
+    # Выезд гостя с открытым хвостом передачи смены (spec 0103 §5): отметка хвостам его
+    # проживания; повтор доставки отметку не ставит дважды (пустой `guest_left_at`).
+    subscribe(guests_api.StayCheckedOut, shift_handover_api.on_stay_checked_out)
 
 
 def build_alert_sender() -> AlertSender | None:

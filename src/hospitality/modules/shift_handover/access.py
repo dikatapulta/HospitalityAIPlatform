@@ -34,6 +34,8 @@ class Desk:
     config: ShiftHandoverConfig
     tzinfo: ZoneInfo
     senior: bool
+    # Отель читает Opera (`pms_source = opera_report`): хвост связан с проживанием (#1562).
+    reads_opera: bool = False
 
     def require_senior(self) -> None:
         if not self.senior:
@@ -57,6 +59,7 @@ async def load_desk(staff: StaffContext) -> Desk:
         config=config,
         tzinfo=tenant_config.tzinfo,
         senior=manager or staff.role_key is StaffRole.SENIOR,
+        reads_opera=tenant_config.pms_source == "opera_report",
     )
 
 

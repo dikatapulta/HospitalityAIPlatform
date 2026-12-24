@@ -3,7 +3,8 @@
 
 Единственная точка входа в модуль снаружи: кабинет (`staff_portal`, экран «Касса») импортирует
 ТОЛЬКО отсюда — остальные файлы модуля приватны (контракт 5 import-linter). Здесь нет логики,
-только контракт. Событий модуль пока не публикует: выезд гостя с хвостом — шаг хвостов (#1562).
+только контракт. Событий модуль не публикует; подписчик выезда гостя `on_stay_checked_out`
+подключает воркер, шаг ретеншна `clear_expired_tail_texts` — проход текстов гостя (#1562).
 """
 
 from __future__ import annotations
@@ -44,6 +45,41 @@ from hospitality.modules.shift_handover.service import (
     open_handover,
     save_field,
 )
+from hospitality.modules.shift_handover.tail_close import (
+    begin_tail_close,
+    close_tail,
+    complete_tail_close,
+    erase_tail_text,
+    needs_confirmation,
+)
+from hospitality.modules.shift_handover.tail_departure import on_stay_checked_out
+from hospitality.modules.shift_handover.tail_models import (
+    MAX_ROOMS_CHARS,
+    MAX_TAIL_NOTE_CHARS,
+    MAX_TAIL_TEXT_CHARS,
+    TailEventKind,
+    TailKind,
+    TailOutcome,
+)
+from hospitality.modules.shift_handover.tail_retention import clear_expired_tail_texts
+from hospitality.modules.shift_handover.tail_schemas import (
+    CurrencyTotal,
+    TailBoard,
+    TailChange,
+    TailEventRead,
+    TailInput,
+    TailNote,
+    TailRead,
+)
+from hospitality.modules.shift_handover.tails import (
+    add_note,
+    change_tail,
+    count_departed_open,
+    open_tail,
+    reopen_tail,
+    stays_with_open_tails,
+    tail_board,
+)
 
 __all__ = [
     "ACTION_CORRECT",
@@ -52,10 +88,14 @@ __all__ = [
     "ERR_HANDOVER_SENIOR_ONLY",
     "ERR_HANDOVER_UNKNOWN_FIELD",
     "ERR_HANDOVER_WRONG_STATE",
+    "MAX_ROOMS_CHARS",
+    "MAX_TAIL_NOTE_CHARS",
+    "MAX_TAIL_TEXT_CHARS",
     "BankRow",
     "BlankRead",
     "Check",
     "CountCell",
+    "CurrencyTotal",
     "FieldChange",
     "HandoverRead",
     "HandoverStatus",
@@ -65,16 +105,39 @@ __all__ = [
     "RevisionRead",
     "SheetKind",
     "SheetNumbers",
+    "TailBoard",
+    "TailChange",
+    "TailEventKind",
+    "TailEventRead",
+    "TailInput",
+    "TailKind",
+    "TailNote",
+    "TailOutcome",
+    "TailRead",
+    "add_note",
     "begin_correction",
+    "begin_tail_close",
+    "change_tail",
+    "clear_expired_tail_texts",
+    "close_tail",
     "complete_correction",
+    "complete_tail_close",
+    "count_departed_open",
+    "erase_tail_text",
     "freeze",
     "get_handover",
     "list_handovers",
+    "needs_confirmation",
+    "on_stay_checked_out",
     "open_current",
     "open_handover",
+    "open_tail",
     "pass_on_paper",
     "previous_shift",
     "reopen",
+    "reopen_tail",
     "save_field",
     "sign_on_paper",
+    "stays_with_open_tails",
+    "tail_board",
 ]

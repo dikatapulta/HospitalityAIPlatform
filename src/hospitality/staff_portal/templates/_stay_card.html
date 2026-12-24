@@ -26,6 +26,7 @@
     <div class="stay-badges">
       {% if card.overdue %}<span class="badge badge-overdue" data-overdue>Просрочен</span>{% endif %}
       {% if card.late_checkout %}<span class="badge badge-late" data-late{% if not card.late_checkout.note %} hidden{% endif %}>Поздний выезд</span>{% endif %}
+      {% if card.tails_href %}<a class="badge badge-overdue" href="{{ card.tails_href }}">хвост</a>{% endif %}
       <span class="badge num">Гостей: {{ card.guests_count }}</span>
     </div>
   </div>

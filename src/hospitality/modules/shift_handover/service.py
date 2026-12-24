@@ -54,6 +54,7 @@ from hospitality.modules.shift_handover.reading import (
 )
 from hospitality.modules.shift_handover.schemas import FieldChange, HandoverRead
 from hospitality.modules.shift_handover.store import ensure, locked, read_in_session
+from hospitality.modules.shift_handover.tail_snapshot import snapshot_tails
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_shift_handover, record_shift_handover_unexplained
@@ -222,7 +223,8 @@ async def freeze(staff: StaffContext, handover_id: uuid.UUID) -> HandoverRead:
         store_texts(revision, texts)
         revision.card_unexplained = numbers.card_check.amount if numbers.card_check else None
         revision.cash_difference = numbers.cash_check.amount if numbers.cash_check else None
-        revision.content_sha256 = content_digest(handover, revision, kind, texts, lines)
+        tails = await snapshot_tails(session, desk, handover, revision)
+        revision.content_sha256 = content_digest(handover, revision, kind, texts, lines, tails)
         revision.frozen_at = utc_now()
         revision.frozen_by_user_id = staff.user_id
         if handover.status is HandoverStatus.DRAFT:

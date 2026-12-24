@@ -61,6 +61,7 @@
       <span class="app-grow">{{ item.title }}{% if item.external %} <span aria-hidden="true">↗</span>{% endif %}</span>
       {% if item.key == "requests" and shell.open_count %}<span class="app-count" aria-label="открытых: {{ shell.open_count }}">{{ shell.open_count }}</span>{% endif %}
       {% if item.key == "memos" and shell.memos_count %}<span class="app-count" aria-label="ждут вас: {{ shell.memos_count }}">{{ shell.memos_count }}</span>{% endif %}
+      {% if item.key == "handover" and shell.tails_count %}<span class="app-count" aria-label="гость выехал, хвост не закрыт: {{ shell.tails_count }}">{{ shell.tails_count }}</span>{% endif %}
       {% if item.demo %}<span class="app-tag-demo">демо</span>{% endif %}
     </a>
 {%- endmacro %}
@@ -316,6 +317,7 @@
   <a href="{{ item.href }}"{% if item.key == shell.active %} aria-current="page"{% endif %}>
     {{ icon(item.icon, 22) }}<span>{{ item.short }}</span>
     {% if item.key == "requests" and shell.open_count %}<span class="app-count" aria-label="открытых: {{ shell.open_count }}">{{ shell.open_count }}</span>{% endif %}
+    {% if item.key == "handover" and shell.tails_count %}<span class="app-count" aria-label="гость выехал, хвост не закрыт: {{ shell.tails_count }}">{{ shell.tails_count }}</span>{% endif %}
   </a>
   {% endfor %}
   <button type="button" data-more-open{% if push %} data-hint-opener="push"{% endif %} aria-haspopup="dialog" aria-controls="app-more" aria-expanded="false"{% if shell.more_active %} aria-current="page"{% endif %}>{{ icon("menu", 22) }}<span>Ещё</span></button>

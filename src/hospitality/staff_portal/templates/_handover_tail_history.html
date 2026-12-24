@@ -1,0 +1,10 @@
+{# История хвоста и примечание (spec 0103 §5): общая часть открытого и закрытого хвоста
+   во вкладке «Хвосты» (_handover_tails.html); `tail` — строка handover_tails._tail. #}
+<ol class="ht-history">
+  {% for item in tail.history %}<li><span class="hint">{{ item.when }} · {{ item.who }}</span> — {{ item.what }}</li>{% endfor %}
+</ol>
+<label>Примечание<input data-tail-note maxlength="{{ tail_limits.note }}" autocomplete="off"></label>
+<div class="handover-actions">
+  <button type="button" class="btn btn-secondary" data-tail-action="note">Добавить примечание</button>
+  {% if tail_senior and tail.text is not none %}<button type="button" class="btn btn-quiet" data-tail-action="erase-text">Стереть текст по обращению гостя</button>{% endif %}
+</div>

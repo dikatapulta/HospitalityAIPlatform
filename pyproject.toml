@@ -777,6 +777,14 @@ forbidden_modules = [
     "hospitality.modules.shift_handover.schemas",
     "hospitality.modules.shift_handover.service",
     "hospitality.modules.shift_handover.store",
+    "hospitality.modules.shift_handover.tail_close",
+    "hospitality.modules.shift_handover.tail_departure",
+    "hospitality.modules.shift_handover.tail_models",
+    "hospitality.modules.shift_handover.tail_retention",
+    "hospitality.modules.shift_handover.tail_schemas",
+    "hospitality.modules.shift_handover.tail_snapshot",
+    "hospitality.modules.shift_handover.tail_store",
+    "hospitality.modules.shift_handover.tails",
 ]
 
 # Контракт 7 — кабинет персонала не импортируется никем, кроме composition root
