@@ -18,7 +18,9 @@ id, место, тип и размер, без имён (§8).
 Потолок (sec#62): вложений во всех неотправленных записях автора — не больше
 `UNSENT_MAX_BYTES`: черновики и отозванные черновики живут до срока (§8), а их число ничем не
 ограничено. Прикрепление проверяет право, флаг и место до чтения тела (`check_attach`) и ещё
-раз — под блокировкой черновиков автора: две вкладки разом не пройдут потолок вдвоём.
+раз — под блокировкой черновиков автора: две вкладки разом не пройдут потолок вдвоём. Копии
+«на основе» проходят тот же потолок (`check_unsent_room`, sec#63): до копирования и ещё раз
+под той же блокировкой.
 
 Вложение-основание (#1593): «Денежную записку» (отметка автора) и «Возврат депозита» без
 хотя бы одного файла не отправить — `require_basis`, пока у отеля включён приём: без него
@@ -113,6 +115,15 @@ async def _unsent_bytes(session: AsyncSession, staff: StaffContext, *, lock: boo
         )
     )
     return int(total or 0)
+
+
+async def check_unsent_room(
+    session: AsyncSession, staff: StaffContext, adding: int, *, lock: bool
+) -> None:
+    """Войдут ли ещё `adding` байт в потолок неотправленных автора; нет —
+    `unsent_attachments_full`. С `lock` — под блокировкой его черновиков, как `attach_file`."""
+    if adding and await _unsent_bytes(session, staff, lock=lock) + adding > UNSENT_MAX_BYTES:
+        raise _unsent_full()
 
 
 async def attachment_rows(
