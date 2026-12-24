@@ -5,6 +5,7 @@
 #                             там же порог покрытия изменённых строк PR (#1056 п. 6);
 #                             в lint — и разбор JS движком Node и shellcheck (#1056).
 #   docs-tests → check      — лёгкий путь (#1057): тесты, читающие документы.
+#   browser                 — #1751: страницы гостя в headless Chrome, PR со страницами; check его не ждёт.
 #   migrations → check      — Task 0008: миграции на чистой базе, alembic check, откат.
 #   dev-environment → check — Task 0004: образ собирается, compose поднимается.
 #   deploy-staging          — Task 0006: катит main на staging после зелёного CI.
@@ -237,6 +238,52 @@ jobs:
         env:
           CI_TEST_SCOPE: docs
         run: pytest -n auto --no-cov
+
+  # Страницы гостя в настоящем браузере (#1751): headless Chrome раннера по DevTools Protocol,
+  # tests/browser. Только PR, что трогают страницы (static/, assets/, templates/) или сами
+  # тесты; без базы и модели — страницы отвечают заглушкой. Неделю job необязательна: её нет
+  # в needs у check и в защите main, ложные падения чинят или убирают тест; включить в check —
+  # решение записью в docs/founder-review/ (слово основателя 23.12 в #1751).
+  browser:
+    name: browser
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.light != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # (новая)
+    steps:
+      # Глубина 2: проверочный merge-коммит PR с обоими родителями — разница с базой.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: PR трогает страницы?
+        id: pages
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qE '/(static|assets|templates)/|^tests/browser/'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Страницы не тронуты — тесты в браузере не нужны."
+          fi
+
+      - uses: actions/setup-python@v7
+        if: ${{ steps.pages.outputs.run == 'true' }}
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        if: ${{ steps.pages.outputs.run == 'true' }}
+        run: ./ops/install-deps.sh dev
+
+      # Chrome — из образа раннера (google-chrome в PATH); нет его — тест красный, не пропуск.
+      - name: Тесты в браузере (pytest -m browser)
+        if: ${{ steps.pages.outputs.run == 'true' }}
+        env:
+          BROWSER_TESTS_REQUIRED: "1"
+        run: |
+          google-chrome --version
+          pytest tests/browser -m browser --no-cov
 
   # Required check защиты main (R-9) — только эта job, её имя не менять: его ждут защита
   # ветки и очередь слияния (ops/pool-merge.sh). Итог пути, который выбрала changes:
