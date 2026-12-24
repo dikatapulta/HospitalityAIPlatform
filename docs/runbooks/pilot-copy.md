@@ -17,7 +17,7 @@
 |---|---|---|
 | Каталог | `/opt/hospitality` | `/home/deploy/hospitality-pilot` |
 | Compose-проект (префикс контейнеров) | `hospitality` | `hospitality-pilot` |
-| Адрес | `staging.necturn.com` | `app.necturn.com` — туннель `hospitality-pilot` |
+| Адрес | `staging.necturn.com` | `<адрес-отеля>` — туннель `hospitality-pilot`; почему не назван — «[Адрес отеля](#адрес-отеля)» |
 | Снаружи наблюдает | проверка UptimeRobot `staging` | проверка UptimeRobot `app (гости)` — первая и главная ([founder-actions-pilot-launch.md](founder-actions-pilot-launch.md) §6; упала — [alerts.md](alerts.md), «Внешний монитор») |
 | Данные | синтетика | живые гости пилотного отеля |
 | Обновление | само, на каждый merge в `main` (CI) | только по слову основателя, руками, на метку кандидата — «[Выпуск в отель](#выпуск-в-отель-метка-кандидата-и-ветка-починок)» |
@@ -27,8 +27,17 @@
 
 Код отеля (slug) — только в `.env` копии (`TELEGRAM_TENANT_SLUG`), в
 репозиторий не пишется (решение основателя 20.09). Гостевой адрес —
-`https://app.necturn.com/g/<код-отеля>/<номер>`, кабинет —
-`https://app.necturn.com/staff`.
+`https://<адрес-отеля>/g/<код-отеля>/<номер>`, кабинет —
+`https://<адрес-отеля>/staff`.
+
+<a id="адрес-отеля"></a>**Адрес отеля.** С 24.12.2026 у пилотного отеля свой поддомен (слово основателя 23.12, #1681); имя в
+репозиторий не пишется — в рунбуках `<адрес-отеля>`, само имя — в `hotel-server.md.local`. Прежний общий
+адрес `app.necturn.com` перенаправляет на него: правило Cloudflare `app-to-hotel`, код 302, путь и параметры
+сохраняются, только `GET` и `HEAD` и кроме `/integrations/` — отправка форм и отчёт PMS на старый адрес доходят
+как раньше. Правило прямых ссылок не заменяет: `curl` без `-L` на старый адрес отвечает `302`, а не `200`. Не 301:
+его браузеры запоминают, а общий адрес понадобится другим отелям — с появлением второго правило сужают до путей
+пилотного. Привязка телефона для подписи держится за адрес: после его смены сотрудники привязывают телефон заново,
+прежние подписи остаются в силе.
 
 **Без Telegram-бота** эскалации («🚨 ЧП», «гостю нужен сотрудник», «ИИ
 недоступен») адресата не имеют, пока не включён этап 3 (раздел
@@ -128,7 +137,7 @@ git push origin pilot-rc1
   [запись 10.11](../founder-review/2026-11-10-pr960-audit-questions.md)): в `cloudflared/config.yml`
   копии первым правилом под `ingress:`
   ```yaml
-    - hostname: app.necturn.com
+    - hostname: <адрес-отеля>
       path: ^/metrics$
       service: http_status:404
   ```
@@ -156,7 +165,7 @@ git push origin pilot-rc1
       → `каталог свой`. Иначе — строка `BACKUP_DIR=/home/deploy/hospitality-pilot/backups` в `.env`
       копии (каталог из строки ночного бэкапа ниже) и `docker compose -f docker-compose.staging.yml
       --env-file .env up -d alerter`;
-- [ ] снаружи `curl -s -o /dev/null -w '%{http_code}' https://app.necturn.com/metrics` → не `200`
+- [ ] снаружи `curl -s -o /dev/null -w '%{http_code}' https://<адрес-отеля>/metrics` → не `200`
       (`404` — правило из «Рук основателя»), и тем же заходом `…/health/ready` → `200`;
 - [ ] учебная тревога: `docker compose -f docker-compose.staging.yml stop worker` в каталоге
       копии → ERR-OPS-003 на телефоне (около 6 минут) → `start worker` → ✅. Дата —
@@ -167,7 +176,7 @@ git push origin pilot-rc1
 выдержку нет непонятого алерта; `/metrics` снаружи по-прежнему не `200`; на компьютерах стойки
 (и на любом общем компьютере, где откроют кабинет) браузер не предлагает сохранить пароль — в Edge
 на странице `edge://settings/passwords` предложение сохранять пароли выключено, — и уже сохранённые
-пароли для `app.necturn.com` удалены там же: выключение старых не стирает, а с сохранённым паролем
+пароли для `<адрес-отеля>` удалены там же: выключение старых не стирает, а с сохранённым паролем
 любой за компьютером войдёт под коллегой ([запись 10.11](../founder-review/2026-11-10-pr960-audit-questions.md)).
 Не идём — флаг не включается, дата переносится; обновлённая копия остаётся.
 
@@ -254,7 +263,7 @@ curl -fsS "$src/ops/deploy/deploy.sh" -o deploy.sh.new &&
 
 `deploy.sh` снимает шифрованный снимок базы копии перед миграцией, применяет
 миграции, поднимает стек и проверяет `/health/ready`. Снаружи:
-`curl -s -o /dev/null -w '%{http_code}' https://app.necturn.com/health/ready` → `200`.
+`curl -s -o /dev/null -w '%{http_code}' https://<адрес-отеля>/health/ready` → `200`.
 С compose-файлом #407 `deploy.sh` ждёт и туннель копии: не соединился с Cloudflare —
 деплой падает строкой `container hospitality-pilot-cloudflared-1 is unhealthy`
 ([deploy.md](deploy.md), часть D). Лучшее время — днём между заездом и выездом. **Обновление на образ с #399** —
@@ -1189,17 +1198,17 @@ WHERE slug = '<код-отеля>';
    (#399) — «Первый менеджер кабинета» выше. Первый прогон автовыезда (#225)
    закрыл 3 забытых проживания. Повторять шаг перед шагом 5, только если в
    `main` с тех пор вышли правки, нужные этапу.
-3. **Инструктаж на стойке** (spec 0039 §3.4). Кабинет `app.necturn.com/staff`
+3. **Инструктаж на стойке** (spec 0039 §3.4). Кабинет `<адрес-отеля>/staff`
    всегда открыт отдельной **закреплённой** вкладкой в **Chrome**, звук включён
    (первое нажатие на странице), уведомления разрешены (кнопка «Уведомления на
    компьютере»), а сайт кабинета внесён в список исключений сна — без этого
    браузер усыпляет фоновую вкладку, и кабинет молчит:
    - **Chrome:** Settings → Performance → «Always keep these sites active» →
-     Add → `app.necturn.com`. Это главный шаг: одного закрепления вкладки мало.
+     Add → `<адрес-отеля>`. Это главный шаг: одного закрепления вкладки мало.
    - **Edge** (стоит на том же компьютере ради Opera — если кабинет откроют в
      нём): Settings → System and performance → Performance → «Always keep these
      sites active» (в прежних версиях Edge — «Never put these sites to sleep») →
-     Add site → `app.necturn.com`.
+     Add site → `<адрес-отеля>`.
 
    Названия настроек меняются от версии к версии — брать их с экрана
    компьютера ресепшена.
@@ -1275,7 +1284,7 @@ WHERE slug = '<код-отеля>';
 
 ## Ротация кредов туннеля
 
-Новый туннель — это новый id: CNAME `app.necturn.com` смотрит на старый, и без
+Новый туннель — это новый id: CNAME `<адрес-отеля>` смотрит на старый, и без
 правки DNS и `tunnel:` в конфиге копии адрес не поднимется. Гостевой адрес
 лежит с шага 1 до шага 4 — делать в тихий час.
 
@@ -1287,7 +1296,8 @@ WHERE slug = '<код-отеля>';
    ```bash
    cloudflared tunnel delete hospitality-pilot    # жалуется на соединения — сначала tunnel cleanup hospitality-pilot
    cloudflared tunnel create hospitality-pilot    # печатает новый id, кладёт ~/.cloudflared/<новый-id>.json
-   cloudflared tunnel route dns --overwrite-dns hospitality-pilot app.necturn.com
+   cloudflared tunnel route dns --overwrite-dns hospitality-pilot <адрес-отеля>
+   cloudflared tunnel route dns --overwrite-dns hospitality-pilot app.necturn.com    # прежний общий адрес, пока его перенаправляет правило
    ```
    `--overwrite-dns` обязателен: CNAME со старым id остаётся после `delete`.
 3. Новый JSON — на сервер поверх `cloudflared/creds.json` копии с правами 644
@@ -1295,5 +1305,5 @@ WHERE slug = '<код-отеля>';
    `tunnel:` — на новый id. Путь в `.env` прежний.
 4. Поднять коннектор:
    `docker compose -f docker-compose.staging.yml --env-file .env up -d cloudflared`
-   и снаружи `curl -s -o /dev/null -w '%{http_code}' https://app.necturn.com/health/ready`
+   и снаружи `curl -s -o /dev/null -w '%{http_code}' https://<адрес-отеля>/health/ready`
    → `200`. Старый `<id>.json` на Mac удалить.

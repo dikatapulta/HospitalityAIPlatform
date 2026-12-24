@@ -280,12 +280,12 @@ ADR-006 делает такой монитор условием прода.
    нужна; по их странице цен 10.11.2026 — 50 проверок раз в 5 минут, «для личных и
    коммерческих проектов»). healthchecks.io для этого не годится: он сам адреса не
    опрашивает, а только ждёт пульса — им занят алертер, абзац ниже.
-2. **New monitor** → тип **HTTP(s)**, адрес `https://app.necturn.com/health/ready`
+2. **New monitor** → тип **HTTP(s)**, адрес `https://<адрес-отеля>/health/ready`
    (живые гости, первая и главная), имя — `app (гости)`, интервал — 5 минут.
    Уведомление — на почту аккаунта (стоит по умолчанию). **Create monitor**.
 3. Вторая такая же — `https://staging.necturn.com/health/ready`, имя `staging`.
 4. Через пару минут обе зелёные (**Up**). Красная, а
-   `curl -s -o /dev/null -w '%{http_code}\n' https://app.necturn.com/health/ready`
+   `curl -s -o /dev/null -w '%{http_code}\n' https://<адрес-отеля>/health/ready`
    с твоего Mac даёт `200` — запросы монитора, похоже, режет защита Cloudflare от
    ботов: скажи окну, оно разберёт по журналу Cloudflare (**Security** → **Events**).
 
