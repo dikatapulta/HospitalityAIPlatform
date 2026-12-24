@@ -285,8 +285,11 @@ COMMIT;
 
 ```sql
 BEGIN;
-SELECT id, created_at, outcome FROM shift_tails
-WHERE rooms LIKE '%<номер>%' AND created_at BETWEEN '<заезд>' AND '<выезд>';
+-- RLS здесь не держит (§2): отель — явным условием, хвосты — сверить с отелем до UPDATE
+SELECT t.id, t.rooms, t.created_at, t.outcome FROM shift_tails t
+JOIN tenants n ON n.id = t.tenant_id
+WHERE n.slug = '<код отеля>' AND t.rooms LIKE '%<номер>%'
+  AND t.created_at BETWEEN '<заезд>' AND '<выезд>';
 UPDATE shift_tail_events SET text_ciphertext = NULL WHERE tail_id IN (<tail_ids>);
 UPDATE shift_tails SET text_ciphertext = NULL, text_erased_at = now() WHERE id IN (<tail_ids>);
 COMMIT;
