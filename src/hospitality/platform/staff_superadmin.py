@@ -89,6 +89,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import publish
+from hospitality.shared.hash_slots import HashKind, hash_slot
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_staff_login
 from hospitality.shared.tenancy import tenant_context
@@ -166,9 +167,35 @@ async def superadmin_login(
     `device_token` — знакомое устройство, как у обычной двери (#1134): иначе
     десять неверных паролей к логину суперадмина с любого адреса запирали ему
     вход на окно лимита. Успешный вход делает браузер знакомым.
+
+    Место argon2 — до резерва попытки и до транзакции, как у обычной двери (#1765):
+    не дождался — ERR-PLATFORM-015, пароль не проверялся, бюджет цел.
     """
     staff_login = require_login_format(staff_login)
     device_key = await known_device_key(device_token, tenant_id, staff_login)
+    async with hash_slot(HashKind.ARGON2):
+        return await _superadmin_login_in_slot(
+            tenant_id,
+            staff_login,
+            password,
+            code,
+            client_ip=client_ip,
+            device_token=device_token,
+            device_key=device_key,
+        )
+
+
+async def _superadmin_login_in_slot(
+    tenant_id: uuid.UUID,
+    staff_login: str,
+    password: str,
+    code: str,
+    *,
+    client_ip: str,
+    device_token: str | None,
+    device_key: str | None,
+) -> SuperadminSessionGrant:
+    """Тело `superadmin_login` под занятым местом argon2."""
     attempt = await reserve_login_attempt(tenant_id, staff_login, client_ip, device_key=device_key)
     token = secrets.token_urlsafe(32)
     now = utc_now()
