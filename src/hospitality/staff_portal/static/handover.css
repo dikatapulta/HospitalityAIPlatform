@@ -73,6 +73,12 @@
 .hs-awaiting-item { padding: 10px 0; border-bottom: 1px solid var(--line, #e3e6ea); }
 .hs-awaiting-head { margin: 0 0 4px; }
 .hs-remark { margin-top: 6px; }
+/* Окно подтверждения (`_memo_confirm.html`): правила окна живут в memos.css, которого здесь нет;
+   без них закрытый <dialog> виден на странице — `.app-dialog` задаёт display: flex. */
+.memo-confirm:not([open]) { display: none; }
+.memo-confirm[open] { position: fixed; inset: 0; margin: auto; height: fit-content; padding: 0; }
+.memo-confirm::backdrop { background: var(--scrim); }
+.memo-confirm .app-window-body .btn { align-self: stretch; }
 
 .hs-history-table { width: 100%; border-collapse: collapse; }
 .hs-history-table th,

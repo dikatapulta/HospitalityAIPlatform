@@ -64,6 +64,7 @@ from hospitality.platform.staff_job_titles import signer_identity
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_shift_handover
+from hospitality.shared.pii import mask_payment_card_numbers
 from hospitality.shared.tenancy import current_tenant_id
 
 if TYPE_CHECKING:
@@ -83,6 +84,11 @@ def signed_sha(revision_sha: str, side: SignatureSide, remark: str) -> str:
     if side is SignatureSide.OUT:
         return revision_sha
     return content_sha256(revision_sha, remark)
+
+
+def _remark(remark: str) -> str:
+    """Замечание принимающего: номер карты в нём не хранится (NG-3) — маска до хэша."""
+    return mask_payment_card_numbers(clean_text(remark, MAX_REMARK_CHARS))
 
 
 @dataclass(frozen=True)
@@ -142,7 +148,7 @@ async def begin_signature(
 ) -> ConfirmationRequest:
     """Окно подтверждения подписи редакции `revision`, которую подписант видел."""
     await _signing_desk(staff)
-    text = clean_text(remark, MAX_REMARK_CHARS)
+    text = _remark(remark)
     async with session_scope() as session:
         handover = await session.get(ShiftHandover, handover_id)
         if handover is None:
@@ -161,7 +167,7 @@ async def complete_signature(
     """Принять подтверждение и записать подпись; отказ подтверждения — ERR-AUTH-017 (бюджет
     пароля — ERR-AUTH-006); редакцию за это время исправили — ERR-HANDOVER-002."""
     desk = await _signing_desk(staff)
-    text = clean_text(remark, MAX_REMARK_CHARS)
+    text = _remark(remark)
     async with session_scope() as session:
         handover = await session.get(ShiftHandover, handover_id)
         if handover is None:

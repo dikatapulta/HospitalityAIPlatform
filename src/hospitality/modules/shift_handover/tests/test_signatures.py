@@ -169,14 +169,15 @@ async def test_one_and_one_close_the_shift_late_signature_goes_to_same_revision(
             "ERR-HANDOVER-002"
         )
 
-    closed = await sign(hotel, hotel.second_desk, read, "Не хватает ключа от сейфа")
+    closed = await sign(hotel, hotel.second_desk, read, "Не хватает ключа, чек 4111111111111111")
     assert closed.status is handover_api.HandoverStatus.CLOSED
     assert closed.closed_by_user_id == hotel.second_desk.user_id
     assert closed.signed_revision == 1
     accepted = closed.signatures[1]
+    # Номер карты в замечании не хранится (NG-3).
     assert (accepted.side, accepted.remark) == (
         handover_api.SignatureSide.IN,
-        "Не хватает ключа от сейфа",
+        "Не хватает ключа, чек [card ****1111]",
     )
 
     # Объявленный и не подписавший видит смену и после закрытия; подпись — к той же редакции.
