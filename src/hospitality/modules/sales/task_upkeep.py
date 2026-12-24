@@ -30,7 +30,7 @@ from hospitality.modules.sales.money_models import ReceiptState, SalesReceipt
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.steps import FINAL_STATUSES, MilestoneKey
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
-from hospitality.modules.sales.task_schemas import MANUAL_LABEL, TaskPush, rule_label
+from hospitality.modules.sales.task_schemas import TaskPush, public_label
 from hospitality.platform.config import load_tenant_config
 from hospitality.platform.sales_access import SalesAccess, SalesDepartment, SalesPermission
 from hospitality.platform.staff_sales_access import list_member_sales_access
@@ -207,7 +207,7 @@ async def follow_assignees(session: AsyncSession, access: Mapping[uuid.UUID, Sal
 
 def push_body(task: SalesTask, number: int | None) -> str:
     """«Срок: Ответить клиенту · П-12» — без имён, текста задачи и сумм."""
-    label = MANUAL_LABEL if task.rule is TaskRule.MANUAL else rule_label(task.rule, task.rule_key)
+    label = public_label(task.rule, task.rule_key)
     return f"Срок: {label}" + (f" · П-{number}" if number is not None else "")
 
 

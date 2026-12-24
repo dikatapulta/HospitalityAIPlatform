@@ -31,6 +31,7 @@ from hospitality.platform.events import SuperadminActionKind
 from hospitality.platform.models import (
     MAX_DISPLAY_NAME_CHARS,
     AiRecipient,
+    BudgetAccess,
     MembershipStatus,
     StaffRole,
     StaffSession,
@@ -116,6 +117,8 @@ class TenantMemberView(BaseModel):
     memo_archive_keeper: bool = False
     # Отметка доступа к табелю (spec 0096 §8, `staff_timesheet_access`); None — нет.
     timesheet_access: TimesheetAccess | None = None
+    # Отметка доступа к бюджетам подразделений (spec 0093 §6, `staff_budget_access`).
+    budget_access: BudgetAccess | None = None
     # Отметка доступа к «Продажам» (spec 0098 §9, `staff_sales_access`); пустая — раздела нет.
     sales_access: SalesAccess = SalesAccess()
     membership_status: MembershipStatus
@@ -235,6 +238,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             ai_consents=AiRecipient.known(membership.ai_consents),
             memo_archive_keeper=membership.memo_archive_keeper,
             timesheet_access=TimesheetAccess.parse(membership.timesheet_access),
+            budget_access=membership.budget_access,
             sales_access=SalesAccess.from_marks(membership.sales_access),
             membership_status=membership.status,
             user_status=user.status,

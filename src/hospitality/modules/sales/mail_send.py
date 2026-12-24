@@ -151,6 +151,12 @@ async def deliver_queued_mail(event: SalesMailQueued) -> None:
         row = await session.get(SalesMessage, event.message_id)
         if row is None or row.delivery is not DeliveryState.QUEUED:
             return
+        if row.anonymized_at is not None:
+            # Стёрто в очереди: адресатов и текста нет — не отправить, а не падать до мёртвой
+            # буквы outbox.
+            row.delivery = DeliveryState.FAILED
+            logger.info("sales.mail_dropped_anonymized", message_id=str(event.message_id))
+            return
         mail = OutgoingMail(
             to_addresses=tuple(row.to_addresses),
             cc_addresses=tuple(row.cc_addresses),
@@ -216,6 +222,8 @@ async def retry_mail(actor: SalesActor, message_id: uuid.UUID) -> MessageRead:
         row = await _own_outgoing(session, actor, message_id)
         if row.delivery not in _RETRYABLE:
             raise invalid_transition(f"Message is {row.delivery}")
+        if row.anonymized_at is not None:
+            raise invalid_transition("Message is anonymized: no recipients left")
         row.delivery = DeliveryState.QUEUED
         assert row.inquiry_id is not None  # исходящее пишется только в запрос
         await publish(session, SalesMailQueued(message_id=row.id, inquiry_id=row.inquiry_id))

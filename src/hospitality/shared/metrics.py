@@ -344,6 +344,19 @@ sales_quote_transitions_total = Counter(
     "approved | sent | accepted | declined | expired | replaced",
     labelnames=("tenant_id", "status"),
 )
+shift_handover_total = Counter(
+    "shift_handover_total",
+    "Передачи смены ресепшена (spec 0103 §9): frozen — редакция зафиксирована | "
+    "signed_on_paper — закрыта «Подписано на бумаге» | passed_on_paper — смена отмечена "
+    "«Передана на бумаге» | corrected_after_close — открыто исправление закрытой",
+    labelnames=("tenant_id", "outcome"),
+)
+shift_handover_unexplained_total = Counter(
+    "shift_handover_unexplained_total",
+    "Зафиксированные редакции передачи смены с остатком: проверка по карте или по наличным "
+    "бланка «Не сходится» не ноль (spec 0103 §4)",
+    labelnames=("tenant_id",),
+)
 sales_first_reply_seconds = Histogram(
     "sales_first_reply_seconds",
     "Время первого ответа на запрос отдела продаж в рабочих секундах отдела (spec 0098 §8–§9): "
@@ -817,6 +830,20 @@ def record_sales_quote_transition(status: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
+
+
+def record_shift_handover(outcome: str) -> None:
+    """Учесть шаг передачи смены (зовёт modules/shift_handover, spec 0103 §9)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_handover_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def record_shift_handover_unexplained() -> None:
+    """Учесть зафиксированную редакцию с остатком в проверке (spec 0103 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
 
 
 def record_sales_first_reply(department: str, seconds: float) -> None:

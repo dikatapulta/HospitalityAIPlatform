@@ -90,6 +90,8 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMO_ARCHIVE_SUPERADMIN_EXPORT: "Суперадмин скачал записки из архива",
     StaffAction.TIMESHEET_ACCESS_SET: "Выдан доступ к табелю",
     StaffAction.TIMESHEET_ACCESS_REMOVED: "Снят доступ к табелю",
+    StaffAction.BUDGET_ACCESS_SET: "Выдан доступ к бюджетам",
+    StaffAction.BUDGET_ACCESS_REMOVED: "Снят доступ к бюджетам",
     StaffAction.MEMBER_RENAMED: "Изменено имя",
     StaffAction.MEMBER_JOB_TITLE_CHANGED: "Изменена должность",
     StaffAction.MEMBER_MEMO_STAGE_CHANGED: "Изменён этап подписи",

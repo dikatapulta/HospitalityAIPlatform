@@ -20,6 +20,7 @@ from hospitality.platform.staff_auth import TENANT_SLUG_PATH_PARAM, StaffContext
 from hospitality.shared.errors import AppError
 from hospitality.staff_portal import (
     browser,
+    budgets,
     guest_undelivered_api,
     memos,
     problem,
@@ -121,6 +122,7 @@ async def hotel_page(
                 open_requests=await shell.open_requests_count(staff, config),
                 memos_waiting=await memos.waiting_count(staff, config),
                 several_hotels=len(memberships) > 1,
+                budgets=await budgets.nav_open(staff, config),
             ),
             **context,
         ),
