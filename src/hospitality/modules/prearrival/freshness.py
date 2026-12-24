@@ -47,8 +47,8 @@ def arrivals_stale_after(interval_minutes: int) -> timedelta:
 async def arrivals_report_stale_since() -> datetime | None:
     """Для полосы кабинета: с какого момента заезды не обновлялись; None — полосы нет.
 
-    Текущий отель (внутри `tenant_context`). Момент — когда сверка последний раз применила
-    свежий отчёт. None — эпизода «устарел» нет, у отеля нет Opera или ссылок заезда, конфиг
+    Текущий отель (внутри `tenant_context`). Момент — приём последнего отчёта, применённого
+    сверкой. None — эпизода «устарел» нет, у отеля нет Opera или ссылок заезда, конфиг
     не читается.
     """
     tenant_id = current_tenant_id()
@@ -63,7 +63,7 @@ async def arrivals_report_stale_since() -> datetime | None:
         state = await session.get(PrearrivalSyncState, tenant_id)
     if state is None or state.stale_alerted_at is None:
         return None
-    return state.last_applied_at or state.stale_alerted_at
+    return state.last_taken_at or state.stale_alerted_at
 
 
 async def watch_arrivals_freshness(

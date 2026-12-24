@@ -1,4 +1,4 @@
-"""integrations/pms: снимок отчёта заездов Opera; prearrival_sync_state.stale_alerted_at
+"""integrations/pms: снимок отчёта заездов Opera; эпизод «устарел» в prearrival_sync_state
 
 Revision ID: 0140
 Revises: 0139
@@ -13,9 +13,10 @@ Spec 0101 §3, §7 (issue #1551): третий файл адаптера Opera �
   отель, таблица, файл). Почта ложится, только когда письма включены, и стирается шагом
   воркера, когда их выключили или файл старше суток. Тенантная, RLS по канону 0002;
 - `prearrival_sync_state.stale_alerted_at` — эпизод «отчёт заездов устарел»
-  (ERR-PREARRIVAL-004): алерт на входе, «снова приходит» — на выходе.
+  (ERR-PREARRIVAL-004): алерт на входе, «снова приходит» — на выходе; `last_taken_at` —
+  момент приёма применённого отчёта: с него полоса кабинета «Заезды из Opera не обновлялись с …».
 
-Новая таблица и колонка без значения — старый образ их не видит, шаг обратно-совместим.
+Новая таблица и колонки без значения — старый образ их не видит, шаг обратно-совместим.
 Downgrade удаляет таблицу вместе с последним файлом и политикой: сверка заездов отвечает
 «отчётов ещё не было», пока не придёт следующий файл (раз в 30–60 минут).
 """
@@ -68,10 +69,12 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("tenant_id", name=op.f(f"pk_{_TABLE}")),
     )
     _apply_tenant_rls(_TABLE)
+    op.add_column(_STATE, sa.Column("last_taken_at", sa.DateTime(timezone=True)))
     op.add_column(_STATE, sa.Column("stale_alerted_at", sa.DateTime(timezone=True)))
 
 
 def downgrade() -> None:
     op.drop_column(_STATE, "stale_alerted_at")
+    op.drop_column(_STATE, "last_taken_at")
     # Политика удаляется вместе с таблицей.
     op.drop_table(_TABLE)

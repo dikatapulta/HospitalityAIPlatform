@@ -209,14 +209,11 @@ async def _remember_report(
 ) -> None:
     state = await session.get(PrearrivalSyncState, tenant_id)
     if state is None:
-        session.add(
-            PrearrivalSyncState(
-                tenant_id=tenant_id, last_source_id=arrivals.source_id, last_applied_at=now
-            )
-        )
-    else:
-        state.last_source_id = arrivals.source_id
-        state.last_applied_at = now
+        state = PrearrivalSyncState(tenant_id=tenant_id)
+        session.add(state)
+    state.last_source_id = arrivals.source_id
+    state.last_applied_at = now
+    state.last_taken_at = arrivals.taken_at
 
 
 async def _watch_live_invites(
