@@ -222,7 +222,10 @@ a.app-hotel:hover { background: var(--row-hover); }
   .app-top-brand .app-brand-name { font-size: 16px; }
   /* Низ страницы — выше «+» (верх кнопки — 144 px от края экрана) с запасом 16 px:
    * долистав до конца, последняя карточка не уходит под кнопку (#841). */
-  .has-shell .page { padding: 16px var(--gutter) calc(160px + env(safe-area-inset-bottom)); }
+  /* Фон «Алматы» (spec 0115 §8) добавляет ещё четверть экрана: долистал — виден низ рисунка. */
+  .has-shell .page {
+    padding: 16px var(--gutter) calc(160px + var(--wallpaper-room) + env(safe-area-inset-bottom));
+  }
 
   /* Нижняя панель плывёт над страницей — стекло с размытием: под ней едут карточки. */
   .app-bnav {

@@ -211,6 +211,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # `_with_versions`, поэтому новый рисунок или шрифт кладут в тот же файл.
     ("pattern-day.svg", _SVG, "pattern_day_version"),
     ("pattern-night.svg", _SVG, "pattern_night_version"),
+    # Фон «Алматы» на телефоне (spec 0115 §8): линии рисунка гостевого чата, WebP с прозрачностью.
+    ("almaty-day.webp", _WEBP, "almaty_day_version"),
+    ("almaty-night.webp", _WEBP, "almaty_night_version"),
     ("onest-latin.woff2", _FONT, "onest_latin_version"),
     ("onest-latin-ext.woff2", _FONT, "onest_latin_ext_version"),
     ("onest-cyrillic.woff2", _FONT, "onest_cyrillic_version"),

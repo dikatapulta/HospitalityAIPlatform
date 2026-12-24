@@ -343,6 +343,7 @@ def build_config(
             budgets=previous.budgets if previous else BudgetSettings(),
             document_logo_file_id=previous.document_logo_file_id if previous else None,
             cabinet_mark=previous.cabinet_mark if previous else CabinetMark(),
+            cabinet_phone_background=previous.cabinet_phone_background if previous else "pattern",
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
             cabinet_sections=previous.cabinet_sections if previous else None,
