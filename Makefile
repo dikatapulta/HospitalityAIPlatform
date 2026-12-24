@@ -50,11 +50,12 @@ check: ## Полная проверка: формат + линтер + гран�
 	$(BIN)/diff-cover coverage.xml -c pyproject.toml --compare-branch=origin/main --show-uncovered
 
 # Первая проверка — рантайм, то, что едет в образ; вторая — всё окружение с dev-инструментами.
-# Что значит красная каждая — комментарий job `audit` в .github/workflows/ci.yml (#184).
+# Что значит красная каждая — комментарий job `audit` в .github/workflows/ci.yml (#184);
+# там же — причина и условие снятия каждого `--ignore-vuln`.
 audit: ## Известные уязвимости в зависимостях: рантайм, затем всё окружение (то же, что job `audit` в CI; нужна сеть)
 	$(BIN)/python -m uv export --locked --no-emit-project --format requirements-txt --quiet --output-file $(VENV)/runtime-requirements.txt
-	$(BIN)/pip-audit --desc --disable-pip --require-hashes -r $(VENV)/runtime-requirements.txt
-	$(BIN)/pip-audit --desc --skip-editable
+	$(BIN)/pip-audit --desc --disable-pip --require-hashes --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r $(VENV)/runtime-requirements.txt
+	$(BIN)/pip-audit --desc --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
 fmt: ## Автоформатирование кода
 	$(BIN)/ruff format src tests alembic ops

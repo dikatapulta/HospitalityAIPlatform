@@ -38,6 +38,7 @@ from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.pms import (
+    PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
     PmsSnapshot,
@@ -236,6 +237,9 @@ class _OperaFilePms:
 
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None:
         return self._availability if tenant_id == self._tenant_id else None
+
+    async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
 
     async def check(self) -> bool:
         return True

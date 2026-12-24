@@ -1,5 +1,6 @@
 {# Вкладка «Мои дела» (spec 0098 §8, #1514): просроченные и на сегодня — свои, замещаемого,
-   руководителю — задачи отдела без исполнителя. Контекст — sales_tasks_view.tasks_context. #}
+   руководителю — задачи отдела без исполнителя. Контекст — sales_tasks_view.tasks_context;
+   блок «Календарь» (spec 0100 §9, #1526) — sales_calendar.calendar_context. #}
 {% if task_form %}
 {% with form = task_form, panel = "add-task", inquiry_id = "", boxed = true %}{% include "_sales_task_form.html" %}{% endwith %}
 {% endif %}
@@ -13,3 +14,4 @@
 </section>
 {% endif %}{% endfor %}
 {% endif %}
+{% if calendar %}{% include "_sales_calendar.html" %}{% endif %}

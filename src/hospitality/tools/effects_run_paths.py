@@ -129,7 +129,6 @@ class Created:
     employee_id: uuid.UUID | None = None
     assignment_id: uuid.UUID | None = None
     stay_id: uuid.UUID | None = None
-    card_id: uuid.UUID | None = None
 
 
 @dataclass
@@ -361,7 +360,6 @@ async def guest_path(run: Run) -> list[StepResult]:
         rec.ok()
 
         card = await _emergency_card(run, stay.stay.id, escalation)
-        run.created.card_id = card.id
         rec.ok(f"заявка №{card.daily_number}")
 
         queue = await run.manager.get(f"{run.home}/requests")

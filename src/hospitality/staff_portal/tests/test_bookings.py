@@ -329,3 +329,22 @@ async def test_answered_booking_is_reopened_and_answered_again(
     assert 'data-action="booking-confirm">Подтвердить<' in open_card
     assert "Подтверждено: Айгерим" not in open_card
     assert again.status_code == 200 and again.json()["stage"] == "no_seats"
+
+
+async def test_answered_booking_is_not_reopened_after_its_hour(
+    portal_hotel: PortalHotel, client: AsyncClient, stand: Stand, clock: Clock
+) -> None:
+    """После часа брони ответ отвергается (ERR-TABLEBOOKING-005), поэтому «Вернуть в
+    работу» у отвеченной брони пропадает: иначе гость прочёл бы «ресторан ещё проверяет
+    места», а следом — «ресторан не ответил» (#1094)."""
+    booking = await _book(stand, clock, at=time(12, 0))
+    rid = booking.request_id
+    await _login(client, portal_hotel, ("fnb",), "Айгерим")
+    await _answer(client, rid, {"answer": "confirmed"})
+    before = _card((await client.get(f"{FRAGMENT}?tab=closed")).text, rid)
+    clock.now = clock.local(0, time(12, 30))
+
+    after = _card((await client.get(f"{FRAGMENT}?tab=closed")).text, rid)
+
+    assert 'data-action="reopen"' in before
+    assert 'data-action="reopen"' not in after

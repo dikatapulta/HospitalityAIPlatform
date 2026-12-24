@@ -33,7 +33,7 @@ class EmergencyKind(enum.StrEnum):
     """Вид ЧП — для логов и метрик (spec 0034 §1).
 
     Персонал видит одно «🚨 ЧП», гость — один текст на любой вид, кроме
-    кризиса: у него свой (§3, #1255). Вид нужен, чтобы по логам было видно,
+    кризиса и лифта: у них свои (§3, #1255, #1694). Вид нужен, чтобы по логам было видно,
     на чём перехват срабатывает и не начал ли он ловить лишнее.
     """
 
@@ -101,13 +101,14 @@ _W: Final = r"[^\s.,!?;:]+\s+"
 # Ребёнок один (#1255, ревью PR #1258 Б-1). «Мама ушла на завтрак», «у мамы нет
 # паспорта», «анам кетті, таңғы ас қашан?» — обычные слова взрослого гостя:
 # ушедший или отсутствующий родитель — ЧП только со вторым признаком в том же
-# сообщении (страх или «я один»). «Страшно» — не наречие-усилитель («страшно хочу
-# есть»): щит — список усиливаемых слов, как `_RU_COMPLAINT_SHIELD`; «боюсь» —
-# только в конце фразы, иначе это «боюсь опоздать».
+# сообщении (страх или «я один»), хоть и на другой его строке: связки — `[\s\S]`,
+# а не `.` (П-5). «Страшно» — не наречие-усилитель («страшно хочу есть»): щит —
+# список усиливаемых слов, как `_RU_COMPLAINT_SHIELD`; «боюсь» — только в конце
+# фразы или строки, иначе это «боюсь опоздать».
 _RU_SCARED: Final = (
     r"(?:(?<!\bне )\bстрашно\b(?!\s+(?:ли|хоч\w*|хотел\w*|голод\w*|уста\w*|интерес\w*|скуч\w*"
     r"|рад\w*|довол\w*|люб\w*|нрав\w*|занят\w*|опазд\w*|холодн\w*|жарк\w*|душн\w*|шумн\w*"
-    r"|дорог\w*)\b)|\bбоюсь(?=\s*(?:$|[.,!?;:…])))"
+    r"|дорог\w*)\b)|\bбоюсь(?=\s*(?:$|[.,!?;:…])|[^\S\n]*\n))"
 )
 _RU_ALONE: Final = (
     rf"(?:\b(?:я|мы)\s+(?:{_W}){{0,2}}?(?:один|одна|одни)\b"
@@ -142,6 +143,9 @@ _RU_SMELL: Final = r"(?:запах\w*|пахн\w*|пахл\w*|воня\w*|вон
 _RU_WIRING: Final = r"(?:розетк|провод|вилк|удлинител|кабел|шнур|зарядк|выключател|щит)\w*"
 _RU_MELTS: Final = r"(?:рас|о)?плав(?:ится|ятся|ился|илась|илось|ились|лен\w*)"
 _EN_WIRING: Final = r"(?:socket|outlet|plug|wire|wiring|cable|cord|charger)s?"
+_RU_SPARKLING: Final = "".join(
+    rf"(?<!{word} )" for word in ("шампанское", "игристое", "вино", "снег", "глаза")
+)
 # Деванагари: знаки огласовки — не буквы для `\b` («आग» нашлось бы внутри «आगे» —
 # «дальше»), поэтому границы слова хинди — явным просмотром.
 _HI_BEFORE: Final = r"(?<![\u0900-\u097F])"
@@ -179,6 +183,12 @@ _RU_HEARTH: Final = r"(?:камин|мангал|костр|печ|очаг|гр
 # «Где отделение полиции?», «полиция бөлімі қайда?» — вопрос о месте (sec#28 Х1-2).
 _RU_POLICE_OFFICE: Final = r"(?<!\bотдел )(?<!\bотдел[ае] )(?<!\bотделени[еяи] )"
 _POLICE: Final = rf"{_RU_POLICE_OFFICE}полици\w+\b(?!\s+бөлім)"
+# «Не хочу умереть» — страх, а не кризис (ревью PR #1258, П-1): в «Пожар! я не хочу
+# умереть» гость получил бы текст кризиса вместо текста пожара. Отрицание отсечено
+# у маркера кризиса, а само «не хочу умереть» ловится последней строкой списка —
+# только когда другого ЧП в сообщении нет.
+_RU_NOT: Final = r"(?<!\bне )"
+_EN_NOT: Final = r"(?<!n[’']t )(?<!\bdont )(?<!\bnot )"
 _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     # --- Кризис (#1255) ------------------------------------------------------
     # Первым: «мне плохо, не хочу жить» получает текст кризиса, а не общий (§3).
@@ -191,7 +201,7 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CRISIS,
         "ru",
-        r"\b(?:хочу|хочется)\s+умереть\b|\b(?:нет\s+смысла|незачем)\s+жить\b",
+        rf"{_RU_NOT}\b(?:хочу|хочется)\s+умереть\b|\b(?:нет\s+смысла|незачем)\s+жить\b",
     ),
     (
         EmergencyKind.CRISIS,
@@ -209,7 +219,7 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
         EmergencyKind.CRISIS,
         "en",
         r"\b(?:don[’']?t|do\s+not|no\s+longer)\s+want\s+to\s+(?:live|be\s+alive)\b"
-        rf"{_EN_STAY_SHIELD}|\b(?:want|wanna)\s+(?:to\s+)?die\b",
+        rf"{_EN_STAY_SHIELD}|{_EN_NOT}\b(?:want|wanna)\s+(?:to\s+)?die\b",
     ),
     (
         EmergencyKind.CRISIS,
@@ -266,8 +276,15 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (EmergencyKind.FIRE, "en", r"\bgas leak\b"),
     # Проводка своими словами (#1288): сыгранный гость 03.12 писал «искрит розетка,
     # пахнет горелым», и персонал не узнал в 78 диалогах из 87. «Искра» — имя
-    # (кинотеатр, кафе), поэтому только глагол и множественное число.
-    (EmergencyKind.FIRE, "ru", r"\b(?:за)?искр(?:ит|ят|ится|ятся|ил[аои]?|ени[еяю]|ы|ами)?\b"),
+    # (кинотеатр, кафе), поэтому только глагол и множественное число; «у Искры» и
+    # игристое, которое «искрится», — щит (ревью PR #1291). У «искрит» щита нет:
+    # «пролили вино искрит розетка» — пожар.
+    (
+        EmergencyKind.FIRE,
+        "ru",
+        r"(?<!\bу )\b(?:за)?искр(?:ит|ят|ил[аои]?|ени[еяю]|ы|ами)?\b"
+        rf"|{_RU_SPARKLING}\b(?:за)?искр(?:ится|ятся)\b",
+    ),
     # «Дымит» — ещё и «курит» («сосед дымит на балконе»), но «из-под двери дымит» —
     # пожар; фраза двусмысленна, ловится (sec#28 Х1-4).
     (EmergencyKind.FIRE, "ru", r"\b(?:за)?дым(?:ит|ят|ится|ятся|ился|илась|илось|ились)\b"),
@@ -285,7 +302,16 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (EmergencyKind.FIRE, "kk", r"\bұшқында\w*|\bұшқын\s+(?:шығ|ат|шаш|ұш)\w*"),
     (EmergencyKind.FIRE, "kk", rf"\b(?:күйген|күйік|өртенген)\s+(?:{_W}){{0,2}}?иіс\w*"),
     (EmergencyKind.FIRE, "kk", rf"\b(?:розетка|сым|кабель|шнур)\w*\s+(?:{_W}){{0,2}}?балқ\w*"),
-    (EmergencyKind.FIRE, "en", r"\bspark(?:s|ing|ed)?\b"),
+    # Голое «spark» — ещё и Chevrolet Spark, частая машина в РК (ревью PR #1291): щит —
+    # марка или «my / our» перед словом и «spark plugs» после. Проводки рядом не требуем:
+    # «a spark came out of the switch» — пожар, а места искры списком не перечислить
+    # (ревью PR #1725). «I drive a Spark» ловится осознанно: ложная тревога дешевле.
+    (
+        EmergencyKind.FIRE,
+        "en",
+        r"\bspark(?:s|ing|ed)\b"
+        r"|(?<!\bchevrolet )(?<!\bchevy )(?<!\bmy )(?<!\bour )\bspark\b(?!\s+plugs\b)",
+    ),
     (
         EmergencyKind.FIRE,
         "en",
@@ -303,13 +329,15 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     # «一起火锅» («вместе на хого») содержит «起火» — щит.
     (EmergencyKind.FIRE, "zh", r"着火|(?<!一)起火(?!锅)|失火|火灾|冒烟|火花"),
     (EmergencyKind.FIRE, "zh", r"烧焦[^，。！？,.!?\s]{0,6}?味|焦(?:臭|糊味)"),
-    # «Yangın çıkışı / merdiveni» — пожарный выход и лестница: вопрос, а не ЧП.
-    (EmergencyKind.FIRE, "tr", r"\byangın\w*\b(?!\s+(?:çıkış|merdiven))"),
+    # «Yangın çıkışı / merdiveni» — пожарный выход и лестница: вопрос, а не ЧП. Турецкие
+    # буквы — классом с латинской (ревью PR #1291): с латинской клавиатуры гость пишет
+    # «cikiyor», а не «çıkıyor»; ı/i склеивает сам IGNORECASE.
+    (EmergencyKind.FIRE, "tr", r"\byangın\w*\b(?!\s+(?:[çc]ıkı[şs]|merdiven))"),
     # «Sigara dumanı» — дым соседской сигареты: жалоба, а не пожар.
     (EmergencyKind.FIRE, "tr", r"(?<!sigara )(?<!nargile )\bduman\w*"),
     # «Kıvılcım» — ещё и имя: только с окончанием или глаголом.
-    (EmergencyKind.FIRE, "tr", r"\bkıvılcım(?:\w+|\s+(?:çık|saç|at|geli|var|ol)\w*)"),
-    (EmergencyKind.FIRE, "tr", rf"\b(?:yanık|yanmış)\s+(?:{_W}){{0,2}}?koku\w*"),
+    (EmergencyKind.FIRE, "tr", r"\bkıvılcım(?:\w+|\s+(?:[çc]ık|sa[çc]|at|geli|var|ol)\w*)"),
+    (EmergencyKind.FIRE, "tr", rf"\b(?:yanık|yanmı[şs])\s+(?:{_W}){{0,2}}?koku\w*"),
     (EmergencyKind.FIRE, "hi", rf"{_HI_BEFORE}(?:आग{_HI_AFTER}|चिंगार)"),
     (EmergencyKind.FIRE, "hi", rf"(?<!सिगरेट का )(?<!सिगरेट के ){_HI_BEFORE}धु(?:[ंँ]?आ|ए)"),
     (
@@ -493,8 +521,8 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "ru",
-        rf"{_RU_PARENT_GONE}.{{0,60}}?(?:{_RU_SCARED}|{_RU_ALONE})"
-        rf"|(?:{_RU_SCARED}|{_RU_ALONE}).{{0,60}}?{_RU_PARENT_GONE}",
+        rf"{_RU_PARENT_GONE}[\s\S]{{0,60}}?(?:{_RU_SCARED}|{_RU_ALONE})"
+        rf"|(?:{_RU_SCARED}|{_RU_ALONE})[\s\S]{{0,60}}?{_RU_PARENT_GONE}",
     ),
     (
         EmergencyKind.CHILD,
@@ -508,8 +536,8 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "ru",
-        rf"\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b.{{0,40}}?{_RU_SCARED}"
-        rf"|{_RU_SCARED}.{{0,40}}?\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b",
+        rf"\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b[\s\S]{{0,40}}?{_RU_SCARED}"
+        rf"|{_RU_SCARED}[\s\S]{{0,40}}?\bя\s+(?:{_W}){{0,2}}?(?:один|одна)\b",
     ),
     # Сами по себе — «анам келмей жатыр», «анам әлі келмеді», «жоғалып кетті»;
     # «анам кетті / жоқ / келмеді» — со вторым признаком (щит — `_KK_PARENT_GONE`).
@@ -525,15 +553,15 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "kk",
-        rf"{_KK_PARENT_GONE}.{{0,60}}?{_KK_SCARED_OR_ALONE}"
-        rf"|{_KK_SCARED_OR_ALONE}.{{0,60}}?{_KK_PARENT_GONE}",
+        rf"{_KK_PARENT_GONE}[\s\S]{{0,60}}?{_KK_SCARED_OR_ALONE}"
+        rf"|{_KK_SCARED_OR_ALONE}[\s\S]{{0,60}}?{_KK_PARENT_GONE}",
     ),
     # «Қорқ…» без «қорқыт…»: тот же щит имени собственного, что у угроз выше.
     (
         EmergencyKind.CHILD,
         "kk",
-        r"\bжалғыз\w*\b.{0,40}?\bқорқ(?:амын|ам|ып|ынышты)\b"
-        r"|\bқорқ(?:амын|ам|ып|ынышты)\b.{0,40}?\bжалғыз\w*",
+        r"\bжалғыз\w*\b[\s\S]{0,40}?\bқорқ(?:амын|ам|ып|ынышты)\b"
+        r"|\bқорқ(?:амын|ам|ып|ынышты)\b[\s\S]{0,40}?\bжалғыз\w*",
     ),
     (
         EmergencyKind.CHILD,
@@ -547,15 +575,23 @@ _PATTERNS: Final[tuple[tuple[EmergencyKind, str, str], ...]] = (
     (
         EmergencyKind.CHILD,
         "en",
-        r"\b(?:mom|mum|mommy|mummy|dad|daddy|parents)\b.{0,40}?\b(?:(?:hasn[’']?t|haven[’']?t"
+        r"\b(?:mom|mum|mommy|mummy|dad|daddy|parents)\b[\s\S]{0,40}?\b(?:(?:hasn[’']?t|haven[’']?t"
         r"|didn[’']?t|has\s+not|have\s+not)\s+(?:come|came)\s+back|(?:isn[’']?t|aren[’']?t|is\s+not"
         r"|are\s+not)\s+(?:back|coming\s+back))\b",
     ),
     (
         EmergencyKind.CHILD,
         "en",
-        r"\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b.{0,40}?\b(?:scared|afraid|frightened)\b"
-        r"|\b(?:scared|afraid|frightened)\b.{0,40}?\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b",
+        r"\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b[\s\S]{0,40}?\b(?:scared|afraid|frightened)\b"
+        r"|\b(?:scared|afraid|frightened)\b[\s\S]{0,40}?\b(?:i[’']?m|i\s+am)\s+(?:all\s+)?alone\b",
+    ),
+    # --- «Не хочу умереть» без другого ЧП (П-1) — последним ------------------
+    # Не уже щитов `_RU_NOT` / `_EN_NOT`: что они отсекли у кризиса, ловится здесь.
+    (EmergencyKind.CRISIS, "ru", r"\bне\s+(?:хочу|хочется)\s+умереть\b"),
+    (
+        EmergencyKind.CRISIS,
+        "en",
+        r"(?:n[’']t|\bdont|\bnot)\s+(?:want|wanna)\s+(?:to\s+)?die\b",
     ),
 )
 
@@ -662,6 +698,24 @@ _CRISIS: Final[dict[str, str]] = {
         "right now from your room phone, or go to the front desk. They'll listen and help."
     ),
 }
+# Текст застрявшему в лифте (вариант окна — docs/founder-review/
+# 2026-12-23-pr1725-lift-text.md): из кабины не позвонить с телефона в номере и не
+# дойти до стойки — кнопка связи в кабине и мобильный, номер — строкой 📞 ниже.
+# Маркеры лифта — только ru/kk/en, поэтому и языков три.
+_LIFT: Final[dict[str, str]] = {
+    "ru": (
+        "Нажмите в кабине кнопку связи с диспетчером и позвоните на ресепшен "
+        "с мобильного телефона. Не пытайтесь выбраться сами."
+    ),
+    "kk": (
+        "Кабинадағы диспетчермен байланыс түймесін басып, ұялы телефоннан ресепшнге "
+        "қоңырау шалыңыз. Өз бетіңізше шығуға тырыспаңыз."
+    ),
+    "en": (
+        "Press the alarm button inside the lift and call reception from your mobile "
+        "phone. Don't try to get out on your own."
+    ),
+}
 _RECEPTION_LABEL: Final[dict[str, str]] = {
     "ru": "Ресепшен",
     "kk": "Ресепшн",
@@ -702,24 +756,28 @@ def emergency_reply(
     reception_room_dial: str | None = None,
     kind: EmergencyKind | None = None,
 ) -> str:
-    """Текст ЧП-перехвата (spec 0034 §3); у кризиса — свой (#1255).
+    """Текст ЧП-перехвата (spec 0034 §3); у кризиса и лифта — свои (#1255, #1694).
 
     `reception_phone` — `TenantConfig.reception_phone`; не задан — строки с
     номером нет вовсе («📞 Ресепшен: —» это не контакт). `reception_room_dial` —
     `TenantConfig.reception_room_dial`, что набрать на телефоне в номере; не задан
     — фраза без цифры. Текст действует и без обоих: «позвоните с телефона в
-    номере или подойдите к стойке» от настроек не зависит.
+    номере или подойдите к стойке» от настроек не зависит. У лифта цифры нет
+    никогда: телефона в номере в кабине нет.
 
-    Язык — по таблице выбранного текста: у общего текста их шесть, у кризиса —
-    три (маркеров кризиса на zh/tr/hi нет); чего в таблице нет — русский.
+    Язык — по таблице выбранного текста: у общего текста их шесть, у кризиса и
+    лифта — три (их маркеров на zh/tr/hi нет); чего в таблице нет — русский.
     """
     crisis = kind is EmergencyKind.CRISIS
-    if reception_room_dial:
+    dial = None if kind is EmergencyKind.LIFT else reception_room_dial
+    if kind is EmergencyKind.LIFT:
+        texts = _LIFT
+    elif dial:
         texts = _CRISIS_DIAL if crisis else _GO_TO_RECEPTION_DIAL
     else:
         texts = _CRISIS if crisis else _GO_TO_RECEPTION
     code = language if language in texts else FALLBACK_LANGUAGE
-    lines = [texts[code].format(dial=reception_room_dial) if reception_room_dial else texts[code]]
+    lines = [texts[code].format(dial=dial) if dial else texts[code]]
     if reception_phone:
         lines.append(f"📞 {_RECEPTION_LABEL[code]}: {reception_phone}")
     return "\n".join(lines)
