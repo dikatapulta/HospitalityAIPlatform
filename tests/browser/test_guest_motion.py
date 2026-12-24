@@ -33,6 +33,11 @@ REQUEST_ID = "00000000-0000-4000-8000-000000000003"
 NAMES = {"ru": "Терраса", "kk": "Терраса", "en": "Terrace"}
 NOTE = {"ru": "2 этаж, европейская кухня", "kk": "2-қабат", "en": "2nd floor"}
 NOW = "2026-12-24T09:00:00Z"
+# Шесть ресторанов: лента прокручивается и с узкими шрифтами Linux раннера CI (три там влезали).
+RESTAURANTS = (
+    ("terrace", "Терраса"), ("dastarkhan", "Дастархан у камина"), ("roof", "Крыша"),
+    ("garden", "Летний сад"), ("lobby", "Лобби-бар"), ("panorama", "Панорама на 12 этаже"),
+)  # fmt: skip
 # Опросы раз в 8 с тест ждёт не дольше десятых секунды: долгие таймеры страницы — 60 мс.
 FAST_TIMERS = """(() => { const later = window.setTimeout.bind(window);
   window.setTimeout = (run, ms, ...rest) => later(run, ms >= 5000 ? 60 : ms, ...rest); })();"""
@@ -74,8 +79,7 @@ def _table_data(stage: str = "waiting", days: int = 7) -> dict[str, Any]:
     restaurants = [
         {"key": key, "names": {**NAMES, "ru": name}, "note": NOTE, "max_party": 8,
          "days": [{"date": today + dt.timedelta(days=n), "slots": slots} for n in range(days)]}
-        for key, name in (("terrace", "Терраса"), ("dastarkhan", "Дастархан у камина"),
-                          ("roof", "Крыша"))
+        for key, name in RESTAURANTS
     ]  # fmt: skip
     booking = {
         "id": BOOKING_ID, "request_id": REQUEST_ID, "number": 4, "restaurant_key": "terrace",

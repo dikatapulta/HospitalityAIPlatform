@@ -86,7 +86,7 @@ dev-down: ## Остановить локальную среду
 dev-logs: ## Логи локальной среды
 	docker compose -f ops/docker-compose.yml --env-file .env logs -f
 
-test-browser: ## Страницы гостя в headless Chrome (#1751, tests/browser; нужен Google Chrome)
+test-browser: ## Страницы гостя и кабинета в headless Chrome (#1751, tests/browser; нужны Google Chrome и make dev)
 	$(BIN)/pytest tests/browser -m browser --no-cov
 
 smoke: ## Smoke бизнес-сценариев против локальной среды (Task 0019; нужны make dev+migrate+seed и ANTHROPIC_API_KEY в .env)
