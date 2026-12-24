@@ -39,6 +39,7 @@ from hospitality.integrations.accounting import FakeAccountingAdapter
 from hospitality.integrations.file_storage import FakeFileStorageAdapter
 from hospitality.integrations.mailbox import FakeMailboxAdapter
 from hospitality.integrations.market_report import FakeMarketReportAdapter
+from hospitality.integrations.payments import FakePaymentAdapter
 from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
 from hospitality.platform.config_cache import clear_tenant_config_cache
@@ -54,6 +55,7 @@ from hospitality.shared.ports.market_report import (
     market_report_reader_or_none,
     set_market_report_reader,
 )
+from hospitality.shared.ports.payments import payments_or_none, set_payments
 from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
@@ -485,6 +487,26 @@ def fake_virus_scanner(fake_file_storage: FakeFileStorageAdapter) -> FakeVirusSc
     scanner = get_virus_scanner()
     assert isinstance(scanner, FakeVirusScanAdapter)
     return scanner
+
+
+@pytest.fixture
+def fake_payments() -> Iterator[FakePaymentAdapter]:
+    """Онлайн-оплата включена, Fake-провайдер в порту (spec 0112); прежнее — после теста.
+
+    Окружение — своим `MonkeyPatch.context()`, как у `fake_file_storage`.
+    """
+    previous = payments_or_none()
+    payments = FakePaymentAdapter()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("ENABLE_ONLINE_PAYMENTS", "true")
+        get_settings.cache_clear()
+        set_payments(payments)
+        try:
+            yield payments
+        finally:
+            set_payments(previous)
+            get_settings.cache_clear()
+    get_settings.cache_clear()
 
 
 @pytest.fixture

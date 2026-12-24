@@ -56,6 +56,9 @@ from hospitality.modules.mentor import models as mentor_models  # noqa: F401  (s
 from hospitality.modules.mentor import (
     unanswered as mentor_unanswered,  # noqa: F401  (mentor_unanswered — spec 0110 §3.3)
 )
+from hospitality.modules.payments import (
+    models as payments_models,  # noqa: F401  (payments, payment_events — spec 0112)
+)
 from hospitality.modules.prearrival import models as prearrival_models  # noqa: F401  (spec 0101)
 from hospitality.modules.requests import models as requests_models  # noqa: F401  (Task 0012)
 from hospitality.modules.room_service import (

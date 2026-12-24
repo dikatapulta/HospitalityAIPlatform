@@ -1,7 +1,7 @@
 """продажи: отчёты о рынке
 
-Revision ID: 0137
-Revises: 0136
+Revision ID: 0139
+Revises: 0138
 Create Date: 2026-12-23
 
 Spec 0100 §8 (issue #1525): `sales_market_reports` — числа отеля и конкурентной группы за период
@@ -16,8 +16,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0137"
-down_revision = "0136"
+revision = "0139"
+down_revision = "0138"
 branch_labels = None
 depends_on = None
 

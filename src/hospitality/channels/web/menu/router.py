@@ -10,7 +10,8 @@
 Тела — только JSON: SameSite=Strict cookie отрезает чужие сайты, как у `…/messages`.
 Фото товара (PR 7) — `…/menu/photos/{file_id}` за той же сессией: адрес — id
 файла из данных каталога, скрытый товар и чужой файл — 404, выдача — канон узла
-файлов (`file_response`).
+файлов (`file_response`). «Оплатить онлайн» (spec 0112 §5) — `…/orders/{id}/pay`:
+ссылка провайдера на итог заказа, возврат гостя — на этот же заказ (`#order=`).
 """
 
 from __future__ import annotations
@@ -24,12 +25,20 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hospitality.channels.web import service
 from hospitality.channels.web.menu import page
-from hospitality.channels.web.menu.schemas import MenuCatalog, MenuData, OrderBody
+from hospitality.channels.web.menu.schemas import (
+    MenuCatalog,
+    MenuData,
+    OnlinePaymentLink,
+    OrderBody,
+)
+from hospitality.channels.web.menu.texts import text
 from hospitality.channels.web.router import SESSION_COOKIE, require_guest_session
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.payments import api as payments_api
 from hospitality.modules.room_service import api as room_service_api
 from hospitality.platform.config import RoomServiceConfig
 from hospitality.platform.files import file_response
+from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError, ErrorResponse
 from hospitality.shared.logging import get_logger
 from hospitality.shared.tenancy import tenant_context
@@ -100,6 +109,7 @@ async def menu_data(auth: GuestAuth) -> MenuData:
         languages=list(config.languages),
         catalogs=catalogs,
         orders=orders,
+        online_payment=payments_api.online_payments_enabled(),
     )
 
 
@@ -192,6 +202,34 @@ async def cancel_order(order_id: uuid.UUID, auth: GuestAuth) -> room_service_api
     with tenant_context(tenant_id):
         await _room_service(tenant_id)
         return await room_service_api.cancel_order_by_guest(order_id, session.stay_id)
+
+
+@router.post(
+    "/{tenant_slug}/{room_number}/orders/{order_id}/pay",
+    summary="Оплатить онлайн: ссылка провайдера на итог заказа (spec 0112 §5)",
+    responses={
+        404: {"model": ErrorResponse, "description": "Выключено (002, PAYMENTS-001), чужой (008)"},
+        409: {"model": ErrorResponse, "description": "Оплачен, отменён, доставлен (010, -003)"},
+        503: {"model": ErrorResponse, "description": "Провайдер не ответил (PAYMENTS-002)"},
+    },
+)
+async def pay_order_online(
+    tenant_slug: str, order_id: uuid.UUID, auth: GuestAuth
+) -> OnlinePaymentLink:
+    """Провайдер не ответил — страница пишет «оплатите сотруднику у двери» (деградация)."""
+    tenant_id, session = auth
+    with tenant_context(tenant_id):
+        await _room_service(tenant_id)
+        order = await room_service_api.get_order_for_stay(order_id, session.stay_id)
+        room = url_quote(session.room_number, safe="")
+        base = get_settings().public_base_url.rstrip("/")
+        link = await room_service_api.start_online_payment(
+            order.id,
+            session.stay_id,
+            description=text("pay_description", order.guest_language).format(n=order.number),
+            return_url=f"{base}/g/{tenant_slug}/{room}/menu#order={order.id}",
+        )
+    return OnlinePaymentLink(payment_url=link.payment_url)
 
 
 async def _room_service(tenant_id: uuid.UUID) -> RoomServiceConfig:
