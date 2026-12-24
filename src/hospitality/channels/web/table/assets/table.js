@@ -11,7 +11,7 @@
   const sheet = $("#sheet"), scrim = $("#scrim"), toastEl = $("#toast");
   const LANGS = ["kk", "ru", "en"], LANG_LABELS = {kk: "ҚАЗ", ru: "РУС", en: "ENG"};
   const state = {lang: "en", data: null, restaurant: null, date: null, time: null, party: 2,
-    name: "", wishes: "", key: null, keyFor: null, sending: false, poll: null, cancelId: null};
+    name: "", wishes: "", key: null, keyFor: null, sending: false, poll: null, cancelId: null, listHtml: "", barHtml: ""};
 
   const ESC = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"};
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -122,13 +122,27 @@
   function renderBar() {
     const ready = restaurant() && state.date && state.time && !state.sending;
     bar.hidden = !restaurant();
-    barInner.innerHTML = '<button class="cta center" data-act="send"' + (ready ? "" : " disabled") + ">" +
+    const html = '<button class="cta center" data-act="send"' + (ready ? "" : " disabled") + ">" +
       (state.sending ? '<span class="spin"></span>' : esc(t("submit"))) + '</button><p class="bar-note">' + esc(t("submit_note")) + "</p>";
+    // Та же кнопка — тот же узел (#1751): опрос и выбор не подменяют её под пальцем гостя.
+    if (html !== state.barHtml) { state.barHtml = html; barInner.innerHTML = html; }
   }
   function render() {
     document.documentElement.lang = state.lang;
     if (!state.data) { app.innerHTML = '<div class="loading"><span class="spin"></span></div>'; return; }
-    app.innerHTML = topbar() + '<div id="bookings">' + bookingsHtml() + '</div><div class="screen-head"></div>' + form();
+    const lefts = [...app.querySelectorAll(".choice-row")].map((row) => row.scrollLeft);
+    state.listHtml = bookingsHtml();
+    app.innerHTML = topbar() + '<div id="bookings">' + state.listHtml + '</div><div class="screen-head"></div>' + form();
+    // Ленты ресторанов и дат стоят, где стояли, а выбранное в них — в кадре (#1751): перерисовка
+    // сбрасывала ленту в начало, и нажатая справа дата уходила за край экрана.
+    app.querySelectorAll(".choice-row").forEach((row, i) => {
+      row.scrollLeft = lefts[i] || 0;
+      const on = row.querySelector('[aria-pressed="true"]');
+      if (!on) return;
+      const edge = row.getBoundingClientRect(), box = on.getBoundingClientRect(), pad = 16;
+      if (box.left < edge.left + pad) row.scrollLeft -= edge.left + pad - box.left;
+      else if (box.right > edge.right - pad) row.scrollLeft += box.right - (edge.right - pad);
+    });
     renderBar();
     schedulePoll();
   }
@@ -143,7 +157,11 @@
     if (!(await loadData())) { state.poll = setTimeout(poll, 15000); return; }
     const list = $("#bookings");
     if (state.time !== time || !list) { render(); return; }
-    list.innerHTML = bookingsHtml(); renderBar(); schedulePoll();
+    // Список — только когда стадия изменилась (#1751): иначе кнопка «Отменить» под пальцем
+    // подменялась раз в 8 с, и нажатие пропадало.
+    const html = bookingsHtml();
+    if (html !== state.listHtml) { state.listHtml = html; list.innerHTML = html; }
+    renderBar(); schedulePoll();
   }
   async function refresh() { if (await loadData()) render(); }
 

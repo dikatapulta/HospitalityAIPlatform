@@ -234,8 +234,13 @@ pythonpath = ["."]
 # и `coverage report` в job check CI, где тесты идут частями (#1057).
 # Smoke-набор (Task 0019) гоняется только против живой среды (`make smoke`
 # передаёт `-m smoke`, переопределяя фильтр) и в юнит-прогон не входит.
-addopts = '-q --cov -m "not smoke"'
-markers = ["smoke: сквозные бизнес-сценарии против живой среды (make smoke, spec 0019)"]
+# Тесты в браузере (#1751, tests/browser) — тоже: их гоняет job `browser` CI на PR,
+# что трогает страницы, локально — `make test-browser`.
+addopts = '-q --cov -m "not smoke and not browser"'
+markers = [
+    "smoke: сквозные бизнес-сценарии против живой среды (make smoke, spec 0019)",
+    "browser: страницы в headless Chrome (make test-browser, #1751)",
+]
 # Асинхронные тесты (Task 0008): пишутся как обычные `async def test_...`,
 # без декораторов — pytest-asyncio подхватывает их сам.
 asyncio_mode = "auto"

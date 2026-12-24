@@ -7,7 +7,7 @@ BIN := $(VENV)/bin
 # Голый `make` создаёт окружение, как и до появления цели queue (она первая только для читаемости).
 .DEFAULT_GOAL := venv
 
-.PHONY: queue pool worktrees-clean later founder-review decisions venv lock check audit fmt test migrate seed incident dev dev-down dev-logs smoke smoke-staging backup-fetch backup-fetch-pilot deploy-staging
+.PHONY: queue pool worktrees-clean later founder-review decisions venv lock check audit fmt test migrate seed incident dev dev-down dev-logs test-browser smoke smoke-staging backup-fetch backup-fetch-pilot deploy-staging
 
 queue: ## С чего начинается сессия: очередь работ (docs/QUEUE.md) + живое состояние PR и issue
 	./ops/queue.sh
@@ -85,6 +85,9 @@ dev-down: ## Остановить локальную среду
 
 dev-logs: ## Логи локальной среды
 	docker compose -f ops/docker-compose.yml --env-file .env logs -f
+
+test-browser: ## Страницы гостя в headless Chrome (#1751, tests/browser; нужен Google Chrome)
+	$(BIN)/pytest tests/browser -m browser --no-cov
 
 smoke: ## Smoke бизнес-сценариев против локальной среды (Task 0019; нужны make dev+migrate+seed и ANTHROPIC_API_KEY в .env)
 	$(BIN)/pytest tests/smoke -m smoke --no-cov --tb=no --no-header -rN -p no:warnings

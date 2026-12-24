@@ -185,6 +185,13 @@ __DISHES_JS__
     const o = state.order;
     if (!o) { leave("menu"); return; }
     state.catalog = o.catalog;
+    const [html, barHtml] = orderView(o);
+    app.innerHTML = html;
+    setBar(barHtml);
+  }
+  // Экран заказа строками — разметка и полоса снизу; DOM не трогает: опрос сравнивает по ним,
+  // изменилось ли что-то на экране (#1751).
+  function orderView(o) {
     const s = o.stage;
     const title = s === "coming" || s === "delivered" || s === "cancelled" ? t("title_" + s) : tc("title_" + s);
     let text = {sent: tc("text_sent"), coming: t("text_coming", {total: money(o.total_minor)}), paid: tc("text_paid", {room: o.room_number || ""}), delivered: tc("text_delivered")}[s];
@@ -203,7 +210,7 @@ __DISHES_JS__
     }).join("");
     if (s === "cancelled") steps += '<li class="step cancel"><span class="step-dot">' + I.x + "</span><div><b>" + esc(t("stage_cancelled")) + "</b></div><time>" + esc(clock(o.closed_at)) + "</time></li>";
     const ico = s === "cancelled" ? ["cancel", I.x] : s === "delivered" ? ["", I.check] : s === "paid" ? ["", I.chef] : ["wait", I.clock];
-    app.innerHTML = topbar("menu", t("back"), t("order_n", {n: o.number}), t("room", {room: o.room_number || ""})) +
+    return [topbar("menu", t("back"), t("order_n", {n: o.number}), t("room", {room: o.room_number || ""})) +
       '<div class="status-head"><span class="status-ico ' + ico[0] + '">' + ico[1] + "</span><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p></div>" +
       '<div class="card"><ol class="steps">' + steps + "</ol></div>" +
       '<div class="label">' + esc(t("items")) + '</div><div class="card">' + lineRows(fromOrder(o.lines), false) + "</div>" +
@@ -214,8 +221,8 @@ __DISHES_JS__
         esc(t("pay_online")) + '</button><p class="pay-hint">' + esc(t("pay_online_or_door")) + "</p>" : "") +
       /* Заказ принят только после оплаты: до неё гость отменяет сам. */
       (s === "sent" || s === "coming" ? '<button class="ghost-btn danger" data-act="ask-cancel">' + esc(t("cancel")) + "</button>" : "") +
-      '<a class="ghost-btn" href="' + esc(base) + '">' + I.chat + esc(t("write_chat")) + "</a></div>";
-    setBar(ACTIVE.includes(s) ? "" : '<button class="cta center" data-act="more">' + esc(t("order_more")) + "</button>");
+      '<a class="ghost-btn" href="' + esc(base) + '">' + I.chat + esc(t("write_chat")) + "</a></div>",
+    ACTIVE.includes(s) ? "" : '<button class="cta center" data-act="more">' + esc(t("order_more")) + "</button>"];
   }
 
   // ---------- листы — sheet.js ----------
@@ -268,7 +275,12 @@ __SHEET_JS__
     if (state.screen !== "order" || !state.order) return;
     const r = await api("/orders/" + encodeURIComponent(state.order.id), {method: "GET"});
     if (r.ok && state.screen === "order") {
-      state.order = r.data; render();
+      // Экран — только когда на нём что-то изменилось (#1751): опрос раз в 8 с перерисовывал его
+      // целиком, и значок стадии заново проигрывал появление, хотя на кухне ничего не произошло.
+      // Сравнение — по разметке, не по данным: «10» и «10.00» сбора в ответах сервера — одно и то же.
+      const before = orderView(state.order).join("");
+      state.order = r.data;
+      if (orderView(r.data).join("") !== before) render();
       if (ACTIVE.includes(r.data.stage)) state.poll = setTimeout(refreshOrder, 8000);
     } else if (!r.ok) state.poll = setTimeout(refreshOrder, 15000);
   }

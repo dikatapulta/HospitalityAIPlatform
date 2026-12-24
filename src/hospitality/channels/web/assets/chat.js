@@ -280,17 +280,18 @@ function toChat() {
 function greet() { append("outbound", t("greeting")); }
 
 let pollBusy = false;
+// false — сессии нет, страница вернулась на экран входа.
 async function poll() {
   // Guard от наложения опросов: медленный ответ, пришедший после ответа следующего
   // тика, вернул бы курсор назад.
-  if (pollBusy) return;
+  if (pollBusy) return true;
   pollBusy = true;
   try {
     const query = lastId ? "?after=" + lastId : "";
     const r = await api("/messages" + query, {method: "GET"});
-    if (r.status === 401) { toGate(r.data && r.data.error && r.data.error.message); return; }
+    if (r.status === 401) { toGate(r.data && r.data.error && r.data.error.message); return false; }
     // сеть мигнула — следующий тик догонит
-    if (!r.ok || !r.data) return;
+    if (!r.ok || !r.data) return true;
     for (const m of r.data.messages) {
       const div = show(m); if (div) noteIncoming(div, m.direction); lastId = m.id;
       // Ответ хода, начатого до перезагрузки, — точки «печатает» больше не нужны.
@@ -298,6 +299,7 @@ async function poll() {
     }
     if (lastId) empty(false);
     if (!document.hidden) markSeen();
+    return true;
   } finally {
     pollBusy = false;
   }
@@ -317,9 +319,17 @@ enter.addEventListener("click", async (e) => {
   if (!code) { $("code").focus(); return; }
   enter.disabled = true; enter.setAttribute("aria-busy", "true");
   let r;
+  let inside = true;
   try {
     // Тройка тенант + комната + код — комната из поля (spec 0068 §2.2); сервер прежний.
     r = await api("/session", {method: "POST", body: JSON.stringify({code})}, roomBase(typedRoom));
+    // История (повторный вход в тот же диалог) — ещё под экраном входа, с кольцом на кнопке
+    // (#1751): чат открывается сразу с ней, с приветствием и плитками одним кадром. Раньше
+    // плитки вставали по центру пустого чата и через миг прыгали вверх от пришедшего опроса.
+    if (r.ok && r.data && r.data.room_number === room) {
+      log.replaceChildren(); lastId = null; lastDay = null; shown.clear(); retry = null;
+      inside = await poll();
+    }
   } finally {
     enter.disabled = false; enter.removeAttribute("aria-busy");
   }
@@ -331,10 +341,8 @@ enter.addEventListener("click", async (e) => {
   }
   // Вошёл в другую комнату — страница этой комнаты; там чат откроется по cookie сам.
   if (r.data && r.data.room_number !== room) { location.replace(roomBase(r.data.room_number)); return; }
-  // Чат пуст, пока опрос не принесёт историю (повторный вход в тот же диалог) — тогда
-  // приветствие с плитками уберёт сам опрос.
-  log.replaceChildren(); lastId = null; lastDay = null; shown.clear(); retry = null;
-  toChat(); empty(true); await poll();
+  if (!inside) return;
+  toChat(); empty(!lastId);
   greet();
 });
 
