@@ -108,6 +108,7 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMO_TEMPLATES_SAVED: "Изменены шаблоны записок",
     StaffAction.MEMO_LOGO_CHANGED: "Изменён логотип для печати",
     StaffAction.CABINET_MARK_CHANGED: "Изменён знак кабинета или подпись иконки",
+    StaffAction.CABINET_PHONE_BACKGROUND_CHANGED: "Изменён фон кабинета на телефоне",
     # Журнал выгрузок «Продаж» (spec 0108 §3): что и сколько строк, без содержимого.
     StaffAction.SALES_EXPORT_GUESTS: "Выгружен список гостей",
     StaffAction.SALES_EXPORT_CLIENTS: "Выгружены клиенты и контакты",

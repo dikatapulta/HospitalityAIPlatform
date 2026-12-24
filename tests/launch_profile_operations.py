@@ -108,6 +108,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/budgets/transfers": (422, 422),
     # Знак отеля в кабинете (spec 0115, #1787): карточка — менеджеру, манифест — без входа.
     "POST /staff/{tenant_slug}/api/cabinet-mark": (422, 422),
+    "POST /staff/{tenant_slug}/api/cabinet-mark/phone-background": (422, 422),
     "POST /staff/{tenant_slug}/api/cabinet-mark/remove": (401, 200),
     "POST /staff/{tenant_slug}/api/cabinet-mark/sign": (403, 403),
     "POST /staff/{tenant_slug}/api/catalog/catalogs/{target}/accepting": (422, 422),

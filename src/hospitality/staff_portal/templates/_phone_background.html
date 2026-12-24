@@ -1,0 +1,19 @@
+{# Карточка «Фон кабинета на телефоне» на экране «Шаблоны» (spec 0115 §8) — менеджеру.
+   Контекст — cabinet_mark.card_context. Контракт static/cabinet_mark.js: форма
+   [data-phone-background-form] (data-api, data-failed) с радио name="background" и
+   [data-mark-error]; имя — не атрибут страницы data-phone-background (layout.html).
+   Образцы рисует memos.css: на компьютере, где фон не меняется, менеджер видит оба варианта. #}
+<form class="card memo-block form" data-phone-background-form data-api="{{ phone_background.api }}" data-failed="Не получилось сохранить. Обновите страницу и попробуйте ещё раз.">
+  <h2>Фон кабинета на телефоне</h2>
+  <p class="hint">Рисунок позади карточек — у всех сотрудников отеля и на странице входа. На компьютере остаётся «Узор».</p>
+  <fieldset class="field">
+    <legend class="sr-only">Рисунок</legend>
+    <div class="phone-backgrounds">
+    {% for item in phone_background.options %}
+    <label class="phone-background"><input type="radio" name="background" value="{{ item.key }}"{% if item.checked %} checked{% endif %}><span class="phone-background-sample phone-background-{{ item.key }}" aria-hidden="true"></span><span>{{ item.title }}</span></label>
+    {% endfor %}
+    </div>
+  </fieldset>
+  <div class="request-actions"><button type="submit" class="btn btn-primary">Сохранить</button></div>
+  <p class="error" data-mark-error role="alert" hidden></p>
+</form>

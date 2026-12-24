@@ -200,6 +200,8 @@
 @media (max-width: 960px) {
   .mentor-composer { bottom: calc(67px + env(safe-area-inset-bottom)); padding-bottom: 8px; }
   body:has(.mentor-composer) .app-fab { display: none; }
+  /* Поле ввода прижато к концу страницы: место под рисунок «Алматы» подняло бы его к середине. */
+  .page:has(.mentor-composer) { --wallpaper-room: 0px; }
 }
 
 /* ---------- загрузка кодекса и «Где ошибаются» ---------- */

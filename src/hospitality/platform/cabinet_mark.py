@@ -1,4 +1,4 @@
-"""Знак отеля в кабинете персонала и иконка приложения (spec 0115, #1787): выбор отеля.
+"""Знак отеля в кабинете персонала, иконка приложения и фон на телефоне (spec 0115): выбор отеля.
 
 Поле `TenantConfig.cabinet_mark`; отдельный файл, как `guest_chat_look.py`. Здесь — форма
 выбора и цвета фона; картинки собирает `file_icons.py` в песочнице, показывает кабинет
@@ -24,6 +24,9 @@ BACKGROUND_COLORS: Final[dict[CabinetMarkBackground, str]] = {
     "sand": "#f2e4bd",
     "navy": "#0c1625",
 }
+# Фон кабинета на телефоне (spec 0115 §8, #1793) — поле `TenantConfig.cabinet_phone_background`:
+# «Узор» — умолчание, рисунок города подходит не каждому отелю.
+CabinetPhoneBackground = Literal["pattern", "almaty"]
 # Подпись под иконкой: длиннее iPhone обрезает многоточием.
 APP_NAME_MAX_LENGTH: Final = 12
 
