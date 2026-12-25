@@ -44,6 +44,7 @@ from hospitality.staff_portal import (
     mentor_results,
     mentor_stats,
     mentor_unanswered,
+    mentor_voice,
     queue,
 )
 from hospitality.staff_portal.ai_consent import AiSection
@@ -212,6 +213,7 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
         "page_sub": PAGE_SUB,
         "exam_banner": mentor_assignments.banner(assigned, f"{path}/exam"),
         **await flags_context(staff, tab),
+        **await mentor_voice.page_context(staff, config, tab),
     }
     if tab in ("ask", "quiz"):
         context.update(await _chat_context(staff, ConversationMode(tab), path))
