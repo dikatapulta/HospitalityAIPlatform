@@ -88,7 +88,7 @@
 .kx-draft, .mentor-draft { margin: 0; color: var(--muted); font-size: 14px; }
 /* Кнопка стоит за статьёй (templates/mentor_codex.html): спрятана статья — спрятана и она. */
 .kx-art + .mentor-flag { margin-top: 4px; }
-.kx-art[hidden] + .mentor-flag { display: none; }
+.kx-art[hidden] + .mentor-flag, .kx-art[hidden] + .mentor-flag + .mentor-listen { display: none; }
 .mentor-cut { margin: 10px 0 0; color: var(--danger); font-size: 14px; }
 
 /* Оценка проверки — первой строкой карточки, цветом и знаком (не только цветом). */
@@ -193,6 +193,15 @@
 .mentor-field textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mentor-field textarea:disabled { opacity: .6; }
 .mentor-send { flex: none; width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; border-radius: 12px; }
+
+/* Голос (spec 0110 §5): под полем — «Ответить голосом» и строка состояния; пока запись
+ * идёт, кнопка — «Стоп» тревожного цвета. «Прослушать» — у вопроса, разбора и статьи. */
+.mentor-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 0 6px; }
+.mentor-voice-answer { flex: none; min-height: 44px; }
+.mentor-voice-answer[aria-pressed="true"] { color: var(--danger); border-color: var(--danger); font-variant-numeric: tabular-nums; }
+.mentor-voice-status { flex: 1 1 200px; margin: 0; font-size: 13px; color: var(--muted); }
+.mentor-listen { font-size: 13px; justify-self: start; }
+.mentor-listen[aria-pressed="true"] { color: var(--accent-text); }
 
 /* Телефон: нижняя панель разделов (shell.css, .app-bnav: 67px + safe-area) закреплена
  * у низа экрана — поле ввода прилипает над ней, а не уходит под неё; круглая «+»
@@ -387,7 +396,7 @@
 
 /* Печать кодекса: только текст (с учётом фильтра и поиска), чёрным по белому. */
 @media print {
-  .page-head, .tabs, .mentor-upload, .kx-tools, .kx-toc, .kx-link, .kx-found, .mentor-flag, .kx-draft { display: none !important; }
+  .page-head, .tabs, .mentor-upload, .kx-tools, .kx-toc, .kx-link, .kx-found, .mentor-flag, .mentor-listen, .mentor-voice-status, .kx-draft { display: none !important; }
   body, .kx-text { background: #fff !important; color: #000 !important; }
   .page.page-mentor-codex { max-width: none; padding: 0; }
   .kx-layout { display: block; margin: 0; }

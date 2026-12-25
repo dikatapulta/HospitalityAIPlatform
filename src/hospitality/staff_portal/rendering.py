@@ -79,6 +79,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("mentor_codex.js", _JS, "mentor_codex_js_version"),
     # «Неточность в статье» (spec 0072 §6): кнопка у статьи «Кодекса» и под проверкой ответа.
     ("mentor_flags.js", _JS, "mentor_flags_js_version"),
+    # Голос «Тренировки» и «Кодекса» (spec 0110 §5): «Ответить голосом», «Прослушать».
+    ("mentor_voice.js", _JS, "mentor_voice_js_version"),
     ("ideas.js", _JS, "ideas_js_version"),
     # «Служебные записки» (spec 0077 §4): ключ устройства, «Моя подпись», плашка о привязке.
     ("passkey.js", _JS, "passkey_js_version"),

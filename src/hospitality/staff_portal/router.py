@@ -85,6 +85,7 @@ from hospitality.staff_portal import (
     mentor_assign_api,
     mentor_flag_api,
     mentor_pages,
+    mentor_voice_api,
     order_api,
     pages,
     passkey_notice_api,
@@ -257,6 +258,7 @@ router.include_router(push_api.router)
 router.include_router(mentor_api.router)
 router.include_router(mentor_assign_api.router)
 router.include_router(mentor_flag_api.router)
+router.include_router(mentor_voice_api.router)
 router.include_router(ideas_api.router)
 router.include_router(memo_signature_api.router)
 router.include_router(memos_actions_api.router)
