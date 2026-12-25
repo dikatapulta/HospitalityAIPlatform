@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hospitality.modules.mentor.models import ConversationMode, IdeaKind, IdeaMark, MessageRole
+from hospitality.modules.mentor.models import (
+    ConversationMode,
+    IdeaKind,
+    IdeaMark,
+    MessageRole,
+    QuizGrade,
+)
 
 
 class CodexFile(BaseModel):
@@ -159,6 +165,8 @@ class MentorRetentionStats(BaseModel):
     ideas_deleted: int
     # Вопросы «Без ответа» старше срока реплик (spec 0110 §3.3 п. 3).
     unanswered_deleted: int = 0
+    # Составы «Урока дня» старше своего срока, 30 дней (spec 0114 §10).
+    lesson_days_deleted: int = 0
 
 
 class MentorActivity(BaseModel):
@@ -259,6 +267,50 @@ class ExamAssignmentRead(BaseModel):
     def is_for(self, service_keys: Collection[str]) -> bool:
         """Назначен ли сотруднику с этими службами: «всем» или хотя бы одной из них."""
         return not self.service_keys or any(key in service_keys for key in self.service_keys)
+
+
+class LessonEntry(BaseModel):
+    """Статья в составе «Урока дня» (spec 0114 §10): так она лежит в `mentor_lesson_days`.
+
+    `answered` без оценки — проверку модели не разобрать: день она закрывает, а статья придёт
+    завтра. Отпечаток — чтобы ошибку прошлых дней не приписать другой статье с тем же номером.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    number: str
+    digest: str
+    answered: bool = False
+    grade: QuizGrade | None = None
+
+
+class LessonArticleRead(LessonEntry):
+    """Статья урока для экрана: `rule_first` — правило показывают до вопроса (§4)."""
+
+    rule_first: bool
+
+
+class LessonRead(BaseModel):
+    """Урок сотрудника на день (spec 0114 §4).
+
+    `assigned` ложно — учить нечему: службе урок не назначен или назначенные главы не
+    утверждены. Назначено, а статей нет — всё повторено, сегодня урока нет.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    lesson_on: date
+    assigned: bool
+    articles: list[LessonArticleRead]
+
+    @property
+    def current(self) -> LessonArticleRead | None:
+        """Статья, на которой сотрудник остановился; `None` — урок пройден или пуст."""
+        return next((article for article in self.articles if not article.answered), None)
+
+    @property
+    def completed(self) -> bool:
+        return bool(self.articles) and self.current is None
 
 
 class IdeaRead(BaseModel):

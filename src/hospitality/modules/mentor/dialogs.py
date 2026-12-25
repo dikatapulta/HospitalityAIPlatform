@@ -23,6 +23,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.mentor.ideas import delete_expired_ideas
+from hospitality.modules.mentor.lesson_upkeep import delete_expired_lesson_days
 from hospitality.modules.mentor.models import (
     ConversationMode,
     MentorConversation,
@@ -227,7 +228,8 @@ async def delete_expired_mentor_texts(*, created_before: datetime) -> MentorRete
     жил бы в нём, пока сотрудник спрашивает (ревью PR #512, Н-2). Пересказанные
     реплики (`in_summary`) лежат в диалоге до этого же прохода, поэтому резюме
     обнуляется раньше, чем они удаляются. Оценки «Тренировки» текста не содержат и
-    живут, пока живёт учётка. Вопросы «Без ответа» (spec 0110 §3.3) уходят тем же сроком.
+    живут, пока живёт учётка. Вопросы «Без ответа» (spec 0110 §3.3) уходят тем же сроком,
+    составы «Урока дня» — своим, 30 дней (spec 0114 §10).
     """
     async with session_scope() as session:
         retells_expired = select(MentorMessage.conversation_id).where(
@@ -255,11 +257,13 @@ async def delete_expired_mentor_texts(*, created_before: datetime) -> MentorRete
         )
         ideas_deleted = await delete_expired_ideas(session, drafts_before=created_before)
         unanswered_deleted = await delete_unanswered_before(session, created_before)
+        lesson_days_deleted = await delete_expired_lesson_days(session)
     return MentorRetentionStats(
         messages_deleted=deleted.rowcount or 0,
         summaries_cleared=cleared.rowcount or 0,
         ideas_deleted=ideas_deleted,
         unanswered_deleted=unanswered_deleted,
+        lesson_days_deleted=lesson_days_deleted,
     )
 
 
