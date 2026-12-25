@@ -1,7 +1,7 @@
 """sales: новости города — новости лент с оценкой модели и состояние чтения лент
 
-Revision ID: 0153
-Revises: 0152
+Revision ID: 0155
+Revises: 0154
 Create Date: 2026-12-25
 
 Spec 0100 §7 (issue #1524), модуль `sales`:
@@ -21,8 +21,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0153"
-down_revision = "0152"
+revision = "0155"
+down_revision = "0154"
 branch_labels = None
 depends_on = None
 

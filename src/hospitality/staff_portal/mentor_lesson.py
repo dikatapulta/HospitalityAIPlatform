@@ -28,6 +28,9 @@ BANNER: Final = "Урок дня — {questions}, {minutes}"
 BANNER_LEFT: Final = "Урок дня — {left}"
 START: Final = "Начать"
 CONTINUE: Final = "Продолжить"
+# Уведомление на телефон (§8): без названия статьи — экран блокировки видят посторонние.
+PUSH_BODY: Final = "{questions} по стандартам отеля, {minutes}"
+PUSH_BODY_LEFT: Final = "{left} по стандартам отеля"
 HELLO: Final = (
     "{questions} по стандартам отеля, {minutes}. Новое правило сначала показываем, потом "
     "спрашиваем."
@@ -75,13 +78,29 @@ def banner(lesson: mentor_api.LessonRead | None, href: str) -> dict[str, str] | 
     if lesson is None or lesson.current is None:
         return None
     total = len(lesson.articles)
-    left = sum(1 for article in lesson.articles if not article.answered)
+    left = _left(lesson)
     if left < total:
-        verb = plural(left, "остался", "осталось", "осталось")
-        text = BANNER_LEFT.format(left=f"{verb} {_questions(left)}")
+        text = BANNER_LEFT.format(left=_left_text(left))
         return {"text": text, "link": CONTINUE, "href": href}
     text = BANNER.format(questions=_questions(total), minutes=_minutes(total))
     return {"text": text, "link": START, "href": href}
+
+
+def push_body(lesson: mentor_api.LessonRead) -> str:
+    """Слова уведомления о непройденном уроке: начатый — сколько вопросов осталось."""
+    total = len(lesson.articles)
+    left = _left(lesson)
+    if left < total:
+        return PUSH_BODY_LEFT.format(left=_left_text(left).capitalize())
+    return PUSH_BODY.format(questions=_questions(total), minutes=_minutes(total))
+
+
+def _left(lesson: mentor_api.LessonRead) -> int:
+    return sum(1 for article in lesson.articles if not article.answered)
+
+
+def _left_text(left: int) -> str:
+    return f"{plural(left, 'остался', 'осталось', 'осталось')} {_questions(left)}"
 
 
 def _questions(count: int) -> str:
