@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -56,13 +58,18 @@ async def _thresholds(hotel: Hotel) -> list[tuple[date, int]]:
             return [(period, threshold) for period, threshold in rows]
 
 
-def _move_clock(patch: pytest.MonkeyPatch, moment: datetime) -> None:
-    for module in ("alerts", "periods", "purchases"):
-        patch.setattr(f"hospitality.modules.budgets.{module}.utc_now", lambda: moment)
+@contextmanager
+def _clock_at(moment: datetime) -> Iterator[None]:
+    """Другое «сейчас» — своим контекстом: общий `monkeypatch` снимается позже `frozen_now` и
+    вернул бы замороженное время остальным тестам прогона."""
+    with pytest.MonkeyPatch.context() as patch:
+        for module in ("alerts", "periods", "purchases"):
+            patch.setattr(f"hospitality.modules.budgets.{module}.utc_now", lambda: moment)
+        yield
 
 
 async def test_threshold_calls_owners_and_controllers_once_a_period(
-    hotel: Hotel, monkeypatch: pytest.MonkeyPatch
+    hotel: Hotel,
 ) -> None:
     await set_limit(hotel, hotel.kitchen, "1000")
     await send(hotel, await draft_purchase(hotel, "790"))
@@ -87,9 +94,9 @@ async def test_threshold_calls_owners_and_controllers_once_a_period(
     assert await _thresholds(hotel) == [(MAY, 80)]
 
     # Новый период — порог звучит заново, при первом же событии.
-    _move_clock(monkeypatch, datetime(2027, 6, 2, 7, 0, tzinfo=UTC))
-    await send(hotel, await draft_purchase(hotel, "1"))
-    assert [push.body for push in await _announce(hotel)] == [alerts.PUSH_NEAR_END]
+    with _clock_at(datetime(2027, 6, 2, 7, 0, tzinfo=UTC)):
+        await send(hotel, await draft_purchase(hotel, "1"))
+        assert [push.body for push in await _announce(hotel)] == [alerts.PUSH_NEAR_END]
     assert await _thresholds(hotel) == [(MAY, 80), (date(2027, 6, 1), 80)]
 
 
@@ -165,7 +172,7 @@ async def test_texts_carry_no_sums_and_no_names(hotel: Hotel) -> None:
 
 
 async def test_section_off_and_stale_thresholds_stay_silent(
-    hotel: Hotel, monkeypatch: pytest.MonkeyPatch
+    hotel: Hotel,
 ) -> None:
     await set_limit(hotel, hotel.kitchen, "100")
     await send(hotel, await draft_purchase(hotel, "85"))
@@ -182,8 +189,8 @@ async def test_section_off_and_stale_thresholds_stay_silent(
 
     await configure(hotel.tenant_id)
     assert len(await _due(hotel)) == 1
-    _move_clock(monkeypatch, NOW + timedelta(days=2))
-    assert await _due(hotel) == []
+    with _clock_at(NOW + timedelta(days=2)):
+        assert await _due(hotel) == []
 
 
 async def test_hotels_do_not_hear_each_other(hotel: Hotel) -> None:
