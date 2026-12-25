@@ -45,6 +45,7 @@ guest_rate_limited_created{{tenant_id="{TENANT_A}",scope="guest_bind_link_consum
 
 _ZERO = {
     "guest_bind_link_consume": 0.0,
+    "guest_arrival_link": 0.0,
     "guest_code_verify_ip": 0.0,
     "guest_code_verify": 0.0,
     "guest_code_verify_telegram": 0.0,
