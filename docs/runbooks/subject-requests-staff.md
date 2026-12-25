@@ -126,6 +126,14 @@ SELECT lesson_on, articles FROM mentor_lesson_days
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY lesson_on;
 ```
 
+И входы в кабинет с временем последнего действия (`last_acted_at` — с миграции 0154, пусто — вход
+старше неё):
+
+```sql
+SELECT created_at, last_used_at, last_acted_at FROM staff_sessions
+WHERE user_id = '<user_id>' ORDER BY created_at;
+```
+
 ## 4. Исправление имени
 
 Сотрудник работает — менеджер: «Сотрудники» → «Изменить» → «Имя» (#1335), строка «Изменено имя» ляжет

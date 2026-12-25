@@ -398,6 +398,9 @@ class StaffSession(Base):
     # SHA-256 hex (64 символа) от opaque-токена ≥ 256 бит (канон GuestSession).
     token_hash: Mapped[str] = mapped_column(String(64))
     last_used_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    # Вход и действия человека — без фоновых опросов, которые у запомненной сессии двигают
+    # `last_used_at` (spec 0114 §8). NULL — сессия старше колонки, действий с тех пор не было.
+    last_acted_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), default=utc_now)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
