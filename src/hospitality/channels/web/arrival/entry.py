@@ -1,4 +1,5 @@
-"""Вход гостя по ссылке заезда и номеру комнаты (spec 0101 §4) — логика канала.
+"""Вход гостя по ссылке заезда и номеру комнаты (spec 0101 §4) и приём анкеты до заезда
+(spec 0104 §3) — логика канала.
 
 Решает модуль `prearrival`; здесь — лимиты частоты, ответ гостю и диалог, как у ввода кода
 и ссылки с листка (`service.py`, P-12). Ступени лимита:
@@ -7,12 +8,14 @@
   но не «заселения ещё не видно». Снимок «в доме» приходит с опозданием, и вечерний заезд
   в Wi-Fi отеля иначе запер бы вход всем, у кого листок исправный;
 - по самой ссылке (`guest_arrival_link`) — каждая попытка: замок ссылки в модуле считает
-  только неверные номера, а повторы «заселения ещё не видно» — нет.
+  только неверные номера, а повторы «заселения ещё не видно» — нет. Отправка анкеты — тоже
+  попытка этой ссылки.
 """
 
 from __future__ import annotations
 
 import uuid
+from typing import Final
 
 from hospitality.channels.common.consent import CONSENT_VERSION
 from hospitality.channels.common.store import ensure_conversation
@@ -20,7 +23,11 @@ from hospitality.channels.web import service
 from hospitality.channels.web.arrival import texts
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.prearrival import api as prearrival_api
-from hospitality.modules.prearrival.api import ArrivalEntryOutcome, ArrivalLinkState
+from hospitality.modules.prearrival.api import (
+    ArrivalEntryOutcome,
+    ArrivalLinkState,
+    PreRegistrationResult,
+)
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -30,7 +37,8 @@ from hospitality.shared.tenancy import current_tenant_id
 
 logger = get_logger(module=__name__)
 
-# Код каталога ошибок (docs/runbooks/errors.md, R-8): ссылка заезда не открыла чат.
+# Код каталога ошибок (docs/runbooks/errors.md, R-8): ссылка заезда не открыла чат или
+# не приняла анкету.
 ERR_WEB_ARRIVAL_REFUSED = "ERR-WEB-008"
 
 # Scope лимита по ссылке: ключ Redis и метка `guest_rate_limited_total` (ERR-OPS-014).
@@ -40,6 +48,15 @@ LINK_LIMIT_SCOPE = "guest_arrival_link"
 _SPENDS_IP_BUDGET = frozenset(
     {ArrivalEntryOutcome.EXPIRED, ArrivalEntryOutcome.LOCKED, ArrivalEntryOutcome.WRONG_ROOM}
 )
+
+
+# Ответ гостю, чью анкету не приняли: 409 — уже не время или анкета другая, 403 — ссылка.
+_FORM_REFUSALS: Final = {
+    PreRegistrationResult.DAY_HAS_COME: (texts.FORM_DAY_HAS_COME, 409),
+    PreRegistrationResult.NOT_OFFERED: (texts.FORM_CHANGED, 409),
+    PreRegistrationResult.LOCKED: (texts.LOCKED, 403),
+    PreRegistrationResult.EXPIRED: (texts.EXPIRED, 403),
+}
 
 
 async def start_session_from_arrival_link(
@@ -86,6 +103,25 @@ async def start_session_from_arrival_link(
         guest_identity_id=result.grant.guest_identity_id,
     )
     return result.grant
+
+
+async def accept_form(
+    token: str, answers: prearrival_api.PrearrivalAnswers, *, client_ip: str
+) -> None:
+    """Принять анкету до заезда (внутри `tenant_context`); отказ — ERR-WEB-008 с текстом."""
+    await service.require_bind_ip_budget(client_ip)
+    await _consume_link_budget(token)
+    result = await prearrival_api.submit_pre_registration(
+        prearrival_api.PreRegistrationSubmit(
+            token=token, consent_version=CONSENT_VERSION, answers=answers
+        )
+    )
+    if result is PreRegistrationResult.ACCEPTED:
+        return
+    if result in (PreRegistrationResult.EXPIRED, PreRegistrationResult.LOCKED):
+        await service.spend_bind_ip_budget(client_ip)
+    message, status = _FORM_REFUSALS[result]
+    raise AppError(code=ERR_WEB_ARRIVAL_REFUSED, message=message, status_code=status)
 
 
 async def _consume_link_budget(token: str) -> None:

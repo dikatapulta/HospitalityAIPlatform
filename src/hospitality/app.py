@@ -40,6 +40,7 @@ from hospitality.integrations.weather import build_weather
 from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.payments import api as payments_api
+from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.requests.api import router as requests_router
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.timesheet import api as timesheet_api
@@ -177,6 +178,8 @@ def create_app() -> FastAPI:
     register_scrape_refresher("time_clock_sync_age", timesheet_api.refresh_sync_age_metrics)
     register_scrape_refresher("sales_mailbox_sync_age", sales_api.refresh_mailbox_sync_age_metrics)
     register_scrape_refresher("sales_pms_report_age", sales_api.refresh_pms_report_age_metrics)
+    # Нестёртые вовремя анкеты до заезда (spec 0104 §4, ERR-PREARRIVAL-013).
+    register_scrape_refresher("prearrival_forms", prearrival_api.refresh_form_overdue_metrics)
     # Политика конфиденциальности (spec 0029 §2): публичная страница вне контекста
     # тенанта, как /health и /metrics, — на неё ссылается текст согласия гостя.
     app.include_router(legal_router)
@@ -223,6 +226,8 @@ def create_app() -> FastAPI:
     # тенант — slug пути; без онлайн-оплаты на контуре — 404. Страница «Тестовая
     # оплата» — только у Fake (staging): гость «платит» там вместо страницы провайдера.
     app.include_router(payments_api.router)
+    # Куда провайдер возвращает клиента отдела продаж после оплаты (spec 0100 §6).
+    app.include_router(payments_api.return_page_router)
     if isinstance(payments, FakePaymentAdapter):
         app.include_router(
             build_fake_payment_router(payments, payments_api.deliver_to_notification_url)

@@ -1,7 +1,8 @@
 """Уведомление провайдера и сверка статусов (spec 0112 §4, ADR-037 п. 4, 6).
 
 Оба пути сходятся в `apply_provider_status`: событие журнала и, при оплате на сумму
-платежа, `payment.succeeded` — одной транзакцией. Повтор события провайдера (тот же
+платежа, `payment.succeeded` (на другую сумму — `payment.amount_differs`) — одной
+транзакцией. Повтор события провайдера (тот же
 `event_id`) и вторая оплата того же платежа строк не добавляют (уникальные индексы).
 """
 
@@ -12,10 +13,10 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Final
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import aliased
 
-from hospitality.modules.payments.events import PaymentSucceeded
+from hospitality.modules.payments.events import PaymentAmountDiffers, PaymentSucceeded
 from hospitality.modules.payments.models import (
     Payment,
     PaymentEvent,
@@ -57,6 +58,7 @@ _KIND_BY_STATUS: Final = {
     ProviderPaymentStatus.PAID: PaymentEventKind.PAID,
     ProviderPaymentStatus.DECLINED: PaymentEventKind.DECLINED,
     ProviderPaymentStatus.EXPIRED: PaymentEventKind.EXPIRED,
+    ProviderPaymentStatus.CANCELLED: PaymentEventKind.CANCELLED,
 }
 
 
@@ -97,7 +99,8 @@ async def apply_provider_status(
     occurred_at: datetime,
     source: PaymentEventSource,
 ) -> bool:
-    """Записать итог провайдера; оплата на сумму платежа — ещё и `payment.succeeded`."""
+    """Записать итог провайдера; оплата — ещё и `payment.succeeded`, а на другую сумму —
+    ERROR ERR-PAYMENTS-006 и `payment.amount_differs`."""
     kind = _KIND_BY_STATUS.get(status)
     async with session_scope() as session:
         payment = await session.get(Payment, payment_id)
@@ -131,6 +134,17 @@ async def apply_provider_status(
                     payment_id=str(payment.id),
                     expected_minor=payment.amount_minor,
                     paid_minor=amount_minor,
+                )
+                await publish(
+                    session,
+                    PaymentAmountDiffers(
+                        payment_id=payment.id,
+                        purpose=payment.purpose,
+                        reference_id=payment.reference_id,
+                        amount_minor=amount_minor,
+                        expected_minor=payment.amount_minor,
+                        currency=payment.currency,
+                    ),
                 )
             else:
                 await publish(
@@ -191,13 +205,15 @@ async def _reconcile_tenant() -> int:
                 .where(
                     PaymentEvent.kind == PaymentEventKind.LINK_ISSUED,
                     PaymentEvent.recorded_at <= now - RECONCILE_AFTER,
-                    PaymentEvent.recorded_at > now - RECONCILE_WITHIN,
+                    PaymentEvent.expires_at > now - RECONCILE_WITHIN,
                     ~exists().where(
                         closed.payment_id == PaymentEvent.payment_id,
                         closed.kind.in_(CLOSING_KINDS),
                     ),
                 )
-                .order_by(PaymentEvent.recorded_at)
+                # Ссылка продаж живёт до срока вехи — недели: по порядку выпуска сотня
+                # старых ждущих заняла бы пачку навсегда, случайный доходит до каждой.
+                .order_by(func.random())
                 .limit(RECONCILE_BATCH)
             )
         )

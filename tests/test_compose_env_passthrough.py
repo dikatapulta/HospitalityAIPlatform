@@ -63,6 +63,8 @@ _READERS: dict[str, frozenset[str]] = {
     **dict.fromkeys(("LLM_MODEL_MEMOS", "LLM_MEMOS_DAILY_BUDGET_USD"), _APP),
     # Помощник в кабинете персонала (spec 0094 §5) — тоже кабинет, только app.
     **dict.fromkeys(("LLM_MODEL_STAFF_HELP", "LLM_STAFF_HELP_DAILY_BUDGET_USD"), _APP),
+    # «Предложить ответ» в «Продажах» (spec 0098 §7) — тоже кабинет, только app.
+    **dict.fromkeys(("LLM_MODEL_SALES", "LLM_SALES_DAILY_BUDGET_USD"), _APP),
     "LLM_DOCUMENTS_DAILY_BUDGET_USD": _WORKER,
     **dict.fromkeys(
         (
@@ -74,6 +76,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_STAFF_PROBLEM_REPORT",
             # Лента календаря «Продаж» (spec 0100 §9): кнопка и лента кабинета — только app.
             "ENABLE_SALES_CALENDAR",
+            # «Предложить ответ» (spec 0098 §7): карточка запроса — только app.
+            "ENABLE_SALES_DRAFT",
             "DEMO_MENTOR_URL",
             "DEMO_CODEX_URL",
             "DEMO_3D_URL",
@@ -97,6 +101,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_CONCIERGE_CITY",
             # Отчёт о рынке (spec 0100 §8): блок обзора и загрузка — только app.
             "ENABLE_SALES_MARKET_REPORT",
+            # Ссылка на оплату вехи (spec 0100 §6): выпуск — только кабинет в app.
+            "ENABLE_SALES_PAYMENT_LINKS",
             "WEATHER_BACKEND",
             "EXCHANGE_RATES_BACKEND",
         ),

@@ -113,6 +113,8 @@ class ArrivalInvite(Base):
     )
     stay_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     attached_stay_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
+    # Когда гость привязан: сутки спустя анкета до заезда стирается (spec 0104 §4).
+    attached_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     expired_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)

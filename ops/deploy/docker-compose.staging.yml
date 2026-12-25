@@ -195,6 +195,7 @@ services:
       # «Сообщить о проблеме» (spec 0097): умолчание false.
       ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       ENABLE_SALES_CALENDAR: ${ENABLE_SALES_CALENDAR:-false}
+      ENABLE_SALES_DRAFT: ${ENABLE_SALES_DRAFT:-false}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
@@ -295,6 +296,10 @@ services:
       # пустая модель — кнопки нет.
       LLM_MODEL_STAFF_HELP: ${LLM_MODEL_STAFF_HELP:-}
       LLM_STAFF_HELP_DAILY_BUDGET_USD: ${LLM_STAFF_HELP_DAILY_BUDGET_USD:-3.0}
+      # «Предложить ответ» в «Продажах» (spec 0098 §7): своя модель и бюджет;
+      # пустая модель — кнопки нет.
+      LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
+      LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       # Наблюдаемость (Task 0018, §10.4): пустой SENTRY_DSN = Sentry выключен.
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Имя контура (#389): окружение событий Sentry и префикс алертов. Пусто —
@@ -328,6 +333,10 @@ services:
       # «Отель и рынок» обзора «Продаж» (issue #1525, spec 0100 §8): умолчание false —
       # блока и загрузки нет; гостевая копия — по слову основателя. Читает только app.
       ENABLE_SALES_MARKET_REPORT: ${ENABLE_SALES_MARKET_REPORT:-false}
+      # «Ссылка на оплату» у вехи «Продаж» (issue #1528, spec 0100 §6): умолчание false —
+      # кнопки нет; работает только вместе с ENABLE_ONLINE_PAYMENTS. Гостевая копия — после
+      # настоящего адаптера и слова основателя. Читает только app.
+      ENABLE_SALES_PAYMENT_LINKS: ${ENABLE_SALES_PAYMENT_LINKS:-false}
       WEATHER_BACKEND: ${WEATHER_BACKEND:-met_norway}
       EXCHANGE_RATES_BACKEND: ${EXCHANGE_RATES_BACKEND:-nbk}
       # Источник проживаний (spec 0058 §2.1): адаптер Opera — маршрут приёма
@@ -538,6 +547,8 @@ services:
       LLM_MEMOS_DAILY_BUDGET_USD: ${LLM_MEMOS_DAILY_BUDGET_USD:-1.0}
       LLM_MODEL_STAFF_HELP: ${LLM_MODEL_STAFF_HELP:-}
       LLM_STAFF_HELP_DAILY_BUDGET_USD: ${LLM_STAFF_HELP_DAILY_BUDGET_USD:-3.0}
+      LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
+      LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       # Тюнинг доставки outbox (docs-drift H-2): дефолты — те же, что в config.py.
       WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-1.0}
       WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-50}

@@ -15,24 +15,26 @@ Kaspi, протокол — по договору), останется напи�
 
 ## 2. Решение
 
-- **Порт** `shared/ports/payments.py` — `PaymentPort`: создать платёж, узнать статус, вернуть, разобрать
-  уведомление с проверкой подписи. Адаптер процесса кладёт composition root (`set_payments`), выбор —
+- **Порт** `shared/ports/payments.py` — `PaymentPort`: создать платёж, узнать статус, отозвать неоплаченную
+  ссылку (если адаптер назвал умение `cancel` в `capabilities`), вернуть, разобрать уведомление
+  с проверкой подписи. Адаптер процесса кладёт composition root (`set_payments`), выбор —
   `PAYMENT_BACKEND` (`fake`). Контур `pilot` Fake не получает: `build_payments` отказывает и пишет ERROR
   `ERR-PAYMENTS-001` — на копии отеля Fake не «примет оплату» без денег.
 - **Fake** `integrations/payments/fake.py` — состояние в памяти: успех, отказ, истечение срока, повтор
   уведомления, уведомление раньше ответа на создание, возврат частью и целиком, недоступность. Для
   staging — страница `/payments/fake/{id}` («Оплатить» / «Отказаться»): монтируется только при Fake.
 - **Модуль** `modules/payments` — журнал платежей, начало платежа, приём уведомления, сверка, возврат.
-- **Первый потребитель** — заказ в номер: «Оплатить онлайн» рядом с оплатой у двери.
+- **Первый потребитель** — заказ в номер: «Оплатить онлайн» рядом с оплатой у двери. Второй — веха оплаты
+  «Продаж» (#1528, [spec 0100](0100-sales-integrations.md) §6).
 
 ## 3. Данные (миграция 0138)
 
 Обе таблицы тенантные, RLS по канону 0002, **только вставка**: UPDATE у роли приложения отозван.
 
-- `payments` — платёж: `purpose` (`room_service_order`), `reference_id` (id заказа), `amount_minor`
+- `payments` — платёж: `purpose` (`room_service_order`, `sales_payment`), `reference_id` (id заказа или вехи), `amount_minor`
   BIGINT > 0, `currency` (`KZT`), `backend`, `created_at`. Индекс `(tenant_id, purpose, reference_id)`.
 - `payment_events` — события платежа: `kind` (`link_issued`, `create_failed`, `paid`, `declined`,
-  `expired`, `refund_requested`, `refunded`, `refund_failed`), `source` (`platform`,
+  `expired`, `cancelled`, `cancel_failed`, `refund_requested`, `refunded`, `refund_failed`), `source` (`platform`,
   `provider_notification`, `provider_status`, `staff`), `provider_payment_id`, `provider_event_id`,
   `amount_minor`, `payment_url`, `expires_at`, `refund_id`, `actor_user_id` (FK `users` без SET NULL:
   строка не правится, учётки не удаляются — ADR-008 §1),
@@ -47,23 +49,28 @@ Kaspi, протокол — по договору), останется напи�
 ## 4. Правила
 
 - **Состояние платежа** считается из событий: есть `paid` — `paid` (возвращено — сумма `refunded`);
-  иначе последний из `declined`, `expired`, `create_failed`; иначе `pending`.
+  иначе последний из `declined`, `expired`, `cancelled`, `create_failed`; иначе `pending`.
 - **Начать** (`start_payment`): под advisory-блокировкой ссылки (`purpose`, `reference_id`). Есть `paid` —
-  `ERR-PAYMENTS-003`. Есть `pending` с живой ссылкой (истекает позже чем через 2 минуты) — та же ссылка без
-  вызова провайдера. Иначе — строка `payments` коммитом, затем `create_payment` с нашим id как ключом
+  `ERR-PAYMENTS-003`. Есть `pending` с живой ссылкой на ту же сумму (истекает позже чем через 2 минуты) — та же
+  ссылка без вызова провайдера. Иначе — строка `payments` коммитом, затем `create_payment` с нашим id как ключом
   повтора, затем `link_issued`. Провайдер не ответил — `create_failed` и `ERR-PAYMENTS-002` (503). Ссылка
-  живёт 30 минут.
+  живёт 30 минут, если срок не задал потребитель (`expires_at`: у вехи продаж — дни и недели).
+- **Отозвать** (`cancel_payment`) — ждущий платёж: провайдер снял ссылку — `cancelled`; не умеет, не ответил
+  или отказал — `cancel_failed`, платёж остаётся `pending`, ошибки нет. Клиент успел заплатить — записывается
+  `paid`, как от уведомления.
 - **Уведомление** — `POST /payments/notifications/{tenant_slug}`, тело как есть: адаптер проверяет подпись
   (нет — 403 `ERR-PAYMENTS-004`, тело не разбирается), платёж ищется по нашему id в контексте тенанта (нет
   — 404 `ERR-PAYMENTS-005`). Повтор события — 200 без записи. `paid` с суммой платежа — событие и
-  `payment.succeeded` одной транзакцией; сумма не та — событие `paid` без `payment.succeeded` и ERROR
-  `ERR-PAYMENTS-006`.
+  `payment.succeeded` одной транзакцией; сумма не та — событие `paid`, ERROR
+  `ERR-PAYMENTS-006` и `payment.amount_differs` вместо `payment.succeeded`: отметку по нему не ставят, а
+  продажи записывают пришедшую сумму поступлением.
 - **Сверка** — воркер, раз в `WORKER_PAYMENT_RECONCILE_INTERVAL_SECONDS` (300): платежи `pending` с
-  `link_issued` старше 10 минут и моложе 2 суток — `get_payment`; итог провайдера записывается событием
+  `link_issued` старше 10 минут, пока не прошло 2 суток после срока ссылки, — `get_payment` (пачка до 100 на
+  отель, случайная: длинные ссылки продаж не занимают её навсегда); итог провайдера записывается событием
   `provider_status` (ключ события — `status:{provider_payment_id}:{status}`), `paid` — как у уведомления.
 - **Возврат** (`refund_payment`, confirm-staff): личность сотрудника обязательна; сумма не больше
   оплаченного минус возвращённое (`ERR-PAYMENTS-007`); `refund_requested` до провайдера, затем `refunded`
-  или `refund_failed`. Повтор с тем же `refund_id` — тот же итог. Кнопка в кабинете — с настоящим адаптером.
+  или `refund_failed`. Повтор с тем же `refund_id` — тот же итог. Кнопка у заказа в номер — с настоящим адаптером, у «Продаж» — есть (spec 0100 §6).
 
 ## 5. Заказ в номер
 
@@ -108,7 +115,7 @@ available right now — please pay the staff member at your door»; назнач
   целиком, сверх, повтор `refund_id`, недоступность.
 - `modules/payments/tests/` — начало, переиспользование ссылки, новая после отказа, недоступность,
   уведомление повтором и раньше ответа на создание, сумма не та, неизменяемость (UPDATE отвергает база),
-  изоляция тенанта, сверка, возврат, вебхук HTTP (403/404/200), выключатель.
+  изоляция тенанта, сверка, возврат, отзыв (`test_cancellation.py`), вебхук HTTP (403/404/200), выключатель.
 - `modules/room_service/tests/test_online_payment.py` — оплата онлайн ставит «Оплачено» и строку журнала,
   повтор, отменённый и оплаченный у двери заказ, вторая оплата, 010, гость чужого проживания.
 - Страница гостя и карточка кабинета — тесты канала и кабинета; профиль запуска — строки новых операций.

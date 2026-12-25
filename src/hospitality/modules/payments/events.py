@@ -23,3 +23,21 @@ class PaymentSucceeded(DomainEvent):
     reference_id: uuid.UUID
     amount_minor: int
     currency: str
+
+
+class PaymentAmountDiffers(DomainEvent):
+    """Провайдер подтвердил оплату, а сумма не та, что в платеже.
+
+    Отметку «Оплачено» по ней ставить нельзя, поэтому это не `payment.succeeded`. Потребитель,
+    у которого оплата — лишь сведение для человека (поступление продаж, spec 0107), записывает
+    пришедшую сумму; остальные не подписываются — о расхождении кричит ERR-PAYMENTS-006.
+    """
+
+    event_name: ClassVar[str] = "payment.amount_differs"
+
+    payment_id: uuid.UUID
+    purpose: PaymentPurpose
+    reference_id: uuid.UUID
+    amount_minor: int
+    expected_minor: int
+    currency: str

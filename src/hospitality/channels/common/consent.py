@@ -23,7 +23,7 @@ from hospitality.platform.legal import privacy_policy_url
 # с фактом согласия: `conversations.consent_version` (telegram, spec 0029 §1) и
 # `guest_sessions.consent_version` (web, spec 0027). Формат — дата-vN; колонки
 # VARCHAR(16), длиннее не влезет.
-CONSENT_VERSION = "2026-12-25-v9"
+CONSENT_VERSION = "2026-12-25-v10"
 
 # Языки согласия и порядок показа при неизвестном языке гостя: kk+ru —
 # законодательный минимум (Закон «О языках», ЗоЗПП), en — демография пилота.
@@ -53,6 +53,26 @@ _TEXTS = {
         "By continuing, you agree to the processing of personal data under the "
         "Privacy Policy, including transfer outside Kazakhstan to Anthropic, "
         "Cloudflare and other recipients named in the Policy: [privacy policy URL]"
+    ),
+}
+
+# Строка над кнопкой «Отправить» анкеты до заезда (spec 0104 §3): согласие на обработку её
+# ответов — та же версия, свой текст. ИИ ответов не читает, поэтому из получателей за
+# границей здесь один Cloudflare (доставка трафика) — его называет договор, п. 4.4.3 (#1305).
+_PREARRIVAL_TEXTS = {
+    "kk": (
+        "Жібере отырып, сіз деректеріңіздің Құпиялылық саясатына сәйкес өңделуіне, оның "
+        "ішінде Cloudflare арқылы Қазақстаннан тыс жерге берілуіне келісесіз: "
+        "[саясат сілтемесі]"
+    ),
+    "ru": (
+        "Отправляя, вы соглашаетесь с обработкой данных согласно Политике "
+        "конфиденциальности, в том числе с их передачей через Cloudflare за пределы "
+        "Казахстана: [ссылка на политику]"
+    ),
+    "en": (
+        "By sending, you agree to the processing of your data under the Privacy Policy, "
+        "including its transfer outside Kazakhstan via Cloudflare: [privacy policy URL]"
     ),
 }
 
@@ -98,6 +118,12 @@ def consent_text(language: str | None, *, tenant_slug: str | None = None) -> str
     return "\n\n———\n\n".join(parts)
 
 
+def prearrival_consent_text(language: str, *, tenant_slug: str) -> str:
+    """Согласие анкеты до заезда на одном языке, со ссылкой на политику отеля (spec 0104 §3)."""
+    url = privacy_policy_url(tenant_slug=tenant_slug)
+    return _PREARRIVAL_TEXTS[language].replace(_POLICY_PLACEHOLDERS[language], url)
+
+
 def consent_button_label(language: str | None) -> str:
     """Надпись на кнопке согласия; при неизвестном языке — все три через точку."""
     return " · ".join(_BUTTON_LABELS[code] for code in languages_for(language))
@@ -106,6 +132,11 @@ def consent_button_label(language: str | None) -> str:
 def raw_consent_text(language: str) -> str:
     """Текст согласия БЕЗ подстановки ссылки — опора теста дословности копии."""
     return _TEXTS[language]
+
+
+def raw_prearrival_consent_text(language: str) -> str:
+    """Согласие анкеты БЕЗ подстановки ссылки — опора теста дословности копии."""
+    return _PREARRIVAL_TEXTS[language]
 
 
 def raw_button_label(language: str) -> str:

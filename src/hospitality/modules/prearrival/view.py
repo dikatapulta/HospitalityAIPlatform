@@ -10,6 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.prearrival.forms import offered_form
 from hospitality.modules.prearrival.links import (
     ERR_PREARRIVAL_LINKS_DISABLED,
     _links_config,
@@ -53,7 +54,11 @@ async def view_arrival_link(
     if link.locked_at is not None:
         return ArrivalLinkView(state=ArrivalLinkState.LOCKED, arrival_date=invite.arrival_date)
     if utc_now().astimezone(config.tzinfo).date() < invite.arrival_date:
-        return ArrivalLinkView(state=ArrivalLinkState.TOO_EARLY, arrival_date=invite.arrival_date)
+        return ArrivalLinkView(
+            state=ArrivalLinkState.TOO_EARLY,
+            arrival_date=invite.arrival_date,
+            form=offered_form(config.prearrival),
+        )
     return ArrivalLinkView(
         state=ArrivalLinkState.OPEN,
         arrival_date=invite.arrival_date,

@@ -29,6 +29,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /channels/whatsapp/webhook": (404, 404),
     "POST /channels/whatsapp/webhook": (404, 404),
     "POST /payments/notifications/{tenant_slug}": (404, 404),
+    "GET /payments/return": (404, 404),
     "GET /g/static/almaty-wallpaper.jpg": (200, 200),
     "GET /g/static/chat-icon-180.png": (200, 200),
     "GET /g/static/chat-icon-192.png": (200, 200),
@@ -260,6 +261,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/inquiries": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/availability": (401, 404),
+    # «Предложить ответ» (spec 0098 §7): на копии «Продажи» и ENABLE_SALES_DRAFT выключены.
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/draft": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/first-reply": (401, 404),
     # Группа (spec 0098 §6): пустое тело сроков и листа — схема пускает, раздел выключен — 404;
     # «Загрузить список» без multipart — CSRF-щит загрузки (403) раньше раздела.
@@ -291,7 +294,10 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/sent": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/market-report": (403, 403),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}": (401, 404),
+    # Ссылка на оплату вехи (spec 0100 §6): «Продажи» на копии выключены — 404.
+    "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}/link": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}/waive": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/payment-links/{link_id}/revoke": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/answer": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/approve": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/return": (422, 422),
@@ -459,6 +465,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/turnovers/fragment": (404, 404),
     "GET /w/{tenant_slug}/b/{token}": (200, 200),
     # Ввод номера комнаты по ссылке заезда (spec 0101 §4) — той же настройкой выключен.
+    # Анкета до заезда (spec 0104): на копии `prearrival` выключен.
+    "POST /w/{tenant_slug}/b/{token}/form": (422, 422),
     "POST /w/{tenant_slug}/b/{token}/room": (401, 404),
     "POST /w/{tenant_slug}/b/{token}/session": (403, 403),
     "POST /staff/logout": (303, 303),

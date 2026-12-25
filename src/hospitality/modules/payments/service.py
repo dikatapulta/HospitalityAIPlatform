@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -29,6 +29,7 @@ from hospitality.modules.payments.schemas import (
     PaymentRead,
     PaymentStart,
     PaymentStatus,
+    RefundAttempt,
 )
 from hospitality.platform.models import Tenant
 from hospitality.shared.config import get_settings
@@ -63,6 +64,7 @@ NOTIFICATION_PATH: Final = "/payments/notifications"
 _TERMINAL_UNPAID: Final = {
     PaymentEventKind.DECLINED: PaymentStatus.DECLINED,
     PaymentEventKind.EXPIRED: PaymentStatus.EXPIRED,
+    PaymentEventKind.CANCELLED: PaymentStatus.CANCELLED,
     PaymentEventKind.CREATE_FAILED: PaymentStatus.FAILED,
 }
 # После такого события платёж не «ждёт» (`payment_status`) — по ним сверка отбирает ждущие.
@@ -85,7 +87,7 @@ def payment_port() -> PaymentPort:
 
 
 def payment_status(events: Sequence[PaymentEvent]) -> PaymentStatus:
-    """Состояние из событий: оплата главнее отказа и срока — деньги пришли (spec 0112 §4)."""
+    """Состояние из событий: оплата главнее отказа, срока и отзыва — деньги пришли (§4)."""
     if any(event.kind is PaymentEventKind.PAID for event in events):
         return PaymentStatus.PAID
     for event in sorted(events, key=lambda item: item.recorded_at, reverse=True):
@@ -100,42 +102,93 @@ def payment_read(payment: Payment, events: Sequence[PaymentEvent]) -> PaymentRea
     refunded = sum(e.amount_minor or 0 for e in events if e.kind is PaymentEventKind.REFUNDED)
     provider_ids = [e.provider_payment_id for e in events if e.provider_payment_id]
     paid_at = min((e.recorded_at for e in events if e.kind is PaymentEventKind.PAID), default=None)
+    link = next((e for e in events if e.kind is PaymentEventKind.LINK_ISSUED), None)
+    status = payment_status(events)
+    closed = [e.recorded_at for e in events if e.kind in _TERMINAL_UNPAID]
+    refused = [e.recorded_at for e in events if e.kind is PaymentEventKind.CANCEL_FAILED]
     return PaymentRead(
         id=payment.id,
         purpose=payment.purpose,
         reference_id=payment.reference_id,
         amount_minor=payment.amount_minor,
         currency=payment.currency,
-        status=payment_status(events),
+        status=status,
         paid_minor=paid,
         refunded_minor=refunded,
         provider_payment_id=provider_ids[0] if provider_ids else None,
         created_at=payment.created_at,
         paid_at=paid_at,
+        payment_url=link.payment_url if link is not None else None,
+        expires_at=link.expires_at if link is not None else None,
+        closed_at=max(closed) if closed and status is not PaymentStatus.PAID else None,
+        cancel_failed_at=max(refused, default=None),
+        refunds=_refund_attempts(events),
     )
+
+
+def _refund_attempts(events: Sequence[PaymentEvent]) -> tuple[RefundAttempt, ...]:
+    """Возвраты по ключу: первая просьба и вернул ли провайдер."""
+    done = {e.refund_id for e in events if e.kind is PaymentEventKind.REFUNDED}
+    attempts: dict[uuid.UUID, RefundAttempt] = {}
+    for event in sorted(events, key=lambda item: item.recorded_at):
+        if event.kind is PaymentEventKind.REFUND_REQUESTED and event.refund_id is not None:
+            attempts.setdefault(
+                event.refund_id,
+                RefundAttempt(
+                    refund_id=event.refund_id,
+                    amount_minor=event.amount_minor or 0,
+                    done=event.refund_id in done,
+                    requested_at=event.recorded_at,
+                ),
+            )
+    return tuple(attempts.values())
 
 
 async def list_payments(purpose: PaymentPurpose, reference_id: uuid.UUID) -> list[PaymentRead]:
     """Платежи сущности, старые первыми — для потребителя («вторая оплата?») и кабинета."""
+    found = await list_payments_by_reference(purpose, [reference_id])
+    return found.get(reference_id, [])
+
+
+async def list_payments_by_reference(
+    purpose: PaymentPurpose, reference_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, list[PaymentRead]]:
+    """То же для нескольких сущностей одним чтением; у сущности без платежей ключа нет."""
     async with session_scope() as session:
-        rows = await _payments_with_events(session, purpose, reference_id)
-    return [payment_read(payment, events) for payment, events in rows]
+        rows = await _payments_with_events(session, purpose, reference_ids)
+    found: dict[uuid.UUID, list[PaymentRead]] = {}
+    for payment, events in rows:
+        found.setdefault(payment.reference_id, []).append(payment_read(payment, events))
+    return found
+
+
+async def get_payment(payment_id: uuid.UUID) -> PaymentRead | None:
+    """Платёж по нашему id; нет у этого отеля — None."""
+    async with session_scope() as session:
+        payment = await session.get(Payment, payment_id)
+        if payment is None:
+            return None
+        events = list(
+            await session.scalars(select(PaymentEvent).where(PaymentEvent.payment_id == payment.id))
+        )
+    return payment_read(payment, events)
 
 
 async def start_payment(start: PaymentStart) -> PaymentLinkRead:
-    """Ссылка на оплату (confirm-guest, ADR-037 п. 2); правила — spec 0112 §4."""
+    """Ссылка на оплату (ADR-037 п. 2); правила — spec 0112 §4. Подтверждает плательщик на
+    странице провайдера: ссылку выпускает гость сам или сотрудник для клиента (продажи)."""
     port = payment_port()
     now = utc_now()
     async with session_scope() as session:
         await _lock_reference(session, start.purpose, start.reference_id)
-        rows = await _payments_with_events(session, start.purpose, start.reference_id)
+        rows = await _payments_with_events(session, start.purpose, [start.reference_id])
         if any(payment_status(events) is PaymentStatus.PAID for _, events in rows):
             raise AppError(
                 code=ERR_PAYMENTS_ALREADY_PAID,
                 message="This order is already paid",
                 status_code=409,
             )
-        reused = _open_link(rows, now)
+        reused = _open_link(rows, start.amount_minor, now)
         if reused is not None:
             return reused
         payment = _unanswered_payment(rows, start)
@@ -163,7 +216,7 @@ async def _create_at_provider(
         description=start.description,
         return_url=start.return_url,
         notification_url=await notification_url(),
-        expires_at=now + LINK_TTL,
+        expires_at=start.expires_at or now + LINK_TTL,
     )
     try:
         link = await port.create_payment(request)
@@ -188,7 +241,8 @@ async def _create_at_provider(
     await record_event(
         payment_id,
         kind=PaymentEventKind.LINK_ISSUED,
-        source=PaymentEventSource.PLATFORM,
+        source=PaymentEventSource.STAFF if start.actor_user_id else PaymentEventSource.PLATFORM,
+        actor_user_id=start.actor_user_id,
         provider_payment_id=link.provider_payment_id,
         payment_url=link.payment_url,
         expires_at=link.expires_at,
@@ -249,12 +303,12 @@ async def _lock_reference(
 
 
 async def _payments_with_events(
-    session: AsyncSession, purpose: PaymentPurpose, reference_id: uuid.UUID
+    session: AsyncSession, purpose: PaymentPurpose, reference_ids: Collection[uuid.UUID]
 ) -> list[tuple[Payment, list[PaymentEvent]]]:
     payments = list(
         await session.scalars(
             select(Payment)
-            .where(Payment.purpose == purpose, Payment.reference_id == reference_id)
+            .where(Payment.purpose == purpose, Payment.reference_id.in_(reference_ids))
             .order_by(Payment.created_at, Payment.id)
         )
     )
@@ -272,10 +326,14 @@ async def _payments_with_events(
 
 
 def _open_link(
-    rows: list[tuple[Payment, list[PaymentEvent]]], now: datetime
+    rows: list[tuple[Payment, list[PaymentEvent]]], amount_minor: int, now: datetime
 ) -> PaymentLinkRead | None:
+    """Живая ссылка на ту же сумму; на другую (веху продаж поправили) прежнюю не отдаём."""
     for payment, events in reversed(rows):
-        if payment_status(events) is not PaymentStatus.PENDING:
+        if (
+            payment_status(events) is not PaymentStatus.PENDING
+            or payment.amount_minor != amount_minor
+        ):
             continue
         for event in events:
             if (
