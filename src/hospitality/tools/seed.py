@@ -203,8 +203,26 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
         logger.warning("staging_all_features_model_without_key", setting=name.upper())
     async with platform_session_scope() as session:
         await mutate_tenant_config(
-            session, tenant_id, lambda config: _with_shift_handover(_with_all_sections(config))
+            session,
+            tenant_id,
+            lambda config: _with_arrival_links(_with_shift_handover(_with_all_sections(config))),
         )
+
+
+def _with_arrival_links(config: TenantConfig) -> TenantConfig:
+    """Ссылки заезда и листки по броням (spec 0101 §7): флаг — внутри блока `prearrival`, общий
+    проход `*_enabled` его не видит, а стоит он на чтении Opera — демо-отелю включается и оно.
+    Файлов Opera сид не кладёт: их шлют на staging маршрутом загрузки, как отель."""
+    if config.prearrival.links_enabled:
+        return config
+    logger.info("staging_section_flag_enabled", flag="prearrival.links_enabled")
+    return TenantConfig.model_validate(
+        {
+            **config.model_dump(mode="json"),
+            "pms_source": "opera_report",
+            "prearrival": {**config.prearrival.model_dump(mode="json"), "links_enabled": True},
+        }
+    )
 
 
 def _with_shift_handover(config: TenantConfig) -> TenantConfig:

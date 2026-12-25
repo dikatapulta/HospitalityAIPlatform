@@ -155,6 +155,20 @@ async def existing_stay_ids(stay_ids: Collection[uuid.UUID]) -> frozenset[uuid.U
         return frozenset(found)
 
 
+async def arrival_link_hashes(stay_id: uuid.UUID) -> frozenset[str]:
+    """Хэши ссылок заезда, которыми гость вошёл в это проживание, — для карточки (spec 0101 §5).
+
+    Строка с `ask_room` появляется только при входе (`attach_arrival_link`); погашенная
+    перевыпуском кода тоже считается: гость этой ссылкой вошёл."""
+    async with session_scope() as session:
+        hashes = await session.scalars(
+            select(StayBindLink.token_hash).where(
+                StayBindLink.stay_id == stay_id, StayBindLink.ask_room.is_(True)
+            )
+        )
+        return frozenset(hashes)
+
+
 def _rejected(
     outcome: ArrivalAttachOutcome, *, stay_id: uuid.UUID | None = None
 ) -> ArrivalLinkAttachResult:

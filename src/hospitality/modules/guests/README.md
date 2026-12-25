@@ -39,7 +39,7 @@ DoD #79); после выезда доступ гаснет без grace-пер�
 | `identity_rooms.py` | Комната идентичности гостя для раздела «Диалоги» кабинета ([spec 0067](../../../../docs/specs/0067-staff-conversations.md) §2.1): идентичность → сессия → Stay, и обратно — идентичности привязок к проживаниям номера (фильтр «Комната») |
 | `swap.py` | Обмен комнатами двух активных Stay (#237): обе строки под блокировкой, одной транзакцией через временный номер со «/» |
 | `bindlink.py` | Ссылка привязки с листка: выпуск (в БД — SHA-256 токена) и привязка по ней тем же путём, что код; срок — от Stay, многоразова; повторное сканирование из браузера с сессией того же Stay — прежняя идентичность (#223) |
-| `arrival_links.py` | Ссылка заезда модуля `prearrival` становится доступом ([spec 0101](../../../../docs/specs/0101-self-checkin-ladder.md) §4): `attach_arrival_link` — активный Stay брони в названной комнате, хэш ссылки строкой `stay_bind_links` с `ask_room` (активный код — под `FOR SHARE`: перевыпуск в пути ждёт вставки или она — его), сессия тем же путём, что код; брони в доме и живые Stay — для сверки и срока приглашений |
+| `arrival_links.py` | Ссылка заезда модуля `prearrival` становится доступом ([spec 0101](../../../../docs/specs/0101-self-checkin-ladder.md) §4): `attach_arrival_link` — активный Stay брони в названной комнате, хэш ссылки строкой `stay_bind_links` с `ask_room` (активный код — под `FOR SHARE`: перевыпуск в пути ждёт вставки или она — его), сессия тем же путём, что код; брони в доме и живые Stay — для сверки и срока приглашений; `arrival_link_hashes` — чем гость вошёл |
 | `schemas.py` | Pydantic-границы: `StayCheckIn(Result)`, `GuestSessionStart/Bind/Grant`, `ArrivalLinkAttach(Result)`, `ArrivalAttachOutcome`, `ActiveGuestSession`, `StayRead`, `StayArrival`, `PmsDiscrepancy`, `PmsStatus`, `StayExtensionOutlook` |
 | `events.py` | `stay.checked_in` / `stay.checked_out` (подписчиков в серии 0027 нет) |
 | `consent_records.py` | Запись о согласии гостя ([spec 0032](../../../../docs/specs/0032-guest-text-retention.md) §6): строка `consent_records` при каждой привязке к Stay (той же транзакцией, что сессия) и `record_consent_evidence` для согласия до привязки (consent-gate Telegram) |
@@ -109,6 +109,8 @@ DoD #79); после выезда доступ гаснет без grace-пер�
   (`ON CONFLICT DO NOTHING`: два устройства разом входят оба), сессия и согласие — тем же
   путём, что код, живая сессия того же Stay — прежняя идентичность; `attached` с
   `GuestSessionGrant`. Дальше — канон ссылки привязки: выезд и перевыпуск кода её гасят.
+- `arrival_link_hashes(stay_id) -> frozenset[str]` — хэши ссылок заезда, которыми гость вошёл
+  в это проживание, и погашенные тоже: по ним `prearrival` узнаёт, листок это был или письмо.
 - `booking_refs_in_house(refs) -> frozenset[str]` — брони списка с Stay в `checked_in`
   (сверка заездов); `existing_stay_ids(ids) -> frozenset[UUID]` — ещё не удалённые Stay
   (срок приглашения от выезда).
