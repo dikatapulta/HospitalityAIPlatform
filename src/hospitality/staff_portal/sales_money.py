@@ -7,7 +7,7 @@
 действия под именем (`memo_confirm.js`, как закрытие месяца табеля). Подсказка программы —
 одна строка с кнопкой, а не действие. Вкладка: «Новые поступления» · «Без запроса» · «Ждут
 подтверждения» · «Задолженность». Кнопки — когда модуль даст действие, последнее слово —
-у модуля (006, 040–044). Надписи — запись founder-review аудита продаж 17.12.
+у модуля (006, 040–045). Надписи — запись founder-review аудита продаж 17.12.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.staff_portal import sales
-from hospitality.staff_portal.sales_payment_links import milestone_links, refund_views
+from hospitality.staff_portal.sales_payment_links import milestone_links, refund_views, training
 from hospitality.staff_portal.sales_views import (
     base_path,
     client_names,
@@ -276,6 +276,7 @@ async def card_money(
             over=money(data.overpayment),
         ),
         "plan": plan,
+        "training": training(),
         "refunds": REFUND_LINE.format(due=money(data.refund_due), done=money(data.refunded))
         if data.refund_due
         else None,
@@ -384,6 +385,7 @@ async def tab_context(
             ],
             "debts_shown": show == SHOW_DEBTS,
             "receipts": receipts,
+            "training": training(),
             "debts": debts,
             "empty": EMPTY[show],
             "hint": NO_INQUIRY_HINT if show == Queue.NO_INQUIRY.value else None,

@@ -96,7 +96,7 @@ async def test_link_from_card_to_confirmed_payment_and_refund(
     assert (await _post(seller, f"{API}/payments/{payment_id}/link", {}))[0] == 200
     card = (await seller.get(card_href)).text
     total = money(Decimal(270000))
-    assert f"Ссылка на оплату {total} · действует до" in card
+    assert re.search(rf"Ссылка на оплату {total} · действует до [^<]+, 23:59", card)
     assert texts.SEND_HINT in card and texts.TRAINING in card
     assert f"/payments/{payment_id}/link" not in card  # живая ссылка есть — второй кнопки нет
 

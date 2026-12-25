@@ -9,7 +9,6 @@
   {% if link.url %}
   <label class="field">Адрес ссылки<input type="text" readonly value="{{ link.url }}" data-copy-source></label>
   <p class="hint">{{ links.hint }}</p>
-  {% if links.training %}<p class="sales-mark">{{ links.training }}</p>{% endif %}
   {% endif %}
   {% if link.url or link.revoke %}
   <div class="sales-actions">

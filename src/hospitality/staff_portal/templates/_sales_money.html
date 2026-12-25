@@ -8,6 +8,7 @@
 {% if money %}
 <section class="card page-section">
   <h2 class="section-title">Деньги</h2>
+  {% if money.training %}<p class="sales-mark" role="note">{{ money.training }}</p>{% endif %}
   <p><strong>{{ money.line }}</strong></p>
   {% if money.plan %}<p class="sales-mark">{{ money.plan }}</p>{% endif %}
   {% if money.refunds %}<p class="hint">{{ money.refunds }}</p>{% endif %}

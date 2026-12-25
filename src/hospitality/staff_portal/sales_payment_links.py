@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any, Final
 
 from hospitality.modules.sales import api as sales_api
@@ -52,8 +53,10 @@ RETRY_CONFIRM: Final = "Повторить возврат {sum} клиенту?"
 
 
 def training() -> str | None:
-    """«Учебный режим» рядом со ссылкой, пока провайдер — Fake (spec 0100 §1)."""
-    return TRAINING if get_settings().payment_backend == "fake" else None
+    """«Учебный режим» на экранах денег, пока провайдер ссылок — Fake (spec 0100 §1)."""
+    if sales_api.payment_links_enabled() and get_settings().payment_backend == "fake":
+        return TRAINING
+    return None
 
 
 def _shown(links: Sequence[sales_api.PaymentLinkRead]) -> list[sales_api.PaymentLinkRead]:
@@ -69,12 +72,14 @@ def _link(
     link: sales_api.PaymentLinkRead, config: TenantConfig, *, can_revoke: bool
 ) -> dict[str, Any]:
     amount = money(link.amount)
-    until = moment(link.expires_at, config) if link.expires_at else "—"
+    # Ссылка живёт до полуночи: «до 30 декабря, 23:59» понятнее, чем «до 31 декабря, 00:00».
+    until = moment(link.expires_at - timedelta(minutes=1), config) if link.expires_at else "—"
     active = link.state is State.ACTIVE
     if active:
         text = (REVOKE_FAILED if link.revoke_failed else ACTIVE).format(sum=amount, until=until)
     else:
         when = moment(link.changed_at, config) if link.changed_at else "—"
+        when = until if link.state is State.EXPIRED else when
         text = STATES[link.state].format(sum=amount, when=when)
     return {
         "id": str(link.id),
@@ -96,7 +101,6 @@ def milestone_links(
         else None,
         "items": [_link(link, config, can_revoke=can_revoke) for link in _shown(links)],
         "hint": SEND_HINT,
-        "training": training(),
     }
 
 
