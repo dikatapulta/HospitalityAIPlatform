@@ -283,10 +283,21 @@ from hospitality.modules.sales.payments import (
     list_payments,
     update_payment,
 )
+from hospitality.modules.sales.pms_block import block_check
+from hospitality.modules.sales.pms_production import month_production
 from hospitality.modules.sales.pms_reports import (
     ERR_SALES_PMS_REPORT_SILENT,
     refresh_pms_report_age_metrics,
     watch_pms_reports,
+)
+from hospitality.modules.sales.pms_schemas import (
+    BlockCheck,
+    BlockDifference,
+    BlockDifferenceKind,
+    BlockRead,
+    PmsReportState,
+    ProductionLine,
+    ProductionRead,
 )
 from hospitality.modules.sales.quote_flow import (
     approve_quote,
@@ -511,6 +522,10 @@ __all__ = [
     "AttachmentRead",
     "AttachmentState",
     "AvailabilityCheckRead",
+    "BlockCheck",
+    "BlockDifference",
+    "BlockDifferenceKind",
+    "BlockRead",
     "Bucket",
     "ClientCreate",
     "ClientDuplicate",
@@ -598,7 +613,10 @@ __all__ = [
     "PersonMatches",
     "PersonQuery",
     "PmsMark",
+    "PmsReportState",
     "PmsRowStatus",
+    "ProductionLine",
+    "ProductionRead",
     "QuoteAnswer",
     "QuoteApproval",
     "QuoteChange",
@@ -674,6 +692,7 @@ __all__ = [
     "assign_inquiry_manager",
     "begin_add_refund",
     "begin_confirm_allocation",
+    "block_check",
     "calendar_feed",
     "calendar_issued_at",
     "can_upload_market_report",
@@ -761,6 +780,7 @@ __all__ = [
     "merge_clients",
     "merge_inquiries",
     "month_market_report",
+    "month_production",
     "move_message",
     "next_step",
     "night_table",

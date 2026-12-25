@@ -1,11 +1,12 @@
 """Маршруты приёма отчётов Opera для «Продаж» (spec 0100 §2, ADR-004 транспорт «а»).
 
 `POST /integrations/pms/{tenant_slug}/opera-availability-by-type` — наличие по категориям,
-`POST /integrations/pms/{tenant_slug}/opera-blocks` — блоки групп. Шлют их задачи планировщика
-Windows на компьютере отеля тем же токеном загрузки (рунбук `docs/runbooks/opera-report-upload.md`,
-раздел «Отчёты для продаж»). Путь — общий с файлами `router.py` (`_accept`): токен → частота →
-приём у отеля включён → размер → разбор, коды `ERR-PMS-001…005`; счётчик частоты и метрика —
-свои у каждого файла.
+`POST /integrations/pms/{tenant_slug}/opera-blocks` — блоки групп,
+`POST /integrations/pms/{tenant_slug}/opera-production` — выручка по источникам. Шлют их задачи
+планировщика Windows на компьютере отеля тем же токеном загрузки (рунбук
+`docs/runbooks/opera-report-upload.md`, раздел «Отчёты для продаж»). Путь — общий с файлами
+`router.py` (`_accept`): токен → частота → приём у отеля включён → размер → разбор, коды
+`ERR-PMS-001…005`; счётчик частоты и метрика — свои у каждого файла.
 
 Сверх общего пути — раздел «Продажи» у отеля включён (`TenantConfig.sales_enabled`): иначе тот же
 409 `ERR-PMS-005`, файл не сохранён. Проверка — перед разбором: на копии отеля раздел выключен
@@ -55,6 +56,12 @@ _BLOCKS: Final = _Feed(
     partial(record_pms_sales_report_upload, SalesReport.BLOCKS.value),
     "the blocks",
 )
+_PRODUCTION: Final = _Feed(
+    "production",
+    "pms_production_upload",
+    partial(record_pms_sales_report_upload, SalesReport.PRODUCTION.value),
+    "the production figures",
+)
 
 
 def build_sales_upload_router(adapter: OperaReportPmsAdapter) -> APIRouter:
@@ -90,6 +97,21 @@ def build_sales_upload_router(adapter: OperaReportPmsAdapter) -> APIRouter:
     ) -> UploadAck:
         accept = _sales_accept(adapter, _BLOCKS, SalesReport.BLOCKS)
         return _ack(await _accept(_BLOCKS, accept, tenant_slug, request, authorization))
+
+    @router.post(
+        "/{tenant_slug}/opera-production",
+        response_model=UploadAck,
+        response_model_exclude_none=True,
+        summary="Приём отчёта Opera «выручка по источникам»",
+        responses=_ERROR_RESPONSES,
+    )
+    async def upload_opera_production(
+        tenant_slug: str,
+        request: Request,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> UploadAck:
+        accept = _sales_accept(adapter, _PRODUCTION, SalesReport.PRODUCTION)
+        return _ack(await _accept(_PRODUCTION, accept, tenant_slug, request, authorization))
 
     return router
 
