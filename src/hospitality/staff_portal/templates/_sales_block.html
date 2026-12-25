@@ -1,0 +1,32 @@
+{# Карточка запроса, раздел «Группа»: «Блок в Opera» (spec 0100 §2, #1522). Контекст —
+   sales_pms_view.block_section (group.block), path — адрес действий запроса. «Отметить
+   придержку» — обычная отметка шага `opera_block` с кодом блока: ставит её менеджер. #}
+{% set block = group.block %}
+<h3 class="sales-sub">{{ block.title }}</h3>
+{% if block.report.training %}<p class="card notice notice-warn" role="note">{{ block.report.training }}</p>{% endif %}
+{% if block.differences %}
+<div class="card notice notice-warn" role="note"><ul class="sales-plain">{% for text in block.differences %}<li>{{ text }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if block.line %}
+<p>{{ block.line }}</p>
+<p><strong>{{ block.picked_up }}</strong></p>
+<div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th scope="col">Категория</th><th scope="col">В блоке</th><th scope="col">Подобрано</th><th scope="col">Заехало</th><th scope="col">Отменено</th></tr></thead>
+    <tbody>{% for row in block.rows %}<tr><td>{{ row.label }}</td><td>{{ row.rooms }}</td><td>{{ row.picked_up }}</td><td>{{ row.arrived }}</td><td>{{ row.cancelled }}</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endif %}
+{% if block.note %}<p>{{ block.note }}</p>{% endif %}
+{% if block.unmatched %}<p class="hint">{{ block.unmatched }}</p>{% endif %}
+{% if block.suggest %}<p>{{ block.suggest }}</p>{% endif %}
+{% if block.candidates %}
+<ul class="sales-list">
+  {% for item in block.candidates %}
+  <li class="card sales-row"><span>{{ item.line }}</span>
+    {% if group.can_work %}<button type="button" class="btn btn-secondary" data-sales-act data-path="{{ path }}/milestones"
+      data-payload='{{ item.payload | tojson }}' data-confirm="{{ item.confirm }}">{{ block.mark }}</button>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if block.report.stale %}<p class="card notice notice-warn" role="note">{{ block.report.text }}</p>{% else %}<p class="hint">{{ block.report.text }}</p>{% endif %}

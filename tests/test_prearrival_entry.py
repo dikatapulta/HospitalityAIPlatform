@@ -2,8 +2,9 @@
 
 До дня заезда — ни сессии, ни счёта; со дня заезда верная комната привязывает и пишет
 согласие; без проживания брони — один ответ и попытки не считаются; неверные номера
-запирают ссылку; перевыпуск кода и выезд гасят; чужая бронь в той же комнате не
-привязывается; два устройства разом; лимит по паре «отель, комната».
+запирают ссылку, и параллельная пачка догадок мимо замка не проходит; перевыпуск кода
+и выезд гасят, в том числе перевыпуск в пути; чужая бронь в той же комнате не
+привязывается; два устройства и семья разом; лимит по паре «отель, комната».
 """
 
 # ruff: noqa: F811
@@ -16,14 +17,14 @@ from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from hospitality.integrations.pms import FakePmsAdapter
 from hospitality.modules.guests import api as guests_api
-from hospitality.modules.guests.models import ConsentRecord, Stay, StayBindLink
+from hospitality.modules.guests.models import ConsentRecord, Stay, StayAccessCode, StayBindLink
 from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.prearrival.api import ArrivalEntryOutcome as Outcome
-from hospitality.shared.db import session_scope
+from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
@@ -139,8 +140,52 @@ async def test_five_wrong_rooms_lock_the_link(pms: FakePmsAdapter, hotel: uuid.U
     outcomes = [(await enter(hotel, token, f"40{n}")).outcome for n in range(5)]
 
     assert outcomes == [Outcome.WRONG_ROOM] * 4 + [Outcome.LOCKED]
+    # Замок — отметкой на ссылке: верный номер слышит `locked` сразу, без ожидания мест.
+    invite = (await invites(hotel))["A1"]
+    assert [link.locked_at is not None for link in await invite_links(hotel, invite.id)] == [True]
     assert (await enter(hotel, token, "305")).outcome == Outcome.LOCKED
     assert await attempts(hotel, "A1") == [5]
+
+
+async def test_parallel_batch_of_guesses_does_not_pass_the_lock(
+    pms: FakePmsAdapter, hotel: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Пачка в 60 догадок разом: проверено не больше пяти неверных номеров."""
+    await report(pms, hotel, ("A1", today()))
+    token = await issue(hotel, "A1")
+    await check_in_booking(pms, hotel, "340", "A1")
+    checked: list[str] = []
+    attach = guests_api.attach_arrival_link
+
+    async def spy(data: guests_api.ArrivalLinkAttach) -> guests_api.ArrivalLinkAttachResult:
+        checked.append(data.room_number)
+        return await attach(data)
+
+    monkeypatch.setattr("hospitality.modules.guests.api.attach_arrival_link", spy)
+
+    outcomes = [
+        result.outcome
+        for result in await asyncio.gather(*(enter(hotel, token, str(300 + n)) for n in range(60)))
+    ]
+
+    assert len([room for room in checked if room != "340"]) <= 5
+    assert outcomes.count(Outcome.OK) == checked.count("340")
+    assert outcomes.count(Outcome.WRONG_ROOM) <= 4
+    assert (await attempts(hotel, "A1"))[0] <= 5
+
+
+async def test_family_at_once_after_typos_all_enter(pms: FakePmsAdapter, hotel: uuid.UUID) -> None:
+    """Четыре опечатки, затем трое разом: место в пределе одно, верные номера его возвращают."""
+    await report(pms, hotel, ("A1", today()))
+    token = await issue(hotel, "A1")
+    await check_in_booking(pms, hotel, "305", "A1")
+    for n in range(4):
+        assert (await enter(hotel, token, f"40{n}")).outcome == Outcome.WRONG_ROOM
+
+    results = await asyncio.gather(*(enter(hotel, token, "305") for _ in range(3)))
+
+    assert [result.outcome for result in results] == [Outcome.OK] * 3
+    assert await attempts(hotel, "A1") == [4]
 
 
 async def test_wrong_rooms_also_count_per_hotel_room(
@@ -184,6 +229,29 @@ async def test_code_reissue_refuses_links_and_check_out_expires(
 
     await check_out_booking(pms, hotel, "B1")
     assert (await enter(hotel, token_b, "410")).outcome == Outcome.EXPIRED
+
+
+async def test_reissue_in_flight_refuses_the_link(pms: FakePmsAdapter, hotel: uuid.UUID) -> None:
+    """Перевыпуск уже погасил код, но не закончил: вход ждёт его и ссылку не привязывает."""
+    await report(pms, hotel, ("A1", today()))
+    token = await issue(hotel, "A1")
+    await check_in_booking(pms, hotel, "305", "A1")
+    with tenant_context(hotel):
+        async with session_scope() as session:
+            stay_id = await session.scalar(select(Stay.id).where(Stay.pms_booking_ref == "A1"))
+            await session.execute(
+                update(StayAccessCode)
+                .where(StayAccessCode.stay_id == stay_id, StayAccessCode.revoked_at.is_(None))
+                .values(revoked_at=utc_now())
+            )
+            entry = asyncio.create_task(enter(hotel, token, "305"))
+            await asyncio.sleep(0.5)
+            assert not entry.done()
+
+    assert (await entry).outcome == Outcome.EXPIRED
+    with tenant_context(hotel):
+        async with session_scope() as session:
+            assert await session.scalar(select(func.count()).select_from(StayBindLink)) == 0
 
 
 async def test_other_booking_in_the_same_room_does_not_bind(

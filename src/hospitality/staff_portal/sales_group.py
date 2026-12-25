@@ -1,6 +1,6 @@
 """Раздел «Группа» в карточке запроса «Продаж» (spec 0098 §6, #1515): сроки, список гостей
 с версиями и отметками PMS по строкам, «Файл для Opera» (`sales_rooming_file.py`),
-«ночь × категория», «Лист заезда группы».
+«ночь × категория», «Блок в Opera» (`sales_pms_view.py`), «Лист заезда группы».
 
 Только у запроса вида «Группа»; у остальных раздела нет (`group_context` → None). Кнопки —
 тому, кто ведёт запрос (`read.editable` и запрос открыт); последнее слово — у модуля (006,
@@ -18,7 +18,7 @@ from typing import Any, Final
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.humanize import plural
-from hospitality.staff_portal import memos_selection, sales_rooming_file
+from hospitality.staff_portal import memos_selection, sales_pms_view, sales_rooming_file
 from hospitality.staff_portal.sales_views import day, moment
 
 Remark = sales_api.RoomingRemarkCode
@@ -252,17 +252,23 @@ def _nights(table: sales_api.NightTable, config: TenantConfig) -> dict[str, Any]
         free = HOTEL_FREE.format(
             n=table.hotel_free_min, rooms=rooms, when=moment(table.hotel_taken_at, config)
         )
+    # Отчёт по категориям есть — «свободных номеров здесь нет» под таблицей уже неправда.
+    by_type = sales_pms_view.night_notes(table, config)
+    notes = [*by_type, *([free] if free else [] if by_type else [HOTEL_UNKNOWN])]
     return {
         "categories": table.categories,
         "rows": [
             {
                 "night": _short(row.night),
-                "cells": [cell.needed for cell in row.cells],
+                "cells": [
+                    sales_pms_view.night_cell(cell, by_type=table.by_type is not None)
+                    for cell in row.cells
+                ],
                 "needed": row.needed,
             }
             for row in table.rows
         ],
-        "free": free or HOTEL_UNKNOWN,
+        "notes": notes,
     }
 
 
@@ -280,6 +286,7 @@ async def group_context(
     services = await memos_selection.service_names()
     group = await sales_api.get_group(actor, read.id)
     table = await sales_api.night_table(actor, read.id)
+    block = await sales_api.block_check(actor, read.id)
     can_work = read.editable and read.status not in _FINAL
     return {
         "can_work": can_work,
@@ -290,6 +297,7 @@ async def group_context(
         if can_work and group.rooming is not None
         else None,
         "nights": _nights(table, config),
+        "block": sales_pms_view.block_section(block, config),
         "sheet": _sheet(group, config, names, services),
         "texts": {
             "upload_hint": UPLOAD_HINT,

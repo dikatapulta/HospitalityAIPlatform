@@ -1,4 +1,4 @@
-"""Таблица адаптера Opera для отчётов «Продаж» (spec 0100 §2, миграция 0145).
+"""Таблица адаптера Opera для отчётов «Продаж» (spec 0100 §2, миграции 0145, 0148).
 
 Тенантная таблица по канону `TenantIsolationCanary` (P-4, ADR-003): RLS — в миграции, `tenant_id`
 по умолчанию — из `tenant_context`. Своя, а не колонки `pms_report_feeds`: у каждого файла
@@ -21,10 +21,11 @@ from hospitality.shared.tenancy import current_tenant_id
 
 
 class SalesReport(enum.StrEnum):
-    """Вид файла: наличие по категориям или блоки групп."""
+    """Вид файла: наличие по категориям, блоки групп или выручка по источникам."""
 
     AVAILABILITY_BY_TYPE = "availability_by_type"
     BLOCKS = "blocks"
+    PRODUCTION = "production"
 
 
 class PmsSalesFeed(Base):
@@ -32,13 +33,17 @@ class PmsSalesFeed(Base):
 
     `rows` — у наличия массив `{night, room_type, free_rooms}` по возрастанию (ночь, категория);
     у блоков — массив блоков `{block_code, arrival, departure, status, cutoff, room_types}`, где
-    `room_types` — `{room_type, rooms, picked_up, arrived, cancelled}`. `content_sha256` — для
-    повтора того же файла в пределах минуты (`DUPLICATE_WINDOW`).
+    `room_types` — `{room_type, rooms, picked_up, arrived, cancelled}`; у выручки — массив
+    `{month, segment, source, company, room_nights, revenue}`, сумма — строкой, `company` пусто
+    у частных лиц. `content_sha256` — для повтора того же файла в пределах минуты
+    (`DUPLICATE_WINDOW`).
     """
 
     __tablename__ = "pms_sales_feeds"
     __table_args__ = (
-        CheckConstraint("report IN ('availability_by_type', 'blocks')", name="report_known"),
+        CheckConstraint(
+            "report IN ('availability_by_type', 'blocks', 'production')", name="report_known"
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
