@@ -11,6 +11,10 @@
 и `complete` (ответ ключа или пароль кабинета → новый статус); отказ подтверждения —
 ERR-AUTH-017, бюджет пароля — ERR-AUTH-006. Пуш тому, чья теперь очередь, уходит после
 ответа (`BackgroundTasks`): сбой службы пуша шаг не отменяет. В логах — только id.
+
+Записка «О закупке» у отеля с бюджетами (spec 0093 §4) — пара закупки: отправка, ответ, отзыв
+и «на основе» ведут её в той же транзакции (`budgets_purchase_memo`), а общий черновик её не
+пишет и не правит — на то форма закупки.
 """
 
 from __future__ import annotations
@@ -22,8 +26,15 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from pydantic import BaseModel, ConfigDict
 
 from hospitality.modules.memos import api as memos_api
+from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos, memos_deposit, memos_push, memos_waiting
+from hospitality.staff_portal import (
+    budgets_purchase_memo,
+    memos,
+    memos_deposit,
+    memos_push,
+    memos_waiting,
+)
 from hospitality.staff_portal import memos_ack_texts as ack_texts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin
@@ -44,11 +55,14 @@ class CompleteBody(ConfirmAnswer):
 
 
 async def _actor(request: Request) -> StaffContext:
+    return (await _actor_and_hotel(request))[0]
+
+
+async def _actor_and_hotel(request: Request) -> tuple[StaffContext, TenantConfig]:
     """CSRF и личность — до всего; затем раздел у отеля: выключен — 404."""
     require_json_same_origin(request)
     staff = await memos.any_role(request)
-    await memos.require_section(staff)
-    return staff
+    return staff, await memos.require_section(staff)
 
 
 def _push(
@@ -101,7 +115,8 @@ async def _push_next(
 
 @router.post("/drafts", summary="Новый черновик записки")
 async def create_draft(request: Request, body: memos_api.MemoDraftInput) -> dict[str, str]:
-    staff = await _actor(request)
+    staff, config = await _actor_and_hotel(request)
+    budgets_purchase_memo.refuse_purchase_template(config, body.template_key)
     memo_id = await memos_api.create_draft(staff, body)
     return {"id": str(memo_id), "href": card_href(staff, memo_id)}
 
@@ -110,8 +125,11 @@ async def create_draft(request: Request, body: memos_api.MemoDraftInput) -> dict
 async def update_draft(
     request: Request, memo_id: uuid.UUID, body: memos_api.MemoDraftInput
 ) -> dict[str, str]:
-    staff = await _actor(request)
-    await memos_api.update_draft(staff, memo_id, body)
+    staff, config = await _actor_and_hotel(request)
+    budgets_purchase_memo.refuse_purchase_template(config, body.template_key)
+    await memos_api.update_draft(
+        staff, memo_id, body, on_saved=budgets_purchase_memo.keep_purchase_text
+    )
     return {"id": str(memo_id), "href": card_href(staff, memo_id)}
 
 
@@ -144,8 +162,8 @@ async def supplement(
 
 @router.post("/{memo_id:uuid}/withdraw", summary="Отозвать свою записку")
 async def withdraw(request: Request, memo_id: uuid.UUID) -> dict[str, bool]:
-    staff = await _actor(request)
-    await memos_api.withdraw(staff, memo_id)
+    staff, config = await _actor_and_hotel(request)
+    await memos_api.withdraw(staff, memo_id, on_step=budgets_purchase_memo.follow_step(config))
     return {"ok": True}
 
 
@@ -186,7 +204,9 @@ async def remind(
 @router.post("/{memo_id:uuid}/based-on", summary="Новая записка на основе возвращённой")
 async def based_on(request: Request, memo_id: uuid.UUID) -> dict[str, str]:
     staff = await _actor(request)
-    made = await memos_api.create_based_on(staff, memo_id)
+    made = await memos_api.create_based_on(
+        staff, memo_id, on_copied=budgets_purchase_memo.copy_fields(staff)
+    )
     # Уже созданная раньше и отправленная (sec#62) — её карточка: правки отправленной нет.
     href = card_href(staff, made.id) + ("/edit" if made.draft else "")
     return {"id": str(made.id), "href": href}
@@ -203,9 +223,15 @@ async def begin(request: Request, memo_id: uuid.UUID, body: IntentBody) -> dict[
 async def complete(
     request: Request, memo_id: uuid.UUID, body: CompleteBody, background: BackgroundTasks
 ) -> dict[str, str]:
-    staff = await _actor(request)
+    staff, config = await _actor_and_hotel(request)
     answer = module_answer(request, body)
     before = (await memos_api.memo_participants(staff, memo_id)).current_stage
-    status = await memos_api.complete_action(staff, memo_id, body.intent, answer)
+    status = await memos_api.complete_action(
+        staff,
+        memo_id,
+        body.intent,
+        answer,
+        on_step=budgets_purchase_memo.follow_step(config),
+    )
     await _push_next(background, staff, memo_id, before, status)
     return {"status": status.value}

@@ -85,6 +85,10 @@
 .memo-confirm::backdrop { background: var(--scrim); }
 .memo-confirm .app-window-body .btn { align-self: stretch; }
 
+/* Пароль коллеги на общем экране (`_colleague_confirm.html`, #1565): поле не type="password",
+   чтобы браузер не предложил его сохранить, — знаки скрывает стиль. */
+.colleague-secret { -webkit-text-security: disc; }
+
 .hs-history-table { width: 100%; border-collapse: collapse; }
 .hs-history-table th,
 .hs-history-table td { padding: 6px 8px; border-bottom: 1px solid var(--line, #e3e6ea); text-align: left; }

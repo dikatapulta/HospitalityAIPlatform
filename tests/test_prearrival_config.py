@@ -44,13 +44,20 @@ def test_links_need_opera() -> None:
     ("fields", "reason"),
     [
         ({"messages": "dry_run"}, "messages requires prearrival.links_enabled"),
+        ({"links_enabled": True, "messages": "auto"}, "auto requires prearrival.mailbox"),
+        ({"mailbox": "reception"}, "name@domain"),
         ({"links_enabled": True, "form_enabled": True}, "form_enabled requires"),
         (
             {"links_enabled": True, "messages": "dry_run", "form_enabled": True},
             "form_enabled requires",
         ),
         (
-            {"links_enabled": True, "messages": "auto", "document_fields": True},
+            {
+                "links_enabled": True,
+                "messages": "auto",
+                "mailbox": "a@hotel.example",
+                "document_fields": True,
+            },
             "document_fields requires",
         ),
         ({"quiet_hours": (9, 9)}, "quiet_hours"),
@@ -67,8 +74,13 @@ def test_stage_stands_on_the_previous_one(fields: dict[str, Any], reason: str) -
 
 def test_whole_ladder_is_accepted() -> None:
     ladder = PrearrivalConfig(
-        links_enabled=True, messages="auto", form_enabled=True, document_fields=True
+        links_enabled=True,
+        messages="auto",
+        mailbox=" Reception@Hotel.example ",
+        form_enabled=True,
+        document_fields=True,
     )
+    assert ladder.mailbox == "reception@hotel.example"
     assert _config(pms_source="opera_report", prearrival=ladder).prearrival == ladder
 
 

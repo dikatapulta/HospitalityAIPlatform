@@ -748,13 +748,19 @@ async def test_onboarding_keeps_city_guide_flag_of_existing_tenant() -> None:
 
 
 @pytest.mark.parametrize(
-    ("flag", "default"), [("staff_help_enabled", False), ("memo_format_enabled", True)]
+    ("flag", "default"),
+    [
+        ("staff_help_enabled", False),
+        ("memo_format_enabled", True),
+        ("mentor_voice_enabled", False),
+    ],
 )
 async def test_onboarding_keeps_ai_helper_switches_of_existing_tenant(
     flag: str, default: bool
 ) -> None:
-    """«Помощник» и «Оформить» переключает суперадмин на «Разделах отеля» (spec 0094 §2) —
-    повторный онбординг их не возвращает к умолчанию (класс #177)."""
+    """«Помощник» и «Оформить» переключает суперадмин на «Разделах отеля» (spec 0094 §2),
+    голос «Наставника» включают руками (spec 0110 §5) — повторный онбординг их не
+    возвращает к умолчанию (класс #177)."""
     await onboard_tenant(
         slug=_SLUG,
         name="Pilot Hotel",

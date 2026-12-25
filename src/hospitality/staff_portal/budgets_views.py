@@ -2,9 +2,10 @@
 
 Числа, списки и права — из `budgets_api`; здесь только подписи и раскладка. Кому какая
 вкладка и кнопка — по `BudgetViewer`: это вид, а не защита, каждое действие модуль проверяет
-сам. Контролёр видит «Сводку» с «Задать лимит» и «Перенести» и «Настройки»
-(`budgets_settings.py`), наблюдатель — «Сводку» без кнопок, распорядитель без отметки — свои
-подразделения. Вкладки «Закупки», «К оплате» и «Сверка» — PR 3–5 серии (spec 0093 §10).
+сам. Контролёр видит «Сводку» с «Задать лимит» и «Перенести», «Закупки» всех подразделений и
+«Настройки» (`budgets_settings.py`), наблюдатель — «Сводку» и «Закупки» без кнопок, распорядитель
+без отметки — свои подразделения. «Новая закупка» — распорядителю (`budgets_purchase_form.py`),
+«Закупка завершена» — ему и контролёру. «К оплате» и «Сверка» — PR 4–5 серии (spec 0093 §10).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from hospitality.shared.db import utc_now
 from hospitality.staff_portal import budgets
 
 TAB_SUMMARY: Final = "summary"
+TAB_PURCHASES: Final = "purchases"
 TAB_SETTINGS: Final = "settings"
 TAB_DEPARTMENT: Final = "department"
 
@@ -47,6 +49,12 @@ KIND_LABELS: Final = {
     budgets_api.AllocationKind.TRANSFER: "Перенос",
 }
 NO_ARTICLE: Final = "Без статьи"
+OVER_LIMIT: Final = "сверх лимита"
+COMPLETE: Final = "Закупка завершена"
+COMPLETE_CONFIRM: Final = (
+    "Завершить закупку на {amount}? Она перестанет занимать лимит: неоплаченный остаток вернётся "
+    "в «Свободно». Отменить нельзя."
+)
 LIMIT_HINT: Final = (
     "Лимит не исправляется задним числом: ошибку исправляет новая строка. История — в журнале "
     "лимитов."
@@ -104,7 +112,10 @@ def tabs(staff: StaffContext, viewer: budgets_api.BudgetViewer, tab: str) -> lis
     if not viewer.sees_all:
         return []
     base = f"/staff/{staff.tenant_slug}/budgets"
-    items = [(TAB_SUMMARY, "Сводка", base)]
+    items = [
+        (TAB_SUMMARY, "Сводка", base),
+        (TAB_PURCHASES, "Закупки", base + "/purchases"),
+    ]
     if viewer.is_controller:
         items.append((TAB_SETTINGS, "Настройки", base + "/settings"))
     return [
@@ -125,7 +136,18 @@ async def base_context(
         "can_edit": viewer.is_controller,
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/budgets",
         "base_href": f"/staff/{staff.tenant_slug}/budgets",
+        "new_purchase_href": None,
+        "complete_label": COMPLETE,
     }, viewer
+
+
+def new_purchase_href(
+    staff: StaffContext, department: budgets_api.DepartmentRead | None
+) -> str | None:
+    """«Новая закупка» — распорядителю действующего подразделения (§6); остальным кнопки нет."""
+    if department is None or not department.is_active or staff.user_id not in department.owner_ids:
+        return None
+    return f"/staff/{staff.tenant_slug}/budgets/purchases/new?department={department.id}"
 
 
 def _summary_row(numbers: budgets_api.BudgetNumbers, name: str, href: str) -> dict[str, Any]:
@@ -166,6 +188,9 @@ async def summary_context(staff: StaffContext, config: TenantConfig) -> dict[str
         departments=[{"id": str(item.id), "name": item.name} for item in active],
         periods=period_choices(today, settings.period),
         limit_hint=LIMIT_HINT,
+        new_purchase_href=next(
+            (href for item in active if (href := new_purchase_href(staff, item)) is not None), None
+        ),
     )
     return context
 
@@ -224,10 +249,25 @@ def _spending(
 
 
 def _purchase_row(
-    purchase: budgets_api.PurchaseRead, articles: dict[uuid.UUID, str]
-) -> dict[str, str]:
+    staff: StaffContext,
+    viewer: budgets_api.BudgetViewer,
+    purchase: budgets_api.PurchaseRead,
+    articles: dict[uuid.UUID, str],
+    departments: dict[uuid.UUID, str],
+) -> dict[str, Any]:
+    """Строка закупки (§6): записку открывает ссылкой только её автор — остальные видят строку,
+    а текст записки — лишь её участники."""
+    own_memo = purchase.memo_id is not None and purchase.author_id == staff.user_id
+    completable = purchase.state is budgets_api.PurchaseState.APPROVED and viewer.can_complete(
+        purchase.department_id
+    )
     return {
         "number": purchase.memo_number or "",
+        "href": f"/staff/{staff.tenant_slug}/memos/{purchase.memo_id}" if own_memo else None,
+        "department": departments.get(purchase.department_id, ""),
+        "over": OVER_LIMIT if purchase.over_limit_by is not None else None,
+        "complete_path": f"/purchases/{purchase.id}/complete" if completable else None,
+        "complete_confirm": COMPLETE_CONFIRM.format(amount=money(purchase.amount)),
         "description": purchase.description,
         "article": articles.get(purchase.article_id, NO_ARTICLE)
         if purchase.article_id
@@ -281,8 +321,9 @@ async def department_context(
     """Экран подразделения (§8, «Распорядитель»): числа, полоса, плашка порога, закупки,
     «Куда ушли деньги» и журнал лимитов. Не видит подразделения — ERR-BUDGET-001 (404)."""
     numbers = await budgets_api.department_numbers(staff, department_id)
-    context, _viewer = await base_context(staff, TAB_DEPARTMENT)
-    departments = {item.id: item.name for item in await budgets_api.list_departments(staff)}
+    context, viewer = await base_context(staff, TAB_DEPARTMENT)
+    visible = {item.id: item for item in await budgets_api.list_departments(staff)}
+    departments = {item.id: item.name for item in visible.values()}
     articles = {item.id: item.name for item in await budgets_api.list_articles(staff)}
     purchases = await budgets_api.list_purchases(staff, department_id=department_id)
     people = {
@@ -308,8 +349,25 @@ async def department_context(
         },
         over=numbers.free < 0,
         notice=notice(numbers, settings.alert_thresholds, period, limit_set=limit_set),
-        purchases=[_purchase_row(purchase, articles) for purchase in purchases],
+        purchases=[
+            _purchase_row(staff, viewer, purchase, articles, departments) for purchase in purchases
+        ],
+        new_purchase_href=new_purchase_href(staff, visible.get(department_id)),
         spending=_spending(purchases, numbers, articles),
         journal=_journal(allocations, department_id, departments, people, config),
+    )
+    return context
+
+
+async def purchases_context(staff: StaffContext) -> dict[str, Any]:
+    """Вкладка «Закупки» (§8): закупки всех видимых подразделений, новые сверху."""
+    context, viewer = await base_context(staff, TAB_PURCHASES)
+    departments = {item.id: item.name for item in await budgets_api.list_departments(staff)}
+    articles = {item.id: item.name for item in await budgets_api.list_articles(staff)}
+    context.update(
+        purchases=[
+            _purchase_row(staff, viewer, purchase, articles, departments)
+            for purchase in await budgets_api.list_purchases(staff)
+        ]
     )
     return context

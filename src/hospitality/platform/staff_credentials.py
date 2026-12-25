@@ -5,7 +5,8 @@
 `staff_auth.login` (вход) и `staff_passkeys.require_password` (повторный ввод
 под живой сессией, ADR-008 §8) — две двери, где доказывается пароль, с одними
 бюджетами; `staff_invites` (логин из приглашения и пароль новой учётки) и CLI
-бутстрапа (`tools/staff_bootstrap`).
+бутстрапа (`tools/staff_bootstrap`). Третья дверь — пароль коллеги на общем экране
+(`staff_confirm_colleague.py`) — со своим бюджетом: `reserve_colleague_attempt`.
 
 Логин отеля (spec 0037 §2): 3–12 латинских букв и цифр, первой — буква,
 хранится заглавными. Уникален внутри отеля, поэтому в `user_identities` он
@@ -276,18 +277,42 @@ async def reserve_login_attempt(
     Превышен любой ключ — ERR-AUTH-006 (429), резерв возвращается целиком: отказ
     лимитом пароль не проверял, и счёт остаётся ровно на пределе.
 
-    Двери, где доказывается пароль, три — `staff_auth.login`, вход суперадмина
+    Двери, где доказывается свой пароль, три — `staff_auth.login`, вход суперадмина
     (`staff_superadmin.superadmin_login`) и повторный ввод
-    `staff_passkeys.require_password` (ADR-008 §8), все под этими бюджетами:
+    `staff_passkeys.require_password` (ADR-008 §8), все под этими бюджетами; у пароля
+    коллеги на общем экране бюджет свой (`reserve_colleague_attempt`). Обходной двери нет:
     принятие приглашения всегда заводит новую учётку и чужой пароль не
-    проверяет (spec 0037 §4), поэтому обходной двери в обход лимита нет.
+    проверяет (spec 0037 §4).
 
     `device_key` — знакомое устройство (`_login_budgets`); без него — строгий
     путь всех трёх ключей."""
+    return await _reserve(_login_budgets(tenant_id, login, client_ip, device_key))
+
+
+async def reserve_colleague_attempt(
+    tenant_id: uuid.UUID, signer_user_id: uuid.UUID, session_id: uuid.UUID
+) -> LoginAttempt:
+    """Попытка пароля коллеги на общем экране (ADR-008 §8, ADR-034 п. 4) — резерв, как у входа.
+
+    Ключей два: учётка подписанта (подбор пароля одного человека со всех экранов) и сессия,
+    где вводят (подбор паролей всей смены с одного). Ключи свои, а не входа: опечатки у
+    стойки не тратят ни `staff_login_ip` отеля, ни учётку и знакомые устройства подписанта —
+    и наоборот, гость, исчерпавший ключ учётки с формы входа (#402), подпись смены не запрёт.
+    Предел — тот же, что у учётки на входе; сверх него — ERR-AUTH-006."""
+    limit = get_settings().staff_login_rate_limit_attempts
+    return await _reserve(
+        (
+            _LoginBudget("staff_colleague_account", f"{tenant_id}:{signer_user_id}", limit, True),
+            _LoginBudget("staff_colleague_session", f"{tenant_id}:{session_id}", limit, True),
+        )
+    )
+
+
+async def _reserve(budgets: tuple[_LoginBudget, ...]) -> LoginAttempt:
     window_seconds = get_settings().staff_login_rate_limit_window_seconds
     now = time.time()
     reserved: list[_LoginBudget] = []
-    for budget in _login_budgets(tenant_id, login, client_ip, device_key):
+    for budget in budgets:
         if budget.limit <= 0:
             continue
         decision = await consume_rate_limit(

@@ -256,6 +256,17 @@ prearrival_bindings_total = Counter(
     "refused — код проживания перевыпущен",
     labelnames=("result",),
 )
+prearrival_letters_total = Counter(
+    "prearrival_letters_total",
+    "Письма до заезда (spec 0101 §6): sent | failed — сервер отказал, будет повтор | unknown — "
+    "могло уйти, повтора нет | dry_run — ушло бы | не пишем, один раз на бронь: no_address | "
+    "opted_out | shared_address — адрес на трёх и более бронях",
+    labelnames=("result",),
+)
+prearrival_optouts_total = Counter(
+    "prearrival_optouts_total",
+    "Отказы от писем до заезда со страницы и одношаговой отпиской (spec 0101 §6)",
+)
 prearrival_matched_ratio = Gauge(
     "prearrival_matched_ratio",
     "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
@@ -372,6 +383,12 @@ shift_handover_total = Counter(
     "«Передана на бумаге» | corrected_after_close — открыто исправление закрытой | "
     "pulled_from_pms — суммы Opera подтянуты отчётом оплат (§7) | signed_out, signed_in — "
     "подпись сдающего, принимающего | signed_in_program — закрыта подписями (#1564)",
+    labelnames=("tenant_id", "outcome"),
+)
+budget_purchases_settled_total = Counter(
+    "budget_purchases_settled_total",
+    "Закупки, разошедшиеся со своей запиской и доведённые сверкой воркера (spec 0093 §4): "
+    "approved | not_approved | memo_deleted; в норме — ноль",
     labelnames=("tenant_id", "outcome"),
 )
 shift_handover_unexplained_total = Counter(
@@ -927,6 +944,13 @@ def record_shift_handover_unexplained() -> None:
     shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
 
 
+def record_budget_purchase_settled(outcome: str) -> None:
+    """Учесть закупку, которую довела сверка воркера (зовёт staff_portal, spec 0093 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    budget_purchases_settled_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
 def set_shift_tails_open(count: int) -> None:
     """Число открытых хвостов отеля (зовёт modules/shift_handover, spec 0103 §9)."""
     tenant_id = current_tenant_id_or_none()
@@ -1180,6 +1204,16 @@ def record_prearrival_invites(result: str, count: int) -> None:
     """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
     if count:
         prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_letters(result: str, count: int) -> None:
+    """Учесть письма до заезда одного исхода (spec 0101 §6–§7); отель — в логе."""
+    prearrival_letters_total.labels(result=result).inc(count)
+
+
+def record_prearrival_optout() -> None:
+    """Учесть новый отказ от писем до заезда (spec 0101 §6)."""
+    prearrival_optouts_total.inc()
 
 
 def record_prearrival_binding(result: str) -> None:

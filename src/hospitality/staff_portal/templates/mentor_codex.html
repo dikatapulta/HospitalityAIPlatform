@@ -12,7 +12,10 @@
    статьи и снял бы обработчик кнопки (прячется вместе со статьёй — CSS), и
    #mentor-flags-state (static/mentor_flags.js). Утверждение по главам (spec 0110 §3.2):
    .kx-approved — «Утверждена …» под заголовком главы, .kx-draft-mark — пометка «проект»
-   у статьи неутверждённой главы (approval.marks, mentor_flags.py). #}
+   у статьи неутверждённой главы (approval.marks, mentor_flags.py). «Прослушать»
+   (spec 0110 §5) — .mentor-listen[data-article] за кнопкой «Неточность», только у статей
+   утверждённых глав и когда голос открыт сотруднику (voice); показывает их
+   static/mentor_voice.js, если сервис речи отвечает. #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Кодекс — {{ tenant_name }}{% endblock %}
@@ -49,6 +52,7 @@
     </p>
     {% endif %}
     {% if codex_draft %}<p class="kx-draft">{{ draft_text }}</p>{% endif %}
+    {% if voice %}<p id="voice-status" class="mentor-voice-status" hidden>{{ voice_notice }}</p>{% endif %}
     <div class="kx-tools">
       <input type="search" id="kx-q" placeholder="Поиск по кодексу" aria-label="Поиск по кодексу" autocomplete="off">
       {% if codex.positions %}
@@ -104,6 +108,7 @@
               <p class="kx-src">Источник: {{ article.source }}</p>
             </article>
             <button type="button" class="btn btn-quiet mentor-flag" data-article="{{ article.number }}">{{ flags.texts.off }}</button>
+            {% if voice and approval.approves(chapter.number) %}<button type="button" class="btn btn-quiet mentor-listen" data-article="{{ article.number }}" aria-pressed="false" hidden>{{ icon("sound", 16) }}<span>{{ voice.texts.listen }}</span></button>{% endif %}
             {% endfor %}
           </section>
           {% endfor %}
@@ -119,4 +124,6 @@
 {% if codex %}<script type="application/json" id="mentor-flags-state">{{ flags | tojson }}</script>
 <script src="/staff/static/mentor_flags.js?v={{ mentor_flags_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/mentor_codex.js?v={{ mentor_codex_js_version }}" defer></script>
+{% if codex and voice %}<script type="application/json" id="mentor-voice-state">{{ voice | tojson }}</script>
+<script src="/staff/static/mentor_voice.js?v={{ mentor_voice_js_version }}" defer></script>{% endif %}
 {% endblock %}

@@ -41,7 +41,8 @@ spec 0043) — иначе забытый выезд держал бы комна
 `expire_quotes()` — «Истекло» у отправленных коммерческих предложений, чей срок
 прошёл (spec 0106 §4), и `release_orphaned_work()` — открытые запросы менеджера, у которого
 сняли доступ без «Передать дела», — в «Без ответственного» (spec 0108 §4), и `run_task_rules()` —
-сроки и задачи отдела продаж по правилам (spec 0098 §8). Раз в
+сроки и задачи отдела продаж по правилам (spec 0098 §8), и `settle_purchases()` — сверка
+закупок с их записками, чтобы сумма не осталась занятой (spec 0093 §4). Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
 со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058), следом —
 `sync_arrivals_from_pms()`: приглашения к заезду из отчёта заездов (spec 0101 §4), и
@@ -70,6 +71,8 @@ spec 0050 §6): раз в `worker_staff_push_interval_seconds` зовёт тел
 контуре (`STAFF_PUSH_VAPID_PRIVATE_KEY` пуст) — задачи нет. Та же задача раз в
 `worker_daily_summary_interval_seconds` шлёт утреннее уведомление о записках
 (`send_memo_digests`, spec 0077 §14.3) — по канону сводки дня: время отеля наступило.
+И письма до заезда (`run_arrival_letters_lane`, spec 0101 §6): `send_arrival_invites` раз в
+интервал сверки Opera — своей задачей, потому что письма дня по SMTP занимают минуты.
 
 Подписчики регистрируются здесь явно — это аналог include_router в app.py:
 новый модуль добавляет свою пару (событие, обработчик) в register_subscribers.
@@ -121,6 +124,7 @@ from hospitality.integrations.payments import build_payments
 from hospitality.integrations.pms import build_pms, purge_arrival_contacts
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.web_push import build_web_push
+from hospitality.modules.budgets import api as budgets_api
 from hospitality.modules.documents import api as documents_api
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.payments import api as payments_api
@@ -153,6 +157,7 @@ from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 from hospitality.shared.sentry import init_sentry
+from hospitality.staff_portal.budgets_purchase_sweep import settle_purchases
 from hospitality.staff_portal.memos_digest import send_memo_digests
 from hospitality.staff_portal.push_sweep import ERR_PUSH_SWEEP_FAILED, run_push_sweep
 
@@ -328,7 +333,7 @@ async def run_worker(iterations: int | None = None) -> None:
     set_pms(build_pms(get_settings(), max_guests=guests_api.MAX_GUESTS_PER_STAY))
     # Источник отметок табеля (spec 0096 §3): синхронизацию ведёт этот процесс.
     set_time_clock(build_time_clock(get_settings()))
-    # Почта отдела продаж (spec 0100 §3): чтение ящиков и отправка писем — здесь.
+    # Почта отдела продаж (spec 0100 §3) и письма до заезда (spec 0101 §6): отправка — здесь.
     set_mailbox(build_mailbox(get_settings()))
     # Сверка платежей с провайдером (spec 0112 §4) — здесь; у Fake своя память процесса.
     set_payments(build_payments(get_settings()))
@@ -337,7 +342,11 @@ async def run_worker(iterations: int | None = None) -> None:
     sender = build_telegram_sender(get_settings())
     alert_sender = build_alert_sender()
     register_subscribers(sender, alert_sender)
-    lanes = [asyncio.create_task(run_slow_lane()), asyncio.create_task(run_urgent_lane())]
+    lanes = [
+        asyncio.create_task(run_slow_lane()),
+        asyncio.create_task(run_urgent_lane()),
+        asyncio.create_task(run_arrival_letters_lane(alert_sender)),
+    ]
     if web_push_or_none() is not None:
         lanes.append(asyncio.create_task(run_push_lane()))
     try:
@@ -406,6 +415,24 @@ async def run_push_lane() -> None:
             except Exception:
                 logger.error("memo_digest_failed", error_code=ERR_PUSH_SWEEP_FAILED, exc_info=True)
             last_digest_at = now
+
+
+async def run_arrival_letters_lane(alert_sender: AlertSender | None) -> None:
+    """Письма до заезда (spec 0101 §6): проход раз в интервал сверки Opera, первый — через него.
+
+    Своя задача: полторы сотни писем по SMTP — минуты, а отвечающий по 30 с почтовый сервер
+    держал бы доставку заявок и пульс. Сбой отеля проход ловит сам; здесь — список отелей, БД.
+    """
+    while True:
+        await asyncio.sleep(max(1.0, get_settings().worker_pms_sync_interval_seconds))
+        try:
+            await prearrival_api.send_arrival_invites(alert_sender=alert_sender)
+        except Exception:
+            logger.error(
+                "arrival_letters_failed",
+                error_code=prearrival_api.ERR_PREARRIVAL_LETTERS_FAILED,
+                exc_info=True,
+            )
 
 
 async def _run_cycle(
@@ -587,6 +614,14 @@ async def _run_cycle(
                 logger.error(
                     "sales.task_pass_failed",
                     error_code=sales_api.ERR_SALES_TASK_RULES_FAILED,
+                    exc_info=True,
+                )
+            try:
+                await settle_purchases()
+            except Exception:  # тот же класс шага — сбой отеля ловит сам проход; здесь — БД
+                logger.error(
+                    "budgets.pair_check_failed",
+                    error_code=budgets_api.ERR_BUDGET_PAIR_CHECK_FAILED,
                     exc_info=True,
                 )
             last_stay_auto_checkout_at = now

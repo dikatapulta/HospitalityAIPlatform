@@ -20,3 +20,4 @@
 .budgets-bar-over::-moz-progress-bar { background: var(--danger); }
 .budgets-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .budgets-owners { max-height: 280px; overflow-y: auto; }
+.budgets-over-badge { color: var(--danger); white-space: nowrap; }
