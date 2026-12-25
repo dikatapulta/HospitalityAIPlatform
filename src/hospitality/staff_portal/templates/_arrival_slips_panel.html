@@ -8,7 +8,7 @@
   <p class="hint">Листок с QR к заезду: приложите к регистрационной карте по номеру брони. В день заезда гость сканирует QR и вводит номер комнаты.</p>
   {% if slips.due %}
   <form method="post" action="/staff/{{ tenant_slug }}/checkin/slips">
-    <button type="submit" class="btn btn-primary">Листки на сегодня — <span class="num">{{ slips.due }}</span></button>
+    <button type="submit" class="btn btn-primary">Листки на сегодня — {{ slips.due }}</button>
   </form>
   {% else %}
   <p class="empty-sub">{{ slips.nothing }}</p>

@@ -18,14 +18,16 @@ from datetime import timedelta
 
 import pytest
 from httpx import AsyncClient, Response
+from sqlalchemy import select
 
 from hospitality.integrations.pms import FakePmsAdapter
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.prearrival.api import ArrivalEntryOutcome, LinkDelivery
+from hospitality.modules.prearrival.models import ArrivalInvite, ArrivalLink
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import StaffRole
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.ports.pms import pms_or_none, set_pms
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import arrival_slip_sheets, arrival_slips
@@ -127,7 +129,7 @@ async def test_day_pack_prints_todays_arrivals_without_a_paper_link(
     await check_in_booking(pms, desk, "305", "5")  # уже заселён — листок из карточки
     await prearrival_api.sync_arrivals_from_pms()
     page = await client.get(CHECKIN)
-    assert re.search(r'Листки на сегодня — <span class="num">2</span>', page.text)
+    assert "Листки на сегодня — 2<" in page.text
 
     printed = await client.post(f"{CHECKIN}/slips")
 
@@ -144,15 +146,24 @@ async def test_day_pack_prints_todays_arrivals_without_a_paper_link(
 async def test_two_desks_do_not_print_the_same_pack_twice(
     pms: FakePmsAdapter, desk: uuid.UUID
 ) -> None:
-    await report(pms, desk, *((str(n), today()) for n in range(100, 106)))
+    """Первая печать ещё не закончила запись: вторая ждёт её и видит уже выпущенные листки."""
+    await report(pms, desk, ("101", today()), ("102", today()))
+    with tenant_context(desk):
+        async with session_scope() as first_desk:
+            locked = await first_desk.scalars(select(ArrivalInvite).with_for_update())
+            for invite in locked:
+                first_desk.add(
+                    ArrivalLink(
+                        invite_id=invite.id,
+                        token_hash=prearrival_api.hash_arrival_token(invite.booking_ref),
+                        delivered_via=LinkDelivery.PAPER,
+                    )
+                )
+            second_desk = asyncio.create_task(prearrival_api.issue_day_slips())
+            await asyncio.sleep(0.5)
+            assert not second_desk.done()
 
-    async def pack() -> list[str]:
-        with tenant_context(desk):
-            return [slip.booking_ref for slip in await prearrival_api.issue_day_slips()]
-
-    first, second = await asyncio.gather(pack(), pack())
-
-    assert sorted(first + second) == [str(n) for n in range(100, 106)]
+        assert await second_desk == []
 
 
 async def test_sheets_hold_twelve_slips_in_order(pms: FakePmsAdapter, desk: uuid.UUID) -> None:
