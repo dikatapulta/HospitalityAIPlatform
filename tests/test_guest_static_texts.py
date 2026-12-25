@@ -16,7 +16,7 @@ import pytest
 from hospitality.ai import action_execution, orchestrator, unanswered_question
 from hospitality.ai.tools import cancel_service_request, create_service_request, escalate_to_staff
 from hospitality.channels.common import chat_limits, guest_turn
-from hospitality.channels.web import letter_optout, page, service
+from hospitality.channels.web import page, service
 
 # Буквы, которых нет в русском алфавите: по ним строку узнаёт как казахскую.
 _KK_LETTERS = re.compile("[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")
@@ -39,10 +39,6 @@ TEXTS: dict[str, str] = {
     "резерв: факта нет": unanswered_question._UNANSWERED_TEXT,
     "резерв: заявка создана": create_service_request.DONE_TEXT,
     "резерв: заявка отменена": cancel_service_request.DONE_TEXT,
-    "письма: страница отказа": letter_optout._ASK,
-    "письма: отказ записан": letter_optout._DONE,
-    "письма: ссылка не действует": letter_optout._UNKNOWN,
-    "письма: много попыток": letter_optout._TOO_MANY,
     "резерв: сотрудник позван": escalate_to_staff.FALLBACK_REPLY,
 }
 

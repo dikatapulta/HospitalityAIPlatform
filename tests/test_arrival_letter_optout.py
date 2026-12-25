@@ -20,6 +20,7 @@ from sqlalchemy import func, select, update
 from structlog.testing import capture_logs
 
 from hospitality.app import create_app
+from hospitality.channels.web import letter_optout
 from hospitality.integrations.mailbox import FakeMailboxAdapter
 from hospitality.integrations.pms import FakePmsAdapter
 from hospitality.modules.prearrival import api as prearrival_api
@@ -46,6 +47,10 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     FakeRateLimitRedis,
     canonical_database,
     migrated_database_name,
+)
+
+from tests.test_guest_static_texts import (
+    test_static_guest_text_is_kazakh_russian_english as speaks_three_languages,
 )
 
 send = prearrival_api.send_arrival_invites
@@ -98,6 +103,14 @@ async def optouts(hotel: uuid.UUID) -> int:
     with tenant_context(hotel):
         async with session_scope() as session:
             return await session.scalar(select(func.count()).select_from(ArrivalOptout)) or 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [letter_optout._ASK, letter_optout._DONE, letter_optout._UNKNOWN, letter_optout._TOO_MANY],
+)
+def test_page_speaks_kazakh_russian_and_english(text: str) -> None:
+    speaks_three_languages(text)
 
 
 async def test_get_changes_nothing_and_shows_the_button(
