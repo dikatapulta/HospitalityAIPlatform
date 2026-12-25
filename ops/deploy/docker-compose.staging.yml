@@ -333,6 +333,10 @@ services:
       # «Отель и рынок» обзора «Продаж» (issue #1525, spec 0100 §8): умолчание false —
       # блока и загрузки нет; гостевая копия — по слову основателя. Читает только app.
       ENABLE_SALES_MARKET_REPORT: ${ENABLE_SALES_MARKET_REPORT:-false}
+      # «Ссылка на оплату» у вехи «Продаж» (issue #1528, spec 0100 §6): умолчание false —
+      # кнопки нет; работает только вместе с ENABLE_ONLINE_PAYMENTS. Гостевая копия — после
+      # настоящего адаптера и слова основателя. Читает только app.
+      ENABLE_SALES_PAYMENT_LINKS: ${ENABLE_SALES_PAYMENT_LINKS:-false}
       WEATHER_BACKEND: ${WEATHER_BACKEND:-met_norway}
       EXCHANGE_RATES_BACKEND: ${EXCHANGE_RATES_BACKEND:-nbk}
       # Источник проживаний (spec 0058 §2.1): адаптер Opera — маршрут приёма

@@ -28,6 +28,7 @@ from hospitality.modules.mentor.codex import (
     parse_codex,
 )
 from hospitality.modules.mentor.flags import drop_stale_flags
+from hospitality.modules.mentor.lesson_upkeep import sync_lessons
 from hospitality.modules.mentor.models import MentorCodex, MentorCodexArticle
 from hospitality.modules.mentor.schemas import (
     CodexArticleDraft,
@@ -71,7 +72,8 @@ async def replace_codex(
     без векторов (сид демо-тенанта): их досчитает `ai/mentor` перед поиском.
     Две загрузки разом упорядочивает блокировка строки кодекса (upsert): вторая
     ждёт первую и заменяет её статьи своими. Отметки «Неточность в статье» статей,
-    чей текст изменился, снимаются той же транзакцией (spec 0072 §6).
+    чей текст изменился, снимаются той же транзакцией (spec 0072 §6), и ею же расписание
+    «Урока дня» переходит на новую редакцию (spec 0114 §5).
     """
     codex = _parse(files)
     drafts = _drafts(codex)
@@ -96,6 +98,7 @@ async def replace_codex(
             .on_conflict_do_update(index_elements=["tenant_id"], set_=values)
         )
         await drop_stale_flags(session, drafts)
+        await sync_lessons(session, drafts)
         await session.execute(delete(MentorCodexArticle))
         vectors: Sequence[list[float] | None] = embeddings or [None] * len(drafts)
         session.add_all(

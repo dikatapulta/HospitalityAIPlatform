@@ -88,7 +88,10 @@ NOT_REDELIVERED = {
     # Онлайн-оплата заказа в номер (spec 0112 §5): повтор доставки второй отметки и второй
     # строки журнала не даёт — `mark_request_paid_online` отвечает `already_marked`; повтор —
     # в тестах модуля (`room_service/tests/test_online_payment.py`), в сценарии заказов нет.
+    # Второй подписчик и оплата на другую сумму — ссылка вехи «Продаж» (spec 0100 §6): ключ
+    # поступления — id платежа, повтор — `sales/tests/test_payment_links.py`.
     "payment.succeeded",
+    "payment.amount_differs",
     # Выезд гостя с открытым хвостом (spec 0103 §5): повтор доставки второй отметки не ставит —
     # обновляется только пустой `guest_left_at`; повтор — в тестах модуля
     # (`shift_handover/tests/test_tails.py`,

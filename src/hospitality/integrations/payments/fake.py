@@ -5,7 +5,8 @@
 Сценарии, которые у настоящего провайдера делает гость на его странице, здесь — методы
 `pay`, `decline`, `expire`: каждый возвращает подписанное уведомление (`SignedNotification`),
 которое тест или страница staging (`fake_page.py`) доставляет на вебхук. `unavailable` —
-провайдер «лёг»: каждый метод порта отвечает `PaymentProviderUnavailableError`.
+провайдер «лёг»: каждый метод порта отвечает `PaymentProviderUnavailableError`. Отзыв ссылки
+Fake умеет; `capabilities=frozenset()` — провайдер, который не умеет.
 
 Состояние — память процесса: на staging один процесс uvicorn, воркер этих платежей не видит
 (сверка там получает «не найден» и ждёт уведомления).
@@ -25,6 +26,7 @@ from datetime import datetime
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.payments import (
     NotificationSignatureError,
+    PaymentCapability,
     PaymentCreate,
     PaymentLink,
     PaymentNotFoundError,
@@ -71,7 +73,9 @@ class FakePaymentAdapter:
         base_url: str = "http://testserver",
         secret: bytes | None = None,
         clock: Callable[[], datetime] = utc_now,
+        capabilities: frozenset[PaymentCapability] = frozenset(PaymentCapability),
     ) -> None:
+        self.capabilities = capabilities
         self._base_url = base_url.rstrip("/")
         self._secret = secret if secret is not None else secrets.token_bytes(32)
         self._clock = clock
@@ -100,7 +104,20 @@ class FakePaymentAdapter:
 
     async def get_payment(self, provider_payment_id: str) -> PaymentState:
         self._ensure_available()
+        return self._state(self._find(provider_payment_id))
+
+    async def cancel_payment(self, provider_payment_id: str) -> PaymentState:
+        self._ensure_available()
+        if PaymentCapability.CANCEL not in self.capabilities:
+            raise PaymentRejectedError("this provider cannot cancel a payment link")
         payment = self._find(provider_payment_id)
+        if payment.status is ProviderPaymentStatus.PENDING:
+            payment.status = ProviderPaymentStatus.CANCELLED
+            payment.updated_at = self._clock()
+        return self._state(payment)
+
+    @staticmethod
+    def _state(payment: FakePayment) -> PaymentState:
         return PaymentState(
             provider_payment_id=payment.provider_payment_id,
             status=payment.status,

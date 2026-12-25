@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from hospitality.modules.sales.client_models import ClientKind
 from hospitality.modules.sales.mail_models import DeliveryState, MessageDirection
 from hospitality.modules.sales.models import InquirySource, InquiryStatus
-from hospitality.modules.sales.money_models import ReceiptDirection
+from hospitality.modules.sales.money_models import ReceiptDirection, ReceiptSource
 from hospitality.modules.sales.quote_models import QuoteStatus
 from hospitality.modules.sales.timeline_models import NoteKind
 
@@ -128,6 +128,7 @@ class TimelineEntry(BaseModel):
     rows_count: int | None = None
     amount: Decimal | None = None
     receipt_direction: ReceiptDirection | None = None
+    receipt_source: ReceiptSource | None = None
     # Перенос письма и объединение: строка ушла из этого запроса в другой (иначе — пришла сюда).
     away: bool = False
     moved: dict[str, int] = {}

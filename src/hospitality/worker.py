@@ -278,6 +278,10 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # Онлайн-оплата заказа в номер (spec 0112 §5): «Оплачено» по `payment.succeeded`;
     # повтор доставки — без второй отметки (`mark_request_paid_online`).
     subscribe(payments_api.PaymentSucceeded, room_service_api.on_payment_succeeded)
+    # Оплата по ссылке вехи «Продаж» (spec 0100 §6) — поступлением, и на другую сумму тоже;
+    # повтор доставки второй строки не прибавляет (ключ — id платежа).
+    subscribe(payments_api.PaymentSucceeded, sales_api.receipt_on_link_payment)
+    subscribe(payments_api.PaymentAmountDiffers, sales_api.receipt_on_link_payment)
     # Выезд гостя с открытым хвостом передачи смены (spec 0103 §5): отметка хвостам его
     # проживания; повтор доставки отметку не ставит дважды (пустой `guest_left_at`).
     subscribe(guests_api.StayCheckedOut, shift_handover_api.on_stay_checked_out)

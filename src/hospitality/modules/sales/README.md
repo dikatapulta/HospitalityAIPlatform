@@ -33,6 +33,9 @@
 | `client_models.py` | `SalesClient`, `SalesContact`, `SalesAgreement` (миграция 0106), `SalesClientRequisites` (0113) — тенантные, RLS-канон; `ClientKind` (`company`, `agency`, `private`). «Что помнить» — шифртекст |
 | `models.py` | `SalesInquiry` (роли сделки и ссылка на строку витрины — 0113), `SalesMilestone`, `SalesPayment` — веха (0106; версия предложения, номер счёта, номер записки, «Продолжить без полной оплаты» — 0116); `SalesHandover`, `SalesAvailabilityCheck`, `SalesSubstitution` (0113); `InquiryKind`, `InquirySource`, `InquiryStatus`, `PaymentKind`. Номер — UNIQUE в отеле, причина отказа — ровно у `lost` (CHECK), одна строка витрины — один запрос |
 | `money_models.py` | `SalesReceipt` — поступление, `SalesReceiptAllocation` — распределение с подтверждением (миграция 0116); `ReceiptDirection` (`in`, `out`), `ReceiptSource` (`manual`, `accounting`, `provider`), `ReceiptState` (`received`, `foreign`, `duplicate`). Ключ повтора — (отель, источник, внешний id) кроме `manual`; распределено не больше суммы — CHECK |
+| `payment_links.py`, `link_schemas.py` | «Ссылка на оплату» вехи (spec 0100 §6, #1528; при `ENABLE_SALES_PAYMENT_LINKS` и онлайн-оплате): выпустить на неотнесённую часть вехи до конца дня срока (`work`; компании с договором — 045), состояния ссылок вехи из журнала `payments`, отозвать рукой и вслед за действием — закрытие запроса, новая принятая версия, правка суммы или срока, подтверждённые деньги |
+| `link_receipts.py` | Подписчик `payment.succeeded` и `payment.amount_differs`: оплата по ссылке — поступление `provider` без автора, ключ — id платежа; записывается и при выключенном разделе |
+| `link_refunds.py` | «Вернуть клиенту» по ссылке (`confirm_payment`, номер записки, окно подтверждения; запрос в любом статусе): веха возврата → `payments.refund_payment` с id вехи ключом → поступление `out`, отнесённое и подтверждённое; «Повторить возврат» тем же ключом |
 | `quote_models.py` | `SalesQuote`, `SalesQuoteLine` (миграция 0112); `QuoteStatus`, `QuoteLineKind`, `EventLineKind`. Одна «живая» и одна принятая версия на запрос — частичные уникальные индексы |
 | `group_models.py` | `SalesGroup` — сроки рукой, `SalesRoomingVersion`, `SalesRoomingRow` (результат PMS — CHECK «причина ровно у `rejected`»), `SalesSheet` — версия листа для служб, `SalesSheetAck` — «Принято» службы (миграция 0119); `PmsRowStatus` (`accepted`, `rejected`, `manual`) |
 | `group_schemas.py` | Сроки (`DeadlineKey`, надписи), версия списка и замечания, «Что изменилось» (`RoomingDiff`), отметка PMS по строкам, лист (`SheetInput`, `SheetRead`, черновик), страница служб, «ночь × категория» |
@@ -154,6 +157,10 @@
 - **Группа и передача:** `transfer_to_booking`, `keep_in_sales`, `transfer_summary`,
   `find_similar_inquiries`, `link_same_group`, `mark_different_groups`, `list_same_group`,
   `same_group_losses`, `counts_as_loss`.
+- **Ссылка на оплату** (spec 0100 §6): `payment_links_enabled`, `issue_payment_link`, `revoke_payment_link`,
+  `inquiry_payment_links` (веха → ссылки и можно ли выпустить новую), подписчик `receipt_on_link_payment`;
+  возврат — `begin_link_refund` / `refund_by_link` (`LinkRefundCreate` или `LinkRefundRetry`),
+  `receipt_refunds` — что ещё можно вернуть и что провайдер не подтвердил.
 - **Деньги:** вехи `add_payment`, `update_payment`, `list_payments`, `begin_add_refund` /
   `add_refund`, `continue_without_full_payment`; поступления `record_receipt`, `ingest_receipts`
   (снимок порта, без актёра), `get_receipt`, `mark_receipt_foreign`, `link_same_receipt`,
@@ -336,9 +343,10 @@ NULL, частный заказчик — «Частный заказчик (о�
 
 `platform` (конфиг, отметка доступа, утверждающие отдела, шифрование полей, файлы — логотип, имя
 и должность менеджера), `shared` (БД, события, метрики, логи, шрифт PDF); `fpdf2` — PDF;
-`requests.api` — заявка при передаче в бронирование, как у `showroom`; порт `shared/ports/mailbox.py` —
-ящик отдела, порт `shared/ports/market_report.py` — разбор отчёта о рынке, направление «продажи»
-порта 1С `shared/ports/accounting/sales.py` — листы для 1С, порт `shared/ports/pms.py` — отчёты Opera
+`requests.api` — заявка при передаче в бронирование, как у `showroom`; `payments.api` — ссылка
+на оплату вехи, её отзыв и возврат; порт `shared/ports/mailbox.py` — ящик отдела, порт
+`shared/ports/market_report.py` — разбор отчёта о рынке, направление «продажи» порта 1С
+`shared/ports/accounting/sales.py` — листы для 1С, порт `shared/ports/pms.py` — отчёты Opera
 и файл списка гостей (адаптеры кладёт composition root). Модуль не знает `ai/`,
 `channels/` и `integrations/`.
 
@@ -389,6 +397,9 @@ NULL, частный заказчик — «Частный заказчик (о�
 сверка с Opera своих логов не пишет: код блока и компания в журнал не идут.
 Отчёт о рынке (#1525): метрика `sales_market_reports_total{outcome}` (`stored`, `unreadable`), логи
 `sales.market_report_uploaded` (период, адаптер, кто) и `sales.market_report_unreadable` (060) — без чисел.
+Ссылка на оплату (#1528): метрика `sales_payment_links_total{tenant_id, outcome}` (`issued`, `refused`, `revoked`,
+`revoke_failed`, `paid`, `refunded`, `refund_failed`), логи `sales.payment_link_issued`, `sales.payment_link_revoked`
+(чем кончилось и почему), `sales.payment_link_paid`, `sales.link_refund` — id и исход, без адреса ссылки и сумм.
 Листы для 1С (#1520): метрика `sales_accounting_files_total{kind, outcome}` (`invoice`, `sale_lines`;
 `exported`, `refused`), логи `sales.invoice_data_exported`, `sales.sale_lines_exported` (id, число строк,
 кто) и `sales.invoice_data_rejected`, `sales.sale_lines_rejected` (090, 091: типы ошибок проверки —
@@ -404,5 +415,7 @@ NULL, частный заказчик — «Частный заказчик (о�
 - **Новая таблица со ссылкой на запрос или клиента** — строка в `timeline.IN_TIMELINE` или
   `NOT_IN_TIMELINE`, в `merge.MOVED` или `STAYS`, в `client_merge.CLIENT_MOVED` и перенос в
   объединении; иначе тесты ленты и объединения красные.
+- **Новое место, закрывающее запрос или меняющее, сколько должен клиент**, — после транзакции
+  `payment_links.revoke_inquiry_links` или `revoke_links_of`: иначе живая ссылка возьмёт лишние деньги.
 - **Новое место, меняющее статус запроса**, — через `status_journal.apply_status`: иначе в ленте
   смены не будет.

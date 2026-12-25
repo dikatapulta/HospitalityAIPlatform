@@ -17,7 +17,7 @@ from hospitality.modules.payments import api as payments_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.platform.models import Tenant
 from hospitality.shared.db import platform_session_scope
-from hospitality.shared.ports.payments import PaymentCreate, PaymentLink
+from hospitality.shared.ports.payments import PaymentCapability, PaymentCreate, PaymentLink
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
     _clean_log_context,
     _isolated_event_subscribers,
@@ -47,6 +47,7 @@ class FakePayments(Protocol):
     и в тестах (контракт import-linter); канон `modules/memos/tests/test_attachments.py`."""
 
     backend: str
+    capabilities: frozenset[PaymentCapability]
     unavailable: bool
     create_calls: int
 

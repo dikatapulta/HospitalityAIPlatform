@@ -29,6 +29,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /channels/whatsapp/webhook": (404, 404),
     "POST /channels/whatsapp/webhook": (404, 404),
     "POST /payments/notifications/{tenant_slug}": (404, 404),
+    "GET /payments/return": (404, 404),
     "GET /g/static/almaty-wallpaper.jpg": (200, 200),
     "GET /g/static/chat-icon-180.png": (200, 200),
     "GET /g/static/chat-icon-192.png": (200, 200),
@@ -293,7 +294,10 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/sent": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/market-report": (403, 403),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}": (401, 404),
+    # Ссылка на оплату вехи (spec 0100 §6): «Продажи» на копии выключены — 404.
+    "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}/link": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}/waive": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/payment-links/{link_id}/revoke": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/answer": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/approve": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/quotes/{quote_id}/return": (422, 422),
