@@ -28,6 +28,7 @@ from hospitality.tools.alerter_metrics import (
     sum_server_errors,
 )
 from hospitality.tools.alerter_offsite import OffsiteProbe
+from hospitality.tools.alerter_prearrival import read_form_overdue
 from hospitality.tools.alerter_raid import RaidProbe
 from hospitality.tools.alerter_retention import read_guest_text_ages
 from hospitality.tools.alerter_unaddressed import SeriesKey, read_unaddressed_escalations
@@ -88,6 +89,8 @@ class ProbeResult:
     # Возраст старейшего текста гостя по тенантам (issue #410); None — /metrics
     # не ответил, пустой словарь — снимок стёрт (БД): оба — «не знаю».
     guest_text_ages: dict[str, float] | None
+    # Просрочка нестёртых анкет до заезда по тенантам (spec 0104 §6) — те же правила.
+    prearrival_form_overdue: dict[str, float] | None
     # Каталог бэкапов (issue #106); None — линия выключена (ALERT_BACKUP_DIR
     # пуст: dev, CI). Здесь, в отличие от полей выше, None НЕ значит «не знаю»:
     # «не знаю» про бэкап — это BackupProbe с readable=False, и он алертит.
@@ -163,6 +166,7 @@ def probe_application(
             unaddressed_escalations=None,
             forgotten_requests=None,
             guest_text_ages=None,
+            prearrival_form_overdue=None,
             backup=backup,
             disk=disk,
             offsite=offsite,
@@ -210,6 +214,7 @@ def probe_from_metrics(
         unaddressed_escalations=read_unaddressed_escalations(metrics_text),
         forgotten_requests=read_forgotten_requests(metrics_text),
         guest_text_ages=read_guest_text_ages(metrics_text),
+        prearrival_form_overdue=read_form_overdue(metrics_text),
         backup=backup,
         disk=disk,
         offsite=offsite,

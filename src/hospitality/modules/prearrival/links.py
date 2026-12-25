@@ -285,6 +285,7 @@ async def _remember_attach(invite_id: uuid.UUID, stay_id: uuid.UUID) -> None:
         invite = await session.get(ArrivalInvite, invite_id)
         if invite is not None:
             invite.attached_stay_id = invite.attached_stay_id or stay_id
+            invite.attached_at = invite.attached_at or now
             invite.stay_seen_at = invite.stay_seen_at or now
 
 
