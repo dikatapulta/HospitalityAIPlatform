@@ -140,6 +140,12 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/chat-look/logo": (403, 403),
     "POST /staff/{tenant_slug}/api/chat-look/logo/remove": (401, 200),
     "GET /staff/{tenant_slug}/api/chat-look/preview": (422, 422),
+    # Анкета до заезда (spec 0104 §5, #1555): на копии `prearrival.form_enabled` выключен — 404.
+    "POST /staff/{tenant_slug}/api/checkin/forms/{invite_id}/begin": (422, 422),
+    "POST /staff/{tenant_slug}/api/checkin/forms/{invite_id}/complete": (422, 422),
+    "POST /staff/{tenant_slug}/api/checkin/forms/{invite_id}/discard": (422, 422),
+    "POST /staff/{tenant_slug}/api/checkin/forms/{invite_id}/document": (401, 404),
+    "POST /staff/{tenant_slug}/api/checkin/forms/{invite_id}/reviewed": (422, 422),
     "POST /staff/{tenant_slug}/api/demo-data": (404, 404),
     "POST /staff/{tenant_slug}/api/floors": (422, 422),
     "POST /staff/{tenant_slug}/api/guest-undelivered/{request_id}/resolve": (401, 200),
@@ -376,6 +382,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/checkin": (303, 200),
     "POST /staff/{tenant_slug}/checkin": (303, 422),
     # Листки по броням (spec 0101 §5): на копии ссылки заезда у отеля выключены.
+    "GET /staff/{tenant_slug}/checkin/forms/{invite_id}": (303, 404),
     "POST /staff/{tenant_slug}/checkin/slip": (303, 404),
     "POST /staff/{tenant_slug}/checkin/slips": (303, 404),
     "GET /staff/{tenant_slug}/conversations": (404, 404),
