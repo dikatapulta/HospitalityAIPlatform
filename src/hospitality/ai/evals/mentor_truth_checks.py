@@ -55,7 +55,7 @@ _WORDS: Final = {
 }
 # Ссылка на статью в любой записи: «[Статья 2]», «Статьи 1 и 2», «(статья 3)».
 _ARTICLE: Final = re.compile(
-    r"\bстать\w*\s*№?\s*(\d+(?:-\d+)?(?:\s*(?:,|и)\s*(?:стать\w*\s*)?\d+(?=\s*[\],;)и]))*)",
+    r"\b(?:стать\w*|ст\.)\s*№?\s*(\d+(?:-\d+)?(?:\s*(?:,|и)\s*(?:стать\w*\s*)?\d+(?=\s*[\],;)и]))*)",
     re.IGNORECASE,
 )
 # Номера, которые числом правила не бывают: статья, глава, пункт, шаг, маркер списка.
@@ -69,7 +69,7 @@ _DIGITS: Final = re.compile(r"\d+")
 
 def numbers(text: str) -> set[int]:
     """Числа текста — цифрами и словами; «14:00» — это 14, нумерация и ссылки не в счёт."""
-    text = _NUMBERING.sub(" ", _ARTICLE.sub(" ", text))
+    text = _NUMBERING.sub(" ", _ARTICLE.sub(" ", text.replace("*", "")))
     text = re.sub(r"(\d)[:.]00\b", r"\1", text)
     found = {int(value) for value in _DIGITS.findall(text)}
     return found | {value for value, pattern in _WORDS.items() if pattern.search(text)}

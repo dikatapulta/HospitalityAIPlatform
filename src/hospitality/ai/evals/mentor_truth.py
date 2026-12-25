@@ -243,7 +243,11 @@ def main() -> None:
     # Назначение `mentor` включено моделью прогона: пустая модель — ERR-AI-006.
     os.environ["LLM_MODEL_MENTOR"] = model
     get_settings.cache_clear()
-    models = Models(chat=provider_for_model(model), streaming=streaming_provider_for_model(model))
+    try:
+        chat, streaming = provider_for_model(model), streaming_provider_for_model(model)
+    except ValueError as error:  # нет ключа, модели нет в прайс-листе или она без потока
+        sys.exit(f"{model}: {error}")
+    models = Models(chat=chat, streaming=streaming)
     report = asyncio.run(run(models, repeat))
     sys.exit(0 if report.passed else 1)
 
