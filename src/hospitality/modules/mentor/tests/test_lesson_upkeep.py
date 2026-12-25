@@ -232,6 +232,9 @@ async def test_question_about_the_previous_text_is_closed(
         assert (asked.lesson_on, asked.article.title) == (yesterday, VISIT[0])
 
         await lesson_codex(_porter((VISIT[0], f"По-новому. {LONG}"), COMPLAINT))
+        # Сегодняшний урок спросит ту же статью по-новому: прежний вопрос ему не достаётся.
+        lesson = await open_lesson(user, service_keys=[], today=TODAY)
+        assert lesson.current is not None and lesson.current.number == "4"
         with pytest.raises(AppError) as closed:
             await open_lesson_question(user)
         assert closed.value.code == ERR_MENTOR_NO_QUIZ_QUESTION
