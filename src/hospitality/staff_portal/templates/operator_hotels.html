@@ -1,8 +1,8 @@
 {# Панель оператора: «Отели» (spec 0097 §3) — все отели платформы. Контекст —
    operator_pages.hotels_page: строки operator_hotels.list_hotels, notice — плашка после
-   мастера или правки профиля. Название подключённого отеля ведёт в его профиль,
-   неподключённого — в мастер с его кодом («Продолжить подключение»). Колонка «До первого
-   гостя» — PR 6 плана §11. Своего JS нет. #}
+   мастера или правки профиля. Название подключённого отеля и «Готово N из M» ведут в его
+   чек-лист «До первого гостя» (§6), неподключённого — в мастер с его кодом («Продолжить
+   подключение»). Своего JS нет. #}
 {% extends "_operator_layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Отели — панель оператора{% endblock %}
@@ -20,7 +20,7 @@
 <div class="table-wrap">
 <table class="data-table">
   <thead>
-    <tr><th scope="col">Отель</th><th scope="col">Код</th><th scope="col">Подключён</th></tr>
+    <tr><th scope="col">Отель</th><th scope="col">Код</th><th scope="col">Подключён</th><th scope="col">До первого гостя</th></tr>
   </thead>
   <tbody>
     {% for hotel in hotels %}
@@ -28,6 +28,7 @@
       <td><a href="{{ hotel.href }}">{{ hotel.name }}</a></td>
       <td>{{ hotel.slug }}</td>
       <td>{% if hotel.connected %}{{ hotel.connected }}{% else %}{{ not_connected }} · <a href="{{ hotel.href }}">Продолжить подключение</a>{% endif %}</td>
+      <td>{% if hotel.progress %}<a href="{{ hotel.href }}">{{ hotel.progress }}</a>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>

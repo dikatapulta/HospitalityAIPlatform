@@ -4,8 +4,9 @@
 онбординг (`tenants.config IS NULL` — «Подключение не завершено», §6 FOUNDATION).
 Код нового отеля — формат `HOTEL_CODE_PATTERN` и не сегмент путей кабинета и гостя
 (`RESERVED_HOTEL_CODES`); отказ мастера — ERR-PLATFORM-016.
-Запросов к тенантным таблицам здесь нет — подсчёты чек-листа «До первого гостя» (§6)
-добавит PR 6 плана. Дата — по поясу отеля из его конфига (FOUNDATION §9); у отеля без
+Запросов к тенантным таблицам здесь нет. Для чек-листа «До первого гостя» (§6) — число
+людей по службам из платформенной `tenant_memberships` (`staff_by_service`): только числа,
+имён в ответе нет. Дата — по поясу отеля из его конфига (FOUNDATION §9); у отеля без
 конфига пояса нет, и дату он не показывает.
 """
 
@@ -25,7 +26,13 @@ from hospitality.platform.config import (
     TENANT_NOT_CONFIGURED_ERROR_CODE,
     load_tenant_config,
 )
-from hospitality.platform.models import Tenant
+from hospitality.platform.models import (
+    MembershipStatus,
+    Tenant,
+    TenantMembership,
+    User,
+    UserStatus,
+)
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -38,8 +45,9 @@ logger = get_logger(module=__name__)
 HOTEL_CODE_PATTERN: Final = re.compile(r"[a-z][a-z0-9-]{2,29}")
 # Неизменяемые сегменты путей `/staff/…` и `/g/…`: отель с таким кодом отрезал бы
 # себе вход, приглашения или статику. Полноту стережёт тест по маршрутам приложения
-# (`staff_portal/tests/test_operator_wizard.py`).
-RESERVED_HOTEL_CODES: Final = frozenset({"invite", "login", "logout", "reset", "static"})
+# (`staff_portal/tests/test_operator_form.py`). `new` — сегмент самой панели: чек-лист
+# `/operator/hotels/<код>` отеля с кодом `new` закрыл бы мастер `/operator/hotels/new`.
+RESERVED_HOTEL_CODES: Final = frozenset({"invite", "login", "logout", "new", "reset", "static"})
 # Мастер отказал коду: не того формата, сегмент путей (422) или уже занят (409).
 ERR_PLATFORM_HOTEL_CODE_REJECTED: Final = "ERR-PLATFORM-016"
 
@@ -95,6 +103,29 @@ async def hotel_by_code(slug: str) -> OperatorHotel | None:
         name=name,
         connected_on=created_at.astimezone(tz).date() if tz is not None else None,
     )
+
+
+async def staff_by_service(tenant_id: uuid.UUID) -> dict[str, int]:
+    """Сколько активных людей в каждой службе отеля: ключ службы → число (§6).
+
+    Активный — членство `active` у активной учётки, как у `has_active_manager`. Служб без
+    людей в ответе нет; у менеджера служб нет (spec 0045 §2). Считает Python: людей
+    в отеле — десятки, а массив служб у членства — несколько ключей."""
+    async with platform_session_scope() as session:
+        rows = await session.scalars(
+            select(TenantMembership.service_keys)
+            .join(User, User.id == TenantMembership.user_id)
+            .where(
+                TenantMembership.tenant_id == tenant_id,
+                TenantMembership.status == MembershipStatus.ACTIVE,
+                User.status == UserStatus.ACTIVE,
+            )
+        )
+        counts: dict[str, int] = {}
+        for keys in rows:
+            for key in set(keys):
+                counts[key] = counts.get(key, 0) + 1
+    return counts
 
 
 async def _hotel_timezone(session: AsyncSession, tenant_id: uuid.UUID) -> tzinfo | None:

@@ -7,8 +7,9 @@
 
 - `GET/POST /operator/login` — дверь: логин, пароль, код; любой отказ — один текст.
 - `POST /operator/logout` — выход; сессия кабинета отеля в том же браузере живёт.
-- `GET /operator` — «Отели» (§3); без живой сессии оператора — переход на вход.
-  Мастер «Подключить отель» и правка профиля — `operator_wizard.py` (§4).
+- `GET /operator` — «Отели» (§3) с колонкой «До первого гостя»; без живой сессии
+  оператора — переход на вход. Мастер «Подключить отель» и правка профиля —
+  `operator_wizard.py` (§4), чек-лист отеля и лист QR — `operator_hotel_page.py` (§6).
 
 CSRF-щит каждой формы — `browser.is_cross_origin` до чтения формы и до записи (канон
 `superadmin.py`); страницы — через `browser.html_page` (`PAGE_HEADERS`).
@@ -30,6 +31,7 @@ from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
 from hospitality.staff_portal import browser
+from hospitality.staff_portal.operator_checklist import checklist_progress
 from hospitality.staff_portal.rendering import render_page
 
 LOGIN_PATH: Final = "/operator/login"
@@ -38,14 +40,24 @@ HOTELS_PATH: Final = "/operator"
 NEW_HOTEL_PATH: Final = "/operator/hotels/new"
 
 
+def hotel_path(slug: str) -> str:
+    """Карточка подключённого отеля — чек-лист «До первого гостя» (§6)."""
+    return f"/operator/hotels/{slug}"
+
+
+def room_qr_path(slug: str) -> str:
+    """Лист QR на все номера отеля (§6, пункт «QR в номерах»)."""
+    return f"{hotel_path(slug)}/qr"
+
+
 def profile_path(slug: str) -> str:
     """Профиль подключённого отеля в панели (§4)."""
-    return f"/operator/hotels/{slug}/profile"
+    return f"{hotel_path(slug)}/profile"
 
 
 def manager_path(slug: str) -> str:
     """Шаг 5 мастера «Менеджер» подключённого отеля (§4 п. 5)."""
-    return f"/operator/hotels/{slug}/manager"
+    return f"{hotel_path(slug)}/manager"
 
 
 # Надписи — founder-review 2026-12-16-pr1194-operator-panel («Вход»).
@@ -54,6 +66,7 @@ _EMPTY: Final = "Введите логин, пароль и код."
 # Знакомого устройства у двери оператора нет — подсказки кабинета о нём здесь неверны.
 _RATE_LIMITED: Final = "Слишком много неудачных попыток входа. Подождите несколько минут."
 _NOT_CONNECTED: Final = "Подключение не завершено"
+PROGRESS: Final = "Готово {done} из {total}"
 # Строка над карточкой входа: оператор — не сотрудник отеля, «Кабинет персонала» каркаса
 # `_auth.html` ему неверен.
 _BRAND: Final = "Necturn"
@@ -180,19 +193,7 @@ async def hotels_page(request: Request, saved: str = "") -> Response:
     hotels = await operator_hotels.list_hotels()
     names = {hotel.slug: hotel.name for hotel in hotels}
     notice = _SAVED_NOTICE.format(name=names[saved]) if saved in names else None
-    rows = [
-        {
-            "name": hotel.name,
-            "slug": hotel.slug,
-            "connected": hotel.connected_on.strftime("%d.%m.%Y") if hotel.connected_on else "",
-            "href": (
-                profile_path(hotel.slug)
-                if hotel.connected_on
-                else f"{NEW_HOTEL_PATH}?{urlencode({'code': hotel.slug})}"
-            ),
-        }
-        for hotel in hotels
-    ]
+    rows = [await _hotel_row(hotel) for hotel in hotels]
     return browser.html_page(
         render_page(
             "operator_hotels.html",
@@ -204,3 +205,23 @@ async def hotels_page(request: Request, saved: str = "") -> Response:
             logout_action=LOGOUT_PATH,
         )
     )
+
+
+async def _hotel_row(hotel: operator_hotels.OperatorHotel) -> dict[str, str]:
+    """Строка «Отелей»: подключённый ведёт в чек-лист, неподключённый — в мастер."""
+    if hotel.connected_on is None:
+        href = f"{NEW_HOTEL_PATH}?{urlencode({'code': hotel.slug})}"
+        return {"name": hotel.name, "slug": hotel.slug, "connected": "", "href": href}
+    checklist = await checklist_progress(hotel)
+    progress = (
+        PROGRESS.format(done=checklist.done_count, total=len(checklist.items))
+        if checklist is not None
+        else ""
+    )
+    return {
+        "name": hotel.name,
+        "slug": hotel.slug,
+        "connected": hotel.connected_on.strftime("%d.%m.%Y"),
+        "href": hotel_path(hotel.slug),
+        "progress": progress,
+    }

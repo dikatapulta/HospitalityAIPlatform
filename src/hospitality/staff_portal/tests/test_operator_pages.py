@@ -40,6 +40,8 @@ OPERATOR_PATHS = (
     ("POST", "/operator/hotels/new"),
     ("GET", "/operator/hotels/demo-hotel/profile"),
     ("POST", "/operator/hotels/demo-hotel/profile"),
+    ("GET", "/operator/hotels/demo-hotel"),
+    ("GET", "/operator/hotels/demo-hotel/qr"),
 )
 
 

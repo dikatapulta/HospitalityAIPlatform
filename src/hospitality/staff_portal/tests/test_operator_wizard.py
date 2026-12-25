@@ -123,7 +123,7 @@ async def test_new_hotel_walks_four_steps_and_connects(
     manager_step = await client.get(saved.headers["location"])
     assert "Отель «Рассвет» подключён." in manager_step.text
     assert "Пригласить менеджера" in manager_step.text
-    assert "/operator/hotels/rassvet/profile" in (await client.get("/operator")).text
+    assert 'href="/operator/hotels/rassvet"' in (await client.get("/operator")).text
 
 
 @pytest.mark.parametrize(
