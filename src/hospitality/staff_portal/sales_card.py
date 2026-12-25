@@ -219,7 +219,7 @@ async def inquiry_context(
             read, quotes, actor, config, names, base=base, today=hotel_today(config)
         ),
         "money": await sales_money.card_money(read, actor, config, names, base=base, open_=open_),
-        "group": await sales_group.group_context(read, actor, config, names),
+        "group": await sales_group.group_context(read, actor, config, names, base=base),
         "accounting": await sales_accounting_view.card_accounting(read, actor, base=base),
         # Окно «Подтвердить оплату» (_memo_confirm.html): begin/complete — у поступления.
         "memos_api": f"/staff/{staff.tenant_slug}/api/sales/receipts",

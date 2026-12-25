@@ -53,9 +53,16 @@
 `months` — какие месяцы есть в файле); `None` — файлов этого вида ещё не было. Гостей и броней в них
 нет. Читает модуль `sales`: сторож свежести, сверка в карточке группы, «Сегменты» обзора.
 
+Наружу порт отдаёт один файл — список гостей группы для импорта в блок
+([spec 0100](../../../../docs/specs/0100-sales-integrations.md) §2, #1521; типы — `shared/ports/pms_rooming.py`):
+`render_rooming_list(block_code, rows)` — `ExportFile` ровно из переданных строк `PmsRoomingRow` (номер
+записи, фамилия и имя, даты, код категории, номер записи соседа); список, который PMS не разберёт
+(`check_rooming_list`), — `ValueError`. Файл не хранится и в PMS сам не уходит: импортирует его менеджер
+([рунбук](../../../../docs/runbooks/opera-rooming-import.md)). Кого в него класть, решает модуль `sales`.
+
 | Адаптер | Файл | Откуда снимок | Для чего |
 |---|---|---|---|
-| `FakePmsAdapter` | `fake.py` | память процесса: «дом отеля» двигают `check_in_room` / `check_out_booking` / `move_booking` / `set_departure`, снимок выпускает `publish()`; свободные номера, заезды и оплаты кладут сразу `set_availability()`, `set_arrivals()` и `set_payment_totals()`, отчёты «Продаж» — `set_availability_by_type()`, `set_blocks()` и `set_production()` | тесты, CI, локальный uvicorn (ADR-007) |
+| `FakePmsAdapter` | `fake.py` | память процесса: «дом отеля» двигают `check_in_room` / `check_out_booking` / `move_booking` / `set_departure`, снимок выпускает `publish()`; свободные номера, заезды и оплаты кладут сразу `set_availability()`, `set_arrivals()` и `set_payment_totals()`, отчёты «Продаж» — `set_availability_by_type()`, `set_blocks()` и `set_production()`; список гостей — JSON, импорт менеджером играют `import_rooming_list()`, `reject_rooming_guest()`, `rooming_guests()` | тесты, CI, локальный uvicorn (ADR-007) |
 | `OperaReportPmsAdapter` | `opera_report/` | файлы отчётов Opera, принятые маршрутами загрузки: снимок «кто в доме», свободные номера по ночам, отчёт заездов, наличие по категориям, блоки и выручка по источникам; последний файл каждого вида — в таблицах `pms_report_feeds` (миграции 0052, 0053), `pms_arrival_reports` (0140) и `pms_sales_feeds` (0145, 0148) | staging, гостевая копия |
 
 Правки «дома» Fake в снимок не попадают до `publish()`; каждый `publish()` — новый
@@ -78,6 +85,7 @@
 | `parse_sales.py` | `parse_availability_by_type` (ровно `date`, `room_type`, `free_rooms`; у каждой категории — каждая ночь подряд, 1…731) и `parse_blocks` (строка на блок и категорию, лишняя колонка — отказ) — spec 0100 §2; общие разделитель, даты и отказ — из `parse.py` |
 | `parse_production.py` | `parse_production` — выручка по источникам (spec 0100 §2): ровно `month`, `segment`, `source`, `company`, `room_nights`, `revenue`; пустая `company` — частные лица; от 1 до 24 месяцев, пустой файл — отказ |
 | `sales_feed.py`, `sales_models.py` | Файл «Продаж» → строки `PmsSalesFeed` и обратно в типы порта; `PmsSalesFeed` — строка на тенанта и вид (`SalesReport`: `availability_by_type`, `blocks`, `production`), RLS. Приём — `OperaReportPmsAdapter.accept_sales_report` |
+| `rooming_list.py` | `render_rooming_list_xml` — XML импорта «Rooming List Import» OPERA 5.6: запись на гостя, поля и дата `mm/dd/yyyy` по справке Oracle, знаки вне XML 1.0 убраны. Имена обёрток (`ROOT_TAG`, `RECORD_TAG`) справка не называет — предположение до сверки с образцом отеля |
 | `sales_router.py` | `POST …/opera-availability-by-type`, `…/opera-blocks` и `…/opera-production`: общий путь `router._accept` плюс раздел «Продажи» у отеля включён (иначе 409 `ERR-PMS-005`); ответ `{"accepted": true, "rows": N}`; счётчик частоты и метрика `pms_sales_report_uploads_total{report, outcome}` — свои |
 
 Файл любого вида принимается, только если у отеля `TenantConfig.pms_source: opera_report`
@@ -120,6 +128,6 @@
 номеров — `tests/test_pms_opera_parse.py`, маршруты, токен и сквозной путь до Stay —
 `tests/test_pms_opera_report.py`; отчёт заездов (разбор, маршрут, почта, стирание) —
 `tests/test_pms_opera_arrivals.py`. Отчёты «Продаж» — свой контрактный набор
-`tests/test_pms_sales_port.py`, разбор — `tests/test_pms_opera_sales_parse.py` и
+`tests/test_pms_sales_port.py`, файл списка гостей — `tests/test_pms_rooming_port.py`, разбор — `tests/test_pms_opera_sales_parse.py` и
 `tests/test_pms_opera_production_parse.py`, маршруты —
 `tests/test_pms_opera_sales_routes.py`.
