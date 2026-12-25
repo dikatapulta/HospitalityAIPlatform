@@ -113,6 +113,23 @@ def test_consent_text_matches_legal_doc(language: str) -> None:
     assert consent.raw_button_label(language) == expected_button
 
 
+@pytest.mark.parametrize("language", ["kk", "ru", "en"])
+def test_prearrival_consent_matches_legal_doc(language: str) -> None:
+    """Строка над «Отправить» анкеты до заезда — дословно документ (spec 0104 §3)."""
+    with open(CONSENT_DOC, encoding="utf-8") as handle:
+        line = re.search(rf"^- {language}: `(.+)`$", handle.read(), re.MULTILINE)
+    assert line is not None and consent.raw_prearrival_consent_text(language) == line.group(1)
+    shown = consent.prearrival_consent_text(language, tenant_slug="demo-hotel")
+    assert privacy_policy_url(tenant_slug="demo-hotel") in shown and "[" not in shown
+
+
+def test_policy_names_what_the_prearrival_form_asks() -> None:
+    """Политика на каждом языке называет анкету: без этого согласие под ней неполно."""
+    published = load_privacy_policy_markdown()
+    for form in ("келу алдындағы сауалнама", "анкеты до заезда", "pre-arrival form"):
+        assert published.count(form) >= 4, form
+
+
 def test_consent_text_substitutes_policy_url() -> None:
     """Плейсхолдер ссылки заменяется реальным URL: согласие без политики неполно."""
     text = consent.consent_text("ru")
