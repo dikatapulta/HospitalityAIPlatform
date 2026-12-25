@@ -79,7 +79,12 @@ async def test_only_approved_chapters_can_be_assigned(
     assert (draft.status_code, draft.json()["error"]["code"]) == (409, "ERR-MENTOR-006")
     unknown = await _post(portal.client, ASSIGN, {"chapters": [1], "service_keys": ["spa"]})
     assert (unknown.status_code, unknown.json()["error"]["code"]) == (422, "ERR-AUTH-015")
-    for body in ({"chapters": []}, {"service_keys": None}, {"chapters": [1], "service_keys": []}):
+    wrong: list[dict[str, object]] = [
+        {"chapters": []},
+        {"service_keys": None},
+        {"chapters": [1], "service_keys": []},
+    ]
+    for body in wrong:
         assert (await _post(portal.client, ASSIGN, body)).status_code == 422, body
 
     created = await _post(portal.client, ASSIGN, {"chapters": [1], "service_keys": ["reception"]})

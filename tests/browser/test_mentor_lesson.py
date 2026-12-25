@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Iterator
 
 import pytest
 
@@ -79,19 +80,28 @@ def _visible(selector: str) -> str:
     return f'Boolean(document.querySelector("{selector}")?.offsetParent)'
 
 
-def _open_lesson(live: Live) -> None:
-    """Раздел и урок у отеля, отметка согласия менеджера, глава 2 назначена всем."""
+async def _switch(live: Live, on: bool) -> None:
+    async with platform_session_scope() as session:
+        await mutate_tenant_config(
+            session,
+            live.tenant_id,
+            lambda config: config.model_copy(
+                update={"mentor_enabled": on, "mentor_lesson_enabled": on}
+            ),
+        )
+
+
+@pytest.fixture
+def lesson_hotel(live: Live) -> Iterator[Live]:
+    """Раздел и урок у отеля, отметка согласия менеджера, глава 2 назначена всем.
+
+    Отель у путей общий (`live`): на выходе урок выключен — его строка над вкладками сдвинула бы
+    страницу «Наставника» следующим тестам.
+    """
     manager = uuid.UUID(live.staff[0]["user_id"])
 
     async def prepare() -> None:
-        async with platform_session_scope() as session:
-            await mutate_tenant_config(
-                session,
-                live.tenant_id,
-                lambda config: config.model_copy(
-                    update={"mentor_enabled": True, "mentor_lesson_enabled": True}
-                ),
-            )
+        await _switch(live, on=True)
         await set_member_ai_consents(
             manager, live.tenant_id, [AiRecipient.OPENAI], actor_user_id=manager
         )
@@ -103,10 +113,12 @@ def _open_lesson(live: Live) -> None:
         )
 
     live.check(prepare)
+    yield live
+    live.check(lambda: _switch(live, on=False))
 
 
-def test_lesson_goes_from_the_rule_to_the_finish(tab: Tab, live: Live) -> None:
-    _open_lesson(live)
+def test_lesson_goes_from_the_rule_to_the_finish(tab: Tab, lesson_hotel: Live) -> None:
+    live = lesson_hotel
     tab.init_script(FETCH)
     staff_login(tab, live)
     lesson = f"{live.base}/staff/{live.slug}/mentor/lesson"

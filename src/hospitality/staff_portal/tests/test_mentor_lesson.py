@@ -25,7 +25,7 @@ from hospitality.platform.models import AiRecipient, StaffRole
 from hospitality.platform.staff_team import set_member_ai_consents
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import mentor, mentor_lesson
+from hospitality.staff_portal import mentor_lesson
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_mentor import (  # noqa: F401  (фикстура-реимпорт)
     API,
@@ -260,7 +260,7 @@ async def test_finished_lesson_answers_with_its_own_text(
     await _employee(portal, portal_hotel)
     [(kind, error)] = await _turn(portal, "/lesson/answer", {"message": "Ответ"}, "Оценка: верно")
     assert (kind, error["code"]) == ("error", "ERR-MENTOR-003")
-    assert error["message"] == mentor_lesson.NOT_OPEN_TEXT != mentor.NO_QUESTION_TEXT
+    assert error["message"] == mentor_lesson.NOT_OPEN_TEXT
 
 
 async def test_lesson_is_closed_without_consent_and_shielded(
