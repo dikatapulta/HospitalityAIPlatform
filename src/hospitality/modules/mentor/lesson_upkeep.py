@@ -22,7 +22,11 @@ from hospitality.modules.mentor.lesson_models import (
     MentorLessonItem,
 )
 from hospitality.modules.mentor.lesson_schedule import article_digest
-from hospitality.modules.mentor.models import MentorCodexArticle
+from hospitality.modules.mentor.models import (
+    ConversationMode,
+    MentorCodexArticle,
+    MentorConversation,
+)
 from hospitality.modules.mentor.schemas import CodexArticleDraft
 from hospitality.platform.config import load_tenant_config
 from hospitality.shared.db import utc_now
@@ -87,7 +91,8 @@ async def sync_lessons(session: AsyncSession, drafts: Sequence[CodexArticleDraft
     `drop_stale_flags`, — название статьи прежней редакции есть только в ней самой.
 
     Непройденный урок сегодняшнего дня сбрасывается и соберётся заново; пройденный остаётся:
-    второй урок и второе напоминание за день сотруднику не нужны. Уроков у отеля не было —
+    второй урок и второе напоминание за день сотруднику не нужны. Открытые вопросы урока
+    снимаются: они о прежнем тексте, а проверили бы ответ по новому. Уроков у отеля не было —
     конфиг (часовой пояс) не читается.
     """
     learned = set(await session.scalars(select(MentorLessonItem.article_number).distinct()))
@@ -98,6 +103,11 @@ async def sync_lessons(session: AsyncSession, drafts: Sequence[CodexArticleDraft
     today = utc_now().astimezone(config.tzinfo).date()
     await session.execute(
         delete(MentorLessonDay).where(MentorLessonDay.lesson_on >= today, UNFINISHED)
+    )
+    await session.execute(
+        update(MentorConversation)
+        .where(MentorConversation.mode == ConversationMode.LESSON)
+        .values(quiz_article_number=None, quiz_question=None)
     )
     old = [
         EditionArticle(number, title, article_digest(title, body, source))

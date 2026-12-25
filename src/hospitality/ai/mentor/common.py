@@ -62,6 +62,12 @@ class MentorDelta(BaseModel):
     text: str
 
 
+class MentorStep(BaseModel):
+    """Событие до первого куска вопроса: что показать над ним (урок дня — `lesson.LessonStep`)."""
+
+    type: Literal["step"] = "step"
+
+
 class MentorDone(BaseModel):
     """Последнее событие: весь ответ и его источники; диалог к этому моменту записан."""
 
@@ -70,7 +76,7 @@ class MentorDone(BaseModel):
     sources: list[MentorSource]
 
 
-MentorEvent = MentorDelta | MentorDone
+MentorEvent = MentorDelta | MentorStep | MentorDone
 
 
 @dataclass(frozen=True)

@@ -137,6 +137,23 @@
 .mentor-result-pass { color: var(--ok); background: linear-gradient(var(--ok-soft), var(--ok-soft)), var(--panel); }
 .mentor-result-fail { color: var(--danger); background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--panel); }
 
+/* «Урок дня» (spec 0114 §7): правило — текст статьи как в кодексе, с его строками. */
+.mentor-rule { display: grid; gap: 8px; border-color: var(--accent-line); }
+.mentor-rule > .mentor-label { margin: 0; }
+.mentor-rule-text { margin: 0; white-space: pre-line; }
+.mentor-rule-source { margin: 0; color: var(--muted); font-size: 13px; }
+/* Прошлые уроки — раскрываются, как карточка службы. */
+.mentor-past { padding: 0; }
+.mentor-past > summary {
+  min-height: 44px; padding: 10px 16px; display: flex; align-items: center;
+  justify-content: space-between; gap: 8px; cursor: pointer; list-style: none;
+}
+.mentor-past > summary::-webkit-details-marker { display: none; }
+.mentor-past > summary > .icon { color: var(--muted); transition: transform .15s ease; }
+.mentor-past[open] > summary > .icon { transform: rotate(180deg); }
+.mentor-past > .mentor-log { padding: 0 16px 16px; }
+p.mentor-result { margin: 0; color: var(--text); border-color: var(--ok); }
+
 .mentor-dots { display: inline-flex; gap: 5px; padding: 6px 0; }
 .mentor-dots i {
   width: 7px; height: 7px; border-radius: 50%; background: var(--muted);
@@ -166,6 +183,8 @@
   border-radius: var(--radius); background: var(--panel-over);
   -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur);
 }
+/* Урок пройден или не назначен — внизу ни кнопки, ни поля: полосы стекла тоже нет. */
+.mentor-composer:not(:has(> :not([hidden]))) { display: none; }
 .mentor-setup {
   display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; background: var(--panel);
   border: 1px solid var(--panel-edge); border-radius: var(--radius); box-shadow: var(--shadow);
@@ -297,6 +316,9 @@
 .mentor-assign .chips { margin: 0; }
 .mentor-assign-part { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .mentor-assign .btn-primary { justify-self: start; }
+.mentor-chip-off { opacity: .55; cursor: not-allowed; }
+.mentor-lesson-summary { display: grid; gap: 8px; margin-bottom: 16px; }
+.mentor-lesson-summary ul { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .mentor-assignment { display: grid; gap: 12px; margin-bottom: 24px; }
 .mentor-assignment-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .mentor-assignment-head > div { display: grid; gap: 2px; min-width: 0; }

@@ -1,5 +1,6 @@
 /* «Наставник»: чат «Спросить», «Тренировки» и «Экзамена» с потоком ответа (spec 0048 §5, §7,
- * §12; #492, #779). Ход экзамена — static/mentor_exam.js поверх window.MentorChat; тем же
+ * §12; #492, #779). Ход экзамена — static/mentor_exam.js поверх window.MentorChat, «Урока дня»
+ * (spec 0114) — static/mentor_lesson.js: перед вопросом приходит событие step; тем же
  * чатом идут «Новая идея» и «Интервью» (spec 0071; черновик — static/ideas.js).
  *
  * Перенос static/app.js «Наставника». Поток text/event-stream читается fetch'ем
@@ -11,7 +12,8 @@
  *
  * «Тренировка» и «Экзамен» внизу показывают одно главное действие на шаг (#888): выбор
  * темы (setup), поле ответа (answer; wait — пока наставник пишет), «Следующий вопрос»
- * (after). Шаг переключает stage(); «Спросить» и идеи — всегда поле ввода.
+ * (after); done — урок пройден, внизу ничего. Шаг переключает stage(); «Спросить» и идеи —
+ * всегда поле ввода.
  */
 (function () {
   "use strict";
@@ -40,6 +42,10 @@
   var setupBox = document.getElementById(mode + "-setup");
   var afterBox = document.getElementById(mode + "-after");
   var exam = {};  /* ответ и проверка экзамена — задаёт static/mentor_exam.js */
+  var lesson = {};  /* ход «Урока дня» — задаёт static/mentor_lesson.js */
+  /* Вопросы подряд со своим ходом; «Тренировка» — сама по себе. */
+  var series = { exam: exam, lesson: lesson }[mode] || null;
+  var graded = mode === "quiz" || !!series;  /* первая строка ответа — оценка */
   var idea = {};  /* черновик карточки идеи — задаёт static/ideas.js */
   var voice = {};  /* «Ответить голосом» и «Прослушать» — задаёт static/mentor_voice.js */
   /* Свободный чат: писать можно всегда, без открытого вопроса. */
@@ -100,12 +106,12 @@
     });
   }
 
-  /* Ответ наставника: в «Тренировке» и экзамене первая строка «Оценка: …» — цветной меткой. */
+  /* Ответ наставника: в «Тренировке», экзамене и уроке строка «Оценка: …» — цветной меткой. */
   function fill(msg, content, sources) {
     var body = msg.querySelector(".mentor-text");
     var old = msg.querySelector(".mentor-grade");
     if (old) old.remove();
-    var match = mode === "quiz" || mode === "exam" ? GRADE.exec(content) : null;
+    var match = graded ? GRADE.exec(content) : null;
     if (match) {
       var grade = match[1].toLowerCase();
       var badge = document.createElement("div");
@@ -143,7 +149,7 @@
 
   /* «Неточность в статье» под проверкой ответа (spec 0072 §6) — static/mentor_flags.js. */
   function addFlags(line) {
-    if (!window.MentorFlags || (mode !== "quiz" && mode !== "exam")) return;
+    if (!window.MentorFlags || !graded) return;
     line.querySelectorAll(".mentor-source[data-article]").forEach(function (link) {
       line.appendChild(window.MentorFlags.button(link.dataset.article));
     });
@@ -211,15 +217,21 @@
     return append(msg);
   }
 
+  /* Подпись над ответом: «Вопрос 1 из 3 …»; повторная сменяет прежнюю. */
+  function setLabel(msg, text) {
+    var head = msg.querySelector(".mentor-label");
+    if (!head) {
+      head = document.createElement("div");
+      head.className = "mentor-label";
+      msg.insertBefore(head, msg.firstChild);
+    }
+    head.textContent = text;
+  }
+
   function addBot(label) {
     var msg = document.createElement("div");
     msg.className = "mentor-msg mentor-msg-bot";
-    if (label) {
-      var head = document.createElement("div");
-      head.className = "mentor-label";
-      head.textContent = label;
-      msg.appendChild(head);
-    }
+    if (label) setLabel(msg, label);
     var body = document.createElement("div");
     body.className = "mentor-text";
     var dots = document.createElement("span");
@@ -288,10 +300,12 @@
               frame = 0;
               if (!result) fillPartial(msg, text);
             });
+          } else if (kind === "step") {
+            if (lesson.step) lesson.step(data, msg);
           } else {
             result = { type: kind, code: data.code, message: data.message,
               answer: data.answer, sources: data.sources, exam: data.exam, draft: data.draft,
-              approved: data.approved };
+              approved: data.approved, completed: data.completed, graded: data.graded };
           }
         });
       }
@@ -365,12 +379,12 @@
     var mine = epoch;
     quizOpen = false;
     stage("wait");
-    var result = mode === "exam" ? await exam.answer(message) :
+    var result = series ? await series.answer(message) :
       await call("/quiz/answer", { message: message });
     if (mine !== epoch) return;
     if (result && result.type === "done") {
-      if (mode === "exam") {
-        exam.checked(result);
+      if (series) {
+        series.checked(result);
       } else {
         countGrade(result.answer);
         if (voice.shown) voice.shown(result.message_node, "verdict", result.approved);
@@ -380,7 +394,7 @@
       quizOpen = true;  /* проверка не дошла — вопрос остаётся, можно ответить ещё раз */
       stage("answer");
     } else {
-      stage(mode === "exam" ? "after" : "setup");
+      stage(series ? "after" : "setup");
     }
   }
 
@@ -409,6 +423,7 @@
     quizOpen = false;
     stage("setup");
     if (idea.reset) idea.reset();
+    if (lesson.reset) lesson.reset();
     fetch(api + "/reset", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -457,6 +472,7 @@
 
   window.MentorChat = {
     exam: exam,
+    lesson: lesson,
     idea: idea,
     voice: voice,
     root: root,
@@ -464,6 +480,7 @@
     hello: hello,
     input: input,
     call: call,
+    label: setLabel,
     stage: stage,
     scrollDown: scrollDown,
     setText: function (value) { input.value = value.slice(0, input.maxLength); autosize(); },
