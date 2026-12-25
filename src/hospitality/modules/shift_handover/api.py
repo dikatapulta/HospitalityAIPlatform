@@ -6,7 +6,8 @@
 только контракт. Событий модуль не публикует; подписчик выезда гостя `on_stay_checked_out`
 подключает воркер, шаг ретеншна `clear_expired_tail_texts` — проход текстов гостя (#1562).
 Подписи смены в своей сессии — `signer_options`, `awaiting_signatures`, `begin_signature` /
-`complete_signature` (§6, #1564).
+`complete_signature` (§6, #1564); подтверждение коллеги паролем на общем экране — подпись
+`begin/complete_colleague_signature` и возврат гостю `begin/complete_colleague_return` (#1565).
 Суммы Opera модуль читает портом PMS (`shared/ports/pms.fetch_payment_totals`, spec 0103 §7).
 """
 
@@ -14,6 +15,13 @@ from __future__ import annotations
 
 from hospitality.modules.shift_handover.access import previous_shift
 from hospitality.modules.shift_handover.closing import pass_on_paper, reopen, sign_on_paper
+from hospitality.modules.shift_handover.colleague import (
+    begin_colleague_return,
+    begin_colleague_signature,
+    colleague_options,
+    complete_colleague_return,
+    complete_colleague_signature,
+)
 from hospitality.modules.shift_handover.correction import (
     ACTION_CORRECT,
     begin_correction,
@@ -147,12 +155,17 @@ __all__ = [
     "TailRead",
     "add_note",
     "awaiting_signatures",
+    "begin_colleague_return",
+    "begin_colleague_signature",
     "begin_correction",
     "begin_signature",
     "begin_tail_close",
     "change_tail",
     "clear_expired_tail_texts",
     "close_tail",
+    "colleague_options",
+    "complete_colleague_return",
+    "complete_colleague_signature",
     "complete_correction",
     "complete_signature",
     "complete_tail_close",

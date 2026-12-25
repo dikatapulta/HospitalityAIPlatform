@@ -16,13 +16,14 @@
 
 Серия (spec 0103 §11): касса — модуль, миграция 0134, расчёт, редакции и экран «Касса» (#1561) —
 **хвосты, миграция 0146, вкладка «Хвосты»** (#1562) — печать (#1563) — **подписи в своей сессии —
-миграция 0147, состав смены и закрытие подписями** (#1564) — подтверждение коллеги (#1565) —
-**оплаты Opera: «Подтянуть из Opera», миграция 0142** (#1566). Маршрутов и экранов в модуле нет —
+миграция 0147, состав смены и закрытие подписями** (#1564) — **подтверждение коллеги паролем на
+общем экране** (#1565) — **оплаты Opera: «Подтянуть из Opera», миграция 0142** (#1566). Маршрутов и экранов в модуле нет —
 экран в кабинете (`staff_portal/readme/handover.md`); событий модуль не публикует, подписан на
 `stay.checked_out`. Флаг раздела `TenantConfig.shift_handover.enabled` проверяет сам модуль:
 выключен — ERR-HANDOVER-001, и кабинет показывает прежний ручной бланк. Подписи смены
 в программе — второй флаг `shift_handover.signatures_enabled`: выключен — смену закрывает
-«Подписано на бумаге», как было.
+«Подписано на бумаге», как было. Подтверждение коллеги на общем экране — третий флаг,
+`shift_handover.colleague_confirm_enabled`: выключен — каждый подтверждает только в своей сессии.
 
 ## Состав
 
@@ -55,7 +56,8 @@
 | `signature_schemas.py` | `Roster`, `SignatureRead`, `SignerOption`, `AwaitingSignature` |
 | `signature_reading.py` | Редакция под подпись, состав смены и подписи редакции |
 | `roster.py` | Состав смены: список ресепшена и менеджеров, строка состава черновика, «Сдают» по умолчанию, проверка при фиксации |
-| `signing.py` | «Ждут моей подписи», подпись в своей сессии с подтверждением, закрытие при одной и одной |
+| `signing.py` | «Ждут моей подписи», подпись в своей сессии с подтверждением, закрытие при одной и одной; `shown_target` и `write_signature` — общие с `colleague.py` |
+| `colleague.py` | Подтверждение коллеги на общем экране (`platform/staff_confirm_colleague`): подпись смены и «Возвращено гостю» паролем подписанта в чужой сессии |
 
 ## Публичный API
 
@@ -106,6 +108,15 @@
   подпись редакции `revision`, которую человек видел (другая — ERR-HANDOVER-002), замечание —
   только у принимающего (`remark`). `HandoverRead.signatures` и `signed_revision` — подписи
   редакции под подпись; `ACTION_HAND_OVER` / `ACTION_ACCEPT` — действия предмета подтверждения.
+- Подтверждение коллеги (§6, #1565; при `colleague_confirm_enabled`, у подписи — ещё и
+  `signatures_enabled`, иначе ERR-HANDOVER-001): `staff` — вошедший, `signer_user_id` — чей пароль.
+  `begin_colleague_signature` / `complete_colleague_signature(staff, handover_id, signer_user_id,
+  revision, remark, *, challenge_id, password)` — подпись смены; `begin_colleague_return` /
+  `complete_colleague_return(staff, tail_id, signer_user_id, *, challenge_id, password)` —
+  «Возвращено гостю»; `colleague_options(staff)` — кто может подтвердить возврат. Правила те же, что
+  в своей сессии; подпись, закрытие и строка истории — на подписанте, вошедший — в
+  `handover_signatures.session_user_id` и в доказательстве. Пуш подписанту шлёт вызывающий —
+  `staff_confirm_colleague.announce_colleague_confirmation`.
 
 ## Конфигурация
 
@@ -114,7 +125,8 @@
 по убыванию, `fiscal_cash_line`, `currency`, `tail_currencies` — иностранные валюты «Ценностей
 на хранении» (умолчание USD, EUR, RUB), `pms_payment_codes` — код оплаты Opera → банк
 бланка (до 32 кодов, код до 20 знаков, банк — из `banks`; пусто — «Подтянуть из Opera» нет),
-`signatures_enabled` — подписи смены в программе (#1564). Банки и коды задаёт суперадмин
+`signatures_enabled` — подписи смены в программе (#1564), `colleague_confirm_enabled` —
+подтверждение коллеги паролем на общем экране (#1565). Банки и коды задаёт суперадмин
 на сервере отеля; с пустым списком банков раздел не включается. Онбординг переносит блок
 из прежнего конфига (класс #177).
 
@@ -157,7 +169,8 @@
 ## Зависимости
 
 Kernel: `platform/config` (настройка отеля), `platform/field_encryption` (тексты, причина,
-доказательство), `platform/staff_confirm` (исправление после закрытия, хэш содержимого),
+доказательство), `platform/staff_confirm` (исправление после закрытия, хэш содержимого) и
+`platform/staff_confirm_colleague` (общий экран),
 `platform/staff_team` и `platform/staff_job_titles` (состав смены, снимок подписанта),
 `shared/db`, `shared/metrics`, `shared/pii` (маска карт), порт PMS `shared/ports/pms` — отчёт
 оплат Opera (ADR-034 §6). Из доменных — только `modules/guests/api.py`: заселённое проживание
@@ -178,8 +191,8 @@ Kernel: `platform/config` (настройка отеля), `platform/field_encry
 reopened | text_erased | guest_left | texts_expired` — id, вид, исход, id сотрудника. Логи
 `shift_handover.opened | frozen | reopened | closed | passed_on_paper | corrected_after_close |
 pulled_from_pms | signed` — id, номер редакции, вид бланка (у `frozen` — `kind_by_server`),
-исход проверок, у подтягивания — число банков и кодов отчёта без банка, у подписи — сторона
-и способ; сумм, имён и текстов в логах нет.
+исход проверок, у подтягивания — число банков и кодов отчёта без банка, у подписи — сторона,
+способ и `session_user_id`; сумм, имён и текстов в логах нет.
 
 ## Типовые сценарии изменения
 
@@ -191,6 +204,8 @@ pulled_from_pms | signed` — id, номер редакции, вид бланк
 - **Новый вид хвоста** — значение `TailKind`, перечень `_KINDS` новой миграцией (VARCHAR со
   списком значений), подпись в `staff_portal/handover_tails.KIND_LABELS`; валюта — правилом
   `tail_store.checked_currency`.
+- **Ещё одно действие на общем экране** — только по слову основателя (ADR-034 п. 4): предмет с
+  `shared_screen=True`, пара `begin` / `complete` в `colleague.py`, пуш подписанту.
 - **Новое действие с хвостом** — замок `tail_store.locked_tail`, строка истории `add_event`
   (текст — только шифртекстом в `text`), правила исхода — под тем же замком, как в
-  `tail_close._close`.
+  `tail_close.write_close`.

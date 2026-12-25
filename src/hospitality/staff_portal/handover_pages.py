@@ -5,8 +5,9 @@
 «Касса» — передача идущей смены или смены из `?date=ГГГГ-ММ-ДД&shift=ключ` (открытие создаёт
 черновик, как «взять бланк»), «Хвосты» (`?tab=tails`, #1562) — всему ресепшену, «Прошлые
 смены» (`?tab=history`) — старшему ресепшена и менеджеру, «Подписи» (`?tab=signatures`) — всем,
-когда у отеля подписи смены в программе (`handover_signatures.py`, #1564). Расчёт и права —
-модуль `shift_handover`; вид — `handover_cash.py` и `handover_tails.py`.
+когда у отеля подписи смены в программе (`handover_signatures.py`, #1564). Подтверждение
+коллеги на общем экране — окно `handover_colleague.py` на «Кассе» и «Хвостах» (#1565).
+Расчёт и права — модуль `shift_handover`; вид — `handover_cash.py` и `handover_tails.py`.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.staff_portal import (
     handover_cash,
+    handover_colleague,
     handover_signatures,
     handover_tails,
     memos_texts,
@@ -84,6 +86,8 @@ async def cash_page(request: Request, staff: StaffContext, config: TenantConfig)
             "handover.html",
             **common,
             **await handover_tails.tails_context(staff, config),
+            colleague=await handover_colleague.return_dialog(staff, config),
+            return_here=handover_colleague.RETURN_HERE,
             tails_api=f"{base}/api/handover/tails",
             # Окно подтверждения закрытия хвоста — тот же канон окна, что у кассы.
             memos_api=f"{base}/api/handover/tails",
@@ -120,6 +124,7 @@ async def cash_page(request: Request, staff: StaffContext, config: TenantConfig)
         signer_rows=handover_signatures.signer_rows(handover, config.tzinfo),
         sign_marks=handover_signatures.sign_marks(handover, config.tzinfo),
         awaits_me=handover_signatures.awaits_me(handover, staff),
+        colleague=handover_colleague.sign_dialog(handover, staff, config),
         previous=handover_cash.previous_link(handover, config.shift_handover, now),
         api_href=f"{api}/{handover.id}",
         paper_api_href=f"{api}/paper",

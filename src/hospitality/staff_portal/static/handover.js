@@ -10,7 +10,8 @@
  * смены; «Зафиксировать и напечатать» печатает после перезагрузки (?print=1). «Подтянуть из
  * Opera» (#1566) ждёт приёма вписанного, как фиксация, и перезагружает: колонка «Опера» и пометки
  * приходят со страницей. Исправление после закрытия — окно подтверждения (memo_confirm.js,
- * window.NecturnMemoConfirm.run).
+ * window.NecturnMemoConfirm.run). «Подписать здесь паролем» — окно коллеги (colleague_confirm.js,
+ * window.NecturnColleagueConfirm.run) с намерением {kind: "sign_here", signer, revision, remark}.
  * Тексты — data-msg-*, всё — textContent, разметки в JS нет.
  */
 (function () {
@@ -188,6 +189,17 @@
       var reason = box.value.trim();
       if (!reason) { show(root.dataset.msgReason); box.focus(); return; }
       var done = await window.NecturnMemoConfirm.run(root.dataset.id, { kind: "correct", reason: reason });
+      if (done) reload();
+    },
+    "sign-here": async function (button) {
+      var done = await window.NecturnColleagueConfirm.run(api, function (answer) {
+        return {
+          kind: "sign_here",
+          signer: answer.signer,
+          revision: Number(button.dataset.revision),
+          remark: answer.remark
+        };
+      });
       if (done) reload();
     },
     print: function () { window.print(); return Promise.resolve(); }

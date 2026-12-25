@@ -2,8 +2,9 @@
    поведение — static/handover_tails.js: [data-handover-tails] (data-api — …/api/handover/tails,
    data-msg-*); форма [data-tail-new]; у хвоста [data-tail] (data-id): поля [data-tail-field]
    (имя — name), [data-tail-note] с кнопкой [data-tail-action="note"], кнопки исходов
-   [data-tail-close] (data-outcome, data-confirm — нужно подтверждение), [data-tail-action]
-   (reopen | erase-text). Окно подтверждения — _memo_confirm.html (канон окна). Тексты экрана —
+   [data-tail-close] (data-outcome, data-confirm — нужно подтверждение, data-colleague —
+   подтверждает коллега, #1565), [data-tail-action] (reopen | erase-text). Окно подтверждения —
+   _memo_confirm.html (канон окна), коллеги — _colleague_confirm.html. Тексты экрана —
    docs/founder-review/2026-12-24-pr1820-tail-screen.md. #}
 <div class="handover-tails" data-handover-tails data-api="{{ tails_api }}"
      data-msg-failed="Не сохранилось — проверьте поля и попробуйте ещё раз."
@@ -53,6 +54,7 @@
       <div class="handover-actions">
         {% for action in tail.actions %}
         <button type="button" class="btn {{ 'btn-primary' if action.outcome == 'paid' else 'btn-secondary' }}" data-tail-close data-outcome="{{ action.outcome }}"{% if action.confirm %} data-confirm{% endif %}>{{ action.label }}</button>
+        {% if colleague and action.outcome == "returned" %}<button type="button" class="btn btn-secondary" data-tail-close data-outcome="returned" data-colleague>{{ return_here }}</button>{% endif %}
         {% endfor %}
       </div>
       <details class="ht-more">
@@ -97,4 +99,5 @@
   {% endif %}
 </div>
 {% include "_memo_confirm.html" %}
+{% if colleague %}{% include "_colleague_confirm.html" %}{% endif %}
 <script src="/staff/static/handover_tails.js?v={{ handover_tails_js_version }}" defer></script>

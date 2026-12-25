@@ -8,7 +8,9 @@
    подтверждения исправления — _memo_confirm.html (канон окна). Стили листа —
    static/demo_handover.css (раскладка нынешнего бланка), свои — static/handover.css.
    Подписи смены в программе (signatures, #1564): вкладка «Подписи» — _handover_signatures.html
-   и static/handover_signatures.js, над бланком — кто подписал (signer_rows). #}
+   и static/handover_signatures.js, над бланком — кто подписал (signer_rows). Подпись коллеги
+   на общем экране (#1565) — кнопка [data-action="sign-here"] (data-revision) и окно
+   _colleague_confirm.html, когда есть кому подписывать (`colleague`). #}
 {% extends "layout.html" %}
 {% block title %}Передача смены — {{ tenant_name }}{% endblock %}
 {% block brand %}Передача смены · {{ tenant_name }}{% endblock %}
@@ -100,6 +102,8 @@
       {% endfor %}
       {% if handover.status.value == "frozen" %}<p class="hint">Каждый подписывает в своей сессии — со своего телефона: «Передача смены» → «Подписи». Смена закроется, когда подпишут хотя бы один сдающий и один принимающий.</p>{% endif %}
       {% if awaits_me %}<p class="hint">Ваша подпись ждёт: <a href="{{ base_href }}?tab=signatures">Подписи</a></p>{% endif %}
+      {% if colleague %}<p class="hint">Телефона под рукой нет — подпишите на этом экране своим паролем; вход на компьютере не изменится.</p>
+      <button type="button" class="btn btn-secondary" data-action="sign-here" data-revision="{{ handover.signed_revision }}">{{ colleague.title }}</button>{% endif %}
     </div>
     {% endif %}
     {% if handover.revision.correction_reason %}<p class="hint">Причина исправления: {{ handover.revision.correction_reason }}</p>{% endif %}
@@ -126,6 +130,7 @@
   </div>
 </div>
 {% if actions.correct %}{% include "_memo_confirm.html" %}{% endif %}
+{% if colleague %}{% include "_colleague_confirm.html" %}{% endif %}
 <script src="/staff/static/handover.js?v={{ handover_js_version }}" defer></script>
 {% endif %}
 {% endblock %}
