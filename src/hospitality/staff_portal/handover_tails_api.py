@@ -8,23 +8,25 @@
 ERR-HANDOVER-005. «Возвращено гостю», «Списано» и «Внесено по ошибке» у хвоста с суммой —
 окно подтверждения действия под именем (`static/memo_confirm.js`): `begin` отдаёт вызов,
 `complete` принимает ключ устройства или пароль и отвечает ещё и `status`: по нему окно узнаёт,
-что закрытие прошло, и страница перечитывается. В логах — id, без номеров, сумм и текста.
+что закрытие прошло, и страница перечитывается. Возврат, который подтверждает коллега на
+общем экране (намерение `return_here`, §6, #1565), — тот же путь, но только паролем выдавшего
+деньги; уведомление ему — после ответа. В логах — id, без номеров, сумм и текста.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import Final, Literal
+from typing import Annotated, Final, Literal, Self
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, BackgroundTasks, Request
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hospitality.modules.shift_handover import api as handover_api
 from hospitality.platform import staff_auth
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.clientip import client_ip
-from hospitality.staff_portal import browser
+from hospitality.staff_portal import browser, handover_colleague
 from hospitality.staff_portal.memos_confirm_body import ConfirmAnswer
 
 router = APIRouter(prefix="/{tenant_slug}/api/handover/tails", tags=["staff-portal"])
@@ -51,14 +53,31 @@ class CloseIntent(BaseModel):
     outcome: handover_api.TailOutcome
 
 
+class ReturnHereIntent(BaseModel):
+    """«Возвращено гостю» паролем коллеги, который выдал деньги (#1565)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: Literal["return_here"] = "return_here"
+    signer: uuid.UUID
+
+
+Intent = Annotated[CloseIntent | ReturnHereIntent, Field(discriminator="kind")]
+
+
 class BeginBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    intent: CloseIntent
+    intent: Intent
 
 
 class CompleteBody(ConfirmAnswer):
-    intent: CloseIntent
+    intent: Intent
+
+    @model_validator(mode="after")
+    def _colleague_only_by_password(self) -> Self:
+        if isinstance(self.intent, ReturnHereIntent) and self.password is None:
+            raise ValueError("return_here is confirmed by password only")
+        return self
 
 
 def _state(tail: handover_api.TailRead) -> dict[str, str | None]:
@@ -107,15 +126,26 @@ async def begin_shift_tail_close(
     request: Request, tail_id: uuid.UUID, body: BeginBody
 ) -> dict[str, str | None]:
     staff = await _staff(request)
-    started = await handover_api.begin_tail_close(staff, tail_id, body.intent.outcome)
+    if isinstance(body.intent, ReturnHereIntent):
+        started = await handover_api.begin_colleague_return(staff, tail_id, body.intent.signer)
+    else:
+        started = await handover_api.begin_tail_close(staff, tail_id, body.intent.outcome)
     return {"challenge_id": started.challenge_id, "options": started.options_json}
 
 
 @router.post("/{tail_id}/complete", summary="Хвосты: закрытие — ключ или пароль")
 async def complete_shift_tail_close(
-    request: Request, tail_id: uuid.UUID, body: CompleteBody
+    request: Request, tail_id: uuid.UUID, body: CompleteBody, background: BackgroundTasks
 ) -> dict[str, str | None]:
     staff = await _staff(request)
+    if isinstance(body.intent, ReturnHereIntent):
+        signer = body.intent.signer
+        assert body.password is not None  # валидатор тела
+        returned = await handover_api.complete_colleague_return(
+            staff, tail_id, signer, challenge_id=body.challenge_id, password=body.password
+        )
+        background.add_task(handover_colleague.notify_return, staff, signer)
+        return {**_state(returned), "status": "closed"}
     answer: handover_api.PasskeyAnswer | handover_api.PasswordAnswer
     if body.credential is not None:
         answer = handover_api.PasskeyAnswer(

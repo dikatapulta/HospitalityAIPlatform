@@ -256,6 +256,17 @@ prearrival_bindings_total = Counter(
     "refused — код проживания перевыпущен",
     labelnames=("result",),
 )
+prearrival_letters_total = Counter(
+    "prearrival_letters_total",
+    "Письма до заезда (spec 0101 §6): sent | failed — сервер отказал, будет повтор | unknown — "
+    "могло уйти, повтора нет | dry_run — ушло бы | не пишем, один раз на бронь: no_address | "
+    "opted_out | shared_address — адрес на трёх и более бронях",
+    labelnames=("result",),
+)
+prearrival_optouts_total = Counter(
+    "prearrival_optouts_total",
+    "Отказы от писем до заезда со страницы и одношаговой отпиской (spec 0101 §6)",
+)
 prearrival_matched_ratio = Gauge(
     "prearrival_matched_ratio",
     "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
@@ -1179,6 +1190,16 @@ def record_prearrival_invites(result: str, count: int) -> None:
     """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
     if count:
         prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_letters(result: str, count: int) -> None:
+    """Учесть письма до заезда одного исхода (spec 0101 §6–§7); отель — в логе."""
+    prearrival_letters_total.labels(result=result).inc(count)
+
+
+def record_prearrival_optout() -> None:
+    """Учесть новый отказ от писем до заезда (spec 0101 §6)."""
+    prearrival_optouts_total.inc()
 
 
 def record_prearrival_binding(result: str) -> None:
