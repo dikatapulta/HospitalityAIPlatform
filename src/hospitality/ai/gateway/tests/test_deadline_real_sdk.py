@@ -5,6 +5,10 @@
 перехватит отмену, молча вернула бы гостю ожидание до таймаута SDK — заглушка этого
 не заметит. Здесь сеть настоящая: локальный сервер принимает запрос и молчит, а
 следующий запрос того же клиента получает ответ — пул соединений после обрыва цел.
+
+Молчит сервер по флагу теста, а не «на первый запрос»: первый вызов процесса SDK сотни
+миллисекунд собирает свои типы, под нагрузкой CI потолок наступал до отправки, и
+молчание доставалось второму вызову (#1770). Поэтому вызов до обрыва — прогрев.
 """
 
 from __future__ import annotations
@@ -75,12 +79,13 @@ _OPENAI_BODY: dict[str, Any] = {
 }
 
 
-class _SilentThenAnsweringServer:
-    """HTTP-сервер: первый запрос держит без ответа, следующие — отвечает телом."""
+class _SilenceableServer:
+    """HTTP-сервер: отвечает телом, а при `silent` держит запрос без ответа."""
 
     def __init__(self, body: dict[str, Any]) -> None:
         self._body = json.dumps(body).encode()
         self.requests = 0
+        self.silent = False
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -93,7 +98,7 @@ class _SilentThenAnsweringServer:
                         length = int(value)
                 await reader.readexactly(length)
                 self.requests += 1
-                if self.requests == 1:
+                if self.silent:
                     await asyncio.Event().wait()  # молчит, пока клиент не оборвёт
                 writer.write(
                     b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n"
@@ -107,8 +112,8 @@ class _SilentThenAnsweringServer:
             writer.close()
 
 
-async def _serve(body: dict[str, Any]) -> AsyncIterator[tuple[str, _SilentThenAnsweringServer]]:
-    handler = _SilentThenAnsweringServer(body)
+async def _serve(body: dict[str, Any]) -> AsyncIterator[tuple[str, _SilenceableServer]]:
+    handler = _SilenceableServer(body)
     server = await asyncio.start_server(handler.handle, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     try:
@@ -118,33 +123,39 @@ async def _serve(body: dict[str, Any]) -> AsyncIterator[tuple[str, _SilentThenAn
 
 
 @pytest.fixture
-async def anthropic_server() -> AsyncIterator[tuple[str, _SilentThenAnsweringServer]]:
+async def anthropic_server() -> AsyncIterator[tuple[str, _SilenceableServer]]:
     async for served in _serve(_ANTHROPIC_BODY):
         yield served
 
 
 @pytest.fixture
-async def openai_server() -> AsyncIterator[tuple[str, _SilentThenAnsweringServer]]:
+async def openai_server() -> AsyncIterator[tuple[str, _SilenceableServer]]:
     async for served in _serve(_OPENAI_BODY):
         yield served
 
 
 async def _assert_cut_at_deadline_then_served(
-    provider: AnthropicProvider | OpenAIProvider, server: _SilentThenAnsweringServer
+    provider: AnthropicProvider | OpenAIProvider, server: _SilenceableServer
 ) -> None:
+    assert (await _call_provider(provider, REQUEST, None)).text == "Готово."  # прогрев
+
+    server.silent = True
     started = time.monotonic()
     with pytest.raises(LlmProviderTimeoutError):
         await _call_provider(provider, REQUEST, Deadline.after(_DEADLINE_SECONDS))
     elapsed = time.monotonic() - started
 
     assert _DEADLINE_SECONDS * 0.9 <= elapsed < _DEADLINE_SECONDS + 4.0
+    assert server.requests == 2  # потолок оборвал ожидание ответа, а не подготовку запроса
+
+    server.silent = False
     result = await _call_provider(provider, REQUEST, Deadline.after(10.0))
     assert result.text == "Готово."
-    assert server.requests == 2
+    assert server.requests == 3
 
 
 async def test_anthropic_sdk_call_is_cut_at_the_deadline(
-    anthropic_server: tuple[str, _SilentThenAnsweringServer],
+    anthropic_server: tuple[str, _SilenceableServer],
 ) -> None:
     url, server = anthropic_server
     provider = AnthropicProvider(
@@ -156,7 +167,7 @@ async def test_anthropic_sdk_call_is_cut_at_the_deadline(
 
 
 async def test_openai_sdk_call_is_cut_at_the_deadline(
-    openai_server: tuple[str, _SilentThenAnsweringServer],
+    openai_server: tuple[str, _SilenceableServer],
 ) -> None:
     url, server = openai_server
     provider = OpenAIProvider(

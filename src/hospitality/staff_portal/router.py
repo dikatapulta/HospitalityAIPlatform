@@ -52,6 +52,7 @@ from hospitality.staff_portal import (
     booking_api,
     budgets_api,
     budgets_pages,
+    budgets_purchases_api,
     cabinet_mark_api,
     catalog_api,
     chat_look_api,
@@ -86,6 +87,7 @@ from hospitality.staff_portal import (
     mentor_assign_api,
     mentor_flag_api,
     mentor_pages,
+    mentor_voice_api,
     order_api,
     pages,
     passkey_notice_api,
@@ -104,6 +106,7 @@ from hospitality.staff_portal import (
     sales_money_api,
     sales_pages,
     sales_quotes_api,
+    sales_rooming_file,
     sales_sheets,
     sales_tasks_api,
     sales_timeline_api,
@@ -230,6 +233,7 @@ router.include_router(timesheet_pages.router)
 router.include_router(budgets_pages.router)
 router.include_router(sales_pages.router)
 router.include_router(sales_accounting_pages.router)
+router.include_router(sales_rooming_file.router)
 router.include_router(sales_mail.router)
 router.include_router(sales_sheets.router)
 # Лента календаря «Продаж» без сессии и её кнопки (spec 0100 §9) — один файл: дверь и действия.
@@ -260,6 +264,7 @@ router.include_router(push_api.router)
 router.include_router(mentor_api.router)
 router.include_router(mentor_assign_api.router)
 router.include_router(mentor_flag_api.router)
+router.include_router(mentor_voice_api.router)
 router.include_router(ideas_api.router)
 router.include_router(memo_signature_api.router)
 router.include_router(memos_actions_api.router)
@@ -285,6 +290,7 @@ router.include_router(timesheet_api.router)
 router.include_router(timesheet_files_api.router)
 router.include_router(timesheet_month_api.router)
 router.include_router(budgets_api.router)
+router.include_router(budgets_purchases_api.router)
 router.include_router(sales_api.router)
 router.include_router(sales_quotes_api.router)
 router.include_router(sales_mail_api.router)

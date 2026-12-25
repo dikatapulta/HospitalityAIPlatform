@@ -30,6 +30,7 @@ import asyncio
 import os
 import sys
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
@@ -42,6 +43,7 @@ from hospitality.shared.alphabet import has_cyrillic
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.ports.accounting.core import ExportFile
 from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
@@ -50,6 +52,7 @@ from hospitality.shared.ports.pms import (
     PmsSnapshot,
     set_pms,
 )
+from hospitality.shared.ports.pms_rooming import PmsRoomingRow
 from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsProduction, PmsTypeAvailability
 from hospitality.shared.tenancy import tenant_context
 
@@ -161,8 +164,16 @@ class _FixedAvailability:
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return None
 
+    async def fetch_arrival_contacts(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
+
+    async def render_rooming_list(
+        self, block_code: str, rows: Sequence[PmsRoomingRow]
+    ) -> ExportFile:
+        raise NotImplementedError
 
     async def check(self) -> bool:
         return True

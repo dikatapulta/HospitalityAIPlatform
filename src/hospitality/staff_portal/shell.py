@@ -85,6 +85,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "new_request.html": "requests",
     "service_forbidden.html": "requests",
     "checkin.html": "checkin",
+    "arrival_slips.html": "checkin",
     "conversations.html": "conversations",
     "conversation.html": "conversations",
     "turnovers.html": "turnovers",
@@ -127,6 +128,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "sales_client.html": "sales",
     "sales_sheets.html": "sales_sheets",
     "budgets.html": "budgets",
+    "budget_purchase.html": "budgets",
     "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
@@ -137,6 +139,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
 _NESTED_TEMPLATES: Final = frozenset(
     {
         "new_request.html",
+        "arrival_slips.html",
         "conversation.html",
         "memo_card.html",
         "memo_draft.html",
@@ -147,6 +150,7 @@ _NESTED_TEMPLATES: Final = frozenset(
         "handover_print.html",
         "sales_inquiry.html",
         "sales_client.html",
+        "budget_purchase.html",
     }
 )
 

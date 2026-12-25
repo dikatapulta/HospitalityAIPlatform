@@ -40,8 +40,10 @@ from hospitality.integrations.file_storage import FakeFileStorageAdapter
 from hospitality.integrations.mailbox import FakeMailboxAdapter
 from hospitality.integrations.market_report import FakeMarketReportAdapter
 from hospitality.integrations.payments import FakePaymentAdapter
+from hospitality.integrations.pms import FakePmsAdapter
 from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
+from hospitality.platform import staff_credentials
 from hospitality.platform.config_cache import clear_tenant_config_cache
 from hospitality.shared import events, ratelimit
 from hospitality.shared.config import get_settings
@@ -56,6 +58,7 @@ from hospitality.shared.ports.market_report import (
     set_market_report_reader,
 )
 from hospitality.shared.ports.payments import payments_or_none, set_payments
+from hospitality.shared.ports.pms import pms_or_none, set_pms
 from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
@@ -216,7 +219,8 @@ def _frozen_ratelimit_clock() -> Iterator[None]:
     Окно лимита — номер от настенных часов (`shared/ratelimit.py`, `_window_key`):
     граница окна (600 с у лимитов гостя и персонала, 10 с у тестового пуша) рано
     или поздно ложится внутрь теста между запросами, счёт обнуляется, и тест
-    краснеет без регресса. Подменена только ссылка `ratelimit.time` — остальной
+    краснеет без регресса. Подменены ссылки `ratelimit.time` и `staff_credentials.time`
+    (бюджет входа берёт часы сам и передаёт их явным `now=`, #1762) — остальной
     процесс видит настоящие часы; смену окна проверяет `tests/test_ratelimit.py`
     явным `now=`. Модульный conftest, чьи тесты доходят до лимита, реимпортирует
     фикстуру, как `_clean_log_context`.
@@ -226,7 +230,9 @@ def _frozen_ratelimit_clock() -> Iterator[None]:
     # раньше `migrated_database_name`, и откат POSTGRES_DB шёл бы уже после
     # удаления тестовой БД — DROP из неё самой («currently open database»).
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: frozen))
+        clock = SimpleNamespace(time=lambda: frozen)
+        patch.setattr(ratelimit, "time", clock)
+        patch.setattr(staff_credentials, "time", clock)
         yield
 
 
@@ -521,6 +527,19 @@ def fake_accounting() -> Iterator[FakeAccountingAdapter]:
     finally:
         if previous is not None:
             set_accounting(previous)
+
+
+@pytest.fixture
+def fake_pms() -> Iterator[FakePmsAdapter]:
+    """Fake-адаптер PMS в порту (spec 0058, spec 0100 §2); прежний адаптер — обратно после теста."""
+    previous = pms_or_none()
+    pms = FakePmsAdapter()
+    set_pms(pms)
+    try:
+        yield pms
+    finally:
+        if previous is not None:
+            set_pms(previous)
 
 
 @pytest.fixture

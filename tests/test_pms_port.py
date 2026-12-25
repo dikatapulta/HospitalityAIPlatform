@@ -32,6 +32,7 @@ from hospitality.shared.config import Settings, get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.ports import pms as pms_port
 from hospitality.shared.ports.pms import (
+    ARRIVAL_CONTACTS_TTL,
     PmsArrivalRow,
     PmsArrivals,
     PmsAvailability,
@@ -191,6 +192,12 @@ ADAPTERS: dict[str, Callable[[], _Harness]] = {
 }
 # Адаптеры, чей снимок живёт в БД: набору нужна временная база на `head`.
 _NEEDS_DATABASE = frozenset({"opera_report"})
+# Часы чтения почты у адаптеров и её срок (spec 0101 §7).
+_CLOCKED = (
+    "hospitality.integrations.pms.fake",
+    "hospitality.integrations.pms.opera_report.arrivals",
+)
+_DAY = ARRIVAL_CONTACTS_TTL
 # Адаптеры, принимающие отчёт заездов (spec 0101 §3).
 _ARRIVALS_ADAPTERS = ("fake", "opera_report")
 
@@ -339,8 +346,29 @@ async def test_published_arrivals_come_back(arrivals_harness: _Harness) -> None:
 
     arrivals = await _arrivals(arrivals_harness)
 
-    assert set(arrivals.rows) == set(rows)
+    assert set(arrivals.rows) == {_arrival("123456"), _arrival("654321", days=1)}  # без почты
     assert arrivals.taken_at.utcoffset() == timedelta(0)
+
+
+async def test_contacts_are_a_read_of_their_own(
+    arrivals_harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Почту отдаёт только `fetch_arrival_contacts` — того же отчёта и не дольше суток."""
+    assert await arrivals_harness.port.fetch_arrival_contacts(_HOTEL) is None
+    rows = [_arrival("123456"), _arrival("654321", days=1, email="guest@example.com")]
+    await arrivals_harness.publish_arrivals(_HOTEL, rows)
+    report = await _arrivals(arrivals_harness)
+
+    for age, readable in ((ARRIVAL_CONTACTS_TTL - timedelta(minutes=1), True), (_DAY, False)):
+        moment = report.taken_at + age
+        for module in _CLOCKED:
+            monkeypatch.setattr(f"{module}.utc_now", lambda moment=moment: moment)
+        contacts = await arrivals_harness.port.fetch_arrival_contacts(_HOTEL)
+        assert (contacts is not None) is readable
+        if contacts is not None:
+            assert (contacts.source_id, contacts.taken_at) == (report.source_id, report.taken_at)
+            assert set(contacts.rows) == set(rows)
+    assert await arrivals_harness.port.fetch_arrival_contacts(_OTHER_HOTEL) is None
 
 
 async def test_arrivals_keep_source_id_until_next_file(arrivals_harness: _Harness) -> None:

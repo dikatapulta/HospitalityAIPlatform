@@ -1,22 +1,25 @@
 """Страница раздела «Заселение» (`readme/checkin.md`): поиск комнаты и форма
-«Заселить» (spec 0033 §6, PR E).
+«Заселить» (spec 0033 §6, PR E); листки по броням (spec 0101 §5).
 
 Канон авторизации и рендера — `pages.py`; действия карточки Stay — `stay_api.py`.
 """
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.prearrival import api as prearrival_api
+from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_staff_checkin
-from hospitality.staff_portal import browser, checkin, pages
+from hospitality.staff_portal import arrival_slip_sheets, arrival_slips, browser, checkin, pages
 
 logger = get_logger(module=__name__)
 
@@ -118,3 +121,95 @@ async def checkin_submit(
         timing=timing,
     )
     return await pages.hotel_page(result, "checkin.html", **context)
+
+
+@router.post(
+    "/{tenant_slug}/checkin/slips",
+    response_class=HTMLResponse,
+    summary="Листки по броням на сегодня — пачкой (spec 0101 §5)",
+)
+async def print_day_slips(request: Request, tenant_slug: str) -> Response:
+    """Выпустить бумажные ссылки заездам дня без листка и показать листки к печати.
+    Повторная отправка (refresh) печатает только новые брони; ссылки заезда у отеля
+    выключены — 404 ERR-PREARRIVAL-003."""
+    if browser.is_cross_origin(request):
+        return browser.cross_origin_rejected(request)
+    del tenant_slug
+    result = await pages.page_context(request, pages.reception_role)
+    if isinstance(result, Response):
+        return result
+    slips = await prearrival_api.issue_day_slips()
+    logger.info("staff.arrival_slips_printed", count=len(slips), user_id=str(result.user_id))
+    if not slips:
+        context = await checkin.build_checkin_context(
+            result, None, flash=arrival_slips.NOTHING_TO_PRINT
+        )
+        return await pages.hotel_page(result, "checkin.html", **context)
+    return await _slips_page(result, slips)
+
+
+@router.post(
+    "/{tenant_slug}/checkin/slip",
+    response_class=HTMLResponse,
+    summary="Листок по брони: поиск по номеру и печать (spec 0101 §5)",
+)
+async def print_booking_slip(
+    request: Request,
+    tenant_slug: str,
+    booking: Annotated[str, Form(max_length=64)] = "",
+    invite_id: Annotated[uuid.UUID | None, Form()] = None,
+) -> Response:
+    """Одна бронь — сразу листок; несколько совпадений — выбор с датой заезда, без печати
+    наугад. Прежний бумажный листок этой брони гаснет, ссылка из письма — нет."""
+    if browser.is_cross_origin(request):
+        return browser.cross_origin_rejected(request)
+    del tenant_slug
+    result = await pages.page_context(request, pages.reception_role)
+    if isinstance(result, Response):
+        return result
+    if invite_id is None:
+        matches = await prearrival_api.find_arrival_invites(booking)
+        if len(matches) != 1:
+            error = None
+            if not matches:
+                blank = not booking.strip()
+                error = arrival_slips.EMPTY_BOOKING if blank else arrival_slips.BOOKING_NOT_FOUND
+            return await _slip_search_page(result, booking, error=error, matches=matches)
+        invite_id = matches[0].id
+    try:
+        slip = await prearrival_api.issue_slip(invite_id)
+    except AppError as error:
+        if error.code != prearrival_api.ERR_PREARRIVAL_INVITE_NOT_FOUND:
+            raise
+        # Бронь отменили, пока ресепшен выбирал строку.
+        return await _slip_search_page(result, booking, error=arrival_slips.BOOKING_NOT_FOUND)
+    logger.info("staff.arrival_slip_printed", invite_id=str(invite_id), user_id=str(result.user_id))
+    return await _slips_page(result, [slip])
+
+
+async def _slips_page(staff: StaffContext, slips: list[prearrival_api.ArrivalSlip]) -> Response:
+    return await pages.hotel_page(
+        staff,
+        "arrival_slips.html",
+        display_name=staff.display_name,
+        tenant_name=staff.tenant_name,
+        tenant_slug=staff.tenant_slug,
+        **await arrival_slip_sheets.sheets_context(slips, tenant_slug=staff.tenant_slug),
+    )
+
+
+async def _slip_search_page(
+    staff: StaffContext,
+    booking: str,
+    *,
+    error: str | None,
+    matches: list[prearrival_api.ArrivalInviteRead] | None = None,
+) -> Response:
+    """Та же страница «Заселение» с ошибкой под полем поиска или с выбором брони."""
+    context = await checkin.build_checkin_context(staff, None)
+    context["slips"] = await arrival_slips.panel_context(
+        booking=booking.strip(), error=error, matches=matches or ()
+    )
+    return await pages.hotel_page(
+        staff, "checkin.html", status_code=422 if error else 200, **context
+    )

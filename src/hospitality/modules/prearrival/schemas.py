@@ -7,9 +7,10 @@ ORM-объекты наружу не выходят; `tenant_id` задаёт к
 from __future__ import annotations
 
 import enum
+import uuid
 from datetime import date
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from hospitality.modules.guests.api import GuestIdentityKind, GuestSessionGrant
 
@@ -47,3 +48,40 @@ class ArrivalLinkEntryResult(BaseModel):
     outcome: ArrivalEntryOutcome
     arrival_date: date | None = None
     grant: GuestSessionGrant | None = None
+
+
+class ArrivalLinkState(enum.StrEnum):
+    """Что показать по ссылке заезда при открытии страницы (`view_arrival_link`, §4)."""
+
+    TOO_EARLY = "too_early"
+    # Со дня заезда: ввод номера комнаты; есть ли уже проживание, скажет вход.
+    OPEN = "open"
+    LOCKED = "locked"
+    EXPIRED = "expired"
+
+
+class ArrivalLinkView(BaseModel):
+    """Состояние ссылки заезда для страницы гостя: ни брони, ни комнаты."""
+
+    state: ArrivalLinkState
+    arrival_date: date
+    # Браузер уже в чате проживания этой брони — номер комнаты не вводит (§4 п. 4).
+    room_known: bool = False
+
+
+class ArrivalInviteRead(BaseModel):
+    """Приглашение для выбора брони ресепшеном (§5)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    booking_ref: str
+    arrival_date: date
+
+
+class ArrivalSlip(BaseModel):
+    """Листок по брони: номер брони целиком и токен для QR — виден один раз, при печати (§5)."""
+
+    booking_ref: str
+    arrival_date: date
+    token: str

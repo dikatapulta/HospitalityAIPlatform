@@ -16,6 +16,8 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 Третий файл — заезды (`PmsArrivals`, spec 0101 §3): брони, ожидающие заезда, — номер
 брони, дата заезда и, для письма до заезда, почта и язык. Комнаты, имён и телефонов нет.
 Его читает `modules/prearrival`: приглашение к заезду рождается из строки этого файла.
+Чтений два: `fetch_arrivals` — брони и даты без почты (сверка раз в минуту),
+`fetch_arrival_contacts` — тот же отчёт с почтой и языком, его зовёт только письмо (#1553).
 
 Четвёртый файл — оплаты за бизнес-дату (`PmsPaymentTotals`, spec 0103 §7): код оплаты
 и сумма, без гостей, комнат и карт. Его читает `modules/shift_handover` — «Подтянуть из Opera».
@@ -23,6 +25,10 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 Ещё три файла — для раздела «Продажи» (spec 0100 §2): наличие по категориям
 (`PmsTypeAvailability`), блоки групп (`PmsBlockSnapshot`) и выручка по источникам
 (`PmsProduction`); их типы — `pms_sales.py`.
+
+Один файл порт не читает, а собирает — список гостей группы для загрузки в блок
+(`render_rooming_list`, spec 0100 §2; типы — `pms_rooming.py`). Записи в PMS из программы нет:
+файл импортирует менеджер.
 
 Строки и снимок проверяют себя при создании: адаптер не может отдать ядру
 строку, которая не ляжет в колонки `stays` (длины — те же, что у колонок), комнату
@@ -32,12 +38,15 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Protocol
 
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.pms_rooming import PmsRoomingRow
 from hospitality.shared.ports.pms_sales import (
     PmsBlockSnapshot,
     PmsProduction,
@@ -49,6 +58,9 @@ MAX_ROOM_NUMBER_LENGTH: Final = 20
 MAX_BOOKING_REF_LENGTH: Final = 64
 # Почта гостя в отчёте заездов: предел адреса по RFC 5321 (spec 0101 §3).
 MAX_EMAIL_LENGTH: Final = 254
+# Почта живёт не дольше суток после файла (spec 0101 §7): старше — порт её не отдаёт,
+# даже если шаг стирания ещё не прошёл.
+ARRIVAL_CONTACTS_TTL: Final = timedelta(days=1)
 # Код оплаты в отчёте оплат (spec 0103 §7); тот же предел — у `shift_handover.pms_payment_codes`.
 MAX_PAYMENT_CODE_LENGTH: Final = 20
 # Сумма оплаты ложится в строку кассы `NUMERIC(14,2)`: не больше 12 знаков до запятой.
@@ -131,8 +143,9 @@ class PmsAvailability:
 class PmsArrivalRow:
     """Бронь, ожидающая заезда: номер брони, день заезда по календарю отеля, почта и язык.
 
-    `email` и `lang` — только для письма до заезда; при выключенных письмах адаптер
-    отбрасывает их до записи (spec 0101 §3). `lang` — код ISO 639-1 в нижнем регистре.
+    `email` и `lang` — только для письма до заезда: их отдаёт `fetch_arrival_contacts`, у строк
+    `fetch_arrivals` они всегда `None`; при выключенных письмах адаптер отбрасывает их до
+    записи (spec 0101 §3). `lang` — код ISO 639-1 в нижнем регистре.
     """
 
     booking_ref: str
@@ -240,10 +253,15 @@ class PmsPort(Protocol):
       файлов ещё не было; новый файл заменяет прежний целиком, со всеми его месяцами;
     - `fetch_arrivals` — последний принятый отчёт заездов (spec 0101 §3); `None` —
       отчётов ещё не было; повторный вызов без нового отчёта отдаёт тот же `source_id`;
-      со снимком и свободными номерами не связан;
+      со снимком и свободными номерами не связан; почты и языка в строках нет;
+    - `fetch_arrival_contacts` — тот же отчёт (тот же `source_id`) с почтой и языком строк;
+      `None` — отчётов ещё не было или отчёту больше `ARRIVAL_CONTACTS_TTL`;
     - `fetch_payment_totals` — последний принятый отчёт оплат за бизнес-дату (spec 0103 §7,
       тесты — `tests/test_pms_port_payments.py`); `None` — отчётов ещё не было; новый отчёт
       заменяет прежний целиком; с другими файлами не связан;
+    - `render_rooming_list` — файл списка гостей для загрузки в блок группы (spec 0100 §2,
+      тесты — `tests/test_pms_rooming_port.py`): ровно переданные строки, ничего не хранит
+      и в PMS не пишет; список, который PMS не разберёт (`check_rooming_list`), — `ValueError`;
     - снимки и файлы тенантов независимы: данные одного отеля не видны другому;
     - `check` — health адаптера (§8 правило 1): `True`, если источник готов.
     """
@@ -264,7 +282,13 @@ class PmsPort(Protocol):
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None: ...
 
+    async def fetch_arrival_contacts(self, tenant_id: uuid.UUID) -> PmsArrivals | None: ...
+
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None: ...
+
+    async def render_rooming_list(
+        self, block_code: str, rows: Sequence[PmsRoomingRow]
+    ) -> ExportFile: ...
 
     async def check(self) -> bool: ...
 

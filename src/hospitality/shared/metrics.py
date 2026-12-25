@@ -126,7 +126,8 @@ guest_rate_limited_total = Counter(
 guest_web_sessions_total = Counter(
     "guest_web_sessions_total",
     "Привязки веб-чата (spec 0027/0033): started | rejected — по коду; "
-    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9)",
+    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9); "
+    "arrival_started | arrival_rejected — по ссылке заезда (spec 0101)",
     labelnames=("tenant_id", "outcome"),
 )
 guest_consent_total = Counter(
@@ -255,6 +256,17 @@ prearrival_bindings_total = Counter(
     "refused — код проживания перевыпущен",
     labelnames=("result",),
 )
+prearrival_letters_total = Counter(
+    "prearrival_letters_total",
+    "Письма до заезда (spec 0101 §6): sent | failed — сервер отказал, будет повтор | unknown — "
+    "могло уйти, повтора нет | dry_run — ушло бы | не пишем, один раз на бронь: no_address | "
+    "opted_out | shared_address — адрес на трёх и более бронях",
+    labelnames=("result",),
+)
+prearrival_optouts_total = Counter(
+    "prearrival_optouts_total",
+    "Отказы от писем до заезда со страницы и одношаговой отпиской (spec 0101 §6)",
+)
 prearrival_matched_ratio = Gauge(
     "prearrival_matched_ratio",
     "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
@@ -373,6 +385,12 @@ shift_handover_total = Counter(
     "подпись сдающего, принимающего | signed_in_program — закрыта подписями (#1564)",
     labelnames=("tenant_id", "outcome"),
 )
+budget_purchases_settled_total = Counter(
+    "budget_purchases_settled_total",
+    "Закупки, разошедшиеся со своей запиской и доведённые сверкой воркера (spec 0093 §4): "
+    "approved | not_approved | memo_deleted; в норме — ноль",
+    labelnames=("tenant_id", "outcome"),
+)
 shift_handover_unexplained_total = Counter(
     "shift_handover_unexplained_total",
     "Зафиксированные редакции передачи смены с остатком: проверка по карте или по наличным "
@@ -445,6 +463,12 @@ sales_accounting_files_total = Counter(
     "Листы «Продаж» для 1С (spec 0100 §5): kind — invoice «Данные счёта» | sale_lines «Строки "
     "для акта»; outcome — exported | refused (ERR-SALES-090, 091)",
     labelnames=("kind", "outcome"),
+)
+sales_rooming_files_total = Counter(
+    "sales_rooming_files_total",
+    "Файлы списка гостей группы для импорта в PMS (spec 0100 §2): outcome — exported | "
+    "refused (ERR-SALES-081)",
+    labelnames=("outcome",),
 )
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
@@ -659,7 +683,8 @@ def record_guest_rate_limited(scope: str) -> None:
 
 def record_guest_web_session(outcome: str) -> None:
     """Учесть исход привязки веб-чата: started | rejected (код, spec 0027),
-    bind_started | bind_rejected (QR-ссылка, spec 0033 §6).
+    bind_started | bind_rejected (QR-ссылка, spec 0033 §6), arrival_started |
+    arrival_rejected (ссылка заезда, spec 0101 §4).
 
     Тенант — из контекста (P-4), как ``record_guest_rate_limited``.
     """
@@ -911,6 +936,13 @@ def record_shift_handover_unexplained() -> None:
     shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
 
 
+def record_budget_purchase_settled(outcome: str) -> None:
+    """Учесть закупку, которую довела сверка воркера (зовёт staff_portal, spec 0093 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    budget_purchases_settled_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
 def set_shift_tails_open(count: int) -> None:
     """Число открытых хвостов отеля (зовёт modules/shift_handover, spec 0103 §9)."""
     tenant_id = current_tenant_id_or_none()
@@ -976,6 +1008,11 @@ def record_sales_market_report(outcome: str) -> None:
 def record_sales_accounting_file(kind: str, outcome: str) -> None:
     """Учесть лист для 1С (spec 0100 §5): invoice | sale_lines; exported | refused."""
     sales_accounting_files_total.labels(kind=kind, outcome=outcome).inc()
+
+
+def record_sales_rooming_file(outcome: str) -> None:
+    """Учесть файл списка гостей для PMS (spec 0100 §2): exported | refused."""
+    sales_rooming_files_total.labels(outcome=outcome).inc()
 
 
 def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:
@@ -1164,6 +1201,16 @@ def record_prearrival_invites(result: str, count: int) -> None:
     """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
     if count:
         prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_letters(result: str, count: int) -> None:
+    """Учесть письма до заезда одного исхода (spec 0101 §6–§7); отель — в логе."""
+    prearrival_letters_total.labels(result=result).inc(count)
+
+
+def record_prearrival_optout() -> None:
+    """Учесть новый отказ от писем до заезда (spec 0101 §6)."""
+    prearrival_optouts_total.inc()
 
 
 def record_prearrival_binding(result: str) -> None:

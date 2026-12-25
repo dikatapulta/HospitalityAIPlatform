@@ -39,6 +39,7 @@ ZERO_REJECTED = frozenset(
         "guest_code_verify_rate_limit_window_seconds",
         "guest_bind_link_issue_rate_limit_window_seconds",
         "guest_bind_link_consume_rate_limit_window_seconds",
+        "guest_arrival_link_rate_limit_window_seconds",
         "staff_invite_issue_rate_limit_window_seconds",
         "staff_session_idle_ttl_days",
         "staff_session_absolute_ttl_days",
@@ -107,6 +108,7 @@ UNBOUNDED = frozenset(
         "guest_code_verify_ip_rate_limit_attempts",
         "guest_bind_link_issue_rate_limit_attempts",
         "guest_bind_link_consume_rate_limit_attempts",
+        "guest_arrival_link_rate_limit_attempts",
         "staff_invite_issue_rate_limit_attempts",
         "alert_llm_budget_ratio",
     }

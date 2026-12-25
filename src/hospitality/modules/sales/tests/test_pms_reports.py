@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -22,6 +22,7 @@ from hospitality.platform.models import Tenant
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.metrics import sales_pms_report_age_seconds
+from hospitality.shared.ports.accounting.core import ExportFile
 from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
@@ -30,6 +31,7 @@ from hospitality.shared.ports.pms import (
     pms_or_none,
     set_pms,
 )
+from hospitality.shared.ports.pms_rooming import PmsRoomingRow
 from hospitality.shared.ports.pms_sales import (
     PmsBlockSnapshot,
     PmsProduction,
@@ -75,8 +77,16 @@ class _Reports:
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return None
 
+    async def fetch_arrival_contacts(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
+
+    async def render_rooming_list(
+        self, block_code: str, rows: Sequence[PmsRoomingRow]
+    ) -> ExportFile:
+        raise NotImplementedError
 
     async def check(self) -> bool:
         return True

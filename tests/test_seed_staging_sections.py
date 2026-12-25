@@ -166,19 +166,39 @@ def test_demo_sections_are_seeded_on_developer_machine_and_staging(
 async def test_switch_enables_shift_handover_with_made_up_banks(
     staging_switch: None, on_staging: None
 ) -> None:
-    """Флаги кассы передачи смены и подписей смены в программе — внутри блока (spec 0103 §9,
-    §6): сид включает их отдельно, с выдуманными банками и кодами оплаты Opera (§7); без
-    выключателя оба выключены."""
+    """Флаги кассы передачи смены, подписей смены в программе и подтверждения коллеги — внутри
+    блока (spec 0103 §9, §6): сид включает их отдельно, с выдуманными банками и кодами оплаты
+    Opera (§7); без выключателя все выключены."""
     tenant_id = await seed_demo_tenant()
     async with platform_session_scope() as session:
         rules = (await load_tenant_config(session, tenant_id)).shift_handover
-    assert (rules.enabled, rules.signatures_enabled) == (False, False)
+    flags = (rules.enabled, rules.signatures_enabled, rules.colleague_confirm_enabled)
+    assert flags == (False, False, False)
 
     await seed_demo_data()
 
     async with platform_session_scope() as session:
         rules = (await load_tenant_config(session, tenant_id)).shift_handover
     assert (rules.enabled, rules.banks) == (True, seed.DEMO_HANDOVER_BANKS)
-    assert rules.signatures_enabled
+    assert rules.signatures_enabled and rules.colleague_confirm_enabled
     assert set(rules.pms_payment_codes) == set(seed.DEMO_PMS_PAYMENT_CODES)
     assert set(rules.pms_payment_codes.values()) == set(seed.DEMO_HANDOVER_BANKS)
+
+
+async def test_switch_enables_arrival_links_with_opera_reading(
+    staging_switch: None, on_staging: None
+) -> None:
+    """Флаг ссылок заезда — внутри блока и стоит на чтении Opera (spec 0101 §2): сид включает
+    оба; повтор сида ничего не меняет."""
+    tenant_id = await seed_demo_tenant()
+    async with platform_session_scope() as session:
+        before = await load_tenant_config(session, tenant_id)
+    assert (before.pms_source, before.prearrival.links_enabled) == ("manual", False)
+
+    await seed_demo_data()
+
+    async with platform_session_scope() as session:
+        after = await load_tenant_config(session, tenant_id)
+    assert (after.pms_source, after.prearrival.links_enabled) == ("opera_report", True)
+    assert after.prearrival.messages == "off"  # письма гостям сид не включает
+    assert seed._with_arrival_links(after) is after

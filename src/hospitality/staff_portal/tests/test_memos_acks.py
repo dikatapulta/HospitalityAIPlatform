@@ -328,8 +328,8 @@ async def test_two_last_signers_at_once_push_once(
 
     complete = memos_api.complete_action
 
-    async def second_signs_meanwhile(*args: object) -> memos_api.MemoStatus:
-        status = await complete(*args)  # type: ignore[arg-type]
+    async def second_signs_meanwhile(*args: object, **kwargs: object) -> memos_api.MemoStatus:
+        status = await complete(*args, **kwargs)  # type: ignore[arg-type]
         if status is memos_api.MemoStatus.SIGNING:  # первый подписал, его пуши ещё не ушли
             assert await _confirmed(second, memo_id, {"kind": "sign"}) == "approved"
         return status
