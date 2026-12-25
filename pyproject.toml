@@ -785,6 +785,7 @@ forbidden_modules = [
     "hospitality.modules.shift_handover.blank",
     "hospitality.modules.shift_handover.calc",
     "hospitality.modules.shift_handover.closing",
+    "hospitality.modules.shift_handover.colleague",
     "hospitality.modules.shift_handover.correction",
     "hospitality.modules.shift_handover.errors",
     "hospitality.modules.shift_handover.history",
