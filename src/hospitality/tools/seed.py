@@ -203,34 +203,52 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
         logger.warning("staging_all_features_model_without_key", setting=name.upper())
     async with platform_session_scope() as session:
         await mutate_tenant_config(
-            session, tenant_id, lambda config: _with_shift_handover(_with_all_sections(config))
+            session,
+            tenant_id,
+            lambda config: _with_arrival_links(_with_shift_handover(_with_all_sections(config))),
         )
 
 
+def _with_arrival_links(config: TenantConfig) -> TenantConfig:
+    """Ссылки заезда и листки по броням (spec 0101 §7): флаг — внутри блока `prearrival`, общий
+    проход `*_enabled` его не видит, а стоит он на чтении Opera — демо-отелю включается и оно.
+    Файлов Opera сид не кладёт: их шлют на staging маршрутом загрузки, как отель."""
+    if config.prearrival.links_enabled:
+        return config
+    logger.info("staging_section_flag_enabled", flag="prearrival.links_enabled")
+    return TenantConfig.model_validate(
+        {
+            **config.model_dump(mode="json"),
+            "pms_source": "opera_report",
+            "prearrival": {**config.prearrival.model_dump(mode="json"), "links_enabled": True},
+        }
+    )
+
+
 def _with_shift_handover(config: TenantConfig) -> TenantConfig:
-    """Касса передачи смены (spec 0103 §9) и подписи смены в программе (§6, #1564): флаги —
-    внутри блока, общий проход `*_enabled` их не видит; без банков раздел не включается —
-    демо-отелю выдуманные, как и коды оплаты Opera (§7) у демо-банков."""
+    """Касса передачи смены (spec 0103 §9), подписи смены в программе и подтверждение
+    коллеги на общем экране (§6, #1564, #1565): флаги — внутри блока, общий проход
+    `*_enabled` их не видит; без банков раздел не включается — демо-отелю выдуманные, как
+    и коды оплаты Opera (§7) у демо-банков."""
     rules = config.shift_handover
     banks = rules.banks or DEMO_HANDOVER_BANKS
     codes = rules.pms_payment_codes
     if not codes and banks == DEMO_HANDOVER_BANKS:
         codes = dict(zip(DEMO_PMS_PAYMENT_CODES, banks, strict=True))
-    if rules.enabled and rules.signatures_enabled and codes == rules.pms_payment_codes:
+    flags = ("enabled", "signatures_enabled", "colleague_confirm_enabled")
+    off = [flag for flag in flags if not getattr(rules, flag)]
+    if not off and codes == rules.pms_payment_codes:
         return config
     enabled = ShiftHandoverConfig.model_validate(
         {
             **rules.model_dump(),
-            "enabled": True,
-            "signatures_enabled": True,
+            **dict.fromkeys(flags, True),
             "banks": banks,
             "pms_payment_codes": codes,
         }
     )
-    if not rules.enabled:
-        logger.info("staging_section_flag_enabled", flag="shift_handover.enabled")
-    if not rules.signatures_enabled:
-        logger.info("staging_section_flag_enabled", flag="shift_handover.signatures_enabled")
+    for flag in off:
+        logger.info("staging_section_flag_enabled", flag=f"shift_handover.{flag}")
     return config.model_copy(update={"shift_handover": enabled})
 
 

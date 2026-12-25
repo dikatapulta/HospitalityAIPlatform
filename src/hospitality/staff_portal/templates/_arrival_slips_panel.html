@@ -1,0 +1,39 @@
+{# «Листки по броням» страницы заселения (spec 0101 §5; контекст — arrival_slips.panel_context):
+   пачка на сегодня одной кнопкой и листок одной брони по номеру. Обе печати — POST-формы:
+   выпуск ссылки меняет данные, а ответ на нажатие и есть страница листков. Ошибка поиска —
+   под полем; несколько совпадений — строки с датой заезда и своей кнопкой у каждой. #}
+{% from "_icons.html" import icon %}
+<section class="card checkin-panel" aria-labelledby="slips-title">
+  <h2 class="section-title" id="slips-title">Листки по броням</h2>
+  <p class="hint">Листок с QR к заезду: приложите к регистрационной карте по номеру брони. В день заезда гость сканирует QR и вводит номер комнаты.</p>
+  {% if slips.due %}
+  <form method="post" action="/staff/{{ tenant_slug }}/checkin/slips">
+    <button type="submit" class="btn btn-primary">Листки на сегодня — {{ slips.due }}</button>
+  </form>
+  {% else %}
+  <p class="empty-sub">{{ slips.nothing }}</p>
+  {% endif %}
+  <form class="slips-search" method="post" action="/staff/{{ tenant_slug }}/checkin/slip" novalidate>
+    <div class="field">
+      <label for="slip-booking">Номер брони или последние знаки</label>
+      <input id="slip-booking" class="num" name="booking" autocomplete="off" maxlength="64" value="{{ slips.booking }}"
+             {%- if slips.error %} aria-invalid="true" aria-describedby="slip-booking-error"{% endif %}>
+      {% if slips.error %}<p class="field-error" id="slip-booking-error" role="alert">{{ slips.error }}</p>{% endif %}
+    </div>
+    <button type="submit" class="btn btn-secondary">{{ icon("search", 18) }}Листок по брони</button>
+  </form>
+  {% if slips.matches %}
+  <p class="hint" role="status">{{ slips.choose }}{% if slips.too_many %} {{ slips.too_many }}{% endif %}</p>
+  <ul class="checkin-rows">
+    {% for match in slips.matches %}
+    <li>
+      <span class="num"><b>Бронь {{ match.booking_ref }}</b> · заезд {{ match.arrival }}</span>
+      <form method="post" action="/staff/{{ tenant_slug }}/checkin/slip">
+        <input type="hidden" name="invite_id" value="{{ match.invite_id }}">
+        <button type="submit" class="btn btn-secondary">Напечатать</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>

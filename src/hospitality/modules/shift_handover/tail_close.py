@@ -2,7 +2,7 @@
 
 - «Оплачено» — вошедший, без подтверждения: деньги проходят через кассу и видны в сверке.
 - «Возвращено гостю» — с подтверждением того, кто выдал деньги: ключ устройства или пароль
-  в своей сессии (подтверждение коллеги на общем экране — шаг подписей, #1565).
+  в своей сессии либо пароль выдавшего на общем экране (`colleague.py`, #1565).
 - «Списано» — только старший ресепшена или менеджер, с подтверждением.
 - «Внесено по ошибке» — у хвоста, у которого суммы не было никогда, любой сотрудник; у хвоста
   с суммой (`had_amount`: убрать сумму перед закрытием не помогает) — по правилам «Списано».
@@ -90,11 +90,13 @@ def _subject(tail: ShiftTail, outcome: TailOutcome) -> ConfirmationSubject:
         record_id=tail.id,
         action=f"tail_{outcome.value}",
         content_sha256=_tail_sha(tail),
+        # На общем экране — только возврат денег гостю (spec 0103 §6): списание — своим входом.
+        shared_screen=outcome is TailOutcome.RETURNED,
     )
 
 
-async def _close(
-    staff: StaffContext,
+async def write_close(
+    actor_user_id: uuid.UUID,
     desk: Desk,
     tail_id: uuid.UUID,
     outcome: TailOutcome,
@@ -102,8 +104,10 @@ async def _close(
     proof: ConfirmationProof | None,
     sha: str | None,
 ) -> TailRead:
-    """Закрыть под замком хвоста; правила исхода проверяются здесь же, а не до замка: сумма,
-    вписанная коллегой между проверкой и записью, не даст закрыть без подтверждения."""
+    """Закрыть под замком хвоста; `actor_user_id` — вошедший либо подтвердивший (§3).
+
+    Правила исхода проверяются здесь же, а не до замка: сумма, вписанная коллегой между
+    проверкой и записью, не даст закрыть без подтверждения."""
     async with session_scope() as session:
         tail = await locked_tail(session, tail_id)
         _check(desk, tail, outcome)
@@ -114,12 +118,12 @@ async def _close(
         now = utc_now()
         tail.outcome = outcome
         tail.closed_at = now
-        tail.closed_by_user_id = staff.user_id
+        tail.closed_by_user_id = actor_user_id
         tail.updated_at = now
         add_event(
             session,
             tail,
-            staff.user_id,
+            actor_user_id,
             TailEventKind.CLOSED,
             outcome=outcome,
             proof_json=proof.model_dump_json() if proof is not None else None,
@@ -131,7 +135,7 @@ async def _close(
         tail_id=str(tail_id),
         outcome=outcome.value,
         method=proof.method.value if proof is not None else None,
-        actor_user_id=str(staff.user_id),
+        actor_user_id=str(actor_user_id),
     )
     return result
 
@@ -141,10 +145,10 @@ async def close_tail(staff: StaffContext, tail_id: uuid.UUID, outcome: TailOutco
     Исходу нужно подтверждение — ERR-HANDOVER-004 (`confirmation`), не старший у «Списано» —
     ERR-HANDOVER-005, хвост уже закрыт — ERR-HANDOVER-002."""
     desk = await load_desk(staff)
-    return await _close(staff, desk, tail_id, outcome, proof=None, sha=None)
+    return await write_close(staff.user_id, desk, tail_id, outcome, proof=None, sha=None)
 
 
-async def _subject_for(desk: Desk, tail_id: uuid.UUID, outcome: TailOutcome) -> ConfirmationSubject:
+async def subject_for(desk: Desk, tail_id: uuid.UUID, outcome: TailOutcome) -> ConfirmationSubject:
     async with session_scope() as session:
         tail = await session.scalar(select(ShiftTail).where(ShiftTail.id == tail_id))
         if tail is None:
@@ -160,7 +164,7 @@ async def begin_tail_close(
 ) -> ConfirmationRequest:
     """Окно подтверждения «Возвращено», «Списано» и «Внесено по ошибке» у хвоста с суммой."""
     desk = await load_desk(staff)
-    subject = await _subject_for(desk, tail_id, outcome)
+    subject = await subject_for(desk, tail_id, outcome)
     return await begin_confirmation(staff, subject)
 
 
@@ -173,9 +177,11 @@ async def complete_tail_close(
     """Принять подтверждение и закрыть; отказ — ERR-AUTH-017 (бюджет пароля — ERR-AUTH-006),
     хвост за это время закрыли или изменили — ERR-HANDOVER-002, подтверждение израсходовано."""
     desk = await load_desk(staff)
-    subject = await _subject_for(desk, tail_id, outcome)
+    subject = await subject_for(desk, tail_id, outcome)
     proof = await confirm_answer(staff, subject, answer)
-    return await _close(staff, desk, tail_id, outcome, proof=proof, sha=subject.content_sha256)
+    return await write_close(
+        staff.user_id, desk, tail_id, outcome, proof=proof, sha=subject.content_sha256
+    )
 
 
 async def erase_tail_text(staff: StaffContext, tail_id: uuid.UUID) -> TailRead:

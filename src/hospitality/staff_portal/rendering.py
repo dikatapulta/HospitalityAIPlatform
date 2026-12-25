@@ -79,6 +79,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("mentor_codex.js", _JS, "mentor_codex_js_version"),
     # «Неточность в статье» (spec 0072 §6): кнопка у статьи «Кодекса» и под проверкой ответа.
     ("mentor_flags.js", _JS, "mentor_flags_js_version"),
+    # Голос «Тренировки» и «Кодекса» (spec 0110 §5): «Ответить голосом», «Прослушать».
+    ("mentor_voice.js", _JS, "mentor_voice_js_version"),
     ("ideas.js", _JS, "ideas_js_version"),
     # «Служебные записки» (spec 0077 §4): ключ устройства, «Моя подпись», плашка о привязке.
     ("passkey.js", _JS, "passkey_js_version"),
@@ -111,6 +113,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("checkin.js", _JS, "checkin_js_version"),
     # Страница заселения (кабинет v3, #641): форма, панели и карточка комнаты.
     ("checkin.css", _CSS, "checkin_css_version"),
+    # Листки по броням (spec 0101 §5): страница сама открывает печать.
+    ("arrival_slips.js", _JS, "arrival_slips_js_version"),
     # «Сотрудники»: общее приглашения по одному и списком (spec 0072 §4) — первым.
     ("team_common.js", _JS, "team_common_js_version"),
     ("team_unsaved.js", _JS, "team_unsaved_js_version"),
@@ -150,6 +154,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("handover.js", _JS, "handover_js_version"),
     # Подписи смены в своей сессии (spec 0103 §6, #1564): вкладка «Подписи».
     ("handover_signatures.js", _JS, "handover_signatures_js_version"),
+    # Подтверждение коллеги паролем на общем экране (spec 0103 §6, #1565): «Касса» и «Хвосты».
+    ("colleague_confirm.js", _JS, "colleague_confirm_js_version"),
     # Хвосты передачи смены (spec 0103 §5, #1562): запись, правка, закрытие с исходом.
     ("handover_tails.css", _CSS, "handover_tails_css_version"),
     ("handover_tails.js", _JS, "handover_tails_js_version"),

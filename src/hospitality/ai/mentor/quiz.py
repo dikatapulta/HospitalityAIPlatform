@@ -10,6 +10,10 @@
 и ответ сотрудника записываются, и только затем сотрудник видит проверку. Иначе обрыв
 соединения или «Начать заново» на «Оценка: неверно» стирали бы её из «Где ошибаются».
 Текст проверки ложится в диалог после конца потока, как реплики «Спросить».
+
+Голос (spec 0110 §3.2, §5) учит только по утверждённым главам: `QuizDone.approved` говорит
+экрану, можно ли по этому вопросу и разбору говорить вслух, а сотруднику с голосом «Любая
+тема» спрашивает сначала по утверждённым (`approved_first`).
 """
 
 from __future__ import annotations
@@ -71,6 +75,13 @@ class QuizTopic(BaseModel):
 
     chapter_number: int | None = Field(default=None, ge=1)
     text: str | None = Field(default=None, max_length=200)
+
+
+class QuizDone(MentorDone):
+    """Конец хода «Тренировки». `approved` — глава статьи утверждена (`CodexApproval.approves`):
+    вопрос и разбор можно слушать, на вопрос — ответить голосом."""
+
+    approved: bool
 
 
 def parse_grade(verdict: str) -> mentor.QuizGrade | None:
@@ -135,9 +146,18 @@ def check_request(
 
 
 async def new_quiz_question(
-    user_id: uuid.UUID, topic: QuizTopic, *, providers: MentorProviders | None = None
+    user_id: uuid.UUID,
+    topic: QuizTopic,
+    *,
+    providers: MentorProviders | None = None,
+    approved_first: bool = False,
 ) -> AsyncGenerator[MentorEvent, None]:
-    """Вопрос потоком; под вопросом источника нет — он выдал бы ответ."""
+    """Вопрос потоком; под вопросом источника нет — он выдал бы ответ.
+
+    `approved_first` (у сотрудника включён голос) — «Любая тема» выбирает из утверждённых
+    глав; нет таких — как без голоса. Названную главу или тему выбор не меняет: по проекту
+    сотрудник отвечает текстом.
+    """
     providers = providers or MentorProviders()
     await require_codex()
     conversation = await mentor.get_conversation(user_id, mentor.ConversationMode.QUIZ)
@@ -146,9 +166,15 @@ async def new_quiz_question(
     if topic.text and topic.text.strip():
         await ensure_article_embeddings(providers)
         near = await embed_query(topic.text.strip(), providers)
-    article = await mentor.pick_quiz_article(
-        chapter_number=topic.chapter_number, near=near, exclude=recent
-    )
+    article: mentor.CodexArticleRead | None = None
+    if approved_first and near is None and topic.chapter_number is None:
+        article = await mentor.pick_quiz_article(
+            chapter_number=None, near=None, exclude=recent, approved_only=True
+        )
+    if article is None:
+        article = await mentor.pick_quiz_article(
+            chapter_number=topic.chapter_number, near=near, exclude=recent
+        )
     if article is None:  # в выбранной главе статей нет (кодекс перезагружен) — любая
         article = await mentor.pick_quiz_article(chapter_number=None, near=near, exclude=recent)
     if article is None:  # pragma: no cover — у загруженного кодекса статьи есть всегда
@@ -171,7 +197,8 @@ async def new_quiz_question(
         ),
     )
     logger.info("mentor_quiz_question_asked", article_number=article.number)
-    yield MentorDone(answer=question, sources=[])
+    approval = await mentor.codex_approval()
+    yield QuizDone(answer=question, sources=[], approved=approval.approves(article.chapter_number))
 
 
 async def check_quiz_answer(
@@ -227,4 +254,9 @@ async def check_quiz_answer(
             created_at=utc_now(),
         ),
     )
-    yield MentorDone(answer=verdict, sources=[source_of(article, await mentor.codex_approval())])
+    approval = await mentor.codex_approval()
+    yield QuizDone(
+        answer=verdict,
+        sources=[source_of(article, approval)],
+        approved=approval.approves(article.chapter_number),
+    )

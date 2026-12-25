@@ -13,7 +13,7 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import ai_consent, ideas, mentor, pages
+from hospitality.staff_portal import ai_consent, browser, ideas, mentor, pages
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -36,7 +36,10 @@ async def mentor_page(request: Request, tenant_slug: str, tab: str = "ask") -> R
         template, context = await mentor.build_page(result, tab)
     except ai_consent.AiConsentMissingError as missing:
         return await _closed_page(result, missing)
-    return await pages.hotel_page(result, template, **context)
+    page = await pages.hotel_page(result, template, **context)
+    if "voice" in context:  # озвучка играется blob-адресом (spec 0110 §5)
+        page.headers["Content-Security-Policy"] = browser.VOICE_PAGE_CSP
+    return page
 
 
 @router.get(

@@ -1,5 +1,5 @@
-"""Подписи смены в своей сессии (spec 0103 §6, ADR-034 §5, #1564): «Ждут моей подписи»,
-подпись ключом устройства или паролем и закрытие передачи.
+"""Подписи смены (spec 0103 §6, ADR-034 §5, #1564): «Ждут моей подписи», подпись в своей
+сессии ключом устройства или паролем и закрытие передачи.
 
 Каждый из состава подписывает в собственной сессии — со своего телефона — действующим
 подтверждением `platform/staff_confirm`, как исправление после закрытия: предмет — отель,
@@ -12,6 +12,9 @@
 `complete_signature` под замком передачи проверяет всё снова и пишет подпись (только вставка);
 подписали хотя бы один сдающий и один принимающий — передача `closed`. Отзыва подписи нет:
 до закрытия — «Исправить» (§4). Поздняя подпись объявленного ложится к той же редакции.
+
+`shown_target` и `write_signature` — общие с подписью паролем на общем экране
+(`colleague.py`, #1565): подписант там не вошедший, остальное — то же самое.
 """
 
 from __future__ import annotations
@@ -55,6 +58,7 @@ from hospitality.modules.shift_handover.signature_schemas import (
 from hospitality.modules.shift_handover.store import locked, read_in_session
 from hospitality.platform.field_encryption import encrypt_field
 from hospitality.platform.staff_confirm import (
+    ConfirmationProof,
     ConfirmationRequest,
     ConfirmationSubject,
     begin_confirmation,
@@ -92,13 +96,17 @@ def _remark(remark: str) -> str:
 
 
 @dataclass(frozen=True)
-class _Target:
+class SigningTarget:
+    """Что подписывает этот сотрудник: редакция, его сторона, замечание и предмет."""
+
+    signer_user_id: uuid.UUID
     revision: HandoverRevision
     side: SignatureSide
+    remark: str
     subject: ConfirmationSubject
 
 
-async def _signing_desk(staff: StaffContext) -> Desk:
+async def signing_desk(staff: StaffContext) -> Desk:
     desk = await load_desk(staff)
     if not desk.config.signatures_enabled:
         raise not_found()
@@ -107,11 +115,11 @@ async def _signing_desk(staff: StaffContext) -> Desk:
 
 async def _target(
     session: AsyncSession,
-    staff: StaffContext,
+    signer_user_id: uuid.UUID,
     handover: ShiftHandover,
     shown_revision: int,
     remark: str,
-) -> _Target:
+) -> SigningTarget:
     """Редакция под подпись этого сотрудника. Подписывать нечего (черновик после «Исправить»,
     передана на бумаге), редакция другая или подпись уже стоит — ERR-HANDOVER-002; не в
     составе — ERR-HANDOVER-001; замечание сдающего — ERR-HANDOVER-004 (`remark`)."""
@@ -119,7 +127,7 @@ async def _target(
     if revision is None or revision.content_sha256 is None:
         raise wrong_state()
     roster = roster_read(revision)
-    side = roster.side_of(staff.user_id) if roster is not None else None
+    side = roster.side_of(signer_user_id) if roster is not None else None
     if side is None:
         raise not_found()
     if revision.number != shown_revision:
@@ -127,7 +135,7 @@ async def _target(
     if await session.scalar(
         select(HandoverSignature.id).where(
             HandoverSignature.revision_id == revision.id,
-            HandoverSignature.signer_user_id == staff.user_id,
+            HandoverSignature.signer_user_id == signer_user_id,
         )
     ):
         raise wrong_state()
@@ -135,25 +143,35 @@ async def _target(
         raise bad_value("remark")
     action = ACTION_HAND_OVER if side is SignatureSide.OUT else ACTION_ACCEPT
     subject = ConfirmationSubject(
-        tenant_id=staff.tenant_id,
+        tenant_id=handover.tenant_id,
         record_id=revision.id,
         action=action,
         content_sha256=signed_sha(revision.content_sha256, side, remark),
+        shared_screen=True,
     )
-    return _Target(revision=revision, side=side, subject=subject)
+    return SigningTarget(
+        signer_user_id=signer_user_id, revision=revision, side=side, remark=remark, subject=subject
+    )
+
+
+async def shown_target(
+    signer_user_id: uuid.UUID, handover_id: uuid.UUID, revision: int, remark: str
+) -> SigningTarget:
+    """Что подпишет сотрудник под редакцией, которую видел; отказы — `_target`."""
+    text = _remark(remark)
+    async with session_scope() as session:
+        handover = await session.get(ShiftHandover, handover_id)
+        if handover is None:
+            raise not_found()
+        return await _target(session, signer_user_id, handover, revision, text)
 
 
 async def begin_signature(
     staff: StaffContext, handover_id: uuid.UUID, revision: int, remark: str = ""
 ) -> ConfirmationRequest:
     """Окно подтверждения подписи редакции `revision`, которую подписант видел."""
-    await _signing_desk(staff)
-    text = _remark(remark)
-    async with session_scope() as session:
-        handover = await session.get(ShiftHandover, handover_id)
-        if handover is None:
-            raise not_found()
-        target = await _target(session, staff, handover, revision, text)
+    await signing_desk(staff)
+    target = await shown_target(staff.user_id, handover_id, revision, remark)
     return await begin_confirmation(staff, target.subject)
 
 
@@ -166,26 +184,34 @@ async def complete_signature(
 ) -> HandoverRead:
     """Принять подтверждение и записать подпись; отказ подтверждения — ERR-AUTH-017 (бюджет
     пароля — ERR-AUTH-006); редакцию за это время исправили — ERR-HANDOVER-002."""
-    desk = await _signing_desk(staff)
-    text = _remark(remark)
-    async with session_scope() as session:
-        handover = await session.get(ShiftHandover, handover_id)
-        if handover is None:
-            raise not_found()
-        shown = await _target(session, staff, handover, revision, text)
+    desk = await signing_desk(staff)
+    shown = await shown_target(staff.user_id, handover_id, revision, remark)
     proof = await confirm_answer(staff, shown.subject, answer)
+    return await write_signature(staff, desk, handover_id, shown, proof)
+
+
+async def write_signature(
+    staff: StaffContext,
+    desk: Desk,
+    handover_id: uuid.UUID,
+    shown: SigningTarget,
+    proof: ConfirmationProof,
+) -> HandoverRead:
+    """Записать подтверждённую подпись под замком передачи; `staff` — чья сессия, подписант —
+    `shown.signer_user_id`. Редакцию за это время исправили — ERR-HANDOVER-002."""
+    signer_user_id, text = shown.signer_user_id, shown.remark
     async with session_scope() as session:
         handover = await locked(session, handover_id)
-        target = await _target(session, staff, handover, revision, text)
+        target = await _target(session, signer_user_id, handover, shown.revision.number, text)
         if target.revision.id != shown.revision.id:
             raise wrong_state()
-        name, job_title = await signer_identity(session, staff.user_id, staff.tenant_id)
+        name, job_title = await signer_identity(session, signer_user_id, staff.tenant_id)
         signature = HandoverSignature(
             id=uuid.uuid4(),
             tenant_id=current_tenant_id(),
             revision_id=target.revision.id,
             side=target.side,
-            signer_user_id=staff.user_id,
+            signer_user_id=signer_user_id,
             method=SignatureMethod(proof.method.value),
             content_sha256=target.subject.content_sha256,
             session_user_id=staff.user_id,
@@ -204,7 +230,7 @@ async def complete_signature(
             )
         session.add(signature)
         await session.flush()
-        closed = await _close_if_signed(session, handover, target.revision, staff)
+        closed = await _close_if_signed(session, handover, target.revision, signer_user_id)
         result = await read_in_session(session, desk, handover)
     record_shift_handover("signed_out" if target.side is SignatureSide.OUT else "signed_in")
     logger.info(
@@ -214,7 +240,8 @@ async def complete_signature(
         side=target.side.value,
         method=proof.method.value,
         with_remark=bool(text),
-        actor_user_id=str(staff.user_id),
+        actor_user_id=str(signer_user_id),
+        session_user_id=str(staff.user_id),
     )
     if closed:
         record_shift_handover("signed_in_program")
@@ -222,13 +249,16 @@ async def complete_signature(
             "shift_handover.closed",
             handover_id=str(handover_id),
             by="signatures",
-            actor_user_id=str(staff.user_id),
+            actor_user_id=str(signer_user_id),
         )
     return result
 
 
 async def _close_if_signed(
-    session: AsyncSession, handover: ShiftHandover, revision: HandoverRevision, staff: StaffContext
+    session: AsyncSession,
+    handover: ShiftHandover,
+    revision: HandoverRevision,
+    signer_user_id: uuid.UUID,
 ) -> bool:
     """Подписали хотя бы один сдающий и один принимающий — смена передана."""
     if handover.status is not HandoverStatus.FROZEN:
@@ -242,14 +272,14 @@ async def _close_if_signed(
         return False
     handover.status = HandoverStatus.CLOSED
     handover.closed_at = utc_now()
-    handover.closed_by_user_id = staff.user_id
+    handover.closed_by_user_id = signer_user_id
     return True
 
 
 async def awaiting_signatures(staff: StaffContext) -> list[AwaitingSignature]:
     """«Ждут моей подписи»: передачи последнего месяца, где сотрудник в составе редакции под
     подпись и ещё не подписал — незакрытые и закрытые без него (поздняя подпись)."""
-    desk = await _signing_desk(staff)
+    desk = await signing_desk(staff)
     labels = {shift.key: shift.label for shift in desk.config.shifts}
     async with session_scope() as session:
         handovers = list(
@@ -300,5 +330,5 @@ async def awaiting_signatures(staff: StaffContext) -> list[AwaitingSignature]:
 
 async def signer_options(staff: StaffContext) -> list[SignerOption]:
     """Список для строк состава смены: служба ресепшена любого уровня и менеджеры."""
-    await _signing_desk(staff)
+    await signing_desk(staff)
     return list((await eligible_signers()).values())
