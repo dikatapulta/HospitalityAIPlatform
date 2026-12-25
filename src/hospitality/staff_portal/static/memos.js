@@ -62,6 +62,8 @@
     }
     if (error.reason === "empty") return msg.msgPickRecipients;
     if (error.reason === "unknown_template" && msg.msgTemplateGone) return msg.msgTemplateGone;
+    // Закупку общий черновик не пишет (spec 0093 §4) — куда идти, говорит текст сервера.
+    if (error.reason === "purchase_form" && error.text) return error.text;
     // «На основе» при полном потолке вложений — текст сервера, как у «Прикрепить файл».
     if (error.reason === "unsent_attachments_full" && error.text) return error.text;
     return msg.msgFailed;
@@ -115,9 +117,34 @@
     });
     syncSend();
 
+    /* «О закупке» у отеля с бюджетами (spec 0093 §4): распорядителя ведёт на форму закупки,
+     * остальным говорит, кто её оформляет, и возвращает прежний шаблон — с change, по нему
+     * блоки «Возврата депозита» и вложений показывают прежнее. */
+    var lastTemplate = template.selectedIndex;
+    var restoring = false;
+    var restoreTemplate = function () {
+      template.selectedIndex = lastTemplate;
+      restoring = true;
+      template.dispatchEvent(new Event("change"));
+      restoring = false;
+    };
+
     template.addEventListener("change", function () {
-      var next = template.selectedOptions[0].dataset.body || "";
+      if (restoring) return;
+      var option = template.selectedOptions[0];
+      var next = option.dataset.body || "";
       var untouched = !body.value.trim() || body.value === lastTemplateBody;
+      if (option.dataset.refuse) {
+        show(dstatus, option.dataset.refuse);
+        restoreTemplate();
+        return;
+      }
+      if (option.dataset.href) {
+        if (untouched || window.confirm(dmsg.templateConfirm)) window.location.assign(option.dataset.href);
+        else restoreTemplate();
+        return;
+      }
+      lastTemplate = template.selectedIndex;
       if (untouched || window.confirm(dmsg.templateConfirm)) {
         body.value = next;
         lastTemplateBody = next;

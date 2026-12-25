@@ -126,6 +126,28 @@ class PurchaseRead(_Read):
     closed_at: datetime | None
 
 
+class PurchaseBudget(_Read):
+    """Полоса бюджета в карточке записки (§8): живые числа подразделения на период закупки.
+    `committed` — занято и оплачено остальными, без этой закупки; `free` — сколько останется
+    с ней, отрицательное — превышение подразделения целиком, а не вклад этой закупки."""
+
+    department_name: str
+    period_start: date
+    state: PurchaseState
+    amount: Decimal
+    limit: Decimal
+    committed: Decimal
+    free: Decimal
+
+
+class OpenPurchase(_Read):
+    """Незакрытая закупка для сверки воркера; `memo_id` None — записку удалил срок хранения."""
+
+    id: uuid.UUID
+    memo_id: uuid.UUID | None
+    state: PurchaseState
+
+
 class BudgetNumbers(_Read):
     """Числа подразделения на сегодня (§3). `scope_start`…`period_start` — охват: с начала
     года при `carry_over`, иначе текущий период. `paid` — ноль до PR 5 (оплаты). Процент —

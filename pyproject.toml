@@ -650,6 +650,7 @@ forbidden_modules = [
     "hospitality.modules.memos.explanations",
     "hospitality.modules.memos.exports",
     "hospitality.modules.memos.models",
+    "hospitality.modules.memos.pairing",
     "hospitality.modules.memos.questions",
     "hospitality.modules.memos.reading",
     "hospitality.modules.memos.reminding",
@@ -671,6 +672,7 @@ forbidden_modules = [
     "hospitality.modules.budgets.models",
     "hospitality.modules.budgets.numbers",
     "hospitality.modules.budgets.periods",
+    "hospitality.modules.budgets.purchase_pair",
     "hospitality.modules.budgets.purchases",
     "hospitality.modules.budgets.schemas",
     "hospitality.modules.budgets.service",
@@ -848,6 +850,8 @@ ignore_imports = [
     "hospitality.worker -> hospitality.staff_portal.push_sweep",
     # Утреннее уведомление о записках (spec 0077 §14.3) — тот же пуш персоналу, своя задача.
     "hospitality.worker -> hospitality.staff_portal.memos_digest",
+    # Сверка закупок с их записками (spec 0093 §4): связывает два модуля только кабинет.
+    "hospitality.worker -> hospitality.staff_portal.budgets_purchase_sweep",
     # Прогон по эффектам на staging (#1051) — третий composition root: поднимает
     # приложение целиком в своём процессе и подменяет провайдеров «Наставника»
     # Fake-адаптерами, как тесты кабинета; роутер кабинета он не подключает.
