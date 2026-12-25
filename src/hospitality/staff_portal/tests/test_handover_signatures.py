@@ -90,7 +90,8 @@ async def test_desk_declares_roster_and_each_signs_in_own_session(
 
     page = (await client.get(PAGE, params=SHIFT)).text
     assert "Подписано на бумаге" not in page
-    assert "Алия Сдающая — ждём подписи" in page and "не подписал(а) в программе" in page
+    # До закрытия смены строка бланка без отметки: подписи ещё впереди.
+    assert "Алия Сдающая — ждём подписи" in page and "не подписал(а) в программе" not in page
     assert "Ваша подпись ждёт" in page
     tab = (await client.get(PAGE, params={"tab": "signatures"})).text
     assert "Ждут моей подписи" in tab and "Вы сдаёте смену." in tab

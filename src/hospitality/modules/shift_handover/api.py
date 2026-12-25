@@ -6,13 +6,14 @@
 только контракт. Событий модуль не публикует; подписчик выезда гостя `on_stay_checked_out`
 подключает воркер, шаг ретеншна `clear_expired_tail_texts` — проход текстов гостя (#1562).
 Подписи смены в своей сессии — `signer_options`, `awaiting_signatures`, `begin_signature` /
-`complete_signature` (§6, #1564).
+`complete_signature` (§6, #1564). Лист для печати — `print_handover` (§8, #1563).
 Суммы Opera модуль читает портом PMS (`shared/ports/pms.fetch_payment_totals`, spec 0103 §7).
 """
 
 from __future__ import annotations
 
 from hospitality.modules.shift_handover.access import previous_shift
+from hospitality.modules.shift_handover.blank import SIGNERS_PER_SIDE
 from hospitality.modules.shift_handover.closing import pass_on_paper, reopen, sign_on_paper
 from hospitality.modules.shift_handover.correction import (
     ACTION_CORRECT,
@@ -30,6 +31,7 @@ from hospitality.modules.shift_handover.errors import (
 from hospitality.modules.shift_handover.history import list_handovers
 from hospitality.modules.shift_handover.models import HandoverStatus, SheetKind
 from hospitality.modules.shift_handover.pms_pull import pull_from_pms
+from hospitality.modules.shift_handover.printing import HandoverPrint, print_handover
 from hospitality.modules.shift_handover.schemas import (
     BankRow,
     BlankRead,
@@ -116,6 +118,7 @@ __all__ = [
     "MAX_ROOMS_CHARS",
     "MAX_TAIL_NOTE_CHARS",
     "MAX_TAIL_TEXT_CHARS",
+    "SIGNERS_PER_SIDE",
     "AwaitingSignature",
     "BankRow",
     "BlankRead",
@@ -123,6 +126,7 @@ __all__ = [
     "CountCell",
     "CurrencyTotal",
     "FieldChange",
+    "HandoverPrint",
     "HandoverRead",
     "HandoverStatus",
     "HandoverSummary",
@@ -168,6 +172,7 @@ __all__ = [
     "open_tail",
     "pass_on_paper",
     "previous_shift",
+    "print_handover",
     "pull_from_pms",
     "reopen",
     "reopen_tail",
