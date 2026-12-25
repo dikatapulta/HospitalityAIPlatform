@@ -92,6 +92,7 @@ async def test_one_letter_the_day_before_and_none_on_repeat(
     token = url.rsplit("/b/", 1)[1]
     assert url.endswith(f"/w/hotel-letters/b/{token}")
     assert mail.list_unsubscribe == f"{url}/letters"
+    assert mail.text.endswith(f"\n\nНе присылать такие письма: {url}/letters\n")
     assert link.token_hash == prearrival_api.hash_arrival_token(token)
     assert (link.delivered_via, link.revoked_at) == (LinkDelivery.EMAIL, None)
     assert invite.message_state is MessageState.SENT
@@ -501,9 +502,15 @@ def test_letter_speaks_the_guests_language_and_promises_only_what_is_on(
 ) -> None:
     url = "https://hotel.example/w/demo/b/token"
     subject, body = render_letter(
-        hotel_name="Demo\nHotel", arrival=ARRIVAL, url=url, lang=lang, with_form=with_form
+        hotel_name="Demo\nHotel",
+        arrival=ARRIVAL,
+        url=url,
+        optout_url=f"{url}/letters",
+        lang=lang,
+        with_form=with_form,
     )
-    assert body.count(url) == pages
+    assert body.count(f"\n{url}\n") == pages
+    assert body.count(f": {url}/letters\n") == 1  # отказ от писем — последней строкой
     assert "\n" not in subject and subject.startswith("Demo Hotel: ")
     form_words = ("заранее сообщить", "алдын ала", "in advance")
     assert sum(word in body for word in form_words) == (pages if with_form else 0)

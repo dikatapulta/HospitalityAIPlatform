@@ -294,6 +294,7 @@ async def _send_one(
         hotel_name=hotel.name,
         arrival=letter.arrival,
         url=url,
+        optout_url=url + OPTOUT_PATH,
         lang=letter.lang,
         with_form=config.prearrival.form_enabled,
     )

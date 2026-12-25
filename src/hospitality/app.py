@@ -202,11 +202,11 @@ def create_app() -> FastAPI:
     # QR-ссылка привязки с карточки заселения и листка гостю (spec 0033
     # §6): короткий префикс /w, тот же канал web, тот же путь создания сессии.
     app.include_router(web_bind_router)
+    # Реквизиты для АВР (spec 0049): та же гостевая сессия и тот же префикс /g.
+    app.include_router(web_documents_router)
     # «Не присылать такие письма» (spec 0101 §6): хвост ссылки заезда из письма и адрес
     # одношаговой отписки — по токену, без сессии.
     app.include_router(web_letter_optout_router)
-    # Реквизиты для АВР (spec 0049): та же гостевая сессия и тот же префикс /g.
-    app.include_router(web_documents_router)
     # 3D-витрина для посетителей без проживания (spec 0069, ADR-025): контекст тенанта
     # ставит сама по slug, доступ — код отеля (cookie) или публичный режим; без входа.
     app.include_router(showroom_router)

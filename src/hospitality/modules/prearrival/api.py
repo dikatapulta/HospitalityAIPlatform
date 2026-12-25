@@ -1,9 +1,9 @@
 """Публичный интерфейс модуля prearrival (spec 0101 §3–§4, FOUNDATION §5.2, R-5) — копия
 канона `modules/requests/api.py`.
 
-Единственная точка входа в модуль снаружи: воркер (сверка заездов, письма), проход ретеншна,
-кабинет (полоса «Заезды из Opera не обновлялись…»), веб-канал (отказ от писем), команда
-`tools/arrival_optout`, а с #1552 — вход гостя и листок по брони. Здесь нет логики, только
+Единственная точка входа в модуль снаружи: воркер (сверка заездов), проход ретеншна,
+кабинет (полоса «Заезды из Opera не обновлялись…»), а с #1552 — веб-канал (вход гостя)
+и кабинет (листок по брони). Здесь нет логики, только
 контракт. С `guests` модуль говорит через `guests_api` и в одну сторону.
 """
 
@@ -67,15 +67,15 @@ __all__ = [
     "InviteState",
     "LetterOptout",
     "LinkDelivery",
-    "add_letter_optout",
     "arrivals_report_stale_since",
     "delete_expired_invites",
     "enter_by_arrival_link",
     "hash_arrival_token",
-    "issue_arrival_link",
+    "add_letter_optout",
     "letter_optout_status",
     "opt_out_of_letters",
     "remove_letter_optout",
     "send_arrival_invites",
+    "issue_arrival_link",
     "sync_arrivals_from_pms",
 ]

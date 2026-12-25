@@ -4,6 +4,7 @@
 обещает. Русский текст показан основателю 16.12.2026 (запись founder-review PR #1549). Имени
 гостя, номера брони и комнаты в письме нет: письмо могло уйти не тому человеку. Язык строки
 отчёта — kk, ru или en — даёт письмо на нём одном, любой другой и пустой — на всех трёх.
+Последней строкой — адрес отказа от писем: одношаговую отписку показывает не всякая почта.
 """
 
 from __future__ import annotations
@@ -86,12 +87,23 @@ _ONLY_LETTER: Final = {
     "en": "This is the only e-mail about your booking. If you did not book, simply do not open "
     "the link.",
 }
+_STOP: Final = {
+    "kk": "Мұндай хаттарды жібермеу",
+    "ru": "Не присылать такие письма",
+    "en": "Stop these letters",
+}
 
 
 def render_letter(
-    *, hotel_name: str, arrival: date, url: str, lang: str | None, with_form: bool
+    *,
+    hotel_name: str,
+    arrival: date,
+    url: str,
+    optout_url: str,
+    lang: str | None,
+    with_form: bool,
 ) -> tuple[str, str]:
-    """Тема и текст письма; ссылка — отдельной строкой у каждого языка."""
+    """Тема и текст письма; ссылка — отдельной строкой у каждого языка, отказ — в конце."""
     hotel = " ".join(hotel_name.split()) or "Hotel"
     languages = (lang,) if lang in LANGUAGES else LANGUAGES
     greetings = {
@@ -104,4 +116,5 @@ def render_letter(
         f"{hotel}: {greetings[code]}. {body[code]}\n\n{url}\n\n{_ONLY_LETTER[code]}"
         for code in languages
     ]
-    return subject, "\n\n———\n\n".join(parts) + "\n"
+    stop = " · ".join(_STOP[code] for code in languages)
+    return subject, "\n\n———\n\n".join(parts) + f"\n\n{stop}: {optout_url}\n"
