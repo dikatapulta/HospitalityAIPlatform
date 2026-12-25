@@ -19,6 +19,7 @@ from hospitality.integrations.text_anonymizer import (
     FakeTextAnonymizerAdapter,
     build_text_anonymizer,
 )
+from hospitality.shared.config import Settings
 from hospitality.shared.ports import text_anonymizer as port_module
 from hospitality.shared.ports.mailbox import MAX_TEXT_LENGTH
 from hospitality.shared.ports.text_anonymizer import (
@@ -101,6 +102,11 @@ async def test_facts_the_model_needs_stay(anonymizer: Harness) -> None:
         "Период 2027-01-15 — 2027-01-18, 30 человек",
         "Сумма 7 500 000 тенге, предоплата 30 %, счёт до 25-12-26",
         "Ждём ответа до 18:00, группа 120 человек, зал на 200 мест",
+        "Бюджет 7 500 000 - 8 500 000 тенге",
+        "Бюджет 7 500 000–8 500 000 ₸ или 7 700 000",
+        "Предоплаты 120 000 150 000, по счёту 120000-150000",
+        "7 500 000\n8 500 000\n7 100 000",
+        "Комнаты 701 702 703 704, на этаже 8\n120\n30\n45\n12\n10",
         "",
     ],
 )
@@ -124,6 +130,10 @@ async def test_text_without_personal_data_is_unchanged(anonymizer: Harness, text
         ("+998 90 123 45 67", PlaceholderKind.PHONE),
         ("+44 20 7946 0958", PlaceholderKind.PHONE),
         ("250-12-34", PlaceholderKind.PHONE),
+        # Почтовая программа перенесла строку посреди номера.
+        ("8 701 123\n45 67", PlaceholderKind.PHONE),
+        ("+7 701 123-\r\n> 45-67", PlaceholderKind.PHONE),
+        ("+44 20 7946\n0958", PlaceholderKind.PHONE),
         ("150140012345", PlaceholderKind.BIN_IIN),
         ("150140 012345", PlaceholderKind.BIN_IIN),
         ("750 140 012 345", PlaceholderKind.BIN_IIN),
@@ -136,6 +146,16 @@ async def test_contacts_and_numbers_are_found_without_the_card(
     result = await anonymizer.port.anonymize(text, NOTHING)
     assert result.text == f"Пишите: [{kind.value}_1], ждём 2 номера.\n12.01.2027 заезд"
     assert _originals(result, kind) == [value]
+
+
+@pytest.mark.parametrize(
+    "phone", ["+7 701 123 45 67", "8 701 123-45-67", "7011234567", "+998 90 123 45 67"]
+)
+@pytest.mark.parametrize("tail", [" – 15 номеров", " - 15 номеров", "\n15 номеров", ", 15 номеров"])
+async def test_number_next_to_a_phone_stays(anonymizer: Harness, phone: str, tail: str) -> None:
+    """Модель отвечает по числу номеров и бюджету: телефон соседнее число не забирает."""
+    result = await anonymizer.port.anonymize(f"Мой номер {phone}{tail}", NOTHING)
+    assert result.text == f"Мой номер [ТЕЛЕФОН_1]{tail}"
 
 
 @pytest.mark.parametrize(
@@ -275,9 +295,37 @@ def test_port_without_adapter_is_an_assembly_error(monkeypatch: pytest.MonkeyPat
     assert text_anonymizer_or_none() is None
     with pytest.raises(TextAnonymizerNotConfiguredError):
         get_text_anonymizer()
-    adapter = build_text_anonymizer()
+    adapter = FakeTextAnonymizerAdapter()
     set_text_anonymizer(adapter)
     assert get_text_anonymizer() is adapter
+
+
+STAGING = {
+    "sentry_environment": "staging",
+    "telegram_tenant_slug": "demo-hotel",
+    "public_base_url": "https://staging.example.kz",
+}
+
+
+@pytest.mark.parametrize(
+    ("contour", "built"),
+    [
+        ({"sentry_environment": "dev"}, True),
+        (STAGING, True),
+        ({**STAGING, "sentry_environment": "pilot"}, False),
+        # Строку метки контура на копии забыли: её выдают код отеля и адрес (#389, #1053).
+        ({**STAGING, "telegram_tenant_slug": "live-hotel"}, False),
+        ({**STAGING, "public_base_url": "https://app.example.kz"}, False),
+        ({**STAGING, "sentry_environment": "production"}, False),
+    ],
+)
+def test_fake_is_not_connected_where_letters_are_real(contour: dict[str, str], built: bool) -> None:
+    """Fake пропускает незнакомые имена: на контуре с живыми письмами режима нет, даже если
+    выключатель включили."""
+    on = build_text_anonymizer(Settings(enable_sales_draft_from_letter=True, **contour))  # type: ignore[arg-type]
+    assert isinstance(on, FakeTextAnonymizerAdapter) is built
+    assert built or on is None
+    assert build_text_anonymizer(Settings(**contour)) is None  # type: ignore[arg-type]
 
 
 # --- Свойства Fake сверх контракта ------------------------------------------
@@ -312,7 +360,9 @@ async def test_fake_does_not_find_unknown_and_inflected_names() -> None:
     assert result.text == text
 
 
-@pytest.mark.parametrize("unit", ["a", "a.", "7 ", "1", "-", "Анна ", "a@", "+7", "(701) "])
+@pytest.mark.parametrize(
+    "unit", ["a", "a.", "7 ", "7\n", "7 500 000 ", "+44 ", "1", "-", "Анна ", "a@", "+7", "(701) "]
+)
 async def test_fake_reads_the_longest_letter_quickly(unit: str) -> None:
     """Шаблоны не зависают на повторах: запас большой, квадратичный перебор шёл бы минуты."""
     text = (unit * MAX_ANONYMIZE_CHARS)[:MAX_ANONYMIZE_CHARS]

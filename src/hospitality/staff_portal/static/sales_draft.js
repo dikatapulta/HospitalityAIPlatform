@@ -2,7 +2,7 @@
  * templates/_sales_draft.html, sales_draft_api.py).
  *
  * Письмо и язык → POST …/draft → черновик в поле, под ним пометки («Проверьте суммы», «Впишите
- * сами», почему нет цен) и «Что видела модель». «Короче» и «Подробнее» — тот же запрос с другой
+ * сами», почему нет цен, письмо клиента прочитано не целиком) и «Что видела модель». «Короче» и «Подробнее» — тот же запрос с другой
  * длиной: правки менеджера в поле не уходят, поэтому перед заменой правленого черновика —
  * вопрос. «Вставить в письмо» кладёт текст в форму «Написать письмо», отправляет её менеджер.
  * Всё — textContent и value, разметки в JS нет.
@@ -30,6 +30,7 @@
   function refusal(code) {
     if (code === "ERR-AUTH-002") return msg.msgSession;
     if (code === "ERR-AUTH-003") return msg.msgConsent;
+    if (code === "ERR-ANONYMIZER-001") return msg.msgNotAnonymized;
     if (code === "ERR-SALES-001" || code === "ERR-SALES-002") return msg.msgChanged;
     return msg.msgFailed;
   }
@@ -39,6 +40,7 @@
     if (data.sums.length) lines.push(msg.msgSums.replace("{sums}", data.sums.join(", ")));
     if (data.unfilled.length) lines.push(msg.msgUnfilled.replace("{places}", data.unfilled.join(", ")));
     if (data.price_note) lines.push(data.price_note);
+    if (data.letter_note) lines.push(data.letter_note);
     notes.replaceChildren.apply(notes, lines.map(function (line) {
       var item = document.createElement("li");
       item.className = "sales-mark";

@@ -28,25 +28,50 @@ from hospitality.shared.ports.text_anonymizer import (
     validate_anonymize_text,
 )
 
-# Между цифрами номера: пробелы (и неразрывные), скобки, точка, дефис, тире — не перевод строки.
-_GAP: Final = r"[ \t\u00a0\u202f().\-–]{0,3}"
+_SPACE: Final = r"[ \t\u00a0\u202f]"
+# Перенос строки внутри номера: почтовые программы рвут длинную строку, «>» — знак цитаты.
+_WRAP: Final = r"(?:\r?\n[ \t>]{0,3})?"
+# Между цифрами номера: пробелы, скобки, точка, дефис, тире — и один перенос строки.
+_GAP: Final = rf"[ \t\u00a0\u202f().\-–]{{0,3}}{_WRAP}"
+# У номера другой страны длина неизвестна: « – » между числами его заканчивает.
+_ABROAD_GAP: Final = rf"(?:{_SPACE}{{0,2}}\({_SPACE}?|\){_SPACE}{{0,2}}|[.\-–]|{_SPACE}{{1,2}})?"
 _PATTERNS: Final = (
     # Числа повторов ограничены: длинный текст без «@» проверяется за линейное время.
     (
         PlaceholderKind.EMAIL,
         re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]{1,64}@(?:[\w-]{1,63}\.){1,8}[\w-]{2,63}"),
     ),
+    # Двенадцать цифр группами — БИН/ИИН, только когда похожи на него: год, месяц и день (у БИН
+    # вместо дня — цифра вида 4–6). Иначе это две суммы или номера комнат подряд.
     (
         PlaceholderKind.BIN_IIN,
-        re.compile(r"(?<!\d)(?:\d{12}|\d{6}[ -]\d{6}|\d{3}(?: \d{3}){3})(?!\d)"),
+        re.compile(
+            r"(?<!\d)(?:\d{12}|\d\d(?:0[1-9]|1[0-2])[0-6]\d[ -]\d{6}"
+            r"|\d\d(?:0 [1-9]|1 [0-2])[0-6]\d \d{3} \d{3})(?!\d)"
+        ),
     ),
-    # +7 — ровно 11 цифр: «+7 701 123 45 67 2 номера» не забирает «2».
-    (PlaceholderKind.PHONE, re.compile(rf"\+[ \t]?7(?:{_GAP}\d){{10}}(?!\d)")),
-    (PlaceholderKind.PHONE, re.compile(rf"\+[ \t]?\d(?:{_GAP}\d){{7,14}}(?!\d)")),
-    # «8 (701) …», «7701…», «701 …»: код — три цифры подряд, поэтому «7.01.2027» — не номер.
-    (PlaceholderKind.PHONE, re.compile(rf"(?<!\d)[78]{_GAP}\d{{3}}(?:{_GAP}\d){{7}}(?!\d)")),
-    (PlaceholderKind.PHONE, re.compile(rf"(?<!\d)\(?7\d{{2}}(?:{_GAP}\d){{7}}(?!\d)")),
+    # С «+»: +7 — ровно 11 цифр («+7 701 123 45 67 – 15 номеров» не забирает «15»), другая
+    # страна — до 15; перенос строки внутри — только пока цифр меньше десяти.
+    (
+        PlaceholderKind.PHONE,
+        re.compile(
+            rf"\+{_SPACE}?(?:7(?:{_GAP}\d){{10}}(?!\d)"
+            rf"|\d(?:{_ABROAD_GAP}\d){{9,14}}(?!\d)"
+            rf"|\d(?:{_ABROAD_GAP}{_WRAP}\d){{7,14}}(?!\d))"
+        ),
+    ),
     (PlaceholderKind.PHONE, re.compile(r"(?<![\d-])\d{3}-\d{2}-\d{2}(?![\d-])")),
+)
+# Без «+»: «8 (701) …», «7701…», «701 …». Код — три цифры подряд: «7.01.2027» — не номер.
+_LOCAL_PHONE: Final = re.compile(
+    rf"(?<!\d)(?:\(?7\d{{2}}(?:{_GAP}\d){{7}}|[78]{_GAP}\d{{3}}(?:{_GAP}\d){{7}})(?!\d)"
+)
+_SUM: Final = rf"\d{{1,3}}(?:{_SPACE}\d{{3}}){{1,4}}"
+_SUM_JOIN: Final = rf"{_SPACE}{{0,2}}(?:[\-–]|\r?\n)?{_SPACE}{{0,2}}"
+# «7 500 000 - 8 500 000»: тройки цифр, за ними не цифра или новая сумма, — а не «8 701 123 45 67».
+# Повторы ограничены: длинный столбик сумм проверяется за линейное время.
+_SUMS: Final = re.compile(
+    rf"{_SUM}(?:{_SUM_JOIN}{_SUM}){{0,3}}(?:(?!{_SUM_JOIN}\d)|(?={_SUM_JOIN}{_SUM}))"
 )
 
 _WORD: Final = re.compile(r"[^\W_]+")
@@ -91,6 +116,18 @@ def _find(source: str, known: KnownValues) -> Iterator[_Span]:
     for kind, pattern in (*_known_patterns(known), *_PATTERNS):
         for match in pattern.finditer(source):
             yield _Span(match.start(), match.end(), kind)
+    yield from _local_phones(source)
+
+
+def _local_phones(source: str) -> Iterator[_Span]:
+    """Номера без «+» — кроме сумм и столбика чисел: в номере не больше одного переноса строки."""
+    position = 0
+    while match := _LOCAL_PHONE.search(source, position):
+        if match.group().count("\n") > 1 or _SUMS.match(source, match.start()):
+            position = match.start() + 1
+            continue
+        yield _Span(match.start(), match.end(), PlaceholderKind.PHONE)
+        position = match.end()
 
 
 def _merge(spans: Iterable[_Span]) -> list[_Span]:

@@ -4,7 +4,11 @@
 только тогда, когда версию предложения можно отправить (`quote_flow.send_quote`), — иначе
 черновик обошёл бы утверждение цены (031), «Проверено в PMS» у группы (009) и срок версии (033).
 Что из карточки уйдёт модели, решает `ai/sales/draft.py`: имена, названия и контакты здесь
-отдельными полями, и `private` — всё, чего в запросе к модели быть не должно.
+отдельными полями, и `known` — всё, чего в запросе к модели быть не должно.
+
+`get_client_letter` — последнее письмо клиента для «Ответа на письмо» (spec 0100 §10): текст
+отдаётся как есть, обезличивает его `ai/sales/letter.py`. Без этого варианта письмо не
+расшифровывается вовсе.
 """
 
 from __future__ import annotations
@@ -13,20 +17,32 @@ import enum
 import uuid
 from datetime import date
 
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, Field
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.access import (
     hotel_today,
     load_inquiry,
+    not_found,
     require_open,
     sales_config,
 )
 from hospitality.modules.sales.calculation import agreement_rates, uses_agreement_rate
-from hospitality.modules.sales.client_models import SalesAgreement, SalesClient, SalesContact
+from hospitality.modules.sales.client_models import (
+    ClientKind,
+    SalesAgreement,
+    SalesClient,
+    SalesContact,
+)
 from hospitality.modules.sales.client_schemas import AgreementRead
-from hospitality.modules.sales.mail_feed import require_live_feed
+from hospitality.modules.sales.mail_feed import (
+    BODY_COLUMN,
+    SUBJECT_COLUMN,
+    require_live_feed,
+    unseal,
+)
+from hospitality.modules.sales.mail_models import MessageDirection, SalesMessage
 from hospitality.modules.sales.models import InquiryKind, SalesInquiry
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.quote_rules import approval_reasons
@@ -36,6 +52,7 @@ from hospitality.modules.sales.schemas import InquiryRead, SalesActor
 from hospitality.modules.sales.service import build_read
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.db import session_scope
+from hospitality.shared.ports.text_anonymizer import KnownValues
 
 
 class DraftPrice(enum.StrEnum):
@@ -63,8 +80,23 @@ class DraftCard(BaseModel):
     client_name: str | None
     contact_name: str | None
     contact_language: str | None
-    # Имена, названия и контакты сторон сделки: текст, где они встретились, модели не уходит.
-    private: tuple[str, ...]
+    # Имена, названия и контакты сторон сделки: модели не уходят ни в карточке, ни в письме.
+    known: KnownValues
+
+    @property
+    def private(self) -> tuple[str, ...]:
+        """Всё известное одним списком: текст карточки, где оно встретилось, модели не уходит."""
+        known = self.known
+        return (*known.people, *known.organizations, *known.emails, *known.phones)
+
+
+class ClientLetter(BaseModel):
+    """Последнее письмо клиента в ленте запроса — открытым текстом, для обезличивателя."""
+
+    subject: str = Field(repr=False)
+    text: str = Field(repr=False)
+    # Отправитель и все получатели.
+    addresses: tuple[str, ...] = Field(repr=False)
 
 
 async def get_draft_card(actor: SalesActor, inquiry_id: uuid.UUID) -> DraftCard:
@@ -95,8 +127,52 @@ async def get_draft_card(actor: SalesActor, inquiry_id: uuid.UUID) -> DraftCard:
             client_name=client.name if client is not None else None,
             contact_name=contact.full_name if contact is not None else None,
             contact_language=contact.language if contact is not None else None,
-            private=await _private(session, row),
+            known=await _known(session, row),
         )
+
+
+async def has_client_letter(actor: SalesActor, inquiry_id: uuid.UUID) -> bool:
+    """Есть ли на что ответить: в ленте запроса лежит письмо клиента с текстом."""
+    await sales_config(actor)
+    async with session_scope() as session:
+        row = await load_inquiry(session, actor, inquiry_id, edit=True)
+        return (
+            await session.scalar(_last_letter(row).with_only_columns(SalesMessage.id)) is not None
+        )
+
+
+async def get_client_letter(actor: SalesActor, inquiry_id: uuid.UUID) -> ClientLetter:
+    """Последнее письмо клиента — тому, кто ведёт отдел (`work`, иначе 006), у открытого запроса
+    с живой лентой (002). Письма нет — его перенесли или обезличили — 001."""
+    await sales_config(actor)
+    async with session_scope() as session:
+        row = await load_inquiry(session, actor, inquiry_id, edit=True)
+        require_open(row)
+        require_live_feed(row)
+        message = await session.scalar(_last_letter(row))
+        text = unseal(message.body_ciphertext, message.id, BODY_COLUMN) if message else None
+        if message is None or not text or not text.strip():
+            raise not_found("Client letter")
+        sender = (message.from_address,) if message.from_address else ()
+        return ClientLetter(
+            subject=unseal(message.subject_ciphertext, message.id, SUBJECT_COLUMN) or "",
+            text=text,
+            addresses=(*sender, *message.to_addresses, *message.cc_addresses),
+        )
+
+
+def _last_letter(row: SalesInquiry) -> Select[SalesMessage]:
+    return (
+        select(SalesMessage)
+        .where(
+            SalesMessage.inquiry_id == row.id,
+            SalesMessage.direction == MessageDirection.IN,
+            SalesMessage.body_ciphertext.is_not(None),
+            SalesMessage.anonymized_at.is_(None),
+        )
+        .order_by(SalesMessage.occurred_at.desc(), SalesMessage.created_at.desc())
+        .limit(1)
+    )
 
 
 async def _price(
@@ -157,7 +233,7 @@ async def _agreement(
     return AgreementRead.model_validate(found) if found is not None else None
 
 
-async def _private(session: AsyncSession, row: SalesInquiry) -> tuple[str, ...]:
+async def _known(session: AsyncSession, row: SalesInquiry) -> KnownValues:
     """Заказчик, плательщик и получатель услуг и все их контактные лица."""
     roles = {
         client_id
@@ -165,10 +241,16 @@ async def _private(session: AsyncSession, row: SalesInquiry) -> tuple[str, ...]:
         if client_id is not None
     }
     if not roles:
-        return ()
-    names = await session.scalars(select(SalesClient.name).where(SalesClient.id.in_(roles)))
-    contacts = await session.scalars(select(SalesContact).where(SalesContact.client_id.in_(roles)))
-    values = [*names]
-    for contact in contacts:
-        values += [contact.full_name, contact.phone, contact.email]
-    return tuple(value for value in values if value)
+        return KnownValues()
+    clients = list(await session.scalars(select(SalesClient).where(SalesClient.id.in_(roles))))
+    contacts = list(
+        await session.scalars(select(SalesContact).where(SalesContact.client_id.in_(roles)))
+    )
+    # Частный заказчик — человек: его имя ищут словами в любом порядке, а не названием целиком.
+    private = [client.name for client in clients if client.kind is ClientKind.PRIVATE]
+    return KnownValues(
+        people=(*private, *(contact.full_name for contact in contacts)),
+        organizations=tuple(c.name for c in clients if c.kind is not ClientKind.PRIVATE),
+        emails=tuple(contact.email for contact in contacts if contact.email),
+        phones=tuple(contact.phone for contact in contacts if contact.phone),
+    )

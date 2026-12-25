@@ -18,6 +18,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
+# Письмо не обезличено — модели не ушло ничего: адаптер не ответил или Fake на живом контуре.
+ERR_LETTER_NOT_ANONYMIZED: Final = "ERR-ANONYMIZER-001"
+
 # Письмо целиком: предел текста письма порта почты (`mailbox.MAX_TEXT_LENGTH`).
 MAX_ANONYMIZE_CHARS: Final = 200_000
 
@@ -135,8 +138,9 @@ class TextAnonymizerPort(Protocol):
 _text_anonymizer: TextAnonymizerPort | None = None
 
 
-def set_text_anonymizer(text_anonymizer: TextAnonymizerPort) -> None:
-    """Положить адаптер процесса. Зовёт только composition root (и тесты)."""
+def set_text_anonymizer(text_anonymizer: TextAnonymizerPort | None) -> None:
+    """Положить адаптер процесса; None — на контуре его нет. Зовёт только composition root
+    (и тесты)."""
     global _text_anonymizer
     _text_anonymizer = text_anonymizer
 
@@ -151,5 +155,6 @@ def get_text_anonymizer() -> TextAnonymizerPort:
 
 
 def text_anonymizer_or_none() -> TextAnonymizerPort | None:
-    """То же без исключения — тестам, которым нужно вернуть прежний адаптер."""
+    """То же без исключения: None — письма на этом контуре не обезличить, режима по тексту
+    письма нет."""
     return _text_anonymizer

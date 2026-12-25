@@ -47,7 +47,8 @@ def sales_model() -> Iterator[None]:
 
 def test_set_covers_letters_and_languages() -> None:
     assert len(evals.CASES) * len(Language) == 24
-    assert {case.letter for case in evals.CASES} == set(Letter)
+    # Письмо клиента — отдельный набор: evals/sales_letter.py.
+    assert {case.letter for case in evals.CASES} == set(Letter) - {Letter.CLIENT_LETTER}
 
 
 @pytest.mark.parametrize("language", list(Language))
