@@ -89,11 +89,11 @@ class BlockCheck(BaseModel):
 
 
 class ProductionLine(BaseModel):
-    """Строка выручки: код или компания (None — частные лица и брони без компании), подпись."""
+    """Строка выручки: сегмент, источник (подпись отеля или код) или компания; None — частные
+    лица и брони без компании."""
 
     model_config = ConfigDict(frozen=True)
 
-    key: str | None
     label: str | None
     room_nights: int
     revenue: Decimal

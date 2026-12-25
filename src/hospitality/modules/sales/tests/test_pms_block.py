@@ -280,6 +280,44 @@ async def test_night_table_shows_free_rooms_by_category(
     ]
 
 
+async def test_two_lines_of_one_category_and_a_second_category(
+    opera_hotel: Hotel, reports: _Reports
+) -> None:
+    """«Стандарт» и «стандарт» — одна категория; в ночь без люксов их всё равно видно."""
+    group = await create(opera_hotel, rooms_inquiry(30))
+    first = hotel_today() + START
+    lines = [("Стандарт", 20, 2), ("стандарт ", 10, 2), ("Люкс", 1, 1)]
+    draft = {
+        "lines": [
+            {
+                "kind": "room",
+                "room_type": name,
+                "rooms": rooms,
+                "check_in": first,
+                "check_out": first + timedelta(days=nights),
+                "price": "25000",
+            }
+            for name, rooms, nights in lines
+        ]
+    }
+    with tenant_context(opera_hotel.tenant_id):
+        await sales_api.save_quote_draft(
+            opera_hotel.rooms, group.id, sales_api.QuoteDraftInput.model_validate(draft)
+        )
+    await _mark(opera_hotel, group.id, "ACME")
+    _free(reports, opera_hotel, 2, STD=[3, 3], LUX=[4, 5])
+    _arrive(reports, opera_hotel, _block("ACME", nights=2, room_types=_types(STD=30, LUX=1)))
+
+    assert (await _check(opera_hotel, group.id)).differences == []
+    with tenant_context(opera_hotel.tenant_id):
+        table = await sales_api.night_table(opera_hotel.rooms, group.id)
+    assert table.categories == ["Стандарт", "Люкс"]
+    assert [[(c.needed, c.pms_free) for c in row.cells] for row in table.rows] == [
+        [(30, 3), (1, 4)],
+        [(30, 3), (0, 5)],
+    ]
+
+
 async def test_rooms_held_by_the_own_block_are_not_short(
     opera_hotel: Hotel, reports: _Reports
 ) -> None:

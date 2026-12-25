@@ -40,11 +40,16 @@ class PlanLine:
 
 def plan_lines(row: SalesInquiry, lines: Sequence[SalesQuoteLine]) -> list[PlanLine]:
     """Что нужно группе: строки номеров «живой» версии, без них — шапка запроса."""
-    plan = [
-        PlanLine((line.room_type or HEADER_CATEGORY).strip(), line.rooms or 0, start, end)
-        for line in lines
-        if (start := line.check_in) is not None and (end := line.check_out) is not None
-    ]
+    names: dict[
+        str, str
+    ] = {}  # «стандарт» и «Стандарт» — одна категория, пишется как в первой строке
+    plan = []
+    for line in lines:
+        if line.check_in is None or line.check_out is None:
+            continue
+        category = (line.room_type or HEADER_CATEGORY).strip()
+        category = names.setdefault(_key(category), category)
+        plan.append(PlanLine(category, line.rooms or 0, line.check_in, line.check_out))
     if not plan and row.check_in and row.check_out and row.rooms_count:
         plan = [PlanLine(HEADER_CATEGORY, row.rooms_count, row.check_in, row.check_out)]
     return plan

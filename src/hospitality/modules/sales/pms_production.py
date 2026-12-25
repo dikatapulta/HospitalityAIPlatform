@@ -57,7 +57,7 @@ async def month_production(
         segments=_lines(rows, lambda row: row.segment, _labels(rules.pms_segments)),
         sources=_lines(rows, lambda row: row.source, _labels(rules.pms_sources)),
         companies=_lines(rows, lambda row: row.company, {}),
-        plan_segments=list(in_plan.values()),
+        plan_segments=list(dict.fromkeys(in_plan.values())),
         plan_revenue=sum((row.revenue for row in rows if row.segment.casefold() in in_plan), _ZERO)
         if in_plan
         else None,
@@ -73,23 +73,19 @@ def _lines(
     key_of: Callable[[PmsProductionRow], str | None],
     labels: Mapping[str, str],
 ) -> list[ProductionLine]:
-    """Ночи и выручка по ключу без учёта регистра, от большей выручки к меньшей; подпись — из
-    настройки отеля."""
+    """Ночи и выручка по подписи из настройки отеля (нет подписи — по самому коду), от большей
+    выручки к меньшей. Коды с одной подписью и в разном регистре — одна строка."""
     names: dict[str | None, str | None] = {}
     nights: dict[str | None, int] = {}
     revenue: dict[str | None, Decimal] = {}
     for row in rows:
-        name = key_of(row)
+        code = key_of(row)
+        name = labels.get(code.casefold(), code) if code is not None else None
         key = name.casefold() if name is not None else None
         names.setdefault(key, name)
         nights[key] = nights.get(key, 0) + row.room_nights
         revenue[key] = revenue.get(key, _ZERO) + row.revenue
     return [
-        ProductionLine(
-            key=names[key],
-            label=labels.get(key, names[key]) if key is not None else None,
-            room_nights=nights[key],
-            revenue=revenue[key],
-        )
+        ProductionLine(label=names[key], room_nights=nights[key], revenue=revenue[key])
         for key in sorted(nights, key=lambda key: (-revenue[key], key or ""))
     ]

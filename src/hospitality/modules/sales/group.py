@@ -201,7 +201,7 @@ async def night_table(actor: SalesActor, inquiry_id: uuid.UUID) -> NightTable:
         block_code = await marked_block_code(session, row.id)
     categories = list(dict.fromkeys(line.category for line in plan))
     nights = rooms_by_night(plan)
-    cells, by_type = await _free_by_type(nights, config, block_code)
+    cells, by_type = await _free_by_type(categories, nights, config, block_code)
     rows = [
         NightRow(
             night=night,
@@ -225,7 +225,10 @@ async def night_table(actor: SalesActor, inquiry_id: uuid.UUID) -> NightTable:
 
 
 async def _free_by_type(
-    nights: dict[date, dict[str, int]], config: TenantConfig, block_code: str | None
+    categories: list[str],
+    nights: dict[date, dict[str, int]],
+    config: TenantConfig,
+    block_code: str | None,
 ) -> tuple[dict[tuple[date, str], NightCell], PmsReportState | None]:
     """Клетки, по которым отчёт Opera знает свободные номера, и сам отчёт.
 
@@ -248,7 +251,8 @@ async def _free_by_type(
     types = RoomTypes(rules, availability.room_types)
     cells: dict[tuple[date, str], NightCell] = {}
     for night, by_category in nights.items():
-        for name, needed in by_category.items():
+        for name in categories:
+            needed = by_category.get(name, 0)
             codes = [code for code in types.codes_in_file(name) if (night, code) in free]
             if not codes:
                 continue

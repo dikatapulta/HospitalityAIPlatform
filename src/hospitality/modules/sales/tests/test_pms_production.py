@@ -25,6 +25,7 @@ D = Decimal
 ROOMS, EVENTS = sales_api.SalesDepartment.ROOMS, sales_api.SalesDepartment.EVENTS
 SEGMENTS = [
     {"code": "GRP", "label": "Группы", "in_plan": True},
+    {"code": "MICE", "label": "Группы", "in_plan": True},
     {"code": "COR", "label": "Корпоративные", "in_plan": True},
     {"code": "IND", "label": "Частные гости"},
 ]
@@ -58,7 +59,8 @@ async def opera_hotel(reports: _Reports, fake_file_storage: object) -> Hotel:
         taken_at=utc_now(),
         rows=(
             _row(last, "GRP", "TA", "Agency", 60, 1_200_000),
-            _row(last, "grp", "WEB", "Company", 10, 300_000),
+            _row(last, "grp", "WEB", "Company", 6, 200_000),
+            _row(last, "MICE", "WEB", "Company", 4, 100_000),
             _row(last, "IND", "WEB", None, 200, 7_000_000),
             _row(last, "IND", "OTA", None, 100, 3_500_000),
             _row(_this_month(), "GRP", "TA", "Agency", 5, 100_000),
@@ -85,13 +87,14 @@ async def test_month_by_segment_source_and_company(opera_hotel: Hotel) -> None:
         ("TA", 60, D(1_200_000)),
     ]
     # Частные лица — одна строка без имени; остальные — по убыванию выручки.
-    assert [(x.key, x.revenue) for x in read.companies] == [
+    assert [(x.label, x.revenue) for x in read.companies] == [
         (None, D(10_500_000)),
         ("Agency", D(1_200_000)),
         ("Company", D(300_000)),
     ]
     assert read.plan_segments == ["Группы", "Корпоративные"]
     assert read.plan_revenue == D(1_500_000)  # только сегменты отдела, регистр кода не важен
+    # «GRP», «grp» и «MICE» отель назвал одной подписью — одна строка.
     assert [x.label for x in read.segments] == ["Частные гости", "Группы"]
 
 
