@@ -222,6 +222,11 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/mentor/quiz/new": (401, 200),
     "POST /staff/{tenant_slug}/api/mentor/reset": (422, 422),
     "POST /staff/{tenant_slug}/api/mentor/stats/reset": (401, 200),
+    # Голос (spec 0110 §5): на копии `mentor_voice_enabled` выключен. Запись — тело `audio/*`,
+    # пустой JSON этого теста отвергает щит CSRF; выключатель проверяет test_mentor_voice.py.
+    "GET /staff/{tenant_slug}/api/mentor/voice": (401, 404),
+    "POST /staff/{tenant_slug}/api/mentor/voice/speak": (422, 422),
+    "POST /staff/{tenant_slug}/api/mentor/voice/transcribe": (403, 403),
     "POST /staff/{tenant_slug}/api/orders/{request_id}/cancel": (422, 422),
     "POST /staff/{tenant_slug}/api/orders/{request_id}/paid": (401, 404),
     "POST /staff/{tenant_slug}/api/passkey-notice/{passkey_id}/ack": (401, 200),
