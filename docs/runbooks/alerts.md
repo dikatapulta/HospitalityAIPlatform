@@ -51,7 +51,8 @@
    ERR-OPS-021 (ИИ в кабинете отказывает сотрудникам по любой причине или не смог
    оценить ответ экзамена, issue #1050), ERR-OPS-024 (ЧП или эскалация без адресата — ни
    карточки в кабинете, ни чата персонала), ERR-OPS-025 (заявку в кабинете не взяли за
-   срок — только на копии отеля, issue #1050).
+   срок — только на копии отеля, issue #1050), ERR-PREARRIVAL-013 (ответы анкеты до заезда
+   не стёрты в срок, spec 0104 §6).
    Ещё одна линия смотрит не в HTTP, а на диск: возраст свежайшего ночного бэкапа
    в каталоге `ALERT_BACKUP_DIR` — ERR-OPS-008 (issue #106). Каталог бэкапов
    живёт на хосте (`/opt/hospitality/backups`) и смонтирован в контейнер
@@ -1138,6 +1139,39 @@ Telegram-чата персонала (issue #1050). Гость получил «
    заездов в папку: старый файл задача не шлёт ([opera-report-upload.md](opera-report-upload.md),
    раздел «Отчёт заездов»).
 3. ✅ «отчёт заездов из Opera снова приходит» — эпизод закрыт, делать ничего не нужно.
+
+## ERR-PREARRIVAL-013
+
+**Алерт:** ответы анкеты до заезда не стёрты в срок — самая старая пережила его больше чем на
+сутки ([spec 0104](../specs/0104-pre-arrival-form.md) §4). В ней могут быть данные документа гостя;
+политика гостя обещает стереть их не позже конца дня после заезда. Гостям и стойке это не мешает —
+мешает закону и договору: чинить в тот же день. Команды — на сервере, в каталоге контура из
+заголовка алерта (как в `ERR-OPS-017`).
+
+1. Рядом есть ERR-OPS-003 — стоит весь воркер: начинать с него, анкеты сотрутся первым же
+   проходом после запуска.
+2. Падает ли шаг: `docker compose -f docker-compose.staging.yml logs --since 3h worker | grep guest_text_retention_failed`
+   — строки с `step` `prearrival_forms`; трасса — в Sentry. Дальше — статья ERR-CHANNEL-004
+   в [errors.md](errors.md).
+3. Быстро не чинится — стереть руками ответы, которым вышел срок: psql —
+   [subject-requests.md](subject-requests.md) §2, `<tenant_id>` — из алерта. Первая строка
+   показывает, что уйдёт; остаются приглашения и ссылки гостей, пропадают только анкеты:
+
+```sql
+BEGIN;
+SELECT i.arrival_date, i.state, i.attached_at, f.submitted_at
+FROM pre_registrations f JOIN arrival_invites i ON i.id = f.invite_id
+WHERE i.tenant_id = '<tenant_id>' AND f.payload_ciphertext IS NOT NULL
+  AND (i.arrival_date < current_date - 1 OR i.state = 'expired'
+       OR i.attached_at < now() - interval '1 day');
+DELETE FROM pre_registrations f USING arrival_invites i
+WHERE i.id = f.invite_id AND i.tenant_id = '<tenant_id>' AND f.payload_ciphertext IS NOT NULL
+  AND (i.arrival_date < current_date - 1 OR i.state = 'expired'
+       OR i.attached_at < now() - interval '1 day');
+COMMIT;
+```
+
+4. ✅ «ответы анкет до заезда снова стираются в срок» — эпизод закрыт.
 
 ## ERR-CLOCK-004
 

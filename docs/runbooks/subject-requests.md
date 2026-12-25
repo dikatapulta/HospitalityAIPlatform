@@ -412,6 +412,30 @@ python -m hospitality.tools.sales_erase_person --tenant-slug <код> --email <�
 увидит: попросить менеджера отеля поправить карточку руками. Сроки без обращения исполняет
 ретеншн (шаг 18).
 
+### 3.10. Анкета до заезда
+
+Гость отправил анкету по ссылке заезда ([spec 0104](../specs/0104-pre-arrival-form.md)) и просит её
+удалить или показать. Личность подтверждает отель (§1), он же называет номер брони. Ошибся
+в анкете — удалять не нужно: новая отправка по той же ссылке заменяет прежнюю. Ответы сами
+стираются не позже конца дня после заезда; раньше — здесь (вход в psql — §2):
+
+```sql
+BEGIN;
+-- Одна строка — та самая бронь; пусто — ответов уже нет, так гостю и ответить.
+SELECT i.arrival_date, f.state, f.submissions, f.submitted_at
+FROM pre_registrations f
+JOIN arrival_invites i ON i.id = f.invite_id
+JOIN tenants t ON t.id = i.tenant_id
+WHERE t.slug = '<код отеля>' AND i.booking_ref = '<номер брони>' AND f.state = 'submitted';
+DELETE FROM pre_registrations f USING arrival_invites i, tenants t
+WHERE i.id = f.invite_id AND t.id = i.tenant_id
+  AND t.slug = '<код отеля>' AND i.booking_ref = '<номер брони>';
+COMMIT;
+```
+
+Удаляется только анкета: ссылка заезда работает, чат после заселения откроется. Копия ответов
+(3.1) — у ресепшена на карточке анкеты (#1555): в базе они шифртекстом, psql их не прочитает.
+
 ## 4. Ответ субъекту
 
 В течение 3 рабочих дней с момента обращения (в т.ч. промежуточный «приняли,
