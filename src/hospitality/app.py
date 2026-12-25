@@ -72,6 +72,7 @@ from hospitality.shared.ports.weather import set_weather
 from hospitality.shared.ports.web_push import set_web_push
 from hospitality.shared.sentry import init_sentry
 from hospitality.shared.tenancy import TenantContextMiddleware, chain_resolvers
+from hospitality.staff_portal.operator_hotel_page import router as operator_hotel_router
 from hospitality.staff_portal.operator_manager_page import router as operator_manager_router
 from hospitality.staff_portal.operator_pages import router as operator_router
 from hospitality.staff_portal.operator_wizard import router as operator_wizard_router
@@ -244,6 +245,8 @@ def create_app() -> FastAPI:
     app.include_router(operator_router)
     app.include_router(operator_wizard_router)
     app.include_router(operator_manager_router)
+    # После мастера: `/operator/hotels/new` — мастер, а не карточка отеля с кодом `new`.
+    app.include_router(operator_hotel_router)
     return app
 
 

@@ -39,7 +39,8 @@ from hospitality.tools.onboard_tenant import (
 def test_reserved_codes_cover_every_fixed_segment_of_staff_and_guest_paths() -> None:
     fixed: set[str] = set()
     for route in iter_route_contexts(create_app().routes):
-        for prefix in ("/staff/", "/g/"):
+        # `/operator/hotels/<код>` — карточка отеля в панели рядом с мастером `…/new`.
+        for prefix in ("/staff/", "/g/", "/operator/hotels/"):
             if route.path and route.path.startswith(prefix):
                 segment = route.path.removeprefix(prefix).split("/", 1)[0]
                 if HOTEL_CODE_PATTERN.fullmatch(segment):

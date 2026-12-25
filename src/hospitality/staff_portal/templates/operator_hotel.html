@@ -1,0 +1,37 @@
+{# Карточка отеля в панели оператора: чек-лист «До первого гостя» (spec 0097 §6).
+   Контекст — operator_hotel_page.hotel_page: items — пункты operator_checklist в виде
+   словарей (title, done, detail, who, href, link_text, services — службы с числом людей).
+   Только числа и названия служб: имён сотрудников и текстов справочника здесь нет.
+   Надписи — founder-review 2026-12-16-pr1194-operator-panel («До первого гостя»). Своего JS
+   нет. #}
+{% extends "_operator_layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ hotel.name }} — панель оператора{% endblock %}
+{% block content %}
+<a class="page-back" href="{{ hotels_path }}">{{ icon("arrow-left", 18) }}<span>Отели</span></a>
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ hotel.name }}</h1>
+    <p class="page-sub">Код {{ hotel.slug }} · подключён {{ connected }}</p>
+  </div>
+  <a class="btn btn-outline" href="{{ profile_href }}">{{ icon("pen", 18) }}Профиль отеля</a>
+</header>
+<section class="page-section">
+  <h2 class="section-title">До первого гостя · {{ progress }}</h2>
+  <div class="list">
+    {% for item in items %}
+    <article class="card">
+      <p>{% if item.done %}<span class="badge">Готово</span>{% else %}<span class="badge badge-overdue">Не готово</span>{% endif %} <strong>{{ item.title }}</strong> — {{ item.detail }}</p>
+      {% if item.services %}
+      <ul>
+        {% for service in item.services %}
+        <li>{{ service.name }}: {% if service.count %}<span class="num">{{ service.count }}</span>{% else %}{{ no_staff }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <p class="hint">{{ item.who }}{% if item.href %} · <a href="{{ item.href }}">{{ item.link_text }}</a>{% endif %}</p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
