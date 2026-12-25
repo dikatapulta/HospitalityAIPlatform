@@ -1,7 +1,8 @@
 """Свежесть отчётов Opera для «Продаж»: алерт молчания и метрика возраста (spec 0100 §2).
 
 Порт PMS — заглушка в тесте: модулю адаптеры не видны (контракт 2 import-linter), а сторож
-смотрит только `taken_at` двух отчётов.
+смотрит только `taken_at` отчётов. Заглушку берут и тесты сверки (`test_pms_block.py`,
+`test_pms_production.py`).
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from hospitality.shared.ports.pms import (
 )
 from hospitality.shared.ports.pms_sales import (
     PmsBlockSnapshot,
+    PmsProduction,
     PmsRoomTypeNight,
     PmsTypeAvailability,
 )
@@ -38,13 +40,14 @@ from hospitality.shared.tenancy import tenant_context
 
 
 class _Reports:
-    """Порт PMS с двумя отчётами «Продаж» на отель; остальных файлов нет."""
+    """Порт PMS с отчётами «Продаж» на отель; остальных файлов нет."""
 
     backend = "test"
 
     def __init__(self) -> None:
         self.types: dict[uuid.UUID, PmsTypeAvailability] = {}
         self.blocks: dict[uuid.UUID, PmsBlockSnapshot] = {}
+        self.production: dict[uuid.UUID, PmsProduction] = {}
 
     def arrive(self, tenant_id: uuid.UUID, *, types_age: timedelta, blocks_age: timedelta) -> None:
         now = utc_now()
@@ -65,6 +68,9 @@ class _Reports:
 
     async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
         return self.blocks.get(tenant_id)
+
+    async def fetch_production(self, tenant_id: uuid.UUID) -> PmsProduction | None:
+        return self.production.get(tenant_id)
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return None
@@ -150,6 +156,24 @@ async def test_silent_report_alerts_once_per_episode(reports: _Reports) -> None:
     reports.arrive(tenant_id, types_age=timedelta(hours=5), blocks_age=timedelta(hours=5))
     assert await sales_api.watch_pms_reports(alert_sender=sender) == 2
     assert len(alerts) == 3
+
+
+async def test_daily_production_has_its_own_silence(reports: _Reports) -> None:
+    """Выручка приходит раз в сутки: полсуток без файла — не молчание, двое суток — алерт."""
+    tenant_id = await _hotel("hotel-sales")
+    alerts: list[str] = []
+
+    async def sender(text: str) -> None:
+        alerts.append(text)
+
+    reports.production[tenant_id] = PmsProduction(taken_at=utc_now() - timedelta(hours=12), rows=())
+    assert await sales_api.watch_pms_reports(alert_sender=sender) == 0
+    reports.production[tenant_id] = PmsProduction(taken_at=utc_now() - timedelta(days=2), rows=())
+    assert await sales_api.watch_pms_reports(alert_sender=sender) == 1
+    assert "выручка по источникам" in alerts[0]
+    assert set(await _alerted(tenant_id)) == {"production"}
+    await sales_api.refresh_pms_report_age_metrics()
+    assert set(_ages()[str(tenant_id)]) == {"production"}
 
 
 async def test_report_that_never_came_is_not_silence(reports: _Reports) -> None:
