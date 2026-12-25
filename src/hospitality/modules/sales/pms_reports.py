@@ -1,14 +1,17 @@
 """Свежесть отчётов Opera для «Продаж»: метрика возраста и алерт молчания (spec 0100 §2).
 
-Два отчёта планировщика Opera — наличие по категориям и блоки групп — модуль читает через порт PMS
-(`fetch_availability_by_type`, `fetch_blocks`). Смотрит их только у отеля, где включён раздел
-и приём Opera (`sales_enabled`, `pms_source: opera_report`).
+Три отчёта планировщика Opera — наличие по категориям, блоки групп и выручка по источникам —
+модуль читает через порт PMS (`fetch_availability_by_type`, `fetch_blocks`, `fetch_production`).
+Смотрит их только у отеля, где включён раздел и приём Opera (`sales_enabled`,
+`pms_source: opera_report`); тем же правилом экраны решают, показывать ли данные Opera
+(`opera_port`), а порог молчания — считать ли их устаревшими (`report_is_stale`).
 
 - Возраст последнего принятого отчёта каждого вида — gauge `sales_pms_report_age_seconds`
   (обновлятор scrape, подключает `app.py`).
-- Отчёт не приходит дольше `TenantConfig.sales.pms_report_silence_minutes` — один алерт команде
-  на эпизод (ERR-SALES-080), свежий отчёт эпизод закрывает. Отчёт, который ещё ни разу не
-  приходил, — не молчание: IT отеля его ещё не настроил, а раздел показывает «нет данных».
+- Отчёт не приходит дольше `TenantConfig.sales.pms_report_silence_minutes` (выручка приходит
+  раз в сутки — `pms_production_silence_minutes`) — один алерт команде на эпизод (ERR-SALES-080),
+  свежий отчёт эпизод закрывает. Отчёт, который ещё ни разу не приходил, — не молчание: IT отеля
+  его ещё не настроил, а раздел показывает «нет данных».
   Шаг воркера — `watch_pms_reports`, раз в интервал сверки PMS; сбой одного отеля не
   останавливает остальных.
 """
@@ -24,7 +27,9 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from hospitality.modules.sales.pms_report_models import PmsReport, SalesPmsReportState
+from hospitality.modules.sales.pms_schemas import PmsReportState
 from hospitality.platform.config import TenantConfig, list_configured_tenant_ids, load_tenant_config
+from hospitality.platform.sales_config import SalesConfig
 from hospitality.shared.alerting import NO_CORRELATION_ID, AlertSender, format_alert
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
@@ -41,7 +46,35 @@ ERR_SALES_PMS_REPORT_SILENT: Final = "ERR-SALES-080"
 REPORT_LABELS: Final[dict[PmsReport, str]] = {
     PmsReport.AVAILABILITY_BY_TYPE: "наличие по категориям",
     PmsReport.BLOCKS: "блоки групп",
+    PmsReport.PRODUCTION: "выручка по источникам",
 }
+
+
+def opera_port(config: TenantConfig) -> PmsPort | None:
+    """Порт PMS, когда отель принимает отчёты Opera; иначе None — и данных Opera на экране нет:
+    последний файл отеля, который приём выключил, с каждым днём врёт сильнее."""
+    return pms_or_none() if config.pms_source == "opera_report" else None
+
+
+def report_is_stale(report: PmsReport, taken_at: datetime, rules: SalesConfig) -> bool:
+    """Последний отчёт старше порога молчания: экран показывает его с предупреждением."""
+    minutes = (
+        rules.pms_production_silence_minutes
+        if report is PmsReport.PRODUCTION
+        else rules.pms_report_silence_minutes
+    )
+    return utc_now() - taken_at > timedelta(minutes=minutes)
+
+
+def report_state(
+    report: PmsReport, taken_at: datetime, rules: SalesConfig, pms: PmsPort
+) -> PmsReportState:
+    """Подпись данных Opera на экране: когда приняты, не устарели ли, не учебные ли."""
+    return PmsReportState(
+        taken_at=taken_at,
+        stale=report_is_stale(report, taken_at, rules),
+        training=pms.backend == "fake",
+    )
 
 
 async def watch_pms_reports(*, alert_sender: AlertSender | None = None) -> int:
@@ -115,6 +148,9 @@ async def _taken_at(pms: PmsPort, tenant_id: uuid.UUID, report: PmsReport) -> da
     if report is PmsReport.AVAILABILITY_BY_TYPE:
         availability = await pms.fetch_availability_by_type(tenant_id)
         return availability.taken_at if availability is not None else None
+    if report is PmsReport.PRODUCTION:
+        production = await pms.fetch_production(tenant_id)
+        return production.taken_at if production is not None else None
     blocks = await pms.fetch_blocks(tenant_id)
     return blocks.taken_at if blocks is not None else None
 
@@ -131,7 +167,7 @@ async def _watch(
     if taken_at is None:
         return 0  # ещё не приходил: «нет данных», а не молчание
     now = utc_now()
-    silent = now - taken_at > timedelta(minutes=config.sales.pms_report_silence_minutes)
+    silent = report_is_stale(report, taken_at, config.sales)
     async with session_scope() as session:
         if silent:
             await session.execute(

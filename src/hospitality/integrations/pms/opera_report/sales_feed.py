@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
+from hospitality.integrations.pms.opera_report.parse_production import parse_production
 from hospitality.integrations.pms.opera_report.parse_sales import (
     parse_availability_by_type,
     parse_blocks,
@@ -22,6 +24,8 @@ from hospitality.shared.ports.pms_sales import (
     PmsBlock,
     PmsBlockRoomType,
     PmsBlockSnapshot,
+    PmsProduction,
+    PmsProductionRow,
     PmsRoomTypeNight,
     PmsTypeAvailability,
 )
@@ -31,12 +35,16 @@ from hospitality.shared.tenancy import tenant_context
 def parse_sales_report(report: SalesReport, body: bytes) -> tuple[list[dict[str, Any]], int]:
     """Строки файла вида `report` для `pms_sales_feeds.rows` и число строк данных файла.
 
-    У наличия — пар «ночь × категория», у блоков — пар «блок × категория».
+    У наличия — пар «ночь × категория», у блоков — пар «блок × категория», у выручки — строк
+    «месяц × сегмент × источник × компания».
     Не по контракту — `ReportRejectedError`.
     """
     if report is SalesReport.AVAILABILITY_BY_TYPE:
         nights = parse_availability_by_type(body)
         return [_night_to_json(night) for night in nights], len(nights)
+    if report is SalesReport.PRODUCTION:
+        production = parse_production(body)
+        return [_production_to_json(row) for row in production], len(production)
     blocks = parse_blocks(body)
     return [_block_to_json(block) for block in blocks], sum(len(b.room_types) for b in blocks)
 
@@ -58,6 +66,15 @@ async def load_blocks(tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
         source_id=feed.source_id,
         taken_at=feed.taken_at,
         blocks=tuple(_block_from_json(block) for block in feed.rows),
+    )
+
+
+async def load_production(tenant_id: uuid.UUID) -> PmsProduction | None:
+    feed = await _feed(tenant_id, SalesReport.PRODUCTION)
+    if feed is None:
+        return None
+    return PmsProduction(
+        taken_at=feed.taken_at, rows=tuple(_production_from_json(row) for row in feed.rows)
     )
 
 
@@ -120,4 +137,26 @@ def _block_from_json(block: dict[str, Any]) -> PmsBlock:
             )
             for item in block["room_types"]
         ),
+    )
+
+
+def _production_to_json(row: PmsProductionRow) -> dict[str, Any]:
+    return {
+        "month": row.month.isoformat(),
+        "segment": row.segment,
+        "source": row.source,
+        "company": row.company,
+        "room_nights": row.room_nights,
+        "revenue": str(row.revenue),
+    }
+
+
+def _production_from_json(row: dict[str, Any]) -> PmsProductionRow:
+    return PmsProductionRow(
+        month=date.fromisoformat(row["month"]),
+        segment=row["segment"],
+        source=row["source"],
+        company=row["company"],
+        room_nights=row["room_nights"],
+        revenue=Decimal(row["revenue"]),
     )

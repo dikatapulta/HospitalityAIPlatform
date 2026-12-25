@@ -14,6 +14,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from hospitality.modules.sales.group_models import PmsRowStatus
+from hospitality.modules.sales.pms_schemas import PmsReportState
 from hospitality.platform.sales_access import SalesDepartment
 
 MAX_ROOMING_ROWS: Final = 1000
@@ -265,12 +266,14 @@ class SheetAwaitingAck(BaseModel):
 
 
 class NightCell(BaseModel):
-    """Клетка «ночь × категория»: нужно по расчёту и свободно по PMS (None — «нет данных»:
-    отчёта наличия по категориям ещё нет, spec 0100 §2)."""
+    """Клетка «ночь × категория»: нужно по расчёту и свободно по PMS (None — «нет данных»: нет
+    отчёта наличия по категориям, ночи в нём или кода у категории, spec 0100 §2). `short` —
+    свободных по отчёту меньше, чем ещё нужно сверх номеров своего блока."""
 
     room_type: str
     needed: int
     pms_free: int | None = None
+    short: bool = False
 
 
 class NightRow(BaseModel):
@@ -282,9 +285,11 @@ class NightRow(BaseModel):
 class NightTable(BaseModel):
     """Наличие (spec 0098 §5): ночи расчёта по категориям. `hotel_free_min` — «по всему отелю
     свободно не меньше {n}» за ночи группы из отчёта без категорий; None — отчёт их не покрывает.
+    `by_type` — отчёт по категориям, из которого `pms_free`; None — отчёта нет.
     Это не подтверждение: подтверждает «Проверено в PMS»."""
 
     categories: list[str]
     rows: list[NightRow]
     hotel_free_min: int | None
     hotel_taken_at: datetime | None
+    by_type: PmsReportState | None = None

@@ -71,6 +71,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     # Отчёты для «Продаж» (spec 0100 §2): токен — раньше флага раздела, на копии без него 401.
     "POST /integrations/pms/{tenant_slug}/opera-availability-by-type": (401, 401),
     "POST /integrations/pms/{tenant_slug}/opera-blocks": (401, 401),
+    "POST /integrations/pms/{tenant_slug}/opera-production": (401, 401),
     "POST /integrations/pms/{tenant_slug}/opera-report": (401, 401),
     "GET /legal/privacy": (200, 200),
     "GET /legal/privacy/{tenant_slug}": (200, 200),
