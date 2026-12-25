@@ -36,12 +36,14 @@
 | `form_schemas.py` | `PrearrivalField` — закрытый перечень полей; `PrearrivalAnswers`, `GuestDocument` (вход), `PrearrivalForm` (что показать), `StoredAnswers` (содержимое шифртекста) |
 | `form_models.py` | `PreRegistration`, `PreRegistrationReceipt` — тенантные таблицы анкеты |
 | `forms.py` | `offered_form`, `submit_pre_registration`, `transfer_…` и `discard_pre_registration`, `close_form`; ERR-PREARRIVAL-010…012 |
+| `form_desk.py` | Чтение анкет ресепшеном (§5): список на сегодня и завтра, карточка, показ документа со строкой журнала, «Просмотрено»; `transfer_subject` — предмет подтверждения |
 | `form_erasure.py` | `erase_due_forms` — стирание по сроку; `refresh_form_overdue_metrics` — сторож над ним |
 | `countries.py` | Коды стран ISO 3166-1 для «Гражданства» |
 | `retention.py` | `delete_expired_invites` — срок данных о проживании (spec 0032) |
 
 Тесты — на верхнем уровне (`tests/test_prearrival_*.py`, анкета —
-`tests/test_prearrival_form*.py`, `tests/browser/test_arrival_form.py`, `tests/test_arrival_page.py`,
+`tests/test_prearrival_form*.py`, `tests/test_prearrival_desk.py`,
+`tests/browser/test_arrival_form.py`, `tests/browser/test_prearrival_form.py`, `tests/test_arrival_page.py`,
 `tests/test_arrival_slips.py`, помощник `tests/prearrival_hotel.py`):
 им нужен Fake PMS из `integrations/`, а тесты модуля его импортировать не вправе (контракт 2).
 
@@ -111,13 +113,26 @@
   включённое отелем — ответы становятся одним шифртекстом, согласие пишется первым
   (`guests_api.record_consent_evidence`, канал `prearrival`), строка анкеты заменяется. Иначе —
   `day_has_come`, `not_offered`, `locked`, `expired`, и ничего не записано. Прочитать ответы по
-  ссылке нельзя: функции чтения у модуля нет, её добавит блок ресепшена (#1555). Анкета
+  ссылке нельзя: читает их только ресепшен, функциями ниже. Анкета
   выключена — ERR-PREARRIVAL-010; нет ключа шифрования — ERR-FILES-005.
 - `transfer_pre_registration(invite_id, *, shown_sha256, actor_user_id, proof)`,
   `discard_pre_registration(invite_id, *, shown_sha256, actor_user_id)` — «Сверено и внесено» и «Не
   совпадает — удалить»: ответы стёрты, квитанция записана одной транзакцией. Права и само
   подтверждение (`platform/staff_confirm`, `record_id` — `invite_id`) — у зовущего. Ответов уже
   нет — ERR-PREARRIVAL-011; гость отправил анкету заново после показа — ERR-PREARRIVAL-012.
+  Обе берут замок приглашения, потом анкеты, как приём; замок приглашения — `FOR NO KEY UPDATE`,
+  чтобы не встать во взаимную блокировку со стиранием по сроку (докстринг `forms.py`).
+- `list_submitted_forms() -> list[SubmittedForm]` — анкеты с заездом сегодня и завтра по поясу отеля,
+  по времени приезда; `read_submitted_form(invite_id)` — одна, для карточки. О документе — только
+  `has_document`; ответы не расшифровать — `arrival_time = None`, строка остаётся. Права — у зовущего:
+  кабинет пускает только службу ресепшена.
+- `show_form_document(invite_id, *, actor) -> ShownDocument` — данные документа и `content_sha256`
+  показанного; строка журнала изменений (`prearrival_document_shown`, номер брони) — той же
+  транзакцией. `require_shown_form(invite_id, shown_sha256)` — анкета та же, что показана, иначе
+  ERR-PREARRIVAL-011 или -012; `transfer_subject(invite_id, shown_sha256)` — предмет подтверждения.
+- `mark_form_reviewed(invite_id, *, shown_sha256, actor_user_id)` — «Просмотрено»: `reviewed_at`,
+  ответы не стираются, новая отправка отметку снимает. У всех пяти анкета выключена —
+  ERR-PREARRIVAL-010.
 - `erase_due_forms(now=None) -> int` — для шага ретеншна `prearrival_forms`: стирает ответы, чей
   срок вышел (бронь пропала, кончился день `arrival + 1`, сутки после входа гостя).
 - `refresh_form_overdue_metrics()` — обновлятор scrape: просрочка самой старой нестёртой анкеты
@@ -144,7 +159,7 @@
 
 ## Таблицы
 
-Миграции 0132, 0140, 0149 и 0151, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
+Миграции 0132, 0140, 0149, 0151 и 0152, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
 
 - `arrival_invites` — `booking_ref` (UNIQUE `(tenant_id, booking_ref)`), `arrival_date`
   (индекс), `state`, `message_state` (`none` | `skipped` | `dry_run` | `sending` | `sent` | `failed` |
@@ -154,7 +169,7 @@
   `delivered_via` (`paper` | `email`), `room_attempts`, `locked_at`, `revoked_at`, `created_at`.
 - `pre_registrations` — ключ `invite_id` (CASCADE): `state`, `payload_ciphertext` (есть ровно у
   `submitted` — CHECK), `content_sha256` (с солью), `submissions`, `consent_version`,
-  `submitted_at`, `closed_at`.
+  `submitted_at`, `reviewed_at` (0152), `closed_at`.
 - `pre_registration_receipts` — `invite_id` (CASCADE), `outcome`, `expired_because`,
   `content_sha256`, `actor_user_id`, `proof_ciphertext`, `created_at`; только вставка — триггер.
 - `arrival_optouts` — `email_hmac` (UNIQUE в отеле), `created_at`.
@@ -170,7 +185,7 @@
 Внутренние: `hospitality.shared` (Base/UTCDateTime/utc_now, session_scope, AppError, логи,
 метрики, `ratelimit`, `alerting`, порты `PmsPort` и `MailboxPort`), `hospitality.platform.config`
 (конфиг и список отелей), `platform.models` (название и код отеля), `platform.field_encryption`
-(HMAC писем, шифртекст анкеты), `platform.staff_confirm` (анкета),
+(HMAC писем, шифртекст анкеты), `platform.staff_confirm` и `platform.staff_actions` (анкета у ресепшена),
 `hospitality.modules.guests.api` (брони в доме, привязка ссылки, живые Stay). Внешних нет.
 
 ## Метрики и логи
@@ -184,7 +199,7 @@
 `pms_arrivals_snapshot_age_seconds{tenant_id}` — возраст последнего отчёта заездов;
 `prearrival_forms_total{result}` — `submitted` | `transferred` | `discarded` | `expired`;
 `prearrival_form_overdue_seconds{tenant_id}`. Логи `pre_registration_submitted`, `…_refused`,
-`…_closed`, `…_expired`,
+`…_document_shown`, `…_reviewed`, `…_closed`, `…_expired`,
 `arrival_link_issued`, `arrival_day_slips_issued`, `arrival_link_entry`, `prearrival_sync_applied`,
 `prearrival_report_stale`, `prearrival_report_without_rows`, `arrival_letter`, `arrival_letters_pass`
 (с `backend` почты), `arrival_letters_skipped`, `arrival_letters_dry_run`, `arrival_letters_episode`,
@@ -197,6 +212,6 @@
   (`channels/web/arrival/entry.py`), этот README.
 - Новое правило «не пишем» → `letter_plan.plan_letters`, метка `prearrival_letters_total`, §6 спеки.
 - Новое поле анкеты → `PrearrivalField` и схема (`form_schemas.py`), подпись и элемент
-  (`channels/web/arrival/form.py`), политика гостя и PII_REGISTRY тем же PR; свободный текст и
+  (`channels/web/arrival/form.py`), подпись и значение у ресепшена (`staff_portal/prearrival_forms.py`), политика гостя и PII_REGISTRY тем же PR; свободный текст и
   фото документа не добавляются (spec 0104 §2).
 - Новый этап лестницы → поле `PrearrivalConfig` с проверкой, на чём оно стоит (§2).

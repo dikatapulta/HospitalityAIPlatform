@@ -1,7 +1,7 @@
 """staff_sessions: когда человек последний раз действовал в кабинете
 
 Revision ID: 0154
-Revises: 0151
+Revises: 0152
 Create Date: 2026-12-25
 
 Spec 0114 §8 (issue #1617): телефон напоминает об «Уроке дня» только тому, кто сегодня сам
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0154"
-down_revision = "0151"
+down_revision = "0152"
 branch_labels = None
 depends_on = None
 

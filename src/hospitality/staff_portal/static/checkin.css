@@ -120,6 +120,18 @@
 }
 @page slips { margin: 8mm; }
 
+/* ===== Анкета до заезда (spec 0104 §5) ===== */
+.form-wishes { margin: 0; padding-left: 20px; }
+/* Поле документа: подпись и значение слева, «Скопировать» справа — по одному в строке. */
+.form-document { display: flex; flex-direction: column; margin: 0; }
+.form-document > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px;
+  padding: 10px 0; border-top: 1px solid var(--line-soft);
+}
+.form-document dt { grid-column: 1; font-size: var(--fs-sm); color: var(--muted); }
+.form-document dd { grid-column: 1; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.form-document .btn { grid-column: 2; grid-row: 1 / span 2; }
+
 /* ===== Карточка занятой комнаты ===== */
 .stay-card { display: flex; flex-direction: column; gap: 16px; }
 .stay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

@@ -65,6 +65,7 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.REQUEST_PAYMENT_MARKED: "Оплачено",
     StaffAction.REQUEST_PAID_ONLINE: "Оплачено онлайн",
     StaffAction.TABLE_BOOKING_ANSWERED: "Ответ на бронь столика",
+    StaffAction.PREARRIVAL_DOCUMENT_SHOWN: "Показаны данные документа",
     StaffAction.STAY_CHECKED_IN: "Заселение",
     StaffAction.STAY_CHECKED_OUT: "Выезд",
     StaffAction.STAY_MOVED: "Переселение",
@@ -372,6 +373,8 @@ def subject_label(
         return f"{whose}: {row.subject_name or '—'} → {row.subject_name_to or '—'}"
     if row.rows_count is not None:
         return f"строк: {row.rows_count}"  # выгрузка «Продаж» (spec 0108 §3)
+    if row.booking_ref is not None:
+        return f"бронь {row.booking_ref}"  # анкета до заезда (spec 0104 §5)
     room = row.room_number or "—"
     if row.action in (StaffAction.STAY_MOVED, StaffAction.STAY_PMS_MOVED):
         return f"{room} → {row.room_number_to or '—'}"

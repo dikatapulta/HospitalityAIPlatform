@@ -13,8 +13,14 @@
    отправка — та же строка, +1 к числу отправок.
 
 Закрывает анкету человек у стойки (`transfer_pre_registration`, `discard_pre_registration` —
-их зовёт блок «Анкеты до заезда», #1555) или срок (`form_erasure.py`): ответы стираются
-в той же транзакции, остаётся квитанция. В логах — id приглашения и исход, ответов нет.
+их зовёт блок «Анкеты до заезда»; читает он через `form_desk.py`) или срок
+(`form_erasure.py`): ответы стираются в той же транзакции, остаётся квитанция. В логах — id
+приглашения и исход, ответов нет.
+
+Замки. Приём и закрытие у стойки берут приглашение, потом анкету. Замок приглашения — `FOR NO
+KEY UPDATE`: квитанция ссылается на него внешним ключом (`FOR KEY SHARE`), и с полным `FOR
+UPDATE` закрытие по сроку, которое держит анкеты раньше приглашений, вставало бы с ними во
+взаимную блокировку.
 """
 
 from __future__ import annotations
@@ -69,6 +75,36 @@ ERR_PREARRIVAL_FORM_CHANGED = "ERR-PREARRIVAL-012"
 CONSENT_CHANNEL = "prearrival"
 
 
+def form_closed() -> AppError:
+    """Ответов уже нет: анкету закрыл коллега или вышел её срок."""
+    return AppError(
+        code=ERR_PREARRIVAL_FORM_CLOSED,
+        message="The pre-arrival form has no answers any more",
+        status_code=409,
+    )
+
+
+def form_changed() -> AppError:
+    """В базе не то, что видел сотрудник: гость отправил анкету заново."""
+    return AppError(
+        code=ERR_PREARRIVAL_FORM_CHANGED,
+        message="The guest has sent the pre-arrival form again since it was shown",
+        status_code=409,
+    )
+
+
+async def form_config() -> TenantConfig:
+    """Конфиг отеля с анкетой; анкета выключена — ERR-PREARRIVAL-010."""
+    config = await _links_config()
+    if not config.prearrival.form_enabled:
+        raise AppError(
+            code=ERR_PREARRIVAL_FORM_DISABLED,
+            message="The pre-arrival form is not enabled for this hotel",
+            status_code=404,
+        )
+    return config
+
+
 def offered_form(config: PrearrivalConfig) -> PrearrivalForm | None:
     """Анкета, как её включил отель; None — анкеты у отеля нет."""
     if not config.form_enabled:
@@ -89,14 +125,9 @@ def offered_form(config: PrearrivalConfig) -> PrearrivalForm | None:
 
 async def submit_pre_registration(data: PreRegistrationSubmit) -> PreRegistrationResult:
     """Принять анкету по ссылке заезда (внутри `tenant_context`); шаги — в докстринге модуля."""
-    config = await _links_config()
+    config = await form_config()
     form = offered_form(config.prearrival)
-    if form is None:
-        raise AppError(
-            code=ERR_PREARRIVAL_FORM_DISABLED,
-            message="The pre-arrival form is not enabled for this hotel",
-            status_code=404,
-        )
+    assert form is not None  # `form_config` уже отказал
     token_hash = hash_arrival_token(data.token)
     async with session_scope() as session:
         invite_id, refusal = await _open_invite(session, token_hash, config)
@@ -108,7 +139,7 @@ async def submit_pre_registration(data: PreRegistrationSubmit) -> PreRegistratio
     content = StoredAnswers(
         arrival_time=data.answers.arrival_time, requests=requests, document=data.answers.document
     ).model_dump_json()
-    ciphertext = encrypt_field(content, _payload_aad(invite_id))
+    ciphertext = encrypt_field(content, payload_aad(invite_id))
     now = utc_now()
     await guests_api.record_consent_evidence(
         channel=CONSENT_CHANNEL, consent_version=data.consent_version, consent_at=now
@@ -127,6 +158,7 @@ async def submit_pre_registration(data: PreRegistrationSubmit) -> PreRegistratio
         row.submissions += 1
         row.consent_version = data.consent_version
         row.submitted_at = now
+        row.reviewed_at = None
         row.closed_at = None
         submissions = row.submissions
     record_prearrival_form(PreRegistrationState.SUBMITTED.value)
@@ -217,19 +249,17 @@ async def _settle(
     proof: ConfirmationProof | None = None,
 ) -> None:
     async with session_scope() as session:
+        # Сначала приглашение, как приём (докстринг модуля).
+        await session.execute(
+            select(ArrivalInvite.id)
+            .where(ArrivalInvite.id == invite_id)
+            .with_for_update(key_share=True)
+        )
         form = await session.get(PreRegistration, invite_id, with_for_update=True)
         if form is None or form.state is not PreRegistrationState.SUBMITTED:
-            raise AppError(
-                code=ERR_PREARRIVAL_FORM_CLOSED,
-                message="The pre-arrival form has no answers any more",
-                status_code=409,
-            )
+            raise form_closed()
         if form.content_sha256 != shown_sha256:
-            raise AppError(
-                code=ERR_PREARRIVAL_FORM_CHANGED,
-                message="The guest has sent the pre-arrival form again since it was shown",
-                status_code=409,
-            )
+            raise form_changed()
         close_form(
             session,
             form,
@@ -261,7 +291,7 @@ async def _open_invite(
         .where(ArrivalLink.token_hash == token_hash)
     )
     if lock:
-        statement = statement.with_for_update(of=ArrivalInvite)
+        statement = statement.with_for_update(of=ArrivalInvite, key_share=True)
     row = (await session.execute(statement)).first()
     if row is None:
         return None, PreRegistrationResult.EXPIRED
@@ -291,7 +321,7 @@ def _option_key(text: LocalizedText) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()[:12]
 
 
-def _payload_aad(invite_id: uuid.UUID) -> str:
+def payload_aad(invite_id: uuid.UUID) -> str:
     return field_aad(
         current_tenant_id(), PreRegistration.__tablename__, invite_id, "payload_ciphertext"
     )

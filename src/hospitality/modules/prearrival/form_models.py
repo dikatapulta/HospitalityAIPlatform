@@ -76,6 +76,8 @@ class PreRegistration(Base):
     submissions: Mapped[int] = mapped_column(Integer())
     consent_version: Mapped[str] = mapped_column(String(16))
     submitted_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    # «Просмотрено» ресепшена у анкеты без данных документа; новая отправка снимает (§5).
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
