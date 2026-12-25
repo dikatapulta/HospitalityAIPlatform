@@ -142,6 +142,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
     ("sales.css", _CSS, "sales_css_version"),
     ("sales.js", _JS, "sales_js_version"),
+    # «Предложить ответ» в карточке запроса (spec 0098 §7, #1517) — после sales.js.
+    ("sales_draft.js", _JS, "sales_draft_js_version"),
     # Шапка шаблона — `sales_api.TEMPLATE_HEADERS`; сверяет тест `test_sales_group_pages.py`.
     ("sales-rooming-template.xlsx", _XLSX, "sales_rooming_template_version"),
     # «Вид гостевого чата» (spec 0066 §6): варианты, предпросмотр, загрузка знака.

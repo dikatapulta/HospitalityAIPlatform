@@ -100,6 +100,7 @@ from hospitality.staff_portal import (
     sales_accounting_pages,
     sales_api,
     sales_calendar,
+    sales_draft_api,
     sales_group_api,
     sales_mail,
     sales_mail_api,
@@ -295,6 +296,7 @@ router.include_router(budgets_purchases_api.router)
 router.include_router(sales_api.router)
 router.include_router(sales_quotes_api.router)
 router.include_router(sales_mail_api.router)
+router.include_router(sales_draft_api.router)
 router.include_router(sales_money_api.router)
 router.include_router(sales_tasks_api.router)
 router.include_router(sales_timeline_api.router)
