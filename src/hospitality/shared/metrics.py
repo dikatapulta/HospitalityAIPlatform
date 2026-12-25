@@ -39,6 +39,9 @@ managed-scraper.
   issue #410) — сторож обещания политики «тексты — 90 дней»; тем же путём:
   считает ретеншн (``channels/common/retention.py``), кладёт сюда
   ``set_guest_text_oldest_ages()``.
+- Просрочка нестёртых анкет до заезда по тенантам (``prearrival_form_overdue_seconds``,
+  spec 0104 §4, ERR-PREARRIVAL-013) — тем же путём: считает ``modules/prearrival``, кладёт
+  сюда ``set_prearrival_form_overdue()``.
 - Возраст последней синхронизации отметок табеля по тенантам (``time_clock_sync_age_seconds``,
   spec 0096 §8) — тем же путём: считает ``modules/timesheet``, кладёт сюда
   ``set_time_clock_sync_ages()``.
@@ -271,6 +274,19 @@ prearrival_matched_ratio = Gauge(
     "prearrival_matched_ratio",
     "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
     "§7, порог включения листков — 95 % за неделю); отеля без броней вчера в выдаче нет",
+    labelnames=("tenant_id",),
+)
+prearrival_forms_total = Counter(
+    "prearrival_forms_total",
+    "Анкеты до заезда (spec 0104 §6): submitted — гость отправил (повтор — ещё раз) | "
+    "transferred — внесена в Opera | discarded — не совпала с документом | expired — ответы "
+    "стёрты по сроку",
+    labelnames=("result",),
+)
+prearrival_form_overdue_seconds = Gauge(
+    "prearrival_form_overdue_seconds",
+    "Насколько самая старая нестёртая анкета до заезда пережила свой срок, секунд (spec 0104 "
+    "§4, §6); 0 — просроченных нет. Больше суток — алерт ERR-PREARRIVAL-013",
     labelnames=("tenant_id",),
 )
 pms_report_uploads_total = Counter(
@@ -1230,6 +1246,22 @@ def record_prearrival_optout() -> None:
 def record_prearrival_binding(result: str) -> None:
     """Учесть вход по ссылке заезда (spec 0101 §7); без лейбла тенанта — отель в логе."""
     prearrival_bindings_total.labels(result=result).inc()
+
+
+def record_prearrival_form(result: str) -> None:
+    """Учесть анкету до заезда (spec 0104 §6); без лейбла тенанта — отель в логе."""
+    prearrival_forms_total.labels(result=result).inc()
+
+
+def set_prearrival_form_overdue(overdue: Mapping[str, float]) -> None:
+    """Заменить просрочку анкет целиком: тенант → секунды (обновлятор scrape, spec 0104 §6).
+
+    Считает `modules/prearrival` — kernel его не видит (R-5). Правило
+    ``set_guest_text_oldest_ages``: пустой снимок стирает метрику — «не знаю».
+    """
+    prearrival_form_overdue_seconds.clear()
+    for tenant_label, seconds in overdue.items():
+        prearrival_form_overdue_seconds.labels(tenant_id=tenant_label).set(seconds)
 
 
 def set_prearrival_matched_ratios(ratios: Mapping[str, float]) -> None:

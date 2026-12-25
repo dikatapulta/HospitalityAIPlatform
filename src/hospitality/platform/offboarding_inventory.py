@@ -43,6 +43,8 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "arrival_links",
             "arrival_optouts",
             "prearrival_sync_state",
+            "pre_registrations",
+            "pre_registration_receipts",
             "pms_arrival_reports",
         ),
     ),

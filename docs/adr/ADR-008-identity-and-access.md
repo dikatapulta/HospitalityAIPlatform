@@ -404,7 +404,9 @@ enterprise-SSO от сети отелей, тогда же — решение п
   лимитами частоты по адресу и по ссылке; контекст тенанта маршрут ставит сам по slug, как
   веб-канал; изменяют что-либо только запросы POST. Доменная часть ввода номера комнаты —
   `prearrival_api.enter_by_arrival_link` (замок ссылки, лимит по комнате); маршруты страницы и
-  ввода номера — `channels/web/router.py`, `channels/web/arrival/router.py` (#1552).
+  ввода номера — `channels/web/router.py`, `channels/web/arrival/router.py` (#1552); приём анкеты —
+  там же, доменная часть — `prearrival_api.submit_pre_registration`: только запись, сессии не
+  даёт и прежних ответов не возвращает (#1554, spec 0104).
 
 ### 7. Граница staff/guest в Telegram — обобщается, не ломается
 
