@@ -405,6 +405,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/sales/clients/{client_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/inbox": (303, 404),
     "GET /staff/{tenant_slug}/sales/inquiries/{inquiry_id}": (303, 404),
+    "GET /staff/{tenant_slug}/sales/inquiries/{inquiry_id}/rooming-file": (303, 404),
     "GET /staff/{tenant_slug}/sales/inquiries/{inquiry_id}/sale-lines": (303, 404),
     "GET /staff/{tenant_slug}/sales/mail/{message_id}/files/{file_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/money": (303, 404),

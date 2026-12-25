@@ -40,6 +40,7 @@ from hospitality.integrations.file_storage import FakeFileStorageAdapter
 from hospitality.integrations.mailbox import FakeMailboxAdapter
 from hospitality.integrations.market_report import FakeMarketReportAdapter
 from hospitality.integrations.payments import FakePaymentAdapter
+from hospitality.integrations.pms import FakePmsAdapter
 from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
 from hospitality.platform.config_cache import clear_tenant_config_cache
@@ -56,6 +57,7 @@ from hospitality.shared.ports.market_report import (
     set_market_report_reader,
 )
 from hospitality.shared.ports.payments import payments_or_none, set_payments
+from hospitality.shared.ports.pms import pms_or_none, set_pms
 from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
@@ -521,6 +523,19 @@ def fake_accounting() -> Iterator[FakeAccountingAdapter]:
     finally:
         if previous is not None:
             set_accounting(previous)
+
+
+@pytest.fixture
+def fake_pms() -> Iterator[FakePmsAdapter]:
+    """Fake-адаптер PMS в порту (spec 0058, spec 0100 §2); прежний адаптер — обратно после теста."""
+    previous = pms_or_none()
+    pms = FakePmsAdapter()
+    set_pms(pms)
+    try:
+        yield pms
+    finally:
+        if previous is not None:
+            set_pms(previous)
 
 
 @pytest.fixture

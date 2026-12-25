@@ -10,6 +10,11 @@
 каждый `set_arrivals` — новый `source_id`. Так же — отчёты для «Продаж» (spec 0100 §2):
 `set_availability_by_type` и `set_blocks` (каждый `set_blocks` — новый `source_id`).
 
+Список гостей группы (`render_rooming_list`) — JSON тех же строк. Менеджера, который импортирует
+файл, играет `import_rooming_list`: он, как Opera, только создаёт записи — строка с уже занятым
+номером записи отвергается, вторая строка того же гостя даёт вторую бронь (`rooming_guests`).
+«Opera приняла не всё» — `reject_rooming_guest`.
+
 Для тестов, dev и демо; на staging и копии сверки по нему нет — у тенанта
 там `pms_source: manual`, а память у каждого процесса своя.
 """
@@ -17,11 +22,13 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import uuid
 from collections.abc import Sequence
 from datetime import date, datetime
 
 from hospitality.shared.db import utc_now
+from hospitality.shared.ports.accounting.core import ExportFile
 from hospitality.shared.ports.pms import (
     PmsArrivalRow,
     PmsArrivals,
@@ -32,6 +39,7 @@ from hospitality.shared.ports.pms import (
     PmsSnapshot,
     PmsStayRow,
 )
+from hospitality.shared.ports.pms_rooming import PmsRoomingRow, check_rooming_list
 from hospitality.shared.ports.pms_sales import (
     PmsBlock,
     PmsBlockSnapshot,
@@ -51,6 +59,8 @@ class FakePmsAdapter:
         self._blocks: dict[uuid.UUID, PmsBlockSnapshot] = {}
         self._arrivals: dict[uuid.UUID, PmsArrivals] = {}
         self._payments: dict[uuid.UUID, PmsPaymentTotals] = {}
+        self._rooming: dict[str, dict[int, str]] = {}
+        self._rooming_refusals: dict[str, str] = {}
 
     async def fetch_snapshot(self, tenant_id: uuid.UUID) -> PmsSnapshot | None:
         return self._published.get(tenant_id)
@@ -69,6 +79,27 @@ class FakePmsAdapter:
 
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return self._payments.get(tenant_id)
+
+    async def render_rooming_list(
+        self, block_code: str, rows: Sequence[PmsRoomingRow]
+    ) -> ExportFile:
+        check_rooming_list(block_code, rows)
+        payload = {
+            "block_code": block_code,
+            "rows": [
+                {
+                    **dataclasses.asdict(row),
+                    "arrival": row.arrival.isoformat(),
+                    "departure": row.departure.isoformat(),
+                }
+                for row in rows
+            ],
+        }
+        return ExportFile(
+            filename="rooming-list-fake.json",
+            content_type="application/json",
+            content=json.dumps(payload, ensure_ascii=False, indent=2).encode(),
+        )
 
     async def check(self) -> bool:
         return True
@@ -224,6 +255,35 @@ class FakePmsAdapter:
         )
         self._payments[tenant_id] = totals
         return totals
+
+    # --- Список гостей группы: импорт файла менеджером (spec 0100 §2) ----------
+
+    def reject_rooming_guest(self, last_name: str, reason: str) -> None:
+        """«Opera приняла не всё»: гостя с этой фамилией импорт не примет — с причиной."""
+        self._rooming_refusals[last_name] = reason
+
+    def accept_rooming_guest(self, last_name: str) -> None:
+        """Причину отказа устранили (завели категорию, расширили блок)."""
+        self._rooming_refusals.pop(last_name, None)
+
+    def import_rooming_list(self, content: bytes) -> dict[str, str | None]:
+        """Менеджер импортировал файл: фамилия → причина отказа или None — бронь создана."""
+        payload = json.loads(content)
+        block = self._rooming.setdefault(payload["block_code"], {})
+        result: dict[str, str | None] = {}
+        for row in payload["rows"]:
+            name, number = row["last_name"], row["record_number"]
+            reason = self._rooming_refusals.get(name)
+            if number in block:
+                reason = "record number is already used"
+            if reason is None:
+                block[number] = name
+            result[name] = reason
+        return result
+
+    def rooming_guests(self, block_code: str) -> list[str]:
+        """Фамилии броней блока: импорт дважды — гость в списке дважды."""
+        return sorted(self._rooming.get(block_code, {}).values())
 
     def _row(self, tenant_id: uuid.UUID, booking_ref: str) -> PmsStayRow:
         try:

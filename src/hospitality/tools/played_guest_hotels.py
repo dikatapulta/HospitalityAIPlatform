@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -37,6 +37,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
+from hospitality.shared.ports.accounting.core import ExportFile
 from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
@@ -46,6 +47,7 @@ from hospitality.shared.ports.pms import (
     pms_or_none,
     set_pms,
 )
+from hospitality.shared.ports.pms_rooming import PmsRoomingRow
 from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsTypeAvailability
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.demo_room_service import DEMO_ROOM_SERVICE, seed_demo_room_service
@@ -251,6 +253,11 @@ class _OperaFilePms:
 
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
+
+    async def render_rooming_list(
+        self, block_code: str, rows: Sequence[PmsRoomingRow]
+    ) -> ExportFile:
+        raise NotImplementedError
 
     async def check(self) -> bool:
         return True
