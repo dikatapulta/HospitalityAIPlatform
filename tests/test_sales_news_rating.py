@@ -1,5 +1,11 @@
 """Оценка новостей города моделью (spec 0100 §7, #1524): что уходит модели, какой ответ принимаем,
-чужой текст как данные, предел дня, бюджет и сбой модели. Провайдер — Fake-адаптер (ADR-007)."""
+чужой текст как данные, предел дня, бюджет и сбой модели. Провайдер — Fake-адаптер (ADR-007).
+
+В корне `tests/`, а не в тестах `ai/sales`: лента здесь — Fake-адаптер (`integrations/`), а таблица
+новостей — внутренность модуля «Продаж» (`news_models`); тестам композиционного слоя то и другое
+импортировать не вправе (контракты import-linter). Отель и назначение `sales` — фикстуры
+`ai/sales/tests/conftest.py`.
+"""
 
 # ruff: noqa: F811
 
@@ -23,7 +29,11 @@ from hospitality.ai.gateway.api import (
 from hospitality.ai.gateway.provider import LlmProviderError, LlmProviderTimeoutError
 from hospitality.ai.sales import news as sales_news
 from hospitality.ai.sales.news_pass import rate_waiting_news, run_news_pass
-from hospitality.ai.sales.tests.conftest import SALES_MODEL
+from hospitality.ai.sales.tests.conftest import (  # noqa: F401  (фикстуры)
+    SALES_MODEL,
+    hotel,
+    sales_model,
+)
 from hospitality.ai.tools import rate_news_item
 from hospitality.integrations.news_feed import FakeNewsFeedAdapter
 from hospitality.modules.sales import api as sales_api

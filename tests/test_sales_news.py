@@ -1,5 +1,10 @@
 """Новости города (spec 0100 §7, #1524): чтение лент, срок хранения, очередь на оценку, список и
-действия менеджера, изоляция отелей, выключатель."""
+действия менеджера, изоляция отелей, выключатель.
+
+В корне `tests/`, а не в тестах модуля: лента здесь — Fake-адаптер (`integrations/`), а тесты
+модуля его импортировать не вправе (контракт import-linter). Отель — фикстура модуля
+(`modules/sales/tests/conftest.py`).
+"""
 
 # ruff: noqa: F811
 
@@ -19,7 +24,12 @@ from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.news_ingest import NEWS_RETENTION_DAYS, delete_old_news
 from hospitality.modules.sales.news_models import SalesNewsFeed, SalesNewsItem
-from hospitality.modules.sales.tests.conftest import Hotel, configure, make_hotel
+from hospitality.modules.sales.tests.conftest import (  # noqa: F401  (фикстуры)
+    Hotel,
+    configure,
+    hotel,
+    make_hotel,
+)
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.shared.config import get_settings

@@ -1,5 +1,10 @@
 """Вкладка «Новости города» в кабинете (spec 0100 §7, #1524): кому видна, что на ней написано,
-кнопки менеджера, чужой текст экранирован, выключатель."""
+кнопки менеджера, чужой текст экранирован, выключатель.
+
+В корне `tests/`, а не в тестах кабинета: лента здесь — Fake-адаптер (`integrations/`), а тесты
+кабинета его импортировать не вправе (контракт import-linter). Отель и клиент — фикстуры
+`staff_portal/tests/conftest.py`.
+"""
 
 # ruff: noqa: F811
 
@@ -30,7 +35,14 @@ from hospitality.shared.ports.news_feed import (
 )
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import sales_news
-from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
+from hospitality.staff_portal.tests.conftest import (  # noqa: F401  (фикстуры)
+    HOTEL_SLUG,
+    PortalHotel,
+    _fake_rate_limit,
+    client,
+    portal_hotel,
+    submit_login,
+)
 from tests.test_staff_auth import create_staff_user, unique_login
 
 SALES = f"/staff/{HOTEL_SLUG}/sales"

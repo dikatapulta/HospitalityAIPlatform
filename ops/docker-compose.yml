@@ -372,11 +372,10 @@ services:
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
       # Чтение ящиков и отправка писем отдела продаж (spec 0100 §3) — тот же адаптер, что у app.
       MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
-      # «Новости города» «Продаж» (spec 0100 §7): ленты читает и моделью оценивает воркер.
+      # «Новости города» «Продаж» (spec 0100 §7): ленты читает воркер. Модели `sales` у локального
+      # воркера нет, как и ключа (tests/test_compose_env_passthrough.py): новости — без оценки.
       ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
       NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}
-      LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
-      LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
     depends_on:
       db:
         condition: service_healthy

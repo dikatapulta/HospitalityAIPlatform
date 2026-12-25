@@ -289,6 +289,9 @@ _DEV_WORKER_WITHOUT_MODEL = frozenset(
         "LLM_MODEL",
         "LLM_MODEL_DOCUMENTS",
         "LLM_DOCUMENTS_DAILY_BUDGET_USD",
+        # Оценка новостей города (spec 0100 §7): с моделью, но без ключа воркер не стартует.
+        "LLM_MODEL_SALES",
+        "LLM_SALES_DAILY_BUDGET_USD",
     }
 )
 

@@ -1,5 +1,5 @@
 """Полоса новостей города в воркере (spec 0100 §7, #1524): своя задача, живёт после сбоя прохода,
-есть только при включённом `ENABLE_SALES_NEWS`. Сам проход — `ai/sales/tests/test_news.py`."""
+есть только при включённом `ENABLE_SALES_NEWS`. Сам проход — `tests/test_sales_news_rating.py`."""
 
 from __future__ import annotations
 
