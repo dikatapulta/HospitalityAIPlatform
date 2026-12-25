@@ -41,6 +41,7 @@
   var afterBox = document.getElementById(mode + "-after");
   var exam = {};  /* ответ и проверка экзамена — задаёт static/mentor_exam.js */
   var idea = {};  /* черновик карточки идеи — задаёт static/ideas.js */
+  var voice = {};  /* «Ответить голосом» и «Прослушать» — задаёт static/mentor_voice.js */
   /* Свободный чат: писать можно всегда, без открытого вопроса. */
   var free = mode === "ask" || mode === "idea" || mode === "interview";
 
@@ -289,7 +290,8 @@
             });
           } else {
             result = { type: kind, code: data.code, message: data.message,
-              answer: data.answer, sources: data.sources, exam: data.exam, draft: data.draft };
+              answer: data.answer, sources: data.sources, exam: data.exam, draft: data.draft,
+              approved: data.approved };
           }
         });
       }
@@ -300,6 +302,7 @@
       }
       fill(msg, result.answer, result.sources);
       scrollDown();
+      result.message_node = msg;
       return result;
     } catch (error) {
       if (stop.signal.aborted) return null;  /* «Начать заново»: сообщение уже убрано */
@@ -335,6 +338,7 @@
     form.hidden = name !== "answer" && name !== "wait";
     if (name === "wait") input.disabled = true;
     else updateInput();
+    if (voice.stage) voice.stage(name);
   }
 
   function autosize() {
@@ -369,6 +373,7 @@
         exam.checked(result);
       } else {
         countGrade(result.answer);
+        if (voice.shown) voice.shown(result.message_node, "verdict", result.approved);
         stage("after");
       }
     } else if (!result || NO_QUESTION.indexOf(result.code) < 0) {
@@ -388,6 +393,7 @@
     var result = await call("/quiz/new", { chapter_number: chapter, text: own }, root.dataset.label);
     if (mine !== epoch) return;
     quizOpen = !!(result && result.type === "done");
+    if (quizOpen && voice.shown) voice.shown(result.message_node, "question", result.approved);
     stage(quizOpen ? "answer" : "setup");
     if (quizOpen && window.matchMedia("(hover: hover)").matches) input.focus();
   }
@@ -452,6 +458,7 @@
   window.MentorChat = {
     exam: exam,
     idea: idea,
+    voice: voice,
     root: root,
     log: log,
     hello: hello,
@@ -459,6 +466,7 @@
     call: call,
     stage: stage,
     scrollDown: scrollDown,
+    setText: function (value) { input.value = value.slice(0, input.maxLength); autosize(); },
     isBusy: function () { return busy; },
     isOpen: function () { return quizOpen; },
     setOpen: function (value) { quizOpen = value; updateInput(); },
