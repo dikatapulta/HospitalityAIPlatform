@@ -293,6 +293,10 @@ services:
       # пустая модель — кнопки нет.
       LLM_MODEL_STAFF_HELP: ${LLM_MODEL_STAFF_HELP:-}
       LLM_STAFF_HELP_DAILY_BUDGET_USD: ${LLM_STAFF_HELP_DAILY_BUDGET_USD:-3.0}
+      # «Предложить ответ» в «Продажах» (spec 0098 §7): своя модель и бюджет;
+      # пустая модель — кнопки нет.
+      LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
+      LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       # Наблюдаемость (Task 0018, §10.4): пустой SENTRY_DSN = Sentry выключен.
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Имя контура (#389): окружение событий Sentry и префикс алертов. Пусто —
@@ -536,6 +540,8 @@ services:
       LLM_MEMOS_DAILY_BUDGET_USD: ${LLM_MEMOS_DAILY_BUDGET_USD:-1.0}
       LLM_MODEL_STAFF_HELP: ${LLM_MODEL_STAFF_HELP:-}
       LLM_STAFF_HELP_DAILY_BUDGET_USD: ${LLM_STAFF_HELP_DAILY_BUDGET_USD:-3.0}
+      LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
+      LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       # Тюнинг доставки outbox (docs-drift H-2): дефолты — те же, что в config.py.
       WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-1.0}
       WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-50}

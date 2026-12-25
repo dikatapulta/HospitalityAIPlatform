@@ -81,6 +81,7 @@ ZERO_ALLOWED = frozenset(
         "llm_ideas_daily_budget_usd",
         "llm_memos_daily_budget_usd",
         "llm_staff_help_daily_budget_usd",
+        "llm_sales_daily_budget_usd",
         "alert_cooldown_seconds",
         "alert_state_repeat_seconds",
         "alert_login_rate_limited_threshold",
