@@ -72,6 +72,7 @@ from hospitality.modules.mentor.ideas import (
     save_idea_draft,
     send_idea,
 )
+from hospitality.modules.mentor.lessons import open_lesson, record_lesson_answer
 from hospitality.modules.mentor.models import (
     ARTICLE_EMBEDDING_DIMENSIONS,
     ConversationMode,
@@ -92,6 +93,8 @@ from hospitality.modules.mentor.schemas import (
     ExamAttemptRead,
     ExamChapterRef,
     IdeaRead,
+    LessonArticleRead,
+    LessonRead,
     MentorActivity,
     MentorMessageRead,
     MentorRetentionStats,
@@ -164,6 +167,8 @@ __all__ = [
     "IdeaKind",
     "IdeaMark",
     "IdeaRead",
+    "LessonArticleRead",
+    "LessonRead",
     "MentorActivity",
     "MentorMessageRead",
     "MentorRetentionStats",
@@ -210,6 +215,7 @@ __all__ = [
     "mark_idea_reviewed",
     "mentor_activity",
     "my_article_flags",
+    "open_lesson",
     "parse_codex_files",
     "pick_exam_article",
     "pick_quiz_article",
@@ -217,6 +223,7 @@ __all__ = [
     "quiz_stats_by_user",
     "quiz_stats_since",
     "record_exam_answer",
+    "record_lesson_answer",
     "record_quiz_answer",
     "record_unanswered",
     "replace_codex",

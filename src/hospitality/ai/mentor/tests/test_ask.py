@@ -20,6 +20,7 @@ from hospitality.ai.gateway.provider import LlmProviderResult
 from hospitality.ai.mentor.ask import NO_RULE_TEXT, ask
 from hospitality.ai.mentor.codex_upload import upload_codex
 from hospitality.ai.mentor.common import MentorDelta, MentorDone, MentorEvent, MentorProviders
+from hospitality.ai.mentor.small_talk import SMALL_TALK_TEXT, is_small_talk
 from hospitality.ai.mentor.tests.conftest import codex_files, providers
 from hospitality.modules.mentor import api as mentor
 from hospitality.shared.config import get_settings
@@ -118,6 +119,51 @@ async def test_answer_without_an_article_is_the_fixed_text_and_unanswered(
             (NO_RULE_TEXT, []),
         ]
         assert await _unanswered() == ["За сколько минут подать счёт?"]
+
+
+def test_fixed_refusal_tells_whom_to_call_when_life_is_at_risk() -> None:
+    """Вопрос об угрозе жизни без статьи получает тот же текст — про 112 в нём сказано."""
+    assert "угроза жизни или здоровью" in NO_RULE_TEXT and "112" in NO_RULE_TEXT
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["спасибо", "Спасибо большое!", "Привет", "Добрый день, наставник", "всё понятно, спасибо",
+     "Понял", "ок, поняла", "До свидания", "Рахмет 🙏"],
+)  # fmt: skip
+def test_politeness_is_small_talk(message: str) -> None:
+    assert is_small_talk(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Привет, гость без сознания", "Не понял", "Спасибо, а если гость с ребёнком",
+     "Добрый день, как встречать гостя?", "Понятно?", "да", "ок", "Хорошо", "🙏", "112"],
+)  # fmt: skip
+def test_anything_else_goes_to_the_codex(message: str) -> None:
+    assert not is_small_talk(message)
+
+
+@pytest.mark.usefixtures("mentor_enabled")
+async def test_thanks_get_a_fixed_reply_without_model_and_unanswered(
+    hotel: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """«Спасибо» — не вопрос: менеджер не видит его в «Без ответа», модель не зовётся (#1613)."""
+    tenant_id, user_id = hotel
+    fakes = providers()
+    with tenant_context(tenant_id):
+        await mentor.replace_codex(
+            codex_files(), embeddings=None, embedding_model=None, uploaded_by_user_id=None
+        )
+        events = await _collect(ask(user_id, "Спасибо!", providers=fakes))
+
+        assert events == [MentorDone(answer=SMALL_TALK_TEXT, sources=[])]
+        assert await _unanswered() == []
+        conversation = await mentor.get_conversation(user_id, mentor.ConversationMode.ASK)
+        assert conversation is not None
+        assert [m.text for m in conversation.messages] == ["Спасибо!", SMALL_TALK_TEXT]
+    assert isinstance(fakes.streaming, MockLlmProvider) and fakes.streaming.calls == []
+    assert fakes.embeddings is not None and fakes.embeddings.calls == []  # type: ignore[attr-defined]
 
 
 @pytest.mark.usefixtures("mentor_enabled")
