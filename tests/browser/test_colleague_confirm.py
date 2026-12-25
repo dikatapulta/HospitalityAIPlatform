@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select, update
 
 from hospitality.modules.shift_handover import api as handover_api
-from hospitality.platform.config import mutate_tenant_config
-from hospitality.platform.models import StaffRole
+from hospitality.platform.config import load_tenant_config, mutate_tenant_config
+from hospitality.platform.models import MembershipStatus, StaffRole, TenantMembership, User
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope, utc_now
@@ -33,6 +35,7 @@ SECRET = "#colleague-password"
 SUBMIT = "[data-colleague-form] button[type=submit]"
 REMARK = "[data-colleague-remark-box]"
 STATUS = "[data-colleague-status]"
+PEOPLE = ("Алия Сдающая", "Берик Принимающий")
 # Ответ — по адресу: первый `complete` — «пароль не подошёл», дальше — подписано.
 ANSWERS = """
   window.__sent = JSON.parse(sessionStorage.getItem("sent") || "[]");
@@ -48,6 +51,40 @@ ANSWERS = """
     return tries === 1 ? Response.json(refused, {status: 403}) : Response.json({status: "closed"});
   };
 """.replace("#SECRET", SECRET)
+
+
+@pytest.fixture(autouse=True)
+def _restore_hotel(live: Live) -> Iterator[None]:
+    """`live` один на прогон, и после теста отель — как до него. Сотрудники теста отключены:
+    их строки в «Сотрудниках» сдвигали карточки других путей под нижнюю панель разделов,
+    и касание по ним не проходило. Настройка передачи смены — прежняя."""
+
+    async def read() -> ShiftHandoverConfig:
+        async with platform_session_scope() as session:
+            return (await load_tenant_config(session, live.tenant_id)).shift_handover
+
+    before = live.check(read)
+    yield
+
+    async def restore() -> None:
+        async with platform_session_scope() as session:
+            await mutate_tenant_config(
+                session,
+                live.tenant_id,
+                lambda config: config.model_copy(update={"shift_handover": before}),
+            )
+            await session.execute(
+                update(TenantMembership)
+                .where(
+                    TenantMembership.tenant_id == live.tenant_id,
+                    TenantMembership.user_id.in_(
+                        select(User.id).where(User.display_name.in_(PEOPLE))
+                    ),
+                )
+                .values(status=MembershipStatus.REVOKED)
+            )
+
+    live.check(restore)
 
 
 def _frozen_shift(live: Live, days_ago: int) -> tuple[str, uuid.UUID, uuid.UUID]:
@@ -76,7 +113,7 @@ def _frozen_shift(live: Live, days_ago: int) -> tuple[str, uuid.UUID, uuid.UUID]
                 display_name=name,
                 service_keys=RECEPTION,
             )
-            for name in ("Алия Сдающая", "Берик Принимающий")
+            for name in PEOPLE
         ]
         staff = StaffContext(
             tenant_id=live.tenant_id,

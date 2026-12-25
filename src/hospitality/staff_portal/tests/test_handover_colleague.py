@@ -8,16 +8,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
 from typing import Any
 
-import pytest
 from httpx import AsyncClient
 
-from hospitality.integrations.web_push import FakeWebPushAdapter
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.shared.db import platform_session_scope
-from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_handover_cash import (
     API,
@@ -28,22 +24,15 @@ from hospitality.staff_portal.tests.test_handover_cash import (
     _post,
 )
 from hospitality.staff_portal.tests.test_handover_signatures import _desk, _sign
-from hospitality.staff_portal.tests.test_memos_screens import (  # noqa: F401  (фикстура)
+from hospitality.staff_portal.tests.test_memos_screens import (  # noqa: F401  (фикстуры)
+    RecordingPush,
+    fake_push,
     shared_redis,
 )
 from tests.test_staff_auth import PASSWORD
 from tests.test_staff_confirm_colleague import _phone
 
 TAILS = f"{API}/tails"
-
-
-@pytest.fixture
-def fake_push() -> Iterator[FakeWebPushAdapter]:
-    previous = web_push_or_none()
-    adapter = FakeWebPushAdapter()
-    set_web_push(adapter)
-    yield adapter
-    set_web_push(previous)
 
 
 async def _configure(tenant_id: uuid.UUID, *, colleague: bool = True) -> None:
@@ -84,7 +73,7 @@ async def test_acceptor_signs_on_desk_screen_and_is_told(
     client: AsyncClient,
     portal_hotel: PortalHotel,
     shared_redis: object,
-    fake_push: FakeWebPushAdapter,
+    fake_push: RecordingPush,
 ) -> None:
     await _configure(portal_hotel.tenant_id)
     out_login, out_id = await _desk(portal_hotel, "Алия Сдающая")
@@ -115,8 +104,8 @@ async def test_acceptor_signs_on_desk_screen_and_is_told(
     assert "Смена передана" in page and "Берик Принимающий — ✓ принял(а) с замечанием" in page
     assert "Подписать здесь паролем" not in page  # ждать больше некого
     assert "Алия Сдающая" in (await client.get(PAGE)).text
-    assert [sent.endpoint for sent in fake_push.sent] == [phone]  # своя подпись — без пуша
-    told = json.loads(fake_push.sent[0].payload)
+    assert [endpoint for endpoint, _ in fake_push.sent] == [phone]  # своя подпись — без пуша
+    told = json.loads(fake_push.sent[0][1])
     assert told["body"].startswith("Смена принята: ") and "на общем экране" in told["body"]
     assert "Берик" not in told["body"] and "Сейф" not in told["body"]
     assert told["url"] == PAGE
@@ -126,7 +115,7 @@ async def test_money_returned_by_colleague_on_tails(
     client: AsyncClient,
     portal_hotel: PortalHotel,
     shared_redis: object,
-    fake_push: FakeWebPushAdapter,
+    fake_push: RecordingPush,
 ) -> None:
     await _configure(portal_hotel.tenant_id)
     login, _ = await _desk(portal_hotel, "Алия Стойка")
@@ -144,8 +133,8 @@ async def test_money_returned_by_colleague_on_tails(
     assert done == (200, {"id": tail["id"], "outcome": "returned", "status": "closed"})
     page = (await client.get(PAGE, params={"tab": "tails"})).text
     assert "Берик Выдавший</span> — закрыт: Возвращено гостю (подтверждено)" in page
-    assert [sent.endpoint for sent in fake_push.sent] == [phone]
-    told = json.loads(fake_push.sent[0].payload)["body"]
+    assert [endpoint for endpoint, _ in fake_push.sent] == [phone]
+    told = json.loads(fake_push.sent[0][1])["body"]
     assert told.startswith("Возврат гостю по хвосту") and "307" not in told
 
 
