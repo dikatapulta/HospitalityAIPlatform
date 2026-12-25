@@ -66,6 +66,7 @@
 | `calculation.py` | Тариф договора клиента: подсказка строки и проверка «ниже договора» |
 | `quotes.py` | Черновик версии (расчёт запроса; правка строк сверяет «Проверено в PMS»), «Изменить»/«Продлить» — следующая версия копией, список версий, отметки шагов по текущей версии |
 | `quote_flow.py` | «На утверждение», «Утвердить» (`approve_price`, своё — 032 или с комментарием), «Вернуть на доработку», «Отправить клиенту» (группе — только с «Проверено в PMS», 009), ответ клиента, проход истечения срока |
+| `draft_card.py` | Карточка для черновика письма (spec 0098 §7, #1517): `get_draft_card` — запрос, последняя версия, договор заказчика, имена сторон (`private` — чего модель видеть не должна) и `DraftPrice` — можно ли назвать клиенту суммы: те же условия, что у «Отправить клиенту» (утверждение, «Проверено в PMS» у группы, срок). Только `work`, открытый и не обезличенный запрос; модель зовёт `ai/sales/draft.py` |
 | `quote_pdf.py`, `quote_pdf_text.py` | PDF на бланке отеля (`fpdf2`, шрифт `shared/pdf_fonts.py`), надписи ru/kk/en, косая надпись «Черновик» |
 | `grouping.py` | «Передать в отдел бронирования» (заявка `requests` с id `uuid5` от запроса), «Оставить в отделе продаж», похожие запросы, «Это одна группа» / «Разные группы», доля отказов |
 | `payments.py` | Вехи: добавить и поправить (`work`, срок не в прошлом — 007, версия — принятая; сумму и срок не стирают — 422; сумма до подтверждённого закрывает веху и ставит шаг денег сразу); веха возврата — с подтверждением `staff_confirm` и полномочием `confirm_payment`, не больше полученного (044); «Продолжить без полной оплаты» — `approve_price` и причина |
@@ -137,7 +138,8 @@
 - **Предложение:** `save_quote_draft`, `submit_quote`, `approve_quote`, `return_quote`,
   `send_quote`, `mark_quote_answer`, `revise_quote`, `render_quote_pdf`, `list_quotes`,
   `expire_quotes` (воркер); правила `line_amounts`, `round_amount`, `approval_reasons`;
-  подсказки `suggest_rate`, `comp_rooms_hint`.
+  подсказки `suggest_rate`, `comp_rooms_hint`; карточка для черновика письма — `get_draft_card`
+  (`DraftCard`, `DraftPrice`).
 - **Группа и передача:** `transfer_to_booking`, `keep_in_sales`, `transfer_summary`,
   `find_similar_inquiries`, `link_same_group`, `mark_different_groups`, `list_same_group`,
   `same_group_losses`, `counts_as_loss`.
