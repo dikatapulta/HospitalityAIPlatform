@@ -11,6 +11,9 @@
 действии). Транспорт — HTTP JSON + одна статическая страница; ход гостя —
 общий `channels/common/guest_turn` (spec 0027 §2).
 
+Третий вход — ссылка заезда ([spec 0101](../../../../docs/specs/0101-self-checkin-ladder.md) §4):
+листок по брони, напечатанный до заселения, и номер комнаты вместо кода.
+
 ## Маршруты (`/g/{tenant_slug}/{room_number}` и `/w/{tenant_slug}/b/{token}`)
 
 | Маршрут | Auth | Что делает |
@@ -44,7 +47,8 @@
 | `POST /g/…/documents` | сессия | Multipart: `client_key`, `language`, `bill_to`, `note`, до 5 `files` → запрос АВР и карточка «Реквизиты получены» в чат; повтор ключа — тот же ответ; отказ файла — код узла и `details: [{file_position}]` |
 | `GET /g/static/almaty-wallpaper.jpg?v=` | нет | Обои чата и листка (#773), общие для всех отелей: `wallpaper.py`, кэш навсегда — версию в адресе меняет содержимое файла. Объявлен в `router.py` раньше страницы чата: иначе путь съел бы `/g/{slug}/{room}` |
 | `GET /g/static/chat-icon-{180,192,512}.png?v=` | нет | Иконка чата на экране «Домой» (spec 0068), пока общая для всех отелей; кэш и порядок маршрутов — как у обоев |
-| `GET /w/{slug}/b/{token}` | нет | Страница ссылки привязки с листка (spec 0033 §6): consent-строка v3 + кнопка, шапка с отелем, как у чата; сессии не рождает |
+| `GET /w/{slug}/b/{token}` | нет | Страница ссылки привязки с листка (spec 0033 §6): consent-строка v3 + кнопка, шапка с отелем, как у чата; сессии не рождает. Ссылка заезда (spec 0101 §4, `arrival/page.py`) по тому же адресу: до дня заезда — «{Отель} ждёт вас {дата}» без кнопок; со дня заезда — поле номера комнаты и кнопка согласия, а у браузера с живой сессией проживания этой брони — только кнопка; заперта или погашена — «попросите листок с QR на ресепшене». Заголовки `TOKEN_PAGE_HEADERS`: адрес с токеном не уходит в `Referer`, страницы нет в поиске и в кэше. Адрес, исчерпавший бюджет отказов, видит страницу листка — токен для него не проверяется |
+| `POST /w/{slug}/b/{token}/room` | нет, rate-limit по IP и по ссылке | Кнопка страницы ссылки заезда: `{room_number}` → `prearrival_api.enter_by_arrival_link` → cookie + `chat_url`, как у `/session`; без `room_number` номер берётся из живой сессии браузера, её нет — 401 `ERR-WEB-002`, и страница открывается заново с полем. Отказ — `ERR-WEB-008` с текстом по исходу: 409 — до дня заезда или заселения ещё не видно, 403 — номер не совпал, ссылка заперта или погашена; лимит по IP, по ссылке или по комнате — 429 `ERR-WEB-005`; ссылки заезда у отеля выключены — 404 `ERR-PREARRIVAL-003` |
 | `POST /w/{slug}/b/{token}/session` | нет, rate-limit по IP | Нажатие кнопки-согласия: `start_guest_session_by_bind_link` (тот же путь, что код, P-12) → cookie + `chat_url`; ссылка многоразова до выезда (#354); браузер уже в чате этого Stay (cookie) — тот же диалог (#223); тело — пустой JSON `{}` (`BindSessionBody`): форма с чужого сайта без preflight его не отправит, иначе сажала бы гостя в Stay владельца ссылки (login-CSRF, #160) — не JSON — 422 `ERR-PLATFORM-002`; погашена или Stay погас — 403 `ERR-GUESTS-006`; токен длиннее 128 символов — 422; лимит — 429 `ERR-WEB-005` |
 | `GET /w/{slug}/b/{token}/letters` | токен, rate-limit | «Не присылать такие письма» (spec 0101 §6): страница с кнопкой по ссылке из письма до заезда; ничего не меняет. Ссылки нет или письма по брони не отправляли — 404 той же страницей |
 | `POST /w/{slug}/b/{token}/letters` | токен, rate-limit | Сам отказ: кнопка страницы и одношаговая отписка почтовой программы (`List-Unsubscribe-Post`) — тело не читается, cookie нет. Повтор — та же страница «Готово». Лимит по адресу тратит только неизвестная ссылка, лимит по ссылке — каждый POST; сверх — 429 страницей |
@@ -145,6 +149,7 @@ Path=/w/{slug} — по нему привязка листком узнаёт б
 | --- | --- |
 | `router.py` | Маршруты `/g` + `bind_router` `/w`, cookie (общий `_set_session_cookie` обоих путей), зависимость `require_guest_session` (auth-only 401; её же берут маршруты меню и формы реквизитов) |
 | `service.py` | Резолв тенанта по slug, привязка по коду (rate-limit по IP и по комнате) и по bind-ссылке (rate-limit по IP), ход, poll; `room_service_config` — включён ли room service; `reception_room_dial` — цифра ресепшена странице при загрузке (#991) |
+| `arrival/` | Ссылка заезда (spec 0101 §4): `page.py` — страница по состоянию ссылки (ввод номера — `page.render_bind` со своим текстом, полем и адресом отправки), `texts.py` — тексты kk/ru/en, единственный их владелец, `entry.py` — лимиты и ответ по исходу, `router.py` — `POST …/room` |
 | `documents/` | Форма реквизитов для АВР (spec 0049): `router.py` маршруты, `hotel.py` (где работает, пояс отеля), `page.py` + `assets/` страница, `texts.py` надписи и сообщения kk/ru/en, `messages.py` сообщения гостю и подписчик, `schemas.py` |
 | `letter_optout.py` | Отказ от писем до заезда: маршруты `…/letters`, надписи на трёх языках — единственный их владелец; решает `modules/prearrival` через `api.py` |
 | `schemas.py` | Pydantic-границы HTTP (R-6) |
@@ -191,6 +196,10 @@ Path=/w/{slug} — по нему привязка листком узнаёт б
   повторный вход тем же листком бюджета не трогают: иначе группа в Wi-Fi
   отеля упиралась бы в 429 на исправных ссылках. Отказы лимитов входа видит
   алертер — ERR-OPS-014.
+- `GUEST_ARRIVAL_LINK_RATE_LIMIT_ATTEMPTS` / `…_WINDOW_SECONDS` — попытки ввода номера по одной
+  ссылке заезда (spec 0101 §4), тратит каждая; ступень по IP — общая со ссылкой с листка, но
+  «заселения ещё не видно» её не тратит: снимок «в доме» опаздывает, и вечерний заезд с одного
+  адреса запер бы вход всем. Включает страницу `TenantConfig.prearrival.links_enabled`.
 - `ENABLE_GUEST_REQUEST_PHOTOS` — фото к заявке (spec 0081 §4): камера и маршруты фото, только
   вместе с `ENABLE_SERVICE_REQUESTS`; умолчание `false`, копия отеля — `pilot-copy.md`.
 - `ENABLE_SERVICE_REQUESTS` — режим бота (владелец — [ai/README.md](../../ai/README.md)); странице
@@ -212,13 +221,15 @@ Path=/w/{slug} — по нему привязка листком узнаёт б
 подсказка после заявки: `web_request_hint_recorded` / `…_raced` /
 `…_skipped` (текста на языке заявки нет) / `…_failed` (WARNING: заявка создана,
 подсказки нет). Метрики:
-`guest_web_sessions_total{outcome: started|rejected|bind_started|bind_rejected}`
+`guest_web_sessions_total{outcome: started|rejected|bind_started|bind_rejected|arrival_started|arrival_rejected}`
 (доля QR-ссылки vs ввод кода — метрика spec 0033 §9),
 `guest_rate_limited_total{scope}`.
 Фото к заявке: `guest_photo_rejected` (WARNING, код узла), `guest_photo_rate_limited`
 (WARNING, ERR-WEB-007), `web_duplicate_photo`, `guest_photo_not_found`; исходы фото —
 `channels/common` (`guest_photo_received`, `guest_photos_total{outcome}`).
-Коды: ERR-WEB-001…007, ERR-GUESTS-006 (docs/runbooks/errors.md).
+Ссылка заезда: `guest_arrival_link_rate_limited` (WARNING, ERR-WEB-005); исход входа —
+`arrival_link_entry` и `prearrival_bindings_total{result}` модуля `prearrival`.
+Коды: ERR-WEB-001…008, ERR-GUESTS-006 (docs/runbooks/errors.md).
 Room service: логи `room_service_menu_opened`, `room_service_disabled_request`,
 `room_service_message_recorded` / `…_skipped_duplicate` / `…_skipped_no_guest`;
 метрика `room_service_orders_total{catalog, outcome}` (в модуле); коды

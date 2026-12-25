@@ -20,10 +20,12 @@
 | --- | --- |
 | `api.py` | Публичный интерфейс: единственная точка импорта извне (R-5) |
 | `models.py` | `ArrivalInvite`, `ArrivalLink`, `ArrivalOptout`, `PrearrivalSyncState` — тенантные таблицы (канон RLS); `InviteState`, `MessageState`, `LinkDelivery` |
-| `schemas.py` | `ArrivalLinkEntry` (вход гостя), `ArrivalLinkEntryResult`, `ArrivalEntryOutcome` |
+| `schemas.py` | `ArrivalLinkEntry` (вход гостя), `ArrivalLinkEntryResult`, `ArrivalEntryOutcome`; `ArrivalLinkView` и `ArrivalLinkState` (страница гостя); `ArrivalInviteRead`, `ArrivalSlip` (листки) |
 | `sync.py` | `sync_arrivals_from_pms` — шаг воркера: отчёт заездов → приглашения, гашение, `prearrival_matched_ratio`, `pms_arrivals_snapshot_age_seconds`; ERR-PREARRIVAL-001 |
 | `freshness.py` | Свежесть отчёта заездов: эпизод «устарел» (три интервала) — алерт ERR-PREARRIVAL-004; `arrivals_report_stale_since` — для полосы кабинета |
 | `links.py` | `issue_arrival_link`, `enter_by_arrival_link`, `hash_arrival_token`; замок неверных номеров и лимит по комнате; ERR-PREARRIVAL-002, -003 |
+| `view.py` | `view_arrival_link` — что показать при открытии ссылки; только чтение |
+| `slips.py` | Листки по брони для ресепшена (§5): пачка на день, один листок, поиск брони, чем гость вошёл |
 | `letters.py` | `send_arrival_invites` — шаг своей полосы воркера: режимы, потолок, «не больше одного раза», повторы; ERR-PREARRIVAL-005 |
 | `letter_plan.py` | Кому писать: расписание, тихие часы, правила «не пишем», окно повторов |
 | `letter_texts.py` | Текст письма kk/ru/en, с анкетой и без неё — единственный его владелец |
@@ -31,7 +33,8 @@
 | `alerts.py` | Алерты в канал команды и эпизод писем; ERR-PREARRIVAL-006…008 |
 | `retention.py` | `delete_expired_invites` — срок данных о проживании (spec 0032) |
 
-Тесты — на верхнем уровне (`tests/test_prearrival_*.py`, помощник `tests/prearrival_hotel.py`):
+Тесты — на верхнем уровне (`tests/test_prearrival_*.py`, `tests/test_arrival_page.py`,
+`tests/test_arrival_slips.py`, помощник `tests/prearrival_hotel.py`):
 им нужен Fake PMS из `integrations/`, а тесты модуля его импортировать не вправе (контракт 2).
 
 ## Публичный API
@@ -65,6 +68,21 @@
   возвращает: проживания брони нет — `not_in_house` (было и закрылось — `expired`); код
   перевыпущен — ссылка гаснет, `expired`; иначе `ok` и `GuestSessionGrant`. Ссылки выключены —
   ERR-PREARRIVAL-003.
+- `view_arrival_link(token, *, current_session_token=None) -> ArrivalLinkView | None` — состояние
+  ссылки для страницы гостя: `too_early` с датой, `open`, `locked`, `expired`; `room_known` — у
+  браузера живая сессия проживания этой же брони, номер он не вводит. None — не ссылка заезда
+  этого отеля, ссылки выключены или конфига нет. Ничего не меняет и не считает.
+- `count_day_slips() -> int`, `issue_day_slips() -> list[ArrivalSlip]` — пачка на сегодня по поясу
+  отеля: живые заезды дня без живой бумажной ссылки, чьё проживание сверка ещё не видела
+  (заселённому листок печатают из карточки), по порядку номеров брони. Токен — один раз, в
+  `ArrivalSlip`. Две печати разом не выпускают одной брони по листку: приглашения дня заперты.
+- `find_arrival_invites(booking) -> list[ArrivalInviteRead]` — живые приглашения, чей номер
+  кончается на `booking`, не больше `MAX_BOOKING_MATCHES`; полный номер, совпавший с концом
+  другого, — тоже два совпадения. `issue_slip(invite_id) -> ArrivalSlip` — листок одной брони,
+  прежний бумажный гаснет.
+- `arrival_entries(stay_id) -> frozenset[LinkDelivery]` — какими ссылками гость вошёл в
+  проживание (карточка: «Гость вошёл по листку брони»).
+  Выпуск и поиск без ссылок у отеля — ERR-PREARRIVAL-003.
 - `send_arrival_invites(*, alert_sender=None) -> int` — проход писем по отелям с `messages` не
   `off`; вернуть число ушедших. Накануне заезда с `send_hour`, позже пришедшей брони — сразу, не в
   тихие часы. Почту берёт отдельным чтением порта (`fetch_arrival_contacts`) и только когда писать
@@ -133,14 +151,15 @@
 `prearrival_matched_ratio{tenant_id}` — доля броней вчерашнего заезда, чьё проживание сверка
 увидела в день заезда (порог включения листков — 95 % за неделю, §7);
 `pms_arrivals_snapshot_age_seconds{tenant_id}` — возраст последнего отчёта заездов. Логи
-`arrival_link_issued`, `arrival_link_entry`, `prearrival_sync_applied`, `prearrival_report_stale`,
-`prearrival_report_without_rows`, `arrival_letter`, `arrival_letters_pass` (с `backend` почты),
-`arrival_letters_skipped`, `arrival_letters_dry_run`, `arrival_letters_episode`,
+`arrival_link_issued`, `arrival_day_slips_issued`, `arrival_link_entry`, `prearrival_sync_applied`,
+`prearrival_report_stale`, `prearrival_report_without_rows`, `arrival_letter`, `arrival_letters_pass`
+(с `backend` почты), `arrival_letters_skipped`, `arrival_letters_dry_run`, `arrival_letters_episode`,
 `arrival_letters_opted_out` — с id приглашения и исходом, без брони, комнаты, адреса и токена.
 
 ## Типовые сценарии изменения
 
 - Новое поле приглашения с данными гостя → миграция + строка PII_REGISTRY тем же PR.
-- Новый исход входа → `ArrivalEntryOutcome`, метка `prearrival_bindings_total`, этот README.
+- Новый исход входа → `ArrivalEntryOutcome`, метка `prearrival_bindings_total`, ответ гостю
+  (`channels/web/arrival/entry.py`), этот README.
 - Новое правило «не пишем» → `letter_plan.plan_letters`, метка `prearrival_letters_total`, §6 спеки.
 - Новый этап лестницы → поле `PrearrivalConfig` с проверкой, на чём оно стоит (§2).
