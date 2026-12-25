@@ -1,0 +1,69 @@
+{# Карточка «Анкета до заезда» (spec 0104 §5; контекст — prearrival_forms.card_context), действия —
+   static/prearrival_form.js. Без данных документа — ответы и «Просмотрено». С данными — «Показать
+   данные»: до нажатия на странице их нет, значения приходят ответом и ставятся textContent.
+   Контракт селекторов: [data-form-card] (data-endpoint, data-invite-id, data-review-sha256,
+   data-done-href, data-msg-*), [data-form-review], [data-form-show], [data-form-document],
+   [data-field] (dt/dd одного поля; [data-value], [data-copy]), [data-form-transfer],
+   [data-form-discard], [data-form-status]. Окно подтверждения — _memo_confirm.html. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Анкета до заезда — {{ tenant_name }}{% endblock %}
+{% block brand %}Анкета до заезда · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/checkin.css?v={{ checkin_css_version }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Анкета до заезда</h1>
+    <p class="page-sub">Бронь <span class="num">{{ form.booking_ref }}</span> · заезд {{ form.arrival }}</p>
+  </div>
+</header>
+<section class="card stay-card" data-form-card data-endpoint="{{ forms_endpoint }}" data-invite-id="{{ form.invite_id }}"
+         data-review-sha256="{{ form.review_sha256 or '' }}" data-done-href="/staff/{{ tenant_slug }}/checkin"
+         {% for key, text in form_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
+  {% if form.unreadable %}
+  <div class="checkin-notice checkin-notice-warn">{{ icon("alert", 18) }}<p>{{ form.unreadable }}</p></div>
+  {% else %}
+  <p><b>{{ form.arrives }}</b></p>
+  {% if form.requests %}
+  <div class="stay-section">
+    <h2 class="stay-label">Что подготовить</h2>
+    <ul class="form-wishes">{% for text in form.requests %}<li>{{ text }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% endif %}
+  <p class="hint">Отправлена <span class="num">{{ form.sent }}</span>{% if form.repeated %} · {{ form.repeated }}{% endif %}</p>
+
+  {% if form.review_sha256 %}
+  {% if form.reviewed %}
+  <p class="checkin-free">{{ icon("check", 16) }}<span>Просмотрена</span></p>
+  {% else %}
+  <button type="button" class="btn btn-primary" data-form-review>Просмотрено</button>
+  {% endif %}
+  {% endif %}
+
+  {% if form.has_document %}
+  <div class="stay-section" data-form-closed-document>
+    <p class="hint">Гость заполнил данные документа. Каждый показ — строка в журнале изменений.</p>
+    <button type="button" class="btn btn-primary" data-form-show>Показать данные</button>
+  </div>
+  <div class="stay-section" data-form-document hidden>
+    <h2 class="stay-label">Данные документа</h2>
+    <dl class="form-document">
+      {% for field in document_fields %}
+      <div data-field="{{ field.name }}">
+        <dt id="field-{{ field.name }}">{{ field.label }}</dt>
+        <dd data-value></dd>
+        <button type="button" class="btn btn-secondary" data-copy aria-describedby="field-{{ field.name }}">Скопировать</button>
+      </div>
+      {% endfor %}
+    </dl>
+    <button type="button" class="btn btn-primary" data-form-transfer>Сверено с документом и внесено в Opera</button>
+    <button type="button" class="btn btn-danger" data-form-discard>Не совпадает с документом — удалить</button>
+    <p class="hint">После этого данные анкеты сотрутся: карточка гостя живёт в Opera.</p>
+  </div>
+  {% endif %}
+  <p class="hint hint-alert" data-form-status role="status" hidden></p>
+</section>
+{% if form.has_document %}{% include "_memo_confirm.html" %}{% endif %}
+<script src="/staff/static/prearrival_form.js?v={{ prearrival_form_js_version }}" defer></script>
+{% endblock %}

@@ -86,6 +86,8 @@ class StaffActionRecord(BaseModel):
     subject_name_to: str | None = Field(default=None, max_length=255)
     # Выгрузка «Продаж» (spec 0108 §3): сколько строк ушло файлом; у остальных действий — None.
     rows_count: int | None = Field(default=None, ge=0)
+    # Показ данных документа анкеты до заезда (spec 0104 §5): номер брони; у остальных — None.
+    booking_ref: str | None = Field(default=None, max_length=64)
 
 
 class StaffActionRead(StaffActionRecord):

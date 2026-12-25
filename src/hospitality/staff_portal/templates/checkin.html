@@ -72,6 +72,7 @@
 </form>
 <div class="checkin-side">
 {% if slips %}{% include "_arrival_slips_panel.html" %}{% endif %}
+{% if forms %}{% include "_prearrival_forms_panel.html" %}{% endif %}
 {% if arrivals %}{% include "_checkin_arrivals.html" %}{% endif %}
 {% if pms_discrepancies %}
 <section class="card checkin-panel checkin-panel-warn" aria-labelledby="pms-discrepancies-title">
