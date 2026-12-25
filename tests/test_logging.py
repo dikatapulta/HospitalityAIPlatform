@@ -104,6 +104,8 @@ def test_httpx_logger_is_muted_below_warning(capsys: pytest.CaptureFixture[str])
         # Экран согласия bind-ссылки и потребление токена (spec 0033 §6).
         ("/w/hotel-astana/b/x7Kq9vLm2pR4tZ", "/w/hotel-astana/b/***"),
         ("/w/hotel-astana/b/x7Kq9vLm2pR4tZ/session", "/w/hotel-astana/b/***/session"),
+        # Вход по ссылке заезда (spec 0101 §4) — тот же адрес, свой подпуть.
+        ("/w/hotel-astana/b/x7Kq9vLm2pR4tZ/room", "/w/hotel-astana/b/***/room"),
         # Полный URL — так путь приходит из события Sentry.
         ("https://necturn.com/w/h/b/SECRET", "https://necturn.com/w/h/b/***"),
         # Ссылка-приглашение сотрудника (spec 0033 §3.4, PR F): токен заводит

@@ -587,6 +587,11 @@ class Settings(BaseSettings):
     guest_bind_link_issue_rate_limit_window_seconds: int = Field(default=600, ge=1)
     guest_bind_link_consume_rate_limit_attempts: int = 60
     guest_bind_link_consume_rate_limit_window_seconds: int = Field(default=600, ge=1)
+    # Ввод номера комнаты по ссылке заезда (spec 0101 §4, #1552) — ключ по самой ссылке,
+    # тратится каждой попыткой: «заселения ещё не видно» замок ссылки не считает. Ступень
+    # по IP — общая с привязкой выше. Значение ≤0 отключает.
+    guest_arrival_link_rate_limit_attempts: int = 20
+    guest_arrival_link_rate_limit_window_seconds: int = Field(default=600, ge=1)
 
     # Канал Telegram (Task 0016, §8.4). `telegram_webhook_secret` — секрет вебхука:
     # Telegram шлёт его в заголовке `X-Telegram-Bot-Api-Secret-Token` на каждом

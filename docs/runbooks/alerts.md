@@ -605,6 +605,10 @@ github.com → аватар → Settings → Notifications → System → Action
      отеля ходят старые листки после перевыпуска кодов и выездов
      ([errors.md](errors.md#err-web-005)). Живые гости упёрлись — поднять
      `GUEST_BIND_LINK_CONSUME_RATE_LIMIT_ATTEMPTS` так же, как в первом пункте.
+   - **«ссылка заезда, лимит ссылки»** — 20 вводов номера комнаты за 10 минут по одной
+     ссылке листка по брони: гость жмёт кнопку раз за разом, а его заселения платформа ещё
+     не видит, или кто-то подбирает комнату ([errors.md](errors.md#err-web-005)). Исходы —
+     лог `arrival_link_entry`; гостю — листок из карточки комнаты.
 3. Чей адрес — в ключах счётчика (в логах адреса нет, issue #173):
    `docker compose -f docker-compose.staging.yml exec redis redis-cli --scan --pattern 'ratelimit:guest_*'`.
    Адрес вида `172.x` — заголовок прокси не разобран, и лимит общий на всех
