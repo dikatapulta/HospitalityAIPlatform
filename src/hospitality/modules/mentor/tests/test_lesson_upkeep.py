@@ -13,10 +13,13 @@ from sqlalchemy import select
 
 from hospitality.modules.mentor import lesson_upkeep
 from hospitality.modules.mentor.api import (
+    ERR_MENTOR_NO_QUIZ_QUESTION,
     QuizGrade,
     delete_expired_mentor_texts,
     get_articles,
+    lesson_article,
     open_lesson,
+    open_lesson_question,
     record_lesson_answer,
 )
 from hospitality.modules.mentor.lesson_models import (
@@ -29,12 +32,16 @@ from hospitality.modules.mentor.tests.conftest import (
     LESSON_CHAPTERS,
     LONG,
     Chapters,
+    answer_lesson,
+    ask_lesson,
     assign_lesson,
     lesson_codex,
     make_user,
+    message,
 )
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
 from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 
 NOW = datetime(2026, 12, 25, 20, 30, tzinfo=UTC)
@@ -64,9 +71,8 @@ async def hotels(
 async def _learn(user: uuid.UUID, grades: dict[str, QuizGrade | None], day: date = TODAY) -> None:
     """Открыть урок дня и ответить на статьи `grades`."""
     await open_lesson(user, service_keys=[], today=day)
-    articles = await get_articles(list(grades))
     for number, grade in grades.items():
-        await record_lesson_answer(user, lesson_on=day, article=articles[number], grade=grade)
+        await answer_lesson(user, number, grade, day)
 
 
 async def _schedule(user: uuid.UUID) -> dict[str, tuple[LessonStep, int, date | None]]:
@@ -209,3 +215,51 @@ async def test_lesson_days_live_thirty_days(hotels: tuple[uuid.UUID, uuid.UUID])
         assert (first.lesson_days_deleted, second.lesson_days_deleted) == (1, 0)
         assert await _days(user) == [kept]
         assert set(await _schedule(user)) == {"4", "5"}
+
+
+async def test_question_about_the_previous_text_is_closed(
+    hotels: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """Новая редакция снимает открытый вопрос. Ответ, проверку которого модель писала в этот
+    миг, вчерашнему уроку не зачтётся, даже если о той же статье уже спросили заново."""
+    user = await make_user("Айгерим")
+    yesterday = TODAY - timedelta(days=1)
+    with tenant_context(hotels[0]):
+        await lesson_codex()
+        await assign_lesson(["Портье"])
+        await ask_lesson(user, "4", yesterday)
+        asked = await open_lesson_question(user)
+        assert (asked.lesson_on, asked.article.title) == (yesterday, VISIT[0])
+
+        await lesson_codex(_porter((VISIT[0], f"По-новому. {LONG}"), COMPLAINT))
+        with pytest.raises(AppError) as closed:
+            await open_lesson_question(user)
+        assert closed.value.code == ERR_MENTOR_NO_QUIZ_QUESTION
+
+        await ask_lesson(user, "4", TODAY)
+        with pytest.raises(AppError) as late:
+            await record_lesson_answer(
+                user,
+                lesson_on=yesterday,
+                article=asked.article,
+                answer=message("Ответ"),
+                grade=QuizGrade.CORRECT,
+            )
+        assert late.value.code == ERR_MENTOR_NO_QUIZ_QUESTION
+        assert await _schedule(user) == {}
+
+
+async def test_finished_lesson_does_not_name_a_foreign_article(
+    hotels: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """Пройденный урок держит номера прежней редакции: статья находится, пока под номером тот
+    же текст, — чужое название по номеру не подставляется (§5)."""
+    user = await make_user("Айгерим")
+    with tenant_context(hotels[0]):
+        await lesson_codex()
+        await assign_lesson(["Портье"])
+        await _learn(user, {"4": QuizGrade.CORRECT, "5": QuizGrade.WRONG})
+        await lesson_codex(_porter(COMPLAINT, VISIT))
+        lesson = await open_lesson(user, service_keys=[], today=TODAY)
+        assert lesson.completed and [a.number for a in lesson.articles] == ["4", "5"]
+        assert [await lesson_article(entry) for entry in lesson.articles] == [None, None]
