@@ -91,6 +91,7 @@ from hospitality.staff_portal import (
     order_api,
     pages,
     passkey_notice_api,
+    prearrival_forms_api,
     problem_pages,
     push_api,
     queue_api,
@@ -250,6 +251,7 @@ router.include_router(problem_pages.router)
 # с {tenant_slug} (порядок — контракт README пакета).
 router.include_router(queue_api.router)
 router.include_router(stay_api.router)
+router.include_router(prearrival_forms_api.router)
 router.include_router(team_api.router)
 router.include_router(knowledge_api.router)
 router.include_router(team_invites_api.router)

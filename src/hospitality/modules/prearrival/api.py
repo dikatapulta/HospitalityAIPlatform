@@ -2,8 +2,8 @@
 канона `modules/requests/api.py`.
 
 Единственная точка входа в модуль снаружи: воркер (сверка заездов), проход ретеншна,
-веб-канал (страница и вход гостя по ссылке заезда) и кабинет (листок по брони, полоса
-«Заезды из Opera не обновлялись…»). Здесь нет логики, только контракт. С `guests`
+веб-канал (страница и вход гостя по ссылке заезда) и кабинет (листок по брони, анкеты до
+заезда, полоса «Заезды из Opera не обновлялись…»). Здесь нет логики, только контракт. С `guests`
 модуль говорит через `guests_api` и в одну сторону.
 """
 
@@ -15,6 +15,14 @@ from hospitality.modules.prearrival.alerts import (
     ERR_PREARRIVAL_LETTERS_OVER_CAP,
 )
 from hospitality.modules.prearrival.countries import COUNTRY_CODES
+from hospitality.modules.prearrival.form_desk import (
+    list_submitted_forms,
+    mark_form_reviewed,
+    read_submitted_form,
+    require_shown_form,
+    show_form_document,
+    transfer_subject,
+)
 from hospitality.modules.prearrival.form_erasure import (
     erase_due_forms,
     refresh_form_overdue_metrics,
@@ -25,12 +33,15 @@ from hospitality.modules.prearrival.form_schemas import (
     LATIN_NAME_PATTERN,
     ArrivalTime,
     DocumentKind,
+    GuestDocument,
     PrearrivalAnswers,
     PrearrivalField,
     PrearrivalForm,
     PrearrivalRequestOption,
     PreRegistrationResult,
     PreRegistrationSubmit,
+    ShownDocument,
+    SubmittedForm,
 )
 from hospitality.modules.prearrival.forms import (
     ERR_PREARRIVAL_FORM_CHANGED,
@@ -117,6 +128,7 @@ __all__ = [
     "ArrivalSlip",
     "ArrivalTime",
     "DocumentKind",
+    "GuestDocument",
     "InviteState",
     "LetterOptout",
     "LinkDelivery",
@@ -126,6 +138,8 @@ __all__ = [
     "PrearrivalField",
     "PrearrivalForm",
     "PrearrivalRequestOption",
+    "ShownDocument",
+    "SubmittedForm",
     "arrival_entries",
     "arrivals_report_stale_since",
     "count_day_slips",
@@ -143,9 +157,15 @@ __all__ = [
     "issue_arrival_link",
     "issue_day_slips",
     "issue_slip",
+    "list_submitted_forms",
+    "mark_form_reviewed",
+    "read_submitted_form",
     "refresh_form_overdue_metrics",
+    "require_shown_form",
+    "show_form_document",
     "submit_pre_registration",
     "sync_arrivals_from_pms",
     "transfer_pre_registration",
+    "transfer_subject",
     "view_arrival_link",
 ]

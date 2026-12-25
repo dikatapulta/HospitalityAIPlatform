@@ -1,5 +1,6 @@
 """Страница раздела «Заселение» (`readme/checkin.md`): поиск комнаты и форма
-«Заселить» (spec 0033 §6, PR E); листки по броням (spec 0101 §5).
+«Заселить» (spec 0033 §6, PR E); листки по броням (spec 0101 §5); карточка анкеты до
+заезда (spec 0104 §5).
 
 Канон авторизации и рендера — `pages.py`; действия карточки Stay — `stay_api.py`.
 """
@@ -9,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.modules.guests import api as guests_api
@@ -19,7 +20,14 @@ from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_staff_checkin
-from hospitality.staff_portal import arrival_slip_sheets, arrival_slips, browser, checkin, pages
+from hospitality.staff_portal import (
+    arrival_slip_sheets,
+    arrival_slips,
+    browser,
+    checkin,
+    pages,
+    prearrival_forms,
+)
 
 logger = get_logger(module=__name__)
 
@@ -185,6 +193,34 @@ async def print_booking_slip(
         return await _slip_search_page(result, booking, error=arrival_slips.BOOKING_NOT_FOUND)
     logger.info("staff.arrival_slip_printed", invite_id=str(invite_id), user_id=str(result.user_id))
     return await _slips_page(result, [slip])
+
+
+@router.get(
+    "/{tenant_slug}/checkin/forms/{invite_id}",
+    response_class=HTMLResponse,
+    summary="Карточка анкеты до заезда — службе ресепшена (spec 0104 §5)",
+)
+async def prearrival_form_page(
+    request: Request, tenant_slug: str, invite_id: uuid.UUID
+) -> Response:
+    """Ответы без данных документа: их отдаёт «Показать данные» (`prearrival_forms_api.py`).
+    Менеджеру без службы ресепшена — 404; анкета у отеля выключена — 404 ERR-PREARRIVAL-010;
+    ответов уже нет — страница «Заселение» с этой фразой."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.reception_role)
+    if isinstance(result, Response):
+        return result
+    if not prearrival_forms.can_open(result):
+        raise HTTPException(status_code=404)
+    try:
+        form = await prearrival_api.read_submitted_form(invite_id)
+    except AppError as error:
+        if error.code != prearrival_api.ERR_PREARRIVAL_FORM_CLOSED:
+            raise
+        context = await checkin.build_checkin_context(result, None, flash=prearrival_forms.CLOSED)
+        return await pages.hotel_page(result, "checkin.html", **context)
+    context = prearrival_forms.card_context(result, form, await checkin.hotel_zone(result))
+    return await pages.hotel_page(result, "prearrival_form.html", **context)
 
 
 async def _slips_page(staff: StaffContext, slips: list[prearrival_api.ArrivalSlip]) -> Response:

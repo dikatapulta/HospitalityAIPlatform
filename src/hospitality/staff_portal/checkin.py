@@ -22,6 +22,9 @@ UTC (spec 0033 §6; час — `TenantConfig.stay_checkout_hour`, spec 0058 §3,
 Листки по брони (spec 0101 §5, только при `prearrival.links_enabled`): блок под формой —
 `arrival_slips.py`; в карточке — «Гость вошёл по листку брони».
 
+Анкеты до заезда (spec 0104 §5, только при `prearrival.form_enabled` и только службе
+ресепшена): блок там же — `prearrival_forms.py`.
+
 «Заселены за день» (#832): справа от формы — заселения дня `?day=` по поясу
 отеля и подключился ли гость; расчёты строк — `checkin_arrivals.py`.
 """
@@ -50,7 +53,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import arrival_slips, checkin_arrivals, opera
+from hospitality.staff_portal import arrival_slips, checkin_arrivals, opera, prearrival_forms
 
 logger = get_logger(module=__name__)
 
@@ -142,6 +145,8 @@ class HotelTiming:
     pms_interval_minutes: int | None = None
     # Ссылки заезда включены у отеля — листки по брони (spec 0101 §5).
     arrival_links: bool = False
+    # Анкета до заезда включена у отеля — блок ресепшена (spec 0104 §5).
+    prearrival_form: bool = False
 
 
 async def hotel_timing(staff: StaffContext) -> HotelTiming:
@@ -162,6 +167,7 @@ async def hotel_timing(staff: StaffContext) -> HotelTiming:
             config.pms_snapshot_interval_minutes if config.pms_source == "opera_report" else None
         ),
         arrival_links=config.prearrival.links_enabled,
+        prearrival_form=config.prearrival.form_enabled,
     )
 
 
@@ -404,6 +410,7 @@ async def build_checkin_context(
         "pms_discrepancies": [],
         "arrivals": None,
         "slips": None,
+        "forms": None,
     }
     timing = await hotel_timing(staff)
     context["checkout_hour"] = timing.checkout_hour
@@ -422,8 +429,11 @@ async def build_checkin_context(
         context["arrivals_strip"] = opera.arrivals_strip_text(stale_since, timing.zone, now)
     if timing.arrival_links:
         context["slips"] = await arrival_slips.panel_context()
+    today = now.astimezone(timing.zone).date()
+    if timing.prearrival_form and prearrival_forms.can_open(staff):
+        context["forms"] = await prearrival_forms.panel_context(staff, today)
     context["overdue"] = overdue_rows(await guests_api.list_overdue_stays(now=now), timing, now)
-    day = checkin_arrivals.parse_arrivals_day(day_query, today=now.astimezone(timing.zone).date())
+    day = checkin_arrivals.parse_arrivals_day(day_query, today=today)
     arrivals = await guests_api.list_stays_checked_in_between(
         _at_hour(day, 0, timing.zone), _at_hour(day + timedelta(days=1), 0, timing.zone)
     )

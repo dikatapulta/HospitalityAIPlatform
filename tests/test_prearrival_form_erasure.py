@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Iterator
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 
 import pytest
 from prometheus_client import REGISTRY
@@ -270,6 +272,63 @@ async def test_closed_form_is_not_closed_twice_and_guest_may_send_again(
     assert row.payload_ciphertext is not None and row.closed_at is None
     assert await erase(hotel, end_of_day_after_arrival()) == 1
     assert len(await receipts(hotel)) == 2
+
+
+# --- Замки: закрытие встретилось с новой отправкой и со сроком ---
+
+
+async def _queued(*calls: Awaitable[Any]) -> list[Any]:
+    """Пока анкету держит чужая транзакция, вызовы по очереди встают за ней; отпустить её —
+    вернуть их исходы. Каждый успевает взять всё, что берёт до строки анкеты."""
+    async with session_scope() as holder:
+        await holder.execute(select(PreRegistration).with_for_update())
+        tasks = []
+        for call in calls:
+            tasks.append(asyncio.ensure_future(call))
+            await asyncio.sleep(0.5)
+        assert not any(task.done() for task in tasks)
+    return await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_guest_sends_again_while_the_desk_closes_the_form(
+    hotel: uuid.UUID, invite_id: uuid.UUID, clerk: uuid.UUID
+) -> None:
+    """Приём берёт приглашение, потом анкету; закрытие в обратном порядке вставало бы с ним
+    во взаимную блокировку, и одна из сторон получала бы 500."""
+    shown = (await form_of(hotel, invite_id)).content_sha256
+    token = await issue(hotel, "A1")
+    with tenant_context(hotel):
+        closed, sent = await _queued(
+            prearrival_api.discard_pre_registration(
+                invite_id, shown_sha256=shown, actor_user_id=clerk
+            ),
+            send(hotel, token),
+        )
+
+    assert (closed, sent) == (None, None)
+    [receipt] = await receipts(hotel)
+    assert receipt.outcome is PreRegistrationOutcome.DISCARDED
+    row = await form_of(hotel, invite_id)
+    assert (row.state, row.submissions) == (PreRegistrationState.SUBMITTED, 2)
+
+
+async def test_term_and_the_desk_close_the_form_at_once(
+    hotel: uuid.UUID, invite_id: uuid.UUID, clerk: uuid.UUID
+) -> None:
+    """Стирание по сроку держит анкету раньше приглашения — закрытию у стойки оно не помеха."""
+    shown = (await form_of(hotel, invite_id)).content_sha256
+    with tenant_context(hotel):
+        erased, refused = await _queued(
+            prearrival_api.erase_due_forms(end_of_day_after_arrival()),
+            prearrival_api.discard_pre_registration(
+                invite_id, shown_sha256=shown, actor_user_id=clerk
+            ),
+        )
+
+    assert erased == 1
+    assert isinstance(refused, AppError)
+    assert refused.code == prearrival_api.ERR_PREARRIVAL_FORM_CLOSED
+    assert len(await receipts(hotel)) == 1
 
 
 # --- Квитанция ---
