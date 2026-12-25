@@ -1,4 +1,4 @@
-"""Сторож отчётов Opera для «Продаж» (spec 0100 §2, миграция 0145): эпизод молчания каждого вида.
+"""Сторож отчётов Opera для «Продаж» (spec 0100 §2, миграции 0145, 0148): эпизод молчания каждого вида.
 
 Тенантная таблица по канону `TenantIsolationCanary` (P-4, ADR-003). Сами отчёты — у адаптера PMS
 (`pms_sales_feeds`), модуль читает их только через порт; здесь — лишь когда команде ушёл алерт.
@@ -18,10 +18,11 @@ from hospitality.shared.tenancy import current_tenant_id
 
 
 class PmsReport(enum.StrEnum):
-    """Вид отчёта Opera для «Продаж»: наличие по категориям или блоки групп."""
+    """Вид отчёта Opera для «Продаж»: наличие по категориям, блоки групп, выручка по источникам."""
 
     AVAILABILITY_BY_TYPE = "availability_by_type"
     BLOCKS = "blocks"
+    PRODUCTION = "production"
 
 
 class SalesPmsReportState(Base):
@@ -30,7 +31,9 @@ class SalesPmsReportState(Base):
 
     __tablename__ = "sales_pms_report_state"
     __table_args__ = (
-        CheckConstraint("report IN ('availability_by_type', 'blocks')", name="report_known"),
+        CheckConstraint(
+            "report IN ('availability_by_type', 'blocks', 'production')", name="report_known"
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
