@@ -1,6 +1,7 @@
 {# Карточка запроса «Продаж» (spec 0098 §4–§5, §7; #1513, #1642). Контекст — sales_views.page_context
    + sales_card.inquiry_context + sales_mail.mail_context + sales_timeline.timeline_context.
    «История» — _sales_history.html (spec 0098 §7, Н-4), переписка — _sales_mail.html,
+   «Ответ клиенту» от ИИ — _sales_draft.html (sales_draft.draft_context),
    коммерческое предложение — _sales_quote.html, группа — _sales_group.html (spec 0098 §6),
    деньги — _sales_money.html (окно «Подтвердить оплату» — _memo_confirm.html), листы для 1С —
    _sales_accounting.html (spec 0100 §5).
@@ -104,6 +105,7 @@
 {% include "_sales_card_tasks.html" %}
 {% include "_sales_history.html" %}
 {% include "_sales_mail.html" %}
+{% include "_sales_draft.html" %}
 {% include "_sales_quote.html" %}
 {% include "_sales_accounting.html" %}
 {% if group %}{% include "_sales_group.html" %}{% endif %}
@@ -113,4 +115,5 @@
 </div>
 {% if money %}{% include "_memo_confirm.html" %}{% endif %}
 <script src="/staff/static/sales.js?v={{ sales_js_version }}" defer></script>
+{% if draft %}<script src="/staff/static/sales_draft.js?v={{ sales_draft_js_version }}" defer></script>{% endif %}
 {% endblock %}

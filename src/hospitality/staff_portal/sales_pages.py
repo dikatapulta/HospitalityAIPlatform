@@ -26,6 +26,7 @@ from hospitality.staff_portal import (
     sales,
     sales_calendar,
     sales_card,
+    sales_draft,
     sales_mail,
     sales_money,
     sales_overview_view,
@@ -131,6 +132,7 @@ async def sales_inquiry_page(request: Request, tenant_slug: str, inquiry_id: uui
     context.update(await sales_card.inquiry_context(result, actor, config, inquiry_id))
     read = await sales_api.get_inquiry(actor, inquiry_id)  # карточка выше уже проверила доступ
     context.update(await sales_mail.mail_context(result, actor, config, read))
+    context.update(await sales_draft.draft_context(result, actor, read))
     context.update(await sales_tasks_view.card_tasks_context(result, actor, config, read))
     contacts = (
         await sales_api.list_contacts(actor, read.client_id) if read.client_id is not None else []
