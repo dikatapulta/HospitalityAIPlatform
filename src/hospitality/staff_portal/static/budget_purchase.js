@@ -137,8 +137,16 @@
   if (field("department_id").type !== "hidden") field("department_id").addEventListener("change", later);
   recipients.forEach(function (box) {
     box.addEventListener("change", function () {
+      if (box === held) {
+        // «×» на плашке контролёра: пока превышение есть, он в маршруте — галочка возвращается.
+        if (!box.checked) {
+          box.checked = true;
+          box.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        return;
+      }
       syncRecipients();
-      if (box !== held) later();
+      later();
     });
   });
   syncRecipients();
