@@ -5,7 +5,8 @@
 обязательные `recordNumber`, `guestLastName`, `arrivalDate`, `departureDate`, `numberRooms` и
 `numberAdults`; необязательные `blockCode` (обязан совпасть с блоком, в который импортируют),
 `guestFirstName`, `roomType` (код категории), `shareRecordNumber` (номер записи соседа). Даты —
-`mm/dd/yyyy`. Одна запись — один гость: у каждого `numberRooms` и `numberAdults` — 1.
+`mm/dd/yyyy`. Порядок полей — как в справке: если XSD задаёт последовательность, он важен.
+Одна запись — один гость: у каждого `numberRooms` и `numberAdults` — 1.
 
 **Не сверено с образцом:** имена обёрток `ROOT_TAG` и `RECORD_TAG` справка не называет — их
 видно только в самом образце и в XSD рядом с ним. До тестовой группы у отеля
@@ -38,9 +39,8 @@ def _day(value: date) -> str:
 
 def _record(parent: ET.Element, block_code: str, row: PmsRoomingRow) -> None:
     fields = (
-        ("blockCode", block_code),
         ("recordNumber", str(row.record_number)),
-        ("shareRecordNumber", str(row.share_with) if row.share_with is not None else None),
+        ("blockCode", block_code),
         ("guestLastName", row.last_name),
         ("guestFirstName", row.first_name),
         ("arrivalDate", _day(row.arrival)),
@@ -48,6 +48,7 @@ def _record(parent: ET.Element, block_code: str, row: PmsRoomingRow) -> None:
         ("roomType", row.room_type),
         ("numberRooms", "1"),
         ("numberAdults", "1"),
+        ("shareRecordNumber", str(row.share_with) if row.share_with is not None else None),
     )
     record = ET.SubElement(parent, RECORD_TAG)
     for tag, value in fields:

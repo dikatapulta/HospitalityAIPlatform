@@ -10,10 +10,10 @@ import html
 import json
 import re
 from datetime import timedelta
+from typing import Protocol
 
 from httpx import AsyncClient
 
-from hospitality.integrations.pms import FakePmsAdapter
 from hospitality.shared.db import utc_now
 from hospitality.staff_portal import sales_rooming_file as view
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
@@ -30,6 +30,12 @@ from hospitality.staff_portal.tests.test_sales_pages import (  # noqa: F401  (ф
 from tests.conftest import fake_pms  # noqa: F401  (фикстура)
 
 
+class RoomingPms(Protocol):
+    """Что тест видит у Fake-адаптера фикстуры: кабинет не импортирует `integrations/`."""
+
+    def import_rooming_list(self, content: bytes) -> dict[str, str | None]: ...
+
+
 def _button(card: str, label: str) -> dict[str, object]:
     """Тело, которое пошлёт кнопка памятки с этой надписью."""
     found = re.search(rf"data-payload='([^']+)'[^>]*>{label}</button>", card)
@@ -43,7 +49,7 @@ async def test_opera_file_button_download_and_memo(
     second_client: AsyncClient,
     third_client: AsyncClient,
     portal_hotel: PortalHotel,
-    fake_pms: FakePmsAdapter,
+    fake_pms: RoomingPms,
 ) -> None:
     manager, seller, head = client, second_client, third_client
     await _hotel(portal_hotel.tenant_id)
