@@ -1,7 +1,8 @@
 {# Вкладка «Обзор» (spec 0098 §8, #1514): отдел и месяц, четыре вопроса руководителя, четыре показателя
    денег раздельно, доля плана, разбивки, «Не смогли продать», «Скачать Excel», «План на месяц».
-   «Отель и рынок» и «Загрузить отчёт о рынке» (spec 0100 §8, #1525) — sales_market_view.
-   Контекст — sales_overview_view.overview_context (overview, plan_form, market, market_form). #}
+   «Отель и рынок» и «Загрузить отчёт о рынке» (spec 0100 §8, #1525) — sales_market_view,
+   выручка номеров по Opera (spec 0100 §2, #1522) — _sales_production.html. Контекст —
+   sales_overview_view.overview_context (overview, plan_form, market, market_form, production). #}
 {% set o = overview %}
 {% if o.departments|length > 1 %}
 <nav class="chips chips-wrap" aria-label="Отдел">
@@ -96,6 +97,7 @@
 {% endif %}
 
 {{ breakdown("Сегменты клиентов", o.segments, amounts=true) }}
+{% if production %}{% include "_sales_production.html" %}{% endif %}
 {{ breakdown("Причины отказа", o.lost_reasons, reached=false) }}
 
 {% if o.cannot_sell %}
