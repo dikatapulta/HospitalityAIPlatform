@@ -3,7 +3,10 @@
 - `GET/POST /operator/hotels/new` — шаги «Отель», «Службы», «Номера», «Ресепшен»;
   `?code=<код>` — продолжить оборванное подключение (тенант без конфига).
 - `GET/POST /operator/hotels/{hotel_code}/profile` — те же шаги с данными из конфига;
-  код, название и подключённые службы не меняются.
+  код, название и подключённые службы не меняются; `?step=<1–4>` — открыть на шаге.
+
+После «Подключить отель» — шаг 5 «Менеджер» (`operator_manager_page`), после «Сохранить» —
+«Отели» с плашкой.
 
 Черновик — в форме браузера: каждая кнопка присылает все шаги, сервер до последней кнопки
 ничего не пишет. Переход вперёд проверяет пройденные шаги и останавливается на первом
@@ -36,6 +39,7 @@ from hospitality.staff_portal import browser
 from hospitality.staff_portal.operator_form import (
     CODE_RESERVED,
     CODE_TAKEN,
+    MANAGER_STEP,
     STEPS,
     TELEGRAM_ONLY,
     HotelForm,
@@ -55,6 +59,7 @@ from hospitality.staff_portal.operator_pages import (
     LOGIN_PATH,
     LOGOUT_PATH,
     NEW_HOTEL_PATH,
+    manager_path,
     profile_path,
     require_operator_panel_enabled,
 )
@@ -132,7 +137,8 @@ async def new_hotel_submit(request: Request) -> Response:
 @router.get(
     "/hotels/{hotel_code}/profile", response_class=HTMLResponse, summary="Профиль отеля: форма"
 )
-async def profile_page(request: Request, hotel_code: str) -> Response:
+async def profile_page(request: Request, hotel_code: str, step: str = "") -> Response:
+    """`step` — шаг, на котором открыть (вкладки шага 5 ведут сюда); иначе шаг 1."""
     operator = await _operator(request)
     if operator is None:
         return _to_login()
@@ -140,7 +146,7 @@ async def profile_page(request: Request, hotel_code: str) -> Response:
     if isinstance(edit, Response):
         return edit
     form = form_from_config(edit.config, edit.categories, name=edit.name, slug=edit.slug)
-    return _page(form, step=1, edit=edit, operator=operator)
+    return _page(form, step=min(_step(step, default=1), len(STEPS)), edit=edit, operator=operator)
 
 
 @router.post(
@@ -296,8 +302,9 @@ async def _save(form: HotelForm, *, operator: OperatorContext, edit: _Edit | Non
         return _page(
             form, step=len(STEPS), edit=edit, operator=operator, errors={"form": _NOT_SAVED}
         )
-    done = "saved" if edit is not None else "connected"
-    return RedirectResponse(f"{HOTELS_PATH}?{done}={form.slug}", status_code=303)
+    if edit is not None:
+        return RedirectResponse(f"{HOTELS_PATH}?saved={form.slug}", status_code=303)
+    return RedirectResponse(f"{manager_path(form.slug)}?connected=1", status_code=303)
 
 
 def _page(
@@ -318,6 +325,8 @@ def _page(
             services=services,
             step=step,
             steps=list(enumerate(STEPS, start=1)),
+            manager_step=(len(STEPS) + 1, MANAGER_STEP),
+            manager_href=manager_path(form.slug) if edit is not None else "",
             errors=errors or {},
             edit=edit is not None,
             action=profile_path(form.slug) if edit is not None else NEW_HOTEL_PATH,

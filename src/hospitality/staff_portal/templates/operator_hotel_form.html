@@ -5,6 +5,8 @@
    новому отелю), последняя — save. Первая кнопка формы — невидимая «Далее»: Enter в поле
    ведёт вперёд, а не на первый шаг. Проверяет сервер (novalidate): ошибка — под полем,
    errors[id поля]. Подключённая служба: ключ и название — скрытыми полями, не правятся.
+   Пятая вкладка «Менеджер» — своя страница (operator_manager.html): у профиля — ссылка
+   (manager_href), у нового отеля — выключена до «Подключить отель».
    Надписи — founder-review 2026-12-16-pr1194-operator-panel. Своего JS нет. #}
 {% extends "_operator_layout.html" %}
 {% from "_icons.html" import icon %}
@@ -33,6 +35,11 @@
     {% for number, label in steps %}
     <button type="submit" class="tab" name="go" value="{{ number }}"{% if number == step %} aria-current="step"{% endif %}>{{ number }}. {{ label }}</button>
     {% endfor %}
+    {% if manager_href %}
+    <a class="tab" href="{{ manager_href }}">{{ manager_step[0] }}. {{ manager_step[1] }}</a>
+    {% else %}
+    <button type="button" class="tab" disabled title="После «Подключить отель»">{{ manager_step[0] }}. {{ manager_step[1] }}</button>
+    {% endif %}
   </nav>
 
   <fieldset class="field"{% if step != 1 %} hidden{% endif %}>

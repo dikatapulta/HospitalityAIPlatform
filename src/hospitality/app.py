@@ -72,6 +72,7 @@ from hospitality.shared.ports.weather import set_weather
 from hospitality.shared.ports.web_push import set_web_push
 from hospitality.shared.sentry import init_sentry
 from hospitality.shared.tenancy import TenantContextMiddleware, chain_resolvers
+from hospitality.staff_portal.operator_manager_page import router as operator_manager_router
 from hospitality.staff_portal.operator_pages import router as operator_router
 from hospitality.staff_portal.operator_wizard import router as operator_wizard_router
 from hospitality.staff_portal.router import router as staff_portal_router
@@ -242,6 +243,7 @@ def create_app() -> FastAPI:
     # cookie, тенанта у запроса нет; выключена `ENABLE_OPERATOR_PANEL` — 404.
     app.include_router(operator_router)
     app.include_router(operator_wizard_router)
+    app.include_router(operator_manager_router)
     return app
 
 
