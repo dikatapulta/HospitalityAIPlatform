@@ -206,4 +206,5 @@ async def test_outbound_inquiry_has_no_first_reply_norm(hotel: Hotel) -> None:
 
         await sales_api.record_first_reply(hotel.rooms, news.id)
         overview = await sales_api.department_overview(hotel.rooms_head, ROOMS, month)
+        assert overview.staff is not None
         assert [row.first_reply_seconds for row in overview.staff] == [None]
