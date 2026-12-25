@@ -140,6 +140,9 @@ async def test_five_wrong_rooms_lock_the_link(pms: FakePmsAdapter, hotel: uuid.U
     outcomes = [(await enter(hotel, token, f"40{n}")).outcome for n in range(5)]
 
     assert outcomes == [Outcome.WRONG_ROOM] * 4 + [Outcome.LOCKED]
+    # Замок — отметкой на ссылке: верный номер слышит `locked` сразу, без ожидания мест.
+    invite = (await invites(hotel))["A1"]
+    assert [link.locked_at is not None for link in await invite_links(hotel, invite.id)] == [True]
     assert (await enter(hotel, token, "305")).outcome == Outcome.LOCKED
     assert await attempts(hotel, "A1") == [5]
 
