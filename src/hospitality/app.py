@@ -226,6 +226,8 @@ def create_app() -> FastAPI:
     # тенант — slug пути; без онлайн-оплаты на контуре — 404. Страница «Тестовая
     # оплата» — только у Fake (staging): гость «платит» там вместо страницы провайдера.
     app.include_router(payments_api.router)
+    # Куда провайдер возвращает клиента отдела продаж после оплаты (spec 0100 §6).
+    app.include_router(payments_api.return_page_router)
     if isinstance(payments, FakePaymentAdapter):
         app.include_router(
             build_fake_payment_router(payments, payments_api.deliver_to_notification_url)

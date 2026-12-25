@@ -8,8 +8,8 @@
 
 Рукой — «Добавить поступление» (ведёт отдел или подтверждает оплату); 1С и провайдер —
 `ingest_receipts` по снимку порта, без сотрудника: ключ повтора (отель, источник, внешний id) —
-тот же файл и то же уведомление строк не прибавляют (P-8). Порты — #1520 (1С) и #1193 / #1528
-(провайдер); проверку прав на загрузку файла делает вызывающий маршрут.
+тот же файл и то же уведомление строк не прибавляют (P-8). Порты — #1520 (1С) и оплата по
+ссылке (`link_receipts.py`); проверку прав на загрузку файла делает вызывающий маршрут.
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ from hospitality.modules.sales.money_schemas import (
 )
 from hospitality.modules.sales.receipt_match import build_receipt_read, receipt_departments
 from hospitality.modules.sales.schemas import SalesActor
+from hospitality.modules.sales.steps import is_open
 from hospitality.platform.sales_access import SalesDepartment
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
@@ -79,11 +80,19 @@ async def require_hands(session: AsyncSession, actor: SalesActor, receipt: Sales
         raise forbidden("Sales access does not allow handling receipts")
 
 
-async def _closed_inquiry(session: AsyncSession, inquiry_id: uuid.UUID | None) -> bool:
+async def _closed_inquiry(
+    session: AsyncSession, inquiry_id: uuid.UUID | None, source: ReceiptSource
+) -> bool:
+    """«Оплата по закрытому запросу»: «Отказ», а у оплаты по ссылке — любой закрытый статус:
+    при закрытии ссылку отзывают, и такая оплата — всегда неожиданность."""
     if inquiry_id is None:
         return False
     row = await session.get(SalesInquiry, inquiry_id)
-    return row is not None and row.status is InquiryStatus.LOST
+    if row is None:
+        return False
+    if source is ReceiptSource.PROVIDER:
+        return not is_open(row.status)
+    return row.status is InquiryStatus.LOST
 
 
 async def _recorded(session: AsyncSession, receipt: SalesReceipt) -> None:
@@ -119,7 +128,7 @@ async def record_receipt(actor: SalesActor, data: ReceiptCreate) -> ReceiptRead:
             payer_bin_iin=data.payer_bin_iin,
             purpose=data.purpose,
             external_id=data.basis,
-            closed_inquiry=await _closed_inquiry(session, data.inquiry_id),
+            closed_inquiry=await _closed_inquiry(session, data.inquiry_id, ReceiptSource.MANUAL),
             created_by_user_id=actor.user_id,
         )
         session.add(receipt)
@@ -148,7 +157,8 @@ async def ingest_receipts(source: ReceiptSource, rows: Sequence[ReceiptIncoming]
             message="Manual receipts are recorded by hand",
             status_code=422,
         )
-    await load_config()
+    # Уведомление провайдера записывается и при выключенном разделе: деньги уже у отеля.
+    await load_config(check_flag=source is not ReceiptSource.PROVIDER)
     created = 0
     async with session_scope() as session:
         for row in rows:
@@ -168,7 +178,7 @@ async def ingest_receipts(source: ReceiptSource, rows: Sequence[ReceiptIncoming]
                     payer_bin_iin=row.payer_bin_iin,
                     purpose=row.purpose or None,
                     external_id=row.external_id,
-                    closed_inquiry=await _closed_inquiry(session, inquiry_id),
+                    closed_inquiry=await _closed_inquiry(session, inquiry_id, source),
                 )
                 .on_conflict_do_nothing(
                     index_elements=["tenant_id", "source", "external_id"],

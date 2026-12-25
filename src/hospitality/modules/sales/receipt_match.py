@@ -1,7 +1,8 @@
 """Подсказки по поступлению (spec 0107 §4): к какой вехе отнести и не повтор ли это.
 
-Подсказка — одна строка с кнопкой, а не действие: номер счёта вехи в назначении платежа →
-веха этого счёта; иначе БИН/ИИН плательщика сделки и точная сумма — веха с таким остатком.
+Подсказка — одна строка с кнопкой, а не действие: оплата по ссылке → веха этой ссылки; номер
+счёта вехи в назначении платежа → веха этого счёта; иначе БИН/ИИН плательщика сделки и точная
+сумма — веха с таким остатком.
 Повтор между источниками: поступление другого источника с той же суммой и направлением,
 дата ±`receipt_match_days`, тот же запрос или тот же БИН/ИИН плательщика, и человек ещё не
 ответил «Это другое». Пока такой кандидат есть, распределение не подтверждается (042).
@@ -20,6 +21,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.modules.payments import api as payments_api
 from hospitality.modules.sales.client_models import SalesClient
 from hospitality.modules.sales.models import (
     PaymentKind,
@@ -28,6 +30,7 @@ from hospitality.modules.sales.models import (
 )
 from hospitality.modules.sales.money_models import (
     ReceiptDirection,
+    ReceiptSource,
     ReceiptState,
     SalesReceipt,
     SalesReceiptAllocation,
@@ -137,6 +140,32 @@ async def _left_on(
     return {p.id: p.amount - allocated.get(p.id, Decimal(0)) for p in rows}
 
 
+def link_payment_id(receipt: SalesReceipt) -> uuid.UUID | None:
+    """Платёж журнала `payments`, из которого пришло это поступление «в»; иначе None."""
+    if receipt.source is not ReceiptSource.PROVIDER or receipt.direction is ReceiptDirection.OUT:
+        return None
+    try:
+        return uuid.UUID(receipt.external_id or "")
+    except ValueError:
+        return None
+
+
+async def _link_payment(receipt: SalesReceipt) -> payments_api.PaymentRead | None:
+    link_id = link_payment_id(receipt)
+    return await payments_api.get_payment(link_id) if link_id is not None else None
+
+
+def _returned(payment: payments_api.PaymentRead) -> bool:
+    return 0 < payment.paid_minor <= payment.refunded_minor
+
+
+async def returned_by_link(receipt: SalesReceipt) -> bool:
+    """Оплату по ссылке провайдер вернул целиком: относить нечего, задача и строка «Новых
+    поступлений» уходят."""
+    payment = await _link_payment(receipt)
+    return payment is not None and _returned(payment)
+
+
 async def suggest_allocation(session: AsyncSession, receipt: SalesReceipt) -> AllocationHint | None:
     unallocated = receipt.amount - receipt.allocated_amount
     if receipt.state is not ReceiptState.RECEIVED or unallocated <= 0:
@@ -157,7 +186,13 @@ async def suggest_allocation(session: AsyncSession, receipt: SalesReceipt) -> Al
         .order_by(SalesPayment.due_date, SalesPayment.created_at)
     )
     candidates: list[tuple[SalesPayment, int, HintReason]] = []
-    if receipt.purpose:
+    link = await _link_payment(receipt)
+    if link is not None:
+        if _returned(link):
+            return None
+        rows = await session.execute(base.where(SalesPayment.id == link.reference_id))
+        candidates = [(payment, number, HintReason.PAYMENT_LINK) for payment, number in rows]
+    if not candidates and receipt.purpose:
         rows = await session.execute(
             base.where(
                 SalesPayment.invoice_number.is_not(None),
@@ -180,7 +215,7 @@ async def suggest_allocation(session: AsyncSession, receipt: SalesReceipt) -> Al
     left = await _left_on(session, [payment for payment, _, _ in candidates])
     for payment, number, reason in candidates:
         rest = left[payment.id]
-        exact = reason is HintReason.INVOICE_NUMBER or rest == unallocated
+        exact = reason is not HintReason.PAYER_AND_AMOUNT or rest == unallocated
         if rest > 0 and exact:
             return AllocationHint(
                 payment_id=payment.id,

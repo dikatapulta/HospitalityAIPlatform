@@ -16,6 +16,7 @@
   <a class="chip{% if item.current %} chip-active{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
   {% endfor %}
 </nav>
+{% if tab_data.training %}<p class="sales-mark" role="note">{{ tab_data.training }}</p>{% endif %}
 {% if tab_data.add_receipt %}
 <section class="card page-section">
   <div class="sales-section-head">
