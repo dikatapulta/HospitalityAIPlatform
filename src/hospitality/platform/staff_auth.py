@@ -420,6 +420,9 @@ async def resolve_staff_session(token: str, *, background: bool = False) -> Acti
     истёкшую. Короткую продлевает только действие человека (`background=False`),
     запертую — ничто: отпирает новый вход. Запертая истекает через
     `staff_session_locked_ttl_hours` (#969).
+
+    `last_acted_at` двигает только действие человека, у любой сессии: по нему видно,
+    кто сегодня работал в кабинете сам (`staff_team.members_acted_since`).
     """
     async with platform_session_scope() as session:
         row = (
@@ -460,6 +463,13 @@ async def resolve_staff_session(token: str, *, background: bool = False) -> Acti
             and (now - staff_session.last_used_at).total_seconds() > refresh_seconds
         ):
             staff_session.last_used_at = now
+        # Отдельно от `last_used_at`: опрос открытой вкладки подвинул бы его раньше
+        # человека, и его действие отметки не оставило бы.
+        acted_at = staff_session.last_acted_at
+        if not background and (
+            acted_at is None or (now - acted_at).total_seconds() > refresh_seconds
+        ):
+            staff_session.last_acted_at = now
         return ActiveStaffUser(
             session_id=staff_session.id,
             user_id=user.id,
