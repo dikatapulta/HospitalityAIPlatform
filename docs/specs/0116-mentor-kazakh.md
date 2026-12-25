@@ -5,7 +5,7 @@
 - **Опирается на:** spec 0110 §3.2 (утверждённая глава) и §5 (голос), [spec 0048](0048-mentor.md) §5 (ход
   «Тренировки»), [spec 0114](0114-mentor-daily-lesson.md) (урок дня),
   [ADR-035](../adr/ADR-035-speech-port-and-voice-device.md) (речь). Решения окна —
-  [founder-review](../founder-review/2026-12-25-pr0000-mentor-kazakh.md).
+  [founder-review](../founder-review/2026-12-25-pr1838-mentor-kazakh.md).
 
 ## 1. Проблема
 
