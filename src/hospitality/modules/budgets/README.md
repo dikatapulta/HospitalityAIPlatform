@@ -74,7 +74,7 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
   `release_orphans(session) -> int` — освободить те, чью записку удалил срок хранения.
 - `complete_purchase(staff, purchase_id)` — «Закупка завершена»: `approved → closed`,
   распорядитель или контролёр. `get_purchase`, `list_purchases(staff, *, department_id=None)` —
-  черновик видит только автор.
+  черновик видит только автор, отозванный до отправки — никто.
 - `period_start(day, period)` — начало периода для экранов; `AllocationKind`, `PurchaseState`,
   `MemoOutcome` и коды ошибок — для кабинета.
 

@@ -297,10 +297,13 @@ async def complete_purchase(staff: StaffContext, purchase_id: uuid.UUID) -> Purc
 
 
 def _visible(viewer: BudgetViewer, staff: StaffContext, row: Purchase) -> bool:
-    """Строку видят по подразделению (§6); черновик — только его автор, как черновик записки."""
+    """Строку видят по подразделению (§6); черновик — только его автор, как черновик записки.
+    Отозванный до отправки черновик не видит никто: «Не одобрена» о нём было бы неправдой."""
     if not viewer.can_view(row.department_id):
         return False
-    return row.state is not PurchaseState.DRAFT or row.author_id == staff.user_id
+    if row.sent_at is None:
+        return row.state is PurchaseState.DRAFT and row.author_id == staff.user_id
+    return True
 
 
 async def get_purchase(staff: StaffContext, purchase_id: uuid.UUID) -> PurchaseRead:

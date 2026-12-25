@@ -69,6 +69,17 @@ async def test_removed_owner_does_not_send_his_draft(hotel: Hotel) -> None:
     assert (await numbers(hotel, hotel.kitchen)).committed == Decimal("0.00")
 
 
+async def test_draft_withdrawn_before_sending_is_nobodys_business(hotel: Hotel) -> None:
+    draft, sent = [await draft_purchase(hotel, amount) for amount in ("10", "20")]
+    await send(hotel, sent)
+    for memo in (draft, sent):
+        await finish(hotel, memo, Outcome.NOT_APPROVED)
+    with tenant_context(hotel.tenant_id):
+        for staff in (hotel.owner, hotel.controller, hotel.viewer):
+            [row] = await budgets_api.list_purchases(staff)
+            assert row.amount == Decimal("20.00") and row.state is State.RELEASED
+
+
 async def test_copy_takes_fields_and_drops_what_is_gone(hotel: Hotel) -> None:
     with tenant_context(hotel.tenant_id):
         article = await budgets_api.create_article(
@@ -203,5 +214,6 @@ async def test_orphans_are_released_and_approved_ones_kept(hotel: Hotel) -> None
             assert await budgets_api.release_orphans(session) == 2
             assert await budgets_api.release_orphans(session) == 0
         states = [row.state for row in await budgets_api.list_purchases(hotel.owner)]
-    assert sorted(states) == [State.APPROVED, State.RELEASED, State.RELEASED]
+    # Черновика, который так и не отправили, в списке нет: «Не одобрена» о нём — неправда.
+    assert sorted(states) == [State.APPROVED, State.RELEASED]
     assert (await numbers(hotel, hotel.kitchen)).committed == Decimal("10.00")

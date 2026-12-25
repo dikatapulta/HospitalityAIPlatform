@@ -360,6 +360,11 @@ async def test_controller_mode_adds_the_controller_and_refuses_without_him(
     assert "Контролёр Бюджета" in (await author.get(f"{MEMOS}/{memo_id}")).text
     assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
 
+    # Мест в маршруте не осталось: отказ словами, а не сбой сервера.
+    crowd = fields(desk, "130000", *(uuid.uuid4() for _ in range(15)))
+    full = await post(author, API, crowd)
+    assert full.status_code == 422 and form.OVER_TOO_MANY.format(count=15) in full.text
+
     # Контролёр без этапа подписи: черновик сохраняется, отправка — отказ целиком.
     await member_fields(desk.controller.user_id, memo_stage=None)
     nobody = (await post(author, f"{API}/preview", ask)).json()

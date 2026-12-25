@@ -32,7 +32,7 @@ from hospitality.platform.memo_config import PURCHASE_TEMPLATE_KEY
 from hospitality.platform.models import BudgetAccess, MembershipStatus, UserStatus
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import TenantMemberView, list_tenant_members
-from hospitality.shared.errors import AppError
+from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.staff_portal import budgets, memos_attachments, memos_card
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.budgets_purchase_memo import form_departments, form_path
@@ -62,6 +62,10 @@ OVER_CONTROLLER: Final = "Превышение разрешает контрол
 OVER_NOBODY: Final = (
     "Превышение разрешает контролёр бюджета, но другого контролёра с этапом подписи в отеле нет "
     "— отправить закупку нельзя."
+)
+OVER_TOO_MANY: Final = (
+    "Получателей не больше {count}, а превышение подписывает ещё и контролёр бюджета — уберите "
+    "одного получателя."
 )
 MESSAGES: Final = {
     "fill": "Заполните «Что закупаем», «Сколько и для чего» и сумму.",
@@ -195,6 +199,15 @@ def _not_found() -> AppError:
     )
 
 
+def _too_many() -> AppError:
+    return AppError(
+        code=VALIDATION_ERROR_CODE,
+        message=OVER_TOO_MANY.format(count=memos_api.MAX_RECIPIENTS),
+        status_code=422,
+        details=[{"field": "recipient_ids", "reason": "too_many"}],
+    )
+
+
 async def save(
     staff: StaffContext, config: TenantConfig, body: PurchaseBody, memo_id: uuid.UUID | None
 ) -> uuid.UUID:
@@ -211,6 +224,8 @@ async def save(
     if _needs_controller(config, numbers, body.amount):
         controller = await _overrun_controller(staff, recipients)
         if controller is not None and controller.user_id not in recipients:
+            if len(recipients) >= memos_api.MAX_RECIPIENTS:
+                raise _too_many()
             recipients.append(controller.user_id)
     article = articles[body.article_id] if body.article_id is not None else None
     draft = memos_api.MemoDraftInput(

@@ -21,8 +21,6 @@ from hospitality.platform.budget_config import BudgetOverrun
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_budgets_purchases import (
     API,
-    MEMO_API,
-    MEMOS,
     app,
     begin,
     complete,
@@ -37,6 +35,8 @@ from hospitality.staff_portal.tests.test_budgets_purchases import (
     shared_redis,
     stand,
 )
+from hospitality.staff_portal.tests.test_memos_screens import API as MEMO_API
+from hospitality.staff_portal.tests.test_memos_screens import MEMOS
 
 __all__ = ["app", "shared_redis", "stand"]
 
