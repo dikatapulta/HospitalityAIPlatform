@@ -10,10 +10,8 @@ import uuid
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
 
 from hospitality.modules.payments import api as payments_api
-from hospitality.modules.payments.models import PaymentEvent, PaymentEventKind
 from hospitality.modules.payments.tests.conftest import FakePayments
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales import link_refunds
@@ -34,7 +32,6 @@ from hospitality.modules.sales.tests.test_payment_links import (  # noqa: F401  
 )
 from hospitality.platform.staff_actions import StaffActor
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import FakeRateLimitRedis, fake_payments  # noqa: F401
@@ -155,13 +152,9 @@ async def test_provider_refusal_keeps_the_debt_and_retry_uses_the_same_key(
         retry = sales_api.LinkRefundRetry(refund_id=failed.payment_id)
         done = await refund(seller, receipt, retry)
         assert (done.refunded, done.payment_id) == (True, failed.payment_id)
-        async with session_scope() as session:
-            refunded = await session.scalar(
-                select(func.count())
-                .select_from(PaymentEvent)
-                .where(PaymentEvent.kind == PaymentEventKind.REFUNDED)
-            )
-        assert refunded == 1
+        journal = await payments_api.get_payment(link.id)
+        assert journal is not None and journal.refunded_minor == 10_000_000
+        assert [(a.refund_id, a.done) for a in journal.refunds] == [(failed.payment_id, True)]
         money = await sales_api.inquiry_money(actor, read.id)
         assert (money.refunded, money.received) == (D(100000), D(0))
         assert len([p for p in money.payments if p.kind is sales_api.PaymentKind.REFUND]) == 1

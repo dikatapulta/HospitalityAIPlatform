@@ -10,14 +10,15 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from decimal import Decimal
+from typing import cast
 from urllib.parse import urlsplit
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from hospitality.app import create_app
-from hospitality.integrations.payments import FakePaymentAdapter
 from hospitality.modules.payments import api as payments_api
+from hospitality.modules.payments.tests.conftest import FakePayments
 from hospitality.modules.sales import api as sales_api
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
@@ -47,7 +48,7 @@ from tests.test_staff_auth import PASSWORD
 
 @pytest.fixture
 async def links(
-    fake_payments: FakePaymentAdapter,
+    fake_payments: FakePayments,
     client: AsyncClient,
     second_client: AsyncClient,
     third_client: AsyncClient,
@@ -171,8 +172,7 @@ async def test_provider_refusal_shows_retry_and_viewer_has_no_buttons(
     receipt = f"{API}/receipts/{found.group(1)}"
     intent = {"intent": {"kind": "refund", "amount": "50000", "memo_number": "СЗ-4"}}
     begun = await seller.post(f"{receipt}/begin", json=intent, headers=SAME_ORIGIN)
-    provider = payments_or_none()
-    assert isinstance(provider, FakePaymentAdapter)
+    provider = cast(FakePayments, payments_or_none())
     provider.unavailable = True
     refused = await seller.post(
         f"{receipt}/complete",
@@ -209,8 +209,7 @@ async def test_revoke_states_and_closed_inquiry(
 
     # Провайдер молчит, запрос ушёл в «Отказ»: карточка предупреждает и даёт отозвать снова.
     assert (await _post(seller, f"{API}/payments/{payment_id}/link", {}))[0] == 200
-    provider = payments_or_none()
-    assert isinstance(provider, FakePaymentAdapter)
+    provider = cast(FakePayments, payments_or_none())
     provider.unavailable = True
     lost = {"status": "lost", "lost_reason": "price"}
     assert (await _post(seller, f"{path}/status", lost))[0] == 200

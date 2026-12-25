@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy import select, update
 
 from hospitality.modules.payments import api as payments_api
-from hospitality.modules.payments.notifications import accept_notification
 from hospitality.modules.payments.tests.conftest import FakePayments
 from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.models import SalesPayment
@@ -65,11 +64,14 @@ async def pay(fake: FakePayments, link_id: uuid.UUID, *, amount: str | None = No
     assert provider_id is not None
     signed = fake.pay(provider_id)
     body, headers = signed.body, signed.headers
+    request = fake.payment(provider_id).request
     if amount is not None:
-        real = str(fake.payment(provider_id).request.amount_minor).encode()
+        real = str(request.amount_minor).encode()
         body = body.replace(b'"amount_minor": ' + real, b'"amount_minor": ' + amount.encode())
         headers = {"x-fake-signature": fake._sign(body)}  # noqa: SLF001
-    assert await accept_notification(body, headers) is True
+    await payments_api.deliver_to_notification_url(request.notification_url, body, headers)
+    journal = await payments_api.get_payment(link_id)
+    assert journal is not None and journal.status is payments_api.PaymentStatus.PAID
     await deliver_pending_events()  # оплата → поступление
     await deliver_pending_events()  # поступление → задача
 
