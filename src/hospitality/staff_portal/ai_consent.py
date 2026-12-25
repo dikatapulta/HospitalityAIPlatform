@@ -1,6 +1,6 @@
 """Отметка согласия сотрудника на ИИ-раздел в кабинете (spec 0082 §2.3, issue #985).
 
-Раздел знает своего получателя (`SECTION_RECIPIENTS` — пункты 2–4 бланка согласия), а
+Раздел знает своего получателя (`SECTION_RECIPIENTS` — пункты 2–5 бланка согласия), а
 проверка одна — `require` в `require_section` раздела: через неё идут его страницы и
 JSON-действия, а меню и главная спрашивают `has`. Отметку ставит менеджер в «Сотрудниках»
 (`team.py`, `team_api.py`); суперадмину она не нужна (`StaffContext.has_ai_consent`).
@@ -31,6 +31,9 @@ class AiSection(enum.StrEnum):
     MEMO_FORMAT = "memo_format"
     # «Помощник» кабинета (spec 0094 §6): свой пункт 4 бланка, отдельно от пункта 3.
     STAFF_HELP = "staff_help"
+    # Голос в «Тренировке» и «Кодексе» «Наставника» (spec 0110 §8): пункт 5 бланка. Раздел
+    # «Наставник» открывает `MENTOR`, эта отметка — только кнопки голоса в нём.
+    MENTOR_VOICE = "mentor_voice"
 
 
 SECTION_RECIPIENTS: Final[dict[AiSection, AiRecipient]] = {
@@ -38,6 +41,7 @@ SECTION_RECIPIENTS: Final[dict[AiSection, AiRecipient]] = {
     AiSection.IDEAS: AiRecipient.ANTHROPIC,
     AiSection.MEMO_FORMAT: AiRecipient.ANTHROPIC,
     AiSection.STAFF_HELP: AiRecipient.ANTHROPIC_HELP,
+    AiSection.MENTOR_VOICE: AiRecipient.VOICE,
 }
 
 # Тексты (spec 0082 §3; показаны основателю 11.11 файлом диспетчеру).
@@ -46,11 +50,14 @@ SECTION_TITLES: Final[dict[AiSection, str]] = {
     AiSection.IDEAS: "«Предложить идею»",
     AiSection.MEMO_FORMAT: "«Оформить»",
     AiSection.STAFF_HELP: "«Помощник»",
+    AiSection.MENTOR_VOICE: "Голос в «Наставнике»",
 }
 RECIPIENT_NAMES: Final[dict[AiRecipient, str]] = {
     AiRecipient.OPENAI: "OpenAI (США)",
     AiRecipient.ANTHROPIC: "Anthropic (США)",
     AiRecipient.ANTHROPIC_HELP: "Anthropic (США)",
+    # Речь распознаёт сервер отеля; за границу звук идёт только транзитом (spec 0110 §8).
+    AiRecipient.VOICE: "Cloudflare (США)",
 }
 # Галочки строки «Сотрудников» — по пункту бланка.
 RECIPIENT_CHIPS: Final[dict[AiRecipient, str]] = {
@@ -58,6 +65,8 @@ RECIPIENT_CHIPS: Final[dict[AiRecipient, str]] = {
     AiRecipient.ANTHROPIC: "Идеи и «Оформить» — Anthropic",
     # Тексты spec 0094 §8 (запись founder-review PR #1367).
     AiRecipient.ANTHROPIC_HELP: "Помощник — Anthropic",
+    # Запись founder-review PR голоса (spec 0110 §5, #1615).
+    AiRecipient.VOICE: "Голос в «Наставнике»",
 }
 CLOSED_TITLE: Final = "Раздел закрыт"
 CLOSED_TEXT: Final = (
@@ -70,9 +79,9 @@ TEAM_HINT: Final = (
     "{points}. Без отметки раздел ему не виден. Сотрудник отозвал согласие — снимите отметку и "
     "напишите на privacy@necturn.com: удалим его данные в разделе."
 )
-# Пункт 4 бланка («Помощник») называется, только когда у отеля есть его галочка: в бланке
-# отеля без «Помощника» пункта 4 нет (spec 0094 §8).
-TEAM_HINT_POINTS: Final = {False: "2 или 3", True: "2, 3 или 4"}
+# Пункты 4 («Помощник», spec 0094 §8) и 5 («Голос», spec 0110 §8) называются, только когда у
+# отеля есть их галочка: в бланке отеля без этого раздела такого пункта нет.
+_TEAM_HINT_POINTS: Final = ((AiRecipient.ANTHROPIC_HELP, "4"), (AiRecipient.VOICE, "5"))
 TEAM_SAVED: Final = "Сохранено"
 TEAM_FAILED: Final = "Не получилось — обновите страницу и попробуйте ещё раз."
 RESULTS_NOTE: Final = (
@@ -136,12 +145,15 @@ def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
         shown.append(AiRecipient.ANTHROPIC)
     if config.staff_help_enabled:
         shown.append(AiRecipient.ANTHROPIC_HELP)
+    if config.mentor_enabled and config.mentor_voice_enabled:
+        shown.append(AiRecipient.VOICE)
     return shown
 
 
 def team_hint(recipients: list[AiRecipient]) -> str:
     """Подсказка над галочками «Сотрудников» — с пунктами бланка этого отеля."""
-    return TEAM_HINT.format(points=TEAM_HINT_POINTS[AiRecipient.ANTHROPIC_HELP in recipients])
+    points = ["2", "3", *(point for mark, point in _TEAM_HINT_POINTS if mark in recipients)]
+    return TEAM_HINT.format(points=f"{', '.join(points[:-1])} или {points[-1]}")
 
 
 def results_note(count: int) -> str | None:
