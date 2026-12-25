@@ -9,7 +9,11 @@
 не показывается. Поток держится, пока в тексте не появится ссылка на статью из промпта,
 — выдумку без ссылки сотрудник не увидит и кусками. Ссылки так и не нашлось —
 сотрудник получает постоянный `NO_RULE_TEXT` (он же пишется в диалог), а вопрос
-ложится в «Без ответа» модуля.
+ложится в «Без ответа» модуля. Про 112 в этом тексте говорит сам кабинет: слова модели об
+угрозе жизни отбрасываются вместе с ответом без ссылки.
+
+Реплика, которая не вопрос («спасибо»), до модели не доходит: постоянный ответ, без записи
+в «Без ответа» (`small_talk.py`).
 
 Вопрос и ответ пишутся только после конца потока: оборванный ответ не
 запоминается. Ошибки шлюза (ERR-AI-001/002/003/006) и ERR-MENTOR-002 «кодекс не
@@ -21,6 +25,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
+from datetime import datetime
 from typing import Final
 
 from hospitality.ai.gateway import api as gateway
@@ -43,6 +48,7 @@ from hospitality.ai.mentor.common import (
     require_text,
     stream_reply,
 )
+from hospitality.ai.mentor.small_talk import SMALL_TALK_TEXT, is_small_talk
 from hospitality.ai.prompts import load_prompt
 from hospitality.modules.mentor import api as mentor
 from hospitality.shared.db import utc_now
@@ -64,9 +70,11 @@ KEEP_LAST_MESSAGES: Final = 2
 
 _NOTHING_FOUND: Final = "(ничего не найдено)"
 # Нет статьи — постоянный текст, а не текст модели (spec 0110 §4, §7; образец показан
-# основателю 17.12 — founder-review 2026-12-17-pr1610-mentor-voice, п. 2).
+# основателю 17.12 — founder-review 2026-12-17-pr1610-mentor-voice, п. 2). Фраза про 112 —
+# для вопроса об угрозе жизни, на который статьи нет: распознать его некому, модель молчит.
 NO_RULE_TEXT: Final = (
     "В стандартах отеля этого нет. Придумывать не буду — спросите руководителя смены. "
+    "Если есть угроза жизни или здоровью — сразу зовите его и звоните 112. "
     "Вопрос записан, чтобы правило добавили."
 )
 
@@ -85,6 +93,11 @@ async def ask(
         raise ValueError("ask: пустой вопрос")
     await require_codex()
     asked_at = utc_now()
+    if is_small_talk(question):
+        await _save_turn(user_id, question, asked_at, answer=SMALL_TALK_TEXT, cited=[])
+        logger.info("mentor_small_talk")
+        yield MentorDone(answer=SMALL_TALK_TEXT, sources=[])
+        return
     conversation = await mentor.get_conversation(user_id, mentor.ConversationMode.ASK)
     history = conversation.history if conversation else []
     previous = next((m.text for m in reversed(history) if m.role == mentor.MessageRole.USER), "")
@@ -95,14 +108,11 @@ async def ask(
     await ensure_article_embeddings(providers)
     found = await mentor.search_articles(await embed_query(query, providers), limit=SEARCH_TOP_K)
     articles = articles_within_budget(found, CONTEXT_BUDGET_TOKENS)
-    request = gateway.LlmRequest(
-        system=_system_prompt(articles, conversation.summary if conversation else None),
-        messages=[
-            *(gateway.LlmMessage(role=m.role.value, content=m.text) for m in history),
-            gateway.LlmMessage(role="user", content=question),
-        ],
-        max_tokens=ANSWER_MAX_TOKENS,
-        purpose="mentor",
+    request = answer_request(
+        articles,
+        question,
+        history=history,
+        summary=conversation.summary if conversation else None,
     )
     response: gateway.LlmResponse | None = None
     known = {article.number for article in articles}
@@ -124,20 +134,8 @@ async def ask(
     if not sources:
         answer = NO_RULE_TEXT
         await mentor.record_unanswered(question)
-    conversation = await mentor.append_messages(
-        user_id,
-        mentor.ConversationMode.ASK,
-        [
-            mentor.NewMentorMessage(
-                role=mentor.MessageRole.USER, text=question, created_at=asked_at
-            ),
-            mentor.NewMentorMessage(
-                role=mentor.MessageRole.ASSISTANT,
-                text=answer,
-                cited_articles=[source.number for source in sources],
-                created_at=utc_now(),
-            ),
-        ],
+    conversation = await _save_turn(
+        user_id, question, asked_at, answer=answer, cited=[source.number for source in sources]
     )
     # Резюме — до `done`: пока его нет, кабинет держит кнопку «Спросить» заблокированной.
     await _compact_history(user_id, conversation, providers)
@@ -149,6 +147,46 @@ async def ask(
         unanswered=not sources,
     )
     yield MentorDone(answer=answer, sources=sources)
+
+
+def answer_request(
+    articles: Sequence[mentor.CodexArticleRead],
+    question: str,
+    *,
+    history: Sequence[mentor.MentorMessageRead] = (),
+    summary: str | None = None,
+) -> gateway.LlmRequest:
+    """Запрос ответа по найденным статьям — общий с планом цены evals (`mentor_truth`)."""
+    return gateway.LlmRequest(
+        system=_system_prompt(articles, summary),
+        messages=[
+            *(gateway.LlmMessage(role=m.role.value, content=m.text) for m in history),
+            gateway.LlmMessage(role="user", content=question),
+        ],
+        max_tokens=ANSWER_MAX_TOKENS,
+        purpose="mentor",
+    )
+
+
+async def _save_turn(
+    user_id: uuid.UUID, question: str, asked_at: datetime, *, answer: str, cited: list[str]
+) -> mentor.ConversationRead:
+    """Вопрос и ответ — в диалог сотрудника, одной записью."""
+    return await mentor.append_messages(
+        user_id,
+        mentor.ConversationMode.ASK,
+        [
+            mentor.NewMentorMessage(
+                role=mentor.MessageRole.USER, text=question, created_at=asked_at
+            ),
+            mentor.NewMentorMessage(
+                role=mentor.MessageRole.ASSISTANT,
+                text=answer,
+                cited_articles=cited,
+                created_at=utc_now(),
+            ),
+        ],
+    )
 
 
 def _system_prompt(articles: Sequence[mentor.CodexArticleRead], summary: str | None) -> str:
