@@ -38,7 +38,7 @@ from hospitality.modules.sales.access import (
     sales_config,
 )
 from hospitality.modules.sales.client_models import SalesClient
-from hospitality.modules.sales.models import SalesInquiry
+from hospitality.modules.sales.models import OUTBOUND_SOURCES, SalesInquiry
 from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
 from hospitality.modules.sales.task_schemas import (
@@ -343,10 +343,11 @@ async def mark_first_reply(
     if row.first_reply_at is not None:
         return False
     row.first_reply_at = at
-    hours = config.sales.working_hours
-    record_sales_first_reply(
-        row.department.value, working_seconds(row.received_at, at, hours, config.tzinfo)
-    )
+    if row.source not in OUTBOUND_SOURCES:
+        hours = config.sales.working_hours
+        record_sales_first_reply(
+            row.department.value, working_seconds(row.received_at, at, hours, config.tzinfo)
+        )
     await session.execute(
         update(SalesTask)
         .where(

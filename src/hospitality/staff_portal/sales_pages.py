@@ -7,7 +7,8 @@
 (`sales.require_view`, 404 без неё или при выключенном разделе). Действия — `sales_api.py`,
 после действия JS перезагружает страницу. Отбор — `?show=`, канал — `?source=`, вид — `?kind=`;
 незнакомое значение отбора не ломает страницу, а показывает все. `?client=<id>` открывает
-«Добавить запрос» с этим клиентом (кнопка «Новый запрос» карточки клиента).
+«Добавить запрос» с этим клиентом (кнопка «Новый запрос» карточки клиента); `?news=<id>` у
+«Клиентов» и «Моих дел» — форму, заполненную из новости города (`sales_news.py`).
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from hospitality.staff_portal import (
     sales_draft,
     sales_mail,
     sales_money,
+    sales_news,
     sales_overview_view,
     sales_tasks_view,
     sales_timeline,
@@ -38,6 +40,9 @@ from hospitality.staff_portal import (
 router = APIRouter(tags=["staff-portal"])
 
 _SHOWS: Final = frozenset(key for key, _ in sales_views.FILTERS)
+# Пределы полей «Что помнить» клиента и «Что сделать» дела — заготовка из новости города.
+_MAX_REMEMBER: Final = 2000
+_MAX_TASK_TEXT: Final = 500
 _CLIENT_KINDS: Final = frozenset(kind.value for kind in sales_api.ClientKind)
 
 
@@ -94,7 +99,7 @@ async def sales_page(
     summary="«Продажи»: клиенты — компании, агентства, частные (spec 0098 §3)",
 )
 async def sales_clients_page(
-    request: Request, tenant_slug: str, q: str = "", kind: str = ""
+    request: Request, tenant_slug: str, q: str = "", kind: str = "", news: str | None = None
 ) -> Response:
     del tenant_slug
     result = await pages.page_context(request, pages.any_role)
@@ -110,6 +115,7 @@ async def sales_clients_page(
             config,
             search=q.strip()[: sales_views.MAX_SEARCH],
             kind=kind if kind in _CLIENT_KINDS else "",
+            remember=await sales_news.news_text(actor, news, _MAX_REMEMBER),
         )
     )
     return await pages.hotel_page(result, "sales.html", **context)
@@ -155,7 +161,7 @@ async def sales_inquiry_page(request: Request, tenant_slug: str, inquiry_id: uui
     response_class=HTMLResponse,
     summary="«Продажи»: мои дела — просроченные и на сегодня (spec 0098 §8)",
 )
-async def sales_tasks_page(request: Request, tenant_slug: str) -> Response:
+async def sales_tasks_page(request: Request, tenant_slug: str, news: str | None = None) -> Response:
     """Свои, замещаемого и, у руководителя, задачи отдела без исполнителя."""
     del tenant_slug
     result = await pages.page_context(request, pages.any_role)
@@ -164,7 +170,8 @@ async def sales_tasks_page(request: Request, tenant_slug: str) -> Response:
     config = await sales.require_view(result)
     actor = await sales.actor_of(result)
     context = sales_views.page_context(result, actor, config, sales_views.TAB_TASKS)
-    context.update(await sales_tasks_view.tasks_context(result, actor, config))
+    text = await sales_news.news_text(actor, news, _MAX_TASK_TEXT)
+    context.update(await sales_tasks_view.tasks_context(result, actor, config, text=text))
     context.update(await sales_calendar.calendar_context(actor, config))
     return await pages.hotel_page(result, "sales.html", **context)
 

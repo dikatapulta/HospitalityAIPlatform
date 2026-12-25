@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
 from hospitality.platform.sales_access import SalesDepartment
+from hospitality.shared.ports.news_feed import normalize_source
 
 # Ключ пункта списка отеля (причина отказа, сегмент, источник клиента).
 _LIST_KEY_PATTERN: Final = r"^[a-z][a-z0-9_]{0,31}$"
@@ -26,6 +27,8 @@ _LOCAL_TIME_PATTERN: Final = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 _MAX_LIST_ITEMS: Final = 30
 # Справочники Opera (категории, сегменты, источники) длиннее списков отдела.
 _MAX_PMS_CODES: Final = 100
+# Лент новостей у отеля (spec 0100 §7): проход читает их по очереди.
+_MAX_NEWS_SOURCES: Final = 20
 
 # Причина отказа «одна группа — несколько заказчиков» (§4): в долю отказов не идёт.
 LOST_REASON_SAME_GROUP: Final = "same_group"
@@ -220,6 +223,13 @@ class SalesConfig(BaseModel):
     attachment_retention_days: int = Field(default=90, ge=30, le=1095)
     # «Входящие без запроса», не разобранные, — дней от получения (spec 0108 §5: 90).
     inbox_retention_days: int = Field(default=90, ge=30, le=365)
+    # Новости города (spec 0100 §7): ленты RSS или Atom, которые выбрал отдел; пусто — вкладка
+    # пишет, что ленты не подключены. Как часто спрашивать ленту и сколько новостей в день
+    # отдавать модели: 40 — около четверти дневного бюджета назначения `sales`, остальное —
+    # черновикам писем.
+    news_sources: tuple[str, ...] = ()
+    news_interval_hours: int = Field(default=4, ge=1, le=24)
+    news_daily_items: int = Field(default=40, ge=0, le=300)
 
     @field_validator("lost_reasons", "client_segments", "client_sources")
     @classmethod
@@ -261,6 +271,14 @@ class SalesConfig(BaseModel):
         if len({box.address for box in value}) != len(value):
             raise ValueError("mailbox addresses must be unique")
         return value
+
+    @field_validator("news_sources")
+    @classmethod
+    def _news_sources_are_feeds(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        sources = tuple(normalize_source(source) for source in value)
+        if len(set(sources)) != len(sources) or len(sources) > _MAX_NEWS_SOURCES:
+            raise ValueError(f"news_sources must be unique, at most {_MAX_NEWS_SOURCES}")
+        return sources
 
     @field_validator("group_sheet_services")
     @classmethod

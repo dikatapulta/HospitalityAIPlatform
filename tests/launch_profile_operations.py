@@ -293,6 +293,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/retry": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/mail/{message_id}/sent": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/market-report": (403, 403),
+    "POST /staff/{tenant_slug}/api/sales/news/{news_id}/hide": (401, 404),
+    "POST /staff/{tenant_slug}/api/sales/news/{news_id}/inquiry": (422, 422),
+    "POST /staff/{tenant_slug}/api/sales/news/{news_id}/useful": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}": (401, 404),
     # Ссылка на оплату вехи (spec 0100 §6): «Продажи» на копии выключены — 404.
     "POST /staff/{tenant_slug}/api/sales/payments/{payment_id}/link": (401, 404),
@@ -437,6 +440,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/sales/inquiries/{inquiry_id}/sale-lines": (303, 404),
     "GET /staff/{tenant_slug}/sales/mail/{message_id}/files/{file_id}": (303, 404),
     "GET /staff/{tenant_slug}/sales/money": (303, 404),
+    # «Новости города» (spec 0100 §7): на копии «Продажи» и ENABLE_SALES_NEWS выключены.
+    "GET /staff/{tenant_slug}/sales/news": (303, 404),
     "GET /staff/{tenant_slug}/sales/overview": (303, 404),
     "GET /staff/{tenant_slug}/sales/overview.csv": (303, 404),
     "GET /staff/{tenant_slug}/sales/quotes/{quote_id}.pdf": (303, 404),
