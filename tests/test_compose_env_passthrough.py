@@ -85,6 +85,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_MANAGER_REPORT",
             # Учёт подписки (spec 0097 §2.6): команда оператора в app.
             "ENABLE_BILLING_LEDGER",
+            # Панель оператора платформы (spec 0097 §7): страницы `/operator/…` — только app.
+            "ENABLE_OPERATOR_PANEL",
             "ENABLE_STAFF_CONVERSATIONS",
             # Вопросы без ответа (#1161): ход гостя и кабинет — только app.
             "ENABLE_UNANSWERED_QUESTIONS",
