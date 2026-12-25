@@ -23,6 +23,7 @@ from datetime import date, datetime
 
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.pms import (
+    ARRIVAL_CONTACTS_TTL,
     PmsArrivalRow,
     PmsArrivals,
     PmsAvailability,
@@ -65,7 +66,19 @@ class FakePmsAdapter:
         return self._blocks.get(tenant_id)
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
-        return self._arrivals.get(tenant_id)
+        arrivals = self._arrivals.get(tenant_id)
+        if arrivals is None:
+            return None
+        return dataclasses.replace(
+            arrivals,
+            rows=tuple(dataclasses.replace(row, email=None, lang=None) for row in arrivals.rows),
+        )
+
+    async def fetch_arrival_contacts(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        arrivals = self._arrivals.get(tenant_id)
+        if arrivals is None or utc_now() - arrivals.taken_at >= ARRIVAL_CONTACTS_TTL:
+            return None
+        return arrivals
 
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return self._payments.get(tenant_id)

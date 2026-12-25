@@ -114,7 +114,7 @@ async def sync_arrivals_from_pms(*, alert_sender: AlertSender | None = None) -> 
 async def _sync_tenant(tenant_id: uuid.UUID, alert_sender: AlertSender | None) -> _TenantPass:
     """Сверка одного отеля: новые приглашения, доля совпадений вчерашнего заезда, возраст."""
     with structlog.contextvars.bound_contextvars(tenant_id=str(tenant_id)):
-        config = await _opera_config(tenant_id)
+        config = await opera_config(tenant_id)
         if config is None:
             return _TenantPass()
         with tenant_context(tenant_id):
@@ -260,7 +260,7 @@ async def _matched_ratio(
     return matched / len(seen)
 
 
-async def _opera_config(tenant_id: uuid.UUID) -> TenantConfig | None:
+async def opera_config(tenant_id: uuid.UUID) -> TenantConfig | None:
     """Конфиг отеля с Opera; None — у отеля `manual` или конфиг не читается."""
     try:
         async with platform_session_scope() as session:

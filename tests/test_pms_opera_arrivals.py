@@ -17,6 +17,7 @@ from datetime import date, timedelta
 import pytest
 from httpx import AsyncClient, Response
 from sqlalchemy import select
+from structlog.testing import capture_logs
 
 from hospitality.integrations.pms import (
     OperaReportPmsAdapter,
@@ -74,10 +75,19 @@ async def fetched(tenant_id: uuid.UUID) -> PmsArrivals | None:
     return await OperaReportPmsAdapter(max_guests=20).fetch_arrivals(tenant_id)
 
 
+async def contacts(tenant_id: uuid.UUID) -> dict[str, tuple[str | None, str | None]]:
+    """Почта и язык по броням — чтением, которое зовёт только письмо (#1553)."""
+    report = await OperaReportPmsAdapter(max_guests=20).fetch_arrival_contacts(tenant_id)
+    assert report is not None
+    return {row.booking_ref: (row.email, row.lang) for row in report.rows}
+
+
 async def switch_messages(tenant_id: uuid.UUID, messages: PrearrivalMessages) -> None:
     async with platform_session_scope() as session:
         config = await load_tenant_config(session, tenant_id)
-        prearrival = PrearrivalConfig(links_enabled=messages != "off", messages=messages)
+        prearrival = PrearrivalConfig(
+            links_enabled=messages != "off", messages=messages, mailbox="reception@hotel.example"
+        )
         await store_tenant_config(
             session, tenant_id, config.model_copy(update={"prearrival": prearrival})
         )
@@ -168,6 +178,7 @@ async def test_letters_off_store_no_email(
         ("123456", date(2026, 12, 24), None, None),
         ("654321", date(2026, 12, 25), None, None),
     }
+    assert await contacts(tenant_id) == {"123456": (None, None), "654321": (None, None)}
 
 
 async def test_letters_on_store_email_as_ciphertext(
@@ -181,12 +192,28 @@ async def test_letters_on_store_email_as_ciphertext(
     row = await stored(tenant_id)
     assert row is not None and row.contacts_ciphertext is not None
     assert EMAIL.encode() not in row.contacts_ciphertext
-    report = await fetched(tenant_id)
-    assert report is not None
-    assert {r.booking_ref: (r.email, r.lang) for r in report.rows} == {
-        "123456": (EMAIL, "ru"),
-        "654321": (None, None),
-    }
+    assert await contacts(tenant_id) == {"123456": (EMAIL, "ru"), "654321": (None, None)}
+
+
+async def test_minutely_read_does_not_open_emails(
+    client: AsyncClient,
+    hotel: tuple[uuid.UUID, str],
+    field_key: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Сверка раз в минуту почту не расшифровывает (#1553); чужой ключ — строки без почты."""
+    tenant_id, token = hotel
+    await switch_messages(tenant_id, "dry_run")
+    await upload(client, token)
+
+    monkeypatch.setenv("FILE_ENCRYPTION_KEY", "")
+    get_settings.cache_clear()
+    with capture_logs() as logs:
+        report = await fetched(tenant_id)
+        assert report is not None and {row.email for row in report.rows} == {None}
+        assert logs == []
+        assert await contacts(tenant_id) == {"123456": (None, None), "654321": (None, None)}
+    assert "pms_arrival_contacts_unreadable" in {entry["event"] for entry in logs}
 
 
 async def test_same_file_within_a_minute_is_a_repeat(
@@ -276,5 +303,4 @@ async def test_purge_erases_email_when_letters_off_or_file_stale(
     await upload(client, token, GOOD.replace(b"654321", b"654322"))
     await switch_messages(tenant_id, "off")
     assert await purge_arrival_contacts() == 1
-    report = await fetched(tenant_id)
-    assert report is not None and {r.email for r in report.rows} == {None}
+    assert await contacts(tenant_id) == {"123456": (None, None), "654322": (None, None)}

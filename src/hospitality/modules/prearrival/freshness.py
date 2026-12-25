@@ -18,12 +18,10 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Final
 
-import structlog
-
+from hospitality.modules.prearrival.alerts import send_prearrival_alert
 from hospitality.modules.prearrival.models import PrearrivalSyncState
 from hospitality.platform.config import TenantConfig, load_tenant_config
-from hospitality.shared.alerting import NO_CORRELATION_ID, AlertSender, format_alert
-from hospitality.shared.config import get_settings
+from hospitality.shared.alerting import AlertSender
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -102,35 +100,11 @@ async def watch_arrivals_freshness(
             "отчёт заездов из Opera снова приходит",
             f"свежий файл — {minutes} мин назад",
         )
-    await _alert(alert_sender, tenant_id, title=title, detail=detail, emoji="🔴" if stale else "✅")
-
-
-async def _alert(
-    alert_sender: AlertSender | None,
-    tenant_id: uuid.UUID,
-    *,
-    title: str,
-    detail: str,
-    emoji: str,
-) -> None:
-    """Сообщение в канал команды (канон `guests.pms_sync`); не ушло — ERROR, сверка идёт дальше."""
-    if alert_sender is None:
-        return
-    settings = get_settings()
-    correlation_id = structlog.contextvars.get_contextvars().get("correlation_id")
-    text = format_alert(
+    await send_prearrival_alert(
+        alert_sender,
+        tenant_id,
         error_code=ERR_PREARRIVAL_REPORT_STALE,
         title=title,
         detail=detail,
-        environment=settings.sentry_environment,
-        runbook_url=settings.alert_runbook_url,
-        emoji=emoji,
-        tenant=str(tenant_id),
-        correlation_id=str(correlation_id or NO_CORRELATION_ID),
+        emoji="🔴" if stale else "✅",
     )
-    try:
-        await alert_sender(text)
-    except Exception:
-        logger.error(
-            "prearrival_alert_failed", error_code=ERR_PREARRIVAL_REPORT_STALE, exc_info=True
-        )

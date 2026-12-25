@@ -249,6 +249,9 @@ class _OperaFilePms:
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return None
 
+    async def fetch_arrival_contacts(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return None
+
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         return None
 
