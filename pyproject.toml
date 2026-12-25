@@ -447,6 +447,8 @@ source_modules = [
     "hospitality.ai.city_guide",
     # memo_format — «Оформить» служебной записки через gateway (spec 0077 §7).
     "hospitality.ai.memo_format",
+    # sales/ — умения модели в «Продажах» через gateway (ADR-030, spec 0098 §7).
+    "hospitality.ai.sales",
     # reception_fact — строка ресепшена в справочнике хода (spec 0036 §4); LLM не зовёт.
     "hospitality.ai.reception_fact",
 ]
@@ -677,6 +679,7 @@ forbidden_modules = [
     "hospitality.modules.sales.client_models",
     "hospitality.modules.sales.client_schemas",
     "hospitality.modules.sales.clients",
+    "hospitality.modules.sales.draft_card",
     "hospitality.modules.sales.duplicates",
     "hospitality.modules.sales.erasure",
     "hospitality.modules.sales.events",

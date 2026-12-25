@@ -89,6 +89,7 @@ from hospitality.modules.sales.clients import (
     update_client,
     update_contact,
 )
+from hospitality.modules.sales.draft_card import DraftCard, DraftPrice, get_draft_card
 from hospitality.modules.sales.duplicates import client_duplicates, inquiry_duplicates
 from hospitality.modules.sales.erasure import (
     ErasedPerson,
@@ -523,6 +524,8 @@ __all__ = [
     "DebtRead",
     "DeliveryState",
     "DeputyGrant",
+    "DraftCard",
+    "DraftPrice",
     "DuplicateCandidate",
     "DuplicateReason",
     "ErasedPerson",
@@ -703,6 +706,7 @@ __all__ = [
     "find_similar_inquiries",
     "get_client",
     "get_client_requisites",
+    "get_draft_card",
     "get_group",
     "get_inquiry",
     "get_link_card",

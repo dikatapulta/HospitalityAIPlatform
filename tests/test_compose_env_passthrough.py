@@ -76,6 +76,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_STAFF_PROBLEM_REPORT",
             # Лента календаря «Продаж» (spec 0100 §9): кнопка и лента кабинета — только app.
             "ENABLE_SALES_CALENDAR",
+            # «Предложить ответ» (spec 0098 §7): карточка запроса — только app.
+            "ENABLE_SALES_DRAFT",
             "DEMO_MENTOR_URL",
             "DEMO_CODEX_URL",
             "DEMO_3D_URL",

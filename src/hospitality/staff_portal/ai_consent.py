@@ -15,6 +15,7 @@ from typing import Final
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import AiRecipient
 from hospitality.platform.staff_auth import ERR_AUTH_FORBIDDEN, StaffContext
+from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
 from hospitality.shared.humanize import plural
 from hospitality.shared.logging import get_logger
@@ -29,6 +30,8 @@ class AiSection(enum.StrEnum):
     IDEAS = "ideas"
     # Кнопка «Оформить» в служебной записке (spec 0077 §7, PR 6).
     MEMO_FORMAT = "memo_format"
+    # «Предложить ответ» в карточке запроса «Продаж» (spec 0098 §7): свой пункт 6 бланка.
+    SALES_DRAFT = "sales_draft"
     # «Помощник» кабинета (spec 0094 §6): свой пункт 4 бланка, отдельно от пункта 3.
     STAFF_HELP = "staff_help"
 
@@ -37,6 +40,7 @@ SECTION_RECIPIENTS: Final[dict[AiSection, AiRecipient]] = {
     AiSection.MENTOR: AiRecipient.OPENAI,
     AiSection.IDEAS: AiRecipient.ANTHROPIC,
     AiSection.MEMO_FORMAT: AiRecipient.ANTHROPIC,
+    AiSection.SALES_DRAFT: AiRecipient.ANTHROPIC_SALES,
     AiSection.STAFF_HELP: AiRecipient.ANTHROPIC_HELP,
 }
 
@@ -45,17 +49,21 @@ SECTION_TITLES: Final[dict[AiSection, str]] = {
     AiSection.MENTOR: "«Наставник»",
     AiSection.IDEAS: "«Предложить идею»",
     AiSection.MEMO_FORMAT: "«Оформить»",
+    AiSection.SALES_DRAFT: "«Предложить ответ»",
     AiSection.STAFF_HELP: "«Помощник»",
 }
 RECIPIENT_NAMES: Final[dict[AiRecipient, str]] = {
     AiRecipient.OPENAI: "OpenAI (США)",
     AiRecipient.ANTHROPIC: "Anthropic (США)",
+    AiRecipient.ANTHROPIC_SALES: "Anthropic (США)",
     AiRecipient.ANTHROPIC_HELP: "Anthropic (США)",
 }
 # Галочки строки «Сотрудников» — по пункту бланка.
 RECIPIENT_CHIPS: Final[dict[AiRecipient, str]] = {
     AiRecipient.OPENAI: "Наставник — OpenAI",
     AiRecipient.ANTHROPIC: "Идеи и «Оформить» — Anthropic",
+    # Запись founder-review «Предложить ответ» (#1517).
+    AiRecipient.ANTHROPIC_SALES: "Ответы клиентам («Продажи») — Anthropic",
     # Тексты spec 0094 §8 (запись founder-review PR #1367).
     AiRecipient.ANTHROPIC_HELP: "Помощник — Anthropic",
 }
@@ -70,9 +78,12 @@ TEAM_HINT: Final = (
     "{points}. Без отметки раздел ему не виден. Сотрудник отозвал согласие — снимите отметку и "
     "напишите на privacy@necturn.com: удалим его данные в разделе."
 )
-# Пункт 4 бланка («Помощник») называется, только когда у отеля есть его галочка: в бланке
-# отеля без «Помощника» пункта 4 нет (spec 0094 §8).
-TEAM_HINT_POINTS: Final = {False: "2 или 3", True: "2, 3 или 4"}
+# Пункты 4 («Помощник», spec 0094 §8) и 6 («Предложить ответ», spec 0098 §7) называются, только
+# когда у отеля есть их галочка: в бланке отеля без этого раздела такого пункта нет.
+_TEAM_HINT_POINTS: Final = (
+    (AiRecipient.ANTHROPIC_HELP, "4"),
+    (AiRecipient.ANTHROPIC_SALES, "6"),
+)
 TEAM_SAVED: Final = "Сохранено"
 TEAM_FAILED: Final = "Не получилось — обновите страницу и попробуйте ещё раз."
 RESULTS_NOTE: Final = (
@@ -124,9 +135,9 @@ def closed_context(section: AiSection) -> dict[str, str]:
 def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
     """Получатели, чьи разделы включены у отеля, — их галочки в «Сотрудниках» (§2.2).
 
-    Флаги — те же, что `section_on` разделов (`mentor`, `ideas`, `memos`) и переключатель
-    «Помощника» (spec 0094 §2): модули разделов импортируют `team`, обратный импорт замкнул
-    бы цикл."""
+    Флаги — те же, что `section_on` разделов (`mentor`, `ideas`, `memos`), выключатель
+    «Предложить ответ» (`ENABLE_SALES_DRAFT`) и переключатель «Помощника» (spec 0094 §2):
+    модули разделов импортируют `team`, обратный импорт замкнул бы цикл."""
     if config is None:
         return []
     shown = []
@@ -134,6 +145,8 @@ def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
         shown.append(AiRecipient.OPENAI)
     if config.ideas_enabled or config.memos_enabled:
         shown.append(AiRecipient.ANTHROPIC)
+    if config.sales_enabled and get_settings().enable_sales_draft:
+        shown.append(AiRecipient.ANTHROPIC_SALES)
     if config.staff_help_enabled:
         shown.append(AiRecipient.ANTHROPIC_HELP)
     return shown
@@ -141,7 +154,8 @@ def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
 
 def team_hint(recipients: list[AiRecipient]) -> str:
     """Подсказка над галочками «Сотрудников» — с пунктами бланка этого отеля."""
-    return TEAM_HINT.format(points=TEAM_HINT_POINTS[AiRecipient.ANTHROPIC_HELP in recipients])
+    points = ["2", "3", *(point for mark, point in _TEAM_HINT_POINTS if mark in recipients)]
+    return TEAM_HINT.format(points=f"{', '.join(points[:-1])} или {points[-1]}")
 
 
 def results_note(count: int) -> str | None:
