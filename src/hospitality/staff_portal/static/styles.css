@@ -165,11 +165,11 @@ h1 {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .tab:hover { color: var(--text); }
-.tab:is([aria-current="page"], [aria-pressed="true"], [aria-selected="true"]) {
+.tab:is([aria-current="page"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"]) {
   background: var(--tab-thumb); color: var(--tab-thumb-text); box-shadow: var(--tab-thumb-shadow); font-weight: 620;
 }
 /* Счётчик и значок выбранной вкладки — цветом её надписи: на голубом тихий тон не читается. */
-.tab:is([aria-current="page"], [aria-pressed="true"], [aria-selected="true"]) > :not([class*="-warn"]) { color: inherit; }
+.tab:is([aria-current="page"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"]) > :not([class*="-warn"]) { color: inherit; }
 .tab:disabled { cursor: default; }
 @media (min-width: 961px) and (pointer: fine) { .tab { min-height: 34px; } }
 @media (max-width: 960px) {

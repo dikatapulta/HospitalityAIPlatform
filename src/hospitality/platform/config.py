@@ -113,6 +113,8 @@ from hospitality.platform.request_config import MAX_CATEGORY_HINT_LENGTH as MAX_
 from hospitality.platform.request_config import (
     MAX_GUEST_REMINDER_RAISE_AFTER as MAX_GUEST_REMINDER_RAISE_AFTER,
 )
+from hospitality.platform.request_config import MAX_REMINDER_MINUTES as MAX_REMINDER_MINUTES
+from hospitality.platform.request_config import MIN_REMINDER_MINUTES as MIN_REMINDER_MINUTES
 from hospitality.platform.room_service_config import (
     MAX_ROOM_SERVICE_CHARGE_PERCENT as MAX_ROOM_SERVICE_CHARGE_PERCENT,
 )

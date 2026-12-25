@@ -8,6 +8,7 @@
 - `GET/POST /operator/login` — дверь: логин, пароль, код; любой отказ — один текст.
 - `POST /operator/logout` — выход; сессия кабинета отеля в том же браузере живёт.
 - `GET /operator` — «Отели» (§3); без живой сессии оператора — переход на вход.
+  Мастер «Подключить отель» и правка профиля — `operator_wizard.py` (§4).
 
 CSRF-щит каждой формы — `browser.is_cross_origin` до чтения формы и до записи (канон
 `superadmin.py`); страницы — через `browser.html_page` (`PAGE_HEADERS`).
@@ -16,6 +17,7 @@ CSRF-щит каждой формы — `browser.is_cross_origin` до чтен�
 from __future__ import annotations
 
 from typing import Annotated, Final
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -33,6 +35,13 @@ from hospitality.staff_portal.rendering import render_page
 LOGIN_PATH: Final = "/operator/login"
 LOGOUT_PATH: Final = "/operator/logout"
 HOTELS_PATH: Final = "/operator"
+NEW_HOTEL_PATH: Final = "/operator/hotels/new"
+
+
+def profile_path(slug: str) -> str:
+    """Профиль подключённого отеля в панели (§4)."""
+    return f"/operator/hotels/{slug}/profile"
+
 
 # Надписи — founder-review 2026-12-16-pr1194-operator-panel («Вход»).
 _REJECTED: Final = "Неверный логин, пароль или код."
@@ -40,6 +49,14 @@ _EMPTY: Final = "Введите логин, пароль и код."
 # Знакомого устройства у двери оператора нет — подсказки кабинета о нём здесь неверны.
 _RATE_LIMITED: Final = "Слишком много неудачных попыток входа. Подождите несколько минут."
 _NOT_CONNECTED: Final = "Подключение не завершено"
+# Строка над карточкой входа: оператор — не сотрудник отеля, «Кабинет персонала» каркаса
+# `_auth.html` ему неверен.
+_BRAND: Final = "Necturn"
+# Плашка после мастера и правки профиля — founder-review 2026-12-16-pr1194 («Отказы мастера»).
+_NOTICES: Final = {
+    "connected": "Отель «{name}» подключён.",
+    "saved": "Профиль отеля «{name}» сохранён.",
+}
 
 
 def require_operator_panel_enabled() -> None:
@@ -84,7 +101,11 @@ def _login_form(
 ) -> Response:
     return browser.html_page(
         render_page(
-            "operator_login.html", action=LOGIN_PATH, operator_login=operator_login, error=error
+            "operator_login.html",
+            action=LOGIN_PATH,
+            operator_login=operator_login,
+            error=error,
+            auth_brand=_BRAND,
         ),
         status_code=status,
     )
@@ -143,26 +164,45 @@ async def operator_logout_submit(request: Request) -> Response:
 
 
 @router.get("", response_class=HTMLResponse, summary="Панель оператора: отели")
-async def hotels_page(request: Request) -> Response:
-    """Все отели платформы (§3); без живой сессии оператора — 303 на вход."""
+async def hotels_page(request: Request, connected: str = "", saved: str = "") -> Response:
+    """Все отели платформы (§3); без живой сессии оператора — 303 на вход.
+
+    `connected` / `saved` — код отеля после мастера или правки профиля: плашка с его
+    названием (кода, которого в списке нет, плашка не показывает)."""
     try:
         operator = await operator_auth.require_operator(request)
     except AppError:
         return RedirectResponse(LOGIN_PATH, status_code=303)
-    hotels = [
+    hotels = await operator_hotels.list_hotels()
+    names = {hotel.slug: hotel.name for hotel in hotels}
+    notice = next(
+        (
+            _NOTICES[kind].format(name=names[slug])
+            for kind, slug in (("connected", connected), ("saved", saved))
+            if slug in names
+        ),
+        None,
+    )
+    rows = [
         {
             "name": hotel.name,
             "slug": hotel.slug,
-            "connected": (
-                hotel.connected_on.strftime("%d.%m.%Y") if hotel.connected_on else _NOT_CONNECTED
+            "connected": hotel.connected_on.strftime("%d.%m.%Y") if hotel.connected_on else "",
+            "href": (
+                profile_path(hotel.slug)
+                if hotel.connected_on
+                else f"{NEW_HOTEL_PATH}?{urlencode({'code': hotel.slug})}"
             ),
         }
-        for hotel in await operator_hotels.list_hotels()
+        for hotel in hotels
     ]
     return browser.html_page(
         render_page(
             "operator_hotels.html",
-            hotels=hotels,
+            hotels=rows,
+            notice=notice,
+            not_connected=_NOT_CONNECTED,
+            new_hotel_href=NEW_HOTEL_PATH,
             display_name=operator.display_name,
             logout_action=LOGOUT_PATH,
         )

@@ -1,25 +1,21 @@
 {# Панель оператора: «Отели» (spec 0097 §3) — все отели платформы. Контекст —
-   operator_pages.hotels_page: строки operator_hotels.list_hotels. Шапка своя — выход
-   оператора (POST /operator/logout), у кабинета отеля выход другой. «Подключить отель»
-   и колонка «До первого гостя» — PR 4 и 6 плана §11. Своего JS нет. #}
-{% extends "layout.html" %}
+   operator_pages.hotels_page: строки operator_hotels.list_hotels, notice — плашка после
+   мастера или правки профиля. Название подключённого отеля ведёт в его профиль,
+   неподключённого — в мастер с его кодом («Продолжить подключение»). Колонка «До первого
+   гостя» — PR 6 плана §11. Своего JS нет. #}
+{% extends "_operator_layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Отели — панель оператора{% endblock %}
-{% block topbar %}
-<header class="topbar">
-  <span class="topbar-brand">Панель оператора</span>
-  <form class="topbar-user" method="post" action="{{ logout_action }}">
-    <span>{{ display_name }}</span>
-    <button type="submit" class="btn btn-ghost">Выйти</button>
-  </form>
-</header>
-{% endblock %}
 {% block content %}
 <header class="page-head">
   <div class="page-head-text">
     <h1>Отели</h1>
   </div>
+  <a class="btn btn-primary" href="{{ new_hotel_href }}">{{ icon("plus", 18) }}Подключить отель</a>
 </header>
+{% if notice %}
+<p class="card notice notice-info" role="status">{{ icon("check", 18) }}<span>{{ notice }}</span></p>
+{% endif %}
 {% if hotels %}
 <div class="table-wrap">
 <table class="data-table">
@@ -28,7 +24,11 @@
   </thead>
   <tbody>
     {% for hotel in hotels %}
-    <tr><td>{{ hotel.name }}</td><td>{{ hotel.slug }}</td><td>{{ hotel.connected }}</td></tr>
+    <tr>
+      <td><a href="{{ hotel.href }}">{{ hotel.name }}</a></td>
+      <td>{{ hotel.slug }}</td>
+      <td>{% if hotel.connected %}{{ hotel.connected }}{% else %}{{ not_connected }} · <a href="{{ hotel.href }}">Продолжить подключение</a>{% endif %}</td>
+    </tr>
     {% endfor %}
   </tbody>
 </table>

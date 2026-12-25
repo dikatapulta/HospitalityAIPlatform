@@ -36,6 +36,10 @@ OPERATOR_PATHS = (
     ("GET", "/operator/login"),
     ("POST", "/operator/login"),
     ("POST", "/operator/logout"),
+    ("GET", "/operator/hotels/new"),
+    ("POST", "/operator/hotels/new"),
+    ("GET", "/operator/hotels/demo-hotel/profile"),
+    ("POST", "/operator/hotels/demo-hotel/profile"),
 )
 
 
