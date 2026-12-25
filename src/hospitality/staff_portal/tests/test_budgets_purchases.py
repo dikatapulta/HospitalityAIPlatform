@@ -258,7 +258,10 @@ async def test_purchase_goes_from_form_to_approval_and_completion(
         409,
         budgets_api.ERR_BUDGET_WRONG_STATE,
     )
-    assert (await numbers(desk)).free == Decimal("100000.00")
+    # Завершённая остаётся в расходе: сумма перешла из «Занято» в «Оплачено» (spec 0093 §3).
+    spent = await numbers(desk)
+    assert (spent.committed, spent.paid) == (Decimal("0.00"), Decimal("40000.00"))
+    assert spent.free == Decimal("60000.00")
 
 
 @pytest.mark.parametrize(

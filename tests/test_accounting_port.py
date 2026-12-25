@@ -24,7 +24,6 @@ from hospitality.integrations.accounting import (
     build_accounting,
 )
 from hospitality.integrations.accounting.onec_xlsx import HEADER
-from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE, build_xlsx
 from hospitality.shared.ports.accounting.core import (
     DIRECTION_MODES,
     AccountingDirection,
@@ -34,6 +33,7 @@ from hospitality.shared.ports.accounting.core import (
     ExportFile,
 )
 from hospitality.shared.ports.accounting.port import AccountingPort
+from hospitality.shared.xlsx import XLSX_CONTENT_TYPE, build_xlsx
 
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 PERIOD = {"period_from": date(2026, 10, 1), "period_to": date(2026, 10, 29)}

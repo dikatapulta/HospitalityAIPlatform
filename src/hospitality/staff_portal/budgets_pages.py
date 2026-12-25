@@ -1,5 +1,5 @@
-"""Страницы раздела «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», экран подразделения, форма
-закупки, «Настройки».
+"""Страницы раздела «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», «К оплате», экран
+подразделения, форма закупки, «Настройки» и файл «Скачать Excel».
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, затем раздел
 (`budgets.require_view`: флаг отеля и отметка или подразделение, иначе 404). Чужое
@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable
-from typing import Any
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.modules.budgets import api as budgets_api
+from hospitality.platform.files import attachment_disposition
 from hospitality.shared.errors import AppError
 from hospitality.staff_portal import (
     budgets,
@@ -32,7 +33,7 @@ _TEMPLATE = "budgets.html"
 _FORM_TEMPLATE = "budget_purchase.html"
 
 
-async def _or_404(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+async def _or_404[T](call: Awaitable[T]) -> T:
     try:
         return await call
     except AppError as error:
@@ -101,6 +102,47 @@ async def budget_purchases_page(request: Request, tenant_slug: str) -> Response:
     await budgets.require_view(result)
     context = await _or_404(budgets_views.purchases_context(result))
     return await pages.hotel_page(result, _TEMPLATE, **context)
+
+
+@router.get(
+    "/{tenant_slug}/budgets/to-pay",
+    response_class=HTMLResponse,
+    summary="Бюджеты: «К оплате» — контролёру и наблюдателю (spec 0093 §7)",
+)
+async def budget_to_pay_page(request: Request, tenant_slug: str) -> Response:
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await budgets.require_view(result)
+    context = await _or_404(budgets_views.to_pay_context(result, config))
+    return await pages.hotel_page(result, _TEMPLATE, **context)
+
+
+@router.get(
+    "/{tenant_slug}/budgets/export",
+    summary="Бюджеты года файлом Excel — контролёру и наблюдателю (spec 0093 §8)",
+)
+async def budget_export(
+    request: Request, tenant_slug: str, year: Annotated[int | None, Query(ge=2000, le=2999)] = None
+) -> Response:
+    """«Скачать Excel»: без `year` — текущий год отеля; года без данных нет — 404. Файл не
+    хранится — вложением, `no-store`."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    await budgets.require_view(result)
+    exported = await _or_404(budgets_api.export_year(result, year))
+    return Response(
+        content=exported.content,
+        media_type=exported.content_type,
+        headers={
+            "Content-Disposition": attachment_disposition(exported.filename),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get(

@@ -34,7 +34,6 @@ from hospitality.integrations.accounting.sales_xlsx import (
     render_sale_lines_xlsx,
 )
 from hospitality.integrations.accounting.timesheet_xlsx import render_timesheet_xlsx
-from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE, build_xlsx
 from hospitality.platform.file_sandbox import read_table_isolated
 from hospitality.platform.file_table import TableError, TableProblem, TableRow
 from hospitality.shared.ports.accounting.core import (
@@ -49,6 +48,7 @@ from hospitality.shared.ports.accounting.core import (
 from hospitality.shared.ports.accounting.documents import ActDocument, ActFileFormat
 from hospitality.shared.ports.accounting.sales import InvoiceRequest, SaleLines
 from hospitality.shared.ports.accounting.timesheet import EmployeeRecord, TimesheetDocument
+from hospitality.shared.xlsx import XLSX_CONTENT_TYPE, build_xlsx
 
 TableReader = Callable[[bytes], Awaitable[tuple[TableRow, ...]]]
 

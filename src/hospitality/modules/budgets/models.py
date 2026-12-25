@@ -1,7 +1,8 @@
-"""ORM-модели модуля budgets: подразделения, статьи, журнал лимитов, закупки (spec 0093 §3).
+"""ORM-модели модуля budgets: подразделения, статьи, журнал лимитов, закупки, пороги
+(spec 0093 §3).
 
-Все пять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
-(`platform/models.py`), RLS-блок — в миграции 0107 (копия канона 0002).
+Все шесть таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
+(`platform/models.py`), RLS-блок — в миграциях 0107 и 0156 (копия канона 0002).
 
 Суммы — `NUMERIC(14,2)` и `Decimal` в валюте отеля, без float. Остаток нигде не хранится:
 его считает `numbers.py` из журнала лимитов и закупок (ADR-027 §2). Основание строки журнала
@@ -24,6 +25,7 @@ from sqlalchemy import (
     Index,
     LargeBinary,
     Numeric,
+    SmallInteger,
     String,
     UniqueConstraint,
     Uuid,
@@ -175,3 +177,25 @@ class Purchase(Base):
     released_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     closed_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    # Контролёров позвали на превышение (§5); None — ещё нет или превышения не было.
+    overrun_pushed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class BudgetAlert(Base):
+    """Порог «израсходовано», пересечённый впервые за период (§5): одна строка — одно
+    предупреждение. `pushed_at` — позвали; None — рассылка воркера ещё не дошла."""
+
+    __tablename__ = "budget_alerts"
+    __table_args__ = (
+        UniqueConstraint(
+            "department_id", "period_start", "threshold", name="uq_budget_alerts_department_id"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
+    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("departments.id"))
+    period_start: Mapped[date] = mapped_column(Date())
+    threshold: Mapped[int] = mapped_column(SmallInteger())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    pushed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

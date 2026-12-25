@@ -2,10 +2,11 @@
 
 Числа, списки и права — из `budgets_api`; здесь только подписи и раскладка. Кому какая
 вкладка и кнопка — по `BudgetViewer`: это вид, а не защита, каждое действие модуль проверяет
-сам. Контролёр видит «Сводку» с «Задать лимит» и «Перенести», «Закупки» всех подразделений и
-«Настройки» (`budgets_settings.py`), наблюдатель — «Сводку» и «Закупки» без кнопок, распорядитель
-без отметки — свои подразделения. «Новая закупка» — распорядителю (`budgets_purchase_form.py`),
-«Закупка завершена» — ему и контролёру. «К оплате» и «Сверка» — PR 4–5 серии (spec 0093 §10).
+сам. Контролёр видит «Сводку» с «Задать лимит» и «Перенести», «Закупки» всех подразделений,
+«К оплате» и «Настройки» (`budgets_settings.py`), наблюдатель — первые три без кнопок;
+«Скачать Excel» — обоим. Распорядитель без отметки — свои подразделения. «Новая закупка» —
+распорядителю (`budgets_purchase_form.py`), «Закупка завершена» — ему и контролёру. «Сверка» —
+PR 5 серии (spec 0093 §10). Слова, общие с книгой Excel, — у модуля (`budgets_api.STATE_LABELS`).
 """
 
 from __future__ import annotations
@@ -16,7 +17,10 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Final
 
+from fastapi import HTTPException
+
 from hospitality.modules.budgets import api as budgets_api
+from hospitality.modules.budgets.api import period_label
 from hospitality.platform.budget_config import BudgetPeriod
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
@@ -26,35 +30,24 @@ from hospitality.staff_portal import budgets
 
 TAB_SUMMARY: Final = "summary"
 TAB_PURCHASES: Final = "purchases"
+TAB_TO_PAY: Final = "to_pay"
 TAB_SETTINGS: Final = "settings"
 TAB_DEPARTMENT: Final = "department"
 
-_MONTHS: Final = (
-    "январь", "февраль", "март", "апрель", "май", "июнь",
-    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
-)  # fmt: skip
-_QUARTERS: Final = ("I", "II", "III", "IV")
 _STEP_MONTHS: Final = {BudgetPeriod.MONTH: 1, BudgetPeriod.QUARTER: 3, BudgetPeriod.YEAR: 12}
 
-STATE_LABELS: Final = {
-    budgets_api.PurchaseState.DRAFT: "Черновик",
-    budgets_api.PurchaseState.PENDING: "На подписи",
-    # «Оплачена частично» и «Оплачена» — с оплатами из учётной системы (PR 5).
-    budgets_api.PurchaseState.APPROVED: "Одобрена — ждёт оплаты",
-    budgets_api.PurchaseState.RELEASED: "Не одобрена",
-    budgets_api.PurchaseState.CLOSED: "Завершена",
-}
-KIND_LABELS: Final = {
-    budgets_api.AllocationKind.LIMIT: "Лимит",
-    budgets_api.AllocationKind.TRANSFER: "Перенос",
-}
-NO_ARTICLE: Final = "Без статьи"
 OVER_LIMIT: Final = "сверх лимита"
 COMPLETE: Final = "Закупка завершена"
 COMPLETE_CONFIRM: Final = (
-    "Завершить закупку на {amount}? Она перестанет занимать лимит: неоплаченный остаток вернётся "
-    "в «Свободно». Отменить нельзя."
+    "Завершить закупку на {amount}? Завершайте, когда она куплена и оплачена: сумма останется в "
+    "расходе — «Оплачено», а из списка «К оплате» закупка уйдёт. Отменить нельзя. Закупка не "
+    "состоялась — скажите контролёру бюджета: он вернёт сумму строкой лимита."
 )
+TO_PAY_HINT: Final = (
+    "Одобренные закупки, ещё не оплаченные полностью. Номер записки впишите в назначение "
+    "платежа — по нему оплата найдёт закупку."
+)
+TO_PAY_EMPTY: Final = "Неоплаченных одобренных закупок нет."
 LIMIT_HINT: Final = (
     "Лимит не исправляется задним числом: ошибку исправляет новая строка. История — в журнале "
     "лимитов."
@@ -83,15 +76,6 @@ def hotel_today(config: TenantConfig) -> date:
     return utc_now().astimezone(config.tzinfo).date()
 
 
-def period_label(start: date, period: BudgetPeriod) -> str:
-    """«декабрь 2026», «IV квартал 2026», «2026 год»."""
-    if period is BudgetPeriod.YEAR:
-        return f"{start.year} год"
-    if period is BudgetPeriod.QUARTER:
-        return f"{_QUARTERS[(start.month - 1) // 3]} квартал {start.year}"
-    return f"{_MONTHS[start.month - 1]} {start.year}"
-
-
 def period_choices(today: date, period: BudgetPeriod) -> list[dict[str, Any]]:
     """Периоды форм лимита и переноса: этот год и следующий (лимит на январь ставят в
     декабре); выбран текущий."""
@@ -115,6 +99,7 @@ def tabs(staff: StaffContext, viewer: budgets_api.BudgetViewer, tab: str) -> lis
     items = [
         (TAB_SUMMARY, "Сводка", base),
         (TAB_PURCHASES, "Закупки", base + "/purchases"),
+        (TAB_TO_PAY, "К оплате", base + "/to-pay"),
     ]
     if viewer.is_controller:
         items.append((TAB_SETTINGS, "Настройки", base + "/settings"))
@@ -137,6 +122,7 @@ async def base_context(
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/budgets",
         "base_href": f"/staff/{staff.tenant_slug}/budgets",
         "new_purchase_href": None,
+        "exports": [],
         "complete_label": COMPLETE,
     }, viewer
 
@@ -173,6 +159,7 @@ async def summary_context(staff: StaffContext, config: TenantConfig) -> dict[str
         return await department_context(staff, config, active[0].id)
     names = {department.id: department.name for department in departments}
     base = context["base_href"]
+    years = await budgets_api.export_years(staff) if viewer.sees_all else []
     settings = config.budgets
     today = hotel_today(config)
     context.update(
@@ -188,6 +175,7 @@ async def summary_context(staff: StaffContext, config: TenantConfig) -> dict[str
         departments=[{"id": str(item.id), "name": item.name} for item in active],
         periods=period_choices(today, settings.period),
         limit_hint=LIMIT_HINT,
+        exports=[{"year": year, "href": f"{base}/export?year={year}"} for year in years],
         new_purchase_href=next(
             (href for item in active if (href := new_purchase_href(staff, item)) is not None), None
         ),
@@ -196,7 +184,7 @@ async def summary_context(staff: StaffContext, config: TenantConfig) -> dict[str
 
 
 def notice(
-    numbers: budgets_api.BudgetNumbers, thresholds: tuple[int, ...], period: str, *, limit_set: bool
+    numbers: budgets_api.BudgetNumbers, thresholds: tuple[int, ...], period: str
 ) -> str | None:
     """Плашка экрана подразделения (§8): лимита нет, исчерпан или подходит к концу.
 
@@ -204,7 +192,7 @@ def notice(
     (`limit_set`): он не «ещё не задан», а исчерпан."""
     percent = numbers.spent_percent
     if percent is None:
-        return EXHAUSTED if limit_set else NO_LIMIT.format(period=period)
+        return EXHAUSTED if numbers.limit_set else NO_LIMIT.format(period=period)
     if percent >= 100:
         return EXHAUSTED
     if any(threshold <= percent for threshold in thresholds if threshold < 100):
@@ -229,19 +217,16 @@ def _spending(
     numbers: budgets_api.BudgetNumbers,
     articles: dict[uuid.UUID, str],
 ) -> list[dict[str, str]]:
-    """«Куда ушли деньги» (§8): занятое в охвате чисел по статьям, крупные сверху."""
+    """«Куда ушли деньги» (§8): занятое и оплаченное в охвате чисел по статьям, крупные
+    сверху; в сумме — «Занято» и «Оплачено» плиток."""
     totals: dict[str, Decimal] = defaultdict(Decimal)
     for purchase in purchases:
         if (
-            purchase.state
-            in (budgets_api.PurchaseState.PENDING, budgets_api.PurchaseState.APPROVED)
+            purchase.state in budgets_api.SPENT_STATES
             and purchase.period_start is not None
             and numbers.scope_start <= purchase.period_start <= numbers.period_start
         ):
-            name = (
-                articles.get(purchase.article_id, NO_ARTICLE) if purchase.article_id else NO_ARTICLE
-            )
-            totals[name] += purchase.amount
+            totals[budgets_api.article_label(purchase.article_id, articles)] += purchase.amount
     return [
         {"article": name, "amount": money(total)}
         for name, total in sorted(totals.items(), key=lambda item: (-item[1], item[0]))
@@ -269,11 +254,9 @@ def _purchase_row(
         "complete_path": f"/purchases/{purchase.id}/complete" if completable else None,
         "complete_confirm": COMPLETE_CONFIRM.format(amount=money(purchase.amount)),
         "description": purchase.description,
-        "article": articles.get(purchase.article_id, NO_ARTICLE)
-        if purchase.article_id
-        else NO_ARTICLE,
+        "article": budgets_api.article_label(purchase.article_id, articles),
         "amount": money(purchase.amount),
-        "state": STATE_LABELS[purchase.state],
+        "state": budgets_api.STATE_LABELS[purchase.state],
     }
 
 
@@ -285,34 +268,19 @@ def _journal(
     config: TenantConfig,
 ) -> list[dict[str, str]]:
     """Журнал лимитов подразделения (§3), новые сверху; у переноса — откуда или куда."""
-    pairs: dict[uuid.UUID, list[budgets_api.AllocationRead]] = defaultdict(list)
-    for row in rows:
-        if row.transfer_id is not None:
-            pairs[row.transfer_id].append(row)
-    result = []
-    for row in rows:
-        if row.department_id != department_id:
-            continue
-        what = KIND_LABELS[row.kind]
-        other = (
-            [item for item in pairs.get(row.transfer_id, []) if item.id != row.id]
-            if row.transfer_id
-            else []
-        )
-        if other and other[0].department_id in departments:
-            direction = "в" if row.amount < 0 else "из"
-            what = f"Перенос {direction} «{departments[other[0].department_id]}»"
-        result.append(
-            {
-                "when": row.created_at.astimezone(config.tzinfo).strftime("%d.%m.%Y %H:%M"),
-                "period": period_label(row.period_start, config.budgets.period),
-                "what": what,
-                "amount": money(row.amount),
-                "reason": row.reason,
-                "who": people.get(row.created_by_id, "—"),
-            }
-        )
-    return result
+    what = budgets_api.allocation_labels(rows, departments)
+    return [
+        {
+            "when": row.created_at.astimezone(config.tzinfo).strftime("%d.%m.%Y %H:%M"),
+            "period": period_label(row.period_start, config.budgets.period),
+            "what": what[row.id],
+            "amount": money(row.amount),
+            "reason": row.reason,
+            "who": people.get(row.created_by_id, "—"),
+        }
+        for row in rows
+        if row.department_id == department_id
+    ]
 
 
 async def department_context(
@@ -330,11 +298,6 @@ async def department_context(
         member.user_id: member.display_name for member in await list_tenant_members(staff.tenant_id)
     }
     allocations = await budgets_api.list_allocations(staff)
-    limit_set = any(
-        row.department_id == department_id
-        and numbers.scope_start <= row.period_start <= numbers.period_start
-        for row in allocations
-    )
     settings = config.budgets
     period = period_label(numbers.period_start, settings.period)
     context.update(
@@ -348,7 +311,7 @@ async def department_context(
             "label": SPENT.format(n=numbers.spent_percent),
         },
         over=numbers.free < 0,
-        notice=notice(numbers, settings.alert_thresholds, period, limit_set=limit_set),
+        notice=notice(numbers, settings.alert_thresholds, period),
         purchases=[
             _purchase_row(staff, viewer, purchase, articles, departments) for purchase in purchases
         ],
@@ -369,5 +332,32 @@ async def purchases_context(staff: StaffContext) -> dict[str, Any]:
             _purchase_row(staff, viewer, purchase, articles, departments)
             for purchase in await budgets_api.list_purchases(staff)
         ]
+    )
+    return context
+
+
+async def to_pay_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
+    """Вкладка «К оплате» (§7, §8) — бухгалтерии: контролёру и наблюдателю, распорядителю её
+    нет (404). Кнопок нет: закупку закрывает «Закупка завершена» на «Закупках»."""
+    context, viewer = await base_context(staff, TAB_TO_PAY)
+    if not viewer.sees_all:
+        raise HTTPException(status_code=404)
+    departments = {item.id: item.name for item in await budgets_api.list_departments(staff)}
+    articles = {item.id: item.name for item in await budgets_api.list_articles(staff)}
+    context.update(
+        to_pay_hint=TO_PAY_HINT,
+        to_pay_empty=TO_PAY_EMPTY,
+        to_pay=[
+            {
+                "number": row.memo_number or "—",
+                "approved": row.approved_at.astimezone(config.tzinfo).strftime("%d.%m.%Y"),
+                "department": departments.get(row.department_id, ""),
+                "article": budgets_api.article_label(row.article_id, articles),
+                "description": row.description,
+                "amount": money(row.amount),
+                "remaining": money(row.remaining),
+            }
+            for row in await budgets_api.list_to_pay(staff)
+        ],
     )
     return context

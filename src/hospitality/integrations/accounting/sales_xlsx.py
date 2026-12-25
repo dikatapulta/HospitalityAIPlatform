@@ -16,15 +16,15 @@ from datetime import date
 from decimal import Decimal
 from typing import Final
 
-from hospitality.integrations.accounting.xlsx import (
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.sales import InvoiceRequest, SaleLines
+from hospitality.shared.xlsx import (
     XLSX_CONTENT_TYPE,
     Cell,
     CellStyle,
     build_sheet,
     filename_part,
 )
-from hospitality.shared.ports.accounting.core import ExportFile
-from hospitality.shared.ports.accounting.sales import InvoiceRequest, SaleLines
 
 INVOICE_TITLE: Final = "Данные счёта для 1С"
 SALE_LINES_TITLE: Final = "Строки для акта"

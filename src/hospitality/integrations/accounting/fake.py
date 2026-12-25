@@ -25,7 +25,6 @@ from typing import Any
 from hospitality.integrations.accounting.act_form import act_filename
 from hospitality.integrations.accounting.sales_xlsx import invoice_filename, sale_lines_filename
 from hospitality.integrations.accounting.timesheet_xlsx import timesheet_filename
-from hospitality.integrations.accounting.xlsx import clean_cell_text
 from hospitality.shared.ports.accounting.core import (
     AccountingDirection,
     AccountingFileError,
@@ -38,6 +37,7 @@ from hospitality.shared.ports.accounting.core import (
 from hospitality.shared.ports.accounting.documents import ActDocument, ActFileFormat
 from hospitality.shared.ports.accounting.sales import InvoiceRequest, SaleLines
 from hospitality.shared.ports.accounting.timesheet import EmployeeRecord, TimesheetDocument
+from hospitality.shared.xlsx import clean_cell_text
 
 FIELDS = (
     "company_name",
