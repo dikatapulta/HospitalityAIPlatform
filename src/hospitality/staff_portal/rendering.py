@@ -134,6 +134,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Бюджеты» (spec 0093 §8): сводка, подразделение, справочники, лимит и перенос.
     ("budgets.css", _CSS, "budgets_css_version"),
     ("budgets.js", _JS, "budgets_js_version"),
+    # Форма закупки и полоса бюджета в карточке записки (spec 0093 §8).
+    ("budget_purchase.css", _CSS, "budget_purchase_css_version"),
+    ("budget_purchase.js", _JS, "budget_purchase_js_version"),
     # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
     ("sales.css", _CSS, "sales_css_version"),
     ("sales.js", _JS, "sales_js_version"),
@@ -154,6 +157,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("handover.js", _JS, "handover_js_version"),
     # Подписи смены в своей сессии (spec 0103 §6, #1564): вкладка «Подписи».
     ("handover_signatures.js", _JS, "handover_signatures_js_version"),
+    # Подтверждение коллеги паролем на общем экране (spec 0103 §6, #1565): «Касса» и «Хвосты».
+    ("colleague_confirm.js", _JS, "colleague_confirm_js_version"),
     # Хвосты передачи смены (spec 0103 §5, #1562): запись, правка, закрытие с исходом.
     ("handover_tails.css", _CSS, "handover_tails_css_version"),
     ("handover_tails.js", _JS, "handover_tails_js_version"),

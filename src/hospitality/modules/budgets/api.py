@@ -5,7 +5,8 @@
 ИИ-инструменты (PR 6) импортируют ТОЛЬКО отсюда — остальные файлы модуля приватны
 (контракт 5 import-linter). Здесь нет логики, только контракт. Модуль записок отсюда не
 импортируется и сюда не ходит: о ходе записки сообщает кабинет — `reserve_on_send` и
-`on_memo_status` в той же транзакции, что действие записки (ADR-027 §3).
+`on_memo_status` в той же транзакции, что действие записки (ADR-027 §3), а пропущенное
+доводит сверка воркера — `open_purchases` и `settle_purchase`.
 Событий модуль пока не публикует: предупреждения о порогах — PR 4.
 """
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 from hospitality.modules.budgets.access import (
     ERR_BUDGET_NOT_FOUND,
     ERR_BUDGET_OVERRUN_NEEDS_CONTROLLER,
+    ERR_BUDGET_PAIR_CHECK_FAILED,
     ERR_BUDGET_WRONG_STATE,
     BudgetViewer,
 )
@@ -21,6 +23,15 @@ from hospitality.modules.budgets.allocations import add_limit, list_allocations,
 from hospitality.modules.budgets.models import AllocationKind, PurchaseState
 from hospitality.modules.budgets.numbers import department_numbers, list_numbers
 from hospitality.modules.budgets.periods import period_start
+from hospitality.modules.budgets.purchase_pair import (
+    copy_purchase,
+    has_purchase,
+    open_purchases,
+    own_purchase,
+    purchase_budget,
+    release_orphans,
+    settle_purchase,
+)
 from hospitality.modules.budgets.purchases import (
     MemoOutcome,
     complete_purchase,
@@ -29,6 +40,7 @@ from hospitality.modules.budgets.purchases import (
     list_purchases,
     on_memo_status,
     reserve_on_send,
+    save_purchase,
     update_purchase,
 )
 from hospitality.modules.budgets.schemas import (
@@ -39,6 +51,8 @@ from hospitality.modules.budgets.schemas import (
     DepartmentRead,
     LimitInput,
     NameInput,
+    OpenPurchase,
+    PurchaseBudget,
     PurchaseInput,
     PurchaseRead,
     TransferInput,
@@ -58,6 +72,7 @@ from hospitality.modules.budgets.service import (
 __all__ = [
     "ERR_BUDGET_NOT_FOUND",
     "ERR_BUDGET_OVERRUN_NEEDS_CONTROLLER",
+    "ERR_BUDGET_PAIR_CHECK_FAILED",
     "ERR_BUDGET_WRONG_STATE",
     "MAX_DEPARTMENT_OWNERS",
     "AllocationKind",
@@ -69,6 +84,8 @@ __all__ = [
     "LimitInput",
     "MemoOutcome",
     "NameInput",
+    "OpenPurchase",
+    "PurchaseBudget",
     "PurchaseInput",
     "PurchaseRead",
     "PurchaseState",
@@ -76,21 +93,29 @@ __all__ = [
     "add_limit",
     "budget_viewer",
     "complete_purchase",
+    "copy_purchase",
     "create_article",
     "create_department",
     "create_purchase",
     "department_numbers",
     "get_purchase",
     "has_budget_access",
+    "has_purchase",
     "list_allocations",
     "list_articles",
     "list_departments",
     "list_numbers",
     "list_purchases",
     "on_memo_status",
+    "open_purchases",
+    "own_purchase",
     "period_start",
+    "purchase_budget",
+    "release_orphans",
     "reserve_on_send",
+    "save_purchase",
     "set_department_owners",
+    "settle_purchase",
     "transfer",
     "update_article",
     "update_department",

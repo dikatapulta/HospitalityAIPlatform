@@ -1,6 +1,7 @@
 {# Экран подразделения (spec 0093 §8, «Распорядитель»): числа, полоса «Израсходовано», плашка
    порога, закупки, «Куда ушли деньги» и журнал лимитов. Контекст —
-   budgets_views.department_context. «Новая закупка» — PR 3 серии (spec 0093 §10). #}
+   budgets_views.department_context. «Новая закупка» — в шапке budgets.html. #}
+{% from "_budgets_purchases.html" import purchase_table %}
 {% if tabs %}<p class="hint"><a href="{{ base_href }}">← Все подразделения</a></p>{% endif %}
 {% if notice %}<div class="card notice notice-warn" role="status">{{ icon("warn") }}<p>{{ notice }}</p></div>{% endif %}
 <div class="tiles page-section">
@@ -20,20 +21,7 @@
 
 <section class="page-section">
   <h2 class="section-title">Закупки</h2>
-  {% if purchases %}
-  <div class="table-wrap">
-  <table class="data-table text-table">
-    <thead><tr><th scope="col">Что закупаем</th><th scope="col">Записка</th><th scope="col">Статья</th><th scope="col">Сумма</th><th scope="col">Статус</th></tr></thead>
-    <tbody>
-      {% for purchase in purchases %}
-      <tr><td>{{ purchase.description }}</td><td>{{ purchase.number or "—" }}</td><td>{{ purchase.article }}</td><td class="budgets-money">{{ purchase.amount }}</td><td>{{ purchase.state }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% else %}
-  <div class="card"><p class="hint">Закупок пока нет.</p></div>
-  {% endif %}
+  {{ purchase_table(purchases, complete_label) }}
 </section>
 
 <section class="page-section">

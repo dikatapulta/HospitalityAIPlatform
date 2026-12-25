@@ -220,9 +220,9 @@ CASES: Final = (
 )
 
 
-def articles() -> dict[str, mentor.CodexArticleRead]:
+def articles(codex: str = CODEX) -> dict[str, mentor.CodexArticleRead]:
     """Статьи вымышленного кодекса по номеру — в том виде, в каком их видит проверка."""
-    drafts = mentor.parse_codex_files([mentor.CodexFile(name="eval_kodeks.md", text=CODEX)])
+    drafts = mentor.parse_codex_files([mentor.CodexFile(name="eval_kodeks.md", text=codex)])
     return {
         draft.number: mentor.CodexArticleRead(**draft.model_dump(), id=uuid.uuid4())
         for draft in drafts

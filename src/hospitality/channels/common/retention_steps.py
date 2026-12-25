@@ -128,6 +128,8 @@ class RetentionRunStats(NamedTuple):
     mentor_unanswered_deleted: int = 0
     # Хвосты передачи смены с текстом, стёртым по сроку (spec 0103 §8) — тот же срок, 90 дней.
     shift_tail_texts_cleared: int = 0
+    # Составы «Урока дня» (spec 0114 §10) — шаг `mentor`, свой срок, 30 дней.
+    mentor_lesson_days_deleted: int = 0
 
 
 class _Steps:
@@ -384,4 +386,5 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         prearrival_invites_deleted=prearrival_invites_deleted,
         mentor_unanswered_deleted=mentor.unanswered_deleted,
         shift_tail_texts_cleared=tail_texts_cleared,
+        mentor_lesson_days_deleted=mentor.lesson_days_deleted,
     )

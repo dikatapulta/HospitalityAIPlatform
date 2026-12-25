@@ -99,6 +99,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_CONCIERGE_CITY",
             # Отчёт о рынке (spec 0100 §8): блок обзора и загрузка — только app.
             "ENABLE_SALES_MARKET_REPORT",
+            # Ссылка на оплату вехи (spec 0100 §6): выпуск — только кабинет в app.
+            "ENABLE_SALES_PAYMENT_LINKS",
             "WEATHER_BACKEND",
             "EXCHANGE_RATES_BACKEND",
         ),

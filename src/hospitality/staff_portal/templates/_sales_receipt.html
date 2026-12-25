@@ -2,7 +2,9 @@
    и во вкладке «Деньги». Контекст — sales_money.receipt_view. Кнопки — data-sales-act
    (адрес действий — data-endpoint страницы); «Подтвердить оплату» — [data-sales-confirm]
    (+data-receipt, +data-allocations JSON, +data-confirm) открывает окно _memo_confirm.html;
-   «Не наша оплата» — форма в панели receipt-foreign-<id>. #}
+   «Не наша оплата» — форма в панели receipt-foreign-<id>. «Вернуть клиенту» у оплаты по ссылке —
+   form[data-sales-refund] (+data-receipt, +data-limit) в панели receipt-refund-<id>, «Повторить
+   возврат» — [data-sales-refund-retry]: оба открывают то же окно подтверждения. #}
 {% macro receipt_card(r) %}
 <li class="card sales-receipt">
   <div class="sales-row-head"><strong>{{ r.title }}</strong>{% if r.outgoing %} · возврат клиенту{% endif %}
@@ -32,6 +34,26 @@
       data-confirm="Это то же поступление? В суммах оно будет учтено один раз.">Это то же поступление</button>
     <button type="button" class="btn btn-ghost" data-sales-act data-path="/receipts/{{ r.id }}/different" data-payload='{{ {"other_id": dup.other} | tojson }}'>Это другое</button></div>
   {% endfor %}
+  {% if r.refund %}
+  {% for item in r.refund.pending %}
+  <div class="sales-actions"><p class="sales-mark">{{ item.text }}</p>
+    <button type="button" class="btn btn-secondary" data-sales-refund-retry data-receipt="{{ r.id }}" data-refund="{{ item.id }}"
+      data-confirm="{{ item.confirm }}">Повторить возврат</button></div>
+  {% endfor %}
+  {% if r.refund.limit %}
+  <div class="sales-actions"><button type="button" class="btn btn-ghost" data-toggle="receipt-refund-{{ r.id }}" aria-expanded="false">Вернуть клиенту</button></div>
+  <form class="form" data-panel="receipt-refund-{{ r.id }}" data-sales-refund data-receipt="{{ r.id }}" data-limit="{{ r.refund.limit }}"
+    data-too-much="{{ r.refund.too_much }}" data-confirm="{{ r.refund.confirm }}" hidden>
+    <p class="hint">{{ r.refund.hint }}</p>
+    <div class="sales-pair">
+      <label>Сумма, ₸<input name="amount" data-money inputmode="decimal" required></label>
+      <label>Номер служебной записки<input name="memo_number" maxlength="32" required></label>
+    </div>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Вернуть клиенту</button>
+  </form>
+  {% endif %}
+  {% endif %}
   {% if r.confirm or r.foreign %}
   <div class="sales-actions">
     {% if r.confirm %}<button type="button" class="btn btn-primary" data-sales-confirm data-receipt="{{ r.id }}"

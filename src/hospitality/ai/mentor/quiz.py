@@ -51,7 +51,9 @@ from hospitality.shared.metrics import record_mentor_turn_failure
 logger = get_logger(module=__name__)
 
 QUESTION_PROMPT: Final = "mentor_quiz_question_v1"
-CHECK_PROMPT: Final = "mentor_quiz_check_v2"
+# v3 — разбор только по статье, выдуманное правило не «верно», ошибка записи голоса оценку
+# не меняет (spec 0110 §4, §6; #1613).
+CHECK_PROMPT: Final = "mentor_quiz_check_v3"
 QUESTION_MAX_TOKENS: Final = 300
 CHECK_MAX_TOKENS: Final = 500
 

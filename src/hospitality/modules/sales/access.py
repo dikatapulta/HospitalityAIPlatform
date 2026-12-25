@@ -48,6 +48,8 @@ ERR_SALES_RECEIPT_SETTLED: Final = "ERR-SALES-041"
 ERR_SALES_POSSIBLE_DUPLICATE: Final = "ERR-SALES-042"
 ERR_SALES_ALLOCATION_CONFIRMED: Final = "ERR-SALES-043"
 ERR_SALES_REFUND_WITHOUT_MONEY: Final = "ERR-SALES-044"
+# Ссылка на оплату вехи (spec 0100 §6): этой вехе она не выпускается.
+ERR_SALES_LINK_REFUSED: Final = "ERR-SALES-045"
 
 
 def not_found(what: str = "Inquiry") -> AppError:
@@ -63,7 +65,7 @@ def forbidden(message: str) -> AppError:
 
 
 def money_conflict(code: str, message: str) -> AppError:
-    """Деньги (ERR-SALES-040…044): состояние поступления или вехи не даёт действия — 409."""
+    """Деньги (ERR-SALES-040…045): состояние поступления или вехи не даёт действия — 409."""
     return AppError(code=code, message=message, status_code=409)
 
 

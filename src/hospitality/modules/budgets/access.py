@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 ERR_BUDGET_NOT_FOUND: Final = "ERR-BUDGET-001"
 ERR_BUDGET_WRONG_STATE: Final = "ERR-BUDGET-002"
 ERR_BUDGET_OVERRUN_NEEDS_CONTROLLER: Final = "ERR-BUDGET-003"
+# Проход воркера «закупки ↔ записки» не прошёл (§4, «Страховка») — код зовёт кабинет.
+ERR_BUDGET_PAIR_CHECK_FAILED: Final = "ERR-BUDGET-004"
 
 
 def not_found() -> AppError:
@@ -38,6 +40,18 @@ def wrong_state() -> AppError:
         code=ERR_BUDGET_WRONG_STATE,
         message="Запись уже изменилась — обновите страницу.",
         status_code=409,
+    )
+
+
+def not_an_owner() -> AppError:
+    # Черновик писал распорядитель, а к отправке его из распорядителей убрали (§6).
+    return AppError(
+        code=ERR_BUDGET_NOT_FOUND,
+        message=(
+            "Вы больше не распорядитель бюджета этого подразделения — закупку отправит "
+            "нынешний распорядитель."
+        ),
+        status_code=404,
     )
 
 

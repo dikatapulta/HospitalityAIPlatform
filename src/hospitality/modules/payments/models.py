@@ -36,6 +36,8 @@ class PaymentPurpose(enum.StrEnum):
     """За что платёж: `reference_id` — id сущности этого вида."""
 
     ROOM_SERVICE_ORDER = "room_service_order"
+    # Веха оплаты запроса отдела продаж (spec 0100 §6).
+    SALES_PAYMENT = "sales_payment"
 
 
 class PaymentEventKind(enum.StrEnum):
@@ -46,6 +48,9 @@ class PaymentEventKind(enum.StrEnum):
     PAID = "paid"
     DECLINED = "declined"
     EXPIRED = "expired"
+    # Ссылку отозвали у провайдера; `cancel_failed` — просили, а он не отозвал.
+    CANCELLED = "cancelled"
+    CANCEL_FAILED = "cancel_failed"
     REFUND_REQUESTED = "refund_requested"
     REFUNDED = "refunded"
     REFUND_FAILED = "refund_failed"
@@ -143,8 +148,8 @@ class PaymentEvent(Base):
     payment_url: Mapped[str | None] = mapped_column(String(MAX_URL_LENGTH))
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     refund_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
-    # Кто вернул деньги (confirm-staff). Без SET NULL: строка не правится, а учётки не
-    # удаляются — стёртая остаётся строкой `users` (ADR-008 §1).
+    # Кто вернул деньги (confirm-staff), выпустил или отозвал ссылку. Без SET NULL: строка не
+    # правится, а учётки не удаляются — стёртая остаётся строкой `users` (ADR-008 §1).
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     # Почему не вышло — текст исключения провайдера без данных гостя (их у порта нет).
     detail: Mapped[str | None] = mapped_column(Text())

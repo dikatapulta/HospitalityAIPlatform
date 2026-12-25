@@ -20,9 +20,12 @@ from fastapi import HTTPException
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
+from hospitality.platform.memo_config import PURCHASE_TEMPLATE_KEY
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
+    budgets,
+    budgets_purchase_memo,
     memos_acks,
     memos_archive,
     memos_attachments,
@@ -281,6 +284,10 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         ],
         "acks": memos_acks.card_block(staff, card, people, zone, utc_now()),
         "actions": actions,
+        # Подписанту — полоса бюджета закупки (spec 0093 §8, `budgets_purchase_memo.card_strip`).
+        "is_signer": any(
+            row.user_id == staff.user_id and row.role is Role.SIGNER for row in card.signatures
+        ),
         "send_label": texts.SEND_EXPLANATION if explanation else texts.SEND_TO_SIGNERS,
         "sign_request": ((deposit or {}).get("request") or texts.SIGN_REQUEST).format(
             author=author
@@ -326,9 +333,12 @@ async def draft_context(
     draft: dict[str, Any] = {"id": None, "template_key": None, "title": "", "body": ""}
     chosen: set[uuid.UUID] = set()
     if card is not None:
+        # «О закупке» у отеля с бюджетами пишет форма закупки (spec 0093 §4): старый черновик
+        # не распорядителя открывается «Свободной формой», иначе его не сохранить.
+        by_form = card.template_key == PURCHASE_TEMPLATE_KEY and budgets.section_on(config)
         draft = {
             "id": str(card.id),
-            "template_key": card.template_key,
+            "template_key": None if by_form else card.template_key,
             "title": card.title,
             "body": card.body,
         }
@@ -350,9 +360,13 @@ async def draft_context(
         "attachments": memos_attachments.draft_block(staff, config, card),
         "templates": [
             *([deposit["option"]] if deposit else []),
-            *(
-                {"key": item.key, "title": item.title, "body": item.body}
-                for item in config.memo_templates
+            *await budgets_purchase_memo.template_options(
+                staff,
+                config,
+                [
+                    {"key": item.key, "title": item.title, "body": item.body}
+                    for item in config.memo_templates
+                ],
             ),
         ],
         "free_form": texts.FREE_FORM,

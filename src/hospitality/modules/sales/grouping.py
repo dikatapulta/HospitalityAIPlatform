@@ -32,6 +32,7 @@ from hospitality.modules.sales.access import (
 )
 from hospitality.modules.sales.events import SalesInquiryStatusChanged
 from hospitality.modules.sales.models import InquiryKind, InquiryStatus, SalesInquiry
+from hospitality.modules.sales.payment_links import revoke_inquiry_links
 from hospitality.modules.sales.schemas import InquiryRead, SalesActor
 from hospitality.modules.sales.service import build_read, list_reads
 from hospitality.modules.sales.status_journal import apply_status
@@ -146,7 +147,9 @@ async def transfer_to_booking(actor: SalesActor, inquiry_id: uuid.UUID) -> Inqui
                 request_id=str(request_id),
                 **acting(actor, row.department),
             )
-        return await build_read(session, actor, row)
+        read = await build_read(session, actor, row)
+    await revoke_inquiry_links(actor, inquiry_id, reason="inquiry_closed")
+    return read
 
 
 def _check_transferable(row: SalesInquiry) -> None:

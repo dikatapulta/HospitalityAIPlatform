@@ -1,6 +1,6 @@
 """Раздел «Группа» в карточке запроса «Продаж» (spec 0098 §6, #1515): сроки, список гостей
-с версиями и отметками PMS по строкам, «ночь × категория», «Блок в Opera» (`sales_pms_view.py`),
-«Лист заезда группы».
+с версиями и отметками PMS по строкам, «Файл для Opera» (`sales_rooming_file.py`),
+«ночь × категория», «Блок в Opera» (`sales_pms_view.py`), «Лист заезда группы».
 
 Только у запроса вида «Группа»; у остальных раздела нет (`group_context` → None). Кнопки —
 тому, кто ведёт запрос (`read.editable` и запрос открыт); последнее слово — у модуля (006,
@@ -18,7 +18,7 @@ from typing import Any, Final
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.humanize import plural
-from hospitality.staff_portal import memos_selection, sales_pms_view
+from hospitality.staff_portal import memos_selection, sales_pms_view, sales_rooming_file
 from hospitality.staff_portal.sales_views import day, moment
 
 Remark = sales_api.RoomingRemarkCode
@@ -277,6 +277,8 @@ async def group_context(
     actor: sales_api.SalesActor,
     config: TenantConfig,
     names: dict[uuid.UUID, str],
+    *,
+    base: str,
 ) -> dict[str, Any] | None:
     """Раздел «Группа» карточки; не группа — None."""
     if read.kind is not sales_api.InquiryKind.GROUP:
@@ -285,11 +287,15 @@ async def group_context(
     group = await sales_api.get_group(actor, read.id)
     table = await sales_api.night_table(actor, read.id)
     block = await sales_api.block_check(actor, read.id)
+    can_work = read.editable and read.status not in _FINAL
     return {
-        "can_work": read.editable and read.status not in _FINAL,
+        "can_work": can_work,
         "deadlines": _deadlines(group),
         "rooming": _rooming(group, config, names),
         "diff": _diff(group.diff),
+        "file": await sales_rooming_file.file_context(actor, read.id, base=base)
+        if can_work and group.rooming is not None
+        else None,
         "nights": _nights(table, config),
         "block": sales_pms_view.block_section(block, config),
         "sheet": _sheet(group, config, names, services),

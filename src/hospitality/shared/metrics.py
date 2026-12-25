@@ -391,6 +391,12 @@ shift_handover_total = Counter(
     "подпись сдающего, принимающего | signed_in_program — закрыта подписями (#1564)",
     labelnames=("tenant_id", "outcome"),
 )
+budget_purchases_settled_total = Counter(
+    "budget_purchases_settled_total",
+    "Закупки, разошедшиеся со своей запиской и доведённые сверкой воркера (spec 0093 §4): "
+    "approved | not_approved | memo_deleted; в норме — ноль",
+    labelnames=("tenant_id", "outcome"),
+)
 shift_handover_unexplained_total = Counter(
     "shift_handover_unexplained_total",
     "Зафиксированные редакции передачи смены с остатком: проверка по карте или по наличным "
@@ -458,11 +464,24 @@ sales_market_reports_total = Counter(
     "unreadable — файл не разобран (ERR-SALES-060)",
     labelnames=("outcome",),
 )
+sales_payment_links_total = Counter(
+    "sales_payment_links_total",
+    "Ссылки на оплату вех «Продаж» (spec 0100 §6): issued — выпущена | refused — провайдер не "
+    "выдал | revoked — отозвана | revoke_failed — отозвать не вышло | paid — оплата пришла "
+    "поступлением | refunded — деньги вернул провайдер | refund_failed — провайдер не вернул",
+    labelnames=("tenant_id", "outcome"),
+)
 sales_accounting_files_total = Counter(
     "sales_accounting_files_total",
     "Листы «Продаж» для 1С (spec 0100 §5): kind — invoice «Данные счёта» | sale_lines «Строки "
     "для акта»; outcome — exported | refused (ERR-SALES-090, 091)",
     labelnames=("kind", "outcome"),
+)
+sales_rooming_files_total = Counter(
+    "sales_rooming_files_total",
+    "Файлы списка гостей группы для импорта в PMS (spec 0100 §2): outcome — exported | "
+    "refused (ERR-SALES-081)",
+    labelnames=("outcome",),
 )
 staff_push_sends_total = Counter(
     "staff_push_sends_total",
@@ -924,6 +943,13 @@ def record_sales_quote_transition(status: str) -> None:
     sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
 
 
+def record_sales_payment_link(outcome: str) -> None:
+    """Учесть исход ссылки на оплату вехи (зовёт modules/sales, spec 0100 §6)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    sales_payment_links_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
 def record_shift_handover(outcome: str) -> None:
     """Учесть шаг передачи смены (зовёт modules/shift_handover, spec 0103 §9)."""
     tenant_id = current_tenant_id_or_none()
@@ -936,6 +962,13 @@ def record_shift_handover_unexplained() -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
+
+
+def record_budget_purchase_settled(outcome: str) -> None:
+    """Учесть закупку, которую довела сверка воркера (зовёт staff_portal, spec 0093 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    budget_purchases_settled_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
 
 
 def set_shift_tails_open(count: int) -> None:
@@ -1003,6 +1036,11 @@ def record_sales_market_report(outcome: str) -> None:
 def record_sales_accounting_file(kind: str, outcome: str) -> None:
     """Учесть лист для 1С (spec 0100 §5): invoice | sale_lines; exported | refused."""
     sales_accounting_files_total.labels(kind=kind, outcome=outcome).inc()
+
+
+def record_sales_rooming_file(outcome: str) -> None:
+    """Учесть файл списка гостей для PMS (spec 0100 §2): exported | refused."""
+    sales_rooming_files_total.labels(outcome=outcome).inc()
 
 
 def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:

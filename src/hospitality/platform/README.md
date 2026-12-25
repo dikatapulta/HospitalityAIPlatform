@@ -39,13 +39,15 @@
 | `seed.py` | Идемпотентный сид демо-тенанта «Demo Hotel» (`make seed`; выполняется на каждом деплое staging) | 0011 |
 | `auth.py` | Аутентификация HTTP (§11): звенья `TenantResolver` — сервисный токен (0013) и staff-сессия + slug кабинета (#48 PR C, ADR-008 §6) + FastAPI-зависимость канонического эндпоинта | 0013, #48 |
 | `staff_auth.py` | Аутентификация персонала (spec 0033 §3, spec 0037 §3, ADR-008 §1): отель по коду (`find_hotel`), login/logout по логину отеля, сессии кабинета, `require_role` (в т.ч. fail-closed сверка RLS-контекста), деактивация (гасит и ключи подписи) | #48 PR B, #368 |
-| `staff_credentials.py` | Креденшелы персонала (выделено из `staff_auth.py`, R-3, ревью #153): формат логина отеля и сборка/разбор `external_id` (spec 0037 §2, §6), argon2id-пароли (hash/verify — через места `shared/hash_slots.py`, не больше двух разом, #1765), rate-limit входа по паре «отель + логин» и IP или по паре «знакомое устройство + учётка»; у оператора платформы ключ учётки — логин платформы (`reserve_operator_login_attempt`, spec 0097 §2) | #48 PR D, #368, #486, #402, #1765, #1194 |
+| `staff_credentials.py` | Креденшелы персонала (выделено из `staff_auth.py`, R-3, ревью #153): формат логина отеля и сборка/разбор `external_id` (spec 0037 §2, §6), argon2id-пароли (hash/verify — через места `shared/hash_slots.py`, не больше двух разом, #1765), rate-limit входа по паре «отель + логин» и IP или по паре «знакомое устройство + учётка»; у оператора платформы ключ учётки — логин платформы (`reserve_operator_login_attempt`, spec 0097 §2); пароль коллеги на общем экране — своим бюджетом (`reserve_colleague_attempt`) | #48 PR D, #368, #486, #402, #1765, #1194, #1565 |
 | `staff_password_policy.py` | Политика пароля персонала (выделено из `staff_credentials.py`, R-3): длина и «не угадывается первыми попытками» — частые пароли (`common_passwords.txt`, и с цифрами вместо похожих букв), ряды (и ряд с краем до трёх букв или с частым паролем), повторы, пароль без букв, логин и имя, слова отеля и местности (`load_hotel_words`: название, код, город, страна) в любой записи — кириллица, транслитерация, чужая раскладка (spec 0037 §4) | #486, #967, #1181 |
 | `staff_devices.py` | Знакомое устройство входа (spec 0033 §3.3): модель `StaffKnownDevice`, `known_device_key` — знаком ли браузер логину отеля (ключ бюджета `staff_login_device` — id учётки, #1134), `remember_device` — успешный вход делает браузер знакомым и отдаёт токен для cookie; `KNOWN_DEVICE_TTL_DAYS` | #402 |
 | `staff_passkeys.py` | Ключ подписи сотрудника ([ADR-008](../../../docs/adr/ADR-008-identity-and-access.md) §8, [spec 0077](../../../docs/specs/0077-staff-memos.md) §4): модель `StaffPasskey` (гасится пометкой `revoked_at`), список и отвязка ключей, повторный ввод пароля под бюджетами входа (`require_password`), идентификатор сайта из `PUBLIC_BASE_URL`, одноразовое состояние церемоний в Redis; `ERR-AUTH-017` | #936 |
 | `staff_passkey_binding.py` | Привязка устройства подписи (ADR-008 §8): `begin_binding` → `navigator.credentials.create` → `finish_binding`; только в запомненной сессии или с телефона (`binding_refusal` — одно условие для действий и страницы, #1350), не суперадмину и с паролем, встроенный аутентификатор с проверкой владельца (просьба, без аттестации), до 5 на учётку; название устройства — из User-Agent по закрытому словарю (`device_label`); `ERR-AUTH-018` | #936, #1350 |
 | `staff_passkey_notice.py` | Уведомление владельцу о привязке (ADR-008 §8): пуш на все подписки учётки, плашка «привязано устройство» для других сессий владельца, «Это я» / «Это не я» (с паролем, пока плашка открыта; гасит ключ и все сессии учётки, кроме текущей) | #936 |
 | `staff_confirm.py` | Подтверждение действия сотрудника (spec 0077 §4): `ConfirmationSubject` (отель, запись, действие, SHA-256 содержимого), окно подтверждения, ключом устройства или паролем → `ConfirmationProof`; `verify_proof` — сходится ли сохранённое доказательство с нынешним содержимым (`DISOWNED` — сходится, но ключ отвергнут «Это не я») | #936 |
+| `staff_confirm_colleague.py` | Подтверждение коллеги ([ADR-008](../../../docs/adr/ADR-008-identity-and-access.md) §8): паролем другого сотрудника отеля на общем экране, не меняя вошедшего; только действиям с `ConfirmationSubject.shared_screen`; пуш подписанту | #1565 |
+| `staff_account_push.py` | Пуш владельцу учётки о ней самой — на все телефоны во всех отелях его членств; потребители — привязка устройства и подтверждение коллеги | #1565 |
 | `staff_passkey_history.py` | Что лист подписей говорит о ключе (spec 0077 §4, §9): `passkey_history(ids)` — погашен ли ключ новым паролем по ссылке и был ли сброс пароля по ссылке до его привязки | #936 |
 | `staff_passkey_records.py` | Открытый ключ устройства для проверки подписи без программы (spec 0088 §4.1): `passkey_records(ids)` — и погашенные; SubjectPublicKeyInfo и алгоритм COSE, название, когда привязан и погашен; нечитаемый ключ в ответ не попадает (WARNING `staff.passkey_unreadable`) | #1240 |
 | `staff_invites.py` | Приглашения сотрудников (spec 0033 §3.4, spec 0037 §4): выпуск с логином (формат и занятость в отеле) / отзыв / принятие одноразовой ссылки — всегда новый User, список ожидающих и описание ссылки для страницы принятия; потолок ожидающих приглашений «Менеджер» (`ensure_manager_invite_room`, `ERR-AUTH-020`) и гашение приглашений «Менеджер»/«Старший» и с местом в записках любого уровня (`carries_seat`: должность или этап, sec#44) при отключении и стирании выпустившего и при снятии его с «Менеджера» — только этого отеля (`revoke_issued_invites`, sec#20); должность и этап подписи записок из приглашения переходят в членство при принятии, должность в приглашении стирается (#1328); приглашение ниже «Менеджера» — строка журнала `seat_invite_issued` с местом, `staff_invite_issued` без него; первый отзыв — `invite_revoked` (sec#44) | #48 PR B/F, #368, #970, #1328, #1579 |
@@ -545,7 +547,9 @@
     деактивации, стирания, «Сбросить подпись» и нового пароля по ссылке),
     `require_password(staff, password, *,
     client_ip, device_token)` — повторный пароль: вторая дверь, где доказывается
-    пароль, бюджеты — те же, что у входа.
+    пароль, бюджеты — те же, что у входа. `prove_password(user_id, tenant_id, login,
+    password, reserve) -> bool` — сама сверка под бюджетом `reserve`, общая с
+    `staff_confirm_colleague`.
   - `staff_passkey_notice.unseen_bindings(staff)`, `acknowledge_binding(staff,
     passkey_id) -> bool`, `disown_binding(staff, passkey_id, password, *,
     client_ip, device_token) -> bool` — плашка о привязке; сессия, привязавшая
@@ -558,6 +562,16 @@
     password, client_ip, device_token) -> ConfirmationProof`; отказ —
     `ERR-AUTH-017`. Вызов — 5 минут, одноразовый, только для начавшей сессии
     и того же `subject`. `content_sha256(*parts)` — хэш содержимого записи.
+  - `staff_confirm_colleague.begin_colleague_confirmation(staff, subject,
+    signer_user_id)` / `confirm_with_colleague_password(staff, subject, *,
+    signer_user_id, challenge_id, password) -> ConfirmationProof` — пароль коллеги
+    в сессии `staff`: сессия прежняя, в доказательстве `session_user_id`. Отказы
+    ERR-AUTH-017: `shared_screen` — действие не объявлено допускающим общий экран
+    (`ConfirmationSubject.shared_screen`, умолчание — нет), `signer` — этот человек
+    здесь подтвердить не может. Попытки — по подписанту и по сессии
+    (`staff_colleague_account`, `staff_colleague_session`), бюджетов входа не
+    касаются. Записал действие — `announce_colleague_confirmation(tenant_id,
+    signer_user_id, what, *, url)`: пуш подписанту, `what` — без имён и сумм.
   - `staff_confirm.verify_proof(subject, proof, *, signer_user_id) ->
     ProofStatus` — `verified` / `mismatch` / `password_only` (у пароля
     проверять криптографически нечего) / `disowned` (сходится, но ключ
