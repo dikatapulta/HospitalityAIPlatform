@@ -1,0 +1,163 @@
+/* Листы печати передачи смены (spec 0103 §8, #1563; templates/handover_print.html): бланк обоих
+ * видов, пустой бланк, «Исправление к передаче» и лист хвостов. Раскладка — нынешнего бланка
+ * (static/demo_handover.css): левая зона 95 мм, справа рамка 89 мм под ленту чека. Стили
+ * свои, а не общие с ним: его правило страницы глобальное и меняло бы печать всего кабинета, а
+ * сам он уйдёт вместе с демо (#1569). Бумага и на экране, и на принтере: чёрным по белому
+ * мимо токенов, серые не светлее #737373 — светлое принтер стойки терял (#469). */
+.hp-tools { display: grid; gap: 8px; margin: 0 0 16px; }
+.hp-papers { overflow-x: auto; padding-bottom: 8px; }
+
+.hp-paper {
+  --serif: Cambria, "PT Serif", "Times New Roman", serif;
+  --sans: Calibri, Carlito, "Segoe UI", "PT Sans", Arial, sans-serif;
+  color-scheme: light;
+  box-sizing: border-box; position: relative; width: 210mm; margin: 0 auto; padding: 9mm 10mm 7mm;
+  background: #fff; color: #000;
+  font: 9pt/1.25 var(--sans); font-variant-numeric: lining-nums; letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.hp-paper p, .hp-paper h1, .hp-paper h2 { margin: 0; color: inherit; }
+.hp-paper b, .hp-paper strong, .hp-paper th { font-weight: 700; }
+.hp-paper th, .hp-paper td { color: inherit; border: 0; background: none; }
+
+.hp-plates { position: absolute; top: 2.5mm; right: 10mm; display: flex; gap: 3mm; }
+.hp-plate { padding: 0.5mm 2mm; border: 1.2pt solid #000; font-size: 9pt; font-weight: 700; letter-spacing: 0.04em; }
+
+.hp-title { font-family: var(--serif); font-size: 19pt; font-weight: 700; line-height: 1.1; letter-spacing: 0.01em; }
+.hp-subtitle { padding: 0.3mm 0 1.2mm; border-bottom: 1.5pt solid #000; font-size: 9pt; font-style: italic; color: #1f1f1f; }
+.hp-label { font-size: 7pt; font-weight: 700; letter-spacing: 0.04em; color: #333; }
+.hp-fields { display: grid; gap: 1mm 5mm; padding-top: 1.5mm; }
+.hp-correction .hp-fields { grid-template-columns: 1fr 1fr; }
+.hp-field { display: flex; flex-direction: column; }
+.hp-field-value { min-height: 6.6mm; border-bottom: 0.75pt solid #4d4d4d; font-family: var(--serif); font-size: 13pt; line-height: 6.6mm; }
+.hp-correction .hp-field-value { font-size: 11pt; }
+
+.hp-section {
+  display: flex; align-items: baseline; gap: 2.5mm; padding-bottom: 0.6mm;
+  border-bottom: 1.5pt solid #000;
+  font: 700 10pt/1.25 var(--sans); letter-spacing: 0.03em;
+}
+.hp-paper .hp-section { margin: 2.6mm 0 1.4mm; }
+.hp-section > span:first-child { font-size: 9pt; font-weight: 400; color: #333; }
+/* Срок источника под колонкой: у Opera, терминала и кассы он разный (§4). */
+.hp-term, .hp-table .hp-term th { font-size: 6.5pt; font-weight: 400; letter-spacing: 0; line-height: 1.15; color: #4d4d4d; }
+
+.hp-top { display: grid; grid-template-columns: minmax(0, 1fr) 89mm; column-gap: 5.6mm; align-items: stretch; }
+.hp-receipt {
+  min-height: 138mm; padding-top: 2.5mm; border: 1.2pt dashed #595959;
+  font-size: 7pt; font-weight: 700; letter-spacing: 0.06em; text-align: center; color: #4d4d4d;
+}
+
+.hp-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.hp-table thead th { height: 5.8mm; padding: 0 2mm; background: #000; color: #fff; font-size: 8pt; letter-spacing: 0.03em; text-align: left; }
+.hp-table thead .hp-term th { height: auto; padding: 0 2mm 0.8mm; color: #fff; }
+.hp-table .num { text-align: right; }
+
+.hp-banks thead th:first-child { width: 33.5mm; }
+.hp-banks.is-two thead th:first-child { width: 22mm; }
+.hp-banks tbody tr { border-bottom: 0.5pt solid #595959; }
+.hp-banks tbody tr:nth-child(2) > * { background: #f2f2f2; }
+.hp-banks tbody th, .hp-banks tbody td { height: 7mm; padding: 0 2mm; font-family: var(--serif); }
+.hp-banks tbody th { font-size: 11pt; line-height: 1.05; text-align: left; }
+.hp-banks tbody th.is-long { font-size: 8.5pt; }
+.hp-banks tbody td { font-size: 10.5pt; font-variant-numeric: lining-nums tabular-nums; }
+.hp-banks small { display: block; font: 6.5pt/1.1 var(--sans); }
+.hp-banks .is-refund { border-top: 0.75pt solid #000; border-bottom: 0; }
+.hp-plus { font-weight: 400; }
+.hp-banks tfoot tr { border-top: 0.75pt solid #000; border-bottom: 2.25pt double #000; }
+.hp-banks tfoot th, .hp-banks tfoot td { height: 7.4mm; padding: 0 2mm; font-size: 9pt; font-weight: 700; text-align: left; }
+.hp-banks tfoot td { font-family: var(--serif); font-size: 11pt; text-align: right; }
+
+.hp-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 2mm; min-height: 5.8mm; padding: 0 2mm; font-size: 8pt; color: #1f1f1f; }
+.hp-row-value { min-height: 4.6mm; font: 10.5pt/1.2 var(--serif); text-align: right; white-space: nowrap; color: #000; }
+.hp-row-value.is-input { min-width: 36mm; border-bottom: 0.75pt dotted #595959; }
+.hp-row.is-strong, .hp-row.is-strong .hp-row-value { font-weight: 700; }
+.hp-check { width: fit-content; padding: 0.4mm 2mm; font-weight: 700; }
+.hp-check.is-bad { outline: 1pt solid #000; outline-offset: -0.5pt; }
+.hp-paper .hp-check { margin-top: 0.8mm; }
+.hp-paper .hp-check.is-end { margin-left: auto; }
+.hp-note {
+  min-height: 15mm; margin-top: 2mm; padding: 0.8mm 2mm 1mm 2.5mm;
+  border: solid #4d4d4d; border-width: 0.75pt 0; border-left: 2.25pt solid #000;
+}
+.hp-note p { font: 9.5pt/1.2 var(--serif); white-space: pre-wrap; }
+
+.hp-leader { display: flex; align-items: flex-end; gap: 1.5mm; height: 6.6mm; font: 11pt/1.2 var(--serif); white-space: nowrap; }
+.hp-leader i { flex: 1; margin-bottom: 1mm; border-bottom: 1pt dotted #333; }
+.hp-leader b { min-width: 45mm; font-size: 12pt; text-align: right; }
+.hp-leader.is-minor b { font-size: 11pt; font-weight: 400; }
+
+.hp-sum { display: grid; grid-template-columns: 1fr 11mm 1fr 11mm 1fr; align-items: end; margin-top: 1.5mm; }
+.hp-sum-cell { display: flex; flex-direction: column; align-items: center; padding-top: 0.6mm; border-top: 0.75pt solid #4d4d4d; }
+.hp-sum-cell b { width: 100%; height: 7.4mm; border-bottom: 0.75pt solid #4d4d4d; font: 700 12pt/7.4mm var(--serif); text-align: center; }
+.hp-sum-cell.is-total { border-top: 1.5pt solid #000; background: #e7e7e7; }
+.hp-sum-cell.is-total b { border-bottom: 1.5pt solid #000; font-size: 13pt; }
+.hp-sum-op { font: 15pt/7.4mm var(--serif); text-align: center; }
+.hp-sum-foot { display: flex; align-items: flex-start; justify-content: space-between; min-height: 5mm; padding-top: 0.5mm; }
+
+.hp-col-wide { width: 22.4mm; }
+.hp-col-note { width: 16.8mm; }
+.is-even .hp-col-wide, .is-even .hp-col-note { width: auto; }
+.is-even col:first-child { width: 15mm; }
+.is-even col:last-child { width: 26mm; }
+.hp-count thead th { padding: 0 1mm; border-left: 0.5pt solid #595959; text-align: center; }
+.hp-count thead th:first-child { padding-left: 2mm; border-left: 0; text-align: left; }
+.hp-count tbody th { height: 7.4mm; padding-left: 2mm; font-size: 8pt; color: #333; text-align: left; }
+.hp-count tbody td { border-left: 0.5pt solid #737373; font-size: 9.5pt; text-align: center; font-variant-numeric: lining-nums tabular-nums; }
+.hp-count.is-even :is(thead th, tbody td) { padding: 0; font-size: 7pt; text-align: center; white-space: nowrap; }
+.hp-count tbody tr:first-child { border-bottom: 0.5pt solid #595959; }
+.hp-count tbody tr:last-child { border-bottom: 1.5pt solid #000; }
+.hp-count tbody tr:last-child > * { background: #f2f2f2; }
+.hp-count tbody .hp-count-qty { font-family: var(--serif); font-size: 12pt; }
+.hp-count tbody .hp-count-hint { font-size: 7pt; font-style: italic; color: #4d4d4d; }
+.hp-count tbody .hp-count-total { background: #e7e7e7; font-size: 9pt; font-weight: 700; }
+.hp-count tbody .hp-count-total.is-grand { font-family: var(--serif); font-size: 11pt; }
+
+.hp-signatures { display: grid; grid-template-columns: minmax(0, 1fr) 89mm; column-gap: 5.6mm; }
+.hp-sign-title { font-size: 10pt; font-weight: 700; letter-spacing: 0.03em; }
+.hp-sign-line { display: flex; align-items: flex-end; gap: 1.5mm; height: 8.6mm; }
+.hp-sign-line > b { width: 6mm; font-size: 10pt; }
+.hp-sign-name { flex: 3; min-width: 0; min-height: 5mm; border-bottom: 1pt solid #000; font: 11pt/1.05 var(--serif); }
+.hp-sign-name.is-long { font-size: 9pt; }
+.hp-sign-blank { flex: 2; height: 100%; border-bottom: 1pt solid #000; }
+.hp-sign-caption { display: flex; gap: 1.5mm; min-height: 3.2mm; padding-left: 7.5mm; font-size: 6.5pt; line-height: 3.2mm; text-align: center; color: #333; }
+.hp-correction .hp-sign-caption { padding-left: 0; }
+.hp-sign-caption > span { flex: 2; }
+.hp-sign-caption > span:first-child { flex: 3; }
+.hp-paper .hp-remark { margin-top: 1mm; font-size: 7.5pt; line-height: 1.2; }
+.hp-footer { padding-top: 1.5mm; font-size: 7pt; text-align: right; color: #333; }
+
+/* «Исправление к передаче» и лист хвостов: строки списка растут по тексту. */
+.hp-list tbody tr { border-bottom: 0.5pt solid #595959; break-inside: avoid; }
+.hp-list tbody th, .hp-list tbody td { padding: 1.2mm 2mm; font-size: 9.5pt; line-height: 1.2; text-align: left; vertical-align: top; }
+.hp-list tbody td.num { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+.hp-list tbody .is-total > * { background: #e7e7e7; font-weight: 700; }
+.hp-tail-list { margin-top: 3mm; }
+.hp-tail-list thead th { padding: 0 1.2mm; }
+.hp-tail-list tbody th, .hp-tail-list tbody td { height: 8mm; padding: 1.2mm; font-size: 9pt; }
+.hp-tail-list th:nth-child(1) { width: 7mm; }
+.hp-tail-list th:nth-child(2) { width: 20mm; }
+.hp-tail-list th:nth-child(3) { width: 27mm; }
+.hp-tail-list th:nth-child(4) { width: 29mm; }
+.hp-tail-list th:nth-child(6) { width: 19mm; }
+.hp-tail-list th:nth-child(7) { width: 27mm; border-left: 0.5pt solid #595959; }
+.hp-tail-list td:nth-child(7) { border-left: 0.5pt solid #595959; }
+.hp-paper .hp-totals, .hp-paper .hp-empty { margin-top: 2.5mm; font-size: 10pt; font-weight: 700; }
+
+/* На бумаге — только лист, канон листа записки (static/memo_print.css): именованная страница
+ * на body (на самом листе `page` рвёт поток, #869), её поля нулевые — в них браузер печатал бы
+ * адрес кабинета; поля даёт лист, clone повторяет их на каждой странице листа хвостов. */
+body:has(.hp-paper) { page: handover; }
+@page handover { size: A4 portrait; margin: 0; }
+@media print {
+  html:has(.hp-paper), html:has(.hp-paper) body { background: #fff; color: #000; min-height: 0; }
+  body:has(.hp-paper) .topbar,
+  .page:has(.hp-paper) > :not(.hp-papers) { display: none !important; }
+  .page:has(.hp-paper), .has-shell .page:has(.hp-paper) { max-width: none; margin: 0; padding: 0; }
+  .hp-papers { overflow: visible; padding: 0; }
+  .hp-paper {
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .hp-sheet { break-inside: avoid; }
+}
