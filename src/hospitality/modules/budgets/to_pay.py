@@ -27,7 +27,7 @@ async def load_to_pay(session: AsyncSession, viewer: BudgetViewer) -> list[ToPay
     rows = await session.scalars(
         select(Purchase)
         .where(Purchase.state == PurchaseState.APPROVED)
-        .order_by(Purchase.approved_at, Purchase.id)
+        .order_by(Purchase.approved_at, Purchase.created_at, Purchase.id)
     )
     return [
         ToPayRow(

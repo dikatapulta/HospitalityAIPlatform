@@ -82,7 +82,7 @@ async def export_year(staff: StaffContext, year: int | None = None) -> ExportFil
         purchases = await session.scalars(
             select(Purchase)
             .where(Purchase.sent_at.is_not(None), Purchase.period_start.between(*days))
-            .order_by(Purchase.sent_at, Purchase.id)
+            .order_by(Purchase.sent_at, Purchase.created_at, Purchase.id)
         )
         journal = await session.scalars(
             select(BudgetAllocation)
