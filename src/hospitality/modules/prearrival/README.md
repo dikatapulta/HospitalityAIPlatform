@@ -55,9 +55,12 @@
 - `enter_by_arrival_link(ArrivalLinkEntry) -> ArrivalLinkEntryResult` — вход гостя (внутри
   `tenant_context`): ссылки нет, погашена, приглашение погасло — `expired`; заперта —
   `locked`; до дня заезда — `too_early` с датой, без сессии и счёта; комната под лимитом по
-  паре «отель, комната» — `locked`; затем `guests_api.attach_arrival_link`: проживания брони
-  нет — `not_in_house` без счёта (было и закрылось — `expired`); не та комната — `wrong_room`,
-  +1 попытка и ступень комнаты, на пределе отеля (`room_attempts`, 5) — `locked`; код
+  паре «отель, комната» — `locked`; попытка занимает место в пределе ссылки (`room_attempts`, 5)
+  до ответа `guests` — резерв, как у входа в кабинет: параллельная пачка догадок упирается
+  в предел на резерве; места нет — `locked`, занято попытками в пути — ждёт их исхода до 2 с;
+  затем `guests_api.attach_arrival_link`: не та комната — `wrong_room`, резерв остаётся
+  попыткой, +1 ступень комнаты, резерв на пределе запирает ссылку — `locked`; иной исход резерв
+  возвращает: проживания брони нет — `not_in_house` (было и закрылось — `expired`); код
   перевыпущен — ссылка гаснет, `expired`; иначе `ok` и `GuestSessionGrant`. Ссылки выключены —
   ERR-PREARRIVAL-003.
 - `view_arrival_link(token, *, current_session_token=None) -> ArrivalLinkView | None` — состояние

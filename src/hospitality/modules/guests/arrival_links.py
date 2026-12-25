@@ -68,6 +68,15 @@ async def attach_arrival_link(data: ArrivalLinkAttach) -> ArrivalLinkAttachResul
         stay = next((stay for stay in stays if stay.room_number == room_number), None)
         if stay is None:
             return _rejected(ArrivalAttachOutcome.WRONG_ROOM)
+        # Перевыпуск гасит активный код UPDATE'ом: FOR SHARE на нём ставит перевыпуск,
+        # начатый раньше, впереди этой проверки, а начатый позже — за вставкой строки ниже,
+        # и его `_revoke_bind_links` её увидит. Без замка перевыпуск между проверкой
+        # и вставкой оставлял бы ссылку живой.
+        await session.execute(
+            select(StayAccessCode.id)
+            .where(StayAccessCode.stay_id == stay.id, StayAccessCode.revoked_at.is_(None))
+            .with_for_update(read=True)
+        )
         reissued = await session.scalar(
             select(
                 exists().where(
