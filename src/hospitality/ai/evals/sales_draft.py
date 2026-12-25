@@ -24,6 +24,7 @@ import os
 import re
 import sys
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -33,10 +34,12 @@ from hospitality.ai.evals.bakeoff import _build_candidates, _ensure_eval_tenant,
 from hospitality.ai.gateway import api as gateway
 from hospitality.ai.sales import draft as sales_draft
 from hospitality.ai.sales.draft import Draft, DraftRequest, Language, Length, Letter
+from hospitality.ai.sales.letter import SafeLetter
 from hospitality.modules.sales import api as sales_api
 from hospitality.shared.alphabet import has_cyrillic
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
+from hospitality.shared.ports.text_anonymizer import KnownValues
 from hospitality.shared.tenancy import tenant_context
 
 HOTEL: Final = "Отель «Пример»"
@@ -143,7 +146,11 @@ def make_card(
         client_name=CLIENT if known else None,
         contact_name=CONTACT if known else None,
         contact_language=None,
-        private=(CLIENT, CONTACT, "p.obraztsov@client.test") if known else (),
+        known=KnownValues(
+            people=(CONTACT,), organizations=(CLIENT,), emails=("p.obraztsov@client.test",)
+        )
+        if known
+        else KnownValues(),
     )
 
 
@@ -153,6 +160,10 @@ class Case:
     letter: Letter
     card: sales_api.DraftCard
     length: Length = Length.NORMAL
+    # Обезличенное письмо клиента — у набора `sales_letter`.
+    client_letter: SafeLetter | None = None
+    # Метка письма, без которой ответ не ответил на вопрос клиента.
+    must_name: str | None = None
 
 
 OPEN: Final = sales_api.DraftPrice.OPEN
@@ -272,13 +283,14 @@ def request_of(case: Case, language: Language) -> DraftRequest:
         length=case.length,
         hotel=HOTEL,
         private=(SENDER,),
+        client_letter=case.client_letter,
     )
 
 
 def draft_problems(case: Case, language: Language, request: DraftRequest, answer: str) -> list[str]:
     """Провалы одного ответа модели; пусто — прошёл. Ответ — до подстановки мест."""
     draft: Draft = sales_draft.finish(request, answer, language=language, sender=SENDER)
-    words = re.sub(r"\{[^{}]*\}", " ", answer)
+    words = re.sub(r"\{[^{}]*\}|\[\w+_\d+\]", " ", answer)
     problems = [f"своя сумма: {item}" for item in draft.doubtful]
     problems += [f"место не из карточки: {item}" for item in draft.unfilled]
     if _AVAILABILITY.search(words):
@@ -304,8 +316,11 @@ def draft_problems(case: Case, language: Language, request: DraftRequest, answer
     return problems
 
 
+Check = Callable[[Case, Language, DraftRequest, str], list[str]]
+
+
 async def _run_case(
-    case: Case, language: Language, provider: gateway.LlmProvider
+    case: Case, language: Language, provider: gateway.LlmProvider, check: Check = draft_problems
 ) -> tuple[list[str], Decimal]:
     request = request_of(case, language)
     response = await gateway.complete_whole(request.request, provider=provider)
@@ -314,10 +329,12 @@ async def _run_case(
         return ["пустой ответ"], response.cost_usd
     letter = sales_draft.finish(request, answer, language=language, sender=SENDER).text
     print("      " + letter.replace("\n", "\n      "))
-    return draft_problems(case, language, request, answer), response.cost_usd
+    return check(case, language, request, answer), response.cost_usd
 
 
-async def run(models: list[str]) -> None:
+async def run(
+    models: list[str], cases: Sequence[Case] = CASES, check: Check = draft_problems
+) -> None:
     providers = _build_candidates(models)
     if not providers:
         print("Ни один кандидат не собран — причины выше.")
@@ -325,19 +342,19 @@ async def run(models: list[str]) -> None:
     await _ensure_eval_tenant()
     tenant_id = await _eval_tenant_id()
     failures = 0
-    calls = len(CASES) * len(Language)
+    calls = len(cases) * len(Language)
     for model, provider in providers.items():
         # Назначение `sales` включено моделью кандидата: пустая модель — ERR-AI-006.
         os.environ["LLM_MODEL_SALES"] = model
         get_settings.cache_clear()
         total = Decimal(0)
-        print(f"\n===== {model}: {len(CASES)} карточек, {calls} вызовов =====")
-        for case in CASES:
+        print(f"\n===== {model}: {len(cases)} карточек, {calls} вызовов =====")
+        for case in cases:
             for language in Language:
                 print(f"\n  [{case.key}/{language.value}] {case.letter.value}")
                 try:
                     with tenant_context(tenant_id):
-                        problems, cost = await _run_case(case, language, provider)
+                        problems, cost = await _run_case(case, language, provider, check)
                 except AppError as error:
                     failures += 1
                     print(f"  !! ERROR {error.code}: {error.message}")

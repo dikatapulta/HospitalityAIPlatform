@@ -10,6 +10,7 @@
   {% for key, text in draft.messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
   <h2 class="section-title">{{ t.title }}</h2>
   <p class="hint">{{ t.hint }}</p>
+  {% if draft.from_letter %}<p class="hint" data-draft-from-letter>{{ t.from_letter }}</p>{% endif %}
   <div class="sales-pair">
     <label>{{ t.letter }}
       <select name="letter">

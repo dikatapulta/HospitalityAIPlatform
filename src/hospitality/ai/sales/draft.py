@@ -2,10 +2,13 @@
 
 Один вызов `complete_whole(purpose="sales")` с промптом `sales_draft_v1`. Модели уходят поля
 карточки: вид запроса, даты, строки расчёта, условия и «чего не хватает», — без имён, названий и
-контактов; слова запроса и письмо клиента не уходят вовсе. Вместо имён и сумм модель пишет места
-в фигурных скобках ({контакт}, {клиент}, {итог}), а подставляет их программа — здесь, после
-ответа. Текст условий или строки, где нашлось имя, название или контакт (`privacy.py`), тоже
-становится местом. Сумм модель не видит; написала свою — пометка «Проверьте суммы» (`sums.py`).
+контактов; слова запроса не уходят вовсе. Вместо имён и сумм модель пишет места в фигурных
+скобках ({контакт}, {клиент}, {итог}), а подставляет их программа — здесь, после ответа. Текст
+условий или строки, где нашлось имя, название или контакт (`privacy.py`), тоже становится
+местом. Сумм модель не видит; написала свою — пометка «Проверьте суммы» (`sums.py`).
+
+«Ответ на письмо клиента» (spec 0100 §10, #1530): к карточке — последнее письмо клиента, только
+обезличенное (`letter.py`); метку [ИМЯ_1] программа меняет на значение тем же проходом.
 
 Ответ — предложение менеджеру: правит и отправляет он (P-9), инструмента «отправить» у модели
 нет. «Короче» и «Подробнее» — новый черновик по той же карточке, а не правка прежнего: текст с
@@ -25,6 +28,7 @@ from typing import Final
 
 from hospitality.ai.gateway import api as gateway
 from hospitality.ai.prompts import load_prompt
+from hospitality.ai.sales.letter import SafeLetter
 from hospitality.ai.sales.privacy import is_private
 from hospitality.ai.sales.sums import doubtful_sums
 from hospitality.modules.sales import api as sales_api
@@ -34,6 +38,8 @@ from hospitality.shared.logging import get_logger
 logger = get_logger(module=__name__)
 
 PROMPT_NAME: Final = "sales_draft_v1"
+# Добавка к промпту, когда в запросе есть письмо клиента.
+LETTER_PROMPT_NAME: Final = "sales_draft_letter_v1"
 # Письмо — до ≈ 500 токенов, остальное — мышление Sonnet 5 из того же лимита (#1256); обрыв —
 # один повтор вдвое и без мышления (`complete_whole`).
 MAX_TOKENS: Final = 1500
@@ -43,9 +49,11 @@ Price = sales_api.DraftPrice
 
 
 class Letter(enum.StrEnum):
-    """Что писать: ответ на запрос, напоминание о предложении, первое письмо от отеля."""
+    """Что писать: ответ на запрос, ответ на последнее письмо клиента (модель видит его текст
+    обезличенным), напоминание о предложении, первое письмо от отеля."""
 
     REPLY = "reply"
+    CLIENT_LETTER = "client_letter"
     REMINDER = "reminder"
     FIRST = "first"
 
@@ -64,6 +72,7 @@ class Length(enum.StrEnum):
 
 _LETTERS: Final = {
     Letter.REPLY: "ответ на запрос клиента",
+    Letter.CLIENT_LETTER: "ответ на письмо клиента, оно в блоке <letter>",
     Letter.REMINDER: "напоминание о предложении, на которое клиент не ответил",
     Letter.FIRST: "первое письмо: отель пишет первым, клиент ещё ничего не спрашивал",
 }
@@ -97,7 +106,9 @@ _REGARDS: Final = {
     Language.KK: "Құрметпен,",
     Language.EN: "Kind regards,",
 }
-_PLACE: Final = re.compile(r"\{\s*([^{}\n]{1,40}?)\s*\}")
+# Место карточки — {контакт}; метка письма — [ИМЯ_1], вторая группа. Выдуманную метку
+# ([NAME_2]) ловит она же: подставить нечего — «Впишите сами».
+_PLACE: Final = re.compile(r"\{\s*([^{}\n]{1,40}?)\s*\}|(\[\w{2,12}_\d{1,4}\])")
 _BLANK_LINES: Final = re.compile(r"\n{3,}")
 
 
@@ -106,9 +117,17 @@ class DraftRequest:
     """Запрос к модели и то, что программа подставит в ответ."""
 
     request: gateway.LlmRequest
-    # Содержимое сообщения — «Что видела модель» на экране.
-    seen: str
+    # Строки карточки — с ними сверяются проценты ответа.
+    card: str
     fills: dict[str, str]
+    letter: SafeLetter | None = None
+
+    @property
+    def seen(self) -> str:
+        """Содержимое сообщения — «Что видела модель» на экране."""
+        if self.letter is None:
+            return self.card
+        return f"{self.card}\n\nПисьмо клиента:\n{self.letter.text}"
 
 
 @dataclass(frozen=True)
@@ -168,9 +187,13 @@ def build_request(  # noqa: PLR0913 — карточка и четыре выб�
     length: Length,
     hotel: str,
     private: Iterable[str] = (),
+    client_letter: SafeLetter | None = None,
 ) -> DraftRequest:
     """Запрос черновика — один на кабинет и на evals. `private` — имена, которых нет в
-    карточке: сотрудники отеля."""
+    карточке: сотрудники отеля. `client_letter` — обезличенное письмо, ровно у
+    `Letter.CLIENT_LETTER`."""
+    if (letter is Letter.CLIENT_LETTER) is not (client_letter is not None):
+        raise ValueError("client letter goes with Letter.CLIENT_LETTER only")
     facts = _Facts(language, (hotel, *card.private, *private))
     facts.place("отель", hotel)
     facts.add("Письмо", _LETTERS[letter])
@@ -197,16 +220,21 @@ def build_request(  # noqa: PLR0913 — карточка и четыре выб�
         _add_offer(facts, card)
     if letter is not Letter.FIRST and (missing := missing_details(card)):
         facts.add("Чего не хватает, спроси", "; ".join(missing))
-    seen = facts.text()
+    text = facts.text()
+    system, content = load_prompt(PROMPT_NAME), f"<card>\n{text}\n</card>"
+    if client_letter is not None:
+        system = f"{system.rstrip()}\n\n{load_prompt(LETTER_PROMPT_NAME)}"
+        content = f"{content}\n\n<letter>\n{client_letter.text}\n</letter>"
     return DraftRequest(
         request=gateway.LlmRequest(
-            system=load_prompt(PROMPT_NAME),
-            messages=[gateway.LlmMessage(role="user", content=f"<card>\n{seen}\n</card>")],
+            system=system,
+            messages=[gateway.LlmMessage(role="user", content=content)],
             max_tokens=MAX_TOKENS,
             purpose="sales",
         ),
-        seen=seen,
+        card=text,
         fills=facts.fills,
+        letter=client_letter,
     )
 
 
@@ -245,17 +273,22 @@ def finish(draft: DraftRequest, answer: str, *, language: Language, sender: str)
     unfilled: list[str] = []
 
     def fill(match: re.Match[str]) -> str:
-        name = " ".join(match.group(1).casefold().split())
-        if name in draft.fills:
-            return draft.fills[name]
-        unfilled.append(match.group(0))
-        return match.group(0)
+        """Один проход: место или метка внутри подставленного значения не раскрывается."""
+        if match.group(1) is None:
+            value = draft.letter.value_of(match.group(0)) if draft.letter else None
+        else:
+            value = draft.fills.get(" ".join(match.group(1).casefold().split()))
+        if value is None:
+            unfilled.append(match.group(0))
+            return match.group(0)
+        return value
 
     text = _BLANK_LINES.sub("\n\n", _PLACE.sub(fill, answer)).strip()
     signature = "\n".join((_REGARDS[language], sender, draft.fills["отель"]))
     return Draft(
         text=f"{text}\n\n{signature}",
-        doubtful=doubtful_sums(answer, draft.seen),
+        # Процент из письма клиента («просим скидку 20 %») — не условие отеля: он под вопросом.
+        doubtful=doubtful_sums(answer, draft.card),
         unfilled=tuple(dict.fromkeys(unfilled)),
         seen=draft.seen,
     )

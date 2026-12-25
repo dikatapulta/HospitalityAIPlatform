@@ -41,6 +41,7 @@ from hospitality.integrations.mailbox import FakeMailboxAdapter
 from hospitality.integrations.market_report import FakeMarketReportAdapter
 from hospitality.integrations.payments import FakePaymentAdapter
 from hospitality.integrations.pms import FakePmsAdapter
+from hospitality.integrations.text_anonymizer import FakeTextAnonymizerAdapter
 from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
 from hospitality.platform import staff_credentials
@@ -59,6 +60,7 @@ from hospitality.shared.ports.market_report import (
 )
 from hospitality.shared.ports.payments import payments_or_none, set_payments
 from hospitality.shared.ports.pms import pms_or_none, set_pms
+from hospitality.shared.ports.text_anonymizer import set_text_anonymizer, text_anonymizer_or_none
 from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
@@ -568,6 +570,18 @@ def fake_mailbox() -> Iterator[FakeMailboxAdapter]:
     finally:
         if previous is not None:
             set_mailbox(previous)
+
+
+@pytest.fixture
+def fake_text_anonymizer() -> Iterator[FakeTextAnonymizerAdapter]:
+    """Fake обезличивания текста в порту (spec 0100 §10); прежнее значение — обратно."""
+    previous = text_anonymizer_or_none()
+    adapter = FakeTextAnonymizerAdapter()
+    set_text_anonymizer(adapter)
+    try:
+        yield adapter
+    finally:
+        set_text_anonymizer(previous)
 
 
 @pytest.fixture

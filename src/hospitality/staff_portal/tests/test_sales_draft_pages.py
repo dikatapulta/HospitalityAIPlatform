@@ -5,6 +5,8 @@
 своего пункта бланка (403 до модели) и у «смотрит» (403).
 """
 
+# ruff: noqa: F811
+
 from __future__ import annotations
 
 import json
@@ -12,7 +14,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, Protocol
 
 import pytest
 from fastapi import FastAPI
@@ -27,6 +29,7 @@ from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.staff_sales_access import set_member_sales_access
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
+from hospitality.shared.ports.mailbox import IncomingMail, MailboxPort, set_mailbox
 from hospitality.staff_portal import ai_consent, sales_draft
 from hospitality.staff_portal.sales_draft_api import get_sales_draft_provider
 from hospitality.staff_portal.tests.conftest import (
@@ -34,6 +37,11 @@ from hospitality.staff_portal.tests.conftest import (
     HOTEL_SLUG,
     PortalHotel,
     submit_login,
+)
+from tests.conftest import (  # noqa: F401  (фикстуры)
+    fake_file_storage,
+    fake_mailbox,
+    fake_text_anonymizer,
 )
 from tests.test_staff_auth import create_staff_user, unique_login
 
@@ -45,6 +53,8 @@ BUTTON = "data-sales-draft"
 SELLER = "Марина Продажникова"
 COMPANY = "ТОО «Ромашка Трэвел»"
 CONTACT = "Пётр Образцов"
+MAIL = "p.obraztsov@client.test"
+BOX = "sales@hotel.test"
 SUMMARY = "Просят цену для Ромашки, звонил Образцов"
 CHOICE = {"letter": "reply", "language": "ru"}
 
@@ -140,7 +150,7 @@ async def _card(client: AsyncClient, hotel: PortalHotel, **sales: Any) -> Card:
     client_id = (await post("/clients", {"kind": "agency", "name": COMPANY}))["id"]
     await post(
         f"/clients/{client_id}/contacts",
-        {"full_name": CONTACT, "phone": "+7 701 000 00 00", "language": "en"},
+        {"full_name": CONTACT, "phone": "+7 701 000 00 00", "email": MAIL, "language": "en"},
     )
     check_in = utc_now().date() + timedelta(days=60)
     dates = {
@@ -178,7 +188,8 @@ async def test_draft_hides_names_from_the_model_and_returns_them_to_the_manager(
     page = (await browser.get(card.href)).text
     assert BUTTON in page and "built-in method" not in page
     for key, label in sales_draft.TEXTS.items():  # каждая надпись — на странице
-        assert label in page or key == "insert", key  # «Вставить в письмо» — только с ящиком
+        # «Вставить в письмо» — только с ящиком, подсказка о письме — только со своим режимом.
+        assert (label in page) is (key not in {"insert", "from_letter"}), key
     assert '<option value="en" selected>English</option>' in page  # язык контактного лица
     checked = f"{card.action.removesuffix('/draft')}/availability"
     assert (await browser.post(checked, json={}, headers=SAME_ORIGIN)).status_code == 200
@@ -312,6 +323,158 @@ async def test_action_needs_the_same_origin_and_known_choices(
     assert (await card.propose(language="de")).status_code == 422
     unknown = card.action.replace(card.action.split("/")[-2], str(uuid.uuid4()))
     assert (await Card(browser, card.href, unknown).propose()).status_code == 404
+
+
+# --- «Ответ на письмо клиента» (spec 0100 §10; #1530) ------------------------
+
+BY_LETTER = 'value="client_letter"'
+FROM_LETTER = {"letter": "client_letter"}
+CLIENT_TEXT = f"Марина, нас 38 гостей. Можно ли поздний выезд? {CONTACT}, +7 701 000 00 00"
+
+
+class MailboxJournal(MailboxPort, Protocol):
+    def deliver(self, tenant_id: uuid.UUID, mailbox: str, mail: IncomingMail) -> None: ...
+
+
+@pytest.fixture
+def letter_env(draft_env: pytest.MonkeyPatch, fake_file_storage: object) -> pytest.MonkeyPatch:
+    """Выключатель режима — до `app`: обезличиватель кладёт в порт composition root. Ключ, которым
+    шифруются письма, — у фикстуры хранилища."""
+    draft_env.setenv("ENABLE_SALES_DRAFT_FROM_LETTER", "true")
+    get_settings.cache_clear()
+    return draft_env
+
+
+async def _card_with_letter(
+    client: AsyncClient, hotel: PortalHotel, mailbox: MailboxJournal, text: str = CLIENT_TEXT
+) -> Card:
+    """Карточка и письмо контактного лица: разбор почты кладёт его в этот запрос."""
+    card = await _card(client, hotel, mailboxes=[{"department": "rooms", "address": BOX}])
+    mail = IncomingMail(
+        message_id="<one@client.test>",
+        from_address=MAIL,
+        to_addresses=(BOX,),
+        subject=f"Группа {COMPANY}",
+        text=text,
+        received_at=utc_now(),
+    )
+    mailbox.deliver(hotel.tenant_id, BOX, mail)
+    await sales_api.sync_mailboxes()
+    return card
+
+
+async def test_letter_reaches_the_model_only_with_tags(
+    letter_env: pytest.MonkeyPatch,
+    app: FastAPI,
+    browser: AsyncClient,
+    portal_hotel: PortalHotel,
+    fake_mailbox: MailboxJournal,
+) -> None:
+    card = await _card_with_letter(browser, portal_hotel, fake_mailbox)
+    page = (await browser.get(card.href)).text
+    assert BY_LETTER in page and sales_draft.TEXTS["from_letter"] in page
+    assert f"{BY_LETTER} selected" not in page  # отдать письмо ИИ решает менеджер
+
+    provider = _answer_with(app, MockTurn(text="Здравствуйте, [ИМЯ_2]! Поздний выезд уточним."))
+    response = await card.propose(**FROM_LETTER)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["text"].startswith(f"Здравствуйте, {CONTACT}! Поздний выезд уточним.")
+    assert (body["unfilled"], body["letter_note"]) == ([], None)
+    [request] = provider.calls
+    sent = json.dumps(request.model_dump(mode="json"), ensure_ascii=False)
+    for secret in ("Ромашк", "Образцов", "Марина", "client.test", "701", SUMMARY):
+        assert secret not in sent
+    assert "нас 38 гостей. Можно ли поздний выезд?" in sent
+    assert "Письмо клиента:" in body["seen"] and "Образцов" not in body["seen"]
+
+
+async def test_other_options_never_send_the_letter(
+    letter_env: pytest.MonkeyPatch,
+    app: FastAPI,
+    browser: AsyncClient,
+    portal_hotel: PortalHotel,
+    fake_mailbox: MailboxJournal,
+) -> None:
+    card = await _card_with_letter(browser, portal_hotel, fake_mailbox)
+    provider = _answer_with(app, MockTurn(text="Здравствуйте!"))
+    assert (await card.propose()).status_code == 200
+    assert "38 гостей" not in provider.calls[0].model_dump_json()
+
+
+async def test_long_letter_is_marked(
+    letter_env: pytest.MonkeyPatch,
+    app: FastAPI,
+    browser: AsyncClient,
+    portal_hotel: PortalHotel,
+    fake_mailbox: MailboxJournal,
+) -> None:
+    card = await _card_with_letter(browser, portal_hotel, fake_mailbox, "слово " * 3000)
+    _answer_with(app, MockTurn(text="Здравствуйте!"))
+    body = (await card.propose(**FROM_LETTER)).json()
+    assert body["letter_note"] == sales_draft.LETTER_CUT_NOTE
+
+
+async def test_broken_anonymizer_sends_nothing(
+    letter_env: pytest.MonkeyPatch,
+    app: FastAPI,
+    browser: AsyncClient,
+    portal_hotel: PortalHotel,
+    fake_mailbox: MailboxJournal,
+    fake_text_anonymizer: Any,
+) -> None:
+    card = await _card_with_letter(browser, portal_hotel, fake_mailbox)
+    provider = _answer_with(app, MockTurn(text="Здравствуйте!"))
+    fake_text_anonymizer.unavailable = True
+    refused = await card.propose(**FROM_LETTER)
+    assert refused.status_code == 503
+    assert refused.json()["error"]["code"] == "ERR-ANONYMIZER-001"
+    assert provider.calls == []
+    message = sales_draft.MESSAGES["not_anonymized"]
+    assert f'data-msg-not-anonymized="{message}"' in (await browser.get(card.href)).text
+
+
+async def test_without_a_letter_there_is_no_option(
+    letter_env: pytest.MonkeyPatch, app: FastAPI, browser: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    card = await _card(browser, portal_hotel)
+    provider = _answer_with(app, MockTurn(text="Здравствуйте!"))
+    page = (await browser.get(card.href)).text
+    assert BUTTON in page and BY_LETTER not in page
+    refused = await card.propose(**FROM_LETTER)
+    assert refused.json()["error"]["code"] == "ERR-SALES-001"
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize("contour", ["switched_off", "hotel_copy"])
+async def test_mode_is_closed_without_its_switch_and_on_the_hotel_copy(
+    draft_env: pytest.MonkeyPatch,
+    browser: AsyncClient,
+    portal_hotel: PortalHotel,
+    fake_file_storage: object,
+    fake_mailbox: MailboxJournal,
+    contour: str,
+) -> None:
+    """Выключателя нет — режима нет. На копии отеля нет и с выключателем: Fake не подключается."""
+    if contour == "hotel_copy":
+        draft_env.setenv("ENABLE_SALES_DRAFT_FROM_LETTER", "true")
+        draft_env.setenv("SENTRY_ENVIRONMENT", "pilot")
+        get_settings.cache_clear()
+    application = create_app()
+    set_mailbox(fake_mailbox)  # `create_app` поставил свой ящик: без этого письма в карточке нет
+    provider = _answer_with(application, MockTurn(text="Здравствуйте!"))
+    async with AsyncClient(
+        transport=ASGITransport(app=application), base_url="https://test"
+    ) as client:
+        card = await _card_with_letter(client, portal_hotel, fake_mailbox)
+        page = (await client.get(card.href)).text
+        assert "нас 38 гостей" in page  # письмо в карточке есть — дело не в нём
+        assert BUTTON in page and BY_LETTER not in page
+        refused = await card.propose(**FROM_LETTER)
+        assert refused.status_code == 404
+        assert "ERR-SALES-001" not in refused.text  # «письма нет» — тоже 404
+    assert provider.calls == []
 
 
 def test_consent_chip_and_form_point_appear_with_the_switch(

@@ -54,6 +54,8 @@ managed-scraper.
   ``modules/sales`` через порт PMS, кладёт сюда ``set_sales_pms_report_ages()`` (ERR-SALES-080).
 - Новости города (``sales_news_feeds_total``, ``sales_news_ratings_total``, spec 0100 §7,
   #1524) — счётчики воркера: чтения лент зовёт ``modules/sales``, оценки — ``ai/sales``.
+- Письма клиентов, обезличенные перед моделью (``sales_letters_anonymized_total``, spec 0100
+  §10, #1530) — зовёт ``ai/sales/letter.py`` в приложении.
 - Невзятые дольше срока команды заявки по тенантам (``service_requests_forgotten``,
   issue #1050, ERR-OPS-025) — тем же путём: сроки служб — в конфиге тенанта,
   считает ``staff_portal/unclaimed_watch.py``, кладёт сюда ``set_forgotten_requests()``.
@@ -485,6 +487,12 @@ sales_market_reports_total = Counter(
 sales_news_feeds_total = Counter(
     "sales_news_feeds_total",
     "Чтения лент новостей города (spec 0100 §7): read | failed (ERR-SALES-100)",
+    labelnames=("outcome",),
+)
+sales_letters_anonymized_total = Counter(
+    "sales_letters_anonymized_total",
+    "Письма клиентов перед моделью (spec 0100 §10): done — обезличено | failed — обезличиватель "
+    "не ответил, модели ничего не ушло (ERR-ANONYMIZER-001)",
     labelnames=("outcome",),
 )
 sales_news_ratings_total = Counter(
@@ -1060,6 +1068,11 @@ def set_sales_pms_report_ages(ages: Mapping[tuple[str, str], float]) -> None:
 def record_sales_market_report(outcome: str) -> None:
     """Учесть загрузку отчёта о рынке (spec 0100 §8): stored | unreadable."""
     sales_market_reports_total.labels(outcome=outcome).inc()
+
+
+def record_sales_letter_anonymized(outcome: str) -> None:
+    """Учесть обезличивание письма клиента (spec 0100 §10): done | failed."""
+    sales_letters_anonymized_total.labels(outcome=outcome).inc()
 
 
 def record_sales_news_feed(outcome: str) -> None:

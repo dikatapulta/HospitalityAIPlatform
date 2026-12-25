@@ -196,6 +196,7 @@ services:
       ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       ENABLE_SALES_CALENDAR: ${ENABLE_SALES_CALENDAR:-false}
       ENABLE_SALES_DRAFT: ${ENABLE_SALES_DRAFT:-false}
+      ENABLE_SALES_DRAFT_FROM_LETTER: ${ENABLE_SALES_DRAFT_FROM_LETTER:-false}
       # «Новости города» «Продаж» (spec 0100 §7): вкладка — здесь, ленты и оценка — воркер.
       ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
       NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}

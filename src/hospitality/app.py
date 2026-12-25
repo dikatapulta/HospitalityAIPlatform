@@ -34,6 +34,7 @@ from hospitality.integrations.payments import FakePaymentAdapter, build_payments
 from hospitality.integrations.payments.fake_page import build_fake_payment_router
 from hospitality.integrations.pms import build_pms, build_pms_upload_router
 from hospitality.integrations.speech import build_speech
+from hospitality.integrations.text_anonymizer import build_text_anonymizer
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.virus_scan import build_virus_scanner
 from hospitality.integrations.weather import build_weather
@@ -66,6 +67,7 @@ from hospitality.shared.ports.market_report import set_market_report_reader
 from hospitality.shared.ports.payments import set_payments
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.speech import set_speech
+from hospitality.shared.ports.text_anonymizer import set_text_anonymizer
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.virus_scan import set_virus_scanner
 from hospitality.shared.ports.weather import set_weather
@@ -116,6 +118,9 @@ def create_app() -> FastAPI:
     set_time_clock(build_time_clock(get_settings()))
     # Почта отдела продаж (spec 0100 §3): шлёт и читает воркер, кабинет — только плашка.
     set_mailbox(build_mailbox(get_settings()))
+    # Обезличивание письма клиента перед моделью (spec 0100 §10): None — режим снят или Fake
+    # на контуре с живыми письмами.
+    set_text_anonymizer(build_text_anonymizer(get_settings()))
     # Отчёт о рынке (spec 0100 §8): файл руководителя отдела разбирает адаптер порта.
     set_market_report_reader(build_market_report_reader())
     # Онлайн-оплата (spec 0112, ADR-037): None — выключатель снят или копия отеля.

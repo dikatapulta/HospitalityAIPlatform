@@ -14,10 +14,13 @@ from hospitality.modules.sales import api as sales_api
 from hospitality.modules.sales.models import SalesInquiry
 from hospitality.modules.sales.quote_models import SalesQuote
 from hospitality.modules.sales.tests.conftest import (
+    ROOMS_MAILBOX,
     Hotel,
+    MailboxJournal,
     configure,
     create,
     hotel_today,
+    letter,
     make_hotel,
     quote_draft,
     rooms_inquiry,
@@ -106,6 +109,52 @@ async def test_booking_by_agreement_needs_no_approval_and_a_cheaper_one_does(
         }
         await sales_api.save_quote_draft(hotel.rooms, booking.id, quote_draft(4, price="20000"))
         assert await _price(hotel, booking.id) is Price.UNAPPROVED
+
+
+async def test_last_letter_of_the_client_is_read_for_the_answer(
+    mail_hotel: Hotel, fake_mailbox: MailboxJournal
+) -> None:
+    """Берётся последнее входящее: ни письмо отеля, ни более старое; без письма — 001."""
+    with tenant_context(mail_hotel.tenant_id):
+        client = await sales_api.create_client(
+            mail_hotel.rooms,
+            sales_api.ClientCreate(kind=sales_api.ClientKind.PRIVATE, name="Айгерим Образцова"),
+        )
+        contact = sales_api.ContactInput(full_name="Айгерим", email="client@company.test")
+        await sales_api.add_contact(mail_hotel.rooms, client.id, contact)
+        inquiry = await sales_api.create_inquiry(
+            mail_hotel.rooms, rooms_inquiry(30, client_id=client.id)
+        )
+        assert not await sales_api.has_client_letter(mail_hotel.rooms, inquiry.id)
+        with pytest.raises(AppError) as error:
+            await sales_api.get_client_letter(mail_hotel.rooms, inquiry.id)
+        assert error.value.code == sales_api.ERR_SALES_NOT_FOUND
+    for key, minutes_ago in (("new", 5), ("old", 50)):
+        mail = letter(key, subject=f"Тема {key}", text=f"Письмо {key}", minutes_ago=minutes_ago)
+        fake_mailbox.deliver(mail_hotel.tenant_id, ROOMS_MAILBOX, mail)
+    await sales_api.sync_mailboxes()
+    with tenant_context(mail_hotel.tenant_id):
+        await sales_api.send_mail(
+            mail_hotel.rooms,
+            inquiry.id,
+            sales_api.MailDraft(to=["client@company.test"], subject="Ответ", text="От отеля"),
+        )
+        found = await sales_api.get_client_letter(mail_hotel.rooms, inquiry.id)
+        assert (found.subject, found.text) == ("Тема new", "Письмо new")
+        assert set(found.addresses) == {"client@company.test", ROOMS_MAILBOX}
+        assert "Письмо new" not in repr(found)
+        assert await sales_api.has_client_letter(mail_hotel.rooms, inquiry.id)
+        for actor, code in (
+            (mail_hotel.viewer, sales_api.ERR_SALES_FORBIDDEN),
+            (mail_hotel.events, sales_api.ERR_SALES_NOT_FOUND),
+        ):
+            with pytest.raises(AppError) as error:
+                await sales_api.get_client_letter(actor, inquiry.id)
+            assert error.value.code == code
+        # Частный заказчик — человек, а не название.
+        known = (await sales_api.get_draft_card(mail_hotel.rooms, inquiry.id)).known
+        assert set(known.people) == {"Айгерим Образцова", "Айгерим"}
+        assert known.organizations == ()
 
 
 async def test_group_gets_no_agreement_terms(hotel: Hotel) -> None:

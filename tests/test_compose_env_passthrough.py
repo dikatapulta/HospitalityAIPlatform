@@ -76,6 +76,7 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_SALES_CALENDAR",
             # «Предложить ответ» (spec 0098 §7): карточка запроса — только app.
             "ENABLE_SALES_DRAFT",
+            "ENABLE_SALES_DRAFT_FROM_LETTER",
             "DEMO_MENTOR_URL",
             "DEMO_CODEX_URL",
             "DEMO_3D_URL",
