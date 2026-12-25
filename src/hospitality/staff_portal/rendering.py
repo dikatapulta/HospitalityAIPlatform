@@ -113,6 +113,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("checkin.js", _JS, "checkin_js_version"),
     # Страница заселения (кабинет v3, #641): форма, панели и карточка комнаты.
     ("checkin.css", _CSS, "checkin_css_version"),
+    # Листки по броням (spec 0101 §5): страница сама открывает печать.
+    ("arrival_slips.js", _JS, "arrival_slips_js_version"),
     # «Сотрудники»: общее приглашения по одному и списком (spec 0072 §4) — первым.
     ("team_common.js", _JS, "team_common_js_version"),
     ("team_unsaved.js", _JS, "team_unsaved_js_version"),
