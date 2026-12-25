@@ -350,9 +350,17 @@ from hospitality.modules.sales.retention import (
 from hospitality.modules.sales.rooming import (
     ERR_SALES_ROOMING_UNREADABLE,
     get_rooming_diff,
-    mark_rooming_pms,
     upload_rooming,
 )
+from hospitality.modules.sales.rooming_export import (
+    ERR_SALES_ROOMING_FILE_REFUSED,
+    PmsFix,
+    RoomingFileProblem,
+    RoomingFileState,
+    export_rooming_file,
+    rooming_file_state,
+)
+from hospitality.modules.sales.rooming_marks import mark_rooming_pms
 from hospitality.modules.sales.rooming_parse import TEMPLATE_HEADERS
 from hospitality.modules.sales.schemas import (
     AvailabilityCheckRead,
@@ -481,6 +489,7 @@ __all__ = [
     "ERR_SALES_REFUND_WITHOUT_MONEY",
     "ERR_SALES_RELEASE_FAILED",
     "ERR_SALES_ROLE_CLIENT",
+    "ERR_SALES_ROOMING_FILE_REFUSED",
     "ERR_SALES_ROOMING_UNREADABLE",
     "ERR_SALES_SALE_LINES_REFUSED",
     "ERR_SALES_SETTING_MISSING",
@@ -609,6 +618,7 @@ __all__ = [
     "PaymentWaiver",
     "PersonMatches",
     "PersonQuery",
+    "PmsFix",
     "PmsMark",
     "PmsReportState",
     "PmsRowStatus",
@@ -637,6 +647,8 @@ __all__ = [
     "RoomLineInput",
     "RoomingChange",
     "RoomingDiff",
+    "RoomingFileProblem",
+    "RoomingFileState",
     "RoomingRemark",
     "RoomingRemarkCode",
     "RoomingRowRead",
@@ -716,6 +728,7 @@ __all__ = [
     "erase_person",
     "expire_quotes",
     "export_invoice_data",
+    "export_rooming_file",
     "export_sale_lines",
     "find_inquiry_id",
     "find_person",
@@ -792,6 +805,7 @@ __all__ = [
     "retry_mail",
     "return_quote",
     "revise_quote",
+    "rooming_file_state",
     "revoke_calendar",
     "round_amount",
     "run_task_rules",
