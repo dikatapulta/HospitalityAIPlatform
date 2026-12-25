@@ -22,6 +22,7 @@ from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.staff_portal import sales
+from hospitality.staff_portal.sales_payment_links import milestone_links, refund_views
 from hospitality.staff_portal.sales_views import (
     base_path,
     client_names,
@@ -64,6 +65,7 @@ SOURCE_LABELS: Final = {
     sales_api.ReceiptSource.PROVIDER: "от платёжного провайдера",
 }
 HINT_REASONS: Final = {
+    sales_api.HintReason.PAYMENT_LINK: "клиент заплатил по ссылке этой вехи",
     sales_api.HintReason.INVOICE_NUMBER: "номер счёта есть в назначении платежа",
     sales_api.HintReason.PAYER_AND_AMOUNT: "плательщик и сумма совпадают",
 }
@@ -128,8 +130,10 @@ def receipt_view(
     numbers: dict[uuid.UUID, int],
     *,
     base: str,
+    refund: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Поступление одной карточкой — в запросе и во вкладке «Деньги»."""
+    """Поступление одной карточкой — в запросе и во вкладке «Деньги»; `refund` — «Вернуть
+    клиенту» у оплаты по ссылке (`sales_payment_links.refund_views`)."""
     can_work = actor.works_anywhere
     hands = can_work or _confirmer(actor)
     received = receipt.state is sales_api.ReceiptState.RECEIVED
@@ -190,12 +194,18 @@ def receipt_view(
         if hands and received
         else [],
         "confirm": confirm,
+        "refund": refund,
         "foreign": hands and received and receipt.inquiry_id is None and not receipt.allocations,
     }
 
 
 def _payment(
-    item: sales_api.PaymentRead, today_overdue: bool, *, can_work: bool, can_waive: bool
+    item: sales_api.PaymentRead,
+    today_overdue: bool,
+    links: dict[str, Any],
+    *,
+    can_work: bool,
+    can_waive: bool,
 ) -> dict[str, Any]:
     waived = f"Продолжить без полной оплаты: {item.waive_reason}" if item.waived_at else None
     refund = item.kind is Kind.REFUND
@@ -209,6 +219,7 @@ def _payment(
         "memo": f"записка № {item.memo_number}" if item.memo_number else "",
         "waived": waived,
         "closed": item.closed,
+        "links": links,
         "edit": can_work and not refund,
         "waive": can_waive and not refund and not item.closed,
         "form": {
@@ -238,7 +249,12 @@ async def card_money(
     others: list[sales_api.ReceiptRead] = []
     if can_work:
         others = await sales_api.list_receipts(actor, read.department, Queue.NO_INQUIRY)
-    receipts = [receipt_view(r, actor, config, names, numbers, base=base) for r in data.receipts]
+    links = await sales_api.inquiry_payment_links(actor, read.id)
+    refunds = await refund_views(actor, data.receipts)
+    receipts = [
+        receipt_view(r, actor, config, names, numbers, base=base, refund=refunds.get(r.id))
+        for r in data.receipts
+    ]
     plan = None
     if data.plan_difference:
         plan = PLAN_LINE.format(
@@ -267,6 +283,7 @@ async def card_money(
             _payment(
                 p,
                 p.due_date < today,
+                milestone_links(links.get(p.id), config, can_revoke=read.editable),
                 can_work=can_work,
                 can_waive=open_ and actor.can(Permission.APPROVE_PRICE, read.department),
             )
@@ -342,9 +359,11 @@ async def tab_context(
             for d in await sales_api.list_debts(actor, current)
         ]
     else:
+        found = await sales_api.list_receipts(actor, current, Queue(show))
+        refunds = await refund_views(actor, found)
         receipts = [
-            receipt_view(r, actor, config, names, numbers, base=base)
-            for r in await sales_api.list_receipts(actor, current, Queue(show))
+            receipt_view(r, actor, config, names, numbers, base=base, refund=refunds.get(r.id))
+            for r in found
         ]
     queue_href = f"{base}/money?dept={current.value}&show="
     return {

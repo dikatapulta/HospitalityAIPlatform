@@ -23,6 +23,8 @@ QuoteEvent = sales_api.QuoteEvent
 
 EMPTY: Final = "Пока здесь только сам запрос."
 PROGRAM: Final = "программа"
+# Оплату по ссылке записал не сотрудник: в истории автор — провайдер (spec 0100 §6).
+PROVIDER: Final = "платёжный провайдер"
 BEHALF: Final = "{name} за {behalf}"
 NOTE_KINDS: Final = {
     sales_api.NoteKind.CALL: "Звонок",
@@ -243,7 +245,9 @@ def timeline_rows(
     rows = []
     for entry in timeline.entries:
         title, detail = _RENDER[entry.kind](entry, ctx)
-        who = names.get(entry.user_id, "сотрудник") if entry.user_id else PROGRAM
+        from_provider = entry.receipt_source is sales_api.ReceiptSource.PROVIDER
+        nobody = PROVIDER if from_provider else PROGRAM
+        who = names.get(entry.user_id, "сотрудник") if entry.user_id else nobody
         if entry.on_behalf_of_user_id:
             who = BEHALF.format(name=who, behalf=names.get(entry.on_behalf_of_user_id, ""))
         link = entry.other_inquiry_id if entry.kind in (Kind.MERGE, Kind.MOVE) else None

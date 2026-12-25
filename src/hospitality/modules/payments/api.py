@@ -15,6 +15,7 @@ from hospitality.modules.payments.events import PaymentAmountDiffers, PaymentSuc
 from hospitality.modules.payments.models import PaymentPurpose
 from hospitality.modules.payments.notifications import reconcile_pending_payments
 from hospitality.modules.payments.refunds import refund_payment
+from hospitality.modules.payments.return_page import router as return_page_router
 from hospitality.modules.payments.router import deliver_to_notification_url, router
 from hospitality.modules.payments.schemas import (
     PaymentLinkRead,
@@ -66,6 +67,7 @@ __all__ = [
     "online_payments_enabled",
     "reconcile_pending_payments",
     "refund_payment",
+    "return_page_router",
     "router",
     "start_payment",
 ]

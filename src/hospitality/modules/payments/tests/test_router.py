@@ -15,6 +15,7 @@ from httpx import ASGITransport, AsyncClient
 
 from hospitality.app import create_app
 from hospitality.modules.payments import api as payments_api
+from hospitality.modules.payments.return_page import RETURN_TEXTS
 from hospitality.modules.payments.tests.conftest import FakePayments, order_payment
 from hospitality.shared.ports.payments import payments_or_none
 from hospitality.shared.tenancy import tenant_context
@@ -43,6 +44,16 @@ async def _paid_notification(hotel: uuid.UUID) -> tuple[uuid.UUID, bytes, dict[s
     assert provider_id is not None
     signed = fake.pay(provider_id)
     return start.reference_id, signed.body, signed.headers
+
+
+async def test_return_page_promises_nothing_about_the_payment(
+    fake_payments: FakePayments, client: AsyncClient
+) -> None:
+    page = await client.get("/payments/return?status=paid")
+    assert page.status_code == 200
+    for lang, title, _ in RETURN_TEXTS:
+        assert f'lang="{lang}"' in page.text and title in page.text
+    assert "Если вы оплатили" in page.text and "status" not in page.text
 
 
 async def test_webhook_records_once(

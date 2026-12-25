@@ -1,7 +1,9 @@
 {# Карточка запроса: «Деньги» (spec 0107 §3–§5, #1642). Контекст — sales_money.card_money (None —
    сотрудник не видит денег отдела, раздела нет); path — адрес действий запроса. Строка денег,
    вехи («Оплачено {x} из {y}», правка, «Продолжить без полной оплаты»), поступления и формы
-   «Отнести к вехе…» и «Добавить поступление». Поступление — макрос _sales_receipt.html. #}
+   «Отнести к вехе…» и «Добавить поступление». Поступление — макрос _sales_receipt.html, ссылка
+   на оплату у вехи — макрос _sales_payment_link.html. #}
+{% from "_sales_payment_link.html" import payment_links %}
 {% from "_sales_receipt.html" import receipt_card, receipt_form %}
 {% if money %}
 <section class="card page-section">
@@ -17,6 +19,7 @@
     <li class="sales-money-item">
       <span><strong>{{ p.title }}</strong> · {{ p.paid }} · {% if p.overdue %}<span class="sales-mark">{{ p.due }}</span>{% else %}{{ p.due }}{% endif %}{% if p.invoice %} · {{ p.invoice }}{% endif %}{% if p.memo %} · {{ p.memo }}{% endif %}</span>
       {% if p.waived %}<p class="hint">{{ p.waived }}</p>{% endif %}
+      {{ payment_links(p.links, p.id) }}
       {% if p.edit or p.waive %}
       <div class="sales-actions">
         {% if p.edit %}<button type="button" class="btn btn-ghost" data-toggle="payment-{{ p.id }}" aria-expanded="false">Поправить</button>{% endif %}

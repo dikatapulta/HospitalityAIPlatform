@@ -1,0 +1,25 @@
+{# Ссылка на оплату у вехи (spec 0100 §6, #1528) — строка «Вехи оплаты» раздела «Деньги».
+   Контекст — sales_payment_links.milestone_links. «Ссылка на оплату» и «Отозвать ссылку» —
+   button[data-sales-act]; «Скопировать ссылку» — button[data-sales-copy] берёт адрес из поля
+   [data-copy-source] своего блока [data-copy-box]. #}
+{% macro payment_links(links, payment_id) %}
+{% for link in links["items"] %}
+<div data-copy-box>
+  <p class="{{ 'sales-mark' if link.warn else 'hint' }}">{{ link.text }}</p>
+  {% if link.url %}
+  <label class="field">Адрес ссылки<input type="text" readonly value="{{ link.url }}" data-copy-source></label>
+  <p class="hint">{{ links.hint }}</p>
+  {% if links.training %}<p class="sales-mark">{{ links.training }}</p>{% endif %}
+  {% endif %}
+  {% if link.url or link.revoke %}
+  <div class="sales-actions">
+    {% if link.url %}<button type="button" class="btn btn-secondary" data-sales-copy>Скопировать ссылку</button>{% endif %}
+    {% if link.revoke %}<button type="button" class="btn btn-ghost" data-sales-act data-path="/payment-links/{{ link.id }}/revoke" data-confirm="{{ link.revoke }}">Отозвать ссылку</button>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+{% if links.issue %}
+<div class="sales-actions"><button type="button" class="btn btn-secondary" data-sales-act data-path="/payments/{{ payment_id }}/link">{{ links.issue }}</button></div>
+{% endif %}
+{% endmacro %}
