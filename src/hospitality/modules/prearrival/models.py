@@ -2,7 +2,7 @@
 
 Будущий заезд — не проживание: `Stay` до заселения не заводится. Приглашение к заезду —
 запись о брони из отчёта заездов Opera; ссылки заезда — его токены (в БД — SHA-256, канон
-секретов ADR-008). Адреса почты в таблицах нет: письмо до заезда (#1553) хранит HMAC адреса.
+секретов ADR-008). Адреса почты в таблицах нет: письмо до заезда хранит HMAC адреса (§6).
 Ссылки на `stays` — без FK (граница модулей): `attached_stay_id` — идентификатор, его
 проверяет срок хранения (`retention.py`).
 """
@@ -29,9 +29,30 @@ class InviteState(enum.StrEnum):
 
 
 class MessageState(enum.StrEnum):
-    """Состояние письма до заезда (§6); отправку и её состояния пишет #1553."""
+    """Состояние письма до заезда (§6); пишет шаг `letters.py`."""
 
+    # Письма ещё не было и решения о нём нет.
     NONE = "none"
+    # По отчёту `message_source_id` не пишем (адреса нет, отказ, общий адрес); следующий
+    # отчёт решение пересматривает.
+    SKIPPED = "skipped"
+    # Режим `dry_run`: письмо ушло бы. Включили `auto` — уйдёт, если заезд ещё впереди.
+    DRY_RUN = "dry_run"
+    # Ссылка записана, письмо передаётся; так и осталось — исход неясен, `unknown`.
+    SENDING = "sending"
+    SENT = "sent"
+    # Сервер отказал, письма нет: до трёх повторов за два часа.
+    FAILED = "failed"
+    # Письмо могло уйти: второй раз не шлём.
+    UNKNOWN = "unknown"
+
+
+class LettersEpisode(enum.StrEnum):
+    """Идущий алерт о письмах отеля (§6–§7): один на эпизод, ✅ — на выходе."""
+
+    OVER_CAP = "over_cap"
+    FAILING = "failing"
+    KEY_CHANGED = "key_changed"
 
 
 class LinkDelivery(enum.StrEnum):
@@ -78,8 +99,15 @@ class ArrivalInvite(Base):
     message_state: Mapped[MessageState] = mapped_column(
         _enum_column(MessageState, "arrival_message_state"), default=MessageState.NONE
     )
-    # HMAC-SHA256 адреса (hex): письмо и отказ от писем без адреса в таблице (#1553).
+    # HMAC-SHA256 адреса (hex), на который письмо отправляли: по нему — отказ от писем.
     email_hmac: Mapped[str | None] = mapped_column(String(64))
+    # Сколько раз письмо отправляли; два часа повторов — от первой попытки (§6).
+    message_attempts: Mapped[int] = mapped_column(
+        SmallInteger(), default=0, server_default=sql_text("0")
+    )
+    message_first_attempt_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    message_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    message_source_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
     missed_snapshots: Mapped[int] = mapped_column(
         SmallInteger(), default=0, server_default=sql_text("0")
     )
@@ -125,7 +153,7 @@ class ArrivalLink(Base):
 
 
 class ArrivalOptout(Base):
-    """Отказ от писем до заезда — HMAC адреса (spec 0101 §6–§7); пишет #1553.
+    """Отказ от писем до заезда — HMAC адреса (spec 0101 §6–§7); пишет `optouts.py`.
 
     Ключ HMAC — производный от ключа шифрования полей с меткой назначения и id отеля.
     Бессрочен, пока отель пользуется письмами; удаляется по обращению гостя.
@@ -150,6 +178,8 @@ class PrearrivalSyncState(Base):
     Без неё повтор того же отчёта считал бы пропуск брони дважды. `last_taken_at` — момент
     приёма применённого отчёта, `stale_alerted_at` — эпизод «отчёт заездов устарел»
     (ERR-PREARRIVAL-004, миграция 0140): алерт — на входе, полоса кабинета — пока он идёт.
+    `letters_episode` — идущий алерт о письмах, `letters_key_check` — отпечаток ключа отказов
+    от писем (0149): не совпал — письма стоят до слова основателя (§7).
     """
 
     __tablename__ = "prearrival_sync_state"
@@ -161,3 +191,7 @@ class PrearrivalSyncState(Base):
     last_applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     last_taken_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     stale_alerted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    letters_episode: Mapped[LettersEpisode | None] = mapped_column(
+        _enum_column(LettersEpisode, "arrival_letters_episode")
+    )
+    letters_key_check: Mapped[str | None] = mapped_column(String(64))

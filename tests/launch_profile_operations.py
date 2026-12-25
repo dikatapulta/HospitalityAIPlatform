@@ -81,6 +81,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /operator/login": (404, 404),
     "POST /operator/login": (404, 404),
     "POST /operator/logout": (404, 404),
+    # Отказ от писем до заезда (spec 0101 §6): на копии писем нет, ссылки-заглушки — тоже.
+    "GET /w/{tenant_slug}/b/{token}/letters": (404, 404),
+    "POST /w/{tenant_slug}/b/{token}/letters": (404, 404),
     "GET /showroom/static/{name}": (404, 404),
     "GET /showroom/{tenant_slug}": (404, 404),
     "POST /showroom/{tenant_slug}/access": (422, 422),

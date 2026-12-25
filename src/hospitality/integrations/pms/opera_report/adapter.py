@@ -40,6 +40,7 @@ from typing import Any, Final
 from sqlalchemy import select
 
 from hospitality.integrations.pms.opera_report.arrivals import (
+    load_arrival_contacts,
     load_arrivals,
     parse_arrivals,
     store_arrivals,
@@ -162,6 +163,9 @@ class OperaReportPmsAdapter:
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return await load_arrivals(tenant_id)
+
+    async def fetch_arrival_contacts(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return await load_arrival_contacts(tenant_id)
 
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
         # Отчёт оплат — четвёртый файл (spec 0103 §7); маршрут и разбор — #1567 по образцу
