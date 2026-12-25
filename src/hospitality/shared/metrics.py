@@ -385,6 +385,12 @@ shift_handover_total = Counter(
     "подпись сдающего, принимающего | signed_in_program — закрыта подписями (#1564)",
     labelnames=("tenant_id", "outcome"),
 )
+budget_purchases_settled_total = Counter(
+    "budget_purchases_settled_total",
+    "Закупки, разошедшиеся со своей запиской и доведённые сверкой воркера (spec 0093 §4): "
+    "approved | not_approved | memo_deleted; в норме — ноль",
+    labelnames=("tenant_id", "outcome"),
+)
 shift_handover_unexplained_total = Counter(
     "shift_handover_unexplained_total",
     "Зафиксированные редакции передачи смены с остатком: проверка по карте или по наличным "
@@ -922,6 +928,13 @@ def record_shift_handover_unexplained() -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
+
+
+def record_budget_purchase_settled(outcome: str) -> None:
+    """Учесть закупку, которую довела сверка воркера (зовёт staff_portal, spec 0093 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    budget_purchases_settled_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
 
 
 def set_shift_tails_open(count: int) -> None:
