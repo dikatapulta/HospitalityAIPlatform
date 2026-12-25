@@ -245,7 +245,8 @@ def build_config(
     `staff_chats_by_category`, пара настроек утренней сводки (`daily_summary_chat_id` /
     `daily_summary_local_time`), справочник отеля `hotel_facts`, флаг справочника
     города `city_guide_enabled` (spec 0085 §5), флаг раздела
-    «Наставник» `mentor_enabled` (spec 0048 §2) с настройками его экзамена (§12), флаг
+    «Наставник» `mentor_enabled` (spec 0048 §2) с настройками его экзамена (§12) и голосом
+    `mentor_voice_enabled` (spec 0110 §5), флаг
     раздела «Предложить идею» `ideas_enabled` (spec 0071 §2), выключатель оценок
     гостя `guest_feedback_enabled` (spec 0076 §4.4), служебные записки — флаг
     `memos_enabled`, шаблоны, срок хранения, праздники, час утреннего уведомления, логотип
@@ -359,6 +360,7 @@ def build_config(
             timesheet_enabled=previous.timesheet_enabled if previous else False,
             timesheet=previous.timesheet if previous else TimesheetConfig(),
             accounting=previous.accounting if previous else AccountingSettings(),
+            mentor_voice_enabled=previous.mentor_voice_enabled if previous else False,
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous

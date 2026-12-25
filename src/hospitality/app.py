@@ -14,8 +14,10 @@ from hospitality.ai.gateway.api import refresh_budget_metrics, refresh_call_outc
 from hospitality.channels.common.retention import refresh_guest_text_age_metrics
 from hospitality.channels.showroom.router import router as showroom_router
 from hospitality.channels.telegram.router import router as telegram_router
+from hospitality.channels.web.arrival.router import router as web_arrival_router
 from hospitality.channels.web.documents.router import router as web_documents_router
 from hospitality.channels.web.feedback.router import router as web_feedback_router
+from hospitality.channels.web.letter_optout import router as web_letter_optout_router
 from hospitality.channels.web.menu.router import router as web_menu_router
 from hospitality.channels.web.page import UNAVAILABLE_PAGE as WEB_UNAVAILABLE_PAGE
 from hospitality.channels.web.photos.router import router as web_photos_router
@@ -201,8 +203,13 @@ def create_app() -> FastAPI:
     # QR-ссылка привязки с карточки заселения и листка гостю (spec 0033
     # §6): короткий префикс /w, тот же канал web, тот же путь создания сессии.
     app.include_router(web_bind_router)
+    # Вход по ссылке заезда (spec 0101 §4): номер комнаты по тому же адресу /w.
+    app.include_router(web_arrival_router)
     # Реквизиты для АВР (spec 0049): та же гостевая сессия и тот же префикс /g.
     app.include_router(web_documents_router)
+    # «Не присылать такие письма» (spec 0101 §6): хвост ссылки заезда из письма и адрес
+    # одношаговой отписки — по токену, без сессии.
+    app.include_router(web_letter_optout_router)
     # 3D-витрина для посетителей без проживания (spec 0069, ADR-025): контекст тенанта
     # ставит сама по slug, доступ — код отеля (cookie) или публичный режим; без входа.
     app.include_router(showroom_router)

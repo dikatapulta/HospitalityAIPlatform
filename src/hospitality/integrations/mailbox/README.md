@@ -4,7 +4,9 @@
 §3, [spec 0098](../../../../docs/specs/0098-sales-core.md) §7). Подключает только composition root —
 `app.py` (отправка из кабинета) и `worker.py` (приём и отправка из outbox) зовут
 `build_mailbox(settings)` и кладут результат в порт (`set_mailbox`). Модуль `sales` адаптеры не
-импортирует (контракт 2 import-linter).
+импортирует (контракт 2 import-linter). Второй потребитель — письмо гостю до заезда
+(`modules/prearrival`, [spec 0101](../../../../docs/specs/0101-self-checkin-ladder.md) §6): только
+отправка, из ящика ресепшена `prearrival.mailbox`, с адресом одношаговой отписки.
 
 ## Что умеет
 
