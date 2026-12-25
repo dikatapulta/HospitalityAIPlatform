@@ -14,17 +14,18 @@ from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
 from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.prearrival.form_models import PreRegistration, PreRegistrationState
 from hospitality.modules.prearrival.models import ArrivalInvite
 from hospitality.platform.config import TenantConfig, load_tenant_config, store_tenant_config
-from hospitality.platform.models import StaffRole
+from hospitality.platform.models import TenantMembership
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.staff_portal import prearrival_forms
 from tests.browser.chrome import Tab
 from tests.browser.live import Live
-from tests.test_staff_auth import PASSWORD, RECEPTION, create_staff_user, unique_login
+from tests.test_staff_auth import RECEPTION
 
 pytestmark = pytest.mark.browser
 
@@ -65,7 +66,9 @@ STUBS = """
 
 @pytest.fixture(autouse=True)
 def _hotel_with_form(live: Live) -> Iterator[None]:
-    """`live` один на прогон: анкета включена на тест, настройка отеля потом прежняя."""
+    """`live` один на прогон: на тест анкета включена, а сотрудник сида — ресепшен; потом отель
+    как до него. Своих сотрудников тест не заводит: их строки в «Сотрудниках» сдвигают карточки
+    других путей под нижнюю панель разделов."""
 
     async def swap(config: TenantConfig | None) -> TenantConfig:
         async with platform_session_scope() as session:
@@ -84,9 +87,23 @@ def _hotel_with_form(live: Live) -> Iterator[None]:
             await store_tenant_config(session, live.tenant_id, after)
             return before
 
+    async def serve(service_keys: list[str]) -> list[str]:
+        async with platform_session_scope() as session:
+            membership = await session.scalar(
+                select(TenantMembership).where(
+                    TenantMembership.tenant_id == live.tenant_id,
+                    TenantMembership.user_id == uuid.UUID(live.staff[1]["user_id"]),
+                )
+            )
+            assert membership is not None
+            previous, membership.service_keys = list(membership.service_keys), service_keys
+            return previous
+
     before = live.check(lambda: swap(None))
+    services = live.check(lambda: serve(list(RECEPTION)))
     yield
     live.check(lambda: swap(before))
+    live.check(lambda: serve(services))
 
 
 def _sent_form(live: Live) -> uuid.UUID:
@@ -125,20 +142,13 @@ def _state(live: Live, invite_id: uuid.UUID) -> PreRegistrationState:
 
 
 def _open_card(tab: Tab, live: Live, invite_id: uuid.UUID) -> None:
-    login = unique_login()
-
-    async def clerk() -> None:
-        await create_staff_user(
-            login, tenant_id=live.tenant_id, role=StaffRole.STAFF, service_keys=RECEPTION
-        )
-
-    live.check(clerk)
+    clerk = live.staff[1]
     tab.init_script(STUBS)
     tab.forget(live.base)
     door = f"/staff/{live.slug}/login"
     tab.goto(live.base + door)
-    tab.type("#login", login)
-    tab.type("#password", PASSWORD)
+    tab.type("#login", clerk["login"])
+    tab.type("#password", clerk["password"])
     tab.tap('button[type="submit"]')
     tab.wait(f'location.pathname !== "{door}" && document.readyState === "complete"')
     # Приложение видит новую настройку отеля не сразу — кэш конфига другого процесса.
@@ -181,11 +191,11 @@ def test_clerk_shows_copies_and_transfers(tab: Tab, live: Live) -> None:
     # Анкету сменили — окно говорит об этом; дальше сервер принял — назад к списку.
     _tap(tab, TRANSFER)
     tab.wait("!document.querySelector('[data-confirm-password-box]').hidden")
-    tab.type("[data-confirm-password]", PASSWORD)
+    tab.type("[data-confirm-password]", "answers-are-stubbed")
     tab.tap("[data-confirm-form] button[type=submit]")
     told = "document.querySelector('[data-confirm-status]').textContent"
     assert tab.wait(told) == prearrival_forms.MESSAGES_FOR_JS["form_changed"]
-    tab.type("[data-confirm-password]", PASSWORD)
+    tab.type("[data-confirm-password]", "answers-are-stubbed")
     tab.tap("[data-confirm-form] button[type=submit]")
     tab.wait("location.pathname.endsWith('/checkin') && document.readyState === 'complete'")
 
