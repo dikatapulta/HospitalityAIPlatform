@@ -408,6 +408,7 @@ p.mentor-result { margin: 0; color: var(--text); border-color: var(--ok); }
 .kx-subs li { margin: 2px 0; }
 .kx-n { font-weight: 600; }
 .kx-src { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.kx-translation { margin: 0; color: var(--muted); font-size: 14px; }
 .kx-empty { margin: 8px 0; text-align: center; color: var(--muted); }
 .kx-text mark { background: var(--chip); color: inherit; border-radius: 4px; padding: 0 1px; outline: 1px solid var(--accent-text); }
 
@@ -419,7 +420,7 @@ p.mentor-result { margin: 0; color: var(--text); border-color: var(--ok); }
 
 /* Печать кодекса: только текст (с учётом фильтра и поиска), чёрным по белому. */
 @media print {
-  .page-head, .tabs, .mentor-upload, .kx-tools, .kx-toc, .kx-link, .kx-found, .mentor-flag, .mentor-listen, .mentor-voice-status, .kx-draft { display: none !important; }
+  .page-head, .tabs, .mentor-upload, .kx-tools, .kx-toc, .kx-link, .kx-found, .mentor-flag, .mentor-listen, .mentor-voice-status, .kx-draft, .kx-translation { display: none !important; }
   body, .kx-text { background: #fff !important; color: #000 !important; }
   .page.page-mentor-codex { max-width: none; padding: 0; }
   .kx-layout { display: block; margin: 0; }

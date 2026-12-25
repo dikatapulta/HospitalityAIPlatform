@@ -754,13 +754,14 @@ async def test_onboarding_keeps_city_guide_flag_of_existing_tenant() -> None:
         ("memo_format_enabled", True),
         ("mentor_voice_enabled", False),
         ("mentor_lesson_enabled", False),
+        ("mentor_kazakh_enabled", False),
     ],
 )
 async def test_onboarding_keeps_ai_helper_switches_of_existing_tenant(
     flag: str, default: bool
 ) -> None:
     """«Помощник» и «Оформить» переключает суперадмин на «Разделах отеля» (spec 0094 §2),
-    голос (spec 0110 §5) и урок дня (spec 0114 §2) «Наставника» включают руками — повторный
+    голос (spec 0110 §5), урок дня (spec 0114 §2) и казахский язык (spec 0116 §2) «Наставника» включают руками — повторный
     онбординг их не возвращает к умолчанию (класс #177)."""
     await onboard_tenant(
         slug=_SLUG,

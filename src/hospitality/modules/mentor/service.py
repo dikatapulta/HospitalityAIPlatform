@@ -55,7 +55,7 @@ _QUIZ_NEAR_CANDIDATES: Final = 3
 
 def parse_codex_files(files: Sequence[CodexFile]) -> list[CodexArticleDraft]:
     """Статьи кодекса по порядку; ошибка разметки — ERR-MENTOR-001 с файлом и строкой."""
-    return _drafts(_parse(files))
+    return codex_drafts(_parse(files))
 
 
 async def replace_codex(
@@ -76,7 +76,7 @@ async def replace_codex(
     «Урока дня» переходит на новую редакцию (spec 0114 §5).
     """
     codex = _parse(files)
-    drafts = _drafts(codex)
+    drafts = codex_drafts(codex)
     if (embeddings is None) != (embedding_model is None):
         raise ValueError("replace_codex: embeddings и embedding_model задаются вместе")
     if embeddings is not None and len(embeddings) != len(drafts):
@@ -306,7 +306,8 @@ def _parse(files: Sequence[CodexFile]) -> Codex:
         raise AppError(code=ERR_MENTOR_CODEX_MARKUP, message=str(error), status_code=422) from error
 
 
-def _drafts(codex: Codex) -> list[CodexArticleDraft]:
+def codex_drafts(codex: Codex) -> list[CodexArticleDraft]:
+    """Строки индекса статей из дерева кодекса — по порядку кодекса."""
     return [
         CodexArticleDraft(
             number=article.number,
@@ -318,6 +319,9 @@ def _drafts(codex: Codex) -> list[CodexArticleDraft]:
             position=position,
             body=article.body,
             source=article.source,
+            title_kk=article.kk.title if article.kk else None,
+            body_kk=article.kk.body if article.kk else None,
+            source_kk=article.kk.source if article.kk else None,
         )
         for position, (part, chapter, article) in enumerate(codex.walk(), 1)
     ]

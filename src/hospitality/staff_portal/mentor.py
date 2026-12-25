@@ -24,7 +24,6 @@ from __future__ import annotations
 import random
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import tzinfo
 from typing import Any, Final
 
 from fastapi import HTTPException, Request
@@ -46,6 +45,7 @@ from hospitality.staff_portal import (
     mentor_lesson_results,
     mentor_results,
     mentor_stats,
+    mentor_translation,
     mentor_unanswered,
     mentor_voice,
     queue,
@@ -239,7 +239,7 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
     elif tab == "exam":
         context.update(await _exam_context(staff, config, assigned))
     elif tab == "codex":
-        context.update(await _codex_context(staff, config.tzinfo))
+        context.update(await _codex_context(staff, config))
     elif tab in ("results", "lessons"):
         codex = await mentor_api.load_codex_document()
         outline = _topic_groups(codex) if codex else []
@@ -433,14 +433,17 @@ def _topic_groups(codex: mentor_api.Codex) -> list[dict[str, Any]]:
     ]
 
 
-async def _codex_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any]:
-    """Дерево кодекса для страницы и, менеджеру, — блок загрузки со сведениями."""
+async def _codex_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
+    """Дерево кодекса для страницы и, менеджеру, — блок загрузки со сведениями и при флаге
+    казахского — кнопка вида «Перевод» со сводкой (spec 0116 §4)."""
     codex = await mentor_api.load_codex_document()
+    zone = config.tzinfo
     context: dict[str, Any] = {
         "codex": codex,
         "can_upload": sees_names(staff),
         "uploaded": None,
         "approved_lines": approved_lines(codex) if codex else {},
+        "translation": await mentor_translation.codex_link(staff, config, codex),
     }
     if sees_names(staff) and codex is not None:
         info = await mentor_api.get_codex()
