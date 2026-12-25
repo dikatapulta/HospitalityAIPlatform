@@ -7,7 +7,7 @@
  * не затирается, и пока такое есть, ни фиксации, ни смены вида нет: иначе касса замерла бы
  * с прежней суммой, а ошибка пропала бы с перезагрузкой. Вид бланка — поле kind
  * и перезагрузка: раскладка у видов разная. Кнопки — POST действия и перезагрузка той же
- * смены; «Зафиксировать и напечатать» печатает после перезагрузки (?print=1). «Подтянуть из
+ * смены; «Зафиксировать и напечатать» уходит на лист печати (data-print-href, #1563). «Подтянуть из
  * Opera» (#1566) ждёт приёма вписанного, как фиксация, и перезагружает: колонка «Опера» и пометки
  * приходят со страницей. Исправление после закрытия — окно подтверждения (memo_confirm.js,
  * window.NecturnMemoConfirm.run). «Подписать здесь паролем» — окно коллеги (colleague_confirm.js,
@@ -45,12 +45,11 @@
   }
 
   // Перезагрузка той же смены: открытая в 19:59 страница после 20:00 не уйдёт на новую.
-  function reload(extra) {
+  function reload() {
     var url = new URL(window.location.href);
     url.search = "";
     url.searchParams.set("date", root.dataset.shiftDate);
     url.searchParams.set("shift", root.dataset.shiftKey);
-    if (extra) url.searchParams.set(extra, "1");
     window.location.assign(url.toString());
   }
 
@@ -166,7 +165,7 @@
     freeze: async function () {
       if (!(await settled())) return;
       await post(api + "/freeze");
-      reload("print");
+      window.location.assign(root.dataset.printHref);
     },
     "pull-pms": async function () {
       if (!(await settled())) return;
@@ -201,8 +200,7 @@
         };
       });
       if (done) reload();
-    },
-    print: function () { window.print(); return Promise.resolve(); }
+    }
   };
   root.querySelectorAll("[data-action]").forEach(function (button) {
     button.addEventListener("click", async function () {
@@ -216,13 +214,6 @@
       }
     });
   });
-
-  var params = new URLSearchParams(window.location.search);
-  if (params.get("print") === "1") {
-    params.delete("print");
-    window.history.replaceState(null, "", window.location.pathname + "?" + params.toString());
-    window.addEventListener("load", function () { window.print(); });
-  }
 
   // Лист A4 в мм: колонка уже листа — лист ужимается целиком (--sheet-zoom, demo_handover.css).
   var sheetBox = root.querySelector(".handover-sheets");

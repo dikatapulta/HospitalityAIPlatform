@@ -162,7 +162,8 @@ def _tail(
     }
 
 
-async def _names(staff: StaffContext) -> dict[uuid.UUID, str]:
+async def member_names(staff: StaffContext) -> dict[uuid.UUID, str]:
+    """Имена сотрудников отеля — автору строки истории и листа исправления (#1563)."""
     return {
         member.user_id: member.display_name
         for member in await staff_team.list_tenant_members(staff.tenant_id)
@@ -173,7 +174,7 @@ async def tails_context(staff: StaffContext, config: TenantConfig) -> dict[str, 
     """Контекст вкладки «Хвосты»: лист модуля в надписях экрана."""
     board = await handover_api.tail_board(staff)
     zone = config.tzinfo
-    names = await _names(staff)
+    names = await member_names(staff)
     opened = [_tail(tail, zone, names, board) for tail in board.open]
     return {
         "tails_open": opened,

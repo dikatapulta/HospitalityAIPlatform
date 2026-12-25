@@ -3,8 +3,9 @@
    бланк — _handover_cash.html, поведение — static/handover.js: [data-handover-cash]
    (data-api — …/api/handover/{id}, data-paper-api, data-shift-date, data-shift-key),
    data-id; [data-kind] — вид бланка (у подтянутой из Opera его нет), [data-action] — кнопки
-   (freeze | reopen | sign-on-paper | pass-on-paper | correct | print | pull-pms —
-   _handover_pms.html), [data-correct-reason] — причина исправления после закрытия. Окно
+   (freeze | reopen | sign-on-paper | pass-on-paper | correct | pull-pms —
+   _handover_pms.html), data-print-href и ссылка «Печать» — лист печати
+   (handover_print.html, #1563), [data-correct-reason] — причина исправления после закрытия. Окно
    подтверждения исправления — _memo_confirm.html (канон окна). Стили листа —
    static/demo_handover.css (раскладка нынешнего бланка), свои — static/handover.css.
    Подписи смены в программе (signatures, #1564): вкладка «Подписи» — _handover_signatures.html
@@ -66,7 +67,7 @@
   {% endif %}
 </section>
 {% else %}
-<div class="handover" data-handover-cash data-id="{{ handover.id }}" data-api="{{ api_href }}" data-paper-api="{{ paper_api_href }}"
+<div class="handover" data-handover-cash data-id="{{ handover.id }}" data-api="{{ api_href }}" data-paper-api="{{ paper_api_href }}" data-print-href="{{ print_href }}"
      data-shift-date="{{ handover.shift_date.isoformat() }}" data-shift-key="{{ handover.shift_key }}"
      data-msg-failed="Не сохранилось — проверьте сумму и попробуйте ещё раз."
      data-msg-stale="Передача уже изменилась — обновляем страницу."
@@ -111,10 +112,11 @@
     <div class="handover-actions">
       {{ opera.button(pms) }}
       {% if actions.freeze %}<button type="button" class="btn btn-primary" data-action="freeze">Зафиксировать и напечатать</button>{% endif %}
-      {% if actions.print %}<button type="button" class="btn btn-secondary" data-action="print">Печать</button>{% endif %}
+      {% if actions.print %}<a class="btn btn-secondary" href="{{ print_href }}">Печать</a>{% endif %}
       {% if actions.sign_on_paper %}<button type="button" class="btn btn-primary" data-action="sign-on-paper">Подписано на бумаге</button>{% endif %}
       {% if actions.reopen %}<button type="button" class="btn btn-secondary" data-action="reopen">Исправить</button>{% endif %}
       {% if actions.pass_on_paper %}<button type="button" class="btn btn-quiet" data-action="pass-on-paper" data-confirm-text="Отметить смену «Передана на бумаге»? Программа запишет, что эту смену передали без неё.">Передана на бумаге</button>{% endif %}
+      <a class="btn btn-quiet" href="{{ base_href }}/print/blank?kind={{ handover.revision.kind.value }}">Пустой бланк</a>
     </div>
     {% if actions.correct %}
     <div class="form hs-correct">

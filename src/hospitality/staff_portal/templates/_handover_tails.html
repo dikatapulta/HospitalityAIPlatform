@@ -43,6 +43,7 @@
   <section class="card" aria-labelledby="ht-open-title">
     <h2 class="section-title" id="ht-open-title">Открытые хвосты</h2>
     {% if tails_totals %}<p class="hint">Итого открыто: {{ tails_totals }}</p>{% endif %}
+    <div class="handover-actions"><a class="btn btn-secondary" href="{{ base_href }}/print/tails?auto=1">Печать листа хвостов</a></div>
     {% for tail in tails_open %}
     <article class="ht-tail{% if tail.departed %} ht-red{% endif %}" data-tail data-id="{{ tail.id }}">
       <header class="ht-head">

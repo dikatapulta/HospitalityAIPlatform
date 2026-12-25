@@ -8,12 +8,14 @@
 Подписи смены в своей сессии — `signer_options`, `awaiting_signatures`, `begin_signature` /
 `complete_signature` (§6, #1564); подтверждение коллеги паролем на общем экране — подпись
 `begin/complete_colleague_signature` и возврат гостю `begin/complete_colleague_return` (#1565).
+Лист для печати — `print_handover` (§8, #1563).
 Суммы Opera модуль читает портом PMS (`shared/ports/pms.fetch_payment_totals`, spec 0103 §7).
 """
 
 from __future__ import annotations
 
 from hospitality.modules.shift_handover.access import previous_shift
+from hospitality.modules.shift_handover.blank import SIGNERS_PER_SIDE
 from hospitality.modules.shift_handover.closing import pass_on_paper, reopen, sign_on_paper
 from hospitality.modules.shift_handover.colleague import (
     begin_colleague_return,
@@ -38,6 +40,7 @@ from hospitality.modules.shift_handover.errors import (
 from hospitality.modules.shift_handover.history import list_handovers
 from hospitality.modules.shift_handover.models import HandoverStatus, SheetKind
 from hospitality.modules.shift_handover.pms_pull import pull_from_pms
+from hospitality.modules.shift_handover.printing import HandoverPrint, print_handover
 from hospitality.modules.shift_handover.schemas import (
     BankRow,
     BlankRead,
@@ -124,6 +127,7 @@ __all__ = [
     "MAX_ROOMS_CHARS",
     "MAX_TAIL_NOTE_CHARS",
     "MAX_TAIL_TEXT_CHARS",
+    "SIGNERS_PER_SIDE",
     "AwaitingSignature",
     "BankRow",
     "BlankRead",
@@ -131,6 +135,7 @@ __all__ = [
     "CountCell",
     "CurrencyTotal",
     "FieldChange",
+    "HandoverPrint",
     "HandoverRead",
     "HandoverStatus",
     "HandoverSummary",
@@ -181,6 +186,7 @@ __all__ = [
     "open_tail",
     "pass_on_paper",
     "previous_shift",
+    "print_handover",
     "pull_from_pms",
     "reopen",
     "reopen_tail",

@@ -84,22 +84,37 @@ def signer_rows(handover: handover_api.HandoverRead, zone: ZoneInfo) -> list[dic
 
 
 def sign_marks(handover: handover_api.HandoverRead, zone: ZoneInfo) -> dict[str, str]:
-    """Отметки строк подписи на бланке (§8): «✓ в программе {время}» или «не подписал(а)
-    в программе»; строка для подписи рукой остаётся."""
+    """Отметки строк подписи на бланке (§8): «✓ в программе {время}», а у закрытой смены
+    неподписавшему — «не подписал(а) в программе»; строка для подписи рукой остаётся. До
+    закрытия строка без отметки: лист печатают сразу после фиксации, подписи ещё впереди."""
     roster = handover.revision.roster
     if roster is None or not _signed_view(handover):
         return {}
     signed_at = {signature.user_id: signature.signed_at for signature in handover.signatures}
+    closed = handover.status is handover_api.HandoverStatus.CLOSED
     marks = {}
     for _, key, _ in _SIDES:
         for number, user_id in enumerate(_roster_ids(roster, key), start=1):
             if user_id is None:
                 continue
             moment = signed_at.get(user_id)
-            marks[f"{key}.{number}"] = (
-                f"✓ в программе {_time(moment, zone)}" if moment is not None else NOT_SIGNED
-            )
+            if moment is not None:
+                marks[f"{key}.{number}"] = f"✓ в программе {_time(moment, zone)}"
+            elif closed:
+                marks[f"{key}.{number}"] = NOT_SIGNED
     return marks
+
+
+def remarks(handover: handover_api.HandoverRead) -> list[dict[str, str]]:
+    """Замечания принимающих — на лист: принятая с замечанием смена на бумаге не должна
+    выглядеть принятой без него."""
+    if not _signed_view(handover):
+        return []
+    return [
+        {"name": signature.name, "text": signature.remark}
+        for signature in handover.signatures
+        if signature.remark
+    ]
 
 
 def awaits_me(handover: handover_api.HandoverRead, staff: StaffContext) -> bool:
