@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Protocol
 
 import pytest
@@ -24,6 +25,8 @@ from hospitality.shared.ports.pms_sales import (
     PmsBlock,
     PmsBlockRoomType,
     PmsBlockSnapshot,
+    PmsProduction,
+    PmsProductionRow,
     PmsRoomTypeNight,
     PmsTypeAvailability,
 )
@@ -53,6 +56,19 @@ def _block(code: str, *types: PmsBlockRoomType, cutoff: date | None = None) -> P
     )
 
 
+def _revenue(
+    segment: str, source: str, company: str | None, nights: int, revenue: str, *, month: int = 4
+) -> PmsProductionRow:
+    return PmsProductionRow(
+        month=date(2027, month, 1),
+        segment=segment,
+        source=source,
+        company=company,
+        room_nights=nights,
+        revenue=Decimal(revenue),
+    )
+
+
 class _Harness(Protocol):
     port: PmsPort
 
@@ -61,6 +77,10 @@ class _Harness(Protocol):
     ) -> None: ...
 
     async def publish_blocks(self, tenant_id: uuid.UUID, blocks: Sequence[PmsBlock]) -> None: ...
+
+    async def publish_production(
+        self, tenant_id: uuid.UUID, rows: Sequence[PmsProductionRow]
+    ) -> None: ...
 
 
 class _FakeHarness:
@@ -75,6 +95,11 @@ class _FakeHarness:
 
     async def publish_blocks(self, tenant_id: uuid.UUID, blocks: Sequence[PmsBlock]) -> None:
         self.adapter.set_blocks(tenant_id, blocks)
+
+    async def publish_production(
+        self, tenant_id: uuid.UUID, rows: Sequence[PmsProductionRow]
+    ) -> None:
+        self.adapter.set_production(tenant_id, rows)
 
 
 def _type_file(rows: Sequence[PmsRoomTypeNight]) -> bytes:
@@ -101,6 +126,15 @@ def _blocks_file(blocks: Sequence[PmsBlock]) -> bytes:
     return ("\n".join(lines) + "\n").encode()
 
 
+def _production_file(rows: Sequence[PmsProductionRow]) -> bytes:
+    lines = ["month;segment;source;company;room_nights;revenue"]
+    lines += [
+        f"{r.month};{r.segment};{r.source};{r.company or ''};{r.room_nights};{r.revenue}"
+        for r in rows
+    ]
+    return ("\n".join(lines) + "\n").encode()
+
+
 class _OperaHarness:
     """Отель (тенант в БД, выпущенный токен) шлёт файл; часы — на 5 минут вперёд на файл."""
 
@@ -122,6 +156,14 @@ class _OperaHarness:
         await self._hotel(tenant_id)
         await self.adapter.accept_sales_report(
             tenant_id, SalesReport.BLOCKS, _blocks_file(blocks), now=self._clock
+        )
+
+    async def publish_production(
+        self, tenant_id: uuid.UUID, rows: Sequence[PmsProductionRow]
+    ) -> None:
+        await self._hotel(tenant_id)
+        await self.adapter.accept_sales_report(
+            tenant_id, SalesReport.PRODUCTION, _production_file(rows), now=self._clock
         )
 
     async def _hotel(self, tenant_id: uuid.UUID) -> None:
@@ -147,6 +189,7 @@ def harness(request: pytest.FixtureRequest) -> _Harness:
 async def test_nothing_before_the_first_files(harness: _Harness) -> None:
     assert await harness.port.fetch_availability_by_type(_HOTEL) is None
     assert await harness.port.fetch_blocks(_HOTEL) is None
+    assert await harness.port.fetch_production(_HOTEL) is None
 
 
 async def test_availability_by_type_is_the_latest_file_sorted(harness: _Harness) -> None:
@@ -198,7 +241,27 @@ async def test_files_of_hotels_and_kinds_are_independent(harness: _Harness) -> N
     await harness.publish_blocks(_HOTEL, [_block("ACME0410")])
 
     assert await harness.port.fetch_blocks(_OTHER_HOTEL) is None
+    assert await harness.port.fetch_production(_HOTEL) is None
     assert await harness.port.fetch_availability_by_type(_HOTEL) is None
+
+
+async def test_production_is_the_latest_file_with_all_its_months(harness: _Harness) -> None:
+    march = _revenue("GRP", "TA", "Agency One", 90, "1800000.50", month=3)
+    await harness.publish_production(_HOTEL, [march])
+    april = [
+        _revenue("GRP", "TA", "Agency One", 60, "1200000"),
+        _revenue("IND", "WEB", None, 200, "7000000.25"),
+        _revenue("IND", "WEB", "Company Two", 0, "-15000"),
+    ]
+    await harness.publish_production(_HOTEL, april)
+
+    taken = await harness.port.fetch_production(_HOTEL)
+
+    assert taken is not None
+    assert taken.taken_at.utcoffset() == timedelta(0)
+    assert set(taken.rows) == set(april)
+    assert taken.months == {date(2027, 4, 1)}  # март ушёл вместе с прежним файлом
+    assert await harness.port.fetch_production(_OTHER_HOTEL) is None
 
 
 def _at() -> datetime:
@@ -241,3 +304,9 @@ def test_snapshot_types_check_themselves() -> None:
         PmsBlock("A1", _NIGHT, _NIGHT, "DEF", None, ())
     with pytest.raises(ValueError, match="repeats"):
         PmsBlockSnapshot(source_id=uuid.uuid4(), taken_at=_at(), blocks=(_block("A"), _block("A")))
+    with pytest.raises(ValueError, match="first day"):
+        PmsProductionRow(_NIGHT, "GRP", "TA", None, 1, Decimal(1))
+    with pytest.raises(ValueError, match="company"):
+        _revenue("GRP", "TA", " ", 1, "1")
+    with pytest.raises(ValueError, match="repeat"):
+        PmsProduction(taken_at=_at(), rows=(_revenue("G", "T", None, 1, "1"),) * 2)
