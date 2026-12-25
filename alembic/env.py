@@ -26,8 +26,17 @@ from hospitality.channels.common import (
 from hospitality.channels.whatsapp import (
     models as whatsapp_models,  # noqa: F401  (whatsapp_contacts, whatsapp_sent_messages — spec 0102)
 )
+from hospitality.integrations.mailbox.imap_smtp import (
+    models as mailbox_account_models,  # noqa: F401  (mailbox_accounts — spec 0100 §3)
+)
+from hospitality.integrations.pms.opera_report import (
+    arrival_models as pms_arrival_models,  # noqa: F401  (pms_arrival_reports — spec 0101 §3)
+)
 from hospitality.integrations.pms.opera_report import (
     models as pms_report_models,  # noqa: F401  (pms_report_feeds — spec 0058 §2.4)
+)
+from hospitality.integrations.pms.opera_report import (
+    sales_models as pms_sales_models,  # noqa: F401  (pms_sales_feeds — spec 0100 §2)
 )
 from hospitality.modules.billing import (
     models as billing_models,  # noqa: F401  (billing_* — spec 0097)
@@ -50,9 +59,19 @@ from hospitality.modules.memos import (
     revision_models as memos_revision_models,  # noqa: F401  (spec 0095 §7)
 )
 from hospitality.modules.mentor import models as mentor_models  # noqa: F401  (spec 0048)
+from hospitality.modules.mentor import (
+    unanswered as mentor_unanswered,  # noqa: F401  (mentor_unanswered — spec 0110 §3.3)
+)
+from hospitality.modules.payments import (
+    models as payments_models,  # noqa: F401  (payments, payment_events — spec 0112)
+)
+from hospitality.modules.prearrival import models as prearrival_models  # noqa: F401  (spec 0101)
 from hospitality.modules.requests import models as requests_models  # noqa: F401  (Task 0012)
 from hospitality.modules.room_service import (
     models as room_service_models,  # noqa: F401  (spec 0038)
+)
+from hospitality.modules.sales import (
+    calendar_models as sales_calendar_models,  # noqa: F401  (spec 0100 §9, календарь)
 )
 from hospitality.modules.sales import (
     client_models as sales_client_models,  # noqa: F401  (spec 0098 §3, клиенты)
@@ -63,9 +82,15 @@ from hospitality.modules.sales import (
 from hospitality.modules.sales import (
     mail_models as sales_mail_models,  # noqa: F401  (spec 0100 §3, переписка)
 )
+from hospitality.modules.sales import (
+    market_models as sales_market_models,  # noqa: F401  (spec 0100 §8, отчёт о рынке)
+)
 from hospitality.modules.sales import models as sales_models  # noqa: F401  (spec 0098)
 from hospitality.modules.sales import (
     money_models as sales_money_models,  # noqa: F401  (spec 0107)
+)
+from hospitality.modules.sales import (
+    pms_report_models as sales_pms_report_models,  # noqa: F401  (spec 0100 §2, сторож Opera)
 )
 from hospitality.modules.sales import (
     quote_models as sales_quote_models,  # noqa: F401  (spec 0106)
@@ -75,6 +100,15 @@ from hospitality.modules.sales import (
 )
 from hospitality.modules.sales import (
     timeline_models as sales_timeline_models,  # noqa: F401  (spec 0098 §7, лента и объединения)
+)
+from hospitality.modules.shift_handover import (
+    models as shift_handover_models,  # noqa: F401  (spec 0103)
+)
+from hospitality.modules.shift_handover import (
+    signature_models as shift_handover_signature_models,  # noqa: F401  (spec 0103 §6)
+)
+from hospitality.modules.shift_handover import (
+    tail_models as shift_handover_tail_models,  # noqa: F401  (spec 0103 §5, хвосты)
 )
 from hospitality.modules.showroom import (
     models as showroom_models,  # noqa: F401  (spec 0069)

@@ -9,7 +9,9 @@ from hospitality.integrations.pms.opera_report import (
     OperaReportPmsAdapter,
     build_upload_router,
     issue_upload_token,
+    purge_arrival_contacts,
 )
+from hospitality.integrations.pms.opera_report.sales_router import build_sales_upload_router
 from hospitality.shared.config import Settings
 from hospitality.shared.ports.pms import PmsPort
 
@@ -19,6 +21,7 @@ __all__ = [
     "build_pms",
     "build_pms_upload_router",
     "issue_upload_token",
+    "purge_arrival_contacts",
 ]
 
 
@@ -36,7 +39,13 @@ def build_pms(settings: Settings, *, max_guests: int) -> PmsPort:
 
 
 def build_pms_upload_router(pms: PmsPort) -> APIRouter | None:
-    """Маршрут приёма выгрузки — только у адаптера Opera; у Fake приёма нет (None)."""
+    """Маршруты приёма выгрузок — только у адаптера Opera; у Fake приёма нет (None).
+
+    Отчёты для «Продаж» (spec 0100 §2) — свои маршруты того же префикса (`sales_router.py`).
+    """
     if isinstance(pms, OperaReportPmsAdapter):
-        return build_upload_router(pms)
+        router = APIRouter()
+        router.include_router(build_upload_router(pms))
+        router.include_router(build_sales_upload_router(pms))
+        return router
     return None

@@ -357,6 +357,10 @@ class TenantMembership(Base):
     # Доступ к табелю (spec 0096 §8): значение `TimesheetAccess` или None — раздела нет.
     # Ставит только суперадмин (`staff_timesheet_access`); уровень прав на табель не даёт.
     timesheet_access: Mapped[str | None] = mapped_column(String(16))
+    # Учётку стёрли только в этом отеле (ADR-008 §1, ревизия 23.12.2026, #162): у неё есть
+    # действующее членство в другом. Строки нет в «Сотрудниках», от этого момента проход
+    # ретеншна считает срок отеля (spec 0105 §2.2). Стёртую целиком метит `users.erased_at`.
+    erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
@@ -516,6 +520,8 @@ class StaffAction(enum.StrEnum):
     REQUEST_DIRECTED = "request_directed"
     # Отметка «Оплачено» у заказа в номер (spec 0038 Р-2, spec 0041 §2.2).
     REQUEST_PAYMENT_MARKED = "request_payment_marked"
+    # «Оплачено» по уведомлению провайдера об онлайн-оплате (spec 0112 §5) — без человека.
+    REQUEST_PAID_ONLINE = "request_paid_online"
     # Выполненную вернули в работу (spec 0080 §2): закрытие было ошибкой.
     REQUEST_REOPENED = "request_reopened"
     STAY_CHECKED_IN = "stay_checked_in"
@@ -565,6 +571,10 @@ class StaffAction(enum.StrEnum):
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_timesheet_access.py`).
     TIMESHEET_ACCESS_SET = "timesheet_access_set"
     TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
+    # Доступ к бюджетам подразделений (spec 0093 §6) — так же, суперадмином; «Что» — пусто
+    # (`platform/staff_budget_access.py`).
+    BUDGET_ACCESS_SET = "budget_access_set"
+    BUDGET_ACCESS_REMOVED = "budget_access_removed"
     # «Изменить имя» в «Сотрудниках» (#1335): «Что» — было → стало, чья — `subject_user_id`.
     MEMBER_RENAMED = "member_renamed"
     # Рычаги маршрута записок под паролем того, кто действует (sec#44): должность и этап
@@ -589,6 +599,10 @@ class StaffAction(enum.StrEnum):
     INVITE_REVOKED = "invite_revoked"
     MEMO_TEMPLATES_SAVED = "memo_templates_saved"
     MEMO_LOGO_CHANGED = "memo_logo_changed"
+    # Знак кабинета, фон или подпись иконки (spec 0115): «Что» — пусто, сам знак — в шапке.
+    CABINET_MARK_CHANGED = "cabinet_mark_changed"
+    # Фон кабинета на телефоне (spec 0115 §8): «Что» — пусто, сам фон — в карточке.
+    CABINET_PHONE_BACKGROUND_CHANGED = "cabinet_phone_background_changed"
     # Журнал выгрузок «Продаж» (spec 0108 §3): что выгружено и сколько строк — без содержимого.
     SALES_EXPORT_GUESTS = "sales_export_guests"
     SALES_EXPORT_CLIENTS = "sales_export_clients"

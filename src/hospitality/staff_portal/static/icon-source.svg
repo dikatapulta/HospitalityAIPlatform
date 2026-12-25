@@ -1,0 +1,17 @@
+<!-- Общая иконка кабинета (#1787): дверь в палитре «Небо и золото». Исходник icon-512.png,
+     icon-192.png и apple-touch-icon.png (180): снимок 512×512 в браузере, меньшие — из него.
+     Дверь целиком в круге 80 % — та же картинка годится Android и как maskable. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd8fb"/><stop offset="1" stop-color="#3fb0e6"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7e6ae"/><stop offset="1" stop-color="#e0b94a"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <g transform="translate(82 82) scale(14.5)">
+    <path d="M7 20.3V5.2a.8.8 0 0 1 .8-.8h8.4a.8.8 0 0 1 .8.8v15.1z" fill="url(#gold)"/>
+    <g fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 20.6V5a1.6 1.6 0 0 1 1.6-1.6h8.8A1.6 1.6 0 0 1 18 5v15.6"/><path d="M3.6 20.6h16.8"/>
+    </g>
+    <circle cx="14.6" cy="12.6" r="1.15" fill="#08263a"/>
+  </g>
+</svg>

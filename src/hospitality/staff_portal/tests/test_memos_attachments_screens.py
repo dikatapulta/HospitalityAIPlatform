@@ -85,6 +85,10 @@ async def test_draft_attach_remove_and_card(
     assert files_texts.ATTACH_BUTTON in new_page
     assert files_texts.ATTACH_HINT.format(count=memos_api.MAX_ATTACHMENTS) in new_page
     assert "memo_attachments.js" in new_page
+    # Загрузка (#1743): строка файла и отказ отправки — текстами записи founder-review PR #1749.
+    for text in (files_texts.FILE_WAITING, files_texts.SEND_WAIT, files_texts.SEND_FAILED):
+        assert text in new_page
+    assert "data-file-pending" in new_page and files_texts.RETRY in new_page
 
     memo_id = await _draft(author, boss, [signer])
     no_origin = await author.post(
@@ -97,6 +101,7 @@ async def test_draft_attach_remove_and_card(
     assert offer["href"] == f"{MEMOS}/{memo_id}/attachments/{offer['id']}"
     photo = await _upload(author, memo_id, make_png(), "поломка.jpg", "image/jpeg")
     assert (photo["name"], photo["meta"].split(",")[0]) == ("поломка.webp", "Фото")
+    assert (offer["view"], photo["view"]) == ("file", "photo")
 
     wrong = await author.post(
         f"{API}/{memo_id}/attachments",
@@ -109,6 +114,7 @@ async def test_draft_attach_remove_and_card(
     edit = (await author.get(f"{MEMOS}/{memo_id}/edit")).text
     assert OFFER in edit and "поломка.webp" in edit and "PDF, 1 КБ" in edit
     assert files_texts.REMOVE in edit
+    assert 'data-file-view="photo"' in edit and "data-file-viewer" in edit
 
     opened = await author.get(offer["href"])
     assert opened.status_code == 200 and opened.content == PDF
@@ -135,6 +141,7 @@ async def test_draft_attach_remove_and_card(
     card = (await signer_client.get(f"{MEMOS}/{memo_id}")).text
     assert files_texts.CARD_TITLE.format(count=1) in card
     assert OFFER in card and files_texts.SIGN_HINT in card
+    assert 'data-file-view="file"' in card and "data-file-viewer" in card
     assert files_texts.REMOVE not in card
     assert (await signer_client.get(offer["href"])).content == PDF
     author_card = (await author.get(f"{MEMOS}/{memo_id}")).text
@@ -198,13 +205,18 @@ async def test_sixth_file_and_body_ceiling_refused_with_screen_text(
     edit = (await author.get(f"{MEMOS}/{memo_id}/edit")).text
     assert files_texts.ATTACH_FULL.format(count=memos_api.MAX_ATTACHMENTS) in edit
 
-    huge = await author.post(
-        f"{API}/{memo_id}/attachments",
-        files={"file": ("big.pdf", b"%PDF-1.4\n" + b"0" * (11 * 1024 * 1024), "application/pdf")},
-        headers=SAME_ORIGIN,
-    )
+    # Место и право — до чтения тела (sec#62): полному черновику и тело сверх потолка — 422.
+    big = {"file": ("big.pdf", b"%PDF-1.4\n" + b"0" * (11 * 1024 * 1024), "application/pdf")}
+    full = await author.post(f"{API}/{memo_id}/attachments", files=big, headers=SAME_ORIGIN)
+    assert full.json()["error"]["details"][0]["reason"] == "too_many_attachments"
+    roomy = await _draft(author, boss, [signer])
+    huge = await author.post(f"{API}/{roomy}/attachments", files=big, headers=SAME_ORIGIN)
     assert huge.status_code == 413
     assert huge.json()["error"]["message"].startswith("Файл больше 10 МБ.")
+    await _accepting(portal_hotel, on=False)
+    closed = await author.post(f"{API}/{roomy}/attachments", files=big, headers=SAME_ORIGIN)
+    assert closed.status_code == 404
+    assert closed.json()["error"]["code"] == memos_api.ERR_MEMO_NOT_FOUND
 
 
 async def test_monetary_mark_needs_a_basis_file(

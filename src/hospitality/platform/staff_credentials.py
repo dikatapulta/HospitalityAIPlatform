@@ -20,7 +20,10 @@
 
 Криптографика (канон — guests/service.py, обоснование spec 0033 §3.1/§3.3):
 - пароль: argon2id (`argon2-cffi`), в БД только хэш; argon2 блокирует поток
-  (~десятки мс) — hash/verify уходят в `asyncio.to_thread`;
+  (~десятки мс) и берёт 64 МБ — hash/verify идут через `shared/hash_slots.run_hash`:
+  поток и не больше двух разом на процесс (#1765). Дверь, где verify стоит внутри
+  транзакции, занимает место (`hash_slot`) до резерва попытки и до транзакции:
+  отказ «занято» (ERR-PLATFORM-015) не тратит бюджет и не держит соединение базы;
 - выравнивание времени отказа: `TIMING_EQUALIZER_HASH` — verify фиктивного
   хэша, чтобы «нет такого логина» не отвечал быстрее «пароль не подошёл».
 
@@ -30,7 +33,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 import time
@@ -45,6 +47,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from hospitality.platform.staff_password_policy import ensure_password_policy
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, run_hash
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_staff_login
 from hospitality.shared.ratelimit import consume_rate_limit, refund_rate_limit
@@ -131,13 +134,13 @@ async def hash_password(password: str, *, personal: Iterable[str], hotel: Iterab
     """argon2id-хэш пароля; сначала политика (`staff_password_policy`: ERR-AUTH-007,
     ERR-AUTH-016) по логину и имени (`personal`) и словам отеля (`hotel`)."""
     ensure_password_policy(password, personal=personal, hotel=hotel)
-    return await asyncio.to_thread(_password_hasher.hash, password)
+    return await run_hash(HashKind.ARGON2, _password_hasher.hash, password)
 
 
 async def verify_password(password: str, secret_hash: str) -> bool:
     """Проверка пароля против argon2-хэша; любой невалидный исход — False."""
     try:
-        return await asyncio.to_thread(_password_hasher.verify, secret_hash, password)
+        return await run_hash(HashKind.ARGON2, _password_hasher.verify, secret_hash, password)
     except (VerificationError, InvalidHashError):
         return False
 

@@ -13,7 +13,7 @@
   const PLATES = [["#f6d7a7", "#e9a96b"], ["#fbe7a1", "#f0c25a"], ["#f2a2a2", "#c2414b"], ["#cfe9b4", "#7fb35a"],
     ["#f7c59a", "#d9773d"], ["#e1cbb6", "#7d5233"], ["#c9dcf5", "#6f98d6"], ["#e3cff3", "#9a6cc8"]];
   const state = {lang: "en", data: null, catalog: null, screen: "loading", carts: {}, comments: {},
-    quote: null, key: null, sending: false, order: null, poll: null, sheetItem: null, sheetQty: 1};
+    quote: null, key: null, sending: false, order: null, poll: null, section: 0, menuTop: 0, drawn: null, sheetItem: null, sheetQty: 1};
 
   // ---------- утилиты ----------
   const ESC = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"};
@@ -97,14 +97,6 @@
   }
 
   // ---------- кусочки разметки ----------
-  // Плашка с буквой — всегда; фото (PR 7) ложится поверх. Не загрузилось — уходит, плашка остаётся.
-  function plate(item) {
-    let h = 0;
-    for (const ch of String(item.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const [a, b] = PLATES[h % PLATES.length];
-    const img = item.photo_file_id ? '<img src="' + esc(base + "/menu/photos/" + item.photo_file_id) + '" alt="" loading="lazy" decoding="async">' : "";
-    return '<span class="photo" style="--a:' + a + ";--b:" + b + '" aria-hidden="true">' + esc(L(item.names).charAt(0).toUpperCase()) + img + "</span>";
-  }
   function topbar(act, label, title, sub, extra) {
     return '<header class="topbar"><button class="icon-btn" data-act="' + act + '" aria-label="' + esc(label) + '">' + I.back +
       '</button><div class="topbar-title"><b>' + esc(title) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div>" + (extra || "") + "</header>";
@@ -113,21 +105,6 @@
     if (state.data.languages.length < 2) return "";
     return '<div class="langs" role="group" aria-label="Language">' + state.data.languages.map((l) =>
       '<button data-lang="' + esc(l) + '" aria-pressed="' + (l === state.lang) + '">' + esc(LANG_LABELS[l] || l) + "</button>").join("") + "</div>";
-  }
-  function control(item) {
-    const q = cart()[item.id] || 0;
-    if (!item.is_available) return '<span class="sold-out">' + esc(t("sold_out")) + "</span>";
-    if (!cat().accepting_orders) return "";
-    if (!q) return '<button class="add-btn" data-add="' + esc(item.id) + '" aria-label="' + esc(t("add") + ": " + L(item.names)) + '">' + I.plus + "</button>";
-    return '<div class="stepper pop"><button data-dec="' + esc(item.id) + '" aria-label="' + esc(t("less")) + '">' + I.minus + '</button><b class="num">' + q +
-      '</b><button data-add="' + esc(item.id) + '" aria-label="' + esc(t("more")) + '">' + I.plus + "</button></div>";
-  }
-  function card(item) {
-    const desc = L(item.descriptions);
-    return '<article class="dish' + (item.is_available ? "" : " stopped") + '"><div class="dish-photo-wrap"><button class="dish-open" data-open="' +
-      esc(item.id) + '" aria-label="' + esc(L(item.names)) + '">' + plate(item) + "</button>" + control(item) + "</div>" +
-      '<div class="dish-body"><span class="dish-price num">' + money(item.price_minor) + '</span><h3 class="dish-name">' + esc(L(item.names)) +
-      "</h3>" + (desc ? '<p class="dish-desc">' + esc(desc) + "</p>" : "") + "</div></article>";
   }
   function sums(q) {
     return '<div class="sum-row"><span>' + esc(tc("subtotal")) + '</span><span class="num">' + money(q.subtotal_minor) + "</span></div>" +
@@ -138,46 +115,23 @@
   function setBar(html) { bar.hidden = !html; barInner.innerHTML = html || ""; }
 
   // ---------- экраны ----------
-  function render() {
+  function render(top) {
     document.documentElement.lang = state.lang;
     document.title = t("title") + (state.data ? " · " + t("room", {room: state.data.room_number}) : "");
     if (state.screen === "loading") { app.innerHTML = '<div class="loading"><span class="spin"></span></div>'; setBar(""); return; }
-    ({menu: renderMenu, cart: renderCart, checkout: renderCheckout, order: renderOrder, failed: renderFailed})[state.screen]();
+    ({menu: renderMenu, cart: renderCart, checkout: renderCheckout, order: renderOrder, failed: renderFailed})[state.screen](top);
   }
   // ---------- экраны и история браузера — nav.js ----------
 __NAV_JS__
+
+  // ---------- экран меню — dishes.js ----------
+__DISHES_JS__
 
   function renderFailed() {
     app.innerHTML = topbar("chat", t("back_chat"), t("title")) + '<div class="status-head fail"><span class="status-ico wait">' + I.info + "</span><p>" +
       esc(t("err_load")) + '</p></div><div class="actions"><button class="cta center" data-act="retry">' + esc(t("retry")) +
       '</button><button class="ghost-btn" data-act="chat">' + I.chat + esc(t("back_chat")) + "</button></div>";
     setBar("");
-  }
-
-  function renderMenu() {
-    const c = cat();
-    let h = topbar("chat", t("back_chat"), t("title"), t("room", {room: state.data.room_number}), langSwitch());
-    if (!c) { app.innerHTML = h + '<p class="empty">' + esc(t("empty_catalog")) + "</p>"; setBar(""); return; }
-    if (state.data.catalogs.length > 1) {
-      h += '<div class="tabs" role="tablist">' + state.data.catalogs.map((x) => '<button role="tab" data-tab="' + esc(x.catalog) +
-        '" aria-selected="' + (x.catalog === state.catalog) + '">' + (x.catalog === "shop" ? I.bag : I.chef) + esc(t("tab_" + x.catalog)) + "</button>").join("") + "</div>";
-    }
-    h += '<div class="hero"><h1>' + esc(tc("hero")) + '</h1><div class="facts"><span class="fact">' + I.wallet + esc(t("fact_pay")) +
-      '</span><span class="fact">' + (c.delivery_note ? I.clock + esc(L(c.delivery_note)) : I.chef + esc(tc("fact_after"))) + "</span></div></div>";
-    if (!c.accepting_orders) h += '<div class="notice" role="status">' + I.info + "<b>" + esc(tc("closed")) + "</b><span>" + esc(t("closed_note")) + "</span></div>";
-    for (const o of state.data.orders.filter((x) => x.catalog === state.catalog)) {
-      h += '<button class="order-pill" data-order="' + esc(o.id) + '"><span class="dot' + (o.stage === "paid" ? " paid" : "") + '"></span><div><b>' +
-        esc(t("order_n", {n: o.number}) + " · " + t("stage_" + o.stage)) + "</b><span>" + esc(stepSub(o, o.stage)) + "</span></div>" + I.chev + "</button>";
-    }
-    if (!c.sections.length) { app.innerHTML = h + '<p class="empty">' + esc(t("empty_catalog")) + "</p>"; setBar(""); return; }
-    h += '<nav class="chips-wrap"><div class="chips" id="chips">' + c.sections.map((s, n) => '<button class="chip" data-chip="' + n + '" aria-current="' + (n === 0) + '">' + esc(L(s.names)) + "</button>").join("") + "</div></nav>";
-    h += c.sections.map((s, n) => '<section class="section" id="sec-' + n + '" data-section="' + n + '"><h2>' + esc(L(s.names)) + '</h2><div class="grid">' + s.items.map(card).join("") + "</div></section>").join("");
-    app.innerHTML = h;
-    const lines = cartLines();
-    if (!c.accepting_orders) setBar('<button class="cta center" disabled>' + esc(t("closed_bar")) + "</button>");
-    else if (lines.length) setBar('<button class="cta rise" data-act="cart"><span class="left"><span class="count num">' + count(lines) + "</span>" + esc(t("cart")) + '</span><span class="num">' + money(estimate(lines).subtotal_minor) + "</span></button>");
-    else setBar("");
-    spy(true);
   }
 
   function lineRows(lines, editable) {
@@ -231,6 +185,13 @@ __NAV_JS__
     const o = state.order;
     if (!o) { leave("menu"); return; }
     state.catalog = o.catalog;
+    const [html, barHtml] = orderView(o);
+    app.innerHTML = html;
+    setBar(barHtml);
+  }
+  // Экран заказа строками — разметка и полоса снизу; DOM не трогает: опрос сравнивает по ним,
+  // изменилось ли что-то на экране (#1751).
+  function orderView(o) {
     const s = o.stage;
     const title = s === "coming" || s === "delivered" || s === "cancelled" ? t("title_" + s) : tc("title_" + s);
     let text = {sent: tc("text_sent"), coming: t("text_coming", {total: money(o.total_minor)}), paid: tc("text_paid", {room: o.room_number || ""}), delivered: tc("text_delivered")}[s];
@@ -249,16 +210,19 @@ __NAV_JS__
     }).join("");
     if (s === "cancelled") steps += '<li class="step cancel"><span class="step-dot">' + I.x + "</span><div><b>" + esc(t("stage_cancelled")) + "</b></div><time>" + esc(clock(o.closed_at)) + "</time></li>";
     const ico = s === "cancelled" ? ["cancel", I.x] : s === "delivered" ? ["", I.check] : s === "paid" ? ["", I.chef] : ["wait", I.clock];
-    app.innerHTML = topbar("menu", t("back"), t("order_n", {n: o.number}), t("room", {room: o.room_number || ""})) +
+    return [topbar("menu", t("back"), t("order_n", {n: o.number}), t("room", {room: o.room_number || ""})) +
       '<div class="status-head"><span class="status-ico ' + ico[0] + '">' + ico[1] + "</span><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p></div>" +
       '<div class="card"><ol class="steps">' + steps + "</ol></div>" +
       '<div class="label">' + esc(t("items")) + '</div><div class="card">' + lineRows(fromOrder(o.lines), false) + "</div>" +
       (o.comment ? '<div class="card card-pad"><span class="line-sub">' + esc(t("comment")) + "</span><div>" + esc(o.comment) + "</div></div>" : "") +
       '<div class="card card-pad">' + sums(o) + '</div><div class="actions">' +
+      /* Онлайн-оплата (spec 0112 §5) — рядом с оплатой у двери, не вместо неё. */
+      ((s === "sent" || s === "coming") && state.data.online_payment ? '<button class="cta center" data-act="pay-online"' + (state.sending ? " disabled" : "") + ">" +
+        esc(t("pay_online")) + '</button><p class="pay-hint">' + esc(t("pay_online_or_door")) + "</p>" : "") +
       /* Заказ принят только после оплаты: до неё гость отменяет сам. */
       (s === "sent" || s === "coming" ? '<button class="ghost-btn danger" data-act="ask-cancel">' + esc(t("cancel")) + "</button>" : "") +
-      '<a class="ghost-btn" href="' + esc(base) + '">' + I.chat + esc(t("write_chat")) + "</a></div>";
-    setBar(ACTIVE.includes(s) ? "" : '<button class="cta center" data-act="more">' + esc(t("order_more")) + "</button>");
+      '<a class="ghost-btn" href="' + esc(base) + '">' + I.chat + esc(t("write_chat")) + "</a></div>",
+    ACTIVE.includes(s) ? "" : '<button class="cta center" data-act="more">' + esc(t("order_more")) + "</button>"];
   }
 
   // ---------- листы — sheet.js ----------
@@ -267,7 +231,8 @@ __SHEET_JS__
   // ---------- действия ----------
   function setQty(id, qty) {
     if (qty > 0) cart()[id] = Math.min(qty, 20); else delete cart()[id];
-    state.key = null; state.quote = null; save(); render();
+    state.key = null; state.quote = null; save();
+    if (state.screen === "menu") updateMenu(); else render();
   }
   async function next() {
     state.sending = true; render();
@@ -310,7 +275,12 @@ __SHEET_JS__
     if (state.screen !== "order" || !state.order) return;
     const r = await api("/orders/" + encodeURIComponent(state.order.id), {method: "GET"});
     if (r.ok && state.screen === "order") {
-      state.order = r.data; render();
+      // Экран — только когда на нём что-то изменилось (#1751): опрос раз в 8 с перерисовывал его
+      // целиком, и значок стадии заново проигрывал появление, хотя на кухне ничего не произошло.
+      // Сравнение — по разметке, не по данным: «10» и «10.00» сбора в ответах сервера — одно и то же.
+      const before = orderView(state.order).join("");
+      state.order = r.data;
+      if (orderView(r.data).join("") !== before) render();
       if (ACTIVE.includes(r.data.stage)) state.poll = setTimeout(refreshOrder, 8000);
     } else if (!r.ok) state.poll = setTimeout(refreshOrder, 15000);
   }
@@ -321,8 +291,19 @@ __SHEET_JS__
     await failed(r);
     refreshOrder();
   }
-  // Свежие каталоги и заказы в фоне; на меню — перерисовать.
-  async function refreshData() { if ((await loadData()) && state.screen === "menu") render(); }
+  // «Оплатить онлайн»: страница уходит на провайдера; не вышло — платить у двери (spec 0112 §5).
+  async function payOnline() {
+    state.sending = true; render();
+    const r = await api("/orders/" + encodeURIComponent(state.order.id) + "/pay", {method: "POST"});
+    if (r.ok && r.data && r.data.payment_url) { location.href = r.data.payment_url; return; }
+    state.sending = false;
+    if (r.code === "ERR-ROOMSERVICE-010" || r.code === "ERR-PAYMENTS-003") { refreshOrder(); return; }
+    toast(t(r.status === 0 ? "err_offline" : "err_pay_online")); render();
+  }
+  // Свежие каталоги и заказы в фоне; на меню — перерисовать, если на экране уже не они.
+  async function refreshData() {
+    if ((await loadData()) && state.screen === "menu" && JSON.stringify(state.data) !== JSON.stringify(state.drawn)) render();
+  }
 
   async function onClick(e) {
     const el = e.target.closest("[data-act],[data-add],[data-dec],[data-open],[data-chip],[data-tab],[data-lang],[data-order],[data-sq]");
@@ -348,7 +329,7 @@ __SHEET_JS__
     }
     else if (d.act === "undo") {
       const c = state.cleared; state.cleared = null; toastEl.classList.remove("show");
-      if (c) { state.carts[c.catalog] = c.lines; save(); if (state.screen === "menu") render(); }
+      if (c) { state.carts[c.catalog] = c.lines; save(); if (state.screen === "menu") updateMenu(); }
     }
     else if (d.act === "next") next();
     else if (d.act === "place") place();
@@ -359,25 +340,10 @@ __SHEET_JS__
         '</p><div class="actions"><button class="cta center danger" data-act="do-cancel">' + esc(t("cancel")) + '</button><button class="ghost-btn" data-act="close-sheet">' + esc(t("keep")) + "</button></div>");
     }
     else if (d.act === "do-cancel") cancelOrder();
+    else if (d.act === "pay-online") payOnline();
     else if (d.act === "close-sheet") closeSheet();
   }
 
-  // Подсветка чипса раздела под чипсами (в конце прокрученной страницы — последнего), и ряд чипсов
-  // подъезжает к нему (#755). Перерисовка меню (now) ставит ряд сразу, прокрутка — плавно.
-  function spy(now) {
-    const secs = document.querySelectorAll(".section"), row = $("#chips");
-    if (state.screen !== "menu" || !secs.length || !row) return;
-    let cur = secs[0];
-    for (const sec of secs) if (sec.getBoundingClientRect().top <= 130) cur = sec;
-    if (scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = secs[secs.length - 1];
-    for (const chip of row.querySelectorAll(".chip")) {
-      const on = chip.dataset.chip === cur.dataset.section;
-      if (on && (now || chip.getAttribute("aria-current") !== "true")) {
-        row.scrollBy({left: chip.getBoundingClientRect().left - row.getBoundingClientRect().left - 16, behavior: now || REDUCED ? "auto" : "smooth"});
-      }
-      chip.setAttribute("aria-current", String(on));
-    }
-  }
   let spyFrame = 0;
   const spySoon = () => { cancelAnimationFrame(spyFrame); spyFrame = requestAnimationFrame(() => spy(false)); };
 
@@ -385,8 +351,6 @@ __SHEET_JS__
   window.addEventListener("resize", spySoon);
   document.addEventListener("click", onClick);
   document.addEventListener("input", (e) => { if (e.target.id === "comment") grow(e.target); });
-  // Фото не загрузилось (хранилище недоступно) — убрать его, под ним плашка. error не всплывает.
-  document.addEventListener("error", (e) => { if (e.target.matches && e.target.matches(".photo img")) e.target.remove(); }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
   state.carts = store.get("rs-carts") || {}; state.comments = store.get("rs-comments") || {};
   state.lang = store.get("rs-lang") || ((navigator.languages || [navigator.language || "en"]).map((l) => String(l).slice(0, 2).toLowerCase()).find((l) => LANG_LABELS[l]) || "en");

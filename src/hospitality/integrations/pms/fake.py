@@ -5,7 +5,11 @@
 (брони, которые тесты и dev двигают методами ниже) и последний выпущенный
 снимок. Правки дома в снимок не попадают, пока не вызван `publish`: так
 сверка видит то же, что видела бы при выгрузке раз в 5 минут. Свободные номера
-по ночам (spec 0059) — отдельно: `set_availability` кладёт «принятый файл» сразу.
+по ночам (spec 0059), отчёт заездов (spec 0101 §3) и отчёт оплат (spec 0103 §7) — отдельно:
+`set_availability`, `set_arrivals` и `set_payment_totals` кладут «принятый файл» сразу,
+каждый `set_arrivals` — новый `source_id`. Так же — отчёты для «Продаж» (spec 0100 §2):
+`set_availability_by_type`, `set_blocks` (каждый `set_blocks` — новый `source_id`)
+и `set_production`.
 
 Для тестов, dev и демо; на staging и копии сверки по нему нет — у тенанта
 там `pms_source: manual`, а память у каждого процесса своя.
@@ -20,10 +24,22 @@ from datetime import date, datetime
 
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.pms import (
+    PmsArrivalRow,
+    PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
+    PmsPaymentRow,
+    PmsPaymentTotals,
     PmsSnapshot,
     PmsStayRow,
+)
+from hospitality.shared.ports.pms_sales import (
+    PmsBlock,
+    PmsBlockSnapshot,
+    PmsProduction,
+    PmsProductionRow,
+    PmsRoomTypeNight,
+    PmsTypeAvailability,
 )
 
 
@@ -34,12 +50,32 @@ class FakePmsAdapter:
         self._house: dict[uuid.UUID, dict[str, PmsStayRow]] = {}
         self._published: dict[uuid.UUID, PmsSnapshot] = {}
         self._availability: dict[uuid.UUID, PmsAvailability] = {}
+        self._type_availability: dict[uuid.UUID, PmsTypeAvailability] = {}
+        self._blocks: dict[uuid.UUID, PmsBlockSnapshot] = {}
+        self._production: dict[uuid.UUID, PmsProduction] = {}
+        self._arrivals: dict[uuid.UUID, PmsArrivals] = {}
+        self._payments: dict[uuid.UUID, PmsPaymentTotals] = {}
 
     async def fetch_snapshot(self, tenant_id: uuid.UUID) -> PmsSnapshot | None:
         return self._published.get(tenant_id)
 
     async def fetch_availability(self, tenant_id: uuid.UUID) -> PmsAvailability | None:
         return self._availability.get(tenant_id)
+
+    async def fetch_availability_by_type(self, tenant_id: uuid.UUID) -> PmsTypeAvailability | None:
+        return self._type_availability.get(tenant_id)
+
+    async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
+        return self._blocks.get(tenant_id)
+
+    async def fetch_production(self, tenant_id: uuid.UUID) -> PmsProduction | None:
+        return self._production.get(tenant_id)
+
+    async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
+        return self._arrivals.get(tenant_id)
+
+    async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None:
+        return self._payments.get(tenant_id)
 
     async def check(self) -> bool:
         return True
@@ -116,6 +152,102 @@ class FakePmsAdapter:
         )
         self._availability[tenant_id] = availability
         return availability
+
+    # --- Отчёты для «Продаж»: наличие по категориям, блоки, выручка (spec 0100 §2) ---
+
+    def set_availability_by_type(
+        self,
+        tenant_id: uuid.UUID,
+        rows: Sequence[PmsRoomTypeNight],
+        *,
+        taken_at: datetime | None = None,
+    ) -> PmsTypeAvailability:
+        """Принять «файл» наличия по категориям: строки — в любом порядке, Fake их сортирует.
+
+        Дыра в ночах, ночь без категории или повтор — `ValueError` от `PmsTypeAvailability`.
+        """
+        availability = PmsTypeAvailability(
+            taken_at=taken_at if taken_at is not None else utc_now(),
+            rows=tuple(sorted(rows, key=lambda row: (row.night, row.room_type))),
+        )
+        self._type_availability[tenant_id] = availability
+        return availability
+
+    def set_blocks(
+        self,
+        tenant_id: uuid.UUID,
+        blocks: Sequence[PmsBlock],
+        *,
+        taken_at: datetime | None = None,
+    ) -> PmsBlockSnapshot:
+        """Принять «файл» блоков: новый `source_id`; блок дважды — `ValueError`."""
+        snapshot = PmsBlockSnapshot(
+            source_id=uuid.uuid4(),
+            taken_at=taken_at if taken_at is not None else utc_now(),
+            blocks=tuple(blocks),
+        )
+        self._blocks[tenant_id] = snapshot
+        return snapshot
+
+    def set_production(
+        self,
+        tenant_id: uuid.UUID,
+        rows: Sequence[PmsProductionRow],
+        *,
+        taken_at: datetime | None = None,
+    ) -> PmsProduction:
+        """Принять «файл» выручки по источникам: заменяет прежний со всеми месяцами.
+
+        Месяц, сегмент, источник и компания дважды — `ValueError` от `PmsProduction`.
+        """
+        production = PmsProduction(
+            taken_at=taken_at if taken_at is not None else utc_now(), rows=tuple(rows)
+        )
+        self._production[tenant_id] = production
+        return production
+
+    # --- Отчёт заездов (spec 0101 §3) ----------------------------------------
+
+    def set_arrivals(
+        self,
+        tenant_id: uuid.UUID,
+        rows: Sequence[PmsArrivalRow],
+        *,
+        taken_at: datetime | None = None,
+    ) -> PmsArrivals:
+        """Принять «файл» заездов: новый `source_id`, `taken_at` — сейчас или заданный тестом.
+
+        Бронь дважды — `ValueError` от `PmsArrivals`.
+        """
+        arrivals = PmsArrivals(
+            source_id=uuid.uuid4(),
+            taken_at=taken_at if taken_at is not None else utc_now(),
+            rows=tuple(rows),
+        )
+        self._arrivals[tenant_id] = arrivals
+        return arrivals
+
+    # --- Отчёт оплат за бизнес-дату (spec 0103 §7) ----------------------------
+
+    def set_payment_totals(
+        self,
+        tenant_id: uuid.UUID,
+        rows: Sequence[PmsPaymentRow],
+        *,
+        business_date: date,
+        taken_at: datetime | None = None,
+    ) -> PmsPaymentTotals:
+        """Принять «файл» оплат: заменяет прежний целиком, `taken_at` — сейчас или заданный тестом.
+
+        Код оплаты дважды — `ValueError` от `PmsPaymentTotals`.
+        """
+        totals = PmsPaymentTotals(
+            business_date=business_date,
+            taken_at=taken_at if taken_at is not None else utc_now(),
+            rows=tuple(rows),
+        )
+        self._payments[tenant_id] = totals
+        return totals
 
     def _row(self, tenant_id: uuid.UUID, booking_ref: str) -> PmsStayRow:
         try:

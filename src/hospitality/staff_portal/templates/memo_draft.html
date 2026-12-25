@@ -2,15 +2,12 @@
    memos_card.draft_context. Контракт селекторов static/memos.js: [data-memo-draft] (data-api,
    data-draft-id, data-max-recipients, data-template-confirm, data-msg-*), [data-template]
    (option data-body), [data-recipient] (у обязательного — disabled и checked),
-   [data-recipients-summary] (data-pick, data-picked с {count}), [data-draft-save],
-   [data-draft-send], [data-draft-status]. Получатели — выпадающий список по этапам (#1278)
-   с поиском по должности или имени и плашками выбранных (#1368): контракт [data-people-*]
-   и [data-person*] — шапка static/memo_people_search.js.
+   [data-draft-save], [data-draft-send], [data-draft-status]. Получатели по этапам (#1278) —
+   кнопка «Кто подписывает» и окно #memo-signers (#1786): _memo_picker.html.
    «На ознакомление» (spec 0077 §13.1, #1371) — при флаге отеля (контекст acks —
-   memos_acks.draft_block): получатели — блок «На подпись»; [data-ack-block] с
-   [data-ack-count] (data-text с {count}), [data-ack-service] (value — ключ службы,
-   data-members — id коллег в ней), [data-ack-person], [data-ack-summary] (data-pick,
-   data-picked); у формы — data-label-sign, data-label-ack (кнопка отправки без
+   memos_acks.draft_block): [data-ack-block] — кнопка «Добавить на ознакомление», в окне
+   #memo-acks — [data-ack-service] (value — ключ службы, data-members — id коллег в ней) и
+   [data-ack-person]; у формы — data-label-sign, data-label-ack (кнопка отправки без
    подписантов) и data-msg-too-many-acks.
    «Отправить…» сохраняет черновик и открывает окно подтверждения (_memo_confirm.html).
    «Оформить» (PR 6) — при format_on (переключатель «Оформить» отеля, spec 0094 §2; модель
@@ -20,8 +17,10 @@
    [data-format-undo], [data-format-status]; поле — #memo-body, шаблон — [data-template].
    «Вложения» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.draft_block): строки
    _memo_files.html с «Убрать», «Прикрепить файл» при флаге приёма отеля; контракт
-   static/memo_attachments.js — [data-memo-files] (data-api, data-max, data-label-busy),
-   [data-files-list], <template data-file-row>, [data-files-input], [data-files-pick],
+   static/memo_attachments.js — [data-memo-files] (data-api, data-max, data-label-*, data-msg-*),
+   [data-files-list], <template data-file-row>, <template data-file-pending> (файл, ещё не ставший
+   строкой черновика: [data-pending-spinner], [data-pending-name], [data-pending-state],
+   [data-pending-retry], [data-pending-remove]; #1743), [data-files-input], [data-files-pick],
    [data-files-full], [data-files-status]. Основание (#1593) при флаге приёма: [data-memo-monetary]
    (отметка «Денежная записка», поле monetary черновика) в [data-files-money] и
    [data-files-deposit-hint]; при шаблоне «Возврат депозита» первое прячется, второе видно;
@@ -29,9 +28,11 @@
    «Возврат депозита» (spec 0095 §3, §8; контекст deposit — memos_deposit.draft_block): его
    <option> с data-deposit; [data-deposit-fields] (data-calc-api, data-msg-fill) с полями
    event_date, cancel_date, prepayment и [data-deposit-calc]; получатели — в
-   [data-recipients-block], при шаблоне их прячет static/memo_deposit.js. #}
+   [data-recipients-block], при шаблоне их прячет static/memo_deposit.js.
+   data-hint — шаги «Провести по шагам» «Помощника» (spec 0094 §12, ai/staff_help/tours.py). #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
+{% import "_memo_picker.html" as picker %}
 {% block title %}{% if draft.id %}Черновик записки{% else %}Новая записка{% endif %} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
 <link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
@@ -55,7 +56,7 @@
   </select>
 
   <label for="memo-title">Заголовок</label>
-  <input id="memo-title" name="title" maxlength="{{ title_max }}" value="{{ draft.title }}" required>
+  <input id="memo-title" name="title" maxlength="{{ title_max }}" value="{{ draft.title }}" required data-hint="memo-title">
 
   <label for="memo-body">Текст</label>
   {% if format_on %}
@@ -93,15 +94,26 @@
 
   {% if attachments %}
   <div class="memo-files" data-memo-files data-api="{{ memos_api }}" data-max="{{ attachments.max }}"
-       data-label-busy="{{ attachments.busy }}">
+       data-label-uploading="{{ attachments.uploading }}" data-label-percent="{{ attachments.percent }}"
+       data-label-waiting="{{ attachments.waiting }}" data-label-failed="{{ attachments.failed }}"
+       data-msg-wait="{{ attachments.send_wait }}" data-msg-failed-file="{{ attachments.send_failed }}">
     <span class="label">{{ attachments.title }}</span>
     <ul class="memo-file-list" data-files-list>
       {% for file in attachments.rows %}{{ file_row(file, attachments.remove) }}{% endfor %}
     </ul>
-    <template data-file-row>{{ file_row({"id": "", "name": "", "meta": "", "href": ""}, attachments.remove) }}</template>
+    <template data-file-row>{{ file_row({"id": "", "name": "", "meta": "", "href": "", "view": ""}, attachments.remove) }}</template>
+    <template data-file-pending>
+      <li class="memo-file" data-file-pending>
+        <span class="memo-file-spinner" data-pending-spinner aria-hidden="true"></span>
+        <span class="memo-file-name" data-pending-name></span>
+        <span class="hint" data-pending-state role="status"></span>
+        <button type="button" class="btn btn-ghost" data-pending-retry hidden>{{ attachments.retry }}</button>
+        <button type="button" class="btn btn-ghost" data-pending-remove>{{ attachments.remove }}</button>
+      </li>
+    </template>
     {% if attachments.accepting %}
     <input type="file" accept="{{ attachments.accept }}" data-files-input hidden>
-    <button type="button" class="btn btn-secondary" data-files-pick>{{ attachments.button }}</button>
+    <button type="button" class="memo-pick-open" data-files-pick>{{ attachments.button }}<span aria-hidden="true">+</span></button>
     <p class="hint" data-files-full hidden>{{ attachments.full }}</p>
     <p class="hint">{{ attachments.hint }}</p>
     <div data-files-money>
@@ -115,92 +127,59 @@
   {% endif %}
 
   <div data-recipients-block>
-  <span class="label">{{ acks.sign_title if acks else recipient_texts.label }}</span>
   {% if recipient_groups %}
-  <div class="memo-people" data-people-search>
-    <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ recipient_texts.remove }}"
-         data-required="{{ recipient_texts.required_chip }}"></div>
-    <details class="memo-recipients">
-      <summary data-recipients-summary data-pick="{{ recipient_texts.pick }}" data-picked="{{ recipient_texts.picked }}">{{ recipient_texts.pick }}</summary>
-      <input type="search" class="memo-people-search" data-people-search-input
-             placeholder="{{ recipient_texts.search }}" aria-label="{{ recipient_texts.search }}" autocomplete="off">
-      <p class="hint" data-people-search-note data-all="{{ recipient_texts.all }}"
-         data-found="{{ recipient_texts.found }}" role="status">{{ recipient_texts.all }}</p>
-      {% for group in recipient_groups %}
-      <fieldset class="memo-signers" data-people-group>
-        <legend>{{ group.title }}</legend>
-        {% for person in group.people %}
-        <label class="memo-signer" data-person data-search="{{ person.search }}"{% if person.required %} data-person-required{% endif %}>
-          <input type="checkbox" value="{{ person.id }}" data-recipient{% if person.checked %} checked{% endif %}{% if person.required %} disabled{% endif %}>
-          <span class="memo-signer-text">
-            <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span>
-              {%- if person.required %} <span class="hint">· {{ recipient_texts.required }}</span>{% endif %}</span>
-            {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
-          </span>
-        </label>
-        {% endfor %}
-      </fieldset>
-      {% endfor %}
-      <div class="memo-people-empty" data-people-search-empty hidden>
-        <strong>{{ recipient_texts.none }}</strong>
-        <p class="hint">{{ recipient_texts.none_hint }}</p>
-      </div>
-    </details>
-  </div>
-  <p class="hint">{{ draft_hint }}</p>
+  {{ picker.opener("memo-signers", recipient_texts, picker_words) }}
   {% else %}
+  <span class="label">{{ recipient_texts.label }}</span>
   <p class="hint hint-alert">{{ no_stages }}</p>
   {% endif %}
   </div>
 
   {% if acks %}
-  <div class="memo-ack-block" data-ack-block>
-    <span class="label">{{ acks.title }} <span class="memo-ack-count" data-ack-count data-text="{{ acks.count }}" hidden></span></span>
-    <p class="hint">{{ acks.hint }}</p>
-    {% if acks.services %}
-    <div class="chips choice-chips memo-ack-services">
-      {% for service in acks.services %}
-      <label class="chip"><input type="checkbox" value="{{ service.key }}" data-ack-service data-members="{{ service.members }}"{% if service.checked %} checked{% endif %}>{{ acks.whole_service }} {{ service.label }}</label>
-      {% endfor %}
-    </div>
-    {% endif %}
-    <div class="memo-people" data-people-search>
-      <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ acks.picker.remove }}" data-required=""></div>
-      <details class="memo-recipients">
-        <summary data-ack-summary data-pick="{{ acks.picker.pick }}" data-picked="{{ acks.picker.picked }}">{{ acks.picker.pick }}</summary>
-        <input type="search" class="memo-people-search" data-people-search-input
-               placeholder="{{ acks.picker.search }}" aria-label="{{ acks.picker.search }}" autocomplete="off">
-        <p class="hint" data-people-search-note data-all="{{ acks.picker.all }}"
-           data-found="{{ acks.picker.found }}" role="status">{{ acks.picker.all }}</p>
-        <fieldset class="memo-signers" data-people-group>
-          {% for person in acks.people %}
-          <label class="memo-signer" data-person data-search="{{ person.search }}">
-            <input type="checkbox" value="{{ person.id }}" data-ack-person{% if person.checked %} checked{% endif %}>
-            <span class="memo-signer-text">
-              <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
-              {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
-            </span>
-          </label>
-          {% endfor %}
-        </fieldset>
-        <div class="memo-people-empty" data-people-search-empty hidden>
-          <strong>{{ acks.picker.none }}</strong>
-          <p class="hint">{{ acks.picker.none_hint }}</p>
-        </div>
-      </details>
-    </div>
-  </div>
+  <div data-ack-block>{{ picker.opener("memo-acks", acks.texts, picker_words) }}</div>
   {% endif %}
 
   <div class="request-actions">
     <button type="button" class="btn btn-secondary" data-draft-save>Сохранить черновик</button>
-    <button type="button" class="btn btn-primary" data-draft-send>{{ send_to_signers }}</button>
+    <button type="button" class="btn btn-primary" data-draft-send data-hint="memo-send">{{ send_to_signers }}</button>
     <a class="btn btn-ghost" href="{{ list_href }}">Назад</a>
   </div>
   <p class="hint hint-alert" data-draft-status role="status" hidden></p>
 </form>
+{% if recipient_groups %}
+{% call picker.window("memo-signers", recipient_texts, picker_words) %}
+{% for group in recipient_groups %}
+<fieldset class="memo-signers" data-people-group>
+  <legend>{{ group.title }}</legend>
+  {% for person in group.people %}{{ picker.person_row(person, "data-recipient", recipient_texts.required) }}{% endfor %}
+</fieldset>
+{% endfor %}
+{% endcall %}
+{% endif %}
+{% if acks %}
+{% call picker.window("memo-acks", acks.texts, picker_words, acks.tabs, except="memo-signers") %}
+{% if acks.services %}
+<fieldset class="memo-signers" data-people-group data-pick-panel="services">
+  <legend>{{ acks.texts.services }}</legend>
+  {% for service in acks.services %}
+  <label class="memo-signer memo-pick-service" data-person data-search="{{ service.search }}">
+    <input type="checkbox" value="{{ service.key }}" data-ack-service data-members="{{ service.members }}"{% if service.checked %} checked{% endif %}>
+    <span class="memo-signer-main" data-person-main>{{ service.label }}</span>
+    <span class="memo-pick-size">{{ service.size }}</span>
+  </label>
+  {% endfor %}
+</fieldset>
+{% endif %}
+<fieldset class="memo-signers" data-people-group data-pick-panel="people">
+  <legend>{{ acks.texts.people }}</legend>
+  {% for person in acks.people %}{{ picker.person_row(person, "data-ack-person") }}{% endfor %}
+</fieldset>
+{% endcall %}
+{% endif %}
 {% include "_memo_confirm.html" %}
+{% if attachments %}{% include "_file_viewer.html" %}{% endif %}
 <script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
+<script src="/staff/static/memo_picker.js?v={{ memo_picker_js_version }}" defer></script>
 {% if deposit %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% if attachments %}<script src="/staff/static/memo_attachments.js?v={{ memo_attachments_js_version }}" defer></script>{% endif %}

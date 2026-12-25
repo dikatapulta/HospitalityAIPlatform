@@ -28,6 +28,7 @@ from hospitality.staff_portal.memos_people import (
     picker_row,
     row_name,
     row_position,
+    search_key,
 )
 
 Status = memos_api.MemoStatus
@@ -55,15 +56,15 @@ async def draft_block(
     people: dict[uuid.UUID, Person],
     card: memos_api.MemoCard | None,
 ) -> dict[str, Any] | None:
-    """Блок «На ознакомление» черновика (§13.1): «Вся служба» по службам отеля и любые
-    действующие сотрудники поиском; флаг отеля выключен — None, блока нет. Число у службы —
-    коллеги в ней сейчас; кто именно получит, решает отправка (§13.2)."""
+    """Кнопка и окно «На ознакомление» черновика (§13.1, #1786): службы отеля целиком и любые
+    действующие сотрудники; флаг отеля выключен — None, блока нет. Число у службы — коллеги
+    в ней сейчас; кто именно получит, решает отправка (§13.2)."""
     if not config.memo_acknowledgements_enabled:
         return None
     services = set(card.ack_service_keys) if card is not None else set()
     chosen = set(card.ack_user_ids) if card is not None else set()
     colleagues = others(staff, people)
-    service_rows = []
+    service_rows: list[dict[str, Any]] = []
     for category in await requests_api.list_categories():
         members = [
             str(user_id) for user_id, person in colleagues if category.key in person.service_keys
@@ -72,20 +73,24 @@ async def draft_block(
             service_rows.append(
                 {
                     "key": category.key,
-                    "label": f"{category.name} · {len(members)}",
+                    "label": category.name,
+                    "size": len(members),
+                    "search": search_key(category.name),
                     "members": " ".join(members),
                     "checked": category.key in services,
                 }
             )
+    # По имени, «BarFly» и «IT» — после русских, как на макете.
+    service_rows.sort(key=lambda row: (row["label"][:1].isascii(), row["label"].casefold()))
+    picker = ack_texts.ACK_PICKER
     return {
-        "sign_title": ack_texts.SIGN_BLOCK,  # получатели — блок «На подпись»
         "send_label": ack_texts.SEND_TO_ACK,
         "too_many": ack_texts.TOO_MANY,
-        "title": ack_texts.ACK_BLOCK,
-        "count": ack_texts.ACK_COUNT,
-        "hint": ack_texts.ACK_HINT,
-        "whole_service": ack_texts.WHOLE_SERVICE,
-        "picker": ack_texts.ACK_PICKER,
+        "texts": picker,
+        # Служб с людьми нет — в окне сразу сотрудники, без переключателя.
+        "tabs": (
+            [("services", picker["services"]), ("people", picker["people"])] if service_rows else []
+        ),
         "services": service_rows,
         "people": [
             {**picker_row(people, user_id, person), "checked": user_id in chosen}

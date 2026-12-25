@@ -77,11 +77,13 @@ def test_broken_article_is_named(text: str) -> None:
 
 def test_tool_is_auto_and_lists_the_hotel_keys() -> None:
     assert staff_help_reply.CONFIRMATION_CLASS is ConfirmationClass.AUTO
-    spec = staff_help_reply.build_spec(["memo_sign"], ["push"])
+    spec = staff_help_reply.build_spec(["memo_sign"], ["push"], ["memo_write"])
     properties = spec.input_schema["properties"]
-    assert list(properties) == ["language", "article", "reply", "page"]
+    assert list(properties) == ["language", "article", "reply", "page", "tour"]
     assert properties["article"]["enum"] == ["memo_sign", None]
     assert properties["page"]["enum"] == ["push", None]
+    assert properties["tour"]["enum"] == ["memo_write", None]
+    assert spec.input_schema["required"] == list(properties)
 
 
 @pytest.mark.parametrize(

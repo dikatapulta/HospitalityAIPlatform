@@ -72,6 +72,8 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_DEMO_LOST_FOUND",
             # «Сообщить о проблеме» (spec 0097): подвал и форма кабинета — только app.
             "ENABLE_STAFF_PROBLEM_REPORT",
+            # Лента календаря «Продаж» (spec 0100 §9): кнопка и лента кабинета — только app.
+            "ENABLE_SALES_CALENDAR",
             "DEMO_MENTOR_URL",
             "DEMO_CODEX_URL",
             "DEMO_3D_URL",
@@ -90,8 +92,13 @@ _READERS: dict[str, frozenset[str]] = {
             "ENABLE_GUEST_REQUEST_PHOTOS",
             # Антивирус (spec 0075): файлы гостя принимает только app.
             "VIRUS_SCAN_BACKEND",
+            # Речь «Наставника» (ADR-035): распознавание и озвучка — только кабинет в app.
+            "SPEECH_BACKEND",
+            "SPEECH_SERVICE_URL",
             # Погода и курс консьержа (spec 0084): блок хода гостя — только app.
             "ENABLE_CONCIERGE_CITY",
+            # Отчёт о рынке (spec 0100 §8): блок обзора и загрузка — только app.
+            "ENABLE_SALES_MARKET_REPORT",
             "WEATHER_BACKEND",
             "EXCHANGE_RATES_BACKEND",
         ),
@@ -130,6 +137,8 @@ _READERS: dict[str, frozenset[str]] = {
             "WHATSAPP_ACCESS_TOKEN",
             "WHATSAPP_PHONE_NUMBER_ID",
             "WHATSAPP_DAILY_OUTBOUND_LIMIT",
+            # Онлайн-оплата (spec 0112): ссылку и вебхук ведёт app, сверку — воркер.
+            "ENABLE_ONLINE_PAYMENTS",
         ),
         _APP_WORKER,
     ),
@@ -157,6 +166,8 @@ _READERS: dict[str, frozenset[str]] = {
             "GUEST_BIND_LINK_ISSUE_RATE_LIMIT_WINDOW_SECONDS",
             "GUEST_BIND_LINK_CONSUME_RATE_LIMIT_ATTEMPTS",
             "GUEST_BIND_LINK_CONSUME_RATE_LIMIT_WINDOW_SECONDS",
+            "GUEST_ARRIVAL_LINK_RATE_LIMIT_ATTEMPTS",
+            "GUEST_ARRIVAL_LINK_RATE_LIMIT_WINDOW_SECONDS",
             "STAFF_SESSION_IDLE_TTL_DAYS",
             "STAFF_SESSION_ABSOLUTE_TTL_DAYS",
             "STAFF_SESSION_SHORT_IDLE_MINUTES",

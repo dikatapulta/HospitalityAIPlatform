@@ -133,6 +133,9 @@ class MentorCodexArticle(Base):
     title: Mapped[str] = mapped_column(Text())
     chapter_number: Mapped[int] = mapped_column(Integer())
     chapter_title: Mapped[str] = mapped_column(Text())
+    # У главы статьи есть строка «Утверждена:» (spec 0110 §3.2, миграция 0123). Это признак
+    # строки, а не итог: утверждена ли глава, решает `CodexApproval` вместе с шапкой.
+    chapter_approved: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     part_number: Mapped[int] = mapped_column(Integer())
     # Порядок статьи в кодексе: номер «14-1» строкой не сортируется.
     position: Mapped[int] = mapped_column(Integer())

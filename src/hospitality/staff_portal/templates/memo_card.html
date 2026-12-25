@@ -1,4 +1,8 @@
-{# Карточка записки и объяснительной (spec 0077 §3, §5, §6, §9; #936, PR 4б-2, 5б). Контекст —
+{# Карточка записки и объяснительной (spec 0077 §3, §5, §6, §9; #936, PR 4б-2, 5б; вид — #1683):
+   слева список, из которого её открыли (_memo_register.html, memos_list.beside_card), справа —
+   записка сплошным листом .memo-leaf с путём подписей шагами (_memo_path.html), под ним —
+   плавающая панель с тем, что вошедший может сделать сейчас (_memo_dock.html). Телефон и узкое
+   окно — только лист, стрелка «← Служебные записки» ведёт в тот же список. Контекст —
    memos_card.card_context и memos_explanations.card_extras (слова по виду записи — «отправлена» /
    «подана», «Отозвать» / «Не подавать»; у объяснительной — требование, «после срока», примечание
    адресату без требования; «Дополнить» — ссылка на форму):
@@ -16,7 +20,7 @@
    автору и подписантам — лист «N из M» (до выдачи — список), автору — «Напомнить»
    ([data-memo-post] с data-path="/ack/remind").
    «Вложения (n)» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.card_block) —
-   каждому, кто видит карточку: строки _memo_files.html; получателю, чья очередь, над кнопками —
+   каждому, кто видит карточку: строки _memo_files.html; получателю, чья очередь, в панели —
    «Перед подписью откройте вложения…».
    «Возврат депозита» (spec 0095 §4, §6; контекст deposit — memos_deposit.card_block): поля
    и расчёт, строка решения ГМ; ГМ на шаге «Решение» — [data-memo-decide-form] (data-other,
@@ -30,227 +34,176 @@
 {% from "_memo_diff.html" import diff_paragraphs %}
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
-<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
-{% block page_class %} page-mentor{% endblock %}
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">
+<link rel="stylesheet" href="/staff/static/memo_desk.css?v={{ memo_desk_css_version }}">{% endblock %}
+{% block page_class %} page-memos page-memo-open{% endblock %}
 {% block brand %}{{ kind }} · {{ tenant_name }}{% endblock %}
 {% block content %}
-{% include "_memo_tabs.html" %}
+{% set author_dock = actions.edit or actions.send or actions.based_on or actions.supplement %}
+{% set docked = author_dock or actions.sign or (open_question and actions.answer)
+                or (acks and acks.reader and not acks.done) %}
+{% include "_memo_head.html" %}
+<div class="memo-desk">
+{% include "_memo_register.html" %}
 <article class="memo-card" data-memo-card data-memo-id="{{ memo_id }}" data-api="{{ memos_api }}"{% if deposit %} data-revision="{{ deposit.revision }}"{% endif %}
          {% for key, text in confirm_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
-  <section class="card memo-block">
-    <p class="hint"><span class="memo-status memo-status-{{ status_key }}">{{ status }}</span>{% if number %} · {{ number }}{% endif %}</p>
-    <h1 class="memo-title">{{ title }}</h1>
-    <p class="hint">Автор: {{ author }}{% if addressee %} · Кому: {{ addressee }}{% endif %}{% if sent %} · {{ sent_word }} {{ sent }}{% endif %}</p>
-    {% if based_on %}<p class="hint">{{ based_on.label }} <a href="{{ based_on.href }}">{{ based_on.number }}</a></p>{% endif %}
-    {% if demand_link %}<p class="hint"><a href="{{ demand_link.href }}">{{ demand_link.text }}</a></p>{% endif %}
-    {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
-    {% if no_demand_note %}<p class="hint hint-alert">{{ no_demand_note }}</p>{% endif %}
-    {% if history %}
-    <div class="memo-body memo-diff">{{ diff_paragraphs(history.paragraphs) }}</div>
-    {% else %}
-    <div class="memo-body">{{ body }}</div>
-    {% endif %}
-    {% if deposit %}
-    <dl class="memo-deposit">
-      {% if history %}
-      {% for field in history.fields %}<dt>{{ field.label }}</dt><dd>{% if field.was %}<ins>{{ field.value }}</ins> <del>{{ field.was }}</del>{% else %}{{ field.value }}{% endif %}</dd>{% endfor %}
-      {% else %}
-      {% for label, value in deposit.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+  <div class="memo-leaf">
+    <header class="memo-leaf-head">
+      <p class="hint"><span class="memo-status memo-status-{{ status_key }}">{{ status }}</span>{% if number %} · {{ number }}{% endif %}</p>
+      {% if print_href %}<a class="btn btn-ghost" href="{{ print_href }}">{{ print_button }}</a>{% endif %}
+      <h1 class="memo-title">{{ title }}</h1>
+      <p class="hint">Автор: {{ author }}{% if addressee %} · Кому: {{ addressee }}{% endif %}{% if sent %} · {{ sent_word }} {{ sent }}{% endif %}</p>
+      {% if based_on %}<p class="hint">{{ based_on.label }} <a href="{{ based_on.href }}">{{ based_on.number }}</a></p>{% endif %}
+      {% if demand_link %}<p class="hint"><a href="{{ demand_link.href }}">{{ demand_link.text }}</a></p>{% endif %}
+      {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
+      {% if no_demand_note %}<p class="hint hint-alert">{{ no_demand_note }}</p>{% endif %}
+      {% if content_changed %}<p class="hint hint-alert">{{ content_changed_text }}</p>{% endif %}
+    </header>
+
+    {% if path %}{% include "_memo_path.html" %}{% endif %}
+    {% if reminder %}
+    <div class="memo-remind">
+      <p class="hint">{{ reminder.text }}</p>
+      {% if reminder.button %}
+      <button type="button" class="btn btn-secondary" data-memo-remind data-done="{{ reminder.done }}"{% if reminder.disabled %} disabled{% endif %}>{{ reminder.label }}</button>
+      <p class="hint" data-memo-remind-note{% if not reminder.already %} hidden{% endif %}>{{ reminder.already or "" }}</p>
       {% endif %}
-    </dl>
-    {% if deposit.decision_line %}<p><b>{{ deposit.decision_line }}</b></p>{% endif %}
-    {% endif %}
-    {% if history %}
-    <p class="hint" id="revision-{{ history.number }}">{{ history.line }}{% if history.method %} · {{ history.method }}{% endif %}</p>
-    {% if history.note %}<p class="hint">{{ history.note }}</p>{% endif %}
-    <p class="hint">{{ history.diff_hint }}</p>
-    <details class="memo-previous">
-      <summary>{{ history.previous_title }}</summary>
-      {% for item in history.previous %}
-      <div class="memo-previous-item" id="revision-{{ item.number }}">
-        <p class="hint">{{ item.line }}{% if item.method %} · {{ item.method }}{% endif %}</p>
-        {% if item.note %}<p class="hint">{{ item.note }}</p>{% endif %}
-        <div class="memo-body memo-diff">{% for paragraph in item.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}</div>
-        {% if item.fields %}<dl class="memo-deposit">{% for label, value in item.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
-      </div>
-      {% endfor %}
-    </details>
-    {% endif %}
-    {% if print_href %}<a class="btn btn-ghost" href="{{ print_href }}">{{ print_button }}</a>{% endif %}
-  </section>
-
-  {% if attachments %}
-  <section class="card memo-block memo-files">
-    <h2>{{ attachments.title }}</h2>
-    <ul class="memo-file-list">
-      {% for file in attachments.rows %}{{ file_row(file) }}{% endfor %}
-    </ul>
-  </section>
-  {% endif %}
-
-  {% if actions.sign and deposit and deposit.decide %}
-  <section class="card memo-block">
-    <p>{{ sign_request }}</p>
-    <form class="form" data-memo-decide-form data-other="{{ deposit.decide.other }}" data-msg-pick="{{ deposit.decide.pick }}">
-      <fieldset class="memo-decide-options">
-        {% for option in deposit.decide.options %}
-        <label class="memo-decide-option"><input type="radio" name="decision" value="{{ option.value }}"> <span>{{ option.label }}</span></label>
-        {% endfor %}
-      </fieldset>
-      <label for="memo-comment">{{ action_texts.comment }}</label>
-      <textarea id="memo-comment" name="comment" rows="3" maxlength="{{ comment_max }}"></textarea>
-      <p class="hint">{{ deposit.decide.other_hint }}</p>
-      {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
-      <div class="request-actions">
-        <button type="submit" class="btn btn-primary" name="act" value="decide">{{ deposit.decide.button }}</button>
-        <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
-        <button type="submit" class="btn btn-secondary" name="act" value="return">{{ action_texts.return }}</button>
-        <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
-      </div>
-      <p class="hint">{{ deposit.decide.hint }}</p>
-      <p class="hint">{{ deposit.decide.reject_hint }}</p>
-    </form>
-  </section>
-  {% elif actions.sign %}
-  <section class="card memo-block">
-    <p>{{ sign_request }}</p>
-    <form class="form" data-memo-act-form>
-      <label for="memo-comment">{{ action_texts.comment }}</label>
-      <textarea id="memo-comment" name="comment" rows="3" maxlength="{{ comment_max }}"></textarea>
-      {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
-      <div class="request-actions">
-        <button type="submit" class="btn btn-primary" name="act" value="sign">{{ (deposit and deposit.sign_label) or action_texts.sign }}</button>
-        <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
-        <button type="submit" class="btn btn-secondary" name="act" value="return">{{ action_texts.return }}</button>
-        <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
-      </div>
-      <p class="hint">{{ decision_hint }}</p>
-    </form>
-  </section>
-  {% endif %}
-
-  {% if revision %}{% include "_memo_revision.html" %}{% endif %}
-
-  {% if acks and acks.reader %}
-  <section class="card memo-block">
-    {% if acks.done %}<p>{{ acks.done }}</p>{% else %}
-    <p class="hint">{{ acks.hint }}</p>
-    <div class="request-actions">
-      <button type="button" class="btn btn-primary" data-memo-ack>{{ acks.button }}</button>
     </div>
+    {% elif waiting_answer %}
+    <p class="hint">{{ waiting_answer }}</p>
     {% endif %}
-  </section>
-  {% endif %}
 
-  {% if open_question and actions.answer %}
-  <section class="card memo-block">
-    <p>{{ open_question.asked }}</p>
-    <div class="memo-body">{{ open_question.text }}</div>
-    <form class="form" data-memo-answer-form>
-      <label for="memo-answer">{{ action_texts.answer_label }}</label>
-      <textarea id="memo-answer" name="text" rows="3" maxlength="{{ comment_max }}" required></textarea>
-      <button type="submit" class="btn btn-primary">{{ action_texts.answer_button }}</button>
-      <p class="hint">{{ open_question.hint }}</p>
-    </form>
-  </section>
-  {% elif waiting_answer %}
-  <section class="card memo-block"><p class="hint">{{ waiting_answer }}</p></section>
-  {% endif %}
-
-  {% if reminder %}
-  <section class="card memo-block">
-    <p class="hint">{{ reminder.text }}</p>
-    {% if reminder.button %}
-    <button type="button" class="btn btn-secondary" data-memo-remind data-done="{{ reminder.done }}"{% if reminder.disabled %} disabled{% endif %}>{{ reminder.label }}</button>
-    <p class="hint" data-memo-remind-note{% if not reminder.already %} hidden{% endif %}>{{ reminder.already or "" }}</p>
-    {% endif %}
-  </section>
-  {% endif %}
-
-  {% if actions.edit or actions.send or actions.withdraw or actions.based_on or actions.supplement %}
-  <section class="card memo-block">
-    <div class="request-actions">
-      {% if actions.edit %}<a class="btn btn-secondary" href="{{ edit_href }}">Изменить</a>{% endif %}
-      {% if actions.send %}<button type="button" class="btn btn-primary" data-memo-intent data-kind="send">{{ send_label }}</button>{% endif %}
-      {% if actions.based_on %}<button type="button" class="btn btn-primary" data-memo-post data-path="/based-on">Создать новую на основе этой</button>{% endif %}
-      {% if actions.supplement %}<a class="btn btn-primary" href="{{ supplement_href }}">{{ supplement_button }}</a>{% endif %}
-      {% if actions.withdraw %}<button type="button" class="btn btn-ghost" data-memo-post data-path="/withdraw" data-confirm="{{ withdraw_confirm }}">{{ withdraw_label }}</button>{% endif %}
-    </div>
-  </section>
-  {% endif %}
-  <p class="hint hint-alert" data-memo-status role="status" hidden></p>
-
-  {% if questions %}
-  <section class="card memo-block memo-chat">
-    <h2>{{ chat_title }}</h2>
-    <p class="hint">{{ chat_hint }}</p>
-    {% for item in questions %}
-    <div class="memo-chat-message">
-      <span class="hint">{{ item.question_line }}</span>
-      <div class="memo-body">{{ item.question }}</div>
-    </div>
-    {% if item.answer_line %}
-    <div class="memo-chat-message memo-chat-answer">
-      <span class="hint">{{ item.answer_line }}</span>
-      <div class="memo-body">{{ item.answer }}</div>
-    </div>
-    {% endif %}
-    {% endfor %}
-  </section>
-  {% endif %}
-
-  <section class="card memo-block">
-    <h2>Ход записки</h2>
-    {% if content_changed %}<p class="hint hint-alert">{{ content_changed_text }}</p>{% endif %}
-    {% include "_memo_sheet.html" %}
-  </section>
-
-  {% if acks and not acks.reader %}
-  <section class="card memo-block">
-    <h2>{{ acks.title }}</h2>
-    <ul class="memo-sheet">
-      {% for line in acks.rows %}
-      <li class="memo-sheet-row memo-ack-row">
-        <div class="memo-sheet-who">
-          <b>{{ line.name }}</b>
-          {% if line.position %}<span class="hint">{{ line.position }}</span>{% endif %}
-        </div>
-        {% if line.state %}
-        <div class="memo-sheet-answer">
-          <span{% if not line.done %} class="hint"{% endif %}>{{ line.state }}</span>
-          {% if line.method %}<span class="hint">{{ line.method }}</span>{% endif %}
-        </div>
+    <section class="memo-block memo-text">
+      {% if history %}
+      <div class="memo-body memo-diff">{{ diff_paragraphs(history.paragraphs) }}</div>
+      {% else %}
+      <div class="memo-body">{{ body }}</div>
+      {% endif %}
+      {% if deposit %}
+      <dl class="memo-deposit">
+        {% if history %}
+        {% for field in history.fields %}<dt>{{ field.label }}</dt><dd>{% if field.was %}<ins>{{ field.value }}</ins> <del>{{ field.was }}</del>{% else %}{{ field.value }}{% endif %}</dd>{% endfor %}
+        {% else %}
+        {% for label, value in deposit.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
         {% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    {% if acks.remind %}
-    <div class="request-actions">
-      <button type="button" class="btn btn-secondary" data-memo-post data-path="/ack/remind"{% if acks.remind.disabled %} disabled{% endif %}>{{ acks.remind.label }}</button>
-    </div>
-    {% if acks.remind.note %}<p class="hint">{{ acks.remind.note }}</p>{% endif %}
-    {% endif %}
-  </section>
-  {% endif %}
+      </dl>
+      {% if deposit.decision_line %}<p><b>{{ deposit.decision_line }}</b></p>{% endif %}
+      {% endif %}
+      {% if history %}
+      <p class="hint" id="revision-{{ history.number }}">{{ history.line }}{% if history.method %} · {{ history.method }}{% endif %}</p>
+      {% if history.note %}<p class="hint">{{ history.note }}</p>{% endif %}
+      <p class="hint">{{ history.diff_hint }}</p>
+      <details class="memo-previous">
+        <summary>{{ history.previous_title }}</summary>
+        {% for item in history.previous %}
+        <div class="memo-previous-item" id="revision-{{ item.number }}">
+          <p class="hint">{{ item.line }}{% if item.method %} · {{ item.method }}{% endif %}</p>
+          {% if item.note %}<p class="hint">{{ item.note }}</p>{% endif %}
+          <div class="memo-body memo-diff">{% for paragraph in item.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}</div>
+          {% if item.fields %}<dl class="memo-deposit">{% for label, value in item.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
+        </div>
+        {% endfor %}
+      </details>
+      {% endif %}
+    </section>
 
-  {% if archive_lines %}
-  <section class="card memo-block">
-    {% for line in archive_lines %}<p class="hint">{{ line }}</p>{% endfor %}
-  </section>
-  {% endif %}
-
-  {% if views %}
-  <section class="card memo-block">
-    <details>
-      <summary>Просмотры ({{ views_total }})</summary>
-      <ul class="memo-views">
-        {% for view in views %}<li>{{ view.name }} — {{ view.when }}</li>{% endfor %}
+    {% if attachments %}
+    <section class="memo-part memo-block memo-files">
+      <h2>{{ attachments.title }}</h2>
+      <ul class="memo-file-list">
+        {% for file in attachments.rows %}{{ file_row(file) }}{% endfor %}
       </ul>
-    </details>
-  </section>
+    </section>
+    {% endif %}
+
+    {% if revision %}{% include "_memo_revision.html" %}{% endif %}
+
+    {% if acks and acks.reader and acks.done %}
+    <section class="memo-part memo-block"><p>{{ acks.done }}</p></section>
+    {% endif %}
+
+    {% if questions %}
+    <section class="memo-part memo-block memo-chat">
+      <h2>{{ chat_title }}</h2>
+      <p class="hint">{{ chat_hint }}</p>
+      {% for item in questions %}
+      <div class="memo-chat-message">
+        <span class="hint">{{ item.question_line }}</span>
+        <div class="memo-body">{{ item.question }}</div>
+      </div>
+      {% if item.answer_line %}
+      <div class="memo-chat-message memo-chat-answer">
+        <span class="hint">{{ item.answer_line }}</span>
+        <div class="memo-body">{{ item.answer }}</div>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    <section class="memo-part memo-block">
+      <h2>Ход записки</h2>
+      {% include "_memo_sheet.html" %}
+    </section>
+
+    {% if acks and not acks.reader %}
+    <section class="memo-part memo-block">
+      <h2>{{ acks.title }}</h2>
+      <ul class="memo-sheet">
+        {% for line in acks.rows %}
+        <li class="memo-sheet-row memo-ack-row">
+          <div class="memo-sheet-who">
+            <b>{{ line.name }}</b>
+            {% if line.position %}<span class="hint">{{ line.position }}</span>{% endif %}
+          </div>
+          {% if line.state %}
+          <div class="memo-sheet-answer">
+            <span{% if not line.done %} class="hint"{% endif %}>{{ line.state }}</span>
+            {% if line.method %}<span class="hint">{{ line.method }}</span>{% endif %}
+          </div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if acks.remind %}
+      <div class="request-actions">
+        <button type="button" class="btn btn-secondary" data-memo-post data-path="/ack/remind"{% if acks.remind.disabled %} disabled{% endif %}>{{ acks.remind.label }}</button>
+      </div>
+      {% if acks.remind.note %}<p class="hint">{{ acks.remind.note }}</p>{% endif %}
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if archive_lines %}
+    <section class="memo-part memo-block">
+      {% for line in archive_lines %}<p class="hint">{{ line }}</p>{% endfor %}
+    </section>
+    {% endif %}
+
+    {% if views %}
+    <section class="memo-part memo-block">
+      <details>
+        <summary>Просмотры ({{ views_total }})</summary>
+        <ul class="memo-views">
+          {% for view in views %}<li>{{ view.name }} — {{ view.when }}</li>{% endfor %}
+        </ul>
+      </details>
+    </section>
+    {% endif %}
+
+    {% if actions.withdraw and not author_dock %}
+    <section class="memo-part memo-block">
+      <button type="button" class="btn btn-ghost" data-memo-post data-path="/withdraw" data-confirm="{{ withdraw_confirm }}">{{ withdraw_label }}</button>
+    </section>
+    {% endif %}
+  </div>
+  {% if docked %}{% include "_memo_dock.html" %}{% else %}
+  <p class="hint hint-alert" data-memo-status role="status" hidden></p>
   {% endif %}
 </article>
+</div>
 {% include "_memo_confirm.html" %}
+{% if attachments %}{% include "_file_viewer.html" %}{% endif %}
 {% if deposit and deposit.decide %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 {% if revision and revision.assign %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
 {% if revision %}<script src="/staff/static/memo_revision.js?v={{ memo_revision_js_version }}" defer></script>{% endif %}

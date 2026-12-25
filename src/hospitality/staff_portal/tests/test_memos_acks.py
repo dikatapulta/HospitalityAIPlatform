@@ -14,6 +14,7 @@ import uuid
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from httpx import AsyncClient, Response
 
 from hospitality.modules.memos import api as memos_api
@@ -136,7 +137,7 @@ async def test_draft_block_only_with_the_flag(
     maid_id = await _reader(stand["signer"], portal_hotel, "Гульнара Горничная", SERVICE)
 
     form = (await author.get(f"{MEMOS}/new")).text
-    assert ack_texts.ACK_BLOCK not in form and "data-ack-block" not in form
+    assert ack_texts.ACK_PICKER["label"] not in form and "data-ack-block" not in form
     assert texts.RECIPIENT_TEXTS["label"] in form
     refused = await _draft(author, ack_user_ids=[str(maid_id)])
     assert refused.status_code == 422
@@ -145,10 +146,12 @@ async def test_draft_block_only_with_the_flag(
     await _config(portal_hotel.tenant_id, acks=True)
     form = (await author.get(f"{MEMOS}/new")).text
     for expected in (
-        ack_texts.SIGN_BLOCK,
-        ack_texts.ACK_BLOCK,
-        ack_texts.ACK_HINT,
-        f"{ack_texts.WHOLE_SERVICE} IT · 1",
+        f'data-empty="{ack_texts.ACK_PICKER["add"]}"',
+        ack_texts.ACK_PICKER["title"],
+        ack_texts.ACK_PICKER["hint"],
+        'data-person data-search="it"',
+        "data-person-main>IT</span>",
+        '<span class="memo-pick-size">1</span>',
         f'placeholder="{ack_texts.ACK_PICKER["search"]}"',
         f'data-label-ack="{ack_texts.SEND_TO_ACK}"',
         f'data-members="{maid_id}"',
@@ -296,3 +299,44 @@ async def test_archive_carries_the_sheet(
     archive = tmp_path / "архив.zip"
     archive.write_bytes(response.content)
     assert memos_archive_verify.main([str(archive)]) == 0
+
+
+async def test_two_last_signers_at_once_push_once(
+    stand: dict[str, AsyncClient],
+    portal_hotel: PortalHotel,
+    fake_push: RecordingPush,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Два получателя последнего этапа подписали почти разом (#1700): первый перечитывал
+    записку уже после commit второго, оба видели `approved`, и ознакомляемый с автором получали
+    пуш дважды. Пуши выдачи и решения шлёт только действие, которое записку выдало."""
+    author, boss, second = stand["author"], stand["boss"], stand["signer"]
+    await _hotel(portal_hotel.tenant_id)
+    author_id = await _member(author, portal_hotel, "Айгуль Автор")
+    boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
+    second_id = await _member(second, portal_hotel, "Дана Подписант", StaffRole.SENIOR)
+    clerk_id = await _reader(stand["stranger"], portal_hotel, "Сауле Кладовщик")
+    for last in (second_id, boss_id):  # оба — на последнем этапе 2
+        await stages(last, [])
+    phones = {user: await _phone(portal_hotel.tenant_id, user) for user in (author_id, clerk_id)}
+    created = await _draft(
+        author, recipient_ids=[str(boss_id), str(second_id)], ack_user_ids=[str(clerk_id)]
+    )
+    assert created.status_code == 200, created.text
+    memo_id = created.json()["id"]
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
+
+    complete = memos_api.complete_action
+
+    async def second_signs_meanwhile(*args: object) -> memos_api.MemoStatus:
+        status = await complete(*args)  # type: ignore[arg-type]
+        if status is memos_api.MemoStatus.SIGNING:  # первый подписал, его пуши ещё не ушли
+            assert await _confirmed(second, memo_id, {"kind": "sign"}) == "approved"
+        return status
+
+    monkeypatch.setattr(memos_api, "complete_action", second_signs_meanwhile)
+    assert await _confirmed(boss, memo_id, {"kind": "sign"}) == "signing"
+    [issued] = _pushes(fake_push, phones[clerk_id])
+    assert issued["body"].startswith("Вам на ознакомление: СЗ-")
+    [decided] = _pushes(fake_push, phones[author_id])
+    assert decided["body"] == texts.PUSH_DECIDED

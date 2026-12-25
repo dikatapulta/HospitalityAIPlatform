@@ -257,16 +257,18 @@ async def test_senior_journal_shows_only_rows_of_own_services(
     assert not any(login is not None and login in page for login in hidden)
     assert "Действия с заявками ваших служб: Уборка." in page
     assert "Заселение" not in page  # ни строки, ни пункта фильтра
+    assert '<p class="changes-total">3 записи</p>' in page  # число дня — в той же границе
 
     foreign_login = actors[1].login
     by_foreign = (
         await client.get(CHANGES, params={"day": _DAY.isoformat(), "login": foreign_login})
     ).text
-    assert "<tr><td>" not in by_foreign
+    assert '<tr tabindex="0"><td>' not in by_foreign
 
     await submit_login(second_client, portal_hotel.login)
     manager_page = (await second_client.get(CHANGES, params={"day": _DAY.isoformat()})).text
-    assert manager_page.count("<tr><td>") == len(rows)
+    assert manager_page.count('<tr tabindex="0"><td>') == len(rows)
+    assert '<p class="changes-total">7 записей</p>' in manager_page
     assert "Действия сотрудников с заявками и заселением." in manager_page
 
 
@@ -313,5 +315,5 @@ async def test_senior_sees_nothing_foreign_on_any_surface(
     for name in ("summary", "changes", "signal"):
         assert "Техника" not in surfaces[name], name
     assert signal["unclaimed"] == []  # своя заявка взята, чужая невзятая не звучит
-    assert surfaces["changes"].count("<tr><td>") == 1
+    assert surfaces["changes"].count('<tr tabindex="0"><td>') == 1
     assert _numbers(surfaces["summary"]) == ("1", "0", "1")

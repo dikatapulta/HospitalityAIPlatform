@@ -60,6 +60,7 @@ from hospitality.platform.config import (
     mutate_tenant_config,
 )
 from hospitality.platform.seed import seed_demo_tenant
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.staff_services import ACCOUNTING_SERVICE_KEY
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
@@ -130,6 +131,13 @@ DEMO_ACT_EXECUTOR = ActExecutor(
 # из compose контура (#389), но не `dev`.
 LOCAL_ENVIRONMENT: Final = "dev"
 
+# Банки кассы передачи смены демо-отеля (spec 0103 §9): выдуманные — банки отеля задаёт
+# суперадмин на его сервере, в репозитории их нет.
+DEMO_HANDOVER_BANKS: Final = ("Демо-банк Север", "Демо-банк Юг", "Демо-банк Восток")
+# Коды оплаты Opera демо-отеля (spec 0103 §7): выдуманные, по одному на банк — кнопка
+# «Подтянуть из Opera» видна; отчёта у Fake staging нет, она отвечает «ещё не было».
+DEMO_PMS_PAYMENT_CODES: Final = ("DEMO-N", "DEMO-S", "DEMO-E")
+
 # Вымышленный кодекс демо-отеля: разметка «Наставника» без данных настоящего
 # отеля — репозиторий публичный.
 DEMO_CODEX_PATH = Path(__file__).with_name("demo_codex.md")
@@ -194,7 +202,54 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
     for name in staging_models_without_key(settings):
         logger.warning("staging_all_features_model_without_key", setting=name.upper())
     async with platform_session_scope() as session:
-        await mutate_tenant_config(session, tenant_id, _with_all_sections)
+        await mutate_tenant_config(
+            session,
+            tenant_id,
+            lambda config: _with_arrival_links(_with_shift_handover(_with_all_sections(config))),
+        )
+
+
+def _with_arrival_links(config: TenantConfig) -> TenantConfig:
+    """Ссылки заезда и листки по броням (spec 0101 §7): флаг — внутри блока `prearrival`, общий
+    проход `*_enabled` его не видит, а стоит он на чтении Opera — демо-отелю включается и оно.
+    Файлов Opera сид не кладёт: их шлют на staging маршрутом загрузки, как отель."""
+    if config.prearrival.links_enabled:
+        return config
+    logger.info("staging_section_flag_enabled", flag="prearrival.links_enabled")
+    return TenantConfig.model_validate(
+        {
+            **config.model_dump(mode="json"),
+            "pms_source": "opera_report",
+            "prearrival": {**config.prearrival.model_dump(mode="json"), "links_enabled": True},
+        }
+    )
+
+
+def _with_shift_handover(config: TenantConfig) -> TenantConfig:
+    """Касса передачи смены (spec 0103 §9) и подписи смены в программе (§6, #1564): флаги —
+    внутри блока, общий проход `*_enabled` их не видит; без банков раздел не включается —
+    демо-отелю выдуманные, как и коды оплаты Opera (§7) у демо-банков."""
+    rules = config.shift_handover
+    banks = rules.banks or DEMO_HANDOVER_BANKS
+    codes = rules.pms_payment_codes
+    if not codes and banks == DEMO_HANDOVER_BANKS:
+        codes = dict(zip(DEMO_PMS_PAYMENT_CODES, banks, strict=True))
+    if rules.enabled and rules.signatures_enabled and codes == rules.pms_payment_codes:
+        return config
+    enabled = ShiftHandoverConfig.model_validate(
+        {
+            **rules.model_dump(),
+            "enabled": True,
+            "signatures_enabled": True,
+            "banks": banks,
+            "pms_payment_codes": codes,
+        }
+    )
+    if not rules.enabled:
+        logger.info("staging_section_flag_enabled", flag="shift_handover.enabled")
+    if not rules.signatures_enabled:
+        logger.info("staging_section_flag_enabled", flag="shift_handover.signatures_enabled")
+    return config.model_copy(update={"shift_handover": enabled})
 
 
 def _with_all_sections(config: TenantConfig) -> TenantConfig:

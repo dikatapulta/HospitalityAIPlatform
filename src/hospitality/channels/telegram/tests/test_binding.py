@@ -30,6 +30,7 @@ from hospitality.modules.requests import api as requests_api
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.events import deliver_pending_events
+from hospitality.shared.hash_slots import HashBusyError
 from hospitality.shared.logging import configure_logging
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import FakeRateLimitRedis
@@ -193,6 +194,24 @@ async def test_wrong_code_is_rejected_and_guest_stays_unbound(stand: Stand) -> N
     assert prompt.startswith(PROMPT_RU)
 
 
+async def test_busy_bcrypt_asks_to_retry_and_guest_stays_unbound(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1765: место bcrypt не освободилось — ответ на языке гостя, а не ошибка вебхука."""
+    client, sender, _app, tenant_id = stand
+    await _check_in(tenant_id, "305")
+
+    async def busy(data: guests_api.GuestSessionStart) -> guests_api.GuestSessionGrant | None:
+        raise HashBusyError()
+
+    monkeypatch.setattr(guests_api, "start_guest_session", busy)
+    await _post(client, _text(1, "305 000-000"))
+
+    assert _replies(sender) == [
+        "Сейчас много входов одновременно. Попробуйте ещё раз через минуту."
+    ]
+
+
 async def test_card_number_is_not_parsed_as_code_attempt(
     stand: Stand, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -308,7 +327,16 @@ def test_code_attempt_is_parsed(text: str, expected: tuple[str, str]) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["почините сейф в 402", "482-913", "во сколько завтрак?", "", "305 48-913"]
+    "text",
+    [
+        "почините сейф в 402",
+        "482-913",
+        "во сколько завтрак?",
+        "",
+        "305 48-913",
+        "+77012345678",  # телефон: не комната 77012 с кодом 345678 (#1689)
+        "мой номер 87012345678",
+    ],
 )
 def test_plain_message_is_not_an_attempt(text: str) -> None:
     assert parse_code_attempt(text) is None

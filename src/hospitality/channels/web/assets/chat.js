@@ -125,9 +125,13 @@ __UNREAD_JS__
 async function api(path, options, from) {
   let response;
   try {
-    response = await fetch((from || base) + path, Object.assign({headers: {"Content-Type": "application/json"}}, options));
+    // Потолок ожидания (#1687): сеть пропала без ошибки — без него кнопка отправки и «печатает»
+    // висели бы до перезагрузки. Дольше хода с ожиданием замка (spec 0055); браузер без
+    // AbortSignal.timeout ждёт, как раньше.
+    const signal = AbortSignal.timeout && AbortSignal.timeout(9e4);
+    response = await fetch((from || base) + path, Object.assign({headers: {"Content-Type": "application/json"}, signal}, options));
   } catch (e) {
-    // сети нет — как «не доставлено»
+    // сети нет или потолок вышел — как «не доставлено»
     return {ok: false, status: 0, data: null};
   }
   let data = null;
@@ -165,7 +169,17 @@ function feedback(bubble, state) {
 // Сообщение сервера — в ленту, если его там ещё нет: своё сообщение гостя опрос узнаёт
 // по client_message_id, остальное — по id. Фото гостя (spec 0081) — картинкой.
 function show(m) {
-  if (shown.has(m.id) || shown.has(m.client_message_id)) return;
+  if (shown.has(m.id)) return;
+  if (shown.has(m.client_message_id)) {
+    // Ответ отправки оборвался, а ход прошёл (#1687): «Не доставлено» — уже неправда, и текст
+    // в поле не должен уйти вторым ходом.
+    if (retry && retry.cid === m.client_message_id) {
+      retry.mine.classList.remove("failed"); retry.mine.nextSibling.remove();
+      if (input.value === retry.text) input.value = "";
+      retry = null;
+    }
+    return;
+  }
   shown.add(m.id);
   const div = append(m.direction, m.text, m.created_at);
   // Фото гостя (spec 0081): загрузчик картинки — только в странице, где фото включены.
@@ -266,28 +280,37 @@ function toChat() {
 function greet() { append("outbound", t("greeting")); }
 
 let pollBusy = false;
+// false — сессии нет, страница вернулась на экран входа.
 async function poll() {
   // Guard от наложения опросов: медленный ответ, пришедший после ответа следующего
   // тика, вернул бы курсор назад.
-  if (pollBusy) return;
+  if (pollBusy) return true;
   pollBusy = true;
   try {
     const query = lastId ? "?after=" + lastId : "";
     const r = await api("/messages" + query, {method: "GET"});
-    if (r.status === 401) { toGate(r.data && r.data.error && r.data.error.message); return; }
+    if (r.status === 401) { toGate(r.data && r.data.error && r.data.error.message); return false; }
     // сеть мигнула — следующий тик догонит
-    if (!r.ok || !r.data) return;
+    if (!r.ok || !r.data) return true;
     for (const m of r.data.messages) {
       const div = show(m); if (div) noteIncoming(div, m.direction); lastId = m.id;
+      // Ответ хода, начатого до перезагрузки, — точки «печатает» больше не нужны.
+      if (div && m.direction === "outbound" && !send.disabled) typing(false);
     }
     if (lastId) empty(false);
     if (!document.hidden) markSeen();
+    return true;
   } finally {
     pollBusy = false;
   }
 }
 
 const enter = $("enter");
+// «Перейти» на клавиатуре (#1687): вход — только кнопкой, она же согласие (spec 0029), поэтому
+// Enter не входит сам, а ведёт к кнопке под текстом согласия.
+$("code").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); enter.focus(); enter.scrollIntoView({block: "center"}); }
+});
 enter.addEventListener("click", async (e) => {
   e.preventDefault();
   const typedRoom = roomField.value.trim();
@@ -296,9 +319,17 @@ enter.addEventListener("click", async (e) => {
   if (!code) { $("code").focus(); return; }
   enter.disabled = true; enter.setAttribute("aria-busy", "true");
   let r;
+  let inside = true;
   try {
     // Тройка тенант + комната + код — комната из поля (spec 0068 §2.2); сервер прежний.
     r = await api("/session", {method: "POST", body: JSON.stringify({code})}, roomBase(typedRoom));
+    // История (повторный вход в тот же диалог) — ещё под экраном входа, с кольцом на кнопке
+    // (#1751): чат открывается сразу с ней, с приветствием и плитками одним кадром. Раньше
+    // плитки вставали по центру пустого чата и через миг прыгали вверх от пришедшего опроса.
+    if (r.ok && r.data && r.data.room_number === room) {
+      log.replaceChildren(); lastId = null; lastDay = null; shown.clear(); retry = null;
+      inside = await poll();
+    }
   } finally {
     enter.disabled = false; enter.removeAttribute("aria-busy");
   }
@@ -310,10 +341,8 @@ enter.addEventListener("click", async (e) => {
   }
   // Вошёл в другую комнату — страница этой комнаты; там чат откроется по cookie сам.
   if (r.data && r.data.room_number !== room) { location.replace(roomBase(r.data.room_number)); return; }
-  // Чат пуст, пока опрос не принесёт историю (повторный вход в тот же диалог) — тогда
-  // приветствие с плитками уберёт сам опрос.
-  log.replaceChildren(); lastId = null; lastDay = null; shown.clear(); retry = null;
-  toChat(); empty(true); await poll();
+  if (!inside) return;
+  toChat(); empty(!lastId);
   greet();
 });
 
@@ -378,6 +407,12 @@ __PHOTO_LOADER__
     toChat();
     const divs = r.data.messages.map((m) => { lastId = m.id; return show(m); });
     if (!divs.length) { greet(); empty(true); }
+    // Гость обновил страницу, пока его ход идёт (#1687): последнее — его сообщение моложе минуты
+    // (ход с ожиданием замка короче) — «печатает», чтобы он не послал то же вторым ходом.
+    const last = r.data.messages.at(-1);
+    if (last && last.direction === "inbound" && Date.now() - new Date(last.created_at) < 6e4) {
+      typing(true); setTimeout(() => send.disabled || typing(false), 6e4);
+    }
     markHistory(r.data.messages, divs);
     if (!document.hidden) markSeen();
   } else {

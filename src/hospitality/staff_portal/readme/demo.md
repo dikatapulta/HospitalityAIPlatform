@@ -22,7 +22,8 @@
 
 - `GET /staff/{tenant_slug}/handover` — «Передача смены» (служба ресепшена или
   manager; демо при `ENABLE_DEMO_HANDOVER`, без него только ручной бланк при
-  `ENABLE_HANDOVER_MANUAL`, оба выключены — 404)
+  `ENABLE_HANDOVER_MANUAL`, оба выключены — 404). С флагом отеля
+  `shift_handover.enabled` тот же адрес — касса модуля ([handover.md](handover.md))
 - `GET /staff/{tenant_slug}/lost-found` — демо «Забытые вещи» (любой уровень; при
   `ENABLE_DEMO_LOST_FOUND`, иначе 404; `?room=` — номер в форму)
 - `GET /staff/{tenant_slug}/demo-data` и `POST …/api/demo-data` — «Тестовые данные»

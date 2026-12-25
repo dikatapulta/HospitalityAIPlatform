@@ -18,6 +18,10 @@
 сотрудник (логины из самого журнала), действие. Непонятное значение фильтра
 не даёт 422, а сбрасывается к умолчанию (канон `summary.parse_summary_day`):
 ссылку с опечаткой мог прислать коллега.
+
+Над журналом — семь дней ссылками (#1684): число записей у дня — с теми же
+фильтрами, одним запросом по индексу журнала (`count_staff_actions`). Строки —
+по часам: `<tbody>` на час, граница часа — толще (`changes.css`).
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from itertools import groupby
 from typing import Any, Final
 from urllib.parse import urlencode
 
@@ -36,10 +41,15 @@ from hospitality.platform.staff_actions import AUTOMATIC_ACTIONS, StaffAction, S
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
+from hospitality.shared.humanize import month_day_ru, plural
 from hospitality.staff_portal import ai_consent, checkin, scope, team
 
 # Страница журнала — 200 строк, дальше «Показать более ранние» (§2.4).
 PAGE_SIZE: Final = 200
+# Полоса дней над журналом (#1684): семь дней, у сегодняшнего вместо дня недели — «сегодня».
+STRIP_DAYS: Final = 7
+_WEEKDAYS: Final = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+_TODAY_LABEL: Final = "сегодня"
 
 # Подписи действий (§2.2) — порядок словаря задаёт порядок пунктов фильтра.
 # Род не нужен: по логину не видно, кто сотрудник (§4).
@@ -53,6 +63,7 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.REQUEST_TRANSFERRED: "Передана в другую службу",
     StaffAction.REQUEST_DIRECTED: "Направлена горничной",
     StaffAction.REQUEST_PAYMENT_MARKED: "Оплачено",
+    StaffAction.REQUEST_PAID_ONLINE: "Оплачено онлайн",
     StaffAction.TABLE_BOOKING_ANSWERED: "Ответ на бронь столика",
     StaffAction.STAY_CHECKED_IN: "Заселение",
     StaffAction.STAY_CHECKED_OUT: "Выезд",
@@ -80,6 +91,8 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMO_ARCHIVE_SUPERADMIN_EXPORT: "Суперадмин скачал записки из архива",
     StaffAction.TIMESHEET_ACCESS_SET: "Выдан доступ к табелю",
     StaffAction.TIMESHEET_ACCESS_REMOVED: "Снят доступ к табелю",
+    StaffAction.BUDGET_ACCESS_SET: "Выдан доступ к бюджетам",
+    StaffAction.BUDGET_ACCESS_REMOVED: "Снят доступ к бюджетам",
     StaffAction.MEMBER_RENAMED: "Изменено имя",
     StaffAction.MEMBER_JOB_TITLE_CHANGED: "Изменена должность",
     StaffAction.MEMBER_MEMO_STAGE_CHANGED: "Изменён этап подписи",
@@ -94,6 +107,8 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.INVITE_REVOKED: "Отозвано приглашение",
     StaffAction.MEMO_TEMPLATES_SAVED: "Изменены шаблоны записок",
     StaffAction.MEMO_LOGO_CHANGED: "Изменён логотип для печати",
+    StaffAction.CABINET_MARK_CHANGED: "Изменён знак кабинета или подпись иконки",
+    StaffAction.CABINET_PHONE_BACKGROUND_CHANGED: "Изменён фон кабинета на телефоне",
     # Журнал выгрузок «Продаж» (spec 0108 §3): что и сколько строк, без содержимого.
     StaffAction.SALES_EXPORT_GUESTS: "Выгружен список гостей",
     StaffAction.SALES_EXPORT_CLIENTS: "Выгружены клиенты и контакты",
@@ -123,6 +138,7 @@ _REQUEST_ACTIONS: Final = frozenset(
         StaffAction.REQUEST_TRANSFERRED,
         StaffAction.REQUEST_DIRECTED,
         StaffAction.REQUEST_PAYMENT_MARKED,
+        StaffAction.REQUEST_PAID_ONLINE,
         StaffAction.TABLE_BOOKING_ANSWERED,
         StaffAction.ACT_REQUISITES_EDITED,
         StaffAction.ACT_REQUISITES_CHECKED,
@@ -189,18 +205,28 @@ async def build_changes_context(staff: StaffContext, query: dict[str, str]) -> d
     day_start, day_end = day_window_utc(filters.day, zone)
     categories = await requests_api.list_categories()
     category_ids = scope.allowed_category_ids(staff, categories)
+    actions = frozenset({filters.action}) if filters.action is not None else None
     rows = await staff_actions.list_staff_actions(
         day_start=day_start,
         day_end=day_end,
         actor_login=filters.login,
-        actions=frozenset({filters.action}) if filters.action is not None else None,
+        actions=actions,
         limit=PAGE_SIZE + 1,
         offset=filters.offset,
+        category_ids=category_ids,
+    )
+    days = strip_days(filters.day, today)
+    counts = await staff_actions.count_staff_actions(
+        windows=[day_window_utc(day, zone) for day in days],
+        actor_login=filters.login,
+        actions=actions,
         category_ids=category_ids,
     )
     logins = await staff_actions.list_staff_action_logins(category_ids=category_ids)
     has_more = len(rows) > PAGE_SIZE
     names = await _member_names(staff, rows[:PAGE_SIZE])
+    shown = [_row(row, zone, filters.day, names) for row in rows[:PAGE_SIZE]]
+    total = counts[days.index(filters.day)]
     return {
         "tenant_name": staff.tenant_name,
         "tenant_slug": staff.tenant_slug,
@@ -215,8 +241,47 @@ async def build_changes_context(staff: StaffContext, query: dict[str, str]) -> d
             if category_ids is None or action in _REQUEST_ACTIONS
         ],
         "selected_action": filters.action.value if filters.action is not None else "",
-        "rows": [_row(row, zone, filters.day, names) for row in rows[:PAGE_SIZE]],
-        "earlier_href": _earlier_href(staff.tenant_slug, filters) if has_more else None,
+        "days": [
+            _strip_day(staff.tenant_slug, filters, day, today, count)
+            for day, count in zip(days, counts, strict=True)
+        ],
+        "total_label": f"{total} {plural(total, 'запись', 'записи', 'записей')}",
+        "hours": [list(group) for _, group in groupby(shown, key=lambda row: row["time"][:2])],
+        "earlier_href": (
+            _changes_href(staff.tenant_slug, filters, filters.day, filters.offset + PAGE_SIZE)
+            if has_more
+            else None
+        ),
+    }
+
+
+def strip_days(selected: date, today: date) -> list[date]:
+    """Семь дней полосы (#1684), по порядку: последняя неделя отеля, если выбранный день
+    в ней, — полоса не сдвигается от нажатия на её день; иначе выбранный посередине
+    (день из будущего — последним)."""
+    if today - timedelta(days=STRIP_DAYS - 1) <= selected <= today:
+        last = today
+    elif selected < today:
+        last = selected + timedelta(days=STRIP_DAYS // 2)
+    else:
+        last = selected
+    return [last - timedelta(days=back) for back in range(STRIP_DAYS - 1, -1, -1)]
+
+
+def _strip_day(
+    tenant_slug: str, filters: ChangesFilters, day: date, today: date, count: int
+) -> dict[str, Any]:
+    """Плашка дня: ссылка с теми же фильтрами, с первой страницы. `current` — `page` у
+    выбранного дня, `date` у сегодняшнего (aria-current: читалка называет его «текущая дата»)."""
+    current = "page" if day == filters.day else "date" if day == today else None
+    return {
+        "href": _changes_href(tenant_slug, filters, day, 0),
+        "weekday": _WEEKDAYS[day.weekday()],
+        "today_label": _TODAY_LABEL if day == today else None,
+        "number": day.day,
+        "date_label": month_day_ru(day),
+        "count": count,
+        "current": current,
     }
 
 
@@ -324,9 +389,11 @@ def nights_word(count: int) -> str:
     return "ночей"
 
 
-def _earlier_href(tenant_slug: str, filters: ChangesFilters) -> str:
-    """Ссылка «Показать более ранние» — те же фильтры, сдвиг на страницу."""
-    params = {"day": filters.day.isoformat(), "offset": str(filters.offset + PAGE_SIZE)}
+def _changes_href(tenant_slug: str, filters: ChangesFilters, day: date, offset: int) -> str:
+    """Ссылка журнала с теми же фильтрами: плашка дня (сдвиг 0) и «Показать более ранние»."""
+    params = {"day": day.isoformat()}
+    if offset:
+        params["offset"] = str(offset)
     if filters.login:
         params["login"] = filters.login
     if filters.action is not None:

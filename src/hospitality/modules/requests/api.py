@@ -30,7 +30,12 @@ from hospitality.modules.requests.models import (
     RequestStatus,
     ServiceRequestOrigin,
 )
-from hospitality.modules.requests.payment import mark_request_paid
+from hospitality.modules.requests.payment import (
+    ONLINE_PAYMENT_DISPLAY_NAME,
+    OnlinePaymentOutcome,
+    mark_request_paid,
+    mark_request_paid_online,
+)
 from hospitality.modules.requests.period_summary import (
     PeriodCounts,
     RequestsPeriodSummary,
@@ -137,6 +142,8 @@ __all__ = [
     "RequestCreated",
     "RequestInitiator",
     "RequestPaymentMarked",
+    "ONLINE_PAYMENT_DISPLAY_NAME",
+    "OnlinePaymentOutcome",
     "RequestPhotosAttached",
     "RequestStatus",
     "RequestStatusChanged",
@@ -179,6 +186,7 @@ __all__ = [
     "list_stalled_requests",
     "list_unclaimed_requests",
     "mark_request_paid",
+    "mark_request_paid_online",
     "period_summary",
     "read_request_photo",
     "record_guest_reminder",

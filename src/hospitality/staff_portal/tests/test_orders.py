@@ -22,10 +22,16 @@ from hospitality.modules.guests import api as guests_api
 from hospitality.modules.guests.api import StayCheckIn, check_in
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
-from hospitality.platform.config import LocalizedText
+from hospitality.platform.config import (
+    HotelProfile,
+    LocalizedText,
+    TenantConfig,
+    store_tenant_config,
+)
 from hospitality.platform.models import StaffRole, Tenant
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
+from hospitality.staff_portal import order_cards, queue
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_catalog import (
     SAME_ORIGIN,
@@ -351,3 +357,60 @@ async def test_delivered_order_is_reopened_from_its_card(
     assert 'data-action="deliver">Доставлено<' in open_card
     assert 'data-action="reopen"' not in open_card
     assert await _status(stand, rid) is requests_api.RequestStatus.IN_PROGRESS
+
+
+async def test_order_paid_online_is_taken_then_delivered(
+    portal_hotel: PortalHotel, client: AsyncClient, stand: Stand
+) -> None:
+    """Оплачен онлайн до того, как его взяли (spec 0112 §5): «Взять заказ», а не «Иду за
+    оплатой»; шаги — «Оплачено онлайн», затем «Взят: имя»; после взятия — «Доставлено»."""
+    order = await _order(stand, stand.lagman)
+    rid = order.request_id
+    with tenant_context(stand.tenant_id):
+        outcome = await requests_api.mark_request_paid_online(rid)
+    await _login(client, portal_hotel, ("fnb",), "Айгерим")
+
+    paid_card = (await client.get(QUEUE)).text
+    taken = await _post(client, f"/requests/{rid}/claim")
+    taken_card = (await client.get(FRAGMENT)).text
+
+    assert outcome is requests_api.OnlinePaymentOutcome.MARKED
+    assert 'data-action="claim">Взять заказ<' in paid_card
+    assert "Иду за оплатой" not in paid_card
+    assert "Оплачено онлайн: " in paid_card and ">Принят<" in paid_card
+    assert "Заказ оплачен — берите и готовьте" in paid_card
+    assert "через кабинет платёжного провайдера, не через кассу" in paid_card
+    assert "через кассу ресторана" not in paid_card
+    assert taken.status_code == 200
+    assert 'data-action="deliver">Доставлено<' in taken_card
+    assert 'data-action="paid"' not in taken_card
+    assert "Взят: Айгерим, " in taken_card and "За оплатой: " not in taken_card
+
+
+async def test_stalled_order_card_says_so_not_its_stage(
+    portal_hotel: PortalHotel, client: AsyncClient, stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Взятый заказ дольше срока отеля (#120): красный бейдж говорит «Долго в работе»,
+    а не этап «За оплатой» — иначе красная рамка без причины (docs/later pr570)."""
+    async with platform_session_scope() as session:
+        await store_tenant_config(
+            session,
+            portal_hotel.tenant_id,
+            TenantConfig(
+                profile=HotelProfile(city="Almaty", country_code="KZ"),
+                timezone="Asia/Almaty",
+                default_language="ru",
+                room_service=_room_service(),
+                request_stalled_after_minutes=30,
+            ),
+        )
+    order = await _order(stand, stand.lagman)
+    await _login(client, portal_hotel, ("fnb",), "Айгерим")
+    await _post(client, f"/requests/{order.request_id}/claim")
+    later = utc_now() + timedelta(minutes=31)
+    monkeypatch.setattr(queue, "utc_now", lambda: later)
+
+    card = (await client.get(FRAGMENT)).text
+
+    assert f">{order_cards.STALLED_LABEL}<" in card
+    assert ">За оплатой<" not in card

@@ -62,7 +62,7 @@
 <g id="f5"><path d="M24 32s-8-5-8-10a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 5-8 10-8 10z"/></g>
 <g id="f6"><path d="M14 26l4-4 4 4 4-4 4 4 4-4"/></g>
 </defs>
-<g fill="none" stroke="#a8d4f5" opacity="0.11" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<g fill="none" stroke="#a8d4f5" opacity="0.07" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
 <use href="#m0" transform="translate(154 519)rotate(18)scale(1.09)translate(-24 -24)"/>
 <use href="#m1" transform="translate(238 483)rotate(13)scale(1.05)translate(-24 -24)"/>
 <use href="#m2" transform="translate(546 8)rotate(6)scale(1.10)translate(-24 -24)"/>

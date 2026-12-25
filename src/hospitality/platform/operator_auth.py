@@ -57,6 +57,7 @@ from hospitality.platform.totp import matching_step
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, hash_slot
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_operator_login
 
@@ -97,8 +98,21 @@ async def operator_login(
     отключён, нет второго фактора, неверный или повторный код); каждый списывает
     попытку с бюджета. Принятый код запоминает свой шаг — повтор того же кода на
     входе не подойдёт. Счётчик: `ok`, `bad_code` (пароль верный, код — нет: пароль
-    знает кто-то без телефона) и `rejected`."""
+    знает кто-то без телефона) и `rejected`.
+
+    Место argon2 — до резерва попытки и до транзакции, как у остальных дверей (#1765):
+    не дождался — ERR-PLATFORM-015, пароль не проверялся, бюджет цел."""
     operator_login_name = require_login_format(login)
+    async with hash_slot(HashKind.ARGON2):
+        return await _operator_login_in_slot(
+            operator_login_name, password, code, client_ip=client_ip
+        )
+
+
+async def _operator_login_in_slot(
+    operator_login_name: str, password: str, code: str, *, client_ip: str
+) -> OperatorSessionGrant:
+    """Тело `operator_login` под занятым местом argon2."""
     attempt = await reserve_operator_login_attempt(operator_login_name, client_ip)
     token = secrets.token_urlsafe(32)
     now = utc_now()

@@ -57,7 +57,9 @@ from hospitality.modules.requests.api import (
     create_category,
     list_categories,
 )
+from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
+from hospitality.platform.cabinet_mark import CabinetMark
 from hospitality.platform.config import (
     DEFAULT_DAILY_SUMMARY_LOCAL_TIME,
     DEFAULT_ERASED_STAFF_RETENTION_DAYS,
@@ -86,8 +88,10 @@ from hospitality.platform.memo_config import (
     DEFAULT_MEMO_TEMPLATES,
 )
 from hospitality.platform.models import Tenant
+from hospitality.platform.prearrival_config import PrearrivalConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import QUOTA_PRICE_MINOR_PER_TENGE, ServiceQuota
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
 from hospitality.platform.timesheet_config import TimesheetConfig
@@ -252,8 +256,10 @@ def build_config(
     `budgets_enabled` с настройками `budgets` (spec 0093 §2), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), табель — флаг `timesheet_enabled`
-    с правилами `timesheet` (spec 0096 §5), раздел «Продажи» — флаг `sales_enabled`
-    с правилами отдела `sales` (spec 0098 §2, §10), вид
+    с правилами `timesheet` (spec 0096 §5), этапы обмена с 1С `accounting` (ADR-029 п. 1),
+    раздел «Продажи» — флаг `sales_enabled`
+    с правилами отдела `sales` (spec 0098 §2, §10), самозаселение `prearrival` (spec 0101
+    §7), передача смены — блок `shift_handover` с флагом раздела (spec 0103 §9), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
     `guest_reminder_raise_after` (spec 0070 §6) переносятся из прежнего конфига — это
@@ -336,11 +342,15 @@ def build_config(
             budgets_enabled=previous.budgets_enabled if previous else False,
             budgets=previous.budgets if previous else BudgetSettings(),
             document_logo_file_id=previous.document_logo_file_id if previous else None,
+            cabinet_mark=previous.cabinet_mark if previous else CabinetMark(),
+            cabinet_phone_background=previous.cabinet_phone_background if previous else "pattern",
             staff_help_enabled=previous.staff_help_enabled if previous else False,
             memo_format_enabled=previous.memo_format_enabled if previous else True,
             cabinet_sections=previous.cabinet_sections if previous else None,
             sales_enabled=previous.sales_enabled if previous else False,
             sales=previous.sales if previous else SalesConfig(),
+            prearrival=previous.prearrival if previous else PrearrivalConfig(),
+            shift_handover=previous.shift_handover if previous else ShiftHandoverConfig(),
             erased_staff_retention_days=(
                 previous.erased_staff_retention_days
                 if previous
@@ -348,6 +358,7 @@ def build_config(
             ),
             timesheet_enabled=previous.timesheet_enabled if previous else False,
             timesheet=previous.timesheet if previous else TimesheetConfig(),
+            accounting=previous.accounting if previous else AccountingSettings(),
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous

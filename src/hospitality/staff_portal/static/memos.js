@@ -5,7 +5,8 @@
  *   Черновик: «Сохранить черновик» → POST drafts (новый) или {id}/draft; «Отправить…» —
  *     сохранить, затем подтвердить действие send → карточка. Получатели — по этапам (#1278);
  *     «На ознакомление» (§13, #1371) — службы и люди, без подписантов — «Отправить на
- *     ознакомление». «Возврат депозита» (spec 0095) — поля вместо получателей из
+ *     ознакомление»; сколько их, считает static/memo_picker.js — окна выбора (#1786, стоят
+ *     вне формы, грузится раньше). «Возврат депозита» (spec 0095) — поля вместо получателей из
  *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше).
  *     Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
  *     «Напомнить» автора — POST {id}/ack/remind без него.
@@ -16,6 +17,7 @@
  *   Объяснительная (PR 5б): черновик, «Дополнить» и «Подать» — как черновик записки;
  *     требование — «Получил(а)» окном подтверждения, «Отозвать требование» — POST без него,
  *     «Затребовать объяснение» — фото multipart.
+ *   [data-memo-register] — список рядом с карточкой: докрутить до открытой записки (#1683).
  * Тексты — data-msg-*; всё — textContent, разметки в JS нет.
  */
 (function () {
@@ -36,6 +38,7 @@
       var detail = envelope.details && envelope.details[0];
       failure.reason = detail ? detail.reason : null;
       failure.field = detail ? detail.field : null;
+      failure.text = envelope.message || null;
       throw failure;
     }
     return data || {};
@@ -58,6 +61,9 @@
       return msg.msgMembersChanged;
     }
     if (error.reason === "empty") return msg.msgPickRecipients;
+    if (error.reason === "unknown_template" && msg.msgTemplateGone) return msg.msgTemplateGone;
+    // «На основе» при полном потолке вложений — текст сервера, как у «Прикрепить файл».
+    if (error.reason === "unsent_attachments_full" && error.text) return error.text;
     return msg.msgFailed;
   }
 
@@ -70,11 +76,10 @@
     var template = draft.querySelector("[data-template]");
     var body = draft.querySelector("#memo-body");
     var sendButton = draft.querySelector("[data-draft-send]");
-    var recipients = Array.prototype.slice.call(draft.querySelectorAll("[data-recipient]"));
+    var recipients = Array.prototype.slice.call(document.querySelectorAll("[data-recipient]"));
     /* Обязательные приходят отмеченными и выключенными (§3.1): их не снять и не трогать. */
     var required = recipients.filter(function (box) { return box.disabled; });
     var maxRecipients = Number(dmsg.maxRecipients);
-    var summary = draft.querySelector("[data-recipients-summary]");
     var lastTemplateBody = template.selectedOptions[0] ? template.selectedOptions[0].dataset.body : "";
     /* «Возврат депозита» (static/memo_deposit.js): поля вместо получателей. */
     var deposit = window.NecturnMemoDeposit || null;
@@ -87,46 +92,28 @@
       recipients.forEach(function (box) {
         if (required.indexOf(box) < 0) box.disabled = !box.checked && picked >= maxRecipients;
       });
-      if (summary) {
-        summary.textContent = picked ? summary.dataset.picked.replace("{count}", picked) : summary.dataset.pick;
-      }
     };
     recipients.forEach(function (box) { box.addEventListener("change", syncRecipients); });
     syncRecipients();
 
-    /* «На ознакомление» (§13.1, #1371): службы целиком и люди поиском. Сколько получат —
-     * без автора (его нет в списках) и без отмеченных «На подпись»: они выпадут при отправке. */
-    var ackPeople = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-person]"));
-    var ackServices = Array.prototype.slice.call(draft.querySelectorAll("[data-ack-service]"));
-    var ackCount = draft.querySelector("[data-ack-count]");
-    var ackSummary = draft.querySelector("[data-ack-summary]");
+    /* «На ознакомление» (§13.1, #1371): службы целиком и люди. Сколько получат — без автора
+     * (его нет в списках) и без отмеченных подписантов: они выпадут при отправке. */
+    var ackPeople = Array.prototype.slice.call(document.querySelectorAll("[data-ack-person]"));
+    var ackServices = Array.prototype.slice.call(document.querySelectorAll("[data-ack-service]"));
     var ackTotal = function () {
-      var people = {};
-      ackServices.filter(checked).forEach(function (box) {
-        box.dataset.members.split(" ").forEach(function (id) { if (id) people[id] = true; });
-      });
-      ackPeople.filter(checked).forEach(function (box) { people[box.value] = true; });
-      recipients.filter(checked).forEach(function (box) { delete people[box.value]; });
-      return Object.keys(people).length;
+      return window.NecturnMemoPicker ? window.NecturnMemoPicker.count("memo-acks") : 0;
     };
-    var syncAcks = function () {
-      var total = ackTotal();
-      if (ackCount) {
-        ackCount.textContent = ackCount.dataset.text.replace("{count}", total);
-        ackCount.hidden = !total;
-      }
-      if (ackSummary) {
-        var picked = ackPeople.filter(checked).length;
-        ackSummary.textContent = picked ? ackSummary.dataset.picked.replace("{count}", picked) : ackSummary.dataset.pick;
-      }
-      /* «Возврат депозита» идёт на подпись по шагам шаблона при любых ознакомляемых. */
-      if (dmsg.labelAck) {
-        var ackOnly = !byTemplate() && !recipients.some(checked) && total;
-        sendButton.textContent = ackOnly ? dmsg.labelAck : dmsg.labelSign;
-      }
+    /* «Возврат депозита» идёт на подпись по шагам шаблона при любых ознакомляемых. */
+    var syncSend = function () {
+      if (!dmsg.labelAck) return;
+      var ackOnly = !byTemplate() && !recipients.some(checked) && ackTotal();
+      sendButton.textContent = ackOnly ? dmsg.labelAck : dmsg.labelSign;
     };
-    draft.addEventListener("change", syncAcks);
-    syncAcks();
+    /* Галочки — в окнах вне формы, шаблон — в форме. */
+    recipients.concat(ackPeople, ackServices, [template]).forEach(function (field) {
+      field.addEventListener("change", syncSend);
+    });
+    syncSend();
 
     template.addEventListener("change", function () {
       var next = template.selectedOptions[0].dataset.body || "";
@@ -149,8 +136,37 @@
       };
     };
 
+    /* Запрос сохранения; вернуть черновик или null (текст отказа уже показан). */
+    var write = async function (data) {
+      var id = draft.dataset.draftId;
+      try {
+        var saved = await post(dmsg.api, id ? "/" + id + "/draft" : "/drafts", data);
+        if (!id) {
+          draft.dataset.draftId = saved.id;
+          // Перезагрузка страницы не создаст второй черновик: адрес — уже правка этого.
+          var readdress = function () { window.history.replaceState(null, "", saved.href + "/edit"); };
+          // Открыто окно выбора — верхний шаг истории его (#1786): адрес черновика — под ним.
+          var step = window.history.state;
+          if (step && step.memoPicker) window.addEventListener("popstate", readdress, { once: true });
+          else readdress();
+        }
+        // Файлы, выбранные до сохранения, идут в загрузку (#1743).
+        if (window.NecturnMemoFiles) window.NecturnMemoFiles.saved();
+        return saved;
+      } catch (error) {
+        show(dstatus, refusal(dmsg, error));
+        return null;
+      }
+    };
+
+    /* Новый черновик создаётся одним запросом: уход из поля (`change`, memo_attachments.js)
+     * приходит раньше нажатия (`click`) — второе сохранение ждёт первое и пишет уже в созданный
+     * черновик, а не создаёт второй, куда файл не попадёт (#1749). */
+    var creating = null;
+
     /* Сохранить; вернуть id черновика или null (текст отказа уже показан). */
     var save = async function () {
+      while (creating) await creating;
       var data = collect();
       if (!data.title || !data.body) { show(dstatus, dmsg.msgFillTitleBody); return null; }
       if (byTemplate()) {
@@ -158,20 +174,11 @@
         data.deposit = deposit.fields();
         if (!data.deposit) { show(dstatus, deposit.fillText); return null; }
       }
-      var id = draft.dataset.draftId;
-      try {
-        var saved = await post(dmsg.api, id ? "/" + id + "/draft" : "/drafts", data);
-        if (!id) {
-          draft.dataset.draftId = saved.id;
-          // Перезагрузка страницы не создаст второй черновик: адрес — уже правка этого.
-          window.history.replaceState(null, "", saved.href + "/edit");
-        }
-        return saved;
-      } catch (error) {
-        show(dstatus, refusal(dmsg, error));
-        return null;
-      }
+      if (draft.dataset.draftId) return write(data);
+      creating = write(data);
+      try { return await creating; } finally { creating = null; }
     };
+
     // Вложения (static/memo_attachments.js): новый черновик сохраняется до первого файла.
     window.NecturnMemoDraft = { save: save };
 
@@ -188,11 +195,19 @@
         show(dstatus, dmsg.msgPickRecipients);
         return;
       }
-      if (window.NecturnMemoFiles && window.NecturnMemoFiles.basisMissing()) {
-        show(dstatus, dmsg.msgBasisRequired);
+      sendButton.disabled = true;
+      // Файл ждёт, грузится или не загрузился — отправка не уходит (#1743).
+      var wait = window.NecturnMemoFiles ? await window.NecturnMemoFiles.hold() : "";
+      if (wait !== "") {
+        if (wait) show(dstatus, wait);
+        sendButton.disabled = false;
         return;
       }
-      sendButton.disabled = true;
+      if (window.NecturnMemoFiles && window.NecturnMemoFiles.basisMissing()) {
+        show(dstatus, dmsg.msgBasisRequired);
+        sendButton.disabled = false;
+        return;
+      }
       show(dstatus, "");
       var saved = await save();
       if (saved) {
@@ -353,6 +368,13 @@
   if (paged && document.querySelector(".memo-paper")) document.documentElement.classList.add("memo-paged");
 
   /* ---------- Карточка ---------- */
+
+  /* Список рядом с запиской: открытая — в видимой части списка, страница не прыгает. */
+  var register = document.querySelector("[data-memo-register]");
+  var opened = register && register.querySelector("[aria-current]");
+  if (opened && opened.getBoundingClientRect().bottom > window.innerHeight) {
+    register.scrollTop = opened.offsetTop - register.clientHeight / 3;
+  }
 
   var card = document.querySelector("[data-memo-card]");
   if (!card) return;

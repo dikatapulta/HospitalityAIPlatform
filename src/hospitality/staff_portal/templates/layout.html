@@ -7,7 +7,8 @@
    снизу — в его меню тема «Системная / Тёмная / Светлая» и «Выйти». Телефон
    (≤ 960 px): шапка с отелем, нижняя панель на 4 раздела + «Ещё» (остальные
    разделы, тема, выход) и круглая «+» — новая заявка. Вложенная страница (#1428) —
-   стрелка «← <раздел>» первой строкой страницы: shell.back, ссылка на раздел меню;
+   стрелка «← <раздел>» первой строкой страницы: shell.back, ссылка на раздел меню
+   (page_back_href — на ту его вкладку, откуда пришли: карточка записки, #1683);
    у приложения кабинета на компьютере и iPhone своей «назад» нет. Тема и меню — shell.js,
    он подключён в <head> без defer: тема ставится до первой отрисовки.
    Без shell — простая шапка: block brand, display_name включает блок «кто
@@ -51,14 +52,16 @@
    только когда у отеля он включён, на сервере задана модель и у вошедшего есть отметка
    согласия. Кнопка «?» [data-help-open] — в шапке телефона рядом с колокольчиком и в шапке
    бокового меню компьютера; панель — окно каркаса _staff_help.html, поведение и подсветка
-   #hint= — static/staff_help.js. #}
+   #hint= — static/staff_help.js, «Провести по шагам» — static/staff_help_tour.js. #}
 {% from "_icons.html" import icon %}
+{% from "_brand_mark.html" import brand_mark %}
 {% macro nav_link(item, active) -%}
 <a class="app-nav-item" href="{{ item.href }}"{% if item.external %} target="_blank" rel="noopener noreferrer"{% elif item.key == active %} aria-current="page"{% endif %}>
       {{ icon(item.icon, 18) }}
       <span class="app-grow">{{ item.title }}{% if item.external %} <span aria-hidden="true">↗</span>{% endif %}</span>
       {% if item.key == "requests" and shell.open_count %}<span class="app-count" aria-label="открытых: {{ shell.open_count }}">{{ shell.open_count }}</span>{% endif %}
       {% if item.key == "memos" and shell.memos_count %}<span class="app-count" aria-label="ждут вас: {{ shell.memos_count }}">{{ shell.memos_count }}</span>{% endif %}
+      {% if item.key == "handover" and shell.tails_count %}<span class="app-count" aria-label="гость выехал, хвост не закрыт: {{ shell.tails_count }}">{{ shell.tails_count }}</span>{% endif %}
       {% if item.demo %}<span class="app-tag-demo">демо</span>{% endif %}
     </a>
 {%- endmacro %}
@@ -79,7 +82,8 @@
 {% if push %}<button type="button" class="app-menu-item" data-push-open data-menu-close data-hint="push" aria-controls="push">{{ icon("bell", 18) }}<span>Уведомления</span></button>{% endif %}
 {%- endmacro %}
 <!doctype html>
-<html lang="ru">
+{# Фон телефона — выбор отеля (spec 0115 §8): атрибут читает theme.css; «Узор» — без него. #}
+<html lang="ru"{% if app_mark and app_mark.phone_background != "pattern" %} data-phone-background="{{ app_mark.phone_background }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 {# viewport-fit=cover: без него на телефоне с вырезом остаются чёрные поля по
@@ -87,8 +91,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>{% block title %}Кабинет персонала{% endblock %}</title>
+{# Иконка и подпись на экране «Домой»: отель настроил свои (spec 0115 §4) — его манифест;
+   app_mark — cabinet_mark.page_mark. iPhone берёт link и meta, Android — манифест. #}
+{% if app_mark %}
+<link rel="manifest" href="{{ app_mark.manifest_url }}">
+<link rel="apple-touch-icon" href="{{ app_mark.touch_icon_url }}">
+<meta name="apple-mobile-web-app-title" content="{{ app_mark.title }}">
+{% else %}
 <link rel="manifest" href="/staff/static/manifest.webmanifest?v={{ manifest_version }}">
 <link rel="apple-touch-icon" href="/staff/static/apple-touch-icon.png?v={{ apple_touch_icon_version }}">
+{% endif %}
 {# Полоса браузера над страницей — цветом верха неба (theme.css, --sky-a), днём и ночью. #}
 <meta name="theme-color" content="#b7d6f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#15294a" media="(prefers-color-scheme: dark)">
@@ -96,8 +108,8 @@
    иначе первый кадр рисуется системным шрифтом и строки перескакивают. Частые
    наборы знаков; адрес — ровно как в @font-face, иначе файл скачается дважды. crossorigin обязателен: шрифт
    грузится в режиме CORS и со своего сайта. #}
-<link rel="preload" href="/staff/static/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/staff/static/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-cyrillic.woff2?v={{ onest_cyrillic_version }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/staff/static/onest-latin.woff2?v={{ onest_latin_version }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/staff/static/theme.css?v={{ theme_css_version }}">
 <link rel="stylesheet" href="/staff/static/styles.css?v={{ styles_version }}">
 <link rel="stylesheet" href="/staff/static/shell.css?v={{ shell_css_version }}">
@@ -116,7 +128,7 @@
   {% else %}
   <div class="app-hotel">
   {% endif %}
-    <span class="app-brand-mark" aria-hidden="true">{{ shell.tenant_initial }}</span>
+    {{ brand_mark(app_mark, shell.tenant_initial) }}
     <span class="app-stack app-grow">
       <span class="app-brand-name">{{ shell.tenant_name }}</span>
       <span class="app-brand-sub">Кабинет персонала</span>
@@ -146,11 +158,12 @@
         <button type="submit" class="app-menu-item">{{ icon("logout", 18) }}<span>Выйти</span></button>
       </form>
     </div>
-    <button type="button" class="app-profile" data-profile-toggle{% if push %} data-hint-opener="push"{% endif %} aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}. Тема{% if push %}, уведомления{% endif %} и выход">
+    <button type="button" class="app-profile" data-profile-toggle{% if push %} data-hint-opener="push"{% endif %} aria-expanded="false" aria-controls="app-profile-menu" aria-label="{{ shell.user_name }}, {{ shell.role_label }}{% if shell.user_login %}, логин {{ shell.user_login }}{% endif %}. Тема{% if push %}, уведомления{% endif %} и выход">
       <span class="app-avatar" aria-hidden="true">{{ shell.user_initial }}</span>
       <span class="app-stack app-grow">
         <span class="app-user-name">{{ shell.user_name }}</span>
         <span class="app-user-role">{{ shell.role_label }}</span>
+        {% if shell.user_login %}<span class="app-user-login">Логин: {{ shell.user_login }}</span>{% endif %}
       </span>
       {{ icon("updown", 16) }}
     </button>
@@ -159,7 +172,7 @@
 <div class="app-main">
 <header class="app-top">
   {% if shell.several_hotels %}<a class="app-top-brand" href="/staff/" aria-label="{{ shell.tenant_name }}. Сменить отель">{% else %}<span class="app-top-brand">{% endif %}
-    <span class="app-brand-mark" aria-hidden="true">{{ shell.tenant_initial }}</span>
+    {{ brand_mark(app_mark, shell.tenant_initial) }}
     <span class="app-brand-name">{{ shell.tenant_name }}</span>
     {% if shell.several_hotels %}{{ icon("chevron-down", 16) }}{% endif %}
   {% if shell.several_hotels %}</a>{% else %}</span>{% endif %}
@@ -183,7 +196,7 @@
 {% endif %}
 <main class="page{% block page_class %}{% endblock %}">
 {% if shell and shell.back %}
-<a class="page-back" href="{{ shell.back.href }}">{{ icon("arrow-left", 18) }}<span>{{ shell.back.label }}</span></a>
+<a class="page-back" href="{{ page_back_href or shell.back.href }}">{{ icon("arrow-left", 18) }}<span>{{ shell.back.label }}</span></a>
 {% endif %}
 {% if signal %}
 <div id="signal" class="signal" data-url="{{ signal.url }}" data-queue-url="{{ signal.queue_url }}" data-turnovers-url="{{ signal.turnovers_url }}" data-keepalive-url="{{ signal.keepalive_url }}"{% if not signal_calls %} data-silent{% endif %}>
@@ -230,8 +243,10 @@
   <div class="card signal-banner" data-push-state="ready" role="status" hidden>
     <span>Уведомления на этом телефоне включены — он позовёт о новых заявках и записках, даже когда кабинет закрыт.</span>
     <button type="button" class="btn btn-ghost" data-push-test>Проверить</button>
-    <span class="hint" data-push-test-result="sent" hidden>Отправили — уведомление придёт через несколько секунд.</span>
+    <span class="hint" data-push-test-result="waiting" hidden>Заблокируйте экран — уведомление придёт через 4 секунды.</span>
+    <span class="hint" data-push-test-result="sent" hidden>Отправили — уведомление уже должно быть на экране.</span>
     <span class="hint" data-push-test-result="not-sent" hidden>Уведомление не дошло — попробуйте ещё раз через минуту.</span>
+    <span class="hint" data-push-test-result="unknown" hidden>Уведомление пришло? Если нет — нажмите «Проверить» ещё раз.</span>
   </div>
   <p class="card signal-banner" data-push-state="ios-hint" hidden>
     {{ icon("phone") }}<span>Чтобы iPhone звал о заявках и записках, даже когда кабинет закрыт: «Поделиться» → «На экран „Домой“», затем откройте кабинет с иконки.</span>
@@ -303,6 +318,7 @@
   <a href="{{ item.href }}"{% if item.key == shell.active %} aria-current="page"{% endif %}>
     {{ icon(item.icon, 22) }}<span>{{ item.short }}</span>
     {% if item.key == "requests" and shell.open_count %}<span class="app-count" aria-label="открытых: {{ shell.open_count }}">{{ shell.open_count }}</span>{% endif %}
+    {% if item.key == "handover" and shell.tails_count %}<span class="app-count" aria-label="гость выехал, хвост не закрыт: {{ shell.tails_count }}">{{ shell.tails_count }}</span>{% endif %}
   </a>
   {% endfor %}
   <button type="button" data-more-open{% if push %} data-hint-opener="push"{% endif %} aria-haspopup="dialog" aria-controls="app-more" aria-expanded="false"{% if shell.more_active %} aria-current="page"{% endif %}>{{ icon("menu", 22) }}<span>Ещё</span></button>
@@ -318,6 +334,7 @@
       <span class="app-stack app-grow">
         <span class="app-user-name" id="app-more-title">{{ shell.user_name }}</span>
         <span class="app-user-role">{{ shell.role_label }} · {{ shell.tenant_name }}</span>
+        {% if shell.user_login %}<span class="app-user-login">Логин: {{ shell.user_login }}</span>{% endif %}
       </span>
       <button type="button" class="app-icon-btn" data-more-close aria-label="Закрыть">{{ icon("close", 20) }}</button>
     </header>
@@ -349,7 +366,8 @@
 {% include "_app_windows.html" %}
 {% if staff_help %}{% include "_staff_help.html" %}{% endif %}
 <script src="/staff/static/new_request.js?v={{ new_request_js_version }}" defer></script>
-{% if staff_help %}<script src="/staff/static/staff_help.js?v={{ staff_help_js_version }}" defer></script>{% endif %}
+{% if staff_help %}<script src="/staff/static/staff_help.js?v={{ staff_help_js_version }}" defer></script>
+<script src="/staff/static/staff_help_tour.js?v={{ staff_help_tour_js_version }}" defer></script>{% endif %}
 {% endif %}
 {% if signal %}<script src="/staff/static/signal.js?v={{ signal_js_version }}" defer></script>{% endif %}
 {% if push %}<script src="/staff/static/push.js?v={{ push_js_version }}" defer></script>{% endif %}

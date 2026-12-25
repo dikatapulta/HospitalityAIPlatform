@@ -46,11 +46,13 @@ issue #799). Модуль владеет **сценой** — зданием о�
 - `replace_scene(document, *, acting_user)` — заменить целиком: версия +1 под `FOR UPDATE`;
   с личностью — строка журнала `showroom_scene_replaced` (spec 0041), без неё (сид) — нет.
 - `find_rooms(RoomQuery) -> list[RoomMatch]` и чистая `match_rooms(scene, query)` — номера под
-  условия; порядок — этаж сверху вниз, затем номер; вид номера — его `view_keys`, пусто — виды его
+  условия, только с этажей `sellable`; порядок — этаж сверху вниз, затем номер; вид номера — его `view_keys`, пусто — виды его
   стороны (`room_views`). Тот же подбор у панели страницы и у команды помощника `FindRooms` (P-5).
 - `set_access_code(code) -> int` — хэш в конфиг, версия +1 (витрины в конфиге нет — `ValueError`);
   `check_access_code_format` — 8–64 знака, ≤ 72 байт (предел bcrypt), без крайних пробелов;
-  `verify_access_code(code) -> bool`.
+  `verify_access_code(code) -> bool`. bcrypt обоих — через места `shared/hash_slots.py`, общие с
+  кодом заселения (не больше двух разом на процесс, #1765); не дождался — `ERR-PLATFORM-015` (429),
+  страница показывает его своим текстом лимита.
 - `access_token(settings, tenant_id)` / `token_matches(...)` — значение cookie доступа: HMAC-SHA256
   над `tenant_id:access_code_version`, ключ — SHA-256 от метки и bcrypt-хэша кода. Отдельного
   секрета деплоймента нет: соль хэша случайна, хэш лежит только в БД, смена кода меняет и ключ, и

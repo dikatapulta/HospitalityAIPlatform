@@ -13,9 +13,10 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,7 @@ from hospitality.modules.memos.access import (
 from hospitality.modules.memos.acks import plan_acks
 from hospitality.modules.memos.attachments import (
     attachment_rows,
+    check_unsent_room,
     copied_rows,
     copy_attachments,
     delete_copies,
@@ -201,7 +203,31 @@ async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
     logger.info("memo_withdrawn", memo_id=str(memo_id))
 
 
-async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
+@dataclass(frozen=True)
+class BasedOn:
+    """Запись «на основе» (§3.6): новый черновик или созданная раньше из той же возвращённой
+    записки с вложениями (sec#62); `draft` — черновик ли она ещё (иначе открывается карточка)."""
+
+    id: uuid.UUID
+    draft: bool
+
+
+async def _earlier_copy(session: AsyncSession, source_id: uuid.UUID) -> BasedOn | None:
+    """Запись, уже созданная на основе этой, — под блокировкой исходной: два нажатия разом
+    второй копии файлов не оставят."""
+    await session.execute(select(Memo.id).where(Memo.id == source_id).with_for_update())
+    earlier = (
+        await session.execute(
+            select(Memo.id, Memo.status)
+            .where(Memo.based_on_id == source_id)
+            .order_by(Memo.created_at)
+            .limit(1)
+        )
+    ).first()
+    return None if earlier is None else BasedOn(earlier.id, earlier.status is MemoStatus.DRAFT)
+
+
+async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> BasedOn:
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
     текстом, получателями, выбором «На ознакомление» (§13.5), вложениями, отметкой «Денежная
     записка» и ссылкой «взамен»;
@@ -210,12 +236,20 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
     черновик не берёт — автор увидит список заново; выключил отель ознакомление — выбора нет.
     Вложения — копии
     байт в байт (§5.2): не скопировался файл или не записался черновик — копии удаляются,
-    черновика нет."""
+    черновика нет. У возвращённой записки с вложениями «на основе» одна (sec#62): повтор
+    открывает уже созданную, а не копирует файлы ещё раз. Копии не войдут в потолок
+    неотправленных автора — `unsent_attachments_full` до копирования (sec#63)."""
     async with session_scope() as session:
         source, rows = await load_visible(session, staff, memo_id)
         require_author(source, staff, MemoStatus.RETURNED)
         attached = (await attachment_rows(session, [source.id]))[source.id]
         revisions = (await revision_rows(session, [source.id]))[source.id]
+        earlier = await _earlier_copy(session, source.id) if attached else None
+        size = sum(row.size_bytes for row in attached)
+        if earlier is None:
+            await check_unsent_room(session, staff, size, lock=False)
+    if earlier is not None:
+        return earlier
     active = await active_members(staff.tenant_id)
     still_here = [
         user_id
@@ -230,6 +264,11 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
     copies = await copy_attachments(attached)
     try:
         async with session_scope() as session:
+            earlier = await _earlier_copy(session, source.id) if attached else None
+            if earlier is not None:
+                await delete_copies(copies)
+                return earlier
+            await check_unsent_room(session, staff, size, lock=True)
             memo = Memo(
                 id=uuid.uuid4(),
                 tenant_id=source.tenant_id,
@@ -263,4 +302,4 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> uuid.UUID:
         based_on_id=str(memo_id),
         attachments=len(copies),
     )
-    return memo.id
+    return BasedOn(memo.id, draft=True)

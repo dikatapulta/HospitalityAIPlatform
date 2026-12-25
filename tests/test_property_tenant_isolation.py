@@ -245,7 +245,9 @@ async def bare_rls_tables(
     Строку любой таблицы тогда можно положить одним `tenant_id`, без знания её
     колонок, — и новая таблица попадает в проход без правки теста. Ключи, связи,
     проверки и NOT NULL изоляцию не держат (её держит политика), поэтому снимаются;
-    политики и права роли приложения остаются как на `head`. Соединение — роль
+    по той же причине выключены триггеры — запреты вида «только вставка» у подписей
+    смены (0147) проверяют тесты своего модуля.
+    Политики и права роли приложения остаются как на `head`. Соединение — роль
     владельца схемы (суперпользователь в докерном Postgres): ей правка схемы и
     закладка строк мимо RLS — так данные разных отелей лежат рядом, как в бою.
     """
@@ -260,6 +262,8 @@ async def bare_rls_tables(
             await owner.execute(f'DROP INDEX IF EXISTS "{index}"')
         for table, column in await owner.fetch(_NOT_NULL_SQL):
             await owner.execute(f'ALTER TABLE "{table}" ALTER COLUMN "{column}" DROP NOT NULL')
+        for table in tables:
+            await owner.execute(f'ALTER TABLE "{table}" DISABLE TRIGGER USER')
         yield tables, owner
     finally:
         await owner.close()

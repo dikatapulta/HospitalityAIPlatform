@@ -28,6 +28,7 @@ from hospitality.staff_portal.tests.conftest import (
 from tests.conftest import FakeRateLimitRedis
 from tests.test_operator_auth import create_operator, current_code
 from tests.test_staff_auth import PASSWORD, unique_login
+from tests.test_staff_login_hash_slots import occupied_argon2
 
 SAME_ORIGIN = {"origin": "https://test"}
 OPERATOR_PATHS = (
@@ -58,6 +59,11 @@ async def _operator_session(client: AsyncClient) -> str:
     assert response.status_code == 303, response.text
     assert response.headers["location"] == "/operator"
     return operator
+
+
+def _cookie(name: str, token: str | None) -> dict[str, str]:
+    assert token
+    return {"cookie": f"{name}={token}"}
 
 
 async def _session_count() -> int:
@@ -172,6 +178,25 @@ async def test_rate_limit_text_has_no_known_device_hint(
     assert "Подождите несколько минут." in limited.text and "устройства" not in limited.text
 
 
+async def test_busy_argon2_shows_try_again_and_spends_nothing(
+    canonical_database: None, client: AsyncClient, panel_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Места argon2 заняты (#1765): отказ своим текстом до резерва попытки; код цел."""
+    fake_redis = FakeRateLimitRedis()
+    monkeypatch.setattr("hospitality.shared.ratelimit.create_redis_client", lambda: fake_redis)
+    operator = unique_login()
+    _, secret = await create_operator(operator)
+    data = {"login": operator, "password": PASSWORD, "code": current_code(secret)}
+    async with occupied_argon2(monkeypatch):
+        busy = await client.post("/operator/login", data=data, headers=SAME_ORIGIN)
+
+    assert busy.status_code == 429
+    assert "Сейчас много входов одновременно." in busy.text
+    assert fake_redis.counters == {}
+    # Место освободилось — тот же вход тем же кодом проходит.
+    assert (await client.post("/operator/login", data=data, headers=SAME_ORIGIN)).status_code == 303
+
+
 @pytest.mark.parametrize("origin", ["https://evil.example", "null"])
 async def test_forms_refuse_foreign_origin_before_writing(
     canonical_database: None, client: AsyncClient, panel_on: None, origin: str
@@ -210,15 +235,21 @@ async def test_logout_closes_operator_session(
 async def test_hotels_without_operator_session_goes_to_login(
     portal_hotel: PortalHotel, client: AsyncClient, panel_on: None
 ) -> None:
-    """Сессия кабинета отеля — не сессия оператора, даже подложенная в его cookie."""
+    """Сессия кабинета отеля — не сессия оператора, даже подложенная в его cookie.
+
+    Чужой токен идёт заголовком `Cookie`: cookie, вписанную в банку httpx с доменом
+    `test`, клиент не отправляет вовсе, и отказ ничего бы не доказывал."""
     assert (await submit_login(client, portal_hotel.login)).status_code == 303
     staff_token = client.cookies.get("staff_session")
     assert staff_token
-    client.cookies.set(OPERATOR_SESSION_COOKIE, staff_token, domain="test", path="/operator")
+    await _operator_session(client)
+    operator_token = client.cookies.get(OPERATOR_SESSION_COOKIE)
 
-    response = await client.get("/operator")
+    planted = await client.get("/operator", headers=_cookie(OPERATOR_SESSION_COOKIE, staff_token))
+    own = await client.get("/operator", headers=_cookie(OPERATOR_SESSION_COOKIE, operator_token))
 
-    assert response.status_code == 303 and response.headers["location"] == "/operator/login"
+    assert planted.status_code == 303 and planted.headers["location"] == "/operator/login"
+    assert own.status_code == 200  # тот же заголовок со своим токеном панель открывает
 
 
 async def test_operator_has_no_hotel_cabinet_and_keeps_staff_session(
@@ -232,8 +263,8 @@ async def test_operator_has_no_hotel_cabinet_and_keeps_staff_session(
     # Токен оператора в cookie кабинета — членства нет, отеля ему не открыть.
     await _operator_session(second_client)
     operator_token = second_client.cookies.get(OPERATOR_SESSION_COOKIE)
-    assert operator_token
-    second_client.cookies.set("staff_session", operator_token, domain="test", path="/staff")
-    cabinet = await second_client.get(f"/staff/{HOTEL_SLUG}/team")
-    assert cabinet.status_code == 303
-    assert cabinet.headers["location"] == f"/staff/{HOTEL_SLUG}/login"
+    cabinet = await second_client.get(
+        f"/staff/{HOTEL_SLUG}/team", headers=_cookie("staff_session", operator_token)
+    )
+    assert cabinet.status_code == 403
+    assert "Нет доступа" in cabinet.text and portal_hotel.login not in cabinet.text

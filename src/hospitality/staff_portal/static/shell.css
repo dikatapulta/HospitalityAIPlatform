@@ -44,6 +44,10 @@ a.app-hotel:hover { background: var(--row-hover); }
   background: linear-gradient(140deg, var(--brand-2), var(--brand)); color: var(--on-brand);
   font-family: var(--font-display); font-weight: var(--fw-title); font-size: 17px; box-shadow: var(--shadow-btn);
 }
+/* Картинка отеля вместо буквы (spec 0115 §2) — его же иконка с экрана «Домой», с фоном отеля.
+ * Поля иконки здесь лишние: в 36 px знак крупнее, поэтому картинка чуть больше рамки. */
+.app-brand-sign { overflow: hidden; background: none; }
+.app-brand-sign img { width: 118%; height: 118%; margin: -9%; max-width: none; display: block; }
 .app-brand-name {
   font-family: var(--font-display); font-size: 15px; font-weight: var(--fw-title); letter-spacing: -0.01em;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -115,7 +119,8 @@ a.app-hotel:hover { background: var(--row-hover); }
   font-family: var(--font-display); font-weight: var(--fw-title); font-size: 14px;
 }
 .app-user-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-user-role { font-size: var(--fs-xs); color: var(--muted); }
+/* Свой логин (#1816) — строкой под уровнем, тем же мелким шрифтом. */
+.app-user-role, .app-user-login { font-size: var(--fs-xs); color: var(--muted); }
 .app-menu {
   position: absolute; left: 8px; right: 8px; bottom: calc(100% - 4px); z-index: 20;
   display: flex; flex-direction: column; gap: 4px; padding: 8px;
@@ -218,7 +223,10 @@ a.app-hotel:hover { background: var(--row-hover); }
   .app-top-brand .app-brand-name { font-size: 16px; }
   /* Низ страницы — выше «+» (верх кнопки — 144 px от края экрана) с запасом 16 px:
    * долистав до конца, последняя карточка не уходит под кнопку (#841). */
-  .has-shell .page { padding: 16px var(--gutter) calc(160px + env(safe-area-inset-bottom)); }
+  /* Фон «Алматы» (spec 0115 §8) добавляет ещё четверть экрана: долистал — виден низ рисунка. */
+  .has-shell .page {
+    padding: 16px var(--gutter) calc(160px + var(--wallpaper-room) + env(safe-area-inset-bottom));
+  }
 
   /* Нижняя панель плывёт над страницей — стекло с размытием: под ней едут карточки. */
   .app-bnav {
@@ -256,10 +264,23 @@ a.app-hotel:hover { background: var(--row-hover); }
    * выезда, каталог, этажи, приглашение сотрудника. Где главная кнопка стоит
    * в шапке страницы (очередь — та же «Новая заявка»), «+» тоже не нужна.
    * 3D-витрина — «+» ложилась на кнопки видов и помощника у правого края (#841).
-   * «Обзор» — «+» ложилась на карточки сводки, «Новая заявка» там в шапке (#852). */
+   * «Обзор» — «+» ложилась на карточки сводки, «Новая заявка» там в шапке (#852).
+   * Записка с действиями — на месте «+» плавающая панель (#1683). */
   body:has(.checkin-actions, .page-head > .report-form, .page-head > .btn-primary, .cat-head-actions,
-    .floors-board, [data-invite-form], [data-showroom-admin],
+    .floors-board, [data-invite-form], [data-showroom-admin], .memo-dock,
     .home-actions-cap > .btn-primary) .app-fab { display: none; }
+  /* Пока печатают, нижней панели и «+» нет, как в обычных приложениях (#1804): при открытой
+   * клавиатуре iPhone считает `fixed` от низа страницы под ней, и они гуляли посреди текста.
+   * Клавиатуру вызывает поле `:read-write` — текстовый input, textarea, contenteditable;
+   * галочка, переключатель, файл и select — нет. Только сенсорный экран: узкое окно
+   * компьютера меню не мигает. Возвращаются через 0,4 с: палец на кнопке у края снял фокус
+   * с поля, и вернувшаяся сразу панель приняла бы касание вместо кнопки. Задержка — не
+   * движение, поэтому `!important` держит её и при «меньше движения» (styles.css).
+   * Плавающая панель записки `.memo-dock` не прячется: в ней своё поле ответа. */
+  @media (pointer: coarse) {
+    .app-bnav, .app-fab { transition: visibility 0s .4s !important; }
+    body:has(:read-write:focus) :is(.app-bnav, .app-fab) { visibility: hidden; transition-delay: 0s !important; }
+  }
 }
 
 /* Лист «Ещё»: поверх страницы, снизу, до 92% высоты. */
@@ -294,6 +315,8 @@ a.app-hotel:hover { background: var(--row-hover); }
  * Поведение — app_windows.js. ===== */
 .app-overlay { position: fixed; inset: 0; z-index: 50; display: flex; }
 .app-overlay-center { align-items: center; justify-content: center; padding: 24px 16px; }
+/* Клавиатура телефона открыта (#1779): окно — в видимой части экрана, затемнение — на весь. */
+.app-overlay.has-keyboard { padding-top: var(--view-top); padding-bottom: var(--view-bottom); }
 .app-dialog, .app-drawer {
   position: relative; min-height: 0;
   display: flex; flex-direction: column;
@@ -336,6 +359,10 @@ a.app-hotel:hover { background: var(--row-hover); }
     border: 0; border-top: 1px solid var(--panel-edge); border-radius: 30px 30px 0 0;
     padding: 0 0 env(safe-area-inset-bottom);
     animation: app-sheet-up 0.2s ease-out;
+  }
+  /* Над клавиатурой места мало: окно — на всю видимую высоту, кроме выреза, нижний отступ не нужен. */
+  .has-keyboard :is(.app-dialog, .app-drawer) {
+    max-height: calc(100% - max(8px, env(safe-area-inset-top))); padding-bottom: 0;
   }
   .app-window-head { padding: 16px max(16px, env(safe-area-inset-right)) 16px max(20px, env(safe-area-inset-left)); }
   .app-window-body, .app-window-foot {

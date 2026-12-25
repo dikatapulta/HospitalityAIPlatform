@@ -159,9 +159,22 @@ class Settings(BaseSettings):
     # у отелей с разделом «Продажи». Пять минут — норма первого ответа меряется часами.
     worker_mailbox_sync_interval_seconds: float = Field(default=300.0, ge=0)
     # Адаптер ящика (spec 0100 §3, ADR-007): `fake` — ящики в памяти процесса, письма
-    # клиентам не уходят (раздел пишет «Учебный режим»). `imap_smtp` (#1523) добавит своё
-    # значение. У app и worker значение обязано совпадать: кабинет по нему пишет плашку.
-    mailbox_backend: Literal["fake"] = "fake"
+    # клиентам не уходят (раздел пишет «Учебный режим»); `imap_smtp` — настоящий ящик отдела
+    # по IMAP и SMTP, сервер и пароль — таблица адаптера (#1523). У app и worker значение
+    # обязано совпадать: кабинет по нему пишет плашку.
+    mailbox_backend: Literal["fake", "imap_smtp"] = "fake"
+    # Ленты новостей города (spec 0100 §7, #1524): `fake` — ленты в памяти процесса (ADR-007),
+    # `rss` — ленты RSS и Atom из интернета. Читать их будет воркер оценки новостей (#1524 п. 2):
+    # до него значение никем не читается и в compose не передаётся.
+    news_feed_backend: Literal["fake", "rss"] = "fake"
+
+    # Платёжный провайдер (spec 0112 §2, ADR-037): `fake` — провайдер в памяти процесса со
+    # страницей «Тестовая оплата» (деньги не списываются). На контуре `pilot` Fake не
+    # собирается вовсе — онлайн-оплаты там нет, пока не придёт настоящий адаптер.
+    payment_backend: Literal["fake"] = "fake"
+    # Сверка платежей с провайдером (spec 0112 §4): как часто воркер спрашивает статус
+    # платежей, ждущих уведомления дольше 10 минут.
+    worker_payment_reconcile_interval_seconds: float = Field(default=300.0, ge=0)
 
     # Рассылка пуша на телефоны персонала (spec 0050 §6): как часто воркер
     # зовёт телефоны о новом в сигнале кабинета. 15 с — как опрос вкладки
@@ -312,6 +325,12 @@ class Settings(BaseSettings):
     # подписанного допсоглашения (pilot-copy.md). False — ссылки нет, форма — 404.
     enable_staff_problem_report: bool = False
 
+    # Лента календаря «Продаж» по личной ссылке сотрудника (spec 0100 §9, #1526): сроки
+    # запросов без имён, названий и сумм — её читают серверы календаря за границей. False —
+    # кнопки «Подписаться на календарь» нет, лента и её действия — 404. Гостевая копия — по
+    # слову основателя после включения «Продаж» (docs/runbooks/pilot-copy.md). Читает только app.
+    enable_sales_calendar: bool = False
+
     # Пункты меню-ссылки к показу руководству 05.11 (issue #628): отдельный
     # «Наставник» (hr.necturn.com) и кодекс отеля (standart.necturn.com) в новой
     # вкладке, пока модуль #492 выключен. Пусто — пункта нет. Только `https://`:
@@ -369,6 +388,12 @@ class Settings(BaseSettings):
     # staging — через STAGING_ALL_FEATURES. Читает только app.
     enable_operator_panel: bool = False
 
+    # Онлайн-оплата заказа в номер ссылкой провайдера (spec 0112, issue #1193): False —
+    # кнопки «Оплатить онлайн» нет, маршруты оплаты и вебхук провайдера 404. Staging —
+    # через STAGING_ALL_FEATURES (там — Fake); гостевая копия — после настоящего адаптера,
+    # правовой позиции (ADR-037) и слова основателя. Читают app и worker.
+    enable_online_payments: bool = False
+
     # Раздел «Диалоги» — переписка гостя с ботом для ресепшена и менеджера (spec 0067
     # §2.6, issue #767): False — пункта меню и ссылки «Открыть диалог» нет, страницы 404.
     # Гостевая копия — по подписанному допсоглашению: на этапе «Консультации» договор не передаёт
@@ -406,6 +431,12 @@ class Settings(BaseSettings):
     # (docs/runbooks/pilot-copy.md). Читает только app.
     enable_concierge_city: bool = False
 
+    # «Отель и рынок» обзора «Продаж» и «Загрузить отчёт о рынке» (spec 0100 §8, #1525):
+    # False — блока и формы нет, загрузка 404 ERR-SALES-001. Не в первой версии раздела
+    # (spec 0109 §2): гостевая копия — по слову основателя; staging — через
+    # STAGING_ALL_FEATURES. Читает только app.
+    enable_sales_market_report: bool = False
+
     # Staging показывает всё из `main` одной строкой `.env` (#940): все `enable_*`
     # и модели разделов — правило и исключения в `shared/staging_features.py`.
     # Только `.env` staging; на гостевой копии отеля строки нет никогда.
@@ -431,6 +462,14 @@ class Settings(BaseSettings):
     virus_scan_backend: Literal["fake", "clamav"] = "fake"
     clamav_host: str = "clamav"
     clamav_port: int = Field(default=3310, ge=1, le=65535)
+    # Речь «Наставника» (ADR-035, spec 0110 §5). `fake` — dev, CI, staging (ADR-007);
+    # `local_http` — сервис речи `ops/speech/` по адресу ниже: контейнер `speech` в сети
+    # compose сервера отеля, только с профилем `speech`. Ключей нет: наружу он не открыт.
+    # Ответ до минуты процессор распознаёт десятки секунд, а ответ кабинету Cloudflare
+    # обрывает через 100 с — отсюда таймаут вызова.
+    speech_backend: Literal["fake", "local_http"] = "fake"
+    speech_service_url: str = "http://speech:8000"
+    speech_timeout_seconds: float = Field(default=90.0, gt=0)
     # Ключ AES-256-GCM файлов на томе (FOUNDATION §11: документы и реквизиты
     # шифруются приложением): 32 байта в base64 — `openssl rand -base64 32`.
     # Пусто — приём и выдача файлов отвечают ERR-FILES-005, остальное работает.
@@ -546,6 +585,11 @@ class Settings(BaseSettings):
     guest_bind_link_issue_rate_limit_window_seconds: int = Field(default=600, ge=1)
     guest_bind_link_consume_rate_limit_attempts: int = 60
     guest_bind_link_consume_rate_limit_window_seconds: int = Field(default=600, ge=1)
+    # Ввод номера комнаты по ссылке заезда (spec 0101 §4, #1552) — ключ по самой ссылке,
+    # тратится каждой попыткой: «заселения ещё не видно» замок ссылки не считает. Ступень
+    # по IP — общая с привязкой выше. Значение ≤0 отключает.
+    guest_arrival_link_rate_limit_attempts: int = 20
+    guest_arrival_link_rate_limit_window_seconds: int = Field(default=600, ge=1)
 
     # Канал Telegram (Task 0016, §8.4). `telegram_webhook_secret` — секрет вебхука:
     # Telegram шлёт его в заголовке `X-Telegram-Bot-Api-Secret-Token` на каждом

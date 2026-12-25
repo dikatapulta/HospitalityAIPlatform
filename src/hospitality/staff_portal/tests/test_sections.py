@@ -150,6 +150,13 @@ def test_common_routes_are_exactly_these() -> None:
         f"{prefix}/problem/reports",
         f"{prefix}/api/help/ask",
         f"{prefix}/api/session/keepalive",
+        # Знак отеля (spec 0115): манифест и картинки — до входа, карточка — у менеджера.
+        f"{prefix}/manifest.webmanifest",
+        f"{prefix}/mark/{{file_id:uuid}}",
+        f"{prefix}/api/cabinet-mark",
+        f"{prefix}/api/cabinet-mark/sign",
+        f"{prefix}/api/cabinet-mark/remove",
+        f"{prefix}/api/cabinet-mark/phone-background",
         f"{prefix}/api/requests/signal",
         f"{prefix}/api/push/subscriptions",
         f"{prefix}/api/push/subscriptions/delete",

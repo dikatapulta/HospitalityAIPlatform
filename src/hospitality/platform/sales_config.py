@@ -24,6 +24,8 @@ from hospitality.platform.sales_access import SalesDepartment
 _LIST_KEY_PATTERN: Final = r"^[a-z][a-z0-9_]{0,31}$"
 _LOCAL_TIME_PATTERN: Final = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 _MAX_LIST_ITEMS: Final = 30
+# Справочники Opera (категории, сегменты, источники) длиннее списков отдела.
+_MAX_PMS_CODES: Final = 100
 
 # Причина отказа «одна группа — несколько заказчиков» (§4): в долю отказов не идёт.
 LOST_REASON_SAME_GROUP: Final = "same_group"
@@ -125,6 +127,23 @@ class SalesMailbox(BaseModel):
         return value.lower()
 
 
+class SalesPmsLabel(BaseModel):
+    """Код справочника Opera отеля и подпись отдела (spec 0100 §2): справочник у каждого отеля
+    свой, поэтому перевод — настройка (NG-7). Кода в списке нет — на экране сам код."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    code: str = Field(min_length=1, max_length=20)
+    label: str = Field(min_length=1, max_length=63)
+
+
+class SalesPmsSegment(SalesPmsLabel):
+    """Сегмент выручки Opera; `in_plan` — его ведёт отдел продаж: только такие сегменты
+    сверяются с планом отдела."""
+
+    in_plan: bool = False
+
+
 class SalesConfig(BaseModel):
     """Правила отдела (§10). Поля, которые читает только следующая задача блока, — здесь же:
     отель вписывает их один раз при включении раздела."""
@@ -186,6 +205,17 @@ class SalesConfig(BaseModel):
     mailboxes: tuple[SalesMailbox, ...] = ()
     # Молчание синхронизации ящика дольше — алерт команде и плашка в разделе (spec 0100 §3).
     mailbox_silence_minutes: int = Field(default=60, ge=15, le=1440)
+    # Отчёт Opera для «Продаж» (наличие по категориям, блоки) не приходит дольше — алерт команде
+    # (spec 0100 §2, ERR-SALES-080); отчёт, который ещё не приходил, — не молчание.
+    pms_report_silence_minutes: int = Field(default=180, ge=30, le=2880)
+    # Выручка по источникам приходит раз в сутки: свой порог молчания (36 часов).
+    pms_production_silence_minutes: int = Field(default=2160, ge=60, le=10080)
+    # Справочники Opera отеля (spec 0100 §2): категория — как отдел пишет её в расчёте; коды
+    # состояния блока, при которых номера сняты с продажи («придержка»); сегменты и источники.
+    pms_room_types: tuple[SalesPmsLabel, ...] = ()
+    pms_hold_statuses: tuple[str, ...] = ()
+    pms_segments: tuple[SalesPmsSegment, ...] = ()
+    pms_sources: tuple[SalesPmsLabel, ...] = ()
     # Вложения переписки — дней после закрытия запроса (spec 0108 §5: 90).
     attachment_retention_days: int = Field(default=90, ge=30, le=1095)
     # «Входящие без запроса», не разобранные, — дней от получения (spec 0108 §5: 90).
@@ -208,6 +238,22 @@ class SalesConfig(BaseModel):
         if not value:
             raise ValueError("lost_reasons must not be empty")
         return value
+
+    @field_validator("pms_room_types", "pms_segments", "pms_sources")
+    @classmethod
+    def _pms_codes_unique(cls, value: tuple[SalesPmsLabel, ...]) -> tuple[SalesPmsLabel, ...]:
+        codes = [item.code.casefold() for item in value]
+        if len(set(codes)) != len(codes) or len(codes) > _MAX_PMS_CODES:
+            raise ValueError(f"Opera codes must be unique, at most {_MAX_PMS_CODES}")
+        return value
+
+    @field_validator("pms_hold_statuses")
+    @classmethod
+    def _hold_statuses_are_codes(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        codes = tuple(code.strip() for code in value)
+        if len(codes) > _MAX_PMS_CODES or not all(1 <= len(code) <= 20 for code in codes):
+            raise ValueError("pms_hold_statuses must be Opera codes of 1..20 characters")
+        return codes
 
     @field_validator("mailboxes")
     @classmethod

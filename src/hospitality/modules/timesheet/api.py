@@ -24,7 +24,7 @@ from hospitality.modules.timesheet.errors import (
     ERR_TIMESHEET_NOT_FOUND,
     ERR_TIMESHEET_NUMBER_TAKEN,
 )
-from hospitality.modules.timesheet.export import absence_codes, export_month
+from hospitality.modules.timesheet.export import absence_codes, export_month, months_with_days
 from hospitality.modules.timesheet.files import (
     MAX_LISTED_DISCREPANCIES,
     file_is_source,
@@ -97,6 +97,7 @@ from hospitality.modules.timesheet.service import (
     add_employee,
     get_employee,
     list_employees,
+    list_not_employee_clock_ids,
     list_unmapped_clock_ids,
     map_clock_id,
     unmap_clock_id,
@@ -188,12 +189,14 @@ __all__ = [
     "list_corrections",
     "list_days",
     "list_employees",
+    "list_not_employee_clock_ids",
     "list_schedules",
     "list_unmapped_clock_ids",
     "load_punch_file",
     "map_clock_id",
     "month_journal",
     "month_state",
+    "months_with_days",
     "recalculate_days",
     "reconcile_clock_file",
     "reconcile_manual_totals",

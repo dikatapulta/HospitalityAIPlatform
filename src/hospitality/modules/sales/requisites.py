@@ -67,10 +67,11 @@ async def set_client_requisites(
     values = data.model_dump()
     async with session_scope() as session:
         await lock_row(session, SalesClient.id, client_id)
-        await load_client(session, client_id)
+        client = await load_client(session, client_id)
         row = await _row(session, client_id)
         if row is not None and all(getattr(row, k) == v for k, v in values.items()):
             return RequisitesRead.model_validate(row)
+        client.anonymized_at = None  # реквизиты частного заказчика — снова ПД под сроком
         if row is None:
             row = SalesClientRequisites(client_id=client_id)
             session.add(row)

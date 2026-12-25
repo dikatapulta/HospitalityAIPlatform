@@ -1,0 +1,1 @@
+- [ ] 23.12 — ревью PR #1703 — В таблице [shared/README.md](../../src/hospitality/shared/README.md) нет строки `ports/mailbox.py` (R-4). Строку `ports/speech.py` и метрики речи в строке `metrics.py` дописал второй PR #1614.

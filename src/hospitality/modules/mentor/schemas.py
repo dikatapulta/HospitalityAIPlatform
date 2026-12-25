@@ -29,6 +29,8 @@ class CodexArticleDraft(BaseModel):
     title: str
     chapter_number: int
     chapter_title: str
+    # У главы есть строка «Утверждена:»; итог — `CodexApproval` (spec 0110 §3.2).
+    chapter_approved: bool = False
     part_number: int
     position: int
     body: str
@@ -155,6 +157,8 @@ class MentorRetentionStats(BaseModel):
     # Карточки «Предложить идею»: черновики старше срока реплик и отправленные
     # старше `IDEA_RETENTION_DAYS` (spec 0071 §8).
     ideas_deleted: int
+    # Вопросы «Без ответа» старше срока реплик (spec 0110 §3.3 п. 3).
+    unanswered_deleted: int = 0
 
 
 class MentorActivity(BaseModel):

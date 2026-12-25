@@ -7,7 +7,8 @@
    (#quiz-setup, #exam-setup), открытый вопрос — поле ответа (#mentor-form), после оценки —
    «Следующий вопрос» (#quiz-after, #exam-after); какой блок виден — решает JS.
    Контракт селекторов JS: #mentor-chat (data-mode, data-api, data-codex, data-cut,
-   data-unavailable, data-label, data-quiz-open, data-has-codex), #mentor-log,
+   data-unavailable, data-label, data-quiz-open, data-has-codex, data-draft-mark — пометка
+   «проект» у источника неутверждённой главы, spec 0110 §3.2), #mentor-log,
    #mentor-hello, .mentor-msg[data-role] с .mentor-text и .mentor-sources, .mentor-suggestion,
    #mentor-form, #mentor-text, #mentor-send, #mentor-reset; «Тренировка» — #quiz-score
    ([data-score]), #quiz-setup, #quiz-topic, #quiz-text, #quiz-new, #quiz-after, #quiz-next,
@@ -39,7 +40,7 @@
 <section id="mentor-chat" class="mentor-chat" data-mode="{{ mode }}" data-api="{{ api }}"
          data-codex="{{ codex_href }}" data-cut="{{ cut_text }}" data-unavailable="{{ unavailable_text }}"
          data-label="{{ question_label }}" data-quiz-open="{{ 'true' if quiz_open else 'false' }}"
-         data-has-codex="{{ 'true' if has_codex else 'false' }}">
+         data-has-codex="{{ 'true' if has_codex else 'false' }}" data-draft-mark="{{ draft_mark }}">
   {% if mode == "exam" %}
   <div id="exam-progress" class="mentor-progress"{% if not exam_progress %} hidden{% endif %}>
     <div class="mentor-progress-head">
@@ -104,7 +105,7 @@
     <div class="mentor-msg mentor-msg-{{ m.role }}" data-role="{{ m.role }}">
       {% if m.label %}<div class="mentor-label">{{ m.label }}</div>{% endif %}
       <div class="mentor-text">{{ m.text }}</div>
-      {% if m.sources %}<div class="mentor-sources">{% for s in m.sources %}<a class="mentor-source" data-article="{{ s.number }}" href="{{ s.href }}"><b>Статья {{ s.number }}</b> {{ s.title }}</a>{% endfor %}</div>{% endif %}
+      {% if m.sources %}<div class="mentor-sources">{% for s in m.sources %}<a class="mentor-source" data-article="{{ s.number }}" href="{{ s.href }}"><b>Статья {{ s.number }}</b> {{ s.title }}</a>{% if s.unapproved %}<span class="mentor-source-draft">{{ draft_mark }}</span>{% endif %}{% endfor %}</div>{% endif %}
     </div>
     {% endfor %}
   </div>

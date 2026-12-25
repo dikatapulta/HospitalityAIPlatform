@@ -1,0 +1,107 @@
+{# Бланк передачи смены на бумаге (spec 0103 §8, #1563): раскладка нынешнего бланка
+   (_handover_sheet.html), оба вида, текстом без полей ввода. Контекст sheet —
+   handover_print.filled_sheet, у «Пустого бланка» — empty_sheet (клетки пусты). [data-fit] —
+   лист, который static/handover_print.js ужимает до одной страницы, если настройка отеля
+   (банков до 8, номиналов до 12) его удлинила. #}
+{% macro check(key) -%}
+{% set item = sheet.checks[key] %}{% if item %}<p class="hp-check{% if not item.ok %} is-bad{% endif %}{% if key == 'cash' %} is-end{% endif %}">{{ item.text }}</p>{% endif %}
+{%- endmacro %}
+<article class="hp-paper hp-sheet" data-fit aria-label="Бланк передачи смены">
+  {{ plates(sheet.plates) }}
+  <div class="hp-top">
+    <div>
+      <h1 class="hp-title">ПЕРЕДАЧА СМЕНЫ</h1>
+      <p class="hp-subtitle">Кассовый отчёт по терминалам и наличным</p>
+      <div class="hp-fields">
+        <p class="hp-field"><span class="hp-label">ДАТА</span><span class="hp-field-value">{{ sheet.date }}</span></p>
+        <p class="hp-field"><span class="hp-label">СМЕНА (ВРЕМЯ)</span><span class="hp-field-value">{{ sheet.shift }}</span></p>
+      </div>
+      {% if sheet.mismatch %}
+      <h2 class="hp-section"><span>01</span>ОПЕРА И X-ОТЧЁТ</h2>
+      <table class="hp-table hp-banks is-two">
+        <thead>
+          <tr><th scope="col">БАНК</th><th scope="col" class="num">ОПЕРА, ТГ</th><th scope="col" class="num">X-ОТЧЁТ, ТГ</th></tr>
+          <tr class="hp-term"><th></th><th class="num">{{ sheet.opera_term }}{% if sheet.opera_taken %}<br>{{ sheet.opera_taken }}{% endif %}</th><th class="num">Терминал — с 00:00</th></tr>
+        </thead>
+        <tbody>
+          {% for bank in sheet.banks %}
+          <tr><th scope="row"{% if bank.name | length > 8 %} class="is-long"{% endif %}>{{ bank.name }}</th><td class="num">{{ bank.pms }}{% if bank.pms_mark %}<small>{{ bank.pms_mark }}</small>{% endif %}</td><td class="num">{{ bank.terminal }}</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><th scope="row">ИТОГО</th><td class="num">{{ sheet.cells.pms_total }}</td><td class="num">{{ sheet.cells.terminal_total }}</td></tr></tfoot>
+      </table>
+      <p class="hp-row"><span>Разница (Опера − X-отчёт)</span><span class="hp-row-value">{{ sheet.cells.difference }}</span></p>
+      <p class="hp-row is-strong"><span>Возврат по карте за прошлые дни</span><span class="hp-row-value is-input">{{ sheet.refund_card }}</span></p>
+      <p class="hp-row"><span>Другое — с примечанием</span><span class="hp-row-value is-input">{{ sheet.other }}</span></p>
+      {{ check("card") }}
+      <div class="hp-note"><span class="hp-label">ПРИМЕЧАНИЕ</span><p>{{ sheet.note }}</p></div>
+      {% else %}
+      <h2 class="hp-section"><span>01</span>БЕЗНАЛИЧНЫЕ</h2>
+      <table class="hp-table hp-banks">
+        <thead>
+          <tr><th scope="col">БАНК</th><th scope="col" class="num">СУММА</th></tr>
+          <tr class="hp-term"><th></th><th class="num">Терминал — с 00:00</th></tr>
+        </thead>
+        <tbody>
+          {% for bank in sheet.banks %}
+          <tr><th scope="row"{% if bank.name | length > 14 %} class="is-long"{% endif %}>{{ bank.name }}</th><td class="num">{{ bank.terminal }}</td></tr>
+          {% endfor %}
+          <tr class="is-refund"><th scope="row">Возврат <span class="hp-plus">+</span></th><td class="num">{{ sheet.refund_card }}</td></tr>
+        </tbody>
+        <tfoot><tr><th scope="row">ИТОГО</th><td class="num">{{ sheet.cells.card_total }}</td></tr></tfoot>
+      </table>
+      <h2 class="hp-section"><span>02</span>НАЛИЧНЫЕ</h2>
+      <p class="hp-leader"><span>Наличные</span><i></i><b>{{ sheet.cells.count_total_tg }}</b></p>
+      <p class="hp-leader is-minor"><span>Возврат наличными</span><i></i><b>{{ sheet.refund_cash }}</b></p>
+      {% endif %}
+    </div>
+    <div class="hp-receipt">МЕСТО ДЛЯ ЧЕКА · X-ОТЧЁТ ККМ</div>
+  </div>
+
+  {% if sheet.mismatch %}
+  <h2 class="hp-section"><span>02</span>СВОДКА И НАЛИЧНЫЕ</h2>
+  <p class="hp-leader"><span>Общая сумма (Опера)</span><i></i><b>{{ sheet.cells.pms_total_tg }}</b></p>
+  <p class="hp-leader"><span>Наличка (пересчёт)</span><i></i><b>{{ sheet.cells.count_total_tg }}</b></p>
+  <div class="hp-sum">
+    <p class="hp-sum-cell"><span class="hp-label">X-ОТЧЁТ НАЛИЧКА</span><b>{{ sheet.x_cash }}</b></p>
+    <span class="hp-sum-op">+</span>
+    <p class="hp-sum-cell"><span class="hp-label">ВОЗВРАТ НАЛИЧНЫМИ</span><b>{{ sheet.refund_cash }}</b></p>
+    <span class="hp-sum-op">=</span>
+    <p class="hp-sum-cell is-total"><span class="hp-label">ИТОГО</span><b>{{ sheet.cells.cash_with_refund }}</b></p>
+  </div>
+  <div class="hp-sum-foot"><span class="hp-term">X-отчёт — с открытия смены кассы, строка «{{ sheet.fiscal_cash_line }}»</span>{{ check("cash") }}</div>
+  {% endif %}
+
+  <h2 class="hp-section"><span>03</span>ПЕРЕСЧЁТ НАЛИЧНЫХ <span class="hp-term">Пересчёт — сейчас</span></h2>
+  <table class="hp-table hp-count{% if sheet.count.even %} is-even{% endif %}">
+    <colgroup><col class="hp-col-wide">{% for wide in sheet.count.wide %}<col class="{{ 'hp-col-wide' if wide else 'hp-col-note' }}">{% endfor %}<col class="hp-col-wide"><col></colgroup>
+    <thead><tr><th scope="col">НОМИНАЛ</th>{% for note in sheet.count.notes %}<th scope="col">{{ note.label }}</th>{% endfor %}<th scope="col">МОНЕТЫ</th><th scope="col">ИТОГО</th></tr></thead>
+    <tbody>
+      <tr>
+        <th scope="row">КОЛ-ВО</th>
+        {% for note in sheet.count.notes %}<td class="hp-count-qty">{{ sheet["values"]["count." ~ note.key] }}</td>{% endfor %}
+        <td class="hp-count-hint">сумма ↓</td><td class="hp-count-total">{{ sheet.cells.bills }}</td>
+      </tr>
+      <tr>
+        <th scope="row">СУММА</th>
+        {% for note in sheet.count.notes %}<td>{{ sheet.cells["sum." ~ note.key] }}</td>{% endfor %}
+        <td>{{ sheet["values"].coins }}</td><td class="hp-count-total is-grand">{{ sheet.cells.count_total }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="hp-section"><span>04</span>ПОДПИСИ</h2>
+  <div class="hp-signatures">
+    {% for side in sheet.signatures %}
+    <div>
+      <p class="hp-sign-title">{{ side.title }}</p>
+      {% for row in side.rows %}
+      <p class="hp-sign-line"><b>{{ row.number }}.</b><span class="hp-sign-name{% if row.long %} is-long{% endif %}">{{ row.name }}</span><span class="hp-sign-blank"></span></p>
+      <p class="hp-sign-caption"><span>ФИО{% if row.mark %} · <strong>{{ row.mark }}</strong>{% endif %}</span><span>подпись</span></p>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  {% for remark in sheet.remarks %}<p class="hp-remark">Принял(а) с замечанием — {{ remark.name }}: «{{ remark.text }}»</p>{% endfor %}
+  <p class="hp-footer">{{ sheet.footer }}</p>
+</article>

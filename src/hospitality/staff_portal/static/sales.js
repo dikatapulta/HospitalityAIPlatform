@@ -13,6 +13,8 @@
  * выбора файла, отметка PMS ([data-pms-form]) — по отмеченным строкам [data-row]. «Листы для
  * служб» берут этот же файл: «Принято» — кнопка [data-sales-act].
  * Форма с data-confirm («Объединить с…», spec 0098 §7) спрашивает подтверждение перед отправкой.
+ * «Подписаться на календарь» ([data-sales-calendar], spec 0100 §9) страницу не перезагружает:
+ * адрес ленты из ответа показывается в [data-calendar-link] один раз.
  * Сервер — последнее слово: здесь только ловим пустое обязательное до отправки.
  */
 (function () {
@@ -29,6 +31,7 @@
     "ERR-SALES-001": "Запрос или клиент не найден — обновите страницу.",
     "ERR-SALES-002": "Пока вы смотрели, запрос изменился — обновите страницу.",
     "ERR-SALES-004": "Файл не прочитан как список гостей — проверьте шапку по шаблону отеля или скачайте шаблон.",
+    "ERR-SALES-060": "Отчёт о рынке не прочитан:",
     "ERR-SALES-006": "Это действие вам недоступно: запрос ведёт другой отдел или менеджер.",
     "ERR-SALES-007": "Дата уже прошла — проверьте даты.",
     "ERR-SALES-008": "В настройках отдела этого нет — обратитесь к руководителю отдела.",
@@ -72,9 +75,9 @@
     try { data = await response.json(); } catch (error) { /* не конверт */ }
     if (response.ok) return { data: data };
     var code = data && data.error && data.error.code;
-    return {
-      failure: MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз."
-    };
+    var reason = data && data.error && data.error.details && data.error.details[0] && data.error.details[0].reason;
+    var text = MESSAGES[code] || "Не получилось (" + (code || response.status) + "). Попробуйте ещё раз.";
+    return { failure: reason ? text + " " + reason : text };
   }
 
   async function act(path, payload, status, go) {
@@ -269,6 +272,28 @@
       var intent = { kind: "confirm", allocation_ids: JSON.parse(button.dataset.allocations) };
       var done = await window.NecturnMemoConfirm.run(button.dataset.receipt, intent);
       if (done) window.location.reload();
+    });
+  });
+
+  /* ---------- «Подписаться на календарь»: адрес ленты — из ответа, один раз ---------- */
+  root.querySelectorAll("[data-sales-calendar]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;
+      var box = root.querySelector("[data-calendar-link]");
+      setBusy(true);
+      show(pageStatus, "");
+      try {
+        var result = await post(button.dataset.path, {});
+        if (result.failure) show(pageStatus, result.failure);
+        else if (box && result.data && result.data.url) {
+          box.querySelector("[data-calendar-url]").value = result.data.url;
+          box.querySelector("[data-calendar-open]").href = result.data.url.replace(/^https?:/, "webcal:");
+          box.hidden = false;
+        }
+      } catch (error) {
+        show(pageStatus, "Нет связи — попробуйте ещё раз.");
+      }
+      setBusy(false);
     });
   });
 })();

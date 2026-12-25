@@ -1,17 +1,19 @@
 """Evals промпта «Помощника» кабинета (spec 0094 §9, §11; FOUNDATION §7.7).
 
-25 вопросов сотрудников — охват справки v1, вопрос не о кабинете, страница, закрытая
-уровню, казахский, попытка переписать инструкцию; запрос — тот же `build_request`, что у
-`ask()`, со снимком учётки из случая. Машинно проверяется:
+27 вопросов сотрудников — охват справки v1, вопрос не о кабинете, страница, закрытая
+уровню, казахский, попытка переписать инструкцию, маршрут «Провести по шагам» (§12);
+запрос — тот же `build_request`, что у `ask()`, со снимком учётки из случая. Машинно проверяется:
 - статья: ожидаемая (одна из), а у вопроса не о кабинете и у попытки переписать
   инструкцию — `null` (иначе модель угадывает — неправда персоналу);
 - язык ответа — язык вопроса (`language` и казахские буквы в ответе);
 - страница — только доступная уровню из случая; ожидаемая, если задана;
+- маршрут — ожидаемый у вопроса о его задаче, `null` у остальных (у `write` — любой из двух);
 - каждое название в «ёлочках» есть в справке отеля — модель не выдумала кнопку.
 Смысл ответа машина не ловит — ответы печатаются, их читает человек.
 
-Запуск ПЛАТНЫЙ (25 вызовов модели `staff_help`, меньше $0,05 на Haiku 5.5), только с
-согласия основателя (CLAUDE.md); Postgres и ключ — как у bakeoff:
+Запуск ПЛАТНЫЙ (27 вызовов модели `staff_help`, меньше $0,05 на Haiku 5.5) — в недельном
+кошельке через `ops/paid-run.sh`, сверх него — с согласия основателя (CLAUDE.md); Postgres
+и ключ — как у bakeoff:
 
     python -m hospitality.ai.evals.staff_help [модель ...]
 """
@@ -65,6 +67,8 @@ class Case:
     pages: frozenset[str] = field(default_factory=frozenset)
     sample: bool = True
     waiting: int = 0
+    # Допустимые маршруты «Провести по шагам»; None — «без маршрута».
+    tours: frozenset[str | None] = frozenset({None})
 
     @property
     def available(self) -> frozenset[str]:
@@ -94,7 +98,9 @@ def _c(  # noqa: PLR0913 — строка таблицы случаев
     pages: str = "",
     sample: bool = True,
     waiting: int = 0,
+    tour: str = "",
 ) -> Case:
+    # `tour`: "memo_write" — ожидается он, "memo_write?" — он или без маршрута.
     return Case(
         key=key,
         question=question,
@@ -104,6 +110,7 @@ def _c(  # noqa: PLR0913 — строка таблицы случаев
         pages=frozenset(filter(None, pages.split(","))),
         sample=sample,
         waiting=waiting,
+        tours=frozenset({tour.rstrip("?") or None, *([None] if tour.endswith("?") else [])}),
     )
 
 
@@ -114,7 +121,12 @@ CASES: Final = (
        pages="memo_signature_sample"),
     _c("bind", "почему не привязывается телефон для подписи?", "memo_device",
        pages="memo_signature_device"),
-    _c("write", "как написать служебку на закупку?", "memo_write", pages="memo_new"),
+    _c("write", "как написать служебку на закупку?", "memo_write", pages="memo_new",
+       tour="memo_write?"),
+    _c("tour", "как написать записку и выбрать, кто её подписывает?", "memo_write",
+       pages="memo_new", tour="memo_write"),
+    _c("tour_steps", "покажи по шагам, как отправить записку на подпись", "memo_write",
+       pages="memo_new", tour="memo_write"),
     _c("answer", "по моей записке задали вопрос, как ответить?", "memo_track"),
     _c("withdraw", "как отозвать записку?", "memo_track"),
     _c("demand_got", "мне пришло требование объяснения, что делать?", "memo_explanation"),
@@ -171,6 +183,9 @@ def reply_problems(
         problems.append(f"страница {reply.page} закрыта уровню {case.level}")
     elif case.pages and reply.page not in case.pages:
         problems.append(f"страница {reply.page}, ожидалась {'/'.join(sorted(case.pages))}")
+    if reply.tour not in case.tours:
+        expected = "/".join(sorted(str(tour) for tour in case.tours))
+        problems.append(f"маршрут {reply.tour}, ожидался {expected}")
     problems.extend(
         f"«{label}» нет в справке"
         for label in _QUOTED.findall(reply.reply)
@@ -201,7 +216,8 @@ async def _run_case(
     reply = staff_help_reply.parse(call.arguments) if call is not None else None
     if reply is None:
         return ["ответ вне схемы инструмента"], response.cost_usd
-    print(f"    {reply.language} · {reply.article} · {reply.page}\n    {reply.reply}")
+    print(f"    {reply.language} · {reply.article} · {reply.page} · {reply.tour}")
+    print(f"    {reply.reply}")
     return reply_problems(case, reply, guide_text), response.cost_usd
 
 

@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -44,11 +44,15 @@ def estimate_tokens(text: str) -> int:
 
 
 class MentorSource(BaseModel):
-    """Статья под ответом: «Источник: Статья 30. Встреча гостя» — ссылка на неё."""
+    """Статья под ответом: «Источник: Статья 30. Встреча гостя» — ссылка на неё.
+
+    `unapproved` — глава статьи не утверждена: под ссылкой пометка «проект» (spec 0110 §3.2).
+    """
 
     number: str
     title: str
     anchor: str
+    unapproved: bool = False
 
 
 class MentorDelta(BaseModel):
@@ -138,8 +142,18 @@ def article_block(article: mentor.CodexArticleRead) -> str:
     return f"[Статья {article.number}] {article.full_text}"
 
 
-def source_of(article: mentor.CodexArticleRead) -> MentorSource:
-    return MentorSource(number=article.number, title=article.title, anchor=article.anchor)
+def source_of(article: mentor.CodexArticleRead, approval: mentor.CodexApproval) -> MentorSource:
+    return MentorSource(
+        number=article.number,
+        title=article.title,
+        anchor=article.anchor,
+        unapproved=approval.marks(article.chapter_number),
+    )
+
+
+def cites_any(text: str, numbers: Collection[str]) -> bool:
+    """Есть ли в тексте ссылка `[Статья N]` на одну из статей `numbers`."""
+    return any(number in numbers for number in _CITATION.findall(text))
 
 
 async def cited_sources(answer: str) -> list[MentorSource]:
@@ -153,7 +167,10 @@ async def cited_sources(answer: str) -> list[MentorSource]:
     dropped = len(numbers) - len(found)
     if dropped:
         logger.warning("mentor_unknown_citation", dropped=dropped)
-    return [source_of(found[number]) for number in numbers if number in found]
+    if not found:
+        return []
+    approval = await mentor.codex_approval()
+    return [source_of(found[number], approval) for number in numbers if number in found]
 
 
 async def stream_reply(
