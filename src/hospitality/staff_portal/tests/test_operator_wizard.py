@@ -112,7 +112,7 @@ async def test_new_hotel_walks_four_steps_and_connects(
     )
 
     assert saved.status_code == 303, saved.text
-    assert saved.headers["location"] == "/operator?connected=rassvet"
+    assert saved.headers["location"] == "/operator/hotels/rassvet/manager?connected=1"
     config = await _config("rassvet")
     assert config.reception_phone == "+7 727 000 00 00" and config.reception_room_dial == "0"
     assert config.escalation_category_key == "reception"
@@ -120,9 +120,10 @@ async def test_new_hotel_walks_four_steps_and_connects(
     assert config.category_hints["reception"]  # подсказки набора пилота дошли до конфига
     events = await _events()
     assert [event.payload["kind"] for event in events] == ["hotel_connected"]
-    hotels = await client.get(saved.headers["location"])
-    assert "Отель «Рассвет» подключён." in hotels.text
-    assert "/operator/hotels/rassvet/profile" in hotels.text
+    manager_step = await client.get(saved.headers["location"])
+    assert "Отель «Рассвет» подключён." in manager_step.text
+    assert "Пригласить менеджера" in manager_step.text
+    assert "/operator/hotels/rassvet/profile" in (await client.get("/operator")).text
 
 
 @pytest.mark.parametrize(

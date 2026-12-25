@@ -43,6 +43,11 @@ def profile_path(slug: str) -> str:
     return f"/operator/hotels/{slug}/profile"
 
 
+def manager_path(slug: str) -> str:
+    """Шаг 5 мастера «Менеджер» подключённого отеля (§4 п. 5)."""
+    return f"/operator/hotels/{slug}/manager"
+
+
 # Надписи — founder-review 2026-12-16-pr1194-operator-panel («Вход»).
 _REJECTED: Final = "Неверный логин, пароль или код."
 _EMPTY: Final = "Введите логин, пароль и код."
@@ -52,11 +57,10 @@ _NOT_CONNECTED: Final = "Подключение не завершено"
 # Строка над карточкой входа: оператор — не сотрудник отеля, «Кабинет персонала» каркаса
 # `_auth.html` ему неверен.
 _BRAND: Final = "Necturn"
-# Плашка после мастера и правки профиля — founder-review 2026-12-16-pr1194 («Отказы мастера»).
-_NOTICES: Final = {
-    "connected": "Отель «{name}» подключён.",
-    "saved": "Профиль отеля «{name}» сохранён.",
-}
+# Плашки после мастера и правки профиля — founder-review 2026-12-16-pr1194 («Отказы мастера»):
+# подключённый отель мастер ведёт на шаг 5 «Менеджер», сохранённый профиль — в «Отели».
+CONNECTED_NOTICE: Final = "Отель «{name}» подключён."
+_SAVED_NOTICE: Final = "Профиль отеля «{name}» сохранён."
 
 
 def require_operator_panel_enabled() -> None:
@@ -164,25 +168,18 @@ async def operator_logout_submit(request: Request) -> Response:
 
 
 @router.get("", response_class=HTMLResponse, summary="Панель оператора: отели")
-async def hotels_page(request: Request, connected: str = "", saved: str = "") -> Response:
+async def hotels_page(request: Request, saved: str = "") -> Response:
     """Все отели платформы (§3); без живой сессии оператора — 303 на вход.
 
-    `connected` / `saved` — код отеля после мастера или правки профиля: плашка с его
-    названием (кода, которого в списке нет, плашка не показывает)."""
+    `saved` — код отеля после правки профиля: плашка с его названием (кода, которого
+    в списке нет, плашка не показывает)."""
     try:
         operator = await operator_auth.require_operator(request)
     except AppError:
         return RedirectResponse(LOGIN_PATH, status_code=303)
     hotels = await operator_hotels.list_hotels()
     names = {hotel.slug: hotel.name for hotel in hotels}
-    notice = next(
-        (
-            _NOTICES[kind].format(name=names[slug])
-            for kind, slug in (("connected", connected), ("saved", saved))
-            if slug in names
-        ),
-        None,
-    )
+    notice = _SAVED_NOTICE.format(name=names[saved]) if saved in names else None
     rows = [
         {
             "name": hotel.name,

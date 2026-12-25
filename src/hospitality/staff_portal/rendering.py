@@ -119,6 +119,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("arrival_slips.js", _JS, "arrival_slips_js_version"),
     # Карточка «Анкета до заезда» (spec 0104 §5): показ данных документа и действия.
     ("prearrival_form.js", _JS, "prearrival_form_js_version"),
+    # Панель оператора, шаг «Менеджер» (spec 0097 §4 п. 5): «Поделиться» и «Скопировать».
+    ("operator_invite.js", _JS, "operator_invite_js_version"),
     # «Сотрудники»: общее приглашения по одному и списком (spec 0072 §4) — первым.
     ("team_common.js", _JS, "team_common_js_version"),
     ("team_unsaved.js", _JS, "team_unsaved_js_version"),

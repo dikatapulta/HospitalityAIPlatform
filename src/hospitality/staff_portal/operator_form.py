@@ -50,6 +50,9 @@ from hospitality.tools.onboard_tenant import (
 )
 
 STEPS: Final = ("Отель", "Службы", "Номера", "Ресепшен")
+# Шаг 5 — своя страница и своя форма (`operator_manager_page`): он пишет приглашение,
+# а не конфиг, и открыт только подключённому отелю.
+MANAGER_STEP: Final = "Менеджер"
 TELEGRAM_ONLY: Final = "telegram"
 # Пределы длины — колонок `tenants.name`, `request_categories.name` и полей схемы конфига.
 _MAX_NAME: Final = 255

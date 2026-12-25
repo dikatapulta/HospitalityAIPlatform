@@ -1,0 +1,1 @@
+- [ ] 25.12 — ревью PR #1856 — `staff_portal/tests/test_operator_manager.py`: отказ ERR-AUTH-024 проверен только у «Пригласить»; без `_require_no_manager` в `operator_manager.reissue_manager_invite` набор остаётся зелёным. Дописать: у отеля с активным менеджером и ждущим приглашением менеджера «Новая ссылка» — 409, прежняя ссылка жива.
