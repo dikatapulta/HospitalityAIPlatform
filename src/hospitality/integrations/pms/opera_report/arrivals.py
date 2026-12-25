@@ -11,10 +11,13 @@
 это отчёт, а не сбой разбора (что с ним делает сверка — `modules/prearrival/sync.py`).
 
 Хранение — последний принятый файл отеля в `pms_arrival_reports`. Почта и язык ложатся,
-только когда у отеля включены письма (`prearrival.messages` не `off`), и только шифртекстом
+только когда у отеля включены письма (`prearrival.messages` не `off`), только у броней не
+дальше трёх дней до заезда (`CONTACTS_DAYS_AHEAD`) и только шифртекстом
 (`platform/field_encryption`); иначе отбрасываются до записи. Шаг воркера
 `purge_arrival_contacts` стирает их, когда письма выключили или файл старше суток
-(spec 0101 §7, «Сроки»). В логах — ни номеров броней, ни адресов.
+(spec 0101 §7, «Сроки»). Чтений два: `load_arrivals` — брони и даты, почту не расшифровывает
+(сверка раз в минуту); `load_arrival_contacts` — с почтой, его зовёт только письмо до заезда
+(#1553). В логах — ни номеров броней, ни адресов.
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.pms import (
+    ARRIVAL_CONTACTS_TTL,
     MAX_BOOKING_REF_LENGTH,
     MAX_EMAIL_LENGTH,
     PmsArrivalRow,
@@ -56,8 +60,10 @@ ERR_PMS_CONTACTS_PURGE_FAILED = "ERR-PMS-006"
 
 ARRIVAL_COLUMNS: Final = ("confirmation_no", "arrival")
 ARRIVAL_OPTIONAL_COLUMNS: Final = ("email", "lang")
-# Почта лежит в снимке не дольше суток после последнего файла (spec 0101 §7).
-CONTACTS_TTL: Final = timedelta(days=1)
+
+# Почта ложится не раньше чем за три дня до заезда — предел `prearrival.days_ahead` и обещание
+# политики гостя: отчёт, выгруженный на месяц вперёд, чужих адресов в базу не принесёт.
+CONTACTS_DAYS_AHEAD: Final = 3
 
 _TABLE: Final = "pms_arrival_reports"
 _CONTACTS_COLUMN: Final = "contacts_ciphertext"
@@ -112,8 +118,10 @@ async def store_arrivals(
 ) -> bool:
     """Положить файл последним снимком отеля; `False` — повтор того же файла, ничего не менялось.
 
-    `keep_contacts=False` — почта и язык отбрасываются здесь, до записи.
+    `keep_contacts=False` — почта и язык отбрасываются здесь, до записи; у брони с заездом
+    дальше `CONTACTS_DAYS_AHEAD` — тоже.
     """
+    last_day = now.date() + timedelta(days=CONTACTS_DAYS_AHEAD)
     with tenant_context(tenant_id):
         async with session_scope() as session:
             # FOR UPDATE: два одновременных файла не примут один повтор дважды.
@@ -128,7 +136,9 @@ async def store_arrivals(
             contacts = {
                 row.booking_ref: {"email": row.email, "lang": row.lang}
                 for row in rows
-                if keep_contacts and (row.email is not None or row.lang is not None)
+                if keep_contacts
+                and row.arrival <= last_day
+                and (row.email is not None or row.lang is not None)
             }
             values: dict[str, Any] = {
                 "source_id": source_id,
@@ -154,17 +164,30 @@ async def store_arrivals(
 
 
 async def load_arrivals(tenant_id: uuid.UUID) -> PmsArrivals | None:
-    """Последний принятый отчёт заездов отеля; файлов не было — `None`.
+    """Последний принятый отчёт заездов отеля без почты и языка; файлов не было — `None`."""
+    report = await _last_report(tenant_id)
+    return None if report is None else _arrivals(report, {})
 
-    Шифртекст почты не читается (ключ сменили) — строки без почты и WARNING: сверке заездов
-    почта не нужна, а письмо без адреса не уходит — у гостя остаётся листок.
+
+async def load_arrival_contacts(tenant_id: uuid.UUID) -> PmsArrivals | None:
+    """Тот же отчёт с почтой и языком — для письма до заезда; файлу больше суток — `None`.
+
+    Шифртекст почты не читается (ключ сменили) — строки без почты и WARNING: письмо без
+    адреса не уходит, у гостя остаётся листок.
     """
+    report = await _last_report(tenant_id)
+    if report is None or utc_now() - report.taken_at >= ARRIVAL_CONTACTS_TTL:
+        return None
+    return _arrivals(report, _read_contacts(tenant_id, report))
+
+
+async def _last_report(tenant_id: uuid.UUID) -> PmsArrivalReport | None:
     with tenant_context(tenant_id):
         async with session_scope() as session:
-            report = await session.get(PmsArrivalReport, tenant_id)
-    if report is None:
-        return None
-    contacts = _read_contacts(tenant_id, report)
+            return await session.get(PmsArrivalReport, tenant_id)
+
+
+def _arrivals(report: PmsArrivalReport, contacts: dict[str, dict[str, Any]]) -> PmsArrivals:
     return PmsArrivals(
         source_id=report.source_id,
         taken_at=report.taken_at,
@@ -215,7 +238,7 @@ async def _purge_tenant(tenant_id: uuid.UUID, now: datetime) -> int:
                 PmsArrivalReport.contacts_ciphertext.is_not(None),
             )
             if keep:
-                statement = statement.where(PmsArrivalReport.taken_at < now - CONTACTS_TTL)
+                statement = statement.where(PmsArrivalReport.taken_at < now - ARRIVAL_CONTACTS_TTL)
             result = await session.execute(statement.values(contacts_ciphertext=None))
     erased = int(getattr(result, "rowcount", 0) or 0)
     if erased:

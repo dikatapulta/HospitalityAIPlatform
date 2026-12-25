@@ -582,5 +582,20 @@ def render_bind(
     )
 
 
+def render_card(
+    card: str, *, hotel_name: str, look: GuestChatLook | None = None, logo_url: str | None = None
+) -> str:
+    """Страница с шапкой отеля и готовой карточкой `card` (HTML до `</html>`), без скрипта входа."""
+    return _shell(
+        tight_html(_HEAD) + card,
+        hotel_name=hotel_name,
+        subtitle="",
+        langs="",
+        gate_hidden=False,
+        look=look,
+        logo_url=logo_url,
+    ).replace("__APP__", "")
+
+
 # Страница вместо JSON 500 на гостевых адресах (#991) — в стилях чата; подключает `app.py`.
 UNAVAILABLE_PAGE: Final = outage.unavailable_page(_CSS)
