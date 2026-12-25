@@ -26,7 +26,11 @@ EXPECTED_SUBSCRIBERS = {
         "hospitality.channels.web.menu.messages.on_request_created",
         "hospitality.channels.web.table.messages.on_request_created",
     ],
-    "payment.succeeded": ["hospitality.modules.room_service.online_payment.on_payment_succeeded"],
+    "payment.amount_differs": ["hospitality.modules.sales.link_receipts.receipt_on_link_payment"],
+    "payment.succeeded": [
+        "hospitality.modules.room_service.online_payment.on_payment_succeeded",
+        "hospitality.modules.sales.link_receipts.receipt_on_link_payment",
+    ],
     "request.payment_marked": ["hospitality.channels.web.menu.messages.on_request_payment_marked"],
     "request.status_changed": [
         "hospitality.channels.telegram.notifications.register.<locals>.on_request_status_changed",

@@ -28,6 +28,7 @@ from hospitality.modules.sales.models import (
 )
 from hospitality.modules.sales.money_models import ReceiptState, SalesReceipt
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
+from hospitality.modules.sales.receipt_match import returned_by_link
 from hospitality.modules.sales.steps import FINAL_STATUSES, MilestoneKey
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
 from hospitality.modules.sales.task_schemas import TaskPush, public_label
@@ -145,6 +146,7 @@ async def _gone(session: AsyncSession, task: SalesTask, inquiry: SalesInquiry | 
             receipt is None
             or receipt.state is not ReceiptState.RECEIVED
             or receipt.allocated_amount >= receipt.amount
+            or await returned_by_link(receipt)
         )
     return False
 

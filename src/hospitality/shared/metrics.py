@@ -440,6 +440,13 @@ sales_market_reports_total = Counter(
     "unreadable — файл не разобран (ERR-SALES-060)",
     labelnames=("outcome",),
 )
+sales_payment_links_total = Counter(
+    "sales_payment_links_total",
+    "Ссылки на оплату вех «Продаж» (spec 0100 §6): issued — выпущена | refused — провайдер не "
+    "выдал | revoked — отозвана | revoke_failed — отозвать не вышло | paid — оплата пришла "
+    "поступлением | refunded — деньги вернул провайдер | refund_failed — провайдер не вернул",
+    labelnames=("tenant_id", "outcome"),
+)
 sales_accounting_files_total = Counter(
     "sales_accounting_files_total",
     "Листы «Продаж» для 1С (spec 0100 §5): kind — invoice «Данные счёта» | sale_lines «Строки "
@@ -895,6 +902,13 @@ def record_sales_quote_transition(status: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
+
+
+def record_sales_payment_link(outcome: str) -> None:
+    """Учесть исход ссылки на оплату вехи (зовёт modules/sales, spec 0100 §6)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    sales_payment_links_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
 
 
 def record_shift_handover(outcome: str) -> None:

@@ -33,6 +33,15 @@ class ProviderPaymentStatus(enum.StrEnum):
     PAID = "paid"
     DECLINED = "declined"
     EXPIRED = "expired"
+    # Ссылку сняли до оплаты по нашей просьбе (`cancel_payment`).
+    CANCELLED = "cancelled"
+
+
+class PaymentCapability(enum.StrEnum):
+    """Что умеет не каждый провайдер (spec 0100 §6): без умения адаптер отвечает отказом."""
+
+    # Снять неоплаченную ссылку раньше её срока.
+    CANCEL = "cancel"
 
 
 def _require_utc(value: datetime, *, name: str) -> None:
@@ -178,6 +187,10 @@ class PaymentPort(Protocol):
       оплаты — `expired`;
     - `refund` неоплаченного или сверх оплаченного — `PaymentRejectedError`; повтор с тем же
       `refund_id` — тот же итог без второго возврата;
+    - `cancel_payment` снимает неоплаченную ссылку: ответ — `cancelled`, повтор — тот же ответ;
+      платёж уже закрыт (оплачен, отклонён, истёк) — его состояние без изменений: деньги,
+      пришедшие раньше отзыва, не теряются. Адаптер без умения `CANCEL` —
+      `PaymentRejectedError`;
     - `parse_notification` с чужой, пустой подписью или изменённым телом —
       `NotificationSignatureError`;
     - сбой связи в любом методе — `PaymentProviderUnavailableError`;
@@ -185,10 +198,13 @@ class PaymentPort(Protocol):
     """
 
     backend: str
+    capabilities: frozenset[PaymentCapability]
 
     async def create_payment(self, request: PaymentCreate) -> PaymentLink: ...
 
     async def get_payment(self, provider_payment_id: str) -> PaymentState: ...
+
+    async def cancel_payment(self, provider_payment_id: str) -> PaymentState: ...
 
     async def refund(self, request: RefundCreate) -> RefundResult: ...
 

@@ -432,6 +432,13 @@ class Settings(BaseSettings):
     # STAGING_ALL_FEATURES. Читает только app.
     enable_sales_market_report: bool = False
 
+    # «Ссылка на оплату» у вехи запроса «Продаж» (spec 0100 §6, #1528): False — новых ссылок
+    # раздел не выпускает; уже оплаченные поступлениями приходят и возвращаются. Работает
+    # только вместе с `enable_online_payments` (там и адаптер). Гостевая копия — после
+    # настоящего адаптера и слова основателя; staging — через STAGING_ALL_FEATURES.
+    # Читает только app.
+    enable_sales_payment_links: bool = False
+
     # Staging показывает всё из `main` одной строкой `.env` (#940): все `enable_*`
     # и модели разделов — правило и исключения в `shared/staging_features.py`.
     # Только `.env` staging; на гостевой копии отеля строки нет никогда.
