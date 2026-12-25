@@ -266,6 +266,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/sales/inquiries": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}": (401, 404),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/availability": (401, 404),
+    # «Предложить ответ» (spec 0098 §7): на копии «Продажи» и ENABLE_SALES_DRAFT выключены.
+    "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/draft": (422, 422),
     "POST /staff/{tenant_slug}/api/sales/inquiries/{inquiry_id}/first-reply": (401, 404),
     # Группа (spec 0098 §6): пустое тело сроков и листа — схема пускает, раздел выключен — 404;
     # «Загрузить список» без multipart — CSRF-щит загрузки (403) раньше раздела.

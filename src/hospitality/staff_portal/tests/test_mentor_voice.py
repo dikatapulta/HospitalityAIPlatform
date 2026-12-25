@@ -268,7 +268,7 @@ async def test_team_shows_voice_mark_only_with_the_flag(
     assert 'value="voice"' in page and "Голос в «Наставнике»" in page
     assert "по пункту 2, 3 или 5." in page
     everything = [*AiRecipient]
-    assert "по пункту 2, 3, 4 или 5." in ai_consent.team_hint(everything)
+    assert "по пункту 2, 3, 4, 5 или 6." in ai_consent.team_hint(everything)
 
     saved = await portal.client.post(
         f"{team.replace('/team', '/api/team')}/members/{portal_hotel.user_id}/ai-consent",
