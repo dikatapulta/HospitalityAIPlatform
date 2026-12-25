@@ -153,6 +153,8 @@ DEMO_ARRIVAL_REQUESTS: Final = (
 # Ящик ресепшена демо-отеля, от которого уходит письмо до заезда (spec 0101 §6): домен
 # `.example` не существует — и при настоящей почте на контуре письму уйти некуда.
 DEMO_RECEPTION_MAILBOX: Final = "reception@demo-hotel.example"
+# Лента новостей города демо-отеля (spec 0100 §7): адреса нет, новости даёт Fake-адаптер.
+DEMO_NEWS_SOURCES: Final = ("https://example.com/news/rss",)
 
 # Вымышленный кодекс демо-отеля: разметка «Наставника» без данных настоящего
 # отеля — репозиторий публичный.
@@ -221,8 +223,20 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
         await mutate_tenant_config(
             session,
             tenant_id,
-            lambda config: _with_arrival_links(_with_shift_handover(_with_all_sections(config))),
+            lambda config: _with_sales_news(
+                _with_arrival_links(_with_shift_handover(_with_all_sections(config)))
+            ),
         )
+
+
+def _with_sales_news(config: TenantConfig) -> TenantConfig:
+    """Ленты «Новостей города» (spec 0100 §7): без них вкладка пишет, что ленты не подключены."""
+    if config.sales.news_sources:
+        return config
+    logger.info("staging_section_flag_enabled", flag="sales.news_sources")
+    return config.model_copy(
+        update={"sales": config.sales.model_copy(update={"news_sources": DEMO_NEWS_SOURCES})}
+    )
 
 
 def _with_arrival_links(config: TenantConfig) -> TenantConfig:

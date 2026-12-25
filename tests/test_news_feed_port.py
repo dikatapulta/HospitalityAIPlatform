@@ -210,6 +210,17 @@ def test_normalize_source_refuses(raw: str) -> None:
         normalize_source(raw)
 
 
+async def test_fake_of_the_application_shows_invented_news() -> None:
+    """Staging и dev: лента, которую никто не пополнял, не пустая, а повтор — пустая пачка."""
+    feeds = build_news_feed(Settings(news_feed_backend="fake"))
+    first = await feeds.fetch_items(SOURCE, cursor=None)
+    assert len(first.items) == 6 and {item.source for item in first.items} == {SOURCE}
+    assert all(item.link.startswith("https://example.com/") for item in first.items)
+    dates = [item.published_at for item in first.items if item.published_at is not None]
+    assert dates == sorted(dates, reverse=True)
+    assert (await feeds.fetch_items(SOURCE, cursor=first.cursor)).items == ()
+
+
 def test_build_news_feed_follows_the_setting() -> None:
     assert isinstance(build_news_feed(Settings(news_feed_backend="fake")), FakeNewsFeedAdapter)
     assert isinstance(build_news_feed(Settings(news_feed_backend="rss")), RssNewsFeedAdapter)

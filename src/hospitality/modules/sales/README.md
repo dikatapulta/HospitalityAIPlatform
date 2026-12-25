@@ -97,7 +97,7 @@
 | `tasks.py` | `task_due` — срок задачи и обещания из записи общения; «Поставить задачу» (себе — `work`, другому — `assign`; без времени — к концу рабочего дня; в прошлом — 007), «Готово» (исполнитель, заместитель, `assign`; повтор — без изменений), «Мои дела», задачи карточки, «Ответил клиенту» — первый ответ и метрика |
 | `task_rules.py` | Задачи по правилам: проход воркера (`run_task_rules`: первый ответ по рабочему времени, «Назначить ответственного», «Клиент молчит», «Договор клиента кончается», «Закрыть расчёт»; сбой отеля — 037) и подписчики «Срок предложения истёк», «Поступление — отнести к вехе» |
 | `task_group_rules.py` | Задачи по срокам группы и листам (#1654): срок группы — менеджеру с начала последнего рабочего дня перед сроком, надпись с датой срока, ключ — правило, дата и запрос (срок сдвинули — прежняя уходит); прошедший к первому проходу срок задачи не даёт; лист без «Принято» за `sheet_ack_hours` до заезда — ключ по версии листа; уходят сами при новой версии, «Принято» всех, заезде, закрытом запросе |
-| `task_upkeep.py` | Снять задачи ушедших запросов и шагов, отдать открытые новому ответственному, push о сроке без имён и сумм |
+| `task_upkeep.py` | Снять задачи ушедших запросов и шагов (и «Ответить клиенту» у запроса с ответственным, ставшего исходящим, — `OUTBOUND_SOURCES`), отдать открытые новому ответственному, push о сроке без имён и сумм |
 | `targets.py` | «План на месяц» (`settings`; менеджер ведёт отдел, иначе 422), чтение действующих планов — последняя строка |
 | `overview.py`, `overview_money.py`, `overview_schemas.py` | «Обзор» отдела за месяц (`finance`; строки сотрудников — `assign`): четыре вопроса (что в работе, кому не ответили, какие деньги ожидаются и просрочены, что может сорваться — сроки групп на `RISK_DAYS` вперёд без сделанных и просроченные дела), «В работе», «Подтверждено» по `plan_basis`, «Получено», доля плана, нерабочее время, источники, сегменты, причины отказа, «Не смогли продать» |
 | `pms_match.py` | Правила сверки с Opera (spec 0100 §2, #1522): номера расчёта по ночам и категориям, код категории Opera → название расчёта (`pms_room_types`), поиск блока по коду, «блок держит номера» (`pms_hold_statuses`) |
@@ -106,6 +106,7 @@
 | `pms_schemas.py` | Схемы обеих сверок для кабинета и подпись отчёта `PmsReportState` (когда принят, устарел ли, учебный ли) |
 | `pms_reports.py`, `pms_report_models.py` | Свежесть отчётов Opera для «Продаж» (spec 0100 §2, #1522): наличие по категориям, блоки и выручка — через порт PMS у отеля с разделом и `pms_source: opera_report`; возраст — в `/metrics` (`refresh_pms_report_age_metrics`), молчание дольше `pms_report_silence_minutes` (выручка — `pms_production_silence_minutes`) — один алерт на эпизод (080, `watch_pms_reports`, воркер); отчёт, который не приходил, — не молчание. `opera_port` — читать ли Opera у этого отеля. `SalesPmsReportState` — когда ушёл алерт (миграции 0145, 0148) |
 | `market.py`, `market_models.py` | Отчёт о рынке (spec 0100 §8, #1525; при `ENABLE_SALES_MARKET_REPORT`): «Загрузить отчёт о рынке» (`settings` в `rooms`, иначе 006) — файл разбирает порт `MarketReportPort`, хранится снимок `SalesMarketReport` (числа отеля и рынка, индексы, адаптер), файл — нет; не разобран — 060 с причиной в `details`; блок «Отель и рынок» обзора отдела номеров (`finance`) — снимок, период которого кончается в месяце, с самым поздним концом (миграция 0139). Схема — `MarketReportRead` в `overview_schemas.py` |
+| `news_models.py`, `news_ingest.py`, `news_rating.py`, `news.py`, `news_schemas.py` | Новости города (spec 0100 §7, #1524; при `ENABLE_SALES_NEWS`). `news_ingest` — ленты `sales.news_sources` через порт `NewsFeedPort`: курсор и новости одной транзакцией, повтор гасит UNIQUE по отпечатку ссылки, отказ ленты — 100 и `failed_since`, срок хранения `NEWS_RETENTION_DAYS`. `news_rating` — очередь для `ai/sales/news_pass.py`: новость отдаётся модели один раз, свежие первыми, предел `news_daily_items` — днём отеля. `news` — список «Полезные» / «Все», «Отметить полезной», «Скрыть», «Создать запрос» (второй из той же новости не создаётся). Таблицы `sales_news_items`, `sales_news_feeds` (миграция 0155) |
 | `timeline_models.py` | `SalesNote` — запись звонка, встречи или показа (тексты — шифртекст, обещание — задача), `SalesStatusChange` — смена статуса строкой ленты, `SalesMerge` — журнал объединений (миграция 0122); `NoteKind` (`call`, `meeting`, `showing`), `MergeKind` (`inquiry`, `client`) |
 | `timeline_schemas.py` | «Записать» (`NoteCreate`), `NoteRead`, строка ленты (`TimelineEntry`: вид и его поля, надписи — кабинет), `Timeline`, итог объединения, подсказки дубля и их причины |
 | `status_journal.py` | `apply_status` — статус, время подтверждения и закрытия и строка журнала одной транзакцией; зовут смена статуса, передача в бронирование и объединение |
@@ -167,6 +168,10 @@
   `mark_receipts_different`; распределение `allocate_receipt`, `remove_allocation`,
   `begin_confirm_allocation` / `confirm_allocation`; чтение `inquiry_money`, `list_receipts`
   (очереди), `list_debts`, `client_money`. `mark_payment_paid` удалён (spec 0107).
+- **Новости города** (spec 0100 §7): `news_enabled`, `list_news`, `get_news`, `mark_news_useful`, `hide_news`,
+  `create_inquiry_from_news`, `news_host`; воркер (`ai/sales/news_pass.py`) — `list_news_hotels`, `collect_news`,
+  `claim_news_to_rate`, `save_news_rating`, `release_news_claim`, `defer_news_rating`. `OUTBOUND_SOURCES` —
+  источники, где отдел написал первым: нормы первого ответа у такого запроса нет.
 - **Переписка** (spec 0098 §7, spec 0100 §3): `inquiry_mail`, `list_inbox`, `get_message`,
   `mailbox_statuses`, `download_attachment`; `send_mail`, `retry_mail`, `confirm_mail_sent`,
   `mark_replied_by_phone`; `create_inquiry_from_message`, `find_inquiry_id`, `move_message`,
@@ -205,7 +210,8 @@
 ящик не прочитан, **051** — ящик молчит дольше нормы (алерт); **010** (409) — объединение
 невозможно (§7: отделы, закрытый или обезличенный запрос, у обоих своя часть, разные реквизиты); **060** (422) —
 отчёт о рынке не разобран; **080** — отчёт Opera для «Продаж» не приходит (алерт); листы для 1С (409):
-**090** — «Данные счёта» не собрать, **091** — «Строки для акта» не собрать (причина — ключом в тексте).
+**090** — «Данные счёта» не собрать, **091** — «Строки для акта» не собрать (причина — ключом в тексте);
+новости города: **100** — лента не прочитана (лог воркера, строка на вкладке); **101** пишет `ai/sales`.
 Ошибка ввода — `ERR-PLATFORM-002` (422); 003 не выдаётся — смысл перешёл к 031.
 
 ## Права
@@ -397,6 +403,9 @@ NULL, частный заказчик — «Частный заказчик (о�
 сверка с Opera своих логов не пишет: код блока и компания в журнал не идут.
 Отчёт о рынке (#1525): метрика `sales_market_reports_total{outcome}` (`stored`, `unreadable`), логи
 `sales.market_report_uploaded` (период, адаптер, кто) и `sales.market_report_unreadable` (060) — без чисел.
+Новости города (#1524): метрика `sales_news_feeds_total{outcome}` (`read`, `failed`), логи `sales.news_feed_read`,
+`sales.news_feed_failed` (100), `sales.news_cursor_reset` — хост ленты и числа; `sales.news_rating_deferred`,
+`sales.news_marked_useful`, `sales.news_hidden`, `sales.inquiry_created_from_news` — id, без текста новости.
 Ссылка на оплату (#1528): метрика `sales_payment_links_total{tenant_id, outcome}` (`issued`, `refused`, `revoked`,
 `revoke_failed`, `paid`, `refunded`, `refund_failed`), логи `sales.payment_link_issued`, `sales.payment_link_revoked`
 (чем кончилось и почему), `sales.payment_link_paid`, `sales.link_refund` — id и исход, без адреса ссылки и сумм.

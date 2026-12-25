@@ -259,3 +259,24 @@ async def test_phone_reply_of_mail_closes_reply_task_and_counts(hotel: Hotel) ->
             closed = await session.get(SalesTask, reply.id)
             assert closed is not None and closed.done_by_user_id == hotel.group_manager.user_id
     assert REGISTRY.get_sample_value("sales_first_reply_seconds_count", labels) == before + 1
+
+
+async def test_reply_task_leaves_when_inquiry_becomes_outbound(hotel: Hotel) -> None:
+    """Источник сменили на LinkedIn: клиент ничего не писал, задача «Ответить клиенту» уходит
+    сама — тем же условием, по которому `_reply_wants` её не ставит."""
+    await configure(
+        hotel.tenant_id,
+        group_manager_ids=[str(hotel.group_manager.user_id)],
+        first_reply_minutes=60,
+        working_hours={"weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "00:00", "end": "23:59"},
+    )
+    phoned = rooms_inquiry(20, source="phone", received_at=utc_now() - timedelta(hours=3))
+    group = await create(hotel, phoned)
+    with tenant_context(hotel.tenant_id):
+        await sales_api.run_task_rules()
+        (reply,) = await sales_api.list_subject_tasks(hotel.rooms_head, inquiry_id=group.id)
+        assert reply.rule is sales_api.TaskRule.FIRST_REPLY
+        outbound = sales_api.InquiryUpdate(source=sales_api.InquirySource.LINKEDIN)
+        await sales_api.update_inquiry(hotel.group_manager, group.id, outbound)
+        await sales_api.run_task_rules()
+        assert await sales_api.list_subject_tasks(hotel.rooms_head, inquiry_id=group.id) == []

@@ -31,7 +31,7 @@ from hospitality.modules.sales.access import forbidden, hotel_today, not_found, 
 from hospitality.modules.sales.client_models import SalesClient
 from hospitality.modules.sales.group import group_deadlines_due
 from hospitality.modules.sales.group_schemas import GroupDeadlineDue
-from hospitality.modules.sales.models import InquiryStatus, SalesInquiry
+from hospitality.modules.sales.models import OUTBOUND_SOURCES, InquiryStatus, SalesInquiry
 from hospitality.modules.sales.overview_money import (
     confirmed_by_inquiry,
     in_work_amount,
@@ -215,7 +215,7 @@ async def department_overview(
         over_norm=sum(
             working_seconds(r.received_at, now, hours, zone) > norm
             for r in rows.open
-            if r.first_reply_at is None
+            if r.first_reply_at is None and r.source not in OUTBOUND_SOURCES
         ),
         expected=expected,
         expected_count=expected_count,
@@ -284,7 +284,7 @@ def _staff(
             continue
         received[row.manager_user_id] += 1
         reached[row.manager_user_id] += row.status in REACHED
-        if row.first_reply_at is not None:
+        if row.first_reply_at is not None and row.source not in OUTBOUND_SOURCES:
             replies[row.manager_user_id].append(
                 working_seconds(row.received_at, row.first_reply_at, hours, zone)
             )

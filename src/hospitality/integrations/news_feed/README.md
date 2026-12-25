@@ -1,9 +1,8 @@
 # integrations/news_feed — адаптеры лент новостей города
 
 Реализации порта `NewsFeedPort` (`shared/ports/news_feed.py`, [spec 0100](../../../../docs/specs/0100-sales-integrations.md)
-§7). Подключает только composition root: `build_news_feed(settings)` и `set_news_feed`. Сейчас порт никто
-не зовёт — его заберёт воркер оценки новостей (#1524 п. 2), тогда же `NEWS_FEED_BACKEND` попадёт
-в `.env.example` и compose. Модуль `sales` адаптеры не импортирует (контракт 2 import-linter).
+§7). Подключает только composition root: `build_news_feed(settings)` и `set_news_feed` в воркере — ленты
+читает он (`modules/sales/news_ingest.py`). Модуль `sales` адаптеры не импортирует (контракт 2 import-linter).
 
 ## Что умеет
 
@@ -15,7 +14,7 @@
 
 | Адаптер | Файл | Откуда ленты | Когда |
 |---|---|---|---|
-| `FakeNewsFeedAdapter` | `fake.py` | память процесса: `publish()`, `withdraw()`, `set_available()`; курсор — номер версии ленты | тесты, CI, dev, staging (ADR-007) |
+| `FakeNewsFeedAdapter` | `fake.py` | память процесса: `publish()`, `withdraw()`, `set_available()`; курсор — номер версии ленты. У приложения (`build_news_feed`) лента, которую спросили впервые, заполняется выдуманными новостями (`samples.py`) | тесты, CI, dev, staging (ADR-007) |
 | `RssNewsFeedAdapter` | `rss.py`, `fetch.py`, `parse.py` | интернет | когда отдел дал список лент |
 
 **Раз в час на источник** (`MIN_FETCH_INTERVAL`), и удачный запрос, и отказ. В процессе — копия
@@ -35,7 +34,9 @@
 
 **Чужой XML** (`parse.py`): expat с запретами — `DOCTYPE` с внутренним подмножеством, объявление
 сущности, внешняя сущность — отказ всей ленты («billion laughs», XXE). `DOCTYPE` без подмножества
-(старые RSS 0.91) разбирается. Новость без заголовка или без ссылки http(s) пропускается, остальные — нет.
+(старые RSS 0.91) разбирается. Новость без заголовка или без ссылки http(s) пропускается, остальные — нет;
+дата, которой не бывает, — новость без даты. Неизвестная кодировка, хост, который не кодируется, — отказ
+`NewsFeedUnavailableError`, а не исключение Python; пустые строки перед `<?xml` прощаются.
 
 Решения окна — [founder-review](../../../../docs/founder-review/2026-12-23-pr1736-news-feed.md).
 
@@ -43,7 +44,7 @@
 
 | Переменная | Значение |
 |---|---|
-| `NEWS_FEED_BACKEND` | `fake` (умолчание кода) или `rss`; пока не передаётся в compose — читателя нет |
+| `NEWS_FEED_BACKEND` | `fake` (умолчание кода и compose) или `rss`; у app и worker — одно значение (по нему вкладка пишет «Учебный режим») |
 
 Ключей нет: ленты публичные. User-Agent — `fetch.USER_AGENT`.
 
@@ -51,8 +52,9 @@
 
 - `check()` Fake — `True`, пока тест не выключил ленту; у `rss` общего сервера нет — всегда `True`,
   доступность ленты видна по `NewsFeedUnavailableError` из `fetch_items`.
-- Лог `news_feed_unavailable` (WARNING, класс причины без содержимого ленты) и `news_items_skipped`
-  (сколько новостей отброшено). Метрики и код ошибки пишет потребитель вокруг вызовов порта (#1524 п. 2).
+- Лог `news_feed_unavailable` (WARNING, хост ленты и класс причины без её содержимого) и `news_items_skipped`
+  (хост и сколько новостей отброшено). Метрику и код ошибки пишет потребитель: `sales_news_feeds_total`,
+  ERR-SALES-100 (`modules/sales/news_ingest.py`).
 
 ## Тесты
 

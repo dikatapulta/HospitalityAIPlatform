@@ -90,9 +90,14 @@ def _assignees(
 
 
 async def tasks_context(
-    staff: StaffContext, actor: sales_api.SalesActor, config: TenantConfig
+    staff: StaffContext,
+    actor: sales_api.SalesActor,
+    config: TenantConfig,
+    *,
+    text: str | None = None,
 ) -> dict[str, Any]:
-    """Вкладка «Мои дела»."""
+    """Вкладка «Мои дела». `text` — заготовка дела из новости города («Поручить менеджеру»):
+    форма «Поставить задачу» тогда открыта сразу."""
     mine = await sales_api.list_my_tasks(actor)
     members = await list_tenant_members(staff.tenant_id)
     names = {m.user_id: m.display_name for m in members}
@@ -110,7 +115,9 @@ async def tasks_context(
             {"title": "Сегодня", "rows": rows(mine.today)},
         ],
         "tasks_empty": EMPTY_TASKS if not mine.overdue and not mine.today else None,
-        "task_form": _form(actor, members, None, config) if actor.works_anywhere else None,
+        "task_form": _form(actor, members, None, config, text=text)
+        if actor.works_anywhere
+        else None,
     }
 
 
@@ -119,8 +126,12 @@ def _form(
     members: list[Any],
     department: sales_api.SalesDepartment | None,
     config: TenantConfig,
+    *,
+    text: str | None = None,
 ) -> dict[str, Any]:
     return {
+        "text": text or "",
+        "open": text is not None,
         "today": hotel_today(config).isoformat(),
         "assignees": _assignees(actor, members, department),
         "time_hint": TASK_TIME_HINT,
