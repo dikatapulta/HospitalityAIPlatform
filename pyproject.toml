@@ -632,6 +632,8 @@ forbidden_modules = [
     "hospitality.modules.mentor.lesson_summary",
     "hospitality.modules.mentor.lesson_upkeep",
     "hospitality.modules.mentor.lessons",
+    "hospitality.modules.mentor.codex_text",
+    "hospitality.modules.mentor.translations",
     "hospitality.modules.showroom.models",
     "hospitality.modules.showroom.scene",
     "hospitality.modules.showroom.schemas",
