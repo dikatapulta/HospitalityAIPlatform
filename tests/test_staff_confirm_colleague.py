@@ -10,15 +10,22 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Awaitable, Iterator
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from hospitality.integrations.web_push import FakeWebPushAdapter
 from hospitality.platform import staff_push
-from hospitality.platform.models import StaffRole, StaffSession, Tenant, TenantMembership
+from hospitality.platform.models import (
+    MembershipStatus,
+    StaffRole,
+    StaffSession,
+    Tenant,
+    TenantMembership,
+)
 from hospitality.platform.staff_auth import deactivate_user, login
 from hospitality.platform.staff_confirm import (
     ConfirmationMethod,
@@ -60,8 +67,13 @@ WRONG = "wrong-password!"
 
 @pytest.fixture
 def fake_redis(monkeypatch: pytest.MonkeyPatch) -> FakeRateLimitRedis:
+    """Счётчики попыток — в памяти, часы бюджета стоят: граница 10-минутного окна посреди
+    теста обнулила бы счёт, и тест падал бы раз в сотню прогонов."""
     fake = FakeRateLimitRedis()
     monkeypatch.setattr("hospitality.shared.ratelimit.create_redis_client", lambda: fake)
+    monkeypatch.setattr(
+        "hospitality.platform.staff_credentials.time", SimpleNamespace(time=lambda: 1_800_000_000.0)
+    )
     return fake
 
 
@@ -267,6 +279,19 @@ async def test_only_declared_actions_and_real_colleagues(tenant: Tenant) -> None
     superadmin_id, _ = await create_superadmin(tenant.id, "ROOTADM")
     other = await _hotel("hotel-b")
     stranger = await staff_member(other.id, other.slug)
+    # Из этого отеля убран, а учётку держит другой (#162): здесь он больше не коллега.
+    moved = await staff_member(tenant.id, tenant.slug)
+    async with platform_session_scope() as session:
+        await session.execute(
+            update(TenantMembership)
+            .where(TenantMembership.user_id == moved.context.user_id)
+            .values(status=MembershipStatus.REVOKED)
+        )
+        session.add(
+            TenantMembership(
+                user_id=moved.context.user_id, tenant_id=other.id, role_key=StaffRole.STAFF
+            )
+        )
     subject = _subject(tenant)
 
     undeclared = _subject(tenant, shared=False)
@@ -282,6 +307,7 @@ async def test_only_declared_actions_and_real_colleagues(tenant: Tenant) -> None
     for refused in (
         desk.context.user_id,  # у вошедшего — своё подтверждение, под бюджетами входа
         gone.context.user_id,
+        moved.context.user_id,
         superadmin_id,
         stranger.context.user_id,
         uuid.uuid4(),
