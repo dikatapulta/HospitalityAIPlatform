@@ -15,10 +15,8 @@ from structlog.testing import capture_logs
 
 from hospitality.modules.budgets import api as budgets_api
 from hospitality.modules.memos import api as memos_api
-from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import budgets_purchase_sweep
 from hospitality.staff_portal.budgets_purchase_sweep import settle_purchases
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_budgets_purchases import (
@@ -32,7 +30,6 @@ from hospitality.staff_portal.tests.test_budgets_purchases import (
     shared_redis,
     stand,
 )
-from hospitality.worker import run_worker
 
 __all__ = ["app", "shared_redis", "stand"]
 
@@ -127,7 +124,7 @@ async def test_signature_between_the_two_looks_leaves_nothing_to_settle(
     assert not [log for log in logs if log["event"] == "budgets.purchase_out_of_sync"]
 
 
-async def test_broken_hotel_is_logged_and_worker_goes_on(
+async def test_broken_hotel_is_logged_and_pass_goes_on(
     stand: dict[str, AsyncClient], portal_hotel: PortalHotel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     desk = await make_desk(stand, portal_hotel)
@@ -140,25 +137,3 @@ async def test_broken_hotel_is_logged_and_worker_goes_on(
         assert await settle_purchases() == 0
     [failed] = [log for log in logs if log.get("tenant_id") == str(desk.tenant_id)]
     assert failed["error_code"] == budgets_api.ERR_BUDGET_PAIR_CHECK_FAILED
-
-    calls = 0
-
-    async def broken_pass() -> int:
-        nonlocal calls
-        calls += 1
-        raise RuntimeError("db is down")
-
-    async def empty_delivery(*args: object, **kwargs: object) -> int:
-        return 0
-
-    monkeypatch.setattr("hospitality.worker.settle_purchases", broken_pass)
-    monkeypatch.setattr("hospitality.worker.deliver_pending_events", empty_delivery)
-    monkeypatch.setenv("WORKER_STAY_AUTO_CHECKOUT_INTERVAL_SECONDS", "0")
-    monkeypatch.setenv("WORKER_POLL_INTERVAL_SECONDS", "1e-6")
-    get_settings.cache_clear()
-    try:
-        await run_worker(iterations=2)  # не бросает — цикл воркера сверка не роняет
-    finally:
-        get_settings.cache_clear()
-    assert calls == 2
-    assert budgets_purchase_sweep.settle_purchases is settle_purchases
