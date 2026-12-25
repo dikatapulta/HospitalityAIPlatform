@@ -1,0 +1,42 @@
+{# Панель оператора: «Отели» (spec 0097 §3) — все отели платформы. Контекст —
+   operator_pages.hotels_page: строки operator_hotels.list_hotels. Шапка своя — выход
+   оператора (POST /operator/logout), у кабинета отеля выход другой. «Подключить отель»
+   и колонка «До первого гостя» — PR 4 и 6 плана §11. Своего JS нет. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Отели — панель оператора{% endblock %}
+{% block topbar %}
+<header class="topbar">
+  <span class="topbar-brand">Панель оператора</span>
+  <form class="topbar-user" method="post" action="{{ logout_action }}">
+    <span>{{ display_name }}</span>
+    <button type="submit" class="btn btn-ghost">Выйти</button>
+  </form>
+</header>
+{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Отели</h1>
+  </div>
+</header>
+{% if hotels %}
+<div class="table-wrap">
+<table class="data-table">
+  <thead>
+    <tr><th scope="col">Отель</th><th scope="col">Код</th><th scope="col">Подключён</th></tr>
+  </thead>
+  <tbody>
+    {% for hotel in hotels %}
+    <tr><td>{{ hotel.name }}</td><td>{{ hotel.slug }}</td><td>{{ hotel.connected }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("door", 20) }}</span>
+  <p class="empty-title">Отелей пока нет</p>
+</div></div>
+{% endif %}
+{% endblock %}
