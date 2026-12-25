@@ -10,7 +10,7 @@
 | Задача | Модель | effort | Метка запуска |
 |---|---|---|---|
 | Necturn · облачное окно пула · Opus high | `claude-opus-5-5` | `high` | `облако-пуск-high` |
-| Necturn · облачное окно пула · Opus xhigh | `claude-opus-5-5` | `xhigh` | `облако-пуск-xhigh` |
+| Necturn · облачное окно пула · Opus xhigh | `claude-opus-5-6` | `xhigh` | `облако-пуск-xhigh` |
 | Necturn · облачное окно пула · Fable xhigh | `claude-fable-5-2` | `xhigh` | `облако-пуск-fable` |
 
 Общее у всех трёх: репозиторий — этот, среда — Default, расписания нет (`cron_expression` не
