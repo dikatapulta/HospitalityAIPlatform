@@ -2,7 +2,7 @@
 
 - **Статус:** спека (PR #1549); форма, хранение и стирание, юридические тексты — #1554 (решения окна —
   [founder-review](../founder-review/2026-12-25-pr1846-prearrival-form.md)); блок ресепшена — #1555
-  ([решения](../founder-review/2026-12-25-pr0000-prearrival-desk.md)). Ввод в работу — #1556.
+  ([решения](../founder-review/2026-12-25-pr1852-prearrival-desk.md)). Ввод в работу — #1556.
 - **Основание:** слово основателя 16.12.2026; этап 3 лестницы — [spec 0101](0101-self-checkin-ladder.md) §2.
   Архитектура — [ADR-033](../adr/ADR-033-self-checkin-ladder.md), п. 7–8; нормы закона и надписи экранов —
   [founder-review](../founder-review/2026-12-16-pr1549-reception-plan.md).
