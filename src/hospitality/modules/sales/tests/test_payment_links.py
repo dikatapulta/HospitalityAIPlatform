@@ -225,6 +225,25 @@ async def test_lost_inquiry_revokes_links_and_late_payment_becomes_tasks(
     }
 
 
+async def test_settled_inquiry_revokes_links_and_flags_late_payment(
+    hotel: Hotel, links: FakePayments
+) -> None:
+    """«Закрыт» — тоже закрытый: ссылка отзывается, а оплата по неотозванной — с пометкой."""
+    with tenant_context(hotel.tenant_id):
+        read, _, link = await issued(hotel)
+        links.unavailable = True
+        for status in (Status.IN_WORK, Status.CONFIRMED, Status.CLOSED):
+            await sales_api.change_inquiry_status(
+                hotel.rooms, read.id, sales_api.StatusChange(status=status)
+            )
+        links.unavailable = False
+        journal = await payments_api.get_payment(link.id)
+        assert journal is not None and journal.cancel_failed_at is not None
+        await pay(links, link.id)
+        [receipt] = (await sales_api.inquiry_money(hotel.rooms, read.id)).receipts
+        assert receipt.closed_inquiry
+
+
 async def test_manual_revoke_works_on_a_closed_inquiry(hotel: Hotel, links: FakePayments) -> None:
     lost = sales_api.StatusChange(status=Status.LOST, lost_reason="price")
     with tenant_context(hotel.tenant_id):

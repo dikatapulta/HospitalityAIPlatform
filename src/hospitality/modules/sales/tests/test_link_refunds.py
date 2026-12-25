@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -25,12 +26,13 @@ from hospitality.modules.sales.tests.conftest import (  # noqa: F401  (фикс�
     signer,
     staff_context,
 )
-from hospitality.modules.sales.tests.test_money import code
+from hospitality.modules.sales.tests.test_money import code, manual, part
 from hospitality.modules.sales.tests.test_payment_links import (  # noqa: F401  (фикстура links)
     issued,
     links,
     pay,
 )
+from hospitality.platform.staff_actions import StaffActor
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
@@ -192,6 +194,43 @@ async def test_crash_after_provider_refund_is_finished_by_retry(
         journal = await payments_api.get_payment(link.id)
         assert journal is not None and journal.refunded_minor == 5_000_000
         assert (await sales_api.inquiry_money(actor, read.id)).refunded == D(50000)
+
+
+async def test_transfer_noted_meanwhile_is_not_exceeded(
+    hotel: Hotel,
+    links: FakePayments,
+    fake_redis: FakeRateLimitRedis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Пока провайдер отвечал, к вехе возврата отнесли перевод рукой: возврат провайдера записан
+    и ждёт человека, веха не превышена."""
+    seller = await signer(hotel, ["rooms:member"])
+    refund_payment = payments_api.refund_payment
+
+    with tenant_context(hotel.tenant_id):
+        read, receipt, _ = await paid_receipt(hotel, links)
+        out = sales_api.ReceiptDirection.OUT
+        by_hand = await sales_api.record_receipt(
+            hotel.rooms, manual("10000", inquiry_id=read.id, direction=out)
+        )
+
+        async def slow(
+            payment_id: uuid.UUID,
+            *,
+            amount_minor: int,
+            refund_id: uuid.UUID,
+            acting_user: StaffActor,
+        ) -> payments_api.RefundRead:
+            await sales_api.allocate_receipt(hotel.rooms, by_hand.id, [part(refund_id, "10000")])
+            return await refund_payment(
+                payment_id, amount_minor=amount_minor, refund_id=refund_id, acting_user=acting_user
+            )
+
+        monkeypatch.setattr(payments_api, "refund_payment", slow)
+        assert (await refund(seller, receipt, back("10000"))).refunded
+        money = await sales_api.inquiry_money(hotel.rooms, read.id)
+        returned = [r for r in money.receipts if r.direction is out and r.id != by_hand.id]
+        assert [(r.amount, r.allocated_amount) for r in returned] == [(D(10000), D(0))]
 
 
 async def test_late_payment_of_a_closed_inquiry_is_returned(

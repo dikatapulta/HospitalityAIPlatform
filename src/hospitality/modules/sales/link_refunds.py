@@ -35,6 +35,7 @@ from hospitality.modules.sales.allocations import confirm_answer
 from hospitality.modules.sales.events import SalesPaymentConfirmed, SalesReceiptRecorded
 from hospitality.modules.sales.link_schemas import (
     LinkRefund,
+    LinkRefundCreate,
     LinkRefundResult,
     LinkRefundRetry,
     PendingLinkRefund,
@@ -202,7 +203,7 @@ async def refund_by_link(
                     kind=PaymentKind.REFUND,
                     amount=checked.amount,
                     due_date=hotel_today(config),
-                    memo_number=getattr(data, "memo_number", None),
+                    memo_number=data.memo_number if isinstance(data, LinkRefundCreate) else None,
                     quote_id=await accepted_quote(session, checked.inquiry_id),
                     on_behalf_of_user_id=checked.on_behalf_of,
                     proof=proof.model_dump(mode="json"),
