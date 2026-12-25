@@ -6,10 +6,13 @@
 растёт с каждой правкой; курсор текущей версии — пустая пачка.
 
 Сеть не трогает: новое видно сразу, недоступность ленты задаёт `set_available(False)`.
-Память у каждого процесса своя.
+Память у каждого процесса своя. `samples` — чем заполнить ленту, которую спросили впервые:
+приложение кладёт сюда выдуманные новости (`samples.py`), иначе вкладка на staging пуста.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable, Iterable
 
 from hospitality.shared.ports.news_feed import (
     MAX_ITEMS,
@@ -24,13 +27,17 @@ from hospitality.shared.ports.news_feed import (
 class FakeNewsFeedAdapter:
     backend = "fake"
 
-    def __init__(self) -> None:
+    def __init__(self, *, samples: Callable[[str], Iterable[NewsItem]] | None = None) -> None:
+        self._samples = samples
         self._feeds: dict[str, list[NewsItem]] = {}
         self._versions: dict[str, int] = {}
         self._available = True
 
     async def fetch_items(self, source: str, *, cursor: str | None) -> NewsBatch:
         feed = normalize_source(source)
+        if self._samples is not None and feed not in self._feeds:
+            for item in self._samples(feed):
+                self.publish(item)
         version = self._versions.get(feed, 0)
         seen = _version(cursor, version)
         if not self._available:

@@ -58,6 +58,7 @@ IN_TIMELINE: Final[dict[str, TimelineKind]] = {
 NOT_IN_TIMELINE: Final[dict[str, str]] = {
     "sales_groups": "сроки группы — даты, а не события; видны в разделе «Группа» карточки",
     "sales_availability_checks": "«Проверено в PMS» — состояние расчёта, видно у предложения",
+    "sales_news_items": "новость живёт 90 дней; откуда запрос, говорит источник «Новости»",
 }
 
 

@@ -4,7 +4,7 @@
 в скобках — когда уходит сама):
 
 - «Ответить клиенту» — менеджеру, `first_reply_minutes` рабочих от получения (первый ответ,
-  запрос закрыт);
+  запрос закрыт); запроса, который отдел нашёл сам (`OUTBOUND_SOURCES`), никто не ждёт;
 - «Без ответственного» дольше той же нормы — руководителю отдела (назначен менеджер, ответили);
 - «Клиент молчит» — менеджеру, начало `silence_days`-го рабочего дня после отправки версии
   (версия больше не «Отправлено»);
@@ -36,7 +36,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.client_models import SalesAgreement, SalesClient
 from hospitality.modules.sales.events import SalesQuoteStatusChanged, SalesReceiptRecorded
-from hospitality.modules.sales.models import InquiryStatus, SalesInquiry, SalesMilestone
+from hospitality.modules.sales.models import (
+    OUTBOUND_SOURCES,
+    InquiryStatus,
+    SalesInquiry,
+    SalesMilestone,
+)
 from hospitality.modules.sales.money_models import ReceiptDirection, SalesReceipt
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.steps import FINAL_STATUSES, STEPS_BY_KIND, MilestoneKey
@@ -243,10 +248,13 @@ async def _reply_wants(
             SalesInquiry.department,
             SalesInquiry.manager_user_id,
             SalesInquiry.received_at,
+            SalesInquiry.source,
         ).where(SalesInquiry.status.not_in(FINAL_STATUSES), SalesInquiry.first_reply_at.is_(None))
     )
     wants: list[RuleWant] = []
-    for inquiry_id, department, manager, received_at in rows:
+    for inquiry_id, department, manager, received_at, source in rows:
+        if manager is not None and source in OUTBOUND_SOURCES:
+            continue
         due = working_deadline(
             received_at, rules.first_reply_minutes, rules.working_hours, config.tzinfo
         )

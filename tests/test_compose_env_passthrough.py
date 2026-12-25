@@ -63,8 +63,6 @@ _READERS: dict[str, frozenset[str]] = {
     **dict.fromkeys(("LLM_MODEL_MEMOS", "LLM_MEMOS_DAILY_BUDGET_USD"), _APP),
     # Помощник в кабинете персонала (spec 0094 §5) — тоже кабинет, только app.
     **dict.fromkeys(("LLM_MODEL_STAFF_HELP", "LLM_STAFF_HELP_DAILY_BUDGET_USD"), _APP),
-    # «Предложить ответ» в «Продажах» (spec 0098 §7) — тоже кабинет, только app.
-    **dict.fromkeys(("LLM_MODEL_SALES", "LLM_SALES_DAILY_BUDGET_USD"), _APP),
     "LLM_DOCUMENTS_DAILY_BUDGET_USD": _WORKER,
     **dict.fromkeys(
         (
@@ -128,6 +126,12 @@ _READERS: dict[str, frozenset[str]] = {
             "TIME_CLOCK_BACKEND",
             # Почта отдела продаж (spec 0100 §3): плашка «Учебный режим» — app, ящик — worker.
             "MAILBOX_BACKEND",
+            # «Новости города» (spec 0100 §7): вкладка — app, ленты и оценка моделью — worker;
+            # та же модель у «Предложить ответ» в app (spec 0098 §7).
+            "ENABLE_SALES_NEWS",
+            "NEWS_FEED_BACKEND",
+            "LLM_MODEL_SALES",
+            "LLM_SALES_DAILY_BUDGET_USD",
             "TELEGRAM_BOT_TOKEN",
             "TELEGRAM_STAFF_CHAT_ID",
             # Общий выключатель разделов staging (#940): оба процесса читают
@@ -285,6 +289,9 @@ _DEV_WORKER_WITHOUT_MODEL = frozenset(
         "LLM_MODEL",
         "LLM_MODEL_DOCUMENTS",
         "LLM_DOCUMENTS_DAILY_BUDGET_USD",
+        # Оценка новостей города (spec 0100 §7): с моделью, но без ключа воркер не стартует.
+        "LLM_MODEL_SALES",
+        "LLM_SALES_DAILY_BUDGET_USD",
     }
 )
 

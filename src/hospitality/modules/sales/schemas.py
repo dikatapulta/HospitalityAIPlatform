@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Annotated, Final, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from hospitality.modules.sales.models import (
+    OUTBOUND_SOURCES,
     InquiryKind,
     InquirySource,
     InquiryStatus,
@@ -285,6 +286,11 @@ class InquiryRead(BaseModel):
     @property
     def label(self) -> str:
         return f"П-{self.number}"
+
+    @property
+    def awaits_first_reply(self) -> bool:
+        """Клиент ждёт первого ответа: он писал сам (не новость и не LinkedIn), ответа нет."""
+        return self.first_reply_at is None and self.source not in OUTBOUND_SOURCES
 
     @property
     def payer_id(self) -> uuid.UUID | None:

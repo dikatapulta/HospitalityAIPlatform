@@ -142,7 +142,8 @@ async def _public_addresses(host: str, port: int, resolver: Resolver) -> list[st
     else:
         try:
             resolved = await resolver(host, port)
-        except OSError as error:
+        except (OSError, UnicodeError) as error:
+            # UnicodeError — имя с пустой частью («a..kz») или с частью длиннее 63 знаков.
             raise NewsFeedUnavailableError("source host does not resolve") from error
         try:
             addresses = [ipaddress.ip_address(value) for value in resolved]

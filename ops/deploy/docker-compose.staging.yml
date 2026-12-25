@@ -196,6 +196,9 @@ services:
       ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       ENABLE_SALES_CALENDAR: ${ENABLE_SALES_CALENDAR:-false}
       ENABLE_SALES_DRAFT: ${ENABLE_SALES_DRAFT:-false}
+      # «Новости города» «Продаж» (spec 0100 §7): вкладка — здесь, ленты и оценка — воркер.
+      ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
+      NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
@@ -614,6 +617,9 @@ services:
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
       # Почта отдела продаж (spec 0100 §3) — тот же адаптер, что у app.
       MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
+      # «Новости города» «Продаж» (spec 0100 §7): ленты читает и моделью оценивает воркер.
+      ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
+      NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}
       # Рассылка пуша на телефоны (spec 0050 §6) — тот же ключ, что у app.
       STAFF_PUSH_BACKEND: vapid
       STAFF_PUSH_VAPID_PRIVATE_KEY: ${STAFF_PUSH_VAPID_PRIVATE_KEY:-}

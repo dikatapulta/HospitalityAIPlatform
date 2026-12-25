@@ -244,6 +244,7 @@ from hospitality.modules.sales.merge import STAYS as INQUIRY_STAYS
 from hospitality.modules.sales.merge import merge_inquiries
 from hospitality.modules.sales.milestones import mark_milestone, unmark_milestone
 from hospitality.modules.sales.models import (
+    OUTBOUND_SOURCES,
     InquiryKind,
     InquirySource,
     InquiryStatus,
@@ -276,6 +277,38 @@ from hospitality.modules.sales.money_schemas import (
     ReceiptIncoming,
     ReceiptRead,
     RefundCreate,
+)
+from hospitality.modules.sales.news import (
+    create_inquiry_from_news,
+    get_news,
+    hide_news,
+    list_news,
+    mark_news_useful,
+)
+from hospitality.modules.sales.news_ingest import (
+    ERR_SALES_NEWS_FEED_FAILED,
+    collect_news,
+    list_news_hotels,
+    news_enabled,
+)
+from hospitality.modules.sales.news_ingest import (
+    host_of as news_host,
+)
+from hospitality.modules.sales.news_models import MAX_RATING_TEXT
+from hospitality.modules.sales.news_rating import (
+    claim_news_to_rate,
+    defer_news_rating,
+    release_news_claim,
+    save_news_rating,
+)
+from hospitality.modules.sales.news_schemas import (
+    NewsFeedFailure,
+    NewsInquiry,
+    NewsList,
+    NewsRating,
+    NewsRead,
+    NewsShow,
+    NewsToRate,
 )
 from hospitality.modules.sales.notes import FoundNote, record_note
 from hospitality.modules.sales.overview import (
@@ -882,4 +915,27 @@ __all__ = [
     "receipt_refunds",
     "refund_by_link",
     "revoke_payment_link",
+    "OUTBOUND_SOURCES",
+    "ERR_SALES_NEWS_FEED_FAILED",
+    "MAX_RATING_TEXT",
+    "NewsFeedFailure",
+    "NewsInquiry",
+    "NewsList",
+    "NewsRating",
+    "NewsRead",
+    "NewsShow",
+    "NewsToRate",
+    "create_inquiry_from_news",
+    "get_news",
+    "hide_news",
+    "list_news",
+    "mark_news_useful",
+    "collect_news",
+    "list_news_hotels",
+    "news_enabled",
+    "news_host",
+    "claim_news_to_rate",
+    "defer_news_rating",
+    "release_news_claim",
+    "save_news_rating",
 ]

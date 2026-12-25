@@ -8,7 +8,8 @@ XML чужой, поэтому разбирает его expat с запрета
 
 Заголовок и аннотация — простой текст: разметка снята, сущности HTML раскрыты, пробелы
 схлопнуты, длина обрезана по пределам порта. Новость без заголовка или без ссылки на
-веб-страницу пропускается, остальные — нет: одна кривая запись ленту не роняет.
+веб-страницу пропускается, остальные — нет: одна кривая запись ленту не роняет. Дата,
+которой не бывает (год 1 или 9999 с поясом), — новость без даты.
 """
 
 from __future__ import annotations
@@ -61,7 +62,12 @@ def parse_feed(body: bytes, source: str) -> tuple[NewsItem, ...]:
         raise NewsFeedUnavailableError("answer is not an RSS or Atom feed")
     kept = [item for item in items if item is not None]
     if len(kept) < len(items):
-        logger.warning("news_items_skipped", skipped=len(items) - len(kept), kept=len(kept))
+        logger.warning(
+            "news_items_skipped",
+            host=urlsplit(source).hostname,
+            skipped=len(items) - len(kept),
+            kept=len(kept),
+        )
     return tuple(kept[:MAX_ITEMS])
 
 
@@ -81,11 +87,13 @@ def parse_xml(body: bytes) -> Element:
     parser.EndElementHandler = lambda name: builder.end(_qualified(name))
     parser.CharacterDataHandler = builder.data
     try:
-        parser.Parse(body, True)
+        # Пустая строка перед `<?xml` — частая небрежность живых сайтов; expat её не прощает.
+        parser.Parse(body.lstrip(b" \t\r\n"), True)
         return builder.close()
     except _ForbiddenMarkupError as error:
         raise NewsFeedUnavailableError("feed declares a DTD subset or entities") from error
-    except (expat.ExpatError, AssertionError, ValueError) as error:
+    except (expat.ExpatError, AssertionError, ValueError, LookupError) as error:
+        # LookupError — кодировки, названной в заголовке XML, не существует.
         raise NewsFeedUnavailableError("answer is not well-formed XML") from error
 
 
@@ -168,9 +176,13 @@ def _item(
 ) -> NewsItem | None:
     if not link.strip():
         return None
-    absolute = urljoin(source, link.strip())
+    try:
+        absolute = urljoin(source, link.strip())
+        scheme = urlsplit(absolute).scheme
+    except ValueError:  # «http://[bad/» — не адрес: без ссылки только эта новость
+        return None
     if (
-        urlsplit(absolute).scheme not in ("http", "https")
+        scheme not in ("http", "https")
         or len(absolute) > MAX_LINK_LENGTH
         or any(char.isspace() for char in absolute)
     ):
@@ -193,14 +205,14 @@ def _item(
 def _rfc822(value: str | None) -> datetime | None:
     try:
         return _utc(parsedate_to_datetime((value or "").strip()))
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, IndexError, OverflowError):
         return None
 
 
 def _iso(value: str | None) -> datetime | None:
     try:
         return _utc(datetime.fromisoformat((value or "").strip()))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 

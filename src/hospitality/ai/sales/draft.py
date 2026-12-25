@@ -127,8 +127,8 @@ def suggest_letter(card: sales_api.DraftCard) -> Letter:
     sent = card.quote is not None and card.quote.status is sales_api.QuoteStatus.SENT
     if sent or card.inquiry.status is sales_api.InquiryStatus.WAITING_CLIENT:
         return Letter.REMINDER
-    outbound = {sales_api.InquirySource.LINKEDIN, sales_api.InquirySource.NEWS}
-    if card.inquiry.source in outbound and card.inquiry.first_reply_at is None:
+    outbound = card.inquiry.source in sales_api.OUTBOUND_SOURCES
+    if outbound and card.inquiry.first_reply_at is None:
         return Letter.FIRST
     return Letter.REPLY
 

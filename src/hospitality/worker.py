@@ -73,6 +73,9 @@ spec 0050 §6): раз в `worker_staff_push_interval_seconds` зовёт тел
 (`send_memo_digests`, spec 0077 §14.3) — по канону сводки дня: время отеля наступило.
 И письма до заезда (`run_arrival_letters_lane`, spec 0101 §6): `send_arrival_invites` раз в
 интервал сверки Opera — своей задачей, потому что письма дня по SMTP занимают минуты.
+Новости города (`run_sales_news_lane`, spec 0100 §7) — тоже своей: ленты чужих сайтов отвечают
+по 20 с, а оценка моделью — по несколько секунд на новость. Выключатель `ENABLE_SALES_NEWS`
+выключен — задачи нет.
 
 Подписчики регистрируются здесь явно — это аналог include_router в app.py:
 новый модуль добавляет свою пару (событие, обработчик) в register_subscribers.
@@ -89,6 +92,7 @@ from datetime import timedelta
 from typing import Final
 
 from hospitality.ai import act_requisites
+from hospitality.ai.sales.news_pass import ERR_SALES_NEWS_PASS_FAILED, run_news_pass
 from hospitality.channels.common.events import ConversationEscalated
 from hospitality.channels.common.retention import (
     ERR_CHANNEL_RETENTION_FAILED,
@@ -120,6 +124,7 @@ from hospitality.channels.whatsapp.ceiling import (
 from hospitality.channels.whatsapp.client import build_whatsapp_sender
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.mailbox import build_mailbox
+from hospitality.integrations.news_feed import build_news_feed
 from hospitality.integrations.payments import build_payments
 from hospitality.integrations.pms import build_pms, purge_arrival_contacts
 from hospitality.integrations.time_clock import build_time_clock
@@ -152,6 +157,7 @@ from hospitality.shared.metrics_server import start_worker_metrics_server
 from hospitality.shared.outbox_alerts import alert_dead_letter_events
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox
+from hospitality.shared.ports.news_feed import set_news_feed
 from hospitality.shared.ports.payments import set_payments
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.time_clock import set_time_clock
@@ -335,6 +341,8 @@ async def run_worker(iterations: int | None = None) -> None:
     set_time_clock(build_time_clock(get_settings()))
     # Почта отдела продаж (spec 0100 §3) и письма до заезда (spec 0101 §6): отправка — здесь.
     set_mailbox(build_mailbox(get_settings()))
+    # Ленты новостей города (spec 0100 §7) читает только этот процесс.
+    set_news_feed(build_news_feed(get_settings()))
     # Сверка платежей с провайдером (spec 0112 §4) — здесь; у Fake своя память процесса.
     set_payments(build_payments(get_settings()))
     # Отправитель Telegram — один на процесс: его делят подписчики-уведомления
@@ -349,6 +357,8 @@ async def run_worker(iterations: int | None = None) -> None:
     ]
     if web_push_or_none() is not None:
         lanes.append(asyncio.create_task(run_push_lane()))
+    if sales_api.news_enabled():
+        lanes.append(asyncio.create_task(run_sales_news_lane()))
     try:
         await _run_cycle(iterations, sender, alert_sender)
     finally:
@@ -432,6 +442,19 @@ async def run_arrival_letters_lane(alert_sender: AlertSender | None) -> None:
                 "arrival_letters_failed",
                 error_code=prearrival_api.ERR_PREARRIVAL_LETTERS_FAILED,
                 exc_info=True,
+            )
+
+
+async def run_sales_news_lane() -> None:
+    """Новости города (spec 0100 §7): проход раз в интервал, первый — через него. Сбой отеля
+    проход ловит сам; здесь — список отелей, БД."""
+    while True:
+        await asyncio.sleep(max(1.0, get_settings().worker_sales_news_interval_seconds))
+        try:
+            await run_news_pass()
+        except Exception:
+            logger.error(
+                "sales.news_pass_failed", error_code=ERR_SALES_NEWS_PASS_FAILED, exc_info=True
             )
 
 
