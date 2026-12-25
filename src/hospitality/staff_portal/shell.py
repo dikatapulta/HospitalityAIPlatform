@@ -110,6 +110,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "memo_archive.html": "memos",
     "demo_handover.html": "handover",
     "handover.html": "handover",
+    "handover_print.html": "handover",
     "room_board.html": "rooms",
     "demo_lost_found.html": "lost_found",
     "summary.html": "summary",
@@ -143,6 +144,7 @@ _NESTED_TEMPLATES: Final = frozenset(
         "memo_demand.html",
         "memo_demand_new.html",
         "memo_explanation.html",
+        "handover_print.html",
         "sales_inquiry.html",
         "sales_client.html",
     }
