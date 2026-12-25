@@ -22,7 +22,8 @@ from hospitality.staff_portal import pages, sales
 router = APIRouter(tags=["staff-portal"])
 
 
-def _attachment(exported: ExportFile) -> Response:
+def attachment(exported: ExportFile) -> Response:
+    """Файл адаптера вложением без кэша: в нём имена гостей или реквизиты."""
     return Response(
         content=exported.content,
         media_type=exported.content_type,
@@ -46,7 +47,7 @@ async def sales_invoice_data(request: Request, tenant_slug: str, quote_id: uuid.
         return result
     await sales.require_view(result)
     actor = await sales.actor_of(result)
-    return _attachment(await sales_api.export_invoice_data(actor, quote_id))
+    return attachment(await sales_api.export_invoice_data(actor, quote_id))
 
 
 @router.get(
@@ -61,4 +62,4 @@ async def sales_sale_lines(request: Request, tenant_slug: str, inquiry_id: uuid.
         return result
     await sales.require_view(result)
     actor = await sales.actor_of(result)
-    return _attachment(await sales_api.export_sale_lines(actor, inquiry_id))
+    return attachment(await sales_api.export_sale_lines(actor, inquiry_id))

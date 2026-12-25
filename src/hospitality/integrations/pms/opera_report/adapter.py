@@ -24,6 +24,9 @@
 Ещё три — для «Продаж» (spec 0100 §2): наличие по категориям, блоки групп и выручка по
 источникам (`accept_sales_report`, строки и чтение — `sales_feed.py`, таблица `pms_sales_feeds`).
 
+В обратную сторону — один файл: список гостей группы для импорта в блок (spec 0100 §2,
+`render_rooming_list` — `rooming_list.py`). Импортирует его менеджер; записи в Opera нет.
+
 Токен загрузки — на тенанта, в БД только SHA-256 (ADR-008); plaintext
 печатает один раз выпуск (`python -m hospitality.tools.pms_token`).
 """
@@ -33,6 +36,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Final
@@ -47,6 +51,7 @@ from hospitality.integrations.pms.opera_report.arrivals import (
 )
 from hospitality.integrations.pms.opera_report.models import PmsReportFeed
 from hospitality.integrations.pms.opera_report.parse import parse_availability, parse_report
+from hospitality.integrations.pms.opera_report.rooming_list import render_rooming_list_xml
 from hospitality.integrations.pms.opera_report.sales_feed import (
     load_blocks,
     load_production,
@@ -55,6 +60,7 @@ from hospitality.integrations.pms.opera_report.sales_feed import (
 )
 from hospitality.integrations.pms.opera_report.sales_models import PmsSalesFeed, SalesReport
 from hospitality.shared.db import session_scope, utc_now
+from hospitality.shared.ports.accounting.core import ExportFile
 from hospitality.shared.ports.pms import (
     PmsArrivals,
     PmsAvailability,
@@ -63,6 +69,7 @@ from hospitality.shared.ports.pms import (
     PmsSnapshot,
     PmsStayRow,
 )
+from hospitality.shared.ports.pms_rooming import PmsRoomingRow
 from hospitality.shared.ports.pms_sales import (
     PmsBlockSnapshot,
     PmsProduction,
@@ -172,6 +179,11 @@ class OperaReportPmsAdapter:
         # файла от IT отеля, до него ответ контракта — «отчётов ещё не было».
         del tenant_id
         return None
+
+    async def render_rooming_list(
+        self, block_code: str, rows: Sequence[PmsRoomingRow]
+    ) -> ExportFile:
+        return render_rooming_list_xml(block_code, rows)
 
     async def check(self) -> bool:
         # Источник — таблица в той же БД: её готовность проверяет `/health/ready`,

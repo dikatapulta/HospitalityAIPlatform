@@ -305,6 +305,11 @@ def _stay(row: RowLike) -> tuple[str, date | None, date | None]:
     return ((row.room_type or "").casefold(), row.check_in, row.check_out)
 
 
+def same_guest(one: RowLike, other: RowLike) -> bool:
+    """Тот же гость с теми же типом номера и датами."""
+    return name_key(one) == name_key(other) and _stay(one) == _stay(other)
+
+
 @dataclass
 class Matching[Row: RowLike]:
     """Итог сопоставления двух версий: пары тех же гостей и остатки."""

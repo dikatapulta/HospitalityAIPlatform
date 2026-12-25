@@ -1,0 +1,22 @@
+{# Раздел «Группа»: «Файл для Opera» (spec 0100 §2, #1521). Контекст —
+   sales_rooming_file.file_context (group.file — None, пока запрос не ведёт этот сотрудник или закрыт),
+   path — адрес действий запроса. Кнопка — ссылка на скачивание; файла нет — строка почему.
+   Памятка — button[data-sales-act] с data-payload отметки строки (…/rooming/pms). #}
+{% if group.file %}{% set file = group.file %}
+<h3 class="sales-sub">{{ file.title }}</h3>
+<p class="hint">{{ file.intro }}</p>
+{% if file.href %}<div class="sales-actions"><a class="btn btn-secondary" href="{{ file.href }}" download>{{ file.button }}</a></div>{% endif %}
+{% if file.hint %}<p class="hint">{{ file.hint }}</p>{% endif %}
+{% for text in file.notes %}<p class="hint">{{ text }}</p>{% endfor %}
+{% if file.fixes %}
+<div class="card notice notice-warn" role="note"><div>
+  <p><strong>{{ file.fixes_title }}</strong></p>
+  <p class="hint">{{ file.fixes_intro }}</p>
+  <ul class="sales-plain">
+    {% for fix in file.fixes %}
+    <li>{{ fix.text }}{% if fix.button %} <button type="button" class="btn btn-ghost" data-sales-act data-path="{{ path }}/rooming/pms" data-payload='{{ fix.button.payload | tojson }}'{% if fix.button.confirm %} data-confirm="{{ fix.button.confirm }}"{% endif %}>{{ fix.button.label }}</button>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+{% endif %}
