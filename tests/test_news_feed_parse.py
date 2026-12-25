@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from structlog.testing import capture_logs
 
 from hospitality.integrations.news_feed.parse import parse_feed, parse_xml, plain_text
 from hospitality.shared.ports.news_feed import (
@@ -145,3 +146,42 @@ def test_parse_xml_keeps_namespaces() -> None:
 def test_plain_text_collapses_spaces_and_cuts() -> None:
     assert plain_text("  a<br>b\n\n c &nbsp;&mdash; d ", 100) == "a b c — d"
     assert plain_text("абвгдежз", 5) == "абвг…"
+
+
+@pytest.mark.parametrize(
+    "date",
+    [
+        "<pubDate>Fri, 31 Dec 9999 23:59:59 -0500</pubDate>",
+        '<dc:date xmlns:dc="http://purl.org/dc/elements/1.1/">0001-01-01T00:00:00+05:00</dc:date>',
+        '<dc:date xmlns:dc="http://purl.org/dc/elements/1.1/">9999-12-31T23:59:59-05:00</dc:date>',
+    ],
+)
+def test_impossible_date_is_news_without_a_date(date: str) -> None:
+    body = rss(f"<item><title>Т</title><link>https://news.example.kz/d</link>{date}</item>")
+    assert [item.published_at for item in parse_feed(body, SOURCE)] == [None]
+
+
+def test_broken_link_skips_only_its_item() -> None:
+    body = rss(
+        "<item><title>Кривая</title><link>http://[bad/</link></item>"
+        "<item><title>Целая</title><link>https://news.example.kz/ok</link></item>"
+    )
+    with capture_logs() as logs:
+        assert [item.title for item in parse_feed(body, SOURCE)] == ["Целая"]
+    (log,) = logs
+    assert (log["event"], log["host"], log["skipped"]) == (
+        "news_items_skipped",
+        "news.example.kz",
+        1,
+    )
+
+
+def test_unknown_encoding_is_refused() -> None:
+    body = rss("", head='<?xml version="1.0" encoding="no-such-encoding"?>')
+    with pytest.raises(NewsFeedUnavailableError, match="well-formed"):
+        parse_feed(body, SOURCE)
+
+
+def test_blank_line_before_the_declaration_is_forgiven() -> None:
+    body = rss("<item><title>Т</title><link>https://news.example.kz/b</link></item>")
+    assert len(parse_feed(b"\r\n\n" + body, SOURCE)) == 1

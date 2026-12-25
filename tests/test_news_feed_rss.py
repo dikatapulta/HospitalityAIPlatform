@@ -12,6 +12,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from hospitality.integrations.news_feed.fetch import MAX_BODY_BYTES, USER_AGENT, is_public_address
 from hospitality.integrations.news_feed.rss import RssNewsFeedAdapter
@@ -274,3 +275,36 @@ async def test_unresolvable_host_is_unavailable(server: FeedServer) -> None:
 )
 def test_is_public_address(address: str | int, public: bool) -> None:
     assert is_public_address(ipaddress.ip_address(address)) is public
+
+
+@pytest.mark.parametrize("host", ["a..kz", "x" * 64 + ".kz"])
+async def test_host_the_resolver_cannot_encode_is_unavailable(
+    server: FeedServer, host: str
+) -> None:
+    """Системный резолвер отвечает на такое имя `UnicodeError`, а не `OSError`."""
+
+    async def fail(name: str, port: int) -> list[str]:
+        name.encode("idna")
+        raise AssertionError("имя обязано не пройти кодирование")
+
+    feeds = RssNewsFeedAdapter(transport=server.transport, resolver=fail, clock=server.clock.now)
+    with pytest.raises(NewsFeedUnavailableError):
+        await feeds.fetch_items(f"https://{host}/rss", cursor=None)
+    # Перенаправление на такое имя — тот же отказ, и он запомнен: ленту час не спрашивают.
+    server.answers[SOURCE] = lambda _: streamed(302, headers={"location": f"https://{host}/"})
+    redirected = adapter(server)
+
+    async def resolve(name: str, port: int) -> list[str]:
+        name.encode("idna")
+        return [PUBLIC_ADDRESS]
+
+    redirected._resolver = resolve
+    with capture_logs() as logs:
+        with pytest.raises(NewsFeedUnavailableError):
+            await redirected.fetch_items(SOURCE, cursor=None)
+        with pytest.raises(NewsFeedUnavailableError, match="paused"):
+            await redirected.fetch_items(SOURCE, cursor=None)
+    assert [log["host"] for log in logs if log["event"] == "news_feed_unavailable"] == [
+        "news.example.kz"
+    ]
+    assert len(server.requests) == 1

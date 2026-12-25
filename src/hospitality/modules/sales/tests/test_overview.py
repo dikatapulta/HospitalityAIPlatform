@@ -180,3 +180,30 @@ async def test_four_questions_received_and_lost(
     received_this_month = 2 if arrived.replace(day=1) == today.replace(day=1) else 1
     assert overview.received_inquiries == received_this_month
     assert sum(b.count for b in overview.sources) == received_this_month
+
+
+async def test_outbound_inquiry_has_no_first_reply_norm(hotel: Hotel) -> None:
+    """Запрос из новости или LinkedIn (#1524): клиент не писал и ответа не ждёт — ни «дольше
+    нормы», ни задачи «Ответить клиенту», ни времени ответа сотрудника; у почты всё это есть."""
+    week_ago = utc_now() - timedelta(days=7)
+    with tenant_context(hotel.tenant_id):
+        news = await create(hotel, rooms_inquiry(3, source="news", received_at=week_ago))
+        mail = await create(hotel, rooms_inquiry(3, received_at=week_ago))
+        for inquiry in (news, mail):
+            await sales_api.take_inquiry(hotel.rooms, inquiry.id)
+        await sales_api.run_task_rules()
+        tasks = {
+            inquiry.id: [
+                task.rule
+                for task in await sales_api.list_subject_tasks(hotel.rooms, inquiry_id=inquiry.id)
+            ]
+            for inquiry in (news, mail)
+        }
+        assert tasks == {news.id: [], mail.id: [sales_api.TaskRule.FIRST_REPLY]}
+        month = week_ago.astimezone(ZoneInfo(TIMEZONE)).date().replace(day=1)
+        overview = await sales_api.department_overview(hotel.rooms_head, ROOMS, month)
+        assert overview.over_norm == 1
+
+        await sales_api.record_first_reply(hotel.rooms, news.id)
+        overview = await sales_api.department_overview(hotel.rooms_head, ROOMS, month)
+        assert [row.first_reply_seconds for row in overview.staff] == [None]
