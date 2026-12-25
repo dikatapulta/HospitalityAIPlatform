@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Final
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -144,7 +145,12 @@ class RssNewsFeedAdapter:
                 )
         except NewsFeedUnavailableError as error:
             self._failures[feed] = _Failure(now, error)
-            logger.warning("news_feed_unavailable", reason=str(error), kind=type(error).__name__)
+            logger.warning(
+                "news_feed_unavailable",
+                host=urlsplit(feed).hostname,
+                reason=str(error),
+                kind=type(error).__name__,
+            )
             raise
         self._failures.pop(feed, None)
         self._copies[feed] = fresh

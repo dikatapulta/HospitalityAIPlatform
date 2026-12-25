@@ -37,7 +37,7 @@ MAX_CURSOR_LENGTH: Final = 1024
 def normalize_source(value: str) -> str:
     """Адрес ленты — `https://хост/путь` без пробелов по краям, без пароля в адресе и без
     `#…`; иначе `ValueError`. Только https: лента идёт к модели и на экран отдела, и в
-    дороге её не подменят (founder-review pr0000-news-feed)."""
+    дороге её не подменят (founder-review 2026-12-23-pr1736-news-feed.md)."""
     source = value.strip()
     if not source or len(source) > MAX_SOURCE_LENGTH or any(char.isspace() for char in source):
         raise ValueError(f"news source must be 1..{MAX_SOURCE_LENGTH} characters without spaces")

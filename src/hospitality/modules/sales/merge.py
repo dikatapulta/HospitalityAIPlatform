@@ -35,6 +35,7 @@ from hospitality.modules.sales.events import SalesInquiryStatusChanged
 from hospitality.modules.sales.group_models import SalesGroup, SalesRoomingVersion, SalesSheet
 from hospitality.modules.sales.mail_models import SalesMessage
 from hospitality.modules.sales.models import (
+    OUTBOUND_SOURCES,
     InquiryStatus,
     SalesAvailabilityCheck,
     SalesHandover,
@@ -43,6 +44,7 @@ from hospitality.modules.sales.models import (
     SalesPayment,
 )
 from hospitality.modules.sales.money_models import SalesReceipt
+from hospitality.modules.sales.news_models import SalesNewsItem
 from hospitality.modules.sales.quote_models import SalesQuote
 from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.status_journal import apply_status
@@ -66,6 +68,7 @@ MOVED: Final[dict[str, str]] = {
     "sales_notes": "записи звонков, встреч и показов",
     "sales_tasks": "задачи; открытые задачи правил о самом втором запросе закрываются",
     "sales_receipts": "поступления, пришедшие по второму запросу",
+    "sales_news_items": "новость города, из которой создан второй запрос, ведёт к остающемуся",
     "sales_milestones": "отметки шагов, которых у остающегося нет",
     "sales_quotes": "версии предложения — когда их нет у остающегося",
     "sales_payments": "вехи оплаты с распределениями — когда их нет у остающегося",
@@ -94,6 +97,7 @@ _ROWS: Final[tuple[tuple[str, type[Any]], ...]] = (
     ("sales_notes", SalesNote),
     ("sales_tasks", SalesTask),
     ("sales_receipts", SalesReceipt),
+    ("sales_news_items", SalesNewsItem),
 )
 # Задачи правил, у которых предмет — сам запрос: второй закрыт, их условие ушло.
 _OWN_RULES: Final = (TaskRule.FIRST_REPLY, TaskRule.UNASSIGNED, TaskRule.CLOSE_SETTLEMENT)
@@ -158,6 +162,11 @@ def _fill(kept: SalesInquiry, merged: SalesInquiry) -> None:
         kept.check_in, kept.check_out = merged.check_in, merged.check_out
     replies = [at for at in (kept.first_reply_at, merged.first_reply_at) if at is not None]
     kept.first_reply_at = min(replies) if replies else None
+    outbound = kept.source in OUTBOUND_SOURCES and merged.source not in OUTBOUND_SOURCES
+    if outbound and kept.first_reply_at is None:
+        # Отдел нашёл клиента сам, а во втором запросе клиент написал и ждёт: норма первого
+        # ответа идёт от его обращения, иначе она пропала бы вместе со вторым запросом.
+        kept.source, kept.received_at = merged.source, merged.received_at
     kept.not_same_group_ids = sorted(
         {*kept.not_same_group_ids, *merged.not_same_group_ids} - {kept.id, merged.id}
     )

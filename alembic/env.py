@@ -96,6 +96,9 @@ from hospitality.modules.sales import (
     money_models as sales_money_models,  # noqa: F401  (spec 0107)
 )
 from hospitality.modules.sales import (
+    news_models as sales_news_models,  # noqa: F401  (spec 0100 §7, новости города)
+)
+from hospitality.modules.sales import (
     pms_report_models as sales_pms_report_models,  # noqa: F401  (spec 0100 §2, сторож Opera)
 )
 from hospitality.modules.sales import (

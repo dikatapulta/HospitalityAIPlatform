@@ -159,7 +159,8 @@ services:
       # Помощник в кабинете персонала (spec 0094 §5): пустая модель — кнопки нет.
       LLM_MODEL_STAFF_HELP: ${LLM_MODEL_STAFF_HELP:-}
       LLM_STAFF_HELP_DAILY_BUDGET_USD: ${LLM_STAFF_HELP_DAILY_BUDGET_USD:-3.0}
-      # «Предложить ответ» в «Продажах» (spec 0098 §7): пустая модель — кнопки нет.
+      # «Предложить ответ» в «Продажах» (spec 0098 §7) и оценка новостей (spec 0100 §7, воркер):
+      # пустая модель — кнопки нет, новости без оценки.
       LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
       LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       # Режим «только консультации»: умолчание false — AI-инструмент создания
@@ -178,6 +179,9 @@ services:
       ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       ENABLE_SALES_CALENDAR: ${ENABLE_SALES_CALENDAR:-false}
       ENABLE_SALES_DRAFT: ${ENABLE_SALES_DRAFT:-false}
+      # «Новости города» «Продаж» (spec 0100 §7): вкладка — здесь, ленты и оценка — воркер.
+      ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
+      NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
@@ -368,6 +372,10 @@ services:
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
       # Чтение ящиков и отправка писем отдела продаж (spec 0100 §3) — тот же адаптер, что у app.
       MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
+      # «Новости города» «Продаж» (spec 0100 §7): ленты читает воркер. Модели `sales` у локального
+      # воркера нет, как и ключа (tests/test_compose_env_passthrough.py): новости — без оценки.
+      ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
+      NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}
     depends_on:
       db:
         condition: service_healthy

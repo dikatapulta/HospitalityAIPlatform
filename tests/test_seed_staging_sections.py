@@ -205,3 +205,17 @@ async def test_switch_enables_arrival_links_with_opera_reading(
     assert after.prearrival.mailbox == seed.DEMO_RECEPTION_MAILBOX
     assert after.prearrival.document_fields and after.prearrival.request_options
     assert seed._with_arrival_links(after) is after
+
+
+async def test_switch_gives_the_demo_hotel_a_news_feed(
+    staging_switch: None, on_staging: None
+) -> None:
+    """«Новости города» (spec 0100 §7): лента демо-отеля выдуманная, новости даёт Fake; свою
+    ленту отеля сид не трогает, повтор ничего не меняет."""
+    tenant_id = await seed_demo_tenant()
+    await seed_demo_data()
+
+    async with platform_session_scope() as session:
+        after = await load_tenant_config(session, tenant_id)
+    assert after.sales_enabled and after.sales.news_sources == seed.DEMO_NEWS_SOURCES
+    assert seed._with_sales_news(after) is after

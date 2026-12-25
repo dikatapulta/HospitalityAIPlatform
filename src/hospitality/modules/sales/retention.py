@@ -21,6 +21,8 @@
   закрытая задача удаляется через `lost_retention_days` после «Готово» — рабочая пометка, не
   сделка.
 - **План менеджера** — через `client_retention_days` после конца месяца плана (spec 0108 §5).
+- **Новости города** — через `NEWS_RETENTION_DAYS` от дня, когда новость увидели (spec 0100 §7);
+  запрос, созданный из новости, живёт своим сроком. Срок постоянный, идёт всегда.
 
 Сроки отеля не читаются (конфиг не задан, дрейф) — шаги с ними пропускаются с WARNING: срок
 неизвестен, короче него не стираем (канон `memos/retention.py`). Сроки витрины и замещений —
@@ -43,6 +45,7 @@ from hospitality.modules.sales.group_retention import enforce_rooming_retention
 from hospitality.modules.sales.mail_retention import enforce_mail_retention
 from hospitality.modules.sales.models import SalesInquiry, SalesSubstitution
 from hospitality.modules.sales.money_models import SalesReceipt, SalesReceiptAllocation
+from hospitality.modules.sales.news_ingest import delete_old_news
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.scrub import (
     clear_remember,
@@ -90,6 +93,8 @@ class SalesRetention(NamedTuple):
     # Закрытые задачи и планы менеджеров по своим срокам (#1514).
     tasks_deleted: int = 0
     targets_deleted: int = 0
+    # Новости города (spec 0100 §7, #1524).
+    news_deleted: int = 0
 
 
 def _had_deal() -> ColumnElement[bool]:
@@ -150,6 +155,7 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
         rooming_rows_deleted=rooming,
         tasks_deleted=tasks,
         targets_deleted=targets,
+        news_deleted=await delete_old_news(now),
     )
 
 

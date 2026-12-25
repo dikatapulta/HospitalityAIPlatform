@@ -14,7 +14,7 @@ import enum
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import (
     Boolean,
@@ -59,6 +59,11 @@ class InquirySource(enum.StrEnum):
     LINKEDIN = "linkedin"
     NEWS = "news"
     OTHER = "other"
+
+
+# Запрос, который отдел нашёл сам: клиент ещё не писал, и его ответа никто не ждёт — норма
+# первого ответа к нему не относится.
+OUTBOUND_SOURCES: Final = frozenset({InquirySource.LINKEDIN, InquirySource.NEWS})
 
 
 class InquiryStatus(enum.StrEnum):

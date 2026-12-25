@@ -73,6 +73,7 @@ ZERO_ALLOWED = frozenset(
         "worker_pms_sync_interval_seconds",
         "worker_timesheet_sync_interval_seconds",
         "worker_mailbox_sync_interval_seconds",
+        "worker_sales_news_interval_seconds",
         "worker_payment_reconcile_interval_seconds",
         "llm_retry_backoff_base_seconds",
         "llm_tenant_daily_budget_usd",

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.client_models import SalesAgreement, SalesClient
 from hospitality.modules.sales.models import (
+    OUTBOUND_SOURCES,
     InquiryStatus,
     SalesInquiry,
     SalesMilestone,
@@ -104,7 +105,10 @@ async def _gone(session: AsyncSession, task: SalesTask, inquiry: SalesInquiry | 
     if task.rule in (TaskRule.FIRST_REPLY, TaskRule.UNASSIGNED):
         if inquiry is None or final or inquiry.first_reply_at is not None:
             return True
-        return task.rule is TaskRule.UNASSIGNED and inquiry.manager_user_id is not None
+        if task.rule is TaskRule.FIRST_REPLY:
+            # Тем же условием `task_rules._reply_wants` новую не ставит: отдел нашёл запрос сам.
+            return inquiry.manager_user_id is not None and inquiry.source in OUTBOUND_SOURCES
+        return inquiry.manager_user_id is not None
     if task.rule is TaskRule.CLIENT_SILENT:
         quote = await session.get(SalesQuote, subject)
         return final or quote is None or quote.status is not QuoteStatus.SENT
