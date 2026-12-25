@@ -8,21 +8,27 @@
 2. до дня заезда по поясу отеля — `too_early`: ни сессии, ни модели, ни счёта попыток;
 3. комната под лимитом по паре «отель, комната» — `locked` (ступень как у кода, но
    тратит её только неверный номер — канон ссылки привязки #415);
-4. `guests_api.attach_arrival_link`: проживания брони нет — `not_in_house`, попытка не
-   считается (но было и ушло — `expired`); не та комната — `wrong_room`, +1 попытка и
-   ступень комнаты, на пределе отеля ссылка запирается; код перевыпущен — ссылка гаснет,
-   `expired`; иначе — сессия гостя `ok`.
-Счёт попыток — атомарным `UPDATE … RETURNING`: два устройства разом не обходят предел
-больше, чем на число одновременных запросов. В логах — id приглашения, без брони и токена.
+4. попытка занимает место в пределе ссылки ДО ответа `guests` — резерв атомарным
+   `UPDATE … RETURNING` (канон входа в кабинет, `shared/ratelimit.py`, #1133): иначе
+   параллельная пачка догадок видела бы незапертую ссылку и проходила мимо замка. Места
+   нет: ссылка заперта — `locked`; занято попытками в пути (семья входит разом) — ждём
+   их исхода, недолго;
+5. `guests_api.attach_arrival_link`: не та комната — `wrong_room`, резерв остаётся
+   попыткой, +1 ступень комнаты; резерв на пределе отеля запирает ссылку — `locked`.
+   Иной исход резерв возвращает: проживания брони нет — `not_in_house` (но было и ушло —
+   `expired`); код перевыпущен — ссылка гаснет, `expired`; иначе — сессия гостя `ok`.
+   Сбой посреди входа резерв не возвращает: он считается неверной попыткой.
+В логах — id приглашения, без брони и токена.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import secrets
 import uuid
 
-from sqlalchemy import case, literal, select, update
+from sqlalchemy import select, update
 
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.prearrival.models import (
@@ -38,7 +44,7 @@ from hospitality.modules.prearrival.schemas import (
 )
 from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.shared.config import get_settings
-from hospitality.shared.db import UTCDateTime, platform_session_scope, session_scope, utc_now
+from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_prearrival_binding
@@ -53,6 +59,10 @@ ERR_PREARRIVAL_LINKS_DISABLED = "ERR-PREARRIVAL-003"
 
 # Ступень лимита по паре «отель, комната»: ключ Redis и метка `guest_rate_limited_total`.
 ROOM_LIMIT_SCOPE = "prearrival_room"
+
+# Ожидание места в пределе ссылки, занятого попытками в пути: шаг и число шагов (до 2 с).
+_RESERVE_STEP_SECONDS = 0.05
+_RESERVE_STEPS = 40
 
 
 def hash_arrival_token(token: str) -> str:
@@ -124,6 +134,10 @@ async def enter_by_arrival_link(data: ArrivalLinkEntry) -> ArrivalLinkEntryResul
         )
     if not await _room_has_budget(room_number):
         return _finish(invite, ArrivalEntryOutcome.LOCKED)
+    limit = config.prearrival.room_attempts
+    reserved = await _reserve_attempt(link.id, limit=limit)
+    if reserved is None:
+        return _finish(invite, ArrivalEntryOutcome.LOCKED)
     attached = await guests_api.attach_arrival_link(
         guests_api.ArrivalLinkAttach(
             token_hash=token_hash,
@@ -136,16 +150,17 @@ async def enter_by_arrival_link(data: ArrivalLinkEntry) -> ArrivalLinkEntryResul
         )
     )
     outcome = attached.outcome
+    if outcome == guests_api.ArrivalAttachOutcome.WRONG_ROOM:
+        await _spend_room_budget(room_number)
+        if reserved < limit:
+            return _finish(invite, ArrivalEntryOutcome.WRONG_ROOM)
+        await _lock(link.id)
+        return _finish(invite, ArrivalEntryOutcome.LOCKED)
+    await _refund_attempt(link.id)
     if outcome == guests_api.ArrivalAttachOutcome.ATTACHED and attached.grant is not None:
         await _remember_attach(invite.id, attached.grant.stay_id)
         result = _finish(invite, ArrivalEntryOutcome.OK)
         return result.model_copy(update={"grant": attached.grant})
-    if outcome == guests_api.ArrivalAttachOutcome.WRONG_ROOM:
-        locked = await _count_wrong_room(link.id, limit=config.prearrival.room_attempts)
-        await _spend_room_budget(room_number)
-        return _finish(
-            invite, ArrivalEntryOutcome.LOCKED if locked else ArrivalEntryOutcome.WRONG_ROOM
-        )
     if outcome == guests_api.ArrivalAttachOutcome.NOT_IN_HOUSE:
         if invite.attached_stay_id is None and invite.stay_seen_at is None:
             return _finish(invite, ArrivalEntryOutcome.NOT_IN_HOUSE)
@@ -199,21 +214,54 @@ async def _spend_room_budget(room_number: str) -> None:
         )
 
 
-async def _count_wrong_room(link_id: uuid.UUID, *, limit: int) -> bool:
-    """+1 неверная попытка; вернуть True, если ссылка теперь заперта."""
-    now = utc_now()
-    attempts = ArrivalLink.room_attempts + 1
+async def _reserve_attempt(link_id: uuid.UUID, *, limit: int) -> int | None:
+    """Занять попытку в пределе ссылки до ответа `guests`; вернуть её номер, None — заперта.
+
+    Номер — счёт ссылки вместе с этой попыткой: неверная с номером на пределе запирает
+    ссылку. Место занято попытками в пути, а замка нет — ждём их исхода: верные номера
+    вернут места, и семья, входящая разом, в предел не упрётся. Не дождались — `locked`:
+    место держит сбой посреди входа или пачка, которая вот-вот ссылку запрёт.
+    """
+    for _ in range(_RESERVE_STEPS):
+        async with session_scope() as session:
+            reserved = await session.scalar(
+                update(ArrivalLink)
+                .where(
+                    ArrivalLink.id == link_id,
+                    ArrivalLink.locked_at.is_(None),
+                    ArrivalLink.room_attempts < limit,
+                )
+                .values(room_attempts=ArrivalLink.room_attempts + 1)
+                .returning(ArrivalLink.room_attempts)
+            )
+            if reserved is not None:
+                return int(reserved)
+            locked_at = await session.scalar(
+                select(ArrivalLink.locked_at).where(ArrivalLink.id == link_id)
+            )
+        if locked_at is not None:
+            return None
+        await asyncio.sleep(_RESERVE_STEP_SECONDS)
+    return None
+
+
+async def _refund_attempt(link_id: uuid.UUID) -> None:
+    """Вернуть резерв: исход не «не та комната» попыткой не считается."""
     async with session_scope() as session:
-        locked_at = await session.scalar(
+        await session.execute(
+            update(ArrivalLink)
+            .where(ArrivalLink.id == link_id, ArrivalLink.room_attempts > 0)
+            .values(room_attempts=ArrivalLink.room_attempts - 1)
+        )
+
+
+async def _lock(link_id: uuid.UUID) -> None:
+    async with session_scope() as session:
+        await session.execute(
             update(ArrivalLink)
             .where(ArrivalLink.id == link_id, ArrivalLink.locked_at.is_(None))
-            .values(
-                room_attempts=attempts,
-                locked_at=case((attempts >= limit, literal(now, UTCDateTime())), else_=None),
-            )
-            .returning(ArrivalLink.locked_at)
+            .values(locked_at=utc_now())
         )
-    return locked_at is not None
 
 
 async def _remember_attach(invite_id: uuid.UUID, stay_id: uuid.UUID) -> None:
