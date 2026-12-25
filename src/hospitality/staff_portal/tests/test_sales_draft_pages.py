@@ -29,7 +29,7 @@ from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.staff_sales_access import set_member_sales_access
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
-from hospitality.shared.ports.mailbox import IncomingMail
+from hospitality.shared.ports.mailbox import IncomingMail, MailboxPort, set_mailbox
 from hospitality.staff_portal import ai_consent, sales_draft
 from hospitality.staff_portal.sales_draft_api import get_sales_draft_provider
 from hospitality.staff_portal.tests.conftest import (
@@ -332,7 +332,7 @@ FROM_LETTER = {"letter": "client_letter"}
 CLIENT_TEXT = f"Марина, нас 38 гостей. Можно ли поздний выезд? {CONTACT}, +7 701 000 00 00"
 
 
-class MailboxJournal(Protocol):
+class MailboxJournal(MailboxPort, Protocol):
     def deliver(self, tenant_id: uuid.UUID, mailbox: str, mail: IncomingMail) -> None: ...
 
 
@@ -462,14 +462,18 @@ async def test_mode_is_closed_without_its_switch_and_on_the_hotel_copy(
         draft_env.setenv("SENTRY_ENVIRONMENT", "pilot")
         get_settings.cache_clear()
     application = create_app()
+    set_mailbox(fake_mailbox)  # `create_app` поставил свой ящик: без этого письма в карточке нет
     provider = _answer_with(application, MockTurn(text="Здравствуйте!"))
     async with AsyncClient(
         transport=ASGITransport(app=application), base_url="https://test"
     ) as client:
         card = await _card_with_letter(client, portal_hotel, fake_mailbox)
         page = (await client.get(card.href)).text
+        assert "нас 38 гостей" in page  # письмо в карточке есть — дело не в нём
         assert BUTTON in page and BY_LETTER not in page
-        assert (await card.propose(**FROM_LETTER)).status_code == 404
+        refused = await card.propose(**FROM_LETTER)
+        assert refused.status_code == 404
+        assert "ERR-SALES-001" not in refused.text  # «письма нет» — тоже 404
     assert provider.calls == []
 
 
