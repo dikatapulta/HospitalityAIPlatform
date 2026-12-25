@@ -183,3 +183,22 @@ async def test_switch_enables_shift_handover_with_made_up_banks(
     assert rules.signatures_enabled and rules.colleague_confirm_enabled
     assert set(rules.pms_payment_codes) == set(seed.DEMO_PMS_PAYMENT_CODES)
     assert set(rules.pms_payment_codes.values()) == set(seed.DEMO_HANDOVER_BANKS)
+
+
+async def test_switch_enables_arrival_links_with_opera_reading(
+    staging_switch: None, on_staging: None
+) -> None:
+    """Флаг ссылок заезда — внутри блока и стоит на чтении Opera (spec 0101 §2): сид включает
+    оба; повтор сида ничего не меняет."""
+    tenant_id = await seed_demo_tenant()
+    async with platform_session_scope() as session:
+        before = await load_tenant_config(session, tenant_id)
+    assert (before.pms_source, before.prearrival.links_enabled) == ("manual", False)
+
+    await seed_demo_data()
+
+    async with platform_session_scope() as session:
+        after = await load_tenant_config(session, tenant_id)
+    assert (after.pms_source, after.prearrival.links_enabled) == ("opera_report", True)
+    assert after.prearrival.messages == "off"  # письма гостям сид не включает
+    assert seed._with_arrival_links(after) is after

@@ -18,6 +18,9 @@
    .exam-assigned-start[data-assignment][data-topic] — «Начать экзамен» назначенного (spec 0072 §3);
    .mentor-source[data-article] — номер статьи для «Неточность в статье» под проверкой и
    #mentor-flags-state (static/mentor_flags.js, spec 0072 §6).
+   Голос «Тренировки» (spec 0110 §5) — только когда он открыт сотруднику (voice): #voice-answer,
+   #voice-status, шаблон кнопки #voice-listen и #mentor-voice-state (static/mentor_voice.js);
+   кнопка отправки тогда подписана «Проверить» — так её называет подсказка после записи.
    У экзамена ленты прошлых вопросов нет — их не хранят. #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
@@ -140,12 +143,25 @@
       <textarea id="mentor-text" rows="1" maxlength="{{ max_chars }}" required aria-label="Ответ"
                 placeholder="Ваш ответ…"></textarea>
       {% endif %}
+      {% if voice %}
+      <button type="submit" id="mentor-send" class="btn btn-primary"{% if not has_codex %} disabled{% endif %}>{{ check_button }}</button>
+      {% else %}
       <button type="submit" id="mentor-send" class="btn btn-primary mentor-send" aria-label="Отправить"{% if not has_codex %} disabled{% endif %}>{{ icon("arrow-up", 18) }}</button>
+      {% endif %}
     </form>
+    {% if voice %}
+    <div class="mentor-voice">
+      <button type="button" id="voice-answer" class="btn btn-secondary mentor-voice-answer" aria-pressed="false" hidden>{{ icon("mic", 18) }}<span>{{ voice.texts.answer }}</span></button>
+      <p id="voice-status" class="mentor-voice-status" role="status">{{ voice_notice }}</p>
+    </div>
+    <template id="voice-listen"><button type="button" class="btn btn-quiet mentor-listen">{{ icon("sound", 16) }}<span>{{ voice.texts.listen }}</span></button></template>
+    {% endif %}
   </div>
 </section>
 {% if flags %}<script type="application/json" id="mentor-flags-state">{{ flags | tojson }}</script>
 <script src="/staff/static/mentor_flags.js?v={{ mentor_flags_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/mentor_chat.js?v={{ mentor_chat_js_version }}" defer></script>
 {% if mode == "exam" %}<script src="/staff/static/mentor_exam.js?v={{ mentor_exam_js_version }}" defer></script>{% endif %}
+{% if voice %}<script type="application/json" id="mentor-voice-state">{{ voice | tojson }}</script>
+<script src="/staff/static/mentor_voice.js?v={{ mentor_voice_js_version }}" defer></script>{% endif %}
 {% endblock %}

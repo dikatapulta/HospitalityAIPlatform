@@ -1,0 +1,33 @@
+{# Листки по броням (spec 0101 §5; контекст — arrival_slips.sheets_context). Ответ на кнопку
+   печати страницы «Заселение»: QR видны один раз, поэтому страница же их и печатает —
+   static/arrival_slips.js открывает печать сам, кнопка повторяет. На бумаге — только
+   .slip-sheet (@media print в checkin.css): страница на .slip-sheet, на листке — номер
+   брони и QR, линия отреза пунктиром. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Листки по броням — {{ tenant_name }}{% endblock %}
+{% block brand %}Листки по броням · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/checkin.css?v={{ checkin_css_version }}">{% endblock %}
+{% block page_class %} page-slips{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Листки по броням</h1>
+    <p class="page-sub">Листков: <span class="num">{{ count }}</span>. Не закрывайте страницу, пока они не напечатаны: второй раз эти QR не покажем.</p>
+  </div>
+  <button type="button" class="btn btn-primary" data-print-slips>{{ icon("doc", 18) }}Напечатать</button>
+</header>
+<div class="slips">
+  {% for sheet in sheets %}
+  <section class="slip-sheet">
+    {% for slip in sheet %}
+    <article class="slip">
+      <p class="slip-booking num">Booking {{ slip.booking_ref }}</p>
+      <div class="slip-qr">{{ slip.qr_svg | safe }}</div>
+    </article>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+<script src="/staff/static/arrival_slips.js?v={{ arrival_slips_js_version }}" defer></script>
+{% endblock %}

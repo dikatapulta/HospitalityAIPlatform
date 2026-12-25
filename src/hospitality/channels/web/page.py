@@ -499,7 +499,10 @@ def render_preview(
 # Страница ссылки привязки с листка (spec 0033 §6): тот же экран согласия, что у
 # ввода кода, но вместо поля кода — одна кнопка. Сессия рождается ТОЛЬКО по нажатию
 # (POST …/session): открытие страницы — не согласие; после успеха гость уезжает в
-# обычный чат (/g/{slug}/{room}).
+# обычный чат (/g/{slug}/{room}). Ссылка заезда (spec 0101 §4, `arrival/page.py`) — та же
+# страница со своим текстом, полем комнаты и адресом отправки: поле есть — номер уходит
+# в теле; поля нет, а сессия браузера за это время погасла (401) — страница открывается
+# заново и спросит номер.
 _BIND_PAGE: Final = (
     tight_html(_HEAD + _GATE)
     + """</div></div>
@@ -507,15 +510,20 @@ _BIND_PAGE: Final = (
 "use strict";
 const button = document.getElementById("enter");
 const error = document.getElementById("bind-error");
+const room = document.getElementById("room");
+if (room) room.addEventListener("keydown", (e) => { if (e.key === "Enter") button.click(); });
 button.addEventListener("click", async () => {
+  if (room && !room.value.trim()) { room.focus(); return; }
   button.disabled = true; button.setAttribute("aria-busy", "true");
   try {
     let data = null;
     let ok = false;
     let down = true;
     try {
-      const response = await fetch(location.pathname + "/session", {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      const response = await fetch(location.pathname + "__ENDPOINT__", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(room ? {room_number: room.value.trim()} : {})});
+      if (response.status === 401 && !room) { location.reload(); return; }
       ok = response.ok;
       down = response.status >= 500;
       try { data = await response.json(); } catch (e) { /* не-JSON — ниже */ }
@@ -543,8 +551,14 @@ def render_bind(
     look: GuestChatLook | None = None,
     logo_url: str | None = None,
     reception_room_dial: str | None = None,
+    lead: str = _BIND_LEAD,
+    room_field: str = "",
+    endpoint: str = "/session",
 ) -> str:
-    """HTML страницы ссылки привязки с листка (spec 0033 §6); вид — как у чата."""
+    """HTML страницы ссылки привязки с листка (spec 0033 §6); вид — как у чата.
+
+    `lead`, `room_field` и `endpoint` меняет ссылка заезда (`arrival/page.py`).
+    """
     return (
         _shell(
             _BIND_PAGE,
@@ -557,8 +571,9 @@ def render_bind(
             tenant_slug=tenant_slug,
         )
         .replace("__APP__", "")
-        .replace("__LEAD__", html.escape(_BIND_LEAD))
-        .replace("__CODE_FIELD__", "")
+        .replace("__LEAD__", html.escape(lead))
+        .replace("__CODE_FIELD__", room_field)
+        .replace("__ENDPOINT__", endpoint)
         .replace(
             "__BIND_ERROR__", '<p class="field-error" id="bind-error" role="alert" hidden></p>'
         )

@@ -1,16 +1,19 @@
-"""Отчёты Opera для раздела «Продажи»: наличие по категориям и блоки групп (spec 0100 §2).
+"""Отчёты Opera для раздела «Продажи»: наличие по категориям, блоки групп и выручка по
+источникам (spec 0100 §2).
 
-Типы порта `PmsPort` (`shared/ports/pms.py`): методы `fetch_availability_by_type` и
-`fetch_blocks` отдают их, адаптеры — `integrations/pms/`. Свой файл, а не строки в `pms.py`:
-у порта пять читателей, а эти типы читает только модуль `sales`.
+Типы порта `PmsPort` (`shared/ports/pms.py`): методы `fetch_availability_by_type`,
+`fetch_blocks` и `fetch_production` отдают их, адаптеры — `integrations/pms/`. Свой файл,
+а не строки в `pms.py`: у порта пять читателей, а эти типы читает только модуль `sales`.
 
 Имён, броней и гостей нет ни в одном: наличие — ночь, категория номера (код Opera)
 и сколько свободно для продажи; блок — код, даты, состояние, срок снятия и числа
-по категориям (ADR-004). Чего отчёт Opera не отдаёт, того в снимке нет: `None`.
+по категориям (ADR-004); выручка — месяц, сегмент, источник и компания или агентство, частные
+лица — без имени, одной строкой. Чего отчёт Opera не отдаёт, того в снимке нет: `None`.
 
 Снимки проверяют себя при создании, как снимок проживаний: адаптер не может отдать ядру
 ночь дважды, дыру в ночах или категорию, которой у какой-то ночи нет, — «нет строки» не значит
-«мест нет»; блок с выездом раньше заезда, блок дважды, категорию блока дважды.
+«мест нет»; блок с выездом раньше заезда, блок дважды, категорию блока дважды; строку выручки
+дважды или месяц не с первого числа.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from itertools import groupby, pairwise
 from typing import Final
 
@@ -25,6 +29,9 @@ from typing import Final
 MAX_ROOM_TYPE_LENGTH: Final = 20
 MAX_BLOCK_CODE_LENGTH: Final = 20
 MAX_BLOCK_STATUS_LENGTH: Final = 20
+# Коды сегмента и источника — тоже до 20; компания или агентство — название из профиля Opera.
+MAX_PRODUCTION_CODE_LENGTH: Final = 20
+MAX_COMPANY_LENGTH: Final = 100
 
 
 def _check_code(value: str, limit: int, name: str) -> None:
@@ -145,3 +152,53 @@ class PmsBlockSnapshot:
         codes = [block.block_code for block in self.blocks]
         if len(codes) != len(set(codes)):
             raise ValueError("block_code repeats within one snapshot")
+
+
+@dataclass(frozen=True)
+class PmsProductionRow:
+    """Ночи и выручка номеров за месяц по сегменту, источнику и компании или агентству.
+
+    `month` — первое число месяца; `segment` и `source` — коды справочников Opera отеля (что они
+    значат, решает читатель); `company` — `None` у частных лиц: имён в отчёте нет (ADR-004).
+    `revenue` — в валюте отеля, бывает отрицательной (сторно).
+    """
+
+    month: date
+    segment: str
+    source: str
+    company: str | None
+    room_nights: int
+    revenue: Decimal
+
+    def __post_init__(self) -> None:
+        if self.month.day != 1:
+            raise ValueError("month must be the first day of a month")
+        _check_code(self.segment, MAX_PRODUCTION_CODE_LENGTH, "segment")
+        _check_code(self.source, MAX_PRODUCTION_CODE_LENGTH, "source")
+        if self.company is not None:
+            _check_code(self.company, MAX_COMPANY_LENGTH, "company")
+        if self.room_nights < 0:
+            raise ValueError("room_nights must not be negative")
+        if not self.revenue.is_finite():
+            raise ValueError("revenue must be a finite amount")
+
+
+@dataclass(frozen=True)
+class PmsProduction:
+    """Выручка по источникам, принятая в `taken_at` (UTC): строки всех месяцев файла.
+
+    Месяца в файле нет — о нём ничего не известно, это не «ноль ночей» (`months`).
+    """
+
+    taken_at: datetime
+    rows: tuple[PmsProductionRow, ...]
+
+    def __post_init__(self) -> None:
+        _check_utc(self.taken_at)
+        keys = [(row.month, row.segment, row.source, row.company) for row in self.rows]
+        if len(keys) != len(set(keys)):
+            raise ValueError("month, segment, source and company repeat within one snapshot")
+
+    @property
+    def months(self) -> frozenset[date]:
+        return frozenset(row.month for row in self.rows)

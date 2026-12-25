@@ -170,6 +170,12 @@ class TenantConfig(RequestSettings):
         default=DEFAULT_MENTOR_EXAM_QUESTION_COUNT, ge=1, le=_MAX_MENTOR_EXAM_QUESTION_COUNT
     )
     mentor_exam_pass_percent: int = Field(default=DEFAULT_MENTOR_EXAM_PASS_PERCENT, ge=1, le=100)
+    # Голос в «Тренировке» и «Кодексе» «Наставника» (spec 0110 §5): `false` — кнопок нет,
+    # маршруты голоса отвечают 404. Без `mentor_enabled` не значит ничего. Включают руками
+    # по слову основателя после подписанной строки Перечня и согласий работников (§8), когда
+    # на сервере отеля работает сервис речи (`SPEECH_BACKEND`). В профиле отеля его нет —
+    # онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1 (§6).
+    mentor_voice_enabled: bool = False
     # Раздел кабинета «Предложить идею» (spec 0071 §2): `false` — пункта меню нет,
     # маршруты отвечают 404. Независим от `mentor_enabled` — кодекс не нужен.
     # Включают руками по подписанному допсоглашению и уведомлению сотрудников (§10) на
