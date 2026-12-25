@@ -117,6 +117,15 @@ SELECT article_number, created_at FROM mentor_article_flags
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY created_at;
 ```
 
+И «Урок дня» — расписание повторений и уроки за 30 дней (таблицы — с миграции 0150):
+
+```sql
+SELECT article_number, step, correct_streak, due_on, last_grade, last_shown_on FROM mentor_lesson_items
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY article_number;
+SELECT lesson_on, articles FROM mentor_lesson_days
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY lesson_on;
+```
+
 ## 4. Исправление имени
 
 Сотрудник работает — менеджер: «Сотрудники» → «Изменить» → «Имя» (#1335), строка «Изменено имя» ляжет
@@ -168,17 +177,28 @@ WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>' AND signer_name IS NOT
 §2.4): раздел закрывается сразу, а данные этим не удаляются — их удаляет этот параграф по его
 письменному указанию (§1). Сверить счётчики с §3.
 
-«Наставник»: диалоги «Спросить» и «Тренировки», оценки «Тренировки», экзамены
+«Наставник»: диалоги «Спросить», «Тренировки» и «Урока дня», оценки «Тренировки», экзамены
 ([spec 0048](../specs/0048-mentor.md) §12) и отметки «Неточность в статье»
 ([spec 0072](../specs/0072-mentor-exam-rollout.md) §6):
 
 ```sql
 BEGIN;
 DELETE FROM mentor_conversations WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>'
-  AND mode IN ('ask', 'quiz');
+  AND mode IN ('ask', 'quiz', 'lesson');
 DELETE FROM mentor_quiz_answers WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 DELETE FROM mentor_exam_attempts WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 DELETE FROM mentor_article_flags WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+COMMIT;
+```
+
+Расписание повторений и дни «Урока дня» ([spec 0114](../specs/0114-mentor-daily-lesson.md) §10) —
+отдельным блоком: таблицы есть с миграции 0150, и на более ранней версии ошибка «relation does not
+exist» откатила бы удаление выше:
+
+```sql
+BEGIN;
+DELETE FROM mentor_lesson_items WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_lesson_days WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 COMMIT;
 ```
 

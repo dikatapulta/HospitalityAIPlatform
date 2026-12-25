@@ -46,12 +46,14 @@ class ConversationMode(enum.StrEnum):
 
     `idea` и `interview` — «Предложить идею» (spec 0071): отправленная карточка
     закрывает диалог, следующая идея начинает новый. `ask` и `quiz` не закрываются.
+    `lesson` — «Урок дня» (spec 0114 §6), тоже не закрывается.
     """
 
     ASK = "ask"
     QUIZ = "quiz"
     IDEA = "idea"
     INTERVIEW = "interview"
+    LESSON = "lesson"
 
 
 class MessageRole(enum.StrEnum):
