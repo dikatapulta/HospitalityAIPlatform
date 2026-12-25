@@ -9,24 +9,25 @@ ERR-HANDOVER-004, не старший — 403 ERR-HANDOVER-005. Исправле
 (`timesheet_month_api.py`, `static/memo_confirm.js`): `begin` отдаёт вызов, `complete`
 принимает ключ устройства или пароль. Тем же окном подписывают смену в своей сессии
 (намерение `sign`, spec 0103 §6, #1564): номер редакции, которую человек видел, и замечание
-принимающего. В логах — id, без сумм и имён.
+принимающего. Подпись коллеги на общем экране (`sign_here`, #1565) — тот же путь, но только
+паролем подписанта; уведомление ему — после ответа. В логах — id, без сумм и имён.
 """
 
 from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, Self
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, BackgroundTasks, Request
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hospitality.modules.shift_handover import api as handover_api
 from hospitality.platform import staff_auth
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.clientip import client_ip
-from hospitality.staff_portal import browser, handover_cash
+from hospitality.staff_portal import browser, handover_cash, handover_colleague
 from hospitality.staff_portal.memos_confirm_body import ConfirmAnswer
 
 router = APIRouter(prefix="/{tenant_slug}/api/handover", tags=["staff-portal"])
@@ -69,7 +70,17 @@ class SignIntent(BaseModel):
     remark: str = Field(default="", max_length=handover_api.MAX_REMARK_CHARS)
 
 
-Intent = Annotated[CorrectIntent | SignIntent, Field(discriminator="kind")]
+class SignHereIntent(BaseModel):
+    """«Подписать здесь паролем» (#1565): подписант — не вошедший, а выбранный из состава."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: Literal["sign_here"] = "sign_here"
+    signer: uuid.UUID
+    revision: int = Field(ge=1)
+    remark: str = Field(default="", max_length=handover_api.MAX_REMARK_CHARS)
+
+
+Intent = Annotated[CorrectIntent | SignIntent | SignHereIntent, Field(discriminator="kind")]
 
 
 class BeginBody(BaseModel):
@@ -80,6 +91,12 @@ class BeginBody(BaseModel):
 
 class CompleteBody(ConfirmAnswer):
     intent: Intent
+
+    @model_validator(mode="after")
+    def _colleague_only_by_password(self) -> Self:
+        if isinstance(self.intent, SignHereIntent) and self.password is None:
+            raise ValueError("sign_here is confirmed by password only")
+        return self
 
 
 def _status(handover: handover_api.HandoverRead) -> dict[str, str]:
@@ -128,6 +145,11 @@ async def begin_handover_correction(
         started = await handover_api.begin_signature(
             staff, handover_id, intent.revision, intent.remark
         )
+    elif isinstance(body.intent, SignHereIntent):
+        here = body.intent
+        started = await handover_api.begin_colleague_signature(
+            staff, handover_id, here.signer, here.revision, here.remark
+        )
     else:
         started = await handover_api.begin_correction(staff, handover_id)  # причину — `complete`
     return {"challenge_id": started.challenge_id, "options": started.options_json}
@@ -135,9 +157,23 @@ async def begin_handover_correction(
 
 @router.post("/{handover_id}/complete", summary="Касса: исправление или подпись — ключ, пароль")
 async def complete_handover_correction(
-    request: Request, handover_id: uuid.UUID, body: CompleteBody
+    request: Request, handover_id: uuid.UUID, body: CompleteBody, background: BackgroundTasks
 ) -> dict[str, str]:
     staff = await _staff(request)
+    if isinstance(body.intent, SignHereIntent):
+        here = body.intent
+        assert body.password is not None  # валидатор тела
+        signed = await handover_api.complete_colleague_signature(
+            staff,
+            handover_id,
+            here.signer,
+            here.revision,
+            here.remark,
+            challenge_id=body.challenge_id,
+            password=body.password,
+        )
+        background.add_task(handover_colleague.notify_signature, staff, here.signer, signed)
+        return _status(signed)
     answer: handover_api.PasskeyAnswer | handover_api.PasswordAnswer
     if body.credential is not None:
         answer = handover_api.PasskeyAnswer(

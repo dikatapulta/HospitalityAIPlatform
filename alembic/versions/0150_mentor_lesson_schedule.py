@@ -1,7 +1,7 @@
 """mentor: расписание «Урока дня» — назначения, повторения и дни
 
 Revision ID: 0150
-Revises: 0148
+Revises: 0149
 Create Date: 2026-12-25
 
 Spec 0114 §3–5 и §10 (issue #1617), PR 1:
@@ -28,7 +28,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0150"
-down_revision = "0148"
+down_revision = "0149"
 branch_labels = None
 depends_on = None
 

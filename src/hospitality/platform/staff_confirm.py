@@ -21,6 +21,10 @@
 Чем устройство проверило владельца — лицом, отпечатком или кодом, — WebAuthn не
 сообщает, и доказательство этого не утверждает.
 
+Подтверждение коллеги — паролем другого сотрудника на общем экране, не меняя вошедшего, —
+`staff_confirm_colleague.py`: тот же предмет, вызов и доказательство; доступно только
+действиям с `ConfirmationSubject.shared_screen`.
+
 В логах — учётка, id ключа, действие и id записи; ни содержимого, ни имён.
 """
 
@@ -105,6 +109,9 @@ class ConfirmationSubject(BaseModel):
     record_id: uuid.UUID
     action: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # Модуль объявил действие допускающим общий экран (`staff_confirm_colleague`, ADR-034 п. 4).
+    # В хэш подтверждаемого не входит: это правило способа, а не содержимое.
+    shared_screen: bool = False
 
     def digest(self) -> bytes:
         # Поля фиксированного формата без перевода строки — склейка однозначна.
@@ -133,7 +140,8 @@ class ConfirmationProof(BaseModel):
 
     Байтовые поля — base64url. У способа `passkey` заполнены все поля ключа,
     у `password` — ни одного; `password_reset_at` — только у `password`: когда
-    нынешний пароль задан по ссылке нового пароля (spec 0077 §4), иначе None."""
+    нынешний пароль задан по ссылке нового пароля (spec 0077 §4), иначе None.
+    `session_user_id` — подтверждение коллеги: в чьей сессии введён пароль; None — в своей."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -148,6 +156,7 @@ class ConfirmationProof(BaseModel):
     rp_id: str | None = None
     origin: str | None = None
     password_reset_at: AwareDatetime | None = None
+    session_user_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _fields_match_method(self) -> Self:
@@ -164,6 +173,8 @@ class ConfirmationProof(BaseModel):
             raise ValueError("passkey proof needs every passkey field")
         if self.method is ConfirmationMethod.PASSKEY and self.password_reset_at is not None:
             raise ValueError("passkey proof carries no password reset time")
+        if self.method is ConfirmationMethod.PASSKEY and self.session_user_id is not None:
+            raise ValueError("passkey proof is given only in the signer's own session")
         if self.method is ConfirmationMethod.PASSWORD and any(
             field is not None for field in passkey_fields
         ):
@@ -179,10 +190,25 @@ def _ceremony_key(challenge_id: str) -> str:
     return f"staff_confirm:{challenge_id}"
 
 
-def _require_own_tenant(staff: StaffContext, subject: ConfirmationSubject) -> None:
+def require_own_tenant(staff: StaffContext, subject: ConfirmationSubject) -> None:
     # Подтверждать можно только запись отеля, в чьём кабинете сотрудник сейчас.
     if subject.tenant_id != staff.tenant_id:
         raise confirmation_refused("foreign_tenant")
+
+
+async def put_challenge(
+    subject: ConfirmationSubject, nonce: bytes, *, user_id: uuid.UUID, session_id: uuid.UUID
+) -> str:
+    """Записать вызов на 5 минут: кто подтверждает, в какой сессии и что; вернуть его id."""
+    challenge_id = bytes_to_base64url(nonce)
+    state = {
+        "user_id": str(user_id),
+        "session_id": str(session_id),
+        "subject": subject.digest().hex(),
+    }
+    if not await put_ceremony(_ceremony_key(challenge_id), state):
+        raise confirmation_refused("unavailable", status_code=503)
+    return challenge_id
 
 
 async def begin_confirmation(
@@ -191,9 +217,8 @@ async def begin_confirmation(
     """Открыть окно подтверждения: одноразовый вызов на 5 минут для этой сессии.
 
     Redis недоступен — ERR-AUTH-017 (503): подтвердить нечем, действие не начинается."""
-    _require_own_tenant(staff, subject)
+    require_own_tenant(staff, subject)
     nonce = secrets.token_bytes(32)
-    challenge_id = bytes_to_base64url(nonce)
     async with platform_session_scope() as session:
         keys = await active_passkeys(session, staff.user_id)
     options_json = None
@@ -213,28 +238,28 @@ async def begin_confirmation(
             user_verification=UserVerificationRequirement.REQUIRED,
         )
         options_json = options_to_json(options)
-    state = {
-        "user_id": str(staff.user_id),
-        "session_id": str(staff.session_id),
-        "subject": subject.digest().hex(),
-    }
-    if not await put_ceremony(_ceremony_key(challenge_id), state):
-        raise confirmation_refused("unavailable", status_code=503)
+    challenge_id = await put_challenge(
+        subject, nonce, user_id=staff.user_id, session_id=staff.session_id
+    )
     return ConfirmationRequest(challenge_id=challenge_id, options_json=options_json)
 
 
-async def _take_challenge(
-    staff: StaffContext, subject: ConfirmationSubject, challenge_id: str
+async def take_challenge(
+    subject: ConfirmationSubject,
+    challenge_id: str,
+    *,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
 ) -> bytes:
     """Погасить вызов и вернуть его случайное число; чужой, истёкший, повторный — отказ."""
     state = await take_ceremony(_ceremony_key(challenge_id))
     if (
         state is None
-        or state.get("user_id") != str(staff.user_id)
-        or state.get("session_id") != str(staff.session_id)
+        or state.get("user_id") != str(user_id)
+        or state.get("session_id") != str(session_id)
         or state.get("subject") != subject.digest().hex()
     ):
-        logger.warning("staff.confirmation_refused", reason="expired", user_id=str(staff.user_id))
+        logger.warning("staff.confirmation_refused", reason="expired", user_id=str(user_id))
         raise confirmation_refused("expired")
     return base64url_to_bytes(challenge_id)
 
@@ -249,8 +274,10 @@ async def confirm_with_passkey(
     """Подтверждение ключом устройства; отказ — ERR-AUTH-017.
 
     Вызов гасится и при отказе: попытка заново — новое окно подтверждения."""
-    _require_own_tenant(staff, subject)
-    nonce = await _take_challenge(staff, subject, challenge_id)
+    require_own_tenant(staff, subject)
+    nonce = await take_challenge(
+        subject, challenge_id, user_id=staff.user_id, session_id=staff.session_id
+    )
     try:
         if len(credential_json) > _MAX_CREDENTIAL_JSON_LENGTH:
             raise ValueError("credential is too long")
@@ -308,7 +335,7 @@ async def confirm_with_passkey(
             rp_id=rp.rp_id,
             origin=rp.origin,
         )
-    _log_confirmed(staff, subject, proof)
+    log_confirmed(staff.user_id, subject, proof)
     return proof
 
 
@@ -325,9 +352,9 @@ async def confirm_with_password(
 
     Пароль проверяется до того, как гасится вызов: ошибся в пароле — вводишь
     снова в том же окне. Отказы: ERR-AUTH-017, исчерпан бюджет — ERR-AUTH-006."""
-    _require_own_tenant(staff, subject)
+    require_own_tenant(staff, subject)
     await require_password(staff, password, client_ip=client_ip, device_token=device_token)
-    await _take_challenge(staff, subject, challenge_id)
+    await take_challenge(subject, challenge_id, user_id=staff.user_id, session_id=staff.session_id)
     # Логина нет — `require_password` уже отказал.
     reset_at = (
         await password_set_by_link_at(staff.user_id, staff.tenant_id, staff.login)
@@ -340,16 +367,17 @@ async def confirm_with_password(
         confirmed_at=utc_now(),
         password_reset_at=reset_at,
     )
-    _log_confirmed(staff, subject, proof)
+    log_confirmed(staff.user_id, subject, proof)
     return proof
 
 
-def _log_confirmed(
-    staff: StaffContext, subject: ConfirmationSubject, proof: ConfirmationProof
+def log_confirmed(
+    user_id: uuid.UUID, subject: ConfirmationSubject, proof: ConfirmationProof
 ) -> None:
     logger.info(
         "staff.action_confirmed",
-        user_id=str(staff.user_id),
+        user_id=str(user_id),
+        session_user_id=str(proof.session_user_id) if proof.session_user_id else None,
         method=proof.method.value,
         passkey_id=str(proof.passkey_id) if proof.passkey_id else None,
         action=subject.action,

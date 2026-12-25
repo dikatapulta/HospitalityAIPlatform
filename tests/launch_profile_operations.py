@@ -76,6 +76,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /legal/privacy/{tenant_slug}": (200, 200),
     "GET /legal/showroom-privacy": (200, 200),
     "GET /metrics": (200, 200),
+    # Отказ от писем до заезда (spec 0101 §6): на копии писем нет, ссылки-заглушки — тоже.
+    "GET /w/{tenant_slug}/b/{token}/letters": (404, 404),
+    "POST /w/{tenant_slug}/b/{token}/letters": (404, 404),
     "GET /showroom/static/{name}": (404, 404),
     "GET /showroom/{tenant_slug}": (404, 404),
     "POST /showroom/{tenant_slug}/access": (422, 422),
@@ -218,6 +221,11 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/mentor/quiz/new": (401, 200),
     "POST /staff/{tenant_slug}/api/mentor/reset": (422, 422),
     "POST /staff/{tenant_slug}/api/mentor/stats/reset": (401, 200),
+    # Голос (spec 0110 §5): на копии `mentor_voice_enabled` выключен. Запись — тело `audio/*`,
+    # пустой JSON этого теста отвергает щит CSRF; выключатель проверяет test_mentor_voice.py.
+    "GET /staff/{tenant_slug}/api/mentor/voice": (401, 404),
+    "POST /staff/{tenant_slug}/api/mentor/voice/speak": (422, 422),
+    "POST /staff/{tenant_slug}/api/mentor/voice/transcribe": (403, 403),
     "POST /staff/{tenant_slug}/api/orders/{request_id}/cancel": (422, 422),
     "POST /staff/{tenant_slug}/api/orders/{request_id}/paid": (401, 404),
     "POST /staff/{tenant_slug}/api/passkey-notice/{passkey_id}/ack": (401, 200),
@@ -356,6 +364,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/chat-look": (303, 200),
     "GET /staff/{tenant_slug}/checkin": (303, 200),
     "POST /staff/{tenant_slug}/checkin": (303, 422),
+    # Листки по броням (spec 0101 §5): на копии ссылки заезда у отеля выключены.
+    "POST /staff/{tenant_slug}/checkin/slip": (303, 404),
+    "POST /staff/{tenant_slug}/checkin/slips": (303, 404),
     "GET /staff/{tenant_slug}/conversations": (404, 404),
     "GET /staff/{tenant_slug}/conversations/{conversation_id}": (404, 404),
     "GET /staff/{tenant_slug}/demo-data": (404, 404),
@@ -439,6 +450,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/turnovers": (404, 404),
     "GET /staff/{tenant_slug}/turnovers/fragment": (404, 404),
     "GET /w/{tenant_slug}/b/{token}": (200, 200),
+    # Ввод номера комнаты по ссылке заезда (spec 0101 §4) — той же настройкой выключен.
+    "POST /w/{tenant_slug}/b/{token}/room": (401, 404),
     "POST /w/{tenant_slug}/b/{token}/session": (403, 403),
     "POST /staff/logout": (303, 303),
 }

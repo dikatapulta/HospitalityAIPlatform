@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import Final
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, Date, cast, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.group_models import SalesRoomingRow, SalesRoomingVersion, SalesSheet
@@ -43,9 +43,9 @@ def _cancelled() -> ColumnElement[bool]:
     return SalesInquiry.status == InquiryStatus.LOST
 
 
-async def enforce_rooming_retention(now: datetime) -> int:
+async def enforce_rooming_retention(now: datetime, zone: tzinfo) -> int:
     """Удалить строки списков групп, выехавших (или отменённых) дольше срока назад; число
-    удалённых. Дата выезда — дата отеля; строгое «раньше» даёт запас в часы его пояса."""
+    удалённых. Дата выезда — день отеля, и граница срока — тоже (§9, #1761)."""
     days = get_settings().messages_retention_days
     cutoff = now - timedelta(days=days)
     due = (
@@ -54,12 +54,11 @@ async def enforce_rooming_retention(now: datetime) -> int:
         .where(
             or_(
                 _cancelled() & (SalesInquiry.closed_at < cutoff),
-                # Без дат выезда — от закрытия: иначе строки закрытой группы жили бы вечно.
+                ~_cancelled() & (SalesInquiry.check_out < cutoff.astimezone(zone).date()),
+                # Без даты выезда — от закрытия: иначе строки закрытой группы жили бы вечно.
                 ~_cancelled()
-                & (
-                    func.coalesce(SalesInquiry.check_out, cast(SalesInquiry.closed_at, Date))
-                    < cutoff.date()
-                ),
+                & SalesInquiry.check_out.is_(None)
+                & (SalesInquiry.closed_at < cutoff),
             )
         )
     )

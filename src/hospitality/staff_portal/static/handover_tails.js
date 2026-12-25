@@ -4,7 +4,8 @@
  * вкладку. Новый хвост — POST {api} {rooms, kind, amount, currency, text}; поле хвоста — POST
  * {api}/{id}/fields {name, value}, когда из поля ушли; примечание — {api}/{id}/notes {text};
  * исход — {api}/{id}/close {outcome}, а у кнопки с data-confirm — окно подтверждения
- * (memo_confirm.js, window.NecturnMemoConfirm.run с intent {kind: "close", outcome});
+ * (memo_confirm.js, window.NecturnMemoConfirm.run с intent {kind: "close", outcome}), у кнопки
+ * с data-colleague — окно коллеги (colleague_confirm.js) с intent {kind: "return_here", signer};
  * «Открыть заново» — {api}/{id}/reopen, «Стереть текст» — {api}/{id}/erase-text. Валюта
  * выбирается только у «Ценностей на хранении», у остальных видов — валюта отеля. После
  * перезагрузки раскрыт тот хвост, с которым работали (#tail-{id}). Тексты — data-msg-*.
@@ -198,6 +199,13 @@
       var action = button.dataset.tailAction;
       if (button.hasAttribute("data-tail-close")) {
         var outcome = button.dataset.outcome;
+        if (button.hasAttribute("data-colleague")) {
+          var returned = await window.NecturnColleagueConfirm.run(base, function (answer) {
+            return { kind: "return_here", signer: answer.signer };
+          });
+          if (returned) reload();
+          return;
+        }
         if (button.hasAttribute("data-confirm")) {
           var done = await window.NecturnMemoConfirm.run(id, { kind: "close", outcome: outcome });
           if (done) reload();
