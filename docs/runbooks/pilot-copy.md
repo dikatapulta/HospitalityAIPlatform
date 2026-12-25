@@ -655,7 +655,7 @@ docker compose -f docker-compose.staging.yml --env-file .env exec -T app \
 выше) и только после трёх шагов: подписана строка 13 Перечня
 ([шаблон](../legal/staff-sections-addendum-template.md)); сотрудники отдела продаж подписали пункт 6
 согласия ([staff-notice.md](../legal/staff-notice.md)), и менеджер отметил это в «Сотрудниках»; набор evals
-прогнан и прочитан ([запись](../founder-review/2026-12-25-pr0000-sales-draft.md)). Тогда — строки
+прогнан и прочитан ([запись](../founder-review/2026-12-25-pr1843-sales-draft.md)). Тогда — строки
 `ENABLE_SALES_DRAFT=true` и `LLM_MODEL_SALES=claude-sonnet-5` (ключ `ANTHROPIC_API_KEY` в `.env` копии уже
 есть) и `docker compose -f docker-compose.staging.yml --env-file .env up -d app worker` (модель проверяет на
 старте и воркер). Проверка — в карточке открытого запроса у сотрудника с отметкой есть «Ответ клиенту», у
