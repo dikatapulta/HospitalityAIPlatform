@@ -76,6 +76,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("mentor_chat.js", _JS, "mentor_chat_js_version"),
     ("mentor_exam.js", _JS, "mentor_exam_js_version"),
     ("mentor_results.js", _JS, "mentor_results_js_version"),
+    # «Урок дня» (spec 0114 §6): правило над вопросом, «Начать» и «Дальше».
+    ("mentor_lesson.js", _JS, "mentor_lesson_js_version"),
     ("mentor_codex.js", _JS, "mentor_codex_js_version"),
     # «Неточность в статье» (spec 0072 §6): кнопка у статьи «Кодекса» и под проверкой ответа.
     ("mentor_flags.js", _JS, "mentor_flags_js_version"),

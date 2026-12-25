@@ -2,7 +2,8 @@
    контекст — mentor.build_page (tabs, tab, page_sub). Вкладки — сегменты, как в «Очереди»;
    на телефоне — одной строкой, листаются пальцем. «Где ошибаются» в списке только у
    старшего и менеджера, «Итоги экзаменов» — у менеджера. Над вкладками — назначенный и ещё
-   не сданный экзамен (exam_banner, spec 0072 §3) на всех страницах раздела. #}
+   не сданный экзамен (exam_banner, spec 0072 §3) на всех страницах раздела и непройденный
+   «Урок дня» (lesson_banner, spec 0114 §7) — на всех, кроме самого урока. #}
 {% from "_icons.html" import icon %}
 <header class="page-head">
   <div class="page-head-text">
@@ -10,6 +11,9 @@
     <p class="page-sub">{{ page_sub }}</p>
   </div>
 </header>
+{% if lesson_banner %}
+<p class="card notice notice-info mentor-assigned">{{ icon("book", 18) }}<span>{{ lesson_banner.text }}</span><a href="{{ lesson_banner.href }}">{{ lesson_banner.link }}</a></p>
+{% endif %}
 {% if exam_banner %}
 <p class="card notice notice-info mentor-assigned">{{ icon("doc", 18) }}<span>{{ exam_banner.text }}</span><a href="{{ exam_banner.href }}">{{ exam_banner.link }}</a></p>
 {% endif %}

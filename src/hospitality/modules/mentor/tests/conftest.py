@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection, Sequence
+from datetime import date
 
 import pytest
 from sqlalchemy import select
@@ -18,12 +19,20 @@ from sqlalchemy import select
 from hospitality.modules.mentor.api import (
     ARTICLE_EMBEDDING_DIMENSIONS,
     CodexFile,
+    LessonRead,
+    MessageRole,
+    NewMentorMessage,
+    QuizGrade,
+    get_articles,
+    open_lesson,
+    record_lesson_answer,
     replace_codex,
+    start_lesson_question,
 )
 from hospitality.modules.mentor.lesson_models import MentorLessonAssignment
 from hospitality.modules.mentor.models import MentorCodexArticle
 from hospitality.platform.models import Tenant, User
-from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
     _clean_log_context,
     _isolated_event_subscribers,
@@ -143,3 +152,34 @@ async def assign_lesson(
                 service_keys=list(service_keys),
             )
         )
+
+
+def message(text: str, role: MessageRole = MessageRole.USER) -> NewMentorMessage:
+    return NewMentorMessage(role=role, text=text, created_at=utc_now())
+
+
+async def ask_lesson(
+    user: uuid.UUID, number: str, day: date, *, services: Sequence[str] = ()
+) -> None:
+    """Открыть вопрос по статье урока — то, что делают «Начать» и «Дальше»."""
+    lesson = await open_lesson(user, service_keys=services, today=day)
+    entry = next(article for article in lesson.articles if article.number == number)
+    question = message(f"Вопрос по статье {number}?", MessageRole.ASSISTANT)
+    await start_lesson_question(user, lesson_on=day, entry=entry, question=question)
+
+
+async def answer_lesson(
+    user: uuid.UUID,
+    number: str,
+    grade: QuizGrade | None,
+    day: date,
+    *,
+    services: Sequence[str] = (),
+) -> LessonRead:
+    """Вопрос по статье урока и ответ на него с оценкой `grade`."""
+    await ask_lesson(user, number, day, services=services)
+    article = (await get_articles([number]))[number]
+    answered = await record_lesson_answer(
+        user, lesson_on=day, article=article, answer=message("Ответ"), grade=grade
+    )
+    return answered.lesson

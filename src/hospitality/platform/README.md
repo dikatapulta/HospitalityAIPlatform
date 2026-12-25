@@ -117,7 +117,8 @@
   главная кабинета показывает плашку менеджеру,
   флаг раздела «Наставник» `mentor_enabled` (spec 0048 §2; умолчание `false`,
   онбординг переносит прежнее значение) и голоса в нём `mentor_voice_enabled`
-  ([spec 0110](../../../docs/specs/0110-mentor-voice.md) §5; так же), флаг раздела «Предложить идею» `ideas_enabled`
+  ([spec 0110](../../../docs/specs/0110-mentor-voice.md) §5; так же), «Урока дня» `mentor_lesson_enabled`
+  ([spec 0114](../../../docs/specs/0114-mentor-daily-lesson.md) §2; так же), флаг раздела «Предложить идею» `ideas_enabled`
   (spec 0071 §2; так же), выключатель оценок гостя `guest_feedback_enabled`
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,

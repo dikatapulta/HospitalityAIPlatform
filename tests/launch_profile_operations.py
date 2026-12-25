@@ -227,6 +227,11 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/mentor/exam/next": (422, 422),
     "POST /staff/{tenant_slug}/api/mentor/exam/start": (401, 409),
     "POST /staff/{tenant_slug}/api/mentor/flags": (422, 422),
+    # «Урок дня» (spec 0114): на копии `mentor_lesson_enabled` выключен.
+    "POST /staff/{tenant_slug}/api/mentor/lesson/answer": (422, 422),
+    "POST /staff/{tenant_slug}/api/mentor/lesson/assignments": (422, 422),
+    "POST /staff/{tenant_slug}/api/mentor/lesson/assignments/{assignment_id}/archive": (401, 404),
+    "POST /staff/{tenant_slug}/api/mentor/lesson/question": (401, 404),
     "POST /staff/{tenant_slug}/api/mentor/quiz/answer": (422, 422),
     "POST /staff/{tenant_slug}/api/mentor/quiz/new": (401, 200),
     "POST /staff/{tenant_slug}/api/mentor/reset": (422, 422),

@@ -118,12 +118,52 @@ async def start_quiz_question(
 ) -> None:
     """Запомнить вопрос «Тренировки» и его статью; статья уходит в недавние."""
     async with session_scope() as session:
-        conversation = await _lock_conversation(session, user_id, ConversationMode.QUIZ)
-        conversation.quiz_article_number = article_number
-        conversation.quiz_question = question.text
-        recent = [n for n in conversation.quiz_recent_articles if n != article_number]
-        conversation.quiz_recent_articles = [*recent, article_number][-QUIZ_NO_REPEAT:]
-        _add_messages(session, conversation, [question])
+        await put_question(
+            session,
+            user_id,
+            ConversationMode.QUIZ,
+            article_number=article_number,
+            question=question,
+        )
+
+
+async def put_question(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    mode: ConversationMode,
+    *,
+    article_number: str,
+    question: NewMentorMessage,
+) -> None:
+    """Открыть вопрос в диалоге «Тренировки» или «Урока дня»; прежний вопрос сменяется."""
+    conversation = await _lock_conversation(session, user_id, mode)
+    conversation.quiz_article_number = article_number
+    conversation.quiz_question = question.text
+    recent = [n for n in conversation.quiz_recent_articles if n != article_number]
+    conversation.quiz_recent_articles = [*recent, article_number][-QUIZ_NO_REPEAT:]
+    _add_messages(session, conversation, [question])
+
+
+async def take_answer(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    mode: ConversationMode,
+    *,
+    article_number: str,
+    answer: NewMentorMessage,
+) -> uuid.UUID:
+    """Снять открытый вопрос и записать ответ сотрудника; вернуть диалог.
+
+    Вопрос сменился или уже засчитан (новый вопрос или ответ в другой вкладке) —
+    ERR-MENTOR-003: оценка относилась бы не к тому вопросу.
+    """
+    conversation = await _lock_conversation(session, user_id, mode)
+    if conversation.quiz_article_number != article_number:
+        raise no_quiz_question()
+    conversation.quiz_article_number = None
+    conversation.quiz_question = None
+    _add_messages(session, conversation, [answer])
+    return conversation.id
 
 
 async def active_quiz_question(user_id: uuid.UUID) -> tuple[str, str]:
@@ -134,7 +174,7 @@ async def active_quiz_question(user_id: uuid.UUID) -> tuple[str, str]:
         or conversation.quiz_article_number is None
         or conversation.quiz_question is None
     ):
-        raise _no_quiz_question()
+        raise no_quiz_question()
     return conversation.quiz_article_number, conversation.quiz_question
 
 
@@ -150,16 +190,16 @@ async def record_quiz_answer(
 
     Оценка пишется раньше, чем сотрудник её увидит (#966): иначе обрыв соединения или
     «Начать заново» посреди проверки стирали бы «неверно» из «Где ошибаются». Вопрос
-    сменился или уже засчитан (новый вопрос или ответ в другой вкладке) — ERR-MENTOR-003:
-    оценка относилась бы не к тому вопросу.
+    сменился или уже засчитан — ERR-MENTOR-003 (`take_answer`).
     """
     async with session_scope() as session:
-        conversation = await _lock_conversation(session, user_id, ConversationMode.QUIZ)
-        if conversation.quiz_article_number != article.number:
-            raise _no_quiz_question()
-        conversation.quiz_article_number = None
-        conversation.quiz_question = None
-        _add_messages(session, conversation, [answer])
+        conversation_id = await take_answer(
+            session,
+            user_id,
+            ConversationMode.QUIZ,
+            article_number=article.number,
+            answer=answer,
+        )
         if grade is not None:
             session.add(
                 MentorQuizAnswer(
@@ -170,7 +210,6 @@ async def record_quiz_answer(
                     grade=grade,
                 )
             )
-        conversation_id = conversation.id
     logger.info("mentor_quiz_answered", article_number=article.number, grade=grade and grade.value)
     return conversation_id
 
@@ -329,9 +368,9 @@ async def _read(session: AsyncSession, conversation: MentorConversation) -> Conv
     )
 
 
-def _no_quiz_question() -> AppError:
+def no_quiz_question() -> AppError:
     return AppError(
         code=ERR_MENTOR_NO_QUIZ_QUESTION,
-        message="No active training question: ask for a new one",
+        message="No active question: ask for a new one",
         status_code=409,
     )
