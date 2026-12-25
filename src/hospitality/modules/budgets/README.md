@@ -9,8 +9,8 @@
 ([spec 0093](../../../../docs/specs/0093-department-budgets.md), [ADR-027](../../../../docs/adr/ADR-027-department-budgets.md), #1317).
 
 Серия (spec 0093 §10): модуль — PR 1, миграция 0107; **экраны контролёра и распорядителя —
-PR 2** (кабинет, [readme/budgets.md](../../staff_portal/readme/budgets.md)) — закупка в записке
-(PR 3) — предупреждения о порогах и «К оплате» (PR 4) — оплаты (PR 5) — ИИ-инструменты (PR 6).
+PR 2** и **закупка с её запиской — PR 3** (кабинет,
+[readme/budgets.md](../../staff_portal/readme/budgets.md)) — предупреждения о порогах и «К оплате» (PR 4) — оплаты (PR 5) — ИИ-инструменты (PR 6).
 Маршрутов, экранов и событий в модуле нет; флаг `budgets_enabled` проверяет кабинет.
 
 ## Состав
@@ -26,6 +26,7 @@ PR 2** (кабинет, [readme/budgets.md](../../staff_portal/readme/budgets.md
 | `service.py` | Справочники: подразделения с распорядителями, статьи; выключение вместо удаления |
 | `allocations.py` | Журнал лимитов: «Установить лимит», «Перенести» парой строк с общим `transfer_id`; причина — шифртекстом |
 | `purchases.py` | Закупка и её переходы: черновик, отправка занимает сумму под блокировкой подразделения, исход записки, «Закупка завершена» |
+| `purchase_pair.py` | Закупка глазами своей записки: есть ли она, поля своего черновика, копия «на основе», полоса бюджета подписанту и сверка воркера |
 
 ## Публичный API
 
@@ -48,19 +49,32 @@ PR 2** (кабинет, [readme/budgets.md](../../staff_portal/readme/budgets.md
   на «сегодня» отеля; `paid` до PR 5 — ноль.
 - `create_purchase(session, staff, memo_id, PurchaseInput)` — закупка в `draft` к черновику
   записки, только распорядителем действующего подразделения. `update_purchase(...)` — автор,
-  только черновик, иначе `ERR-BUDGET-002` (409).
+  только черновик, иначе `ERR-BUDGET-002` (409). `save_purchase(...)` — форме: закупки у записки
+  ещё нет — создать, есть — поправить. `copy_purchase(session, staff, source_memo_id, memo_id)` —
+  «Создать новую на основе этой»: новая строка в `draft`; автор больше не распорядитель или
+  подразделение выключено — `None`, выключенная статья не переносится.
+- `has_purchase(session, memo_id)`, `own_purchase(staff, memo_id)` — есть ли у записки закупка и её
+  поля автору. `purchase_budget(staff, memo_id, *, as_signer) -> PurchaseBudget | None` — полоса §8:
+  живые числа подразделения на период закупки, `committed` — остальные закупки без этой, `free` —
+  сколько останется с ней. `as_signer` — кабинет узнал сотрудника в листе записки: подписанту полоса
+  видна и без прав на бюджеты, остальным — по правам на подразделение.
 - `reserve_on_send(session, memo_id, *, memo_number, signer_ids) -> PurchaseRead | None` —
   отправка записки: `FOR UPDATE` закупки и `FOR NO KEY UPDATE` подразделения (две отправки на
   один лимит идут по очереди), числа, `over_limit_by`. Режим `overrun = controller` при
   превышении требует контролёра среди подписантов кроме автора — иначе `ERR-BUDGET-003` (409),
-  ничего не занято. Без подписантов — 422. Не закупка — `None`; повтор — как есть.
+  ничего не занято. Без подписантов — 422; автор больше не распорядитель — `ERR-BUDGET-001`.
+  Не закупка — `None`; повтор — как есть.
 - `on_memo_status(session, memo_id, MemoOutcome) -> PurchaseRead | None` — `APPROVED`:
   `pending → approved`; `NOT_APPROVED` (отказ, отзыв, удаление черновика): `draft | pending →
   released`. Повтор — как есть; исход не по состоянию — warning `budgets.purchase_out_of_sync`
   без ошибки: действие записки не падает из-за бюджета.
+- Сверка воркера (§4, «Страховка»; проход — `staff_portal/budgets_purchase_sweep.py`):
+  `open_purchases(session)` — закупки в `draft` и `pending`; `settle_purchase(session, memo_id,
+  outcome) -> bool` — довести до исхода записки под блокировкой (`False` — уже переведена);
+  `release_orphans(session) -> int` — освободить те, чью записку удалил срок хранения.
 - `complete_purchase(staff, purchase_id)` — «Закупка завершена»: `approved → closed`,
   распорядитель или контролёр. `get_purchase`, `list_purchases(staff, *, department_id=None)` —
-  черновик видит только автор.
+  черновик видит только автор, отозванный до отправки — никто.
 - `period_start(day, period)` — начало периода для экранов; `AllocationKind`, `PurchaseState`,
   `MemoOutcome` и коды ошибок — для кабинета.
 
@@ -99,8 +113,10 @@ PR 2** (кабинет, [readme/budgets.md](../../staff_portal/readme/budgets.md
 `budgets.department_created`, `budgets.owners_set`, `budgets.article_created` /
 `_updated`, `budgets.limit_added`, `budgets.transfer_added`, `budgets.purchase_drafted`,
 `budgets.purchase_reserved` (`over_limit`), `budgets.purchase_moved`,
-`budgets.purchase_closed`, warning `budgets.purchase_out_of_sync` — только id и состояния,
-без сумм и текстов.
+`budgets.purchase_closed`, warning `budgets.purchase_out_of_sync` (`settled=true` — довела сверка
+воркера) — только id и состояния, без сумм и текстов. Метрика
+`budget_purchases_settled_total{tenant_id, outcome}` — сколько закупок довела сверка, в норме ноль;
+её сбой — ERR-BUDGET-004.
 
 ## Типовые сценарии изменения
 

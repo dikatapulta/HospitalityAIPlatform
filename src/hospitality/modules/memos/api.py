@@ -91,6 +91,14 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.pairing import (
+    CopyHook,
+    DraftHook,
+    MemoStep,
+    StepHook,
+    locked_memo_status,
+    memo_statuses,
+)
 from hospitality.modules.memos.questions import answer_question, ask_question
 from hospitality.modules.memos.reading import get_memo, list_memos, memo_participants
 from hospitality.modules.memos.reminding import MemoReminder, remind, same_hotel_day
@@ -204,6 +212,7 @@ __all__ = [
     "AttachedFile",
     "AttachmentReader",
     "BasedOn",
+    "CopyHook",
     "DecideIntent",
     "DemandCard",
     "DemandExplanation",
@@ -215,6 +224,7 @@ __all__ = [
     "DepositFields",
     "DepositRecord",
     "DeviceEvidence",
+    "DraftHook",
     "ExplanationDraftInput",
     "ExplanationText",
     "MemoBox",
@@ -227,6 +237,7 @@ __all__ = [
     "MemoParticipants",
     "MemoReminder",
     "MemoStatus",
+    "MemoStep",
     "MemoSummary",
     "MemoText",
     "MonthArchive",
@@ -243,6 +254,7 @@ __all__ = [
     "SignatureRole",
     "SignatureSampleRead",
     "SignatureStrokes",
+    "StepHook",
     "UnfinishedMemo",
     "ViewRead",
     "acknowledge",
@@ -281,8 +293,10 @@ __all__ = [
     "list_demands",
     "list_memos",
     "list_selection_exports",
+    "locked_memo_status",
     "mark_digest_sent",
     "memo_participants",
+    "memo_statuses",
     "read_attachment",
     "read_demand_photo",
     "remind_acknowledgements",

@@ -26,6 +26,10 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 (`PmsTypeAvailability`), блоки групп (`PmsBlockSnapshot`) и выручка по источникам
 (`PmsProduction`); их типы — `pms_sales.py`.
 
+Один файл порт не читает, а собирает — список гостей группы для загрузки в блок
+(`render_rooming_list`, spec 0100 §2; типы — `pms_rooming.py`). Записи в PMS из программы нет:
+файл импортирует менеджер.
+
 Строки и снимок проверяют себя при создании: адаптер не может отдать ядру
 строку, которая не ляжет в колонки `stays` (длины — те же, что у колонок), комнату
 со «/», бронь с выездом раньше заезда, снимок с одной бронью дважды или ночи вразнобой.
@@ -34,12 +38,15 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Protocol
 
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.pms_rooming import PmsRoomingRow
 from hospitality.shared.ports.pms_sales import (
     PmsBlockSnapshot,
     PmsProduction,
@@ -252,6 +259,9 @@ class PmsPort(Protocol):
     - `fetch_payment_totals` — последний принятый отчёт оплат за бизнес-дату (spec 0103 §7,
       тесты — `tests/test_pms_port_payments.py`); `None` — отчётов ещё не было; новый отчёт
       заменяет прежний целиком; с другими файлами не связан;
+    - `render_rooming_list` — файл списка гостей для загрузки в блок группы (spec 0100 §2,
+      тесты — `tests/test_pms_rooming_port.py`): ровно переданные строки, ничего не хранит
+      и в PMS не пишет; список, который PMS не разберёт (`check_rooming_list`), — `ValueError`;
     - снимки и файлы тенантов независимы: данные одного отеля не видны другому;
     - `check` — health адаптера (§8 правило 1): `True`, если источник готов.
     """
@@ -275,6 +285,10 @@ class PmsPort(Protocol):
     async def fetch_arrival_contacts(self, tenant_id: uuid.UUID) -> PmsArrivals | None: ...
 
     async def fetch_payment_totals(self, tenant_id: uuid.UUID) -> PmsPaymentTotals | None: ...
+
+    async def render_rooming_list(
+        self, block_code: str, rows: Sequence[PmsRoomingRow]
+    ) -> ExportFile: ...
 
     async def check(self) -> bool: ...
 

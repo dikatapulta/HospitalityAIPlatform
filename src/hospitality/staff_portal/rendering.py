@@ -134,6 +134,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Бюджеты» (spec 0093 §8): сводка, подразделение, справочники, лимит и перенос.
     ("budgets.css", _CSS, "budgets_css_version"),
     ("budgets.js", _JS, "budgets_js_version"),
+    # Форма закупки и полоса бюджета в карточке записки (spec 0093 §8).
+    ("budget_purchase.css", _CSS, "budget_purchase_css_version"),
+    ("budget_purchase.js", _JS, "budget_purchase_js_version"),
     # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
     ("sales.css", _CSS, "sales_css_version"),
     ("sales.js", _JS, "sales_js_version"),
