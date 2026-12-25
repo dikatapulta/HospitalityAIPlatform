@@ -89,6 +89,9 @@ class SuperadminActionKind(enum.StrEnum):
     # Доступ к бюджетам подразделений (spec 0093 §6, `staff_budget_access`).
     BUDGET_ACCESS_SET = "budget_access_set"
     BUDGET_ACCESS_REMOVED = "budget_access_removed"
+    # Оператор платформы (spec 0097 §2, §5): первый конфиг отеля и правка профиля.
+    HOTEL_CONNECTED = "hotel_connected"
+    HOTEL_PROFILE_SAVED = "hotel_profile_saved"
     CREATED_ON_SERVER = "created_on_server"
     FACTOR_RESET_ON_SERVER = "factor_reset_on_server"
     PASSWORD_SET_ON_SERVER = "password_set_on_server"  # noqa: S105 — имя события, не пароль
@@ -96,8 +99,9 @@ class SuperadminActionKind(enum.StrEnum):
 
 class SuperadminActed(DomainEvent):
     """Вход или действие суперадмина — уведомление основателю (spec 0044 §6).
-    Тот же путь у сброса пароля менеджером (#944) и у нового менеджера отеля
-    (#970): `actor_user_id` — тот, кто действовал.
+    Тот же путь у сброса пароля менеджером (#944), у нового менеджера отеля
+    (#970) и у оператора платформы над отелем (spec 0097 §5): `actor_user_id` —
+    тот, кто действовал.
 
     Публикуется в той же транзакции, что само действие: не записалось
     событие — не случилось и действие. Логинов и имён в нагрузке нет — текст
