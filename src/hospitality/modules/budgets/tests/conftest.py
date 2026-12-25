@@ -36,6 +36,7 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     _clean_log_context,
     _isolated_event_subscribers,
     canonical_database,
+    fake_accounting,
     fake_file_storage,
     migrated_database_name,
 )
@@ -63,7 +64,7 @@ class Hotel:
 @pytest.fixture
 def frozen_now() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
-        for module in ("alerts", "periods", "purchases"):
+        for module in ("alerts", "periods", "purchases", "expenses", "reconcile"):
             patch.setattr(f"hospitality.modules.budgets.{module}.utc_now", lambda: NOW)
         yield
 
@@ -214,7 +215,7 @@ async def draft_purchase(
 
 
 async def send(
-    hotel: Hotel, memo_id: uuid.UUID, *signers: StaffContext
+    hotel: Hotel, memo_id: uuid.UUID, *signers: StaffContext, number: str = "СЗ-2027/14"
 ) -> budgets_api.PurchaseRead | None:
     chosen = signers or (hotel.manager,)
     with tenant_context(hotel.tenant_id):
@@ -222,7 +223,7 @@ async def send(
             return await budgets_api.reserve_on_send(
                 session,
                 memo_id,
-                memo_number="СЗ-2027/14",
+                memo_number=number,
                 signer_ids=[staff.user_id for staff in chosen],
             )
 

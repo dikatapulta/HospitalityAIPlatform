@@ -16,7 +16,8 @@
 у всех направлений — файл (ADR-029 п. 2): `capabilities` других не называет.
 Обратно он читает список работников, выгруженный из 1С (spec 0096 §6–7): файл CSV или XLSX
 разбирает песочница (`platform/file_sandbox.read_table_isolated`, FOUNDATION §11) — разбор
-XLSX не идёт в процессе кабинета; строки в работников раскладывает `employees_table.py`.
+XLSX не идёт в процессе кабинета; строки в работников раскладывает `employees_table.py`, тем же
+путём читаются оплаты поставщикам для «Бюджетов» (spec 0093 §7) — `expenses_table.py`.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from typing import Final
 from hospitality.integrations.accounting.act_pdf import render_act_pdf
 from hospitality.integrations.accounting.act_xlsx import render_act_xlsx
 from hospitality.integrations.accounting.employees_table import employees_from_table
+from hospitality.integrations.accounting.expenses_table import expenses_from_table
 from hospitality.integrations.accounting.sales_xlsx import (
     render_invoice_request_xlsx,
     render_sale_lines_xlsx,
@@ -36,6 +38,7 @@ from hospitality.integrations.accounting.sales_xlsx import (
 from hospitality.integrations.accounting.timesheet_xlsx import render_timesheet_xlsx
 from hospitality.platform.file_sandbox import read_table_isolated
 from hospitality.platform.file_table import TableError, TableProblem, TableRow
+from hospitality.shared.ports.accounting.budgets import ExpenseSnapshot
 from hospitality.shared.ports.accounting.core import (
     AccountingDirection,
     AccountingFileError,
@@ -113,11 +116,18 @@ class OneCXlsxAccountingAdapter:
 
     async def read_employees(self, data: bytes) -> tuple[EmployeeRecord, ...]:
         """Список работников из выгрузки 1С — CSV или XLSX, первый лист (spec 0096 §7)."""
+        return employees_from_table(await self._table(data))
+
+    async def read_expenses(self, data: bytes) -> ExpenseSnapshot:
+        """Оплаты поставщикам из выгрузки 1С — CSV или XLSX, первый лист (spec 0093 §7)."""
+        return expenses_from_table(await self._table(data))
+
+    async def _table(self, data: bytes) -> tuple[TableRow, ...]:
+        """Строки первого листа из песочницы; не разобрано — `AccountingFileError`."""
         try:
-            rows = await self._read_table(data)
+            return await self._read_table(data)
         except TableError as error:
             raise AccountingFileError(_PROBLEMS[error.problem], line=error.line) from None
-        return employees_from_table(rows)
 
     async def export_invoice_request(self, invoice: InvoiceRequest) -> ExportFile:
         """«Данные счёта» по принятой версии предложения — лист для переноса (spec 0100 §5)."""

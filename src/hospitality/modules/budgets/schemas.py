@@ -13,7 +13,14 @@ from typing import Annotated, Final
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
-from hospitality.modules.budgets.models import MAX_NAME_CHARS, AllocationKind, PurchaseState
+from hospitality.modules.budgets.models import (
+    MAX_NAME_CHARS,
+    MAX_SOURCE_NAME_CHARS,
+    AllocationKind,
+    ExpenseState,
+    NameMapKind,
+    PurchaseState,
+)
 
 MAX_REASON_CHARS: Final = 500
 MAX_DESCRIPTION_CHARS: Final = 200
@@ -34,6 +41,9 @@ Reason = Annotated[
 ]
 Description = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_DESCRIPTION_CHARS)
+]
+SourceName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_SOURCE_NAME_CHARS)
 ]
 PositiveMoney = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
 SignedMoney = Annotated[Decimal, Field(max_digits=14, decimal_places=2), AfterValidator(_not_zero)]
@@ -77,6 +87,23 @@ class PurchaseInput(_Input):
     article_id: uuid.UUID | None = None
     amount: PositiveMoney
     description: Description
+
+
+class AssignInput(_Input):
+    """«Отнести к подразделению» в «Сверке» (§7): статья — необязательна; `remember` — отметка
+    «Запомнить»: названия из учёта этой строки встают в сопоставление."""
+
+    department_id: uuid.UUID
+    article_id: uuid.UUID | None = None
+    remember: bool = False
+
+
+class NameMapInput(_Input):
+    """Строка блока «Названия из учёта» (§7): название из выгрузки → подразделение или статья."""
+
+    kind: NameMapKind
+    source_name: SourceName
+    target_id: uuid.UUID
 
 
 class _Read(BaseModel):
@@ -150,7 +177,7 @@ class OpenPurchase(_Read):
 
 class ToPayRow(_Read):
     """Строка «К оплате» (§7): одобренная закупка, оплаченная не полностью. `remaining` —
-    осталось оплатить; до загрузки оплат (PR 5) равно сумме."""
+    осталось оплатить: сумма минус привязанные оплаты."""
 
     purchase_id: uuid.UUID
     memo_number: str | None
@@ -164,10 +191,10 @@ class ToPayRow(_Read):
 
 class BudgetNumbers(_Read):
     """Числа подразделения на сегодня (§3). `scope_start`…`period_start` — охват: с начала
-    года при `carry_over`, иначе текущий период. `paid` — завершённые закупки, пока нет оплат
-    из учёта (PR 5). Процент — целый вниз: «100 %» только когда лимит действительно
-    израсходован; лимита нет — None. `limit_set` — лимит в охвате задавали: «снят до нуля»
-    и «ещё не задан» — разное."""
+    года при `carry_over`, иначе текущий период. `paid` — оплаты из учёта и завершённые
+    закупки не меньше их суммы (`numbers.purchase_split`). Процент — целый вниз: «100 %»
+    только когда лимит действительно израсходован; лимита нет — None. `limit_set` — лимит
+    в охвате задавали: «снят до нуля» и «ещё не задан» — разное."""
 
     department_id: uuid.UUID
     period_start: date
@@ -178,3 +205,73 @@ class BudgetNumbers(_Read):
     free: Decimal
     spent_percent: int | None
     limit_set: bool
+
+
+class ExpenseImportResult(_Read):
+    """Итог «Загрузить оплаты»: `in_file` — документов в файле, `added` — новых, `repeated` — уже
+    были в программе (повтор файла ничего не меняет); из новых `matched` нашли закупку по номеру
+    записки, `to_review` ждут «Сверки»; `closed` — закупок оплачено полностью и закрыто."""
+
+    in_file: int
+    added: int
+    repeated: int
+    matched: int
+    to_review: int
+    closed: int
+
+
+class ExpenseRead(_Read):
+    """Оплата из учёта (§7). `department_id` и `article_id` у `open` — подсказка сопоставления,
+    у `purchase` — закупки, у `department` — решение контролёра."""
+
+    id: uuid.UUID
+    external_id: str
+    paid_on: date
+    amount: Decimal
+    counterparty: str
+    purpose: str
+    source_department: str
+    source_article: str
+    state: ExpenseState
+    purchase_id: uuid.UUID | None
+    department_id: uuid.UUID | None
+    article_id: uuid.UUID | None
+    resolved_at: datetime | None
+
+
+class PurchaseGap(_Read):
+    """Закупка в «Сверке» (§7): одобрена и не оплачена дольше срока, или сумма оплат отличается
+    от записки. `paid` — сумма привязанных оплат."""
+
+    purchase_id: uuid.UUID
+    memo_number: str | None
+    department_id: uuid.UUID
+    article_id: uuid.UUID | None
+    description: str
+    state: PurchaseState
+    amount: Decimal
+    paid: Decimal
+    approved_at: datetime | None
+
+
+class Reconciliation(_Read):
+    """Вкладка «Сверка» (§7): оплаты без записки, давние неоплаченные, расхождения сумм."""
+
+    unassigned: tuple[ExpenseRead, ...]
+    approved_unpaid: tuple[PurchaseGap, ...]
+    amount_mismatch: tuple[PurchaseGap, ...]
+
+
+class NameMapRead(_Read):
+    id: uuid.UUID
+    kind: NameMapKind
+    source_name: str
+    target_id: uuid.UUID
+
+
+class NameMaps(_Read):
+    """Блок «Названия из учёта»: сопоставленные и встреченные в оплатах «Сверки» без пары."""
+
+    maps: tuple[NameMapRead, ...]
+    unmapped_departments: tuple[str, ...]
+    unmapped_articles: tuple[str, ...]

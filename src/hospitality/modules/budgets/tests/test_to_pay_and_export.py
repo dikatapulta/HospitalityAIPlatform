@@ -9,6 +9,7 @@ import pytest
 
 from hospitality.modules.budgets import api as budgets_api
 from hospitality.modules.budgets.book import (
+    EXPENSES_SHEET,
     LIMITS_SHEET,
     PURCHASES_SHEET,
     SUMMARY_SHEET,
@@ -111,13 +112,19 @@ async def test_book_carries_the_year_as_on_the_screen(hotel: Hotel) -> None:
     assert exported.content_type == XLSX_CONTENT_TYPE
     assert again.content == exported.content
     book = _rows(exported.content)
-    assert list(book) == [SUMMARY_SHEET, PURCHASES_SHEET, LIMITS_SHEET, TO_PAY_SHEET]
+    assert list(book) == [
+        SUMMARY_SHEET,
+        PURCHASES_SHEET,
+        LIMITS_SHEET,
+        TO_PAY_SHEET,
+        EXPENSES_SHEET,
+    ]
     summary = book[SUMMARY_SHEET]
     assert summary[2][0] == "Составлено 15.05.2027. Числа: с начала года."
     kitchen = ["Кухня", Decimal("800"), Decimal("300.5"), Decimal("100"), Decimal("399.5")]
     assert summary[5] == [*kitchen, Decimal("50")]
     assert [row[0] for row in summary[5:]] == ["Кухня", "Хозслужба"]
-    assert [(row[6], row[8]) for row in book[PURCHASES_SHEET][1:]] == [
+    assert [(row[6], row[9]) for row in book[PURCHASES_SHEET][1:]] == [
         (Decimal("100"), "Завершена"),
         (Decimal("300.5"), "Одобрена — ждёт оплаты"),
     ]

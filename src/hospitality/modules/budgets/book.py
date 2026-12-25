@@ -1,5 +1,5 @@
-"""Книга Excel «Бюджеты за год» (spec 0093 §8): «Сводка», «Закупки», «Журнал лимитов» и
-«К оплате» на день выгрузки. Лист «Оплаты» — с оплатами из учёта (PR 5 серии).
+"""Книга Excel «Бюджеты за год» (spec 0093 §8): «Сводка», «Закупки», «Журнал лимитов»,
+«К оплате» на день выгрузки и «Оплаты» из учёта за год — по дате платежа, как учтена каждая.
 
 Книга для чтения, а не файл загрузки в 1С: в записке о закупке нет поставщика, НДС и позиций
 (§7), поэтому её отдаёт сам модуль, а не порт бухгалтерии (ADR-029 п. 1). Суммы — числами (их
@@ -16,14 +16,17 @@ from decimal import Decimal
 from typing import Final
 
 from hospitality.modules.budgets.labels import (
-    STATE_LABELS,
+    EXPENSE_LABELS,
     allocation_labels,
     article_label,
     period_label,
+    purchase_label,
 )
+from hospitality.modules.budgets.models import ExpenseState
 from hospitality.modules.budgets.schemas import (
     AllocationRead,
     BudgetNumbers,
+    ExpenseRead,
     PurchaseRead,
     ToPayRow,
 )
@@ -34,13 +37,18 @@ SUMMARY_SHEET: Final = "Сводка"
 PURCHASES_SHEET: Final = "Закупки"
 LIMITS_SHEET: Final = "Журнал лимитов"
 TO_PAY_SHEET: Final = "К оплате"
+EXPENSES_SHEET: Final = "Оплаты"
 TITLE: Final = "Бюджеты подразделений, {year}"
 COMPOSED: Final = "Составлено {date}. Числа: {scope}."
 TO_PAY_NOTE: Final = "Одобрено и не оплачено на {date}. Номер записки впишите в назначение платежа."
 SUMMARY_HEADER: Final = ("Подразделение", "Лимит", "Занято", "Оплачено", "Свободно", "%")
 PURCHASES_HEADER: Final = (
     "Записка", "Отправлена", "Период", "Подразделение", "Статья", "Что закупаем", "Сумма",
-    "Сверх лимита", "Статус",
+    "Сверх лимита", "Оплачено", "Статус",
+)  # fmt: skip
+EXPENSES_HEADER: Final = (
+    "Дата", "Документ", "Сумма", "Контрагент", "Назначение", "Записка", "Подразделение",
+    "Статья", "Как учтена",
 )  # fmt: skip
 LIMITS_HEADER: Final = ("Когда", "Период", "Подразделение", "Что", "Сумма", "Основание", "Кто")
 TO_PAY_HEADER: Final = (
@@ -72,6 +80,9 @@ class YearBook:
     purchases: Sequence[PurchaseRead]
     journal: Sequence[AllocationRead]
     to_pay: Sequence[ToPayRow]
+    expenses: Sequence[ExpenseRead]
+    paid: Mapping[uuid.UUID, Decimal]  # привязанные оплаты по закупкам
+    memo_numbers: Mapping[uuid.UUID, str | None]  # закупка оплаты → номер её записки
     departments: Mapping[uuid.UUID, str]
     articles: Mapping[uuid.UUID, str]
     people: Mapping[uuid.UUID, str]
@@ -86,8 +97,10 @@ class YearBook:
 
 
 def render_book(book: YearBook) -> bytes:
-    """Четыре листа; те же данные — те же байты."""
-    return build_book([_summary(book), _purchases(book), _limits(book), _to_pay(book)])
+    """Пять листов; те же данные — те же байты."""
+    return build_book(
+        [_summary(book), _purchases(book), _limits(book), _to_pay(book), _expenses(book)]
+    )
 
 
 def _row(*values: str | Decimal | None) -> list[Cell | None]:
@@ -134,12 +147,14 @@ def _purchases(book: YearBook) -> Sheet:
                 row.description,
                 row.amount,
                 row.over_limit_by,
-                STATE_LABELS[row.state],
+                book.paid.get(row.id),
+                purchase_label(row.state, row.amount, book.paid.get(row.id, Decimal(0))),
             )
             for row in book.purchases
         ),
     )
-    return Sheet(PURCHASES_SHEET, rows, (16, 13, 18, 26, 22, 44, 16, 16, 24), landscape=True)
+    widths = (16, 13, 18, 26, 22, 44, 16, 16, 16, 24)
+    return Sheet(PURCHASES_SHEET, rows, widths, landscape=True)
 
 
 def _limits(book: YearBook) -> Sheet:
@@ -180,3 +195,31 @@ def _to_pay(book: YearBook) -> Sheet:
     )
     note = [Cell(TO_PAY_NOTE.format(date=f"{book.today:%d.%m.%Y}"))]
     return Sheet(TO_PAY_SHEET, [note, [], *table], (16, 13, 26, 22, 44, 16, 18), landscape=True)
+
+
+def _expenses(book: YearBook) -> Sheet:
+    def placed(row: ExpenseRead) -> tuple[str, str]:
+        """Подразделение и статья, если оплата учтена; подсказка сверки — ещё не решение."""
+        if row.state not in (ExpenseState.PURCHASE, ExpenseState.DEPARTMENT):
+            return "", ""
+        department = book.departments[row.department_id] if row.department_id else ""
+        return department, article_label(row.article_id, book.articles)
+
+    rows = _table(
+        EXPENSES_HEADER,
+        (
+            _row(
+                f"{row.paid_on:%d.%m.%Y}",
+                row.external_id,
+                row.amount,
+                row.counterparty,
+                row.purpose,
+                book.memo_numbers.get(row.purchase_id) if row.purchase_id else "",
+                *placed(row),
+                EXPENSE_LABELS[row.state],
+            )
+            for row in book.expenses
+        ),
+    )
+    widths = (11, 14, 16, 30, 44, 16, 26, 22, 24)
+    return Sheet(EXPENSES_SHEET, rows, widths, landscape=True)

@@ -1,29 +1,37 @@
 """Числа подразделения на сегодня (spec 0093 §3) — считаются, а не хранятся (ADR-027 §2).
 
 - лимит — сумма строк журнала лимитов в охвате;
-- обязательства — суммы закупок охвата в `pending` и `approved`: занято с отправки записки;
-- оплачено — суммы завершённых закупок охвата (`closed`): оплат из учётной системы ещё нет
-  (PR 5 серии), и «Закупка завершена» — слово человека, что она куплена и оплачена. Вернуть
-  её сумму в «Свободно» значило бы показать потраченное свободным;
+- обязательства — по закупкам охвата в `pending` и `approved`: сумма минус привязанные к ней
+  оплаты, не меньше нуля: занято с отправки записки, оплата переводит занятое в оплаченное;
+- оплачено — оплаты из учёта: привязанные к закупке — в периоде закупки, отнесённые контролёром
+  к подразделению (`department`) — по своей дате; у завершённой закупки (`closed`) — не меньше
+  её суммы. «Закупка завершена» — слово человека, что куплено и оплачено: оплат может не быть в
+  программе вовсе (отель их не загружает или платил наличными), а вернуть недостающее в
+  «Свободно» значило бы показать потраченное свободным. Оплачено больше суммы — в расход идёт
+  оплаченное (`purchase_split`);
 - свободно = лимит − обязательства − оплачено; израсходовано = (обязательства + оплачено) / лимит.
 
-Период закупки — по дню отеля в момент отправки (`purchases.period_start`).
+Период закупки — по дню отеля в момент отправки (`purchases.period_start`). Оплата «Ждёт сверки»
+и «Это не закупка» в числа не входит.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection, Iterable
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import Subquery, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.budgets.access import load_viewer, not_found
 from hospitality.modules.budgets.models import (
     BudgetAllocation,
     Department,
+    ExpenseFact,
+    ExpenseState,
     Purchase,
     PurchaseState,
 )
@@ -47,6 +55,41 @@ def spent_percent(limit: Decimal, spent: Decimal) -> int | None:
     return int((spent * 100) // limit)
 
 
+def purchase_split(state: PurchaseState, amount: Decimal, paid: Decimal) -> tuple[Decimal, Decimal]:
+    """(занято, оплачено) одной закупки в `SPENT_STATES` по сумме привязанных оплат `paid`.
+    Недоплата открытой — занята, завершённой — оплачена (слово человека); переплата — оплачена."""
+    gap = min(amount, max(amount - paid, ZERO))
+    if state is PurchaseState.CLOSED:
+        return ZERO, paid + gap
+    return gap, paid
+
+
+def _paid_by_purchase() -> Subquery:
+    return (
+        select(ExpenseFact.purchase_id, func.sum(ExpenseFact.amount).label("paid"))
+        .where(ExpenseFact.state == ExpenseState.PURCHASE)
+        .group_by(ExpenseFact.purchase_id)
+        .subquery()
+    )
+
+
+async def paid_by_purchase(
+    session: AsyncSession, purchase_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Decimal]:
+    """Сумма привязанных оплат по закупкам; без оплат закупки в словаре нет."""
+    if not purchase_ids:
+        return {}
+    rows = await session.execute(
+        select(ExpenseFact.purchase_id, func.sum(ExpenseFact.amount))
+        .where(
+            ExpenseFact.state == ExpenseState.PURCHASE,
+            ExpenseFact.purchase_id.in_(set(purchase_ids)),
+        )
+        .group_by(ExpenseFact.purchase_id)
+    )
+    return {purchase_id: total for purchase_id, total in rows if purchase_id is not None}
+
+
 async def compute_numbers(
     session: AsyncSession, department_ids: Collection[uuid.UUID], scope: BudgetScope
 ) -> dict[uuid.UUID, BudgetNumbers]:
@@ -65,33 +108,50 @@ async def compute_numbers(
             .group_by(BudgetAllocation.department_id)
         )
     }
-    committed: dict[uuid.UUID, Decimal] = {}
-    closed: dict[uuid.UUID, Decimal] = {}
-    is_closed = Purchase.state == PurchaseState.CLOSED
-    for department_id, finished, total in await session.execute(
-        select(Purchase.department_id, is_closed, func.sum(Purchase.amount))
+    committed: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+    paid: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+    bound = _paid_by_purchase()
+    for department_id, state, amount, on_it in await session.execute(
+        select(
+            Purchase.department_id,
+            Purchase.state,
+            Purchase.amount,
+            func.coalesce(bound.c.paid, ZERO),
+        )
+        .outerjoin(bound, bound.c.purchase_id == Purchase.id)
         .where(
             Purchase.department_id.in_(ids),
             Purchase.state.in_(SPENT_STATES),
             Purchase.period_start.between(scope.first, scope.current),
         )
-        .group_by(Purchase.department_id, is_closed)
     ):
-        (closed if finished else committed)[department_id] = total
+        busy, spent = purchase_split(state, amount, on_it)
+        committed[department_id] += busy
+        paid[department_id] += spent
+    for department_id, total in await session.execute(
+        select(ExpenseFact.department_id, func.sum(ExpenseFact.amount))
+        .where(
+            ExpenseFact.state == ExpenseState.DEPARTMENT,
+            ExpenseFact.department_id.in_(ids),
+            ExpenseFact.paid_on.between(scope.first, scope.last_day),
+        )
+        .group_by(ExpenseFact.department_id)
+    ):
+        if department_id is not None:
+            paid[department_id] += total
     result: dict[uuid.UUID, BudgetNumbers] = {}
     for department_id in ids:
         limit = limits.get(department_id) or ZERO
-        busy = committed.get(department_id) or ZERO
-        paid = closed.get(department_id) or ZERO
+        busy, spent = committed[department_id], paid[department_id]
         result[department_id] = BudgetNumbers(
             department_id=department_id,
             period_start=scope.current,
             scope_start=scope.first,
             limit=limit,
             committed=busy,
-            paid=paid,
-            free=limit - busy - paid,
-            spent_percent=spent_percent(limit, busy + paid),
+            paid=spent,
+            free=limit - busy - spent,
+            spent_percent=spent_percent(limit, busy + spent),
             limit_set=department_id in limits,
         )
     return result
