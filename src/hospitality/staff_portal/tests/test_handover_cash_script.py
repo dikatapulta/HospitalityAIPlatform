@@ -53,7 +53,7 @@ const freeze = target({ dataset: { action: "freeze" } });
 const mismatch = target({ dataset: { kind: "mismatch" } });
 const root = target({
   dataset: {
-    api: "/api/1", shiftDate: "2026-12-01", shiftKey: "day",
+    api: "/api/1", shiftDate: "2026-12-01", shiftKey: "day", printHref: "/print/1?auto=1",
     msgFailed: "не сохранилось", msgStale: "изменилась", msgNote: "нужно примечание",
   },
   querySelector: (selector) => ({
@@ -127,7 +127,7 @@ scenarios[process.argv[2]]().then(() => console.log(JSON.stringify({
 })));
 """
 
-PRINTED = ["https://t/h?date=2026-12-01&shift=day&print=1"]
+PRINTED = ["/print/1?auto=1"]  # «Зафиксировать и напечатать» уходит на лист печати (#1563)
 
 
 def play(scenario: str) -> dict[str, Any]:
