@@ -126,7 +126,8 @@ guest_rate_limited_total = Counter(
 guest_web_sessions_total = Counter(
     "guest_web_sessions_total",
     "Привязки веб-чата (spec 0027/0033): started | rejected — по коду; "
-    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9)",
+    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9); "
+    "arrival_started | arrival_rejected — по ссылке заезда (spec 0101)",
     labelnames=("tenant_id", "outcome"),
 )
 guest_consent_total = Counter(
@@ -254,6 +255,17 @@ prearrival_bindings_total = Counter(
     "заперта или комната под лимитом | not_in_house — проживания брони нет | expired | "
     "refused — код проживания перевыпущен",
     labelnames=("result",),
+)
+prearrival_letters_total = Counter(
+    "prearrival_letters_total",
+    "Письма до заезда (spec 0101 §6): sent | failed — сервер отказал, будет повтор | unknown — "
+    "могло уйти, повтора нет | dry_run — ушло бы | не пишем, один раз на бронь: no_address | "
+    "opted_out | shared_address — адрес на трёх и более бронях",
+    labelnames=("result",),
+)
+prearrival_optouts_total = Counter(
+    "prearrival_optouts_total",
+    "Отказы от писем до заезда со страницы и одношаговой отпиской (spec 0101 §6)",
 )
 prearrival_matched_ratio = Gauge(
     "prearrival_matched_ratio",
@@ -665,7 +677,8 @@ def record_guest_rate_limited(scope: str) -> None:
 
 def record_guest_web_session(outcome: str) -> None:
     """Учесть исход привязки веб-чата: started | rejected (код, spec 0027),
-    bind_started | bind_rejected (QR-ссылка, spec 0033 §6).
+    bind_started | bind_rejected (QR-ссылка, spec 0033 §6), arrival_started |
+    arrival_rejected (ссылка заезда, spec 0101 §4).
 
     Тенант — из контекста (P-4), как ``record_guest_rate_limited``.
     """
@@ -1175,6 +1188,16 @@ def record_prearrival_invites(result: str, count: int) -> None:
     """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
     if count:
         prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_letters(result: str, count: int) -> None:
+    """Учесть письма до заезда одного исхода (spec 0101 §6–§7); отель — в логе."""
+    prearrival_letters_total.labels(result=result).inc(count)
+
+
+def record_prearrival_optout() -> None:
+    """Учесть новый отказ от писем до заезда (spec 0101 §6)."""
+    prearrival_optouts_total.inc()
 
 
 def record_prearrival_binding(result: str) -> None:

@@ -47,8 +47,12 @@ def gone(pid: int) -> bool:
 
 
 def lock_pid(pool: Pool, lock: str) -> int | None:
-    pid_file = pool.dir / lock / "pid"
-    return int(pid_file.read_text()) if pid_file.exists() else None
+    # Не exists() и потом чтение: сосед сносит брошенный замок `rm -rf` (break_if_stale), и файл
+    # пропадал между ними (#1796). Недописанным pid не бывает — его ставят переименованием.
+    try:
+        return int((pool.dir / lock / "pid").read_text())
+    except FileNotFoundError:
+        return None
 
 
 def replaced(pool: Pool, lock: str, old: int) -> bool:
