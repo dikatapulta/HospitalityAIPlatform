@@ -140,6 +140,14 @@ async def get_codex() -> CodexInfo | None:
     )
 
 
+async def codex_uploaded_at() -> datetime | None:
+    """Когда загружена нынешняя редакция, без разбора файлов: номера статей в репликах старше
+    неё — прежней нумерации. Кодекса нет — `None`."""
+    async with session_scope() as session:
+        uploaded_at: datetime | None = await session.scalar(select(MentorCodex.uploaded_at))
+    return uploaded_at
+
+
 async def codex_is_draft() -> bool:
     """Кодекс загружен и он — проект (spec 0072 §6): по шапке, без разбора файлов."""
     async with session_scope() as session:

@@ -1,4 +1,4 @@
-"""«Урок дня» в БД (spec 0114 §3–4 и §12, PR 1): пул по назначениям, состав дня, зачёт ответа."""
+"""«Урок дня» в БД (spec 0114 §3–4 и §6): пул по назначениям, состав дня, вопрос и зачёт ответа."""
 
 from __future__ import annotations
 
@@ -13,12 +13,18 @@ from sqlalchemy import select, update
 from hospitality.modules.mentor.api import (
     ERR_MENTOR_NO_QUIZ_QUESTION,
     CodexArticleRead,
+    ConversationMode,
     LessonRead,
+    MessageRole,
     QuizGrade,
+    delete_conversation,
     get_articles,
+    get_conversation,
     open_lesson,
+    open_lesson_question,
     quiz_stats_by_user,
     record_lesson_answer,
+    start_lesson_question,
 )
 from hospitality.modules.mentor.lesson_models import (
     LessonStep,
@@ -29,9 +35,12 @@ from hospitality.modules.mentor.lesson_models import (
 from hospitality.modules.mentor.models import MentorCodex
 from hospitality.modules.mentor.tests.conftest import (
     LESSON_CHAPTERS,
+    answer_lesson,
+    ask_lesson,
     assign_lesson,
     lesson_codex,
     make_user,
+    message,
 )
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -52,17 +61,30 @@ async def _article(number: str) -> CodexArticleRead:
     return (await get_articles([number]))[number]
 
 
+async def _record(
+    user: uuid.UUID, article: CodexArticleRead, grade: QuizGrade | None, day: date = DAY
+) -> LessonRead:
+    answered = await record_lesson_answer(
+        user, lesson_on=day, article=article, answer=message("Ответ"), grade=grade
+    )
+    return answered.lesson
+
+
 async def _answer(
     user: uuid.UUID, number: str, grade: QuizGrade | None, day: date = DAY
 ) -> LessonRead:
-    return await record_lesson_answer(
-        user, lesson_on=day, article=await _article(number), grade=grade
-    )
+    return await answer_lesson(user, number, grade, day)
 
 
-async def _refused(user: uuid.UUID, article: CodexArticleRead) -> None:
+async def _refused(user: uuid.UUID, article: CodexArticleRead, day: date = DAY) -> None:
     with pytest.raises(AppError) as error:
-        await record_lesson_answer(user, lesson_on=DAY, article=article, grade=QuizGrade.CORRECT)
+        await _record(user, article, QuizGrade.CORRECT, day)
+    assert error.value.code == ERR_MENTOR_NO_QUIZ_QUESTION
+
+
+async def _no_question(user: uuid.UUID) -> None:
+    with pytest.raises(AppError) as error:
+        await open_lesson_question(user)
     assert error.value.code == ERR_MENTOR_NO_QUIZ_QUESTION
 
 
@@ -220,7 +242,7 @@ async def test_article_out_of_the_pool_waits_and_keeps_its_step(
         await lesson_codex()
         await assign_lesson(["Портье"], ["reception"])
         await _open(user, services=["reception"])
-        await _answer(user, "4", QuizGrade.CORRECT)
+        await answer_lesson(user, "4", QuizGrade.CORRECT, DAY, services=["reception"])
         later = DAY + timedelta(days=3)
         moved = await _open(user, later, services=["housekeeping"])  # сменилась служба
         assert not moved.assigned and moved.articles == []
@@ -230,7 +252,7 @@ async def test_article_out_of_the_pool_waits_and_keeps_its_step(
 
 
 async def test_answer_out_of_turn_is_refused(two_tenants: tuple[uuid.UUID, uuid.UUID]) -> None:
-    """ERR-MENTOR-003: урок не открыт, статьи в нём нет, ответ уже зачтён, текст сменился."""
+    """ERR-MENTOR-003: урок не открыт, вопроса нет, статья не из урока, ответ уже зачтён."""
     tenant_a, _ = two_tenants
     user = await make_user("Айгерим")
     with tenant_context(tenant_a):
@@ -239,13 +261,82 @@ async def test_answer_out_of_turn_is_refused(two_tenants: tuple[uuid.UUID, uuid.
         article, foreign = await _article("4"), await _article("1")
         await _refused(user, article)
         await _open(user)
+        await _refused(user, article)  # вопроса не задавали
+        await _no_question(user)
+        await ask_lesson(user, "4", DAY)
         await _refused(user, foreign)
-        await _refused(user, article.model_copy(update={"body": "Прежний текст статьи"}))
+        await _refused(user, await _article("5"))  # статья урока, но спросили о другой
         results = await asyncio.gather(
-            *(_answer(user, "4", QuizGrade.CORRECT) for _ in range(2)), return_exceptions=True
+            *(_record(user, article, QuizGrade.CORRECT) for _ in range(2)), return_exceptions=True
         )
         assert sum(isinstance(result, AppError) for result in results) == 1
         assert await _items(user) == {"4": (LessonStep.LEARNING, 1, DAY + timedelta(days=1))}
+        await _no_question(user)
+
+
+async def test_question_and_answer_live_in_the_lesson_dialog(
+    two_tenants: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """Реплики — в диалоге `lesson`, «Тренировка» их не видит; «Начать заново» стирает диалог,
+    а расписание и состав дня остаются (§6)."""
+    tenant_a, _ = two_tenants
+    user = await make_user("Айгерим")
+    with tenant_context(tenant_a):
+        await lesson_codex()
+        await assign_lesson(["Портье"])
+        await ask_lesson(user, "4", DAY)
+        asked = await open_lesson_question(user)
+        assert (asked.lesson_on, asked.article.number) == (DAY, "4")
+        assert asked.question == "Вопрос по статье 4?"
+        await _record(user, asked.article, QuizGrade.WRONG)
+        dialog = await get_conversation(user, ConversationMode.LESSON)
+        assert dialog is not None
+        assert [m.text for m in dialog.messages] == ["Вопрос по статье 4?", "Ответ"]
+        assert await get_conversation(user, ConversationMode.QUIZ) is None
+        await ask_lesson(user, "5", DAY)
+        before = await _open(user)
+        assert await delete_conversation(user, ConversationMode.LESSON)
+        await _no_question(user)
+        assert await _open(user) == before and set(await _items(user)) == {"4"}
+
+
+async def test_answer_after_midnight_counts_for_the_lesson_of_the_question(
+    two_tenants: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """Ночная смена: спросили в 23:59, ответили после полуночи — зачтён вчерашний урок; открыли
+    уже сегодняшний с той же статьёй — ответ идёт ему."""
+    tenant_a, _ = two_tenants
+    user, second = await make_user("Айгерим"), await make_user("Второй")
+    tomorrow = DAY + timedelta(days=1)
+    with tenant_context(tenant_a):
+        await lesson_codex()
+        await assign_lesson(["Портье"])
+        await ask_lesson(user, "4", DAY)
+        asked = await open_lesson_question(user)
+        assert asked.lesson_on == DAY
+        await _record(user, asked.article, QuizGrade.WRONG, asked.lesson_on)
+        assert (await _items(user))["4"] == (LessonStep.LEARNING, 0, DAY + timedelta(days=2))
+        await ask_lesson(second, "4", DAY)
+        await _open(second, tomorrow)
+        assert (await open_lesson_question(second)).lesson_on == tomorrow
+
+
+async def test_question_is_not_opened_for_a_changed_lesson(
+    two_tenants: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    """Пока модель писала вопрос, на статью ответили в другой вкладке — вопрос не открывается."""
+    tenant_a, _ = two_tenants
+    user = await make_user("Айгерим")
+    with tenant_context(tenant_a):
+        await lesson_codex()
+        await assign_lesson(["Портье"])
+        entry = (await _open(user)).articles[0]
+        await _answer(user, "4", QuizGrade.CORRECT)
+        late = message("Поздний вопрос?", MessageRole.ASSISTANT)
+        with pytest.raises(AppError) as error:
+            await start_lesson_question(user, lesson_on=DAY, entry=entry, question=late)
+        assert error.value.code == ERR_MENTOR_NO_QUIZ_QUESTION
+        await _no_question(user)
 
 
 async def test_lessons_are_isolated_between_employees_and_hotels(
