@@ -1765,15 +1765,15 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
 ## ERR-PMS-001 — файл выгрузки Opera не по контракту
 
 - **Что значит:** маршрут загрузки отверг файл целиком; прежний файл того же вида
-  остаётся в силе. Маршрутов пять: `POST /integrations/pms/<код-отеля>/opera-report` —
+  остаётся в силе. Маршрутов шесть: `POST /integrations/pms/<код-отеля>/opera-report` —
   снимок «кто в доме» ([spec 0058](../specs/0058-pms-stay-sync.md) §2.4),
   `…/opera-availability` — свободные номера по ночам
   ([spec 0059](../specs/0059-stay-extension-availability.md) §2.1), `…/opera-arrivals` —
   отчёт заездов ([spec 0101](../specs/0101-self-checkin-ladder.md) §3), для «Продаж» ещё
-  `…/opera-availability-by-type` и `…/opera-blocks` ([spec 0100](../specs/0100-sales-integrations.md)
-  §2). HTTP 400; в тексте ответа — номер строки и класс причины (`reason: …`), содержимого файла
+  `…/opera-availability-by-type`, `…/opera-blocks` и `…/opera-production`
+  ([spec 0100](../specs/0100-sales-integrations.md) §2). HTTP 400; в тексте ответа — номер строки и класс причины (`reason: …`), содержимого файла
   нет. В логе — WARNING `pms_report_rejected` с `feed` (`in_house` | `availability` | `arrivals` |
-  `availability_by_type` | `blocks`), `reason` и `line`.
+  `availability_by_type` | `blocks` | `production`), `reason` и `line`.
 - **Вероятные причины:** по `reason`. Снимок — `extra_column` (в отчёт добавили колонку,
   например имя гостя: файл с ней не принимается никогда), `missing_column`, `dates_order`,
   `guests` (не целое от 1 до потолка), `duplicate_booking` (одна бронь дважды), `room`
@@ -1788,7 +1788,12 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   `room_type`. Блоки — `block_extra_column` (лишняя колонка, например название группы: не
   принимается никогда), `block_missing_column`, `block_code`, `block_status`, `block_count`
   (не целое от 0 до 9999), `block_mismatch` (строки одного блока расходятся в датах, состоянии
-  или сроке снятия), `duplicate_block_type`, `dates_order`. У всех — `delimiter` (в
+  или сроке снятия), `duplicate_block_type`, `dates_order`. Выручка по источникам —
+  `production_columns` (колонки не ровно `month`, `segment`, `source`, `company`, `room_nights`,
+  `revenue`: имя гостя не принимается никогда), `production_month` (не первое число месяца),
+  `production_code`, `company` (длиннее 100 символов), `room_nights`, `revenue` (пробелы внутри
+  суммы, больше двух знаков после запятой), `duplicate_production_row`, `production_rows_count`
+  (строк нет или месяцев больше 24). У всех — `delimiter` (в
   заголовке нет разделителя или их два), `header`, `date` (даты не `YYYY-MM-DD` и не
   `DD.MM.YYYY`), `encoding` (не UTF-8), `row_shape`, `empty_cell`.
 - **Что проверить:** отчёт в Opera — с IT отеля по
@@ -1833,8 +1838,8 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
   файл не сохранён. HTTP 409, у всех маршрутов: выключатель один (spec 0059 §2.5). Это штатно, пока отель не перешёл на Opera: так задача и
   токен проверяются до включения, а номера броней не ложатся в базу раньше допсоглашения
   к договору ([spec 0058](../specs/0058-pms-stay-sync.md) §4).
-  Маршруты отчётов «Продаж» (`…/opera-availability-by-type`, `…/opera-blocks`) отвечают так же,
-  когда у отеля выключен раздел «Продажи» (`sales_enabled`), — на копии отеля он выключен флагом;
+  Маршруты отчётов «Продаж» (`…/opera-availability-by-type`, `…/opera-blocks`,
+  `…/opera-production`) отвечают так же, когда у отеля выключен раздел «Продажи» (`sales_enabled`), — на копии отеля он выключен флагом;
   метрика `pms_sales_report_uploads_total{outcome="disabled"}`.
 - **Вероятные причины:** приём ещё не включён (ждёт допсоглашения и слова основателя) или
   выключен профилем с `"pms_source": "manual"`; для отчётов «Продаж» — раздел не включён.
@@ -2732,7 +2737,9 @@ PR #358) ссылка живёт в Postgres, и отдельного храни
 
 - **Что значит:** последний принятый файл наличия по категориям или блоков групп
   ([spec 0100](../specs/0100-sales-integrations.md) §2) старше
-  `TenantConfig.sales.pms_report_silence_minutes` (по умолчанию 180 минут). Команде — один алерт 🔴
+  `TenantConfig.sales.pms_report_silence_minutes` (по умолчанию 180 минут), а файл выручки по
+  источникам, который приходит раз в сутки, — старше `pms_production_silence_minutes` (36 часов).
+  Экраны «Продаж» пишут у таких данных «Отчёт Opera не обновлялся с …». Команде — один алерт 🔴
   на эпизод и вид отчёта (WARNING `sales.pms_report_silent` с `report`); свежий файл эпизод закрывает
   (`sales.pms_report_fresh_again`). «Продажи» видят прежние данные Opera. Отчёт, который ещё ни разу
   не приходил, молчанием не считается. Gauge `sales_pms_report_age_seconds{tenant_id, report}`. Тем же

@@ -22,8 +22,9 @@ spec 0059): ни броней, ни комнат, ни гостей, тольк�
 Четвёртый файл — оплаты за бизнес-дату (`PmsPaymentTotals`, spec 0103 §7): код оплаты
 и сумма, без гостей, комнат и карт. Его читает `modules/shift_handover` — «Подтянуть из Opera».
 
-Ещё два файла — для раздела «Продажи» (spec 0100 §2): наличие по категориям
-(`PmsTypeAvailability`) и блоки групп (`PmsBlockSnapshot`); их типы — `pms_sales.py`.
+Ещё три файла — для раздела «Продажи» (spec 0100 §2): наличие по категориям
+(`PmsTypeAvailability`), блоки групп (`PmsBlockSnapshot`) и выручка по источникам
+(`PmsProduction`); их типы — `pms_sales.py`.
 
 Строки и снимок проверяют себя при создании: адаптер не может отдать ядру
 строку, которая не ляжет в колонки `stays` (длины — те же, что у колонок), комнату
@@ -39,7 +40,11 @@ from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Protocol
 
-from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsTypeAvailability
+from hospitality.shared.ports.pms_sales import (
+    PmsBlockSnapshot,
+    PmsProduction,
+    PmsTypeAvailability,
+)
 
 # Длины — колонки `stays.room_number` (20) и `stays.pms_booking_ref` (64, spec 0058 §3).
 MAX_ROOM_NUMBER_LENGTH: Final = 20
@@ -237,6 +242,8 @@ class PmsPort(Protocol):
     - `fetch_availability_by_type` и `fetch_blocks` — последние принятые наличие по
       категориям и блоки групп (spec 0100 §2); `None` — файлов этого вида ещё не было;
       каждый принятый файл блоков — новый `source_id`; с остальными файлами не связаны;
+    - `fetch_production` — последняя принятая выручка по источникам (spec 0100 §2); `None` —
+      файлов ещё не было; новый файл заменяет прежний целиком, со всеми его месяцами;
     - `fetch_arrivals` — последний принятый отчёт заездов (spec 0101 §3); `None` —
       отчётов ещё не было; повторный вызов без нового отчёта отдаёт тот же `source_id`;
       со снимком и свободными номерами не связан; почты и языка в строках нет;
@@ -260,6 +267,8 @@ class PmsPort(Protocol):
     ) -> PmsTypeAvailability | None: ...
 
     async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None: ...
+
+    async def fetch_production(self, tenant_id: uuid.UUID) -> PmsProduction | None: ...
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None: ...
 

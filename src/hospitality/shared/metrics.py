@@ -435,14 +435,14 @@ sales_mail_sent_total = Counter(
 sales_pms_report_age_seconds = Gauge(
     "sales_pms_report_age_seconds",
     "Секунд с последнего принятого отчёта Opera для «Продаж» (spec 0100 §2): report — "
-    "availability_by_type | blocks; отчёта, который ещё не приходил, в выдаче нет",
+    "availability_by_type | blocks | production; отчёта, который ещё не приходил, в выдаче нет",
     labelnames=("tenant_id", "report"),
 )
 pms_sales_report_uploads_total = Counter(
     "pms_sales_report_uploads_total",
     "Отчёты Opera для «Продаж» на маршруте загрузки (spec 0100 §2): report — "
-    "availability_by_type | blocks; исходы — те же, что у pms_report_uploads_total, disabled — "
-    "ещё и раздел «Продажи» у отеля выключен",
+    "availability_by_type | blocks | production; исходы — те же, что у "
+    "pms_report_uploads_total, disabled — ещё и раздел «Продажи» у отеля выключен",
     labelnames=("report", "outcome"),
 )
 sales_market_reports_total = Counter(

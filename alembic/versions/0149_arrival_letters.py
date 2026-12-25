@@ -1,7 +1,7 @@
 """prearrival: письмо до заезда — попытки и момент письма, отчёт отказа, эпизод алерта, ключ отказов
 
 Revision ID: 0149
-Revises: 0147
+Revises: 0148
 Create Date: 2026-12-25
 
 Spec 0101 §6 (issue #1553), модуль `prearrival`:
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0149"
-down_revision = "0147"
+down_revision = "0148"
 branch_labels = None
 depends_on = None
 

@@ -50,7 +50,7 @@ from hospitality.shared.ports.pms import (
     PmsSnapshot,
     set_pms,
 )
-from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsTypeAvailability
+from hospitality.shared.ports.pms_sales import PmsBlockSnapshot, PmsProduction, PmsTypeAvailability
 from hospitality.shared.tenancy import tenant_context
 
 Kind = Literal["free", "full", "beyond", "late", "unasked"]
@@ -153,6 +153,9 @@ class _FixedAvailability:
         return None
 
     async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
+        return None
+
+    async def fetch_production(self, tenant_id: uuid.UUID) -> PmsProduction | None:
         return None
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
