@@ -248,7 +248,13 @@ docker compose -f docker-compose.staging.yml --env-file .env exec app \
 или ⚠️ не ваши — сразу `set-password` и `reset-factor` выше, затем шаги
 [ERR-OPS-027](alerts.md#err-ops-027).
 
+Новый отель оператор подключает в панели кнопкой «Подключить отель», профиль правит ссылкой
+из «Отелей»; команда `onboard_tenant` остаётся запасным путём ([tenant-onboarding.md](tenant-onboarding.md)).
 Уведомление «🏨 … Оператор подключил отель» или «🏨 … Оператор изменил профиль отеля» приходит
 на каждое такое действие. Не ваше — те же `set-password` и `reset-factor`: они закроют сессии
 оператора. Затем — какой отель и кто: в логах приложения по времени уведомления событие
-`tenant_onboarded` несёт `slug` и `actor_user_id`; профиль отеля сверить с его файлом профиля.
+`tenant_onboarded` несёт `slug` и `actor_user_id`; профиль отеля сверить с его файлом профиля:
+
+```bash
+docker compose -f docker-compose.staging.yml --env-file .env logs app --since 24h | grep tenant_onboarded
+```

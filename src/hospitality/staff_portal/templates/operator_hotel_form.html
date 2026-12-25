@@ -1,0 +1,159 @@
+{# Мастер «Подключить отель» и профиль отеля (spec 0097 §4). Контекст — operator_wizard._page.
+   Одна форма на четыре шага: все шаги в разметке, виден текущий (step), остальные —
+   hidden, но их поля уходят с каждой кнопкой — черновик живёт в форме браузера. Кнопки:
+   шаги и «Назад»/«Далее» (name=go), «Добавить службу», «Начать с набора пилота» (только
+   новому отелю), последняя — save. Первая кнопка формы — невидимая «Далее»: Enter в поле
+   ведёт вперёд, а не на первый шаг. Проверяет сервер (novalidate): ошибка — под полем,
+   errors[id поля]. Подключённая служба: ключ и название — скрытыми полями, не правятся.
+   Надписи — founder-review 2026-12-16-pr1194-operator-panel. Своего JS нет. #}
+{% extends "_operator_layout.html" %}
+{% from "_icons.html" import icon %}
+{% macro error(id) -%}
+{%- if errors.get(id) %}<p class="field-error" id="{{ id }}-error" role="alert">{{ errors[id] }}</p>{% endif -%}
+{%- endmacro %}
+{% macro invalid(id) -%}
+{%- if errors.get(id) %} aria-invalid="true" aria-describedby="{{ id }}-error"{% endif -%}
+{%- endmacro %}
+{% block title %}{% if edit %}Профиль отеля{% else %}Подключить отель{% endif %} — панель оператора{% endblock %}
+{% block content %}
+<a class="page-back" href="{{ hotels_path }}">{{ icon("arrow-left", 18) }}<span>Отели</span></a>
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{% if edit %}Профиль отеля «{{ form.name }}»{% else %}Подключить отель{% endif %}</h1>
+  </div>
+</header>
+<form class="form-fields" method="post" action="{{ action }}" novalidate>
+  {% if step < steps | length %}
+  <button type="submit" class="sr-only" name="go" value="{{ step + 1 }}" tabindex="-1" aria-hidden="true">Далее</button>
+  {% else %}
+  <button type="submit" class="sr-only" name="save" value="1" tabindex="-1" aria-hidden="true">Сохранить</button>
+  {% endif %}
+  <input type="hidden" name="step" value="{{ step }}">
+  <nav class="tabs" aria-label="Шаги">
+    {% for number, label in steps %}
+    <button type="submit" class="tab" name="go" value="{{ number }}"{% if number == step %} aria-current="step"{% endif %}>{{ number }}. {{ label }}</button>
+    {% endfor %}
+  </nav>
+
+  <fieldset class="field"{% if step != 1 %} hidden{% endif %}>
+    <legend class="sr-only">Отель</legend>
+    <div class="card form">
+    {% if edit %}
+    <p><strong>{{ form.name }}</strong> · {{ form.slug }}</p>
+    <p class="hint">Код и название после подключения не меняются.</p>
+    {% else %}
+    <label for="name">Название — от этого имени бот говорит с гостями</label>
+    <input id="name" name="name" value="{{ form.name }}" maxlength="255" autocomplete="off" required{{ invalid("name") }}>
+    {{ error("name") }}
+    <label for="slug">Код отеля — его набирает персонал при входе и он стоит в QR</label>
+    <input id="slug" name="slug" value="{{ form.slug }}" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="slug-hint{% if errors.get('slug') %} slug-error{% endif %}"{% if errors.get("slug") %} aria-invalid="true"{% endif %}>
+    <p class="hint" id="slug-hint">Строчные латинские буквы, цифры и дефис; после подключения не меняется.</p>
+    {{ error("slug") }}
+    {% endif %}
+    <label for="city">Город</label>
+    <input id="city" name="city" value="{{ form.city }}" maxlength="100" autocomplete="off" required{{ invalid("city") }}>
+    {{ error("city") }}
+    <label for="country_code">Страна — двухбуквенный код</label>
+    <input id="country_code" name="country_code" value="{{ form.country_code }}" maxlength="2" autocomplete="off" autocapitalize="characters" required{{ invalid("country_code") }}>
+    {{ error("country_code") }}
+    <label for="timezone">Часовой пояс</label>
+    <select id="timezone" name="timezone"{{ invalid("timezone") }}>
+      {% for zone in zones %}<option value="{{ zone }}"{% if zone == form.timezone %} selected{% endif %}>{{ zone }}</option>{% endfor %}
+    </select>
+    {{ error("timezone") }}
+    <label for="default_language">Язык по умолчанию — на нём бот отвечает, пока не знает язык гостя</label>
+    <select id="default_language" name="default_language"{{ invalid("default_language") }}>
+      {% for code, label in languages %}<option value="{{ code }}"{% if code == form.default_language %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {{ error("default_language") }}
+    <label for="owner_name">Собственник данных гостей — юрлицо отеля, как в договоре</label>
+    <input id="owner_name" name="owner_name" value="{{ form.owner_name }}" maxlength="300" autocomplete="off"{{ invalid("owner_name") }}>
+    <label for="owner_bin">БИН или ИИН</label>
+    <input id="owner_bin" name="owner_bin" value="{{ form.owner_bin }}" maxlength="12" inputmode="numeric" autocomplete="off">
+    {{ error("owner_name") }}
+    </div>
+  </fieldset>
+
+  <fieldset class="field page-section"{% if step != 2 %} hidden{% endif %}>
+    <legend class="sr-only">Службы</legend>
+    <p class="hint">Служба — люди со своим старшим. Заявка гостя приходит в одну службу.</p>
+    {{ error("services") }}
+    <div class="list">
+      {% for row in services %}
+      {% set id = "service-" ~ loop.index0 %}
+      <div class="card form">
+        {% if row.connected %}
+        <input type="hidden" name="service_key" value="{{ row.key }}">
+        <input type="hidden" name="service_name" value="{{ row.name }}">
+        <p><strong>{{ row.name }}</strong> · {{ row.key }}</p>
+        <p class="hint">Ключ и название подключённой службы здесь не меняются.</p>
+        {% else %}
+        <label for="{{ id }}-key">Ключ</label>
+        <input id="{{ id }}-key" name="service_key" value="{{ row.key }}" maxlength="63" autocomplete="off" autocapitalize="none" spellcheck="false"{{ invalid(id) }}>
+        <label for="{{ id }}-name">Название</label>
+        <input id="{{ id }}-name" name="service_name" value="{{ row.name }}" maxlength="255" autocomplete="off">
+        {% endif %}
+        <label for="{{ id }}-reminder">Напоминать через, мин</label>
+        <input id="{{ id }}-reminder" name="service_reminder" value="{{ row.reminder }}" inputmode="numeric" autocomplete="off">
+        <label for="{{ id }}-hints">Что делает служба — по этим словам бот выбирает службу</label>
+        <textarea id="{{ id }}-hints" name="service_hints" maxlength="300" rows="3">{{ row.hints }}</textarea>
+        {{ error(id) }}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="request-actions">
+      <button type="submit" class="btn btn-outline" name="add_service" value="1">{{ icon("plus", 18) }}Добавить службу</button>
+      {% if not edit %}
+      <button type="submit" class="btn btn-outline" name="pilot_set" value="1">Начать с набора пилота</button>
+      {% endif %}
+    </div>
+    <div class="card form">
+      <label for="base_reminder">Если у службы нет своего срока — напоминать через, мин (пусто — не напоминать)</label>
+      <input id="base_reminder" name="base_reminder" value="{{ form.base_reminder }}" inputmode="numeric" autocomplete="off"{{ invalid("base_reminder") }}>
+      {{ error("base_reminder") }}
+    </div>
+  </fieldset>
+
+  <fieldset class="field"{% if step != 3 %} hidden{% endif %}>
+    <legend class="sr-only">Номера</legend>
+    <div class="card form">
+    <label for="rooms">Номера отеля через запятую или с новой строки; диапазон — 101-112</label>
+    <textarea id="rooms" name="rooms" rows="6" autocomplete="off"{{ invalid("rooms") }}>{{ form.rooms }}</textarea>
+    {{ error("rooms") }}
+    {% if edit %}<p class="hint">Тип и сторона номера здесь не правятся: у номера, оставшегося в списке, они сохраняются.</p>{% endif %}
+    </div>
+  </fieldset>
+
+  <fieldset class="field"{% if step != 4 %} hidden{% endif %}>
+    <legend class="sr-only">Ресепшен</legend>
+    <div class="card form">
+    <label for="reception_phone">Телефон ресепшена для гостей</label>
+    <input id="reception_phone" name="reception_phone" type="tel" value="{{ form.reception_phone }}" maxlength="32" autocomplete="off" required{{ invalid("reception_phone") }}>
+    {{ error("reception_phone") }}
+    <label for="room_dial">Что набрать в номере, чтобы попасть на ресепшен — обычно 0</label>
+    <input id="room_dial" name="room_dial" value="{{ form.room_dial }}" maxlength="6" inputmode="numeric" autocomplete="off"{{ invalid("room_dial") }}>
+    {{ error("room_dial") }}
+    <fieldset class="field"{% if errors.get("escalation") %} aria-describedby="escalation-error"{% endif %}>
+      <legend>Куда идёт гость, которому нужен человек</legend>
+      {% for key, name in escalation_choices %}
+      <label class="check"><input type="radio" name="escalation" value="{{ key }}"{% if form.escalation == key %} checked{% endif %}> {{ name }}</label>
+      {% endfor %}
+      <label class="check"><input type="radio" name="escalation" value="{{ telegram_only }}"{% if form.escalation == telegram_only %} checked{% endif %}> Только в Telegram — в кабинете таких обращений не будет</label>
+    </fieldset>
+    {{ error("escalation") }}
+    {{ error("form") }}
+    </div>
+  </fieldset>
+
+  <div class="request-actions">
+    {% if step < steps | length %}
+    <button type="submit" class="btn btn-primary" name="go" value="{{ step + 1 }}">Далее</button>
+    {% else %}
+    <button type="submit" class="btn btn-primary" name="save" value="1">{% if edit %}Сохранить{% else %}Подключить отель{% endif %}</button>
+    {% endif %}
+    {% if step > 1 %}
+    <button type="submit" class="btn btn-ghost" name="go" value="{{ step - 1 }}">Назад</button>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}

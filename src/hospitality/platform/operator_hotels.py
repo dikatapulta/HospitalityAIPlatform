@@ -1,7 +1,9 @@
-"""Панель оператора: список отелей платформы (spec 0097 §3).
+"""Панель оператора: список отелей платформы и код отеля (spec 0097 §3, §4).
 
 Только платформенная таблица `tenants`: название, код, дата подключения и завершён ли
 онбординг (`tenants.config IS NULL` — «Подключение не завершено», §6 FOUNDATION).
+Код нового отеля — формат `HOTEL_CODE_PATTERN` и не сегмент путей кабинета и гостя
+(`RESERVED_HOTEL_CODES`); отказ мастера — ERR-PLATFORM-016.
 Запросов к тенантным таблицам здесь нет — подсчёты чек-листа «До первого гостя» (§6)
 добавит PR 6 плана. Дата — по поясу отеля из его конфига (FOUNDATION §9); у отеля без
 конфига пояса нет, и дату он не показывает.
@@ -9,8 +11,10 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, date, tzinfo
+from typing import Final
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -27,6 +31,17 @@ from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
+
+# Код отеля, который заводит мастер (spec 0097 §4): он стоит в адресах `/staff/<код>/…`
+# и `/g/<код>/…`, в QR и в памяти персонала. У команды формат свободнее — её отели
+# уже подключены, и панель их показывает как есть.
+HOTEL_CODE_PATTERN: Final = re.compile(r"[a-z][a-z0-9-]{2,29}")
+# Неизменяемые сегменты путей `/staff/…` и `/g/…`: отель с таким кодом отрезал бы
+# себе вход, приглашения или статику. Полноту стережёт тест по маршрутам приложения
+# (`staff_portal/tests/test_operator_wizard.py`).
+RESERVED_HOTEL_CODES: Final = frozenset({"invite", "login", "logout", "reset", "static"})
+# Мастер отказал коду: не того формата, сегмент путей (422) или уже занят (409).
+ERR_PLATFORM_HOTEL_CODE_REJECTED: Final = "ERR-PLATFORM-016"
 
 
 class OperatorHotel(BaseModel):
@@ -60,6 +75,26 @@ async def list_hotels() -> list[OperatorHotel]:
                 )
             )
     return hotels
+
+
+async def hotel_by_code(slug: str) -> OperatorHotel | None:
+    """Отель по коду; нет — None. `connected_on is None` — подключение не завершено."""
+    async with platform_session_scope() as session:
+        row = (
+            await session.execute(
+                select(Tenant.id, Tenant.name, Tenant.created_at).where(Tenant.slug == slug)
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        tenant_id, name, created_at = row
+        tz = await _hotel_timezone(session, tenant_id)
+    return OperatorHotel(
+        tenant_id=tenant_id,
+        slug=slug,
+        name=name,
+        connected_on=created_at.astimezone(tz).date() if tz is not None else None,
+    )
 
 
 async def _hotel_timezone(session: AsyncSession, tenant_id: uuid.UUID) -> tzinfo | None:

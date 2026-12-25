@@ -117,6 +117,10 @@ class OnboardingError(Exception):
     """Ошибка ввода оператора: понятный текст вместо трассировки."""
 
 
+class HotelAlreadyConnectedError(OnboardingError):
+    """`connect_only`: у отеля с этим кодом уже есть конфиг — ничего не записано."""
+
+
 class ProfileCategory(BaseModel):
     """Служба отеля в файле профиля: адрес доставки заявки + её настройки.
 
@@ -682,6 +686,7 @@ async def onboard_tenant(
     escalation_category_key: str | None = None,
     escalation_telegram_only: bool = False,
     actor_user_id: uuid.UUID | None = None,
+    connect_only: bool = False,
 ) -> OnboardingResult:
     """Онбординг отеля целиком: тенант → категории → конфиг (идемпотентно).
 
@@ -689,7 +694,14 @@ async def onboard_tenant(
     публикуется `staff.superadmin_acted` — уведомление основателю. Право оператора
     проверяет вызывающий (`operator_auth.require_operator`). Команда зовёт без актора:
     доступ к ней — ключ к серверу, события нет.
+
+    `connect_only` — мастер «Подключить отель» (§4): код, свободный при проверке шага,
+    мог за это время получить конфиг (команда, второе окно). Тогда отказ
+    `HotelAlreadyConnectedError` под блокировкой строки тенанта, конфиг чужого отеля
+    не тронут. Код, занятый до вызова, отказывает раньше — до записи служб.
     """
+    if connect_only:
+        await _refuse_connected(slug)
     if not escalation_category_key and not escalation_telegram_only:
         await _require_escalation_choice(slug, name, profile)
     tenant_id, tenant_created = await _ensure_tenant(slug, name)
@@ -697,6 +709,8 @@ async def onboard_tenant(
     tenant_categories = {*created, *existing, *extra}
 
     def build(previous: TenantConfig | None) -> TenantConfig:
+        if connect_only and previous is not None:
+            raise HotelAlreadyConnectedError(f"У отеля {slug!r} уже есть конфиг.")
         config = build_config(
             profile,
             reception_phone=reception_phone,
@@ -763,6 +777,14 @@ async def _write_config(
     config = build(None)
     await store_tenant_config(session, tenant_id, config)
     return config, True
+
+
+async def _refuse_connected(slug: str) -> None:
+    """`connect_only`: у отеля с этим кодом уже есть конфиг — отказ до записи служб."""
+    async with platform_session_scope() as session:
+        config = await session.scalar(select(Tenant.config).where(Tenant.slug == slug))
+    if config is not None:
+        raise HotelAlreadyConnectedError(f"У отеля {slug!r} уже есть конфиг.")
 
 
 async def _previous_config(session: AsyncSession, tenant_id: uuid.UUID) -> TenantConfig | None:

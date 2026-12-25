@@ -1,0 +1,14 @@
+{# Каркас страниц панели оператора после входа (spec 0097): «Отели», мастер «Подключить
+   отель», профиль отеля. Шапка своя — выход оператора (POST /operator/logout), у кабинета
+   отеля выход другой; меню отеля нет — оператор вне отелей. Контекст страницы несёт
+   display_name и logout_action. Своего JS нет. #}
+{% extends "layout.html" %}
+{% block topbar %}
+<header class="topbar">
+  <span class="topbar-brand">Панель оператора</span>
+  <form class="topbar-user" method="post" action="{{ logout_action }}">
+    <span>{{ display_name }}</span>
+    <button type="submit" class="btn btn-ghost">Выйти</button>
+  </form>
+</header>
+{% endblock %}
