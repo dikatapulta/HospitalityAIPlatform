@@ -31,7 +31,6 @@ from hospitality.integrations.accounting.timesheet_xlsx import (
     TIMESHEET_SHEET,
     TRIAL_MARK,
 )
-from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE
 from hospitality.modules.timesheet.manual_totals import ManualLine, manual_totals
 from hospitality.platform.file_table import read_table
 from hospitality.shared.ports.accounting.port import AccountingPort
@@ -42,6 +41,7 @@ from hospitality.shared.ports.accounting.timesheet import (
     TimesheetDocument,
     TimesheetEmployeeRow,
 )
+from hospitality.shared.xlsx import XLSX_CONTENT_TYPE
 
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"

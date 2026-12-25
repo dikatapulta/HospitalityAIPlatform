@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from typing import Final
 
-from hospitality.integrations.accounting.xlsx import filename_part
 from hospitality.shared.ports.accounting.documents import ActDocument, ActParty
+from hospitality.shared.xlsx import filename_part
 
 TITLE: Final = "АКТ ВЫПОЛНЕННЫХ РАБОТ (ОКАЗАННЫХ УСЛУГ)*"
 FORM_NAME: Final = "Форма Р-1"

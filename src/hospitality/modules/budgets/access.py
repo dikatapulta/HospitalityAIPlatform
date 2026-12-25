@@ -97,6 +97,11 @@ class BudgetViewer:
         if not self.is_controller:
             raise not_found()
 
+    def require_all(self) -> None:
+        """Весь отель разом (Excel, вкладка «К оплате») — контролёру и наблюдателю."""
+        if not self.sees_all:
+            raise not_found()
+
     def require_view(self, department_id: uuid.UUID) -> None:
         if not self.can_view(department_id):
             raise not_found()

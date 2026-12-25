@@ -16,10 +16,10 @@ from dataclasses import dataclass
 import pytest
 
 from hospitality.integrations.accounting import FakeAccountingAdapter, OneCXlsxAccountingAdapter
-from hospitality.integrations.accounting.xlsx import build_xlsx
 from hospitality.shared.ports.accounting.core import AccountingFileError, AccountingFileProblem
 from hospitality.shared.ports.accounting.port import AccountingPort
 from hospitality.shared.ports.accounting.timesheet import EmployeeRecord
+from hospitality.shared.xlsx import build_xlsx
 
 
 @dataclass(frozen=True)

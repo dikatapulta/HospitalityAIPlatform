@@ -63,7 +63,7 @@ class Hotel:
 @pytest.fixture
 def frozen_now() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
-        for module in ("periods", "purchases"):
+        for module in ("alerts", "periods", "purchases"):
             patch.setattr(f"hospitality.modules.budgets.{module}.utc_now", lambda: NOW)
         yield
 

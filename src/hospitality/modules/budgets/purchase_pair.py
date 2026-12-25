@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.budgets.access import load_viewer
 from hospitality.modules.budgets.models import BudgetArticle, Department, Purchase, PurchaseState
-from hospitality.modules.budgets.numbers import COMMITTED_STATES, compute_numbers
+from hospitality.modules.budgets.numbers import SPENT_STATES, compute_numbers
 from hospitality.modules.budgets.periods import budget_scope, hotel_config
 from hospitality.modules.budgets.purchases import (
     OPEN_STATES,
@@ -110,7 +110,7 @@ async def purchase_budget(
         config = await hotel_config(row.tenant_id)
         scope = budget_scope(row.period_start, config.budgets)
         numbers = (await compute_numbers(session, [row.department_id], scope))[row.department_id]
-        own = row.amount if row.state in COMMITTED_STATES else 0
+        own = row.amount if row.state in SPENT_STATES else 0
         return PurchaseBudget(
             department_name=department.name,
             period_start=row.period_start,

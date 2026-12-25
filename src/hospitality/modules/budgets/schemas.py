@@ -148,10 +148,26 @@ class OpenPurchase(_Read):
     state: PurchaseState
 
 
+class ToPayRow(_Read):
+    """Строка «К оплате» (§7): одобренная закупка, оплаченная не полностью. `remaining` —
+    осталось оплатить; до загрузки оплат (PR 5) равно сумме."""
+
+    purchase_id: uuid.UUID
+    memo_number: str | None
+    approved_at: datetime
+    department_id: uuid.UUID
+    article_id: uuid.UUID | None
+    description: str
+    amount: Decimal
+    remaining: Decimal
+
+
 class BudgetNumbers(_Read):
     """Числа подразделения на сегодня (§3). `scope_start`…`period_start` — охват: с начала
-    года при `carry_over`, иначе текущий период. `paid` — ноль до PR 5 (оплаты). Процент —
-    целый вниз: «100 %» только когда лимит действительно израсходован; лимита нет — None."""
+    года при `carry_over`, иначе текущий период. `paid` — завершённые закупки, пока нет оплат
+    из учёта (PR 5). Процент — целый вниз: «100 %» только когда лимит действительно
+    израсходован; лимита нет — None. `limit_set` — лимит в охвате задавали: «снят до нуля»
+    и «ещё не задан» — разное."""
 
     department_id: uuid.UUID
     period_start: date
@@ -161,3 +177,4 @@ class BudgetNumbers(_Read):
     paid: Decimal
     free: Decimal
     spent_percent: int | None
+    limit_set: bool

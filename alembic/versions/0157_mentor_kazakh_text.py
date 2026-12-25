@@ -1,7 +1,7 @@
 """mentor: казахский текст статьи кодекса и отметки «Перевод проверен»
 
 Revision ID: 0157
-Revises: 0155
+Revises: 0156
 Create Date: 2026-12-25
 
 Spec 0116 §3–4 и §9 (issue #1619), PR 1:
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0157"
-down_revision = "0155"
+down_revision = "0156"
 branch_labels = None
 depends_on = None
 
