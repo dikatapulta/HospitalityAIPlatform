@@ -1,0 +1,87 @@
+{# «Новая закупка» и свой черновик закупки (spec 0093 §4, §8). Контекст —
+   budgets_purchase_form.form_context. Закупка — пара служебной записки: форма пишет черновик
+   записки и закупку разом (budgets_purchases_api), отправляет — действием записки, окном
+   подтверждения (_memo_confirm.html). Получатели — окно «Кто подписывает» (_memo_picker.html),
+   файлы — _memo_draft_files.html.
+   Контракт static/budget_purchase.js: [data-purchase-form] (data-purchase-api, data-form-path,
+   data-draft-id, data-max-recipients, data-msg-*) с полями department_id, article_id,
+   description, details, amount; [data-purchase-line] — строка под суммой; [data-recipient],
+   [data-draft-save], [data-draft-send], [data-draft-status]. Форма несёт и data-memo-draft с
+   data-api, #memo-title, #memo-body и [data-template]: их ждёт static/memo_attachments.js. #}
+{% extends "layout.html" %}
+{% import "_memo_picker.html" as picker %}
+{% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ section_title }} · {{ tenant_name }}{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">
+<link rel="stylesheet" href="/staff/static/budget_purchase.css?v={{ budget_purchase_css_version }}">{% endblock %}
+{% block content %}
+<form class="card memo-block form memo-draft" data-memo-draft data-purchase-form data-api="{{ memos_api }}"
+      data-purchase-api="{{ purchase_api }}" data-draft-id="{{ draft.id }}"
+      data-max-recipients="{{ max_recipients }}"
+      {% for key, text in confirm_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}
+      {% for key, text in form_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
+  <h1 class="memo-title">{{ page_title }}</h1>
+  <p class="hint">{{ form_hint }}</p>
+  <input type="hidden" value="" data-template>
+
+  {% if departments | length > 1 %}
+  <label for="purchase-department">Подразделение</label>
+  <select id="purchase-department" name="department_id">
+    {% for item in departments %}<option value="{{ item.id }}"{% if item.selected %} selected{% endif %}>{{ item.name }}</option>{% endfor %}
+  </select>
+  {% else %}
+  <p>Подразделение: <b>{{ departments[0].name }}</b></p>
+  <input type="hidden" name="department_id" value="{{ departments[0].id }}">
+  {% endif %}
+
+  <label for="memo-title">{{ labels.description }}</label>
+  <input id="memo-title" name="description" maxlength="{{ description_max }}" value="{{ draft.description }}" autocomplete="off" required>
+
+  <label for="memo-body">{{ labels.details }}</label>
+  <textarea id="memo-body" name="details" rows="6" maxlength="{{ details_max }}" required>{{ draft.details }}</textarea>
+
+  <label for="purchase-article">Статья</label>
+  <select id="purchase-article" name="article_id">
+    <option value="">{{ no_article }}</option>
+    {% for item in articles %}<option value="{{ item.id }}"{% if item.selected %} selected{% endif %}>{{ item.name }}</option>{% endfor %}
+  </select>
+
+  <label for="purchase-amount">{{ labels.amount }}</label>
+  <input id="purchase-amount" name="amount" inputmode="decimal" autocomplete="off" value="{{ draft.amount }}" placeholder="150 000" required>
+  <p class="purchase-line" data-purchase-line role="status" hidden></p>
+
+  {% include "_memo_draft_files.html" %}
+
+  {% if recipient_groups %}
+  {{ picker.opener("memo-signers", recipient_texts, picker_words) }}
+  {% else %}
+  <span class="label">{{ recipient_texts.label }}</span>
+  <p class="hint hint-alert">{{ no_stages }}</p>
+  {% endif %}
+
+  <div class="request-actions">
+    <button type="button" class="btn btn-secondary" data-draft-save>Сохранить черновик</button>
+    <button type="button" class="btn btn-primary" data-draft-send>{{ send_label }}</button>
+    <a class="btn btn-ghost" href="{{ back_href }}">Назад</a>
+  </div>
+  <p class="hint hint-alert" data-draft-status role="status" hidden></p>
+</form>
+{% if recipient_groups %}
+{% call picker.window("memo-signers", recipient_texts, picker_words) %}
+{% for group in recipient_groups %}
+<fieldset class="memo-signers" data-people-group>
+  <legend>{{ group.title }}</legend>
+  {% for person in group.people %}{{ picker.person_row(person, "data-recipient", recipient_texts.required) }}{% endfor %}
+</fieldset>
+{% endfor %}
+{% endcall %}
+{% endif %}
+{% include "_memo_confirm.html" %}
+{% if attachments %}{% include "_file_viewer.html" %}{% endif %}
+<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
+<script src="/staff/static/memo_picker.js?v={{ memo_picker_js_version }}" defer></script>
+<script src="/staff/static/budget_purchase.js?v={{ budget_purchase_js_version }}" defer></script>
+{% if attachments %}<script src="/staff/static/memo_attachments.js?v={{ memo_attachments_js_version }}" defer></script>{% endif %}
+{% endblock %}

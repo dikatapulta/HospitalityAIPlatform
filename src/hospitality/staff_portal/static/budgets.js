@@ -1,5 +1,5 @@
 /* «Бюджеты» (spec 0093 §8): «Задать лимит», «Перенести между подразделениями», справочники
- * подразделений и статей, распорядители.
+ * подразделений и статей, распорядители, «Закупка завершена».
  *
  * Ванильный JS без сборки (ADR-014, канон timesheet.js): кнопка раскрывает панель, формы
  * уходят POST по CSRF-контракту (Content-Type: application/json + Origin от fetch), после
@@ -71,6 +71,15 @@
     }
     setBusy(false);
   }
+
+  /* ---------- «Закупка завершена»: действие без формы, с вопросом ---------- */
+  root.querySelectorAll("[data-budget-post]").forEach(function (button) {
+    var status = button.closest(".page-section").querySelector("[data-post-status]");
+    button.addEventListener("click", function () {
+      if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;
+      act(button.dataset.path, {}, status);
+    });
+  });
 
   /* ---------- Панели: «Задать лимит», «Перенести», «Изменить», «Распорядители» ---------- */
   root.querySelectorAll("[data-toggle]").forEach(function (button) {
