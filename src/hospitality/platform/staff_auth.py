@@ -422,7 +422,7 @@ async def resolve_staff_session(token: str, *, background: bool = False) -> Acti
     `staff_session_locked_ttl_hours` (#969).
 
     `last_acted_at` двигает только действие человека, у любой сессии: по нему видно,
-    кто сегодня работал в кабинете сам (`staff_team.members_acted_since`).
+    кто сегодня работал в кабинете сам (`staff_logins.staff_acted_since`).
     """
     async with platform_session_scope() as session:
         row = (
