@@ -26,11 +26,13 @@
 
 Третий файл — отчёт заездов ([spec 0101](../../../../docs/specs/0101-self-checkin-ladder.md) §3):
 `fetch_arrivals(tenant_id)` — `PmsArrivals` (`source_id`, `taken_at` в UTC, строки
-`PmsArrivalRow`: номер брони, дата заезда по календарю отеля, почта и язык или `None`) или
+`PmsArrivalRow`: номер брони и дата заезда по календарю отеля, без почты и языка) или
 `None`, если отчётов ещё не было. Комнат, имён и телефонов нет. Каждый файл — новый
-`source_id`. Читает сверка заездов `modules/prearrival`. Почта и язык у адаптера Opera есть,
-только пока у отеля включены письма до заезда (`prearrival.messages` не `off`) и файлу меньше
-суток: иначе их не записывают или стирают (spec 0101 §3, §7).
+`source_id`. Читает сверка заездов `modules/prearrival` раз в минуту. Почту и язык тех же строк
+отдаёт отдельное чтение — `fetch_arrival_contacts(tenant_id)`, его зовёт только письмо до заезда
+(#1553); отчёту больше суток (`ARRIVAL_CONTACTS_TTL`) — `None`. У адаптера Opera они есть, только
+пока у отеля включены письма (`prearrival.messages` не `off`), и только у броней не дальше трёх
+дней до заезда: иначе их не записывают или стирают (spec 0101 §3, §7).
 
 Четвёртый файл — отчёт оплат за бизнес-дату ([spec 0103](../../../../docs/specs/0103-shift-handover.md) §7):
 `fetch_payment_totals(tenant_id)` — `PmsPaymentTotals` (бизнес-дата Opera, `taken_at` в UTC,
@@ -66,8 +68,8 @@
 | Файл | Что делает |
 |---|---|
 | `parse.py` | `parse_report` — файл → строки снимка по контракту spec 0058 §2.4; `parse_availability` — файл → ночи по spec 0059 §2.1 (колонки `date`, `free_rooms`, ночи подряд, 1…62); нарушение — `ReportRejectedError` (класс причины и номер строки, без содержимого) |
-| `adapter.py` | `OperaReportPmsAdapter` (`fetch_snapshot`, `fetch_availability`, `fetch_arrivals`, `fetch_payment_totals` — пока `None`, `check`, `accept_upload`, `accept_availability`, `accept_arrivals`); токен загрузки — `issue_upload_token`, `upload_token_matches` (в БД — SHA-256, ADR-008) |
-| `arrivals.py` | Отчёт заездов (spec 0101 §3): `parse_arrivals` — колонки ровно `confirmation_no`, `arrival` и необязательные `email`, `lang` (лишняя — отказ `arrival_columns`; неверные почта и язык — строка без них); `store_arrivals` / `load_arrivals` — последний файл, почта и язык шифртекстом (`platform/field_encryption`, AAD — отель, таблица, `source_id`) и только при `keep_contacts`; `purge_arrival_contacts` — шаг воркера: стирает почту, когда письма выключены или файл старше суток (ERR-PMS-006) |
+| `adapter.py` | `OperaReportPmsAdapter` (`fetch_snapshot`, `fetch_availability`, `fetch_arrivals`, `fetch_arrival_contacts`, `fetch_payment_totals` — пока `None`, `check`, `accept_upload`, `accept_availability`, `accept_arrivals`); токен загрузки — `issue_upload_token`, `upload_token_matches` (в БД — SHA-256, ADR-008) |
+| `arrivals.py` | Отчёт заездов (spec 0101 §3): `parse_arrivals` — колонки ровно `confirmation_no`, `arrival` и необязательные `email`, `lang` (лишняя — отказ `arrival_columns`; неверные почта и язык — строка без них); `store_arrivals` / `load_arrivals` (без почты) / `load_arrival_contacts` (с почтой) — последний файл, почта и язык шифртекстом (`platform/field_encryption`, AAD — отель, таблица, `source_id`) и только при `keep_contacts`; `purge_arrival_contacts` — шаг воркера: стирает почту, когда письма выключены или файл старше суток (ERR-PMS-006) |
 | `router.py` | `POST /integrations/pms/{tenant_slug}/opera-report`, `…/opera-availability` и `…/opera-arrivals`: токен → частота → приём включён у отеля → размер → разбор; коды `ERR-PMS-001…005`; ответ второго — `{"accepted": true, "nights": N}`, третьего — `{"accepted": true, "rows": N, "emails": M}` (M — строк с адресом, сохранены они или нет). Почту отчёта заездов маршрут сохраняет, только если у отеля включены письма. Счётчик частоты и метрика у маршрутов свои |
 | `models.py` | `PmsReportFeed` — строка на тенанта: хэш токена, последний снимок и последний файл свободных номеров (RLS, канон `TenantIsolationCanary`) |
 | `arrival_models.py` | `PmsArrivalReport` — строка на тенанта: последний отчёт заездов (`rows` — брони и даты; `contacts_ciphertext` — почта и язык); своя таблица — почту стирают отдельно от остального (RLS) |

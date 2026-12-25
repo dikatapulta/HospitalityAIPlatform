@@ -195,6 +195,20 @@ async def test_letters_on_store_email_as_ciphertext(
     assert await contacts(tenant_id) == {"123456": (EMAIL, "ru"), "654321": (None, None)}
 
 
+async def test_email_is_not_stored_earlier_than_three_days_before(
+    client: AsyncClient, hotel: tuple[uuid.UUID, str], field_key: None
+) -> None:
+    """Обещание политики гостя: отчёт на месяц вперёд не приносит адресов раньше срока."""
+    tenant_id, token = hotel
+    await switch_messages(tenant_id, "auto")
+    day = utc_now().date()
+    near, far = day + timedelta(days=3), day + timedelta(days=4)
+
+    await upload(client, token, arrivals_file(f"1,{near},{EMAIL},ru", f"2,{far},{EMAIL},ru"))
+
+    assert await contacts(tenant_id) == {"1": (EMAIL, "ru"), "2": (None, None)}
+
+
 async def test_minutely_read_does_not_open_emails(
     client: AsyncClient,
     hotel: tuple[uuid.UUID, str],

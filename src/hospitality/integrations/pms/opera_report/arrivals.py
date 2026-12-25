@@ -11,7 +11,8 @@
 это отчёт, а не сбой разбора (что с ним делает сверка — `modules/prearrival/sync.py`).
 
 Хранение — последний принятый файл отеля в `pms_arrival_reports`. Почта и язык ложатся,
-только когда у отеля включены письма (`prearrival.messages` не `off`), и только шифртекстом
+только когда у отеля включены письма (`prearrival.messages` не `off`), только у броней не
+дальше трёх дней до заезда (`CONTACTS_DAYS_AHEAD`) и только шифртекстом
 (`platform/field_encryption`); иначе отбрасываются до записи. Шаг воркера
 `purge_arrival_contacts` стирает их, когда письма выключили или файл старше суток
 (spec 0101 §7, «Сроки»). Чтений два: `load_arrivals` — брони и даты, почту не расшифровывает
@@ -59,6 +60,10 @@ ERR_PMS_CONTACTS_PURGE_FAILED = "ERR-PMS-006"
 
 ARRIVAL_COLUMNS: Final = ("confirmation_no", "arrival")
 ARRIVAL_OPTIONAL_COLUMNS: Final = ("email", "lang")
+
+# Почта ложится не раньше чем за три дня до заезда — предел `prearrival.days_ahead` и обещание
+# политики гостя: отчёт, выгруженный на месяц вперёд, чужих адресов в базу не принесёт.
+CONTACTS_DAYS_AHEAD: Final = 3
 
 _TABLE: Final = "pms_arrival_reports"
 _CONTACTS_COLUMN: Final = "contacts_ciphertext"
@@ -113,8 +118,10 @@ async def store_arrivals(
 ) -> bool:
     """Положить файл последним снимком отеля; `False` — повтор того же файла, ничего не менялось.
 
-    `keep_contacts=False` — почта и язык отбрасываются здесь, до записи.
+    `keep_contacts=False` — почта и язык отбрасываются здесь, до записи; у брони с заездом
+    дальше `CONTACTS_DAYS_AHEAD` — тоже.
     """
+    last_day = now.date() + timedelta(days=CONTACTS_DAYS_AHEAD)
     with tenant_context(tenant_id):
         async with session_scope() as session:
             # FOR UPDATE: два одновременных файла не примут один повтор дважды.
@@ -129,7 +136,9 @@ async def store_arrivals(
             contacts = {
                 row.booking_ref: {"email": row.email, "lang": row.lang}
                 for row in rows
-                if keep_contacts and (row.email is not None or row.lang is not None)
+                if keep_contacts
+                and row.arrival <= last_day
+                and (row.email is not None or row.lang is not None)
             }
             values: dict[str, Any] = {
                 "source_id": source_id,

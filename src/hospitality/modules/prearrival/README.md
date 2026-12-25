@@ -12,7 +12,7 @@
 
 Серия: ядро — этот модуль, порт `PmsPort.fetch_arrivals` и Fake (#1550) → приём отчёта заездов
 адаптером Opera (#1551) → страница гостя и листок по брони (#1552) → письмо до заезда (#1553) →
-анкета (#1554, spec 0104).
+анкета (#1554, spec 0104). Письмо до заезда — одно на бронь из ящика ресепшена (§6).
 
 ## Состав
 
@@ -24,6 +24,11 @@
 | `sync.py` | `sync_arrivals_from_pms` — шаг воркера: отчёт заездов → приглашения, гашение, `prearrival_matched_ratio`, `pms_arrivals_snapshot_age_seconds`; ERR-PREARRIVAL-001 |
 | `freshness.py` | Свежесть отчёта заездов: эпизод «устарел» (три интервала) — алерт ERR-PREARRIVAL-004; `arrivals_report_stale_since` — для полосы кабинета |
 | `links.py` | `issue_arrival_link`, `enter_by_arrival_link`, `hash_arrival_token`; замок неверных номеров и лимит по комнате; ERR-PREARRIVAL-002, -003 |
+| `letters.py` | `send_arrival_invites` — шаг своей полосы воркера: режимы, потолок, «не больше одного раза», повторы; ERR-PREARRIVAL-005 |
+| `letter_plan.py` | Кому писать: расписание, тихие часы, правила «не пишем», окно повторов |
+| `letter_texts.py` | Текст письма kk/ru/en, с анкетой и без неё — единственный его владелец |
+| `optouts.py` | Отказ от писем: HMAC адреса, отпечаток ключа, отказ по ссылке и по адресу |
+| `alerts.py` | Алерты в канал команды и эпизод писем; ERR-PREARRIVAL-006…008 |
 | `retention.py` | `delete_expired_invites` — срок данных о проживании (spec 0032) |
 
 Тесты — на верхнем уровне (`tests/test_prearrival_*.py`, помощник `tests/prearrival_hotel.py`):
@@ -57,6 +62,20 @@
   +1 попытка и ступень комнаты, на пределе отеля (`room_attempts`, 5) — `locked`; код
   перевыпущен — ссылка гаснет, `expired`; иначе `ok` и `GuestSessionGrant`. Ссылки выключены —
   ERR-PREARRIVAL-003.
+- `send_arrival_invites(*, alert_sender=None) -> int` — проход писем по отелям с `messages` не
+  `off`; вернуть число ушедших. Накануне заезда с `send_hour`, позже пришедшей брони — сразу, не в
+  тихие часы. Почту берёт отдельным чтением порта (`fetch_arrival_contacts`) и только когда писать
+  пора; того же отчёта второй раз не открывает. Ссылка и «отправляется» — одной транзакцией, затем
+  `MailboxPort.send_message` с ключом-id ссылки, затем исход: `failed` — ссылка гаснет, до трёх
+  повторов за два часа с новой; `unknown` и упавший посреди письма процесс — без повтора.
+  `dry_run` — отметка и счётчик, порт почты не зовётся. Больше `daily_cap` за день — не уходит ни
+  одно; сменился ключ отказов — письма стоят. Повтор прохода — ноль писем.
+- `letter_optout_status(token) -> LetterOptout`, `opt_out_of_letters(token) -> LetterOptout` —
+  страница отказа и сам отказ (внутри `tenant_context`): `available` | `done` | `unknown` (ссылки нет
+  или письма по брони не отправляли). Работает и у погашенной ссылки, саму ссылку не гасит.
+  `OPTOUT_PATH` — хвост адреса ссылки заезда, где живёт страница.
+- `add_letter_optout(address) -> bool`, `remove_letter_optout(address) -> bool` — отказ по
+  обращению гостя (`tools/arrival_optout`); не адрес — `ValueError`, ключа нет — ERR-FILES-005.
 - `delete_expired_invites(cutoff) -> int` — для шага 19 ретеншна: приглашения с заездом раньше
   `cutoff`, у которых нет привязанного Stay или он уже удалён ретеншном `guests`.
 - `hash_arrival_token(token) -> str` — SHA-256, тот же, что у ссылки привязки.
@@ -65,6 +84,7 @@
 
 `TenantConfig.prearrival` (`platform/prearrival_config.py`): `links_enabled` (умолчание `false`,
 только с `pms_source: opera_report`), `messages` (`off` | `dry_run` | `auto`, только со ссылками),
+`mailbox` (ящик ресепшена; без него нет `auto`; серверы и пароль — `mailbox_accounts` адаптера),
 `form_enabled` (только с `messages: auto`), `document_fields` (только с анкетой),
 `request_options`, `days_ahead` (1, предел 3), `send_hour` (12), `quiet_hours` (21–9),
 `daily_cap` (200), `room_attempts` (5), `arrivals_interval_minutes` (60, от 30 до 60 —
@@ -78,16 +98,18 @@
 
 ## Таблицы
 
-Миграции 0132 и 0140, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
+Миграции 0132, 0140 и 0149, RLS-канон 0002; FK в чужие модули нет (`attached_stay_id` — идентификатор).
 
 - `arrival_invites` — `booking_ref` (UNIQUE `(tenant_id, booking_ref)`), `arrival_date`
-  (индекс), `state`, `message_state` (пока `none`; письмо — #1553), `email_hmac` (#1553),
-  `missed_snapshots`, `stay_seen_at`, `attached_stay_id`, `expired_at`, `created_at`, `updated_at`.
+  (индекс), `state`, `message_state` (`none` | `skipped` | `dry_run` | `sending` | `sent` | `failed` |
+  `unknown`), `message_attempts`, `message_first_attempt_at`, `message_at`, `message_source_id`
+  (отчёт, по которому не пишем), `email_hmac` (куда отправляли), `missed_snapshots`, `stay_seen_at`, `attached_stay_id`, `expired_at`, `created_at`, `updated_at`.
 - `arrival_links` — `invite_id` (CASCADE), `token_hash` (UNIQUE `(tenant_id, token_hash)`),
   `delivered_via` (`paper` | `email`), `room_attempts`, `locked_at`, `revoked_at`, `created_at`.
-- `arrival_optouts` — `email_hmac` (UNIQUE в отеле), `created_at`; пишет #1553.
+- `arrival_optouts` — `email_hmac` (UNIQUE в отеле), `created_at`.
 - `prearrival_sync_state` — строка отеля: `last_source_id`, `last_applied_at`, `last_taken_at`
-  (момент приёма применённого отчёта), `stale_alerted_at` (эпизод «устарел», 0140).
+  (момент приёма применённого отчёта), `stale_alerted_at` (эпизод «устарел», 0140),
+  `letters_episode` (идущий алерт о письмах) и `letters_key_check` (отпечаток ключа отказов, 0149).
 
 ПД — строки [PII_REGISTRY](../../../../docs/PII_REGISTRY.md): номер брони и дата заезда живут срок
 данных о проживании; адреса почты в таблицах нет.
@@ -95,21 +117,27 @@
 ## Зависимости
 
 Внутренние: `hospitality.shared` (Base/UTCDateTime/utc_now, session_scope, AppError, логи,
-метрики, `ratelimit`, `alerting`, порт `PmsPort`), `hospitality.platform.config` (конфиг и список отелей),
+метрики, `ratelimit`, `alerting`, порты `PmsPort` и `MailboxPort`), `hospitality.platform.config`
+(конфиг и список отелей), `platform.models` (название и код отеля), `platform.field_encryption` (HMAC),
 `hospitality.modules.guests.api` (брони в доме, привязка ссылки, живые Stay). Внешних нет.
 
 ## Метрики и логи
 
-`prearrival_invites_total{result}` — `created` | `expired`; `prearrival_bindings_total{result}` —
+`prearrival_invites_total{result}` — `created` | `expired`; `prearrival_letters_total{result}` —
+`sent` | `failed` | `unknown` | `dry_run` и причины «не пишем» `no_address` | `opted_out` |
+`shared_address`; `prearrival_optouts_total`; `prearrival_bindings_total{result}` —
 `ok` | `wrong_room` | `locked` | `not_in_house` | `expired` | `refused`;
 `prearrival_matched_ratio{tenant_id}` — доля броней вчерашнего заезда, чьё проживание сверка
 увидела в день заезда (порог включения листков — 95 % за неделю, §7);
 `pms_arrivals_snapshot_age_seconds{tenant_id}` — возраст последнего отчёта заездов. Логи
 `arrival_link_issued`, `arrival_link_entry`, `prearrival_sync_applied`, `prearrival_report_stale`,
-`prearrival_report_without_rows` — с id приглашения и исходом, без брони, комнаты и токена.
+`prearrival_report_without_rows`, `arrival_letter`, `arrival_letters_pass` (с `backend` почты),
+`arrival_letters_skipped`, `arrival_letters_dry_run`, `arrival_letters_episode`,
+`arrival_letters_opted_out` — с id приглашения и исходом, без брони, комнаты, адреса и токена.
 
 ## Типовые сценарии изменения
 
 - Новое поле приглашения с данными гостя → миграция + строка PII_REGISTRY тем же PR.
 - Новый исход входа → `ArrivalEntryOutcome`, метка `prearrival_bindings_total`, этот README.
+- Новое правило «не пишем» → `letter_plan.plan_letters`, метка `prearrival_letters_total`, §6 спеки.
 - Новый этап лестницы → поле `PrearrivalConfig` с проверкой, на чём оно стоит (§2).

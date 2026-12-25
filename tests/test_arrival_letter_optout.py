@@ -48,7 +48,6 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     canonical_database,
     migrated_database_name,
 )
-
 from tests.test_guest_static_texts import (
     test_static_guest_text_is_kazakh_russian_english as speaks_three_languages,
 )
