@@ -7,8 +7,8 @@ Create Date: 2026-12-25
 Spec 0104 §4 (issue #1554), модуль `prearrival`:
 
 - `pre_registrations` — анкета брони, строка на приглашение (ключ — `invite_id`): все ответы одним
-  шифртекстом, хэш содержимого с солью, есть ли в ней данные документа, число отправок, версия
-  согласия, состояние. Шифртекст есть ровно у `submitted` — это держит CHECK;
+  шифртекстом, хэш содержимого с солью, число отправок, версия согласия, состояние. Шифртекст
+  есть ровно у `submitted` — это держит CHECK;
 - `pre_registration_receipts` — квитанция, только вставка: что стало с анкетой, почему и кто;
   доказательство подтверждения — шифртекстом. Ответов в ней нет;
 - `arrival_invites.attached_at` — когда гость привязан к проживанию: сутки спустя анкета
@@ -95,7 +95,6 @@ def upgrade() -> None:
         ),
         sa.Column("payload_ciphertext", sa.LargeBinary(), nullable=True),
         sa.Column("content_sha256", sa.String(length=64), nullable=False),
-        sa.Column("has_document", sa.Boolean(), nullable=False),
         sa.Column("submissions", sa.Integer(), nullable=False),
         sa.Column("consent_version", sa.String(length=16), nullable=False),
         sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=False),

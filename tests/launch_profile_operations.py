@@ -443,6 +443,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/turnovers/fragment": (404, 404),
     "GET /w/{tenant_slug}/b/{token}": (200, 200),
     # Ввод номера комнаты по ссылке заезда (spec 0101 §4) — той же настройкой выключен.
+    # Анкета до заезда (spec 0104): на копии `prearrival` выключен.
+    "POST /w/{tenant_slug}/b/{token}/form": (422, 422),
     "POST /w/{tenant_slug}/b/{token}/room": (401, 404),
     "POST /w/{tenant_slug}/b/{token}/session": (403, 403),
     "POST /staff/logout": (303, 303),

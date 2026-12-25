@@ -124,6 +124,8 @@ class RetentionRunStats(NamedTuple):
     erased_accounts_anonymized: int = 0
     # Приглашения к заезду со ссылками (spec 0101 §7).
     prearrival_invites_deleted: int = 0
+    # Анкеты до заезда, чьи ответы стёрты по сроку (spec 0104 §4) — свой срок, до двух суток.
+    prearrival_forms_erased: int = 0
     # Вопросы «Наставнику» без статьи (spec 0110 §3.3) — шаг `mentor`, тот же срок, 90 дней.
     mentor_unanswered_deleted: int = 0
     # Хвосты передачи смены с текстом, стёртым по сроку (spec 0103 §8) — тот же срок, 90 дней.
@@ -163,7 +165,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
     тексты заявок → журнал → замечания → файлы → запросы АВР → тексты «Наставника» →
     заказы в номер → брони столика → запросы из 3D-витрины → комментарии к оценкам →
     служебные записки → вопросы «Помощнику» без ответа → имена стёртых учёток →
-    «Продажи» → данные о проживании.
+    «Продажи» → данные о проживании → ответы анкет до заезда → приглашения к заезду.
 
     Порядок важен: диалог, чьё последнее сообщение только что удалено,
     становится пустым и уходит в этом же прогоне (его `updated_at` не моложе
@@ -332,6 +334,11 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
                 ),
                 _NO_STAY_DATA,
             )
+        # Ответы анкеты до заезда (spec 0104 §4) — свой срок: бронь пропала, кончился день
+        # `arrival + 1` или прошли сутки после входа гостя; `cutoff` здесь ни при чём.
+        prearrival_forms_erased = await steps.run(
+            "prearrival_forms", partial(prearrival_api.erase_due_forms, now), 0
+        )
         # Приглашения к заезду (spec 0101 §7) — после данных о проживании: привязанное
         # приглашение уходит вместе со своим Stay, то есть от выезда.
         prearrival_invites_deleted = await steps.run(
@@ -382,6 +389,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         *sales,
         steps_failed=len(steps.failed),
         prearrival_invites_deleted=prearrival_invites_deleted,
+        prearrival_forms_erased=prearrival_forms_erased,
         mentor_unanswered_deleted=mentor.unanswered_deleted,
         shift_tail_texts_cleared=tail_texts_cleared,
     )

@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import date, timedelta
+from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -45,8 +46,17 @@ def pms() -> Iterator[FakePmsAdapter]:
             set_pms(previous)
 
 
+# Что включить, чтобы у отеля была анкета до заезда (spec 0104): она стоит на письмах в `auto`.
+FORM_STAGE: Final[Mapping[str, Any]] = {"messages": "auto", "form_enabled": True}
+
+
 async def add_hotel(
-    slug: str, *, links: bool = True, pms_source: str = "opera_report", room_attempts: int = 5
+    slug: str,
+    *,
+    links: bool = True,
+    pms_source: str = "opera_report",
+    room_attempts: int = 5,
+    prearrival: Mapping[str, Any] | None = None,
 ) -> uuid.UUID:
     async with platform_session_scope() as session:
         tenant = Tenant(slug=slug, name=slug)
@@ -61,8 +71,12 @@ async def add_hotel(
                     "timezone": "Asia/Almaty",
                     "default_language": "ru",
                     "pms_source": pms_source,
-                    "prearrival": PrearrivalConfig(
-                        links_enabled=links, room_attempts=room_attempts
+                    "prearrival": PrearrivalConfig.model_validate(
+                        {
+                            "links_enabled": links,
+                            "room_attempts": room_attempts,
+                            **(prearrival or {}),
+                        }
                     ),
                 }
             ),

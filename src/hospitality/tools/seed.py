@@ -59,6 +59,8 @@ from hospitality.platform.config import (
     hotel_facts_total_chars,
     mutate_tenant_config,
 )
+from hospitality.platform.config_values import LocalizedText
+from hospitality.platform.prearrival_config import PrearrivalConfig
 from hospitality.platform.seed import seed_demo_tenant
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.staff_services import ACCOUNTING_SERVICE_KEY
@@ -140,6 +142,16 @@ DEMO_PMS_PAYMENT_CODES: Final = ("DEMO-N", "DEMO-S", "DEMO-E")
 
 # Вымышленный кодекс демо-отеля: разметка «Наставника» без данных настоящего
 # отеля — репозиторий публичный.
+# «Что подготовить?» анкеты до заезда у демо-отеля (spec 0104 §3) — примеры из записи PR #1549.
+DEMO_ARRIVAL_REQUESTS: Final = (
+    LocalizedText(en="Early check-in", ru="Ранний заезд", kk="Ерте тіркелу"),
+    LocalizedText(en="Baby cot", ru="Детская кроватка", kk="Балалар төсегі"),
+    LocalizedText(
+        en="Documents for a business trip",
+        ru="Документы для командировки",
+        kk="Іссапарға арналған құжаттар",
+    ),
+)
 DEMO_CODEX_PATH = Path(__file__).with_name("demo_codex.md")
 
 
@@ -210,17 +222,29 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
 
 
 def _with_arrival_links(config: TenantConfig) -> TenantConfig:
-    """Ссылки заезда и листки по броням (spec 0101 §7): флаг — внутри блока `prearrival`, общий
-    проход `*_enabled` его не видит, а стоит он на чтении Opera — демо-отелю включается и оно.
-    Файлов Opera сид не кладёт: их шлют на staging маршрутом загрузки, как отель."""
-    if config.prearrival.links_enabled:
+    """Лестница самозаселения целиком: ссылки заезда и листки (spec 0101 §7) и анкета до заезда
+    с блоком документа (spec 0104). Флаги — внутри блока `prearrival`, общий проход `*_enabled`
+    их не видит. Ссылки стоят на чтении Opera, анкета — на письмах в `auto`: включаются и они.
+    Файлов Opera сид не кладёт: их шлют на staging маршрутом загрузки, как отель; письма —
+    через `MAILBOX_BACKEND`, на staging это Fake."""
+    rules = config.prearrival
+    enabled = {
+        "links_enabled": True,
+        "messages": "auto",
+        "form_enabled": True,
+        "document_fields": True,
+        "request_options": [
+            option.as_json() for option in rules.request_options or DEMO_ARRIVAL_REQUESTS
+        ],
+    }
+    if PrearrivalConfig.model_validate({**rules.model_dump(mode="json"), **enabled}) == rules:
         return config
-    logger.info("staging_section_flag_enabled", flag="prearrival.links_enabled")
+    logger.info("staging_section_flag_enabled", flag="prearrival")
     return TenantConfig.model_validate(
         {
             **config.model_dump(mode="json"),
             "pms_source": "opera_report",
-            "prearrival": {**config.prearrival.model_dump(mode="json"), "links_enabled": True},
+            "prearrival": {**rules.model_dump(mode="json"), **enabled},
         }
     )
 

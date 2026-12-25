@@ -187,8 +187,8 @@ async def test_switch_enables_shift_handover_with_made_up_banks(
 async def test_switch_enables_arrival_links_with_opera_reading(
     staging_switch: None, on_staging: None
 ) -> None:
-    """Флаг ссылок заезда — внутри блока и стоит на чтении Opera (spec 0101 §2): сид включает
-    оба; повтор сида ничего не меняет."""
+    """Лестница самозаселения — внутри блока и стоит на чтении Opera (spec 0101 §2): сид
+    включает её целиком, с анкетой (spec 0104); повтор сида ничего не меняет."""
     tenant_id = await seed_demo_tenant()
     async with platform_session_scope() as session:
         before = await load_tenant_config(session, tenant_id)
@@ -199,5 +199,7 @@ async def test_switch_enables_arrival_links_with_opera_reading(
     async with platform_session_scope() as session:
         after = await load_tenant_config(session, tenant_id)
     assert (after.pms_source, after.prearrival.links_enabled) == ("opera_report", True)
-    assert after.prearrival.messages == "off"  # письма гостям сид не включает
+    # Анкета стоит на письмах в `auto`; уходят они на staging в Fake (`MAILBOX_BACKEND`).
+    assert (after.prearrival.messages, after.prearrival.form_enabled) == ("auto", True)
+    assert after.prearrival.document_fields and after.prearrival.request_options
     assert seed._with_arrival_links(after) is after

@@ -188,6 +188,7 @@ async def _apply_report(
             invite.expired_at = None
             invite.stay_seen_at = None
             invite.attached_stay_id = None
+            invite.attached_at = None
     if not rows:
         # Файл без строк в горизонте — не «все брони пропали»: пропуски не считаем.
         logger.info("prearrival_report_without_rows")
