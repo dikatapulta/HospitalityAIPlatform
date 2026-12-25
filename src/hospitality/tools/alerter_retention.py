@@ -29,22 +29,28 @@ from hospitality.shared.alerting import format_alert
 # Код каталога (docs/runbooks/errors.md, R-8).
 ERR_GUEST_TEXT_OVERDUE = "ERR-OPS-017"
 
-_SERIES_PREFIX = "guest_text_oldest_age_seconds{"
+_SERIES = "guest_text_oldest_age_seconds"
 _SECONDS_PER_DAY = 86400.0
 
 
 def read_guest_text_ages(metrics_text: str) -> dict[str, float]:
-    """Возраст старейшего сообщения по тенантам из выдачи ``/metrics``; NaN выбрасывается."""
-    ages: dict[str, float] = {}
+    """Возраст старейшего сообщения по тенантам из выдачи ``/metrics``."""
+    return read_tenant_series(metrics_text, _SERIES)
+
+
+def read_tenant_series(metrics_text: str, name: str) -> dict[str, float]:
+    """Значения метрики с меткой ``tenant_id`` по тенантам; NaN выбрасывается."""
+    prefix = name + "{"
+    values: dict[str, float] = {}
     for line in metrics_text.splitlines():
-        if not line.startswith(_SERIES_PREFIX):
+        if not line.startswith(prefix):
             continue
-        raw_labels, _, raw_value = line[len(_SERIES_PREFIX) :].rpartition("} ")
+        raw_labels, _, raw_value = line[len(prefix) :].rpartition("} ")
         tenant_id = raw_labels.partition('tenant_id="')[2].partition('"')[0]
         value = float(raw_value)
         if tenant_id and not math.isnan(value):
-            ages[tenant_id] = value
-    return ages
+            values[tenant_id] = value
+    return values
 
 
 def _days(seconds: float) -> str:

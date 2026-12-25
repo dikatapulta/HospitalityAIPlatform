@@ -1,0 +1,18 @@
+/* Анкета до заезда (spec 0104 §3): поля в карточке экрана входа. Токены — `tokens.css`, и только
+   те, что читает `chat.css`: остальные из стилей страницы выброшены (`drop_unused_tokens`). */
+.prearrival fieldset { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; }
+.prearrival legend { padding: 0; font-size: 15px; font-weight: 700; line-height: 1.35; white-space: pre-line; }
+.prearrival fieldset .lead { margin-top: 8px; }
+/* Строка выбора целиком — цель касания; сам кружок или галочка — системные. */
+.gate .prearrival .option { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 8px;
+  padding: 8px 14px; border-radius: 14px; background: var(--surface-2); font-size: 15px; font-weight: 500;
+  color: var(--text); }
+.option input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.option span { min-width: 0; overflow-wrap: anywhere; }
+#document input, #document select { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px;
+  border-radius: 14px; border: 1.5px solid var(--field-line); background: var(--bg); color: var(--text);
+  font: inherit; font-size: 16px; }
+#document [aria-invalid="true"] { border-color: var(--danger); }
+#document select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#questions .cta + .lead { margin-top: 12px; }
+#sent { margin-top: 12px; font-size: 16px; color: var(--text); }

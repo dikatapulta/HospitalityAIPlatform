@@ -1,6 +1,7 @@
 """Страница гостя по ссылке заезда (spec 0101 §4): одна карточка в виде экрана входа чата.
 
-До дня заезда — «{Отель} ждёт вас {дата}», без кнопок и согласия: отправлять нечего.
+До дня заезда — «{Отель} ждёт вас {дата}», без кнопок и согласия: отправлять нечего;
+включил отель анкету — она же под тем же заголовком (`form.py`, spec 0104).
 Со дня заезда — страница ссылки с листка (`page.render_bind`) с полем номера комнаты;
 кнопка — та же кнопка согласия, что у ввода кода (spec 0029), её надпись — часть версии
 согласия. Запертая и погашенная ссылка — одна строка, куда идти. Ни номер брони, ни
@@ -13,7 +14,7 @@ import html
 from typing import Final
 
 from hospitality.channels.web import page
-from hospitality.channels.web.arrival import texts
+from hospitality.channels.web.arrival import form, texts
 from hospitality.channels.web.styles import tight_html
 from hospitality.modules.prearrival.api import ArrivalLinkState, ArrivalLinkView
 from hospitality.platform.guest_chat_look import GuestChatLook
@@ -63,6 +64,15 @@ def render(
     title, text = _NOTICE_TITLE, texts.EXPIRED
     if view.state is ArrivalLinkState.TOO_EARLY:
         title = texts.expected_on(hotel_name, view.arrival_date)
+        if view.form is not None:
+            return form.render(
+                view.form,
+                title=title,
+                hotel_name=hotel_name,
+                tenant_slug=tenant_slug,
+                look=look,
+                logo_url=logo_url,
+            )
         text = texts.CHAT_AFTER_CHECK_IN
     elif view.state is ArrivalLinkState.LOCKED:
         text = texts.LOCKED

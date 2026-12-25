@@ -13,6 +13,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 
 from hospitality.modules.guests.api import GuestIdentityKind, GuestSessionGrant
+from hospitality.modules.prearrival.form_schemas import PrearrivalForm
 
 
 class ArrivalEntryOutcome(enum.StrEnum):
@@ -67,6 +68,8 @@ class ArrivalLinkView(BaseModel):
     arrival_date: date
     # Браузер уже в чате проживания этой брони — номер комнаты не вводит (§4 п. 4).
     room_known: bool = False
+    # Анкета до заезда (spec 0104) — только до дня заезда и если отель её включил.
+    form: PrearrivalForm | None = None
 
 
 class ArrivalInviteRead(BaseModel):
