@@ -111,6 +111,36 @@ def assign_hint(config: TenantConfig) -> str:
     )
 
 
+async def taught_members(tenant_id: uuid.UUID) -> tuple[list[Member], int]:
+    """Кого учит «Наставник»: действующие сотрудники с отметкой согласия на OpenAI — и сколько
+    действующих без неё.
+
+    Без отметки раздел сотруднику закрыт (spec 0082 §2.3): в «не проходили» он был бы
+    неправдой — его учит отель без кабинета.
+    """
+    active = [
+        member
+        for member in await staff_team.list_tenant_members(tenant_id)
+        if member.membership_status is MembershipStatus.ACTIVE
+        and member.user_status is UserStatus.ACTIVE
+        and not member.is_platform_admin
+    ]
+    members = [member for member in active if AiRecipient.OPENAI in member.ai_consents]
+    return members, len(active) - len(members)
+
+
+def assignment_meta(
+    assignment: mentor_api.ExamAssignmentRead, names: dict[str, str], zone: tzinfo
+) -> list[str]:
+    """Кому назначено и когда — строкой под темой."""
+    audience = (
+        ", ".join(names.get(key, key) for key in assignment.service_keys)
+        if assignment.service_keys
+        else EVERYONE
+    )
+    return [audience, f"назначен {assignment.created_at.astimezone(zone):%d.%m.%Y}"]
+
+
 async def results_context(
     staff: StaffContext, config: TenantConfig, *, outline: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -120,16 +150,7 @@ async def results_context(
     служба, которой нет среди категорий, — ключом, «Без службы» — последней.
     """
     zone = config.tzinfo
-    active = [
-        member
-        for member in await staff_team.list_tenant_members(staff.tenant_id)
-        if member.membership_status is MembershipStatus.ACTIVE
-        and member.user_status is UserStatus.ACTIVE
-        and not member.is_platform_admin
-    ]
-    # Без отметки согласия на OpenAI раздел сотруднику закрыт (spec 0082 §2.3): в «не
-    # проходили» он был бы неправдой — его учит отель без кабинета.
-    members = [member for member in active if AiRecipient.OPENAI in member.ai_consents]
+    members, without_consent = await taught_members(staff.tenant_id)
     assignments = await mentor_api.list_exam_assignments()
     assignment_ids = [assignment.id for assignment in assignments]
     user_ids = [member.user_id for member in members]
@@ -149,7 +170,7 @@ async def results_context(
         "assign_hint": assign_hint(config),
         "assign_texts": ASSIGN_TEXTS,
         "draft_note": TRIAL_NOTE if any(a.on_draft_codex for a in results.values()) else None,
-        "consent_note": ai_consent.results_note(len(active) - len(members)),
+        "consent_note": ai_consent.results_note(without_consent),
         "sections": [
             {
                 **_section(assignment, members, results, choices, names, zone),
@@ -186,16 +207,11 @@ def _section(
             _service_card(NO_SERVICE_TITLE, by_service[None], assignment.id, results, zone)
         )
     title, chapters = topic_label(assignment)
-    audience = (
-        ", ".join(names.get(key, key) for key in assignment.service_keys)
-        if assignment.service_keys
-        else EVERYONE
-    )
     return {
         "id": str(assignment.id),
         "topic": title,
         "chapters": chapters,
-        "meta": [audience, f"назначен {assignment.created_at.astimezone(zone):%d.%m.%Y}"],
+        "meta": assignment_meta(assignment, names, zone),
         "services": cards,
     }
 

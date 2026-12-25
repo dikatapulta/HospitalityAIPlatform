@@ -5,9 +5,10 @@
 поиском и фильтром «Для кого» (`static/mentor_codex.js`), «Где ошибаются» —
 статистика «Тренировки» (`mentor_stats.py`), «Итоги экзаменов» — назначение экзамена и
 итоги по службам (`mentor_results.py`); назначенный экзамен у сотрудника — строка над
-вкладками и «Назначены вам» (`mentor_assignments.py`, spec 0072 §3). Данные — модуль
-`mentor`, ответы модели — `ai/mentor`; здесь — права, контекст страниц и тексты сотруднику
-по кодам ошибок (§7).
+вкладками и «Назначены вам» (`mentor_assignments.py`, spec 0072 §3). «Урок дня» и «Итоги
+уроков» (`mentor_lesson.py`, `mentor_lesson_results.py`, spec 0114) — только при флаге
+`TenantConfig.mentor_lesson_enabled`. Данные — модуль `mentor`, ответы модели — `ai/mentor`;
+здесь — права, контекст страниц и тексты сотруднику по кодам ошибок (§7).
 
 Права (§6, docs/RBAC.md) — только `require_role` (P-12): вкладки чата и кодекса —
 любой уровень, «Где ошибаются» — старший и менеджер, имена в ней, «Обнулить»,
@@ -41,6 +42,8 @@ from hospitality.shared.humanize import plural
 from hospitality.staff_portal import (
     ai_consent,
     mentor_assignments,
+    mentor_lesson,
+    mentor_lesson_results,
     mentor_results,
     mentor_stats,
     mentor_unanswered,
@@ -57,20 +60,24 @@ ConversationMode = mentor_api.ConversationMode
 # Вкладки в порядке полосы; «Где ошибаются» — старшему и менеджеру, итоги — менеджеру.
 TABS: Final = {
     "ask": "Спросить",
+    "lesson": mentor_lesson.TAB_TITLE,
     "quiz": "Тренировка",
     "exam": "Экзамен",
     "codex": "Кодекс",
     "stats": "Где ошибаются",
     "results": mentor_results.TAB_TITLE,
+    "lessons": mentor_lesson_results.TAB_TITLE,
     "unanswered": mentor_unanswered.TAB_TITLE,
 }
 _TEMPLATES: Final = {
     "ask": "mentor_chat.html",
+    "lesson": "mentor_lesson.html",
     "quiz": "mentor_chat.html",
     "exam": "mentor_chat.html",
     "codex": "mentor_codex.html",
     "stats": "mentor_stats.html",
     "results": "mentor_results.html",
+    "lessons": "mentor_lesson_results.html",
     "unanswered": "mentor_unanswered.html",
 }
 # Шапка раздела и пустой «Спросить» (#888; показаны основателю 08.11 в чате окна).
@@ -129,7 +136,8 @@ def exam_intro(question_count: int, pass_percent: int) -> str:
 any_role: Final = staff_auth.require_role(StaffRole.STAFF, StaffRole.SENIOR, StaffRole.MANAGER)
 _senior_role: Final = staff_auth.require_role(StaffRole.SENIOR, StaffRole.MANAGER)
 manager_role: Final = staff_auth.require_role(StaffRole.MANAGER)
-_MANAGER_TABS: Final = frozenset({"results", "unanswered"})
+_MANAGER_TABS: Final = frozenset({"results", "lessons", "unanswered"})
+_LESSON_TABS: Final = frozenset({"lesson", "lessons"})
 
 
 def section_on(config: TenantConfig | None) -> bool:
@@ -154,7 +162,7 @@ async def require_section(staff: StaffContext) -> TenantConfig:
 
 def page_role(tab: str) -> Callable[[Request], Awaitable[StaffContext]]:
     """Зависимость прав вкладки (§6): «Где ошибаются» — старшему и менеджеру,
-    «Итоги экзаменов» и «Без ответа» — менеджеру (§12; spec 0110 §3.3)."""
+    «Итоги экзаменов», «Итоги уроков» и «Без ответа» — менеджеру (§12; spec 0110 §3.3)."""
     if tab in _MANAGER_TABS:
         return manager_role
     return _senior_role if tab == "stats" else any_role
@@ -196,6 +204,9 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
     if tab not in TABS:
         raise HTTPException(status_code=404)
     config = await require_section(staff)
+    lesson = await mentor_lesson.today_lesson(staff, config)
+    if lesson is None and tab in _LESSON_TABS:
+        raise HTTPException(status_code=404)
     path = base_path(staff.tenant_slug)
     assigned = await mentor_assignments.assigned_to_me(staff, config.tzinfo)
     context: dict[str, Any] = {
@@ -205,26 +216,35 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
         "tabs": [
             {"key": key, "title": title, "href": path if key == "ask" else f"{path}/{key}"}
             for key, title in TABS.items()
-            if _tab_visible(key, staff.role_key)
+            if _tab_visible(key, staff.role_key) and (lesson is not None or key not in _LESSON_TABS)
         ],
         "codex_href": f"{path}/codex",
         "api": f"/staff/{staff.tenant_slug}/api/mentor",
         "no_codex_text": NO_CODEX_TEXT,
         "page_sub": PAGE_SUB,
         "exam_banner": mentor_assignments.banner(assigned, f"{path}/exam"),
+        "lesson_banner": (
+            None if tab == "lesson" else mentor_lesson.banner(lesson, f"{path}/lesson")
+        ),
         **await flags_context(staff, tab),
         **await mentor_voice.page_context(staff, config, tab),
     }
     if tab in ("ask", "quiz"):
         context.update(await _chat_context(staff, ConversationMode(tab), path))
+    elif tab == "lesson" and lesson is not None:
+        context["unavailable_text"] = UNAVAILABLE_TEXT
+        context.update(
+            await mentor_lesson.lesson_context(staff, config, lesson, context["codex_href"])
+        )
     elif tab == "exam":
         context.update(await _exam_context(staff, config, assigned))
     elif tab == "codex":
         context.update(await _codex_context(staff, config.tzinfo))
-    elif tab == "results":
+    elif tab in ("results", "lessons"):
         codex = await mentor_api.load_codex_document()
         outline = _topic_groups(codex) if codex else []
-        context.update(await mentor_results.results_context(staff, config, outline=outline))
+        results = mentor_results if tab == "results" else mentor_lesson_results
+        context.update(await results.results_context(staff, config, outline=outline))
     elif tab == "unanswered":
         context.update(await mentor_unanswered.unanswered_context(config.tzinfo))
     else:
