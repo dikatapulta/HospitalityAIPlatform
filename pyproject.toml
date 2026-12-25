@@ -780,6 +780,7 @@ forbidden_modules = [
     "hospitality.modules.shift_handover.models",
     "hospitality.modules.shift_handover.pms_kind",
     "hospitality.modules.shift_handover.pms_pull",
+    "hospitality.modules.shift_handover.printing",
     "hospitality.modules.shift_handover.reading",
     "hospitality.modules.shift_handover.roster",
     "hospitality.modules.shift_handover.schemas",
