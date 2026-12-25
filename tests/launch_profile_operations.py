@@ -356,6 +356,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/chat-look": (303, 200),
     "GET /staff/{tenant_slug}/checkin": (303, 200),
     "POST /staff/{tenant_slug}/checkin": (303, 422),
+    # Листки по броням (spec 0101 §5): на копии ссылки заезда у отеля выключены.
+    "POST /staff/{tenant_slug}/checkin/slip": (303, 404),
+    "POST /staff/{tenant_slug}/checkin/slips": (303, 404),
     "GET /staff/{tenant_slug}/conversations": (404, 404),
     "GET /staff/{tenant_slug}/conversations/{conversation_id}": (404, 404),
     "GET /staff/{tenant_slug}/demo-data": (404, 404),
@@ -439,6 +442,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/turnovers": (404, 404),
     "GET /staff/{tenant_slug}/turnovers/fragment": (404, 404),
     "GET /w/{tenant_slug}/b/{token}": (200, 200),
+    # Ввод номера комнаты по ссылке заезда (spec 0101 §4) — той же настройкой выключен.
+    "POST /w/{tenant_slug}/b/{token}/room": (401, 404),
     "POST /w/{tenant_slug}/b/{token}/session": (403, 403),
     "POST /staff/logout": (303, 303),
 }

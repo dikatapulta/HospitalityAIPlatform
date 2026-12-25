@@ -126,7 +126,8 @@ guest_rate_limited_total = Counter(
 guest_web_sessions_total = Counter(
     "guest_web_sessions_total",
     "Привязки веб-чата (spec 0027/0033): started | rejected — по коду; "
-    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9)",
+    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9); "
+    "arrival_started | arrival_rejected — по ссылке заезда (spec 0101)",
     labelnames=("tenant_id", "outcome"),
 )
 guest_consent_total = Counter(
@@ -659,7 +660,8 @@ def record_guest_rate_limited(scope: str) -> None:
 
 def record_guest_web_session(outcome: str) -> None:
     """Учесть исход привязки веб-чата: started | rejected (код, spec 0027),
-    bind_started | bind_rejected (QR-ссылка, spec 0033 §6).
+    bind_started | bind_rejected (QR-ссылка, spec 0033 §6), arrival_started |
+    arrival_rejected (ссылка заезда, spec 0101 §4).
 
     Тенант — из контекста (P-4), как ``record_guest_rate_limited``.
     """
