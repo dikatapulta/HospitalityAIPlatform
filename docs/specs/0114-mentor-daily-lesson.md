@@ -8,7 +8,7 @@
   §3 (назначение глав службам), spec 0110 §3.2 (утверждённая глава) и §5 (голос), [spec 0050](0050-staff-web-push.md)
   §6 (рассылка пуша). Решения окна — founder-review: [спека](../founder-review/2026-12-23-pr1704-mentor-daily-lesson.md),
   [экран](../founder-review/2026-12-25-pr1849-lesson-screen.md),
-  [напоминание](../founder-review/2026-12-25-pr0000-lesson-push.md).
+  [напоминание](../founder-review/2026-12-25-pr1853-lesson-push.md).
 
 ## 1. Проблема
 
