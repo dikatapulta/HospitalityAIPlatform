@@ -185,6 +185,14 @@ def test_check_treats_the_answer_as_data() -> None:
     assert payload["ответ_сотрудника"] == breakout
 
 
+def test_check_reviews_by_the_article_only() -> None:
+    """Spec 0110 §4: выдуманное правило не «верно», разбор ничего к статье не добавляет."""
+    system = load_prompt(CHECK_PROMPT)
+    assert "это выдуманное правило: «Оценка: верно» с ним не ставь" in system
+    assert "требований, чисел, сроков и советов, которых в ней нет, не добавляй" in system
+    assert "оценку она не меняет, но число статьи в разборе назови" in system  # ошибка записи
+
+
 def test_check_evals_cases_and_grading() -> None:
     """Набор evals проверки ответа (spec 0072 §7 п. 5) сам проверен."""
     by_number = evals.articles()
