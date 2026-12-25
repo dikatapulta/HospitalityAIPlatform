@@ -15,7 +15,7 @@
 ставит хвосту отметку.
 
 Серия (spec 0103 §11): касса — модуль, миграция 0134, расчёт, редакции и экран «Касса» (#1561) —
-**хвосты, миграция 0146, вкладка «Хвосты»** (#1562) — печать (#1563) — **подписи в своей сессии —
+**хвосты, миграция 0146, вкладка «Хвосты»** (#1562) — **печать: что уходит на лист** (#1563) — **подписи в своей сессии —
 миграция 0147, состав смены и закрытие подписями** (#1564) — подтверждение коллеги (#1565) —
 **оплаты Opera: «Подтянуть из Opera», миграция 0142** (#1566). Маршрутов и экранов в модуле нет —
 экран в кабинете (`staff_portal/readme/handover.md`); событий модуль не публикует, подписан на
@@ -43,6 +43,7 @@
 | `history.py` | Список прошлых смен: красные, «исправлено после закрытия» с итогом до исправления, закрытые подписями |
 | `pms_pull.py` | «Подтянуть из Opera»: отчёт оплат порта PMS → строки `pms` черновика по `pms_payment_codes` |
 | `pms_kind.py` | Вид бланка подтянутой редакции при фиксации — по двум проверкам бланка «Не сходится» |
+| `printing.py` | Лист для печати (§8): последняя обычная редакция и исправления после закрытия — с редакцией, которую исправляют |
 | `tail_models.py` | Три тенантные таблицы хвостов; `TailKind`, `TailOutcome`, `TailEventKind` |
 | `tail_schemas.py` | Ввод (`TailInput`, `TailChange`, `TailNote`), чтение (`TailRead`, `TailEventRead`, `TailBoard`) |
 | `tail_store.py` | Разбор номера, суммы, валюты и сути (маска карт), шифртекст, замок хвоста, история |
@@ -87,6 +88,11 @@
   нет или отчёта не было — ERR-HANDOVER-006 (`not_configured` | `no_report`).
   `HandoverRead.pms_payments` — коды у отеля заданы, кнопка есть.
 - `list_handovers(staff, limit=62)` → `HandoverSummary`, старший.
+- `print_handover(staff, handover_id, number=None)` → `HandoverPrint` (§8, #1563): печатаемая
+  редакция — без номера последняя, черновик как есть; `printable` — номера редакций с листом.
+  Редакция, которую до закрытия заменило «Исправить», — ERR-HANDOVER-001. У исправления после
+  закрытия — `corrects` (редакция, которую исправляют), кто и когда подтвердил. Черновика новой
+  передачи чтение не создаёт.
 - Хвосты: `open_tail(staff, TailInput)`, `change_tail(staff, tail_id, TailChange)` — поле
   `rooms` | `kind` | `amount` | `currency` | `text`, `add_note`, `reopen_tail`, `tail_board(staff)`
   → `TailBoard` (открытые — выехавшие гости первыми, закрытые за идущую смену, итоги по
@@ -177,7 +183,7 @@ Kernel: `platform/config` (настройка отеля), `platform/field_encry
 гость выехал, хвост открыт. Логи хвостов `shift_tail.opened | changed | noted | closed |
 reopened | text_erased | guest_left | texts_expired` — id, вид, исход, id сотрудника. Логи
 `shift_handover.opened | frozen | reopened | closed | passed_on_paper | corrected_after_close |
-pulled_from_pms | signed` — id, номер редакции, вид бланка (у `frozen` — `kind_by_server`),
+pulled_from_pms | signed | print_opened` — id, номер редакции, вид бланка (у `frozen` — `kind_by_server`),
 исход проверок, у подтягивания — число банков и кодов отчёта без банка, у подписи — сторона
 и способ; сумм, имён и текстов в логах нет.
 
