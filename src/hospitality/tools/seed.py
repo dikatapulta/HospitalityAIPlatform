@@ -140,8 +140,6 @@ DEMO_HANDOVER_BANKS: Final = ("Демо-банк Север", "Демо-банк
 # «Подтянуть из Opera» видна; отчёта у Fake staging нет, она отвечает «ещё не было».
 DEMO_PMS_PAYMENT_CODES: Final = ("DEMO-N", "DEMO-S", "DEMO-E")
 
-# Вымышленный кодекс демо-отеля: разметка «Наставника» без данных настоящего
-# отеля — репозиторий публичный.
 # «Что подготовить?» анкеты до заезда у демо-отеля (spec 0104 §3) — примеры из записи PR #1549.
 DEMO_ARRIVAL_REQUESTS: Final = (
     LocalizedText(en="Early check-in", ru="Ранний заезд", kk="Ерте тіркелу"),
@@ -152,6 +150,12 @@ DEMO_ARRIVAL_REQUESTS: Final = (
         kk="Іссапарға арналған құжаттар",
     ),
 )
+# Ящик ресепшена демо-отеля, от которого уходит письмо до заезда (spec 0101 §6): домен
+# `.example` не существует — и при настоящей почте на контуре письму уйти некуда.
+DEMO_RECEPTION_MAILBOX: Final = "reception@demo-hotel.example"
+
+# Вымышленный кодекс демо-отеля: разметка «Наставника» без данных настоящего
+# отеля — репозиторий публичный.
 DEMO_CODEX_PATH = Path(__file__).with_name("demo_codex.md")
 
 
@@ -231,6 +235,7 @@ def _with_arrival_links(config: TenantConfig) -> TenantConfig:
     enabled = {
         "links_enabled": True,
         "messages": "auto",
+        "mailbox": rules.mailbox or DEMO_RECEPTION_MAILBOX,
         "form_enabled": True,
         "document_fields": True,
         "request_options": [

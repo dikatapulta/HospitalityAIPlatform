@@ -46,8 +46,13 @@ def pms() -> Iterator[FakePmsAdapter]:
             set_pms(previous)
 
 
-# Что включить, чтобы у отеля была анкета до заезда (spec 0104): она стоит на письмах в `auto`.
-FORM_STAGE: Final[Mapping[str, Any]] = {"messages": "auto", "form_enabled": True}
+# Что включить, чтобы у отеля была анкета до заезда (spec 0104): она стоит на письмах в `auto`,
+# а те — на ящике ресепшена.
+FORM_STAGE: Final[Mapping[str, Any]] = {
+    "messages": "auto",
+    "mailbox": "reception@hotel.example",
+    "form_enabled": True,
+}
 
 
 async def add_hotel(

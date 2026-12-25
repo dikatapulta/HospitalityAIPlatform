@@ -15,7 +15,8 @@
 (повторный `set` без него дату не меняет, уже прочитанное назад не отматывает). `check` входит
 в IMAP и SMTP, считает письма во «Входящих» — все и те, что пойдут в раздел, — ищет
 «Отправленные» и письма не шлёт. Адрес ящика — тот же, что в `TenantConfig.sales.mailboxes`
-отдела: иначе ящик не читается, и команда об этом предупреждает.
+отдела или в `prearrival.mailbox` (ящик ресепшена, только отправка — spec 0101 §6): иначе ящиком
+никто не пользуется, и команда об этом предупреждает.
 """
 
 from __future__ import annotations
@@ -93,7 +94,8 @@ async def set_account(slug: str, settings: MailboxAccountSettings, password: str
             lines.append(f"В раздел идут письма, пришедшие с {_day(item.read_since)}.")
     if not await _in_config(tenant_id, settings.address):
         lines.append(
-            "Внимание: этого адреса нет в TenantConfig.sales.mailboxes — воркер его не читает."
+            "Внимание: этого адреса нет в TenantConfig.sales.mailboxes и prearrival.mailbox — "
+            "воркер им не пользуется."
         )
     lines.append("Дальше — check: вход в IMAP и SMTP без отправки письма.")
     return lines
@@ -173,7 +175,9 @@ async def _in_config(tenant_id: uuid.UUID, address: str) -> bool:
             config = await load_tenant_config(session, tenant_id)
     except AppError:
         return False
-    return any(box.address == address for box in config.sales.mailboxes)
+    return address == config.prearrival.mailbox or any(
+        box.address == address for box in config.sales.mailboxes
+    )
 
 
 def _read_password() -> str:

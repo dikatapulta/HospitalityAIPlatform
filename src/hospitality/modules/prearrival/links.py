@@ -29,6 +29,7 @@ import secrets
 import uuid
 
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.prearrival.models import (
@@ -70,6 +71,27 @@ def hash_arrival_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def arrival_link_url(tenant_slug: str, token: str) -> str:
+    """Адрес ссылки заезда — тот же, что у ссылки привязки (§4)."""
+    return f"{get_settings().public_base_url.rstrip('/')}/w/{tenant_slug}/b/{token}"
+
+
+def add_arrival_link(
+    session: AsyncSession, invite_id: uuid.UUID, *, delivered_via: LinkDelivery
+) -> tuple[uuid.UUID, str]:
+    """Строка новой ссылки в открытой транзакции; вернуть её id и токен."""
+    link_id, token = uuid.uuid4(), secrets.token_urlsafe(32)
+    session.add(
+        ArrivalLink(
+            id=link_id,
+            invite_id=invite_id,
+            token_hash=hash_arrival_token(token),
+            delivered_via=delivered_via,
+        )
+    )
+    return link_id, token
+
+
 async def issue_arrival_link(invite_id: uuid.UUID, *, delivered_via: LinkDelivery) -> str:
     """Выпустить ссылку заезда живого приглашения; вернуть токен — РОВНО ОДИН РАЗ.
 
@@ -78,7 +100,6 @@ async def issue_arrival_link(invite_id: uuid.UUID, *, delivered_via: LinkDeliver
     ERR-PREARRIVAL-002.
     """
     await _links_config()
-    token = secrets.token_urlsafe(32)
     async with session_scope() as session:
         invite = await session.get(ArrivalInvite, invite_id, with_for_update=True)
         if invite is None or invite.state != InviteState.EXPECTED:
@@ -97,13 +118,7 @@ async def issue_arrival_link(invite_id: uuid.UUID, *, delivered_via: LinkDeliver
                 )
                 .values(revoked_at=utc_now())
             )
-        session.add(
-            ArrivalLink(
-                invite_id=invite.id,
-                token_hash=hash_arrival_token(token),
-                delivered_via=delivered_via,
-            )
-        )
+        _, token = add_arrival_link(session, invite.id, delivered_via=delivered_via)
     logger.info("arrival_link_issued", invite_id=str(invite_id), delivered_via=delivered_via.value)
     return token
 

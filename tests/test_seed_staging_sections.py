@@ -201,5 +201,6 @@ async def test_switch_enables_arrival_links_with_opera_reading(
     assert (after.pms_source, after.prearrival.links_enabled) == ("opera_report", True)
     # Анкета стоит на письмах в `auto`; уходят они на staging в Fake (`MAILBOX_BACKEND`).
     assert (after.prearrival.messages, after.prearrival.form_enabled) == ("auto", True)
+    assert after.prearrival.mailbox == seed.DEMO_RECEPTION_MAILBOX
     assert after.prearrival.document_fields and after.prearrival.request_options
     assert seed._with_arrival_links(after) is after
