@@ -407,6 +407,11 @@ class Settings(BaseSettings):
     # оператора `tools/billing`. Выключено — каждая команда отказывает и ничего не пишет;
     # staging — через STAGING_ALL_FEATURES. Читает только команда в app.
     enable_billing_ledger: bool = False
+    # Панель оператора платформы `/operator/…` (issue #1194, spec 0097 §7): вход оператора
+    # и список отелей. False — все `/operator/…` отвечают 404. Копия отеля — выключено;
+    # staging — через STAGING_ALL_FEATURES. Читает только app.
+    enable_operator_panel: bool = False
+
     # Онлайн-оплата заказа в номер ссылкой провайдера (spec 0112, issue #1193): False —
     # кнопки «Оплатить онлайн» нет, маршруты оплаты и вебхук провайдера 404. Staging —
     # через STAGING_ALL_FEATURES (там — Fake); гостевая копия — после настоящего адаптера,

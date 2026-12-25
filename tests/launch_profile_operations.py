@@ -77,6 +77,11 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /legal/privacy/{tenant_slug}": (200, 200),
     "GET /legal/showroom-privacy": (200, 200),
     "GET /metrics": (200, 200),
+    # Панель оператора платформы (spec 0097 §7): на копии ENABLE_OPERATOR_PANEL выключен.
+    "GET /operator": (404, 404),
+    "GET /operator/login": (404, 404),
+    "POST /operator/login": (404, 404),
+    "POST /operator/logout": (404, 404),
     # Отказ от писем до заезда (spec 0101 §6): на копии писем нет, ссылки-заглушки — тоже.
     "GET /w/{tenant_slug}/b/{token}/letters": (404, 404),
     "POST /w/{tenant_slug}/b/{token}/letters": (404, 404),

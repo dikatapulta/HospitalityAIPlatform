@@ -176,6 +176,12 @@ staff_logins_total = Counter(
     "Попытки входа в кабинет персонала (spec 0033 §9): ok | rejected | rate_limited",
     labelnames=("outcome",),
 )
+operator_logins_total = Counter(
+    "operator_logins_total",
+    "Попытки входа в панель оператора платформы (spec 0097 §2): ok | bad_code — пароль "
+    "верный, код из приложения нет | rejected; линия алертера ERR-OPS-027",
+    labelnames=("outcome",),
+)
 hash_busy_total = Counter(
     "hash_busy_total",
     "Отказы «занято»: дорогой хэш не дождался места (shared/hash_slots.py, #1765): argon2 | bcrypt",
@@ -808,6 +814,14 @@ def record_staff_login(outcome: str) -> None:
     PR D серии.
     """
     staff_logins_total.labels(outcome=outcome).inc()
+
+
+def record_operator_login(outcome: str) -> None:
+    """Учесть попытку входа оператора платформы (зовёт platform/operator_auth).
+
+    Без лейбла тенанта: у входа оператора отеля нет. Уведомление основателю о входе
+    оператора — линия алертера по этому счётчику (spec 0097 §2), а не outbox."""
+    operator_logins_total.labels(outcome=outcome).inc()
 
 
 def record_staff_checkin() -> None:
