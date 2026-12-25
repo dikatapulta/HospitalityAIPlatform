@@ -22,8 +22,6 @@ from httpx import AsyncClient, Response
 from structlog.testing import capture_logs
 
 from hospitality.ai.mentor.tests.conftest import CODEX, codex_files, providers
-from hospitality.integrations.speech import FakeSpeechAdapter
-from hospitality.integrations.speech.metered import MeteredSpeech
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.config import mutate_tenant_config
 from hospitality.platform.models import AiRecipient, StaffRole
@@ -33,8 +31,7 @@ from hospitality.shared.ports.speech import (
     SpeechLanguage,
     SynthesizedSpeech,
     Transcript,
-    set_speech,
-    speech_or_none,
+    get_speech,
 )
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import ai_consent, mentor_voice, mentor_voice_api
@@ -63,12 +60,12 @@ CHAPTER = "### Глава 2. Администратор"
 APPROVED = CODEX.replace(CHAPTER, f"{CHAPTER}\nУтверждена: 01.12.2026, руководитель тренингов")
 
 
-class SpySpeech(FakeSpeechAdapter):
-    """Fake-адаптер, который помнит, о чём его просили."""
+class SpySpeech:
+    """Порт речи вокруг Fake приложения: помнит, о чём его просили."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.transcript_text = SPOKEN
+    def __init__(self, fake: Any) -> None:
+        self.fake = fake
+        self.backend: str = fake.backend
         self.heard: list[tuple[int, str]] = []
         self.spoken: list[str] = []
 
@@ -76,22 +73,31 @@ class SpySpeech(FakeSpeechAdapter):
         self, audio: bytes, content_type: str, language: SpeechLanguage
     ) -> Transcript:
         self.heard.append((len(audio), content_type))
-        return await super().transcribe(audio, content_type, language)
+        transcript: Transcript = await self.fake.transcribe(audio, content_type, language)
+        return transcript
 
     async def synthesize(self, text: str, language: SpeechLanguage) -> SynthesizedSpeech:
         self.spoken.append(text)
-        return await super().synthesize(text, language)
+        speech: SynthesizedSpeech = await self.fake.synthesize(text, language)
+        return speech
+
+    async def check(self) -> bool:
+        alive: bool = await self.fake.check()
+        return alive
 
 
 @pytest.fixture
 def speech(portal: Portal) -> Iterator[SpySpeech]:
-    """После `portal`: `create_app` кладёт в порт свой адаптер."""
-    previous = speech_or_none()
-    spy = SpySpeech()
-    set_speech(MeteredSpeech(spy))
+    """После `portal`: Fake в обёртке метрик в порт кладёт `create_app` — тест интеграции
+    сам не импортирует (P-3, контракт import-linter), а встаёт между обёрткой и Fake."""
+    metered: Any = get_speech()
+    fake = metered.adapter
+    assert fake.backend == "fake"
+    fake.transcript_text = SPOKEN
+    spy = SpySpeech(fake)
+    metered.adapter = spy
     yield spy
-    if previous is not None:
-        set_speech(previous)
+    metered.adapter = fake
 
 
 @pytest.fixture
@@ -371,7 +377,7 @@ async def test_speech_outage_is_503_and_the_training_goes_on(
     await _ask_question(portal)
     assert (await portal.client.get(VOICE)).json() == {"available": True}
 
-    setattr(speech, state, True)
+    setattr(speech.fake, state, True)
     assert _code(await _transcribe(portal.client)) == (503, code)
     assert _code(await _speak(portal.client, "question")) == (503, code)
     # Занятый сервис жив: кнопки вернутся со следующим вопросом.
