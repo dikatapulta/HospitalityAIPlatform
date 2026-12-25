@@ -123,6 +123,7 @@ async def cash_page(request: Request, staff: StaffContext, config: TenantConfig)
         previous=handover_cash.previous_link(handover, config.shift_handover, now),
         api_href=f"{api}/{handover.id}",
         paper_api_href=f"{api}/paper",
+        print_href=f"{base}/handover/{handover.id}/print?auto=1",
         # Окно подтверждения исправления после закрытия — `_memo_confirm.html` (канон окна).
         memos_api=api,
         confirm_messages={key: memos_texts.MESSAGES[key] for key in CONFIRM_KEYS},
