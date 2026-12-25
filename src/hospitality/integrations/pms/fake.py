@@ -8,7 +8,8 @@
 по ночам (spec 0059), отчёт заездов (spec 0101 §3) и отчёт оплат (spec 0103 §7) — отдельно:
 `set_availability`, `set_arrivals` и `set_payment_totals` кладут «принятый файл» сразу,
 каждый `set_arrivals` — новый `source_id`. Так же — отчёты для «Продаж» (spec 0100 §2):
-`set_availability_by_type` и `set_blocks` (каждый `set_blocks` — новый `source_id`).
+`set_availability_by_type`, `set_blocks` (каждый `set_blocks` — новый `source_id`)
+и `set_production`.
 
 Для тестов, dev и демо; на staging и копии сверки по нему нет — у тенанта
 там `pms_source: manual`, а память у каждого процесса своя.
@@ -35,6 +36,8 @@ from hospitality.shared.ports.pms import (
 from hospitality.shared.ports.pms_sales import (
     PmsBlock,
     PmsBlockSnapshot,
+    PmsProduction,
+    PmsProductionRow,
     PmsRoomTypeNight,
     PmsTypeAvailability,
 )
@@ -49,6 +52,7 @@ class FakePmsAdapter:
         self._availability: dict[uuid.UUID, PmsAvailability] = {}
         self._type_availability: dict[uuid.UUID, PmsTypeAvailability] = {}
         self._blocks: dict[uuid.UUID, PmsBlockSnapshot] = {}
+        self._production: dict[uuid.UUID, PmsProduction] = {}
         self._arrivals: dict[uuid.UUID, PmsArrivals] = {}
         self._payments: dict[uuid.UUID, PmsPaymentTotals] = {}
 
@@ -63,6 +67,9 @@ class FakePmsAdapter:
 
     async def fetch_blocks(self, tenant_id: uuid.UUID) -> PmsBlockSnapshot | None:
         return self._blocks.get(tenant_id)
+
+    async def fetch_production(self, tenant_id: uuid.UUID) -> PmsProduction | None:
+        return self._production.get(tenant_id)
 
     async def fetch_arrivals(self, tenant_id: uuid.UUID) -> PmsArrivals | None:
         return self._arrivals.get(tenant_id)
@@ -146,7 +153,7 @@ class FakePmsAdapter:
         self._availability[tenant_id] = availability
         return availability
 
-    # --- Отчёты для «Продаж»: наличие по категориям и блоки (spec 0100 §2) ---
+    # --- Отчёты для «Продаж»: наличие по категориям, блоки, выручка (spec 0100 §2) ---
 
     def set_availability_by_type(
         self,
@@ -181,6 +188,23 @@ class FakePmsAdapter:
         )
         self._blocks[tenant_id] = snapshot
         return snapshot
+
+    def set_production(
+        self,
+        tenant_id: uuid.UUID,
+        rows: Sequence[PmsProductionRow],
+        *,
+        taken_at: datetime | None = None,
+    ) -> PmsProduction:
+        """Принять «файл» выручки по источникам: заменяет прежний со всеми месяцами.
+
+        Месяц, сегмент, источник и компания дважды — `ValueError` от `PmsProduction`.
+        """
+        production = PmsProduction(
+            taken_at=taken_at if taken_at is not None else utc_now(), rows=tuple(rows)
+        )
+        self._production[tenant_id] = production
+        return production
 
     # --- Отчёт заездов (spec 0101 §3) ----------------------------------------
 
