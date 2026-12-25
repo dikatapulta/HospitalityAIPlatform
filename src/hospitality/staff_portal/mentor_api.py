@@ -48,7 +48,7 @@ from hospitality.shared.body_limit import raise_body_limit
 from hospitality.shared.errors import INTERNAL_ERROR_CODE, AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.pii import mask_payment_card_numbers
-from hospitality.staff_portal import mentor
+from hospitality.staff_portal import mentor, mentor_voice
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.mentor_failures import expected_failure, unexpected_failure
 from hospitality.staff_portal.mentor_limit import within_turn_limit
@@ -304,12 +304,19 @@ async def ask(request: Request, body: MessageBody, providers: Providers) -> Ment
 async def quiz_new(
     request: Request, body: QuizNewBody, providers: Providers
 ) -> MentorStreamResponse:
-    """«Новый вопрос» «Тренировки» потоком (§5.5)."""
+    """«Новый вопрос» «Тренировки» потоком (§5.5); с голосом «Любая тема» — сначала
+    утверждённые главы (spec 0110 §3.2)."""
     staff = await _actor(request)
+    config = await mentor.require_section(staff)
     topic = mentor_quiz.QuizTopic(chapter_number=body.chapter_number, text=body.text)
     return _turn(
         staff,
-        mentor_quiz.new_quiz_question(staff.user_id, topic, providers=providers),
+        mentor_quiz.new_quiz_question(
+            staff.user_id,
+            topic,
+            providers=providers,
+            approved_first=mentor_voice.open_for(staff, config),
+        ),
         "quiz_question",
     )
 

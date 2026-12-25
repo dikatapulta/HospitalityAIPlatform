@@ -70,6 +70,11 @@ PAGE_HEADERS: Final[dict[str, str]] = {
 # inline и чужие источники закрыты, как везде.
 PHOTO_PREVIEW_PAGE_CSP: Final = "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'"
 
+# Голос «Наставника» (spec 0110 §5): озвучка приходит ответом на POST и играется
+# blob-адресом, который создаёт только `mentor_voice.js`. Только «Тренировка» и «Кодекс» и
+# только у того, кому голос открыт; остальное закрыто, как везде.
+VOICE_PAGE_CSP: Final = "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'"
+
 # Код каталога ошибок (docs/runbooks/errors.md, R-8): JSON-действие кабинета
 # отклонено CSRF-щитом (не-JSON Content-Type, нет Origin или он чужой).
 ERR_STAFF_CSRF_REJECTED: Final = "ERR-AUTH-009"
@@ -247,6 +252,15 @@ def require_upload_same_origin(request: Request) -> None:
     _require_same_origin(request, "multipart/form-data")
 
 
+def require_audio_same_origin(request: Request) -> None:
+    """CSRF-щит записи голоса (spec 0110 §5): тело — сам звук `audio/*`, тот же 403.
+
+    Не форма: multipart Starlette сбрасывает на диск, а звук на диск не пишется (ADR-035
+    п. 9). Какой именно звук принят, решает порт речи (ERR-SPEECH-003); Origin обязателен.
+    """
+    _require_same_origin(request, "audio/*")
+
+
 def _require_same_origin(request: Request, expected_content_type: str) -> None:
     content_type = request.headers.get("content-type", "")
     origin = request.headers.get("origin", "")
@@ -256,7 +270,13 @@ def _require_same_origin(request: Request, expected_content_type: str) -> None:
     # пользователям staging. Downgrade-подмену http-Origin закрывают Secure
     # cookie + schemeful SameSite; ужесточить вместе с фиксом #149.
     same_origin = bool(origin) and urlsplit(origin).netloc == request.headers.get("host", "")
-    if content_type.lower().partition(";")[0].strip() != expected_content_type or not same_origin:
+    sent = content_type.lower().partition(";")[0].strip()
+    expected = (
+        sent.startswith("audio/")
+        if expected_content_type == "audio/*"
+        else sent == expected_content_type
+    )
+    if not expected or not same_origin:
         logger.warning(
             "staff.action_csrf_rejected",
             content_type=content_type,

@@ -216,7 +216,7 @@ staff_invites, staff_invite_reissue, staff_superadmin, staff_password_reset, leg
 `hospitality.tools.demo_showcase` — демо-картина кнопки «Тестовые данные» (#740): одна на
 команду и кнопку (P-12), обратный импорт закрыт контрактом 7,
 `hospitality.platform.files` (выдача файла запроса АВР), `hospitality.shared` (config, errors, logging, db, metrics,
-ratelimit), `hospitality.channels.common` — текст согласия (`consent`) и счёт эскалаций
+ratelimit, порт речи `ports/speech` — голос «Наставника»), `hospitality.channels.common` — текст согласия (`consent`) и счёт эскалаций
 (`events.count_escalations`): сиблинг композиционного слоя, у которого кабинет
 берёт то, чем тот владеет, — строку согласия сотрудника нельзя писать заново
 (разъехавшиеся тексты — юридический дефект, spec 0029), а таблица эскалаций
