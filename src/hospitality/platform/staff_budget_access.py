@@ -106,6 +106,20 @@ async def active_controller_ids(
         return frozenset(found)
 
 
+async def hotel_controller_ids(tenant_id: uuid.UUID) -> frozenset[uuid.UUID]:
+    """Все действующие контролёры бюджета отеля — кого зовут пороги и превышение (§5)."""
+    async with platform_session_scope() as session:
+        found = await session.scalars(
+            select(TenantMembership.user_id)
+            .join(User, TenantMembership.user_id == User.id)
+            .where(
+                TenantMembership.budget_access == BudgetAccess.CONTROLLER,
+                *_active_member(tenant_id),
+            )
+        )
+        return frozenset(found)
+
+
 async def set_budget_access(
     user_id: uuid.UUID,
     tenant_id: uuid.UUID,

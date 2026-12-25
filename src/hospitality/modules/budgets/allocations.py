@@ -4,6 +4,9 @@
 строка с обратным знаком — правки и удаления у журнала нет ни здесь, ни в `api.py`. Перенос
 между подразделениями — пара строк `transfer` с общим `transfer_id` и основанием: в сумме ноль.
 Дата периода приводится к его первому дню по виду периода отеля. Основание — шифртекст.
+
+Строка меняет числа, поэтому пишется под блокировкой подразделения, той же, что у отправки
+закупки, и в своей транзакции отмечает пройденные пороги (§5, `alerts.record_crossed`).
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.budgets.access import load_viewer, not_found, wrong_state
+from hospitality.modules.budgets.alerts import record_crossed
 from hospitality.modules.budgets.models import AllocationKind, BudgetAllocation, Department
 from hospitality.modules.budgets.periods import hotel_config, period_start
 from hospitality.modules.budgets.schemas import AllocationRead, LimitInput, TransferInput
@@ -35,8 +39,12 @@ _TABLE = "budget_allocations"
 _REASON = "reason_ciphertext"
 
 
-async def _active_department(session: AsyncSession, department_id: uuid.UUID) -> Department:
-    department = await session.get(Department, department_id)
+async def _locked_department(session: AsyncSession, department_id: uuid.UUID) -> Department:
+    """Действующее подразделение под блокировкой (как в `reserve_on_send`): строка лимита и
+    отправка закупки идут по очереди и видят числа друг друга."""
+    department = await session.scalar(
+        select(Department).where(Department.id == department_id).with_for_update(key_share=True)
+    )
     if department is None:
         raise not_found()
     if not department.is_active:
@@ -67,7 +75,7 @@ def _row(
     )
 
 
-def _read(row: BudgetAllocation) -> AllocationRead:
+def read_allocation(row: BudgetAllocation) -> AllocationRead:
     return AllocationRead(
         id=row.id,
         department_id=row.department_id,
@@ -89,15 +97,16 @@ async def add_limit(staff: StaffContext, data: LimitInput) -> AllocationRead:
     period = period_start(data.period, config.budgets.period)
     async with session_scope() as session:
         (await load_viewer(session, staff)).require_controller()
-        await _active_department(session, data.department_id)
+        await _locked_department(session, data.department_id)
         row = _row(staff, data.department_id, period, data.amount, data.reason)
         session.add(row)
         await session.flush()
         await session.refresh(row)
+        await record_crossed(session, [data.department_id], config)
         logger.info(
             "budgets.limit_added", allocation_id=str(row.id), department_id=str(row.department_id)
         )
-        return _read(row)
+        return read_allocation(row)
 
 
 async def transfer(
@@ -116,21 +125,23 @@ async def transfer(
     transfer_id = uuid.uuid4()
     async with session_scope() as session:
         (await load_viewer(session, staff)).require_controller()
-        await _active_department(session, data.from_department_id)
-        await _active_department(session, data.to_department_id)
+        # По порядку id: встречные переносы двух подразделений не запирают друг друга.
+        for department_id in sorted((data.from_department_id, data.to_department_id)):
+            await _locked_department(session, department_id)
         given = _row(staff, data.from_department_id, period, -data.amount, data.reason, transfer_id)
         taken = _row(staff, data.to_department_id, period, data.amount, data.reason, transfer_id)
         session.add_all([given, taken])
         await session.flush()
         await session.refresh(given)
         await session.refresh(taken)
+        await record_crossed(session, [data.from_department_id, data.to_department_id], config)
         logger.info(
             "budgets.transfer_added",
             transfer_id=str(transfer_id),
             from_department_id=str(data.from_department_id),
             to_department_id=str(data.to_department_id),
         )
-        return _read(given), _read(taken)
+        return read_allocation(given), read_allocation(taken)
 
 
 async def list_allocations(
@@ -147,4 +158,4 @@ async def list_allocations(
         if department_id is not None:
             query = query.where(BudgetAllocation.department_id == department_id)
         rows = (await session.scalars(query)).all()
-        return [_read(row) for row in rows if viewer.can_view(row.department_id)]
+        return [read_allocation(row) for row in rows if viewer.can_view(row.department_id)]

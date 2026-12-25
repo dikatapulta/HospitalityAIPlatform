@@ -20,7 +20,6 @@ import pytest
 from pydantic import ValidationError
 
 from hospitality.integrations.accounting import FakeAccountingAdapter, OneCXlsxAccountingAdapter
-from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE
 from hospitality.shared.ports.accounting.core import CounterpartyRequisites, CounterpartyRow
 from hospitality.shared.ports.accounting.port import AccountingPort
 from hospitality.shared.ports.accounting.sales import (
@@ -29,6 +28,7 @@ from hospitality.shared.ports.accounting.sales import (
     SaleLine,
     SaleLines,
 )
+from hospitality.shared.xlsx import XLSX_CONTENT_TYPE
 from tests.test_accounting_port_acts import Seen, read_cells
 
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"

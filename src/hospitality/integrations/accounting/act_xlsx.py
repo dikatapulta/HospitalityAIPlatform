@@ -18,14 +18,14 @@ from typing import Final
 
 from hospitality.integrations.accounting import act_form as form
 from hospitality.integrations.accounting.act_form import act_filename
-from hospitality.integrations.accounting.xlsx import (
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.documents import ActDocument
+from hospitality.shared.xlsx import (
     XLSX_CONTENT_TYPE,
     Cell,
     CellStyle,
     build_sheet,
 )
-from hospitality.shared.ports.accounting.core import ExportFile
-from hospitality.shared.ports.accounting.documents import ActDocument
 
 SHEET_NAME: Final = "АВР"
 # Ширина граф 1–8 в знаках: наименование и сведения об отчёте — длинные.

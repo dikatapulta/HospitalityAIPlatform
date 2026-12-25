@@ -72,6 +72,9 @@
   </tbody>
 </table>
 </div>
+{% if exports | length > 1 %}
+<p class="hint">Прошлые годы в Excel: {% for item in exports[1:] %}<a href="{{ item.href }}" download>{{ item.year }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
 {% else %}
 <div class="card"><div class="empty">
   <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("wallet", 20) }}</span>

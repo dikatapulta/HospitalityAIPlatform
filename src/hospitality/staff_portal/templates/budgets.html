@@ -1,6 +1,7 @@
-{# «Бюджеты» (spec 0093 §8): «Сводка», «Закупки» и «Настройки» контролёра, «Сводка» и «Закупки»
-   наблюдателя, экран подразделения. Контекст — budgets_views.summary_context /
-   purchases_context / department_context и budgets_settings.settings_context. Формы лимита и
+{# «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», «К оплате» и «Настройки» контролёра, первые
+   три — наблюдателя, экран подразделения. Контекст — budgets_views.summary_context /
+   purchases_context / to_pay_context / department_context и budgets_settings.settings_context.
+   «Скачать Excel» (exports) — контролёру и наблюдателю, первый год — текущий. Формы лимита и
    справочников — только контролёру (can_edit), «Новая закупка» — распорядителю
    (new_purchase_href; форма — budget_purchase.html).
    Контракт селекторов budgets.js: data-endpoint (адрес действий) / data-toggle=<имя> и
@@ -22,6 +23,7 @@
     <h1>{% if tab == "department" %}{{ department_name }}{% else %}{{ page_title }}{% endif %}</h1>
     <p class="page-sub">{% if tab == "department" %}{{ page_title }} · {{ period_title }}{% else %}{{ page_sub }}{% endif %}</p>
   </div>
+  {% if exports %}<a class="btn btn-outline" href="{{ exports[0].href }}" download>Скачать Excel</a>{% endif %}
   {% if can_edit and tab == "summary" and departments %}
   <button type="button" class="btn btn-outline" data-toggle="transfer" aria-expanded="false">{{ icon("handover", 18) }}Перенести между подразделениями</button>
   <button type="button" class="btn btn-primary" data-toggle="limit" aria-expanded="false">{{ icon("plus", 18) }}Задать лимит</button>
@@ -42,6 +44,8 @@
 {% elif tab == "purchases" %}
 {% from "_budgets_purchases.html" import purchase_table %}
 <section class="page-section">{{ purchase_table(purchases, complete_label, with_department=True) }}</section>
+{% elif tab == "to_pay" %}
+{% include "_budgets_to_pay.html" %}
 {% else %}
 {% include "_budgets_settings.html" %}
 {% endif %}

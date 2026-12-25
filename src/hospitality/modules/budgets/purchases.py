@@ -9,13 +9,14 @@
   «свободно», пишется превышение, закупка → `pending`. Вторая отправка ждёт первую и видит
   её сумму. Автор к отправке обязан остаться распорядителем. Без подписанта не отправить: «на
   ознакомление» закупку не одобряет. При `overrun = controller` превышение требует контролёра
-  бюджета среди подписантов, и не автора;
+  бюджета среди подписантов, и не автора. Там же отмечаются пройденные пороги (§5);
 - `on_memo_status` — последняя подпись → `approved`; отказ, «на переделку», отзыв,
   «на ознакомление» → `released`, сумма свободна. Повтор и запоздавший исход не меняют
   ничего: записка ведёт себя по своим правилам, а расхождение уходит в лог.
 
 «Закупка завершена» (`complete_purchase`) — своя транзакция: распорядитель или контролёр
-закрывает одобренную, остаток обязательства свободен. Чтение пары, копия «на основе» и
+закрывает одобренную, когда она куплена и оплачена. Пока оплат из учёта нет, вся её сумма
+остаётся в расходе — «Оплачено» (§3). Чтение пары, копия «на основе» и
 сверка воркера — `purchase_pair.py`.
 """
 
@@ -37,6 +38,7 @@ from hospitality.modules.budgets.access import (
     overrun_needs_controller,
     wrong_state,
 )
+from hospitality.modules.budgets.alerts import record_crossed
 from hospitality.modules.budgets.models import (
     BudgetArticle,
     Department,
@@ -227,6 +229,7 @@ async def reserve_on_send(
     row.over_limit_by = over if over > 0 else None
     await session.flush()
     await session.refresh(row)
+    await record_crossed(session, [row.department_id], config)
     logger.info(
         "budgets.purchase_reserved",
         purchase_id=str(row.id),
@@ -277,7 +280,7 @@ async def on_memo_status(
 
 
 async def complete_purchase(staff: StaffContext, purchase_id: uuid.UUID) -> PurchaseRead:
-    """«Закупка завершена» (§4 п. 6): одобренная → `closed`, остаток обязательства свободен."""
+    """«Закупка завершена» (§4 п. 6): одобренная → `closed`, сумма остаётся в расходе."""
     async with session_scope() as session:
         viewer = await load_viewer(session, staff)
         row = await session.scalar(

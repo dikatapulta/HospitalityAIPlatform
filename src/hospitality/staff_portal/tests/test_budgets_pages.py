@@ -245,9 +245,9 @@ async def _config(tenant_id: uuid.UUID) -> TenantConfig:
 
 
 def test_period_labels_and_choices() -> None:
-    assert budgets_views.period_label(date(2026, 12, 1), BudgetPeriod.MONTH) == "декабрь 2026"
-    assert budgets_views.period_label(date(2026, 10, 1), BudgetPeriod.QUARTER) == "IV квартал 2026"
-    assert budgets_views.period_label(date(2027, 1, 1), BudgetPeriod.YEAR) == "2027 год"
+    assert budgets_api.period_label(date(2026, 12, 1), BudgetPeriod.MONTH) == "декабрь 2026"
+    assert budgets_api.period_label(date(2026, 10, 1), BudgetPeriod.QUARTER) == "IV квартал 2026"
+    assert budgets_api.period_label(date(2027, 1, 1), BudgetPeriod.YEAR) == "2027 год"
     choices = budgets_views.period_choices(date(2026, 12, 23), BudgetPeriod.QUARTER)
     assert len(choices) == 8
     assert [choice["value"] for choice in choices if choice["selected"]] == ["2026-10-01"]
@@ -255,7 +255,7 @@ def test_period_labels_and_choices() -> None:
 
 
 def test_notice_by_threshold() -> None:
-    def numbers(limit: str, committed: str) -> budgets_api.BudgetNumbers:
+    def numbers(limit: str, committed: str, *, limit_set: bool = True) -> budgets_api.BudgetNumbers:
         spent = Decimal(committed)
         return budgets_api.BudgetNumbers(
             department_id=uuid.uuid4(),
@@ -266,21 +266,17 @@ def test_notice_by_threshold() -> None:
             paid=Decimal(0),
             free=Decimal(limit) - spent,
             spent_percent=None if Decimal(limit) <= 0 else int(spent * 100 // Decimal(limit)),
+            limit_set=limit_set,
         )
 
     thresholds = (80, 100)
-    assert budgets_views.notice(numbers("0", "0"), thresholds, "декабрь 2026", limit_set=False) == (
+    assert budgets_views.notice(numbers("0", "0", limit_set=False), thresholds, "декабрь 2026") == (
         "Лимит на декабрь 2026 ещё не задан."
     )
     # Лимит задали, а потом сняли или перенесли до нуля — он не «ещё не задан».
-    assert budgets_views.notice(numbers("0", "50"), thresholds, "", limit_set=True) == (
-        budgets_views.EXHAUSTED
-    )
-    assert budgets_views.notice(numbers("100", "50"), thresholds, "", limit_set=True) is None
-    assert budgets_views.notice(numbers("100", "85"), thresholds, "", limit_set=True) == (
+    assert budgets_views.notice(numbers("0", "50"), thresholds, "") == (budgets_views.EXHAUSTED)
+    assert budgets_views.notice(numbers("100", "50"), thresholds, "") is None
+    assert budgets_views.notice(numbers("100", "85"), thresholds, "") == (
         "Бюджет подходит к концу: израсходовано 85 %."
     )
-    assert (
-        budgets_views.notice(numbers("100", "120"), thresholds, "", limit_set=True)
-        == budgets_views.EXHAUSTED
-    )
+    assert budgets_views.notice(numbers("100", "120"), thresholds, "") == budgets_views.EXHAUSTED

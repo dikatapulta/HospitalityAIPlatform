@@ -129,7 +129,14 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ),
     (
         "Бюджеты подразделений и закупки",
-        ("departments", "department_owners", "budget_articles", "budget_allocations", "purchases"),
+        (
+            "departments",
+            "department_owners",
+            "budget_articles",
+            "budget_allocations",
+            "purchases",
+            "budget_alerts",
+        ),
     ),
     (
         "Продажи",

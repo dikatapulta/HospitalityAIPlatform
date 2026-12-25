@@ -2,8 +2,9 @@
 
 - лимит — сумма строк журнала лимитов в охвате;
 - обязательства — суммы закупок охвата в `pending` и `approved`: занято с отправки записки;
-- оплачено — ноль, пока нет оплат из учётной системы (PR 5 серии: тогда обязательство
-  закупки уменьшается на оплаченное по ней, но не ниже нуля);
+- оплачено — суммы завершённых закупок охвата (`closed`): оплат из учётной системы ещё нет
+  (PR 5 серии), и «Закупка завершена» — слово человека, что она куплена и оплачена. Вернуть
+  её сумму в «Свободно» значило бы показать потраченное свободным;
 - свободно = лимит − обязательства − оплачено; израсходовано = (обязательства + оплачено) / лимит.
 
 Период закупки — по дню отеля в момент отправки (`purchases.period_start`).
@@ -12,7 +13,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 
 ZERO = Decimal("0.00")
 COMMITTED_STATES = (PurchaseState.PENDING, PurchaseState.APPROVED)
+# Держат лимит: обязательства и завершённые.
+SPENT_STATES = (*COMMITTED_STATES, PurchaseState.CLOSED)
 
 
 def spent_percent(limit: Decimal, spent: Decimal) -> int | None:
@@ -62,23 +65,24 @@ async def compute_numbers(
             .group_by(BudgetAllocation.department_id)
         )
     }
-    committed = {
-        department_id: total
-        for department_id, total in await session.execute(
-            select(Purchase.department_id, func.sum(Purchase.amount))
-            .where(
-                Purchase.department_id.in_(ids),
-                Purchase.state.in_(COMMITTED_STATES),
-                Purchase.period_start.between(scope.first, scope.current),
-            )
-            .group_by(Purchase.department_id)
+    committed: dict[uuid.UUID, Decimal] = {}
+    closed: dict[uuid.UUID, Decimal] = {}
+    is_closed = Purchase.state == PurchaseState.CLOSED
+    for department_id, finished, total in await session.execute(
+        select(Purchase.department_id, is_closed, func.sum(Purchase.amount))
+        .where(
+            Purchase.department_id.in_(ids),
+            Purchase.state.in_(SPENT_STATES),
+            Purchase.period_start.between(scope.first, scope.current),
         )
-    }
+        .group_by(Purchase.department_id, is_closed)
+    ):
+        (closed if finished else committed)[department_id] = total
     result: dict[uuid.UUID, BudgetNumbers] = {}
     for department_id in ids:
         limit = limits.get(department_id) or ZERO
         busy = committed.get(department_id) or ZERO
-        paid = ZERO
+        paid = closed.get(department_id) or ZERO
         result[department_id] = BudgetNumbers(
             department_id=department_id,
             period_start=scope.current,
@@ -88,6 +92,7 @@ async def compute_numbers(
             paid=paid,
             free=limit - busy - paid,
             spent_percent=spent_percent(limit, busy + paid),
+            limit_set=department_id in limits,
         )
     return result
 
@@ -119,7 +124,9 @@ async def list_numbers(staff: StaffContext) -> list[BudgetNumbers]:
         ).all()
         visible = [department_id for department_id in ids if viewer.can_view(department_id)]
         numbers = await compute_numbers(session, visible, scope)
-    return sorted(
-        numbers.values(),
-        key=lambda row: (row.spent_percent is None, -(row.spent_percent or 0)),
-    )
+    return by_spent(numbers.values())
+
+
+def by_spent(rows: Iterable[BudgetNumbers]) -> list[BudgetNumbers]:
+    """Порядок «Сводки»: по убыванию процента, без лимита — в конце."""
+    return sorted(rows, key=lambda row: (row.spent_percent is None, -(row.spent_percent or 0)))

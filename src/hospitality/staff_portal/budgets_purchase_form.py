@@ -36,7 +36,7 @@ from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.staff_portal import budgets, memos_attachments, memos_card
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.budgets_purchase_memo import form_departments, form_path
-from hospitality.staff_portal.budgets_views import NO_ARTICLE, money
+from hospitality.staff_portal.budgets_views import money
 from hospitality.staff_portal.memos import base_path, confirm_context
 from hospitality.staff_portal.memos_people import directory, recipient_groups
 
@@ -108,7 +108,8 @@ def compose_body(details: str, department: str, article: str | None, amount: Dec
     """Текст записки: слова автора и ровно три строки закупки последними."""
     return (
         f"{details}\n\n{_DEPARTMENT_LINE}{_one_line(department)}\n"
-        f"{_ARTICLE_LINE}{_one_line(article or NO_ARTICLE)}\n{_AMOUNT_LINE}{money(amount)}"
+        f"{_ARTICLE_LINE}{_one_line(article or budgets_api.NO_ARTICLE)}\n"
+        f"{_AMOUNT_LINE}{money(amount)}"
     )
 
 
@@ -311,7 +312,7 @@ async def form_context(
             for item in await budgets_api.list_articles(staff)
             if item.is_active
         ],
-        "no_article": NO_ARTICLE,
+        "no_article": budgets_api.NO_ARTICLE,
         "labels": {
             "description": DESCRIPTION,
             "details": DETAILS,
