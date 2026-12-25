@@ -25,12 +25,15 @@
 Сроки отеля не читаются (конфиг не задан, дрейф) — шаги с ними пропускаются с WARNING: срок
 неизвестен, короче него не стираем (канон `memos/retention.py`). Сроки витрины и замещений —
 постоянные и идут всегда. Флаг раздела не важен: выключенный раздел данные хранит.
+
+Срок от даты (выезд, получение денег, последний день замещения, месяц плана) считается днями
+отеля (§9, #1761); конфиг не прочитан — днями UTC.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Final, NamedTuple
 
 from sqlalchemy import ColumnElement, delete, exists, or_, select
@@ -54,6 +57,7 @@ from hospitality.modules.sales.steps import FINAL_STATUSES
 from hospitality.modules.sales.task_models import SalesTarget, SalesTask
 from hospitality.modules.showroom import api as showroom_api
 from hospitality.platform.config import load_tenant_config
+from hospitality.platform.config_schema import TenantConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
@@ -95,23 +99,29 @@ def _had_deal() -> ColumnElement[bool]:
     return or_(SalesInquiry.confirmed_at.is_not(None), accepted)
 
 
-async def _rules() -> SalesConfig | None:
+async def _config() -> TenantConfig | None:
     try:
         async with session_scope() as session:
-            return (await load_tenant_config(session, current_tenant_id())).sales
+            return await load_tenant_config(session, current_tenant_id())
     except AppError as exc:
         logger.warning("sales.retention_config_unavailable", error_code=exc.code)
         return None
 
 
+def _hotel_day(moment: datetime, zone: tzinfo) -> date:
+    return moment.astimezone(zone).date()
+
+
 async def enforce_sales_retention(now: datetime) -> SalesRetention:
     """Шаг отеля под `tenant_context` вызывающего; повтор ничего не меняет (P-8)."""
-    rules = await _rules()
+    config = await _config()
+    zone: tzinfo = config.tzinfo if config is not None else UTC
     showroom = await _showroom(now)
     inquiries = showroom.inquiries_anonymized
     clients, contacts = showroom.clients_anonymized, showroom.contacts_deleted
     receipts = messages = attachments = tasks = targets = 0
-    if rules is not None:
+    if config is not None:
+        rules = config.sales
         inquiries += await _closed_inquiries(now, rules)
         more_clients, more_contacts = await _clients(
             now - timedelta(days=rules.client_retention_days), now
@@ -119,16 +129,16 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
         clients += more_clients
         contacts += more_contacts
         receipts = await _receipts_without_inquiry(
-            (now - timedelta(days=rules.lost_retention_days)).date()
+            _hotel_day(now - timedelta(days=rules.lost_retention_days), zone)
         )
         messages, attachments = await enforce_mail_retention(now, rules)
-        tasks, targets = await _tasks_and_targets(now, rules)
+        tasks, targets = await _tasks_and_targets(now, rules, zone)
     async with session_scope() as session:
-        last_day = (now - timedelta(days=SUBSTITUTION_RETENTION_DAYS)).date()
+        last_day = _hotel_day(now - timedelta(days=SUBSTITUTION_RETENTION_DAYS), zone)
         substitutions = await rowcount(
             session, delete(SalesSubstitution).where(SalesSubstitution.ends_on < last_day)
         )
-    rooming = await enforce_rooming_retention(now)
+    rooming = await enforce_rooming_retention(now, zone)
     return SalesRetention(
         inquiries,
         clients,
@@ -143,10 +153,10 @@ async def enforce_sales_retention(now: datetime) -> SalesRetention:
     )
 
 
-async def _tasks_and_targets(now: datetime, rules: SalesConfig) -> tuple[int, int]:
+async def _tasks_and_targets(now: datetime, rules: SalesConfig, zone: tzinfo) -> tuple[int, int]:
     """Закрытые задачи — `lost_retention_days` после «Готово»; план — `client_retention_days`
     после конца своего месяца: месяц плана раньше месяца отсечки (строго — запас не короче)."""
-    plan_cutoff = (now - timedelta(days=rules.client_retention_days)).date().replace(day=1)
+    plan_cutoff = _hotel_day(now - timedelta(days=rules.client_retention_days), zone).replace(day=1)
     async with session_scope() as session:
         tasks = await rowcount(
             session,
@@ -184,7 +194,7 @@ async def _closed_inquiries(now: datetime, rules: SalesConfig) -> int:
 
 async def _receipts_without_inquiry(received_before: date) -> int:
     """«Не наша оплата» и не разобранное: ни запроса, ни распределения. Дата получения —
-    дата отеля; строгое «раньше» даёт запас в часы его пояса, срок не короче."""
+    день отеля, как и граница; строгое «раньше» — срок не короче."""
     allocated = exists().where(SalesReceiptAllocation.receipt_id == SalesReceipt.id)
     async with session_scope() as session:
         return await scrub_receipts(
