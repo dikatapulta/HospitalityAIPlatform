@@ -10,7 +10,8 @@
 
 Серия (spec 0093 §10): модуль — PR 1, миграция 0107; **экраны контролёра и распорядителя —
 PR 2** и **закупка с её запиской — PR 3** (кабинет,
-[readme/budgets.md](../../staff_portal/readme/budgets.md)) — предупреждения о порогах и «К оплате» (PR 4) — оплаты (PR 5) — ИИ-инструменты (PR 6).
+[readme/budgets.md](../../staff_portal/readme/budgets.md)), **предупреждения о порогах, «К оплате» и
+Excel — PR 4**, миграция 0156 — оплаты (PR 5) — ИИ-инструменты (PR 6).
 Маршрутов, экранов и событий в модуле нет; флаг `budgets_enabled` проверяет кабинет.
 
 ## Состав
@@ -18,15 +19,19 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
 | Файл | Что даёт |
 | --- | --- |
 | `api.py` | Публичный интерфейс: единственная точка импорта извне (R-5) |
-| `models.py` | Пять тенантных таблиц (канон RLS); `AllocationKind`, `PurchaseState`, `MONEY` (NUMERIC 14,2) |
-| `schemas.py` | Ввод (`NameInput`, `LimitInput`, `TransferInput`, `PurchaseInput`), чтение (`DepartmentRead`, `ArticleRead`, `AllocationRead`, `PurchaseRead`, `BudgetNumbers`), пределы длины и `MAX_DEPARTMENT_OWNERS` (5) |
+| `models.py` | Шесть тенантных таблиц (канон RLS); `AllocationKind`, `PurchaseState`, `MONEY` (NUMERIC 14,2) |
+| `schemas.py` | Ввод (`NameInput`, `LimitInput`, `TransferInput`, `PurchaseInput`), чтение (`DepartmentRead`, `ArticleRead`, `AllocationRead`, `PurchaseRead`, `ToPayRow`, `BudgetNumbers`), пределы длины и `MAX_DEPARTMENT_OWNERS` (5) |
 | `access.py` | Кто что видит и может (§6): `BudgetViewer` по отметке членства и распорядительству; коды ERR-BUDGET-001…003 |
 | `periods.py` | Начало периода (месяц, квартал, год), охват чисел с переносом остатка (`budget_scope`), «сегодня» по поясу отеля |
-| `numbers.py` | Числа §3 одним запросом на подразделения; «% израсходовано» с округлением вниз; список по убыванию процента |
+| `numbers.py` | Числа §3 одним запросом на подразделения; «% израсходовано» с округлением вниз; список по убыванию процента. `SPENT_STATES` — закупки, чьи деньги заняты или потрачены: завершённая до загрузки оплат (PR 5) входит в `paid` всей суммой |
 | `service.py` | Справочники: подразделения с распорядителями, статьи; выключение вместо удаления |
 | `allocations.py` | Журнал лимитов: «Установить лимит», «Перенести» парой строк с общим `transfer_id`; причина — шифртекстом |
 | `purchases.py` | Закупка и её переходы: черновик, отправка занимает сумму под блокировкой подразделения, исход записки, «Закупка завершена» |
 | `purchase_pair.py` | Закупка глазами своей записки: есть ли она, поля своего черновика, копия «на основе», полоса бюджета подписанту и сверка воркера |
+| `alerts.py` | Предупреждения §5: `record_crossed` пишет впервые пройденные пороги в транзакции события (отправка закупки, лимит, перенос) под его блокировкой подразделения; `pushes_due` и `mark_pushed` — рассылке воркера |
+| `to_pay.py` | «К оплате» §7: одобренные закупки, давние сверху; «осталось» до PR 5 — вся сумма |
+| `export.py`, `book.py` | «Скачать Excel» §8: `export.py` собирает год, `book.py` рисует листы «Сводка», «Закупки», «Журнал лимитов», «К оплате» на `shared/xlsx.py`. Книга для чтения, а не метод порта бухгалтерии (ADR-029 п. 1) |
+| `labels.py` | Слова, общие у экрана и книги: статусы закупки, вид строки журнала, период, «Без статьи» |
 
 ## Публичный API
 
@@ -46,7 +51,13 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
   действующие подразделения; дата приводится к началу периода отеля. Перенос свободного
   остатка у отдающего не требует (P-9). `list_allocations(staff, *, department_id=None)`.
 - `department_numbers(staff, department_id) -> BudgetNumbers`, `list_numbers(staff)` — числа
-  на «сегодня» отеля; `paid` до PR 5 — ноль.
+  на «сегодня» отеля; `paid` до PR 5 — сумма завершённых закупок; `limit_set` — лимит в охвате задавали.
+- `list_to_pay(staff) -> list[ToPayRow]` — «К оплате» по видимым подразделениям.
+- `export_years(staff)`, `export_year(staff, year=None) -> ExportFile` — «Скачать Excel»: контролёру и
+  наблюдателю; год без данных и будущий — `ERR-BUDGET-001`. Файл не хранится.
+- `pushes_due() -> list[BudgetPush]`, `mark_pushed(pushes)` — рассылка: о чём ещё не звали и кого.
+  Порог — распорядителям подразделения и контролёрам, одно уведомление на подразделение, старший
+  порог; старше суток не зовёт. Закупка сверх лимита, пока на подписи, — контролёрам, кроме автора.
 - `create_purchase(session, staff, memo_id, PurchaseInput)` — закупка в `draft` к черновику
   записки, только распорядителем действующего подразделения. `update_purchase(...)` — автор,
   только черновик, иначе `ERR-BUDGET-002` (409). `save_purchase(...)` — форме: закупки у записки
@@ -73,9 +84,10 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
   outcome) -> bool` — довести до исхода записки под блокировкой (`False` — уже переведена);
   `release_orphans(session) -> int` — освободить те, чью записку удалил срок хранения.
 - `complete_purchase(staff, purchase_id)` — «Закупка завершена»: `approved → closed`,
-  распорядитель или контролёр. `get_purchase`, `list_purchases(staff, *, department_id=None)` —
+  распорядитель или контролёр; сумма остаётся в расходе (`committed → paid`). `get_purchase`, `list_purchases(staff, *, department_id=None)` —
   черновик видит только автор, отозванный до отправки — никто.
-- `period_start(day, period)` — начало периода для экранов; `AllocationKind`, `PurchaseState`,
+- `period_start(day, period)` — начало периода для экранов; `period_label`, `article_label`,
+  `allocation_labels`, `STATE_LABELS` — те же слова, что в книге; `AllocationKind`, `PurchaseState`,
   `MemoOutcome` и коды ошибок — для кабинета.
 
 ## Конфигурация
@@ -88,7 +100,8 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
 
 ## События
 
-Нет. Предупреждения о порогах — PR 4 серии.
+Нет. Предупреждение о пороге — строка `budget_alerts` в транзакции события, пуш шлёт рассылка
+воркера ([readme/budgets.md](../../staff_portal/readme/budgets.md), `budgets_push.py`).
 
 ## Таблицы
 
@@ -97,7 +110,8 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
 со знаком, не ноль; `kind` `limit` / `transfer`, у переноса — `transfer_id`; причина —
 шифртекст), `purchases` (`memo_id` — FK `memos` `ON DELETE SET NULL` и номер записки
 снимком: закупка переживает удаление записки по сроку; сумма > 0; состояние, `period_start`
-и `over_limit_by` — с отправки). PII — строка в `docs/PII_REGISTRY.md`. FK `memos` объявлен
+и `over_limit_by` — с отправки; `overrun_pushed_at` — 0156). Миграция 0156 — `budget_alerts`:
+подразделение, начало периода, порог (уникальны вместе), когда пройден и когда позвали. PII — строка в `docs/PII_REGISTRY.md`. FK `memos` объявлен
 только в миграции; `alembic check` пропускает его по имени (`_MIGRATION_ONLY_FOREIGN_KEYS`
 в `alembic/env.py`).
 
@@ -113,7 +127,8 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
 `budgets.department_created`, `budgets.owners_set`, `budgets.article_created` /
 `_updated`, `budgets.limit_added`, `budgets.transfer_added`, `budgets.purchase_drafted`,
 `budgets.purchase_reserved` (`over_limit`), `budgets.purchase_moved`,
-`budgets.purchase_closed`, warning `budgets.purchase_out_of_sync` (`settled=true` — довела сверка
+`budgets.purchase_closed`, `budgets.threshold_crossed` (подразделение и порог), `budgets.exported`
+(год, число строк, кто), warning `budgets.purchase_out_of_sync` (`settled=true` — довела сверка
 воркера) — только id и состояния, без сумм и текстов. Метрика
 `budget_purchases_settled_total{tenant_id, outcome}` — сколько закупок довела сверка, в норме ноль;
 её сбой — ERR-BUDGET-004.
@@ -122,6 +137,9 @@ PR 2** и **закупка с её запиской — PR 3** (кабинет,
 
 - Оплаты (PR 5) → таблица оплат, `paid` в `compute_numbers`, переход `approved → closed` по
   полной оплате; числа §3 и тесты `test_numbers.py`.
+- Новое предупреждение → `alerts.py` (кого и о чём) и адрес нажатия в
+  `staff_portal/budgets_push.py`; текст — без сумм и названий.
+- Новый лист или колонка Excel → `book.py`; данные собирает `export.py`.
 - Новый режим превышения → значение `BudgetOverrun` и ветка в `reserve_on_send`; ошибка — в
   `access.py` и статья в `docs/runbooks/errors.md`.
 - Новая отметка прав → значение `BudgetAccess` в `platform/models.py`, свойство

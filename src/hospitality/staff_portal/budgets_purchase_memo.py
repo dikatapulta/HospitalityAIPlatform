@@ -23,13 +23,14 @@ from typing import Any, Final
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.budgets import api as budgets_api
+from hospitality.modules.budgets.api import period_label
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.memo_config import PURCHASE_TEMPLATE_KEY
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.staff_portal import budgets
-from hospitality.staff_portal.budgets_views import money, period_label
+from hospitality.staff_portal.budgets_views import money
 from hospitality.staff_portal.memos import card_href
 
 Status = memos_api.MemoStatus

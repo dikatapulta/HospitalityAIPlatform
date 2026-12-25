@@ -14,7 +14,8 @@ root, и этот модуль — единственное, что он бер�
    `compare()`; новое уходит на все его телефоны. Тем же журналом — напоминание об «Уроке
    дня» раз в день (`lesson_push.py`, spec 0114 §8);
 4. журнал записывается целиком: в нём остаётся только то, что зовёт сейчас;
-5. наступившие сроки задач «Продаж» (`sales_push.py`, spec 0098 §8) — тем же сотрудникам.
+5. наступившие сроки задач «Продаж» (`sales_push.py`, spec 0098 §8), пороги бюджетов и закупки
+   сверх лимита (`budgets_push.py`, spec 0093 §5) — тем же сотрудникам.
 
 Первое включение (ни один телефон сотрудника его не прошёл) — тихо, кроме
 срочных (spec 0039 §3.3). Ключ пишется, если дошло хотя бы на один телефон или
@@ -36,7 +37,13 @@ from hospitality.platform.staff_push import PushMessage, StaffPushSubscription
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.web_push import PushDelivery, PushOutcome, web_push_or_none
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import floors, lesson_push, push_texts, sales_push
+from hospitality.staff_portal import (
+    budgets_push,
+    floors,
+    lesson_push,
+    push_texts,
+    sales_push,
+)
 from hospitality.staff_portal.signal import SignalView, build_signal, signal_context
 
 logger = get_logger(module=__name__)
@@ -205,6 +212,14 @@ async def _sweep_tenant(tenant_id: uuid.UUID, tenant_slug: str, sender: _Sender)
     # Сроки задач «Продаж» (spec 0098 §8): тем же сотрудникам, своим журналом — `pushed_at`.
     await sales_push.announce_sales_tasks(
         recipients, tenant_slug, lambda live, message: _deliver_to_all(live, message, sender)
+    )
+    # Пороги бюджетов и закупки сверх лимита (spec 0093 §5): свой журнал — `pushed_at` строк.
+    await budgets_push.announce_budgets(
+        recipients,
+        tenant_slug,
+        lambda live, message: _deliver_to_all(
+            live, message, sender, budgets_push.BUDGET_PUSH_TTL_SECONDS
+        ),
     )
 
 

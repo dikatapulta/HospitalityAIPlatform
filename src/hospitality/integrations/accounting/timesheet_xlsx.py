@@ -18,19 +18,19 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Final
 
-from hospitality.integrations.accounting.xlsx import (
-    XLSX_CONTENT_TYPE,
-    Cell,
-    CellStyle,
-    Sheet,
-    build_book,
-)
 from hospitality.shared.ports.accounting.core import ExportFile
 from hospitality.shared.ports.accounting.timesheet import (
     AbsenceKind,
     TimesheetDayEntry,
     TimesheetDocument,
     TimesheetEmployeeRow,
+)
+from hospitality.shared.xlsx import (
+    XLSX_CONTENT_TYPE,
+    Cell,
+    CellStyle,
+    Sheet,
+    build_book,
 )
 
 MONTHS: Final = (
