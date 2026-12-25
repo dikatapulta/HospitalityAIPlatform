@@ -679,7 +679,7 @@ docker compose -f docker-compose.staging.yml --env-file .env exec -T app \
 нет, поэтому пункта согласия не нужно. Включаются по слову основателя и только вместе с «Продажами» (абзац
 выше), после трёх шагов: отдел назвал ленты, и условия каждого издания разрешают читать их программой; ленты
 вписаны в `sales.news_sources` конфига отеля (до 20 адресов `https://`); набор evals прогнан и прочитан
-([запись](../founder-review/2026-12-25-pr0000-sales-news.md)). Тогда — строки `ENABLE_SALES_NEWS=true`,
+([запись](../founder-review/2026-12-25-pr1851-sales-news.md)). Тогда — строки `ENABLE_SALES_NEWS=true`,
 `NEWS_FEED_BACKEND=rss` и `LLM_MODEL_SALES=claude-sonnet-5` (ключ `ANTHROPIC_API_KEY` в `.env` копии уже есть)
 и `docker compose -f docker-compose.staging.yml --env-file .env up -d app worker`: вкладку показывает `app`,
 ленты читает и оценивает `worker`. Модель одна с «Предложить ответ» (абзац выше), но его кнопку она не
