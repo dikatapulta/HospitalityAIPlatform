@@ -615,6 +615,8 @@ class StaffAction(enum.StrEnum):
     SALES_EXPORT_CLIENTS = "sales_export_clients"
     SALES_EXPORT_ATTACHMENT = "sales_export_attachment"
     SALES_EXPORT_FINANCE = "sales_export_finance"
+    # «Показать данные» анкеты до заезда (spec 0104 §5): «Что» — бронь; самих данных нет.
+    PREARRIVAL_DOCUMENT_SHOWN = "prearrival_document_shown"
 
 
 _staff_action_column_type = Enum(
@@ -683,6 +685,8 @@ class StaffActionLog(Base):
     subject_name_to: Mapped[str | None] = mapped_column(String(255))
     # Сколько строк выгружено (журнал выгрузок «Продаж», spec 0108 §3, миграция 0117).
     rows_count: Mapped[int | None] = mapped_column(Integer())
+    # Чьи данные документа показаны (spec 0104 §5, миграция 0152): номер брони снимком — PII.
+    booking_ref: Mapped[str | None] = mapped_column(String(64))
 
 
 # Единственное чтение журнала — день тенанта, новые сверху (страница

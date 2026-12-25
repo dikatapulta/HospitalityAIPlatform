@@ -11,7 +11,8 @@ from __future__ import annotations
 import enum
 import re
 import secrets
-from datetime import date
+import uuid
+from datetime import date, datetime
 from typing import Annotated, Final
 
 from pydantic import (
@@ -171,9 +172,35 @@ class PrearrivalForm(BaseModel):
 class StoredAnswers(BaseModel):
     """Содержимое шифртекста: ответы, тексты галочек на день отправки и соль хэша."""
 
-    model_config = ConfigDict(frozen=True)
+    # Ошибка разбора называет поле, но не значение: в нём может быть номер документа.
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
     salt: str = Field(default_factory=lambda: secrets.token_hex(16))
     arrival_time: ArrivalTime
     requests: tuple[LocalizedText, ...] = ()
     document: GuestDocument | None = None
+
+
+class SubmittedForm(BaseModel):
+    """Анкета для ресепшена (§5): ответы, а о документе — только есть ли он."""
+
+    invite_id: uuid.UUID
+    booking_ref: str
+    arrival_date: date
+    submissions: int
+    submitted_at: datetime
+    reviewed_at: datetime | None
+    # None — ответы не расшифровать: ключа на контуре нет или он сменился.
+    arrival_time: ArrivalTime | None
+    requests: tuple[LocalizedText, ...] = ()
+    has_document: bool = False
+    # Что подтверждает «Просмотрено»; None — в анкете есть документ (хэш даёт только показ)
+    # или ответы не прочитать.
+    review_sha256: str | None = None
+
+
+class ShownDocument(BaseModel):
+    """Данные документа, показанные ресепшену, и хэш показанного — предмет подтверждения."""
+
+    document: GuestDocument
+    content_sha256: str
