@@ -1,20 +1,22 @@
 """Путь закупки (spec 0093 §4) — пара служебной записки, своего маршрута нет (NG-8).
 
-Кабинет (`staff_portal`, PR 3 серии) зовёт эти функции в той же транзакции, что действие
-записки (ADR-027 §3), поэтому они берут сессию вызывающего:
+Кабинет (`staff_portal`) зовёт эти функции в той же транзакции, что действие записки
+(ADR-027 §3), поэтому они берут сессию вызывающего:
 
-- `create_purchase` / `update_purchase` — черновик записки «О закупке» и закупка в `draft`;
-  оформляет только распорядитель действующего подразделения;
+- `create_purchase` / `update_purchase` / `save_purchase` — черновик записки «О закупке» и
+  закупка в `draft`; оформляет только распорядитель действующего подразделения;
 - `reserve_on_send` — отправка записки: под блокировкой строки подразделения считается
   «свободно», пишется превышение, закупка → `pending`. Вторая отправка ждёт первую и видит
-  её сумму. Без подписанта не отправить: «на ознакомление» закупку не одобряет. При
-  `overrun = controller` превышение требует контролёра бюджета среди подписантов, и не автора;
+  её сумму. Автор к отправке обязан остаться распорядителем. Без подписанта не отправить: «на
+  ознакомление» закупку не одобряет. При `overrun = controller` превышение требует контролёра
+  бюджета среди подписантов, и не автора;
 - `on_memo_status` — последняя подпись → `approved`; отказ, «на переделку», отзыв,
   «на ознакомление» → `released`, сумма свободна. Повтор и запоздавший исход не меняют
   ничего: записка ведёт себя по своим правилам, а расхождение уходит в лог.
 
 «Закупка завершена» (`complete_purchase`) — своя транзакция: распорядитель или контролёр
-закрывает одобренную, остаток обязательства свободен.
+закрывает одобренную, остаток обязательства свободен. Чтение пары, копия «на основе» и
+сверка воркера — `purchase_pair.py`.
 """
 
 from __future__ import annotations
@@ -30,11 +32,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.budgets.access import (
     BudgetViewer,
     load_viewer,
+    not_an_owner,
     not_found,
     overrun_needs_controller,
     wrong_state,
 )
-from hospitality.modules.budgets.models import BudgetArticle, Department, Purchase, PurchaseState
+from hospitality.modules.budgets.models import (
+    BudgetArticle,
+    Department,
+    DepartmentOwner,
+    Purchase,
+    PurchaseState,
+)
 from hospitality.modules.budgets.numbers import compute_numbers
 from hospitality.modules.budgets.periods import budget_scope, hotel_config, hotel_today
 from hospitality.modules.budgets.schemas import PurchaseInput, PurchaseRead
@@ -52,6 +61,8 @@ logger = get_logger(module=__name__)
 
 _TABLE = "purchases"
 _DESCRIPTION = "description_ciphertext"
+# Записка закупки ещё не закрыта: черновик или на подписи.
+OPEN_STATES = (PurchaseState.DRAFT, PurchaseState.PENDING)
 
 
 class MemoOutcome(enum.StrEnum):
@@ -101,7 +112,8 @@ async def _check_fields(session: AsyncSession, staff: StaffContext, data: Purcha
             raise not_found()
 
 
-async def _locked(session: AsyncSession, memo_id: uuid.UUID) -> Purchase | None:
+async def locked_purchase(session: AsyncSession, memo_id: uuid.UUID) -> Purchase | None:
+    """Закупка записки под блокировкой — после блокировки самой записки (её держит вызывающий)."""
     return await session.scalar(
         select(Purchase).where(Purchase.memo_id == memo_id).with_for_update()
     )
@@ -134,7 +146,7 @@ async def update_purchase(
     session: AsyncSession, staff: StaffContext, memo_id: uuid.UUID, data: PurchaseInput
 ) -> PurchaseRead:
     """Правка полей закупки — только автором и только в черновике."""
-    row = await _locked(session, memo_id)
+    row = await locked_purchase(session, memo_id)
     if row is None or row.author_id != staff.user_id:
         raise not_found()
     if row.state is not PurchaseState.DRAFT:
@@ -149,6 +161,26 @@ async def update_purchase(
     return read_purchase(row)
 
 
+async def save_purchase(
+    session: AsyncSession, staff: StaffContext, memo_id: uuid.UUID, data: PurchaseInput
+) -> PurchaseRead:
+    """Поля формы к черновику записки: закупки ещё нет — создать, есть — поправить."""
+    if await locked_purchase(session, memo_id) is None:
+        return await create_purchase(session, staff, memo_id, data)
+    return await update_purchase(session, staff, memo_id, data)
+
+
+async def _require_owner(session: AsyncSession, row: Purchase) -> None:
+    owner = await session.scalar(
+        select(DepartmentOwner.id).where(
+            DepartmentOwner.department_id == row.department_id,
+            DepartmentOwner.user_id == row.author_id,
+        )
+    )
+    if owner is None:
+        raise not_an_owner()
+
+
 async def reserve_on_send(
     session: AsyncSession,
     memo_id: uuid.UUID,
@@ -157,7 +189,7 @@ async def reserve_on_send(
     signer_ids: Collection[uuid.UUID],
 ) -> PurchaseRead | None:
     """Отправка записки занимает сумму (§4 п. 3). Не закупка — None; повтор — как есть."""
-    row = await _locked(session, memo_id)
+    row = await locked_purchase(session, memo_id)
     if row is None:
         return None
     if row.state is PurchaseState.PENDING:
@@ -169,7 +201,9 @@ async def reserve_on_send(
             code=VALIDATION_ERROR_CODE,
             message="Закупку должен подписать хотя бы один получатель.",
             status_code=422,
+            details=[{"field": "recipient_ids", "reason": "no_signer"}],
         )
+    await _require_owner(session, row)
     config = await hotel_config(row.tenant_id)
     sent_at = utc_now()
     scope = budget_scope(hotel_today(config, sent_at), config.budgets)
@@ -202,29 +236,33 @@ async def reserve_on_send(
     return read_purchase(row)
 
 
+def move_by_outcome(row: Purchase, outcome: MemoOutcome) -> bool:
+    """Перевести закупку по исходу записки; False — исход этому состоянию не подходит."""
+    if outcome is MemoOutcome.APPROVED and row.state is PurchaseState.PENDING:
+        row.state = PurchaseState.APPROVED
+        row.approved_at = utc_now()
+        return True
+    if outcome is MemoOutcome.NOT_APPROVED and row.state in OPEN_STATES:
+        row.state = PurchaseState.RELEASED
+        row.released_at = utc_now()
+        return True
+    return False
+
+
 async def on_memo_status(
     session: AsyncSession, memo_id: uuid.UUID, outcome: MemoOutcome
 ) -> PurchaseRead | None:
     """Исход записки закупки (§4 п. 4). Не закупка — None."""
-    row = await _locked(session, memo_id)
+    row = await locked_purchase(session, memo_id)
     if row is None:
         return None
-    if outcome is MemoOutcome.APPROVED and row.state is PurchaseState.PENDING:
-        row.state = PurchaseState.APPROVED
-        row.approved_at = utc_now()
-    elif outcome is MemoOutcome.NOT_APPROVED and row.state in (
-        PurchaseState.DRAFT,
-        PurchaseState.PENDING,
-    ):
-        row.state = PurchaseState.RELEASED
-        row.released_at = utc_now()
-    else:
+    if not move_by_outcome(row, outcome):
         repeat = (outcome, row.state) in {
             (MemoOutcome.APPROVED, PurchaseState.APPROVED),
             (MemoOutcome.NOT_APPROVED, PurchaseState.RELEASED),
         }
         if not repeat:
-            # Записку не ломаем: её путь — правила записки; страховка воркера (PR 3) сверит.
+            # Записку не ломаем: её путь — правила записки; страховка воркера сверит.
             logger.warning(
                 "budgets.purchase_out_of_sync",
                 purchase_id=str(row.id),

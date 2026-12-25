@@ -25,6 +25,9 @@ MIN_MEMO_RETENTION_DAYS: Final = 365
 MAX_MEMO_RETENTION_DAYS: Final = 3650
 # Праздников на несколько лет вперёд хватит с запасом; больше — опечатка в файле.
 MAX_HOLIDAYS: Final = 120
+# «О закупке»: у отеля с бюджетами подразделений эту записку пишет форма закупки, а не общий
+# черновик (spec 0093 §4) — ключ занят и тогда, когда менеджер убрал шаблон из списка.
+PURCHASE_TEMPLATE_KEY: Final = "purchase"
 # Утреннее уведомление «Вас ждут N записок» (§14.3) — по поясу отеля, как сводка дня.
 DEFAULT_MEMO_DIGEST_LOCAL_TIME: Final = "09:00"
 
@@ -42,7 +45,7 @@ class MemoTemplate(BaseModel):
 # Набор по умолчанию — слово основателя 10.11 «пока просто делай, потом сам подкорректирую».
 DEFAULT_MEMO_TEMPLATES: Final[tuple[MemoTemplate, ...]] = (
     MemoTemplate(
-        key="purchase",
+        key=PURCHASE_TEMPLATE_KEY,
         title="О закупке",
         body=(
             "Прошу закупить: (что и сколько).\nДля чего: …\nК какому сроку: …\n"

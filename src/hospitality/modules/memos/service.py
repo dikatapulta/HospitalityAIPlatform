@@ -54,10 +54,12 @@ from hospitality.modules.memos.models import (
     MemoStatus,
     SignatureRole,
 )
+from hospitality.modules.memos.pairing import CopyHook, DraftHook, StepHook, follow_step
 from hospitality.modules.memos.revision_tasks import close_task
 from hospitality.modules.memos.route import Stop, plan_route, signer_rows
 from hospitality.modules.memos.schemas import MemoDraftInput
 from hospitality.platform.config import TenantConfig, load_tenant_config
+from hospitality.platform.memo_config import PURCHASE_TEMPLATE_KEY
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -96,9 +98,12 @@ async def next_number(
 
 
 def _check_template(config: TenantConfig, draft: MemoDraftInput) -> DepositRecord | None:
-    """Шаблон отеля или свободная форма; «Возврат депозита» — с полями (spec 0095 §3)."""
+    """Шаблон отеля или свободная форма; «Возврат депозита» — с полями (spec 0095 §3).
+    У отеля с бюджетами «О закупке» известна и без шаблона: её пишет форма (spec 0093 §4)."""
     deposit = draft_deposit(config, draft)
     known = {t.key for t in config.memo_templates}
+    if config.budgets_enabled:
+        known.add(PURCHASE_TEMPLATE_KEY)
     if deposit is None and draft.template_key is not None and draft.template_key not in known:
         raise invalid_input("template_key", "unknown_template")
     return deposit
@@ -147,10 +152,12 @@ def _write_draft(memo: Memo, draft: MemoDraftInput, deposit: DepositRecord | Non
     memo.monetary = draft.monetary
 
 
-async def create_draft(staff: StaffContext, draft: MemoDraftInput) -> uuid.UUID:
+async def create_draft(
+    staff: StaffContext, draft: MemoDraftInput, *, on_saved: DraftHook | None = None
+) -> uuid.UUID:
     """Новый черновик записки; автор — сотрудник сессии. Объяснительная — `explanations`.
     Получатели — выбранные и обязательные по нынешним этапам (`route.plan_route`);
-    «На ознакомление» — выбор как есть (§13.1)."""
+    «На ознакомление» — выбор как есть (§13.1). `on_saved` — пара записки (`pairing`)."""
     route, deposit = await _checked_route(staff, draft)
     async with session_scope() as session:
         memo = Memo(
@@ -164,11 +171,19 @@ async def create_draft(staff: StaffContext, draft: MemoDraftInput) -> uuid.UUID:
         session.add(memo)
         await session.flush()
         session.add_all(signer_rows(memo.tenant_id, memo.id, route))
+        if on_saved is not None:
+            await on_saved(session, memo.id)
     logger.info("memo_draft_created", memo_id=str(memo.id), recipients=len(route))
     return memo.id
 
 
-async def update_draft(staff: StaffContext, memo_id: uuid.UUID, draft: MemoDraftInput) -> None:
+async def update_draft(
+    staff: StaffContext,
+    memo_id: uuid.UUID,
+    draft: MemoDraftInput,
+    *,
+    on_saved: DraftHook | None = None,
+) -> None:
     """Правка черновика автором: текст и получатели. После отправки — ERR-MEMO-002."""
     route, deposit = await _checked_route(staff, draft)
     async with session_scope() as session:
@@ -179,14 +194,18 @@ async def update_draft(staff: StaffContext, memo_id: uuid.UUID, draft: MemoDraft
         _write_draft(memo, draft, deposit)
         memo.updated_at = utc_now()
         await replace_recipients(session, memo, signer_rows(memo.tenant_id, memo.id, route))
+        if on_saved is not None:
+            await on_saved(session, memo.id)
     logger.info("memo_draft_updated", memo_id=str(memo_id), recipients=len(route))
 
 
-async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
+async def withdraw(
+    staff: StaffContext, memo_id: uuid.UUID, *, on_step: StepHook | None = None
+) -> None:
     """«Отозвать» — автор, пока записка не закрыта (§3.7), и на доработке (spec 0095 §5):
     доработка закрывается вместе с запиской; номер остаётся занятым."""
     async with session_scope() as session:
-        memo, _ = await load_visible(session, staff, memo_id, lock=True)
+        memo, rows = await load_visible(session, staff, memo_id, lock=True)
         require_author(
             memo,
             staff,
@@ -200,6 +219,7 @@ async def withdraw(staff: StaffContext, memo_id: uuid.UUID) -> None:
             await close_task(session, memo, now)
         memo.status = MemoStatus.WITHDRAWN
         memo.withdrawn_at = memo.updated_at = now
+        await follow_step(session, on_step, memo, recipient_ids(rows), sent=False)
     logger.info("memo_withdrawn", memo_id=str(memo_id))
 
 
@@ -227,7 +247,9 @@ async def _earlier_copy(session: AsyncSession, source_id: uuid.UUID) -> BasedOn 
     return None if earlier is None else BasedOn(earlier.id, earlier.status is MemoStatus.DRAFT)
 
 
-async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> BasedOn:
+async def create_based_on(
+    staff: StaffContext, memo_id: uuid.UUID, *, on_copied: CopyHook | None = None
+) -> BasedOn:
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
     текстом, получателями, выбором «На ознакомление» (§13.5), вложениями, отметкой «Денежная
     записка» и ссылкой «взамен»;
@@ -293,6 +315,8 @@ async def create_based_on(staff: StaffContext, memo_id: uuid.UUID) -> BasedOn:
             await session.flush()
             session.add_all(signer_rows(memo.tenant_id, memo.id, route))
             session.add_all(copied_rows(memo, copies))
+            if on_copied is not None:
+                await on_copied(session, source.id, memo.id)
     except BaseException:
         await delete_copies(copies)
         raise

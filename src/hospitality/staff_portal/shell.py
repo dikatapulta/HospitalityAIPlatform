@@ -127,6 +127,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "sales_client.html": "sales",
     "sales_sheets.html": "sales_sheets",
     "budgets.html": "budgets",
+    "budget_purchase.html": "budgets",
     "hotel_sections.html": section_list.SCREEN_KEY,
 }
 
@@ -147,6 +148,7 @@ _NESTED_TEMPLATES: Final = frozenset(
         "handover_print.html",
         "sales_inquiry.html",
         "sales_client.html",
+        "budget_purchase.html",
     }
 )
 
