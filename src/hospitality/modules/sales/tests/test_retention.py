@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, time, timedelta
+from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
 
@@ -16,7 +18,15 @@ from hospitality.modules.sales.client_models import (
     SalesContact,
 )
 from hospitality.modules.sales.models import SalesHandover, SalesInquiry, SalesSubstitution
-from hospitality.modules.sales.tests.conftest import Hotel, create, rooms_inquiry
+from hospitality.modules.sales.money_models import ReceiptDirection, ReceiptSource, SalesReceipt
+from hospitality.modules.sales.task_models import SalesTarget
+from hospitality.modules.sales.tests.conftest import (
+    TIMEZONE,
+    Hotel,
+    create,
+    hotel_today,
+    rooms_inquiry,
+)
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
 
@@ -265,6 +275,58 @@ async def test_substitution_goes_a_year_after_its_last_day(hotel: Hotel) -> None
 
     assert (await _run(hotel)).substitutions_deleted == 1
     assert await _get(hotel, SalesSubstitution, old.id) is None
+
+
+async def test_terms_from_a_date_are_counted_in_hotel_days(hotel: Hotel) -> None:
+    """Час ночи отеля, в UTC ещё вчера: замещение, поступление без запроса и план месяца уходят
+    в первый же день отеля после срока; моложе на день (план — на месяц) остаются (§9, #1761)."""
+    plan_from = (hotel_today() - timedelta(days=1095)).replace(day=1)
+    today = plan_from + timedelta(days=1095)  # срок плана кончился сегодня: 1-е число, 1095 дней
+    night = datetime.combine(today, time(1), tzinfo=ZoneInfo(TIMEZONE))
+    author = hotel.rooms_head.user_id
+    rooms = sales_api.SalesDepartment.ROOMS
+    with tenant_context(hotel.tenant_id):
+        async with session_scope() as session:
+            for day in (today - timedelta(days=366), today - timedelta(days=365)):
+                session.add(
+                    SalesSubstitution(
+                        absent_user_id=author,
+                        deputy_user_id=hotel.rooms.user_id,
+                        department=rooms,
+                        permissions=["work"],
+                        starts_on=day,
+                        ends_on=day,
+                        created_by_user_id=author,
+                    )
+                )
+                session.add(
+                    SalesReceipt(
+                        direction=ReceiptDirection.IN,
+                        source=ReceiptSource.MANUAL,
+                        received_on=day,
+                        amount=Decimal(1_000),
+                        payer_name="Пётр Сидоров",
+                    )
+                )
+            for month in ((plan_from - timedelta(days=1)).replace(day=1), plan_from):
+                session.add(
+                    SalesTarget(
+                        user_id=hotel.rooms.user_id,
+                        department=rooms,
+                        month=month,
+                        amount=Decimal(1_000),
+                        created_by_user_id=author,
+                    )
+                )
+        done = await sales_api.enforce_sales_retention(night.astimezone(UTC))
+        async with session_scope() as session:
+            substitutions = list(await session.scalars(select(SalesSubstitution.ends_on)))
+            named = select(SalesReceipt.received_on).where(SalesReceipt.payer_name.is_not(None))
+            receipts = list(await session.scalars(named))
+            targets = list(await session.scalars(select(SalesTarget.month)))
+    assert (done.substitutions_deleted, done.receipts_anonymized, done.targets_deleted) == (1, 1, 1)
+    assert substitutions == receipts == [today - timedelta(days=365)]
+    assert targets == [plan_from]
 
 
 async def test_other_hotel_is_not_touched(hotel: Hotel) -> None:

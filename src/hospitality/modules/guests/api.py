@@ -11,6 +11,7 @@ import-linter). Здесь нет логики, только контракт. H
 from __future__ import annotations
 
 from hospitality.modules.guests.arrival_links import (
+    arrival_link_hashes,
     attach_arrival_link,
     booking_refs_in_house,
     existing_stay_ids,
@@ -121,6 +122,7 @@ __all__ = [
     "StayRead",
     "StaySource",
     "StayStatus",
+    "arrival_link_hashes",
     "attach_arrival_link",
     "booking_refs_in_house",
     "check_in",

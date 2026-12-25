@@ -9,10 +9,18 @@ from __future__ import annotations
 
 import itertools
 import time
+import uuid
 
 import pytest
 from structlog.testing import capture_logs
 
+from hospitality.platform.staff_credentials import (
+    ERR_AUTH_LOGIN_RATE_LIMITED,
+    reserve_login_attempt,
+)
+from hospitality.shared import ratelimit
+from hospitality.shared.config import get_settings
+from hospitality.shared.errors import AppError
 from hospitality.shared.ratelimit import consume_rate_limit, peek_rate_limit, refund_rate_limit
 from tests.conftest import FakeRateLimitRedis
 
@@ -226,3 +234,22 @@ async def test_wall_clock_crossing_window_mid_test_keeps_count(
     )
     assert not rejected.allowed
     assert rejected.count == LIMIT + 1
+
+
+async def test_login_budget_keeps_count_when_wall_clock_crosses_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Регресс #1762: бюджет входа берёт часы сам и передаёт их `now=` — фикстура
+    останавливает и их, иначе граница окна между попытками обнуляла счёт."""
+    settings = get_settings()
+    real_time, ticks = time.time, itertools.count()
+    window = settings.staff_login_rate_limit_window_seconds
+    monkeypatch.setattr(time, "time", lambda: real_time() + next(ticks) * window)
+    client = FakeRateLimitRedis()
+    monkeypatch.setattr(ratelimit, "create_redis_client", lambda: client)
+    tenant_id = uuid.uuid4()
+    for _ in range(settings.staff_login_rate_limit_attempts):
+        await reserve_login_attempt(tenant_id, "0001", "203.0.113.9")
+    with pytest.raises(AppError) as refused:
+        await reserve_login_attempt(tenant_id, "0001", "203.0.113.9")
+    assert refused.value.code == ERR_AUTH_LOGIN_RATE_LIMITED
