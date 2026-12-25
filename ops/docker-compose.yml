@@ -159,6 +159,9 @@ services:
       # Помощник в кабинете персонала (spec 0094 §5): пустая модель — кнопки нет.
       LLM_MODEL_STAFF_HELP: ${LLM_MODEL_STAFF_HELP:-}
       LLM_STAFF_HELP_DAILY_BUDGET_USD: ${LLM_STAFF_HELP_DAILY_BUDGET_USD:-3.0}
+      # «Предложить ответ» в «Продажах» (spec 0098 §7): пустая модель — кнопки нет.
+      LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
+      LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       # Режим «только консультации»: умолчание false — AI-инструмент создания
       # заявки не передаётся модели. Проброс нужен, чтобы стек умел ОБА режима:
       # без него переменная до контейнера не доходит (docs-drift H-2) и smoke
@@ -174,6 +177,7 @@ services:
       # «Сообщить о проблеме» (spec 0097): умолчание false.
       ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
       ENABLE_SALES_CALENDAR: ${ENABLE_SALES_CALENDAR:-false}
+      ENABLE_SALES_DRAFT: ${ENABLE_SALES_DRAFT:-false}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
