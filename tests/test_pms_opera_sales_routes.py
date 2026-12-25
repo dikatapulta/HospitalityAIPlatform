@@ -26,10 +26,16 @@ from tests.conftest import FakeRateLimitRedis
 
 TYPES_URL = "/integrations/pms/{slug}/opera-availability-by-type"
 BLOCKS_URL = "/integrations/pms/{slug}/opera-blocks"
+PRODUCTION_URL = "/integrations/pms/{slug}/opera-production"
 TYPES = b"date,room_type,free_rooms\n2027-04-10,STD,4\n2027-04-10,DBL,0\n"
 BLOCKS = (
     b"block_code,arrival,departure,status,room_type,rooms,picked_up\n"
     b"ACME0410,2027-04-10,2027-04-13,DEF,STD,30,22\n"
+)
+PRODUCTION = (
+    b"month,segment,source,company,room_nights,revenue\n"
+    b"2027-04-01,GRP,TA,Agency,60,1200000\n"
+    b"2027-04-01,IND,WEB,,200,7000000\n"
 )
 
 
@@ -112,6 +118,34 @@ async def test_both_reports_are_stored_and_the_stay_files_stay_alone(client: Asy
     assert [block.block_code for block in taken.blocks] == ["ACME0410"]
     assert await adapter().fetch_snapshot(tenant_id) is None
     assert await adapter().fetch_availability(tenant_id) is None
+
+
+async def test_production_is_stored_beside_the_other_reports(client: AsyncClient) -> None:
+    tenant_id, token = await add_hotel("hotel-sales")
+    assert (await post(client, BLOCKS_URL, token, BLOCKS, "hotel-sales")).status_code == 200
+
+    response = await post(client, PRODUCTION_URL, token, PRODUCTION, "hotel-sales")
+
+    assert (response.status_code, response.json()) == (200, {"accepted": True, "rows": 2})
+    taken = await adapter().fetch_production(tenant_id)
+    assert taken is not None
+    assert [(row.company, row.room_nights) for row in taken.rows] == [("Agency", 60), (None, 200)]
+    assert await adapter().fetch_blocks(tenant_id) is not None
+
+    named = PRODUCTION.replace(b"revenue\n", b"revenue,guest\n").replace(b"0\n", b"0,Ivanov\n")
+    refused = await post(client, PRODUCTION_URL, token, named, "hotel-sales")
+    assert (refused.status_code, code(refused)) == (400, "ERR-PMS-001")
+    assert "Ivanov" not in refused.text
+    assert await adapter().fetch_production(tenant_id) == taken
+
+
+async def test_production_waits_for_the_sales_section(client: AsyncClient) -> None:
+    tenant_id, token = await add_hotel("hotel-off", sales=False)
+
+    response = await post(client, PRODUCTION_URL, token, PRODUCTION, "hotel-off")
+
+    assert (response.status_code, code(response)) == (409, "ERR-PMS-005")
+    assert await adapter().fetch_production(tenant_id) is None
 
 
 async def test_same_file_within_a_minute_is_a_repeat(client: AsyncClient) -> None:
