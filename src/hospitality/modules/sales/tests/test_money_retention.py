@@ -153,7 +153,7 @@ async def test_receipt_without_inquiry_goes_after_the_lost_term(hotel: Hotel) ->
     )
     unsorted = await _receipt(
         hotel,
-        367,  # дата отеля впереди UTC: строгое «раньше» даёт запас в сутки
+        366,
         source=ReceiptSource.ACCOUNTING,
         payer_name="ТОО Ромашка",
         payer_bin_iin=BIN,
