@@ -13,6 +13,8 @@
  * выбора файла, отметка PMS ([data-pms-form]) — по отмеченным строкам [data-row]. «Листы для
  * служб» берут этот же файл: «Принято» — кнопка [data-sales-act].
  * Форма с data-confirm («Объединить с…», spec 0098 §7) спрашивает подтверждение перед отправкой.
+ * «Вернуть клиенту» по ссылке (form[data-sales-refund], spec 0100 §6) и «Повторить возврат»
+ * ([data-sales-refund-retry]) — то же окно подтверждения; «Скопировать ссылку» — [data-sales-copy].
  * «Подписаться на календарь» ([data-sales-calendar], spec 0100 §9) страницу не перезагружает:
  * адрес ленты из ответа показывается в [data-calendar-link] один раз.
  * Сервер — последнее слово: здесь только ловим пустое обязательное до отправки.
@@ -48,6 +50,10 @@
     "ERR-SALES-042": "Сначала ответьте, то же ли это поступление, что и похожее.",
     "ERR-SALES-043": "Подтверждённое распределение не снимается: ошибку исправляют возвратом.",
     "ERR-SALES-044": "Вернуть можно не больше, чем получено по запросу.",
+    "ERR-SALES-045": "Этой вехе ссылка не выпускается: она уже закрыта, это возврат или плательщик работает по договору — ему выставляют счёт.",
+    "ERR-PAYMENTS-001": "Онлайн-оплата сейчас выключена.",
+    "ERR-PAYMENTS-002": "Платёжный провайдер не ответил — попробуйте позже или выставьте счёт.",
+    "ERR-PAYMENTS-003": "По ссылке этой вехи уже заплатили. На остаток добавьте новую веху.",
     "ERR-FILES-001": "Файл больше 10 МБ — сохраните список без лишних листов."
   };
 
@@ -262,16 +268,72 @@
   });
 
   /* ---------- «Подтвердить оплату {сумма}»: вопрос, затем окно ключа или пароля ---------- */
+  async function confirmed(question, receipt, intent) {
+    if (question && !window.confirm(question)) return;
+    if (!window.NecturnMemoConfirm) {
+      show(pageStatus, "Страница устарела — обновите её.");
+      return;
+    }
+    var done = await window.NecturnMemoConfirm.run(receipt, intent);
+    if (done) window.location.reload();
+  }
+
   root.querySelectorAll("[data-sales-confirm]").forEach(function (button) {
-    button.addEventListener("click", async function () {
-      if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;
-      if (!window.NecturnMemoConfirm) {
-        show(pageStatus, "Страница устарела — обновите её.");
+    button.addEventListener("click", function () {
+      confirmed(button.dataset.confirm, button.dataset.receipt, {
+        kind: "confirm",
+        allocation_ids: JSON.parse(button.dataset.allocations)
+      });
+    });
+  });
+
+  /* ---------- «Вернуть клиенту» по ссылке: сумма и записка, вопрос, то же окно ---------- */
+  root.querySelectorAll("form[data-sales-refund]").forEach(function (form) {
+    var status = form.querySelector("[data-form-status]");
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      show(status, "");
+      var data = collect(form);
+      if (!data.amount || !data.memo_number) {
+        show(status, "Заполните обязательные поля.");
         return;
       }
-      var intent = { kind: "confirm", allocation_ids: JSON.parse(button.dataset.allocations) };
-      var done = await window.NecturnMemoConfirm.run(button.dataset.receipt, intent);
-      if (done) window.location.reload();
+      if (!(Number(data.amount) > 0)) {
+        show(status, "Проверьте сумму.");
+        return;
+      }
+      if (Number(data.amount) > Number(form.dataset.limit)) {
+        show(status, form.dataset.tooMuch);
+        return;
+      }
+      confirmed(form.dataset.confirm.replace("{sum}", data.amount), form.dataset.receipt, {
+        kind: "refund",
+        amount: data.amount,
+        memo_number: data.memo_number
+      });
+    });
+  });
+  root.querySelectorAll("[data-sales-refund-retry]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      confirmed(button.dataset.confirm, button.dataset.receipt, {
+        kind: "refund_retry",
+        refund_id: button.dataset.refund
+      });
+    });
+  });
+
+  /* ---------- «Скопировать ссылку» на оплату: буфер недоступен — поле выделено ---------- */
+  root.querySelectorAll("[data-sales-copy]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      var source = button.closest("[data-copy-box]").querySelector("[data-copy-source]");
+      try {
+        await navigator.clipboard.writeText(source.value);
+        button.textContent = "Ссылка скопирована";
+      } catch (error) {
+        source.focus();
+        source.select();
+        button.textContent = "Скопируйте выделенное";
+      }
     });
   });
 

@@ -143,6 +143,7 @@ async def money_entries(session: AsyncSession, inquiry: SalesInquiry) -> list[Ti
             user_id=row.created_by_user_id,
             amount=row.amount,
             receipt_direction=row.direction,
+            receipt_source=row.source,
         )
         for row in receipts
     ]

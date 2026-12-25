@@ -19,6 +19,7 @@ from hospitality.integrations.payments import FakePaymentAdapter, SignedNotifica
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.payments import (
     NotificationSignatureError,
+    PaymentCapability,
     PaymentCreate,
     PaymentNotFoundError,
     PaymentPort,
@@ -156,6 +157,43 @@ async def test_other_adapter_secret_does_not_verify(driver: FakeDriver) -> None:
         driver.port.parse_notification(signed.body, signed.headers)
 
 
+async def test_cancelled_link_cannot_be_paid(driver: FakeDriver) -> None:
+    if PaymentCapability.CANCEL not in driver.port.capabilities:
+        pytest.skip("провайдер не умеет отзывать ссылку")
+    link = await driver.port.create_payment(_request())
+    state = await driver.port.cancel_payment(link.provider_payment_id)
+    assert state.status is ProviderPaymentStatus.CANCELLED
+    assert await driver.port.cancel_payment(link.provider_payment_id) == state  # повтор
+    assert (await driver.port.get_payment(link.provider_payment_id)) == state
+    with pytest.raises(PaymentRejectedError):
+        driver.pay(link.provider_payment_id)
+
+
+async def test_cancel_after_payment_reports_paid(driver: FakeDriver) -> None:
+    """Деньги пришли раньше отзыва: провайдер отвечает «оплачен», а не «отозван»."""
+    if PaymentCapability.CANCEL not in driver.port.capabilities:
+        pytest.skip("провайдер не умеет отзывать ссылку")
+    link = await driver.port.create_payment(_request())
+    driver.pay(link.provider_payment_id)
+    state = await driver.port.cancel_payment(link.provider_payment_id)
+    assert state.status is ProviderPaymentStatus.PAID
+
+
+async def test_cancel_unknown_is_not_found(driver: FakeDriver) -> None:
+    with pytest.raises(PaymentNotFoundError):
+        await driver.port.cancel_payment("no-such-payment")
+
+
+async def test_provider_without_cancel_refuses() -> None:
+    adapter = FakePaymentAdapter(capabilities=frozenset())
+    link = await adapter.create_payment(_request())
+    with pytest.raises(PaymentRejectedError):
+        await adapter.cancel_payment(link.provider_payment_id)
+    assert (await adapter.get_payment(link.provider_payment_id)).status is (
+        ProviderPaymentStatus.PENDING
+    )
+
+
 async def test_refund_part_then_rest_then_over(driver: FakeDriver) -> None:
     link = await driver.port.create_payment(_request(amount=10_000))
     driver.pay(link.provider_payment_id)
@@ -202,6 +240,8 @@ async def test_unavailable_provider_raises_and_reports_unhealthy(driver: FakeDri
         await driver.port.create_payment(_request())
     with pytest.raises(PaymentProviderUnavailableError):
         await driver.port.get_payment("any")
+    with pytest.raises(PaymentProviderUnavailableError):
+        await driver.port.cancel_payment("any")
 
 
 def test_create_request_refuses_bad_values() -> None:
