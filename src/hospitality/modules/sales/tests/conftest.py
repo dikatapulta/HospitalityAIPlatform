@@ -26,6 +26,7 @@ from sqlalchemy import update
 
 from hospitality.modules.sales import api as sales_api
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
+from hospitality.platform.config_schema import PmsSource
 from hospitality.platform.models import StaffRole, Tenant, TenantMembership, User
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.staff_actions import StaffActor
@@ -68,12 +69,17 @@ def hotel_today() -> date:
 
 
 async def configure(
-    tenant_id: uuid.UUID, *, sales_enabled: bool = True, **sales: Any
+    tenant_id: uuid.UUID,
+    *,
+    sales_enabled: bool = True,
+    pms_source: PmsSource = "manual",
+    **sales: Any,
 ) -> TenantConfig:
     config = TenantConfig(
         profile=HotelProfile(city="Almaty", country_code="KZ"),
         timezone=TIMEZONE,
         default_language="ru",
+        pms_source=pms_source,
         sales_enabled=sales_enabled,
         sales=SalesConfig.model_validate(sales),
     )

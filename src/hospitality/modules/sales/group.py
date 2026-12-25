@@ -3,8 +3,9 @@
 Срок группы — поставленный рукой, иначе по правилу отеля: `*_days` до заезда
 (`TenantConfig.sales`); правила нет — срок не задан, его ставит менеджер. Срок рукой в прошлом —
 ERR-SALES-007; пусто — снова по правилу. Задачи по срокам ставит `task_group_rules.py` по
-`group_deadlines_due`. Наличие по категориям PMS ещё не отдаёт — клетка «нет данных»; число
-по всему отелю — из отчёта свободных номеров (spec 0059), подпись «не подтверждение».
+`group_deadlines_due`. Свободно по категориям — из отчёта Opera «наличие по категориям»
+(spec 0100 §2); нет отчёта, ночи или кода у категории — клетка «нет данных». Число по всему
+отелю — из отчёта свободных номеров (spec 0059). И то и другое — подпись «не подтверждение».
 """
 
 from __future__ import annotations
@@ -38,6 +39,17 @@ from hospitality.modules.sales.group_schemas import (
     NightTable,
 )
 from hospitality.modules.sales.models import InquiryKind, SalesInquiry
+from hospitality.modules.sales.pms_match import (
+    RoomTypes,
+    find_block,
+    is_hold,
+    marked_block_code,
+    plan_lines,
+    rooms_by_night,
+)
+from hospitality.modules.sales.pms_report_models import PmsReport
+from hospitality.modules.sales.pms_reports import opera_port, report_state
+from hospitality.modules.sales.pms_schemas import PmsReportState
 from hospitality.modules.sales.rooming import (
     diff_versions,
     latest_version,
@@ -48,6 +60,7 @@ from hospitality.modules.sales.rooming import (
 from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.sheets import build_draft
 from hospitality.modules.sales.steps import FINAL_STATUSES
+from hospitality.platform.config import TenantConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
@@ -86,7 +99,7 @@ def deadlines(
     return result
 
 
-async def _group(session: AsyncSession, inquiry_id: uuid.UUID) -> SalesGroup | None:
+async def group_row(session: AsyncSession, inquiry_id: uuid.UUID) -> SalesGroup | None:
     return await session.scalar(select(SalesGroup).where(SalesGroup.inquiry_id == inquiry_id))
 
 
@@ -94,7 +107,7 @@ async def _read(session: AsyncSession, row: SalesInquiry, rules: SalesConfig) ->
     latest = await latest_version(session, row.id)
     return GroupRead(
         inquiry_id=row.id,
-        deadlines=deadlines(row, await _group(session, row.id), rules),
+        deadlines=deadlines(row, await group_row(session, row.id), rules),
         rooming=await version_read(session, latest) if latest is not None else None,
         rooming_versions=await version_numbers(session, row.id),
         diff=await diff_versions(session, row.id, latest.version) if latest is not None else None,
@@ -122,7 +135,7 @@ async def set_group_deadlines(
         row = await load_inquiry(session, actor, inquiry_id, edit=True)
         require_group(row)
         require_open(row)
-        group = await _group(session, row.id)
+        group = await group_row(session, row.id)
         values = {_COLUMNS[key]: getattr(data, key.value) for key in DeadlineKey}
         for column, value in values.items():
             unchanged = group is not None and getattr(group, column) == value
@@ -181,29 +194,21 @@ async def group_deadlines_due(until: date) -> list[GroupDeadlineDue]:
 async def night_table(actor: SalesActor, inquiry_id: uuid.UUID) -> NightTable:
     """Наличие «ночь × категория» по строкам номеров «живой» версии; без строк — шапка
     одной категорией «Номер»."""
-    await sales_config(actor)
+    config = await sales_config(actor)
     async with session_scope() as session:
         row = await load_inquiry(session, actor, inquiry_id)
-        lines = [
-            (line.room_type or "Номер", line.rooms or 0, line.check_in, line.check_out)
-            for line in await live_room_lines(session, row.id)
-            if line.check_in is not None and line.check_out is not None
-        ]
-    if not lines and row.check_in and row.check_out and row.rooms_count:
-        lines = [("Номер", row.rooms_count, row.check_in, row.check_out)]
-    categories = list(dict.fromkeys(name.strip() for name, _, _, _ in lines))
-    nights: dict[date, dict[str, int]] = {}
-    for name, rooms, check_in, check_out in lines:
-        day = check_in
-        while day < check_out:
-            cell = nights.setdefault(day, {})
-            cell[name.strip()] = cell.get(name.strip(), 0) + rooms
-            day += timedelta(days=1)
+        plan = plan_lines(row, await live_room_lines(session, row.id))
+        block_code = await marked_block_code(session, row.id)
+    categories = list(dict.fromkeys(line.category for line in plan))
+    nights = rooms_by_night(plan)
+    cells, by_type = await _free_by_type(nights, config, block_code)
     rows = [
         NightRow(
             night=night,
             cells=[
-                NightCell(room_type=name, needed=nights[night].get(name, 0)) for name in categories
+                cells.get((night, name))
+                or NightCell(room_type=name, needed=nights[night].get(name, 0))
+                for name in categories
             ],
             needed=sum(nights[night].values()),
         )
@@ -211,8 +216,54 @@ async def night_table(actor: SalesActor, inquiry_id: uuid.UUID) -> NightTable:
     ]
     free_min, taken_at = await _hotel_free(sorted(nights))
     return NightTable(
-        categories=categories, rows=rows, hotel_free_min=free_min, hotel_taken_at=taken_at
+        categories=categories,
+        rows=rows,
+        hotel_free_min=free_min,
+        hotel_taken_at=taken_at,
+        by_type=by_type,
     )
+
+
+async def _free_by_type(
+    nights: dict[date, dict[str, int]], config: TenantConfig, block_code: str | None
+) -> tuple[dict[tuple[date, str], NightCell], PmsReportState | None]:
+    """Клетки, по которым отчёт Opera знает свободные номера, и сам отчёт.
+
+    Номера блока, который держит их (`pms_hold_statuses`), Opera уже вычла из свободных: группе
+    не хватает только того, что нужно сверх блока. Блок отмечен, а держит ли он номера, неизвестно
+    (нет в отчёте, состояние не названо в настройке) — «не хватает» программа не говорит."""
+    pms = opera_port(config)
+    availability = (
+        await pms.fetch_availability_by_type(current_tenant_id())
+        if pms is not None and nights
+        else None
+    )
+    if pms is None or availability is None:
+        return {}, None
+    rules = config.sales
+    blocks = await pms.fetch_blocks(current_tenant_id()) if block_code is not None else None
+    block = find_block(blocks, block_code)
+    holding = block is not None and is_hold(block, rules)
+    free = {(item.night, item.room_type): item.free_rooms for item in availability.rows}
+    types = RoomTypes(rules, availability.room_types)
+    cells: dict[tuple[date, str], NightCell] = {}
+    for night, by_category in nights.items():
+        for name, needed in by_category.items():
+            codes = [code for code in types.codes_in_file(name) if (night, code) in free]
+            if not codes:
+                continue
+            free_rooms = sum(free[(night, code)] for code in codes)
+            held = 0
+            if block is not None and holding and block.arrival <= night < block.departure:
+                held = sum(i.rooms for i in block.room_types if types.same(name, i.room_type))
+            cells[(night, name)] = NightCell(
+                room_type=name,
+                needed=needed,
+                pms_free=free_rooms,
+                short=(block_code is None or holding) and needed - held > max(free_rooms, 0),
+            )
+    state = report_state(PmsReport.AVAILABILITY_BY_TYPE, availability.taken_at, rules, pms)
+    return cells, state
 
 
 async def _hotel_free(nights: list[date]) -> tuple[int | None, datetime | None]:
