@@ -81,7 +81,7 @@ async def test_set_check_list_remove(sim: MailServerSim, tenant_id: uuid.UUID) -
     assert lines[0] == f"Ящик {MAILBOX} заведён."
     eve = f"{utc_now() - timedelta(days=1):%d.%m.%Y}"
     assert lines[1] == f"В раздел идут письма, пришедшие с {eve}."
-    assert "нет в TenantConfig.sales.mailboxes" in lines[2]
+    assert "нет в TenantConfig.sales.mailboxes и prearrival.mailbox" in lines[2]
 
     healthy, report = await check_account(SLUG, MAILBOX, context=client_context())
     assert healthy is True

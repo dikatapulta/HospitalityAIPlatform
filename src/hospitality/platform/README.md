@@ -649,7 +649,9 @@
   модуль documents): `encrypt_field(plaintext, aad) -> bytes`,
   `decrypt_field(blob, aad) -> str`, `field_aad(tenant_id, table, row_id, column)`.
   Ключ — `FILE_ENCRYPTION_KEY`; нет или не тот, шифртекст из чужой строки —
-  `ERR-FILES-005` (503).
+  `ERR-FILES-005` (503). `field_hmac(value, tenant_id, purpose) -> str` — отпечаток, по которому
+  значение узнают, но не прочтут: ключ производный (HKDF), свой у отеля и назначения; первый
+  потребитель — отказ от писем до заезда (`modules/prearrival`, spec 0101 §4).
 - Уведомления на телефон ([spec 0050](../../../docs/specs/0050-staff-web-push.md);
   потребители — `staff_portal/push_api.py` и рассылка `staff_portal/push_sweep.py`).
   Всё — в контексте тенанта, порт `WebPushPort` потребитель не видит:
