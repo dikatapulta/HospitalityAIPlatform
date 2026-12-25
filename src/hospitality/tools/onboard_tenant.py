@@ -12,8 +12,8 @@
 2. категории из профиля — создаёт недостающие, существующие не трогает
    (переименование службы — отдельное осознанное действие, не онбординг);
 3. конфиг тенанта пересобирает из профиля и пишет каноническим путём
-   (`store_tenant_config`): пояс, язык, телефон ресепшена, сроки напоминаний
-   (spec 0028), подсказки служб (`category_hints`), службу, в которой
+   (`platform/config.py`) под блокировкой строки тенанта: пояс, язык, телефон
+   ресепшена, сроки напоминаний (spec 0028), подсказки служб (`category_hints`), службу, в которой
    эскалация заводит заявку (`--escalation-category`, spec 0039 §2.3; выбор
    обязателен — служба или `--escalation-telegram-only`, иначе отказ, #786),
    room service (`room_service`, spec 0038 Р-10), квоты бесплатного
@@ -36,6 +36,10 @@
         --tenant-slug demo-hotel     # репетиция профиля пилота на demo (staging)
 
 Чек-лист онбординга целиком — docs/runbooks/tenant-onboarding.md.
+
+Панель оператора (spec 0097 §5) пишет отель той же функцией `onboard_tenant` — своей
+записи конфига у неё нет; профиль подключённого отеля для её формы собирает
+`profile_from_config`.
 """
 
 from __future__ import annotations
@@ -45,6 +49,7 @@ import asyncio
 import json
 import sys
 import uuid
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -54,6 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.requests.api import (
     ERR_REQUESTS_CATEGORY_KEY_TAKEN,
     RequestCategoryCreate,
+    RequestCategoryRead,
     create_category,
     list_categories,
 )
@@ -78,8 +84,10 @@ from hospitality.platform.config import (
     RoomServiceConfig,
     TenantConfig,
     load_tenant_config,
+    mutate_tenant_config,
     store_tenant_config,
 )
+from hospitality.platform.events import SuperadminActed, SuperadminActionKind
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_rooms import HotelRoom
 from hospitality.platform.memo_config import (
@@ -96,8 +104,9 @@ from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
 from hospitality.platform.timesheet_config import TimesheetConfig
 from hospitality.shared.config import get_settings
-from hospitality.shared.db import platform_session_scope
+from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.events import publish
 from hospitality.shared.logging import configure_logging, get_logger
 from hospitality.shared.tenancy import tenant_context
 
@@ -239,7 +248,10 @@ def build_config(
     escalation_category_key: str | None = None,
     escalation_telegram_only: bool = False,
 ) -> TenantConfig:
-    """Собрать конфиг тенанта из профиля (P-12: запись — через `store_tenant_config`).
+    """Собрать конфиг тенанта из профиля (P-12: запись — `_write_config`).
+
+    Обратная функция — `profile_from_config`: поле, которое профиль задаёт без переноса
+    из `previous`, обязано появиться и там.
 
     Профиль задаёт конфиг ЦЕЛИКОМ, кроме перечисленного ниже:
     `staff_chats_by_category`, пара настроек утренней сводки (`daily_summary_chat_id` /
@@ -456,6 +468,42 @@ def build_config(
         ) from error
 
 
+def profile_from_config(
+    config: TenantConfig, categories: Sequence[RequestCategoryRead]
+) -> TenantProfile:
+    """Профиль подключённого отеля: `build_config` с этим же `previous` даёт равный конфиг.
+
+    Основа формы «правка профиля» (spec 0097 §5): форма накладывает поверх только свои
+    поля. Здесь — лишь то, что `build_config` берёт из профиля безусловно; у остального
+    ключа нет, и `build_config` перенесёт прежнее значение, прочитанное под блокировкой, —
+    а не то, что было, когда открыли форму.
+
+    `categories` — все службы отеля (`list_categories`). Срок и подсказка под ключом, у
+    которого службы нет, в профиль не попадают: строка профиля завела бы эту службу.
+    """
+    if not categories:
+        raise OnboardingError("У отеля нет ни одной службы — профиль собрать не из чего.")
+    return TenantProfile(
+        city=config.profile.city,
+        country_code=config.profile.country_code,
+        timezone=config.timezone,
+        default_language=config.default_language,
+        request_reminder_after_minutes=config.request_reminder_after_minutes,
+        stay_auto_checkout_grace_hours=config.stay_auto_checkout_grace_hours,
+        categories=tuple(
+            ProfileCategory(
+                key=category.key,
+                name=category.name,
+                reminder_after_minutes=config.request_reminder_minutes_by_category.get(
+                    category.key
+                ),
+                hints=config.category_hints.get(category.key),
+            )
+            for category in categories
+        ),
+    )
+
+
 def _escalation_choice(
     previous: TenantConfig | None,
     escalation_category_key: str | None,
@@ -633,15 +681,22 @@ async def onboard_tenant(
     reception_room_dial: str | None = None,
     escalation_category_key: str | None = None,
     escalation_telegram_only: bool = False,
+    actor_user_id: uuid.UUID | None = None,
 ) -> OnboardingResult:
-    """Онбординг отеля целиком: тенант → категории → конфиг (идемпотентно)."""
+    """Онбординг отеля целиком: тенант → категории → конфиг (идемпотентно).
+
+    `actor_user_id` — оператор панели (spec 0097 §5): с ним в транзакции записи конфига
+    публикуется `staff.superadmin_acted` — уведомление основателю. Право оператора
+    проверяет вызывающий (`operator_auth.require_operator`). Команда зовёт без актора:
+    доступ к ней — ключ к серверу, события нет.
+    """
     if not escalation_category_key and not escalation_telegram_only:
         await _require_escalation_choice(slug, name, profile)
     tenant_id, tenant_created = await _ensure_tenant(slug, name)
     created, existing, extra = await _ensure_categories(tenant_id, profile.categories)
     tenant_categories = {*created, *existing, *extra}
-    async with platform_session_scope() as session:
-        previous = await _previous_config(session, tenant_id)
+
+    def build(previous: TenantConfig | None) -> TenantConfig:
         config = build_config(
             profile,
             reception_phone=reception_phone,
@@ -653,11 +708,28 @@ async def onboard_tenant(
         _require_escalation_category(
             config, tenant_categories, carried_over=escalation_category_key is None
         )
-        await store_tenant_config(session, tenant_id, config)
+        return config
+
+    with tenant_context(tenant_id):
+        async with session_scope() as session:
+            config, connected = await _write_config(session, tenant_id, build)
+            if actor_user_id is not None:
+                await publish(
+                    session,
+                    SuperadminActed(
+                        kind=SuperadminActionKind.HOTEL_CONNECTED
+                        if connected
+                        else SuperadminActionKind.HOTEL_PROFILE_SAVED,
+                        occurred_at=utc_now(),
+                        actor_user_id=actor_user_id,
+                    ),
+                )
     logger.info(
         "tenant_onboarded",
         tenant_id=str(tenant_id),
         slug=slug,
+        connected=connected,
+        actor_user_id=str(actor_user_id) if actor_user_id is not None else None,
         categories_created=list(created),
         categories_total=len(profile.categories),
     )
@@ -669,6 +741,28 @@ async def onboard_tenant(
         categories_extra=extra,
         config=config,
     )
+
+
+async def _write_config(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    build: Callable[[TenantConfig | None], TenantConfig],
+) -> tuple[TenantConfig, bool]:
+    """Записать `build(прежний конфиг)`; вернуть конфиг и признак «первый у отеля».
+
+    Прежний конфиг читается под `SELECT … FOR UPDATE`, мимо кэша чтения: конфиг пишется
+    целиком, и правка менеджера, сделанная рядом, — новый факт справочника, раздел —
+    иначе пропала бы молча. Отказ «онбординг не завершён» приходит уже под блокировкой,
+    поэтому первый конфиг пишется в той же транзакции без гонки.
+    """
+    try:
+        return await mutate_tenant_config(session, tenant_id, build), False
+    except AppError as error:
+        if error.code != TENANT_NOT_CONFIGURED_ERROR_CODE:
+            raise
+    config = build(None)
+    await store_tenant_config(session, tenant_id, config)
+    return config, True
 
 
 async def _previous_config(session: AsyncSession, tenant_id: uuid.UUID) -> TenantConfig | None:
