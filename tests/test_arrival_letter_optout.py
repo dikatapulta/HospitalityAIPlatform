@@ -123,6 +123,9 @@ async def test_get_changes_nothing_and_shows_the_button(
     assert page.headers["referrer-policy"] == "no-referrer"
     assert "noindex" in page.headers["x-robots-tag"]
     assert EMAIL not in page.text
+    # Вторая ссылка письма: открытие тоже ничего не меняет — ни отказа, ни попыток, ни сессии.
+    link = await client.get(optout_path.removesuffix(prearrival_api.OPTOUT_PATH))
+    assert link.status_code == 200 and "set-cookie" not in link.headers
     assert await optouts(letters_hotel) == 0
 
 

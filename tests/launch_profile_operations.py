@@ -75,6 +75,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /legal/privacy/{tenant_slug}": (200, 200),
     "GET /legal/showroom-privacy": (200, 200),
     "GET /metrics": (200, 200),
+    # Отказ от писем до заезда (spec 0101 §6): на копии писем нет, ссылки-заглушки — тоже.
+    "GET /w/{tenant_slug}/b/{token}/letters": (404, 404),
+    "POST /w/{tenant_slug}/b/{token}/letters": (404, 404),
     "GET /showroom/static/{name}": (404, 404),
     "GET /showroom/{tenant_slug}": (404, 404),
     "POST /showroom/{tenant_slug}/access": (422, 422),
@@ -435,9 +438,6 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/turnovers": (404, 404),
     "GET /staff/{tenant_slug}/turnovers/fragment": (404, 404),
     "GET /w/{tenant_slug}/b/{token}": (200, 200),
-    # Отказ от писем до заезда (spec 0101 §6): на копии писем нет, ссылки-заглушки — тоже.
-    "GET /w/{tenant_slug}/b/{token}/letters": (404, 404),
-    "POST /w/{tenant_slug}/b/{token}/letters": (404, 404),
     "POST /w/{tenant_slug}/b/{token}/session": (403, 403),
     "POST /staff/logout": (303, 303),
 }

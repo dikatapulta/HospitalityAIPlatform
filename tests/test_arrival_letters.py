@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -51,6 +52,7 @@ from tests.prearrival_hotel import (  # noqa: F401  (фикстуры для pyt
     pms,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
 send = prearrival_api.send_arrival_invites
 
 
@@ -422,6 +424,43 @@ async def test_changed_or_missing_key_stops_letters(
     monkeypatch.undo()
     get_settings.cache_clear()
     assert len(letters(fake_mailbox, letters_hotel)) == 1
+    assert await send(alert_sender=alerts) == 1  # вернули прежний ключ — письма пошли сами
+    assert len(alerts) == 2 and alerts[1].startswith("✅")
+
+
+async def test_founders_word_after_a_new_key_releases_letters(
+    pms: FakePmsAdapter,
+    fake_mailbox: FakeMailboxAdapter,
+    letters_hotel: uuid.UUID,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ключ сменён насовсем: команды рунбука (secrets.md, 2в) снимают стоп — дословно."""
+    with tenant_context(letters_hotel):
+        await prearrival_api.add_letter_optout("old@example.com")
+    rows = [booking("A1")]
+    await report(pms, letters_hotel, clock, *rows)
+    assert await send() == 1
+    monkeypatch.setenv("FILE_ENCRYPTION_KEY", "bmV3LWtleS1uZXcta2V5LW5ldy1rZXktbmV3LWtleSE=")
+    get_settings.cache_clear()
+    rows += [booking("B1", "b@example.com"), booking("C1", "old@example.com")]
+    await report(pms, letters_hotel, clock, *rows)
+    assert await send() == 0
+
+    runbook = (REPO_ROOT / "docs/runbooks/secrets.md").read_text(encoding="utf-8")
+    block = runbook.split("## 2в.", 1)[1].split("```sql\n", 1)[1].split("```", 1)[0]
+    commands = [line for line in block.splitlines() if "<tenant_id>" in line]
+    assert len(commands) == 3
+    with tenant_context(letters_hotel):
+        async with session_scope() as session:
+            for command in commands:
+                await session.execute(text(command.replace("<tenant_id>", str(letters_hotel))))
+    try:
+        assert await send() == 2  # прежний отказ потерян — об этом и слово основателя
+        assert (await invites(letters_hotel))["A1"].email_hmac is None
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
 
 
 async def test_letters_switched_off_stop_midway(
