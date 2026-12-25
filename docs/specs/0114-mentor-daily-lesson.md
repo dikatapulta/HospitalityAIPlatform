@@ -7,7 +7,7 @@
 - **Опирается на:** [spec 0048](0048-mentor.md) §5 (ход «Тренировки»), [spec 0072](0072-mentor-exam-rollout.md)
   §3 (назначение глав службам), spec 0110 §3.2 (утверждённая глава) и §5 (голос), [spec 0050](0050-staff-web-push.md)
   §6 (рассылка пуша). Решения окна — founder-review: [спека](../founder-review/2026-12-23-pr1704-mentor-daily-lesson.md),
-  [экран](../founder-review/2026-12-25-pr0000-lesson-screen.md).
+  [экран](../founder-review/2026-12-25-pr1849-lesson-screen.md).
 
 ## 1. Проблема
 
