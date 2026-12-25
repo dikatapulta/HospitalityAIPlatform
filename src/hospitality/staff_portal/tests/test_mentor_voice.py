@@ -164,7 +164,8 @@ async def _transcribe(
 
 
 async def _speak(client: AsyncClient, target: str, **extra: Any) -> Response:
-    return await _post(client, "/voice/speak", {"target": target, **extra})
+    response: Response = await _post(client, "/voice/speak", {"target": target, **extra})
+    return response
 
 
 def _code(response: Response) -> tuple[int, str]:

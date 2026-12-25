@@ -112,7 +112,8 @@
   ни того ни другого — свойство `escalation_choice_missing`: онбординг отказывает,
   главная кабинета показывает плашку менеджеру,
   флаг раздела «Наставник» `mentor_enabled` (spec 0048 §2; умолчание `false`,
-  онбординг переносит прежнее значение), флаг раздела «Предложить идею» `ideas_enabled`
+  онбординг переносит прежнее значение) и голоса в нём `mentor_voice_enabled`
+  ([spec 0110](../../../docs/specs/0110-mentor-voice.md) §5; так же), флаг раздела «Предложить идею» `ideas_enabled`
   (spec 0071 §2; так же), выключатель оценок гостя `guest_feedback_enabled`
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,
@@ -300,7 +301,7 @@
     рядом — службы `TenantMembership.service_keys` (ключи категорий заявок,
     spec 0045 §2; у менеджера пусто) и отметки согласия на ИИ-разделы
     `TenantMembership.ai_consents` — значения `models.AiRecipient` (`openai`,
-    `anthropic`; `AiRecipient.known(values)` пропускает незнакомое), spec 0082.
+    `anthropic`, `anthropic_help`, `voice`; `AiRecipient.known(values)` пропускает незнакомое), spec 0082.
   - `staff_services.HOUSEKEEPING_SERVICE_KEY` (`housekeeping`), `has_housekeeping(keys)` —
     служба уборки ведёт путь номера после выезда (spec 0046 §4);
     `staff_services.ACCOUNTING_SERVICE_KEY` (`accounting`) — служба «Бухгалтерия»,

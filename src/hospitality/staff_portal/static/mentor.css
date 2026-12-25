@@ -201,6 +201,7 @@
 .mentor-voice-answer[aria-pressed="true"] { color: var(--danger); border-color: var(--danger); font-variant-numeric: tabular-nums; }
 .mentor-voice-status { flex: 1 1 200px; margin: 0; font-size: 13px; color: var(--muted); }
 .mentor-listen { font-size: 13px; justify-self: start; }
+.mentor-flag + .mentor-listen { margin-top: 4px; }
 .mentor-listen[aria-pressed="true"] { color: var(--accent-text); }
 
 /* Телефон: нижняя панель разделов (shell.css, .app-bnav: 67px + safe-area) закреплена
