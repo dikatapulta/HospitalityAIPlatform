@@ -58,6 +58,7 @@ def doors(
 ) -> dict[str, float]:
     return {
         "guest_bind_link_consume": bind,
+        "guest_arrival_link": 0.0,
         "guest_code_verify_ip": code_ip,
         "guest_code_verify": code_room,
         "guest_code_verify_telegram": code_chat,
