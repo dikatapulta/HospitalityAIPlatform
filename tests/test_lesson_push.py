@@ -275,7 +275,6 @@ async def test_lesson_failure_does_not_hold_requests(
     """Шаг урока упал — заявки зовут, а кого сегодня уже звали, второй раз не позовут."""
     user_id, phone = await _employee(hotel, "phone", services=HOUSEKEEPING)
     await _sweep()
-    real = lesson_push.staff_acted_since
 
     async def broken(*_: object) -> set[uuid.UUID]:
         raise RuntimeError("database is away")
@@ -291,7 +290,7 @@ async def test_lesson_failure_does_not_hold_requests(
     assert failed[0]["error_code"] == push_sweep.ERR_PUSH_SWEEP_FAILED
     assert KEY in (await _journal(hotel))[user_id]
 
-    monkeypatch.setattr(lesson_push, "staff_acted_since", real)
+    monkeypatch.setattr(lesson_push, "staff_acted_since", staff_acted_since)
     await _sweep()
     assert _titles(fake_push, phone) == ["Урок дня", f"Новая заявка #{request.daily_number}"]
 
