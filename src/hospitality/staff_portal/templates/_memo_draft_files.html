@@ -1,0 +1,38 @@
+{# Блок «Вложения» черновика (spec 0077 §5.2, #1369): записка (memo_draft.html) и закупка
+   (budget_purchase.html, spec 0093 §8). Контекст attachments — memos_attachments.draft_block;
+   контракт селекторов — static/memo_attachments.js, описан в шапке memo_draft.html. Отметка
+   «Денежная записка» — только с money_label: у закупки её нет. #}
+{% from "_memo_files.html" import file_row %}
+  {% if attachments %}
+  <div class="memo-files" data-memo-files data-api="{{ memos_api }}" data-max="{{ attachments.max }}"
+       data-label-uploading="{{ attachments.uploading }}" data-label-percent="{{ attachments.percent }}"
+       data-label-waiting="{{ attachments.waiting }}" data-label-failed="{{ attachments.failed }}"
+       data-msg-wait="{{ attachments.send_wait }}" data-msg-failed-file="{{ attachments.send_failed }}">
+    <span class="label">{{ attachments.title }}</span>
+    <ul class="memo-file-list" data-files-list>
+      {% for file in attachments.rows %}{{ file_row(file, attachments.remove) }}{% endfor %}
+    </ul>
+    <template data-file-row>{{ file_row({"id": "", "name": "", "meta": "", "href": "", "view": ""}, attachments.remove) }}</template>
+    <template data-file-pending>
+      <li class="memo-file" data-file-pending>
+        <span class="memo-file-spinner" data-pending-spinner aria-hidden="true"></span>
+        <span class="memo-file-name" data-pending-name></span>
+        <span class="hint" data-pending-state role="status"></span>
+        <button type="button" class="btn btn-ghost" data-pending-retry hidden>{{ attachments.retry }}</button>
+        <button type="button" class="btn btn-ghost" data-pending-remove>{{ attachments.remove }}</button>
+      </li>
+    </template>
+    {% if attachments.accepting %}
+    <input type="file" accept="{{ attachments.accept }}" data-files-input hidden>
+    <button type="button" class="memo-pick-open" data-files-pick>{{ attachments.button }}<span aria-hidden="true">+</span></button>
+    <p class="hint" data-files-full hidden>{{ attachments.full }}</p>
+    <p class="hint">{{ attachments.hint }}</p>
+    {% if attachments.money_label %}<div data-files-money>
+      <label class="check"><input type="checkbox" name="monetary" data-memo-monetary{% if attachments.money_checked %} checked{% endif %}>{{ attachments.money_label }}</label>
+      <p class="hint">{{ attachments.money_hint }}</p>
+    </div>{% endif %}
+    {% if deposit %}<p class="hint" data-files-deposit-hint hidden>{{ attachments.deposit_hint }}</p>{% endif %}
+    {% endif %}
+    <p class="hint hint-alert" data-files-status role="status" hidden></p>
+  </div>
+  {% endif %}

@@ -16,12 +16,13 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.files import file_response
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
+    budgets_purchase_memo,
     cabinet_mark,
     memos,
     memos_archive,
@@ -203,7 +204,8 @@ async def memo_attachment(
     "/{tenant_slug}/memos/{memo_id:uuid}/edit", response_class=HTMLResponse, include_in_schema=False
 )
 async def memo_edit(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> Response:
-    """Правка своего черновика — записки или объяснительной; чужой или отправленный — 404."""
+    """Правка своего черновика — записки или объяснительной; чужой или отправленный — 404.
+    Закупка у отеля с бюджетами — своей формой (spec 0093 §4)."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):
@@ -216,6 +218,9 @@ async def memo_edit(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
             **await memos_explanations.edit_context(result, card),
         }
         return await pages.hotel_page(result, "memo_explanation.html", **context)
+    form = await budgets_purchase_memo.edit_path(result, config, card)
+    if form is not None:
+        return RedirectResponse(form, status_code=303)
     draft = await memos_card.draft_context(result, config, card)
     context = {**await memos.tabs_context(result, None), **draft}
     return await pages.hotel_page(result, "memo_draft.html", **context)
@@ -273,7 +278,10 @@ async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
     config = await memos.require_section(result)
     card = await memos_card.card_context(result, memo_id, config.tzinfo)
     beside = await memos_list.beside_card(result, memo_id, config.tzinfo, request.query_params)
-    context = {**beside, **card}
+    strip = await budgets_purchase_memo.card_strip(
+        result, config, memo_id, is_signer=card["is_signer"], can_sign=card["actions"]["sign"]
+    )
+    context = {**beside, **card, "purchase_budget": strip}
     return await pages.hotel_page(result, "memo_card.html", **context)
 
 

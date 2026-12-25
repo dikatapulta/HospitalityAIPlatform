@@ -1,0 +1,1 @@
+- [ ] 25.12 — окно задачи #1317 (PR 3 серии бюджетов) — в Перечне допсоглашения (`docs/legal/staff-sections-addendum-template.md`, часть А) и в DPA нет строки «Бюджеты», а [pilot-copy.md](../runbooks/pilot-copy.md) требует её до включения раздела. Вписать вместе с шагами включения — PR 4 серии ([spec 0093](../specs/0093-department-budgets.md) §10).

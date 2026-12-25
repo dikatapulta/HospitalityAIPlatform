@@ -1,0 +1,29 @@
+{# Таблица закупок (spec 0093 §8): вкладка «Закупки» и экран подразделения. Контекст строк —
+   budgets_views._purchase_row. Записку ссылкой открывает только её автор: остальным видна
+   строка, а не текст. «Закупка завершена» — распорядителю и контролёру, у одобренной. #}
+{% macro purchase_table(purchases, complete_label, with_department=False) -%}
+{% if purchases %}
+{% set completes = purchases | selectattr("complete_path") | list %}
+<div class="table-wrap">
+<table class="data-table text-table">
+  <thead><tr><th scope="col">Что закупаем</th>{% if with_department %}<th scope="col">Подразделение</th>{% endif %}<th scope="col">Записка</th><th scope="col">Статья</th><th scope="col">Сумма</th><th scope="col">Статус</th>{% if completes %}<th scope="col"><span class="sr-only">Действие</span></th>{% endif %}</tr></thead>
+  <tbody>
+    {% for purchase in purchases %}
+    <tr>
+      <td>{{ purchase.description }}</td>
+      {% if with_department %}<td>{{ purchase.department }}</td>{% endif %}
+      <td>{% if purchase.href %}<a href="{{ purchase.href }}">{{ purchase.number or "черновик" }}</a>{% else %}{{ purchase.number or "—" }}{% endif %}</td>
+      <td>{{ purchase.article }}</td>
+      <td class="budgets-money">{{ purchase.amount }}</td>
+      <td>{{ purchase.state }}{% if purchase.over %} <span class="badge budgets-over-badge">{{ purchase.over }}</span>{% endif %}</td>
+      {% if completes %}<td>{% if purchase.complete_path %}<button type="button" class="btn btn-ghost" data-budget-post data-path="{{ purchase.complete_path }}" data-confirm="{{ purchase.complete_confirm }}">{{ complete_label }}</button>{% endif %}</td>{% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="error" data-post-status role="alert" hidden></p>
+{% else %}
+<div class="card"><p class="hint">Закупок пока нет.</p></div>
+{% endif %}
+{%- endmacro %}

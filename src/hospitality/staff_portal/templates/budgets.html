@@ -1,10 +1,13 @@
-{# «Бюджеты» (spec 0093 §8): «Сводка» и «Настройки» контролёра, «Сводка» наблюдателя, экран
-   подразделения. Контекст — budgets_views.summary_context / department_context и
-   budgets_settings.settings_context. Кнопки и формы — только контролёру (can_edit).
+{# «Бюджеты» (spec 0093 §8): «Сводка», «Закупки» и «Настройки» контролёра, «Сводка» и «Закупки»
+   наблюдателя, экран подразделения. Контекст — budgets_views.summary_context /
+   purchases_context / department_context и budgets_settings.settings_context. Формы лимита и
+   справочников — только контролёру (can_edit), «Новая закупка» — распорядителю
+   (new_purchase_href; форма — budget_purchase.html).
    Контракт селекторов budgets.js: data-endpoint (адрес действий) / data-toggle=<имя> и
    data-panel=<имя> (кнопка раскрывает панель) / data-budget-form (+data-path) — поля по name:
    пустое — null, флажок — true/false, флажки data-many с одним name — список отмеченных,
-   поле data-money — сумма («150 000,50» → «150000.50») / data-form-status. #}
+   поле data-money — сумма («150 000,50» → «150000.50») / data-form-status /
+   data-budget-post (data-path, data-confirm) — действие без формы, отказ — в data-post-status. #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
@@ -23,6 +26,7 @@
   <button type="button" class="btn btn-outline" data-toggle="transfer" aria-expanded="false">{{ icon("handover", 18) }}Перенести между подразделениями</button>
   <button type="button" class="btn btn-primary" data-toggle="limit" aria-expanded="false">{{ icon("plus", 18) }}Задать лимит</button>
   {% endif %}
+  {% if new_purchase_href %}<a class="btn btn-primary" href="{{ new_purchase_href }}">{{ icon("plus", 18) }}Новая закупка</a>{% endif %}
 </header>
 {% if tabs %}
 <nav class="tabs" aria-label="Разделы бюджетов">
@@ -35,6 +39,9 @@
 {% include "_budgets_summary.html" %}
 {% elif tab == "department" %}
 {% include "_budgets_department.html" %}
+{% elif tab == "purchases" %}
+{% from "_budgets_purchases.html" import purchase_table %}
+<section class="page-section">{{ purchase_table(purchases, complete_label, with_department=True) }}</section>
 {% else %}
 {% include "_budgets_settings.html" %}
 {% endif %}
