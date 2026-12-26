@@ -1,5 +1,6 @@
 {# Вкладка «Сводка» (spec 0093 §8): подразделения по убыванию процента; контролёру — «Задать
-   лимит» и «Перенести между подразделениями». Контекст — budgets_views.summary_context. #}
+   лимит», «Перенести между подразделениями» и «Загрузить оплаты» (§7). Итог загрузки budgets.js
+   ставит в data-import-note после перезагрузки. Контекст — budgets_views.summary_context. #}
 {% macro period_select(id) -%}
 <select id="{{ id }}" name="period">
   {% for choice in periods %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
@@ -13,6 +14,18 @@
 {%- endmacro %}
 
 {% if can_edit and departments %}
+<div class="card notice notice-info" data-import-note role="status" hidden>{{ icon("info") }}<p><span data-import-text></span> <a href="{{ base_href }}/reconcile" data-import-review hidden>Открыть «Сверку»</a></p></div>
+<section class="card page-section" data-panel="expenses" hidden>
+  <h2 class="section-title">Загрузить оплаты</h2>
+  <p class="hint">Выгрузка оплат поставщикам из учётной системы отеля. Оплата с номером записки в назначении платежа найдёт свою закупку сама, остальные ждут вашего решения в «Сверке».</p>
+  <form class="form" data-budget-upload data-path="/expenses">
+    <label for="expenses-file">Файл выгрузки</label>
+    <input id="expenses-file" name="file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <p class="hint">CSV или XLSX до 10 МБ, с колонками номера документа, даты и суммы. Повторная загрузка того же файла ничего не удвоит; сам файл не хранится.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить оплаты</button>
+  </form>
+</section>
 <section class="card page-section" data-panel="limit" hidden>
   <h2 class="section-title">Задать лимит</h2>
   <p class="hint">{{ limit_hint }}</p>

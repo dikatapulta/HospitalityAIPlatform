@@ -153,6 +153,12 @@ class PurchaseRead(_Read):
     closed_at: datetime | None
 
 
+class PurchaseRow(PurchaseRead):
+    """Строка списка закупок (§8): `paid` — сумма привязанных оплат из учёта."""
+
+    paid: Decimal
+
+
 class PurchaseBudget(_Read):
     """Полоса бюджета в карточке записки (§8): живые числа подразделения на период закупки.
     `committed` — занято и оплачено остальными, без этой закупки; `free` — сколько останется
@@ -207,6 +213,14 @@ class BudgetNumbers(_Read):
     limit_set: bool
 
 
+class ArticleSpending(_Read):
+    """Строка «Куда ушли деньги» (§8): занятое и оплаченное по статье; None — «Без статьи».
+    В сумме по статьям — «Занято» и «Оплачено» чисел подразделения."""
+
+    article_id: uuid.UUID | None
+    amount: Decimal
+
+
 class ExpenseImportResult(_Read):
     """Итог «Загрузить оплаты»: `in_file` — документов в файле, `added` — новых, `repeated` — уже
     были в программе (повтор файла ничего не меняет); из новых `matched` нашли закупку по номеру
@@ -255,11 +269,13 @@ class PurchaseGap(_Read):
 
 
 class Reconciliation(_Read):
-    """Вкладка «Сверка» (§7): оплаты без записки, давние неоплаченные, расхождения сумм."""
+    """Вкладка «Сверка» (§7): оплаты без записки, давние неоплаченные, расхождения сумм и
+    `resolved` — последние решения контролёра по оплатам, их можно вернуть в сверку."""
 
     unassigned: tuple[ExpenseRead, ...]
     approved_unpaid: tuple[PurchaseGap, ...]
     amount_mismatch: tuple[PurchaseGap, ...]
+    resolved: tuple[ExpenseRead, ...]
 
 
 class NameMapRead(_Read):

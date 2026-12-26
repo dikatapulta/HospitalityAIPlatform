@@ -8,8 +8,9 @@
 ERR-BUDGET-001 (404), поэтому здесь только флаг, CSRF-щит и «есть ли раздел».
 
 Отметку ставит и снимает суперадмин кнопками карточки сотрудника (`team_actions`), менеджер
-видит пометку. Экраны — `budgets_views.py`, страницы — `budgets_pages.py`, действия —
-`budgets_api.py`. Тексты — spec 0093 §8 и запись founder-review этого PR.
+видит пометку. Экраны — `budgets_views.py`, `budgets_reconcile.py`, страницы —
+`budgets_pages.py`, действия — `budgets_api.py`, `budgets_expenses_api.py`. Тексты — spec 0093
+§8 и записи founder-review серии #1317.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from hospitality.platform.models import BudgetAccess, MembershipStatus, StaffRol
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import TenantMemberView
 from hospitality.staff_portal import queue
-from hospitality.staff_portal.browser import require_json_same_origin
+from hospitality.staff_portal.browser import require_json_same_origin, require_upload_same_origin
 
 NAV_TITLE: Final = "Бюджеты"
 PAGE_SUB: Final = "Лимиты подразделений, закупки и остаток"
@@ -81,6 +82,20 @@ async def section_action(request: Request) -> StaffContext:
     """Действие раздела: CSRF-щит, любой уровень, флаг отеля. Право на само действие
     (контролёр, своё подразделение) проверяет модуль — ERR-BUDGET-001."""
     require_json_same_origin(request)
+    return await _member(request)
+
+
+async def controller_upload(request: Request) -> StaffContext:
+    """Загрузка файла раздела («Загрузить оплаты»): CSRF-щит multipart, флаг отеля и отметка
+    контролёра — до чтения тела (канон `platform/upload_form.py`): большой файл не читается от
+    того, кому его загружать нельзя."""
+    require_upload_same_origin(request)
+    staff = await _member(request)
+    (await budgets_api.budget_viewer(staff)).require_controller()
+    return staff
+
+
+async def _member(request: Request) -> StaffContext:
     staff = await _any_role(request)
     if not section_on(await queue.tenant_config(staff)):
         raise HTTPException(status_code=404)

@@ -53,7 +53,8 @@ async def test_save_creates_then_edits_the_same_purchase(hotel: Hotel) -> None:
         [row] = await budgets_api.list_purchases(hotel.owner)
         own = await budgets_api.own_purchase(hotel.owner, memo)
         foreign = await budgets_api.own_purchase(hotel.other_owner, memo)
-    assert row.amount == Decimal("25.00") and own == row and foreign is None
+    assert row.amount == Decimal("25.00") and foreign is None
+    assert own is not None and dict(own) == row.model_dump(exclude={"paid"})
 
 
 async def test_removed_owner_does_not_send_his_draft(hotel: Hotel) -> None:

@@ -1,6 +1,7 @@
 {# Вкладка «Настройки» (spec 0093 §3, §6, §9) — только контролёру: подразделения и их
-   распорядители, статьи, правила отеля строкой. Выключение вместо удаления: на справочники
-   ссылаются журнал и закупки. Контекст — budgets_settings.settings_context. #}
+   распорядители, статьи, названия из учёта (§7), правила отеля строкой. Выключение вместо
+   удаления: на справочники ссылаются журнал и закупки. Контекст — budgets_settings.settings_context,
+   names — budgets_reconcile.names_context. #}
 {% macro rename_form(path, item, id_prefix) -%}
 <form class="form" data-budget-form data-path="{{ path }}">
   <label for="{{ id_prefix }}-name-{{ item.id }}">Название</label>
@@ -8,6 +9,19 @@
   <label class="check"><input type="checkbox" name="is_active"{% if item.is_active %} checked{% endif %}> Действует</label>
   <p class="error" data-form-status role="alert" hidden></p>
   <button type="submit" class="btn btn-primary">Сохранить</button>
+</form>
+{%- endmacro %}
+{% macro name_form(item, target_id, id, button) -%}
+<form class="form" data-budget-form data-path="/name-maps">
+  <input type="hidden" name="kind" value="{{ item.kind }}">
+  <input type="hidden" name="source_name" value="{{ item.source }}">
+  <label for="{{ id }}">{{ "Подразделение" if item.kind == "department" else "Статья" }} в программе</label>
+  <select id="{{ id }}" name="target_id" required>
+    <option value="">Выберите</option>
+    {% for choice in names.choices[item.kind] %}<option value="{{ choice.id }}"{% if choice.id == target_id %} selected{% endif %}>{{ choice.name }}</option>{% endfor %}
+  </select>
+  <p class="error" data-form-status role="alert" hidden></p>
+  <button type="submit" class="btn btn-primary">{{ button }}</button>
 </form>
 {%- endmacro %}
 
@@ -93,5 +107,40 @@
   </div>
   {% else %}
   <div class="card"><p class="hint">Статей пока нет. Статья — метка закупки для «Куда ушли деньги»; без статей закупка идёт «Без статьи».</p></div>
+  {% endif %}
+</section>
+
+<section class="page-section">
+  <h2 class="section-title">Названия из учёта</h2>
+  <p class="hint">{{ names.hint }}</p>
+  {% if names.unmapped or names.maps %}
+  <div class="list">
+    {% for item in names.unmapped %}
+    <article class="card">
+      <div class="request-head">
+        <span class="list-item-title">«{{ item.source }}»</span>
+        <span class="hint">{{ item.what }} в учёте</span>
+      </div>
+      {{ name_form(item, "", "unmapped-" ~ loop.index, "Сопоставить") }}
+    </article>
+    {% endfor %}
+    {% for item in names.maps %}
+    <article class="card" data-post-scope>
+      <div class="request-head">
+        <span class="list-item-title">«{{ item.source }}» — {{ item.target }}</span>
+        {% if not item.is_active %}<span class="badge">{{ inactive_label }}</span>{% endif %}
+        <span class="hint">{{ item.what }} в учёте</span>
+      </div>
+      <div class="request-actions">
+        <button type="button" class="btn btn-ghost" data-toggle="map-{{ item.id }}" aria-expanded="false">Изменить</button>
+        <button type="button" class="btn btn-ghost" data-budget-post data-path="/name-maps/{{ item.id }}/remove" data-confirm="{{ item.confirm }}">Убрать</button>
+      </div>
+      <p class="error" data-post-status role="alert" hidden></p>
+      <div data-panel="map-{{ item.id }}" hidden>{{ name_form(item, item.target_id, "map-target-" ~ item.id, "Сохранить") }}</div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card"><p class="hint">{{ names.empty }}</p></div>
   {% endif %}
 </section>

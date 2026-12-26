@@ -46,9 +46,9 @@ from hospitality.modules.budgets.models import (
     Purchase,
     PurchaseState,
 )
-from hospitality.modules.budgets.numbers import compute_numbers
+from hospitality.modules.budgets.numbers import ZERO, compute_numbers, paid_by_purchase
 from hospitality.modules.budgets.periods import budget_scope, hotel_config, hotel_today
-from hospitality.modules.budgets.schemas import PurchaseInput, PurchaseRead
+from hospitality.modules.budgets.schemas import PurchaseInput, PurchaseRead, PurchaseRow
 from hospitality.platform.budget_config import BudgetOverrun
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
 from hospitality.platform.staff_budget_access import active_controller_ids
@@ -320,8 +320,9 @@ async def get_purchase(staff: StaffContext, purchase_id: uuid.UUID) -> PurchaseR
 
 async def list_purchases(
     staff: StaffContext, *, department_id: uuid.UUID | None = None
-) -> list[PurchaseRead]:
-    """Закупки видимых подразделений, новые сверху; черновики — только автору."""
+) -> list[PurchaseRow]:
+    """Закупки видимых подразделений, новые сверху, с оплаченным по каждой; черновики — только
+    автору."""
     async with session_scope() as session:
         viewer = await load_viewer(session, staff)
         if department_id is not None:
@@ -329,5 +330,8 @@ async def list_purchases(
         query = select(Purchase).order_by(Purchase.created_at.desc())
         if department_id is not None:
             query = query.where(Purchase.department_id == department_id)
-        rows = (await session.scalars(query)).all()
-        return [read_purchase(row) for row in rows if _visible(viewer, staff, row)]
+        rows = [row for row in await session.scalars(query) if _visible(viewer, staff, row)]
+        paid = await paid_by_purchase(session, [row.id for row in rows])
+        return [
+            PurchaseRow(**dict(read_purchase(row)), paid=paid.get(row.id, ZERO)) for row in rows
+        ]
