@@ -14,7 +14,14 @@ from sqlalchemy import update
 
 from hospitality.modules.budgets import api as budgets_api
 from hospitality.modules.budgets.models import Purchase
-from hospitality.modules.budgets.tests.conftest import NOW, Hotel, numbers
+from hospitality.modules.budgets.tests.conftest import (
+    NOW,
+    Hotel,
+    draft_purchase,
+    finish,
+    numbers,
+    send,
+)
 from hospitality.modules.budgets.tests.test_expenses import (
     approved_purchase,
     payments,
@@ -164,6 +171,23 @@ async def test_old_unpaid_and_amount_mismatch(hotel: Hotel, fake_accounting: obj
     assert [(row.memo_number, row.paid) for row in reconciliation.amount_mismatch] == [
         ("СЗ-2027/15", Decimal("250.00"))
     ]
+
+
+async def test_paid_while_pending_then_not_approved_is_a_mismatch(
+    hotel: Hotel, fake_accounting: object
+) -> None:
+    """Оплатили записку на подписи, а её не одобрили: в числах оплаты нет — она в «Сверке»."""
+    memo_id = await draft_purchase(hotel, "600")
+    await send(hotel, memo_id)
+    result = await upload(hotel, payments("00014,2027-05-10,250.00,ТОО Чистота,СЗ-2027/14,,"))
+    assert result.matched == 1
+    with tenant_context(hotel.tenant_id):
+        assert (await budgets_api.list_reconciliation(hotel.controller)).amount_mismatch == ()
+    await finish(hotel, memo_id, budgets_api.MemoOutcome.NOT_APPROVED)
+    assert (await numbers(hotel, hotel.kitchen)).paid == Decimal("0.00")
+    with tenant_context(hotel.tenant_id):
+        (row,) = (await budgets_api.list_reconciliation(hotel.controller)).amount_mismatch
+    assert (row.state, row.paid) == (budgets_api.PurchaseState.RELEASED, Decimal("250.00"))
 
 
 @pytest.mark.parametrize("who", ["viewer", "owner"])

@@ -106,11 +106,12 @@ def parse_amount(text: str) -> Decimal | None:
         raw = raw.replace(",", ".")
     try:
         value = Decimal(raw)
+        if not value.is_finite():
+            return None
+        # «1e30» — число, но в копейках не помещается в точность Decimal: тоже InvalidOperation.
+        value = value.quantize(CENTS, rounding=ROUND_HALF_UP)
     except InvalidOperation:
         return None
-    if not value.is_finite():
-        return None
-    value = value.quantize(CENTS, rounding=ROUND_HALF_UP)
     if value == 0 or abs(value) >= MAX_AMOUNT:
         return None
     return value

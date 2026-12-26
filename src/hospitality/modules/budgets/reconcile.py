@@ -8,7 +8,8 @@
   после решения человека: ошибка сопоставления не уходит в числа молча;
 - **одобрено, но не оплачено дольше `UNPAID_AFTER`** — одобренная закупка с остатком к оплате;
 - **сумма оплаты отличается от записки** — оплачено больше суммы, или закупка завершена,
-  а оплачено меньше.
+  а оплачено меньше, или деньги ушли, а записку потом не одобрили (`released`): в числа
+  подразделения такая оплата не входит, поэтому её видит контролёр.
 
 Решение по оплате меняет числа подразделения: оно берёт строку подразделения под блокировку
 (тот же порядок, что у загрузки: подразделение, потом строка оплаты) и отмечает пройденные пороги
@@ -93,6 +94,15 @@ def _gap(row: Purchase, paid: Decimal) -> PurchaseGap:
     )
 
 
+def _mismatch(state: PurchaseState, amount: Decimal, paid: Decimal) -> bool:
+    """Оплачено не столько, сколько в записке. Недоплата одобренной — ещё не расхождение (она в
+    «К оплате»); у «Не одобренной» расхождение — любые деньги: их привязали, пока она была
+    на подписи."""
+    if state is PurchaseState.RELEASED:
+        return paid != 0
+    return paid > amount or (state is PurchaseState.CLOSED and paid < amount)
+
+
 async def list_reconciliation(staff: StaffContext) -> Reconciliation:
     """Вкладка «Сверка»: старые сверху."""
     cutoff = utc_now() - UNPAID_AFTER
@@ -126,11 +136,7 @@ async def list_reconciliation(staff: StaffContext) -> Reconciliation:
         mismatch = [
             _gap(row, paid[row.id])
             for row in purchases
-            if row.id in paid
-            and (
-                paid[row.id] > row.amount
-                or (row.state is PurchaseState.CLOSED and paid[row.id] < row.amount)
-            )
+            if row.id in paid and _mismatch(row.state, row.amount, paid[row.id])
         ]
         return Reconciliation(
             unassigned=tuple(read_expense(row) for row in unassigned),

@@ -141,6 +141,7 @@ async def test_empty_file_is_rejected(source: Source) -> None:
         ("сто", None),
         ("NaN", None),
         ("1000000000000", None),
+        ("1e30", None),
     ],
 )
 def test_amount_cells(text: str, expected: Decimal | None) -> None:
