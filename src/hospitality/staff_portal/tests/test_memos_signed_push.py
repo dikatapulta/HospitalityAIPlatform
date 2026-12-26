@@ -199,7 +199,8 @@ async def test_signer_of_two_steps_is_told_once_and_never_about_own_refusal(
     stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_push: RecordingPush
 ) -> None:
     """«Возврат депозита»: главбух стоит на шагах 1 и 3. Подписал оба — пуш один; сам отказал
-    на шаге 3 — о своём отказе не узнаёт, хотя на шаге 1 подписал."""
+    на шаге 3 — о своём отказе не узнаёт, хотя на шаге 1 подписал. Автор, принявший возврат
+    к исполнению, получает только свой текст."""
     ids, phones = await _people(stand, portal_hotel)
     await deposit._hotel(portal_hotel.tenant_id)
     author, accountant, gm, cashier = (
@@ -211,7 +212,7 @@ async def test_signer_of_two_steps_is_told_once_and_never_about_own_refusal(
             .where(TenantMembership.user_id == ids["boss"])
             .values(role_key=StaffRole.MANAGER)
         )
-    execute = [str(ids["signer"]), str(ids["stranger"])]
+    execute = [str(ids[who]) for who in ("signer", "stranger", "author")]
     settings = deposit._settings(ids["signer"], ids["boss"], execute_ids=execute)
     saved = await gm.post(f"{API}/templates/deposit", json=settings, headers=SAME_ORIGIN)
     assert saved.status_code == 200, saved.text
@@ -241,11 +242,13 @@ async def test_signer_of_two_steps_is_told_once_and_never_about_own_refusal(
     refuse: dict[str, object] = {"kind": "reject", "comment": COMMENT}
     memo_id, number = await decided()
     assert await act(accountant, memo_id, dict(SIGN)) == "signing"
+    assert await act(author, memo_id, dict(SIGN)) == "signing"
     assert await act(cashier, memo_id, refuse) == "rejected"
     told = REJECTED.format(number=number)
     assert _bodies(fake_push, phones["signer"]) == [texts.PUSH_SIGN, texts.PUSH_SIGN, told]
     assert _bodies(fake_push, phones["boss"]) == [dtexts.PUSH_DECIDE, told]
     assert told not in _bodies(fake_push, phones["stranger"])
+    assert _bodies(fake_push, phones["author"]) == [texts.PUSH_SIGN, texts.PUSH_DECIDED]
 
     memo_id, number = await decided()
     assert await act(accountant, memo_id, refuse) == "rejected"
