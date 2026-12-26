@@ -88,7 +88,8 @@ async def _push_next(
     ГМ записки о возврате — «ждёт вашего решения» (spec 0095 §8), автору — решение, выданным
     на ознакомление — «Вам на ознакомление» (§13.3); поданная
     объяснительная — адресату своим текстом (§9). Подпись на этапе, где ещё ждут других
-    (этап не сменился), пуша не даёт: те свой уже получили.
+    (этап не сменился), пуша не даёт: те свой уже получили. О возврате и отказе узнают и
+    подписавшие раньше (#1871) — кроме автора и того, кто вернул или отказал.
 
     Ветку выбирает `status` — что дало само действие под блокировкой записки, а не статус,
     перечитанный после commit: два получателя последнего этапа подписали почти разом — оба
@@ -107,6 +108,11 @@ async def _push_next(
         memos_api.MemoStatus.RETURNED,
     ):
         _push(background, staff, memo_id, [who.author_id], texts.PUSH_DECIDED)
+        if status in texts.PUSH_SIGNED_CLOSED:
+            told = (who.author_id, staff.user_id)
+            signed = [user_id for user_id in who.signed_ids if user_id not in told]
+            body = texts.PUSH_SIGNED_CLOSED[status].format(number=who.number)
+            _push(background, staff, memo_id, signed, body)
     # Выдача ознакомления (§13.3): после последней подписи или отправкой без подписантов.
     if status in (memos_api.MemoStatus.APPROVED, memos_api.MemoStatus.ISSUED):
         body = ack_texts.PUSH_ACK.format(number=who.number)
