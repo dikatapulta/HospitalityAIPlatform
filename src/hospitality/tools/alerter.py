@@ -153,7 +153,7 @@ from hospitality.shared.sentry import init_sentry
 from hospitality.tools.alerter_backup import probe_backups
 from hospitality.tools.alerter_delivery import TelegramAlertChannel
 from hospitality.tools.alerter_disk import probe_disk
-from hospitality.tools.alerter_heartbeat import HeartbeatPinger
+from hospitality.tools.alerter_heartbeat import HeartbeatPinger, mark_cycle
 from hospitality.tools.alerter_login import LoginGuessingLine, LoginLockoutLine
 from hospitality.tools.alerter_mentor_turns import MentorTurnFailureLine
 from hospitality.tools.alerter_monitor import AlertMonitor
@@ -248,6 +248,7 @@ def run_alerter(
             )
             monitor.deliver(probe, now=time.monotonic(), send=channel.send)
             heartbeat.maybe_ping(client, now=time.monotonic())
+            mark_cycle(settings.alert_cycle_marker_path)
             if iterations is None or completed < iterations:
                 time.sleep(settings.alert_poll_interval_seconds)
 

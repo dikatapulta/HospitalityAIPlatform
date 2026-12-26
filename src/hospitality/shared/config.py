@@ -804,6 +804,10 @@ class Settings(BaseSettings):
     # в пассивном режиме или умер весь сервер. Пусто — пульса нет (dev/CI).
     # Секрет: с адресом кто угодно держал бы проверку зелёной (secrets.md).
     alert_heartbeat_url: str = ""
+    # Отметка круга цикла алертера в его контейнере (#1754): время файла — конец последнего
+    # круга; по нему проверка сервера после обновления (`tools/release_check`, часть
+    # `--alerter`) видит, что цикл идёт. Пусто — отметки нет (dev/CI); compose задаёт путь.
+    alert_cycle_marker_path: str = ""
     # Ссылка на runbook в каждом алерте (§10.8: алерт обязан вести к диагнозу).
     alert_runbook_url: str = (
         "https://github.com/dikatapulta/HospitalityAIPlatform/blob/main/docs/runbooks/alerts.md"
