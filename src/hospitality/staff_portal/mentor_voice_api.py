@@ -1,11 +1,13 @@
 """Действия голоса «Наставника» (spec 0110 §5, issue #1615): что с ним на экране —
 `mentor_voice.py`.
 
-- `GET …/api/mentor/voice` — отвечает ли сервис речи: нет — экран прячет кнопки;
+- `GET …/api/mentor/voice` — отвечает ли сервис речи: нет — экран прячет кнопки; на каких
+  языках у него есть голос и чья подпись стоит рядом (spec 0116 §7);
 - `POST …/voice/transcribe` — тело — сам звук (`audio/*`), ответ — текст для поля ответа;
-  в проверку идёт то, что сотрудник подтвердил (`mentor_api.quiz_answer`);
-- `POST …/voice/speak` — ссылка на показанное (`VoiceTarget`) и номер куска, ответ — звук;
-  сколько кусков всего — заголовок `X-Voice-Parts`.
+  в проверку идёт то, что сотрудник подтвердил (`mentor_api.quiz_answer`). Распознаём на
+  языке занятия сотрудника;
+- `POST …/voice/speak` — ссылка на показанное (`VoiceTarget`) и номер куска, ответ — звук на
+  языке показанного; сколько кусков всего — заголовок `X-Voice-Parts`.
 
 Проверки до порта, по порядку: CSRF, личность, раздел и отметка «Наставника», флаг голоса
 (выключен — 404), отметка `voice` (нет — 403), открытый вопрос утверждённой главы, дневной
@@ -26,6 +28,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hospitality.ai.mentor.common import MAX_MESSAGE_CHARS
+from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.body_limit import raise_body_limit
 from hospitality.shared.errors import AppError
@@ -55,12 +58,13 @@ VOICE_DAILY_TRANSCRIPTS: Final = 100
 _DAY_SECONDS: Final = 86_400
 PARTS_HEADER: Final = "X-Voice-Parts"
 _NO_STORE: Final = {"Cache-Control": "no-store"}
-# Казахский — отдельной задачей (#1619).
-_LANGUAGE: Final = SpeechLanguage.RU
 
 
 class VoiceStatus(BaseModel):
+    """`voices` — языки «Прослушать» и подпись голоса, которую показывает экран (CC BY)."""
+
     available: bool
+    voices: dict[SpeechLanguage, str]
 
 
 class TranscriptView(BaseModel):
@@ -85,7 +89,9 @@ class SpeakBody(BaseModel):
         return self
 
 
-async def _actor(request: Request, csrf: Callable[[Request], None] | None) -> StaffContext:
+async def _actor(
+    request: Request, csrf: Callable[[Request], None] | None
+) -> tuple[StaffContext, TenantConfig]:
     if csrf is not None:
         csrf(request)
     staff = await mentor.any_role(request)
@@ -93,7 +99,7 @@ async def _actor(request: Request, csrf: Callable[[Request], None] | None) -> St
     if not mentor_voice.switched_on(config):
         raise HTTPException(status_code=404)
     ai_consent.require(staff, AiSection.MENTOR_VOICE)
-    return staff
+    return staff, config
 
 
 @contextmanager
@@ -134,19 +140,22 @@ async def _within_daily_limit(staff: StaffContext) -> None:
 async def voice_status(request: Request, response: Response) -> VoiceStatus:
     await _actor(request, None)
     response.headers.update(_NO_STORE)
-    return VoiceStatus(available=await get_speech().check())
+    speech = get_speech()
+    available = await speech.check()
+    return VoiceStatus(available=available, voices=dict(await speech.voices()) if available else {})
 
 
 @router.post("/transcribe", summary="«Ответить голосом»: звук — в текст поля (spec 0110 §5)")
 async def transcribe(request: Request, response: Response) -> TranscriptView:
-    staff = await _actor(request, require_audio_same_origin)
-    await mentor_voice.require_voiced_question(staff.user_id)
+    staff, config = await _actor(request, require_audio_same_origin)
+    await mentor_voice.require_voiced_question(staff.user_id, config)
     await _within_daily_limit(staff)
+    language = await mentor_voice.answer_language(staff.user_id, config)
     raise_body_limit(request, MAX_AUDIO_BYTES)
     audio = await request.body()
     with _speech_errors():
         transcript = await get_speech().transcribe(
-            audio, request.headers.get("content-type", ""), _LANGUAGE
+            audio, request.headers.get("content-type", ""), language
         )
     response.headers.update(_NO_STORE)
     return TranscriptView(text=transcript.text.strip()[:MAX_MESSAGE_CHARS])
@@ -158,14 +167,14 @@ async def transcribe(request: Request, response: Response) -> TranscriptView:
     response_class=Response,
 )
 async def speak(request: Request, body: SpeakBody) -> Response:
-    staff = await _actor(request, require_json_same_origin)
-    parts = await mentor_voice.spoken_parts(staff.user_id, body.target, body.article_number)
-    if body.part >= len(parts):
+    staff, config = await _actor(request, require_json_same_origin)
+    speech = await mentor_voice.spoken(staff.user_id, config, body.target, body.article_number)
+    if body.part >= len(speech.parts):
         raise mentor_voice.nothing_to_speak()
     with _speech_errors():
-        spoken = await get_speech().synthesize(parts[body.part], _LANGUAGE)
+        sound = await get_speech().synthesize(speech.parts[body.part], speech.language)
     return Response(
-        spoken.audio,
-        media_type=spoken.content_type,
-        headers={**_NO_STORE, PARTS_HEADER: str(len(parts))},
+        sound.audio,
+        media_type=sound.content_type,
+        headers={**_NO_STORE, PARTS_HEADER: str(len(speech.parts))},
     )

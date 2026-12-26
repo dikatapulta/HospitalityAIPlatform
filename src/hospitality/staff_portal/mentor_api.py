@@ -319,9 +319,8 @@ async def ask(request: Request, body: MessageBody, providers: Providers) -> Ment
 async def quiz_new(
     request: Request, body: QuizNewBody, providers: Providers
 ) -> MentorStreamResponse:
-    """«Новый вопрос» «Тренировки» потоком (§5.5); с голосом «Любая тема» — сначала
-    утверждённые главы (spec 0110 §3.2), по-казахски — сначала проверенные переводы (spec 0116
-    §5): казахского голоса пока нет."""
+    """«Новый вопрос» «Тренировки» потоком (§5.5); «Любая тема» по-казахски — сначала
+    проверенные переводы (spec 0116 §5), с голосом — утверждённые главы (spec 0110 §3.2)."""
     staff = await _actor(request)
     config = await mentor.require_section(staff)
     topic = mentor_quiz.QuizTopic(chapter_number=body.chapter_number, text=body.text)
@@ -332,7 +331,7 @@ async def quiz_new(
             staff.user_id,
             topic,
             providers=providers,
-            approved_first=language is mentor_words.RU and mentor_voice.open_for(staff, config),
+            approved_first=mentor_voice.open_for(staff, config),
             language=language,
         ),
         "quiz_question",

@@ -69,7 +69,7 @@ async def test_service_without_models_answers_unavailable(tmp_path: Path) -> Non
     async with _service(engines) as client:
         assert (await client.get("/health/live")).status_code == 200
         health = await client.get("/health")
-    assert (health.status_code, health.json()) == (503, {"status": "unavailable", "voices": []})
+    assert (health.status_code, health.json()) == (503, {"status": "unavailable", "voices": {}})
 
 
 async def test_loader_takes_a_voice_only_with_its_model_and_config(tmp_path: Path) -> None:
@@ -82,9 +82,35 @@ async def test_loader_takes_a_voice_only_with_its_model_and_config(tmp_path: Pat
 
     engines = load_engines(str(tmp_path))
 
-    assert engines.voices() == ["ru"]
+    assert engines.voices() == {"ru": ""}
     assert engines.voice_files["ru"].sample_rate == 22050
     assert engines.ready() is False  # без модели распознавания health — 503
+
+
+async def test_kazakh_voice_needs_its_credit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Казахские голоса — CC BY 4.0: без подписи автора голос не загружается, распознаванию
+    подпись не нужна. У русского (CC0) подпись необязательна."""
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    for language in ("ru", "kk"):
+        (voices / f"{language}.onnx").write_bytes(b"onnx")
+        (voices / f"{language}.onnx.json").write_text(json.dumps({"audio": {"sample_rate": 16000}}))
+    credit = voices / "kk.credit.txt"
+    for content in (None, b" \n", b"\xff\xfe"):
+        if content is not None:
+            credit.write_bytes(content)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="speech"):
+            assert load_engines(str(tmp_path)).voices() == {"ru": ""}
+        assert "part=credit_kk" in caplog.text
+
+    credit.write_text("raya, набор Kazakh_TTS — ISSAI,\n  CC BY 4.0\n", encoding="utf-8")
+    engines = load_engines(str(tmp_path))
+    assert engines.voices() == {"kk": "raya, набор Kazakh_TTS — ISSAI, CC BY 4.0", "ru": ""}
+    async with _service(engines) as client:
+        assert (await client.get("/health")).json()["voices"] == engines.voices()
 
 
 async def test_engines_without_models_refuse_every_call() -> None:
@@ -247,6 +273,24 @@ async def test_unexpected_synthesis_answer_is_unavailable(headers: dict[str, str
     port = _answering(lambda request: httpx.Response(200, headers=headers, content=b"RIFF"))
     with pytest.raises(SpeechUnavailableError):
         await port.synthesize("Статья 4.2.", SpeechLanguage.RU)
+
+
+@pytest.mark.parametrize(
+    ("content", "voices"),
+    [
+        (b"not json", {}),
+        (b"[]", {}),
+        (b'{"status": "ok"}', {}),
+        (b'{"voices": ["ru", "kk"]}', {}),
+        (b'{"voices": {"ru": "", "kk": null, "en": "x"}}', {SpeechLanguage.RU: ""}),
+    ],
+)
+async def test_unexpected_health_answer_means_no_voice(
+    content: bytes, voices: dict[SpeechLanguage, str]
+) -> None:
+    port = _answering(lambda request: httpx.Response(200, content=content))
+    assert await port.voices() == voices
+    assert await port.check() is True
 
 
 async def test_adapter_sends_language_and_audio_type() -> None:

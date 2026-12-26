@@ -54,8 +54,8 @@ class ServiceEnginesOnFake:
     def ready(self) -> bool:
         return not self.fake.unavailable
 
-    def voices(self) -> list[str]:
-        return [language.value for language in SpeechLanguage]
+    def voices(self) -> dict[str, str]:
+        return {language.value: credit for language, credit in self.fake.voice_credits.items()}
 
     async def transcribe(self, audio: bytes, audio_type: str, language: str) -> Recognized:
         with _as_service_errors():

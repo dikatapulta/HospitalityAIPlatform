@@ -118,3 +118,6 @@ def test_language_of_a_stored_verdict() -> None:
     assert verdict_language("**Баға: қате**\nЖоқ.") is LearnerLanguage.KK
     assert verdict_language("Оценка: неверно\n«Баға» — нет.") is LearnerLanguage.RU
     assert verdict_language("Не хватило приветствия.") is LearnerLanguage.RU
+    # Модель пропустила строку оценки: казахский текст русскому голосу не отдаём.
+    assert verdict_language("Алдымен амандасу керек еді.") is LearnerLanguage.KK
+    assert verdict_language("Оценка: верно\nПо-казахски это «қонақ».") is LearnerLanguage.RU

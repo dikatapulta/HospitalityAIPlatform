@@ -6,6 +6,8 @@
 (#1616).
 """
 
+# ruff: noqa: F811
+
 from __future__ import annotations
 
 import uuid
@@ -13,15 +15,18 @@ import uuid
 import pytest
 
 from hospitality.ai.mentor.tests.conftest import CODEX, codex_files
-from hospitality.integrations.speech.fake import DEFAULT_TRANSCRIPT
+from hospitality.integrations.speech.fake import DEFAULT_TRANSCRIPT, DEFAULT_VOICES
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.config import mutate_tenant_config
 from hospitality.platform.models import AiRecipient
 from hospitality.platform.staff_team import set_member_ai_consents
 from hospitality.shared.db import platform_session_scope, utc_now
-from hospitality.staff_portal.mentor_voice import TEXTS
+from hospitality.shared.ports.speech import SpeechLanguage
+from hospitality.shared.tenancy import tenant_context
+from hospitality.staff_portal.mentor_words import KK, RU, VOICE
 from tests.browser.chrome import Tab
 from tests.browser.live import Live
+from tests.browser.test_mentor_language import kazakh_hotel  # noqa: F401  (фикстура-реимпорт)
 from tests.browser.test_staff_paths import staff_login
 
 pytestmark = pytest.mark.browser
@@ -36,6 +41,7 @@ MICROPHONE = """
   const RealAudio = window.Audio;
   window.Audio = function () { window.__player = new RealAudio(); return window.__player; };
 """
+TEXTS = VOICE[RU]
 STATUS = 'document.querySelector("#voice-status").textContent'
 ANSWER, LISTEN = "#voice-answer", ".mentor-msg .mentor-listen"
 CHAPTER = "### Глава 2. Администратор"
@@ -131,3 +137,58 @@ def test_answer_by_voice_and_listen(tab: Tab, live: Live) -> None:
     assert tab.eval(f'document.querySelector("{LISTEN}").hidden')
     assert tab.eval('!document.querySelector("#mentor-form").hidden')
     assert not tab.eval('document.querySelector("#mentor-send").disabled')
+
+
+# Сервис речи, у которого казахский голос не поставлен, — ответ `GET …/voice` вкладке.
+NO_KAZAKH_VOICE = """
+  const realFetch = window.fetch;
+  window.fetch = async (url, options) => String(url).endsWith("/api/mentor/voice")
+    ? new Response('{"available": true, "voices": {"ru": ""}}') : realFetch(url, options);
+"""
+
+
+def test_kazakh_voice_is_credited_and_its_absence_hides_listen(
+    tab: Tab, kazakh_hotel: Live
+) -> None:
+    """«Кодекс» (spec 0116 §7): статья 1 — по-казахски, статья 3 той же главы — по-русски."""
+    live = kazakh_hotel
+    manager = uuid.UUID(live.staff[0]["user_id"])
+
+    async def prepare() -> None:
+        async with platform_session_scope() as session:
+            await mutate_tenant_config(
+                session,
+                live.tenant_id,
+                lambda config: config.model_copy(update={"mentor_voice_enabled": True}),
+            )
+        await set_member_ai_consents(
+            manager,
+            live.tenant_id,
+            [AiRecipient.OPENAI, AiRecipient.VOICE],
+            actor_user_id=manager,
+        )
+        with tenant_context(live.tenant_id):
+            await mentor_api.set_learner_language(manager, mentor_api.LearnerLanguage.KK)
+
+    def hidden(article: str) -> bool:
+        button = f"document.querySelector('.mentor-listen[data-article=\"{article}\"]')"
+        return bool(tab.eval(f"{button}.hidden"))
+
+    live.check(prepare)
+    staff_login(tab, live)
+    codex = f"{live.base}/staff/{live.slug}/mentor/codex"
+    credit = 'document.querySelector("#voice-credit")'
+    for _ in range(8):  # кэш конфига другого процесса
+        tab.goto(codex)
+        if tab.eval("Boolean(document.querySelector('.mentor-listen[data-language=\"kk\"]'))"):
+            break
+        tab.sleep(1)
+    tab.wait(f"!{credit}.hidden")
+    said = VOICE[KK]["credit"].replace("{credit}", DEFAULT_VOICES[SpeechLanguage.KK])
+    assert tab.eval(f"{credit}.textContent") == said
+    assert (hidden("1"), hidden("3")) == (False, False)
+
+    tab.init_script(NO_KAZAKH_VOICE)
+    tab.goto(codex)
+    tab.wait("!document.querySelector('.mentor-listen[data-article=\"3\"]').hidden")
+    assert hidden("1") and tab.eval(f"{credit}.hidden")

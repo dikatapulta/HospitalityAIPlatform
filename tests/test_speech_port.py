@@ -75,6 +75,7 @@ ADAPTERS: dict[str, Callable[[], SpeechUnderTest]] = {
 
 _ANSWER = "Гостя встречаю у двери и предлагаю меню"
 _ARTICLE = "Статья 4.2. Официант подходит к столу в течение двух минут."
+_CREDIT = "raya, набор Kazakh_TTS — ISSAI, CC BY 4.0"
 
 
 @pytest.fixture(params=sorted(ADAPTERS))
@@ -214,6 +215,25 @@ async def test_synthesize_accepts_text_at_the_limit(subject: SpeechUnderTest) ->
     assert result.audio
 
 
+# --- Голоса (spec 0116 §7) --------------------------------------------------------
+
+
+async def test_voices_name_languages_and_credits(subject: SpeechUnderTest) -> None:
+    subject.engine.voice_credits = {SpeechLanguage.RU: "", SpeechLanguage.KK: _CREDIT}
+    assert await subject.port.voices() == {SpeechLanguage.RU: "", SpeechLanguage.KK: _CREDIT}
+
+
+async def test_language_without_a_voice_is_heard_but_not_spoken(subject: SpeechUnderTest) -> None:
+    subject.engine.voice_credits = {SpeechLanguage.RU: ""}
+    assert await subject.port.voices() == {SpeechLanguage.RU: ""}
+    with pytest.raises(SpeechUnavailableError) as caught:
+        await subject.port.synthesize(_ARTICLE, SpeechLanguage.KK)
+    assert not isinstance(caught.value, SpeechBusyError)
+    assert (await subject.port.synthesize(_ARTICLE, SpeechLanguage.RU)).audio
+    heard = await subject.port.transcribe(_wav(1.0), "audio/wav", SpeechLanguage.KK)
+    assert heard.text == _ANSWER
+
+
 # --- Отказ сервиса и health -----------------------------------------------------
 
 
@@ -225,6 +245,7 @@ async def test_unavailable_service_raises_and_check_reports_it(subject: SpeechUn
     with pytest.raises(SpeechUnavailableError):
         await subject.port.synthesize(_ARTICLE, SpeechLanguage.RU)
     assert await subject.port.check() is False
+    assert await subject.port.voices() == {}
 
 
 async def test_busy_service_raises_busy_error(subject: SpeechUnderTest) -> None:

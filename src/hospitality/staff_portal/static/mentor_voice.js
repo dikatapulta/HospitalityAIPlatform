@@ -3,7 +3,9 @@
  *
  * Состояние — #mentor-voice-state (staff_portal/mentor_voice.page_context): адрес, тексты,
  * предел записи и что открыто. Кнопки видны, пока отвечает сервис речи; отказал — скрыты,
- * занятие идёт текстом, а со следующим вопросом спрашиваем сервис снова.
+ * занятие идёт текстом, а со следующим вопросом спрашиваем сервис снова. «Прослушать» — только
+ * у текста, на языке которого есть голос (data-language, spec 0116 §7); подпись этого голоса —
+ * строкой #voice-credit: лицензия казахских голосов велит назвать автора.
  *
  * Микрофон включён, только пока идёт ответ: «Стоп», предел времени, уход со страницы и
  * любой другой шаг его выключают. Звук в браузере не сохраняется, текст кладётся в поле —
@@ -21,11 +23,13 @@
   var statusLine = document.getElementById("voice-status");
   var answerButton = document.getElementById("voice-answer");
   var listenTemplate = document.getElementById("voice-listen");
+  var creditLine = document.getElementById("voice-credit");
 
   var available = false;
+  var voices = {};       /* язык → подпись голоса; языка нет — читать на нём некому */
   var asked = false;     /* сервис речи уже спрашивали — на этой странице */
   var stage = "";
-  var shown = null;      /* { button, target, approved } — вопрос или разбор «Тренировки» */
+  var shown = null;      /* { target, approved, button } — вопрос или разбор «Тренировки» */
   var spent = false;     /* дневной лимит голосовых ответов выбран */
   var playing = null;    /* { button, stop } — что звучит */
   var recording = null;  /* идущая запись или её распознавание */
@@ -63,18 +67,26 @@
       answerButton.hidden = !(available && canRecord && !spent && stage === "answer" &&
         shown && shown.target === "question" && shown.approved);
     }
-    if (shown && shown.button) shown.button.hidden = !available || stage === "wait";
-    document.querySelectorAll(".mentor-listen[data-article]").forEach(function (button) {
-      button.hidden = !available;
+    var heard = false;
+    var credits = [];
+    document.querySelectorAll(".mentor-listen").forEach(function (button) {
+      var credit = available ? voices[button.dataset.language] : undefined;
+      button.hidden = credit === undefined || stage === "wait";
+      if (credit !== undefined) heard = true;
+      if (credit && credits.indexOf(credit) < 0) credits.push(credit);
     });
-    if (!chat && statusLine) statusLine.hidden = !available;
+    if (!chat && statusLine) statusLine.hidden = !heard;
+    creditLine.hidden = !credits.length;
+    creditLine.textContent = texts.credit.split("{credit}").join(credits.join("; "));
   }
 
   async function checkService() {
     asked = true;
     try {
       var response = await fetch(state.api);
-      available = response.ok && (await response.json()).available === true;
+      var answer = response.ok ? await response.json() : {};
+      available = answer.available === true;
+      voices = answer.voices || {};
     } catch (error) {
       available = false;
     }
@@ -306,15 +318,17 @@
 
   /* ---------- «Тренировка» ---------- */
 
-  function show(message, target, approved) {
+  /* `text` — что показано: approved и language события `done` или состояния страницы. */
+  function show(message, target, text) {
     if (shown && shown.button) shown.button.remove();
     var button = null;
-    if (approved) {
+    if (text.approved) {
       button = listenTemplate.content.firstElementChild.cloneNode(true);
+      button.dataset.language = text.language;
       button.addEventListener("click", function () { listen(button, target, null); });
       message.appendChild(button);
     }
-    shown = { button: button, target: target, approved: approved };
+    shown = { button: button, target: target, approved: text.approved };
     filled = null;
     /* Сервис отказал на прошлом вопросе — вдруг уже отвечает. */
     if (asked && !available) checkService();
@@ -342,7 +356,7 @@
     window.addEventListener("pagehide", cancelRecording);
     var messages = chat.log.querySelectorAll(".mentor-msg-bot");
     if (state.shown && messages.length) {
-      show(messages[messages.length - 1], state.shown.target, state.shown.approved);
+      show(messages[messages.length - 1], state.shown.target, state.shown);
     }
     stage = chat.isOpen() ? "answer" : "after";
   } else {

@@ -1,9 +1,10 @@
 """Язык занятия «Русский · Қазақша» в кабинете (spec 0116 §5, §10 PR 2; issue #1619).
 
 Каждая строка таблицы §5 на «Кодексе», «Тренировке» и «Уроке дня», переключатель и его права,
-отметка «Неточность» под казахским текстом, голос молчит, флаг выключен — всё по-русски. Модель —
-Fake-адаптеры: ни одного платного вызова. Кодекс — из `modules/mentor/tests`: у статьи 1 перевод
-проверен, у статьи 2 — нет, у статьи 3 его нет вовсе, глава статьи 4 — проект.
+отметка «Неточность» под казахским текстом, флаг выключен — всё по-русски. Голос — рядом, в
+`test_mentor_voice_kazakh.py`. Модель — Fake-адаптеры: ни одного платного вызова. Кодекс — из
+`modules/mentor/tests`: у статьи 1 перевод проверен, у статьи 2 — нет, у статьи 3 его нет вовсе,
+глава статьи 4 — проект.
 """
 
 # ruff: noqa: F811
@@ -24,7 +25,7 @@ from hospitality.modules.mentor import api as mentor_api
 from hospitality.modules.mentor.tests.conftest import check_translations, message
 from hospitality.modules.mentor.tests.test_kazakh_lessons import CODEX, KK_FIXED
 from hospitality.platform.config import mutate_tenant_config
-from hospitality.platform.models import AiRecipient, StaffRole
+from hospitality.platform.models import StaffRole
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import mentor_words
@@ -41,7 +42,6 @@ from hospitality.staff_portal.tests.test_mentor import (  # noqa: F401  (фик�
     _post,
     portal,
 )
-from tests.test_staff_auth import create_staff_user, unique_login
 
 KAZAKH = re.compile("[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")
 SURAQ = "Қонақ келді, ал сіз телефонмен сөйлесіп тұрсыз. Не істейсіз?"
@@ -360,39 +360,16 @@ async def test_flag_under_kazakh_text_is_counted_apart(
     assert "1 сотрудник · в казахском тексте — 2 сотрудника" in page
 
 
-async def test_voice_is_silent_in_kazakh(portal: Portal, portal_hotel: PortalHotel) -> None:
-    """Казахского голоса пока нет (PR 3): кнопок нет, а русский голос казахский текст не читает."""
-    await _kazakh_hotel(portal_hotel)
-    await _configure(portal_hotel.tenant_id, mentor_voice_enabled=True)
-    login = unique_login()
-    await create_staff_user(
-        login,
-        tenant_id=portal_hotel.tenant_id,
-        role=StaffRole.STAFF,
-        ai_consents=(AiRecipient.OPENAI, AiRecipient.VOICE),
-    )
-    await submit_login(portal.client, login)
-    assert "mentor-voice-state" in await _page(portal, "/quiz")
-    await _choose(portal, "kk")
-    for tab in ("/quiz", "/codex"):
-        assert "mentor-voice-state" not in await _page(portal, tab), tab
-
-    async def spoken(target: str) -> tuple[int, str]:
-        response = await _post(portal.client, "/voice/speak", {"target": target})
-        return response.status_code, response.json()["error"]["code"]
-
-    *_, (_, done) = await _turn(portal, "/quiz/new", {}, SURAQ)
-    assert done["approved"] is False
-    assert await spoken("question") == (409, "ERR-MENTOR-008")
-    await _choose(portal, "ru")  # казахский вопрос открыт, а язык уже русский
-    match = re.search(r'id="mentor-voice-state">(.*?)</script>', await _page(portal, "/quiz"), re.S)
-    assert match is not None and json.loads(match.group(1))["shown"] is None
-    await _turn(portal, "/quiz/answer", {"message": "Жауап"}, QATE)
-    assert await spoken("verdict") == (409, "ERR-MENTOR-008")
-
-
 @pytest.mark.parametrize(
-    "words", [mentor_words.QUIZ, mentor_words.LESSON, mentor_words.FLAG, mentor_words.ERRORS]
+    "words",
+    [
+        mentor_words.QUIZ,
+        mentor_words.LESSON,
+        mentor_words.VOICE,
+        mentor_words.SPOKEN,
+        mentor_words.FLAG,
+        mentor_words.ERRORS,
+    ],
 )
 def test_both_languages_have_the_same_words(words: mentor_words.Words) -> None:
     """Ключи и подстановки двух языков совпадают: пропавшая строка вышла бы пустой кнопкой."""

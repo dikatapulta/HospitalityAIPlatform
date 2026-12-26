@@ -3,9 +3,10 @@
 Сервис — `ops/speech/` (протокол — его README): `POST /transcribe?language=` со звуком в
 теле и его типом в `Content-Type` — JSON с текстом и длительностью; `POST /synthesize?language=`
 с текстом UTF-8 — звук и длительность в заголовке; `GET /health` — 200, когда модель
-распознавания загружена. Ответы сервиса — в исключения порта: 422 с причиной —
-`SpeechAudioRejectedError`, 429 — `SpeechBusyError`, нет ответа, таймаут и любой другой
-ответ — `SpeechUnavailableError`. Ни звук, ни текст в сообщения исключений не попадают.
+распознавания загружена, в теле `voices` — языки с голосом и подписи голосов. Ответы сервиса —
+в исключения порта: 422 с причиной — `SpeechAudioRejectedError`, 429 — `SpeechBusyError`, нет
+ответа, таймаут и любой другой ответ — `SpeechUnavailableError`. Ни звук, ни текст в сообщения
+исключений не попадают.
 
 Таймаут — `SPEECH_TIMEOUT_SECONDS`: минуту ответа процессор распознаёт десятки секунд,
 а ответ кабинету Cloudflare обрывает через 100 с. Прокси окружения не используются:
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from typing import Final, cast, get_args
 
 import httpx
@@ -90,13 +92,28 @@ class LocalHttpSpeechAdapter:
             raise SpeechUnavailableError("speech service sent malformed audio")
         return SynthesizedSpeech(audio=body, content_type=content_type, duration_seconds=duration)
 
+    async def voices(self) -> Mapping[SpeechLanguage, str]:
+        health = await self._health()
+        if health is None:
+            return {}
+        try:
+            answered = json.loads(health.content)["voices"]
+            credits = {language: answered.get(language.value) for language in SpeechLanguage}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return {}
+        return {language: credit for language, credit in credits.items() if isinstance(credit, str)}
+
     async def check(self) -> bool:
+        return await self._health() is not None
+
+    async def _health(self) -> httpx.Response | None:
+        """Ответ живого сервиса; не ответил или модели распознавания нет — `None`."""
         try:
             async with self._client(_CHECK_TIMEOUT_SECONDS) as client:
                 response = await client.get(f"{self._base_url}/health")
         except httpx.HTTPError:
-            return False
-        return response.status_code == 200
+            return None
+        return response if response.status_code == 200 else None
 
     def _client(self, timeout: float) -> httpx.AsyncClient:
         return httpx.AsyncClient(

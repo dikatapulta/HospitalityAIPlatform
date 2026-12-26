@@ -88,18 +88,11 @@ class QuizStep(MentorStep):
 
 class QuizDone(MentorDone):
     """Конец хода «Тренировки». `approved` — глава статьи утверждена (`CodexApproval.approves`):
-    вопрос и разбор можно слушать, на вопрос — ответить голосом. Казахский — пока только
-    текстом: казахского голоса нет (spec 0116 §7, PR 3)."""
+    вопрос и разбор можно слушать, на вопрос — ответить голосом. `language` — язык этого
+    текста: на нём его и читают вслух (spec 0116 §7)."""
 
     approved: bool
-
-
-def _speakable(
-    article: mentor.CodexArticleRead,
-    approval: mentor.CodexApproval,
-    language: mentor.LearnerLanguage,
-) -> bool:
-    return language is mentor.LearnerLanguage.RU and approval.approves(article.chapter_number)
+    language: mentor.LearnerLanguage
 
 
 def question_request(
@@ -186,7 +179,12 @@ async def new_quiz_question(
     )
     logger.info("mentor_quiz_question_asked", article_number=article.number, language=taught.value)
     approval = await mentor.codex_approval()
-    yield QuizDone(answer=question, sources=[], approved=_speakable(article, approval, taught))
+    yield QuizDone(
+        answer=question,
+        sources=[],
+        approved=approval.approves(article.chapter_number),
+        language=taught,
+    )
 
 
 async def _pick_article(
@@ -287,5 +285,6 @@ async def check_quiz_answer(
     yield QuizDone(
         answer=verdict,
         sources=[source_of(article, approval, asked.language)],
-        approved=_speakable(article, approval, asked.language),
+        approved=approval.approves(article.chapter_number),
+        language=asked.language,
     )
