@@ -1,4 +1,5 @@
-"""«Тренировка» (spec 0048 §5.5, §11): вопрос по статье, проверка, разбор оценки."""
+"""«Тренировка» (spec 0048 §5.5, §11): вопрос по статье и проверка; разбор оценки —
+`test_grades.py`, казахский — `test_kazakh_lessons.py`."""
 
 from __future__ import annotations
 
@@ -20,7 +21,6 @@ from hospitality.ai.mentor.quiz import (
     check_quiz_answer,
     check_request,
     new_quiz_question,
-    parse_grade,
 )
 from hospitality.ai.mentor.tests.conftest import codex_files, providers
 from hospitality.ai.prompts import load_prompt
@@ -47,21 +47,6 @@ async def _quiz_answers() -> list[tuple[uuid.UUID, str, str, str]]:
         return [(row[0], row[1], row[2], row[3]) for row in rows]
 
 
-@pytest.mark.parametrize(
-    ("verdict", "grade"),
-    [
-        ("Оценка: верно\nВсё так.", mentor.QuizGrade.CORRECT),
-        ("Оценка: частично верно\nНе хватило.", mentor.QuizGrade.PARTIAL),
-        ("Оценка: неверно\nНет.", mentor.QuizGrade.WRONG),
-        ("**Оценка:** Частично верно", mentor.QuizGrade.PARTIAL),
-        ("Хороший ответ. Оценка: верно", None),
-        ("", None),
-    ],
-)
-def test_parse_grade(verdict: str, grade: mentor.QuizGrade | None) -> None:
-    assert parse_grade(verdict) == grade
-
-
 @pytest.mark.usefixtures("mentor_enabled")
 async def test_question_then_check_counts_the_grade(hotel: tuple[uuid.UUID, uuid.UUID]) -> None:
     tenant_id, user_id = hotel
@@ -77,7 +62,8 @@ async def test_question_then_check_counts_the_grade(hotel: tuple[uuid.UUID, uuid
         # В главе 2 тренировочная (от 250 знаков) — только статья 2.
         assert request.messages[0].content.startswith("[Статья 2] Глава 2. Администратор")
         assert request.purpose == "mentor"
-        assert await mentor.active_quiz_question(user_id) == ("2", QUESTION)
+        open_question = await mentor.active_quiz_question(user_id)
+        assert open_question == mentor.QuizQuestion(article_number="2", text=QUESTION)
 
         checking = providers(answer="Оценка: частично верно\nНе хватило приветствия [Статья 2].")
         done = await _done(check_quiz_answer(user_id, "Закончу звонок.", providers=checking))

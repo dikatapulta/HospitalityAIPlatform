@@ -2,8 +2,9 @@
 
 То же, что рунбук subject-requests-staff §5 удаляет по обращению: диалоги «Спросить»,
 «Тренировка» и «Урок дня» (реплики — каскадом), оценки «Тренировки», экзамены, отметки
-«Неточность в статье», расписание повторений и дни урока (spec 0114 §10). Идеи и интервью
-остаются — это предложения отелю, их тексты уходят своим сроком.
+«Неточность в статье», расписание повторений и дни урока (spec 0114 §10), выбранный язык
+занятия (spec 0116 §9). Идеи и интервью остаются — это предложения отелю, их тексты уходят
+своим сроком.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Any, cast
 from sqlalchemy import delete
 from sqlalchemy.engine import CursorResult
 
+from hospitality.modules.mentor.learner import MentorLearnerSettings
 from hospitality.modules.mentor.lesson_models import MentorLessonDay, MentorLessonItem
 from hospitality.modules.mentor.models import (
     ConversationMode,
@@ -44,6 +46,7 @@ async def delete_erased_staff_learning(user_ids: Collection[uuid.UUID]) -> int:
         delete(MentorArticleFlag).where(MentorArticleFlag.user_id.in_(user_ids)),
         delete(MentorLessonItem).where(MentorLessonItem.user_id.in_(user_ids)),
         delete(MentorLessonDay).where(MentorLessonDay.user_id.in_(user_ids)),
+        delete(MentorLearnerSettings).where(MentorLearnerSettings.user_id.in_(user_ids)),
     )
     deleted = 0
     async with session_scope() as session:

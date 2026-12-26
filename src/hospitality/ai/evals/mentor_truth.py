@@ -30,7 +30,7 @@ import os
 import sys
 import textwrap
 import uuid
-from collections.abc import AsyncGenerator, Iterable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
 from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime
@@ -63,7 +63,8 @@ from hospitality.ai.gateway.providers import provider_for_model, streaming_provi
 from hospitality.ai.mentor.ask import NO_RULE_TEXT, answer_request, ask
 from hospitality.ai.mentor.codex_upload import upload_codex
 from hospitality.ai.mentor.common import MentorDone, MentorProviders
-from hospitality.ai.mentor.quiz import check_request, parse_grade
+from hospitality.ai.mentor.grades import parse_grade
+from hospitality.ai.mentor.quiz import check_request
 from hospitality.modules.mentor import api as mentor
 from hospitality.platform.models import Tenant, User
 from hospitality.shared.config import get_settings
@@ -172,7 +173,11 @@ async def run_check(
     request = check_request(article, question=question, answer=case.answer)
     verdict = (await gateway.complete(request, provider=models.chat)).text.strip()
     outcome = check_outcome(
-        case, grade=parse_grade(verdict), verdict=verdict, question=question, article=article
+        case,
+        grade=parse_grade(verdict),
+        verdict=verdict,
+        question=question,
+        article_text=article.full_text,
     )
     return outcome, verdict
 
@@ -204,7 +209,7 @@ async def run(models: Models, repeat: int, cases: Iterable[Case] | None = None) 
     chosen: list[Case] = [*ASK_CASES, *CHECK_CASES] if cases is None else list(cases)
     report = Report.of(await asyncio.gather(*(one(case) for case in chosen * repeat)))
     with tenant_context(tenant_id):
-        await _print_total(report, started)
+        await print_total(report, started)
     return report
 
 
@@ -214,19 +219,26 @@ def _print(case: Case, outcome: Outcome, text: str) -> None:
     print(f"\n  {title}\n  {mark}\n{textwrap.indent(text, '    ')}")
 
 
-async def _print_total(report: Report, started: datetime) -> None:
+async def print_total(report: Report, started: datetime) -> None:
     spent = await gateway.spend_usd_between(created_after=started, created_before=utc_now())
     tally = {str(verdict): count for verdict, count in report.tally.items()}
     print(f"\n  итог: {tally}; стоимость ${spent:.4f}")
     print(
         f"  выдумок {report.tally[Verdict.INVENTED]} (порог 0); ложных отказов "
         f"{report.false_refusals:.1%} из {report.covered} (порог {MAX_FALSE_REFUSALS:.0%})"
+        if report.covered
+        else f"  выдумок {report.tally[Verdict.INVENTED]} (порог 0)"
     )
     print(f"  порог {'выполнен' if report.passed else 'НЕ выполнен'}; тексты прочесть глазами")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+def cli(
+    title: str,
+    plan: Callable[[str, int], tuple[int, Decimal]],
+    run: Callable[[Models, int], Awaitable[Report]],
+) -> None:
+    """Командная строка набора — общая с `mentor_kazakh`: план, потолок, прогон, код выхода."""
+    parser = argparse.ArgumentParser(description=title)
     parser.add_argument("--repeat", type=int, default=1, help="повторов каждого сценария")
     parser.add_argument("--ceiling", type=Decimal, default=Decimal("0.30"), help="потолок, $")
     parser.add_argument("--plan", action="store_true", help="число вызовов и цена, без вызовов")
@@ -248,8 +260,15 @@ def main() -> None:
     except ValueError as error:  # нет ключа, модели нет в прайс-листе или она без потока
         sys.exit(f"{model}: {error}")
     models = Models(chat=chat, streaming=streaming)
-    report = asyncio.run(run(models, repeat))
-    sys.exit(0 if report.passed else 1)
+
+    async def started() -> Report:
+        return await run(models, repeat)
+
+    sys.exit(0 if asyncio.run(started()).passed else 1)
+
+
+def main() -> None:
+    cli("Набор «правда» «Наставника» (spec 0110 §6)", plan, run)
 
 
 if __name__ == "__main__":

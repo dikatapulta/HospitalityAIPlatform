@@ -87,6 +87,7 @@ from hospitality.staff_portal import (
     mentor_api,
     mentor_assign_api,
     mentor_flag_api,
+    mentor_language_api,
     mentor_lesson_api,
     mentor_pages,
     mentor_translation_api,
@@ -272,6 +273,7 @@ router.include_router(push_api.router)
 router.include_router(mentor_api.router)
 router.include_router(mentor_assign_api.router)
 router.include_router(mentor_flag_api.router)
+router.include_router(mentor_language_api.router)
 router.include_router(mentor_lesson_api.router)
 router.include_router(mentor_translation_api.router)
 router.include_router(mentor_voice_api.router)

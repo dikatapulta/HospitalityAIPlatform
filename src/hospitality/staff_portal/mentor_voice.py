@@ -20,6 +20,7 @@ import re
 import uuid
 from typing import Any, Final
 
+from hospitality.ai.mentor.grades import verdict_language
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
@@ -91,13 +92,20 @@ def open_for(staff: StaffContext, config: TenantConfig | None) -> bool:
     return switched_on(config) and ai_consent.has(staff, AiSection.MENTOR_VOICE)
 
 
-async def page_context(staff: StaffContext, config: TenantConfig, tab: str) -> dict[str, Any]:
+async def page_context(
+    staff: StaffContext, config: TenantConfig, tab: str, language: mentor_api.LearnerLanguage
+) -> dict[str, Any]:
     """Состояние для `static/mentor_voice.js` на «Тренировке» и «Кодексе»; голоса нет — пусто.
 
     `shown` — что сейчас открыто в «Тренировке»: вопрос или последний разбор, и утверждена ли
     глава его статьи. Отвечает ли сервис речи, страница узнаёт сама (`GET …/voice`): проверка
     при лежащем сервисе ждала бы секунды и держала бы всю страницу.
+
+    Выбран казахский — кнопок нет: русский голос читал бы казахский текст (spec 0116 §7; голос и
+    распознавание по-казахски — PR 3 той спеки).
     """
+    if language is not mentor_api.LearnerLanguage.RU:
+        return {}
     if tab not in VOICE_TABS or not open_for(staff, config):
         return {}
     state: dict[str, Any] = {
@@ -118,10 +126,14 @@ async def _shown(user_id: uuid.UUID) -> dict[str, Any] | None:
     if conversation is None:
         return None
     if conversation.quiz_question is not None:
+        if conversation.quiz_language is not mentor_api.LearnerLanguage.RU:
+            return None
         target, number = VoiceTarget.QUESTION, conversation.quiz_article_number
     else:
         # Проверка могла оборваться: разбор — только последняя реплика, а не прошлый.
         last = conversation.messages[-1].cited_articles if conversation.messages else []
+        if last and _kazakh(conversation.messages[-1].text):
+            return None
         target, number = VoiceTarget.VERDICT, last[0] if last else None
     if number is None:
         return None
@@ -136,6 +148,10 @@ def _verdict(conversation: mentor_api.ConversationRead) -> tuple[str | None, str
         if message.role is mentor_api.MessageRole.ASSISTANT and message.cited_articles:
             return message.cited_articles[0], message.text
     return None, ""
+
+
+def _kazakh(verdict: str) -> bool:
+    return verdict_language(verdict) is mentor_api.LearnerLanguage.KK
 
 
 async def _approved(article: mentor_api.CodexArticleRead) -> bool:
@@ -160,8 +176,15 @@ def nothing_to_speak() -> AppError:
 
 async def require_voiced_question(user_id: uuid.UUID) -> None:
     """Голосом отвечают только на открытый вопрос (ERR-MENTOR-003) утверждённой главы."""
-    number, _ = await mentor_api.active_quiz_question(user_id)
-    await _spoken_article(number)
+    await _spoken_article((await _russian_question(user_id)).article_number)
+
+
+async def _russian_question(user_id: uuid.UUID) -> mentor_api.QuizQuestion:
+    """Открытый вопрос, если он по-русски: казахский — только текстом (spec 0116 §7)."""
+    question = await mentor_api.active_quiz_question(user_id)
+    if question.language is not mentor_api.LearnerLanguage.RU:
+        raise nothing_to_speak()
+    return question
 
 
 async def spoken_parts(
@@ -179,15 +202,17 @@ async def spoken_parts(
             )
         )
     if target is VoiceTarget.QUESTION:
-        number, question = await mentor_api.active_quiz_question(user_id)
-        article = await _spoken_article(number)
+        question = await _russian_question(user_id)
+        article = await _spoken_article(question.article_number)
         return split_parts(
             SPOKEN_QUESTION.format(
-                number=article.number, title=article.title, question=plain(question)
+                number=article.number, title=article.title, question=plain(question.text)
             )
         )
     conversation = await mentor_api.get_conversation(user_id, mentor_api.ConversationMode.QUIZ)
     cited, verdict = _verdict(conversation) if conversation else (None, "")
+    if _kazakh(verdict):
+        raise nothing_to_speak()
     article = await _spoken_article(cited)
     return split_parts(
         SPOKEN_VERDICT.format(

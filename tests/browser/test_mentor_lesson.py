@@ -19,7 +19,7 @@ from hospitality.platform.config import mutate_tenant_config
 from hospitality.platform.models import AiRecipient
 from hospitality.platform.staff_team import set_member_ai_consents
 from hospitality.shared.db import platform_session_scope
-from hospitality.staff_portal import mentor_lesson
+from hospitality.staff_portal import mentor_words
 from tests.browser.chrome import Tab
 from tests.browser.live import Live
 from tests.browser.test_staff_paths import staff_login
@@ -31,10 +31,20 @@ STEP = {
     "number": 1,
     "total": 1,
     "article_number": "2",
+    "article_label": "Статья 2",
     "article_title": "Встреча гостя у стойки",
     "rule": {"text": RULE, "source": "стандарт службы приёма."},
+    "language": "ru",
+    "untranslated": False,
 }
-SOURCE = {"number": "2", "title": "Встреча гостя у стойки", "anchor": "st-2", "unapproved": False}
+SOURCE = {
+    "number": "2",
+    "label": "Статья 2",
+    "title": "Встреча гостя у стойки",
+    "language": "ru",
+    "anchor": "st-2",
+    "unapproved": False,
+}
 
 
 def _frames(*events: tuple[str, dict[str, object]]) -> str:
@@ -152,8 +162,9 @@ def test_lesson_goes_from_the_rule_to_the_finish(tab: Tab, lesson_hotel: Live) -
     tab.tap("#mentor-send")
     tab.wait(_visible("#lesson-finish"))
     assert tab.eval('document.querySelector(".mentor-grade").textContent') == "Частично верно"
-    assert tab.eval('document.querySelector("#lesson-finish").textContent') == (
-        mentor_lesson.FINISHED
+    assert (
+        tab.eval('document.querySelector("#lesson-finish").textContent')
+        == (mentor_words.LESSON[mentor_words.RU]["finished"])
     )
     assert not tab.eval(_visible(".mentor-composer"))
     assert tab.eval("window.__sent") == [

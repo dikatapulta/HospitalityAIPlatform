@@ -25,7 +25,7 @@ from hospitality.platform.models import AiRecipient, StaffRole
 from hospitality.platform.staff_team import set_member_ai_consents
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import mentor_lesson
+from hospitality.staff_portal import mentor_lesson, mentor_words
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_mentor import (  # noqa: F401  (фикстура-реимпорт)
     API,
@@ -45,6 +45,7 @@ from hospitality.staff_portal.tests.test_mentor_assign import (
 )
 
 ASSIGN = "/lesson/assignments"
+WORDS = mentor_words.LESSON[mentor_words.RU]
 QUESTION = "Гость подходит, пока вы говорите по телефону. Что вы сделаете?"
 RULE_CODEX = f"""Название: Кодекс отеля «Тест»
 # Служба приёма
@@ -158,7 +159,7 @@ async def test_banner_leads_to_the_lesson_until_it_is_passed(
 
     await _employee(portal, portal_hotel, "housekeeping")
     assert "Урок дня —" not in await _page(portal, "")
-    assert mentor_lesson.NOT_ASSIGNED in await _page(portal)
+    assert WORDS["not_assigned"] in await _page(portal)
 
     await _employee(portal, portal_hotel, "reception")
     for tab in ("", "/quiz", "/codex"):
@@ -172,7 +173,7 @@ async def test_banner_leads_to_the_lesson_until_it_is_passed(
     assert (await _answer(portal, "Оценка: неверно\nНет."))["completed"] is True
     assert "Урок дня —" not in await _page(portal, "")
     page = await _page(portal)
-    assert f'role="status">{mentor_lesson.FINISHED}</p>' in page
+    assert f'role="status">{WORDS["finished"]}</p>' in page
     assert _state(page)["waiting"] is False
 
 
@@ -193,8 +194,11 @@ async def test_rule_on_the_screen_is_the_article_itself(
         "number": 1,
         "total": 2,
         "article_number": "1",
+        "article_label": "Статья 1",
         "article_title": "Встреча гостя",
         "rule": {"text": article.body, "source": article.source},
+        "language": "ru",
+        "untranslated": False,
     }
     page = await _page(portal)
     assert _state(page)["step"] == step
@@ -239,7 +243,7 @@ async def test_past_lessons_do_not_name_articles_of_another_edition(
     await _answer(portal, "Оценка: верно\nВсё так.")
     source = f'href="{PAGE}/codex#st-1"><b>Статья 1</b> Встреча гостя</a>'
     page = await _page(portal)
-    assert source in page and mentor_lesson.PAST_TITLE not in page
+    assert source in page and WORDS["past_title"] not in page
     tomorrow = utc_now() + timedelta(days=1)
     monkeypatch.setattr(mentor_lesson, "utc_now", lambda: tomorrow)
     page = await _page(portal)
@@ -260,7 +264,7 @@ async def test_finished_lesson_answers_with_its_own_text(
     await _employee(portal, portal_hotel)
     [(kind, error)] = await _turn(portal, "/lesson/answer", {"message": "Ответ"}, "Оценка: верно")
     assert (kind, error["code"]) == ("error", "ERR-MENTOR-003")
-    assert error["message"] == mentor_lesson.NOT_OPEN_TEXT
+    assert error["message"] == mentor_words.ERRORS[mentor_words.RU]["lesson_closed"]
 
 
 async def test_lesson_is_closed_without_consent_and_shielded(

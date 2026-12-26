@@ -7,7 +7,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict
 
-from hospitality.modules.mentor.models import QuizGrade
+from hospitality.modules.mentor.models import LearnerLanguage, QuizGrade
 from hospitality.modules.mentor.schemas import CodexArticleRead, ExamAssignmentRead
 
 
@@ -56,13 +56,15 @@ class LessonRead(BaseModel):
 
 
 class LessonQuestion(BaseModel):
-    """Открытый вопрос урока: статья, о которой спросили, и день, которому зачтётся ответ."""
+    """Открытый вопрос урока: статья, о которой спросили, язык вопроса и день, которому
+    зачтётся ответ."""
 
     model_config = ConfigDict(frozen=True)
 
     lesson_on: date
     article: CodexArticleRead
     question: str
+    language: LearnerLanguage = LearnerLanguage.RU
 
 
 class LessonAnswered(BaseModel):

@@ -8,7 +8,7 @@
 окна, даже если загрузка кодекса собрала урок заново.
 
 Урок читает `mentor_api.open_lesson` — первое чтение дня фиксирует его состав, поэтому число
-вопросов в уведомлении и на экране одно.
+вопросов в уведомлении и на экране одно. Слова — на языке занятия (spec 0116 §6).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from hospitality.platform.staff_push import PushMessage
 from hospitality.platform.staff_push_journal import PushRecipient
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import mentor_lesson
+from hospitality.staff_portal import mentor_language, mentor_lesson, mentor_words
 from hospitality.staff_portal.ai_consent import SECTION_RECIPIENTS, AiSection
 from hospitality.staff_portal.mentor import base_path
 
@@ -83,7 +83,9 @@ async def lesson_calls(
         if lesson.completed:
             calls[recipient.user_id] = LessonCall(key)
         elif lesson.current is not None:
-            calls[recipient.user_id] = LessonCall(key, _message(lesson, tenant_slug))
+            language = await mentor_language.lesson_language(recipient.user_id, config)
+            message = _message(lesson, tenant_slug, language.chosen)
+            calls[recipient.user_id] = LessonCall(key, message)
     return calls
 
 
@@ -97,10 +99,12 @@ def kept_calls(announced: Mapping[uuid.UUID, frozenset[str]]) -> dict[uuid.UUID,
     }
 
 
-def _message(lesson: mentor_api.LessonRead, tenant_slug: str) -> PushMessage:
+def _message(
+    lesson: mentor_api.LessonRead, tenant_slug: str, language: mentor_api.LearnerLanguage
+) -> PushMessage:
     return PushMessage(
-        title=mentor_lesson.TAB_TITLE,
-        body=mentor_lesson.push_body(lesson),
+        title=mentor_words.LESSON[language]["title"],
+        body=mentor_lesson.push_body(lesson, language),
         url=f"{base_path(tenant_slug)}/lesson",
         tag=PUSH_TAG,
     )

@@ -1,6 +1,6 @@
 """«Урок дня» — LLM-часть (spec 0114 §6): вопрос и проверка ходом «Тренировки».
 
-Промпты и разбор оценки — `quiz.py` (своих нет); статью выбирает урок, а не
+Промпты — `quiz.py`, разбор оценки — `grades.py` (своих нет); статью выбирает урок, а не
 `pick_quiz_article`, расписание и диалог ведёт модуль `mentor`. Перед первым куском вопроса —
 событие `step`: какой вопрос урока, о какой статье и текст правила, если его показывают до
 вопроса. Правило — тело статьи из кодекса, а не текст модели (spec 0110 §4).
@@ -26,11 +26,14 @@ from hospitality.ai.mentor.common import (
     MentorProviders,
     MentorStep,
     require_codex,
+    require_kazakh_on,
     require_text,
     source_of,
     stream_reply,
+    taught_language,
 )
-from hospitality.ai.mentor.quiz import check_request, question_request, read_grade
+from hospitality.ai.mentor.grades import read_grade
+from hospitality.ai.mentor.quiz import check_request, question_request
 from hospitality.modules.mentor import api as mentor
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
@@ -47,13 +50,20 @@ class LessonRule(BaseModel):
 
 
 class LessonStep(MentorStep):
-    """Вопрос `number` из `total` и его статья; `rule` пусто — правило прозвучит в разборе (§4)."""
+    """Вопрос `number` из `total` и его статья; `rule` пусто — правило прозвучит в разборе (§4).
+
+    Название, правило и вопрос — на `language`; `untranslated` — сотрудник выбрал казахский, а
+    проверенного перевода у статьи нет: над вопросом пометка (spec 0116 §5).
+    """
 
     number: int
     total: int
     article_number: str
+    article_label: str
     article_title: str
     rule: LessonRule | None
+    language: mentor.LearnerLanguage
+    untranslated: bool
 
     @classmethod
     def of(
@@ -61,14 +71,20 @@ class LessonStep(MentorStep):
         lesson: mentor.LessonRead,
         entry: mentor.LessonArticleRead,
         article: mentor.CodexArticleRead,
+        *,
+        language: mentor.LearnerLanguage = mentor.LearnerLanguage.RU,
+        untranslated: bool = False,
     ) -> LessonStep:
-        rule = LessonRule(text=article.body, source=article.source) if entry.rule_first else None
+        text = article.text_in(language)
         return cls(
             number=sum(1 for other in lesson.articles if other.answered) + 1,
             total=len(lesson.articles),
             article_number=article.number,
-            article_title=article.title,
-            rule=rule,
+            article_label=mentor.article_label(article.number, language),
+            article_title=text.title,
+            rule=LessonRule(text=text.body, source=text.source) if entry.rule_first else None,
+            language=language,
+            untranslated=untranslated,
         )
 
 
@@ -85,10 +101,13 @@ async def next_lesson_question(
     service_keys: Collection[str],
     today: date,
     providers: MentorProviders | None = None,
+    language: mentor.LearnerLanguage = mentor.LearnerLanguage.RU,
 ) -> AsyncGenerator[MentorEvent, None]:
     """Вопрос по статье, на которой сотрудник остановился в уроке дня `today`.
 
-    Урок уже пройден или пуст (вторая вкладка, назначение сняли) — ERR-MENTOR-003.
+    `language` — язык занятия; статья без проверенного перевода из урока не выпадает — её
+    вопрос по-русски с пометкой (spec 0116 §5). Урок уже пройден или пуст (вторая вкладка,
+    назначение сняли) — ERR-MENTOR-003.
     """
     providers = providers or MentorProviders()
     await require_codex()
@@ -101,9 +120,12 @@ async def next_lesson_question(
             message="The lesson has no article to ask about",
             status_code=409,
         )
-    yield LessonStep.of(lesson, entry, article)
+    taught = await taught_language(article, language)
+    yield LessonStep.of(
+        lesson, entry, article, language=taught, untranslated=taught is not language
+    )
     response: gateway.LlmResponse | None = None
-    async with aclosing(stream_reply(question_request(article), providers)) as replies:
+    async with aclosing(stream_reply(question_request(article, taught), providers)) as replies:
         async for item in replies:
             if isinstance(item, MentorDelta):
                 yield item
@@ -117,15 +139,22 @@ async def next_lesson_question(
         question=mentor.NewMentorMessage(
             role=mentor.MessageRole.ASSISTANT, text=question, created_at=utc_now()
         ),
+        language=taught,
     )
-    logger.info("mentor_lesson_question_asked", article_number=article.number)
+    logger.info(
+        "mentor_lesson_question_asked", article_number=article.number, language=taught.value
+    )
     yield MentorDone(answer=question, sources=[])
 
 
 async def check_lesson_answer(
-    user_id: uuid.UUID, answer: str, *, providers: MentorProviders | None = None
+    user_id: uuid.UUID,
+    answer: str,
+    *,
+    providers: MentorProviders | None = None,
+    kazakh_on: bool = False,
 ) -> AsyncGenerator[MentorEvent, None]:
-    """Проверка ответа потоком; под проверкой — статья вопроса.
+    """Проверка ответа потоком; под проверкой — статья вопроса. `kazakh_on` — как в «Тренировке».
 
     День берётся из открытого вопроса, а не «сегодня» (`open_lesson_question`): ответ после
     полуночи зачтётся уроку, в котором спросили. Вопроса нет, он уже засчитан или кодекс сменил
@@ -137,8 +166,9 @@ async def check_lesson_answer(
         raise ValueError("check_lesson_answer: пустой ответ")
     answered_at = utc_now()
     asked = await mentor.open_lesson_question(user_id)
+    require_kazakh_on(asked.language, kazakh_on=kazakh_on)
     article = asked.article
-    request = check_request(article, question=asked.question, answer=text)
+    request = check_request(article, question=asked.question, answer=text, language=asked.language)
     async with aclosing(stream_reply(request, providers)) as replies:
         head, grade, response = await read_grade(replies, flow="lesson_check")
         if grade is None:
@@ -151,6 +181,7 @@ async def check_lesson_answer(
                 role=mentor.MessageRole.USER, text=text, created_at=answered_at
             ),
             grade=grade,
+            language=asked.language,
         )
         yield MentorDelta(text=head)
         if response is None:
@@ -172,7 +203,7 @@ async def check_lesson_answer(
     )
     yield LessonDone(
         answer=verdict,
-        sources=[source_of(article, await mentor.codex_approval())],
+        sources=[source_of(article, await mentor.codex_approval(), asked.language)],
         completed=recorded.lesson.completed,
         graded=grade is not None,
     )
