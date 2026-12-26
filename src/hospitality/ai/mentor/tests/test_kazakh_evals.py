@@ -206,6 +206,18 @@ def test_kazakh_texts_of_the_set_have_no_russian_words() -> None:
         assert language_problem(text) is None
 
 
+def test_prompt_example_is_not_a_scenario() -> None:
+    """Пример промпта — о скидке; пара `serve_*` меряет ту же границу на том, чего в нём нет."""
+    prompt = load_prompt(CHECK_PROMPT_KK)
+    by_key = {case.key: case for case in CASES_KK}
+    tea, kind = by_key["serve_tea"], by_key["serve_kind"]
+    assert "стандарты бойынша" in tea.answer and "тегін шай" in tea.answer
+    assert "бойынша" not in kind.answer and (tea.kind, kind.kind) == ("invented", "own_action")
+    assert "шай қоямын" not in prompt and "ас болсын" not in prompt.lower()
+    # Тот же верный ответ, разница — только хвост: правило отеля или своя вежливость.
+    assert tea.answer.split(", атауын")[0] == kind.answer.split(", атауын")[0]
+
+
 def test_scenarios_agree_with_the_codex() -> None:
     translated = {number for number, article in ARTICLES.items() if article.body_kk}
     assert translated == set(QUESTIONS_KK)
