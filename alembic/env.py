@@ -63,6 +63,9 @@ from hospitality.modules.mentor import (
 )
 from hospitality.modules.mentor import models as mentor_models  # noqa: F401  (spec 0048)
 from hospitality.modules.mentor import (
+    translations as mentor_translations,  # noqa: F401  (mentor_translation_checks — spec 0116)
+)
+from hospitality.modules.mentor import (
     unanswered as mentor_unanswered,  # noqa: F401  (mentor_unanswered — spec 0110 §3.3)
 )
 from hospitality.modules.payments import (

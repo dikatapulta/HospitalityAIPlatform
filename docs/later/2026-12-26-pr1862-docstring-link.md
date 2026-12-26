@@ -1,0 +1,1 @@
+- [ ] 26.12 — ревью PR #1862 — докстринг `staff_portal/mentor_translation.py` ссылается на `docs/founder-review/2026-12-25-pr1862-mentor-kazakh.md`, файл называется `2026-12-25-pr1862-mentor-kazakh-texts.md`.

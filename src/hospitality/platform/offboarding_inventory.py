@@ -197,6 +197,7 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "mentor_lesson_assignments",
             "mentor_lesson_items",
             "mentor_lesson_days",
+            "mentor_translation_checks",
         ),
     ),
     ("3D-витрина", ("showroom_scenes", "showroom_requests")),

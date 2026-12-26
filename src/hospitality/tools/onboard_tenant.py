@@ -262,7 +262,8 @@ def build_config(
     `daily_summary_local_time`), справочник отеля `hotel_facts`, флаг справочника
     города `city_guide_enabled` (spec 0085 §5), флаг раздела
     «Наставник» `mentor_enabled` (spec 0048 §2) с настройками его экзамена (§12) и голосом
-    `mentor_voice_enabled` (spec 0110 §5) и уроком дня `mentor_lesson_enabled` (spec 0114 §2), флаг
+    `mentor_voice_enabled` (spec 0110 §5), уроком дня `mentor_lesson_enabled` (spec 0114 §2)
+    и казахским языком `mentor_kazakh_enabled` (spec 0116 §2), флаг
     раздела «Предложить идею» `ideas_enabled` (spec 0071 §2), выключатель оценок
     гостя `guest_feedback_enabled` (spec 0076 §4.4), служебные записки — флаг
     `memos_enabled`, шаблоны, срок хранения, праздники, час утреннего уведомления, логотип
@@ -378,6 +379,7 @@ def build_config(
             accounting=previous.accounting if previous else AccountingSettings(),
             mentor_voice_enabled=previous.mentor_voice_enabled if previous else False,
             mentor_lesson_enabled=previous.mentor_lesson_enabled if previous else False,
+            mentor_kazakh_enabled=previous.mentor_kazakh_enabled if previous else False,
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous
