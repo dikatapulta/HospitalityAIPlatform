@@ -14,7 +14,7 @@ import json
 import re
 import uuid
 import wave
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import pytest
@@ -34,8 +34,8 @@ from hospitality.shared.ports.speech import (
     get_speech,
 )
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import ai_consent, mentor_voice, mentor_voice_api
-from hospitality.staff_portal.mentor_voice import TEXTS, VoiceTarget, plain, split_parts
+from hospitality.staff_portal import ai_consent, mentor_voice, mentor_voice_api, mentor_words
+from hospitality.staff_portal.mentor_voice import VoiceTarget, plain, split_parts
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_mentor import (  # noqa: F401  (фикстуры-реимпорт)
     API,
@@ -52,6 +52,7 @@ from tests.conftest import FakeRateLimitRedis
 from tests.test_staff_auth import create_staff_user, unique_login
 
 VOICE = f"{API}/voice"
+TEXTS = mentor_words.VOICE[mentor_words.RU]
 BOTH = (AiRecipient.OPENAI, AiRecipient.VOICE)
 SPOKEN = "Посмотрю на гостя и кивну"
 QUESTION = "Гость подошёл к стойке, а вы говорите по телефону. Что вы сделаете?"
@@ -68,18 +69,25 @@ class SpySpeech:
         self.backend: str = fake.backend
         self.heard: list[tuple[int, str]] = []
         self.spoken: list[str] = []
+        self.languages: list[str] = []  # язык каждого вызова — распознавания и озвучки
 
     async def transcribe(
         self, audio: bytes, content_type: str, language: SpeechLanguage
     ) -> Transcript:
         self.heard.append((len(audio), content_type))
+        self.languages.append(language.value)
         transcript: Transcript = await self.fake.transcribe(audio, content_type, language)
         return transcript
 
     async def synthesize(self, text: str, language: SpeechLanguage) -> SynthesizedSpeech:
         self.spoken.append(text)
+        self.languages.append(language.value)
         speech: SynthesizedSpeech = await self.fake.synthesize(text, language)
         return speech
+
+    async def voices(self) -> Mapping[SpeechLanguage, str]:
+        voices: Mapping[SpeechLanguage, str] = await self.fake.voices()
+        return voices
 
     async def check(self) -> bool:
         alive: bool = await self.fake.check()
@@ -375,13 +383,16 @@ async def test_speech_outage_is_503_and_the_training_goes_on(
     await _voice_hotel(portal_hotel.tenant_id)
     await _login(portal.client, portal_hotel)
     await _ask_question(portal)
-    assert (await portal.client.get(VOICE)).json() == {"available": True}
+    credit = speech.fake.voice_credits[SpeechLanguage.KK]
+    alive = {"available": True, "voices": {"ru": "", "kk": credit}}
+    assert credit and (await portal.client.get(VOICE)).json() == alive
 
     setattr(speech.fake, state, True)
     assert _code(await _transcribe(portal.client)) == (503, code)
     assert _code(await _speak(portal.client, "question")) == (503, code)
     # Занятый сервис жив: кнопки вернутся со следующим вопросом.
-    assert (await portal.client.get(VOICE)).json() == {"available": state == "busy"}
+    down = {"available": False, "voices": {}}
+    assert (await portal.client.get(VOICE)).json() == (alive if state == "busy" else down)
 
     portal.answer_with(providers(answer="Оценка: верно\nТак и надо [Статья 2]."))
     answered = await _post(portal.client, "/quiz/answer", {"message": "Кивну и поздороваюсь"})
@@ -485,15 +496,15 @@ async def test_quiz_page_knows_what_can_be_spoken(
 
     await _ask_question(portal)
     page = (await portal.client.get(f"{PAGE}/quiz")).text
-    assert _state(page)["shown"] == {"target": "question", "approved": True}
+    assert _state(page)["shown"] == {"target": "question", "approved": True, "language": "ru"}
     portal.answer_with(providers(answer="Оценка: верно\nТак и надо [Статья 2]."))
     await _post(portal.client, "/quiz/answer", {"message": "Кивну"})
     page = (await portal.client.get(f"{PAGE}/quiz")).text
-    assert _state(page)["shown"] == {"target": "verdict", "approved": True}
+    assert _state(page)["shown"] == {"target": "verdict", "approved": True, "language": "ru"}
 
     await _ask_question(portal, chapter=1)
     page = (await portal.client.get(f"{PAGE}/quiz")).text
-    assert _state(page)["shown"] == {"target": "question", "approved": False}
+    assert _state(page)["shown"] == {"target": "question", "approved": False, "language": "ru"}
     # «Спросить» и «Экзамен» голоса не получают (spec 0110 §10, этапы 2 и 6).
     for tab in ("", "/exam"):
         other = await portal.client.get(f"{PAGE}{tab}")
@@ -510,7 +521,7 @@ async def test_codex_page_offers_only_approved_articles(
     assert "media-src 'self' blob:" in page.headers["content-security-policy"]
     assert page.text.count('mentor-listen" data-article=') == 2
     assert 'mentor-listen" data-article="1"' not in page.text
-    assert mentor_voice.NOTICE in page.text
+    assert TEXTS["codex_notice"] in page.text
 
 
 async def test_any_topic_prefers_approved_chapters_only_with_voice(

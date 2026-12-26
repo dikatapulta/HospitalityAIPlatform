@@ -27,6 +27,8 @@ _KK_GRADE = r"^\s*\**Баға:?\**\s*\**(жартылай дұрыс|дұрыс 
 _KK_GRADE_IN_STREAM = re.compile(rf"{_KK_GRADE}(?=[.!\n])", re.IGNORECASE)
 _KK_GRADE_IN_FULL = re.compile(rf"{_KK_GRADE}(?=[.!\n]|\Z)", re.IGNORECASE)
 _KK_VERDICT = re.compile(r"^\s*\**Баға", re.IGNORECASE)
+_RU_VERDICT = re.compile(r"^\s*\**Оценка", re.IGNORECASE)
+_KK_LETTER = re.compile("[әғқңөұүһі]", re.IGNORECASE)
 _GRADES: Final = {
     "верно": mentor.QuizGrade.CORRECT,
     "частично верно": mentor.QuizGrade.PARTIAL,
@@ -48,8 +50,11 @@ def parse_grade(verdict: str) -> mentor.QuizGrade | None:
 
 
 def verdict_language(verdict: str) -> mentor.LearnerLanguage:
-    """Язык записанной проверки — по её первой строке: отдельно он не хранится."""
-    kazakh = _KK_VERDICT.match(verdict) is not None
+    """Язык записанной проверки — по её первой строке: отдельно он не хранится. Строки оценки нет —
+    по казахским буквам: иначе такую проверку прочёл бы вслух русский голос (spec 0116 §7)."""
+    kazakh = _KK_VERDICT.match(verdict) or (
+        not _RU_VERDICT.match(verdict) and _KK_LETTER.search(verdict)
+    )
     return mentor.LearnerLanguage.KK if kazakh else mentor.LearnerLanguage.RU
 
 

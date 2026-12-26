@@ -99,8 +99,9 @@ async def test_checked_translation_is_asked_and_checked_in_kazakh(user: uuid.UUI
     )
     assert isinstance(step, QuizStep) and (step.language, step.untranslated) == (KK, False)
     assert deltas and all(isinstance(event, MentorDelta) for event in deltas)
-    # Казахского голоса пока нет — по этому вопросу говорить нельзя (PR 3 спеки).
-    assert isinstance(done, QuizDone) and (done.answer, done.approved) == (SURAQ, False)
+    # Глава утверждена — по вопросу можно говорить вслух, и читает его казахский голос.
+    assert isinstance(done, QuizDone) and (done.answer, done.approved) == (SURAQ, True)
+    assert done.language is KK
     request = _request(asking)
     assert request.system == load_prompt(QUESTION_PROMPT_KK).strip()
     article = (await mentor.get_articles(["1"]))["1"]
@@ -116,7 +117,7 @@ async def test_checked_translation_is_asked_and_checked_in_kazakh(user: uuid.UUI
         check_quiz_answer(user, "Күлемін.", providers=checking, kazakh_on=True)
     )
     assert isinstance(first, MentorDelta) and first.text.startswith("Баға: қате\n")
-    assert isinstance(checked, QuizDone) and checked.approved is False
+    assert isinstance(checked, QuizDone) and (checked.approved, checked.language) == (True, KK)
     [source] = checked.sources
     assert (source.label, source.title) == ("1-бап", "Қонақты қарсы алу")
     assert (source.language, source.anchor) == (KK, "st-1")

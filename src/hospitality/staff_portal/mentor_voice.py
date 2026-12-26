@@ -3,14 +3,19 @@
 «Тренировка»: «Ответить голосом» кладёт распознанный текст в поле ответа, «Прослушать»
 читает вопрос и разбор; «Кодекс»: «Прослушать» у статьи. Ход, оценки и итоги — прежние:
 голос только ввод и вывод, своих таблиц у него нет, звук не хранится. Здесь — кому голос
-открыт, что именно звучит и тексты; эндпоинты — `mentor_voice_api.py`, экран —
-`static/mentor_voice.js`.
+открыт, что именно звучит и на каком языке; эндпоинты — `mentor_voice_api.py`, экран —
+`static/mentor_voice.js`, тексты — `mentor_words.VOICE` и `SPOKEN`.
 
 Голос открыт, когда у отеля включены раздел и флаг `TenantConfig.mentor_voice_enabled`, а у
 сотрудника есть отметка согласия `voice` (пункт 5 бланка) сверх отметки «Наставника».
 Учит он только по утверждённым главам (`CodexApproval.approves`): по остальным кнопок нет,
 а запрос мимо экрана — 409 ERR-MENTOR-008. Звучит только то, что показал сервер, — открытый
 вопрос, последний разбор, статья по номеру; текста клиента озвучка не принимает.
+
+Язык (spec 0116 §7; issue #1619): распознаём на языке занятия, который выбрал сотрудник, а
+озвучиваем на языке текста — русскую статью посреди казахского занятия читает русский голос.
+Казахский текст звучит, только пока перевод статьи проверен и казахский у отеля включён. Есть
+ли голос языка, знает сервис речи (`SpeechPort.voices`): нет — «Прослушать» скрыто.
 """
 
 from __future__ import annotations
@@ -18,16 +23,20 @@ from __future__ import annotations
 import enum
 import re
 import uuid
+from dataclasses import dataclass
 from typing import Any, Final
 
+from hospitality.ai.mentor.common import require_kazakh_on, taught_language
 from hospitality.ai.mentor.grades import verdict_language
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.errors import AppError
-from hospitality.shared.ports.speech import MAX_AUDIO_SECONDS
-from hospitality.staff_portal import ai_consent
+from hospitality.shared.ports.speech import MAX_AUDIO_SECONDS, SpeechLanguage
+from hospitality.staff_portal import ai_consent, mentor_language, mentor_words
 from hospitality.staff_portal.ai_consent import AiSection
+from hospitality.staff_portal.mentor_translation import kazakh_on
+from hospitality.staff_portal.mentor_words import KK, RU
 
 # Код каталога ошибок (docs/runbooks/errors.md, R-8).
 ERR_MENTOR_NOTHING_TO_SPEAK: Final = "ERR-MENTOR-008"
@@ -38,37 +47,14 @@ VOICE_TABS: Final = frozenset({"quiz", "codex"})
 # (`MAX_SYNTHESIS_CHARS`), но статью одним куском телефон ждал бы десятки секунд.
 PART_MAX_CHARS: Final = 600
 
-# Надписи — spec 0110 §7; draft, limit, no_microphone, loading, recording, recognizing и
-# listen_unavailable — варианты окна (docs/founder-review, #1615).
-NOTICE: Final = "Говорит ИИ, голос синтезирован."
-TEXTS: Final = {
-    "answer": "Ответить голосом",
-    "stop": "Стоп",
-    "listen": "Прослушать",
-    "notice": f"{NOTICE} Ваш голос превращается в текст и сразу стирается.",
-    "recording": "Слушаю. Закончили — нажмите «Стоп».",
-    "recognizing": "Превращаю голос в текст…",
-    "check": "Проверьте, верно ли записано, поправьте и нажмите «Проверить».",
-    "not_heard": "Не расслышал. Скажите ещё раз или напишите ответ.",
-    "unavailable": "Голос сейчас недоступен — ответьте текстом.",
-    "listen_unavailable": "Голос сейчас недоступен.",
-    "limit": "На сегодня голосовых ответов больше нет — ответьте текстом.",
-    "no_microphone": (
-        "Нет доступа к микрофону. Разрешите его в настройках браузера или ответьте текстом."
-    ),
-    "draft": "Глава этого вопроса ещё не утверждена — ответьте текстом.",
-    "loading": "Готовлю озвучку…",
-}
-CHECK_BUTTON: Final = "Проверить"
-
-SPOKEN_QUESTION: Final = "Вопрос по статье {number}, «{title}».\n{question}"
-SPOKEN_VERDICT: Final = "{verdict}\nИсточник — статья {number}, {source}."
-SPOKEN_ARTICLE: Final = "Статья {number}, «{title}».\n{body}\nИсточник — {source}."
-
 # Разметка ответа модели, которую экран рисует (`mentor_chat.js`), а голос читать не должен.
 _CITATION = re.compile(r"\[Статья (\d+(?:-\d+)?)\]")
 _LINE_MARK = re.compile(r"^(?:#{1,4}|[-*•])\s+", re.MULTILINE)
 _GRADE = re.compile(r"^\s*Оценка:?\s*(частично верно|неверно|верно)\.?\s*", re.IGNORECASE)
+# По-казахски строка оценки обязана кончиться, как у `grades.py`: «дұрыс, бірақ…» — не оценка.
+_GRADE_KK = re.compile(
+    r"^\s*Баға:?\s*(жартылай дұрыс|дұрыс емес|дұрыс|қате)[ \t]*(?:[.!]\s*|\n\s*|\Z)", re.IGNORECASE
+)
 # Конец строки или предложения; «1. » — номер пункта, а не конец.
 _BOUNDARY = re.compile(r"\n|(?<=[^\d\s][.!?…])\s")
 
@@ -79,6 +65,14 @@ class VoiceTarget(enum.StrEnum):
     QUESTION = "question"
     VERDICT = "verdict"
     ARTICLE = "article"
+
+
+@dataclass(frozen=True)
+class Speech:
+    """Что прочитать вслух: язык голоса и куски текста."""
+
+    language: SpeechLanguage
+    parts: list[str]
 
 
 def switched_on(config: TenantConfig | None) -> bool:
@@ -93,53 +87,61 @@ def open_for(staff: StaffContext, config: TenantConfig | None) -> bool:
 
 
 async def page_context(
-    staff: StaffContext, config: TenantConfig, tab: str, language: mentor_api.LearnerLanguage
+    staff: StaffContext, config: TenantConfig, tab: str, chosen: mentor_api.LearnerLanguage
 ) -> dict[str, Any]:
     """Состояние для `static/mentor_voice.js` на «Тренировке» и «Кодексе»; голоса нет — пусто.
 
-    `shown` — что сейчас открыто в «Тренировке»: вопрос или последний разбор, и утверждена ли
-    глава его статьи. Отвечает ли сервис речи, страница узнаёт сама (`GET …/voice`): проверка
-    при лежащем сервисе ждала бы секунды и держала бы всю страницу.
-
-    Выбран казахский — кнопок нет: русский голос читал бы казахский текст (spec 0116 §7; голос и
-    распознавание по-казахски — PR 3 той спеки).
+    `shown` — что сейчас открыто в «Тренировке»: вопрос или последний разбор, его язык и можно
+    ли о нём говорить вслух. Отвечает ли сервис речи и на каких языках у него есть голос,
+    страница узнаёт сама (`GET …/voice`): проверка при лежащем сервисе ждала бы секунды и
+    держала бы всю страницу. Слова экрана — на языке занятия `chosen`.
     """
-    if language is not mentor_api.LearnerLanguage.RU:
-        return {}
     if tab not in VOICE_TABS or not open_for(staff, config):
         return {}
+    words = mentor_words.VOICE[chosen]
     state: dict[str, Any] = {
         "api": f"/staff/{staff.tenant_slug}/api/mentor/voice",
-        "texts": TEXTS,
+        "texts": words,
         "max_seconds": MAX_AUDIO_SECONDS,
-        "shown": await _shown(staff.user_id) if tab == "quiz" else None,
+        "shown": await _shown(staff.user_id, config) if tab == "quiz" else None,
     }
     return {
         "voice": state,
-        "voice_notice": NOTICE if tab == "codex" else TEXTS["notice"],
-        "check_button": CHECK_BUTTON,
+        "voice_notice": words["codex_notice" if tab == "codex" else "notice"],
+        "check_button": words["check_button"],
     }
 
 
-async def _shown(user_id: uuid.UUID) -> dict[str, Any] | None:
+async def _shown(user_id: uuid.UUID, config: TenantConfig) -> dict[str, Any] | None:
     conversation = await mentor_api.get_conversation(user_id, mentor_api.ConversationMode.QUIZ)
     if conversation is None:
         return None
     if conversation.quiz_question is not None:
-        if conversation.quiz_language is not mentor_api.LearnerLanguage.RU:
+        question = await mentor_language.open_question(user_id, config)
+        if question is None:
             return None
-        target, number = VoiceTarget.QUESTION, conversation.quiz_article_number
+        target, number, language = (
+            VoiceTarget.QUESTION,
+            question.article_number,
+            question.language,
+        )
     else:
         # Проверка могла оборваться: разбор — только последняя реплика, а не прошлый.
-        last = conversation.messages[-1].cited_articles if conversation.messages else []
-        if last and _kazakh(conversation.messages[-1].text):
+        last = conversation.messages[-1] if conversation.messages else None
+        if last is None or not last.cited_articles:
             return None
-        target, number = VoiceTarget.VERDICT, last[0] if last else None
-    if number is None:
-        return None
+        target, number, language = (
+            VoiceTarget.VERDICT,
+            last.cited_articles[0],
+            verdict_language(last.text),
+        )
     article = (await mentor_api.get_articles([number])).get(number)
-    approved = article is not None and await _approved(article)
-    return {"target": target.value, "approved": approved}
+    approved = (
+        article is not None
+        and await _approved(article)
+        and await _taught_in(article, language, config)
+    )
+    return {"target": target.value, "approved": approved, "language": language.value}
 
 
 def _verdict(conversation: mentor_api.ConversationRead) -> tuple[str | None, str]:
@@ -150,12 +152,19 @@ def _verdict(conversation: mentor_api.ConversationRead) -> tuple[str | None, str
     return None, ""
 
 
-def _kazakh(verdict: str) -> bool:
-    return verdict_language(verdict) is mentor_api.LearnerLanguage.KK
-
-
 async def _approved(article: mentor_api.CodexArticleRead) -> bool:
     return (await mentor_api.codex_approval()).approves(article.chapter_number)
+
+
+async def _taught_in(
+    article: mentor_api.CodexArticleRead,
+    language: mentor_api.LearnerLanguage,
+    config: TenantConfig,
+) -> bool:
+    """Учит ли статья на этом языке сейчас: казахский — пока перевод проверен и флаг включён."""
+    if language is RU:
+        return True
+    return kazakh_on(config) and await taught_language(article, language) is language
 
 
 async def _spoken_article(number: str | None) -> mentor_api.CodexArticleRead:
@@ -174,63 +183,72 @@ def nothing_to_speak() -> AppError:
     )
 
 
-async def require_voiced_question(user_id: uuid.UUID) -> None:
+async def require_voiced_question(user_id: uuid.UUID, config: TenantConfig) -> None:
     """Голосом отвечают только на открытый вопрос (ERR-MENTOR-003) утверждённой главы."""
-    await _spoken_article((await _russian_question(user_id)).article_number)
+    await _spoken_article((await _open_question(user_id, config)).article_number)
 
 
-async def _russian_question(user_id: uuid.UUID) -> mentor_api.QuizQuestion:
-    """Открытый вопрос, если он по-русски: казахский — только текстом (spec 0116 §7)."""
+async def _open_question(user_id: uuid.UUID, config: TenantConfig) -> mentor_api.QuizQuestion:
+    """Тот же вопрос, на который примет ответ «Проверить»: снят — ERR-MENTOR-003."""
     question = await mentor_api.active_quiz_question(user_id)
-    if question.language is not mentor_api.LearnerLanguage.RU:
-        raise nothing_to_speak()
+    require_kazakh_on(question.language, kazakh_on=kazakh_on(config))
     return question
 
 
-async def spoken_parts(
-    user_id: uuid.UUID, target: VoiceTarget, article_number: str | None
-) -> list[str]:
-    """Куски озвучки: вопрос — со статьёй, разбор — с источником, статья — дословно (§4, §5)."""
+async def answer_language(user_id: uuid.UUID, config: TenantConfig) -> SpeechLanguage:
+    """Отвечают на языке занятия, даже когда статья без перевода и вопрос остался русским."""
+    return SpeechLanguage((await mentor_language.lesson_language(user_id, config)).chosen.value)
+
+
+async def spoken(
+    user_id: uuid.UUID, config: TenantConfig, target: VoiceTarget, article_number: str | None
+) -> Speech:
+    """Озвучка: вопрос — со статьёй, разбор — с источником, статья — дословно (§4, §5)."""
     if target is VoiceTarget.ARTICLE:
         article = await _spoken_article(article_number)
-        return split_parts(
-            SPOKEN_ARTICLE.format(
-                number=article.number,
-                title=article.title,
-                body=article.body,
-                source=article.source.rstrip("."),
-            )
-        )
+        chosen = (await mentor_language.lesson_language(user_id, config)).chosen
+        language = await taught_language(article, chosen)
+        return _speech(target, article, language, article.text_in(language).body)
     if target is VoiceTarget.QUESTION:
-        question = await _russian_question(user_id)
+        question = await _open_question(user_id, config)
         article = await _spoken_article(question.article_number)
-        return split_parts(
-            SPOKEN_QUESTION.format(
-                number=article.number, title=article.title, question=plain(question.text)
-            )
-        )
+        return _speech(target, article, question.language, plain(question.text, question.language))
     conversation = await mentor_api.get_conversation(user_id, mentor_api.ConversationMode.QUIZ)
     cited, verdict = _verdict(conversation) if conversation else (None, "")
-    if _kazakh(verdict):
-        raise nothing_to_speak()
     article = await _spoken_article(cited)
-    return split_parts(
-        SPOKEN_VERDICT.format(
-            verdict=_grade_aloud(plain(verdict)),
-            number=article.number,
-            source=article.source.rstrip("."),
-        )
+    language = verdict_language(verdict)
+    if not await _taught_in(article, language, config):
+        raise nothing_to_speak()
+    return _speech(target, article, language, _grade_aloud(plain(verdict, language)))
+
+
+def _speech(
+    target: VoiceTarget,
+    article: mentor_api.CodexArticleRead,
+    language: mentor_api.LearnerLanguage,
+    text: str,
+) -> Speech:
+    """Текст вместе со словами голоса о статье — всё на одном языке: его читает один голос."""
+    shown = article.text_in(language)
+    whole = mentor_words.SPOKEN[language][target.value].format(
+        number=article.number, title=shown.title, source=shown.source.rstrip("."), text=text
     )
+    return Speech(language=SpeechLanguage(language.value), parts=split_parts(whole))
 
 
-def plain(text: str) -> str:
+def plain(text: str, language: mentor_api.LearnerLanguage = RU) -> str:
     """Текст модели без разметки: «[Статья 30]» — «статья 30», без звёздочек и маркеров."""
-    return _LINE_MARK.sub("", _CITATION.sub(r"статья \1", text.replace("**", ""))).strip()
+    named = _CITATION.sub(
+        lambda match: mentor_api.article_label(match.group(1), language).lower(),
+        text.replace("**", ""),
+    )
+    return _LINE_MARK.sub("", named).strip()
 
 
 def _grade_aloud(verdict: str) -> str:
     """«Оценка: частично верно» — «Частично верно.», как цветная метка на экране."""
-    return _GRADE.sub(lambda match: f"{match.group(1).capitalize()}. ", verdict, count=1)
+    grade = _GRADE_KK if verdict_language(verdict) is KK else _GRADE
+    return grade.sub(lambda match: f"{match.group(1).capitalize()}. ", verdict, count=1)
 
 
 def split_parts(text: str) -> list[str]:

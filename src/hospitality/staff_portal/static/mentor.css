@@ -229,6 +229,7 @@ p.mentor-result { margin: 0; color: var(--text); border-color: var(--ok); }
 .mentor-voice-answer { flex: none; min-height: 44px; }
 .mentor-voice-answer[aria-pressed="true"] { color: var(--danger); border-color: var(--danger); font-variant-numeric: tabular-nums; }
 .mentor-voice-status { flex: 1 1 200px; margin: 0; font-size: 13px; color: var(--muted); }
+.mentor-voice-credit { flex-basis: 100%; font-size: 12px; overflow-wrap: anywhere; }
 .mentor-listen { font-size: 13px; justify-self: start; }
 .mentor-flag + .mentor-listen { margin-top: 4px; }
 .mentor-listen[aria-pressed="true"] { color: var(--accent-text); }

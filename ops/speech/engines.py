@@ -4,7 +4,10 @@
 
 - `asr/` — модель Whisper в формате CTranslate2 (`model.bin` и файлы рядом), её грузит
   faster-whisper;
-- `voices/<язык>.onnx` и `voices/<язык>.onnx.json` — голос Piper на `ru` и на `kk`.
+- `voices/<язык>.onnx` и `voices/<язык>.onnx.json` — голос Piper на `ru` и на `kk`;
+- `voices/<язык>.credit.txt` — подпись голоса для экрана: имя, автор набора, лицензия.
+  Казахские голоса — CC BY 4.0, автора показывать обязательно: без подписи казахский голос не
+  загружается.
 
 Чего нет, то не работает и честно отвечает «недоступен» (503): без `asr/` — распознавание
 и health, без голоса языка — озвучка на нём. Файл появился — перезапуск контейнера.
@@ -52,6 +55,8 @@ _DEMUXERS: Final = {
     "audio/mp4": "mp4",
     "audio/wav": "wav",
 }
+# Языки, чьи голоса без подписи автора не работают (ADR-035 п. 3): все казахские — CC BY 4.0.
+_CREDIT_REQUIRED: Final = frozenset({"kk"})
 # Озвучка 3000 знаков — около трёх с половиной минут звука; Piper на процессоре быстрее чтения.
 _SYNTHESIS_TIMEOUT_SECONDS: Final = 60.0
 
@@ -60,6 +65,7 @@ _SYNTHESIS_TIMEOUT_SECONDS: Final = 60.0
 class _Voice:
     model: Path
     sample_rate: int
+    credit: str = ""
 
 
 @dataclass
@@ -72,8 +78,8 @@ class LocalEngines:
     def ready(self) -> bool:
         return self.recognizer is not None
 
-    def voices(self) -> list[str]:
-        return sorted(self.voice_files)
+    def voices(self) -> dict[str, str]:
+        return {language: voice.credit for language, voice in sorted(self.voice_files.items())}
 
     async def transcribe(self, audio: bytes, audio_type: str, language: str) -> Recognized:
         if self.recognizer is None:
@@ -204,8 +210,21 @@ def load_engines(models_dir: str, workers: int = 1) -> LocalEngines:
         except (OSError, ValueError, KeyError, TypeError):
             logger.warning("speech_model_missing part=voice_%s path=%s", language, model)
             continue
-        if model.is_file():
-            engines.voice_files[language] = _Voice(model=model, sample_rate=sample_rate)
-        else:
+        if not model.is_file():
             logger.warning("speech_model_missing part=voice_%s path=%s", language, model)
+            continue
+        credit_file = root / "voices" / f"{language}.credit.txt"
+        credit = _read_credit(credit_file)
+        if not credit and language in _CREDIT_REQUIRED:
+            logger.warning("speech_model_missing part=credit_%s path=%s", language, credit_file)
+            continue
+        engines.voice_files[language] = _Voice(model, sample_rate, credit)
     return engines
+
+
+def _read_credit(path: Path) -> str:
+    """Подпись голоса одной строкой; файла нет или он не текст — пусто."""
+    try:
+        return " ".join(path.read_text(encoding="utf-8").split())
+    except (OSError, ValueError):
+        return ""

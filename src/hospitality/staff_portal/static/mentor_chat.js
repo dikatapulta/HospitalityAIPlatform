@@ -336,7 +336,7 @@
           } else {
             result = { type: kind, code: data.code, message: data.message,
               answer: data.answer, sources: data.sources, exam: data.exam, draft: data.draft,
-              approved: data.approved, completed: data.completed, graded: data.graded };
+              approved: data.approved, language: data.language, completed: data.completed, graded: data.graded };
           }
         });
       }
@@ -418,7 +418,7 @@
         series.checked(result);
       } else {
         countGrade(result.answer);
-        if (voice.shown) voice.shown(result.message_node, "verdict", result.approved);
+        if (voice.shown) voice.shown(result.message_node, "verdict", result);
         stage("after");
       }
     } else if (!result || NO_QUESTION.indexOf(result.code) < 0) {
@@ -438,7 +438,7 @@
     var result = await call("/quiz/new", { chapter_number: chapter, text: own }, root.dataset.label);
     if (mine !== epoch) return;
     quizOpen = !!(result && result.type === "done");
-    if (quizOpen && voice.shown) voice.shown(result.message_node, "question", result.approved);
+    if (quizOpen && voice.shown) voice.shown(result.message_node, "question", result);
     stage(quizOpen ? "answer" : "setup");
     if (quizOpen && window.matchMedia("(hover: hover)").matches) input.focus();
   }

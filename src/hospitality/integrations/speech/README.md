@@ -12,13 +12,17 @@
   казахском (`SpeechLanguage`). Пустой текст — звук разобран, речи нет.
 - `synthesize(text, language) -> SynthesizedSpeech` — текст в звук, который играет браузер
   телефона (`PLAYABLE_AUDIO_TYPES`).
+- `voices()` — на каких языках есть голос и его подпись: имя, автор набора, лицензия; пусто —
+  показывать нечего. Сервис не отвечает — пусто, без исключения; озвучка на языке без голоса —
+  `SpeechUnavailableError`, а распознаванию голос не нужен
+  ([spec 0116](../../../../docs/specs/0116-mentor-kazakh.md) §7).
 - `check()` — отвечает ли сервис речи.
 
 Звук не хранится (ADR-035 п. 9): ни порт, ни адаптеры не пишут его на диск и в журнал.
 
 | Адаптер | Файл | Для чего |
 |---|---|---|
-| `FakeSpeechAdapter` | `fake.py` | dev, CI, staging (ADR-007): на любой принятый звук — `transcript_text`; длительность знает у WAV, у WebM, Ogg и MP4 сверяет сигнатуру; озвучка — WAV с гудками по длительности чтения; `unavailable` — сервис лежит, `busy` — занят |
+| `FakeSpeechAdapter` | `fake.py` | dev, CI, staging (ADR-007): на любой принятый звук — `transcript_text`; длительность знает у WAV, у WebM, Ogg и MP4 сверяет сигнатуру; озвучка — WAV с гудками по длительности чтения; голоса — на обоих языках (`voice_credits`; у казахского подпись есть, у русского пустая); `unavailable` — сервис лежит, `busy` — занят |
 | `LocalHttpSpeechAdapter` | `local_http.py` | сервер отеля: HTTP к сервису речи [`ops/speech/`](../../../../ops/speech/README.md) — отдельный контейнер с открытыми моделями (ADR-035 п. 2); 422 с причиной — `SpeechAudioRejectedError`, 429 — `SpeechBusyError`, нет ответа, таймаут и любой другой ответ — `SpeechUnavailableError` |
 | `MeteredSpeech` | `metered.py` | не адаптер, а обёртка: её кладёт в порт `build_speech` вокруг адаптера — метрики и журнал одни на все адаптеры |
 

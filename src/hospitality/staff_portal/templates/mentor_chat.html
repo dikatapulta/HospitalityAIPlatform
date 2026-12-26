@@ -19,7 +19,8 @@
    .mentor-source[data-article] — номер статьи для «Неточность в статье» под проверкой и
    #mentor-flags-state (static/mentor_flags.js, spec 0072 §6).
    Голос «Тренировки» (spec 0110 §5) — только когда он открыт сотруднику (voice): #voice-answer,
-   #voice-status, шаблон кнопки #voice-listen и #mentor-voice-state (static/mentor_voice.js);
+   #voice-status, #voice-credit (подпись голоса, где её требует лицензия, — spec 0116 §7), шаблон
+   кнопки #voice-listen и #mentor-voice-state (static/mentor_voice.js);
    кнопка отправки тогда подписана «Проверить» — так её называет подсказка после записи.
    У экзамена ленты прошлых вопросов нет — их не хранят. Слова «Тренировки» — на языке занятия
    (words, mentor_words.QUIZ); data-not-translated — пометка над русским вопросом, когда выбран
@@ -158,6 +159,7 @@
     <div class="mentor-voice">
       <button type="button" id="voice-answer" class="btn btn-secondary mentor-voice-answer" aria-pressed="false" hidden>{{ icon("mic", 18) }}<span>{{ voice.texts.answer }}</span></button>
       <p id="voice-status" class="mentor-voice-status" role="status">{{ voice_notice }}</p>
+      <p id="voice-credit" class="mentor-voice-status mentor-voice-credit" hidden></p>
     </div>
     <template id="voice-listen"><button type="button" class="btn btn-quiet mentor-listen">{{ icon("sound", 16) }}<span>{{ voice.texts.listen }}</span></button></template>
     {% endif %}

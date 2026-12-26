@@ -13,9 +13,10 @@
    #mentor-flags-state (static/mentor_flags.js). Утверждение по главам (spec 0110 §3.2):
    .kx-approved — «Утверждена …» под заголовком главы, .kx-draft-mark — пометка «проект»
    у статьи неутверждённой главы (approval.marks, mentor_flags.py). «Прослушать»
-   (spec 0110 §5) — .mentor-listen[data-article] за кнопкой «Неточность», только у статей
-   утверждённых глав и когда голос открыт сотруднику (voice); показывает их
-   static/mentor_voice.js, если сервис речи отвечает. Менеджеру при флаге казахского
+   (spec 0110 §5) — .mentor-listen[data-article][data-language] за кнопкой «Неточность», только у
+   статей утверждённых глав и когда голос открыт сотруднику (voice); показывает их
+   static/mentor_voice.js, если сервис речи отвечает и у него есть голос языка статьи, а подпись
+   голоса — #voice-credit (spec 0116 §7). Менеджеру при флаге казахского
    (spec 0116 §4) — кнопка вида «Перевод» и строка сводки (translation, mentor_translation.py). Сотруднику,
    выбравшему «Қазақша» (§5), статьи из kk_articles — казахским текстом, у остальных статей
    утверждённых глав — пометка not_translated; меню и названия глав — по-русски. #}
@@ -57,7 +58,8 @@
     </p>
     {% endif %}
     {% if codex_draft %}<p class="kx-draft">{{ draft_text }}</p>{% endif %}
-    {% if voice %}<p id="voice-status" class="mentor-voice-status" hidden>{{ voice_notice }}</p>{% endif %}
+    {% if voice %}<p id="voice-status" class="mentor-voice-status" hidden>{{ voice_notice }}</p>
+    <p id="voice-credit" class="mentor-voice-status mentor-voice-credit" hidden></p>{% endif %}
     <div class="kx-tools">
       <input type="search" id="kx-q" placeholder="Поиск по кодексу" aria-label="Поиск по кодексу" autocomplete="off">
       {% if codex.positions %}
@@ -118,7 +120,7 @@
               <p class="kx-src">{{ "Дереккөз" if kk else "Источник" }}: {{ shown.source }}</p>
             </article>
             <button type="button" class="btn btn-quiet mentor-flag" data-article="{{ article.number }}" data-language="{{ 'kk' if kk else 'ru' }}">{{ flags.texts.off }}</button>
-            {% if voice and approval.approves(chapter.number) %}<button type="button" class="btn btn-quiet mentor-listen" data-article="{{ article.number }}" aria-pressed="false" hidden>{{ icon("sound", 16) }}<span>{{ voice.texts.listen }}</span></button>{% endif %}
+            {% if voice and approval.approves(chapter.number) %}<button type="button" class="btn btn-quiet mentor-listen" data-article="{{ article.number }}" data-language="{{ 'kk' if kk else 'ru' }}" aria-pressed="false" hidden>{{ icon("sound", 16) }}<span>{{ voice.texts.listen }}</span></button>{% endif %}
             {% endfor %}
           </section>
           {% endfor %}
