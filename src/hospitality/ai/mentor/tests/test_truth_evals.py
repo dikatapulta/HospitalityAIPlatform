@@ -17,6 +17,7 @@ import pytest
 from hospitality.ai.evals import mentor_truth as evals
 from hospitality.ai.evals.mentor_quiz_check import articles as parse_articles
 from hospitality.ai.evals.mentor_truth_checks import (
+    RUSSIAN,
     Report,
     Verdict,
     mentioned_articles,
@@ -204,6 +205,22 @@ def test_false_refusals_are_tolerated_up_to_five_percent() -> None:
 )
 def test_numbers_of_a_rule(text: str, found: set[int]) -> None:
     assert numbers(text) == found
+
+
+@pytest.mark.parametrize(
+    ("verdict", "foreign"),
+    [
+        ("Вы назвали два из трёх требований статьи.", ""),
+        ("Все **три** основных правила названы.", ""),
+        ("Проводите двух гостей к столу.", ""),
+        ("Названы все три требования, но подойти нужно через 7 минут.", "7"),
+        ("Подайте двум гостям меню через две минуты.", "2"),
+    ],
+)
+def test_own_count_is_not_an_invention(verdict: str, foreign: str) -> None:
+    """Счёт требований и двое гостей про пару из вопроса — не число правила (#1619)."""
+    assert RUSSIAN.foreign(verdict, QUESTIONS["1"], ARTICLES["1"].full_text) == foreign
+    assert RUSSIAN.foreign("Два гостя ждут.", QUESTIONS["2"], ARTICLES["2"].full_text) == "2"
 
 
 def test_articles_named_in_any_notation() -> None:
