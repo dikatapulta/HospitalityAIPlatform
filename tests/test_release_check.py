@@ -278,7 +278,9 @@ def test_prearrival_needs_opera_live_mail_and_a_key() -> None:
         "form_enabled": True,
     }
     config = _config(pms_source="opera_report", prearrival=stages)
-    lines = tenant_contradictions(SLUG, config, Settings(sentry_environment="pilot"))
+    # Ключ — явно пустой: окружение процесса могло получить его от соседнего теста.
+    bare = Settings(sentry_environment="pilot", file_encryption_key="")
+    lines = tenant_contradictions(SLUG, config, bare)
     assert sorted(line.name for line in lines) == [
         f"{SLUG}: pms_source",
         f"{SLUG}: prearrival.form_enabled",  # писем нет
@@ -430,6 +432,25 @@ def test_table_and_exit_code() -> None:
 # --- Часть app целиком на временной базе ---------------------------------------------
 
 
+class _Redis:
+    """Redis пробы в памяти: в CI живого Redis нет (в сервисах ci.yml только Postgres)."""
+
+    def __init__(self) -> None:
+        self.keys: dict[str, bytes] = {}
+
+    async def set(self, key: str, value: bytes, *, px: int) -> None:
+        self.keys[key] = value
+
+    async def get(self, key: str) -> bytes | None:
+        return self.keys.get(key)
+
+    async def delete(self, key: str) -> None:
+        del self.keys[key]
+
+    async def aclose(self) -> None:
+        return None
+
+
 async def _hotel(**config: Any) -> uuid.UUID:
     async with platform_session_scope() as session:
         tenant = Tenant(slug=SLUG, name="Тестовый отель")
@@ -454,6 +475,10 @@ async def test_app_part_end_to_end(
     monkeypatch.setenv("FILE_ENCRYPTION_KEY", FILE_KEY)
     get_settings.cache_clear()
     settings = get_settings()
+    memory = _Redis()
+    monkeypatch.setattr(
+        probes, "redis", types.SimpleNamespace(from_url=lambda dsn, **options: memory)
+    )
     tenant_id = await _hotel(mentor_enabled=True)
     await record_worker_heartbeat()
     lines = await run_app_checks(
@@ -461,6 +486,8 @@ async def test_app_part_end_to_end(
     )
     statuses = _statuses(lines)
     assert statuses[probes.DATABASE] is Status.OK
+    assert statuses[probes.REDIS] is Status.OK
+    assert memory.keys == {}  # пробный ключ удалён
     assert statuses[probes.FILES] is Status.OK
     assert statuses[probes.ENCRYPTION] is Status.OK
     assert statuses[probes.WORKER] is Status.OK
