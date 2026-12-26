@@ -18,6 +18,14 @@
 }
 .mentor-h2 { margin: 24px 0 8px; font-family: var(--font-display); font-size: 1.05rem; font-weight: var(--fw-title); }
 
+/* «Русский · Қазақша» (spec 0116 §5): язык занятия под вкладками; выбранный — акцентом. */
+.mentor-language { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px; }
+.mentor-language-label { font-size: var(--fs-sm); color: var(--muted); }
+.mentor-language-options { display: inline-flex; gap: 4px; }
+.mentor-language-options .btn { min-height: 44px; }
+.mentor-language-options .btn[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
+.mentor-language .hint { flex: 1 1 100%; margin: 0; font-size: 13px; }
+
 /* ---------- чат ---------- */
 .mentor-chat { display: flex; flex-direction: column; gap: 12px; }
 .mentor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
@@ -80,6 +88,8 @@
 /* Пометка «проект» у статьи неутверждённой главы (spec 0110 §3.2): тихой строкой, не кнопкой. */
 .mentor-source-draft, .kx-draft-mark { color: var(--muted); font-size: 13px; }
 .mentor-source-draft { align-self: center; }
+/* Проверенного казахского текста нет — статья на русском (spec 0116 §5): над вопросом. */
+.mentor-not-translated { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
 .kx-draft-mark { margin: 0 0 6px; font-style: italic; }
 .kx-approved { margin: 0 auto 8px; text-align: center; color: var(--muted); font-size: 13px; }
 /* «Неточность в статье» (spec 0072 §6): тихая кнопка, отмеченная — цветом акцента. */
@@ -88,7 +98,7 @@
 .kx-draft, .mentor-draft { margin: 0; color: var(--muted); font-size: 14px; }
 /* Кнопка стоит за статьёй (templates/mentor_codex.html): спрятана статья — спрятана и она. */
 .kx-art + .mentor-flag { margin-top: 4px; }
-.kx-art[hidden] + .mentor-flag { display: none; }
+.kx-art[hidden] + .mentor-flag, .kx-art[hidden] + .mentor-flag + .mentor-listen { display: none; }
 .mentor-cut { margin: 10px 0 0; color: var(--danger); font-size: 14px; }
 
 /* Оценка проверки — первой строкой карточки, цветом и знаком (не только цветом). */
@@ -137,6 +147,23 @@
 .mentor-result-pass { color: var(--ok); background: linear-gradient(var(--ok-soft), var(--ok-soft)), var(--panel); }
 .mentor-result-fail { color: var(--danger); background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--panel); }
 
+/* «Урок дня» (spec 0114 §7): правило — текст статьи как в кодексе, с его строками. */
+.mentor-rule { display: grid; gap: 8px; border-color: var(--accent-line); }
+.mentor-rule > .mentor-label { margin: 0; }
+.mentor-rule-text { margin: 0; white-space: pre-line; }
+.mentor-rule-source { margin: 0; color: var(--muted); font-size: 13px; }
+/* Прошлые уроки — раскрываются, как карточка службы. */
+.mentor-past { padding: 0; }
+.mentor-past > summary {
+  min-height: 44px; padding: 10px 16px; display: flex; align-items: center;
+  justify-content: space-between; gap: 8px; cursor: pointer; list-style: none;
+}
+.mentor-past > summary::-webkit-details-marker { display: none; }
+.mentor-past > summary > .icon { color: var(--muted); transition: transform .15s ease; }
+.mentor-past[open] > summary > .icon { transform: rotate(180deg); }
+.mentor-past > .mentor-log { padding: 0 16px 16px; }
+p.mentor-result { margin: 0; color: var(--text); border-color: var(--ok); }
+
 .mentor-dots { display: inline-flex; gap: 5px; padding: 6px 0; }
 .mentor-dots i {
   width: 7px; height: 7px; border-radius: 50%; background: var(--muted);
@@ -166,6 +193,8 @@
   border-radius: var(--radius); background: var(--panel-over);
   -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur);
 }
+/* Урок пройден или не назначен — внизу ни кнопки, ни поля: полосы стекла тоже нет. */
+.mentor-composer:not(:has(> :not([hidden]))) { display: none; }
 .mentor-setup {
   display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; background: var(--panel);
   border: 1px solid var(--panel-edge); border-radius: var(--radius); box-shadow: var(--shadow);
@@ -194,12 +223,25 @@
 .mentor-field textarea:disabled { opacity: .6; }
 .mentor-send { flex: none; width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; border-radius: 12px; }
 
+/* Голос (spec 0110 §5): под полем — «Ответить голосом» и строка состояния; пока запись
+ * идёт, кнопка — «Стоп» тревожного цвета. «Прослушать» — у вопроса, разбора и статьи. */
+.mentor-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 0 6px; }
+.mentor-voice-answer { flex: none; min-height: 44px; }
+.mentor-voice-answer[aria-pressed="true"] { color: var(--danger); border-color: var(--danger); font-variant-numeric: tabular-nums; }
+.mentor-voice-status { flex: 1 1 200px; margin: 0; font-size: 13px; color: var(--muted); }
+.mentor-voice-credit { flex-basis: 100%; font-size: 12px; overflow-wrap: anywhere; }
+.mentor-listen { font-size: 13px; justify-self: start; }
+.mentor-flag + .mentor-listen { margin-top: 4px; }
+.mentor-listen[aria-pressed="true"] { color: var(--accent-text); }
+
 /* Телефон: нижняя панель разделов (shell.css, .app-bnav: 67px + safe-area) закреплена
  * у низа экрана — поле ввода прилипает над ней, а не уходит под неё; круглая «+»
  * новой заявки прячется — иначе ляжет на кнопку отправки (#760). */
 @media (max-width: 960px) {
   .mentor-composer { bottom: calc(67px + env(safe-area-inset-bottom)); padding-bottom: 8px; }
   body:has(.mentor-composer) .app-fab { display: none; }
+  /* Поле ввода прижато к концу страницы: место под рисунок «Алматы» подняло бы его к середине. */
+  .page:has(.mentor-composer) { --wallpaper-room: 0px; }
 }
 
 /* ---------- загрузка кодекса и «Где ошибаются» ---------- */
@@ -285,6 +327,9 @@
 .mentor-assign .chips { margin: 0; }
 .mentor-assign-part { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .mentor-assign .btn-primary { justify-self: start; }
+.mentor-chip-off { opacity: .55; cursor: not-allowed; }
+.mentor-lesson-summary { display: grid; gap: 8px; margin-bottom: 16px; }
+.mentor-lesson-summary ul { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .mentor-assignment { display: grid; gap: 12px; margin-bottom: 24px; }
 .mentor-assignment-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .mentor-assignment-head > div { display: grid; gap: 2px; min-width: 0; }
@@ -374,6 +419,7 @@
 .kx-subs li { margin: 2px 0; }
 .kx-n { font-weight: 600; }
 .kx-src { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.kx-translation { margin: 0; color: var(--muted); font-size: 14px; }
 .kx-empty { margin: 8px 0; text-align: center; color: var(--muted); }
 .kx-text mark { background: var(--chip); color: inherit; border-radius: 4px; padding: 0 1px; outline: 1px solid var(--accent-text); }
 
@@ -385,7 +431,7 @@
 
 /* Печать кодекса: только текст (с учётом фильтра и поиска), чёрным по белому. */
 @media print {
-  .page-head, .tabs, .mentor-upload, .kx-tools, .kx-toc, .kx-link, .kx-found, .mentor-flag, .kx-draft { display: none !important; }
+  .page-head, .tabs, .mentor-upload, .kx-tools, .kx-toc, .kx-link, .kx-found, .mentor-flag, .mentor-listen, .mentor-voice-status, .kx-draft, .kx-translation { display: none !important; }
   body, .kx-text { background: #fff !important; color: #000 !important; }
   .page.page-mentor-codex { max-width: none; padding: 0; }
   .kx-layout { display: block; margin: 0; }

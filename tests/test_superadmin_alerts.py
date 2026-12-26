@@ -132,6 +132,19 @@ def test_timesheet_access_alerts_have_own_texts() -> None:
     assert "снял доступ к табелю у сотрудника с ролью «Старший службы»" in _text(removed)
 
 
+def test_operator_alerts_have_own_texts_and_runbook_section() -> None:
+    """Оператор платформы над отелем (spec 0097 §5): «Не вы?» — на раздел оператора."""
+    connected = _event(SuperadminActionKind.HOTEL_CONNECTED)
+    saved = _event(SuperadminActionKind.HOTEL_PROFILE_SAVED)
+    assert _text(connected) == (
+        "🏨 [staging] Оператор подключил отель — «Тестовый отель», "
+        "24.10 14:05 по времени отеля.\nНе вы? RB"
+    )
+    assert _text(saved).startswith("🏨 [staging] Оператор изменил профиль отеля — ")
+    for event in (connected, saved):
+        assert runbook_url(event.kind).endswith("/superadmin.md#оператор-платформы")
+
+
 async def test_handler_sends_text_with_tenant_name(canonical_database: None) -> None:
     async with platform_session_scope() as session:
         tenant = Tenant(slug="hotel-alert", name="Отель Алерт")

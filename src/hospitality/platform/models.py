@@ -124,13 +124,16 @@ class UserStatus(enum.StrEnum):
 class UserIdentityKind(enum.StrEnum):
     """Способ входа сотрудника (ADR-008 §1, инвариант б).
 
-    В v1 реально создаётся только `PASSWORD`; `OIDC` и `TELEGRAM` —
-    зарезервированные значения контракта, веток кода нет (P-1): SSO — новый
-    kind и шаг login-flow, привязка Telegram сотрудника — follow-up после
-    серии 0033.
+    Создаются `PASSWORD` (логин отеля) и `OPERATOR` — логин оператора платформы,
+    `external_id` — сам логин, уникален на платформе (spec 0097 §2, ADR-008 §1,
+    ревизия 16.12.2026); `OIDC` и `TELEGRAM` — зарезервированные значения
+    контракта, веток кода нет (P-1): SSO — новый kind и шаг login-flow, привязка
+    Telegram сотрудника — follow-up после серии 0033. Колонка — `VARCHAR(16)` без
+    CHECK: новое значение миграции не требует.
     """
 
     PASSWORD = "password"  # noqa: S105 — способ входа, не пароль
+    OPERATOR = "operator"
     OIDC = "oidc"
     TELEGRAM = "telegram"
 
@@ -183,10 +186,17 @@ class AiRecipient(enum.StrEnum):
 
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
+    # «Предложить ответ» в «Продажах» (spec 0098 §7): тоже Anthropic, но свой пункт 6 бланка —
+    # пункт 3 подписан за идеи и «Оформить» и новую кнопку не открывает (канон `ANTHROPIC_HELP`).
+    ANTHROPIC_SALES = "anthropic_sales"
     # «Помощник» (spec 0094 §6) — тот же Anthropic, но отдельный пункт 4 бланка: галочка
     # пункта 3 подписана за идеи и «Оформить» и новый раздел не открывает. Влезает в
     # VARCHAR(16) колонки — миграции нет.
     ANTHROPIC_HELP = "anthropic_help"
+    # Голос в «Тренировке» «Наставника» (spec 0110 §8): пункт 5 бланка — новая категория
+    # данных, а не новый получатель ИИ: речь распознаёт сервер отеля, за границу звук идёт
+    # только транзитом через Cloudflare, как весь кабинет. От отметок ИИ не зависит.
+    VOICE = "voice"
 
     @classmethod
     def known(cls, values: Iterable[str]) -> frozenset[AiRecipient]:
@@ -354,6 +364,10 @@ class TenantMembership(Base):
     # Доступ к табелю (spec 0096 §8): значение `TimesheetAccess` или None — раздела нет.
     # Ставит только суперадмин (`staff_timesheet_access`); уровень прав на табель не даёт.
     timesheet_access: Mapped[str | None] = mapped_column(String(16))
+    # Учётку стёрли только в этом отеле (ADR-008 §1, ревизия 23.12.2026, #162): у неё есть
+    # действующее членство в другом. Строки нет в «Сотрудниках», от этого момента проход
+    # ретеншна считает срок отеля (spec 0105 §2.2). Стёртую целиком метит `users.erased_at`.
+    erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
@@ -384,6 +398,9 @@ class StaffSession(Base):
     # SHA-256 hex (64 символа) от opaque-токена ≥ 256 бит (канон GuestSession).
     token_hash: Mapped[str] = mapped_column(String(64))
     last_used_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    # Вход и действия человека — без фоновых опросов, которые у запомненной сессии двигают
+    # `last_used_at` (spec 0114 §8). NULL — сессия старше колонки, действий с тех пор не было.
+    last_acted_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), default=utc_now)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
@@ -513,6 +530,8 @@ class StaffAction(enum.StrEnum):
     REQUEST_DIRECTED = "request_directed"
     # Отметка «Оплачено» у заказа в номер (spec 0038 Р-2, spec 0041 §2.2).
     REQUEST_PAYMENT_MARKED = "request_payment_marked"
+    # «Оплачено» по уведомлению провайдера об онлайн-оплате (spec 0112 §5) — без человека.
+    REQUEST_PAID_ONLINE = "request_paid_online"
     # Выполненную вернули в работу (spec 0080 §2): закрытие было ошибкой.
     REQUEST_REOPENED = "request_reopened"
     STAY_CHECKED_IN = "stay_checked_in"
@@ -562,6 +581,10 @@ class StaffAction(enum.StrEnum):
     # «Что» — пусто: кого — по `user_id` в логе (`platform/staff_timesheet_access.py`).
     TIMESHEET_ACCESS_SET = "timesheet_access_set"
     TIMESHEET_ACCESS_REMOVED = "timesheet_access_removed"
+    # Доступ к бюджетам подразделений (spec 0093 §6) — так же, суперадмином; «Что» — пусто
+    # (`platform/staff_budget_access.py`).
+    BUDGET_ACCESS_SET = "budget_access_set"
+    BUDGET_ACCESS_REMOVED = "budget_access_removed"
     # «Изменить имя» в «Сотрудниках» (#1335): «Что» — было → стало, чья — `subject_user_id`.
     MEMBER_RENAMED = "member_renamed"
     # Рычаги маршрута записок под паролем того, кто действует (sec#44): должность и этап
@@ -586,11 +609,17 @@ class StaffAction(enum.StrEnum):
     INVITE_REVOKED = "invite_revoked"
     MEMO_TEMPLATES_SAVED = "memo_templates_saved"
     MEMO_LOGO_CHANGED = "memo_logo_changed"
+    # Знак кабинета, фон или подпись иконки (spec 0115): «Что» — пусто, сам знак — в шапке.
+    CABINET_MARK_CHANGED = "cabinet_mark_changed"
+    # Фон кабинета на телефоне (spec 0115 §8): «Что» — пусто, сам фон — в карточке.
+    CABINET_PHONE_BACKGROUND_CHANGED = "cabinet_phone_background_changed"
     # Журнал выгрузок «Продаж» (spec 0108 §3): что выгружено и сколько строк — без содержимого.
     SALES_EXPORT_GUESTS = "sales_export_guests"
     SALES_EXPORT_CLIENTS = "sales_export_clients"
     SALES_EXPORT_ATTACHMENT = "sales_export_attachment"
     SALES_EXPORT_FINANCE = "sales_export_finance"
+    # «Показать данные» анкеты до заезда (spec 0104 §5): «Что» — бронь; самих данных нет.
+    PREARRIVAL_DOCUMENT_SHOWN = "prearrival_document_shown"
 
 
 _staff_action_column_type = Enum(
@@ -659,6 +688,8 @@ class StaffActionLog(Base):
     subject_name_to: Mapped[str | None] = mapped_column(String(255))
     # Сколько строк выгружено (журнал выгрузок «Продаж», spec 0108 §3, миграция 0117).
     rows_count: Mapped[int | None] = mapped_column(Integer())
+    # Чьи данные документа показаны (spec 0104 §5, миграция 0152): номер брони снимком — PII.
+    booking_ref: Mapped[str | None] = mapped_column(String(64))
 
 
 # Единственное чтение журнала — день тенанта, новые сверху (страница

@@ -220,7 +220,9 @@ def _hotel_cookie(slug: str) -> dict[str, str]:
     return {"cookie": f"staff_hotel={slug}"}
 
 
-async def test_entry_without_cookie_shows_code_form(client: AsyncClient) -> None:
+async def test_entry_without_cookie_shows_code_form(
+    client: AsyncClient, canonical_database: None
+) -> None:
     response = await client.get("/staff/login")
 
     assert response.status_code == 200
@@ -459,7 +461,9 @@ async def test_legacy_login_post_goes_to_entry(client: AsyncClient) -> None:
 
 
 @pytest.mark.parametrize("path", ["/staff/login?hotel=%00", "/staff/%00/login"])
-async def test_nul_in_hotel_code_is_unknown_hotel_not_500(client: AsyncClient, path: str) -> None:
+async def test_nul_in_hotel_code_is_unknown_hotel_not_500(
+    client: AsyncClient, canonical_database: None, path: str
+) -> None:
     response = await client.get(path)
     assert response.status_code == 404
     assert UNKNOWN_HOTEL_TEXT in response.text

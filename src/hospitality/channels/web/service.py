@@ -48,9 +48,10 @@ from hospitality.platform.models import Tenant
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
+from hospitality.shared.hash_slots import HashBusyError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_guest_rate_limited, record_guest_web_session
-from hospitality.shared.ratelimit import consume_rate_limit, peek_rate_limit
+from hospitality.shared.ratelimit import RateLimitDecision, consume_rate_limit, peek_rate_limit
 from hospitality.shared.tenancy import current_tenant_id
 
 logger = get_logger(module=__name__)
@@ -91,6 +92,11 @@ _CODE_RATE_LIMITED_TEXT = (
     "Тым көп әрекет жасалды. Кейінірек қайталап көріңіз немесе ресепшенге хабарласыңыз.\n"
     "Слишком много попыток. Попробуйте позже или обратитесь на ресепшен.\n"
     "Too many attempts. Please try again later or contact the reception."
+)
+_HASH_BUSY_TEXT = (
+    "Қазір кірушілер көп. Бір минуттан кейін қайталап көріңіз.\n"
+    "Сейчас много входов одновременно. Попробуйте ещё раз через минуту.\n"
+    "Too many sign-ins right now. Please try again in a minute."
 )
 _BINDLINK_EXPIRED_TEXT = (
     "Бұл QR-код енді жарамсыз — ресепшенге хабарласыңыз.\n"
@@ -266,17 +272,22 @@ async def start_session(
         room_number=room_number,
     )
 
-    grant = await guests_api.start_guest_session(
-        guests_api.GuestSessionStart(
-            room_number=room_number,
-            code=code,
-            identity_kind=guests_api.WEB_IDENTITY_KIND,
-            # У веба нет внешнего провайдера с готовым id: идентичность клиента
-            # рождается здесь (каждая привязка — своя, ADR-008 §3).
-            identity_external_id=str(uuid.uuid4()),
-            consent_version=CONSENT_VERSION,
+    try:
+        grant = await guests_api.start_guest_session(
+            guests_api.GuestSessionStart(
+                room_number=room_number,
+                code=code,
+                identity_kind=guests_api.WEB_IDENTITY_KIND,
+                # У веба нет внешнего провайдера с готовым id: идентичность клиента
+                # рождается здесь (каждая привязка — своя, ADR-008 §3).
+                identity_external_id=str(uuid.uuid4()),
+                consent_version=CONSENT_VERSION,
+            )
         )
-    )
+    except HashBusyError as busy:
+        # Место bcrypt не освободилось (#1765): код не проверялся. Тот же код каталога,
+        # текст — трёхъязычный: страница гостя показывает `message` как есть.
+        raise AppError(code=busy.code, message=_HASH_BUSY_TEXT, status_code=429) from None
     if grant is None:
         record_guest_web_session("rejected")
         raise AppError(code=ERR_WEB_CODE_REJECTED, message=_CODE_REJECTED_TEXT, status_code=403)
@@ -286,6 +297,56 @@ async def start_session(
         CHANNEL, str(grant.guest_identity_id), guest_identity_id=grant.guest_identity_id
     )
     return grant
+
+
+def bind_rate_limited_error() -> AppError:
+    """429 привязки по ссылке — с листка и ссылки заезда."""
+    return AppError(
+        code=ERR_WEB_BINDLINK_RATE_LIMITED, message=_CODE_RATE_LIMITED_TEXT, status_code=429
+    )
+
+
+async def exhausted_bind_ip_budget(client_ip: str) -> RateLimitDecision | None:
+    """Исчерпанный бюджет отказов этого адреса; None — есть запас, ступень выключена
+    или Redis недоступен (fail-open, канон 0023)."""
+    settings = get_settings()
+    limit = settings.guest_bind_link_consume_rate_limit_attempts
+    if limit <= 0:
+        return None
+    decision = await peek_rate_limit(
+        _BIND_LINK_SCOPE,
+        client_ip,
+        limit=limit,
+        window_seconds=settings.guest_bind_link_consume_rate_limit_window_seconds,
+    )
+    return decision if decision.available and not decision.allowed else None
+
+
+async def require_bind_ip_budget(client_ip: str) -> None:
+    """Ступень по адресу до обращения к БД: бюджет исчерпан — 429 ERR-WEB-005."""
+    exhausted = await exhausted_bind_ip_budget(client_ip)
+    if exhausted is not None:
+        logger.warning(
+            "guest_bind_link_rate_limited",
+            error_code=ERR_WEB_BINDLINK_RATE_LIMITED,
+            count=exhausted.count,
+            limit=exhausted.limit,
+        )
+        record_guest_rate_limited(_BIND_LINK_SCOPE)
+        raise bind_rate_limited_error()
+
+
+async def spend_bind_ip_budget(client_ip: str) -> None:
+    """Списать один отказ с бюджета адреса (#415: успешный вход его не тратит)."""
+    settings = get_settings()
+    limit = settings.guest_bind_link_consume_rate_limit_attempts
+    if limit > 0:
+        await consume_rate_limit(
+            _BIND_LINK_SCOPE,
+            client_ip,
+            limit=limit,
+            window_seconds=settings.guest_bind_link_consume_rate_limit_window_seconds,
+        )
 
 
 async def start_session_from_bind_link(
@@ -308,27 +369,7 @@ async def start_session_from_bind_link(
     `current_session_token` — cookie браузера: сессия того же Stay оставляет
     гостя в прежнем диалоге (#223).
     """
-    settings = get_settings()
-    limit = settings.guest_bind_link_consume_rate_limit_attempts
-    window_seconds = settings.guest_bind_link_consume_rate_limit_window_seconds
-    if limit > 0:
-        decision = await peek_rate_limit(
-            _BIND_LINK_SCOPE, client_ip, limit=limit, window_seconds=window_seconds
-        )
-        if decision.available and not decision.allowed:
-            logger.warning(
-                "guest_bind_link_rate_limited",
-                error_code=ERR_WEB_BINDLINK_RATE_LIMITED,
-                count=decision.count,
-                limit=decision.limit,
-            )
-            record_guest_rate_limited(_BIND_LINK_SCOPE)
-            raise AppError(
-                code=ERR_WEB_BINDLINK_RATE_LIMITED,
-                message=_CODE_RATE_LIMITED_TEXT,
-                status_code=429,
-            )
-
+    await require_bind_ip_budget(client_ip)
     grant = await guests_api.start_guest_session_by_bind_link(
         guests_api.GuestSessionBind(
             bind_token=token,
@@ -341,10 +382,7 @@ async def start_session_from_bind_link(
     )
     if grant is None:
         record_guest_web_session("bind_rejected")
-        if limit > 0:
-            await consume_rate_limit(
-                _BIND_LINK_SCOPE, client_ip, limit=limit, window_seconds=window_seconds
-            )
+        await spend_bind_ip_budget(client_ip)
         raise AppError(
             code=ERR_GUESTS_BINDLINK_EXPIRED, message=_BINDLINK_EXPIRED_TEXT, status_code=403
         )

@@ -3,7 +3,8 @@
 Тем же путём — сброс пароля менеджером отеля (#944): сбросить пароль значит
 суметь войти под сотрудником, и основатель видит каждый такой сброс; и новый
 менеджер отеля (#970, `staff_manager_grants`): приглашение уровня «Менеджер»
-и смена уровня до него — ключ от всего кабинета.
+и смена уровня до него — ключ от всего кабинета. И оператор платформы: подключил
+отель или изменил его профиль (spec 0097 §5, `tools/onboard_tenant`).
 
 Событие публикуют вход и действия суперадмина в той же транзакции, что само
 действие (`staff_superadmin`, `tools/superadmin`); этот подписчик воркера
@@ -54,18 +55,26 @@ MANAGER_RESET_ANCHOR: Final = "#менеджер-сбросил-пароль"
 # Новый менеджер (#970) — тоже обычное дело отеля: свой раздел.
 NEW_MANAGER_ANCHOR: Final = "#новый-менеджер"
 
+# Оператор платформы (spec 0097 §2): своя учётка — свои команды, если действие не его.
+OPERATOR_ANCHOR: Final = "#оператор-платформы"
+
 # Виды «обычного дела отеля»: хвост «Неожиданно?», а не «Не вы?», и свой раздел рунбука.
 _HOTEL_ROUTINE: Final[dict[SuperadminActionKind, str]] = {
     SuperadminActionKind.MANAGER_PASSWORD_RESET_ISSUED: MANAGER_RESET_ANCHOR,
     SuperadminActionKind.MANAGER_INVITE_ISSUED: NEW_MANAGER_ANCHOR,
     SuperadminActionKind.MEMBER_MADE_MANAGER: NEW_MANAGER_ANCHOR,
 }
+_ANCHORS: Final[dict[SuperadminActionKind, str]] = {
+    **_HOTEL_ROUTINE,
+    SuperadminActionKind.HOTEL_CONNECTED: OPERATOR_ANCHOR,
+    SuperadminActionKind.HOTEL_PROFILE_SAVED: OPERATOR_ANCHOR,
+}
 
 
 def runbook_url(kind: SuperadminActionKind | None = None) -> str:
     """Рунбук суперадмина рядом с рунбуком алертов (`ALERT_RUNBOOK_URL`)."""
     base = get_settings().alert_runbook_url.rsplit("/", 1)[0]
-    anchor = _HOTEL_ROUTINE.get(kind, RUNBOOK_ANCHOR) if kind is not None else RUNBOOK_ANCHOR
+    anchor = _ANCHORS.get(kind, RUNBOOK_ANCHOR) if kind is not None else RUNBOOK_ANCHOR
     return f"{base}/superadmin.md{anchor}"
 
 
@@ -118,6 +127,16 @@ def _what(event: SuperadminActed) -> tuple[str, str]:
             "🕒",
             f"Суперадмин снял доступ к табелю у сотрудника с ролью {role}",
         ),
+        SuperadminActionKind.BUDGET_ACCESS_SET: (
+            "💰",
+            f"Суперадмин дал доступ к бюджетам сотруднику с ролью {role}",
+        ),
+        SuperadminActionKind.BUDGET_ACCESS_REMOVED: (
+            "💰",
+            f"Суперадмин снял доступ к бюджетам у сотрудника с ролью {role}",
+        ),
+        SuperadminActionKind.HOTEL_CONNECTED: ("🏨", "Оператор подключил отель"),
+        SuperadminActionKind.HOTEL_PROFILE_SAVED: ("🏨", "Оператор изменил профиль отеля"),
         SuperadminActionKind.CREATED_ON_SERVER: ("🛠", "На сервере заведён суперадмин"),
         SuperadminActionKind.FACTOR_RESET_ON_SERVER: (
             "🛠",

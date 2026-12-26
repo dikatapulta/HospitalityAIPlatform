@@ -101,6 +101,7 @@ async def test_draft_attach_remove_and_card(
     assert offer["href"] == f"{MEMOS}/{memo_id}/attachments/{offer['id']}"
     photo = await _upload(author, memo_id, make_png(), "поломка.jpg", "image/jpeg")
     assert (photo["name"], photo["meta"].split(",")[0]) == ("поломка.webp", "Фото")
+    assert (offer["view"], photo["view"]) == ("file", "photo")
 
     wrong = await author.post(
         f"{API}/{memo_id}/attachments",
@@ -113,6 +114,7 @@ async def test_draft_attach_remove_and_card(
     edit = (await author.get(f"{MEMOS}/{memo_id}/edit")).text
     assert OFFER in edit and "поломка.webp" in edit and "PDF, 1 КБ" in edit
     assert files_texts.REMOVE in edit
+    assert 'data-file-view="photo"' in edit and "data-file-viewer" in edit
 
     opened = await author.get(offer["href"])
     assert opened.status_code == 200 and opened.content == PDF
@@ -139,6 +141,7 @@ async def test_draft_attach_remove_and_card(
     card = (await signer_client.get(f"{MEMOS}/{memo_id}")).text
     assert files_texts.CARD_TITLE.format(count=1) in card
     assert OFFER in card and files_texts.SIGN_HINT in card
+    assert 'data-file-view="file"' in card and "data-file-viewer" in card
     assert files_texts.REMOVE not in card
     assert (await signer_client.get(offer["href"])).content == PDF
     author_card = (await author.get(f"{MEMOS}/{memo_id}")).text

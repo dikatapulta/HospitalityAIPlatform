@@ -1,0 +1,38 @@
+{# Лист «Исправление к передаче» (spec 0103 §4, §8, #1563): подшивается к подписанному бланку,
+   поэтому несёт только изменившееся — «было → стало», причину, проверки до и после и того, кто
+   подтвердил исправление. Контекст correction — handover_print.correction_sheet. #}
+<article class="hp-paper hp-correction" aria-label="Исправление к передаче смены">
+  {{ plates(correction.plates) }}
+  <h1 class="hp-title">ИСПРАВЛЕНИЕ К ПЕРЕДАЧЕ СМЕНЫ</h1>
+  <p class="hp-subtitle">К подписанному бланку смены — что в нём исправлено после закрытия</p>
+  <div class="hp-fields">
+    <p class="hp-field"><span class="hp-label">ДАТА</span><span class="hp-field-value">{{ correction.date }}</span></p>
+    <p class="hp-field"><span class="hp-label">СМЕНА (ВРЕМЯ)</span><span class="hp-field-value">{{ correction.shift }}</span></p>
+    <p class="hp-field"><span class="hp-label">БЫЛО</span><span class="hp-field-value">{{ correction.before }}</span></p>
+    <p class="hp-field"><span class="hp-label">СТАЛО</span><span class="hp-field-value">{{ correction.after }}</span></p>
+  </div>
+  <div class="hp-note"><span class="hp-label">ПРИЧИНА ИСПРАВЛЕНИЯ</span><p>{{ correction.reason }}</p></div>
+  <h2 class="hp-section"><span>01</span>ЧТО ИСПРАВЛЕНО</h2>
+  {% if correction.changes %}
+  <table class="hp-table hp-list">
+    <thead><tr><th scope="col">СТРОКА БЛАНКА</th><th scope="col" class="num">БЫЛО</th><th scope="col" class="num">СТАЛО</th></tr></thead>
+    <tbody>
+      {% for row in correction.changes %}
+      <tr{% if row.total %} class="is-total"{% endif %}><th scope="row">{{ row.label }}</th><td class="num">{{ row.before }}</td><td class="num">{{ row.after }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hp-empty">Строки бланка не изменились.</p>{% endif %}
+  <h2 class="hp-section"><span>02</span>ПРОВЕРКИ БЛАНКА</h2>
+  <table class="hp-table hp-list">
+    <thead><tr><th scope="col">ПРОВЕРКА</th><th scope="col" class="num">БЫЛО</th><th scope="col" class="num">СТАЛО</th></tr></thead>
+    <tbody>
+      {% for row in correction.checks %}<tr><th scope="row">{{ row.label }}</th><td class="num">{{ row.before }}</td><td class="num">{{ row.after }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <h2 class="hp-section"><span>03</span>КТО ИСПРАВИЛ</h2>
+  <p class="hp-sign-line"><span class="hp-sign-name{% if correction.author | length > 40 %} is-long{% endif %}">{{ correction.author }}</span><span class="hp-sign-blank"></span></p>
+  <p class="hp-sign-caption"><span>ФИО · <strong>{{ correction.author_mark }}</strong></span><span>подпись</span></p>
+  <p class="hp-remark">Подписи смены — на бланке редакции {{ correction.signed_number }}; этот лист — приложение к нему, заново смена не расписывается.</p>
+  <p class="hp-footer">{{ correction.footer }}</p>
+</article>

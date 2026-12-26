@@ -34,12 +34,15 @@ TAB_TASKS: Final = "tasks"
 TAB_OVERVIEW: Final = "overview"
 # «Входящие без запроса» — письма ящиков отделов, которые не легли в запрос (`sales_mail.py`).
 TAB_INBOX: Final = "inbox"
+# «Новости города» (spec 0100 §7) — `sales_news.py`, при `ENABLE_SALES_NEWS`.
+TAB_NEWS: Final = "news"
 _TABS: Final = (
     (TAB_TASKS, "Мои дела", "/tasks"),
     (TAB_INQUIRIES, "Запросы", ""),
     (TAB_INBOX, "Входящие", "/inbox"),
     (TAB_CLIENTS, "Клиенты", "/clients"),
     (TAB_MONEY, "Деньги", "/money"),
+    (TAB_NEWS, "Новости города", "/news"),
     (TAB_OVERVIEW, "Обзор", "/overview"),
 )
 
@@ -133,7 +136,7 @@ def off_hours(received_at: datetime, config: TenantConfig) -> bool:
 
 
 def is_waiting(read: sales_api.InquiryRead) -> bool:
-    return read.status is sales_api.InquiryStatus.NEW and read.first_reply_at is None
+    return read.status is sales_api.InquiryStatus.NEW and read.awaits_first_reply
 
 
 def is_open(read: sales_api.InquiryRead) -> bool:
@@ -165,7 +168,7 @@ def page_context(
         "page_title": sales.NAV_TITLE,
         "page_sub": sales.PAGE_SUB,
         "tenant_name": staff.tenant_name,
-        "training_notice": sales.TRAINING_NOTICE,
+        "training_notice": sales.training_notice(config),
         "tab": tab,
         "tabs": [
             {"key": key, "title": title, "href": base + tail, "current": key == tab}
@@ -173,6 +176,7 @@ def page_context(
             if (key != TAB_MONEY or sales.money_departments(actor))
             and (key != TAB_TASKS or actor.works_anywhere or _heads_any(actor))
             and (key != TAB_INBOX or actor.works_anywhere)
+            and (key != TAB_NEWS or sales_api.news_enabled())
             and (key != TAB_OVERVIEW or _finance_any(actor))
         ],
         "base": base,
@@ -223,7 +227,7 @@ def inquiry_row(
         hours = config.sales.working_hours
         seconds = sales_api.working_seconds(read.received_at, now, hours, config.tzinfo)
         marks.append(WAITING.format(time=waited(seconds)))
-        if read.first_reply_at is None and seconds > config.sales.first_reply_minutes * 60:
+        if read.awaits_first_reply and seconds > config.sales.first_reply_minutes * 60:
             marks.append(OVER_NORM)
     if off_hours(read.received_at, config):
         marks.append(OFF_HOURS)
@@ -352,8 +356,10 @@ async def clients_context(
     *,
     search: str,
     kind: str,
+    remember: str | None = None,
 ) -> dict[str, Any]:
-    """Вкладка «Клиенты»: поиск, вид, строки с числом запросов, «Добавить клиента»."""
+    """Вкладка «Клиенты»: поиск, вид, строки с числом запросов, «Добавить клиента». `remember` —
+    «Что помнить» новой карточки из новости города: форма тогда открыта сразу."""
     clients = await sales_api.list_clients(actor)
     reads = await sales_api.list_inquiries(actor)
     names = await member_names(staff)
@@ -394,6 +400,7 @@ async def clients_context(
             }
             for client in shown
         ],
+        "new_client": {"remember": remember, "open": remember is not None},
         "client_kinds": client_kinds(),
         "segments": [{"value": i.key, "label": i.label} for i in config.sales.client_segments],
         "client_sources": [{"value": i.key, "label": i.label} for i in config.sales.client_sources],

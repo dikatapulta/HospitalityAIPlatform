@@ -1,0 +1,80 @@
+{# Шаг 5 мастера «Менеджер» (spec 0097 §4 п. 5). Контекст — operator_manager_page._page.
+   Вкладки 1–4 — ссылки на профиль отеля с ?step=, пятая — текущая. Есть активный менеджер
+   (has_manager) — только текст; нет — свежая ссылка (grant, один раз), ждущие и недавно
+   истёкшие приглашения менеджера с «Новой ссылкой» и форма «Пригласить». Ошибки —
+   errors[id поля], общая — errors.form. Контракт operator_invite.js: блок
+   data-operator-invite, поле data-invite-link, кнопки data-invite-share / data-invite-copy
+   в data-invite-actions (скрыт без JS), строка data-invite-status.
+   Надписи — founder-review 2026-12-16-pr1194-operator-panel («Менеджер»). #}
+{% extends "_operator_layout.html" %}
+{% from "_icons.html" import icon %}
+{% macro error(id) -%}
+{%- if errors.get(id) %}<p class="field-error" id="{{ id }}-error" role="alert">{{ errors[id] }}</p>{% endif -%}
+{%- endmacro %}
+{% macro invalid(id) -%}
+{%- if errors.get(id) %} aria-invalid="true" aria-describedby="{{ id }}-error"{% endif -%}
+{%- endmacro %}
+{% block title %}Менеджер отеля — панель оператора{% endblock %}
+{% block content %}
+<a class="page-back" href="{{ hotels_path }}">{{ icon("arrow-left", 18) }}<span>Отели</span></a>
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Профиль отеля «{{ hotel.name }}»</h1>
+  </div>
+</header>
+{% if notice %}
+<p class="card notice notice-info" role="status">{{ icon("check", 18) }}<span>{{ notice }}</span></p>
+{% endif %}
+<nav class="tabs" aria-label="Шаги">
+  {% for number, label, href in steps %}
+  <a class="tab" href="{{ href }}">{{ number }}. {{ label }}</a>
+  {% endfor %}
+  <span class="tab" aria-current="step">{{ manager_step[0] }}. {{ manager_step[1] }}</span>
+</nav>
+
+{% if has_manager %}
+<div class="card"><p>У отеля есть менеджер — сотрудников приглашает он, в «Сотрудниках».</p></div>
+{% else %}
+{% if grant %}
+<div class="card form" data-operator-invite>
+  <p>Логин менеджера — <b>{{ grant.login }}</b>. Ссылка действует {{ invite_ttl_hours }} ч и сработает один раз.</p>
+  <p class="hint">Ссылка показана один раз. Передайте её менеджеру — он задаст пароль и войдёт в кабинет отеля.</p>
+  <label for="invite-link">Ссылка-приглашение</label>
+  <input id="invite-link" value="{{ grant_url }}" readonly data-invite-link>
+  <div class="request-actions" data-invite-actions hidden>
+    <button type="button" class="btn btn-primary" data-invite-share>Поделиться</button>
+    <button type="button" class="btn btn-ghost" data-invite-copy>Скопировать</button>
+  </div>
+  <p class="hint" role="status" data-invite-status></p>
+</div>
+{% endif %}
+{{ error("form") }}
+{% if invites %}
+<section class="page-section">
+  <h2 class="section-title">Ждут принятия</h2>
+  <div class="list">
+    {% for invite in invites %}
+    <form class="card form" method="post" action="{{ reissue_action }}">
+      <p><strong>{{ invite.invited_name }}</strong> · {{ invite.login }} · {% if invite.expired %}ссылка истекла{% else %}ждёт принятия{% endif %}</p>
+      <input type="hidden" name="invite_id" value="{{ invite.invite_id }}">
+      <input type="hidden" name="login" value="{{ invite.login }}">
+      <button type="submit" class="btn btn-outline">Новая ссылка</button>
+    </form>
+    {% endfor %}
+  </div>
+  <p class="hint">Новая ссылка гасит прежнюю.</p>
+</section>
+{% endif %}
+<form class="card form page-section" method="post" action="{{ action }}" novalidate>
+  <h2 class="section-title">Пригласить менеджера</h2>
+  <label for="invited_name">Имя</label>
+  <input id="invited_name" name="invited_name" value="{{ values.get('invited_name', '') }}" maxlength="255" autocomplete="off" required{{ invalid("invited_name") }}>
+  {{ error("invited_name") }}
+  <label for="login">Логин — 3–12 латинских букв и цифр, первая — буква</label>
+  <input id="login" name="login" value="{{ values.get('login', '') }}" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required{{ invalid("login") }}>
+  {{ error("login") }}
+  <button type="submit" class="btn btn-primary">Пригласить</button>
+</form>
+{% endif %}
+{% if grant %}<script src="/staff/static/operator_invite.js?v={{ operator_invite_js_version }}" defer></script>{% endif %}
+{% endblock %}

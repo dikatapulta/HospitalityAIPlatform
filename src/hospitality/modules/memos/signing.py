@@ -77,6 +77,7 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.pairing import StepHook, follow_step
 from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.modules.memos.route import (
     Stop,
@@ -259,8 +260,11 @@ async def complete_action(
     memo_id: uuid.UUID,
     intent: MemoIntent,
     answer: PasskeyAnswer | PasswordAnswer,
+    *,
+    on_step: StepHook | None = None,
 ) -> MemoStatus:
     """Принять подтверждение и выполнить действие; вернуть новый статус записи.
+    `on_step` — пара записки, закупка бюджета, в той же транзакции (`pairing`).
 
     Отказ подтверждения — ERR-AUTH-017 (ERR-AUTH-006 — бюджет пароля); запись или маршрут
     за это время изменились — ERR-MEMO-002, подтверждение при этом израсходовано."""
@@ -295,6 +299,8 @@ async def complete_action(
             _advance(memo, rows, intent, now)
         memo.updated_at = now
         status = memo.status
+        signers = [stop.user_id for stop in again.plan.route]
+        await follow_step(session, on_step, memo, signers, sent=isinstance(intent, SendIntent))
     logger.info(
         "memo_action_confirmed",
         memo_id=str(memo_id),

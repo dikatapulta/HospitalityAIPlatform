@@ -23,8 +23,10 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.mentor.ideas import delete_expired_ideas
+from hospitality.modules.mentor.lesson_upkeep import delete_expired_lesson_days
 from hospitality.modules.mentor.models import (
     ConversationMode,
+    LearnerLanguage,
     MentorConversation,
     MentorMessage,
     MentorQuizAnswer,
@@ -37,7 +39,10 @@ from hospitality.modules.mentor.schemas import (
     MentorMessageRead,
     MentorRetentionStats,
     NewMentorMessage,
+    QuizQuestion,
 )
+from hospitality.modules.mentor.service import get_articles
+from hospitality.modules.mentor.translations import still_translated, translated_articles
 from hospitality.modules.mentor.unanswered import delete_unanswered_before
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
@@ -113,28 +118,97 @@ async def compact_history(
 
 
 async def start_quiz_question(
-    user_id: uuid.UUID, *, article_number: str, question: NewMentorMessage
+    user_id: uuid.UUID,
+    *,
+    article_number: str,
+    question: NewMentorMessage,
+    language: LearnerLanguage = LearnerLanguage.RU,
 ) -> None:
-    """Запомнить вопрос «Тренировки» и его статью; статья уходит в недавние."""
+    """Запомнить вопрос «Тренировки», его статью и язык; статья уходит в недавние."""
     async with session_scope() as session:
-        conversation = await _lock_conversation(session, user_id, ConversationMode.QUIZ)
-        conversation.quiz_article_number = article_number
-        conversation.quiz_question = question.text
-        recent = [n for n in conversation.quiz_recent_articles if n != article_number]
-        conversation.quiz_recent_articles = [*recent, article_number][-QUIZ_NO_REPEAT:]
-        _add_messages(session, conversation, [question])
+        await put_question(
+            session,
+            user_id,
+            ConversationMode.QUIZ,
+            article_number=article_number,
+            question=question,
+            language=language,
+        )
 
 
-async def active_quiz_question(user_id: uuid.UUID) -> tuple[str, str]:
-    """`(номер статьи, текст вопроса)` текущего вопроса; нет вопроса — ERR-MENTOR-003."""
+async def put_question(  # noqa: PLR0913 — вопрос: чей, где, о чём, текст и язык
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    mode: ConversationMode,
+    *,
+    article_number: str,
+    question: NewMentorMessage,
+    language: LearnerLanguage,
+) -> None:
+    """Открыть вопрос в диалоге «Тренировки» или «Урока дня»; прежний вопрос сменяется."""
+    conversation = await _lock_conversation(session, user_id, mode)
+    conversation.quiz_article_number = article_number
+    conversation.quiz_question = question.text
+    conversation.quiz_language = language
+    recent = [n for n in conversation.quiz_recent_articles if n != article_number]
+    conversation.quiz_recent_articles = [*recent, article_number][-QUIZ_NO_REPEAT:]
+    _add_messages(session, conversation, [question])
+
+
+async def take_answer(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    mode: ConversationMode,
+    *,
+    article_number: str,
+    answer: NewMentorMessage,
+) -> uuid.UUID:
+    """Снять открытый вопрос и записать ответ сотрудника; вернуть диалог.
+
+    Вопрос сменился или уже засчитан (новый вопрос или ответ в другой вкладке) —
+    ERR-MENTOR-003: оценка относилась бы не к тому вопросу.
+    """
+    conversation = await _lock_conversation(session, user_id, mode)
+    if conversation.quiz_article_number != article_number:
+        raise no_quiz_question()
+    conversation.quiz_article_number = None
+    conversation.quiz_question = None
+    conversation.quiz_language = None
+    _add_messages(session, conversation, [answer])
+    return conversation.id
+
+
+async def open_quiz_question(user_id: uuid.UUID) -> QuizQuestion | None:
+    """Вопрос «Тренировки», на который ещё можно ответить; `None` — его нет.
+
+    Казахский вопрос, чей перевод потерял отметку, — уже не вопрос (spec 0116 §5): проверили
+    бы ответ по тексту, который никто не сверил.
+    """
     conversation = await get_conversation(user_id, ConversationMode.QUIZ)
     if (
         conversation is None
         or conversation.quiz_article_number is None
         or conversation.quiz_question is None
     ):
-        raise _no_quiz_question()
-    return conversation.quiz_article_number, conversation.quiz_question
+        return None
+    question = QuizQuestion(
+        article_number=conversation.quiz_article_number,
+        text=conversation.quiz_question,
+        language=conversation.quiz_language,
+    )
+    if question.language is LearnerLanguage.KK:
+        articles = await get_articles([question.article_number])
+        if not await translated_articles(articles.values()):
+            return None
+    return question
+
+
+async def active_quiz_question(user_id: uuid.UUID) -> QuizQuestion:
+    """Открытый вопрос «Тренировки»; его нет — ERR-MENTOR-003."""
+    question = await open_quiz_question(user_id)
+    if question is None:
+        raise no_quiz_question()
+    return question
 
 
 async def record_quiz_answer(
@@ -143,22 +217,26 @@ async def record_quiz_answer(
     article: CodexArticleRead,
     answer: NewMentorMessage,
     grade: QuizGrade | None,
+    language: LearnerLanguage = LearnerLanguage.RU,
 ) -> uuid.UUID:
     """Засчитать ответ до показа проверки: снять вопрос, записать ответ сотрудника и
     оценку (если она разобрана); вернуть диалог — в него ляжет проверка (`add_quiz_verdict`).
 
     Оценка пишется раньше, чем сотрудник её увидит (#966): иначе обрыв соединения или
     «Начать заново» посреди проверки стирали бы «неверно» из «Где ошибаются». Вопрос
-    сменился или уже засчитан (новый вопрос или ответ в другой вкладке) — ERR-MENTOR-003:
-    оценка относилась бы не к тому вопросу.
+    сменился или уже засчитан — ERR-MENTOR-003 (`take_answer`); так же, если за время
+    проверки казахский текст вопроса потерял отметку.
     """
     async with session_scope() as session:
-        conversation = await _lock_conversation(session, user_id, ConversationMode.QUIZ)
-        if conversation.quiz_article_number != article.number:
-            raise _no_quiz_question()
-        conversation.quiz_article_number = None
-        conversation.quiz_question = None
-        _add_messages(session, conversation, [answer])
+        if language is LearnerLanguage.KK and not await still_translated(session, article):
+            raise no_quiz_question()
+        conversation_id = await take_answer(
+            session,
+            user_id,
+            ConversationMode.QUIZ,
+            article_number=article.number,
+            answer=answer,
+        )
         if grade is not None:
             session.add(
                 MentorQuizAnswer(
@@ -169,7 +247,6 @@ async def record_quiz_answer(
                     grade=grade,
                 )
             )
-        conversation_id = conversation.id
     logger.info("mentor_quiz_answered", article_number=article.number, grade=grade and grade.value)
     return conversation_id
 
@@ -227,7 +304,8 @@ async def delete_expired_mentor_texts(*, created_before: datetime) -> MentorRete
     жил бы в нём, пока сотрудник спрашивает (ревью PR #512, Н-2). Пересказанные
     реплики (`in_summary`) лежат в диалоге до этого же прохода, поэтому резюме
     обнуляется раньше, чем они удаляются. Оценки «Тренировки» текста не содержат и
-    живут, пока живёт учётка. Вопросы «Без ответа» (spec 0110 §3.3) уходят тем же сроком.
+    живут, пока живёт учётка. Вопросы «Без ответа» (spec 0110 §3.3) уходят тем же сроком,
+    составы «Урока дня» — своим, 30 дней (spec 0114 §10).
     """
     async with session_scope() as session:
         retells_expired = select(MentorMessage.conversation_id).where(
@@ -255,11 +333,13 @@ async def delete_expired_mentor_texts(*, created_before: datetime) -> MentorRete
         )
         ideas_deleted = await delete_expired_ideas(session, drafts_before=created_before)
         unanswered_deleted = await delete_unanswered_before(session, created_before)
+        lesson_days_deleted = await delete_expired_lesson_days(session)
     return MentorRetentionStats(
         messages_deleted=deleted.rowcount or 0,
         summaries_cleared=cleared.rowcount or 0,
         ideas_deleted=ideas_deleted,
         unanswered_deleted=unanswered_deleted,
+        lesson_days_deleted=lesson_days_deleted,
     )
 
 
@@ -320,14 +400,15 @@ async def _read(session: AsyncSession, conversation: MentorConversation) -> Conv
         summary=conversation.summary,
         quiz_article_number=conversation.quiz_article_number,
         quiz_question=conversation.quiz_question,
+        quiz_language=conversation.quiz_language or LearnerLanguage.RU,
         quiz_recent_articles=list(conversation.quiz_recent_articles),
         messages=[MentorMessageRead.model_validate(row) for row in rows],
     )
 
 
-def _no_quiz_question() -> AppError:
+def no_quiz_question() -> AppError:
     return AppError(
         code=ERR_MENTOR_NO_QUIZ_QUESTION,
-        message="No active training question: ask for a new one",
+        message="No active question: ask for a new one",
         status_code=409,
     )

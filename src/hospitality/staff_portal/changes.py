@@ -63,7 +63,9 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.REQUEST_TRANSFERRED: "Передана в другую службу",
     StaffAction.REQUEST_DIRECTED: "Направлена горничной",
     StaffAction.REQUEST_PAYMENT_MARKED: "Оплачено",
+    StaffAction.REQUEST_PAID_ONLINE: "Оплачено онлайн",
     StaffAction.TABLE_BOOKING_ANSWERED: "Ответ на бронь столика",
+    StaffAction.PREARRIVAL_DOCUMENT_SHOWN: "Показаны данные документа",
     StaffAction.STAY_CHECKED_IN: "Заселение",
     StaffAction.STAY_CHECKED_OUT: "Выезд",
     StaffAction.STAY_MOVED: "Переселение",
@@ -90,6 +92,8 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.MEMO_ARCHIVE_SUPERADMIN_EXPORT: "Суперадмин скачал записки из архива",
     StaffAction.TIMESHEET_ACCESS_SET: "Выдан доступ к табелю",
     StaffAction.TIMESHEET_ACCESS_REMOVED: "Снят доступ к табелю",
+    StaffAction.BUDGET_ACCESS_SET: "Выдан доступ к бюджетам",
+    StaffAction.BUDGET_ACCESS_REMOVED: "Снят доступ к бюджетам",
     StaffAction.MEMBER_RENAMED: "Изменено имя",
     StaffAction.MEMBER_JOB_TITLE_CHANGED: "Изменена должность",
     StaffAction.MEMBER_MEMO_STAGE_CHANGED: "Изменён этап подписи",
@@ -104,6 +108,8 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.INVITE_REVOKED: "Отозвано приглашение",
     StaffAction.MEMO_TEMPLATES_SAVED: "Изменены шаблоны записок",
     StaffAction.MEMO_LOGO_CHANGED: "Изменён логотип для печати",
+    StaffAction.CABINET_MARK_CHANGED: "Изменён знак кабинета или подпись иконки",
+    StaffAction.CABINET_PHONE_BACKGROUND_CHANGED: "Изменён фон кабинета на телефоне",
     # Журнал выгрузок «Продаж» (spec 0108 §3): что и сколько строк, без содержимого.
     StaffAction.SALES_EXPORT_GUESTS: "Выгружен список гостей",
     StaffAction.SALES_EXPORT_CLIENTS: "Выгружены клиенты и контакты",
@@ -133,6 +139,7 @@ _REQUEST_ACTIONS: Final = frozenset(
         StaffAction.REQUEST_TRANSFERRED,
         StaffAction.REQUEST_DIRECTED,
         StaffAction.REQUEST_PAYMENT_MARKED,
+        StaffAction.REQUEST_PAID_ONLINE,
         StaffAction.TABLE_BOOKING_ANSWERED,
         StaffAction.ACT_REQUISITES_EDITED,
         StaffAction.ACT_REQUISITES_CHECKED,
@@ -366,6 +373,8 @@ def subject_label(
         return f"{whose}: {row.subject_name or '—'} → {row.subject_name_to or '—'}"
     if row.rows_count is not None:
         return f"строк: {row.rows_count}"  # выгрузка «Продаж» (spec 0108 §3)
+    if row.booking_ref is not None:
+        return f"бронь {row.booking_ref}"  # анкета до заезда (spec 0104 §5)
     room = row.room_number or "—"
     if row.action in (StaffAction.STAY_MOVED, StaffAction.STAY_PMS_MOVED):
         return f"{room} → {row.room_number_to or '—'}"

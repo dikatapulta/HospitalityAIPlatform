@@ -1,0 +1,39 @@
+{# Вкладка «Подписи» раздела «Передача смены» (spec 0103 §6, #1564): «Ждут моей подписи» —
+   передачи, где вошедший в составе редакции под подпись и ещё не подписал. Контекст —
+   handover_signatures.signatures_page, поведение — static/handover_signatures.js:
+   [data-handover-signatures]; кнопка [data-sign] (data-id, data-revision), у принимающего —
+   «Принять с замечанием»: [data-sign][data-with-remark] берёт текст из [data-remark] своей
+   строки. Подтверждение — окно _memo_confirm.html (канон окна действия под именем). #}
+<section class="card hs-awaiting" aria-labelledby="hs-awaiting-title" data-handover-signatures
+         data-msg-remark="Напишите замечание.">
+  <h2 class="section-title" id="hs-awaiting-title">Ждут моей подписи</h2>
+  <p class="hint">Подпись — ключом устройства или паролем кабинета. Подписывается редакция с этим кодом: если её исправят, подпись нужно будет поставить заново.</p>
+  {% if awaiting %}
+  <ul class="hs-awaiting-list">
+    {% for item in awaiting %}
+    <li class="hs-awaiting-item">
+      <p class="hs-awaiting-head"><strong>{{ item.title }}</strong> · редакция {{ item.revision }} · код {{ item.code }} · <a href="{{ base_href }}?{{ item.query }}">Открыть бланк</a></p>
+      <p class="hint">{{ "Вы принимаете смену." if item.accept else "Вы сдаёте смену." }}{% if item.closed %} Смену уже закрыли — ваша подпись ляжет к той же редакции.{% endif %}</p>
+      <div class="handover-actions">
+        <button type="button" class="btn btn-primary" data-sign data-id="{{ item.id }}" data-revision="{{ item.revision }}">Подписать</button>
+      </div>
+      {% if item.accept %}
+      <details class="hs-remark">
+        <summary>Принять с замечанием</summary>
+        <div class="form">
+          <label for="hs-remark-{{ loop.index }}">Замечание — до {{ remark_limit }} знаков</label>
+          <textarea id="hs-remark-{{ loop.index }}" rows="2" maxlength="{{ remark_limit }}" data-remark></textarea>
+          <button type="button" class="btn btn-secondary" data-sign data-with-remark data-id="{{ item.id }}" data-revision="{{ item.revision }}">Принять с замечанием</button>
+        </div>
+      </details>
+      {% endif %}
+      <p class="hint hint-alert" data-sign-error role="status" hidden></p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">Сейчас вашей подписи не ждёт ни одна смена.</p>
+  {% endif %}
+</section>
+{% include "_memo_confirm.html" %}
+<script src="/staff/static/handover_signatures.js?v={{ handover_signatures_js_version }}" defer></script>

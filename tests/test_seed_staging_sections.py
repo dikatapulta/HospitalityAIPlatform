@@ -161,3 +161,61 @@ def test_demo_sections_are_seeded_on_developer_machine_and_staging(
         assert seed.demo_sections_refusals() == []
     finally:
         get_settings.cache_clear()
+
+
+async def test_switch_enables_shift_handover_with_made_up_banks(
+    staging_switch: None, on_staging: None
+) -> None:
+    """Флаги кассы передачи смены, подписей смены в программе и подтверждения коллеги — внутри
+    блока (spec 0103 §9, §6): сид включает их отдельно, с выдуманными банками и кодами оплаты
+    Opera (§7); без выключателя все выключены."""
+    tenant_id = await seed_demo_tenant()
+    async with platform_session_scope() as session:
+        rules = (await load_tenant_config(session, tenant_id)).shift_handover
+    flags = (rules.enabled, rules.signatures_enabled, rules.colleague_confirm_enabled)
+    assert flags == (False, False, False)
+
+    await seed_demo_data()
+
+    async with platform_session_scope() as session:
+        rules = (await load_tenant_config(session, tenant_id)).shift_handover
+    assert (rules.enabled, rules.banks) == (True, seed.DEMO_HANDOVER_BANKS)
+    assert rules.signatures_enabled and rules.colleague_confirm_enabled
+    assert set(rules.pms_payment_codes) == set(seed.DEMO_PMS_PAYMENT_CODES)
+    assert set(rules.pms_payment_codes.values()) == set(seed.DEMO_HANDOVER_BANKS)
+
+
+async def test_switch_enables_arrival_links_with_opera_reading(
+    staging_switch: None, on_staging: None
+) -> None:
+    """Лестница самозаселения — внутри блока и стоит на чтении Opera (spec 0101 §2): сид
+    включает её целиком, с анкетой (spec 0104); повтор сида ничего не меняет."""
+    tenant_id = await seed_demo_tenant()
+    async with platform_session_scope() as session:
+        before = await load_tenant_config(session, tenant_id)
+    assert (before.pms_source, before.prearrival.links_enabled) == ("manual", False)
+
+    await seed_demo_data()
+
+    async with platform_session_scope() as session:
+        after = await load_tenant_config(session, tenant_id)
+    assert (after.pms_source, after.prearrival.links_enabled) == ("opera_report", True)
+    # Анкета стоит на письмах в `auto`; уходят они на staging в Fake (`MAILBOX_BACKEND`).
+    assert (after.prearrival.messages, after.prearrival.form_enabled) == ("auto", True)
+    assert after.prearrival.mailbox == seed.DEMO_RECEPTION_MAILBOX
+    assert after.prearrival.document_fields and after.prearrival.request_options
+    assert seed._with_arrival_links(after) is after
+
+
+async def test_switch_gives_the_demo_hotel_a_news_feed(
+    staging_switch: None, on_staging: None
+) -> None:
+    """«Новости города» (spec 0100 §7): лента демо-отеля выдуманная, новости даёт Fake; свою
+    ленту отеля сид не трогает, повтор ничего не меняет."""
+    tenant_id = await seed_demo_tenant()
+    await seed_demo_data()
+
+    async with platform_session_scope() as session:
+        after = await load_tenant_config(session, tenant_id)
+    assert after.sales_enabled and after.sales.news_sources == seed.DEMO_NEWS_SOURCES
+    assert seed._with_sales_news(after) is after

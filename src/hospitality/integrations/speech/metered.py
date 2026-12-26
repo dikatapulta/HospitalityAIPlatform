@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from typing import Literal, TypeVar
 
 from hospitality.shared.logging import get_logger
@@ -46,6 +46,9 @@ class MeteredSpeech:
 
     async def synthesize(self, text: str, language: SpeechLanguage) -> SynthesizedSpeech:
         return await self._metered("synthesize", language, self.adapter.synthesize(text, language))
+
+    async def voices(self) -> Mapping[SpeechLanguage, str]:
+        return await self.adapter.voices()
 
     async def check(self) -> bool:
         return await self.adapter.check()

@@ -5,8 +5,9 @@
 WAV (PCM) Fake читает заголовок и знает длительность, как сервис после ffmpeg; у
 WebM, Ogg и MP4 сверяет только сигнатуру контейнера — длительности не знает, и
 битый звук с верной сигнатурой пропустит. Синтез — WAV с короткими гудками, по
-длительности как чтение текста вслух. `unavailable = True` — сервис речи лежит,
-`busy = True` — занят. Для dev, CI и staging (ADR-035 п. 2).
+длительности как чтение текста вслух. Голоса есть на обоих языках; тест убирает лишний
+из `voice_credits`. `unavailable = True` — сервис речи лежит, `busy = True` — занят. Для
+dev, CI и staging (ADR-035 п. 2).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import io
 import math
 import struct
 import wave
+from collections.abc import Mapping
 from typing import Final
 
 from hospitality.shared.ports.speech import (
@@ -30,6 +32,11 @@ from hospitality.shared.ports.speech import (
 )
 
 DEFAULT_TRANSCRIPT: Final = "Пробная расшифровка: на этом контуре распознавание речи не подключено."
+# Русскому голосу подпись не нужна (CC0), казахскому — обязательна (CC BY 4.0): как у сервиса.
+DEFAULT_VOICES: Final[Mapping[SpeechLanguage, str]] = {
+    SpeechLanguage.RU: "",
+    SpeechLanguage.KK: "сынақ дауысы, сөйлеудің орнына дыбыс белгісі",
+}
 # Чтение вслух — около 14 знаков в секунду; озвучка Fake не короче половины секунды.
 _CHARS_PER_SECOND: Final = 14.0
 _MIN_SYNTHESIS_SECONDS: Final = 0.5
@@ -52,6 +59,7 @@ class FakeSpeechAdapter:
         self.unavailable = False
         self.busy = False
         self.transcript_text = DEFAULT_TRANSCRIPT
+        self.voice_credits = dict(DEFAULT_VOICES)
 
     async def transcribe(
         self, audio: bytes, content_type: str, language: SpeechLanguage
@@ -64,11 +72,16 @@ class FakeSpeechAdapter:
     async def synthesize(self, text: str, language: SpeechLanguage) -> SynthesizedSpeech:
         validate_synthesis_text(text)
         self._raise_if_down()
+        if language not in self.voice_credits:
+            raise SpeechUnavailableError(f"fake speech service has no {language.value} voice")
         seconds = max(len(text.strip()) / _CHARS_PER_SECOND, _MIN_SYNTHESIS_SECONDS)
         frames = round(seconds * _SAMPLE_RATE)
         return SynthesizedSpeech(
             audio=_wav(frames), content_type="audio/wav", duration_seconds=frames / _SAMPLE_RATE
         )
+
+    async def voices(self) -> Mapping[SpeechLanguage, str]:
+        return {} if self.unavailable else dict(self.voice_credits)
 
     async def check(self) -> bool:
         return not self.unavailable

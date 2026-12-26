@@ -1,0 +1,197 @@
+{# Бланк кассы модуля shift_handover (spec 0103 §4, #1561) — раскладка нынешнего листа
+   (_handover_sheet.html, стили листа — static/demo_handover.css), но формул здесь нет:
+   поле ввода [data-field] (имя поля модуля), посчитанная ячейка [data-cell] и проверка
+   [data-check] получают текст от сервера — контекст handover_cash.sheet_context, правка поля —
+   static/handover.js. Срок источника — подпись под колонкой (.hs-term); разница по банку —
+   строкой под таблицей только для экрана (.hs-screen-only). Плашки «ЧЕРНОВИК — не подписывать» и
+   «ПРОБНЫЙ», внизу — редакция и код хэша. Подпись колонки «Опера» и пометки у её сумм —
+   _handover_pms.html (#1566). С подписями смены в программе (roster_mode, #1564) строка
+   подписи черновика — выбор из списка состава (signer_options), у замороженной — имя
+   и отметка «✓ в программе …» / «не подписал(а) в программе» (sign_marks). #}
+{% import "_handover_pms.html" as opera %}
+{% macro field(name, kind="amount", cls="") -%}
+<input class="hs-input{% if kind != 'text' %} hs-num{% endif %} {{ cls }}" data-field="{{ name }}" value="{{ values.get(name, '') }}"
+       {% if kind == "amount" %}inputmode="decimal"{% elif kind == "count" %}inputmode="numeric"{% endif %}
+       autocomplete="off" aria-label="{{ name }}"{% if not actions.edit %} readonly{% endif %}>
+{%- endmacro %}
+{% macro signer(key, label, name) -%}
+{% if roster_mode and actions.edit %}
+<select class="hs-input hs-signer" data-field="{{ key }}" aria-label="{{ label }}">
+  <option value="">—</option>
+  {% for option in signer_options %}<option value="{{ option.id }}"{% if values.get(key) == option.id %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+</select>
+{%- elif roster_mode %}<span class="hs-signer-name">{{ name }}</span>
+{%- else %}{{ field(key, "text") }}{% endif %}
+{%- endmacro %}
+{% macro check(key) -%}
+{% set item = checks[key] %}
+<p class="sheet-check is-filled{% if key == 'cash' %} sheet-check-end{% endif %} {{ 'sheet-check-ok' if item and item.ok else 'sheet-check-bad' }}" data-check="{{ key }}"{% if not item %} hidden{% endif %}>{{ item.text if item else "" }}</p>
+{%- endmacro %}
+<article class="sheet hs-sheet" aria-label="Бланк передачи смены">
+  {% if not frozen %}<p class="hs-plate">ЧЕРНОВИК — не подписывать</p>{% endif %}
+  {% if handover.trial %}<p class="hs-plate hs-plate-trial">ПРОБНЫЙ</p>{% endif %}
+  <div class="sheet-top">
+    <div class="sheet-left">
+      <h2 class="sheet-title">ПЕРЕДАЧА СМЕНЫ</h2>
+      <p class="sheet-subtitle">Кассовый отчёт по терминалам и наличным</p>
+      <div class="sheet-field">
+        <span class="sheet-label">ДАТА</span>
+        <span class="sheet-field-value">{{ handover.shift_date.strftime("%d.%m.%Y") }}</span>
+      </div>
+      <div class="sheet-field">
+        <span class="sheet-label">СМЕНА (ВРЕМЯ)</span>
+        <span class="sheet-field-value">{{ handover.shift_label }}</span>
+      </div>
+      {% if mismatch %}
+      <h3 class="sheet-section"><span class="sheet-section-number">01</span>ОПЕРА И X-ОТЧЁТ</h3>
+      <table class="sheet-table sheet-banks sheet-banks-two">
+        <thead>
+          <tr><th scope="col">БАНК</th><th scope="col" class="num">ОПЕРА, ТГ</th><th scope="col" class="num">X-ОТЧЁТ, ТГ</th></tr>
+          <tr class="hs-term"><th></th><th class="num">{{ opera.term(pms) }}</th><th class="num">Терминал — с 00:00</th></tr>
+        </thead>
+        <tbody>
+          {% for bank in banks %}
+          <tr{% if loop.index == 2 %} class="sheet-zebra"{% endif %}>
+            <th scope="row">{{ bank }}</th>
+            <td class="num">{{ field("pms." ~ bank) }}{{ opera.mark(pms, cells, bank) }}</td>
+            <td class="num">{{ field("terminal." ~ bank) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">ИТОГО</th>
+            <td class="num" data-cell="pms_total">{{ cells.pms_total }}</td>
+            <td class="num" data-cell="terminal_total">{{ cells.terminal_total }}</td>
+          </tr>
+        </tfoot>
+      </table>
+      <p class="hs-diffs hs-screen-only">Разница по банкам (Opera − терминал), без оценки:{% for bank in banks %}
+        <span>{{ bank }} <span data-cell="diff.{{ bank }}">{{ cells.get("diff." ~ bank, "") or "—" }}</span></span>{% if not loop.last %} ·{% endif %}{% endfor %}</p>
+      <div class="sheet-row">
+        <span class="sheet-row-label">Разница (Опера − X-отчёт)</span>
+        <span class="sheet-row-value" data-cell="difference">{{ cells.difference }}</span>
+      </div>
+      <div class="sheet-row sheet-row-strong">
+        <span class="sheet-row-label">Возврат по карте за прошлые дни</span>
+        <span class="sheet-row-value">{{ field("refund_card") }}</span>
+      </div>
+      <div class="sheet-row">
+        <span class="sheet-row-label">Другое — с примечанием</span>
+        <span class="sheet-row-value">{{ field("other") }}</span>
+      </div>
+      {{ check("card") }}
+      <div class="sheet-note">
+        <span class="sheet-label">ПРИМЕЧАНИЕ</span>
+        <textarea class="hs-input hs-note" data-field="note" rows="3" maxlength="300" aria-label="Примечание"{% if not actions.edit %} readonly{% endif %}>{{ values.note }}</textarea>
+      </div>
+      {% else %}
+      <h3 class="sheet-section"><span class="sheet-section-number">01</span>БЕЗНАЛИЧНЫЕ</h3>
+      <table class="sheet-table sheet-banks">
+        <thead>
+          <tr><th scope="col">БАНК</th><th scope="col" class="num">СУММА</th></tr>
+          <tr class="hs-term"><th></th><th class="num">Терминал — с 00:00</th></tr>
+        </thead>
+        <tbody>
+          {% for bank in banks %}
+          <tr{% if loop.index == 2 %} class="sheet-zebra"{% endif %}>
+            <th scope="row">{{ bank }}</th>
+            <td class="num">{{ field("terminal." ~ bank) }}</td>
+          </tr>
+          {% endfor %}
+          <tr class="sheet-banks-refund">
+            <th scope="row">Возврат <span class="sheet-plus">+</span></th>
+            <td class="num">{{ field("refund_card") }}</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">ИТОГО</th>
+            <td class="num" data-cell="card_total">{{ cells.card_total }}</td>
+          </tr>
+        </tfoot>
+      </table>
+      <h3 class="sheet-section"><span class="sheet-section-number">02</span>НАЛИЧНЫЕ</h3>
+      <div class="sheet-leader">
+        <span>Наличные</span><span class="sheet-leader-dots"></span>
+        <span class="sheet-leader-value" data-cell="count_total_tg">{{ cells.count_total_tg }}</span>
+      </div>
+      <div class="sheet-leader sheet-leader-minor">
+        <span>Возврат наличными</span><span class="sheet-leader-dots"></span>
+        <span class="sheet-leader-value">{{ field("refund_cash") }}</span>
+      </div>
+      {% endif %}
+    </div>
+    <div class="sheet-receipt"><span>МЕСТО ДЛЯ ЧЕКА · X-ОТЧЁТ ККМ</span></div>
+  </div>
+
+  {% if mismatch %}
+  <h3 class="sheet-section"><span class="sheet-section-number">02</span>СВОДКА И НАЛИЧНЫЕ</h3>
+  <div class="sheet-leader">
+    <span>Общая сумма (Опера)</span><span class="sheet-leader-dots"></span>
+    <span class="sheet-leader-value" data-cell="pms_total_tg">{{ cells.pms_total_tg }}</span>
+  </div>
+  <div class="sheet-leader">
+    <span>Наличка (пересчёт)</span><span class="sheet-leader-dots"></span>
+    <span class="sheet-leader-value" data-cell="count_total_tg">{{ cells.count_total_tg }}</span>
+  </div>
+  <div class="sheet-cash-sum">
+    <div class="sheet-cash-cell">
+      <span class="sheet-label">X-ОТЧЁТ НАЛИЧКА</span>
+      <span class="sheet-cash-value">{{ field("x_cash") }}</span>
+      <span class="hs-term">X-отчёт — с открытия смены кассы, строка «{{ fiscal_cash_line }}»</span>
+    </div>
+    <span class="sheet-cash-op">+</span>
+    <div class="sheet-cash-cell">
+      <span class="sheet-label">ВОЗВРАТ НАЛИЧНЫМИ</span>
+      <span class="sheet-cash-value">{{ field("refund_cash") }}</span>
+    </div>
+    <span class="sheet-cash-op">=</span>
+    <div class="sheet-cash-cell sheet-cash-total">
+      <span class="sheet-label">ИТОГО</span>
+      <span class="sheet-cash-value" data-cell="cash_with_refund">{{ cells.cash_with_refund }}</span>
+    </div>
+  </div>
+  {{ check("cash") }}
+  {% endif %}
+
+  <h3 class="sheet-section"><span class="sheet-section-number">03</span>ПЕРЕСЧЁТ НАЛИЧНЫХ <span class="hs-term">Пересчёт — сейчас</span></h3>
+  <table class="sheet-table sheet-count">
+    <thead>
+      <tr>
+        <th scope="col">НОМИНАЛ</th>
+        {% for note, label in denominations %}<th scope="col">{{ label }}</th>{% endfor %}
+        <th scope="col">МОНЕТЫ</th>
+        <th scope="col">ИТОГО</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">КОЛ-ВО</th>
+        {% for note, label in denominations %}<td class="sheet-count-input">{{ field("count." ~ note, "count") }}</td>{% endfor %}
+        <td class="sheet-count-hint">сумма ↓</td>
+        <td class="sheet-count-total" data-cell="bills">{{ cells.bills }}</td>
+      </tr>
+      <tr class="sheet-zebra">
+        <th scope="row">СУММА</th>
+        {% for note, label in denominations %}<td data-cell="sum.{{ note }}">{{ cells.get("sum." ~ note, "") }}</td>{% endfor %}
+        <td>{{ field("coins") }}</td>
+        <td class="sheet-count-total sheet-count-grand" data-cell="count_total">{{ cells.count_total }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3 class="sheet-section"><span class="sheet-section-number">04</span>ПОДПИСИ</h3>
+  <div class="sheet-signatures">
+    {% for side, key in (("СМЕНУ СДАЛ", "out"), ("СМЕНУ ПРИНЯЛ", "in")) %}
+    <div>
+      <p class="sheet-sign-title">{{ side }}</p>
+      {% for number in range(1, 4) %}
+      <div class="sheet-sign-line"><span class="sheet-sign-number">{{ number }}.</span><span class="sheet-sign-name">{{ signer(key ~ "." ~ number, side ~ ", строка " ~ number, (handover.revision.signers_out if key == "out" else handover.revision.signers_in)[number - 1]) }}</span><span class="sheet-sign-blank">{% if sign_marks.get(key ~ "." ~ number) %}<span class="hs-sign-mark">{{ sign_marks[key ~ "." ~ number] }}</span>{% endif %}</span></div>
+      <p class="sheet-sign-caption"><span>ФИО</span><span>подпись</span></p>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="hs-footer">Редакция {{ handover.revision.number }}{% if code %} · код {{ code }}{% endif %}</p>
+</article>

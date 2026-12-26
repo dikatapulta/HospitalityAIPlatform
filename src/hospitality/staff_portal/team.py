@@ -40,7 +40,15 @@ from hospitality.platform.staff_superadmin import MANAGER_RESETTABLE_ROLES
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.ports.web_push import web_push_or_none
-from hospitality.staff_portal import ai_consent, memos, queue, sales, staff_help, timesheet
+from hospitality.staff_portal import (
+    ai_consent,
+    budgets,
+    memos,
+    queue,
+    sales,
+    staff_help,
+    timesheet,
+)
 
 # Часовой пояс отеля и формат локального времени — общий помощник кабинета
 # (`checkin.py`): третьей копии правила «конфиг тенанта → пояс, иначе UTC»
@@ -74,6 +82,11 @@ NAME_HINT: Final = (
     "а не новое имя."
 )
 NAME_SAVE: Final = "Сохранить имя"
+# Правка осталась в своей форме, а нажата другая кнопка (#1813; тексты — запись
+# founder-review PR #1815).
+NAME_UNSAVED: Final = f"Новое имя ещё не сохранено. Нажмите «{NAME_SAVE}»."
+ACCESS_SAVE: Final = "Сохранить уровень и службы"
+ACCESS_UNSAVED: Final = f"Уровень и службы ещё не сохранены. Нажмите «{ACCESS_SAVE}»."
 
 # Должность для печати записок (spec 0077 §5.1; тексты — запись founder-review PR #1232).
 JOB_TITLE_LABEL: Final = "Должность"
@@ -81,6 +94,7 @@ JOB_TITLE_HINT: Final = (
     "Печатается в служебных записках перед именем. Пусто — на печати уровень и службы."
 )
 JOB_TITLE_SAVE: Final = "Сохранить должность"
+JOB_TITLE_UNSAVED: Final = f"Новая должность ещё не сохранена. Нажмите «{JOB_TITLE_SAVE}»."
 JOB_TITLE_FAILED: Final = "Не получилось сохранить. Попробуйте ещё раз."
 
 # Этап подписи записок (spec 0077 §3.0, #1278; тексты — founder-review PR #1280).
@@ -93,6 +107,7 @@ MEMO_STAGE_HINT: Final = (
     "или нет этапа, и снять его нельзя."
 )
 MEMO_STAGE_SAVE: Final = "Сохранить этап"
+MEMO_STAGE_UNSAVED: Final = f"Изменения этапа ещё не сохранены. Нажмите «{MEMO_STAGE_SAVE}»."
 MEMO_STAGE_CHIP: Final = "этап {stage}"
 MEMO_STAGE_CHIP_REQUIRED: Final = "этап {stage}, обязательный"
 # Отметка «Руководство» у старшего (#1394; тексты — ответ основателя 10.12 через консультанта).
@@ -229,6 +244,7 @@ def _member_row(
     zone: tzinfo,
     memos_on: bool = False,
     timesheet_on: bool = False,
+    budgets_on: bool = False,
     sales_on: bool = False,
     ai_recipients: Sequence[AiRecipient] = (),
     push_members: frozenset[uuid.UUID] | None = None,
@@ -242,12 +258,13 @@ def _member_row(
     # кнопки — у остальных строк и только под учёткой суперадмина.
     touchable = not is_self and not member.is_platform_admin
     superadmin = staff.is_platform_admin and touchable
-    # Пароль менеджера, хранителя архива и того, у кого доступ к табелю, сбрасывает только
-    # суперадмин (#944, spec 0088 §3, spec 0096 §8).
+    # Пароль менеджера, хранителя архива и того, у кого доступ к табелю или бюджетам,
+    # сбрасывает только суперадмин (#944, spec 0088 §3, spec 0096 §8, spec 0093 §6).
     resettable = staff.is_platform_admin or (
         member.role_key in MANAGER_RESETTABLE_ROLES
         and not member.memo_archive_keeper
         and member.timesheet_access is None
+        and member.budget_access is None
     )
     return {
         "user_id": str(member.user_id),
@@ -313,6 +330,9 @@ def _member_row(
         "timesheet_actions": timesheet.team_actions(member, section=timesheet_on)
         if superadmin
         else [],
+        # Доступ к бюджетам (spec 0093 §6) — так же, как к табелю.
+        "budget_note": budgets.team_note(member, active=active),
+        "budget_actions": budgets.team_actions(member, section=budgets_on) if superadmin else [],
         # Доступ к «Продажам» (spec 0098 §9) ставит менеджер отеля — страница и так только его;
         # и себе: единственный менеджер, он же руководитель отдела, иначе ждал бы суперадмина.
         "sales_note": sales.team_note(member, active=active),
@@ -402,6 +422,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
     config = await queue.tenant_config(staff)
     memos_on = memos.section_on(config)
     timesheet_on = timesheet.section_on(config)
+    budgets_on = budgets.section_on(config)
     sales_on = sales.section_on(config)
     ai_recipients = ai_consent.team_recipients(config)
     push_members = await staff_push.subscribed_members() if web_push_or_none() else None
@@ -418,6 +439,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
                 zone=zone,
                 memos_on=memos_on,
                 timesheet_on=timesheet_on,
+                budgets_on=budgets_on,
                 sales_on=sales_on,
                 ai_recipients=ai_recipients,
                 push_members=push_members,
@@ -441,6 +463,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": NAME_HINT,
             "password_hint": NAME_PASSWORD_HINT,
             "save": NAME_SAVE,
+            "unsaved": NAME_UNSAVED,
             "failed": JOB_TITLE_FAILED,
         },
         "job_title_texts": {
@@ -449,8 +472,10 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": JOB_TITLE_HINT,
             "password_hint": JOB_TITLE_PASSWORD_HINT,
             "save": JOB_TITLE_SAVE,
+            "unsaved": JOB_TITLE_UNSAVED,
             "failed": JOB_TITLE_FAILED,
         },
+        "access_texts": {"save": ACCESS_SAVE, "unsaved": ACCESS_UNSAVED},
         "memo_stage_texts": {
             "label": MEMO_STAGE_LABEL,
             "none": MEMO_STAGE_NONE,
@@ -458,6 +483,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
             "hint": MEMO_STAGE_HINT,
             "password_hint": MEMO_STAGE_PASSWORD_HINT,
             "save": MEMO_STAGE_SAVE,
+            "unsaved": MEMO_STAGE_UNSAVED,
             "choices": list(range(1, MAX_MEMO_STAGE + 1)),
             "leadership": LEADERSHIP_LABEL,
             "leadership_hint": LEADERSHIP_HINT,

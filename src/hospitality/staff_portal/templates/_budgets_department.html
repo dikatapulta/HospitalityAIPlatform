@@ -1,0 +1,59 @@
+{# Экран подразделения (spec 0093 §8, «Распорядитель»): числа, полоса «Израсходовано», плашка
+   порога, закупки, «Куда ушли деньги» и журнал лимитов. Контекст —
+   budgets_views.department_context. «Новая закупка» — в шапке budgets.html. #}
+{% from "_budgets_purchases.html" import purchase_table %}
+{% if tabs %}<p class="hint"><a href="{{ base_href }}">← Все подразделения</a></p>{% endif %}
+{% if notice %}<div class="card notice notice-warn" role="status">{{ icon("warn") }}<p>{{ notice }}</p></div>{% endif %}
+<div class="tiles page-section">
+  {% for tile in tiles %}
+  <div class="card tile">
+    <span class="tile-label">{{ tile.label }}</span>
+    <span class="tile-value{% if loop.last and over %} budgets-over{% endif %}">{{ tile.value }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% if spent %}
+<div class="page-section budgets-spent">
+  <span class="hint">{{ spent.label }}</span>
+  <progress class="budgets-bar{% if over %} budgets-bar-over{% endif %}" max="100" value="{{ spent.percent }}">{{ spent.percent }} %</progress>
+</div>
+{% endif %}
+
+<section class="page-section">
+  <h2 class="section-title">Закупки</h2>
+  {{ purchase_table(purchases, complete_label) }}
+</section>
+
+<section class="page-section">
+  <h2 class="section-title">Куда ушли деньги</h2>
+  {% if spending %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th scope="col">Статья</th><th scope="col">Занято и оплачено</th></tr></thead>
+    <tbody>
+      {% for row in spending %}<tr><td>{{ row.article }}</td><td>{{ row.amount }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="card"><p class="hint">Пока ни одной закупки на подписи, одобренной или завершённой.</p></div>
+  {% endif %}
+</section>
+
+<section class="page-section">
+  <h2 class="section-title">Журнал лимитов</h2>
+  {% if journal %}
+  <div class="table-wrap">
+  <table class="data-table text-table">
+    <thead><tr><th scope="col">Когда</th><th scope="col">Период</th><th scope="col">Что</th><th scope="col">Сумма</th><th scope="col">Основание</th><th scope="col">Кто</th></tr></thead>
+    <tbody>
+      {% for row in journal %}
+      <tr><td>{{ row.when }}</td><td>{{ row.period }}</td><td>{{ row.what }}</td><td class="budgets-money">{{ row.amount }}</td><td>{{ row.reason }}</td><td>{{ row.who }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="card"><p class="hint">Лимитов подразделению ещё не задавали.</p></div>
+  {% endif %}
+</section>

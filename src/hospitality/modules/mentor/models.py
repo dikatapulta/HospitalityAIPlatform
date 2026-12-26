@@ -46,12 +46,14 @@ class ConversationMode(enum.StrEnum):
 
     `idea` и `interview` — «Предложить идею» (spec 0071): отправленная карточка
     закрывает диалог, следующая идея начинает новый. `ask` и `quiz` не закрываются.
+    `lesson` — «Урок дня» (spec 0114 §6), тоже не закрывается.
     """
 
     ASK = "ask"
     QUIZ = "quiz"
     IDEA = "idea"
     INTERVIEW = "interview"
+    LESSON = "lesson"
 
 
 class MessageRole(enum.StrEnum):
@@ -74,6 +76,13 @@ class IdeaMark(enum.StrEnum):
     FEASIBLE = "feasible"
     CONSTRAINT = "constraint"
     UNKNOWN = "unknown"
+
+
+class LearnerLanguage(enum.StrEnum):
+    """Язык занятия (spec 0116 §5): что выбрал сотрудник и на каком языке показан текст."""
+
+    RU = "ru"
+    KK = "kk"
 
 
 class QuizGrade(enum.StrEnum):
@@ -141,6 +150,10 @@ class MentorCodexArticle(Base):
     position: Mapped[int] = mapped_column(Integer())
     body: Mapped[str] = mapped_column(Text())
     source: Mapped[str] = mapped_column(Text())
+    # Казахский текст статьи (spec 0116 §3, миграция 0157); NULL — блока «Қазақша» нет.
+    title_kk: Mapped[str | None] = mapped_column(Text())
+    body_kk: Mapped[str | None] = mapped_column(Text())
+    source_kk: Mapped[str | None] = mapped_column(Text())
     # NULL — вектор ещё не посчитан (кодекс засеян без модели) или посчитан другой
     # моделью: `ai/mentor` досчитывает такие статьи перед поиском.
     embedding: Mapped[list[float] | None] = mapped_column(Vector(ARTICLE_EMBEDDING_DIMENSIONS))
@@ -180,6 +193,11 @@ class MentorConversation(Base):
     # Текущий вопрос «Тренировки»: статья и текст вопроса до проверки ответа.
     quiz_article_number: Mapped[str | None] = mapped_column(String(16))
     quiz_question: Mapped[str | None] = mapped_column(Text())
+    # Язык открытого вопроса (spec 0116 §5): проверяют ответ на нём же, даже если сотрудник уже
+    # переключил язык занятия. NULL — вопроса нет или он задан до миграции 0159, по-русски.
+    quiz_language: Mapped[LearnerLanguage | None] = mapped_column(
+        _string_enum(LearnerLanguage, "mentor_learner_language")
+    )
     # Номера статей последних вопросов — их тренировка не повторяет (массив, свежие в конце).
     quiz_recent_articles: Mapped[list[str]] = mapped_column(
         JSONB(), default=list, server_default=sql_text("'[]'::jsonb")
@@ -239,6 +257,7 @@ class MentorArticleFlag(Base):
 
     Одна на статью и сотрудника; кто отметил, не видит никто — «Где ошибаются» показывает
     только число. Новая редакция кодекса снимает отметки статей, чей текст изменился.
+    `language` — под каким текстом нажали: ошибка перевода и ошибка правила — разные (spec 0116 §5).
     """
 
     __tablename__ = "mentor_article_flags"
@@ -259,6 +278,11 @@ class MentorArticleFlag(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     article_number: Mapped[str] = mapped_column(String(16))
+    language: Mapped[LearnerLanguage] = mapped_column(
+        _string_enum(LearnerLanguage, "mentor_learner_language"),
+        default=LearnerLanguage.RU,
+        server_default=LearnerLanguage.RU.value,
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 

@@ -104,6 +104,10 @@ def test_httpx_logger_is_muted_below_warning(capsys: pytest.CaptureFixture[str])
         # Экран согласия bind-ссылки и потребление токена (spec 0033 §6).
         ("/w/hotel-astana/b/x7Kq9vLm2pR4tZ", "/w/hotel-astana/b/***"),
         ("/w/hotel-astana/b/x7Kq9vLm2pR4tZ/session", "/w/hotel-astana/b/***/session"),
+        # Вход по ссылке заезда (spec 0101 §4) — тот же адрес, свой подпуть.
+        ("/w/hotel-astana/b/x7Kq9vLm2pR4tZ/room", "/w/hotel-astana/b/***/room"),
+        # Анкета до заезда (spec 0104 §3) — ещё один подпуть.
+        ("/w/hotel-astana/b/x7Kq9vLm2pR4tZ/form", "/w/hotel-astana/b/***/form"),
         # Полный URL — так путь приходит из события Sentry.
         ("https://necturn.com/w/h/b/SECRET", "https://necturn.com/w/h/b/***"),
         # Ссылка-приглашение сотрудника (spec 0033 §3.4, PR F): токен заводит
@@ -117,6 +121,14 @@ def test_httpx_logger_is_muted_below_warning(capsys: pytest.CaptureFixture[str])
         # только сегмент СРАЗУ после /staff/invite/, а не любой второй сегмент.
         ("/staff/invite/team", "/staff/invite/***"),
         ("/staff/hotel-invite/team", "/staff/hotel-invite/team"),
+        # Лента календаря «Продаж» (spec 0100 §9): токен — пропуск к срокам сотрудника,
+        # пока ссылку не отозвали; кнопки той же ленты секрета в пути не несут.
+        ("/staff/hotel-astana/sales/calendar/Zx9_kQ.ics", "/staff/hotel-astana/sales/calendar/***"),
+        (
+            "https://necturn.com/staff/h/sales/calendar/SECRET.ics?x=1",
+            "https://necturn.com/staff/h/sales/calendar/***?x=1",
+        ),
+        ("/staff/hotel-astana/api/sales/calendar", "/staff/hotel-astana/api/sales/calendar"),
         # Токен Telegram-бота в адресе Bot API (#433) — и голым URL, и внутри
         # текста исключения httpx, где за ним идут кавычки.
         (

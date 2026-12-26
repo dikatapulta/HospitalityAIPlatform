@@ -18,6 +18,7 @@ inline-`<script>`: CSP кабинета `default-src 'self'` inline-скрипт
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -49,6 +50,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("theme.css", _CSS, "theme_css_version"),
     ("styles.css", _CSS, "styles_version"),
     ("queue.js", _JS, "queue_js_version"),
+    # Просмотр фото и документа поверх страницы (#1782): записки, требования, заявки.
+    ("file_viewer.css", _CSS, "file_viewer_css_version"),
+    ("file_viewer.js", _JS, "file_viewer_js_version"),
     # Действия пути номера (spec 0046 §5): общие для «Выездов и уборки» и «Номеров».
     ("turnover_actions.js", _JS, "turnover_actions_js_version"),
     ("turnovers.js", _JS, "turnovers_js_version"),
@@ -72,9 +76,18 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("mentor_chat.js", _JS, "mentor_chat_js_version"),
     ("mentor_exam.js", _JS, "mentor_exam_js_version"),
     ("mentor_results.js", _JS, "mentor_results_js_version"),
+    # «Урок дня» (spec 0114 §6): правило над вопросом, «Начать» и «Дальше».
+    ("mentor_lesson.js", _JS, "mentor_lesson_js_version"),
     ("mentor_codex.js", _JS, "mentor_codex_js_version"),
+    # Вид «Перевод» (spec 0116 §4): «Перевод проверен» и «Снять отметку» по подписанному листу.
+    ("mentor_translation.js", _JS, "mentor_translation_js_version"),
+    ("mentor_translation.css", _CSS, "mentor_translation_css_version"),
     # «Неточность в статье» (spec 0072 §6): кнопка у статьи «Кодекса» и под проверкой ответа.
     ("mentor_flags.js", _JS, "mentor_flags_js_version"),
+    # «Русский · Қазақша» (spec 0116 §5): язык занятия на «Тренировке», «Уроке дня», «Кодексе».
+    ("mentor_language.js", _JS, "mentor_language_js_version"),
+    # Голос «Тренировки» и «Кодекса» (spec 0110 §5): «Ответить голосом», «Прослушать».
+    ("mentor_voice.js", _JS, "mentor_voice_js_version"),
     ("ideas.js", _JS, "ideas_js_version"),
     # «Служебные записки» (spec 0077 §4): ключ устройства, «Моя подпись», плашка о привязке.
     ("passkey.js", _JS, "passkey_js_version"),
@@ -82,6 +95,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_confirm.js", _JS, "memo_confirm_js_version"),
     # Поиск получателя по должности или имени и плашки выбранных (#1368) — до memos.js.
     ("memo_people_search.js", _JS, "memo_people_search_js_version"),
+    # Окна «Кто подписывает» и «На ознакомление» черновика (#1786) — до memos.js.
+    ("memo_picker.js", _JS, "memo_picker_js_version"),
     ("memos.js", _JS, "memos_js_version"),
     # Вложения черновика записки (spec 0077 §5.2): «Прикрепить файл», «Убрать» — после memos.js.
     ("memo_attachments.js", _JS, "memo_attachments_js_version"),
@@ -100,11 +115,20 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Печатный лист записки и логотип на нём (spec 0077 §5.1).
     ("memo_print.css", _CSS, "memo_print_css_version"),
     ("memo_logo.js", _JS, "memo_logo_js_version"),
+    # Знак отеля в кабинете и иконка приложения (spec 0115 §5): карточка экрана «Шаблоны».
+    ("cabinet_mark.js", _JS, "cabinet_mark_js_version"),
     ("checkin.js", _JS, "checkin_js_version"),
     # Страница заселения (кабинет v3, #641): форма, панели и карточка комнаты.
     ("checkin.css", _CSS, "checkin_css_version"),
+    # Листки по броням (spec 0101 §5): страница сама открывает печать.
+    ("arrival_slips.js", _JS, "arrival_slips_js_version"),
+    # Карточка «Анкета до заезда» (spec 0104 §5): показ данных документа и действия.
+    ("prearrival_form.js", _JS, "prearrival_form_js_version"),
+    # Панель оператора, шаг «Менеджер» (spec 0097 §4 п. 5): «Поделиться» и «Скопировать».
+    ("operator_invite.js", _JS, "operator_invite_js_version"),
     # «Сотрудники»: общее приглашения по одному и списком (spec 0072 §4) — первым.
     ("team_common.js", _JS, "team_common_js_version"),
+    ("team_unsaved.js", _JS, "team_unsaved_js_version"),
     ("team_list.js", _JS, "team_list_js_version"),
     ("team.js", _JS, "team_js_version"),
     ("team_batch.js", _JS, "team_batch_js_version"),
@@ -118,9 +142,17 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("timesheet.js", _JS, "timesheet_js_version"),
     # Месяц табеля (#1477): карточка дня, «Исправить день», закрытие и открытие месяца.
     ("timesheet_month.js", _JS, "timesheet_month_js_version"),
+    # «Бюджеты» (spec 0093 §8): сводка, подразделение, справочники, лимит и перенос.
+    ("budgets.css", _CSS, "budgets_css_version"),
+    ("budgets.js", _JS, "budgets_js_version"),
+    # Форма закупки и полоса бюджета в карточке записки (spec 0093 §8).
+    ("budget_purchase.css", _CSS, "budget_purchase_css_version"),
+    ("budget_purchase.js", _JS, "budget_purchase_js_version"),
     # «Продажи» (spec 0098 §4, #1513): запросы, карточки, клиенты.
     ("sales.css", _CSS, "sales_css_version"),
     ("sales.js", _JS, "sales_js_version"),
+    # «Предложить ответ» в карточке запроса (spec 0098 §7, #1517) — после sales.js.
+    ("sales_draft.js", _JS, "sales_draft_js_version"),
     # Шапка шаблона — `sales_api.TEMPLATE_HEADERS`; сверяет тест `test_sales_group_pages.py`.
     ("sales-rooming-template.xlsx", _XLSX, "sales_rooming_template_version"),
     # «Вид гостевого чата» (spec 0066 §6): варианты, предпросмотр, загрузка знака.
@@ -133,6 +165,19 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("demo_handover.js", _JS, "demo_handover_js_version"),
     ("demo_handover_board.css", _CSS, "demo_handover_board_css_version"),
     ("demo_handover_board.js", _JS, "demo_handover_board_js_version"),
+    # Касса модуля передачи смены (spec 0103 §4, #1561): свои поля и ячейки поверх листа.
+    ("handover.css", _CSS, "handover_css_version"),
+    ("handover.js", _JS, "handover_js_version"),
+    # Подписи смены в своей сессии (spec 0103 §6, #1564): вкладка «Подписи».
+    ("handover_signatures.js", _JS, "handover_signatures_js_version"),
+    # Подтверждение коллеги паролем на общем экране (spec 0103 §6, #1565): «Касса» и «Хвосты».
+    ("colleague_confirm.js", _JS, "colleague_confirm_js_version"),
+    # Хвосты передачи смены (spec 0103 §5, #1562): запись, правка, закрытие с исходом.
+    ("handover_tails.css", _CSS, "handover_tails_css_version"),
+    ("handover_tails.js", _JS, "handover_tails_js_version"),
+    # Листы печати передачи смены (spec 0103 §8, #1563): своя именованная страница.
+    ("handover_print.css", _CSS, "handover_print_css_version"),
+    ("handover_print.js", _JS, "handover_print_js_version"),
     # Демо «Забытые вещи» (#604): поиск, форма и выдача — только в браузере.
     ("demo_lost_found.css", _CSS, "demo_lost_found_css_version"),
     ("demo_lost_found.js", _JS, "demo_lost_found_js_version"),
@@ -166,8 +211,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # свой маршрут `/staff/sw.js` — его область обязана покрывать весь `/staff/`.
     ("push.js", _JS, "push_js_version"),
     ("sw.js", _JS, "sw_js_version"),
-    # Манифест ссылается на иконки без версии в URL, как шрифты в shell.css:
-    # новая картинка — новое имя файла.
+    # Общие манифест и иконки (рисунок — icon-source.svg): отель со своим знаком получает
+    # свои (`cabinet_mark.py`, spec 0115). Ссылкам манифеста на иконки версию ставит
+    # `_with_versions`: новая картинка — в тот же файл.
     ("manifest.webmanifest", _MANIFEST, "manifest_version"),
     ("icon-192.png", _PNG, "icon_192_version"),
     ("icon-512.png", _PNG, "icon_512_version"),
@@ -183,6 +229,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("app_windows.js", _JS, "app_windows_js_version"),
     # «Помощник» (spec 0094 §4, §6): панель вопроса и подсветка `#hint=` на любой странице.
     ("staff_help.js", _JS, "staff_help_js_version"),
+    # «Провести по шагам» (spec 0094 §12, #1780): рамка у кнопки шага и плашка с подписью.
+    ("staff_help_tour.js", _JS, "staff_help_tour_js_version"),
     ("staff_help.css", _CSS, "staff_help_css_version"),
     # Страницы до входа (#637): раскладка и кнопка «Показать пароль».
     ("auth.css", _CSS, "auth_css_version"),
@@ -190,10 +238,13 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Стрелка выпадающего списка (styles.css): файлом, а не data: — CSP
     # `default-src 'self'` картинки data: не пускает.
     ("select-chevron.svg", _SVG, "select_chevron_version"),
-    # Фон «Узор» (#1682) и шрифты подключает theme.css без версии в URL: файл
-    # кэшируется навсегда, поэтому новый рисунок или шрифт — новое имя файла.
+    # Фон «Узор» (#1682) и шрифты подключает theme.css; версию ссылкам в нём ставит
+    # `_with_versions`, поэтому новый рисунок или шрифт кладут в тот же файл.
     ("pattern-day.svg", _SVG, "pattern_day_version"),
     ("pattern-night.svg", _SVG, "pattern_night_version"),
+    # Фон «Алматы» на телефоне (spec 0115 §8): линии рисунка гостевого чата, WebP с прозрачностью.
+    ("almaty-day.webp", _WEBP, "almaty_day_version"),
+    ("almaty-night.webp", _WEBP, "almaty_night_version"),
     ("onest-latin.woff2", _FONT, "onest_latin_version"),
     ("onest-latin-ext.woff2", _FONT, "onest_latin_ext_version"),
     ("onest-cyrillic.woff2", _FONT, "onest_cyrillic_version"),
@@ -229,9 +280,39 @@ def _load(filename: str, media_type: str) -> StaticAsset:
     )
 
 
-STATIC_ASSETS: Final[dict[str, StaticAsset]] = {
-    filename: _load(filename, media_type) for filename, media_type, _ in _STATIC_FILES
-}
+# Ссылка одного файла статики на другой без версии — шрифт и узор в `theme.css`, стрелка
+# в `styles.css`, иконки в манифесте и `sw.js`. Без `?v=` маршрут не обещает кэш навсегда
+# (`shared/static_cache.py`, #1709), поэтому версию ссылке ставит загрузка: файл в папке
+# остаётся читаемым, а браузер получает адрес с версией.
+_REFERENCE: Final = re.compile(r"/staff/static/([A-Za-z0-9_.-]+)(?=[\"')])")
+
+
+def _with_versions(raw: dict[str, StaticAsset]) -> dict[str, StaticAsset]:
+    """Версии в ссылках текстовой статики; версия файла — хэш уже с ними.
+
+    Ссылаться можно только на файл без своих ссылок: иначе версия в ссылке на него
+    устарела бы раньше, чем её прочтут, — такой список не загрузится."""
+    referenced: set[str] = set()
+
+    def versioned(match: re.Match[str]) -> str:
+        referenced.add(match.group(1))
+        return f"{match.group(0)}?v={raw[match.group(1)].version}"
+
+    assets = dict(raw)
+    for filename, asset in raw.items():
+        if isinstance(asset.content, str) and _REFERENCE.search(asset.content):
+            content = _REFERENCE.sub(versioned, asset.content)
+            version = hashlib.sha256(content.encode()).hexdigest()[:8]
+            assets[filename] = StaticAsset(content, asset.media_type, version)
+    chained = sorted(name for name in referenced if assets[name] is not raw[name])
+    if chained:
+        raise RuntimeError(f"static file with references is referenced itself: {chained}")
+    return assets
+
+
+STATIC_ASSETS: Final[dict[str, StaticAsset]] = _with_versions(
+    {filename: _load(filename, media_type) for filename, media_type, _ in _STATIC_FILES}
+)
 
 _environment: Final = Environment(
     loader=FileSystemLoader(_PACKAGE_DIR / "templates"),

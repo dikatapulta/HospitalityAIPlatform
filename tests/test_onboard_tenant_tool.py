@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import select
 
 from hospitality.modules.requests.api import RequestCategoryCreate, create_category, list_categories
+from hospitality.platform.cabinet_mark import CabinetMark
 from hospitality.platform.config import (
     HotelFact,
     TenantConfig,
@@ -30,6 +31,7 @@ from hospitality.platform.memo_config import MemoTemplate
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
 from hospitality.platform.models import Tenant
 from hospitality.platform.sales_config import SalesConfig
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.timesheet_config import TimesheetCodes, TimesheetConfig
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
@@ -746,13 +748,21 @@ async def test_onboarding_keeps_city_guide_flag_of_existing_tenant() -> None:
 
 
 @pytest.mark.parametrize(
-    ("flag", "default"), [("staff_help_enabled", False), ("memo_format_enabled", True)]
+    ("flag", "default"),
+    [
+        ("staff_help_enabled", False),
+        ("memo_format_enabled", True),
+        ("mentor_voice_enabled", False),
+        ("mentor_lesson_enabled", False),
+        ("mentor_kazakh_enabled", False),
+    ],
 )
 async def test_onboarding_keeps_ai_helper_switches_of_existing_tenant(
     flag: str, default: bool
 ) -> None:
-    """«Помощник» и «Оформить» переключает суперадмин на «Разделах отеля» (spec 0094 §2) —
-    повторный онбординг их не возвращает к умолчанию (класс #177)."""
+    """«Помощник» и «Оформить» переключает суперадмин на «Разделах отеля» (spec 0094 §2),
+    голос (spec 0110 §5), урок дня (spec 0114 §2) и казахский язык (spec 0116 §2)
+    «Наставника» включают руками — повторный онбординг их не возвращает к умолчанию (класс #177)."""
     await onboard_tenant(
         slug=_SLUG,
         name="Pilot Hotel",
@@ -877,6 +887,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         "shift_swap",
     ]
     assert config.document_logo_file_id is None
+    assert config.cabinet_mark == CabinetMark()
+    assert config.cabinet_phone_background == "pattern"
     assert config.memo_acknowledgements_enabled is False
     assert config.memo_attachments_enabled is False
     assert config.memo_archive_selection_enabled is False
@@ -905,6 +917,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "holidays": (date(2026, 12, 16), date(2027, 1, 1)),
                     "memo_digest_local_time": "08:30",
                     "document_logo_file_id": logo_id,
+                    "cabinet_mark": CabinetMark(background="navy", app_name="Отель"),
+                    "cabinet_phone_background": "almaty",
                     "memo_acknowledgements_enabled": True,
                     "memo_attachments_enabled": True,
                     "memo_archive_selection_enabled": True,
@@ -925,6 +939,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     assert stored.holidays == (date(2026, 12, 16), date(2027, 1, 1))
     assert stored.memo_digest_local_time == "08:30"
     assert stored.document_logo_file_id == logo_id
+    assert stored.cabinet_mark == CabinetMark(background="navy", app_name="Отель")
+    assert stored.cabinet_phone_background == "almaty"
     assert stored.memo_acknowledgements_enabled is True
     assert stored.memo_attachments_enabled is True
     assert stored.memo_archive_selection_enabled is True
@@ -956,6 +972,31 @@ async def test_onboarding_keeps_sales_settings_of_existing_tenant() -> None:
 
     stored = await _stored_config()
     assert (stored.sales_enabled, stored.sales) == (True, rules)
+
+
+async def test_onboarding_keeps_shift_handover_settings_of_existing_tenant() -> None:
+    """Передача смены (spec 0103 §9): флаг, смены и банки отеля задаёт суперадмин на сервере
+    отеля, профиль их не несёт — повторный онбординг блок не стирает (класс #177)."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_category_key="housekeeping",
+    )
+    config = await _stored_config()
+    assert config.shift_handover == ShiftHandoverConfig()
+    rules = ShiftHandoverConfig(enabled=True, banks=("Банк Альфа", "Банк Бета"), trial=False)
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session, tenant_id, config.model_copy(update={"shift_handover": rules})
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    assert (await _stored_config()).shift_handover == rules
 
 
 async def test_onboarding_keeps_guest_chat_look_of_existing_tenant() -> None:

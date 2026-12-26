@@ -11,6 +11,7 @@
   держится кодом, а не договорённостью (ADR-004).
 - Свободные номера (`parse_availability`, spec 0059 §2.1): колонки — ровно
   `date` и `free_rooms`; ночи — подряд, без повторов и пропусков, от 1 до 62.
+- Отчёт заездов (spec 0101 §3) — свой файл `arrivals.py` на тех же общих правилах.
 
 Причина отказа — класс и номер строки, без содержимого файла: ни ответ, ни
 лог не несут номеров броней, комнат и того, что IT по ошибке выгрузил лишним.
@@ -45,12 +46,36 @@ RejectReason = Literal[
     "dates_order",
     "guests",
     "duplicate_booking",
+    # Отчёты для «Продаж» (spec 0100 §2, `parse_sales.py`).
+    "room_type",
+    "type_columns",
+    "duplicate_type_night",
+    "type_gap",
+    "type_nights_count",
+    "block_extra_column",
+    "block_missing_column",
+    "block_code",
+    "block_status",
+    "block_count",
+    "block_mismatch",
+    "duplicate_block_type",
+    # Выручка по источникам (`parse_production.py`).
+    "production_columns",
+    "production_month",
+    "production_code",
+    "company",
+    "room_nights",
+    "revenue",
+    "duplicate_production_row",
+    "production_rows_count",
     # Файл свободных номеров (spec 0059 §2.1).
     "columns",
     "free_rooms",
     "duplicate_night",
     "night_gap",
     "nights_count",
+    # Отчёт заездов (spec 0101 §3, `arrivals.py`).
+    "arrival_columns",
 ]
 
 REQUIRED_COLUMNS: Final = ("room", "confirmation_no", "arrival", "departure")
@@ -81,11 +106,37 @@ _EXPLANATIONS: Final[dict[RejectReason, str]] = {
     "dates_order": "departure is before arrival",
     "guests": "guests is not a whole number in the allowed range",
     "duplicate_booking": "a confirmation_no repeats",
+    "room_type": "room_type is longer than 20 characters",
+    "type_columns": "the columns must be exactly date, room_type and free_rooms",
+    "duplicate_type_night": "a date and room_type pair repeats",
+    "type_gap": "every room_type needs a row for every night, and the dates must follow "
+    "one another day by day",
+    "type_nights_count": "the file must have from 1 to 731 nights",
+    "block_extra_column": "unexpected column: only block_code, arrival, departure, status, "
+    "cutoff_date, room_type, rooms, picked_up, arrived and cancelled are allowed",
+    "block_missing_column": "a required column is missing: block_code, arrival, departure, "
+    "status, room_type, rooms, picked_up",
+    "block_code": "block_code is longer than 20 characters",
+    "block_status": "status is longer than 20 characters",
+    "block_count": "rooms, picked_up, arrived and cancelled must be whole numbers from 0 to 9999",
+    "block_mismatch": "rows of one block_code differ in arrival, departure, status or cutoff_date",
+    "duplicate_block_type": "a block_code and room_type pair repeats",
+    "production_columns": "the columns must be exactly month, segment, source, company, "
+    "room_nights and revenue; guest names are never allowed",
+    "production_month": "month must be the first day of a month, YYYY-MM-01 or 01.MM.YYYY",
+    "production_code": "segment or source is longer than 20 characters",
+    "company": "company is longer than 100 characters",
+    "room_nights": "room_nights is not a whole number from 0 to 999999",
+    "revenue": "revenue is not an amount like 1234567.50 without spaces",
+    "duplicate_production_row": "a month, segment, source and company combination repeats",
+    "production_rows_count": "the file has no rows or more than 24 months",
     "columns": "the columns must be exactly date and free_rooms",
     "free_rooms": f"free_rooms is not a whole number from {MIN_FREE_ROOMS} to {MAX_FREE_ROOMS}",
     "duplicate_night": "a date repeats",
     "night_gap": "a night is missing: the dates must follow one another day by day",
     "nights_count": f"the file must have from 1 to {MAX_AVAILABILITY_NIGHTS} nights",
+    "arrival_columns": "the columns must be confirmation_no and arrival, optionally email "
+    "and lang; no other column is allowed",
 }
 
 

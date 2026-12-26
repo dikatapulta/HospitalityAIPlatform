@@ -103,6 +103,29 @@ async def test_load_dialog_history_excludes_current_and_nontext(demo_tenant: uui
     assert first_id is not None  # прежнее входящее в истории есть, текущее — исключено
 
 
+async def test_load_dialog_history_skips_inbound_newer_than_current(
+    demo_tenant: uuid.UUID,
+) -> None:
+    """Второе сообщение гостя записано раньше, чем первый ход прочёл историю: первый ход
+    его не видит — иначе ответил бы на оба, а второй ход ответил бы ещё раз (#1689).
+    Исходящие новее текущего остаются: на них стоит замок хода (#91)."""
+    with tenant_context(demo_tenant):
+        conversation_id = await ensure_conversation("telegram", "777")
+        await insert_inbound_message(conversation_id, _inbound(1, text="привет"), "c1")
+        current_id = await insert_inbound_message(
+            conversation_id, _inbound(2, text="уберите"), "c2"
+        )
+        await insert_inbound_message(conversation_id, _inbound(3, text="и полотенца"), "c3")
+        await record_outbound_message(conversation_id, "оформить?", "c2", external_message_id="a")
+        assert current_id is not None
+        history = await load_dialog_history(conversation_id, exclude_message_id=current_id)
+
+    assert history == [
+        (MessageDirection.INBOUND, "привет"),
+        (MessageDirection.OUTBOUND, "оформить?"),
+    ]
+
+
 async def test_load_dialog_history_windows_to_last_n(demo_tenant: uuid.UUID) -> None:
     """Окно истории (баг #71): длинный диалог обрезается до последних N реплик,
     в хронологическом порядке — чтобы модель не имитировала давние ошибки и ход

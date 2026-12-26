@@ -1,0 +1,1 @@
+- [ ] 24.12 — облачное окно задачи #1564 — подписи смены (`modules/shift_handover/roster.py`, `platform/shift_handover_config.py`): `shift_handover.max_signers_per_side` из [spec 0103](../specs/0103-shift-handover.md) §9 не заведён — строк состава три с каждой стороны, как на бланке (`blank.SIGNERS_PER_SIDE`). Понадобится отелю меньше — настройка и проверка при сохранении строки.

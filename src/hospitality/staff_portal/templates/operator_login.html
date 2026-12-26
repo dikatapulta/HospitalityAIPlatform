@@ -1,0 +1,25 @@
+{# Вход оператора платформы (spec 0097 §2): логин платформы + пароль + код из
+   приложения. Ссылок сюда нет — закладка оператора; суперадмин и сотрудник отеля здесь
+   не входят. Надписи — founder-review 2026-12-16-pr1194-operator-panel. Введённый
+   логин сохраняется, пароль и код — никогда. #}
+{% extends "_auth.html" %}
+{% from "_auth_fields.html" import alert, password_field %}
+{% block title %}Панель оператора{% endblock %}
+{% block heading %}Панель оператора{% endblock %}
+{% block sub %}<p class="page-sub">Логин, пароль и код из приложения на телефоне.</p>{% endblock %}
+{% block card %}
+<form class="form" method="post" action="{{ action }}">
+  {% if error %}{{ alert(error) }}{% endif %}
+  <label for="login">Логин</label>
+  <input id="login" name="login" type="text" autocomplete="username"
+         autocapitalize="characters" autocorrect="off" spellcheck="false"
+         required autofocus value="{{ operator_login or '' }}">
+  {{ password_field("Пароль", "current-password") }}
+  <label for="code">Код из приложения</label>
+  <input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]{6,7}"
+         maxlength="7" autocomplete="one-time-code" placeholder="6 цифр" required
+         class="num" aria-describedby="code-hint">
+  <p class="hint" id="code-hint">Код — в приложении-аутентификаторе на телефоне, меняется каждые 30 секунд.</p>
+  <button type="submit" class="btn btn-primary btn-wide">Войти</button>
+</form>
+{% endblock %}

@@ -91,6 +91,48 @@
 .arrival-not-connected { color: var(--muted); }
 .arrivals-empty { padding: 8px 0; }
 
+/* ===== Листки по броням (spec 0101 §5) ===== */
+.slips-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.slips-search .field { flex: 1 1 200px; min-width: 0; }
+.has-shell .page.page-slips, .page.page-slips { max-width: 960px; }
+/* Бумага — чёрным по белому и на экране: QR обязан сканироваться и в тёмной теме. */
+.slips { display: flex; flex-direction: column; gap: var(--gap); }
+.slip-sheet {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(56mm, 1fr));
+  background: #fff; color: #000;
+}
+.slip {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2mm;
+  min-width: 0; height: 68mm; padding: 3mm; border: 1px dashed #999; text-align: center;
+}
+/* Номер брони на листке; номер комнаты на листе QR панели оператора (spec 0097 §6). */
+.slip-booking, .slip-room { margin: 0; font-size: 14pt; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.slip-qr svg { display: block; width: 28mm; height: 28mm; }
+/* A4 — 3 × 4 листка на странице; лента 80 мм — по листку в ряд. */
+@media print {
+  html:has(.slips), html:has(.slips) body { background: #fff; color: #000; min-height: 0; }
+  .page:has(.slips) > :not(.slips), body:has(.slips) .topbar { display: none !important; }
+  .page:has(.slips), .has-shell .page:has(.slips) { max-width: none; margin: 0; padding: 0; }
+  body:has(.slips) { page: slips; }
+  .slips { display: block; }
+  .slip-sheet { break-after: page; }
+  .slip-sheet:last-child { break-after: auto; }
+  .slip { break-inside: avoid; }
+}
+@page slips { margin: 8mm; }
+
+/* ===== Анкета до заезда (spec 0104 §5) ===== */
+.form-wishes { margin: 0; padding-left: 20px; }
+/* Поле документа: подпись и значение слева, «Скопировать» справа — по одному в строке. */
+.form-document { display: flex; flex-direction: column; margin: 0; }
+.form-document > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px;
+  padding: 10px 0; border-top: 1px solid var(--line-soft);
+}
+.form-document dt { grid-column: 1; font-size: var(--fs-sm); color: var(--muted); }
+.form-document dd { grid-column: 1; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.form-document .btn { grid-column: 2; grid-row: 1 / span 2; }
+
 /* ===== Карточка занятой комнаты ===== */
 .stay-card { display: flex; flex-direction: column; gap: 16px; }
 .stay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

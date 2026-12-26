@@ -26,6 +26,11 @@ EXPECTED_SUBSCRIBERS = {
         "hospitality.channels.web.menu.messages.on_request_created",
         "hospitality.channels.web.table.messages.on_request_created",
     ],
+    "payment.amount_differs": ["hospitality.modules.sales.link_receipts.receipt_on_link_payment"],
+    "payment.succeeded": [
+        "hospitality.modules.room_service.online_payment.on_payment_succeeded",
+        "hospitality.modules.sales.link_receipts.receipt_on_link_payment",
+    ],
     "request.payment_marked": ["hospitality.channels.web.menu.messages.on_request_payment_marked"],
     "request.status_changed": [
         "hospitality.channels.telegram.notifications.register.<locals>.on_request_status_changed",
@@ -38,6 +43,7 @@ EXPECTED_SUBSCRIBERS = {
     "sales_mail.queued": ["hospitality.modules.sales.mail_send.deliver_queued_mail"],
     "sales_quote.status_changed": ["hospitality.modules.sales.task_rules.task_on_quote_status"],
     "sales_receipt.recorded": ["hospitality.modules.sales.task_rules.task_on_receipt"],
+    "stay.checked_out": ["hospitality.modules.shift_handover.tail_departure.on_stay_checked_out"],
     "staff.superadmin_acted": [
         "hospitality.platform.superadmin_alerts.build_superadmin_alert_handler"
         ".<locals>.notify_superadmin_acted",

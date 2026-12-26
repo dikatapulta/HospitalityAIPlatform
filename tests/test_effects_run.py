@@ -30,7 +30,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.tests.conftest import _fake_rate_limit  # noqa: F401  (фикстура)
-from hospitality.tools import effects_run
+from hospitality.tools import effects_run, effects_run_paths
 from hospitality.tools.demo_showcase_staff import ensure_reception_category
 from hospitality.tools.effects_run_paths import TEST_ROOM, new_password
 from hospitality.tools.seed import seed_demo_data
@@ -111,6 +111,23 @@ async def test_failed_step_stops_its_path_only_and_cleanup_still_runs(
     assert all(result.ok is None for result in guest[1:])
     staff = [result for result in report.results if result.path == "Сотрудник"]
     assert all(result.ok for result in staff), _report_text(report)
+    assert all(r.ok for r in report.results if r.path == "Уборка"), _report_text(report)
+    await _assert_nothing_left(demo_hotel)
+
+
+async def test_cleanup_cancels_emergency_card_when_its_check_failed(
+    demo_hotel: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Карточку ЧП завёл ход гостя, а путь упал на её проверке: уборка гасит и её (#1690)."""
+
+    async def failed_check(*_: object) -> object:
+        raise effects_run_paths.StepFailedError("не срочная или не тот номер")
+
+    monkeypatch.setattr(effects_run_paths, "_emergency_card", failed_check)
+
+    report = await effects_run.run_effects()
+
+    assert not report.passed
     assert all(r.ok for r in report.results if r.path == "Уборка"), _report_text(report)
     await _assert_nothing_left(demo_hotel)
 

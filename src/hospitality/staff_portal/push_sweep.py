@@ -11,9 +11,11 @@ root, и этот модуль — единственное, что он бер�
 2. `signal.build_signal` — раз на группу «уровень + службы + этажи» (spec 0053
    §4): у группы ответ сигнала один, адресаты — те же, что у вкладки (P-12);
 3. у каждого сотрудника — что нового против журнала, как `signal.js`
-   `compare()`; новое уходит на все его телефоны;
+   `compare()`; новое уходит на все его телефоны. Тем же журналом — напоминание об «Уроке
+   дня» раз в день (`lesson_push.py`, spec 0114 §8);
 4. журнал записывается целиком: в нём остаётся только то, что зовёт сейчас;
-5. наступившие сроки задач «Продаж» (`sales_push.py`, spec 0098 §8) — тем же сотрудникам.
+5. наступившие сроки задач «Продаж» (`sales_push.py`, spec 0098 §8), пороги бюджетов и закупки
+   сверх лимита (`budgets_push.py`, spec 0093 §5) — тем же сотрудникам.
 
 Первое включение (ни один телефон сотрудника его не прошёл) — тихо, кроме
 срочных (spec 0039 §3.3). Ключ пишется, если дошло хотя бы на один телефон или
@@ -35,7 +37,13 @@ from hospitality.platform.staff_push import PushMessage, StaffPushSubscription
 from hospitality.shared.logging import get_logger
 from hospitality.shared.ports.web_push import PushDelivery, PushOutcome, web_push_or_none
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import floors, push_texts, sales_push
+from hospitality.staff_portal import (
+    budgets_push,
+    floors,
+    lesson_push,
+    push_texts,
+    sales_push,
+)
 from hospitality.staff_portal.signal import SignalView, build_signal, signal_context
 
 logger = get_logger(module=__name__)
@@ -59,6 +67,7 @@ class _Call:
     keys: frozenset[str]
     message: PushMessage | None
     is_urgent: bool = False
+    ttl_seconds: int = PUSH_TTL_SECONDS
 
 
 @dataclass
@@ -182,19 +191,19 @@ async def _sweep_tenant(tenant_id: uuid.UUID, tenant_slug: str, sender: _Sender)
     for group in groups.values():
         if group not in signals:
             signals[group] = await build_signal(*group)
+    lessons = await _lesson_calls(recipients, previous, tenant_id, tenant_slug)
     urls = signal_context(tenant_slug)
-    results = await asyncio.gather(
-        *(
-            _announce(
-                recipient,
-                signals[groups[recipient.user_id]],
-                previous.get(recipient.user_id, frozenset()),
-                urls,
-                sender,
-            )
-            for recipient in recipients
-        )
-    )
+
+    async def announce(recipient: staff_push_journal.PushRecipient) -> frozenset[str]:
+        announced = previous.get(recipient.user_id, frozenset())
+        calls = _calls(signals[groups[recipient.user_id]], announced, urls)
+        lesson = lessons.get(recipient.user_id)
+        if lesson is not None:
+            ttl = lesson_push.LESSON_PUSH_TTL_SECONDS
+            calls.append(_Call(frozenset({lesson.key}), lesson.message, ttl_seconds=ttl))
+        return await _announce(recipient, calls, announced, sender)
+
+    results = await asyncio.gather(*(announce(recipient) for recipient in recipients))
     current = {recipient.user_id: keys for recipient, keys in zip(recipients, results, strict=True)}
     await staff_push_journal.save_announced(previous, current)
     await staff_push_journal.mark_primed(
@@ -204,6 +213,33 @@ async def _sweep_tenant(tenant_id: uuid.UUID, tenant_slug: str, sender: _Sender)
     await sales_push.announce_sales_tasks(
         recipients, tenant_slug, lambda live, message: _deliver_to_all(live, message, sender)
     )
+    # Пороги бюджетов и закупки сверх лимита (spec 0093 §5): свой журнал — `pushed_at` строк.
+    await budgets_push.announce_budgets(
+        recipients,
+        tenant_slug,
+        lambda live, message: _deliver_to_all(
+            live, message, sender, budgets_push.BUDGET_PUSH_TTL_SECONDS
+        ),
+    )
+
+
+async def _lesson_calls(
+    recipients: list[staff_push_journal.PushRecipient],
+    previous: dict[uuid.UUID, frozenset[str]],
+    tenant_id: uuid.UUID,
+    tenant_slug: str,
+) -> dict[uuid.UUID, lesson_push.LessonCall]:
+    """«Урок дня» (spec 0114 §8); его сбой не держит уведомления о заявках."""
+    key = f"lesson:{tenant_id}"
+    try:
+        calls = await lesson_push.lesson_calls(recipients, previous, tenant_id, tenant_slug)
+    except Exception:
+        _log_failure(
+            key, "staff_push.lesson_failed", error_code=ERR_PUSH_SWEEP_FAILED, exc_info=True
+        )
+        return lesson_push.kept_calls(previous)
+    _failing_now.discard(key)
+    return calls
 
 
 def _calls(signal: SignalView, seen: frozenset[str], urls: dict[str, str]) -> list[_Call]:
@@ -256,19 +292,18 @@ def _calls(signal: SignalView, seen: frozenset[str], urls: dict[str, str]) -> li
 
 async def _announce(
     recipient: staff_push_journal.PushRecipient,
-    signal: SignalView,
+    calls: list[_Call],
     announced: frozenset[str],
-    urls: dict[str, str],
     sender: _Sender,
 ) -> frozenset[str]:
     """Разослать новое на телефоны сотрудника; вернуть его журнал после прохода."""
     live = list(recipient.subscriptions)
     keys: set[str] = set()
-    for call in _calls(signal, announced, urls):
+    for call in calls:
         message = call.message
         if message is not None and not recipient.primed and not call.is_urgent:
             message = None  # первое включение: звучат только срочные
-        if message is None or await _deliver_to_all(live, message, sender):
+        if message is None or await _deliver_to_all(live, message, sender, call.ttl_seconds):
             keys |= call.keys
         else:
             keys |= call.keys & announced  # не дошло никуда — повтор следующим проходом
@@ -276,7 +311,10 @@ async def _announce(
 
 
 async def _deliver_to_all(
-    live: list[StaffPushSubscription], message: PushMessage, sender: _Sender
+    live: list[StaffPushSubscription],
+    message: PushMessage,
+    sender: _Sender,
+    ttl_seconds: int = PUSH_TTL_SECONDS,
 ) -> bool:
     """Отправить на все живые телефоны; True — дошло хоть куда-то или телефонов не осталось.
 
@@ -287,7 +325,7 @@ async def _deliver_to_all(
     async def send(row: StaffPushSubscription) -> tuple[StaffPushSubscription, PushDelivery]:
         async with sender.semaphore:
             delivery = await staff_push.deliver(
-                row, message, ttl_seconds=PUSH_TTL_SECONDS, log_failure=False
+                row, message, ttl_seconds=ttl_seconds, log_failure=False
             )
         return row, delivery
 

@@ -69,6 +69,7 @@
     <button type="submit" class="btn btn-secondary">Отметить</button>
     {% endif %}
   </form>
+  {% include "_sales_rooming_file.html" %}
   {% else %}
   <p class="hint">{{ group.texts.no_rooming }}</p>
   {% endif %}
@@ -78,11 +79,13 @@
   <div class="table-wrap">
     <table class="data-table">
       <thead><tr><th>Ночь</th>{% for name in group.nights.categories %}<th>{{ name }}</th>{% endfor %}<th>Всего</th></tr></thead>
-      <tbody>{% for row in group.nights.rows %}<tr><td>{{ row.night }}</td>{% for value in row.cells %}<td>{{ value }}</td>{% endfor %}<td>{{ row.needed }}</td></tr>{% endfor %}</tbody>
+      <tbody>{% for row in group.nights.rows %}<tr><td>{{ row.night }}</td>{% for cell in row.cells %}<td>{% if cell.short %}<span class="sales-mark">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>{% endfor %}<td>{{ row.needed }}</td></tr>{% endfor %}</tbody>
     </table>
   </div>
-  <p class="hint">{{ group.nights.free }}</p>
+  {% for note in group.nights.notes %}<p class="hint">{{ note }}</p>{% endfor %}
   {% endif %}
+
+  {% if group.block %}{% include "_sales_block.html" %}{% endif %}
 
   <h3 class="sales-sub">{{ group.sheet.title }}</h3>
   <dl class="sales-fields">

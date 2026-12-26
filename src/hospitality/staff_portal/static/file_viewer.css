@@ -1,0 +1,27 @@
+/* Просмотр файла поверх страницы (#1782; templates/_file_viewer.html, static/file_viewer.js).
+ * Окно — во весь экран и тёмное в обеих темах: вокруг фото ничего не отвлекает. */
+.file-viewer {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; border: 0; overflow: hidden; background: #0b1620; color: #f4f8fc;
+  /* Полоса с крестиком стоит поверх окна: место под неё — отступом сверху. */
+  padding: calc(64px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+/* Только открытое: `display` перебил бы скрытие закрытого <dialog>. */
+.file-viewer[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+html:has(.file-viewer[open]) { overflow: hidden; }
+/* Фото увеличили пальцами — file_viewer.js держит полосу в видимой части экрана прежнего размера. */
+.file-viewer-bar {
+  position: absolute; z-index: 1; top: 0; left: 0; width: 100%; transform-origin: 0 0;
+  display: flex; align-items: center; gap: 12px; background: #0b1620;
+  padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    8px max(16px, env(safe-area-inset-left));
+}
+.file-viewer-title {
+  flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--fs-base); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.file-viewer-bar .app-icon-btn { width: 48px; height: 48px; background: rgba(244, 248, 252, 0.14); color: inherit; }
+.file-viewer-photo { max-width: 100%; min-height: 0; max-height: 100%; }
+.file-viewer-file { display: grid; gap: 16px; justify-items: center; max-width: 420px; }
+.file-viewer-file p, .file-viewer-status { margin: 0; max-width: 420px; text-align: center; }

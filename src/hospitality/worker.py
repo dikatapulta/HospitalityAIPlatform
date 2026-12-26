@@ -41,9 +41,15 @@ spec 0043) — иначе забытый выезд держал бы комна
 `expire_quotes()` — «Истекло» у отправленных коммерческих предложений, чей срок
 прошёл (spec 0106 §4), и `release_orphaned_work()` — открытые запросы менеджера, у которого
 сняли доступ без «Передать дела», — в «Без ответственного» (spec 0108 §4), и `run_task_rules()` —
-сроки и задачи отдела продаж по правилам (spec 0098 §8). Раз в
+сроки и задачи отдела продаж по правилам (spec 0098 §8), и `settle_purchases()` — сверка
+закупок с их записками, чтобы сумма не осталась занятой (spec 0093 §4). Раз в
 `worker_pms_sync_interval_seconds` — `sync_stays_from_pms()`: сверка проживаний
-со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058). Раз в
+со снимком Opera у отелей с `pms_source: opera_report` (#122, spec 0058), следом —
+`sync_arrivals_from_pms()`: приглашения к заезду из отчёта заездов (spec 0101 §4), и
+`purge_arrival_contacts()`: почта гостя уходит из снимка заездов, когда письма выключены или
+файлу больше суток (spec 0101 §7). Раз в
+`worker_payment_reconcile_interval_seconds` — `reconcile_pending_payments()`: сверка
+платежей, ждущих уведомления провайдера (spec 0112 §4). Раз в
 `worker_timesheet_sync_interval_seconds` — `sync_punches()`: отметки терминалов
 учёта времени в табель у отелей с `timesheet_enabled` (spec 0096 §3).
 Планировщика по-прежнему нет (NG-8): «в 09:00 по времени отеля» — это условие
@@ -65,6 +71,11 @@ spec 0050 §6): раз в `worker_staff_push_interval_seconds` зовёт тел
 контуре (`STAFF_PUSH_VAPID_PRIVATE_KEY` пуст) — задачи нет. Та же задача раз в
 `worker_daily_summary_interval_seconds` шлёт утреннее уведомление о записках
 (`send_memo_digests`, spec 0077 §14.3) — по канону сводки дня: время отеля наступило.
+И письма до заезда (`run_arrival_letters_lane`, spec 0101 §6): `send_arrival_invites` раз в
+интервал сверки Opera — своей задачей, потому что письма дня по SMTP занимают минуты.
+Новости города (`run_sales_news_lane`, spec 0100 §7) — тоже своей: ленты чужих сайтов отвечают
+по 20 с, а оценка моделью — по несколько секунд на новость. Выключатель `ENABLE_SALES_NEWS`
+выключен — задачи нет.
 
 Подписчики регистрируются здесь явно — это аналог include_router в app.py:
 новый модуль добавляет свою пару (событие, обработчик) в register_subscribers.
@@ -81,6 +92,7 @@ from datetime import timedelta
 from typing import Final
 
 from hospitality.ai import act_requisites
+from hospitality.ai.sales.news_pass import ERR_SALES_NEWS_PASS_FAILED, run_news_pass
 from hospitality.channels.common.events import ConversationEscalated
 from hospitality.channels.common.retention import (
     ERR_CHANNEL_RETENTION_FAILED,
@@ -112,13 +124,20 @@ from hospitality.channels.whatsapp.ceiling import (
 from hospitality.channels.whatsapp.client import build_whatsapp_sender
 from hospitality.integrations.file_storage import build_file_storage
 from hospitality.integrations.mailbox import build_mailbox
-from hospitality.integrations.pms import build_pms
+from hospitality.integrations.news_feed import build_news_feed
+from hospitality.integrations.payments import build_payments
+from hospitality.integrations.pms import build_pms, purge_arrival_contacts
 from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.web_push import build_web_push
+from hospitality.modules.budgets import api as budgets_api
 from hospitality.modules.documents import api as documents_api
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.payments import api as payments_api
+from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.requests import api as requests_api
+from hospitality.modules.room_service import api as room_service_api
 from hospitality.modules.sales import api as sales_api
+from hospitality.modules.shift_handover import api as shift_handover_api
 from hospitality.modules.table_booking import api as table_booking_api
 from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.platform.events import CanaryCreated, SuperadminActed, echo_canary_created
@@ -138,10 +157,13 @@ from hospitality.shared.metrics_server import start_worker_metrics_server
 from hospitality.shared.outbox_alerts import alert_dead_letter_events
 from hospitality.shared.ports.file_storage import set_file_storage
 from hospitality.shared.ports.mailbox import set_mailbox
+from hospitality.shared.ports.news_feed import set_news_feed
+from hospitality.shared.ports.payments import set_payments
 from hospitality.shared.ports.pms import set_pms
 from hospitality.shared.ports.time_clock import set_time_clock
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 from hospitality.shared.sentry import init_sentry
+from hospitality.staff_portal.budgets_purchase_sweep import settle_purchases
 from hospitality.staff_portal.memos_digest import send_memo_digests
 from hospitality.staff_portal.push_sweep import ERR_PUSH_SWEEP_FAILED, run_push_sweep
 
@@ -259,6 +281,16 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # Письмо отдела продаж (spec 0100 §3): «Отправить» кладёт его в outbox, уходит отсюда —
     # сеть вне транзакции (ADR-016), повтор события второго письма не шлёт (ключ — id письма).
     subscribe(sales_api.SalesMailQueued, sales_api.deliver_queued_mail)
+    # Онлайн-оплата заказа в номер (spec 0112 §5): «Оплачено» по `payment.succeeded`;
+    # повтор доставки — без второй отметки (`mark_request_paid_online`).
+    subscribe(payments_api.PaymentSucceeded, room_service_api.on_payment_succeeded)
+    # Оплата по ссылке вехи «Продаж» (spec 0100 §6) — поступлением, и на другую сумму тоже;
+    # повтор доставки второй строки не прибавляет (ключ — id платежа).
+    subscribe(payments_api.PaymentSucceeded, sales_api.receipt_on_link_payment)
+    subscribe(payments_api.PaymentAmountDiffers, sales_api.receipt_on_link_payment)
+    # Выезд гостя с открытым хвостом передачи смены (spec 0103 §5): отметка хвостам его
+    # проживания; повтор доставки отметку не ставит дважды (пустой `guest_left_at`).
+    subscribe(guests_api.StayCheckedOut, shift_handover_api.on_stay_checked_out)
 
 
 def build_alert_sender() -> AlertSender | None:
@@ -307,16 +339,26 @@ async def run_worker(iterations: int | None = None) -> None:
     set_pms(build_pms(get_settings(), max_guests=guests_api.MAX_GUESTS_PER_STAY))
     # Источник отметок табеля (spec 0096 §3): синхронизацию ведёт этот процесс.
     set_time_clock(build_time_clock(get_settings()))
-    # Почта отдела продаж (spec 0100 §3): чтение ящиков и отправка писем — здесь.
+    # Почта отдела продаж (spec 0100 §3) и письма до заезда (spec 0101 §6): отправка — здесь.
     set_mailbox(build_mailbox(get_settings()))
+    # Ленты новостей города (spec 0100 §7) читает только этот процесс.
+    set_news_feed(build_news_feed(get_settings()))
+    # Сверка платежей с провайдером (spec 0112 §4) — здесь; у Fake своя память процесса.
+    set_payments(build_payments(get_settings()))
     # Отправитель Telegram — один на процесс: его делят подписчики-уведомления
     # и напоминания о невзятых заявках (spec 0028).
     sender = build_telegram_sender(get_settings())
     alert_sender = build_alert_sender()
     register_subscribers(sender, alert_sender)
-    lanes = [asyncio.create_task(run_slow_lane()), asyncio.create_task(run_urgent_lane())]
+    lanes = [
+        asyncio.create_task(run_slow_lane()),
+        asyncio.create_task(run_urgent_lane()),
+        asyncio.create_task(run_arrival_letters_lane(alert_sender)),
+    ]
     if web_push_or_none() is not None:
         lanes.append(asyncio.create_task(run_push_lane()))
+    if sales_api.news_enabled():
+        lanes.append(asyncio.create_task(run_sales_news_lane()))
     try:
         await _run_cycle(iterations, sender, alert_sender)
     finally:
@@ -385,6 +427,37 @@ async def run_push_lane() -> None:
             last_digest_at = now
 
 
+async def run_arrival_letters_lane(alert_sender: AlertSender | None) -> None:
+    """Письма до заезда (spec 0101 §6): проход раз в интервал сверки Opera, первый — через него.
+
+    Своя задача: полторы сотни писем по SMTP — минуты, а отвечающий по 30 с почтовый сервер
+    держал бы доставку заявок и пульс. Сбой отеля проход ловит сам; здесь — список отелей, БД.
+    """
+    while True:
+        await asyncio.sleep(max(1.0, get_settings().worker_pms_sync_interval_seconds))
+        try:
+            await prearrival_api.send_arrival_invites(alert_sender=alert_sender)
+        except Exception:
+            logger.error(
+                "arrival_letters_failed",
+                error_code=prearrival_api.ERR_PREARRIVAL_LETTERS_FAILED,
+                exc_info=True,
+            )
+
+
+async def run_sales_news_lane() -> None:
+    """Новости города (spec 0100 §7): проход раз в интервал, первый — через него. Сбой отеля
+    проход ловит сам; здесь — список отелей, БД."""
+    while True:
+        await asyncio.sleep(max(1.0, get_settings().worker_sales_news_interval_seconds))
+        try:
+            await run_news_pass()
+        except Exception:
+            logger.error(
+                "sales.news_pass_failed", error_code=ERR_SALES_NEWS_PASS_FAILED, exc_info=True
+            )
+
+
 async def _run_cycle(
     iterations: int | None, sender: TelegramSender, alert_sender: AlertSender | None
 ) -> None:
@@ -417,6 +490,9 @@ async def _run_cycle(
     )
     last_dead_letter_alert_at = utc_now() - timedelta(
         seconds=get_settings().worker_dead_letter_alert_interval_seconds
+    )
+    last_payment_reconcile_at = utc_now() - timedelta(
+        seconds=get_settings().worker_payment_reconcile_interval_seconds
     )
     # Пульс — сразу первым кругом: между стартом процесса и первой отметкой
     # воркер для watchdog'а неотличим от мёртвого, и на медленном старте это
@@ -563,6 +639,14 @@ async def _run_cycle(
                     error_code=sales_api.ERR_SALES_TASK_RULES_FAILED,
                     exc_info=True,
                 )
+            try:
+                await settle_purchases()
+            except Exception:  # тот же класс шага — сбой отеля ловит сам проход; здесь — БД
+                logger.error(
+                    "budgets.pair_check_failed",
+                    error_code=budgets_api.ERR_BUDGET_PAIR_CHECK_FAILED,
+                    exc_info=True,
+                )
             last_stay_auto_checkout_at = now
 
         if (
@@ -574,6 +658,27 @@ async def _run_cycle(
                 logger.error(
                     "pms_sync_failed",
                     error_code=guests_api.ERR_GUESTS_PMS_SYNC_FAILED,
+                    exc_info=True,
+                )
+            try:
+                # Следом за проживаниями: сверка заездов смотрит, есть ли Stay брони.
+                await prearrival_api.sync_arrivals_from_pms(alert_sender=alert_sender)
+            except Exception:  # тот же класс шага — сбой не глушит сверку проживаний
+                logger.error(
+                    "prearrival_sync_failed",
+                    error_code=prearrival_api.ERR_PREARRIVAL_SYNC_FAILED,
+                    exc_info=True,
+                )
+            # Почта гостя в снимке заездов — не дольше суток и только при письмах (spec 0101 §7);
+            # сбой отеля шаг ловит сам (ERR-PMS-006).
+            await purge_arrival_contacts()
+            try:
+                # Свежесть отчётов Opera для «Продаж» (spec 0100 §2): алерт молчания.
+                await sales_api.watch_pms_reports(alert_sender=alert_sender)
+            except Exception:  # сбой отеля ловит сам проход; здесь — список отелей, БД
+                logger.error(
+                    "sales.pms_report_watch_failed",
+                    error_code=sales_api.ERR_SALES_PMS_REPORT_SILENT,
                     exc_info=True,
                 )
             last_pms_sync_at = now
@@ -603,6 +708,19 @@ async def _run_cycle(
                     exc_info=True,
                 )
             last_mailbox_sync_at = now
+
+        if (
+            now - last_payment_reconcile_at
+        ).total_seconds() >= get_settings().worker_payment_reconcile_interval_seconds:
+            try:
+                await payments_api.reconcile_pending_payments()
+            except Exception:  # сбой отеля ловит сам проход; здесь — список отелей, БД
+                logger.error(
+                    "payment_reconcile_pass_failed",
+                    error_code=payments_api.ERR_PAYMENTS_RECONCILE_FAILED,
+                    exc_info=True,
+                )
+            last_payment_reconcile_at = now
 
         retention_interval = get_settings().worker_retention_interval_seconds
         if (now - last_retention_at).total_seconds() >= retention_interval:

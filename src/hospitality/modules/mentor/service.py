@@ -28,6 +28,7 @@ from hospitality.modules.mentor.codex import (
     parse_codex,
 )
 from hospitality.modules.mentor.flags import drop_stale_flags
+from hospitality.modules.mentor.lesson_upkeep import sync_lessons
 from hospitality.modules.mentor.models import MentorCodex, MentorCodexArticle
 from hospitality.modules.mentor.schemas import (
     CodexArticleDraft,
@@ -54,7 +55,7 @@ _QUIZ_NEAR_CANDIDATES: Final = 3
 
 def parse_codex_files(files: Sequence[CodexFile]) -> list[CodexArticleDraft]:
     """Статьи кодекса по порядку; ошибка разметки — ERR-MENTOR-001 с файлом и строкой."""
-    return _drafts(_parse(files))
+    return codex_drafts(_parse(files))
 
 
 async def replace_codex(
@@ -71,10 +72,11 @@ async def replace_codex(
     без векторов (сид демо-тенанта): их досчитает `ai/mentor` перед поиском.
     Две загрузки разом упорядочивает блокировка строки кодекса (upsert): вторая
     ждёт первую и заменяет её статьи своими. Отметки «Неточность в статье» статей,
-    чей текст изменился, снимаются той же транзакцией (spec 0072 §6).
+    чей текст изменился, снимаются той же транзакцией (spec 0072 §6), и ею же расписание
+    «Урока дня» переходит на новую редакцию (spec 0114 §5).
     """
     codex = _parse(files)
-    drafts = _drafts(codex)
+    drafts = codex_drafts(codex)
     if (embeddings is None) != (embedding_model is None):
         raise ValueError("replace_codex: embeddings и embedding_model задаются вместе")
     if embeddings is not None and len(embeddings) != len(drafts):
@@ -96,6 +98,7 @@ async def replace_codex(
             .on_conflict_do_update(index_elements=["tenant_id"], set_=values)
         )
         await drop_stale_flags(session, drafts)
+        await sync_lessons(session, drafts)
         await session.execute(delete(MentorCodexArticle))
         vectors: Sequence[list[float] | None] = embeddings or [None] * len(drafts)
         session.add_all(
@@ -135,6 +138,14 @@ async def get_codex() -> CodexInfo | None:
         uploaded_at=row.uploaded_at,
         uploaded_by_user_id=row.uploaded_by_user_id,
     )
+
+
+async def codex_uploaded_at() -> datetime | None:
+    """Когда загружена нынешняя редакция, без разбора файлов: номера статей в репликах старше
+    неё — прежней нумерации. Кодекса нет — `None`."""
+    async with session_scope() as session:
+        uploaded_at: datetime | None = await session.scalar(select(MentorCodex.uploaded_at))
+    return uploaded_at
 
 
 async def codex_is_draft() -> bool:
@@ -295,7 +306,8 @@ def _parse(files: Sequence[CodexFile]) -> Codex:
         raise AppError(code=ERR_MENTOR_CODEX_MARKUP, message=str(error), status_code=422) from error
 
 
-def _drafts(codex: Codex) -> list[CodexArticleDraft]:
+def codex_drafts(codex: Codex) -> list[CodexArticleDraft]:
+    """Строки индекса статей из дерева кодекса — по порядку кодекса."""
     return [
         CodexArticleDraft(
             number=article.number,
@@ -307,6 +319,9 @@ def _drafts(codex: Codex) -> list[CodexArticleDraft]:
             position=position,
             body=article.body,
             source=article.source,
+            title_kk=article.kk.title if article.kk else None,
+            body_kk=article.kk.body if article.kk else None,
+            source_kk=article.kk.source if article.kk else None,
         )
         for position, (part, chapter, article) in enumerate(codex.walk(), 1)
     ]

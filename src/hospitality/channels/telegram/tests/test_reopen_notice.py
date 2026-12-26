@@ -91,6 +91,24 @@ async def test_done_late_to_the_reopen_is_not_sent_and_needs_no_correction(
     assert sender.sent == []
 
 
+async def test_correction_late_to_a_fresh_done_is_not_sent(demo_tenant: uuid.UUID) -> None:
+    """Доставка возврата ушла на повтор, а заявку тем временем снова закрыли и новое
+    «выполнена» дошло первым: поправка после него была бы неправдой (#1689)."""
+    request_id = await _chat_request(demo_tenant)
+    sender = RecordingSender()
+
+    with tenant_context(demo_tenant):
+        await notify_guest_on_request_closed(_done(request_id), sender=sender)
+        await requests_api.reopen_request(request_id)
+        await requests_api.change_request_status(request_id, Status.DONE)
+        await notify_guest_on_request_closed(_done(request_id), sender=sender)
+        await notify_guest_on_request_reopened(_reopened(request_id), sender=sender)
+
+    texts = [text for _, text in sender.sent]
+    assert len(texts) == 2
+    assert all("ещё не выполнена" not in text for text in texts)
+
+
 async def test_other_transitions_are_not_corrections(demo_tenant: uuid.UUID) -> None:
     request_id = await _chat_request(demo_tenant)
     sender = RecordingSender()

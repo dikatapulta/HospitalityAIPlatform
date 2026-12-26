@@ -1,5 +1,6 @@
 /* «Наставник»: чат «Спросить», «Тренировки» и «Экзамена» с потоком ответа (spec 0048 §5, §7,
- * §12; #492, #779). Ход экзамена — static/mentor_exam.js поверх window.MentorChat; тем же
+ * §12; #492, #779). Ход экзамена — static/mentor_exam.js поверх window.MentorChat, «Урока дня»
+ * (spec 0114) — static/mentor_lesson.js: перед вопросом приходит событие step; тем же
  * чатом идут «Новая идея» и «Интервью» (spec 0071; черновик — static/ideas.js).
  *
  * Перенос static/app.js «Наставника». Поток text/event-stream читается fetch'ем
@@ -11,7 +12,12 @@
  *
  * «Тренировка» и «Экзамен» внизу показывают одно главное действие на шаг (#888): выбор
  * темы (setup), поле ответа (answer; wait — пока наставник пишет), «Следующий вопрос»
- * (after). Шаг переключает stage(); «Спросить» и идеи — всегда поле ввода.
+ * (after); done — урок пройден, внизу ничего. Шаг переключает stage(); «Спросить» и идеи —
+ * всегда поле ввода.
+ *
+ * Язык занятия (spec 0116 §5): казахский разбор начинается с «Баға: …», статья под ним названа
+ * по-казахски (source.label); перед вопросом событие step говорит, на каком он языке и нужна ли
+ * пометка «проверенного перевода пока нет» (data-not-translated).
  */
 (function () {
   "use strict";
@@ -24,6 +30,7 @@
   var codexHref = root.dataset.codex;
   var hasCodex = root.dataset.hasCodex === "true";
   var draftMark = root.dataset.draftMark || "";
+  var notTranslated = root.dataset.notTranslated || "";
   var quizOpen = root.dataset.quizOpen === "true";
   var log = document.getElementById("mentor-log");
   var hello = document.getElementById("mentor-hello");
@@ -40,7 +47,12 @@
   var setupBox = document.getElementById(mode + "-setup");
   var afterBox = document.getElementById(mode + "-after");
   var exam = {};  /* ответ и проверка экзамена — задаёт static/mentor_exam.js */
+  var lesson = {};  /* ход «Урока дня» — задаёт static/mentor_lesson.js */
+  /* Вопросы подряд со своим ходом; «Тренировка» — сама по себе. */
+  var series = { exam: exam, lesson: lesson }[mode] || null;
+  var graded = mode === "quiz" || !!series;  /* первая строка ответа — оценка */
   var idea = {};  /* черновик карточки идеи — задаёт static/ideas.js */
+  var voice = {};  /* «Ответить голосом» и «Прослушать» — задаёт static/mentor_voice.js */
   /* Свободный чат: писать можно всегда, без открытого вопроса. */
   var free = mode === "ask" || mode === "idea" || mode === "interview";
 
@@ -49,10 +61,20 @@
   var epoch = 0;       // «Начать заново» — ответ, пришедший после, уже не к этой ленте
 
   var GRADE = /^\s*\**Оценка:?\**\s*\**(частично верно|неверно|верно)\**\.?[ \t]*\n*/i;
-  var GRADE_CLASS = { "верно": "ok", "частично верно": "part", "неверно": "bad" };
-  var GRADE_SCORE = { "верно": "correct", "частично верно": "partial", "неверно": "wrong" };
+  /* Те же правила, что у сервера (ai/mentor/grades.py): «дұрыс емес» — «неверно», а после
+   * оценки строка кончается — иначе это не оценка. */
+  var GRADE_KK = /^\s*\**Баға:?\**\s*\**(жартылай дұрыс|дұрыс емес|дұрыс|қате)\**[ \t]*(?:[.!][ \t]*\n*|\n+|$)/i;
+  var GRADE_CLASS = {
+    "верно": "ok", "частично верно": "part", "неверно": "bad",
+    "дұрыс": "ok", "жартылай дұрыс": "part", "қате": "bad", "дұрыс емес": "bad"
+  };
+  var GRADE_SCORE = { ok: "correct", part: "partial", bad: "wrong" };
   var INLINE = /\*\*(.+?)\*\*|\[Статья (\d+(?:-\d+)?)\]/g;
   var NO_QUESTION = ["ERR-MENTOR-003", "ERR-MENTOR-004"];  /* «Тренировка», экзамен */
+
+  function gradeOf(content) {
+    return GRADE.exec(content) || GRADE_KK.exec(content);
+  }
 
   /* ---------- разметка ответа ---------- */
 
@@ -99,12 +121,12 @@
     });
   }
 
-  /* Ответ наставника: в «Тренировке» и экзамене первая строка «Оценка: …» — цветной меткой. */
+  /* Ответ наставника: в «Тренировке», экзамене и уроке строка «Оценка: …» — цветной меткой. */
   function fill(msg, content, sources) {
     var body = msg.querySelector(".mentor-text");
     var old = msg.querySelector(".mentor-grade");
     if (old) old.remove();
-    var match = mode === "quiz" || mode === "exam" ? GRADE.exec(content) : null;
+    var match = graded ? gradeOf(content) : null;
     if (match) {
       var grade = match[1].toLowerCase();
       var badge = document.createElement("div");
@@ -122,8 +144,10 @@
         link.className = "mentor-source";
         link.href = codexHref + "#" + source.anchor;
         link.dataset.article = source.number;
+        link.dataset.language = source.language;
+        link.lang = source.language;
         var number = document.createElement("b");
-        number.textContent = "Статья " + source.number;
+        number.textContent = source.label;
         link.appendChild(number);
         link.appendChild(document.createTextNode(" " + source.title));
         line.appendChild(link);
@@ -142,17 +166,17 @@
 
   /* «Неточность в статье» под проверкой ответа (spec 0072 §6) — static/mentor_flags.js. */
   function addFlags(line) {
-    if (!window.MentorFlags || (mode !== "quiz" && mode !== "exam")) return;
+    if (!window.MentorFlags || !graded) return;
     line.querySelectorAll(".mentor-source[data-article]").forEach(function (link) {
-      line.appendChild(window.MentorFlags.button(link.dataset.article));
+      line.appendChild(window.MentorFlags.button(link.dataset.article, link.dataset.language));
     });
   }
 
   /* Личный счёт «Тренировки»: проверка с разобранной оценкой — плюс один ответ. */
   function countGrade(answer) {
-    var match = score ? GRADE.exec(answer || "") : null;
+    var match = score ? gradeOf(answer || "") : null;
     if (!match) return;
-    [GRADE_SCORE[match[1].toLowerCase()], "total"].forEach(function (key) {
+    [GRADE_SCORE[GRADE_CLASS[match[1].toLowerCase()]], "total"].forEach(function (key) {
       var cell = score.querySelector('[data-score="' + key + '"]');
       cell.textContent = String(Number(cell.textContent) + 1);
     });
@@ -210,15 +234,34 @@
     return append(msg);
   }
 
+  /* Подпись над ответом: «Вопрос 1 из 3 …»; повторная сменяет прежнюю. */
+  function setLabel(msg, text) {
+    var head = msg.querySelector(".mentor-label");
+    if (!head) {
+      head = document.createElement("div");
+      head.className = "mentor-label";
+      msg.insertBefore(head, msg.firstChild);
+    }
+    head.textContent = text;
+  }
+
+  /* Событие step до текста вопроса: его язык и, если перевода статьи нет, пометка над ним. */
+  function setLanguage(msg, step) {
+    var body = msg.querySelector(".mentor-text");
+    if (step.language) body.lang = step.language;
+    var old = msg.querySelector(".mentor-not-translated");
+    if (old) old.remove();
+    if (!step.untranslated || !notTranslated) return;
+    var note = document.createElement("p");
+    note.className = "mentor-not-translated";
+    note.textContent = notTranslated;
+    msg.insertBefore(note, body);
+  }
+
   function addBot(label) {
     var msg = document.createElement("div");
     msg.className = "mentor-msg mentor-msg-bot";
-    if (label) {
-      var head = document.createElement("div");
-      head.className = "mentor-label";
-      head.textContent = label;
-      msg.appendChild(head);
-    }
+    if (label) setLabel(msg, label);
     var body = document.createElement("div");
     body.className = "mentor-text";
     var dots = document.createElement("span");
@@ -287,9 +330,13 @@
               frame = 0;
               if (!result) fillPartial(msg, text);
             });
+          } else if (kind === "step") {
+            setLanguage(msg, data);
+            if (lesson.step) lesson.step(data, msg);
           } else {
             result = { type: kind, code: data.code, message: data.message,
-              answer: data.answer, sources: data.sources, exam: data.exam, draft: data.draft };
+              answer: data.answer, sources: data.sources, exam: data.exam, draft: data.draft,
+              approved: data.approved, language: data.language, completed: data.completed, graded: data.graded };
           }
         });
       }
@@ -300,6 +347,7 @@
       }
       fill(msg, result.answer, result.sources);
       scrollDown();
+      result.message_node = msg;
       return result;
     } catch (error) {
       if (stop.signal.aborted) return null;  /* «Начать заново»: сообщение уже убрано */
@@ -335,6 +383,7 @@
     form.hidden = name !== "answer" && name !== "wait";
     if (name === "wait") input.disabled = true;
     else updateInput();
+    if (voice.stage) voice.stage(name);
   }
 
   function autosize() {
@@ -361,21 +410,22 @@
     var mine = epoch;
     quizOpen = false;
     stage("wait");
-    var result = mode === "exam" ? await exam.answer(message) :
+    var result = series ? await series.answer(message) :
       await call("/quiz/answer", { message: message });
     if (mine !== epoch) return;
     if (result && result.type === "done") {
-      if (mode === "exam") {
-        exam.checked(result);
+      if (series) {
+        series.checked(result);
       } else {
         countGrade(result.answer);
+        if (voice.shown) voice.shown(result.message_node, "verdict", result);
         stage("after");
       }
     } else if (!result || NO_QUESTION.indexOf(result.code) < 0) {
       quizOpen = true;  /* проверка не дошла — вопрос остаётся, можно ответить ещё раз */
       stage("answer");
     } else {
-      stage(mode === "exam" ? "after" : "setup");
+      stage(series ? "after" : "setup");
     }
   }
 
@@ -388,6 +438,7 @@
     var result = await call("/quiz/new", { chapter_number: chapter, text: own }, root.dataset.label);
     if (mine !== epoch) return;
     quizOpen = !!(result && result.type === "done");
+    if (quizOpen && voice.shown) voice.shown(result.message_node, "question", result);
     stage(quizOpen ? "answer" : "setup");
     if (quizOpen && window.matchMedia("(hover: hover)").matches) input.focus();
   }
@@ -403,6 +454,7 @@
     quizOpen = false;
     stage("setup");
     if (idea.reset) idea.reset();
+    if (lesson.reset) lesson.reset();
     fetch(api + "/reset", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -451,14 +503,19 @@
 
   window.MentorChat = {
     exam: exam,
+    lesson: lesson,
     idea: idea,
+    voice: voice,
     root: root,
     log: log,
     hello: hello,
     input: input,
     call: call,
+    label: setLabel,
+    language: setLanguage,
     stage: stage,
     scrollDown: scrollDown,
+    setText: function (value) { input.value = value.slice(0, input.maxLength); autosize(); },
     isBusy: function () { return busy; },
     isOpen: function () { return quizOpen; },
     setOpen: function (value) { quizOpen = value; updateInput(); },

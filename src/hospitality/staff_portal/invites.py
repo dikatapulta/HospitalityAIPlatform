@@ -36,7 +36,7 @@ from hospitality.platform.cabinet_sections import CabinetSection, is_open
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import browser, team
+from hospitality.staff_portal import browser, cabinet_mark, team
 from hospitality.staff_portal.queue import hotel_config
 from hospitality.staff_portal.rendering import render_page
 
@@ -56,7 +56,7 @@ def _invalid_page() -> Response:
     return browser.html_page(render_page("invite_invalid.html"), status_code=410)
 
 
-def _form_page(
+async def _form_page(
     invitation: staff_invites.InviteInvitation,
     token: str,
     *,
@@ -67,6 +67,7 @@ def _form_page(
         render_page(
             "invite.html",
             tenant_name=invitation.tenant_name,
+            app_mark=await cabinet_mark.slug_page_mark(invitation.tenant_slug),
             tenant_slug=invitation.tenant_slug,
             invited_name=invitation.invited_name,
             staff_login=invitation.login,
@@ -84,7 +85,7 @@ async def invite_page(token: str) -> Response:
     invitation = await staff_invites.describe_invite(token)
     if invitation is None:
         return _invalid_page()
-    return _form_page(invitation, token)
+    return await _form_page(invitation, token)
 
 
 @router.post("/{token}", response_class=HTMLResponse, summary="Принять приглашение и войти")
@@ -109,13 +110,13 @@ async def invite_submit(
     if invitation is None:
         return _invalid_page()
     if not password:
-        return _form_page(invitation, token, error="Введите пароль.", status_code=422)
+        return await _form_page(invitation, token, error="Введите пароль.", status_code=422)
     try:
         accepted = await staff_invites.accept_invite(token, password=password)
     except AppError as error:
         if error.code == staff_invites.ERR_AUTH_INVITE_INVALID:
             return _invalid_page()
-        return _form_page(
+        return await _form_page(
             invitation,
             token,
             error=browser.AUTH_ERROR_MESSAGES.get(
@@ -149,6 +150,7 @@ async def invite_submit(
             render_page(
                 "invite_accepted.html",
                 tenant_name=invitation.tenant_name,
+                app_mark=await cabinet_mark.slug_page_mark(invitation.tenant_slug),
                 staff_login=accepted.login,
                 login_url=browser.hotel_login_path(invitation.tenant_slug),
                 reason=browser.AUTH_ERROR_MESSAGES.get(

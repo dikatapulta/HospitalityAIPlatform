@@ -25,7 +25,23 @@
 > [запись 11.11.2026](../founder-review/2026-11-11-pr1005-first-letter-positions.md).
 > Почта оператора (privacy@necturn.com, Zoho Mail в США — выбор
 > основателя 21.09.2026) и её отражение в §2 и §6 — ADR-006 §2. Версия текста:
-> **1.13 (2026-12-23)**: в §6 — база чата на сервере отеля в Казахстане, зашифрованные резервные
+> **1.15 (2026-12-25)**: анкета до заезда ([spec 0104](../specs/0104-pre-arrival-form.md), #1554) —
+> в §2 ответы гостя и, если отель включил блок документа, данные документа, в §3 цель, в §4
+> согласие кнопкой «Отправить», в §6 кому ответы не уходят, в §7 когда они стираются. Анкету и её
+> блок документа включают настройки отеля, поэтому текст говорит «если отель её предлагает» и
+> верен и до включения. Обещание «данные документов в чате не запрашиваем» осталось: их может
+> спросить только анкета, и заполнять их не обязательно. Согласие запрашивается заново — версия
+> текста согласия `2026-12-25-v10`: новые данные — существенное изменение по §9 (правило
+> `consent-text.md`); решение окна 25.12 ([запись](../founder-review/2026-12-25-pr1846-prearrival-form.md)).
+> 1.14 (2026-12-25): письмо перед заездом ([spec 0101](../specs/0101-self-checkin-ladder.md) §6,
+> #1553) — в §2 e-mail, язык, номер брони и день заезда из программы бронирования отеля, в §3 цель,
+> в §4 основание (согласие, данное отелю при бронировании) и отказ, в §6 почтовые сервисы отеля и
+> гостя, в §7 сроки, в §8 как отказаться. Письма включаются настройкой отеля после допсоглашения и
+> слова основателя, поэтому текст говорит «если отель их присылает». Согласие запрашивается заново —
+> версия текста согласия `2026-12-25-v9`: новые данные и цель — существенное изменение по §9
+> (правило `consent-text.md`); решение окна 25.12
+> ([запись](../founder-review/2026-12-25-pr1831-arrival-letters.md)).
+> 1.13 (2026-12-23): в §6 — база чата на сервере отеля в Казахстане, зашифрованные резервные
 > копии — на нём же и у оператора в Казахстане (ADR-006, редакция 04.12.2026, пп. 1, 6, 7; договор
 > с пилотным отелем, пп. 4.3.1 и 4.3.4); Hetzner (Германия) и «хранилище резервных копий» из
 > участников обработки убраны (#1670). Согласие заново не запрашивается: получатель за границей
@@ -126,8 +142,9 @@
 
 ### Қонақ чатының құпиялылық саясаты
 
-Нұсқа 1.13, 23.12.2026. Осы саясат қонақүйдің чат-сервисіне (веб-чат бөлмедегі QR
-арқылы, Telegram, WhatsApp) қатысты.
+Нұсқа 1.15, 25.12.2026. Осы саясат қонақүйдің чат-сервисіне (веб-чат бөлмедегі QR
+арқылы, Telegram, WhatsApp), қонақүй мұндай хат жіберсе — келу алдындағы хатқа және,
+қонақүй оны ұсынса, келу алдындағы сауалнамаға қатысты.
 
 **1. Деректерді кім өңдейді.** Деректер базасының меншік иесі — сіз тұратын
 қонақүй (атауы мен байланыс деректері — тіркелу кезінде және ресепшенде).
@@ -140,6 +157,17 @@
 
 - тіркелу кезінде көрсетілген есіміңіз (қонақүй қызметкері енгізеді);
 - бөлме нөмірі мен тұру кезеңі;
+- брондауыңыздағы e-mail мен тіл, брондау нөмірі және келу күні — қонақүй келу
+  алдында чат сілтемесі бар хат жіберетін болса: оларды бізге қонақүй өзінің
+  брондау бағдарламасынан береді; олармен бірге есіміңіз, телефоныңыз және бөлме
+  нөміріңіз берілмейді;
+- келу алдындағы сауалнаманың жауаптары, егер қонақүй оны ұсынса және сіз оны
+  өзіңіз жіберсеңіз: қашан келетініңіз және не дайындау керектігі; қонақүй құжат
+  бөлімін қосқан болса және сіз оны толтырсаңыз — тегіңіз, атыңыз, азаматтығыңыз,
+  туған күніңіз, құжаттың түрі мен нөмірі. Олар қонақүйдің брондау
+  бағдарламасындағы брондау нөміріңізбен және келу күнімен бірге сақталады.
+  Оларды тек ресепшен қызметкерлері көреді; жасанды интеллект оларды оқымайды;
+  құжаттың фотосын біз сұрамаймыз;
 - чат идентификаторы (Telegram chat ID немесе веб-чаттың техникалық
   идентификаторы); WhatsApp арқылы жазсаңыз — сіз жазып отырған телефон нөмірі:
   бот соған жауап береді және өтінімдеріңіздің нәтижесін хабарлайды;
@@ -162,7 +190,8 @@
 
 Чатта біз телефон нөмірін (WhatsApp-та сервис оны өзі көреді, жоғарыда
 қараңыз), e-mail, құжат деректерін және банк картасының
-деректерін сұрамаймыз. Операторға электрондық поштамен өзіңіз жазсаңыз,
+деректерін сұрамаймыз. Құжат деректерін тек келу алдындағы сауалнама сұрауы
+мүмкін, және оларды толтыру міндетті емес: құжатты ресепшенде көрсетесіз. Операторға электрондық поштамен өзіңіз жазсаңыз,
 мекенжайыңыз бен хатыңыз тек жауап беру үшін пайдаланылады. Оператордың поштасы
 АҚШ-тағы Zoho сервисінде жұмыс істейді: хат жіберу арқылы сіз хатыңыз бен
 мекенжайыңыздың АҚШ-қа берілуіне келісесіз (6-тармақ); мұны қаламасаңыз —
@@ -176,8 +205,10 @@
 
 **3. Мақсаттар.** Өтінімдеріңізді қабылдау және орындау (тазалау, техникалық
 ақаулар және т.б.), қонақүй туралы сұрақтарға жауап беру, өтінімдерді қонақүй
-персоналына жеткізу, сіздің сұрауыңыз бойынша қонақүй бухгалтериясының жабу
-құжаттарын (АВР, шот-фактура) дайындауы, сервистің сапасы мен қауіпсіздігін
+персоналына жеткізу, келу алдындағы сауалнаманың жауаптары бойынша келуіңізге
+дайындалу, сіздің сұрауыңыз бойынша қонақүй бухгалтериясының жабу
+құжаттарын (АВР, шот-фактура) дайындауы, қонақүй мұндай хат жіберсе — келу
+алдында чат сілтемесі бар бір хат жіберу, сервистің сапасы мен қауіпсіздігін
 қамтамасыз ету.
 
 **4. Негіз — сіздің келісіміңіз**, оны диалог басталар алдында бересіз.
@@ -189,7 +220,10 @@
 денсаулықты қорғау үшін (Заңның 9-бабының 5) тармақшасы). Келісім сіз
 «Жалғастыру» түймесін басқан сәттен бастап 7-тармақтағы сақтау мерзімдері
 аяқталғанға дейін қолданылады; оны одан ерте кері қайтарып алуға болады
-(8-тармақ).
+(8-тармақ). Келу алдындағы хаттың негізі — брондау кезінде қонақүйге берген
+келісіміңіз; мұндай хаттардан кез келген уақытта бас тартуға болады (8-тармақ).
+Келу алдындағы сауалнаманың жауаптарын өңдеуге келісімді оның астындағы «Жіберу» түймесімен бересіз, ол да сол сәттен бастап қолданылады;
+сауалнаманы толтырмауға болады — соның бәрін ресепшенде сұрайды.
 
 **5. Жасанды интеллект және адам.** Жауаптарды жасанды интеллект жүйесі
 дайындайды. Ақшаға, броньға, құжаттарға қатысты әрекеттерді қонақүй қызметкері
@@ -216,7 +250,13 @@ Anthropic сервисіне (АҚШ) хабарлама мәтіндері, б�
 өтініміңіз туралы шифрланған хабарландыруды жеткізеді — бөлме нөмірі мен
 қызмет; оны тек сол телефон оқи алады), Sentry (қателер туралы техникалық хабарлар,
 хабарлама мәтіндерінсіз), Zoho (АҚШ; оператордың пошта сервисі — операторға e-mail
-арқылы өзіңіз жазсаңыз). Чат дерекқоры Қазақстанда, қонақүйдің серверінде
+арқылы өзіңіз жазсаңыз). Келу алдындағы хат қонақүйдің пошта жәшігінен
+жіберіледі: оны қонақүйдің және сіздің пошта сервистеріңіз көреді (олардың
+серверлері Қазақстаннан тыс жерде болуы мүмкін), көшірмесі қонақүйдің жәшігінде
+қалады; жасанды интеллектке e-mail мекенжайыңыз да, бұл хат та берілмейді.
+Келу алдындағы сауалнаманың жауаптары жасанды интеллектке де, Telegram-ға да,
+қызметкерлердің телефонына келетін хабарландыруларға да берілмейді: аталған сервистердің ішінен олар қалған трафик
+сияқты тек Cloudflare арқылы өтеді. Чат дерекқоры Қазақстанда, қонақүйдің серверінде
 сақталады; шифрланған резервтік көшірмелер — сол серверде және Қазақстандағы
 операторда. Деректеріңізді жалпыға қолжетімді дереккөздерде
 таратуға қонақүйдің де, оператордың да, аталған сервистердің де құқығы жоқ.
@@ -232,7 +272,20 @@ Anthropic сервисіне (АҚШ) хабарлама мәтіндері, б�
 және соңғы хабарламадан кейін 90 күн, содан соң жойылады; өтінімдегі бөлме нөмірі, жабу құжаттарына арналған
 сұраудағы бөлме нөмірі мен тұру күндері осы мерзімнен кейін де сақталады —
 есіміңізсіз, чат идентификаторынсыз және мәтіндерсіз, қонақүйдің есептері мен
-есеп жүргізуі үшін; келісіміңіз туралы жазба дәлел ретінде 3 жыл сақталады — есіміңізсіз:
+есеп жүргізуі үшін; брондауыңыздағы e-mail мен тіл шифрланған түрде сақталады —
+брондау қонақүйдің есебінде пайда болғаннан (келуге үш күн қалғаннан ерте емес)
+келгеніңізге дейін, ал қонақүй есеп жіберуді тоқтатса — бір тәуліктен аспайды,
+содан соң жойылады; брондау нөмірі, келу күні және e-mail мекенжайыңыздың
+мекенжайды қалпына келтіруге болмайтын коды — қонақүйден шыққаннан кейін (тұрмаған
+болсаңыз — келу күнінен кейін) 90 күн, содан соң жойылады; хаттардан бас тартқан
+болсаңыз, e-mail коды хаттар қайта келмеуі үшін сіз оны жоюды сұрағанға дейін немесе
+қонақүй сервисті пайдалануды тоқтатқанға дейін сақталады;
+келу алдындағы сауалнаманың жауаптары шифрланған түрде сақталады және мына оқиғалардың біріншісінен кейін бірнеше сағат ішінде жойылады:
+ресепшен құжат деректерін қонақүйдің бағдарламасына енгізді немесе сауалнаманы
+жойды, брондау жойылды, сол сілтеме арқылы чатқа кіргеніңізден кейін бір тәулік
+өтті немесе келу күнінен кейінгі күн аяқталды; брондау нөмірі, келу күні және
+сауалнамамен не болғаны туралы белгі — жауаптарсыз — қонақүйден шыққаннан кейін
+(тұрмаған болсаңыз — келу күнінен кейін) 90 күн; келісіміңіз туралы жазба дәлел ретінде 3 жыл сақталады — есіміңізсіз:
 күні, мәтін нұсқасы, арна, бөлме нөмірі және тұру күндері. Шифрланған резервтік
 көшірмелер 14 күнге дейін сақталып, автоматты жаңарады.
 
@@ -240,7 +293,8 @@ Anthropic сервисіне (АҚШ) хабарлама мәтіндері, б�
 бұғаттау, жою, келісімді кері қайтарып алу, автоматтандырылған өңдеуге
 қарсылық білдіру. Өтініш беру: қонақүй ресепшені арқылы немесе операторға —
 privacy@necturn.com (оператордың поштасы — АҚШ-та, 2-тармақты қараңыз).
-Жауап — 3 жұмыс күні ішінде.
+Жауап — 3 жұмыс күні ішінде. Келу алдындағы хаттардан бас тарту — хаттың
+соңындағы «Мұндай хаттарды жібермеу» сілтемесі арқылы немесе ресепшенде.
 
 **9. Саясаттың өзгеруі.** Жаңа нұсқа осы бетте жарияланады; елеулі өзгерістер
 кезінде келісім қайта сұралады.
@@ -251,8 +305,9 @@ privacy@necturn.com (оператордың поштасы — АҚШ-та, 2-т
 
 ### Политика конфиденциальности гостевого чата
 
-Версия 1.13, 23.12.2026. Политика относится к чат-сервису отеля (веб-чат по QR в
-номере, Telegram, WhatsApp).
+Версия 1.15, 25.12.2026. Политика относится к чат-сервису отеля (веб-чат по QR в
+номере, Telegram, WhatsApp), к письму перед заездом, если отель его присылает, и к
+анкете до заезда, если отель её предлагает.
 
 **1. Кто обрабатывает данные.** Собственник базы данных — отель, в котором вы
 проживаете (наименование и контакты — при заселении и на ресепшене). Оператор
@@ -265,6 +320,15 @@ privacy@necturn.com. Далее — «платформа».
 
 - имя, указанное при заселении (вносит сотрудник отеля);
 - номер комнаты и период проживания;
+- e-mail и язык из вашей брони, номер брони и день заезда — если отель присылает
+  письмо перед заездом со ссылкой на чат: их передаёт нам отель из своей программы
+  бронирования; имени, телефона и номера комнаты вместе с ними нет;
+- ответы анкеты до заезда, если отель её предлагает и вы сами её отправили: когда
+  вы приедете и что подготовить; если отель включил блок документа и вы его
+  заполнили — фамилия, имя, гражданство, дата рождения, вид и номер документа. Они
+  хранятся вместе с номером вашей брони и днём заезда из программы бронирования
+  отеля. Видят их только сотрудники ресепшена; ИИ их не читает; фото документа мы
+  не просим;
 - идентификатор чата (Telegram chat ID или технический идентификатор
   веб-чата); если вы пишете в WhatsApp — номер телефона, с которого вы пишете:
   на него бот отвечает и сообщает об итогах ваших заявок;
@@ -283,7 +347,9 @@ privacy@necturn.com. Далее — «платформа».
 - технические журналы работы сервиса (без текстов сообщений).
 
 В чате мы не запрашиваем номер телефона (в WhatsApp он виден сервису сам, см.
-выше), e-mail, данные документов и платёжные данные банковских карт. Если вы сами напишете оператору на почту,
+выше), e-mail, данные документов и платёжные данные банковских карт. Данные
+документа может спросить только анкета до заезда, и заполнять их не обязательно:
+документ вы покажете на стойке. Если вы сами напишете оператору на почту,
 ваш адрес и письмо используются только для ответа. Почта оператора работает на
 сервисе Zoho в США: отправляя письмо, вы соглашаетесь на передачу письма и
 вашего адреса в США (п. 6); не хотите этого — обратитесь через ресепшен отеля.
@@ -295,8 +361,10 @@ privacy@necturn.com. Далее — «платформа».
 
 **3. Цели.** Приём и выполнение ваших заявок (уборка, технические неполадки и
 т.п.), ответы на вопросы об отеле, передача заявок персоналу отеля,
+подготовка к вашему приезду по ответам анкеты до заезда,
 подготовка закрывающих документов (АВР, счёт-фактура) бухгалтерией отеля по
-вашему запросу, обеспечение качества и безопасности сервиса.
+вашему запросу, одно письмо перед заездом со ссылкой на чат (если отель присылает
+такие письма), обеспечение качества и безопасности сервиса.
 
 **4. Основание — ваше согласие**, которое вы даёте перед началом диалога.
 Отказаться можно, обратившись на ресепшен — обслуживание доступно без чата.
@@ -305,7 +373,11 @@ privacy@necturn.com. Далее — «платформа».
 и, если находит, сразу отвечает, как связаться с ресепшеном, — ради защиты
 жизни и здоровья, когда спрашивать согласие некогда (подп. 5 ст. 9 Закона).
 Согласие действует с момента, когда вы нажали «Продолжить», и до конца сроков
-хранения из п. 7; отозвать его можно раньше (п. 8).
+хранения из п. 7; отозвать его можно раньше (п. 8). Основание письма перед
+заездом — согласие, которое вы дали отелю при бронировании; отказаться от таких
+писем можно в любой момент (п. 8). Согласие на обработку ответов анкеты до заезда
+вы даёте кнопкой «Отправить» под ней, и действует оно с этого момента; анкету можно
+не заполнять — всё то же спросят на стойке.
 
 **5. Искусственный интеллект и человек.** Ответы готовит система
 искусственного интеллекта. Действия, затрагивающие деньги, бронирование или
@@ -331,7 +403,12 @@ Cloudflare (защищённая доставка трафика),
 заявке — номер комнаты и службу; прочитать его может только этот телефон),
 Sentry (технические сообщения об ошибках, без текстов ваших сообщений),
 Zoho (США; почтовый сервис оператора — если вы сами пишете оператору на
-e-mail). База данных чата хранится в Казахстане, на сервере отеля;
+e-mail). Письмо перед заездом уходит из почтового ящика отеля: его видят почтовые
+сервисы отеля и ваш (их серверы могут быть за пределами Казахстана), копия остаётся
+в ящике отеля; ни ваш e-mail, ни это письмо ИИ не передаются.
+Ответы анкеты до заезда не передаются ни ИИ, ни в Telegram, ни в
+уведомления на телефоны сотрудников: из перечисленных сервисов они проходят только
+через Cloudflare, как остальной трафик. База данных чата хранится в Казахстане, на сервере отеля;
 зашифрованные резервные копии — на том же сервере и у оператора в Казахстане.
 Публиковать ваши данные в общедоступных источниках не вправе ни
 отель, ни оператор, ни перечисленные сервисы.
@@ -346,6 +423,19 @@ e-mail). База данных чата хранится в Казахстане
 переписка и 90 дней после последнего сообщения, затем удаляется; номер комнаты в заявке, номер комнаты
 и даты проживания в запросе закрывающих документов остаются и после этого
 срока — без имени, идентификатора чата и текстов, для отчётов и учёта отеля;
+e-mail и язык из брони хранятся зашифрованными — с появления брони в отчёте отеля
+(не раньше чем за три дня до заезда) и до заезда, а если отель перестал присылать
+отчёты — не дольше суток, затем удаляются; номер брони, день заезда и код вашего
+e-mail, по которому адрес не восстановить, — 90 дней после выезда (без проживания —
+после дня заезда), затем удаляются; если вы отказались от писем, код e-mail
+хранится, чтобы они не пришли снова, — пока вы не попросите его удалить или пока
+отель не перестанет пользоваться сервисом;
+ответы анкеты до заезда хранятся зашифрованными и удаляются в течение нескольких
+часов после первого из событий: ресепшен внёс данные документа в программу отеля
+или удалил анкету, бронь отменена, прошли сутки после вашего входа в чат по той же
+ссылке или закончился день после даты заезда; номер брони, день заезда и отметка о
+том, что стало с анкетой, — без ответов — 90 дней после выезда (без проживания —
+после дня заезда);
 запись о вашем согласии хранится 3 года
 как доказательство — без имени: дата, версия текста, канал, номер комнаты и
 даты проживания. Зашифрованные резервные копии хранятся до 14 дней и
@@ -355,7 +445,8 @@ e-mail). База данных чата хранится в Казахстане
 блокирование, удаление, отзыв согласия, возражение против автоматизированной
 обработки. Обратиться: через ресепшен отеля или к оператору —
 privacy@necturn.com (почта оператора — в США, см. п. 2). Ответ — в течение
-3 рабочих дней.
+3 рабочих дней. Отказаться от писем перед заездом — ссылкой «Не присылать такие
+письма» в конце письма или на ресепшене.
 
 **9. Изменения политики.** Новая версия публикуется на этой странице; при
 существенных изменениях согласие запрашивается заново.
@@ -366,8 +457,9 @@ privacy@necturn.com (почта оператора — в США, см. п. 2). 
 
 ### Guest Chat Privacy Policy
 
-Version 1.13, 23.12.2026. This policy covers the hotel chat service (web chat via
-the in-room QR code, Telegram, WhatsApp).
+Version 1.15, 25.12.2026. This policy covers the hotel chat service (web chat via
+the in-room QR code, Telegram, WhatsApp), the letter before arrival, if the hotel
+sends one, and the pre-arrival form, if the hotel offers one.
 
 **1. Who processes your data.** The database owner is the hotel you are
 staying at (name and contacts — at check-in and at the reception). The
@@ -380,6 +472,15 @@ The owner is {hotel_legal_name}, BIN/IIN {hotel_bin}.
 
 - the name provided at check-in (entered by hotel staff);
 - room number and stay period;
+- the e-mail address and language from your booking, the booking number and arrival
+  day — if the hotel sends a letter before arrival with a link to the chat: the hotel
+  passes them to us from its booking system, without your name, phone or room number;
+- your answers to the pre-arrival form, if the hotel offers one and you send it
+  yourself: when you will arrive and what to prepare; if the hotel has turned on the
+  ID document section and you fill it in — last name, first name, citizenship, date
+  of birth, document type and number. They are kept together with your booking number
+  and arrival day from the hotel's booking system. Only reception staff see them; AI
+  does not read them; we do not ask for a photo of your document;
 - chat identifier (Telegram chat ID or a technical web-chat identifier); if you
   write via WhatsApp — the phone number you write from: the bot replies to it and
   tells you there how your requests turned out;
@@ -400,7 +501,8 @@ The owner is {hotel_legal_name}, BIN/IIN {hotel_bin}.
 
 In the chat we do not ask for your phone number (in WhatsApp the service sees it
 anyway, see above), e-mail, ID document data or
-bank card details. If you e-mail the operator yourself, your address and
+bank card details. Only the pre-arrival form may ask for ID document data, and
+filling it in is optional: you will show the document at the reception. If you e-mail the operator yourself, your address and
 message are used only to reply. The operator's mailbox runs on Zoho in the USA:
 by sending an e-mail you consent to your message and address being transferred
 to the USA (section 6); if you would rather not, contact the hotel reception
@@ -413,8 +515,10 @@ as text are masked automatically.
 
 **3. Purposes.** Receiving and fulfilling your requests (housekeeping,
 maintenance, etc.), answering questions about the hotel, routing requests to
-hotel staff, preparing closing documents (AVR, invoice) by the hotel's
-accounting team at your request, ensuring service quality and security.
+hotel staff, getting ready for your arrival based on your answers to the
+pre-arrival form, preparing closing documents (AVR, invoice) by the hotel's
+accounting team at your request, one letter before arrival with a link to the chat
+(if the hotel sends such letters), ensuring service quality and security.
 
 **4. Legal basis — your consent**, given before the dialog starts. You may
 decline and contact the reception instead — service is available without the
@@ -423,7 +527,12 @@ only checks them for emergency words (fire, need a doctor, attack) and, if it
 finds any, immediately replies with how to reach the reception — to protect life
 and health when there is no time to ask for consent (Art. 9(5) of the Law).
 Your consent is valid from the moment you tap “Continue” until the retention
-periods in section 7 end; you may withdraw it earlier (section 8).
+periods in section 7 end; you may withdraw it earlier (section 8). The letter before
+arrival is based on the consent you gave the hotel when booking; you may opt out of
+such letters at any time (section 8). You consent to
+the processing of your answers to the pre-arrival form by tapping “Send” below it,
+and that consent is valid from that moment; you may leave the form blank — the
+reception will ask you the same questions.
 
 **5. AI and humans.** Replies are prepared by an artificial-intelligence
 system. Actions involving money, bookings or documents are confirmed by hotel
@@ -449,7 +558,12 @@ Microsoft (USA; they deliver an encrypted notification about your request —
 the room number and the service — to a hotel staff member's phone; only that
 phone can read it), Sentry (technical error reports without your message
 texts), Zoho (USA; the operator's e-mail service — if you e-mail the operator
-yourself). The chat database is stored in Kazakhstan, on the hotel's server;
+yourself). Your answers to the pre-arrival form are not passed to AI, to Telegram or
+to notifications on staff phones: of the services listed here, they pass only through
+Cloudflare, like the rest of the traffic. The letter before arrival is sent from the hotel's mailbox: the hotel's
+and your e-mail services see it (their servers may be outside Kazakhstan), and a
+copy stays in the hotel's mailbox; neither your e-mail address nor this letter is
+passed to AI. The chat database is stored in Kazakhstan, on the hotel's server;
 encrypted backups are kept on the same server and by the operator in
 Kazakhstan. Neither
 the hotel, nor the operator, nor the services listed here may publish your data
@@ -465,14 +579,30 @@ after check-out, then deleted; your WhatsApp phone number — while the
 conversation goes on and for 90 days after the last message, then deleted; the room number in a request, and the room
 number and stay dates in a request for closing documents, are kept after that
 period — without your name, chat identifier or texts, for the hotel's reports
-and accounting; the record of your consent is kept for 3 years as evidence —
+and accounting; your answers to the pre-arrival form are stored encrypted and deleted
+within a few hours after the first of these: the reception has entered the document
+data into the hotel's system or deleted the form, the booking is cancelled, a day has
+passed since you entered the chat via the same link, or the day after your arrival
+date has ended; the booking number, the arrival day and a note of what happened to
+the form — without your answers — 90 days after check-out (if there was no stay,
+after the arrival day); the e-mail address and language from your booking are stored
+encrypted — from the moment the booking appears in the hotel's report (no earlier
+than three days before arrival) until arrival, and if the hotel stops sending
+reports, for no more than a day, then deleted; the booking number, arrival day and a
+code of your e-mail from which the address cannot be restored — 90 days after
+check-out (if there was no stay, after the arrival day), then deleted; if you opted
+out of the letters, the code of your e-mail is kept so that they do not come again —
+until you ask us to delete it or the hotel stops using the service; the record of
+your consent is kept for 3 years as evidence —
 without your name: date, text version, channel, room number and stay dates.
 Encrypted backups are kept for up to 14 days and rotate automatically.
 
 **8. Your rights.** Access / copy of your data, correction, blocking,
 deletion, withdrawal of consent, objection to automated processing. Contact:
 via the hotel reception or the operator at privacy@necturn.com (the operator's
-mailbox is in the USA — see section 2). Response within 3 business days.
+mailbox is in the USA — see section 2). Response within 3 business days. To opt out
+of letters before arrival, use the “Stop these letters” link at the end of the
+letter or tell the reception.
 
 **9. Policy changes.** A new version is published on this page; material
 changes trigger a renewed consent request.

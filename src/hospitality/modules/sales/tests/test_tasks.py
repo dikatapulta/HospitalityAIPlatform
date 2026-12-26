@@ -19,6 +19,7 @@ from hospitality.modules.sales.task_models import SalesTask
 from hospitality.modules.sales.tests.conftest import (
     TIMEZONE,
     Hotel,
+    add_member,
     configure,
     create,
     hotel_today,
@@ -106,6 +107,23 @@ async def test_task_for_self_for_other_and_due_in_the_past(hotel: Hotel) -> None
         }
     (created,) = [entry for entry in logs if entry["event"] == "sales.task_created"]
     assert created["rule"] == "manual" and TEXT not in str(created)
+
+
+async def test_head_of_both_departments_sets_a_task_in_the_assignee_department(
+    hotel: Hotel,
+) -> None:
+    """«Поставить задачу» в «Моих делах» отдела не передаёт: руководитель обоих отделов,
+    выбравший сотрудника мероприятий, ставит задачу в его отдел, а не получает 422 по первому
+    своему (docs/later, PR #1650)."""
+    both = await add_member(hotel.tenant_id, ["rooms:head", "events:head"])
+    with tenant_context(hotel.tenant_id):
+        given = await sales_api.create_task(both, task(assignee_user_id=hotel.events.user_id))
+        own = await sales_api.create_task(both, task())
+    assert (given.assignee_user_id, given.department) == (
+        hotel.events.user_id,
+        sales_api.SalesDepartment.EVENTS,
+    )
+    assert own.department is ROOMS
 
 
 async def test_done_by_assignee_deputy_or_head_and_repeat(hotel: Hotel) -> None:
@@ -241,3 +259,24 @@ async def test_phone_reply_of_mail_closes_reply_task_and_counts(hotel: Hotel) ->
             closed = await session.get(SalesTask, reply.id)
             assert closed is not None and closed.done_by_user_id == hotel.group_manager.user_id
     assert REGISTRY.get_sample_value("sales_first_reply_seconds_count", labels) == before + 1
+
+
+async def test_reply_task_leaves_when_inquiry_becomes_outbound(hotel: Hotel) -> None:
+    """Источник сменили на LinkedIn: клиент ничего не писал, задача «Ответить клиенту» уходит
+    сама — тем же условием, по которому `_reply_wants` её не ставит."""
+    await configure(
+        hotel.tenant_id,
+        group_manager_ids=[str(hotel.group_manager.user_id)],
+        first_reply_minutes=60,
+        working_hours={"weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "00:00", "end": "23:59"},
+    )
+    phoned = rooms_inquiry(20, source="phone", received_at=utc_now() - timedelta(hours=3))
+    group = await create(hotel, phoned)
+    with tenant_context(hotel.tenant_id):
+        await sales_api.run_task_rules()
+        (reply,) = await sales_api.list_subject_tasks(hotel.rooms_head, inquiry_id=group.id)
+        assert reply.rule is sales_api.TaskRule.FIRST_REPLY
+        outbound = sales_api.InquiryUpdate(source=sales_api.InquirySource.LINKEDIN)
+        await sales_api.update_inquiry(hotel.group_manager, group.id, outbound)
+        await sales_api.run_task_rules()
+        assert await sales_api.list_subject_tasks(hotel.rooms_head, inquiry_id=group.id) == []

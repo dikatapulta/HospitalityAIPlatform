@@ -32,6 +32,7 @@ from hospitality.platform.config import load_tenant_config
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashBusyError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_guest_rate_limited
 from hospitality.shared.ratelimit import consume_rate_limit
@@ -57,9 +58,10 @@ def chat_code_scope(kind: guests_api.GuestIdentityKind) -> str:
     return f"guest_code_verify_{kind.value}"
 
 
-# Код — шесть цифр в конце сообщения (`482913`, `482-913`, `482 913`); комната —
-# последнее слово с цифрой перед ним. Потолок длины комнаты — колонка `stays.room_number`.
-_ATTEMPT = re.compile(r"^(?P<head>.*?)(?P<code>\d{3}[ -]?\d{3})\W*$", re.DOTALL)
+# Код — шесть цифр в конце сообщения (`482913`, `482-913`, `482 913`), отдельным словом:
+# хвост телефона «+77012345678» — не код; комната — последнее слово с цифрой перед ним.
+# Потолок длины комнаты — колонка `stays.room_number`.
+_ATTEMPT = re.compile(r"^(?P<head>.*?)(?<!\w)(?P<code>\d{3}[ -]?\d{3})\W*$", re.DOTALL)
 _WORD = re.compile(r"\w[\w-]*")
 _ROOM_MAX_LENGTH: Final = 20
 
@@ -105,6 +107,12 @@ _RATE_LIMITED: Final[dict[str, str]] = {
     "kk": "Тым көп әрекет жасалды. Кейінірек қайталап көріңіз немесе ресепшенге хабарласыңыз.",
     "ru": "Слишком много попыток. Попробуйте позже или обратитесь на ресепшен.",
     "en": "Too many attempts. Please try again later or contact the reception.",
+}
+# Место bcrypt не освободилось (#1765): код не проверялся, попытка лимита потрачена.
+_HASH_BUSY: Final[dict[str, str]] = {
+    "kk": "Қазір кірушілер көп. Бір минуттан кейін қайталап көріңіз.",
+    "ru": "Сейчас много входов одновременно. Попробуйте ещё раз через минуту.",
+    "en": "Too many sign-ins right now. Please try again in a minute.",
 }
 _RECEPTION_LABEL: Final[dict[str, str]] = {"kk": "Ресепшн", "ru": "Ресепшен", "en": "Reception"}
 
@@ -225,16 +233,19 @@ async def _bind(
     """Попытка привязки: лимиты до bcrypt, затем доменный путь веба (P-12)."""
     if not await _within_code_limits(kind, chat_id, attempt.room_number):
         return _localized(_RATE_LIMITED, language)
-    grant = await guests_api.start_guest_session(
-        guests_api.GuestSessionStart(
-            room_number=attempt.room_number,
-            code=attempt.code,
-            identity_kind=kind,
-            identity_external_id=chat_id,
-            # Гейт согласия пройден (service канала): версия — текущая.
-            consent_version=CONSENT_VERSION,
+    try:
+        grant = await guests_api.start_guest_session(
+            guests_api.GuestSessionStart(
+                room_number=attempt.room_number,
+                code=attempt.code,
+                identity_kind=kind,
+                identity_external_id=chat_id,
+                # Гейт согласия пройден (service канала): версия — текущая.
+                consent_version=CONSENT_VERSION,
+            )
         )
-    )
+    except HashBusyError:
+        return _localized(_HASH_BUSY, language)
     if grant is None:
         return _localized(_REJECTED, language)
     logger.info(f"guest_{kind.value}_bound", stay_id=str(grant.stay_id))

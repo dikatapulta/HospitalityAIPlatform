@@ -19,6 +19,8 @@
    ознакомляемому — [data-memo-ack] «Ознакомлен(а)» окном подтверждения или своя отметка;
    автору и подписантам — лист «N из M» (до выдачи — список), автору — «Напомнить»
    ([data-memo-post] с data-path="/ack/remind").
+   Полоса бюджета закупки (spec 0093 §8; контекст purchase_budget — budgets_purchase_memo.card_strip):
+   пока закупка на подписи — подписанту, автору и контролёру бюджета.
    «Вложения (n)» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.card_block) —
    каждому, кто видит карточку: строки _memo_files.html; получателю, чья очередь, в панели —
    «Перед подписью откройте вложения…».
@@ -35,7 +37,8 @@
 {% block title %}{{ number or status }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
 <link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">
-<link rel="stylesheet" href="/staff/static/memo_desk.css?v={{ memo_desk_css_version }}">{% endblock %}
+<link rel="stylesheet" href="/staff/static/memo_desk.css?v={{ memo_desk_css_version }}">
+{% if purchase_budget %}<link rel="stylesheet" href="/staff/static/budget_purchase.css?v={{ budget_purchase_css_version }}">{% endif %}{% endblock %}
 {% block page_class %} page-memos page-memo-open{% endblock %}
 {% block brand %}{{ kind }} · {{ tenant_name }}{% endblock %}
 {% block content %}
@@ -71,6 +74,13 @@
     </div>
     {% elif waiting_answer %}
     <p class="hint">{{ waiting_answer }}</p>
+    {% endif %}
+
+    {% if purchase_budget %}
+    <div class="purchase-budget{% if purchase_budget.over %} purchase-budget-over{% endif %}">
+      <p>{{ purchase_budget.line }}</p>
+      {% if purchase_budget.over %}<p><b>{{ purchase_budget.over }}</b></p>{% endif %}
+    </div>
     {% endif %}
 
     <section class="memo-block memo-text">
@@ -203,6 +213,7 @@
 </article>
 </div>
 {% include "_memo_confirm.html" %}
+{% if attachments %}{% include "_file_viewer.html" %}{% endif %}
 {% if deposit and deposit.decide %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 {% if revision and revision.assign %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
 {% if revision %}<script src="/staff/static/memo_revision.js?v={{ memo_revision_js_version }}" defer></script>{% endif %}

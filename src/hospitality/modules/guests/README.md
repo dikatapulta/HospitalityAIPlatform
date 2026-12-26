@@ -8,7 +8,9 @@
 код заселения, ссылка привязки (QR листка гостю) и гостевые сессии. Модуль не знает о
 каналах и AI (R-5): проверку кода/ссылки и выдачу сессии зовут каналы
 (`channels/web`, `channels/telegram` — spec 0074, `channels/whatsapp` — spec 0102), заселение и операции над Stay —
-кабинет персонала (`staff_portal`, #48) и CLI (`tools/checkin`).
+кабинет персонала (`staff_portal`, #48) и CLI (`tools/checkin`). Ссылку заезда к Stay
+привязывает модуль `prearrival` ([spec 0101](../../../../docs/specs/0101-self-checkin-ladder.md)
+§4): он зовёт `attach_arrival_link` и считает неверные номера комнаты, `guests` о нём не знает.
 
 Инварианты (ADR-008): секреты в БД — только хэши (код — bcrypt, токены —
 SHA-256); срок жизни кода и сессий производен от Stay — продление/переселение/
@@ -37,7 +39,8 @@ DoD #79); после выезда доступ гаснет без grace-пер�
 | `identity_rooms.py` | Комната идентичности гостя для раздела «Диалоги» кабинета ([spec 0067](../../../../docs/specs/0067-staff-conversations.md) §2.1): идентичность → сессия → Stay, и обратно — идентичности привязок к проживаниям номера (фильтр «Комната») |
 | `swap.py` | Обмен комнатами двух активных Stay (#237): обе строки под блокировкой, одной транзакцией через временный номер со «/» |
 | `bindlink.py` | Ссылка привязки с листка: выпуск (в БД — SHA-256 токена) и привязка по ней тем же путём, что код; срок — от Stay, многоразова; повторное сканирование из браузера с сессией того же Stay — прежняя идентичность (#223) |
-| `schemas.py` | Pydantic-границы: `StayCheckIn(Result)`, `GuestSessionStart/Bind/Grant`, `ActiveGuestSession`, `StayRead`, `StayArrival`, `PmsDiscrepancy`, `PmsStatus`, `StayExtensionOutlook` |
+| `arrival_links.py` | Ссылка заезда модуля `prearrival` становится доступом ([spec 0101](../../../../docs/specs/0101-self-checkin-ladder.md) §4): `attach_arrival_link` — активный Stay брони в названной комнате, хэш ссылки строкой `stay_bind_links` с `ask_room` (активный код — под `FOR SHARE`: перевыпуск в пути ждёт вставки или она — его), сессия тем же путём, что код; брони в доме и живые Stay — для сверки и срока приглашений; `arrival_link_hashes` — чем гость вошёл |
+| `schemas.py` | Pydantic-границы: `StayCheckIn(Result)`, `GuestSessionStart/Bind/Grant`, `ArrivalLinkAttach(Result)`, `ArrivalAttachOutcome`, `ActiveGuestSession`, `StayRead`, `StayArrival`, `PmsDiscrepancy`, `PmsStatus`, `StayExtensionOutlook` |
 | `events.py` | `stay.checked_in` / `stay.checked_out` (подписчиков в серии 0027 нет) |
 | `consent_records.py` | Запись о согласии гостя ([spec 0032](../../../../docs/specs/0032-guest-text-retention.md) §6): строка `consent_records` при каждой привязке к Stay (той же транзакцией, что сессия) и `record_consent_evidence` для согласия до привязки (consent-gate Telegram) |
 | `stay_retention.py` | Срок хранения данных о проживании (spec 0032 §6): `delete_expired_stay_data` — Stay с выездом старше границы, гости без Stay, записи о согласии старше своего срока; идентичность с сессией на живом Stay другого гостя переезжает к нему |
@@ -83,7 +86,11 @@ DoD #79); после выезда доступ гаснет без grace-пер�
   привязка по коду: активный Stay комнаты → bcrypt-verify → новая
   `GuestIdentity` + `GuestSession`. Любой невалидный исход — `None` без
   уточнения причины (перечисление комнат запрещено). Rate-limit ввода — забота
-  канала (spec 0027 §3.3).
+  канала (spec 0027 §3.3). bcrypt — вне транзакции и не больше двух разом на
+  процесс (`shared/hash_slots.py`, #1765): первая транзакция читает Stay и хэш,
+  вторая пишет привязку, сверив, что проверенный код не погашен (иначе `None`,
+  в лог — `code_changed`). Место не освободилось — `HashBusyError`
+  (`ERR-PLATFORM-015`): канал отвечает гостю «попробуйте через минуту».
 - `start_guest_session_by_bind_link(GuestSessionBind) -> GuestSessionGrant |
   None` — привязка по токену с листка (многоразово): ссылка, её Stay и срок
   проверяются одним запросом с рождением сессии; дальше ТОТ ЖЕ путь, что у
@@ -92,6 +99,21 @@ DoD #79); после выезда доступ гаснет без grace-пер�
   живая и того же Stay — новая сессия встаёт на её идентичность, и гость
   возвращается в свой диалог (#223, лог `guest_session_started` с
   `kept_identity=True`); другая, отозванная или мусор — привязка как без неё.
+  Строка ссылки заезда (`ask_room`) без такой сессии — `None`: новое устройство
+  входит номером комнаты.
+- `attach_arrival_link(ArrivalLinkAttach) -> ArrivalLinkAttachResult` — привязка ссылки
+  заезда (spec 0101 §4 п. 2–4, зовёт `prearrival`): активный Stay брони
+  (`pms_booking_ref`) нет — `not_in_house`; есть, но не в названной комнате — `wrong_room`
+  (попытки считает `prearrival`); код Stay перевыпускался или эта строка у Stay погашена —
+  `refused`; иначе хэш ссылки — строкой `stay_bind_links` с `ask_room = true`
+  (`ON CONFLICT DO NOTHING`: два устройства разом входят оба), сессия и согласие — тем же
+  путём, что код, живая сессия того же Stay — прежняя идентичность; `attached` с
+  `GuestSessionGrant`. Дальше — канон ссылки привязки: выезд и перевыпуск кода её гасят.
+- `arrival_link_hashes(stay_id) -> frozenset[str]` — хэши ссылок заезда, которыми гость вошёл
+  в это проживание, и погашенные тоже: по ним `prearrival` узнаёт, листок это был или письмо.
+- `booking_refs_in_house(refs) -> frozenset[str]` — брони списка с Stay в `checked_in`
+  (сверка заездов); `existing_stay_ids(ids) -> frozenset[UUID]` — ещё не удалённые Stay
+  (срок приглашения от выезда).
 - `resolve_session(token) -> ActiveGuestSession | None` — валидность на каждом
   действии; `None` — канал отвечает статическим auth-only ответом.
 - `resolve_identity_session(kind, external_id) -> ActiveGuestSession | None` —
@@ -195,7 +217,7 @@ DoD #79); после выезда доступ гаснет без grace-пер�
 
 ## Таблицы
 
-Миграции `0014` + `0019` + `0027` + `0051` + `0055` + `0082` (все — тенантные, RLS-канон 0002;
+Миграции `0014` + `0019` + `0027` + `0051` + `0055` + `0082` + `0132` (все — тенантные, RLS-канон 0002;
 PII — см. `docs/PII_REGISTRY.md`):
 
 - `guests` — человек; `display_name` (PII, nullable).
@@ -214,7 +236,8 @@ PII — см. `docs/PII_REGISTRY.md`):
   на Stay».
 - `stay_bind_links` — ссылки привязки (0027): SHA-256-хэш токена, UNIQUE
   `(tenant_id, token_hash)`, `revoked_at`; своего срока нет — его даёт Stay.
-  Активных ссылок у Stay может быть несколько.
+  Активных ссылок у Stay может быть несколько. `ask_room` (0132, spec 0101 §4) — строка
+  ссылки заезда: новое устройство — только с номером комнаты.
 - `pms_sync_state` — строка тенанта (0051): применённый `source_id` снимка, когда,
   придержанные выезды, расхождения (JSONB-массив, ПД), эпизод алерта «снимок устарел».
 - `guest_sessions` — SHA-256-хэш токена, `consent_at`/`consent_version`

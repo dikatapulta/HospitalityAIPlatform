@@ -20,8 +20,8 @@ from hospitality.platform.config_values import CATEGORY_KEY_PATTERN, LOCAL_TIME_
 # Границы срока напоминания о невзятой заявке (spec 0028): минута — нижний
 # осмысленный предел (0 означал бы «мгновенно», то есть шум вместо сигнала),
 # неделя — верхний (всё, что больше, — опечатка, а не настройка отеля).
-_MIN_REMINDER_MINUTES: Final = 1
-_MAX_REMINDER_MINUTES: Final = 7 * 24 * 60
+MIN_REMINDER_MINUTES: Final = 1
+MAX_REMINDER_MINUTES: Final = 7 * 24 * 60
 
 # Платформенный срок напоминания по умолчанию (spec 0028): отель, который
 # ничего не настроил, обязан получать защиту — сегодняшняя тишина и есть
@@ -84,8 +84,8 @@ class RequestSettings(BaseModel):
     # Оба поля необязательные → `schema_version` остаётся 1 (§6).
     request_reminder_after_minutes: int | None = Field(
         default=DEFAULT_REQUEST_REMINDER_MINUTES,
-        ge=_MIN_REMINDER_MINUTES,
-        le=_MAX_REMINDER_MINUTES,
+        ge=MIN_REMINDER_MINUTES,
+        le=MAX_REMINDER_MINUTES,
     )
     request_reminder_minutes_by_category: dict[str, int] = Field(default_factory=dict)
     # Срок, после которого ВЗЯТАЯ и не закрытая заявка зовёт службу ещё раз
@@ -94,7 +94,7 @@ class RequestSettings(BaseModel):
     # основателя 27.07): долгая работа бывает нормой — починка кондиционера
     # идёт часами. Пишет только `tools/request_reminders --stalled`.
     request_stalled_after_minutes: int | None = Field(
-        default=None, ge=_MIN_REMINDER_MINUTES, le=_MAX_REMINDER_MINUTES
+        default=None, ge=MIN_REMINDER_MINUTES, le=MAX_REMINDER_MINUTES
     )
     request_stalled_minutes_by_category: dict[str, int] = Field(default_factory=dict)
     # С какого напоминания гостя о заявке она поднимается к ресепшену и менеджеру
@@ -169,10 +169,10 @@ class RequestSettings(BaseModel):
                 raise ValueError(f"not a category key: {category_key!r}")
             # Те же границы, что у базового поля: правило одно, мест два —
             # словарь Pydantic сам не валидирует по границам ключа-значения.
-            if not _MIN_REMINDER_MINUTES <= minutes <= _MAX_REMINDER_MINUTES:
+            if not MIN_REMINDER_MINUTES <= minutes <= MAX_REMINDER_MINUTES:
                 raise ValueError(
                     f"reminder minutes for category {category_key!r} must be "
-                    f"between {_MIN_REMINDER_MINUTES} and {_MAX_REMINDER_MINUTES}: {minutes}"
+                    f"between {MIN_REMINDER_MINUTES} and {MAX_REMINDER_MINUTES}: {minutes}"
                 )
         return value
 

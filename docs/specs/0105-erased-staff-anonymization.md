@@ -22,6 +22,8 @@
 
 - **`users.erased_at`** — новое поле, ставит `erase_member` той же транзакцией, что `status = erased`.
   Миграция 0105 заполняет его у уже стёртых значением `updated_at` (после стирания строку не правят).
+  Стёртую только в одном отеле (её держит другой, #162) метит **`tenant_memberships.erased_at`**
+  (миграция 0129) — от него считается срок этого отеля.
 - **Срок — `TenantConfig.erased_staff_retention_days`**: умолчание 90 дней, допустимо 30–365. 90 —
   время отелю назвать спор с гостем по заявке; меньше 30 отель спор не успеет назвать, больше года цели
   нет — споры держит исключение §2.4. В профиле отеля поля нет, онбординг переносит прежнее значение
@@ -31,7 +33,8 @@
 ### 2.2. Шаг отеля — `erased_staff:*`
 
 Кто: учётки `status = erased`, у которых есть членство в этом отеле (любого статуса — «Стереть учётку»
-отзывает все), а `erased_at` старше срока отеля. Что — те же действия, что §7 рунбука:
+отзывает все), а `erased_at` старше срока отеля, и учётки, стёртые только в этом отеле, с
+`tenant_memberships.erased_at` старше него. Что — те же действия, что §7 рунбука:
 
 | Где | Действие |
 | --- | --- |
@@ -41,8 +44,9 @@
 | `act_requests.checked_by_display_name`, `work_completion_acts.created_by_display_name` | `NULL` |
 | `staff_action_log.actor_login`, `subject_name`, `subject_name_to` | `NULL` |
 | `staff_invites` принятое этой учёткой | `invited_name` — «Бывший сотрудник», `login` — `NULL` |
+| `user_identities` — логин этого отеля у стёртой только в нём (#162) | строкой вне формата, как в §2.3; имя учётки остаётся другому отелю |
 | `housekeeping_floor_assignments` | строки удаляются |
-| «Наставник»: диалоги «Спросить» и «Тренировка», оценки, экзамены, отметки «Неточность» | строки удаляются (рунбук §5; закрывает запись `LATER.md` 28.10 об оценках стёртой учётки) |
+| «Наставник»: диалоги «Спросить», «Тренировка» и «Урок дня», оценки, экзамены, отметки «Неточность», расписание и дни уроков | строки удаляются (рунбук §5; закрывает запись `LATER.md` 28.10 об оценках стёртой учётки) |
 
 Каждый модуль правит свою таблицу функцией из своего `api.py` (R-5, spec 0028 §3); журнал, приглашения и
 учётки — ядро, `platform/staff_erasure.py`. Слой прохода — `channels/common/retention_staff.py`.
@@ -88,7 +92,8 @@
 ## 4. Контракты
 
 - `platform/staff_erasure.py`: `FORMER_STAFF_NAME`, `erased_members(tenant_id, *, erased_before)`,
-  `clear_erased_staff_records(user_ids)`, `pending_accounts()`, `anonymize_accounts(user_ids)`;
+  `clear_erased_staff_records(user_ids)`, `release_hotel_logins(user_ids)` (#162),
+  `pending_accounts()`, `anonymize_accounts(user_ids)`;
   `staff_credentials.released_password_external_id(tenant_id, user_id)`; в `platform/config.py` —
   `erased_staff_retention_days` и границы `{DEFAULT,MIN,MAX}_ERASED_STAFF_RETENTION_DAYS`.
 - `{requests,housekeeping,table_booking,documents}.api.clear_erased_staff_names(user_ids) -> int`,

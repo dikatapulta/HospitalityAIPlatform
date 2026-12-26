@@ -46,9 +46,15 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from hospitality.shared.static_cache import versioned_cache_control
 from hospitality.staff_portal import (
     act_request_api,
     booking_api,
+    budgets_api,
+    budgets_expenses_api,
+    budgets_pages,
+    budgets_purchases_api,
+    cabinet_mark_api,
     catalog_api,
     chat_look_api,
     checkin_pages,
@@ -57,6 +63,10 @@ from hospitality.staff_portal import (
     documents_pages,
     floors_api,
     guest_undelivered_api,
+    handover_cash_api,
+    handover_pms_api,
+    handover_print_pages,
+    handover_tails_api,
     hotel_sections_api,
     housekeeping_pages,
     ideas_api,
@@ -77,22 +87,33 @@ from hospitality.staff_portal import (
     mentor_api,
     mentor_assign_api,
     mentor_flag_api,
+    mentor_language_api,
+    mentor_lesson_api,
     mentor_pages,
+    mentor_translation_api,
+    mentor_voice_api,
     order_api,
     pages,
     passkey_notice_api,
+    prearrival_forms_api,
     problem_pages,
     push_api,
     queue_api,
     requests_pages,
     room_service_pages,
+    sales_accounting_pages,
     sales_api,
+    sales_calendar,
+    sales_draft_api,
     sales_group_api,
     sales_mail,
     sales_mail_api,
     sales_money_api,
+    sales_news,
+    sales_news_api,
     sales_pages,
     sales_quotes_api,
+    sales_rooming_file,
     sales_sheets,
     sales_tasks_api,
     sales_timeline_api,
@@ -124,9 +145,10 @@ router = APIRouter(
 
 
 @router.get("/static/{filename}", include_in_schema=False)
-async def static_asset(filename: str) -> Response:
-    """Статика кабинета (CSS-канон и ванильный JS страниц) — из памяти, кэш
-    навсегда, версию меняет URL; CSP пускает только эти файлы.
+async def static_asset(filename: str, v: str | None = None) -> Response:
+    """Статика кабинета (CSS-канон и ванильный JS страниц) — из памяти; кэш
+    навсегда — только адресу с версией этого файла (`static_cache`, #1709), версию
+    меняет URL; CSP пускает только эти файлы.
 
     Один маршрут на все файлы (PR F): четвёртая копия одного и того же
     обработчика ради `team.js` — ровно то дублирование, которое запрещает
@@ -141,7 +163,7 @@ async def static_asset(filename: str) -> Response:
         asset.content,
         media_type=asset.media_type,
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": versioned_cache_control(v, asset.version),
             "ETag": f'"{asset.version}"',
         },
     )
@@ -215,11 +237,21 @@ router.include_router(mentor_pages.router)
 router.include_router(showroom_pages.router)
 router.include_router(memos_pages.router)
 router.include_router(timesheet_pages.router)
+router.include_router(budgets_pages.router)
 router.include_router(sales_pages.router)
+router.include_router(sales_accounting_pages.router)
+router.include_router(sales_rooming_file.router)
 router.include_router(sales_mail.router)
+router.include_router(sales_news.router)
 router.include_router(sales_sheets.router)
+# Лента календаря «Продаж» без сессии и её кнопки (spec 0100 §9) — один файл: дверь и действия.
+router.include_router(sales_calendar.router)
 router.include_router(management_pages.router)
 router.include_router(demo_pages.router)
+router.include_router(handover_print_pages.router)
+router.include_router(handover_cash_api.router)
+router.include_router(handover_pms_api.router)
+router.include_router(handover_tails_api.router)
 router.include_router(problem_pages.router)
 
 # JSON-действия кабинета — в конце: служебные литеральные маршруты (/login,
@@ -227,6 +259,7 @@ router.include_router(problem_pages.router)
 # с {tenant_slug} (порядок — контракт README пакета).
 router.include_router(queue_api.router)
 router.include_router(stay_api.router)
+router.include_router(prearrival_forms_api.router)
 router.include_router(team_api.router)
 router.include_router(knowledge_api.router)
 router.include_router(team_invites_api.router)
@@ -240,6 +273,10 @@ router.include_router(push_api.router)
 router.include_router(mentor_api.router)
 router.include_router(mentor_assign_api.router)
 router.include_router(mentor_flag_api.router)
+router.include_router(mentor_language_api.router)
+router.include_router(mentor_lesson_api.router)
+router.include_router(mentor_translation_api.router)
+router.include_router(mentor_voice_api.router)
 router.include_router(ideas_api.router)
 router.include_router(memo_signature_api.router)
 router.include_router(memos_actions_api.router)
@@ -252,6 +289,8 @@ router.include_router(memos_templates_api.router)
 router.include_router(memos_deposit_api.router)
 router.include_router(memos_revision_api.router)
 router.include_router(memos_logo_api.router)
+# Знак отеля: манифест и картинки до входа и действия менеджера (spec 0115).
+router.include_router(cabinet_mark_api.router)
 router.include_router(passkey_notice_api.router)
 router.include_router(guest_undelivered_api.router)
 router.include_router(showroom_api.router)
@@ -262,9 +301,14 @@ router.include_router(staff_help_api.router)
 router.include_router(timesheet_api.router)
 router.include_router(timesheet_files_api.router)
 router.include_router(timesheet_month_api.router)
+router.include_router(budgets_api.router)
+router.include_router(budgets_expenses_api.router)
+router.include_router(budgets_purchases_api.router)
 router.include_router(sales_api.router)
 router.include_router(sales_quotes_api.router)
 router.include_router(sales_mail_api.router)
+router.include_router(sales_news_api.router)
+router.include_router(sales_draft_api.router)
 router.include_router(sales_money_api.router)
 router.include_router(sales_tasks_api.router)
 router.include_router(sales_timeline_api.router)

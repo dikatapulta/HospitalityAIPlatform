@@ -1,0 +1,87 @@
+{# «Наставник» → «Кодекс» → вид «Перевод» (spec 0116 §4; issue #1619): только менеджеру и
+   только при флаге `mentor_kazakh_enabled` (staff_portal/mentor_translation.py). Русский и
+   казахский текст статьи рядом; печать страницы — лист носителю языка: код листа у статьи и
+   строка подписи внизу (.tr-print-only), кнопки и поля на бумагу не идут (.tr-no-print).
+   Контракт селекторов JS (static/mentor_translation.js): #translation-state (адрес, тексты
+   ответов), #tr-print, form.tr-mark[data-article][data-digest] с полями checked_on и
+   checker_title и .tr-status внутри, .tr-unmark[data-article][data-digest]. #}
+{% extends "layout.html" %}
+{% block title %}{{ translation_title }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/mentor_translation.css?v={{ mentor_translation_css_version }}">{% endblock %}
+{% block page_class %} page-mentor page-mentor-translation{% endblock %}
+{% block brand %}{{ translation_title }} · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% include "_mentor_tabs.html" %}
+{% set texts = translation_texts %}
+<div class="tr">
+  <div class="tr-head">
+    <h2>{{ translation_title }}</h2>
+    <p class="tr-intro tr-no-print">{{ translation_intro }}</p>
+    {% if summary %}<p class="tr-summary">{{ summary }}</p>{% endif %}
+    <div class="tr-tools tr-no-print">
+      <nav class="chips" aria-label="Какие статьи показать">
+        {% for item in filters %}<a class="chip{% if item.on %} chip-active{% endif %}" href="{{ item.href }}"{% if item.on %} aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}
+      </nav>
+      <button type="button" id="tr-print" class="btn btn-outline">{{ texts.print }}</button>
+    </div>
+  </div>
+  {% if not codex %}
+  <div class="card"><p class="empty-title">Кодекс ещё не загружен</p></div>
+  {% elif not chapters %}
+  <p class="tr-empty">{{ texts.empty }}</p>
+  {% else %}
+  {% for chapter in chapters %}
+  <section class="tr-ch">
+    <h3>Глава {{ chapter.number }}. {{ chapter.title }}</h3>
+    {% for item in chapter.articles %}{% set article = item.article %}
+    <article class="tr-art" id="{{ item.anchor }}" data-state="{{ item.state }}">
+      <div class="tr-pair">
+        <div class="tr-text" lang="ru">
+          <h4>Статья {{ article.number }}. {{ article.title }}</h4>
+          {% for point in article.points %}
+          <p class="kx-p">{% if point.number %}<span class="kx-n">{{ point.number }}.</span> {% endif %}{{ point.text }}</p>
+          {% if point.subpoints %}<ol class="kx-subs">{% for number, text in point.subpoints %}<li><span class="kx-n">{{ number }})</span> {{ text }}</li>{% endfor %}</ol>{% endif %}
+          {% endfor %}
+          <p class="kx-src">Источник: {{ article.source }}</p>
+        </div>
+        <div class="tr-text" lang="kk">
+          {% if item.kk %}
+          <h4>Қазақша. {{ item.kk.title }}</h4>
+          {% for point in item.kk.points %}
+          <p class="kx-p">{% if point.number %}<span class="kx-n">{{ point.number }}.</span> {% endif %}{{ point.text }}</p>
+          {% if point.subpoints %}<ol class="kx-subs">{% for number, text in point.subpoints %}<li><span class="kx-n">{{ number }})</span> {{ text }}</li>{% endfor %}</ol>{% endif %}
+          {% endfor %}
+          <p class="kx-src">Дереккөз: {{ item.kk.source }}</p>
+          {% else %}<p class="tr-none">{{ texts.no_text }}</p>{% endif %}
+        </div>
+      </div>
+      {% if item.code %}<p class="tr-code">{{ item.code }}</p>{% endif %}
+      {% if item.numbers_differ %}<p class="tr-warn">{{ texts.numbers_differ }}</p>{% endif %}
+      {% if item.paragraphs_differ %}<p class="tr-warn">{{ texts.paragraphs_differ }}</p>{% endif %}
+      <div class="tr-act tr-no-print">
+        {% if item.state == "checked" %}
+        <p class="tr-ok">{{ item.checked }}</p>
+        <button type="button" class="btn btn-quiet tr-unmark" data-article="{{ item.number }}" data-digest="{{ item.digest }}">{{ texts.unmark }}</button>
+        {% elif item.state == "pending" %}
+        <form class="tr-mark" data-article="{{ item.number }}" data-digest="{{ item.digest }}">
+          <p class="hint">{{ texts.code_hint }}</p>
+          <label>{{ texts.date }}<input type="date" name="checked_on" max="{{ today }}" required></label>
+          <label>{{ texts.checker }}<input type="text" name="checker_title" maxlength="80" autocomplete="off" required></label>
+          <button type="submit" class="btn btn-primary">{{ texts.mark }}</button>
+          <p class="hint tr-status" role="status" hidden></p>
+        </form>
+        {% elif item.state in ("draft_chapter", "points_differ") %}
+        <p class="tr-warn">{{ texts[item.state] }}</p>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  <p class="tr-signature tr-print-only">{{ texts.signature }}</p>
+  {% endif %}
+</div>
+<script type="application/json" id="translation-state">{{ translation_state | tojson }}</script>
+<script src="/staff/static/mentor_translation.js?v={{ mentor_translation_js_version }}" defer></script>
+{% endblock %}

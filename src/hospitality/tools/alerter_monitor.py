@@ -43,6 +43,11 @@ from hospitality.tools.alerter_mentor import (
 )
 from hospitality.tools.alerter_mentor_turns import MentorTurnFailureLine
 from hospitality.tools.alerter_offsite import ERR_OFFSITE_STALE, OffsiteCopyLine
+from hospitality.tools.alerter_operator_login import OperatorLoginLine
+from hospitality.tools.alerter_prearrival import (
+    ERR_PREARRIVAL_FORM_OVERDUE,
+    PrearrivalFormLine,
+)
 from hospitality.tools.alerter_probe import ProbeResult
 from hospitality.tools.alerter_raid import ERR_RAID_DEGRADED, RaidLine
 from hospitality.tools.alerter_repeat import ActiveStateAlert, StateAlertRepeater
@@ -100,6 +105,9 @@ class AlertMonitor:
     guest_door_line: GuestDoorLine = field(init=False)
     # Линия ERR-OPS-026 (issue #1473); порогов нет — настраивать нечего.
     raid_line: RaidLine = field(default_factory=RaidLine)
+    operator_login: OperatorLoginLine = field(default_factory=OperatorLoginLine)
+    # Линия ERR-PREARRIVAL-013 (spec 0104 §6); запас — сутки, настраивать нечего.
+    prearrival_forms: PrearrivalFormLine = field(default_factory=PrearrivalFormLine)
     # Напоминания об открытых алертах состояния (issue #1050) — последняя линия опроса.
     state_repeat: StateAlertRepeater = field(init=False)
 
@@ -233,8 +241,14 @@ class AlertMonitor:
             lambda: self.login_guessing.evaluate(
                 probe.staff_login_rejected_total, now=now, environment=env, runbook_url=runbook
             ),
+            lambda: self.operator_login.evaluate(
+                probe.operator_logins, environment=env, runbook_url=runbook
+            ),
             lambda: self.guest_text_retention.evaluate(
                 probe.guest_text_ages, environment=env, runbook_url=runbook
+            ),
+            lambda: self.prearrival_forms.evaluate(
+                probe.prearrival_form_overdue, environment=env, runbook_url=runbook
             ),
             lambda: self.unclaimed_requests.evaluate(
                 probe.forgotten_requests, environment=env, runbook_url=runbook
@@ -281,6 +295,11 @@ class AlertMonitor:
                 self.guest_text_retention.alerted,
                 ERR_GUEST_TEXT_OVERDUE,
                 "тексты гостей хранятся дольше срока",
+            ),
+            (
+                self.prearrival_forms.alerted,
+                ERR_PREARRIVAL_FORM_OVERDUE,
+                "ответы анкет до заезда не стёрты в срок",
             ),
             (
                 self.unclaimed_requests.alerted,

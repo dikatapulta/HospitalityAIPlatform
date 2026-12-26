@@ -6,14 +6,16 @@
 адаптера Opera — файл отчёта через приём адаптера; маршрут поверх него —
 `test_pms_opera_report.py`). Так же второй файл — свободные номера по ночам
 (`_Harness.publish_availability`, spec 0059 §2.2; у Opera — файл через
-`accept_availability`). Новый адаптер — строкой в
-`ADAPTERS`: не прошёл контракт — дефект адаптера.
+`accept_availability`). Третий файл — отчёт заездов (spec 0101 §3,
+`_Harness.publish_arrivals`; у Opera — файл через `accept_arrivals` при включённых
+письмах, чтобы почта дошла до порта; маршрут и стирание почты — `test_pms_opera_arrivals.py`).
+Новый адаптер — строкой в `ADAPTERS`: не прошёл контракт — дефект адаптера.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Protocol
 
@@ -26,10 +28,13 @@ from hospitality.integrations.pms import (
     issue_upload_token,
 )
 from hospitality.platform.models import Tenant
-from hospitality.shared.config import Settings
+from hospitality.shared.config import Settings, get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.ports import pms as pms_port
 from hospitality.shared.ports.pms import (
+    ARRIVAL_CONTACTS_TTL,
+    PmsArrivalRow,
+    PmsArrivals,
     PmsAvailability,
     PmsNightAvailability,
     PmsNotConfiguredError,
@@ -39,6 +44,7 @@ from hospitality.shared.ports.pms import (
     get_pms,
     set_pms,
 )
+from tests.conftest import TEST_FILE_ENCRYPTION_KEY
 
 _HOTEL = uuid.UUID("11111111-2222-3333-4444-555555555555")
 _OTHER_HOTEL = uuid.UUID("66666666-7777-8888-9999-000000000000")
@@ -62,6 +68,12 @@ def _nights(*free_rooms: int) -> list[PmsNightAvailability]:
     ]
 
 
+def _arrival(booking: str, days: int = 0, email: str | None = None) -> PmsArrivalRow:
+    return PmsArrivalRow(
+        booking_ref=booking, arrival=_ARRIVAL + timedelta(days=days), email=email, lang=None
+    )
+
+
 class _Harness(Protocol):
     """Адаптер в наборе: порт и «выгрузка» — снимок тем путём, каким его кладёт отель."""
 
@@ -71,6 +83,10 @@ class _Harness(Protocol):
 
     async def publish_availability(
         self, tenant_id: uuid.UUID, nights: Sequence[PmsNightAvailability]
+    ) -> None: ...
+
+    async def publish_arrivals(
+        self, tenant_id: uuid.UUID, rows: Sequence[PmsArrivalRow]
     ) -> None: ...
 
 
@@ -102,6 +118,9 @@ class _FakeHarness:
     ) -> None:
         self.adapter.set_availability(tenant_id, nights)
 
+    async def publish_arrivals(self, tenant_id: uuid.UUID, rows: Sequence[PmsArrivalRow]) -> None:
+        self.adapter.set_arrivals(tenant_id, rows)
+
 
 def _report_file(rows: Sequence[PmsStayRow]) -> bytes:
     """Файл отчёта Opera по контракту spec 0058 §2.4: заголовок, `,`, ISO-даты."""
@@ -109,6 +128,14 @@ def _report_file(rows: Sequence[PmsStayRow]) -> bytes:
     for row in rows:
         guests = "" if row.guests_count is None else str(row.guests_count)
         lines.append(f"{row.room_number},{row.booking_ref},{row.arrival},{row.departure},{guests}")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def _arrivals_file(rows: Sequence[PmsArrivalRow]) -> bytes:
+    """Файл отчёта заездов по контракту spec 0101 §3: номер брони, дата, почта и язык."""
+    lines = ["confirmation_no,arrival,email,lang"]
+    for row in rows:
+        lines.append(f"{row.booking_ref},{row.arrival},{row.email or ''},{row.lang or ''}")
     return ("\n".join(lines) + "\n").encode()
 
 
@@ -143,6 +170,12 @@ class _OperaHarness:
             tenant_id, _availability_file(nights), now=self._clock
         )
 
+    async def publish_arrivals(self, tenant_id: uuid.UUID, rows: Sequence[PmsArrivalRow]) -> None:
+        await self._hotel(tenant_id)
+        await self.adapter.accept_arrivals(
+            tenant_id, _arrivals_file(rows), keep_contacts=True, now=self._clock
+        )
+
     async def _hotel(self, tenant_id: uuid.UUID) -> None:
         """Отель в БД с выпущенным токеном — один раз; часы — на следующий файл."""
         if tenant_id not in self._hotels:
@@ -159,6 +192,14 @@ ADAPTERS: dict[str, Callable[[], _Harness]] = {
 }
 # Адаптеры, чей снимок живёт в БД: набору нужна временная база на `head`.
 _NEEDS_DATABASE = frozenset({"opera_report"})
+# Часы чтения почты у адаптеров и её срок (spec 0101 §7).
+_CLOCKED = (
+    "hospitality.integrations.pms.fake",
+    "hospitality.integrations.pms.opera_report.arrivals",
+)
+_DAY = ARRIVAL_CONTACTS_TTL
+# Адаптеры, принимающие отчёт заездов (spec 0101 §3).
+_ARRIVALS_ADAPTERS = ("fake", "opera_report")
 
 
 @pytest.fixture(params=sorted(ADAPTERS))
@@ -166,6 +207,21 @@ def harness(request: pytest.FixtureRequest) -> _Harness:
     if request.param in _NEEDS_DATABASE:
         request.getfixturevalue("canonical_database")
     return ADAPTERS[request.param]()
+
+
+@pytest.fixture(params=_ARRIVALS_ADAPTERS)
+def arrivals_harness(request: pytest.FixtureRequest) -> Iterator[_Harness]:
+    if request.param in _NEEDS_DATABASE:
+        request.getfixturevalue("canonical_database")
+    # Почта в снимке Opera — шифртекстом (`platform/field_encryption`): нужен ключ полей.
+    # Своим `MonkeyPatch.context()`: откат окружения — до удаления временной БД (канон conftest).
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("FILE_ENCRYPTION_KEY", TEST_FILE_ENCRYPTION_KEY)
+        get_settings.cache_clear()
+        try:
+            yield ADAPTERS[request.param]()
+        finally:
+            get_settings.cache_clear()
 
 
 async def _fetch(harness: _Harness, tenant_id: uuid.UUID = _HOTEL) -> PmsSnapshot:
@@ -268,6 +324,114 @@ async def test_tenants_do_not_see_each_others_availability(harness: _Harness) ->
     availability = await harness.port.fetch_availability(_HOTEL)
     assert availability is not None
     assert availability.nights == tuple(_nights(5))
+
+
+# --- Отчёт заездов (spec 0101 §3) -------------------------------------------
+
+
+async def _arrivals(harness: _Harness, tenant_id: uuid.UUID = _HOTEL) -> PmsArrivals:
+    arrivals = await harness.port.fetch_arrivals(tenant_id)
+    assert arrivals is not None
+    return arrivals
+
+
+async def test_no_arrivals_yet_is_none(harness: _Harness) -> None:
+    await harness.publish(_HOTEL, [_row("305", "123456")])  # снимок «в доме» — не этот файл
+    assert await harness.port.fetch_arrivals(_HOTEL) is None
+
+
+async def test_published_arrivals_come_back(arrivals_harness: _Harness) -> None:
+    rows = [_arrival("123456"), _arrival("654321", days=1, email="guest@example.com")]
+    await arrivals_harness.publish_arrivals(_HOTEL, rows)
+
+    arrivals = await _arrivals(arrivals_harness)
+
+    assert set(arrivals.rows) == {_arrival("123456"), _arrival("654321", days=1)}  # без почты
+    assert arrivals.taken_at.utcoffset() == timedelta(0)
+
+
+async def test_contacts_are_a_read_of_their_own(
+    arrivals_harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Почту отдаёт только `fetch_arrival_contacts` — того же отчёта и не дольше суток."""
+    assert await arrivals_harness.port.fetch_arrival_contacts(_HOTEL) is None
+    rows = [_arrival("123456"), _arrival("654321", days=1, email="guest@example.com")]
+    await arrivals_harness.publish_arrivals(_HOTEL, rows)
+    report = await _arrivals(arrivals_harness)
+
+    for age, readable in ((ARRIVAL_CONTACTS_TTL - timedelta(minutes=1), True), (_DAY, False)):
+        moment = report.taken_at + age
+        for module in _CLOCKED:
+            monkeypatch.setattr(f"{module}.utc_now", lambda moment=moment: moment)
+        contacts = await arrivals_harness.port.fetch_arrival_contacts(_HOTEL)
+        assert (contacts is not None) is readable
+        if contacts is not None:
+            assert (contacts.source_id, contacts.taken_at) == (report.source_id, report.taken_at)
+            assert set(contacts.rows) == set(rows)
+    assert await arrivals_harness.port.fetch_arrival_contacts(_OTHER_HOTEL) is None
+
+
+async def test_arrivals_keep_source_id_until_next_file(arrivals_harness: _Harness) -> None:
+    rows = [_arrival("123456")]
+    await arrivals_harness.publish_arrivals(_HOTEL, rows)
+    first = await _arrivals(arrivals_harness)
+    assert (await _arrivals(arrivals_harness)).source_id == first.source_id
+
+    await arrivals_harness.publish_arrivals(_HOTEL, rows)
+    second = await _arrivals(arrivals_harness)
+    assert second.source_id != first.source_id
+    assert second.rows == first.rows
+
+
+async def test_arrivals_and_snapshot_do_not_touch_each_other(
+    arrivals_harness: _Harness,
+) -> None:
+    await arrivals_harness.publish(_HOTEL, [_row("305", "123456")])
+    before = await _fetch(arrivals_harness)
+    await arrivals_harness.publish_arrivals(_HOTEL, [_arrival("777777")])
+
+    assert await _fetch(arrivals_harness) == before
+    await arrivals_harness.publish(_HOTEL, [])
+    assert (await _arrivals(arrivals_harness)).rows == (_arrival("777777"),)
+
+
+async def test_tenants_do_not_see_each_others_arrivals(arrivals_harness: _Harness) -> None:
+    await arrivals_harness.publish_arrivals(_HOTEL, [_arrival("123456")])
+
+    assert await arrivals_harness.port.fetch_arrivals(_OTHER_HOTEL) is None
+    await arrivals_harness.publish_arrivals(_OTHER_HOTEL, [])
+    assert (await _arrivals(arrivals_harness)).rows == (_arrival("123456"),)
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"booking_ref": " "}, "booking_ref"),
+        ({"booking_ref": "9" * 65}, "booking_ref"),
+        ({"email": "no-at-sign"}, "email"),
+        ({"email": "guest@"}, "email"),
+        ({"email": "a@" + "b" * 253}, "email"),
+        ({"lang": "RU"}, "lang"),
+        ({"lang": "rus"}, "lang"),
+    ],
+)
+def test_arrival_row_rejects_what_invites_cannot_hold(
+    changes: dict[str, object], reason: str
+) -> None:
+    fields: dict[str, object] = {"booking_ref": "123456", "arrival": _ARRIVAL}
+    with pytest.raises(ValueError, match=reason):
+        PmsArrivalRow(**{**fields, **changes})  # type: ignore[arg-type]
+
+
+def test_arrivals_reject_repeated_booking_and_local_time() -> None:
+    with pytest.raises(ValueError, match="repeats"):
+        PmsArrivals(
+            source_id=uuid.uuid4(),
+            taken_at=datetime(2026, 11, 2, 9, 0, tzinfo=UTC),
+            rows=(_arrival("123456"), _arrival("123456", days=1)),
+        )
+    with pytest.raises(ValueError, match="UTC"):
+        PmsArrivals(source_id=uuid.uuid4(), taken_at=datetime(2026, 11, 2, 9, 0), rows=())  # noqa: DTZ001
 
 
 # --- Строка и снимок проверяют себя ------------------------------------------
@@ -397,6 +561,7 @@ def test_fake_publish_keeps_given_time() -> None:
     moment = datetime(2026, 11, 2, 9, 5, tzinfo=UTC)
     assert FakePmsAdapter().publish(_HOTEL, taken_at=moment).taken_at == moment
     assert FakePmsAdapter().set_availability(_HOTEL, [], taken_at=moment).taken_at == moment
+    assert FakePmsAdapter().set_arrivals(_HOTEL, [], taken_at=moment).taken_at == moment
 
 
 # --- Composition root -------------------------------------------------------

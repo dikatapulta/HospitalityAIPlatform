@@ -1,17 +1,23 @@
 """Суперадмин на сервере — CLI (spec 0044 §8, рунбук `docs/runbooks/superadmin.md`).
 
-Три команды, все — только по SSH-ключу на сервере (доступ к команде = доступ к
+Команды — только по SSH-ключу на сервере (доступ к команде = доступ к
 серверу), внутри контейнера `app`, БЕЗ `-T`: без терминала getpass не гасит эхо.
 
     python -m hospitality.tools.superadmin create ADMN --name "Имя" --tenant-slug <код>
     python -m hospitality.tools.superadmin reset-factor ADMN --tenant-slug <код>
     python -m hospitality.tools.superadmin set-password ADMN --tenant-slug <код>
+    python -m hospitality.tools.superadmin create-operator OPER --name "Имя"
+    python -m hospitality.tools.superadmin reset-factor OPER --operator
+    python -m hospitality.tools.superadmin set-password OPER --operator
+
+Команды оператора платформы (spec 0097 §2) — `tools/superadmin_operator.py`: здесь
+только их разбор. Уведомлений они не шлют — только лог (там же почему).
 
 `create` и `reset-factor` показывают QR кода из приложения и ключ текстом и
 пишут в БД только после верного кода из приложения: неправильно отсканированный
 QR не запирает основателя. Принятый при подтверждении шаг запоминается — тот же
 код второй раз на входе не подойдёт. `reset-factor` (потеря телефона) и
-`set-password` гасят все сессии суперадмина. Каждая команда — уведомление
+`set-password` гасят все сессии учётки. Каждая команда суперадмина — уведомление
 основателю (`SuperadminActed`, в одной транзакции с записью).
 
 Пароль — getpass дважды, в аргументах и истории shell его нет (канон
@@ -25,7 +31,6 @@ import asyncio
 import getpass
 import sys
 import uuid
-from collections.abc import Callable
 
 import segno
 from sqlalchemy import select, update
@@ -35,7 +40,6 @@ from hospitality.platform.events import SuperadminActed, SuperadminActionKind
 from hospitality.platform.models import (
     StaffRole,
     StaffSecondFactor,
-    StaffSession,
     Tenant,
     TenantMembership,
     User,
@@ -50,35 +54,26 @@ from hospitality.platform.staff_credentials import (
 )
 from hospitality.platform.staff_invites import is_login_taken
 from hospitality.platform.staff_password_policy import load_hotel_words
-from hospitality.platform.totp import (
-    generate_secret,
-    grouped_secret,
-    matching_step,
-    provisioning_uri,
-)
+from hospitality.platform.totp import grouped_secret
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import publish
 from hospitality.shared.logging import configure_logging, get_logger
 from hospitality.shared.tenancy import tenant_context
+from hospitality.tools.superadmin_common import (
+    AskCode,
+    SuperadminError,
+    confirmed_factor,
+    revoke_sessions,
+)
+from hospitality.tools.superadmin_operator import (
+    create_operator,
+    reset_operator_factor,
+    set_operator_password,
+)
 
 logger = get_logger(module=__name__)
-
-# Показать QR и ключ, вернуть введённый код. Инъекция — тесты подставляют
-# «приложение», которое само считает код из секрета.
-AskCode = Callable[[str, str], str]
-
-
-class SuperadminError(Exception):
-    """Ошибка ввода оператора: понятный текст вместо трассировки (канон checkin)."""
-
-
-def _bad_code() -> SuperadminError:
-    return SuperadminError(
-        "Код не подошёл — ничего не записано. Проверьте, что время на телефоне "
-        "ставится автоматически, и запустите команду заново."
-    )
 
 
 async def _tenant_id(tenant_slug: str) -> uuid.UUID:
@@ -89,16 +84,6 @@ async def _tenant_id(tenant_slug: str) -> uuid.UUID:
     if tenant_id is None:
         raise SuperadminError(f"Отель с кодом {tenant_slug!r} не найден.")
     return tenant_id
-
-
-def _confirmed_factor(staff_login: str, tenant_slug: str, ask_code: AskCode) -> tuple[str, int]:
-    """Новый секрет, показ QR и подтверждение кодом; (секрет, принятый шаг)."""
-    secret = generate_secret()
-    uri = provisioning_uri(secret, account=f"{staff_login} ({tenant_slug})")
-    step = matching_step(secret, ask_code(secret, uri), now=utc_now(), last_used_step=None)
-    if step is None:
-        raise _bad_code()
-    return secret, step
 
 
 async def _find_superadmin(tenant_id: uuid.UUID, staff_login: str) -> uuid.UUID:
@@ -138,7 +123,7 @@ async def create_superadmin(
         taken = await is_login_taken(session, tenant_id, staff_login)
     if taken:
         raise SuperadminError(f"Логин {staff_login} уже занят в этом отеле — выберите другой.")
-    secret, step = _confirmed_factor(staff_login, tenant_slug, ask_code)
+    secret, step = confirmed_factor(staff_login, tenant_slug, ask_code)
     with tenant_context(tenant_id):
         async with session_scope() as session:
             if await is_login_taken(session, tenant_id, staff_login):
@@ -174,7 +159,7 @@ async def reset_factor(tenant_slug: str, staff_login: str, ask_code: AskCode) ->
     staff_login = require_login_format(staff_login)
     tenant_id = await _tenant_id(tenant_slug)
     user_id = await _find_superadmin(tenant_id, staff_login)
-    secret, step = _confirmed_factor(staff_login, tenant_slug, ask_code)
+    secret, step = confirmed_factor(staff_login, tenant_slug, ask_code)
     with tenant_context(tenant_id):
         async with session_scope() as session:
             factor = await session.get(StaffSecondFactor, user_id, with_for_update=True)
@@ -185,7 +170,7 @@ async def reset_factor(tenant_slug: str, staff_login: str, ask_code: AskCode) ->
             else:
                 factor.totp_secret = secret
                 factor.last_used_step = step
-            await _revoke_sessions(session, user_id)
+            await revoke_sessions(session, user_id)
             await _announce(session, SuperadminActionKind.FACTOR_RESET_ON_SERVER, user_id)
     logger.info("staff.superadmin_factor_reset", user_id=str(user_id), tenant_id=str(tenant_id))
     return [
@@ -212,18 +197,10 @@ async def set_password(tenant_slug: str, staff_login: str, password: str) -> lis
                 )
                 .values(secret_hash=secret_hash)
             )
-            await _revoke_sessions(session, user_id)
+            await revoke_sessions(session, user_id)
             await _announce(session, SuperadminActionKind.PASSWORD_SET_ON_SERVER, user_id)
     logger.info("staff.superadmin_password_set", user_id=str(user_id), tenant_id=str(tenant_id))
     return [f"Пароль суперадмина сменён, сессии закрыты: {_entry_url(tenant_slug)}"]
-
-
-async def _revoke_sessions(session: AsyncSession, user_id: uuid.UUID) -> None:
-    await session.execute(
-        update(StaffSession)
-        .where(StaffSession.user_id == user_id, StaffSession.revoked_at.is_(None))
-        .values(revoked_at=utc_now())
-    )
 
 
 async def _announce(session: AsyncSession, kind: SuperadminActionKind, user_id: uuid.UUID) -> None:
@@ -257,17 +234,27 @@ def _build_parser() -> argparse.ArgumentParser:
     for name, help_text in (
         ("create", "Завести суперадмина (пароль, затем QR и код из приложения)."),
         ("reset-factor", "Потеря телефона: новый QR, прежний код перестаёт работать."),
-        ("set-password", "Забытый пароль суперадмина: задать новый."),
+        ("set-password", "Забытый пароль суперадмина или оператора: задать новый."),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("login", help="Логин суперадмина в отеле (spec 0037 §2).")
-        command.add_argument(
+        where = command.add_mutually_exclusive_group()
+        where.add_argument(
             "--tenant-slug",
             default=get_settings().telegram_tenant_slug,
             help="Код отеля (по умолчанию — TELEGRAM_TENANT_SLUG, как staff_bootstrap).",
         )
         if name == "create":
             command.add_argument("--name", required=True, help="Отображаемое имя (PII_REGISTRY).")
+        else:
+            where.add_argument(
+                "--operator", action="store_true", help="Учётка оператора платформы (spec 0097)."
+            )
+    operator = commands.add_parser(
+        "create-operator", help="Завести оператора платформы (spec 0097 §2): пароль, QR и код."
+    )
+    operator.add_argument("login", help="Логин оператора, уникальный на платформе.")
+    operator.add_argument("--name", required=True, help="Отображаемое имя (PII_REGISTRY).")
     return parser
 
 
@@ -277,8 +264,15 @@ async def _run(args: argparse.Namespace) -> list[str]:
         return await create_superadmin(
             args.tenant_slug, args.login, args.name, password, _ask_code_in_terminal
         )
+    if args.command == "create-operator":
+        password = _read_password("Пароль оператора: ")
+        return await create_operator(args.login, args.name, password, _ask_code_in_terminal)
     if args.command == "reset-factor":
+        if args.operator:
+            return await reset_operator_factor(args.login, _ask_code_in_terminal)
         return await reset_factor(args.tenant_slug, args.login, _ask_code_in_terminal)
+    if args.operator:
+        return await set_operator_password(args.login, _read_password("Новый пароль оператора: "))
     password = _read_password("Новый пароль суперадмина: ")
     return await set_password(args.tenant_slug, args.login, password)
 

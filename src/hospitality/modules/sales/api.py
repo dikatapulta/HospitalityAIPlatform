@@ -19,6 +19,7 @@ from hospitality.modules.sales.access import (
     ERR_SALES_FORBIDDEN,
     ERR_SALES_INVALID_TRANSITION,
     ERR_SALES_LETTERHEAD_MISSING,
+    ERR_SALES_LINK_REFUSED,
     ERR_SALES_MERGE_REFUSED,
     ERR_SALES_NOT_FOUND,
     ERR_SALES_OVER_ALLOCATED,
@@ -33,6 +34,15 @@ from hospitality.modules.sales.access import (
     ERR_SALES_ROLE_CLIENT,
     ERR_SALES_SETTING_MISSING,
 )
+from hospitality.modules.sales.accounting_export import (
+    ERR_SALES_INVOICE_REFUSED,
+    ERR_SALES_SALE_LINES_REFUSED,
+    AccountingState,
+    accounting_state,
+    export_invoice_data,
+    export_sale_lines,
+)
+from hospitality.modules.sales.accounting_lines import InvoiceProblem, SaleLinesProblem
 from hospitality.modules.sales.allocations import (
     allocate_receipt,
     begin_confirm_allocation,
@@ -47,6 +57,14 @@ from hospitality.modules.sales.assignment import (
 )
 from hospitality.modules.sales.availability import mark_availability_checked
 from hospitality.modules.sales.calculation import suggest_rate
+from hospitality.modules.sales.calendar_feed import (
+    CALENDAR_NAME,
+    calendar_feed,
+    calendar_issued_at,
+    hash_calendar_token,
+    revoke_calendar,
+    subscribe_calendar,
+)
 from hospitality.modules.sales.client_merge import CLIENT_MOVED, merge_clients
 from hospitality.modules.sales.client_models import ClientKind
 from hospitality.modules.sales.client_schemas import (
@@ -71,6 +89,14 @@ from hospitality.modules.sales.clients import (
     list_contacts,
     update_client,
     update_contact,
+)
+from hospitality.modules.sales.draft_card import (
+    ClientLetter,
+    DraftCard,
+    DraftPrice,
+    get_client_letter,
+    get_draft_card,
+    has_client_letter,
 )
 from hospitality.modules.sales.duplicates import client_duplicates, inquiry_duplicates
 from hospitality.modules.sales.erasure import (
@@ -158,6 +184,21 @@ from hospitality.modules.sales.handover_schemas import (
 )
 from hospitality.modules.sales.lifecycle import change_inquiry_status, update_inquiry
 from hospitality.modules.sales.link_card import get_link_card
+from hospitality.modules.sales.link_receipts import receipt_on_link_payment
+from hospitality.modules.sales.link_refunds import (
+    begin_link_refund,
+    receipt_refunds,
+    refund_by_link,
+)
+from hospitality.modules.sales.link_schemas import (
+    LinkRefundCreate,
+    LinkRefundResult,
+    LinkRefundRetry,
+    LinkState,
+    MilestoneLinks,
+    PaymentLinkRead,
+    ReceiptRefunds,
+)
 from hospitality.modules.sales.mail_feed import (
     download_attachment,
     get_message,
@@ -197,11 +238,20 @@ from hospitality.modules.sales.mail_send import (
     retry_mail,
     send_mail,
 )
+from hospitality.modules.sales.market import (
+    ERR_SALES_MARKET_REPORT_UNREADABLE,
+    MARKET_DEPARTMENT,
+    can_upload_market_report,
+    market_report_enabled,
+    month_market_report,
+    upload_market_report,
+)
 from hospitality.modules.sales.merge import MOVED as INQUIRY_MOVED
 from hospitality.modules.sales.merge import STAYS as INQUIRY_STAYS
 from hospitality.modules.sales.merge import merge_inquiries
 from hospitality.modules.sales.milestones import mark_milestone, unmark_milestone
 from hospitality.modules.sales.models import (
+    OUTBOUND_SOURCES,
     InquiryKind,
     InquirySource,
     InquiryStatus,
@@ -235,6 +285,38 @@ from hospitality.modules.sales.money_schemas import (
     ReceiptRead,
     RefundCreate,
 )
+from hospitality.modules.sales.news import (
+    create_inquiry_from_news,
+    get_news,
+    hide_news,
+    list_news,
+    mark_news_useful,
+)
+from hospitality.modules.sales.news_ingest import (
+    ERR_SALES_NEWS_FEED_FAILED,
+    collect_news,
+    list_news_hotels,
+    news_enabled,
+)
+from hospitality.modules.sales.news_ingest import (
+    host_of as news_host,
+)
+from hospitality.modules.sales.news_models import MAX_RATING_TEXT
+from hospitality.modules.sales.news_rating import (
+    claim_news_to_rate,
+    defer_news_rating,
+    release_news_claim,
+    save_news_rating,
+)
+from hospitality.modules.sales.news_schemas import (
+    NewsFeedFailure,
+    NewsInquiry,
+    NewsList,
+    NewsRating,
+    NewsRead,
+    NewsShow,
+    NewsToRate,
+)
 from hospitality.modules.sales.notes import FoundNote, record_note
 from hospitality.modules.sales.overview import (
     CANNOT_SELL_REASONS,
@@ -244,9 +326,16 @@ from hospitality.modules.sales.overview import (
 from hospitality.modules.sales.overview_schemas import (
     Bucket,
     LostSale,
+    MarketReportRead,
     Overview,
     OverviewInquiry,
     StaffRow,
+)
+from hospitality.modules.sales.payment_links import (
+    inquiry_payment_links,
+    issue_payment_link,
+    payment_links_enabled,
+    revoke_payment_link,
 )
 from hospitality.modules.sales.payments import (
     add_payment,
@@ -255,6 +344,22 @@ from hospitality.modules.sales.payments import (
     continue_without_full_payment,
     list_payments,
     update_payment,
+)
+from hospitality.modules.sales.pms_block import block_check
+from hospitality.modules.sales.pms_production import month_production
+from hospitality.modules.sales.pms_reports import (
+    ERR_SALES_PMS_REPORT_SILENT,
+    refresh_pms_report_age_metrics,
+    watch_pms_reports,
+)
+from hospitality.modules.sales.pms_schemas import (
+    BlockCheck,
+    BlockDifference,
+    BlockDifferenceKind,
+    BlockRead,
+    PmsReportState,
+    ProductionLine,
+    ProductionRead,
 )
 from hospitality.modules.sales.quote_flow import (
     approve_quote,
@@ -308,9 +413,17 @@ from hospitality.modules.sales.retention import (
 from hospitality.modules.sales.rooming import (
     ERR_SALES_ROOMING_UNREADABLE,
     get_rooming_diff,
-    mark_rooming_pms,
     upload_rooming,
 )
+from hospitality.modules.sales.rooming_export import (
+    ERR_SALES_ROOMING_FILE_REFUSED,
+    PmsFix,
+    RoomingFileProblem,
+    RoomingFileState,
+    export_rooming_file,
+    rooming_file_state,
+)
+from hospitality.modules.sales.rooming_marks import mark_rooming_pms
 from hospitality.modules.sales.rooming_parse import TEMPLATE_HEADERS
 from hospitality.modules.sales.schemas import (
     AvailabilityCheckRead,
@@ -409,6 +522,7 @@ from hospitality.platform.sales_access import (
 )
 
 __all__ = [
+    "CALENDAR_NAME",
     "CANNOT_SELL_REASONS",
     "CLIENT_MOVED",
     "CLOSED_INQUIRY_LABEL",
@@ -418,13 +532,16 @@ __all__ = [
     "ERR_SALES_DUE_DATE_PAST",
     "ERR_SALES_FORBIDDEN",
     "ERR_SALES_INVALID_TRANSITION",
+    "ERR_SALES_INVOICE_REFUSED",
     "ERR_SALES_LETTERHEAD_MISSING",
     "ERR_SALES_MAILBOX_SILENT",
     "ERR_SALES_MAIL_NOT_SENT",
     "ERR_SALES_MAIL_SYNC_FAILED",
+    "ERR_SALES_MARKET_REPORT_UNREADABLE",
     "ERR_SALES_MERGE_REFUSED",
     "ERR_SALES_NOT_FOUND",
     "ERR_SALES_OVER_ALLOCATED",
+    "ERR_SALES_PMS_REPORT_SILENT",
     "ERR_SALES_POSSIBLE_DUPLICATE",
     "ERR_SALES_QUOTE_EXPIRED",
     "ERR_SALES_QUOTE_EXPIRY_FAILED",
@@ -435,13 +552,16 @@ __all__ = [
     "ERR_SALES_REFUND_WITHOUT_MONEY",
     "ERR_SALES_RELEASE_FAILED",
     "ERR_SALES_ROLE_CLIENT",
+    "ERR_SALES_ROOMING_FILE_REFUSED",
     "ERR_SALES_ROOMING_UNREADABLE",
+    "ERR_SALES_SALE_LINES_REFUSED",
     "ERR_SALES_SETTING_MISSING",
     "ERR_SALES_TASK_RULES_FAILED",
-    "IN_TIMELINE",
     "INQUIRY_MOVED",
     "INQUIRY_STAYS",
+    "IN_TIMELINE",
     "KINDS_BY_DEPARTMENT",
+    "MARKET_DEPARTMENT",
     "MAX_DRAFT_TEXT",
     "MAX_RECIPIENTS",
     "MAX_ROOMING_ROWS",
@@ -462,6 +582,7 @@ __all__ = [
     "SUBSTITUTION_RETENTION_DAYS",
     "TASK_PUSH_TITLE",
     "TEMPLATE_HEADERS",
+    "AccountingState",
     "AgreementInput",
     "AgreementRate",
     "AgreementRead",
@@ -472,10 +593,15 @@ __all__ = [
     "AttachmentRead",
     "AttachmentState",
     "AvailabilityCheckRead",
+    "BlockCheck",
+    "BlockDifference",
+    "BlockDifferenceKind",
+    "BlockRead",
     "Bucket",
     "ClientCreate",
     "ClientDuplicate",
     "ClientKind",
+    "ClientLetter",
     "ClientMoney",
     "ClientRead",
     "ClientUpdate",
@@ -485,6 +611,8 @@ __all__ = [
     "DebtRead",
     "DeliveryState",
     "DeputyGrant",
+    "DraftCard",
+    "DraftPrice",
     "DuplicateCandidate",
     "DuplicateReason",
     "ErasedPerson",
@@ -522,10 +650,12 @@ __all__ = [
     "InquirySource",
     "InquiryStatus",
     "InquiryUpdate",
+    "InvoiceProblem",
     "LinkCard",
     "LostSale",
     "MailDraft",
     "MailboxStatus",
+    "MarketReportRead",
     "MergeKind",
     "MergeResult",
     "MessageDirection",
@@ -537,14 +667,14 @@ __all__ = [
     "MonthAmount",
     "MoveRead",
     "MyTasks",
-    "Overview",
-    "OverviewInquiry",
     "NightCell",
     "NightRow",
     "NightTable",
     "NoteCreate",
     "NoteKind",
     "NoteRead",
+    "Overview",
+    "OverviewInquiry",
     "PasskeyAnswer",
     "PasswordAnswer",
     "PaymentCreate",
@@ -554,8 +684,12 @@ __all__ = [
     "PaymentWaiver",
     "PersonMatches",
     "PersonQuery",
+    "PmsFix",
     "PmsMark",
+    "PmsReportState",
     "PmsRowStatus",
+    "ProductionLine",
+    "ProductionRead",
     "QuoteAnswer",
     "QuoteApproval",
     "QuoteChange",
@@ -579,10 +713,13 @@ __all__ = [
     "RoomLineInput",
     "RoomingChange",
     "RoomingDiff",
+    "RoomingFileProblem",
+    "RoomingFileState",
     "RoomingRemark",
     "RoomingRemarkCode",
     "RoomingRowRead",
     "RoomingVersionRead",
+    "SaleLinesProblem",
     "SalesAccess",
     "SalesActor",
     "SalesDepartment",
@@ -597,7 +734,6 @@ __all__ = [
     "SalesQuoteStatusChanged",
     "SalesReceiptRecorded",
     "SalesRetention",
-    "StaffRow",
     "ServiceSheet",
     "SheetAckRead",
     "SheetAwaitingAck",
@@ -605,6 +741,7 @@ __all__ = [
     "SheetInput",
     "SheetRead",
     "SheetRooms",
+    "StaffRow",
     "StatusChange",
     "SubstitutionCreate",
     "SubstitutionRead",
@@ -618,6 +755,7 @@ __all__ = [
     "TimelineEntry",
     "TimelineKind",
     "UnassignedRead",
+    "accounting_state",
     "ack_sheet",
     "add_agreement",
     "add_contact",
@@ -629,6 +767,10 @@ __all__ = [
     "assign_inquiry_manager",
     "begin_add_refund",
     "begin_confirm_allocation",
+    "block_check",
+    "calendar_feed",
+    "calendar_issued_at",
+    "can_upload_market_report",
     "change_inquiry_status",
     "client_duplicates",
     "client_money",
@@ -651,11 +793,17 @@ __all__ = [
     "enforce_sales_retention",
     "erase_person",
     "expire_quotes",
+    "export_invoice_data",
+    "export_rooming_file",
+    "export_sale_lines",
     "find_inquiry_id",
     "find_person",
     "find_similar_inquiries",
     "get_client",
+    "get_client_letter",
     "get_client_requisites",
+    "get_draft_card",
+    "has_client_letter",
     "get_group",
     "get_inquiry",
     "get_link_card",
@@ -665,6 +813,7 @@ __all__ = [
     "group_deadlines_due",
     "handover",
     "handover_preview",
+    "hash_calendar_token",
     "ingest_receipts",
     "inquiry_duplicates",
     "inquiry_mail",
@@ -688,8 +837,8 @@ __all__ = [
     "list_quotes",
     "list_receipts",
     "list_same_group",
-    "list_subject_tasks",
     "list_sheets",
+    "list_subject_tasks",
     "list_substitutions",
     "list_targets",
     "list_unassigned",
@@ -702,11 +851,14 @@ __all__ = [
     "mark_quote_answer",
     "mark_receipt_foreign",
     "mark_receipts_different",
-    "mark_tasks_pushed",
     "mark_replied_by_phone",
     "mark_rooming_pms",
+    "mark_tasks_pushed",
+    "market_report_enabled",
     "merge_clients",
     "merge_inquiries",
+    "month_market_report",
+    "month_production",
     "move_message",
     "next_step",
     "night_table",
@@ -715,12 +867,15 @@ __all__ = [
     "record_note",
     "record_receipt",
     "refresh_mailbox_sync_age_metrics",
+    "refresh_pms_report_age_metrics",
     "release_orphaned_work",
     "remove_allocation",
     "render_quote_pdf",
     "retry_mail",
     "return_quote",
     "revise_quote",
+    "rooming_file_state",
+    "revoke_calendar",
     "round_amount",
     "run_task_rules",
     "same_group_losses",
@@ -735,6 +890,7 @@ __all__ = [
     "set_target",
     "sheets_awaiting_ack",
     "submit_quote",
+    "subscribe_calendar",
     "suggest_rate",
     "sync_mailboxes",
     "take_inquiry",
@@ -748,7 +904,48 @@ __all__ = [
     "update_contact",
     "update_inquiry",
     "update_payment",
+    "upload_market_report",
     "upload_rooming",
     "verify_client_requisites",
+    "watch_pms_reports",
     "working_seconds",
+    "ERR_SALES_LINK_REFUSED",
+    "LinkRefundCreate",
+    "LinkRefundResult",
+    "LinkRefundRetry",
+    "LinkState",
+    "MilestoneLinks",
+    "PaymentLinkRead",
+    "ReceiptRefunds",
+    "begin_link_refund",
+    "inquiry_payment_links",
+    "issue_payment_link",
+    "payment_links_enabled",
+    "receipt_on_link_payment",
+    "receipt_refunds",
+    "refund_by_link",
+    "revoke_payment_link",
+    "OUTBOUND_SOURCES",
+    "ERR_SALES_NEWS_FEED_FAILED",
+    "MAX_RATING_TEXT",
+    "NewsFeedFailure",
+    "NewsInquiry",
+    "NewsList",
+    "NewsRating",
+    "NewsRead",
+    "NewsShow",
+    "NewsToRate",
+    "create_inquiry_from_news",
+    "get_news",
+    "hide_news",
+    "list_news",
+    "mark_news_useful",
+    "collect_news",
+    "list_news_hotels",
+    "news_enabled",
+    "news_host",
+    "claim_news_to_rate",
+    "defer_news_rating",
+    "release_news_claim",
+    "save_news_rating",
 ]

@@ -20,6 +20,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
+from hospitality.platform.cabinet_mark import CabinetMark, CabinetPhoneBackground
 from hospitality.platform.config_values import LOCAL_TIME_PATTERN
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_facts import HotelFact, ensure_valid_hotel_facts
@@ -37,10 +38,12 @@ from hospitality.platform.memo_config import (
     ensure_valid_memo_templates,
 )
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate
+from hospitality.platform.prearrival_config import PrearrivalConfig
 from hospitality.platform.request_config import RequestSettings
 from hospitality.platform.room_service_config import RoomServiceCatalogConfig, RoomServiceConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
+from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.showroom_config import ShowroomConfig
 from hospitality.platform.table_booking_config import TableBookingConfig
 from hospitality.platform.timesheet_config import TimesheetConfig
@@ -167,6 +170,23 @@ class TenantConfig(RequestSettings):
         default=DEFAULT_MENTOR_EXAM_QUESTION_COUNT, ge=1, le=_MAX_MENTOR_EXAM_QUESTION_COUNT
     )
     mentor_exam_pass_percent: int = Field(default=DEFAULT_MENTOR_EXAM_PASS_PERCENT, ge=1, le=100)
+    # Голос в «Тренировке» и «Кодексе» «Наставника» (spec 0110 §5): `false` — кнопок нет,
+    # маршруты голоса отвечают 404. Без `mentor_enabled` не значит ничего. Включают руками
+    # по слову основателя после подписанной строки Перечня и согласий работников (§8), когда
+    # на сервере отеля работает сервис речи (`SPEECH_BACKEND`). В профиле отеля его нет —
+    # онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1 (§6).
+    mentor_voice_enabled: bool = False
+    # «Урок дня» «Наставника» (spec 0114 §2): `false` — вкладок и строки над ними нет,
+    # маршруты урока отвечают 404. Без `mentor_enabled` не значит ничего. Включают руками после
+    # уведомления работников о расписании повторений (§10). В профиле отеля его нет —
+    # онбординг переносит прежнее значение (класс #177). Аддитивно → версия 1 (§6).
+    mentor_lesson_enabled: bool = False
+    # Казахский язык занятий «Наставника» (spec 0116 §2): `false` — вида «Перевод» и отметок
+    # «Перевод проверен» нет, маршруты отвечают 404, кодекс показывается по-русски. Без
+    # `mentor_enabled` не значит ничего. Включают руками (`docs/runbooks/mentor.md`, «Казахский
+    # язык»). В профиле отеля его нет — онбординг переносит прежнее значение (класс #177).
+    # Аддитивно → версия 1 (§6).
+    mentor_kazakh_enabled: bool = False
     # Раздел кабинета «Предложить идею» (spec 0071 §2): `false` — пункта меню нет,
     # маршруты отвечают 404. Независим от `mentor_enabled` — кодекс не нужен.
     # Включают руками по подписанному допсоглашению и уведомлению сотрудников (§10) на
@@ -229,6 +249,11 @@ class TenantConfig(RequestSettings):
     # `document_logo`, грузит менеджер; `None` — нет. Гостю не виден — знак чата живёт в
     # `guest_chat_look`. Онбординг переносит (класс #177). Аддитивно → версия 1.
     document_logo_file_id: uuid.UUID | None = None
+    # Знак отеля в шапке и на входе кабинета, фон и подпись иконки приложения (spec 0115) —
+    # `cabinet_mark.py`, ставит менеджер. Онбординг переносит (класс #177). Аддитивно → версия 1.
+    cabinet_mark: CabinetMark = CabinetMark()
+    # Фон кабинета на телефоне (spec 0115 §8, #1793): «Узор» или рисунок «Алматы» — там же и так же.
+    cabinet_phone_background: CabinetPhoneBackground = "pattern"
     # «Помощник» кабинета персонала (spec 0094 §2): `false` — кнопки нет, вопрос отвечает 404.
     # Ставит суперадмин на «Разделах отеля» (раздел включает Исполнитель по договору); в
     # профиле отеля поля нет — онбординг переносит (класс #177). Аддитивно → версия 1.
@@ -266,6 +291,11 @@ class TenantConfig(RequestSettings):
     # Аддитивно → версия 1 (§6).
     sales_enabled: bool = False
     sales: SalesConfig = Field(default_factory=SalesConfig)
+    # Передача смены ресепшена (spec 0103 §2, §9, ADR-034): `enabled` — флаг раздела
+    # («выключен» — прежний ручной бланк кабинета), смены, банки и номиналы бланка —
+    # `shift_handover_config.py`. В профиле отеля полей нет — онбординг переносит блок
+    # (класс #177). Аддитивно → версия 1 (§6).
+    shift_handover: ShiftHandoverConfig = Field(default_factory=ShiftHandoverConfig)
 
     @field_validator("cabinet_sections")
     @classmethod
@@ -320,6 +350,9 @@ class TenantConfig(RequestSettings):
     # пилота — только в `*.local`; пусто — доска знает только номера с гостями и
     # уборкой. Аддитивно → версия 1.
     hotel_rooms: tuple[HotelRoom, ...] = ()
+    # Самозаселение по этапам (spec 0101 §7): ссылки заезда, письма, анкета. Включают по слову
+    # основателя, онбординг переносит прежнее значение. Аддитивно → версия 1 (§6).
+    prearrival: PrearrivalConfig = Field(default_factory=PrearrivalConfig)
 
     @field_validator("hotel_rooms")
     @classmethod
@@ -382,6 +415,13 @@ class TenantConfig(RequestSettings):
         # spec 0093 §2: закупку несёт на подпись служебная записка — без записок её не оформить.
         if self.budgets_enabled and not self.memos_enabled:
             raise ValueError("budgets_enabled requires memos_enabled")
+        return self
+
+    @model_validator(mode="after")
+    def _prearrival_needs_opera(self) -> TenantConfig:
+        # spec 0101 §2: ссылка заезда стоит на чтении Opera — без него проживание брони не придёт.
+        if self.prearrival.links_enabled and self.pms_source != "opera_report":
+            raise ValueError("prearrival.links_enabled requires pms_source = opera_report")
         return self
 
     @property

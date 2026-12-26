@@ -10,14 +10,22 @@
 и ответ сотрудника записываются, и только затем сотрудник видит проверку. Иначе обрыв
 соединения или «Начать заново» на «Оценка: неверно» стирали бы её из «Где ошибаются».
 Текст проверки ложится в диалог после конца потока, как реплики «Спросить».
+
+Голос (spec 0110 §3.2, §5) учит только по утверждённым главам: `QuizDone.approved` говорит
+экрану, можно ли по этому вопросу и разбору говорить вслух, а сотруднику с голосом «Любая
+тема» спрашивает сначала по утверждённым (`approved_first`).
+
+Язык (spec 0116 §5): при выборе «Қазақша» статья с проверенным переводом спрашивается и
+разбирается по-казахски — своими промптами и с казахским текстом, остальные идут по-русски с
+пометкой; какой из двух случаев, экран узнаёт из `QuizStep` до первого куска. Вопрос помнит
+свой язык, и ответ проверяется на нём, что бы сотрудник ни переключил после.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 from typing import Final
 
@@ -29,39 +37,36 @@ from hospitality.ai.mentor.common import (
     MentorDone,
     MentorEvent,
     MentorProviders,
+    MentorStep,
     article_block,
     embed_query,
     ensure_article_embeddings,
     require_codex,
+    require_kazakh_on,
     require_text,
     source_of,
     stream_reply,
+    taught_language,
 )
+from hospitality.ai.mentor.grades import read_grade
 from hospitality.ai.prompts import load_prompt
 from hospitality.modules.mentor import api as mentor
 from hospitality.shared.db import utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.shared.metrics import record_mentor_turn_failure
 
 logger = get_logger(module=__name__)
 
 QUESTION_PROMPT: Final = "mentor_quiz_question_v1"
-CHECK_PROMPT: Final = "mentor_quiz_check_v2"
+# v3 — разбор только по статье, выдуманное правило не «верно», ошибка записи голоса оценку
+# не меняет (spec 0110 §4, §6; #1613).
+CHECK_PROMPT: Final = "mentor_quiz_check_v3"
+# Те же правила целиком по-казахски (spec 0116 §5): инструкция и статья на другом языке
+# перевешивают просьбу о языке ответа (#812, #1001).
+QUESTION_PROMPT_KK: Final = "mentor_quiz_question_kk_v1"
+CHECK_PROMPT_KK: Final = "mentor_quiz_check_kk_v1"
 QUESTION_MAX_TOKENS: Final = 300
 CHECK_MAX_TOKENS: Final = 500
-
-# Та же строка, что у цветной метки в чате «Наставника» (`quiz_stats.py`): считаем
-# то, что увидел сотрудник. Звёздочки — модель иногда выделяет оценку жирным.
-_GRADE = re.compile(r"^\s*\**Оценка:?\**\s*\**(частично верно|неверно|верно)", re.IGNORECASE)
-_GRADES: Final = {
-    "верно": mentor.QuizGrade.CORRECT,
-    "частично верно": mentor.QuizGrade.PARTIAL,
-    "неверно": mentor.QuizGrade.WRONG,
-}
-# Столько знаков начала проверки без строки оценки — её там нет: сама строка короче
-# («**Оценка:** частично верно» — 26 знаков), запас — на пробелы и разметку.
-GRADE_LOOKAHEAD_CHARS: Final = 64
 
 
 class QuizTopic(BaseModel):
@@ -71,61 +76,56 @@ class QuizTopic(BaseModel):
     text: str | None = Field(default=None, max_length=200)
 
 
-def parse_grade(verdict: str) -> mentor.QuizGrade | None:
-    """«Оценка: частично верно…» → `PARTIAL`; оценки в начале текста нет — `None`."""
-    match = _GRADE.match(verdict)
-    return _GRADES[match.group(1).lower()] if match else None
+class QuizStep(MentorStep):
+    """Перед вопросом при выборе «Қазақша»: язык вопроса и нужна ли пометка «пока на русском».
 
-
-async def read_grade(
-    replies: AsyncIterator[MentorDelta | gateway.LlmResponse], *, flow: str
-) -> tuple[str, mentor.QuizGrade | None, gateway.LlmResponse | None]:
-    """Начало проверки, пока сотрудник его не видел: `(текст, оценка, ответ модели)`.
-
-    Куски копятся, пока строка «Оценка: …» не разобрана или пока не ясно, что её нет
-    (`GRADE_LOOKAHEAD_CHARS` знаков без неё), либо пока поток не кончился — тогда
-    третьим идёт ответ модели, а текст — весь ответ. Разобранная оценка дальше не
-    меняется: варианты различаются первой буквой. Пустой ответ — ERR-AI-003 до записи.
-    Оценки нет — отказ в счёт линии алертера ERR-OPS-021 (#1050): ответ не засчитан, а
-    сотрудник этого не знает.
+    У неутверждённой главы пометки нет: казахский текст ей рано, а «проект» стоит под разбором.
     """
-    head = ""
-    response: gateway.LlmResponse | None = None
-    async for item in replies:
-        if not isinstance(item, MentorDelta):
-            response = item
-            break
-        head += item.text
-        if _GRADE.match(head) or len(head.lstrip()) >= GRADE_LOOKAHEAD_CHARS:
-            return head, _graded(head, flow), None
-    verdict = require_text(response, flow=flow)
-    return verdict, _graded(verdict, flow), response
+
+    language: mentor.LearnerLanguage
+    untranslated: bool
 
 
-def _graded(verdict: str, flow: str) -> mentor.QuizGrade | None:
-    grade = parse_grade(verdict)
-    if grade is None:
-        record_mentor_turn_failure(flow, "ungraded")
-    return grade
+class QuizDone(MentorDone):
+    """Конец хода «Тренировки». `approved` — глава статьи утверждена (`CodexApproval.approves`):
+    вопрос и разбор можно слушать, на вопрос — ответить голосом. `language` — язык этого
+    текста: на нём его и читают вслух (spec 0116 §7)."""
+
+    approved: bool
+    language: mentor.LearnerLanguage
 
 
-def question_request(article: mentor.CodexArticleRead) -> gateway.LlmRequest:
-    """Запрос вопроса по статье — общий у «Тренировки» и экзамена (spec 0048 §12)."""
+def question_request(
+    article: mentor.CodexArticleRead,
+    language: mentor.LearnerLanguage = mentor.LearnerLanguage.RU,
+) -> gateway.LlmRequest:
+    """Запрос вопроса по статье — общий у «Тренировки», урока дня и экзамена (spec 0048 §12)."""
+    russian = language is mentor.LearnerLanguage.RU
     return gateway.LlmRequest(
-        system=load_prompt(QUESTION_PROMPT).strip(),
-        messages=[gateway.LlmMessage(role="user", content=article_block(article))],
+        system=load_prompt(QUESTION_PROMPT if russian else QUESTION_PROMPT_KK).strip(),
+        messages=[gateway.LlmMessage(role="user", content=article_block(article, language))],
         max_tokens=QUESTION_MAX_TOKENS,
         purpose="mentor",
     )
 
 
 def check_request(
-    article: mentor.CodexArticleRead, *, question: str, answer: str
+    article: mentor.CodexArticleRead,
+    *,
+    question: str,
+    answer: str,
+    language: mentor.LearnerLanguage = mentor.LearnerLanguage.RU,
 ) -> gateway.LlmRequest:
-    """Запрос проверки ответа по статье — общий у «Тренировки» и экзамена."""
-    payload = {"статья": article_block(article), "вопрос": question, "ответ_сотрудника": answer}
+    """Запрос проверки ответа по статье — общий у «Тренировки», урока дня и экзамена."""
+    russian = language is mentor.LearnerLanguage.RU
+    keys = (
+        ("статья", "вопрос", "ответ_сотрудника")
+        if russian
+        else ("бап", "сұрақ", "қызметкер_жауабы")
+    )
+    payload = dict(zip(keys, (article_block(article, language), question, answer), strict=True))
     return gateway.LlmRequest(
-        system=load_prompt(CHECK_PROMPT).strip(),
+        system=load_prompt(CHECK_PROMPT if russian else CHECK_PROMPT_KK).strip(),
         messages=[gateway.LlmMessage(role="user", content=json.dumps(payload, ensure_ascii=False))],
         max_tokens=CHECK_MAX_TOKENS,
         purpose="mentor",
@@ -133,28 +133,36 @@ def check_request(
 
 
 async def new_quiz_question(
-    user_id: uuid.UUID, topic: QuizTopic, *, providers: MentorProviders | None = None
+    user_id: uuid.UUID,
+    topic: QuizTopic,
+    *,
+    providers: MentorProviders | None = None,
+    approved_first: bool = False,
+    language: mentor.LearnerLanguage = mentor.LearnerLanguage.RU,
 ) -> AsyncGenerator[MentorEvent, None]:
-    """Вопрос потоком; под вопросом источника нет — он выдал бы ответ."""
+    """Вопрос потоком; под вопросом источника нет — он выдал бы ответ.
+
+    `language` — язык занятия, который выбрал сотрудник: «Любая тема» спрашивает сначала статьи
+    с проверенным переводом. `approved_first` (у сотрудника включён голос) — сначала статьи
+    утверждённых глав; нет таких — как без голоса. Названную главу или тему выбор не меняет: по
+    проекту сотрудник отвечает текстом, а без перевода — по-русски.
+    """
     providers = providers or MentorProviders()
     await require_codex()
     conversation = await mentor.get_conversation(user_id, mentor.ConversationMode.QUIZ)
     recent = conversation.quiz_recent_articles if conversation else []
-    near: list[float] | None = None
-    if topic.text and topic.text.strip():
-        await ensure_article_embeddings(providers)
-        near = await embed_query(topic.text.strip(), providers)
-    article = await mentor.pick_quiz_article(
-        chapter_number=topic.chapter_number, near=near, exclude=recent
+    article = await _pick_article(
+        topic, recent, providers=providers, approved_first=approved_first, language=language
     )
-    if article is None:  # в выбранной главе статей нет (кодекс перезагружен) — любая
-        article = await mentor.pick_quiz_article(chapter_number=None, near=near, exclude=recent)
-    if article is None:  # pragma: no cover — у загруженного кодекса статьи есть всегда
-        raise AppError(
-            code=mentor.ERR_MENTOR_CODEX_MISSING, message="Codex has no articles", status_code=409
+    taught = await taught_language(article, language)
+    if language is not mentor.LearnerLanguage.RU:
+        approval = await mentor.codex_approval()
+        yield QuizStep(
+            language=taught,
+            untranslated=taught is not language and approval.approves(article.chapter_number),
         )
     response: gateway.LlmResponse | None = None
-    async with aclosing(stream_reply(question_request(article), providers)) as replies:
+    async with aclosing(stream_reply(question_request(article, taught), providers)) as replies:
         async for item in replies:
             if isinstance(item, MentorDelta):
                 yield item
@@ -167,34 +175,81 @@ async def new_quiz_question(
         question=mentor.NewMentorMessage(
             role=mentor.MessageRole.ASSISTANT, text=question, created_at=utc_now()
         ),
+        language=taught,
     )
-    logger.info("mentor_quiz_question_asked", article_number=article.number)
-    yield MentorDone(answer=question, sources=[])
+    logger.info("mentor_quiz_question_asked", article_number=article.number, language=taught.value)
+    approval = await mentor.codex_approval()
+    yield QuizDone(
+        answer=question,
+        sources=[],
+        approved=approval.approves(article.chapter_number),
+        language=taught,
+    )
+
+
+async def _pick_article(
+    topic: QuizTopic,
+    recent: Sequence[str],
+    *,
+    providers: MentorProviders,
+    approved_first: bool,
+    language: mentor.LearnerLanguage,
+) -> mentor.CodexArticleRead:
+    near: list[float] | None = None
+    if topic.text and topic.text.strip():
+        await ensure_article_embeddings(providers)
+        near = await embed_query(topic.text.strip(), providers)
+    article: mentor.CodexArticleRead | None = None
+    if near is None and topic.chapter_number is None:
+        if language is not mentor.LearnerLanguage.RU:
+            article = await mentor.pick_translated_article(exclude=recent)
+        if article is None and approved_first:
+            article = await mentor.pick_quiz_article(
+                chapter_number=None, near=None, exclude=recent, approved_only=True
+            )
+    if article is None:
+        article = await mentor.pick_quiz_article(
+            chapter_number=topic.chapter_number, near=near, exclude=recent
+        )
+    if article is None:  # в выбранной главе статей нет (кодекс перезагружен) — любая
+        article = await mentor.pick_quiz_article(chapter_number=None, near=near, exclude=recent)
+    if article is None:  # pragma: no cover — у загруженного кодекса статьи есть всегда
+        raise AppError(
+            code=mentor.ERR_MENTOR_CODEX_MISSING, message="Codex has no articles", status_code=409
+        )
+    return article
 
 
 async def check_quiz_answer(
-    user_id: uuid.UUID, answer: str, *, providers: MentorProviders | None = None
+    user_id: uuid.UUID,
+    answer: str,
+    *,
+    providers: MentorProviders | None = None,
+    kazakh_on: bool = False,
 ) -> AsyncGenerator[MentorEvent, None]:
     """Проверка ответа потоком; под проверкой — статья, по которой был вопрос.
 
+    `kazakh_on` — казахский у отеля включён: выключен — казахский вопрос уже не открыт.
+
     Оценка и ответ записаны до первого куска (`read_grade`); вопрос уже засчитан
-    (ответ из второй вкладки), нет открытого вопроса или его статьи больше нет
-    в кодексе — ERR-MENTOR-003, и сотрудник проверки не видит.
+    (ответ из второй вкладки), нет открытого вопроса, его статьи больше нет в кодексе или
+    перевод казахского вопроса потерял отметку — ERR-MENTOR-003, и проверки сотрудник не видит.
     """
     providers = providers or MentorProviders()
     text = answer.strip()
     if not text:
         raise ValueError("check_quiz_answer: пустой ответ")
     answered_at = utc_now()
-    article_number, question = await mentor.active_quiz_question(user_id)
-    article = (await mentor.get_articles([article_number])).get(article_number)
+    asked = await mentor.active_quiz_question(user_id)
+    require_kazakh_on(asked.language, kazakh_on=kazakh_on)
+    article = (await mentor.get_articles([asked.article_number])).get(asked.article_number)
     if article is None:
         raise AppError(
             code=mentor.ERR_MENTOR_NO_QUIZ_QUESTION,
             message="Training question refers to an article that is no longer in the codex",
             status_code=409,
         )
-    request = check_request(article, question=question, answer=text)
+    request = check_request(article, question=asked.text, answer=text, language=asked.language)
     async with aclosing(stream_reply(request, providers)) as replies:
         head, grade, response = await read_grade(replies, flow="quiz_check")
         if grade is None:
@@ -206,6 +261,7 @@ async def check_quiz_answer(
                 role=mentor.MessageRole.USER, text=text, created_at=answered_at
             ),
             grade=grade,
+            language=asked.language,
         )
         yield MentorDelta(text=head)
         if response is None:
@@ -225,4 +281,10 @@ async def check_quiz_answer(
             created_at=utc_now(),
         ),
     )
-    yield MentorDone(answer=verdict, sources=[source_of(article, await mentor.codex_approval())])
+    approval = await mentor.codex_approval()
+    yield QuizDone(
+        answer=verdict,
+        sources=[source_of(article, approval, asked.language)],
+        approved=approval.approves(article.chapter_number),
+        language=asked.language,
+    )

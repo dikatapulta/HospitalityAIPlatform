@@ -28,6 +28,8 @@ from hospitality.tools.alerter_metrics import (
     sum_server_errors,
 )
 from hospitality.tools.alerter_offsite import OffsiteProbe
+from hospitality.tools.alerter_operator_login import read_operator_logins
+from hospitality.tools.alerter_prearrival import read_form_overdue
 from hospitality.tools.alerter_raid import RaidProbe
 from hospitality.tools.alerter_retention import read_guest_text_ages
 from hospitality.tools.alerter_unaddressed import SeriesKey, read_unaddressed_escalations
@@ -55,6 +57,9 @@ class ProbeResult:
     staff_login_rate_limited_total: float | None
     # Неверные логины и пароли у входа персонала (issue #967); None — так же.
     staff_login_rejected_total: float | None
+    # Входы оператора платформы по исходу (spec 0097 §2); None — /metrics недоступен,
+    # исход без серии — ноль (tools/alerter_operator_login.py).
+    operator_logins: dict[str, float] | None
     # Возраст пульса воркера и глубина очереди outbox (issue #136).
     # Без умолчания `= None` намеренно: «нет данных» — это молчание алерта, и
     # забытое поле выключило бы линию тихо. Теперь оно ошибка mypy.
@@ -88,6 +93,8 @@ class ProbeResult:
     # Возраст старейшего текста гостя по тенантам (issue #410); None — /metrics
     # не ответил, пустой словарь — снимок стёрт (БД): оба — «не знаю».
     guest_text_ages: dict[str, float] | None
+    # Просрочка нестёртых анкет до заезда по тенантам (spec 0104 §6) — те же правила.
+    prearrival_form_overdue: dict[str, float] | None
     # Каталог бэкапов (issue #106); None — линия выключена (ALERT_BACKUP_DIR
     # пуст: dev, CI). Здесь, в отличие от полей выше, None НЕ значит «не знаю»:
     # «не знаю» про бэкап — это BackupProbe с readable=False, и он алертит.
@@ -153,6 +160,7 @@ def probe_application(
             server_error_total=None,
             staff_login_rate_limited_total=None,
             staff_login_rejected_total=None,
+            operator_logins=None,
             worker_heartbeat_age_seconds=None,
             outbox_pending_events=None,
             llm_budget_usage=[],
@@ -163,6 +171,7 @@ def probe_application(
             unaddressed_escalations=None,
             forgotten_requests=None,
             guest_text_ages=None,
+            prearrival_form_overdue=None,
             backup=backup,
             disk=disk,
             offsite=offsite,
@@ -200,6 +209,7 @@ def probe_from_metrics(
         server_error_total=sum_server_errors(metrics_text),
         staff_login_rate_limited_total=read_login_rate_limited(metrics_text),
         staff_login_rejected_total=read_login_rejected(metrics_text),
+        operator_logins=read_operator_logins(metrics_text),
         worker_heartbeat_age_seconds=read_gauge(metrics_text, "worker_heartbeat_age_seconds"),
         outbox_pending_events=read_gauge(metrics_text, "outbox_pending_events"),
         llm_budget_usage=read_llm_budget_usage(metrics_text),
@@ -210,6 +220,7 @@ def probe_from_metrics(
         unaddressed_escalations=read_unaddressed_escalations(metrics_text),
         forgotten_requests=read_forgotten_requests(metrics_text),
         guest_text_ages=read_guest_text_ages(metrics_text),
+        prearrival_form_overdue=read_form_overdue(metrics_text),
         backup=backup,
         disk=disk,
         offsite=offsite,

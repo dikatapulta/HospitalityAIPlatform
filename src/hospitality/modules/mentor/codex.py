@@ -18,6 +18,8 @@
   1) …                     подпункт последнего пункта
   Источник: …              документ-источник, обязателен, последней строкой статьи
   прочий текст             абзац статьи без номера
+  ##### Қазақша. …         казахский текст статьи (spec 0116 §3), сразу после «Источник:»,
+                           один на статью: та же разметка, последней строкой «Дереккөз: …»
 
 Ошибка разметки — `CodexMarkupError` с файлом и строкой: менеджер видит, что
 исправить («Файл 20_front_office.md, строка 41: статья 15 вместо 14»).
@@ -31,12 +33,19 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Final, NoReturn
 
+from hospitality.modules.mentor.codex_text import (
+    KK_HEADING,
+    KK_SOURCE,
+    CodexPoint,
+    CodexTranslation,
+    add_text_line,
+    render_body,
+)
+
 _HEADING = re.compile(r"^(#{1,4})\s+(.+)$")
 _SECTION = re.compile(r"^Раздел (\d+)\.\s+(.+)$")
 _CHAPTER = re.compile(r"^Глава (\d+)\.\s+(.+)$")
 _ARTICLE = re.compile(r"^Статья (\d+)(?:-(\d+))?\.\s+(.+)$")
-_POINT = re.compile(r"^(\d+)\.\s+(.+)$")
-_SUBPOINT = re.compile(r"^(\d+)\)\s+(.+)$")
 _SOURCE = re.compile(r"^Источник:\s*(.+)$")
 _META = re.compile(r"^([^:#>]{1,40}):\s+(.+)$")
 _APPROVED = re.compile(r"^Утверждена:\s*(.*)$", re.IGNORECASE)
@@ -67,13 +76,6 @@ class CodexMarkupError(ValueError):
 
 
 @dataclass
-class CodexPoint:
-    number: str  # "" — абзац без номера
-    text: str
-    subpoints: list[tuple[str, str]] = field(default_factory=list)
-
-
-@dataclass
 class CodexArticle:
     number: str  # «14» или «14-1»
     title: str
@@ -81,6 +83,7 @@ class CodexArticle:
     line: int
     points: list[CodexPoint] = field(default_factory=list)
     source: str = ""
+    kk: CodexTranslation | None = None  # блок «##### Қазақша.» (spec 0116 §3)
 
     @property
     def anchor(self) -> str:
@@ -89,11 +92,7 @@ class CodexArticle:
     @property
     def body(self) -> str:
         """Текст статьи без заголовка и источника — как он стоит в кодексе."""
-        lines: list[str] = []
-        for point in self.points:
-            lines.append(f"{point.number}. {point.text}" if point.number else point.text)
-            lines.extend(f"{number}) {text}" for number, text in point.subpoints)
-        return "\n".join(lines)
+        return render_body(self.points)
 
 
 @dataclass
@@ -274,7 +273,13 @@ class _Parser:
             return
         if self.article is None:
             self.fail("текст вне статьи")
-        self._add_text(self.article, line)
+        if self.article.kk is not None:
+            self._add_kk_text(self.article.number, self.article.kk, line)
+        elif self.article.source and (kk := KK_HEADING.match(line)):
+            # Только после «Источник:»: раньше такая строка — абзац, как до казахского блока.
+            self.article.kk = CodexTranslation(kk.group(1).strip(), self.line)
+        else:
+            self._add_text(self.article, line)
 
     def _add_text(self, article: CodexArticle, line: str) -> None:
         if article.source:
@@ -282,21 +287,22 @@ class _Parser:
         if source := _SOURCE.match(line):
             article.source = source.group(1).strip()
             return
-        if sub := _SUBPOINT.match(line):
-            if not article.points or not article.points[-1].number:
-                self.fail("подпункт «1)» без пункта «1.» перед ним")
-            subpoints = article.points[-1].subpoints
-            if int(sub.group(1)) != len(subpoints) + 1:
-                self.fail(f"подпункт {sub.group(1)}) вместо {len(subpoints) + 1})")
-            subpoints.append((sub.group(1), sub.group(2).strip()))
+        if problem := add_text_line(article.points, line):
+            self.fail(problem)
+
+    def _add_kk_text(self, number: str, kk: CodexTranslation, line: str) -> None:
+        """Строка казахского блока статьи (spec 0116 §3): разметка статьи, «Дереккөз:» последней."""
+        if KK_HEADING.match(line):
+            self.fail(f"у статьи {number} второй блок «Қазақша»")
+        if kk.source:
+            self.fail("«Дереккөз:» — последняя строка казахского блока")
+        if source := KK_SOURCE.match(line):
+            kk.source = source.group(1).strip()
             return
-        if point := _POINT.match(line):
-            expected = sum(1 for p in article.points if p.number) + 1
-            if int(point.group(1)) != expected:
-                self.fail(f"пункт {point.group(1)}. вместо {expected}.")
-            article.points.append(CodexPoint(point.group(1), point.group(2).strip()))
-            return
-        article.points.append(CodexPoint("", line))
+        if _SOURCE.match(line):
+            self.fail("в казахском блоке источник пишется строкой «Дереккөз: …»")
+        if problem := add_text_line(kk.points, line):
+            self.fail(problem)
 
     def _approve(self, chapter: CodexChapter, value: str) -> None:
         """Строка «Утверждена:» сразу под заголовком главы: дата и должность утвердившего."""
@@ -370,6 +376,9 @@ class _Parser:
                 article.line,
                 f"статья {article.number} длиннее {MAX_ARTICLE_CHARS} знаков — разделите её на две",
             )
+        if (kk := article.kk) is not None and (problem := kk.problem(MAX_ARTICLE_CHARS)):
+            problem = f"казахский блок статьи {article.number} {problem}"
+            raise CodexMarkupError(article.file_name, kk.line, problem)
         self.article = None
 
     def finish(self) -> Codex:

@@ -28,10 +28,11 @@ from hospitality.modules.sales.models import (
     InquiryKind,
     SalesMilestone,
 )
+from hospitality.modules.sales.payment_links import revoke_inquiry_links
 from hospitality.modules.sales.schemas import InquiryRead, InquiryUpdate, SalesActor, StatusChange
 from hospitality.modules.sales.service import build_read, check_roles, derive_kind, own_role
 from hospitality.modules.sales.status_journal import apply_status
-from hospitality.modules.sales.steps import can_transition
+from hospitality.modules.sales.steps import can_transition, is_open
 from hospitality.platform.sales_access import SalesDepartment, SalesPermission
 from hospitality.platform.sales_config import LOST_REASON_SAME_GROUP
 from hospitality.shared.db import session_scope, utc_now
@@ -102,7 +103,8 @@ async def _has_milestones(session: AsyncSession, inquiry_id: uuid.UUID) -> bool:
 async def change_inquiry_status(
     actor: SalesActor, inquiry_id: uuid.UUID, change: StatusChange
 ) -> InquiryRead:
-    """Сменить статус по таблице переходов; иначе 002. Причина отказа не из списка — 008."""
+    """Сменить статус по таблице переходов; иначе 002. Причина отказа не из списка — 008.
+    Запрос закрыт — ссылки на оплату его вех отзываются."""
     config = await sales_config(actor)
     if (
         change.lost_reason is not None
@@ -138,6 +140,8 @@ async def change_inquiry_status(
             ),
         )
         read = await build_read(session, actor, row)
+    if not is_open(change.status):
+        await revoke_inquiry_links(actor, inquiry_id, reason="inquiry_closed")
     logger.info(
         "sales.inquiry_status_changed",
         inquiry_id=str(inquiry_id),

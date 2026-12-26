@@ -5,7 +5,8 @@
 сотрудники (только руководителю), сегменты, причины отказа, «Не смогли продать». «Скачать Excel» —
 CSV, который Excel открывает двойным щелчком (канон `memos_archive_file.csv_bytes`), файл не
 хранится, выгрузка — строка журнала (`finance`). Данные — `modules/sales/api.py`; тексты —
-запись founder-review PR этой задачи.
+запись founder-review PR этой задачи. Блок «Отель и рынок» и «Загрузить отчёт о рынке» —
+`sales_market_view.py` (spec 0100 §8), выручка номеров по Opera — `sales_pms_view.py` (§2).
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import list_tenant_members
 from hospitality.shared.humanize import duration_label_ru
 from hospitality.staff_portal import memos_archive_file, memos_texts, sales
+from hospitality.staff_portal.sales_market_view import market_block, market_form
+from hospitality.staff_portal.sales_pms_view import production_section
 from hospitality.staff_portal.sales_views import base_path, day, hotel_today, money
 
 Q_IN_WORK: Final = "Что в работе"
@@ -163,6 +166,13 @@ async def overview_context(
             "staff": _staff(data.staff, names),
         },
         "plan_form": _plan_form(actor, members, department, data.month),
+        "market": market_block(
+            await sales_api.month_market_report(actor, department, data.month), config.tzinfo
+        ),
+        "market_form": market_form(actor, department),
+        "production": production_section(
+            await sales_api.month_production(actor, department, data.month), data, config
+        ),
     }
 
 

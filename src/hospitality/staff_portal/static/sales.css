@@ -101,3 +101,14 @@
 .sales-timeline-row:first-child { border-top: 0; }
 .sales-timeline-row p { margin: 0; }
 .sales-timeline-detail { white-space: pre-line; }
+
+/* «Ответ клиенту» — черновик от ИИ (spec 0098 §7, #1517). */
+.sales-draft { display: flex; flex-direction: column; gap: 8px; }
+.sales-draft textarea { width: 100%; }
+.sales-draft-seen { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--fs-sm); color: var(--muted); }
+
+/* «Новости города» (spec 0100 §7, #1524): заголовок-ссылка, оценка и действия строкой. */
+.sales-news p { margin: 0; overflow-wrap: anywhere; }
+.sales-news .sales-row-head a { min-width: 0; overflow-wrap: anywhere; }
+.sales-news-inquiry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.sales-news-inquiry .error { flex: 1 1 100%; }

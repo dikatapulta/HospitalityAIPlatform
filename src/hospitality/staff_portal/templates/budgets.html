@@ -1,0 +1,60 @@
+{# «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», «К оплате», «Сверка» и «Настройки»
+   контролёра, первые три — наблюдателя, экран подразделения. Контекст —
+   budgets_views.summary_context / purchases_context / to_pay_context / department_context,
+   budgets_reconcile.reconcile_context и budgets_settings.settings_context.
+   «Скачать Excel» (exports) — контролёру и наблюдателю, первый год — текущий. Формы лимита,
+   загрузки оплат и справочников — только контролёру (can_edit), «Новая закупка» —
+   распорядителю (new_purchase_href; форма — budget_purchase.html).
+   Контракт селекторов budgets.js: data-endpoint (адрес действий) / data-toggle=<имя> и
+   data-panel=<имя> (кнопка раскрывает панель) / data-budget-form (+data-path) — поля по name:
+   пустое — null, флажок — true/false, флажки data-many с одним name — список отмеченных,
+   поле data-money — сумма («150 000,50» → «150000.50») / data-form-status /
+   data-budget-post (data-path, data-confirm) — действие без формы, отказ — в data-post-status
+   своей data-post-scope, нет её — раздела / data-budget-upload (+data-path) — файл, ответ —
+   итог словами в data-import-note / data-remember — отметка «Запомнить» (_budgets_reconcile.html). #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ page_title }} · {{ tenant_name }}{% endblock %}
+{# Суммы от шести цифр в плитках и пять-шесть столбцов таблиц — страница широкая, как «Табель». #}
+{% block page_class %} page-wide{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/budgets.css?v={{ budgets_css_version }}">{% endblock %}
+{% block content %}
+<div class="budgets-page" data-endpoint="{{ actions_endpoint }}">
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{% if tab == "department" %}{{ department_name }}{% else %}{{ page_title }}{% endif %}</h1>
+    <p class="page-sub">{% if tab == "department" %}{{ page_title }} · {{ period_title }}{% else %}{{ page_sub }}{% endif %}</p>
+  </div>
+  {% if exports %}<a class="btn btn-outline" href="{{ exports[0].href }}" download>Скачать Excel</a>{% endif %}
+  {% if can_edit and tab == "summary" and departments %}
+  <button type="button" class="btn btn-outline" data-toggle="expenses" aria-expanded="false">{{ icon("upload", 18) }}Загрузить оплаты</button>
+  <button type="button" class="btn btn-outline" data-toggle="transfer" aria-expanded="false">{{ icon("handover", 18) }}Перенести между подразделениями</button>
+  <button type="button" class="btn btn-primary" data-toggle="limit" aria-expanded="false">{{ icon("plus", 18) }}Задать лимит</button>
+  {% endif %}
+  {% if new_purchase_href %}<a class="btn btn-primary" href="{{ new_purchase_href }}">{{ icon("plus", 18) }}Новая закупка</a>{% endif %}
+</header>
+{% if tabs %}
+<nav class="tabs" aria-label="Разделы бюджетов">
+  {% for item in tabs %}
+  <a class="tab" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% if tab == "summary" %}
+{% include "_budgets_summary.html" %}
+{% elif tab == "department" %}
+{% include "_budgets_department.html" %}
+{% elif tab == "purchases" %}
+{% from "_budgets_purchases.html" import purchase_table %}
+<section class="page-section">{{ purchase_table(purchases, complete_label, with_department=True) }}</section>
+{% elif tab == "to_pay" %}
+{% include "_budgets_to_pay.html" %}
+{% elif tab == "reconcile" %}
+{% include "_budgets_reconcile.html" %}
+{% else %}
+{% include "_budgets_settings.html" %}
+{% endif %}
+</div>
+<script src="/staff/static/budgets.js?v={{ budgets_js_version }}" defer></script>
+{% endblock %}

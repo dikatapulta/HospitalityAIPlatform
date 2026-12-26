@@ -5,9 +5,11 @@
 поиском и фильтром «Для кого» (`static/mentor_codex.js`), «Где ошибаются» —
 статистика «Тренировки» (`mentor_stats.py`), «Итоги экзаменов» — назначение экзамена и
 итоги по службам (`mentor_results.py`); назначенный экзамен у сотрудника — строка над
-вкладками и «Назначены вам» (`mentor_assignments.py`, spec 0072 §3). Данные — модуль
-`mentor`, ответы модели — `ai/mentor`; здесь — права, контекст страниц и тексты сотруднику
-по кодам ошибок (§7).
+вкладками и «Назначены вам» (`mentor_assignments.py`, spec 0072 §3). «Урок дня» и «Итоги
+уроков» (`mentor_lesson.py`, `mentor_lesson_results.py`, spec 0114) — только при флаге
+`TenantConfig.mentor_lesson_enabled`. Язык занятия «Русский · Қазақша» — `mentor_language.py`,
+слова на двух языках — `mentor_words.py` (spec 0116 §5). Данные — модуль `mentor`, ответы
+модели — `ai/mentor`; здесь — права, контекст страниц и тексты сотруднику по кодам ошибок (§7).
 
 Права (§6, docs/RBAC.md) — только `require_role` (P-12): вкладки чата и кодекса —
 любой уровень, «Где ошибаются» — старший и менеджер, имена в ней, «Обнулить»,
@@ -23,7 +25,6 @@ from __future__ import annotations
 import random
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import tzinfo
 from typing import Any, Final
 
 from fastapi import HTTPException, Request
@@ -41,9 +42,15 @@ from hospitality.shared.humanize import plural
 from hospitality.staff_portal import (
     ai_consent,
     mentor_assignments,
+    mentor_language,
+    mentor_lesson,
+    mentor_lesson_results,
     mentor_results,
     mentor_stats,
+    mentor_translation,
     mentor_unanswered,
+    mentor_voice,
+    mentor_words,
     queue,
 )
 from hospitality.staff_portal.ai_consent import AiSection
@@ -56,20 +63,24 @@ ConversationMode = mentor_api.ConversationMode
 # Вкладки в порядке полосы; «Где ошибаются» — старшему и менеджеру, итоги — менеджеру.
 TABS: Final = {
     "ask": "Спросить",
+    "lesson": mentor_lesson.TAB_TITLE,
     "quiz": "Тренировка",
     "exam": "Экзамен",
     "codex": "Кодекс",
     "stats": "Где ошибаются",
     "results": mentor_results.TAB_TITLE,
+    "lessons": mentor_lesson_results.TAB_TITLE,
     "unanswered": mentor_unanswered.TAB_TITLE,
 }
 _TEMPLATES: Final = {
     "ask": "mentor_chat.html",
+    "lesson": "mentor_lesson.html",
     "quiz": "mentor_chat.html",
     "exam": "mentor_chat.html",
     "codex": "mentor_codex.html",
     "stats": "mentor_stats.html",
     "results": "mentor_results.html",
+    "lessons": "mentor_lesson_results.html",
     "unanswered": "mentor_unanswered.html",
 }
 # Шапка раздела и пустой «Спросить» (#888; показаны основателю 08.11 в чате окна).
@@ -80,14 +91,10 @@ SUGGESTION_TEMPLATE: Final = "{title} — как действовать?"
 
 # Тексты сотруднику по кодам (spec 0048 §7; новые — FOUNDER_REVIEW_QUEUE 28.10).
 NO_CODEX_TEXT: Final = "Кодекс ещё не загружен — попросите менеджера."
-BUDGET_TEXT: Final = (
-    "Наставник на сегодня ответил на все вопросы, что мог. "
-    "Попробуйте завтра или спросите руководителя смены."
-)
-UNAVAILABLE_TEXT: Final = "Наставник сейчас не отвечает. Попробуйте через минуту."
-NO_QUESTION_TEXT: Final = "Этот вопрос уже проверен — нажмите «Новый вопрос»."
-CUT_TEXT: Final = "Ответ оборвался — задайте вопрос ещё раз."
-QUESTION_LABEL: Final = "Вопрос для тренировки"
+BUDGET_TEXT: Final = mentor_words.ERRORS[mentor_words.RU]["budget"]
+UNAVAILABLE_TEXT: Final = mentor_words.ERRORS[mentor_words.RU]["unavailable"]
+NO_QUESTION_TEXT: Final = mentor_words.ERRORS[mentor_words.RU]["closed"]
+CUT_TEXT: Final = mentor_words.QUIZ[mentor_words.RU]["cut"]
 NO_EXAM_QUESTION_TEXT: Final = "Этот вопрос экзамена уже не открыт — обновите страницу."
 
 # Экзамен (spec 0048 §12; показаны основателю 03.11 — docs/founder-review/). Тексты хода
@@ -128,7 +135,8 @@ def exam_intro(question_count: int, pass_percent: int) -> str:
 any_role: Final = staff_auth.require_role(StaffRole.STAFF, StaffRole.SENIOR, StaffRole.MANAGER)
 _senior_role: Final = staff_auth.require_role(StaffRole.SENIOR, StaffRole.MANAGER)
 manager_role: Final = staff_auth.require_role(StaffRole.MANAGER)
-_MANAGER_TABS: Final = frozenset({"results", "unanswered"})
+_MANAGER_TABS: Final = frozenset({"results", "lessons", "unanswered"})
+_LESSON_TABS: Final = frozenset({"lesson", "lessons"})
 
 
 def section_on(config: TenantConfig | None) -> bool:
@@ -153,7 +161,7 @@ async def require_section(staff: StaffContext) -> TenantConfig:
 
 def page_role(tab: str) -> Callable[[Request], Awaitable[StaffContext]]:
     """Зависимость прав вкладки (§6): «Где ошибаются» — старшему и менеджеру,
-    «Итоги экзаменов» и «Без ответа» — менеджеру (§12; spec 0110 §3.3)."""
+    «Итоги экзаменов», «Итоги уроков» и «Без ответа» — менеджеру (§12; spec 0110 §3.3)."""
     if tab in _MANAGER_TABS:
         return manager_role
     return _senior_role if tab == "stats" else any_role
@@ -171,19 +179,21 @@ def sees_names(staff: StaffContext) -> bool:
     return staff.role_key is StaffRole.MANAGER
 
 
-def error_text(error: AppError) -> str:
-    """Текст сотруднику по коду ошибки хода (§7); разметка кодекса — как есть."""
+def error_text(error: AppError, language: mentor_api.LearnerLanguage = mentor_words.RU) -> str:
+    """Текст сотруднику по коду ошибки хода (§7) — на языке занятия; разметка кодекса — как
+    есть."""
+    words = mentor_words.ERRORS[language]
     if error.code == mentor_api.ERR_MENTOR_CODEX_MISSING:
         return NO_CODEX_TEXT
     if error.code == mentor_api.ERR_MENTOR_NO_QUIZ_QUESTION:
-        return NO_QUESTION_TEXT
+        return words["closed"]
     if error.code == mentor_api.ERR_MENTOR_NO_EXAM_QUESTION:
         return NO_EXAM_QUESTION_TEXT
     if error.code == mentor_api.ERR_MENTOR_CODEX_MARKUP:
         return error.message
     if error.code in (gateway.ERR_AI_BUDGET_EXCEEDED, ERR_MENTOR_TURN_LIMIT):
-        return BUDGET_TEXT
-    return UNAVAILABLE_TEXT
+        return words["budget"]
+    return words["unavailable"]
 
 
 def base_path(tenant_slug: str) -> str:
@@ -195,8 +205,16 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
     if tab not in TABS:
         raise HTTPException(status_code=404)
     config = await require_section(staff)
+    lesson = await mentor_lesson.today_lesson(staff, config)
+    if lesson is None and tab in _LESSON_TABS:
+        raise HTTPException(status_code=404)
     path = base_path(staff.tenant_slug)
     assigned = await mentor_assignments.assigned_to_me(staff, config.tzinfo)
+    language = (
+        await mentor_language.lesson_language(staff.user_id, config)
+        if tab in mentor_language.LANGUAGE_TABS
+        else mentor_language.RUSSIAN_ONLY
+    )
     context: dict[str, Any] = {
         "tenant_name": staff.tenant_name,
         "tenant_slug": staff.tenant_slug,
@@ -204,25 +222,38 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
         "tabs": [
             {"key": key, "title": title, "href": path if key == "ask" else f"{path}/{key}"}
             for key, title in TABS.items()
-            if _tab_visible(key, staff.role_key)
+            if _tab_visible(key, staff.role_key) and (lesson is not None or key not in _LESSON_TABS)
         ],
         "codex_href": f"{path}/codex",
         "api": f"/staff/{staff.tenant_slug}/api/mentor",
         "no_codex_text": NO_CODEX_TEXT,
         "page_sub": PAGE_SUB,
         "exam_banner": mentor_assignments.banner(assigned, f"{path}/exam"),
-        **await flags_context(staff, tab),
+        "lesson_banner": (
+            None if tab == "lesson" else mentor_lesson.banner(lesson, f"{path}/lesson")
+        ),
+        **mentor_language.page_context(staff, language),
+        **await flags_context(staff, tab, language.chosen),
+        **await mentor_voice.page_context(staff, config, tab, language.chosen),
     }
     if tab in ("ask", "quiz"):
-        context.update(await _chat_context(staff, ConversationMode(tab), path))
+        mode = ConversationMode(tab)
+        context.update(await _chat_context(staff, config, mode, path, language.chosen))
+    elif tab == "lesson" and lesson is not None:
+        context.update(
+            await mentor_lesson.lesson_context(
+                staff, config, lesson, context["codex_href"], language.chosen
+            )
+        )
     elif tab == "exam":
         context.update(await _exam_context(staff, config, assigned))
     elif tab == "codex":
-        context.update(await _codex_context(staff, config.tzinfo))
-    elif tab == "results":
+        context.update(await _codex_context(staff, config, language.chosen))
+    elif tab in ("results", "lessons"):
         codex = await mentor_api.load_codex_document()
         outline = _topic_groups(codex) if codex else []
-        context.update(await mentor_results.results_context(staff, config, outline=outline))
+        results = mentor_results if tab == "results" else mentor_lesson_results
+        context.update(await results.results_context(staff, config, outline=outline))
     elif tab == "unanswered":
         context.update(await mentor_unanswered.unanswered_context(config.tzinfo))
     else:
@@ -233,13 +264,18 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
 
 
 async def _chat_context(
-    staff: StaffContext, mode: mentor_api.ConversationMode, path: str
+    staff: StaffContext,
+    config: TenantConfig,
+    mode: mentor_api.ConversationMode,
+    path: str,
+    chosen: mentor_api.LearnerLanguage,
 ) -> dict[str, Any]:
     """Лента диалога (вся, вместе с пересказанным в резюме) и источники под ответами.
 
     Под ответом — статьи, на которые он сослался и которые есть в нынешнем
     кодексе: после перезагрузки кодекса пропавшая статья из-под ответа уходит.
-    Вопрос «Тренировки» — ответ наставника без ссылок: источник выдал бы ответ.
+    Вопрос «Тренировки» — ответ наставника без ссылок: источник выдал бы ответ. У открытого
+    русского вопроса при выборе «Қазақша» — пометка, что перевода его статьи пока нет.
     """
     has_codex = await mentor_api.has_codex()
     conversation = await mentor_api.get_conversation(staff.user_id, mode)
@@ -249,6 +285,10 @@ async def _chat_context(
     approval = await mentor_api.codex_approval()
     quiz = mode is ConversationMode.QUIZ
     codex = await mentor_api.load_codex_document() if has_codex else None
+    words = mentor_words.QUIZ[chosen]
+    translated = await mentor_language.translated_sources(messages, articles, config)
+    question = await mentor_language.open_question(staff.user_id, config) if quiz else None
+    note = await mentor_language.question_not_translated(question, chosen)
     score = None
     if quiz:
         mine = await mentor_api.quiz_stats_by_user(user_ids=[staff.user_id])
@@ -257,11 +297,13 @@ async def _chat_context(
         "mode": mode.value,
         "has_codex": has_codex,
         "max_chars": MAX_MESSAGE_CHARS,
-        "cut_text": CUT_TEXT,
-        "unavailable_text": UNAVAILABLE_TEXT,
-        "question_label": QUESTION_LABEL,
+        "words": words,
+        "cut_text": words["cut"],
+        "unavailable_text": words["unavailable"],
+        "question_label": words["question_label"],
         "ask_placeholder": ASK_PLACEHOLDER,
-        "quiz_open": bool(conversation and conversation.quiz_question),
+        "quiz_open": question is not None,
+        "not_translated": mentor_language.note_text(chosen),
         "topic_groups": _topic_groups(codex) if quiz and codex else [],
         "suggestions": suggestions(codex) if mode is ConversationMode.ASK else [],
         "score": {
@@ -274,14 +316,16 @@ async def _chat_context(
             {
                 "role": "user" if m.role is mentor_api.MessageRole.USER else "bot",
                 "text": m.text,
-                "label": QUESTION_LABEL if quiz and _is_question(m) else None,
+                "label": words["question_label"] if quiz and _is_question(m) else None,
+                "note": mentor_words.NOT_TRANSLATED if note and m is messages[-1] else None,
                 "sources": [
-                    {
-                        "number": articles[n].number,
-                        "title": articles[n].title,
-                        "href": f"{path}/codex#{articles[n].anchor}",
-                        "unapproved": approval.marks(articles[n].chapter_number),
-                    }
+                    mentor_language.source_view(
+                        m,
+                        articles[n],
+                        codex_href=f"{path}/codex",
+                        approval=approval,
+                        translated=translated,
+                    )
                     for n in m.cited_articles
                     if n in articles
                 ],
@@ -345,6 +389,7 @@ async def _exam_context(
         "mode": "exam",
         "has_codex": has_codex,
         "max_chars": MAX_MESSAGE_CHARS,
+        "words": mentor_words.QUIZ[mentor_words.RU],
         "cut_text": CUT_TEXT,
         "unavailable_text": UNAVAILABLE_TEXT,
         "question_label": "",
@@ -411,14 +456,21 @@ def _topic_groups(codex: mentor_api.Codex) -> list[dict[str, Any]]:
     ]
 
 
-async def _codex_context(staff: StaffContext, zone: tzinfo) -> dict[str, Any]:
-    """Дерево кодекса для страницы и, менеджеру, — блок загрузки со сведениями."""
+async def _codex_context(
+    staff: StaffContext, config: TenantConfig, chosen: mentor_api.LearnerLanguage
+) -> dict[str, Any]:
+    """Дерево кодекса для страницы — статьи с проверенным переводом на языке `chosen` — и,
+    менеджеру, — блок загрузки со сведениями и при флаге казахского — кнопка вида «Перевод»
+    со сводкой (spec 0116 §4)."""
     codex = await mentor_api.load_codex_document()
+    zone = config.tzinfo
     context: dict[str, Any] = {
         "codex": codex,
         "can_upload": sees_names(staff),
         "uploaded": None,
         "approved_lines": approved_lines(codex) if codex else {},
+        "translation": await mentor_translation.codex_link(staff, config, codex),
+        **await mentor_language.codex_context(codex, chosen),
     }
     if sees_names(staff) and codex is not None:
         info = await mentor_api.get_codex()

@@ -26,6 +26,7 @@
     <div class="stay-badges">
       {% if card.overdue %}<span class="badge badge-overdue" data-overdue>Просрочен</span>{% endif %}
       {% if card.late_checkout %}<span class="badge badge-late" data-late{% if not card.late_checkout.note %} hidden{% endif %}>Поздний выезд</span>{% endif %}
+      {% if card.tails_href %}<a class="badge badge-overdue" href="{{ card.tails_href }}">хвост</a>{% endif %}
       <span class="badge num">Гостей: {{ card.guests_count }}</span>
     </div>
   </div>
@@ -52,6 +53,7 @@
         {%- if card.access_code %}{{ code_ready_hint }}{% else %}Код показан при заселении. Гость потерял листок — перевыпустите: старые код и QR погаснут.{% endif -%}
       </p>
       <p class="stay-bindings" data-bindings>Подключений: <span data-bindings-count>{{ card.bindings_count }}</span>{% if not card.bindings_count %} — ждём гостя…{% endif %}</p>
+      {% if card.entered_by_slip %}<p class="hint">Гость вошёл по листку брони</p>{% endif %}
       <button type="button" class="btn btn-secondary" data-action="print">Распечатать QR и код</button>
       <p class="hint">Листок для гостя: QR входа в чат (действует до выезда) и код заселения. Кода на экране нет — печатайте без него: по QR гость войдёт и так.</p>
     </section>

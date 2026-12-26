@@ -117,6 +117,31 @@ SELECT article_number, created_at FROM mentor_article_flags
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY created_at;
 ```
 
+И «Урок дня» — расписание повторений и уроки за 30 дней (таблицы — с миграции 0150):
+
+```sql
+SELECT article_number, step, correct_streak, due_on, last_grade, last_shown_on FROM mentor_lesson_items
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY article_number;
+SELECT lesson_on, articles FROM mentor_lesson_days
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY lesson_on;
+```
+
+И язык занятий, который выбрал сотрудник (таблица — с миграции 0159; строки нет — не выбирал,
+занятия по-русски):
+
+```sql
+SELECT language, updated_at FROM mentor_learner_settings
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+```
+
+И входы в кабинет с временем последнего действия (`last_acted_at` — с миграции 0154, пусто — вход
+старше неё):
+
+```sql
+SELECT created_at, last_used_at, last_acted_at FROM staff_sessions
+WHERE user_id = '<user_id>' ORDER BY created_at;
+```
+
 ## 4. Исправление имени
 
 Сотрудник работает — менеджер: «Сотрудники» → «Изменить» → «Имя» (#1335), строка «Изменено имя» ляжет
@@ -161,25 +186,45 @@ WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>' AND signer_name IS NOT
 ## 5. «Наставник» — удаляется всегда
 
 Согласие на ИИ-разделы даётся и отзывается по частям — пункт 2 бланка («Наставник», OpenAI),
-пункт 3 («Предложить идею» и «Оформить», Anthropic) и пункт 4 («Помощник», Anthropic)
+пункт 3 («Предложить идею» и «Оформить», Anthropic), пункт 4 («Помощник», Anthropic), пункт 5
+(«Голос в „Наставнике“», [spec 0110](../specs/0110-mentor-voice.md) §8) и пункт 6 («Предложить ответ»
+в «Продажах», Anthropic: черновики Сервис не хранит, удалять нечего)
 ([staff-notice.md](../legal/staff-notice.md)). Удалять — блок той части, которую отозвали или о
 которой просят; все — все блоки. Отзыв согласия
 менеджер отеля отмечает сам, сняв галочку в «Сотрудниках» ([spec 0082](../specs/0082-staff-ai-consent.md)
 §2.4): раздел закрывается сразу, а данные этим не удаляются — их удаляет этот параграф по его
 письменному указанию (§1). Сверить счётчики с §3.
 
-«Наставник»: диалоги «Спросить» и «Тренировки», оценки «Тренировки», экзамены
+«Наставник»: диалоги «Спросить», «Тренировки» и «Урока дня», оценки «Тренировки», экзамены
 ([spec 0048](../specs/0048-mentor.md) §12) и отметки «Неточность в статье»
 ([spec 0072](../specs/0072-mentor-exam-rollout.md) §6):
 
 ```sql
 BEGIN;
 DELETE FROM mentor_conversations WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>'
-  AND mode IN ('ask', 'quiz');
+  AND mode IN ('ask', 'quiz', 'lesson');
 DELETE FROM mentor_quiz_answers WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 DELETE FROM mentor_exam_attempts WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 DELETE FROM mentor_article_flags WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 COMMIT;
+```
+
+Расписание повторений и дни «Урока дня» ([spec 0114](../specs/0114-mentor-daily-lesson.md) §10) —
+отдельным блоком: таблицы есть с миграции 0150, и на более ранней версии ошибка «relation does not
+exist» откатила бы удаление выше:
+
+```sql
+BEGIN;
+DELETE FROM mentor_lesson_items WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_lesson_days WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+COMMIT;
+```
+
+Выбранный язык занятий ([spec 0116](../specs/0116-mentor-kazakh.md) §5) — тоже отдельно, таблица есть с
+миграции 0159; после удаления занятия идут по-русски, пока сотрудник не выберет язык снова:
+
+```sql
+DELETE FROM mentor_learner_settings WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 ```
 
 Вопрос «Спросить» без статьи («Без ответа», [spec 0110](../specs/0110-mentor-voice.md) §3.3) лежит без
@@ -191,6 +236,11 @@ SELECT id, created_at, question FROM mentor_unanswered
   WHERE tenant_id = '<tenant_id>' AND question ILIKE '%<слова из вопроса>%';
 DELETE FROM mentor_unanswered WHERE tenant_id = '<tenant_id>' AND id IN ('<id>', …);
 ```
+
+«Голос в „Наставнике“»: удалять нечего — звук не хранится, он стёрт вместе с запросом. Менеджер
+снимает галочку «Голос в „Наставнике“», и кнопки голоса пропадают со следующей страницы; «Наставник»
+текстом остаётся. Тексты голосовых ответов лежат обычными ответами «Тренировки» — блок «Наставник»
+выше, если сотрудник просит удалить и их. На запрос «что обо мне хранится» — тот же ответ.
 
 «Предложить идею»: разговоры об идее и интервью — карточки идей и итоги интервью уходят с ними
 каскадом ([spec 0071](../specs/0071-staff-ideas.md) §8):

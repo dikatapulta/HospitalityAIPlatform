@@ -48,6 +48,7 @@ from hospitality.modules.sales.money_schemas import (
     PaymentWaiver,
     RefundCreate,
 )
+from hospitality.modules.sales.payment_links import revoke_links_of
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.substitution import load_sales_actor
@@ -85,7 +86,7 @@ async def _read(session: AsyncSession, payment: SalesPayment) -> PaymentRead:
     return next(p for p in await payment_reads(session, [payment.inquiry_id]) if p.id == payment.id)
 
 
-async def _accepted_quote(session: AsyncSession, inquiry_id: uuid.UUID) -> uuid.UUID | None:
+async def accepted_quote(session: AsyncSession, inquiry_id: uuid.UUID) -> uuid.UUID | None:
     return await session.scalar(
         select(SalesQuote.id).where(
             SalesQuote.inquiry_id == inquiry_id, SalesQuote.status == QuoteStatus.ACCEPTED
@@ -106,7 +107,7 @@ async def add_payment(actor: SalesActor, inquiry_id: uuid.UUID, data: PaymentCre
             amount=data.amount,
             due_date=data.due_date,
             invoice_number=data.invoice_number,
-            quote_id=await _accepted_quote(session, row.id),
+            quote_id=await accepted_quote(session, row.id),
             created_by_user_id=actor.user_id,
         )
         session.add(payment)
@@ -138,8 +139,9 @@ async def update_payment(
     actor: SalesActor, payment_id: uuid.UUID, data: PaymentUpdate
 ) -> PaymentRead:
     """Поправить веху к получению: сумма, срок, номер счёта 1С. Подтверждённое не трогается:
-    сумма меньше подтверждённого — излишек становится переплатой (§3). Возврат так не правится —
-    новой вехой возврата (002)."""
+    сумма меньше подтверждённого — излишек становится переплатой (§3). Сумма или срок
+    изменились — ссылка на оплату вехи отзывается. Возврат так не правится — новой вехой
+    возврата (002)."""
     config = await sales_config(actor)
     if data.due_date is not None:
         _check_due(config, data.due_date)
@@ -150,14 +152,17 @@ async def update_payment(
         if payment.kind is PaymentKind.REFUND:
             raise invalid_transition("Refund is changed by a new refund")
         changes = data.model_dump(exclude_unset=True)
+        before = (payment.amount, payment.due_date)
         for field, value in changes.items():
             setattr(payment, field, value)
-        payment.quote_id = await _accepted_quote(session, row.id)
+        payment.quote_id = await accepted_quote(session, row.id)
         await session.flush()
         # Сумма до подтверждённого закрывает веху — шаг денег ставится сразу, а не при
         # следующем подтверждении.
         await sync_money_steps(session, actor, row)
         read = await _read(session, payment)
+    if (read.amount, read.due_date) != before:
+        await revoke_links_of(actor, [payment_id], reason="payment_updated")
     logger.info(
         "sales.payment_updated",
         payment_id=str(payment_id),
@@ -178,15 +183,24 @@ def refund_subject(inquiry_id: uuid.UUID, data: RefundCreate) -> ConfirmationSub
     )
 
 
-async def _refundable(
-    session: AsyncSession, actor: SalesActor, inquiry_id: uuid.UUID, data: RefundCreate
+async def refundable(
+    session: AsyncSession,
+    actor: SalesActor,
+    inquiry_id: uuid.UUID,
+    amount: Decimal | None,
+    *,
+    closed_too: bool = False,
 ) -> tuple[SalesInquiry, uuid.UUID | None]:
     """Запрос, по которому сотрудник вправе создать возврат: `confirm_payment`, запрос открыт
-    или в «Отказе», и полученного (за вычетом уже назначенных возвратов) хватает — иначе 044."""
+    или в «Отказе» (`closed_too` — в любом статусе: оплата по ссылке пришла после закрытия), и
+    полученного (за вычетом уже назначенных возвратов) хватает — иначе 044. Без суммы (повтор
+    возврата, который уже назначен) — только право и статус."""
     row = await load_inquiry(session, actor, inquiry_id)
     on_behalf_of = require(actor, SalesPermission.CONFIRM_PAYMENT, row.department)
-    if row.status is not InquiryStatus.LOST:
+    if row.status is not InquiryStatus.LOST and not closed_too:
         require_open(row)
+    if amount is None:
+        return row, on_behalf_of
     money = await money_of(session, actor, row)
     pending = sum(
         (
@@ -196,7 +210,7 @@ async def _refundable(
         ),
         Decimal(0),
     )
-    if data.amount > money.received - pending:
+    if amount > money.received - pending:
         raise money_conflict(ERR_SALES_REFUND_WITHOUT_MONEY, "Refund exceeds money received")
     return row, on_behalf_of
 
@@ -209,7 +223,7 @@ async def begin_add_refund(
     config = await sales_config(actor)
     _check_due(config, data.due_date)
     async with session_scope() as session:
-        await _refundable(session, actor, inquiry_id, data)
+        await refundable(session, actor, inquiry_id, data.amount)
     return await begin_confirmation(staff, refund_subject(inquiry_id, data))
 
 
@@ -224,7 +238,7 @@ async def add_refund(
     config = await sales_config(actor)
     _check_due(config, data.due_date)
     async with session_scope() as session:
-        await _refundable(session, actor, inquiry_id, data)
+        await refundable(session, actor, inquiry_id, data.amount)
     proof = await confirm_answer(staff, refund_subject(inquiry_id, data), answer)
     async with session_scope() as session:
         locked = await session.get(
@@ -232,14 +246,14 @@ async def add_refund(
         )
         if locked is None:
             raise not_found()
-        row, on_behalf_of = await _refundable(session, actor, inquiry_id, data)
+        row, on_behalf_of = await refundable(session, actor, inquiry_id, data.amount)
         payment = SalesPayment(
             inquiry_id=row.id,
             kind=PaymentKind.REFUND,
             amount=data.amount,
             due_date=data.due_date,
             memo_number=data.memo_number,
-            quote_id=await _accepted_quote(session, row.id),
+            quote_id=await accepted_quote(session, row.id),
             on_behalf_of_user_id=on_behalf_of,
             proof=proof.model_dump(mode="json"),
             created_by_user_id=actor.user_id,

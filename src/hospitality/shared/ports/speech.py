@@ -16,6 +16,7 @@ async-методами, исключения порта рядом, адапте
 from __future__ import annotations
 
 import enum
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar, Final, Literal, Protocol
 
@@ -134,6 +135,10 @@ class SpeechPort(Protocol):
       длиннее `MAX_SYNTHESIS_CHARS` — `ValueError`;
     - сервис не ответил — `SpeechUnavailableError`, занят — `SpeechBusyError`
       (её подкласс), а не пустой результат: вызывающий прячет кнопки голоса;
+    - `voices` — языки, на которых есть голос, и подпись голоса (имя, автор набора,
+      лицензия — CC BY требует показать её рядом); пустая подпись — показывать нечего.
+      Сервис не отвечает — пусто, без исключения. `synthesize` на языке без голоса —
+      `SpeechUnavailableError`; распознаванию голос не нужен (spec 0116 §7);
     - звук не пишется на диск и в журнал (ADR-035 п. 9);
     - `check` — health адаптера (FOUNDATION §8 правило 1): `True`, если сервис отвечает.
     """
@@ -145,6 +150,8 @@ class SpeechPort(Protocol):
     ) -> Transcript: ...
 
     async def synthesize(self, text: str, language: SpeechLanguage) -> SynthesizedSpeech: ...
+
+    async def voices(self) -> Mapping[SpeechLanguage, str]: ...
 
     async def check(self) -> bool: ...
 

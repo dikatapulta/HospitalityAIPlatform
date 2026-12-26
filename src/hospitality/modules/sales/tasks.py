@@ -38,7 +38,7 @@ from hospitality.modules.sales.access import (
     sales_config,
 )
 from hospitality.modules.sales.client_models import SalesClient
-from hospitality.modules.sales.models import SalesInquiry
+from hospitality.modules.sales.models import OUTBOUND_SOURCES, SalesInquiry
 from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.task_models import SalesTask, TaskRule
 from hospitality.modules.sales.task_schemas import (
@@ -51,7 +51,10 @@ from hospitality.modules.sales.task_schemas import (
 from hospitality.modules.sales.working_time import day_end, working_seconds
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.sales_access import SalesDepartment, SalesPermission
-from hospitality.platform.staff_sales_access import list_member_sales_access
+from hospitality.platform.staff_sales_access import (
+    list_member_sales_access,
+    load_member_sales_access,
+)
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.logging import get_logger
@@ -149,10 +152,20 @@ async def _department_of(
     if data.department is not None:
         require(actor, SalesPermission.WORK, data.department)
         return data.department, None
-    department = next((d for d in SalesDepartment if actor.can_edit(d)), None)
-    if department is None:
+    editable = [d for d in SalesDepartment if actor.can_edit(d)]
+    if not editable:
         raise forbidden("Sales access does not allow work")
-    return department, None
+    assignee = data.assignee_user_id
+    if assignee is not None and assignee != actor.user_id and len(editable) > 1:
+        # Задача другому без запроса и отдела: отдел, где автор назначает, а исполнитель
+        # работает, — иначе руководитель двух отделов получал 422 по первому из них.
+        access = await load_member_sales_access(assignee, current_tenant_id())
+        for department in editable:
+            if actor.can(SalesPermission.ASSIGN, department) and (
+                access is not None and access.can_edit(department)
+            ):
+                return department, None
+    return editable[0], None
 
 
 async def create_task(actor: SalesActor, data: TaskCreate) -> TaskRead:
@@ -330,10 +343,11 @@ async def mark_first_reply(
     if row.first_reply_at is not None:
         return False
     row.first_reply_at = at
-    hours = config.sales.working_hours
-    record_sales_first_reply(
-        row.department.value, working_seconds(row.received_at, at, hours, config.tzinfo)
-    )
+    if row.source not in OUTBOUND_SOURCES:
+        hours = config.sales.working_hours
+        record_sales_first_reply(
+            row.department.value, working_seconds(row.received_at, at, hours, config.tzinfo)
+        )
     await session.execute(
         update(SalesTask)
         .where(

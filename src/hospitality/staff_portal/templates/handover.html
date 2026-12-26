@@ -1,0 +1,138 @@
+{# Раздел «Передача смены» при включённом флаге отеля (spec 0103 §4, #1561): вкладки «Касса»,
+   «Хвосты» (_handover_tails.html, #1562) и «Прошлые смены» (старший ресепшена и менеджер). Контекст — handover_pages.cash_page,
+   бланк — _handover_cash.html, поведение — static/handover.js: [data-handover-cash]
+   (data-api — …/api/handover/{id}, data-paper-api, data-shift-date, data-shift-key),
+   data-id; [data-kind] — вид бланка (у подтянутой из Opera его нет), [data-action] — кнопки
+   (freeze | reopen | sign-on-paper | pass-on-paper | correct | pull-pms —
+   _handover_pms.html), data-print-href и ссылка «Печать» — лист печати
+   (handover_print.html, #1563), [data-correct-reason] — причина исправления после закрытия. Окно
+   подтверждения исправления — _memo_confirm.html (канон окна). Стили листа —
+   static/demo_handover.css (раскладка нынешнего бланка), свои — static/handover.css.
+   Подписи смены в программе (signatures, #1564): вкладка «Подписи» — _handover_signatures.html
+   и static/handover_signatures.js, над бланком — кто подписал (signer_rows). Подпись коллеги
+   на общем экране (#1565) — кнопка [data-action="sign-here"] (data-revision) и окно
+   _colleague_confirm.html, когда есть кому подписывать (`colleague`). #}
+{% extends "layout.html" %}
+{% block title %}Передача смены — {{ tenant_name }}{% endblock %}
+{% block brand %}Передача смены · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/demo_handover.css?v={{ demo_handover_css_version }}">
+<link rel="stylesheet" href="/staff/static/handover.css?v={{ handover_css_version }}">{% if tab == "tails" %}
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{# закрытое окно подтверждения скрывает он #}
+<link rel="stylesheet" href="/staff/static/handover_tails.css?v={{ handover_tails_css_version }}">{% endif %}{% endblock %}
+{% block page_class %} page-wide{% endblock %}
+{% block content %}
+{% import "_handover_pms.html" as opera %}
+<header class="page-head">
+  <div class="page-head-text">
+    <div class="handover-title"><h1>Передача смены</h1>{% if trial %}<span class="app-tag-demo">пробный</span>{% endif %}</div>
+    {% if tab == "tails" %}<p class="page-sub">Хвосты — то, что по номеру ещё не закрыто: оплата потом, депозит, ценности на хранении. Хвост живёт, пока его не закроют.</p>
+    {% else %}<p class="page-sub">Касса смены: впишите суммы — итоги и проверки посчитает программа.</p>{% endif %}
+  </div>
+</header>
+<nav class="tabs handover-tabs" aria-label="Передача смены">
+  <a class="tab" href="{{ base_href }}"{% if tab == "cash" %} aria-current="page"{% endif %}>Касса</a>
+  <a class="tab" href="{{ base_href }}?tab=tails"{% if tab == "tails" %} aria-current="page"{% endif %}>Хвосты</a>
+  {% if signatures %}<a class="tab" href="{{ base_href }}?tab=signatures"{% if tab == "signatures" %} aria-current="page"{% endif %}>Подписи</a>{% endif %}
+  {% if senior %}<a class="tab" href="{{ base_href }}?tab=history"{% if tab == "history" %} aria-current="page"{% endif %}>Прошлые смены</a>{% endif %}
+</nav>
+{% if tab == "tails" %}
+{% include "_handover_tails.html" %}
+{% elif tab == "signatures" %}
+{% include "_handover_signatures.html" %}
+{% elif tab == "history" %}
+<section class="card hs-history" aria-labelledby="hs-history-title">
+  <h2 class="section-title" id="hs-history-title">Прошлые смены</h2>
+  <p class="hint">Красная строка — проверка бланка «Не сходится» не сошлась: это сигнал проверить, а не вывод о виновном.</p>
+  {% if history %}
+  <div class="table-wrap">
+    <table class="hs-history-table">
+      <thead><tr><th scope="col">Дата</th><th scope="col">Смена</th><th scope="col">Состояние</th><th scope="col" class="num">Ред.</th><th scope="col" class="num">По карте не объяснено</th><th scope="col" class="num">Наличные к X-отчёту</th><th scope="col">Пометка</th></tr></thead>
+      <tbody>
+        {% for row in history %}
+        <tr{% if row.red %} class="hs-red"{% endif %}>
+          <td><a href="{{ base_href }}?{{ row.href_query }}">{{ row.date }}</a></td>
+          <td>{{ row.shift }}</td>
+          <td>{{ row.status }}</td>
+          <td class="num">{{ row.revision }}</td>
+          <td class="num">{{ row.card }}</td>
+          <td class="num">{{ row.cash }}</td>
+          <td>{{ row.corrected }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="hint">Передач смены в программе ещё нет.</p>
+  {% endif %}
+</section>
+{% else %}
+<div class="handover" data-handover-cash data-id="{{ handover.id }}" data-api="{{ api_href }}" data-paper-api="{{ paper_api_href }}" data-print-href="{{ print_href }}"
+     data-shift-date="{{ handover.shift_date.isoformat() }}" data-shift-key="{{ handover.shift_key }}"
+     data-msg-failed="Не сохранилось — проверьте сумму и попробуйте ещё раз."
+     data-msg-stale="Передача уже изменилась — обновляем страницу."
+     data-msg-note="У «Другого» есть сумма — напишите примечание."
+     data-msg-reason="Напишите причину исправления."
+     data-msg-pms="Отчёта оплат из Opera ещё не было — впишите суммы руками."
+     data-msg-signer-twice="Этот человек уже стоит в составе смены — выберите другого."
+     data-msg-signer="Этого сотрудника нет в списке ресепшена — выберите другого."
+     data-msg-roster="Выберите хотя бы одного, кто сдаёт смену, и одного, кто принимает.">
+  <section class="card handover-panel" aria-labelledby="hs-title">
+    <h2 class="section-title" id="hs-title">{{ shift_title }}</h2>
+    <p class="hs-status" data-status>{{ status_line }}</p>
+    {% if previous %}<p class="hint">Прошлая смена: <a href="{{ base_href }}?{{ previous.query }}">{{ previous.title }}</a></p>{% endif %}
+    {% if actions.edit %}
+    {% if pms.pulled %}{{ opera.kind_hint() }}{% else %}
+    <div class="handover-switch">
+      <span class="hint">Бланк</span>
+      <div class="tabs segmented" role="group" aria-label="Бланк">
+        {% for kind, label in kinds %}
+        <button type="button" class="tab segmented-option" data-kind="{{ kind.value }}" aria-pressed="{{ 'true' if handover.revision.kind == kind else 'false' }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    <p class="hint">Суммы — числом, например 484667,19, или сложением: 100+37. Поле сохраняется само, когда вы переходите к следующему; итоги и проверки считает программа. Остаток «не объяснено» фиксации не мешает.</p>
+    {% if roster_mode %}<p class="hint">Состав смены — внизу бланка, выбором из списка: «Сдают» по умолчанию — те, кто принял прошлую смену. Один человек стоит только на одной стороне.</p>{% endif %}
+    {% endif %}
+    {% if signer_rows %}
+    <div class="hs-signers" aria-label="Подписи в программе">
+      {% for side in signer_rows %}
+      <p class="hs-signers-side"><span class="hs-signers-title">{{ side.title }}:</span>
+        {% for person in side.people %}<span class="hs-signer{% if person.signed %} is-signed{% endif %}">{{ person.name }} — {{ person.state }}{% if person.remark %}: «{{ person.remark }}»{% endif %}</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      {% endfor %}
+      {% if handover.status.value == "frozen" %}<p class="hint">Каждый подписывает в своей сессии — со своего телефона: «Передача смены» → «Подписи». Смена закроется, когда подпишут хотя бы один сдающий и один принимающий.</p>{% endif %}
+      {% if awaits_me %}<p class="hint">Ваша подпись ждёт: <a href="{{ base_href }}?tab=signatures">Подписи</a></p>{% endif %}
+      {% if colleague %}<p class="hint">Телефона под рукой нет — подпишите на этом экране своим паролем; вход на компьютере не изменится.</p>
+      <button type="button" class="btn btn-secondary" data-action="sign-here" data-revision="{{ handover.signed_revision }}">{{ colleague.title }}</button>{% endif %}
+    </div>
+    {% endif %}
+    {% if handover.revision.correction_reason %}<p class="hint">Причина исправления: {{ handover.revision.correction_reason }}</p>{% endif %}
+    <p class="hint hint-alert" data-error role="status" hidden></p>
+    <div class="handover-actions">
+      {{ opera.button(pms) }}
+      {% if actions.freeze %}<button type="button" class="btn btn-primary" data-action="freeze">Зафиксировать и напечатать</button>{% endif %}
+      {% if actions.print %}<a class="btn btn-secondary" href="{{ print_href }}">Печать</a>{% endif %}
+      {% if actions.sign_on_paper %}<button type="button" class="btn btn-primary" data-action="sign-on-paper">Подписано на бумаге</button>{% endif %}
+      {% if actions.reopen %}<button type="button" class="btn btn-secondary" data-action="reopen">Исправить</button>{% endif %}
+      {% if actions.pass_on_paper %}<button type="button" class="btn btn-quiet" data-action="pass-on-paper" data-confirm-text="Отметить смену «Передана на бумаге»? Программа запишет, что эту смену передали без неё.">Передана на бумаге</button>{% endif %}
+      <a class="btn btn-quiet" href="{{ base_href }}/print/blank?kind={{ handover.revision.kind.value }}">Пустой бланк</a>
+    </div>
+    {% if actions.correct %}
+    <div class="form hs-correct">
+      <label for="hs-correct-reason">Исправить после закрытия — причина</label>
+      <textarea id="hs-correct-reason" rows="2" maxlength="300" data-correct-reason></textarea>
+      <p class="hint">Откроется новая редакция; прежняя останется, в списке смен — пометка «исправлено после закрытия». Нужно подтверждение ключом устройства или паролем.</p>
+      <button type="button" class="btn btn-secondary" data-action="correct">Исправить после закрытия</button>
+    </div>
+    {% endif %}
+  </section>
+  <div class="handover-sheets">
+    {% include "_handover_cash.html" %}
+  </div>
+</div>
+{% if actions.correct %}{% include "_memo_confirm.html" %}{% endif %}
+{% if colleague %}{% include "_colleague_confirm.html" %}{% endif %}
+<script src="/staff/static/handover.js?v={{ handover_js_version }}" defer></script>
+{% endif %}
+{% endblock %}

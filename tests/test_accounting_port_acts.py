@@ -25,7 +25,6 @@ from pypdf import PdfReader
 from hospitality.integrations.accounting import FakeAccountingAdapter, OneCXlsxAccountingAdapter
 from hospitality.integrations.accounting.act_form import COLUMN_HEADERS, FOOTNOTES, TITLE
 from hospitality.integrations.accounting.act_pdf import PDF_CONTENT_TYPE
-from hospitality.integrations.accounting.xlsx import XLSX_CONTENT_TYPE
 from hospitality.shared.ports.accounting.documents import (
     ActDocument,
     ActFileFormat,
@@ -33,6 +32,7 @@ from hospitality.shared.ports.accounting.documents import (
     ActParty,
 )
 from hospitality.shared.ports.accounting.port import AccountingPort
+from hospitality.shared.xlsx import XLSX_CONTENT_TYPE
 
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 # Число в PDF — текстом по-русски: «45 000,00», «1,5» (пробел у pypdf — обычный).

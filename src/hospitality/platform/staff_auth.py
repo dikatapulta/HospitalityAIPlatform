@@ -61,6 +61,7 @@ from hospitality.platform.timesheet_access import TimesheetAccess
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, hash_slot
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_staff_login
 from hospitality.shared.tenancy import current_tenant_id_or_none
@@ -252,6 +253,19 @@ async def find_hotel(slug: str) -> StaffHotel | None:
     return StaffHotel(tenant_id=tenant.id, slug=tenant.slug, name=tenant.name)
 
 
+async def sole_hotel() -> StaffHotel | None:
+    """Единственный отель сервера; отелей несколько или ни одного — None (spec 0115 §4).
+
+    На сервере одного отеля общий адрес входа — тоже его страница: значок «На экран „Домой“»
+    берётся с неё."""
+    async with platform_session_scope() as session:
+        tenants = (await session.scalars(select(Tenant).limit(2))).all()
+    if len(tenants) != 1:
+        return None
+    tenant = tenants[0]
+    return StaffHotel(tenant_id=tenant.id, slug=tenant.slug, name=tenant.name)
+
+
 async def login(
     tenant_id: uuid.UUID,
     staff_login: str,
@@ -271,7 +285,8 @@ async def login(
     Отказы: ERR-AUTH-012 (не тот формат — до поиска и без траты бюджета:
     пароль не проверялся, а формат не секрет), ERR-AUTH-001 (нет логина /
     неверный пароль — неразличимы, время выравнено), ERR-AUTH-005
-    (деактивирован), ERR-AUTH-006 (rate-limit). Каждый логин — новая сессия
+    (деактивирован), ERR-AUTH-006 (rate-limit), ERR-PLATFORM-015 (место argon2 не
+    освободилось — пароль не проверялся, бюджет цел). Каждый логин — новая сессия
     (второе устройство — норма); отзыв разом — деактивация.
 
     Бюджет попыток тратят только отказы ERR-AUTH-001 (`LoginAttempt.failed`,
@@ -286,6 +301,31 @@ async def login(
     """
     staff_login = require_login_format(staff_login)
     device_key = await known_device_key(device_token, tenant_id, staff_login)
+    # Место argon2 — до резерва попытки и до транзакции (staff_credentials, #1765):
+    # отказ «занято» не тратит бюджет и не держит соединение базы.
+    async with hash_slot(HashKind.ARGON2):
+        return await _login_in_slot(
+            tenant_id,
+            staff_login,
+            password,
+            client_ip=client_ip,
+            remember=remember,
+            device_token=device_token,
+            device_key=device_key,
+        )
+
+
+async def _login_in_slot(
+    tenant_id: uuid.UUID,
+    staff_login: str,
+    password: str,
+    *,
+    client_ip: str,
+    remember: bool,
+    device_token: str | None,
+    device_key: str | None,
+) -> StaffSessionGrant:
+    """Тело `login` под занятым местом argon2: резерв попытки, пароль, сессия."""
     attempt = await reserve_login_attempt(tenant_id, staff_login, client_ip, device_key=device_key)
     token = secrets.token_urlsafe(32)
     async with platform_session_scope() as session:
@@ -380,6 +420,9 @@ async def resolve_staff_session(token: str, *, background: bool = False) -> Acti
     истёкшую. Короткую продлевает только действие человека (`background=False`),
     запертую — ничто: отпирает новый вход. Запертая истекает через
     `staff_session_locked_ttl_hours` (#969).
+
+    `last_acted_at` двигает только действие человека, у любой сессии: по нему видно,
+    кто сегодня работал в кабинете сам (`staff_logins.staff_acted_since`).
     """
     async with platform_session_scope() as session:
         row = (
@@ -420,6 +463,13 @@ async def resolve_staff_session(token: str, *, background: bool = False) -> Acti
             and (now - staff_session.last_used_at).total_seconds() > refresh_seconds
         ):
             staff_session.last_used_at = now
+        # Отдельно от `last_used_at`: опрос открытой вкладки подвинул бы его раньше
+        # человека, и его действие отметки не оставило бы.
+        acted_at = staff_session.last_acted_at
+        if not background and (
+            acted_at is None or (now - acted_at).total_seconds() > refresh_seconds
+        ):
+            staff_session.last_acted_at = now
         return ActiveStaffUser(
             session_id=staff_session.id,
             user_id=user.id,
@@ -453,9 +503,10 @@ async def deactivate_user(user_id: uuid.UUID, *, actor_user_id: uuid.UUID) -> No
     подписи погашены (ADR-008 §8), непринятые приглашения уровней «Менеджер» и
     «Старший», выпущенные учёткой, отозваны (#970, `staff_invites.revoke_issued_invites`).
 
-    Действует на ВСЮ платформу, не на один тенант (v1: у пилота один отель;
-    пер-тенантный отзыв — это revoke membership, появится с RBAC v1, если
-    попросит сеть отелей). Аудит — лог-событие с actor; таблица аудита — RBAC v1.
+    Действует на ВСЮ платформу, не на один тенант: это право оператора платформы, а не
+    отеля (ADR-008 §1, ревизия 23.12.2026, #162). Кабинет отеля зовёт
+    `staff_removal.remove_from_hotel` — отзыв членства, а тело этой функции — только у
+    последнего отеля учётки. Аудит — лог-событие с actor; таблица аудита — RBAC v1.
     """
     async with platform_session_scope() as session:
         counts = await deactivate_user_in(session, user_id)

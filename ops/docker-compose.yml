@@ -35,6 +35,24 @@ services:
     volumes:
       - clamav_data:/var/lib/clamav
 
+  # Сервис речи «Наставника» (ADR-035) — только с `--profile speech` и SPEECH_BACKEND=local_http
+  # в .env. Модели — файлы каталога ops/speech/models (он под .gitignore), без них сервис
+  # отвечает «недоступен». Корень контейнера — только для чтения: звук на диск не ляжет.
+  # Устройство и проверка — ops/speech/README.md.
+  speech:
+    build:
+      context: ..
+      dockerfile: ops/speech/Dockerfile
+    profiles: ["speech"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    volumes:
+      - ./speech/models:/models:ro
+    # Только сеть без выхода наружу — как на контурах (docker-compose.staging.yml).
+    networks:
+      - speech
+
   app:
     build:
       context: ..
@@ -49,6 +67,9 @@ services:
       - /tmp:size=128m
     ports:
       - "${APP_PORT}:8000"
+    networks:
+      - default
+      - speech
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -76,6 +97,8 @@ services:
       GUEST_BIND_LINK_ISSUE_RATE_LIMIT_WINDOW_SECONDS: ${GUEST_BIND_LINK_ISSUE_RATE_LIMIT_WINDOW_SECONDS:-600}
       GUEST_BIND_LINK_CONSUME_RATE_LIMIT_ATTEMPTS: ${GUEST_BIND_LINK_CONSUME_RATE_LIMIT_ATTEMPTS:-60}
       GUEST_BIND_LINK_CONSUME_RATE_LIMIT_WINDOW_SECONDS: ${GUEST_BIND_LINK_CONSUME_RATE_LIMIT_WINDOW_SECONDS:-600}
+      GUEST_ARRIVAL_LINK_RATE_LIMIT_ATTEMPTS: ${GUEST_ARRIVAL_LINK_RATE_LIMIT_ATTEMPTS:-20}
+      GUEST_ARRIVAL_LINK_RATE_LIMIT_WINDOW_SECONDS: ${GUEST_ARRIVAL_LINK_RATE_LIMIT_WINDOW_SECONDS:-600}
       STAFF_SESSION_IDLE_TTL_DAYS: ${STAFF_SESSION_IDLE_TTL_DAYS:-30}
       STAFF_SESSION_ABSOLUTE_TTL_DAYS: ${STAFF_SESSION_ABSOLUTE_TTL_DAYS:-180}
       STAFF_SESSION_SHORT_IDLE_MINUTES: ${STAFF_SESSION_SHORT_IDLE_MINUTES:-15}
@@ -105,6 +128,7 @@ services:
       TELEGRAM_STAFF_CHAT_ID: ${TELEGRAM_STAFF_CHAT_ID:-}
       # Канал WhatsApp (spec 0102): умолчание false — вебхук 404.
       ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
+      ENABLE_ONLINE_PAYMENTS: ${ENABLE_ONLINE_PAYMENTS:-false}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
@@ -135,6 +159,10 @@ services:
       # Помощник в кабинете персонала (spec 0094 §5): пустая модель — кнопки нет.
       LLM_MODEL_STAFF_HELP: ${LLM_MODEL_STAFF_HELP:-}
       LLM_STAFF_HELP_DAILY_BUDGET_USD: ${LLM_STAFF_HELP_DAILY_BUDGET_USD:-3.0}
+      # «Предложить ответ» в «Продажах» (spec 0098 §7) и оценка новостей (spec 0100 §7, воркер):
+      # пустая модель — кнопки нет, новости без оценки.
+      LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
+      LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       # Режим «только консультации»: умолчание false — AI-инструмент создания
       # заявки не передаётся модели. Проброс нужен, чтобы стек умел ОБА режима:
       # без него переменная до контейнера не доходит (docs-drift H-2) и smoke
@@ -149,6 +177,12 @@ services:
       # Образец раздела «Продажи» (#1259): умолчание false.
       # «Сообщить о проблеме» (spec 0097): умолчание false.
       ENABLE_STAFF_PROBLEM_REPORT: ${ENABLE_STAFF_PROBLEM_REPORT:-false}
+      ENABLE_SALES_CALENDAR: ${ENABLE_SALES_CALENDAR:-false}
+      ENABLE_SALES_DRAFT: ${ENABLE_SALES_DRAFT:-false}
+      ENABLE_SALES_DRAFT_FROM_LETTER: ${ENABLE_SALES_DRAFT_FROM_LETTER:-false}
+      # «Новости города» «Продаж» (spec 0100 §7): вкладка — здесь, ленты и оценка — воркер.
+      ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
+      NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}
       # Пункты-ссылки «Наставник» и «Кодекс отеля» (issue #628): пусто — пунктов нет.
       DEMO_MENTOR_URL: ${DEMO_MENTOR_URL:-}
       DEMO_CODEX_URL: ${DEMO_CODEX_URL:-}
@@ -174,6 +208,9 @@ services:
       # Учёт подписки отеля (issue #1195, spec 0097 §2.6): команда оператора
       # `tools/billing`; умолчание false — команда отказывает. Читает только app.
       ENABLE_BILLING_LEDGER: ${ENABLE_BILLING_LEDGER:-false}
+      # Панель оператора платформы (issue #1194, spec 0097 §7): умолчание false — все
+      # `/operator/…` отвечают 404. Читает только app.
+      ENABLE_OPERATOR_PANEL: ${ENABLE_OPERATOR_PANEL:-false}
       # Раздел «Диалоги» (issue #767, spec 0067 §2.6): умолчание false — пункта нет;
       # гостевая копия — по подписанному допсоглашению. Читает только app.
       ENABLE_STAFF_CONVERSATIONS: ${ENABLE_STAFF_CONVERSATIONS:-false}
@@ -197,8 +234,19 @@ services:
       # Антивирус для PDF и DOCX гостя (spec 0075): локально — Fake (находит EICAR);
       # настоящий — `--profile antivirus` и VIRUS_SCAN_BACKEND=clamav в .env.
       VIRUS_SCAN_BACKEND: ${VIRUS_SCAN_BACKEND:-fake}
+      # Речь «Наставника» (ADR-035): локально — Fake; сервис речи — `--profile speech`
+      # и SPEECH_BACKEND=local_http в .env. Распознаёт и озвучивает только app.
+      SPEECH_BACKEND: ${SPEECH_BACKEND:-fake}
+      SPEECH_SERVICE_URL: ${SPEECH_SERVICE_URL:-http://speech:8000}
       # Погода и курс в ходе гостя (spec 0084 §4): умолчание false — блока нет.
       ENABLE_CONCIERGE_CITY: ${ENABLE_CONCIERGE_CITY:-false}
+      # «Отель и рынок» обзора «Продаж» (issue #1525, spec 0100 §8): умолчание false —
+      # блока и загрузки нет; гостевая копия — по слову основателя. Читает только app.
+      ENABLE_SALES_MARKET_REPORT: ${ENABLE_SALES_MARKET_REPORT:-false}
+      # «Ссылка на оплату» у вехи «Продаж» (issue #1528, spec 0100 §6): умолчание false —
+      # кнопки нет; работает только вместе с ENABLE_ONLINE_PAYMENTS. Гостевая копия — после
+      # настоящего адаптера и слова основателя. Читает только app.
+      ENABLE_SALES_PAYMENT_LINKS: ${ENABLE_SALES_PAYMENT_LINKS:-false}
       # Погода и официальный курс для консьержа (spec 0084): локально — Fake, без сети;
       # настоящие — WEATHER_BACKEND=met_norway, EXCHANGE_RATES_BACKEND=nbk в .env.
       WEATHER_BACKEND: ${WEATHER_BACKEND:-fake}
@@ -287,6 +335,7 @@ services:
       TELEGRAM_STAFF_CHAT_ID: ${TELEGRAM_STAFF_CHAT_ID:-}
       # Итог заявки гостю в WhatsApp и дожим ответа (spec 0102 §4) шлёт воркер.
       ENABLE_WHATSAPP: ${ENABLE_WHATSAPP:-false}
+      ENABLE_ONLINE_PAYMENTS: ${ENABLE_ONLINE_PAYMENTS:-false}
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       WHATSAPP_DAILY_OUTBOUND_LIMIT: ${WHATSAPP_DAILY_OUTBOUND_LIMIT:-500}
@@ -324,9 +373,18 @@ services:
       TIME_CLOCK_BACKEND: ${TIME_CLOCK_BACKEND:-fake}
       # Чтение ящиков и отправка писем отдела продаж (spec 0100 §3) — тот же адаптер, что у app.
       MAILBOX_BACKEND: ${MAILBOX_BACKEND:-fake}
+      # «Новости города» «Продаж» (spec 0100 §7): ленты читает воркер. Модели `sales` у локального
+      # воркера нет, как и ключа (tests/test_compose_env_passthrough.py): новости — без оценки.
+      ENABLE_SALES_NEWS: ${ENABLE_SALES_NEWS:-false}
+      NEWS_FEED_BACKEND: ${NEWS_FEED_BACKEND:-fake}
     depends_on:
       db:
         condition: service_healthy
+
+# Сеть сервиса речи (ADR-035 п. 9): без выхода наружу; в ней app и speech.
+networks:
+  speech:
+    internal: true
 
 volumes:
   db_data:

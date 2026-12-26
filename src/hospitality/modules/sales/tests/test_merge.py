@@ -24,6 +24,7 @@ from hospitality.modules.sales.models import (
     SalesPayment,
 )
 from hospitality.modules.sales.money_models import ReceiptDirection, ReceiptSource, SalesReceipt
+from hospitality.modules.sales.news_models import SalesNewsItem
 from hospitality.modules.sales.quote_models import SalesQuote
 from hospitality.modules.sales.task_models import SalesTask
 from hospitality.modules.sales.tests.conftest import (
@@ -35,6 +36,7 @@ from hospitality.modules.sales.tests.conftest import (
 )
 from hospitality.modules.sales.tests.test_timeline import add_letter, client_with_contact, note
 from hospitality.modules.sales.timeline_models import SalesMerge
+from hospitality.shared.config import get_settings
 from hospitality.shared.db import Base, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
@@ -389,3 +391,50 @@ async def test_duplicate_is_not_counted_in_overview(hotel: Hotel) -> None:
         )
     assert sum(bucket.count for bucket in overview.sources) == 1
     assert overview.lost_reasons == []
+
+
+async def test_news_inquiry_merges_with_the_client_letter(hotel: Hotel) -> None:
+    """Запрос из новости и письмо того же клиента (#1524): новость ведёт к остающемуся, а
+    ожидание клиента не пропадает — норма первого ответа идёт от его письма. Отдел уже писал
+    сам — источник прежний, ждать нечего."""
+    wrote_at = utc_now() - timedelta(hours=3)
+    with tenant_context(hotel.tenant_id):
+        async with session_scope() as session:
+            session.add(news := SalesNewsItem(**_NEWS))
+            await session.flush()
+            news_id = news.id
+        to_rooms = sales_api.NewsInquiry(department=sales_api.SalesDepartment.ROOMS)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("ENABLE_SALES_NEWS", "true")
+            get_settings.cache_clear()
+            found = await sales_api.create_inquiry_from_news(hotel.rooms, news_id, to_rooms)
+        get_settings.cache_clear()
+        letter = await create(hotel, rooms_inquiry(5, received_at=wrote_at), hotel.rooms)
+
+        await sales_api.merge_inquiries(hotel.rooms, found, letter.id)
+        kept = await sales_api.get_inquiry(hotel.rooms, found)
+        assert (kept.source, kept.received_at) == (sales_api.InquirySource.MAIL, wrote_at)
+        assert kept.awaits_first_reply
+
+        # Наоборот: остаётся письмо, новость второго запроса переходит к нему.
+        second = await create(hotel, rooms_inquiry(5), hotel.rooms)
+        result = await sales_api.merge_inquiries(hotel.rooms, second.id, found)
+        assert result.moved["sales_news_items"] == 1
+        async with session_scope() as session:
+            assert (await session.get_one(SalesNewsItem, news_id)).inquiry_id == second.id
+
+        written = await create(hotel, rooms_inquiry(5, source="news"), hotel.rooms)
+        await sales_api.record_first_reply(hotel.rooms, written.id)
+        other = await create(hotel, rooms_inquiry(5), hotel.rooms)
+        await sales_api.merge_inquiries(hotel.rooms, written.id, other.id)
+        kept = await sales_api.get_inquiry(hotel.rooms, written.id)
+        assert kept.source is sales_api.InquirySource.NEWS and not kept.awaits_first_reply
+
+
+_NEWS: dict[str, Any] = {
+    "source": "https://city.example.kz/rss",
+    "link": "https://city.example.kz/a",
+    "link_digest": "a" * 64,
+    "title": "Форум логистов",
+    "summary": "",
+}

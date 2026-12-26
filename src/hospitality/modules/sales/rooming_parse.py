@@ -239,8 +239,24 @@ def _duplicates(rows: Sequence[ParsedRow]) -> Iterable[RoomingRemark]:
         seen.add(key)
 
 
+class GuestNames(Protocol):
+    """Строка списка из базы или из файла: имя гостя и сосед по номеру."""
+
+    @property
+    def last_name(self) -> str: ...
+    @property
+    def first_name(self) -> str | None: ...
+    @property
+    def roommate(self) -> str | None: ...
+
+
 def rooms_needed(rows: Sequence[ParsedRow]) -> int:
-    """Номеров по списку: гости, названные соседями друг друга, — один номер. Сосед ищется
+    """Номеров по списку: гости, названные соседями друг друга, — один номер."""
+    return len(room_groups(rows))
+
+
+def room_groups(rows: Sequence[GuestNames]) -> list[list[int]]:
+    """Номера по списку — индексы строк гостей одного номера, по порядку строк. Сосед ищется
     по «фамилия имя», «имя фамилия» или по фамилии, если она в списке одна."""
     parent = list(range(len(rows)))
 
@@ -262,7 +278,10 @@ def rooms_needed(rows: Sequence[ParsedRow]) -> int:
         mates = names.get(" ".join(row.roommate.lower().replace("ё", "е").split()), set())
         if len(mates) == 1 and (mate := next(iter(mates))) != index:
             parent[root(index)] = root(mate)
-    return len({root(index) for index in range(len(rows))})
+    groups: dict[int, list[int]] = defaultdict(list)
+    for index in range(len(rows)):
+        groups[root(index)].append(index)
+    return sorted(groups.values(), key=lambda group: group[0])
 
 
 def content_hash(rows: Sequence[ParsedRow]) -> str:
@@ -284,6 +303,11 @@ def content_hash(rows: Sequence[ParsedRow]) -> str:
 
 def _stay(row: RowLike) -> tuple[str, date | None, date | None]:
     return ((row.room_type or "").casefold(), row.check_in, row.check_out)
+
+
+def same_guest(one: RowLike, other: RowLike) -> bool:
+    """Тот же гость с теми же типом номера и датами."""
+    return name_key(one) == name_key(other) and _stay(one) == _stay(other)
 
 
 @dataclass

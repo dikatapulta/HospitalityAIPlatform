@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 
 import pytest
 
@@ -17,6 +18,7 @@ from hospitality.ai import action_execution, orchestrator, unanswered_question
 from hospitality.ai.tools import cancel_service_request, create_service_request, escalate_to_staff
 from hospitality.channels.common import chat_limits, guest_turn
 from hospitality.channels.web import page, service
+from hospitality.channels.web.arrival import texts as arrival_texts
 
 # Буквы, которых нет в русском алфавите: по ним строку узнаёт как казахскую.
 _KK_LETTERS = re.compile("[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")
@@ -34,6 +36,23 @@ TEXTS: dict[str, str] = {
     "web: код не подошёл": service._CODE_REJECTED_TEXT,
     "web: много попыток": service._CODE_RATE_LIMITED_TEXT,
     "web: QR погашен": service._BINDLINK_EXPIRED_TEXT,
+    "ссылка заезда: ввод номера": arrival_texts.WELCOME,
+    "ссылка заезда: ждём вас": arrival_texts.expected_on("Hotel", date(2026, 12, 25)),
+    "ссылка заезда: чат после заселения": arrival_texts.CHAT_AFTER_CHECK_IN,
+    "ссылка заезда: заселения не видно": arrival_texts.NOT_IN_HOUSE,
+    "ссылка заезда: номер не совпал": arrival_texts.WRONG_ROOM,
+    "ссылка заезда: заперта": arrival_texts.LOCKED,
+    "ссылка заезда: погашена": arrival_texts.EXPIRED,
+    "анкета: приглашение": arrival_texts.FORM_INVITE,
+    "анкета: блок документа": arrival_texts.FORM_DOCUMENT,
+    "анкета: блок можно не заполнять": arrival_texts.FORM_DOCUMENT_OPTIONAL,
+    "анкета: фото не нужно": arrival_texts.FORM_NO_PHOTO,
+    "анкета: отправить ещё раз": arrival_texts.FORM_RESEND,
+    "анкета: спасибо": arrival_texts.FORM_SENT,
+    "анкета: не все поля": arrival_texts.FORM_INCOMPLETE,
+    "анкета: проверьте ответы": arrival_texts.FORM_INVALID,
+    "анкета: отель сменил": arrival_texts.FORM_CHANGED,
+    "анкета: день заезда наступил": arrival_texts.FORM_DAY_HAS_COME,
     "резерв: эскалация": action_execution._ESCALATION_TEXT,
     "резерв: отказ": orchestrator._DECLINED_TEXT,
     "резерв: факта нет": unanswered_question._UNANSWERED_TEXT,

@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from hospitality.platform import staff_push
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_push import MAX_SUBSCRIPTIONS_PER_MEMBER, StaffPushSubscription
 from hospitality.shared.db import session_scope
@@ -56,6 +57,20 @@ def _restore_web_push() -> Iterator[None]:
     previous = web_push_or_none()
     yield
     set_web_push(previous)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_pause() -> Iterator[None]:
+    """Пауза «Проверить» (#1744) здесь не ждётся — её стерегут тесты
+    `test_push_check_delay.py`. Своя MonkeyPatch, не фикстура `monkeypatch`:
+    довод — `_frozen_ratelimit_clock` в `tests/conftest.py`."""
+
+    async def instant(seconds: float) -> None:
+        return None
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(staff_push, "_pause", instant)
+        yield
 
 
 def _fake() -> _FakePush:

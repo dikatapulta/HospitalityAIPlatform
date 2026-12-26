@@ -21,7 +21,9 @@ CANONICAL: приём файла от гостя или персонала — �
 
 from __future__ import annotations
 
+import hashlib
 import uuid
+from contextlib import suppress
 from datetime import datetime
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, cast
@@ -42,13 +44,18 @@ from hospitality.platform.file_content import (
     decrypt_object,
     encrypt_object,
 )
+from hospitality.platform.file_icons import ICON_CONTENT_TYPE
 from hospitality.platform.file_rejections import (
     ERR_FILE_MACROS,
     ERR_FILE_TOO_LARGE,
     ERR_FILE_TYPE,
     rejection_error,
 )
-from hospitality.platform.file_sandbox import SandboxFailedError, prepare_upload_isolated
+from hospitality.platform.file_sandbox import (
+    SandboxFailedError,
+    prepare_upload_isolated,
+    render_icons_isolated,
+)
 from hospitality.shared.config import (
     InvalidFileEncryptionKeyError,
     file_encryption_key_bytes,
@@ -80,6 +87,7 @@ __all__ = [
     "delete_file",
     "file_response",
     "read_file",
+    "store_icons",
     "store_upload",
 ]
 
@@ -167,14 +175,7 @@ async def store_upload(
     try:
         prepared = await prepare_upload_isolated(purpose, data)
     except SandboxFailedError as exc:
-        record_file_operation("store", "error", "sandbox")
-        logger.warning(
-            "file_sandbox_failed",
-            error_code=ERR_FILE_STORAGE,
-            purpose=purpose.value,
-            detail=str(exc),
-        )
-        raise AppError(code=ERR_FILE_STORAGE, message=_RETRY_TEXT, status_code=503) from exc
+        raise _sandbox_failure(purpose, exc) from exc
     except FileRejectedError as exc:
         record_file_operation("store", "rejected", exc.reason)
         logger.info("file_rejected", purpose=purpose.value, reason=exc.reason, size_bytes=len(data))
@@ -212,6 +213,46 @@ async def read_file(file_id: uuid.UUID) -> StoredFile:
     data = await _plaintext(row, key, "read")
     record_file_operation("read", "ok")
     return StoredFile(meta=UploadedFileRead.model_validate(row), data=data)
+
+
+async def store_icons(
+    sign_file_id: uuid.UUID, background: str, *, uploaded_by_user_id: uuid.UUID | None = None
+) -> dict[str, uuid.UUID]:
+    """Собрать из знака отеля иконки приложения (spec 0115 §3); имя → id строки, PNG.
+
+    Файлы свои, поэтому без приёма и антивируса; рисует их песочница. Не легла одна —
+    удаляются и уже записанные: набор есть целиком или его нет.
+    """
+    key = _encryption_key("store")
+    sign = await read_file(sign_file_id)
+    try:
+        icons = await render_icons_isolated(sign.data, background)
+    except SandboxFailedError as exc:
+        raise _sandbox_failure(sign.meta.purpose, exc) from exc
+    stored: dict[str, uuid.UUID] = {}
+    try:
+        for name, data in icons.items():
+            icon_id = uuid.uuid4()
+            purpose = FilePurpose.CABINET_MARK.value
+            row = UploadedFile(
+                id=icon_id,
+                purpose=purpose,
+                storage_key=build_storage_key(current_tenant_id(), purpose, icon_id, "png"),
+                content_type=ICON_CONTENT_TYPE,
+                size_bytes=len(data),
+                sha256=hashlib.sha256(data).hexdigest(),
+                original_name=f"icon-{name}.png",
+                uploaded_by_user_id=uploaded_by_user_id,
+            )
+            await _write(row, data, key, "store")
+            stored[name] = icon_id
+    except BaseException:
+        for icon_id in stored.values():
+            with suppress(Exception):
+                await delete_file(icon_id)
+        raise
+    logger.info("cabinet_icons_stored", sign_file_id=str(sign_file_id), icons=len(stored))
+    return stored
 
 
 async def copy_file(file_id: uuid.UUID) -> UploadedFileRead:
@@ -377,6 +418,17 @@ def _encryption_key(operation: str) -> bytes:
         logger.warning("file_encryption_key_missing", error_code=ERR_FILE_KEY)
         raise AppError(code=ERR_FILE_KEY, message="Файлы сейчас недоступны.", status_code=503)
     return key
+
+
+def _sandbox_failure(purpose: FilePurpose, exc: SandboxFailedError) -> AppError:
+    record_file_operation("store", "error", "sandbox")
+    logger.warning(
+        "file_sandbox_failed",
+        error_code=ERR_FILE_STORAGE,
+        purpose=purpose.value,
+        detail=str(exc),
+    )
+    return AppError(code=ERR_FILE_STORAGE, message=_RETRY_TEXT, status_code=503)
 
 
 def _storage_failure(operation: str, file_id: uuid.UUID) -> AppError:

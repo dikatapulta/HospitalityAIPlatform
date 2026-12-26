@@ -39,6 +39,9 @@ managed-scraper.
   issue #410) — сторож обещания политики «тексты — 90 дней»; тем же путём:
   считает ретеншн (``channels/common/retention.py``), кладёт сюда
   ``set_guest_text_oldest_ages()``.
+- Просрочка нестёртых анкет до заезда по тенантам (``prearrival_form_overdue_seconds``,
+  spec 0104 §4, ERR-PREARRIVAL-013) — тем же путём: считает ``modules/prearrival``, кладёт
+  сюда ``set_prearrival_form_overdue()``.
 - Возраст последней синхронизации отметок табеля по тенантам (``time_clock_sync_age_seconds``,
   spec 0096 §8) — тем же путём: считает ``modules/timesheet``, кладёт сюда
   ``set_time_clock_sync_ages()``.
@@ -46,6 +49,13 @@ managed-scraper.
   (``sales_mailbox_sync_age_seconds``, issue #1516) — тем же путём: считает
   ``modules/sales``, кладёт сюда ``set_sales_mailbox_sync_ages()``; рядом счётчики
   ``sales_mailbox_sync_total`` и ``sales_mail_sent_total`` (ERR-SALES-050/051/005).
+- Возраст последних отчётов Opera для «Продаж» по тенантам и видам
+  (``sales_pms_report_age_seconds``, spec 0100 §2, #1522) — тем же путём: отчёт читает
+  ``modules/sales`` через порт PMS, кладёт сюда ``set_sales_pms_report_ages()`` (ERR-SALES-080).
+- Новости города (``sales_news_feeds_total``, ``sales_news_ratings_total``, spec 0100 §7,
+  #1524) — счётчики воркера: чтения лент зовёт ``modules/sales``, оценки — ``ai/sales``.
+- Письма клиентов, обезличенные перед моделью (``sales_letters_anonymized_total``, spec 0100
+  §10, #1530) — зовёт ``ai/sales/letter.py`` в приложении.
 - Невзятые дольше срока команды заявки по тенантам (``service_requests_forgotten``,
   issue #1050, ERR-OPS-025) — тем же путём: сроки служб — в конфиге тенанта,
   считает ``staff_portal/unclaimed_watch.py``, кладёт сюда ``set_forgotten_requests()``.
@@ -123,7 +133,8 @@ guest_rate_limited_total = Counter(
 guest_web_sessions_total = Counter(
     "guest_web_sessions_total",
     "Привязки веб-чата (spec 0027/0033): started | rejected — по коду; "
-    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9)",
+    "bind_started | bind_rejected — по QR-ссылке (доля путей — метрика §9); "
+    "arrival_started | arrival_rejected — по ссылке заезда (spec 0101)",
     labelnames=("tenant_id", "outcome"),
 )
 guest_consent_total = Counter(
@@ -166,6 +177,17 @@ staff_logins_total = Counter(
     "staff_logins_total",
     "Попытки входа в кабинет персонала (spec 0033 §9): ok | rejected | rate_limited",
     labelnames=("outcome",),
+)
+operator_logins_total = Counter(
+    "operator_logins_total",
+    "Попытки входа в панель оператора платформы (spec 0097 §2): ok | bad_code — пароль "
+    "верный, код из приложения нет | rejected; линия алертера ERR-OPS-027",
+    labelnames=("outcome",),
+)
+hash_busy_total = Counter(
+    "hash_busy_total",
+    "Отказы «занято»: дорогой хэш не дождался места (shared/hash_slots.py, #1765): argon2 | bcrypt",
+    labelnames=("kind",),
 )
 staff_checkins_total = Counter(
     "staff_checkins_total",
@@ -228,6 +250,55 @@ pms_snapshot_age_seconds = Gauge(
     "тенанта без снимков в выдаче нет",
     labelnames=("tenant_id",),
 )
+pms_arrivals_snapshot_age_seconds = Gauge(
+    "pms_arrivals_snapshot_age_seconds",
+    "Секунд с последнего принятого отчёта заездов Opera у отеля с Opera (spec 0101 §7); "
+    "отеля без отчётов в выдаче нет",
+    labelnames=("tenant_id",),
+)
+prearrival_invites_total = Counter(
+    "prearrival_invites_total",
+    "Приглашения к заезду (spec 0101 §7): created — новая бронь отчёта заездов | expired — "
+    "погасло (бронь пропала из двух отчётов или Stay не появился к концу дня arrival + 1)",
+    labelnames=("result",),
+)
+prearrival_bindings_total = Counter(
+    "prearrival_bindings_total",
+    "Входы по ссылке заезда со дня заезда (spec 0101 §7): ok | wrong_room | locked — ссылка "
+    "заперта или комната под лимитом | not_in_house — проживания брони нет | expired | "
+    "refused — код проживания перевыпущен",
+    labelnames=("result",),
+)
+prearrival_letters_total = Counter(
+    "prearrival_letters_total",
+    "Письма до заезда (spec 0101 §6): sent | failed — сервер отказал, будет повтор | unknown — "
+    "могло уйти, повтора нет | dry_run — ушло бы | не пишем, один раз на бронь: no_address | "
+    "opted_out | shared_address — адрес на трёх и более бронях",
+    labelnames=("result",),
+)
+prearrival_optouts_total = Counter(
+    "prearrival_optouts_total",
+    "Отказы от писем до заезда со страницы и одношаговой отпиской (spec 0101 §6)",
+)
+prearrival_matched_ratio = Gauge(
+    "prearrival_matched_ratio",
+    "Доля броней вчерашнего заезда, чьё проживание сверка увидела в день заезда (spec 0101 "
+    "§7, порог включения листков — 95 % за неделю); отеля без броней вчера в выдаче нет",
+    labelnames=("tenant_id",),
+)
+prearrival_forms_total = Counter(
+    "prearrival_forms_total",
+    "Анкеты до заезда (spec 0104 §6): submitted — гость отправил (повтор — ещё раз) | "
+    "transferred — внесена в Opera | discarded — не совпала с документом | expired — ответы "
+    "стёрты по сроку",
+    labelnames=("result",),
+)
+prearrival_form_overdue_seconds = Gauge(
+    "prearrival_form_overdue_seconds",
+    "Насколько самая старая нестёртая анкета до заезда пережила свой срок, секунд (spec 0104 "
+    "§4, §6); 0 — просроченных нет. Больше суток — алерт ERR-PREARRIVAL-013",
+    labelnames=("tenant_id",),
+)
 pms_report_uploads_total = Counter(
     "pms_report_uploads_total",
     "Файлы выгрузки Opera на маршруте загрузки (spec 0058 §2.4): accepted | duplicate — "
@@ -257,6 +328,12 @@ pms_availability_uploads_total = Counter(
     "pms_availability_uploads_total",
     "Файлы свободных номеров Opera на маршруте загрузки (spec 0059 §2.1): исходы — "
     "те же, что у pms_report_uploads_total; счётчик частоты у файла свой",
+    labelnames=("outcome",),
+)
+pms_arrivals_uploads_total = Counter(
+    "pms_arrivals_uploads_total",
+    "Отчёты заездов Opera на маршруте загрузки (spec 0101 §3): исходы — те же, что у "
+    "pms_report_uploads_total; счётчик частоты у файла свой",
     labelnames=("outcome",),
 )
 file_operations_total = Counter(
@@ -325,6 +402,39 @@ sales_quote_transitions_total = Counter(
     "approved | sent | accepted | declined | expired | replaced",
     labelnames=("tenant_id", "status"),
 )
+shift_handover_total = Counter(
+    "shift_handover_total",
+    "Передачи смены ресепшена (spec 0103 §9): frozen — редакция зафиксирована | "
+    "signed_on_paper — закрыта «Подписано на бумаге» | passed_on_paper — смена отмечена "
+    "«Передана на бумаге» | corrected_after_close — открыто исправление закрытой | "
+    "pulled_from_pms — суммы Opera подтянуты отчётом оплат (§7) | signed_out, signed_in — "
+    "подпись сдающего, принимающего | signed_in_program — закрыта подписями (#1564)",
+    labelnames=("tenant_id", "outcome"),
+)
+budget_purchases_settled_total = Counter(
+    "budget_purchases_settled_total",
+    "Закупки, разошедшиеся со своей запиской и доведённые сверкой воркера (spec 0093 §4): "
+    "approved | not_approved | memo_deleted; в норме — ноль",
+    labelnames=("tenant_id", "outcome"),
+)
+shift_handover_unexplained_total = Counter(
+    "shift_handover_unexplained_total",
+    "Зафиксированные редакции передачи смены с остатком: проверка по карте или по наличным "
+    "бланка «Не сходится» не ноль (spec 0103 §4)",
+    labelnames=("tenant_id",),
+)
+shift_tails_open = Gauge(
+    "shift_tails_open",
+    "Открытые хвосты передачи смены отеля (spec 0103 §5, §9) — после каждого шага, меняющего "
+    "их число; отеля без хвостов в выдаче нет",
+    labelnames=("tenant_id",),
+)
+shift_tails_departed_open_total = Counter(
+    "shift_tails_departed_open_total",
+    "Хвосты, чей гость выехал, а хвост не закрыт (spec 0103 §5, «Выезд»): отметка подписчика "
+    "выезда у отеля с чтением Opera",
+    labelnames=("tenant_id",),
+)
 sales_first_reply_seconds = Histogram(
     "sales_first_reply_seconds",
     "Время первого ответа на запрос отдела продаж в рабочих секундах отдела (spec 0098 §8–§9): "
@@ -353,6 +463,61 @@ sales_mail_sent_total = Counter(
     "sales_mail_sent_total",
     "Отправки писем отдела продаж воркером (spec 0100 §3): sent | failed — сервер отказал | "
     "unknown — связь оборвалась, письма в «Отправленных» не нашли (ERR-SALES-005)",
+    labelnames=("outcome",),
+)
+sales_pms_report_age_seconds = Gauge(
+    "sales_pms_report_age_seconds",
+    "Секунд с последнего принятого отчёта Opera для «Продаж» (spec 0100 §2): report — "
+    "availability_by_type | blocks | production; отчёта, который ещё не приходил, в выдаче нет",
+    labelnames=("tenant_id", "report"),
+)
+pms_sales_report_uploads_total = Counter(
+    "pms_sales_report_uploads_total",
+    "Отчёты Opera для «Продаж» на маршруте загрузки (spec 0100 §2): report — "
+    "availability_by_type | blocks | production; исходы — те же, что у "
+    "pms_report_uploads_total, disabled — ещё и раздел «Продажи» у отеля выключен",
+    labelnames=("report", "outcome"),
+)
+sales_market_reports_total = Counter(
+    "sales_market_reports_total",
+    "Загрузки отчёта о рынке руководителем отдела продаж (spec 0100 §8): stored | "
+    "unreadable — файл не разобран (ERR-SALES-060)",
+    labelnames=("outcome",),
+)
+sales_news_feeds_total = Counter(
+    "sales_news_feeds_total",
+    "Чтения лент новостей города (spec 0100 §7): read | failed (ERR-SALES-100)",
+    labelnames=("outcome",),
+)
+sales_letters_anonymized_total = Counter(
+    "sales_letters_anonymized_total",
+    "Письма клиентов перед моделью (spec 0100 §10): done — обезличено | failed — обезличиватель "
+    "не ответил, модели ничего не ушло (ERR-ANONYMIZER-001)",
+    labelnames=("outcome",),
+)
+sales_news_ratings_total = Counter(
+    "sales_news_ratings_total",
+    "Попытки оценить новость моделью (spec 0100 §7): useful | not_useful | unusable — ответ не "
+    "по форме | budget — дневной бюджет исчерпан | failed — модель не ответила (ERR-SALES-101)",
+    labelnames=("outcome",),
+)
+sales_payment_links_total = Counter(
+    "sales_payment_links_total",
+    "Ссылки на оплату вех «Продаж» (spec 0100 §6): issued — выпущена | refused — провайдер не "
+    "выдал | revoked — отозвана | revoke_failed — отозвать не вышло | paid — оплата пришла "
+    "поступлением | refunded — деньги вернул провайдер | refund_failed — провайдер не вернул",
+    labelnames=("tenant_id", "outcome"),
+)
+sales_accounting_files_total = Counter(
+    "sales_accounting_files_total",
+    "Листы «Продаж» для 1С (spec 0100 §5): kind — invoice «Данные счёта» | sale_lines «Строки "
+    "для акта»; outcome — exported | refused (ERR-SALES-090, 091)",
+    labelnames=("kind", "outcome"),
+)
+sales_rooming_files_total = Counter(
+    "sales_rooming_files_total",
+    "Файлы списка гостей группы для импорта в PMS (spec 0100 §2): outcome — exported | "
+    "refused (ERR-SALES-081)",
     labelnames=("outcome",),
 )
 staff_push_sends_total = Counter(
@@ -568,7 +733,8 @@ def record_guest_rate_limited(scope: str) -> None:
 
 def record_guest_web_session(outcome: str) -> None:
     """Учесть исход привязки веб-чата: started | rejected (код, spec 0027),
-    bind_started | bind_rejected (QR-ссылка, spec 0033 §6).
+    bind_started | bind_rejected (QR-ссылка, spec 0033 §6), arrival_started |
+    arrival_rejected (ссылка заезда, spec 0101 §4).
 
     Тенант — из контекста (P-4), как ``record_guest_rate_limited``.
     """
@@ -641,6 +807,12 @@ def record_telegram_reply_undelivered(outcome: str) -> None:
     telegram_replies_undelivered_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
 
 
+def record_hash_busy(kind: str) -> None:
+    """Учесть отказ «занято» дорогого хэша (зовёт shared/hash_slots.py): без тенанта —
+    место общее на процесс, отказ касается всех отелей разом."""
+    hash_busy_total.labels(kind=kind).inc()
+
+
 def record_staff_login(outcome: str) -> None:
     """Учесть попытку входа в кабинет (зовёт platform/staff_auth.login).
 
@@ -650,6 +822,14 @@ def record_staff_login(outcome: str) -> None:
     PR D серии.
     """
     staff_logins_total.labels(outcome=outcome).inc()
+
+
+def record_operator_login(outcome: str) -> None:
+    """Учесть попытку входа оператора платформы (зовёт platform/operator_auth).
+
+    Без лейбла тенанта: у входа оператора отеля нет. Уведомление основателю о входе
+    оператора — линия алертера по этому счётчику (spec 0097 §2), а не outbox."""
+    operator_logins_total.labels(outcome=outcome).inc()
 
 
 def record_staff_checkin() -> None:
@@ -800,6 +980,48 @@ def record_sales_quote_transition(status: str) -> None:
     sales_quote_transitions_total.labels(tenant_id=tenant_label, status=status).inc()
 
 
+def record_sales_payment_link(outcome: str) -> None:
+    """Учесть исход ссылки на оплату вехи (зовёт modules/sales, spec 0100 §6)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    sales_payment_links_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def record_shift_handover(outcome: str) -> None:
+    """Учесть шаг передачи смены (зовёт modules/shift_handover, spec 0103 §9)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_handover_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def record_shift_handover_unexplained() -> None:
+    """Учесть зафиксированную редакцию с остатком в проверке (spec 0103 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_handover_unexplained_total.labels(tenant_id=tenant_label).inc()
+
+
+def record_budget_purchase_settled(outcome: str) -> None:
+    """Учесть закупку, которую довела сверка воркера (зовёт staff_portal, spec 0093 §4)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    budget_purchases_settled_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def set_shift_tails_open(count: int) -> None:
+    """Число открытых хвостов отеля (зовёт modules/shift_handover, spec 0103 §9)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_tails_open.labels(tenant_id=tenant_label).set(count)
+
+
+def record_shift_tails_departed_open(count: int = 1) -> None:
+    """Учесть хвосты, оставшиеся открытыми при выезде гостя (spec 0103 §5)."""
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    shift_tails_departed_open_total.labels(tenant_id=tenant_label).inc(count)
+
+
 def record_sales_first_reply(department: str, seconds: float) -> None:
     """Учесть первый ответ на запрос (зовёт modules/sales, spec 0098 §8): рабочие секунды."""
     tenant_id = current_tenant_id_or_none()
@@ -825,6 +1047,53 @@ def record_sales_mailbox_sync(outcome: str) -> None:
 def record_sales_mail_sent(outcome: str) -> None:
     """Учесть исход отправки письма отдела продаж (spec 0100 §3): sent | failed | unknown."""
     sales_mail_sent_total.labels(outcome=outcome).inc()
+
+
+def record_pms_sales_report_upload(report: str, outcome: str) -> None:
+    """Учесть запрос на маршрут отчёта Opera для «Продаж» (spec 0100 §2); без тенанта."""
+    pms_sales_report_uploads_total.labels(report=report, outcome=outcome).inc()
+
+
+def set_sales_pms_report_ages(ages: Mapping[tuple[str, str], float]) -> None:
+    """Заменить возраст отчётов Opera для «Продаж» целиком: (тенант, вид) → секунды.
+
+    Отчёт читает `modules/sales` через порт PMS — kernel его не видит (R-5): зовётся
+    обновлятором, подключённым композиционным корнем.
+    """
+    sales_pms_report_age_seconds.clear()
+    for (tenant_label, report), age in ages.items():
+        sales_pms_report_age_seconds.labels(tenant_id=tenant_label, report=report).set(age)
+
+
+def record_sales_market_report(outcome: str) -> None:
+    """Учесть загрузку отчёта о рынке (spec 0100 §8): stored | unreadable."""
+    sales_market_reports_total.labels(outcome=outcome).inc()
+
+
+def record_sales_letter_anonymized(outcome: str) -> None:
+    """Учесть обезличивание письма клиента (spec 0100 §10): done | failed."""
+    sales_letters_anonymized_total.labels(outcome=outcome).inc()
+
+
+def record_sales_news_feed(outcome: str) -> None:
+    """Учесть чтение ленты новостей (spec 0100 §7): read | failed."""
+    sales_news_feeds_total.labels(outcome=outcome).inc()
+
+
+def record_sales_news_rating(outcome: str) -> None:
+    """Учесть попытку оценить новость (spec 0100 §7): useful | not_useful | unusable |
+    budget | failed."""
+    sales_news_ratings_total.labels(outcome=outcome).inc()
+
+
+def record_sales_accounting_file(kind: str, outcome: str) -> None:
+    """Учесть лист для 1С (spec 0100 §5): invoice | sale_lines; exported | refused."""
+    sales_accounting_files_total.labels(kind=kind, outcome=outcome).inc()
+
+
+def record_sales_rooming_file(outcome: str) -> None:
+    """Учесть файл списка гостей для PMS (spec 0100 §2): exported | refused."""
+    sales_rooming_files_total.labels(outcome=outcome).inc()
 
 
 def set_sales_mailbox_sync_ages(ages: Mapping[tuple[str, str], float]) -> None:
@@ -983,6 +1252,11 @@ def record_pms_availability_upload(outcome: str) -> None:
     pms_availability_uploads_total.labels(outcome=outcome).inc()
 
 
+def record_pms_arrivals_upload(outcome: str) -> None:
+    """Учесть один запрос на маршрут отчёта заездов Opera (spec 0101 §3); без тенанта."""
+    pms_arrivals_uploads_total.labels(outcome=outcome).inc()
+
+
 def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     """Заменить возраст снимков целиком: тенант → секунды (обновлятор scrape, spec 0058).
 
@@ -992,6 +1266,63 @@ def set_pms_snapshot_ages(ages: Mapping[str, float]) -> None:
     pms_snapshot_age_seconds.clear()
     for tenant_label, age in ages.items():
         pms_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
+
+
+def set_pms_arrivals_snapshot_ages(ages: Mapping[str, float]) -> None:
+    """Заменить возраст отчётов заездов целиком: тенант → секунды (обновлятор scrape).
+
+    Считает `modules/prearrival` через порт PMS (spec 0101 §7) — kernel его не видит (R-5).
+    """
+    pms_arrivals_snapshot_age_seconds.clear()
+    for tenant_label, age in ages.items():
+        pms_arrivals_snapshot_age_seconds.labels(tenant_id=tenant_label).set(age)
+
+
+def record_prearrival_invites(result: str, count: int) -> None:
+    """Учесть приглашения к заезду одного исхода (spec 0101 §7): created | expired."""
+    if count:
+        prearrival_invites_total.labels(result=result).inc(count)
+
+
+def record_prearrival_letters(result: str, count: int) -> None:
+    """Учесть письма до заезда одного исхода (spec 0101 §6–§7); отель — в логе."""
+    prearrival_letters_total.labels(result=result).inc(count)
+
+
+def record_prearrival_optout() -> None:
+    """Учесть новый отказ от писем до заезда (spec 0101 §6)."""
+    prearrival_optouts_total.inc()
+
+
+def record_prearrival_binding(result: str) -> None:
+    """Учесть вход по ссылке заезда (spec 0101 §7); без лейбла тенанта — отель в логе."""
+    prearrival_bindings_total.labels(result=result).inc()
+
+
+def record_prearrival_form(result: str) -> None:
+    """Учесть анкету до заезда (spec 0104 §6); без лейбла тенанта — отель в логе."""
+    prearrival_forms_total.labels(result=result).inc()
+
+
+def set_prearrival_form_overdue(overdue: Mapping[str, float]) -> None:
+    """Заменить просрочку анкет целиком: тенант → секунды (обновлятор scrape, spec 0104 §6).
+
+    Считает `modules/prearrival` — kernel его не видит (R-5). Правило
+    ``set_guest_text_oldest_ages``: пустой снимок стирает метрику — «не знаю».
+    """
+    prearrival_form_overdue_seconds.clear()
+    for tenant_label, seconds in overdue.items():
+        prearrival_form_overdue_seconds.labels(tenant_id=tenant_label).set(seconds)
+
+
+def set_prearrival_matched_ratios(ratios: Mapping[str, float]) -> None:
+    """Заменить долю совпадений заездов целиком: тенант → доля (прогон сверки заездов).
+
+    Считает её `modules/prearrival` — kernel его не видит (R-5), поэтому зовёт сама сверка.
+    """
+    prearrival_matched_ratio.clear()
+    for tenant_label, ratio in ratios.items():
+        prearrival_matched_ratio.labels(tenant_id=tenant_label).set(ratio)
 
 
 def set_time_clock_sync_ages(ages: Mapping[str, float]) -> None:

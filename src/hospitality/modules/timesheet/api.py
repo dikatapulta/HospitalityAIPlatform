@@ -24,7 +24,7 @@ from hospitality.modules.timesheet.errors import (
     ERR_TIMESHEET_NOT_FOUND,
     ERR_TIMESHEET_NUMBER_TAKEN,
 )
-from hospitality.modules.timesheet.export import absence_codes, export_month
+from hospitality.modules.timesheet.export import absence_codes, export_month, months_with_days
 from hospitality.modules.timesheet.files import (
     MAX_LISTED_DISCREPANCIES,
     file_is_source,
@@ -196,6 +196,7 @@ __all__ = [
     "map_clock_id",
     "month_journal",
     "month_state",
+    "months_with_days",
     "recalculate_days",
     "reconcile_clock_file",
     "reconcile_manual_totals",

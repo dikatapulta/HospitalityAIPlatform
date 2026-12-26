@@ -47,6 +47,7 @@
       var envelope = (data && data.error) || {};
       var failure = new Error(envelope.code || String(response.status));
       failure.code = envelope.code;
+      failure.text = envelope.message || "";
       failure.reason = envelope.details && envelope.details[0] ? envelope.details[0].reason : null;
       throw failure;
     }
@@ -67,6 +68,12 @@
     if (error.code === "ERR-MEMO-002" && error.reason === "outdated") return msg.msgRevisionChanged;
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
     if (error.code === "ERR-FILES-005") return msg.msgUnreadable;
+    // Анкета до заезда (spec 0104 §5): тексты — только на её карточке.
+    if (error.code === "ERR-PREARRIVAL-011") return msg.msgFormClosed;
+    if (error.code === "ERR-PREARRIVAL-012") return msg.msgFormChanged;
+    // Закупка (spec 0093 §4): отказ бюджета — словами сервера, он откатил и отправку.
+    if (/^ERR-BUDGET-/.test(error.code || "") && error.text) return error.text;
+    if ((error.reason === "no_signer" || error.reason === "purchase_form") && error.text) return error.text;
     if (error.code === "ERR-PLATFORM-002" && error.reason === "comment_required") {
       return msg.msgCommentRequired;
     }
