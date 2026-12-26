@@ -1,7 +1,7 @@
 """budgets: оплаты из учётной системы и сопоставление её названий
 
 Revision ID: 0158
-Revises: 0156
+Revises: 0157
 Create Date: 2026-12-25
 
 Spec 0093 §3, §7 (issue #1317, PR 5 серии), модуль `budgets`:
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0158"
-down_revision = "0156"
+down_revision = "0157"
 branch_labels = None
 depends_on = None
 
