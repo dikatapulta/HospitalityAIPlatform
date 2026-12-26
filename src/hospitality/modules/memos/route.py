@@ -87,6 +87,16 @@ def waiting_rows(rows: Iterable[MemoSignature], stage: int | None) -> list[MemoS
     ]
 
 
+def signed_ids(rows: Iterable[MemoSignature]) -> list[uuid.UUID]:
+    """Подписавшие получатели, каждый один раз: в шаблоне один человек бывает на двух шагах."""
+    signed = (
+        row.user_id
+        for row in rows
+        if row.role is SignatureRole.SIGNER and row.response is SignatureResponse.SIGNED
+    )
+    return list(dict.fromkeys(signed))
+
+
 def next_stage(rows: Iterable[MemoSignature], after: int) -> int | None:
     """Ближайший этап маршрута после `after`; None — `after` был последним."""
     later = [
