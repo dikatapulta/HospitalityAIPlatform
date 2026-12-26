@@ -62,7 +62,7 @@ from hospitality.modules.memos.revision_schemas import (
     RevisionStepRead,
     RevisionTaskRead,
 )
-from hospitality.modules.memos.route import waiting_rows
+from hospitality.modules.memos.route import signed_ids, waiting_rows
 from hospitality.modules.memos.schemas import (
     ArchiveExportRead,
     MemoBox,
@@ -361,6 +361,7 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
             addressee_id=memo.addressee_id,
             current_stage=memo.current_stage,
             waiting_ids=[row.user_id for row in waiting],
+            signed_ids=signed_ids(rows),
             last_asker_id=last_asker,
             ack_waiting_ids=(
                 [row.user_id for row in acks if row.acknowledged_at is None]
