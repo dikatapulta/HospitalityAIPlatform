@@ -1,8 +1,9 @@
 """«К оплате» (spec 0093 §7): одобренные закупки, оплаченные не полностью, — бухгалтерии.
 
 Бухгалтер вписывает номер записки в назначение платежа: по нему оплата вернётся к закупке
-(PR 5 серии). До загрузки оплат «осталось» равно сумме, а из списка закупку убирает «Закупка
-завершена». Период не важен: долг прошлого месяца — тоже долг.
+(`expenses.py`). «Осталось» — сумма минус привязанные оплаты; оплаченная полностью закрывается
+сама при загрузке, завершённую убирает «Закупка завершена». Период не важен: долг прошлого
+месяца — тоже долг.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.budgets.access import BudgetViewer, load_viewer
 from hospitality.modules.budgets.models import Purchase, PurchaseState
+from hospitality.modules.budgets.numbers import ZERO, paid_by_purchase
 from hospitality.modules.budgets.purchases import read_purchase
 from hospitality.modules.budgets.schemas import ToPayRow
 from hospitality.shared.db import session_scope
@@ -24,11 +26,16 @@ if TYPE_CHECKING:
 
 async def load_to_pay(session: AsyncSession, viewer: BudgetViewer) -> list[ToPayRow]:
     """Строки видимых подразделений, давно одобренные сверху."""
-    rows = await session.scalars(
-        select(Purchase)
-        .where(Purchase.state == PurchaseState.APPROVED)
-        .order_by(Purchase.approved_at, Purchase.created_at, Purchase.id)
-    )
+    rows = [
+        row
+        for row in await session.scalars(
+            select(Purchase)
+            .where(Purchase.state == PurchaseState.APPROVED)
+            .order_by(Purchase.approved_at, Purchase.created_at, Purchase.id)
+        )
+        if viewer.can_view(row.department_id)
+    ]
+    paid = await paid_by_purchase(session, [row.id for row in rows])
     return [
         ToPayRow(
             purchase_id=row.id,
@@ -38,10 +45,10 @@ async def load_to_pay(session: AsyncSession, viewer: BudgetViewer) -> list[ToPay
             article_id=row.article_id,
             description=read_purchase(row).description,
             amount=row.amount,
-            remaining=row.amount,
+            remaining=row.amount - paid.get(row.id, ZERO),
         )
         for row in rows
-        if viewer.can_view(row.department_id)
+        if row.amount - paid.get(row.id, ZERO) > 0
     ]
 
 

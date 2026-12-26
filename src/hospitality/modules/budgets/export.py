@@ -2,12 +2,14 @@
 
 Числа «Сводки» текущего года — те же, что на экране (охват `budget_scope`), прошлого — за весь
 год; выключенное подразделение в книге есть, если у него были лимит или закупки. Закупки — года
-по периоду, без черновиков; «К оплате» — на день выгрузки, за любой год. Скачивают контролёр и
-наблюдатель, распорядитель — нет (§6). Файл не хранится.
+по периоду, без черновиков; «К оплате» — на день выгрузки, за любой год; оплаты из учёта — года
+по дате платежа, все, и ждущие сверки. Скачивают контролёр и наблюдатель, распорядитель — нет
+(§6). Файл не хранится.
 """
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -17,14 +19,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.budgets.access import load_viewer, not_found
 from hospitality.modules.budgets.allocations import read_allocation
 from hospitality.modules.budgets.book import YearBook, render_book
+from hospitality.modules.budgets.expenses import read_expense
 from hospitality.modules.budgets.labels import period_label
 from hospitality.modules.budgets.models import (
     BudgetAllocation,
     BudgetArticle,
     Department,
+    ExpenseFact,
     Purchase,
 )
-from hospitality.modules.budgets.numbers import by_spent, compute_numbers
+from hospitality.modules.budgets.numbers import by_spent, compute_numbers, paid_by_purchase
 from hospitality.modules.budgets.periods import BudgetScope, budget_scope, hotel_config, hotel_today
 from hospitality.modules.budgets.purchases import read_purchase
 from hospitality.modules.budgets.to_pay import load_to_pay
@@ -43,7 +47,7 @@ logger = get_logger(module=__name__)
 
 async def _years(session: AsyncSession, current: int) -> list[int]:
     found = {current}
-    for column in (BudgetAllocation.period_start, Purchase.period_start):
+    for column in (BudgetAllocation.period_start, Purchase.period_start, ExpenseFact.paid_on):
         years = await session.scalars(
             select(extract("year", column)).where(column.is_not(None)).distinct()
         )
@@ -79,16 +83,32 @@ async def export_year(staff: StaffContext, year: int | None = None) -> ExportFil
         days = date(chosen, 1, 1), date(chosen, 12, 31)
         departments = {item.id: item for item in await session.scalars(select(Department))}
         numbers = await compute_numbers(session, departments, scope)
-        purchases = await session.scalars(
-            select(Purchase)
-            .where(Purchase.sent_at.is_not(None), Purchase.period_start.between(*days))
-            .order_by(Purchase.sent_at, Purchase.created_at, Purchase.id)
-        )
+        purchases = (
+            await session.scalars(
+                select(Purchase)
+                .where(Purchase.sent_at.is_not(None), Purchase.period_start.between(*days))
+                .order_by(Purchase.sent_at, Purchase.created_at, Purchase.id)
+            )
+        ).all()
         journal = await session.scalars(
             select(BudgetAllocation)
             .where(BudgetAllocation.period_start.between(*days))
             .order_by(BudgetAllocation.created_at, BudgetAllocation.amount)
         )
+        expenses = (
+            await session.scalars(
+                select(ExpenseFact)
+                .where(ExpenseFact.paid_on.between(*days))
+                .order_by(ExpenseFact.paid_on, ExpenseFact.created_at, ExpenseFact.id)
+            )
+        ).all()
+        paid_for = {row.purchase_id for row in expenses if row.purchase_id is not None}
+        memo_numbers: dict[uuid.UUID, str | None] = {
+            purchase_id: number
+            for purchase_id, number in await session.execute(
+                select(Purchase.id, Purchase.memo_number).where(Purchase.id.in_(paid_for))
+            )
+        }
         book = YearBook(
             hotel=hotel,
             year=chosen,
@@ -106,6 +126,9 @@ async def export_year(staff: StaffContext, year: int | None = None) -> ExportFil
             purchases=[read_purchase(row) for row in purchases],
             journal=[read_allocation(row) for row in journal],
             to_pay=await load_to_pay(session, viewer),
+            expenses=[read_expense(row) for row in expenses],
+            paid=await paid_by_purchase(session, [row.id for row in purchases]),
+            memo_numbers=memo_numbers,
             departments={item.id: item.name for item in departments.values()},
             articles={item.id: item.name for item in await session.scalars(select(BudgetArticle))},
             people=people,
@@ -115,6 +138,7 @@ async def export_year(staff: StaffContext, year: int | None = None) -> ExportFil
         year=chosen,
         purchases=len(book.purchases),
         to_pay=len(book.to_pay),
+        expenses=len(book.expenses),
         user_id=str(staff.user_id),
     )
     return ExportFile(
@@ -125,7 +149,10 @@ async def export_year(staff: StaffContext, year: int | None = None) -> ExportFil
 def _scope(year: int, today: date, config: TenantConfig) -> tuple[BudgetScope, str]:
     """Охват чисел «Сводки» и он же словами."""
     if year != today.year:
-        return BudgetScope(first=date(year, 1, 1), current=date(year, 12, 31)), f"за {year} год"
+        last_day = date(year, 12, 31)
+        return BudgetScope(first=date(year, 1, 1), current=last_day, last_day=last_day), (
+            f"за {year} год"
+        )
     scope = budget_scope(today, config.budgets)
     if config.budgets.carry_over:
         return scope, "с начала года"

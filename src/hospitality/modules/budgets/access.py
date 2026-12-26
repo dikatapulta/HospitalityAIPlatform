@@ -19,6 +19,7 @@ from hospitality.modules.budgets.models import DepartmentOwner
 from hospitality.platform.models import BudgetAccess
 from hospitality.platform.staff_budget_access import budget_access
 from hospitality.shared.errors import AppError
+from hospitality.shared.ports.accounting.core import AccountingFileProblem
 
 if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
@@ -28,6 +29,15 @@ ERR_BUDGET_WRONG_STATE: Final = "ERR-BUDGET-002"
 ERR_BUDGET_OVERRUN_NEEDS_CONTROLLER: Final = "ERR-BUDGET-003"
 # Проход воркера «закупки ↔ записки» не прошёл (§4, «Страховка») — код зовёт кабинет.
 ERR_BUDGET_PAIR_CHECK_FAILED: Final = "ERR-BUDGET-004"
+ERR_BUDGET_EXPENSES_FILE: Final = "ERR-BUDGET-005"
+
+# «Загрузить оплаты» (§7): почему файл не разобран — без содержимого строки (в ней контрагент).
+_FILE_PROBLEMS: Final = {
+    AccountingFileProblem.FORMAT: "это не таблица CSV или Excel (.xlsx)",
+    AccountingFileProblem.SIZE: "файл слишком большой",
+    AccountingFileProblem.COLUMNS: "не нашлись колонки номера документа, даты и суммы",
+    AccountingFileProblem.VALUE: "дата, сумма или номер документа не подходят",
+}
 
 
 def not_found() -> AppError:
@@ -61,6 +71,17 @@ def overrun_needs_controller() -> AppError:
         code=ERR_BUDGET_OVERRUN_NEEDS_CONTROLLER,
         message="Закупка превышает лимит: добавьте в получатели контролёра бюджета.",
         status_code=409,
+    )
+
+
+def expenses_file_error(problem: AccountingFileProblem, line: int | None) -> AppError:
+    """ERR-BUDGET-005: класс причины и номер строки, ничего не записано."""
+    where = "" if line is None else f" (строка {line})"
+    return AppError(
+        code=ERR_BUDGET_EXPENSES_FILE,
+        message=f"Файл оплат не загружен: {_FILE_PROBLEMS[problem]}{where}.",
+        status_code=422,
+        details=[{"problem": problem.value, "line": line}],
     )
 
 
