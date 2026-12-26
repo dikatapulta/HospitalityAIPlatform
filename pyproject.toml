@@ -690,6 +690,7 @@ forbidden_modules = [
     "hospitality.modules.budgets.export",
     "hospitality.modules.budgets.labels",
     "hospitality.modules.budgets.models",
+    "hospitality.modules.budgets.name_maps",
     "hospitality.modules.budgets.numbers",
     "hospitality.modules.budgets.periods",
     "hospitality.modules.budgets.purchase_pair",
