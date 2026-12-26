@@ -17,7 +17,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Final
 from urllib.parse import urlsplit
 
 import httpx
@@ -29,16 +29,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from sqlalchemy import select, text
 
 from hospitality.ai.gateway import api as gateway
-from hospitality.integrations.accounting import build_accounting
-from hospitality.integrations.exchange_rates import build_exchange_rates
-from hospitality.integrations.mailbox import build_mailbox
-from hospitality.integrations.pms import build_pms
-from hospitality.integrations.speech import build_speech
-from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.virus_scan.fake import EICAR_TEST_FILE
-from hospitality.integrations.weather import build_weather
 from hospitality.integrations.web_push import VapidWebPushAdapter, build_web_push
-from hospitality.modules.guests.api import MAX_GUESTS_PER_STAY
 from hospitality.modules.mentor import api as mentor
 from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.platform.file_content import decrypt_object, encrypt_object
@@ -88,24 +80,6 @@ class Hotel:
     slug: str
     tenant_id: uuid.UUID
     config: TenantConfig
-
-
-class _Checkable(Protocol):
-    backend: str
-
-    async def check(self) -> bool: ...
-
-
-# Порты без своей проверки делом — `check()` живого адаптера; у трёх остальных строки ниже.
-GENERIC_PORTS: Final[dict[str, Callable[[Settings], _Checkable]]] = {
-    "pms": lambda settings: build_pms(settings, max_guests=MAX_GUESTS_PER_STAY),
-    "time_clock": build_time_clock,
-    "mailbox": build_mailbox,
-    "weather": build_weather,
-    "exchange_rates": build_exchange_rates,
-    "speech": lambda _settings: build_speech(),
-    "accounting": lambda _settings: build_accounting(),
-}
 
 
 def _probe_key() -> str:
@@ -375,14 +349,3 @@ async def telegram_line(settings: Settings, transport: httpx.AsyncBaseTransport 
     if isinstance(error_at := info.get("last_error_date"), int):
         detail += f"; последняя ошибка доставки {(time.time() - error_at) / 60:.0f} мин назад"
     return ok(TELEGRAM, detail)
-
-
-async def port_line(port: str, settings: Settings) -> Line:
-    line = PORT_LINES[port]
-    adapter = GENERIC_PORTS[port](settings)
-    if adapter.backend == "fake":
-        setting = line.backend_setting
-        return off(line.name, f"{setting.upper()}=fake" if setting else "адаптер один — Fake")
-    if await adapter.check():
-        return ok(line.name, f"{adapter.backend}: адаптер отвечает")
-    return fail(line.name, f"{adapter.backend}: не отвечает — integrations/{port}/README.md")

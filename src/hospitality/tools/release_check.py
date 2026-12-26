@@ -18,9 +18,10 @@
 выключено, 1 — есть ✗. Модель — один вызов на каждую заданную модель, у Anthropic —
 `max_tokens=1`. Данные отеля не пишет, имён, текстов и секретов не печатает.
 
-Что и как проверяется — шапки модулей: `release_check_probes.py` (часть app),
-`release_check_alerter.py` (часть алертера), `release_check_rules.py` (противоречия настроек
-и реестр выключателей, портов и сервисов; его полноту держит `tests/test_release_check.py`).
+Что и как проверяется — шапки модулей: `release_check_probes.py` и `release_check_ports.py`
+(часть app), `release_check_alerter.py` (часть алертера), `release_check_rules.py`
+(противоречия настроек и реестр выключателей, портов и сервисов; его полноту держит
+`tests/test_release_check.py`).
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ async def run_app_checks(
     from hospitality.integrations.virus_scan import build_virus_scanner
     from hospitality.shared.ports.file_storage import set_file_storage
     from hospitality.shared.ports.virus_scan import set_virus_scanner
+    from hospitality.tools import release_check_ports as ports
     from hospitality.tools import release_check_probes as probes
     from hospitality.tools.release_check_rules import (
         PORT_LINES,
@@ -86,8 +88,8 @@ async def run_app_checks(
     lines += await guarded("Модель", probes.model_lines(settings, hotels, build))
     lines += await guarded(probes.KNOWLEDGE, probes.knowledge_lines(settings, hotels))
     lines += await guarded(probes.TELEGRAM, probes.telegram_line(settings, transport))
-    for port in probes.GENERIC_PORTS:
-        lines += await guarded(PORT_LINES[port].name, probes.port_line(port, settings))
+    for port in ports.GENERIC_PORTS:
+        lines += await guarded(PORT_LINES[port].name, ports.port_line(port, settings))
     contradictions = settings_contradictions(settings) + [
         line
         for hotel in hotels

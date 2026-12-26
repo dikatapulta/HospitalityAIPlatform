@@ -31,12 +31,14 @@ from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.heartbeat import record_worker_heartbeat
 from hospitality.shared.ports.virus_scan import ScanResult, VirusScanUnavailableError
 from hospitality.shared.tenancy import tenant_context
+from hospitality.tools import release_check_ports as port_checks
 from hospitality.tools import release_check_probes as probes
 from hospitality.tools.generate_vapid_key import generate_vapid_key
 from hospitality.tools.release_check import run_app_checks
 from hospitality.tools.release_check_rules import (
     ENV_FLAG_NEEDS,
     PORT_LINES,
+    PORT_TYPE_FILES,
     PURPOSE_MODEL_SETTING,
     SERVICE_LINES,
     TENANT_FLAG_RULES,
@@ -105,10 +107,17 @@ def test_every_model_and_purpose_is_probed() -> None:
 def test_every_port_and_backend_has_a_line() -> None:
     ports = {path.stem for path in PORTS_DIR.glob("*.py") if path.stem != "__init__"}
     ports |= {path.name for path in PORTS_DIR.iterdir() if (path / "__init__.py").is_file()}
-    assert ports == set(PORT_LINES)
-    assert set(probes.GENERIC_PORTS) == set(PORT_LINES) - {"file_storage", "virus_scan", "web_push"}
+    assert ports == set(PORT_LINES) | set(PORT_TYPE_FILES)
+    assert set(PORT_TYPE_FILES.values()) <= set(PORT_LINES)
+    by_deed = {"file_storage", "virus_scan", "web_push"}
+    assert set(port_checks.GENERIC_PORTS) == set(PORT_LINES) - by_deed
     backends = {name for name in Settings.model_fields if name.endswith("_backend")}
     assert backends == {line.backend_setting for line in PORT_LINES.values()} - {None}
+
+
+def test_port_type_files_declare_no_port() -> None:
+    for name in PORT_TYPE_FILES:
+        assert "(Protocol)" not in (PORTS_DIR / f"{name}.py").read_text(encoding="utf-8")
 
 
 def test_every_server_service_has_a_line() -> None:
@@ -169,7 +178,148 @@ def test_opera_source_needs_opera_backend() -> None:
     assert tenant_contradictions(SLUG, config, Settings(pms_backend="opera_report")) == []
 
 
+# Контур отеля — и с меткой `pilot`, и с забытой меткой: тогда его выдают отель и адрес (#389).
+HOTEL_CONTOURS: list[dict[str, Any]] = [
+    {"sentry_environment": "pilot"},
+    {"sentry_environment": "staging", "telegram_tenant_slug": "some-hotel"},
+]
+STAGING: dict[str, Any] = {
+    "sentry_environment": "staging",
+    "telegram_tenant_slug": "demo-hotel",
+    "public_base_url": "https://staging.example.test",
+}
+FAKE_ON_HOTEL: dict[str, dict[str, Any]] = {
+    "enable_online_payments": {},
+    "enable_sales_draft_from_letter": {
+        "enable_sales_draft": True,
+        "llm_model_sales": "claude-sonnet-5",
+    },
+    "enable_sales_market_report": {},
+    "enable_sales_news": {"llm_model_sales": "claude-sonnet-5"},
+}
+
+
+@pytest.mark.parametrize("contour", HOTEL_CONTOURS)
+@pytest.mark.parametrize("flag", FAKE_ON_HOTEL)
+def test_fake_behind_a_feature_is_a_contradiction_on_hotel(
+    flag: str, contour: dict[str, Any]
+) -> None:
+    fields = {flag: True, **FAKE_ON_HOTEL[flag]}
+    [line] = settings_contradictions(Settings(**fields, **contour))
+    assert (line.name, line.status) == (flag.upper(), Status.FAIL)
+    # Dev и staging живут на Fake намеренно (ADR-007): учебный режим — не противоречие.
+    assert settings_contradictions(Settings(**fields)) == []
+    assert settings_contradictions(Settings(**fields, **STAGING)) == []
+
+
+def test_live_news_feed_is_no_contradiction_on_hotel() -> None:
+    fields: dict[str, Any] = {"enable_sales_news": True, "sentry_environment": "pilot"}
+    live = Settings(**fields, news_feed_backend="rss", llm_model_sales="claude-sonnet-5")
+    assert settings_contradictions(live) == []
+    [line] = settings_contradictions(Settings(**fields, news_feed_backend="rss"))
+    assert "LLM_MODEL_SALES" in line.detail
+
+
+@pytest.mark.parametrize(
+    ("flag", "needed"),
+    [
+        ("enable_sales_payment_links", "ENABLE_ONLINE_PAYMENTS"),
+        ("enable_sales_draft", "LLM_MODEL_SALES"),
+        ("enable_sales_draft_from_letter", "ENABLE_SALES_DRAFT"),
+    ],
+)
+def test_sales_flag_without_its_pair_is_a_contradiction(flag: str, needed: str) -> None:
+    fields: dict[str, Any] = {flag: True}
+    [line] = settings_contradictions(Settings(**fields))
+    assert (line.name, line.status) == (flag.upper(), Status.FAIL)
+    assert line.detail.endswith(needed)
+
+
+def test_operator_panel_on_hotel_server_is_a_contradiction() -> None:
+    settings = Settings(enable_operator_panel=True, sentry_environment="pilot")
+    assert [line.name for line in settings_contradictions(settings)] == ["ENABLE_OPERATOR_PANEL"]
+    assert settings_contradictions(Settings(enable_operator_panel=True)) == []
+
+
+@pytest.mark.parametrize("contour", HOTEL_CONTOURS)
+def test_mentor_voice_needs_live_speech(contour: dict[str, Any]) -> None:
+    config = _config(mentor_enabled=True, mentor_voice_enabled=True)
+    fields = {"llm_model_mentor": "gpt-6-luna", **contour}
+    [line] = tenant_contradictions(SLUG, config, Settings(**fields))
+    assert (line.name, line.status) == (f"{SLUG}: mentor_voice_enabled", Status.FAIL)
+    assert "SPEECH_BACKEND=local_http" in line.detail
+    live = Settings(**fields, speech_backend="local_http")
+    assert tenant_contradictions(SLUG, config, live) == []
+    without_mentor = _config(mentor_voice_enabled=True)
+    assert tenant_contradictions(SLUG, without_mentor, Settings(**fields)) == []
+
+
+async def test_speech_backend_without_its_container_fails() -> None:
+    settings = Settings(speech_backend="local_http", speech_service_url="http://127.0.0.1:1")
+    line = await port_checks.port_line("speech", settings)
+    assert (line.name, line.status) == (SERVICE_LINES["speech"], Status.FAIL)
+
+
+def test_mentor_lesson_and_kazakh_need_the_mentor_model() -> None:
+    config = _config(mentor_enabled=True, mentor_lesson_enabled=True, mentor_kazakh_enabled=True)
+    lines = tenant_contradictions(SLUG, config, Settings())
+    assert {line.name for line in lines} == {
+        f"{SLUG}: mentor_enabled",
+        f"{SLUG}: mentor_lesson_enabled",
+        f"{SLUG}: mentor_kazakh_enabled",
+    }
+
+
+def test_prearrival_needs_opera_live_mail_and_a_key() -> None:
+    stages = {
+        "links_enabled": True,
+        "messages": "auto",
+        "mailbox": "frontdesk@example.test",
+        "form_enabled": True,
+    }
+    config = _config(pms_source="opera_report", prearrival=stages)
+    lines = tenant_contradictions(SLUG, config, Settings(sentry_environment="pilot"))
+    assert sorted(line.name for line in lines) == [
+        f"{SLUG}: pms_source",
+        f"{SLUG}: prearrival.form_enabled",  # писем нет
+        f"{SLUG}: prearrival.form_enabled",  # ключа нет
+        f"{SLUG}: prearrival.links_enabled",
+        f"{SLUG}: prearrival.messages",
+    ]
+    live = Settings(
+        sentry_environment="pilot",
+        pms_backend="opera_report",
+        mailbox_backend="imap_smtp",
+        file_encryption_key=FILE_KEY,
+    )
+    assert tenant_contradictions(SLUG, config, live) == []
+
+
+def test_sales_mailbox_needs_live_mail_only_with_sales_on() -> None:
+    box = {"mailboxes": [{"department": "rooms", "address": "sales@example.test"}]}
+    hotel = Settings(sentry_environment="pilot")
+    [line] = tenant_contradictions(SLUG, _config(sales_enabled=True, sales=box), hotel)
+    assert line.name == f"{SLUG}: sales.mailboxes"
+    assert "MAILBOX_BACKEND=imap_smtp" in line.detail
+    assert tenant_contradictions(SLUG, _config(sales=box), hotel) == []
+    assert tenant_contradictions(SLUG, _config(sales_enabled=True), hotel) == []
+
+
 # --- Строки части app -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("port", sorted(port_checks.GENERIC_PORTS))
+async def test_every_generic_port_line_is_built(port: str) -> None:
+    """Сборка адаптера сменила вид вызова — строка упала бы на сервере, а не здесь."""
+    line = await port_checks.port_line(port, Settings())
+    assert line.name == PORT_LINES[port].name
+    assert line.status is not Status.FAIL
+
+
+async def test_news_line_does_not_claim_the_feeds_answer() -> None:
+    line = await port_checks.port_line("news_feed", Settings(news_feed_backend="rss"))
+    assert line.status is Status.OK
+    assert "ленты не спрашивались" in line.detail
 
 
 async def test_file_storage_probe_leaves_nothing(tmp_path: Path) -> None:
@@ -317,6 +467,7 @@ async def test_app_part_end_to_end(
     assert statuses[f"Модель {settings.llm_model}"] is Status.OK
     assert statuses[f"{probes.KNOWLEDGE}: {SLUG}"] is Status.FAIL  # кодекс не загружен
     assert statuses[f"{SLUG}: mentor_enabled"] is Status.FAIL  # LLM_MODEL_MENTOR пуст
+    assert [line for line in lines if line.detail.startswith("проверка упала")] == []
     with tenant_context(tenant_id):
         async with session_scope() as session:
             calls = await session.scalar(select(func.count()).select_from(LlmCallLog))
