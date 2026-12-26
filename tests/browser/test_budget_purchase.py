@@ -67,8 +67,12 @@ async def _member(live: Live, name: str, **fields: object) -> StaffContext:
     )
 
 
-def _budget_hotel(live: Live) -> tuple[StaffContext, StaffContext, StaffContext]:
-    """«Кухня» с лимитом 100 000 и распорядителем; превышение разрешает только контролёр."""
+def _budget_hotel(
+    live: Live, name: str = "Кухня"
+) -> tuple[StaffContext, StaffContext, StaffContext]:
+    """Подразделение с лимитом 100 000 и распорядителем; превышение разрешает только контролёр.
+    Отель у файлов набора один: название у каждого своё, а контролёр — последний, прежнему
+    отметка снята — форма закупки зовёт одного."""
 
     async def prepare() -> tuple[StaffContext, StaffContext, StaffContext]:
         fields = {
@@ -80,14 +84,17 @@ def _budget_hotel(live: Live) -> tuple[StaffContext, StaffContext, StaffContext]
             await mutate_tenant_config(
                 session, live.tenant_id, lambda config: config.model_copy(update=fields)
             )
+            await session.execute(
+                update(TenantMembership)
+                .where(TenantMembership.tenant_id == live.tenant_id)
+                .values(budget_access=None)
+            )
         owner = await _member(live, "Шеф Кухни")
         signer = await _member(live, "Дана Подписант", memo_stage=1)
         controller = await _member(
             live, "Контролёр Бюджета", memo_stage=3, budget_access=BudgetAccess.CONTROLLER
         )
-        kitchen = await budgets_api.create_department(
-            controller, budgets_api.NameInput(name="Кухня")
-        )
+        kitchen = await budgets_api.create_department(controller, budgets_api.NameInput(name=name))
         await budgets_api.set_department_owners(controller, kitchen.id, [owner.user_id])
         await budgets_api.add_limit(
             controller,

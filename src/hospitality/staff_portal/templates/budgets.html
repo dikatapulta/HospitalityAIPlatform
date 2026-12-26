@@ -1,14 +1,17 @@
-{# «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», «К оплате» и «Настройки» контролёра, первые
-   три — наблюдателя, экран подразделения. Контекст — budgets_views.summary_context /
-   purchases_context / to_pay_context / department_context и budgets_settings.settings_context.
-   «Скачать Excel» (exports) — контролёру и наблюдателю, первый год — текущий. Формы лимита и
-   справочников — только контролёру (can_edit), «Новая закупка» — распорядителю
-   (new_purchase_href; форма — budget_purchase.html).
+{# «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», «К оплате», «Сверка» и «Настройки»
+   контролёра, первые три — наблюдателя, экран подразделения. Контекст —
+   budgets_views.summary_context / purchases_context / to_pay_context / department_context,
+   budgets_reconcile.reconcile_context и budgets_settings.settings_context.
+   «Скачать Excel» (exports) — контролёру и наблюдателю, первый год — текущий. Формы лимита,
+   загрузки оплат и справочников — только контролёру (can_edit), «Новая закупка» —
+   распорядителю (new_purchase_href; форма — budget_purchase.html).
    Контракт селекторов budgets.js: data-endpoint (адрес действий) / data-toggle=<имя> и
    data-panel=<имя> (кнопка раскрывает панель) / data-budget-form (+data-path) — поля по name:
    пустое — null, флажок — true/false, флажки data-many с одним name — список отмеченных,
    поле data-money — сумма («150 000,50» → «150000.50») / data-form-status /
-   data-budget-post (data-path, data-confirm) — действие без формы, отказ — в data-post-status. #}
+   data-budget-post (data-path, data-confirm) — действие без формы, отказ — в data-post-status
+   своей data-post-scope, нет её — раздела / data-budget-upload (+data-path) — файл, ответ —
+   итог словами в data-import-note / data-remember — отметка «Запомнить» (_budgets_reconcile.html). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ page_title }} — {{ tenant_name }}{% endblock %}
@@ -25,6 +28,7 @@
   </div>
   {% if exports %}<a class="btn btn-outline" href="{{ exports[0].href }}" download>Скачать Excel</a>{% endif %}
   {% if can_edit and tab == "summary" and departments %}
+  <button type="button" class="btn btn-outline" data-toggle="expenses" aria-expanded="false">{{ icon("upload", 18) }}Загрузить оплаты</button>
   <button type="button" class="btn btn-outline" data-toggle="transfer" aria-expanded="false">{{ icon("handover", 18) }}Перенести между подразделениями</button>
   <button type="button" class="btn btn-primary" data-toggle="limit" aria-expanded="false">{{ icon("plus", 18) }}Задать лимит</button>
   {% endif %}
@@ -46,6 +50,8 @@
 <section class="page-section">{{ purchase_table(purchases, complete_label, with_department=True) }}</section>
 {% elif tab == "to_pay" %}
 {% include "_budgets_to_pay.html" %}
+{% elif tab == "reconcile" %}
+{% include "_budgets_reconcile.html" %}
 {% else %}
 {% include "_budgets_settings.html" %}
 {% endif %}

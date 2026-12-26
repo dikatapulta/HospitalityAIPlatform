@@ -9,7 +9,7 @@
 доводит сверка воркера — `open_purchases` и `settle_purchase`.
 Событий модуль не публикует: о порогах и превышении людей зовёт рассылка воркера —
 `pushes_due` и `mark_pushed`. Оплаты из учётной системы файлом — `import_expenses` (разбор —
-порт бухгалтерии, ADR-029), их «Сверка» и «Названия из учёта» — `reconcile.py`.
+порт бухгалтерии, ADR-029), их «Сверка» — `reconcile.py`, «Названия из учёта» — `name_maps.py`.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from hospitality.modules.budgets.export import export_year, export_years
 from hospitality.modules.budgets.labels import (
     EXPENSE_LABELS,
     NO_ARTICLE,
-    STATE_LABELS,
     allocation_labels,
     article_label,
     period_label,
@@ -41,7 +40,12 @@ from hospitality.modules.budgets.models import (
     NameMapKind,
     PurchaseState,
 )
-from hospitality.modules.budgets.numbers import SPENT_STATES, department_numbers, list_numbers
+from hospitality.modules.budgets.name_maps import delete_name_map, list_name_maps, set_name_map
+from hospitality.modules.budgets.numbers import (
+    department_numbers,
+    department_spending,
+    list_numbers,
+)
 from hospitality.modules.budgets.periods import period_start
 from hospitality.modules.budgets.purchase_pair import (
     copy_purchase,
@@ -64,18 +68,18 @@ from hospitality.modules.budgets.purchases import (
     update_purchase,
 )
 from hospitality.modules.budgets.reconcile import (
+    UNPAID_AFTER,
     assign_expense,
     confirm_expense,
-    delete_name_map,
     dismiss_expense,
-    list_name_maps,
     list_reconciliation,
-    set_name_map,
+    reopen_expense,
 )
 from hospitality.modules.budgets.schemas import (
     MAX_DEPARTMENT_OWNERS,
     AllocationRead,
     ArticleRead,
+    ArticleSpending,
     AssignInput,
     BudgetNumbers,
     DepartmentRead,
@@ -91,6 +95,7 @@ from hospitality.modules.budgets.schemas import (
     PurchaseGap,
     PurchaseInput,
     PurchaseRead,
+    PurchaseRow,
     Reconciliation,
     ToPayRow,
     TransferInput,
@@ -117,11 +122,11 @@ __all__ = [
     "MAX_DEPARTMENT_OWNERS",
     "EXPENSE_LABELS",
     "NO_ARTICLE",
-    "SPENT_STATES",
-    "STATE_LABELS",
+    "UNPAID_AFTER",
     "AllocationKind",
     "AllocationRead",
     "ArticleRead",
+    "ArticleSpending",
     "AssignInput",
     "BudgetNumbers",
     "BudgetPush",
@@ -142,6 +147,7 @@ __all__ = [
     "PurchaseGap",
     "PurchaseInput",
     "PurchaseRead",
+    "PurchaseRow",
     "PurchaseState",
     "Reconciliation",
     "ToPayRow",
@@ -159,6 +165,7 @@ __all__ = [
     "create_purchase",
     "delete_name_map",
     "department_numbers",
+    "department_spending",
     "dismiss_expense",
     "export_year",
     "export_years",
@@ -184,6 +191,7 @@ __all__ = [
     "purchase_label",
     "pushes_due",
     "release_orphans",
+    "reopen_expense",
     "reserve_on_send",
     "save_purchase",
     "set_department_owners",

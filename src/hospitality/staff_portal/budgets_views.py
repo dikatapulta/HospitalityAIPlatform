@@ -2,17 +2,17 @@
 
 Числа, списки и права — из `budgets_api`; здесь только подписи и раскладка. Кому какая
 вкладка и кнопка — по `BudgetViewer`: это вид, а не защита, каждое действие модуль проверяет
-сам. Контролёр видит «Сводку» с «Задать лимит» и «Перенести», «Закупки» всех подразделений,
-«К оплате» и «Настройки» (`budgets_settings.py`), наблюдатель — первые три без кнопок;
-«Скачать Excel» — обоим. Распорядитель без отметки — свои подразделения. «Новая закупка» —
-распорядителю (`budgets_purchase_form.py`), «Закупка завершена» — ему и контролёру. «Сверка» —
-PR 5 серии (spec 0093 §10). Слова, общие с книгой Excel, — у модуля (`budgets_api.STATE_LABELS`).
+сам. Контролёр видит «Сводку» с «Задать лимит», «Перенести» и «Загрузить оплаты», «Закупки»
+всех подразделений, «К оплате», «Сверку» (`budgets_reconcile.py`) и «Настройки»
+(`budgets_settings.py`), наблюдатель — первые три без кнопок; «Скачать Excel» — обоим.
+Распорядитель без отметки — свои подразделения. «Новая закупка» — распорядителю
+(`budgets_purchase_form.py`), «Закупка завершена» — ему и контролёру. Слова, общие с книгой
+Excel, — у модуля (`budgets_api.purchase_label`).
 """
 
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from typing import Any, Final
@@ -31,6 +31,7 @@ from hospitality.staff_portal import budgets
 TAB_SUMMARY: Final = "summary"
 TAB_PURCHASES: Final = "purchases"
 TAB_TO_PAY: Final = "to_pay"
+TAB_RECONCILE: Final = "reconcile"
 TAB_SETTINGS: Final = "settings"
 TAB_DEPARTMENT: Final = "department"
 
@@ -102,7 +103,10 @@ def tabs(staff: StaffContext, viewer: budgets_api.BudgetViewer, tab: str) -> lis
         (TAB_TO_PAY, "К оплате", base + "/to-pay"),
     ]
     if viewer.is_controller:
-        items.append((TAB_SETTINGS, "Настройки", base + "/settings"))
+        items += [
+            (TAB_RECONCILE, "Сверка", base + "/reconcile"),
+            (TAB_SETTINGS, "Настройки", base + "/settings"),
+        ]
     return [
         {"key": key, "title": title, "href": href, "current": key == tab}
         for key, title, href in items
@@ -212,31 +216,10 @@ def _tiles(
     ]
 
 
-def _spending(
-    purchases: list[budgets_api.PurchaseRead],
-    numbers: budgets_api.BudgetNumbers,
-    articles: dict[uuid.UUID, str],
-) -> list[dict[str, str]]:
-    """«Куда ушли деньги» (§8): занятое и оплаченное в охвате чисел по статьям, крупные
-    сверху; в сумме — «Занято» и «Оплачено» плиток."""
-    totals: dict[str, Decimal] = defaultdict(Decimal)
-    for purchase in purchases:
-        if (
-            purchase.state in budgets_api.SPENT_STATES
-            and purchase.period_start is not None
-            and numbers.scope_start <= purchase.period_start <= numbers.period_start
-        ):
-            totals[budgets_api.article_label(purchase.article_id, articles)] += purchase.amount
-    return [
-        {"article": name, "amount": money(total)}
-        for name, total in sorted(totals.items(), key=lambda item: (-item[1], item[0]))
-    ]
-
-
 def _purchase_row(
     staff: StaffContext,
     viewer: budgets_api.BudgetViewer,
-    purchase: budgets_api.PurchaseRead,
+    purchase: budgets_api.PurchaseRow,
     articles: dict[uuid.UUID, str],
     departments: dict[uuid.UUID, str],
 ) -> dict[str, Any]:
@@ -256,7 +239,7 @@ def _purchase_row(
         "description": purchase.description,
         "article": budgets_api.article_label(purchase.article_id, articles),
         "amount": money(purchase.amount),
-        "state": budgets_api.STATE_LABELS[purchase.state],
+        "state": budgets_api.purchase_label(purchase.state, purchase.amount, purchase.paid),
     }
 
 
@@ -316,7 +299,13 @@ async def department_context(
             _purchase_row(staff, viewer, purchase, articles, departments) for purchase in purchases
         ],
         new_purchase_href=new_purchase_href(staff, visible.get(department_id)),
-        spending=_spending(purchases, numbers, articles),
+        spending=[
+            {
+                "article": budgets_api.article_label(row.article_id, articles),
+                "amount": money(row.amount),
+            }
+            for row in await budgets_api.department_spending(staff, department_id)
+        ],
         journal=_journal(allocations, department_id, departments, people, config),
     )
     return context

@@ -1,12 +1,14 @@
 /* «Бюджеты» (spec 0093 §8): «Задать лимит», «Перенести между подразделениями», справочники
- * подразделений и статей, распорядители, «Закупка завершена».
+ * подразделений и статей, распорядители, «Закупка завершена»; оплаты из учёта (§7) —
+ * «Загрузить оплаты», решения «Сверки», «Названия из учёта».
  *
  * Ванильный JS без сборки (ADR-014, канон timesheet.js): кнопка раскрывает панель, формы
  * уходят POST по CSRF-контракту (Content-Type: application/json + Origin от fetch), после
  * успеха страница перезагружается. Разметку JS не рисует. Поля формы — по name: пустое
  * уходит null, флажок — true/false, флажки data-many с одним name — список отмеченных,
- * поле data-money — сумма без пробелов и с точкой. Сервер — последнее слово: здесь только
- * пустое ловится до отправки.
+ * поле data-money — сумма без пробелов и с точкой. Файл оплат уходит multipart, итог словами
+ * присылает сервер: он переживает перезагрузку в sessionStorage. Сервер — последнее слово:
+ * здесь только пустое ловится до отправки.
  */
 (function () {
   "use strict";
@@ -22,6 +24,8 @@
     "ERR-BUDGET-002": "Подразделение выключено или запись уже изменилась — обновите страницу."
   };
   var VALIDATION = "ERR-PLATFORM-002";
+  /* Отказ с объяснением для человека — словами сервера: файл оплат и его размер. */
+  var SERVER_WORDS = ["ERR-BUDGET-005", "ERR-FILES-001"];
   var CYRILLIC = /[а-яё]/i;
 
   function setBusy(busy) {
@@ -36,6 +40,7 @@
 
   function failureText(code, message, status) {
     if (MESSAGES[code]) return MESSAGES[code];
+    if (SERVER_WORDS.indexOf(code) !== -1 && message) return message;
     /* Отказ сервиса («Такое название уже есть.») — его словами; разбор тела запроса — общей. */
     if (code === VALIDATION) {
       return message && CYRILLIC.test(message) ? message : "Проверьте поля — не сохранили.";
@@ -49,7 +54,10 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
-    if (response.ok) return null;
+    return response.ok ? null : refusal(response);
+  }
+
+  async function refusal(response) {
     var data = null;
     try { data = await response.json(); } catch (error) { /* не конверт */ }
     var error = data && data.error;
@@ -72,9 +80,10 @@
     setBusy(false);
   }
 
-  /* ---------- «Закупка завершена»: действие без формы, с вопросом ---------- */
+  /* ---------- Действие без формы: «Закупка завершена», решения «Сверки» ---------- */
   root.querySelectorAll("[data-budget-post]").forEach(function (button) {
-    var status = button.closest(".page-section").querySelector("[data-post-status]");
+    var scope = button.closest("[data-post-scope]") || button.closest(".page-section");
+    var status = scope.querySelector("[data-post-status]");
     button.addEventListener("click", function () {
       if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;
       act(button.dataset.path, {}, status);
@@ -131,5 +140,83 @@
       }
       act(form.dataset.path, collect(form), status);
     });
+  });
+
+  /* ---------- «Загрузить оплаты» ---------- */
+  var NOTE = "budgets-expenses";
+  var note = root.querySelector("[data-import-note]");
+
+  function takeNote() {
+    try {
+      var saved = window.sessionStorage.getItem(NOTE);
+      window.sessionStorage.removeItem(NOTE);
+      return saved && JSON.parse(saved);
+    } catch (error) {
+      return null; /* хранилище закрыто — страница обновится без итога */
+    }
+  }
+
+  var loaded = note && takeNote();
+  if (loaded) {
+    note.querySelector("[data-import-text]").textContent = loaded.message;
+    note.querySelector("[data-import-review]").hidden = !loaded.to_review;
+    note.hidden = false;
+  }
+
+  root.querySelectorAll("[data-budget-upload]").forEach(function (form) {
+    var status = form.querySelector("[data-form-status]");
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (!form.querySelector("input[type=file]").files.length) {
+        show(status, "Выберите файл.");
+        return;
+      }
+      setBusy(true);
+      show(status, "");
+      try {
+        var response = await fetch(endpoint + form.dataset.path, { method: "POST", body: new FormData(form) });
+        if (!response.ok) {
+          show(status, await refusal(response));
+        } else {
+          var data = await response.json();
+          if (data.changed) {
+            try { window.sessionStorage.setItem(NOTE, JSON.stringify(data)); } catch (error) { /* без итога */ }
+            window.location.reload();
+            return;
+          }
+          show(status, data.message);
+        }
+      } catch (error) {
+        show(status, "Нет связи — попробуйте ещё раз.");
+      }
+      setBusy(false);
+    });
+  });
+
+  /* ---------- «Запомнить: «…» в учёте — это …» ----------
+   * Отметка появляется, когда есть что запомнить: выбрано подразделение (или статья),
+   * у которого в учёте своё название. Сервер запоминает обе пары, поэтому обе и названы. */
+  root.querySelectorAll("[data-remember]").forEach(function (label) {
+    var form = label.closest("form");
+    var box = label.querySelector("input");
+
+    function pair(source, select, word) {
+      var chosen = select.value && select.options[select.selectedIndex].text;
+      return source && chosen ? "«" + source + "» в учёте — это " + word + "«" + chosen + "»" : null;
+    }
+
+    function sync() {
+      var pairs = [
+        pair(label.dataset.sourceDepartment, form.elements.department_id, ""),
+        pair(label.dataset.sourceArticle, form.elements.article_id, "статья ")
+      ].filter(Boolean);
+      label.hidden = !pairs.length;
+      if (!pairs.length) box.checked = false;
+      label.querySelector("[data-remember-text]").textContent = "Запомнить: " + pairs.join("; ");
+    }
+
+    form.elements.department_id.addEventListener("change", sync);
+    form.elements.article_id.addEventListener("change", sync);
+    sync();
   });
 })();

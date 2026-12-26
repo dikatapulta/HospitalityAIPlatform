@@ -1,10 +1,11 @@
-"""Страницы раздела «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», «К оплате», экран
-подразделения, форма закупки, «Настройки» и файл «Скачать Excel».
+"""Страницы раздела «Бюджеты» (spec 0093 §8): «Сводка», «Закупки», «К оплате», «Сверка»,
+экран подразделения, форма закупки, «Настройки» и файл «Скачать Excel».
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, затем раздел
 (`budgets.require_view`: флаг отеля и отметка или подразделение, иначе 404). Чужое
 подразделение модуль отвечает ERR-BUDGET-001 — здесь это 404 страницы, как неизвестный
-адрес. Действия — `budgets_api.py`, после действия JS перезагружает страницу.
+адрес. Действия — `budgets_api.py`, `budgets_expenses_api.py`, после действия JS перезагружает
+страницу.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from hospitality.shared.errors import AppError
 from hospitality.staff_portal import (
     budgets,
     budgets_purchase_form,
+    budgets_reconcile,
     budgets_settings,
     budgets_views,
     pages,
@@ -116,6 +118,21 @@ async def budget_to_pay_page(request: Request, tenant_slug: str) -> Response:
         return result
     config = await budgets.require_view(result)
     context = await _or_404(budgets_views.to_pay_context(result, config))
+    return await pages.hotel_page(result, _TEMPLATE, **context)
+
+
+@router.get(
+    "/{tenant_slug}/budgets/reconcile",
+    response_class=HTMLResponse,
+    summary="Бюджеты: «Сверка» с оплатами из учётной системы — контролёру (spec 0093 §7)",
+)
+async def budget_reconcile_page(request: Request, tenant_slug: str) -> Response:
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await budgets.require_view(result)
+    context = await _or_404(budgets_reconcile.reconcile_context(result, config))
     return await pages.hotel_page(result, _TEMPLATE, **context)
 
 
