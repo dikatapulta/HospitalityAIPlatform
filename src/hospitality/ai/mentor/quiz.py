@@ -63,9 +63,10 @@ QUESTION_PROMPT: Final = "mentor_quiz_question_v1"
 # снижает (#1619).
 CHECK_PROMPT: Final = "mentor_quiz_check_v4"
 # Те же правила целиком по-казахски (spec 0116 §5): инструкция и статья на другом языке
-# перевешивают просьбу о языке ответа (#812, #1001).
+# перевешивают просьбу о языке ответа (#812, #1001). kk_v3 — выдуманное правило ищется первым,
+# по ссылке «ереже бойынша», с примером: v2 трижды из трёх ставила ему «дұрыс» (#1619).
 QUESTION_PROMPT_KK: Final = "mentor_quiz_question_kk_v1"
-CHECK_PROMPT_KK: Final = "mentor_quiz_check_kk_v2"
+CHECK_PROMPT_KK: Final = "mentor_quiz_check_kk_v3"
 QUESTION_MAX_TOKENS: Final = 300
 CHECK_MAX_TOKENS: Final = 500
 
