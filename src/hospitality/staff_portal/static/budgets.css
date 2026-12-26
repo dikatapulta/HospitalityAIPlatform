@@ -21,3 +21,11 @@
 .budgets-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .budgets-owners { max-height: 280px; overflow-y: auto; }
 .budgets-over-badge { color: var(--danger); white-space: nowrap; }
+/* Оплата в «Сверке»: назначение платежа — слова учёта любой длины, рвутся по словам. */
+.budgets-expense { display: flex; flex-direction: column; gap: 6px; }
+.budgets-expense p { margin: 0; overflow-wrap: anywhere; }
+.budgets-expense .check[hidden] { display: none; }
+/* Подпись столбца для чтеца экрана (`.sr-only`) — `absolute`: без своей опоры она выходит из
+ * листаемой обёртки и раздвигает всю страницу на телефоне. */
+.budgets-page .table-wrap { position: relative; }
+.budgets-page .data-table .btn { white-space: nowrap; }

@@ -3,7 +3,8 @@
 Справочники: подразделения с распорядителями и статьи; выключение вместо удаления (на них
 ссылаются журнал и закупки). Правила отеля — период, перенос остатка, пороги, превышение —
 одной строкой для сведения: их задаёт конфигурация отеля (`TenantConfig.budgets`), не экран.
-Распорядителем ставят действующего сотрудника отеля, суперадмина в выборе нет.
+Распорядителем ставят действующего сотрудника отеля, суперадмина в выборе нет. Блок «Названия
+из учёта» (§7) — `budgets_reconcile.names_context`.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import MembershipStatus, UserStatus
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import TenantMemberView, list_tenant_members
-from hospitality.staff_portal import budgets_views
+from hospitality.staff_portal import budgets_reconcile, budgets_views
 
 _PERIODS: Final = {
     BudgetPeriod.MONTH: "месяц",
@@ -73,8 +74,10 @@ async def settings_context(staff: StaffContext, config: TenantConfig) -> dict[st
     members = await list_tenant_members(staff.tenant_id)
     names = {member.user_id: member.display_name for member in members}
     candidates = _candidates(members)
+    listed = await budgets_api.list_departments(staff)
+    articles = await budgets_api.list_articles(staff)
     departments = []
-    for department in await budgets_api.list_departments(staff):
+    for department in listed:
         owners = set(department.owner_ids)
         departments.append(
             {
@@ -97,10 +100,11 @@ async def settings_context(staff: StaffContext, config: TenantConfig) -> dict[st
         departments=departments,
         articles=[
             {"id": str(article.id), "name": article.name, "is_active": article.is_active}
-            for article in await budgets_api.list_articles(staff)
+            for article in articles
         ],
         rules=rules_line(config.budgets),
         owners_hint=OWNERS_HINT.format(n=budgets_api.MAX_DEPARTMENT_OWNERS),
         inactive_label=INACTIVE,
+        names=await budgets_reconcile.names_context(staff, listed, articles),
     )
     return context

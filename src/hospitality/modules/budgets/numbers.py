@@ -20,6 +20,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -36,7 +37,7 @@ from hospitality.modules.budgets.models import (
     PurchaseState,
 )
 from hospitality.modules.budgets.periods import BudgetScope, budget_scope, hotel_config, hotel_today
-from hospitality.modules.budgets.schemas import BudgetNumbers
+from hospitality.modules.budgets.schemas import ArticleSpending, BudgetNumbers
 from hospitality.shared.db import session_scope
 
 if TYPE_CHECKING:
@@ -90,6 +91,53 @@ async def paid_by_purchase(
     return {purchase_id: total for purchase_id, total in rows if purchase_id is not None}
 
 
+@dataclass(frozen=True)
+class _Spent:
+    """Трата охвата: закупка или оплаты, отнесённые к подразделению и статье."""
+
+    department_id: uuid.UUID
+    article_id: uuid.UUID | None
+    committed: Decimal
+    paid: Decimal
+
+
+async def _spent_rows(
+    session: AsyncSession, ids: Collection[uuid.UUID], scope: BudgetScope
+) -> list[_Spent]:
+    """Все траты подразделений в охвате (§3). Из них и числа, и «Куда ушли деньги»: суммы
+    на экране сходятся, потому что считаются из одних строк."""
+    bound = _paid_by_purchase()
+    rows: list[_Spent] = []
+    for department_id, article_id, state, amount, on_it in await session.execute(
+        select(
+            Purchase.department_id,
+            Purchase.article_id,
+            Purchase.state,
+            Purchase.amount,
+            func.coalesce(bound.c.paid, ZERO),
+        )
+        .outerjoin(bound, bound.c.purchase_id == Purchase.id)
+        .where(
+            Purchase.department_id.in_(ids),
+            Purchase.state.in_(SPENT_STATES),
+            Purchase.period_start.between(scope.first, scope.current),
+        )
+    ):
+        rows.append(_Spent(department_id, article_id, *purchase_split(state, amount, on_it)))
+    for department_id, article_id, total in await session.execute(
+        select(ExpenseFact.department_id, ExpenseFact.article_id, func.sum(ExpenseFact.amount))
+        .where(
+            ExpenseFact.state == ExpenseState.DEPARTMENT,
+            ExpenseFact.department_id.in_(ids),
+            ExpenseFact.paid_on.between(scope.first, scope.last_day),
+        )
+        .group_by(ExpenseFact.department_id, ExpenseFact.article_id)
+    ):
+        if department_id is not None:
+            rows.append(_Spent(department_id, article_id, ZERO, total))
+    return rows
+
+
 async def compute_numbers(
     session: AsyncSession, department_ids: Collection[uuid.UUID], scope: BudgetScope
 ) -> dict[uuid.UUID, BudgetNumbers]:
@@ -110,35 +158,9 @@ async def compute_numbers(
     }
     committed: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
     paid: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
-    bound = _paid_by_purchase()
-    for department_id, state, amount, on_it in await session.execute(
-        select(
-            Purchase.department_id,
-            Purchase.state,
-            Purchase.amount,
-            func.coalesce(bound.c.paid, ZERO),
-        )
-        .outerjoin(bound, bound.c.purchase_id == Purchase.id)
-        .where(
-            Purchase.department_id.in_(ids),
-            Purchase.state.in_(SPENT_STATES),
-            Purchase.period_start.between(scope.first, scope.current),
-        )
-    ):
-        busy, spent = purchase_split(state, amount, on_it)
-        committed[department_id] += busy
-        paid[department_id] += spent
-    for department_id, total in await session.execute(
-        select(ExpenseFact.department_id, func.sum(ExpenseFact.amount))
-        .where(
-            ExpenseFact.state == ExpenseState.DEPARTMENT,
-            ExpenseFact.department_id.in_(ids),
-            ExpenseFact.paid_on.between(scope.first, scope.last_day),
-        )
-        .group_by(ExpenseFact.department_id)
-    ):
-        if department_id is not None:
-            paid[department_id] += total
+    for row in await _spent_rows(session, ids, scope):
+        committed[row.department_id] += row.committed
+        paid[row.department_id] += row.paid
     result: dict[uuid.UUID, BudgetNumbers] = {}
     for department_id in ids:
         limit = limits.get(department_id) or ZERO
@@ -171,6 +193,24 @@ async def department_numbers(staff: StaffContext, department_id: uuid.UUID) -> B
         if await session.get(Department, department_id) is None:
             raise not_found()
         return (await compute_numbers(session, [department_id], scope))[department_id]
+
+
+async def department_spending(
+    staff: StaffContext, department_id: uuid.UUID
+) -> list[ArticleSpending]:
+    """«Куда ушли деньги» (§8): занятое и оплаченное подразделения в охвате чисел по статьям,
+    крупные сверху. Оплата без записки, отнесённая к статье, — в этой статье (§7)."""
+    scope = await _current_scope(staff)
+    async with session_scope() as session:
+        (await load_viewer(session, staff)).require_view(department_id)
+        totals: dict[uuid.UUID | None, Decimal] = defaultdict(lambda: ZERO)
+        for row in await _spent_rows(session, [department_id], scope):
+            totals[row.article_id] += row.committed + row.paid
+    return [
+        ArticleSpending(article_id=article_id, amount=amount)
+        for article_id, amount in sorted(totals.items(), key=lambda item: -item[1])
+        if amount != 0
+    ]
 
 
 async def list_numbers(staff: StaffContext) -> list[BudgetNumbers]:
