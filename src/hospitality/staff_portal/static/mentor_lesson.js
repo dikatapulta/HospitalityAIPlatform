@@ -5,7 +5,8 @@
  * вопроса. Ответ — POST /lesson/answer; в done: completed — урок пройден, graded — оценка
  * разобрана. Какой вопрос следующий, решает сервер.
  * Состояние при загрузке и тексты — #mentor-lesson-state (templates/mentor_lesson.html); всё —
- * узлами DOM, без innerHTML.
+ * узлами DOM, без innerHTML. Правило, вопрос и разбор — на языке занятия (spec 0116 §5): у статьи
+ * без проверенного перевода — по-русски, с пометкой над вопросом (chat.language).
  */
 (function () {
   "use strict";
@@ -37,7 +38,9 @@
   function ruleCard(step) {
     var card = line("div", "card mentor-rule", "");
     card.appendChild(line("b", "mentor-label", texts.rule));
-    card.appendChild(line("p", "mentor-rule-text", step.rule.text));
+    var body = line("p", "mentor-rule-text", step.rule.text);
+    body.lang = step.language;
+    card.appendChild(body);
     card.appendChild(line("p", "mentor-rule-source",
       format(texts.source, { source: step.rule.source })));
     return card;
@@ -90,6 +93,7 @@
   document.getElementById("lesson-next").addEventListener("click", ask);
 
   if (state.step) {
+    chat.language(chat.log.lastElementChild, state.step);
     chat.lesson.step(state.step, chat.log.lastElementChild);
     chat.scrollDown();
   } else if (!waiting) {

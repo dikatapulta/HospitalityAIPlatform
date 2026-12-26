@@ -28,6 +28,7 @@ import json
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
+from functools import partial
 from typing import Annotated, Final
 
 import anyio
@@ -48,7 +49,13 @@ from hospitality.shared.body_limit import raise_body_limit
 from hospitality.shared.errors import INTERNAL_ERROR_CODE, AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.pii import mask_payment_card_numbers
-from hospitality.staff_portal import mentor, mentor_voice
+from hospitality.staff_portal import (
+    mentor,
+    mentor_language,
+    mentor_translation,
+    mentor_voice,
+    mentor_words,
+)
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.mentor_failures import expected_failure, unexpected_failure
 from hospitality.staff_portal.mentor_limit import within_turn_limit
@@ -271,10 +278,18 @@ async def _events(
 
 
 def _turn(
-    staff: StaffContext, events: AsyncGenerator[MentorEvent, None], flow: str
+    staff: StaffContext,
+    events: AsyncGenerator[MentorEvent, None],
+    flow: str,
+    language: mentor_api.LearnerLanguage = mentor_words.RU,
 ) -> MentorStreamResponse:
-    """Ход с моделью: поток в счёт дневного лимита сотрудника."""
-    return stream_response(within_turn_limit(staff, events), flow)
+    """Ход с моделью: поток в счёт дневного лимита сотрудника; отказ — на языке занятия."""
+    return stream_response(
+        within_turn_limit(staff, events),
+        flow,
+        error_text=partial(mentor.error_text, language=language),
+        unavailable=mentor_words.ERRORS[language]["unavailable"],
+    )
 
 
 def stream_response(
@@ -305,19 +320,23 @@ async def quiz_new(
     request: Request, body: QuizNewBody, providers: Providers
 ) -> MentorStreamResponse:
     """«Новый вопрос» «Тренировки» потоком (§5.5); с голосом «Любая тема» — сначала
-    утверждённые главы (spec 0110 §3.2)."""
+    утверждённые главы (spec 0110 §3.2), по-казахски — сначала проверенные переводы (spec 0116
+    §5): казахского голоса пока нет."""
     staff = await _actor(request)
     config = await mentor.require_section(staff)
     topic = mentor_quiz.QuizTopic(chapter_number=body.chapter_number, text=body.text)
+    language = (await mentor_language.lesson_language(staff.user_id, config)).chosen
     return _turn(
         staff,
         mentor_quiz.new_quiz_question(
             staff.user_id,
             topic,
             providers=providers,
-            approved_first=mentor_voice.open_for(staff, config),
+            approved_first=language is mentor_words.RU and mentor_voice.open_for(staff, config),
+            language=language,
         ),
         "quiz_question",
+        language,
     )
 
 
@@ -327,10 +346,17 @@ async def quiz_answer(
 ) -> MentorStreamResponse:
     """«Проверить» ответ «Тренировки» потоком (§5.5); вопроса нет — событие `error`."""
     staff = await _actor(request)
+    config = await mentor.require_section(staff)
     return _turn(
         staff,
-        mentor_quiz.check_quiz_answer(staff.user_id, body.message, providers=providers),
+        mentor_quiz.check_quiz_answer(
+            staff.user_id,
+            body.message,
+            providers=providers,
+            kazakh_on=mentor_translation.kazakh_on(config),
+        ),
         "quiz_check",
+        (await mentor_language.lesson_language(staff.user_id, config)).chosen,
     )
 
 

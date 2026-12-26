@@ -1,15 +1,15 @@
 """Экзамен «Наставника» — LLM-часть (spec 0048 §12).
 
 Вопрос и проверка — тем же ходом, что «Тренировка» (`quiz.question_request`,
-`quiz.check_request`, `quiz.parse_grade`); попытка, счёт и итог — модуль `mentor`.
+`quiz.check_request`, `grades.parse_grade`); попытка, счёт и итог — модуль `mentor`.
 Вопрос — статья темы попытки (глава, главы назначенного экзамена или весь кодекс —
 `exam_attempt_chapters`, spec 0072 §3), которую в этой попытке ещё не спрашивали
 (`pick_exam_article`); спрошены все — повтор. Последнее событие — `done` с ходом
-экзамена `exam`.
+экзамена `exam`. Экзамен идёт по-русски при любом языке занятия (spec 0116, «Не входит»).
 
 Записи — до показа (#966): сотрудник не увидит ни вопроса, ни оценки, которых нет в
 попытке. Вопрос копится целиком, записывается и только затем показывается; проверка
-копится, пока не разобрана оценка (`quiz.read_grade`), оценка записывается, дальше
+копится, пока не разобрана оценка (`grades.read_grade`), оценка записывается, дальше
 идёт поток. Обрыв соединения после показа ничего не отменяет: вопрос открыт и статья
 спрошена, «неверно» засчитано, и повтор того же хода — ERR-MENTOR-004.
 
@@ -38,7 +38,8 @@ from hospitality.ai.mentor.common import (
     source_of,
     stream_reply,
 )
-from hospitality.ai.mentor.quiz import check_request, question_request, read_grade
+from hospitality.ai.mentor.grades import read_grade
+from hospitality.ai.mentor.quiz import check_request, question_request
 from hospitality.modules.mentor import api as mentor
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger

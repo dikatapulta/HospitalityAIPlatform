@@ -18,6 +18,14 @@
 }
 .mentor-h2 { margin: 24px 0 8px; font-family: var(--font-display); font-size: 1.05rem; font-weight: var(--fw-title); }
 
+/* «Русский · Қазақша» (spec 0116 §5): язык занятия под вкладками; выбранный — акцентом. */
+.mentor-language { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px; }
+.mentor-language-label { font-size: var(--fs-sm); color: var(--muted); }
+.mentor-language-options { display: inline-flex; gap: 4px; }
+.mentor-language-options .btn { min-height: 44px; }
+.mentor-language-options .btn[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
+.mentor-language .hint { flex: 1 1 100%; margin: 0; font-size: 13px; }
+
 /* ---------- чат ---------- */
 .mentor-chat { display: flex; flex-direction: column; gap: 12px; }
 .mentor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
@@ -80,6 +88,8 @@
 /* Пометка «проект» у статьи неутверждённой главы (spec 0110 §3.2): тихой строкой, не кнопкой. */
 .mentor-source-draft, .kx-draft-mark { color: var(--muted); font-size: 13px; }
 .mentor-source-draft { align-self: center; }
+/* Проверенного казахского текста нет — статья на русском (spec 0116 §5): над вопросом. */
+.mentor-not-translated { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
 .kx-draft-mark { margin: 0 0 6px; font-style: italic; }
 .kx-approved { margin: 0 auto 8px; text-align: center; color: var(--muted); font-size: 13px; }
 /* «Неточность в статье» (spec 0072 §6): тихая кнопка, отмеченная — цветом акцента. */

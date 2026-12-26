@@ -14,45 +14,23 @@ from __future__ import annotations
 from datetime import date, datetime, time, tzinfo
 from typing import Any, Final
 
-from hospitality.ai.mentor.common import MAX_MESSAGE_CHARS
+from hospitality.ai.mentor.common import MAX_MESSAGE_CHARS, taught_language
 from hospitality.ai.mentor.lesson import LessonStep
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.shared.humanize import plural
+from hospitality.staff_portal import mentor_language, mentor_translation, mentor_words
 
-# Тексты — spec 0114 §7, запись founder-review PR экрана (#1617).
-TAB_TITLE: Final = "Урок дня"
+# Тексты — spec 0114 §7, запись founder-review PR экрана (#1617); экран урока и уведомление — на
+# языке занятия, `mentor_words.LESSON` (spec 0116 §5–6), вкладка и строка над ней — по-русски.
+TAB_TITLE: Final = mentor_words.LESSON[mentor_words.RU]["title"]
 BANNER: Final = "Урок дня — {questions}, {minutes}"
 BANNER_LEFT: Final = "Урок дня — {left}"
-START: Final = "Начать"
-CONTINUE: Final = "Продолжить"
-# Уведомление на телефон (§8): без названия статьи — экран блокировки видят посторонние.
-PUSH_BODY: Final = "{questions} по стандартам отеля, {minutes}"
-PUSH_BODY_LEFT: Final = "{left} по стандартам отеля"
-HELLO: Final = (
-    "{questions} по стандартам отеля, {minutes}. Новое правило сначала показываем, потом "
-    "спрашиваем."
-)
-NOTHING_TODAY: Final = (
-    "Сегодня урока нет — всё назначенное повторено. Можно потренироваться в «Тренировке»."
-)
-NOT_ASSIGNED: Final = "Урок дня вашей службе пока не назначен."
-FINISHED: Final = (
-    "Урок на сегодня пройден. Ошибки вернутся через пару дней — так правило запоминается."
-)
-QUESTION_LABEL: Final = "Вопрос урока"
-PAST_TITLE: Final = "Прошлые уроки"
-CUT_TEXT: Final = "Ответ оборвался — нажмите ещё раз."
-NOT_OPEN_TEXT: Final = "Этот вопрос урока уже не открыт — обновите страницу."
-# Подставляет static/mentor_lesson.js: поля — события `step` (`ai/mentor/lesson.LessonStep`).
-SCREEN_TEXTS: Final = {
-    "label": "Вопрос {number} из {total} · Статья {article_number}, «{article_title}»",
-    "rule": "Правило",
-    "source": "Источник: {source}",
-    "ungraded": "Оценка не разобралась — этот вопрос вернётся завтра.",
-}
+START: Final = mentor_words.LESSON[mentor_words.RU]["start"]
+CONTINUE: Final = mentor_words.LESSON[mentor_words.RU]["continue"]
+# Что подставляет static/mentor_lesson.js: поля — события `step` (`ai/mentor/lesson.LessonStep`).
+_SCREEN_KEYS: Final = ("label", "rule", "source", "ungraded")
 
 
 def switched_on(config: TenantConfig | None) -> bool:
@@ -80,81 +58,115 @@ def banner(lesson: mentor_api.LessonRead | None, href: str) -> dict[str, str] | 
     total = len(lesson.articles)
     left = _left(lesson)
     if left < total:
-        text = BANNER_LEFT.format(left=_left_text(left))
+        text = BANNER_LEFT.format(left=mentor_words.questions_left(left))
         return {"text": text, "link": CONTINUE, "href": href}
-    text = BANNER.format(questions=_questions(total), minutes=_minutes(total))
+    text = BANNER.format(
+        questions=mentor_words.questions(total), minutes=mentor_words.lesson_minutes(total)
+    )
     return {"text": text, "link": START, "href": href}
 
 
-def push_body(lesson: mentor_api.LessonRead) -> str:
+def push_body(
+    lesson: mentor_api.LessonRead, language: mentor_api.LearnerLanguage = mentor_words.RU
+) -> str:
     """Слова уведомления о непройденном уроке: начатый — сколько вопросов осталось."""
+    words = mentor_words.LESSON[language]
     total = len(lesson.articles)
     left = _left(lesson)
     if left < total:
-        return PUSH_BODY_LEFT.format(left=_left_text(left).capitalize())
-    return PUSH_BODY.format(questions=_questions(total), minutes=_minutes(total))
+        text = words["push_left"].format(left=mentor_words.questions_left(left, language))
+        return text[0].upper() + text[1:]
+    return words["push"].format(**_size(total, language))
 
 
 def _left(lesson: mentor_api.LessonRead) -> int:
     return sum(1 for article in lesson.articles if not article.answered)
 
 
-def _left_text(left: int) -> str:
-    return f"{plural(left, 'остался', 'осталось', 'осталось')} {_questions(left)}"
-
-
-def _questions(count: int) -> str:
-    return f"{count} {plural(count, 'вопрос', 'вопроса', 'вопросов')}"
-
-
-def _minutes(count: int) -> str:
-    return "около минуты" if count == 1 else "около двух минут"
+def _size(total: int, language: mentor_api.LearnerLanguage) -> dict[str, str]:
+    return {
+        "questions": mentor_words.questions(total, language),
+        "minutes": mentor_words.lesson_minutes(total, language),
+    }
 
 
 async def lesson_context(
-    staff: StaffContext, config: TenantConfig, lesson: mentor_api.LessonRead, codex_href: str
+    staff: StaffContext,
+    config: TenantConfig,
+    lesson: mentor_api.LessonRead,
+    codex_href: str,
+    chosen: mentor_api.LearnerLanguage,
 ) -> dict[str, Any]:
-    """Экран урока: где сотрудник остановился, открытый вопрос с его правилом и реплики."""
+    """Экран урока: где сотрудник остановился, открытый вопрос с его правилом и реплики.
+
+    Слова — на языке занятия `chosen`, открытый вопрос — на том, на котором задан.
+    """
+    words = mentor_words.LESSON[chosen]
     conversation = await mentor_api.get_conversation(
         staff.user_id, mentor_api.ConversationMode.LESSON
     )
     entry = lesson.current
-    step: LessonStep | None = None
-    # Вопрос прошлого дня о другой статье — не о том, что спросит сегодняшний урок.
-    if entry and conversation and conversation.quiz_article_number == entry.number:
-        article = await mentor_api.lesson_article(entry)
-        step = LessonStep.of(lesson, entry, article) if article else None
-    messages = await _messages(conversation, codex_href)
+    step = await _open_step(lesson, conversation, config, chosen)
+    messages = await _messages(conversation, codex_href, config, words["question_label"])
     today, past = _split(messages, lesson.lesson_on, config.tzinfo, question_open=step is not None)
     total = len(lesson.articles)
     started = any(article.answered for article in lesson.articles)
     return {
         "mode": mentor_api.ConversationMode.LESSON.value,
         "max_chars": MAX_MESSAGE_CHARS,
-        "cut_text": CUT_TEXT,
+        "words": words,
+        "cut_text": words["cut"],
+        "unavailable_text": words["unavailable"],
+        "not_translated": mentor_language.note_text(chosen),
         "quiz_open": step is not None,
         "messages": today,
         "past": past,
-        "past_title": PAST_TITLE,
-        "hello_title": TAB_TITLE,
         "hello": (
-            HELLO.format(questions=_questions(total), minutes=_minutes(total))
+            words["hello"].format(**_size(total, chosen))
             if total
-            else (NOTHING_TODAY if lesson.assigned else NOT_ASSIGNED)
+            else words["nothing_today" if lesson.assigned else "not_assigned"]
         ),
-        "start_button": CONTINUE if started else START,
+        "start_button": words["continue" if started else "start"],
         "completed": lesson.completed,
-        "finished_text": FINISHED,
         "lesson_state": {
-            "texts": SCREEN_TEXTS,
+            "texts": {key: words[key] for key in _SCREEN_KEYS},
             "step": step.model_dump(mode="json", exclude={"type"}) if step else None,
             "waiting": entry is not None,
         },
     }
 
 
+async def _open_step(
+    lesson: mentor_api.LessonRead,
+    conversation: mentor_api.ConversationRead | None,
+    config: TenantConfig,
+    chosen: mentor_api.LearnerLanguage,
+) -> LessonStep | None:
+    """Открытый вопрос урока. Вопрос прошлого дня о другой статье — не о том, что спросит
+    сегодняшний урок; казахский, чей перевод потерял отметку или у отеля выключен, — снят."""
+    entry = lesson.current
+    if entry is None or conversation is None or conversation.quiz_article_number != entry.number:
+        return None
+    article = await mentor_api.lesson_article(entry)
+    if article is None:
+        return None
+    asked = conversation.quiz_language
+    if asked is mentor_words.KK and (
+        not mentor_translation.kazakh_on(config)
+        or await taught_language(article, asked) is not asked
+    ):
+        return None
+    untranslated = asked is mentor_words.RU and await mentor_language.not_translated(
+        article, chosen
+    )
+    return LessonStep.of(lesson, entry, article, language=asked, untranslated=untranslated)
+
+
 async def _messages(
-    conversation: mentor_api.ConversationRead | None, codex_href: str
+    conversation: mentor_api.ConversationRead | None,
+    codex_href: str,
+    config: TenantConfig,
+    question_label: str,
 ) -> list[dict[str, Any]]:
     """Реплики диалога; под разбором — его статья, пока нумерация та же.
 
@@ -166,23 +178,25 @@ async def _messages(
     cited = sorted({number for m in conversation.messages for number in m.cited_articles})
     articles = await mentor_api.get_articles(cited)
     approval = await mentor_api.codex_approval()
+    translated = await mentor_language.translated_sources(conversation.messages, articles, config)
     return [
         {
             "role": "user" if m.role is mentor_api.MessageRole.USER else "bot",
             "text": m.text,
             "created_at": m.created_at,
             "label": (
-                QUESTION_LABEL
+                question_label
                 if m.role is mentor_api.MessageRole.ASSISTANT and not m.cited_articles
                 else None
             ),
             "sources": [
-                {
-                    "number": articles[number].number,
-                    "title": articles[number].title,
-                    "href": f"{codex_href}#{articles[number].anchor}",
-                    "unapproved": approval.marks(articles[number].chapter_number),
-                }
+                mentor_language.source_view(
+                    m,
+                    articles[number],
+                    codex_href=codex_href,
+                    approval=approval,
+                    translated=translated,
+                )
                 for number in m.cited_articles
                 if number in articles and uploaded_at is not None and m.created_at >= uploaded_at
             ],

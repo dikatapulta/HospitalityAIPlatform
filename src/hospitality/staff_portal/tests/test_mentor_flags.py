@@ -20,7 +20,7 @@ from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform import staff_team
 from hospitality.platform.models import StaffRole
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import mentor_assignments, mentor_flags, mentor_results
+from hospitality.staff_portal import mentor_assignments, mentor_flags, mentor_results, mentor_words
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_mentor import (  # noqa: F401  (фикстура-реимпорт)
     API,
@@ -40,6 +40,7 @@ DRAFT_CODEX = CODEX.replace(
     "Название: Кодекс отеля «Тест»\n", "Название: Кодекс отеля «Тест»\nСтатус: Проект\n"
 )
 FLAGS = "/flags"
+DRAFT_MARK = mentor_words.DRAFT_MARK[mentor_words.RU]
 # Глава 1 утверждена, глава 2 «Администратор» (статьи 2 и 3) — проект.
 BY_CHAPTER = CODEX.replace(
     "### Глава 1. О кодексе\n",
@@ -174,7 +175,7 @@ async def test_unapproved_chapter_is_marked(portal: Portal, portal_hotel: Portal
     await _login(portal.client, portal_hotel, StaffRole.STAFF)
     codex = (await portal.client.get(f"{PAGE}/codex")).text
     assert "Утверждена 01.12.2026, руководитель отдела тренингов" in codex
-    assert codex.count(f'<p class="kx-draft-mark">{mentor_flags.ARTICLE_DRAFT_MARK}</p>') == 2
+    assert codex.count(f'<p class="kx-draft-mark">{DRAFT_MARK}</p>') == 2
     assert mentor_flags.DRAFT_BADGE not in codex  # шапка без «Статус: проект»
     exam = (await portal.client.get(f"{PAGE}/exam")).text
     assert mentor_flags.CHAPTERS_EXAM_TEXT in exam and mentor_flags.DRAFT_EXAM_TEXT not in exam
@@ -185,7 +186,7 @@ async def test_unapproved_chapter_is_marked(portal: Portal, portal_hotel: Portal
     assert kind == "done"
     assert [(s["number"], s["unapproved"]) for s in done["sources"]] == [("2", True), ("1", False)]
     page = (await portal.client.get(PAGE)).text
-    assert page.count(f'<span class="mentor-source-draft">{mentor_flags.ARTICLE_DRAFT_MARK}') == 1
+    assert page.count(f'<span class="mentor-source-draft">{DRAFT_MARK}') == 1
 
     await _draft(portal_hotel.tenant_id)  # без строк «Утверждена:» — как до глав, без пометок
     assert "kx-draft-mark" not in (await portal.client.get(f"{PAGE}/codex")).text

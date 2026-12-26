@@ -24,6 +24,7 @@ from hospitality.modules.mentor.api import (
     NewMentorMessage,
     QuizGrade,
     get_articles,
+    mark_translation_checked,
     open_lesson,
     record_lesson_answer,
     replace_codex,
@@ -114,9 +115,13 @@ LESSON_CHAPTERS: Chapters = {
 
 
 async def lesson_codex(
-    chapters: Chapters = LESSON_CHAPTERS, *, approved: Collection[str] | None = None
+    chapters: Chapters = LESSON_CHAPTERS,
+    *,
+    approved: Collection[str] | None = None,
+    kazakh: str | None = None,
 ) -> None:
-    """Загрузить кодекс; `approved` — главы со строкой «Утверждена:», `None` — вся редакция."""
+    """Загрузить кодекс; `approved` — главы со строкой «Утверждена:», `None` — вся редакция;
+    `kazakh` — название статьи, у которой есть казахский текст (spec 0116 §3)."""
     lines = ["# Общая часть", "## Раздел 1. Служба"]
     article = 0
     for chapter, (title, articles) in enumerate(chapters.items(), 1):
@@ -126,6 +131,8 @@ async def lesson_codex(
         for name, text in articles:
             article += 1
             lines += [f"#### Статья {article}. {name}", text, "Источник: проба."]
+            if name == kazakh:
+                lines += ["##### Қазақша. Бап", "Қазақша мәтін.", "Дереккөз: сынақ."]
     head = "Название: Кодекс\nСтатус: Утверждён\n" if approved is None else HEAD
     await replace_codex(
         codex_files("\n".join(lines) + "\n", head),
@@ -183,3 +190,19 @@ async def answer_lesson(
         user, lesson_on=day, article=article, answer=message("Ответ"), grade=grade
     )
     return answered.lesson
+
+
+async def check_translations(marked_by: uuid.UUID, *numbers: str) -> dict[str, str]:
+    """Отметить «Перевод проверен» у статей `numbers` (spec 0116 §4); ответ — отпечатки пар."""
+    digests: dict[str, str] = {}
+    for number, article in (await get_articles(numbers)).items():
+        assert article.pair_digest is not None
+        digests[number] = article.pair_digest
+        await mark_translation_checked(
+            number,
+            digest=article.pair_digest,
+            checked_on=date(2026, 12, 24),
+            checker_title="портье",
+            marked_by_user_id=marked_by,
+        )
+    return digests

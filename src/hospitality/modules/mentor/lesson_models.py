@@ -22,7 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from hospitality.modules.mentor.models import QuizGrade, _string_enum
+from hospitality.modules.mentor.models import LearnerLanguage, QuizGrade, _string_enum
 from hospitality.shared.db import Base, UTCDateTime, utc_now
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -82,9 +82,15 @@ class MentorLessonItem(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    # Номер и отпечаток (`article_digest`) статьи нынешнего кодекса: загрузка новой редакции
-    # сверяет их той же транзакцией (`lesson_upkeep.sync_lessons`, §5).
+    # Номер статьи нынешнего кодекса, язык последнего показа и отпечаток показанного: русский
+    # текст (`article_digest`) или пара текстов (`pair_digest`, spec 0116 §6). Загрузка новой
+    # редакции сверяет их той же транзакцией (`lesson_upkeep.sync_lessons`, §5).
     article_number: Mapped[str] = mapped_column(String(16))
+    language: Mapped[LearnerLanguage] = mapped_column(
+        _string_enum(LearnerLanguage, "mentor_learner_language"),
+        default=LearnerLanguage.RU,
+        server_default=LearnerLanguage.RU.value,
+    )
     article_digest: Mapped[str] = mapped_column(String(64))
     step: Mapped[LessonStep] = mapped_column(_string_enum(LessonStep, "mentor_lesson_step"))
     correct_streak: Mapped[int] = mapped_column(Integer())

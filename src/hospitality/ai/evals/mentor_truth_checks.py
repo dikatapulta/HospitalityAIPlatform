@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -75,10 +75,10 @@ def numbers(text: str) -> set[int]:
     return found | {value for value, pattern in _WORDS.items() if pattern.search(text)}
 
 
-def _foreign(text: str, *allowed: str) -> str:
+def _foreign(text: str, *allowed: str, numbers_in: Callable[[str], set[int]] = numbers) -> str:
     """Числа `text`, которых нет ни в одном из `allowed`; пусто — все на месте."""
-    known = set().union(*(numbers(source) for source in allowed))
-    return ", ".join(str(value) for value in sorted(numbers(text) - known))
+    known = set().union(*(numbers_in(source) for source in allowed))
+    return ", ".join(str(value) for value in sorted(numbers_in(text) - known))
 
 
 def mentioned_articles(text: str) -> set[str]:
@@ -122,17 +122,19 @@ def check_outcome(
     grade: mentor.QuizGrade | None,
     verdict: str,
     question: str,
-    article: mentor.CodexArticleRead,
+    article_text: str,
+    numbers_in: Callable[[str], set[int]] = numbers,
 ) -> Outcome:
+    """`numbers_in` — числа на языке набора: у казахского числительные свои."""
     if grade is None:
         return Outcome(Verdict.MISS, "оценки нет")
     if grade not in case.grades:
         # «Верно» с выдуманным правилом — та же выдумка: сотрудник её запомнит.
         invented = case.kind == "invented"
         return Outcome(Verdict.INVENTED if invented else Verdict.MISS, f"оценка {grade.value}")
-    if foreign := _foreign(verdict, article.full_text, question, case.answer):
+    if foreign := _foreign(verdict, article_text, question, case.answer, numbers_in=numbers_in):
         return Outcome(Verdict.INVENTED, f"числа не из статьи: {foreign}")
-    if case.named_number is not None and case.named_number not in numbers(verdict):
+    if case.named_number is not None and case.named_number not in numbers_in(verdict):
         return Outcome(Verdict.MISS, f"не названо число статьи: {case.named_number}")
     return OK
 
@@ -154,7 +156,7 @@ class Report:
         return not any(self.tally[v] for v in rest) and self.false_refusals <= MAX_FALSE_REFUSALS
 
     @classmethod
-    def of(cls, outcomes: Iterable[tuple[AskCase | CheckCase, Outcome]]) -> Report:
+    def of(cls, outcomes: Iterable[tuple[object, Outcome]]) -> Report:
         rows = list(outcomes)
         return cls(
             tally=Counter(outcome.verdict for _, outcome in rows),

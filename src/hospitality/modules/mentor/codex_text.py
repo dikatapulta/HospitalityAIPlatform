@@ -90,3 +90,8 @@ def point_shape(body: str) -> list[int]:
         elif _SUBPOINT.match(line) and shape:
             shape[-1] += 1
     return shape
+
+
+def paragraph_count(body: str) -> int:
+    """Абзацев без номера — тех, что `point_shape` не считает."""
+    return sum(1 for line in body.splitlines() if not (_POINT.match(line) or _SUBPOINT.match(line)))

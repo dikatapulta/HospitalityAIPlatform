@@ -126,6 +126,14 @@ SELECT lesson_on, articles FROM mentor_lesson_days
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY lesson_on;
 ```
 
+И язык занятий, который выбрал сотрудник (таблица — с миграции 0159; строки нет — не выбирал,
+занятия по-русски):
+
+```sql
+SELECT language, updated_at FROM mentor_learner_settings
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+```
+
 И входы в кабинет с временем последнего действия (`last_acted_at` — с миграции 0154, пусто — вход
 старше неё):
 
@@ -210,6 +218,13 @@ BEGIN;
 DELETE FROM mentor_lesson_items WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 DELETE FROM mentor_lesson_days WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 COMMIT;
+```
+
+Выбранный язык занятий ([spec 0116](../specs/0116-mentor-kazakh.md) §5) — тоже отдельно, таблица есть с
+миграции 0159; после удаления занятия идут по-русски, пока сотрудник не выберет язык снова:
+
+```sql
+DELETE FROM mentor_learner_settings WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 ```
 
 Вопрос «Спросить» без статьи («Без ответа», [spec 0110](../specs/0110-mentor-voice.md) §3.3) лежит без

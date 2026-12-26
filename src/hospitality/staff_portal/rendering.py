@@ -84,6 +84,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("mentor_translation.css", _CSS, "mentor_translation_css_version"),
     # «Неточность в статье» (spec 0072 §6): кнопка у статьи «Кодекса» и под проверкой ответа.
     ("mentor_flags.js", _JS, "mentor_flags_js_version"),
+    # «Русский · Қазақша» (spec 0116 §5): язык занятия на «Тренировке», «Уроке дня», «Кодексе».
+    ("mentor_language.js", _JS, "mentor_language_js_version"),
     # Голос «Тренировки» и «Кодекса» (spec 0110 §5): «Ответить голосом», «Прослушать».
     ("mentor_voice.js", _JS, "mentor_voice_js_version"),
     ("ideas.js", _JS, "ideas_js_version"),

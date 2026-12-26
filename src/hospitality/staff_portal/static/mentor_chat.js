@@ -14,6 +14,10 @@
  * темы (setup), поле ответа (answer; wait — пока наставник пишет), «Следующий вопрос»
  * (after); done — урок пройден, внизу ничего. Шаг переключает stage(); «Спросить» и идеи —
  * всегда поле ввода.
+ *
+ * Язык занятия (spec 0116 §5): казахский разбор начинается с «Баға: …», статья под ним названа
+ * по-казахски (source.label); перед вопросом событие step говорит, на каком он языке и нужна ли
+ * пометка «проверенного перевода пока нет» (data-not-translated).
  */
 (function () {
   "use strict";
@@ -26,6 +30,7 @@
   var codexHref = root.dataset.codex;
   var hasCodex = root.dataset.hasCodex === "true";
   var draftMark = root.dataset.draftMark || "";
+  var notTranslated = root.dataset.notTranslated || "";
   var quizOpen = root.dataset.quizOpen === "true";
   var log = document.getElementById("mentor-log");
   var hello = document.getElementById("mentor-hello");
@@ -56,10 +61,20 @@
   var epoch = 0;       // «Начать заново» — ответ, пришедший после, уже не к этой ленте
 
   var GRADE = /^\s*\**Оценка:?\**\s*\**(частично верно|неверно|верно)\**\.?[ \t]*\n*/i;
-  var GRADE_CLASS = { "верно": "ok", "частично верно": "part", "неверно": "bad" };
-  var GRADE_SCORE = { "верно": "correct", "частично верно": "partial", "неверно": "wrong" };
+  /* Те же правила, что у сервера (ai/mentor/grades.py): «дұрыс емес» — «неверно», а после
+   * оценки строка кончается — иначе это не оценка. */
+  var GRADE_KK = /^\s*\**Баға:?\**\s*\**(жартылай дұрыс|дұрыс емес|дұрыс|қате)\**[ \t]*(?:[.!][ \t]*\n*|\n+|$)/i;
+  var GRADE_CLASS = {
+    "верно": "ok", "частично верно": "part", "неверно": "bad",
+    "дұрыс": "ok", "жартылай дұрыс": "part", "қате": "bad", "дұрыс емес": "bad"
+  };
+  var GRADE_SCORE = { ok: "correct", part: "partial", bad: "wrong" };
   var INLINE = /\*\*(.+?)\*\*|\[Статья (\d+(?:-\d+)?)\]/g;
   var NO_QUESTION = ["ERR-MENTOR-003", "ERR-MENTOR-004"];  /* «Тренировка», экзамен */
+
+  function gradeOf(content) {
+    return GRADE.exec(content) || GRADE_KK.exec(content);
+  }
 
   /* ---------- разметка ответа ---------- */
 
@@ -111,7 +126,7 @@
     var body = msg.querySelector(".mentor-text");
     var old = msg.querySelector(".mentor-grade");
     if (old) old.remove();
-    var match = graded ? GRADE.exec(content) : null;
+    var match = graded ? gradeOf(content) : null;
     if (match) {
       var grade = match[1].toLowerCase();
       var badge = document.createElement("div");
@@ -129,8 +144,10 @@
         link.className = "mentor-source";
         link.href = codexHref + "#" + source.anchor;
         link.dataset.article = source.number;
+        link.dataset.language = source.language;
+        link.lang = source.language;
         var number = document.createElement("b");
-        number.textContent = "Статья " + source.number;
+        number.textContent = source.label;
         link.appendChild(number);
         link.appendChild(document.createTextNode(" " + source.title));
         line.appendChild(link);
@@ -151,15 +168,15 @@
   function addFlags(line) {
     if (!window.MentorFlags || !graded) return;
     line.querySelectorAll(".mentor-source[data-article]").forEach(function (link) {
-      line.appendChild(window.MentorFlags.button(link.dataset.article));
+      line.appendChild(window.MentorFlags.button(link.dataset.article, link.dataset.language));
     });
   }
 
   /* Личный счёт «Тренировки»: проверка с разобранной оценкой — плюс один ответ. */
   function countGrade(answer) {
-    var match = score ? GRADE.exec(answer || "") : null;
+    var match = score ? gradeOf(answer || "") : null;
     if (!match) return;
-    [GRADE_SCORE[match[1].toLowerCase()], "total"].forEach(function (key) {
+    [GRADE_SCORE[GRADE_CLASS[match[1].toLowerCase()]], "total"].forEach(function (key) {
       var cell = score.querySelector('[data-score="' + key + '"]');
       cell.textContent = String(Number(cell.textContent) + 1);
     });
@@ -226,6 +243,19 @@
       msg.insertBefore(head, msg.firstChild);
     }
     head.textContent = text;
+  }
+
+  /* Событие step до текста вопроса: его язык и, если перевода статьи нет, пометка над ним. */
+  function setLanguage(msg, step) {
+    var body = msg.querySelector(".mentor-text");
+    if (step.language) body.lang = step.language;
+    var old = msg.querySelector(".mentor-not-translated");
+    if (old) old.remove();
+    if (!step.untranslated || !notTranslated) return;
+    var note = document.createElement("p");
+    note.className = "mentor-not-translated";
+    note.textContent = notTranslated;
+    msg.insertBefore(note, body);
   }
 
   function addBot(label) {
@@ -301,6 +331,7 @@
               if (!result) fillPartial(msg, text);
             });
           } else if (kind === "step") {
+            setLanguage(msg, data);
             if (lesson.step) lesson.step(data, msg);
           } else {
             result = { type: kind, code: data.code, message: data.message,
@@ -481,6 +512,7 @@
     input: input,
     call: call,
     label: setLabel,
+    language: setLanguage,
     stage: stage,
     scrollDown: scrollDown,
     setText: function (value) { input.value = value.slice(0, input.maxLength); autosize(); },

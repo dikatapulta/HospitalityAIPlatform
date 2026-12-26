@@ -58,6 +58,7 @@
       </div>
       {% if item.code %}<p class="tr-code">{{ item.code }}</p>{% endif %}
       {% if item.numbers_differ %}<p class="tr-warn">{{ texts.numbers_differ }}</p>{% endif %}
+      {% if item.paragraphs_differ %}<p class="tr-warn">{{ texts.paragraphs_differ }}</p>{% endif %}
       <div class="tr-act tr-no-print">
         {% if item.state == "checked" %}
         <p class="tr-ok">{{ item.checked }}</p>

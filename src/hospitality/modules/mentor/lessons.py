@@ -8,6 +8,10 @@
 
 Вопрос, ответ и проверка — реплики диалога режима `lesson`; порядок блокировок один: кодекс,
 день, диалог.
+
+Расписание одно на статью, а не на язык (spec 0116 §6): состав дня собирается по русскому тексту,
+а повторение помнит язык последнего показа и отпечаток показанного — по нему сверка редакций
+вернёт статью тому, кто учил её по исправленному потом переводу.
 """
 
 from __future__ import annotations
@@ -44,6 +48,7 @@ from hospitality.modules.mentor.lesson_schemas import (
 )
 from hospitality.modules.mentor.models import (
     ConversationMode,
+    LearnerLanguage,
     MentorCodex,
     MentorCodexArticle,
     MentorConversation,
@@ -51,6 +56,7 @@ from hospitality.modules.mentor.models import (
 )
 from hospitality.modules.mentor.schemas import CodexArticleRead, NewMentorMessage
 from hospitality.modules.mentor.service import QUIZ_MIN_ARTICLE_CHARS, approval_in
+from hospitality.modules.mentor.translations import still_translated
 from hospitality.shared.db import session_scope
 from hospitality.shared.logging import get_logger
 
@@ -94,9 +100,14 @@ async def lesson_article(entry: LessonEntry) -> CodexArticleRead | None:
 
 
 async def start_lesson_question(
-    user_id: uuid.UUID, *, lesson_on: date, entry: LessonEntry, question: NewMentorMessage
+    user_id: uuid.UUID,
+    *,
+    lesson_on: date,
+    entry: LessonEntry,
+    question: NewMentorMessage,
+    language: LearnerLanguage = LearnerLanguage.RU,
 ) -> None:
-    """Открыть вопрос по статье `entry` урока дня `lesson_on`.
+    """Открыть вопрос по статье `entry` урока дня `lesson_on`; `language` — на чём он задан.
 
     Пока модель писала вопрос, на статью ответили в другой вкладке или кодекс сменил её
     текст — ERR-MENTOR-003: вопрос остался бы не о том, что спросит урок.
@@ -111,11 +122,13 @@ async def start_lesson_question(
             ConversationMode.LESSON,
             article_number=entry.number,
             question=question,
+            language=language,
         )
 
 
 async def open_lesson_question(user_id: uuid.UUID) -> LessonQuestion:
-    """Открытый вопрос урока; его нет или статья сменилась — ERR-MENTOR-003.
+    """Открытый вопрос урока; его нет, статья сменилась или у казахского вопроса перевод
+    потерял отметку — ERR-MENTOR-003.
 
     День вопроса — последний урок, где его статья ждёт ответа, а не «сегодня»: спросили до
     полуночи, ответили после (ночная смена) — ответ зачтётся тому уроку, в котором спросили.
@@ -144,10 +157,14 @@ async def open_lesson_question(user_id: uuid.UUID) -> LessonQuestion:
             raise no_quiz_question()
         entry = next(entry for entry in _entries(day) if entry.number == number)
         article = await _article_of(session, entry)
-        if article is None:
+        language = conversation.quiz_language or LearnerLanguage.RU
+        if article is None or not await _shown_as_is(session, article, language):
             raise no_quiz_question()
         return LessonQuestion(
-            lesson_on=day.lesson_on, article=article, question=conversation.quiz_question
+            lesson_on=day.lesson_on,
+            article=article,
+            question=conversation.quiz_question,
+            language=language,
         )
 
 
@@ -158,19 +175,23 @@ async def record_lesson_answer(
     article: CodexArticleRead,
     answer: NewMentorMessage,
     grade: QuizGrade | None,
+    language: LearnerLanguage = LearnerLanguage.RU,
 ) -> LessonAnswered:
     """Зачесть ответ урока дня `lesson_on` и назначить статье следующий показ (§4).
 
-    `article` — статья, по которой проверяли ответ. Её в уроке нет, вопрос не открыт, ответ
-    уже зачтён или кодекс за время проверки сменил её текст — ERR-MENTOR-003: оценка была бы
-    не о том. `grade=None` — оценку модели не разобрать: день статья закрывает, а придёт она
-    завтра. Ответ сотрудника пишется той же транзакцией — до показа проверки (#966).
+    `article` — статья, по которой проверяли ответ, `language` — на каком языке. Её в уроке
+    нет, вопрос не открыт, ответ уже зачтён, за время проверки кодекс сменил её текст или
+    перевод потерял отметку — ERR-MENTOR-003: оценка была бы не о том. `grade=None` — оценку
+    модели не разобрать: день статья закрывает, а придёт она завтра. Ответ сотрудника пишется
+    той же транзакцией — до показа проверки (#966).
     """
     digest = article_digest(article.title, article.body, article.source)
     asked = LessonEntry(number=article.number, digest=digest)
     async with session_scope() as session:
         await _hold_codex(session)
         day = await _waiting(session, user_id, lesson_on, asked)
+        if not await _shown_as_is(session, article, language):
+            raise no_quiz_question()
         conversation_id = await take_answer(
             session,
             user_id,
@@ -194,7 +215,6 @@ async def record_lesson_answer(
             item = MentorLessonItem(
                 user_id=user_id,
                 article_number=article.number,
-                article_digest=digest,
                 step=LessonStep.NEW,
                 correct_streak=0,
                 due_on=lesson_on,
@@ -205,6 +225,8 @@ async def record_lesson_answer(
         )
         item.last_grade = grade or item.last_grade
         item.last_shown_on = lesson_on
+        item.language = language
+        item.article_digest = _shown_digest(article, language)
         await session.flush()
         lesson = await _read(session, day)
         step = item.step
@@ -216,6 +238,19 @@ async def record_lesson_answer(
         completed=lesson.completed,
     )
     return LessonAnswered(lesson=lesson, conversation_id=conversation_id)
+
+
+async def _shown_as_is(
+    session: AsyncSession, article: CodexArticleRead, language: LearnerLanguage
+) -> bool:
+    """Текст, по которому спросили, и сейчас тот, что показывают: у казахского перевод проверен.
+    Русский текст сверяет отпечаток состава дня (`_waiting`, `_article_of`)."""
+    return language is LearnerLanguage.RU or await still_translated(session, article)
+
+
+def _shown_digest(article: CodexArticleRead, language: LearnerLanguage) -> str:
+    pair = article.pair_digest if language is LearnerLanguage.KK else None
+    return pair or article_digest(article.title, article.body, article.source)
 
 
 async def _hold_codex(session: AsyncSession) -> None:

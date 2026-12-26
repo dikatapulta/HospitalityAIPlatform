@@ -5,10 +5,10 @@
 проверен» по подписанному листу и «Снять отметку» (`mentor_translation_api.py`,
 `static/mentor_translation.js`). У каждой статьи — код листа: он печатается на бумаге и стоит
 рядом с кнопкой, по нему менеджер сверяет экран с подписанным. Черновик перевода сотрудник не
-видит: до PR 2 spec 0116 казахского текста у сотрудников нет вовсе.
+видит: учится он только по проверенному (`mentor_language.py`).
 
 Тексты — мой вариант, показан основателю файлом через диспетчера 25.12
-(docs/founder-review/2026-12-25-pr1862-mentor-kazakh.md).
+(docs/founder-review/2026-12-25-pr1862-mentor-kazakh-texts.md).
 """
 
 from __future__ import annotations
@@ -57,6 +57,10 @@ TEXTS: Final = {
         "Пунктов в казахском тексте не столько же, сколько в русском, — исправьте перевод"
     ),
     "numbers_differ": "Числа в русском и казахском тексте разные — проверьте их по листу",
+    "paragraphs_differ": (
+        "Абзацев в казахском тексте не столько же, сколько в русском, — проверьте, не потерян ли "
+        "абзац"
+    ),
     "no_text": "Казахского текста нет",
     "empty": "В этом списке статей нет.",
     "print": "Печать листа",
@@ -158,6 +162,7 @@ def _article(
         "digest": row.pair_digest or "",
         "code": TEXTS["code"].format(code=row.code) if row.pair_digest else "",
         "numbers_differ": row.numbers_differ,
+        "paragraphs_differ": row.paragraphs_differ,
         "checked": (
             TEXTS["checked"].format(date=f"{check.checked_on:%d.%m.%Y}", title=check.checker_title)
             if check is not None and row.state is TranslationState.CHECKED

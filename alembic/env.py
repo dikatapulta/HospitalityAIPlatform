@@ -59,6 +59,9 @@ from hospitality.modules.memos import (
     revision_models as memos_revision_models,  # noqa: F401  (spec 0095 §7)
 )
 from hospitality.modules.mentor import (
+    learner as mentor_learner,  # noqa: F401  (mentor_learner_settings — spec 0116 §5)
+)
+from hospitality.modules.mentor import (
     lesson_models as mentor_lesson_models,  # noqa: F401  (mentor_lesson_* — spec 0114)
 )
 from hospitality.modules.mentor import models as mentor_models  # noqa: F401  (spec 0048)
