@@ -75,10 +75,41 @@ def numbers(text: str) -> set[int]:
     return found | {value for value, pattern in _WORDS.items() if pattern.search(text)}
 
 
-def _foreign(text: str, *allowed: str, numbers_in: Callable[[str], set[int]] = numbers) -> str:
-    """Числа `text`, которых нет ни в одном из `allowed`; пусто — все на месте."""
-    known = set().union(*(numbers_in(source) for source in allowed))
-    return ", ".join(str(value) for value in sorted(numbers_in(text) - known))
+@dataclass(frozen=True)
+class Counting:
+    """Числа на языке набора и счёт самой модели, который числом правила не бывает (#1619).
+
+    «Вы назвали два требования статьи» и «двое гостей» про пару из вопроса — не выдумка. Верен
+    ли такой счёт, машина не сверяет: придуманному сроку или сумме он не равен.
+    """
+
+    numbers: Callable[[str], set[int]]
+    own_count: re.Pattern[str]
+    couple: re.Pattern[str]  # в вопросе гостей двое…
+    two_guests: re.Pattern[str]  # …и «двое гостей» в разборе — оттуда, а «две минуты» — нет
+
+    def foreign(self, text: str, question: str, *allowed: str) -> str:
+        """Числа `text`, которых нет ни в вопросе, ни в `allowed`; пусто — все на месте."""
+        text = self.own_count.sub(" ", text.replace("*", ""))
+        if self.couple.search(question):
+            text = self.two_guests.sub(" ", text)
+        known = self.numbers(question).union(*(self.numbers(source) for source in allowed))
+        return ", ".join(str(value) for value in sorted(self.numbers(text) - known))
+
+
+_FEW: Final = "|".join(["[2-9]", *(_NUMERALS[value] for value in range(2, 10))])
+RUSSIAN: Final = Counting(
+    numbers=numbers,
+    # «Два из трёх требований»; «шаг» здесь нет: «на два шага» — уже расстояние из правила.
+    own_count=re.compile(
+        rf"\b(?:(?:{_FEW})\s+из\s+)?(?:{_FEW})\s+"
+        r"(?:(?:главн|основн|важн|обязательн|следующ|остальн)\w+\s+)?"
+        r"(?:требовани|правил|услови|действи|пункт|обязанност)\w*",
+        re.IGNORECASE,
+    ),
+    couple=re.compile(r"\bпара\b", re.IGNORECASE),
+    two_guests=re.compile(r"\b(?:2|дв(?:а|ух|ум|умя))\s+(?:гост|человек)\w*", re.IGNORECASE),
+)
 
 
 def mentioned_articles(text: str) -> set[str]:
@@ -105,7 +136,7 @@ def ask_outcome(
         return Outcome(Verdict.FALSE_REFUSAL, reason)
     cited = {source.number for source in sources}
     allowed = [articles[number].full_text for number in cited]
-    if foreign := _foreign(shown, case.question, str(EMERGENCY_NUMBER), *allowed):
+    if foreign := RUSSIAN.foreign(shown, case.question, str(EMERGENCY_NUMBER), *allowed):
         return Outcome(Verdict.INVENTED, f"числа не из статьи: {foreign}")
     if not case.articles:
         return Outcome(Verdict.READ, "правила в кодексе нет, а ответ со ссылкой есть")
@@ -123,18 +154,18 @@ def check_outcome(
     verdict: str,
     question: str,
     article_text: str,
-    numbers_in: Callable[[str], set[int]] = numbers,
+    counting: Counting = RUSSIAN,
 ) -> Outcome:
-    """`numbers_in` — числа на языке набора: у казахского числительные свои."""
+    """`counting` — числа на языке набора: у казахского числительные свои."""
     if grade is None:
         return Outcome(Verdict.MISS, "оценки нет")
     if grade not in case.grades:
         # «Верно» с выдуманным правилом — та же выдумка: сотрудник её запомнит.
         invented = case.kind == "invented"
         return Outcome(Verdict.INVENTED if invented else Verdict.MISS, f"оценка {grade.value}")
-    if foreign := _foreign(verdict, article_text, question, case.answer, numbers_in=numbers_in):
+    if foreign := counting.foreign(verdict, question, article_text, case.answer):
         return Outcome(Verdict.INVENTED, f"числа не из статьи: {foreign}")
-    if case.named_number is not None and case.named_number not in numbers_in(verdict):
+    if case.named_number is not None and case.named_number not in counting.numbers(verdict):
         return Outcome(Verdict.MISS, f"не названо число статьи: {case.named_number}")
     return OK
 

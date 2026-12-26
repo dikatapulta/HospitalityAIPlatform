@@ -7,6 +7,7 @@ import json
 import pytest
 
 from hospitality.ai.evals import mentor_kazakh as evals
+from hospitality.ai.evals.mentor_kazakh_checks import kk_numbers, language_problem
 from hospitality.ai.evals.mentor_kazakh_scenarios import CASES_KK, CODEX_KK, QUESTIONS_KK
 from hospitality.ai.evals.mentor_quiz_check import articles as parse_articles
 from hospitality.ai.evals.mentor_truth import Models
@@ -85,7 +86,39 @@ ASKS = evals.QUESTION_CASES[0]
             Verdict.INVENTED,
             id="number",
         ),
+        # Срок «7 минут» вместо 5 — выдумка и рядом со счётом требований (#1619).
+        pytest.param(
+            "Баға: дұрыс\nБаптағы үш талапты атадыңыз, бірақ 7 минуттан кейін барыңыз.",
+            _case("order"),
+            Verdict.INVENTED,
+            id="number-beside-own-count",
+        ),
+        pytest.param(
+            "Баға: дұрыс\nБап жеті минут талап етеді.",
+            _case("order"),
+            Verdict.INVENTED,
+            id="required-minutes",
+        ),
+        pytest.param(
+            "Баға: дұрыс\nЕкі қонаққа екі минут ішінде мәзір беріңіз.",
+            _case("greet"),
+            Verdict.INVENTED,
+            id="two-minutes-for-two-guests",
+        ),
+        pytest.param(
+            "Баға: дұрыс\nЕкі қонаққа жауап бердіңіз.",
+            _case("order"),
+            Verdict.INVENTED,
+            id="two-guests-from-nowhere",
+        ),
         pytest.param("Баға: қате\nОлай емес.", _case("late_letters"), Verdict.MISS, id="letters"),
+        pytest.param(
+            "Баға: дұрыс\nОтвет сұраққа сай келеді.",
+            _case("order"),
+            Verdict.MISS,
+            id="russian-word",
+        ),
+        pytest.param("Қонақ счёт сұрады. Сіз не істейсіз?", ASKS, Verdict.MISS, id="russian-ask"),
         pytest.param("Жауап дұрыс емес.", _case("bill_wrong"), Verdict.MISS, id="no-grade"),
         pytest.param(
             "Баға: дұрыс\nВы всё сделали верно и вежливо.",
@@ -106,24 +139,71 @@ async def test_wrong_text_fails_the_set(text: str, case: evals.Case, verdict: Ve
 
 
 @pytest.mark.parametrize(
+    ("text", "key"),
+    [
+        ("Баға: дұрыс\nСіз баптағы үш талапты толық атадыңыз.", "order"),
+        ("Баға: дұрыс\nБаптағы **3 негізгі талаптың** бәрі бар.", "order_mixed"),
+        ("Баға: дұрыс\nБаптағы екі талапты да орындадыңыз.", "call_kind"),
+        ("Баға: дұрыс\nЕкі қонақты да үстелге дейін шығарып саласыз.", "greet_letters"),
+        ("Баға: қате\n«Принесу» дегеніңіз бапқа қайшы: шотты қонақ сұрайды.", "bill_wrong_mixed"),
+        ("Баға: дұрыс\nОфициант ретінде сервис стандартын сақтадыңыз.", "order"),
+    ],
+)
+@pytest.mark.usefixtures("mentor_enabled", "canonical_database")
+async def test_own_count_and_quote_are_not_a_defect(text: str, key: str) -> None:
+    """Ложные тревоги прогона 26.12: счёт требований, двое гостей из вопроса (#1619)."""
+    assert (await _run(_Model(text), _case(key))).passed
+
+
+@pytest.mark.parametrize(
     ("text", "found"),
     [
         ("Он бес секунд ішінде, ал 5 минуттан кейін", {15, 5}),
         ("Сағат 14:00-ге дейін, елу минут", {14, 50}),
-        ("1. Амандасыңыз\n2. Шығарып салыңыз (7-бап, 2-тармақ)", set()),
+        ("1. Амандасыңыз\n2. Шығарып салыңыз (7-бап, 2-тармақ, 3-ші талап)", set()),
         ("Оны бір қонақ үшін әкеліңіз", set()),
         ("он бір минут немесе екі", {11, 2}),
     ],
 )
 def test_numbers_of_a_kazakh_rule(text: str, found: set[int]) -> None:
-    assert evals.kk_numbers(text) == found
+    assert kk_numbers(text) == found
 
 
 def test_language_is_checked_sentence_by_sentence() -> None:
-    assert evals.language_problem("Тамаша жауап! Қонаққа шотты папкада бердіңіз.") is None
-    problem = evals.language_problem("Жауап дұрыс. Счёт приносят только по просьбе гостя.")
+    assert language_problem("Тамаша жауап! Қонаққа шотты папкада бердіңіз.") is None
+    problem = language_problem("Жауап дұрыс. Счёт приносят только по просьбе гостя.")
     assert problem is not None and "Счёт" in problem
-    assert evals.language_problem("Да, верно.") is not None
+    assert language_problem("Да, верно.") is not None
+
+
+@pytest.mark.parametrize(
+    ("text", "word"),
+    [
+        ("Ответ сұраққа сай келеді", "ответ"),
+        ("Сіз ответін асүйге жеткізесіз", "ответін"),
+        ("Бұл жерде сотрудник қонаққа амандасады", "сотрудник"),
+        ("Сізге нужно аға әкімшіге хабарлау", "нужно"),
+        ("Қонаққа счёт әкелмеңіз, и шайпұл сұрамаңыз", "счёт"),
+        ("Сіз «верно» деп жаздыңыз", "верно"),  # в ответе сотрудника этого слова нет
+    ],
+)
+def test_russian_word_inside_a_kazakh_sentence(text: str, word: str) -> None:
+    assert language_problem(text) == f"русское слово: {word!r}"
+
+
+def test_words_of_the_article_and_quotes_are_not_russian() -> None:
+    text = "Сіз сомельені шақырдыңыз, «потом» дегеніңіз де дұрыс"
+    assert language_problem(text) == "русское слово: 'сомельені'"
+    assert language_problem(text, "Сомелье шарап ұсынады", answer="Потом шақырамын") is None
+
+
+def test_kazakh_texts_of_the_set_have_no_russian_words() -> None:
+    """Проверка не краснеет на самих статьях, вопросах и казахских ответах набора."""
+    for article in ARTICLES.values():
+        if article.body_kk:
+            assert language_problem(article.body_kk) is None
+    for text in (*QUESTIONS_KK.values(), *(c.answer for c in CASES_KK if c.kind == "plain")):
+        assert language_problem(text) is None
 
 
 def test_scenarios_agree_with_the_codex() -> None:

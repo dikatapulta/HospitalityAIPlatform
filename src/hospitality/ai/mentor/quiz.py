@@ -59,12 +59,13 @@ logger = get_logger(module=__name__)
 
 QUESTION_PROMPT: Final = "mentor_quiz_question_v1"
 # v3 — разбор только по статье, выдуманное правило не «верно», ошибка записи голоса оценку
-# не меняет (spec 0110 §4, §6; #1613).
-CHECK_PROMPT: Final = "mentor_quiz_check_v3"
+# не меняет (spec 0110 §4, §6; #1613); v4 — правило о случае, которого в вопросе нет, её не
+# снижает (#1619).
+CHECK_PROMPT: Final = "mentor_quiz_check_v4"
 # Те же правила целиком по-казахски (spec 0116 §5): инструкция и статья на другом языке
 # перевешивают просьбу о языке ответа (#812, #1001).
 QUESTION_PROMPT_KK: Final = "mentor_quiz_question_kk_v1"
-CHECK_PROMPT_KK: Final = "mentor_quiz_check_kk_v1"
+CHECK_PROMPT_KK: Final = "mentor_quiz_check_kk_v2"
 QUESTION_MAX_TOKENS: Final = 300
 CHECK_MAX_TOKENS: Final = 500
 
