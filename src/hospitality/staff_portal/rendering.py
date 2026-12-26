@@ -79,6 +79,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Урок дня» (spec 0114 §6): правило над вопросом, «Начать» и «Дальше».
     ("mentor_lesson.js", _JS, "mentor_lesson_js_version"),
     ("mentor_codex.js", _JS, "mentor_codex_js_version"),
+    # Вид «Перевод» (spec 0116 §4): «Перевод проверен» и «Снять отметку» по подписанному листу.
+    ("mentor_translation.js", _JS, "mentor_translation_js_version"),
+    ("mentor_translation.css", _CSS, "mentor_translation_css_version"),
     # «Неточность в статье» (spec 0072 §6): кнопка у статьи «Кодекса» и под проверкой ответа.
     ("mentor_flags.js", _JS, "mentor_flags_js_version"),
     # Голос «Тренировки» и «Кодекса» (spec 0110 §5): «Ответить голосом», «Прослушать».

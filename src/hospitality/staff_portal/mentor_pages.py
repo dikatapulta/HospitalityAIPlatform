@@ -13,7 +13,7 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import ai_consent, browser, ideas, mentor, pages
+from hospitality.staff_portal import ai_consent, browser, ideas, mentor, mentor_translation, pages
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -40,6 +40,34 @@ async def mentor_page(request: Request, tenant_slug: str, tab: str = "ask") -> R
     if "voice" in context:  # озвучка играется blob-адресом (spec 0110 §5)
         page.headers["Content-Security-Policy"] = browser.VOICE_PAGE_CSP
     return page
+
+
+@router.get(
+    "/{tenant_slug}/mentor/codex/translation",
+    response_class=HTMLResponse,
+    summary="«Наставник»: вид «Перевод» кодекса на казахский — менеджеру (spec 0116 §4, #1619)",
+)
+async def mentor_translation_page(
+    request: Request,
+    tenant_slug: str,
+    show: Annotated[str, Query(max_length=16)] = "pending",
+) -> Response:
+    """Русский и казахский текст статей рядом и отметка «Перевод проверен» — только менеджеру
+    и только при `TenantConfig.mentor_kazakh_enabled`, иначе 404. Действие —
+    `mentor_translation_api.py`."""
+    del tenant_slug
+    result = await pages.page_context(request, mentor.manager_role)
+    if isinstance(result, Response):
+        return result
+    try:
+        _, context = await mentor.build_page(result, "codex")
+    except ai_consent.AiConsentMissingError as missing:
+        return await _closed_page(result, missing)
+    config = await mentor.require_section(result)
+    context.update(
+        await mentor_translation.translation_context(result, config, context["codex"], show)
+    )
+    return await pages.hotel_page(result, "mentor_translation.html", **context)
 
 
 @router.get(

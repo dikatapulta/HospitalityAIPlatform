@@ -40,6 +40,11 @@ class CodexArticleDraft(BaseModel):
     position: int
     body: str
     source: str
+    # Казахский текст статьи — блок «##### Қазақша.» (spec 0116 §3); `None` — блока нет.
+    # Учит он только проверенным переводом (`translations.py`); вектора у него нет.
+    title_kk: str | None = None
+    body_kk: str | None = None
+    source_kk: str | None = None
 
     @property
     def anchor(self) -> str:

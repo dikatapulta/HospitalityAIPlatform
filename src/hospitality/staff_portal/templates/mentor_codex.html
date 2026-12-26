@@ -15,7 +15,8 @@
    у статьи неутверждённой главы (approval.marks, mentor_flags.py). «Прослушать»
    (spec 0110 §5) — .mentor-listen[data-article] за кнопкой «Неточность», только у статей
    утверждённых глав и когда голос открыт сотруднику (voice); показывает их
-   static/mentor_voice.js, если сервис речи отвечает. #}
+   static/mentor_voice.js, если сервис речи отвечает. Менеджеру при флаге казахского
+   (spec 0116 §4) — кнопка вида «Перевод» и строка сводки (translation, mentor_translation.py). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Кодекс — {{ tenant_name }}{% endblock %}
@@ -62,7 +63,9 @@
       </select>
       {% endif %}
       <button type="button" id="kx-print" class="btn btn-outline">Печать</button>
+      {% if translation %}<a class="btn btn-outline" href="{{ translation.href }}">{{ translation.label }}</a>{% endif %}
     </div>
+    {% if translation %}<p class="kx-translation">{{ translation.summary }}</p>{% endif %}
     <p id="kx-found" class="kx-found" aria-live="polite" hidden></p>
   </div>
 

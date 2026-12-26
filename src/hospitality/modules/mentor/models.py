@@ -143,6 +143,10 @@ class MentorCodexArticle(Base):
     position: Mapped[int] = mapped_column(Integer())
     body: Mapped[str] = mapped_column(Text())
     source: Mapped[str] = mapped_column(Text())
+    # Казахский текст статьи (spec 0116 §3, миграция 0157); NULL — блока «Қазақша» нет.
+    title_kk: Mapped[str | None] = mapped_column(Text())
+    body_kk: Mapped[str | None] = mapped_column(Text())
+    source_kk: Mapped[str | None] = mapped_column(Text())
     # NULL — вектор ещё не посчитан (кодекс засеян без модели) или посчитан другой
     # моделью: `ai/mentor` досчитывает такие статьи перед поиском.
     embedding: Mapped[list[float] | None] = mapped_column(Vector(ARTICLE_EMBEDDING_DIMENSIONS))

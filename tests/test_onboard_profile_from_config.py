@@ -65,6 +65,7 @@ _FULL: dict[str, Any] = {
     "mentor_exam_pass_percent": 71,
     "mentor_voice_enabled": True,
     "mentor_lesson_enabled": True,
+    "mentor_kazakh_enabled": True,
     "ideas_enabled": True,
     "guest_feedback_enabled": True,
     "memos_enabled": True,
