@@ -21,7 +21,10 @@
    Голос «Тренировки» (spec 0110 §5) — только когда он открыт сотруднику (voice): #voice-answer,
    #voice-status, шаблон кнопки #voice-listen и #mentor-voice-state (static/mentor_voice.js);
    кнопка отправки тогда подписана «Проверить» — так её называет подсказка после записи.
-   У экзамена ленты прошлых вопросов нет — их не хранят. #}
+   У экзамена ленты прошлых вопросов нет — их не хранят. Слова «Тренировки» — на языке занятия
+   (words, mentor_words.QUIZ); data-not-translated — пометка над русским вопросом, когда выбран
+   казахский, а проверенного перевода у статьи нет: у открытого вопроса её ставит сервер
+   (.mentor-not-translated), у нового — скрипт по событию step (spec 0116 §5). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Наставник — {{ tenant_name }}{% endblock %}
@@ -43,7 +46,8 @@
 <section id="mentor-chat" class="mentor-chat" data-mode="{{ mode }}" data-api="{{ api }}"
          data-codex="{{ codex_href }}" data-cut="{{ cut_text }}" data-unavailable="{{ unavailable_text }}"
          data-label="{{ question_label }}" data-quiz-open="{{ 'true' if quiz_open else 'false' }}"
-         data-has-codex="{{ 'true' if has_codex else 'false' }}" data-draft-mark="{{ draft_mark }}">
+         data-has-codex="{{ 'true' if has_codex else 'false' }}" data-draft-mark="{{ draft_mark }}"
+         data-not-translated="{{ not_translated or '' }}" lang="{{ language }}">
   {% if mode == "exam" %}
   <div id="exam-progress" class="mentor-progress"{% if not exam_progress %} hidden{% endif %}>
     <div class="mentor-progress-head">
@@ -56,9 +60,9 @@
   {% else %}
   <div class="mentor-bar">
     {% if mode == "quiz" %}
-    <p id="quiz-score" class="mentor-score"{% if not score.total %} hidden{% endif %}>Ваши ответы: <b data-score="total">{{ score.total }}</b> — верно <span data-score="correct">{{ score.correct }}</span>, частично <span data-score="partial">{{ score.partial }}</span>, неверно <span data-score="wrong">{{ score.wrong }}</span></p>
+    <p id="quiz-score" class="mentor-score"{% if not score.total %} hidden{% endif %}>{{ words.score }} <b data-score="total">{{ score.total }}</b> — {{ words.score_correct }} <span data-score="correct">{{ score.correct }}</span>, {{ words.score_partial }} <span data-score="partial">{{ score.partial }}</span>, {{ words.score_wrong }} <span data-score="wrong">{{ score.wrong }}</span></p>
     {% endif %}
-    <button type="button" id="mentor-reset" class="btn btn-quiet"{% if not messages %} hidden{% endif %}>{{ icon("refresh", 16) }}Начать заново</button>
+    <button type="button" id="mentor-reset" class="btn btn-quiet"{% if not messages %} hidden{% endif %}>{{ icon("refresh", 16) }}{{ words.restart }}</button>
   </div>
   {% endif %}
   <div id="mentor-log" class="mentor-log" aria-live="polite">
@@ -99,30 +103,31 @@
       </div>
       {% endif %}
       {% else %}
-      <h2 class="section-title">Проверим знания?</h2>
-      <p>Я опишу ситуацию с гостем — вы ответите, как поступить. Потом оценю ответ по кодексу и покажу статью.</p>
+      <h2 class="section-title">{{ words.hello_title }}</h2>
+      <p>{{ words.hello }}</p>
       {% endif %}
       {% if not has_codex %}<div class="card notice notice-warn">{{ icon("book", 18) }}<span>{{ no_codex_text }}</span></div>{% endif %}
     </div>
     {% for m in messages %}
     <div class="mentor-msg mentor-msg-{{ m.role }}" data-role="{{ m.role }}">
       {% if m.label %}<div class="mentor-label">{{ m.label }}</div>{% endif %}
+      {% if m.note %}<p class="mentor-not-translated">{{ m.note }}</p>{% endif %}
       <div class="mentor-text">{{ m.text }}</div>
-      {% if m.sources %}<div class="mentor-sources">{% for s in m.sources %}<a class="mentor-source" data-article="{{ s.number }}" href="{{ s.href }}"><b>Статья {{ s.number }}</b> {{ s.title }}</a>{% if s.unapproved %}<span class="mentor-source-draft">{{ draft_mark }}</span>{% endif %}{% endfor %}</div>{% endif %}
+      {% if m.sources %}<div class="mentor-sources">{% for s in m.sources %}<a class="mentor-source" data-article="{{ s.number }}" data-language="{{ s.language }}" lang="{{ s.language }}" href="{{ s.href }}"><b>{{ s.label }}</b> {{ s.title }}</a>{% if s.unapproved %}<span class="mentor-source-draft">{{ draft_mark }}</span>{% endif %}{% endfor %}</div>{% endif %}
     </div>
     {% endfor %}
   </div>
   <div class="mentor-composer">
     {% if mode == "quiz" %}
     <div id="quiz-setup" class="mentor-setup">
-      {{ topics("quiz-topic", "Любая тема", "Тема вопроса") }}
-      <input id="quiz-text" type="text" maxlength="200" autocomplete="off" aria-label="Своя тема"
-             placeholder="Или своя тема: жалоба на шум"{% if not has_codex %} disabled{% endif %}>
-      <button type="button" id="quiz-new" class="btn btn-primary"{% if not has_codex %} disabled{% endif %}>Задать вопрос</button>
+      {{ topics("quiz-topic", words.any_topic, words.topic_label) }}
+      <input id="quiz-text" type="text" maxlength="200" autocomplete="off" aria-label="{{ words.own_topic }}"
+             placeholder="{{ words.own_topic_hint }}"{% if not has_codex %} disabled{% endif %}>
+      <button type="button" id="quiz-new" class="btn btn-primary"{% if not has_codex %} disabled{% endif %}>{{ words.ask }}</button>
     </div>
     <div id="quiz-after" class="mentor-after" hidden>
-      <button type="button" id="quiz-next" class="btn btn-primary">Следующий вопрос</button>
-      <button type="button" id="quiz-change" class="btn btn-secondary">Сменить тему</button>
+      <button type="button" id="quiz-next" class="btn btn-primary">{{ words.next }}</button>
+      <button type="button" id="quiz-change" class="btn btn-secondary">{{ words.change }}</button>
     </div>
     {% elif mode == "exam" %}
     <div id="exam-setup" class="mentor-setup">
@@ -131,7 +136,7 @@
       <button type="button" id="exam-start" class="btn btn-primary"{% if not has_codex %} disabled{% endif %}>{{ exam_start }}</button>
     </div>
     <div id="exam-after" class="mentor-after" hidden>
-      <button type="button" id="exam-next" class="btn btn-primary">Следующий вопрос</button>
+      <button type="button" id="exam-next" class="btn btn-primary">{{ words.next }}</button>
     </div>
     <script type="application/json" id="mentor-exam-state">{{ {"texts": exam_texts, "progress": exam_progress, "topic": exam_topic} | tojson }}</script>
     {% endif %}
@@ -140,13 +145,13 @@
       <textarea id="mentor-text" rows="1" maxlength="{{ max_chars }}" required aria-label="Вопрос"
                 placeholder="{{ ask_placeholder }}"{% if not has_codex %} disabled{% endif %}></textarea>
       {% else %}
-      <textarea id="mentor-text" rows="1" maxlength="{{ max_chars }}" required aria-label="Ответ"
-                placeholder="Ваш ответ…"></textarea>
+      <textarea id="mentor-text" rows="1" maxlength="{{ max_chars }}" required aria-label="{{ words.answer_label }}"
+                placeholder="{{ words.answer_hint }}"></textarea>
       {% endif %}
       {% if voice %}
       <button type="submit" id="mentor-send" class="btn btn-primary"{% if not has_codex %} disabled{% endif %}>{{ check_button }}</button>
       {% else %}
-      <button type="submit" id="mentor-send" class="btn btn-primary mentor-send" aria-label="Отправить"{% if not has_codex %} disabled{% endif %}>{{ icon("arrow-up", 18) }}</button>
+      <button type="submit" id="mentor-send" class="btn btn-primary mentor-send" aria-label="{{ words.send }}"{% if not has_codex %} disabled{% endif %}>{{ icon("arrow-up", 18) }}</button>
       {% endif %}
     </form>
     {% if voice %}

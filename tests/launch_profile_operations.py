@@ -251,7 +251,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/mentor/quiz/new": (401, 200),
     "POST /staff/{tenant_slug}/api/mentor/reset": (422, 422),
     "POST /staff/{tenant_slug}/api/mentor/stats/reset": (401, 200),
-    # Казахский язык (spec 0116): на копии `mentor_kazakh_enabled` выключен — вид и отметка 404.
+    # Казахский язык (spec 0116): на копии `mentor_kazakh_enabled` выключен — вид, отметка и
+    # выбор языка 404.
+    "POST /staff/{tenant_slug}/api/mentor/language": (422, 422),
     "POST /staff/{tenant_slug}/api/mentor/translation": (422, 422),
     # Голос (spec 0110 §5): на копии `mentor_voice_enabled` выключен. Запись — тело `audio/*`,
     # пустой JSON этого теста отвергает щит CSRF; выключатель проверяет test_mentor_voice.py.

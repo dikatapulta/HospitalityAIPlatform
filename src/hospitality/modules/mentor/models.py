@@ -78,6 +78,13 @@ class IdeaMark(enum.StrEnum):
     UNKNOWN = "unknown"
 
 
+class LearnerLanguage(enum.StrEnum):
+    """Язык занятия (spec 0116 §5): что выбрал сотрудник и на каком языке показан текст."""
+
+    RU = "ru"
+    KK = "kk"
+
+
 class QuizGrade(enum.StrEnum):
     """Оценка ответа в «Тренировке» — первая строка проверки моделью (spec 0048 §5)."""
 
@@ -186,6 +193,11 @@ class MentorConversation(Base):
     # Текущий вопрос «Тренировки»: статья и текст вопроса до проверки ответа.
     quiz_article_number: Mapped[str | None] = mapped_column(String(16))
     quiz_question: Mapped[str | None] = mapped_column(Text())
+    # Язык открытого вопроса (spec 0116 §5): проверяют ответ на нём же, даже если сотрудник уже
+    # переключил язык занятия. NULL — вопроса нет или он задан до миграции 0159, по-русски.
+    quiz_language: Mapped[LearnerLanguage | None] = mapped_column(
+        _string_enum(LearnerLanguage, "mentor_learner_language")
+    )
     # Номера статей последних вопросов — их тренировка не повторяет (массив, свежие в конце).
     quiz_recent_articles: Mapped[list[str]] = mapped_column(
         JSONB(), default=list, server_default=sql_text("'[]'::jsonb")
@@ -245,6 +257,7 @@ class MentorArticleFlag(Base):
 
     Одна на статью и сотрудника; кто отметил, не видит никто — «Где ошибаются» показывает
     только число. Новая редакция кодекса снимает отметки статей, чей текст изменился.
+    `language` — под каким текстом нажали: ошибка перевода и ошибка правила — разные (spec 0116 §5).
     """
 
     __tablename__ = "mentor_article_flags"
@@ -265,6 +278,11 @@ class MentorArticleFlag(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     article_number: Mapped[str] = mapped_column(String(16))
+    language: Mapped[LearnerLanguage] = mapped_column(
+        _string_enum(LearnerLanguage, "mentor_learner_language"),
+        default=LearnerLanguage.RU,
+        server_default=LearnerLanguage.RU.value,
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 

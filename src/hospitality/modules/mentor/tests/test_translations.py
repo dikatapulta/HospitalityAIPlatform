@@ -178,7 +178,7 @@ async def test_states_and_index_columns(two_tenants: tuple[uuid.UUID, uuid.UUID]
     assert first.pair_digest is not None and first.code == short_code(first.pair_digest)
     assert len(first.code) == 9 and first.code[4] == "-"
     assert rows["4"].pair_digest is None and rows["4"].code == ""
-    assert not any(row.numbers_differ for row in rows.values())
+    assert not any(row.numbers_differ or row.paragraphs_differ for row in rows.values())
 
 
 async def test_mark_holds_to_text_not_number(two_tenants: tuple[uuid.UUID, uuid.UUID]) -> None:
@@ -248,3 +248,13 @@ async def test_unmark_and_numbers_warning(two_tenants: tuple[uuid.UUID, uuid.UUI
         assert await unmark_translation(digest) is True
         assert await unmark_translation(digest) is False
         assert (await _rows())["2"].state is TranslationState.PENDING
+
+
+async def test_lost_paragraph_is_a_warning_too(two_tenants: tuple[uuid.UUID, uuid.UUID]) -> None:
+    """Абзац без номера `point_shape` не считает: потерянный в переводе виден предупреждением."""
+    tenant_a, _ = two_tenants
+    with tenant_context(tenant_a):
+        await _upload(KK.replace("1) в папке;\n", "1) в папке;\nСдачу принесите сразу.\n"))
+        rows = await _rows()
+    assert {number for number, row in rows.items() if row.paragraphs_differ} == {"2"}
+    assert rows["2"].state is TranslationState.PENDING and not rows["2"].numbers_differ

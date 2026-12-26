@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any, Final, NamedTuple, cast
 
 from sqlalchemy import delete, insert, select, update
@@ -24,6 +24,7 @@ from hospitality.modules.mentor.lesson_models import (
 from hospitality.modules.mentor.lesson_schedule import article_digest
 from hospitality.modules.mentor.models import (
     ConversationMode,
+    LearnerLanguage,
     MentorCodexArticle,
     MentorConversation,
 )
@@ -94,6 +95,9 @@ async def sync_lessons(session: AsyncSession, drafts: Sequence[CodexArticleDraft
     второй урок и второе напоминание за день сотруднику не нужны. Открытые вопросы урока
     снимаются: они о прежнем тексте, а проверили бы ответ по новому. Уроков у отеля не было —
     конфиг (часовой пояс) не читается.
+
+    Русский текст тот же, а перевод исправлен — статья возвращается новой только тем, кому в
+    последний раз показали её по-казахски (spec 0116 §6): остальные ошибки перевода не видели.
     """
     learned = set(await session.scalars(select(MentorLessonItem.article_number).distinct()))
     unfinished = await session.scalar(select(MentorLessonDay.id).where(UNFINISHED).limit(1))
@@ -134,23 +138,60 @@ async def sync_lessons(session: AsyncSession, drafts: Sequence[CodexArticleDraft
         await session.execute(
             update(MentorLessonItem)
             .where(MentorLessonItem.article_number == number)
-            .values(
-                article_digest=change.rewritten[number],
-                step=LessonStep.NEW,
-                correct_streak=0,
-                due_on=today,
-                last_grade=None,  # оценка была за прежний текст
-            )
+            .values(**_as_new(change.rewritten[number], today))
         )
     moved = learned & change.moved.keys()
     if moved:
         await _renumber(session, {number: change.moved[number] for number in moved})
+    retranslated = await _return_retranslated(session, drafts, today)
     logger.info(
         "mentor_lesson_schedule_synced",
         moved=len(moved),
         rewritten=len(rewritten),
+        retranslated=retranslated,
         dropped=len(gone),
     )
+
+
+def _as_new(digest: str, today: date) -> dict[str, Any]:
+    """Повторение с начала: `digest` — русский текст новой редакции. В ней статью ещё не
+    показывали, поэтому язык — русский, пока показ не запишет свой."""
+    return {
+        "article_digest": digest,
+        "language": LearnerLanguage.RU,
+        "step": LessonStep.NEW,
+        "correct_streak": 0,
+        "due_on": today,
+        "last_grade": None,  # оценка была за прежний текст
+    }
+
+
+async def _return_retranslated(
+    session: AsyncSession, drafts: Sequence[CodexArticleDraft], today: date
+) -> int:
+    """Вернуть новой статью, чью пару текстов сменила редакция, тем, кто учил её по-казахски.
+    Зовётся после смены номеров; ответ — сколько таких статей."""
+    kazakh = MentorLessonItem.language == LearnerLanguage.KK
+    shown = await session.execute(
+        select(MentorLessonItem.article_number, MentorLessonItem.article_digest)
+        .where(kazakh)
+        .distinct()
+    )
+    current = {draft.number: draft for draft in drafts}
+    stale = [(number, pair) for number, pair in shown if current[number].pair_digest != pair]
+    for number, pair in stale:
+        draft = current[number]
+        digest = article_digest(draft.title, draft.body, draft.source)
+        await session.execute(
+            update(MentorLessonItem)
+            .where(
+                kazakh,
+                MentorLessonItem.article_number == number,
+                MentorLessonItem.article_digest == pair,
+            )
+            .values(**_as_new(digest, today))
+        )
+    return len({number for number, _ in stale})
 
 
 async def _renumber(session: AsyncSession, numbers: Mapping[str, str]) -> None:

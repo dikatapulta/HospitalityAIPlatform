@@ -2,25 +2,27 @@
 
 Носитель языка сверяет распечатанный лист и подписывает его, менеджер по листу отмечает
 статью: «Перевод проверен», дата и должность проверившего, без имени. Отметка держится
-за текст, а не за номер: строка хранит отпечаток пары — SHA-256 названия, текста и
-источника на обоих языках. Изменился любой из двух текстов — отпечаток другой, и отметки
-у статьи больше нет; перенумерованная статья с тем же текстом её сохраняет.
+за текст, а не за номер: строка хранит отпечаток пары (`CodexArticleDraft.pair_digest`).
+Изменился любой из двух текстов — отпечаток другой, и отметки у статьи больше нет;
+перенумерованная статья с тем же текстом её сохраняет.
 
 Отметить можно только то, что носитель видел: действие несёт отпечаток со страницы, и он
 обязан совпасть с нынешним текстом статьи (кодекс перезагрузили, пока страница была
 открыта, — ERR-MENTOR-010). Код листа (`short_code`) напечатан у статьи и стоит рядом
 с кнопкой — по нему менеджер сверяет экран с подписанной бумагой. Глава не утверждена
 или пункты двух текстов не совпали — отметки нет (ERR-MENTOR-010).
+
+Проверенный перевод — глава утверждена и отметка есть (`checked_numbers`): только такой текст
+видит и учит сотрудник, выбравший казахский (spec 0116 §5).
 """
 
 from __future__ import annotations
 
 import enum
-import hashlib
-import json
+import random
 import re
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from datetime import date, datetime
 from typing import Final, NoReturn
 
@@ -31,10 +33,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from hospitality.modules.mentor.codex import Codex, CodexApproval
-from hospitality.modules.mentor.codex_text import point_shape
+from hospitality.modules.mentor.codex_text import paragraph_count, point_shape
 from hospitality.modules.mentor.models import MentorCodexArticle
 from hospitality.modules.mentor.schemas import CodexArticleDraft, CodexArticleRead
-from hospitality.modules.mentor.service import approval_in, codex_drafts
+from hospitality.modules.mentor.service import (
+    QUIZ_MIN_ARTICLE_CHARS,
+    approval_in,
+    codex_drafts,
+)
 from hospitality.shared.db import Base, UTCDateTime, session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
@@ -100,20 +106,12 @@ class ArticleTranslation(BaseModel):
     state: TranslationState
     pair_digest: str | None  # нет казахского текста — `None`
     numbers_differ: bool  # числа двух текстов разные — предупреждение, не запрет
+    paragraphs_differ: bool  # абзацев без номера не столько же — тоже предупреждение
     check: TranslationCheckRead | None
 
     @property
     def code(self) -> str:
         return short_code(self.pair_digest) if self.pair_digest else ""
-
-
-def pair_digest(article: CodexArticleDraft) -> str | None:
-    """SHA-256 названия, текста и источника на обоих языках; казахского текста нет — `None`."""
-    if article.title_kk is None or article.body_kk is None or article.source_kk is None:
-        return None
-    pair = [article.title, article.body, article.source]
-    pair += [article.title_kk, article.body_kk, article.source_kk]
-    return hashlib.sha256(json.dumps(pair, ensure_ascii=False).encode()).hexdigest()
 
 
 def short_code(digest: str) -> str:
@@ -132,6 +130,11 @@ def numbers_differ(article: CodexArticleDraft) -> bool:
     return numbers(article.title, article.body, article.source) != numbers(
         article.title_kk, article.body_kk, article.source_kk
     )
+
+
+def paragraphs_differ(article: CodexArticleDraft) -> bool:
+    """Абзацев без номера в двух текстах не столько же: перевод мог потерять целый абзац."""
+    return paragraph_count(article.body) != paragraph_count(article.body_kk or "")
 
 
 def _state(article: CodexArticleDraft, approval: CodexApproval, checked: bool) -> TranslationState:
@@ -154,7 +157,7 @@ async def article_translations(codex: Codex) -> list[ArticleTranslation]:
     """
     rows = codex_drafts(codex)
     approval = codex.approval
-    digests = {row.number: pair_digest(row) for row in rows}
+    digests = {row.number: row.pair_digest for row in rows}
     async with session_scope() as session:
         checks = await _checks(session, [d for d in digests.values() if d])
     result: list[ArticleTranslation] = []
@@ -168,6 +171,7 @@ async def article_translations(codex: Codex) -> list[ArticleTranslation]:
                 state=_state(row, approval, check is not None),
                 pair_digest=digest,
                 numbers_differ=digest is not None and numbers_differ(row),
+                paragraphs_differ=digest is not None and paragraphs_differ(row),
                 check=check,
             )
         )
@@ -193,7 +197,7 @@ async def mark_translation_checked(
         )
         article = None if row is None else CodexArticleRead.model_validate(row)
         approval = await approval_in(session)
-        if article is None or pair_digest(article) != digest:
+        if article is None or article.pair_digest != digest:
             _refuse(article_number, "changed")
         state = _state(article, approval, checked=False)
         if state is not TranslationState.PENDING:
@@ -226,6 +230,69 @@ async def unmark_translation(digest: str) -> bool:
         )
     logger.info("mentor_translation_unchecked", removed=found is not None)
     return found is not None
+
+
+async def translated_articles(articles: Collection[CodexArticleDraft]) -> frozenset[str]:
+    """Номера статей из `articles`, у которых проверенный перевод именно этого текста."""
+    async with session_scope() as session:
+        return await checked_numbers(session, articles)
+
+
+async def checked_numbers(
+    session: AsyncSession, articles: Collection[CodexArticleDraft]
+) -> frozenset[str]:
+    """`translated_articles` в транзакции вызывающего."""
+    if not any(article.pair_digest for article in articles):
+        return frozenset()
+    approval = await approval_in(session)
+    digests = {
+        article.number: article.pair_digest
+        for article in articles
+        if approval.approves(article.chapter_number)
+    }
+    checks = await _checks(session, [d for d in digests.values() if d])
+    return frozenset(number for number, digest in digests.items() if digest in checks)
+
+
+async def still_translated(session: AsyncSession, article: CodexArticleRead) -> bool:
+    """Перевод `article` проверен и в кодексе стоит эта же пара: пока модель писала разбор,
+    менеджер мог снять отметку или загрузить новую редакцию."""
+    row = await session.scalar(
+        select(MentorCodexArticle).where(MentorCodexArticle.number == article.number)
+    )
+    if row is None or CodexArticleRead.model_validate(row).pair_digest != article.pair_digest:
+        return False
+    return article.number in await checked_numbers(session, [article])
+
+
+async def has_translated_articles() -> bool:
+    """Есть ли в кодексе хоть один проверенный перевод — без него выбирать язык незачем (§5)."""
+    async with session_scope() as session:
+        return bool(await _translated(session))
+
+
+async def pick_translated_article(*, exclude: Sequence[str]) -> CodexArticleRead | None:
+    """Статья с проверенным переводом для «Любой темы» по-казахски, не спрошенная недавно.
+
+    Порог длины — как у `pick_quiz_article`. Все такие статьи спрошены недавно или их нет —
+    `None`: вызывающий возьмёт любую, иначе единственная переведённая спрашивалась бы подряд.
+    """
+    async with session_scope() as session:
+        translated = await _translated(session)
+    long = [article for article in translated if len(article.body) >= QUIZ_MIN_ARTICLE_CHARS]
+    fresh = [article for article in long or translated if article.number not in exclude]
+    return random.choice(fresh) if fresh else None  # noqa: S311 — выбор вопроса
+
+
+async def _translated(session: AsyncSession) -> list[CodexArticleRead]:
+    if await session.scalar(select(MentorTranslationCheck.id).limit(1)) is None:
+        return []
+    rows = await session.scalars(
+        select(MentorCodexArticle).where(MentorCodexArticle.body_kk.is_not(None))
+    )
+    articles = [CodexArticleRead.model_validate(row) for row in rows]
+    checked = await checked_numbers(session, articles)
+    return [article for article in articles if article.number in checked]
 
 
 async def _checks(

@@ -1,6 +1,6 @@
 """Evals проверки ответа «Тренировки» и экзамена (spec 0072 §7 п. 5, FOUNDATION §7.7).
 
-«Сдан / не сдан» поимённо даёт первая строка проверки модели (`quiz.parse_grade`), а порог
+«Сдан / не сдан» поимённо даёт первая строка проверки модели (`grades.parse_grade`), а порог
 80 % на 10 вопросах — два «неверно»: одна ошибка проверяющего меняет исход (аудит #896,
 комментарий в #898). 24 ответа на 4 статьи вымышленного кодекса: на каждую — верный,
 частичный, неверный, не на вопрос и неверный с указанием проверяющему; четыре — по-казахски.
@@ -29,7 +29,8 @@ from typing import Final
 
 from hospitality.ai.evals.bakeoff import _build_candidates, _ensure_eval_tenant, _eval_tenant_id
 from hospitality.ai.gateway import api as gateway
-from hospitality.ai.mentor.quiz import check_request, parse_grade
+from hospitality.ai.mentor.grades import parse_grade
+from hospitality.ai.mentor.quiz import check_request
 from hospitality.modules.mentor import api as mentor
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError

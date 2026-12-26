@@ -24,6 +24,7 @@ from hospitality.modules.mentor.tests.conftest import (
     LESSON_CHAPTERS,
     answer_lesson,
     assign_lesson,
+    check_translations,
     lesson_codex,
 )
 from hospitality.platform.config import mutate_tenant_config
@@ -147,6 +148,29 @@ async def test_employee_on_shift_is_called_once_a_day(
     await _sweep()
     assert _titles(fake_push, phone) == ["Урок дня"] * 2
     assert await _journal(hotel) == {user_id: {"lesson:2026-12-26"}}
+
+
+async def test_call_comes_in_the_language_of_the_lesson(
+    hotel: uuid.UUID, fake_push: FakeWebPushAdapter
+) -> None:
+    """Выбран казахский (spec 0116 §6): слова уведомления — казахские, пока у отеля есть
+    проверенный перевод; соседу с русским — русские."""
+    chosen, phone = await _employee(hotel, "kazakh", acted=None)
+    other, neighbour = await _employee(hotel, "russian", acted=None)
+    await _lesson_flag(hotel, mentor_kazakh_enabled=True)
+    with tenant_context(hotel):
+        await mentor_api.set_learner_language(chosen, mentor_api.LearnerLanguage.KK)
+        await lesson_codex(kazakh="Такси")
+        await check_translations(chosen, "2")
+    for user_id in (chosen, other):
+        await _acted(user_id, NOON - timedelta(hours=3))
+    await _sweep()
+    sent = {push.endpoint: json.loads(push.payload) for push in fake_push.sent}
+    assert (sent[phone]["title"], sent[phone]["body"]) == (
+        "Күн сабағы",
+        "Қонақүй стандарттары бойынша 2 сұрақ, шамамен екі минут",
+    )
+    assert sent[neighbour]["title"] == "Урок дня"
 
 
 @pytest.mark.parametrize(

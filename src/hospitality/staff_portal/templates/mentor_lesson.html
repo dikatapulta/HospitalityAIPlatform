@@ -5,18 +5,19 @@
    #mentor-lesson-state (тексты, открытый вопрос с правилом, ждёт ли урок ответа),
    #lesson-start, #lesson-next, #lesson-finish. Правило и подпись вопроса рисует скрипт — один
    вид и для открытого вопроса, и для нового. Прошлые уроки свёрнуты: они хранятся, пока не
-   истёк срок, и «Начать заново» стирает их вместе с сегодняшними. #}
+   истёк срок, и «Начать заново» стирает их вместе с сегодняшними. Слова — на языке занятия
+   (words, mentor_words.LESSON; spec 0116 §5). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}{{ hello_title }} — {{ tenant_name }}{% endblock %}
+{% block title %}{{ words.title }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">{% endblock %}
 {% block page_class %} page-mentor{% endblock %}
-{% block brand %}{{ hello_title }} · {{ tenant_name }}{% endblock %}
+{% block brand %}{{ words.title }} · {{ tenant_name }}{% endblock %}
 {% macro message(m) -%}
 <div class="mentor-msg mentor-msg-{{ m.role }}" data-role="{{ m.role }}">
   {% if m.label %}<div class="mentor-label">{{ m.label }}</div>{% endif %}
   <div class="mentor-text">{{ m.text }}</div>
-  {% if m.sources %}<div class="mentor-sources">{% for s in m.sources %}<a class="mentor-source" data-article="{{ s.number }}" href="{{ s.href }}"><b>Статья {{ s.number }}</b> {{ s.title }}</a>{% if s.unapproved %}<span class="mentor-source-draft">{{ draft_mark }}</span>{% endif %}{% endfor %}</div>{% endif %}
+  {% if m.sources %}<div class="mentor-sources">{% for s in m.sources %}<a class="mentor-source" data-article="{{ s.number }}" data-language="{{ s.language }}" lang="{{ s.language }}" href="{{ s.href }}"><b>{{ s.label }}</b> {{ s.title }}</a>{% if s.unapproved %}<span class="mentor-source-draft">{{ draft_mark }}</span>{% endif %}{% endfor %}</div>{% endif %}
 </div>
 {%- endmacro %}
 {% block content %}
@@ -24,35 +25,35 @@
 <section id="mentor-chat" class="mentor-chat" data-mode="{{ mode }}" data-api="{{ api }}"
          data-codex="{{ codex_href }}" data-cut="{{ cut_text }}" data-unavailable="{{ unavailable_text }}"
          data-label="" data-quiz-open="{{ 'true' if quiz_open else 'false' }}" data-has-codex="true"
-         data-draft-mark="{{ draft_mark }}">
+         data-draft-mark="{{ draft_mark }}" data-not-translated="{{ not_translated or '' }}" lang="{{ language }}">
   <div class="mentor-bar">
-    <button type="button" id="mentor-reset" class="btn btn-quiet"{% if not messages and not past %} hidden{% endif %}>{{ icon("refresh", 16) }}Начать заново</button>
+    <button type="button" id="mentor-reset" class="btn btn-quiet"{% if not messages and not past %} hidden{% endif %}>{{ icon("refresh", 16) }}{{ words.restart }}</button>
   </div>
   <div id="mentor-log" class="mentor-log" aria-live="polite">
     {% if past %}
     <details class="card mentor-past">
-      <summary><b>{{ past_title }}</b>{{ icon("chevron-down", 18) }}</summary>
+      <summary><b>{{ words.past_title }}</b>{{ icon("chevron-down", 18) }}</summary>
       <div class="mentor-log">{% for m in past %}{{ message(m) }}{% endfor %}</div>
     </details>
     {% endif %}
     <div id="mentor-hello" class="mentor-hello"{% if messages or completed %} hidden{% endif %}>
-      <h2 class="section-title">{{ hello_title }}</h2>
+      <h2 class="section-title">{{ words.title }}</h2>
       <p>{{ hello }}</p>
     </div>
     {% for m in messages %}{{ message(m) }}{% endfor %}
   </div>
-  <p id="lesson-finish" class="mentor-result mentor-result-pass" role="status"{% if not completed %} hidden{% endif %}>{{ finished_text }}</p>
+  <p id="lesson-finish" class="mentor-result mentor-result-pass" role="status"{% if not completed %} hidden{% endif %}>{{ words.finished }}</p>
   <div class="mentor-composer">
     <div id="lesson-setup" class="mentor-after" hidden>
       <button type="button" id="lesson-start" class="btn btn-primary">{{ start_button }}</button>
     </div>
     <div id="lesson-after" class="mentor-after" hidden>
-      <button type="button" id="lesson-next" class="btn btn-primary">Дальше</button>
+      <button type="button" id="lesson-next" class="btn btn-primary">{{ words.next }}</button>
     </div>
     <form id="mentor-form" class="mentor-field"{% if not quiz_open %} hidden{% endif %}>
-      <textarea id="mentor-text" rows="1" maxlength="{{ max_chars }}" required aria-label="Ваш ответ"
-                placeholder="Ваш ответ…"></textarea>
-      <button type="submit" id="mentor-send" class="btn btn-primary">Проверить</button>
+      <textarea id="mentor-text" rows="1" maxlength="{{ max_chars }}" required aria-label="{{ words.answer_label }}"
+                placeholder="{{ words.answer_hint }}"></textarea>
+      <button type="submit" id="mentor-send" class="btn btn-primary">{{ words.check }}</button>
     </form>
   </div>
 </section>

@@ -16,13 +16,17 @@
    (spec 0110 §5) — .mentor-listen[data-article] за кнопкой «Неточность», только у статей
    утверждённых глав и когда голос открыт сотруднику (voice); показывает их
    static/mentor_voice.js, если сервис речи отвечает. Менеджеру при флаге казахского
-   (spec 0116 §4) — кнопка вида «Перевод» и строка сводки (translation, mentor_translation.py). #}
+   (spec 0116 §4) — кнопка вида «Перевод» и строка сводки (translation, mentor_translation.py). Сотруднику,
+   выбравшему «Қазақша» (§5), статьи из kk_articles — казахским текстом, у остальных статей
+   утверждённых глав — пометка not_translated; меню и названия глав — по-русски. #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Кодекс — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">{% endblock %}
 {% block page_class %} page-mentor page-mentor-codex{% endblock %}
 {% block brand %}Кодекс · {{ tenant_name }}{% endblock %}
+{% macro article_number(article, kk) %}{% if kk %}{{ article.number }}-бап.{% else %}Статья {{ article.number }}.{% endif %}{% endmacro %}
+{% macro article_heading(article, kk) %}{{ article_number(article, kk) }} {{ (kk or article).title }}{% endmacro %}
 {% block content %}
 {% include "_mentor_tabs.html" %}
 {% if can_upload %}
@@ -80,7 +84,7 @@
         {% for chapter in section.chapters %}
         <div class="toc-ch"{% if not general %} data-position="{{ chapter.anchor }}"{% endif %}>
           <a href="#{{ chapter.anchor }}">Глава {{ chapter.number }}. {{ chapter.title }}</a>
-          <ol>{% for article in chapter.articles %}<li><a href="#{{ article.anchor }}">Статья {{ article.number }}. {{ article.title }}</a></li>{% endfor %}</ol>
+          <ol>{% for article in chapter.articles %}{% set kk = article.kk if article.number in kk_articles else none %}<li><a href="#{{ article.anchor }}"{% if kk %} lang="kk"{% endif %}>{{ article_heading(article, kk) }}</a></li>{% endfor %}</ol>
         </div>
         {% endfor %}{% endfor %}{% endfor %}
       </nav>
@@ -100,17 +104,20 @@
             {% if approved_lines.get(chapter.number) %}<p class="kx-approved">{{ approved_lines[chapter.number] }}</p>{% endif %}
             {% set unapproved = approval.marks(chapter.number) %}
             {% for article in chapter.articles %}
-            <article class="kx-art" id="{{ article.anchor }}">
-              <h5><a href="#{{ article.anchor }}">Статья {{ article.number }}.</a> <span>{{ article.title }}</span>
+            {% set kk = article.kk if article.number in kk_articles else none %}
+            {% set shown = kk or article %}
+            <article class="kx-art" id="{{ article.anchor }}"{% if kk %} lang="kk"{% endif %}>
+              <h5><a href="#{{ article.anchor }}">{{ article_number(article, kk) }}</a> <span>{{ shown.title }}</span>
                 <button type="button" class="kx-link" data-anchor="{{ article.anchor }}" title="Скопировать ссылку на статью" aria-label="Скопировать ссылку на статью {{ article.number }}">#</button></h5>
               {% if unapproved %}<p class="kx-draft-mark">{{ draft_mark }}</p>{% endif %}
-              {% for point in article.points %}
+              {% if not_translated and not kk and approval.approves(chapter.number) %}<p class="kx-draft-mark" lang="kk">{{ not_translated }}</p>{% endif %}
+              {% for point in shown.points %}
               <p class="kx-p">{% if point.number %}<span class="kx-n">{{ point.number }}.</span> {% endif %}{{ point.text }}</p>
               {% if point.subpoints %}<ol class="kx-subs">{% for number, text in point.subpoints %}<li><span class="kx-n">{{ number }})</span> {{ text }}</li>{% endfor %}</ol>{% endif %}
               {% endfor %}
-              <p class="kx-src">Источник: {{ article.source }}</p>
+              <p class="kx-src">{{ "Дереккөз" if kk else "Источник" }}: {{ shown.source }}</p>
             </article>
-            <button type="button" class="btn btn-quiet mentor-flag" data-article="{{ article.number }}">{{ flags.texts.off }}</button>
+            <button type="button" class="btn btn-quiet mentor-flag" data-article="{{ article.number }}" data-language="{{ 'kk' if kk else 'ru' }}">{{ flags.texts.off }}</button>
             {% if voice and approval.approves(chapter.number) %}<button type="button" class="btn btn-quiet mentor-listen" data-article="{{ article.number }}" aria-pressed="false" hidden>{{ icon("sound", 16) }}<span>{{ voice.texts.listen }}</span></button>{% endif %}
             {% endfor %}
           </section>

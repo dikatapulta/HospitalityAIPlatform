@@ -2,7 +2,7 @@
 
 - `POST …/api/mentor/lesson/question` — вопрос по статье, на которой сотрудник остановился,
   потоком `mentor_api.stream_response`; перед текстом — событие `step`: номер вопроса, статья
-  и правило, если его показывают до вопроса;
+  и правило, если его показывают до вопроса, на языке занятия (spec 0116 §5);
 - `POST …/lesson/answer` — проверка ответа потоком; в `done` — пройден ли урок (`completed`) и
   разобрана ли оценка (`graded`);
 - `POST …/lesson/assignments` и `…/{id}/archive` — менеджеру, как у экзамена
@@ -15,18 +15,27 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncGenerator
+from functools import partial
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from hospitality.ai.mentor import lesson as mentor_lesson_turn
+from hospitality.ai.mentor.common import MentorEvent
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import mentor, mentor_lesson
+from hospitality.staff_portal import (
+    mentor,
+    mentor_language,
+    mentor_lesson,
+    mentor_translation,
+    mentor_words,
+)
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.mentor_api import (
     MentorStreamResponse,
@@ -70,26 +79,40 @@ async def _actor(
     return staff, config
 
 
-def _error_text(error: AppError) -> str:
+def _turn(
+    staff: StaffContext,
+    events: AsyncGenerator[MentorEvent, None],
+    flow: str,
+    language: mentor_api.LearnerLanguage,
+) -> MentorStreamResponse:
+    return stream_response(
+        within_turn_limit(staff, events),
+        flow,
+        error_text=partial(_error_text, language=language),
+        unavailable=mentor_words.ERRORS[language]["unavailable"],
+    )
+
+
+def _error_text(error: AppError, language: mentor_api.LearnerLanguage) -> str:
     """«Нажмите „Новый вопрос“» «Тренировки» урок не говорит: такой кнопки в нём нет."""
     if error.code == mentor_api.ERR_MENTOR_NO_QUIZ_QUESTION:
-        return mentor_lesson.NOT_OPEN_TEXT
-    return mentor.error_text(error)
+        return mentor_words.ERRORS[language]["lesson_closed"]
+    return mentor.error_text(error, language)
 
 
 @router.post("/question", response_class=StreamingResponse)
 async def lesson_question(request: Request, providers: Providers) -> MentorStreamResponse:
     """«Начать» и «Дальше»: следующий вопрос сегодняшнего урока; урок пройден — `error`."""
     staff, config = await _actor(request)
+    language = (await mentor_language.lesson_language(staff.user_id, config)).chosen
     events = mentor_lesson_turn.next_lesson_question(
         staff.user_id,
         service_keys=staff.service_keys,
         today=mentor_lesson.hotel_today(config),
         providers=providers,
+        language=language,
     )
-    return stream_response(
-        within_turn_limit(staff, events), "lesson_question", error_text=_error_text
-    )
+    return _turn(staff, events, "lesson_question", language)
 
 
 @router.post("/answer", response_class=StreamingResponse)
@@ -97,11 +120,15 @@ async def lesson_answer(
     request: Request, body: MessageBody, providers: Providers
 ) -> MentorStreamResponse:
     """«Проверить» ответ урока; вопроса нет или его статья сменилась — событие `error`."""
-    staff, _ = await _actor(request)
+    staff, config = await _actor(request)
     events = mentor_lesson_turn.check_lesson_answer(
-        staff.user_id, body.message, providers=providers
+        staff.user_id,
+        body.message,
+        providers=providers,
+        kazakh_on=mentor_translation.kazakh_on(config),
     )
-    return stream_response(within_turn_limit(staff, events), "lesson_check", error_text=_error_text)
+    language = (await mentor_language.lesson_language(staff.user_id, config)).chosen
+    return _turn(staff, events, "lesson_check", language)
 
 
 @router.post("/assignments")
