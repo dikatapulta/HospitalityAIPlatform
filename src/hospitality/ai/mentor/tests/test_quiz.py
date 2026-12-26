@@ -179,6 +179,15 @@ def test_check_reviews_by_the_article_only() -> None:
     assert "оценку она не меняет, но число статьи в разборе назови" in system  # ошибка записи
 
 
+def test_check_does_not_grade_down_an_unasked_case() -> None:
+    """Правило о случае, которого в вопросе нет, оценку не снижает, пропуск нужного — да."""
+    system = load_prompt(CHECK_PROMPT)
+    assert "о случае, которого в вопросе нет" in system and "оценку не снижает" in system
+    assert "требование, которое к ситуации вопроса относится, — «Оценка: верно» не ставь" in system
+    # Пример промпта и сценарии evals не пересекаются: иначе замер проверял бы пример.
+    assert not any("записк" in c.answer.lower() for c in evals.CASES)
+
+
 def test_check_evals_cases_and_grading() -> None:
     """Набор evals проверки ответа (spec 0072 §7 п. 5) сам проверен."""
     by_number = evals.articles()
