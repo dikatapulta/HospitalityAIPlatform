@@ -303,12 +303,16 @@ async def test_reopening_a_refund_records_the_threshold(
             assert list(await session.scalars(select(BudgetAlert.threshold))) == [80]
 
 
+@pytest.mark.parametrize("colleague", ["dismiss", "assign"])
 async def test_confirm_sees_the_decision_made_while_it_waited(
-    hotel: Hotel, fake_accounting: object
+    hotel: Hotel, fake_accounting: object, colleague: str
 ) -> None:
-    """«Подтвердить» прочитал строку и ждёт подразделение, а коллега нажал «Это не закупка»:
-    решение коллеги не затирается молча."""
+    """«Подтвердить» прочитал строку и ждёт подразделение, а коллега решил её по-своему:
+    отказ, а не 500 («Это не закупка») и не ложное «готово» (другое подразделение)."""
     with tenant_context(hotel.tenant_id):
+        laundry = await budgets_api.create_department(
+            hotel.controller, budgets_api.NameInput(name="Прачечная")
+        )
         await budgets_api.set_name_map(
             hotel.controller,
             budgets_api.NameMapInput(
@@ -323,12 +327,19 @@ async def test_confirm_sees_the_decision_made_while_it_waited(
             confirm = asyncio.create_task(budgets_api.confirm_expense(hotel.controller, row.id))
             await asyncio.sleep(0.3)  # «Подтвердить» успевает упереться в блокировку
             assert not confirm.done()
-            await budgets_api.dismiss_expense(hotel.controller, row.id)
+            if colleague == "dismiss":
+                await budgets_api.dismiss_expense(hotel.controller, row.id)
+            else:
+                await budgets_api.assign_expense(
+                    hotel.controller, row.id, budgets_api.AssignInput(department_id=laundry.id)
+                )
         with pytest.raises(AppError) as error:
             await confirm
         (done,) = (await budgets_api.list_reconciliation(hotel.controller)).resolved
     assert error.value.code == budgets_api.ERR_BUDGET_WRONG_STATE
-    assert done.state is STATE.NOT_PURCHASE
+    assert (done.state, done.department_id) == (
+        (STATE.NOT_PURCHASE, None) if colleague == "dismiss" else (STATE.DEPARTMENT, laundry.id)
+    )
 
 
 async def test_spending_by_article_adds_up_to_the_numbers(

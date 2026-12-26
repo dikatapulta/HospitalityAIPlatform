@@ -71,7 +71,8 @@ def _budget_hotel(
     live: Live, name: str = "Кухня"
 ) -> tuple[StaffContext, StaffContext, StaffContext]:
     """Подразделение с лимитом 100 000 и распорядителем; превышение разрешает только контролёр.
-    Отель у файлов набора один — название у каждого своё."""
+    Отель у файлов набора один: название у каждого своё, а контролёр — последний, прежнему
+    отметка снята — форма закупки зовёт одного."""
 
     async def prepare() -> tuple[StaffContext, StaffContext, StaffContext]:
         fields = {
@@ -82,6 +83,11 @@ def _budget_hotel(
         async with platform_session_scope() as session:
             await mutate_tenant_config(
                 session, live.tenant_id, lambda config: config.model_copy(update=fields)
+            )
+            await session.execute(
+                update(TenantMembership)
+                .where(TenantMembership.tenant_id == live.tenant_id)
+                .values(budget_access=None)
             )
         owner = await _member(live, "Шеф Кухни")
         signer = await _member(live, "Дана Подписант", memo_stage=1)
