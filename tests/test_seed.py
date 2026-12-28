@@ -414,4 +414,6 @@ async def test_seed_adds_demo_welcome_course_only_where_the_section_is_on(
         assert course is not None and course.edition == 1
         assert course.show_to_joined_since is not None and course.uploaded_by_user_id is None
     photos = len(list(DEMO_WELCOME_PHOTOS_DIR.iterdir()))
-    assert len(course.course.image_names) == photos - 1  # портрет — у человека, а не у курса
+    assert (
+        course is not None and len(course.course.image_names) == photos - 1
+    )  # портрет — у человека, а не у курса

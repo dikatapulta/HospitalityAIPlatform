@@ -34,8 +34,9 @@
 
 «Welcome-тренинг» ([spec 0118](../../../../docs/specs/0118-mentor-welcome.md), #1886) — курс новичка:
 шаги из карточек с фото, тест в конце, дела первой недели. Курс загружает менеджер архивом, модели
-здесь нет, и раздел не зависит ни от кодекса, ни от `mentor_enabled`. Файлы — `welcome_*.py`; экранов
-и флага пока нет (PR 2 и PR 3 спеки).
+здесь нет, и раздел не зависит ни от кодекса, ни от `mentor_enabled`: флаг свой —
+`TenantConfig.mentor_welcome_enabled`. Файлы — `welcome_*.py`, экраны сотрудника —
+`staff_portal/welcome.py`; экранов менеджера пока нет (PR 3 спеки).
 
 Модуль о модели не знает: поиск принимает готовый вектор, запись диалога — готовый текст.
 Эмбеддинги, промпты и поток ответа — композиционный слой `ai/mentor/` (ADR-023), права и экраны
@@ -67,13 +68,14 @@
 | `lessons.py` | Урок сотрудника: пул по назначениям его служб (только утверждённые главы), состав при первом открытии дня, вопрос в диалоге `lesson` и зачёт ответа под блокировкой |
 | `lesson_summary.py` | Сводка урока менеджеру за 7 дней (spec 0114 §9): прошли, выучено в среднем, что возвращается; меньше трёх сотрудников — чисел нет, статью называют от трёх ошибившихся |
 | `lesson_upkeep.py` | Сверка расписания с новой редакцией (spec 0114 §5) — в транзакции `replace_codex`, она же снимает открытые вопросы урока; удаление дней старше 30 дней — в проходе ретеншна |
-| `welcome_course.py` | Курс Welcome-тренинга деревом (`WelcomeCourse`): шаги, карточки, вопросы, дела, дорожки; отпечатки прочитанного (`Step.digest`), пары текстов (`pair_digests`) и вопросов (`questions_digest`); чья дорожка — `resolve_tracks` |
+| `welcome_course.py` | Курс Welcome-тренинга деревом (`WelcomeCourse`): шаги, карточки, вопросы, дела, дорожки; отпечатки прочитанного (`Step.digest`), пары текстов (`pair_digests`) и вопросов (`questions_digest`); чья дорожка и место работы — `resolve_tracks` |
 | `welcome_markup.py`, `welcome_cards.py` | Разметка курса: заголовки, ключи, дорожки — и строки карточек и вопросов; `WelcomeMarkupError` с файлом и строкой. Пример целиком — `tools/demo_welcome.md` |
 | `welcome_models.py` | Семь таблиц Welcome-тренинга (миграция 0160) |
 | `welcome_upload.py` | Загрузка архива: песочница, фото через `platform/files.py`, замена курса одной транзакцией, номер редакции против гонки; ERR-MENTOR-011/014 |
 | `welcome_people.py` | Имя и фото человека карточки «Люди» без загрузки архива; дверь к фото курса `read_welcome_photo` |
 | `welcome_store.py` | Курс и прогресс сотрудника одной транзакцией (`LearnerCourse`), отметка «пройден» (`settle_passed`), коды ERR-MENTOR-011…014 |
 | `welcome_progress.py` | Кому показывать, назначение, дорожка, шаг и карточка, где остановился |
+| `welcome_show.py` | Карточки шага глазами сотрудника: фото, люди на местах, что из этого своё, и один человек на строку «С чем вы пришли» |
 | `welcome_quiz.py`, `welcome_week.py`, `welcome_overview.py` | Тест без модели; дела первой недели и подтверждение; где новички — менеджеру |
 | `welcome_translations.py`, `welcome_schemas.py` | Проверка казахского текста шага — отметка spec 0116 §4 (`translations.store_check`); схемы границ |
 | `schemas.py` | `CodexFile`, `CodexArticleDraft/Read` (`full_text` — статья, как её видят поиск и модель), `CodexInfo`, `ConversationRead` (`history` — не пересказанное в резюме), `NewMentorMessage`, `QuizCounts` / `ChapterQuizStats` / `UserQuizStats`, `ExamAttemptRead` (`answered`, `turn`, `finished`; `assignment_id` пуст — экзамен для себя), `ExamAssignmentRead` (`is_for(service_keys)`) и `ExamChapterRef`, `IdeaRead` (`sent`) |
@@ -211,12 +213,14 @@
 - **Welcome-тренинг** (spec 0118). Сотрудника передаёт кабинет — `WelcomeLearner(user_id, service_keys,
   joined_at)`; курса нет — `ERR-MENTOR-012`, шага, дела или вопроса уже нет — `ERR-MENTOR-013`.
   - `replace_welcome_course(archive, *, service_names, uploaded_by_user_id) -> WelcomeUpload` — заменить
-    курс; `service_names` — службы отеля, ключ → название. `get_welcome_course()` — курс и настройки.
+    курс; `service_names` — службы отеля, ключ → название; автор пуст у сида. `get_welcome_course()` —
+    курс и настройки.
   - `list_welcome_people()`, `edit_welcome_person(id, WelcomePersonEdit, *, photo, edited_by_user_id)`,
     `clear_welcome_person(id, …)` — люди карточек; `read_welcome_photo(file_id) -> StoredFile` — только
     фото курса, чужой файл узла — 404.
   - `set_welcome_newcomers_since(moment)`, `assign_welcome(user_ids, *, assigned, tracks, actor_user_id)`
     — кому показывать; `is_welcome_due(learner)` — ставить ли первым на «Главной».
+  - `read_welcome(learner) -> WelcomeRead | None` — без отметок, для «Обзора» и входа; курса нет — `None`.
   - `open_welcome(learner) -> WelcomeRead` (отмечает «начат»), `choose_welcome_tracks(...)`,
     `read_welcome_step(learner, key)`, `save_welcome_card(...)`, `finish_welcome_step(..., digest)` —
     `digest` — отпечаток показанного текста из `read_welcome_step`; повтор безопасен.
@@ -288,6 +292,6 @@ NULL`, пусто — экзамен для себя). Миграция 0069: `m
 - Числа и шаги «Урока дня» → `lesson_schedule.py` и таблица spec 0114 §4 тем же PR; окно и пороги
   сводки → `lesson_summary.py` и §9.
 - Новый вид карточки Welcome-тренинга → `CardKind` и `CardText` в `welcome_course.py`, строки — в
-  `welcome_cards.py`, пример — в `tools/demo_welcome.md`, выдача — `welcome_progress._card`.
+  `welcome_cards.py`, пример — в `tools/demo_welcome.md`, выдача — `welcome_show._card`, показ — `staff_portal/templates/_welcome.html`.
 - Правило разметки → `codex.py` и образцы в `tests/test_codex_parser.py`; старые загруженные
   кодексы перечитываются этим же разбором.

@@ -236,7 +236,8 @@ def after_step(
     if step := next(iter(later or skipped), None):
         return {"href": step_href(base, step), "title": step.title}
     if course.ask_track:
-        return {"href": f"{base}/start", "title": words["job_question"]}
+        question = "place_question" if course.tracks else "job_question"
+        return {"href": f"{base}/start", "title": words[question]}
     if course.test.question_count and not course.test.passed:
         return {"href": f"{base}/test", "title": words["test"]}
     if course.tasks:
