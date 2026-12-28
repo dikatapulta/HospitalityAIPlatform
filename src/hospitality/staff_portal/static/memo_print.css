@@ -73,6 +73,16 @@
   fill: none; stroke: #16306e; stroke-width: 0.45mm; vector-effect: non-scaling-stroke;
   stroke-linecap: round; stroke-linejoin: round;
 }
+/* Снимок подписи (§4.1): по высоте строки, прижат к имени — как рисунок из штрихов. Canvas —
+ * предпросмотр в «Моей подписи»: та же строка на листке .memo-photo-paper. */
+.memo-paper-ink :is(img, canvas) {
+  display: block; width: 100%; height: 100%; object-fit: contain; object-position: left center;
+}
+.memo-photo-paper {
+  box-sizing: border-box; width: 100%; padding: 4mm; border: 1px solid var(--line);
+  background: #fff; color: #000; overflow-wrap: anywhere;
+  font: 12pt/1.35 "Times New Roman", Times, "Liberation Serif", "Tinos", serif;
+}
 .memo-paper-when { font-size: 10pt; }
 .memo-paper small { display: block; font-size: 8pt; line-height: 1.2; }
 

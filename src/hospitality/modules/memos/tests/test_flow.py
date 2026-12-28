@@ -65,7 +65,7 @@ async def test_memo_goes_stage_by_stage_to_approval(hotel: Hotel) -> None:
     author = sheet[(hotel.author.user_id, memos_api.SignatureRole.AUTHOR)]
     assert author.method is ConfirmationMethod.PASSKEY
     assert author.proof_status is ProofStatus.VERIFIED
-    assert author.sample is not None and author.sample.strokes == STROKES
+    assert author.sample is not None and author.sample.drawing == STROKES
     stages = {
         row.user_id: (row.stage, row.response, row.proof_status)
         for row in card.signatures

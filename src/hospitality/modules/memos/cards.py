@@ -34,11 +34,11 @@ from hospitality.modules.memos.codec import (
     ack_proof,
     answer_text,
     comment,
+    drawing,
     memo_title,
     proof,
     question_text,
     sealed_subject,
-    strokes,
     subject,
 )
 from hospitality.modules.memos.deposit import is_deposit, step_action
@@ -167,7 +167,7 @@ async def signature_samples(
     )
     return {
         sample.id: SignatureSampleRead(
-            id=sample.id, strokes=strokes(sample), created_at=sample.created_at
+            id=sample.id, drawing=drawing(sample), created_at=sample.created_at
         )
         for sample in samples
     }

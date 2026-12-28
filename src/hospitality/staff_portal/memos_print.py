@@ -45,7 +45,7 @@ from hospitality.staff_portal import (
 )
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
-from hospitality.staff_portal.memos import card_href, strokes_points
+from hospitality.staff_portal.memos import card_href, sample_view
 from hospitality.staff_portal.memos_attachments import content_changed_text, size_text
 from hospitality.staff_portal.memos_people import (
     Person,
@@ -156,15 +156,18 @@ def sheet_context(
     }
 
 
-def signature_ink(strokes: memos_api.SignatureStrokes) -> dict[str, Any]:
+def signature_ink(drawing: memos_api.SignatureDrawing) -> dict[str, Any]:
     """Рисунок подписи без пустого поля вокруг: `box` — viewBox по самим штрихам, чтобы на
-    бумаге подпись стояла рядом с именем, а не посреди прямоугольника. Только целые числа."""
-    xs = [x for stroke in strokes.strokes for x, _ in stroke]
-    ys = [y for stroke in strokes.strokes for _, y in stroke]
+    бумаге подпись стояла рядом с именем, а не посреди прямоугольника. Только целые числа.
+    Снимок (§4.1) обрезан по чернилам ещё при сохранении — рамка ему не нужна."""
+    if isinstance(drawing, memos_api.SignatureImage):
+        return sample_view(drawing)
+    xs = [x for stroke in drawing.strokes for x, _ in stroke]
+    ys = [y for stroke in drawing.strokes for _, y in stroke]
     left, top = min(xs) - _INK_PADDING, min(ys) - _INK_PADDING
     width = max(max(xs) + _INK_PADDING - left, _INK_MIN_WIDTH)
     height = max(max(ys) + _INK_PADDING - top, _INK_MIN_HEIGHT)
-    return {"points": strokes_points(strokes), "box": f"{left} {top} {width} {height}"}
+    return {**sample_view(drawing), "box": f"{left} {top} {width} {height}"}
 
 
 def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
@@ -172,7 +175,7 @@ def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
     if row is None or row.signed_at is None:
         return {"ink": None, "when": "", "method": ""}
     return {
-        "ink": signature_ink(row.sample.strokes) if row.sample else None,
+        "ink": signature_ink(row.sample.drawing) if row.sample else None,
         "when": format_local(row.signed_at, zone),
         "method": "; ".join(part for part in memos_card.method_parts(row, zone) if part),
     }
