@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from hospitality.modules.memos.cards import proof_fields, proof_keys
 from hospitality.modules.memos.codec import export_proof, export_subject
 from hospitality.modules.memos.models import MemoArchiveExport
+from hospitality.modules.memos.proofs import proof_fields, proof_keys
 from hospitality.modules.memos.schemas import ArchiveExportDetail
 from hospitality.platform.staff_memo_archive import superadmin_ids
 

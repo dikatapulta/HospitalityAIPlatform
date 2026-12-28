@@ -30,8 +30,11 @@ from hospitality.staff_portal import (
     memos_archive,
     memos_attachments,
     memos_deposit,
+    memos_execution,
+    memos_execution_card,
     memos_explanations,
     memos_path,
+    memos_payment_draft,
     memos_revision_history,
     memos_revisions,
     memos_waiting,
@@ -239,8 +242,11 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "number": card.number,
         "title": card.title,
         "body": card.body,
-        "status": memos_revisions.status_text(card, people) or memos_deposit.status_text(card),
-        "status_key": card.status.value,
+        "status": (
+            memos_revisions.status_text(card, people)
+            or memos_execution_card.status_text(card, zone)
+        ),
+        "status_key": memos_execution_card.status_key(card),
         "author": author,
         "deposit": deposit,
         "revision": revision,
@@ -260,9 +266,17 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "content_changed_text": memos_attachments.content_changed_text(card),
         "attachments": memos_attachments.card_block(staff, card),
         "path": memos_path.steps(
-            card, people, zone, response_text, signer_id=staff.user_id if actions["sign"] else None
+            card,
+            people,
+            zone,
+            response_text,
+            signer_id=staff.user_id if actions["sign"] else None,
+            viewer_id=staff.user_id,
         ),
         "sheet": sheet_groups(card, people, zone),
+        # Денежная записка с порядком (spec 0117 §5): способ, ход исполнения и кнопки бухгалтерии.
+        "payment_method": memos_execution.method_line(card),
+        "execution": memos_execution_card.card_block(staff, card, people, zone),
         "questions": question_rows(card, people, zone),
         "chat_title": texts.CHAT_TITLE,
         "chat_hint": texts.CHAT_HINT,
@@ -358,6 +372,7 @@ async def draft_context(
         "acks": await memos_acks.draft_block(staff, config, people, card),
         "deposit": deposit,
         "attachments": memos_attachments.draft_block(staff, config, card),
+        "payment": memos_payment_draft.draft_block(config, card),
         "templates": [
             *([deposit["option"]] if deposit else []),
             *await budgets_purchase_memo.template_options(

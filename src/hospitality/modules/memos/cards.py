@@ -53,21 +53,9 @@ from hospitality.modules.memos.editions import (
     revision_note,
     revision_proof,
 )
-from hospitality.modules.memos.execution_models import ExecutionKind, MemoExecution
-from hospitality.modules.memos.execution_schemas import (
-    ExecutionMarkRead,
-    ExecutionRead,
-    ExecutionStepRead,
-)
-from hospitality.modules.memos.execution_state import (
-    Progress,
-    document_number,
-    mark_proof,
-    mark_reason,
-    mark_sealed_subject,
-    progress,
-    row_subject,
-)
+from hospitality.modules.memos.execution_models import MemoExecution
+from hospitality.modules.memos.execution_read import read_execution
+from hospitality.modules.memos.execution_state import Progress, mark_proof, progress
 from hospitality.modules.memos.executors import StepPeople
 from hospitality.modules.memos.models import (
     Memo,
@@ -78,6 +66,8 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.payment_route import is_route_step
+from hospitality.modules.memos.proofs import proof_fields, proof_keys
 from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.modules.memos.revision_schemas import MemoRevisionRead
 from hospitality.modules.memos.route import route_of, step_reminded_at, waiting_since
@@ -87,9 +77,8 @@ from hospitality.platform.staff_confirm import (
     ConfirmationProof,
     ConfirmationSubject,
     ProofStatus,
-    verify_proof,
 )
-from hospitality.platform.staff_passkey_history import PasskeyHistory, passkey_history
+from hospitality.platform.staff_passkey_history import PasskeyHistory
 from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
@@ -130,14 +119,16 @@ def summary_fields(
     *,
     as_executor: bool = False,
 ) -> dict[str, object]:
-    """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1);
+    """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1): шаги
+    порядка (главный бухгалтер, spec 0117 §4) — не адресат, пока до них был хоть один этап;
     с какого времени ждёт — по листу и открытому вопросу (§14.1), а исполнителя (`as_executor`) —
     с открытия его шага (spec 0117 §5)."""
     rows = list(rows)
     form = memo_form(memo)
     executing = progress(memo, marks)
     route = route_of(rows)
-    last = route[-1].stage if route else None
+    staged = [stop for stop in route if not is_route_step(stop.stage)] or route
+    last = staged[-1].stage if staged else None
     return {
         "id": memo.id,
         "kind": memo.kind,
@@ -151,7 +142,7 @@ def summary_fields(
         "updated_at": memo.updated_at,
         "current_stage": memo.current_stage,
         "recipient_ids": [stop.user_id for stop in route],
-        "final_recipient_ids": [stop.user_id for stop in route if stop.stage == last],
+        "final_recipient_ids": [stop.user_id for stop in staged if stop.stage == last],
         "waiting_since": (
             executing.since
             if as_executor and executing is not None
@@ -284,21 +275,6 @@ def open_card(
     )
 
 
-def proof_key_ids(proofs: Iterable[ConfirmationProof | None]) -> set[uuid.UUID]:
-    return {
-        stored.passkey_id
-        for stored in proofs
-        if stored is not None and stored.passkey_id is not None
-    }
-
-
-async def proof_keys(
-    proofs: Iterable[ConfirmationProof | None],
-) -> dict[uuid.UUID, PasskeyHistory]:
-    """История ключей этих доказательств одним запросом."""
-    return await passkey_history(proof_key_ids(proofs))
-
-
 def card_proofs(card: OpenedCard) -> list[ConfirmationProof | None]:
     """Доказательства обоих листов записки, подтверждения редакций и отметок исполнения."""
     return [*card.proofs, *card.ack_proofs, *card.revision_proofs, *card.execution_proofs]
@@ -307,23 +283,6 @@ def card_proofs(card: OpenedCard) -> list[ConfirmationProof | None]:
 async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
     """История ключей всех листов одним запросом."""
     return await proof_keys(stored for card in cards for stored in card_proofs(card))
-
-
-async def proof_fields(
-    confirmed: ConfirmationSubject,
-    stored: ConfirmationProof,
-    signer_user_id: uuid.UUID,
-    keys: dict[uuid.UUID, PasskeyHistory],
-) -> dict[str, object]:
-    """Сходится ли доказательство и что о пароле и ключе обязан назвать показ (§4) — одно
-    у строки листа подписей и у выгрузки архива (spec 0088 §5)."""
-    key = keys.get(stored.passkey_id) if stored.passkey_id else None
-    return {
-        "proof_status": await verify_proof(confirmed, stored, signer_user_id=signer_user_id),
-        "password_reset_at": stored.password_reset_at,
-        "key_reset_revoked_at": key.reset_revoked_at if key else None,
-        "key_bound_after_reset_at": key.bound_after_reset_at if key else None,
-    }
 
 
 async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -> dict[str, object]:
@@ -349,59 +308,15 @@ async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -
         "signatures": signatures,
         "acknowledgements": acknowledgements,
         "revisions": revisions,
-        "execution": await _execution(card, keys),
+        "execution": await read_execution(
+            card.memo,
+            card.memo_hash,
+            card.executions,
+            card.execution_proofs,
+            keys,
+            card.executors,
+        ),
     }
-
-
-async def _execution(
-    card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]
-) -> ExecutionRead | None:
-    """Ход исполнения (spec 0117 §5): шаги с действующими отметками и вся история; каждая отметка
-    проверена против нынешнего содержимого, как строка листа, время — из доказательства."""
-    state = card.executions
-    if state is None:
-        return None
-    history: list[ExecutionMarkRead] = []
-    for row, stored in zip(state.rows, card.execution_proofs, strict=True):
-        confirmed = row_subject(card.memo, card.memo_hash, row)
-        checked = await proof_fields(confirmed, stored, row.user_id, keys)
-        if mark_sealed_subject(row) != confirmed:
-            logger.warning("memo_execution_subject_changed", memo_id=str(card.memo.id))
-            checked["proof_status"] = ProofStatus.MISMATCH
-        history.append(
-            ExecutionMarkRead.model_validate(
-                {
-                    "seq": row.seq,
-                    "step_key": row.step_key,
-                    "kind": ExecutionKind(row.kind),
-                    "number": document_number(row),
-                    "reason": mark_reason(row),
-                    "user_id": row.user_id,
-                    "method": ConfirmationMethod(row.method),
-                    "marked_at": stored.confirmed_at,
-                    "signer_name": row.signer_name,
-                    "signer_job_title": row.signer_job_title,
-                    **checked,
-                }
-            )
-        )
-    by_seq = {mark.seq: mark for mark in history}
-    steps = []
-    for step in state.chain:
-        done = state.done.get(step.key)
-        steps.append(
-            ExecutionStepRead(
-                key=step.key,
-                title=step.title,
-                document=step.document,
-                done=by_seq[done.seq] if done is not None else None,
-                number=state.numbers.get(step.key),
-                executor_ids=list(card.executors.get(step.key, ())),
-            )
-        )
-    return ExecutionRead(
-        **state.summary().model_dump(), steps=steps, history=history, intact=state.intact
-    )
 
 
 async def _revision(

@@ -12,7 +12,9 @@
   ли, решили подписавшие, а чужая подпись под денежной запиской есть всегда (`author_only`);
 - «Исправить номер» и «Снять отметку» — кто поставил отметку, а если его на шаге больше нет —
   нынешние люди шага.
-«Снять отметку» — пока не отмечен следующий шаг, «Снять с исполнения» — пока деньги не выданы.
+«Снять отметку» — пока не отмечен следующий шаг и пока шаг есть в настройке: открытую на нём
+записку иначе никто бы не увидел. «Снять с исполнения» — пока деньги не выданы. Шаг отметил коллега
+— отказ называет, кто и когда (`already_marked`): записка у опоздавшего уже ушла.
 
 В логах — id, шаг, вид; без номеров, причин и имён (§7).
 """
@@ -23,11 +25,12 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import exists, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
     ERR_MEMO_NOT_FOUND,
+    ERR_MEMO_WRONG_STATE,
     ack_ids,
     invalid_input,
     load_sheet,
@@ -78,19 +81,48 @@ class _Prepared:
     seq: int
 
 
+def _already_marked(row: MemoExecution) -> AppError:
+    """Шаг уже отметил коллега: кто — должностью, без неё именем, — и когда; текст — у кабинета."""
+    return AppError(
+        code=ERR_MEMO_WRONG_STATE,
+        message="The step has already been marked by a colleague — reload the page",
+        status_code=409,
+        details=[
+            {
+                "field": "step_key",
+                "reason": "already_marked",
+                "who": row.signer_job_title or row.signer_name,
+                "at": row.marked_at.isoformat(),
+            }
+        ],
+    )
+
+
 async def _marked_meanwhile(
     session: AsyncSession,
     staff: StaffContext,
     memo_id: uuid.UUID,
     intent: ExecutionIntent,
     people: StepPeople,
-) -> bool:
-    """Записку он только что видел: стоит на шаге, а тот уже отметил коллега — и она ушла."""
+) -> AppError | None:
+    """Записку он только что видел: стоит на шаге, а тот уже отметил коллега — и она ушла.
+    None — отметки шага нет или он на нём не стоит."""
     step_key = intent.step_key
     if intent.kind not in _ON_OPEN_STEP or staff.user_id not in people.get(step_key, ()):
-        return False
-    marked = exists().where(MemoExecution.memo_id == memo_id, MemoExecution.step_key == step_key)
-    return bool(await session.scalar(select(marked)))
+        return None
+    last = await session.scalar(
+        select(MemoExecution)
+        .where(
+            MemoExecution.memo_id == memo_id,
+            MemoExecution.step_key == step_key,
+            MemoExecution.kind != ExecutionKind.CORRECTED.value,
+        )
+        .order_by(MemoExecution.seq.desc())
+        .limit(1)
+    )
+    if last is None:
+        return None
+    return _already_marked(last) if last.kind == ExecutionKind.DONE.value else wrong_state()
 
 
 def _check(
@@ -106,6 +138,9 @@ def _check(
         if not on_step:
             raise not_found()
         if state.open_step != step:
+            earlier = state.done.get(step.key)
+            if earlier is not None and earlier.user_id != staff.user_id:
+                raise _already_marked(earlier)
             raise wrong_state()
         if intent.kind is ExecutionKind.CANCELLED:
             if state.paid:
@@ -123,7 +158,7 @@ def _check(
     if marked.user_id != staff.user_id and not replaced:
         raise not_found()
     if intent.kind is ExecutionKind.REOPENED:
-        if state.cancelled or state.last_done != step:
+        if state.cancelled or state.last_done != step or step.key not in people:
             raise wrong_state()
         return
     if step.document is None:
@@ -144,11 +179,12 @@ async def _prepare(
     try:
         memo, rows, acks = await load_sheet(session, staff, memo_id, lock=lock)
     except AppError as exc:
-        if exc.code == ERR_MEMO_NOT_FOUND and await _marked_meanwhile(
-            session, staff, memo_id, intent, people
-        ):
-            raise wrong_state() from None
-        raise
+        if exc.code != ERR_MEMO_NOT_FOUND:
+            raise
+        late = await _marked_meanwhile(session, staff, memo_id, intent, people)
+        if late is None:
+            raise
+        raise late from None
     state = progress(memo, (await execution_rows(session, [memo.id]))[memo.id])
     if state is None:
         raise not_found()

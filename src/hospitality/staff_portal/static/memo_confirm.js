@@ -27,6 +27,13 @@
   var sampleLink = dialog.querySelector("[data-confirm-sample-link]");
   var form = dialog.querySelector("[data-confirm-form]");
   var cancelButton = dialog.querySelector("[data-confirm-cancel]");
+  var ROUTE_REASONS = {
+    method_required: msg.msgMethodRequired,
+    not_a_member: msg.msgRouteMember,
+    author_only: msg.msgAuthorOnly,
+    number_required: msg.msgNumberRequired,
+    same_number: msg.msgSameNumber
+  };
   var current = null; // {memoId, intent, challenge, options, resolve}
   /* Идёт complete: действие уже совершается на сервере (архив — пишет «скачал(а)» в журнал),
    * поэтому «Отмена» и Esc ждут ответа — иначе файл и итог потеряются (#1418). */
@@ -48,7 +55,9 @@
       var failure = new Error(envelope.code || String(response.status));
       failure.code = envelope.code;
       failure.text = envelope.message || "";
-      failure.reason = envelope.details && envelope.details[0] ? envelope.details[0].reason : null;
+      var detail = (envelope.details && envelope.details[0]) || {};
+      failure.reason = detail.reason || null;
+      failure.field = detail.field || null;
       throw failure;
     }
     return data || {};
@@ -66,6 +75,8 @@
     if (error.code === "ERR-AUTH-006") return msg.msgTooManyAttempts;
     if (error.code === "ERR-MEMO-003") return msg.msgNoSample;
     if (error.code === "ERR-MEMO-002" && error.reason === "outdated") return msg.msgRevisionChanged;
+    // Шаг исполнения уже отметил коллега (spec 0117 §5): кто и во сколько — словами сервера.
+    if (error.code === "ERR-MEMO-002" && error.reason === "already_marked" && error.text) return error.text;
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
     if (error.code === "ERR-FILES-005") return msg.msgUnreadable;
     // Анкета до заезда (spec 0104 §5): тексты — только на её карточке.
@@ -80,6 +91,11 @@
     if (error.code === "ERR-PLATFORM-002" && error.reason === "unchanged") return msg.msgUnchanged;
     if (error.code === "ERR-PLATFORM-002" && error.reason === "basis_required") {
       return msg.msgBasisRequired;
+    }
+    // Денежная записка с порядком (spec 0117 §4–§5): способ, люди порядка, номер документа.
+    if (error.code === "ERR-PLATFORM-002" && ROUTE_REASONS[error.reason]) {
+      var perStep = error.reason === "not_a_member" && error.field !== "route";
+      return perStep ? msg.msgMembersChanged : ROUTE_REASONS[error.reason];
     }
     // Выгрузка за период (spec 0088 §3.1): тексты — только на вкладке «Архив».
     var archive = current && current.intent.kind === "archive";

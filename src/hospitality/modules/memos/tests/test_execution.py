@@ -45,6 +45,7 @@ UNDO = memos_api.ReopenIntent(step_key="kassa", reason="Не та записка
 OFF = memos_api.CancelIntent(step_key="kassa", reason="Купили дешевле")
 GONE = (memos_api.ERR_MEMO_NOT_FOUND, "")
 CHANGED = (memos_api.ERR_MEMO_WRONG_STATE, "")
+ALREADY = (memos_api.ERR_MEMO_WRONG_STATE, "already_marked")
 
 
 async def _refused(
@@ -127,7 +128,7 @@ async def test_document_number_is_asked_only_where_it_belongs(hotel: Hotel) -> N
 
 async def test_two_marks_at_once_leave_one(hotel: Hotel) -> None:
     """Оба кассира открыли записку и отметили разом: одна отметка, второму — ERR-MEMO-002, хотя
-    записка у него уже ушла."""
+    записка у него уже ушла, и названо, кто и когда отметил; сам отметивший коллегой не назван."""
     await set_up(hotel)
     memo_id = await approved(hotel)
     results = await asyncio.gather(
@@ -137,10 +138,16 @@ async def test_two_marks_at_once_leave_one(hotel: Hotel) -> None:
     )
     [error] = [result for result in results if isinstance(result, BaseException)]
     assert isinstance(error, AppError) and error.code == memos_api.ERR_MEMO_WRONG_STATE
-    assert len((await execution(hotel, memo_id)).history) == 1
+    [only] = (await execution(hotel, memo_id)).history
     # И тот, кто пришёл позже, получает то же, а не «записки нет».
     for late in (hotel.outsider, hotel.senior):
-        assert await _refused(hotel, late, memo_id, PAID) == CHANGED
+        expected = CHANGED if late.user_id == only.user_id else ALREADY
+        assert await _refused(hotel, late, memo_id, PAID) == expected
+    loser = hotel.senior if only.user_id == hotel.outsider.user_id else hotel.outsider
+    with tenant_context(hotel.tenant_id), pytest.raises(AppError) as late_error:
+        await memos_api.begin_execution(loser, memo_id, PAID)
+    [detail] = late_error.value.details or []
+    assert detail["who"] == only.signer_name and detail["at"] == only.marked_at.isoformat()
 
 
 async def test_number_is_corrected_with_a_reason_and_the_old_one_stays(hotel: Hotel) -> None:
@@ -182,6 +189,35 @@ async def test_mark_is_taken_back_until_the_next_step(hotel: Hotel) -> None:
     assert await _refused(hotel, hotel.senior, memo_id, UNDO) == CHANGED
     last = memos_api.ReopenIntent(step_key="report", reason="Отчёт не принят")
     assert (await mark(hotel, hotel.senior, memo_id, last)).step_key == "report"
+
+
+async def test_mark_of_a_removed_step_stays(hotel: Hotel) -> None:
+    """Записка исполнена, и её последний шаг убрали из настройки: снять отметку нельзя — открытую на
+    таком шаге записку не увидел бы никто; номер прежнего шага исправить можно."""
+    await set_up(hotel)
+    memo_id = await approved(hotel)
+    await mark(hotel, hotel.outsider, memo_id, PAID)
+    await mark(hotel, hotel.senior, memo_id, REPORTED)
+    whole = chains(hotel)
+    await set_up(hotel, memo_execution_chains=whole.model_copy(update={"cash": whole.cash[:1]}))
+    last = memos_api.ReopenIntent(step_key="report", reason="Отчёт не принят")
+    assert await _refused(hotel, hotel.senior, memo_id, last) == CHANGED
+    assert (await mark(hotel, hotel.outsider, memo_id, FIX)).state is State.DONE
+
+
+async def test_participants_name_the_people_of_the_open_step(hotel: Hotel) -> None:
+    """Кому слать «ждёт исполнения» после последней подписи: люди первого шага, у исполненной — никто."""
+    await set_up(hotel)
+    memo_id = await approved(hotel, INVOICE)
+
+    async def executors() -> list[uuid.UUID]:
+        with tenant_context(hotel.tenant_id):
+            return (await memos_api.memo_participants(hotel.author, memo_id)).executor_ids
+
+    assert await executors() == [hotel.other_manager.user_id]
+    paid = memos_api.DoneIntent(step_key="bank", number="55")
+    await mark(hotel, hotel.other_manager, memo_id, paid)
+    assert await executors() == []
 
 
 async def test_taken_off_only_before_the_money_and_for_good(hotel: Hotel) -> None:
@@ -296,6 +332,25 @@ async def test_acknowledger_does_not_see_the_execution(hotel: Hotel) -> None:
     shown = await card(hotel, hotel.signer_a, memo_id)
     assert shown.acknowledgements and shown.execution is None
     assert (await card(hotel, hotel.outsider, memo_id)).execution is not None
+
+    async def listed(staff: StaffContext, box: Box = Box.ALL) -> memos_api.ExecutionSummary | None:
+        with tenant_context(hotel.tenant_id):
+            [row] = await memos_api.list_memos(staff, box)
+        return row.execution
+
+    # И строкой списка: участникам хода и бухгалтерии — да, ознакомляемому — нет.
+    for box in (Box.ALL, Box.WAITING):
+        assert await listed(hotel.signer_a, box) is None
+    for staff in (hotel.author, hotel.signer_b, hotel.boss, hotel.outsider, hotel.senior):
+        assert await listed(staff) is not None
+    # Ознакомляемого поставили на кассу: он исполнитель открытого шага — теперь видит.
+    await mark(hotel, hotel.outsider, memo_id, UNDO)
+    await set_up(
+        hotel,
+        memo_acknowledgements_enabled=True,
+        memo_execution_chains=chains(hotel, cashiers=(hotel.signer_a,)),
+    )
+    assert await listed(hotel.signer_a) is not None
 
 
 async def test_edited_history_is_seen(hotel: Hotel) -> None:

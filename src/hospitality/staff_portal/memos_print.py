@@ -19,7 +19,8 @@ PDF делает браузер («Сохранить как PDF» в окне �
 «ред. k» у каждой подписи, «ПРЕЖНИЕ РЕДАКЦИИ» и строка о них внизу листа
 (`memos_revision_history.paper_block`).
 Денежная записка с порядком (spec 0117 §8) — способ после текста, названия шагов вместо номеров и
-«ИСПОЛНЕНИЕ» после согласующих (`memos_execution.paper_block`).
+«ИСПОЛНЕНИЕ» со строками собственноручных подписей после согласующих
+(`memos_execution.paper_block`).
 Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
 #1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
 это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
@@ -144,7 +145,7 @@ def sheet_context(
         "content_changed": None if card.content_intact else content_changed_text(card),
         "deposit": memos_deposit.paper_block(card, people, zone),
         "payment_method": memos_execution.method_line(card),
-        "execution": memos_execution.paper_block(card, zone, printed_at),
+        "execution": memos_execution.paper_block(card, people, zone, printed_at),
         "revision": memos_revision_history.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,

@@ -1,0 +1,59 @@
+{# Исполнение денежной записки на карточке (spec 0117 §5, #1883): шаги бухгалтерии — кто отметил,
+   когда, номер документа, у кого сейчас, — исправления, снятие с исполнения и история отметок.
+   Контекст execution — memos_execution_card.card_block. Формы с причиной ([data-execution-form] с
+   data-kind: corrected|reopened|cancelled и data-step; поля number, reason) скрыты, их открывает
+   [data-execution-open] (data-target — id формы), прячет [data-execution-close]; «Исполнено» — форма
+   в панели (_memo_dock.html). Отправка — static/memo_execution.js окном подтверждения. #}
+<section class="memo-part memo-block memo-execution">
+  <h2>{{ execution.title }}</h2>
+  {% if execution.changed %}<p class="hint hint-alert">{{ execution.changed }}</p>{% endif %}
+  <ul class="memo-sheet">
+    {% for row in execution.rows %}
+    <li class="memo-sheet-row memo-ack-row">
+      <div class="memo-sheet-who">
+        <b>{{ row.title }}</b>
+        {% if row.who %}<span class="hint">{{ row.who }}</span>{% endif %}
+      </div>
+      <div class="memo-sheet-answer">
+        <span{% if not row.done %} class="hint"{% endif %}>{{ row.state }}</span>
+        {% for line in row.corrections %}<span class="hint">{{ line }}</span>{% endfor %}
+        {% if row.method %}<span class="hint">{{ row.method }}</span>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if execution.cancelled %}
+  <p><b>{{ execution.cancelled.line }}</b></p>
+  <p class="hint">{{ execution.cancelled.who }} · {{ execution.cancelled.method }}</p>
+  {% endif %}
+  {% if execution.forms %}
+  <div class="request-actions">
+    {% for form in execution.forms %}<button type="button" class="btn btn-ghost" data-execution-open data-target="{{ form.id }}" aria-expanded="false" aria-controls="{{ form.id }}">{{ form.button }}</button>{% endfor %}
+  </div>
+  {% for form in execution.forms %}
+  <form class="form memo-revision-form" id="{{ form.id }}" novalidate data-execution-form data-kind="{{ form.kind }}" data-step="{{ form.step }}" hidden>
+    <h3>{{ form.button }}</h3>
+    <p class="hint">{{ form.hint }}</p>
+    {% if form.number_label %}
+    <label for="{{ form.id }}-number">{{ form.number_label }}</label>
+    <input id="{{ form.id }}-number" name="number" maxlength="{{ execution.limits.number }}" autocomplete="off" value="{{ form.number or '' }}">
+    {% endif %}
+    <label for="{{ form.id }}-reason">{{ execution.texts.reason }}</label>
+    <textarea id="{{ form.id }}-reason" name="reason" rows="2" maxlength="{{ execution.limits.reason }}"></textarea>
+    <div class="request-actions">
+      <button type="submit" class="btn {% if form.kind == 'cancelled' %}btn-danger{% else %}btn-primary{% endif %}">{{ form.button }}</button>
+      <button type="button" class="btn btn-ghost" data-execution-close>{{ execution.texts.close }}</button>
+    </div>
+    <p class="hint hint-alert" data-execution-status role="status" hidden></p>
+  </form>
+  {% endfor %}
+  {% endif %}
+  {% if execution.history %}
+  <details class="memo-previous">
+    <summary>{{ execution.history_title }}</summary>
+    <ul class="memo-views">
+      {% for row in execution.history %}<li>{{ row.line }}<br><span class="hint">{{ row.method }}</span></li>{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
