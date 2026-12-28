@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 import uuid
@@ -70,6 +71,10 @@ _HTTP_TIMEOUT_SECONDS: Final = 10.0
 _OPENAI_MIN_OUTPUT_TOKENS: Final = 16
 # Очередь Telegram, которую сервер не забирает: после выкладки она рассасывается за секунды.
 _TELEGRAM_PENDING_LIMIT: Final = 20
+# Новый круг воркера: пульс — раз в WORKER_HEARTBEAT_INTERVAL_SECONDS (30 с), три периода на
+# старт процесса и длинный круг. Меньше потолка строки (`LINE_TIMEOUT_SECONDS`), чтобы ✗ назвал шаг.
+WORKER_WAIT_SECONDS: Final = 90.0
+_WORKER_POLL_SECONDS: Final = 1.0
 _PUSH_PROBE_ENDPOINT: Final = "https://push.invalid/release-check"
 
 ProviderFor = Callable[[str], gateway.LlmProvider]
@@ -238,18 +243,31 @@ def _b64url(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-async def worker_line(settings: Settings) -> Line:
-    age = await read_heartbeat_age_seconds()
-    limit = settings.alert_worker_heartbeat_max_age_seconds
+async def worker_line(
+    *, wait: float = WORKER_WAIT_SECONDS, poll: float = _WORKER_POLL_SECONDS
+) -> Line:
+    """✓ — только за круг, пройденный уже при проверке (#1898).
+
+    Свежая отметка сама ничего не доказывает: её мог оставить воркер прежней версии, а на новой
+    базе — миграция.
+    """
+    started = time.monotonic()
+    while True:
+        # Время — до чтения: отметка, сделанная до начала проверки, всегда старше `waited`.
+        waited = time.monotonic() - started
+        age = await read_heartbeat_age_seconds()
+        if age is not None and age < waited:
+            return ok(WORKER, f"новый круг прошёл за время проверки, {age:.0f} с назад")
+        if waited >= wait:
+            break
+        await asyncio.sleep(poll)
     if age is None:
         return fail(WORKER, "строки пульса нет — docker compose logs worker")
-    if age > limit:
-        return fail(
-            WORKER,
-            f"последний круг {age:.0f} с назад, порог {limit:.0f} с — "
-            "docker compose ps worker, docker compose logs worker",
-        )
-    return ok(WORKER, f"последний круг {age:.0f} с назад")
+    return fail(
+        WORKER,
+        f"нового круга нет за {wait:.0f} с ожидания, последний {age:.0f} с назад — "
+        "docker compose ps worker, docker compose logs worker",
+    )
 
 
 async def model_lines(
