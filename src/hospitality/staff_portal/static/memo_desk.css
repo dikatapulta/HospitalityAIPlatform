@@ -42,6 +42,8 @@
 .memo-line:hover { background: var(--row-hover); }
 .memo-line[aria-current] { background: var(--card); box-shadow: var(--shadow-sm); }
 .memo-line-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; font-size: var(--fs-sm); color: var(--text-2); }
+.memo-line-number { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.memo-line-files { position: relative; display: inline-flex; align-items: center; gap: 2px; }
 .memo-line-title { font-weight: 600; }
 
 /* ---------- лист ---------- */

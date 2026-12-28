@@ -282,6 +282,8 @@ class MemoSummary(BaseModel):
     waiting_since: datetime | None = None
     # Шаблон записки — свой статус и шаги у «Возврата депозита» (spec 0095 §8); None — свободная.
     template_key: str | None = None
+    # Сколько файлов приложено — скрепка в строке реестра (§5).
+    attachments_count: int = 0
 
 
 class ArchiveExportRead(ProofRead):

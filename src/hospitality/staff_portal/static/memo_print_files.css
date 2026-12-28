@@ -1,0 +1,45 @@
+/* Листы приложений за запиской (spec 0077 §5.2, #1879; memo_print.html). Бумага и на экране, как
+ * лист записки: чёрным по белому литералами мимо токенов — тёмная тема сюда не доходит. Файл
+ * свой, а не memo_print.css: тот целиком едет в архив месяца, а приложений на его листе нет. */
+.memo-print-status { margin: 0; font-weight: 600; }
+.memo-files { display: none; }
+.memo-with-files .memo-files { display: block; }
+
+.memo-file-sheet {
+  box-sizing: border-box; width: 100%; max-width: 210mm; margin: 16px auto 0; padding: 8mm 10mm 8mm 15mm;
+  border: 1px solid var(--line); background: #fff; color: #000;
+  font: 11pt/1.3 "Times New Roman", Times, "Liberation Serif", "Tinos", serif;
+}
+.memo-file-sheet p { margin: 0; }
+/* Отметка — над изображением, а не поверх него. Имя — одной строкой: полное стоит в «Приложениях». */
+.memo-file-mark { font-weight: 700; }
+.memo-file-name { overflow: hidden; font-size: 8pt; text-overflow: ellipsis; white-space: nowrap; }
+.memo-file-image { display: block; max-width: 100%; margin: 2mm auto 0; }
+.memo-file-sheet .memo-file-note { padding-top: 12mm; font-size: 14pt; }
+
+@media screen and (max-width: 640px) {
+  .memo-file-sheet { padding: 5mm 4mm; }
+}
+
+/* Каждый лист — своя страница, изображение целиком и без обрезки. Высоты — с запасом: внизу
+ * стоят номер записки и «Стр. N из M» (memo_print.css), а у принтера поля бывают больше.
+ * Альбомный лист печатается альбомной страницей только в Chromium 131+ (класс memo-paged):
+ * остальные браузеры в одном задании ориентацию не меняют, у них он ложится по ширине книжной. */
+@media print {
+  .memo-with-files .page:has(.memo-paper) > .memo-files { display: block !important; }
+  .memo-file-sheet {
+    max-width: none; margin: 0; padding: 8mm 10mm 0 15mm; border: 0;
+    break-before: page; break-inside: avoid;
+  }
+  .memo-file-image { max-height: 250mm; }
+  .memo-paged .memo-file-wide { page: memo-wide; }
+  .memo-paged .memo-file-wide .memo-file-image { max-height: 168mm; }
+}
+@page memo-wide {
+  size: A4 landscape; margin: 0 0 8mm;
+  @bottom-right {
+    content: "Стр. " counter(page) " из " counter(pages);
+    vertical-align: top; padding-right: 15mm;
+    font: 8pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
+  }
+}
