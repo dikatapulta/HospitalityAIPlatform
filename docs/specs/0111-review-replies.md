@@ -41,7 +41,11 @@
 | MARA | Прямо из программы; так же Google, Expedia, TripAdvisor | Есть («Full Automation»): по умолчанию от 4 звёзд из 5; фильтра «в тексте есть жалоба» в справке нет | €130 или €160 в месяц за отель больше 50 номеров (вероятно, при оплате за год и помесячно); проба — 2 недели и 40 ответов |
 | TravelLine (TL: Reputation) | Копированием; прямая публикация в справке не описана | Не описано | 1 950 ₽/мес. и ещё 1 950 ₽/мес. за ИИ |
 
-Bnovo: модуля отзывов нет.
+Bnovo: модуля отзывов нет. Открытый API MARA — только чтение («Read-only access to your reviews»): отправить
+через него ответ из нашей платформы нельзя.
+
+**Expedia** — как Booking: «we're not accepting direct connections from individual properties», подключают
+только программы-партнёры.
 
 **2ГИС «Отзывы Про»** — сервис самой 2ГИС: отзывы 2ГИС, Яндекса и Google в одном кабинете, «ИИ-автоответы по
 условиям: рейтингу, площадке или филиалу». Booking среди площадок для ответа не назван. На странице тарифов есть
@@ -56,7 +60,9 @@ Bnovo: модуля отзывов нет.
 
 Источники: [Booking — Review API](https://developers.booking.com/connectivity/docs/review-api),
 [приём партнёров](https://connect.booking.com/),
-[самопроверка](https://developers.booking.com/connectivity/docs/review-api/review-api-self-assessment-tutorial/),
+[условия для отелей](https://admin.booking.com/hotelreg/terms-and-conditions.html);
+[Expedia](https://developers.expediagroup.com/supply/lodging);
+Booking — [самопроверка](https://developers.booking.com/connectivity/docs/review-api/review-api-self-assessment-tutorial/),
 [ответ на отзыв](https://developers.booking.com/connectivity/docs/review-api/reply-to-review),
 [стороннее руководство о языке](https://www.hoteliaos.com/blog/how-to-reply-to-booking-com-reviews);
 [Google — отзывы v4.9](https://developers.google.com/my-business/content/review-data),
@@ -115,7 +121,9 @@ Booking; можно ли отвечать на отзывы из него; це�
 
 **Не делаем:** публикацию без подтверждения человека из нашей платформы (P-9; правило Google о согласии —
 §2), пока класс не сменит ADR; вход в чужие кабинеты роботом и расширения браузера
-(нарушают правила площадок, ломаются при смене вёрстки); Booking API, пока приём партнёров закрыт.
+(в условиях Booking для отелей слов о роботах нет, но пароль нельзя давать тем, кому доступ не нужен, и
+нельзя вредить безопасности кабинета; там же цены и брони, а текст отзыва может содержать команду для ИИ;
+ломаются при смене вёрстки); Booking API, пока приём партнёров закрыт.
 
 ## 4. Контракты этапа 1
 
