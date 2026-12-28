@@ -5,7 +5,7 @@
 Виды порядка, способы оплаты и виды документа — закрытые наборы в коде. Условий, формул, сроков
 и веток здесь нет и не будет (ADR-038, «Чего в настройке не будет никогда»): чего нет в схеме,
 того не сохранить. Поля `TenantConfig.memo_routes_enabled`, `memo_payout_routes_enabled`,
-`memo_routes` и `memo_execution_chains`; онбординг переносит все четыре (класс #177).
+`memo_routes`, `memo_execution_chains` и `memo_banquets`; онбординг переносит все пять (класс #177).
 """
 
 from __future__ import annotations
@@ -68,10 +68,24 @@ RouteAuthors = Annotated[tuple[uuid.UUID, ...], Field(max_length=MAX_ROUTE_AUTHO
 
 
 class MemoRouteKind(enum.StrEnum):
-    """Вид порядка: определяет поля черновика и цепочку исполнения. Банкет — PR 4 spec 0117 §10."""
+    """Вид порядка: определяет поля черновика, расчёт и цепочку исполнения."""
 
     PAYMENT = "payment"  # денежная записка: этапы spec 0077 §3, затем шаги порядка
     PAYOUT = "payout"  # экстра-выходы, бонусы, доплаты: только шаги порядка, у каждой службы свой
+    # Банкет — три записки одного мероприятия (§6): тоже только шаги порядка, расчёт — в коде.
+    BANQUET_SERVICE = "banquet_service"  # официанты и посудомойщицы
+    BANQUET_KITCHEN = "banquet_kitchen"  # экстра-повара
+    BANQUET_SUPPLY = "banquet_supply"  # снабжение: платят по способу, как денежную
+
+
+# Три записки банкета по порядку, в котором их отправляют.
+BANQUET_KINDS: Final = (
+    MemoRouteKind.BANQUET_SERVICE,
+    MemoRouteKind.BANQUET_KITCHEN,
+    MemoRouteKind.BANQUET_SUPPLY,
+)
+# Способ оплаты выбирает автор — у остальных видов цепочка одна, `payroll`.
+KINDS_WITH_METHOD: Final = (MemoRouteKind.PAYMENT, MemoRouteKind.BANQUET_SUPPLY)
 
 
 class PaymentMethod(enum.StrEnum):
@@ -108,7 +122,8 @@ class MemoRoute(BaseModel):
     """Порядок подписи: список шагов сверху вниз. Один человек подписывает один раз.
 
     У выплаты ещё заголовок записки, заготовка текста и кто её подаёт — все три обязательны; у
-    денежной записки их нет: её пишет любой сотрудник своими словами."""
+    денежной записки их нет: её пишет любой сотрудник своими словами. У банкета заголовок и
+    заготовка свои у каждой записки, а подаёт все три один человек (`MemoBanquetSettings`)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -133,13 +148,33 @@ class MemoRoute(BaseModel):
         return _people_once(value)
 
     @model_validator(mode="after")
-    def _payout_is_filled(self) -> Self:
-        filled = (self.title is not None, self.body is not None, bool(self.author_ids))
-        if self.kind is MemoRouteKind.PAYOUT and not all(filled):
-            raise ValueError("payout route needs a title, a body and authors")
-        if self.kind is MemoRouteKind.PAYMENT and any(filled):
-            raise ValueError("payment route has no title, body or authors")
+    def _texts_and_authors_of_kind(self) -> Self:
+        texts, authors = (self.title is not None, self.body is not None), bool(self.author_ids)
+        if self.kind is MemoRouteKind.PAYMENT:
+            if any(texts) or authors:
+                raise ValueError("payment route has no title, body or authors")
+        elif not all(texts):
+            raise ValueError(f"{self.kind.value} route needs a title and a body")
+        elif authors is not (self.kind is MemoRouteKind.PAYOUT):
+            raise ValueError("only a payout route names its authors")
         return self
+
+
+class MemoBanquetSettings(BaseModel):
+    """Банкеты отеля, кроме порядков (§6, §9): кто их ведёт — один список на все три записки; кто
+    утверждает стандарт — без него новая версия не начнёт действовать; показывать ли в графике
+    банкеты, ещё не утверждённые (график — PR 4б, до него настройка ничего не меняет)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    author_ids: RouteAuthors = ()
+    standard_approver_id: uuid.UUID | None = None
+    calendar_shows_pending: bool = False
+
+    @field_validator("author_ids")
+    @classmethod
+    def _authors_listed_once(cls, value: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
+        return _people_once(value)
 
 
 class ExecutionStep(BaseModel):
@@ -163,9 +198,9 @@ ExecutionChain = Annotated[tuple[ExecutionStep, ...], Field(max_length=MAX_CHAIN
 
 
 class ExecutionChains(BaseModel):
-    """Цепочки исполнения: по способу оплаты и одна на все выплаты (`payroll`); пустая — не
-    настроена. Документ в цепочке ровно у одного шага: на нём выданы деньги. Ключ шага — один на
-    все цепочки: записка помнит только его."""
+    """Цепочки исполнения: по способу оплаты и одна на все выплаты, банкетные тоже (`payroll`);
+    пустая — не настроена. Документ в цепочке ровно у одного шага: на нём выданы деньги. Ключ
+    шага — один на все цепочки: записка помнит только его."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -201,7 +236,7 @@ def ensure_valid_memo_routes(
     routes: tuple[MemoRoute, ...], template_keys: Iterable[str]
 ) -> tuple[MemoRoute, ...]:
     """Порядков не больше десяти, ключи свои — ни с шаблонами, ни между собой не совпадают,
-    порядок денежной записки один."""
+    порядок денежной записки и каждой записки банкета — один."""
     if len(routes) > MAX_MEMO_ROUTES:
         raise ValueError(f"memo routes limit is {MAX_MEMO_ROUTES}, got {len(routes)}")
     keys = [route.key for route in routes]
@@ -209,6 +244,7 @@ def ensure_valid_memo_routes(
         raise ValueError("duplicate memo route key")
     if taken := set(keys) & set(template_keys):
         raise ValueError(f"memo route key is taken by a template: {sorted(taken)}")
-    if sum(route.kind is MemoRouteKind.PAYMENT for route in routes) > 1:
-        raise ValueError("only one payment route is allowed")
+    for kind in (MemoRouteKind.PAYMENT, *BANQUET_KINDS):
+        if sum(route.kind is kind for route in routes) > 1:
+            raise ValueError(f"only one {kind.value} route is allowed")
     return routes

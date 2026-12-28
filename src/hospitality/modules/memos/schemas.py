@@ -22,6 +22,7 @@ from pydantic import (
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.banquet_schemas import BanquetRead
 from hospitality.modules.memos.deposit_schemas import (
     DecideIntent,
     DepositFields,
@@ -44,7 +45,7 @@ from hospitality.modules.memos.revision_schemas import (
 )
 from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
-from hospitality.platform.memo_routes_config import PaymentMethod
+from hospitality.platform.memo_routes_config import MemoRouteKind, PaymentMethod
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 
 TITLE_MAX_CHARS: Final = 200
@@ -82,7 +83,8 @@ class MemoDraftInput(BaseModel):
     `payment_method` — «Как платить» у денежной записки с порядком (spec 0117 §4): без него
     черновик сохраняется, а отправка отказывает (`method_required`). `template_key` порядка
     выплаты (spec 0117 §4) — без получателей, ознакомления и отметки «Денежная записка», а
-    заголовок пишется из порядка, что бы ни пришло в `title`."""
+    заголовок пишется из порядка, что бы ни пришло в `title`. У черновика банкета (§6) из этого
+    ввода берётся только текст: заводит его форма мероприятия (`banquets.create_banquet`)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -309,6 +311,10 @@ class MemoSummary(BaseModel):
     payment_method: PaymentMethod | None = None
     # Записка о выплате (spec 0117 §9): сведения о заработке — без «На ознакомление» и «Оформить».
     payout: bool = False
+    # Вид порядка: денежная, выплата или одна из трёх записок банкета (§6); без порядка — None.
+    route_kind: MemoRouteKind | None = None
+    # «По банкету отказ»: номера отказанных записок того же мероприятия — всем, кто видит эту.
+    banquet_rejected: list[str] = []
     route_titles: dict[int, str] = {}
     execution: ExecutionSummary | None = None
     # Сколько файлов приложено — скрепка в строке реестра (§5).
@@ -376,6 +382,8 @@ class MemoCard(MemoSummary):
     revision_notes: list[RevisionNoteRead] = []
     # Исполнение целиком — участникам, не ознакомляемым (spec 0117 §9).
     execution: ExecutionRead | None = None
+    # Мероприятие и расчёт записки банкета (spec 0117 §6): у отправленной — подписанные.
+    banquet: BanquetRead | None = None
 
 
 class ArchivedMemo(MemoCard):

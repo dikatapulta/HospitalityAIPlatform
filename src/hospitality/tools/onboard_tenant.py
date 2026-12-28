@@ -96,7 +96,7 @@ from hospitality.platform.memo_config import (
     DEFAULT_MEMO_RETENTION_DAYS,
     DEFAULT_MEMO_TEMPLATES,
 )
-from hospitality.platform.memo_routes_config import ExecutionChains
+from hospitality.platform.memo_routes_config import ExecutionChains, MemoBanquetSettings
 from hospitality.platform.models import Tenant
 from hospitality.platform.prearrival_config import PrearrivalConfig
 from hospitality.platform.sales_config import SalesConfig
@@ -274,8 +274,9 @@ def build_config(
     `memo_attachments_enabled` (spec 0077), выгрузка архива `memo_archive_selection_enabled`
     (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
     настройкой `memo_deposit_refund` (spec 0095 §3), денежная записка с исполнением — флаг
-    `memo_routes_enabled`, выплаты — `memo_payout_routes_enabled`, порядки `memo_routes` и
-    цепочки `memo_execution_chains` (spec 0117 §3), бюджеты подразделений — флаг
+    `memo_routes_enabled`, выплаты — `memo_payout_routes_enabled`, порядки `memo_routes`,
+    цепочки `memo_execution_chains` и банкеты `memo_banquets` (spec 0117 §3), бюджеты
+    подразделений — флаг
     `budgets_enabled` с настройками `budgets` (spec 0093 §2), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), табель — флаг `timesheet_enabled`
@@ -368,6 +369,7 @@ def build_config(
             memo_execution_chains=(
                 previous.memo_execution_chains if previous else ExecutionChains()
             ),
+            memo_banquets=previous.memo_banquets if previous else MemoBanquetSettings(),
             budgets_enabled=previous.budgets_enabled if previous else False,
             budgets=previous.budgets if previous else BudgetSettings(),
             document_logo_file_id=previous.document_logo_file_id if previous else None,

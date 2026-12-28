@@ -37,6 +37,8 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.attachments import attachment_counts, memo_attachments
+from hospitality.modules.memos.banquet_store import rejected_numbers
+from hospitality.modules.memos.banquets import read_banquet
 from hospitality.modules.memos.cards import (
     key_histories,
     load_questions,
@@ -203,6 +205,8 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             or await is_revision_assignee(session, memo.id, staff.user_id)
             or await is_executor(session, memo, staff.user_id)
         )
+        banquet = await read_banquet(session, staff, memo, zone)
+        rejected = (await rejected_numbers(session, [memo.id] if banquet else []))[memo.id]
         task = await _revision_task(session, memo)
         notes = [
             RevisionNoteRead(
@@ -215,6 +219,8 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     fields["views_total"] = views_total
     fields["revision_task"] = task
     fields["revision_notes"] = notes
+    fields["banquet"] = banquet
+    fields["banquet_rejected"] = rejected
     if not party:  # видит записку только как ознакомляемый
         fields.update(_HIDDEN_FROM_ACKNOWLEDGER)
         # «Что исправить» — переписка доработки, как вопросы (spec 0095 §5); кто правил и по
@@ -379,6 +385,10 @@ async def box_summaries(
     marks = await execution_rows(
         session, [memo.id for memo in memos if memo.form_ciphertext is not None]
     )
+    # Формы нет — записка заведомо не банкетная, запроса она не стоит.
+    rejected = await rejected_numbers(
+        session, [memo.id for memo in memos if memo.form_ciphertext is not None]
+    )
     shown = await _execution_shown(session, memos, sheets, user_id, people)
     mine = own_steps(people, user_id) if box is MemoBox.WAITING else []
     files = await attachment_counts(session, sheets) if memos else {}
@@ -393,6 +403,7 @@ async def box_summaries(
                     as_executor=memo.execution_step in mine,
                 ),
                 "attachments_count": files.get(memo.id, 0),
+                "banquet_rejected": rejected[memo.id],
                 **({} if memo.id in shown else {"execution": None}),
             }
         )

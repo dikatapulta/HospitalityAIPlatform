@@ -93,7 +93,7 @@ class MemoBanquetMemo(Base):
     """Записка мероприятия: `place` — 1 официанты и посудомойщицы, 2 повара, 3 снабжение.
 
     На одном месте записок бывает несколько: возвращённую или отозванную заменяет новая «на основе
-    этой». Живая из них — одна (`banquets.redo_place`)."""
+    этой». Живая из них — одна (`banquet_store.place_holder`)."""
 
     __tablename__ = "memo_banquet_memos"
     __table_args__ = (UniqueConstraint("memo_id", name="uq_memo_banquet_memos_memo_id"),)

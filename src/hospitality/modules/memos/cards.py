@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.banquet_store import snapshot_read
 from hospitality.modules.memos.codec import (
     ACTION_ACKNOWLEDGE,
     ACTION_REJECT,
@@ -152,6 +153,7 @@ def summary_fields(
         "template_key": memo.template_key,
         "payment_method": form.method if form is not None else None,
         "payout": is_payout_form(form),
+        "route_kind": form.kind if form is not None else None,
         "route_titles": {step.stage: step.title for step in form.steps} if form is not None else {},
         "execution": executing.summary() if executing is not None else None,
     }
@@ -273,6 +275,8 @@ def open_card(
             ),
             "deposit": latest.deposit,
             "revision": latest.number,
+            # Черновику банкета и записки соседних мест дочитывает `reading.get_memo`.
+            "banquet": snapshot_read(memo_form(memo)),
         },
     )
 

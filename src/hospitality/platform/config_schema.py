@@ -44,6 +44,7 @@ from hospitality.platform.memo_deposit_config import (
 )
 from hospitality.platform.memo_routes_config import (
     ExecutionChains,
+    MemoBanquetSettings,
     MemoRoute,
     ensure_valid_memo_routes,
 )
@@ -263,11 +264,13 @@ class TenantConfig(RequestSettings):
     # порядок и обе цепочки заданы. Включают руками по слову основателя после подписанных бумаг
     # отеля. В профиле полей нет — онбординг переносит все (класс #177). Аддитивно → версия 1.
     memo_routes_enabled: bool = False
-    # Выплаты — экстра-выходы, бонусы, доплаты (spec 0117 §3): те же порядки и цепочки, вид
-    # `payout`. Флаг свой: ждёт своих подписанных бумаг — о сведениях о заработке (§9).
+    # Выплаты — экстра-выходы, бонусы, доплаты — и записки банкета (spec 0117 §3): те же порядки и
+    # цепочки. Флаг свой: ждёт своих подписанных бумаг — о сведениях о заработке (§9). Банкету
+    # нужны ещё обе цепочки способов оплаты: ими платят снабжение; кто его ведёт — `memo_banquets`.
     memo_payout_routes_enabled: bool = False
     memo_routes: tuple[MemoRoute, ...] = ()
     memo_execution_chains: ExecutionChains = ExecutionChains()
+    memo_banquets: MemoBanquetSettings = MemoBanquetSettings()
     # Раздел кабинета «Бюджеты» (spec 0093 §2, #1317): `false` — раздела нет. Закупка идёт
     # служебной запиской, поэтому включить без `memos_enabled` нельзя (валидатор ниже).
     # Настройки — `budget_config.py`. Включают руками по слову основателя; в профиле отеля
