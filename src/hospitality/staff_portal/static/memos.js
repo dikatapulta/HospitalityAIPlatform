@@ -257,7 +257,8 @@
       var saved = await save();
       if (saved) {
         var status = await window.NecturnMemoConfirm.run(saved.id, { kind: "send" });
-        if (status) { window.location.assign(saved.href); return; }
+        // Записка банкета (spec 0117 §6) ведёт к следующей неотправленной, остальные — на карточку.
+        if (status) { window.location.assign(dmsg.nextHref || saved.href); return; }
       }
       sendButton.disabled = false;
     });

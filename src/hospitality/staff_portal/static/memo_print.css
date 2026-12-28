@@ -33,10 +33,10 @@
 .memo-paper-alert { padding: 0 0 3mm; font-weight: 700; }
 
 /* Возврат депозита (spec 0095 §6): поля и расчёт, «РЕШЕНИЕ» и строки подписей рукой. */
-.memo-paper-deposit, .memo-paper-decision {
+.memo-paper-deposit, .memo-paper-decision, .memo-paper-banquet {
   display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1mm 6mm; padding: 0 0 4mm;
 }
-.memo-paper-deposit dt, .memo-paper-decision dt { font-weight: 700; }
+.memo-paper-deposit dt, .memo-paper-decision dt, .memo-paper-banquet dt { font-weight: 700; }
 .memo-paper-decision dd { white-space: pre-wrap; }
 .memo-paper-decision-block { padding: 0 0 5mm; break-inside: avoid; }
 .memo-paper-decision-block h2 { padding-bottom: 1.5mm; font-size: 12pt; font-weight: 700; }
@@ -120,7 +120,7 @@
   .memo-paper { padding: 5mm 4mm; }
   .memo-paper-row, .memo-paper-signers .memo-paper-row, .memo-paper-acks .memo-paper-row,
   .memo-paper-executions .memo-paper-row,
-  .memo-paper-decision-block .memo-paper-hand, .memo-paper-deposit, .memo-paper-decision,
+  .memo-paper-decision-block .memo-paper-hand, .memo-paper-deposit, .memo-paper-decision, .memo-paper-banquet,
   .memo-paper-old-fields {
     grid-template-columns: minmax(0, 1fr); gap: 1mm;
   }

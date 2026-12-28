@@ -1,0 +1,76 @@
+{# «Банкеты» (spec 0117 §6, #1897): «Новый банкет» и стандарты трёх записок. Контекст —
+   memos_banquets.standards_context: действующая версия, ждущая — с «Утвердить» тому, кто утверждает,
+   форма новой и прежние. Контракт static/memo_banquet.js: [data-banquet-standards] (data-api, data-msg-*),
+   форма [data-standard-form] (data-kind; поля norm-… и rate-… или percent и радио base) с
+   [data-standard-status]; [data-standard-approve] (data-id) — окном подтверждения
+   (_memo_confirm.html, адрес banquets/standards/{id}). #}
+{% extends "layout.html" %}
+{% block title %}{{ texts.STANDARDS_TITLE }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block brand %}Служебные записки · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% macro numbers(item) %}
+  <dl class="memo-deposit">{% for label, value in item.rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+  <p class="hint">{{ item.version }}. {{ item.about }}</p>
+  {% if item.mismatch %}<p class="hint hint-alert">{{ item.mismatch }}</p>{% endif %}
+{% endmacro %}
+{% include "_memo_tabs.html" %}
+{% if new_href %}
+<div class="memo-list-head"><a class="btn btn-primary" href="{{ new_href }}">{{ texts.NEW }}</a></div>
+{% endif %}
+<div class="memo-banquet-standards" data-banquet-standards data-api="{{ api }}"
+     {% for key, text in texts.STANDARD_MESSAGES.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <section class="card memo-block">
+    <h1 class="memo-title">{{ texts.STANDARDS_TITLE }}</h1>
+    <p>{{ texts.STANDARDS_INTRO }}</p>
+  </section>
+  {% for item in kinds %}
+  <section class="card memo-block" data-standard-kind="{{ item.kind }}">
+    <h2>{{ item.name }}</h2>
+    {% if item.active %}{{ numbers(item.active) }}{% else %}<p class="hint hint-alert">{{ texts.NONE_YET }}</p>{% endif %}
+    {% if item.pending %}
+    <div class="memo-banquet-pending">
+      {{ numbers(item.pending) }}
+      {% if can_approve %}
+      <button type="button" class="btn btn-primary" data-standard-approve data-id="{{ item.pending.id }}">{{ texts.APPROVE }}</button>
+      {% else %}<p class="hint">{{ waiting_for }}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% if can_propose %}
+    <details class="memo-previous">
+      <summary>{{ texts.PROPOSE_TITLE }}</summary>
+      <form class="form memo-banquet-form" novalidate data-standard-form data-kind="{{ item.kind }}">
+        {% for norm in item.form.norms %}
+        <div class="memo-banquet-pair">
+          <label>{{ norm.norm_label }}<input name="norm-{{ norm.name }}" inputmode="numeric" autocomplete="off" data-max="{{ max_guests }}" value="{{ norm.norm }}"></label>
+          <label>{{ norm.rate_label }}<input name="rate-{{ norm.name }}" inputmode="decimal" autocomplete="off" value="{{ norm.rate }}"></label>
+        </div>
+        {% endfor %}
+        {% if item.form.bases %}
+        <label>{{ texts.PERCENT_LABEL }}<input name="percent" inputmode="decimal" autocomplete="off" value="{{ item.form.percent }}"></label>
+        <fieldset class="memo-payment">
+          <legend>{{ texts.BASE_LABEL }}</legend>
+          {% for base in item.form.bases %}
+          <label class="memo-decide-option"><input type="radio" name="base" value="{{ base.value }}"{% if base.checked %} checked{% endif %}> <span>{{ base.label }}</span></label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
+        <div class="request-actions"><button type="submit" class="btn btn-secondary">{{ texts.PROPOSE }}</button></div>
+        <p class="hint hint-alert" data-standard-status role="status" hidden></p>
+      </form>
+    </details>
+    {% endif %}
+    {% if item.past %}
+    <details class="memo-previous">
+      <summary>{{ texts.PAST_TITLE }}</summary>
+      {% for version in item.past %}<div class="memo-previous-item">{{ numbers(version) }}</div>{% endfor %}
+    </details>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% include "_memo_confirm.html" %}
+<script src="/staff/static/memo_banquet.js?v={{ memo_banquet_js_version }}" defer></script>
+{% endblock %}

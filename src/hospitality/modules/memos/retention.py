@@ -2,7 +2,8 @@
 
 Черновик и отозванный неотправленный — по своему `updated_at` и границе текстов
 (`MESSAGES_RETENTION_DAYS`, 90 дней). Отправленная запись — `memo_retention_days`
-отеля от `sent_at`; каскадом уходят лист подписей и просмотры. Файлы вложений (§5.2)
+отеля от `sent_at`; каскадом уходят лист подписей и просмотры, а мероприятие банкета —
+с последней своей запиской. Файлы вложений (§5.2)
 удаляются раньше строки записи: не удалился хотя бы один — запись доживёт до следующего
 прохода целиком, файл без строки не останется. Требование — тем же
 сроком от создания, но не раньше последней объяснительной по нему: иначе поданная
@@ -27,6 +28,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.attachments import attachment_rows, delete_file_quietly
+from hospitality.modules.memos.banquet_models import MemoBanquet, MemoBanquetMemo
 from hospitality.modules.memos.demands import delete_photo_quietly
 from hospitality.modules.memos.models import (
     Memo,
@@ -69,6 +71,10 @@ async def delete_expired_memos(*, drafts_before: datetime) -> int:
                 "CursorResult[Any]", await session.execute(delete(Memo).where(Memo.id.in_(doomed)))
             ).rowcount
             or 0
+        )
+        # Мероприятие банкета живёт столько же, сколько последняя из его записок (spec 0117 §7).
+        await session.execute(
+            delete(MemoBanquet).where(~exists().where(MemoBanquetMemo.banquet_id == MemoBanquet.id))
         )
         if sent_before is not None:
             await session.execute(

@@ -5,8 +5,8 @@
    [data-template-blank] — образец новой строки, [data-template-add], [data-templates-status].
    «Сохранить» — POST списка целиком; ответ — ключи в порядке строк. При флаге «Возврата
    депозита» (spec 0095 §3) ниже — его карточка (_memo_deposit_settings.html), при флаге порядков
-   (spec 0117 §3) — «Порядки подписи»: денежная записка (_memo_route_settings.html) и выплаты
-   (_memo_payout_settings.html), каждая при своём флаге. #}
+   (spec 0117 §3) — «Порядки подписи»: денежная записка (_memo_route_settings.html), выплаты
+   (_memo_payout_settings.html) и банкеты (_memo_banquet_settings.html), каждая при своём флаге. #}
 {% extends "layout.html" %}
 {% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -44,6 +44,7 @@
 {% if deposit %}{% include "_memo_deposit_settings.html" %}{% endif %}
 {% if routes %}{% include "_memo_route_settings.html" %}{% endif %}
 {% if payouts %}{% include "_memo_payout_settings.html" %}{% endif %}
+{% if banquets %}{% include "_memo_banquet_settings.html" %}{% endif %}
 {% include "_memo_logo.html" %}
 {% include "_cabinet_mark.html" %}
 {% include "_phone_background.html" %}

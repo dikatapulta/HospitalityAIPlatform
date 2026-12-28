@@ -36,6 +36,8 @@ from hospitality.modules.memos.attachments import (
     copy_attachments,
     delete_copies,
 )
+from hospitality.modules.memos.banquet_route import is_banquet
+from hospitality.modules.memos.banquet_store import linked_banquet, place_holder, put_on_place
 from hospitality.modules.memos.codec import (
     memo_body,
     memo_deposit,
@@ -59,7 +61,11 @@ from hospitality.modules.memos.models import (
 )
 from hospitality.modules.memos.pairing import CopyHook, DraftHook, StepHook, follow_step
 from hospitality.modules.memos.payment_route import copied_form, draft_form, stage_recipients
-from hospitality.modules.memos.payout_route import draft_payout, is_payout_form
+from hospitality.modules.memos.payout_route import (
+    draft_payout,
+    is_payout_form,
+    refuse_not_for_payout,
+)
 from hospitality.modules.memos.revision_tasks import close_task
 from hospitality.modules.memos.route import Stop, plan_route, signer_rows
 from hospitality.modules.memos.schemas import MemoDraftInput
@@ -200,6 +206,24 @@ async def create_draft(
     return memo.id
 
 
+async def _update_banquet_text(
+    staff: StaffContext, memo_id: uuid.UUID, draft: MemoDraftInput
+) -> bool:
+    """Черновик банкета: заголовок, шаблон и данные мероприятия записка держит сама, что бы ни
+    прислал браузер, — иначе она стала бы обычной, с «На ознакомление» и моделью (spec 0117 §9).
+    Записка не банкетная — False."""
+    async with session_scope() as session:
+        memo, _ = await load_visible(session, staff, memo_id, lock=True)
+        if not is_banquet(memo):
+            return False
+        require_author(memo, staff, MemoStatus.DRAFT)
+        refuse_not_for_payout(draft)
+        memo.body_ciphertext = seal_memo(memo, "body_ciphertext", masked(draft.body))
+        memo.updated_at = utc_now()
+    logger.info("memo_draft_updated", memo_id=str(memo_id), recipients=0)
+    return True
+
+
 async def update_draft(
     staff: StaffContext,
     memo_id: uuid.UUID,
@@ -207,7 +231,10 @@ async def update_draft(
     *,
     on_saved: DraftHook | None = None,
 ) -> None:
-    """Правка черновика автором: текст и получатели. После отправки — ERR-MEMO-002."""
+    """Правка черновика автором: текст и получатели. После отправки — ERR-MEMO-002. У записки
+    банкета правится только текст (`_update_banquet_text`)."""
+    if await _update_banquet_text(staff, memo_id, draft):
+        return
     checked = await _checked_draft(staff, draft)
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
@@ -255,9 +282,16 @@ class BasedOn:
     draft: bool
 
 
-async def _earlier_copy(session: AsyncSession, source_id: uuid.UUID) -> BasedOn | None:
+async def _earlier_copy(
+    session: AsyncSession, source_id: uuid.UUID, *, banquet: bool = False
+) -> BasedOn | None:
     """Запись, уже созданная на основе этой, — под блокировкой исходной: два нажатия разом
-    второй копии файлов не оставят."""
+    второй копии файлов не оставят. У записки банкета — та, что заняла её место, под блокировкой
+    мероприятия: двух живых записок об одном банкете быть не должно (spec 0117 §6)."""
+    if banquet:
+        await linked_banquet(session, source_id, lock=True)
+        holder = await place_holder(session, source_id)
+        return None if holder is None else BasedOn(holder.id, holder.status is MemoStatus.DRAFT)
     await session.execute(select(Memo.id).where(Memo.id == source_id).with_for_update())
     earlier = (
         await session.execute(
@@ -277,7 +311,9 @@ async def create_based_on(
     текстом, получателями, выбором «На ознакомление» (§13.5), вложениями, отметкой «Денежная
     записка» со способом оплаты (spec 0117 §4) и ссылкой «взамен»;
     маршрут проходится с начала; у записки о возврате — текст и поля последней редакции
-    (spec 0095 §5), маршрут шагами соберёт отправка (§4), как и у выплаты (spec 0117 §4).
+    (spec 0095 §5), маршрут шагами соберёт отправка (§4), как и у выплаты (spec 0117 §4). Записку
+    банкета заменяют и отозванную: подписант ушёл в отпуск — её отзывают и пишут заново на том же
+    месте, две другие идут дальше (spec 0117 §4, §6).
     Ушедших из отеля и потерявших этап черновик не берёт — автор увидит список заново; выключил
     отель ознакомление — выбора нет. Вложения — копии
     байт в байт (§5.2): не скопировался файл или не записался черновик — копии удаляются,
@@ -286,10 +322,13 @@ async def create_based_on(
     неотправленных автора — `unsent_attachments_full` до копирования (sec#63)."""
     async with session_scope() as session:
         source, rows = await load_visible(session, staff, memo_id)
-        require_author(source, staff, MemoStatus.RETURNED)
+        banquet = is_banquet(source)
+        withdrawn = (MemoStatus.WITHDRAWN,) if banquet else ()
+        require_author(source, staff, MemoStatus.RETURNED, *withdrawn)
         attached = (await attachment_rows(session, [source.id]))[source.id]
         revisions = (await revision_rows(session, [source.id]))[source.id]
-        earlier = await _earlier_copy(session, source.id) if attached else None
+        once = bool(attached) or banquet
+        earlier = await _earlier_copy(session, source.id, banquet=banquet) if once else None
         size = sum(row.size_bytes for row in attached)
         if earlier is None:
             await check_unsent_room(session, staff, size, lock=False)
@@ -307,13 +346,13 @@ async def create_based_on(
     config = await hotel_config(staff.tenant_id)
     acks_on = config.memo_acknowledgements_enabled
     form = copied_form(config, memo_form(source))
-    # Обязательные этапы к возврату депозита и к выплате не добавляются: у них свой порядок.
-    by_steps = deposit is not None or is_payout_form(form)
+    # Обязательные этапы к возврату депозита, выплате и банкету не добавляются: порядок свой.
+    by_steps = deposit is not None or (form is not None and form.own_route)
     route = [] if by_steps else await plan_route(staff, still_here)
     copies = await copy_attachments(attached)
     try:
         async with session_scope() as session:
-            earlier = await _earlier_copy(session, source.id) if attached else None
+            earlier = await _earlier_copy(session, source.id, banquet=banquet) if once else None
             if earlier is not None:
                 await delete_copies(copies)
                 return earlier
@@ -325,7 +364,9 @@ async def create_based_on(
                 template_key=source.template_key,
                 author_id=staff.user_id,
                 status=MemoStatus.DRAFT,
-                based_on_id=source.id,
+                # Неотправленная (бывает у банкета) уйдёт по сроку раньше, и ссылка пропала бы из
+                # подписанного: «взамен» — только у отправленной.
+                based_on_id=source.id if source.sent_at is not None else None,
                 monetary=source.monetary,
                 ack_service_keys=list(source.ack_service_keys) if acks_on else [],
                 ack_user_ids=(
@@ -344,6 +385,8 @@ async def create_based_on(
             await session.flush()
             session.add_all(signer_rows(memo.tenant_id, memo.id, route))
             session.add_all(copied_rows(memo, copies))
+            if banquet:
+                await put_on_place(session, source.id, memo)
             if on_copied is not None:
                 await on_copied(session, source.id, memo.id)
     except BaseException:

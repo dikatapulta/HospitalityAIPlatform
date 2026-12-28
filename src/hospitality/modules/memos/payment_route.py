@@ -73,9 +73,9 @@ def draft_form(config: TenantConfig, draft: MemoDraftInput) -> MemoForm | None:
 
 def copied_form(config: TenantConfig, source: MemoForm | None) -> MemoForm | None:
     """«На основе»: переносится способ, шаги соберёт отправка; порядок у отеля сняли — ничего.
-    Выплата остаётся выплатой и без порядка: её текст — о заработке коллег (spec 0117 §9)."""
-    if source is not None and source.kind is MemoRouteKind.PAYOUT:
-        return MemoForm(kind=MemoRouteKind.PAYOUT)
+    Выплата и банкет остаются собой и без порядка: их текст — о заработке коллег (spec 0117 §9)."""
+    if source is not None and source.own_route:
+        return MemoForm(kind=source.kind, method=source.method)
     if source is None or payment_route(config) is None:
         return None
     return MemoForm(method=source.method)

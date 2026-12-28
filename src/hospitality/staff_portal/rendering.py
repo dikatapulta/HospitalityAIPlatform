@@ -119,6 +119,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_execution.js", _JS, "memo_execution_js_version"),
     ("memo_payout.js", _JS, "memo_payout_js_version"),
     ("memo_route_settings.js", _JS, "memo_route_settings_js_version"),
+    # Банкет (spec 0117 §6): «Новый банкет» с расчётом, «Стандарты банкетов».
+    ("memo_banquet.js", _JS, "memo_banquet_js_version"),
     # Доработка записки о возврате (spec 0095 §5): правка, поручение цепочкой, примечания.
     ("memo_revision.js", _JS, "memo_revision_js_version"),
     ("memo_archive.js", _JS, "memo_archive_js_version"),

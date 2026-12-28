@@ -29,6 +29,7 @@ from hospitality.staff_portal import (
     memos_acks,
     memos_archive,
     memos_attachments,
+    memos_banquets,
     memos_deposit,
     memos_execution,
     memos_execution_card,
@@ -201,7 +202,8 @@ def _actions(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, bool]:
         "edit": is_author and card.status is Status.DRAFT,
         "send": is_author and card.status is Status.DRAFT,
         "withdraw": is_author and card.status in (Status.DRAFT, *_OPEN),
-        "based_on": is_author and card.status is Status.RETURNED,
+        "based_on": is_author
+        and (card.status is Status.RETURNED or memos_banquets.replaceable(card)),
         "sign": card.status is Status.SIGNING and mine is not None and mine.response is None,
         "answer": is_author and card.status is Status.QUESTION,
         "supplement": explanation and is_author and card.status is Status.SUBMITTED,
@@ -278,6 +280,9 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         # Денежная записка с порядком (spec 0117 §5): способ, ход исполнения и кнопки бухгалтерии.
         "payment_method": memos_execution.method_line(card),
         "execution": memos_execution_card.card_block(staff, card, people, zone),
+        # Записка банкета (spec 0117 §6): мероприятие, расчёт, три записки автора и отказ соседней.
+        "banquet": memos_banquets.card_block(staff, card),
+        "banquet_rejected": memos_banquets.rejected_line(card),
         "questions": question_rows(card, people, zone),
         "chat_title": texts.CHAT_TITLE,
         "chat_hint": texts.CHAT_HINT,
@@ -359,8 +364,10 @@ async def draft_context(
         }
         chosen = set(card.recipient_ids)
     groups = recipient_groups(staff, people, chosen)
-    deposit = memos_deposit.draft_block(staff, config, people, card)
-    payout = memos_payout_draft.draft_block(staff, config, card)
+    # Записка банкета (spec 0117 §6): шаблон, заголовок и порядок заданы, правится только текст.
+    banquet = memos_banquets.draft_block(staff, config, card)
+    deposit = None if banquet else memos_deposit.draft_block(staff, config, people, card)
+    payout = banquet["payout"] if banquet else memos_payout_draft.draft_block(staff, config, card)
     return {
         **confirm_context(staff),
         "draft": draft,
@@ -370,27 +377,33 @@ async def draft_context(
         "recipient_texts": texts.RECIPIENT_TEXTS,
         "picker_words": texts.PICKER_WORDS,
         "no_stages": texts.NO_STAGES,
-        "send_to_signers": texts.SEND_TO_SIGNERS,
-        "acks": await memos_acks.draft_block(staff, config, people, card),
+        "send_to_signers": banquet["send"] if banquet else texts.SEND_TO_SIGNERS,
+        "acks": (None if banquet else await memos_acks.draft_block(staff, config, people, card)),
         "deposit": deposit,
         "attachments": memos_attachments.draft_block(staff, config, card),
-        "payment": memos_payment_draft.draft_block(config, card),
+        "payment": None if banquet else memos_payment_draft.draft_block(config, card),
         "payout": payout,
+        "banquet": banquet,
+        "banquet_rejected": memos_banquets.rejected_line(card) if card is not None else None,
         "templates": [
             *([deposit["option"]] if deposit else []),
             *(payout["options"] if payout else []),
-            *await budgets_purchase_memo.template_options(
-                staff,
-                config,
-                [
-                    {"key": item.key, "title": item.title, "body": item.body}
-                    for item in config.memo_templates
-                ],
+            *(
+                []
+                if banquet
+                else await budgets_purchase_memo.template_options(
+                    staff,
+                    config,
+                    [
+                        {"key": item.key, "title": item.title, "body": item.body}
+                        for item in config.memo_templates
+                    ],
+                )
             ),
         ],
         "free_form": texts.FREE_FORM,
         "template_confirm": texts.TEMPLATE_CONFIRM,
-        "format_on": format_on(staff, config),
+        "format_on": banquet is None and format_on(staff, config),
         "format_button": texts.FORMAT_BUTTON,
         "format_busy": texts.FORMAT_BUSY,
         "format_hint": texts.FORMAT_HINT,

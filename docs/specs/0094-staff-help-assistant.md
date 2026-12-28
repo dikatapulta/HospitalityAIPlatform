@@ -24,7 +24,8 @@
 
 - **Справка** — файлы `ai/staff_help/guide/*.md` в репозитории, версионируются с кодом. Статья —
   ключ, заголовок, текст, флаг раздела (`memos` — `memos_enabled`, `memo_routes` — ещё и
-  `memo_routes_enabled`, `memo_payouts` — `memo_payout_routes_enabled` ([spec 0117](0117-memo-routes.md)),
+  `memo_routes_enabled`, `memo_payouts` — `memo_payout_routes_enabled`, `memo_banquets` — ещё и порядки банкета
+  ([spec 0117](0117-memo-routes.md)),
   `welcome` — `mentor_welcome_enabled` ([spec 0118](0118-mentor-welcome.md) §13), `push` — пуш
   настроен на деплойменте, `always`). В промпт идут статьи разделов, включённых у отеля: справки о
   выключенном разделе модель не видит.

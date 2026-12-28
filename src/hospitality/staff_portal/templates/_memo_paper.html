@@ -8,7 +8,9 @@
    («РЕШЕНИЕ») проверка тоже сверяет с доказательствами; кто решил и строки подписей рукой —
    нет. Денежная записка с порядком (spec 0117 §8; memos_execution): memo-paper-method (способ),
    memo-paper-step (название шага подписи) и memo-paper-execution (ячейки «ИСПОЛНЕНИЯ») проверка
-   сверяет; кто, когда, «на какой день» и строки подписей рукой — вне этих классов. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
+   сверяет; кто, когда, «на какой день» и строки подписей рукой — вне этих классов. Записка банкета
+   (§6; memos_banquets.paper_rows): ячейки memo-paper-banquet — мероприятие и расчёт — проверка сверяет,
+   строка об отказе по соседней записке стоит вне их. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
    в memo-paper-text — последняя редакция с <ins>/<del> (_memo_diff.html; удалённое проверка
    не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей, «ПРЕЖНИЕ РЕДАКЦИИ»
    (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу.
@@ -53,6 +55,12 @@
   {% endif %}
   {% endif %}
   {% if payment_method %}<p class="memo-paper-note memo-paper-method">{{ payment_method }}</p>{% endif %}
+  {% if banquet %}
+  <dl class="memo-paper-banquet">
+    {% for label, value in banquet %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+  </dl>
+  {% if banquet_rejected %}<p class="memo-paper-alert">{{ banquet_rejected }}</p>{% endif %}
+  {% endif %}
   {% if attachments %}
   <section class="memo-paper-attachments">
     <h2>{{ attachments_title }}</h2>

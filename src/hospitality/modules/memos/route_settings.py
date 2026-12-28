@@ -1,12 +1,14 @@
 """Настройка порядков записок (spec 0117 §3, #1883, #1894): что вправе сохранить менеджер — порядок
-денежной записки с двумя цепочками и порядки выплат с одной на всех, `payroll`.
+денежной записки с двумя цепочками и порядки выплат с одной на всех, `payroll`. Порядки банкета —
+`banquet_settings.py`, правила и запись (`save_routes`) — отсюда.
 
 Настройка — данные отеля (`platform/memo_routes_config.py`), правка — `mutate_tenant_config` под
 блокировкой строки тенанта. Люди на шагах читают записки и отмечают выдачу денег, поэтому:
 - себя менеджер не добавляет — `not_self`: это делает другой менеджер или суперадмин. Поставленный
   другим остаётся, и правка соседнего шага ему не мешает; у своего шага исполнения способ и
   документ меняет и действующих коллег снимает тоже другой менеджер — `own_step`; он же добавляет,
-  кто подаёт выплату, в порядок, который менеджер подписывает: их записки открылись бы ему самому.
+  кто подаёт выплату или ведёт банкеты, в порядок, который менеджер подписывает: их записки
+  открылись бы ему самому. Утверждать стандарт банкета он себя тоже не назначает.
   Подавать выплату сам менеджер может — свою записку он и так видит, а подписывают её другие;
 - на шаге — только действующие сотрудники отеля, `not_a_member`;
 - шаг исполнения, который ещё не отмечен хоть у одной незавершённой записки, не удаляется —
@@ -32,6 +34,7 @@ from hospitality.modules.memos.execution_state import execution_rows, progress
 from hospitality.modules.memos.models import Memo, MemoStatus
 from hospitality.platform.config import TenantConfig, mutate_tenant_config
 from hospitality.platform.memo_routes_config import (
+    BANQUET_KINDS,
     MAX_CHAIN_STEPS,
     MAX_MEMO_ROUTES,
     MAX_ROUTE_STEPS,
@@ -63,6 +66,7 @@ logger = get_logger(module=__name__)
 
 # Цепочки исполнения: по способу оплаты и выплата — `ExecutionChains.of`.
 _CHAINS: Final = (*PaymentMethod, None)
+_KIND_ORDER: Final = tuple(MemoRouteKind)
 
 
 def _keys_listed_once(steps: Iterable[ExecutionStepInput]) -> None:
@@ -126,7 +130,7 @@ class PayoutRoutesInput(BaseModel):
         return self
 
 
-def _new_key(taken: set[str], prefix: str) -> str:
+def new_key(taken: set[str], prefix: str) -> str:
     while True:
         key = f"{prefix}{uuid.uuid4().hex[:8]}"
         if key not in taken:
@@ -140,7 +144,7 @@ def _chain(
     """Прежний ключ сохраняется, только если такой шаг есть в настройке под блокировкой."""
     return tuple(
         ExecutionStep(
-            key=step.key if step.key in known else _new_key(taken, "s"),
+            key=step.key if step.key in known else new_key(taken, "s"),
             title=step.title,
             people_ids=step.people_ids,
             document=step.document,
@@ -153,7 +157,7 @@ def _payment(config: TenantConfig) -> MemoRoute | None:
     return next((r for r in config.memo_routes if r.kind is MemoRouteKind.PAYMENT), None)
 
 
-def _signers(route: MemoRoute | None) -> set[uuid.UUID]:
+def route_signers(route: MemoRoute | None) -> set[uuid.UUID]:
     return {user_id for step in (route.steps if route else ()) for user_id in step.people_ids}
 
 
@@ -161,25 +165,31 @@ def _payouts(config: TenantConfig) -> tuple[MemoRoute, ...]:
     return tuple(r for r in config.memo_routes if r.kind is MemoRouteKind.PAYOUT)
 
 
-def _taken_keys(config: TenantConfig) -> tuple[set[str], set[str]]:
+def taken_keys(config: TenantConfig) -> tuple[set[str], set[str]]:
     """Ключи шагов исполнения и все занятые: порядков, шагов и шаблонов."""
     known = {step.key for step in config.memo_execution_chains.steps()}
     taken = known | {route.key for route in config.memo_routes}
     return known, taken | {template.key for template in config.memo_templates}
 
 
-def _with(
-    config: TenantConfig, routes: tuple[MemoRoute, ...], chains: ExecutionChains
+def with_routes(
+    config: TenantConfig,
+    kinds: Collection[MemoRouteKind],
+    routes: Iterable[MemoRoute],
+    **fields: object,
 ) -> TenantConfig:
-    ensure_valid_memo_routes(routes, ())  # предел числа порядков; ключи шаблонов обошёл `_new_key`
-    return config.model_copy(update={"memo_routes": routes, "memo_execution_chains": chains})
+    """Порядки видов `kinds` — новые, остальные — прежние: карточки друг друга не трогают."""
+    kept = [route for route in config.memo_routes if route.kind not in kinds]
+    changed = tuple(sorted([*kept, *routes], key=lambda route: _KIND_ORDER.index(route.kind)))
+    ensure_valid_memo_routes(changed, ())  # предел числа порядков; ключи шаблонов обошёл `new_key`
+    return config.model_copy(update={"memo_routes": changed, **fields})
 
 
 def _with_payment(config: TenantConfig, settings: PaymentRouteInput) -> TenantConfig:
     before = _payment(config)
-    known, taken = _taken_keys(config)
+    known, taken = taken_keys(config)
     route = MemoRoute(
-        key=before.key if before is not None else _new_key(taken, "r"),
+        key=before.key if before is not None else new_key(taken, "r"),
         kind=MemoRouteKind.PAYMENT,
         steps=settings.steps,
     )
@@ -188,16 +198,16 @@ def _with_payment(config: TenantConfig, settings: PaymentRouteInput) -> TenantCo
         invoice=_chain(settings.invoice, known, taken),
         payroll=config.memo_execution_chains.payroll,
     )
-    return _with(config, (route, *_payouts(config)), chains)
+    return with_routes(config, (MemoRouteKind.PAYMENT,), (route,), memo_execution_chains=chains)
 
 
 def _with_payouts(config: TenantConfig, settings: PayoutRoutesInput) -> TenantConfig:
     """Порядок сохраняет ключ, если он и есть порядок выплаты: ключ лежит в записках."""
     kept = {route.key for route in _payouts(config)}
-    known, taken = _taken_keys(config)
+    known, taken = taken_keys(config)
     payouts = tuple(
         MemoRoute(
-            key=item.key if item.key in kept else _new_key(taken, "r"),
+            key=item.key if item.key in kept else new_key(taken, "r"),
             kind=MemoRouteKind.PAYOUT,
             steps=item.steps,
             title=item.title,
@@ -210,8 +220,7 @@ def _with_payouts(config: TenantConfig, settings: PayoutRoutesInput) -> TenantCo
     chains = ExecutionChains(
         cash=before.cash, invoice=before.invoice, payroll=_chain(settings.payroll, known, taken)
     )
-    payment = _payment(config)
-    return _with(config, (*([payment] if payment else []), *payouts), chains)
+    return with_routes(config, (MemoRouteKind.PAYOUT,), payouts, memo_execution_chains=chains)
 
 
 def _own_steps(
@@ -244,14 +253,22 @@ def _check_self(
 ) -> None:
     old, new = _own_steps(user_id, before), _own_steps(user_id, after)
     routes = {route.key: route for route in before.memo_routes}
-    signs = [route for route in after.memo_routes if user_id in _signers(route)]
-    if new.keys() - old.keys() or any(
-        user_id not in _signers(routes.get(route.key)) for route in signs
+    signs = [route for route in after.memo_routes if user_id in route_signers(route)]
+    approves = after.memo_banquets.standard_approver_id == user_id
+    if (
+        new.keys() - old.keys()
+        or any(user_id not in route_signers(routes.get(route.key)) for route in signs)
+        or (approves and before.memo_banquets.standard_approver_id != user_id)
     ):
         raise invalid_input("memo_routes", "not_self")
     if not all(_own_step_kept(old[key], step, active) for key, step in new.items()):
         raise invalid_input("memo_routes", "own_step")
-    if any(set(route.author_ids) - set(routes[route.key].author_ids) for route in signs):
+    banquets = set(after.memo_banquets.author_ids) - set(before.memo_banquets.author_ids)
+    if any(
+        set(route.author_ids) - set(routes[route.key].author_ids)
+        or (banquets and route.kind in BANQUET_KINDS)
+        for route in signs
+    ):
         raise invalid_input("memo_routes", "own_route")
 
 
@@ -298,7 +315,7 @@ async def _check_removed(session: AsyncSession, before: TenantConfig, after: Ten
         )
 
 
-async def _save(
+async def save_routes(
     staff: StaffContext,
     change: Callable[[TenantConfig], TenantConfig],
     named: Callable[[TenantConfig], set[uuid.UUID]],
@@ -340,9 +357,9 @@ async def save_payment_route(staff: StaffContext, settings: PaymentRouteInput) -
 
     def named(config: TenantConfig) -> set[uuid.UUID]:
         chains = config.memo_execution_chains
-        return _signers(_payment(config)) | _executors((*chains.cash, *chains.invoice))
+        return route_signers(_payment(config)) | _executors((*chains.cash, *chains.invoice))
 
-    after = await _save(staff, lambda config: _with_payment(config, settings), named)
+    after = await save_routes(staff, lambda config: _with_payment(config, settings), named)
     chains = after.memo_execution_chains
     logger.info(
         "memo_routes_saved",
@@ -364,10 +381,10 @@ async def save_payout_routes(
     def named(config: TenantConfig) -> set[uuid.UUID]:
         people = _executors(config.memo_execution_chains.payroll)
         for route in _payouts(config):
-            people |= _signers(route) | set(route.author_ids)
+            people |= route_signers(route) | set(route.author_ids)
         return people
 
-    after = await _save(staff, lambda config: _with_payouts(config, settings), named)
+    after = await save_routes(staff, lambda config: _with_payouts(config, settings), named)
     routes, payroll = _payouts(after), after.memo_execution_chains.payroll
     logger.info(
         "memo_routes_saved",

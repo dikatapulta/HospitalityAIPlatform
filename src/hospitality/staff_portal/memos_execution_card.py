@@ -232,11 +232,12 @@ def _forms(execution: memos_api.ExecutionRead, me: uuid.UUID) -> list[dict[str, 
 
 
 def _ask(card: memos_api.MemoCard, execution: memos_api.ExecutionRead, step: Step) -> str:
-    """Что сделать на шаге; у выплаты до выдачи денег — начислить."""
+    """Что сделать на шаге; у выплаты и людей банкета до выдачи денег — начислить: способа оплаты
+    у такой записки нет, цепочка у неё одна."""
     if step.document is not None:
         return etexts.ASK[step.document.value]
     paid = any(item.document is not None and item.done is not None for item in execution.steps)
-    if card.payout and not paid:
+    if card.payment_method is None and not paid:
         return etexts.ASK_ACCRUAL
     return etexts.ASK[None].format(step=step.title)
 

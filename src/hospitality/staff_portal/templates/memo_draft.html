@@ -34,6 +34,9 @@
    Записка о выплате (spec 0117 §9; контекст payout — memos_payout_draft.draft_block): её <option> с
    data-payout, [data-payout-fields] с порядком выбранного [data-payout-route]; заголовок — из порядка,
    получателей, ознакомление, «Денежную записку» и «Оформить» прячет static/memo_payout.js.
+   Записка банкета (spec 0117 §6; контекст banquet — memos_banquets.draft_block): шаблон один и спрятан,
+   заголовок и порядок — как у выплаты; мероприятие с расчётом — _memo_banquet.html; data-next-href —
+   следующая неотправленная записка того же банкета, туда ведёт отправка.
    «О закупке» у отеля с бюджетами (spec 0093 §4; budgets_purchase_memo.template_options): у <option>
    data-href — форма закупки распорядителю, data-refuse — остальным, кто её оформляет.
    data-hint — шаги «Провести по шагам» «Помощника» (spec 0094 §12, ai/staff_help/tours.py). #}
@@ -48,14 +51,20 @@
 {% include "_memo_tabs.html" %}
 <form class="card memo-block form memo-draft" data-memo-draft data-api="{{ memos_api }}"
       data-draft-id="{{ draft.id or '' }}" data-max-recipients="{{ max_recipients }}"
-      data-template-confirm="{{ template_confirm }}"
+      data-template-confirm="{{ template_confirm }}"{% if banquet and banquet.next_href %} data-next-href="{{ banquet.next_href }}"{% endif %}
       {% if acks %}data-label-sign="{{ send_to_signers }}" data-label-ack="{{ acks.send_label }}" data-msg-too-many-acks="{{ acks.too_many }}"{% endif %}
       {% for key, text in confirm_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
-  <h1 class="memo-title">{% if draft.id %}Черновик записки{% else %}Новая записка{% endif %}</h1>
+  <h1 class="memo-title">{% if banquet %}{{ banquet.heading }}{% elif draft.id %}Черновик записки{% else %}Новая записка{% endif %}</h1>
+  {% if banquet %}
+  <p class="hint">{{ banquet.hint }}</p>
+  {% if banquet_rejected %}<p class="hint hint-alert">{{ banquet_rejected }}</p>{% endif %}
+  {% include "_memo_banquet.html" %}
+  <p class="hint">{{ banquet.wrong }}</p>
+  {% endif %}
 
-  <label for="memo-template">Шаблон</label>
-  <select id="memo-template" name="template_key" data-template>
-    <option value="" data-body="">{{ free_form }}</option>
+  <label for="memo-template"{% if banquet %} hidden{% endif %}>Шаблон</label>
+  <select id="memo-template" name="template_key" data-template{% if banquet %} hidden{% endif %}>
+    {% if not banquet %}<option value="" data-body="">{{ free_form }}</option>{% endif %}
     {% for template in templates %}
     <option value="{{ template.key }}" data-body="{{ template.body }}"{% if template.href %} data-href="{{ template.href }}"{% elif template.refuse %} data-refuse="{{ template.refuse }}"{% endif %}{% if deposit and template.key == deposit.option.key %} data-deposit{% endif %}{% if template.payout %} data-payout{% endif %}{% if template.key == draft.template_key %} selected{% endif %}>{{ template.title }}</option>
     {% endfor %}

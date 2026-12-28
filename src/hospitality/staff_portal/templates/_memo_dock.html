@@ -59,6 +59,7 @@
   {% if execution and execution.mark %}{% set mark = execution.mark %}
   <form class="memo-dock-form" novalidate data-execution-form data-kind="{{ mark.kind }}" data-step="{{ mark.step }}">
     <p class="memo-dock-ask">{{ mark.ask }}</p>
+    {% if banquet_rejected %}<p class="hint hint-alert">{{ banquet_rejected }}</p>{% endif %}
     {% if mark.number_label %}
     <label for="memo-document">{{ mark.number_label }}</label>
     <input id="memo-document" name="number" maxlength="{{ execution.limits.number }}" autocomplete="off" placeholder="{{ mark.number_label }}">

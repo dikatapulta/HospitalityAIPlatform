@@ -90,6 +90,7 @@ _FULL: dict[str, Any] = {
             {"key": "kassa", "title": "Касса", "people_ids": [_UUID], "document": "cash_order"}
         ]
     },
+    "memo_banquets": {"author_ids": [_UUID], "standard_approver_id": _UUID},
     "budgets_enabled": True,
     "budgets": {"carry_over": False},
     "document_logo_file_id": _UUID,

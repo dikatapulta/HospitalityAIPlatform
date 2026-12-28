@@ -19,11 +19,14 @@ from urllib.parse import urlencode
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
+from hospitality.staff_portal import memos_banquet_texts as btexts
 from hospitality.staff_portal import (
+    memos_banquets,
     memos_demands,
     memos_execution_card,
     memos_search,
     memos_waiting,
+    queue,
 )
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
@@ -70,6 +73,7 @@ async def list_context(
                 "addressee": to_whom(memo, people),
                 "day": format_local(memo.sent_at or memo.created_at, zone)[:10],
                 "files": memo.attachments_count,
+                "notice": memos_banquets.rejected_line(memo),
                 "files_text": texts.LIST_FILES.format(count=memo.attachments_count),
             },
         )
@@ -88,6 +92,9 @@ async def list_context(
         "new_href": f"{path}/new",
         "explanation_href": f"{path}/explanations/new",
         "explanation_button": texts.EXPLANATION_NEW,
+        # «Новый банкет» — только тому, кто их ведёт (spec 0117 §6).
+        "banquet_new_href": memos_banquets.new_href(staff, await queue.tenant_config(staff)),
+        "banquet_button": btexts.NEW,
         "demand_new_href": f"{path}/demands/new" if can_demand(staff) else None,
         "demand_button": texts.DEMAND_NEW,
         "order_hint": texts.WAITING_ORDER if waiting and entries else None,

@@ -1,0 +1,57 @@
+{# «Новый банкет» (spec 0117 §6, #1897): мероприятие вводят один раз, выходит три черновика. Контекст —
+   memos_banquets.new_context. Контракт static/memo_banquet.js: [data-banquet-new] (data-api, data-base —
+   от чего доля снабжения в стандарте, data-msg-*) с полями title, day, start, hall, guests, amount и
+   радио supply_method; [data-banquet-calc] — расчёт (data-hint — слова, пока его нет),
+   [data-banquet-status]. Расчёт — POST {api}/calc, строки присылает сервер. Нет стандарта — формы нет,
+   вместо неё blocked. #}
+{% extends "layout.html" %}
+{% block title %}{{ texts.NEW }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block brand %}Служебные записки · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% include "_memo_tabs.html" %}
+{% if blocked %}
+<section class="card memo-block">
+  <h1 class="memo-title">{{ texts.NEW }}</h1>
+  <p>{{ blocked }}</p>
+  <a class="btn btn-primary" href="{{ standards_href }}">{{ texts.STANDARDS_LINK }}</a>
+</section>
+{% else %}
+<form class="card memo-block form memo-draft" novalidate data-banquet-new data-api="{{ api }}" data-base="{{ base }}"
+      {% for key, text in texts.NEW_MESSAGES.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h1 class="memo-title">{{ texts.NEW }}</h1>
+  <p>{{ texts.NEW_INTRO }}</p>
+  <label for="banquet-title">{{ texts.FIELD_TITLE }}</label>
+  <input id="banquet-title" name="title" maxlength="{{ limits.title }}" autocomplete="off" required>
+  <p class="hint">{{ texts.FIELD_TITLE_HINT }}</p>
+  <div class="memo-banquet-pair">
+    <label>{{ texts.FIELD_DAY }}<input type="date" name="day" required></label>
+    <label>{{ texts.FIELD_START }}<input type="time" name="start" required></label>
+  </div>
+  <label for="banquet-hall">{{ texts.FIELD_HALL }}</label>
+  <input id="banquet-hall" name="hall" maxlength="{{ limits.hall }}" autocomplete="off" required>
+  <div class="memo-banquet-pair">
+    <label>{{ texts.FIELD_GUESTS }}<input name="guests" inputmode="numeric" autocomplete="off" data-max="{{ limits.guests }}" required></label>
+    <label>{{ amount_label }}<input name="amount" inputmode="decimal" autocomplete="off" required></label>
+  </div>
+  <fieldset class="memo-payment">
+    <legend>{{ texts.FIELD_METHOD }}</legend>
+    {% for method in methods %}
+    <label class="memo-decide-option"><input type="radio" name="supply_method" value="{{ method.value }}"> <span>{{ method.label }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <section class="memo-banquet-calc" aria-live="polite">
+    <h2>{{ texts.CALC_TITLE }}</h2>
+    <div data-banquet-calc data-hint="{{ texts.CALC_HINT }}"><p class="hint">{{ texts.CALC_HINT }}</p></div>
+  </section>
+  <div class="request-actions">
+    <button type="submit" class="btn btn-primary">{{ texts.CREATE }}</button>
+    <a class="btn btn-ghost" href="{{ list_href }}">Назад</a>
+  </div>
+  <p class="hint hint-alert" data-banquet-status role="status" hidden></p>
+</form>
+<script src="/staff/static/memo_banquet.js?v={{ memo_banquet_js_version }}" defer></script>
+{% endif %}
+{% endblock %}

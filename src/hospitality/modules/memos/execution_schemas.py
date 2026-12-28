@@ -1,9 +1,9 @@
 """Схемы порядка записки и её исполнения (spec 0117 §4–§5, #1883): вид и способ со снимком
-порядка (`memos.form_ciphertext`), намерения бухгалтерии и чтение хода исполнения.
+порядка и банкета (`memos.form_ciphertext`), намерения бухгалтерии и чтение хода исполнения.
 
 Части `route:`, `form:` и `execute:` — подписываемое содержимое, части отметки — подтверждаемое
 сверх него: их порядок и вид читает и проверка архива без программы
-(`staff_portal/memos_archive_verify.py`, формат 8).
+(`staff_portal/memos_archive_verify.py`, формат 9).
 """
 
 from __future__ import annotations
@@ -16,8 +16,11 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from hospitality.modules.memos.ack_schemas import ProofRead
+from hospitality.modules.memos.banquet_schemas import BanquetRecord
 from hospitality.modules.memos.execution_models import ExecutionKind
 from hospitality.platform.memo_routes_config import (
+    BANQUET_KINDS,
+    KINDS_WITH_METHOD,
     ExecutionDocument,
     MemoRouteKind,
     PaymentMethod,
@@ -69,8 +72,9 @@ class ExecutionStepRecord(BaseModel):
 
 class MemoForm(BaseModel):
     """Вид порядка, способ оплаты и снимок шагов — шифртекстом в `memos.form_ciphertext`. У
-    черновика — вид и способ; шаги пишет отправка, и дальше правка настройки записку не меняет.
-    У выплаты способа нет. Записки, отправленные до выплат, вида не несут — они денежные."""
+    черновика — вид и способ; шаги, а у банкета и расчёт пишет отправка, и дальше правка настройки
+    записку не меняет. Способ — у денежной записки и у снабжения банкета. Записки, отправленные до
+    выплат, вида не несут — они денежные."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -78,19 +82,29 @@ class MemoForm(BaseModel):
     method: PaymentMethod | None = None
     steps: tuple[RouteStepRecord, ...] = ()
     chain: tuple[ExecutionStepRecord, ...] = ()
+    banquet: BanquetRecord | None = None
 
     @model_validator(mode="after")
-    def _method_belongs_to_payment(self) -> Self:
-        if (self.kind is MemoRouteKind.PAYMENT) != (self.method is not None):
-            raise ValueError("only a payment form carries a method")
+    def _fields_belong_to_kind(self) -> Self:
+        if (self.kind in KINDS_WITH_METHOD) != (self.method is not None):
+            raise ValueError("only a payment or a banquet supply form carries a method")
+        if self.banquet is not None and self.kind not in BANQUET_KINDS:
+            raise ValueError("only a banquet form carries a banquet")
         return self
+
+    @property
+    def own_route(self) -> bool:
+        """Маршрут — только шаги порядка: ни этапов сотрудников, ни выбора автора."""
+        return self.kind is not MemoRouteKind.PAYMENT
 
     def parts(self) -> list[str]:
         """Части подписываемого содержимого — последними (`codec.content_parts`). Вид порядка
         среди них не назван: его ключ — `memos.template_key` — в содержимом уже есть."""
+        banquet = () if self.banquet is None else self.banquet.form_parts()
         return [
             *(f"{ROUTE_PREFIX}{step.stage}:{step.title}" for step in self.steps),
             *([] if self.method is None else [f"{FORM_PREFIX}method:{self.method.value}"]),
+            *(f"{FORM_PREFIX}{part}" for part in banquet),
             *(
                 f"{EXECUTE_PREFIX}{place}:{step.key}:"
                 f"{'' if step.document is None else step.document.value}:{step.title}"

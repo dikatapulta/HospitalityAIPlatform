@@ -1,12 +1,15 @@
-/* «Шаблоны записок» — карточки «Порядки подписи» (spec 0117 §3, #1883, #1894; memos_execution_api.py):
- * денежная записка (templates/_memo_route_settings.html, data-kind="payment") и выплаты
- * (_memo_payout_settings.html, data-kind="payout"); строки шагов — _memo_route_rows.html. Каждая
+/* «Шаблоны записок» — карточки «Порядки подписи» (spec 0117 §3, #1883, #1894, #1897;
+ * memos_execution_api.py, memos_banquet_api.py): денежная записка (templates/_memo_route_settings.html,
+ * data-kind="payment"), выплаты (_memo_payout_settings.html, data-kind="payout") и банкеты
+ * (_memo_banquet_settings.html, data-kind="banquet"); строки шагов — _memo_route_rows.html. Каждая
  * [data-route-settings] — своя форма со своей кнопкой, пароль у каждой свой.
  *   Списки шагов: подпись (steps) и бухгалтерия — по способам (cash, invoice) или на все выплаты
  *   (payroll). «Добавить шаг» — строка из <template>, не больше data-max списка; «Выше» меняет
  *   порядок, «Убрать» убирает строку с экрана; людей на шаге — не больше data-max-step-people.
  *   Выплаты: порядок службы [data-payout-item] — заголовок, заготовка, кто подаёт (не больше
  *   data-max-authors) и свой список steps; «Добавить порядок» — из <template data-payout-blank>.
+ *   Банкеты: три порядка [data-banquet-item] (data-kind) — заголовок, заготовка, список steps; кто
+ *   ведёт банкеты, кто утверждает стандарт и отметка о графике — одни на карточку.
  * Сохранение — POST целиком с паролем того, кто сохраняет; до него — проверки сервера, у которых
  * есть свой текст: пустое поле, один человек на одном шаге подписи, не больше data-max-people
  * людей в порядке, документ ровно у одного шага цепочки. Ответ — ключи в порядке строк: новые
@@ -117,6 +120,11 @@
     all(form, "[data-route-row]").forEach(bindRow);
     all(form, "[data-route-add]").forEach(bindAdd);
     all(form, "[data-payout-item]").forEach(bindPayout);
+    if (msg.kind === "banquet") {
+      var limitAuthors = function () { cap(form, "[data-route-author]", Number(msg.maxAuthors)); };
+      form.addEventListener("change", limitAuthors);
+      limitAuthors();
+    }
     if (payouts) {
       addPayout.addEventListener("click", function () {
         var blank = form.querySelector("[data-payout-blank]");
@@ -205,7 +213,32 @@
       },
       chains: ["payroll"]
     };
-    var kind = msg.kind === "payout" ? payroll : payment;
+    var banquets = {
+      collect: function () {
+        return {
+          routes: all(form, "[data-banquet-item]").map(function (item) {
+            return {
+              kind: item.dataset.kind,
+              title: value(item, "route_title"),
+              body: value(item, "route_body"),
+              steps: rows("steps", item).map(step)
+            };
+          }),
+          author_ids: picked(form, "[data-route-author]"),
+          standard_approver_id: value(form, "standard_approver_id") || null,
+          calendar_shows_pending: form.querySelector("[name=calendar_shows_pending]").checked
+        };
+      },
+      problem: function (data) {
+        if (data.routes.some(function (route) {
+          return !route.title || !route.body || !route.steps.length;
+        })) return msg.msgFill;
+        if (!data.routes.every(function (route) { return filled(route.steps); })) return msg.msgFillSteps;
+        return data.routes.map(function (route) { return signersWrong(route.steps); }).filter(Boolean)[0] || "";
+      },
+      chains: []
+    };
+    var kind = { payment: payment, payout: payroll, banquet: banquets }[msg.kind];
 
     function refusal(envelope) {
       var detail = (envelope.details && envelope.details[0]) || {};

@@ -69,6 +69,12 @@ def draft_payout(
     route = _own_route(config, staff.user_id, draft.template_key)
     if route is None:
         return None
+    refuse_not_for_payout(draft)
+    return route
+
+
+def refuse_not_for_payout(draft: MemoDraftInput) -> None:
+    """Чего у записки о выплате и у банкетной не бывает — причины `draft_payout`."""
     if draft.recipient_ids:
         raise invalid_input("recipient_ids", "route_by_template")
     for name, chosen in (
@@ -79,7 +85,6 @@ def draft_payout(
     ):
         if chosen:
             raise invalid_input(name, "not_for_payout")
-    return route
 
 
 async def plan_payout(

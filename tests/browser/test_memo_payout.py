@@ -81,7 +81,7 @@ def test_manager_builds_payout_routes(tab: Tab, live: Live) -> None:
 
     people = live.check(prepare)
     _open(tab, live, "memos/templates", CARD)
-    assert tab.eval("document.querySelectorAll('[data-route-settings]').length") == 2
+    assert tab.eval("document.querySelectorAll('[data-route-settings]').length") == 3
     assert _submit(tab) == etexts.PAYOUTS_MESSAGES["fill"]
 
     first = _item(1)
