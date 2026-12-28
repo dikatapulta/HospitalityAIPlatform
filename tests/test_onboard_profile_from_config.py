@@ -81,6 +81,7 @@ _FULL: dict[str, Any] = {
     "memo_deposit_refund_enabled": True,
     "memo_deposit_refund": {"check_ids": [_UUID], "decider_id": _UUID, "execute_ids": [_UUID]},
     "memo_routes_enabled": True,
+    "memo_payout_routes_enabled": True,
     "memo_routes": [
         {"key": "payment", "kind": "payment", "steps": [{"title": "Шаг", "people_ids": [_UUID]}]}
     ],

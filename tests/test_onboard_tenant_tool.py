@@ -913,11 +913,20 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         execute_ids=(uuid.uuid4(),),
     )
     assert (config.memo_routes_enabled, config.memo_routes) == (False, ())
+    assert config.memo_payout_routes_enabled is False
     assert config.memo_execution_chains == ExecutionChains()
     payment = MemoRoute(
         key="payment",
         kind=MemoRouteKind.PAYMENT,
         steps=(MemoRouteStep(title="Главный бухгалтер", people_ids=(uuid.uuid4(),)),),
+    )
+    payout = MemoRoute(
+        key="payout",
+        kind=MemoRouteKind.PAYOUT,
+        title="Доплаты",
+        body="Кому: …",
+        author_ids=(uuid.uuid4(),),
+        steps=payment.steps,
     )
     kassa = ExecutionStep(
         key="kassa",
@@ -925,6 +934,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         people_ids=(uuid.uuid4(),),
         document=ExecutionDocument.CASH_ORDER,
     )
+    chains = ExecutionChains(cash=(kassa,), payroll=(kassa.model_copy(update={"key": "till"}),))
     logo_id = uuid.uuid4()
     async with platform_session_scope() as session:
         tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
@@ -948,8 +958,9 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "memo_deposit_refund_enabled": True,
                     "memo_deposit_refund": deposit,
                     "memo_routes_enabled": True,
-                    "memo_routes": (payment,),
-                    "memo_execution_chains": ExecutionChains(cash=(kassa,)),
+                    "memo_payout_routes_enabled": True,
+                    "memo_routes": (payment, payout),
+                    "memo_execution_chains": chains,
                 }
             ),
         )
@@ -971,8 +982,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     assert stored.memo_attachments_enabled is True
     assert stored.memo_archive_selection_enabled is True
     assert (stored.memo_deposit_refund_enabled, stored.memo_deposit_refund) == (True, deposit)
-    assert (stored.memo_routes_enabled, stored.memo_routes) == (True, (payment,))
-    assert stored.memo_execution_chains == ExecutionChains(cash=(kassa,))
+    assert (stored.memo_routes_enabled, stored.memo_routes) == (True, (payment, payout))
+    assert stored.memo_payout_routes_enabled is True and stored.memo_execution_chains == chains
 
 
 async def test_onboarding_keeps_sales_settings_of_existing_tenant() -> None:

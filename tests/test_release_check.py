@@ -180,6 +180,9 @@ def test_memo_routes_without_attachments_are_a_contradiction() -> None:
     both = _config(**routes, memo_attachments_enabled=True)
     names = {line.name for line in tenant_contradictions(SLUG, both, Settings())}
     assert f"{SLUG}: memo_routes_enabled" not in names
+    # Выплатам вложения не нужны: основание — текст записки.
+    payouts = {**routes, "memo_routes_enabled": False, "memo_payout_routes_enabled": True}
+    assert tenant_contradictions(SLUG, _config(**payouts), Settings()) == []
 
 
 def test_opera_source_needs_opera_backend() -> None:
