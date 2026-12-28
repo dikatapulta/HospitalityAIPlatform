@@ -8,7 +8,7 @@
    («РЕШЕНИЕ») проверка тоже сверяет с доказательствами; кто решил и строки подписей рукой —
    нет. Денежная записка с порядком (spec 0117 §8; memos_execution): memo-paper-method (способ),
    memo-paper-step (название шага подписи) и memo-paper-execution (ячейки «ИСПОЛНЕНИЯ») проверка
-   сверяет; кто, когда и «на какой день» — вне этих классов. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
+   сверяет; кто, когда, «на какой день» и строки подписей рукой — вне этих классов. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
    в memo-paper-text — последняя редакция с <ins>/<del> (_memo_diff.html; удалённое проверка
    не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей, «ПРЕЖНИЕ РЕДАКЦИИ»
    (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу.
@@ -93,6 +93,12 @@
     </div>
     {% endfor %}
     {% if execution.taken_off %}<p class="memo-paper-execution">{{ execution.taken_off }}</p>{% endif %}
+    {% if execution.signs %}
+    <p>{{ execution.signs_title }}</p>
+    {% for name in execution.signs %}
+    <div class="memo-paper-row memo-paper-hand"><span>{{ name }}</span><span>{{ execution.line }}</span></div>
+    {% endfor %}
+    {% endif %}
   </section>
   {% endif %}
   {% if acks %}

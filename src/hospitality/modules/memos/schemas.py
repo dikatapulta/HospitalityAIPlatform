@@ -452,6 +452,8 @@ class MemoParticipants(BaseModel):
     revision_assignee_ids: list[uuid.UUID] = []
     # Шаблон — у «Возврата депозита» пуш шага «Решение» свой (spec 0095 §8).
     template_key: str | None = None
+    # Люди открытого шага исполнения (spec 0117 §5) — им пуш «ждёт исполнения».
+    executor_ids: list[uuid.UUID] = []
 
 
 class MemoBox(enum.StrEnum):

@@ -65,7 +65,16 @@ async def test_chief_accountant_signs_last_and_once(hotel: Hotel) -> None:
     assert await act(hotel, hotel.boss, memo_id, SIGN) is Status.APPROVED
     shown = await card(hotel, hotel.author, memo_id)
     assert shown.execution is not None and shown.execution.step_title == "Касса"
-    assert shown.content_intact and shown.final_recipient_ids == [hotel.boss.user_id]
+    # «Кому» — руководитель последнего этапа, а не главный бухгалтер.
+    assert shown.content_intact and shown.final_recipient_ids == [hotel.signer_b.user_id]
+
+
+async def test_without_stages_the_memo_is_addressed_to_the_route(hotel: Hotel) -> None:
+    """Все этапы выпали на шаг порядка: адресат — кто остался, строки «Кому» без имени не бывает."""
+    await set_up(hotel)
+    memo_id = await sent(hotel, signers=(hotel.boss,))
+    shown = await card(hotel, hotel.author, memo_id)
+    assert shown.final_recipient_ids == [hotel.boss.user_id]
 
 
 async def test_signed_content_carries_the_route_and_the_method(hotel: Hotel) -> None:

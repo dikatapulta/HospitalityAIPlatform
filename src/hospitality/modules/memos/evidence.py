@@ -16,7 +16,6 @@ from collections.abc import Iterable, Mapping
 from hospitality.modules.memos.cards import (
     OpenedCard,
     card_proofs,
-    proof_key_ids,
     row_edition,
     signed_action,
 )
@@ -31,6 +30,7 @@ from hospitality.modules.memos.evidence_schemas import (
 from hospitality.modules.memos.execution_models import MemoExecution
 from hospitality.modules.memos.execution_state import row_parts
 from hospitality.modules.memos.models import MemoAcknowledgement, MemoSignature
+from hospitality.modules.memos.proofs import proof_key_ids
 from hospitality.platform.staff_confirm import ConfirmationProof
 from hospitality.platform.staff_passkey_history import PasskeyHistory
 from hospitality.platform.staff_passkey_records import PasskeyRecord, passkey_records

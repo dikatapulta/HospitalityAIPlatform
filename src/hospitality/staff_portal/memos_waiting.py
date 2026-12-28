@@ -16,6 +16,8 @@ from typing import Any, Final
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.humanize import plural
+from hospitality.staff_portal import memos_execution_card
+from hospitality.staff_portal import memos_execution_texts as etexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.memos_people import Person, person_name
 
@@ -103,13 +105,22 @@ def reminder(
     now: datetime,
 ) -> dict[str, Any] | None:
     """Строка «у кого записка стоит» и «Напомнить» (§14.4): автору на подписи — не подписавшие
-    этапа и кнопка; автору на вопросе — спросивший, без кнопки; спросившему — автор и кнопка.
-    Остальным — None. Право кнопки — подсказка: модуль проверяет его ещё раз."""
+    этапа и кнопка; автору на вопросе — спросивший, без кнопки; спросившему — автор и кнопка;
+    автору согласованной денежной — люди открытого шага исполнения (spec 0117 §5), без кнопки,
+    если на шаге он один. Остальным — None. Право кнопки — подсказка: модуль проверяет его ещё
+    раз."""
+    me = staff.user_id
+    is_author = card.author_id == me
+    if is_author and (executing := memos_execution_card.waiting_on(card)) is not None:
+        ids, started = executing
+        others = [user_id for user_id in ids if user_id != me]
+        text = etexts.REMIND_EXECUTORS.format(
+            who=memos_execution_card.on_step(people, others), age=age(started, now)
+        )
+        return _with_button(card, text, zone, now) if others else None
     since = card.waiting_since
     if since is None:
         return None
-    me = staff.user_id
-    is_author = card.author_id == me
     question = card.questions[-1] if card.questions else None
     if card.status is memos_api.MemoStatus.SIGNING and is_author:
         waiting = [
@@ -129,6 +140,13 @@ def reminder(
         text = REMIND_AUTHOR.format(who=_who(people, card.author_id), age=age(since, now))
     else:
         return None
+    return _with_button(card, text, zone, now)
+
+
+def _with_button(
+    card: memos_api.MemoCard, text: str, zone: tzinfo, now: datetime
+) -> dict[str, Any]:
+    """Строка с «Напомнить»; сегодня уже напоминали — кнопка неактивна, время рядом."""
     reminded = card.reminded_at
     today = reminded is not None and memos_api.same_hotel_day(reminded, now, zone)
     return {

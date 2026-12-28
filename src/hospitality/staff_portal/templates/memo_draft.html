@@ -29,6 +29,8 @@
    <option> с data-deposit; [data-deposit-fields] (data-calc-api, data-msg-fill) с полями
    event_date, cancel_date, prepayment и [data-deposit-calc]; получатели — в
    [data-recipients-block], при шаблоне их прячет static/memo_deposit.js.
+   «Как платить» (spec 0117 §4; контекст payment) — под отметкой «Денежная записка» в
+   _memo_draft_files.html, поле payment_method черновика — static/memo_execution.js.
    «О закупке» у отеля с бюджетами (spec 0093 §4; budgets_purchase_memo.template_options): у <option>
    data-href — форма закупки распорядителю, data-refuse — остальным, кто её оформляет.
    data-hint — шаги «Провести по шагам» «Помощника» (spec 0094 §12, ai/staff_help/tours.py). #}
@@ -150,6 +152,7 @@
 <script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
 <script src="/staff/static/memo_picker.js?v={{ memo_picker_js_version }}" defer></script>
 {% if deposit %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
+{% if payment %}<script src="/staff/static/memo_execution.js?v={{ memo_execution_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% if attachments %}<script src="/staff/static/memo_attachments.js?v={{ memo_attachments_js_version }}" defer></script>{% endif %}
 {% if format_on %}<script src="/staff/static/memo_format.js?v={{ memo_format_js_version }}" defer></script>{% endif %}

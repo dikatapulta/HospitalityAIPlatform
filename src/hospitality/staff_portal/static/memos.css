@@ -268,6 +268,16 @@
 .memo-tier label, .memo-deposit-settings > label { display: grid; gap: 4px; width: 100%; min-width: 0; }
 .memo-tier input, .memo-deposit-settings input:not([type="checkbox"]), .memo-deposit-settings textarea { width: 100%; min-width: 0; }
 .memo-deposit-settings .memo-people { width: 100%; }
+/* Денежная записка с порядком (spec 0117 §3–§5): «Как платить» под отметкой, строки шагов. */
+.memo-payment { display: grid; gap: 8px; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.memo-payment[hidden] { display: none; }
+.memo-payment legend { padding: 0 4px; font-weight: 600; }
+.memo-payment .memo-decide-option { align-items: center; }
+.memo-draft .memo-payment input { width: auto; margin-top: 0; }
+.memo-route-row { min-width: 0; }
+.memo-route-row select { width: 100%; }
+.memo-route-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.memo-execution .request-actions { justify-content: flex-start; }
 /* Доработка и редакции записки о возврате (spec 0095 §5, §6): изменения в тексте и полях,
  * цепочка исполнителей, форма правки не шире карточки на телефоне. */
 .memo-diff { white-space: normal; width: 100%; min-width: 0; }

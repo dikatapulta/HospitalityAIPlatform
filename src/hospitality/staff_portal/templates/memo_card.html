@@ -30,7 +30,10 @@
    static/memo_deposit.js), исполнителю — «Принять к исполнению» вместо «Подписать».
    Редакции (spec 0095 §6; контекст history — memos_revision_history.card_block): текст последней
    с изменениями (_memo_diff.html), поля с прежним значением, строка о ней и «Прежние редакции»;
-   доработка (§5; контекст revision — memos_revisions.card_block) — _memo_revision.html. #}
+   доработка (§5; контекст revision — memos_revisions.card_block) — _memo_revision.html.
+   Денежная записка с порядком (spec 0117 §5; контекст execution — memos_execution_card.card_block):
+   способ под текстом, шаги бухгалтерии в пути и блоке «Исполнение» (_memo_execution.html),
+   «Исполнено» — в панели; скрипт — static/memo_execution.js. #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
 {% from "_memo_diff.html" import diff_paragraphs %}
@@ -44,7 +47,7 @@
 {% block content %}
 {% set author_dock = actions.edit or actions.send or actions.based_on or actions.supplement %}
 {% set docked = author_dock or actions.sign or (open_question and actions.answer)
-                or (acks and acks.reader and not acks.done) %}
+                or (acks and acks.reader and not acks.done) or (execution and execution.mark) %}
 {% include "_memo_head.html" %}
 <div class="memo-desk">
 {% include "_memo_register.html" %}
@@ -99,6 +102,7 @@
       </dl>
       {% if deposit.decision_line %}<p><b>{{ deposit.decision_line }}</b></p>{% endif %}
       {% endif %}
+      {% if payment_method %}<p><b>{{ payment_method }}</b></p>{% endif %}
       {% if history %}
       <p class="hint" id="revision-{{ history.number }}">{{ history.line }}{% if history.method %} · {{ history.method }}{% endif %}</p>
       {% if history.note %}<p class="hint">{{ history.note }}</p>{% endif %}
@@ -155,6 +159,8 @@
       <h2>Ход записки</h2>
       {% include "_memo_sheet.html" %}
     </section>
+
+    {% if execution %}{% include "_memo_execution.html" %}{% endif %}
 
     {% if acks and not acks.reader %}
     <section class="memo-part memo-block">
@@ -217,5 +223,6 @@
 {% if deposit and deposit.decide %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 {% if revision and revision.assign %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
 {% if revision %}<script src="/staff/static/memo_revision.js?v={{ memo_revision_js_version }}" defer></script>{% endif %}
+{% if execution %}<script src="/staff/static/memo_execution.js?v={{ memo_execution_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% endblock %}

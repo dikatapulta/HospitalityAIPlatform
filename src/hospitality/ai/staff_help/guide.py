@@ -11,7 +11,8 @@
     Текст статьи…
 
 `section` — когда статья видна модели: `memos` — у отеля включены служебные записки
-(`TenantConfig.memos_enabled`), `push` — на деплойменте настроен пуш (иначе пункта
+(`TenantConfig.memos_enabled`), `memo_routes` — ещё и порядок денежной записки
+(`memo_routes_enabled`, spec 0117), `push` — на деплойменте настроен пуш (иначе пункта
 «Уведомления» нет), `always` — всегда. Справку о выключенном разделе модель не видит.
 `pages` — ключи каталога, которые статья предлагает показать; каждый обязан быть в
 каталоге (тест). Справка версионируется с кодом: новая статья — новый файл.
@@ -38,6 +39,7 @@ class GuideSection(enum.StrEnum):
 
     ALWAYS = "always"
     MEMOS = "memos"
+    MEMO_ROUTES = "memo_routes"
     PUSH = "push"
 
 
@@ -96,6 +98,8 @@ def section_on(section: GuideSection, config: TenantConfig) -> bool:
             return True
         case GuideSection.MEMOS:
             return config.memos_enabled
+        case GuideSection.MEMO_ROUTES:
+            return config.memos_enabled and config.memo_routes_enabled
         case GuideSection.PUSH:
             return web_push_or_none() is not None
 

@@ -79,9 +79,11 @@ def _settings(
     )
 
 
-async def _save(hotel: Hotel, staff: StaffContext, settings: memos_api.PaymentRouteInput) -> None:
+async def _save(
+    hotel: Hotel, staff: StaffContext, settings: memos_api.PaymentRouteInput
+) -> ExecutionChains:
     with tenant_context(hotel.tenant_id):
-        await memos_api.save_payment_route(staff, settings)
+        return await memos_api.save_payment_route(staff, settings)
 
 
 def test_schema_refuses_what_the_code_does_not_know(hotel_free_ids: list[uuid.UUID]) -> None:
@@ -164,8 +166,9 @@ async def test_manager_saves_the_route_and_keeps_the_keys(hotel: Hotel) -> None:
             for step in first.memo_execution_chains.invoice
         ),
     )
-    await _save(hotel, hotel.boss, again)
+    returned = await _save(hotel, hotel.boss, again)
     second = await _config(hotel)
+    assert returned == second.memo_execution_chains  # ключи новых шагов узнаёт и экран
     assert second.memo_routes[0].key == saved.key
     assert second.memo_execution_chains.cash[0].key == kassa.key
     assert second.memo_execution_chains.cash[1].key not in (kassa.key, report.key)
@@ -188,6 +191,47 @@ async def test_manager_does_not_add_himself(hotel: Hotel) -> None:
     await _save(hotel, me, _settings(hotel, cashiers=(hotel.outsider,)))
     assert (await _config(hotel)).memo_execution_chains.cash[0].people_ids == ids(hotel.outsider)
     await _save(hotel, hotel.boss, _settings(hotel, cashiers=(me,)))
+
+
+async def test_manager_does_not_change_the_meaning_of_his_step(hotel: Hotel) -> None:
+    """Шаг, где его поставил другой: документ и способ оплаты на нём меняет и коллег снимает тоже
+    другой менеджер; название, новый коллега и соседние шаги — его правки."""
+    me = hotel.other_manager
+    await set_up(
+        hotel, memo_execution_chains=chains(hotel, cashiers=(hotel.outsider,), report=(me,))
+    )
+    settings = _settings(hotel, cashiers=(hotel.outsider,))
+    kassa, report = settings.cash
+    report = report.model_copy(update={"people_ids": ids(me)})
+
+    def with_steps(
+        cash: tuple[memos_api.ExecutionStepInput, ...],
+        invoice: tuple[memos_api.ExecutionStepInput, ...] = settings.invoice,
+    ) -> memos_api.PaymentRouteInput:
+        return settings.model_copy(update={"cash": cash, "invoice": invoice})
+
+    for own in (
+        with_steps(
+            (
+                kassa.model_copy(update={"document": None}),
+                report.model_copy(update={"document": ORDER}),
+            )
+        ),
+        with_steps((kassa,), (*settings.invoice, report)),
+    ):
+        refused = await refusal(hotel, memos_api.save_payment_route(me, own))
+        assert refused == (VALIDATION_ERROR_CODE, "own_step")
+    renamed = report.model_copy(update={"title": "Отчёт", "people_ids": ids(me, hotel.senior)})
+    saved = await _save(hotel, me, with_steps((kassa, renamed)))
+    assert saved.cash[1].people_ids == ids(me, hotel.senior)
+    # Коллегу со своего шага не снять, пока тот работает; ушёл из отеля — снимется.
+    alone = with_steps((kassa, renamed.model_copy(update={"people_ids": ids(me)})))
+    refused = await refusal(hotel, memos_api.save_payment_route(me, alone))
+    assert refused == (VALIDATION_ERROR_CODE, "own_step")
+    await deactivate_member(hotel.senior.user_id, hotel.tenant_id, actor_user_id=hotel.boss.user_id)
+    assert (await _save(hotel, me, alone)).cash[1].people_ids == ids(me)
+    # Другому менеджеру — можно.
+    await _save(hotel, hotel.boss, with_steps((kassa,), (*settings.invoice, report)))
 
 
 async def test_only_active_people_stand_on_steps(hotel: Hotel) -> None:

@@ -51,6 +51,16 @@ def test_article_of_a_switched_off_section_is_not_shown() -> None:
     assert {key for key, s in sections.items() if s is GuideSection.MEMOS} >= {"memo_sign"}
 
 
+def test_payment_memo_article_needs_its_own_flag() -> None:
+    """Порядок денежной записки у отеля выключен — о «Как платить» и «Исполнено» справка молчит."""
+
+    def keys(*, on: bool) -> set[str]:
+        config = MEMOS_CONFIG.model_copy(update={"memo_routes_enabled": on})
+        return {article.key for article in guide.articles_for(config)}
+
+    assert keys(on=True) - keys(on=False) == {"memo_execution"}
+
+
 @pytest.mark.usefixtures("push_on")
 def test_prompt_holds_the_hotel_guide_and_pages_only() -> None:
     system = ask.build_system(MEMOS_CONFIG)

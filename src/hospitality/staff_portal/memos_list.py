@@ -19,7 +19,12 @@ from urllib.parse import urlencode
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
-from hospitality.staff_portal import memos_demands, memos_deposit, memos_search, memos_waiting
+from hospitality.staff_portal import (
+    memos_demands,
+    memos_execution_card,
+    memos_search,
+    memos_waiting,
+)
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import BOXES, base_path, card_href, tabs_context
@@ -59,8 +64,8 @@ async def list_context(
                 "current": memo.id == current,
                 "number": memo.number or texts.STATUS[memos_api.MemoStatus.DRAFT],
                 "title": memo.title,
-                "status": memos_deposit.status_text(memo),
-                "status_key": memo.status.value,
+                "status": memos_execution_card.status_text(memo),
+                "status_key": memos_execution_card.status_key(memo),
                 "author": name(memo.author_id),
                 "addressee": to_whom(memo, people),
                 "day": format_local(memo.sent_at or memo.created_at, zone)[:10],

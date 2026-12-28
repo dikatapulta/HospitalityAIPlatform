@@ -32,10 +32,12 @@ from hospitality.staff_portal import (
     budgets_purchase_memo,
     memos,
     memos_deposit,
+    memos_execution_api,
     memos_push,
     memos_waiting,
 )
 from hospitality.staff_portal import memos_ack_texts as ack_texts
+from hospitality.staff_portal import memos_execution_texts as etexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos import card_href
@@ -86,7 +88,8 @@ async def _push_next(
 ) -> None:
     """Пуш тому, чья теперь очередь (§3, #1278): получателям нового этапа «ждёт подписи»,
     ГМ записки о возврате — «ждёт вашего решения» (spec 0095 §8), автору — решение, выданным
-    на ознакомление — «Вам на ознакомление» (§13.3); поданная
+    на ознакомление — «Вам на ознакомление» (§13.3), бухгалтерии — «ждёт исполнения» (spec 0117
+    §5); поданная
     объяснительная — адресату своим текстом (§9). Подпись на этапе, где ещё ждут других
     (этап не сменился), пуша не даёт: те свой уже получили. О возврате и отказе узнают и
     подписавшие раньше (#1871) — кроме автора и того, кто вернул или отказал.
@@ -117,6 +120,11 @@ async def _push_next(
     if status in (memos_api.MemoStatus.APPROVED, memos_api.MemoStatus.ISSUED):
         body = ack_texts.PUSH_ACK.format(number=who.number)
         _push(background, staff, memo_id, who.ack_waiting_ids, body)
+    # Согласованную денежную записку исполняют (spec 0117 §5): последним — метка у записки одна,
+    # и у автора-кассира на экране останется то, что от него ждут.
+    if status is memos_api.MemoStatus.APPROVED and who.executor_ids:
+        body = etexts.PUSH_EXECUTE.format(number=who.number)
+        memos_execution_api.push_executors(background, staff, memo_id, who.executor_ids, body)
 
 
 @router.post("/drafts", summary="Новый черновик записки")

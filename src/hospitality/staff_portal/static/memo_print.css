@@ -108,6 +108,7 @@
 .memo-paper-executions h2 { padding-bottom: 1mm; font-size: 10pt; font-weight: 700; break-after: avoid; }
 .memo-paper-executions .memo-paper-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 40mm; gap: 0 3mm; padding: 1mm 0; }
 .memo-paper-executions small { font-size: 8pt; }
+.memo-paper-executions .memo-paper-hand { grid-template-columns: minmax(0, 1fr) 50mm; padding: 3mm 0 0; }
 .memo-paper-status { padding-top: 4mm; font-weight: 700; }
 .memo-paper-footer {
   margin-top: 8mm; padding-top: 2mm; border-top: 1px solid #000; font-size: 8pt; line-height: 1.25;

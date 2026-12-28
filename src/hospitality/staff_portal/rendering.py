@@ -112,6 +112,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # «Возврат депозита» (spec 0095 §8): настройка шаблона менеджером, поля черновика и «Решить».
     ("memo_deposit_settings.js", _JS, "memo_deposit_settings_js_version"),
     ("memo_deposit.js", _JS, "memo_deposit_js_version"),
+    # Денежная записка с порядком (spec 0117): «Как платить» и «Исполнено», «Порядки подписи».
+    ("memo_execution.js", _JS, "memo_execution_js_version"),
+    ("memo_route_settings.js", _JS, "memo_route_settings_js_version"),
     # Доработка записки о возврате (spec 0095 §5): правка, поручение цепочкой, примечания.
     ("memo_revision.js", _JS, "memo_revision_js_version"),
     ("memo_archive.js", _JS, "memo_archive_js_version"),
