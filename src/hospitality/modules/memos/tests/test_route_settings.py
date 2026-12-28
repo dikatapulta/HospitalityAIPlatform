@@ -194,8 +194,8 @@ async def test_manager_does_not_add_himself(hotel: Hotel) -> None:
 
 
 async def test_manager_does_not_change_the_meaning_of_his_step(hotel: Hotel) -> None:
-    """Шаг, где его поставил другой: документ и способ оплаты на нём меняет тоже другой менеджер;
-    название, люди и соседние шаги — его правки."""
+    """Шаг, где его поставил другой: документ и способ оплаты на нём меняет и коллег снимает тоже
+    другой менеджер; название, новый коллега и соседние шаги — его правки."""
     me = hotel.other_manager
     await set_up(
         hotel, memo_execution_chains=chains(hotel, cashiers=(hotel.outsider,), report=(me,))
@@ -224,6 +224,12 @@ async def test_manager_does_not_change_the_meaning_of_his_step(hotel: Hotel) -> 
     renamed = report.model_copy(update={"title": "Отчёт", "people_ids": ids(me, hotel.senior)})
     saved = await _save(hotel, me, with_steps((kassa, renamed)))
     assert saved.cash[1].people_ids == ids(me, hotel.senior)
+    # Коллегу со своего шага не снять, пока тот работает; ушёл из отеля — снимется.
+    alone = with_steps((kassa, renamed.model_copy(update={"people_ids": ids(me)})))
+    refused = await refusal(hotel, memos_api.save_payment_route(me, alone))
+    assert refused == (VALIDATION_ERROR_CODE, "own_step")
+    await deactivate_member(hotel.senior.user_id, hotel.tenant_id, actor_user_id=hotel.boss.user_id)
+    assert (await _save(hotel, me, alone)).cash[1].people_ids == ids(me)
     # Другому менеджеру — можно.
     await _save(hotel, hotel.boss, with_steps((kassa,), (*settings.invoice, report)))
 

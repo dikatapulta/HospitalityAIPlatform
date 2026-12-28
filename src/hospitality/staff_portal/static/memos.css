@@ -272,7 +272,8 @@
 .memo-payment { display: grid; gap: 8px; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .memo-payment[hidden] { display: none; }
 .memo-payment legend { padding: 0 4px; font-weight: 600; }
-.memo-draft .memo-payment input { width: auto; }
+.memo-payment .memo-decide-option { align-items: center; }
+.memo-draft .memo-payment input { width: auto; margin-top: 0; }
 .memo-route-row { min-width: 0; }
 .memo-route-row select { width: 100%; }
 .memo-route-tools { display: flex; flex-wrap: wrap; gap: 8px; }

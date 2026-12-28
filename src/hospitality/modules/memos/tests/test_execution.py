@@ -206,7 +206,7 @@ async def test_mark_of_a_removed_step_stays(hotel: Hotel) -> None:
 
 
 async def test_participants_name_the_people_of_the_open_step(hotel: Hotel) -> None:
-    """Кому слать «ждёт исполнения» после последней подписи: люди первого шага, у исполненной — никто."""
+    """Кому слать «ждёт исполнения»: люди открытого шага; у исполненной — никто."""
     await set_up(hotel)
     memo_id = await approved(hotel, INVOICE)
 
