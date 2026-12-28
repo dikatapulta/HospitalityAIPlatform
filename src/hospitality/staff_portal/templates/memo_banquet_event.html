@@ -1,0 +1,53 @@
+{# «Изменить мероприятие» и «Отменить мероприятие» (spec 0117 §6, #1902) — автору. Контекст —
+   memos_banquet_event.page_context. Контракт static/memo_banquet.js: форма [data-banquet-new] с
+   data-event — «{id записки}/banquet» — вместо создания открывает окно подтверждения (_memo_confirm.html) с
+   намерением change; [data-banquet-cancel] (data-event, data-msg-reason) с полем reason — cancel; оба
+   уводят туда, куда скажет ответ. Деньги выданы — вместо обеих форм paid; банкеты в отеле не заводят —
+   вместо первой gone, нет стандарта — form.blocked. #}
+{% extends "layout.html" %}
+{% block title %}{{ texts.CHANGE }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block brand %}Служебные записки · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% include "_memo_tabs.html" %}
+{% if paid %}
+<section class="card memo-block">
+  <h1 class="memo-title">{{ texts.CHANGE }}</h1>
+  <p>{{ paid }}</p>
+  <a class="btn btn-secondary" href="{{ card_href }}">Назад</a>
+</section>
+{% else %}
+{% if gone or form.blocked %}
+<section class="card memo-block">
+  <h1 class="memo-title">{{ texts.CHANGE }}</h1>
+  <p>{{ gone or form.blocked }}</p>
+  {% if form %}<a class="btn btn-primary" href="{{ form.standards_href }}">{{ texts.STANDARDS_LINK }}</a>{% endif %}
+</section>
+{% else %}
+<form class="card memo-block form memo-draft" novalidate data-banquet-new data-event="{{ event }}" data-api="{{ form.api }}" data-base="{{ form.base }}"
+      {% for key, text in texts.NEW_MESSAGES.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h1 class="memo-title">{{ texts.CHANGE }}</h1>
+  <p>{{ texts.CHANGE_INTRO }}</p>
+  {% include "_memo_banquet_fields.html" %}
+  <div class="request-actions">
+    <button type="submit" class="btn btn-primary">{{ texts.CHANGE }}</button>
+    <a class="btn btn-ghost" href="{{ card_href }}">Назад</a>
+  </div>
+  <p class="hint hint-alert" data-banquet-status role="status" hidden></p>
+</form>
+{% endif %}
+<form class="card memo-block form memo-banquet-cancel" id="cancel" novalidate data-banquet-cancel data-event="{{ event }}" data-msg-reason="{{ fill_reason }}">
+  <h2 class="memo-title">{{ texts.CANCEL }}</h2>
+  <p>{{ texts.CANCEL_INTRO }}</p>
+  <label for="banquet-reason">{{ reason_label }}</label>
+  <textarea id="banquet-reason" name="reason" rows="2" maxlength="{{ reason_max }}"></textarea>
+  <p class="hint">{{ texts.CANCEL_REASON_HINT }}</p>
+  <div class="request-actions"><button type="submit" class="btn btn-danger">{{ texts.CANCEL }}</button></div>
+  <p class="hint hint-alert" data-banquet-status role="status" hidden></p>
+</form>
+{% include "_memo_confirm.html" %}
+<script src="/staff/static/memo_banquet.js?v={{ memo_banquet_js_version }}" defer></script>
+{% endif %}
+{% endblock %}

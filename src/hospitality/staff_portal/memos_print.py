@@ -21,7 +21,8 @@ PDF делает браузер («Сохранить как PDF» в окне �
 Денежная записка с порядком (spec 0117 §8) — способ после текста, названия шагов вместо номеров и
 «ИСПОЛНЕНИЕ» со строками собственноручных подписей после согласующих
 (`memos_execution.paper_block`). Записка банкета (§6) — ещё мероприятие с расчётом после текста и
-строка об отказе по другой записке того же банкета (`memos_banquets`).
+строка об отказе по другой записке того же банкета или о том, что мероприятие изменили или отменили
+(`memos_banquets`).
 Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
 #1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
 это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
@@ -41,6 +42,7 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
     memos_acks,
+    memos_banquet_event,
     memos_banquets,
     memos_card,
     memos_deposit,
@@ -49,6 +51,7 @@ from hospitality.staff_portal import (
     memos_print_files,
     memos_revision_history,
 )
+from hospitality.staff_portal import memos_banquet_texts as btexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import card_href, sample_view
@@ -132,6 +135,10 @@ def sheet_context(
         "based_on": (
             f"{texts.BASED_ON[card.kind]} {card.based_on_number}" if card.based_on_number else None
         ),
+        # Записки, отправленной взамен этой, на бумаге иначе не видно: ссылка стоит только в новой.
+        "replaced_by": (
+            f"{btexts.REPLACED_BY} {card.replaced_by_number}" if card.replaced_by_number else None
+        ),
         # Абзац — строка автора: красная строка ставится у каждого, пустые не печатаются.
         "paragraphs": [line.strip() for line in card.body.splitlines() if line.strip()],
         "attachments_title": texts.PRINT_ATTACHMENTS,
@@ -147,9 +154,11 @@ def sheet_context(
         "content_changed": None if card.content_intact else content_changed_text(card),
         "deposit": memos_deposit.paper_block(card, people, zone),
         "payment_method": memos_execution.method_line(card),
-        # Мероприятие и расчёт банкета (spec 0117 §8); отказ соседней — на печати, в архиве его нет.
+        # Мероприятие и расчёт банкета (spec 0117 §8); отказ соседней и закрытие
+        # мероприятия — на печати, в архиве их нет.
         "banquet": memos_banquets.paper_rows(card),
         "banquet_rejected": memos_banquets.rejected_line(card),
+        "banquet_closed": memos_banquet_event.closed_line(card, zone),
         "execution": memos_execution.paper_block(card, people, zone, printed_at),
         "revision": memos_revision_history.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),

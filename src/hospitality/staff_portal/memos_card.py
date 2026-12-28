@@ -29,6 +29,7 @@ from hospitality.staff_portal import (
     memos_acks,
     memos_archive,
     memos_attachments,
+    memos_banquet_event,
     memos_banquets,
     memos_deposit,
     memos_execution,
@@ -203,7 +204,10 @@ def _actions(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, bool]:
         "send": is_author and card.status is Status.DRAFT,
         "withdraw": is_author and card.status in (Status.DRAFT, *_OPEN),
         "based_on": is_author
-        and (card.status is Status.RETURNED or memos_banquets.replaceable(card)),
+        and (
+            (card.status is Status.RETURNED and card.banquet_closed is None)
+            or memos_banquets.replaceable(card)
+        ),
         "sign": card.status is Status.SIGNING and mine is not None and mine.response is None,
         "answer": is_author and card.status is Status.QUESTION,
         "supplement": explanation and is_author and card.status is Status.SUBMITTED,
@@ -282,7 +286,10 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "execution": memos_execution_card.card_block(staff, card, people, zone),
         # Записка банкета (spec 0117 §6): мероприятие, расчёт, три записки автора и отказ соседней.
         "banquet": memos_banquets.card_block(staff, card),
+        "banquet_manage": memos_banquet_event.manage_block(staff, card),
         "banquet_rejected": memos_banquets.rejected_line(card),
+        # Мероприятие изменили или отменили и какая записка вместо этой (§6, #1902).
+        "closed": memos_banquet_event.closed_block(staff, card, zone),
         "questions": question_rows(card, people, zone),
         "chat_title": texts.CHAT_TITLE,
         "chat_hint": texts.CHAT_HINT,
@@ -384,6 +391,9 @@ async def draft_context(
         "payment": None if banquet else memos_payment_draft.draft_block(config, card),
         "payout": payout,
         "banquet": banquet,
+        "banquet_manage": memos_banquet_event.manage_block(staff, card)
+        if banquet and card
+        else None,
         "banquet_rejected": memos_banquets.rejected_line(card) if card is not None else None,
         "templates": [
             *([deposit["option"]] if deposit else []),

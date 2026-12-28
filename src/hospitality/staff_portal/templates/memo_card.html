@@ -35,7 +35,8 @@
    способ под текстом, шаги бухгалтерии в пути и блоке «Исполнение» (_memo_execution.html),
    «Исполнено» — в панели; скрипт — static/memo_execution.js.
    Записка банкета (spec 0117 §6; контекст banquet — memos_banquets.card_block): мероприятие с расчётом
-   под текстом (_memo_banquet.html); «По банкету отказ: СЗ-…» — вверху листа и у кнопки «Исполнено». #}
+   под текстом (_memo_banquet.html); «По банкету отказ: СЗ-…» — вверху листа и у кнопки «Исполнено». Там же
+   closed (memos_banquet_event.closed_block): мероприятие изменили или отменили и какой запиской заменена эта. #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
 {% from "_memo_diff.html" import diff_paragraphs %}
@@ -67,6 +68,10 @@
       {% if no_demand_note %}<p class="hint hint-alert">{{ no_demand_note }}</p>{% endif %}
       {% if content_changed %}<p class="hint hint-alert">{{ content_changed_text }}</p>{% endif %}
       {% if banquet_rejected %}<p class="hint hint-alert">{{ banquet_rejected }}</p>{% endif %}
+      {% if closed %}
+      {% if closed.line %}<p class="hint hint-alert">{{ closed.line }}</p><p class="hint">{{ closed.method }}</p>{% endif %}
+      {% if closed.replacement %}<p class="hint">{{ closed.replacement.text }} {% if closed.replacement.href %}<a href="{{ closed.replacement.href }}">{{ closed.replacement.number }}</a>{% else %}{{ closed.replacement.number }}{% endif %}</p>{% endif %}
+      {% endif %}
     </header>
 
     {% if path %}{% include "_memo_path.html" %}{% endif %}

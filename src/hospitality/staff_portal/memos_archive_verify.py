@@ -49,8 +49,10 @@ except ImportError:
 # «form:method:способ», «execute:место:ключ:документ:название», отметки `memo_done` в «executions»;
 # 9 — банкет (spec 0117 §6, #1897): мероприятие и расчёт частями «form:» — «event», «date», «time»,
 # «hall», «guests», «amount:от чего:сумма», «staff:должность:норма:человек:ставка:сумма»,
-# «supply:доля», «total», «standard:версия».
-FORMAT: Final = 9
+# «supply:доля», «total», «standard:версия»;
+# 10 — банкет изменили или отменили (spec 0117 §6, #1902): у отметки «снята с исполнения» — «event»:
+# одно подтверждение на все записки мероприятия; номера «взамен» в обе стороны.
+FORMAT: Final = 10
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
 ATTACHMENTS_DIR: Final = "вложения"
@@ -72,6 +74,8 @@ DECIDE: Final = "memo_decide"
 EXECUTE: Final = "memo_execute"
 REVISE: Final = "memo_revise"
 DONE: Final = "memo_done"
+BANQUET_CHANGE: Final = "memo_banquet_change"
+BANQUET_CANCEL: Final = "memo_banquet_cancel"
 ACK_PREFIX: Final = "ack:"
 ATTACHMENT_PREFIX: Final = "attachment:"
 DEPOSIT_PREFIX: Final = "deposit:"
@@ -221,15 +225,28 @@ def latest_content(memo: dict[str, Any]) -> list[str]:
 
 def challenge(memo: dict[str, Any], row: dict[str, Any]) -> bytes:
     """Вызов ключа: содержимое редакции строки → предмет подтверждения → учётка и одноразовое
-    число."""
+    число. У записки, снятой с исполнения вместе с мероприятием, предмет — мероприятие, а сама
+    отметка — строка среди подтверждённых частей."""
     confirmed = parts_sha256(content_of(memo, row.get("revision", 1)))
     if row["parts"]:
         confirmed = parts_sha256([confirmed, *row["parts"]])
+    record, action = str(uuid.UUID(memo["memo_id"])), row["action"]
+    event = row.get("event")
+    if event is not None:
+        if (
+            event["action"] not in (BANQUET_CHANGE, BANQUET_CANCEL)
+            or row["parts"][1] != "cancelled"
+        ):
+            raise BadSignatureError("неизвестное действие")
+        if f"{record}:{confirmed}" not in event["parts"]:
+            raise BadSignatureError("этой отметки в подтверждённом изменении мероприятия нет")
+        record, action = str(uuid.UUID(event["id"])), event["action"]
+        confirmed = parts_sha256(event["parts"])
     subject_lines = (
         "necturn/confirm-subject/v1",
         str(uuid.UUID(memo["tenant_id"])),
-        str(uuid.UUID(memo["memo_id"])),
-        row["action"],
+        record,
+        action,
         confirmed,
     )
     subject = hashlib.sha256("\n".join(subject_lines).encode()).digest()
@@ -992,6 +1009,27 @@ def revision_rows(memo: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def replacement_lines(memos: list[dict[str, Any]]) -> list[str]:
+    """Какая записка взамен какой. Ссылка подписана в новой (шестая часть содержимого — id прежней);
+    прежняя или новая в другом архиве — номер назван по отметке программы."""
+    numbers = {memo["memo_id"]: memo["number"] for memo in memos}
+    absent = "{number} — {link}, её в этом архиве нет"
+    lines, replaced = [], set()
+    for memo in memos:
+        source = memo["content"][5]
+        if source in numbers:
+            replaced.add(source)
+            lines.append(f"{memo['number']} — взамен {numbers[source]}")
+        elif source:
+            link = f"взамен {memo.get('based_on_number') or 'записки ' + source}"
+            lines.append(absent.format(number=memo["number"], link=link))
+    for memo in memos:
+        if memo.get("replaced_by_number") and memo["memo_id"] not in replaced:
+            link = f"заменена запиской {memo['replaced_by_number']}"
+            lines.append(absent.format(number=memo["number"], link=link))
+    return lines
+
+
 def _devices(memos: list[dict[str, Any]]) -> list[str]:
     """Ключи архива с отпечатками; ключ, стоящий у двух учёток или без даты привязки, —
     проблема."""
@@ -1051,6 +1089,12 @@ def run(path: Path, *, show_text: bool) -> int:
         if PurePosixPath(sheet).stem not in proven:
             report.problems.append(f"{sheet}: доказательств в архиве нет")
             say(report.problems[-1], 2)
+    links = replacement_lines(report.memos)
+    if links:
+        say()
+        say("Замены записок:")
+    for line in links:
+        say(line, 2)
     report.problems += _devices(report.memos)
     counts = Counter(report.answers)
     say()

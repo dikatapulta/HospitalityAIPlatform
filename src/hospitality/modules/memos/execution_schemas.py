@@ -3,7 +3,7 @@
 
 Части `route:`, `form:` и `execute:` — подписываемое содержимое, части отметки — подтверждаемое
 сверх него: их порядок и вид читает и проверка архива без программы
-(`staff_portal/memos_archive_verify.py`, формат 9).
+(`staff_portal/memos_archive_verify.py`, формат 10).
 """
 
 from __future__ import annotations
@@ -26,7 +26,11 @@ from hospitality.platform.memo_routes_config import (
     PaymentMethod,
     RouteKey,
 )
-from hospitality.platform.staff_confirm import ConfirmationMethod
+from hospitality.platform.staff_confirm import (
+    ConfirmationMethod,
+    ConfirmationSubject,
+    content_sha256,
+)
 
 DOCUMENT_NUMBER_MAX_CHARS: Final = 40
 EXECUTION_REASON_MAX_CHARS: Final = 1000
@@ -172,6 +176,32 @@ class ExecutionSummary(BaseModel):
     step_key: str | None = None
     step_title: str | None = None
     waiting_since: datetime | None = None
+
+
+class MarkEvent(BaseModel):
+    """Снятие с исполнения вместе с мероприятием банкета (spec 0117 §6): подтверждение одно на все
+    его записки, и предмет у него — мероприятие. `parts` — закрываемая версия, хэш новых данных или
+    причины и по строке на записку; строка снятой — `line` её собственной отметки. Так каждую
+    отметку проверяют без соседних записок: `execution_state.row_subject` и проверка архива."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: uuid.UUID
+    action: str
+    parts: tuple[str, ...]
+
+    def subject(self, tenant_id: uuid.UUID) -> ConfirmationSubject:
+        return ConfirmationSubject(
+            tenant_id=tenant_id,
+            record_id=self.id,
+            action=self.action,
+            content_sha256=content_sha256(*self.parts),
+        )
+
+    @staticmethod
+    def line(own: ConfirmationSubject) -> str:
+        """Отметка записки в общем подтверждении: `own` — предмет, который был бы у неё одной."""
+        return f"{own.record_id}:{own.content_sha256}"
 
 
 class ExecutionMarkRead(ProofRead):

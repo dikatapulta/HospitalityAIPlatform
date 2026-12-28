@@ -68,7 +68,7 @@ def _rows(memo: dict[str, Any]) -> list[dict[str, Any]]:
 
 async def test_every_signature_matches_its_own_revision(hotel: Hotel, keeper: StaffContext) -> None:
     memo = await _archived_with_revision(hotel, keeper)
-    assert memo["format"] == verify.FORMAT == 9
+    assert memo["format"] == verify.FORMAT == 10
     [revision] = memo["revisions"]
     assert revision["content"][-2:] == [
         "revision:2",

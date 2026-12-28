@@ -1,0 +1,41 @@
+{# «График банкетов» (spec 0117 §6, #1902): месяц по дням, только дни с банкетами. Контекст —
+   memos_calendar.page_context: дата, время, зал, название, гости и пометка «на согласовании»; сумм и
+   ссылок на записки нет — страницу видят и службы, которым записки не положены. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ month }} — график банкетов — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block brand %}Служебные записки · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% include "_memo_tabs.html" %}
+<section class="card memo-block memo-calendar">
+  <header class="memo-calendar-head">
+    <a class="btn btn-ghost" href="{{ previous }}" aria-label="{{ texts.CALENDAR_PREVIOUS }}">{{ icon("arrow-left", 20) }}</a>
+    <h1 class="memo-title">{{ month }}</h1>
+    <a class="btn btn-ghost" href="{{ next }}" aria-label="{{ texts.CALENDAR_NEXT }}">{{ icon("arrow", 20) }}</a>
+  </header>
+  {% if current %}<p class="memo-calendar-current"><a href="{{ current }}">{{ texts.CALENDAR_CURRENT }}</a></p>{% endif %}
+  {% for day in days %}
+  <section class="memo-calendar-day"{% if day.today %} data-today{% endif %}>
+    <h2>{{ day.title }}</h2>
+    <ul>
+      {% for row in day.rows %}
+      <li class="memo-calendar-row">
+        <time>{{ row.start }}</time>
+        <div class="memo-calendar-what">
+          <b>{{ row.title }}</b>
+          <span class="hint">{{ row.hall }} · {{ texts.CALENDAR_GUESTS.format(count=row.guests) }}</span>
+        </div>
+        {% if row.pending %}<span class="badge badge-overdue">{{ row.pending }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% else %}
+  <p class="memo-calendar-empty">{{ texts.CALENDAR_EMPTY }}</p>
+  {% endfor %}
+  <p class="hint">{{ intro }}</p>
+</section>
+{% endblock %}

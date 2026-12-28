@@ -1,0 +1,26 @@
+{# Поля мероприятия (spec 0117 §6) — одни у «Нового банкета» (memo_banquet_new.html) и «Изменить
+   мероприятие» (memo_banquet_event.html): контекст form — memos_banquets.form_fields, event — нынешние
+   данные, у нового пусто. Контракт static/memo_banquet.js — в шапке memo_banquet_new.html. #}
+  <label for="banquet-title">{{ texts.FIELD_TITLE }}</label>
+  <input id="banquet-title" name="title" maxlength="{{ form.limits.title }}" autocomplete="off" value="{{ form.event.title }}" required>
+  <p class="hint">{{ texts.FIELD_TITLE_HINT }}</p>
+  <div class="memo-banquet-pair">
+    <label>{{ texts.FIELD_DAY }}<input type="date" name="day" value="{{ form.event.day }}" required></label>
+    <label>{{ texts.FIELD_START }}<input type="time" name="start" value="{{ form.event.start }}" required></label>
+  </div>
+  <label for="banquet-hall">{{ texts.FIELD_HALL }}</label>
+  <input id="banquet-hall" name="hall" maxlength="{{ form.limits.hall }}" autocomplete="off" value="{{ form.event.hall }}" required>
+  <div class="memo-banquet-pair">
+    <label>{{ texts.FIELD_GUESTS }}<input name="guests" inputmode="numeric" autocomplete="off" data-max="{{ form.limits.guests }}" value="{{ form.event.guests }}" required></label>
+    <label>{{ form.amount_label }}<input name="amount" inputmode="decimal" autocomplete="off" value="{{ form.event.amount }}" required></label>
+  </div>
+  <fieldset class="memo-payment">
+    <legend>{{ texts.FIELD_METHOD }}</legend>
+    {% for method in form.methods %}
+    <label class="memo-decide-option"><input type="radio" name="supply_method" value="{{ method.value }}"{% if method.value == form.event.method %} checked{% endif %}> <span>{{ method.label }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <section class="memo-banquet-calc" aria-live="polite">
+    <h2>{{ texts.CALC_TITLE }}</h2>
+    <div data-banquet-calc data-hint="{{ texts.CALC_HINT }}"><p class="hint">{{ texts.CALC_HINT }}</p></div>
+  </section>

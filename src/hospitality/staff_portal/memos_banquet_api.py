@@ -1,11 +1,14 @@
-"""Действия банкета (spec 0117 §3, §6; #1897): расчёт для формы, «Создать три записки», стандарты и
-порядки трёх записок.
+"""Действия банкета (spec 0117 §3, §6; #1897, #1902): расчёт для формы, «Создать три записки»,
+«Изменить» и «Отменить мероприятие», стандарты и порядки трёх записок.
 
 Канон `memos_execution_api.py`: CSRF-щит `browser.require_json_same_origin`, личность —
 `staff_auth.require_role`, раздел выключен у отеля — 404. Кто вправе — модуль: вести банкеты,
 предлагать и утверждать стандарт — названные в настройке, прочим ERR-MEMO-001.
 - `POST …/banquets/calc` — расчёт, пока заполняют форму: строки, как на листе; ничего не пишет;
 - `POST …/banquets` — мероприятие и три черновика; ответ — правка первого из них;
+- `POST …/{id}/banquet/begin`, `…/complete` — изменить или отменить мероприятие записки окном
+  подтверждения (`memo_confirm.js` с `{id}/banquet`), без образца подписи; ответ — куда идти: правка
+  первого нового черновика или та же записка. Пуш — каждому, до кого дошла закрытая записка;
 - `POST …/banquets/standards` — новая версия; пуш тому, кто утверждает;
 - `POST …/banquets/standards/{id}/begin`, `…/complete` — «Утвердить» окном подтверждения
   (`memo_confirm.js` с `banquets/standards/{id}`), без образца подписи;
@@ -27,7 +30,7 @@ from hospitality.platform import staff_auth
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos, memos_banquets, memos_push
+from hospitality.staff_portal import memos, memos_banquet_event, memos_banquets, memos_push
 from hospitality.staff_portal import memos_banquet_texts as btexts
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos import base_path, card_href
@@ -53,6 +56,16 @@ class BeginBody(BaseModel):
 
 class CompleteBody(ConfirmAnswer):
     intent: ApproveIntent
+
+
+class EventBeginBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intent: memos_api.BanquetIntent
+
+
+class EventCompleteBody(ConfirmAnswer):
+    intent: memos_api.BanquetIntent
 
 
 class StandardBody(BaseModel):
@@ -94,6 +107,42 @@ async def create(request: Request, body: memos_api.BanquetInput) -> dict[str, st
     staff, _ = await _actor(request)
     first, *_ = await memos_api.create_banquet(staff, body)
     return {"href": f"{card_href(staff, first)}/edit"}
+
+
+@router.post(
+    "/{memo_id:uuid}/banquet/begin",
+    summary="Изменить или отменить мероприятие: окно (spec 0117 §6)",
+)
+async def begin_event(
+    request: Request, memo_id: uuid.UUID, body: EventBeginBody
+) -> dict[str, str | None]:
+    staff, _ = await _actor(request)
+    started = await memos_api.begin_banquet_change(staff, memo_id, body.intent)
+    return {"challenge_id": started.challenge_id, "options": started.options_json}
+
+
+@router.post(
+    "/{memo_id:uuid}/banquet/complete",
+    summary="Изменить или отменить мероприятие: ключ или пароль",
+)
+async def complete_event(
+    request: Request, memo_id: uuid.UUID, body: EventCompleteBody, background: BackgroundTasks
+) -> dict[str, str]:
+    staff, _ = await _actor(request)
+    done = await memos_api.complete_banquet_change(
+        staff, memo_id, body.intent, module_answer(request, body)
+    )
+    for memo in done.closed:
+        background.add_task(
+            memos_push.notify,
+            staff.tenant_id,
+            memo.memo_id,
+            memo.user_ids,
+            memos_banquet_event.push_text(done.kind, memo),
+            url=card_href(staff, memo.memo_id),
+        )
+    href = f"{card_href(staff, done.memo_ids[0])}/edit" if done.memo_ids else None
+    return {"status": done.kind.value, "href": href or card_href(staff, memo_id)}
 
 
 @router.post("/banquets/standards", summary="Предложить версию стандарта банкета (spec 0117 §6)")

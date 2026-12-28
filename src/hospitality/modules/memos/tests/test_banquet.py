@@ -330,7 +330,8 @@ async def test_one_live_memo_on_a_place(hotel: Hotel) -> None:
     with tenant_context(hotel.tenant_id):
         await memos_api.withdraw(hotel.author, copy.id)
         third = await memos_api.create_based_on(hotel.author, copy.id)
-    assert (await card(hotel, hotel.author, third.id)).based_on_id is None  # та не отправлялась
+    # Та не отправлялась: «взамен» ведёт на отправленную, которую заменяла она.
+    assert (await card(hotel, hotel.author, third.id)).based_on_id == first
     await act(hotel, hotel.author, third.id, SEND)
     with tenant_context(hotel.tenant_id):
         await memos_api.withdraw(hotel.author, third.id)

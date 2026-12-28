@@ -93,6 +93,9 @@ def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person])
         "number": memo.number,
         "content_intact": memo.content_intact,
         "execution_intact": memo.execution.intact if memo.execution is not None else None,
+        # «Взамен»: сама ссылка подписана в новой записке, здесь — номера, и обратный тоже.
+        "based_on_number": memo.based_on_number,
+        "replaced_by_number": memo.replaced_by_number,
         **evidence,
         "attachments": [
             {

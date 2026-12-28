@@ -147,7 +147,6 @@ def paper_block(
         "signs": (
             [] if execution.state is State.CANCELLED else _hand_signs(card, execution, people)
         ),
-        "line": dtexts.PAPER_LINE,
     }
 
 

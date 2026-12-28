@@ -169,6 +169,8 @@ def test_manager_builds_three_routes(tab: Tab, hall: Live) -> None:
         f" = '{director.user_id}'; 1"
     )
     _click(tab, f"{CARD} [name=calendar_shows_pending]")
+    service = tab.eval(f"document.querySelector('{CARD} [data-calendar-service]').value")
+    _click(tab, f"{CARD} [data-calendar-service]")
     tab.type(f"{CARD} [name=password]", hall.staff[0]["password"])
     assert _submit(tab) == btexts.SETTINGS_MESSAGES["saved"]
     assert tab.eval(f"document.querySelector('{CARD} [data-route-warning]').hidden")
@@ -180,6 +182,7 @@ def test_manager_builds_three_routes(tab: Tab, hall: Live) -> None:
     assert saved.memo_banquets == MemoBanquetSettings(
         author_ids=(lead.user_id,),
         standard_approver_id=director.user_id,
+        calendar_service_keys=(service,),
         calendar_shows_pending=True,
     )
 

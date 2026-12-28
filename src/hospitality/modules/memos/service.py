@@ -27,6 +27,7 @@ from hospitality.modules.memos.access import (
     not_found,
     recipient_ids,
     require_author,
+    wrong_state,
 )
 from hospitality.modules.memos.acks import plan_acks
 from hospitality.modules.memos.attachments import (
@@ -37,7 +38,13 @@ from hospitality.modules.memos.attachments import (
     delete_copies,
 )
 from hospitality.modules.memos.banquet_route import is_banquet
-from hospitality.modules.memos.banquet_store import linked_banquet, place_holder, put_on_place
+from hospitality.modules.memos.banquet_store import (
+    is_closed,
+    linked_banquet,
+    place_holder,
+    put_on_place,
+    replaces,
+)
 from hospitality.modules.memos.codec import (
     memo_body,
     memo_deposit,
@@ -287,9 +294,12 @@ async def _earlier_copy(
 ) -> BasedOn | None:
     """Запись, уже созданная на основе этой, — под блокировкой исходной: два нажатия разом
     второй копии файлов не оставят. У записки банкета — та, что заняла её место, под блокировкой
-    мероприятия: двух живых записок об одном банкете быть не должно (spec 0117 §6)."""
+    мероприятия: двух живых записок об одном банкете быть не должно (spec 0117 §6). Мероприятие
+    изменили или отменили — ERR-MEMO-002: записка прежней версии платила бы второй раз."""
     if banquet:
         await linked_banquet(session, source_id, lock=True)
+        if await is_closed(session, source_id):
+            raise wrong_state()
         holder = await place_holder(session, source_id)
         return None if holder is None else BasedOn(holder.id, holder.status is MemoStatus.DRAFT)
     await session.execute(select(Memo.id).where(Memo.id == source_id).with_for_update())
@@ -364,9 +374,7 @@ async def create_based_on(
                 template_key=source.template_key,
                 author_id=staff.user_id,
                 status=MemoStatus.DRAFT,
-                # Неотправленная (бывает у банкета) уйдёт по сроку раньше, и ссылка пропала бы из
-                # подписанного: «взамен» — только у отправленной.
-                based_on_id=source.id if source.sent_at is not None else None,
+                based_on_id=replaces(source),
                 monetary=source.monetary,
                 ack_service_keys=list(source.ack_service_keys) if acks_on else [],
                 ack_user_ids=(

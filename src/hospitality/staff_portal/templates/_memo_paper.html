@@ -10,10 +10,12 @@
    memo-paper-step (название шага подписи) и memo-paper-execution (ячейки «ИСПОЛНЕНИЯ») проверка
    сверяет; кто, когда, «на какой день» и строки подписей рукой — вне этих классов. Записка банкета
    (§6; memos_banquets.paper_rows): ячейки memo-paper-banquet — мероприятие и расчёт — проверка сверяет,
-   строка об отказе по соседней записке стоит вне их. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
+   строки об отказе по соседней записке, о замене и о закрытом мероприятии стоят вне их. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
    в memo-paper-text — последняя редакция с <ins>/<del> (_memo_diff.html; удалённое проверка
    не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей, «ПРЕЖНИЕ РЕДАКЦИИ»
    (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу.
+   memo-paper-line — место для подписи рукой; memo-paper-compact — записка банкета: мероприятие с
+   расчётом, согласующие и исполнение вместе — на одном листе.
    memo-paper-running — вид и номер записи внизу каждой печатной страницы (на экране скрыт). #}
 {% from "_memo_signature_svg.html" import signature_ink %}
 {% from "_memo_diff.html" import diff_paragraphs %}
@@ -21,7 +23,7 @@
 <span class="memo-paper-ink">{% if line.ink %}{{ signature_ink(line.ink, "Подпись: " ~ line.name) }}{% endif %}</span>
 <span class="memo-paper-when">{{ line.when }}{% if line.method %}<small>{{ line.method }}</small>{% endif %}</span>
 {% endmacro %}
-<article class="memo-paper">
+<article class="memo-paper{% if banquet %} memo-paper-compact{% endif %}">
   <header class="memo-paper-head">
     {% if logo %}<img class="memo-paper-{{ logo.kind }}" src="{{ logo.url }}" alt="{{ tenant_name }}">{% endif %}
     {% if not logo or logo.kind == "sign" %}<span class="memo-paper-hotel">{{ tenant_name }}</span>{% endif %}
@@ -31,6 +33,8 @@
     {% for label, value in fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
   </dl>
   {% if based_on %}<p class="memo-paper-note">{{ based_on }}</p>{% endif %}
+  {% if replaced_by %}<p class="memo-paper-note">{{ replaced_by }}</p>{% endif %}
+  {% if banquet_closed %}<p class="memo-paper-note">{{ banquet_closed }}</p>{% endif %}
   <div class="memo-paper-text">
     {% if revision %}{{ diff_paragraphs(revision.paragraphs, "div", "memo-paper-gone") }}
     {% else %}{% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}{% endif %}
@@ -49,7 +53,7 @@
     <p>{{ deposit.decision.by }}</p>
     <p>{{ deposit.decision.signs_title }}</p>
     {% for name in deposit.decision.signs %}
-    <div class="memo-paper-row memo-paper-hand"><span>{{ name }}</span><span>{{ deposit.decision.line }}</span></div>
+    <div class="memo-paper-row memo-paper-hand"><span>{{ name }}</span><span class="memo-paper-line"></span></div>
     {% endfor %}
   </section>
   {% endif %}
@@ -104,7 +108,7 @@
     {% if execution.signs %}
     <p>{{ execution.signs_title }}</p>
     {% for name in execution.signs %}
-    <div class="memo-paper-row memo-paper-hand"><span>{{ name }}</span><span>{{ execution.line }}</span></div>
+    <div class="memo-paper-row memo-paper-hand"><span>{{ name }}</span><span class="memo-paper-line"></span></div>
     {% endfor %}
     {% endif %}
   </section>

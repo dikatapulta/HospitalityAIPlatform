@@ -60,6 +60,10 @@ ACTION_REVISE: Final = "memo_revise"
 ACTION_DONE: Final = "memo_done"
 # «Утвердить» версию стандарта банкета (spec 0117 §6): запись — версия, а не записка.
 ACTION_STANDARD: Final = "memo_standard_approve"
+# «Изменить мероприятие» и «Отменить мероприятие» (spec 0117 §6): запись — мероприятие, одно
+# подтверждение на все его записки (`banquet_changing.py`).
+ACTION_BANQUET_CHANGE: Final = "memo_banquet_change"
+ACTION_BANQUET_CANCEL: Final = "memo_banquet_cancel"
 
 
 class _Stored(enum.Enum):

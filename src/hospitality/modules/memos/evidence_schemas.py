@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
+from hospitality.modules.memos.execution_schemas import MarkEvent
 from hospitality.platform.staff_confirm import ConfirmationProof
 
 
@@ -37,7 +38,8 @@ class SignatureEvidence(BaseModel):
     `stage` — этап получателя (у автора — None). `revision` — редакция, части которой
     подтверждены (spec 0095 §5). `parts` — подтверждённое сверх содержимого записки:
     комментарий «на переделку» и отказа. `device` — None у пароля, у ключа чужой учётки и у
-    нечитаемого ключа."""
+    нечитаемого ключа. `event` — у снятия с исполнения вместе с мероприятием банкета (spec 0117
+    §6): ключ подписал изменение мероприятия, а эта отметка в нём названа."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -48,6 +50,7 @@ class SignatureEvidence(BaseModel):
     parts: tuple[str, ...]
     proof: ConfirmationProof | None
     device: DeviceEvidence | None
+    event: MarkEvent | None = None
 
 
 class RevisionEvidence(BaseModel):

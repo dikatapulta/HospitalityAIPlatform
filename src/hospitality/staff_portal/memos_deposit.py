@@ -172,7 +172,6 @@ def paper_block(
             f"{_when(decided, zone)}",
             "signs_title": dtexts.PAPER_SIGNS,
             "signs": [row_titled_name(people, row) for row in (decided, *executors)],
-            "line": dtexts.PAPER_LINE,
         }
     return {"fields": field_rows(card.deposit), "decision": decision}
 

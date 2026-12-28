@@ -3,7 +3,7 @@
    static/memo_route_settings.js: форма — как у выплат, вместо списка порядков — три [data-banquet-item]
    (data-kind — вид записки; поля route_title и route_body, свой список шагов steps); кто ведёт банкеты —
    галочки [data-route-author], кто утверждает стандарт — select standard_approver_id, график —
-   calendar_shows_pending; цепочек исполнения нет: они в соседних карточках. «Сохранить порядки» —
+   галочки служб [data-calendar-service] и calendar_shows_pending; цепочек исполнения нет: они в соседних карточках. «Сохранить порядки» —
    POST карточки целиком. #}
 {% import "_memo_route_rows.html" as rows %}
 <form class="card memo-block form memo-templates memo-deposit-settings" novalidate data-route-settings
@@ -42,6 +42,16 @@
     {% endfor %}
   </div>
   <p class="hint">{{ banquets.texts.after_hint }}</p>
+  {% if banquets.calendar_services %}
+  <fieldset class="memo-payment">
+    <legend>{{ banquets.texts.calendar_services }}</legend>
+    <div class="memo-calendar-services">
+      {% for service in banquets.calendar_services %}<label class="check"><input type="checkbox" value="{{ service.key }}" data-calendar-service{% if service.checked %} checked{% endif %}>{{ service.label }}</label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <p class="hint">{{ banquets.texts.calendar_services_hint }}</p>
+  {% endif %}
   <label class="check"><input type="checkbox" name="calendar_shows_pending"{% if banquets.calendar_shows_pending %} checked{% endif %}>{{ banquets.texts.calendar }}</label>
   <p class="hint">{{ banquets.texts.calendar_hint }}</p>
   {{ rows.confirm(banquets) }}

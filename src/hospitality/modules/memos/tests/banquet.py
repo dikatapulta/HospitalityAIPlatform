@@ -28,6 +28,7 @@ from hospitality.platform.memo_routes_config import (
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
+from tests.passkey_authenticator import SoftAuthenticator
 from tests.test_staff_auth import PASSWORD
 
 SERVICE = MemoRouteKind.BANQUET_SERVICE
@@ -171,3 +172,50 @@ async def sent(hotel: Hotel, **changes: object) -> dict[MemoRouteKind, uuid.UUID
 async def sign(hotel: Hotel, kind: MemoRouteKind, memo_id: uuid.UUID) -> None:
     for staff in signers(hotel, kind):
         await act(hotel, staff, memo_id, SIGN)
+
+
+async def approved(hotel: Hotel, **changes: object) -> dict[MemoRouteKind, uuid.UUID]:
+    """Все три подписаны — ждут исполнения."""
+    memos = await sent(hotel, **changes)
+    for kind, memo_id in memos.items():
+        await sign(hotel, kind, memo_id)
+    return memos
+
+
+def change(**changes: object) -> memos_api.ChangeBanquetIntent:
+    """Те же данные, что в `event`, с правкой; по умолчанию пришло на 49 гостей больше."""
+    return memos_api.ChangeBanquetIntent(event=event(**{"guests": 150, **changes}))
+
+
+CANCEL = memos_api.CancelBanquetIntent(reason="Заказчик передумал")
+
+
+async def begun(
+    hotel: Hotel, memo_id: uuid.UUID, intent: memos_api.BanquetIntent
+) -> memos_api.PasswordAnswer:
+    """Окно подтверждения открыто, пароль введён — осталось отправить."""
+    with tenant_context(hotel.tenant_id):
+        request = await memos_api.begin_banquet_change(hotel.author, memo_id, intent)
+    return memos_api.PasswordAnswer(
+        challenge_id=request.challenge_id, password=PASSWORD, client_ip=IP
+    )
+
+
+async def close(
+    hotel: Hotel,
+    memo_id: uuid.UUID,
+    intent: memos_api.BanquetIntent,
+    *,
+    device: SoftAuthenticator | None = None,
+) -> memos_api.BanquetOutcome:
+    """«Изменить» или «Отменить мероприятие» целиком: ключом, если он дан, иначе паролем."""
+    answer: memos_api.PasskeyAnswer | memos_api.PasswordAnswer
+    if device is None:
+        answer = await begun(hotel, memo_id, intent)
+    with tenant_context(hotel.tenant_id):
+        if device is not None:
+            request = await memos_api.begin_banquet_change(hotel.author, memo_id, intent)
+            answer = memos_api.PasskeyAnswer(
+                challenge_id=request.challenge_id, credential_json=device.sign(request.options_json)
+            )
+        return await memos_api.complete_banquet_change(hotel.author, memo_id, intent, answer)

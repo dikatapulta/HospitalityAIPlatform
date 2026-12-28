@@ -226,6 +226,7 @@
           }),
           author_ids: picked(form, "[data-route-author]"),
           standard_approver_id: value(form, "standard_approver_id") || null,
+          calendar_service_keys: picked(form, "[data-calendar-service]"),
           calendar_shows_pending: form.querySelector("[name=calendar_shows_pending]").checked
         };
       },

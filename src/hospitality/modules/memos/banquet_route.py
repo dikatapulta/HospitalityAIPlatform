@@ -68,6 +68,17 @@ def runs_banquets(config: TenantConfig, user_id: uuid.UUID) -> bool:
     return banquet_routes(config) is not None and user_id in config.memo_banquets.author_ids
 
 
+def banquet_people(config: TenantConfig) -> set[uuid.UUID]:
+    """Люди банкетных порядков: кто ведёт банкеты, кто утверждает стандарт и подписанты трёх
+    записок. Бухгалтерии среди них нет — её шаги общие с остальными записками."""
+    approver = config.memo_banquets.standard_approver_id
+    people = set(config.memo_banquets.author_ids) | ({approver} if approver else set())
+    for route in config.memo_routes:
+        if route.kind in BANQUET_KINDS:
+            people |= {user_id for step in route.steps for user_id in step.people_ids}
+    return people
+
+
 def banquet_key(config: TenantConfig, key: str | None) -> bool:
     """Ключ порядка банкетной записки этого отеля — действует порядок сейчас или нет."""
     return any(route.key == key for route in config.memo_routes if route.kind in BANQUET_KINDS)

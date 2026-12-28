@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Final
 
+from hospitality.modules.memos.api import BanquetChangeKind
 from hospitality.platform.memo_routes_config import MemoRouteKind
 from hospitality.staff_portal import memos_execution_texts as etexts
 from hospitality.staff_portal.memos_archive_verify import BANQUET_AMOUNTS
@@ -64,7 +65,8 @@ DRAFT_HINT: Final = (
     "посчитается при отправке, по действующему стандарту."
 )
 DRAFT_WRONG: Final = (
-    "Ошиблись в данных? Пока записки не отправлены, отзовите все три и заведите банкет заново."
+    "Ошиблись в данных? Сохраните текст и нажмите «Изменить мероприятие» — он перейдёт в новую "
+    "записку."
 )
 DRAFT_ROUTE: Final = "Порядок: {steps}"
 MEMOS_TITLE: Final = "Записки банкета"
@@ -73,10 +75,76 @@ REJECTED: Final = "По банкету отказ: {numbers}"
 PROBLEMS: Final = {
     "standard_required": "Стандарт для этой записки не утверждён — посчитать нечем.",
     "base_changed": (
-        "Отель стал считать снабжение от другой суммы. Эту записку не отправить: отзовите её и "
-        "заведите банкет заново."
+        "Отель стал считать снабжение от другой суммы. Эту записку не отправить: нажмите «Изменить "
+        "мероприятие» и впишите новую сумму."
     ),
 }
+
+# «Изменить» и «Отменить мероприятие» (#1902): кнопки, страница и закрытая записка.
+CHANGE: Final = "Изменить мероприятие"
+CANCEL: Final = "Отменить мероприятие"
+PAID: Final = (
+    "По банкету уже выданы деньги — изменить или отменить мероприятие нельзя. Разницу оформите "
+    "запиской о выплате."
+)
+CHANGE_INTRO: Final = (
+    "Дата, зал и гости стоят во всех трёх записках, поэтому заменяются все три. Те, что на "
+    "подписи, отзовутся, согласованные снимутся с исполнения. Вместо них появятся три черновика с "
+    "вашим текстом — отправьте каждый, подписи соберутся заново."
+)
+CHANGE_GONE: Final = (
+    "Банкеты в отеле сейчас не заводят или вы их больше не ведёте — изменить мероприятие нельзя, "
+    "только отменить. Спросите менеджера."
+)
+CANCEL_INTRO: Final = (
+    "Все три записки отзовутся или снимутся с исполнения, новых не будет. Вернуть мероприятие "
+    "нельзя, только завести заново."
+)
+CANCEL_REASON: Final = "Почему отменяете"
+CANCEL_REASON_HINT: Final = (
+    "Причину увидят все, кто подписывал эти записки, и бухгалтерия. Без фамилий и сумм."
+)
+CLOSED: Final = {
+    BanquetChangeKind.CHANGED: (
+        "Мероприятие изменил(а) {who}, {when}. Эта записка больше не действует."
+    ),
+    BanquetChangeKind.CANCELLED: (
+        "Мероприятие отменил(а) {who}, {when}. Эта записка больше не действует."
+    ),
+}
+CLOSED_REASON: Final = "Причина: {reason}"
+CLOSED_MISMATCH: Final = "подтверждение не сходится с этим изменением"
+REPLACED_BY: Final = "Заменена запиской"
+REPLACED_BY_DRAFT: Final = "Вместо неё —"
+REPLACEMENT_DRAFT: Final = "новый черновик"
+PUSH_CLOSED: Final = {
+    (BanquetChangeKind.CHANGED, False): (
+        "Записка {number} отозвана: мероприятие изменили, придёт новая"
+    ),
+    (BanquetChangeKind.CHANGED, True): (
+        "Записка {number} снята с исполнения: мероприятие изменили, придёт новая"
+    ),
+    (BanquetChangeKind.CANCELLED, False): "Записка {number} отозвана: мероприятие отменили",
+    (BanquetChangeKind.CANCELLED, True): (
+        "Записка {number} снята с исполнения: мероприятие отменили"
+    ),
+}
+
+# «График банкетов» (вкладка — `memos.CALENDAR_TITLE`).
+CALENDAR_INTRO: Final = (
+    "Здесь банкеты, у которых утверждены все три записки. Изменённый появится снова, когда "
+    "подпишут новые."
+)
+CALENDAR_INTRO_PENDING: Final = (
+    "С пометкой «на согласовании» — банкеты, у которых подписаны ещё не все записки: дата, зал и "
+    "число гостей могут измениться."
+)
+CALENDAR_EMPTY: Final = "В этом месяце банкетов нет."
+CALENDAR_PENDING: Final = "на согласовании"
+CALENDAR_GUESTS: Final = "гостей: {count}"
+CALENDAR_PREVIOUS: Final = "Прошлый месяц"
+CALENDAR_NEXT: Final = "Следующий месяц"
+CALENDAR_CURRENT: Final = "К нынешнему месяцу"
 
 # «Стандарты банкетов».
 STANDARDS_TITLE: Final = "Стандарты банкетов"
@@ -147,9 +215,15 @@ SETTINGS_AUTHORS_HINT: Final = (
 SETTINGS_APPROVER: Final = "Кто утверждает стандарты"
 SETTINGS_APPROVER_HINT: Final = "Обычно генеральный менеджер. Себя выбрать нельзя."
 SETTINGS_APPROVER_NONE: Final = "Не выбран"
+SETTINGS_CALENDAR_SERVICES: Final = "Каким службам виден график банкетов"
+SETTINGS_CALENDAR_SERVICES_HINT: Final = (
+    "В графике — дата, время, зал, название и число гостей, без сумм. Самих записок службы не "
+    "видят. Тем, кто ведёт банкеты и подписывает их записки, график виден и так."
+)
 SETTINGS_CALENDAR: Final = "Показывать в графике и банкеты, которые ещё на согласовании"
 SETTINGS_CALENDAR_HINT: Final = (
-    "График банкетов появится следующим обновлением. Без отметки в нём будут только утверждённые."
+    "Без отметки в графике только банкеты, у которых утверждены все три записки: изменённый "
+    "пропадает до новых подписей."
 )
 SETTINGS_AFTER_HINT: Final = (
     "Шаги бухгалтерии — общие с другими записками: официантов и поваров ведёт цепочка «выплата "

@@ -8,6 +8,8 @@
  * нет, палитру выбирает prefers-color-scheme в styles.css). «Тёмная» и
  * «Светлая» ставят data-theme на <html> — токены styles.css знают оба случая.
  *
+ * Полоса вкладок (.tabs) уже экрана — листает её до открытой вкладки.
+ *
  * Разметки JS не рисует: меню и лист «Ещё» — в layout.html, здесь только
  * `hidden` и aria-атрибуты (канон signal.js). Выход — обычная POST-форма
  * в разметке; её перехватывает push.js, чтобы сначала отписать телефон.
@@ -57,7 +59,17 @@
     markTheme();
   }
 
+  /* Не scrollIntoView: он сдвинул бы и саму страницу. */
+  function showOpenTab(strip) {
+    var open = strip.querySelector('[aria-current="page"]');
+    if (!open || strip.scrollWidth <= strip.clientWidth) return;
+    var tab = open.getBoundingClientRect();
+    var box = strip.getBoundingClientRect();
+    strip.scrollLeft += tab.left - box.left - (box.width - tab.width) / 2;
+  }
+
   function init() {
+    document.querySelectorAll(".tabs").forEach(showOpenTab);
     markTheme();
 
     var profileButton = document.querySelector("[data-profile-toggle]");

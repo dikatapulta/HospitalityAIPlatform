@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,9 +30,13 @@ from hospitality.modules.memos.execution_schemas import (
     ExecutionState,
     ExecutionStepRecord,
     ExecutionSummary,
+    MarkEvent,
 )
 from hospitality.modules.memos.models import Memo, MemoStatus
 from hospitality.platform.staff_confirm import ConfirmationProof, ConfirmationSubject
+
+# Общее подтверждение мероприятия — рядом с доказательством отметки (`MarkEvent`).
+_SEALED_EVENT: Final = "sealed_event"
 
 
 async def execution_rows(
@@ -150,7 +155,13 @@ def row_parts(row: MemoExecution) -> tuple[str, ...]:
 
 
 def row_subject(memo: Memo, memo_hash: str, row: MemoExecution) -> ConfirmationSubject:
-    return subject(memo, ACTION_DONE, memo_hash, *row_parts(row))
+    """Что подтвердила отметка: саму себя, а снятая вместе с мероприятием — его изменение, если эта
+    отметка в нём названа. Не названа — предмет её собственный, и запечатанный с ним не сойдётся."""
+    own = subject(memo, ACTION_DONE, memo_hash, *row_parts(row))
+    event = mark_event(row)
+    if event is None or MarkEvent.line(own) not in event.parts:
+        return own
+    return event.subject(row.tenant_id)
 
 
 def _seal(row: MemoExecution, column: str, value: str | None) -> bytes | None:
@@ -171,12 +182,16 @@ def seal_mark(
     reason: str | None,
     proof: ConfirmationProof,
     confirmed: ConfirmationSubject,
+    event: MarkEvent | None = None,
 ) -> None:
     """Номер, причина и доказательство с подтверждённым предметом — в строку: у отметки паролем
-    доказательство к содержимому не привязано, правку в базе выдаёт предмет под ключом (sec#35)."""
+    доказательство к содержимому не привязано, правку в базе выдаёт предмет под ключом (sec#35).
+    `event` — изменение мероприятия, вместе с которым записку сняли (`confirmed` — его предмет)."""
     row.number_ciphertext = _seal(row, "number_ciphertext", number)
     row.reason_ciphertext = _seal(row, "reason_ciphertext", reason)
     payload = {**proof.model_dump(mode="json"), SEALED_SUBJECT: confirmed.model_dump(mode="json")}
+    if event is not None:
+        payload[_SEALED_EVENT] = event.model_dump(mode="json")
     row.proof_ciphertext = seal_row(
         row.tenant_id,
         MemoExecution.__tablename__,
@@ -206,3 +221,9 @@ def mark_proof(row: MemoExecution) -> ConfirmationProof:
 
 def mark_sealed_subject(row: MemoExecution) -> ConfirmationSubject:
     return ConfirmationSubject.model_validate(json.loads(_payload(row))[SEALED_SUBJECT])
+
+
+def mark_event(row: MemoExecution) -> MarkEvent | None:
+    """Изменение мероприятия, которым записку сняли с исполнения; снял человек шага — None."""
+    stored = json.loads(_payload(row)).get(_SEALED_EVENT)
+    return None if stored is None else MarkEvent.model_validate(stored)

@@ -58,6 +58,10 @@ ASSIGNMENTS_TITLE: Final = "Мои поручения"
 # тому, кто утверждает стандарты; страница — `memos_banquet_pages.py`.
 BANQUETS_TAB: Final = "banquets"
 BANQUETS_TITLE: Final = "Банкеты"
+# «График банкетов» (#1902) — людям банкетных порядков и службам из настройки отеля, у которых
+# других банкетных страниц нет; страница — `memos_calendar.py`.
+CALENDAR_TAB: Final = "calendar"
+CALENDAR_TITLE: Final = "График банкетов"
 # Вкладка реестра → ящик модуля (§5); «Моя подпись» — своя страница.
 BOXES: Final = {
     "waiting": memos_api.MemoBox.WAITING,
@@ -275,8 +279,11 @@ async def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
         signature = tabs.pop("signature")
         tabs[ASSIGNMENTS_TAB] = ASSIGNMENTS_TITLE
         tabs["signature"] = signature
-    if sees_banquets(staff, await queue.tenant_config(staff)):
+    config = await queue.tenant_config(staff)
+    if sees_banquets(staff, config):
         tabs[BANQUETS_TAB] = BANQUETS_TITLE
+    if config is not None and memos_api.sees_calendar(staff, config):
+        tabs[CALENDAR_TAB] = CALENDAR_TITLE
     if manages_templates(staff):
         tabs["templates"] = memos_texts.TEMPLATES_TAB
     # Отметка хранителя — на членстве, в сессии её нет: читается по базе (spec 0088 §3).
