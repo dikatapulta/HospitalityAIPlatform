@@ -33,7 +33,7 @@ from hospitality.modules.memos.access import (
     open_assignees,
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
-from hospitality.modules.memos.attachments import memo_attachments
+from hospitality.modules.memos.attachments import attachment_counts, memo_attachments
 from hospitality.modules.memos.cards import (
     key_histories,
     load_questions,
@@ -331,9 +331,13 @@ async def box_summaries(
     questions = await load_questions(
         session, [memo.id for memo in memos if memo.status is MemoStatus.QUESTION]
     )
+    files = await attachment_counts(session, sheets) if memos else {}
     return [
         MemoSummary.model_validate(
-            summary_fields(memo, sheets[memo.id], questions.get(memo.id, ()))
+            {
+                **summary_fields(memo, sheets[memo.id], questions.get(memo.id, ())),
+                "attachments_count": files.get(memo.id, 0),
+            }
         )
         for memo in memos
     ]

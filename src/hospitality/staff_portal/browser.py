@@ -62,10 +62,11 @@ PAGE_HEADERS: Final[dict[str, str]] = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "strict-origin",
 }
-# Единственное послабление — картинки ещё и `blob:`: предпросмотр выбранного фото
-# (`URL.createObjectURL`). Только две страницы: «Товары и меню» (spec 0038 PR 7,
-# `catalog_photo.js` — до загрузки) и демо «Забытые вещи» (#604,
-# `demo_lost_found.js` — фото не покидает браузер). blob-адрес создаёт только
+# Единственное послабление — картинки ещё и `blob:`, собранные скриптом страницы
+# (`URL.createObjectURL`). Только три страницы: «Товары и меню» (spec 0038 PR 7,
+# `catalog_photo.js` — фото до загрузки), демо «Забытые вещи» (#604,
+# `demo_lost_found.js` — фото не покидает браузер) и печать записки с вложениями (#1879,
+# `memo_print_files.js` — листы приложений). blob-адрес создаёт только
 # скрипт самой страницы, а скрипт по-прежнему — только файл `/staff/static`;
 # inline и чужие источники закрыты, как везде.
 PHOTO_PREVIEW_PAGE_CSP: Final = "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'"

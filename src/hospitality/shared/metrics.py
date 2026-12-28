@@ -338,7 +338,7 @@ pms_arrivals_uploads_total = Counter(
 )
 file_operations_total = Counter(
     "file_operations_total",
-    "Операции хранилища файлов (spec 0047 §7, §8 правило 1): store | read | delete × "
+    "Операции с файлами (spec 0047 §7, §8 правило 1): store | read | delete | copy | print × "
     "ok | rejected — файл не прошёл проверку (причина — `reason`, `infected` — антивирус, "
     "spec 0075) | error — сбой хранилища, ключа или антивируса (ERR-FILES-005/006/008)",
     labelnames=("operation", "outcome", "reason"),

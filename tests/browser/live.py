@@ -49,6 +49,7 @@ class Live:
     staff: list[dict[str, Any]]
     guests: list[dict[str, str]]
     housekeeping_category_id: str
+    files: Path  # каталог хранилища файлов приложения
 
     def check(self, read: Callable[[], Awaitable[T]]) -> T:
         """Прочитать базу приложения каноном модуля — внутри контекста отеля (RLS)."""
@@ -147,6 +148,7 @@ def live_app(database: str) -> Iterator[Live]:
                 staff=seed["staff"],
                 guests=seed["guests"],
                 housekeeping_category_id=seed["housekeeping_category_id"],
+                files=root / "files",
             )
         finally:
             server.terminate()

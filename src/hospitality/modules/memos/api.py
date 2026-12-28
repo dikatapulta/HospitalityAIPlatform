@@ -42,11 +42,13 @@ from hospitality.modules.memos.attachment_schemas import (
     UNSENT_MAX_BYTES,
     AttachedFile,
     MemoAttachmentRead,
+    PrintedAttachment,
 )
 from hospitality.modules.memos.attachments import (
     attach_file,
     check_attach,
     read_attachment,
+    read_attachment_to_print,
     remove_attachment,
 )
 from hospitality.modules.memos.deadline import explanation_due, is_working_day
@@ -243,6 +245,7 @@ __all__ = [
     "MonthArchive",
     "PasskeyAnswer",
     "PasswordAnswer",
+    "PrintedAttachment",
     "QuestionRead",
     "RejectIntent",
     "ReturnIntent",
@@ -298,6 +301,7 @@ __all__ = [
     "memo_participants",
     "memo_statuses",
     "read_attachment",
+    "read_attachment_to_print",
     "read_demand_photo",
     "remind_acknowledgements",
     "remind",
