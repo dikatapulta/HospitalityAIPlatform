@@ -25,7 +25,7 @@ from hospitality.channels.whatsapp.service import missing_settings as whatsapp_m
 from hospitality.platform.config import TenantConfig
 from hospitality.shared.config import Settings
 from hospitality.shared.staging_features import staging_contour_refusals
-from hospitality.tools.release_check_table import Line, fail
+from hospitality.tools.release_check_table import Line, fail, off
 
 Need = Callable[[Settings], str | None]
 
@@ -211,11 +211,15 @@ ENV_FLAG_NEEDS: Final[dict[str, tuple[Need, ...]]] = {
 @dataclass(frozen=True)
 class TenantRule:
     """Флаг отеля: что ему нужно, при каких ещё флагах отеля правило действует и без каких из них
-    он молча ничего не включает (`flags`)."""
+    он молча ничего не включает (`flags`).
+
+    `off_without` — модель флага, включённого по умолчанию: его никто не включал руками, и пустая
+    модель значит «выключено», а не «забыли ключ» (#1898)."""
 
     needs: tuple[Need, ...] = ()
     when: tuple[str, ...] = ()
     flags: tuple[str, ...] = ()
+    off_without: str | None = None
 
 
 _IN_MEMOS: Final = ("memos_enabled",)
@@ -244,7 +248,7 @@ TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
     # Отметка «Денежная записка» есть в черновике только с приёмом вложений (spec 0117 §3).
     "memo_routes_enabled": TenantRule(when=_IN_MEMOS, flags=("memo_attachments_enabled",)),
     "memo_payout_routes_enabled": TenantRule(when=_IN_MEMOS),
-    "memo_format_enabled": TenantRule((_model("llm_model_memos"),), when=_IN_MEMOS),
+    "memo_format_enabled": TenantRule(when=_IN_MEMOS, off_without="llm_model_memos"),
     "budgets_enabled": TenantRule(),
     "staff_help_enabled": TenantRule((_model("llm_model_staff_help"),)),
     "timesheet_enabled": TenantRule(),
@@ -254,7 +258,7 @@ TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
     "table_booking.enabled": TenantRule(),
     "showroom.enabled": TenantRule(),
     "showroom.public_enabled": TenantRule(when=_IN_SHOWROOM),
-    "showroom.assistant_enabled": TenantRule((_model("llm_model_showroom"),), when=_IN_SHOWROOM),
+    "showroom.assistant_enabled": TenantRule(when=_IN_SHOWROOM, off_without="llm_model_showroom"),
     # Самозаселение (spec 0101 §7, 0104): ссылки — из отчёта заездов, анкета — письмом
     # до заезда, ответы гостя — шифртекстом.
     "prearrival.links_enabled": TenantRule((_opera_reports,)),
@@ -341,6 +345,11 @@ def tenant_flag(config: TenantConfig, path: str) -> bool:
     return bool(getattr(node, flag))
 
 
+def _acts(config: TenantConfig, path: str) -> bool:
+    """Флаг включён, и включены флаги, при которых его правило действует."""
+    return all(tenant_flag(config, flag) for flag in (path, *TENANT_FLAG_RULES[path].when))
+
+
 def settings_contradictions(settings: Settings) -> list[Line]:
     """Противоречия настроек сервера; пустой список — их нет."""
     lines = [
@@ -362,14 +371,14 @@ def tenant_contradictions(slug: str, config: TenantConfig, settings: Settings) -
     lines = [
         fail(f"{slug}: {path}", problem)
         for path, rule in TENANT_FLAG_RULES.items()
-        if tenant_flag(config, path) and all(tenant_flag(config, other) for other in rule.when)
+        if _acts(config, path)
         for need in rule.needs
         if (problem := need(settings)) is not None
     ]
     lines += [
         fail(f"{slug}: {path}", f"без флага отеля {other} ничего не включает")
         for path, rule in TENANT_FLAG_RULES.items()
-        if tenant_flag(config, path) and all(tenant_flag(config, flag) for flag in rule.when)
+        if _acts(config, path)
         for other in rule.flags
         if not tenant_flag(config, other)
     ]
@@ -391,3 +400,12 @@ def tenant_contradictions(slug: str, config: TenantConfig, settings: Settings) -
         if used and (problem := _live_mailbox(settings)) is not None
     ]
     return lines
+
+
+def tenant_switched_off(slug: str, config: TenantConfig, settings: Settings) -> list[Line]:
+    """Включённое по умолчанию, но без модели: строка «выключено», а не противоречие."""
+    return [
+        off(f"{slug}: {path}", f"{rule.off_without.upper()} пуст")
+        for path, rule in TENANT_FLAG_RULES.items()
+        if rule.off_without and _acts(config, path) and not getattr(settings, rule.off_without)
+    ]
