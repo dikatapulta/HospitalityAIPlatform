@@ -74,6 +74,9 @@ from hospitality.modules.mentor import (
 from hospitality.modules.mentor import (
     unanswered as mentor_unanswered,  # noqa: F401  (mentor_unanswered — spec 0110 §3.3)
 )
+from hospitality.modules.mentor import (
+    welcome_models as mentor_welcome_models,  # noqa: F401  (mentor_welcome_* — spec 0118)
+)
 from hospitality.modules.payments import (
     models as payments_models,  # noqa: F401  (payments, payment_events — spec 0112)
 )

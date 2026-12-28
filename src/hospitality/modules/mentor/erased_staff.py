@@ -3,8 +3,8 @@
 То же, что рунбук subject-requests-staff §5 удаляет по обращению: диалоги «Спросить»,
 «Тренировка» и «Урок дня» (реплики — каскадом), оценки «Тренировки», экзамены, отметки
 «Неточность в статье», расписание повторений и дни урока (spec 0114 §10), выбранный язык
-занятия (spec 0116 §9). Идеи и интервью остаются — это предложения отелю, их тексты уходят
-своим сроком.
+занятия (spec 0116 §9), прогресс Welcome-тренинга (spec 0118 §9). Идеи и интервью остаются —
+это предложения отелю, их тексты уходят своим сроком.
 """
 
 from __future__ import annotations
@@ -24,6 +24,12 @@ from hospitality.modules.mentor.models import (
     MentorConversation,
     MentorExamAttempt,
     MentorQuizAnswer,
+)
+from hospitality.modules.mentor.welcome_models import (
+    MentorWelcomeAttempt,
+    MentorWelcomeLearner,
+    MentorWelcomeStep,
+    MentorWelcomeTask,
 )
 from hospitality.shared.db import session_scope
 from hospitality.shared.logging import get_logger
@@ -47,6 +53,10 @@ async def delete_erased_staff_learning(user_ids: Collection[uuid.UUID]) -> int:
         delete(MentorLessonItem).where(MentorLessonItem.user_id.in_(user_ids)),
         delete(MentorLessonDay).where(MentorLessonDay.user_id.in_(user_ids)),
         delete(MentorLearnerSettings).where(MentorLearnerSettings.user_id.in_(user_ids)),
+        delete(MentorWelcomeLearner).where(MentorWelcomeLearner.user_id.in_(user_ids)),
+        delete(MentorWelcomeStep).where(MentorWelcomeStep.user_id.in_(user_ids)),
+        delete(MentorWelcomeAttempt).where(MentorWelcomeAttempt.user_id.in_(user_ids)),
+        delete(MentorWelcomeTask).where(MentorWelcomeTask.user_id.in_(user_ids)),
     )
     deleted = 0
     async with session_scope() as session:

@@ -134,6 +134,19 @@ SELECT language, updated_at FROM mentor_learner_settings
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 ```
 
+И Welcome-тренинг: курс, шаги, тест и дела первой недели (таблицы — с миграции 0160):
+
+```sql
+SELECT assigned, tracks, started_at, passed_at FROM mentor_welcome_learners
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+SELECT step_key, card, completed_at FROM mentor_welcome_steps
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY step_key;
+SELECT choices, pass_percent, percent, passed, started_at, finished_at FROM mentor_welcome_attempts
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY started_at;
+SELECT task_key, done_at, confirmed_at FROM mentor_welcome_tasks
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY done_at;
+```
+
 И входы в кабинет с временем последнего действия (`last_acted_at` — с миграции 0154, пусто — вход
 старше неё):
 
@@ -226,6 +239,21 @@ COMMIT;
 ```sql
 DELETE FROM mentor_learner_settings WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 ```
+
+Прогресс Welcome-тренинга ([spec 0118](../specs/0118-mentor-welcome.md) §9) — тоже отдельно, таблицы есть с
+миграции 0160:
+
+```sql
+BEGIN;
+DELETE FROM mentor_welcome_learners WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_welcome_steps WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_welcome_attempts WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_welcome_tasks WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+COMMIT;
+```
+
+Имя и фото человека на карточке «Люди» с учёткой не связаны: их убирает менеджер отеля в кабинете (экран —
+PR 3 spec 0118; до него курсов у отелей нет), файл фото удаляется вместе с ними.
 
 Вопрос «Спросить» без статьи («Без ответа», [spec 0110](../specs/0110-mentor-voice.md) §3.3) лежит без
 имени и без `user_id` — тем же порядком, что вопрос «Помощнику» ниже: по тексту, который сотрудник
