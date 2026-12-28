@@ -2,7 +2,7 @@
    вкладок (memo_list.html) и рядом с открытой запиской (memo_card.html). Контекст —
    memos_list.list_context: строки без текста записи, свежие сверху, «Ждут меня» — старые
    сверху с плашкой memo.waiting (§14.2, #1381); требования объяснения (PR 5б) — строками рядом;
-   memo.current — открытая записка; memo.files — число вложений, скрепка у номера (#1879). Поиск и фильтры (PR 4б-3) — обычная GET-форма без JS,
+   memo.current — открытая записка; memo.notice — «По банкету отказ» (spec 0117 §6); memo.files — число вложений, скрепка у номера (#1879). Поиск и фильтры (PR 4б-3) — обычная GET-форма без JS,
    условия — memos_search: блок раскрыт, когда условие задано. [data-memo-register] —
    static/memos.js докручивает список до открытой записки. #}
 {% from "_icons.html" import icon %}
@@ -52,6 +52,7 @@
     <a class="memo-line" href="{{ memo.href }}"{% if memo.current %} aria-current="true"{% endif %}>
       <span class="memo-line-top"><span class="memo-line-number"><b>{{ memo.number }}</b>{% if memo.files %} <span class="memo-line-files">{{ icon("clip", 14) }}<span aria-hidden="true">{{ memo.files }}</span><span class="sr-only">{{ memo.files_text }}</span></span>{% endif %}</span>{% if memo.waiting %} <span class="badge memo-waiting">{{ memo.waiting }}</span>{% endif %}</span>
       {% if memo.title %}<span class="memo-line-title">{{ memo.title }}</span>{% endif %}
+      {% if memo.notice %}<span class="hint hint-alert">{{ memo.notice }}</span>{% endif %}
       <span class="hint"><span class="memo-status memo-status-{{ memo.status_key }}">{{ memo.status }}</span> · от {{ memo.author }} · кому {{ memo.addressee }} · {{ memo.day }}</span>
     </a>
   </li>

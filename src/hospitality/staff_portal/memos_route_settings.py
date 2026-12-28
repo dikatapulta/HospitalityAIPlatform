@@ -1,11 +1,12 @@
-"""«Шаблоны записок», «Порядки подписи» — менеджер (spec 0117 §3, #1883, #1894).
+"""«Шаблоны записок», «Порядки подписи» — менеджер (spec 0117 §3, #1883, #1894, #1897).
 
-Настройка — данные отеля (`TenantConfig.memo_routes`, `memo_execution_chains`, NG-7). Карточек две,
-каждая при своём флаге и со своей кнопкой: денежная записка (`memo_routes_enabled`) — шаги подписи
-после этапов и шаги бухгалтерии по способу оплаты; выплаты (`memo_payout_routes_enabled`) — порядок
-каждой службы (заголовок, заготовка, кто подаёт, шаги) и одна цепочка исполнения на все. Флаги
+Настройка — данные отеля (`TenantConfig.memo_routes`, `memo_execution_chains`, `memo_banquets`,
+NG-7). Карточек три, каждая со своей кнопкой: денежная записка (`memo_routes_enabled`) — шаги
+подписи после этапов и шаги бухгалтерии по способу оплаты; при `memo_payout_routes_enabled` —
+выплаты: порядок каждой службы (заголовок, заготовка, кто подаёт, шаги) и одна цепочка исполнения на
+все — и банкеты: порядки трёх записок, кто их ведёт, кто утверждает стандарт. Флаги
 включают руками по слову основателя (`pilot-copy.md`). Что вправе сохранить менеджер — модуль
-(`route_settings.py`), запись — `memos_execution_api`.
+(`route_settings.py`, `banquet_settings.py`), запись — `memos_execution_api` и `memos_banquet_api`.
 
 Себя менеджер не ставит: в списке людей шага его нет, пока его не поставил другой; среди тех, кто
 подаёт выплату, он есть. Кто ушёл из отеля, в списке тоже нет — сохранение снимет его с шага.
@@ -21,6 +22,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.memo_config import MAX_TEMPLATE_BODY_CHARS, MAX_TEMPLATE_TITLE_CHARS
 from hospitality.platform.memo_routes_config import (
+    BANQUET_KINDS,
     MAX_CHAIN_STEPS,
     MAX_MEMO_ROUTES,
     MAX_ROUTE_AUTHORS,
@@ -34,6 +36,7 @@ from hospitality.platform.memo_routes_config import (
     PaymentMethod,
 )
 from hospitality.platform.staff_auth import StaffContext
+from hospitality.staff_portal import memos_banquet_texts as btexts
 from hospitality.staff_portal import memos_execution_texts as etexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.memos_people import Person, directory, picker_row
@@ -228,6 +231,79 @@ async def payout_context(staff: StaffContext, config: TenantConfig) -> dict[str,
             "after": etexts.PAYOUTS_AFTER,
             "after_hint": etexts.PAYOUTS_AFTER_HINT,
             "password_hint": etexts.PAYOUTS_CONFIRM_HINT,
+            "save": etexts.PAYOUTS_SAVE,
+        },
+    }
+
+
+def _banquet_item(
+    me: uuid.UUID, people: dict[uuid.UUID, Person], kind: MemoRouteKind, route: MemoRoute | None
+) -> dict[str, Any]:
+    """Порядок одной из трёх записок; не задан — заготовка по образцу, людей нет."""
+    title, body, signing = btexts.DEFAULT_ROUTES[kind]
+    return {
+        "kind": kind.value,
+        "name": btexts.KIND_NAMES[kind],
+        "title": title if route is None else route.title,
+        "body": body if route is None else route.body,
+        "steps": (
+            [_row(me, people, title=name) for name in signing]
+            if route is None
+            else [_row(me, people, title=s.title, chosen=s.people_ids) for s in route.steps]
+        ),
+    }
+
+
+async def banquet_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any] | None:
+    """Карточка банкетов там же (spec 0117 §6); флаг выплат у отеля снят — None. Цепочек исполнения
+    здесь нет: они общие — чего-то из них не задано, карточка говорит, где."""
+    if not config.memo_payout_routes_enabled:
+        return None
+    me, people = staff.user_id, await directory(staff)
+    saved = {r.kind: r for r in config.memo_routes if r.kind in BANQUET_KINDS}
+    settings, chains = config.memo_banquets, config.memo_execution_chains
+    approver = settings.standard_approver_id
+    chained = bool(chains.payroll and chains.cash and chains.invoice)
+    return {
+        **_common(staff, people, btexts.SETTINGS_MESSAGES),
+        "kind": "banquet",
+        "api": f"/staff/{staff.tenant_slug}/api/memos/templates/banquets",
+        "routes": [_banquet_item(me, people, kind, saved.get(kind)) for kind in BANQUET_KINDS],
+        "authors": _choice(me, people, settings.author_ids, own=True),
+        "approvers": _choice(me, people, () if approver is None else (approver,), own=False),
+        "calendar_shows_pending": settings.calendar_shows_pending,
+        "warning": (
+            btexts.SETTINGS_NO_CHAINS
+            if not chained
+            else btexts.SETTINGS_NOT_READY
+            if len(saved) < len(BANQUET_KINDS)
+            else None
+        ),
+        # Сохранение порядков снимает только своё предупреждение: цепочки — в других карточках.
+        "warning_until_saved": chained,
+        "limits": {
+            **_LIMITS,
+            "authors": MAX_ROUTE_AUTHORS,
+            "route_title": MAX_TEMPLATE_TITLE_CHARS,
+            "route_body": MAX_TEMPLATE_BODY_CHARS,
+        },
+        "texts": {
+            **_COMMON_TEXTS,
+            "kind": btexts.SETTINGS_KIND,
+            "intro": btexts.SETTINGS_INTRO,
+            "after_hint": btexts.SETTINGS_AFTER_HINT,
+            "authors": btexts.SETTINGS_AUTHORS,
+            "authors_hint": btexts.SETTINGS_AUTHORS_HINT,
+            "approver": btexts.SETTINGS_APPROVER,
+            "approver_hint": btexts.SETTINGS_APPROVER_HINT,
+            "approver_none": btexts.SETTINGS_APPROVER_NONE,
+            "calendar": btexts.SETTINGS_CALENDAR,
+            "calendar_hint": btexts.SETTINGS_CALENDAR_HINT,
+            "route_title": etexts.PAYOUTS_ROUTE_TITLE,
+            "route_title_hint": etexts.PAYOUTS_ROUTE_TITLE_HINT,
+            "route_body": etexts.PAYOUTS_ROUTE_BODY,
+            "signing": etexts.PAYOUTS_SIGNING,
+            "password_hint": btexts.SETTINGS_CONFIRM_HINT,
             "save": etexts.PAYOUTS_SAVE,
         },
     }

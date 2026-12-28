@@ -33,7 +33,9 @@
    доработка (§5; контекст revision — memos_revisions.card_block) — _memo_revision.html.
    Денежная записка с порядком (spec 0117 §5; контекст execution — memos_execution_card.card_block):
    способ под текстом, шаги бухгалтерии в пути и блоке «Исполнение» (_memo_execution.html),
-   «Исполнено» — в панели; скрипт — static/memo_execution.js. #}
+   «Исполнено» — в панели; скрипт — static/memo_execution.js.
+   Записка банкета (spec 0117 §6; контекст banquet — memos_banquets.card_block): мероприятие с расчётом
+   под текстом (_memo_banquet.html); «По банкету отказ: СЗ-…» — вверху листа и у кнопки «Исполнено». #}
 {% extends "layout.html" %}
 {% from "_memo_files.html" import file_row %}
 {% from "_memo_diff.html" import diff_paragraphs %}
@@ -64,6 +66,7 @@
       {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
       {% if no_demand_note %}<p class="hint hint-alert">{{ no_demand_note }}</p>{% endif %}
       {% if content_changed %}<p class="hint hint-alert">{{ content_changed_text }}</p>{% endif %}
+      {% if banquet_rejected %}<p class="hint hint-alert">{{ banquet_rejected }}</p>{% endif %}
     </header>
 
     {% if path %}{% include "_memo_path.html" %}{% endif %}
@@ -103,6 +106,7 @@
       {% if deposit.decision_line %}<p><b>{{ deposit.decision_line }}</b></p>{% endif %}
       {% endif %}
       {% if payment_method %}<p><b>{{ payment_method }}</b></p>{% endif %}
+      {% if banquet %}{% include "_memo_banquet.html" %}{% endif %}
       {% if history %}
       <p class="hint" id="revision-{{ history.number }}">{{ history.line }}{% if history.method %} · {{ history.method }}{% endif %}</p>
       {% if history.note %}<p class="hint">{{ history.note }}</p>{% endif %}

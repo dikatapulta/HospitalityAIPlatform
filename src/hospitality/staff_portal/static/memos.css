@@ -286,6 +286,20 @@
 .memo-payout { display: grid; gap: 6px; min-width: 0; }
 .memo-payout[hidden] { display: none; }
 .memo-payout p { margin: 0; overflow-wrap: anywhere; }
+/* Банкет (spec 0117 §6): мероприятие с расчётом, три записки, форма и стандарты. */
+.memo-banquet { display: grid; gap: 6px; width: 100%; min-width: 0; }
+.memo-banquet .label { margin: 4px 0 0; }
+.memo-banquet-memos { margin: 0; padding-left: 22px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.memo-banquet-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; width: 100%; align-items: end; }
+.memo-banquet-pair label { display: grid; gap: 4px; min-width: 0; }
+.memo-banquet-pair input { width: 100%; min-width: 0; max-width: 100%; }
+.memo-banquet-calc { display: grid; gap: 4px; width: 100%; min-width: 0; }
+.memo-banquet-calc h2 { font-size: var(--fs-md); }
+.memo-draft .memo-payment input[type="radio"], .memo-banquet-form .memo-payment input[type="radio"] { width: auto; margin-top: 0; }
+.memo-banquet-standards { display: grid; gap: 16px; }
+.memo-banquet-standards .memo-block { max-width: 720px; }
+.memo-banquet-pending { display: grid; gap: 6px; justify-items: start; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); }
+.memo-block .memo-banquet-form { max-width: none; margin-top: 8px; }
 .memo-draft input[readonly] { color: var(--muted); background: var(--line-soft); }
 .memo-execution .request-actions { justify-content: flex-start; }
 /* Доработка и редакции записки о возврате (spec 0095 §5, §6): изменения в тексте и полях,
@@ -304,6 +318,7 @@
 .memo-revision-form input:not([type="checkbox"]), .memo-revision-form textarea { width: 100%; min-width: 0; max-width: 100%; }
 .memo-revision-form .memo-people { width: 100%; min-width: 0; }
 @media (max-width: 640px) {
+  .memo-banquet-pair { grid-template-columns: minmax(0, 1fr); }
   .memo-deposit { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .memo-deposit dd { margin-bottom: 6px; }
   .memo-tier { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

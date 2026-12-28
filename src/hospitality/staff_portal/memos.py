@@ -31,6 +31,7 @@ from fastapi import HTTPException
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform import staff_auth, staff_passkey_binding, staff_passkeys
 from hospitality.platform.config import TenantConfig
+from hospitality.platform.memo_routes_config import BANQUET_KINDS
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
@@ -53,6 +54,10 @@ TABS: Final = {
 # доработку; страница — `memos_assignments.py`.
 ASSIGNMENTS_TAB: Final = "assignments"
 ASSIGNMENTS_TITLE: Final = "Мои поручения"
+# «Банкеты» (spec 0117 §6, #1897) — стандарты и «Новый банкет»: тому, кто их ведёт, менеджеру и
+# тому, кто утверждает стандарты; страница — `memos_banquet_pages.py`.
+BANQUETS_TAB: Final = "banquets"
+BANQUETS_TITLE: Final = "Банкеты"
 # Вкладка реестра → ящик модуля (§5); «Моя подпись» — своя страница.
 BOXES: Final = {
     "waiting": memos_api.MemoBox.WAITING,
@@ -199,6 +204,16 @@ def confirmation_line(parts: tuple[str, str], confirmed_at: datetime, zone: tzin
     return f"{line}; {caveat}" if caveat else line
 
 
+def sees_banquets(staff: StaffContext, config: TenantConfig | None) -> bool:
+    """Вкладка «Банкеты»: у отеля включён флаг выплат и задан хотя бы один банкетный порядок."""
+    return (
+        config is not None
+        and config.memo_payout_routes_enabled
+        and any(route.kind in BANQUET_KINDS for route in config.memo_routes)
+        and memos_api.sees_standards(staff, config)
+    )
+
+
 def manages_templates(staff: StaffContext) -> bool:
     """«Шаблоны записок» (§8) — только менеджер отеля."""
     return staff.role_key is StaffRole.MANAGER
@@ -260,6 +275,8 @@ async def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
         signature = tabs.pop("signature")
         tabs[ASSIGNMENTS_TAB] = ASSIGNMENTS_TITLE
         tabs["signature"] = signature
+    if sees_banquets(staff, await queue.tenant_config(staff)):
+        tabs[BANQUETS_TAB] = BANQUETS_TITLE
     if manages_templates(staff):
         tabs["templates"] = memos_texts.TEMPLATES_TAB
     # Отметка хранителя — на членстве, в сессии её нет: читается по базе (spec 0088 §3).

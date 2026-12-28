@@ -1,4 +1,4 @@
-"""Записка о выплате на листе и в архиве формата 8 (spec 0117 §8–§9, §11; #1894): проверка из архива
+"""Записка о выплате на листе и в архиве формата 9 (spec 0117 §8–§9, §11; #1894): проверка из архива
 сходится, реестр называет порядок и исполнение без фамилий и сумм, прежние записки — рядом.
 
 F811 отключён на файл: фикстуры модуля реимпортированы, и параметр теста обязан называться
@@ -97,7 +97,7 @@ async def test_payout_sheet_has_steps_and_no_method(hotel: Hotel) -> None:
     memo_id = await approved(hotel)
     await _to_march(hotel, memo_id)
     memo, html = _one(await _package(hotel))
-    assert memo["format"] == verify.FORMAT == 8 and _problems(memo, html) == []
+    assert memo["format"] == verify.FORMAT == 9 and _problems(memo, html) == []
     assert "Способ оплаты" not in html and "Тема" in html and ROOMS_TITLE in html
     [found] = verify.sheet_problems(memo, html.replace(">Отдел кадров<", ">Директор<"))
     assert found.startswith("названия шагов на листе не те")

@@ -78,6 +78,7 @@ from hospitality.modules.memos.banquet_schemas import (
     StandardState,
     SupplyBase,
     SupplyRules,
+    calc_parts,
 )
 from hospitality.modules.memos.banquet_settings import (
     BanquetRouteInput,
@@ -459,6 +460,7 @@ __all__ = [
     "banquet_key",
     "banquet_routes",
     "begin_standard_approval",
+    "calc_parts",
     "complete_standard_approval",
     "create_banquet",
     "form_standards",

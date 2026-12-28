@@ -1,4 +1,4 @@
-"""«ИСПОЛНЕНИЕ» на листе и в архиве формата 8 (spec 0117 §8, §11; #1883): `проверка.py` сверяет
+"""«ИСПОЛНЕНИЕ» на листе и в архиве формата 9 (spec 0117 §8, §11; #1883): `проверка.py` сверяет
 способ, названия шагов и отметки со своими доказательствами, называет пропавшую отметку и не
 путает новые части с маршрутом. Файл хранителя собирается настоящим сборщиком кабинета, проверка
 запускается отдельным процессом.
@@ -163,7 +163,7 @@ async def _paid_and_corrected(hotel: Hotel) -> tuple[Memo, str]:
 
 async def test_sheet_says_what_the_evidence_says(hotel: Hotel) -> None:
     memo, html = await _paid_and_corrected(hotel)
-    assert memo["format"] == verify.FORMAT == 8 and memo["execution_intact"] is True
+    assert memo["format"] == verify.FORMAT == 9 and memo["execution_intact"] is True
     assert _problems(memo, html) == []
     for text in (
         memos_execution.PAPER_TITLE,

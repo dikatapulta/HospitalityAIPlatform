@@ -151,18 +151,18 @@ async def test_signed_content_names_event_standard_and_sums(hotel: Hotel) -> Non
     ]
     assert parts[SERVICE] == [
         *common,
-        "form:standard:1",
         "form:staff:waiters:10:11:12000.00:132000.00",
         "form:staff:dishwashers:50:3:9000.50:27001.50",
         "form:total:159001.50",
+        "form:standard:1",
     ]
     assert parts[SUPPLY] == [
         "form:method:cash",
         *common,
-        "form:amount:1000000.10",
-        "form:standard:1",
-        "form:supply:cost:12.50",
+        "form:amount:cost:1000000.10",
+        "form:supply:12.50",
         "form:total:125000.01",
+        "form:standard:1",
     ]
 
 

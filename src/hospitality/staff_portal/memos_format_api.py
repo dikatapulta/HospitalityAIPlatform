@@ -71,8 +71,9 @@ async def format_draft(
     # Переключатель «Оформить» на «Разделах отеля» снят — как выключенный раздел (spec 0094 §2).
     if not config.memo_format_enabled:
         raise HTTPException(status_code=404)
-    # Текст записки о выплате — сведения о заработке коллег, в модель он не уходит (spec 0117 §9).
-    if memos_api.payout_key(config, body.template_key):
+    # Текст записки о выплате и записки банкета — о заработке, в модель он не уходит (spec 0117 §9).
+    key = body.template_key
+    if memos_api.payout_key(config, key) or memos_api.banquet_key(config, key):
         raise AppError(
             code=VALIDATION_ERROR_CODE,
             message="Payout memos are not formatted by AI",

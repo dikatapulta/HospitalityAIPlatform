@@ -186,28 +186,46 @@ class BanquetRecord(BaseModel):
     calc: BanquetCalc
 
     def form_parts(self) -> list[str]:
-        """Поля и расчёт — «имя:значение», приставку `form:` ставит `MemoForm.parts`."""
-        event, calc = self.event, self.calc
-        parts = [
-            f"event:{event.title}",
-            f"date:{event.day.isoformat()}",
-            f"time:{event.start}",
-            f"hall:{event.hall}",
-            f"guests:{event.guests}",
-        ]
-        if self.amount is not None:
-            parts.append(f"amount:{money(self.amount)}")
-        parts.append(f"standard:{self.standard}")
-        parts += [
-            f"staff:{line.position.value}:{line.guests_per_person}:{line.people}:"
-            f"{money(line.rate)}:{money(line.total)}"
-            for line in calc.staff
-        ]
-        if calc.supply is not None:
-            supply = calc.supply
-            parts.append(f"supply:{supply.base.value}:{money(supply.percent)}")
-        parts.append(f"total:{money(calc.total)}")
-        return parts
+        base = self.calc.supply.base if self.calc.supply is not None else None
+        return banquet_parts(self.event, self.amount, base, self.standard, self.calc)
+
+
+def banquet_parts(
+    event: BanquetEvent,
+    amount: Decimal | None,
+    amount_base: SupplyBase | None,
+    standard: int | None,
+    calc: BanquetCalc | None,
+) -> list[str]:
+    """Мероприятие и расчёт частями «имя:значение»; приставку `form:` ставит `MemoForm.parts`. По
+    ним же кабинет рисует карточку, черновик и лист (`memos_archive_verify.banquet_rows`): показано
+    ровно то, что подписывают. Чего ещё нет — расчёта у черновика без стандарта, — той части нет."""
+    parts = [
+        f"event:{event.title}",
+        f"date:{event.day.isoformat()}",
+        f"time:{event.start}",
+        f"hall:{event.hall}",
+        f"guests:{event.guests}",
+    ]
+    if amount is not None and amount_base is not None:
+        parts.append(f"amount:{amount_base.value}:{money(amount)}")
+    if calc is not None:
+        parts += calc_parts(calc)
+    if standard is not None:
+        parts.append(f"standard:{standard}")
+    return parts
+
+
+def calc_parts(calc: BanquetCalc) -> list[str]:
+    """Расчёт: «staff:должность:норма:человек:ставка:сумма», «supply:доля», «total:итог»."""
+    parts = [
+        f"staff:{line.position.value}:{line.guests_per_person}:{line.people}:"
+        f"{money(line.rate)}:{money(line.total)}"
+        for line in calc.staff
+    ]
+    if calc.supply is not None:
+        parts.append(f"supply:{money(calc.supply.percent)}")
+    return [*parts, f"total:{money(calc.total)}"]
 
 
 class BanquetInput(BaseModel):
@@ -258,6 +276,10 @@ class BanquetRead(BaseModel):
     calc: BanquetCalc | None = None
     problem: str | None = None
     memos: list[BanquetPlace] = []
+
+    def parts(self) -> list[str]:
+        """Те же части, что подписаны, — для показа (`banquet_parts`)."""
+        return banquet_parts(self.event, self.amount, self.amount_base, self.standard, self.calc)
 
 
 class StandardState(enum.StrEnum):

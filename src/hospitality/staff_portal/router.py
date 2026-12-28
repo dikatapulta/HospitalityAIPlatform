@@ -77,6 +77,8 @@ from hospitality.staff_portal import (
     memos_actions_api,
     memos_archive_api,
     memos_attachments_api,
+    memos_banquet_api,
+    memos_banquet_pages,
     memos_demands_api,
     memos_deposit_api,
     memos_execution_api,
@@ -242,6 +244,7 @@ router.include_router(mentor_pages.router)
 router.include_router(welcome_pages.router)
 router.include_router(welcome_manage_pages.router)
 router.include_router(showroom_pages.router)
+router.include_router(memos_banquet_pages.router)  # раньше вкладки `memos/{tab}`
 router.include_router(memos_pages.router)
 router.include_router(timesheet_pages.router)
 router.include_router(budgets_pages.router)
@@ -297,6 +300,7 @@ router.include_router(memos_format_api.router)
 router.include_router(memos_templates_api.router)
 router.include_router(memos_deposit_api.router)
 router.include_router(memos_execution_api.router)
+router.include_router(memos_banquet_api.router)
 router.include_router(memos_revision_api.router)
 router.include_router(memos_logo_api.router)
 # Знак отеля: манифест и картинки до входа и действия менеджера (spec 0115).

@@ -26,7 +26,7 @@ import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
@@ -46,8 +46,11 @@ except ImportError:
 # 7 — редакции (spec 0095 §5): «revisions» с частями и подтверждением правившего, у строки — её
 # редакция, части «revision:k» и «previous:хэш» в конце редакции 2…;
 # 8 — порядок денежной записки и исполнение (spec 0117, #1883): части «route:номер:название»,
-# «form:method:способ», «execute:место:ключ:документ:название», отметки `memo_done` в «executions».
-FORMAT: Final = 8
+# «form:method:способ», «execute:место:ключ:документ:название», отметки `memo_done` в «executions»;
+# 9 — банкет (spec 0117 §6, #1897): мероприятие и расчёт частями «form:» — «event», «date», «time»,
+# «hall», «guests», «amount:от чего:сумма», «staff:должность:норма:человек:ставка:сумма»,
+# «supply:доля», «total», «standard:версия».
+FORMAT: Final = 9
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
 ATTACHMENTS_DIR: Final = "вложения"
@@ -127,6 +130,24 @@ IN_COMMENT: Final = "в комментарии"
 # ставит кабинет (`memos_execution.py`).
 METHOD_LINE: Final = "Способ оплаты: {method}"
 METHODS: Final = {"cash": "наличные", "invoice": "счёт на оплату"}
+# Банкет (spec 0117 §6, §8): подписи и ячейки мероприятия и расчёта — ими же их ставит кабинет на
+# лист, карточку и черновик (`memos_banquets.py`).
+BANQUET_EVENT: Final = "Мероприятие"
+BANQUET_WHEN: Final = "Дата и начало"
+BANQUET_HALL: Final = "Зал"
+BANQUET_GUESTS: Final = "Гостей"
+BANQUET_AMOUNTS: Final = {"cost": "Стоимость банкета", "prime_cost": "Себестоимость банкета"}
+BANQUET_STAFF: Final = {
+    "waiters": "Официанты",
+    "dishwashers": "Посудомойщицы",
+    "cooks": "Повара",
+}
+BANQUET_STAFF_LINE: Final = "1 на {norm} гостей — {people} чел. × {rate} = {total}"
+BANQUET_SUPPLY: Final = "Снабжение"
+BANQUET_SUPPLY_LINE: Final = "{percent} % = {total}"
+BANQUET_TOTAL: Final = "Всего"
+BANQUET_STANDARD: Final = "Стандарт отеля"
+BANQUET_STANDARD_LINE: Final = "версия {version}"
 DOCUMENTS: Final = {
     "cash_order": "расходный кассовый ордер",
     "payment_order": "платёжное поручение",
@@ -303,7 +324,7 @@ class _SheetParser(HTMLParser):
             name: []
             for name in (
                 *("field", "text", "remark", "status", "file", "sum", "deposit", "decision"),
-                *("method", "step", "execution"),
+                *("method", "step", "execution", "banquet"),
             )
         }
         self._open: list[tuple[str, set[str]]] = []
@@ -343,6 +364,8 @@ class _SheetParser(HTMLParser):
             return "deposit"
         if tag == "dd" and "memo-paper-decision" in around:
             return "decision"
+        if tag == "dd" and "memo-paper-banquet" in around:
+            return "banquet"
         if "memo-paper-remark" in classes:
             return "remark"
         if "memo-paper-status" in classes:
@@ -390,6 +413,8 @@ def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
         problems.append("решение ГМ на листе не то, что в доказательствах")
     if found["method"] != _plain(method_cells(memo)):
         problems.append("способ оплаты на листе не тот, что в доказательствах")
+    if found["banquet"] != _plain([value for _, value in banquet_rows(banquet_parts(memo))]):
+        problems.append("мероприятие и расчёт на листе не те, что в доказательствах")
     if found["step"] != _plain(list(route_titles(memo).values())):
         problems.append("названия шагов на листе не те, что в доказательствах")
     if found["execution"] != _plain(execution_cells(memo)):
@@ -491,8 +516,83 @@ def route_titles(memo: dict[str, Any]) -> dict[int, str]:
 
 def method_cells(memo: dict[str, Any]) -> list[str]:
     """Строка «Способ оплаты» листа из подписанного «form:method:…»; нет — пусто."""
-    values = [part.partition(":")[2] for part in _tail(memo, FORM_PREFIX)]
+    fields = (part.partition(":") for part in _tail(memo, FORM_PREFIX))
+    values = [value for name, _, value in fields if name == "method"]
     return [METHOD_LINE.format(method=METHODS.get(value, value)) for value in values]
+
+
+def banquet_parts(memo: dict[str, Any]) -> list[str]:
+    """Части мероприятия и расчёта записки банкета — все «form:», кроме способа оплаты."""
+    return [part for part in _tail(memo, FORM_PREFIX) if part.partition(":")[0] != "method"]
+
+
+def percent_text(value: str) -> str:
+    """«12,5» из подписанного «12.50»."""
+    return value.rstrip("0").rstrip(".").replace(".", ",") if "." in value else value
+
+
+def banquet_rows(parts: list[str]) -> list[tuple[str, str]]:
+    """Подпись и ячейка каждой строки банкета из частей «имя:значение», в порядке листа: день с
+    временем и доля с суммой — одной ячейкой. Незнакомая часть — своей строкой: на листе её нет, и
+    проверка это назовёт."""
+    fields = [(name, value) for name, _, value in (part.partition(":") for part in parts)]
+    single = dict(fields)
+    rows: list[tuple[str, str]] = []
+    for name, value in fields:
+        if name == "event":
+            rows.append((BANQUET_EVENT, value))
+        elif name == "date":
+            day = date.fromisoformat(value).strftime("%d.%m.%Y")
+            rows.append((BANQUET_WHEN, f"{day}, {single.get('time', '')}"))
+        elif name == "hall":
+            rows.append((BANQUET_HALL, value))
+        elif name == "guests":
+            rows.append((BANQUET_GUESTS, value))
+        elif name == "amount":
+            base, _, amount = value.partition(":")
+            rows.append((BANQUET_AMOUNTS.get(base, base), _money(amount)))
+        elif name == "staff":
+            position, norm, people, rate, total = value.split(":")
+            line = BANQUET_STAFF_LINE.format(
+                norm=norm, people=people, rate=_money(rate), total=_money(total)
+            )
+            rows.append((BANQUET_STAFF.get(position, position), line))
+        elif name == "supply":
+            total = _money(single.get("total", "0"))
+            line = BANQUET_SUPPLY_LINE.format(percent=percent_text(value), total=total)
+            rows.append((BANQUET_SUPPLY, line))
+        elif name == "total":
+            rows.append((BANQUET_TOTAL, _money(value)))
+        elif name == "standard":
+            rows.append((BANQUET_STANDARD, BANQUET_STANDARD_LINE.format(version=value)))
+        elif name != "time":
+            rows.append((name, value))
+    return rows
+
+
+def banquet_problems(memo: dict[str, Any]) -> list[str]:
+    """Следует ли расчёт из подписанных норм, гостей и суммы: людей — вверх до целого, доля — до
+    тиына половиной вверх (spec 0117 §6). Подпись паролем к числам не привязана, а это — видно."""
+    fields = [
+        (name, value) for name, _, value in (part.partition(":") for part in banquet_parts(memo))
+    ]
+    single = dict(fields)
+    if not fields:
+        return []
+    staff = [value.split(":") for name, value in fields if name == "staff"]
+    guests, total = int(single["guests"]), Decimal(single["total"])
+    if "supply" in single:
+        amount = Decimal(single["amount"].partition(":")[2])
+        share = (amount * Decimal(single["supply"]) / 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        right = not staff and total == share
+    else:
+        right = total == sum(Decimal(line[4]) for line in staff) and all(
+            int(people) == -(-guests // int(norm)) and Decimal(line) == int(people) * Decimal(rate)
+            for _, norm, people, rate, line in staff
+        )
+    return [] if right else ["расчёт банкета не следует из норм, числа гостей и ставок"]
 
 
 @dataclass
@@ -799,6 +899,8 @@ def _show_text(memo: dict[str, Any], *, signed: bool) -> None:
                 say(f"Возврат депозита, {part[len(DEPOSIT_PREFIX) :]}", 6)
     for line in method_cells(memo):
         say(line, 4)
+    for label, value in banquet_rows(banquet_parts(memo)):
+        say(f"{label}: {value}", 4)
     for number, (digest, name) in enumerate(signed_attachments(memo), start=1):
         say(f"Приложение {number}: {name}, SHA-256: {digest}", 4)
     for row in _in_order(memo):
@@ -828,6 +930,7 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     say(f"{memo['number']} — {memo['content'][2]}")
     sheet = archive.read(f"{SHEETS_DIR}/{PurePosixPath(name).stem}.html")
     problems = roster_problems(memo) + revision_problems(memo) + execution_of(memo).problems
+    problems += banquet_problems(memo)
     if memo.get("content_intact") is False:
         problems.append(EDITED_IN_DATABASE)
     if sheet is None:

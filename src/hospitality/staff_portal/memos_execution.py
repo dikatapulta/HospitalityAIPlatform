@@ -13,6 +13,7 @@ from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from hospitality.modules.memos import api as memos_api
+from hospitality.platform.memo_routes_config import MemoRouteKind
 from hospitality.staff_portal import memos_archive_verify as verify
 from hospitality.staff_portal import memos_deposit_texts as dtexts
 from hospitality.staff_portal.checkin import format_local
@@ -101,9 +102,9 @@ def _hand_signs(
 ) -> list[str]:
     """Чьи подписи рукой стоят на бумаге (п. 4.2 положения): люди шагов порядка — главный
     бухгалтер — и исполнители; шаг не отмечен — его название: кто исполнит, ещё неизвестно.
-    У выплаты шаги порядка — все согласующие, за операцию отвечает последний из них."""
+    У выплаты и банкета шаги порядка — все согласующие, за операцию отвечает последний из них."""
     steps = set(card.route_titles)
-    if card.payout:
+    if card.route_kind is not MemoRouteKind.PAYMENT:
         steps = {max(steps)}
     signed = [row_titled_name(people, row) for row in card.signatures if row.stage in steps]
     done = [

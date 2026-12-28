@@ -153,7 +153,9 @@ async def test_payout_card_needs_its_flag_and_a_manager(desk: Desk) -> None:
     assert (await _save(desk, "author")).status_code == 403
     assert (await _save(desk)).status_code == 200
     page = (await desk["stranger"].get(f"{MEMOS}/templates")).text
-    assert page.count("data-route-settings") == 1 and "data-payout-list" in page
+    # Карточек две: выплаты и банкеты — флаг у них один; денежной записки нет.
+    kinds = re.findall(r'data-route-settings\s+data-kind="(\w+)"', page)
+    assert kinds == ["payout", "banquet"] and "data-payout-list" in page
     assert ROOMS in (await desk["author"].get(f"{MEMOS}/new")).text
 
 
