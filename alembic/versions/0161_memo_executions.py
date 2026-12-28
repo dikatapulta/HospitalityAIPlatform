@@ -1,7 +1,7 @@
 """служебные записки: способ оплаты с порядком и отметки «Исполнено»
 
 Revision ID: 0161
-Revises: 0159
+Revises: 0160
 Create Date: 2026-12-28
 
 Spec 0117 §5, §7, ADR-038 (issue #1883, PR 2а):
@@ -30,7 +30,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0161"
-down_revision = "0159"
+down_revision = "0160"
 branch_labels = None
 depends_on = None
 
