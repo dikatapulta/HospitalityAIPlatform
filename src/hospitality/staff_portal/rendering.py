@@ -91,6 +91,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("ideas.js", _JS, "ideas_js_version"),
     # «Служебные записки» (spec 0077 §4): ключ устройства, «Моя подпись», плашка о привязке.
     ("passkey.js", _JS, "passkey_js_version"),
+    # Снимок подписи (spec 0077 §4.1): поиск и очистка чернил, экран рамки — до memo_signature.js.
+    ("memo_signature_ink.js", _JS, "memo_signature_ink_js_version"),
+    ("memo_signature_photo.js", _JS, "memo_signature_photo_js_version"),
     ("memo_signature.js", _JS, "memo_signature_js_version"),
     ("memo_confirm.js", _JS, "memo_confirm_js_version"),
     # Поиск получателя по должности или имени и плашки выбранных (#1368) — до memos.js.
@@ -114,6 +117,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_desk.css", _CSS, "memo_desk_css_version"),
     # Печатный лист записки и логотип на нём (spec 0077 §5.1).
     ("memo_print.css", _CSS, "memo_print_css_version"),
+    # Листы приложений за запиской (§5.2, #1879) — отдельно: memo_print.css едет и в архив месяца.
+    ("memo_print_files.css", _CSS, "memo_print_files_css_version"),
+    ("memo_print_files.js", _JS, "memo_print_files_js_version"),
     ("memo_logo.js", _JS, "memo_logo_js_version"),
     # Знак отеля в кабинете и иконка приложения (spec 0115 §5): карточка экрана «Шаблоны».
     ("cabinet_mark.js", _JS, "cabinet_mark_js_version"),

@@ -297,7 +297,7 @@ async def test_sheet_is_whole(hotel: Hotel, keeper: StaffContext, signers: int) 
     for person in people[:-1]:
         row = rows[person.user_id]
         assert row.method is ConfirmationMethod.PASSWORD and row.signed_at is not None
-        assert row.sample is not None and row.sample.strokes == STROKES
+        assert row.sample is not None and row.sample.drawing == STROKES
     assert rows[people[0].user_id].comment == "Дорого"
     assert rows[hotel.boss.user_id].response is None
     assert {rows[person.user_id].stage for person in people} == {2}

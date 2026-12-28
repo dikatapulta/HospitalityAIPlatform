@@ -11,7 +11,8 @@ PDF делает браузер («Сохранить как PDF» в окне �
 подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
 записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
 Вложения (§5.2) — «Приложения» после текста: имя, размер и полная сумма SHA-256, по которой
-любой сверит файл в руках с подписанным; самих файлов на бумаге нет.
+любой сверит файл в руках с подписанным. Сами файлы печатаются за листом отдельной кнопкой
+(`memos_print_files.py`, #1879) и в лист не входят.
 Записка о возврате депозита (spec 0095 §6) — ещё поля и расчёт после текста и «РЕШЕНИЕ» ГМ
 со строками собственноручных подписей (`memos_deposit.paper_block`); комментарий ГМ стоит
 в решении, а не в строке листа. С редакциями (§6) — текст последней с выделенными изменениями,
@@ -42,11 +43,12 @@ from hospitality.staff_portal import (
     memos_deposit,
     memos_execution,
     memos_logo,
+    memos_print_files,
     memos_revision_history,
 )
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
-from hospitality.staff_portal.memos import card_href, strokes_points
+from hospitality.staff_portal.memos import card_href, sample_view
 from hospitality.staff_portal.memos_attachments import content_changed_text, size_text
 from hospitality.staff_portal.memos_people import (
     Person,
@@ -89,6 +91,7 @@ async def print_context(
         "card_href": card_href(staff, card.id),
         "print_button": texts.PRINT_BUTTON,
         "print_hint": texts.PRINT_HINT,
+        "files": memos_print_files.print_block(staff, card),
     }
 
 
@@ -162,15 +165,18 @@ def sheet_context(
     }
 
 
-def signature_ink(strokes: memos_api.SignatureStrokes) -> dict[str, Any]:
+def signature_ink(drawing: memos_api.SignatureDrawing) -> dict[str, Any]:
     """Рисунок подписи без пустого поля вокруг: `box` — viewBox по самим штрихам, чтобы на
-    бумаге подпись стояла рядом с именем, а не посреди прямоугольника. Только целые числа."""
-    xs = [x for stroke in strokes.strokes for x, _ in stroke]
-    ys = [y for stroke in strokes.strokes for _, y in stroke]
+    бумаге подпись стояла рядом с именем, а не посреди прямоугольника. Только целые числа.
+    Снимок (§4.1) обрезан по чернилам ещё при сохранении — рамка ему не нужна."""
+    if isinstance(drawing, memos_api.SignatureImage):
+        return sample_view(drawing)
+    xs = [x for stroke in drawing.strokes for x, _ in stroke]
+    ys = [y for stroke in drawing.strokes for _, y in stroke]
     left, top = min(xs) - _INK_PADDING, min(ys) - _INK_PADDING
     width = max(max(xs) + _INK_PADDING - left, _INK_MIN_WIDTH)
     height = max(max(ys) + _INK_PADDING - top, _INK_MIN_HEIGHT)
-    return {"points": strokes_points(strokes), "box": f"{left} {top} {width} {height}"}
+    return {**sample_view(drawing), "box": f"{left} {top} {width} {height}"}
 
 
 def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
@@ -178,7 +184,7 @@ def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
     if row is None or row.signed_at is None:
         return {"ink": None, "when": "", "method": ""}
     return {
-        "ink": signature_ink(row.sample.strokes) if row.sample else None,
+        "ink": signature_ink(row.sample.drawing) if row.sample else None,
         "when": format_local(row.signed_at, zone),
         "method": "; ".join(part for part in memos_card.method_parts(row, zone) if part),
     }

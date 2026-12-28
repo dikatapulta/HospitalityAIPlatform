@@ -2,14 +2,20 @@
    memos.build_page. Контракт селекторов static/memo_signature.js: [data-memo-signature]
    (data-api, data-msg-*), [data-bind-form], [data-no-key], [data-bind-status],
    [data-revoke-form] (data-passkey-id), [data-devices-status], [data-sample-current],
-   [data-sample-redo], [data-sample-pad], [data-pad], [data-pad-clear], [data-pad-save],
-   [data-sample-password] (только при замене образца), [data-sample-status]. Привязка — только когда bind_refusal пуст и браузер умеет
+   [data-sample-redo], [data-sample-pad], [data-sample-way] (draw | photo — вкладка способа),
+   [data-way-box] (его блок), [data-pad], [data-pad-clear], [data-pad-save],
+   [data-sample-password] (только при замене образца), [data-sample-status]. Снимок подписи
+   (§4.1) — static/memo_signature_photo.js: [data-photo-file], [data-photo-pick], [data-photo-edit]
+   (скрыт, пока фото нет), [data-photo-stage] (фото с рамкой), [data-photo-rotate],
+   [data-photo-clean], [data-photo-result]; строка с результатом — стилями печатного листа
+   (memo_print.css), какой её увидят в записке. Привязка — только когда bind_refusal пуст и браузер умеет
    встроенный ключ (иначе — текст no_key_text). data-hint — цели «Помощника» (spec 0094 §4). #}
 {% extends "layout.html" %}
 {% from "_memo_signature_svg.html" import signature_svg %}
 {% block title %}Моя подпись — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
-<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">
+<link rel="stylesheet" href="/staff/static/memo_print.css?v={{ memo_print_css_version }}">{% endblock %}
 {% block page_class %} page-mentor{% endblock %}
 {% block brand %}Моя подпись · {{ tenant_name }}{% endblock %}
 {% block content %}
@@ -63,17 +69,44 @@
     {% if sample %}
     <div class="memo-sample-current" data-sample-current>
       {{ signature_svg(sample) }}
-      <button type="button" class="btn btn-secondary" data-sample-redo>Расписаться заново</button>
+      <button type="button" class="btn btn-secondary" data-sample-redo>Поменять подпись</button>
     </div>
     {% endif %}
     <div class="memo-sample-pad" data-sample-pad{% if sample %} hidden{% endif %}>
-      <canvas class="memo-pad" width="1000" height="400" data-pad aria-label="Поле для подписи"></canvas>
+      <div class="tabs memo-sample-ways" role="group" aria-label="Как задать подпись">
+        {% for key, title in sample_ways.items() %}
+        <button type="button" class="tab" data-sample-way="{{ key }}" aria-pressed="{{ "true" if loop.first else "false" }}">{{ title }}</button>
+        {% endfor %}
+      </div>
+      <div class="memo-sample-way" data-way-box="draw">
+        <canvas class="memo-pad" width="1000" height="400" data-pad aria-label="Поле для подписи"></canvas>
+        <button type="button" class="btn btn-ghost" data-pad-clear>Очистить</button>
+      </div>
+      <div class="memo-sample-way" data-way-box="photo" hidden>
+        <p class="hint">{{ photo.hint }}</p>
+        <p class="hint">{{ photo.privacy }}</p>
+        <input type="file" accept="{{ photo_accept }}" data-photo-file hidden>
+        <button type="button" class="btn btn-secondary" data-photo-pick data-again="{{ photo.again }}">{{ photo.pick }}</button>
+        <div class="memo-photo" data-photo-edit hidden>
+          <canvas class="memo-photo-stage" data-photo-stage aria-label="{{ photo.frame }}"></canvas>
+          <p class="hint">{{ photo.frame }}</p>
+          <button type="button" class="btn btn-ghost" data-photo-rotate>{{ photo.rotate }}</button>
+          <label class="memo-photo-clean">{{ photo.clean }}<input type="range" min="0" max="100" value="40" data-photo-clean></label>
+          <p class="memo-photo-caption">{{ photo.result }}</p>
+          <div class="memo-photo-paper">
+            <div class="memo-paper-row">
+              <b>{{ signer_name }}</b>
+              <span class="memo-paper-ink"><canvas data-photo-result role="img" aria-label="{{ photo.result }}"></canvas></span>
+              <span class="memo-paper-when">{{ signed_example }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
       {% if sample %}
       <label for="sample-password">Пароль кабинета</label>
       <input id="sample-password" type="password" name="password" autocomplete="current-password" required data-sample-password>
       {% endif %}
       <div class="request-actions">
-        <button type="button" class="btn btn-ghost" data-pad-clear>Очистить</button>
         <button type="button" class="btn btn-primary" data-pad-save>Сохранить образец</button>
       </div>
     </div>
@@ -81,5 +114,7 @@
   </section>
 </div>
 <script src="/staff/static/passkey.js?v={{ passkey_js_version }}" defer></script>
+<script src="/staff/static/memo_signature_ink.js?v={{ memo_signature_ink_js_version }}" defer></script>
+<script src="/staff/static/memo_signature_photo.js?v={{ memo_signature_photo_js_version }}" defer></script>
 <script src="/staff/static/memo_signature.js?v={{ memo_signature_js_version }}" defer></script>
 {% endblock %}

@@ -51,7 +51,7 @@
 | `ack_schemas.py` | `ProofRead` (что показ говорит о подтверждении) и строка листа ознакомления `AcknowledgementRead` |
 | `acks.py` | Выбор «На ознакомление» → люди по нынешним «Сотрудникам» (`plan_acks`): службы раскрываются, автор и подписанты выпадают, предел 300, флаг отеля |
 | `acknowledging.py` | «Ознакомлен(а)» под подтверждением без образца подписи и «Напомнить» автора не чаще раза в час |
-| `schemas.py` | Ввод черновика и действий (`MemoDraftInput`, `ExplanationDraftInput` / `ExplanationText`, `SendIntent` / `SignIntent` / `ReturnIntent` / `RejectIntent`, `MemoText`, `PasskeyAnswer` / `PasswordAnswer`, `SignatureStrokes`), чтение (`MemoCard`, `MemoSummary`, `SignatureRead`, `QuestionRead`, `DemandCard`, `DemandSummary`, `DemandState`), архив (`MonthArchive`, `ArchivedMemo` с `MemoEvidence`, `UnfinishedMemo`, `ArchiveMonth`, `ArchiveFile`, `ArchiveExportRead` / `ArchiveExportDetail`), пределы длины |
+| `schemas.py` | Ввод черновика и действий (`MemoDraftInput`, `ExplanationDraftInput` / `ExplanationText`, `SendIntent` / `SignIntent` / `ReturnIntent` / `RejectIntent`, `MemoText`, `PasskeyAnswer` / `PasswordAnswer`, `SignatureStrokes`, `SignatureImage`), чтение (`MemoCard`, `MemoSummary`, `SignatureRead`, `QuestionRead`, `DemandCard`, `DemandSummary`, `DemandState`), архив (`MonthArchive`, `ArchivedMemo` с `MemoEvidence`, `UnfinishedMemo`, `ArchiveMonth`, `ArchiveFile`, `ArchiveExportRead` / `ArchiveExportDetail`), пределы длины |
 | `access.py` | Кто видит запись (получатель — с дошедшего до него этапа, ознакомляемый — с выдачи списка) и требование, адресат объяснительной, кто вправе требовать объяснение (`DemandParty`, `demand_refusal` — одно правило для API и формы кабинета, с отметкой «Руководство», #1394); коды ERR-MEMO-001…003 (`message` английский — надпись экрана кабинет берёт по коду, #47) |
 | `route.py` | Маршрут по этапам (§3, #1278): выбранные и обязательные выше этапа автора по нынешним «Сотрудникам» (`plan_route`), маршрут из листа, кто ждёт, следующий этап, с какого времени запись стоит на нынешнем шаге (`waiting_since`, §14.1) и с какого идёт шаг для «Напомнить» (`step_started`: ещё и ответ на вопрос, §14.4) |
 | `questions.py` | «Вопрос» получателя и «Ответить» автора — без окна подтверждения; записка в `question`, пока автор не ответит |
@@ -159,7 +159,9 @@
   запроса (sec#62).
   `remove_attachment(staff, id, attachment_id)` — «Убрать»: файл сразу, следующие сдвигаются.
   `read_attachment(staff, id, attachment_id) -> StoredFile` — тому, кто видит карточку (и
-  ознакомляемому), с настоящим именем для `files.file_response`. **Основание** (#1593):
+  ознакомляемому), с настоящим именем для `files.file_response`;
+  `read_attachment_to_print(…) -> PrintedAttachment` — тот же файл с номером записки и местом в
+  «Приложениях» для печати, только у отправленной (#1879). **Основание** (#1593):
   `MemoDraftInput.monetary` — отметка «Денежная записка» (`MemoCard.monetary`, «на основе» переносит);
   такую записку и «Возврат депозита» `SendIntent` без хотя бы одного вложения не отправляет —
   ERR-PLATFORM-002 `basis_required` (поле `attachments`) на обоих шагах подтверждения, пока у отеля
@@ -247,7 +249,8 @@
   `ack_waiting_ids` — выданные и не отметившие). `list_memos(staff, MemoBox)` — «Ждут
   меня» (свой этап, вопрос автору или неотмеченное ознакомление), «Мои»,
   «Все»; строка (`MemoSummary`) несёт `recipient_ids` и `final_recipient_ids` — поиск по имени
-  участника и «Кому», `template_key` — у «Возврата депозита» свой статус и шаги на экране (spec 0095
+  участника и «Кому», `attachments_count` — число вложений (скрепка, #1879: один запрос на список,
+  файлы не читаются), `template_key` — у «Возврата депозита» свой статус и шаги на экране (spec 0095
   §8), — и `waiting_since` (у карточки — тоже): с какого времени запись стоит на
   нынешнем шаге — на этапе с последней подписи предыдущих этапов (первый — с отправки), на
   вопросе — с вопроса, на выданном ознакомлении — с выдачи (последняя подпись, без подписантов —
@@ -264,8 +267,12 @@
   не пуста — число (записки и требования, как у пункта меню) и `oldest_since`. `digest_sent(day)`,
   `mark_digest_sent(day)` — отметка суток отеля, после отправки. `is_working_day(day, holidays)` —
   календарь срока объяснительной. Когда и куда слать — кабинет (`staff_portal/memos_digest.py`).
-- `set_signature_sample(staff, SignatureStrokes)`, `current_signature_sample(staff)`,
-  `revoke_signature_sample(user_id)` — образец подписи; «Сбросить подпись» гасит его вместе
+- `set_signature_sample(staff, SignatureStrokes)`, `set_signature_photo(staff, data)`,
+  `current_signature_sample(staff)`, `revoke_signature_sample(user_id)` — образец подписи, только свой.
+  `data` — PNG с чернилами на прозрачном фоне: модуль хранит не его, а рисунок, собранный заново
+  песочницей (`platform/file_signature.py`, §4.1); не подпись — ERR-PLATFORM-002 (поле `image`: `not_image`,
+  `too_large`, `blank`, `solid`), песочница не отвечает — ERR-FILES-006. `SignatureSampleRead.drawing` —
+  `SignatureStrokes` или `SignatureImage`; «Сбросить подпись» гасит его вместе
   с ключами (`staff_team.reset_member_passkeys`), права проверяет кабинет — и пароль кабинета при
   замене образца (`staff_portal/memo_signature_api.py`, sec#35).
 - **Объяснительные** (§6). `create_demand(staff, employee_id, data, original_name) -> UUID` —
@@ -395,7 +402,8 @@
   (шифртекст), время отметки, снимок имени и должности; UNIQUE `(memo_id, user_id)`; строки пишет
   отправка. У `memos` — выбор черновика `ack_service_keys`, `ack_user_ids` и `ack_reminded_at`.
 - `memo_questions` (0089) — вопрос получателя и ответ автора, шифртекстами, с временем.
-- `memo_signature_samples` — образец штрихами (шифртекст), действующий один на сотрудника.
+- `memo_signature_samples` — образец штрихами или снимком (§4.1; один шифртекст, вид — по полям
+  `strokes` | `png`), действующий один на сотрудника.
 - `memo_demands` — требование объяснения: кто, у кого, id фото (`uploaded_files`, назначение
   `memo_demand`), время получения с доказательством (шифртекст), срок; `memo_views` — просмотры;
   `memo_counters` — последний номер на `(tenant_id, kind, year)`, год — по поясу отеля.
@@ -427,7 +435,8 @@ tenancy), `hospitality.platform` — `config` (конфиг отеля), `field_
 (by_demand, supplement), `memo_demand_created`, `memo_demand_received` (method), `memo_demand_cancelled`,
 `memo_demand_photo_cleanup_failed` (WARNING), `memo_attachment_added` (position, content_type,
 size_bytes), `memo_attachment_removed`, `memo_attachment_cleanup_failed` (WARNING),
-`memo_attachment_file_missing` (WARNING: строка есть, файла нет — ERR-FILES-006), `memo_signature_sample_set`,
+`memo_attachment_file_missing` (WARNING: строка есть, файла нет — ERR-FILES-006), `memo_signature_sample_set` (kind),
+`memo_signature_photo_rejected` (reason, size_bytes), `memo_signature_sandbox_failed` (WARNING),
 `memo_signature_sample_revoked`, `memo_signature_samples_departed_revoked` (revoked), `memo_content_changed_after_send` (WARNING),
 `memo_retention_config_unavailable` (WARNING), `memo_archive_exported` (month, selection, memos,
 unfinished, method), `memo_archive_selection_too_large` (WARNING: число записок и байтов),

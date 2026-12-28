@@ -42,11 +42,13 @@ from hospitality.modules.memos.attachment_schemas import (
     UNSENT_MAX_BYTES,
     AttachedFile,
     MemoAttachmentRead,
+    PrintedAttachment,
 )
 from hospitality.modules.memos.attachments import (
     attach_file,
     check_attach,
     read_attachment,
+    read_attachment_to_print,
     remove_attachment,
 )
 from hospitality.modules.memos.deadline import explanation_due, is_working_day
@@ -149,6 +151,7 @@ from hospitality.modules.memos.route_settings import (
 from hospitality.modules.memos.samples import (
     current_signature_sample,
     revoke_signature_sample,
+    set_signature_photo,
     set_signature_sample,
 )
 from hospitality.modules.memos.schemas import (
@@ -182,6 +185,8 @@ from hospitality.modules.memos.schemas import (
     RejectIntent,
     ReturnIntent,
     SendIntent,
+    SignatureDrawing,
+    SignatureImage,
     SignatureRead,
     SignatureSampleRead,
     SignatureStrokes,
@@ -266,12 +271,15 @@ __all__ = [
     "MonthArchive",
     "PasskeyAnswer",
     "PasswordAnswer",
+    "PrintedAttachment",
     "QuestionRead",
     "RejectIntent",
     "ReturnIntent",
     "SendIntent",
     "SignIntent",
+    "SignatureDrawing",
     "SignatureEvidence",
+    "SignatureImage",
     "SignatureRead",
     "SignatureResponse",
     "SignatureRole",
@@ -321,12 +329,14 @@ __all__ = [
     "memo_participants",
     "memo_statuses",
     "read_attachment",
+    "read_attachment_to_print",
     "read_demand_photo",
     "remind_acknowledgements",
     "remind",
     "remove_attachment",
     "revoke_signature_sample",
     "same_hotel_day",
+    "set_signature_photo",
     "set_signature_sample",
     "staff_held_by_memos",
     "update_draft",

@@ -73,6 +73,11 @@ dependencies = [
     # Python без бинарных зависимостей; верхняя граница — по доводу `anthropic`
     # выше: мажор — осознанным PR, а не очередным обновлением лока (#305).
     "pypdf>=6.21,<8",
+    # Страницы PDF картинками — печать записки вместе с приложениями (spec 0077 §5.2,
+    # #1879): PDFium собран в колесо, системных пакетов образу не нужно. Только в
+    # `platform/file_pages.py` и только в дочернем процессе песочницы. Лицензии
+    # BSD-3-Clause и Apache-2.0. Верхняя граница — по доводу `anthropic` выше (#305).
+    "pypdfium2>=5.16,<6",
     # PDF черновика АВР (spec 0086 Р-7) и коммерческого предложения (spec 0106 §5):
     # чистый Python, встраивает TTF-шрифт с казахскими буквами (`shared/fonts/`).
     # Только в `integrations/accounting/act_pdf.py`, `modules/sales/quote_pdf.py` и
@@ -211,6 +216,11 @@ explicit_package_bases = true
 # единственном месте импорта.
 [[tool.mypy.overrides]]
 module = ["fasttext", "fasttext.*"]
+ignore_missing_imports = true
+
+# Обёртка PDFium типов не несёт; зовёт её только `platform/file_pages.py`.
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

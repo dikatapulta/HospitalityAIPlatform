@@ -33,6 +33,28 @@
 .memo-sample polyline {
   fill: none; stroke: var(--text); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round;
 }
+/* Снимок подписи (spec 0077 §4.1) — в той же рамке, что штрихи: обрезан по чернилам, поле даёт
+ * рамка. Фон у него прозрачный, поэтому в тёмной теме чернила осветляет --ink-filter. */
+.memo-sample-photo { display: grid; place-items: center; padding: 4%; box-sizing: border-box; }
+.memo-sample-photo img {
+  display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain;
+  filter: var(--ink-filter);
+}
+
+/* «Загрузить фото подписи» (§4.1): фото с рамкой, ползунок и строка записки с результатом. */
+.memo-sample-ways { width: 100%; max-width: 560px; box-sizing: border-box; }
+.memo-sample-ways .tab { flex: 1 1 0; padding: 6px 12px; white-space: normal; line-height: 1.2; }
+.memo-sample-way { display: grid; gap: 10px; justify-items: start; width: 100%; }
+.memo-photo { display: grid; gap: 10px; justify-items: start; width: 100%; max-width: 560px; }
+.memo-photo[hidden], .memo-sample-way[hidden] { display: none; }
+/* Палец двигает рамку, а не страницу. Цвет рамки — color, его читает JS. */
+.memo-photo-stage {
+  display: block; max-width: 100%; max-height: 56vh; border-radius: var(--radius);
+  color: var(--accent); touch-action: none; cursor: move;
+}
+.memo-photo-clean { display: grid; gap: 4px; width: 100%; }
+.memo-photo-clean input { width: 100%; min-height: 44px; accent-color: var(--accent); }
+.memo-photo-caption { margin: 0; font-weight: 600; }
 
 /* Записки (PR 4б-2): реестр, карточка, лист подписей, черновик, окно подтверждения. */
 .memo-list-head {

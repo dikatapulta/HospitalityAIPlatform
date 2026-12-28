@@ -1,15 +1,25 @@
-{# Образец подписи рисунком (spec 0077 §4): поле 5:2 — x от 0 до 1000, y от 0 до 400, как у
-   поля для подписи (static/memo_signature.js). `points` — memos.strokes_points: только
-   целые числа, текста от человека в рисунке нет. Цвет и толщина линии — memos.css. #}
-{% macro signature_svg(points, label="Образец подписи") -%}
+{# Образец подписи (spec 0077 §4): `sample` — memos.sample_view. Штрихи — рисунком в поле 5:2,
+   x от 0 до 1000, y от 0 до 400, как у поля для подписи (static/memo_signature.js): `points` —
+   только целые числа, текста от человека в рисунке нет. Снимок (§4.1) — `picture`, `data:`-адрес
+   PNG, который собрал сервер, в той же рамке. Цвет и толщина линии — memos.css. #}
+{% macro signature_svg(sample, label="Образец подписи") -%}
+{% if sample.picture -%}
+<span class="memo-sample memo-sample-photo"><img src="{{ sample.picture }}" width="{{ sample.width }}" height="{{ sample.height }}" alt="{{ label }}"></span>
+{%- else -%}
 <svg class="memo-sample" viewBox="0 0 1000 400" role="img" aria-label="{{ label }}">
-  {%- for line in points %}<polyline points="{{ line }}"/>{% endfor -%}
+  {%- for line in sample.points %}<polyline points="{{ line }}"/>{% endfor -%}
 </svg>
+{%- endif %}
 {%- endmacro %}
 {# Подпись на печатном листе (§5.1): `ink` — memos_print.signature_ink, рамка рисунка — по
-   самим штрихам, без пустого поля; цвет и толщина линии — memo_print.css. #}
+   самим штрихам, без пустого поля; цвет и толщина линии — memo_print.css. Снимок (§4.1) уже
+   обрезан по чернилам, они того же цвета. #}
 {% macro signature_ink(ink, label) -%}
+{% if ink.picture -%}
+<img src="{{ ink.picture }}" width="{{ ink.width }}" height="{{ ink.height }}" alt="{{ label }}">
+{%- else -%}
 <svg viewBox="{{ ink.box }}" preserveAspectRatio="xMinYMid meet" role="img" aria-label="{{ label }}">
   {%- for line in ink.points %}<polyline points="{{ line }}"/>{% endfor -%}
 </svg>
+{%- endif %}
 {%- endmacro %}

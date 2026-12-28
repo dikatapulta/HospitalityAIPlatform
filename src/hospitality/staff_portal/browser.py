@@ -62,13 +62,24 @@ PAGE_HEADERS: Final[dict[str, str]] = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "strict-origin",
 }
-# Единственное послабление — картинки ещё и `blob:`: предпросмотр выбранного фото
-# (`URL.createObjectURL`). Только две страницы: «Товары и меню» (spec 0038 PR 7,
-# `catalog_photo.js` — до загрузки) и демо «Забытые вещи» (#604,
-# `demo_lost_found.js` — фото не покидает браузер). blob-адрес создаёт только
+# Единственное послабление — картинки ещё и `blob:`, собранные скриптом страницы
+# (`URL.createObjectURL`). Только «Товары и меню» (spec 0038 PR 7, `catalog_photo.js` — фото
+# до загрузки) и демо «Забытые вещи» (#604, `demo_lost_found.js` — фото не покидает браузер);
+# у печати записки с вложениями — своя строка ниже. blob-адрес создаёт только
 # скрипт самой страницы, а скрипт по-прежнему — только файл `/staff/static`;
 # inline и чужие источники закрыты, как везде.
 PHOTO_PREVIEW_PAGE_CSP: Final = "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'"
+
+# Образец подписи с фото (spec 0077 §4.1) лежит в самой странице `data:`-картинкой: отдельного
+# адреса, по которому подпись можно скачать, нет. Только «Моя подпись», карточка записки и её
+# печатный лист; скрипты и остальное закрыты, как везде.
+SIGNATURE_PAGE_CSP: Final = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+
+# Печать записки с вложениями (#1879): на одной странице и листы приложений, которые собрал
+# `memo_print_files.js` (`blob:`), и подписи с фото (`data:`) — нужны оба послабления сразу.
+SIGNATURE_AND_FILES_PAGE_CSP: Final = (
+    "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'"
+)
 
 # Голос «Наставника» (spec 0110 §5): озвучка приходит ответом на POST и играется
 # blob-адресом, который создаёт только `mentor_voice.js`. Только «Тренировка» и «Кодекс» и

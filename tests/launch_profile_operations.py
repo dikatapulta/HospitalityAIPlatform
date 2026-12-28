@@ -215,6 +215,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/api/memos/signature/bind/finish": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/signature/devices/{passkey_id}/revoke": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/signature/sample": (422, 422),
+    "POST /staff/{tenant_slug}/api/memos/signature/sample/photo": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/templates": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/templates/deposit": (422, 422),
     "POST /staff/{tenant_slug}/api/memos/{memo_id:uuid}/ack/begin": (422, 422),
@@ -451,6 +452,10 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/memos/templates": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/attachments/{attachment_id:uuid}": (303, 404),
+    "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/attachments/{attachment_id:uuid}/sheets": (
+        303,
+        404,
+    ),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/edit": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/print": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/supplement": (303, 404),
