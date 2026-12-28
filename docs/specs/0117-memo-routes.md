@@ -7,7 +7,7 @@
   [там же](../founder-review/2026-12-28-pr1888-memo-execution.md), надписи экранов —
   [там же](../founder-review/2026-12-28-pr1882-memo-routes-texts.md), PR 2б —
   [там же](../founder-review/2026-12-28-pr1891-memo-execution-screens.md), PR 3 —
-  [там же](../founder-review/2026-12-28-pr0000-memo-payouts.md).
+  [там же](../founder-review/2026-12-28-pr1896-memo-payouts.md).
 - **Issue:** #1880 — порядки, на которых главный бухгалтер пилотного отеля отметила «Верно», и её правки; слово
   основателя 28.12.2026 «Да, начать».
 - **Меняет:** [spec 0077](0077-staff-memos.md) §3 — кроме очереди этапов есть порядок списком шагов; §14 — «Ждут меня»
