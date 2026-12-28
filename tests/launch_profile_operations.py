@@ -517,6 +517,21 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/timesheet/workers": (303, 404),
     "GET /staff/{tenant_slug}/turnovers": (404, 404),
     "GET /staff/{tenant_slug}/turnovers/fragment": (404, 404),
+    # Welcome-тренинг (spec 0118): на копии `mentor_welcome_enabled` выключен — 404.
+    "GET /staff/{tenant_slug}/welcome": (303, 404),
+    "GET /staff/{tenant_slug}/welcome/now": (303, 404),
+    "GET /staff/{tenant_slug}/welcome/photos/{file_id}": (303, 404),
+    "GET /staff/{tenant_slug}/welcome/start": (303, 404),
+    "GET /staff/{tenant_slug}/welcome/steps/{step_key}": (303, 404),
+    "GET /staff/{tenant_slug}/welcome/test": (303, 404),
+    "GET /staff/{tenant_slug}/welcome/week": (303, 404),
+    "POST /staff/{tenant_slug}/api/welcome/language": (422, 422),
+    "POST /staff/{tenant_slug}/api/welcome/steps/{step_key}/card": (422, 422),
+    "POST /staff/{tenant_slug}/api/welcome/steps/{step_key}/finish": (422, 422),
+    "POST /staff/{tenant_slug}/api/welcome/tasks/{task_key}": (422, 422),
+    "POST /staff/{tenant_slug}/api/welcome/test": (401, 404),
+    "POST /staff/{tenant_slug}/api/welcome/test/answer": (422, 422),
+    "POST /staff/{tenant_slug}/api/welcome/tracks": (422, 422),
     "GET /w/{tenant_slug}/b/{token}": (200, 200),
     # Ввод номера комнаты по ссылке заезда (spec 0101 §4) — той же настройкой выключен.
     # Анкета до заезда (spec 0104): на копии `prearrival` выключен.

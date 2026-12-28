@@ -123,7 +123,9 @@
   флаг раздела «Наставник» `mentor_enabled` (spec 0048 §2; умолчание `false`,
   онбординг переносит прежнее значение) и голоса в нём `mentor_voice_enabled`
   ([spec 0110](../../../docs/specs/0110-mentor-voice.md) §5; так же), «Урока дня» `mentor_lesson_enabled`
-  ([spec 0114](../../../docs/specs/0114-mentor-daily-lesson.md) §2; так же), флаг раздела «Предложить идею» `ideas_enabled`
+  ([spec 0114](../../../docs/specs/0114-mentor-daily-lesson.md) §2; так же), Welcome-тренинг — флаг
+  `mentor_welcome_enabled`, от `mentor_enabled` не зависит, и порог теста `mentor_welcome_pass_percent` (умолчание 80;
+  [spec 0118](../../../docs/specs/0118-mentor-welcome.md) §5, §7; так же — оба), флаг раздела «Предложить идею» `ideas_enabled`
   (spec 0071 §2; так же), выключатель оценок гостя `guest_feedback_enabled`
   (spec 0076 §4.4; так же; включить без `escalation_category_key` не даёт
   валидатор схемы), служебные записки — флаг `memos_enabled`, шаблоны `memo_templates`,
@@ -383,7 +385,8 @@
     тенанта, его читает `load_staff_context`, spec 0041 §2.3; `service_keys`,
     `is_reception`, `is_housekeeping` и `sees_all_services` — службы членства,
     spec 0045, spec 0046; `ai_consents` и `has_ai_consent(recipient)` — отметки
-    согласия этого отеля, суперадмину — всегда `True`, spec 0082 §2.3).
+    согласия этого отеля, суперадмину — всегда `True`, spec 0082 §2.3; `joined_at` —
+    начало членства, по нему Welcome-тренинг узнаёт новичка, spec 0118 §5).
     Готовый контекст берёт из `scope["state"]` (ключ
     `STAFF_CONTEXT_STATE_KEY`) — его кладёт звено резолвера того же запроса
     (`staff_auth.load_staff_context`), поэтому сессия и членство не

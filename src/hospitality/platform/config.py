@@ -56,6 +56,9 @@ from hospitality.platform.config_schema import (
     DEFAULT_MENTOR_EXAM_QUESTION_COUNT as DEFAULT_MENTOR_EXAM_QUESTION_COUNT,
 )
 from hospitality.platform.config_schema import (
+    DEFAULT_MENTOR_WELCOME_PASS_PERCENT as DEFAULT_MENTOR_WELCOME_PASS_PERCENT,
+)
+from hospitality.platform.config_schema import (
     DEFAULT_PMS_SNAPSHOT_INTERVAL_MINUTES as DEFAULT_PMS_SNAPSHOT_INTERVAL_MINUTES,
 )
 from hospitality.platform.config_schema import (

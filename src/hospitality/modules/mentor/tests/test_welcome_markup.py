@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hospitality.modules.mentor.tests.welcome_data import COURSE, DEMO, SERVICES
+from hospitality.modules.mentor.tests.welcome_data import COURSE, DEMO, DEMO_PHOTOS, SERVICES
 from hospitality.modules.mentor.welcome_cards import WelcomeMarkupError
 from hospitality.modules.mentor.welcome_course import (
     WEEK_UNIT,
@@ -30,15 +30,17 @@ def _course(old: str = "", new: str = "") -> WelcomeCourse:
 def test_demo_course_of_the_repository_is_valid() -> None:
     parsed = parse_welcome([("demo_welcome.md", DEMO)], service_names={"fnb": "F&B"})
     course = parsed.course
-    assert [step.key for step in course.steps] == [
-        "hotel",
-        "people",
-        "hall-first-shift",
-        "kitchen-first-shift",
-    ]
-    assert [step.translated for step in course.steps] == [True, False, False, False]
-    # Зал и кухня — одна служба: человек выберет сам (§4).
+    assert [step.key for step in course.steps if step.translated] == ["hotel"]
+    # Пример показывает каждый вид карточки и строки: он же образец менеджеру.
+    cards = [card for step in course.steps for card in step.cards]
+    assert {card.kind for card in cards} == set(CardKind)
+    blocks = [block for card in cards for block in card.ru.blocks]
+    blocks += [block for card in cards for item in card.ru.faq for block in item.steps]
+    assert {block.kind for block in blocks} == set(BlockKind)
+    # Службы у дорожек не названы: кем и где работает, человек ответит сам (§4).
     assert resolve_tracks(course, chosen=None, service_keys=["fnb"]).ask
+    pictures = {path.name for path in DEMO_PHOTOS.iterdir()}
+    assert {ref.name for ref in parsed.photos} == pictures
 
 
 def test_course_tree() -> None:
@@ -127,6 +129,16 @@ def test_files_are_one_text_and_a_restaurant_brings_its_own_track() -> None:
         ("Борис Образцов | Замены |", " | Замены | b.png", 33, "фото без имени"),
         ("О: Сменную обувь.\n", "", 44, "нет ответа «О: …»"),
         ("### Дело. Получил", "### Карточка. Получил", 52, "только дела"),
+        ("Дорожка: Зал | Ресторан", "Дорожка: Зал | | a.png | b", 2, "службы | hall.jpg"),
+        ("Дорожка: Зал | Ресторан", "Дорожка: Зал | | hall.heic", 2, "JPG, PNG или WebP"),
+        ("- пункт\n", "- | пункт\n", 10, "обе части не пусты"),
+        ("- пункт\n", "- 1 | 2 | 3\n", 10, "одна «|»"),
+        ("- пункт\n", f"- {'ж' * 61} | пункт\n", 10, "до 60 знаков"),
+        ("- пункт\n", "Телефон: сто двенадцать | Служба\n", 10, "Телефон: 112 |"),
+        ("| anna.png", "| anna.png | Бар", 32, "дорожки «Бар» нет"),
+        ("О: Сменную обувь.", "- сразу пункт", 46, "ждём строку «О: …»"),
+        ("Ключ: hotel", "Ключ: hotel\nДень: 1", 4, "только у дела"),
+        ("Ключ: uniform", "Ключ: uniform\nДень: 8", 54, "от 1 до 7"),
     ],
 )
 def test_markup_error_names_file_and_line(old: str, new: str, line: int, problem: str) -> None:
@@ -142,6 +154,11 @@ def test_course_needs_a_file_a_title_and_a_step() -> None:
         ([], "нет файла курса .md"),
         ([("a.md", "Дорожка: Зал\n")], "нет строки «Название: …»"),
         ([("a.md", "Название: Курс\n")], "нет ни одного шага"),
+        # Иначе у горничной курс пуст — и «пройден», едва открыт.
+        (
+            [("a.md", COURSE.replace("Ключ: hotel", "Ключ: hotel\nДля: Зал"))],
+            "нет ни одного общего шага",
+        ),
     ):
         with pytest.raises(WelcomeMarkupError, match=problem):
             parse_welcome(files, service_names=SERVICES)
@@ -210,3 +227,123 @@ def test_track_is_asked_when_the_service_does_not_decide() -> None:
     unnamed = _course("Дорожка: Кухня | Кухня", "Дорожка: Кухня")
     assert resolve_tracks(unnamed, chosen=None, service_keys=["housekeeping"]).ask
     assert not resolve_tracks(unnamed, chosen=None, service_keys=["hall"]).ask
+
+
+SHIFT = """Название: Курс
+Приветствие: За полчаса — о главном.
+Фото: lobby.png
+Дорожка: Зал | Ресторан | anna.png
+Дорожка: Кухня | Кухня
+Место: Веранда
+## Шаг. Смена
+Ключ: shift
+### Карточка. Утро
+- 08:45 | Переодеться
+! Не входить без обуви
+Телефон: 112 | Служба спасения
+#### Қазақша. Таң
+- 08:45 | Киім ауыстыру
+! Аяқ киімсіз кірмеңіз
+Телефон: 112 | Құтқару қызметі
+### С чем вы пришли. Вопрос?
+- График | Управляющий, Шеф | До смены
+- Справка | Кадры |
+#### Қазақша. Сұрақ?
+- Кесте | Ауысымға дейін
+- Анықтама
+### Люди. Команда
+- Управляющий | Анна | График | | Зал
+- Шеф | | График | | кухня, Веранда
+- Кадры | | Справки
+### Вопрос — ответ. Опасность
+В: Дым
+О: Выходите.
+- Звоните 101
+! Не лифтом
+В: Порез
+О: Скажите шефу.
+### Можно или нельзя. Вид
++ Часы | Не мешают.
+- Лак | Скалывается.
+## Первая неделя
+### Дело. Форма
+Ключ: uniform
+День: 1
+### Дело. Обход
+Ключ: tour
+"""
+
+
+def test_new_kinds_of_cards_and_lines() -> None:
+    course = _parse(SHIFT).course
+    assert (course.greeting, course.photo) == ("За полчаса — о главном.", "lobby.png")
+    assert [(t.name, t.place, t.photo) for t in course.tracks] == [
+        ("Зал", False, "anna.png"),
+        ("Кухня", False, None),
+        ("Веранда", True, None),
+    ]
+    assert course.image_names == ("lobby.png", "anna.png")
+    text, routes, people, faq, choices = course.steps[0].cards
+    assert [(b.kind, b.label, b.text) for b in text.ru.blocks] == [
+        (BlockKind.ITEM, "08:45", "Переодеться"),
+        (BlockKind.BAN, "", "Не входить без обуви"),
+        (BlockKind.PHONE, "112", "Служба спасения"),
+    ]
+    assert text.kk is not None and text.kk.shape == text.ru.shape
+    assert [(r.question, r.positions, r.note) for r in routes.ru.routes] == [
+        ("График", ("Управляющий", "Шеф"), "До смены"),
+        ("Справка", ("Кадры",), ""),
+    ]
+    # Должность — ключ места, в переводе её не пишут: она та же.
+    assert routes.kk is not None
+    assert [r.positions for r in routes.kk.routes] == [("Управляющий", "Шеф"), ("Кадры",)]
+    assert people.people_tracks == (("Зал",), ("Кухня", "Веранда"), ())
+    assert [[b.kind for b in item.steps] for item in faq.ru.faq] == [
+        [BlockKind.ITEM, BlockKind.BAN],
+        [],
+    ]
+    assert [(c.text, c.allowed, c.why) for c in choices.ru.choices] == [
+        ("Часы", True, "Не мешают."),
+        ("Лак", False, "Скалывается."),
+    ]
+    assert [task.day for task in course.tasks] == [1, None]
+    assert WelcomeCourse.model_validate(course.model_dump(mode="json")) == course
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ("Управляющий, Шеф | До", "Директор | До", "должности «Директор» в карточках «Люди»"),
+        ("- Справка | Кадры |", "- Справка | |", "не сказано, к кому идти"),
+        ("+ Часы | Не мешают.", "+ Часы", "нет объяснения"),
+        ("+ Часы", "Часы", "здесь ждём строки"),
+        ("Телефон: 112 | Құтқару", "Телефон: 113 | Құтқару", "не те же строки"),
+        ("- Кесте | Ауысымға дейін", "- Кесте", "не те же строки"),
+        ("- Анықтама\n", "- Анықтама\n- Тағы\n", "не столько же"),
+        ("- 08:45 | Киім", "- Киім", "не те же строки"),
+    ],
+)
+def test_errors_of_new_kinds(old: str, new: str, problem: str) -> None:
+    assert old in SHIFT
+    with pytest.raises(WelcomeMarkupError, match=problem):
+        _parse(SHIFT.replace(old, new, 1))
+
+
+def test_kazakh_places_keep_floor_and_hours() -> None:
+    """Пустая казахская ячейка там, где русская заполнена, — столовая без этажа и часов."""
+    russian = "- Раздевалка | Минус первый |\n"
+    kazakh = "#### Қазақша. Қайда не бар\n- Асхана | Минус бірінші | 12:00–15:00\n- Киім | {} |\n"
+    assert _course(russian, russian + kazakh.format("Минус бірінші")).steps[1].cards[1].kk
+    with pytest.raises(WelcomeMarkupError, match="не те же строки"):
+        _course(russian, russian + kazakh.format(""))
+
+
+def test_place_is_asked_apart_from_the_job() -> None:
+    course = _parse(SHIFT).course
+    # Занятие известно по службе, место — нет: спросить, а занятие уже отметить.
+    choice = resolve_tracks(course, chosen=None, service_keys=["hall"])
+    assert (choice.tracks, choice.ask) == (("Зал",), True)
+    # Кто не в зале и не на кухне, того о месте работы не спрашивают.
+    choice = resolve_tracks(course, chosen=None, service_keys=["housekeeping"])
+    assert (choice.tracks, choice.ask) == ((), False)
+    assert not resolve_tracks(course, chosen=["Зал"], service_keys=["hall"]).ask

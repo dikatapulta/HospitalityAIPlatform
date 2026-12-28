@@ -23,6 +23,7 @@ from hospitality.modules.mentor.api import (
 from hospitality.modules.mentor.tests.conftest import make_user
 
 DEMO = (Path(tools.__file__).parent / "demo_welcome.md").read_text(encoding="utf-8")
+DEMO_PHOTOS = Path(tools.__file__).parent / "demo_welcome_photos"
 SERVICES = {"hall": "Ресторан", "kitchen": "Кухня", "housekeeping": "Хаускипинг"}
 JOINED = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
 

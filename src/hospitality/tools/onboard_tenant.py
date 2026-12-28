@@ -72,6 +72,7 @@ from hospitality.platform.config import (
     DEFAULT_GUEST_REMINDER_RAISE_AFTER,
     DEFAULT_MENTOR_EXAM_PASS_PERCENT,
     DEFAULT_MENTOR_EXAM_QUESTION_COUNT,
+    DEFAULT_MENTOR_WELCOME_PASS_PERCENT,
     DEFAULT_PMS_SNAPSHOT_INTERVAL_MINUTES,
     DEFAULT_STAY_AUTO_CHECKOUT_GRACE_HOURS,
     DEFAULT_STAY_CHECKOUT_HOUR,
@@ -264,7 +265,8 @@ def build_config(
     города `city_guide_enabled` (spec 0085 §5), флаг раздела
     «Наставник» `mentor_enabled` (spec 0048 §2) с настройками его экзамена (§12) и голосом
     `mentor_voice_enabled` (spec 0110 §5), уроком дня `mentor_lesson_enabled` (spec 0114 §2)
-    и казахским языком `mentor_kazakh_enabled` (spec 0116 §2), флаг
+    и казахским языком `mentor_kazakh_enabled` (spec 0116 §2), Welcome-тренинг —
+    `mentor_welcome_enabled` с порогом теста `mentor_welcome_pass_percent` (spec 0118), флаг
     раздела «Предложить идею» `ideas_enabled` (spec 0071 §2), выключатель оценок
     гостя `guest_feedback_enabled` (spec 0076 §4.4), служебные записки — флаг
     `memos_enabled`, шаблоны, срок хранения, праздники, час утреннего уведомления, логотип
@@ -388,6 +390,12 @@ def build_config(
             mentor_voice_enabled=previous.mentor_voice_enabled if previous else False,
             mentor_lesson_enabled=previous.mentor_lesson_enabled if previous else False,
             mentor_kazakh_enabled=previous.mentor_kazakh_enabled if previous else False,
+            mentor_welcome_enabled=previous.mentor_welcome_enabled if previous else False,
+            mentor_welcome_pass_percent=(
+                previous.mentor_welcome_pass_percent
+                if previous
+                else DEFAULT_MENTOR_WELCOME_PASS_PERCENT
+            ),
             mentor_exam_question_count=(
                 previous.mentor_exam_question_count
                 if previous

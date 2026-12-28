@@ -51,6 +51,7 @@ from hospitality.staff_portal import (
     queue_filters,
     scope,
     shell,
+    welcome,
 )
 
 # Потолок среза открытых заявок — тот же, что у ленты очереди: число на карточке
@@ -77,6 +78,7 @@ _QUICK_KEYS: Final = (
     "catalog",
     "act_requests",
     "mentor",
+    "welcome",
     "mentor_link",
     "codex_link",
     "model_3d_link",
@@ -161,6 +163,7 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
     if "requests" not in nav:
         return await _without_queue(staff, config, local_now, nav)
 
+    hero = await _hero(staff, config, local_now, nav)
     # Категории нужны раньше заявок, только если очередь режется по службам.
     categories = None if staff.sees_all_services else await requests_api.list_categories()
     allowed = None if categories is None else scope.allowed_category_ids(staff, categories)
@@ -215,7 +218,7 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
         if urgent
         else _summary(tracked, len(overdue_ids), len(requests))
     )
-    return _hero(staff, config, local_now, nav) | {
+    return hero | {
         "summary": None if no_services else summary,
         "new_request_href": f"{queue_href}/new",
         "requests_card": home_cards.requests_card(
@@ -253,19 +256,21 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
     }
 
 
-def _hero(
+async def _hero(
     staff: StaffContext,
     config: TenantConfig | None,
     local_now: datetime,
     nav: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    """Шапка главной — одна с очередью в наборе отеля и без неё."""
+    """Шапка главной — одна с очередью в наборе отеля и без неё; под ней первой карточкой —
+    непройденный Welcome-тренинг (spec 0118 §5)."""
     return {
         "tenant_name": staff.tenant_name,
         "greeting": greeting(local_now.hour if config is not None else None),
         "first_name": first_name(staff.display_name),
         "date_label": date_label(local_now.date()) if config is not None else None,
         "escalation_notice": _escalation_notice(staff, config),
+        "welcome_card": await welcome.home_card(staff, config),
         "handover_href": nav["handover"]["href"] if "handover" in nav else None,
     }
 
@@ -296,7 +301,7 @@ async def _without_queue(
 ) -> dict[str, Any]:
     """Главная отеля без очереди в наборе (spec 0087 §4): карточки открытых разделов и
     список «Разделы» вместо быстрых действий — иначе страница была бы из одного приветствия."""
-    return _hero(staff, config, local_now, nav) | {
+    return await _hero(staff, config, local_now, nav) | {
         "summary": None,
         "new_request_href": None,
         "queue_href": None,

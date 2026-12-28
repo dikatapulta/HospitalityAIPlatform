@@ -30,6 +30,7 @@ from hospitality.staff_portal import (
     stats,
     timesheet,
     turnovers,
+    welcome,
 )
 
 
@@ -63,6 +64,8 @@ SECTIONS: Final[tuple[SectionEntry, ...]] = (
     SectionEntry(CabinetSection.CATALOG, "/catalog", "Товары и меню", "tray"),
     SectionEntry(CabinetSection.ACT_REQUESTS, "/act-requests", "Документы для АВР", "doc"),
     SectionEntry(CabinetSection.MENTOR, "/mentor", "Наставник", "chat"),
+    # Курс новичка (spec 0118): у кого открыт «Наставник» — вкладкой в нём (`shell.nav_items`).
+    SectionEntry(CabinetSection.WELCOME, "/welcome", welcome.NAV_TITLE, "user-plus"),
     # Демо-ссылки к показу 05.11 (#628): адрес — из настроек (`external_url`).
     SectionEntry(CabinetSection.MENTOR_LINK, "", "Наставник", "chat", demo=True, external=True),
     SectionEntry(CabinetSection.CODEX_LINK, "", "Кодекс отеля", "book", demo=True, external=True),
@@ -138,6 +141,7 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         CabinetSection.CATALOG: catalog.room_service_on(config),
         CabinetSection.ACT_REQUESTS: settings.enable_guest_documents,
         CabinetSection.MENTOR: mentor.section_on(config),
+        CabinetSection.WELCOME: welcome.section_on(config),
         # Демо-ссылки нет, когда у отеля включён настоящий раздел.
         CabinetSection.MENTOR_LINK: bool(settings.demo_mentor_url)
         and not mentor.section_on(config),

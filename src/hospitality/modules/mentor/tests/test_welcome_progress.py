@@ -18,6 +18,7 @@ from hospitality.modules.mentor.api import (
     is_welcome_due,
     mark_welcome_task,
     open_welcome,
+    read_welcome,
     read_welcome_step,
     save_welcome_card,
     set_welcome_newcomers_since,
@@ -127,7 +128,7 @@ async def test_track_is_asked_once_and_opens_own_steps(two_tenants: Tenants) -> 
         await upload(SHARED)
         learner = await newcomer("hall")
         course = await pass_steps(learner, ["hotel"])
-        assert (course.ask_track, course.all_tracks) == (True, ("Зал", "Кухня"))
+        assert course.ask_track and [o.name for o in course.track_options] == ["Зал", "Кухня"]
         assert [s.key for s in course.steps] == ["hotel"]
         assert not course.test.open and course.passed_at is None
         with pytest.raises(AppError):
@@ -214,3 +215,48 @@ async def test_erased_staff_progress_is_deleted(two_tenants: Tenants) -> None:
         gone, kept = await welcome_overview([erased, other])
         assert (gone.started_at, gone.steps_done, gone.tasks_done) == (None, 0, 0)
         assert (kept.steps_done, kept.tasks_done) == (2, 1)
+
+
+async def test_reading_for_home_marks_nothing(two_tenants: Tenants) -> None:
+    """«Главная» и вход читают курс, не открывая его: «начат» ставит только сам раздел."""
+    with tenant_context(two_tenants[0]):
+        learner = await newcomer("hall")
+        assert await read_welcome(learner) is None  # курса нет — не ошибка
+        await upload()
+        course = await read_welcome(learner)
+        assert course is not None and course.started_at is None
+        assert (await open_welcome(learner)).started_at is not None
+
+
+async def test_own_people_place_and_the_one_to_go_to(two_tenants: Tenants) -> None:
+    """«С чем вы пришли» ведёт к одному: к своему, иначе к общему, иначе к первому (§3)."""
+    extra = """### С чем вы пришли. С чем?
+- График | Шеф, Управляющий | До смены
+- Замена | Шеф, Старший смены |
+### Места. Рестораны
+- Терраса | Второй |
+- Веранда | Первый |
+### Тест. Сколько ждут"""
+    text = (
+        COURSE.replace("| График | anna.png", "| График | anna.png | Зал")
+        .replace("- Старший смены |", "- Шеф | Вера Выдуманная | Меню | | Кухня\n- Старший смены |")
+        .replace("### Тест. Сколько ждут", extra)
+        .replace("Дорожка: Кухня | Кухня", "Дорожка: Кухня | Кухня\nМесто: Веранда")
+    )
+    with tenant_context(two_tenants[0]):
+        await upload(text)
+        learner = await newcomer("hall")
+        assert (await open_welcome(learner)).ask_track  # место по службе не узнать
+        await choose_welcome_tracks(learner, ["Зал", "Веранда"])
+        people, _, routes, places = (await read_welcome_step(learner, "hall")).cards
+        assert [(p.position, p.mine) for p in people.people] == [
+            ("Управляющий", True),
+            ("Шеф", False),
+            ("Старший смены", False),
+        ]
+        assert [(r.person.full_name, r.note) for r in routes.routes] == [
+            ("Анна Примерова", "До смены"),  # свой человек, хотя назван вторым
+            ("Борис Образцов", ""),  # своего нет — общий, а не чужой шеф
+        ]
+        assert routes.routes[0].person.photo_file_id == people.people[0].photo_file_id
+        assert [(p.name, p.mine) for p in places.places] == [("Терраса", False), ("Веранда", True)]

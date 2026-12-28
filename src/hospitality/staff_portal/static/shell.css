@@ -265,9 +265,10 @@ a.app-hotel:hover { background: var(--row-hover); }
    * в шапке страницы (очередь — та же «Новая заявка»), «+» тоже не нужна.
    * 3D-витрина — «+» ложилась на кнопки видов и помощника у правого края (#841).
    * «Обзор» — «+» ложилась на карточки сводки, «Новая заявка» там в шапке (#852).
-   * Записка с действиями — на месте «+» плавающая панель (#1683). */
+   * Записка с действиями — на месте «+» плавающая панель (#1683), в Welcome-тренинге — кнопки
+   * «Назад» и следующего шага (spec 0118). */
   body:has(.checkin-actions, .page-head > .report-form, .page-head > .btn-primary, .cat-head-actions,
-    .floors-board, [data-invite-form], [data-showroom-admin], .memo-dock,
+    .floors-board, [data-invite-form], [data-showroom-admin], .memo-dock, .page-welcome,
     .home-actions-cap > .btn-primary) .app-fab { display: none; }
   /* Пока печатают, нижней панели и «+» нет, как в обычных приложениях (#1804): при открытой
    * клавиатуре iPhone считает `fixed` от низа страницы под ней, и они гуляли посреди текста.

@@ -4,17 +4,28 @@
 имени как один текст; пример целиком — `tools/demo_welcome.md`:
 
   Название: …              до первого заголовка файла; одно на курс
-  Дорожка: Зал | Ресторан  там же; после «|» — службы отеля через запятую, необязательно
+  Приветствие: …           там же, под названием на экране начала; необязательно
+  Фото: lobby.jpg          там же, фото экрана начала; необязательно
+  Дорожка: Зал | Ресторан | hall.jpg   кем работает; после «|» — службы отеля через запятую и
+                           фото, оба необязательны
+  Место: Ресторан «Пример» | Ресторан  где работает; строка та же, вопрос новичку — отдельный
   ## Шаг. …                шаг; строками под ним — Ключ: hotel (латиницей, обязательно),
-                           Для: Зал, Кухня (нет — всем), Қазақша: … (название по-казахски)
-  ### Карточка. …          абзацы, «- пункт», «Запомни: …», «Фото: lobby.jpg»
-  ### Люди. …              «- Должность | Имя Фамилия | С чем обращаться | photo.jpg»
+                           Для: Зал, Кухня (дорожки и места; нет — всем), Қазақша: … (название
+                           по-казахски)
+  ### Карточка. …          абзацы, «- пункт», «- 08:45 | пункт с колонкой», «! чего не делать»,
+                           «Запомни: …», «Телефон: 112 | чей», «Фото: lobby.jpg»
+  ### Люди. …              «- Должность | Имя Фамилия | С чем обращаться | photo.jpg | Зал»;
+                           последнее — чей это человек, нет — общий
   ### Места. …             «- Название | Этаж | Часы | photo.jpg»
-  ### Вопрос — ответ. …    «В: …» и «О: …» парами
+  ### Вопрос — ответ. …    «В: …» и «О: …» парами; под «О:» — «- пункт» и «! чего не делать»
+  ### С чем вы пришли. …   «- Вопрос | Должность из «Люди» этого шага | Что сделать»; должностей
+                           через запятую несколько — человек увидит свою
+  ### Можно или нельзя. …  «+ Часы | почему можно» и «- Яркий лак | почему нельзя»
   ### Тест. …              вопрос теста: «+ верный», «- неверный», «Почему: …»
-  #### Қазақша. …          казахский текст карточки или вопроса выше: те же строки без имён и
-                           фото; «Есте сақта:», «С:» и «Ж:», «Неге:»
-  ## Первая неделя         список дел, каждое — «### Дело. …» с «Ключ:», «Для:», «Қазақша:»
+  #### Қазақша. …          казахский текст карточки или вопроса выше: те же строки без имён,
+                           должностей и фото; «Есте сақта:», «С:» и «Ж:», «Неге:»
+  ## Первая неделя         список дел, каждое — «### Дело. …» с «Ключ:», «День: 1», «Для:»,
+                           «Қазақша:»
 
 Ошибка — `WelcomeMarkupError` с файлом и строкой. Содержимое карточек — `welcome_cards.py`.
 """
@@ -31,9 +42,11 @@ from hospitality.modules.mentor.welcome_cards import (
     Line,
     PersonSeed,
     PhotoRef,
+    RouteRef,
     WelcomeMarkupError,
     parse_card,
     parse_question,
+    photo_ref,
 )
 from hospitality.modules.mentor.welcome_course import (
     WEEK_UNIT,
@@ -52,17 +65,28 @@ MAX_QUESTIONS: Final = 100
 MAX_TASKS: Final = 60
 MAX_TRACKS: Final = 20
 MAX_TITLE_CHARS: Final = 150
+MAX_GREETING_CHARS: Final = 400
+WEEK_DAYS: Final = 7
 
 _HEADING = re.compile(r"^(#+)\s*(.*)$")
 _STEP = re.compile(r"^Шаг\.\s+(.+)$")
 _WEEK = re.compile(r"^Первая неделя\.?$")
 _TASK = re.compile(r"^Дело\.\s+(.+)$")
-_BLOCK = re.compile(r"^(Карточка|Люди|Места|Вопрос\s*[-–—]\s*ответ|Тест)\.\s+(.+)$")
+_BLOCK = re.compile(
+    r"^(Карточка|Люди|Места|Вопрос\s*[-–—]\s*ответ|С чем вы пришли|Можно или нельзя|Тест)"
+    r"\.\s+(.+)$"
+)
 _KAZAKH = re.compile(r"^Қазақша\.\s+(.+)$")
-_ATTRIBUTE = re.compile(r"^(Ключ|Для|Қазақша):\s*(.*)$")
-_HEADER = re.compile(r"^(Название|Дорожка):\s*(.*)$")
+_ATTRIBUTE = re.compile(r"^(Ключ|Для|Қазақша|День):\s*(.*)$")
+_HEADER = re.compile(r"^(Название|Приветствие|Фото|Дорожка|Место):\s*(.*)$")
 _KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-_KINDS: Final = {"Карточка": CardKind.TEXT, "Люди": CardKind.PEOPLE, "Места": CardKind.PLACES}
+_KINDS: Final = {
+    "Карточка": CardKind.TEXT,
+    "Люди": CardKind.PEOPLE,
+    "Места": CardKind.PLACES,
+    "С чем вы пришли": CardKind.ROUTES,
+    "Можно или нельзя": CardKind.CHOICES,
+}
 
 
 @dataclass
@@ -131,6 +155,8 @@ class _Parser:
         self._services = {name.strip().casefold(): key for key, name in service_names.items()}
         self._service_names = tuple(service_names.values())
         self._title = ""
+        self._greeting = ""
+        self._photo: str | None = None
         self._tracks: dict[str, Track] = {}  # по названию без учёта регистра
         self._steps: list[Step] = []
         self._tasks: list[WeekTask] = []
@@ -151,8 +177,13 @@ class _Parser:
             raise WelcomeMarkupError("—", 0, "в курсе нет строки «Название: …»")
         if not self._steps:
             raise WelcomeMarkupError("—", 0, "в курсе нет ни одного шага («## Шаг. Название»)")
+        if all(step.tracks for step in self._steps):
+            # Иначе у сотрудника вне дорожек курс пуст и «пройден», едва открыт (§5).
+            raise WelcomeMarkupError("—", 0, "нет ни одного общего шага — без строки «Для:»")
         course = WelcomeCourse(
             title=self._title,
+            greeting=self._greeting,
+            photo=self._photo,
             tracks=tuple(self._tracks.values()),
             steps=tuple(self._steps),
             tasks=tuple(self._tasks),
@@ -162,22 +193,47 @@ class _Parser:
     def add_header(self, line: Line) -> None:
         header = _HEADER.match(line.text)
         if header is None:
-            line.fail("до первого «##» ждём строки «Название: …» и «Дорожка: …»")
-        value = header.group(2).strip()
-        if header.group(1) == "Название":
+            line.fail(
+                "до первого «##» ждём строки «Название: …», «Приветствие: …», «Фото: …», "
+                "«Дорожка: …» и «Место: …»"
+            )
+        name, value = header.group(1), header.group(2).strip()
+        if name in ("Дорожка", "Место"):
+            self._add_track(line, value, place=name == "Место")
+        elif name == "Название":
             if self._title:
                 line.fail("у курса второе «Название:»")
             self._title = _title(line, value)
-            return
-        name, _, services = value.partition("|")
+        elif name == "Приветствие":
+            if self._greeting:
+                line.fail("у курса второе «Приветствие:»")
+            self._greeting = _title(line, value, MAX_GREETING_CHARS)
+        else:
+            if self._photo is not None:
+                line.fail("у начала курса второе «Фото:»")
+            self._photo = self._take_photo(line, value)
+
+    def _add_track(self, line: Line, value: str, *, place: bool) -> None:
+        name, services, photo, *extra = [*(cell.strip() for cell in value.split("|")), "", ""][:4]
         name = _title(line, name)
+        if any(extra):
+            line.fail("строка — «Дорожка: Зал | службы | hall.jpg»")
         if name.casefold() in self._tracks:
             line.fail(f"дорожка «{name}» уже объявлена")
         if "," in name:
             line.fail("в названии дорожки не бывает запятой: ею разделяют дорожки в «Для:»")
         _limit(line, len(self._tracks), MAX_TRACKS, "дорожек")
-        keys = tuple(self._service_key(line, service) for service in _names(services))
-        self._tracks[name.casefold()] = Track(name=name, service_keys=keys)
+        self._tracks[name.casefold()] = Track(
+            name=name,
+            service_keys=tuple(self._service_key(line, service) for service in _names(services)),
+            place=place,
+            photo=self._take_photo(line, photo) if photo else None,
+        )
+
+    def _take_photo(self, line: Line, value: str) -> str:
+        ref = photo_ref(line, value)
+        self._photos.append(ref)
+        return ref.name
 
     def _service_key(self, line: Line, name: str) -> str:
         key = self._services.get(name.casefold())
@@ -187,16 +243,20 @@ class _Parser:
 
     def _add_step(self, node: _Node, title: str) -> None:
         _limit(node.line, len(self._steps), MAX_STEPS, "шагов")
-        key, tracks, title_kk = self._attributes(node)
+        key, tracks, title_kk, day = self._attributes(node)
+        if day is not None:
+            node.line.fail("строка «День:» бывает только у дела первой недели")
         cards: list[Card] = []
         questions: list[Question] = []
-        positions: set[str] = set()
+        positions: dict[str, str] = {}
+        routes: list[RouteRef] = []
         for child in node.children:
             block = _BLOCK.match(child.line.text)
             if block is None:
                 child.line.fail(
                     "в шаге бывают «### Карточка.», «### Люди.», «### Места.», "
-                    "«### Вопрос — ответ.» и «### Тест.» с названием"
+                    "«### Вопрос — ответ.», «### С чем вы пришли.», «### Можно или нельзя.» "
+                    "и «### Тест.» с названием"
                 )
             title_line = Line(child.line.file, child.line.number, block.group(2).strip())
             kazakh = _kazakh(child)
@@ -205,17 +265,21 @@ class _Parser:
                 continue
             _title(title_line, title_line.text)
             kind = _KINDS.get(block.group(1), CardKind.FAQ)
-            parsed = parse_card(kind, title_line, child.body, kazakh)
+            parsed = parse_card(kind, title_line, child.body, kazakh, track_names=self._track_names)
             for person in parsed.people:
                 if person.position.casefold() in positions:
                     person.line.fail(f"должность «{person.position}» в этом шаге уже есть")
-                positions.add(person.position.casefold())
+                positions[person.position.casefold()] = person.position
                 self._people.append(person.of_step(key))
+            routes += parsed.routes
             self._photos += parsed.photos
             _limit(child.line, len(cards), MAX_CARDS_IN_STEP, "карточек в шаге")
             cards.append(parsed.card)
         if not cards:
             node.line.fail("в шаге нет ни одной карточки")
+        for route in routes:
+            if positions.get(route.position.casefold()) != route.position:
+                route.line.fail(f"должности «{route.position}» в карточках «Люди» этого шага нет")
         total = sum(len(step.questions) for step in self._steps) + len(questions)
         _limit(node.line, total - 1, MAX_QUESTIONS, "вопросов теста")
         self._steps.append(
@@ -240,17 +304,20 @@ class _Parser:
                 child.children[0].line.fail("у дела перевод — строкой «Қазақша: …»")
             _limit(child.line, len(self._tasks), MAX_TASKS, "дел")
             title = _title(child.line, task.group(1))
-            key, tracks, title_kk = self._attributes(child)
-            self._tasks.append(WeekTask(key=key, title=title, title_kk=title_kk, tracks=tracks))
+            key, tracks, title_kk, day = self._attributes(child)
+            self._tasks.append(
+                WeekTask(key=key, title=title, title_kk=title_kk, tracks=tracks, day=day)
+            )
 
-    def _attributes(self, node: _Node) -> tuple[str, tuple[str, ...], str | None]:
-        """Строки «Ключ:», «Для:», «Қазақша:» под заголовком шага или дела."""
+    def _attributes(self, node: _Node) -> tuple[str, tuple[str, ...], str | None, int | None]:
+        """Строки «Ключ:», «Для:», «Қазақша:», «День:» под заголовком шага или дела."""
         values: dict[str, str] = {}
         tracks: tuple[str, ...] = ()
+        day: int | None = None
         for line in node.body:
             attribute = _ATTRIBUTE.match(line.text)
             if attribute is None:
-                line.fail("под этим заголовком — только «Ключ:», «Для:» и «Қазақша:»")
+                line.fail("под этим заголовком — только «Ключ:», «Для:», «Қазақша:» и «День:»")
             name, value = attribute.group(1), attribute.group(2).strip()
             if name in values:
                 line.fail(f"вторая строка «{name}:»")
@@ -258,16 +325,24 @@ class _Parser:
             if name == "Ключ":
                 self._take_key(line, value)
             elif name == "Для":
-                tracks = tuple(self._track(line, track) for track in _names(value))
+                tracks = self._track_names(line, value)
+            elif name == "День":
+                if value not in {str(number) for number in range(1, WEEK_DAYS + 1)}:
+                    line.fail(f"день — число от 1 до {WEEK_DAYS}")
+                day = int(value)
         if "Ключ" not in values:
             node.line.fail("нет строки «Ключ: …» — короткого слова латиницей")
-        return values["Ключ"], tracks, values.get("Қазақша")
+        return values["Ключ"], tracks, values.get("Қазақша"), day
 
-    def _track(self, line: Line, name: str) -> str:
-        track = self._tracks.get(name.casefold())
-        if track is None:
-            line.fail(f"дорожки «{name}» нет — объявите её строкой «Дорожка: {name}»")
-        return track.name
+    def _track_names(self, line: Line, value: str) -> tuple[str, ...]:
+        """«Зал, Кухня» → названия дорожек и мест, как они объявлены."""
+        names: list[str] = []
+        for name in _names(value):
+            track = self._tracks.get(name.casefold())
+            if track is None:
+                line.fail(f"дорожки «{name}» нет — объявите её строкой «Дорожка: {name}»")
+            names.append(track.name)
+        return tuple(names)
 
     def _take_key(self, line: Line, key: str) -> None:
         if not _KEY.match(key):
@@ -294,12 +369,12 @@ def _names(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(name.strip() for name in value.split(",") if name.strip()))
 
 
-def _title(line: Line, value: str) -> str:
+def _title(line: Line, value: str, limit: int = MAX_TITLE_CHARS) -> str:
     value = value.strip()
     if not value:
         line.fail("после двоеточия пусто")
-    if len(value) > MAX_TITLE_CHARS:
-        line.fail(f"длиннее {MAX_TITLE_CHARS} знаков — сократите")
+    if len(value) > limit:
+        line.fail(f"длиннее {limit} знаков — сократите")
     return value
 
 

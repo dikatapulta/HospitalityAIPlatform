@@ -208,8 +208,10 @@ async def accept_invite(run: Run, client: AsyncClient, invite_path: str, passwor
     accepted = await client.post(
         invite_path, data={"password": password}, headers={"origin": run.origin}
     )
+    # Новичка вход ведёт в Welcome-тренинг, если он у отеля идёт (spec 0118 §5).
+    landings = (f"{run.home}/requests", f"{run.home}/welcome/now")
     expect(
-        accepted.status_code == 303 and accepted.headers.get("location") == f"{run.home}/requests",
+        accepted.status_code == 303 and accepted.headers.get("location") in landings,
         f"принятие — {accepted.status_code} {accepted.headers.get('location')}",
     )
 

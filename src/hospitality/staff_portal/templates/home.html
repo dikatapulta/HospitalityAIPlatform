@@ -5,6 +5,8 @@
      каркаса — data-new-request-open, #636) и «Передать смену» (handover_href — только у кого
      открыт раздел): на компьютере капсулой справа наверху, при прокрутке остаётся на виду
      (#1682), на телефоне — под приветствием, «+» каркаса здесь нет (#852);
+   - welcome_card — непройденный Welcome-тренинг (spec 0118 §5): только пока курс назначен,
+     первой карточкой; ведёт туда, где сотрудник остановился;
    - escalation_notice — плашка менеджеру «не выбрана служба эскалаций» (#786);
    - карточка есть только у того, кому открыт её раздел (иначе None): day_card — заезды и
      выезды дня; requests_card — открытые, новые, в работе (число выбирает вкладку ниже) и
@@ -45,6 +47,14 @@
 {% endif %}
 
 {% if escalation_notice %}<div class="card notice notice-warn" role="note" data-escalation-notice>{{ icon("warn") }}<p><strong>{{ escalation_notice.title }}</strong> {{ escalation_notice.text }}</p></div>{% endif %}
+
+{% if welcome_card %}
+<a class="card home-welcome" href="{{ welcome_card.href }}" data-welcome-card>
+  <span class="home-qa-icon home-qa-icon-accent" aria-hidden="true">{{ icon("user-plus", 20) }}</span>
+  <span class="home-grow"><strong>{{ welcome_card.title }} · {{ welcome_card.progress }}</strong>{% if welcome_card.name %}<span class="home-panel-sub">{{ welcome_card.name }}</span>{% endif %}</span>
+  {{ icon("arrow", 18) }}
+</a>
+{% endif %}
 
 {% if day_card or requests_card %}
 <section class="home-top" aria-label="Сводка смены">
