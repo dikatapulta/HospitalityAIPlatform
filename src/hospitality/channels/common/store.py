@@ -182,9 +182,10 @@ async def record_consent(conversation_id: uuid.UUID, consent_version: str) -> No
 async def load_pending_action(conversation_id: uuid.UUID) -> dict[str, Any] | None:
     """Прочитать состояние гейта P-9 диалога (Task 0017); None — ожидания нет."""
     async with session_scope() as session:
-        return await session.scalar(
+        pending: dict[str, Any] | None = await session.scalar(
             select(Conversation.pending_action).where(Conversation.id == conversation_id)
         )
+    return pending
 
 
 async def set_pending_action(

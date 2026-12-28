@@ -76,13 +76,10 @@ async def quiz_stats_since(*, user_ids: Collection[uuid.UUID]) -> datetime | Non
     if not user_ids:
         return None
     async with session_scope() as session:
-        return cast(
-            "datetime | None",
-            await session.scalar(
-                select(func.min(MentorQuizAnswer.created_at)).where(
-                    MentorQuizAnswer.user_id.in_(user_ids)
-                )
-            ),
+        return await session.scalar(
+            select(func.min(MentorQuizAnswer.created_at)).where(
+                MentorQuizAnswer.user_id.in_(user_ids)
+            )
         )
 
 

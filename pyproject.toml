@@ -320,7 +320,7 @@ layers = [
 # самого модуля: production-код `modules/` слой `channels/` не импортирует (Task
 # 0016 подключил первый канал в composition root). Игнор снимает ложное
 # «modules -> channels» через app именно для тестовых импортов корня.
-ignore_imports = ["hospitality.modules.*.tests.* -> hospitality.app"]
+ignored_imports = ["hospitality.modules.*.tests.* -> hospitality.app"]
 
 # Контракт 2 — integrations подключает только composition root (P-3, §5.1):
 # ни kernel, ни доменные модули, ни ai/channels не импортируют адаптеры —
@@ -346,7 +346,7 @@ forbidden_modules = ["hospitality.integrations"]
 # HTTP-тесты модулей, каналов и кабинета импортируют create_app (полный стек),
 # а тот с spec 0047 подключает адаптер хранилища файлов — импорт ТЕСТА, а не
 # самого модуля; тот же игнор, что в контрактах 1 и 7.
-ignore_imports = [
+ignored_imports = [
     "hospitality.modules.*.tests.* -> hospitality.app",
     "hospitality.channels.*.tests.* -> hospitality.app",
     "hospitality.staff_portal.tests.* -> hospitality.app",
@@ -467,10 +467,11 @@ forbidden_modules = ["anthropic", "openai"]
 # Контракт 5 — внутренности доменного модуля приватны, вход только через api.py
 # (§5.2, R-5; появился с первым модулем — requests, Task 0012).
 # ОБЯЗАННОСТИ при развитии modules/: каждый новый доменный модуль добавляет
-# СВОИ внутренние файлы в forbidden_modules И сам добавляется в source_modules
+# СВОИ внутренние файлы в forbidden_modules, сам добавляется в source_modules
 # (сосед-модуль тоже не лезет в чужие внутренности, §5.1: «публичные API друг
-# друга»). tests модуля в forbidden не входят: их не импортирует никто.
-# Обе обязанности проверяет мета-тест tests/test_import_contracts.py (#328):
+# друга») И получает строку в allowed_imports — свои внутренности ему открыты.
+# tests модуля в forbidden не входят: их не импортирует никто.
+# Все три обязанности проверяет мета-тест tests/test_import_contracts.py (#328):
 # внутренний файл или модуль без записи здесь валит CI, а не ждёт ревью.
 [[tool.importlinter.contracts]]
 name = "Module internals are private, entry via api.py (FOUNDATION 5.2, R-5)"
@@ -489,8 +490,7 @@ source_modules = [
     # которой понадобится доменный модуль, доступен только его api.py.
     "hospitality.preflight",
     # Доменные модули — друг другу соседи (§5.1). Свои внутренности модулю
-    # доступны: пару «модуль → его же подмодуль» import-linter пропускает сам
-    # (перекрытие source и forbidden, as_packages по умолчанию).
+    # открывает allowed_imports ниже.
     "hospitality.modules.billing",
     "hospitality.modules.budgets",
     "hospitality.modules.concierge",
@@ -509,6 +509,28 @@ source_modules = [
     "hospitality.modules.showroom",
     "hospitality.modules.table_booking",
     "hospitality.modules.timesheet",
+]
+# Свои внутренности модулю доступны. С 2.18 import-linter проверяет и пару «модуль →
+# его же подмодуль» (раньше пропускал сам), поэтому она названа явно.
+allowed_imports = [
+    "hospitality.modules.billing.** -> hospitality.modules.billing.**",
+    "hospitality.modules.budgets.** -> hospitality.modules.budgets.**",
+    "hospitality.modules.concierge.** -> hospitality.modules.concierge.**",
+    "hospitality.modules.documents.** -> hospitality.modules.documents.**",
+    "hospitality.modules.feedback.** -> hospitality.modules.feedback.**",
+    "hospitality.modules.guests.** -> hospitality.modules.guests.**",
+    "hospitality.modules.housekeeping.** -> hospitality.modules.housekeeping.**",
+    "hospitality.modules.memos.** -> hospitality.modules.memos.**",
+    "hospitality.modules.mentor.** -> hospitality.modules.mentor.**",
+    "hospitality.modules.payments.** -> hospitality.modules.payments.**",
+    "hospitality.modules.prearrival.** -> hospitality.modules.prearrival.**",
+    "hospitality.modules.requests.** -> hospitality.modules.requests.**",
+    "hospitality.modules.room_service.** -> hospitality.modules.room_service.**",
+    "hospitality.modules.sales.** -> hospitality.modules.sales.**",
+    "hospitality.modules.shift_handover.** -> hospitality.modules.shift_handover.**",
+    "hospitality.modules.showroom.** -> hospitality.modules.showroom.**",
+    "hospitality.modules.table_booking.** -> hospitality.modules.table_booking.**",
+    "hospitality.modules.timesheet.** -> hospitality.modules.timesheet.**",
 ]
 forbidden_modules = [
     "hospitality.modules.billing.export",
@@ -915,7 +937,7 @@ forbidden_modules = ["hospitality.staff_portal"]
 # импорт ТЕСТА, а не самого модуля; тот же игнор, что в контракте 1.
 # Воркер — второй composition root: рассылка пуша (spec 0050 §6) строит тот же
 # ответ сигнала, что вкладка кабинета, — только этот модуль, не роутер.
-ignore_imports = [
+ignored_imports = [
     "hospitality.modules.*.tests.* -> hospitality.app",
     "hospitality.channels.*.tests.* -> hospitality.app",
     "hospitality.worker -> hospitality.staff_portal.push_sweep",

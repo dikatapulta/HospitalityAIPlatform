@@ -124,7 +124,7 @@ async def _spent_rows(
         )
     ):
         rows.append(_Spent(department_id, article_id, *purchase_split(state, amount, on_it)))
-    for department_id, article_id, total in await session.execute(
+    for paid_department_id, paid_article_id, total in await session.execute(
         select(ExpenseFact.department_id, ExpenseFact.article_id, func.sum(ExpenseFact.amount))
         .where(
             ExpenseFact.state == ExpenseState.DEPARTMENT,
@@ -133,8 +133,8 @@ async def _spent_rows(
         )
         .group_by(ExpenseFact.department_id, ExpenseFact.article_id)
     ):
-        if department_id is not None:
-            rows.append(_Spent(department_id, article_id, ZERO, total))
+        if paid_department_id is not None:
+            rows.append(_Spent(paid_department_id, paid_article_id, ZERO, total))
     return rows
 
 

@@ -550,6 +550,8 @@
     (JSON); `finish_binding(staff, credential_json, *, user_agent, notice_url) ->
     PasskeyInfo` — ответ браузера проверен, ключ записан, владельцу — пуш;
     название устройства сервер выводит из `user_agent` сам (`device_label`).
+    Алгоритмы ключа — свой список `SUPPORTED_KEY_ALGORITHMS`, а не умолчание
+    `webauthn`: только те, что знает проверка архива записок (spec 0088 §4.1).
     Только в запомненной сессии («Запомнить меня») или с телефона (`iPhone`,
     `Android` с `Mobile`) и не суперадмину; отказы — `ERR-AUTH-018` с причиной
     в `details`, пароль — `ERR-AUTH-017`/`ERR-AUTH-006`.
