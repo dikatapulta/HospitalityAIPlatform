@@ -14,14 +14,17 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.files import file_response
+from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
+    browser,
     budgets_purchase_memo,
     cabinet_mark,
     memos,
@@ -41,6 +44,15 @@ from hospitality.staff_portal.memos_people import can_demand
 
 router = APIRouter(tags=["staff-portal"])
 logger = get_logger(module=__name__)
+
+
+async def _page_with_signatures(
+    staff: StaffContext, template: str, context: dict[str, Any]
+) -> Response:
+    """Страница, где стоят образцы подписей: снимок подписи — `data:`-картинка (§4.1)."""
+    page = await pages.hotel_page(staff, template, **context)
+    page.headers["Content-Security-Policy"] = browser.SIGNATURE_PAGE_CSP
+    return page
 
 
 @router.get("/{tenant_slug}/memos/new", response_class=HTMLResponse, include_in_schema=False)
@@ -261,7 +273,7 @@ async def memo_print(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> 
         return result
     config = await memos.require_section(result)
     context = await memos_print.print_context(result, memo_id, config)
-    return await pages.hotel_page(result, "memo_print.html", **context)
+    return await _page_with_signatures(result, "memo_print.html", context)
 
 
 @router.get(
@@ -282,7 +294,7 @@ async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
         result, config, memo_id, is_signer=card["is_signer"], can_sign=card["actions"]["sign"]
     )
     context = {**beside, **card, "purchase_budget": strip}
-    return await pages.hotel_page(result, "memo_card.html", **context)
+    return await _page_with_signatures(result, "memo_card.html", context)
 
 
 @router.get(
@@ -312,4 +324,4 @@ async def memos_page(request: Request, tenant_slug: str, tab: str | None = None)
         context = await memos_list.list_context(result, tab, config.tzinfo, condition)
         return await pages.hotel_page(result, "memo_list.html", **context)
     context = await memos.signature_page(result, config, request.headers.get("user-agent", ""))
-    return await pages.hotel_page(result, "memo_signature.html", **context)
+    return await _page_with_signatures(result, "memo_signature.html", context)

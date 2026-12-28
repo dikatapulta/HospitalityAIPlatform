@@ -25,6 +25,9 @@ WebP и сам считает sha256.
 
 Четвёртая операция — `render_icons` (spec 0115 §3): иконки приложения из знака отеля
 (`file_icons.render_icons`); родитель сверяет число, подпись PNG и сторону каждой.
+
+Пятая операция — `rebuild_signature` (spec 0077 §4.1): снимок подписи сотрудника собирается
+заново (`file_signature.rebuild_signature`); родитель сверяет подпись PNG, размеры и вес.
 """
 
 from __future__ import annotations
@@ -49,6 +52,14 @@ from hospitality.platform.file_content import (
     prepare_upload,
 )
 from hospitality.platform.file_icons import IconsError, render_icons, split_icons
+from hospitality.platform.file_signature import (
+    SIGNATURE_MAX_BYTES,
+    RebuiltSignature,
+    SignatureProblem,
+    SignatureRejectedError,
+    read_rebuilt,
+    rebuild_signature,
+)
 from hospitality.platform.file_table import (
     MAX_CELL_CHARS,
     MAX_TABLE_CELLS,
@@ -71,6 +82,7 @@ _STDERR_TAIL = 500
 _EXTRACT_TEXT = "extract_text"
 _READ_TABLE = "read_table"
 _RENDER_ICONS = "render_icons"
+_REBUILD_SIGNATURE = "rebuild_signature"
 # Самый длинный ответ таблицей в потолках `file_table`: знак в JSON — до 6 байт (`\u0001`),
 # ячейка — кавычки и запятая, строка — номер и скобки. Длиннее — ребёнок вышел из потолков.
 TABLE_ANSWER_MAX_BYTES = 6 * MAX_TABLE_CHARS + 4 * MAX_TABLE_CELLS + 16 * MAX_TABLE_ROWS
@@ -173,6 +185,30 @@ async def render_icons_isolated(sign: bytes, background: str) -> dict[str, bytes
         return split_icons(header.get("icons"), body)
     except IconsError as exc:
         raise SandboxFailedError(f"sandbox returned bad icons: {exc}") from None
+
+
+async def rebuild_signature_isolated(data: bytes) -> RebuiltSignature:
+    """`file_signature.rebuild_signature` в дочернем процессе (spec 0077 §4.1).
+
+    Не подпись — `SignatureRejectedError`; таймаут и ребёнок, убитый лимитом на этой картинке, —
+    тоже вердикт о ней. Песочница не отвечает и на пустом входе — `SandboxFailedError`.
+    """
+    if len(data) > SIGNATURE_MAX_BYTES:
+        raise SignatureRejectedError(SignatureProblem.TOO_LARGE)
+    try:
+        answer = await _run_child(_REBUILD_SIGNATURE, data)
+    except SandboxFailedError:
+        await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+        raise SignatureRejectedError(SignatureProblem.TOO_LARGE) from None
+    if answer is None:
+        raise SignatureRejectedError(SignatureProblem.TOO_LARGE)
+    header, body = answer
+    if "signature_problem" in header:
+        raise SignatureRejectedError(SignatureProblem(header["signature_problem"]))
+    try:
+        return read_rebuilt(body)
+    except ValueError as exc:
+        raise SandboxFailedError(str(exc)) from None
 
 
 def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
@@ -313,6 +349,9 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
         icons = render_icons(sign, background.decode())
         _answer({"icons": [len(icon) for icon in icons]}, b"".join(icons))
         return
+    if sys.argv[1] == _REBUILD_SIGNATURE:
+        _answer_signature(data)
+        return
     if sys.argv[1] == _EXTRACT_TEXT:
         # pypdf пишет предупреждение на каждый кривой объект: PDF в 15 КБ давал
         # 94 МБ stderr и жёг лимит процессора (issue #511). Вердикту они не нужны.
@@ -341,6 +380,22 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
         return
     body = prepared.data if prepared.kind is FileKind.IMAGE else b""
     _answer({"kind": prepared.kind.value}, body)
+
+
+def _answer_signature(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    try:
+        rebuilt = rebuild_signature(data)
+    except SignatureRejectedError as exc:
+        _answer({"signature_problem": exc.problem.value})
+        return
+    except MemoryError:
+        _answer({"signature_problem": SignatureProblem.TOO_LARGE.value})
+        return
+    except Exception:
+        # Декодер упал тем, чего проверка не ждала, — вердикт о картинке: повтор упадёт так же.
+        _answer({"signature_problem": SignatureProblem.NOT_IMAGE.value})
+        return
+    _answer({"signature": True}, rebuilt)
 
 
 def _answer_table(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе

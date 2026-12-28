@@ -213,9 +213,24 @@ class SignatureStrokes(BaseModel):
         return value
 
 
+class SignatureImage(BaseModel):
+    """Образец с фото (§4.1): чернила на прозрачном фоне. PNG собран сервером заново
+    (`platform/file_signature.py`) — присланных байтов здесь нет. Байты — в JSON base64."""
+
+    model_config = ConfigDict(frozen=True, ser_json_bytes="base64", val_json_bytes="base64")
+
+    png: bytes = Field(min_length=1, repr=False)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+
+
+# Вид образца — по его полям: `strokes` или `png`. Строки до #1881 — штрихи, как были.
+SignatureDrawing = SignatureStrokes | SignatureImage
+
+
 class SignatureSampleRead(BaseModel):
     id: uuid.UUID
-    strokes: SignatureStrokes
+    drawing: SignatureDrawing
     created_at: datetime
 
 

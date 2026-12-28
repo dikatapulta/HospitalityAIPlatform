@@ -182,6 +182,8 @@
    * днём на ступень темнее, ночью светлее — ≥ 4.5:1 и в раскрытой строке. */
   --board-pay: #095e6d;
   --board-deposit: #5930d6;
+  /* Чернила на снимке подписи (memos.css): тёмно-синие; в тёмной теме — светлые. */
+  --ink-filter: none;
   --board-fine: #a32222;
   --board-late: #993309;
   --board-other: #4e576a;
@@ -273,6 +275,7 @@
     --room-label-share: 45%;
     --board-pay: #b4e0ea;
     --board-deposit: #dbd3ff;
+    --ink-filter: brightness(0) invert(0.96);
     --board-fine: #ffc9c9;
     --board-late: #ffcd9e;
     --board-other: #d3d8e0;
@@ -360,6 +363,7 @@
   --room-label-share: 45%;
   --board-pay: #b4e0ea;
   --board-deposit: #dbd3ff;
+  --ink-filter: brightness(0) invert(0.96);
   --board-fine: #ffc9c9;
   --board-late: #ffcd9e;
   --board-other: #d3d8e0;

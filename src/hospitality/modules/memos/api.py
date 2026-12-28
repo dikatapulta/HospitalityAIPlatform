@@ -126,6 +126,7 @@ from hospitality.modules.memos.revision_tasks import (
 from hospitality.modules.memos.samples import (
     current_signature_sample,
     revoke_signature_sample,
+    set_signature_photo,
     set_signature_sample,
 )
 from hospitality.modules.memos.schemas import (
@@ -159,6 +160,8 @@ from hospitality.modules.memos.schemas import (
     RejectIntent,
     ReturnIntent,
     SendIntent,
+    SignatureDrawing,
+    SignatureImage,
     SignatureRead,
     SignatureSampleRead,
     SignatureStrokes,
@@ -248,7 +251,9 @@ __all__ = [
     "ReturnIntent",
     "SendIntent",
     "SignIntent",
+    "SignatureDrawing",
     "SignatureEvidence",
+    "SignatureImage",
     "SignatureRead",
     "SignatureResponse",
     "SignatureRole",
@@ -304,6 +309,7 @@ __all__ = [
     "remove_attachment",
     "revoke_signature_sample",
     "same_hotel_day",
+    "set_signature_photo",
     "set_signature_sample",
     "staff_held_by_memos",
     "update_draft",

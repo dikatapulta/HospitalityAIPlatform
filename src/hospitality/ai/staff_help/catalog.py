@@ -87,7 +87,7 @@ CATALOG: Final[tuple[CatalogPage, ...]] = (
     ),
     CatalogPage(
         "memo_signature_sample", "memos/signature", "memo-signature-sample", "«Образец подписи»",
-        "«Моя подпись»: the block where the employee draws and saves the signature sample.",
+        "«Моя подпись»: the block where the employee draws or uploads the signature sample.",
         Access.MEMOS, _M,
     ),
     CatalogPage(
