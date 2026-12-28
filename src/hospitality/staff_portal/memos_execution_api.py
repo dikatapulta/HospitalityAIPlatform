@@ -6,8 +6,9 @@
   «Снять отметку», «Снять с исполнения» окном подтверждения (`memo_confirm.js` с
   `{id}/execution`), действие `memo_done`, без образца подписи. Кто вправе и когда — модуль
   (`executing.py`): ERR-MEMO-001 — не его шаг, -002 — не то состояние; шаг уже отметил коллега —
-  причина `already_marked`, текст собирается здесь: время — по поясу отеля. Флаг порядков
-  отметку не держит — начатое исполнение доводят и при выключенном.
+  причина `already_marked` с `who` и `when` (день и время по поясу отеля), фразу собирает
+  страница: `message` общий обработчик пишет в журнал, `details` — нет. Флаг порядков отметку
+  не держит — начатое исполнение доводят и при выключенном.
 - `POST …/templates/routes` — менеджер, с паролем того, кто сохраняет (люди на шагах подписывают
   траты и отмечают выдачу денег, как у «Возврата депозита», sec#44): ERR-AUTH-017, бюджет —
   ERR-AUTH-006; флаг `memo_routes_enabled` снят — 404; что можно сохранить — модуль
@@ -67,17 +68,24 @@ async def _actor(request: Request) -> tuple[StaffContext, TenantConfig]:
     return staff, await memos.require_section(staff)
 
 
-def _named(error: AppError, config: TenantConfig) -> AppError:
-    """Шаг уже отметил коллега — кто и во сколько словами: страница покажет `message` как есть."""
+def _local(error: AppError, config: TenantConfig) -> AppError:
+    """Шаг уже отметил коллега — момент отметки словами отеля; кто и когда — только в `details`."""
     detail = (error.details or [{}])[0]
     if detail.get("reason") != "already_marked":
         return error
     moment = datetime.fromisoformat(str(detail["at"])).astimezone(config.tzinfo)
     return AppError(
         code=error.code,
-        message=etexts.ALREADY_MARKED.format(who=detail["who"], time=moment.strftime("%H:%M")),
+        message=error.message,
         status_code=error.status_code,
-        details=[{"field": detail["field"], "reason": "already_marked"}],
+        details=[
+            {
+                "field": detail["field"],
+                "reason": "already_marked",
+                "who": detail["who"],
+                "when": f"{moment:%d.%m} в {moment:%H:%M}",
+            }
+        ],
     )
 
 
@@ -130,7 +138,7 @@ async def begin(request: Request, memo_id: uuid.UUID, body: BeginBody) -> dict[s
     try:
         started = await memos_api.begin_execution(staff, memo_id, body.intent)
     except AppError as error:
-        raise _named(error, config) from None
+        raise _local(error, config) from None
     return {"challenge_id": started.challenge_id, "options": started.options_json}
 
 
@@ -144,7 +152,7 @@ async def complete(
             staff, memo_id, body.intent, module_answer(request, body)
         )
     except AppError as error:
-        raise _named(error, config) from None
+        raise _local(error, config) from None
     _push(background, staff, memo_id, done)
     return {"status": done.kind.value, "state": done.state.value}
 

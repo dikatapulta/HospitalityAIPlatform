@@ -205,11 +205,12 @@ class Tab:
         """Касание пальцем по центру элемента (как телефон, не клик мышью); `times=2` — двойное.
 
         Касание ждёт, как палец гостя: элемент стоит на месте два кадра подряд (появление
-        с анимацией закончилось) и в его центре — он сам, а не то, что его накрыло.
+        с анимацией закончилось) и в его центре — он сам, а не то, что его накрыло. Прокрутка —
+        к середине экрана: у нижнего края элемент закрывает панель разделов кабинета.
         """
         box = self.wait(
             f"""(async () => {{ const node = document.querySelector({json.dumps(selector)});
-            if (!node) return null; node.scrollIntoView({{block: "nearest", inline: "nearest"}});
+            if (!node) return null; node.scrollIntoView({{block: "center", inline: "nearest"}});
             const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
             const box = () => {{ const r = node.getBoundingClientRect();
               return r.width ? [r.left, r.top, r.width, r.height].join() : ""; }};

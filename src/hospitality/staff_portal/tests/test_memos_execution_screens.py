@@ -371,14 +371,14 @@ async def test_mark_is_taken_back_and_memo_taken_off(desk: Desk, fake_push: Reco
 
     paid: dict[str, object] = {"kind": "done", "step_key": kassa.key, "number": "7"}
     assert await _marked(cashier, memo_id, paid) == "done"
-    # Коллега открыл карточку раньше и опоздал: кто отметил и во сколько — словами.
+    # Коллега открыл карточку раньше и опоздал: кто и когда — в `details`, `message` — в журнал.
     late = await _mark(colleague, memo_id, paid)
     assert late.status_code == 409
     error = late.json()["error"]
-    assert error["details"] == [{"field": "step_key", "reason": "already_marked"}]
-    assert re.fullmatch(
-        r"Уже отметил\(а\) Кассир, \d\d:\d\d\. Обновите страницу\.", error["message"]
-    )
+    [detail] = error["details"]
+    assert re.fullmatch(r"\d\d\.\d\d в \d\d:\d\d", detail.pop("when"))
+    assert detail == {"field": "step_key", "reason": "already_marked", "who": "Кассир"}
+    assert "Кассир" not in error["message"]
 
     undo = {"kind": "reopened", "step_key": kassa.key, "reason": "не та записка"}
     assert await _marked(cashier, memo_id, undo) == "open"

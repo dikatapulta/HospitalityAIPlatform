@@ -57,6 +57,7 @@
       failure.text = envelope.message || "";
       var detail = (envelope.details && envelope.details[0]) || {};
       failure.reason = detail.reason || null;
+      failure.detail = detail;
       failure.field = detail.field || null;
       throw failure;
     }
@@ -75,8 +76,12 @@
     if (error.code === "ERR-AUTH-006") return msg.msgTooManyAttempts;
     if (error.code === "ERR-MEMO-003") return msg.msgNoSample;
     if (error.code === "ERR-MEMO-002" && error.reason === "outdated") return msg.msgRevisionChanged;
-    // Шаг исполнения уже отметил коллега (spec 0117 §5): кто и во сколько — словами сервера.
-    if (error.code === "ERR-MEMO-002" && error.reason === "already_marked" && error.text) return error.text;
+    // Шаг исполнения уже отметил коллега (spec 0117 §5): кто и когда. Функции — `$` в должности.
+    if (error.code === "ERR-MEMO-002" && error.reason === "already_marked" && msg.msgAlreadyMarked) {
+      return msg.msgAlreadyMarked
+        .replace("{who}", function () { return error.detail.who; })
+        .replace("{when}", function () { return error.detail.when; });
+    }
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
     if (error.code === "ERR-FILES-005") return msg.msgUnreadable;
     // Анкета до заезда (spec 0104 §5): тексты — только на её карточке.

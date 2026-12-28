@@ -347,8 +347,9 @@ def test_cashier_marks_and_takes_the_memo_off(tab: Tab, desk: Live) -> None:
     _click(tab, f"{form} button[type=submit]")
     assert confirm() == {"kind": "cancelled", "step_key": "kassa", "reason": "Купили дешевле"}
 
-    # Отказы окна — своими словами: коллега опередил (слова сервера), человек порядка ушёл.
-    late = "Уже отметил(а) Кассир, 11:40. Обновите страницу."
+    # Отказы окна — своими словами: коллега опередил (кто и когда), человек порядка ушёл.
+    late = "Уже отметил(а) Кассир 28.12 в 11:40. Обновите страницу."
+    marked = {"who": "Кассир", "when": "28.12 в 11:40"}
     for code, field, reason, shown in (
         ("ERR-MEMO-002", "step_key", "already_marked", late),
         ("ERR-PLATFORM-002", "route", "not_a_member", texts.MESSAGES["route_member"]),
@@ -362,9 +363,9 @@ def test_cashier_marks_and_takes_the_memo_off(tab: Tab, desk: Live) -> None:
         ),
         ("ERR-MEMO-002", "", "", texts.MESSAGES["changed"]),
     ):
-        details = [{"field": field, "reason": reason}] if reason else None
+        details = [{"field": field, "reason": reason, **marked}] if reason else None
         tab.wait("document.readyState === 'complete' && window.NecturnMemoConfirm")
         tab.goto(tab.eval("location.href"))
-        tab.eval(REFUSED % json.dumps({"code": code, "message": late, "details": details}))
+        tab.eval(REFUSED % json.dumps({"code": code, "message": "x", "details": details}))
         tab.wait("!document.querySelector('[data-confirm-status]').hidden")
         assert _text(tab, "[data-confirm-status]") == shown, reason
