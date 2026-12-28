@@ -3,7 +3,8 @@
 Настройка — данные отеля (`platform/memo_routes_config.py`), правка — `mutate_tenant_config` под
 блокировкой строки тенанта. Люди на шагах читают записки и отмечают выдачу денег, поэтому:
 - себя менеджер не добавляет — `not_self`: это делает другой менеджер или суперадмин. Поставленный
-  другим остаётся, и правка соседнего шага ему не мешает;
+  другим остаётся, и правка соседнего шага ему не мешает; у своего шага исполнения способ и
+  документ меняет и действующих коллег снимает тоже другой менеджер — `own_step`;
 - на шаге — только действующие сотрудники отеля, `not_a_member`;
 - шаг исполнения, который ещё не отмечен хоть у одной незавершённой записки, не удаляется —
   `step_in_use`: он в её снимке, и без людей записка на нём встала бы.
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -36,6 +37,7 @@ from hospitality.platform.memo_routes_config import (
     MemoRoute,
     MemoRouteKind,
     MemoRouteStep,
+    PaymentMethod,
     RouteKey,
     RoutePeople,
     RouteTitle,
@@ -135,14 +137,39 @@ def _updated(config: TenantConfig, settings: PaymentRouteInput) -> TenantConfig:
     )
 
 
-def _check_self(user_id: uuid.UUID, before: TenantConfig, after: TenantConfig) -> None:
-    old = {step.key: step.people_ids for step in before.memo_execution_chains.steps()}
-    added = user_id in _signers(_payment(after)) - _signers(_payment(before)) or any(
-        user_id in step.people_ids and user_id not in old.get(step.key, ())
-        for step in after.memo_execution_chains.steps()
-    )
-    if added:
+def _own_steps(
+    user_id: uuid.UUID, config: TenantConfig
+) -> dict[str, tuple[PaymentMethod, ExecutionStep]]:
+    """Шаги исполнения, где он стоит, — со способом оплаты каждого."""
+    return {
+        step.key: (method, step)
+        for method in PaymentMethod
+        for step in config.memo_execution_chains.of(method)
+        if user_id in step.people_ids
+    }
+
+
+def _own_step_kept(
+    old: tuple[PaymentMethod, ExecutionStep],
+    new: tuple[PaymentMethod, ExecutionStep],
+    active: Collection[uuid.UUID],
+) -> bool:
+    """Свой шаг прежний: способ, документ и действующие коллеги; добавить коллегу — можно."""
+    left = set(old[1].people_ids) & set(active) - set(new[1].people_ids)
+    return old[0] is new[0] and old[1].document is new[1].document and not left
+
+
+def _check_self(
+    user_id: uuid.UUID,
+    before: TenantConfig,
+    after: TenantConfig,
+    active: Collection[uuid.UUID],
+) -> None:
+    old, new = _own_steps(user_id, before), _own_steps(user_id, after)
+    if user_id in _signers(_payment(after)) - _signers(_payment(before)) or new.keys() - old.keys():
         raise invalid_input("memo_routes", "not_self")
+    if not all(_own_step_kept(old[key], step, active) for key, step in new.items()):
+        raise invalid_input("memo_routes", "own_step")
 
 
 async def _waiting_steps(session: AsyncSession) -> Counter[str]:
@@ -188,10 +215,11 @@ async def _check_removed(session: AsyncSession, before: TenantConfig, after: Ten
         )
 
 
-async def save_payment_route(staff: StaffContext, settings: PaymentRouteInput) -> None:
+async def save_payment_route(staff: StaffContext, settings: PaymentRouteInput) -> ExecutionChains:
     """Сохранить порядок денежной записки целиком; строка «Журнала изменений» — той же
     транзакцией. Проверки шагов — под блокировкой строки тенанта: отправляемая записка держит её
-    до своего конца (`signing._hold_chain`), и правка видит её снимок."""
+    до своего конца (`signing._hold_chain`), и правка видит её снимок. Вернуть цепочки: ключи новых
+    шагов экран запоминает, чтобы второе сохранение не завело те же шаги заново."""
     active = await active_members(staff.tenant_id)
     before: list[TenantConfig] = []
 
@@ -205,7 +233,7 @@ async def save_payment_route(staff: StaffContext, settings: PaymentRouteInput) -
         people = _signers(_payment(after)) | {uid for step in steps for uid in step.people_ids}
         if people - set(active):
             raise invalid_input("memo_routes", "not_a_member")
-        _check_self(staff.user_id, before[0], after)
+        _check_self(staff.user_id, before[0], after, active)
         await _check_removed(session, before[0], after)
         record_staff_action(
             session, staff.actor(), StaffActionRecord(action=StaffAction.MEMO_ROUTES_SAVED)
@@ -216,3 +244,4 @@ async def save_payment_route(staff: StaffContext, settings: PaymentRouteInput) -
         execution_steps=len(steps),
         user_id=str(staff.user_id),
     )
+    return after.memo_execution_chains

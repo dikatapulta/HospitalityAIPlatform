@@ -7,7 +7,8 @@
  *     «На ознакомление» (§13, #1371) — службы и люди, без подписантов — «Отправить на
  *     ознакомление»; сколько их, считает static/memo_picker.js — окна выбора (#1786, стоят
  *     вне формы, грузится раньше). «Возврат депозита» (spec 0095) — поля вместо получателей из
- *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше).
+ *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше). «Как платить» денежной
+ *     записки (spec 0117 §4) — window.NecturnMemoPayment (static/memo_execution.js, тоже раньше).
  *     Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
  *     «Напомнить» автора — POST {id}/ack/remind без него.
  *   Карточка: «Подписать» / «На переделку» / «Отказ» — через окно подтверждения;
@@ -62,6 +63,7 @@
     }
     if (error.reason === "empty") return msg.msgPickRecipients;
     if (error.reason === "unknown_template" && msg.msgTemplateGone) return msg.msgTemplateGone;
+    if (error.reason === "route_not_configured" && msg.msgRouteChanged) return msg.msgRouteChanged;
     // Закупку общий черновик не пишет (spec 0093 §4) — куда идти, говорит текст сервера.
     if (error.reason === "purchase_form" && error.text) return error.text;
     // «На основе» при полном потолке вложений — текст сервера, как у «Прикрепить файл».
@@ -88,6 +90,9 @@
     var byTemplate = function () { return Boolean(deposit && deposit.active()); };
     /* «Денежная записка» (#1593) — в блоке вложений; основание проверяет memo_attachments.js. */
     var monetary = draft.querySelector("[data-memo-monetary]");
+    /* «Как платить» (spec 0117 §4) — только у денежной записки; порядка у отеля нет — null. */
+    var payment = window.NecturnMemoPayment || null;
+    var isMonetary = function () { return Boolean(monetary && monetary.checked && !byTemplate()); };
 
     var syncRecipients = function () {
       var picked = recipients.filter(function (box) { return box.checked; }).length;
@@ -159,7 +164,8 @@
         recipient_ids: recipients.filter(checked).map(function (box) { return box.value; }),
         ack_service_keys: ackServices.filter(checked).map(function (box) { return box.value; }),
         ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; }),
-        monetary: Boolean(monetary && monetary.checked && !byTemplate())
+        monetary: isMonetary(),
+        payment_method: payment && isMonetary() ? payment.method() : null
       };
     };
 
@@ -220,6 +226,10 @@
     sendButton.addEventListener("click", async function () {
       if (!byTemplate() && !recipients.some(checked) && !ackTotal()) {
         show(dstatus, dmsg.msgPickRecipients);
+        return;
+      }
+      if (payment && isMonetary() && !payment.method()) {
+        show(dstatus, payment.pickText);
         return;
       }
       sendButton.disabled = true;

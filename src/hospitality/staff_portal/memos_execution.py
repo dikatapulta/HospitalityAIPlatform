@@ -2,19 +2,22 @@
 листе печати и в архиве.
 
 Слова блока — константы проверки архива (`memos_archive_verify`): она сверяет ячейки листа с
-доказательствами, и второй экземпляр разошёлся бы с ней. Черновик, карточка, кнопки и
-уведомления — PR 2б серии.
+доказательствами, и второй экземпляр разошёлся бы с ней. Экраны — `memos_execution_card.py`
+(карточка и список), `memos_payment_draft.py` (черновик), `memos_route_settings.py` (настройка).
 """
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.staff_portal import memos_archive_verify as verify
+from hospitality.staff_portal import memos_deposit_texts as dtexts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import confirmation_parts
+from hospitality.staff_portal.memos_people import Person, row_titled_name
 
 PAPER_TITLE: Final = "ИСПОЛНЕНИЕ"
 PAPER_AS_OF: Final = "на {day}"
@@ -69,11 +72,9 @@ def _taken_off(execution: memos_api.ExecutionRead) -> str | None:
     return verify.TAKEN_OFF.format(reason=mark.reason)
 
 
-def _mark(mark: memos_api.ExecutionMarkRead | None, zone: tzinfo) -> dict[str, str]:
-    """Кто, когда и чем подтвердил — подпись под ячейкой: ключ подписывает не их."""
-    if mark is None:
-        return {"who": "", "when": "", "method": ""}
-    method = confirmation_parts(
+def proof_parts(mark: memos_api.ExecutionMarkRead, zone: tzinfo) -> tuple[str, str]:
+    """Чем подтверждена отметка и оговорка о сбросе пароля — листу и карточке."""
+    return confirmation_parts(
         mark.method,
         mark.proof_status,
         password_reset_at=mark.password_reset_at,
@@ -82,18 +83,42 @@ def _mark(mark: memos_api.ExecutionMarkRead | None, zone: tzinfo) -> dict[str, s
         mismatch=MISMATCH,
         zone=zone,
     )
+
+
+def _mark(mark: memos_api.ExecutionMarkRead | None, zone: tzinfo) -> dict[str, str]:
+    """Кто, когда и чем подтвердил — подпись под ячейкой: ключ подписывает не их."""
+    if mark is None:
+        return {"who": "", "when": "", "method": ""}
     return {
         "who": ", ".join(part for part in (mark.signer_name, mark.signer_job_title) if part),
         "when": format_local(mark.marked_at, zone),
-        "method": "; ".join(part for part in method if part),
+        "method": "; ".join(part for part in proof_parts(mark, zone) if part),
     }
 
 
+def _hand_signs(
+    card: memos_api.MemoCard, execution: memos_api.ExecutionRead, people: dict[uuid.UUID, Person]
+) -> list[str]:
+    """Чьи подписи рукой стоят на бумаге (п. 4.2 положения): люди шагов порядка — главный
+    бухгалтер — и исполнители; шаг не отмечен — его название: кто исполнит, ещё неизвестно."""
+    signed = [
+        row_titled_name(people, row) for row in card.signatures if row.stage in card.route_titles
+    ]
+    done = [
+        " ".join(part for part in (step.done.signer_job_title, step.done.signer_name) if part)
+        if step.done is not None
+        else step.title
+        for step in execution.steps
+    ]
+    return [*signed, *done]
+
+
 def paper_block(
-    card: memos_api.MemoCard, zone: tzinfo, printed_at: datetime
+    card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo, printed_at: datetime
 ) -> dict[str, Any] | None:
     """«ИСПОЛНЕНИЕ» листа согласованной записки (§8): шаг, что с ним, кто и когда; не отмечен —
-    «не исполнено на {дата печати}». Порядка нет — None."""
+    «не исполнено на {дата печати}». Ниже — строки собственноручных подписей: распечатка служит
+    основанием выплаты; у снятой с исполнения их нет. Порядка нет — None."""
     execution = card.execution
     if execution is None:
         return None
@@ -115,6 +140,11 @@ def paper_block(
         ],
         "taken_off": _taken_off(execution),
         "changed": None if execution.intact else HISTORY_CHANGED,
+        "signs_title": dtexts.PAPER_SIGNS,
+        "signs": (
+            [] if execution.state is State.CANCELLED else _hand_signs(card, execution, people)
+        ),
+        "line": dtexts.PAPER_LINE,
     }
 
 

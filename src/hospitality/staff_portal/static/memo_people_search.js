@@ -119,4 +119,6 @@
   }
 
   document.querySelectorAll("[data-people-search]").forEach(setup);
+  /* Строка, добавленная на страницу позже (static/memo_route_settings.js), настраивается сама. */
+  window.NecturnPeopleSearch = { setup: setup };
 })();

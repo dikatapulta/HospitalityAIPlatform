@@ -12,12 +12,14 @@
 чужих отметок и выбора черновика. У записки о возврате депозита (spec 0095 §5) карточка несёт
 редакции, открытую доработку и примечания; исполнитель доработки видит записку с поручения и
 до сдачи держит её в «Ждут меня». Бухгалтерия видит согласованную денежную записку на своём
-шаге исполнения и держит её в «Ждут меня» до отметки (spec 0117 §5, `executors.py`).
+шаге исполнения и держит её в «Ждут меня» до отметки (spec 0117 §5, `executors.py`); ознакомляемый
+исполнения не видит ни на карточке, ни строкой списка (§9).
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING, Final, cast
 
@@ -278,6 +280,27 @@ def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
     return Memo.status.in_(ACK_ISSUED_STATUSES) & exists().where(*conditions)
 
 
+async def _execution_shown(
+    session: AsyncSession,
+    memos: Iterable[Memo],
+    sheets: Mapping[uuid.UUID, Collection[MemoSignature]],
+    user_id: uuid.UUID,
+    people: StepPeople,
+) -> set[uuid.UUID]:
+    """Записки, чьё исполнение ему видно строкой списка: он участник хода или исполнитель. Кто
+    видит записку только как ознакомляемый, исполнения не видит (spec 0117 §9)."""
+    ordered = [memo for memo in memos if memo.form_ciphertext is not None]
+    shown = {memo.id for memo in ordered if is_signing_party(memo, sheets[memo.id], user_id)}
+    rest = [memo.id for memo in ordered if memo.id not in shown]
+    if rest:
+        shown.update(
+            await session.scalars(
+                select(Memo.id).where(Memo.id.in_(rest), seen_by_executor(people, user_id))
+            )
+        )
+    return shown
+
+
 def _box_filter(box: MemoBox, user_id: uuid.UUID, people: StepPeople) -> ColumnElement[bool]:
     """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5);
     ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3); исполнитель
@@ -356,6 +379,7 @@ async def box_summaries(
     marks = await execution_rows(
         session, [memo.id for memo in memos if memo.form_ciphertext is not None]
     )
+    shown = await _execution_shown(session, memos, sheets, user_id, people)
     mine = own_steps(people, user_id) if box is MemoBox.WAITING else []
     files = await attachment_counts(session, sheets) if memos else {}
     return [
@@ -369,6 +393,7 @@ async def box_summaries(
                     as_executor=memo.execution_step in mine,
                 ),
                 "attachments_count": files.get(memo.id, 0),
+                **({} if memo.id in shown else {"execution": None}),
             }
         )
         for memo in memos
@@ -407,4 +432,9 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
             revision_assigned_by_id=memo.revision_assigned_by_id,
             revision_assignee_ids=[row.user_id for row in await open_assignees(session, memo.id)],
             template_key=memo.template_key,
+            executor_ids=(
+                list((await step_people(staff.tenant_id)).get(memo.execution_step, ()))
+                if memo.execution_step is not None
+                else []
+            ),
         )

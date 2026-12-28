@@ -1,5 +1,6 @@
 """Путь подписей записки шагами (spec 0077 §9, #1683): автор и каждый подписант по порядку
-этапов — кто подписал, кого ждём, до кого ещё не дошла. Это сводка над текстом карточки
+этапов — кто подписал, кого ждём, до кого ещё не дошла; у денежной записки с порядком дальше —
+шаги исполнения (`memos_execution_card.path_items`, spec 0117 §5). Это сводка над текстом карточки
 (`_memo_path.html`); комментарии, способ подтверждения и образцы подписи — в «Ходе записки»
 ниже (`memos_card.sheet_groups`), их путь не повторяет.
 """
@@ -12,7 +13,7 @@ from datetime import tzinfo
 from typing import Any, Final
 
 from hospitality.modules.memos import api as memos_api
-from hospitality.staff_portal import memos_deposit
+from hospitality.staff_portal import memos_deposit, memos_execution_card
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos_people import Person, row_name
@@ -46,9 +47,10 @@ def steps(
     response: Callable[[memos_api.MemoCard, memos_api.SignatureRead], str],
     *,
     signer_id: uuid.UUID | None,
+    viewer_id: uuid.UUID,
 ) -> dict[str, Any] | None:
-    """Шаги пути; `signer_id` — вошедший, чья сейчас очередь (кнопки у него внизу), иначе
-    None. Подписантов нет (объяснительная, «на ознакомление») — пути нет."""
+    """Шаги пути; `signer_id` — вошедший (`viewer_id`), чья сейчас очередь подписать (кнопки у
+    него внизу), иначе None. Подписантов нет (объяснительная, «на ознакомление») — пути нет."""
     ordered = sorted(card.signatures, key=lambda row: -1 if row.stage is None else row.stage)
     if not any(row.stage is not None for row in ordered):
         return None
@@ -71,6 +73,10 @@ def steps(
                 "when": format_local(row.signed_at, zone) if row.signed_at else None,
             }
         )
+    items += [
+        {**item, "initials": initials(item["letters"])}
+        for item in memos_execution_card.path_items(card, people, zone, viewer_id)
+    ]
     # Телефон подписывает словами не все шаги (memo_desk.css), а те, на которых записка
     # стоит; таких нет (согласована, отозвана) — последний ответивший, у черновика — первый.
     current = [item for item in items if item["state"] in ("now", "bad")]

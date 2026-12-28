@@ -46,8 +46,11 @@ def is_reader(staff: StaffContext, card: memos_api.MemoCard) -> bool:
 
 def can_print(staff: StaffContext, card: memos_api.MemoCard) -> bool:
     """Печать — отправленной записи и не ознакомляемому: черновик без номера и подписей,
-    а лист несёт чужие отметки (§5.1, §13.4)."""
-    return card.sent_at is not None and card.number is not None and not is_reader(staff, card)
+    а лист несёт чужие отметки (§5.1, §13.4). Бухгалтер на шаге исполнения — участник, хотя бы
+    записку выдали ему и на ознакомление: исполнение модуль отдаёт только участнику."""
+    if card.sent_at is None or card.number is None:
+        return False
+    return not is_reader(staff, card) or card.execution is not None
 
 
 async def draft_block(

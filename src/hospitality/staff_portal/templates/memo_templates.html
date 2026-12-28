@@ -4,7 +4,8 @@
    [data-template-item] (data-key; поля по name: title, body; [data-template-delete]),
    [data-template-blank] — образец новой строки, [data-template-add], [data-templates-status].
    «Сохранить» — POST списка целиком; ответ — ключи в порядке строк. При флаге «Возврата
-   депозита» (spec 0095 §3) ниже — его карточка (_memo_deposit_settings.html). #}
+   депозита» (spec 0095 §3) ниже — его карточка (_memo_deposit_settings.html), при флаге порядков
+   (spec 0117 §3) — «Порядки подписи» (_memo_route_settings.html). #}
 {% extends "layout.html" %}
 {% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
@@ -40,12 +41,14 @@
   <p class="hint hint-alert" data-templates-status role="status" hidden></p>
 </form>
 {% if deposit %}{% include "_memo_deposit_settings.html" %}{% endif %}
+{% if routes %}{% include "_memo_route_settings.html" %}{% endif %}
 {% include "_memo_logo.html" %}
 {% include "_cabinet_mark.html" %}
 {% include "_phone_background.html" %}
 <script src="/staff/static/memo_logo.js?v={{ memo_logo_js_version }}" defer></script>
 <script src="/staff/static/cabinet_mark.js?v={{ cabinet_mark_js_version }}" defer></script>
 <script src="/staff/static/memo_templates.js?v={{ memo_templates_js_version }}" defer></script>
-{% if deposit %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>
-<script src="/staff/static/memo_deposit_settings.js?v={{ memo_deposit_settings_js_version }}" defer></script>{% endif %}
+{% if deposit or routes %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
+{% if deposit %}<script src="/staff/static/memo_deposit_settings.js?v={{ memo_deposit_settings_js_version }}" defer></script>{% endif %}
+{% if routes %}<script src="/staff/static/memo_route_settings.js?v={{ memo_route_settings_js_version }}" defer></script>{% endif %}
 {% endblock %}
