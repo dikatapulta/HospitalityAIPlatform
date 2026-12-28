@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -12,6 +13,7 @@ from hospitality.ai.staff_help.tests.conftest import MEMOS_CONFIG
 from hospitality.ai.tools import staff_help_reply
 from hospitality.ai.tools.base import ConfirmationClass
 from hospitality.platform.config import TenantConfig
+from hospitality.platform.memo_routes_config import MemoRoute, MemoRouteKind, MemoRouteStep
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 
 
@@ -67,6 +69,23 @@ def test_memo_route_articles_need_their_own_flags(flag: str, article: str) -> No
         return {found.key for found in guide.articles_for(config)}
 
     assert keys(on=True) - keys(on=False) == {article}
+
+
+def test_banquet_article_needs_the_banquet_routes() -> None:
+    """Флаг у банкетов общий с выплатами: отелю, который банкетов не завёл, о них не говорят."""
+    step = MemoRouteStep(title="Шаг", people_ids=(uuid.uuid4(),))
+    route = MemoRoute(
+        key="r1", kind=MemoRouteKind.BANQUET_SUPPLY, title="Банкет", body="Прошу…", steps=(step,)
+    )
+
+    def keys(**fields: object) -> set[str]:
+        config = MEMOS_CONFIG.model_copy(update=fields)
+        return {found.key for found in guide.articles_for(config)}
+
+    payouts = keys(memo_payout_routes_enabled=True)
+    both = keys(memo_payout_routes_enabled=True, memo_routes=(route,))
+    assert both - payouts == {"memo_banquets"}
+    assert "memo_banquets" not in keys(memo_routes=(route,))
 
 
 def test_training_articles_and_pages_need_the_training() -> None:

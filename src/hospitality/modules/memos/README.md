@@ -42,6 +42,11 @@
 (`payroll`). Сведения о заработке: заголовок из порядка, «На ознакомление» и «Оформить» нет. Флаг
 `memo_payout_routes_enabled` выключен, включение — там же, в pilot-copy.md.
 
+Банкет (spec 0117 §6, #1897, миграция 0162): мероприятие вводят один раз — выходят три черновика: официанты и
+посудомойщицы, повара, снабжение. Числа людей и суммы считает одна функция (`banquet_schemas.calculate`) по стандарту
+отеля; версию стандарта предлагает тот, кто ведёт банкеты, или менеджер, действует она после «Утвердить». Правила
+доступа — как у выплаты, флаг тот же. «Изменить» и «Отменить мероприятие», график — PR 4б.
+
 Архив месяца для отеля ([spec 0088](../../../../docs/specs/0088-memo-archive.md), #1214): **чтение,
 подтверждение и журнал выгрузок — здесь (PR 2, миграция 0088)**; вкладка хранителя, сборка файла
 (`staff_portal/memos_archive*.py`) и назначение хранителя суперадмином — кабинет (PR 3). Выгрузка за
@@ -74,6 +79,11 @@
 | `deposit.py`, `deposit_schemas.py` | «Возврат депозита» (spec 0095): готов ли шаблон у отеля, поля черновика и маскирование номера карты, маршрут шагами при отправке (автор выпадает с проверки, ГМ-автор — отказ), решение ГМ и подпись исполнителя — что они подтверждают; расчёт удержания (`calculate`), запись полей с расчётом (`DepositRecord`, части `deposit:`), `DecideIntent` |
 | `payment_route.py` | Порядок денежной записки (spec 0117 §4): действует ли у отеля (`payment_route`), способ черновика, шаги 11, 12, … к этапам и снимок цепочки при отправке (`plan_payment`) |
 | `payout_route.py` | Записка о выплате (spec 0117 §4, §9): порядки, которые подаёт сотрудник (`payout_routes`), проверка черновика (`draft_payout`), маршрут и нынешний заголовок при отправке (`plan_payout`), узнать выплату по самой записи (`is_payout`) или по ключу порядка (`payout_key`) |
+| `banquet_schemas.py` | Банкет (spec 0117 §6): правила стандарта (`ServiceRules`, `KitchenRules`, `SupplyRules`), расчёт `calculate` — единственный, снимок `BanquetRecord` в `MemoForm.banquet` и подписываемые части мероприятия с расчётом (`banquet_parts`), ввод и чтение |
+| `banquets.py`, `banquet_store.py`, `banquet_models.py` | Мероприятие: `create_banquet` — три черновика одной транзакцией, расчёт для формы (`preview_banquet`), что показать на карточке (`read_banquet`); таблицы, записки по местам — живая на месте одна (`place_holder`), номера отказанных (`rejected_numbers`) |
+| `banquet_route.py` | Действуют ли банкеты (`banquet_routes`: флаг, три порядка, три цепочки), кто их ведёт (`runs_banquets`), отправка: маршрут, расчёт по действующему стандарту, цепочка (`plan_banquet`) |
+| `banquet_standards.py`, `banquet_approving.py` | Версии стандарта: какая действует (`active_standards`), список с проверкой утверждения; предложить и «Утвердить» под подтверждением `memo_standard_approve` |
+| `banquet_settings.py` | Карточка менеджера «Банкеты» (`save_banquet_routes`) — правила людей и запись из `route_settings.save_routes` |
 | `execution_models.py`, `execution_schemas.py` | Таблица отметок `MemoExecution` и `ExecutionKind`; снимок `MemoForm` с частями `route:`, `form:`, `execute:`, намерения `DoneIntent` / `CorrectIntent` / `ReopenIntent` / `CancelIntent`, чтение `ExecutionRead` |
 | `execution_state.py` | Ход исполнения — свёртка отметок по снимку (`progress`), подтверждаемое отметки, шифртексты строк. Состояние выводится только здесь, `memos.execution_step` — копия для выборки |
 | `executing.py` | «Исполнено», «Исправить номер», «Снять отметку», «Снять с исполнения» под подтверждением `memo_done`: кто вправе и когда |
@@ -156,6 +166,16 @@
   `route_not_configured`, остальное и исполнение — как у денежной. `MemoSummary.payout` — признак для экранов,
   `payment_method` у выплаты — None. `save_payout_routes(staff, PayoutRoutesInput) -> (порядки, цепочка)` — все порядки
   отеля целиком; денежную записку карточка выплат не трогает, и наоборот.
+- **Банкет** (spec 0117 §6). `create_banquet(staff, BanquetInput) -> [id трёх черновиков]` — в порядке отправки; банкеты
+  ведёт не он или они не действуют — ERR-MEMO-001, стандарт не утверждён — `standard_required`, доля теперь от другой
+  суммы — `base_changed` (ERR-PLATFORM-002; те же причины у отправки). `preview_banquet(staff, BanquetSums)` — расчёт для
+  формы, ничего не пишет. Черновик правится `update_draft`, но берётся только `body`; `create_draft` с ключом банкетного
+  порядка — `unknown_template`. `create_based_on` — ещё и из `withdrawn`, на том же месте мероприятия: место занято —
+  возвращает занявшую. Карточка — `MemoCard.banquet` (мероприятие, расчёт, у автора — три записки),
+  `MemoSummary.route_kind` и `banquet_rejected` — номера отказанных записок того же банкета, всем участникам.
+  Стандарты: `list_standards(staff, config)`, `propose_standard(staff, rules)`,
+  `begin_standard_approval` / `complete_standard_approval` — только назначенный, только последняя версия, иначе
+  ERR-MEMO-002. `save_banquet_routes(staff, BanquetRoutesInput)` — три порядка, кто ведёт, кто утверждает.
 - `ask_question(staff, id, MemoText)` — получатель текущего этапа: записка в `question`;
   `answer_question(staff, id, MemoText) -> UUID` — автор: снова `signing`, возвращает id
   спросившего (кому пуш). Без подтверждения; в лист, печать и архив вопросы не идут (#1280).
@@ -381,7 +401,9 @@
 цепочки исполнения (`platform/memo_routes_config.py`, spec 0117 §3): действуют вместе с
 `memo_attachments_enabled`; начатое исполнение доводят и при снятом флаге. `memo_payout_routes_enabled` (умолчание
 `false`) — порядки выплат в том же `memo_routes`, вид `payout`: действуют с цепочкой `payroll`, вложений не требуют.
-Онбординг переносит все тринадцать. Редакцию считают по правилам `memo_deposit_refund` на её момент:
+`memo_banquets` (`MemoBanquetSettings`) — кто ведёт банкеты, кто утверждает стандарт и что покажет график: банкеты действуют
+при том же флаге, с тремя порядками видов `banquet_*` и всеми тремя цепочками.
+Онбординг переносит все четырнадцать. Редакцию считают по правилам `memo_deposit_refund` на её момент:
 снятый шаблон (`deposit_template` — None) редакции не даёт, подписи и решение идут, как шли.
 
 ## События
@@ -391,7 +413,7 @@
 
 ## Таблицы
 
-Миграции 0071, 0088, 0089, 0091, 0093, 0094, 0095, 0098, 0099, 0100, 0114 и 0161, RLS-канон 0002. FK на `users` без каскада — учётки гасятся, а не удаляются.
+Миграции 0071, 0088, 0089, 0091, 0093, 0094, 0095, 0098, 0099, 0100, 0114, 0161 и 0162, RLS-канон 0002. FK на `users` без каскада — учётки гасятся, а не удаляются.
 
 - `memos` — вид, номер (UNIQUE в отеле), шаблон, автор, адресат (только у объяснительной),
   `current_stage`, шифртексты заголовка, текста и хэша содержимого, статус, «взамен», требование,
@@ -417,6 +439,11 @@
   или сдал и какую редакцию (без редакции — пропущен) (0100), `closed_at` NULL — открыта. `memo_revision_notes` — примечания шифртекстом. Все три — каскадом с записью.
 - `memo_executions` (0161) — отметки исполнения, только вставка: `seq` (UNIQUE в записке), шаг, вид, шифртексты
   номера, причины и доказательства, кто, способ, снимок имени и должности, время; каскадом с записью.
+- `memo_banquets` (0162) — мероприятие: автор, название шифртекстом, начало (UTC), зал, гости, сумма и от чего она, способ
+  оплаты снабжения, версия данных; `sales_event_id` пуст. Удаляется проходом, когда ушла последняя его записка.
+  `memo_banquet_memos` — записка на месте 1…3 (UNIQUE `memo_id`), каскадом с запиской и с мероприятием.
+  `memo_banquet_standards` — версии стандарта: вид, номер (UNIQUE в отеле и виде), числа JSONB, кто предложил, кто и когда
+  утвердил, должность снимком, доказательство шифртекстом; не удаляются.
 - `memo_acknowledgements` (0093) — лист ознакомления (§13.5): сотрудник, способ, доказательство
   (шифртекст), время отметки, снимок имени и должности; UNIQUE `(memo_id, user_id)`; строки пишет
   отправка. У `memos` — выбор черновика `ack_service_keys`, `ack_user_ids` и `ack_reminded_at`.
@@ -463,7 +490,9 @@ unfinished, method), `memo_archive_selection_too_large` (WARNING: число з�
 месяц не собрался), `memo_revision_assigned` (stage, assignees), `memo_revision_taken`,
 `memo_revision_released`, `memo_revision_recalled` (assignees), `memo_revision_note_added`,
 `memo_revision_saved` (revision, method, by_assignment), `memo_execution_marked` (step, kind, seq, method, state),
-`memo_routes_saved` (kind, signing_steps, execution_steps, у выплат — routes), `memo_execution_history_changed` и
+`memo_banquet_created` (memo_ids), `memo_banquet_standard_proposed` и `memo_banquet_standard_approved` (kind, version),
+`memo_banquet_standard_changed` (WARNING: числа правили в базе после утверждения),
+`memo_routes_saved` (kind, signing_steps, execution_steps, у выплат — routes, у банкетов — authors), `memo_execution_history_changed` и
 `memo_execution_subject_changed` (WARNING: отметку правили в базе) — id, вид, статус и способ; без текстов,
 заголовков и имён (§8).
 

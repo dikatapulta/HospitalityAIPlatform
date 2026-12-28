@@ -409,6 +409,11 @@ SELECT count(*) AS views FROM memo_views WHERE user_id = '<user_id>' AND tenant_
 -- хранитель архива: какие месяцы скачал
 SELECT month, exported_at, memo_count FROM memo_archive_exports
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY exported_at;
+-- стандарт банкета: предложил или утвердил версию (spec 0117 §6)
+SELECT kind, version, proposed_by_id = '<user_id>' AS proposed, proposed_at,
+       approved_by_id = '<user_id>' AS approved, approved_at, approver_job_title, method
+FROM memo_banquet_standards
+WHERE '<user_id>' IN (proposed_by_id, approved_by_id) AND tenant_id = '<tenant_id>' ORDER BY proposed_at;
 ```
 
 Завершённая записка могла войти в архив месяца, который скачал хранитель отеля или суперадмин ([spec 0088](../specs/0088-memo-archive.md) §3):
@@ -424,6 +429,10 @@ WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY exported_at;
 сотрудника, который в них не участник: фамилия и сумма стоят в шифртексте, запросом выше такая запись не находится.
 В ответе это называется, а сами сведения о его выплатах даёт отель: автор и отдел кадров находят записку у себя
 во «Всех». По обращению названного её не удалять — это документ отеля с подписями других работников.
+
+Версию стандарта банкета ([spec 0117](../specs/0117-memo-routes.md) §6) по обращению того, кто её предложил или утвердил, не
+удалять: по ней посчитаны суммы отправленных записок. Имени в ней нет — учётка и должность на день утверждения, поэтому
+после обезличивания учётки (§7) имя пропадает и там.
 
 Удаление по обращению — только его черновики (с вложениями) и образец подписи, в любой момент:
 `UPDATE memos SET updated_at = now() - interval '10 years' WHERE author_id = '<user_id>' AND

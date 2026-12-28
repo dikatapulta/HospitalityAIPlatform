@@ -151,5 +151,5 @@ def test_supply_is_recounted() -> None:
     assert verify.banquet_problems(memo("0.10", "5.00", "0.01")) == []
     assert verify.banquet_problems(memo("0.10", "5.00", "0.00")) == [PROBLEM]
     rows = verify.banquet_rows(["supply:33.30", "total:10.00"])
-    assert rows == [("Снабжение", f"33,3 % = 10,00{NBSP}₸"), ("Всего", f"10,00{NBSP}₸")]
+    assert rows == [("Снабжение", f"33,3 % = 10,00{NBSP}₸")]  # итог назван в самой строке
     assert verify.percent_text("30.00") == "30"

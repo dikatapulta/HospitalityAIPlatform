@@ -562,7 +562,8 @@ def banquet_rows(parts: list[str]) -> list[tuple[str, str]]:
             line = BANQUET_SUPPLY_LINE.format(percent=percent_text(value), total=total)
             rows.append((BANQUET_SUPPLY, line))
         elif name == "total":
-            rows.append((BANQUET_TOTAL, _money(value)))
+            if sum(other == "staff" for other, _ in fields) > 1:  # иначе итог уже в строке расчёта
+                rows.append((BANQUET_TOTAL, _money(value)))
         elif name == "standard":
             rows.append((BANQUET_STANDARD, BANQUET_STANDARD_LINE.format(version=value)))
         elif name != "time":

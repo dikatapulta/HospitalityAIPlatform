@@ -237,8 +237,9 @@ async def test_one_form_three_memos_one_after_another(ready: Desk) -> None:
         assert "Большой &lt;зал&gt;" in page and "14.02.2027, 18:00" in page
         assert page.count("<option value=") == 1 and "data-memo-format" not in page
         assert "data-ack-block" not in page and "data-memo-payment" not in page
-        after = memos[place] if place < 3 else memos[0]
-        assert f'data-next-href="{MEMOS}/{after}/edit"' in page if place == 1 else True
+        # С первой и второй ведёт дальше, с последней — на её карточку.
+        found = re.findall(rf'data-next-href="{MEMOS}/([0-9a-f-]+)/edit"', page)
+        assert found == memos[place : place + 1]
         body = {"template_key": None, "title": "Тестову 90 000", "body": f"Текст {place}"}
         saved = await _post(author, f"{API}/{memo_id}/draft", body)
         assert saved.status_code == 200, saved.text

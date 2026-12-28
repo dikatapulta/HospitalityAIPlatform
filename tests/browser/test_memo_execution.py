@@ -42,8 +42,9 @@ from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
 
 pytestmark = pytest.mark.browser
 
-SETTINGS = "[data-route-settings]"
-STATUS = "[data-route-status]"
+# Вид назван: карточки выплат и банкетов стоят на той же странице, а отель у прогона общий.
+SETTINGS = '[data-route-settings][data-kind="payment"]'
+STATUS = f"{SETTINGS} [data-route-status]"
 PAYMENT = "[data-memo-payment]"
 DOCK = '.memo-dock [data-execution-form][data-kind="done"]'
 # Окно подтверждения паролем: что ушло на сервер, переживает перезагрузку карточки.
