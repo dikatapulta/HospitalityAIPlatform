@@ -28,18 +28,23 @@ class CardKind(enum.StrEnum):
     TEXT = "text"
     PEOPLE = "people"
     PLACES = "places"
-    FAQ = "faq"
+    FAQ = "faq"  # и раскрывающиеся ситуации: под ответом бывают шаги и запреты
+    ROUTES = "routes"  # «С чем вы пришли»: вопрос → один человек
+    CHOICES = "choices"  # «Можно или нельзя»: два ответа и объяснение
 
 
 class BlockKind(enum.StrEnum):
     PARAGRAPH = "paragraph"
     ITEM = "item"
     REMEMBER = "remember"
+    BAN = "ban"  # чего не делать — выделено
+    PHONE = "phone"  # `label` — номер, `text` — чей
 
 
 class Block(_Frozen):
     kind: BlockKind
     text: str
+    label: str = ""  # левая колонка пункта: время, число, фраза
 
 
 class PersonSlot(_Frozen):
@@ -58,6 +63,21 @@ class Place(_Frozen):
 class FaqItem(_Frozen):
     question: str
     answer: str
+    steps: tuple[Block, ...] = ()  # что делать по порядку и чего не делать
+
+
+class Route(_Frozen):
+    """Строка «С чем вы пришли». `positions` — по-русски и в переводе: должность — ключ места."""
+
+    question: str
+    positions: tuple[str, ...]
+    note: str
+
+
+class Choice(_Frozen):
+    text: str
+    allowed: bool
+    why: str
 
 
 class CardText(_Frozen):
@@ -68,12 +88,28 @@ class CardText(_Frozen):
     people: tuple[PersonSlot, ...] = ()
     places: tuple[Place, ...] = ()
     faq: tuple[FaqItem, ...] = ()
+    routes: tuple[Route, ...] = ()
+    choices: tuple[Choice, ...] = ()
 
     @property
-    def shape(self) -> tuple[tuple[BlockKind, ...], int, int, int]:
-        """Устройство текста: у перевода оно то же (§8)."""
-        kinds = tuple(block.kind for block in self.blocks)
-        return kinds, len(self.people), len(self.places), len(self.faq)
+    def shape(self) -> tuple[object, ...]:
+        """Устройство текста: у перевода оно то же (§8) — и пустые ячейки на тех же местах."""
+        return (
+            _blocks_shape(self.blocks),
+            tuple(bool(person.topics) for person in self.people),
+            tuple((bool(place.floor), bool(place.hours)) for place in self.places),
+            tuple(_blocks_shape(item.steps) for item in self.faq),
+            tuple(bool(route.note) for route in self.routes),
+            tuple(choice.allowed for choice in self.choices),
+        )
+
+
+def _blocks_shape(blocks: Iterable[Block]) -> tuple[tuple[BlockKind, str | bool], ...]:
+    """Вид строк и есть ли у них левая колонка; номер телефона — буква в букву."""
+    return tuple(
+        (block.kind, block.label if block.kind is BlockKind.PHONE else bool(block.label))
+        for block in blocks
+    )
 
 
 class Card(_Frozen):
@@ -82,6 +118,7 @@ class Card(_Frozen):
     kk: CardText | None = None
     photo: str | None = None  # имя файла в архиве
     place_photos: tuple[str | None, ...] = ()  # по местам карточки, того же порядка
+    people_tracks: tuple[tuple[str, ...], ...] = ()  # чей это человек; пусто — общий
 
 
 class QuestionText(_Frozen):
@@ -135,15 +172,20 @@ class WeekTask(_Frozen):
     title: str
     title_kk: str | None = None
     tracks: tuple[str, ...] = ()
+    day: int | None = None  # день первой недели; не назван — без дня
 
 
 class Track(_Frozen):
     name: str
     service_keys: tuple[str, ...] = ()
+    place: bool = False  # место работы («Место:»), а не занятие («Дорожка:»)
+    photo: str | None = None
 
 
 class WelcomeCourse(_Frozen):
     title: str
+    greeting: str = ""
+    photo: str | None = None
     tracks: tuple[Track, ...] = ()
     steps: tuple[Step, ...]
     tasks: tuple[WeekTask, ...] = ()
@@ -168,15 +210,12 @@ class WelcomeCourse(_Frozen):
 
     @property
     def image_names(self) -> tuple[str, ...]:
-        """Фото карточек и мест без повторов, по порядку курса; фото людей — не здесь."""
-        names = [
-            name
-            for step in self.steps
-            for card in step.cards
-            for name in (card.photo, *card.place_photos)
-            if name is not None
-        ]
-        return tuple(dict.fromkeys(names))
+        """Фото начала, дорожек, карточек и мест без повторов; фото людей — не здесь."""
+        names = [self.photo, *(track.photo for track in self.tracks)]
+        for step in self.steps:
+            for card in step.cards:
+                names += [card.photo, *card.place_photos]
+        return tuple(dict.fromkeys(name for name in names if name is not None))
 
     def steps_for(self, tracks: Collection[str]) -> tuple[Step, ...]:
         return tuple(step for step in self.steps if _is_for(step.tracks, tracks))
@@ -186,7 +225,7 @@ class WelcomeCourse(_Frozen):
 
 
 class TrackChoice(_Frozen):
-    """Дорожки сотрудника (§4). `ask` — выбрать должен человек: видны только общие шаги."""
+    """Дорожки сотрудника (§4). `ask` — выбрать должен человек: остальное уже известно."""
 
     tracks: tuple[str, ...]
     ask: bool
@@ -198,23 +237,36 @@ def resolve_tracks(
     """Чья дорожка (§4): выбранное человеком, затем дорожки его служб, иначе — вопрос.
 
     Выбранные дорожки, которых в новой редакции нет, отброшены; не осталось ни одной из
-    непустого выбора — выбора как не было. Выбор «ни одной» (пустой) — тоже выбор. Служба ни
-    на одну не ведёт: у всех дорожек службы названы — человек не на дорожке, иначе спросить.
+    непустого выбора — выбора как не было. Выбор «ни одной» (пустой) — тоже выбор. Занятие и
+    место работы решаются порознь; у кого занятия нет, того о месте не спрашивают.
     """
     if chosen is not None:
         known = tuple(name for name in course.track_names if name in chosen)
         if known or not chosen:
             return TrackChoice(tracks=known, ask=False)
-    own = [
-        [track.name for track in course.tracks if key in track.service_keys] for key in service_keys
-    ]
+    jobs = [track for track in course.tracks if not track.place]
+    job = _own_tracks(jobs, service_keys)
+    if jobs and job == ():
+        return TrackChoice(tracks=(), ask=False)
+    place = _own_tracks([track for track in course.tracks if track.place], service_keys)
+    own = (*(job or ()), *(place or ()))
+    return TrackChoice(
+        tracks=tuple(name for name in course.track_names if name in own),
+        ask=job is None or place is None,
+    )
+
+
+def _own_tracks(tracks: Iterable[Track], service_keys: Collection[str]) -> tuple[str, ...] | None:
+    """Дорожки служб сотрудника; `None` — службы не решают. Ни одна служба никуда не ведёт:
+    у всех дорожек службы названы — человек не на дорожке, иначе спросить."""
+    tracks = tuple(tracks)
+    own = [[track.name for track in tracks if key in track.service_keys] for key in service_keys]
     if any(len(names) > 1 for names in own):
-        return TrackChoice(tracks=(), ask=True)
-    matched = {name for names in own for name in names}
+        return None
+    matched = tuple(dict.fromkeys(name for names in own for name in names))
     if matched:
-        tracks = tuple(name for name in course.track_names if name in matched)
-        return TrackChoice(tracks=tracks, ask=False)
-    return TrackChoice(tracks=(), ask=any(not track.service_keys for track in course.tracks))
+        return matched
+    return None if any(not track.service_keys for track in tracks) else ()
 
 
 def questions_of(steps: Iterable[Step]) -> list[tuple[Step, Question]]:

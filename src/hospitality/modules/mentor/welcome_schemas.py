@@ -11,7 +11,13 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 from hospitality.modules.mentor.models import LearnerLanguage
 from hospitality.modules.mentor.translations import TranslationCheckRead, short_code
-from hospitality.modules.mentor.welcome_course import Block, CardKind, FaqItem, WelcomeCourse
+from hospitality.modules.mentor.welcome_course import (
+    Block,
+    CardKind,
+    Choice,
+    FaqItem,
+    WelcomeCourse,
+)
 
 
 class _Read(BaseModel):
@@ -111,22 +117,35 @@ class WelcomeTestState(_Read):
 class WelcomeTaskState(_Read):
     key: str
     title: str
+    day: int | None
     done_at: datetime | None
     confirmed_at: datetime | None
     confirmed_by_user_id: uuid.UUID | None
+
+
+class WelcomeTrackOption(_Read):
+    """Вариант ответа на экране начала: кем работает или, `place`, где."""
+
+    name: str
+    place: bool
+    photo_file_id: uuid.UUID | None
 
 
 class WelcomeRead(_Read):
     """Курс сотрудника: его шаги, тест и первая неделя."""
 
     title: str
+    greeting: str
+    photo_file_id: uuid.UUID | None
     language: LearnerLanguage
-    all_tracks: tuple[str, ...]
+    offers_kazakh: bool  # у курса есть хоть один проверенный перевод (§8)
+    track_options: tuple[WelcomeTrackOption, ...]
     tracks: tuple[str, ...]
-    ask_track: bool  # «Где вы работаете?»: до ответа видны только общие шаги
+    ask_track: bool  # дорожку должен назвать человек: до ответа видны не все его шаги
     steps: tuple[WelcomeStepState, ...]
     test: WelcomeTestState
     tasks: tuple[WelcomeTaskState, ...]
+    started_at: datetime | None
     passed_at: datetime | None
 
 
@@ -135,6 +154,7 @@ class CardPerson(_Read):
     topics: str
     full_name: str | None
     photo_file_id: uuid.UUID | None
+    mine: bool  # человек дорожки сотрудника
 
 
 class CardPlace(_Read):
@@ -142,6 +162,15 @@ class CardPlace(_Read):
     floor: str
     hours: str
     photo_file_id: uuid.UUID | None
+    mine: bool  # место работы сотрудника: название — то же, что у его «Место:»
+
+
+class CardRoute(_Read):
+    """«С чем вы пришли»: вопрос и один человек, к которому идти."""
+
+    question: str
+    note: str
+    person: CardPerson
 
 
 class WelcomeCardRead(_Read):
@@ -154,6 +183,8 @@ class WelcomeCardRead(_Read):
     people: tuple[CardPerson, ...]
     places: tuple[CardPlace, ...]
     faq: tuple[FaqItem, ...]
+    routes: tuple[CardRoute, ...]
+    choices: tuple[Choice, ...]
 
 
 class WelcomeStepRead(_Read):

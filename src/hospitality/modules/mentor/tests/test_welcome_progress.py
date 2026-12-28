@@ -127,7 +127,7 @@ async def test_track_is_asked_once_and_opens_own_steps(two_tenants: Tenants) -> 
         await upload(SHARED)
         learner = await newcomer("hall")
         course = await pass_steps(learner, ["hotel"])
-        assert (course.ask_track, course.all_tracks) == (True, ("Зал", "Кухня"))
+        assert course.ask_track and [o.name for o in course.track_options] == ["Зал", "Кухня"]
         assert [s.key for s in course.steps] == ["hotel"]
         assert not course.test.open and course.passed_at is None
         with pytest.raises(AppError):

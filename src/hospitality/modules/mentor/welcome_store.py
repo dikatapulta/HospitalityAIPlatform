@@ -108,8 +108,10 @@ class LearnerCourse:
 
     @property
     def steps_done(self) -> bool:
-        """Все свои шаги пройдены. Дорожка не выбрана — своих шагов ещё не знаем."""
-        return not self.choice.ask and all(self.is_done(step) for step in self.steps)
+        """Все свои шаги пройдены. Дорожка не выбрана — своих шагов ещё не знаем; шагов нет —
+        проходить было нечего, и курс не пройден."""
+        done = bool(self.steps) and all(self.is_done(step) for step in self.steps)
+        return done and not self.choice.ask
 
     def in_kazakh(self, unit: str) -> bool:
         return self.language is LearnerLanguage.KK and unit in self.checked

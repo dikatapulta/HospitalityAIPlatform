@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from datetime import datetime
 
 from sqlalchemy import case, func, select
@@ -19,33 +19,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.mentor.models import LearnerLanguage
 from hospitality.modules.mentor.welcome_course import (
     WEEK_UNIT,
-    Card,
-    CardText,
     Step,
     questions_of,
 )
 from hospitality.modules.mentor.welcome_models import (
     MentorWelcomeAttempt,
     MentorWelcomeCourse,
-    MentorWelcomeImage,
     MentorWelcomePerson,
     MentorWelcomeStep,
     MentorWelcomeTask,
 )
 from hospitality.modules.mentor.welcome_schemas import (
-    CardPerson,
-    CardPlace,
     StepStatus,
-    WelcomeCardRead,
     WelcomeLearner,
     WelcomeRead,
     WelcomeStepRead,
     WelcomeStepState,
     WelcomeTaskState,
     WelcomeTestState,
+    WelcomeTrackOption,
 )
+from hospitality.modules.mentor.welcome_show import course_images, photo_of, show_cards
 from hospitality.modules.mentor.welcome_store import (
     LearnerCourse,
+    course_row,
     learner_row,
     load_learner,
     require_course,
@@ -128,6 +125,12 @@ async def choose_welcome_tracks(learner: WelcomeLearner, tracks: Collection[str]
         return await _read(session, learner)
 
 
+async def read_welcome(learner: WelcomeLearner) -> WelcomeRead | None:
+    """Курс сотрудника без отметок — «Главной» и переходу при входе; курса нет — `None`."""
+    async with session_scope() as session:
+        return None if await course_row(session) is None else await _read(session, learner)
+
+
 async def open_welcome(learner: WelcomeLearner) -> WelcomeRead:
     """Курс сотрудника; первое открытие отмечает «начат». Курса нет — ERR-MENTOR-012."""
     async with session_scope() as session:
@@ -145,9 +148,7 @@ async def read_welcome_step(learner: WelcomeLearner, step_key: str) -> WelcomeSt
     async with session_scope() as session:
         mine = await load_learner(session, learner)
         step = mine.step(step_key)
-        images = {
-            row.name: row.file_id for row in await session.scalars(select(MentorWelcomeImage))
-        }
+        images = await course_images(session)
         people = {
             row.position: row
             for row in await session.scalars(
@@ -161,7 +162,7 @@ async def read_welcome_step(learner: WelcomeLearner, step_key: str) -> WelcomeSt
         language=LearnerLanguage.KK if kazakh else LearnerLanguage.RU,
         in_russian_note=mine.language is LearnerLanguage.KK and not kazakh,
         digest=step.digest,
-        cards=tuple(_card(card, images, people, kazakh=kazakh) for card in step.cards),
+        cards=show_cards(step, images, people, mine.choice.tracks, kazakh=kazakh),
     )
 
 
@@ -265,16 +266,26 @@ async def _read(session: AsyncSession, learner: WelcomeLearner) -> WelcomeRead:
             WelcomeTaskState(
                 key=task.key,
                 title=(week_in_kazakh and task.title_kk) or task.title,
+                day=task.day,
                 done_at=None if mark is None else mark.done_at,
                 confirmed_at=None if mark is None else mark.confirmed_at,
                 confirmed_by_user_id=None if mark is None else mark.confirmed_by_user_id,
             )
         )
     question_count = len(questions_of(mine.steps))
+    images = await course_images(session)
     return WelcomeRead(
         title=mine.course.title,
+        greeting=mine.course.greeting,
+        photo_file_id=photo_of(images, mine.course.photo),
         language=mine.language,
-        all_tracks=mine.course.track_names,
+        offers_kazakh=bool(mine.checked),
+        track_options=tuple(
+            WelcomeTrackOption(
+                name=track.name, place=track.place, photo_file_id=photo_of(images, track.photo)
+            )
+            for track in mine.course.tracks
+        ),
         tracks=mine.choice.tracks,
         ask_track=mine.choice.ask,
         steps=step_states(mine),
@@ -285,6 +296,7 @@ async def _read(session: AsyncSession, learner: WelcomeLearner) -> WelcomeRead:
             last_percent=results[0][0] if results else None,
         ),
         tasks=tuple(tasks),
+        started_at=None if mine.row is None else mine.row.started_at,
         passed_at=None if mine.row is None else mine.row.passed_at,
     )
 
@@ -308,44 +320,4 @@ def _step_insert(
         card=card,
         step_digest=digest,
         completed_at=utc_now() if done else None,
-    )
-
-
-def _card(
-    card: Card,
-    images: Mapping[str, uuid.UUID],
-    people: Mapping[str, MentorWelcomePerson],
-    *,
-    kazakh: bool,
-) -> WelcomeCardRead:
-    """Карточка на языке показа. Человека ищут по русской должности: она — ключ места."""
-    text: CardText = (card.kk if kazakh else None) or card.ru
-    persons: list[CardPerson] = []
-    for slot, shown in zip(card.ru.people, text.people, strict=True):
-        row = people.get(slot.position)
-        persons.append(
-            CardPerson(
-                position=shown.position,
-                topics=shown.topics,
-                full_name=None if row is None else row.full_name,
-                photo_file_id=None if row is None else row.photo_file_id,
-            )
-        )
-    places = tuple(
-        CardPlace(
-            name=place.name,
-            floor=place.floor,
-            hours=place.hours,
-            photo_file_id=images.get(photo) if photo else None,
-        )
-        for place, photo in zip(text.places, card.place_photos, strict=True)
-    )
-    return WelcomeCardRead(
-        kind=card.kind,
-        title=text.title,
-        photo_file_id=images.get(card.photo) if card.photo else None,
-        blocks=text.blocks,
-        people=tuple(persons),
-        places=places,
-        faq=text.faq,
     )
