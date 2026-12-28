@@ -41,7 +41,7 @@ async def test_home_renders_for_manager(client: AsyncClient, portal_hotel: Porta
     response = await client.get(f"/staff/{HOTEL_SLUG}")
     assert response.status_code == 200
     assert HOTEL_NAME in response.text
-    assert "Аружан Менеджер" in response.text
+    assert "Менеджер Аружан" in response.text
     assert "Менеджер" in response.text
     # Менеджер видит все три раздела (мини-матрица §3.2); очередь и заселение —
     # живые ссылки (PR D, PR E), сотрудники — ещё «скоро» (PR F).

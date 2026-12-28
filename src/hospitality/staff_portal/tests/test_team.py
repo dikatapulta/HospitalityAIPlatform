@@ -92,7 +92,7 @@ async def test_team_page_renders_for_manager(
     assert "Пригласить сотрудника" in response.text
     assert "Айгуль Горничная" in response.text
     assert ">AIGU<" in response.text  # логин в строке сотрудника (spec 0037 §5)
-    assert "Аружан Менеджер" in response.text  # сам менеджер тоже в составе
+    assert "Менеджер Аружан" in response.text  # сам менеджер тоже в составе
     assert ">это вы<" in response.text
     assert "не заходил" in response.text
     assert 'name="login"' in response.text

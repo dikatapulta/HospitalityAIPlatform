@@ -81,7 +81,7 @@ async def portal_hotel(canonical_database: None) -> PortalHotel:
         tenant_id = tenant.id
     staff_login = unique_login()
     user_id = await create_staff_user(
-        staff_login, tenant_id=tenant_id, role=StaffRole.MANAGER, display_name="Аружан Менеджер"
+        staff_login, tenant_id=tenant_id, role=StaffRole.MANAGER, display_name="Менеджер Аружан"
     )
     return PortalHotel(tenant_id=tenant_id, user_id=user_id, login=staff_login)
 

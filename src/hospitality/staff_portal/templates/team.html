@@ -85,9 +85,9 @@
 <section class="card form team-invite" id="team-invite" data-invite-panel hidden>
   <h2 class="section-title">Пригласить сотрудника</h2>
   <form class="form" data-invite-form>
-    <label for="invited_name">Имя</label>
+    <label for="invited_name">Фамилия и имя</label>
     <input id="invited_name" name="invited_name" maxlength="255" autocomplete="off"
-           placeholder="Как зовут сотрудника">
+           placeholder="Иванова Анна">
     {% if memos_on %}
     <label for="invite-job-title">{{ job_title_texts.label }}</label>
     <input id="invite-job-title" name="job_title" autocomplete="off" maxlength="{{ job_title_texts.max }}">
