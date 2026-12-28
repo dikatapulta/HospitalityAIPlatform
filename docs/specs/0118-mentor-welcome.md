@@ -6,7 +6,7 @@
 - **Опирается на:** [spec 0048](0048-mentor.md) (модуль `mentor`), [spec 0047](0047-file-storage.md) (файлы),
   [spec 0116](0116-mentor-kazakh.md) §4–5 (проверка перевода, язык занятия), [spec 0087](0087-hotel-section-set.md)
   (набор разделов). Решения окон — founder-review: [курс](../founder-review/2026-12-28-pr1887-welcome-course.md),
-  [экраны](../founder-review/2026-12-28-pr0000-welcome-screens.md).
+  [экраны](../founder-review/2026-12-28-pr1892-welcome-screens.md).
 
 ## 1. Проблема
 
