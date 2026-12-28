@@ -1,0 +1,39 @@
+{# Welcome-тренинг → «Курс» (spec 0118 §3, §13; #1886) — только менеджеру. Контекст —
+   welcome_manage_course.course_context. Контракт static/welcome_manage.js: form[data-manage-course]
+   с полем archive; ответ — в [data-manage-result] текстом: файл и строку пишет модуль. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Курс — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">
+<link rel="stylesheet" href="/staff/static/welcome_manage.css?v={{ welcome_manage_css_version }}">
+<script src="/staff/static/welcome_manage.js?v={{ welcome_manage_js_version }}" defer></script>{% endblock %}
+{% block page_class %} page-welcome page-welcome-manage{% endblock %}
+{% block brand %}Курс · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% import "_welcome_manage.html" as head with context %}
+{{ head.header() }}
+<div class="welcome-list">
+  <section class="card manage-upload" data-hint="welcome-course">
+    <h2>{{ "Заменить курс" if course else "Загрузить курс" }}</h2>
+    <p>Один файл .zip: текст курса и фото. Файл с ошибкой не загрузится — покажем, в какой строке она.{% if course %} Пройденное у сотрудников сохранится.{% endif %}</p>
+    <form data-manage-course>
+      <div class="field">
+        <label for="manage-archive">Архив курса, до 30 МБ</label>
+        <input type="file" id="manage-archive" name="archive" accept=".zip,application/zip">
+      </div>
+      <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}<span>Загрузить</span></button>
+    </form>
+    <div class="manage-result" data-manage-result role="status" hidden></div>
+  </section>
+  {% if course %}
+  <section class="card">
+    <h2>{{ course.title }}</h2>
+    <p class="hint">Редакция {{ edition }} · загружен {{ uploaded }}</p>
+    <ol class="manage-steps">
+      {% for step in steps %}<li><strong>{{ step.title }}</strong> <span class="hint">{{ step.audience }} · карточек: {{ step.cards }}{% if step.questions %} · вопросов: {{ step.questions }}{% endif %}</span></li>{% endfor %}
+    </ol>
+    <p class="hint">{% if question_count %}«Проверь себя» — вопросов: {{ question_count }}, сдано — от {{ pass_percent }}&nbsp;%.{% else %}Вопросов в курсе нет.{% endif %} Дел первой недели: {{ course.tasks | length }}.</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
