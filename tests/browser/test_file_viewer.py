@@ -55,7 +55,8 @@ def _assert_page_untouched(tab: Tab) -> None:
     tab.wait(f"!{VIEWER}.open && history.state === null")
     assert tab.eval("window.__page") == 1, "страница перезагрузилась"
     tab.wait("window.visualViewport.scale < 1.01")
-    assert tab.eval("window.scrollY === window.__scroll && scrollY > 0"), "место прокрутки сбилось"
+    # Место прокрутки возвращает шаг «Назад» — изредка на мгновение позже, чем масштаб.
+    tab.wait("window.scrollY === window.__scroll && window.scrollY > 0")
     assert tab.eval('document.getElementById("memo-title").value') == "Поломка крана"
     assert tab.eval('location.pathname.endsWith("/edit")')
 
@@ -83,6 +84,24 @@ def _escape(tab: Tab) -> None:
     key: dict[str, Any] = {"key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27}
     tab.send("Input.dispatchKeyEvent", {"type": "keyDown", **key})
     tab.send("Input.dispatchKeyEvent", {"type": "keyUp", **key})
+
+
+def _zoom(tab: Tab) -> None:
+    """Страница увеличена в 2,5 раза, на экране — середина фото: так её оставляют пальцы.
+
+    Масштаб ставит протокол, а не жест: `Input.synthesizePinchGesture` касанием в Chrome 159
+    на Linux (раннер CI) страницу не увеличивает ни при какой скорости (#1901).
+    """
+    tab.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 2.5})
+    tab.wait("window.visualViewport.scale > 2")
+    tab.eval(
+        'document.querySelector("[data-viewer-photo]")'
+        '.scrollIntoView({block: "center", inline: "center"}); 1'
+    )
+    # Без сдвига по обеим осям тест не заметил бы, что полоса за экраном не идёт.
+    tab.wait("window.visualViewport.offsetLeft > 0 && window.visualViewport.offsetTop > 0")
+    # Полосу двигают события visualViewport: они приходят до кадра, второй кадр — уже после них.
+    tab.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
 
 
 def _close_box(tab: Tab) -> dict[str, float]:
@@ -138,10 +157,7 @@ def test_zoomed_photo_keeps_the_close_button_in_sight(tab: Tab, live: Live, phot
     """Увеличили пальцами — крестик в видимой части экрана; закрыли — страница обычного размера."""
     _draft(tab, live, photo)
     _open_photo(tab)
-    pinch = {"x": 120, "y": 600, "scaleFactor": 2.5, "relativeSpeed": 3000}
-    tab.send("Input.synthesizePinchGesture", {**pinch, "gestureSourceType": "touch"})
-    tab.wait("window.visualViewport.scale > 2")
-    tab.sleep(0.2)
+    _zoom(tab)
     box = _close_box(tab)
     assert box["size"] >= 44
     assert box["left"] >= 0 and box["top"] >= 0
