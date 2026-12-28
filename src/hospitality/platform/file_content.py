@@ -48,6 +48,7 @@ class FilePurpose(enum.StrEnum):
     MEMO_DEMAND = "memo_demand"  # фото бумажного требования объяснения (spec 0077 §6)
     MEMO_ATTACHMENT = "memo_attachment"  # вложение служебной записки (spec 0077 §5.2)
     SALES_ATTACHMENT = "sales_attachment"  # вложение письма отдела продаж (spec 0100 §3)
+    WELCOME_PHOTO = "welcome_photo"  # фото курса и людей Welcome-тренинга (spec 0118 §9)
 
 
 class FileKind(enum.StrEnum):
@@ -126,6 +127,8 @@ PURPOSE_RULES: dict[FilePurpose, PurposeRules] = {
         1600,
         max_bytes=DOCUMENT_MAX_BYTES,
     ),
+    # Карточка курса — во всю ширину телефона, как фото блюда (spec 0118 §9).
+    FilePurpose.WELCOME_PHOTO: PurposeRules(frozenset({FileKind.IMAGE}), 960),
     # Вложение письма клиента (spec 0100 §3): договор, список гостей, реквизиты, фото зала —
     # читают глазами, как вложение записки; прочие типы отклоняются строкой в ленте.
     FilePurpose.SALES_ATTACHMENT: PurposeRules(

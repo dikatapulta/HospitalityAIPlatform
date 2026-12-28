@@ -174,6 +174,70 @@ from hospitality.modules.mentor.unanswered import (
     list_unanswered,
     record_unanswered,
 )
+from hospitality.modules.mentor.welcome_course import (
+    WEEK_UNIT,
+    Block,
+    BlockKind,
+    CardKind,
+    FaqItem,
+    WelcomeCourse,
+)
+from hospitality.modules.mentor.welcome_overview import (
+    welcome_overview,
+)
+from hospitality.modules.mentor.welcome_people import (
+    clear_welcome_person,
+    edit_welcome_person,
+    list_welcome_people,
+    read_welcome_photo,
+)
+from hospitality.modules.mentor.welcome_progress import (
+    assign_welcome,
+    choose_welcome_tracks,
+    finish_welcome_step,
+    is_welcome_due,
+    open_welcome,
+    read_welcome_step,
+    save_welcome_card,
+    set_welcome_newcomers_since,
+)
+from hospitality.modules.mentor.welcome_quiz import (
+    answer_welcome_question,
+    start_welcome_test,
+)
+from hospitality.modules.mentor.welcome_schemas import (
+    StepStatus,
+    WelcomeAnswer,
+    WelcomeCardRead,
+    WelcomeCourseRead,
+    WelcomeLearner,
+    WelcomeLearnerSummary,
+    WelcomePerson,
+    WelcomePersonEdit,
+    WelcomeRead,
+    WelcomeStepRead,
+    WelcomeTestRead,
+    WelcomeTranslation,
+    WelcomeUpload,
+)
+from hospitality.modules.mentor.welcome_store import (
+    ERR_MENTOR_WELCOME_ARCHIVE,
+    ERR_MENTOR_WELCOME_CHANGED,
+    ERR_MENTOR_WELCOME_MISSING,
+    ERR_MENTOR_WELCOME_UNAVAILABLE,
+    get_welcome_course,
+)
+from hospitality.modules.mentor.welcome_translations import (
+    mark_welcome_translation,
+    welcome_translations,
+)
+from hospitality.modules.mentor.welcome_upload import (
+    replace_welcome_course,
+)
+from hospitality.modules.mentor.welcome_week import (
+    confirm_welcome_task,
+    mark_welcome_task,
+)
 
 __all__ = [
     "ARTICLE_EMBEDDING_DIMENSIONS",
@@ -312,4 +376,48 @@ __all__ = [
     "translated_articles",
     "ungraded_exam_answers",
     "unmark_translation",
+    "WEEK_UNIT",
+    "Block",
+    "BlockKind",
+    "CardKind",
+    "FaqItem",
+    "WelcomeCourse",
+    "welcome_overview",
+    "clear_welcome_person",
+    "edit_welcome_person",
+    "list_welcome_people",
+    "read_welcome_photo",
+    "assign_welcome",
+    "choose_welcome_tracks",
+    "finish_welcome_step",
+    "is_welcome_due",
+    "open_welcome",
+    "read_welcome_step",
+    "save_welcome_card",
+    "set_welcome_newcomers_since",
+    "answer_welcome_question",
+    "start_welcome_test",
+    "StepStatus",
+    "WelcomeAnswer",
+    "WelcomeCardRead",
+    "WelcomeCourseRead",
+    "WelcomeLearner",
+    "WelcomeLearnerSummary",
+    "WelcomePerson",
+    "WelcomePersonEdit",
+    "WelcomeRead",
+    "WelcomeStepRead",
+    "WelcomeTestRead",
+    "WelcomeTranslation",
+    "WelcomeUpload",
+    "ERR_MENTOR_WELCOME_ARCHIVE",
+    "ERR_MENTOR_WELCOME_CHANGED",
+    "ERR_MENTOR_WELCOME_MISSING",
+    "ERR_MENTOR_WELCOME_UNAVAILABLE",
+    "get_welcome_course",
+    "mark_welcome_translation",
+    "welcome_translations",
+    "replace_welcome_course",
+    "confirm_welcome_task",
+    "mark_welcome_task",
 ]
