@@ -26,6 +26,7 @@ from hospitality.modules.mentor.welcome_course import (
 )
 from hospitality.modules.mentor.welcome_models import (
     MentorWelcomeAttempt,
+    MentorWelcomeCourse,
     MentorWelcomeImage,
     MentorWelcomePerson,
     MentorWelcomeStep,
@@ -45,7 +46,6 @@ from hospitality.modules.mentor.welcome_schemas import (
 )
 from hospitality.modules.mentor.welcome_store import (
     LearnerCourse,
-    course_row,
     learner_row,
     load_learner,
     require_course,
@@ -73,7 +73,10 @@ def is_newcomer(
 async def is_welcome_due(learner: WelcomeLearner) -> bool:
     """Ставить ли курс первым на «Главной»: новичок или назначен, и ещё не пройден."""
     async with session_scope() as session:
-        course = await course_row(session)
+        # Только дата: «Главную» открывают часто, а курс целиком — десятки килобайт.
+        course = (
+            await session.execute(select(MentorWelcomeCourse.show_to_joined_since))
+        ).one_or_none()
         if course is None:
             return False
         row = await learner_row(session, learner.user_id)
