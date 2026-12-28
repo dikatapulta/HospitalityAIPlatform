@@ -5,13 +5,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import text
 
-from hospitality.integrations.file_storage import FakeFileStorageAdapter
 from hospitality.modules.mentor import welcome_upload
 from hospitality.modules.mentor.api import (
     ERR_MENTOR_WELCOME_ARCHIVE,
@@ -47,6 +46,13 @@ from hospitality.shared.tenancy import tenant_context
 
 Tenants = tuple[uuid.UUID, uuid.UUID]
 TABLES = ("courses", "images", "people", "learners", "steps", "attempts", "tasks")
+
+
+class FakeFileStorageAdapter(Protocol):
+    """Fake-адаптер хранилища из фикстуры `fake_file_storage` — модуль не импортирует
+    `integrations` и в тестах (контракт import-linter)."""
+
+    def keys(self) -> list[str]: ...
 
 
 async def _refused(files: dict[str, bytes | str]) -> str:
