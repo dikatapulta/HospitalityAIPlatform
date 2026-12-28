@@ -44,7 +44,7 @@ from hospitality.staff_portal.memos import (
     confirmation_line,
     confirmation_parts,
     format_on,
-    strokes_points,
+    sample_view,
 )
 from hospitality.staff_portal.memos_people import (
     Person,
@@ -143,7 +143,7 @@ def sheet_groups(
                     "remark": row.comment,
                     "method": method_line(row, zone),
                     "revision": memos_revision_history.row_tag(card, row),
-                    "sample": strokes_points(row.sample.strokes) if row.sample else None,
+                    "sample": sample_view(row.sample.drawing) if row.sample else None,
                 }
                 for row in rows
             ],

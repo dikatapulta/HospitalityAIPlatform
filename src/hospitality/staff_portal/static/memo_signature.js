@@ -4,8 +4,11 @@
  *     passkey.js) → POST bind/finish; браузер без встроенного ключа видит текст «подписывать
  *     можно паролем», а не форму;
  *   отвязка своего устройства — пароль → POST devices/{id}/revoke;
- *   образец подписи — поле 5:2 (x 0…1000, y 0…400, как рисует _memo_signature_svg.html):
- *     штрихи пальцем или мышью → POST sample (замена — ещё и пароль кабинета).
+ *   образец подписи — одним из двух способов, замена — ещё и с паролем кабинета:
+ *     «Расписаться пальцем» — поле 5:2 (x 0…1000, y 0…400, как рисует _memo_signature_svg.html),
+ *       штрихи пальцем или мышью → POST sample;
+ *     «Загрузить фото подписи» (§4.1) — готовый рисунок отдаёт memo_signature_photo.js →
+ *       POST sample/photo.
  * Успех — перезагрузка страницы, текст успеха переживает её через sessionStorage. Тексты —
  * data-msg-* у [data-memo-signature]; всё — textContent, разметки в JS нет.
  */
@@ -137,6 +140,21 @@
   var context = pad.getContext("2d");
   var strokes = [];
   var current = null;
+  var ways = root.querySelectorAll("[data-sample-way]");
+  var way = "draw";
+
+  ways.forEach(function (button) {
+    button.addEventListener("click", function () {
+      way = button.dataset.sampleWay;
+      ways.forEach(function (one) {
+        one.setAttribute("aria-pressed", String(one === button));
+      });
+      root.querySelectorAll("[data-way-box]").forEach(function (box) {
+        box.hidden = box.dataset.wayBox !== way;
+      });
+      show(sampleStatus, "");
+    });
+  });
 
   if (redo) {
     redo.addEventListener("click", function () {
@@ -208,9 +226,27 @@
     });
   }
 
+  /* Что сохранить выбранным способом: { path, body } или { problem: текст }. */
+  function chosenSample() {
+    if (way === "photo") {
+      var photo = window.NecturnSignaturePhoto.result();
+      return photo.problem ? photo : { path: "/sample/photo", body: { image: photo.image } };
+    }
+    if (!strokes.length) return { problem: msg.msgSampleEmpty };
+    return { path: "/sample", body: { strokes: thinned() } };
+  }
+
+  /* Отказ по самому рисунку (§4.1): причина сервера — тем же текстом, что своя проверка. */
+  function sampleRefusal(error) {
+    var text = error.code === "ERR-PLATFORM-002" && error.reason
+      ? window.NecturnSignaturePhoto.problemText(error.reason) : null;
+    return text || refusal(error, msg.msgFailed);
+  }
+
   root.querySelector("[data-pad-save]").addEventListener("click", async function (event) {
-    if (!strokes.length) {
-      show(sampleStatus, msg.msgSampleEmpty);
+    var sample = chosenSample();
+    if (sample.problem) {
+      show(sampleStatus, sample.problem);
       return;
     }
     /* Замена образца — с паролем кабинета (поле есть, только когда образец уже есть). */
@@ -222,13 +258,12 @@
     }
     var button = event.currentTarget;
     button.disabled = true;
-    var body = { strokes: thinned() };
-    if (password) body.password = password.value;
+    if (password) sample.body.password = password.value;
     try {
-      await post("/sample", body);
+      await post(sample.path, sample.body);
       reloadWith("sample", msg.msgSampleSaved);
     } catch (error) {
-      show(sampleStatus, refusal(error, msg.msgFailed));
+      show(sampleStatus, sampleRefusal(error));
       if (password) password.value = "";
       button.disabled = false;
     }

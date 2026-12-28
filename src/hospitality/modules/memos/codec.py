@@ -16,6 +16,8 @@ from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Final, Literal
 
+from pydantic import TypeAdapter
+
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.deposit_schemas import DepositRecord
 from hospitality.modules.memos.models import (
@@ -28,7 +30,7 @@ from hospitality.modules.memos.models import (
     MemoSignature,
     MemoSignatureSample,
 )
-from hospitality.modules.memos.schemas import SignatureStrokes
+from hospitality.modules.memos.schemas import SignatureDrawing
 from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
 from hospitality.platform.staff_confirm import (
@@ -366,17 +368,22 @@ def ack_proof(row: MemoAcknowledgement) -> ConfirmationProof | None:
     return ConfirmationProof.model_validate_json(raw)
 
 
-def seal_strokes(row: MemoSignatureSample, strokes: SignatureStrokes) -> bytes:
+# Образец лежит одним шифртекстом, вид различают поля: `strokes` — штрихи, `png` — снимок (§4.1).
+# Колонка и её имя в AAD — прежние: образцы, нарисованные до снимков, читаются без переделки.
+_DRAWING: Final[TypeAdapter[SignatureDrawing]] = TypeAdapter(SignatureDrawing)
+
+
+def seal_drawing(row: MemoSignatureSample, drawing: SignatureDrawing) -> bytes:
     return _seal(
         row.tenant_id,
         MemoSignatureSample.__tablename__,
         row.id,
         "strokes_ciphertext",
-        strokes.model_dump_json(),
+        drawing.model_dump_json(),
     )
 
 
-def strokes(row: MemoSignatureSample) -> SignatureStrokes:
+def drawing(row: MemoSignatureSample) -> SignatureDrawing:
     raw = _open(
         row.tenant_id,
         MemoSignatureSample.__tablename__,
@@ -384,4 +391,4 @@ def strokes(row: MemoSignatureSample) -> SignatureStrokes:
         "strokes_ciphertext",
         row.strokes_ciphertext,
     )
-    return SignatureStrokes.model_validate_json(raw)
+    return _DRAWING.validate_json(raw)

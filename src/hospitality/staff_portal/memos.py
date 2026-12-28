@@ -4,7 +4,7 @@
 форма черновика — `memos_card.py`, действия — `memos_actions_api.py`; объяснительные и
 требования объяснения (PR 5б) — `memos_explanations.py`, `memos_demands.py`. «Моя подпись»
 (PR 4б-1): привязка устройства (`platform/staff_passkey_binding`), отвязка своего
-с паролем, образец подписи пальцем (`modules/memos`). Здесь — права, вкладки, контекст
+с паролем, образец подписи пальцем или снимком (`modules/memos`). Здесь — права, вкладки, контекст
 «Моей подписи» и её тексты (§9 и запись founder-review PR #987); действия подписи —
 `memo_signature_api.py`, плашка «Это я / Это не я» — `passkey_notice_api.py`.
 
@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import base64
 import uuid
 from datetime import datetime, tzinfo
 from typing import Any, Final
@@ -34,6 +35,7 @@ from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 from hospitality.shared.config import get_settings
+from hospitality.shared.db import utc_now
 from hospitality.staff_portal import ai_consent, memos_texts, queue
 from hospitality.staff_portal.ai_consent import AiSection
 from hospitality.staff_portal.checkin import format_local
@@ -77,9 +79,23 @@ SUPERADMIN_TEXT: Final = (
     "Вход суперадмина не привязывает устройство — подписывайте паролем кабинета."
 )
 DEVICES_EMPTY: Final = "Устройств нет — подписывать можно паролем кабинета."
-SAMPLE_TEXT: Final = (
-    "Распишитесь пальцем. Этот образец будет стоять в записках рядом с вашим именем."
-)
+SAMPLE_TEXT: Final = "Этот образец будет стоять в записках рядом с вашим именем."
+# Два способа задать образец (§4.1, #1881) и экран снимка; ключи — в шаблоне memo_signature.html.
+SAMPLE_WAYS: Final = {"draw": "Расписаться пальцем", "photo": "Загрузить фото подписи"}
+PHOTO_TEXTS: Final = {
+    "hint": (
+        "Распишитесь тёмной ручкой на белом листе без линеек и сфотографируйте или отсканируйте."
+    ),
+    "privacy": "Фото остаётся на вашем устройстве: в кабинет уходит только сама подпись.",
+    "pick": "Выбрать фото",
+    "again": "Другое фото",
+    "rotate": "Повернуть",
+    "frame": "В рамке — то, что станет подписью. Захватилось лишнее — потяните рамку за угол.",
+    "clean": "Очистка фона: слабее — сильнее",
+    "result": "Так подпись встанет в записку",
+}
+# Выбор файла — без HEIC: iPhone тогда сам отдаёт JPEG (как у вложений, `memos_attachments.ACCEPT`).
+PHOTO_ACCEPT: Final = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
 # Ответы действий — показывает static/memo_signature.js по коду и причине отказа.
 MESSAGES: Final = {
     "bound": "Устройство привязано: «{label}».",
@@ -94,6 +110,17 @@ MESSAGES: Final = {
     "sample_empty": "Распишитесь в рамке, потом сохраните.",
     # Замена образца — с паролем кабинета (sec#35); первый образец — без пароля.
     "sample_password": "Чтобы заменить образец, введите пароль кабинета.",
+    # Снимок подписи (§4.1). Причины `not_image`, `too_large`, `blank`, `solid` присылает и сервер.
+    "photo_missing": "Сначала выберите фото подписи.",
+    "photo_pdf": "PDF здесь не подойдёт. Загрузите фото или картинку.",
+    "photo_not_image": (
+        "Этот файл не открылся. Загрузите фото или картинку — JPG или PNG. Снимок с iPhone "
+        "в формате HEIC проще загрузить с самого телефона."
+    ),
+    "photo_not_found": "Не нашли подпись на фото — обведите её рамкой.",
+    "photo_blank": "Подписи не видно. Сделайте очистку фона слабее или снимите ближе и светлее.",
+    "photo_solid": "Вместо подписи — пятно. Сдвиньте рамку или сделайте очистку фона сильнее.",
+    "photo_too_large": "Картинка слишком большая. Сделайте рамку меньше или возьмите другое фото.",
     "failed": "Не получилось. Попробуйте ещё раз.",
 }
 
@@ -212,6 +239,19 @@ def strokes_points(strokes: memos_api.SignatureStrokes) -> list[str]:
     return [" ".join(f"{x},{y}" for x, y in stroke) for stroke in strokes.strokes]
 
 
+def sample_view(drawing: memos_api.SignatureDrawing) -> dict[str, Any]:
+    """Образец для макросов `_memo_signature_svg.html`: штрихи — `points`, снимок — `picture`,
+    `data:`-адрес PNG, собранного сервером (§4.1); ссылки на файл подписи нет нигде."""
+    if isinstance(drawing, memos_api.SignatureImage):
+        encoded = base64.b64encode(drawing.png).decode("ascii")
+        return {
+            "picture": f"data:image/png;base64,{encoded}",
+            "width": drawing.width,
+            "height": drawing.height,
+        }
+    return {"points": strokes_points(drawing)}
+
+
 async def tabs_context(staff: StaffContext, tab: str | None) -> dict[str, Any]:
     """Полоса вкладок (`_memo_tabs.html`); `tab` None — страница записи, ни одна не текущая."""
     path = base_path(staff.tenant_slug)
@@ -269,6 +309,12 @@ async def _signature_context(staff: StaffContext, zone: tzinfo, user_agent: str)
         "no_key_text": NO_KEY_TEXT,
         "devices_empty": DEVICES_EMPTY,
         "sample_text": SAMPLE_TEXT,
+        "sample_ways": SAMPLE_WAYS,
+        "photo": PHOTO_TEXTS,
+        "photo_accept": PHOTO_ACCEPT,
+        # Строка подписи, какой её увидят в записке: имя, рисунок, время.
+        "signer_name": staff.display_name,
+        "signed_example": format_local(utc_now(), zone),
         "messages": MESSAGES,
         "devices": [
             {
@@ -281,5 +327,5 @@ async def _signature_context(staff: StaffContext, zone: tzinfo, user_agent: str)
             }
             for device in devices
         ],
-        "sample": strokes_points(sample.strokes) if sample is not None else None,
+        "sample": sample_view(sample.drawing) if sample is not None else None,
     }
