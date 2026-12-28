@@ -202,21 +202,40 @@ async def mark_translation_checked(
         state = _state(article, approval, checked=False)
         if state is not TranslationState.PENDING:
             _refuse(article_number, state.value)
-        await session.execute(
-            insert(MentorTranslationCheck)
-            .values(
-                id=uuid.uuid4(),
-                pair_digest=digest,
-                checked_on=checked_on,
-                checker_title=checker_title,
-                marked_by_user_id=marked_by_user_id,
-                created_at=utc_now(),
-            )
-            .on_conflict_do_nothing(constraint="uq_mentor_translation_checks_tenant_id_pair_digest")
+        stored = await store_check(
+            session,
+            digest,
+            checked_on=checked_on,
+            checker_title=checker_title,
+            marked_by_user_id=marked_by_user_id,
         )
-        stored = (await _checks(session, [digest]))[digest]
     logger.info("mentor_translation_checked", article_number=article_number)
     return stored
+
+
+async def store_check(
+    session: AsyncSession,
+    digest: str,
+    *,
+    checked_on: date,
+    checker_title: str,
+    marked_by_user_id: uuid.UUID,
+) -> TranslationCheckRead:
+    """Записать отметку за пару текстов; уже стоит — прежняя. Годна ли пара, решает вызывающий:
+    статья кодекса — здесь, шаг Welcome-тренинга — `welcome_translations.py`."""
+    await session.execute(
+        insert(MentorTranslationCheck)
+        .values(
+            id=uuid.uuid4(),
+            pair_digest=digest,
+            checked_on=checked_on,
+            checker_title=checker_title,
+            marked_by_user_id=marked_by_user_id,
+            created_at=utc_now(),
+        )
+        .on_conflict_do_nothing(constraint="uq_mentor_translation_checks_tenant_id_pair_digest")
+    )
+    return (await _checks(session, [digest]))[digest]
 
 
 async def unmark_translation(digest: str) -> bool:

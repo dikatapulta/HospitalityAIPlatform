@@ -1,0 +1,221 @@
+"""Pydantic-схемы границ Welcome-тренинга (spec 0118, R-6). Сам курс — `welcome_course.py`."""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+
+from hospitality.modules.mentor.models import LearnerLanguage
+from hospitality.modules.mentor.translations import TranslationCheckRead, short_code
+from hospitality.modules.mentor.welcome_course import Block, CardKind, FaqItem, WelcomeCourse
+
+
+class _Read(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+
+class WelcomeLearner(_Read):
+    """Сотрудник глазами курса: службы и начало членства отдаёт кабинет."""
+
+    user_id: uuid.UUID
+    service_keys: frozenset[str] = frozenset()
+    joined_at: AwareDatetime
+
+
+class WelcomeTranslation(_Read):
+    """Шаг или дела первой недели в списке переводов (§8). `digest` пуст — переведено не всё."""
+
+    unit: str  # ключ шага или `WEEK_UNIT`
+    title: str
+    digest: str | None
+    check: TranslationCheckRead | None
+
+    @property
+    def code(self) -> str:
+        return short_code(self.digest) if self.digest else ""
+
+
+class WelcomeUpload(_Read):
+    """Итог загрузки архива — менеджеру (§3, §9)."""
+
+    edition: int
+    title: str
+    step_count: int
+    question_count: int
+    task_count: int
+    # Должности, где имя или фото меняли в кабинете: архив их не тронул.
+    kept_positions: tuple[str, ...]
+    unused_files: tuple[str, ...]  # лежали в архиве, но курс их не называет
+
+
+class WelcomeCourseRead(_Read):
+    """Загруженный курс и его настройки — менеджеру."""
+
+    edition: int
+    course: WelcomeCourse = Field(validation_alias="document")
+    show_to_joined_since: datetime | None
+    uploaded_at: datetime
+    uploaded_by_user_id: uuid.UUID | None
+
+
+class WelcomePerson(_Read):
+    """Человек карточки «Люди»; `full_name` пуст — должность без имени."""
+
+    id: uuid.UUID
+    step_key: str
+    position: str
+    full_name: str | None
+    photo_file_id: uuid.UUID | None
+    edited: bool
+
+
+class WelcomePersonEdit(_Read):
+    """Новое имя на месте. Имя сменилось, а фото не прислали — прежнее фото уходит: чужое
+    лицо под новым именем было бы неправдой."""
+
+    full_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ] = Field(pattern=r"^[^\x00-\x1f\x7f]+$")
+    drop_photo: bool = False
+
+
+class StepStatus(enum.StrEnum):
+    DONE = "done"
+    CURRENT = "current"  # первый непройденный — с него продолжить
+    AHEAD = "ahead"
+
+
+class WelcomeStepState(_Read):
+    key: str
+    number: int  # «шаг 3 из 7» — среди своих
+    title: str
+    status: StepStatus
+    updated: bool  # пройден, но с тех пор текст сменился
+    card: int  # где остановился, с нуля
+    card_count: int
+
+
+class WelcomeTestState(_Read):
+    """Тест в списке шагов: вопросов нет — теста нет."""
+
+    question_count: int
+    open: bool  # все свои шаги пройдены
+    passed: bool
+    last_percent: int | None
+
+
+class WelcomeTaskState(_Read):
+    key: str
+    title: str
+    done_at: datetime | None
+    confirmed_at: datetime | None
+    confirmed_by_user_id: uuid.UUID | None
+
+
+class WelcomeRead(_Read):
+    """Курс сотрудника: его шаги, тест и первая неделя."""
+
+    title: str
+    language: LearnerLanguage
+    all_tracks: tuple[str, ...]
+    tracks: tuple[str, ...]
+    ask_track: bool  # «Где вы работаете?»: до ответа видны только общие шаги
+    steps: tuple[WelcomeStepState, ...]
+    test: WelcomeTestState
+    tasks: tuple[WelcomeTaskState, ...]
+    passed_at: datetime | None
+
+
+class CardPerson(_Read):
+    position: str
+    topics: str
+    full_name: str | None
+    photo_file_id: uuid.UUID | None
+
+
+class CardPlace(_Read):
+    name: str
+    floor: str
+    hours: str
+    photo_file_id: uuid.UUID | None
+
+
+class WelcomeCardRead(_Read):
+    """Карточка на языке показа; заполнены поля своего вида."""
+
+    kind: CardKind
+    title: str
+    photo_file_id: uuid.UUID | None
+    blocks: tuple[Block, ...]
+    people: tuple[CardPerson, ...]
+    places: tuple[CardPlace, ...]
+    faq: tuple[FaqItem, ...]
+
+
+class WelcomeStepRead(_Read):
+    """Шаг целиком. `language` — на каком языке показан; `in_russian_note` — сотрудник выбрал
+    казахский, а проверенного перевода шага нет (§8)."""
+
+    state: WelcomeStepState
+    language: LearnerLanguage
+    in_russian_note: bool
+    digest: str  # вернуть в `finish_welcome_step`: какой текст прочитан
+    cards: tuple[WelcomeCardRead, ...]
+
+
+class WelcomeQuestionRead(_Read):
+    """Вопрос до ответа — верного варианта здесь нет."""
+
+    text: str
+    options: tuple[str, ...]
+
+
+class WelcomeStepLink(_Read):
+    key: str
+    title: str
+
+
+class WelcomeTestRead(_Read):
+    """Попытка теста: `turn` — номер открытого вопроса с нуля, у законченной — их число."""
+
+    attempt_id: uuid.UUID
+    turn: int
+    question_count: int
+    question: WelcomeQuestionRead | None
+    percent: int | None
+    passed: bool | None
+    pass_percent: int
+    review_steps: tuple[WelcomeStepLink, ...]  # у законченной — шаги, где ошибся
+
+
+class WelcomeAnswer(_Read):
+    """Разбор ответа: верный вариант, «Почему» и шаг, где об этом сказано."""
+
+    correct: bool
+    correct_option: int
+    explanation: str
+    step: WelcomeStepLink
+    test: WelcomeTestRead
+
+
+class WelcomeLearnerSummary(_Read):
+    """Строка менеджера (§7): где сотрудник, без рейтинга и места."""
+
+    user_id: uuid.UUID
+    due: bool  # назначен или новичок, и курс ещё не пройден
+    started_at: datetime | None
+    tracks: tuple[str, ...]
+    ask_track: bool
+    steps_done: int
+    step_count: int
+    current_step: str | None  # название шага, на котором стоит
+    attempt_count: int  # законченные попытки теста
+    test_passed: bool
+    passed_at: datetime | None
+    task_count: int
+    tasks_done: int
+    tasks_confirmed: int

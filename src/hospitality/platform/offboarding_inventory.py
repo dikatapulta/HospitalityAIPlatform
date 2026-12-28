@@ -199,6 +199,13 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "mentor_lesson_days",
             "mentor_translation_checks",
             "mentor_learner_settings",
+            "mentor_welcome_courses",
+            "mentor_welcome_images",
+            "mentor_welcome_people",
+            "mentor_welcome_learners",
+            "mentor_welcome_steps",
+            "mentor_welcome_attempts",
+            "mentor_welcome_tasks",
         ),
     ),
     ("3D-витрина", ("showroom_scenes", "showroom_requests")),
@@ -255,5 +262,6 @@ FILE_PURPOSES: Final[Mapping[FilePurpose, str]] = MappingProxyType(
         FilePurpose.MEMO_DEMAND: "фото требований объяснения",
         FilePurpose.MEMO_ATTACHMENT: "вложения служебных записок",
         FilePurpose.SALES_ATTACHMENT: "вложения писем отдела продаж",
+        FilePurpose.WELCOME_PHOTO: "фото Welcome-тренинга",
     }
 )

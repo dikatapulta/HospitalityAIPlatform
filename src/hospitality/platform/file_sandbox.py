@@ -25,6 +25,9 @@ WebP и сам считает sha256.
 
 Четвёртая операция — `render_icons` (spec 0115 §3): иконки приложения из знака отеля
 (`file_icons.render_icons`); родитель сверяет число, подпись PNG и сторону каждой.
+
+Пятая операция — `unpack_archive` (spec 0118 §3): файлы zip-архива курса
+(`file_archive.unpack_archive`); родитель сверяет имена, длины и потолок распакованного.
 """
 
 from __future__ import annotations
@@ -38,6 +41,13 @@ import warnings
 import weakref
 from typing import Any
 
+from hospitality.platform.file_archive import (
+    ARCHIVE_MAX_BYTES,
+    ArchiveError,
+    ArchiveProblem,
+    split_files,
+    unpack_archive,
+)
 from hospitality.platform.file_content import (
     DOCUMENT_MAX_BYTES,
     KIND_FORMATS,
@@ -71,6 +81,7 @@ _STDERR_TAIL = 500
 _EXTRACT_TEXT = "extract_text"
 _READ_TABLE = "read_table"
 _RENDER_ICONS = "render_icons"
+_UNPACK_ARCHIVE = "unpack_archive"
 # Самый длинный ответ таблицей в потолках `file_table`: знак в JSON — до 6 байт (`\u0001`),
 # ячейка — кавычки и запятая, строка — номер и скобки. Длиннее — ребёнок вышел из потолков.
 TABLE_ANSWER_MAX_BYTES = 6 * MAX_TABLE_CHARS + 4 * MAX_TABLE_CELLS + 16 * MAX_TABLE_ROWS
@@ -173,6 +184,31 @@ async def render_icons_isolated(sign: bytes, background: str) -> dict[str, bytes
         return split_icons(header.get("icons"), body)
     except IconsError as exc:
         raise SandboxFailedError(f"sandbox returned bad icons: {exc}") from None
+
+
+async def unpack_archive_isolated(data: bytes) -> list[tuple[str, bytes]]:
+    """`file_archive.unpack_archive` в дочернем процессе (spec 0118 §3).
+
+    Архив не читается — `ArchiveError`; таймаут и ребёнок, убитый лимитом на этом архиве, —
+    тоже вердикт о нём (`size`). Песочница не отвечает и на пустом входе или ответила не
+    файлами — `SandboxFailedError` (как `read_table_isolated`).
+    """
+    if len(data) > ARCHIVE_MAX_BYTES:
+        raise ArchiveError(ArchiveProblem.SIZE)
+    try:
+        answer = await _run_child(_UNPACK_ARCHIVE, data)
+    except SandboxFailedError:
+        await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+        raise ArchiveError(ArchiveProblem.SIZE) from None
+    if answer is None:
+        raise ArchiveError(ArchiveProblem.SIZE)
+    header, body = answer
+    if "archive_error" in header:
+        raise ArchiveError(ArchiveProblem(header["archive_error"]))
+    try:
+        return split_files(header.get("files"), body)
+    except ValueError as exc:
+        raise SandboxFailedError(f"sandbox returned bad files: {exc}") from None
 
 
 def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
@@ -308,6 +344,9 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
     if sys.argv[1] == _READ_TABLE:
         _answer_table(data)
         return
+    if sys.argv[1] == _UNPACK_ARCHIVE:
+        _answer_archive(data)
+        return
     if sys.argv[1] == _RENDER_ICONS:
         background, _, sign = data.partition(b"\n")
         icons = render_icons(sign, background.decode())
@@ -341,6 +380,25 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
         return
     body = prepared.data if prepared.kind is FileKind.IMAGE else b""
     _answer({"kind": prepared.kind.value}, body)
+
+
+def _answer_archive(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    try:
+        files = unpack_archive(data)
+    except ArchiveError as exc:
+        _answer({"archive_error": exc.problem.value})
+        return
+    except MemoryError:
+        _answer({"archive_error": ArchiveProblem.SIZE.value})
+        return
+    except Exception:
+        # Разбор упал тем, чего `file_archive` не ждал, — вердикт об архиве: повтор упадёт так же.
+        _answer({"archive_error": ArchiveProblem.FORMAT.value})
+        return
+    _answer(
+        {"files": [[name, len(content)] for name, content in files]},
+        b"".join(content for _, content in files),
+    )
 
 
 def _answer_table(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
