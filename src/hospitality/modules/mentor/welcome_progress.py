@@ -279,7 +279,8 @@ async def _read(session: AsyncSession, learner: WelcomeLearner) -> WelcomeRead:
         greeting=mine.course.greeting,
         photo_file_id=photo_of(images, mine.course.photo),
         language=mine.language,
-        offers_kazakh=bool(mine.checked),
+        # Казахский мог быть выбран в «Наставнике»: без переключателя вернуться было бы нечем.
+        offers_kazakh=bool(mine.checked) or mine.language is LearnerLanguage.KK,
         track_options=tuple(
             WelcomeTrackOption(
                 name=track.name, place=track.place, photo_file_id=photo_of(images, track.photo)

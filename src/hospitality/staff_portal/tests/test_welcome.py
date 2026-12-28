@@ -418,6 +418,13 @@ async def test_kazakh_step_is_offered_after_the_check(
     await _hotel(portal_hotel)
     await _staff(client, portal_hotel, "hall")
     assert "data-language=" not in await _page(client)
+    # Казахский выбран в «Наставнике», а в курсе перевода нет: пометка — и путь обратно.
+    await _post(client, "/language", {"language": "kk"})
+    assert welcome_words.WORDS[welcome_words.KK]["in_russian"] in await _page(
+        client, "/steps/hotel"
+    )
+    assert 'data-language="ru"' in await _page(client)
+    await _post(client, "/language", {"language": "ru"})
     with tenant_context(portal_hotel.tenant_id):
         unit = (await mentor_api.welcome_translations())[0]
         assert unit.digest is not None

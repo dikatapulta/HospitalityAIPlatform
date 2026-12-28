@@ -84,6 +84,8 @@ def newcomer(live: Live) -> Iterator[Live]:
             archive.getvalue(), service_names={}, uploaded_by_user_id=None
         )
         await mentor_api.assign_welcome([manager], assigned=True, actor_user_id=manager)
+        # Менеджер у путей общий: казахский мог остаться от соседнего теста.
+        await mentor_api.set_learner_language(manager, mentor_api.LearnerLanguage.RU)
         await switch(True)
 
     live.check(prepare)

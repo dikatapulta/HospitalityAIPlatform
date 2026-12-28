@@ -138,7 +138,7 @@ class WelcomeRead(_Read):
     greeting: str
     photo_file_id: uuid.UUID | None
     language: LearnerLanguage
-    offers_kazakh: bool  # у курса есть хоть один проверенный перевод (§8)
+    offers_kazakh: bool  # переключатель: есть проверенный перевод или выбран казахский (§8)
     track_options: tuple[WelcomeTrackOption, ...]
     tracks: tuple[str, ...]
     ask_track: bool  # дорожку должен назвать человек: до ответа видны не все его шаги
