@@ -38,6 +38,7 @@ from hospitality.staff_portal.tests.test_memos_archive import (
     _keeper,
     _shift,
 )
+from hospitality.staff_portal.tests.test_memos_attachments_paper import _attach
 from hospitality.staff_portal.tests.test_memos_screens import (
     API,
     HOME,
@@ -53,6 +54,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     stand,  # noqa: F401  (фикстура для pytest)
 )
 from tests.conftest import fake_file_storage  # noqa: F401  (фикстура для pytest)
+from tests.test_file_content import make_png
 from tests.test_file_signature import make_signature, png_bytes
 from tests.test_staff_auth import PASSWORD
 
@@ -203,6 +205,26 @@ async def test_card_and_print_show_both_kinds(
     # Посторонний подписи не видит.
     await _member(stand["stranger"], portal_hotel, "Посторонний")
     assert (await stand["stranger"].get(f"{MEMOS}/{memo_id}")).status_code == 404
+
+
+async def test_print_with_attachments_still_shows_the_photo(
+    stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_file_storage: object
+) -> None:
+    """Печатный лист записки с вложениями — той же страницей: послабление CSP под листы
+    приложений (#1879) не вправе вытеснить `data:`, иначе подпись с фото молча пропадёт."""
+    await _hotel(portal_hotel.tenant_id)
+    author, boss = stand["author"], stand["boss"]
+    author_id = await _member(author, portal_hotel, "Айгуль Автор")
+    boss_id = await _member(boss, portal_hotel, "Ерлан Старший", StaffRole.SENIOR)
+    photo = png_bytes(make_signature())
+    assert (await _send(author, photo, password=PASSWORD)).status_code == 200
+    memo_id = await _draft(author, boss_id, [])
+    await _attach(portal_hotel, author_id, memo_id, make_png(), "фото поломки.jpg")
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
+    sheet = await author.get(f"{MEMOS}/{memo_id}/print")
+    assert "фото поломки" in sheet.text and len(PICTURE.findall(sheet.text)) == 1
+    images = re.search(r"img-src ([^;]+)", sheet.headers["content-security-policy"])
+    assert images is not None and "data:" in images.group(1).split()
 
 
 async def test_archive_carries_both_kinds_and_verifies(
