@@ -29,6 +29,14 @@ from hospitality.platform.config import (
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.memo_config import MemoTemplate
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
+from hospitality.platform.memo_routes_config import (
+    ExecutionChains,
+    ExecutionDocument,
+    ExecutionStep,
+    MemoRoute,
+    MemoRouteKind,
+    MemoRouteStep,
+)
 from hospitality.platform.models import Tenant
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
@@ -902,6 +910,19 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         decider_id=uuid.uuid4(),
         execute_ids=(uuid.uuid4(),),
     )
+    assert (config.memo_routes_enabled, config.memo_routes) == (False, ())
+    assert config.memo_execution_chains == ExecutionChains()
+    payment = MemoRoute(
+        key="payment",
+        kind=MemoRouteKind.PAYMENT,
+        steps=(MemoRouteStep(title="Главный бухгалтер", people_ids=(uuid.uuid4(),)),),
+    )
+    kassa = ExecutionStep(
+        key="kassa",
+        title="Касса",
+        people_ids=(uuid.uuid4(),),
+        document=ExecutionDocument.CASH_ORDER,
+    )
     logo_id = uuid.uuid4()
     async with platform_session_scope() as session:
         tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
@@ -924,6 +945,9 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "memo_archive_selection_enabled": True,
                     "memo_deposit_refund_enabled": True,
                     "memo_deposit_refund": deposit,
+                    "memo_routes_enabled": True,
+                    "memo_routes": (payment,),
+                    "memo_execution_chains": ExecutionChains(cash=(kassa,)),
                 }
             ),
         )
@@ -945,6 +969,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     assert stored.memo_attachments_enabled is True
     assert stored.memo_archive_selection_enabled is True
     assert (stored.memo_deposit_refund_enabled, stored.memo_deposit_refund) == (True, deposit)
+    assert (stored.memo_routes_enabled, stored.memo_routes) == (True, (payment,))
+    assert stored.memo_execution_chains == ExecutionChains(cash=(kassa,))
 
 
 async def test_onboarding_keeps_sales_settings_of_existing_tenant() -> None:

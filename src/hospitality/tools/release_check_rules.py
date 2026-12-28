@@ -210,10 +210,12 @@ ENV_FLAG_NEEDS: Final[dict[str, tuple[Need, ...]]] = {
 
 @dataclass(frozen=True)
 class TenantRule:
-    """Флаг отеля: что ему нужно и при каких ещё флагах отеля правило действует."""
+    """Флаг отеля: что ему нужно, при каких ещё флагах отеля правило действует и без каких из них
+    он молча ничего не включает (`flags`)."""
 
     needs: tuple[Need, ...] = ()
     when: tuple[str, ...] = ()
+    flags: tuple[str, ...] = ()
 
 
 _IN_MEMOS: Final = ("memos_enabled",)
@@ -237,6 +239,8 @@ TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
     "memo_attachments_enabled": TenantRule((_files, _antivirus), when=_IN_MEMOS),
     "memo_archive_selection_enabled": TenantRule(when=_IN_MEMOS),
     "memo_deposit_refund_enabled": TenantRule(when=_IN_MEMOS),
+    # Отметка «Денежная записка» есть в черновике только с приёмом вложений (spec 0117 §3).
+    "memo_routes_enabled": TenantRule(when=_IN_MEMOS, flags=("memo_attachments_enabled",)),
     "memo_format_enabled": TenantRule((_model("llm_model_memos"),), when=_IN_MEMOS),
     "budgets_enabled": TenantRule(),
     "staff_help_enabled": TenantRule((_model("llm_model_staff_help"),)),
@@ -358,6 +362,13 @@ def tenant_contradictions(slug: str, config: TenantConfig, settings: Settings) -
         if tenant_flag(config, path) and all(tenant_flag(config, other) for other in rule.when)
         for need in rule.needs
         if (problem := need(settings)) is not None
+    ]
+    lines += [
+        fail(f"{slug}: {path}", f"без флага отеля {other} ничего не включает")
+        for path, rule in TENANT_FLAG_RULES.items()
+        if tenant_flag(config, path) and all(tenant_flag(config, flag) for flag in rule.when)
+        for other in rule.flags
+        if not tenant_flag(config, other)
     ]
     if config.pms_source == "opera_report" and settings.pms_backend != "opera_report":
         lines.append(

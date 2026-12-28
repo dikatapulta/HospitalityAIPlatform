@@ -195,15 +195,14 @@ async def answer(
     return {"ok": True}
 
 
-@router.post("/{memo_id:uuid}/remind", summary="«Напомнить» подписантам или автору")
+@router.post("/{memo_id:uuid}/remind", summary="«Напомнить» подписантам, автору или бухгалтерии")
 async def remind(
     request: Request, memo_id: uuid.UUID, background: BackgroundTasks
 ) -> dict[str, bool]:
     """Раз в день отеля на шаг записки (§14.4); повтор — ERR-MEMO-002."""
     staff = await _actor(request)
     sent = await memos_api.remind(staff, memo_id)
-    text = memos_waiting.PUSH_REMIND_ANSWER if sent.to_author else memos_waiting.PUSH_REMIND_SIGN
-    _push(background, staff, memo_id, sent.user_ids, text.format(number=sent.number))
+    _push(background, staff, memo_id, sent.user_ids, memos_waiting.reminder_push(sent))
     return {"ok": True}
 
 
