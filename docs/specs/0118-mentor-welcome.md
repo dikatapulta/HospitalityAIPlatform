@@ -4,7 +4,7 @@
 - **Issue:** #1886 — слово основателя 28.12.2026. **Дата:** 2026-12-28
 - **Опирается на:** [spec 0048](0048-mentor.md) (модуль `mentor`), [spec 0047](0047-file-storage.md) (файлы),
   [spec 0116](0116-mentor-kazakh.md) §4–5 (проверка перевода, язык занятия), [spec 0087](0087-hotel-section-set.md)
-  (набор разделов). Решения окна — [founder-review](../founder-review/2026-12-28-pr0000-welcome-course.md).
+  (набор разделов). Решения окна — [founder-review](../founder-review/2026-12-28-pr1887-welcome-course.md).
 
 ## 1. Проблема
 
