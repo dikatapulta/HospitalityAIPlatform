@@ -426,7 +426,7 @@ async def test_replaced_files_are_named(
         "public_key"
     ]
     answer({proofs: json.dumps(swapped).encode()}, "стоит у двух учёток")
-    answer({proofs: raw.replace('"format": 8', '"format": 9').encode()}, "формат доказательств 9")
+    answer({proofs: raw.replace('"format": 9', '"format": 10').encode()}, "формат доказательств 10")
     answer({proofs: b"not json"}, "не читается")
     answer({proofs: None}, "доказательств в архиве нет")
     answer({sheet: None}, "листа записки в архиве нет")
