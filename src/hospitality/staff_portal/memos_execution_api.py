@@ -13,6 +13,8 @@
   траты и отмечают выдачу денег, как у «Возврата депозита», sec#44): ERR-AUTH-017, бюджет —
   ERR-AUTH-006; флаг `memo_routes_enabled` снят — 404; что можно сохранить — модуль
   (`route_settings.py`), причины — ERR-PLATFORM-002.
+- `POST …/templates/payouts` — порядки выплат (#1894), те же правила; флаг —
+  `memo_payout_routes_enabled`.
 Пуши (§5) — после ответа (`BackgroundTasks`): номер записки без темы и суммы. В логах — id.
 """
 
@@ -57,6 +59,12 @@ class CompleteBody(ConfirmAnswer):
 
 class RouteSettingsInput(memos_api.PaymentRouteInput):
     """Карточка «Порядки подписи» целиком и пароль того, кто сохраняет."""
+
+    password: str | None = Field(default=None, max_length=256)
+
+
+class PayoutSettingsInput(memos_api.PayoutRoutesInput):
+    """Карточка выплат целиком и пароль того, кто сохраняет."""
 
     password: str | None = Field(default=None, max_length=256)
 
@@ -171,3 +179,16 @@ async def save_routes(request: Request, body: RouteSettingsInput) -> dict[str, l
         "cash": [step.key for step in chains.cash],
         "invoice": [step.key for step in chains.invoice],
     }
+
+
+@router.post("/templates/payouts", summary="«Порядки подписи» записок о выплатах (spec 0117 §3)")
+async def save_payouts(request: Request, body: PayoutSettingsInput) -> dict[str, list[str]]:
+    """Все порядки и цепочка выплаты; ответ — их ключи в порядке строк: экран запомнит новые."""
+    require_json_same_origin(request)
+    staff = await _manager_role(request)
+    config = await memos.require_section(staff)
+    if not config.memo_payout_routes_enabled:
+        raise HTTPException(status_code=404)
+    await require_grant_password(request, staff, body.password)
+    routes, payroll = await memos_api.save_payout_routes(staff, body)
+    return {"routes": [route.key for route in routes], "payroll": [step.key for step in payroll]}

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, Final
 
 from hospitality.modules.memos.access import active_members, invalid_input
@@ -21,7 +21,7 @@ from hospitality.modules.memos.execution_schemas import (
 from hospitality.modules.memos.models import Memo, MemoKind, MemoSignature, SignatureRole
 from hospitality.modules.memos.route import Stop
 from hospitality.platform.memo_config import PURCHASE_TEMPLATE_KEY
-from hospitality.platform.memo_routes_config import MemoRoute, MemoRouteKind
+from hospitality.platform.memo_routes_config import ExecutionStep, MemoRoute, MemoRouteKind
 
 if TYPE_CHECKING:
     import uuid
@@ -72,10 +72,40 @@ def draft_form(config: TenantConfig, draft: MemoDraftInput) -> MemoForm | None:
 
 
 def copied_form(config: TenantConfig, source: MemoForm | None) -> MemoForm | None:
-    """«На основе»: переносится способ, шаги соберёт отправка; порядок у отеля сняли — ничего."""
+    """«На основе»: переносится способ, шаги соберёт отправка; порядок у отеля сняли — ничего.
+    Выплата остаётся выплатой и без порядка: её текст — о заработке коллег (spec 0117 §9)."""
+    if source is not None and source.kind is MemoRouteKind.PAYOUT:
+        return MemoForm(kind=MemoRouteKind.PAYOUT)
     if source is None or payment_route(config) is None:
         return None
     return MemoForm(method=source.method)
+
+
+async def route_stops(
+    staff: StaffContext, route: MemoRoute
+) -> tuple[list[Stop], tuple[RouteStepRecord, ...]]:
+    """Шаги порядка номерами 11, 12, … и их названия — у всех видов порядка одинаково: автор с
+    шага выпадает (его отправка — уже подпись), пустой шаг пропускается, ушёл из отеля —
+    `not_a_member`. Не осталось никого — пусто, отказ `author_only` — у вызывающего."""
+    active = await active_members(staff.tenant_id)
+    stops: list[Stop] = []
+    titles: list[RouteStepRecord] = []
+    for number, step in enumerate(route.steps, start=ROUTE_STEP_BASE + 1):
+        people = [user_id for user_id in step.people_ids if user_id != staff.user_id]
+        if any(user_id not in active for user_id in people):
+            raise invalid_input("route", "not_a_member")
+        if people:
+            titles.append(RouteStepRecord(stage=number, title=step.title))
+            stops += [Stop(stage=number, user_id=user_id) for user_id in people]
+    return stops, tuple(titles)
+
+
+def chain_records(steps: Iterable[ExecutionStep]) -> tuple[ExecutionStepRecord, ...]:
+    """Снимок цепочки исполнения: без людей — их берёт настройка в день отметки."""
+    return tuple(
+        ExecutionStepRecord(key=step.key, title=step.title, document=step.document)
+        for step in steps
+    )
 
 
 async def plan_payment(
@@ -84,9 +114,8 @@ async def plan_payment(
     """Отправка: к маршруту этапов — шаги порядка, к содержимому — снимок. Записка не денежная,
     «О закупке» бюджета (spec 0117 §10, PR 5) или порядок не действует — маршрут как был.
 
-    Автор с шага выпадает: его отправка — уже подпись; пустой шаг пропускается; человек шага
-    подписывает один раз — из этапов он выпадает. Без способа — `method_required`, ушёл из отеля —
-    `not_a_member`, чужих подписей не осталось — `author_only` (ERR-PLATFORM-002)."""
+    Человек шага подписывает один раз — из этапов он выпадает. Без способа — `method_required`,
+    чужих подписей не осталось — `author_only` (ERR-PLATFORM-002), остальное — `route_stops`."""
     route = payment_route(config)
     by_budget = config.budgets_enabled and memo.template_key == PURCHASE_TEMPLATE_KEY
     ordinary = memo.kind is MemoKind.MEMO and not is_deposit(memo) and not by_budget
@@ -95,22 +124,10 @@ async def plan_payment(
     chosen = memo_form(memo)
     if chosen is None:
         raise invalid_input("payment_method", "method_required")
-    active = await active_members(staff.tenant_id)
-    steps: list[Stop] = []
-    titles: list[RouteStepRecord] = []
-    for number, step in enumerate(route.steps, start=ROUTE_STEP_BASE + 1):
-        people = [user_id for user_id in step.people_ids if user_id != staff.user_id]
-        if any(user_id not in active for user_id in people):
-            raise invalid_input("route", "not_a_member")
-        if people:
-            titles.append(RouteStepRecord(stage=number, title=step.title))
-            steps += [Stop(stage=number, user_id=user_id) for user_id in people]
+    steps, titles = await route_stops(staff, route)
     on_steps = {stop.user_id for stop in steps}
     plan = sorted([*(stop for stop in stages if stop.user_id not in on_steps), *steps])
     if not plan:
         raise invalid_input("route", "author_only")
-    chain = tuple(
-        ExecutionStepRecord(key=step.key, title=step.title, document=step.document)
-        for step in config.memo_execution_chains.of(chosen.method)
-    )
-    return plan, MemoForm(method=chosen.method, steps=tuple(titles), chain=chain)
+    chain = chain_records(config.memo_execution_chains.of(chosen.method))
+    return plan, MemoForm(method=chosen.method, steps=titles, chain=chain)

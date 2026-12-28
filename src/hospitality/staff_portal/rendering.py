@@ -114,6 +114,7 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_deposit.js", _JS, "memo_deposit_js_version"),
     # Денежная записка с порядком (spec 0117): «Как платить» и «Исполнено», «Порядки подписи».
     ("memo_execution.js", _JS, "memo_execution_js_version"),
+    ("memo_payout.js", _JS, "memo_payout_js_version"),
     ("memo_route_settings.js", _JS, "memo_route_settings_js_version"),
     # Доработка записки о возврате (spec 0095 §5): правка, поручение цепочкой, примечания.
     ("memo_revision.js", _JS, "memo_revision_js_version"),

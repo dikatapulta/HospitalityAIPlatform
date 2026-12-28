@@ -272,17 +272,22 @@
     return Boolean(window.NecturnMemoDeposit && window.NecturnMemoDeposit.active());
   }
 
+  /* У записки о выплате (spec 0117 §9) отметки «Денежная записка» нет, основание — по желанию. */
+  function byPayout() {
+    return Boolean(window.NecturnMemoPayout && window.NecturnMemoPayout.active());
+  }
+
   function syncBasis() {
     if (!money) return;
     var deposit = byDeposit();
-    money.hidden = deposit;
+    money.hidden = deposit || byPayout();
     if (depositHint) depositHint.hidden = !deposit;
   }
 
   /* Без кнопки «Прикрепить файл» приём у отеля выключен — основание не требуется. */
   function basisMissing() {
     if (!pick) return false;
-    var needs = byDeposit() || Boolean(moneyBox && moneyBox.checked);
+    var needs = byDeposit() || Boolean(moneyBox && moneyBox.checked && !byPayout());
     return needs && !list.querySelectorAll("[data-file]").length;
   }
 

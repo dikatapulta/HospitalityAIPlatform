@@ -720,6 +720,7 @@ forbidden_modules = [
     "hospitality.modules.memos.models",
     "hospitality.modules.memos.pairing",
     "hospitality.modules.memos.payment_route",
+    "hospitality.modules.memos.payout_route",
     "hospitality.modules.memos.proofs",
     "hospitality.modules.memos.questions",
     "hospitality.modules.memos.reading",

@@ -230,8 +230,10 @@ def card_block(
 def template_names(config: TenantConfig, *, always: bool = True) -> dict[str, str]:
     """Название шаблона по ключу: ключ `deposit_refund` занят этим шаблоном, поэтому архив
     называет записку о возврате и при снятом флаге (later pr1410); `always=False` — отбор
-    выгрузки, где шаблон есть, только если отель его настраивал."""
+    выгрузки, где шаблон есть, только если отель его настраивал. Порядки выплат (spec 0117) —
+    тоже виды записок: ключ порядка стоит на месте ключа шаблона."""
     names = {item.key: item.title for item in config.memo_templates}
+    names |= {route.key: route.title for route in config.memo_routes if route.title is not None}
     template = config.memo_deposit_refund
     if template is None and not always:
         return names

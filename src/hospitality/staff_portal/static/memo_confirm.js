@@ -31,6 +31,7 @@
     method_required: msg.msgMethodRequired,
     not_a_member: msg.msgRouteMember,
     author_only: msg.msgAuthorOnly,
+    route_not_configured: msg.msgRouteChanged,
     number_required: msg.msgNumberRequired,
     same_number: msg.msgSameNumber
   };
