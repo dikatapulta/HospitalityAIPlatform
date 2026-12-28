@@ -2,19 +2,46 @@
    Лист .memo-paper (_memo_paper.html) — бумага и на экране, и на принтере: чёрным по белому
    в обеих темах (static/memo_print.css). На экране над ним — кнопка печати ([data-memo-print],
    static/memos.js: window.print), «К записке» и подсказка про PDF; на бумагу они не идут.
+   У записки с вложениями (files — memos_print_files.print_block, #1879) кнопок печати две, а за
+   листом — [data-memo-files]: место листов каждого приложения ([data-sheets-href], по порядку),
+   их собирает static/memo_print_files.js из [data-sheet-template]. На экране — то же, что выйдет
+   на бумагу: листы видны после «Печать с приложениями», «Только записка» их прячет.
    Карточку записи лист не трогает: её лист подписей — _memo_sheet.html, здесь свои строки. #}
 {% extends "layout.html" %}
 {% block title %}{{ number }} — печать — {{ tenant_name }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/staff/static/memo_print.css?v={{ memo_print_css_version }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/memo_print.css?v={{ memo_print_css_version }}">
+{% if files %}<link rel="stylesheet" href="/staff/static/memo_print_files.css?v={{ memo_print_files_css_version }}">{% endif %}{% endblock %}
 {% block brand %}{{ kind }} · {{ tenant_name }}{% endblock %}
 {% block content %}
 <div class="memo-print-tools">
   <div class="request-actions">
+    {% if files %}
+    <button type="button" class="btn btn-primary" data-print-files>{{ files.with_files }}</button>
+    <button type="button" class="btn btn-secondary" data-print-memo-only>{{ files.memo_only }}</button>
+    {% else %}
     <button type="button" class="btn btn-primary" data-memo-print>{{ print_button }}</button>
+    {% endif %}
     <a class="btn btn-secondary" href="{{ card_href }}">К записке</a>
   </div>
+  {% if files %}<p class="memo-print-status" role="status" data-print-status hidden></p>
+  <p class="hint">{{ files.hint }}</p>{% endif %}
   <p class="hint">{{ print_hint }}</p>
 </div>
 {% include "_memo_paper.html" %}
+{% if files %}
+<div class="memo-files" data-memo-files data-msg-preparing="{{ files.preparing }}" data-msg-ready="{{ files.ready }}" data-msg-failed="{{ files.failed }}">
+  {% for href in files.sources %}<div data-sheets-href="{{ href }}"></div>
+  {% endfor %}
+</div>
+<template data-sheet-template>
+  <section class="memo-file-sheet">
+    <p class="memo-file-mark" data-sheet-mark></p>
+    <p class="memo-file-name" data-sheet-name></p>
+    <img class="memo-file-image" data-sheet-image alt="">
+    <p class="memo-file-note" data-sheet-note></p>
+  </section>
+</template>
+<script src="/staff/static/memo_print_files.js?v={{ memo_print_files_js_version }}" defer></script>
+{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% endblock %}

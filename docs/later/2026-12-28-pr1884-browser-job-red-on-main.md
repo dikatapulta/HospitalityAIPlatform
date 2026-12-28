@@ -1,0 +1,1 @@
+- [ ] 28.12 — ревью PR #1884 — job `browser` красный и без этого PR: `test_file_viewer.py::test_zoomed_photo_keeps_the_close_button_in_sight` и оба пути `test_staff_team.py` падали так же у PR #1878 (job 161683448914, Chrome 159 на раннере), 26.12 job был зелёным. Обязательный `check` его не ждёт, поэтому новая поломка страниц среди старых красных тестов незаметна.
