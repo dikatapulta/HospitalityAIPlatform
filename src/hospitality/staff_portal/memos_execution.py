@@ -1,5 +1,5 @@
-"""Денежная записка с порядком (spec 0117 §8, #1883): способ, названия шагов и «ИСПОЛНЕНИЕ» на
-листе печати и в архиве.
+"""Записка с порядком — денежная и о выплате (spec 0117 §8, #1883, #1894): способ, названия шагов
+и «ИСПОЛНЕНИЕ» на листе печати и в архиве.
 
 Слова блока — константы проверки архива (`memos_archive_verify`): она сверяет ячейки листа с
 доказательствами, и второй экземпляр разошёлся бы с ней. Экраны — `memos_execution_card.py`
@@ -100,10 +100,12 @@ def _hand_signs(
     card: memos_api.MemoCard, execution: memos_api.ExecutionRead, people: dict[uuid.UUID, Person]
 ) -> list[str]:
     """Чьи подписи рукой стоят на бумаге (п. 4.2 положения): люди шагов порядка — главный
-    бухгалтер — и исполнители; шаг не отмечен — его название: кто исполнит, ещё неизвестно."""
-    signed = [
-        row_titled_name(people, row) for row in card.signatures if row.stage in card.route_titles
-    ]
+    бухгалтер — и исполнители; шаг не отмечен — его название: кто исполнит, ещё неизвестно.
+    У выплаты шаги порядка — все согласующие, за операцию отвечает последний из них."""
+    steps = set(card.route_titles)
+    if card.payout:
+        steps = {max(steps)}
+    signed = [row_titled_name(people, row) for row in card.signatures if row.stage in steps]
     done = [
         " ".join(part for part in (step.done.signer_job_title, step.done.signer_name) if part)
         if step.done is not None

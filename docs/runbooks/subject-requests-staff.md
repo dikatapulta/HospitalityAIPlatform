@@ -392,7 +392,7 @@ UNION ALL  -- редакции записки о возврате депозит
 SELECT m.kind, m.number, m.status, 'revision ' || r.number, NULL, r.method, r.created_at, m.sent_at
 FROM memo_revisions r JOIN memos m ON m.id = r.memo_id
 WHERE r.editor_id = '<user_id>' AND r.tenant_id = '<tenant_id>'
-UNION ALL  -- исполнение денежной записки: отметки, исправления и снятия (spec 0117 §5)
+UNION ALL  -- исполнение денежной записки и выплаты: отметки, исправления и снятия (spec 0117 §5)
 SELECT m.kind, m.number, m.status, 'execution ' || x.step_key, x.kind, x.method, x.marked_at, m.sent_at
 FROM memo_executions x JOIN memos m ON m.id = x.memo_id
 WHERE x.user_id = '<user_id>' AND x.tenant_id = '<tenant_id>'
@@ -419,6 +419,11 @@ WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY exported_at;
 сотрудник идёт к отелю.
 
 Фото требования сотрудник смотрит сам — на странице требования в кабинете.
+
+Записки об экстра-выходах, бонусах и доплатах ([spec 0117](../specs/0117-memo-routes.md) §9) могут называть
+сотрудника, который в них не участник: фамилия и сумма стоят в шифртексте, запросом выше такая запись не находится.
+В ответе это называется, а сами сведения о его выплатах даёт отель: автор и отдел кадров находят записку у себя
+во «Всех». По обращению названного её не удалять — это документ отеля с подписями других работников.
 
 Удаление по обращению — только его черновики (с вложениями) и образец подписи, в любой момент:
 `UPDATE memos SET updated_at = now() - interval '10 years' WHERE author_id = '<user_id>' AND

@@ -274,8 +274,8 @@ def build_config(
     `memo_attachments_enabled` (spec 0077), выгрузка архива `memo_archive_selection_enabled`
     (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
     настройкой `memo_deposit_refund` (spec 0095 §3), денежная записка с исполнением — флаг
-    `memo_routes_enabled`, порядок `memo_routes` и цепочки `memo_execution_chains` (spec 0117
-    §3), бюджеты подразделений — флаг
+    `memo_routes_enabled`, выплаты — `memo_payout_routes_enabled`, порядки `memo_routes` и
+    цепочки `memo_execution_chains` (spec 0117 §3), бюджеты подразделений — флаг
     `budgets_enabled` с настройками `budgets` (spec 0093 §2), флаг «Помощника»
     `staff_help_enabled` и «Оформить» `memo_format_enabled` (spec 0094 §2), набор
     разделов кабинета `cabinet_sections` (spec 0087), табель — флаг `timesheet_enabled`
@@ -363,6 +363,7 @@ def build_config(
             ),
             memo_deposit_refund=previous.memo_deposit_refund if previous else None,
             memo_routes_enabled=previous.memo_routes_enabled if previous else False,
+            memo_payout_routes_enabled=(previous.memo_payout_routes_enabled if previous else False),
             memo_routes=previous.memo_routes if previous else (),
             memo_execution_chains=(
                 previous.memo_execution_chains if previous else ExecutionChains()

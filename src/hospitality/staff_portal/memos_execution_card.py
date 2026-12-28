@@ -1,4 +1,4 @@
-"""Исполнение денежной записки на экранах (spec 0117 §5, #1883, PR 2б): статус в списке и на
+"""Исполнение записки с порядком на экранах (spec 0117 §5, #1883, #1894): статус в списке и на
 карточке, шаги бухгалтерии в «Пути подписей», блок «Исполнение» с историей и кнопки: «Исполнено»,
 «Исправить номер», «Снять отметку», «Снять с исполнения».
 
@@ -231,16 +231,26 @@ def _forms(execution: memos_api.ExecutionRead, me: uuid.UUID) -> list[dict[str, 
     return forms
 
 
-def _mark_form(execution: memos_api.ExecutionRead, me: uuid.UUID) -> dict[str, Any] | None:
+def _ask(card: memos_api.MemoCard, execution: memos_api.ExecutionRead, step: Step) -> str:
+    """Что сделать на шаге; у выплаты до выдачи денег — начислить."""
+    if step.document is not None:
+        return etexts.ASK[step.document.value]
+    paid = any(item.document is not None and item.done is not None for item in execution.steps)
+    if card.payout and not paid:
+        return etexts.ASK_ACCRUAL
+    return etexts.ASK[None].format(step=step.title)
+
+
+def _mark_form(card: memos_api.MemoCard, me: uuid.UUID) -> dict[str, Any] | None:
     """«Исполнено» в панели карточки — человеку открытого шага."""
-    step = _open_step(execution)
-    if step is None or me not in step.executor_ids:
+    execution = card.execution
+    step = None if execution is None else _open_step(execution)
+    if execution is None or step is None or me not in step.executor_ids:
         return None
-    document = step.document.value if step.document is not None else None
     return {
         "kind": Kind.DONE.value,
         "step": step.key,
-        "ask": etexts.ASK[document].format(step=step.title),
+        "ask": _ask(card, execution, step),
         "number_label": _number_label(step),
         "button": etexts.DONE_BUTTON,
     }
@@ -286,7 +296,7 @@ def card_block(
         "history_title": etexts.HISTORY_TITLE,
         "history": _history(execution, zone),
         "changed": None if execution.intact else etexts.HISTORY_CHANGED,
-        "mark": _mark_form(execution, me),
+        "mark": _mark_form(card, me),
         "forms": forms,
         "texts": {"reason": etexts.REASON_LABEL, "close": etexts.CLOSE_BUTTON},
         "limits": {

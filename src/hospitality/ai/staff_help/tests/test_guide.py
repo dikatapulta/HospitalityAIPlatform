@@ -52,14 +52,21 @@ def test_article_of_a_switched_off_section_is_not_shown() -> None:
     assert {key for key, s in sections.items() if s is GuideSection.MEMOS} >= {"memo_sign"}
 
 
-def test_payment_memo_article_needs_its_own_flag() -> None:
-    """Порядок денежной записки у отеля выключен — о «Как платить» и «Исполнено» справка молчит."""
+@pytest.mark.parametrize(
+    ("flag", "article"),
+    [
+        ("memo_routes_enabled", "memo_execution"),
+        ("memo_payout_routes_enabled", "memo_payouts"),
+    ],
+)
+def test_memo_route_articles_need_their_own_flags(flag: str, article: str) -> None:
+    """Порядок денежной записки или выплат у отеля выключен — справка о нём молчит."""
 
     def keys(*, on: bool) -> set[str]:
-        config = MEMOS_CONFIG.model_copy(update={"memo_routes_enabled": on})
-        return {article.key for article in guide.articles_for(config)}
+        config = MEMOS_CONFIG.model_copy(update={flag: on})
+        return {found.key for found in guide.articles_for(config)}
 
-    assert keys(on=True) - keys(on=False) == {"memo_execution"}
+    assert keys(on=True) - keys(on=False) == {article}
 
 
 def test_training_articles_and_pages_need_the_training() -> None:

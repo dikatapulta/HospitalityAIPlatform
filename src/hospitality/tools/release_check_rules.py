@@ -243,6 +243,7 @@ TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
     "memo_deposit_refund_enabled": TenantRule(when=_IN_MEMOS),
     # Отметка «Денежная записка» есть в черновике только с приёмом вложений (spec 0117 §3).
     "memo_routes_enabled": TenantRule(when=_IN_MEMOS, flags=("memo_attachments_enabled",)),
+    "memo_payout_routes_enabled": TenantRule(when=_IN_MEMOS),
     "memo_format_enabled": TenantRule((_model("llm_model_memos"),), when=_IN_MEMOS),
     "budgets_enabled": TenantRule(),
     "staff_help_enabled": TenantRule((_model("llm_model_staff_help"),)),

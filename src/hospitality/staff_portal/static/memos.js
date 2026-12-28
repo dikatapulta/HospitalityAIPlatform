@@ -7,7 +7,8 @@
  *     «На ознакомление» (§13, #1371) — службы и люди, без подписантов — «Отправить на
  *     ознакомление»; сколько их, считает static/memo_picker.js — окна выбора (#1786, стоят
  *     вне формы, грузится раньше). «Возврат депозита» (spec 0095) — поля вместо получателей из
- *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше). «Как платить» денежной
+ *     window.NecturnMemoDeposit (static/memo_deposit.js, грузится раньше), записка о выплате (spec
+ *     0117 §9) — порядок вместо них: window.NecturnMemoPayout (static/memo_payout.js). «Как платить» денежной
  *     записки (spec 0117 §4) — window.NecturnMemoPayment (static/memo_execution.js, тоже раньше).
  *     Карточка ознакомляемого: «Ознакомлен(а)» окном подтверждения ({id}/ack);
  *     «Напомнить» автора — POST {id}/ack/remind без него.
@@ -87,7 +88,12 @@
     var lastTemplateBody = template.selectedOptions[0] ? template.selectedOptions[0].dataset.body : "";
     /* «Возврат депозита» (static/memo_deposit.js): поля вместо получателей. */
     var deposit = window.NecturnMemoDeposit || null;
-    var byTemplate = function () { return Boolean(deposit && deposit.active()); };
+    var byDeposit = function () { return Boolean(deposit && deposit.active()); };
+    /* Записка о выплате (static/memo_payout.js, spec 0117 §9): ни получателей, ни ознакомления. */
+    var payout = window.NecturnMemoPayout || null;
+    var byPayout = function () { return Boolean(payout && payout.active()); };
+    /* Кто подписывает, задано шаблоном, а не выбором автора. */
+    var byTemplate = function () { return byDeposit() || byPayout(); };
     /* «Денежная записка» (#1593) — в блоке вложений; основание проверяет memo_attachments.js. */
     var monetary = draft.querySelector("[data-memo-monetary]");
     /* «Как платить» (spec 0117 §4) — только у денежной записки; порядка у отеля нет — null. */
@@ -156,14 +162,17 @@
       }
     });
 
+    var values = function (boxes) {
+      return boxes.filter(checked).map(function (box) { return box.value; });
+    };
     var collect = function () {
       return {
         template_key: template.value || null,
         title: draft.querySelector("#memo-title").value.trim(),
         body: body.value.trim(),
-        recipient_ids: recipients.filter(checked).map(function (box) { return box.value; }),
-        ack_service_keys: ackServices.filter(checked).map(function (box) { return box.value; }),
-        ack_user_ids: ackPeople.filter(checked).map(function (box) { return box.value; }),
+        recipient_ids: byTemplate() ? [] : values(recipients),
+        ack_service_keys: byPayout() ? [] : values(ackServices),
+        ack_user_ids: byPayout() ? [] : values(ackPeople),
         monetary: isMonetary(),
         payment_method: payment && isMonetary() ? payment.method() : null
       };
@@ -202,8 +211,7 @@
       while (creating) await creating;
       var data = collect();
       if (!data.title || !data.body) { show(dstatus, dmsg.msgFillTitleBody); return null; }
-      if (byTemplate()) {
-        data.recipient_ids = [];
+      if (byDeposit()) {
         data.deposit = deposit.fields();
         if (!data.deposit) { show(dstatus, deposit.fillText); return null; }
       }

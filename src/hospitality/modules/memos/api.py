@@ -119,6 +119,7 @@ from hospitality.modules.memos.pairing import (
     memo_statuses,
 )
 from hospitality.modules.memos.payment_route import is_route_step, payment_route
+from hospitality.modules.memos.payout_route import payout_key, payout_routes
 from hospitality.modules.memos.questions import answer_question, ask_question
 from hospitality.modules.memos.reading import get_memo, list_memos, memo_participants
 from hospitality.modules.memos.reminding import MemoReminder, remind, same_hotel_day
@@ -146,7 +147,10 @@ from hospitality.modules.memos.revision_tasks import (
 from hospitality.modules.memos.route_settings import (
     ExecutionStepInput,
     PaymentRouteInput,
+    PayoutRouteInput,
+    PayoutRoutesInput,
     save_payment_route,
+    save_payout_routes,
 )
 from hospitality.modules.memos.samples import (
     current_signature_sample,
@@ -385,4 +389,9 @@ __all__ = [
     "is_route_step",
     "payment_route",
     "save_payment_route",
+    "PayoutRouteInput",
+    "PayoutRoutesInput",
+    "payout_key",
+    "payout_routes",
+    "save_payout_routes",
 ]

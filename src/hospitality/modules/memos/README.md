@@ -37,6 +37,11 @@
 двигает (P-9). Модуль, архив и лист — PR 2а (миграция 0161), экраны, кнопки и пуши — PR 2б (`memos_execution_*`
 кабинета). Флаг `memo_routes_enabled` выключен, включение — [pilot-copy.md](../../../../docs/runbooks/pilot-copy.md).
 
+Записка о выплате — экстра-выходы, бонусы, доплаты (spec 0117 §9, #1894): у каждой службы свой порядок, подаёт её
+только названный в нём, маршрут — одни шаги порядка, дальше — та же подпись и то же исполнение, цепочка своя
+(`payroll`). Сведения о заработке: заголовок из порядка, «На ознакомление» и «Оформить» нет. Флаг
+`memo_payout_routes_enabled` выключен, включение — там же, в pilot-copy.md.
+
 Архив месяца для отеля ([spec 0088](../../../../docs/specs/0088-memo-archive.md), #1214): **чтение,
 подтверждение и журнал выгрузок — здесь (PR 2, миграция 0088)**; вкладка хранителя, сборка файла
 (`staff_portal/memos_archive*.py`) и назначение хранителя суперадмином — кабинет (PR 3). Выгрузка за
@@ -68,11 +73,12 @@
 | `samples.py` | Образец подписи: задать, нынешний, «Сбросить подпись» |
 | `deposit.py`, `deposit_schemas.py` | «Возврат депозита» (spec 0095): готов ли шаблон у отеля, поля черновика и маскирование номера карты, маршрут шагами при отправке (автор выпадает с проверки, ГМ-автор — отказ), решение ГМ и подпись исполнителя — что они подтверждают; расчёт удержания (`calculate`), запись полей с расчётом (`DepositRecord`, части `deposit:`), `DecideIntent` |
 | `payment_route.py` | Порядок денежной записки (spec 0117 §4): действует ли у отеля (`payment_route`), способ черновика, шаги 11, 12, … к этапам и снимок цепочки при отправке (`plan_payment`) |
+| `payout_route.py` | Записка о выплате (spec 0117 §4, §9): порядки, которые подаёт сотрудник (`payout_routes`), проверка черновика (`draft_payout`), маршрут и нынешний заголовок при отправке (`plan_payout`), узнать выплату по самой записи (`is_payout`) или по ключу порядка (`payout_key`) |
 | `execution_models.py`, `execution_schemas.py` | Таблица отметок `MemoExecution` и `ExecutionKind`; снимок `MemoForm` с частями `route:`, `form:`, `execute:`, намерения `DoneIntent` / `CorrectIntent` / `ReopenIntent` / `CancelIntent`, чтение `ExecutionRead` |
 | `execution_state.py` | Ход исполнения — свёртка отметок по снимку (`progress`), подтверждаемое отметки, шифртексты строк. Состояние выводится только здесь, `memos.execution_step` — копия для выборки |
 | `executing.py` | «Исполнено», «Исправить номер», «Снять отметку», «Снять с исполнения» под подтверждением `memo_done`: кто вправе и когда |
 | `executors.py` | Люди шагов по нынешней настройке и правило «кто видит записку как исполнитель» — одним условием для реестра и карточки |
-| `route_settings.py` | Что вправе сохранить менеджер в порядке (`save_payment_route`): `not_self`, `own_step`, `not_a_member`, `step_in_use` |
+| `route_settings.py` | Что вправе сохранить менеджер в порядках (`save_payment_route`, `save_payout_routes`): `not_self`, `own_step`, `own_route`, `not_a_member`, `step_in_use` |
 | `execution_read.py` | Исполнение на карточке и в архиве: шаги с действующими отметками и вся история, каждая отметка проверена |
 | `proofs.py` | Сходится ли доказательство и что о ключе и пароле обязан назвать показ — у строк листов, отметок исполнения и выгрузок |
 | `cards.py` | Сборка карточки: расшифровка и проверка доказательств листов подписей и ознакомления — одна на карточку участника и на архив; подпись — по своей редакции, редакции с подтверждениями правивших |
@@ -143,6 +149,13 @@
   подписи; «Кому» (`final_recipient_ids`) — последний этап до шагов порядка. `MemoParticipants.executor_ids` — люди
   открытого шага для пуша после последней подписи. `save_payment_route(staff, PaymentRouteInput) -> ExecutionChains` —
   настройка менеджера целиком, в ответ — цепочки с ключами новых шагов; пароль спрашивает экран.
+- **Записка о выплате** (spec 0117 §9). Черновик — `template_key` порядка, который сотрудник подаёт
+  (`payout_routes(config, author_id)`); чужой, выключенный и убранный — `unknown_template`. `title` не берётся —
+  пишется заголовок порядка; получатели — `route_by_template`, ознакомление, `monetary`, способ и поля депозита —
+  `not_for_payout`; номер карты в тексте маскируется. Отправка: порядок убран или автор его не подаёт —
+  `route_not_configured`, остальное и исполнение — как у денежной. `MemoSummary.payout` — признак для экранов,
+  `payment_method` у выплаты — None. `save_payout_routes(staff, PayoutRoutesInput) -> (порядки, цепочка)` — все порядки
+  отеля целиком; денежную записку карточка выплат не трогает, и наоборот.
 - `ask_question(staff, id, MemoText)` — получатель текущего этапа: записка в `question`;
   `answer_question(staff, id, MemoText) -> UUID` — автор: снова `signing`, возвращает id
   спросившего (кому пуш). Без подтверждения; в лист, печать и архив вопросы не идут (#1280).
@@ -366,8 +379,9 @@
 `platform/memo_deposit_config.py`, spec 0095 §3); ключ `deposit_refund` в `memo_templates` занят.
 `memo_routes_enabled` (умолчание `false`), `memo_routes` и `memo_execution_chains` — порядок денежной записки и
 цепочки исполнения (`platform/memo_routes_config.py`, spec 0117 §3): действуют вместе с
-`memo_attachments_enabled`; начатое исполнение доводят и при снятом флаге.
-Онбординг переносит все двенадцать. Редакцию считают по правилам `memo_deposit_refund` на её момент:
+`memo_attachments_enabled`; начатое исполнение доводят и при снятом флаге. `memo_payout_routes_enabled` (умолчание
+`false`) — порядки выплат в том же `memo_routes`, вид `payout`: действуют с цепочкой `payroll`, вложений не требуют.
+Онбординг переносит все тринадцать. Редакцию считают по правилам `memo_deposit_refund` на её момент:
 снятый шаблон (`deposit_template` — None) редакции не даёт, подписи и решение идут, как шли.
 
 ## События
@@ -449,7 +463,7 @@ unfinished, method), `memo_archive_selection_too_large` (WARNING: число з�
 месяц не собрался), `memo_revision_assigned` (stage, assignees), `memo_revision_taken`,
 `memo_revision_released`, `memo_revision_recalled` (assignees), `memo_revision_note_added`,
 `memo_revision_saved` (revision, method, by_assignment), `memo_execution_marked` (step, kind, seq, method, state),
-`memo_routes_saved` (signing_steps, execution_steps), `memo_execution_history_changed` и
+`memo_routes_saved` (kind, signing_steps, execution_steps, у выплат — routes), `memo_execution_history_changed` и
 `memo_execution_subject_changed` (WARNING: отметку правили в базе) — id, вид, статус и способ; без текстов,
 заголовков и имён (§8).
 

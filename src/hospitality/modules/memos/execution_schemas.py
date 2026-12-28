@@ -1,4 +1,4 @@
-"""Схемы порядка денежной записки и её исполнения (spec 0117 §4–§5, #1883): способ со снимком
+"""Схемы порядка записки и её исполнения (spec 0117 §4–§5, #1883): вид и способ со снимком
 порядка (`memos.form_ciphertext`), намерения бухгалтерии и чтение хода исполнения.
 
 Части `route:`, `form:` и `execute:` — подписываемое содержимое, части отметки — подтверждаемое
@@ -11,13 +11,18 @@ from __future__ import annotations
 import enum
 import uuid
 from datetime import datetime
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from hospitality.modules.memos.ack_schemas import ProofRead
 from hospitality.modules.memos.execution_models import ExecutionKind
-from hospitality.platform.memo_routes_config import ExecutionDocument, PaymentMethod, RouteKey
+from hospitality.platform.memo_routes_config import (
+    ExecutionDocument,
+    MemoRouteKind,
+    PaymentMethod,
+    RouteKey,
+)
 from hospitality.platform.staff_confirm import ConfirmationMethod
 
 DOCUMENT_NUMBER_MAX_CHARS: Final = 40
@@ -63,20 +68,29 @@ class ExecutionStepRecord(BaseModel):
 
 
 class MemoForm(BaseModel):
-    """Способ оплаты и снимок порядка — шифртекстом в `memos.form_ciphertext`. У черновика — один
-    способ; шаги пишет отправка, и дальше правка настройки записку не меняет."""
+    """Вид порядка, способ оплаты и снимок шагов — шифртекстом в `memos.form_ciphertext`. У
+    черновика — вид и способ; шаги пишет отправка, и дальше правка настройки записку не меняет.
+    У выплаты способа нет. Записки, отправленные до выплат, вида не несут — они денежные."""
 
     model_config = ConfigDict(frozen=True)
 
-    method: PaymentMethod
+    kind: MemoRouteKind = MemoRouteKind.PAYMENT
+    method: PaymentMethod | None = None
     steps: tuple[RouteStepRecord, ...] = ()
     chain: tuple[ExecutionStepRecord, ...] = ()
 
+    @model_validator(mode="after")
+    def _method_belongs_to_payment(self) -> Self:
+        if (self.kind is MemoRouteKind.PAYMENT) != (self.method is not None):
+            raise ValueError("only a payment form carries a method")
+        return self
+
     def parts(self) -> list[str]:
-        """Части подписываемого содержимого — последними (`codec.content_parts`)."""
+        """Части подписываемого содержимого — последними (`codec.content_parts`). Вид порядка
+        среди них не назван: его ключ — `memos.template_key` — в содержимом уже есть."""
         return [
             *(f"{ROUTE_PREFIX}{step.stage}:{step.title}" for step in self.steps),
-            f"{FORM_PREFIX}method:{self.method.value}",
+            *([] if self.method is None else [f"{FORM_PREFIX}method:{self.method.value}"]),
             *(
                 f"{EXECUTE_PREFIX}{place}:{step.key}:"
                 f"{'' if step.document is None else step.document.value}:{step.title}"

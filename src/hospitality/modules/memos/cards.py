@@ -67,6 +67,7 @@ from hospitality.modules.memos.models import (
     SignatureRole,
 )
 from hospitality.modules.memos.payment_route import is_route_step
+from hospitality.modules.memos.payout_route import is_payout_form
 from hospitality.modules.memos.proofs import proof_fields, proof_keys
 from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.modules.memos.revision_schemas import MemoRevisionRead
@@ -150,6 +151,7 @@ def summary_fields(
         ),
         "template_key": memo.template_key,
         "payment_method": form.method if form is not None else None,
+        "payout": is_payout_form(form),
         "route_titles": {step.stage: step.title for step in form.steps} if form is not None else {},
         "execution": executing.summary() if executing is not None else None,
     }

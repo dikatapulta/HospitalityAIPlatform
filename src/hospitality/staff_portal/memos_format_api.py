@@ -8,8 +8,10 @@
 из поля черновика, а не из базы: оформить можно и несохранённое, сохраняет автор сам. Ответ
 модели — только предложение: «Принять» или «Вернуть мой текст» решает автор в браузере,
 отправляет — окном подтверждения (P-9). Объяснительная это действие не зовёт — у её
-черновика кнопки нет (§7). Ошибки шлюза уходят конвертом с кодом (ERR-AI-001/002/003/006/007),
-текст сотруднику по коду выбирает `static/memo_format.js`. В логах — без текстов.
+черновика кнопки нет (§7). Записка о выплате (spec 0117 §9) — отказ `not_for_payout`: её текст
+в модель не уходит, кнопки на экране у неё тоже нет. Ошибки шлюза уходят конвертом с кодом
+(ERR-AI-001/002/003/006/007), текст сотруднику по коду выбирает `static/memo_format.js`. В логах
+— без текстов.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from hospitality.ai import memo_format
 from hospitality.ai.gateway import api as gateway
 from hospitality.modules.memos import api as memos_api
+from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.staff_portal import ai_consent, memos
 from hospitality.staff_portal.ai_consent import AiSection
 from hospitality.staff_portal.browser import require_json_same_origin
@@ -68,6 +71,14 @@ async def format_draft(
     # Переключатель «Оформить» на «Разделах отеля» снят — как выключенный раздел (spec 0094 §2).
     if not config.memo_format_enabled:
         raise HTTPException(status_code=404)
+    # Текст записки о выплате — сведения о заработке коллег, в модель он не уходит (spec 0117 §9).
+    if memos_api.payout_key(config, body.template_key):
+        raise AppError(
+            code=VALIDATION_ERROR_CODE,
+            message="Payout memos are not formatted by AI",
+            status_code=422,
+            details=[{"field": "template_key", "reason": "not_for_payout"}],
+        )
     ai_consent.require(staff, AiSection.MEMO_FORMAT)
     # Неизвестный ключ (шаблон удалили, пока черновик открыт) — как свободная форма.
     template = next((t for t in config.memo_templates if t.key == body.template_key), None)

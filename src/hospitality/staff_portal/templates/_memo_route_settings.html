@@ -1,65 +1,14 @@
-{# Карточка «Порядки подписи» на «Шаблонах записок» (spec 0117 §3, #1883) — менеджеру, при флаге
-   порядков у отеля. Контекст routes — memos_route_settings.settings_context. Контракт селекторов
-   static/memo_route_settings.js: [data-route-settings] (data-api, data-max-people,
-   data-max-step-people, data-msg-*); списки [data-route-list] (data-list: steps|cash|invoice,
-   data-max) со строками [data-route-row] (data-key; поля title и — в цепочках — document;
-   [data-route-up], [data-route-delete]; люди — галочки [data-step-person], выбор поиском —
-   контракт [data-people-*] в шапке static/memo_people_search.js); [data-route-add] (data-list);
-   образцы строк — <template data-route-blank="steps|chain">; [data-route-warning]
-   (data-until-saved); пароль того, кто сохраняет, — input[name=password]; [data-route-status].
-   «Сохранить порядок» — POST порядка целиком, ответ — ключи шагов исполнения. #}
-{% macro route_row(row, chain) %}
-<fieldset class="memo-template memo-route-row" data-route-row data-key="{{ row.key }}">
-  <label>{{ routes.texts.step }}
-    <input name="title" maxlength="{{ routes.limits.title }}" value="{{ row.title }}" required>
-  </label>
-  <div class="memo-people" data-people-search>
-    <span class="label">{{ routes.texts.people }}</span>
-    <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ routes.picker.remove }}" data-required=""></div>
-    <details class="memo-recipients">
-      <summary>{{ routes.picker.pick }}</summary>
-      <input type="search" class="memo-people-search" data-people-search-input
-             placeholder="{{ routes.picker.search }}" aria-label="{{ routes.picker.search }}" autocomplete="off">
-      <p class="hint" data-people-search-note data-all="{{ routes.picker.all }}"
-         data-found="{{ routes.picker.found }}" role="status">{{ routes.picker.all }}</p>
-      <div class="memo-signers" data-people-group>
-        {% for person in row.people %}
-        <label class="memo-signer" data-person data-search="{{ person.search }}">
-          <input type="checkbox" value="{{ person.id }}" data-step-person{% if person.checked %} checked{% endif %}>
-          <span class="memo-signer-text">
-            <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
-            {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
-          </span>
-        </label>
-        {% endfor %}
-      </div>
-      <div class="memo-people-empty" data-people-search-empty hidden>
-        <strong>{{ routes.picker.none }}</strong>
-        <p class="hint">{{ routes.picker.none_hint }}</p>
-      </div>
-    </details>
-  </div>
-  {% if chain %}
-  <label>{{ routes.texts.document }}
-    <select name="document">
-      {% for value, label in routes.documents %}<option value="{{ value }}"{% if value == row.document %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-  </label>
-  {% endif %}
-  <div class="memo-route-tools">
-    <button type="button" class="btn btn-ghost" data-route-up>{{ routes.texts.up }}</button>
-    <button type="button" class="btn btn-ghost" data-route-delete>{{ routes.texts.delete }}</button>
-  </div>
-</fieldset>
-{% endmacro %}
-{% macro route_list(key, rows, limit, chain) %}
-  <div class="memo-template-list" data-route-list data-list="{{ key }}" data-max="{{ limit }}">
-    {% for row in rows %}{{ route_row(row, chain) }}{% endfor %}
-  </div>
-  <button type="button" class="btn btn-secondary" data-route-add data-list="{{ key }}">{{ routes.texts.add }}</button>
-{% endmacro %}
+{# Карточка «Порядки подписи», денежная записка, на «Шаблонах записок» (spec 0117 §3, #1883) —
+   менеджеру, при флаге порядков у отеля. Контекст routes — memos_route_settings.settings_context.
+   Контракт селекторов static/memo_route_settings.js: [data-route-settings] (data-kind, data-api,
+   data-max-people, data-max-step-people, data-msg-*); три списка шагов — steps, cash, invoice —
+   из _memo_route_rows.html; [data-route-warning] (data-until-saved); пароль того, кто сохраняет, —
+   input[name=password]; [data-route-status]. «Сохранить порядок» — POST порядка целиком, ответ —
+   ключи шагов исполнения. #}
+{% import "_memo_route_rows.html" as rows %}
 <form class="card memo-block form memo-templates memo-deposit-settings" novalidate data-route-settings
-      data-api="{{ routes.api }}" data-max-people="{{ routes.limits.people }}" data-max-step-people="{{ routes.limits.step_people }}"
+      data-kind="{{ routes.kind }}" data-api="{{ routes.api }}"
+      data-max-people="{{ routes.limits.people }}" data-max-step-people="{{ routes.limits.step_people }}"
       {% for key, text in routes.messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
   <h2 class="memo-title">{{ routes.texts.heading }}</h2>
   <h3>{{ routes.texts.kind }}</h3>
@@ -67,20 +16,11 @@
   {% if routes.warning %}<p class="hint hint-alert" data-route-warning{% if routes.warning_until_saved %} data-until-saved{% endif %}>{{ routes.warning }}</p>{% endif %}
   <p class="hint">{{ routes.texts.self }}</p>
   <h3>{{ routes.texts.signing }}</h3>
-  {{ route_list("steps", routes.signing, routes.limits.steps, false) }}
+  {{ rows.route_list(routes, "steps", routes.signing, routes.limits.steps, false) }}
   {% for chain in routes.chains %}
   <h3>{{ chain.title }}</h3>
   {% if loop.first %}<p class="hint">{{ routes.texts.after_hint }}</p>{% endif %}
-  {{ route_list(chain.key, chain.rows, routes.limits.chain, true) }}
+  {{ rows.route_list(routes, chain.key, chain.rows, routes.limits.chain, true) }}
   {% endfor %}
-  <template data-route-blank="steps">{{ route_row(routes.blank, false) }}</template>
-  <template data-route-blank="chain">{{ route_row(routes.blank, true) }}</template>
-  <label>{{ routes.texts.password }}
-    <input name="password" type="password" autocomplete="current-password">
-  </label>
-  <p class="hint">{{ routes.texts.password_hint }}</p>
-  <div class="request-actions">
-    <button type="submit" class="btn btn-primary">{{ routes.texts.save }}</button>
-  </div>
-  <p class="hint hint-alert" data-route-status role="status" hidden></p>
+  {{ rows.confirm(routes) }}
 </form>

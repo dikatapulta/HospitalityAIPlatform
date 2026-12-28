@@ -35,6 +35,7 @@ from hospitality.staff_portal import (
     memos_explanations,
     memos_path,
     memos_payment_draft,
+    memos_payout_draft,
     memos_revision_history,
     memos_revisions,
     memos_waiting,
@@ -359,6 +360,7 @@ async def draft_context(
         chosen = set(card.recipient_ids)
     groups = recipient_groups(staff, people, chosen)
     deposit = memos_deposit.draft_block(staff, config, people, card)
+    payout = memos_payout_draft.draft_block(staff, config, card)
     return {
         **confirm_context(staff),
         "draft": draft,
@@ -373,8 +375,10 @@ async def draft_context(
         "deposit": deposit,
         "attachments": memos_attachments.draft_block(staff, config, card),
         "payment": memos_payment_draft.draft_block(config, card),
+        "payout": payout,
         "templates": [
             *([deposit["option"]] if deposit else []),
+            *(payout["options"] if payout else []),
             *await budgets_purchase_memo.template_options(
                 staff,
                 config,

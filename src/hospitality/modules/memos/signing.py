@@ -82,6 +82,7 @@ from hospitality.modules.memos.models import (
 )
 from hospitality.modules.memos.pairing import StepHook, follow_step
 from hospitality.modules.memos.payment_route import plan_payment, stage_recipients
+from hospitality.modules.memos.payout_route import is_payout, plan_payout
 from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.modules.memos.route import (
     Stop,
@@ -130,7 +131,7 @@ class _Plan:
     acks: list[uuid.UUID]
     deposit: DepositRecord | None = None
     revisions: tuple[MemoRevision, ...] = ()
-    form: MemoForm | None = None  # порядок денежной записки (spec 0117 §4)
+    form: MemoForm | None = None  # порядок денежной записки или выплаты (spec 0117 §4)
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,8 @@ async def _plan(
     идут по листам. Пусты оба — отправить нечего (`empty`). Записка о возврате депозита
     собирает маршрут шагами и расчёт по правилам на момент отправки (spec 0095 §4).
     Денежная записка и возврат без вложения-основания не отправляются (§5.2, #1593); у денежной
-    с порядком к этапам добавлены его шаги (`payment_route.py`)."""
+    с порядком к этапам добавлены его шаги (`payment_route.py`), у выплаты маршрут — одни шаги
+    (`payout_route.py`)."""
     if not isinstance(intent, SendIntent) or memo.author_id != staff.user_id:
         return _Plan(
             route_of(rows), ack_ids(acks), memo_deposit(memo), tuple(revisions), memo_form(memo)
@@ -169,6 +171,8 @@ async def _plan(
     deposit = form = None
     if is_deposit(memo):
         route, deposit = await plan_deposit_route(staff, memo, config)
+    elif is_payout(memo):
+        route, form = await plan_payout(staff, memo, config)
     else:
         stages = await plan_route(staff, stage_recipients(rows))
         route, form = await plan_payment(staff, memo, config, stages)
