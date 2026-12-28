@@ -158,7 +158,9 @@ def test_paper_carries_the_memo_and_then_every_sheet(tab: Tab, desk: Live) -> No
     страница кончается подвалом, а не началом приложения."""
     _open_print(tab, desk, INVOICE, PHOTO, LETTER)
     assert len(_paper(tab)) == 1
-    number = tab.eval('document.title.split(" ")[0]')
+    # Не из заголовка вкладки: счётчик сигналов кабинета дописывает перед ним «(2) ».
+    running = tab.eval('document.querySelector(".memo-paper-running").textContent')
+    number = running.split("№ ")[1].strip()
 
     _press(tab, WITH_FILES)
     assert _printed(tab, 1) == 5
