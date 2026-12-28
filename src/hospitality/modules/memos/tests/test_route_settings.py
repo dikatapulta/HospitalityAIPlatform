@@ -29,7 +29,7 @@ from hospitality.modules.memos.tests.payment import (
     sent,
     set_up,
 )
-from hospitality.platform.config import TenantConfig, load_tenant_config
+from hospitality.platform.config import TenantConfig, hold_tenant_config, load_tenant_config
 from hospitality.platform.memo_routes_config import (
     MAX_ROUTE_PEOPLE,
     ExecutionChains,
@@ -236,6 +236,40 @@ async def test_memo_is_not_sent_into_a_removed_step(hotel: Hotel) -> None:
     code, _ = await refusal(hotel, done)
     assert code in (memos_api.ERR_MEMO_WRONG_STATE, "ERR-AUTH-017")
     assert await act(hotel, hotel.author, memo_id, SEND) is memos_api.MemoStatus.SIGNING
+
+
+async def test_sending_by_stale_settings_is_refused(
+    hotel: Hotel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Настройку поправил другой процесс, а кэш этого ещё прежний: снимок с удалённым шагом не
+    записывается — ERR-MEMO-002, черновик цел."""
+    await set_up(hotel)
+    memo_id = await drafted(hotel, money_draft(hotel))
+    stale = await _config(hotel)
+    await _save(hotel, hotel.boss, _settings(hotel, report=False))
+
+    async def cached(_tenant_id: uuid.UUID) -> TenantConfig:
+        return stale
+
+    with monkeypatch.context() as patch:
+        patch.setattr("hospitality.modules.memos.signing.hotel_config", cached)
+        with pytest.raises(AppError) as error:
+            await act(hotel, hotel.author, memo_id, SEND)
+    assert error.value.code == memos_api.ERR_MEMO_WRONG_STATE
+    with tenant_context(hotel.tenant_id):
+        kept = await memos_api.get_memo(hotel.author, memo_id)
+    assert kept.status is memos_api.MemoStatus.DRAFT and kept.number is None
+
+
+async def test_saving_waits_for_the_sending_memo(hotel: Hotel) -> None:
+    """Пока отправка держит настройку, менеджер шаг не удалит: дождётся её и увидит записку."""
+    await set_up(hotel)
+    without = _settings(hotel, report=False)
+    async with platform_session_scope() as session:
+        await hold_tenant_config(session, hotel.tenant_id)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(_save(hotel, hotel.boss, without), timeout=0.5)
+    await _save(hotel, hotel.boss, without)
 
 
 async def test_saving_and_sending_at_once_never_strand_a_memo(hotel: Hotel) -> None:
