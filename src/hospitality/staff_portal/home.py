@@ -123,10 +123,21 @@ def date_label(day: date) -> str:
     return f"{_WEEKDAYS[day.weekday()]}, {month_day_ru(day)}"
 
 
+# Окончания отчества: второе слово с ними — «Имя Отчество», а не «Фамилия Имя» (#1877).
+_PATRONYMIC_ENDINGS: Final = ("вич", "вна", "ична", "ұлы", "улы", "қызы", "кызы", "оглы")
+
+
 def first_name(display_name: str) -> str:
-    """Первое слово имени: «Доброе утро, Аружан», а не «…, Аружан Менеджер»."""
+    """Имя для приветствия: отель пишет «Фамилия Имя [Отчество]» (#1877).
+
+    «Иванова Анна» → «Анна»; одно слово — оно само; второе слово — отчество
+    («Анна Петровна») — первое. Пустое имя — пустая строка."""
     words = display_name.split()
-    return words[0] if words else display_name
+    if len(words) < 2:
+        return words[0] if words else ""
+    if words[1].lower().endswith(_PATRONYMIC_ENDINGS):
+        return words[0]
+    return words[1]
 
 
 def _requests_word(count: int) -> str:

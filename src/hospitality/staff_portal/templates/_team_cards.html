@@ -122,7 +122,8 @@
           data-failed="{{ name_texts.failed }}">
       <label for="name-{{ member.user_id }}">{{ name_texts.label }}</label>
       <input id="name-{{ member.user_id }}" name="display_name" autocomplete="off" required
-             maxlength="{{ name_texts.max }}" value="{{ member.display_name }}">
+             maxlength="{{ name_texts.max }}" value="{{ member.display_name }}"
+             placeholder="{{ name_texts.example }}">
       <p class="hint">{{ name_texts.hint }}</p>
       {{ manager_password("name-password-" ~ member.user_id, hint=name_texts.password_hint) }}
       <p class="error" data-job-title-error role="alert" hidden></p>

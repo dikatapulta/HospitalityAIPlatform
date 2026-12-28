@@ -74,8 +74,10 @@ ROLE_DESCRIPTIONS: Final[dict[StaffRole, str]] = {
     StaffRole.MANAGER: "все заявки, сотрудники, справочник и сводка.",
 }
 
-# «Изменить имя» (#1335; тексты — запись founder-review PR #1339).
-NAME_LABEL: Final = "Имя"
+# «Изменить имя» (#1335; тексты — запись founder-review PR #1339). Порядок «Фамилия Имя» —
+# по нему главная здоровается по имени (#1877).
+NAME_LABEL: Final = "Фамилия и имя"
+NAME_EXAMPLE: Final = "Иванова Анна"
 NAME_HINT: Final = (
     "Так сотрудник подписан в кабинете и в новых записках. В подписанных раньше записках "
     "остаётся имя на день подписи. Новому человеку на ту же должность — новое приглашение, "
@@ -460,6 +462,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
         "name_texts": {
             "max": MAX_DISPLAY_NAME_CHARS,
             "label": NAME_LABEL,
+            "example": NAME_EXAMPLE,
             "hint": NAME_HINT,
             "password_hint": NAME_PASSWORD_HINT,
             "save": NAME_SAVE,

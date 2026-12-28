@@ -9,6 +9,9 @@
 Шаги картины («взял», «убрал», «принял») нажимают демо-сотрудники, уже принявшие
 приглашение; до того — менеджер отеля, чтобы имя у шага было. Этажи раздаются
 только вошедшим горничным: раздача хранит `user_id`, а у приглашения его нет.
+
+Имена — «Фамилия Имя», как пишет отель: по второму слову главная здоровается (#1877).
+Вошедшая учётка с прежним именем «Имя Фамилия» переименовывается, ручное имя остаётся.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from hospitality.modules.housekeeping import api as housekeeping_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
 from hospitality.platform.staff_actions import StaffActor
+from hospitality.platform.staff_display_names import rename_member
 from hospitality.platform.staff_invites import create_invite, list_pending_invites, revoke_invite
 from hospitality.platform.staff_services import (
     HOUSEKEEPING_SERVICE_KEY,
@@ -45,16 +49,43 @@ class DemoMember:
     role: StaffRole
     service: str
     floor: int | None = None
+    former_name: str | None = None  # имя до #1877 — у вошедших на staging учёток
 
 
 RECEPTION_LOGIN: Final = "DEMOREC"
 SENIOR_LOGIN: Final = "DEMOSENIOR"
 
 DEMO_STAFF: Final = (
-    DemoMember(RECEPTION_LOGIN, "Ресепшен Демо", StaffRole.STAFF, RECEPTION_SERVICE_KEY),
-    DemoMember(SENIOR_LOGIN, "Старшая Демо", StaffRole.SENIOR, HOUSEKEEPING_SERVICE_KEY),
-    DemoMember("DEMO15", "Горничная 15", StaffRole.STAFF, HOUSEKEEPING_SERVICE_KEY, floor=15),
-    DemoMember("DEMO16", "Горничная 16", StaffRole.STAFF, HOUSEKEEPING_SERVICE_KEY, floor=16),
+    DemoMember(
+        RECEPTION_LOGIN,
+        "Демо Ресепшен",
+        StaffRole.STAFF,
+        RECEPTION_SERVICE_KEY,
+        former_name="Ресепшен Демо",
+    ),
+    DemoMember(
+        SENIOR_LOGIN,
+        "Демо Старшая",
+        StaffRole.SENIOR,
+        HOUSEKEEPING_SERVICE_KEY,
+        former_name="Старшая Демо",
+    ),
+    DemoMember(
+        "DEMO15",
+        "Демо Горничная 15",
+        StaffRole.STAFF,
+        HOUSEKEEPING_SERVICE_KEY,
+        floor=15,
+        former_name="Горничная 15",
+    ),
+    DemoMember(
+        "DEMO16",
+        "Демо Горничная 16",
+        StaffRole.STAFF,
+        HOUSEKEEPING_SERVICE_KEY,
+        floor=16,
+        former_name="Горничная 16",
+    ),
 )
 
 # Ресепшен приглашается службой (spec 0045 §2), а служба — категория заявок отеля:
@@ -102,6 +133,16 @@ def _actor(member: TenantMemberView) -> StaffActor:
         login=member.login,
         service_keys=frozenset(member.service_keys),
     )
+
+
+async def _rename_former(
+    account: TenantMemberView, demo: DemoMember, tenant_id: uuid.UUID, manager: StaffActor
+) -> TenantMemberView:
+    """Прежнее имя демо-учётки — на «Фамилия Имя» (#1877); ручное имя не трогаем."""
+    if demo.former_name is None or account.display_name != demo.former_name:
+        return account
+    await rename_member(account.user_id, tenant_id, demo.name, actor=manager)
+    return account.model_copy(update={"display_name": demo.name})
 
 
 def invite_url(token: str) -> str:
@@ -153,6 +194,7 @@ async def ensure_staff(
         account = accounts.get(demo.login)
         if account is not None:
             if _is_active(account):
+                account = await _rename_former(account, demo, tenant_id, manager)
                 by_login[demo.login] = _actor(account)
                 lines.append(f"  {demo.name} ({demo.login}) — вход уже есть, ссылка не нужна.")
             else:

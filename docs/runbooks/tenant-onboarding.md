@@ -239,7 +239,7 @@ python -m hospitality.tools.daily_summary --tenant-slug <код-отеля> \
 ```bash
 docker compose -f /opt/hospitality/docker-compose.staging.yml exec app \
     python -m hospitality.tools.staff_bootstrap \
-    <ЛОГИН> --name "Имя Фамилия" --tenant-slug <код-отеля>
+    <ЛОГИН> --name "Фамилия Имя" --tenant-slug <код-отеля>
 ```
 
 `<ЛОГИН>` — логин менеджера в отеле (spec 0037 §2): 3–12 латинских букв и цифр,

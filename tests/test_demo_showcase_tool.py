@@ -300,17 +300,34 @@ async def test_floors_and_steps_go_to_staff_who_accepted(demo_tenant: uuid.UUID)
         requests = await requests_api.list_open_requests(limit=100)
     assert {(names[row.user_id], row.floor) for row in floors} == {
         ("Горничная 7", 7),
-        ("Горничная 15", 15),
-        ("Горничная 16", 16),
+        ("Демо Горничная 15", 15),
+        ("Демо Горничная 16", 16),
     }
     cleaned = {p.room_number: p.cleaned_by_display_name for p in open_paths}
-    assert cleaned["1504"] == "Горничная 15"
+    assert cleaned["1504"] == "Демо Горничная 15"
     reported = {p.room_number: p.reported_by_display_name for p in open_paths}
-    assert reported["1601"] == "Ресепшен Демо"
+    assert reported["1601"] == "Демо Ресепшен"
     # Принятые до входа старшей номера — на имени менеджера: ready не пересоздаётся.
     assert {p.accepted_by_display_name for p in ready} == {"Менеджер Демо"}
     claimed = {r.room_number: r.claimed_by_display_name for r in requests}
-    assert claimed["1512"] == "Горничная 15"
+    assert claimed["1512"] == "Демо Горничная 15"
+
+
+async def test_former_demo_names_turn_surname_first(demo_tenant: uuid.UUID) -> None:
+    """Вошедшие на staging до #1877 учётки «Горничная 15» — на «Фамилия Имя»;
+    имя, вписанное в кабинете руками, команда не трогает."""
+    await create_staff_user(
+        "DEMO15", tenant_id=demo_tenant, role=StaffRole.STAFF, display_name="Горничная 15"
+    )
+    await create_staff_user(
+        "DEMOREC", tenant_id=demo_tenant, role=StaffRole.STAFF, display_name="Ресепшен Аня"
+    )
+
+    await run_showcase(confirmed=True)
+
+    names = {m.login: m.display_name for m in await list_tenant_members(demo_tenant)}
+    assert names["DEMO15"] == "Демо Горничная 15"
+    assert names["DEMOREC"] == "Ресепшен Аня"
 
 
 async def test_show_day_fills_sent_tab_and_stats_rows(demo_tenant: uuid.UUID) -> None:
@@ -348,9 +365,9 @@ async def test_show_day_fills_sent_tab_and_stats_rows(demo_tenant: uuid.UUID) ->
     }
     # «Статистика» (spec 0065): у каждого, кто нажимает шаги, есть «взято» и «выполнено».
     by_name = {names[row.user_id]: (row.claimed, row.done) for row in stats}
-    assert by_name["Горничная 15"] == (2, 1)
-    assert by_name["Горничная 16"] == (1, 1)
-    assert by_name["Ресепшен Демо"] == (2, 1)
+    assert by_name["Демо Горничная 15"] == (2, 1)
+    assert by_name["Демо Горничная 16"] == (1, 1)
+    assert by_name["Демо Ресепшен"] == (2, 1)
 
 
 async def test_refuses_without_manager(

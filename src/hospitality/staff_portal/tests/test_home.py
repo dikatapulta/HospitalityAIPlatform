@@ -150,11 +150,30 @@ def test_greeting_follows_the_hotel_hour(hour: int | None, expected: str) -> Non
     assert home.greeting(hour) == expected
 
 
-def test_date_label_first_name_and_plural() -> None:
+@pytest.mark.parametrize(
+    ("display_name", "expected"),
+    [
+        ("Иванова Анна", "Анна"),
+        ("Иванова Анна Петровна", "Анна"),
+        ("Анна Петровна", "Анна"),
+        ("Иван Сергеевич", "Иван"),
+        ("Серік Айдос Нұрланұлы", "Айдос"),
+        ("Айдос Нұрланұлы", "Айдос"),
+        ("Айгерим Сериккызы", "Айгерим"),
+        ("Санжар", "Санжар"),
+        ("  Иванова   Анна  ", "Анна"),
+        ("", ""),
+        ("   ", ""),
+    ],
+)
+def test_first_name_reads_surname_first(display_name: str, expected: str) -> None:
+    """Отель пишет «Фамилия Имя [Отчество]» (#1877): здороваемся по имени."""
+    assert home.first_name(display_name) == expected
+
+
+def test_date_label_and_plural() -> None:
     assert home.date_label(date(2026, 10, 19)) == "Понедельник, 19 октября"
     assert home.date_label(date(2026, 10, 25)) == "Воскресенье, 25 октября"
-    assert home.first_name("Аружан Менеджер") == "Аружан"
-    assert home.first_name("Санжар") == "Санжар"
     forms = ("заявка", "заявки", "заявок")
     assert [plural(n, *forms) for n in (0, 1, 2, 5, 11, 12, 21, 22, 111, 104)] == [
         "заявок", "заявка", "заявки", "заявок", "заявок",
@@ -198,7 +217,7 @@ async def test_manager_sees_every_section_with_links(
     response = await client.get(HOME)
     for path in ("requests", "requests/new", "checkin", "summary", "knowledge", "changes", "team"):
         assert f'href="{HOME}/{path}"' in response.text
-    assert "Аружан Менеджер" in response.text  # карточка меню: кто вошёл
+    assert "Менеджер Аружан" in response.text  # карточка меню: кто вошёл
     assert "К выбору отеля" not in response.text  # выбор отеля — в каркасе (#635, PR 1)
 
 
@@ -320,7 +339,7 @@ async def test_claim_from_home_uses_the_queue_action(
     after = (await client.get(HOME)).text
     assert f'data-claim="{request.id}"' not in after
     assert _rows(after) == [("progress all", "полотенца", "in_progress", "В работе")]
-    assert "Исполнитель: </span>Аружан Менеджер</span>" in after
+    assert "Исполнитель: </span>Менеджер Аружан</span>" in after
 
 
 async def test_today_numbers_follow_the_hotel_local_day(
