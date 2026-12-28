@@ -1,0 +1,41 @@
+{# Welcome-тренинг: список шагов, проверка, первая неделя (spec 0118 §11). Контекст —
+   welcome.course_context; course — None: курс у отеля не загружен. Сюда же возвращаются после
+   тренинга — открыть «Что делать, если…» посреди смены. #}
+{% extends "layout.html" %}
+{% import "_welcome.html" as welcome %}
+{% from "_icons.html" import icon %}
+{% block title %}Welcome-тренинг — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">{% endblock %}
+{% block page_class %} page-welcome{% endblock %}
+{% block brand %}Welcome-тренинг · {{ tenant_name }}{% endblock %}
+{% macro line(item, title) %}
+{% if item %}
+{% set tag = "a" if item.href else "div" %}
+<{{ tag }} class="card welcome-line"{% if item.href %} href="{{ item.href }}"{% endif %}{% if item.done %} data-done{% endif %}>
+  <span class="welcome-dot" aria-hidden="true">{{ icon("check" if item.done else "arrow" if item.href else "clock", 16) }}</span>
+  <span class="welcome-grow"><strong>{{ title }}</strong><span class="hint">{{ item.note }}</span></span>
+</{{ tag }}>
+{% endif %}
+{% endmacro %}
+{% block content %}
+{% if not course %}
+<header class="page-head"><div class="page-head-text"><h1>Welcome-тренинг</h1></div></header>
+<section class="card empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("book", 22) }}</span>
+  <p class="empty-title">{{ words.missing_title }}</p>
+  <p class="empty-sub">{{ words.missing }}</p>
+</section>
+{% else %}
+<header class="page-head"><div class="page-head-text"><h1>{{ course.title }}</h1></div></header>
+{{ welcome.language_switch(languages, words, api) }}
+<div class="welcome-list" lang="{{ language }}">
+  {% if course.passed_at %}<p class="card notice notice-info">{{ icon("check", 20) }}<span>{{ words.passed }}</span></p>{% endif %}
+  {% if onward %}<a class="btn btn-primary welcome-next" href="{{ onward }}"><span>{{ words["continue"] }}</span>{{ icon("arrow", 20) }}</a>{% endif %}
+  <nav class="card" aria-label="{{ words.steps }}">{{ welcome.step_list(steps, words) }}</nav>
+  {{ line(test, words.test) }}
+  {{ line(week, words.week) }}
+  {% if start_href %}<p class="hint">{{ words.yours }}: {{ tracks | join(" · ") if tracks else words.track_none }}. <a href="{{ start_href }}">{{ words.change }}</a></p>{% endif %}
+  {% if mentor_href %}<p class="welcome-ask"><a href="{{ mentor_href }}">{{ icon("chat", 18) }}<span>{{ words.ask_mentor }}</span></a></p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -128,6 +128,8 @@ from hospitality.staff_portal import (
     timesheet_month_api,
     timesheet_pages,
     turnover_api,
+    welcome_api,
+    welcome_pages,
 )
 from hospitality.staff_portal import home as home_page
 from hospitality.staff_portal.invites import router as invite_router
@@ -234,6 +236,7 @@ router.include_router(housekeeping_pages.router)
 router.include_router(documents_pages.router)
 router.include_router(room_service_pages.router)
 router.include_router(mentor_pages.router)
+router.include_router(welcome_pages.router)
 router.include_router(showroom_pages.router)
 router.include_router(memos_pages.router)
 router.include_router(timesheet_pages.router)
@@ -277,6 +280,7 @@ router.include_router(mentor_language_api.router)
 router.include_router(mentor_lesson_api.router)
 router.include_router(mentor_translation_api.router)
 router.include_router(mentor_voice_api.router)
+router.include_router(welcome_api.router)
 router.include_router(ideas_api.router)
 router.include_router(memo_signature_api.router)
 router.include_router(memos_actions_api.router)

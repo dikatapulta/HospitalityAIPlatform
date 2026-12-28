@@ -12,6 +12,7 @@ import uuid
 import pytest
 from sqlalchemy import func, select
 
+from hospitality.integrations.file_storage import FakeFileStorageAdapter
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.modules.requests.api import list_categories
 from hospitality.modules.room_service.api import (
@@ -29,6 +30,7 @@ from hospitality.platform.config import (
     HotelFact,
     TenantConfig,
     load_tenant_config,
+    mutate_tenant_config,
     store_tenant_config,
 )
 from hospitality.platform.models import Tenant
@@ -40,6 +42,7 @@ from hospitality.tools import demo_room_service
 from hospitality.tools.demo_room_service import DEMO_CATALOGS, DEMO_ROOM_SERVICE
 from hospitality.tools.demo_showroom import DEMO_SHOWROOM_CATEGORIES
 from hospitality.tools.demo_table_booking import DEMO_TABLE_BOOKING, DEMO_TABLE_BOOKING_FACT
+from hospitality.tools.demo_welcome import DEMO_WELCOME_PHOTOS_DIR
 from hospitality.tools.seed import (
     DEMO_ACT_EXECUTOR,
     DEMO_CATEGORIES,
@@ -387,3 +390,28 @@ async def test_seed_adds_demo_codex_once_and_keeps_an_uploaded_one() -> None:
     with tenant_context(tenant_id):
         info = await mentor_api.get_codex()
     assert info is not None and info.title == "Свой"
+
+
+async def test_seed_adds_demo_welcome_course_only_where_the_section_is_on(
+    fake_file_storage: FakeFileStorageAdapter,
+) -> None:
+    """Spec 0118 §10: курс с рисунками — отелю с включённым разделом; новичок — кто пришёл после
+    сида. Загруженный менеджером курс повторный сид не трогает."""
+    await seed_demo_data()
+    tenant_id = await seed_demo_tenant()
+    with tenant_context(tenant_id):
+        assert await mentor_api.get_welcome_course() is None
+    async with platform_session_scope() as session:
+        await mutate_tenant_config(
+            session,
+            tenant_id,
+            lambda config: config.model_copy(update={"mentor_welcome_enabled": True}),
+        )
+    for _ in range(2):
+        await seed_demo_data()
+        with tenant_context(tenant_id):
+            course = await mentor_api.get_welcome_course()
+        assert course is not None and course.edition == 1
+        assert course.show_to_joined_since is not None and course.uploaded_by_user_id is None
+    photos = len(list(DEMO_WELCOME_PHOTOS_DIR.iterdir()))
+    assert len(course.course.image_names) == photos - 1  # портрет — у человека, а не у курса

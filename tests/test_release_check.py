@@ -281,6 +281,15 @@ def test_mentor_lesson_and_kazakh_need_the_mentor_model() -> None:
     }
 
 
+def test_welcome_training_needs_files_and_no_model() -> None:
+    """Фото курса — файлы отеля; ни модель, ни «Наставник» Welcome-тренингу не нужны (spec 0118)."""
+    config = _config(mentor_welcome_enabled=True)
+    lines = tenant_contradictions(SLUG, config, Settings(file_storage_backend="fake"))
+    assert [line.name for line in lines] == [f"{SLUG}: mentor_welcome_enabled"]
+    live = Settings(file_storage_backend="local", file_encryption_key=FILE_KEY)
+    assert tenant_contradictions(SLUG, config, live) == []
+
+
 def test_prearrival_needs_opera_live_mail_and_a_key() -> None:
     stages = {
         "links_enabled": True,

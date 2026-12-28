@@ -1,7 +1,8 @@
 """Сид демо-данных: тенант Demo Hotel, его категории заявок (Task 0011/0013) и
 room service — конфиг, каталоги и стоковые фото товаров на staging (spec 0038, #794,
 `tools/demo_room_service.py`),
-вымышленный кодекс «Наставника» (spec 0048 §10, PR 3), факт справочника «Нужен
+вымышленный кодекс «Наставника» (spec 0048 §10, PR 3), выдуманный курс Welcome-тренинга, если
+раздел у отеля включён (spec 0118, `tools/demo_welcome.py`), факт справочника «Нужен
 АВР» (spec 0049 Р-12), выдуманный исполнитель черновика АВР (spec 0086 Р-4), город
 погоды консьержа — Алматы (spec 0084 §4), выдуманные
 рестораны брони столика с её фактом (spec 0064, `tools/demo_table_booking.py`),
@@ -57,6 +58,7 @@ from hospitality.platform.config import (
     HotelFact,
     TenantConfig,
     hotel_facts_total_chars,
+    load_tenant_config,
     mutate_tenant_config,
 )
 from hospitality.platform.config_values import LocalizedText
@@ -77,6 +79,7 @@ from hospitality.tools.demo_showcase import staging_refusals
 from hospitality.tools.demo_showroom import DEMO_SHOWROOM_CATEGORIES, seed_demo_showroom
 from hospitality.tools.demo_table_booking import seed_demo_table_booking
 from hospitality.tools.demo_timesheet import seed_demo_timesheet
+from hospitality.tools.demo_welcome import seed_demo_welcome
 
 logger = get_logger(module=__name__)
 
@@ -188,6 +191,11 @@ async def seed_demo_data() -> None:
     async with platform_session_scope() as session:
         await mutate_tenant_config(session, tenant_id, _with_demo_defaults)
     await _enable_demo_sections(tenant_id)
+    async with platform_session_scope() as session:
+        config = await load_tenant_config(session, tenant_id)
+    if config.mentor_welcome_enabled:
+        with tenant_context(tenant_id):
+            await seed_demo_welcome()
 
 
 def demo_sections_refusals() -> list[str]:

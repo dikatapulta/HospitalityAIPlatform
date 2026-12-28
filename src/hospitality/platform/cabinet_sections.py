@@ -49,6 +49,7 @@ class CabinetSection(enum.StrEnum):
     CATALOG = "catalog"
     ACT_REQUESTS = "act_requests"
     MENTOR = "mentor"
+    WELCOME = "welcome"
     MENTOR_LINK = "mentor_link"
     CODEX_LINK = "codex_link"
     SHOWROOM = "showroom"

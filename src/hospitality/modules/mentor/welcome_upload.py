@@ -86,9 +86,10 @@ class _Before:
 
 
 async def replace_welcome_course(
-    archive: bytes, *, service_names: Mapping[str, str], uploaded_by_user_id: uuid.UUID
+    archive: bytes, *, service_names: Mapping[str, str], uploaded_by_user_id: uuid.UUID | None
 ) -> WelcomeUpload:
-    """Заменить курс отеля архивом; `service_names` — службы отеля, ключ → название.
+    """Заменить курс отеля архивом; `service_names` — службы отеля, ключ → название;
+    `uploaded_by_user_id` пуст у сида демо-отеля.
 
     Архив или разметка негодны — ERR-MENTOR-011 с файлом и строкой, прежний курс работает.
     Пока шла эта загрузка, курс заменил другой менеджер — ERR-MENTOR-014.
@@ -127,7 +128,7 @@ async def replace_welcome_course(
         photos=len(named),
         photos_encoded=len(added),
         people_kept=len(kept),
-        uploaded_by_user_id=str(uploaded_by_user_id),
+        uploaded_by_user_id=None if uploaded_by_user_id is None else str(uploaded_by_user_id),
     )
     return WelcomeUpload(
         edition=edition,
@@ -243,7 +244,7 @@ async def _store_images(
     pictures: Mapping[str, _Picture],
     before: _Before,
     added: list[uuid.UUID],
-    user_id: uuid.UUID,
+    user_id: uuid.UUID | None,
 ) -> dict[str, tuple[str, uuid.UUID]]:
     """Имя фото курса → сумма и файл: прежний, если фото то же, иначе новый."""
     lines = {ref.name: ref for ref in reversed(parsed.photos)}
@@ -262,7 +263,7 @@ async def _store_portraits(
     pictures: Mapping[str, _Picture],
     before: _Before,
     added: list[uuid.UUID],
-    user_id: uuid.UUID,
+    user_id: uuid.UUID | None,
 ) -> dict[_Slot, uuid.UUID]:
     """Новые фото людей: у каждого места свой файл — удаление одного не трогает другого."""
     result: dict[_Slot, uuid.UUID] = {}
@@ -279,7 +280,7 @@ async def _store_portraits(
 
 
 async def _store(
-    ref: PhotoRef, picture: _Picture, added: list[uuid.UUID], user_id: uuid.UUID
+    ref: PhotoRef, picture: _Picture, added: list[uuid.UUID], user_id: uuid.UUID | None
 ) -> uuid.UUID:
     """Фото в узел файлов; не картинка или велико — ошибка со строкой курса, где оно названо."""
     try:
@@ -295,7 +296,7 @@ async def _store(
 
 
 async def _write_course(
-    session: AsyncSession, parsed: ParsedWelcome, before: _Before, user_id: uuid.UUID
+    session: AsyncSession, parsed: ParsedWelcome, before: _Before, user_id: uuid.UUID | None
 ) -> int:
     """Строка курса под блокировкой; редакция уже не та, что в начале загрузки, — отказ."""
     row = await course_row(session, lock=True)

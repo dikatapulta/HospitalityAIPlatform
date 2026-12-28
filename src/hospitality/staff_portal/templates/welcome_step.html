@@ -1,0 +1,41 @@
+{# Welcome-тренинг: шаг (spec 0118 §11). Контекст — welcome.step_context. Карточки идут подряд,
+   внизу закреплены «Назад» и кнопка с названием того, что дальше (.welcome-dock). Контракт
+   static/welcome.js: [data-welcome-step] — адрес действий, отпечаток прочитанного текста, место и
+   пройден ли шаг; [data-welcome-card] — карточка по порядку с нуля; [data-welcome-next] — «дальше»:
+   сначала запись «шаг пройден», потом переход; [data-welcome-choice] — «Можно или нельзя». #}
+{% extends "layout.html" %}
+{% import "_welcome.html" as welcome %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ step.state.title }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">
+<script src="/staff/static/welcome.js?v={{ welcome_js_version }}" defer></script>{% endblock %}
+{% block page_class %} page-wide page-welcome{% endblock %}
+{% block brand %}{{ course.title }} · {{ tenant_name }}{% endblock %}
+{% block content %}
+<div class="welcome-top" lang="{{ language }}">
+  <a class="welcome-exit" href="{{ home_href }}">{{ icon("logout", 18) }}<span>{{ words.to_cabinet }}</span></a>
+  {{ welcome.progress(steps, step.state.number, words) }}
+</div>
+<div class="welcome-cols">
+  <nav class="card welcome-side" aria-label="{{ words.steps }}" lang="{{ language }}">
+    <a class="welcome-side-title" href="{{ base }}">{{ words.steps }}</a>
+    {{ welcome.step_list(steps, words) }}
+  </nav>
+  <article class="welcome-main" data-welcome-step data-api="{{ step_api }}" data-digest="{{ step.digest }}"
+           data-card="{{ step.state.card }}"{% if step.state.status == "done" and not step.state.updated %} data-done{% endif %}>
+    <h1 lang="{{ step_language }}">{{ step.state.title }}</h1>
+    {% if step.in_russian_note %}<p class="card notice notice-info" lang="kk">{{ icon("info", 20) }}<span>{{ words.in_russian }}</span></p>{% endif %}
+    <div class="welcome-cards" lang="{{ step_language }}">
+      {% for card in step.cards %}{{ welcome.card_view(card, loop.index, photos, words) }}{% endfor %}
+    </div>
+    {% if mentor_href %}<p class="welcome-ask" lang="{{ language }}"><a href="{{ mentor_href }}">{{ icon("chat", 18) }}<span>{{ words.ask_mentor }}</span></a></p>{% endif %}
+    <div class="welcome-dock" lang="{{ language }}">
+      <p class="hint hint-alert" data-welcome-status role="status" data-failed="{{ words.failed }}" hidden></p>
+      <div class="welcome-dock-row">
+        <a class="btn btn-secondary" href="{{ back_href }}">{{ icon("arrow-left", 20) }}<span>{{ words.back }}</span></a>
+        <a class="btn btn-primary welcome-next" href="{{ onward.href }}" data-welcome-next><span>{{ onward.title }}</span>{{ icon("arrow", 20) }}</a>
+      </div>
+    </div>
+  </article>
+</div>
+{% endblock %}

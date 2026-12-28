@@ -88,6 +88,10 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("mentor_language.js", _JS, "mentor_language_js_version"),
     # Голос «Тренировки» и «Кодекса» (spec 0110 §5): «Ответить голосом», «Прослушать».
     ("mentor_voice.js", _JS, "mentor_voice_js_version"),
+    # Welcome-тренинг (spec 0118 §11): экраны новичка, ход шага и «Проверь себя».
+    ("welcome.css", _CSS, "welcome_css_version"),
+    ("welcome.js", _JS, "welcome_js_version"),
+    ("welcome_test.js", _JS, "welcome_test_js_version"),
     ("ideas.js", _JS, "ideas_js_version"),
     # «Служебные записки» (spec 0077 §4): ключ устройства, «Моя подпись», плашка о привязке.
     ("passkey.js", _JS, "passkey_js_version"),

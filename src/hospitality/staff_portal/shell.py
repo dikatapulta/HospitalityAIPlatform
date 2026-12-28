@@ -99,6 +99,11 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "mentor_results.html": "mentor",
     "mentor_lesson.html": "mentor",
     "mentor_lesson_results.html": "mentor",
+    "welcome.html": "welcome",
+    "welcome_start.html": "welcome",
+    "welcome_step.html": "welcome",
+    "welcome_test.html": "welcome",
+    "welcome_week.html": "welcome",
     "ideas_chat.html": "ideas",
     "ideas_mine.html": "ideas",
     "ideas_all.html": "ideas",
@@ -188,6 +193,8 @@ def _rights(
         CabinetSection.ACT_REQUESTS: act_requests.nav_visible(staff),
         # ИИ-разделы — ещё и с отметкой согласия сотрудника на их получателя (spec 0082).
         CabinetSection.MENTOR: mentor.open_for(staff, config),
+        # Курс новичка (spec 0118 §5) открыть можно всем и всегда: модели и отметки в нём нет.
+        CabinetSection.WELCOME: True,
         CabinetSection.MENTOR_LINK: True,
         CabinetSection.CODEX_LINK: True,
         CabinetSection.IDEAS: ideas.open_for(staff, config),
@@ -242,6 +249,10 @@ def nav_items(
         for entry in section_list.SECTIONS
         if entry.key in open_keys and entry.key in on_keys and rights[entry.key]
     ]
+    if any(item["key"] == "mentor" for item in items):
+        # Welcome-тренинг живёт внутри «Наставника» — вкладкой (`mentor.build_page`); своим
+        # пунктом он только там, где «Наставника» нет.
+        items = [item for item in items if item["key"] != "welcome"]
     if staff.role_key is StaffRole.MANAGER and staff.is_platform_admin:
         items.append(
             {
@@ -275,6 +286,7 @@ _SET_BOTTOM_LABELS: Final = _BOTTOM_LABELS | {
     "memos": "Записки",
     "ideas": "Идеи",
     "mentor": "Наставник",
+    "welcome": "Тренинг",
     "conversations": "Диалоги",
     "summary": "Сводка",
     "team": "Сотрудники",
@@ -327,6 +339,8 @@ def shell_context(
     items = nav_items(staff, config, budgets=budgets)
     active = _ACTIVE_BY_TEMPLATE.get(template)
     by_key = {item["key"]: item for item in items}
+    if active == "welcome" and "mentor" in by_key:
+        active = "mentor"
     labels = _SET_BOTTOM_LABELS if cabinet_sections.has_set(config) else _BOTTOM_LABELS
     bottom_keys = [key for key in labels if key in by_key][:_BOTTOM_SLOTS]
     rest = [item for item in items if item["key"] not in bottom_keys]

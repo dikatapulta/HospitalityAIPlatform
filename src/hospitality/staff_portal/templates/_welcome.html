@@ -1,0 +1,148 @@
+{# Общие части экранов Welcome-тренинга (spec 0118 §11): ход по шагам, список шагов, карточки.
+   Контекст — welcome._frame. Всё, что пришло из архива отеля, — текстом (автоэкранирование):
+   ни разметки, ни адресов; фото — только `…/welcome/photos/{id}` этого же отеля. #}
+{% from "_icons.html" import icon %}
+
+{# Полоса хода: по отрезку на шаг и «3 из 9». number — номер открытого шага. #}
+{% macro progress(steps, number, words) %}
+<div class="welcome-progress" role="img" aria-label="{{ words.progress_label | replace('{n}', number) | replace('{total}', steps | length) }}">
+  <span class="welcome-bars" aria-hidden="true">{% for step in steps %}<i{% if step.current %} class="is-current"{% elif step.done %} class="is-done"{% endif %}></i>{% endfor %}</span>
+  <span class="welcome-count" aria-hidden="true">{{ words.progress | replace('{n}', number) | replace('{total}', steps | length) }}</span>
+</div>
+{% endmacro %}
+
+{# Список шагов: на «Шагах» и слева от шага на компьютере. #}
+{% macro step_list(steps, words) %}
+<ol class="welcome-steps">
+  {% for step in steps %}
+  <li>
+    <a href="{{ step.href }}"{% if step.current %} aria-current="step"{% endif %}{% if step.done %} data-done{% endif %}>
+      <span class="welcome-dot" aria-hidden="true">{% if step.done %}{{ icon("check", 16) }}{% else %}{{ step.number }}{% endif %}</span>
+      <span class="welcome-grow">{{ step.title }}{% if step.done %}<span class="sr-only"> — {{ words.done }}</span>{% endif %}</span>
+      {% if step.updated %}<span class="badge badge-new">{{ words.updated }}</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ol>
+{% endmacro %}
+
+{% macro language_switch(languages, words, api) %}
+{% if languages %}
+<div id="mentor-language" class="welcome-language" role="group" aria-label="{{ words.language }}" data-endpoint="{{ api }}/language" data-failed="{{ words.language_failed }}">
+  {% for option in languages %}<button type="button" class="btn btn-quiet" data-language="{{ option.key }}" lang="{{ option.key }}" aria-pressed="{{ 'true' if option.on else 'false' }}">{{ option.name }}</button>{% endfor %}
+  <p id="mentor-language-hint" class="hint" role="status"></p>
+</div>
+<script src="/staff/static/mentor_language.js?v={{ mentor_language_js_version }}" defer></script>
+{% endif %}
+{% endmacro %}
+
+{% macro photo(photos, file_id, eager=False) %}
+<img class="welcome-photo" src="{{ photos }}/{{ file_id }}" alt="" width="960" height="640" decoding="async"{% if not eager %} loading="lazy"{% endif %}>
+{% endmacro %}
+
+{# Фото человека, а без него — силуэт: пустое место читалось бы как сбой. #}
+{% macro portrait(person, photos, big=False) %}
+<span class="welcome-face{% if big %} welcome-face-big{% endif %}">
+  {% if person.photo_file_id %}<img src="{{ photos }}/{{ person.photo_file_id }}" alt="" width="160" height="160" loading="lazy" decoding="async">{% else %}{{ icon("user", 44 if big else 30) }}{% endif %}
+</span>
+{% endmacro %}
+
+{% macro person_row(person, photos, big=False, topics=True) %}
+<div class="welcome-person{% if big %} welcome-person-big{% endif %}">
+  {{ portrait(person, photos, big) }}
+  <span class="welcome-grow">
+    {% if person.full_name %}<strong>{{ person.full_name }}</strong><span class="welcome-role">{{ person.position }}</span>{% else %}<strong>{{ person.position }}</strong>{% endif %}
+    {% if topics %}<span class="welcome-topics">{{ person.topics }}</span>{% endif %}
+  </span>
+</div>
+{% endmacro %}
+
+{# Строки текста: абзацы, пункты (с колонкой и без), «Запомните», запреты, номера телефонов.
+   Ширина колонки — по самой длинной метке карточки: строки ровные и у «1», и у «Good evening». #}
+{% macro block_list(blocks, words) %}
+{% set widest = blocks | map(attribute="label") | map("length") | max | default(0) %}
+{% set column = "s" if widest <= 3 else "m" if widest <= 9 else "l" %}
+{% for block in blocks %}
+{% if block.kind == "item" %}
+<p class="welcome-item{% if block.label %} welcome-item-labelled welcome-column-{{ column }}{% endif %}">{% if block.label %}<b>{{ block.label }}</b>{% endif %}<span>{{ block.text }}</span></p>
+{% elif block.kind == "ban" %}
+<p class="welcome-ban">{{ icon("close", 20) }}<span><span class="sr-only">{{ words.ban }}: </span>{{ block.text }}</span></p>
+{% elif block.kind == "remember" %}
+<p class="welcome-remember">{{ icon("bulb", 22) }}<span><b>{{ words.remember }}:</b> {{ block.text }}</span></p>
+{% elif block.kind == "phone" %}
+{# Звонок по нажатию — у экстренных служб (112, 101) и полных номеров: внутренний номер отеля с
+   личного телефона увёл бы не туда. #}
+{% set digits = block.label | replace(" ", "") | replace("(", "") | replace(")", "") | replace("-", "") %}
+<p class="welcome-phone">{% if digits | length >= 10 or (digits | length == 3 and digits[0] == "1") %}<a href="tel:{{ digits }}">{{ block.label }}</a>{% else %}<b>{{ block.label }}</b>{% endif %}<span>{{ block.text }}</span></p>
+{% else %}
+<p>{{ block.text }}</p>
+{% endif %}
+{% endfor %}
+{% endmacro %}
+
+{# Карточка шага. card.kind — `CardKind`: у каждого вида заполнены свои поля. #}
+{% macro card_view(card, number, photos, words) %}
+<section class="card welcome-card" id="card-{{ number }}" data-welcome-card="{{ number - 1 }}" aria-labelledby="card-{{ number }}-title">
+  {% if card.photo_file_id %}{{ photo(photos, card.photo_file_id, eager=number == 1) }}{% endif %}
+  <div class="welcome-body">
+    <h2 id="card-{{ number }}-title">{{ card.title }}</h2>
+    {% if card.kind == "text" %}
+    {{ block_list(card.blocks, words) }}
+    {% elif card.kind == "people" %}
+    {% if card.people | length == 1 %}
+    {{ person_row(card.people[0], photos, big=True) }}
+    {% else %}
+    {% set mine = card.people | selectattr("mine") | list %}
+    {% if mine %}
+    <h3>{{ words.my_people }}</h3>
+    {% for person in mine %}{{ person_row(person, photos) }}{% endfor %}
+    <h3>{{ words.team }}</h3>
+    {% endif %}
+    {% for person in card.people | rejectattr("mine") %}{{ person_row(person, photos) }}{% endfor %}
+    {% endif %}
+    {% elif card.kind == "routes" %}
+    {% for route in card.routes %}
+    <details class="welcome-fold">
+      <summary><span class="welcome-grow">{{ route.question }}</span>{{ icon("chevron-down", 20) }}</summary>
+      <div class="welcome-fold-body">
+        <p class="hint">{{ words.go_to }}</p>
+        {{ person_row(route.person, photos, big=True, topics=False) }}
+        {% if route.note %}<p>{{ route.note }}</p>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+    {% elif card.kind == "faq" %}
+    {% for item in card.faq %}
+    <details class="welcome-fold">
+      <summary><span class="welcome-grow">{{ item.question }}</span>{{ icon("chevron-down", 20) }}</summary>
+      <div class="welcome-fold-body"><p>{{ item.answer }}</p>{{ block_list(item.steps, words) }}</div>
+    </details>
+    {% endfor %}
+    {% elif card.kind == "choices" %}
+    {% for choice in card.choices %}
+    <div class="welcome-choice" data-welcome-choice="{{ 'yes' if choice.allowed else 'no' }}">
+      <p><b>{{ choice.text }}</b></p>
+      <div class="welcome-answers">
+        <button type="button" class="btn btn-secondary" data-answer="yes" aria-pressed="false">{{ words.allowed }}</button>
+        <button type="button" class="btn btn-secondary" data-answer="no" aria-pressed="false">{{ words.denied }}</button>
+      </div>
+      <p class="welcome-why" data-why role="status" hidden><b data-verdict data-right="{{ words.right }}" data-wrong="{{ words.wrong }}"></b> <b>{{ words.allowed if choice.allowed else words.denied }}:</b> {{ choice.why }}</p>
+    </div>
+    {% endfor %}
+    {% endif %}
+  </div>
+  {% if card.kind == "places" %}
+  <ul class="welcome-places" tabindex="0" aria-labelledby="card-{{ number }}-title">
+    {% for place in card.places | sort(attribute="mine", reverse=True) %}
+    <li{% if place.mine %} data-mine{% endif %}>
+      {% if place.photo_file_id %}{{ photo(photos, place.photo_file_id) }}{% endif %}
+      <strong>{{ place.name }}</strong>
+      {% if place.mine %}<span class="badge badge-new">{{ words.my_place }}</span>{% endif %}
+      {% if place.floor %}<span>{{ place.floor }}</span>{% endif %}
+      {% if place.hours %}<span>{{ place.hours }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endmacro %}

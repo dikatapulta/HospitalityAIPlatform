@@ -1,0 +1,63 @@
+{# Welcome-тренинг: начало (spec 0118 §11). Контекст — welcome.start_context. Вопросы groups —
+   «Кем вы работаете?» и «Где вы работаете?», только если у курса есть дорожки и места. Контракт
+   static/welcome.js: [data-welcome-start] — форма, data-api — действие; fieldset[data-group];
+   без ответа кнопка не нажимается, а [data-welcome-status] говорит, чего не хватает. «Другая
+   работа» (пустое значение) вопрос о месте прячет. #}
+{% extends "layout.html" %}
+{% import "_welcome.html" as welcome %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ course.title }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">
+<script src="/staff/static/welcome.js?v={{ welcome_js_version }}" defer></script>{% endblock %}
+{% block page_class %} page-welcome{% endblock %}
+{% block brand %}{{ course.title }} · {{ tenant_name }}{% endblock %}
+{% block content %}
+<div class="welcome-top" lang="{{ language }}">
+  <a class="welcome-exit" href="{{ home_href }}">{{ icon("logout", 18) }}<span>{{ words.to_cabinet }}</span></a>
+  {{ welcome.language_switch(languages, words, api) }}
+</div>
+{% macro hello() %}
+<section class="card welcome-card">
+  {% if photo %}<img class="welcome-photo" src="{{ photo }}" alt="" width="960" height="640" decoding="async">{% endif %}
+  <div class="welcome-body">
+    <h1>{{ course.title }}</h1>
+    <p>{{ greeting }}</p>
+    <p class="hint" lang="{{ language }}">{{ words.leave_hint }}</p>
+  </div>
+</section>
+{% endmacro %}
+{% if groups %}
+<form class="welcome-start" data-welcome-start data-api="{{ api }}/tracks" lang="{{ language }}">
+  {{ hello() }}
+  {% for group in groups %}
+  <fieldset class="card welcome-group" data-group="{{ group.name }}" data-missing="{{ group.missing }}">
+    <legend>{{ group.question }}</legend>
+    <div class="welcome-options">
+      {% for option in group.options %}
+      <label class="welcome-option">
+        <input type="radio" name="{{ group.name }}" value="{{ option.value }}"{% if option.on %} checked{% endif %}>
+        {% if option.photo %}<img src="{{ option.photo }}" alt="" width="480" height="320" decoding="async">{% endif %}
+        <span>{{ option.value }}</span>
+      </label>
+      {% endfor %}
+      <label class="welcome-option welcome-option-other">
+        <input type="radio" name="{{ group.name }}" value=""{% if group.other_on %} checked{% endif %}>
+        <span>{{ group.other }}</span>
+      </label>
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="welcome-dock">
+    <p class="hint" data-welcome-status role="status" data-failed="{{ words.failed }}"></p>
+    <button type="submit" class="btn btn-primary welcome-next"><span>{{ words.start }}</span>{{ icon("arrow", 20) }}</button>
+  </div>
+</form>
+{% else %}
+<div class="welcome-start" lang="{{ language }}">
+{{ hello() }}
+<div class="welcome-dock">
+  <a class="btn btn-primary welcome-next" href="{{ onward }}"><span>{{ words.start }}</span>{{ icon("arrow", 20) }}</a>
+</div>
+</div>
+{% endif %}
+{% endblock %}

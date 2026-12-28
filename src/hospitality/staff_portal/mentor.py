@@ -52,6 +52,7 @@ from hospitality.staff_portal import (
     mentor_voice,
     mentor_words,
     queue,
+    welcome,
 )
 from hospitality.staff_portal.ai_consent import AiSection
 from hospitality.staff_portal.mentor_flags import approved_lines
@@ -223,7 +224,19 @@ async def build_page(staff: StaffContext, tab: str) -> tuple[str, dict[str, Any]
             {"key": key, "title": title, "href": path if key == "ask" else f"{path}/{key}"}
             for key, title in TABS.items()
             if _tab_visible(key, staff.role_key) and (lesson is not None or key not in _LESSON_TABS)
-        ],
+        ]
+        # Welcome-тренинг (spec 0118 §5) — свои экраны, здесь только вход в него.
+        + (
+            [
+                {
+                    "key": "welcome",
+                    "title": welcome.NAV_TITLE,
+                    "href": welcome.base_path(staff.tenant_slug),
+                }
+            ]
+            if welcome.is_open(config)
+            else []
+        ),
         "codex_href": f"{path}/codex",
         "api": f"/staff/{staff.tenant_slug}/api/mentor",
         "no_codex_text": NO_CODEX_TEXT,

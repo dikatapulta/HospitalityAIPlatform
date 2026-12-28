@@ -86,6 +86,7 @@ _MAX_PMS_SNAPSHOT_INTERVAL_MINUTES: Final = 10
 DEFAULT_MENTOR_EXAM_QUESTION_COUNT: Final = 10
 _MAX_MENTOR_EXAM_QUESTION_COUNT: Final = 50
 DEFAULT_MENTOR_EXAM_PASS_PERCENT: Final = 70
+DEFAULT_MENTOR_WELCOME_PASS_PERCENT: Final = 80
 # Срок отеля от стирания учётки до обезличивания (spec 0105 §2.1): меньше 30 дней отель не
 # успеет назвать спор, больше года цели нет — спор держит удержание на заявке (§2.4).
 DEFAULT_ERASED_STAFF_RETENTION_DAYS: Final = 90
@@ -196,6 +197,14 @@ class TenantConfig(RequestSettings):
     # язык»). В профиле отеля его нет — онбординг переносит прежнее значение (класс #177).
     # Аддитивно → версия 1 (§6).
     mentor_kazakh_enabled: bool = False
+    # Welcome-тренинг новичка (spec 0118): `false` — раздела нет, маршруты отвечают 404. Модели в
+    # нём нет, поэтому флаг свой и от `mentor_enabled` не зависит. Порог теста, % — рядом. Включают
+    # руками, когда курс отеля загружен и работники уведомлены (§9). В профиле отеля обоих нет —
+    # онбординг переносит прежние значения (класс #177). Аддитивно → версия 1 (§6).
+    mentor_welcome_enabled: bool = False
+    mentor_welcome_pass_percent: int = Field(
+        default=DEFAULT_MENTOR_WELCOME_PASS_PERCENT, ge=1, le=100
+    )
     # Раздел кабинета «Предложить идею» (spec 0071 §2): `false` — пункта меню нет,
     # маршруты отвечают 404. Независим от `mentor_enabled` — кодекс не нужен.
     # Включают руками по подписанному допсоглашению и уведомлению сотрудников (§10) на

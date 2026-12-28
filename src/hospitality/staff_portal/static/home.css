@@ -267,3 +267,11 @@ a.home-card:hover { border-color: var(--line-strong); }
   .home-actions-cap { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; }
   .home-actions-cap .btn { flex: 1 1 auto; padding-inline: 12px; border-radius: 999px; white-space: nowrap; }
 }
+
+/* Непройденный Welcome-тренинг (spec 0118 §5): первой карточкой, пока идёт режим новичка. */
+.home-welcome {
+  display: flex; align-items: center; gap: 14px; color: inherit; text-decoration: none;
+  background: var(--info-bg); border-color: var(--accent-line);
+}
+.home-welcome strong { display: block; font-size: var(--fs-lg); line-height: 1.3; }
+.home-welcome > .icon { flex: none; color: var(--accent-text); }

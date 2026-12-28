@@ -231,6 +231,8 @@ TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
     "mentor_lesson_enabled": TenantRule((_model("llm_model_mentor"),), when=_IN_MENTOR),
     "mentor_kazakh_enabled": TenantRule((_model("llm_model_mentor"),), when=_IN_MENTOR),
     "mentor_voice_enabled": TenantRule((_live_speech,), when=_IN_MENTOR),
+    # Welcome-тренинг (spec 0118) — без модели и без `mentor_enabled`; фото курса — файлы отеля.
+    "mentor_welcome_enabled": TenantRule((_files,)),
     "ideas_enabled": TenantRule((_model("llm_model_ideas"),)),
     "guest_feedback_enabled": TenantRule(),
     "memos_enabled": TenantRule(),
