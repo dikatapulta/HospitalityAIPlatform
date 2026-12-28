@@ -54,6 +54,9 @@ from hospitality.modules.guests import models as guests_models  # noqa: F401  (s
 from hospitality.modules.housekeeping import (
     models as housekeeping_models,  # noqa: F401  (spec 0046)
 )
+from hospitality.modules.memos import (
+    execution_models as memos_execution_models,  # noqa: F401  (spec 0117 §7)
+)
 from hospitality.modules.memos import models as memos_models  # noqa: F401  (spec 0077)
 from hospitality.modules.memos import (
     revision_models as memos_revision_models,  # noqa: F401  (spec 0095 §7)

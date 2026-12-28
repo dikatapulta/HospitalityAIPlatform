@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from hospitality.modules.memos.demands import box_demands
+from hospitality.modules.memos.executors import step_people
 from hospitality.modules.memos.models import MemoDigestDay
 from hospitality.modules.memos.reading import box_summaries
 from hospitality.modules.memos.schemas import MemoBox
@@ -37,9 +38,10 @@ async def waiting_digest(user_ids: Collection[uuid.UUID]) -> list[WaitingDigest]
     """По отелю из `tenant_context`: у кого из `user_ids` «Ждут меня» не пуста. Возраст
     записки — `waiting_since` (без него — время последнего шага), требования — вручение."""
     found: list[WaitingDigest] = []
+    people = await step_people(current_tenant_id())
     async with session_scope() as session:
         for user_id in user_ids:
-            memos = await box_summaries(session, user_id, MemoBox.WAITING)
+            memos = await box_summaries(session, user_id, MemoBox.WAITING, people)
             demands = await box_demands(session, user_id, MemoBox.WAITING)
             since = [memo.waiting_since or memo.updated_at for memo in memos]
             since += [demand.created_at for demand in demands]

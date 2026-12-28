@@ -171,6 +171,17 @@ def test_memo_rules_apply_only_with_memos_on() -> None:
     assert [line.name for line in lines] == [f"{SLUG}: memo_attachments_enabled"] * 2
 
 
+def test_memo_routes_without_attachments_are_a_contradiction() -> None:
+    """Порядок денежной записки стоит на отметке, которой без приёма вложений нет (spec 0117 §3)."""
+    routes = {"memos_enabled": True, "memo_format_enabled": False, "memo_routes_enabled": True}
+    [line] = tenant_contradictions(SLUG, _config(**routes), Settings())
+    assert (line.name, line.status) == (f"{SLUG}: memo_routes_enabled", Status.FAIL)
+    assert "memo_attachments_enabled" in line.detail
+    both = _config(**routes, memo_attachments_enabled=True)
+    names = {line.name for line in tenant_contradictions(SLUG, both, Settings())}
+    assert f"{SLUG}: memo_routes_enabled" not in names
+
+
 def test_opera_source_needs_opera_backend() -> None:
     config = _config(pms_source="opera_report")
     [line] = tenant_contradictions(SLUG, config, Settings(pms_backend="fake"))

@@ -35,6 +35,7 @@ from hospitality.staff_portal import (
     memos_archive_verify,
     memos_card,
     memos_deposit,
+    memos_execution,
     memos_logo,
     memos_print,
     memos_selection,
@@ -172,6 +173,7 @@ def _pages(writer: _Writer, archive: memos_api.MonthArchive, sources: _Sources) 
             tenant_name=sources.hotel,
             logo=sources.logo,
             tail=sources.tail,
+            printed_at=sources.built_at,
         )
         page = render_page("memo_archive_sheet.html", css=css, **sheet)
         add(f"{MEMOS_DIR}/{file_name(_number(memo))}", page.encode())
@@ -240,6 +242,7 @@ def _register_row(memo: memos_api.ArchivedMemo, sources: _Sources) -> tuple[str,
         "; ".join(signers),
         memos_deposit.status_text(memo),
         memos_acks.register_cell(memo),
+        memos_execution.register_cell(memo),
         str(len(memo.attachments)),
         "" if memo.content_intact else texts.ARCHIVE_CHANGED,
         evidence.confirmations_cell(memo),

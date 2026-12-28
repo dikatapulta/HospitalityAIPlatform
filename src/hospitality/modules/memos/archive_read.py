@@ -28,6 +28,7 @@ from hospitality.modules.memos.cards import (
 )
 from hospitality.modules.memos.editions import revision_rows
 from hospitality.modules.memos.evidence import key_records, memo_evidence
+from hospitality.modules.memos.execution_state import execution_rows
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -149,6 +150,7 @@ async def _open_cards(
     }
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
     revisions = await revision_rows(session, by_id)
+    executions = await execution_rows(session, by_id)
     cards: list[OpenedCard] = []
     for memo in by_id.values():
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
@@ -163,6 +165,7 @@ async def _open_cards(
                 acks=acks[memo.id],
                 attachments=await read_attachments(attached[memo.id]),
                 revisions=revisions[memo.id],
+                executions=executions[memo.id],
             )
         except AppError:
             # Нечитаемая запись или её вложение отказывает весь файл (ERR-FILES-005, -006)

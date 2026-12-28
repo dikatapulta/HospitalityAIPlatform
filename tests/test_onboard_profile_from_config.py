@@ -78,6 +78,15 @@ _FULL: dict[str, Any] = {
     "memo_archive_selection_enabled": True,
     "memo_deposit_refund_enabled": True,
     "memo_deposit_refund": {"check_ids": [_UUID], "decider_id": _UUID, "execute_ids": [_UUID]},
+    "memo_routes_enabled": True,
+    "memo_routes": [
+        {"key": "payment", "kind": "payment", "steps": [{"title": "Шаг", "people_ids": [_UUID]}]}
+    ],
+    "memo_execution_chains": {
+        "cash": [
+            {"key": "kassa", "title": "Касса", "people_ids": [_UUID], "document": "cash_order"}
+        ]
+    },
     "budgets_enabled": True,
     "budgets": {"carry_over": False},
     "document_logo_file_id": _UUID,

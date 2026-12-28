@@ -70,7 +70,7 @@ async def _archived(
     with tenant_context(hotel.tenant_id):
         people = await directory(hotel.boss)
     sheet = memos_print.sheet_context(
-        memo, people, ZONE, tenant_name="Отель", logo=None, tail="архив"
+        memo, people, ZONE, tenant_name="Отель", logo=None, tail="архив", printed_at=moment
     )
     html = render_page("memo_archive_sheet.html", css="", **sheet)
     loaded: dict[str, Any] = json.loads(evidence_json(memo, people))

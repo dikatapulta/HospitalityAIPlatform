@@ -71,7 +71,8 @@ class MemoEvidence(BaseModel):
     `content` — строки, которые хэширует `codec.content_hash`, в его порядке (у записки с
     редакциями — редакции 1). `acknowledgements` — лист ознакомления по id (spec 0077 §13.6):
     действие `memo_acknowledge` или пусто — не отметил; этапа и частей сверх содержимого нет.
-    `revisions` — редакции 2… по номеру (spec 0095 §6)."""
+    `revisions` — редакции 2… по номеру (spec 0095 §6). `executions` — отметки исполнения по порядку
+    (spec 0117 §8): действие `memo_done`, `parts` — шаг, вид, номер, причина, место в истории."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -81,3 +82,4 @@ class MemoEvidence(BaseModel):
     signatures: tuple[SignatureEvidence, ...]
     acknowledgements: tuple[SignatureEvidence, ...] = ()
     revisions: tuple[RevisionEvidence, ...] = ()
+    executions: tuple[SignatureEvidence, ...] = ()

@@ -34,6 +34,18 @@ REMIND_DONE: Final = "Напомнили."
 REMIND_ALREADY: Final = "Уже напоминали сегодня в {time}"
 PUSH_REMIND_SIGN: Final = "Напоминание: {number} ждёт вашей подписи"
 PUSH_REMIND_ANSWER: Final = "Напоминание: {number} ждёт вашего ответа"
+PUSH_REMIND_EXECUTE: Final = "Напоминание: {number} ждёт исполнения"  # spec 0117 §5
+
+
+def reminder_push(sent: memos_api.MemoReminder) -> str:
+    """Текст пуша «Напомнить» (§14.4): автору об ответе, бухгалтерии об исполнении, иначе — о
+    подписи."""
+    if sent.to_author:
+        text = PUSH_REMIND_ANSWER
+    else:
+        text = PUSH_REMIND_EXECUTE if sent.to_execute else PUSH_REMIND_SIGN
+    return text.format(number=sent.number)
+
 
 Entry = tuple[datetime, dict[str, Any]]
 
