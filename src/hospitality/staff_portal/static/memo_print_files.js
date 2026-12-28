@@ -18,6 +18,9 @@
   var template = document.querySelector("[data-sheet-template]");
   var status = document.querySelector("[data-print-status]");
   var withFiles = document.querySelector("[data-print-files]");
+  var running = document.querySelector(".memo-paper-running").textContent;
+  /* Номер записки внизу страницы — строкой CSS (memo_print_files.css). */
+  document.documentElement.style.setProperty("--memo-running", JSON.stringify(running));
   var loading = null; // AbortController листов, которые сейчас загружаются
 
   function show(text) {
@@ -31,7 +34,8 @@
   }
 
   async function sheetNode(sheet) {
-    var node = template.content.firstElementChild.cloneNode(true);
+    /* importNode, а не cloneNode: в документе самого <template> картинки не загружаются. */
+    var node = document.importNode(template.content, true).firstElementChild;
     var image = node.querySelector("[data-sheet-image]");
     node.querySelector("[data-sheet-mark]").textContent = sheet.mark;
     node.querySelector("[data-sheet-name]").textContent = sheet.name;

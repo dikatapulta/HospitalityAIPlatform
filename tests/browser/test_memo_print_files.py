@@ -7,15 +7,21 @@ from __future__ import annotations
 
 import base64
 import io
-import json
+import uuid
+from collections.abc import Iterator
 
 import pytest
 from pypdf import PageObject, PdfReader
 
-from hospitality.platform.file_content import DOCX_CONTENT_TYPE
+from hospitality.integrations.file_storage import LocalDiskFileStorageAdapter
+from hospitality.modules.memos import api as memos_api
+from hospitality.platform.models import StaffRole
+from hospitality.platform.staff_auth import StaffContext
+from hospitality.shared.ports.file_storage import FileStoragePort, set_file_storage
 from tests.browser.chrome import Tab
 from tests.browser.live import Live
 from tests.browser.test_staff_paths import staff_login
+from tests.conftest import FakeRateLimitRedis
 from tests.test_file_content import make_docx, make_png
 from tests.test_file_pages import make_pdf
 
@@ -31,47 +37,67 @@ NO_DIALOG = """
   window.print = () => window.__prints.push(
     [...document.querySelectorAll(".memo-file-sheet")].filter((s) => s.offsetHeight).length);
 """
-# Черновик, файлы и отправка — действиями кабинета из страницы, как их шлёт она сама.
-SEND = """(async ({slug, password, recipient, files}) => {
-  const api = `/staff/${slug}/api/memos`;
-  const post = async (path, body) => {
-    const form = body instanceof FormData;
-    const answer = await fetch(api + path, {method: "POST", body: form ? body : JSON.stringify(body),
-      headers: form ? {} : {"Content-Type": "application/json"}});
-    if (!answer.ok) throw new Error(path + " " + await answer.text());
-    return answer.json();
-  };
-  await post("/signature/sample", {strokes: [[[10, 20], [300, 200], [600, 120]]]});
-  const {id} = await post("/drafts", {title: "Закупка мебели", recipient_ids: [recipient],
-    body: "Прошу согласовать закупку мебели для лобби по приложенному счёту.\\nК пятнице."});
-  for (const [name, type, data] of files) {
-    const form = new FormData();
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    form.append("file", new File([bytes], name, {type}));
-    await post(`/${id}/attachments`, form);
-  }
-  const intent = {kind: "send"};
-  const {challenge_id} = await post(`/${id}/begin`, {intent});
-  await post(`/${id}/complete`, {intent, challenge_id, password});
-  return id;
-})"""
-File = tuple[str, str, bytes]
-INVOICE: File = ("Счёт на мебель.pdf", "application/pdf", make_pdf(3, landscape=(2,)))
-PHOTO: File = ("Поломка.png", "image/png", make_png((900, 600)))
-LETTER: File = ("Письмо.docx", DOCX_CONTENT_TYPE, make_docx())
+File = tuple[str, bytes]
+INVOICE: File = ("Счёт на мебель.pdf", make_pdf(3, landscape=(2,)))
+PHOTO: File = ("Поломка.png", make_png((900, 600)))
+LETTER: File = ("Письмо.docx", make_docx())
+
+
+async def _sent_memo(live: Live, files: tuple[File, ...]) -> uuid.UUID:
+    """Записка менеджера сида с файлами, отправленная сотруднику сида.
+
+    Функциями модуля, а не со страницы: подтверждению подписи нужен Redis, а у `live` его нет.
+    """
+    author, signer = (uuid.UUID(person["user_id"]) for person in live.staff[:2])
+    staff = StaffContext(
+        session_id=uuid.uuid4(),
+        user_id=author,
+        display_name="Менеджер",
+        is_platform_admin=False,
+        tenant_id=live.tenant_id,
+        tenant_slug=live.slug,
+        tenant_name=live.slug,
+        role_key=StaffRole.MANAGER,
+        login=live.staff[0]["login"],
+    )
+    strokes = memos_api.SignatureStrokes(strokes=(((10, 20), (300, 200), (600, 120)),))
+    await memos_api.set_signature_sample(staff, strokes)
+    memo_id = await memos_api.create_draft(
+        staff,
+        memos_api.MemoDraftInput(
+            title="Закупка мебели для лобби",
+            body="Прошу согласовать закупку мебели по приложенному счёту.\nК пятнице.",
+            recipient_ids=(signer,),
+        ),
+    )
+    for name, data in files:
+        await memos_api.attach_file(staff, memo_id, data, name)
+    intent = memos_api.SendIntent()
+    request = await memos_api.begin_action(staff, memo_id, intent)
+    answer = memos_api.PasswordAnswer(
+        challenge_id=request.challenge_id, password=live.staff[0]["password"], client_ip="test"
+    )
+    await memos_api.complete_action(staff, memo_id, intent, answer)
+    return memo_id
+
+
+@pytest.fixture
+def desk(
+    live: Live, fake_file_storage: FileStoragePort, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Live]:
+    """`live`, в чьё хранилище файлы кладёт и процесс теста; подтверждению — поддельный Redis."""
+    redis = FakeRateLimitRedis()
+    monkeypatch.setattr("hospitality.shared.ratelimit.create_redis_client", lambda: redis)
+    set_file_storage(LocalDiskFileStorageAdapter(live.files))
+    yield live
+    set_file_storage(fake_file_storage)
 
 
 def _open_print(tab: Tab, live: Live, *files: File) -> None:
     """Страница печати отправленной записки с файлами."""
+    memo_id = live.check(lambda: _sent_memo(live, files))
     tab.init_script(NO_DIALOG)
     staff_login(tab, live)
-    order = {
-        "slug": live.slug,
-        "password": live.staff[0]["password"],
-        "recipient": live.staff[1]["user_id"],
-        "files": [(name, kind, base64.b64encode(data).decode()) for name, kind, data in files],
-    }
-    memo_id = tab.eval(f"{SEND}({json.dumps(order)})")
     tab.goto(f"{live.base}/staff/{live.slug}/memos/{memo_id}/print")
 
 
@@ -88,10 +114,10 @@ def _landscape(page: PageObject) -> bool:
     return page.mediabox.width > page.mediabox.height
 
 
-def test_paper_carries_the_memo_and_then_every_sheet(tab: Tab, live: Live) -> None:
+def test_paper_carries_the_memo_and_then_every_sheet(tab: Tab, desk: Live) -> None:
     """Записка, три страницы счёта (вторая — альбомная), фото и лист вместо Word — по странице
     на лист, на каждом отметка и номер записки; пустых страниц нет."""
-    _open_print(tab, live, INVOICE, PHOTO, LETTER)
+    _open_print(tab, desk, INVOICE, PHOTO, LETTER)
     assert len(_paper(tab)) == 1
 
     tab.tap(WITH_FILES)
@@ -119,8 +145,8 @@ def test_paper_carries_the_memo_and_then_every_sheet(tab: Tab, live: Live) -> No
     assert [_landscape(sheet) for sheet in sheets] == [False, True, False, True, False]
 
 
-def test_memo_only_leaves_the_sheets_out(tab: Tab, live: Live) -> None:
-    _open_print(tab, live, PHOTO)
+def test_memo_only_leaves_the_sheets_out(tab: Tab, desk: Live) -> None:
+    _open_print(tab, desk, PHOTO)
     tab.tap(WITH_FILES)
     tab.wait("window.__prints.length === 1")
     tab.tap(MEMO_ONLY)
@@ -132,10 +158,10 @@ def test_memo_only_leaves_the_sheets_out(tab: Tab, live: Live) -> None:
     assert tab.wait("window.__prints.length === 3") and tab.eval("window.__prints[2]") == 1
 
 
-def test_print_waits_for_every_file(tab: Tab, live: Live) -> None:
+def test_print_waits_for_every_file(tab: Tab, desk: Live) -> None:
     """Второй файл не пришёл — печати нет, на экране причина; связь вернулась — допечатывает
     всё. Пока листы готовятся, это видно, а «Только записка» загрузку прерывает."""
-    _open_print(tab, live, PHOTO, INVOICE)
+    _open_print(tab, desk, PHOTO, INVOICE)
     tab.eval(
         "window.__real = window.fetch; window.__calls = 0;"
         "window.fetch = (...args) => { window.__calls += 1; return window.__calls === 2"

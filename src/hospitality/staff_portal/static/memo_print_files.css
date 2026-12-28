@@ -22,9 +22,12 @@
 }
 
 /* Каждый лист — своя страница, изображение целиком и без обрезки. Высоты — с запасом: внизу
- * стоят номер записки и «Стр. N из M» (memo_print.css), а у принтера поля бывают больше.
+ * стоят номер записки и «Стр. N из M», а у принтера поля бывают больше.
  * Альбомный лист печатается альбомной страницей только в Chromium 131+ (класс memo-paged):
- * остальные браузеры в одном задании ориентацию не меняют, у них он ложится по ширине книжной. */
+ * остальные браузеры в одном задании ориентацию не меняют, у них он ложится по ширине книжной.
+ * Среди страниц разной ориентации Chromium сдвигает строку fixed с номером записки
+ * (memo_print.css) на соседнюю страницу, поверх документа. Поэтому здесь номер — в поле самой
+ * страницы, рядом с её счётчиком: текст даёт переменная --memo-running (memo_print_files.js). */
 @media print {
   .memo-with-files .page:has(.memo-paper) > .memo-files { display: block !important; }
   .memo-file-sheet {
@@ -32,14 +35,25 @@
     break-before: page; break-inside: avoid;
   }
   .memo-file-image { max-height: 250mm; }
-  .memo-paged .memo-file-wide { page: memo-wide; }
-  .memo-paged .memo-file-wide .memo-file-image { max-height: 168mm; }
+  .memo-with-files.memo-paged .memo-paper-running { display: none; }
+  .memo-with-files.memo-paged .memo-paper { padding-bottom: 4mm; }
+  .memo-paged .memo-file-wide .memo-file-image { max-height: 166mm; }
 }
-@page memo-wide {
-  size: A4 landscape; margin: 0 0 8mm;
+.memo-with-files.memo-paged body:has(.memo-paper) { page: memo-set; }
+.memo-with-files.memo-paged .memo-file-wide { page: memo-set-wide; }
+@page memo-set {
+  size: A4; margin: 0 0 12mm;
   @bottom-right {
-    content: "Стр. " counter(page) " из " counter(pages);
-    vertical-align: top; padding-right: 15mm;
+    content: var(--memo-running) "\A Стр. " counter(page) " из " counter(pages);
+    vertical-align: top; padding-right: 15mm; text-align: right; white-space: pre;
+    font: 8pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
+  }
+}
+@page memo-set-wide {
+  size: A4 landscape; margin: 0 0 12mm;
+  @bottom-right {
+    content: var(--memo-running) "\A Стр. " counter(page) " из " counter(pages);
+    vertical-align: top; padding-right: 15mm; text-align: right; white-space: pre;
     font: 8pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
   }
 }
