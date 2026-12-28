@@ -29,6 +29,10 @@
  * (memo_print.css) на соседнюю страницу, поверх документа. Поэтому здесь номер — в поле самой
  * страницы, рядом с её счётчиком: текст даёт переменная --memo-running (memo_print_files.js). */
 @media print {
+  /* Колонку flex Chromium делит на страницы с ошибкой: после записки в несколько страниц первый
+   * лист приложения ложился на её последнюю страницу и разрезался, а альбомный верстался
+   * по книжной ширине. */
+  .memo-with-files .page:has(.memo-paper) { display: block; }
   .memo-with-files .page:has(.memo-paper) > .memo-files { display: block !important; }
   .memo-file-sheet {
     max-width: none; margin: 0; padding: 8mm 10mm 0 15mm; border: 0;
@@ -36,24 +40,25 @@
   }
   .memo-file-image { max-height: 250mm; }
   .memo-with-files.memo-paged .memo-paper-running { display: none; }
-  .memo-with-files.memo-paged .memo-paper { padding-bottom: 4mm; }
+  /* Нижнее поле листа здесь — у страницы: своё, не влезшее, дало бы пустую страницу. */
+  .memo-with-files.memo-paged .memo-paper { padding-bottom: 0; }
   .memo-paged .memo-file-wide .memo-file-image { max-height: 166mm; }
 }
 .memo-with-files.memo-paged body:has(.memo-paper) { page: memo-set; }
 .memo-with-files.memo-paged .memo-file-wide { page: memo-set-wide; }
 @page memo-set {
-  size: A4; margin: 0 0 12mm;
+  size: A4; margin: 0 0 16mm;
   @bottom-right {
     content: var(--memo-running) "\A Стр. " counter(page) " из " counter(pages);
-    vertical-align: top; padding-right: 15mm; text-align: right; white-space: pre;
+    vertical-align: top; padding: 4mm 15mm 0 0; text-align: right; white-space: pre;
     font: 8pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
   }
 }
 @page memo-set-wide {
-  size: A4 landscape; margin: 0 0 12mm;
+  size: A4 landscape; margin: 0 0 16mm;
   @bottom-right {
     content: var(--memo-running) "\A Стр. " counter(page) " из " counter(pages);
-    vertical-align: top; padding-right: 15mm; text-align: right; white-space: pre;
+    vertical-align: top; padding: 4mm 15mm 0 0; text-align: right; white-space: pre;
     font: 8pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
   }
 }

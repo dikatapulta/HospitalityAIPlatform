@@ -29,7 +29,8 @@ pytestmark = pytest.mark.browser
 
 WITH_FILES = "[data-print-files]"
 MEMO_ONLY = "[data-print-memo-only]"
-STATUS = 'document.querySelector("[data-print-status]").textContent'
+STATUS_NODE = 'document.querySelector("[data-print-status]")'
+STATUS = f"{STATUS_NODE}.textContent"
 # Окно печати Chrome остановило бы тест: вместо него — сколько листов приложений было видно
 # в этот миг.
 NO_DIALOG = """
@@ -101,6 +102,23 @@ def _open_print(tab: Tab, live: Live, *files: File) -> None:
     tab.goto(f"{live.base}/staff/{live.slug}/memos/{memo_id}/print")
 
 
+def _press(tab: Tab, button: str) -> None:
+    """Нажать кнопку скриптом, а не касанием: после загрузки кабинет показывает плашку
+    уведомлений, кнопки съезжают, и касание попадало в подсказку под ними."""
+    tab.eval(f"document.querySelector('{button}').click()")
+
+
+def _printed(tab: Tab, times: int) -> int:
+    """Дождаться окна печати номер `times`; ответ — сколько листов приложений было видно.
+
+    Загрузка не удалась — тест падает сразу, со словами страницы, а не по времени."""
+    failed = f'{STATUS}.startsWith("Не все приложения")'
+    tab.wait(f"window.__prints.length === {times} || {failed}", timeout=30)
+    assert not tab.eval(failed), tab.eval(STATUS)
+    seen: int = tab.eval(f"window.__prints[{times - 1}]")
+    return seen
+
+
 def _paper(tab: Tab) -> list[PageObject]:
     printed = tab.send("Page.printToPDF", {"preferCSSPageSize": True})
     return list(PdfReader(io.BytesIO(base64.b64decode(printed["data"]))).pages)
@@ -111,21 +129,11 @@ def _text(page: PageObject) -> str:
 
 
 def _landscape(page: PageObject) -> bool:
-    return page.mediabox.width > page.mediabox.height
+    return bool(page.mediabox.width > page.mediabox.height)
 
 
-def test_paper_carries_the_memo_and_then_every_sheet(tab: Tab, desk: Live) -> None:
-    """Записка, три страницы счёта (вторая — альбомная), фото и лист вместо Word — по странице
-    на лист, на каждом отметка и номер записки; пустых страниц нет."""
-    _open_print(tab, desk, INVOICE, PHOTO, LETTER)
-    assert len(_paper(tab)) == 1
-
-    tab.tap(WITH_FILES)
-    assert tab.wait("window.__prints.length") == 1
-    assert tab.eval("window.__prints[0]") == 5
-
-    memo, *sheets = _paper(tab)
-    assert "СЛУЖЕБНАЯ ЗАПИСКА" in _text(memo) and "Приложение 1 к" not in _text(memo)
+def _assert_sheets(sheets: list[PageObject], number: str, first: int, total: int) -> None:
+    """Листы трёх файлов: на каждом своя отметка, номер записки и «Стр. N из M» пачки."""
     marks = [
         "Приложение 1 к записке {} · лист 1 из 3",
         "Приложение 1 к записке {} · лист 2 из 3",
@@ -133,29 +141,59 @@ def test_paper_carries_the_memo_and_then_every_sheet(tab: Tab, desk: Live) -> No
         "Приложение 2 к записке {} · лист 1 из 1",
         "Приложение 3 к записке {}",
     ]
-    number = tab.eval('document.title.split(" ")[0]')
     assert len(sheets) == len(marks)
-    for place, (sheet, mark) in enumerate(zip(sheets, marks, strict=True), start=2):
+    for place, (sheet, mark) in enumerate(zip(sheets, marks, strict=True), start=first):
         text = _text(sheet)
         assert mark.format(number) in text
-        assert f"Служебная записка № {number}" in text and f"Стр. {place} из 6" in text
-        assert len(sheet.images) == (0 if place == 6 else 1)
+        assert f"Служебная записка № {number}" in text and f"Стр. {place} из {total}" in text
+        assert len(sheet.images) == (0 if place == total else 1)
     assert "Файл Word печатается отдельно" in _text(sheets[-1])
     # Счёт: книжная, альбомная, книжная; фото 900×600 — альбомной страницей.
     assert [_landscape(sheet) for sheet in sheets] == [False, True, False, True, False]
 
 
+def test_paper_carries_the_memo_and_then_every_sheet(tab: Tab, desk: Live) -> None:
+    """Записка, три страницы счёта (вторая — альбомная), фото и лист вместо Word — по странице
+    на лист; пустых страниц нет. То же после записки в несколько страниц: её последняя
+    страница кончается подвалом, а не началом приложения."""
+    _open_print(tab, desk, INVOICE, PHOTO, LETTER)
+    assert len(_paper(tab)) == 1
+    number = tab.eval('document.title.split(" ")[0]')
+
+    _press(tab, WITH_FILES)
+    assert _printed(tab, 1) == 5
+    memo, *sheets = _paper(tab)
+    assert "СЛУЖЕБНАЯ ЗАПИСКА" in _text(memo) and "Приложение 1 к" not in _text(memo)
+    _assert_sheets(sheets, number, first=2, total=6)
+
+    # Длина записки — от страницы до трёх: подвал встаёт и у самого края листа.
+    for lines in (16, 17, 18, 19, 20, 70):
+        tab.eval(
+            f"""(() => {{ const text = document.querySelector(".memo-paper-text");
+            text.replaceChildren(...Array.from({{length: {lines}}}, (_, line) => {{
+              const row = document.createElement("p"); row.textContent = "Строка " + line;
+              return row; }}));
+            return 1; }})()"""
+        )
+        paper = _paper(tab)
+        *memo_pages, last = paper[:-5]
+        assert "Распечатано" in _text(last), f"{lines} строк: перед приложением лишняя страница"
+        assert not any("Приложение 1 к" in _text(page) for page in (*memo_pages, last))
+        _assert_sheets(paper[-5:], number, first=len(paper) - 4, total=len(paper))
+    assert len(memo_pages) >= 1
+
+
 def test_memo_only_leaves_the_sheets_out(tab: Tab, desk: Live) -> None:
     _open_print(tab, desk, PHOTO)
-    tab.tap(WITH_FILES)
-    tab.wait("window.__prints.length === 1")
-    tab.tap(MEMO_ONLY)
-    assert tab.wait("window.__prints.length === 2") and tab.eval("window.__prints[1]") == 0
+    _press(tab, WITH_FILES)
+    assert _printed(tab, 1) == 1
+    _press(tab, MEMO_ONLY)
+    assert _printed(tab, 2) == 0
     assert len(_paper(tab)) == 1
     # Загруженное второй раз не запрашивается.
     tab.eval('window.fetch = () => { throw new Error("again"); }; 1')
-    tab.tap(WITH_FILES)
-    assert tab.wait("window.__prints.length === 3") and tab.eval("window.__prints[2]") == 1
+    _press(tab, WITH_FILES)
+    assert _printed(tab, 3) == 1
 
 
 def test_print_waits_for_every_file(tab: Tab, desk: Live) -> None:
@@ -167,14 +205,15 @@ def test_print_waits_for_every_file(tab: Tab, desk: Live) -> None:
         "window.fetch = (...args) => { window.__calls += 1; return window.__calls === 2"
         ' ? Promise.resolve(new Response("<html>", {status: 200})) : window.__real(...args); }; 1'
     )
-    tab.tap(WITH_FILES)
+    _press(tab, WITH_FILES)
     tab.wait(f'{STATUS}.startsWith("Не все приложения загрузились")')
     assert tab.eval("window.__prints.length") == 0
     assert len(_paper(tab)) == 1
 
-    tab.tap(WITH_FILES)
-    tab.wait("window.__prints.length === 1")
-    assert tab.eval("[window.__prints[0], window.__calls].join()") == "4,3"
+    tab.eval(f'{STATUS_NODE}.textContent = ""; 1')
+    _press(tab, WITH_FILES)
+    assert _printed(tab, 1) == 4
+    assert tab.eval("window.__calls") == 3
 
     tab.eval("location.reload(); 1")
     tab.wait('document.readyState === "complete" && window.__prints.length === 0')
@@ -182,10 +221,10 @@ def test_print_waits_for_every_file(tab: Tab, desk: Live) -> None:
         "window.fetch = (url, {signal}) => new Promise((_, no) =>"
         ' signal.addEventListener("abort", () => no(signal.reason))); 1'
     )
-    tab.tap(WITH_FILES)
+    _press(tab, WITH_FILES)
     tab.wait(f'{STATUS} === "Готовим приложения к печати: 1 из 2…"')
     assert tab.eval(f"document.querySelector('{WITH_FILES}').disabled")
-    tab.tap(MEMO_ONLY)
+    _press(tab, MEMO_ONLY)
     tab.wait("window.__prints.length === 1")
     tab.wait(f"!document.querySelector('{WITH_FILES}').disabled")
     assert tab.eval(f'window.__prints.join() + "|" + {STATUS}') == "0|"

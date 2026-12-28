@@ -23,7 +23,7 @@ from structlog.testing import capture_logs
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.file_content import DOCX_CONTENT_TYPE, XLSX_CONTENT_TYPE
-from hospitality.platform.file_pages import MAX_PRINT_PAGES
+from hospitality.platform.file_pages import MAX_PRINT_PAGES, PagesProblem
 from hospitality.platform.file_sandbox import SandboxFailedError
 from hospitality.shared.db import get_engine
 from hospitality.shared.ports.file_storage import FileStoragePort
@@ -231,9 +231,6 @@ async def test_register_shows_the_clip_with_one_query_for_the_list(
 
 
 def test_texts_name_the_files_that_are_not_printed() -> None:
-    assert set(memos_print_files.PROBLEM_NOTES) == set(memos_print_files.PagesProblem)
-    assert (
-        str(MAX_PRINT_PAGES)
-        in memos_print_files.PROBLEM_NOTES[memos_print_files.PagesProblem.TOO_MANY]
-    )
+    assert set(memos_print_files.PROBLEM_NOTES) == set(PagesProblem)
+    assert str(MAX_PRINT_PAGES) in memos_print_files.PROBLEM_NOTES[PagesProblem.TOO_MANY]
     assert memos_api.MAX_ATTACHMENTS == 5
