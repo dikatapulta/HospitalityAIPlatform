@@ -85,6 +85,13 @@ class _Before:
     people: Mapping[_Slot, str | None] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class _PeopleWritten:
+    kept: list[str]  # должности, оставленные как в кабинете
+    lost: list[str]  # должности, чья правка ушла вместе с местом
+    orphans: list[uuid.UUID]  # файлы фото, которые больше не нужны
+
+
 async def replace_welcome_course(
     archive: bytes, *, service_names: Mapping[str, str], uploaded_by_user_id: uuid.UUID | None
 ) -> WelcomeUpload:
@@ -110,14 +117,14 @@ async def replace_welcome_course(
         async with session_scope() as session:
             edition = await _write_course(session, parsed, before, uploaded_by_user_id)
             replaced = await _write_images(session, images)
-            kept, dropped = await _write_people(session, parsed, pictures, portraits)
+            people = await _write_people(session, parsed, pictures, portraits)
     except WelcomeMarkupError as error:
         await delete_quietly(added)
         _refuse_markup(error)
     except BaseException:
         await delete_quietly(added)
         raise
-    await delete_quietly([*replaced, *dropped])
+    await delete_quietly([*replaced, *people.orphans])
     course = parsed.course
     named = {ref.name for ref in parsed.photos}
     unused = [name for name in pictures if name not in named]
@@ -127,7 +134,8 @@ async def replace_welcome_course(
         steps=len(course.steps),
         photos=len(named),
         photos_encoded=len(added),
-        people_kept=len(kept),
+        people_kept=len(people.kept),
+        people_edits_lost=len(people.lost),
         uploaded_by_user_id=None if uploaded_by_user_id is None else str(uploaded_by_user_id),
     )
     return WelcomeUpload(
@@ -136,7 +144,8 @@ async def replace_welcome_course(
         step_count=len(course.steps),
         question_count=len(questions_of(course.steps)),
         task_count=len(course.tasks),
-        kept_positions=tuple(kept),
+        kept_positions=tuple(people.kept),
+        lost_positions=tuple(people.lost),
         unused_files=(*unused, *others),
     )
 
@@ -358,9 +367,10 @@ async def _write_people(
     parsed: ParsedWelcome,
     pictures: Mapping[str, _Picture],
     portraits: Mapping[_Slot, uuid.UUID],
-) -> tuple[list[str], list[uuid.UUID]]:
-    """Люди по местам курса; вернуть оставленные как в кабинете должности и лишние файлы."""
+) -> _PeopleWritten:
+    """Люди по местам курса; место узнаётся по шагу и должности буква в букву."""
     kept: list[str] = []
+    lost: list[str] = []
     orphans: list[uuid.UUID] = []
     rows = {
         (row.step_key, row.position): row
@@ -371,6 +381,8 @@ async def _write_people(
         if slot not in seeds:
             if row.photo_file_id is not None:
                 orphans.append(row.photo_file_id)
+            if row.edited_at is not None:
+                lost.append(row.position)
             await session.delete(row)
     for slot, seed in seeds.items():
         existing = rows.get(slot)
@@ -384,7 +396,7 @@ async def _write_people(
             existing = MentorWelcomePerson(step_key=seed.step_key, position=seed.position)
             session.add(existing)
         orphans += _fill_person(existing, seed, pictures, portrait)
-    return kept, orphans
+    return _PeopleWritten(kept=kept, lost=lost, orphans=orphans)
 
 
 def _fill_person(

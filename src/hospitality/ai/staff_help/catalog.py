@@ -39,6 +39,11 @@ class Access(enum.Enum):
     MANAGER = enum.auto()
     # Пункт «Уведомления» каркаса: пуш настроен на деплойменте.
     PUSH = enum.auto()
+    # `welcome.require_section`: шаги — всем, дела новичков — старшему и менеджеру, остальные
+    # экраны тренинга — менеджеру (spec 0118 §13).
+    WELCOME = enum.auto()
+    WELCOME_SENIOR = enum.auto()
+    WELCOME_MANAGER = enum.auto()
 
 
 @dataclass(frozen=True)
@@ -62,6 +67,8 @@ class PageLink:
 
 
 _M: Final = CabinetSection.MEMOS
+_W: Final = CabinetSection.WELCOME
+_WELCOME: Final = frozenset({Access.WELCOME, Access.WELCOME_SENIOR, Access.WELCOME_MANAGER})
 # `memos_people.ADDRESSEE_ROLES`: кто требует объяснение.
 _DEMAND_ROLES: Final = (StaffRole.SENIOR, StaffRole.MANAGER)
 CATALOG: Final[tuple[CatalogPage, ...]] = (
@@ -132,6 +139,36 @@ CATALOG: Final[tuple[CatalogPage, ...]] = (
         "The «Уведомления» item of the profile menu (on a phone — in «Ещё»): phone notifications.",
         Access.PUSH, None,
     ),
+    CatalogPage(
+        "welcome", "welcome", "welcome-page", "«Welcome-тренинг»",
+        "Newcomer training: the employee's own steps, the check and the first week tasks.",
+        Access.WELCOME, _W,
+    ),
+    CatalogPage(
+        "welcome_week", "welcome/manage/week", "welcome-week", "«Первая неделя» новичков",
+        "First week tasks of newcomers with the «Подтвердить» buttons.",
+        Access.WELCOME_SENIOR, _W,
+    ),
+    CatalogPage(
+        "welcome_newcomers", "welcome/manage", "welcome-newcomers", "«Новички»",
+        "Who takes the newcomer training, on which step; assign it or take it off.",
+        Access.WELCOME_MANAGER, _W,
+    ),
+    CatalogPage(
+        "welcome_course", "welcome/manage/course", "welcome-course", "«Курс»",
+        "Upload or replace the newcomer training course as one zip file.",
+        Access.WELCOME_MANAGER, _W,
+    ),
+    CatalogPage(
+        "welcome_people", "welcome/manage/people", "welcome-people", "«Люди»",
+        "Names and photos on the training cards: change or remove a person.",
+        Access.WELCOME_MANAGER, _W,
+    ),
+    CatalogPage(
+        "welcome_translation", "welcome/manage/translation", "welcome-translation", "«Перевод»",
+        "Kazakh text of the training next to Russian; mark it as checked.",
+        Access.WELCOME_MANAGER, _W,
+    ),
 )  # fmt: skip
 PAGES: Final[dict[str, CatalogPage]] = {page.key: page for page in CATALOG}
 
@@ -152,6 +189,8 @@ def hotel_allows(page: CatalogPage, config: TenantConfig) -> bool:
         return web_push_or_none() is not None
     if page.access is Access.MANAGER:
         return True
+    if page.access in _WELCOME:
+        return config.mentor_welcome_enabled
     return config.memos_enabled
 
 
@@ -160,11 +199,13 @@ async def is_open(page: CatalogPage, staff: StaffContext, config: TenantConfig) 
     if not hotel_allows(page, config):
         return False
     match page.access:
-        case Access.MEMOS | Access.PUSH:
+        case Access.MEMOS | Access.PUSH | Access.WELCOME:
             return True
+        case Access.WELCOME_SENIOR:
+            return staff.role_key in (StaffRole.SENIOR, StaffRole.MANAGER)
         case Access.MEMOS_DEMAND:
             return not staff.is_platform_admin and staff.role_key in _DEMAND_ROLES
-        case Access.MEMOS_MANAGER | Access.MANAGER:
+        case Access.MEMOS_MANAGER | Access.MANAGER | Access.WELCOME_MANAGER:
             return staff.role_key is StaffRole.MANAGER
         case Access.MEMOS_KEEPER:
             return await memos_api.is_archive_keeper(staff)

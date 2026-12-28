@@ -13,8 +13,9 @@
 `section` — когда статья видна модели: `memos` — у отеля включены служебные записки
 (`TenantConfig.memos_enabled`), `memo_routes` — ещё и порядок денежной записки
 (`memo_routes_enabled`, spec 0117), `memo_payouts` — записки о выплатах
-(`memo_payout_routes_enabled`), `push` — на деплойменте настроен пуш (иначе пункта
-«Уведомления» нет), `always` — всегда. Справку о выключенном разделе модель не видит.
+(`memo_payout_routes_enabled`), `welcome` — Welcome-тренинг (`mentor_welcome_enabled`,
+spec 0118), `push` — на деплойменте настроен пуш (иначе пункта «Уведомления» нет),
+`always` — всегда. Справку о выключенном разделе модель не видит.
 `pages` — ключи каталога, которые статья предлагает показать; каждый обязан быть в
 каталоге (тест). Справка версионируется с кодом: новая статья — новый файл.
 """
@@ -43,6 +44,7 @@ class GuideSection(enum.StrEnum):
     MEMO_ROUTES = "memo_routes"
     MEMO_PAYOUTS = "memo_payouts"
     PUSH = "push"
+    WELCOME = "welcome"
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,8 @@ def section_on(section: GuideSection, config: TenantConfig) -> bool:
             return config.memos_enabled and config.memo_payout_routes_enabled
         case GuideSection.PUSH:
             return web_push_or_none() is not None
+        case GuideSection.WELCOME:
+            return config.mentor_welcome_enabled
 
 
 def articles_for(config: TenantConfig) -> list[GuideArticle]:

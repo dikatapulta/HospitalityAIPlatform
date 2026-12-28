@@ -1,0 +1,57 @@
+/* Welcome-тренинг: экраны менеджера и старшего (spec 0118 §13). Общее с экранами новичка —
+ * welcome.css, лист перевода — mentor_translation.css. */
+.page-welcome-manage .page-sub { margin: 0; }
+.page-welcome-manage .tabs { margin-bottom: 16px; }
+.page-welcome-manage [data-manage-status] { margin: 0 0 12px; }
+.page-welcome-manage .welcome-list { max-width: 760px; }
+.page-welcome-manage .welcome-list h2:not(.section-title) { font-size: 19px; }
+.page-welcome-manage .section-title { margin: 12px 0 0; }
+
+/* Раскрывающаяся строка человека: на телефоне всё нужное видно, не открывая её. */
+.manage-row { padding: 0; }
+.manage-row > summary, .manage-person > summary, .manage-finished > summary {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; cursor: pointer; list-style: none;
+}
+.manage-row > summary { padding: 14px 16px; }
+:is(.manage-row, .manage-person, .manage-finished) > summary::-webkit-details-marker { display: none; }
+:is(.manage-row, .manage-finished) > summary > .icon { flex: none; color: var(--muted); transition: transform 0.2s ease; }
+:is(.manage-row, .manage-finished)[open] > summary > .icon { transform: rotate(180deg); }
+.manage-row .welcome-grow > span { display: block; }
+.manage-body { display: flex; flex-direction: column; gap: 14px; }
+.manage-row > .manage-body { padding: 0 16px 16px; }
+.manage-body form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.manage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.manage-actions:empty { display: none; }
+
+.manage-since { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 8px; }
+.manage-assign { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.manage-people { display: flex; flex-direction: column; width: 100%; max-height: 420px; overflow-y: auto; }
+.manage-people .hint { font-weight: 400; }
+.manage-finished > summary { font-weight: 600; }
+
+/* ---------- курс ---------- */
+.manage-upload, .manage-upload form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.manage-upload .field, .manage-upload input { width: 100%; }
+.manage-result {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%;
+  padding: 14px 16px; border-radius: var(--radius-sm); background: var(--surface-2); overflow-wrap: anywhere;
+}
+.manage-result[hidden] { display: none; }
+.manage-result[data-tone="ok"] { background: var(--ok-soft); }
+.manage-result[data-tone="warn"] { background: var(--warn-soft); }
+.manage-steps { display: grid; gap: 8px; margin: 12px 0; padding-left: 24px; }
+
+/* ---------- люди ---------- */
+.manage-group { display: flex; flex-direction: column; gap: 4px; }
+.manage-person + .manage-person { border-top: 1px solid var(--line-soft); }
+.manage-person > summary { padding: 10px 0; }
+.manage-person > summary > .btn { flex: none; }
+.manage-person > .manage-body { align-items: stretch; padding: 4px 0 16px; }
+
+/* ---------- лист перевода ---------- */
+.manage-line { padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.manage-line p { margin: 0; overflow-wrap: anywhere; }
+.manage-line:is([data-role="step"], [data-role="card"]) { font-weight: 600; }
+.manage-note { color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.manage-note::after { content: ":"; }
+@media print { .manage-note { color: #444; } .manage-line { border-color: #999; } }

@@ -32,6 +32,31 @@ class WelcomeLearner(_Read):
     joined_at: AwareDatetime
 
 
+class LineRole(enum.StrEnum):
+    """Что это за строка листа перевода: носителю важно, запрет перед ним или верный ответ."""
+
+    STEP = "step"
+    CARD = "card"
+    TEXT = "text"
+    REMEMBER = "remember"
+    BAN = "ban"
+    ALLOWED = "allowed"  # «Можно или нельзя»: можно
+    DENIED = "denied"
+    QUESTION = "question"
+    RIGHT = "right"
+    WRONG = "wrong"
+    WHY = "why"
+    TASK = "task"
+
+
+class TranslationLine(_Read):
+    """Строка листа: русский текст и казахский рядом; `kk` пуст — перевода нет."""
+
+    role: LineRole
+    ru: str
+    kk: str | None
+
+
 class WelcomeTranslation(_Read):
     """Шаг или дела первой недели в списке переводов (§8). `digest` пуст — переведено не всё."""
 
@@ -39,6 +64,8 @@ class WelcomeTranslation(_Read):
     title: str
     digest: str | None
     check: TranslationCheckRead | None
+    lines: tuple[TranslationLine, ...]
+    numbers_differ: bool  # числа двух текстов разные — предупреждение, не запрет
 
     @property
     def code(self) -> str:
@@ -55,6 +82,9 @@ class WelcomeUpload(_Read):
     task_count: int
     # Должности, где имя или фото меняли в кабинете: архив их не тронул.
     kept_positions: tuple[str, ...]
+    # Должности, чья правка кабинета пропала: в новом курсе такого места нет — ушло или
+    # названо иначе, и тогда имя и фото на нём снова из архива.
+    lost_positions: tuple[str, ...]
     unused_files: tuple[str, ...]  # лежали в архиве, но курс их не называет
 
 
@@ -247,6 +277,16 @@ class WelcomeLearnerSummary(_Read):
     attempt_count: int  # законченные попытки теста
     test_passed: bool
     passed_at: datetime | None
-    task_count: int
-    tasks_done: int
-    tasks_confirmed: int
+    tasks: tuple[WelcomeTaskState, ...]  # дела первой недели — по-русски
+
+    @property
+    def tasks_done(self) -> int:
+        return sum(task.done_at is not None for task in self.tasks)
+
+    @property
+    def tasks_confirmed(self) -> int:
+        return sum(task.confirmed_at is not None for task in self.tasks)
+
+    @property
+    def tasks_waiting(self) -> int:
+        return self.tasks_done - self.tasks_confirmed

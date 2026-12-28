@@ -134,6 +134,43 @@ async def test_kazakh_is_shown_only_after_the_check_and_dies_with_the_text(
         assert (await open_welcome(learner)).tasks[0].title == "Получил форму"
 
 
+async def test_translation_sheet_pairs_every_line_the_newcomer_reads(two_tenants: Tenants) -> None:
+    """Лист носителю (§8): строка к строке, верный ответ и запрет названы, числа сверены."""
+    text = COURSE.replace("- тармақ", "- тармақ 5")
+    text = text.replace(
+        "### Карточка. Вторая\nЕщё текст.\n#### Қазақша. Екінші\nТағы мәтін.",
+        "### Можно или нельзя. Вид\n- Лак | Скалывается.\n+ Часы | Можно.\n"
+        "#### Қазақша. Сырт келбет\n- Лак | Түседі.\n+ Сағат | Болады.",
+    )
+    with tenant_context(two_tenants[0]):
+        await upload(text)
+        hotel, hall, _, week = await welcome_translations()
+    assert [(line.role.value, line.ru, line.kk) for line in hotel.lines] == [
+        ("step", "Куда вы пришли", "Сіз қайда келдіңіз"),
+        ("card", "Отель за минуту", "Қонақүй бір минутта"),
+        ("text", "Короткий текст.", "Қысқа мәтін."),
+        ("text", "пункт", "тармақ 5"),
+        ("remember", "улыбка бесплатна", "күлкі тегін"),
+        ("card", "Вид", "Сырт келбет"),
+        ("denied", "Лак", "Лак"),
+        ("why", "Скалывается.", "Түседі."),
+        ("allowed", "Часы", "Сағат"),
+        ("why", "Можно.", "Болады."),
+        ("question", "Когда приходить?", "Қашан келу керек?"),
+        ("right", "За 15 минут", "15 минут бұрын"),
+        ("wrong", "Ровно к началу", "Дәл басталғанда"),
+        ("why", "нужно переодеться.", "киім ауыстыру керек."),
+    ]
+    assert hotel.numbers_differ  # в переводе — лишнее «5»
+    # Перевода нет — строки видны, казахская сторона пуста, числа сверять не с чем.
+    assert hall.digest is None and not hall.numbers_differ
+    assert ("text", "Управляющий · График", None) in [(x.role, x.ru, x.kk) for x in hall.lines]
+    assert [(line.role, line.kk) for line in week.lines] == [
+        ("task", "Форма алдым"),
+        ("task", "Залды аралап шықтым"),
+    ]
+
+
 async def test_check_of_a_changed_or_partial_text_is_refused(two_tenants: Tenants) -> None:
     with tenant_context(two_tenants[0]):
         await upload()
