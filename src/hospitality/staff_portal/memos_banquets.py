@@ -126,8 +126,8 @@ def draft_block(
     if routes is None or gone:
         route = etexts.PAYOUT_GONE
     else:
-        chain = config.memo_execution_chains.of(card.payment_method)
-        steps = [step.title for step in (*routes[card.route_kind].steps, *chain)]
+        steps = [step.title for step in routes[card.route_kind].steps]
+        steps += [step.title for step in config.memo_execution_chains.of(card.payment_method)]
         route = btexts.DRAFT_ROUTE.format(steps=etexts.PAY_ARROW.join(steps))
     following = _next_draft(card)
     return {
