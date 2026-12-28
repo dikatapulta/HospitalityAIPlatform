@@ -50,6 +50,7 @@ from hospitality.modules.memos.attachment_schemas import (
     UNSENT_MAX_BYTES,
     AttachedFile,
     MemoAttachmentRead,
+    PrintedAttachment,
 )
 from hospitality.modules.memos.codec import attachment_name, seal_attachment_name
 from hospitality.modules.memos.deposit import is_deposit
@@ -139,6 +140,19 @@ async def attachment_rows(
         ):
             found[row.memo_id].append(row)
     return found
+
+
+async def attachment_counts(
+    session: AsyncSession, memo_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Сколько вложений у записок по id — скрепка реестра (§5): один запрос, файлы не читаются;
+    записок без вложений в ответе нет."""
+    counted = await session.execute(
+        select(MemoAttachment.memo_id, func.count())
+        .where(MemoAttachment.memo_id.in_(memo_ids))
+        .group_by(MemoAttachment.memo_id)
+    )
+    return {memo_id: count for memo_id, count in counted}
 
 
 async def attachment_file(attachment_id: uuid.UUID, file_id: uuid.UUID) -> StoredFile:
@@ -297,6 +311,24 @@ async def read_attachment(
 ) -> StoredFile:
     """Файл вложения участнику записки (как карточку, §3.5) с настоящим именем для
     скачивания — выдача `files.file_response`; иначе ERR-MEMO-001."""
+    _, _, stored = await _visible_file(staff, memo_id, attachment_id)
+    return stored
+
+
+async def read_attachment_to_print(
+    staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> PrintedAttachment:
+    """То же вложение с номером записки и местом в «Приложениях» — для печати (§5.2). Право —
+    как у `read_attachment`; у черновика номера нет и печати нет — ERR-MEMO-001."""
+    memo, row, stored = await _visible_file(staff, memo_id, attachment_id)
+    if memo.number is None:
+        raise not_found()
+    return PrintedAttachment(memo_number=memo.number, position=row.position, file=stored)
+
+
+async def _visible_file(
+    staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> tuple[Memo, MemoAttachment, StoredFile]:
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id)
         row = await session.scalar(
@@ -308,7 +340,8 @@ async def read_attachment(
             raise not_found()
         name = attachment_name(row)
     stored = await read_file(row.file_id)
-    return StoredFile(meta=stored.meta.model_copy(update={"original_name": name}), data=stored.data)
+    meta = stored.meta.model_copy(update={"original_name": name})
+    return memo, row, StoredFile(meta=meta, data=stored.data)
 
 
 @dataclass(frozen=True)

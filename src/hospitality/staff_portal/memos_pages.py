@@ -3,8 +3,8 @@
 его фото, черновик и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6); «Архив»
 хранителя (#1214). Контекст собирают `memos.py` («Моя подпись»), `memos_list.py` (вкладки
 и список рядом с карточкой, с `memos_search.py`), `memos_card.py` (с `memos_attachments.py`),
-`memos_print.py`, `memos_explanations.py`, `memos_demands.py`, `memos_templates.py`,
-`memos_logo.py` и `memos_archive.py`.
+`memos_print.py` (с `memos_print_files.py`), `memos_explanations.py`, `memos_demands.py`,
+`memos_templates.py`, `memos_logo.py` и `memos_archive.py`.
 
 Канон авторизации и рендера — `pages.py`; действия — `memos_actions_api.py` и
 `memo_signature_api.py`. Маршруты записи (`new`, `{id}`) объявлены раньше вкладки:
@@ -22,6 +22,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.files import file_response
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
+    browser,
     cabinet_mark,
     memos,
     memos_archive,
@@ -32,6 +33,7 @@ from hospitality.staff_portal import (
     memos_list,
     memos_logo,
     memos_print,
+    memos_print_files,
     memos_search,
     memos_templates,
     pages,
@@ -200,6 +202,36 @@ async def memo_attachment(
 
 
 @router.get(
+    "/{tenant_slug}/memos/{memo_id:uuid}/attachments/{attachment_id:uuid}/sheets",
+    include_in_schema=False,
+)
+async def memo_attachment_sheets(
+    request: Request, tenant_slug: str, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> Response:
+    """Листы вложения для печати за запиской (§5.2, #1879) — тому же, кому и само вложение, и
+    только у отправленной записки; иначе ERR-MEMO-001. Ответ не кэшируется, в логе — id."""
+    del tenant_slug
+    result = await pages.page_context(request, memos.any_role)
+    if isinstance(result, Response):
+        return result
+    await memos.require_section(result)
+    attachment = await memos_api.read_attachment_to_print(result, memo_id, attachment_id)
+    answer = await memos_print_files.attachment_sheets(attachment)
+    logger.info(
+        "staff.memo_attachment_printed",
+        memo_id=str(memo_id),
+        attachment_id=str(attachment_id),
+        user_id=str(result.user_id),
+        sheets=len(answer.sheets),
+    )
+    return Response(
+        answer.model_dump_json(),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get(
     "/{tenant_slug}/memos/{memo_id:uuid}/edit", response_class=HTMLResponse, include_in_schema=False
 )
 async def memo_edit(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> Response:
@@ -256,7 +288,10 @@ async def memo_print(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> 
         return result
     config = await memos.require_section(result)
     context = await memos_print.print_context(result, memo_id, config)
-    return await pages.hotel_page(result, "memo_print.html", **context)
+    page = await pages.hotel_page(result, "memo_print.html", **context)
+    if context["files"]:  # листы приложений — картинки, которые собрал скрипт страницы
+        page.headers["Content-Security-Policy"] = browser.PHOTO_PREVIEW_PAGE_CSP
+    return page
 
 
 @router.get(

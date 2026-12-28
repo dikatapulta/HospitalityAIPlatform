@@ -8,6 +8,8 @@ from typing import Final
 
 from pydantic import BaseModel
 
+from hospitality.platform.files import StoredFile
+
 MAX_ATTACHMENTS: Final = 5
 # Вложения всех неотправленных записей автора — черновиков и отозванных черновиков, которые
 # ждут срока (§5.2, sec#62): два полных черновика по 5 файлов на 10 МБ.
@@ -37,3 +39,12 @@ class MemoAttachmentRead(BaseModel):
     content_type: str
     size_bytes: int
     sha256: str
+
+
+class PrintedAttachment(BaseModel):
+    """Файл вложения для печати вместе с запиской: номер записки и место в «Приложениях» —
+    отметка «Приложение 1 к записке СЗ-2026/14» на каждом листе (§5.2)."""
+
+    memo_number: str
+    position: int
+    file: StoredFile
