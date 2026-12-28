@@ -26,7 +26,11 @@ WebP и сам считает sha256.
 Четвёртая операция — `render_icons` (spec 0115 §3): иконки приложения из знака отеля
 (`file_icons.render_icons`); родитель сверяет число, подпись PNG и сторону каждой.
 
-Пятая операция — `rebuild_signature` (spec 0077 §4.1): снимок подписи сотрудника собирается
+Пятая операция — `render_pages` (spec 0077 §5.2, #1879): страницы PDF картинками для печати
+записки (`file_pages.render_pages`). Она самая долгая, поэтому идёт по одной: второе из двух
+мест песочницы остаётся приёму файлов.
+
+Шестая операция — `rebuild_signature` (spec 0077 §4.1): снимок подписи сотрудника собирается
 заново (`file_signature.rebuild_signature`); родитель сверяет подпись PNG, размеры и вес.
 """
 
@@ -52,6 +56,7 @@ from hospitality.platform.file_content import (
     prepare_upload,
 )
 from hospitality.platform.file_icons import IconsError, render_icons, split_icons
+from hospitality.platform.file_pages import PagesError, PagesProblem, render_pages, split_pages
 from hospitality.platform.file_signature import (
     SIGNATURE_MAX_BYTES,
     RebuiltSignature,
@@ -74,6 +79,7 @@ from hospitality.platform.file_table import (
 from hospitality.platform.file_text import MAX_CHARS, ExtractedText, TextState, extract_text
 
 SANDBOX_CONCURRENCY = 2
+_PAGES_CONCURRENCY = 1
 SANDBOX_TIMEOUT_SECONDS = 30.0
 _MEMORY_LIMIT_BYTES = 1024 * 1024 * 1024
 _CPU_LIMIT_SECONDS = 15
@@ -82,25 +88,26 @@ _STDERR_TAIL = 500
 _EXTRACT_TEXT = "extract_text"
 _READ_TABLE = "read_table"
 _RENDER_ICONS = "render_icons"
+_RENDER_PAGES = "render_pages"
 _REBUILD_SIGNATURE = "rebuild_signature"
 # Самый длинный ответ таблицей в потолках `file_table`: знак в JSON — до 6 байт (`\u0001`),
 # ячейка — кавычки и запятая, строка — номер и скобки. Длиннее — ребёнок вышел из потолков.
 TABLE_ANSWER_MAX_BYTES = 6 * MAX_TABLE_CHARS + 4 * MAX_TABLE_CELLS + 16 * MAX_TABLE_ROWS
 
-_semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
-    weakref.WeakKeyDictionary()
-)
+type _Slots = weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
+_semaphores: _Slots = weakref.WeakKeyDictionary()
+_pages_semaphores: _Slots = weakref.WeakKeyDictionary()
 
 
 class SandboxFailedError(Exception):
     """Ребёнок умер, не ответив (лимит, сигнал, сломанный образ) — не вердикт о файле."""
 
 
-def _semaphore() -> asyncio.Semaphore:
+def _semaphore(slots: _Slots, size: int) -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
-    semaphore = _semaphores.get(loop)
+    semaphore = slots.get(loop)
     if semaphore is None:
-        semaphore = _semaphores[loop] = asyncio.Semaphore(SANDBOX_CONCURRENCY)
+        semaphore = slots[loop] = asyncio.Semaphore(size)
     return semaphore
 
 
@@ -187,6 +194,33 @@ async def render_icons_isolated(sign: bytes, background: str) -> dict[str, bytes
         raise SandboxFailedError(f"sandbox returned bad icons: {exc}") from None
 
 
+async def render_pages_isolated(data: bytes) -> tuple[bytes, ...]:
+    """`file_pages.render_pages` в дочернем процессе (spec 0077 §5.2): страницы PDF — WebP.
+
+    Не показать целиком — `PagesError`; таймаут и ребёнок, убитый лимитом на этом файле, — тоже
+    вердикт о файле (`too_heavy`). Песочница мертва или ответила не страницами —
+    `SandboxFailedError`.
+    """
+    async with _semaphore(_pages_semaphores, _PAGES_CONCURRENCY):
+        try:
+            answer = await _run_child(_RENDER_PAGES, data)
+        except SandboxFailedError:
+            await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+            raise PagesError(PagesProblem.TOO_HEAVY) from None
+    if answer is None:
+        raise PagesError(PagesProblem.TOO_HEAVY)
+    header, body = answer
+    if "pages_error" in header:
+        pages = header.get("pages")
+        raise PagesError(
+            PagesProblem(header["pages_error"]), pages if isinstance(pages, int) else None
+        )
+    try:
+        return split_pages(header.get("page_sizes"), body)
+    except ValueError as exc:
+        raise SandboxFailedError(f"sandbox returned bad pages: {exc}") from None
+
+
 async def rebuild_signature_isolated(data: bytes) -> RebuiltSignature:
     """`file_signature.rebuild_signature` в дочернем процессе (spec 0077 §4.1).
 
@@ -259,7 +293,7 @@ async def _run_child(operation: str, data: bytes) -> tuple[dict[str, Any], bytes
     декодера на враждебном файле — это десятки мегабайт (issue #511), а нужны
     они только для диагноза, когда ребёнок умер без ответа.
     """
-    async with _semaphore():
+    async with _semaphore(_semaphores, SANDBOX_CONCURRENCY):
         try:
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
@@ -344,6 +378,9 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
     if sys.argv[1] == _READ_TABLE:
         _answer_table(data)
         return
+    if sys.argv[1] == _RENDER_PAGES:
+        _answer_pages(data)
+        return
     if sys.argv[1] == _RENDER_ICONS:
         background, _, sign = data.partition(b"\n")
         icons = render_icons(sign, background.decode())
@@ -413,6 +450,22 @@ def _answer_table(data: bytes) -> None:  # pragma: no cover — исполняе
         return
     table = [[row.line, list(row.cells)] for row in rows]
     _answer({"rows": len(table)}, json.dumps(table, ensure_ascii=False).encode())
+
+
+def _answer_pages(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    try:
+        pages = render_pages(data)
+    except PagesError as exc:
+        _answer({"pages_error": exc.problem.value, "pages": exc.pages})
+        return
+    except MemoryError:
+        _answer({"pages_error": PagesProblem.TOO_HEAVY.value})
+        return
+    except Exception:
+        # PDFium упал тем, чего `file_pages` не ждал, — вердикт о файле: повтор упадёт так же.
+        _answer({"pages_error": PagesProblem.BROKEN.value})
+        return
+    _answer({"page_sizes": [len(page) for page in pages]}, b"".join(pages))
 
 
 if __name__ == "__main__":  # pragma: no cover

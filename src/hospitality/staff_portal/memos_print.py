@@ -11,7 +11,8 @@ PDF делает браузер («Сохранить как PDF» в окне �
 подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
 записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
 Вложения (§5.2) — «Приложения» после текста: имя, размер и полная сумма SHA-256, по которой
-любой сверит файл в руках с подписанным; самих файлов на бумаге нет.
+любой сверит файл в руках с подписанным. Сами файлы печатаются за листом отдельной кнопкой
+(`memos_print_files.py`, #1879) и в лист не входят.
 Записка о возврате депозита (spec 0095 §6) — ещё поля и расчёт после текста и «РЕШЕНИЕ» ГМ
 со строками собственноручных подписей (`memos_deposit.paper_block`); комментарий ГМ стоит
 в решении, а не в строке листа. С редакциями (§6) — текст последней с выделенными изменениями,
@@ -39,6 +40,7 @@ from hospitality.staff_portal import (
     memos_card,
     memos_deposit,
     memos_logo,
+    memos_print_files,
     memos_revision_history,
 )
 from hospitality.staff_portal import memos_texts as texts
@@ -85,6 +87,7 @@ async def print_context(
         "card_href": card_href(staff, card.id),
         "print_button": texts.PRINT_BUTTON,
         "print_hint": texts.PRINT_HINT,
+        "files": memos_print_files.print_block(staff, card),
     }
 
 

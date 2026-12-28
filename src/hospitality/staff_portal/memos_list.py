@@ -64,6 +64,8 @@ async def list_context(
                 "author": name(memo.author_id),
                 "addressee": to_whom(memo, people),
                 "day": format_local(memo.sent_at or memo.created_at, zone)[:10],
+                "files": memo.attachments_count,
+                "files_text": texts.LIST_FILES.format(count=memo.attachments_count),
             },
         )
         for memo in rows

@@ -452,6 +452,10 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /staff/{tenant_slug}/memos/templates": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/attachments/{attachment_id:uuid}": (303, 404),
+    "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/attachments/{attachment_id:uuid}/sheets": (
+        303,
+        404,
+    ),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/edit": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/print": (303, 404),
     "GET /staff/{tenant_slug}/memos/{memo_id:uuid}/supplement": (303, 404),

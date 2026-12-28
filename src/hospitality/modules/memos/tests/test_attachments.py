@@ -155,6 +155,34 @@ async def test_author_attaches_in_order_and_participants_open_files(
     assert len(fake_file_storage.keys()) == 3
 
 
+async def test_printed_attachment_names_its_memo_and_registry_counts_files(
+    accepting: Hotel, fake_file_storage: FakeFileStorageAdapter
+) -> None:
+    """Печать (#1879): номер записки и место файла — тому же, кто его читает; у черновика номера
+    нет. Реестр считает вложения одним запросом и файлов не читает."""
+    hotel = accepting
+    memo_id = await _draft_with_offer(hotel)
+    photo = await _attach(hotel, memo_id, make_png(), "поломка.jpg")
+    with tenant_context(hotel.tenant_id):
+        read = memos_api.read_attachment_to_print
+        assert await _code(read(hotel.author, memo_id, photo)) == "ERR-MEMO-001"
+        await act(hotel, hotel.author, memo_id, memos_api.SendIntent(), device=hotel.author_device)
+        printed = await read(hotel.signer_a, memo_id, photo)
+        card = await memos_api.get_memo(hotel.author, memo_id)
+        assert (printed.memo_number, printed.position) == (card.number, 2)
+        assert printed.file == await memos_api.read_attachment(hotel.signer_a, memo_id, photo)
+        assert await _code(read(hotel.outsider, memo_id, photo)) == "ERR-MEMO-001"
+        assert await _code(read(hotel.author, uuid.uuid4(), photo)) == "ERR-MEMO-001"
+
+        plain = await memos_api.create_draft(hotel.author, draft(hotel))
+        stored = fake_file_storage.keys()
+        for key in stored:
+            await fake_file_storage.delete(key)  # список файлов не читает
+        mine = await memos_api.list_memos(hotel.author, memos_api.MemoBox.MINE)
+        assert {memo.id: memo.attachments_count for memo in mine} == {memo_id: 2, plain: 0}
+        assert card.attachments_count == 2
+
+
 async def test_only_the_author_attaches_to_a_draft_while_the_hotel_accepts(
     hotel: Hotel, fake_file_storage: FakeFileStorageAdapter
 ) -> None:
