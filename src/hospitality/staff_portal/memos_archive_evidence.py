@@ -84,10 +84,15 @@ def evidence_json(memo: memos_api.ArchivedMemo, people: dict[uuid.UUID, Person])
         row["name"] = revision.editor_name or person_name(people, revision.editor_id)
         assigned = revision.assigned_by_id
         row["assigned_by_name"] = person_name(people, assigned) if assigned else None
+    # Отметки исполнения (spec 0117 §8): имя — снимком на день отметки.
+    history = memo.execution.history if memo.execution is not None else []
+    for row, mark in zip(evidence["executions"], history, strict=True):
+        row["name"] = mark.signer_name
     payload = {
         "format": ARCHIVE_FORMAT,
         "number": memo.number,
         "content_intact": memo.content_intact,
+        "execution_intact": memo.execution.intact if memo.execution is not None else None,
         **evidence,
         "attachments": [
             {

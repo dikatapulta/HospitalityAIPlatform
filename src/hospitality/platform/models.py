@@ -598,6 +598,8 @@ class StaffAction(enum.StrEnum):
     SEAT_INVITE_REISSUED = "seat_invite_reissued"
     # Шаблон «Возврат депозита» (spec 0095 §3, sec#44): «Что» — пусто, настройка — на странице.
     MEMO_DEPOSIT_TEMPLATE_SAVED = "memo_deposit_template_saved"
+    # Порядок денежной записки и люди исполнения (spec 0117 §3): «Что» — пусто, как у шаблона.
+    MEMO_ROUTES_SAVED = "memo_routes_saved"
     # Остальные действия менеджера в «Сотрудниках» и «Шаблонах записок» — без пароля, но
     # со строкой (sec#44): уровень и службы, согласия на ИИ — «Что» было → стало, чья —
     # `subject_user_id`; приглашение без места в записках, его «Новая ссылка», отзыв любого

@@ -6,7 +6,9 @@
    spec 0077 §13.6) их нет. Записка о возврате депозита (spec 0095 §6; контекст deposit —
    memos_deposit.paper_block): ячейки memo-paper-deposit (поля и расчёт) и memo-paper-decision
    («РЕШЕНИЕ») проверка тоже сверяет с доказательствами; кто решил и строки подписей рукой —
-   нет. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
+   нет. Денежная записка с порядком (spec 0117 §8; memos_execution): memo-paper-method (способ),
+   memo-paper-step (название шага подписи) и memo-paper-execution (ячейки «ИСПОЛНЕНИЯ») проверка
+   сверяет; кто, когда и «на какой день» — вне этих классов. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
    в memo-paper-text — последняя редакция с <ins>/<del> (_memo_diff.html; удалённое проверка
    не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей, «ПРЕЖНИЕ РЕДАКЦИИ»
    (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу.
@@ -50,6 +52,7 @@
   </section>
   {% endif %}
   {% endif %}
+  {% if payment_method %}<p class="memo-paper-note memo-paper-method">{{ payment_method }}</p>{% endif %}
   {% if attachments %}
   <section class="memo-paper-attachments">
     <h2>{{ attachments_title }}</h2>
@@ -67,7 +70,7 @@
   <section class="memo-paper-signers">
     <h2>{{ signers_title }}</h2>
     {% for stage in stages %}
-    <h3>{{ stage.title }}</h3>
+    <h3{% if stage.named %} class="memo-paper-step"{% endif %}>{{ stage.title }}</h3>
     {% for line in stage.rows %}
     <div class="memo-paper-row">
       <span>{{ line.name }}{% if line.position %}<small>{{ line.position }}</small>{% endif %}</span>
@@ -76,6 +79,20 @@
     </div>
     {% endfor %}
     {% endfor %}
+  </section>
+  {% endif %}
+  {% if execution %}
+  <section class="memo-paper-executions">
+    <h2>{{ execution.title }}</h2>
+    {% if execution.changed %}<p class="memo-paper-alert">{{ execution.changed }}</p>{% endif %}
+    {% for line in execution.rows %}
+    <div class="memo-paper-row">
+      <span><span class="memo-paper-execution">{{ line.title }}</span>{% if line.who %}<small>{{ line.who }}</small>{% endif %}</span>
+      <span><span class="memo-paper-execution">{{ line.state }}</span>{% if line.as_of %} {{ line.as_of }}{% endif %}{% for old in line.corrections %}<small class="memo-paper-execution">{{ old }}</small>{% endfor %}</span>
+      <span class="memo-paper-when">{{ line.when }}{% if line.method %}<small>{{ line.method }}</small>{% endif %}</span>
+    </div>
+    {% endfor %}
+    {% if execution.taken_off %}<p class="memo-paper-execution">{{ execution.taken_off }}</p>{% endif %}
   </section>
   {% endif %}
   {% if acks %}

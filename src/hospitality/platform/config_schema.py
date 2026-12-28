@@ -33,11 +33,20 @@ from hospitality.platform.memo_config import (
     DEFAULT_MEMO_TEMPLATES,
     MAX_MEMO_RETENTION_DAYS,
     MIN_MEMO_RETENTION_DAYS,
+    PURCHASE_TEMPLATE_KEY,
     MemoTemplate,
     ensure_valid_holidays,
     ensure_valid_memo_templates,
 )
-from hospitality.platform.memo_deposit_config import DepositRefundTemplate
+from hospitality.platform.memo_deposit_config import (
+    DEPOSIT_REFUND_TEMPLATE_KEY,
+    DepositRefundTemplate,
+)
+from hospitality.platform.memo_routes_config import (
+    ExecutionChains,
+    MemoRoute,
+    ensure_valid_memo_routes,
+)
 from hospitality.platform.prearrival_config import PrearrivalConfig
 from hospitality.platform.request_config import RequestSettings
 from hospitality.platform.room_service_config import RoomServiceCatalogConfig, RoomServiceConfig
@@ -239,6 +248,14 @@ class TenantConfig(RequestSettings):
     # отеля полей нет — онбординг переносит оба (класс #177). Аддитивно → версия 1.
     memo_deposit_refund_enabled: bool = False
     memo_deposit_refund: DepositRefundTemplate | None = None
+    # Денежная записка «Наличные / Счёт на оплату» с шагом «Исполнено» (spec 0117 §3): порядок
+    # подписи и цепочки исполнения — `memo_routes_config.py`. Действует, когда включён и приём
+    # вложений `memo_attachments_enabled` (без него отметки «Денежная записка» в черновике нет), а
+    # порядок и обе цепочки заданы. Включают руками по слову основателя после подписанных бумаг
+    # отеля. В профиле полей нет — онбординг переносит три (класс #177). Аддитивно → версия 1.
+    memo_routes_enabled: bool = False
+    memo_routes: tuple[MemoRoute, ...] = ()
+    memo_execution_chains: ExecutionChains = ExecutionChains()
     # Раздел кабинета «Бюджеты» (spec 0093 §2, #1317): `false` — раздела нет. Закупка идёт
     # служебной запиской, поэтому включить без `memos_enabled` нельзя (валидатор ниже).
     # Настройки — `budget_config.py`. Включают руками по слову основателя; в профиле отеля
@@ -415,6 +432,14 @@ class TenantConfig(RequestSettings):
         # spec 0093 §2: закупку несёт на подпись служебная записка — без записок её не оформить.
         if self.budgets_enabled and not self.memos_enabled:
             raise ValueError("budgets_enabled requires memos_enabled")
+        return self
+
+    @model_validator(mode="after")
+    def _memo_routes_must_be_valid(self) -> TenantConfig:
+        # spec 0117 §3: ключ порядка ложится в `memos.template_key` рядом с ключами шаблонов.
+        templates = (template.key for template in self.memo_templates)
+        taken = (*templates, PURCHASE_TEMPLATE_KEY, DEPOSIT_REFUND_TEMPLATE_KEY)
+        ensure_valid_memo_routes(self.memo_routes, taken)
         return self
 
     @model_validator(mode="after")

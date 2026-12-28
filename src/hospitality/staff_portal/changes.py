@@ -101,6 +101,7 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.SEAT_INVITE_ISSUED: "Приглашение с этапом или должностью",
     StaffAction.SEAT_INVITE_REISSUED: "Новая ссылка приглашения с этапом или должностью",
     StaffAction.MEMO_DEPOSIT_TEMPLATE_SAVED: "Изменён шаблон «Возврат депозита»",
+    StaffAction.MEMO_ROUTES_SAVED: "Изменены порядки подписи записок",
     StaffAction.MEMBER_ACCESS_CHANGED: "Изменены уровень и службы",
     StaffAction.MEMBER_AI_CONSENTS_CHANGED: "Изменены согласия на ИИ",
     StaffAction.STAFF_INVITE_ISSUED: "Приглашение сотрудника",

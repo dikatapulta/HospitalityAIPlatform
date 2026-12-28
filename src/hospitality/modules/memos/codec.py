@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.deposit_schemas import DepositRecord
+from hospitality.modules.memos.execution_schemas import MemoForm
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -53,12 +54,19 @@ ACTION_DECIDE: Final = "memo_decide"
 ACTION_EXECUTE: Final = "memo_execute"
 # «Сохранить редакцию» и «Сдать доработку» (spec 0095 §5): новая редакция под подтверждением.
 ACTION_REVISE: Final = "memo_revise"
+# Отметки исполнения (spec 0117 §5): «Исполнено», исправление номера и снятия — вид в частях.
+ACTION_DONE: Final = "memo_done"
 
 
 class _Stored(enum.Enum):
-    """Поля «Возврата депозита» берутся из самой записи (`memos.deposit_ciphertext`)."""
+    """Поля «Возврата депозита» и способ с порядком — из самой записи (`*_ciphertext`)."""
 
     STORED = enum.auto()
+
+
+# Форма записки: своя у отправки (она её сейчас запишет), у остальных — из записи.
+StoredForm = MemoForm | None | Literal[_Stored.STORED]
+STORED: Final = _Stored.STORED
 
 
 def _seal(tenant_id: uuid.UUID, table: str, row_id: uuid.UUID, column: str, value: str) -> bytes:
@@ -106,6 +114,18 @@ def memo_deposit(memo: Memo) -> DepositRecord | None:
     return DepositRecord.model_validate_json(open_memo(memo, "deposit_ciphertext", blob))
 
 
+def seal_form(memo: Memo, form: MemoForm) -> bytes:
+    return seal_memo(memo, "form_ciphertext", form.model_dump_json())
+
+
+def memo_form(memo: Memo) -> MemoForm | None:
+    """Способ оплаты и снимок порядка (spec 0117 §4); у записок без порядка — None."""
+    blob = memo.form_ciphertext
+    if blob is None:
+        return None
+    return MemoForm.model_validate_json(open_memo(memo, "form_ciphertext", blob))
+
+
 def stored_content_hash(memo: Memo) -> str | None:
     blob = memo.content_hash_ciphertext
     return None if blob is None else open_memo(memo, "content_hash_ciphertext", blob)
@@ -118,6 +138,7 @@ def content_parts(
     *,
     attachments: Sequence[MemoAttachmentRead] = (),
     deposit: DepositRecord | None | Literal[_Stored.STORED] = _Stored.STORED,
+    form: StoredForm = _Stored.STORED,
     body: str | None = None,
 ) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
@@ -132,11 +153,14 @@ def content_parts(
     `deposit:` в самом конце; у других записок их нет. `deposit` по умолчанию — из записи;
     отправка передаёт расчёт, который она сама запишет. `body` и `deposit` редакции 2… (spec
     0095 §5) передаёт `editions.py`; её части `revision:` и `previous:` идут после этих.
+    Порядок денежной записки (spec 0117 §4) — части `route:`, `form:` и `execute:` тоже в самом
+    конце; у остальных записок и у отправленных до порядков их нет, их хэш прежний.
 
     Порядок и состав — ещё и формат архива: их читает проверка без программы
     (`staff_portal/memos_archive_verify.py`, spec 0088 §4.1)."""
     demand = () if memo.demand_id is None else (f"demand:{memo.demand_id}",)
     record = memo_deposit(memo) if deposit is _Stored.STORED else deposit
+    payment = memo_form(memo) if form is _Stored.STORED else form
     return [
         memo.kind.value,
         memo.template_key or "",
@@ -152,6 +176,7 @@ def content_parts(
             for item in sorted(attachments, key=lambda item: item.position)
         ),
         *(record.parts() if record is not None else ()),
+        *(payment.parts() if payment is not None else ()),
     ]
 
 

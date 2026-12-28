@@ -11,7 +11,8 @@
 Ознакомляемый (§13.4) видит текст, ход подписей и свою отметку — без вопросов, просмотров,
 чужих отметок и выбора черновика. У записки о возврате депозита (spec 0095 §5) карточка несёт
 редакции, открытую доработку и примечания; исполнитель доработки видит записку с поручения и
-до сдачи держит её в «Ждут меня».
+до сдачи держит её в «Ждут меня». Бухгалтерия видит согласованную денежную записку на своём
+шаге исполнения и держит её в «Ждут меня» до отметки (spec 0117 §5, `executors.py`).
 """
 
 from __future__ import annotations
@@ -43,6 +44,15 @@ from hospitality.modules.memos.cards import (
     summary_fields,
 )
 from hospitality.modules.memos.editions import note_rows, note_text, revision_rows, step_note
+from hospitality.modules.memos.execution_state import execution_rows
+from hospitality.modules.memos.executors import (
+    StepPeople,
+    awaits_mark,
+    is_executor,
+    own_steps,
+    seen_by_executor,
+    step_people,
+)
 from hospitality.modules.memos.exports import read_exports
 from hospitality.modules.memos.models import (
     Memo,
@@ -90,6 +100,7 @@ _HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
     "ack_reminded_at": None,
     "revision_task": None,
     "revision_notes": [],
+    "execution": None,
 }
 
 
@@ -155,6 +166,7 @@ async def _views(
 async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     """Карточка записи участнику; иначе ERR-MEMO-001. Открытие отправленной — в журнал."""
     zone = (await hotel_config(staff.tenant_id)).tzinfo
+    people = await step_people(staff.tenant_id)
     async with session_scope() as session:
         memo, rows, acks = await load_sheet(session, staff, memo_id)
         if memo.sent_at is not None:
@@ -181,9 +193,13 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             acks=acks,
             opened=opened,
             revisions=(await revision_rows(session, [memo.id]))[memo.id],
+            executions=(await execution_rows(session, [memo.id]))[memo.id],
+            executors=people,
         )
-        party = is_signing_party(memo, rows, staff.user_id) or await is_revision_assignee(
-            session, memo.id, staff.user_id
+        party = (
+            is_signing_party(memo, rows, staff.user_id)
+            or await is_revision_assignee(session, memo.id, staff.user_id)
+            or await is_executor(session, memo, staff.user_id)
         )
         task = await _revision_task(session, memo)
         notes = [
@@ -262,10 +278,11 @@ def _my_ack(user_id: uuid.UUID, *, open_only: bool) -> ColumnElement[bool]:
     return Memo.status.in_(ACK_ISSUED_STATUSES) & exists().where(*conditions)
 
 
-def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
+def _box_filter(box: MemoBox, user_id: uuid.UUID, people: StepPeople) -> ColumnElement[bool]:
     """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5);
     ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3); исполнитель
-    доработки — с поручения, в «Ждут меня» — пока очередь в цепочке у него (spec 0095 §5)."""
+    доработки — с поручения, в «Ждут меня» — пока очередь в цепочке у него (spec 0095 §5);
+    бухгалтерия (`people` — люди шагов исполнения) — на своём открытом шаге (spec 0117 §5)."""
     if box is MemoBox.MINE:
         return Memo.author_id == user_id
     if box is MemoBox.WAITING:
@@ -282,6 +299,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
             (Memo.status == MemoStatus.QUESTION) & (Memo.author_id == user_id),
             _my_ack(user_id, open_only=True),
             (Memo.status == MemoStatus.REVISING) & (Memo.revision_editor_id == user_id),
+            awaits_mark(people, user_id),
         )
     reached = exists().where(
         MemoSignature.memo_id == Memo.id,
@@ -293,30 +311,34 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID) -> ColumnElement[bool]:
         Memo.author_id == user_id,
         Memo.sent_at.is_not(None) & or_(Memo.addressee_id == user_id, reached, _assigned(user_id)),
         _my_ack(user_id, open_only=False),
+        seen_by_executor(people, user_id),
     )
 
 
 def visible_to(user_id: uuid.UUID) -> ColumnElement[bool]:
     """Записи, которые сотрудник видит во «Всех» (§5): этим же условием другие выборки модуля
-    не открывают больше реестра («Мои поручения», spec 0095 §5.1)."""
-    return _box_filter(MemoBox.ALL, user_id)
+    не открывают больше реестра («Мои поручения», spec 0095 §5.1). Людей исполнения здесь нет:
+    поручения бывают только у записки о возврате депозита, а исполнения у неё нет."""
+    return _box_filter(MemoBox.ALL, user_id, {})
 
 
 async def list_memos(staff: StaffContext, box: MemoBox) -> list[MemoSummary]:
     """Вкладка реестра: «Ждут меня», «Мои» или «Все» — свежие сверху; с получателями
     каждой записи — для поиска по имени участника и «Кому» (§5) — и временем, с которого
     она ждёт (§14.1): по нему кабинет ставит «Ждут меня» старыми сверху."""
+    people = await step_people(staff.tenant_id)
     async with session_scope() as session:
-        return await box_summaries(session, staff.user_id, box)
+        return await box_summaries(session, staff.user_id, box, people)
 
 
 async def box_summaries(
-    session: AsyncSession, user_id: uuid.UUID, box: MemoBox
+    session: AsyncSession, user_id: uuid.UUID, box: MemoBox, people: StepPeople
 ) -> list[MemoSummary]:
-    """Строки вкладки сотрудника — одна выборка для реестра и утреннего уведомления (§14.3)."""
+    """Строки вкладки сотрудника — одна выборка для реестра и утреннего уведомления (§14.3).
+    В «Ждут меня» бухгалтерии записка ждёт с открытия её шага, а не с выдачи ознакомления."""
     memos = list(
         await session.scalars(
-            select(Memo).where(_box_filter(box, user_id)).order_by(Memo.updated_at.desc())
+            select(Memo).where(_box_filter(box, user_id, people)).order_by(Memo.updated_at.desc())
         )
     )
     sheets: dict[uuid.UUID, list[MemoSignature]] = {memo.id: [] for memo in memos}
@@ -331,9 +353,19 @@ async def box_summaries(
     questions = await load_questions(
         session, [memo.id for memo in memos if memo.status is MemoStatus.QUESTION]
     )
+    marks = await execution_rows(
+        session, [memo.id for memo in memos if memo.form_ciphertext is not None]
+    )
+    mine = own_steps(people, user_id) if box is MemoBox.WAITING else []
     return [
         MemoSummary.model_validate(
-            summary_fields(memo, sheets[memo.id], questions.get(memo.id, ()))
+            summary_fields(
+                memo,
+                sheets[memo.id],
+                questions.get(memo.id, ()),
+                marks.get(memo.id, ()),
+                as_executor=memo.execution_step in mine,
+            )
         )
         for memo in memos
     ]

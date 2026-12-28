@@ -309,6 +309,26 @@ async def store_tenant_config(
     tenant.config = _with_unknown_fields_kept(config, tenant.config)
 
 
+async def hold_tenant_config(session: AsyncSession, tenant_id: uuid.UUID) -> TenantConfig:
+    """Конфигурация мимо кэша, которая не изменится до конца транзакции: `SELECT … FOR SHARE`.
+
+    Для действия, снимающего с настройки копию: `mutate_tenant_config` ждёт его конца, и правка
+    видит уже записанный снимок (шаг исполнения записки — `memos.route_settings`, #1883)."""
+    tenant = await session.scalar(
+        select(Tenant)
+        .where(Tenant.id == tenant_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+    if tenant is None:
+        raise AppError(
+            code=TENANT_NOT_FOUND_ERROR_CODE,
+            message="Tenant not found",
+            status_code=404,
+        )
+    return _parse_config(tenant.config, tenant_id)
+
+
 async def mutate_tenant_config(
     session: AsyncSession,
     tenant_id: uuid.UUID,

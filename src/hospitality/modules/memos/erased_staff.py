@@ -14,6 +14,7 @@ from collections.abc import Collection
 from sqlalchemy import select, union_all
 from sqlalchemy.sql import Subquery
 
+from hospitality.modules.memos.execution_models import MemoExecution
 from hospitality.modules.memos.models import Memo, MemoAcknowledgement, MemoDemand, MemoSignature
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee
 from hospitality.shared.db import session_scope
@@ -38,6 +39,7 @@ async def staff_held_by_memos(user_ids: Collection[uuid.UUID]) -> set[uuid.UUID]
         select(MemoRevisionAssignee.user_id)
         .join(Memo, Memo.id == MemoRevisionAssignee.memo_id)
         .where(sent, MemoRevisionAssignee.user_id.in_(ids)),
+        select(MemoExecution.user_id).where(MemoExecution.user_id.in_(ids)),
         select(MemoRevisionAssignee.assigned_by_id)
         .join(Memo, Memo.id == MemoRevisionAssignee.memo_id)
         .where(sent, MemoRevisionAssignee.assigned_by_id.in_(ids)),

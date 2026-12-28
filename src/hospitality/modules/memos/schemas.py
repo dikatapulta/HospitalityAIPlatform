@@ -29,6 +29,7 @@ from hospitality.modules.memos.deposit_schemas import (
     ShownRevision,
 )
 from hospitality.modules.memos.evidence_schemas import MemoEvidence
+from hospitality.modules.memos.execution_schemas import ExecutionRead, ExecutionSummary
 from hospitality.modules.memos.models import (
     DepositDecision,
     MemoKind,
@@ -43,6 +44,7 @@ from hospitality.modules.memos.revision_schemas import (
 )
 from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
+from hospitality.platform.memo_routes_config import PaymentMethod
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 
 TITLE_MAX_CHARS: Final = 200
@@ -76,7 +78,9 @@ class MemoDraftInput(BaseModel):
     добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя. «На
     ознакомление» (§13.1) — службы целиком и люди; раскрывает службы отправка. Шаблон
     «Возврат депозита» (spec 0095 §3) — с полями `deposit` и без получателей: маршрут задан
-    шаблоном. `monetary` — «Денежная записка» (§5.2, #1593): отправка требует вложение-основание."""
+    шаблоном. `monetary` — «Денежная записка» (§5.2, #1593): отправка требует вложение-основание.
+    `payment_method` — «Как платить» у денежной записки с порядком (spec 0117 §4): без него
+    черновик сохраняется, а отправка отказывает (`method_required`)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -88,6 +92,7 @@ class MemoDraftInput(BaseModel):
     ack_user_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_ACKNOWLEDGERS)
     deposit: DepositFields | None = None
     monetary: bool = False
+    payment_method: PaymentMethod | None = None
 
     @field_validator("recipient_ids", "ack_service_keys", "ack_user_ids")
     @classmethod
@@ -282,6 +287,11 @@ class MemoSummary(BaseModel):
     waiting_since: datetime | None = None
     # Шаблон записки — свой статус и шаги у «Возврата депозита» (spec 0095 §8); None — свободная.
     template_key: str | None = None
+    # Денежная записка с порядком (spec 0117 §4–§5): способ, названия шагов подписи по номеру
+    # строки листа (11, 12, …) и где исполнение; у остальных — None и пусто.
+    payment_method: PaymentMethod | None = None
+    route_titles: dict[int, str] = {}
+    execution: ExecutionSummary | None = None
 
 
 class ArchiveExportRead(ProofRead):
@@ -343,6 +353,8 @@ class MemoCard(MemoSummary):
     # ознакомляемым (как вопросы).
     revision_task: RevisionTaskRead | None = None
     revision_notes: list[RevisionNoteRead] = []
+    # Исполнение целиком — участникам, не ознакомляемым (spec 0117 §9).
+    execution: ExecutionRead | None = None
 
 
 class ArchivedMemo(MemoCard):

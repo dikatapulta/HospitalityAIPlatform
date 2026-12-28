@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy import select
@@ -34,6 +34,7 @@ from hospitality.modules.memos.codec import (
     ack_proof,
     answer_text,
     comment,
+    memo_form,
     memo_title,
     proof,
     question_text,
@@ -52,6 +53,22 @@ from hospitality.modules.memos.editions import (
     revision_note,
     revision_proof,
 )
+from hospitality.modules.memos.execution_models import ExecutionKind, MemoExecution
+from hospitality.modules.memos.execution_schemas import (
+    ExecutionMarkRead,
+    ExecutionRead,
+    ExecutionStepRead,
+)
+from hospitality.modules.memos.execution_state import (
+    Progress,
+    document_number,
+    mark_proof,
+    mark_reason,
+    mark_sealed_subject,
+    progress,
+    row_subject,
+)
+from hospitality.modules.memos.executors import StepPeople
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -98,14 +115,27 @@ class OpenedCard:
     revision_proofs: tuple[ConfirmationProof | None, ...] = ()
     # Предмет, запечатанный с доказательством строки листа (sec#35); у старых строк — None.
     sealed_subjects: tuple[ConfirmationSubject | None, ...] = ()
+    # Исполнение денежной записки (spec 0117 §5): свёртка отметок, их доказательства и люди
+    # шагов по нынешней настройке (в архиве — пусто).
+    executions: Progress | None = None
+    execution_proofs: tuple[ConfirmationProof, ...] = ()
+    executors: StepPeople = field(default_factory=dict)
 
 
 def summary_fields(
-    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion] = ()
+    memo: Memo,
+    rows: Iterable[MemoSignature],
+    questions: Iterable[MemoQuestion] = (),
+    marks: Sequence[MemoExecution] = (),
+    *,
+    as_executor: bool = False,
 ) -> dict[str, object]:
     """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1);
-    с какого времени ждёт — по листу и открытому вопросу (§14.1)."""
+    с какого времени ждёт — по листу и открытому вопросу (§14.1), а исполнителя (`as_executor`) —
+    с открытия его шага (spec 0117 §5)."""
     rows = list(rows)
+    form = memo_form(memo)
+    executing = progress(memo, marks)
     route = route_of(rows)
     last = route[-1].stage if route else None
     return {
@@ -122,8 +152,15 @@ def summary_fields(
         "current_stage": memo.current_stage,
         "recipient_ids": [stop.user_id for stop in route],
         "final_recipient_ids": [stop.user_id for stop in route if stop.stage == last],
-        "waiting_since": waiting_since(memo, rows, questions),
+        "waiting_since": (
+            executing.since
+            if as_executor and executing is not None
+            else waiting_since(memo, rows, questions)
+        ),
         "template_key": memo.template_key,
+        "payment_method": form.method if form is not None else None,
+        "route_titles": {step.stage: step.title for step in form.steps} if form is not None else {},
+        "execution": executing.summary() if executing is not None else None,
     }
 
 
@@ -184,11 +221,14 @@ def open_card(
     acks: Iterable[MemoAcknowledgement] = (),
     opened: Mapping[uuid.UUID, datetime] | None = None,
     revisions: Sequence[MemoRevision] = (),
+    executions: Sequence[MemoExecution] = (),
+    executors: StepPeople | None = None,
 ) -> OpenedCard:
     """`acks` — лист ознакомления по id сотрудника; `opened` — первое открытие записки
     каждым (журнал просмотров) — «открыл, не отметил» (§13.5); в архиве его нет. Вложения
     читает вызывающий (`attachments.read_attachments`) — сумма от байтов хранилища, а сборка
-    карточки остаётся без ввода-вывода. `revisions` — редакции 2… (`editions.revision_rows`)."""
+    карточки остаётся без ввода-вывода. `revisions` — редакции 2… (`editions.revision_rows`),
+    `executions` — отметки исполнения (`execution_state.execution_rows`)."""
     questions = list(questions)
     ack_list = list(acks)
     frame = Frame(route_of(rows), [row.user_id for row in ack_list], attachments)
@@ -197,6 +237,9 @@ def open_card(
     intact = chain_intact(memo, chain)
     if not intact:
         logger.warning("memo_content_changed_after_send", memo_id=str(memo.id))
+    executing = progress(memo, executions)
+    if executing is not None and not executing.intact:
+        logger.warning("memo_execution_history_changed", memo_id=str(memo.id))
     return OpenedCard(
         memo=memo,
         rows=rows,
@@ -212,8 +255,11 @@ def open_card(
         revision_proofs=tuple(
             revision_proof(edition.row) if edition.row is not None else None for edition in chain
         ),
+        executions=executing,
+        execution_proofs=tuple(mark_proof(row) for row in executing.rows) if executing else (),
+        executors=executors or {},
         fields={
-            **summary_fields(memo, rows, questions),
+            **summary_fields(memo, rows, questions, executions),
             "body": latest.body,
             "based_on_id": memo.based_on_id,
             "based_on_number": based_on_number,
@@ -228,7 +274,9 @@ def open_card(
             "ack_service_keys": list(memo.ack_service_keys),
             "ack_user_ids": list(memo.ack_user_ids),
             "ack_reminded_at": memo.ack_reminded_at,
-            "reminded_at": step_reminded_at(memo, rows, questions),
+            "reminded_at": step_reminded_at(
+                memo, rows, questions, executing.since if executing is not None else None
+            ),
             "deposit": latest.deposit,
             "revision": latest.number,
         },
@@ -251,8 +299,8 @@ async def proof_keys(
 
 
 def card_proofs(card: OpenedCard) -> list[ConfirmationProof | None]:
-    """Доказательства обоих листов записки и подтверждения редакций."""
-    return [*card.proofs, *card.ack_proofs, *card.revision_proofs]
+    """Доказательства обоих листов записки, подтверждения редакций и отметок исполнения."""
+    return [*card.proofs, *card.ack_proofs, *card.revision_proofs, *card.execution_proofs]
 
 
 async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
@@ -300,7 +348,59 @@ async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -
         "signatures": signatures,
         "acknowledgements": acknowledgements,
         "revisions": revisions,
+        "execution": await _execution(card, keys),
     }
+
+
+async def _execution(
+    card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]
+) -> ExecutionRead | None:
+    """Ход исполнения (spec 0117 §5): шаги с действующими отметками и вся история; каждая отметка
+    проверена против нынешнего содержимого, как строка листа, время — из доказательства."""
+    state = card.executions
+    if state is None:
+        return None
+    history: list[ExecutionMarkRead] = []
+    for row, stored in zip(state.rows, card.execution_proofs, strict=True):
+        confirmed = row_subject(card.memo, card.memo_hash, row)
+        checked = await proof_fields(confirmed, stored, row.user_id, keys)
+        if mark_sealed_subject(row) != confirmed:
+            logger.warning("memo_execution_subject_changed", memo_id=str(card.memo.id))
+            checked["proof_status"] = ProofStatus.MISMATCH
+        history.append(
+            ExecutionMarkRead.model_validate(
+                {
+                    "seq": row.seq,
+                    "step_key": row.step_key,
+                    "kind": ExecutionKind(row.kind),
+                    "number": document_number(row),
+                    "reason": mark_reason(row),
+                    "user_id": row.user_id,
+                    "method": ConfirmationMethod(row.method),
+                    "marked_at": stored.confirmed_at,
+                    "signer_name": row.signer_name,
+                    "signer_job_title": row.signer_job_title,
+                    **checked,
+                }
+            )
+        )
+    by_seq = {mark.seq: mark for mark in history}
+    steps = []
+    for step in state.chain:
+        done = state.done.get(step.key)
+        steps.append(
+            ExecutionStepRead(
+                key=step.key,
+                title=step.title,
+                document=step.document,
+                done=by_seq[done.seq] if done is not None else None,
+                number=state.numbers.get(step.key),
+                executor_ids=list(card.executors.get(step.key, ())),
+            )
+        )
+    return ExecutionRead(
+        **state.summary().model_dump(), steps=steps, history=history, intact=state.intact
+    )
 
 
 async def _revision(

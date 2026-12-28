@@ -55,6 +55,9 @@ def status_text(memo: memos_api.MemoSummary) -> str:
     """Статус записи: у записки о возврате — шаг и «Принята к исполнению» (§8), у прочих —
     `memos_texts.status_text`."""
     if not is_deposit(memo):
+        named = memo.route_titles.get(memo.current_stage or 0)  # шаг порядка (spec 0117 §4)
+        if memo.status is Status.SIGNING and named is not None:
+            return dtexts.STATUS_AT_STEP.format(name=named)
         return texts.status_text(memo.kind, memo.status, memo.current_stage)
     if memo.status is Status.APPROVED:
         return dtexts.STATUS_APPROVED
@@ -65,10 +68,11 @@ def status_text(memo: memos_api.MemoSummary) -> str:
 
 
 def stage_title(memo: memos_api.MemoSummary, stage: int) -> str:
-    """«Шаг 2. Решение» у записки о возврате, «Этап 2» — у прочих."""
+    """«Шаг 2. Решение» у записки о возврате, «Этап 2» — у прочих, название шага — у порядка
+    денежной записки (spec 0117 §4)."""
     name = dtexts.STEP_NAMES.get(stage) if is_deposit(memo) else None
     if name is None:
-        return texts.STAGE.format(stage=stage)
+        return memo.route_titles.get(stage) or texts.STAGE.format(stage=stage)
     return dtexts.STEP_TITLE.format(stage=stage, name=name)
 
 

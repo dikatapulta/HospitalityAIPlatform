@@ -1,6 +1,7 @@
 """ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8), лист
 ознакомления (§13), журнал выгрузок архива (spec 0088 §5) и отметка утреннего уведомления (§14.3).
-Редакции записки о возврате депозита и доработка (spec 0095 §5) — `revision_models.py`.
+Редакции записки о возврате депозита и доработка (spec 0095 §5) — `revision_models.py`,
+отметки исполнения (spec 0117 §5) — `execution_models.py`.
 
 Все десять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
 (`platform/models.py`), RLS-блок — в миграциях 0071, 0088, 0089, 0093, 0094 и 0095 (копия
@@ -133,6 +134,9 @@ class Memo(Base):
     `decision_comment_ciphertext` — колонка прежнего хода, новый код её не пишет (миграция 0089).
     `deposit_ciphertext` — поля и расчёт шаблона «Возврат депозита» (spec 0095 §3), у других
     записок — NULL; отправка пишет расчёт по правилам на её момент.
+    `form_ciphertext` — способ оплаты денежной записки и снимок порядка на день отправки (spec
+    0117 §4), у остальных — NULL; `execution_step` — ключ открытого шага исполнения для «Ждут
+    меня» (`execution_state.py`), отметки — `memo_executions` (`execution_models.py`).
     `ack_service_keys`, `ack_user_ids` — выбор черновика «На ознакомление» как есть (§13.1):
     службы раскрываются в людей отправкой (`memo_acknowledgements`), выбор переносит «на
     основе». `ack_reminded_at` — последнее «Напомнить» автора (§13.5).
@@ -168,6 +172,8 @@ class Memo(Base):
     )
     decision_comment_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
     deposit_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    form_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())
+    execution_step: Mapped[str | None] = mapped_column(String(40))
     monetary: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)

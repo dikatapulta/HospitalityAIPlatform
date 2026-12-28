@@ -39,13 +39,16 @@ from hospitality.modules.memos.attachments import (
 from hospitality.modules.memos.codec import (
     memo_body,
     memo_deposit,
+    memo_form,
     memo_title,
     seal_deposit,
+    seal_form,
     seal_memo,
 )
 from hospitality.modules.memos.deposit import draft_deposit, masked
 from hospitality.modules.memos.deposit_schemas import DepositRecord
 from hospitality.modules.memos.editions import revision_body, revision_deposit, revision_rows
+from hospitality.modules.memos.execution_schemas import MemoForm
 from hospitality.modules.memos.models import (
     Memo,
     MemoCounter,
@@ -55,6 +58,7 @@ from hospitality.modules.memos.models import (
     SignatureRole,
 )
 from hospitality.modules.memos.pairing import CopyHook, DraftHook, StepHook, follow_step
+from hospitality.modules.memos.payment_route import copied_form, draft_form, stage_recipients
 from hospitality.modules.memos.revision_tasks import close_task
 from hospitality.modules.memos.route import Stop, plan_route, signer_rows
 from hospitality.modules.memos.schemas import MemoDraftInput
@@ -121,12 +125,14 @@ async def replace_recipients(session: AsyncSession, memo: Memo, route: list[Memo
 
 async def _checked_route(
     staff: StaffContext, draft: MemoDraftInput
-) -> tuple[list[Stop], DepositRecord | None]:
-    """Маршрут черновика, поля «Возврата депозита» и проверка выбора «На ознакомление»
-    (§13.1) — до транзакции. У записки о возврате получателей в черновике нет: маршрут
+) -> tuple[list[Stop], DepositRecord | None, MemoForm | None]:
+    """Маршрут черновика, поля «Возврата депозита», способ оплаты денежной записки (spec 0117 §4)
+    и проверка выбора «На ознакомление» (§13.1) — до транзакции. Шаги порядка в черновик не
+    пишутся: их добавит отправка. У записки о возврате получателей в черновике нет: маршрут
     шагами собирает отправка (spec 0095 §4)."""
     config = await hotel_config(staff.tenant_id)
     deposit = _check_template(config, draft)
+    form = draft_form(config, draft)
     route = [] if deposit is not None else await plan_route(staff, draft.recipient_ids)
     await plan_acks(
         staff,
@@ -135,10 +141,12 @@ async def _checked_route(
         [stop.user_id for stop in route],
         enabled=config.memo_acknowledgements_enabled,
     )
-    return route, deposit
+    return route, deposit, form
 
 
-def _write_draft(memo: Memo, draft: MemoDraftInput, deposit: DepositRecord | None) -> None:
+def _write_draft(
+    memo: Memo, draft: MemoDraftInput, deposit: DepositRecord | None, form: MemoForm | None
+) -> None:
     """У записки о возврате номер карты в тексте маскируется до шифрования (NG-3)."""
     title, body = draft.title, draft.body
     if deposit is not None:
@@ -147,6 +155,7 @@ def _write_draft(memo: Memo, draft: MemoDraftInput, deposit: DepositRecord | Non
     memo.title_ciphertext = seal_memo(memo, "title_ciphertext", title)
     memo.body_ciphertext = seal_memo(memo, "body_ciphertext", body)
     memo.deposit_ciphertext = None if deposit is None else seal_deposit(memo, deposit)
+    memo.form_ciphertext = None if form is None else seal_form(memo, form)
     memo.ack_service_keys = list(draft.ack_service_keys)
     memo.ack_user_ids = list(draft.ack_user_ids)
     memo.monetary = draft.monetary
@@ -158,7 +167,7 @@ async def create_draft(
     """Новый черновик записки; автор — сотрудник сессии. Объяснительная — `explanations`.
     Получатели — выбранные и обязательные по нынешним этапам (`route.plan_route`);
     «На ознакомление» — выбор как есть (§13.1). `on_saved` — пара записки (`pairing`)."""
-    route, deposit = await _checked_route(staff, draft)
+    route, deposit, form = await _checked_route(staff, draft)
     async with session_scope() as session:
         memo = Memo(
             id=uuid.uuid4(),
@@ -167,7 +176,7 @@ async def create_draft(
             author_id=staff.user_id,
             status=MemoStatus.DRAFT,
         )
-        _write_draft(memo, draft, deposit)
+        _write_draft(memo, draft, deposit, form)
         session.add(memo)
         await session.flush()
         session.add_all(signer_rows(memo.tenant_id, memo.id, route))
@@ -185,13 +194,13 @@ async def update_draft(
     on_saved: DraftHook | None = None,
 ) -> None:
     """Правка черновика автором: текст и получатели. После отправки — ERR-MEMO-002."""
-    route, deposit = await _checked_route(staff, draft)
+    route, deposit, form = await _checked_route(staff, draft)
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id, lock=True)
         require_author(memo, staff, MemoStatus.DRAFT)
         if memo.kind is not MemoKind.MEMO:  # объяснительная — `update_explanation`
             raise not_found()
-        _write_draft(memo, draft, deposit)
+        _write_draft(memo, draft, deposit, form)
         memo.updated_at = utc_now()
         await replace_recipients(session, memo, signer_rows(memo.tenant_id, memo.id, route))
         if on_saved is not None:
@@ -252,7 +261,7 @@ async def create_based_on(
 ) -> BasedOn:
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
     текстом, получателями, выбором «На ознакомление» (§13.5), вложениями, отметкой «Денежная
-    записка» и ссылкой «взамен»;
+    записка» со способом оплаты (spec 0117 §4) и ссылкой «взамен»;
     маршрут проходится с начала; у записки о возврате — текст и поля последней редакции
     (spec 0095 §5), маршрут шагами соберёт отправка (§4). Ушедших из отеля и потерявших этап
     черновик не берёт — автор увидит список заново; выключил отель ознакомление — выбора нет.
@@ -275,14 +284,16 @@ async def create_based_on(
     active = await active_members(staff.tenant_id)
     still_here = [
         user_id
-        for user_id in recipient_ids(rows)
+        for user_id in stage_recipients(rows)  # людей порядка соберёт отправка (spec 0117 §4)
         if user_id in active and active[user_id].memo_stage is not None
     ]
     last = revisions[-1] if revisions else None
     body = memo_body(source) if last is None else revision_body(last)
     deposit = memo_deposit(source) if last is None else revision_deposit(last)
     route = [] if deposit is not None else await plan_route(staff, still_here)
-    acks_on = (await hotel_config(staff.tenant_id)).memo_acknowledgements_enabled
+    config = await hotel_config(staff.tenant_id)
+    acks_on = config.memo_acknowledgements_enabled
+    form = copied_form(config, memo_form(source))
     copies = await copy_attachments(attached)
     try:
         async with session_scope() as session:
@@ -311,6 +322,8 @@ async def create_based_on(
             memo.body_ciphertext = seal_memo(memo, "body_ciphertext", body)
             if deposit is not None:
                 memo.deposit_ciphertext = seal_deposit(memo, deposit)
+            if form is not None:
+                memo.form_ciphertext = seal_form(memo, form)
             session.add(memo)
             await session.flush()
             session.add_all(signer_rows(memo.tenant_id, memo.id, route))

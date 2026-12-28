@@ -1,0 +1,192 @@
+"""Схемы порядка денежной записки и её исполнения (spec 0117 §4–§5, #1883): способ со снимком
+порядка (`memos.form_ciphertext`), намерения бухгалтерии и чтение хода исполнения.
+
+Части `route:`, `form:` и `execute:` — подписываемое содержимое, части отметки — подтверждаемое
+сверх него: их порядок и вид читает и проверка архива без программы
+(`staff_portal/memos_archive_verify.py`, формат 8).
+"""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Annotated, Final, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from hospitality.modules.memos.ack_schemas import ProofRead
+from hospitality.modules.memos.execution_models import ExecutionKind
+from hospitality.platform.memo_routes_config import ExecutionDocument, PaymentMethod, RouteKey
+from hospitality.platform.staff_confirm import ConfirmationMethod
+
+DOCUMENT_NUMBER_MAX_CHARS: Final = 40
+EXECUTION_REASON_MAX_CHARS: Final = 1000
+ROUTE_PREFIX: Final = "route:"
+FORM_PREFIX: Final = "form:"
+EXECUTE_PREFIX: Final = "execute:"
+
+# Номер — строкой отчёта и ячейкой листа: без переносов.
+_Number = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=DOCUMENT_NUMBER_MAX_CHARS,
+        pattern=r"^[^\r\n]*$",
+    ),
+]
+_Reason = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=EXECUTION_REASON_MAX_CHARS),
+]
+
+
+class RouteStepRecord(BaseModel):
+    """Шаг подписи порядка в снимке: номер строки листа (11, 12, …) и название."""
+
+    model_config = ConfigDict(frozen=True)
+
+    stage: int
+    title: str
+
+
+class ExecutionStepRecord(BaseModel):
+    """Шаг исполнения в снимке: ключ, название и документ; людей снимок не хранит — их берёт
+    настройка в день отметки (ADR-038)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    title: str
+    document: ExecutionDocument | None
+
+
+class MemoForm(BaseModel):
+    """Способ оплаты и снимок порядка — шифртекстом в `memos.form_ciphertext`. У черновика — один
+    способ; шаги пишет отправка, и дальше правка настройки записку не меняет."""
+
+    model_config = ConfigDict(frozen=True)
+
+    method: PaymentMethod
+    steps: tuple[RouteStepRecord, ...] = ()
+    chain: tuple[ExecutionStepRecord, ...] = ()
+
+    def parts(self) -> list[str]:
+        """Части подписываемого содержимого — последними (`codec.content_parts`)."""
+        return [
+            *(f"{ROUTE_PREFIX}{step.stage}:{step.title}" for step in self.steps),
+            f"{FORM_PREFIX}method:{self.method.value}",
+            *(
+                f"{EXECUTE_PREFIX}{place}:{step.key}:"
+                f"{'' if step.document is None else step.document.value}:{step.title}"
+                for place, step in enumerate(self.chain, start=1)
+            ),
+        ]
+
+
+class DoneIntent(BaseModel):
+    """«Исполнено» на открытом шаге; на шаге с документом номер обязателен."""
+
+    model_config = ConfigDict(frozen=True)
+    kind: Literal[ExecutionKind.DONE] = ExecutionKind.DONE
+    step_key: RouteKey
+    number: _Number | None = None
+    reason: None = None
+
+
+class CorrectIntent(BaseModel):
+    """«Исправить номер»: новый номер и причина; прежний остаётся в истории."""
+
+    model_config = ConfigDict(frozen=True)
+    kind: Literal[ExecutionKind.CORRECTED] = ExecutionKind.CORRECTED
+    step_key: RouteKey
+    number: _Number
+    reason: _Reason
+
+
+class ReopenIntent(BaseModel):
+    """«Снять отметку», поставленную по ошибке: шаг снова открыт."""
+
+    model_config = ConfigDict(frozen=True)
+    kind: Literal[ExecutionKind.REOPENED] = ExecutionKind.REOPENED
+    step_key: RouteKey
+    number: None = None
+    reason: _Reason
+
+
+class CancelIntent(BaseModel):
+    """«Снять с исполнения»: денег по записке не выдадут; необратимо."""
+
+    model_config = ConfigDict(frozen=True)
+    kind: Literal[ExecutionKind.CANCELLED] = ExecutionKind.CANCELLED
+    step_key: RouteKey
+    number: None = None
+    reason: _Reason
+
+
+ExecutionIntent = Annotated[
+    DoneIntent | CorrectIntent | ReopenIntent | CancelIntent, Field(discriminator="kind")
+]
+
+
+class ExecutionState(enum.StrEnum):
+    OPEN = "open"  # ждёт отметки шага `step_key`
+    DONE = "done"  # отмечены все шаги
+    CANCELLED = "cancelled"  # снята с исполнения
+
+
+class ExecutionSummary(BaseModel):
+    """Где исполнение согласованной записки — строке реестра: без имён, номеров и причин."""
+
+    state: ExecutionState
+    # Открытый шаг и с какого времени он ждёт; исполнена или снята — None.
+    step_key: str | None = None
+    step_title: str | None = None
+    waiting_since: datetime | None = None
+
+
+class ExecutionMarkRead(ProofRead):
+    """Строка истории исполнения: каждая отметка, исправление и снятие — со своим подтверждением."""
+
+    seq: int
+    step_key: str
+    kind: ExecutionKind
+    number: str | None
+    reason: str | None
+    user_id: uuid.UUID
+    method: ConfirmationMethod
+    marked_at: datetime
+    signer_name: str
+    signer_job_title: str | None
+
+
+class ExecutionStepRead(BaseModel):
+    """Шаг исполнения: действующая отметка с нынешним номером. `executor_ids` — кто на шаге в
+    настройке сейчас; в архиве — пусто."""
+
+    key: str
+    title: str
+    document: ExecutionDocument | None
+    done: ExecutionMarkRead | None
+    number: str | None
+    executor_ids: list[uuid.UUID] = []
+
+
+class ExecutionRead(ExecutionSummary):
+    """Исполнение на карточке и в архиве: шаги по порядку и вся история. `intact` False — в базе
+    не хватает отметки или открытый шаг записан не тот, что следует из отметок."""
+
+    steps: list[ExecutionStepRead]
+    history: list[ExecutionMarkRead]
+    intact: bool
+
+
+class ExecutionOutcome(ExecutionSummary):
+    """Что сделала отметка — кабинету для уведомлений: автор, кому теперь отмечать."""
+
+    number: str
+    kind: ExecutionKind
+    marked_step_title: str
+    author_id: uuid.UUID
+    executor_ids: list[uuid.UUID]

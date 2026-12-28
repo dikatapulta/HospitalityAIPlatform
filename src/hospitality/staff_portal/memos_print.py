@@ -17,6 +17,8 @@ PDF делает браузер («Сохранить как PDF» в окне �
 в решении, а не в строке листа. С редакциями (§6) — текст последней с выделенными изменениями,
 «ред. k» у каждой подписи, «ПРЕЖНИЕ РЕДАКЦИИ» и строка о них внизу листа
 (`memos_revision_history.paper_block`).
+Денежная записка с порядком (spec 0117 §8) — способ после текста, названия шагов вместо номеров и
+«ИСПОЛНЕНИЕ» после согласующих (`memos_execution.paper_block`).
 Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
 #1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
 это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
@@ -25,7 +27,7 @@ PDF делает браузер («Сохранить как PDF» в окне �
 from __future__ import annotations
 
 import uuid
-from datetime import tzinfo
+from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from fastapi import HTTPException
@@ -38,6 +40,7 @@ from hospitality.staff_portal import (
     memos_acks,
     memos_card,
     memos_deposit,
+    memos_execution,
     memos_logo,
     memos_revision_history,
 )
@@ -72,7 +75,7 @@ async def print_context(
     card = await memos_api.get_memo(staff, memo_id)
     if not memos_acks.can_print(staff, card):  # черновик и ознакомляемый (§13.4)
         raise HTTPException(status_code=404)
-    zone = config.tzinfo
+    zone, now = config.tzinfo, utc_now()
     return {
         **sheet_context(
             card,
@@ -80,7 +83,8 @@ async def print_context(
             zone,
             tenant_name=staff.tenant_name,
             logo=memos_logo.print_logo(staff, config),
-            tail=texts.PRINT_TAIL.format(day=format_local(utc_now(), zone)[:10]),
+            tail=texts.PRINT_TAIL.format(day=format_local(now, zone)[:10]),
+            printed_at=now,
         ),
         "card_href": card_href(staff, card.id),
         "print_button": texts.PRINT_BUTTON,
@@ -96,9 +100,11 @@ def sheet_context(
     tenant_name: str,
     logo: dict[str, str] | None,
     tail: str,
+    printed_at: datetime,
 ) -> dict[str, Any]:
     """Лист `_memo_paper.html` отправленной записи — один на страницу печати и на файл
-    архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа."""
+    архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа,
+    `printed_at` — на какой день показано исполнение (spec 0117 §8)."""
     to_whom = _to_whom(card, people)
     return {
         "tenant_name": tenant_name,
@@ -134,12 +140,15 @@ def sheet_context(
         ],
         "content_changed": None if card.content_intact else content_changed_text(card),
         "deposit": memos_deposit.paper_block(card, people, zone),
+        "payment_method": memos_execution.method_line(card),
+        "execution": memos_execution.paper_block(card, zone, printed_at),
         "revision": memos_revision_history.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
             {
                 "title": memos_deposit.stage_title(card, stage),
+                "named": memos_execution.step_title(card, stage) is not None,
                 "rows": [_signer_line(card, row, people, zone) for row in rows],
             }
             for stage, rows in memos_card.stage_groups(card.signatures)
