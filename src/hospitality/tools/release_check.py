@@ -16,7 +16,8 @@
 Части две, потому что каталог бэкапов и цикл алертера видны только из его контейнера.
 Печатает таблицу: ✓, ✗ с причиной и шагом, «выключено». Код возврата: 0 — всё ✓ или
 выключено, 1 — есть ✗. Модель — один вызов на каждую заданную модель, у Anthropic —
-`max_tokens=1`. Данные отеля не пишет, имён, текстов и секретов не печатает.
+`max_tokens=1`. Данные отеля не пишет, имён, текстов и секретов не печатает. Часть app ждёт
+новый круг воркера — обычно до полуминуты, не дольше полутора (#1898); таблица — в конце.
 
 Что и как проверяется — шапки модулей: `release_check_probes.py` и `release_check_ports.py`
 (часть app), `release_check_alerter.py` (часть алертера), `release_check_rules.py`
@@ -64,6 +65,7 @@ async def run_app_checks(
         PORT_LINES,
         settings_contradictions,
         tenant_contradictions,
+        tenant_switched_off,
     )
 
     storage = build_file_storage(settings)
@@ -71,6 +73,8 @@ async def run_app_checks(
     # Как у composition root: `read_file` строки шифрования берёт адаптер процесса.
     set_file_storage(storage)
     set_virus_scanner(scanner)
+    # Круг воркера ждём, пока идут остальные строки: проверка длиннее только на остаток.
+    worker = asyncio.create_task(guarded(probes.WORKER, probes.worker_line()))
     lines = await guarded(probes.DATABASE, probes.database_line())
     lines += await guarded(probes.REDIS, probes.redis_line(settings))
     hotels: list[probes.Hotel] = []
@@ -83,13 +87,15 @@ async def run_app_checks(
     lines += await guarded(probes.ENCRYPTION, probes.encryption_line(settings, storage, hotels))
     lines += await guarded(probes.ANTIVIRUS, probes.antivirus_line(scanner))
     lines += await guarded(probes.PUSH, probes.push_line(settings))
-    lines += await guarded(probes.WORKER, probes.worker_line(settings))
     build = provider_for or gateway.build_provider
     lines += await guarded("Модель", probes.model_lines(settings, hotels, build))
     lines += await guarded(probes.KNOWLEDGE, probes.knowledge_lines(settings, hotels))
     lines += await guarded(probes.TELEGRAM, probes.telegram_line(settings, transport))
     for port in ports.GENERIC_PORTS:
         lines += await guarded(PORT_LINES[port].name, ports.port_line(port, settings))
+    lines += await worker
+    for hotel in hotels:
+        lines += tenant_switched_off(hotel.slug, hotel.config, settings)
     contradictions = settings_contradictions(settings) + [
         line
         for hotel in hotels

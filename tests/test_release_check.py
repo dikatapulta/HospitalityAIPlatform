@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import types
 import uuid
 from pathlib import Path
@@ -44,6 +46,7 @@ from hospitality.tools.release_check_rules import (
     TENANT_FLAG_RULES,
     settings_contradictions,
     tenant_contradictions,
+    tenant_switched_off,
 )
 from hospitality.tools.release_check_table import Line, Status, exit_code, render
 
@@ -64,9 +67,9 @@ def _config(**fields: Any) -> TenantConfig:
     )
 
 
-def _flags(model: type[BaseModel], prefix: str = "") -> set[str]:
-    """Булевы `*enabled` модели и её вложенных разделов — путями через точку."""
-    found: set[str] = set()
+def _flags(model: type[BaseModel], prefix: str = "") -> dict[str, bool]:
+    """Булевы `*enabled` модели и её вложенных разделов — путь через точку → умолчание."""
+    found: dict[str, bool] = {}
     for name, field in model.model_fields.items():
         annotation = field.annotation
         options = get_args(annotation) if get_origin(annotation) in (Union, types.UnionType) else ()
@@ -76,7 +79,7 @@ def _flags(model: type[BaseModel], prefix: str = "") -> set[str]:
             if isinstance(option, type) and issubclass(option, BaseModel)
         ]
         if annotation is bool and name.endswith("enabled"):
-            found.add(prefix + name)
+            found[prefix + name] = field.default is True
         for section in nested:
             found |= _flags(section, f"{prefix}{name}.")
     return found
@@ -95,7 +98,7 @@ def test_every_env_flag_has_a_rule() -> None:
 
 
 def test_every_tenant_flag_has_a_rule() -> None:
-    assert _flags(TenantConfig) == set(TENANT_FLAG_RULES)
+    assert set(_flags(TenantConfig)) == set(TENANT_FLAG_RULES)
 
 
 def test_every_model_and_purpose_is_probed() -> None:
@@ -162,6 +165,37 @@ def test_tenant_flag_without_its_model_is_a_contradiction() -> None:
         (f"{SLUG}: mentor_enabled", Status.FAIL)
     ]
     assert "LLM_MODEL_MENTOR" in lines[0].detail
+
+
+def test_flags_on_by_default_are_off_without_a_model() -> None:
+    """Их никто не включал руками: пустая модель — «выключено», а не повод к откату (#1898)."""
+    config = _config(memos_enabled=True, showroom={"enabled": True, "sales_category_key": "sales"})
+    assert tenant_contradictions(SLUG, config, Settings()) == []
+    lines = tenant_switched_off(SLUG, config, Settings())
+    assert [(line.name, line.status, line.detail) for line in lines] == [
+        (f"{SLUG}: memo_format_enabled", Status.OFF, "LLM_MODEL_MEMOS пуст"),
+        (f"{SLUG}: showroom.assistant_enabled", Status.OFF, "LLM_MODEL_SHOWROOM пуст"),
+    ]
+    models = Settings(llm_model_memos="claude-sonnet-5", llm_model_showroom="claude-sonnet-5")
+    assert tenant_switched_off(SLUG, config, models) == []
+    # Раздел выключен или флаг снят руками — говорить не о чем.
+    assert tenant_switched_off(SLUG, _config(), Settings()) == []
+    unset = _config(memos_enabled=True, memo_format_enabled=False)
+    assert tenant_switched_off(SLUG, unset, Settings()) == []
+
+
+def test_only_flags_on_by_default_may_be_off_without_a_model() -> None:
+    """Новый флаг с умолчанием `True` не краснит отель, который его не включал; включённый
+    руками флаг без модели остаётся ✗."""
+    on_by_default = {path for path, default in _flags(TenantConfig).items() if default}
+    demanding = {
+        path
+        for path in on_by_default
+        if any(need(Settings()) is not None for need in TENANT_FLAG_RULES[path].needs)
+    }
+    assert demanding == set()
+    quiet = {path for path, rule in TENANT_FLAG_RULES.items() if rule.off_without}
+    assert quiet <= on_by_default
 
 
 def test_memo_rules_apply_only_with_memos_on() -> None:
@@ -489,6 +523,12 @@ async def test_model_line_without_service_hotel(canonical_database: None) -> Non
     assert (line.name, line.status) == ("Модель", Status.FAIL)
 
 
+async def _beating_worker() -> None:
+    while True:
+        await record_worker_heartbeat()
+        await asyncio.sleep(0.05)
+
+
 async def test_app_part_end_to_end(
     canonical_database: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -502,11 +542,16 @@ async def test_app_part_end_to_end(
     monkeypatch.setattr(
         probes, "redis", types.SimpleNamespace(from_url=lambda dsn, **options: memory)
     )
-    tenant_id = await _hotel(mentor_enabled=True)
-    await record_worker_heartbeat()
-    lines = await run_app_checks(
-        settings, provider_for=lambda model: MockLlmProvider(model=model, text="o")
-    )
+    tenant_id = await _hotel(mentor_enabled=True, memos_enabled=True)
+    worker = asyncio.create_task(_beating_worker())
+    try:
+        lines = await run_app_checks(
+            settings, provider_for=lambda model: MockLlmProvider(model=model, text="o")
+        )
+    finally:
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
     statuses = _statuses(lines)
     assert statuses[probes.DATABASE] is Status.OK
     assert statuses[probes.REDIS] is Status.OK
@@ -517,6 +562,7 @@ async def test_app_part_end_to_end(
     assert statuses[f"Модель {settings.llm_model}"] is Status.OK
     assert statuses[f"{probes.KNOWLEDGE}: {SLUG}"] is Status.FAIL  # кодекс не загружен
     assert statuses[f"{SLUG}: mentor_enabled"] is Status.FAIL  # LLM_MODEL_MENTOR пуст
+    assert statuses[f"{SLUG}: memo_format_enabled"] is Status.OFF  # LLM_MODEL_MEMOS пуст
     assert [line for line in lines if line.detail.startswith("проверка упала")] == []
     with tenant_context(tenant_id):
         async with session_scope() as session:
