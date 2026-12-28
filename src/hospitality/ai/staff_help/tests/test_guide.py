@@ -11,6 +11,7 @@ from hospitality.ai.staff_help.guide import GuideSection, parse_article
 from hospitality.ai.staff_help.tests.conftest import MEMOS_CONFIG
 from hospitality.ai.tools import staff_help_reply
 from hospitality.ai.tools.base import ConfirmationClass
+from hospitality.platform.config import TenantConfig
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 
 
@@ -59,6 +60,19 @@ def test_payment_memo_article_needs_its_own_flag() -> None:
         return {article.key for article in guide.articles_for(config)}
 
     assert keys(on=True) - keys(on=False) == {"memo_execution"}
+
+
+def test_training_articles_and_pages_need_the_training() -> None:
+    """Welcome-тренинг у отеля выключен — ни статей, ни страниц о нём модель не видит."""
+    on = MEMOS_CONFIG.model_copy(update={"mentor_welcome_enabled": True})
+
+    def seen(config: TenantConfig) -> tuple[set[str], set[str]]:
+        articles = {article.key for article in guide.articles_for(config)}
+        return articles, {p.key for p in catalog.CATALOG if catalog.hotel_allows(p, config)}
+
+    articles, pages = (more - less for more, less in zip(seen(on), seen(MEMOS_CONFIG), strict=True))
+    assert articles == {"welcome", "welcome_week", "welcome_manage"}
+    assert pages == {key for key in catalog.PAGES if key.startswith("welcome")}
 
 
 @pytest.mark.usefixtures("push_on")

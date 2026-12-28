@@ -17,18 +17,24 @@
 </{{ tag }}>
 {% endif %}
 {% endmacro %}
+{% macro manage_line() %}
+{# Менеджеру и старшему — вход на их экраны (welcome_manage.entry); сотруднику — ничего. #}
+{% if manage %}<a class="card welcome-line" href="{{ manage.href }}"><span class="welcome-dot" aria-hidden="true">{{ icon("people", 16) }}</span><span class="welcome-grow"><strong>{{ manage.title }}</strong>{% if manage.note %}<span class="hint hint-alert">{{ manage.note }}</span>{% endif %}</span>{{ icon("arrow", 18) }}</a>{% endif %}
+{% endmacro %}
 {% block content %}
 {% if not course %}
 <header class="page-head"><div class="page-head-text"><h1>Welcome-тренинг</h1></div></header>
-<section class="card empty">
+{{ manage_line() }}
+<section class="card empty" data-hint="welcome-page">
   <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("book", 22) }}</span>
   <p class="empty-title">{{ words.missing_title }}</p>
   <p class="empty-sub">{{ words.missing }}</p>
 </section>
 {% else %}
 <header class="page-head"><div class="page-head-text"><h1>{{ course.title }}</h1></div></header>
+{{ manage_line() }}
 {{ welcome.language_switch(languages, words, api) }}
-<div class="welcome-list" lang="{{ language }}">
+<div class="welcome-list" lang="{{ language }}" data-hint="welcome-page">
   {% if course.passed_at %}<p class="card notice notice-info">{{ icon("check", 20) }}<span>{{ words.passed }}</span></p>{% endif %}
   {% if onward %}<a class="btn btn-primary welcome-next" href="{{ onward }}"><span>{{ words["continue"] }}</span>{{ icon("arrow", 20) }}</a>{% endif %}
   <nav class="card" aria-label="{{ words.steps }}">{{ welcome.step_list(steps, words) }}</nav>

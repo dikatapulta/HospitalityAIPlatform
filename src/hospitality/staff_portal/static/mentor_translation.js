@@ -3,6 +3,9 @@
  * сервер (staff_portal/mentor_translation.py). Действие несёт отпечаток пары со страницы
  * (data-digest): кодекс сменился, пока она была открыта, — 409, и отметка не встаёт.
  * Удалось — страница перезагружается: состояние статьи и сводку считает сервер.
+ *
+ * Тот же лист — у Welcome-тренинга (spec 0118 §8, staff_portal/welcome_manage_course.py): там
+ * отмечают шаг, и поле тела с его ключом названо в состоянии (`key`).
  */
 (function () {
   "use strict";
@@ -11,6 +14,7 @@
   if (!state) return;
   var config = JSON.parse(state.textContent);
   var texts = config.texts;
+  var key = config.key || "article_number";
 
   var print = document.getElementById("tr-print");
   if (print) print.addEventListener("click", function () { window.print(); });
@@ -54,7 +58,7 @@
       var button = form.querySelector("button[type=submit]");
       button.disabled = true;
       var code = await send({
-        article_number: form.dataset.article,
+        [key]: form.dataset.article,
         pair_digest: form.dataset.digest,
         checked: true,
         checked_on: checkedOn,
@@ -70,7 +74,7 @@
     button.addEventListener("click", async function () {
       button.disabled = true;
       var code = await send({
-        article_number: button.dataset.article,
+        [key]: button.dataset.article,
         pair_digest: button.dataset.digest,
         checked: false
       });

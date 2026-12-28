@@ -199,6 +199,7 @@ async def test_cabinet_edit_outlives_the_next_upload(
 
         result = await upload()
         assert result.kept_positions == ("Управляющий", "Старший смены")
+        assert result.lost_positions == ()
         assert (await _person()).photo_file_id == edited.photo_file_id
         assert (await _person("Старший смены")).full_name is None
         # Должность и «с чем обращаться» новичок видит и без имени.
@@ -209,7 +210,12 @@ async def test_cabinet_edit_outlives_the_next_upload(
         ]
         assert len(fake_file_storage.keys()) == 3
         # Место ушло из курса — уходит и человек с фото, даже правленый.
-        await upload(COURSE.replace("- Управляющий | Анна Примерова | График | anna.png\n", ""))
+        gone = COURSE.replace("- Управляющий | Анна Примерова | График | anna.png\n", "")
+        result = await upload(gone)
+        assert (result.kept_positions, result.lost_positions) == (
+            ("Старший смены",),
+            ("Управляющий",),
+        )
         assert [p.position for p in await list_welcome_people()] == ["Старший смены"]
         assert len(fake_file_storage.keys()) == 2
 

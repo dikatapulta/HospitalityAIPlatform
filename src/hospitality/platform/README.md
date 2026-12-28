@@ -482,7 +482,8 @@
     password_confirmed=False, access_label=…)` / `deactivate_member(user_id, tenant_id, *,
     actor_user_id, actor=None)` — состав отеля для страницы «Сотрудники»
     (`TenantMemberView.invite_accepted_at` — когда принято приглашение учётки,
-    `staff_invites.accepted_at_by_user`, #1135). Снятие с «Менеджера» гасит его
+    `staff_invites.accepted_at_by_user`, #1135; `joined_at` — начало членства, как в `StaffContext`,
+    spec 0118 §5). Снятие с «Менеджера» гасит его
     непринятые приглашения «Менеджер», «Старший» и с местом в записках (sec#44) этого отеля (`revoke_issued_invites(…,
     tenant_id=…)`, #970, sec#20) и без `password_confirmed` отказывает `ERR-AUTH-017`
     (sec#30). Снятие и отключение пишут строку журнала от `actor` — «Снят менеджер»,

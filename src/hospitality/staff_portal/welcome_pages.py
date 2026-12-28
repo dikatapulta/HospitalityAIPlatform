@@ -21,7 +21,7 @@ from hospitality.platform.config import TenantConfig
 from hospitality.platform.files import file_response
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import mentor, pages, welcome
+from hospitality.staff_portal import mentor, pages, welcome, welcome_manage
 
 router = APIRouter(prefix="/{tenant_slug}/welcome", tags=["staff-portal"])
 
@@ -52,9 +52,16 @@ async def _page(request: Request, template: str, build: _Build) -> Response:
 
 @router.get("", response_class=HTMLResponse, summary="Welcome-тренинг: шаги (spec 0118, #1886)")
 async def course_page(request: Request, tenant_slug: str) -> Response:
-    """Список своих шагов, проверка и первая неделя; курс не загружен — так и сказано."""
+    """Список своих шагов, проверка и первая неделя; курс не загружен — так и сказано. Менеджеру
+    и старшему — ещё вход на их экраны."""
     del tenant_slug
-    return await _page(request, "welcome.html", lambda staff, _: welcome.course_context(staff))
+
+    async def build(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
+        del config
+        manage = await welcome_manage.entry(staff)
+        return {**await welcome.course_context(staff), "manage": manage}
+
+    return await _page(request, "welcome.html", build)
 
 
 @router.get("/now", include_in_schema=False)

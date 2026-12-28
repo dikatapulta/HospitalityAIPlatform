@@ -195,7 +195,11 @@ async def test_manager_sees_where_everyone_is(two_tenants: Tenants) -> None:
         assert first.user_id == started.user_id
         assert (first.due, first.steps_done, first.step_count) == (True, 1, 2)
         assert (first.current_step, first.tracks) == ("Зал", ("Зал",))
-        assert (first.task_count, first.tasks_done, first.tasks_confirmed) == (2, 1, 0)
+        assert (first.tasks_done, first.tasks_confirmed, first.tasks_waiting) == (1, 0, 1)
+        assert [(t.title, t.done_at is not None) for t in first.tasks] == [
+            ("Получил форму", True),
+            ("Прошёл по залу", False),
+        ]
         assert (first.attempt_count, first.test_passed, first.passed_at) == (0, False, None)
         assert first.started_at is not None
         assert (second.due, second.started_at, second.steps_done) == (True, None, 0)

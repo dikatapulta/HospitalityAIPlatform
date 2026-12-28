@@ -1,6 +1,6 @@
 # staff_portal · Welcome-тренинг
 
-Часть паспорта кабинета персонала (R-4, #891): курс новичка глазами сотрудника и режим новичка ([spec 0118](../../../../docs/specs/0118-mentor-welcome.md) §5, §11, #1886). Общее устройство, вход и безопасность, события, таблицы и общие файлы — [README.md](../README.md); сам курс, прогресс и тест — модуль [mentor](../../modules/mentor/README.md). Правка раздела обновляет этот файл тем же PR.
+Часть паспорта кабинета персонала (R-4, #891): курс новичка глазами сотрудника, режим новичка, экраны менеджера и старшего ([spec 0118](../../../../docs/specs/0118-mentor-welcome.md) §5, §11, §13, #1886). Общее устройство, вход и безопасность, события, таблицы и общие файлы — [README.md](../README.md); сам курс, прогресс и тест — модуль [mentor](../../modules/mentor/README.md). Правка раздела обновляет этот файл тем же PR.
 
 ## Состав
 
@@ -12,6 +12,10 @@
 | `welcome_words.py` | Слова экранов на русском и казахском; ключи и подстановки двух языков совпадают — держит тест. Меняешь русское — меняй казахское рядом | #1886 |
 | `templates/welcome*.html`, `templates/_welcome.html` | Начало, шаг, проверка, первая неделя, список шагов; общее — ход, список, вид каждой карточки (`card_view`). Текст архива — только автоэкранированием | #1886 |
 | `static/welcome.js`, `static/welcome_test.js` + `static/welcome.css` | Ход: место уходит в фоне, «дальше» — после записи, нет связи — страница на месте; «Можно или нельзя» — без сервера; проверка — вопрос, разбор, итог узлами DOM. Нижняя панель `.welcome-dock` — над панелью разделов, круглой «+» здесь нет (`shell.css`) | #1886 |
+| `welcome_manage.py` | Кого видит вошедший (`_visible`: менеджер — всех действующих, старший — своих служб) и чьё дело вправе подтвердить (`require_learner`, `require_learners` — иначе 404); «Новички» и «Первая неделя»; `entry` — вход на эти экраны со списка шагов | #1886 |
+| `welcome_manage_course.py` | «Курс», «Люди», «Перевод» — менеджеру: что загружено, слова к итогу загрузки, предупреждение об отключённой учётке с тем же именем, лист носителю | #1886 |
+| `welcome_manage_pages.py`, `welcome_manage_api.py` | Страницы и действия: право — до чтения тела, архив и фото — `read_upload_form` | #1886 |
+| `templates/welcome_manage*.html`, `templates/_welcome_manage.html` + `static/welcome_manage.js`, `static/welcome_manage.css` | Экраны менеджера; ответы сервера — только текстом. Лист, печать и отметка перевода — стили и скрипт кодекса (`mentor_translation.css`, `mentor_translation.js`: поле с ключом шага называет `key` состояния) | #1886 |
 | `shell.py` (пункт меню) | Открыт «Наставник» — тренинг вкладкой в нём (`mentor.build_page`), нет — своим пунктом | #1886 |
 
 ## Маршруты
@@ -22,6 +26,10 @@
   где остановился; `…/photos/{file_id}` — фото курса или человека (`private`), чужой файл — 404.
 - `POST /staff/{tenant_slug}/api/welcome/tracks`, `…/steps/{step_key}/card` и `…/finish`, `…/test` и `…/test/answer`,
   `…/tasks/{task_key}`, `…/language`.
+- Менеджеру — `GET …/welcome/manage`, `…/manage/course`, `…/people`, `…/translation`; старшему и менеджеру —
+  `…/manage/week`.
+- `POST …/api/welcome/manage/assign`, `…/since`, `…/course` (архив), `…/people/{id}` (имя и фото), `…/people/{id}/clear`,
+  `…/translation` — менеджеру; `…/tasks/{user_id}/{task_key}` — ещё и старшему службы новичка.
 
 ## Изменить
 
@@ -31,5 +39,5 @@
 
 ## Проверка
 
-`staff_portal/tests/test_welcome.py` — сервер; `tests/browser/test_welcome.py` — путь новичка на телефоне с обрывом
-связи. Глазами — staging: заведите сотрудника после выкладки и войдите под ним; курс — выдуманный (`tools/demo_welcome.py`).
+`staff_portal/tests/test_welcome.py` и `test_welcome_manage.py` — сервер; `tests/browser/test_welcome.py` — путь новичка
+на телефоне с обрывом связи, `tests/browser/test_welcome_manage.py` — путь менеджера. Глазами — staging: заведите сотрудника после выкладки и войдите под ним; курс — выдуманный (`tools/demo_welcome.py`).

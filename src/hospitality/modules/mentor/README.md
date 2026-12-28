@@ -36,7 +36,7 @@
 шаги из карточек с фото, тест в конце, дела первой недели. Курс загружает менеджер архивом, модели
 здесь нет, и раздел не зависит ни от кодекса, ни от `mentor_enabled`: флаг свой —
 `TenantConfig.mentor_welcome_enabled`. Файлы — `welcome_*.py`, экраны сотрудника —
-`staff_portal/welcome.py`; экранов менеджера пока нет (PR 3 спеки).
+`staff_portal/welcome.py`, менеджера и старшего — `staff_portal/welcome_manage.py`.
 
 Модуль о модели не знает: поиск принимает готовый вектор, запись диалога — готовый текст.
 Эмбеддинги, промпты и поток ответа — композиционный слой `ai/mentor/` (ADR-023), права и экраны
@@ -77,7 +77,7 @@
 | `welcome_progress.py` | Кому показывать, назначение, дорожка, шаг и карточка, где остановился |
 | `welcome_show.py` | Карточки шага глазами сотрудника: фото, люди на местах, что из этого своё, и один человек на строку «С чем вы пришли» |
 | `welcome_quiz.py`, `welcome_week.py`, `welcome_overview.py` | Тест без модели; дела первой недели и подтверждение; где новички — менеджеру |
-| `welcome_translations.py`, `welcome_schemas.py` | Проверка казахского текста шага — отметка spec 0116 §4 (`translations.store_check`); схемы границ |
+| `welcome_translations.py`, `welcome_schemas.py` | Проверка казахского текста шага — отметка spec 0116 §4 (`translations.store_check`) и лист носителю строка к строке; схемы границ |
 | `schemas.py` | `CodexFile`, `CodexArticleDraft/Read` (`full_text` — статья, как её видят поиск и модель), `CodexInfo`, `ConversationRead` (`history` — не пересказанное в резюме), `NewMentorMessage`, `QuizCounts` / `ChapterQuizStats` / `UserQuizStats`, `ExamAttemptRead` (`answered`, `turn`, `finished`; `assignment_id` пуст — экзамен для себя), `ExamAssignmentRead` (`is_for(service_keys)`) и `ExamChapterRef`, `IdeaRead` (`sent`) |
 | `api.py` | Публичный интерфейс (единственная точка входа извне) |
 | `erased_staff.py` | `delete_erased_staff_learning(user_ids)` — диалоги «Спросить», «Тренировка» и «Урок дня», оценки, экзамены, отметки «Неточность», расписание и дни уроков, выбор языка занятия и прогресс Welcome-тренинга стёртых учёток удаляются; идеи остаются ([spec 0105](../../../../docs/specs/0105-erased-staff-anonymization.md) §2.2; зовёт `channels/common/retention_staff.py`) |
@@ -213,8 +213,8 @@
 - **Welcome-тренинг** (spec 0118). Сотрудника передаёт кабинет — `WelcomeLearner(user_id, service_keys,
   joined_at)`; курса нет — `ERR-MENTOR-012`, шага, дела или вопроса уже нет — `ERR-MENTOR-013`.
   - `replace_welcome_course(archive, *, service_names, uploaded_by_user_id) -> WelcomeUpload` — заменить
-    курс; `service_names` — службы отеля, ключ → название; автор пуст у сида. `get_welcome_course()` —
-    курс и настройки.
+    курс; `service_names` — службы отеля, ключ → название; автор пуст у сида. В итоге — чья правка кабинета
+    осталась (`kept_positions`) и чья пропала (`lost_positions`). `get_welcome_course()` — курс и настройки.
   - `list_welcome_people()`, `edit_welcome_person(id, WelcomePersonEdit, *, photo, edited_by_user_id)`,
     `clear_welcome_person(id, …)` — люди карточек; `read_welcome_photo(file_id) -> StoredFile` — только
     фото курса, чужой файл узла — 404.
@@ -229,9 +229,10 @@
     раз отдаёт тот же разбор.
   - `mark_welcome_task(learner, key, *, done)`, `confirm_welcome_task(learner, key, *, confirmed,
     actor_user_id)` — кто вправе подтверждать, решает кабинет; себе — нельзя.
-  - `welcome_overview(learners) -> list[WelcomeLearnerSummary]` — строка на каждого, в том же порядке.
-  - `welcome_translations()`, `mark_welcome_translation(unit, *, digest, …)` — проверка казахского;
-    снимает `unmark_translation(digest)`.
+  - `welcome_overview(learners) -> list[WelcomeLearnerSummary]` — строка на каждого, в том же порядке; дела
+    первой недели — по-русски, с отметками (`tasks`).
+  - `welcome_translations()`, `mark_welcome_translation(unit, *, digest, …)` — проверка казахского: лист строка
+    к строке (`lines`, `LineRole`) и `numbers_differ`; снимает `unmark_translation(digest)`.
 - `delete_expired_mentor_texts(*, created_before)` — реплики, резюме, вопросы «Без ответа» и
   черновики идей старше границы (`unanswered_deleted` — счётчик вопросов), дни «Урока дня» старше 30 дней (`lesson_days_deleted`), отправленные идеи — старше `IDEA_RETENTION_DAYS` (365) от `sent_at` вместе с
   разговором (зовёт `channels/common/retention.py`, срок реплик — как у текстов гостя,

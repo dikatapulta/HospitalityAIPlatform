@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import datetime
 
 from sqlalchemy import case, func, select
@@ -241,6 +241,27 @@ def step_states(mine: LearnerCourse) -> tuple[WelcomeStepState, ...]:
     return tuple(states)
 
 
+def task_states(
+    mine: LearnerCourse, marks: Mapping[str, MentorWelcomeTask]
+) -> tuple[WelcomeTaskState, ...]:
+    """Дела первой недели сотрудника по порядку курса; `marks` — его отметки по ключу дела."""
+    in_kazakh = mine.in_kazakh(WEEK_UNIT)
+    tasks: list[WelcomeTaskState] = []
+    for task in mine.tasks:
+        mark = marks.get(task.key)
+        tasks.append(
+            WelcomeTaskState(
+                key=task.key,
+                title=(in_kazakh and task.title_kk) or task.title,
+                day=task.day,
+                done_at=None if mark is None else mark.done_at,
+                confirmed_at=None if mark is None else mark.confirmed_at,
+                confirmed_by_user_id=None if mark is None else mark.confirmed_by_user_id,
+            )
+        )
+    return tuple(tasks)
+
+
 async def _read(session: AsyncSession, learner: WelcomeLearner) -> WelcomeRead:
     mine = await load_learner(session, learner)
     attempts = await session.execute(
@@ -258,20 +279,6 @@ async def _read(session: AsyncSession, learner: WelcomeLearner) -> WelcomeRead:
             select(MentorWelcomeTask).where(MentorWelcomeTask.user_id == learner.user_id)
         )
     }
-    week_in_kazakh = mine.in_kazakh(WEEK_UNIT)
-    tasks: list[WelcomeTaskState] = []
-    for task in mine.tasks:
-        mark = marks.get(task.key)
-        tasks.append(
-            WelcomeTaskState(
-                key=task.key,
-                title=(week_in_kazakh and task.title_kk) or task.title,
-                day=task.day,
-                done_at=None if mark is None else mark.done_at,
-                confirmed_at=None if mark is None else mark.confirmed_at,
-                confirmed_by_user_id=None if mark is None else mark.confirmed_by_user_id,
-            )
-        )
     question_count = len(questions_of(mine.steps))
     images = await course_images(session)
     return WelcomeRead(
@@ -296,7 +303,7 @@ async def _read(session: AsyncSession, learner: WelcomeLearner) -> WelcomeRead:
             passed=any(passed for _, passed in results),
             last_percent=results[0][0] if results else None,
         ),
-        tasks=tuple(tasks),
+        tasks=task_states(mine, marks),
         started_at=None if mine.row is None else mine.row.started_at,
         passed_at=None if mine.row is None else mine.row.passed_at,
     )

@@ -92,6 +92,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("welcome.css", _CSS, "welcome_css_version"),
     ("welcome.js", _JS, "welcome_js_version"),
     ("welcome_test.js", _JS, "welcome_test_js_version"),
+    # Экраны менеджера и старшего (spec 0118 §13): новички, дела, курс, люди, перевод.
+    ("welcome_manage.css", _CSS, "welcome_manage_css_version"),
+    ("welcome_manage.js", _JS, "welcome_manage_js_version"),
     ("ideas.js", _JS, "ideas_js_version"),
     # «Служебные записки» (spec 0077 §4): ключ устройства, «Моя подпись», плашка о привязке.
     ("passkey.js", _JS, "passkey_js_version"),

@@ -35,7 +35,7 @@ NAV_TITLE: Final = "Welcome-тренинг"
 START_TITLE: Final = "Начать обучение"
 CONTINUE_TITLE: Final = "Продолжить обучение"
 # Контекст без даты членства собран не из базы — такой сотрудник не новичок.
-_LONG_AGO: Final = datetime(2000, 1, 1, tzinfo=UTC)
+LONG_AGO: Final = datetime(2000, 1, 1, tzinfo=UTC)
 
 _Status = mentor_api.StepStatus
 
@@ -66,7 +66,7 @@ def learner_of(staff: StaffContext) -> mentor_api.WelcomeLearner:
     return mentor_api.WelcomeLearner(
         user_id=staff.user_id,
         service_keys=staff.service_keys,
-        joined_at=staff.joined_at or _LONG_AGO,
+        joined_at=staff.joined_at or LONG_AGO,
     )
 
 

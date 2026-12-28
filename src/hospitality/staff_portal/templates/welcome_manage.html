@@ -1,0 +1,86 @@
+{# Welcome-тренинг → «Новички» (spec 0118 §13; #1886) — только менеджеру. Контекст —
+   welcome_manage.newcomers_context. Контракт static/welcome_manage.js: form[data-manage-since] —
+   поле since; form[data-manage-assign] — галочки user_ids; [data-manage-learner] (user_id) —
+   внутри form[data-manage-tracks] с галочками track и кнопка [data-manage-unassign]. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Новички — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">
+<link rel="stylesheet" href="/staff/static/welcome_manage.css?v={{ welcome_manage_css_version }}">
+<script src="/staff/static/welcome_manage.js?v={{ welcome_manage_js_version }}" defer></script>{% endblock %}
+{% block page_class %} page-welcome page-welcome-manage{% endblock %}
+{% block brand %}Новички · {{ tenant_name }}{% endblock %}
+{% macro tracks_form(row, submit) %}
+<form data-manage-tracks>
+  {% for place, legend in ((false, "Кем работает"), (true, "Где работает")) %}
+  {% set own = row.options | selectattr("place", "equalto", place) | list %}
+  {% if own %}
+  <fieldset class="field"><legend>{{ legend }}</legend>
+    <div class="chips choice-chips">{% for option in own %}<label class="chip"><input type="checkbox" name="track" value="{{ option.name }}"{% if option.on %} checked{% endif %}>{{ option.name }}</label>{% endfor %}</div>
+  </fieldset>
+  {% endif %}
+  {% endfor %}
+  <p class="hint">Ничего не отмечено — только общие шаги.</p>
+  <button type="submit" class="btn btn-secondary">{{ submit }}</button>
+</form>
+{% endmacro %}
+{% macro learner(row, going) %}
+<details class="card manage-row" data-manage-learner="{{ row.user_id }}">
+  <summary>
+    <span class="welcome-grow"><strong>{{ row.name }}</strong>
+      {% if row.services %}<span class="hint">{{ row.services }}</span>{% endif %}
+      <span>{{ row.progress }}</span>
+      {% if row.week %}<span class="hint">{{ row.week }}</span>{% endif %}
+      {% if row.missing %}<span class="hint hint-alert">{{ row.missing }}</span>{% endif %}
+    </span>
+    {% if row.waiting %}<span class="badge badge-overdue">ждёт вас</span>{% endif %}
+    {{ icon("chevron-down", 20) }}
+  </summary>
+  <div class="manage-body">
+    {% if row.tracks %}<p>Видит шаги: <b>{{ row.tracks }}</b></p>{% endif %}
+    {% if row.options %}{{ tracks_form(row, "Сохранить") }}{% endif %}
+    <div class="manage-actions">
+      {% if row.waiting %}<a class="btn btn-secondary" href="{{ week_href }}#learner-{{ row.user_id }}">Подтвердить дела</a>{% endif %}
+      {% if going %}<button type="button" class="btn btn-quiet" data-manage-unassign>Снять тренинг</button>{% endif %}
+    </div>
+  </div>
+</details>
+{% endmacro %}
+{% block content %}
+{% import "_welcome_manage.html" as head with context %}
+{{ head.header() }}
+{% if not course %}{{ head.no_course("welcome-newcomers") }}{% else %}
+<div class="welcome-list" data-hint="welcome-newcomers">
+  <section class="card">
+    <form class="manage-since" data-manage-since>
+      <div class="field">
+        <label for="manage-since">Показывать новым с</label>
+        <input type="date" id="manage-since" name="since" value="{{ since }}">
+      </div>
+      <button type="submit" class="btn btn-secondary">Сохранить</button>
+    </form>
+    <p class="hint">Кто впервые войдёт в кабинет с этого дня, тому тренинг откроется сам. Даты нет — только тем, кому вы его назначите.</p>
+  </section>
+  <h2 class="section-title">Проходят{% if groups.due %} · {{ groups.due | length }}{% endif %}</h2>
+  {% for row in groups.due %}{{ learner(row, true) }}{% else %}<p class="hint">Сейчас никто не проходит тренинг.</p>{% endfor %}
+  {% if groups.passed %}
+  <h2 class="section-title">Прошли · {{ groups.passed | length }}</h2>
+  {% for row in groups.passed %}{{ learner(row, false) }}{% endfor %}
+  {% endif %}
+  {% if groups.rest %}
+  <h2 class="section-title">Назначить тренинг</h2>
+  <form class="card manage-assign" data-manage-assign>
+    <p class="hint">Отмеченным тренинг откроется при следующем входе в кабинет.</p>
+    <div class="manage-people">
+      {% for row in groups.rest %}
+      <label class="check"><input type="checkbox" name="user_ids" value="{{ row.user_id }}">
+        <span class="welcome-grow"><strong>{{ row.name }}</strong><span class="hint">{{ row.services }}{% if row.started %}{% if row.services %} · {% endif %}{{ row.progress }}{% endif %}</span></span>
+      </label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="btn btn-primary">Назначить отмеченным</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
