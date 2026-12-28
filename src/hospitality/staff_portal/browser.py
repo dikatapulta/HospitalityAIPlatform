@@ -63,13 +63,23 @@ PAGE_HEADERS: Final[dict[str, str]] = {
     "Referrer-Policy": "strict-origin",
 }
 # Единственное послабление — картинки ещё и `blob:`, собранные скриптом страницы
-# (`URL.createObjectURL`). Только три страницы: «Товары и меню» (spec 0038 PR 7,
-# `catalog_photo.js` — фото до загрузки), демо «Забытые вещи» (#604,
-# `demo_lost_found.js` — фото не покидает браузер) и печать записки с вложениями (#1879,
-# `memo_print_files.js` — листы приложений). blob-адрес создаёт только
+# (`URL.createObjectURL`). Только «Товары и меню» (spec 0038 PR 7, `catalog_photo.js` — фото
+# до загрузки) и демо «Забытые вещи» (#604, `demo_lost_found.js` — фото не покидает браузер);
+# у печати записки с вложениями — своя строка ниже. blob-адрес создаёт только
 # скрипт самой страницы, а скрипт по-прежнему — только файл `/staff/static`;
 # inline и чужие источники закрыты, как везде.
 PHOTO_PREVIEW_PAGE_CSP: Final = "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'"
+
+# Образец подписи с фото (spec 0077 §4.1) лежит в самой странице `data:`-картинкой: отдельного
+# адреса, по которому подпись можно скачать, нет. Только «Моя подпись», карточка записки и её
+# печатный лист; скрипты и остальное закрыты, как везде.
+SIGNATURE_PAGE_CSP: Final = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+
+# Печать записки с вложениями (#1879): на одной странице и листы приложений, которые собрал
+# `memo_print_files.js` (`blob:`), и подписи с фото (`data:`) — нужны оба послабления сразу.
+SIGNATURE_AND_FILES_PAGE_CSP: Final = (
+    "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'"
+)
 
 # Код каталога ошибок (docs/runbooks/errors.md, R-8): JSON-действие кабинета
 # отклонено CSRF-щитом (не-JSON Content-Type, нет Origin или он чужой).
