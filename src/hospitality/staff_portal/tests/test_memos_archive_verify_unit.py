@@ -23,7 +23,6 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
-from webauthn.registration.generate_registration_options import default_supported_pub_key_algs
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_confirm import (
@@ -31,6 +30,7 @@ from hospitality.platform.staff_confirm import (
     _challenge,
     content_sha256,
 )
+from hospitality.platform.staff_passkey_binding import SUPPORTED_KEY_ALGORITHMS
 from hospitality.platform.staff_passkeys import PasskeyRevokeReason
 from hospitality.staff_portal import memos_archive_verify as verify
 from hospitality.staff_portal import memos_texts as texts
@@ -248,8 +248,8 @@ def test_password_disowned_and_unanswered() -> None:
 
 
 def test_every_algorithm_the_cabinet_accepts_is_checked() -> None:
-    """Библиотека начала предлагать новый алгоритм — проверка обязана его уметь."""
-    assert {int(algorithm) for algorithm in default_supported_pub_key_algs} == {
+    """Кабинет начал привязывать ключи с новым алгоритмом — проверка обязана его уметь."""
+    assert {int(algorithm) for algorithm in SUPPORTED_KEY_ALGORITHMS} == {
         verify.ES256,
         verify.EDDSA,
         verify.RS256,
@@ -380,7 +380,7 @@ def test_memo_without_signers_is_issued() -> None:
     memo = _with_acks(memo, [READER], [(READER, None)])
     assert not verify.roster_problems(memo)
     assert verify.outcome(memo) == "issued"
-    ack = {**memo["acknowledgements"][0], "parts": [], "proof": None, "device": None}
+    ack: Row = {**memo["acknowledgements"][0], "parts": [], "proof": None, "device": None}
     assert verify.check_signature(memo, ack, empty=verify.NOT_MARKED).answer == verify.NOT_MARKED
 
 

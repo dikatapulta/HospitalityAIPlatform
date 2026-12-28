@@ -16,7 +16,8 @@
 и файл без записи импортировался снаружи при зелёном `lint-imports` (к #328 таких
 набралось десять). Тесты ниже сверяют список с каталогами `modules/` в обе стороны
 и проверяют, что каждый доменный модуль стоит в `source_modules` (сосед не лезет
-в чужие внутренности, FOUNDATION §5.1).
+в чужие внутренности, FOUNDATION §5.1), а `allowed_imports` открывает модулю только
+свои внутренности.
 
 Канон теста: строгая типизация, без сети и БД — только чтение файлов репозитория.
 """
@@ -192,9 +193,7 @@ def test_every_module_internal_is_forbidden_by_module_internals_contract() -> No
 def test_every_domain_module_is_a_source_of_module_internals_contract() -> None:
     """Каждый доменный модуль стоит в source_modules контракта 5 (§5.1, #328).
 
-    Сосед-модуль входит в чужой модуль только через api.py. Свои внутренности
-    модулю доступны: пару «модуль → его же подмодуль» import-linter пропускает
-    как перекрытие source и forbidden.
+    Сосед-модуль входит в чужой модуль только через api.py.
     """
     domain_modules = _discover_domain_modules()
     assert "requests" in domain_modules, (
@@ -210,6 +209,27 @@ def test_every_domain_module_is_a_source_of_module_internals_contract() -> None:
         f"запрещает соседям лезть во внутренности модулей: {missing} нет в "
         "source_modules (pyproject.toml). Добавьте каждый как "
         f"'{_MODULES_PREFIX}<модуль>'."
+    )
+
+
+def test_module_internals_contract_allows_only_own_internals() -> None:
+    """allowed_imports контракта 5 — ровно по строке «модуль → он сам» на доменный модуль.
+
+    С 2.18 import-linter проверяет и импорты внутри модуля: новый модуль без строки не
+    проходит lint-imports. Строка шире своей (чужой модуль, `modules.**`) открыла бы
+    соседу внутренности молча, поэтому сверка — на равенство.
+    """
+    expected = {
+        f"{_MODULES_PREFIX}{name}.** -> {_MODULES_PREFIX}{name}.**"
+        for name in _discover_domain_modules()
+    }
+    allowed = set(_load_module_internals_contract()["allowed_imports"])
+
+    assert allowed == expected, (
+        "allowed_imports контракта 5 import-linter (pyproject.toml) расходится с modules/: "
+        f"не хватает {sorted(expected - allowed)}, лишние {sorted(allowed - expected)}. Нужна "
+        f"ровно одна строка на модуль: '{_MODULES_PREFIX}<модуль>.** -> "
+        f"{_MODULES_PREFIX}<модуль>.**'."
     )
 
 

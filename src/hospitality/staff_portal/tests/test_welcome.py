@@ -43,6 +43,7 @@ pytestmark = pytest.mark.usefixtures("fake_file_storage")
 
 
 async def _configure(tenant_id: uuid.UUID, **fields: Any) -> None:
+    values: dict[str, Any] = {"mentor_welcome_enabled": True, **fields}
     async with platform_session_scope() as session:
         await store_tenant_config(
             session,
@@ -51,7 +52,7 @@ async def _configure(tenant_id: uuid.UUID, **fields: Any) -> None:
                 profile=HotelProfile(city="Almaty", country_code="KZ"),
                 timezone="Asia/Almaty",
                 default_language="ru",
-                **({"mentor_welcome_enabled": True} | fields),
+                **values,
             ),
         )
 

@@ -34,6 +34,7 @@ from webauthn import (
     verify_registration_response,
 )
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.cose import COSEAlgorithmIdentifier
 from webauthn.helpers.structs import (
     AuthenticatorAttachment,
     AuthenticatorSelectionCriteria,
@@ -73,6 +74,16 @@ DEFAULT_DEVICE_LABEL: Final = "Устройство"
 MAX_CREDENTIAL_JSON_LENGTH: Final = 16_384
 
 _RP_NAME: Final = "Necturn"
+
+# Алгоритмы ключа, с которыми устройство привязывается, — свой список, а не умолчание
+# `webauthn`: её обновление добавляет новые (3.1.0 — ES384), а `проверка.py` уже скачанных
+# архивов записок их не знает и назвала бы настоящую подпись поддельной (spec 0088 §4.1).
+# Новый алгоритм — сначала в `staff_portal/memos_archive_verify.py`, потом сюда.
+SUPPORTED_KEY_ALGORITHMS: Final = (
+    COSEAlgorithmIdentifier.EDDSA,
+    COSEAlgorithmIdentifier.ECDSA_SHA_256,
+    COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256,
+)
 
 # Закрытые словари названия устройства: (признак в User-Agent, название). Порядок
 # важен — первый совпавший признак: в строке Edge есть «Chrome/» и «Safari/».
@@ -175,6 +186,7 @@ async def begin_binding(
             user_verification=UserVerificationRequirement.REQUIRED,
         ),
         exclude_credentials=[PublicKeyCredentialDescriptor(id=key.credential_id) for key in keys],
+        supported_pub_key_algs=list(SUPPORTED_KEY_ALGORITHMS),
     )
     state = {"challenge": bytes_to_base64url(challenge), "session_id": str(staff.session_id)}
     if not await put_ceremony(_binding_key(staff), state):
@@ -221,6 +233,7 @@ async def finish_binding(
             expected_rp_id=rp.rp_id,
             expected_origin=rp.origin,
             require_user_verification=True,
+            supported_pub_key_algs=list(SUPPORTED_KEY_ALGORITHMS),
         )
     except Exception as exc:  # любой ответ, не прошедший разбор или проверку, — отказ
         logger.warning("staff.passkey_response_invalid", error_type=type(exc).__name__)

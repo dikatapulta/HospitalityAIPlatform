@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import Final, cast
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -60,7 +60,7 @@ async def course_row(session: AsyncSession, *, lock: bool = False) -> MentorWelc
     query = select(MentorWelcomeCourse)
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
-    return cast("MentorWelcomeCourse | None", await session.scalar(query))
+    return await session.scalar(query)
 
 
 async def require_course(
@@ -158,7 +158,7 @@ async def load_learner(session: AsyncSession, learner: WelcomeLearner) -> Learne
 async def learner_row(session: AsyncSession, user_id: uuid.UUID) -> MentorWelcomeLearner | None:
     query = select(MentorWelcomeLearner).where(MentorWelcomeLearner.user_id == user_id)
     query = query.execution_options(populate_existing=True)  # как `load_learner`
-    return cast("MentorWelcomeLearner | None", await session.scalar(query))
+    return await session.scalar(query)
 
 
 async def checked_units(session: AsyncSession, course: WelcomeCourse) -> frozenset[str]:

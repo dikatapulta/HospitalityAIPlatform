@@ -349,7 +349,7 @@ async def _find_open(
     )
     if for_update:
         statement = statement.with_for_update()
-    return cast("RoomTurnover | None", await session.scalar(statement))
+    return await session.scalar(statement)
 
 
 async def _get_or_raise(

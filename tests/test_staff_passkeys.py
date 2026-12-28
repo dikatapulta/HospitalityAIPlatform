@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Iterator
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from webauthn.helpers import encode_cbor
 
 from hospitality.integrations.web_push import FakeWebPushAdapter
 from hospitality.platform import staff_passkeys, staff_push
@@ -48,6 +49,7 @@ from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.ports.web_push import b64url_encode, set_web_push, web_push_or_none
 from hospitality.shared.tenancy import tenant_context
+from hospitality.staff_portal import memos_archive_verify as archive_verify
 from tests.conftest import FakeRateLimitRedis
 from tests.passkey_authenticator import (
     ANDROID_PHONE_UA,
@@ -148,6 +150,30 @@ async def test_binding_stores_key_and_tells_owner(
     assert payload["title"] == BOUND_PUSH_TITLE
     assert "iPhone · Safari" in payload["body"] and "Это не я" in payload["body"]
     assert payload["url"] == NOTICE_URL
+
+
+class _Es384Authenticator(SoftAuthenticator):
+    """Устройство с ключом ES384 (P-384): `webauthn` с 3.1.0 принимает его по умолчанию."""
+
+    def _cose_public_key(self) -> bytes:
+        numbers = ec.generate_private_key(ec.SECP384R1()).public_key().public_numbers()
+        x, y = numbers.x.to_bytes(48, "big"), numbers.y.to_bytes(48, "big")
+        return encode_cbor({1: 2, 3: -35, -1: 2, -2: x, -3: y})
+
+
+async def test_only_algorithms_the_archive_checks_are_bound(tenant: Tenant) -> None:
+    """Устройству предложены ровно те алгоритмы, что знает `проверка.py` архива записок;
+    ключ с другим не привязывается, даже если его умеет библиотека (ревью PR #1893)."""
+    member = await _member(tenant)
+    options = await begin_binding(
+        member.context, PASSWORD, client_ip=IP, device_token=None, user_agent=IPHONE_SAFARI_UA
+    )
+    offered = [param["alg"] for param in json.loads(options)["pubKeyCredParams"]]
+    assert offered == [archive_verify.EDDSA, archive_verify.ES256, archive_verify.RS256]
+
+    code, reason = await _refusal(_bind(member, _Es384Authenticator()))
+    assert (code, reason) == (ERR_AUTH_PASSKEY_BINDING, "invalid")
+    assert await list_passkeys(member.context.user_id) == []
 
 
 @pytest.mark.parametrize("user_agent", COMPUTER_UAS)
