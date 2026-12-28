@@ -19,7 +19,11 @@ from hospitality.modules.mentor.welcome_models import (
     MentorWelcomeStep,
     MentorWelcomeTask,
 )
-from hospitality.modules.mentor.welcome_progress import is_newcomer, step_states
+from hospitality.modules.mentor.welcome_progress import (
+    is_newcomer,
+    step_states,
+    task_states,
+)
 from hospitality.modules.mentor.welcome_schemas import (
     StepStatus,
     WelcomeLearner,
@@ -34,7 +38,7 @@ async def welcome_overview(learners: Sequence[WelcomeLearner]) -> list[WelcomeLe
     ids = [learner.user_id for learner in learners]
     steps: dict[uuid.UUID, dict[str, MentorWelcomeStep]] = defaultdict(dict)
     attempts: dict[uuid.UUID, list[bool]] = defaultdict(list)
-    tasks: dict[uuid.UUID, dict[str, bool]] = defaultdict(dict)
+    tasks: dict[uuid.UUID, dict[str, MentorWelcomeTask]] = defaultdict(dict)
     async with session_scope() as session:
         row, course = await require_course(session)
         rows = {
@@ -56,7 +60,7 @@ async def welcome_overview(learners: Sequence[WelcomeLearner]) -> list[WelcomeLe
         for mark in await session.scalars(
             select(MentorWelcomeTask).where(MentorWelcomeTask.user_id.in_(ids))
         ):
-            tasks[mark.user_id][mark.task_key] = mark.confirmed_at is not None
+            tasks[mark.user_id][mark.task_key] = mark
     result: list[WelcomeLearnerSummary] = []
     for learner in learners:
         found = rows.get(learner.user_id)
@@ -73,11 +77,6 @@ async def welcome_overview(learners: Sequence[WelcomeLearner]) -> list[WelcomeLe
             checked=frozenset(),
         )
         states = step_states(mine)
-        marks = [
-            tasks[learner.user_id][task.key]
-            for task in mine.tasks
-            if task.key in tasks[learner.user_id]
-        ]
         passed_at = None if found is None else found.passed_at
         newcomer = is_newcomer(
             learner,
@@ -99,9 +98,7 @@ async def welcome_overview(learners: Sequence[WelcomeLearner]) -> list[WelcomeLe
                 attempt_count=len(attempts[learner.user_id]),
                 test_passed=any(attempts[learner.user_id]),
                 passed_at=passed_at,
-                task_count=len(mine.tasks),
-                tasks_done=len(marks),
-                tasks_confirmed=sum(marks),
+                tasks=task_states(mine, tasks[learner.user_id]),
             )
         )
     return result

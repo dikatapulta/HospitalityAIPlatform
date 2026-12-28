@@ -133,6 +133,8 @@ class TenantMemberView(BaseModel):
     memo_stage_required: bool = False
     # Отметка «Руководство» (spec 0077 §6, #1394); действует только у `senior`.
     memo_leadership: bool = False
+    # Начало членства в этом отеле — как `StaffContext.joined_at` (spec 0118 §5).
+    joined_at: datetime | None = None
 
 
 def _member_not_found(user_id: uuid.UUID) -> AppError:
@@ -248,6 +250,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             memo_stage=membership.memo_stage,
             memo_stage_required=membership.memo_stage_required,
             memo_leadership=membership.memo_leadership,
+            joined_at=membership.created_at,
         )
         for membership, user in rows
     ]

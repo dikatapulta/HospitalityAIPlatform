@@ -207,6 +207,7 @@ from hospitality.modules.mentor.welcome_quiz import (
     start_welcome_test,
 )
 from hospitality.modules.mentor.welcome_schemas import (
+    LineRole,
     StepStatus,
     WelcomeAnswer,
     WelcomeCardRead,
@@ -218,6 +219,7 @@ from hospitality.modules.mentor.welcome_schemas import (
     WelcomeRead,
     WelcomeStepRead,
     WelcomeStepState,
+    WelcomeTaskState,
     WelcomeTestRead,
     WelcomeTranslation,
     WelcomeUpload,
@@ -401,6 +403,7 @@ __all__ = [
     "answer_welcome_question",
     "start_welcome_test",
     "StepStatus",
+    "LineRole",
     "WelcomeAnswer",
     "WelcomeCardRead",
     "WelcomeCourseRead",
@@ -411,6 +414,7 @@ __all__ = [
     "WelcomeRead",
     "WelcomeStepRead",
     "WelcomeStepState",
+    "WelcomeTaskState",
     "WelcomeTestRead",
     "WelcomeTranslation",
     "WelcomeUpload",

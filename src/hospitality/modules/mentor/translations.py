@@ -123,13 +123,15 @@ def numbers_differ(article: CodexArticleDraft) -> bool:
     """Числа в русском и казахском тексте (название, текст, источник) — не одни и те же.
     Номера пунктов не в счёт: их число сверяет `point_shape`."""
 
-    def numbers(*texts: str | None) -> list[int]:
-        plain = (_NUMBERING.sub("", text or "") for text in texts)
-        return sorted(int(n) for text in plain for n in _NUMBER.findall(text))
-
-    return numbers(article.title, article.body, article.source) != numbers(
+    return numbers_in(article.title, article.body, article.source) != numbers_in(
         article.title_kk, article.body_kk, article.source_kk
     )
+
+
+def numbers_in(*texts: str | None) -> list[int]:
+    """Числа текстов по возрастанию, без номеров пунктов в начале строки."""
+    plain = (_NUMBERING.sub("", text or "") for text in texts)
+    return sorted(int(n) for text in plain for n in _NUMBER.findall(text))
 
 
 def paragraphs_differ(article: CodexArticleDraft) -> bool:
