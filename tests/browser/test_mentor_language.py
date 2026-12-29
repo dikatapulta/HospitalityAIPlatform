@@ -56,12 +56,21 @@ CHECKED = _frames(
     ),
 )
 # Ход «Тренировки» — из очереди `__replies`, остальное (`/language`, `/flags`) — серверу.
+# Ответ `/language` — ещё и в sessionStorage: страница после него перечитывается (`_switch`).
 FETCH = """
   window.__replies = [];
   window.__flags = [];
   const realFetch = window.fetch;
+  const chooseLanguage = async (url, options) => {
+    const note = (text) => sessionStorage.setItem("__language", `${options.body} → ${text}`);
+    note("ответа нет");
+    const response = await realFetch(url, options);
+    note(`${response.status} ${await response.clone().text()}`);
+    return response;
+  };
   window.fetch = async (url, options) => {
     if (String(url).endsWith("/flags")) window.__flags.push(JSON.parse(options.body));
+    if (String(url).endsWith("/api/mentor/language")) return chooseLanguage(url, options);
     if (!String(url).includes("/api/mentor/quiz/")) return realFetch(url, options);
     return new Response(window.__replies.shift(),
       { headers: { "Content-Type": "text/event-stream" } });
@@ -107,6 +116,20 @@ def _text(selector: str) -> str:
     return f'document.querySelector("{selector}").textContent'
 
 
+def _switch(tab: Tab, language: str, done: str) -> None:
+    """Сменить язык и дождаться `done`; не дождались — в ошибке ответ сервера и подсказка."""
+    tab.eval('sessionStorage.removeItem("__language"); 1')
+    tab.tap(f'#mentor-language [data-language="{language}"]')
+    try:
+        tab.wait(done)
+    except AssertionError as error:
+        answer = tab.eval('sessionStorage.getItem("__language")') or "запрос не ушёл"
+        hint = tab.eval('document.querySelector("#mentor-language-hint")?.textContent')
+        raise AssertionError(
+            f"{error}\nPOST …/mentor/language: {answer}\n#mentor-language-hint: {hint!r}"
+        ) from error
+
+
 def test_employee_switches_to_kazakh(tab: Tab, kazakh_hotel: Live) -> None:
     live = kazakh_hotel
     tab.init_script(FETCH)
@@ -118,8 +141,7 @@ def test_employee_switches_to_kazakh(tab: Tab, kazakh_hotel: Live) -> None:
         if tab.eval('Boolean(document.querySelector("#mentor-language"))'):
             break
         tab.sleep(1)
-    tab.tap('#mentor-language [data-language="kk"]')
-    tab.wait(f"{_text('.mentor-hello h2')} === {json.dumps(QUIZ[KK]['hello_title'])}")
+    _switch(tab, "kk", f"{_text('.mentor-hello h2')} === {json.dumps(QUIZ[KK]['hello_title'])}")
     pressed = '#mentor-language [aria-pressed="true"]'
     assert tab.eval(f"document.querySelector('{pressed}').dataset.language") == "kk"
 
@@ -150,5 +172,4 @@ def test_employee_switches_to_kazakh(tab: Tab, kazakh_hotel: Live) -> None:
     tab.wait('Boolean(document.querySelector("#st-1"))')
     assert tab.eval(_text("#st-1 h5 a")) == "1-бап."
     assert tab.eval(_text("#st-2 h5 a")) == "Статья 2."
-    tab.tap('#mentor-language [data-language="ru"]')
-    tab.wait(f'{_text("#st-1 h5 a")} === "Статья 1."')
+    _switch(tab, "ru", f'{_text("#st-1 h5 a")} === "Статья 1."')
