@@ -75,8 +75,9 @@ PHOTO_PREVIEW_PAGE_CSP: Final = "default-src 'self'; img-src 'self' blob:; frame
 # печатный лист; скрипты и остальное закрыты, как везде.
 SIGNATURE_PAGE_CSP: Final = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 
-# Печать записки с вложениями (#1879): на одной странице и листы приложений, которые собрал
-# `memo_print_files.js` (`blob:`), и подписи с фото (`data:`) — нужны оба послабления сразу.
+# Записка с вложениями — печать (#1879) и карточка отправленной (#1907): на одной странице и
+# листы файлов, которые собрал `memo_file_sheets.js` (`blob:`), и подписи с фото (`data:`) —
+# нужны оба послабления сразу.
 SIGNATURE_AND_FILES_PAGE_CSP: Final = (
     "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'"
 )

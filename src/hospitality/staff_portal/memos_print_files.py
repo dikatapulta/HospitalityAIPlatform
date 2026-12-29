@@ -8,8 +8,11 @@
 сам PDF страница кабинета по-прежнему не открывает (spec 0047 §5). Word, Excel и PDF, который
 целиком не показать, — отдельный лист с причиной: молча приложение не пропускается.
 
-Отметка живёт только на печатной копии: файл, его сумма и подписанное содержимое не меняются.
-Тексты — запись founder-review PR задачи #1879.
+Те же листы показывает и печатает по одному файлу окно просмотра на карточке (#1907,
+`static/file_viewer.js`): маршрут с `?view=1`, причины — своими словами (`VIEW_NOTES`).
+
+Отметка живёт только на экране и печатной копии: файл, его сумма и подписанное содержимое не
+меняются. Тексты — записи founder-review PR задач #1879 и #1907.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from hospitality.shared.errors import AppError
 from hospitality.shared.humanize import plural
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_file_operation
-from hospitality.staff_portal.memos_attachments import file_href, kind_text
+from hospitality.staff_portal.memos_attachments import PDF_TYPE, kind_text, sheets_href
 
 logger = get_logger(module=__name__)
 
@@ -74,6 +77,30 @@ PROBLEM_NOTES: Final = {
         f"напечатался бы с пропусками. Он печатается отдельно: {_BY_HAND}"
     ),
 }
+# Окно просмотра (#1907): листа, за которым файл «кладут», здесь нет — рядом кнопка «Скачать».
+VIEW_OFFICE_NOTE: Final = "Файл {kind} здесь не показывается. Скачайте его, чтобы открыть."
+VIEW_NOTES: Final = {
+    PagesProblem.PASSWORD: (
+        "Файл PDF закрыт паролем, поэтому показать его здесь нельзя. Скачайте его и откройте "
+        "в программе для PDF — она спросит пароль."
+    ),
+    PagesProblem.BROKEN: (
+        "Файл PDF не открылся — возможно, он повреждён. Скачайте его и попробуйте открыть "
+        "в программе для PDF."
+    ),
+    PagesProblem.TOO_MANY: (
+        f"В файле PDF {{pages}}, а здесь показывается не больше {MAX_PRINT_PAGES}. "
+        "Скачайте его, чтобы прочитать целиком."
+    ),
+    PagesProblem.TOO_HEAVY: (
+        "Файл PDF слишком сложный, чтобы показать его здесь. Скачайте его и откройте "
+        "в программе для PDF."
+    ),
+    PagesProblem.INCOMPLETE: (
+        "В файл PDF не вложены его шрифты или это особая форма: здесь часть текста пропала бы. "
+        "Скачайте его и откройте в программе для PDF."
+    ),
+}
 
 
 class AttachmentSheet(BaseModel):
@@ -101,28 +128,33 @@ def print_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any]
         "preparing": PREPARING,
         "ready": READY,
         "failed": FAILED,
-        "sources": [f"{file_href(staff, card.id, item.id)}/sheets" for item in card.attachments],
+        "sources": [sheets_href(staff, card.id, item.id) for item in card.attachments],
     }
 
 
-async def attachment_sheets(attachment: memos_api.PrintedAttachment) -> AttachmentSheets:
-    """Листы одного приложения. Песочница не ответила — ERR-FILES-006: печать не начнётся."""
+async def attachment_sheets(
+    attachment: memos_api.PrintedAttachment, *, view: bool = False
+) -> AttachmentSheets:
+    """Листы одного приложения; `view` — для окна просмотра: те же листы, причины своими словами.
+    Песочница не ответила — ERR-FILES-006: печать не начнётся."""
+    operation = "view" if view else "print"
     meta = attachment.file.meta
     mark = MARK.format(position=attachment.position, number=attachment.memo_number)
     images: tuple[bytes, ...]
     if meta.content_type.startswith("image/"):
         images, image_type = (attachment.file.data,), meta.content_type
-    elif meta.content_type == "application/pdf":
+    elif meta.content_type == PDF_TYPE:
         try:
             images, image_type = (
                 await render_pages_isolated(attachment.file.data),
                 PAGE_CONTENT_TYPE,
             )
         except PagesError as exc:
-            record_file_operation("print", "rejected", exc.problem.value)
-            return _stub(mark, meta.original_name, _problem_note(exc))
+            record_file_operation(operation, "rejected", exc.problem.value)
+            notes = VIEW_NOTES if view else PROBLEM_NOTES
+            return _stub(mark, meta.original_name, _problem_note(notes, exc))
         except SandboxFailedError as exc:
-            record_file_operation("print", "error", "sandbox")
+            record_file_operation(operation, "error", "sandbox")
             logger.warning(
                 "file_sandbox_failed",
                 error_code=ERR_FILE_STORAGE,
@@ -133,10 +165,11 @@ async def attachment_sheets(attachment: memos_api.PrintedAttachment) -> Attachme
                 code=ERR_FILE_STORAGE, message="Файлы сейчас недоступны.", status_code=503
             ) from exc
     else:
-        record_file_operation("print", "rejected", "office")
-        note = OFFICE_NOTE.format(kind=kind_text(meta.content_type))
+        record_file_operation(operation, "rejected", "office")
+        office = VIEW_OFFICE_NOTE if view else OFFICE_NOTE
+        note = office.format(kind=kind_text(meta.content_type))
         return _stub(mark, meta.original_name, note)
-    record_file_operation("print", "ok")
+    record_file_operation(operation, "ok")
     return AttachmentSheets(
         sheets=[
             AttachmentSheet(
@@ -154,7 +187,7 @@ def _stub(mark: str, name: str, note: str) -> AttachmentSheets:
     return AttachmentSheets(sheets=[AttachmentSheet(mark=mark, name=name, note=note)])
 
 
-def _problem_note(exc: PagesError) -> str:
+def _problem_note(notes: dict[PagesProblem, str], exc: PagesError) -> str:
     pages = exc.pages or 0
     word = plural(pages, "страница", "страницы", "страниц")
-    return PROBLEM_NOTES[exc.problem].format(pages=f"{pages} {word}")
+    return notes[exc.problem].format(pages=f"{pages} {word}")

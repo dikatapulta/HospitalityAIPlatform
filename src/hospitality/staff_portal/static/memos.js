@@ -411,7 +411,7 @@
    * остальным нижнее поле вернуло бы строку браузера с адресом кабинета (слово основателя 01.12). */
   var brands = navigator.userAgentData ? navigator.userAgentData.brands : [];
   var paged = brands.some(function (b) { return b.brand === "Chromium" && Number(b.version) >= 131; });
-  if (paged && document.querySelector(".memo-paper")) document.documentElement.classList.add("memo-paged");
+  if (paged && document.querySelector(".memo-paper-running")) document.documentElement.classList.add("memo-paged");
 
   /* ---------- Карточка ---------- */
 
