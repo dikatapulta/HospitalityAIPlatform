@@ -1,8 +1,8 @@
 """Тесты «Mac не спит на зарядке, пока работает пул» — ops/pool-awake.sh (слово основателя 18.12).
 
-За 16–18.12 пул простоял 28 часов из 60, потому что Mac спал. Настройку сна меняет только
-сторож сна: на зарядке запрещает сон и с закрытой крышкой, на батарее возвращает, а при закрытой
-крышке сразу усыпляет Mac. `pmset`, `ioreg`, `caffeinate` и `sudo` здесь поддельные: тесты
+За 16–18.12 пул простоял 28 часов из 60, потому что Mac спал. Сторож сна на зарядке запрещает
+сон и с закрытой крышкой, на батарее ничего не меняет (слово основателя 29.12, #1905), а когда
+пул остановлен, возвращает сон. `pmset`, `ioreg`, `caffeinate` и `sudo` здесь поддельные: тесты
 настоящую настройку Mac не трогают. Ход сторожа сна — один за вызов (POOL_AWAKE_TICKS=1).
 Пул и окна — tests/test_pool_spawn.py.
 """
@@ -110,10 +110,39 @@ def test_spawner_starts_the_sleep_watch(mac: Mac) -> None:
     wait_for(lambda: mac.changes() == ["-a disablesleep 1"])
 
 
-@pytest.mark.parametrize(("lid_closed", "sleeps_now"), [(True, True), (False, False)])
-def test_on_battery_sleep_returns_and_closed_lid_sleeps_at_once(
-    mac: Mac, lid_closed: bool, sleeps_now: bool
+@pytest.mark.parametrize("lid_closed", [True, False])
+@pytest.mark.parametrize(
+    ("disabled", "status"),
+    [
+        (
+            "1",
+            "сон Mac: на батарее, не засыпает и с закрытой крышкой; "
+            "вернуть сон: sudo pmset -a disablesleep 0\n",
+        ),
+        ("0", "сон Mac: на батарее, засыпает как обычно\n"),
+    ],
+)
+def test_on_battery_the_watch_changes_nothing(
+    mac: Mac, lid_closed: bool, disabled: str, status: str
 ) -> None:
+    """Запрет сна основатель ставит и снимает сам — сторож его решение не отменяет (#1905)."""
+    (mac.fake / "disabled").write_text(disabled)
+    (mac.fake / "battery").touch()
+    if lid_closed:
+        (mac.fake / "lid-closed").touch()
+
+    mac.watch()
+
+    assert "-g batt" in mac.calls(), "сторож сна посмотрел питание"
+    assert mac.changes() == []
+    assert status in mac.pool.dispatcher.run("status").stdout
+    # Правила sudo у пула нет — на батарее строка всё равно говорит, что есть на деле.
+    assert status in mac.pool.dispatcher.run("status", POOL_AWAKE_SUDO="sudo -n").stdout
+    assert mac.changes() == []
+
+
+@pytest.mark.parametrize("lid_closed", [True, False])
+def test_unplugged_mac_keeps_the_sleep_ban(mac: Mac, lid_closed: bool) -> None:
     mac.watch()
     (mac.fake / "battery").touch()
     if lid_closed:
@@ -121,11 +150,7 @@ def test_on_battery_sleep_returns_and_closed_lid_sleeps_at_once(
 
     mac.watch()
 
-    expected = ["-a disablesleep 1", "-a disablesleep 0"] + (["sleepnow"] if sleeps_now else [])
-    assert mac.changes() == expected, "в сумке Mac работать не должен"
-    mac.watch()
-    assert mac.changes() == expected, "на батарее сон разрешён — настройку не трогать"
-    assert "сон Mac: на батарее" in mac.pool.dispatcher.run("status").stdout
+    assert mac.changes() == ["-a disablesleep 1"], "был на зарядке, сняли — запрет остаётся"
 
 
 def test_unknown_power_source_changes_nothing(mac: Mac) -> None:
