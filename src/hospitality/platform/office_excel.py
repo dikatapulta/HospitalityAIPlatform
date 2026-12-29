@@ -69,7 +69,7 @@ class _Book:
         self._styles = _read_styles(parts.tree(styles)) if styles else []
         self._strings = self._shared_strings()
         self._budget = Budget()
-        self._gaps = Gaps()
+        self._gaps = Gaps(self._budget)
 
     def read(self) -> OfficeFile:
         links = self._parts.links(self._main)
@@ -114,6 +114,7 @@ class _Book:
     # --- Лист -------------------------------------------------------------------
 
     def _sheet(self, name: str, part: str) -> Sheet:
+        self._budget.take(1, len(name))
         grid = Grid()
         reader = _SheetReader(self, grid)
         self._parts.stream(part, reader.start, reader.end, reader.text.chars)

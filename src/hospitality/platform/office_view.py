@@ -17,7 +17,7 @@ import io
 import zipfile
 import zlib
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 from xml.parsers import expat
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -168,7 +168,11 @@ class OfficeFile:
 
 
 class Budget:
-    """Сколько ещё поместится в просмотр; кончилось — `TooBigError`."""
+    """Сколько ещё поместится в просмотр; кончилось — `TooBigError`.
+
+    Считается всё, что уходит в ответ, а не только текст: и номер пункта, и имя листа, и пустая
+    таблица.
+    """
 
     def __init__(self) -> None:
         self._nodes = MAX_NODES
@@ -184,13 +188,15 @@ class Budget:
 class Gaps:
     """Счёт того, что не показано, — по виду и листу, в порядке появления."""
 
-    def __init__(self) -> None:
+    def __init__(self, budget: Budget) -> None:
+        self._budget = budget
         self._found: dict[tuple[GapKind, str], OfficeGap] = {}
 
     def add(self, kind: GapKind, *, count: int = 1, sheet: str = "", detail: str = "") -> None:
         if gap := self._found.get((kind, sheet)):
             gap.count += count
             return
+        self._budget.take(1, len(sheet) + len(detail))
         self._found[kind, sheet] = OfficeGap(kind=kind, count=count, sheet=sheet, detail=detail)
 
     def list(self) -> list[OfficeGap]:
@@ -232,6 +238,15 @@ def read_office(data: bytes) -> OfficeFile:
         RuntimeError,  # zip под паролем
     ) as exc:
         raise OfficeError(OfficeProblem.BROKEN) from exc
+
+
+def write_answer(shown: OfficeFile) -> tuple[dict[str, Any], bytes]:
+    """Ответ ребёнка: заголовок и тело для `read_answer`; больше потолка — `OfficeError`."""
+    document = shown.document.model_dump_json(exclude_defaults=True).encode()
+    if len(document) + sum(map(len, shown.images)) > ANSWER_MAX_BYTES:
+        raise OfficeError(OfficeProblem.TOO_BIG)
+    header = {"document": len(document), "images": [len(image) for image in shown.images]}
+    return header, b"".join((document, *shown.images))
 
 
 def read_answer(size: object, image_sizes: object, body: bytes) -> OfficeFile:

@@ -5,8 +5,9 @@
 знаки в кавычках. Разделители — русские: запятая и неразрывный пробел.
 
 Чего здесь нет (дроби `# ?/?` и редкие знаки) — `None`: число покажут без своего формата и
-назовут это. Отличие от Excel одно, намеренное: в «Общем» длинное целое (БИН, ИИН, счёт)
-показано всеми цифрами, а не «1,23457E+11».
+назовут это. Отличия от Excel намеренные, их два: в «Общем» длинное целое (БИН, ИИН, счёт)
+показано всеми цифрами, а не «1,23457E+11»; у отрицательного числа, которое Excel отличает одним
+цветом (`#,##0;[Red]#,##0`), стоит минус — цвета в просмотре нет.
 """
 
 from __future__ import annotations
@@ -72,6 +73,7 @@ class _Section:
     tokens: tuple[_Token, ...]
     condition: tuple[str, Decimal] | None
     english: bool
+    colored: bool
 
 
 def show_number(raw: float, code: str, *, date1904: bool = False) -> str | None:
@@ -113,12 +115,12 @@ def _sections(code: str) -> tuple[_Section, ...]:
     sections: list[_Section] = []
     tokens: list[_Token] = []
     condition: tuple[str, Decimal] | None = None
-    english = False
+    english = colored = False
     for match in _TOKEN.finditer(code):
         kind, text = match.lastgroup or "", match[match.lastgroup or 0]
         if kind == "other" and text == ";":
-            sections.append(_section(tokens, condition, english))
-            tokens, condition, english = [], None, False
+            sections.append(_section(tokens, condition, english, colored))
+            tokens, condition, english, colored = [], None, False, False
         elif kind == "bracket":
             if found := _CONDITION.fullmatch(text.strip()):
                 condition = (found[1], Decimal(found[2]))
@@ -128,10 +130,11 @@ def _sections(code: str) -> tuple[_Section, ...]:
                 sign, _, language = text[1:].rpartition("-") if "-" in text else (text[1:], "", "")
                 english = english or _is_english(language)
                 tokens.append(_Token("text", sign))
-            # остальное — цвет
+            else:  # цвет
+                colored = True
         elif kind != "fill":
             tokens.append(_token(kind, text))
-    sections.append(_section(tokens, condition, english))
+    sections.append(_section(tokens, condition, english, colored))
     return tuple(sections)
 
 
@@ -156,7 +159,7 @@ def _token(kind: str, text: str) -> _Token:
 
 
 def _section(
-    tokens: list[_Token], condition: tuple[str, Decimal] | None, english: bool
+    tokens: list[_Token], condition: tuple[str, Decimal] | None, english: bool, colored: bool
 ) -> _Section:
     """Раздел: `m` рядом с часами или секундами — минуты; дробь `# ?/?` — `ValueError`."""
     timed = [at for at, token in enumerate(tokens) if token.kind in {"date", "elapsed"}]
@@ -170,7 +173,7 @@ def _section(
         after = out[timed[place + 1]].text if place + 1 < len(timed) else ""
         if before.startswith("h") or after.startswith("s"):
             out[at] = _Token("date", out[at].text.replace("m", "n"))
-    return _Section(tuple(out), condition, english)
+    return _Section(tuple(out), condition, english, colored)
 
 
 def _choose(sections: tuple[_Section, ...], value: Decimal) -> tuple[_Section | None, bool]:
@@ -178,14 +181,28 @@ def _choose(sections: tuple[_Section, ...], value: Decimal) -> tuple[_Section | 
     if any(section.condition for section in sections[:2]):
         for section in sections[:3]:
             if section.condition is None or _holds(section.condition, value):
-                texts = "".join(token.text for token in section.tokens if token.kind == "text")
-                return section, "-" in texts or "(" in texts
+                return section, _minuses(section) > 0
         return None, False
     if value < 0 and len(sections) > 1:
-        return sections[1], True
+        return sections[1], not _only_color_tells(*sections[:2])
     if value == 0 and len(sections) > 2:
         return sections[2], True
     return sections[0], False
+
+
+def _minuses(section: _Section) -> int:
+    texts = (token.text for token in section.tokens if token.kind == "text")
+    return sum(text.count(sign) for text in texts for sign in "-−(")
+
+
+def _only_color_tells(positive: _Section, negative: _Section) -> bool:
+    """Минус в Excel передаёт один цвет: `#,##0;[Red]#,##0`. Дефис из слов есть в обоих разделах
+    и минусом не считается; `0;0` без цвета знака не показывает и сам Excel."""
+    return (
+        (positive.colored or negative.colored)
+        and _minuses(negative) <= _minuses(positive)
+        and any(token.kind in {"digit", "general", "value"} for token in negative.tokens)
+    )
 
 
 def _holds(condition: tuple[str, Decimal], value: Decimal) -> bool:

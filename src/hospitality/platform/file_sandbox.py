@@ -563,11 +563,15 @@ def _answer_pages(data: bytes) -> None:  # pragma: no cover — исполняе
 
 
 def _answer_office(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
-    from hospitality.platform.office_view import OfficeError, OfficeProblem, read_office
+    from hospitality.platform.office_view import (
+        OfficeError,
+        OfficeProblem,
+        read_office,
+        write_answer,
+    )
 
     try:
-        shown = read_office(data)
-        document = shown.document.model_dump_json(exclude_defaults=True).encode()
+        header, body = write_answer(read_office(data))
     except OfficeError as exc:
         _answer({"office_error": exc.problem.value})
         return
@@ -578,10 +582,7 @@ def _answer_office(data: bytes) -> None:  # pragma: no cover — исполня�
         # Разбор упал тем, чего `office_view` не ждал, — вердикт о файле: повтор упадёт так же.
         _answer({"office_error": OfficeProblem.BROKEN.value})
         return
-    _answer(
-        {"document": len(document), "images": [len(image) for image in shown.images]},
-        document + b"".join(shown.images),
-    )
+    _answer(header, body)
 
 
 if __name__ == "__main__":  # pragma: no cover

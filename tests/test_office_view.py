@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import pytest
@@ -27,9 +27,11 @@ from hospitality.platform.office_view import (
     Table,
     read_answer,
     read_office,
+    write_answer,
 )
 from tests import office_files as office
 from tests.office_files import docx, paragraph, run, xlsx
+from tests.test_file_content import make_png
 
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600
 
@@ -203,6 +205,22 @@ def test_picture_that_cannot_be_shown_is_named_in_place() -> None:
     assert shown.images == ()
 
 
+def test_ink_drawing_is_shown_by_its_spare_picture() -> None:
+    """Рисунок пером, в том числе подпись от руки: новый способ не читается — берётся запасной."""
+    ink = '<w:drawing><wp:inline><w14:contentPart r:id="ink"/></wp:inline></w:drawing>'
+    spare = office.picture("logo").removeprefix("<w:r>").removesuffix("</w:r>")
+    body = paragraph(
+        '<w:r xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">'
+        f'<mc:AlternateContent><mc:Choice Requires="wpi">{ink}</mc:Choice>'
+        f"<mc:Fallback>{spare}</mc:Fallback></mc:AlternateContent></w:r>"
+    )
+    links, parts = [("logo", "image", "media/logo.png")], {"word/media/logo.png": make_png((9, 9))}
+    shown = read_office(docx(body, links=links, parts=parts))
+    [line] = shown.document.blocks
+    assert isinstance(line, Paragraph) and [piece.image for piece in line.runs] == [0]
+    assert len(shown.images) == 1 and shown.document.gaps == []
+
+
 def test_markup_in_the_text_stays_text() -> None:
     text = "&lt;script&gt;alert(1)&lt;/script&gt;"
     assert _lines(_blocks(paragraph(text))) == ["<script>alert(1)</script>"]
@@ -359,7 +377,80 @@ def test_ceilings(monkeypatch: pytest.MonkeyPatch) -> None:
         assert _problem(office.letter()) is OfficeProblem.TOO_BIG
 
 
+def _long_markers() -> bytes:
+    numbering = office.NUMBERING.replace('w:val="%1."', f'w:val="{"я" * 2_000}"', 1)
+    body = paragraph("п", listed=(1, 0)) * 600
+    return docx(body, parts={"word/numbering.xml": numbering})
+
+
+def _long_sheet_name() -> bytes:
+    lines = office.rows(
+        office.value("A1", 1.5, office.FRACTION), office.text("A2", "б"), hidden=[2]
+    )
+    return xlsx({"Л" * 400_000: lines})  # имя — у листа и у двух строк «не показано»
+
+
+def _many_sheets() -> bytes:
+    lines = "".join(f'<sheet name="{at}" r:id="rId1"/>' for at in range(300))
+    return xlsx({"Л": ""}, settings=f"<sheets>{lines}</sheets>")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(_long_markers, id="marker"),
+        pytest.param(_long_sheet_name, id="sheet-name"),
+    ],
+)
+async def test_repeated_words_are_counted(data: Callable[[], bytes]) -> None:
+    """Слова, которые в файле лежат один раз, а в ответе повторяются, — в том же пределе."""
+    prepare_upload(FilePurpose.MEMO_ATTACHMENT, data())
+    assert _problem(data()) is OfficeProblem.TOO_BIG
+    with pytest.raises(OfficeError) as caught:
+        await read_office_isolated(data())
+    assert caught.value.problem is OfficeProblem.TOO_BIG
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(docx("<w:tbl/>" * 300), id="tables"),
+        pytest.param(
+            docx(
+                "<w:tbl>"
+                + '<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr></w:tr>' * 300
+                + "</w:tbl>"
+            ),
+            id="row-indents",
+        ),
+        pytest.param(
+            docx(paragraph("<w:r><w:pict>" + '<v:textpath string="а"/>' * 100 + "</w:pict></w:r>")),
+            id="watermarks",
+        ),
+        pytest.param(_many_sheets(), id="sheets"),
+    ],
+)
+def test_every_part_of_the_answer_is_counted(data: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Часть без текста — тоже часть: таблица, отступ строки, подложка, лист."""
+    read_office(data)
+    monkeypatch.setattr(office_view, "MAX_NODES", 250)
+    assert _problem(data) is OfficeProblem.TOO_BIG
+
+
 # --- Песочница ----------------------------------------------------------------
+
+
+def test_answer_over_the_ceiling_is_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Последний рубеж: ребёнок сам не отдаёт больше, чем родитель примет."""
+    shown = read_office(office.letter())
+    header, body = write_answer(shown)
+    assert read_answer(header["document"], header["images"], body) == shown
+    monkeypatch.setattr(office_view, "ANSWER_MAX_BYTES", len(body))
+    assert write_answer(shown) == (header, body)
+    monkeypatch.setattr(office_view, "ANSWER_MAX_BYTES", len(body) - 1)
+    with pytest.raises(OfficeError) as caught:
+        write_answer(shown)
+    assert caught.value.problem is OfficeProblem.TOO_BIG
 
 
 async def test_child_process_gives_the_same_view() -> None:

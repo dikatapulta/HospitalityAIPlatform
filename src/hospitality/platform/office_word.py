@@ -99,7 +99,7 @@ class _Document:
         self._styles = Styles(self._tree("styles"))
         self._lists = Lists(self._tree("numbering"), self._styles)
         self._budget = Budget()
-        self._gaps = Gaps()
+        self._gaps = Gaps(self._budget)
         self._images: list[bytes] = []
         self._pictures: dict[str, int | None] = {}  # часть → место среди картинок
         self._notes: dict[str, list[str]] = {"footnotes": [], "endnotes": []}
@@ -204,7 +204,8 @@ class _Document:
         marker, level = self._lists.marker(properties, style)
         line = _Line(style)
         self._inline(node, line, "")
-        self._budget.take(1 + len(line.runs), sum(len(run.text) for run in line.runs))
+        words = sum(len(run.text) for run in line.runs)
+        self._budget.take(1 + len(line.runs), len(marker) + words)
         if line.runs or marker or not line.after:
             heading = self._styles.heading(properties, style)
             yield Paragraph(
@@ -218,6 +219,7 @@ class _Document:
         yield from line.after
 
     def _table(self, node: Element) -> Table:
+        self._budget.take(1)
         rows: list[list[TableCell]] = []
         open_cells: dict[int, TableCell] = {}  # столбец → ячейка, которая тянется вниз
         for row in _nested(node, "w:tr"):
@@ -225,6 +227,7 @@ class _Document:
             skipped = number(value(row, "w:trPr", "w:gridBefore"))
             column = skipped
             if skipped > 0:
+                self._budget.take(1)
                 cells.append(TableCell(blocks=[], cols=skipped))
             for item in _nested(row, "w:tc"):
                 properties = item.find("w:tcPr")
@@ -361,16 +364,20 @@ class _Document:
                 self._gaps.add(GapKind.OBJECT)
             elif tag == "w:txbxContent":
                 if blocks := self._blocks(item):
-                    self._gaps.add(GapKind.TEXT_BOX)
-                    line.after.append(Frame(type="frame", title=TEXT_BOX, blocks=blocks))
+                    self._text_box(line, blocks)
             elif tag == "v:textpath" and item.get("string", "").strip():  # подложка «Образец»
-                self._gaps.add(GapKind.TEXT_BOX)
-                text = Paragraph(type="p", runs=[TextRun(text=item.get("string", ""))])
-                line.after.append(Frame(type="frame", title=TEXT_BOX, blocks=[text]))
+                text = TextRun(text=item.get("string", ""))
+                self._budget.take(2, len(text.text))
+                self._text_box(line, [Paragraph(type="p", runs=[text])])
             else:
                 if tag == "wps:wsp" or tag in _VML_SHAPES:
                     self._count_shape(item)
                 yield from self._drawing(item, line, width)
+
+    def _text_box(self, line: _Line, blocks: list[Block]) -> None:
+        self._gaps.add(GapKind.TEXT_BOX)
+        self._budget.take(1)
+        line.after.append(Frame(type="frame", title=TEXT_BOX, blocks=blocks))
 
     def _count_shape(self, shape: Element) -> None:
         """Фигура, от которой в просмотре ничего не останется: ни текста, ни картинки."""
