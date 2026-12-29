@@ -122,8 +122,9 @@
     show(msg.msgLoading);
     if (sheets) {
       download.href = link.href;
-      /* Документ и так приходит вложением, а фото без имени открылось бы новой вкладкой. */
-      download.toggleAttribute("download", link.dataset.fileView === "photo");
+      /* Документ и так приходит вложением со своим именем, а фото открылось бы новой вкладкой. */
+      if (link.dataset.fileView === "photo") download.download = name;
+      else download.removeAttribute("download");
       download.hidden = false;
     }
     dialog.showModal();

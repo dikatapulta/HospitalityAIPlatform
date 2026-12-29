@@ -13,12 +13,13 @@ import io
 import json
 import re
 import uuid
+from pathlib import Path
 
 import pytest
 from PIL import Image
 from pypdf import PageObject
 
-from tests.browser.chrome import Tab
+from tests.browser.chrome import Chrome, Tab
 from tests.browser.live import Live
 from tests.browser.test_file_viewer import CLOSE, IPHONE_APP, VIEWER, _close_box, _escape, _touch
 from tests.browser.test_memo_print_files import (
@@ -50,8 +51,10 @@ MARKS = (
 )
 LOCKED: File = ("Договор.pdf", make_pdf(password="1234"))
 WIDE: File = ("Смета.pdf", make_pdf(1, landscape=(1,)))
-# Окно печати остановило бы тест, запросы листов — считаются.
+# Окно печати остановило бы тест, запросы листов — считаются. Звука у страницы нет: плашка «Звук
+# выключен» уходит с первым же касанием, и карточка сдвигалась бы прямо под пальцем.
 WATCH = """
+  window.AudioContext = window.webkitAudioContext = undefined;
   window.__prints = 0; window.print = () => { window.__prints += 1; };
   window.__sheets = 0; const real = window.fetch;
   window.fetch = (url, options) => {
@@ -74,13 +77,13 @@ def _open_card(tab: Tab, live: Live, *files: File) -> tuple[uuid.UUID, str]:
     tab.init_script(WATCH)
     staff_login(tab, live)
     tab.goto(f"{live.base}/staff/{live.slug}/memos/{memo_id}")
-    # Плашка уведомлений приходит после загрузки и сдвигает карточку: место прокрутки до неё
-    # с местом после закрытия окна не сравнить.
+    # Плашки кабинета встают по первому ответу сигнала, уже после загрузки, и сдвигают карточку:
+    # место прокрутки до них с местом после закрытия окна не сравнить.
     tab.wait(
-        "(async () => { const height = () => document.documentElement.scrollHeight;"
-        " const before = height(); await new Promise((done) => setTimeout(done, 500));"
-        " return height() === before; })()"
+        'performance.getEntriesByType("resource").some('
+        '(entry) => entry.name.endsWith("/api/requests/signal") && entry.responseEnd > 0)'
     )
+    tab.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
     running = tab.eval('document.querySelector(".memo-paper-running").textContent')
     return memo_id, running.split("№ ")[1].strip()
 
@@ -131,6 +134,15 @@ def test_pdf_opens_as_marked_pages_and_prints_alone(tab: Tab, desk: Live) -> Non
         assert mark in text and f"Стр. {place} из 3" in text
         assert f"Служебная записка № {number}" in text
         assert "Закупка мебели" not in text and len(page.images) == 1
+    # Safari и Firefox (класса memo-paged нет): альбомный лист — на книжной странице, номер
+    # записки внизу каждой ставит строка, а не поле страницы.
+    tab.eval('document.documentElement.classList.remove("memo-paged"); 1')
+    plain = _paper(tab)
+    assert [_landscape(page) for page in plain] == [False] * 3
+    for page, mark in zip(plain, marks, strict=True):
+        assert mark in _text(page) and f"Служебная записка № {number}" in _text(page)
+        assert "Стр." not in _text(page) and len(page.images) == 1
+    tab.eval('document.documentElement.classList.add("memo-paged"); 1')
     tab.tap(CLOSE)
     _assert_closed(tab)
 
@@ -221,17 +233,30 @@ def test_file_that_cannot_be_shown_says_why(tab: Tab, desk: Live) -> None:
     assert not tab.eval(f"{VIEWER}.open")
 
 
-def test_download_gives_the_stored_file(tab: Tab, desk: Live) -> None:
-    """«Скачать» — адрес самого вложения; фото получает имя файла, а не открывается вкладкой."""
+def test_download_saves_the_stored_file(
+    chrome: Chrome, tab: Tab, desk: Live, tmp_path: Path
+) -> None:
+    """«Скачать» сохраняет исходный файл под его именем: PDF — байт в байт, фото — файлом, а не
+    новой вкладкой; окно остаётся открытым."""
     _open_card(tab, desk, INVOICE, PHOTO)
-    link = f'document.querySelector("{DOWNLOAD}")'
-    for place, sheets, is_photo in ((1, 3, False), (2, 1, True)):
-        _show(tab, place, sheets=sheets)
-        href = tab.eval(f'document.querySelectorAll("[data-file-link]")[{place - 1}].href')
-        assert tab.eval(f"{link}.href") == href and "/sheets" not in href
-        assert tab.eval(f'{link}.hasAttribute("download")') is is_photo
-        tab.tap(CLOSE)
-        _assert_closed(tab)
+    chrome.send("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(tmp_path)})
+    try:
+        for place, sheets, name in ((1, 3, "Счёт на мебель.pdf"), (2, 1, "Поломка.webp")):
+            _show(tab, place, sheets=sheets)
+            tab.tap(DOWNLOAD)
+            saved = tmp_path / name
+            for _ in range(100):
+                if saved.exists():
+                    break
+                tab.sleep(0.1)
+            assert saved.exists(), [path.name for path in tmp_path.iterdir()]
+            assert tab.eval(f"{VIEWER}.open")
+            tab.tap(CLOSE)
+            _assert_closed(tab)
+    finally:
+        chrome.send("Browser.setDownloadBehavior", {"behavior": "default"})
+    assert (tmp_path / INVOICE[0]).read_bytes() == INVOICE[1]
+    assert Image.open(tmp_path / "Поломка.webp").size == (900, 600)
 
 
 def test_iphone_app_reads_and_shares_but_does_not_print(tab: Tab, desk: Live) -> None:
