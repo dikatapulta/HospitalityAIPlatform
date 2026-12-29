@@ -23,7 +23,7 @@
    пока закупка на подписи — подписанту, автору и контролёру бюджета.
    «Вложения (n)» (spec 0077 §5.2, #1369; контекст attachments — memos_attachments.card_block) —
    каждому, кто видит карточку: строки _memo_files.html; у отправленной фото и PDF открываются листами
-   с пометкой, «Печать» и «Скачать» (attachments.sheets, #1907); получателю, чья очередь, в панели —
+   с пометкой, Word и Excel — упрощённым видом, «Печать» и «Скачать» (attachments.sheets, #1907, #1911); получателю, чья очередь, в панели —
    «Перед подписью откройте вложения…».
    «Возврат депозита» (spec 0095 §4, §6; контекст deposit — memos_deposit.card_block): поля
    и расчёт, строка решения ГМ; ГМ на шаге «Решение» — [data-memo-decide-form] (data-other,
@@ -47,6 +47,7 @@
 <link rel="stylesheet" href="/staff/static/memo_desk.css?v={{ memo_desk_css_version }}">
 {% if attachments and attachments.sheets %}<link rel="stylesheet" href="/staff/static/memo_print.css?v={{ memo_print_css_version }}">
 <link rel="stylesheet" href="/staff/static/memo_print_files.css?v={{ memo_print_files_css_version }}">
+<link rel="stylesheet" href="/staff/static/memo_file_office.css?v={{ memo_file_office_css_version }}">
 {% endif %}{% if purchase_budget %}<link rel="stylesheet" href="/staff/static/budget_purchase.css?v={{ budget_purchase_css_version }}">{% endif %}{% endblock %}
 {% block page_class %} page-memos page-memo-open{% endblock %}
 {% block brand %}{{ kind }} · {{ tenant_name }}{% endblock %}

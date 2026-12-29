@@ -242,7 +242,7 @@ async def memo_attachment_sheets(
         sheets=len(answer.sheets),
     )
     return Response(
-        answer.model_dump_json(),
+        answer.to_json(),
         media_type="application/json",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )

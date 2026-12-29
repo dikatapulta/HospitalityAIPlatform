@@ -1,10 +1,10 @@
-"""Печать записки вместе с приложениями, файл листами на карточке (#1907) и скрепка в реестре
-(spec 0077 §5.2, §12; #1879).
+"""Печать записки вместе с приложениями, файл в окне на карточке (#1907; Word и Excel — #1911)
+и скрепка в реестре (spec 0077 §5.2, §12; #1879).
 
 Листы собирает сервер: порядок, отметка «Приложение 1 к записке … · лист 2 из 3», причина
 вместо файла, который здесь не печатается. Как их печатает браузер — `tests/browser/
-test_memo_print_files.py`, окно просмотра — `test_memo_file_sheets.py` там же; отказы самого
-разбора PDF — `tests/test_file_pages.py`.
+test_memo_print_files.py`, окно просмотра — `test_memo_file_sheets.py` и `test_memo_file_office.py`
+там же; разбор PDF — `tests/test_file_pages.py`, Word и Excel — `tests/test_office_view.py`.
 """
 
 # ruff: noqa: F811
@@ -14,8 +14,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import json
 import re
 import uuid
+from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -27,9 +29,10 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.file_content import DOCX_CONTENT_TYPE, XLSX_CONTENT_TYPE
 from hospitality.platform.file_pages import MAX_PRINT_PAGES, PagesProblem
 from hospitality.platform.file_sandbox import SandboxFailedError
+from hospitality.platform.office_view import GapKind, OfficeDocument, OfficeGap, OfficeProblem
 from hospitality.shared.db import get_engine
 from hospitality.shared.ports.file_storage import FileStoragePort
-from hospitality.staff_portal import memos_print_files
+from hospitality.staff_portal import memos_office_view, memos_print_files
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_memos_attachments_screens import _stand, _upload
 from hospitality.staff_portal.tests.test_memos_screens import (
@@ -40,6 +43,7 @@ from hospitality.staff_portal.tests.test_memos_screens import (
     shared_redis,  # noqa: F401  (фикстура для pytest)
     stand,  # noqa: F401  (фикстура для pytest)
 )
+from tests import office_files
 from tests.conftest import fake_file_storage  # noqa: F401  (фикстура для pytest)
 from tests.test_file_content import make_docx, make_png, make_xlsx
 from tests.test_file_pages import make_pdf, text_without_font
@@ -64,15 +68,16 @@ async def _sent(
     return memo_id, number[1], re.findall(r'data-sheets-href="([^"]+)"', page.text)
 
 
-async def _sheets(client: AsyncClient, href: str) -> list[dict[str, str | None]]:
+async def _sheets(client: AsyncClient, href: str) -> list[dict[str, Any]]:
+    """Листы ответа; пустых полей в нём нет — здесь они None."""
     response = await client.get(href)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
-    sheets: list[dict[str, str | None]] = response.json()["sheets"]
-    return sheets
+    empty = dict.fromkeys(("image", "image_type", "note", "office"))
+    return [{**empty, **sheet} for sheet in response.json()["sheets"]]
 
 
-def _image(sheet: dict[str, str | None]) -> Image.Image:
+def _image(sheet: dict[str, Any]) -> Image.Image:
     assert sheet["image"] and sheet["image_type"] == "image/webp" and sheet["note"] is None
     return Image.open(io.BytesIO(base64.b64decode(sheet["image"])))
 
@@ -116,6 +121,7 @@ async def test_every_sheet_carries_the_memo_number_and_its_place(
                 "image_type": None,
                 "note": f"Файл {kind} печатается отдельно: откройте его с карточки записки "
                 "и положите за этим листом.",
+                "office": None,
             }
         ]
 
@@ -163,7 +169,7 @@ async def test_window_shows_the_same_sheets_and_its_own_reasons(
     )
     signer = stand["signer"]
     assert await _sheets(signer, f"{hrefs[0]}?view=1") == await _sheets(signer, hrefs[0])
-    reasons = ("закрыт паролем", "повреждён", f"{over} страница", "Файл Word")
+    reasons = ("закрыт паролем", "повреждён", f"{over} страница", "Файл Word не открылся")
     for href, reason in zip(hrefs[1:], reasons, strict=True):
         [shown] = await _sheets(signer, f"{href}?view=1")
         [printed] = await _sheets(signer, href)
@@ -172,11 +178,61 @@ async def test_window_shows_the_same_sheets_and_its_own_reasons(
         assert {**shown, "note": None} == {**printed, "note": None}
 
 
-async def test_card_opens_photo_and_pdf_as_sheets_and_the_draft_does_not(
+async def test_word_and_excel_open_in_the_window_as_a_simplified_view(
     stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_file_storage: FileStoragePort
 ) -> None:
-    """Адрес листов — у фото и PDF отправленной записки; Word скачивается, у черновика номера для
-    пометки нет, и окно у него прежнее."""
+    """#1911: один лист с пометкой, сверху — «Упрощённый вид» и чего в нём нет; «Печать
+    с приложениями» по-прежнему даёт лист с причиной; чужому — отказ, в логах только id."""
+    memo_id, number, hrefs = await _sent(
+        stand,
+        portal_hotel,
+        (office_files.letter(), "Письмо.docx", DOCX_CONTENT_TYPE),
+        (office_files.estimate(), "Смета.xlsx", XLSX_CONTENT_TYPE),
+    )
+    signer = stand["signer"]
+    with capture_logs() as logs:
+        [word] = await _sheets(signer, f"{hrefs[0]}?view=1")
+        [excel] = await _sheets(signer, f"{hrefs[1]}?view=1")
+    assert (word["mark"], word["name"]) == (f"Приложение 1 к записке {number}", "Письмо.docx")
+    assert excel["mark"] == f"Приложение 2 к записке {number}"
+    for sheet, kind in ((word, "Word"), (excel, "Excel")):
+        assert sheet["image"] is None and f"напечатайте из {kind}" in sheet["note"]
+        assert sheet["office"]["hint"] == "Упрощённый вид. Точный — в самом файле: «Скачать»."
+        assert sheet["office"]["paper_mark"] == f"{sheet['mark']} · упрощённый вид"
+    assert word["office"]["gaps"] == [
+        "Не показано: примечания (1); скрытый текст; диаграммы (1).",
+        "В файле есть непринятые правки: добавленное подчёркнуто, удалённое зачёркнуто.",
+        "Надписи стоят рамками после своего абзаца, а не на своих местах.",
+    ]
+    assert excel["office"]["gaps"] == [
+        "На листе «Смета» не показано: диаграммы (1); скрытые строки: 4; скрытые столбцы: D.",
+        "На листе «Смета» у формул нет сохранённого результата: E6. На их месте — «не посчитано».",
+        "Скрытые листы не показаны: «Расчёт».",
+    ]
+    [picture] = word["office"]["images"]
+    assert base64.b64decode(picture).startswith(b"RIFF")
+    text, table = (json.dumps(sheet["office"], ensure_ascii=False) for sheet in (word, excel))
+    assert "120 000 ₸" in text and "секрет" not in text
+    assert "1\u00a0250\u00a0000,50 ₸" in table and "Резерв" not in table and "900" not in table
+    viewed = [line for line in logs if line["event"] == "staff.memo_attachment_viewed"]
+    assert [(line["memo_id"], line["sheets"]) for line in viewed] == [(memo_id, 1)] * 2
+    for private in ("Письмо", "Смета", "Покраска", "Предложение"):
+        assert private not in str(logs)
+
+    for href in hrefs:
+        [printed] = await _sheets(signer, href)
+        assert printed["office"] is None and "печатается отдельно" in printed["note"]
+        for who in ("stranger", "boss"):
+            refused = await stand[who].get(f"{href}?view=1")
+            assert refused.status_code == 404
+            assert refused.json()["error"]["code"] == "ERR-MEMO-001"
+
+
+async def test_card_opens_every_file_in_the_window_and_the_draft_does_not(
+    stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_file_storage: FileStoragePort
+) -> None:
+    """Адрес листов — у файлов отправленной записки; у черновика номера для пометки нет, и окно
+    у него прежнее."""
     signer, boss = await _stand(stand, portal_hotel)
     author = stand["author"]
     memo_id = await _draft(author, boss, [signer])
@@ -203,10 +259,8 @@ async def test_card_opens_photo_and_pdf_as_sheets_and_the_draft_does_not(
         ("photo", "фото.webp"),
         ("file", "Письмо.docx"),
     ]
-    pdf, photo, word = (href for _, href, _ in links)
-    assert not word
-    for href in (pdf, photo):
-        assert href.endswith("/sheets?view=1")
+    assert all(href.endswith("/sheets?view=1") for _, href, _ in links)
+    for _, href, _ in links[:2]:
         assert (await _sheets(stand["signer"], href))[0]["image"]
     for shown in ("Печать</button>", "Скачать</a>", "Готовим страницы…"):
         assert shown in card.text
@@ -244,13 +298,19 @@ async def test_dead_sandbox_stops_the_print(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Сбой среды — не «файл повреждён»: отказ, и страница печать не начнёт."""
-    _, _, [href] = await _sent(stand, portal_hotel, (make_pdf(), "счёт.pdf", PDF_TYPE))
+    _, _, [href, word] = await _sent(
+        stand,
+        portal_hotel,
+        (make_pdf(), "счёт.pdf", PDF_TYPE),
+        (make_docx(), "Письмо.docx", DOCX_CONTENT_TYPE),
+    )
 
     async def dead(data: bytes) -> tuple[bytes, ...]:
         raise SandboxFailedError("no interpreter")
 
     monkeypatch.setattr(memos_print_files, "render_pages_isolated", dead)
-    for address in (href, f"{href}?view=1"):
+    monkeypatch.setattr(memos_print_files, "read_office_isolated", dead)
+    for address in (href, f"{href}?view=1", f"{word}?view=1"):
         response = await stand["author"].get(address)
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "ERR-FILES-006"
@@ -307,4 +367,14 @@ def test_texts_name_the_files_that_are_not_printed() -> None:
     assert set(memos_print_files.PROBLEM_NOTES) == set(PagesProblem)
     assert set(memos_print_files.VIEW_NOTES) == set(PagesProblem)
     assert str(MAX_PRINT_PAGES) in memos_print_files.PROBLEM_NOTES[PagesProblem.TOO_MANY]
+    assert set(memos_office_view.PROBLEM_NOTES) == set(OfficeProblem)
     assert memos_api.MAX_ATTACHMENTS == 5
+
+
+def test_every_gap_of_word_and_excel_has_its_words() -> None:
+    """Новый вид пропуска без слов уронил бы окно."""
+    for sheet in ("", "Смета"):
+        for kind in GapKind:
+            gap = OfficeGap(kind=kind, count=3, sheet=sheet, detail="B5")
+            [line] = memos_office_view.gap_lines(OfficeDocument(kind="excel", gaps=[gap]))
+            assert line.endswith(".") and "{" not in line

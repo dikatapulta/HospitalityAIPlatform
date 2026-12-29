@@ -195,7 +195,7 @@ def prepare_upload(purpose: FilePurpose, data: bytes) -> PreparedFile:
         raise FileRejectedError(RejectReason.TOO_LARGE, f"{len(data)} bytes for {kind}")
     if kind in (FileKind.DOCX, FileKind.XLSX):
         _check_office(data)
-    prepared = _reencode_image(data, rules.image_max_side) if kind is FileKind.IMAGE else data
+    prepared = reencode_image(data, rules.image_max_side) if kind is FileKind.IMAGE else data
     content_type, extension = KIND_FORMATS[kind]
     return PreparedFile(
         kind=kind,
@@ -247,7 +247,8 @@ def _check_office(data: bytes) -> None:
         raise FileRejectedError(_OFFICE_REASONS[exc.verdict], str(exc)) from exc
 
 
-def _reencode_image(data: bytes, max_side: int) -> bytes:
+def reencode_image(data: bytes, max_side: int, *, method: int = 4) -> bytes:
+    """Картинка заново собранной WebP; `method` ниже — быстрее, но файл чуть больше."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -274,7 +275,7 @@ def _reencode_image(data: bytes, max_side: int) -> bytes:
                 clean = Image.new(image.mode, image.size)
                 clean.paste(image)
                 out = io.BytesIO()
-                clean.save(out, format="WEBP", quality=WEBP_QUALITY)
+                clean.save(out, format="WEBP", quality=WEBP_QUALITY, method=method)
                 return out.getvalue()
     except FileRejectedError:
         raise

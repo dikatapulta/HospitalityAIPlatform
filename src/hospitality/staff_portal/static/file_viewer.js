@@ -8,13 +8,15 @@
  *     читается fetch'ем (выдача прежняя: `attachment`, `no-store`), а «Открыть или сохранить»
  *     отдаёт его системному меню «Поделиться». Меню — отдельным нажатием, когда файл уже здесь:
  *     iPhone открывает его только сразу за касанием, а загрузка бывает дольше.
- * На карточке отправленной записки у ссылки на фото и PDF есть data-sheets-href (#1907): файл
- * открывается листами с пометкой (memo_file_sheets.js) на любом устройстве, рядом с крестиком —
+ * На карточке отправленной записки у ссылки есть data-sheets-href: фото и PDF открываются листами
+ * с пометкой (memo_file_sheets.js, #1907), Word и Excel — упрощённым видом с той же пометкой
+ * (memo_file_office.js, #1911) на любом устройстве, рядом с крестиком —
  *   «Печать» — окно печати браузера, на бумаге только эти листы: их копия стоит на странице рядом
  *     с окном, а класс memo-file-only на <html> прячет остальное (memo_print_files.css). Само окно
  *     не печатается: <dialog> поверх страницы стоит вне потока, и своей ориентации листа у него
  *     нет. В приложении iPhone кнопки нет: window.print там молча ничего не делает (по отчётам
- *     разработчиков — ошибка WebKit 327504), а во вкладке Safari печатает;
+ *     разработчиков — ошибка WebKit 327504), а во вкладке Safari печатает. Что печатать нельзя
+ *     (причина вместо файла, Excel), — без data-printable, и кнопки тоже нет;
  *   «Скачать» — исходный файл; в приложении iPhone — то же меню «Поделиться», что у документа.
  * Листы помнит страница: повторное нажатие их не запрашивает.
  * Ctrl/⌘-клик и браузер без <dialog> — обычная ссылка.
@@ -88,13 +90,13 @@
       if (loading !== mine) return;
       pages.replaceChildren.apply(pages, nodes);
       if (canPrint) {
-        paper.replaceChildren.apply(paper, nodes.map(function (node) { return node.cloneNode(true); }));
+        paper.replaceChildren.apply(paper, nodes.map(window.NecturnMemoOffice.paper));
       }
       await Promise.all(Array.from(paper.querySelectorAll("img"), loadedCopy));
       if (loading !== mine) return;
       show("");
       showPages();
-      printButton.hidden = !paper.querySelector("img"); // вместо файла причина — печатать нечего
+      printButton.hidden = !paper.querySelector("[data-printable]");
     } catch (error) {
       if (loading === mine) show(msg.msgFailed);
     }

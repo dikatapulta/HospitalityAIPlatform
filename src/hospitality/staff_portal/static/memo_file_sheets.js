@@ -1,7 +1,8 @@
 /* Листы одного приложения записки (spec 0077 §5.2; templates/_memo_file_sheet.html): картинки
  * страниц с пометкой «Приложение 1 к записке … · лист 2 из 3» или лист с причиной. Сборщик один у
  * печати с приложениями (memo_print_files.js, #1879) и окна просмотра карточки (file_viewer.js,
- * #1907) — грузится раньше обоих.
+ * #1907) — грузится раньше обоих. Word и Excel окна (sheet.office, #1911) собирает
+ * memo_file_office.js; data-printable — лист, который можно напечатать как есть.
  *   window.NecturnMemoSheets.load(адрес, signal) — узлы листов, картинки загружены; файл не пришёл,
  *   сессия кончилась или загрузку прервали — исключение.
  * Тексты — ответ сервера, всё через textContent.
@@ -22,22 +23,28 @@
     });
   }
 
+  function pictureUrl(base64, type) {
+    var bytes = Uint8Array.from(atob(base64), function (c) { return c.charCodeAt(0); });
+    return URL.createObjectURL(new Blob([bytes], { type: type }));
+  }
+
   async function sheetNode(sheet) {
     /* importNode, а не cloneNode: в документе самого <template> картинки не загружаются. */
     var node = document.importNode(template.content, true).firstElementChild;
     var image = node.querySelector("[data-sheet-image]");
     node.querySelector("[data-sheet-mark]").textContent = sheet.mark;
     node.querySelector("[data-sheet-name]").textContent = sheet.name;
+    if (sheet.office) return window.NecturnMemoOffice.fill(node, sheet);
     if (!sheet.image) {
       image.remove();
       node.querySelector("[data-sheet-note]").textContent = sheet.note;
       return node;
     }
     node.querySelector("[data-sheet-note]").remove();
-    var bytes = Uint8Array.from(atob(sheet.image), function (c) { return c.charCodeAt(0); });
+    node.dataset.printable = "";
     var ready = loaded(image);
     image.alt = sheet.mark;
-    image.src = URL.createObjectURL(new Blob([bytes], { type: sheet.image_type }));
+    image.src = pictureUrl(sheet.image, sheet.image_type);
     await ready;
     if (image.naturalWidth > image.naturalHeight) node.classList.add("memo-file-wide");
     return node;
@@ -52,5 +59,5 @@
     return nodes;
   }
 
-  window.NecturnMemoSheets = { load: load };
+  window.NecturnMemoSheets = { load: load, pictureUrl: pictureUrl };
 })();

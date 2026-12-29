@@ -90,7 +90,7 @@ class OfficePackageError(Exception):
         self.verdict = verdict
 
 
-class _ForbiddenMarkupError(Exception):
+class ForbiddenMarkupError(Exception):
     """DTD или объявление сущности в части пакета."""
 
 
@@ -112,7 +112,7 @@ def inspect_package(data: bytes) -> None:
 def _inspect(data: bytes, *, depth: int, budget: _Budget) -> None:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            parts = _parts(archive)
+            parts = package_parts(archive)
             types = parts.get(_CONTENT_TYPES)
             if types is None:
                 raise OfficePackageError(OfficeVerdict.BROKEN, "no [Content_Types].xml")
@@ -150,7 +150,7 @@ def _inspect(data: bytes, *, depth: int, budget: _Budget) -> None:
         raise OfficePackageError(OfficeVerdict.BROKEN, "broken office file") from exc
 
 
-def _parts(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
+def package_parts(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
     """Части пакета по имени в нижнем регистре; каталоги пропускаются."""
     infos = archive.infolist()
     if len(infos) > MAX_PARTS:
@@ -177,11 +177,11 @@ def _read_xml(archive: zipfile.ZipFile, info: zipfile.ZipInfo, budget: _Budget) 
 
 
 def _forbid(*_: object) -> NoReturn:
-    raise _ForbiddenMarkupError
+    raise ForbiddenMarkupError
 
 
-def _parser() -> expat.XMLParserType:
-    """Разбор с именами «пространство локальное»; DTD и сущности — `_ForbiddenMarkupError`."""
+def xml_parser() -> expat.XMLParserType:
+    """Разбор с именами «пространство локальное»; DTD и сущности — `ForbiddenMarkupError`."""
     parser = expat.ParserCreate(namespace_separator=" ")
     parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
     parser.StartDoctypeDeclHandler = _forbid
@@ -199,11 +199,11 @@ def _elements(data: bytes, wanted: set[str]) -> list[dict[str, str]]:
         if name.rpartition(" ")[2] in wanted:
             found.append(attrs)
 
-    parser = _parser()
+    parser = xml_parser()
     parser.StartElementHandler = start
     try:
         parser.Parse(data, True)
-    except (_ForbiddenMarkupError, expat.ExpatError) as exc:
+    except (ForbiddenMarkupError, expat.ExpatError) as exc:
         raise OfficePackageError(OfficeVerdict.BROKEN, "package part markup") from exc
     return found
 
@@ -232,9 +232,9 @@ def _relationships(rels_name: str, data: bytes) -> tuple[set[str], set[str]]:
             if not (rel_type.endswith("/hyperlink") and _plain_link(target)):
                 raise OfficePackageError(OfficeVerdict.EXTERNAL, "external relationship")
         elif rel_type.endswith("/package"):
-            packages.add(_resolve(source_dir, target))
+            packages.add(resolve_target(source_dir, target))
         elif rel_type.endswith(_STORY_RELATIONSHIPS):
-            stories.add(_resolve(source_dir, target))
+            stories.add(resolve_target(source_dir, target))
     return packages, stories
 
 
@@ -252,7 +252,7 @@ def _plain_link(target: str) -> bool:
     return urlsplit(target).scheme.lower() in _LINK_SCHEMES
 
 
-def _resolve(source_dir: str, target: str) -> str:
+def resolve_target(source_dir: str, target: str) -> str:
     path = unquote(target.strip()).lower()
     joined = path if path.startswith("/") else posixpath.join(source_dir, path)
     return posixpath.normpath(joined).lstrip("/")
@@ -273,7 +273,7 @@ def _inspect_embedded(data: bytes, budget: _Budget) -> None:
 def _check_fields(archive: zipfile.ZipFile, info: zipfile.ZipInfo, budget: _Budget) -> None:
     """Поля Word одной части с текстом документа — потоком, в сумме прочитанного."""
     fields = _FieldCodes()
-    parser = _parser()
+    parser = xml_parser()
     parser.buffer_text = True
     parser.StartElementHandler = fields.start
     parser.EndElementHandler = fields.end
@@ -284,7 +284,7 @@ def _check_fields(archive: zipfile.ZipFile, info: zipfile.ZipInfo, budget: _Budg
                 budget.take(len(chunk))
                 parser.Parse(chunk, False)
         parser.Parse(b"", True)
-    except (_ForbiddenMarkupError, expat.ExpatError) as exc:
+    except (ForbiddenMarkupError, expat.ExpatError) as exc:
         raise OfficePackageError(OfficeVerdict.BROKEN, "story part markup") from exc
     fields.finish()
 

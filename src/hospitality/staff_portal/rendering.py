@@ -135,6 +135,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     # Сами листы — одни у печати и окна просмотра карточки (#1907): до memo_print_files.js
     # и file_viewer.js.
     ("memo_file_sheets.js", _JS, "memo_file_sheets_js_version"),
+    # Word и Excel в окне просмотра (#1911) — после листов.
+    ("memo_file_office.js", _JS, "memo_file_office_js_version"),
+    ("memo_file_office.css", _CSS, "memo_file_office_css_version"),
     ("memo_print_files.js", _JS, "memo_print_files_js_version"),
     ("memo_logo.js", _JS, "memo_logo_js_version"),
     # Знак отеля в кабинете и иконка приложения (spec 0115 §5): карточка экрана «Шаблоны».

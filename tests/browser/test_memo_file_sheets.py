@@ -214,23 +214,18 @@ def test_closing_stops_the_preparation(tab: Tab, desk: Live) -> None:
 
 
 def test_file_that_cannot_be_shown_says_why(tab: Tab, desk: Live) -> None:
-    """PDF под паролем — причина своими словами и «Скачать»; Word — обычная ссылка, без окна."""
+    """PDF под паролем и повреждённый Word — причина своими словами и «Скачать»; она же на бумаге,
+    если напечатать клавишами."""
     _, number = _open_card(tab, desk, LOCKED, LETTER)
-    _show(tab, sheets=1)
-    assert tab.eval(MARKS) == [f"Приложение 1 к записке {number}"]
-    note = tab.eval('document.querySelector("[data-viewer-pages] .memo-file-note").textContent')
-    assert "закрыт паролем" in note and "за этим листом" not in note
-    assert not _visible(tab, PRINT) and _visible(tab, DOWNLOAD)
-    tab.tap(CLOSE)
-    _assert_closed(tab)
-
-    tab.eval(
-        'window.addEventListener("click", (event) => {'
-        " window.__ours = event.defaultPrevented; event.preventDefault(); }); 1"
-    )
-    tab.tap(".memo-file-list li:nth-child(2) [data-file-link]")
-    tab.wait("window.__ours === false")
-    assert not tab.eval(f"{VIEWER}.open")
+    for place, reason in ((1, "закрыт паролем"), (2, "Файл Word не открылся")):
+        _show(tab, place, sheets=1)
+        assert tab.eval(MARKS) == [f"Приложение {place} к записке {number}"]
+        note = tab.eval('document.querySelector("[data-viewer-pages] .memo-file-note").textContent')
+        assert reason in note and "за этим листом" not in note
+        assert not _visible(tab, PRINT) and _visible(tab, DOWNLOAD)
+        assert reason in _text(_paper(tab)[0])
+        tab.tap(CLOSE)
+        _assert_closed(tab)
 
 
 def test_download_saves_the_stored_file(
