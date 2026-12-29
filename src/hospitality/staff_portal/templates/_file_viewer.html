@@ -6,7 +6,8 @@
    [data-viewer-title], [data-viewer-close], [data-viewer-photo], [data-viewer-status],
    [data-viewer-ready], [data-viewer-share].
    Карточка отправленной записки (attachments.sheets — memos_attachments.card_block, #1907): ссылка
-   с data-sheets-href открывает файл листами с пометкой — [data-viewer-pages], «Печать»
+   с data-sheets-href открывает файл листами с пометкой, Word и Excel — упрощённым видом
+   (static/memo_file_office.js, #1911) — [data-viewer-pages], «Печать»
    [data-viewer-print], «Скачать» [data-viewer-download]; те же листы для бумаги —
    [data-viewer-paper] рядом с окном. На других страницах ничего из этого в разметке нет. #}
 {% set sheets = attachments.sheets if attachments else none %}
@@ -40,5 +41,6 @@
 </div>
 {% include "_memo_file_sheet.html" %}
 <script src="/staff/static/memo_file_sheets.js?v={{ memo_file_sheets_js_version }}" defer></script>
+<script src="/staff/static/memo_file_office.js?v={{ memo_file_office_js_version }}" defer></script>
 {% endif %}
 <script src="/staff/static/file_viewer.js?v={{ file_viewer_js_version }}" defer></script>

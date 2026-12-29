@@ -9,7 +9,8 @@
 целиком не показать, — отдельный лист с причиной: молча приложение не пропускается.
 
 Те же листы показывает и печатает по одному файлу окно просмотра на карточке (#1907,
-`static/file_viewer.js`): маршрут с `?view=1`, причины — своими словами (`VIEW_NOTES`).
+`static/file_viewer.js`): маршрут с `?view=1`, причины — своими словами (`VIEW_NOTES`). Word
+и Excel там — упрощённым видом (#1911, `memos_office_view.py`): один лист с той же пометкой.
 
 Отметка живёт только на экране и печатной копии: файл, его сумма и подписанное содержимое не
 меняются. Тексты — записи founder-review PR задач #1879 и #1907.
@@ -29,14 +30,21 @@ from hospitality.platform.file_pages import (
     PagesError,
     PagesProblem,
 )
-from hospitality.platform.file_sandbox import SandboxFailedError, render_pages_isolated
-from hospitality.platform.files import ERR_FILE_STORAGE
+from hospitality.platform.file_sandbox import (
+    SandboxFailedError,
+    read_office_isolated,
+    render_pages_isolated,
+)
+from hospitality.platform.files import ERR_FILE_STORAGE, FilePurpose
+from hospitality.platform.office_view import OfficeError
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.errors import AppError
 from hospitality.shared.humanize import plural
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_file_operation
+from hospitality.staff_portal import memos_office_view as office_texts
 from hospitality.staff_portal.memos_attachments import PDF_TYPE, kind_text, sheets_href
+from hospitality.staff_portal.memos_office_view import OfficeView
 
 logger = get_logger(module=__name__)
 
@@ -78,7 +86,6 @@ PROBLEM_NOTES: Final = {
     ),
 }
 # Окно просмотра (#1907): листа, за которым файл «кладут», здесь нет — рядом кнопка «Скачать».
-VIEW_OFFICE_NOTE: Final = "Файл {kind} здесь не показывается. Скачайте его, чтобы открыть."
 VIEW_NOTES: Final = {
     PagesProblem.PASSWORD: (
         "Файл PDF закрыт паролем, поэтому показать его здесь нельзя. Скачайте его и откройте "
@@ -104,17 +111,23 @@ VIEW_NOTES: Final = {
 
 
 class AttachmentSheet(BaseModel):
-    """Лист приложения: картинка (base64) или `note` — почему файла здесь нет."""
+    """Лист приложения: картинка (base64) или `note` — почему файла здесь нет. У Word и Excel
+    в окне — `office`, а `note` — что напечатать вместо него, если окно его не печатает."""
 
     mark: str
     name: str
     image: str | None = None
     image_type: str | None = None
     note: str | None = None
+    office: OfficeView | None = None
 
 
 class AttachmentSheets(BaseModel):
     sheets: list[AttachmentSheet]
+
+    def to_json(self) -> str:
+        """Ответ маршрута; у таблицы в десятки тысяч ячеек пустые поля весят больше значений."""
+        return self.model_dump_json(exclude_defaults=True)
 
 
 def print_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] | None:
@@ -154,20 +167,12 @@ async def attachment_sheets(
             notes = VIEW_NOTES if view else PROBLEM_NOTES
             return _stub(mark, meta.original_name, _problem_note(notes, exc))
         except SandboxFailedError as exc:
-            record_file_operation(operation, "error", "sandbox")
-            logger.warning(
-                "file_sandbox_failed",
-                error_code=ERR_FILE_STORAGE,
-                purpose=meta.purpose.value,
-                detail=str(exc),
-            )
-            raise AppError(
-                code=ERR_FILE_STORAGE, message="Файлы сейчас недоступны.", status_code=503
-            ) from exc
+            raise _sandbox_failed(operation, exc) from exc
+    elif view:
+        return await _office_sheet(attachment, mark)
     else:
         record_file_operation(operation, "rejected", "office")
-        office = VIEW_OFFICE_NOTE if view else OFFICE_NOTE
-        note = office.format(kind=kind_text(meta.content_type))
+        note = OFFICE_NOTE.format(kind=kind_text(meta.content_type))
         return _stub(mark, meta.original_name, note)
     record_file_operation(operation, "ok")
     return AttachmentSheets(
@@ -181,6 +186,52 @@ async def attachment_sheets(
             for number, image in enumerate(images, start=1)
         ]
     )
+
+
+async def _office_sheet(attachment: memos_api.PrintedAttachment, mark: str) -> AttachmentSheets:
+    """Word или Excel упрощённым видом; не показать — причина, как у PDF."""
+    meta = attachment.file.meta
+    kind = kind_text(meta.content_type)
+    try:
+        shown = await read_office_isolated(attachment.file.data)
+    except OfficeError as exc:
+        record_file_operation("view", "rejected", exc.problem.value)
+        note = office_texts.PROBLEM_NOTES[exc.problem].format(kind=kind)
+        return _stub(mark, meta.original_name, note)
+    except SandboxFailedError as exc:
+        raise _sandbox_failed("view", exc) from exc
+    record_file_operation("view", "ok")
+    document = shown.document
+    view = OfficeView(
+        hint=office_texts.HINT,
+        paper_mark=office_texts.PAPER_MARK.format(mark=mark),
+        gaps=office_texts.gap_lines(document),
+        sheets_label=office_texts.SHEETS_LABEL,
+        empty=office_texts.EMPTY[document.kind],
+        document=document,
+        images=[base64.b64encode(image).decode() for image in shown.images],
+    )
+    return AttachmentSheets(
+        sheets=[
+            AttachmentSheet(
+                mark=mark,
+                name=meta.original_name,
+                note=office_texts.PAPER_NOTE.format(kind=kind),
+                office=view,
+            )
+        ]
+    )
+
+
+def _sandbox_failed(operation: str, exc: SandboxFailedError) -> AppError:
+    record_file_operation(operation, "error", "sandbox")
+    logger.warning(
+        "file_sandbox_failed",
+        error_code=ERR_FILE_STORAGE,
+        purpose=FilePurpose.MEMO_ATTACHMENT.value,
+        detail=str(exc),
+    )
+    return AppError(code=ERR_FILE_STORAGE, message="Файлы сейчас недоступны.", status_code=503)
 
 
 def _stub(mark: str, name: str, note: str) -> AttachmentSheets:

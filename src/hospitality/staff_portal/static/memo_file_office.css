@@ -1,0 +1,83 @@
+/* Word и Excel в окне просмотра карточки записки (spec 0077 §5.2, #1911; memo_file_office.js).
+ * Лист тот же, что у PDF и фото (memo_print_files.css): чёрным по белому в обеих темах. */
+.office-notice {
+  margin: 3mm 0 5mm; padding: 2.5mm 3mm; border: 1px solid #c9a227; border-radius: 6px; background: #fff8e1;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+.office-notice p + p { margin-top: 4px; }
+.office-hint { font-weight: 700; }
+.office-note { color: #8a4b00; font-style: italic; }
+.office-empty { color: #555; }
+
+.memo-file-word { overflow-wrap: break-word; }
+.memo-file-word p { margin: 0 0 2mm; white-space: pre-wrap; tab-size: 4; }
+.memo-file-word .office-heading { margin-top: 4mm; font-weight: 700; }
+.office-heading-1 { font-size: 16pt; }
+.office-heading-2 { font-size: 14pt; }
+.office-heading-3 { font-size: 12pt; }
+.office-center { text-align: center; }
+.office-right { text-align: right; }
+.memo-file-word .office-item { padding-left: calc(var(--office-indent) * 6mm + 2mm); text-indent: -6mm; }
+.office-marker { display: inline-block; min-width: 5mm; text-indent: 0; }
+.office-picture { max-width: 100%; height: auto; vertical-align: bottom; }
+.memo-file-word ins { color: #0b5d1e; text-decoration: underline; }
+.memo-file-word del { color: #a11212; text-decoration: line-through; }
+.memo-file-word .office-frame > :last-child { margin-bottom: 0; }
+.office-frame { margin: 0 0 3mm; padding: 2mm 3mm; border: 1px dashed #777; }
+.memo-file-word .office-frame-title { color: #555; font-size: 9pt; }
+.office-scroll { margin: 0 0 3mm; overflow-x: auto; overscroll-behavior-x: contain; }
+.office-scroll table { min-width: 100%; border-collapse: collapse; }
+.office-scroll td { min-width: 16mm; padding: 1mm 1.5mm; border: 1px solid #777; vertical-align: top; }
+.office-scroll td > :last-child { margin-bottom: 0; }
+
+/* Таблицу прокручивает само окно в обе стороны: полоса прокрутки всегда на виду, а номера строк
+ * и буквы столбцов остаются у края. Слова над таблицей вбок не уезжают. */
+.memo-file-table { width: max-content; min-width: 100%; max-width: none; padding: 5mm; font: 14px/1.35 system-ui, sans-serif; }
+.memo-file-table > :not(.office-sheet), .office-sheet > p {
+  position: sticky; left: 5mm; box-sizing: border-box; width: fit-content; max-width: calc(100vw - 32px - 10mm);
+}
+.office-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.office-tab {
+  min-height: 44px; padding: 0 14px; border: 1px solid #777; border-radius: 10px; background: #f1f4f7; color: #000;
+  font: inherit; cursor: pointer;
+}
+.office-sheet { padding-top: 5mm; }
+.memo-file-sheet .office-sheet-name { margin-bottom: 2mm; font-size: 17px; font-weight: 700; }
+.office-grid { border-spacing: 0; border: 1px solid #9aa3ad; border-width: 1px 0 0 1px; }
+.office-grid th, .office-grid td { border: 1px solid #c4cbd3; border-width: 0 1px 1px 0; padding: 4px 8px; }
+.office-grid td { max-width: 22rem; vertical-align: top; white-space: pre-wrap; overflow-wrap: break-word; }
+.office-grid .office-number { text-align: right; white-space: nowrap; }
+.office-grid th { background: #e8edf2; color: #333; font-weight: 400; font-size: 12px; text-align: center; }
+.office-grid thead th { position: sticky; top: 0; z-index: 1; }
+.office-grid tr > th:first-child { position: sticky; left: 0; z-index: 1; min-width: 28px; }
+.office-grid thead th:first-child { z-index: 2; }
+
+@media screen and (max-width: 640px) {
+  .memo-file-table { padding: 4mm; }
+  .memo-file-table > :not(.office-sheet), .office-sheet > p { left: 4mm; max-width: calc(100vw - 10mm); }
+  .office-grid td { max-width: 14rem; }
+}
+
+/* На бумаге — только Word и только Chromium 131+ (memo_file_office.js): пометка «Приложение …»
+ * стоит в поле каждой страницы, как номер записки у остальных листов. */
+@media print {
+  .memo-file-only.memo-paged .memo-file-word { page: memo-word; padding: 0; break-inside: auto; }
+  .memo-file-word .memo-file-mark { display: none; }
+  .office-heading { break-after: avoid; }
+  .office-scroll { overflow: visible; }
+  .office-scroll td { min-width: 0; overflow-wrap: anywhere; }
+  .office-scroll tr, .office-picture { break-inside: avoid; }
+  .office-notice { background: none; }
+}
+@page memo-word {
+  size: A4; margin: 20mm 10mm 18mm 15mm;
+  @top-left {
+    content: var(--memo-office-mark); vertical-align: bottom; padding-bottom: 4mm;
+    font: 700 11pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
+  }
+  @bottom-right {
+    content: var(--memo-running) "\A Стр. " counter(page) " из " counter(pages);
+    vertical-align: top; padding-top: 4mm; text-align: right; white-space: pre;
+    font: 8pt/1.2 "Times New Roman", Times, "Liberation Serif", "Tinos", serif; color: #000;
+  }
+}

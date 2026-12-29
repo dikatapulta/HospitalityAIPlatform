@@ -15,8 +15,8 @@
 строка, только что прикреплённая (`memos_attachments_api`). Файл открывает маршрут
 `memos_pages.memo_attachment` (`files.file_response`): фото — просмотром, PDF, Word
 и Excel — скачиванием; на странице — окном просмотра `_file_viewer.html` (#1782), у отправленной
-записки фото и PDF — листами с пометкой, «Печать» и «Скачать» (#1907; тексты — запись
-founder-review PR задачи). Кто видит файл — модуль, как карточку.
+записки — с пометкой, «Печать» и «Скачать»: фото и PDF листами (#1907), Word и Excel упрощённым
+видом (#1911). Тексты — записи founder-review PR этих задач. Кто видит файл — модуль, как карточку.
 """
 
 from __future__ import annotations
@@ -185,10 +185,9 @@ def card_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] 
 def _card_row(
     staff: StaffContext, card: memos_api.MemoCard, attachment: memos_api.MemoAttachmentRead
 ) -> dict[str, str]:
-    """Строка карточки: у фото и PDF отправленной записки — ещё адрес листов (`sheets`)."""
+    """Строка карточки: у файла отправленной записки — ещё адрес листов (`sheets`)."""
     row = file_row(staff, card.id, attachment)
-    shown = attachment.content_type.startswith("image/") or attachment.content_type == PDF_TYPE
-    if card.number and shown:
+    if card.number:
         row["sheets"] = f"{sheets_href(staff, card.id, attachment.id)}?view=1"
     return row
 

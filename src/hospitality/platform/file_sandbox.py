@@ -35,6 +35,10 @@ WebP и сам считает sha256.
 
 Седьмая операция — `unpack_archive` (spec 0118 §3): файлы zip-архива курса
 (`file_archive.unpack_archive`); родитель сверяет имена, длины и потолок распакованного.
+
+Восьмая операция — `read_office` (spec 0077 §5.2, #1911): содержимое Word или Excel для окна
+просмотра (`office_view.read_office`); родитель сверяет форму ответа, его потолок и подписи
+картинок. Делит место с `render_pages`: просмотр приёму файлов не мешает.
 """
 
 from __future__ import annotations
@@ -46,7 +50,7 @@ import logging
 import sys
 import warnings
 import weakref
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hospitality.platform.file_archive import (
     ARCHIVE_MAX_BYTES,
@@ -88,6 +92,9 @@ from hospitality.platform.file_table import (
 )
 from hospitality.platform.file_text import MAX_CHARS, ExtractedText, TextState, extract_text
 
+if TYPE_CHECKING:
+    from hospitality.platform.office_view import OfficeFile
+
 SANDBOX_CONCURRENCY = 2
 _PAGES_CONCURRENCY = 1
 SANDBOX_TIMEOUT_SECONDS = 30.0
@@ -101,6 +108,7 @@ _RENDER_ICONS = "render_icons"
 _RENDER_PAGES = "render_pages"
 _REBUILD_SIGNATURE = "rebuild_signature"
 _UNPACK_ARCHIVE = "unpack_archive"
+_READ_OFFICE = "read_office"
 # Самый длинный ответ таблицей в потолках `file_table`: знак в JSON — до 6 байт (`\u0001`),
 # ячейка — кавычки и запятая, строка — номер и скобки. Длиннее — ребёнок вышел из потолков.
 TABLE_ANSWER_MAX_BYTES = 6 * MAX_TABLE_CHARS + 4 * MAX_TABLE_CELLS + 16 * MAX_TABLE_ROWS
@@ -281,6 +289,31 @@ async def unpack_archive_isolated(data: bytes) -> list[tuple[str, bytes]]:
         raise SandboxFailedError(f"sandbox returned bad files: {exc}") from None
 
 
+async def read_office_isolated(data: bytes) -> OfficeFile:
+    """`office_view.read_office` в дочернем процессе (spec 0077 §5.2): содержимое Word или Excel.
+
+    Не показать — `OfficeError`; таймаут и ребёнок, убитый лимитом на этом файле, — тоже вердикт
+    о файле (`too_big`). Песочница мертва или ответила не документом — `SandboxFailedError`.
+    """
+    from hospitality.platform.office_view import OfficeError, OfficeProblem, read_answer
+
+    async with _semaphore(_pages_semaphores, _PAGES_CONCURRENCY):
+        try:
+            answer = await _run_child(_READ_OFFICE, data)
+        except SandboxFailedError:
+            await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+            raise OfficeError(OfficeProblem.TOO_BIG) from None
+    if answer is None:
+        raise OfficeError(OfficeProblem.TOO_BIG)
+    header, body = answer
+    if "office_error" in header:
+        raise OfficeError(OfficeProblem(header["office_error"]))
+    try:
+        return read_answer(header.get("document"), header.get("images"), body)
+    except ValueError as exc:
+        raise SandboxFailedError(f"sandbox returned a bad document: {type(exc).__name__}") from None
+
+
 def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
     """Таблица из ответа ребёнка — только в форме и потолках `file_table`."""
     if len(body) > TABLE_ANSWER_MAX_BYTES:
@@ -417,6 +450,9 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
     if sys.argv[1] == _RENDER_PAGES:
         _answer_pages(data)
         return
+    if sys.argv[1] == _READ_OFFICE:
+        _answer_office(data)
+        return
     if sys.argv[1] == _UNPACK_ARCHIVE:
         _answer_archive(data)
         return
@@ -524,6 +560,28 @@ def _answer_pages(data: bytes) -> None:  # pragma: no cover — исполняе
         _answer({"pages_error": PagesProblem.BROKEN.value})
         return
     _answer({"page_sizes": [len(page) for page in pages]}, b"".join(pages))
+
+
+def _answer_office(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    from hospitality.platform.office_view import OfficeError, OfficeProblem, read_office
+
+    try:
+        shown = read_office(data)
+        document = shown.document.model_dump_json(exclude_defaults=True).encode()
+    except OfficeError as exc:
+        _answer({"office_error": exc.problem.value})
+        return
+    except MemoryError:
+        _answer({"office_error": OfficeProblem.TOO_BIG.value})
+        return
+    except Exception:
+        # Разбор упал тем, чего `office_view` не ждал, — вердикт о файле: повтор упадёт так же.
+        _answer({"office_error": OfficeProblem.BROKEN.value})
+        return
+    _answer(
+        {"document": len(document), "images": [len(image) for image in shown.images]},
+        document + b"".join(shown.images),
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover
