@@ -3,10 +3,11 @@
 Гостевой бот, «Наставник» персонала (spec 0048), чтение фото реквизитов для
 АВР (`documents`, spec 0049 Р-13), помощник 3D-витрины (`showroom`, spec 0069
 §2.3), «Предложить идею» с интервью служб (`ideas`, spec 0071 §7), «Оформить»
-служебной записки (`memos`, spec 0077 §7) и помощник кабинета персонала (`staff_help`,
-spec 0094 §5) ходят к модели через одну дверь, но платят из разных кошельков: обучение
-персонала, поток фото, анонимные посетители витрины, долгие интервью, оформление
-записок или вопросы о кабинете не вправе съесть бюджет гостя, и наоборот.
+служебной записки (`memos`, spec 0077 §7), помощник кабинета персонала (`staff_help`,
+spec 0094 §5) и умения «Продаж» (`sales`, ADR-030: черновик ответа клиенту, spec 0098 §7)
+ходят к модели через одну дверь, но платят из разных кошельков: обучение персонала, поток
+фото, анонимные посетители витрины, долгие интервью, оформление записок, вопросы о кабинете
+или письма отдела продаж не вправе съесть бюджет гостя, и наоборот.
 Назначение — поле запроса (`LlmRequest.purpose`, умолчание `"guest"`); здесь — таблица
 «назначение → модель и бюджет».
 
@@ -27,7 +28,9 @@ from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
 
-LlmPurpose = Literal["guest", "mentor", "documents", "showroom", "ideas", "memos", "staff_help"]
+LlmPurpose = Literal[
+    "guest", "mentor", "documents", "showroom", "ideas", "memos", "staff_help", "sales"
+]
 
 # Каталог ошибок (docs/runbooks/errors.md, R-8).
 ERR_AI_PURPOSE_NOT_CONFIGURED: Final = "ERR-AI-006"
@@ -81,6 +84,11 @@ def purpose_settings(purpose: LlmPurpose, settings: Settings) -> PurposeSettings
             return PurposeSettings(
                 model=settings.llm_model_staff_help,
                 daily_budget_usd=Decimal(str(settings.llm_staff_help_daily_budget_usd)),
+            )
+        case "sales":
+            return PurposeSettings(
+                model=settings.llm_model_sales,
+                daily_budget_usd=Decimal(str(settings.llm_sales_daily_budget_usd)),
             )
         case _:
             assert_never(purpose)

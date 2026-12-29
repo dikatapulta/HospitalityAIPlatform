@@ -6,6 +6,9 @@
 чьи отметки считаются, передаёт кабинет (`user_ids`), как у `stats.py`: стёртую
 суперадмином учётку модуль не отличит. Новая редакция кодекса снимает отметки статей,
 у которых сменился текст (`drop_stale_flags` в транзакции `service.replace_codex`).
+
+Отметка помнит язык текста, под которым нажали (spec 0116 §5): под казахским — это, скорее всего,
+ошибка перевода, и снимает её правка любого из двух текстов.
 """
 
 from __future__ import annotations
@@ -14,12 +17,16 @@ import uuid
 from collections.abc import Collection, Sequence
 from typing import Any, cast
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.mentor.models import MentorArticleFlag, MentorCodexArticle
+from hospitality.modules.mentor.models import (
+    LearnerLanguage,
+    MentorArticleFlag,
+    MentorCodexArticle,
+)
 from hospitality.modules.mentor.schemas import ArticleFlagCount, CodexArticleDraft
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
@@ -27,11 +34,18 @@ from hospitality.shared.logging import get_logger
 logger = get_logger(module=__name__)
 
 
-async def set_article_flag(user_id: uuid.UUID, article_number: str, *, flagged: bool) -> bool:
+async def set_article_flag(
+    user_id: uuid.UUID,
+    article_number: str,
+    *,
+    flagged: bool,
+    language: LearnerLanguage = LearnerLanguage.RU,
+) -> bool:
     """Отметить статью (`flagged=True`) или снять отметку; ответ — стоит ли она теперь.
 
-    Повтор не меняет ничего. Статьи нет в нынешнем кодексе (перезагружен, пока страница
-    была открыта) — отметка не пишется, ответ `False`.
+    `language` — под каким текстом нажали; казахского текста у статьи нет — под русским.
+    Повтор не меняет ничего. Статьи нет в нынешнем кодексе (перезагружен, пока страница была
+    открыта) — отметка не пишется, ответ `False`.
     """
     async with session_scope() as session:
         if not flagged:
@@ -42,17 +56,23 @@ async def set_article_flag(user_id: uuid.UUID, article_number: str, *, flagged: 
                 )
             )
             return False
-        exists = await session.scalar(
-            select(MentorCodexArticle.id).where(MentorCodexArticle.number == article_number)
+        article = await session.execute(
+            select(MentorCodexArticle.id, MentorCodexArticle.body_kk.is_not(None)).where(
+                MentorCodexArticle.number == article_number
+            )
         )
-        if exists is None:
+        found = article.one_or_none()
+        if found is None:
             return False
+        if not found[1]:
+            language = LearnerLanguage.RU
         await session.execute(
             insert(MentorArticleFlag)
             .values(
                 id=uuid.uuid4(),
                 user_id=user_id,
                 article_number=article_number,
+                language=language,
                 created_at=utc_now(),
             )
             .on_conflict_do_nothing(
@@ -77,9 +97,10 @@ async def article_flag_counts(*, user_ids: Collection[uuid.UUID]) -> list[Articl
     if not user_ids:
         return []
     count = func.count(MentorArticleFlag.id)
+    kazakh = count.filter(MentorArticleFlag.language == LearnerLanguage.KK)
     async with session_scope() as session:
         rows = await session.execute(
-            select(MentorCodexArticle.number, MentorCodexArticle.title, count)
+            select(MentorCodexArticle.number, MentorCodexArticle.title, count, kazakh)
             .join(MentorArticleFlag, MentorArticleFlag.article_number == MentorCodexArticle.number)
             .where(MentorArticleFlag.user_id.in_(user_ids))
             .group_by(
@@ -88,8 +109,8 @@ async def article_flag_counts(*, user_ids: Collection[uuid.UUID]) -> list[Articl
             .order_by(count.desc(), MentorCodexArticle.position)
         )
         return [
-            ArticleFlagCount(article_number=number, title=title, count=flags)
-            for number, title, flags in rows
+            ArticleFlagCount(article_number=number, title=title, count=flags, kazakh_count=in_kk)
+            for number, title, flags, in_kk in rows
         ]
 
 
@@ -97,24 +118,40 @@ async def drop_stale_flags(session: AsyncSession, drafts: Sequence[CodexArticleD
     """Снять отметки статей, чей текст сменила новая редакция или которых в ней нет.
 
     Зовётся загрузкой кодекса до замены статей, в её транзакции. Статья та же, если у неё
-    тот же номер, название, текст и источник: неточность в ней не исправлена.
+    тот же номер, название, текст и источник: неточность в ней не исправлена. У отметки под
+    казахским текстом сверяется пара.
     """
-    old = {
-        number: (title, body, source)
-        for number, title, body, source in await session.execute(
-            select(
-                MentorCodexArticle.number,
-                MentorCodexArticle.title,
-                MentorCodexArticle.body,
-                MentorCodexArticle.source,
-            )
+    article = MentorCodexArticle
+    rows = await session.execute(
+        select(
+            article.number,
+            article.title,
+            article.body,
+            article.source,
+            article.title_kk,
+            article.body_kk,
+            article.source_kk,
         )
+    )
+    old = {row.number: (tuple(row[1:4]), tuple(row[4:7])) for row in rows}
+    new = {
+        d.number: ((d.title, d.body, d.source), (d.title_kk, d.body_kk, d.source_kk))
+        for d in drafts
     }
-    same = [d.number for d in drafts if old.get(d.number) == (d.title, d.body, d.source)]
+    same_pair = [number for number, texts in new.items() if old.get(number) == texts]
+    same = [n for n, (russian, _) in new.items() if n in old and old[n][0] == russian]
+    flag = MentorArticleFlag
     result = cast(
         "CursorResult[Any]",
         await session.execute(
-            delete(MentorArticleFlag).where(MentorArticleFlag.article_number.not_in(same))
+            delete(flag).where(
+                or_(
+                    flag.article_number.not_in(same),
+                    and_(
+                        flag.language == LearnerLanguage.KK, flag.article_number.not_in(same_pair)
+                    ),
+                )
+            )
         ),
     )
     dropped = result.rowcount or 0

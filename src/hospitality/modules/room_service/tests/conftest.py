@@ -30,6 +30,7 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     _isolated_event_subscribers,
     canonical_database,
     fake_file_storage,
+    fake_payments,
     migrated_database_name,
 )
 

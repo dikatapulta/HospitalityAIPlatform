@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from hospitality.integrations.accounting.xlsx import build_xlsx
 from hospitality.integrations.time_clock import PunchFileTimeClockAdapter
 from hospitality.integrations.time_clock.punch_table import DEFAULT_TERMINAL, punches_from_table
 from hospitality.platform.file_table import TableRow
@@ -27,6 +26,7 @@ from hospitality.shared.ports.time_clock import (
     PunchFileError,
     PunchFileProblem,
 )
+from hospitality.shared.xlsx import build_xlsx
 
 _ZONE = ZoneInfo("Asia/Almaty")
 _HOTEL = uuid.UUID("11111111-2222-3333-4444-555555555555")

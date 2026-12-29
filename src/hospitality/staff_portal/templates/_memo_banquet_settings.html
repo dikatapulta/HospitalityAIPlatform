@@ -1,0 +1,58 @@
+{# Карточка «Порядки подписи», банкеты, на «Шаблонах записок» (spec 0117 §3, §6; #1897) — менеджеру,
+   при флаге выплат у отеля. Контекст banquets — memos_route_settings.banquet_context. Контракт
+   static/memo_route_settings.js: форма — как у выплат, вместо списка порядков — три [data-banquet-item]
+   (data-kind — вид записки; поля route_title и route_body, свой список шагов steps); кто ведёт банкеты —
+   галочки [data-route-author], кто утверждает стандарт — select standard_approver_id, график —
+   галочки служб [data-calendar-service] и calendar_shows_pending; цепочек исполнения нет: они в соседних карточках. «Сохранить порядки» —
+   POST карточки целиком. #}
+{% import "_memo_route_rows.html" as rows %}
+<form class="card memo-block form memo-templates memo-deposit-settings" novalidate data-route-settings
+      data-kind="{{ banquets.kind }}" data-api="{{ banquets.api }}"
+      data-max-people="{{ banquets.limits.people }}" data-max-step-people="{{ banquets.limits.step_people }}"
+      data-max-authors="{{ banquets.limits.authors }}"
+      {% for key, text in banquets.messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h2 class="memo-title">{{ banquets.texts.heading }}</h2>
+  <h3>{{ banquets.texts.kind }}</h3>
+  <p>{{ banquets.texts.intro }}</p>
+  {% if banquets.warning %}<p class="hint hint-alert" data-route-warning{% if banquets.warning_until_saved %} data-until-saved{% endif %}>{{ banquets.warning }}</p>{% endif %}
+  <p class="hint">{{ banquets.texts.self }}</p>
+  {{ rows.people(banquets, banquets.texts.authors, banquets.authors, "data-route-author") }}
+  <p class="hint">{{ banquets.texts.authors_hint }}</p>
+  <label>{{ banquets.texts.approver }}
+    <select name="standard_approver_id">
+      <option value="">{{ banquets.texts.approver_none }}</option>
+      {% for person in banquets.approvers %}<option value="{{ person.id }}"{% if person.checked %} selected{% endif %}>{{ person.main }}{% if person.sub %} — {{ person.sub }}{% endif %}</option>{% endfor %}
+    </select>
+  </label>
+  <p class="hint">{{ banquets.texts.approver_hint }}</p>
+  <div class="memo-template-list">
+    {% for route in banquets.routes %}
+    <fieldset class="memo-payout-item" data-banquet-item data-kind="{{ route.kind }}">
+      <h4>{{ route.name }}</h4>
+      <label>{{ banquets.texts.route_title }}
+        <input name="route_title" maxlength="{{ banquets.limits.route_title }}" value="{{ route.title }}" required>
+      </label>
+      <p class="hint">{{ banquets.texts.route_title_hint }}</p>
+      <label>{{ banquets.texts.route_body }}
+        <textarea name="route_body" rows="3" maxlength="{{ banquets.limits.route_body }}" required>{{ route.body }}</textarea>
+      </label>
+      <h4>{{ banquets.texts.signing }}</h4>
+      {{ rows.route_list(banquets, "steps", route.steps, banquets.limits.steps, false) }}
+    </fieldset>
+    {% endfor %}
+  </div>
+  <p class="hint">{{ banquets.texts.after_hint }}</p>
+  {% if banquets.calendar_services %}
+  <fieldset class="memo-payment">
+    <legend>{{ banquets.texts.calendar_services }}</legend>
+    <div class="memo-calendar-services">
+      {% for service in banquets.calendar_services %}<label class="check"><input type="checkbox" value="{{ service.key }}" data-calendar-service{% if service.checked %} checked{% endif %}>{{ service.label }}</label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <p class="hint">{{ banquets.texts.calendar_services_hint }}</p>
+  {% endif %}
+  <label class="check"><input type="checkbox" name="calendar_shows_pending"{% if banquets.calendar_shows_pending %} checked{% endif %}>{{ banquets.texts.calendar }}</label>
+  <p class="hint">{{ banquets.texts.calendar_hint }}</p>
+  {{ rows.confirm(banquets) }}
+</form>

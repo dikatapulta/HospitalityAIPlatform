@@ -1,6 +1,6 @@
 """Таблица из загруженного файла: CSV и XLSX в строки ячеек (`platform/file_table.py`).
 
-Книги XLSX собираются здесь же: текстовые — общим писателем `integrations/accounting/xlsx.py`,
+Книги XLSX собираются здесь же: текстовые — общим писателем `shared/xlsx.py`,
 с датами и форматами — `_book` руками, как их пишет Excel.
 """
 
@@ -15,7 +15,6 @@ from decimal import Decimal
 
 import pytest
 
-from hospitality.integrations.accounting.xlsx import Cell, build_sheet, build_xlsx
 from hospitality.platform import file_sandbox, file_table
 from hospitality.platform.file_content import DOCUMENT_MAX_BYTES
 from hospitality.platform.file_sandbox import (
@@ -24,6 +23,7 @@ from hospitality.platform.file_sandbox import (
     read_table_isolated,
 )
 from hospitality.platform.file_table import TableError, TableProblem, TableRow, read_table
+from hospitality.shared.xlsx import Cell, build_sheet, build_xlsx
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

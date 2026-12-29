@@ -1,0 +1,50 @@
+{# Welcome-тренинг → «Люди» (spec 0118 §9, §13; #1886) — только менеджеру. Контекст —
+   welcome_manage_course.people_context. Контракт static/welcome_manage.js:
+   form[data-manage-person] (id) с полями full_name, photo, drop_photo и кнопка
+   [data-manage-clear]. Тексты архива — автоэкранированием, фото — только этого отеля. #}
+{% extends "layout.html" %}
+{% import "_welcome.html" as welcome %}
+{% block title %}Люди — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">
+<link rel="stylesheet" href="/staff/static/welcome_manage.css?v={{ welcome_manage_css_version }}">
+<script src="/staff/static/welcome_manage.js?v={{ welcome_manage_js_version }}" defer></script>{% endblock %}
+{% block page_class %} page-welcome page-welcome-manage{% endblock %}
+{% block brand %}Люди · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% import "_welcome_manage.html" as head with context %}
+{{ head.header() }}
+{% if not course %}{{ head.no_course("welcome-people") }}{% else %}
+<div class="welcome-list" data-hint="welcome-people">
+  <p class="hint">Имя и фото — только с письменного согласия человека. Человек ушёл из отеля или отозвал согласие — «Убрать имя и фото»: новички сразу перестанут его видеть, а следующая загрузка курса его не вернёт.</p>
+  {% for group in groups %}
+  <section class="card manage-group">
+    <h2>{{ group.title }}</h2>
+    {% for person in group.people %}
+    <details class="manage-person">
+      <summary>
+        {{ welcome.portrait(person, photos) }}
+        <span class="welcome-grow"><strong>{{ person.position }}</strong><span class="hint">{{ person.full_name or "Без имени" }}{% if person.edited %} · правили в кабинете{% endif %}</span>
+          {% if person.warning %}<span class="hint hint-alert">{{ person.warning }}</span>{% endif %}</span>
+        <span class="btn btn-quiet" aria-hidden="true">Изменить</span>
+      </summary>
+      <form class="manage-body" data-manage-person="{{ person.id }}" data-name="{{ person.full_name or '' }}">
+        <div class="field"><label for="name-{{ person.id }}">Имя</label>
+          <input type="text" id="name-{{ person.id }}" name="full_name" value="{{ person.full_name or '' }}" maxlength="120" autocomplete="off"></div>
+        <div class="field"><label for="photo-{{ person.id }}">Новое фото, до 5 МБ</label>
+          <input type="file" id="photo-{{ person.id }}" name="photo" accept="image/jpeg,image/png,image/webp"></div>
+        {% if person.photo_file_id %}<label class="check"><input type="checkbox" name="drop_photo" value="1">Убрать фото, оставить имя</label>
+        <p class="hint" data-manage-new-name hidden>Имя другое, а нового фото нет — прежнее фото уйдёт само.</p>{% endif %}
+        <div class="manage-actions">
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+          {% if person.full_name %}<button type="button" class="btn btn-danger" data-manage-clear>Убрать имя и фото</button>{% endif %}
+        </div>
+      </form>
+    </details>
+    {% endfor %}
+  </section>
+  {% else %}
+  <section class="card"><p>В курсе нет карточек «Люди».</p></section>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

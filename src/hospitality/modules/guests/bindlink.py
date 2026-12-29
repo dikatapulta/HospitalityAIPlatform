@@ -84,22 +84,27 @@ async def start_guest_session_by_bind_link(data: GuestSessionBind) -> GuestSessi
     `current_session_token` — живая неотозванная сессия этого же Stay: новая
     сессия встаёт на её идентичность (диалог гостя прежний, #223). Сессия
     другого Stay, отозванная или чужая — не мешает: привязка как без неё.
+    Строка ссылки заезда (`ask_room`, spec 0101 §4) без такой сессии — `None`:
+    новое устройство входит номером комнаты (`attach_arrival_link`).
     """
     token = secrets.token_urlsafe(32)
     async with session_scope() as session:
-        stay: Stay | None = await session.scalar(
-            select(Stay)
-            .join(StayBindLink, StayBindLink.stay_id == Stay.id)
-            .where(
-                StayBindLink.token_hash == _hash_token(data.bind_token),
-                StayBindLink.revoked_at.is_(None),
-                Stay.status == StayStatus.CHECKED_IN,
-                Stay.check_out_at > utc_now(),
+        row = (
+            await session.execute(
+                select(Stay, StayBindLink.ask_room)
+                .join(StayBindLink, StayBindLink.stay_id == Stay.id)
+                .where(
+                    StayBindLink.token_hash == _hash_token(data.bind_token),
+                    StayBindLink.revoked_at.is_(None),
+                    Stay.status == StayStatus.CHECKED_IN,
+                    Stay.check_out_at > utc_now(),
+                )
             )
-        )
-        if stay is None:
+        ).first()
+        if row is None:
             logger.info("stay_bind_link_rejected", reason="unknown_revoked_or_stay_gone")
             return None
+        stay, ask_room = row
         kept_external_id = (
             await _identity_of_live_session(
                 session, data.current_session_token, stay=stay, kind=data.identity_kind
@@ -107,6 +112,11 @@ async def start_guest_session_by_bind_link(data: GuestSessionBind) -> GuestSessi
             if data.current_session_token
             else None
         )
+        if ask_room and kept_external_id is None:
+            # Ссылка заезда (spec 0101 §4 п. 4): новое устройство — только с номером
+            # комнаты через `attach_arrival_link`, где неверные попытки считаются.
+            logger.info("stay_bind_link_rejected", reason="room_required", stay_id=str(stay.id))
+            return None
         identity, guest_session = await _bind_identity_and_session(
             session,
             stay,

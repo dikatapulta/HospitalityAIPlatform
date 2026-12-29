@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 
@@ -64,9 +65,13 @@ def probe_offsite_copy(directory: str, *, now: float) -> OffsiteProbe | None:
 
 
 def _age(seconds: float) -> str:
-    """«9 ч» до трёх суток, дальше «5 сут»: порог — 48 ч, а простой бывает неделями."""
+    """«9 ч» до трёх суток, дальше «5 сут»: порог — 48 ч, а простой бывает неделями.
+
+    Часы — вверх: линия срабатывает строго после порога, и 48,02 ч округлением
+    до ближайшего читались бы «48 ч (порог 48 ч)» — будто без причины (#1695).
+    """
     if seconds < 3 * _DAY:
-        return f"{round(seconds / _HOUR)} ч"
+        return f"{math.ceil(seconds / _HOUR)} ч"
     return f"{seconds / _DAY:.0f} сут"
 
 

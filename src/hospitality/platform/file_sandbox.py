@@ -22,6 +22,23 @@ WebP и сам считает sha256.
 (`file_table.read_table`). Ребёнок отвечает таблицей JSON, родитель проверяет её форму
 и потолки `file_table` — строк, ячеек, знаков и длины самого ответа до разбора JSON; сверх
 них ответ не принимается (sec#53).
+
+Четвёртая операция — `render_icons` (spec 0115 §3): иконки приложения из знака отеля
+(`file_icons.render_icons`); родитель сверяет число, подпись PNG и сторону каждой.
+
+Пятая операция — `render_pages` (spec 0077 §5.2, #1879): страницы PDF картинками для печати
+записки (`file_pages.render_pages`). Она самая долгая, поэтому идёт по одной: второе из двух
+мест песочницы остаётся приёму файлов.
+
+Шестая операция — `rebuild_signature` (spec 0077 §4.1): снимок подписи сотрудника собирается
+заново (`file_signature.rebuild_signature`); родитель сверяет подпись PNG, размеры и вес.
+
+Седьмая операция — `unpack_archive` (spec 0118 §3): файлы zip-архива курса
+(`file_archive.unpack_archive`); родитель сверяет имена, длины и потолок распакованного.
+
+Восьмая операция — `read_office` (spec 0077 §5.2, #1911): содержимое Word или Excel для окна
+просмотра (`office_view.read_office`); родитель сверяет форму ответа, его потолок и подписи
+картинок. Делит место с `render_pages`: просмотр приёму файлов не мешает.
 """
 
 from __future__ import annotations
@@ -33,8 +50,15 @@ import logging
 import sys
 import warnings
 import weakref
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from hospitality.platform.file_archive import (
+    ARCHIVE_MAX_BYTES,
+    ArchiveError,
+    ArchiveProblem,
+    split_files,
+    unpack_archive,
+)
 from hospitality.platform.file_content import (
     DOCUMENT_MAX_BYTES,
     KIND_FORMATS,
@@ -44,6 +68,16 @@ from hospitality.platform.file_content import (
     PreparedFile,
     RejectReason,
     prepare_upload,
+)
+from hospitality.platform.file_icons import IconsError, render_icons, split_icons
+from hospitality.platform.file_pages import PagesError, PagesProblem, render_pages, split_pages
+from hospitality.platform.file_signature import (
+    SIGNATURE_MAX_BYTES,
+    RebuiltSignature,
+    SignatureProblem,
+    SignatureRejectedError,
+    read_rebuilt,
+    rebuild_signature,
 )
 from hospitality.platform.file_table import (
     MAX_CELL_CHARS,
@@ -58,7 +92,11 @@ from hospitality.platform.file_table import (
 )
 from hospitality.platform.file_text import MAX_CHARS, ExtractedText, TextState, extract_text
 
+if TYPE_CHECKING:
+    from hospitality.platform.office_view import OfficeFile
+
 SANDBOX_CONCURRENCY = 2
+_PAGES_CONCURRENCY = 1
 SANDBOX_TIMEOUT_SECONDS = 30.0
 _MEMORY_LIMIT_BYTES = 1024 * 1024 * 1024
 _CPU_LIMIT_SECONDS = 15
@@ -66,24 +104,29 @@ _STDERR_TAIL = 500
 # Операция ребёнка в argv рядом с назначениями файла: значения не пересекаются.
 _EXTRACT_TEXT = "extract_text"
 _READ_TABLE = "read_table"
+_RENDER_ICONS = "render_icons"
+_RENDER_PAGES = "render_pages"
+_REBUILD_SIGNATURE = "rebuild_signature"
+_UNPACK_ARCHIVE = "unpack_archive"
+_READ_OFFICE = "read_office"
 # Самый длинный ответ таблицей в потолках `file_table`: знак в JSON — до 6 байт (`\u0001`),
 # ячейка — кавычки и запятая, строка — номер и скобки. Длиннее — ребёнок вышел из потолков.
 TABLE_ANSWER_MAX_BYTES = 6 * MAX_TABLE_CHARS + 4 * MAX_TABLE_CELLS + 16 * MAX_TABLE_ROWS
 
-_semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
-    weakref.WeakKeyDictionary()
-)
+type _Slots = weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
+_semaphores: _Slots = weakref.WeakKeyDictionary()
+_pages_semaphores: _Slots = weakref.WeakKeyDictionary()
 
 
 class SandboxFailedError(Exception):
     """Ребёнок умер, не ответив (лимит, сигнал, сломанный образ) — не вердикт о файле."""
 
 
-def _semaphore() -> asyncio.Semaphore:
+def _semaphore(slots: _Slots, size: int) -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
-    semaphore = _semaphores.get(loop)
+    semaphore = slots.get(loop)
     if semaphore is None:
-        semaphore = _semaphores[loop] = asyncio.Semaphore(SANDBOX_CONCURRENCY)
+        semaphore = slots[loop] = asyncio.Semaphore(size)
     return semaphore
 
 
@@ -155,6 +198,122 @@ async def read_table_isolated(data: bytes) -> tuple[TableRow, ...]:
     return _table_from_child(body)
 
 
+async def render_icons_isolated(sign: bytes, background: str) -> dict[str, bytes]:
+    """`file_icons.render_icons` в дочернем процессе (spec 0115 §3): имя иконки → PNG.
+
+    Знак уже прошёл приём файла, поэтому любой другой исход — сбой среды, `SandboxFailedError`.
+    """
+    answer = await _run_child(_RENDER_ICONS, background.encode() + b"\n" + sign)
+    if answer is None:
+        raise SandboxFailedError("sandbox timed out on icons")
+    header, body = answer
+    try:
+        return split_icons(header.get("icons"), body)
+    except IconsError as exc:
+        raise SandboxFailedError(f"sandbox returned bad icons: {exc}") from None
+
+
+async def render_pages_isolated(data: bytes) -> tuple[bytes, ...]:
+    """`file_pages.render_pages` в дочернем процессе (spec 0077 §5.2): страницы PDF — WebP.
+
+    Не показать целиком — `PagesError`; таймаут и ребёнок, убитый лимитом на этом файле, — тоже
+    вердикт о файле (`too_heavy`). Песочница мертва или ответила не страницами —
+    `SandboxFailedError`.
+    """
+    async with _semaphore(_pages_semaphores, _PAGES_CONCURRENCY):
+        try:
+            answer = await _run_child(_RENDER_PAGES, data)
+        except SandboxFailedError:
+            await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+            raise PagesError(PagesProblem.TOO_HEAVY) from None
+    if answer is None:
+        raise PagesError(PagesProblem.TOO_HEAVY)
+    header, body = answer
+    if "pages_error" in header:
+        pages = header.get("pages")
+        raise PagesError(
+            PagesProblem(header["pages_error"]), pages if isinstance(pages, int) else None
+        )
+    try:
+        return split_pages(header.get("page_sizes"), body)
+    except ValueError as exc:
+        raise SandboxFailedError(f"sandbox returned bad pages: {exc}") from None
+
+
+async def rebuild_signature_isolated(data: bytes) -> RebuiltSignature:
+    """`file_signature.rebuild_signature` в дочернем процессе (spec 0077 §4.1).
+
+    Не подпись — `SignatureRejectedError`; таймаут и ребёнок, убитый лимитом на этой картинке, —
+    тоже вердикт о ней. Песочница не отвечает и на пустом входе — `SandboxFailedError`.
+    """
+    if len(data) > SIGNATURE_MAX_BYTES:
+        raise SignatureRejectedError(SignatureProblem.TOO_LARGE)
+    try:
+        answer = await _run_child(_REBUILD_SIGNATURE, data)
+    except SandboxFailedError:
+        await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+        raise SignatureRejectedError(SignatureProblem.TOO_LARGE) from None
+    if answer is None:
+        raise SignatureRejectedError(SignatureProblem.TOO_LARGE)
+    header, body = answer
+    if "signature_problem" in header:
+        raise SignatureRejectedError(SignatureProblem(header["signature_problem"]))
+    try:
+        return read_rebuilt(body)
+    except ValueError as exc:
+        raise SandboxFailedError(str(exc)) from None
+
+
+async def unpack_archive_isolated(data: bytes) -> list[tuple[str, bytes]]:
+    """`file_archive.unpack_archive` в дочернем процессе (spec 0118 §3).
+
+    Архив не читается — `ArchiveError`; таймаут и ребёнок, убитый лимитом на этом архиве, —
+    тоже вердикт о нём (`size`). Песочница не отвечает и на пустом входе или ответила не
+    файлами — `SandboxFailedError` (как `read_table_isolated`).
+    """
+    if len(data) > ARCHIVE_MAX_BYTES:
+        raise ArchiveError(ArchiveProblem.SIZE)
+    try:
+        answer = await _run_child(_UNPACK_ARCHIVE, data)
+    except SandboxFailedError:
+        await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+        raise ArchiveError(ArchiveProblem.SIZE) from None
+    if answer is None:
+        raise ArchiveError(ArchiveProblem.SIZE)
+    header, body = answer
+    if "archive_error" in header:
+        raise ArchiveError(ArchiveProblem(header["archive_error"]))
+    try:
+        return split_files(header.get("files"), body)
+    except ValueError as exc:
+        raise SandboxFailedError(f"sandbox returned bad files: {exc}") from None
+
+
+async def read_office_isolated(data: bytes) -> OfficeFile:
+    """`office_view.read_office` в дочернем процессе (spec 0077 §5.2): содержимое Word или Excel.
+
+    Не показать — `OfficeError`; таймаут и ребёнок, убитый лимитом на этом файле, — тоже вердикт
+    о файле (`too_big`). Песочница мертва или ответила не документом — `SandboxFailedError`.
+    """
+    from hospitality.platform.office_view import OfficeError, OfficeProblem, read_answer
+
+    async with _semaphore(_pages_semaphores, _PAGES_CONCURRENCY):
+        try:
+            answer = await _run_child(_READ_OFFICE, data)
+        except SandboxFailedError:
+            await check_sandbox()  # мертва и на пустом входе — исключение летит дальше
+            raise OfficeError(OfficeProblem.TOO_BIG) from None
+    if answer is None:
+        raise OfficeError(OfficeProblem.TOO_BIG)
+    header, body = answer
+    if "office_error" in header:
+        raise OfficeError(OfficeProblem(header["office_error"]))
+    try:
+        return read_answer(header.get("document"), header.get("images"), body)
+    except ValueError as exc:
+        raise SandboxFailedError(f"sandbox returned a bad document: {type(exc).__name__}") from None
+
+
 def _table_from_child(body: bytes) -> tuple[TableRow, ...]:
     """Таблица из ответа ребёнка — только в форме и потолках `file_table`."""
     if len(body) > TABLE_ANSWER_MAX_BYTES:
@@ -203,7 +362,7 @@ async def _run_child(operation: str, data: bytes) -> tuple[dict[str, Any], bytes
     декодера на враждебном файле — это десятки мегабайт (issue #511), а нужны
     они только для диагноза, когда ребёнок умер без ответа.
     """
-    async with _semaphore():
+    async with _semaphore(_semaphores, SANDBOX_CONCURRENCY):
         try:
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
@@ -288,6 +447,23 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
     if sys.argv[1] == _READ_TABLE:
         _answer_table(data)
         return
+    if sys.argv[1] == _RENDER_PAGES:
+        _answer_pages(data)
+        return
+    if sys.argv[1] == _READ_OFFICE:
+        _answer_office(data)
+        return
+    if sys.argv[1] == _UNPACK_ARCHIVE:
+        _answer_archive(data)
+        return
+    if sys.argv[1] == _RENDER_ICONS:
+        background, _, sign = data.partition(b"\n")
+        icons = render_icons(sign, background.decode())
+        _answer({"icons": [len(icon) for icon in icons]}, b"".join(icons))
+        return
+    if sys.argv[1] == _REBUILD_SIGNATURE:
+        _answer_signature(data)
+        return
     if sys.argv[1] == _EXTRACT_TEXT:
         # pypdf пишет предупреждение на каждый кривой объект: PDF в 15 КБ давал
         # 94 МБ stderr и жёг лимит процессора (issue #511). Вердикту они не нужны.
@@ -318,6 +494,41 @@ def _child_main() -> None:  # pragma: no cover — исполняется в д�
     _answer({"kind": prepared.kind.value}, body)
 
 
+def _answer_signature(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    try:
+        rebuilt = rebuild_signature(data)
+    except SignatureRejectedError as exc:
+        _answer({"signature_problem": exc.problem.value})
+        return
+    except MemoryError:
+        _answer({"signature_problem": SignatureProblem.TOO_LARGE.value})
+        return
+    except Exception:
+        # Декодер упал тем, чего проверка не ждала, — вердикт о картинке: повтор упадёт так же.
+        _answer({"signature_problem": SignatureProblem.NOT_IMAGE.value})
+        return
+    _answer({"signature": True}, rebuilt)
+
+
+def _answer_archive(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    try:
+        files = unpack_archive(data)
+    except ArchiveError as exc:
+        _answer({"archive_error": exc.problem.value})
+        return
+    except MemoryError:
+        _answer({"archive_error": ArchiveProblem.SIZE.value})
+        return
+    except Exception:
+        # Разбор упал тем, чего `file_archive` не ждал, — вердикт об архиве: повтор упадёт так же.
+        _answer({"archive_error": ArchiveProblem.FORMAT.value})
+        return
+    _answer(
+        {"files": [[name, len(content)] for name, content in files]},
+        b"".join(content for _, content in files),
+    )
+
+
 def _answer_table(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
     try:
         rows = read_table(data)
@@ -333,6 +544,45 @@ def _answer_table(data: bytes) -> None:  # pragma: no cover — исполняе
         return
     table = [[row.line, list(row.cells)] for row in rows]
     _answer({"rows": len(table)}, json.dumps(table, ensure_ascii=False).encode())
+
+
+def _answer_pages(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    try:
+        pages = render_pages(data)
+    except PagesError as exc:
+        _answer({"pages_error": exc.problem.value, "pages": exc.pages})
+        return
+    except MemoryError:
+        _answer({"pages_error": PagesProblem.TOO_HEAVY.value})
+        return
+    except Exception:
+        # PDFium упал тем, чего `file_pages` не ждал, — вердикт о файле: повтор упадёт так же.
+        _answer({"pages_error": PagesProblem.BROKEN.value})
+        return
+    _answer({"page_sizes": [len(page) for page in pages]}, b"".join(pages))
+
+
+def _answer_office(data: bytes) -> None:  # pragma: no cover — исполняется в дочернем процессе
+    from hospitality.platform.office_view import (
+        OfficeError,
+        OfficeProblem,
+        read_office,
+        write_answer,
+    )
+
+    try:
+        header, body = write_answer(read_office(data))
+    except OfficeError as exc:
+        _answer({"office_error": exc.problem.value})
+        return
+    except MemoryError:
+        _answer({"office_error": OfficeProblem.TOO_BIG.value})
+        return
+    except Exception:
+        # Разбор упал тем, чего `office_view` не ждал, — вердикт о файле: повтор упадёт так же.
+        _answer({"office_error": OfficeProblem.BROKEN.value})
+        return
+    _answer(header, body)
 
 
 if __name__ == "__main__":  # pragma: no cover

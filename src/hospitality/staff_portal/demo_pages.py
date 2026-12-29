@@ -19,8 +19,10 @@ from hospitality.staff_portal import (
     demo_data,
     demo_handover,
     demo_lost_found,
+    handover_pages,
     pages,
 )
+from hospitality.staff_portal import queue as queue_page
 
 router = APIRouter(tags=["staff-portal"])
 
@@ -37,14 +39,23 @@ async def demo_handover_page(request: Request, tenant_slug: str) -> Response:
     (`static/demo_handover.js`), данных страница не трогает. `ENABLE_DEMO_HANDOVER`
     — демо целиком; без него `ENABLE_HANDOVER_MANUAL` — только ручной бланк
     (#469); оба выключены — 404, как у неизвестного адреса. Дальше — канон
-    `page_context`, роль ресепшен или менеджер (касса — их работа)."""
+    `page_context`, роль ресепшен или менеджер (касса — их работа).
+
+    Флаг отеля `shift_handover.enabled` (spec 0103 §2, #1561) — тот же адрес отдаёт кассу
+    модуля (`handover_pages.py`) вместо демо и ручного бланка; без флага путь выше не
+    изменился: оба выключателя выключены и модуля у отеля нет — 404 и анониму."""
     settings = get_settings()
-    if not (settings.enable_demo_handover or settings.enable_handover_manual):
+    legacy = settings.enable_demo_handover or settings.enable_handover_manual
+    if not legacy and not await handover_pages.module_on_for_slug(tenant_slug):
         raise HTTPException(status_code=404)
-    del tenant_slug
     result = await pages.page_context(request, pages.reception_role)
     if isinstance(result, Response):
         return result
+    config = await queue_page.tenant_config(result)
+    if config is not None and handover_pages.module_on(config):
+        return await handover_pages.cash_page(request, result, config)
+    if not legacy:
+        raise HTTPException(status_code=404)
     if settings.enable_demo_handover:
         context = demo_handover.build_demo_handover_context(result)
     else:

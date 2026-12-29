@@ -71,7 +71,8 @@ async def test_sales_sees_card_with_contacts_and_hint(
     assert "Групповой запрос · Silk Road Travel · 32 гост. · " in card
     assert 'data-panel-title="Групповой запрос #1"' in card
     assert "Контакт: Anna Lee, +7 701 123 45 67, anna@example.com" in card
-    assert "Номера: 1901, 1903" in card
+    # Номера — одной строкой витрины, без повтора строкой `details` заявки (#866).
+    assert card.count("Номера: 1901, 1903") == 1
     assert "Пожелания: Breakfast at 7" in card
     assert showroom_cards.ANSWER_HINT in card
     assert 'data-action="claim"' in card

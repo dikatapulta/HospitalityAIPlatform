@@ -2,7 +2,7 @@
  *
  * Только раскладка: цвета и размеры — токены theme.css. Список короткий (#1395):
  * строка — имя, под ним должность и вход точкой, «Изменить» справа; всё остальное —
- * в карточке поверх списка (окно кабинета, shell.css): логин моноширинным, уровень
+ * в карточке поверх списка (окно кабинета, shell.css): логин с подписью, уровень
  * значком, службы текстом, формы и действия, «Отключить» и «Стереть» — внизу. */
 
 /* Корень контракта team.js (data-endpoint) — обёртка без своей коробки:
@@ -12,7 +12,7 @@
 /* Поиск над списком — поле с лупой, как в каталоге. */
 .team-search {
   display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px;
-  padding: 0 12px; border-radius: 12px; border: 1px solid var(--field-line);
+  padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--field-line);
   background: var(--card); color: var(--muted);
 }
 .team-search input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: transparent; }
@@ -31,10 +31,12 @@
 /* Карточка: сведения сверху, формы — разделами через линию, опасное — в самом низу. */
 .team-facts { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
 .team-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.team-login {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--fs-sm); color: var(--text-2);
-}
+/* Логин (#1816): в строке списка — целиком, не разрываясь; в карточке — подписью
+ * и обычным шрифтом в рост текста: мелкий серый моноширинный не узнавали. */
+.team-row-login { white-space: nowrap; }
+.team-login-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.team-login-label { font-size: var(--fs-sm); color: var(--muted); }
+.team-login { font-weight: 600; color: var(--text); letter-spacing: 0.02em; }
 .team-note { font-size: var(--fs-sm); color: var(--muted); }
 .team-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .team-services { font-size: var(--fs-sm); color: var(--text-2); }
@@ -97,7 +99,7 @@
 }
 .invite-card p { margin: 0; font-size: 14px; line-height: 1.35; }
 .invite-card .invite-card-hotel, .invite-card .invite-card-help { font-size: 12px; }
-.invite-card .invite-card-name { font-size: 18px; font-weight: 700; }
+.invite-card .invite-card-name { font-size: 18px; font-weight: var(--fw-title); }
 /* QR — SVG сервера с белой подложкой и `viewBox` (checkin.qr_svg): размер — здесь. */
 .invite-card-qr svg { display: block; width: 40mm; height: 40mm; }
 /* Строка поддержки — справа от QR (#1055); узкой карточке на экране — под ним. */

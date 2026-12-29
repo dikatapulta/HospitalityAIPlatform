@@ -1,0 +1,46 @@
+{# Просмотр файла поверх страницы (#1782): фото — окном, документ на iPhone со значка
+   «Домой» — окном с системным меню «Поделиться»: открытый там адресом файл закрыть нечем.
+   Подключают страницы, где есть ссылка на файл: data-file-view="photo" или "file",
+   data-file-name — имя в шапке окна (без него — текст ссылки). Поведение —
+   static/file_viewer.js; контракт селекторов: [data-file-viewer] (data-msg-*), [data-viewer-bar],
+   [data-viewer-title], [data-viewer-close], [data-viewer-photo], [data-viewer-status],
+   [data-viewer-ready], [data-viewer-share].
+   Карточка отправленной записки (attachments.sheets — memos_attachments.card_block, #1907): ссылка
+   с data-sheets-href открывает файл листами с пометкой, Word и Excel — упрощённым видом
+   (static/memo_file_office.js, #1911) — [data-viewer-pages], «Печать»
+   [data-viewer-print], «Скачать» [data-viewer-download]; те же листы для бумаги —
+   [data-viewer-paper] рядом с окном. На других страницах ничего из этого в разметке нет. #}
+{% set sheets = attachments.sheets if attachments else none %}
+{% from "_icons.html" import icon %}
+<link rel="stylesheet" href="/staff/static/file_viewer.css?v={{ file_viewer_css_version }}">
+<dialog class="file-viewer" data-file-viewer aria-labelledby="file-viewer-title"
+        data-msg-loading="Загружаем файл…"{% if sheets %}
+        data-msg-preparing="{{ sheets.preparing }}"{% endif %}
+        data-msg-failed="Файл не открылся. Проверьте связь, закройте и нажмите на него ещё раз."
+        data-msg-share-failed="Меню не открылось. Нажмите ещё раз или откройте файл на компьютере.">
+  <header class="file-viewer-bar" data-viewer-bar>
+    <h2 class="file-viewer-title" id="file-viewer-title" data-viewer-title></h2>
+    {% if sheets %}
+    <button type="button" class="file-viewer-action" data-viewer-print hidden>{{ sheets.print }}</button>
+    <a class="file-viewer-action" target="_blank" rel="noopener" data-viewer-download hidden>{{ sheets.download }}</a>
+    {% endif %}
+    <button type="button" class="app-icon-btn" data-viewer-close aria-label="Закрыть">{{ icon("close", 24) }}</button>
+  </header>
+  <img class="file-viewer-photo" data-viewer-photo alt="" hidden>
+  {% if sheets %}<div class="file-viewer-pages" data-viewer-pages tabindex="0" role="group" aria-labelledby="file-viewer-title" hidden></div>{% endif %}
+  <div class="file-viewer-file" data-viewer-ready hidden>
+    <button type="button" class="btn btn-primary" data-viewer-share>Открыть или сохранить</button>
+    <p>Откроется меню телефона. Чтобы прочитать файл, выберите «Сохранить в Файлы» и откройте его в приложении «Файлы».</p>
+  </div>
+  <p class="file-viewer-status" data-viewer-status role="status" hidden></p>
+</dialog>
+{% if sheets %}
+<div class="memo-file-set">
+  <div data-viewer-paper></div>
+  <p class="memo-paper-running">{{ sheets.running }}</p>
+</div>
+{% include "_memo_file_sheet.html" %}
+<script src="/staff/static/memo_file_sheets.js?v={{ memo_file_sheets_js_version }}" defer></script>
+<script src="/staff/static/memo_file_office.js?v={{ memo_file_office_js_version }}" defer></script>
+{% endif %}
+<script src="/staff/static/file_viewer.js?v={{ file_viewer_js_version }}" defer></script>

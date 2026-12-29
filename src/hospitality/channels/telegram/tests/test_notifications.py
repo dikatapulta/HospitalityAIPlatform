@@ -338,7 +338,8 @@ async def test_guest_done_message_translated_to_guest_language(demo_tenant: uuid
 async def test_guest_message_degrades_to_canonical_on_translate_failure(
     demo_tenant: uuid.UUID,
 ) -> None:
-    """Сбой перевода не съедает уведомление: уходит канонический русский текст (§7.8)."""
+    """Сбой перевода не съедает уведомление: уходит тот же текст на казахском, русском и
+    английском (§7.8, #1689) — гость, не читающий по-русски, поймёт хотя бы английский."""
     request = await _make_request(demo_tenant, guest_language="zh")
     translator = MockLlmProvider(timeouts_before_success=99)  # провайдер всегда падает
     sender = RecordingSender()
@@ -352,8 +353,11 @@ async def test_guest_message_degrades_to_canonical_on_translate_failure(
         )
         await notify_guest_on_request_closed(event, sender=sender, translate_provider=translator)
     (_, text) = sender.sent[0]
-    assert "выполнена" in text  # канонический текст, суть — словами гостя
-    assert "убрать 305" in text
+    assert text == (
+        "«убрать 305» өтінішіңіз орындалды. Рақмет!\n"
+        "Ваша заявка «убрать 305» выполнена. Спасибо!\n"
+        'Your request "убрать 305" is done. Thank you!'
+    )
 
 
 async def test_guest_notified_on_cancelled(demo_tenant: uuid.UUID) -> None:

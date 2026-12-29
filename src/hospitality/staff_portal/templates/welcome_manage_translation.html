@@ -1,0 +1,69 @@
+{# Welcome-тренинг → «Перевод» (spec 0118 §8, §13; #1886) — только менеджеру. Контекст —
+   welcome_manage_course.translation_context. Лист, печать и отметка — как у перевода кодекса
+   (mentor_translation.html): те же стили и скрипт, его контракт — #translation-state,
+   form.tr-mark и .tr-unmark с data-article (здесь ключ шага) и data-digest. Шаг, переведённый
+   не целиком, на бумагу не идёт — отметить его нельзя: видны только строки без перевода. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Перевод тренинга — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">
+<link rel="stylesheet" href="/staff/static/welcome_manage.css?v={{ welcome_manage_css_version }}">
+<link rel="stylesheet" href="/staff/static/mentor_translation.css?v={{ mentor_translation_css_version }}">
+<script src="/staff/static/welcome_manage.js?v={{ welcome_manage_js_version }}" defer></script>{% endblock %}
+{% block page_class %} page-welcome page-welcome-manage page-mentor-translation{% endblock %}
+{% block brand %}Перевод тренинга · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% import "_welcome_manage.html" as head with context %}
+{{ head.header() }}
+{% if not course %}{{ head.no_course("welcome-translation") }}{% else %}
+{% set texts = translation_texts %}
+<div class="tr" data-hint="welcome-translation">
+  <div class="tr-head">
+    <h2>Перевод тренинга на казахский</h2>
+    <p class="tr-intro tr-no-print">{{ translation_intro }}</p>
+    <p class="tr-summary">{{ summary }}</p>
+    <div class="tr-tools tr-no-print"><button type="button" id="tr-print" class="btn btn-outline">{{ texts.print }}</button></div>
+  </div>
+  {% for unit in units %}
+  <article class="tr-art{% if unit.state == 'partial' %} tr-no-print{% endif %}" id="tr-{{ unit.key }}" data-state="{{ unit.state }}">
+    <h3>{{ unit.title }}</h3>
+    {% if unit.state == "partial" %}
+    {% set missing = unit.lines | rejectattr("kk") | list %}
+    <details class="manage-finished">
+      <summary>Строк без перевода: {{ missing | length }} из {{ unit.lines | length }}{{ icon("chevron-down", 20) }}</summary>
+      {% for line in missing %}<p class="manage-line" lang="ru">{% if line.note %}<span class="manage-note">{{ line.note }}</span> {% endif %}{{ line.ru }}</p>{% endfor %}
+    </details>
+    {% else %}
+    {% for line in unit.lines %}
+    <div class="tr-pair manage-line" data-role="{{ line.role }}">
+      <p lang="ru">{% if line.note %}<span class="manage-note">{{ line.note }}</span> {% endif %}{{ line.ru }}</p>
+      <p lang="kk">{{ line.kk }}</p>
+    </div>
+    {% endfor %}
+    {% endif %}
+    {% if unit.code %}<p class="tr-code">{{ unit.code }}</p>{% endif %}
+    {% if unit.numbers_differ %}<p class="tr-warn">{{ texts.numbers_differ }}</p>{% endif %}
+    <div class="tr-act tr-no-print">
+      {% if unit.state == "checked" %}
+      <p class="tr-ok">{{ unit.checked }}</p>
+      <button type="button" class="btn btn-quiet tr-unmark" data-article="{{ unit.key }}" data-digest="{{ unit.digest }}">{{ texts.unmark }}</button>
+      {% elif unit.state == "pending" %}
+      <form class="tr-mark" data-article="{{ unit.key }}" data-digest="{{ unit.digest }}">
+        <p class="hint">{{ texts.code_hint }}</p>
+        <label>{{ texts.date }}<input type="date" name="checked_on" max="{{ today }}" required></label>
+        <label>{{ texts.checker }}<input type="text" name="checker_title" maxlength="80" autocomplete="off" required></label>
+        <button type="submit" class="btn btn-primary">{{ texts.mark }}</button>
+        <p class="hint tr-status" role="status" hidden></p>
+      </form>
+      {% else %}
+      <p class="tr-warn">{{ texts.partial }}</p>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+  <p class="tr-signature tr-print-only">{{ texts.signature }}</p>
+</div>
+<script type="application/json" id="translation-state">{{ translation_state | tojson }}</script>
+<script src="/staff/static/mentor_translation.js?v={{ mentor_translation_js_version }}" defer></script>
+{% endif %}
+{% endblock %}

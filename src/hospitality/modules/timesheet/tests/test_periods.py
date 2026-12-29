@@ -17,7 +17,7 @@ from hospitality.modules.timesheet import api as timesheet_api
 from hospitality.modules.timesheet.tests.conftest import Hotel, TerminalJournal
 from hospitality.modules.timesheet.tests.test_days import MONDAY, ZONE, at, punch, week, worker
 from hospitality.shared.errors import AppError
-from hospitality.shared.ports.accounting import AccountingPort
+from hospitality.shared.ports.accounting.timesheet import TimesheetAccounting
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (  # noqa: F401  (фикстуры для pytest)
     FakeRateLimitRedis,
@@ -51,7 +51,7 @@ async def test_month_closes_by_password_freezes_days_and_reopens_with_reason(
     hotel: Hotel,
     fake_time_clock: TerminalJournal,
     fake_file_storage: object,
-    fake_accounting: AccountingPort,
+    fake_accounting: TimesheetAccounting,
     shared_redis: FakeRateLimitRedis,
 ) -> None:
     employee_id = await worker(hotel)

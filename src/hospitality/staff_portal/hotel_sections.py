@@ -46,7 +46,7 @@ def build_context(
     admin: list[dict[str, Any]] = []
     off: list[dict[str, Any]] = []
     for entry in section_list.SECTIONS:
-        row = _row(entry, checked=entry.key in open_keys, locked=entry.key in locked)
+        row = _row(entry, config, checked=entry.key in open_keys, locked=entry.key in locked)
         row["hint"] = hints.get(entry.key)
         target = off if entry.key not in on_keys else admin if entry.admin else work
         target.append(row)
@@ -68,13 +68,15 @@ def build_context(
     }
 
 
-def _row(entry: SectionEntry, *, checked: bool, locked: bool) -> dict[str, Any]:
+def _row(
+    entry: SectionEntry, config: TenantConfig | None, *, checked: bool, locked: bool
+) -> dict[str, Any]:
     always = entry.key in ALWAYS_OPEN
     return {
         "key": entry.key.value,
         "title": entry.title,
         "icon": entry.icon,
-        "demo": section_list.is_demo(entry),
+        "demo": section_list.is_demo(entry, config),
         "external": entry.external,
         "checked": checked,
         # «Обзор» и «Сотрудники» набор не называет: они открыты и без него.

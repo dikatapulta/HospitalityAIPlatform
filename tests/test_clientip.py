@@ -12,6 +12,7 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi import Request
+from structlog.testing import capture_logs
 
 from hospitality.shared.clientip import (
     CLIENT_IP_HEADER,
@@ -60,6 +61,17 @@ def test_header_from_untrusted_peer_is_ignored(trusted_proxies: None) -> None:
     request = _request(peer="198.51.100.4", headers={CLIENT_IP_HEADER: "10.0.0.1"})
 
     assert client_ip(request) == "198.51.100.4"
+
+
+def test_untrusted_peer_is_logged_as_network_not_address(trusted_proxies: None) -> None:
+    """Сосед без доверия — это клиент в обход туннеля: в лог — только сеть (#1695)."""
+    request = _request(peer="198.51.100.4", headers={CLIENT_IP_HEADER: "10.0.0.1"})
+
+    with capture_logs() as logs:
+        client_ip(request)
+
+    [entry] = [log for log in logs if log["event"] == "client_ip.untrusted_proxy_header"]
+    assert entry["peer"] == "198.51.100.0/24"
 
 
 def test_header_ignored_when_nobody_is_trusted(monkeypatch: pytest.MonkeyPatch) -> None:

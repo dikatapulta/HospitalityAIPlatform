@@ -3,7 +3,8 @@
 Заказ — заявка службы каталога, но карточка у него своя: «Заказ #12 · 5 720 ₸»
 со значком каталога (комната — плиткой строки, служба — подписью), состав и суммы,
 пожелания, кто и когда нажал шаг, кнопка только следующего шага — «Иду за оплатой» →
-«Оплачено» → «Доставлено» — и «Отменить» с причиной. Заказ принят только после
+«Оплачено» → «Доставлено», у оплаченного онлайн — «Взять заказ» → «Доставлено» (spec 0112
+§5), — и «Отменить» с причиной. Заказ принят только после
 оплаты (решение основателя 29.10): «Иду за оплатой» — взял и иду к двери, «Принят» —
 метка после «Оплачено».
 Общих «Готово» с примечанием, «Вернуть в очередь», «Передать» и «Отменить» с
@@ -39,6 +40,7 @@ _STAGE_LABELS: Final[dict[Stage, str]] = {
     Stage.CANCELLED: "Отменён",
 }
 OVERDUE_LABEL: Final = "Просрочен"
+STALLED_LABEL: Final = "Долго в работе"
 _PAID_HINTS: Final[dict[Catalog, str]] = {
     Catalog.RESTAURANT: (
         "Нажимайте, когда деньги у вас — заказ будет принят. Затем пробейте его в кассе ресторана"
@@ -47,10 +49,19 @@ _PAID_HINTS: Final[dict[Catalog, str]] = {
         "Нажимайте, когда деньги у вас — заказ будет принят. Товар отдавайте после оплаты"
     ),
 }
+# Оплачен, но не взят — онлайн-оплата (spec 0112 §5) или возврат в очередь (spec 0042).
+_TAKE_HINTS: Final[dict[Catalog, str]] = {
+    Catalog.RESTAURANT: "Заказ оплачен — берите и готовьте",
+    Catalog.SHOP: "Заказ оплачен — берите и собирайте",
+}
 _REFUND_HINTS: Final[dict[Catalog, str]] = {
     Catalog.RESTAURANT: "Оплата отмечена — верните деньги гостю через кассу ресторана",
     Catalog.SHOP: "Оплата отмечена — верните деньги гостю",
 }
+# Онлайн-деньги у провайдера, касса их не вернёт (ERR-PAYMENTS-006, spec 0112 §5).
+_ONLINE_REFUND_HINT: Final = (
+    "Оплачено онлайн — деньги гостю возвращают через кабинет платёжного провайдера, не через кассу"
+)
 # Порядок — порядок списка «Причина» (spec 0038 §5); «Нет блюда / товара» — по каталогу.
 _REASON_LABELS: Final[tuple[tuple[Reason, str, str], ...]] = (
     (Reason.NOT_ORDERED, "Гость не заказывал", "Гость не заказывал"),
@@ -67,8 +78,12 @@ def order_card(
     config: TenantConfig | None,
     *,
     is_overdue: bool,
+    is_stalled: bool,
 ) -> dict[str, Any]:
-    """Поля карточки заказа поверх общей карточки очереди (`queue._card`)."""
+    """Поля карточки заказа поверх общей карточки очереди (`queue._card`).
+
+    Метка «просрочен» / «долго в работе» важнее этапа — как у общей карточки:
+    красная рамка без своей надписи читалась бы этапом заказа."""
     stage = order.stage
     is_open = stage not in (Stage.DELIVERED, Stage.CANCELLED)
     is_new = request.status is requests_api.RequestStatus.NEW
@@ -80,7 +95,11 @@ def order_card(
         "title": f"{panel_title} · {money_label(order.total_minor)}",
         "panel_title": panel_title,
         "icon": _ICONS[order.catalog],
-        "badge_label": OVERDUE_LABEL if is_overdue else _STAGE_LABELS[stage],
+        "badge_label": OVERDUE_LABEL
+        if is_overdue
+        else STALLED_LABEL
+        if is_stalled
+        else _STAGE_LABELS[stage],
         "lines": [
             f"{line.names.text_for(_STAFF_LANGUAGE)} ×{line.quantity} — "
             f"{money_label(line.line_total_minor)}"
@@ -89,14 +108,16 @@ def order_card(
         "totals": _totals(order),
         "comment": order.comment,
         "steps": _steps(order, request, zone),
-        # Следующий шаг — один: оплаченный, но возвращённый в очередь (spec 0042)
-        # сначала снова берут, «Доставлено» — только взятому.
-        "can_accept": is_open and is_new,
+        # Следующий шаг — один: оплаченный, но не взятый (онлайн-оплата, spec 0112 §5, или
+        # возврат в очередь, spec 0042) — «Взять заказ», «Доставлено» — только взятому.
+        "can_accept": is_open and is_new and not is_paid,
+        "can_take": is_open and is_new and is_paid,
+        "take_hint": _TAKE_HINTS[order.catalog],
         "can_mark_paid": is_open and not is_new and not is_paid,
         "can_deliver": is_open and not is_new and is_paid,
         "paid_hint": _PAID_HINTS[order.catalog],
         "can_cancel": is_open,
-        "refund_hint": _REFUND_HINTS[order.catalog] if is_paid else None,
+        "refund_hint": _refund_hint(order, request) if is_paid else None,
         # Отметку оплаты не снять (ревью PR #497, Н-7): у оплаченного «Отказался платить» нет.
         "reasons": [
             {"value": reason.value, "label": shop if order.catalog is Catalog.SHOP else restaurant}
@@ -104,6 +125,13 @@ def order_card(
             if not (is_paid and reason is Reason.PAYMENT_REFUSED)
         ],
     }
+
+
+def _refund_hint(
+    order: room_service_api.OrderRead, request: requests_api.ServiceRequestRead
+) -> str:
+    """Подсказка при отмене оплаченного: онлайн-оплату возвращают не кассой."""
+    return _ONLINE_REFUND_HINT if request.paid_online else _REFUND_HINTS[order.catalog]
 
 
 def _totals(order: room_service_api.OrderRead) -> str:
@@ -120,12 +148,20 @@ def _totals(order: room_service_api.OrderRead) -> str:
 def _steps(
     order: room_service_api.OrderRead, request: requests_api.ServiceRequestRead, zone: tzinfo
 ) -> list[str]:
-    """Кто и когда нажал шаг: «За оплатой: Айгерим, 14:05» — время отеля."""
+    """Кто и когда нажал шаг: «За оплатой: Айгерим, 14:05» — время отеля.
+
+    Оплаченный онлайн сначала оплачен, потом взят: «Оплачено онлайн: 14:02», «Взят: …»."""
     steps = []
-    if request.claimed_at is not None:
-        steps.append(_step("За оплатой", request.claimed_by_display_name, request.claimed_at, zone))
-    if request.paid_at is not None:
-        steps.append(_step("Оплачено", request.paid_by_display_name, request.paid_at, zone))
+    if request.paid_online and request.paid_at is not None:
+        steps.append(_step("Оплачено онлайн", None, request.paid_at, zone))
+        if request.claimed_at is not None:
+            steps.append(_step("Взят", request.claimed_by_display_name, request.claimed_at, zone))
+    else:
+        if request.claimed_at is not None:
+            claimed = request.claimed_by_display_name
+            steps.append(_step("За оплатой", claimed, request.claimed_at, zone))
+        if request.paid_at is not None:
+            steps.append(_step("Оплачено", request.paid_by_display_name, request.paid_at, zone))
     if request.closed_at is not None:
         if order.stage is Stage.DELIVERED:
             label = "Доставлено"

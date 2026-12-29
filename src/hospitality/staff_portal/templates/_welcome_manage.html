@@ -1,0 +1,27 @@
+{# Шапка экранов менеджера и старшего Welcome-тренинга (spec 0118 §13): заголовок, вкладки канона
+   .tabs, выход к самому тренингу. Контекст — welcome_manage.frame. Старшему открыта одна вкладка —
+   полосы нет. Импортировать with context. Состояние скрипта static/welcome_manage.js — #welcome-manage-state (адрес, тексты). #}
+{% from "_icons.html" import icon %}
+{% macro header() %}
+<header class="page-head tr-no-print">
+  <div class="page-head-text">
+    <h1>{{ "Welcome-тренинг" if tabs | length > 1 else "Первая неделя новичков" }}</h1>
+    <p class="page-sub"><a class="welcome-exit" href="{{ training_href }}">{{ icon("arrow-left", 18) }}<span>Сам тренинг</span></a></p>
+  </div>
+</header>
+{% if tabs | length > 1 %}
+<nav class="tabs" aria-label="Welcome-тренинг: управление">
+  {% for item in tabs %}<a class="tab" href="{{ item.href }}"{% if item.key == tab %} aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}
+</nav>
+{% endif %}
+<p class="hint hint-alert" data-manage-status role="status" hidden></p>
+<script type="application/json" id="welcome-manage-state">{{ manage_state | tojson }}</script>
+{% endmacro %}
+{% macro no_course(hint) %}
+<section class="card empty" data-hint="{{ hint }}">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("book", 22) }}</span>
+  <p class="empty-title">Курс ещё не загружен</p>
+  <p class="empty-sub">{% if course_href %}Загрузите архив — и здесь появятся новички, люди и перевод.{% else %}Его загружает менеджер.{% endif %}</p>
+  {% if course_href %}<a class="btn btn-primary" href="{{ course_href }}">Загрузить курс</a>{% endif %}
+</section>
+{% endmacro %}

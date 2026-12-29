@@ -8,7 +8,6 @@
 .report-custom-title { font-weight: 600; }
 .report-custom-active .report-custom-title { color: var(--accent-text); }
 .report-subtitle { font-size: var(--fs-md); font-weight: 600; margin: 4px 0 0; }
-.report-scroll { overflow-x: auto; }
 .report-line { display: flex; align-items: baseline; gap: 12px; }
 .report-line .report-prev { display: inline; }
 .report-exam p { margin: 2px 0; }
@@ -20,7 +19,7 @@
   .page:has(.report-sheet) > :not(.report-sheet), .report-controls { display: none !important; }
   .report-print-only { display: inline; }
   .page, .has-shell .page { max-width: none; margin: 0; padding: 0; }
-  .card, .data-table { box-shadow: none; border-color: #999; background: #fff; }
+  .card, .table-wrap { box-shadow: none; border-color: #999; border-radius: 4px; background: #fff; }
   .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   .report-sheet { width: 100%; }
   .tile { padding: 6px 8px; }

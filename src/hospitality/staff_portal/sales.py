@@ -24,6 +24,7 @@ from hospitality.platform.config import TenantConfig
 from hospitality.platform.models import MembershipStatus, StaffRole, UserStatus
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import TenantMemberView
+from hospitality.shared.config import get_settings
 from hospitality.staff_portal import queue
 from hospitality.staff_portal.browser import require_json_same_origin, require_upload_same_origin
 
@@ -35,9 +36,34 @@ TRAINING_NOTICE: Final = (
     "Учебный режим: раздел пока не связан с почтой отдела, Opera и 1С. Письма клиентам "
     "отсюда не уходят, данных Opera и оплат здесь нет."
 )
+# Почта отдела настоящая (`MAILBOX_BACKEND=imap_smtp`, #1523): письма уходят клиентам.
+TRAINING_NOTICE_LIVE_MAIL: Final = (
+    "Учебный режим: раздел пока не связан с Opera и 1С — данных Opera и оплат здесь нет. "
+    "Почта отдела настоящая: письма отсюда уходят клиентам."
+)
+# Отель принимает отчёты Opera (#1522): данные Opera в разделе есть, записи в неё — нет.
+TRAINING_NOTICE_OPERA: Final = (
+    "Учебный режим: раздел пока не связан с почтой отдела и 1С. Письма клиентам отсюда "
+    "не уходят, оплат здесь нет. Данные Opera — из её последних отчётов."
+)
+TRAINING_NOTICE_OPERA_LIVE_MAIL: Final = (
+    "Учебный режим: раздел пока не связан с 1С — оплат здесь нет. Почта отдела настоящая: "
+    "письма отсюда уходят клиентам. Данные Opera — из её последних отчётов."
+)
 
 Department = sales_api.SalesDepartment
 Level = sales_api.SalesLevel
+
+
+def training_notice(config: TenantConfig) -> str:
+    """Плашка учебного режима: по адаптеру почты процесса (app и worker — одно значение)
+    и по тому, принимает ли отель отчёты Opera."""
+    settings = get_settings()
+    opera = settings.pms_backend == "opera_report" and config.pms_source == "opera_report"
+    if settings.mailbox_backend == "fake":
+        return TRAINING_NOTICE_OPERA if opera else TRAINING_NOTICE
+    return TRAINING_NOTICE_OPERA_LIVE_MAIL if opera else TRAINING_NOTICE_LIVE_MAIL
+
 
 DEPARTMENT_LABELS: Final = {Department.ROOMS: "Номера", Department.EVENTS: "Залы"}
 STATUS_LABELS: Final = {

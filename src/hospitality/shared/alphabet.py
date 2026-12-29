@@ -30,6 +30,15 @@ MIN_SHARE: Final = 0.8
 # «what's» — по одному слову. `[^\W\d_]` — буква любого алфавита.
 _WORD: Final = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
 
+# Ссылка — не текст на языке: 53 латинские буквы ссылки карты справочника города
+# (spec 0085) делали «латиницей» русский ответ «Вот карта: …» (ревью PR #1086).
+# Ссылка кончается на пробеле или кавычке, а не на знаке препинания.
+_URL: Final = re.compile(r"(?:https?://|www\.)[^\s\"'<>«»]+", re.IGNORECASE)
+
+
+def _without_urls(text: str) -> str:
+    return _URL.sub(" ", text)
+
 
 class Alphabet(enum.StrEnum):
     """Алфавит буквы; `OTHER` — буква вне латиницы и кириллицы (китайский, арабский, хинди)."""
@@ -57,8 +66,11 @@ def has_cyrillic(text: str) -> bool:
 
 
 def _letter_counts(text: str) -> Counter[Alphabet]:
+    """Буквы текста по алфавитам; буквы ссылок не считаются."""
     return Counter(
-        alphabet for alphabet in (letter_alphabet(char) for char in text) if alphabet is not None
+        alphabet
+        for alphabet in (letter_alphabet(char) for char in _without_urls(text))
+        if alphabet is not None
     )
 
 
@@ -97,7 +109,7 @@ def word_majority(text: str, *, min_letters: int) -> Alphabet | None:
     if sum(_letter_counts(text).values()) < min_letters:
         return None
     counts: Counter[Alphabet] = Counter()
-    for word in _WORD.findall(text):
+    for word in _WORD.findall(_without_urls(text)):
         letters = _letter_counts(word)
         if letters:
             counts[letters.most_common(1)[0][0]] += 1

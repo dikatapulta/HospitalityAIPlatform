@@ -16,6 +16,7 @@
   <a class="chip{% if item.current %} chip-active{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
   {% endfor %}
 </nav>
+{% if tab_data.training %}<p class="sales-mark" role="note">{{ tab_data.training }}</p>{% endif %}
 {% if tab_data.add_receipt %}
 <section class="card page-section">
   <div class="sales-section-head">
@@ -30,7 +31,7 @@
 <section class="page-section">
 {% if tab_data.debts_shown %}
   {% if tab_data.debts %}
-  <div class="sales-scroll">
+  <div class="table-wrap">
   <table class="data-table">
     <thead><tr><th scope="col">Плательщик</th><th scope="col">Запрос</th><th scope="col">Веха</th><th scope="col">Срок</th><th scope="col">Просрочено</th><th scope="col">Долг</th></tr></thead>
     <tbody>

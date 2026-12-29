@@ -15,6 +15,7 @@ from hospitality.modules.mentor.api import (
     MessageRole,
     NewMentorMessage,
     QuizGrade,
+    QuizQuestion,
     active_quiz_question,
     add_quiz_verdict,
     append_messages,
@@ -165,7 +166,9 @@ async def test_quiz_question_answer_and_grade(two_tenants: tuple[uuid.UUID, uuid
         await start_quiz_question(
             anna, article_number="3", question=_message(MessageRole.ASSISTANT, "Что вы сделаете?")
         )
-        assert await active_quiz_question(anna) == ("3", "Что вы сделаете?")
+        assert await active_quiz_question(anna) == QuizQuestion(
+            article_number="3", text="Что вы сделаете?"
+        )
 
         conversation_id = await record_quiz_answer(
             anna,
@@ -223,7 +226,9 @@ async def test_quiz_without_grade_and_changed_question(
                 grade=QuizGrade.CORRECT,
             )
         assert error.value.code == ERR_MENTOR_NO_QUIZ_QUESTION
-        assert await active_quiz_question(anna) == ("2-1", "Другой?")
+        assert await active_quiz_question(anna) == QuizQuestion(
+            article_number="2-1", text="Другой?"
+        )
 
 
 async def test_reset_during_verdict_keeps_the_grade(

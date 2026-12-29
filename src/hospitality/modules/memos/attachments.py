@@ -15,6 +15,13 @@
 проходят. Порядок «файл, потом строка», как у фото требования (`demands.py`). В логах —
 id, место, тип и размер, без имён (§8).
 
+Потолок (sec#62): вложений во всех неотправленных записях автора — не больше
+`UNSENT_MAX_BYTES`: черновики и отозванные черновики живут до срока (§8), а их число ничем не
+ограничено. Прикрепление проверяет право, флаг и место до чтения тела (`check_attach`) и ещё
+раз — под блокировкой черновиков автора: две вкладки разом не пройдут потолок вдвоём. Копии
+«на основе» проходят тот же потолок (`check_unsent_room`, sec#63): до копирования и ещё раз
+под той же блокировкой.
+
 Вложение-основание (#1593): «Денежную записку» (отметка автора) и «Возврат депозита» без
 хотя бы одного файла не отправить — `require_basis`, пока у отеля включён приём: без него
 приложить нечем, и записку на возврат не отправить было бы вовсе.
@@ -29,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
@@ -40,8 +47,10 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.attachment_schemas import (
     MAX_ATTACHMENTS,
+    UNSENT_MAX_BYTES,
     AttachedFile,
     MemoAttachmentRead,
+    PrintedAttachment,
 )
 from hospitality.modules.memos.codec import attachment_name, seal_attachment_name
 from hospitality.modules.memos.deposit import is_deposit
@@ -80,6 +89,44 @@ def _too_many() -> AppError:
     )
 
 
+def _unsent_full() -> AppError:
+    return AppError(
+        code=VALIDATION_ERROR_CODE,
+        message=(
+            f"В неотправленных записках уже {UNSENT_MAX_BYTES // (1024 * 1024)} МБ вложений — "
+            "больше не прикрепить. Уберите файлы из старых черновиков или отправьте их."
+        ),
+        status_code=422,
+        details=[{"field": "file", "reason": "unsent_attachments_full"}],
+    )
+
+
+async def _unsent_bytes(session: AsyncSession, staff: StaffContext, *, lock: bool) -> int:
+    """Сумма вложений неотправленных записей автора; с `lock` — сначала блокировка его
+    черновиков по порядку id (порядок один у всех — две вкладки не встанут друг на друге)."""
+    if lock:
+        drafts = select(Memo.id).where(
+            Memo.author_id == staff.user_id, Memo.status == MemoStatus.DRAFT
+        )
+        await session.scalars(drafts.order_by(Memo.id).with_for_update())
+    unsent = select(Memo.id).where(Memo.author_id == staff.user_id, Memo.sent_at.is_(None))
+    total = await session.scalar(
+        select(func.coalesce(func.sum(MemoAttachment.size_bytes), 0)).where(
+            MemoAttachment.memo_id.in_(unsent)
+        )
+    )
+    return int(total or 0)
+
+
+async def check_unsent_room(
+    session: AsyncSession, staff: StaffContext, adding: int, *, lock: bool
+) -> None:
+    """Войдут ли ещё `adding` байт в потолок неотправленных автора; нет —
+    `unsent_attachments_full`. С `lock` — под блокировкой его черновиков, как `attach_file`."""
+    if adding and await _unsent_bytes(session, staff, lock=lock) + adding > UNSENT_MAX_BYTES:
+        raise _unsent_full()
+
+
 async def attachment_rows(
     session: AsyncSession, memo_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, list[MemoAttachment]]:
@@ -93,6 +140,19 @@ async def attachment_rows(
         ):
             found[row.memo_id].append(row)
     return found
+
+
+async def attachment_counts(
+    session: AsyncSession, memo_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Сколько вложений у записок по id — скрепка реестра (§5): один запрос, файлы не читаются;
+    записок без вложений в ответе нет."""
+    counted = await session.execute(
+        select(MemoAttachment.memo_id, func.count())
+        .where(MemoAttachment.memo_id.in_(memo_ids))
+        .group_by(MemoAttachment.memo_id)
+    )
+    return {memo_id: count for memo_id, count in counted}
 
 
 async def attachment_file(attachment_id: uuid.UUID, file_id: uuid.UUID) -> StoredFile:
@@ -155,22 +215,34 @@ async def _accepting(tenant_id: uuid.UUID) -> bool:
         return (await load_tenant_config(session, tenant_id)).memo_attachments_enabled
 
 
+async def check_attach(staff: StaffContext, memo_id: uuid.UUID) -> None:
+    """Можно ли прикрепить файл к этому черновику — до чтения тела запроса (sec#62): флаг
+    приёма выключен, чужая запись или объяснительная — ERR-MEMO-001; не черновик —
+    ERR-MEMO-002; шестой — `too_many_attachments`; потолок неотправленных —
+    `unsent_attachments_full` (оба — ERR-PLATFORM-002)."""
+    if not await _accepting(staff.tenant_id):
+        raise not_found()
+    async with session_scope() as session:
+        _, rows = await _own_draft(session, staff, memo_id, lock=False)
+        used = await _unsent_bytes(session, staff, lock=False)
+    if len(rows) >= MAX_ATTACHMENTS:
+        raise _too_many()
+    if used >= UNSENT_MAX_BYTES:
+        raise _unsent_full()
+
+
 async def attach_file(
     staff: StaffContext, memo_id: uuid.UUID, data: bytes, original_name: str
 ) -> AttachedFile:
     """Прикрепить файл к своему черновику записки — следующим в «Приложениях»; ответ —
     строка черновика для экрана.
 
-    Права, статус и место проверяются до песочницы и ещё раз под блокировкой записи:
-    шестой файл (две вкладки) — ERR-PLATFORM-002 `too_many_attachments`. Негодный файл —
-    ERR-FILES-001…003, 007; упала запись строки — файл удаляется тут же. Флаг приёма
-    выключен — ERR-MEMO-001, как выключенный раздел."""
-    if not await _accepting(staff.tenant_id):
-        raise not_found()
-    async with session_scope() as session:
-        _, rows = await _own_draft(session, staff, memo_id, lock=False)
-    if len(rows) >= MAX_ATTACHMENTS:
-        raise _too_many()
+    Права, статус, место и потолок неотправленных (`check_attach`) проверяются до песочницы
+    и ещё раз под блокировкой черновиков автора с размером сохранённого файла: шестой файл
+    (две вкладки) — `too_many_attachments`, сверх потолка — `unsent_attachments_full`.
+    Негодный файл — ERR-FILES-001…003, 007; упала запись строки или потолок — файл
+    удаляется тут же. Флаг приёма выключен — ERR-MEMO-001, как выключенный раздел."""
+    await check_attach(staff, memo_id)
     meta = await store_upload(
         FilePurpose.MEMO_ATTACHMENT, data, _NEUTRAL_NAME, uploaded_by_user_id=staff.user_id
     )
@@ -178,9 +250,12 @@ async def attach_file(
     row = MemoAttachment(id=uuid.uuid4(), file_id=meta.id, size_bytes=meta.size_bytes)
     try:
         async with session_scope() as session:
+            used = await _unsent_bytes(session, staff, lock=True)
             memo, rows = await _own_draft(session, staff, memo_id, lock=True)
             if len(rows) >= MAX_ATTACHMENTS:
                 raise _too_many()
+            if used + meta.size_bytes > UNSENT_MAX_BYTES:
+                raise _unsent_full()
             row.tenant_id, row.memo_id, row.position = memo.tenant_id, memo.id, len(rows) + 1
             row.name_ciphertext = seal_attachment_name(row, name)
             session.add(row)
@@ -236,6 +311,24 @@ async def read_attachment(
 ) -> StoredFile:
     """Файл вложения участнику записки (как карточку, §3.5) с настоящим именем для
     скачивания — выдача `files.file_response`; иначе ERR-MEMO-001."""
+    _, _, stored = await _visible_file(staff, memo_id, attachment_id)
+    return stored
+
+
+async def read_attachment_to_print(
+    staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> PrintedAttachment:
+    """То же вложение с номером записки и местом в «Приложениях» — для печати (§5.2). Право —
+    как у `read_attachment`; у черновика номера нет и печати нет — ERR-MEMO-001."""
+    memo, row, stored = await _visible_file(staff, memo_id, attachment_id)
+    if memo.number is None:
+        raise not_found()
+    return PrintedAttachment(memo_number=memo.number, position=row.position, file=stored)
+
+
+async def _visible_file(
+    staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID
+) -> tuple[Memo, MemoAttachment, StoredFile]:
     async with session_scope() as session:
         memo, _ = await load_visible(session, staff, memo_id)
         row = await session.scalar(
@@ -247,7 +340,8 @@ async def read_attachment(
             raise not_found()
         name = attachment_name(row)
     stored = await read_file(row.file_id)
-    return StoredFile(meta=stored.meta.model_copy(update={"original_name": name}), data=stored.data)
+    meta = stored.meta.model_copy(update={"original_name": name})
+    return memo, row, StoredFile(meta=meta, data=stored.data)
 
 
 @dataclass(frozen=True)

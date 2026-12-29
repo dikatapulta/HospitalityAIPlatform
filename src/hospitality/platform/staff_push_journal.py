@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from hospitality.platform.models import (
+    AiRecipient,
     MembershipStatus,
     Tenant,
     TenantMembership,
@@ -51,7 +52,7 @@ class StaffPushAnnouncement(Base):
     """О чём сотруднику уже сообщили на телефон (spec 0050 §6).
 
     Ключ — `new:<заявка>:<служба>`, `overdue:<заявка>`, `raised:<заявка>`,
-    `call:<номер доски>:<шаг>`. Тенантная таблица по канону
+    `call:<номер доски>:<шаг>`, `lesson:<день>`. Тенантная таблица по канону
     `TenantIsolationCanary` (P-4); первичный ключ начинается с `tenant_id`.
     """
 
@@ -75,11 +76,15 @@ class PushTenant:
 
 @dataclass(frozen=True)
 class PushRecipient:
-    """Сотрудник с телефонами: кого зовёт сигнал — `audience` (уровень и службы)."""
+    """Сотрудник с телефонами: кого зовёт сигнал — `audience` (уровень и службы).
+
+    `ai_consents` — его отметки согласия на ИИ-разделы: без отметки раздел закрыт, и звать
+    в него незачем (spec 0114 §8)."""
 
     user_id: uuid.UUID
     audience: StaffAudience
     subscriptions: tuple[StaffPushSubscription, ...]
+    ai_consents: frozenset[AiRecipient] = frozenset()
 
     @property
     def primed(self) -> bool:
@@ -110,6 +115,7 @@ async def load_recipients() -> tuple[list[PushRecipient], int]:
                     StaffPushSubscription,
                     TenantMembership.role_key,
                     TenantMembership.service_keys,
+                    TenantMembership.ai_consents,
                 )
                 .outerjoin(
                     TenantMembership,
@@ -131,8 +137,9 @@ async def load_recipients() -> tuple[list[PushRecipient], int]:
         ).all()
         by_user: dict[uuid.UUID, list[StaffPushSubscription]] = {}
         audiences: dict[uuid.UUID, StaffAudience] = {}
+        consents: dict[uuid.UUID, frozenset[AiRecipient]] = {}
         orphaned: list[uuid.UUID] = []
-        for subscription, role_key, service_keys, active_user_id in rows:
+        for subscription, role_key, service_keys, ai_consents, active_user_id in rows:
             if role_key is None or active_user_id is None:
                 orphaned.append(subscription.id)
                 continue
@@ -140,6 +147,7 @@ async def load_recipients() -> tuple[list[PushRecipient], int]:
             audiences[subscription.user_id] = StaffAudience(
                 tenant_id=tenant_id, role_key=role_key, service_keys=frozenset(service_keys)
             )
+            consents[subscription.user_id] = AiRecipient.known(ai_consents)
         if orphaned:
             await session.execute(
                 delete(StaffPushSubscription).where(StaffPushSubscription.id.in_(orphaned))
@@ -147,7 +155,12 @@ async def load_recipients() -> tuple[list[PushRecipient], int]:
     if orphaned:
         logger.info("staff_push.inactive_member_subscriptions_deleted", count=len(orphaned))
     recipients = [
-        PushRecipient(user_id=user_id, audience=audiences[user_id], subscriptions=tuple(subs))
+        PushRecipient(
+            user_id=user_id,
+            audience=audiences[user_id],
+            subscriptions=tuple(subs),
+            ai_consents=consents[user_id],
+        )
         for user_id, subs in by_user.items()
     ]
     return recipients, len(orphaned)

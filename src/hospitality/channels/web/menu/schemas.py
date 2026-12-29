@@ -30,6 +30,8 @@ class MenuData(BaseModel):
     languages: list[str]
     catalogs: list[MenuCatalog]
     orders: list[room_service_api.OrderRead]
+    # Кнопка «Оплатить онлайн» (spec 0112 §5): выключатель включён и провайдер есть.
+    online_payment: bool = False
 
 
 class OrderBody(BaseModel):
@@ -45,3 +47,9 @@ class OrderBody(BaseModel):
     )
     comment: str | None = Field(default=None, max_length=room_service_api.MAX_COMMENT_LENGTH)
     expected_total_minor: int = Field(ge=0)
+
+
+class OnlinePaymentLink(BaseModel):
+    """Ответ «Оплатить онлайн»: страница уходит по ссылке провайдера."""
+
+    payment_url: str

@@ -12,7 +12,7 @@
 
 .sales-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .sales-row { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; }
-.sales-row:hover { background: var(--row-hover); }
+.sales-row:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--panel); }
 .sales-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .sales-row-head .badge { margin-left: auto; }
 .sales-row-summary { overflow-wrap: anywhere; }
@@ -29,7 +29,6 @@
 .sales-fields dt { color: var(--muted); }
 .sales-fields dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
 .sales-summary { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.sales-scroll { overflow-x: auto; }
 
 .sales-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .sales-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -80,3 +79,36 @@
 .sales-receipt { display: flex; flex-direction: column; gap: 6px; }
 .sales-receipt p { margin: 0; }
 .sales-receipt .sales-actions p { flex: 1 1 100%; }
+
+/* «Мои дела» (spec 0098 §8, #1514): просроченная задача — с полосой слева. */
+.sales-task-overdue { border-left: 3px solid var(--danger, #c0392b); }
+
+/* «Обзор» (spec 0098 §8, #1514): вопросы и показатели — плитками, на телефоне — столбиком. */
+.sales-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sales-overview-grid .card p { margin: 4px 0; }
+.sales-figure { font-size: 1.4rem; font-weight: 600; }
+.sales-month a { text-decoration: none; padding: 0 6px; }
+
+/* Переписка (#1516): исходящее — с полосой слева, тема — строкой над текстом. */
+.sales-letter { display: flex; flex-direction: column; gap: 6px; }
+.sales-letter.is-out { border-left: 3px solid var(--accent, currentColor); }
+.sales-letter-subject { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sales-letter-body summary { cursor: pointer; color: var(--muted); }
+
+/* «История» карточки запроса (spec 0098 §7, Н-4): лента — строка на событие, новые сверху. */
+.sales-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sales-timeline-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.sales-timeline-row:first-child { border-top: 0; }
+.sales-timeline-row p { margin: 0; }
+.sales-timeline-detail { white-space: pre-line; }
+
+/* «Ответ клиенту» — черновик от ИИ (spec 0098 §7, #1517). */
+.sales-draft { display: flex; flex-direction: column; gap: 8px; }
+.sales-draft textarea { width: 100%; }
+.sales-draft-seen { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--fs-sm); color: var(--muted); }
+
+/* «Новости города» (spec 0100 §7, #1524): заголовок-ссылка, оценка и действия строкой. */
+.sales-news p { margin: 0; overflow-wrap: anywhere; }
+.sales-news .sales-row-head a { min-width: 0; overflow-wrap: anywhere; }
+.sales-news-inquiry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.sales-news-inquiry .error { flex: 1 1 100%; }

@@ -21,7 +21,7 @@ import pytest
 from httpx import AsyncClient
 
 from hospitality.platform.models import StaffRole, Tenant
-from hospitality.platform.staff_push import StaffPushSubscription
+from hospitality.platform.staff_push import TEST_DELAY_SECONDS, StaffPushSubscription
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 from hospitality.shared.tenancy import tenant_context
@@ -50,6 +50,12 @@ const setup = {
   desktop: { ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)", permission: "default" },
   off: { ua: ANDROID, permission: "default" },
   on: { ua: ANDROID, permission: "granted", subscribed: true },
+  // Сверка при открытии страницы ждёт ответа сервера, пока не наступит шаг "answer".
+  "on-slow": { ua: ANDROID, permission: "granted", subscribed: true, slow: true },
+  // «Проверить» (#1744): ответ на проверку — на шаге "answer": дошло, обрыв сети, отказ сервера.
+  "on-check-slow": { ua: ANDROID, permission: "granted", subscribed: true, check: "delivered" },
+  "on-check-drop": { ua: ANDROID, permission: "granted", subscribed: true, check: "drop" },
+  "on-check-refused": { ua: ANDROID, permission: "granted", subscribed: true, check: "refused" },
   denied: { ua: ANDROID, permission: "denied" },
   "ios-dismissed": { ua: IPHONE, permission: "default", dismissed: true },
   "no-push": { ua: ANDROID, permission: "default", noPush: true },
@@ -105,6 +111,9 @@ const registration = {
   },
 };
 const posts = [];
+let answer = () => {};
+const answered = setup.slow || setup.check
+  ? new Promise((done) => (answer = done)) : Promise.resolve();
 const page = {
   document: {
     getElementById: (id) => (id === "push" ? root : null),
@@ -121,6 +130,11 @@ const page = {
   Notification: { permission: setup.permission, requestPermission: async () => "granted" },
   fetch: async (url, init) => {
     posts.push([url, JSON.parse(init.body)]);
+    if (url === "/test" || !setup.check) await answered;
+    if (url === "/test" && setup.check === "drop") throw new TypeError("Load failed");
+    if (url === "/test" && setup.check === "refused") {
+      return { status: 429, ok: false, json: async () => ({}) };
+    }
     return { status: 200, ok: true, json: async () => ({ outcome: "delivered" }) };
   },
   setTimeout,
@@ -138,20 +152,26 @@ const steps = {
   enable: () => byName.offer.querySelector("[data-push-on]").click(),
   test: () => byName.ready.querySelector("[data-push-test]").click(),
   close: () => byName.desktop.querySelector("[data-push-close]").click(),
+  answer: () => answer(),
 };
+
+const check = byName.ready.querySelector("[data-push-test]");
+const moment = () => ({ results: visible(results, "pushTestResult"), disabled: !!check.disabled });
 
 (async () => {
   vm.runInNewContext(fs.readFileSync(script, "utf8"), page);
   await settle();
   const shown = [visible(states, "pushState")];
+  const trail = [moment()];
   for (const name of stepList.split(",").filter(Boolean)) {
     steps[name]();
     await settle();
     shown.push(visible(states, "pushState"));
+    trail.push(moment());
   }
   const focused = states.filter((state) => state.querySelector("button")?.focused);
   console.log(JSON.stringify({
-    shown, posts, bell: !bell.hidden, results: visible(results, "pushTestResult"),
+    shown, posts, trail, bell: !bell.hidden, results: visible(results, "pushTestResult"),
     focused: focused.map((state) => state.dataset.pushState),
   }));
 })();
@@ -183,7 +203,9 @@ def test_layout_carries_every_state_of_the_block() -> None:
         "failed",
         "desktop",
     ]
-    assert RESULTS.split(",") == ["sent", "not-sent"]
+    assert RESULTS.split(",") == ["waiting", "sent", "not-sent", "unknown"]
+    # Подсказка называет паузу сервера тем же числом (#1744).
+    assert f"придёт через {TEST_DELAY_SECONDS} секунды." in LAYOUT
 
 
 def test_computer_menu_says_push_is_enabled_from_the_phone() -> None:
@@ -223,6 +245,34 @@ def test_subscribed_phone_menu_shows_on_and_check_calls_send_test() -> None:
     ]
     assert result["posts"][1] == ["/test", {"endpoint": "FCM-phone"}]
     assert result["results"] == ["sent"]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "result"),
+    [
+        ("on-check-slow", "sent"),
+        # Обрыв — чаще всего погашенный экран: исход неизвестен, не «не дошло».
+        ("on-check-drop", "unknown"),
+        ("on-check-refused", "not-sent"),
+    ],
+)
+def test_check_hints_at_once_and_says_not_sent_only_from_the_server(
+    scenario: str, result: str
+) -> None:
+    """#1744: «Заблокируйте экран…» — сразу по нажатию, до ответа, и кнопка
+    не нажимается; «не дошло» — только ответом сервера."""
+    played = play(scenario, "menu", "test", "answer")
+    assert played["posts"][1] == ["/test", {"endpoint": "FCM-phone"}]
+    assert played["trail"][2] == {"results": ["waiting"], "disabled": True}
+    assert played["trail"][3] == {"results": [result], "disabled": False}
+
+
+def test_menu_waits_for_the_subscription_check_of_a_subscribed_phone() -> None:
+    """#1364: пункт открыли, пока сверка подписки ещё идёт (медленная сеть), — блок
+    ждёт её и показывает «включены», а не «выключены» с кнопкой «Включить»."""
+    result = play("on-slow", "menu", "answer")
+    assert result["shown"] == [[], [], ["ready"]]
+    assert result["bell"] is True
 
 
 def test_enabling_from_menu_turns_it_into_on() -> None:

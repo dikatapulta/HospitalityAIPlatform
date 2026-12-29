@@ -109,6 +109,17 @@ def test_first_snapshot_is_baseline_then_each_new_failure_alerts() -> None:
     assert "escalation_request_skipped" in alert[0] and "15 мин" in alert[0]
 
 
+def test_alert_does_not_claim_staff_unaware_when_telegram_chat_may_have_it() -> None:
+    # Без карточки эскалация всё равно уходит в staff-чат Telegram, если он задан:
+    # «персонал не знает» — только при условии (#1695, находка ревью PR #686).
+    monitor = make_monitor()
+    step(monitor, {TENANT_A: 0.0}, now=0.0)
+    alert = step(monitor, {TENANT_A: 1.0}, now=60.0)[0]
+
+    assert "персонал этих гостей не видит" not in alert
+    assert "Если у отеля нет Telegram-чата персонала, персонал о них не знает" in alert
+
+
 def test_missing_series_is_zero_not_unknown() -> None:
     """Серия счётчика появляется только с первым отказом после старта приложения:
     отсутствие при ответившем /metrics — ноль, и первый отказ обязан алертить."""

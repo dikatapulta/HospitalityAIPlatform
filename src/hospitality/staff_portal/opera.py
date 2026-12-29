@@ -4,7 +4,8 @@
 не None); у отеля с ручным заселением страница прежняя. Данные — одним вызовом
 `guests_api.get_pms_status` (P-5), здесь — только тексты. Тексты показаны
 основателю до кода (spec 0058 §2.5); новое здесь — дата в полосе «не
-обновлялись», когда снимок не сегодняшний, и склонение числа проживаний.
+обновлялись», когда снимок не сегодняшний, и склонение числа проживаний. Полоса об
+отчёте заездов (spec 0101 §7) — `arrivals_strip_text`, текст — из спеки.
 """
 
 from __future__ import annotations
@@ -61,6 +62,16 @@ def strip_text(status: guests_api.PmsStatus, zone: tzinfo, now: datetime) -> str
             "и оформите выезд здесь, если гость уехал."
         )
     return None
+
+
+def arrivals_strip_text(stale_since: datetime | None, zone: tzinfo, now: datetime) -> str | None:
+    """Полоса об отчёте заездов (spec 0101 §7); None — отчёт свежий или ссылок заезда нет."""
+    if stale_since is None:
+        return None
+    return (
+        f"Заезды из Opera не обновлялись с {_since(stale_since, zone, now)} — "
+        "печатайте листок из карточки."
+    )
 
 
 def _discrepancy_text(item: guests_api.PmsDiscrepancy) -> str:

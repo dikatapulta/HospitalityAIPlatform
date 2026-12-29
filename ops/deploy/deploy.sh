@@ -194,9 +194,14 @@ compose run --rm --no-deps app alembic upgrade head
 #
 # Сбой сида деплой не роняет (#1053): миграции уже применены, и остановка здесь
 # оставила бы старый образ работать на новой схеме базы. Демо-данные подождут
-# следующего деплоя, обновление — нет; но и не молчит.
+# следующего деплоя, обновление — нет; но и не молчит. На staging сбой запоминается,
+# и деплой в конце, уже с поднятым стеком, выходит с ошибкой: строку «ВНИМАНИЕ» в
+# зелёном прогоне CI никто не читает (#1695). Копию отеля (SENTRY_ENVIRONMENT=pilot)
+# сломанный демо-тенант красной не делает.
+seed_failed=false
 echo "==> Сид демо-данных Demo Hotel (идемпотентно)..."
 if ! compose run --rm --no-deps app python -m hospitality.tools.seed; then
+    seed_failed=true
     echo "ВНИМАНИЕ: сид демо-данных упал (#1053) — стек поднимается дальше без него." >&2
     echo "Причина — в выводе выше; повтор: docker compose -f $COMPOSE_FILE --env-file $ENV_FILE" >&2
     echo "  run --rm --no-deps app python -m hospitality.tools.seed" >&2
@@ -326,3 +331,9 @@ else
 fi
 
 echo "==> OK: staging здоров на образе $APP_IMAGE"
+
+if [ "$seed_failed" = true ] && [ "$(env_value SENTRY_ENVIRONMENT)" != pilot ]; then
+    echo "ОШИБКА: стек поднят, но сид демо-данных упал (#1053, #1695) — причина выше," >&2
+    echo "у строки «ВНИМАНИЕ: сид демо-данных упал». Демо-данные staging разошлись со схемой." >&2
+    exit 1
+fi

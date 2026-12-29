@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Enum, ForeignKey, Index, Integer, SmallInteger, String, Uuid
+from sqlalchemy import Boolean, Enum, ForeignKey, Index, Integer, SmallInteger, String, Uuid
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -281,6 +281,12 @@ class StayBindLink(Base):
     )
     # SHA-256 hex (64 символа) от opaque-токена 256 бит (см. докстринг модуля).
     token_hash: Mapped[str] = mapped_column(String(64))
+    # Ссылка заезда (spec 0101 §4): пришла не из рук ресепшена — новое устройство входит
+    # только с номером комнаты (`attach_arrival_link`), без него — браузер с живой сессией
+    # того же Stay. Листок ресепшена комнату не спрашивает (False).
+    ask_room: Mapped[bool] = mapped_column(
+        Boolean(), default=False, server_default=sql_text("false")
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 

@@ -56,6 +56,9 @@ from hospitality.platform.config_schema import (
     DEFAULT_MENTOR_EXAM_QUESTION_COUNT as DEFAULT_MENTOR_EXAM_QUESTION_COUNT,
 )
 from hospitality.platform.config_schema import (
+    DEFAULT_MENTOR_WELCOME_PASS_PERCENT as DEFAULT_MENTOR_WELCOME_PASS_PERCENT,
+)
+from hospitality.platform.config_schema import (
     DEFAULT_PMS_SNAPSHOT_INTERVAL_MINUTES as DEFAULT_PMS_SNAPSHOT_INTERVAL_MINUTES,
 )
 from hospitality.platform.config_schema import (
@@ -113,6 +116,8 @@ from hospitality.platform.request_config import MAX_CATEGORY_HINT_LENGTH as MAX_
 from hospitality.platform.request_config import (
     MAX_GUEST_REMINDER_RAISE_AFTER as MAX_GUEST_REMINDER_RAISE_AFTER,
 )
+from hospitality.platform.request_config import MAX_REMINDER_MINUTES as MAX_REMINDER_MINUTES
+from hospitality.platform.request_config import MIN_REMINDER_MINUTES as MIN_REMINDER_MINUTES
 from hospitality.platform.room_service_config import (
     MAX_ROOM_SERVICE_CHARGE_PERCENT as MAX_ROOM_SERVICE_CHARGE_PERCENT,
 )
@@ -305,6 +310,26 @@ async def store_tenant_config(
         )
     config_cache.forget_on_write(session, tenant_id)
     tenant.config = _with_unknown_fields_kept(config, tenant.config)
+
+
+async def hold_tenant_config(session: AsyncSession, tenant_id: uuid.UUID) -> TenantConfig:
+    """Конфигурация мимо кэша, которая не изменится до конца транзакции: `SELECT … FOR SHARE`.
+
+    Для действия, снимающего с настройки копию: `mutate_tenant_config` ждёт его конца, и правка
+    видит уже записанный снимок (шаг исполнения записки — `memos.route_settings`, #1883)."""
+    tenant = await session.scalar(
+        select(Tenant)
+        .where(Tenant.id == tenant_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+    if tenant is None:
+        raise AppError(
+            code=TENANT_NOT_FOUND_ERROR_CODE,
+            message="Tenant not found",
+            status_code=404,
+        )
+    return _parse_config(tenant.config, tenant_id)
 
 
 async def mutate_tenant_config(

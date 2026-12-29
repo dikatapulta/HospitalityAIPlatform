@@ -11,7 +11,12 @@
       const id = screen === "order" ? state.order.id : null;
       history[mode + "State"]({screen, depth, order: id}, "", location.pathname + (id ? "#order=" + id : screen === "menu" ? "" : "#" + screen));
     }
-    state.screen = screen; closeSheet(); render(); window.scrollTo(0, 0);
+    // «Назад» к меню — на то же место, как и сам браузер; остальное — с начала. Прокрутка ставится
+    // до подсветки раздела, иначе чипс на миг прыгает на первый раздел (#1747).
+    const back = !mode && screen === "menu" && state.screen !== "menu";
+    if (state.screen === "menu") state.menuTop = scrollY;
+    if (screen === "menu" && !back) state.section = 0;
+    state.screen = screen; closeSheet(); window.scrollTo(0, 0); render(back ? state.menuTop : 0);
   }
   // Назад к меню или корзине: своя запись есть — шаги истории (экран нарисует popstate), нет — подмена.
   function leave(screen) {

@@ -1,0 +1,26 @@
+{# Карточка «Порядки подписи», денежная записка, на «Шаблонах записок» (spec 0117 §3, #1883) —
+   менеджеру, при флаге порядков у отеля. Контекст routes — memos_route_settings.settings_context.
+   Контракт селекторов static/memo_route_settings.js: [data-route-settings] (data-kind, data-api,
+   data-max-people, data-max-step-people, data-msg-*); три списка шагов — steps, cash, invoice —
+   из _memo_route_rows.html; [data-route-warning] (data-until-saved); пароль того, кто сохраняет, —
+   input[name=password]; [data-route-status]. «Сохранить порядок» — POST порядка целиком, ответ —
+   ключи шагов исполнения. #}
+{% import "_memo_route_rows.html" as rows %}
+<form class="card memo-block form memo-templates memo-deposit-settings" novalidate data-route-settings
+      data-kind="{{ routes.kind }}" data-api="{{ routes.api }}"
+      data-max-people="{{ routes.limits.people }}" data-max-step-people="{{ routes.limits.step_people }}"
+      {% for key, text in routes.messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h2 class="memo-title">{{ routes.texts.heading }}</h2>
+  <h3>{{ routes.texts.kind }}</h3>
+  <p>{{ routes.texts.intro }}</p>
+  {% if routes.warning %}<p class="hint hint-alert" data-route-warning{% if routes.warning_until_saved %} data-until-saved{% endif %}>{{ routes.warning }}</p>{% endif %}
+  <p class="hint">{{ routes.texts.self }}</p>
+  <h3>{{ routes.texts.signing }}</h3>
+  {{ rows.route_list(routes, "steps", routes.signing, routes.limits.steps, false) }}
+  {% for chain in routes.chains %}
+  <h3>{{ chain.title }}</h3>
+  {% if loop.first %}<p class="hint">{{ routes.texts.after_hint }}</p>{% endif %}
+  {{ rows.route_list(routes, chain.key, chain.rows, routes.limits.chain, true) }}
+  {% endfor %}
+  {{ rows.confirm(routes) }}
+</form>

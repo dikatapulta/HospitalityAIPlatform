@@ -23,7 +23,7 @@ from hospitality.modules.timesheet.models import TimesheetDay
 from hospitality.modules.timesheet.tests.conftest import Hotel, TerminalJournal
 from hospitality.platform.timesheet_config import TimesheetCodes
 from hospitality.shared.db import session_scope
-from hospitality.shared.ports.accounting import AccountingPort
+from hospitality.shared.ports.accounting.timesheet import TimesheetAccounting
 from hospitality.shared.ports.time_clock import ClockDirection, ClockPunch
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import fake_accounting  # noqa: F401  (фикстура для pytest)
@@ -149,7 +149,7 @@ async def test_month_snapshot_rows_days_and_totals(
     hotel: Hotel,
     other_hotel: Hotel,
     fake_time_clock: TerminalJournal,
-    fake_accounting: AccountingPort,
+    fake_accounting: TimesheetAccounting,
 ) -> None:
     with tenant_context(hotel.tenant_id):
         schedule = await timesheet_api.create_schedule(FIVE_DAYS, actor_user_id=None)
@@ -203,7 +203,7 @@ async def test_month_snapshot_rows_days_and_totals(
 
 
 async def test_absence_code_counts_by_code(
-    hotel: Hotel, fake_time_clock: TerminalJournal, fake_accounting: AccountingPort
+    hotel: Hotel, fake_time_clock: TerminalJournal, fake_accounting: TimesheetAccounting
 ) -> None:
     with tenant_context(hotel.tenant_id):
         schedule = await timesheet_api.create_schedule(FIVE_DAYS, actor_user_id=None)

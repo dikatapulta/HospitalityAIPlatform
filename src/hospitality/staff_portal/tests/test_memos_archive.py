@@ -261,8 +261,8 @@ async def test_keeper_downloads_the_month(
     assert first[1:4] == ["10.03.2026 11:00", "10.03.2026 12:00", texts.FREE_FORM]
     signed = f"Этап 2 — Ерлан Старший — {texts.SIGNED}"
     # «Ознакомлены» пусто — списка нет (spec 0077 §13.6); вложений 0; «Текст изменён» — пусто.
-    assert first[5:12] == ["Айгуль Автор", "Ерлан Старший", signed, "Согласовано", "", "0", ""]
-    assert first[12:] == ["паролем, к тексту не привязано: 2"]
+    assert first[5:13] == ["Айгуль Автор", "Ерлан Старший", signed, "Согласовано", "", "", "0", ""]
+    assert first[13:] == ["паролем, к тексту не привязано: 2"]
     # Отозвана до ответа получателей — маршрут целиком, с «закрыта раньше».
     route = (
         f"Этап 1 — Дана Подписант — {texts.CLOSED_BEFORE}; "
@@ -326,7 +326,7 @@ async def test_memo_edited_in_database_is_marked(
     files = _files(await _download(stand["stranger"]))
     [sheet] = [files[name].decode() for name in files if name.startswith("записки/")]
     assert texts.CONTENT_CHANGED in sheet
-    assert _rows(files[memos_archive_file.REGISTER_CSV])[1][11] == texts.ARCHIVE_CHANGED
+    assert _rows(files[memos_archive_file.REGISTER_CSV])[1][12] == texts.ARCHIVE_CHANGED
 
 
 async def test_only_the_keeper_sees_the_tab_and_the_file(
@@ -349,7 +349,7 @@ async def test_only_the_keeper_sees_the_tab_and_the_file(
     begun = await _begin(keeper)
     no_csrf = await keeper.post(f"{API}/archive/{MONTH}/begin", json={"intent": INTENT})
     assert no_csrf.status_code == 403
-    for month in ("2026-13", "1999-01", "march", "2026-3"):
+    for month in ("2026-13", "1999-01", "march", "2026-3", "20２６-03"):
         assert (await _begin(keeper, month)).status_code == 422
     assert (await _begin(keeper, "2026-01")).status_code == 422  # записок тогда ещё не было
     wrong = await keeper.post(

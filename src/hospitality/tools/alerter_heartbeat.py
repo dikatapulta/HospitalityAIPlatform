@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
 
@@ -93,3 +94,18 @@ class HeartbeatPinger:
         if body != _RECORDED_BODY:
             return f"пульс не записан: {body[:40]}"
         return None
+
+
+def mark_cycle(path: str) -> None:
+    """Отметить конец круга цикла временем файла (#1754); пустой путь — отметки нет.
+
+    Читает отметку проверка сервера после обновления (`tools/release_check_alerter.py`):
+    наружу пульс уходит не каждым кругом, а внутри контейнера других следов цикла нет.
+    Сбой не бросается — по той же причине, что у пульса.
+    """
+    if not path:
+        return
+    try:
+        Path(path).touch()
+    except OSError as error:
+        logger.warning("alerter_cycle_mark_failed", reason=error.strerror or type(error).__name__)

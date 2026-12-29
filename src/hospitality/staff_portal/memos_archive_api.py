@@ -31,8 +31,9 @@ from hospitality.staff_portal.memos_confirm_body import ConfirmAnswer, module_an
 router = APIRouter(prefix="/{tenant_slug}/api/memos/archive", tags=["staff-portal"])
 
 ARCHIVE_FILE_NAME: Final = "архив-записок-{month}.zip"
-# «2026-11»: месяц адреса; закончился ли он и есть ли записки — решает модуль.
-_Month = Annotated[str, Path(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$")]
+# «2026-11»: месяц адреса; закончился ли он и есть ли записки — решает модуль. Цифры — `[0-9]`:
+# `\d` пропустил бы «20２６-03», и `date.fromisoformat` ответил бы 500 вместо 422.
+_Month = Annotated[str, Path(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
 
 
 class ArchiveIntent(BaseModel):

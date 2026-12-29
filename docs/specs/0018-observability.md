@@ -433,6 +433,8 @@ healthcheck — как `worker`, без `depends_on` от `db`: алертер �
   персонала (#1050).
 - **ERR-OPS-025** — невзятая заявка дольше срока команды, только `pilot` (#1050).
 - **ERR-OPS-026** — у зеркала дисков сервера выпал диск: в `/proc/mdstat` массив неполный (#1473).
+- **ERR-OPS-027** — вход в панель оператора платформы и верный пароль оператора с неверным
+  кодом: прирост `operator_logins_total{outcome=ok|bad_code}`, поштучный, ✅ нет (spec 0097 §2).
 
 Статьи — в `docs/runbooks/errors.md`; новый runbook `docs/runbooks/alerts.md`:
 что значит каждый алерт, что проверить по шагам (docker compose ps / logs,

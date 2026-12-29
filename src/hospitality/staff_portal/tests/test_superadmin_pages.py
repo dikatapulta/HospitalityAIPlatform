@@ -142,7 +142,7 @@ async def test_superadmin_profile_says_superadmin(
 
     assert '<span class="app-user-role">Суперадмин</span>' in as_superadmin
     assert '<span class="app-user-role">Суперадмин · ' in as_superadmin
-    assert "Основатель, Суперадмин." in as_superadmin
+    assert "Основатель, Суперадмин, логин " in as_superadmin  # свой логин — #1816
     assert '<span class="app-user-role">Менеджер отеля</span>' not in as_superadmin
     assert '<span class="app-user-role">Менеджер отеля</span>' in as_manager
     assert '<span class="app-user-role">Менеджер отеля · ' in as_manager

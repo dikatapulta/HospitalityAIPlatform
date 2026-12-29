@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections.abc import Collection
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hospitality.modules.mentor.models import ConversationMode, IdeaKind, IdeaMark, MessageRole
+from hospitality.modules.mentor.models import (
+    ConversationMode,
+    IdeaKind,
+    IdeaMark,
+    LearnerLanguage,
+    MessageRole,
+)
 
 
 class CodexFile(BaseModel):
@@ -20,6 +28,22 @@ class CodexFile(BaseModel):
     text: str
 
 
+def article_label(number: str, language: LearnerLanguage = LearnerLanguage.RU) -> str:
+    """Как статью называют сотруднику и модели: «Статья 30», по-казахски — «30-бап»."""
+    return f"Статья {number}" if language is LearnerLanguage.RU else f"{number}-бап"
+
+
+class ArticleText(BaseModel):
+    """Статья на одном языке — то, что видят сотрудник и модель (spec 0116 §5)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    language: LearnerLanguage
+    title: str
+    body: str
+    source: str
+
+
 class CodexArticleDraft(BaseModel):
     """Статья после разбора, до записи: из неё строится текст эмбеддинга."""
 
@@ -29,10 +53,17 @@ class CodexArticleDraft(BaseModel):
     title: str
     chapter_number: int
     chapter_title: str
+    # У главы есть строка «Утверждена:»; итог — `CodexApproval` (spec 0110 §3.2).
+    chapter_approved: bool = False
     part_number: int
     position: int
     body: str
     source: str
+    # Казахский текст статьи — блок «##### Қазақша.» (spec 0116 §3); `None` — блока нет.
+    # Учит он только проверенным переводом (`translations.py`); вектора у него нет.
+    title_kk: str | None = None
+    body_kk: str | None = None
+    source_kk: str | None = None
 
     @property
     def anchor(self) -> str:
@@ -40,7 +71,7 @@ class CodexArticleDraft(BaseModel):
 
     @property
     def heading(self) -> str:
-        return f"Статья {self.number}. {self.title}"
+        return f"{article_label(self.number)}. {self.title}"
 
     @property
     def full_text(self) -> str:
@@ -51,6 +82,29 @@ class CodexArticleDraft(BaseModel):
         return (
             f"Глава {self.chapter_number}. {self.chapter_title}\n"
             f"{self.heading}\n{self.body}\nИсточник: {self.source}"
+        )
+
+    @property
+    def pair_digest(self) -> str | None:
+        """SHA-256 названия, текста и источника на обоих языках (spec 0116 §4); казахского
+        текста нет — `None`. За этот отпечаток держится отметка «Перевод проверен»."""
+        if self.title_kk is None or self.body_kk is None or self.source_kk is None:
+            return None
+        pair = [self.title, self.body, self.source]
+        pair += [self.title_kk, self.body_kk, self.source_kk]
+        return hashlib.sha256(json.dumps(pair, ensure_ascii=False).encode()).hexdigest()
+
+    def text_in(self, language: LearnerLanguage) -> ArticleText:
+        """Текст статьи на языке. Казахский без блока — ошибка вызывающего: проверен ли
+        перевод, решают `translations.translated_articles`, а не этот метод."""
+        if language is LearnerLanguage.RU:
+            return ArticleText(
+                language=language, title=self.title, body=self.body, source=self.source
+            )
+        if self.title_kk is None or self.body_kk is None or self.source_kk is None:
+            raise ValueError(f"у статьи {self.number} нет казахского текста")
+        return ArticleText(
+            language=language, title=self.title_kk, body=self.body_kk, source=self.source_kk
         )
 
 
@@ -106,6 +160,8 @@ class ConversationRead(BaseModel):
     summary: str | None
     quiz_article_number: str | None
     quiz_question: str | None
+    # Язык открытого вопроса (spec 0116 §5); вопроса нет — русский.
+    quiz_language: LearnerLanguage = LearnerLanguage.RU
     quiz_recent_articles: list[str]
     messages: list[MentorMessageRead]
 
@@ -113,6 +169,16 @@ class ConversationRead(BaseModel):
     def history(self) -> list[MentorMessageRead]:
         """Реплики, ещё не пересказанные в резюме, — то, что модель видит дословно."""
         return [message for message in self.messages if not message.in_summary]
+
+
+class QuizQuestion(BaseModel):
+    """Открытый вопрос «Тренировки»: статья, текст и язык, на котором он задан."""
+
+    model_config = ConfigDict(frozen=True)
+
+    article_number: str
+    text: str
+    language: LearnerLanguage = LearnerLanguage.RU
 
 
 class QuizCounts(BaseModel):
@@ -155,6 +221,10 @@ class MentorRetentionStats(BaseModel):
     # Карточки «Предложить идею»: черновики старше срока реплик и отправленные
     # старше `IDEA_RETENTION_DAYS` (spec 0071 §8).
     ideas_deleted: int
+    # Вопросы «Без ответа» старше срока реплик (spec 0110 §3.3 п. 3).
+    unanswered_deleted: int = 0
+    # Составы «Урока дня» старше своего срока, 30 дней (spec 0114 §10).
+    lesson_days_deleted: int = 0
 
 
 class MentorActivity(BaseModel):
@@ -228,6 +298,8 @@ class ArticleFlagCount(BaseModel):
     article_number: str
     title: str
     count: int
+    # Из них нажали под казахским текстом (spec 0116 §5): ошибка перевода, а не правила.
+    kazakh_count: int = 0
 
 
 class ExamChapterRef(BaseModel):

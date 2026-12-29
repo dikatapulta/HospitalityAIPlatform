@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import func, select
 
 from hospitality.platform.models import (
+    MAX_MEMO_STAGE,
     StaffInvite,
     StaffRole,
     Tenant,
@@ -33,6 +34,7 @@ from hospitality.platform.staff_invites import (
     describe_invite,
     hash_invite_token,
     list_pending_invites,
+    new_invite,
     revoke_invite,
 )
 from hospitality.platform.staff_password_policy import (
@@ -371,3 +373,25 @@ async def test_hotel_name_password_rejected_and_invite_kept(
         await accept_invite(grant.invite_token, password="Samal-2026!")
     assert error.value.code == ERR_AUTH_PASSWORD_GUESSABLE
     assert await describe_invite(grant.invite_token) is not None  # ссылка жива
+
+
+def test_memo_stage_of_an_invite_is_one_to_max() -> None:
+    """Этап приглашения 1…`MAX_MEMO_STAGE` — инвариант сборки, а не только схемы кабинета
+    (`team_api.py`): шесть мутантов границы были зелёными на всём наборе (#1700, spec 0092 §6)."""
+
+    def staged(stage: int) -> int | None:
+        invite, _ = new_invite(
+            uuid.uuid4(),
+            StaffRole.STAFF,
+            "Дана Подписант",
+            "dana",
+            invited_by=uuid.uuid4(),
+            service_keys=(),
+            memo_stage=stage,
+        )
+        return invite.memo_stage
+
+    assert [staged(1), staged(MAX_MEMO_STAGE)] == [1, MAX_MEMO_STAGE]
+    for outside in (0, MAX_MEMO_STAGE + 1):
+        with pytest.raises(ValueError, match="memo stage"):
+            staged(outside)

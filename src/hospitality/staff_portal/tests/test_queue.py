@@ -331,12 +331,12 @@ async def test_claim_writes_claimed_by_and_page_shows_it(
     payload = response.json()
     assert payload["status"] == "in_progress"
     assert payload["claimed_by_user_id"] == str(portal_hotel.user_id)
-    assert payload["claimed_by_display_name"] == "Аружан Менеджер"
+    assert payload["claimed_by_display_name"] == "Менеджер Аружан"
 
     page = await client.get(f"/staff/{HOTEL_SLUG}/requests")
     # Строка — кружок с инициалами и имя (#638), панель — «Исполнитель».
-    assert '<span class="queue-av" aria-hidden="true">АМ</span>' in page.text
-    assert "<dt>Исполнитель</dt><dd>Аружан Менеджер</dd>" in page.text
+    assert '<span class="queue-av" aria-hidden="true">МА</span>' in page.text
+    assert "<dt>Исполнитель</dt><dd>Менеджер Аружан</dd>" in page.text
 
 
 async def test_repeated_claim_conflicts_with_409(

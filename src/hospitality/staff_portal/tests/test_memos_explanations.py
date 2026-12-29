@@ -160,7 +160,9 @@ async def test_demand_and_explanation_over_http(
     for expected in ("Подана", "Подал(а)", "По требованию от", f"· {texts.EXPLANATION_SENT_WORD} "):
         assert expected in card
     assert texts.SENT_WORD not in card
-    assert 'value="approved"' not in card and texts.NO_DEMAND_NOTE not in card
+    # Слева от карточки — список с фильтром по статусу (#1683): решения нет на самом листе.
+    sheet = card.partition("data-memo-card")[2]
+    assert "data-memo-act-form" not in sheet and texts.NO_DEMAND_NOTE not in sheet
     assert TITLE not in (await boss.get(MEMOS)).text  # решения не ждёт (§6)
     explained = (await boss.get(page)).text
     assert texts.DEMAND_EXPLAINED in explained and "ОБ-" in explained

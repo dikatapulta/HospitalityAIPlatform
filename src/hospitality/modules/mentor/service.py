@@ -18,9 +18,17 @@ from typing import Final
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.mentor.codex import Codex, CodexMarkupError, is_draft_status, parse_codex
+from hospitality.modules.mentor.codex import (
+    Codex,
+    CodexApproval,
+    CodexMarkupError,
+    is_draft_status,
+    parse_codex,
+)
 from hospitality.modules.mentor.flags import drop_stale_flags
+from hospitality.modules.mentor.lesson_upkeep import sync_lessons
 from hospitality.modules.mentor.models import MentorCodex, MentorCodexArticle
 from hospitality.modules.mentor.schemas import (
     CodexArticleDraft,
@@ -47,7 +55,7 @@ _QUIZ_NEAR_CANDIDATES: Final = 3
 
 def parse_codex_files(files: Sequence[CodexFile]) -> list[CodexArticleDraft]:
     """Статьи кодекса по порядку; ошибка разметки — ERR-MENTOR-001 с файлом и строкой."""
-    return _drafts(_parse(files))
+    return codex_drafts(_parse(files))
 
 
 async def replace_codex(
@@ -64,10 +72,11 @@ async def replace_codex(
     без векторов (сид демо-тенанта): их досчитает `ai/mentor` перед поиском.
     Две загрузки разом упорядочивает блокировка строки кодекса (upsert): вторая
     ждёт первую и заменяет её статьи своими. Отметки «Неточность в статье» статей,
-    чей текст изменился, снимаются той же транзакцией (spec 0072 §6).
+    чей текст изменился, снимаются той же транзакцией (spec 0072 §6), и ею же расписание
+    «Урока дня» переходит на новую редакцию (spec 0114 §5).
     """
     codex = _parse(files)
-    drafts = _drafts(codex)
+    drafts = codex_drafts(codex)
     if (embeddings is None) != (embedding_model is None):
         raise ValueError("replace_codex: embeddings и embedding_model задаются вместе")
     if embeddings is not None and len(embeddings) != len(drafts):
@@ -89,6 +98,7 @@ async def replace_codex(
             .on_conflict_do_update(index_elements=["tenant_id"], set_=values)
         )
         await drop_stale_flags(session, drafts)
+        await sync_lessons(session, drafts)
         await session.execute(delete(MentorCodexArticle))
         vectors: Sequence[list[float] | None] = embeddings or [None] * len(drafts)
         session.add_all(
@@ -130,11 +140,38 @@ async def get_codex() -> CodexInfo | None:
     )
 
 
+async def codex_uploaded_at() -> datetime | None:
+    """Когда загружена нынешняя редакция, без разбора файлов: номера статей в репликах старше
+    неё — прежней нумерации. Кодекса нет — `None`."""
+    async with session_scope() as session:
+        uploaded_at: datetime | None = await session.scalar(select(MentorCodex.uploaded_at))
+    return uploaded_at
+
+
 async def codex_is_draft() -> bool:
     """Кодекс загружен и он — проект (spec 0072 §6): по шапке, без разбора файлов."""
     async with session_scope() as session:
         meta = await session.scalar(select(MentorCodex.meta))
     return meta is not None and is_draft_status(meta)
+
+
+async def codex_approval() -> CodexApproval:
+    """Что утверждено в загруженной редакции (spec 0110 §3.2): по индексу, без разбора файлов.
+    Кодекса нет — глав нет, утверждать нечего."""
+    async with session_scope() as session:
+        return await approval_in(session)
+
+
+async def approval_in(session: AsyncSession) -> CodexApproval:
+    """`codex_approval` в транзакции вызывающего — снимок при начале попытки экзамена."""
+    meta = await session.scalar(select(MentorCodex.meta))
+    rows = await session.execute(
+        select(MentorCodexArticle.chapter_number, MentorCodexArticle.chapter_approved).distinct()
+    )
+    return CodexApproval(
+        chapters={number: approved for number, approved in rows},
+        draft=meta is not None and is_draft_status(meta),
+    )
 
 
 async def load_codex_document() -> Codex | None:
@@ -201,7 +238,11 @@ async def has_codex() -> bool:
 
 
 async def pick_quiz_article(
-    *, chapter_number: int | None, near: list[float] | None, exclude: Sequence[str]
+    *,
+    chapter_number: int | None,
+    near: list[float] | None,
+    exclude: Sequence[str],
+    approved_only: bool = False,
 ) -> CodexArticleRead | None:
     """Статья для вопроса «Тренировки» (spec 0048 §5); `None` — в главе нет статей.
 
@@ -210,10 +251,18 @@ async def pick_quiz_article(
     вектором темы — ближайшая из трёх ближайших, которую не спрашивали недавно
     (`exclude`), иначе самая близкая. Без темы — случайная из не спрошенных недавно,
     а если спрошены все — случайная из всех.
+
+    `approved_only` — только утверждённые главы (spec 0110 §3.2): так выбирают голос и
+    урок дня; утверждённых нет — `None`. Текстовая «Тренировка» спрашивает и по проекту.
     """
+    chapters = None if chapter_number is None else [chapter_number]
+    if approved_only:
+        approval = await codex_approval()
+        chapters = [n for n in (chapters or approval.chapters) if approval.approves(n)]
+        if not chapters:
+            return None
     rows: list[CodexArticleRead] = []
     for min_chars in (QUIZ_MIN_ARTICLE_CHARS, 0):
-        chapters = None if chapter_number is None else [chapter_number]
         rows = await _quiz_candidates(chapters=chapters, near=near, min_chars=min_chars)
         if rows:
             break
@@ -257,17 +306,22 @@ def _parse(files: Sequence[CodexFile]) -> Codex:
         raise AppError(code=ERR_MENTOR_CODEX_MARKUP, message=str(error), status_code=422) from error
 
 
-def _drafts(codex: Codex) -> list[CodexArticleDraft]:
+def codex_drafts(codex: Codex) -> list[CodexArticleDraft]:
+    """Строки индекса статей из дерева кодекса — по порядку кодекса."""
     return [
         CodexArticleDraft(
             number=article.number,
             title=article.title,
             chapter_number=chapter.number,
             chapter_title=chapter.title,
+            chapter_approved=chapter.approved,
             part_number=part.number,
             position=position,
             body=article.body,
             source=article.source,
+            title_kk=article.kk.title if article.kk else None,
+            body_kk=article.kk.body if article.kk else None,
+            source_kk=article.kk.source if article.kk else None,
         )
         for position, (part, chapter, article) in enumerate(codex.walk(), 1)
     ]

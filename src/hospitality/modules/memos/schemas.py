@@ -22,6 +22,8 @@ from pydantic import (
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.banquet_change_schemas import BanquetClosed
+from hospitality.modules.memos.banquet_schemas import BanquetRead
 from hospitality.modules.memos.deposit_schemas import (
     DecideIntent,
     DepositFields,
@@ -29,6 +31,7 @@ from hospitality.modules.memos.deposit_schemas import (
     ShownRevision,
 )
 from hospitality.modules.memos.evidence_schemas import MemoEvidence
+from hospitality.modules.memos.execution_schemas import ExecutionRead, ExecutionSummary
 from hospitality.modules.memos.models import (
     DepositDecision,
     MemoKind,
@@ -43,6 +46,7 @@ from hospitality.modules.memos.revision_schemas import (
 )
 from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.platform.config_values import CATEGORY_KEY_PATTERN
+from hospitality.platform.memo_routes_config import MemoRouteKind, PaymentMethod
 from hospitality.platform.staff_confirm import ConfirmationMethod, ProofStatus
 
 TITLE_MAX_CHARS: Final = 200
@@ -76,7 +80,12 @@ class MemoDraftInput(BaseModel):
     добавит сам, поэтому пустой выбор сохранить можно — отправить нельзя. «На
     ознакомление» (§13.1) — службы целиком и люди; раскрывает службы отправка. Шаблон
     «Возврат депозита» (spec 0095 §3) — с полями `deposit` и без получателей: маршрут задан
-    шаблоном. `monetary` — «Денежная записка» (§5.2, #1593): отправка требует вложение-основание."""
+    шаблоном. `monetary` — «Денежная записка» (§5.2, #1593): отправка требует вложение-основание.
+    `payment_method` — «Как платить» у денежной записки с порядком (spec 0117 §4): без него
+    черновик сохраняется, а отправка отказывает (`method_required`). `template_key` порядка
+    выплаты (spec 0117 §4) — без получателей, ознакомления и отметки «Денежная записка», а
+    заголовок пишется из порядка, что бы ни пришло в `title`. У черновика банкета (§6) из этого
+    ввода берётся только текст: заводит его форма мероприятия (`banquets.create_banquet`)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -88,6 +97,7 @@ class MemoDraftInput(BaseModel):
     ack_user_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_ACKNOWLEDGERS)
     deposit: DepositFields | None = None
     monetary: bool = False
+    payment_method: PaymentMethod | None = None
 
     @field_validator("recipient_ids", "ack_service_keys", "ack_user_ids")
     @classmethod
@@ -213,9 +223,24 @@ class SignatureStrokes(BaseModel):
         return value
 
 
+class SignatureImage(BaseModel):
+    """Образец с фото (§4.1): чернила на прозрачном фоне. PNG собран сервером заново
+    (`platform/file_signature.py`) — присланных байтов здесь нет. Байты — в JSON base64."""
+
+    model_config = ConfigDict(frozen=True, ser_json_bytes="base64", val_json_bytes="base64")
+
+    png: bytes = Field(min_length=1, repr=False)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+
+
+# Вид образца — по его полям: `strokes` или `png`. Строки до #1881 — штрихи, как были.
+SignatureDrawing = SignatureStrokes | SignatureImage
+
+
 class SignatureSampleRead(BaseModel):
     id: uuid.UUID
-    strokes: SignatureStrokes
+    drawing: SignatureDrawing
     created_at: datetime
 
 
@@ -282,6 +307,19 @@ class MemoSummary(BaseModel):
     waiting_since: datetime | None = None
     # Шаблон записки — свой статус и шаги у «Возврата депозита» (spec 0095 §8); None — свободная.
     template_key: str | None = None
+    # Записка с порядком (spec 0117 §4–§5): способ денежной, названия шагов подписи по номеру
+    # строки листа (11, 12, …) и где исполнение; у остальных — None и пусто.
+    payment_method: PaymentMethod | None = None
+    # Записка о выплате (spec 0117 §9): сведения о заработке — без «На ознакомление» и «Оформить».
+    payout: bool = False
+    # Вид порядка: денежная, выплата или одна из трёх записок банкета (§6); без порядка — None.
+    route_kind: MemoRouteKind | None = None
+    # «По банкету отказ»: номера отказанных записок того же мероприятия — всем, кто видит эту.
+    banquet_rejected: list[str] = []
+    route_titles: dict[int, str] = {}
+    execution: ExecutionSummary | None = None
+    # Сколько файлов приложено — скрепка в строке реестра (§5).
+    attachments_count: int = 0
 
 
 class ArchiveExportRead(ProofRead):
@@ -307,6 +345,8 @@ class MemoCard(MemoSummary):
     # Номер записки, взамен которой эта («взамен СЗ-2026/14», §3.6); у объяснительной —
     # первой, которую эта дополняет (§6.4).
     based_on_number: str | None = None
+    # Номер записки, отправленной взамен этой; ещё не отправлена или у объяснительной — None.
+    replaced_by_number: str | None = None
     # Объяснительная по требованию — его id (`get_demand`: срок, получение, §6).
     demand_id: uuid.UUID | None = None
     submitted_at: datetime | None
@@ -343,6 +383,12 @@ class MemoCard(MemoSummary):
     # ознакомляемым (как вопросы).
     revision_task: RevisionTaskRead | None = None
     revision_notes: list[RevisionNoteRead] = []
+    # Исполнение целиком — участникам, не ознакомляемым (spec 0117 §9).
+    execution: ExecutionRead | None = None
+    # Мероприятие и расчёт записки банкета (spec 0117 §6): у отправленной — подписанные.
+    banquet: BanquetRead | None = None
+    # Мероприятие изменили или отменили — записка закрыта вместе с ним; в архиве — None.
+    banquet_closed: BanquetClosed | None = None
 
 
 class ArchivedMemo(MemoCard):
@@ -410,6 +456,9 @@ class MemoParticipants(BaseModel):
     current_stage: int | None
     # Получатели текущего этапа, ещё не ответившие (§3.3) — им пуш «ждёт подписи».
     waiting_ids: list[uuid.UUID]
+    # Получатели, подписавшие на любом этапе, каждый один раз (§3.4, #1871) — им пуш о возврате
+    # и отказе; строка вернувшего и отказавшего — не подпись.
+    signed_ids: list[uuid.UUID] = []
     # Кто задал последний вопрос (§3.4) — ему пуш об ответе.
     last_asker_id: uuid.UUID | None
     # Выданные на ознакомление и ещё не отметившие (§13.3) — им пуш «Вам на ознакомление».
@@ -420,6 +469,8 @@ class MemoParticipants(BaseModel):
     revision_assignee_ids: list[uuid.UUID] = []
     # Шаблон — у «Возврата депозита» пуш шага «Решение» свой (spec 0095 §8).
     template_key: str | None = None
+    # Люди открытого шага исполнения (spec 0117 §5) — им пуш «ждёт исполнения».
+    executor_ids: list[uuid.UUID] = []
 
 
 class MemoBox(enum.StrEnum):

@@ -49,6 +49,7 @@
 {% if service_rows %}
 <section class="page-section">
   <h2 class="section-title">По службам</h2>
+  <div class="table-wrap">
   <table class="data-table">
     <thead>
       <tr><th scope="col">Служба</th><th scope="col">Создано</th><th scope="col">Закрыто</th></tr>
@@ -59,6 +60,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endif %}
 {% endif %}

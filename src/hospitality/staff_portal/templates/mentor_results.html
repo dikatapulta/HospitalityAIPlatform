@@ -72,7 +72,7 @@
     {% for service in section.services %}
     <details class="card mentor-service">
       <summary><b>{{ service.title }}</b>{{ icon("chevron-down", 18) }}<span class="mentor-parts">{% for part in service.summary %}{% if not loop.first %} · {% endif %}<span>{{ part }}</span>{% endfor %}</span></summary>
-      <div class="mentor-scroll">
+      <div class="table-wrap">
       <table class="data-table mentor-results">
         <thead>
           <tr><th scope="col">Сотрудник</th><th scope="col">Результат</th><th scope="col">Дата</th></tr>

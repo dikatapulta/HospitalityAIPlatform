@@ -78,3 +78,27 @@ def test_alphabet_share_counts_letters_only() -> None:
 )
 def test_word_majority(text: str, expected: Alphabet | None) -> None:
     assert word_majority(text, min_letters=10) is expected
+
+
+# Ссылка карты справочника города (spec 0085): 53 латинские буквы.
+_MAP_URL = "https://www.google.com/maps/search/?api=1&query=Medeu+ice+rink+Almaty"
+
+
+def test_link_letters_do_not_count() -> None:
+    """Ревью PR #1086: буквы ссылки делали русский ответ «латиницей».
+
+    Счётчик языка ответа записывал русскому гостю несовпадение («⚠️» в сводке), а
+    рубеж перевода не переписывал русский ответ англичанину — латиницы со ссылкой
+    больше 80 %.
+    """
+    reply = f"Вот карта катка: {_MAP_URL}"
+    assert dominant_alphabet(reply, min_letters=10, min_share=0.8) is Alphabet.CYRILLIC
+    assert alphabet_share(reply, Alphabet.LATIN) == 0.0
+    assert word_majority(f"Каток здесь {_MAP_URL}", min_letters=10) is Alphabet.CYRILLIC
+    # Ссылка в кавычках или скобках и `www.` без схемы — тоже ссылка.
+    assert alphabet_share("Карта катка: «www.google.com/maps»", Alphabet.LATIN) == 0.0
+    # Слова вокруг ссылки на месте: английский ответ остаётся латиницей.
+    english = f"Here is the map: {_MAP_URL}"
+    assert dominant_alphabet(english, min_letters=10, min_share=0.8) is Alphabet.LATIN
+    # Только ссылка — букв нет, алфавит не решён.
+    assert alphabet_share(_MAP_URL, Alphabet.LATIN) is None

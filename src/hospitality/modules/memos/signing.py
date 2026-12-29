@@ -40,20 +40,22 @@ from hospitality.modules.memos.access import (
     outdated_revision,
     own_signer_row,
     reached,
-    recipient_ids,
     require_author,
     wrong_state,
 )
 from hospitality.modules.memos.acks import ack_sheet, plan_acks
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.attachments import memo_attachments, require_basis
+from hospitality.modules.memos.banquet_route import is_banquet, plan_banquet
 from hospitality.modules.memos.codec import (
     ACTION_REJECT,
     ACTION_RETURN,
     ACTION_SEND,
     ACTION_SIGN,
     memo_deposit,
+    memo_form,
     seal_deposit,
+    seal_form,
     seal_memo,
     seal_proof,
     seal_signature,
@@ -68,6 +70,8 @@ from hospitality.modules.memos.editions import (
     first_edition,
     revision_rows,
 )
+from hospitality.modules.memos.execution_schemas import MemoForm
+from hospitality.modules.memos.execution_state import first_step
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -77,6 +81,9 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.pairing import StepHook, follow_step
+from hospitality.modules.memos.payment_route import plan_payment, stage_recipients
+from hospitality.modules.memos.payout_route import is_payout, plan_payout
 from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.modules.memos.route import (
     Stop,
@@ -96,6 +103,7 @@ from hospitality.modules.memos.schemas import (
     SendIntent,
 )
 from hospitality.modules.memos.service import hotel_config, next_number, replace_recipients
+from hospitality.platform.config import hold_tenant_config
 from hospitality.platform.staff_confirm import (
     ConfirmationProof,
     ConfirmationRequest,
@@ -124,6 +132,7 @@ class _Plan:
     acks: list[uuid.UUID]
     deposit: DepositRecord | None = None
     revisions: tuple[MemoRevision, ...] = ()
+    form: MemoForm | None = None  # порядок записки, у банкета и расчёт (spec 0117 §4, §6)
 
 
 @dataclass(frozen=True)
@@ -148,19 +157,28 @@ async def _plan(
     и «Сотрудникам» и проверяет участников (кто-то мог уйти из отеля); остальные действия
     идут по листам. Пусты оба — отправить нечего (`empty`). Записка о возврате депозита
     собирает маршрут шагами и расчёт по правилам на момент отправки (spec 0095 §4).
-    Денежная записка и возврат без вложения-основания не отправляются (§5.2, #1593)."""
+    Денежная записка и возврат без вложения-основания не отправляются (§5.2, #1593); у денежной
+    с порядком к этапам добавлены его шаги (`payment_route.py`), у выплаты маршрут — одни шаги
+    (`payout_route.py`), у записки банкета — ещё и расчёт по стандарту (`banquet_route.py`)."""
     if not isinstance(intent, SendIntent) or memo.author_id != staff.user_id:
-        return _Plan(route_of(rows), ack_ids(acks), memo_deposit(memo), tuple(revisions))
+        return _Plan(
+            route_of(rows), ack_ids(acks), memo_deposit(memo), tuple(revisions), memo_form(memo)
+        )
     if memo.kind is MemoKind.EXPLANATION:
         await check_explanation_addressee(staff, memo)
         return _Plan([], [])
     config = await hotel_config(staff.tenant_id)
     require_basis(memo, config, attachments)
-    deposit = None
+    deposit = form = None
     if is_deposit(memo):
         route, deposit = await plan_deposit_route(staff, memo, config)
+    elif is_payout(memo):
+        route, form = await plan_payout(staff, memo, config)
+    elif is_banquet(memo):
+        route, form = await plan_banquet(staff, memo, config)
     else:
-        route = await plan_route(staff, recipient_ids(rows))
+        stages = await plan_route(staff, stage_recipients(rows))
+        route, form = await plan_payment(staff, memo, config, stages)
     chosen = await plan_acks(
         staff,
         memo.ack_service_keys,
@@ -170,7 +188,7 @@ async def _plan(
     )
     if not route and not chosen:
         raise invalid_input("recipient_ids", "empty")
-    return _Plan(route, chosen, deposit)
+    return _Plan(route, chosen, deposit, form=form)
 
 
 def _prepare(
@@ -183,7 +201,7 @@ def _prepare(
 ) -> _Prepared:
     """Можно ли этому сотруднику это действие сейчас, и что он подтверждает: содержимое
     последней редакции (spec 0095 §5; без редакций — записи, как было)."""
-    frame = Frame(plan.route, plan.acks, attachments)
+    frame = Frame(plan.route, plan.acks, attachments, plan.form)
     first = first_edition(memo, frame, plan.deposit)
     edition = editions(memo, frame, plan.revisions, first=first)[-1]
     memo_hash = edition.hash
@@ -259,8 +277,11 @@ async def complete_action(
     memo_id: uuid.UUID,
     intent: MemoIntent,
     answer: PasskeyAnswer | PasswordAnswer,
+    *,
+    on_step: StepHook | None = None,
 ) -> MemoStatus:
     """Принять подтверждение и выполнить действие; вернуть новый статус записи.
+    `on_step` — пара записки, закупка бюджета, в той же транзакции (`pairing`).
 
     Отказ подтверждения — ERR-AUTH-017 (ERR-AUTH-006 — бюджет пароля); запись или маршрут
     за это время изменились — ERR-MEMO-002, подтверждение при этом израсходовано."""
@@ -280,6 +301,7 @@ async def complete_action(
         again = _prepare(memo, rows, staff, intent, plan, attachments)
         if again.subject != prepared.subject:
             raise wrong_state()
+        await _hold_chain(session, memo, intent, plan.form)
         sample = await current_sample(session, staff.user_id)
         if sample is None:
             raise no_signature_sample()
@@ -295,6 +317,8 @@ async def complete_action(
             _advance(memo, rows, intent, now)
         memo.updated_at = now
         status = memo.status
+        signers = [stop.user_id for stop in again.plan.route]
+        await follow_step(session, on_step, memo, signers, sent=isinstance(intent, SendIntent))
     logger.info(
         "memo_action_confirmed",
         memo_id=str(memo_id),
@@ -305,6 +329,20 @@ async def complete_action(
         decision=intent.decision.value if isinstance(intent, DecideIntent) else None,
     )
     return status
+
+
+async def _hold_chain(
+    session: AsyncSession, memo: Memo, intent: MemoIntent, form: MemoForm | None
+) -> None:
+    """Шаги исполнения отправляемой записки есть в настройке и не уйдут из неё до конца
+    транзакции: менеджер, удаляющий шаг, ждёт её и увидит записку (`route_settings`). Шаг уже
+    удалили — ERR-MEMO-002: повтор соберёт снимок заново."""
+    if form is None or not isinstance(intent, SendIntent):
+        return
+    config = await hold_tenant_config(session, memo.tenant_id)
+    known = {step.key for step in config.memo_execution_chains.of(form.method)}
+    if any(step.key not in known for step in form.chain):
+        raise wrong_state()
 
 
 async def _send(
@@ -321,6 +359,8 @@ async def _send(
     memo.content_hash_ciphertext = seal_memo(memo, "content_hash_ciphertext", prepared.memo_hash)
     if prepared.plan.deposit is not None:  # расчёт по правилам на момент отправки (spec 0095 §3)
         memo.deposit_ciphertext = seal_deposit(memo, prepared.plan.deposit)
+    form = prepared.plan.form  # снимок порядка; порядок у отеля сняли — способ черновика уходит
+    memo.form_ciphertext = None if form is None else seal_form(memo, form)
     memo.sent_at = now
     route = prepared.plan.route
     if memo.kind is MemoKind.EXPLANATION:
@@ -361,6 +401,7 @@ def _advance(memo: Memo, rows: list[MemoSignature], intent: MemoIntent, now: dat
     if following is None:
         memo.status = MemoStatus.APPROVED
         memo.decided_at = now
+        memo.execution_step = first_step(memo)  # дальше — «Исполнено» (spec 0117 §5)
     else:
         memo.current_stage = following
 

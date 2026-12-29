@@ -22,10 +22,12 @@ from hospitality.platform import staff_auth
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_sales_access import set_member_sales_access
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
+from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import queue, sales
 from hospitality.staff_portal.browser import require_json_same_origin
 
 router = APIRouter(prefix="/{tenant_slug}/api", tags=["staff-portal"])
+logger = get_logger(module=__name__)
 
 _manager_role: Final = staff_auth.require_role(StaffRole.MANAGER)
 _OK: Final = {"ok": True}
@@ -63,7 +65,18 @@ async def add_sales_inquiry(
         actor, body.model_copy(update={"showroom_request_id": None})
     )
     if created.manager_user_id is None:
-        await sales_api.take_inquiry(actor, created.id)
+        # Запрос уже записан: сбой «Взять себе» (409 параллельного нажатия, обрыв связи) не
+        # должен вернуть форме ошибку — повторная отправка завела бы второй «П-…». Карточка
+        # остаётся в «Без ответственного», её адрес — в ответе.
+        try:
+            await sales_api.take_inquiry(actor, created.id)
+        except Exception as error:
+            logger.warning(
+                "sales.inquiry_take_after_create_failed",
+                inquiry_id=str(created.id),
+                error_code=error.code if isinstance(error, AppError) else None,
+                exc_info=not isinstance(error, AppError),
+            )
     return {"id": str(created.id), "href": f"{_base(tenant_slug)}/inquiries/{created.id}"}
 
 

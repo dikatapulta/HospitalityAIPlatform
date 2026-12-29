@@ -26,7 +26,7 @@ from hospitality.modules.documents.tests.conftest import (
 )
 from hospitality.modules.requests import api as requests_api
 from hospitality.shared.db import utc_now
-from hospitality.shared.ports.accounting import AccountingPort
+from hospitality.shared.ports.accounting.documents import DocumentsAccounting
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import fake_accounting  # noqa: F401  (фикстура для pytest)
 
@@ -64,7 +64,7 @@ def _table(result: documents_api.RequisitesExport) -> list[list[str]]:
 
 
 async def test_only_checked_rows_of_own_hotel_newest_first(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     accountant = await make_acting_user("Айгуль")
     await _checked(hotels.a, accountant, "ТОО Арман", BIN)
@@ -85,7 +85,7 @@ async def test_only_checked_rows_of_own_hotel_newest_first(
     ]
 
 
-async def test_dates_are_hotel_days(hotels: Hotels, fake_accounting: AccountingPort) -> None:
+async def test_dates_are_hotel_days(hotels: Hotels, fake_accounting: DocumentsAccounting) -> None:
     accountant = await make_acting_user("Айгуль")
     await _checked(hotels.a, accountant, "ТОО Арман", BIN)
     with tenant_context(hotels.a.tenant_id):
@@ -103,7 +103,7 @@ async def test_dates_are_hotel_days(hotels: Hotels, fake_accounting: AccountingP
 
 
 async def test_edited_after_check_returned_and_anonymized_rows_stay_out(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     """Правка снимает «Проверено» (Р-5); возвращённый гостю запрос гость пришлёт заново;
     у обезличенной строки значений нет (spec 0032)."""
@@ -138,7 +138,7 @@ async def test_edited_after_check_returned_and_anonymized_rows_stay_out(
 
 
 async def test_more_than_the_limit_asks_to_narrow_dates(
-    hotels: Hotels, fake_accounting: AccountingPort, monkeypatch: pytest.MonkeyPatch
+    hotels: Hotels, fake_accounting: DocumentsAccounting, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     accountant = await make_acting_user("Айгуль")
     await _checked(hotels.a, accountant, "ТОО Арман", BIN)

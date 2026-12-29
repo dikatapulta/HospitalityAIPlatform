@@ -57,6 +57,7 @@ from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_guest_rate_limited
 from hospitality.shared.middleware import get_correlation_id
 from hospitality.shared.ratelimit import consume_rate_limit
+from hospitality.shared.static_cache import versioned_cache_control
 from hospitality.shared.tenancy import tenant_context
 
 logger = get_logger(module=__name__)
@@ -86,13 +87,13 @@ _DISABLED: dict[int | str, dict[str, Any]] = {
 
 
 @router.get(widget.PATH.removeprefix(router.prefix), include_in_schema=False)
-async def photo_script() -> Response:
-    """Без тенанта и сессии, кэш навсегда — версию меняет адрес (`widget.URL`), как у оценки."""
+async def photo_script(v: str | None = None) -> Response:
+    """Без тенанта и сессии; кэш навсегда — только адресу с версией (`widget.URL`), как у оценки."""
     return Response(
         widget.SCRIPT,
         media_type="text/javascript; charset=utf-8",
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": versioned_cache_control(v, widget.VERSION),
             "ETag": f'"{widget.VERSION}"',
         },
     )

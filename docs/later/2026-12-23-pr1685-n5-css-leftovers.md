@@ -1,0 +1,1 @@
+- [ ] 23.12 — ревью PR #1685 — остатки массовой замены: пустое правило `.cat-stat b { }` (`static/catalog.css`) и сбитый отступ у `white-space` в `.kbd` (`static/queue.css`).

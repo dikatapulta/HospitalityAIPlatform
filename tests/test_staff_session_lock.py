@@ -117,6 +117,29 @@ async def test_background_read_does_not_refresh_short_session(tenant: Tenant) ->
     assert refreshed.locks_at > before + timedelta(seconds=_short_idle_seconds())
 
 
+@pytest.mark.parametrize("remember", [False, True])
+async def test_only_human_action_moves_the_acted_mark(tenant: Tenant, remember: bool) -> None:
+    """`last_acted_at` (spec 0114 §8): вход и действие ставят, опрос — нет, даже когда он
+    только что подвинул `last_used_at` запомненной сессии."""
+    grant = await _login(tenant, remember=remember)
+    assert (await _session_row()).last_acted_at is not None
+    long_ago = utc_now() - timedelta(minutes=10)
+    for before in (long_ago, None):
+        async with platform_session_scope() as session:
+            row = (await session.scalars(select(StaffSession))).one()
+            row.last_used_at = long_ago
+            row.last_acted_at = before
+
+        assert await resolve_staff_session(grant.session_token, background=True) is not None
+        polled = await _session_row()
+        assert polled.last_acted_at == before
+        assert (polled.last_used_at > long_ago) is remember
+
+        assert await resolve_staff_session(grant.session_token) is not None
+        acted = (await _session_row()).last_acted_at
+        assert acted is not None and acted > long_ago
+
+
 async def test_short_session_is_refreshed_every_minute(tenant: Tenant) -> None:
     grant = await _login(tenant, remember=False)
     await _set_last_used(90)

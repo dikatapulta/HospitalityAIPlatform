@@ -131,3 +131,26 @@ async def test_reminded_list_open_only_fresh_first_and_sliced_by_service(
     assert [request.id for request in housekeeping] == [towels]
     assert silent not in {request.id for request in everything}
     assert nothing == []
+
+
+async def test_reminded_list_filters_status_before_limit(
+    two_tenants: tuple[uuid.UUID, uuid.UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сигналу нужны взятые: свежие невзятые с напоминаниями не занимают `limit`
+    до них (#1690, ревью PR #842)."""
+    tenant_a, _ = two_tenants
+    category = await make_category(tenant_a)
+    start = utc_now()
+    with tenant_context(tenant_a):
+        claimed = await _request(category.id, "взятая")
+        fresh = await _request(category.id, "невзятая")
+        await change_request_status(claimed, RequestStatus.IN_PROGRESS)
+        for minutes, request_id in ((1, claimed), (2, fresh)):
+            monkeypatch.setattr(
+                reminders, "utc_now", lambda m=minutes: start + timedelta(minutes=m)
+            )
+            await record_guest_reminder(request_id)
+
+        in_work = await list_guest_reminded_requests(limit=1, status=RequestStatus.IN_PROGRESS)
+
+    assert [request.id for request in in_work] == [claimed]

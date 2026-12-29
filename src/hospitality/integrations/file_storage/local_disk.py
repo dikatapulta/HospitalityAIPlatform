@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import tempfile
+import uuid
 from pathlib import Path
 
 from hospitality.shared.ports.file_storage import StoredObjectNotFoundError, validate_storage_key
@@ -40,6 +42,9 @@ class LocalDiskFileStorageAdapter:
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(self._path(key).unlink, missing_ok=True)
 
+    async def delete_tenant(self, tenant_id: uuid.UUID) -> int:
+        return await asyncio.to_thread(self._delete_tenant_sync, self._root / str(tenant_id))
+
     async def check(self) -> bool:
         return await asyncio.to_thread(self._check_sync)
 
@@ -63,6 +68,16 @@ class LocalDiskFileStorageAdapter:
             return path.read_bytes()
         except FileNotFoundError:
             raise StoredObjectNotFoundError(key) from None
+
+    @staticmethod
+    def _delete_tenant_sync(folder: Path) -> int:
+        # Каталог отеля — `{root}/{UUID}`: имя собрано из UUID, а не из ввода. Считаются
+        # все файлы, и недописанные `.part-*` тоже: удаляется каталог целиком.
+        if not folder.is_dir():
+            return 0
+        count = sum(1 for path in folder.rglob("*") if path.is_file())
+        shutil.rmtree(folder)
+        return count
 
     def _check_sync(self) -> bool:
         try:

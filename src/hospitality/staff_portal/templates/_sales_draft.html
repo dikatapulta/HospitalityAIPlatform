@@ -1,0 +1,46 @@
+{# «Ответ клиенту» от ИИ в карточке запроса (spec 0098 §7; #1517). Контекст —
+   sales_draft.draft_context; draft None — кнопки этому сотруднику нет, раздела тоже.
+   Контракт static/sales_draft.js: [data-sales-draft] с data-path и текстами data-msg-*,
+   select[name="letter"|"language"], [data-draft-run] (data-length — длина), [data-draft-result],
+   [data-draft-text], [data-draft-notes], [data-draft-insert] — только когда на странице есть
+   форма письма (#mail-text), [data-draft-copy], [data-draft-seen], [data-draft-status]. #}
+{% if draft %}
+{% set t = draft.texts %}
+<section class="card page-section" data-sales-draft data-path="{{ path }}/draft" data-busy="{{ t.busy }}"
+  {% for key, text in draft.messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
+  <h2 class="section-title">{{ t.title }}</h2>
+  <p class="hint">{{ t.hint }}</p>
+  {% if draft.from_letter %}<p class="hint" data-draft-from-letter>{{ t.from_letter }}</p>{% endif %}
+  <div class="sales-pair">
+    <label>{{ t.letter }}
+      <select name="letter">
+        {% for item in draft.letters %}<option value="{{ item.value }}"{% if item.current %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>{{ t.language }}
+      <select name="language">
+        {% for item in draft.languages %}<option value="{{ item.value }}"{% if item.current %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <div class="sales-actions">
+    <button type="button" class="btn btn-secondary" data-draft-run data-length="normal">{{ t.button }}</button>
+  </div>
+  <p class="hint" data-draft-status role="status" hidden></p>
+  <div class="sales-draft" data-draft-result hidden>
+    <label for="draft-text" class="sales-sub">{{ t.result }}</label>
+    <textarea id="draft-text" rows="12" data-draft-text></textarea>
+    <ul class="sales-plain" data-draft-notes role="alert"></ul>
+    <div class="sales-actions">
+      <button type="button" class="btn btn-secondary" data-draft-run data-length="shorter">{{ t.shorter }}</button>
+      <button type="button" class="btn btn-secondary" data-draft-run data-length="longer">{{ t.longer }}</button>
+      {% if mail and mail.can_send %}<button type="button" class="btn btn-primary" data-draft-insert>{{ t.insert }}</button>{% endif %}
+      <button type="button" class="btn btn-ghost" data-draft-copy>{{ t.copy_button }}</button>
+    </div>
+    <details>
+      <summary>{{ t.seen }}</summary>
+      <pre class="sales-draft-seen" data-draft-seen></pre>
+    </details>
+  </div>
+</section>
+{% endif %}

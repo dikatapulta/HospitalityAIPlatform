@@ -182,8 +182,12 @@ def test_before_send_drops_referer_with_secret_path() -> None:
     assert headers == {}
 
 
+@pytest.mark.parametrize("subpath", ["", "/session", "/room"])
 def test_bind_link_token_reaches_sentry_nowhere_in_the_event(
-    captured_sentry_events: list[Event], sentry_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    captured_sentry_events: list[Event],
+    sentry_app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    subpath: str,
 ) -> None:
     """Проверка ПОЛНОТЫ, а не отдельного поля: токен не должен встречаться нигде
     в событии. Путь запроса уезжает в Sentry не только как `request.url` —
@@ -191,7 +195,8 @@ def test_bind_link_token_reaches_sentry_nowhere_in_the_event(
     (ревью PR #155).
 
     Падение на GET — это момент, когда токен заведомо ЖИВОЙ: страница согласия
-    открыта, кнопка не нажата, потребляет ссылку только POST (spec 0033 §6).
+    открыта, кнопка не нажата, потребляет ссылку только POST (spec 0033 §6). Подпути —
+    нажатие кнопки: с листка и со ссылки заезда (spec 0101 §4).
     """
 
     async def exploding_resolve_hotel(tenant_slug: str) -> tuple[uuid.UUID, str]:
@@ -208,7 +213,11 @@ def test_bind_link_token_reaches_sentry_nowhere_in_the_event(
     token = uuid.uuid4().hex
     path = f"/w/hotel-astana/b/{token}"
 
-    response = client.get(path, headers={"Referer": f"https://necturn.com{path}"})
+    headers = {"Referer": f"https://necturn.com{path}"}
+    if subpath:
+        response = client.post(path + subpath, headers=headers, json={})
+    else:
+        response = client.get(path, headers=headers)
     sentry_sdk.get_client().flush()
 
     assert response.status_code == 500

@@ -32,9 +32,11 @@ from hospitality.modules.guests import api as guests_api
 from hospitality.modules.housekeeping import api as housekeeping_api
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.mentor import api as mentor_api
+from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.modules.room_service import api as room_service_api
 from hospitality.modules.sales import api as sales_api
+from hospitality.modules.shift_handover import api as shift_handover_api
 from hospitality.modules.showroom import api as showroom_api
 from hospitality.modules.table_booking import api as table_booking_api
 from hospitality.platform.files import FilePurpose, delete_expired_files
@@ -63,7 +65,7 @@ _NO_MENTOR: Final = mentor_api.MentorRetentionStats(
 )
 _NO_SHOWROOM: Final = showroom_api.ShowroomRetention(anonymized=0, abandoned_deleted=0)
 _NO_ERASED_STAFF: Final[tuple[uuid.UUID, ...]] = ()
-_NO_SALES: Final = sales_api.SalesRetention(0, 0, 0, 0, 0, 0)
+_NO_SALES: Final = sales_api.SalesRetention(0, 0, 0, 0, 0, 0, 0, 0)
 _NO_STAY_DATA: Final = guests_api.StayDataRetentionStats(
     stays_deleted=0, guests_deleted=0, consent_records_deleted=0, deleted_identity_ids=()
 )
@@ -101,19 +103,37 @@ class RetentionRunStats(NamedTuple):
     # Снимки имён, строки журнала и приглашений, учёба «Наставника» стёртых учёток (spec 0105).
     erased_staff_records_cleared: int
     # «Продажи» по своим срокам (spec 0108 §5): лента запросов, клиенты, контакты, замещения,
-    # поступления без запроса, строки списков гостей групп.
+    # поступления без запроса, письма «Входящих» и «Не запрос», файлы вложений переписки,
+    # строки списков гостей групп, закрытые задачи и планы менеджеров (#1514), новости
+    # города (#1524); порядок полей — как у `SalesRetention`: итог шага ложится сюда
+    # распаковкой (`*sales`).
     sales_inquiries_anonymized: int
     sales_clients_anonymized: int
     sales_contacts_deleted: int
     sales_substitutions_deleted: int
     sales_receipts_anonymized: int
+    sales_messages_deleted: int
+    sales_attachments_deleted: int
     sales_rooming_rows_deleted: int
+    sales_tasks_deleted: int
+    sales_targets_deleted: int
+    sales_news_deleted: int
     # Тенанты, на которых упал прогон или хотя бы один шаг (ERR-CHANNEL-004, #410).
     tenants_failed: int = 0
     # Упавшие шаги всех тенантов (#1053 п. 5).
     steps_failed: int = 0
     # Учётки, ставшие «Бывший сотрудник», — шаг после обхода отелей (spec 0105 §2.3).
     erased_accounts_anonymized: int = 0
+    # Приглашения к заезду со ссылками (spec 0101 §7).
+    prearrival_invites_deleted: int = 0
+    # Анкеты до заезда, чьи ответы стёрты по сроку (spec 0104 §4) — свой срок, до двух суток.
+    prearrival_forms_erased: int = 0
+    # Вопросы «Наставнику» без статьи (spec 0110 §3.3) — шаг `mentor`, тот же срок, 90 дней.
+    mentor_unanswered_deleted: int = 0
+    # Хвосты передачи смены с текстом, стёртым по сроку (spec 0103 §8) — тот же срок, 90 дней.
+    shift_tail_texts_cleared: int = 0
+    # Составы «Урока дня» (spec 0114 §10) — шаг `mentor`, свой срок, 30 дней.
+    mentor_lesson_days_deleted: int = 0
 
 
 class _Steps:
@@ -149,7 +169,7 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
     тексты заявок → журнал → замечания → файлы → запросы АВР → тексты «Наставника» →
     заказы в номер → брони столика → запросы из 3D-витрины → комментарии к оценкам →
     служебные записки → вопросы «Помощнику» без ответа → имена стёртых учёток →
-    «Продажи» → данные о проживании.
+    «Продажи» → данные о проживании → ответы анкет до заезда → приглашения к заезду.
 
     Порядок важен: диалог, чьё последнее сообщение только что удалено,
     становится пустым и уходит в этом же прогоне (его `updated_at` не моложе
@@ -277,6 +297,11 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         problem_reports_deleted = await steps.run(
             "staff_problem_reports", partial(delete_reports_before, cutoff), 0
         )
+        # Текст хвостов передачи смены (spec 0103 §8) — тот же срок: от закрытия, у открытого —
+        # от выезда гостя или записи. До данных о проживании: ссылку на Stay снимает он же.
+        tail_texts_cleared = await steps.run(
+            "shift_tail_texts", partial(shift_handover_api.clear_expired_tail_texts, cutoff), 0
+        )
         # Стёртые учётки — свой срок отеля от `users.erased_at` (spec 0105 §2.2).
         erased_staff_cleared = 0
         due = await steps.run(
@@ -313,6 +338,16 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
                 ),
                 _NO_STAY_DATA,
             )
+        # Ответы анкеты до заезда (spec 0104 §4) — свой срок: бронь пропала, кончился день
+        # `arrival + 1` или прошли сутки после входа гостя; `cutoff` здесь ни при чём.
+        prearrival_forms_erased = await steps.run(
+            "prearrival_forms", partial(prearrival_api.erase_due_forms, now), 0
+        )
+        # Приглашения к заезду (spec 0101 §7) — после данных о проживании: привязанное
+        # приглашение уходит вместе со своим Stay, то есть от выезда.
+        prearrival_invites_deleted = await steps.run(
+            "prearrival_invites", partial(prearrival_api.delete_expired_invites, cutoff), 0
+        )
         if stay_data.deleted_identity_ids:
             # Упади этот шаг, ссылка останется идентификатором без строки — человека
             # он не называет, а диалог уйдёт своим сроком. `updated_at` не трогаем:
@@ -357,4 +392,9 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         erased_staff_cleared,
         *sales,
         steps_failed=len(steps.failed),
+        prearrival_invites_deleted=prearrival_invites_deleted,
+        prearrival_forms_erased=prearrival_forms_erased,
+        mentor_unanswered_deleted=mentor.unanswered_deleted,
+        shift_tail_texts_cleared=tail_texts_cleared,
+        mentor_lesson_days_deleted=mentor.lesson_days_deleted,
     )

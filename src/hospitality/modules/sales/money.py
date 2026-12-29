@@ -51,7 +51,7 @@ from hospitality.modules.sales.money_schemas import (
     ReceiptRead,
 )
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
-from hospitality.modules.sales.receipt_match import build_receipt_read
+from hospitality.modules.sales.receipt_match import build_receipt_read, returned_by_link
 from hospitality.modules.sales.schemas import SalesActor
 from hospitality.modules.sales.steps import STEPS_BY_KIND, MilestoneKey, is_open
 from hospitality.platform.sales_access import SalesDepartment, SalesPermission
@@ -279,7 +279,11 @@ async def list_receipts(
         rows = await session.scalars(
             query.order_by(SalesReceipt.received_on.desc(), SalesReceipt.created_at.desc())
         )
-        return [await build_receipt_read(session, actor, r, config) for r in rows]
+        return [
+            await build_receipt_read(session, actor, r, config)
+            for r in rows
+            if queue is not MoneyQueue.NEW or not await returned_by_link(r)
+        ]
 
 
 async def list_debts(actor: SalesActor, department: SalesDepartment) -> list[DebtRead]:

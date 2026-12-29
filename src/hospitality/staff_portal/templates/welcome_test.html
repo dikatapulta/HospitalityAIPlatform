@@ -1,0 +1,34 @@
+{# Welcome-тренинг: «Проверь себя» (spec 0118 §7, §11). Контекст — welcome.test_context. Ход ведёт
+   static/welcome_test.js по #welcome-test-state (адреса и слова): вопрос, разбор и итог приходят с
+   сервера и рисуются узлами DOM; верного варианта до ответа на странице нет. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ words.test }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">{% endblock %}
+{% block page_class %} page-welcome{% endblock %}
+{% block brand %}{{ words.test }} · {{ tenant_name }}{% endblock %}
+{% block content %}
+<div class="welcome-top" lang="{{ language }}"><a class="welcome-exit" href="{{ base }}">{{ icon("arrow-left", 18) }}<span>{{ words.steps }}</span></a></div>
+<div class="welcome-list" lang="{{ language }}">
+  <h1>{{ words.test }}</h1>
+  {% if not test.question_count or not test.open %}
+  <section class="card">
+    <p>{{ words.test_none if not test.question_count else words.test_closed }}</p>
+    <a class="btn btn-primary welcome-next" href="{{ onward }}"><span>{{ words["continue"] }}</span>{{ icon("arrow", 20) }}</a>
+  </section>
+  {% else %}
+  <section class="card welcome-quiz" id="welcome-quiz">
+    <p id="welcome-quiz-label" class="hint" role="status"></p>
+    <h2 id="welcome-quiz-text" tabindex="-1">{{ intro }}</h2>
+    <div id="welcome-quiz-options" class="welcome-quiz-options"></div>
+    <p id="welcome-quiz-why" class="welcome-why" role="status" hidden></p>
+    <div id="welcome-quiz-steps" class="welcome-quiz-steps" hidden></div>
+    <p id="welcome-quiz-status" class="hint hint-alert" role="status" hidden></p>
+    <button type="button" id="welcome-quiz-go" class="btn btn-primary welcome-next">{{ words.test_start }}</button>
+    <a id="welcome-quiz-done" class="btn btn-primary welcome-next" href="{{ after_test.href }}" hidden><span>{{ after_test.title }}</span>{{ icon("arrow", 20) }}</a>
+  </section>
+  <script type="application/json" id="welcome-test-state">{{ test_state | tojson }}</script>
+  <script src="/staff/static/welcome_test.js?v={{ welcome_test_js_version }}" defer></script>
+  {% endif %}
+</div>
+{% endblock %}

@@ -129,7 +129,8 @@ async def test_rename_keeps_signed_names_and_is_journaled(
     assert "Финансовый директор<small>Финансовый директор</small>" in sheet
     assert "Иванова" not in sheet and "Сейтова" not in sheet
     assert "<dt>Кому</dt><dd>Ерлан Бекович (" in sheet
-    card = (await boss.get(f"{MEMOS}/{memo_id}")).text
+    # Лист карточки; в списке слева от него имена нынешние, как в реестре (#1683).
+    card = (await boss.get(f"{MEMOS}/{memo_id}")).text.partition("data-memo-card")[2]
     assert "Айгуль Автор" in card and "Финансовый директор" in card
     assert "Ерлан Бекович" in card and "Сейтова" not in card
 

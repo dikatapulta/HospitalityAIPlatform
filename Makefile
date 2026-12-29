@@ -7,7 +7,7 @@ BIN := $(VENV)/bin
 # Голый `make` создаёт окружение, как и до появления цели queue (она первая только для читаемости).
 .DEFAULT_GOAL := venv
 
-.PHONY: queue pool worktrees-clean later founder-review decisions venv lock check audit fmt test migrate seed incident dev dev-down dev-logs smoke smoke-staging backup-fetch backup-fetch-pilot deploy-staging
+.PHONY: queue pool worktrees-clean later founder-review decisions venv lock check audit fmt test migrate seed incident dev dev-down dev-logs test-browser smoke smoke-staging backup-fetch backup-fetch-pilot deploy-staging
 
 queue: ## С чего начинается сессия: очередь работ (docs/QUEUE.md) + живое состояние PR и issue
 	./ops/queue.sh
@@ -50,11 +50,12 @@ check: ## Полная проверка: формат + линтер + гран�
 	$(BIN)/diff-cover coverage.xml -c pyproject.toml --compare-branch=origin/main --show-uncovered
 
 # Первая проверка — рантайм, то, что едет в образ; вторая — всё окружение с dev-инструментами.
-# Что значит красная каждая — комментарий job `audit` в .github/workflows/ci.yml (#184).
+# Что значит красная каждая — комментарий job `audit` в .github/workflows/ci.yml (#184);
+# там же — причина и условие снятия каждого `--ignore-vuln`.
 audit: ## Известные уязвимости в зависимостях: рантайм, затем всё окружение (то же, что job `audit` в CI; нужна сеть)
 	$(BIN)/python -m uv export --locked --no-emit-project --format requirements-txt --quiet --output-file $(VENV)/runtime-requirements.txt
-	$(BIN)/pip-audit --desc --disable-pip --require-hashes -r $(VENV)/runtime-requirements.txt
-	$(BIN)/pip-audit --desc --skip-editable
+	$(BIN)/pip-audit --desc --disable-pip --require-hashes --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r $(VENV)/runtime-requirements.txt
+	$(BIN)/pip-audit --desc --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
 fmt: ## Автоформатирование кода
 	$(BIN)/ruff format src tests alembic ops
@@ -84,6 +85,9 @@ dev-down: ## Остановить локальную среду
 
 dev-logs: ## Логи локальной среды
 	docker compose -f ops/docker-compose.yml --env-file .env logs -f
+
+test-browser: ## Страницы гостя и кабинета в headless Chrome (#1751, tests/browser; нужны Google Chrome и make dev)
+	$(BIN)/pytest tests/browser -m browser --no-cov
 
 smoke: ## Smoke бизнес-сценариев против локальной среды (Task 0019; нужны make dev+migrate+seed и ANTHROPIC_API_KEY в .env)
 	$(BIN)/pytest tests/smoke -m smoke --no-cov --tb=no --no-header -rN -p no:warnings

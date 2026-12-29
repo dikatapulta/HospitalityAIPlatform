@@ -179,3 +179,17 @@ async def test_department_form_by_name_against_its_department(
         ("T4", None, ids["T4"], None, None, 480, True),
         (None, "Ким Виктор", None, None, 480, 0, True),
     ]
+
+
+def test_name_not_found_is_shown_even_with_zero_in_the_file() -> None:
+    # «Фамилия Имя | 0» без найденного работника — в таблице расхождений, а не «совпало».
+    row = timesheet_api.ManualTotalsRow(
+        personnel_number=None,
+        full_name="Ким Виктор",
+        employee_id=None,
+        manual_days=0,
+        manual_minutes=None,
+        days=0,
+        minutes=0,
+    )
+    assert row.differs

@@ -179,6 +179,11 @@ async def workers_context(staff: StaffContext, config: TenantConfig) -> dict[str
             for row in unmapped
         ],
         "unmapped_banner": unmapped_banner(len(unmapped)) if unmapped else None,
+        # «Не работник» по ошибке снимает «Отвязать»: номер целиком — только ведущему.
+        "not_employee": [
+            {"value": number if keeper else None, "shown": shown_clock_number(number)}
+            for number in await timesheet_api.list_not_employee_clock_ids()
+        ],
         "today": today.isoformat(),
     }
 
@@ -209,9 +214,15 @@ def _accounting_line(schedule: timesheet_api.ScheduleRead) -> str:
 async def schedules_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
     schedules = await timesheet_api.list_schedules()
     today = hotel_today(config)
+    # Уволенный раньше сегодняшнего дня отеля — уже не «по графику сейчас».
+    working = {
+        employee.id
+        for employee in await timesheet_api.list_employees()
+        if employee.dismissed_on is None or employee.dismissed_on >= today
+    }
     latest: dict[uuid.UUID, timesheet_api.AssignmentRead] = {}
     for assignment in await timesheet_api.list_assignments():
-        if assignment.valid_from <= today:
+        if assignment.valid_from <= today and assignment.employee_id in working:
             latest[assignment.employee_id] = assignment
     counts: dict[uuid.UUID, int] = {}
     for assignment in latest.values():

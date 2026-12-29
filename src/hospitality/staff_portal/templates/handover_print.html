@@ -1,0 +1,34 @@
+{# Страница печати передачи смены (spec 0103 §8, #1563) — канон memo_print.html: над листом
+   кнопки и подсказка, на бумагу идёт только .hp-paper (static/handover_print.css). Контекст —
+   handover_print_pages: ровно одно из sheet (бланк или пустой бланк, _handover_print_sheet.html),
+   correction («Исправление к передаче»), tails (лист хвостов). «Печать» — ссылка print_href:
+   страница собирается заново и сама открывает окно печати (static/handover_print.js); choices —
+   другие листы той же смены или другой вид пустого бланка. #}
+{% extends "layout.html" %}
+{% block title %}{{ page_title }} — печать — {{ tenant_name }}{% endblock %}
+{% block brand %}Передача смены · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/handover_print.css?v={{ handover_print_css_version }}">{% endblock %}
+{% block page_class %} page-wide{% endblock %}
+{% macro plates(texts) -%}
+{% if texts %}<p class="hp-plates">{% for text in texts %}<span class="hp-plate">{{ text }}</span>{% endfor %}</p>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="hp-tools" data-handover-print>
+  <div class="request-actions">
+    <a class="btn btn-primary" href="{{ print_href }}">Печать / сохранить в PDF</a>
+    <a class="btn btn-secondary" href="{{ back_href }}">К передаче смены</a>
+  </div>
+  {% if choices %}
+  <nav class="tabs hp-choices" aria-label="Лист">
+    {% for choice in choices %}<a class="tab" href="{{ choice.href }}"{% if choice.current %} aria-current="page"{% endif %}>{{ choice.label }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+  <p class="hint">В окне печати: бумага — A4, масштаб — 100 %.{% if sheet is defined %} Бланк помещается на одну страницу.{% endif %}</p>
+</div>
+<div class="hp-papers">
+  {% if sheet is defined %}{% include "_handover_print_sheet.html" %}
+  {% elif correction is defined %}{% include "_handover_print_correction.html" %}
+  {% else %}{% include "_handover_print_tails.html" %}{% endif %}
+</div>
+<script src="/staff/static/handover_print.js?v={{ handover_print_js_version }}" defer></script>
+{% endblock %}

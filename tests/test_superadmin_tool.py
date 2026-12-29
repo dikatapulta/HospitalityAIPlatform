@@ -25,12 +25,12 @@ from hospitality.platform.totp import STEP_SECONDS, code_at, time_step
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.tools.superadmin import (
-    SuperadminError,
     create_superadmin,
     main,
     reset_factor,
     set_password,
 )
+from hospitality.tools.superadmin_common import SuperadminError
 from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
 from tests.test_staff_superadmin import outbox_kinds
 

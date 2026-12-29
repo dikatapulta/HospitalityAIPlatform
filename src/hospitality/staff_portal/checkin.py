@@ -16,7 +16,14 @@ UTC (spec 0033 §6; час — `TenantConfig.stay_checkout_hour`, spec 0058 §3,
 конфига тенанта; та же подпись — строкой на карточке просроченного Stay.
 
 Выгрузка Opera (spec 0058 §2.5, только у `pms_source: opera_report`): полоса
-над формой, блок «Не сходится с Opera» и строка карточки — тексты в `opera.py`.
+над формой, блок «Не сходится с Opera» и строка карточки — тексты в `opera.py`; там же
+полоса «Заезды из Opera не обновлялись…» (spec 0101 §7, только со ссылками заезда).
+
+Листки по брони (spec 0101 §5, только при `prearrival.links_enabled`): блок под формой —
+`arrival_slips.py`; в карточке — «Гость вошёл по листку брони».
+
+Анкеты до заезда (spec 0104 §5, только при `prearrival.form_enabled` и только службе
+ресепшена): блок там же — `prearrival_forms.py`.
 
 «Заселены за день» (#832): справа от формы — заселения дня `?day=` по поясу
 отеля и подключился ли гость; расчёты строк — `checkin_arrivals.py`.
@@ -34,6 +41,8 @@ from urllib.parse import quote
 import segno
 
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.prearrival import api as prearrival_api
+from hospitality.modules.shift_handover import api as handover_api
 from hospitality.platform.config import (
     DEFAULT_STAY_CHECKOUT_HOUR,
     TENANT_NOT_CONFIGURED_ERROR_CODE,
@@ -44,7 +53,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import checkin_arrivals, opera
+from hospitality.staff_portal import arrival_slips, checkin_arrivals, opera, prearrival_forms
 
 logger = get_logger(module=__name__)
 
@@ -134,6 +143,10 @@ class HotelTiming:
     auto_checkout_grace: timedelta | None = None
     # Интервал выгрузки Opera, минуты; None — отель заселяет вручную (spec 0058 §2.5).
     pms_interval_minutes: int | None = None
+    # Ссылки заезда включены у отеля — листки по брони (spec 0101 §5).
+    arrival_links: bool = False
+    # Анкета до заезда включена у отеля — блок ресепшена (spec 0104 §5).
+    prearrival_form: bool = False
 
 
 async def hotel_timing(staff: StaffContext) -> HotelTiming:
@@ -153,6 +166,8 @@ async def hotel_timing(staff: StaffContext) -> HotelTiming:
         pms_interval_minutes=(
             config.pms_snapshot_interval_minutes if config.pms_source == "opera_report" else None
         ),
+        arrival_links=config.prearrival.links_enabled,
+        prearrival_form=config.prearrival.form_enabled,
     )
 
 
@@ -331,6 +346,7 @@ async def stay_card(
     `timing` — для строки «выезд оформится сам …» у просроченного Stay (spec
     0043 §2.5) и для блока «Поздний выезд» (spec 0060 §2.2); без него ни того,
     ни другого нет. `pms` — для строки об Opera (spec 0058 §2.5); без него строки нет.
+    Со ссылками заезда у отеля карточка говорит и о входе по листку брони (spec 0101 §5).
     """
     now = utc_now()
     overdue = stay.check_out_at <= now
@@ -348,6 +364,17 @@ async def stay_card(
         "access_code": guests_api.format_access_code(access_code) if access_code else None,
         "qr_svg": qr_svg(bind_link_url(staff.tenant_slug, bind_token)) if bind_token else None,
         "pms_note": opera.card_note(stay, pms),
+        "entered_by_slip": (
+            timing is not None
+            and timing.arrival_links
+            and await arrival_slips.entered_by_slip(stay)
+        ),
+        # Метка «хвост» (spec 0103 §5): у проживания есть открытый хвост передачи смены.
+        "tails_href": (
+            f"/staff/{staff.tenant_slug}/handover?tab=tails"
+            if stay.id in await handover_api.stays_with_open_tails([stay.id])
+            else None
+        ),
     }
 
 
@@ -379,8 +406,11 @@ async def build_checkin_context(
         "actions_endpoint": f"/staff/{staff.tenant_slug}/api/stays",
         "overdue": [],
         "pms_strip": None,
+        "arrivals_strip": None,
         "pms_discrepancies": [],
         "arrivals": None,
+        "slips": None,
+        "forms": None,
     }
     timing = await hotel_timing(staff)
     context["checkout_hour"] = timing.checkout_hour
@@ -395,8 +425,15 @@ async def build_checkin_context(
     if pms is not None:
         context["pms_strip"] = opera.strip_text(pms, timing.zone, now)
         context["pms_discrepancies"] = opera.discrepancy_rows(pms)
+        stale_since = await prearrival_api.arrivals_report_stale_since()
+        context["arrivals_strip"] = opera.arrivals_strip_text(stale_since, timing.zone, now)
+    if timing.arrival_links:
+        context["slips"] = await arrival_slips.panel_context()
+    today = now.astimezone(timing.zone).date()
+    if timing.prearrival_form and prearrival_forms.can_open(staff):
+        context["forms"] = await prearrival_forms.panel_context(staff, today)
     context["overdue"] = overdue_rows(await guests_api.list_overdue_stays(now=now), timing, now)
-    day = checkin_arrivals.parse_arrivals_day(day_query, today=now.astimezone(timing.zone).date())
+    day = checkin_arrivals.parse_arrivals_day(day_query, today=today)
     arrivals = await guests_api.list_stays_checked_in_between(
         _at_hour(day, 0, timing.zone), _at_hour(day + timedelta(days=1), 0, timing.zone)
     )

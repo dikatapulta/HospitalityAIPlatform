@@ -3,7 +3,7 @@
 Только строки «Проверено» за период: в 1С уходит то, что сверил человек (spec 0049
 Р-5), а не черновик разбора. Обезличенные строки (spec 0032) и запросы, которые
 бухгалтерия вернула гостю, в файл не идут: у первых значений нет, вторые гость
-пришлёт заново. Формат файла — адаптер порта `AccountingPort`: модуль знает
+пришлёт заново. Формат файла — адаптер порта (`DocumentsAccounting`): модуль знает
 только строки. Выгрузка ничего не меняет, поэтому в журнал изменений (spec 0041)
 не пишется — след в логе с тем, кто выгрузил, как у выдачи файла гостя.
 """
@@ -21,7 +21,12 @@ from hospitality.modules.documents.service import list_act_requests
 from hospitality.modules.requests import api as requests_api
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_act_requisites_export
-from hospitality.shared.ports.accounting import CounterpartyRow, ExportFile, get_accounting
+from hospitality.shared.ports.accounting.core import (
+    CounterpartyRow,
+    CounterpartyStay,
+    ExportFile,
+)
+from hospitality.shared.ports.accounting.documents import get_documents_accounting
 
 logger = get_logger(module=__name__)
 
@@ -79,9 +84,11 @@ async def export_checked_requisites(
             iik=row.requisites.iik,
             bik=row.requisites.bik,
             bank_name=row.requisites.bank_name,
-            room_number=row.room_number,
-            check_in=row.check_in_at.astimezone(zone).date(),
-            check_out=row.check_out_at.astimezone(zone).date(),
+            stay=CounterpartyStay(
+                room_number=row.room_number,
+                check_in=row.check_in_at.astimezone(zone).date(),
+                check_out=row.check_out_at.astimezone(zone).date(),
+            ),
         )
         for row in rows
         if not row.anonymized
@@ -89,7 +96,7 @@ async def export_checked_requisites(
     ]
     if not counterparties:
         return _done(ExportOutcome.EMPTY, acting_user)
-    accounting = get_accounting()
+    accounting = get_documents_accounting()
     exported = await accounting.export_counterparties(
         counterparties, period_from=period_from, period_to=period_to
     )

@@ -6,9 +6,10 @@
 мимо схемы не бывает. Порядок полей — порядок генерации: язык первым, он задаёт язык
 ответа (уроки #812, #1001).
 
-Перечни `article` и `page` — статьи и страницы отеля, одинаковые для всех его сотрудников:
-инструменты входят в префикс кэша, и перечень по уровню сотрудника разбил бы кэш (§3 п. 3).
-Страницу, закрытую этому сотруднику, отбрасывает сервер. Кривые аргументы — `None`.
+Перечни `article`, `page` и `tour` — статьи, страницы и маршруты «Провести по шагам» отеля,
+одинаковые для всех его сотрудников: инструменты входят в префикс кэша, и перечень по уровню
+сотрудника разбил бы кэш (§3 п. 3). Страницу и маршрут, закрытые этому сотруднику, отбрасывает
+сервер (§12). Кривые аргументы — `None`.
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ class StaffHelpReply(BaseModel):
     article: str | None
     reply: str = Field(max_length=MAX_REPLY_CHARS)
     page: str | None = None
+    # Маршрут «Провести по шагам» (§12): шаги — в каталоге `ai/staff_help/tours.py`.
+    tour: str | None = None
 
     @field_validator("reply", mode="before")
     @classmethod
@@ -49,8 +52,10 @@ class StaffHelpReply(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
-def build_spec(article_keys: Sequence[str], page_keys: Sequence[str]) -> ToolSpec:
-    """Объявление с перечнями статей и страниц отеля."""
+def build_spec(
+    article_keys: Sequence[str], page_keys: Sequence[str], tour_keys: Sequence[str]
+) -> ToolSpec:
+    """Объявление с перечнями статей, страниц и маршрутов отеля."""
     return ToolSpec(
         name=NAME,
         description=_DESCRIPTION,
@@ -86,8 +91,16 @@ def build_spec(article_keys: Sequence[str], page_keys: Sequence[str]) -> ToolSpe
                         "available to this employee; null when none fits."
                     ),
                 },
+                "tour": {
+                    "type": ["string", "null"],
+                    "enum": [*tour_keys, None],
+                    "description": (
+                        "Step-by-step tour through exactly the task asked about, only if its "
+                        "page is available to this employee; null otherwise."
+                    ),
+                },
             },
-            "required": ["language", "article", "reply", "page"],
+            "required": ["language", "article", "reply", "page", "tour"],
         },
     )
 

@@ -22,6 +22,7 @@ from hospitality.channels.common.store import (
     record_request_origin,
 )
 from hospitality.channels.common.undelivered import list_unresolved
+from hospitality.channels.telegram import guest_delivery
 from hospitality.channels.telegram.notifications import notify_guest_on_request_closed
 from hospitality.channels.telegram.reopen_notice import notify_guest_on_request_reopened
 from hospitality.channels.telegram.tests.conftest import RecordingSender
@@ -260,6 +261,24 @@ async def test_hotel_without_staff_chat_gets_cabinet_plaque_until_guest_hears(
     with tenant_context(stand.tenant_id):
         assert await list_unresolved() == []
     assert len(stand.guest.texts) == 1 and stand.staff.sent == []
+
+
+async def test_plaque_resolve_failure_does_not_resend_delivered_notice(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Итог дошёл, а снятие плашек упало: итог записан в историю, повтор события второй
+    раз гостю его не шлёт (#1689, находка pr1635-resolve-before-history)."""
+
+    async def broken_resolve(request_id: uuid.UUID) -> bool:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(guest_delivery, "resolve_request", broken_resolve)
+    await _configure(stand.tenant_id, {})
+    request_id = await _done_request(stand, last_inbound_at=utc_now() - timedelta(hours=1))
+    await _notify(stand, request_id)
+    await _notify(stand, request_id)  # повтор доставки события
+    assert len(stand.guest.texts) == 1
+    assert len(await _guest_history(stand.tenant_id)) == 1
 
 
 @pytest.mark.parametrize(

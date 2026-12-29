@@ -26,6 +26,7 @@ from hospitality.channels.web.router import require_guest_session
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.guests import api as guests_api
 from hospitality.shared.errors import ErrorResponse
+from hospitality.shared.static_cache import versioned_cache_control
 from hospitality.shared.tenancy import tenant_context
 
 router = APIRouter(prefix="/g", tags=["web-chat"])
@@ -43,13 +44,13 @@ _COMMON: dict[int | str, dict[str, Any]] = {
 
 
 @router.get(widget.PATH.removeprefix(router.prefix), include_in_schema=False)
-async def widget_script() -> Response:
-    """Без тенанта и сессии, кэш навсегда — версию меняет адрес (`widget.URL`), как у обоев."""
+async def widget_script(v: str | None = None) -> Response:
+    """Без тенанта и сессии; кэш навсегда — только адресу с версией (`widget.URL`), как у обоев."""
     return Response(
         widget.SCRIPT,
         media_type="text/javascript; charset=utf-8",
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": versioned_cache_control(v, widget.VERSION),
             "ETag": f'"{widget.VERSION}"',
         },
     )

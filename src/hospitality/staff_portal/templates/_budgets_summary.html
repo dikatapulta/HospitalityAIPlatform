@@ -1,0 +1,98 @@
+{# Вкладка «Сводка» (spec 0093 §8): подразделения по убыванию процента; контролёру — «Задать
+   лимит», «Перенести между подразделениями» и «Загрузить оплаты» (§7). Итог загрузки budgets.js
+   ставит в data-import-note после перезагрузки. Контекст — budgets_views.summary_context. #}
+{% macro period_select(id) -%}
+<select id="{{ id }}" name="period">
+  {% for choice in periods %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+</select>
+{%- endmacro %}
+{% macro department_select(id, name) -%}
+<select id="{{ id }}" name="{{ name }}" required>
+  <option value="">Выберите подразделение</option>
+  {% for department in departments %}<option value="{{ department.id }}">{{ department.name }}</option>{% endfor %}
+</select>
+{%- endmacro %}
+
+{% if can_edit and departments %}
+<div class="card notice notice-info" data-import-note role="status" hidden>{{ icon("info") }}<p><span data-import-text></span> <a href="{{ base_href }}/reconcile" data-import-review hidden>Открыть «Сверку»</a></p></div>
+<section class="card page-section" data-panel="expenses" hidden>
+  <h2 class="section-title">Загрузить оплаты</h2>
+  <p class="hint">Выгрузка оплат поставщикам из учётной системы отеля. Оплата с номером записки в назначении платежа найдёт свою закупку сама, остальные ждут вашего решения в «Сверке».</p>
+  <form class="form" data-budget-upload data-path="/expenses">
+    <label for="expenses-file">Файл выгрузки</label>
+    <input id="expenses-file" name="file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <p class="hint">CSV или XLSX до 10 МБ, с колонками номера документа, даты и суммы. Повторная загрузка того же файла ничего не удвоит; сам файл не хранится.</p>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">{{ icon("upload", 18) }}Загрузить оплаты</button>
+  </form>
+</section>
+<section class="card page-section" data-panel="limit" hidden>
+  <h2 class="section-title">Задать лимит</h2>
+  <p class="hint">{{ limit_hint }}</p>
+  <form class="form" data-budget-form data-path="/limits">
+    <label for="limit-department">Подразделение</label>
+    {{ department_select("limit-department", "department_id") }}
+    <label for="limit-period">Период</label>
+    {{ period_select("limit-period") }}
+    <label for="limit-amount">Сумма, ₸</label>
+    <input id="limit-amount" name="amount" inputmode="decimal" autocomplete="off" required data-money placeholder="500 000">
+    <p class="hint">Минус уменьшает лимит: так исправляют ошибку в прежней строке.</p>
+    <label for="limit-reason">Основание</label>
+    <input id="limit-reason" name="reason" autocomplete="off" required maxlength="500" placeholder="Приказ № 12 от 20.12.2026">
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Задать лимит</button>
+  </form>
+</section>
+<section class="card page-section" data-panel="transfer" hidden>
+  <h2 class="section-title">Перенести между подразделениями</h2>
+  <p class="hint">Сумма уходит из одного подразделения в другое парой строк журнала с одним основанием.</p>
+  <form class="form" data-budget-form data-path="/transfers">
+    <label for="transfer-from">Откуда</label>
+    {{ department_select("transfer-from", "from_department_id") }}
+    <label for="transfer-to">Куда</label>
+    {{ department_select("transfer-to", "to_department_id") }}
+    <label for="transfer-period">Период</label>
+    {{ period_select("transfer-period") }}
+    <label for="transfer-amount">Сумма, ₸</label>
+    <input id="transfer-amount" name="amount" inputmode="decimal" autocomplete="off" required data-money>
+    <label for="transfer-reason">Основание</label>
+    <input id="transfer-reason" name="reason" autocomplete="off" required maxlength="500">
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Перенести</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="page-section">
+{% if rows %}
+<p class="hint">Числа на сегодня, {{ period_title }}.</p>
+<div class="table-wrap">
+<table class="data-table budgets-table">
+  <thead>
+    <tr>
+      <th scope="col">Подразделение</th><th scope="col">Лимит</th><th scope="col">Занято</th>
+      <th scope="col">Оплачено</th><th scope="col">Свободно</th><th scope="col">%</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="{{ row.href }}">{{ row.name }}</a></td>
+      <td>{{ row.limit }}</td><td>{{ row.committed }}</td><td>{{ row.paid }}</td>
+      <td{% if row.over %} class="budgets-over"{% endif %}>{{ row.free }}</td><td>{{ row.percent }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if exports | length > 1 %}
+<p class="hint">Прошлые годы в Excel: {% for item in exports[1:] %}<a href="{{ item.href }}" download>{{ item.year }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("wallet", 20) }}</span>
+  <p class="empty-title">Подразделений пока нет</p>
+  <p class="empty-sub">{% if can_edit %}Заведите их на вкладке «Настройки» и назначьте распорядителей.{% else %}Их заводит контролёр бюджета.{% endif %}</p>
+</div></div>
+{% endif %}
+</section>

@@ -12,13 +12,14 @@
   одному bcrypt-verify; малое пространство держат rate-limit по (tenant, room)
   и ссылка привязки с листка как основной путь вовсе без ввода;
 - токен сессии: `secrets.token_urlsafe(32)` (256 бит), в БД — SHA-256.
-bcrypt блокирует поток (~сотни мс) — hashpw/checkpw уходят в `asyncio.to_thread`,
-чтобы не останавливать event loop на время проверки.
+bcrypt блокирует поток (~сотни мс) — hashpw/checkpw идут через `shared/hash_slots.run_hash`:
+поток, чтобы не останавливать event loop, и не больше двух разом на процесс (#1765);
+не дождался места — ERR-PLATFORM-015. Ни bcrypt, ни ожидание места не идут внутри
+транзакции: соединение пула базы нужно и остальным запросам отеля.
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import secrets
 import uuid
@@ -60,6 +61,7 @@ from hospitality.platform.staff_actions import (
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import publish
+from hospitality.shared.hash_slots import HashKind, run_hash
 from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
@@ -121,11 +123,13 @@ async def new_access_code_hash() -> str:
 
 
 async def _bcrypt_hash(code: str) -> str:
-    return (await asyncio.to_thread(bcrypt.hashpw, code.encode(), bcrypt.gensalt())).decode()
+    return (
+        await run_hash(HashKind.BCRYPT, bcrypt.hashpw, code.encode(), bcrypt.gensalt())
+    ).decode()
 
 
 async def _bcrypt_verify(code: str, code_hash: str) -> bool:
-    return await asyncio.to_thread(bcrypt.checkpw, code.encode(), code_hash.encode())
+    return await run_hash(HashKind.BCRYPT, bcrypt.checkpw, code.encode(), code_hash.encode())
 
 
 async def check_in(
@@ -452,28 +456,38 @@ async def start_guest_session(data: GuestSessionStart) -> GuestSessionGrant | No
 
     Код многоразовый в пределах Stay: каждая успешная привязка (второе
     устройство, повторный ввод) — своя `GuestIdentity` и своя сессия.
+
+    bcrypt — между двумя транзакциями (#1765): первая читает Stay и хэш кода, проверка
+    идёт без соединения базы, вторая пишет привязку, сверив, что Stay комнаты тот же
+    и проверенный код не погашен (перевыпуск или выезд во время bcrypt — отказ
+    `code_changed`). Отказы «нет Stay» и «код не тот» по-прежнему стоят одну
+    транзакцию и один bcrypt — по времени не различаются.
     """
     code = normalize_access_code(data.code)
     token = secrets.token_urlsafe(32)
     async with session_scope() as session:
         stay = await _find_bindable_stay(session, data.room_number)
-        if stay is None:
-            # Выравнивание времени ответа: отказ без Stay не должен быть быстрее
-            # отказа по неверному коду (см. _TIMING_EQUALIZER_HASH).
-            await _bcrypt_verify(code, _TIMING_EQUALIZER_HASH)
-            logger.warning("guest_code_rejected", room_number=data.room_number, reason="no_stay")
-            return None
-        active_code = await session.scalar(
-            select(StayAccessCode).where(
-                StayAccessCode.stay_id == stay.id, StayAccessCode.revoked_at.is_(None)
-            )
-        )
-        code_hash = active_code.code_hash if active_code is not None else _TIMING_EQUALIZER_HASH
-        if not await _bcrypt_verify(code, code_hash) or active_code is None:
+        active_code = None if stay is None else await _active_access_code(session, stay.id)
+    # Выравнивание времени ответа: отказ без Stay не должен быть быстрее
+    # отказа по неверному коду (см. _TIMING_EQUALIZER_HASH).
+    code_hash = active_code.code_hash if active_code is not None else _TIMING_EQUALIZER_HASH
+    matched = await _bcrypt_verify(code, code_hash)
+    if stay is None:
+        logger.warning("guest_code_rejected", room_number=data.room_number, reason="no_stay")
+        return None
+    if not matched or active_code is None:
+        logger.warning("guest_code_rejected", room_number=data.room_number, reason="code_mismatch")
+        return None
+    async with session_scope() as session:
+        # Код принадлежит одному Stay: тот же код — значит, и Stay комнаты тот же.
+        current = await _find_bindable_stay(session, data.room_number)
+        live_code = None if current is None else await _active_access_code(session, current.id)
+        if current is None or live_code is None or live_code.id != active_code.id:
             logger.warning(
-                "guest_code_rejected", room_number=data.room_number, reason="code_mismatch"
+                "guest_code_rejected", room_number=data.room_number, reason="code_changed"
             )
             return None
+        stay = current
         identity, guest_session = await _bind_identity_and_session(
             session,
             stay,
@@ -649,6 +663,16 @@ async def _revoke_bind_links(session: AsyncSession, stay_id: uuid.UUID, now: dat
         )
     ):
         link.revoked_at = now
+
+
+async def _active_access_code(session: AsyncSession, stay_id: uuid.UUID) -> StayAccessCode | None:
+    """Непогашенный код заселения Stay (partial unique — не больше одного)."""
+    code: StayAccessCode | None = await session.scalar(
+        select(StayAccessCode).where(
+            StayAccessCode.stay_id == stay_id, StayAccessCode.revoked_at.is_(None)
+        )
+    )
+    return code
 
 
 async def _find_bindable_stay(session: AsyncSession, room_number: str) -> Stay | None:

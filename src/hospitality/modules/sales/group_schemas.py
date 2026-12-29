@@ -14,6 +14,8 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from hospitality.modules.sales.group_models import PmsRowStatus
+from hospitality.modules.sales.pms_schemas import PmsReportState
+from hospitality.platform.sales_access import SalesDepartment
 
 MAX_ROOMING_ROWS: Final = 1000
 _LOCAL_TIME: Final = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
@@ -22,7 +24,7 @@ _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class DeadlineKey(enum.StrEnum):
-    """Срок группы (§6): каждый порождает задачу менеджеру (#1514)."""
+    """Срок группы (§6): каждый порождает задачу менеджеру (`task_group_rules.py`)."""
 
     HOLD = "hold"
     PREPAYMENT = "prepayment"
@@ -58,10 +60,11 @@ class GroupDeadlinesWrite(BaseModel):
 
 
 class GroupDeadlineDue(BaseModel):
-    """Срок открытой группы для правила задач (#1514): «Придержка по П-{n} истекает завтра»."""
+    """Срок открытой группы — для задачи менеджеру и «Что может сорваться» обзора."""
 
     inquiry_id: uuid.UUID
     number: int
+    department: SalesDepartment
     manager_user_id: uuid.UUID | None
     key: DeadlineKey
     due: date
@@ -248,24 +251,29 @@ class ServiceSheet(BaseModel):
 
 
 class SheetAwaitingAck(BaseModel):
-    """Лист без «Принято» за `sheet_ack_hours` до заезда — для задачи менеджеру (#1514)."""
+    """Лист без «Принято» за `sheet_ack_hours` до заезда — для задачи менеджеру
+    (`task_group_rules.py`). `arrival_at` — заезд по поясу отеля."""
 
     inquiry_id: uuid.UUID
     number: int
+    department: SalesDepartment
     manager_user_id: uuid.UUID | None
     sheet_id: uuid.UUID
     version: int
     arrival_date: date
+    arrival_at: datetime
     pending_services: list[str]
 
 
 class NightCell(BaseModel):
-    """Клетка «ночь × категория»: нужно по расчёту и свободно по PMS (None — «нет данных»:
-    отчёта наличия по категориям ещё нет, spec 0100 §2)."""
+    """Клетка «ночь × категория»: нужно по расчёту и свободно по PMS (None — «нет данных»: нет
+    отчёта наличия по категориям, ночи в нём или кода у категории, spec 0100 §2). `short` —
+    свободных по отчёту меньше, чем ещё нужно сверх номеров своего блока."""
 
     room_type: str
     needed: int
     pms_free: int | None = None
+    short: bool = False
 
 
 class NightRow(BaseModel):
@@ -277,9 +285,11 @@ class NightRow(BaseModel):
 class NightTable(BaseModel):
     """Наличие (spec 0098 §5): ночи расчёта по категориям. `hotel_free_min` — «по всему отелю
     свободно не меньше {n}» за ночи группы из отчёта без категорий; None — отчёт их не покрывает.
+    `by_type` — отчёт по категориям, из которого `pms_free`; None — отчёта нет.
     Это не подтверждение: подтверждает «Проверено в PMS»."""
 
     categories: list[str]
     rows: list[NightRow]
     hotel_free_min: int | None
     hotel_taken_at: datetime | None
+    by_type: PmsReportState | None = None

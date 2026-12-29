@@ -191,6 +191,19 @@ def test_number_in_open_pr_is_taken_after_its_window_closed(
     assert w.reserve("policy") == "1.5"
 
 
+def test_number_in_cloud_branch_without_pr_is_taken(
+    window: Callable[[], Window], repo: Repo
+) -> None:
+    """Облачное окно пушит файл с номером сразу, а PR из его ветки появляется в конце (#1535)."""
+    repo.git("checkout", "-q", "--detach", repo.base)
+    head = repo.commit({"alembic/versions/0060_cloud.py": "", "docs/specs/0061-cloud.md": ""})
+    repo.git("push", "-q", "origin", f"{head}:refs/heads/pool/cloud-9-number")
+    w = window()
+
+    assert w.reserve("migration") == "0061"
+    assert w.reserve("spec") == "0062"
+
+
 @pytest.mark.parametrize(
     ("merged", "renumbered"),
     [("alembic/versions/0050_mine.py", "0051"), ("alembic/versions/0051_other.py", "0052")],

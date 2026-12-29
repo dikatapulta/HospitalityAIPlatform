@@ -256,23 +256,37 @@
     });
   });
 
-  /* Причина расхождения итогов сохраняется сразу, без перезагрузки: итог сверки не хранится. */
+  /* Причина расхождения итогов сохраняется сразу, без перезагрузки: итог сверки не хранится.
+     Сохранённая на сервере — option.defaultSelected; отказ возвращает список к ней. */
+  function savedReason(select) {
+    var saved = Array.prototype.find.call(select.options, function (option) { return option.defaultSelected; });
+    return saved ? saved.value : select.options[0].value;
+  }
+
   root.addEventListener("change", async function (event) {
     var select = event.target.closest("[data-reason]");
     if (!select) return;
     var table = select.closest("[data-month]");
     var status = table.closest("[data-result]").querySelector("[data-reason-status]");
+    var failure;
     select.disabled = true;
     try {
-      var failure = await post("/reconcile/reasons", {
+      failure = await post("/reconcile/reasons", {
         month: table.dataset.month,
         personnel_number: select.dataset.number,
         reason: select.value || null
       });
-      show(status, failure || "Причина сохранена.");
     } catch (error) {
-      show(status, "Нет связи — попробуйте ещё раз.");
+      failure = "Нет связи — попробуйте ещё раз.";
     }
+    if (failure) {
+      select.value = savedReason(select);
+    } else {
+      Array.prototype.forEach.call(select.options, function (option) {
+        option.defaultSelected = option.selected;
+      });
+    }
+    show(status, failure || "Причина сохранена.");
     select.disabled = false;
   });
 

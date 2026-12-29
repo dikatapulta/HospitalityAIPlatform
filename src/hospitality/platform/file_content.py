@@ -14,8 +14,8 @@
 Цвета переводятся в sRGB по встроенному профилю ICC, а сам профиль не уезжает:
 без перевода фото iPhone (Display P3) в браузере выходят тусклее.
 PDF, DOCX и XLSX хранятся как есть: здесь их не разбирают (FOUNDATION §11 — разбор
-документов в воркере, это #493), только проверяют сигнатуру и отсутствие
-макросов у DOCX и XLSX.
+документов в воркере, это #493), только проверяют сигнатуру, а у DOCX и XLSX — что
+в пакете нет макросов, встроенных объектов и внешних связей (`office_package.py`).
 """
 
 from __future__ import annotations
@@ -26,12 +26,13 @@ import io
 import os
 import warnings
 import zipfile
-import zlib
 from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from PIL import Image, ImageCms, UnidentifiedImageError
+
+from hospitality.platform.office_package import OfficePackageError, OfficeVerdict, inspect_package
 
 
 class FilePurpose(enum.StrEnum):
@@ -42,8 +43,12 @@ class FilePurpose(enum.StrEnum):
     REQUEST_PHOTO = "request_photo"  # фото к заявке (#82)
     HOTEL_LOGO = "hotel_logo"  # знак отеля в шапке гостевого чата (spec 0066 §4)
     DOCUMENT_LOGO = "document_logo"  # логотип на печатных бумагах отеля (spec 0077 §5.1)
+    # Знак отеля в кабинете и собранные из него иконки приложения (spec 0115).
+    CABINET_MARK = "cabinet_mark"
     MEMO_DEMAND = "memo_demand"  # фото бумажного требования объяснения (spec 0077 §6)
     MEMO_ATTACHMENT = "memo_attachment"  # вложение служебной записки (spec 0077 §5.2)
+    SALES_ATTACHMENT = "sales_attachment"  # вложение письма отдела продаж (spec 0100 §3)
+    WELCOME_PHOTO = "welcome_photo"  # фото курса и людей Welcome-тренинга (spec 0118 §9)
 
 
 class FileKind(enum.StrEnum):
@@ -70,8 +75,6 @@ KIND_FORMATS: dict[FileKind, tuple[str, str]] = {
     FileKind.DOCX: (DOCX_CONTENT_TYPE, "docx"),
     FileKind.XLSX: (XLSX_CONTENT_TYPE, "xlsx"),
 }
-_MACRO_CONTENT_TYPE_MARKER = b"macroenabled"
-_CONTENT_TYPES_MAX_BYTES = 1024 * 1024
 # Тег ориентации EXIF → поворот, который ставит снимок прямо (таблица
 # `ImageOps.exif_transpose`). Сам EXIF не пересобирается: на кривом теге
 # (разрешение строкой) пересборка падала `TypeError` (ревью PR #495, Н-1).
@@ -110,6 +113,8 @@ PURPOSE_RULES: dict[FilePurpose, PurposeRules] = {
     FilePurpose.HOTEL_LOGO: PurposeRules(frozenset({FileKind.IMAGE}), 256),
     # Логотип на бумаге — около 36 мм шириной: 1024 px — с запасом на 600 точек на дюйм.
     FilePurpose.DOCUMENT_LOGO: PurposeRules(frozenset({FileKind.IMAGE}), 1024),
+    # Из знака собирается иконка 512 px (`file_icons.py`): запас вдвое — чёткие тонкие линии.
+    FilePurpose.CABINET_MARK: PurposeRules(frozenset({FileKind.IMAGE}), 1024),
     FilePurpose.GUEST_DOCUMENT: PurposeRules(
         frozenset({FileKind.IMAGE, FileKind.PDF, FileKind.DOCX}), 1600
     ),
@@ -118,6 +123,15 @@ PURPOSE_RULES: dict[FilePurpose, PurposeRules] = {
     # Вложение записки — КП, счёт, фото поломки (spec 0077 §5.2): снимок счёта с телефона
     # бывает больше 5 МБ, а автор записки видит одно число — 10 МБ на любой файл.
     FilePurpose.MEMO_ATTACHMENT: PurposeRules(
+        frozenset({FileKind.IMAGE, FileKind.PDF, FileKind.DOCX, FileKind.XLSX}),
+        1600,
+        max_bytes=DOCUMENT_MAX_BYTES,
+    ),
+    # Карточка курса — во всю ширину телефона, как фото блюда (spec 0118 §9).
+    FilePurpose.WELCOME_PHOTO: PurposeRules(frozenset({FileKind.IMAGE}), 960),
+    # Вложение письма клиента (spec 0100 §3): договор, список гостей, реквизиты, фото зала —
+    # читают глазами, как вложение записки; прочие типы отклоняются строкой в ленте.
+    FilePurpose.SALES_ATTACHMENT: PurposeRules(
         frozenset({FileKind.IMAGE, FileKind.PDF, FileKind.DOCX, FileKind.XLSX}),
         1600,
         max_bytes=DOCUMENT_MAX_BYTES,
@@ -136,6 +150,8 @@ class RejectReason(enum.StrEnum):
     TOO_LARGE = "too_large"
     UNSUPPORTED_TYPE = "unsupported_type"
     MACROS = "macros"
+    # Встроенный объект или связь вне пакета у DOCX и XLSX (sec#62) — тот же ERR-FILES-003.
+    EXTERNAL_CONTENT = "external_content"
 
 
 class FileRejectedError(Exception):
@@ -178,8 +194,8 @@ def prepare_upload(purpose: FilePurpose, data: bytes) -> PreparedFile:
     if len(data) > (rules.max_bytes or _KIND_MAX_BYTES[kind]):
         raise FileRejectedError(RejectReason.TOO_LARGE, f"{len(data)} bytes for {kind}")
     if kind in (FileKind.DOCX, FileKind.XLSX):
-        _reject_macros(data)
-    prepared = _reencode_image(data, rules.image_max_side) if kind is FileKind.IMAGE else data
+        _check_office(data)
+    prepared = reencode_image(data, rules.image_max_side) if kind is FileKind.IMAGE else data
     content_type, extension = KIND_FORMATS[kind]
     return PreparedFile(
         kind=kind,
@@ -214,39 +230,25 @@ def _office_kind(data: bytes) -> FileKind:
     raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, "zip that is not a .docx or .xlsx")
 
 
-def _reject_macros(data: bytes) -> None:
-    """`.docm`, `.xlsm` или документ с `vbaProject.bin` внутри — отказ (spec 0047 §4).
+_OFFICE_REASONS = {
+    OfficeVerdict.MACROS: RejectReason.MACROS,
+    OfficeVerdict.EXTERNAL: RejectReason.EXTERNAL_CONTENT,
+    # Битый архив, разметка, потолок — «не тот формат», а не сбой: повтор его не спасёт
+    # (ревью PR #495, Н-1).
+    OfficeVerdict.BROKEN: RejectReason.UNSUPPORTED_TYPE,
+}
 
-    Читается только оглавление zip и `[Content_Types].xml` с потолком размера:
-    архив не распаковывается, zip-бомба здесь не взорвётся. Битый архив (CRC,
-    сжатие, обрезанный файл) — «не тот формат», а не сбой: повтор его не
-    спасёт (ревью PR #495, Н-1).
-    """
+
+def _check_office(data: bytes) -> None:
+    """Пакет Word или Excel без макросов, встроенных объектов и внешних связей (spec 0047 §4)."""
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            if any(name.lower().endswith("vbaproject.bin") for name in archive.namelist()):
-                raise FileRejectedError(RejectReason.MACROS, "vbaProject.bin inside")
-            info = archive.getinfo("[Content_Types].xml")
-            if info.file_size > _CONTENT_TYPES_MAX_BYTES:
-                raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, "oversized [Content_Types]")
-            content_types = archive.read(info)
-    except FileRejectedError:
-        raise
-    except (
-        zipfile.BadZipFile,
-        zlib.error,
-        KeyError,
-        ValueError,
-        EOFError,
-        NotImplementedError,
-        OSError,
-    ) as exc:
-        raise FileRejectedError(RejectReason.UNSUPPORTED_TYPE, "broken office file") from exc
-    if _MACRO_CONTENT_TYPE_MARKER in content_types.lower():
-        raise FileRejectedError(RejectReason.MACROS, "macro-enabled content type")
+        inspect_package(data)
+    except OfficePackageError as exc:
+        raise FileRejectedError(_OFFICE_REASONS[exc.verdict], str(exc)) from exc
 
 
-def _reencode_image(data: bytes, max_side: int) -> bytes:
+def reencode_image(data: bytes, max_side: int, *, method: int = 4) -> bytes:
+    """Картинка заново собранной WebP; `method` ниже — быстрее, но файл чуть больше."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -273,7 +275,7 @@ def _reencode_image(data: bytes, max_side: int) -> bytes:
                 clean = Image.new(image.mode, image.size)
                 clean.paste(image)
                 out = io.BytesIO()
-                clean.save(out, format="WEBP", quality=WEBP_QUALITY)
+                clean.save(out, format="WEBP", quality=WEBP_QUALITY, method=method)
                 return out.getvalue()
     except FileRejectedError:
         raise
@@ -291,8 +293,10 @@ def _to_srgb(image: Image.Image, icc: object) -> Image.Image:
     try:
         profile = ImageCms.ImageCmsProfile(io.BytesIO(icc))
         converted = ImageCms.profileToProfile(image, profile, _SRGB_PROFILE, outputMode=image.mode)
-    except (ImageCms.PyCMSError, OSError, ValueError, TypeError):
-        # Профиль CMYK у картинки, уже ставшей RGB, битый профиль и прочее.
+    except Exception:
+        # Профиль CMYK у картинки, уже ставшей RGB, битый профиль и любой иной
+        # сбой перевода: картинка уже декодирована, и отказ ей стал бы 415
+        # законному фото (ревью PR #549, Н-7) — как у кривого EXIF ниже.
         return image
     return converted if converted is not None else image
 

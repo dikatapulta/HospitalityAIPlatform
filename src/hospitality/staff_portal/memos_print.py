@@ -11,12 +11,18 @@ PDF делает браузер («Сохранить как PDF» в окне �
 подтверждения каждой подписи с оговорками (положение о записках, п. 2.2) и статус
 записки — отозванная или остановленная на этапе на бумаге не должна выглядеть согласованной.
 Вложения (§5.2) — «Приложения» после текста: имя, размер и полная сумма SHA-256, по которой
-любой сверит файл в руках с подписанным; самих файлов на бумаге нет.
+любой сверит файл в руках с подписанным. Сами файлы печатаются за листом отдельной кнопкой
+(`memos_print_files.py`, #1879) и в лист не входят.
 Записка о возврате депозита (spec 0095 §6) — ещё поля и расчёт после текста и «РЕШЕНИЕ» ГМ
 со строками собственноручных подписей (`memos_deposit.paper_block`); комментарий ГМ стоит
 в решении, а не в строке листа. С редакциями (§6) — текст последней с выделенными изменениями,
 «ред. k» у каждой подписи, «ПРЕЖНИЕ РЕДАКЦИИ» и строка о них внизу листа
 (`memos_revision_history.paper_block`).
+Денежная записка с порядком (spec 0117 §8) — способ после текста, названия шагов вместо номеров и
+«ИСПОЛНЕНИЕ» со строками собственноручных подписей после согласующих
+(`memos_execution.paper_block`). Записка банкета (§6) — ещё мероприятие с расчётом после текста и
+строка об отказе по другой записке того же банкета или о том, что мероприятие изменили или отменили
+(`memos_banquets`).
 Согласующие — по этапам (#1278), после них у выданной записки — «ЛИСТ ОЗНАКОМЛЕНИЯ» (§13.6,
 #1371); ознакомляемому печати нет — лист несёт чужие отметки. Вопросов и ответов на листе нет:
 это переписка рядом с запиской, а не её часть (слово основателя 03.12, PR #1280).
@@ -25,7 +31,7 @@ PDF делает браузер («Сохранить как PDF» в окне �
 from __future__ import annotations
 
 import uuid
-from datetime import tzinfo
+from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from fastapi import HTTPException
@@ -36,14 +42,19 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
     memos_acks,
+    memos_banquet_event,
+    memos_banquets,
     memos_card,
     memos_deposit,
+    memos_execution,
     memos_logo,
+    memos_print_files,
     memos_revision_history,
 )
+from hospitality.staff_portal import memos_banquet_texts as btexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
-from hospitality.staff_portal.memos import card_href, strokes_points
+from hospitality.staff_portal.memos import card_href, sample_view
 from hospitality.staff_portal.memos_attachments import content_changed_text, size_text
 from hospitality.staff_portal.memos_people import (
     Person,
@@ -72,7 +83,7 @@ async def print_context(
     card = await memos_api.get_memo(staff, memo_id)
     if not memos_acks.can_print(staff, card):  # черновик и ознакомляемый (§13.4)
         raise HTTPException(status_code=404)
-    zone = config.tzinfo
+    zone, now = config.tzinfo, utc_now()
     return {
         **sheet_context(
             card,
@@ -80,11 +91,13 @@ async def print_context(
             zone,
             tenant_name=staff.tenant_name,
             logo=memos_logo.print_logo(staff, config),
-            tail=texts.PRINT_TAIL.format(day=format_local(utc_now(), zone)[:10]),
+            tail=texts.PRINT_TAIL.format(day=format_local(now, zone)[:10]),
+            printed_at=now,
         ),
         "card_href": card_href(staff, card.id),
         "print_button": texts.PRINT_BUTTON,
         "print_hint": texts.PRINT_HINT,
+        "files": memos_print_files.print_block(staff, card),
     }
 
 
@@ -96,9 +109,11 @@ def sheet_context(
     tenant_name: str,
     logo: dict[str, str] | None,
     tail: str,
+    printed_at: datetime,
 ) -> dict[str, Any]:
     """Лист `_memo_paper.html` отправленной записи — один на страницу печати и на файл
-    архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа."""
+    архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа,
+    `printed_at` — на какой день показано исполнение (spec 0117 §8)."""
     to_whom = _to_whom(card, people)
     return {
         "tenant_name": tenant_name,
@@ -120,6 +135,10 @@ def sheet_context(
         "based_on": (
             f"{texts.BASED_ON[card.kind]} {card.based_on_number}" if card.based_on_number else None
         ),
+        # Записки, отправленной взамен этой, на бумаге иначе не видно: ссылка стоит только в новой.
+        "replaced_by": (
+            f"{btexts.REPLACED_BY} {card.replaced_by_number}" if card.replaced_by_number else None
+        ),
         # Абзац — строка автора: красная строка ставится у каждого, пустые не печатаются.
         "paragraphs": [line.strip() for line in card.body.splitlines() if line.strip()],
         "attachments_title": texts.PRINT_ATTACHMENTS,
@@ -134,12 +153,20 @@ def sheet_context(
         ],
         "content_changed": None if card.content_intact else content_changed_text(card),
         "deposit": memos_deposit.paper_block(card, people, zone),
+        "payment_method": memos_execution.method_line(card),
+        # Мероприятие и расчёт банкета (spec 0117 §8); отказ соседней и закрытие
+        # мероприятия — на печати, в архиве их нет.
+        "banquet": memos_banquets.paper_rows(card),
+        "banquet_rejected": memos_banquets.rejected_line(card),
+        "banquet_closed": memos_banquet_event.closed_line(card, zone),
+        "execution": memos_execution.paper_block(card, people, zone, printed_at),
         "revision": memos_revision_history.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
             {
                 "title": memos_deposit.stage_title(card, stage),
+                "named": memos_execution.step_title(card, stage) is not None,
                 "rows": [_signer_line(card, row, people, zone) for row in rows],
             }
             for stage, rows in memos_card.stage_groups(card.signatures)
@@ -153,15 +180,18 @@ def sheet_context(
     }
 
 
-def signature_ink(strokes: memos_api.SignatureStrokes) -> dict[str, Any]:
+def signature_ink(drawing: memos_api.SignatureDrawing) -> dict[str, Any]:
     """Рисунок подписи без пустого поля вокруг: `box` — viewBox по самим штрихам, чтобы на
-    бумаге подпись стояла рядом с именем, а не посреди прямоугольника. Только целые числа."""
-    xs = [x for stroke in strokes.strokes for x, _ in stroke]
-    ys = [y for stroke in strokes.strokes for _, y in stroke]
+    бумаге подпись стояла рядом с именем, а не посреди прямоугольника. Только целые числа.
+    Снимок (§4.1) обрезан по чернилам ещё при сохранении — рамка ему не нужна."""
+    if isinstance(drawing, memos_api.SignatureImage):
+        return sample_view(drawing)
+    xs = [x for stroke in drawing.strokes for x, _ in stroke]
+    ys = [y for stroke in drawing.strokes for _, y in stroke]
     left, top = min(xs) - _INK_PADDING, min(ys) - _INK_PADDING
     width = max(max(xs) + _INK_PADDING - left, _INK_MIN_WIDTH)
     height = max(max(ys) + _INK_PADDING - top, _INK_MIN_HEIGHT)
-    return {"points": strokes_points(strokes), "box": f"{left} {top} {width} {height}"}
+    return {**sample_view(drawing), "box": f"{left} {top} {width} {height}"}
 
 
 def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
@@ -169,7 +199,7 @@ def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
     if row is None or row.signed_at is None:
         return {"ink": None, "when": "", "method": ""}
     return {
-        "ink": signature_ink(row.sample.strokes) if row.sample else None,
+        "ink": signature_ink(row.sample.drawing) if row.sample else None,
         "when": format_local(row.signed_at, zone),
         "method": "; ".join(part for part in memos_card.method_parts(row, zone) if part),
     }

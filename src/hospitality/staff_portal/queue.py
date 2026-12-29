@@ -337,7 +337,9 @@ def _with_order(
     кнопки вместо общих действий заявки."""
     if order is None:
         return card | {"order": None}
-    fields = order_cards.order_card(order, request, config, is_overdue=card["is_overdue"])
+    fields = order_cards.order_card(
+        order, request, config, is_overdue=card["is_overdue"], is_stalled=card["is_stalled"]
+    )
     return card | {"order": fields, "badge_label": fields["badge_label"]}
 
 

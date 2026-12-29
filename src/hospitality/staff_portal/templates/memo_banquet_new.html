@@ -1,0 +1,35 @@
+{# «Новый банкет» (spec 0117 §6, #1897): мероприятие вводят один раз, выходит три черновика. Контекст —
+   memos_banquets.new_context. Контракт static/memo_banquet.js: [data-banquet-new] (data-api, data-base —
+   от чего доля снабжения в стандарте, data-msg-*) с полями title, day, start, hall, guests, amount и
+   радио supply_method (_memo_banquet_fields.html); [data-banquet-calc] — расчёт (data-hint — слова, пока его нет),
+   [data-banquet-status]. Расчёт — POST {api}/calc, строки присылает сервер. Нет стандарта — формы нет,
+   вместо неё blocked. #}
+{% extends "layout.html" %}
+{% block title %}{{ texts.NEW }} — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/mentor.css?v={{ mentor_css_version }}">
+<link rel="stylesheet" href="/staff/static/memos.css?v={{ memos_css_version }}">{% endblock %}
+{% block page_class %} page-mentor{% endblock %}
+{% block brand %}Служебные записки · {{ tenant_name }}{% endblock %}
+{% block content %}
+{% include "_memo_tabs.html" %}
+{% if form.blocked %}
+<section class="card memo-block">
+  <h1 class="memo-title">{{ texts.NEW }}</h1>
+  <p>{{ form.blocked }}</p>
+  <a class="btn btn-primary" href="{{ form.standards_href }}">{{ texts.STANDARDS_LINK }}</a>
+</section>
+{% else %}
+<form class="card memo-block form memo-draft" novalidate data-banquet-new data-api="{{ form.api }}" data-base="{{ form.base }}"
+      {% for key, text in texts.NEW_MESSAGES.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h1 class="memo-title">{{ texts.NEW }}</h1>
+  <p>{{ texts.NEW_INTRO }}</p>
+  {% include "_memo_banquet_fields.html" %}
+  <div class="request-actions">
+    <button type="submit" class="btn btn-primary">{{ texts.CREATE }}</button>
+    <a class="btn btn-ghost" href="{{ list_href }}">Назад</a>
+  </div>
+  <p class="hint hint-alert" data-banquet-status role="status" hidden></p>
+</form>
+<script src="/staff/static/memo_banquet.js?v={{ memo_banquet_js_version }}" defer></script>
+{% endif %}
+{% endblock %}

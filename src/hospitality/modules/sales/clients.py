@@ -132,6 +132,12 @@ async def update_client(actor: SalesActor, client_id: uuid.UUID, data: ClientUpd
         await _check_client_manager(changes["manager_user_id"])
     async with session_scope() as session:
         row = await load_client(session, client_id)
+        if row.anonymized_at is not None and (
+            changes.get("name", row.name) != row.name or changes.get("bin_iin") is not None
+        ):
+            # Обезличенную карточку взяли снова: имя и ИИН — опять ПД, их уберёт следующий
+            # срок, а «Стереть данные человека» найдёт (spec 0108 §5).
+            row.anonymized_at = None
         if "remember" in changes:
             remember = changes.pop("remember")
             row.remember_ciphertext = (

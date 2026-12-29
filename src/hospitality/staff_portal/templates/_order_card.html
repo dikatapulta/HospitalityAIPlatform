@@ -2,8 +2,8 @@
    Контекст — card.order (`order_cards.order_card`). Строку списка (заголовок, метка,
    кнопка следующего шага) рисует _queue_list.html; здесь — то, что видно в панели
    заказа (кабинет v3, #638): состав, суммы, пожелания, шаги, кнопка только
-   следующего шага («Иду за оплатой» → «Оплачено» → «Доставлено»; принят заказ —
-   только после оплаты) и «Отменить» с причиной; общих «Готово»,
+   следующего шага («Иду за оплатой» → «Оплачено» → «Доставлено»; оплаченный онлайн —
+   «Взять заказ» → «Доставлено», spec 0112 §5; принят заказ — только после оплаты) и «Отменить» с причиной; общих «Готово»,
    «Вернуть в очередь», «Передать» у заказа нет. Доставленный — «Вернуть в работу»,
    пока card.can_reopen (сутки, #998): «Доставлено» нажали не тому заказу. Контракт
    селекторов queue.js: data-action = claim / paid / deliver / order-cancel / reopen,
@@ -15,14 +15,16 @@
 <p class="hint">{{ order.totals }}</p>
 {% if order.comment %}<p class="hint">Пожелания: {{ order.comment }}</p>{% endif %}
 {% for step in order.steps %}<p class="hint">{{ step }}</p>{% endfor %}
-{% if order.can_accept or order.can_mark_paid or order.can_deliver or order.can_cancel %}
+{% if order.can_accept or order.can_take or order.can_mark_paid or order.can_deliver or order.can_cancel %}
 <div class="request-actions">
   {% if order.can_accept %}<button type="button" class="btn btn-primary" data-action="claim">Иду за оплатой</button>{% endif %}
+  {% if order.can_take %}<button type="button" class="btn btn-primary" data-action="claim">Взять заказ</button>{% endif %}
   {% if order.can_mark_paid %}<button type="button" class="btn btn-primary" data-action="paid">Оплачено</button>{% endif %}
   {% if order.can_deliver %}<button type="button" class="btn btn-primary" data-action="deliver">Доставлено</button>{% endif %}
   {% if order.can_cancel %}<button type="button" class="btn btn-danger" data-action="order-cancel">Отменить</button>{% endif %}
 </div>
 {% if order.can_mark_paid %}<p class="hint">{{ order.paid_hint }}</p>{% endif %}
+{% if order.can_take %}<p class="hint">{{ order.take_hint }}</p>{% endif %}
 {% if order.can_cancel %}
 <form class="form note-form" data-order-cancel-form hidden>
   {% if order.refund_hint %}<p class="hint hint-alert">{{ order.refund_hint }}</p>{% endif %}

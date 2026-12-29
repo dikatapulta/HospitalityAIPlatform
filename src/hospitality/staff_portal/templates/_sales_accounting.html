@@ -1,0 +1,16 @@
+{# Карточка запроса: «Для бухгалтерии: листы для 1С» (spec 0100 §5, #1520). Контекст —
+   sales_accounting_view.card_accounting (None — нет `transfer_accounting` в отделе, раздела нет).
+   Кнопка — ссылка на скачивание листа; лист не собрать — строка подсказки вместо кнопки. #}
+{% if accounting %}{% set a = accounting %}
+<section class="card page-section">
+  <h2 class="section-title">{{ a.title }}</h2>
+  <p class="hint">{{ a.intro }}</p>
+  <div class="sales-actions">
+    {% if a.invoice_href %}<a class="btn btn-secondary" href="{{ a.invoice_href }}" download>{{ a.invoice_label }}</a>{% endif %}
+    {% if a.sale_lines_href %}<a class="btn btn-secondary" href="{{ a.sale_lines_href }}" download>{{ a.sale_lines_label }}</a>{% endif %}
+  </div>
+  {% if a.invoice_hint %}<p class="hint">{{ a.invoice_hint }}</p>{% endif %}
+  {% if a.sale_lines_href %}<p class="hint">{{ a.sale_lines_note }}</p>{% endif %}
+  {% if a.sale_lines_hint %}<p class="hint">{{ a.sale_lines_hint }}</p>{% endif %}
+</section>
+{% endif %}

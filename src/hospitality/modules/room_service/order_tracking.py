@@ -373,6 +373,7 @@ def read_order(
         created_at=order.created_at,
         coming_at=request.claimed_at,
         paid_at=request.paid_at,
+        paid_online=request.paid_online,
         closed_at=request.closed_at,
     )
 

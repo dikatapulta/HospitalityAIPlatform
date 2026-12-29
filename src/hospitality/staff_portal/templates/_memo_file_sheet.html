@@ -1,0 +1,12 @@
+{# Лист приложения записки (spec 0077 §5.2) — один у печати с приложениями (memo_print.html, #1879)
+   и окна просмотра карточки (_file_viewer.html, #1907): пометка «Приложение 1 к записке … ·
+   лист 2 из 3», имя файла и картинка или причина вместо неё. Клонирует и заполняет
+   static/memo_file_sheets.js, вид — static/memo_print_files.css. #}
+<template data-sheet-template>
+  <section class="memo-file-sheet">
+    <p class="memo-file-mark" data-sheet-mark></p>
+    <p class="memo-file-name" data-sheet-name></p>
+    <img class="memo-file-image" data-sheet-image alt="">
+    <p class="memo-file-note" data-sheet-note></p>
+  </section>
+</template>

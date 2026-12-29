@@ -32,11 +32,11 @@ exit 0
 """
 
 
-@pytest.fixture
-def server(tmp_path: Path) -> Path:
+def _server(tmp_path: Path, env_lines: str) -> Path:
     shutil.copy(_DEPLOY_SH, tmp_path / "deploy.sh")
     (tmp_path / "docker-compose.staging.yml").write_text("# не читается: docker подменён\n")
-    (tmp_path / ".env").write_text("BACKUP_AGE_RECIPIENT=age1testrecipientfortestsonly\n")
+    recipient = "BACKUP_AGE_RECIPIENT=age1testrecipientfortestsonly\n"
+    (tmp_path / ".env").write_text(recipient + env_lines)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
@@ -46,13 +46,19 @@ def server(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_failed_seed_warns_and_stack_still_comes_up(server: Path) -> None:
+@pytest.fixture
+def server(tmp_path: Path) -> Path:
+    """Гостевая копия отеля: сломанный демо-тенант её деплой красным не делает."""
+    return _server(tmp_path, "SENTRY_ENVIRONMENT=pilot\n")
+
+
+def _deploy(server: Path) -> subprocess.CompletedProcess[str]:
     env = {key: value for key, value in os.environ.items() if key != "APP_IMAGE"}
     env["PATH"] = f"{server / 'bin'}{os.pathsep}{env['PATH']}"
     env["DOCKER_LOG"] = str(server / "docker.log")
     env["SKIP_PRE_MIGRATE_BACKUP"] = "1"
 
-    result = subprocess.run(
+    return subprocess.run(
         ["bash", "deploy.sh", _IMAGE],
         cwd=server,
         env=env,
@@ -61,6 +67,10 @@ def test_failed_seed_warns_and_stack_still_comes_up(server: Path) -> None:
         errors="replace",
         timeout=120,
     )
+
+
+def test_failed_seed_warns_and_stack_still_comes_up(server: Path) -> None:
+    result = _deploy(server)
 
     assert result.returncode == 0, result.stderr
     assert "сид демо-данных упал" in result.stderr
@@ -71,3 +81,15 @@ def test_failed_seed_warns_and_stack_still_comes_up(server: Path) -> None:
     stack_up = next(n for n, call in enumerate(calls) if "up" in call and call[-1] != "db")
     assert migrate < seed < stack_up, calls
     assert "OK: staging здоров" in result.stdout
+
+
+def test_failed_seed_on_staging_fails_deploy_after_stack_is_up(tmp_path: Path) -> None:
+    """Staging: стек поднят, но деплой красный — иначе сломанный сид заметят только по
+    пропавшим демо-разделам (#1695, ревью PR #1069)."""
+    server = _server(tmp_path, "")
+
+    result = _deploy(server)
+
+    assert result.returncode != 0
+    assert "сид демо-данных упал" in result.stderr
+    assert "OK: staging здоров" in result.stdout  # стек поднят до выхода с ошибкой

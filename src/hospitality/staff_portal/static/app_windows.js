@@ -7,6 +7,10 @@
  * поле поиска страницы (data-search-input), всплывашка внизу экрана с кнопкой
  * «Отменить». Разметки JS не рисует — канон signal.js.
  *
+ * Клавиатура телефона (#1779) закрывает низ экрана, а окно под ней не сжимается:
+ * сжимается только window.visualViewport. Пока она открыта, окно держится в видимой
+ * части экрана — отступы --view-top и --view-bottom, вид — .has-keyboard (shell.css).
+ *
  * Подключён в <head> с defer (layout.html): выполняется раньше скриптов страниц,
  * и они застают window.StaffWindows — open(id, opener), close(), toast(text, undo).
  * open шлёт окну событие staff-window-open, close — staff-window-close
@@ -20,8 +24,11 @@
   /* С «Отменить» дольше: человек успевает прочесть и передумать. */
   var TOAST_UNDO_MS = 7000;
   var NEW_REQUEST_ID = "new-request-dialog";
+  /* Меньше закрыто — это панели браузера, а не клавиатура: окно не двигаем. */
+  var KEYBOARD_MIN_PX = 100;
 
   var root = document.documentElement;
+  var view = window.visualViewport;
   var current = null;
   var opener = null;
   var toastTimer = null;
@@ -37,6 +44,29 @@
     return Array.prototype.filter.call(all, visible);
   }
 
+  /* Поле, в котором пишут, — в видимой части сжавшегося окна. */
+  function revealField() {
+    var field = document.activeElement;
+    if (field && typing(field) && field.closest(".app-window-body")) field.scrollIntoView({ block: "nearest" });
+  }
+
+  /* При увеличении щипком видимая область мала и без клавиатуры — окно остаётся во весь экран. */
+  function fitToView() {
+    if (!current || !view) return;
+    var box = current.getBoundingClientRect();
+    var hidden = view.scale > 1.01 ? 0 : box.bottom - view.offsetTop - view.height;
+    var keyboard = hidden >= KEYBOARD_MIN_PX;
+    current.classList.toggle("has-keyboard", keyboard);
+    if (!keyboard) return;
+    current.style.setProperty("--view-top", Math.max(0, view.offsetTop - box.top) + "px");
+    current.style.setProperty("--view-bottom", hidden + "px");
+  }
+
+  if (view) {
+    view.addEventListener("resize", function () { fitToView(); if (current) revealField(); });
+    view.addEventListener("scroll", fitToView);
+  }
+
   function open(id, from) {
     var win = document.getElementById(id);
     if (!win) return false;
@@ -45,6 +75,7 @@
     current = win;
     win.hidden = false;
     root.classList.add("is-locked");
+    fitToView();
     win.dispatchEvent(new CustomEvent("staff-window-open"));
     var target = win.querySelector("[data-window-autofocus]") || win.querySelector("[role=dialog]");
     if (target) target.focus();

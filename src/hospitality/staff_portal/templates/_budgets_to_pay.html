@@ -1,0 +1,23 @@
+{# Вкладка «К оплате» (spec 0093 §7, §8) — бухгалтерии: одобренные и не оплаченные закупки,
+   давно одобренные сверху. Контекст — budgets_views.to_pay_context; кнопок нет. #}
+<section class="page-section">
+{% if to_pay %}
+<p class="hint">{{ to_pay_hint }}</p>
+<div class="table-wrap">
+<table class="data-table text-table">
+  <thead><tr><th scope="col">Записка</th><th scope="col">Одобрена</th><th scope="col">Подразделение</th><th scope="col">Статья</th><th scope="col">Что закупаем</th><th scope="col">Сумма</th><th scope="col">Осталось оплатить</th></tr></thead>
+  <tbody>
+    {% for row in to_pay %}
+    <tr>
+      <td class="budgets-money">{{ row.number }}</td><td class="budgets-money">{{ row.approved }}</td>
+      <td>{{ row.department }}</td><td>{{ row.article }}</td><td>{{ row.description }}</td>
+      <td class="budgets-money">{{ row.amount }}</td><td class="budgets-money">{{ row.remaining }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="card"><p class="hint">{{ to_pay_empty }}</p></div>
+{% endif %}
+</section>

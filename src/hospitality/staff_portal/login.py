@@ -6,9 +6,11 @@
 
 Вход — со страницы своего отеля `/staff/{tenant_slug}/login`: логин уникален
 только внутри отеля (spec 0037 §2), поэтому отель выбирается до логина, а не
-после. Помнить адрес своего отеля сотрудник не обязан — общий вход
-`/staff/login` ведёт туда по коду отеля (это slug тенанта) или по cookie
-`staff_hotel`, которую ставит успешный вход (`browser.set_hotel_cookie`).
+после. Новичка, чей Welcome-тренинг не пройден, вход ведёт на его шаг, а не на
+«Обзор» (`welcome.entry_path`, spec 0118 §5).
+Помнить адрес своего отеля сотрудник не обязан — общий вход `/staff/login` ведёт
+туда по коду отеля (это slug тенанта) или по cookie `staff_hotel`, которую ставит
+успешный вход (`browser.set_hotel_cookie`).
 
 Цепочка `GET /staff/login` (порядок — контракт spec 0037 §3):
 
@@ -42,7 +44,7 @@ from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import STAFF_SESSION_COOKIE, StaffHotel
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import browser, team
+from hospitality.staff_portal import browser, cabinet_mark, team, welcome
 from hospitality.staff_portal.rendering import render_page
 
 router = APIRouter(tags=["staff-portal"])
@@ -53,22 +55,28 @@ _UNKNOWN_HOTEL = (
 )
 
 
-def _code_form(
+async def _code_form(
     *, hotel_code: str = "", error: str | None = None, status_code: int = 200
 ) -> Response:
     return browser.html_page(
-        render_page("hotel_code.html", hotel_code=hotel_code, error=error),
+        render_page(
+            "hotel_code.html",
+            # На сервере одного отеля общий вход — тоже его страница (spec 0115 §4).
+            app_mark=await cabinet_mark.hotel_page_mark(await staff_auth.sole_hotel()),
+            hotel_code=hotel_code,
+            error=error,
+        ),
         status_code=status_code,
     )
 
 
-def unknown_hotel(hotel_code: str) -> Response:
+async def unknown_hotel(hotel_code: str) -> Response:
     """404 неизвестного отеля — формой кода с ошибкой, а не JSON-конвертом:
     сюда попадают руками набранный адрес и ссылка с опечаткой (spec 0037 §3)."""
-    return _code_form(hotel_code=hotel_code, error=_UNKNOWN_HOTEL, status_code=404)
+    return await _code_form(hotel_code=hotel_code, error=_UNKNOWN_HOTEL, status_code=404)
 
 
-def _login_form(
+async def _login_form(
     hotel: StaffHotel,
     *,
     other_session: bool,
@@ -81,6 +89,7 @@ def _login_form(
         render_page(
             "login.html",
             tenant_name=hotel.name,
+            app_mark=await cabinet_mark.hotel_page_mark(hotel),
             action=browser.hotel_login_path(hotel.slug),
             other_session=other_session,
             staff_login=staff_login,
@@ -107,6 +116,13 @@ async def _live_session(request: Request) -> staff_auth.ActiveStaffUser | None:
     return await staff_auth.resolve_staff_session(token) if token else None
 
 
+async def _entry_path(session_token: str, tenant_slug: str) -> str:
+    """Куда ведёт свежий вход: в кабинет, а новичка — на его шаг (spec 0118 §5)."""
+    active = await staff_auth.resolve_staff_session(session_token)
+    staff = await staff_auth.load_staff_context(active, tenant_slug) if active else None
+    return f"/staff/{tenant_slug}" if staff is None else await welcome.entry_path(staff)
+
+
 @router.get("/login", response_class=HTMLResponse, summary="Общий вход: код отеля")
 async def hotel_code_page(request: Request) -> Response:
     """Один адрес входа для всех отелей (spec 0037 §3; цепочка — докстринг модуля).
@@ -117,16 +133,16 @@ async def hotel_code_page(request: Request) -> Response:
     hotel_code = request.query_params.get("hotel")
     if hotel_code is not None:
         if not hotel_code.strip():
-            return _code_form()
+            return await _code_form()
         hotel = await staff_auth.find_hotel(hotel_code.strip().lower())
         if hotel is None:
-            return unknown_hotel(hotel_code.strip())
+            return await unknown_hotel(hotel_code.strip())
         return _redirect(browser.hotel_login_path(hotel.slug))
     if request.query_params.get("change") != "1":
         hotel = await _remembered_hotel(request)
         if hotel is not None:
             return _redirect(browser.hotel_login_path(hotel.slug))
-    return _code_form()
+    return await _code_form()
 
 
 @router.post("/login", include_in_schema=False)
@@ -146,16 +162,14 @@ async def hotel_login_page(request: Request, tenant_slug: str) -> Response:
     логином»; без сессии признак ничего не меняет (spec 0037 §3)."""
     hotel = await staff_auth.find_hotel(tenant_slug)
     if hotel is None:
-        return unknown_hotel(tenant_slug)
+        return await unknown_hotel(tenant_slug)
     active = await _live_session(request)
-    if (
-        active is not None
-        and request.query_params.get("switch") != "1"
-        and await staff_auth.load_staff_context(active, hotel.slug) is not None
-    ):
-        return _redirect(f"/staff/{hotel.slug}")
+    if active is not None and request.query_params.get("switch") != "1":
+        staff = await staff_auth.load_staff_context(active, hotel.slug)
+        if staff is not None:
+            return _redirect(await welcome.entry_path(staff))
     # Галочка стоит по умолчанию (spec 0073 §2, #1443); на стойке её снимают.
-    return _login_form(hotel, other_session=active is not None, remember=True)
+    return await _login_form(hotel, other_session=active is not None, remember=True)
 
 
 @router.post(
@@ -178,7 +192,7 @@ async def hotel_login_submit(
         return browser.cross_origin_rejected(request)
     hotel = await staff_auth.find_hotel(tenant_slug)
     if hotel is None:
-        return unknown_hotel(tenant_slug)
+        return await unknown_hotel(tenant_slug)
     previous_token = request.cookies.get(STAFF_SESSION_COOKIE)
     remember_me = remember == "1"
     if not login.strip() or not password:
@@ -202,12 +216,12 @@ async def hotel_login_submit(
         else:
             if previous_token:
                 await staff_auth.logout(previous_token)
-            response = _redirect(f"/staff/{hotel.slug}")
+            response = _redirect(await _entry_path(grant.session_token, hotel.slug))
             browser.set_session_cookie(response, grant.session_token)
             browser.set_hotel_cookie(response, hotel.slug)
             browser.set_device_cookie(response, grant.device_token)
             return response
-    return _login_form(
+    return await _login_form(
         hotel,
         other_session=await _live_session(request) is not None,
         staff_login=login.strip(),
@@ -228,10 +242,13 @@ async def select_tenant(request: Request) -> Response:
         return _redirect("/staff/login")
     memberships = await staff_auth.list_memberships(active.user_id)
     if len(memberships) == 1:
-        return _redirect(f"/staff/{memberships[0].tenant_slug}")
+        staff = await staff_auth.load_staff_context(active, memberships[0].tenant_slug)
+        if staff is not None:
+            return _redirect(await welcome.entry_path(staff))
     return browser.html_page(
         render_page(
             "select_tenant.html",
+            app_mark=await cabinet_mark.hotel_page_mark(await staff_auth.sole_hotel()),
             display_name=active.display_name,
             memberships=[
                 {

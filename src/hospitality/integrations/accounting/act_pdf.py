@@ -26,7 +26,8 @@ from fpdf.fonts import FontFace
 from hospitality.integrations.accounting import act_form as form
 from hospitality.integrations.accounting.act_form import act_filename
 from hospitality.shared.pdf_fonts import FONT_FAMILY, add_noto_sans
-from hospitality.shared.ports.accounting import ActDocument, ActParty, ExportFile
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.documents import ActDocument, ActParty
 
 PDF_CONTENT_TYPE: Final = "application/pdf"
 _FAMILY: Final = FONT_FAMILY

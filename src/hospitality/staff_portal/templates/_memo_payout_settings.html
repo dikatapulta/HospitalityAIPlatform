@@ -1,0 +1,43 @@
+{# Карточка «Порядки подписи», выплаты, на «Шаблонах записок» (spec 0117 §3, #1894) — менеджеру,
+   при флаге выплат у отеля. Контекст payouts — memos_route_settings.payout_context. Контракт
+   static/memo_route_settings.js: форма — как у денежной записки (_memo_route_settings.html), вместо
+   списка шагов — [data-payout-list] (data-max) из порядков [data-payout-item] (data-key; поля
+   route_title и route_body, кто подаёт — галочки [data-route-author], свой список шагов steps,
+   [data-payout-delete]), [data-payout-add] и образец <template data-payout-blank>; цепочка payroll —
+   одна на все. «Сохранить порядки» — POST всех порядков, ответ — ключи порядков и шагов. #}
+{% import "_memo_route_rows.html" as rows %}
+{% macro payout_item(route) %}
+<fieldset class="memo-payout-item" data-payout-item data-key="{{ route.key }}">
+  <label>{{ payouts.texts.route_title }}
+    <input name="route_title" maxlength="{{ payouts.limits.route_title }}" value="{{ route.title }}" required>
+  </label>
+  <p class="hint">{{ payouts.texts.route_title_hint }}</p>
+  <label>{{ payouts.texts.route_body }}
+    <textarea name="route_body" rows="5" maxlength="{{ payouts.limits.route_body }}" required>{{ route.body }}</textarea>
+  </label>
+  {{ rows.people(payouts, payouts.texts.authors, route.authors, "data-route-author") }}
+  <h4>{{ payouts.texts.signing }}</h4>
+  {{ rows.route_list(payouts, "steps", route.steps, payouts.limits.steps, false) }}
+  <button type="button" class="btn btn-ghost" data-payout-delete>{{ payouts.texts.delete_route }}</button>
+</fieldset>
+{% endmacro %}
+<form class="card memo-block form memo-templates memo-deposit-settings" novalidate data-route-settings
+      data-kind="{{ payouts.kind }}" data-api="{{ payouts.api }}"
+      data-max-people="{{ payouts.limits.people }}" data-max-step-people="{{ payouts.limits.step_people }}"
+      data-max-authors="{{ payouts.limits.authors }}"
+      {% for key, text in payouts.messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h2 class="memo-title">{{ payouts.texts.heading }}</h2>
+  <h3>{{ payouts.texts.kind }}</h3>
+  <p>{{ payouts.texts.intro }}</p>
+  {% if payouts.warning %}<p class="hint hint-alert" data-route-warning data-until-saved>{{ payouts.warning }}</p>{% endif %}
+  <p class="hint">{{ payouts.texts.self }}</p>
+  <div class="memo-template-list" data-payout-list data-max="{{ payouts.limits.routes }}">
+    {% for route in payouts.routes %}{{ payout_item(route) }}{% endfor %}
+  </div>
+  <button type="button" class="btn btn-secondary" data-payout-add>{{ payouts.texts.add_route }}</button>
+  <template data-payout-blank>{{ payout_item(payouts.blank_route) }}</template>
+  <h3>{{ payouts.texts.after }}</h3>
+  <p class="hint">{{ payouts.texts.after_hint }}</p>
+  {{ rows.route_list(payouts, "payroll", payouts.payroll, payouts.limits.chain, true) }}
+  {{ rows.confirm(payouts) }}
+</form>

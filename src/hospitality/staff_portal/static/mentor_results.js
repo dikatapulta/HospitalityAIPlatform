@@ -1,4 +1,5 @@
-/* «Наставник» → «Итоги экзаменов»: «Назначить экзамен» и «Снять» (spec 0072 §3; #898).
+/* «Наставник» → «Итоги экзаменов»: «Назначить экзамен» и «Снять» (spec 0072 §3; #898) и
+ * «Итоги уроков» с тем же для «Урока дня» (spec 0114 §3): там темы «весь кодекс» нет.
  *
  * Форма шлёт JSON в POST {api}: chapters — номера отмеченных глав или null (весь кодекс),
  * service_keys — отмеченные службы или null (всем); «отметьте хотя бы одну» проверяется
@@ -52,7 +53,8 @@
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       if (busy) return;
-      var byChapters = form.querySelector('input[name="topic"]:checked').value === "chapters";
+      var topic = form.querySelector('input[name="topic"]:checked');  /* у урока — только главы */
+      var byChapters = !topic || topic.value === "chapters";
       var byServices = form.querySelector('input[name="audience"]:checked').value === "services";
       var chapters = byChapters ? checked("chapter").map(Number) : null;
       var services = byServices ? checked("service_keys") : null;

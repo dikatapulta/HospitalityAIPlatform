@@ -4,12 +4,20 @@
 бланками: без «Подготовить кассу», листа передачи, выдуманных сумм и пометки
 «демо». Возвраты стоят нулём, у «Сходится» есть возврат наличными. Включённое
 демо главнее — на staging страница остаётся демо целиком.
+
+Правки 18.12 (#1661): банки — Jusan, Halyk, Kaspi; в строках подписи вписывается
+имя; в поле суммы можно сложить, как в Excel. Разбор сложения (`handoverSum`
+в `static/demo_handover.js`) исполняет настоящий node, как `test_auth_script`:
+нет node — тест красный, а не пропущен.
 """
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 from collections.abc import Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
@@ -27,6 +35,18 @@ HOME = f"/staff/{HOTEL_SLUG}"
 HANDOVER = f"{HOME}/handover"
 NBSP = "\u00a0"
 ZERO = f"0,00{NBSP}тг"
+SCRIPT = Path(demo_handover.__file__).parent / "static" / "demo_handover.js"
+
+# Страницы нет (`[data-handover]` не найден) — скрипт выходит сразу, а функция
+# разбора остаётся в глобальной области. Ответ — сотые доли, null или "NaN".
+_HARNESS = """
+const fs = require("node:fs");
+const vm = require("node:vm");
+const page = { document: { querySelector: () => null } };
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), page);
+const sums = JSON.parse(process.argv[2]).map(([text, integer]) => page.handoverSum(text, integer));
+console.log(JSON.stringify(sums.map((v) => (Number.isNaN(v) ? "NaN" : v))));
+"""
 
 
 def _switches(monkeypatch: pytest.MonkeyPatch, *, demo: bool) -> Iterator[None]:
@@ -165,3 +185,56 @@ def test_blank_sheets_carry_no_amounts() -> None:
         assert set(sheet["counts"]) == set(sheet["sums"]) == {""}
         assert sheet["refund_card"] == sheet["refund_cash"] == ZERO
         assert sheet["problems"] == []
+
+
+async def test_banks_go_jusan_halyk_kaspi_and_names_are_fields(
+    client: AsyncClient, portal_hotel: PortalHotel, manual_only: None
+) -> None:
+    """#1661: на обоих бланках Jusan первым, Kaspi последним — и строки, и итог;
+    в каждой из трёх строк «Смену сдал» и «Смену принял» — поле имени, а черта
+    под подпись остаётся."""
+    await submit_login(client, portal_hotel.login)
+
+    page = (await client.get(HANDOVER)).text
+
+    assert 'data-calc="jusan halyk kaspi refund"' in page
+    assert 'data-calc="opera_jusan opera_halyk opera_kaspi "' in page
+    for sheet in re.findall(r"<article .*?</article>", page, re.S):
+        rows = re.findall(r'<th scope="row">(Jusan|Halyk|Kaspi)\b', sheet)
+        assert rows == ["Jusan", "Halyk", "Kaspi"]
+        for side in ("gave", "took"):
+            for number in (1, 2, 3):
+                assert f'data-in="{side}_{number}" data-kind="text" data-sign' in sheet
+        assert sheet.count('<span class="sheet-sign-blank">') == 6
+        assert sheet.count("<span>ФИО</span><span>подпись</span>") == 6
+
+
+@pytest.mark.parametrize(
+    ("text", "integer", "expected"),
+    [
+        ("100+37", True, 13_700),  # 100 купюр и ещё 37 — слово основателя
+        ("100+37", False, 13_700),
+        ("100 + 37 - 2", False, 13_500),
+        ("1,5+2", False, 350),
+        ("0.25+1,75", False, 200),
+        (f"484{NBSP}667,19 тг", False, 48_466_719),  # число, уже записанное бланком
+        ("", False, None),
+        ("100++", False, "NaN"),
+        ("100+", False, "NaN"),
+        ("+100", False, "NaN"),
+        ("10к+5", False, "NaN"),
+        ("100*2", False, "NaN"),
+        ("1,5", True, "NaN"),  # купюры — целые
+        ("5-10", True, "NaN"),  # меньше нуля
+        ("1,555", False, "NaN"),
+    ],
+)
+def test_field_adds_up_like_excel(text: str, integer: bool, expected: int | str | None) -> None:
+    cases = json.dumps([[text, integer]])
+
+    done = subprocess.run(
+        ["node", "-e", _HARNESS, str(SCRIPT), cases], capture_output=True, text=True, timeout=30
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [expected]

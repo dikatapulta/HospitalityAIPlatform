@@ -22,7 +22,7 @@ from hospitality.platform import staff_auth, staff_password_reset
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import browser
+from hospitality.staff_portal import browser, cabinet_mark
 from hospitality.staff_portal.rendering import render_page
 
 logger = get_logger(module=__name__)
@@ -36,7 +36,7 @@ def _invalid_page() -> Response:
     return browser.html_page(render_page("reset_invalid.html"), status_code=410)
 
 
-def _form_page(
+async def _form_page(
     invitation: staff_password_reset.PasswordResetInvitation,
     token: str,
     *,
@@ -49,6 +49,7 @@ def _form_page(
             display_name=invitation.display_name,
             staff_login=invitation.login,
             tenant_name=invitation.tenant_name,
+            app_mark=await cabinet_mark.slug_page_mark(invitation.tenant_slug),
             tenant_slug=invitation.tenant_slug,
             action=f"/staff/reset/{token}",
             error=error,
@@ -62,7 +63,7 @@ async def reset_page(token: str) -> Response:
     invitation = await staff_password_reset.describe_password_reset(token)
     if invitation is None:
         return _invalid_page()
-    return _form_page(invitation, token)
+    return await _form_page(invitation, token)
 
 
 @router.post("/{token}", response_class=HTMLResponse, summary="Сохранить новый пароль и войти")
@@ -78,13 +79,13 @@ async def reset_submit(
     if invitation is None:
         return _invalid_page()
     if not password:
-        return _form_page(invitation, token, error="Введите пароль.", status_code=422)
+        return await _form_page(invitation, token, error="Введите пароль.", status_code=422)
     try:
         accepted = await staff_password_reset.accept_password_reset(token, password=password)
     except AppError as error:
         if error.code == staff_password_reset.ERR_AUTH_RESET_INVALID:
             return _invalid_page()
-        return _form_page(
+        return await _form_page(
             invitation,
             token,
             error=browser.AUTH_ERROR_MESSAGES.get(
@@ -114,6 +115,7 @@ async def reset_submit(
             render_page(
                 "reset_done.html",
                 tenant_name=invitation.tenant_name,
+                app_mark=await cabinet_mark.slug_page_mark(invitation.tenant_slug),
                 staff_login=accepted.login,
                 login_url=browser.hotel_login_path(accepted.tenant_slug),
                 reason=browser.AUTH_ERROR_MESSAGES.get(error.code),

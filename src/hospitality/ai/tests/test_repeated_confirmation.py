@@ -150,3 +150,35 @@ def test_guest_message_last_in_history_is_not_a_repeat() -> None:
     ]
     assert not asked_just_before(history, QUESTION)
     assert not asked_just_before([LlmMessage(role="assistant", content="?")], "?")
+
+
+@pytest.mark.usefixtures("service_requests_enabled")
+async def test_other_verdict_is_not_classified_again_on_the_same_reply(
+    demo_tenant: uuid.UUID,
+) -> None:
+    """Вердикт `other` хода подтверждения — окончательный для этой реплики (#861).
+
+    Модель на новом запросе снова предлагает то же действие с тем же вопросом, и
+    вопрос — последнее исходящее. Второй вызов классификатора на ту же реплику —
+    лишние деньги и второй вердикт, который мог бы разойтись с первым (`confirm`):
+    действие исполнилось бы на реплике, которую гейт уже не признал согласием.
+    """
+    provider = ScriptedLlmProvider(
+        [
+            MockTurn(tool_calls=[_verdict("other")]),
+            MockTurn(tool_calls=[_request_call()]),
+            MockTurn(tool_calls=[_verdict("confirm", "Готово.")]),
+        ]
+    )
+    pending = PendingAction(tool_name="create_service_request", arguments=_request_call().arguments)
+    with tenant_context(demo_tenant):
+        turn = await orchestrator.handle_message(
+            message="а сколько это займёт?",
+            history=_history(QUESTION),
+            pending_action=pending,
+            provider=provider,
+        )
+        assert turn.kind is TurnKind.AWAITING_CONFIRMATION
+        assert turn.reply_text == QUESTION
+        assert await _request_total() == 0
+    assert len(provider.calls) == 2

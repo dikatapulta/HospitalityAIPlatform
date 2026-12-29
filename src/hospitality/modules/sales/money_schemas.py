@@ -203,6 +203,7 @@ class AllocationRead(BaseModel):
 
 
 class HintReason(enum.StrEnum):
+    PAYMENT_LINK = "payment_link"  # заплатили по ссылке этой вехи
     INVOICE_NUMBER = "invoice_number"  # номер счёта вехи — в назначении платежа
     PAYER_AND_AMOUNT = "payer_and_amount"  # БИН/ИИН плательщика сделки и точная сумма
 

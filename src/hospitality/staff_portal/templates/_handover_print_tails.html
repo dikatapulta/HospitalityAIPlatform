@@ -1,0 +1,20 @@
+{# Лист хвостов (spec 0103 §8, #1563): открытые хвосты по номерам — запас на обрыв сети;
+   пустая графа — для отметки рукой. Контекст tails — handover_print.tails_sheet; строк бывает
+   больше страницы: шапка таблицы повторяется, строка не рвётся (static/handover_print.css). #}
+<article class="hp-paper hp-tails" aria-label="Лист хвостов">
+  {{ plates(tails.plates) }}
+  <h1 class="hp-title">ЛИСТ ХВОСТОВ</h1>
+  <p class="hp-subtitle">Открытые хвосты по номерам на {{ tails.moment }}</p>
+  {% if tails.rows %}
+  <table class="hp-table hp-list hp-tail-list">
+    <thead><tr><th scope="col">№</th><th scope="col">НОМЕР</th><th scope="col">ВИД</th><th scope="col" class="num">СУММА</th><th scope="col">СУТЬ</th><th scope="col">ЗАПИСАН</th><th scope="col">ОТМЕТКА</th></tr></thead>
+    <tbody>
+      {% for row in tails.rows %}
+      <tr><td>{{ loop.index }}</td><th scope="row">{{ row.rooms }}</th><td>{{ row.kind }}</td><td class="num">{{ row.money }}</td><td>{{ row.text }}{% if row.departed %} <strong>(гость выехал)</strong>{% endif %}</td><td>{{ row.created }}</td><td></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if tails.totals %}<p class="hp-totals">Итого открыто: {{ tails.totals }}</p>{% endif %}
+  {% else %}<p class="hp-empty">Открытых хвостов нет.</p>{% endif %}
+  <p class="hp-footer">{{ tails.footer }}</p>
+</article>

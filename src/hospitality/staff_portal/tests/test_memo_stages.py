@@ -87,13 +87,13 @@ async def test_manager_sets_stage_and_draft_shows_it(
     assert form.count("data-person-required") == 1  # и плашка у него без «Убрать»
     # Поиск по должности или имени (#1368): поле, подсказка, у каждой строки — данные для
     # поиска строчными, «ё» как «е»; должность — основной строкой, имя — под ней.
-    assert f'placeholder="{recipient["search"]}"' in form and recipient["all"] in form
+    assert f'placeholder="{recipient["search"]}"' in form and recipient["hint"] in form
     assert recipient["none"] in form and "data-people-chips" in form
     assert form.count('data-search="') == 2
     assert 'data-search="начальник приемной дана заместитель"' in form
     assert "<span data-person-main>Начальник приёмной</span>" in form
     assert 'class="memo-signer-sub" data-person-sub>Дана Заместитель</small>' in form
-    assert "memo_people_search.js?v=" in form
+    assert "memo_people_search.js?v=" in form and "memo_picker.js?v=" in form
     created = await author.post(
         f"{API}/drafts",
         json={"title": TITLE, "body": "Текст.", "recipient_ids": [str(deputy_id)]},

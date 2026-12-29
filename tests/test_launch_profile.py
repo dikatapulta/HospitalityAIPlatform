@@ -57,6 +57,7 @@ from hospitality.shared.staging_features import STAGING_SECTION_MODELS
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.memos_format_api import get_memo_format_provider
 from hospitality.staff_portal.mentor_api import get_mentor_providers
+from hospitality.staff_portal.sales_draft_api import get_sales_draft_provider
 from hospitality.staff_portal.tests.conftest import (  # noqa: F401  (фикстуры для pytest)
     HOTEL_SLUG,
     PortalHotel,
@@ -191,7 +192,12 @@ def _copy_app() -> FastAPI:
     """Приложение профиля с Fake-моделями: платных и сетевых вызовов нет."""
     app = create_app()
     app.dependency_overrides[get_mentor_providers] = lambda: providers()
-    for dependency in (get_web_llm_provider, get_orchestrator_provider, get_memo_format_provider):
+    for dependency in (
+        get_web_llm_provider,
+        get_orchestrator_provider,
+        get_memo_format_provider,
+        get_sales_draft_provider,
+    ):
         app.dependency_overrides[dependency] = lambda: ScriptedLlmProvider([])
     return app
 

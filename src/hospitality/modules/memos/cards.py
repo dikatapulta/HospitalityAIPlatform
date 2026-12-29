@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy import select
@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.banquet_store import snapshot_read
 from hospitality.modules.memos.codec import (
     ACTION_ACKNOWLEDGE,
     ACTION_REJECT,
@@ -34,11 +35,12 @@ from hospitality.modules.memos.codec import (
     ack_proof,
     answer_text,
     comment,
+    drawing,
+    memo_form,
     memo_title,
     proof,
     question_text,
     sealed_subject,
-    strokes,
     subject,
 )
 from hospitality.modules.memos.deposit import is_deposit, step_action
@@ -52,6 +54,10 @@ from hospitality.modules.memos.editions import (
     revision_note,
     revision_proof,
 )
+from hospitality.modules.memos.execution_models import MemoExecution
+from hospitality.modules.memos.execution_read import read_execution
+from hospitality.modules.memos.execution_state import Progress, mark_proof, progress
+from hospitality.modules.memos.executors import StepPeople
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -61,6 +67,9 @@ from hospitality.modules.memos.models import (
     SignatureResponse,
     SignatureRole,
 )
+from hospitality.modules.memos.payment_route import is_route_step
+from hospitality.modules.memos.payout_route import is_payout_form
+from hospitality.modules.memos.proofs import proof_fields, proof_keys
 from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.modules.memos.revision_schemas import MemoRevisionRead
 from hospitality.modules.memos.route import route_of, step_reminded_at, waiting_since
@@ -70,9 +79,8 @@ from hospitality.platform.staff_confirm import (
     ConfirmationProof,
     ConfirmationSubject,
     ProofStatus,
-    verify_proof,
 )
-from hospitality.platform.staff_passkey_history import PasskeyHistory, passkey_history
+from hospitality.platform.staff_passkey_history import PasskeyHistory
 from hospitality.shared.logging import get_logger
 
 logger = get_logger(module=__name__)
@@ -98,16 +106,31 @@ class OpenedCard:
     revision_proofs: tuple[ConfirmationProof | None, ...] = ()
     # Предмет, запечатанный с доказательством строки листа (sec#35); у старых строк — None.
     sealed_subjects: tuple[ConfirmationSubject | None, ...] = ()
+    # Исполнение денежной записки (spec 0117 §5): свёртка отметок, их доказательства и люди
+    # шагов по нынешней настройке (в архиве — пусто).
+    executions: Progress | None = None
+    execution_proofs: tuple[ConfirmationProof, ...] = ()
+    executors: StepPeople = field(default_factory=dict)
 
 
 def summary_fields(
-    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion] = ()
+    memo: Memo,
+    rows: Iterable[MemoSignature],
+    questions: Iterable[MemoQuestion] = (),
+    marks: Sequence[MemoExecution] = (),
+    *,
+    as_executor: bool = False,
 ) -> dict[str, object]:
-    """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1);
-    с какого времени ждёт — по листу и открытому вопросу (§14.1)."""
+    """Строка реестра; «Кому» записки — получатели последнего этапа маршрута (§5.1): шаги
+    порядка (главный бухгалтер, spec 0117 §4) — не адресат, пока до них был хоть один этап;
+    с какого времени ждёт — по листу и открытому вопросу (§14.1), а исполнителя (`as_executor`) —
+    с открытия его шага (spec 0117 §5)."""
     rows = list(rows)
+    form = memo_form(memo)
+    executing = progress(memo, marks)
     route = route_of(rows)
-    last = route[-1].stage if route else None
+    staged = [stop for stop in route if not is_route_step(stop.stage)] or route
+    last = staged[-1].stage if staged else None
     return {
         "id": memo.id,
         "kind": memo.kind,
@@ -121,9 +144,18 @@ def summary_fields(
         "updated_at": memo.updated_at,
         "current_stage": memo.current_stage,
         "recipient_ids": [stop.user_id for stop in route],
-        "final_recipient_ids": [stop.user_id for stop in route if stop.stage == last],
-        "waiting_since": waiting_since(memo, rows, questions),
+        "final_recipient_ids": [stop.user_id for stop in staged if stop.stage == last],
+        "waiting_since": (
+            executing.since
+            if as_executor and executing is not None
+            else waiting_since(memo, rows, questions)
+        ),
         "template_key": memo.template_key,
+        "payment_method": form.method if form is not None else None,
+        "payout": is_payout_form(form),
+        "route_kind": form.kind if form is not None else None,
+        "route_titles": {step.stage: step.title for step in form.steps} if form is not None else {},
+        "execution": executing.summary() if executing is not None else None,
     }
 
 
@@ -167,7 +199,7 @@ async def signature_samples(
     )
     return {
         sample.id: SignatureSampleRead(
-            id=sample.id, strokes=strokes(sample), created_at=sample.created_at
+            id=sample.id, drawing=drawing(sample), created_at=sample.created_at
         )
         for sample in samples
     }
@@ -184,11 +216,16 @@ def open_card(
     acks: Iterable[MemoAcknowledgement] = (),
     opened: Mapping[uuid.UUID, datetime] | None = None,
     revisions: Sequence[MemoRevision] = (),
+    executions: Sequence[MemoExecution] = (),
+    executors: StepPeople | None = None,
+    replaced_by: str | None = None,
 ) -> OpenedCard:
     """`acks` — лист ознакомления по id сотрудника; `opened` — первое открытие записки
     каждым (журнал просмотров) — «открыл, не отметил» (§13.5); в архиве его нет. Вложения
     читает вызывающий (`attachments.read_attachments`) — сумма от байтов хранилища, а сборка
-    карточки остаётся без ввода-вывода. `revisions` — редакции 2… (`editions.revision_rows`)."""
+    карточки остаётся без ввода-вывода. `revisions` — редакции 2… (`editions.revision_rows`),
+    `executions` — отметки исполнения (`execution_state.execution_rows`), `replaced_by` — номер
+    записки, отправленной взамен этой (`replacing.py`)."""
     questions = list(questions)
     ack_list = list(acks)
     frame = Frame(route_of(rows), [row.user_id for row in ack_list], attachments)
@@ -197,6 +234,9 @@ def open_card(
     intact = chain_intact(memo, chain)
     if not intact:
         logger.warning("memo_content_changed_after_send", memo_id=str(memo.id))
+    executing = progress(memo, executions)
+    if executing is not None and not executing.intact:
+        logger.warning("memo_execution_history_changed", memo_id=str(memo.id))
     return OpenedCard(
         memo=memo,
         rows=rows,
@@ -212,69 +252,46 @@ def open_card(
         revision_proofs=tuple(
             revision_proof(edition.row) if edition.row is not None else None for edition in chain
         ),
+        executions=executing,
+        execution_proofs=tuple(mark_proof(row) for row in executing.rows) if executing else (),
+        executors=executors or {},
         fields={
-            **summary_fields(memo, rows, questions),
+            **summary_fields(memo, rows, questions, executions),
             "body": latest.body,
             "based_on_id": memo.based_on_id,
             "based_on_number": based_on_number,
+            "replaced_by_number": replaced_by,
             "demand_id": memo.demand_id,
             "submitted_at": memo.submitted_at,
             "decided_at": memo.decided_at,
             "withdrawn_at": memo.withdrawn_at,
             "questions": read_questions(questions),
             "attachments": list(attachments),
+            "attachments_count": len(attachments),
             "monetary": memo.monetary,
             "content_intact": intact,
             "ack_service_keys": list(memo.ack_service_keys),
             "ack_user_ids": list(memo.ack_user_ids),
             "ack_reminded_at": memo.ack_reminded_at,
-            "reminded_at": step_reminded_at(memo, rows, questions),
+            "reminded_at": step_reminded_at(
+                memo, rows, questions, executing.since if executing is not None else None
+            ),
             "deposit": latest.deposit,
             "revision": latest.number,
+            # Черновику банкета и записки соседних мест дочитывает `reading.get_memo`.
+            "banquet": snapshot_read(memo_form(memo)),
         },
     )
 
 
-def proof_key_ids(proofs: Iterable[ConfirmationProof | None]) -> set[uuid.UUID]:
-    return {
-        stored.passkey_id
-        for stored in proofs
-        if stored is not None and stored.passkey_id is not None
-    }
-
-
-async def proof_keys(
-    proofs: Iterable[ConfirmationProof | None],
-) -> dict[uuid.UUID, PasskeyHistory]:
-    """История ключей этих доказательств одним запросом."""
-    return await passkey_history(proof_key_ids(proofs))
-
-
 def card_proofs(card: OpenedCard) -> list[ConfirmationProof | None]:
-    """Доказательства обоих листов записки и подтверждения редакций."""
-    return [*card.proofs, *card.ack_proofs, *card.revision_proofs]
+    """Доказательства обоих листов записки, подтверждения редакций и отметок исполнения."""
+    return [*card.proofs, *card.ack_proofs, *card.revision_proofs, *card.execution_proofs]
 
 
 async def key_histories(cards: Iterable[OpenedCard]) -> dict[uuid.UUID, PasskeyHistory]:
     """История ключей всех листов одним запросом."""
     return await proof_keys(stored for card in cards for stored in card_proofs(card))
-
-
-async def proof_fields(
-    confirmed: ConfirmationSubject,
-    stored: ConfirmationProof,
-    signer_user_id: uuid.UUID,
-    keys: dict[uuid.UUID, PasskeyHistory],
-) -> dict[str, object]:
-    """Сходится ли доказательство и что о пароле и ключе обязан назвать показ (§4) — одно
-    у строки листа подписей и у выгрузки архива (spec 0088 §5)."""
-    key = keys.get(stored.passkey_id) if stored.passkey_id else None
-    return {
-        "proof_status": await verify_proof(confirmed, stored, signer_user_id=signer_user_id),
-        "password_reset_at": stored.password_reset_at,
-        "key_reset_revoked_at": key.reset_revoked_at if key else None,
-        "key_bound_after_reset_at": key.bound_after_reset_at if key else None,
-    }
 
 
 async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -> dict[str, object]:
@@ -300,6 +317,14 @@ async def signed_card(card: OpenedCard, keys: dict[uuid.UUID, PasskeyHistory]) -
         "signatures": signatures,
         "acknowledgements": acknowledgements,
         "revisions": revisions,
+        "execution": await read_execution(
+            card.memo,
+            card.memo_hash,
+            card.executions,
+            card.execution_proofs,
+            keys,
+            card.executors,
+        ),
     }
 
 

@@ -1,0 +1,64 @@
+# Нагрузочный стенд (#1753) — поверх docker-compose.staging.yml: те же образ, команды,
+# пределы памяти и процессора, что у копии отеля. Запуск — только `ops/load/run.sh`
+# (он задаёт проект `necturn-load`, файл переменных и порядок шагов).
+#
+# Отличия от копии — ровно то, без чего стенд был бы платным или не локальным:
+# - модель подставная (`fake_model.py`: app и worker), ключей провайдеров в контейнерах нет;
+# - Telegram — поддельный Bot API (`fake_telegram.py`), пуш — Fake;
+# - антивирус — Fake: ClamAV держит до 3 ГБ, это вся память docker на Mac;
+# - база и файлы — тома в памяти (tmpfs): стенд одноразовый, данные гаснут с контейнерами.
+x-load-env: &load-env
+  ANTHROPIC_API_KEY: ""
+  OPENAI_API_KEY: ""
+  SENTRY_DSN: ""
+  SENTRY_ENVIRONMENT: load
+  ENABLE_SERVICE_REQUESTS: "true"
+  ENABLE_GUEST_REQUEST_PHOTOS: "true"
+  VIRUS_SCAN_BACKEND: fake
+  STAFF_PUSH_BACKEND: fake
+  TELEGRAM_BOT_TOKEN: "100000:load-stand"
+  TELEGRAM_STAFF_CHAT_ID: "-1001"
+  TELEGRAM_API_BASE_URL: http://telegram:8081
+  PUBLIC_BASE_URL: http://app:8000
+  TRUSTED_PROXY_IPS: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+  LOAD_TRACEMALLOC: ${LOAD_TRACEMALLOC:-0}  # счёт памяти по строкам кода — load_app.py
+
+services:
+  app:
+    image: necturn-load-app:local
+    command: ["uvicorn", "ops.load.load_app:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    volumes:
+      - ../load:/app/ops/load:ro
+      - ${LOAD_OUT:?LOAD_OUT задаёт run.sh}:/load-out
+    ports:
+      - "127.0.0.1:${LOAD_APP_PORT:-18080}:8000"
+    environment: *load-env
+
+  worker:
+    image: necturn-load-app:local
+    command: ["python", "-m", "ops.load.load_worker"]
+    volumes:
+      - ../load:/app/ops/load:ro
+    environment: *load-env
+
+  telegram:
+    image: necturn-load-app:local
+    command: ["uvicorn", "ops.load.fake_telegram:app", "--host", "0.0.0.0", "--port", "8081"]
+    volumes:
+      - ../load:/app/ops/load:ro
+    mem_limit: 256m
+    cpus: 0.5
+
+  loadclient:
+    image: necturn-load-app:local
+    profiles: ["client"]
+    entrypoint: ["python", "-m", "ops.load.client"]
+    volumes:
+      - ../load:/app/ops/load:ro
+      - ${LOAD_OUT:?LOAD_OUT задаёт run.sh}:/load-out
+
+volumes:
+  db_data:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1g"}
+  files_data:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=256m,uid=10001,gid=10001,mode=0700"}

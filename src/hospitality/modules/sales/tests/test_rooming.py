@@ -208,10 +208,11 @@ async def test_upload_versions_diff_and_pms_marks(hotel: Hotel) -> None:
         against_first = await sales_api.get_rooming_diff(hotel.rooms, group.id, 2, against=1)
         card = await sales_api.get_group(hotel.rooms, group.id)
     assert old_row.value.code == sales_api.ERR_SALES_INVALID_TRANSITION
-    # Тот же гость с теми же датами — уже в PMS; сменивший даты и новые — без отметки.
+    # Тот же гость с теми же датами — уже в PMS; сменившего даты правят в PMS руками; Кузнецов
+    # заменил того, кого PMS не приняла, — он новый.
     assert {row.last_name: row.pms_status for row in v2.rows} == {
         "Иванов": sales_api.PmsRowStatus.ACCEPTED,
-        "Петров": None,
+        "Петров": sales_api.PmsRowStatus.MANUAL,
         "Кузнецов": None,
         "Орлова": None,
     }

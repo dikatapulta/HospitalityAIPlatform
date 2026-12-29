@@ -39,7 +39,9 @@ from tests.test_staff_auth import RECEPTION, create_staff_user, unique_login
 SAME_ORIGIN = {"origin": "https://test"}
 API = f"/staff/{HOTEL_SLUG}/api"
 CHANGES_PAGE = f"/staff/{HOTEL_SLUG}/changes"
-_ROW = re.compile(r"<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>([^<]*)</td></tr>")
+_ROW = re.compile(
+    r'<tr tabindex="0"><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>([^<]*)</td></tr>'
+)
 
 
 def _subjects(page: str) -> list[str]:
@@ -318,7 +320,7 @@ async def test_changes_page_filters_by_hotel_day_login_and_action(
     by_other = (
         await client.get(CHANGES_PAGE, params={"day": "2026-10-16", "login": other_login})
     ).text
-    assert by_other.count("<tr><td>") == 2
+    assert by_other.count('<tr tabindex="0"><td>') == 2
     assert "с оговоркой" not in by_other
 
 
@@ -339,10 +341,10 @@ async def test_changes_page_paginates_by_200(
     await submit_login(client, portal_hotel.login)
 
     first = (await client.get(CHANGES_PAGE)).text
-    assert first.count("<tr><td>") == changes.PAGE_SIZE
+    assert first.count('<tr tabindex="0"><td>') == changes.PAGE_SIZE
     assert "Показать более ранние" in first
     rest = (await client.get(CHANGES_PAGE, params={"offset": str(changes.PAGE_SIZE)})).text
-    assert rest.count("<tr><td>") == 1
+    assert rest.count('<tr tabindex="0"><td>') == 1
     assert "Показать более ранние" not in rest
 
 

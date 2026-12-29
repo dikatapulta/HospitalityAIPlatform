@@ -28,6 +28,7 @@ from hospitality.modules.memos.cards import (
 )
 from hospitality.modules.memos.editions import revision_rows
 from hospitality.modules.memos.evidence import key_records, memo_evidence
+from hospitality.modules.memos.execution_state import execution_rows
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -36,6 +37,7 @@ from hospitality.modules.memos.models import (
     MemoSignature,
     MemoStatus,
 )
+from hospitality.modules.memos.replacing import replaced_by
 from hospitality.modules.memos.schemas import ArchivedMemo, MonthArchive, UnfinishedMemo
 from hospitality.modules.memos.selection_schemas import ArchiveSelection
 from hospitality.shared.db import session_scope
@@ -147,8 +149,10 @@ async def _open_cards(
             select(Memo.id, Memo.number).where(Memo.id.in_(based_on))
         )
     }
+    replacements = await replaced_by(session, by_id)
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
     revisions = await revision_rows(session, by_id)
+    executions = await execution_rows(session, by_id)
     cards: list[OpenedCard] = []
     for memo in by_id.values():
         based_on_number = numbers.get(memo.based_on_id) if memo.based_on_id else None
@@ -163,6 +167,8 @@ async def _open_cards(
                 acks=acks[memo.id],
                 attachments=await read_attachments(attached[memo.id]),
                 revisions=revisions[memo.id],
+                executions=executions[memo.id],
+                replaced_by=replacements.get(memo.id),
             )
         except AppError:
             # Нечитаемая запись или её вложение отказывает весь файл (ERR-FILES-005, -006)

@@ -1,5 +1,6 @@
-"""JSON-действия денег «Продаж» (spec 0107 §4, #1642): вехи, поступления, распределение
-и подтверждение оплаты человеком; зовут `static/sales.js` и окно `static/memo_confirm.js`.
+"""JSON-действия денег «Продаж» (spec 0107 §4, #1642): вехи, ссылка на оплату и возврат по ней
+(spec 0100 §6, #1528), поступления, распределение и подтверждение оплаты человеком; зовут
+`static/sales.js` и окно `static/memo_confirm.js`.
 
 Канон — `sales_api.py`: CSRF-щит и отметка (`sales.action`), тело — схема границы модуля.
 Полномочие проверяет модуль: видит, но не вправе — 403 ERR-SALES-006; распределено больше
@@ -7,12 +8,14 @@
 042, подтверждённое не снимается — 043. «Подтвердить оплату» — окно подтверждения действия
 под именем, тот же путь, что у закрытия месяца табеля (`timesheet_month_api.py`): `begin`
 отдаёт вызов, `complete` принимает ключ устройства или пароль (ERR-AUTH-017, бюджет — 006).
+Тем же окном на поступлении от ссылки — «Вернуть клиенту» и «Повторить возврат»: провайдер
+деньги не вернул — ответ 200 `not_refunded`, веха возврата записана.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import Final, Literal
+from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -50,14 +53,35 @@ class ConfirmIntent(BaseModel):
     allocation_ids: tuple[uuid.UUID, ...] = Field(min_length=1, max_length=20)
 
 
+class RefundIntent(sales_api.LinkRefundCreate):
+    """«Вернуть клиенту» по ссылке: сумма и номер записки."""
+
+    kind: Literal["refund"]
+
+
+class RefundRetryIntent(sales_api.LinkRefundRetry):
+    """«Повторить возврат»: веха возврата, который провайдер не подтвердил."""
+
+    kind: Literal["refund_retry"]
+
+
+Intent = Annotated[ConfirmIntent | RefundIntent | RefundRetryIntent, Field(discriminator="kind")]
+
+
 class BeginBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    intent: ConfirmIntent
+    intent: Intent
 
 
 class CompleteBody(ConfirmAnswer):
-    intent: ConfirmIntent
+    intent: Intent
+
+
+def _parts(receipt_id: uuid.UUID, intent: ConfirmIntent) -> sales_api.AllocationConfirm:
+    return sales_api.AllocationConfirm(
+        receipt_id=receipt_id, allocation_ids=tuple(dict.fromkeys(intent.allocation_ids))
+    )
 
 
 def _answer(
@@ -100,6 +124,23 @@ async def waive_sales_payment(
 ) -> dict[str, bool]:
     _, _, actor = await sales.action(request)
     await sales_api.continue_without_full_payment(actor, payment_id, body)
+    return _OK
+
+
+@router.post(
+    "/sales/payments/{payment_id}/link", summary="Продажи: ссылка на оплату вехи (spec 0100 §6)"
+)
+async def issue_sales_payment_link(request: Request, payment_id: uuid.UUID) -> dict[str, bool]:
+    _, _, actor = await sales.action(request)
+    await sales_api.issue_payment_link(actor, payment_id)
+    return _OK
+
+
+@router.post("/sales/payment-links/{link_id}/revoke", summary="Продажи: отозвать ссылку на оплату")
+async def revoke_sales_payment_link(request: Request, link_id: uuid.UUID) -> dict[str, bool]:
+    """Провайдер не отозвал — тоже 200: карточка скажет, что ссылка ещё действует."""
+    _, _, actor = await sales.action(request)
+    await sales_api.revoke_payment_link(actor, link_id)
     return _OK
 
 
@@ -157,29 +198,30 @@ async def mark_sales_receipts_different(
 
 @router.post(
     "/sales/receipts/{receipt_id}/begin",
-    summary="Продажи: подтвердить оплату — окно подтверждения",
+    summary="Продажи: подтвердить оплату или вернуть по ссылке — окно подтверждения",
 )
 async def begin_confirm_sales_payment(
     request: Request, receipt_id: uuid.UUID, body: BeginBody
 ) -> dict[str, str | None]:
     staff, _, _ = await sales.action(request)
-    data = sales_api.AllocationConfirm(
-        receipt_id=receipt_id, allocation_ids=tuple(dict.fromkeys(body.intent.allocation_ids))
-    )
-    started = await sales_api.begin_confirm_allocation(staff, data)
+    if isinstance(body.intent, ConfirmIntent):
+        started = await sales_api.begin_confirm_allocation(staff, _parts(receipt_id, body.intent))
+    else:
+        started = await sales_api.begin_link_refund(staff, receipt_id, body.intent)
     return {"challenge_id": started.challenge_id, "options": started.options_json}
 
 
 @router.post(
     "/sales/receipts/{receipt_id}/complete",
-    summary="Продажи: подтвердить оплату — ключ устройства или пароль",
+    summary="Продажи: подтвердить оплату или вернуть по ссылке — ключ устройства или пароль",
 )
 async def complete_confirm_sales_payment(
     request: Request, receipt_id: uuid.UUID, body: CompleteBody
 ) -> dict[str, str]:
     staff, _, _ = await sales.action(request)
-    data = sales_api.AllocationConfirm(
-        receipt_id=receipt_id, allocation_ids=tuple(dict.fromkeys(body.intent.allocation_ids))
-    )
-    await sales_api.confirm_allocation(staff, data, _answer(request, body))
-    return {"status": "confirmed"}
+    answer = _answer(request, body)
+    if isinstance(body.intent, ConfirmIntent):
+        await sales_api.confirm_allocation(staff, _parts(receipt_id, body.intent), answer)
+        return {"status": "confirmed"}
+    result = await sales_api.refund_by_link(staff, receipt_id, body.intent, answer)
+    return {"status": "refunded" if result.refunded else "not_refunded"}

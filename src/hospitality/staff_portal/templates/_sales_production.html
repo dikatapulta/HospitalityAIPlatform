@@ -1,0 +1,17 @@
+{# Вкладка «Обзор»: «Сегменты: выручка номеров по Opera» и сверка плана (spec 0100 §2, #1522).
+   Контекст — sales_pms_view.production_section (production). #}
+<section class="card page-section" id="production">
+  <h2 class="section-title">{{ production.title }}</h2>
+  {% if production.report.training %}<p class="card notice notice-warn" role="note">{{ production.report.training }}</p>{% endif %}
+  {% for line in production.lines %}<p>{{ line }}</p>{% endfor %}
+  {% for table in production.tables %}
+  <h3 class="sales-sub">{{ table.title }}</h3>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col"></th><th scope="col">Ночей</th><th scope="col">Выручка</th><th scope="col">Средняя цена ночи</th><th scope="col">Доля, %</th></tr></thead>
+      <tbody>{% for row in table.rows %}<tr><td>{{ row.label }}</td><td>{{ row.nights }}</td><td>{{ row.revenue }}</td><td>{{ row.rate }}</td><td>{{ row.share }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% endfor %}
+  {% if production.report.stale %}<p class="card notice notice-warn" role="note">{{ production.report.text }}</p>{% else %}<p class="hint">{{ production.report.text }}</p>{% endif %}
+</section>

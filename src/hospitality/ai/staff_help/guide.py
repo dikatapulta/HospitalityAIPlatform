@@ -11,8 +11,12 @@
     Текст статьи…
 
 `section` — когда статья видна модели: `memos` — у отеля включены служебные записки
-(`TenantConfig.memos_enabled`), `push` — на деплойменте настроен пуш (иначе пункта
-«Уведомления» нет), `always` — всегда. Справку о выключенном разделе модель не видит.
+(`TenantConfig.memos_enabled`), `memo_routes` — ещё и порядок денежной записки
+(`memo_routes_enabled`, spec 0117), `memo_payouts` — записки о выплатах
+(`memo_payout_routes_enabled`), `memo_banquets` — записки банкета (тот же флаг и заданные порядки
+банкета), `welcome` — Welcome-тренинг (`mentor_welcome_enabled`,
+spec 0118), `push` — на деплойменте настроен пуш (иначе пункта «Уведомления» нет),
+`always` — всегда. Справку о выключенном разделе модель не видит.
 `pages` — ключи каталога, которые статья предлагает показать; каждый обязан быть в
 каталоге (тест). Справка версионируется с кодом: новая статья — новый файл.
 """
@@ -27,6 +31,7 @@ from pathlib import Path
 from typing import Final
 
 from hospitality.platform.config import TenantConfig
+from hospitality.platform.memo_routes_config import BANQUET_KINDS
 from hospitality.shared.ports.web_push import web_push_or_none
 
 GUIDE_DIR: Final = Path(__file__).parent / "guide"
@@ -38,7 +43,11 @@ class GuideSection(enum.StrEnum):
 
     ALWAYS = "always"
     MEMOS = "memos"
+    MEMO_ROUTES = "memo_routes"
+    MEMO_PAYOUTS = "memo_payouts"
+    MEMO_BANQUETS = "memo_banquets"
     PUSH = "push"
+    WELCOME = "welcome"
 
 
 @dataclass(frozen=True)
@@ -96,8 +105,20 @@ def section_on(section: GuideSection, config: TenantConfig) -> bool:
             return True
         case GuideSection.MEMOS:
             return config.memos_enabled
+        case GuideSection.MEMO_ROUTES:
+            return config.memos_enabled and config.memo_routes_enabled
+        case GuideSection.MEMO_PAYOUTS:
+            return config.memos_enabled and config.memo_payout_routes_enabled
+        case GuideSection.MEMO_BANQUETS:
+            return (
+                config.memos_enabled
+                and config.memo_payout_routes_enabled
+                and any(route.kind in BANQUET_KINDS for route in config.memo_routes)
+            )
         case GuideSection.PUSH:
             return web_push_or_none() is not None
+        case GuideSection.WELCOME:
+            return config.mentor_welcome_enabled
 
 
 def articles_for(config: TenantConfig) -> list[GuideArticle]:

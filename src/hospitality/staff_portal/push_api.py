@@ -97,7 +97,8 @@ async def unsubscribe(request: Request, body: EndpointBody) -> Response:
 
 @router.post("/test", summary="Проверочное уведомление на этот телефон")
 async def send_test(request: Request, body: EndpointBody) -> TestView:
-    """Одно уведомление на телефон; чаще раза в 10 с — 429 ERR-PUSH-004."""
+    """Одно уведомление на телефон через 4 с после нажатия (#1744) — ответ ждёт
+    его исхода; чаще раза в 10 с — 429 ERR-PUSH-004 сразу, без паузы."""
     staff = await _actor(request)
     decision = await consume_rate_limit(
         "staff_push_test",

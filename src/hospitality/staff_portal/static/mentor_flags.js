@@ -3,8 +3,9 @@
  * его кладёт сервер (staff_portal/mentor_flags.page_context). Нажатие отмечает статью,
  * повторное — снимает; вид кнопки — по ответу сервера: статьи нет в нынешнем кодексе —
  * отметка не встаёт. Кнопки «Кодекса» — .mentor-flag[data-article] из шаблона; под
- * проверкой ответа их строит static/mentor_chat.js через window.MentorFlags.button(номер),
- * поэтому этот скрипт подключается раньше него.
+ * проверкой ответа их строит static/mentor_chat.js через window.MentorFlags.button(номер, язык),
+ * поэтому этот скрипт подключается раньше него. data-language — под каким текстом нажали:
+ * ошибка может быть только в переводе (spec 0116 §5).
  */
 (function () {
   "use strict";
@@ -36,7 +37,10 @@
       var response = await fetch(config.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ article_number: number, flagged: !mine.has(number) })
+        body: JSON.stringify({
+          article_number: number, flagged: !mine.has(number),
+          language: button.dataset.language || "ru"
+        })
       });
       if (response.ok) {
         if ((await response.json()).flagged) mine.add(number);
@@ -52,11 +56,12 @@
     button.addEventListener("click", function () { toggle(button); });
   }
 
-  function create(number) {
+  function create(number, language) {
     var button = document.createElement("button");
     button.type = "button";
     button.className = "btn btn-quiet mentor-flag";
     button.dataset.article = number;
+    button.dataset.language = language || "ru";
     bind(button);
     return button;
   }

@@ -92,7 +92,7 @@ async def test_team_page_renders_for_manager(
     assert "Пригласить сотрудника" in response.text
     assert "Айгуль Горничная" in response.text
     assert ">AIGU<" in response.text  # логин в строке сотрудника (spec 0037 §5)
-    assert "Аружан Менеджер" in response.text  # сам менеджер тоже в составе
+    assert "Менеджер Аружан" in response.text  # сам менеджер тоже в составе
     assert ">это вы<" in response.text
     assert "не заходил" in response.text
     assert 'name="login"' in response.text
@@ -474,13 +474,6 @@ async def test_member_of_another_hotel_is_not_found(
             select(TenantMembership).where(TenantMembership.user_id == stranger_id)
         )
     assert membership is not None and membership.role_key is StaffRole.STAFF
-
-
-@pytest.mark.parametrize("filename", ["styles.css", "queue.js", "checkin.js", "team.js"])
-async def test_static_assets_are_served(client: AsyncClient, filename: str) -> None:
-    response = await client.get(f"/staff/static/{filename}")
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 
 async def test_unknown_static_asset_is_404(client: AsyncClient) -> None:

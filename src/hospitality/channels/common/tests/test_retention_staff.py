@@ -51,7 +51,7 @@ from tests.test_staff_auth import create_staff_user, unique_login
 NAME = "Анна Смирнова"
 # Следов на отель: заявки (две), путь номера, бронь, запрос АВР, черновик АВР, журнал,
 # приглашение, этаж, оценка «Тренировки».
-FOOTPRINT = (2, 1, 1, 1, 1, 1, 1, 1, 1)
+FOOTPRINT = (2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 NONE_LEFT = (0,) * len(FOOTPRINT)
 
 
@@ -143,6 +143,14 @@ async def _footprint(tenant_id: uuid.UUID, user_id: uuid.UUID) -> list[uuid.UUID
                 "INSERT INTO mentor_quiz_answers (id, tenant_id, user_id, article_number,"
                 " chapter_number, chapter_title, grade, created_at)"
                 " VALUES (gen_random_uuid(), :t, :u, '1.1', 1, 'Глава', 'correct', :now)",
+                "INSERT INTO mentor_conversations (id, tenant_id, user_id, mode, created_at,"
+                " updated_at) VALUES (gen_random_uuid(), :t, :u, 'lesson', :now, :now)",
+                "INSERT INTO mentor_lesson_items (id, tenant_id, user_id, article_number,"
+                " article_digest, step, correct_streak, due_on, last_shown_on, updated_at)"
+                " VALUES (gen_random_uuid(), :t, :u, '1', '', 'new', 0, current_date,"
+                " current_date, :now)",
+                "INSERT INTO mentor_lesson_days (id, tenant_id, user_id, lesson_on, articles)"
+                " VALUES (gen_random_uuid(), :t, :u, current_date, '[]'::jsonb)",
             ):
                 await session.execute(text(sql), values)
             session.add(
@@ -189,6 +197,9 @@ async def _left(tenant_id: uuid.UUID) -> tuple[int, ...]:
         " AND (login IS NOT NULL OR invited_name <> :former)",
         "SELECT count(*) FROM housekeeping_floor_assignments",
         "SELECT count(*) FROM mentor_quiz_answers",
+        "SELECT count(*) FROM mentor_conversations",
+        "SELECT count(*) FROM mentor_lesson_items",
+        "SELECT count(*) FROM mentor_lesson_days",
     )
     with tenant_context(tenant_id):
         async with session_scope() as session:

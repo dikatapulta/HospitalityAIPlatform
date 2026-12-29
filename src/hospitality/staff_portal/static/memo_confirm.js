@@ -1,7 +1,8 @@
 /* Окно подтверждения действия под именем (spec 0077 §4, §9; templates/_memo_confirm.html,
  * memos_actions_api.py): window.NecturnMemoConfirm.run(memoId, intent) → Promise<статус
  * записи | null>. null — человек закрыл окно, ничего не сделано. Архив месяца (spec 0088,
- * memo_archive.js) отвечает файлом: вместо статуса — {blob, sha256}.
+ * memo_archive.js) отвечает файлом: вместо статуса — {blob, sha256}; изменённое мероприятие
+ * (memo_banquet.js) — ещё и адресом, куда идти: {status, href}.
  *
  *   POST {api}/{memoId}/begin {intent} → {challenge_id, options}; options — параметры
  *     navigator.credentials.get или null (ключей нет — только пароль);
@@ -27,6 +28,18 @@
   var sampleLink = dialog.querySelector("[data-confirm-sample-link]");
   var form = dialog.querySelector("[data-confirm-form]");
   var cancelButton = dialog.querySelector("[data-confirm-cancel]");
+  var ROUTE_REASONS = {
+    method_required: msg.msgMethodRequired,
+    not_a_member: msg.msgRouteMember,
+    author_only: msg.msgAuthorOnly,
+    standard_required: msg.msgStandardRequired,
+    base_changed: msg.msgBaseChanged,
+    route_not_configured: msg.msgRouteChanged,
+    payout_done: msg.msgPayoutDone,
+    unsent_attachments_full: msg.msgUnsentFull,
+    number_required: msg.msgNumberRequired,
+    same_number: msg.msgSameNumber
+  };
   var current = null; // {memoId, intent, challenge, options, resolve}
   /* Идёт complete: действие уже совершается на сервере (архив — пишет «скачал(а)» в журнал),
    * поэтому «Отмена» и Esc ждут ответа — иначе файл и итог потеряются (#1418). */
@@ -47,7 +60,11 @@
       var envelope = (data && data.error) || {};
       var failure = new Error(envelope.code || String(response.status));
       failure.code = envelope.code;
-      failure.reason = envelope.details && envelope.details[0] ? envelope.details[0].reason : null;
+      failure.text = envelope.message || "";
+      var detail = (envelope.details && envelope.details[0]) || {};
+      failure.reason = detail.reason || null;
+      failure.detail = detail;
+      failure.field = detail.field || null;
       throw failure;
     }
     return data || {};
@@ -65,14 +82,31 @@
     if (error.code === "ERR-AUTH-006") return msg.msgTooManyAttempts;
     if (error.code === "ERR-MEMO-003") return msg.msgNoSample;
     if (error.code === "ERR-MEMO-002" && error.reason === "outdated") return msg.msgRevisionChanged;
+    // Шаг исполнения уже отметил коллега (spec 0117 §5): кто и когда. Функции — `$` в должности.
+    if (error.code === "ERR-MEMO-002" && error.reason === "already_marked" && msg.msgAlreadyMarked) {
+      return msg.msgAlreadyMarked
+        .replace("{who}", function () { return error.detail.who; })
+        .replace("{when}", function () { return error.detail.when; });
+    }
     if (error.code === "ERR-MEMO-002") return msg.msgChanged;
     if (error.code === "ERR-FILES-005") return msg.msgUnreadable;
+    // Анкета до заезда (spec 0104 §5): тексты — только на её карточке.
+    if (error.code === "ERR-PREARRIVAL-011") return msg.msgFormClosed;
+    if (error.code === "ERR-PREARRIVAL-012") return msg.msgFormChanged;
+    // Закупка (spec 0093 §4): отказ бюджета — словами сервера, он откатил и отправку.
+    if (/^ERR-BUDGET-/.test(error.code || "") && error.text) return error.text;
+    if ((error.reason === "no_signer" || error.reason === "purchase_form") && error.text) return error.text;
     if (error.code === "ERR-PLATFORM-002" && error.reason === "comment_required") {
       return msg.msgCommentRequired;
     }
     if (error.code === "ERR-PLATFORM-002" && error.reason === "unchanged") return msg.msgUnchanged;
     if (error.code === "ERR-PLATFORM-002" && error.reason === "basis_required") {
       return msg.msgBasisRequired;
+    }
+    // Денежная записка с порядком (spec 0117 §4–§5): способ, люди порядка, номер документа.
+    if (error.code === "ERR-PLATFORM-002" && ROUTE_REASONS[error.reason]) {
+      var perStep = error.reason === "not_a_member" && error.field !== "route";
+      return perStep ? msg.msgMembersChanged : ROUTE_REASONS[error.reason];
     }
     // Выгрузка за период (spec 0088 §3.1): тексты — только на вкладке «Архив».
     var archive = current && current.intent.kind === "archive";
@@ -120,7 +154,7 @@
     try {
       var body = Object.assign({ intent: current.intent, challenge_id: current.challenge }, answer);
       var done = await post("/" + current.memoId + "/complete", body);
-      finish(done.status);
+      finish(done.href ? done : done.status);
     } catch (error) {
       show(refusal(error));
       sampleLink.hidden = error.code !== "ERR-MEMO-003";

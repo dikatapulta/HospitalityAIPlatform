@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -44,11 +44,18 @@ def estimate_tokens(text: str) -> int:
 
 
 class MentorSource(BaseModel):
-    """Статья под ответом: «Источник: Статья 30. Встреча гостя» — ссылка на неё."""
+    """Статья под ответом: «Источник: Статья 30. Встреча гостя» — ссылка на неё.
+
+    `unapproved` — глава статьи не утверждена: под ссылкой пометка «проект» (spec 0110 §3.2).
+    `label` и `title` — на `language`: под казахским разбором статья названа по-казахски.
+    """
 
     number: str
+    label: str
     title: str
+    language: mentor.LearnerLanguage
     anchor: str
+    unapproved: bool = False
 
 
 class MentorDelta(BaseModel):
@@ -56,6 +63,12 @@ class MentorDelta(BaseModel):
 
     type: Literal["delta"] = "delta"
     text: str
+
+
+class MentorStep(BaseModel):
+    """Событие до первого куска вопроса: что показать над ним (урок дня — `lesson.LessonStep`)."""
+
+    type: Literal["step"] = "step"
 
 
 class MentorDone(BaseModel):
@@ -66,7 +79,7 @@ class MentorDone(BaseModel):
     sources: list[MentorSource]
 
 
-MentorEvent = MentorDelta | MentorDone
+MentorEvent = MentorDelta | MentorStep | MentorDone
 
 
 @dataclass(frozen=True)
@@ -133,13 +146,61 @@ def articles_within_budget(
     return picked
 
 
-def article_block(article: mentor.CodexArticleRead) -> str:
-    """Статья в промпте: метка для ссылки, затем глава, заголовок, текст, источник."""
-    return f"[Статья {article.number}] {article.full_text}"
+def article_block(
+    article: mentor.CodexArticleRead,
+    language: mentor.LearnerLanguage = mentor.LearnerLanguage.RU,
+) -> str:
+    """Статья в промпте: метка для ссылки, затем глава, заголовок, текст, источник.
+
+    Казахская — без главы: её название только русское, а русское слово рядом с казахской
+    статьёй уводит язык ответа (spec 0116 §5).
+    """
+    if language is mentor.LearnerLanguage.RU:
+        return f"[Статья {article.number}] {article.full_text}"
+    text = article.text_in(language)
+    label = mentor.article_label(article.number, language)
+    return f"{label}. {text.title}\n{text.body}\nДереккөз: {text.source}"
 
 
-def source_of(article: mentor.CodexArticleRead) -> MentorSource:
-    return MentorSource(number=article.number, title=article.title, anchor=article.anchor)
+async def taught_language(
+    article: mentor.CodexArticleRead, chosen: mentor.LearnerLanguage
+) -> mentor.LearnerLanguage:
+    """На каком языке учит статья при выбранном языке занятия: казахский — только проверенный
+    перевод именно этого текста, иначе русский (spec 0116 §5)."""
+    if chosen is mentor.LearnerLanguage.RU:
+        return chosen
+    translated = await mentor.translated_articles([article])
+    return chosen if article.number in translated else mentor.LearnerLanguage.RU
+
+
+def require_kazakh_on(asked: mentor.LearnerLanguage, *, kazakh_on: bool) -> None:
+    """Казахский у отеля выключили, пока вопрос был открыт, — вопрос снят, ERR-MENTOR-003."""
+    if asked is mentor.LearnerLanguage.KK and not kazakh_on:
+        raise AppError(
+            code=mentor.ERR_MENTOR_NO_QUIZ_QUESTION,
+            message="Kazakh lessons are switched off for this hotel",
+            status_code=409,
+        )
+
+
+def source_of(
+    article: mentor.CodexArticleRead,
+    approval: mentor.CodexApproval,
+    language: mentor.LearnerLanguage = mentor.LearnerLanguage.RU,
+) -> MentorSource:
+    return MentorSource(
+        number=article.number,
+        label=mentor.article_label(article.number, language),
+        title=article.text_in(language).title,
+        language=language,
+        anchor=article.anchor,
+        unapproved=approval.marks(article.chapter_number),
+    )
+
+
+def cites_any(text: str, numbers: Collection[str]) -> bool:
+    """Есть ли в тексте ссылка `[Статья N]` на одну из статей `numbers`."""
+    return any(number in numbers for number in _CITATION.findall(text))
 
 
 async def cited_sources(answer: str) -> list[MentorSource]:
@@ -153,7 +214,10 @@ async def cited_sources(answer: str) -> list[MentorSource]:
     dropped = len(numbers) - len(found)
     if dropped:
         logger.warning("mentor_unknown_citation", dropped=dropped)
-    return [source_of(found[number]) for number in numbers if number in found]
+    if not found:
+        return []
+    approval = await mentor.codex_approval()
+    return [source_of(found[number], approval) for number in numbers if number in found]
 
 
 async def stream_reply(

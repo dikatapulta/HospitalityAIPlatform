@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from hospitality.modules.documents.models import ActRequest, WorkCompletionAct
 from hospitality.modules.documents.schemas import RequisiteField, Requisites
 from hospitality.platform.field_encryption import decrypt_field, encrypt_field, field_aad
-from hospitality.shared.ports.accounting import ActDocument
+from hospitality.shared.ports.accounting.documents import ActDocument
 
 TABLE = "act_requests"
 GUEST_INPUT_COLUMN = "guest_input_ciphertext"

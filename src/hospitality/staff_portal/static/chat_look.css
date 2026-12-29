@@ -8,7 +8,7 @@
 .look-logo {
   width: 56px; height: 56px; flex: none; display: grid; place-items: center; overflow: hidden;
   border-radius: 50%; background: var(--accent); color: var(--on-accent);
-  box-shadow: 0 0 0 2px var(--brand); font-size: 24px; font-weight: 700;
+  box-shadow: 0 0 0 2px var(--brand); font-size: 24px; font-weight: var(--fw-title);
 }
 .look-logo img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
 .look-preview { display: grid; gap: 12px; }

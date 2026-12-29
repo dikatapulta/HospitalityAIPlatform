@@ -25,6 +25,13 @@ class BindSessionBody(BaseModel):
     (login-CSRF, #160)."""
 
 
+class ArrivalRoomBody(BaseModel):
+    """Вход по ссылке заезда (spec 0101 §4): номер комнаты; без него — браузер с живой
+    сессией проживания этой брони. Потолок — у схемы `ArrivalLinkEntry.room_number`."""
+
+    room_number: str | None = Field(default=None, min_length=1, max_length=20)
+
+
 class StartSessionResult(BaseModel):
     """Успешная привязка; токен уезжает ТОЛЬКО в HttpOnly-cookie, не в тело."""
 

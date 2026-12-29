@@ -80,6 +80,7 @@
 <section aria-labelledby="by-floor-title">
   <h2 class="section-title" id="by-floor-title">По этажам</h2>
   {% if by_floor %}
+  <div class="table-wrap">
   <table class="data-table text-table floors-table">
     <thead>
       <tr><th scope="col">Этаж</th><th scope="col">Горничные</th></tr>
@@ -90,6 +91,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <div class="card">
     <div class="empty">

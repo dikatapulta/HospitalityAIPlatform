@@ -2,7 +2,9 @@
 
 - «Реквизиты получены» — маршрут формы сразу после приёма (`notify_received`);
 - «Готово» — подписчик `request.status_changed` → `done`;
-- «Вернули» — `cancelled` сотрудником, с его примечанием;
+- «Вернули» — `cancelled` сотрудником, с его примечанием; отмена дубля причиной списка
+  «Дубль» — без сообщения: первый запрос в работе, а «пришлите ещё раз» родило бы третий
+  (как у заявок, spec 0057 §2; #1687);
 - «Ещё не готовы» — `done → in_progress`, «Готово» было ошибкой (возврат в работу, #998).
 
 Свой подписчик, а не общий: привязки `request_origins` у запроса нет (Р-2) —
@@ -74,6 +76,9 @@ async def notify_closed(request_id: uuid.UUID, *, returned: bool) -> None:
     if act is None:
         return  # заявка не запрос АВР
     request = await requests_api.get_request(request_id)
+    if returned and request.cancel_reason is requests_api.CancelReason.DUPLICATE:
+        logger.info("act_request_message_skipped_duplicate_reason", request_id=str(request_id))
+        return
     if returned:
         key: str | None = f"guest:act_returned:{request_id}"
     elif form_reopen.closing_is_late(request, requests_api.RequestStatus.DONE):

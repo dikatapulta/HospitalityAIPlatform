@@ -24,11 +24,8 @@ from collections.abc import Sequence
 from typing import Final
 
 from hospitality.platform.file_table import TableRow
-from hospitality.shared.ports.accounting import (
-    AccountingFileError,
-    AccountingFileProblem,
-    EmployeeRecord,
-)
+from hospitality.shared.ports.accounting.core import AccountingFileError, AccountingFileProblem
+from hospitality.shared.ports.accounting.timesheet import EmployeeRecord
 
 HEADER_SEARCH_ROWS: Final = 20
 

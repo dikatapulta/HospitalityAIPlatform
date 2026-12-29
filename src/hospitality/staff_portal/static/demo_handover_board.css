@@ -27,7 +27,6 @@
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 .handover-tab[aria-selected="true"] .handover-tab-count { background: var(--surface-2); color: var(--text); }
 
@@ -44,10 +43,10 @@
   padding: 16px 16px 12px;
   border-bottom: 2px solid var(--line-strong);
 }
-.board-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
-.board-sub { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.board-total { font-size: 15px; font-variant-numeric: tabular-nums; }
-.board-total b { font-weight: 750; }
+.board-title { font-family: var(--font-display); font-size: 22px; font-weight: var(--fw-title); letter-spacing: -0.02em; }
+.board-sub { font-size: 13px; color: var(--muted); }
+.board-total { font-size: 15px; }
+.board-total b { font-weight: var(--fw-title); }
 
 .board-list { display: flex; flex-direction: column; }
 .board-empty { padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -80,7 +79,7 @@
   cursor: pointer;
 }
 .board-open:hover, .board-row.is-open .board-open { background: var(--surface-2); }
-.board-room { font-family: var(--font-display); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.board-room { font-family: var(--font-display); font-weight: var(--fw-title); overflow-wrap: anywhere; }
 .board-tag {
   justify-self: start;
   padding: 2px 8px;
@@ -88,12 +87,12 @@
   background: color-mix(in srgb, var(--kind) 13%, transparent);
   color: var(--kind);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   white-space: nowrap;
 }
 .board-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-amount { font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.board-who { overflow: hidden; font-size: 12.5px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.board-amount { font-weight: var(--fw-title); text-align: right; white-space: nowrap; }
+.board-who { overflow: hidden; font-size: 12.5px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
 .board-who b { color: var(--text); font-weight: 650; }
 .board-note-count { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .board-check {
@@ -108,7 +107,7 @@
   color: var(--ok);
   font: inherit;
   font-size: 18px;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   cursor: pointer;
 }
 .board-check:hover { border-color: var(--ok); }
@@ -156,7 +155,7 @@
 .board-log { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .board-log-title {
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: var(--fw-title);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
@@ -164,7 +163,7 @@
 .board-log-title + ol { margin-bottom: 6px; }
 .board-history, .board-notes { display: flex; flex-direction: column; gap: 3px; padding: 0; list-style: none; }
 .board-event, .board-note { font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
-.board-event time, .board-note time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.board-event time, .board-note time { color: var(--muted); }
 .board-note::before { content: "💬 "; }
 .board-note-text { white-space: pre-wrap; }
 .board-notes:empty::before { content: "Примечаний пока нет"; font-size: 13px; color: var(--muted); }
@@ -201,7 +200,6 @@
   color: var(--muted);
   cursor: pointer;
   list-style: none;
-  font-variant-numeric: tabular-nums;
 }
 .board-fold > summary::-webkit-details-marker { display: none; }
 .board-fold > summary::before {
@@ -233,7 +231,7 @@
   cursor: pointer;
 }
 .board-feed-item:hover { background: var(--surface-2); }
-.board-feed-item time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.board-feed-item time { color: var(--muted); }
 .board-feed-item.is-note [data-entry-text]::before { content: "💬 "; }
 
 .board-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; }

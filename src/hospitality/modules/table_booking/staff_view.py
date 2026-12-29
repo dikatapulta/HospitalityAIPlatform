@@ -74,6 +74,7 @@ def _staff_read(
         day_label=ru_day(booking.local_date),
         can_answer=booking.stage is BookingStage.WAITING,
         can_close_unanswered=is_open and booking.stage is BookingStage.NO_ANSWER,
+        before_booking_hour=row.booking_at > now,
         other_time_slots=(
             _other_time_slots(row, config, now) if booking.stage is BookingStage.WAITING else []
         ),

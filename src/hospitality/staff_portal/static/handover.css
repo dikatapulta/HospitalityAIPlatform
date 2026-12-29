@@ -1,0 +1,103 @@
+/* Экран «Касса» модуля передачи смены (spec 0103 §4, #1561; templates/handover.html).
+ * Лист бланка — стили static/demo_handover.css (раскладка нынешнего бланка, не меняются);
+ * здесь — только своё модулю: поля ввода в клетках листа, срок источника под колонкой,
+ * разница по банку для экрана, плашки «ЧЕРНОВИК» и «ПРОБНЫЙ», код редакции, список смен,
+ * пометки «Подтянуть из Opera». */
+
+.hs-status { margin: 0 0 8px; font-weight: 600; }
+.hs-correct { margin-top: 12px; }
+
+.hs-sheet .hs-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 5.6mm;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0 1mm;
+  border: 0;
+  border-radius: 1px;
+  background: #eef4ff;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+.hs-sheet .hs-num { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+.hs-sheet .hs-input:focus { outline: none; background: #dde9ff; box-shadow: inset 0 0 0 1.5pt #2f6fdb; }
+.hs-sheet .hs-input.is-invalid { background: #fde9e7; box-shadow: inset 0 0 0 1.5pt #c00000; }
+.hs-sheet .hs-input[readonly] { background: none; box-shadow: none; }
+.hs-sheet .hs-note { height: auto; min-height: 12mm; resize: vertical; }
+.hs-sheet .sheet-row-value .hs-input { width: 39mm; border-bottom: 0.75pt dotted var(--hair); }
+.hs-sheet .sheet-banks tbody th { overflow-wrap: anywhere; white-space: normal; line-height: 1.1; }
+.hs-sheet .sheet-cash-value .hs-input,
+.hs-sheet .sheet-leader-value .hs-input { height: 7mm; font-size: inherit; font-weight: inherit; }
+.hs-sheet .hs-diffs { margin: 1mm 0 0; padding: 0 2mm; font-size: 7pt; color: var(--ink-4); }
+.hs-sheet .sheet-sign-name .hs-input { text-align: left; }
+
+.hs-sheet .hs-term th,
+.hs-sheet span.hs-term {
+  font-size: 6.5pt;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-4);
+}
+.hs-sheet thead .hs-term th { padding-top: 0; color: rgba(255, 255, 255, 0.78); }
+.hs-sheet span.hs-term { display: block; margin-top: 0.5mm; }
+.hs-sheet .sheet-section .hs-term { display: inline; margin-left: 3mm; }
+/* «Подтянуть из Opera» (#1566): время отчёта под колонкой, «изменено вручную» у суммы банка. */
+.hs-sheet .hs-pms-taken { display: block; }
+.hs-sheet .hs-pms-mark { display: block; font-size: 6.5pt; line-height: 1.1; color: #8a5a00; }
+.hs-sheet .hs-pms-mark:empty { display: none; }
+
+.hs-plate {
+  position: absolute;
+  top: 4mm;
+  right: 10mm;
+  margin: 0;
+  padding: 0.6mm 2mm;
+  border: 1.2pt solid #c00000;
+  color: #c00000;
+  font-size: 8pt;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.hs-plate + .hs-plate-trial,
+.hs-plate-trial { right: auto; left: 10mm; border-color: var(--ink-3); color: var(--ink-3); }
+.hs-footer { margin: 4mm 0 0; color: var(--ink-4); font-size: 7pt; text-align: right; }
+
+/* Подписи смены в программе (#1564): выбор состава в строке подписи, отметка у подписи,
+   строка подписей над бланком и вкладка «Подписи». */
+.hs-sheet select.hs-signer { width: 100%; min-width: 0; font: inherit; }
+.hs-sign-mark { display: block; color: var(--ink-3); font-size: 6.5pt; line-height: 1.2; }
+.hs-signers { margin-top: 8px; }
+.hs-signers-side { margin: 4px 0; }
+.hs-signers-title { font-weight: 600; margin-right: 4px; }
+.hs-signer.is-signed { color: #1d6b35; }
+.hs-awaiting-list { list-style: none; margin: 0; padding: 0; }
+.hs-awaiting-item { padding: 10px 0; border-bottom: 1px solid var(--line, #e3e6ea); }
+.hs-awaiting-head { margin: 0 0 4px; }
+.hs-remark { margin-top: 6px; }
+/* Окно подтверждения (`_memo_confirm.html`): правила окна живут в memos.css, которого здесь нет;
+   без них закрытый <dialog> виден на странице — `.app-dialog` задаёт display: flex. */
+.memo-confirm:not([open]) { display: none; }
+.memo-confirm[open] { position: fixed; inset: 0; margin: auto; height: fit-content; padding: 0; }
+.memo-confirm::backdrop { background: var(--scrim); }
+.memo-confirm .app-window-body .btn { align-self: stretch; }
+
+/* Пароль коллеги на общем экране (`_colleague_confirm.html`, #1565): поле не type="password",
+   чтобы браузер не предложил его сохранить, — знаки скрывает стиль. */
+.colleague-secret { -webkit-text-security: disc; }
+
+.hs-history-table { width: 100%; border-collapse: collapse; }
+.hs-history-table th,
+.hs-history-table td { padding: 6px 8px; border-bottom: 1px solid var(--line, #e3e6ea); text-align: left; }
+.hs-history-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.hs-history-table .hs-red td { background: #fde9e7; color: #8a1a12; }
+.hs-history-table .hs-red a { color: inherit; }
+
+@media print {
+  .hs-screen-only { display: none !important; }
+  .hs-sheet .hs-input { background: none !important; box-shadow: none !important; }
+  .hs-sheet .hs-note { resize: none; }
+}

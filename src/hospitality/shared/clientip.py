@@ -82,8 +82,12 @@ def client_ip(request: Request) -> str:
         # Не тишина: так выглядит и подделка снаружи, и наш собственный
         # промах — прокси сменил подсеть, `TRUSTED_PROXY_IPS` остался
         # прежним. Без этой записи второй случай неотличим от «всё хорошо»,
-        # а лимит по адресу тихо возвращается к дефекту #207.
-        logger.warning("client_ip.untrusted_proxy_header", peer=peer or UNKNOWN_CLIENT_IP)
+        # а лимит по адресу тихо возвращается к дефекту #207. Сосед — маской
+        # сети (#1695): от недоверенного сокета это и есть клиент, его адрес —
+        # ПД; промах `TRUSTED_PROXY_IPS` сеть /24 различает так же.
+        logger.warning(
+            "client_ip.untrusted_proxy_header", peer=mask_address(peer or UNKNOWN_CLIENT_IP)
+        )
         return peer or UNKNOWN_CLIENT_IP
     try:
         # Нормализация заодно валидирует: в ключ Redis не должно попасть

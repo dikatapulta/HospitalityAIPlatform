@@ -1,0 +1,52 @@
+{# Вкладка «Новости города» (spec 0100 §7; #1524): отбор, оценка модели, «Почему», «Что можно
+   сделать» и действия. Контекст — sales_news.sales_news_page; контракт селекторов — шапка
+   sales.html. Текст новости и слова модели — чужие: только через автоэкранирование. #}
+<p class="hint">{{ news_intro }}</p>
+{% for notice in news_notices %}
+<div class="card notice notice-warn" role="note">{{ icon("info", 18) }}<p>{{ notice }}</p></div>
+{% endfor %}
+<nav class="chips chips-wrap" aria-label="Отбор новостей">
+  {% for item in news_filters %}
+  <a class="chip{% if item.current %} chip-active{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.title }} <span class="num">{{ item.count }}</span></a>
+  {% endfor %}
+</nav>
+<section class="page-section">
+{% if news_rows %}
+<ul class="sales-list">
+  {% for row in news_rows %}
+  <li class="card sales-row sales-news">
+    <span class="sales-row-head"><a href="{{ row.link }}" target="_blank" rel="noopener noreferrer"><strong>{{ row.title }}</strong></a>
+      <span class="badge{% if row.badge_class %} {{ row.badge_class }}{% endif %}">{{ row.badge }}</span></span>
+    <span class="hint">{{ row.meta }}{% if row.department %} · {{ row.department }}{% endif %}</span>
+    {% if row.summary %}<p>{{ row.summary }}</p>{% endif %}
+    {% if row.why %}<p><strong>Почему:</strong> {{ row.why }}</p>{% endif %}
+    {% if row.action %}<p><strong>Что можно сделать:</strong> {{ row.action }}</p>{% endif %}
+    {% if row.inquiry %}<p><a href="{{ row.inquiry.href }}">{{ row.inquiry.label }}</a></p>{% elif row.other_inquiry %}<p class="hint">{{ row.other_inquiry }}</p>{% endif %}
+    {% if can_work %}
+    <div class="sales-actions">
+      {% if not row.inquiry and not row.other_inquiry %}
+      <form class="sales-news-inquiry" data-sales-form data-path="/news/{{ row.id }}/inquiry" data-go>
+        {% if row.departments | length > 1 %}
+        <select name="department" aria-label="Отдел запроса">
+          {% for item in row.departments %}<option value="{{ item.value }}"{% if item.current %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+        </select>
+        {% else %}
+        <input type="hidden" name="department" value="{{ row.departments[0].value }}">
+        {% endif %}
+        <button type="submit" class="btn btn-primary">Создать запрос</button>
+        <p class="error" data-form-status role="alert" hidden></p>
+      </form>
+      {% endif %}
+      <a class="btn btn-secondary" href="{{ base }}/clients?news={{ row.id }}">Создать клиента</a>
+      {% if can_assign %}<a class="btn btn-secondary" href="{{ base }}/tasks?news={{ row.id }}">Поручить менеджеру</a>{% endif %}
+      {% if row.can_mark %}<button type="button" class="btn btn-secondary" data-sales-act data-path="/news/{{ row.id }}/useful">Отметить полезной</button>{% endif %}
+      <button type="button" class="btn btn-secondary" data-sales-act data-path="/news/{{ row.id }}/hide" data-confirm="{{ hide_confirm }}">Скрыть</button>
+    </div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="card hint">{{ news_empty }}</p>
+{% endif %}
+</section>

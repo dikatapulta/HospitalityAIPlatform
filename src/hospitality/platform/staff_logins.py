@@ -5,7 +5,8 @@
 а не отелю (ADR-008 §1), поэтому отель находится по членству; суперадмин не персонал
 отеля и в счёт не идёт, хотя членство в демо-отеле у него может быть.
 
-Здесь же — действующие учётки персонала отеля: счётчик ведомости подписки (spec 0097 §2.1).
+Здесь же — действующие учётки персонала отеля: счётчик ведомости подписки (spec 0097 §2.1), и
+кто из сотрудников сам действовал в кабинете с заданного времени (spec 0114 §8).
 
 Таблицы — платформенные, вне RLS (ADR-008 §6): тенант задаёт аргумент, а не контекст.
 """
@@ -13,6 +14,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from datetime import datetime
 from typing import NamedTuple
 
@@ -59,6 +61,23 @@ async def count_staff_logins(
             )
         ).one()
     return StaffLogins(logins=int(row[0]), people=int(row[1]))
+
+
+async def staff_acted_since(user_ids: Collection[uuid.UUID], since: datetime) -> set[uuid.UUID]:
+    """Кто из этих сотрудников с `since` сам входил или действовал в кабинете (spec 0114 §8).
+
+    Отметка — `staff_sessions.last_acted_at`: опрос оставленной открытой вкладки её не двигает.
+    Закрытая сессия считается: вышел в обед — утром на работе был.
+    """
+    if not user_ids:
+        return set()
+    async with platform_session_scope() as session:
+        rows = await session.scalars(
+            select(StaffSession.user_id)
+            .where(StaffSession.user_id.in_(user_ids), StaffSession.last_acted_at >= since)
+            .distinct()
+        )
+        return set(rows)
 
 
 async def count_active_staff_accounts(tenant_id: uuid.UUID) -> int:

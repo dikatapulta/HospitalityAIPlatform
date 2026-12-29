@@ -3,7 +3,8 @@
 Видят запись только участники: черновик — автор; отправленную — автор, получатели
 этапов, до которых она дошла (§3.5, #1278), адресат объяснительной, ознакомляемые —
 после выдачи списка (§13.3: подписали все или подписантов нет) — и исполнители доработки
-записки о возврате депозита — с поручения (spec 0095 §7). «Отправленная» —
+записки о возврате депозита — с поручения (spec 0095 §7), и бухгалтерия — исполнитель
+согласованной денежной записки (`executors.py`, spec 0117 §9). «Отправленная» —
 по `sent_at`, а не по статусу: черновик, отозванный до отправки, тоже видит только
 автор (ревью PR #946). Реестра «весь отель» нет
 ни у кого, у суперадмина и менеджера тоже: чужая запись отвечает ERR-MEMO-001, как
@@ -27,6 +28,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hospitality.modules.memos.executors import is_executor
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -241,7 +243,11 @@ async def load_sheet(
     rows = await signature_rows(session, memo.id)
     acks = await ack_rows(session, memo.id)
     if not can_see(memo, rows, staff.user_id, acks) and not (
-        memo.sent_at is not None and await is_revision_assignee(session, memo.id, staff.user_id)
+        memo.sent_at is not None
+        and (
+            await is_revision_assignee(session, memo.id, staff.user_id)
+            or await is_executor(session, memo, staff.user_id)
+        )
     ):
         raise not_found()
     return memo, rows, acks

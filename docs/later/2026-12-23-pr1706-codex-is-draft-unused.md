@@ -1,0 +1,1 @@
+- [ ] 23.12 — ревью PR #1706 — `codex_is_draft()` (`modules/mentor/service.py`, `api.py`) после перехода кабинета на `codex_approval()` зовёт только тест `modules/mentor/tests/test_flags.py`: второе место, отвечающее «проект ли кодекс», по одной шапке. Поправка — убрать из модуля, `api.py` и README, тест перевести на `codex_approval().draft`.

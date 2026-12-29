@@ -22,7 +22,7 @@
         ? '<div class="sheet-row"><div class="mini-stepper"><button data-sq="-1" aria-label="' + esc(t("less")) + '">' + I.minus + '</button><b class="num" id="sq"></b><button data-sq="1" aria-label="' +
           esc(t("more")) + '">' + I.plus + '</button></div><button class="cta" data-act="sheet-add" id="sheet-add"></button></div>'
         : '<div class="notice" style="margin-top:16px">' + I.info + "<b>" + esc(item.is_available ? tc("closed") : t("sold_out")) + "</b><span>" +
-          esc(item.is_available ? t("closed_note") : tc("sold_out_note")) + "</span></div>"));
+          esc(cat().accepting_orders ? tc("sold_out_note") : t("closed_note")) + "</span></div>"));
     updateSheet();
   }
   function updateSheet() {

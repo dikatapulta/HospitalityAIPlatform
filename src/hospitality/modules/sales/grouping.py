@@ -32,11 +32,13 @@ from hospitality.modules.sales.access import (
 )
 from hospitality.modules.sales.events import SalesInquiryStatusChanged
 from hospitality.modules.sales.models import InquiryKind, InquiryStatus, SalesInquiry
+from hospitality.modules.sales.payment_links import revoke_inquiry_links
 from hospitality.modules.sales.schemas import InquiryRead, SalesActor
 from hospitality.modules.sales.service import build_read, list_reads
+from hospitality.modules.sales.status_journal import apply_status
 from hospitality.modules.sales.steps import TRANSFERABLE_STATUSES, is_open
-from hospitality.platform.sales_access import SalesDepartment
-from hospitality.platform.sales_config import LOST_REASON_SAME_GROUP
+from hospitality.platform.sales_access import SalesDepartment, SalesPermission
+from hospitality.platform.sales_config import LOST_REASON_DUPLICATE, LOST_REASON_SAME_GROUP
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.events import publish
 from hospitality.shared.humanize import month_day_ru
@@ -51,8 +53,12 @@ _SIMILAR_SHARE: Final = 0.2
 
 
 def counts_as_loss(status: InquiryStatus, lost_reason: str | None) -> bool:
-    """Идёт ли запрос в долю отказов: отказ, кроме «группа пришла через другого заказчика»."""
-    return status is InquiryStatus.LOST and lost_reason != LOST_REASON_SAME_GROUP
+    """Идёт ли запрос в долю отказов: отказ, кроме «группа пришла через другого заказчика»
+    и «Дубль» (§7) — клиент в них не отказывался."""
+    return status is InquiryStatus.LOST and lost_reason not in (
+        LOST_REASON_SAME_GROUP,
+        LOST_REASON_DUPLICATE,
+    )
 
 
 def transfer_summary(row: SalesInquiry) -> str:
@@ -115,10 +121,16 @@ async def transfer_to_booking(actor: SalesActor, inquiry_id: uuid.UUID) -> Inqui
         row = await load_inquiry(session, actor, inquiry_id, edit=True)
         if row.status is not InquiryStatus.TRANSFERRED:
             _check_transferable(row)
-            previous = row.status
-            row.status = InquiryStatus.TRANSFERRED
+            previous = apply_status(
+                session,
+                row,
+                InquiryStatus.TRANSFERRED,
+                lost_reason=None,
+                by_user_id=actor.user_id,
+                on_behalf_of_user_id=actor.on_behalf_of(SalesPermission.WORK, row.department),
+                now=utc_now(),
+            )
             row.booking_request_id = request_id
-            row.closed_at = utc_now()
             await session.flush()
             await publish(
                 session,
@@ -135,7 +147,9 @@ async def transfer_to_booking(actor: SalesActor, inquiry_id: uuid.UUID) -> Inqui
                 request_id=str(request_id),
                 **acting(actor, row.department),
             )
-        return await build_read(session, actor, row)
+        read = await build_read(session, actor, row)
+    await revoke_inquiry_links(actor, inquiry_id, reason="inquiry_closed")
+    return read
 
 
 def _check_transferable(row: SalesInquiry) -> None:

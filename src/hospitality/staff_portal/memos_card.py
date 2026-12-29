@@ -1,9 +1,8 @@
-"""Контекст страниц записок: вкладки реестра с поиском (`memos_search`), карточка
-с ходом записки по этапам и форма черновика (spec 0077 §3, §5, §9; #936, PR 4б-2 и 4б-3;
-этапы — #1278). Ответ и способ подтверждения строки листа отсюда берёт и печать
-(`memos_print`). Объяснительная (PR 5б) — та же карточка со своими статусом, кнопками
-и строками (`memos_explanations`); требования объяснения стоят в тех же вкладках
-(`memos_demands`).
+"""Контекст карточки записки с ходом по этапам и формы черновика (spec 0077 §3, §5, §9;
+#936, PR 4б-2 и 4б-3; этапы — #1278). Список слева и вкладки реестра — `memos_list`, путь
+подписей шагами — `memos_path`. Ответ и способ подтверждения строки листа отсюда берёт и
+печать (`memos_print`). Объяснительная (PR 5б) — та же карточка со своими статусом, кнопками
+и строками (`memos_explanations`).
 
 Данные — только через `modules/memos/api.py`: участника, статус и этап проверяет модуль
 (чужая запись — ERR-MEMO-001, 404). Здесь — что показать вошедшему: имена и службы
@@ -14,43 +13,47 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, tzinfo
+from datetime import tzinfo
 from typing import Any, Final
 
 from fastapi import HTTPException
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
+from hospitality.platform.memo_config import PURCHASE_TEMPLATE_KEY
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.staff_portal import (
+    budgets,
+    budgets_purchase_memo,
     memos_acks,
     memos_archive,
     memos_attachments,
-    memos_demands,
+    memos_banquet_event,
+    memos_banquets,
     memos_deposit,
+    memos_execution,
+    memos_execution_card,
     memos_explanations,
+    memos_path,
+    memos_payment_draft,
+    memos_payout_draft,
     memos_revision_history,
     memos_revisions,
-    memos_search,
     memos_waiting,
 )
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos import (
-    BOXES,
     base_path,
-    card_href,
     confirm_context,
     confirmation_line,
     confirmation_parts,
     format_on,
-    strokes_points,
-    tabs_context,
+    sample_view,
 )
 from hospitality.staff_portal.memos_people import (
     Person,
-    can_demand,
     directory,
     participant_name,
     person_name,
@@ -69,10 +72,6 @@ VIEWS_SHOWN: Final = 50
 _OPEN: Final = (Status.SIGNING, Status.QUESTION, Status.REVISING)
 
 
-def _day(moment: datetime, zone: tzinfo) -> str:
-    return format_local(moment, zone)[:10]
-
-
 def to_whom(memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person]) -> str:
     """«Кому»: у объяснительной — адресат, у записки — получатели последнего этапа (§5.1);
     на карточке и в архиве подписавший назван снимком подписи (#1335), в реестре — нынешним."""
@@ -82,58 +81,6 @@ def to_whom(memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person]) -> str
     return ", ".join(
         participant_name(people, signatures, user_id) for user_id in memo.final_recipient_ids
     )
-
-
-async def list_context(
-    staff: StaffContext, tab: str, zone: tzinfo, condition: memos_search.MemoFilter
-) -> dict[str, Any]:
-    """Вкладка реестра (шаблон `memo_list.html`): свежие сверху, «Ждут меня» — старые сверху
-    с плашкой «ждёт …» (§14.2, `memos_waiting`); без текста записи, с поиском и фильтрами по
-    своим строкам (§5, `memos_search`). Требования объяснения вкладки (§5, §6) — строками рядом
-    с записками; в «Ждут меня» требование ждёт с вручения."""
-    box = BOXES[tab]
-    waiting = box is memos_api.MemoBox.WAITING
-    rows = await memos_api.list_memos(staff, box)
-    demands = await memos_api.list_demands(staff, box)
-    people = await directory(staff) if rows or demands else {}
-
-    def name(user_id: uuid.UUID) -> str:
-        return person_name(people, user_id)
-
-    entries = [
-        (
-            (memo.waiting_since or memo.updated_at) if waiting else memo.updated_at,
-            {
-                "href": card_href(staff, memo.id),
-                "number": memo.number or texts.STATUS[Status.DRAFT],
-                "title": memo.title,
-                "status": memos_deposit.status_text(memo),
-                "status_key": memo.status.value,
-                "author": name(memo.author_id),
-                "addressee": to_whom(memo, people),
-                "day": _day(memo.sent_at or memo.created_at, zone),
-            },
-        )
-        for memo in rows
-        if memos_search.matches(memo, condition, name, zone)
-    ]
-    entries += memos_demands.list_rows(staff, demands, condition, name, zone)
-    path = base_path(staff.tenant_slug)
-    return {
-        **await tabs_context(staff, tab),
-        **memos_search.form_context(condition, f"{path}/{tab}"),
-        "empty_text": texts.SEARCH_EMPTY if condition.active else texts.EMPTY[box],
-        "found_text": (
-            texts.SEARCH_FOUND.format(count=len(entries)) if condition.active and entries else None
-        ),
-        "new_href": f"{path}/new",
-        "explanation_href": f"{path}/explanations/new",
-        "explanation_button": texts.EXPLANATION_NEW,
-        "demand_new_href": f"{path}/demands/new" if can_demand(staff) else None,
-        "demand_button": texts.DEMAND_NEW,
-        "order_hint": texts.WAITING_ORDER if waiting and entries else None,
-        "memos": memos_waiting.arrange(entries, waiting=waiting, now=utc_now()),
-    }
 
 
 def response_text(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str:
@@ -202,7 +149,7 @@ def sheet_groups(
                     "remark": row.comment,
                     "method": method_line(row, zone),
                     "revision": memos_revision_history.row_tag(card, row),
-                    "sample": strokes_points(row.sample.strokes) if row.sample else None,
+                    "sample": sample_view(row.sample.drawing) if row.sample else None,
                 }
                 for row in rows
             ],
@@ -256,7 +203,11 @@ def _actions(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, bool]:
         "edit": is_author and card.status is Status.DRAFT,
         "send": is_author and card.status is Status.DRAFT,
         "withdraw": is_author and card.status in (Status.DRAFT, *_OPEN),
-        "based_on": is_author and card.status is Status.RETURNED,
+        "based_on": is_author
+        and (
+            (card.status is Status.RETURNED and card.banquet_closed is None)
+            or memos_banquets.replaceable(card)
+        ),
         "sign": card.status is Status.SIGNING and mine is not None and mine.response is None,
         "answer": is_author and card.status is Status.QUESTION,
         "supplement": explanation and is_author and card.status is Status.SUBMITTED,
@@ -298,8 +249,11 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "number": card.number,
         "title": card.title,
         "body": card.body,
-        "status": memos_revisions.status_text(card, people) or memos_deposit.status_text(card),
-        "status_key": card.status.value,
+        "status": (
+            memos_revisions.status_text(card, people)
+            or memos_execution_card.status_text(card, zone)
+        ),
+        "status_key": memos_execution_card.status_key(card),
         "author": author,
         "deposit": deposit,
         "revision": revision,
@@ -318,7 +272,24 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "content_changed": not card.content_intact,
         "content_changed_text": memos_attachments.content_changed_text(card),
         "attachments": memos_attachments.card_block(staff, card),
+        "path": memos_path.steps(
+            card,
+            people,
+            zone,
+            response_text,
+            signer_id=staff.user_id if actions["sign"] else None,
+            viewer_id=staff.user_id,
+        ),
         "sheet": sheet_groups(card, people, zone),
+        # Денежная записка с порядком (spec 0117 §5): способ, ход исполнения и кнопки бухгалтерии.
+        "payment_method": memos_execution.method_line(card),
+        "execution": memos_execution_card.card_block(staff, card, people, zone),
+        # Записка банкета (spec 0117 §6): мероприятие, расчёт, три записки автора и отказ соседней.
+        "banquet": memos_banquets.card_block(staff, card),
+        "banquet_manage": memos_banquet_event.manage_block(staff, card),
+        "banquet_rejected": memos_banquets.rejected_line(card),
+        # Мероприятие изменили или отменили и какая записка вместо этой (§6, #1902).
+        "closed": memos_banquet_event.closed_block(staff, card, zone),
         "questions": question_rows(card, people, zone),
         "chat_title": texts.CHAT_TITLE,
         "chat_hint": texts.CHAT_HINT,
@@ -340,6 +311,10 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         ],
         "acks": memos_acks.card_block(staff, card, people, zone, utc_now()),
         "actions": actions,
+        # Подписанту — полоса бюджета закупки (spec 0093 §8, `budgets_purchase_memo.card_strip`).
+        "is_signer": any(
+            row.user_id == staff.user_id and row.role is Role.SIGNER for row in card.signatures
+        ),
         "send_label": texts.SEND_EXPLANATION if explanation else texts.SEND_TO_SIGNERS,
         "sign_request": ((deposit or {}).get("request") or texts.SIGN_REQUEST).format(
             author=author
@@ -354,6 +329,8 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             "answer_button": texts.ANSWER_BUTTON,
         },
         "decision_hint": texts.DECISION_HINT,
+        "decision_hint_title": texts.DECISION_HINT_TITLE,
+        "comment_placeholder": texts.COMMENT_PLACEHOLDER,
         "edit_href": f"{path}/{card.id}/edit",
         "supplement_href": f"{path}/{card.id}/supplement",
         "supplement_button": texts.SUPPLEMENT,
@@ -383,15 +360,21 @@ async def draft_context(
     draft: dict[str, Any] = {"id": None, "template_key": None, "title": "", "body": ""}
     chosen: set[uuid.UUID] = set()
     if card is not None:
+        # «О закупке» у отеля с бюджетами пишет форма закупки (spec 0093 §4): старый черновик
+        # не распорядителя открывается «Свободной формой», иначе его не сохранить.
+        by_form = card.template_key == PURCHASE_TEMPLATE_KEY and budgets.section_on(config)
         draft = {
             "id": str(card.id),
-            "template_key": card.template_key,
+            "template_key": None if by_form else card.template_key,
             "title": card.title,
             "body": card.body,
         }
         chosen = set(card.recipient_ids)
     groups = recipient_groups(staff, people, chosen)
-    deposit = memos_deposit.draft_block(staff, config, people, card)
+    # Записка банкета (spec 0117 §6): шаблон, заголовок и порядок заданы, правится только текст.
+    banquet = memos_banquets.draft_block(staff, config, card)
+    deposit = None if banquet else memos_deposit.draft_block(staff, config, people, card)
+    payout = banquet["payout"] if banquet else memos_payout_draft.draft_block(staff, config, card)
     return {
         **confirm_context(staff),
         "draft": draft,
@@ -399,21 +382,38 @@ async def draft_context(
             {**group, "title": texts.STAGE.format(stage=group["stage"])} for group in groups
         ],
         "recipient_texts": texts.RECIPIENT_TEXTS,
+        "picker_words": texts.PICKER_WORDS,
         "no_stages": texts.NO_STAGES,
-        "send_to_signers": texts.SEND_TO_SIGNERS,
-        "acks": await memos_acks.draft_block(staff, config, people, card),
+        "send_to_signers": banquet["send"] if banquet else texts.SEND_TO_SIGNERS,
+        "acks": (None if banquet else await memos_acks.draft_block(staff, config, people, card)),
         "deposit": deposit,
         "attachments": memos_attachments.draft_block(staff, config, card),
+        "payment": None if banquet else memos_payment_draft.draft_block(config, card),
+        "payout": payout,
+        "banquet": banquet,
+        "banquet_manage": memos_banquet_event.manage_block(staff, card)
+        if banquet and card
+        else None,
+        "banquet_rejected": memos_banquets.rejected_line(card) if card is not None else None,
         "templates": [
             *([deposit["option"]] if deposit else []),
+            *(payout["options"] if payout else []),
             *(
-                {"key": item.key, "title": item.title, "body": item.body}
-                for item in config.memo_templates
+                []
+                if banquet
+                else await budgets_purchase_memo.template_options(
+                    staff,
+                    config,
+                    [
+                        {"key": item.key, "title": item.title, "body": item.body}
+                        for item in config.memo_templates
+                    ],
+                )
             ),
         ],
         "free_form": texts.FREE_FORM,
         "template_confirm": texts.TEMPLATE_CONFIRM,
-        "format_on": format_on(staff, config),
+        "format_on": banquet is None and format_on(staff, config),
         "format_button": texts.FORMAT_BUTTON,
         "format_busy": texts.FORMAT_BUSY,
         "format_hint": texts.FORMAT_HINT,
@@ -421,7 +421,6 @@ async def draft_context(
         "format_accept": texts.FORMAT_ACCEPT,
         "format_undo": texts.FORMAT_UNDO,
         "format_messages": texts.FORMAT_MESSAGES,
-        "draft_hint": texts.DRAFT_HINT,
         "max_recipients": memos_api.MAX_RECIPIENTS,
         "title_max": memos_api.TITLE_MAX_CHARS,
         "body_max": memos_api.BODY_MAX_CHARS,

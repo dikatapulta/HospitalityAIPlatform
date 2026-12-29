@@ -1,0 +1,1 @@
+- [ ] 29.12 — ревью PR #1912 — колонтитулы листа Excel (`headerFooter`, например «ЧЕРНОВИК») в окне просмотра записки не показаны и не названы. Назвать строкой: `platform/office_excel.py`, `_SheetReader.start`, новый вид в `GapKind` и его слова в `staff_portal/memos_office_view.py`.

@@ -1,7 +1,8 @@
 """Гости упираются в лимит у входа в чат — восьмая линия алертера (issue #415, ERR-OPS-014).
 
 В чат гость входит одной из двух дверей: ссылкой с листка
-(`guest_bind_link_consume`) или кодом комнаты (`guest_code_verify_ip` — по
+(`guest_bind_link_consume`; у ссылки заезда — ещё `guest_arrival_link`, по самой
+ссылке, spec 0101 §4) или кодом комнаты (`guest_code_verify_ip` — по
 адресу, `guest_code_verify` — по комнате, общий для веба и Telegram,
 `guest_code_verify_telegram` и `guest_code_verify_whatsapp` — по чату мессенджера, spec 0074
 §2.1, spec 0102 §3.6). У каждой свой rate-limit, и его
@@ -37,6 +38,7 @@ _METRIC_PREFIX = "guest_rate_limited_total{"
 # scope лимита → как дверь названа в тексте алерта.
 GUEST_DOOR_SCOPES: dict[str, str] = {
     "guest_bind_link_consume": "ссылка с листка",
+    "guest_arrival_link": "ссылка заезда, лимит ссылки",
     "guest_code_verify_ip": "код комнаты, лимит адреса",
     "guest_code_verify": "код комнаты, лимит комнаты",
     "guest_code_verify_telegram": "код комнаты в Telegram, лимит чата",

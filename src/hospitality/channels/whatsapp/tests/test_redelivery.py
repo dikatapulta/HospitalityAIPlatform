@@ -26,12 +26,19 @@ from hospitality.channels.whatsapp.tests.conftest import (
     CHAT_KEY_SECRET,
     GUEST_WA_ID,
     RecordingWhatsAppSender,
+    enable_whatsapp,
 )
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.events import deliver_pending_events
 from hospitality.shared.tenancy import tenant_context
 
 CHAT = chat_key(GUEST_WA_ID, CHAT_KEY_SECRET)
+
+
+@pytest.fixture(autouse=True)
+def _whatsapp_enabled(demo_tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Дожим шлёт только при включённом канале — после базы, как `stand` в test_push."""
+    enable_whatsapp(monkeypatch)
 
 
 async def _conversation(tenant_id: uuid.UUID, *, with_contact: bool = True) -> uuid.UUID:
@@ -65,6 +72,27 @@ async def test_failed_reply_is_queued_and_redelivered_once(demo_tenant: uuid.UUI
     assert await deliver_pending_events() == 1
     assert sender.texts == [(GUEST_WA_ID, "Принял")]
     assert await _texts(demo_tenant) == ["Принял"]
+
+
+async def test_reply_queued_before_switch_off_is_not_sent(
+    demo_tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Выключатель сняли, токен остался в .env: дожим ответ не шлёт, как и итог (#1689)."""
+    conversation_id = await _conversation(demo_tenant)
+    sender = RecordingWhatsAppSender()
+    enable_whatsapp(monkeypatch, ENABLE_WHATSAPP="false")
+    event = WhatsAppReplyUndelivered(
+        conversation_id=conversation_id,
+        chat_id=CHAT,
+        text="Принял",
+        idempotency_key="whatsapp:reply:off",
+        queued_at=utc_now(),
+    )
+    with tenant_context(demo_tenant), structlog.testing.capture_logs() as logs:
+        await redeliver_reply(event, sender=sender)
+    assert sender.texts == []
+    (lost,) = [entry for entry in logs if entry["event"] == "whatsapp_reply_lost"]
+    assert (lost["error_code"], lost["reason"]) == (ERR_WHATSAPP_REPLY_LOST, "disabled")
 
 
 async def test_stale_reply_is_lost_loudly(demo_tenant: uuid.UUID) -> None:

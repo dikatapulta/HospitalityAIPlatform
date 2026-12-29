@@ -39,6 +39,11 @@ def icon_url(name: str) -> str:
     return f"{ICON_PATH_PREFIX}{name}?v={_VERSIONS[name]}"
 
 
+def icon_version(name: str) -> str:
+    """Версия иконки из её адреса: маршрут сверяет с ней `?v=` (#1709)."""
+    return _VERSIONS[name]
+
+
 def icon_etag(name: str) -> str:
     return f'"{_VERSIONS[name]}"'
 

@@ -1,0 +1,27 @@
+{# Мероприятие и расчёт записки банкета (spec 0117 §6, #1897) — в черновике (memo_draft.html) и на
+   карточке (memo_card.html). Контекст banquet — memos_banquets.card_block: строки — те же, что на листе
+   печати; три записки мероприятия ссылками — только автору, ему же banquet_manage
+   (memos_banquet_event.manage_block) — «Изменить» и «Отменить мероприятие». #}
+<div class="memo-banquet">
+  <dl class="memo-deposit">
+    {% for label, value in banquet.rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+  </dl>
+  {% if banquet.problem %}<p class="hint hint-alert">{{ banquet.problem }}</p>{% endif %}
+  {% if banquet.memos %}
+  <p class="label">{{ banquet.memos_title }}</p>
+  <ol class="memo-banquet-memos">
+    {% for memo in banquet.memos %}
+    <li>{% if memo.current %}<b>{{ memo.title }}</b> <span class="hint">({{ banquet.current }})</span>{% else %}<a href="{{ memo.href }}">{{ memo.title }}</a>{% endif %}
+      — <span class="memo-status memo-status-{{ memo.status_key }}">{{ memo.status }}</span>{% if memo.number %} · {{ memo.number }}{% endif %}</li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if banquet_manage %}
+  {% if banquet_manage.paid %}<p class="hint">{{ banquet_manage.paid }}</p>{% else %}
+  <div class="request-actions">
+    <a class="btn btn-secondary" href="{{ banquet_manage.href }}">{{ banquet_manage.change }}</a>
+    <a class="btn btn-ghost" href="{{ banquet_manage.href }}#cancel">{{ banquet_manage.cancel }}</a>
+  </div>
+  {% endif %}
+  {% endif %}
+</div>

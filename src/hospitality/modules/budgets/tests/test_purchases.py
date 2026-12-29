@@ -153,7 +153,9 @@ async def test_two_sends_on_one_limit_second_sees_first(hotel: Hotel) -> None:
     assert (await numbers(hotel, hotel.kitchen)).free == Decimal("-40.00")
 
 
-async def test_complete_frees_the_rest_of_commitment(hotel: Hotel) -> None:
+async def test_completed_purchase_stays_spent(hotel: Hotel) -> None:
+    """Оплат из учёта ещё нет: «Закупка завершена» — слово человека, что она оплачена.
+    Потраченное не возвращается в «Свободно»."""
     await set_limit(hotel, hotel.kitchen, "500")
     memo = await draft_purchase(hotel, "200")
     sent = await send(hotel, memo)
@@ -174,7 +176,12 @@ async def test_complete_frees_the_rest_of_commitment(hotel: Hotel) -> None:
         closed = await budgets_api.complete_purchase(hotel.controller, sent.id)
 
     assert closed.state is State.CLOSED
-    assert (await numbers(hotel, hotel.kitchen)).free == Decimal("500.00")
+    after = await numbers(hotel, hotel.kitchen)
+    assert (after.committed, after.paid) == (Decimal("0.00"), Decimal("200.00"))
+    assert after.free == Decimal("300.00") and after.spent_percent == 40
+    # И следующая закупка видит её: 400 при свободных 300 — превышение.
+    second = await send(hotel, await draft_purchase(hotel, "400"))
+    assert second is not None and second.over_limit_by == Decimal("100.00")
 
 
 async def test_only_owner_of_active_department_drafts_and_edits(hotel: Hotel) -> None:

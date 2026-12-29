@@ -18,7 +18,7 @@ from hospitality.channels.web.tests.test_room_service import (  # noqa: F401  (�
     menu,
 )
 from hospitality.modules.room_service import api as room_service_api
-from hospitality.platform.files import UploadedFile
+from hospitality.platform.files import FilePurpose, UploadedFile, store_upload
 from hospitality.platform.models import User
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.ports.file_storage import FileStoragePort
@@ -64,6 +64,20 @@ async def test_guest_gets_photo_of_visible_item_only(
     for response in (hidden, unknown):
         assert response.status_code == 404
         assert response.json()["error"]["code"] == room_service_api.ERR_ROOMSERVICE_NOT_FOUND
+
+
+async def test_guest_document_id_is_not_a_menu_photo(
+    client: AsyncClient, menu: Menu, fake_file_storage: FileStoragePort
+) -> None:
+    """Реквизиты для АВР — файл того же отеля и гостя, но не фото товара: 404, без байтов."""
+    with tenant_context(menu.hotel.tenant_id):
+        document = await store_upload(FilePurpose.GUEST_DOCUMENT, make_png(), "card.png")
+    await _enter(client, menu.hotel.access_code)
+
+    response = await client.get(f"{BASE}/menu/photos/{document.id}")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == room_service_api.ERR_ROOMSERVICE_NOT_FOUND
 
 
 async def test_lost_file_is_503_for_placeholder(

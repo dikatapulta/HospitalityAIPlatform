@@ -1,0 +1,23 @@
+{# Блок «Календарь» вкладки «Мои дела» (spec 0100 §9, #1526): личная ссылка на ленту сроков.
+   Контекст — sales_calendar.calendar_context. Адрес ленты приходит ответом на нажатие
+   (button[data-sales-calendar] + data-path, sales.js) и показывается один раз: в разметке
+   страницы его нет. «Отозвать ссылку» — button[data-sales-act]. #}
+<section class="card page-section">
+  <h2 class="section-title">{{ calendar.title }}</h2>
+  <p class="hint">{{ calendar.issued or calendar.hint }}</p>
+  <div class="sales-actions">
+    {% if calendar.issued %}
+    <button type="button" class="btn btn-secondary" data-sales-calendar data-path="/calendar"
+            data-confirm="{{ calendar.renew_confirm }}">{{ calendar.renew }}</button>
+    <button type="button" class="btn btn-ghost" data-sales-act data-path="/calendar/revoke"
+            data-confirm="{{ calendar.revoke_confirm }}">{{ calendar.revoke }}</button>
+    {% else %}
+    <button type="button" class="btn btn-primary" data-sales-calendar data-path="/calendar">{{ calendar.subscribe }}</button>
+    {% endif %}
+  </div>
+  <div data-calendar-link hidden>
+    <p class="hint">{{ calendar.link_hint }}</p>
+    <label class="field">{{ calendar.title }}<input type="text" readonly data-calendar-url></label>
+    <div class="sales-actions"><a class="btn btn-secondary" href="#" data-calendar-open>{{ calendar.open }}</a></div>
+  </div>
+</section>

@@ -8,7 +8,7 @@
 {% if period %}<p class="hint">{{ period }}</p>{% endif %}
 {% if empty %}<p>{{ empty }}</p>{% endif %}
 {% if rows %}
-<div class="ts-scroll">
+<div class="table-wrap">
 <table class="data-table text-table ts-table">
   <thead>
     <tr><th scope="col">Время</th><th scope="col">Номер в терминале</th><th scope="col">Работник</th><th scope="col">Где есть</th></tr>
@@ -25,7 +25,7 @@
 {% elif kind == "manual" %}
 {% if empty %}<p>{{ empty }}</p>{% endif %}
 {% if rows %}
-<div class="ts-scroll">
+<div class="table-wrap">
 <table class="data-table text-table ts-table" data-month="{{ month }}">
   <thead>
     <tr>

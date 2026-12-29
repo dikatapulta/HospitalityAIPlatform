@@ -16,11 +16,10 @@ from collections.abc import Iterable, Mapping
 from hospitality.modules.memos.cards import (
     OpenedCard,
     card_proofs,
-    proof_key_ids,
     row_edition,
     signed_action,
 )
-from hospitality.modules.memos.codec import ACTION_ACKNOWLEDGE, ACTION_REVISE
+from hospitality.modules.memos.codec import ACTION_ACKNOWLEDGE, ACTION_DONE, ACTION_REVISE
 from hospitality.modules.memos.editions import Edition, revision_proof
 from hospitality.modules.memos.evidence_schemas import (
     DeviceEvidence,
@@ -28,7 +27,10 @@ from hospitality.modules.memos.evidence_schemas import (
     RevisionEvidence,
     SignatureEvidence,
 )
+from hospitality.modules.memos.execution_models import MemoExecution
+from hospitality.modules.memos.execution_state import mark_event, row_parts
 from hospitality.modules.memos.models import MemoAcknowledgement, MemoSignature
+from hospitality.modules.memos.proofs import proof_key_ids
 from hospitality.platform.staff_confirm import ConfirmationProof
 from hospitality.platform.staff_passkey_history import PasskeyHistory
 from hospitality.platform.staff_passkey_records import PasskeyRecord, passkey_records
@@ -66,6 +68,34 @@ def memo_evidence(
             for edition in card.editions
             if edition.row is not None
         ),
+        executions=tuple(
+            _execution(row, stored, histories, records, latest)
+            for row, stored in zip(
+                card.executions.rows if card.executions is not None else (),
+                card.execution_proofs,
+                strict=True,
+            )
+        ),
+    )
+
+
+def _execution(
+    row: MemoExecution,
+    stored: ConfirmationProof,
+    histories: Mapping[uuid.UUID, PasskeyHistory],
+    records: Mapping[uuid.UUID, PasskeyRecord],
+    revision: int,
+) -> SignatureEvidence:
+    """Отметка исполнения (spec 0117 §8): сверх содержимого подтверждены шаг, вид, номер, причина
+    и место в истории — всё, что о ней говорит лист."""
+    return SignatureEvidence(
+        user_id=row.user_id,
+        revision=revision,
+        action=ACTION_DONE,
+        parts=row_parts(row),
+        proof=stored,
+        device=_device(row.user_id, stored, histories, records),
+        event=mark_event(row),
     )
 
 

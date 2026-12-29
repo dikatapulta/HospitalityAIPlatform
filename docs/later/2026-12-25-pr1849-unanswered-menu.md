@@ -1,0 +1,1 @@
+- [ ] 25.12 — окно задачи #1617 — вкладка «Без ответа» «Наставника» не подсвечивает пункт меню: шаблона `mentor_unanswered.html` нет в `_ACTIVE_BY_TEMPLATE` ([shell.py](../../src/hospitality/staff_portal/shell.py)).

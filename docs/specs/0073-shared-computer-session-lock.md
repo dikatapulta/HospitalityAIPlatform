@@ -103,7 +103,8 @@
 - **`staff_auth.resolve_staff_session(token, *, background=False)`:** `background=True` —
   фоновое чтение: короткую не продлевает, запертую возвращает с `locked=True`; иначе запертая —
   `None`, как истёкшая. `ActiveStaffUser` и `StaffContext` несут `locked` и `locks_at`
-  (`None` у запомненной).
+  (`None` у запомненной). Нефоновое ещё ставит `staff_sessions.last_acted_at` — «человек был в
+  кабинете сам» ([spec 0114](0114-mentor-daily-lesson.md) §8); срок сессии от него не зависит.
 - **`platform/auth.py`**, звено кабинета: `background` — правило §2 по методу и `Sec-Fetch-Mode`;
   запертую пропускает только `is_locked_read` — фоновое чтение по списку путей §2
   (`_LOCKED_READ_PATTERN`). Запасной путь `require_role` (вне конвейера) зовёт с

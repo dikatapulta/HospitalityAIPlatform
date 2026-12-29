@@ -1,0 +1,38 @@
+/* Вид «Перевод» «Наставника» (spec 0116 §4; templates/mentor_translation.html): русский и
+ * казахский текст статьи рядом, на телефоне — друг под другом; печать — лист носителю языка
+ * с кодом у каждой статьи и строкой подписи, без кнопок и полей. */
+.tr { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; }
+.tr-head { display: grid; gap: 8px; text-align: center; }
+.tr-head h2 { margin: 0; font-family: var(--font-display); font-size: clamp(20px, 4.5vw, 26px); }
+.tr-intro, .tr-summary { margin: 0; color: var(--muted); }
+.tr-summary { font-weight: 600; color: var(--text); }
+.tr-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.tr-tools .chips { margin: 0; }
+.tr-ch h3 { margin: 8px 0; font-size: 18px; }
+.tr-art { display: grid; gap: 8px; padding: 14px 16px; margin-bottom: 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--panel-edge); break-inside: avoid; }
+.tr-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.tr-text h4 { margin: 0 0 6px; font-size: 16px; }
+.tr-none, .tr-empty { margin: 0; color: var(--muted); font-style: italic; }
+.tr-code { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: .04em; }
+.tr-warn { margin: 0; color: var(--warn); font-size: 14px; }
+.tr-ok { margin: 0; color: var(--ok); font-weight: 600; }
+.tr-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tr-mark { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; width: 100%; }
+.tr-mark .hint { flex-basis: 100%; margin: 0; }
+.tr-mark label { display: grid; gap: 4px; font-size: 14px; }
+.tr-print-only { display: none; }
+
+@media (max-width: 640px) {
+  .tr-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media print {
+  .page-head, .tabs, .tr-no-print { display: none !important; }
+  body, .tr-art { background: #fff !important; color: #000 !important; }
+  .page.page-mentor-translation { max-width: none; padding: 0; }
+  .tr-art { border: 1px solid #999; }
+  .tr-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tr-warn { color: #000 !important; }
+  .kx-src { color: #444 !important; }
+  .tr-print-only { display: block; margin-top: 24px; }
+}

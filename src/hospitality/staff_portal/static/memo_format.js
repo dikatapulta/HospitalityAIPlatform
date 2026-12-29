@@ -29,6 +29,9 @@
   function refusal(code) {
     if (code === "ERR-AI-002") return msg.msgBudget;
     if (code === "ERR-AI-007") return msg.msgIncomplete;
+    /* Отказ кабинета, а не ИИ: повтор «Оформить» его не снимет. */
+    if (code === "ERR-AUTH-002") return msg.msgSession;
+    if (code === "ERR-AUTH-003") return msg.msgConsent;
     return msg.msgUnavailable;
   }
 

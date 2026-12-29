@@ -1,0 +1,47 @@
+{# Welcome-тренинг → «Первая неделя» (spec 0118 §7, §13; #1886) — менеджеру и старшему его служб.
+   Контекст — welcome_manage.week_context. Контракт static/welcome_manage.js:
+   [data-manage-learner] (user_id), внутри [data-task] и кнопка [data-manage-confirm] —
+   подтвердить (true) или снять подтверждение (false). #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Первая неделя новичков — {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/welcome.css?v={{ welcome_css_version }}">
+<link rel="stylesheet" href="/staff/static/welcome_manage.css?v={{ welcome_manage_css_version }}">
+<script src="/staff/static/welcome_manage.js?v={{ welcome_manage_js_version }}" defer></script>{% endblock %}
+{% block page_class %} page-welcome page-welcome-manage{% endblock %}
+{% block brand %}Первая неделя · {{ tenant_name }}{% endblock %}
+{% macro learner(row) %}
+<section class="card welcome-day" id="learner-{{ row.user_id }}" data-manage-learner="{{ row.user_id }}">
+  <h2>{{ row.name }}</h2>
+  {% if row.services %}<p class="hint">{{ row.services }}</p>{% endif %}
+  {% for task in row.tasks %}
+  <div class="welcome-task" data-task="{{ task.key }}"{% if task.state == "confirmed" %} data-done{% endif %}>
+    <span class="welcome-dot" aria-hidden="true">{% if task.state == "confirmed" %}{{ icon("check", 16) }}{% elif task.state == "waiting" %}{{ icon("clock", 16) }}{% endif %}</span>
+    <span class="welcome-grow"><strong>{{ task.title }}</strong><span class="hint">{% if task.day %}{{ task.day }} · {% endif %}{{ task.note }}</span></span>
+    {% if task.state == "waiting" %}<button type="button" class="btn btn-primary" data-manage-confirm="true">Подтвердить</button>{% elif task.state == "confirmed" %}<button type="button" class="btn btn-quiet" data-manage-confirm="false">Отменить</button>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endmacro %}
+{% block content %}
+{% import "_welcome_manage.html" as head with context %}
+{{ head.header() }}
+{% if not course %}{{ head.no_course("welcome-week") }}{% else %}
+<div class="welcome-list" data-hint="welcome-week">
+  <p class="hint">Новичок отмечает дело сам, вы подтверждаете, что оно правда сделано.</p>
+  {% for row in open %}{{ learner(row) }}{% else %}
+  <section class="card empty">
+    <span class="empty-icon" aria-hidden="true">{{ icon("check", 22) }}</span>
+    <p class="empty-title">Подтверждать нечего</p>
+    <p class="empty-sub">Здесь появятся новички{% if tabs | length == 1 %} ваших служб{% endif %} и их дела первой недели.</p>
+  </section>
+  {% endfor %}
+  {% if finished %}
+  <details class="manage-finished">
+    <summary>Всё подтверждено · {{ finished | length }}{{ icon("chevron-down", 20) }}</summary>
+    <div class="welcome-list">{% for row in finished %}{{ learner(row) }}{% endfor %}</div>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

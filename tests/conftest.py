@@ -37,16 +37,30 @@ from hypothesis import HealthCheck, settings
 from hospitality.app import create_app
 from hospitality.integrations.accounting import FakeAccountingAdapter
 from hospitality.integrations.file_storage import FakeFileStorageAdapter
+from hospitality.integrations.mailbox import FakeMailboxAdapter
+from hospitality.integrations.market_report import FakeMarketReportAdapter
+from hospitality.integrations.payments import FakePaymentAdapter
+from hospitality.integrations.pms import FakePmsAdapter
+from hospitality.integrations.text_anonymizer import FakeTextAnonymizerAdapter
 from hospitality.integrations.time_clock import FakeTimeClockAdapter
 from hospitality.integrations.virus_scan import FakeVirusScanAdapter
+from hospitality.platform import staff_credentials
 from hospitality.platform.config_cache import clear_tenant_config_cache
 from hospitality.shared import events, ratelimit
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import APP_DB_ROLE, get_engine
 from hospitality.shared.errors import AppError
 from hospitality.shared.middleware import get_correlation_id
-from hospitality.shared.ports.accounting import accounting_or_none, set_accounting
+from hospitality.shared.ports.accounting.port import accounting_or_none, set_accounting
 from hospitality.shared.ports.file_storage import file_storage_or_none, set_file_storage
+from hospitality.shared.ports.mailbox import mailbox_or_none, set_mailbox
+from hospitality.shared.ports.market_report import (
+    market_report_reader_or_none,
+    set_market_report_reader,
+)
+from hospitality.shared.ports.payments import payments_or_none, set_payments
+from hospitality.shared.ports.pms import pms_or_none, set_pms
+from hospitality.shared.ports.text_anonymizer import set_text_anonymizer, text_anonymizer_or_none
 from hospitality.shared.ports.time_clock import set_time_clock, time_clock_or_none
 from hospitality.shared.ports.virus_scan import (
     get_virus_scanner,
@@ -207,7 +221,8 @@ def _frozen_ratelimit_clock() -> Iterator[None]:
     Окно лимита — номер от настенных часов (`shared/ratelimit.py`, `_window_key`):
     граница окна (600 с у лимитов гостя и персонала, 10 с у тестового пуша) рано
     или поздно ложится внутрь теста между запросами, счёт обнуляется, и тест
-    краснеет без регресса. Подменена только ссылка `ratelimit.time` — остальной
+    краснеет без регресса. Подменены ссылки `ratelimit.time` и `staff_credentials.time`
+    (бюджет входа берёт часы сам и передаёт их явным `now=`, #1762) — остальной
     процесс видит настоящие часы; смену окна проверяет `tests/test_ratelimit.py`
     явным `now=`. Модульный conftest, чьи тесты доходят до лимита, реимпортирует
     фикстуру, как `_clean_log_context`.
@@ -217,7 +232,9 @@ def _frozen_ratelimit_clock() -> Iterator[None]:
     # раньше `migrated_database_name`, и откат POSTGRES_DB шёл бы уже после
     # удаления тестовой БД — DROP из неё самой («currently open database»).
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: frozen))
+        clock = SimpleNamespace(time=lambda: frozen)
+        patch.setattr(ratelimit, "time", clock)
+        patch.setattr(staff_credentials, "time", clock)
         yield
 
 
@@ -481,6 +498,26 @@ def fake_virus_scanner(fake_file_storage: FakeFileStorageAdapter) -> FakeVirusSc
 
 
 @pytest.fixture
+def fake_payments() -> Iterator[FakePaymentAdapter]:
+    """Онлайн-оплата включена, Fake-провайдер в порту (spec 0112); прежнее — после теста.
+
+    Окружение — своим `MonkeyPatch.context()`, как у `fake_file_storage`.
+    """
+    previous = payments_or_none()
+    payments = FakePaymentAdapter()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("ENABLE_ONLINE_PAYMENTS", "true")
+        get_settings.cache_clear()
+        set_payments(payments)
+        try:
+            yield payments
+        finally:
+            set_payments(previous)
+            get_settings.cache_clear()
+    get_settings.cache_clear()
+
+
+@pytest.fixture
 def fake_accounting() -> Iterator[FakeAccountingAdapter]:
     """Fake-адаптер бухгалтерии в порту (spec 0052); прежний адаптер — обратно после теста,
     как у `fake_file_storage`."""
@@ -495,6 +532,19 @@ def fake_accounting() -> Iterator[FakeAccountingAdapter]:
 
 
 @pytest.fixture
+def fake_pms() -> Iterator[FakePmsAdapter]:
+    """Fake-адаптер PMS в порту (spec 0058, spec 0100 §2); прежний адаптер — обратно после теста."""
+    previous = pms_or_none()
+    pms = FakePmsAdapter()
+    set_pms(pms)
+    try:
+        yield pms
+    finally:
+        if previous is not None:
+            set_pms(previous)
+
+
+@pytest.fixture
 def fake_time_clock() -> Iterator[FakeTimeClockAdapter]:
     """Fake-источник отметок табеля в порту (spec 0096 §3), пачки по две отметки — так тесты
     видят несколько пачек за проход; прежний адаптер — обратно после теста."""
@@ -506,6 +556,50 @@ def fake_time_clock() -> Iterator[FakeTimeClockAdapter]:
     finally:
         if previous is not None:
             set_time_clock(previous)
+
+
+@pytest.fixture
+def fake_mailbox() -> Iterator[FakeMailboxAdapter]:
+    """Fake-ящик отдела продаж в порту (spec 0100 §3), пачки по два письма — так тесты видят
+    несколько пачек за проход; прежний адаптер — обратно после теста."""
+    previous = mailbox_or_none()
+    mailbox = FakeMailboxAdapter(batch_size=2)
+    set_mailbox(mailbox)
+    try:
+        yield mailbox
+    finally:
+        if previous is not None:
+            set_mailbox(previous)
+
+
+@pytest.fixture
+def fake_text_anonymizer() -> Iterator[FakeTextAnonymizerAdapter]:
+    """Fake обезличивания текста в порту (spec 0100 §10); прежнее значение — обратно."""
+    previous = text_anonymizer_or_none()
+    adapter = FakeTextAnonymizerAdapter()
+    set_text_anonymizer(adapter)
+    try:
+        yield adapter
+    finally:
+        set_text_anonymizer(previous)
+
+
+@pytest.fixture
+def market_report() -> Iterator[None]:
+    """Отчёт о рынке (spec 0100 §8): включённый `ENABLE_SALES_MARKET_REPORT` и Fake-адаптер
+    разбора в порту; после теста — прежний выключатель и адаптер."""
+    previous = market_report_reader_or_none()
+    set_market_report_reader(FakeMarketReportAdapter())
+    patcher = pytest.MonkeyPatch()
+    patcher.setenv("ENABLE_SALES_MARKET_REPORT", "true")
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        patcher.undo()
+        get_settings.cache_clear()
+        if previous is not None:
+            set_market_report_reader(previous)
 
 
 @pytest.fixture

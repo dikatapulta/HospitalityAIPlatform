@@ -8,8 +8,7 @@
 .ts-export label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; min-width: 0; }
 .ts-export .btn { flex: 0 0 auto; }
 .ts-export .hint { flex-basis: 100%; margin: 0; }
-/* Шесть столбцов на 390 px не влезают — таблица листается вбок, а не давит ФИО в столбик. */
-.ts-scroll { overflow-x: auto; }
+/* Шесть столбцов на 390 px не влезают — таблица листается вбок (.table-wrap), а не давит ФИО в столбик. */
 .ts-table td:first-child { min-width: 180px; }
 .ts-table td { vertical-align: middle; overflow-wrap: normal; }
 .ts-table .btn { white-space: nowrap; }
@@ -63,10 +62,8 @@
   position: sticky; left: 0; z-index: 1; min-width: 180px; padding: 4px 8px;
   text-align: left; white-space: normal; background: var(--card);
 }
-/* ФИО в строке — заголовок строки, но не шапка: без капители и с обычным цветом. */
-.ts-grid tbody .ts-grid-name {
-  font-size: var(--fs-sm); letter-spacing: normal; text-transform: none; color: var(--text);
-}
+/* ФИО в строке — заголовок строки, но не шапка: обычным цветом. */
+.ts-grid tbody .ts-grid-name { color: var(--text); }
 .ts-grid-day { min-width: 34px; padding: 4px 2px; }
 .ts-grid-day.is-weekend { color: var(--muted); }
 .ts-grid .ts-total { padding: 4px 8px; font-weight: 600; }

@@ -41,7 +41,7 @@ from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_timesheet_punches_ingested
-from hospitality.shared.ports.accounting import AccountingFileProblem
+from hospitality.shared.ports.accounting.core import AccountingFileProblem
 from hospitality.shared.ports.time_clock import (
     PUNCH_FILE_BACKEND,
     ClockPunch,

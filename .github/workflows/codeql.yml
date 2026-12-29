@@ -9,6 +9,8 @@
 # её не удлиняет; merge находки не держат. Разбор — docs/runbooks/codeql.md,
 # число открытых печатает `make queue`.
 # Лог прогона публичен: шагов, печатающих результаты в лог или в artifact, не добавлять.
+# Отладку не включать (`debug: true`, rerun с debug logging): с ней CodeQL сам кладёт
+# в прогон публичный артефакт debug-artifacts с SARIF всех находок (codeql.md).
 # Публичному репозиторию CodeQL бесплатен; Settings → Actions пускает экшены GitHub,
 # `github/codeql-action` — из их числа (пин тегом — .github/dependabot.yml).
 name: CodeQL

@@ -17,6 +17,7 @@ from hospitality.app import create_app
 from hospitality.channels.web.tests.conftest import HOTEL_SLUG, ROOM, WebHotel
 from hospitality.modules.guests import api as guests_api
 from hospitality.shared.config import get_settings
+from hospitality.shared.hash_slots import HashBusyError
 from tests.conftest import FakeRateLimitRedis
 
 
@@ -102,3 +103,27 @@ async def test_room_is_validated_before_limiter_and_bcrypt(
     boundary = await _attempt(client, "x" * 20, "WRONG1")
     assert boundary.status_code == 403
     assert domain_calls == ["x" * 20]
+
+
+async def test_busy_bcrypt_answers_trilingual_try_again(
+    client: AsyncClient,
+    web_hotel: WebHotel,
+    limits: FakeRateLimitRedis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1765: место bcrypt не освободилось — 429 с кодом каталога и трёхъязычным
+    «попробуйте через минуту»: страница гостя показывает `message` как есть."""
+
+    async def busy(data: guests_api.GuestSessionStart) -> guests_api.GuestSessionGrant | None:
+        raise HashBusyError()
+
+    monkeypatch.setattr(guests_api, "start_guest_session", busy)
+    response = await _attempt(client, ROOM, web_hotel.access_code)
+    assert response.status_code == 429
+    error = response.json()["error"]
+    assert error["code"] == "ERR-PLATFORM-015"
+    assert error["message"].splitlines() == [
+        "Қазір кірушілер көп. Бір минуттан кейін қайталап көріңіз.",
+        "Сейчас много входов одновременно. Попробуйте ещё раз через минуту.",
+        "Too many sign-ins right now. Please try again in a minute.",
+    ]

@@ -1,0 +1,33 @@
+{# Карточка «Знак отеля в кабинете» на экране «Шаблоны» (spec 0115 §5) — менеджеру.
+   Контекст — cabinet_mark.card_context. Контракт static/cabinet_mark.js: [data-cabinet-mark]
+   (data-api, data-failed), [data-mark-input], [data-mark-pick], [data-mark-remove],
+   форма [data-mark-settings] (background, app_name), [data-mark-error].
+   После удачного действия страница перезагружается: новый знак сразу и в шапке. #}
+<section class="card memo-block" data-cabinet-mark data-api="{{ mark.api }}" data-failed="Не получилось сохранить. Обновите страницу и попробуйте ещё раз.">
+  <h2>Знак отеля в кабинете</h2>
+  <p class="hint">Стоит в шапке кабинета и на странице входа, а на телефоне — иконкой кабинета на экране «Домой». Нужен знак без надписи: в размере иконки её не прочесть. Лучше PNG с прозрачным фоном.</p>
+  <div class="mark-row">
+    <figure class="mark-icon">
+      <img src="{{ mark.icon_url }}" alt="Иконка кабинета на телефоне" width="192" height="192">
+      <figcaption>{{ mark.app_name or mark.app_name_default }}</figcaption>
+    </figure>
+    <div class="request-actions">
+      <button type="button" class="btn btn-secondary" data-mark-pick>{% if mark.has_sign %}Заменить{% else %}Загрузить{% endif %}</button>
+      {% if mark.has_sign %}<button type="button" class="btn btn-ghost" data-mark-remove>Убрать</button>{% endif %}
+    </div>
+  </div>
+  <input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" data-mark-input hidden>
+  <form class="form" data-mark-settings>
+    <fieldset class="field">
+      <legend>Фон иконки</legend>
+      <div class="chips choice-chips">{% for item in mark.backgrounds %}<label class="chip"><input type="radio" name="background" value="{{ item.key }}"{% if item.checked %} checked{% endif %}>{{ item.title }}</label>{% endfor %}</div>
+    </fieldset>
+    <label>Подпись под иконкой
+      <input name="app_name" maxlength="{{ mark.app_name_max }}" value="{{ mark.app_name }}" placeholder="{{ mark.app_name_default }}" autocomplete="off">
+    </label>
+    <p class="hint">До {{ mark.app_name_max }} знаков: длиннее телефон обрежет. Пусто — «{{ mark.app_name_default }}».</p>
+    <div class="request-actions"><button type="submit" class="btn btn-primary">Сохранить</button></div>
+  </form>
+  <p class="error" data-mark-error role="alert" hidden></p>
+  <p class="hint">На iPhone, где кабинет уже стоит на экране «Домой», прежняя иконка сама не сменится. Попросите сотрудников удалить её и добавить кабинет заново, потом войти и включить уведомления. Подпись записок привязывать заново не нужно.</p>
+</section>

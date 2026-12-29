@@ -24,6 +24,7 @@ import enum
 import json
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,6 +39,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from hospitality.platform.models import UserIdentity, UserIdentityKind
 from hospitality.platform.staff_credentials import (
+    LoginAttempt,
     password_external_id,
     reserve_login_attempt,
     verify_password,
@@ -47,6 +49,7 @@ from hospitality.shared import ratelimit
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import Base, UTCDateTime, platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, hash_slot
 from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -179,6 +182,35 @@ async def take_ceremony(key: str) -> dict[str, str] | None:
     return state
 
 
+async def prove_password(
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    login: str,
+    password: str,
+    reserve: Callable[[], Awaitable[LoginAttempt]],
+) -> bool:
+    """Подошёл ли пароль учётке этого отеля — под бюджетом, который занимает `reserve`.
+
+    Место argon2 — до резерва, как у входа (#1765): не дождался — ERR-PLATFORM-015, бюджет
+    цел. Отказ тратит попытку, верный пароль её возвращает."""
+    async with hash_slot(HashKind.ARGON2):
+        attempt = await reserve()
+        async with platform_session_scope() as session:
+            secret_hash = await session.scalar(
+                select(UserIdentity.secret_hash).where(
+                    UserIdentity.user_id == user_id,
+                    UserIdentity.kind == UserIdentityKind.PASSWORD,
+                    UserIdentity.external_id == password_external_id(tenant_id, login),
+                )
+            )
+        proved = secret_hash is not None and await verify_password(password, secret_hash)
+    if proved:
+        await attempt.proved()
+    else:
+        await attempt.failed(known_login=True)
+    return proved
+
+
 async def require_password(
     staff: StaffContext, password: str, *, client_ip: str, device_token: str | None
 ) -> None:
@@ -191,21 +223,13 @@ async def require_password(
     if login is None:
         raise confirmation_refused("password")
     device_key = await known_device_key(device_token, staff.tenant_id, login)
-    attempt = await reserve_login_attempt(staff.tenant_id, login, client_ip, device_key=device_key)
-    async with platform_session_scope() as session:
-        secret_hash = await session.scalar(
-            select(UserIdentity.secret_hash).where(
-                UserIdentity.user_id == staff.user_id,
-                UserIdentity.kind == UserIdentityKind.PASSWORD,
-                UserIdentity.external_id == password_external_id(staff.tenant_id, login),
-            )
-        )
-    if secret_hash is not None and await verify_password(password, secret_hash):
-        await attempt.proved()
-        return
-    await attempt.failed(known_login=True)
-    logger.warning("staff.password_recheck_failed", user_id=str(staff.user_id))
-    raise confirmation_refused("password")
+
+    async def reserve() -> LoginAttempt:
+        return await reserve_login_attempt(staff.tenant_id, login, client_ip, device_key=device_key)
+
+    if not await prove_password(staff.user_id, staff.tenant_id, login, password, reserve):
+        logger.warning("staff.password_recheck_failed", user_id=str(staff.user_id))
+        raise confirmation_refused("password")
 
 
 async def active_passkeys(session: AsyncSession, user_id: uuid.UUID) -> list[StaffPasskey]:

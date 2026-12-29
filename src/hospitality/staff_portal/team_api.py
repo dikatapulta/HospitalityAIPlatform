@@ -393,7 +393,8 @@ async def set_team_member_memo_stage(
 async def deactivate_team_member(
     request: Request, user_id: uuid.UUID, body: Annotated[ConfirmBody | None, Body()] = None
 ) -> dict[str, bool]:
-    """Сессии гаснут немедленно, членства отзываются (spec 0033 §3.3).
+    """Убрать из этого отеля (spec 0033 §3.3, #162): доступ закрыт следующим запросом,
+    последний отель учётки — учётка отключена, сессии гаснут немедленно.
     Реактивации в v1 нет — вернувшийся сотрудник заводится заново, поэтому
     только с паролем того, кто отключает (sec#30)."""
     context = await _authorized_manager(request)

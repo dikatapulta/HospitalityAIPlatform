@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -11,6 +12,8 @@ from hospitality.ai.staff_help.guide import GuideSection, parse_article
 from hospitality.ai.staff_help.tests.conftest import MEMOS_CONFIG
 from hospitality.ai.tools import staff_help_reply
 from hospitality.ai.tools.base import ConfirmationClass
+from hospitality.platform.config import TenantConfig
+from hospitality.platform.memo_routes_config import MemoRoute, MemoRouteKind, MemoRouteStep
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
 
 
@@ -51,6 +54,53 @@ def test_article_of_a_switched_off_section_is_not_shown() -> None:
     assert {key for key, s in sections.items() if s is GuideSection.MEMOS} >= {"memo_sign"}
 
 
+@pytest.mark.parametrize(
+    ("flag", "article"),
+    [
+        ("memo_routes_enabled", "memo_execution"),
+        ("memo_payout_routes_enabled", "memo_payouts"),
+    ],
+)
+def test_memo_route_articles_need_their_own_flags(flag: str, article: str) -> None:
+    """Порядок денежной записки или выплат у отеля выключен — справка о нём молчит."""
+
+    def keys(*, on: bool) -> set[str]:
+        config = MEMOS_CONFIG.model_copy(update={flag: on})
+        return {found.key for found in guide.articles_for(config)}
+
+    assert keys(on=True) - keys(on=False) == {article}
+
+
+def test_banquet_article_needs_the_banquet_routes() -> None:
+    """Флаг у банкетов общий с выплатами: отелю, который банкетов не завёл, о них не говорят."""
+    step = MemoRouteStep(title="Шаг", people_ids=(uuid.uuid4(),))
+    route = MemoRoute(
+        key="r1", kind=MemoRouteKind.BANQUET_SUPPLY, title="Банкет", body="Прошу…", steps=(step,)
+    )
+
+    def keys(**fields: object) -> set[str]:
+        config = MEMOS_CONFIG.model_copy(update=fields)
+        return {found.key for found in guide.articles_for(config)}
+
+    payouts = keys(memo_payout_routes_enabled=True)
+    both = keys(memo_payout_routes_enabled=True, memo_routes=(route,))
+    assert both - payouts == {"memo_banquets"}
+    assert "memo_banquets" not in keys(memo_routes=(route,))
+
+
+def test_training_articles_and_pages_need_the_training() -> None:
+    """Welcome-тренинг у отеля выключен — ни статей, ни страниц о нём модель не видит."""
+    on = MEMOS_CONFIG.model_copy(update={"mentor_welcome_enabled": True})
+
+    def seen(config: TenantConfig) -> tuple[set[str], set[str]]:
+        articles = {article.key for article in guide.articles_for(config)}
+        return articles, {p.key for p in catalog.CATALOG if catalog.hotel_allows(p, config)}
+
+    articles, pages = (more - less for more, less in zip(seen(on), seen(MEMOS_CONFIG), strict=True))
+    assert articles == {"welcome", "welcome_week", "welcome_manage"}
+    assert pages == {key for key in catalog.PAGES if key.startswith("welcome")}
+
+
 @pytest.mark.usefixtures("push_on")
 def test_prompt_holds_the_hotel_guide_and_pages_only() -> None:
     system = ask.build_system(MEMOS_CONFIG)
@@ -77,11 +127,13 @@ def test_broken_article_is_named(text: str) -> None:
 
 def test_tool_is_auto_and_lists_the_hotel_keys() -> None:
     assert staff_help_reply.CONFIRMATION_CLASS is ConfirmationClass.AUTO
-    spec = staff_help_reply.build_spec(["memo_sign"], ["push"])
+    spec = staff_help_reply.build_spec(["memo_sign"], ["push"], ["memo_write"])
     properties = spec.input_schema["properties"]
-    assert list(properties) == ["language", "article", "reply", "page"]
+    assert list(properties) == ["language", "article", "reply", "page", "tour"]
     assert properties["article"]["enum"] == ["memo_sign", None]
     assert properties["page"]["enum"] == ["push", None]
+    assert properties["tour"]["enum"] == ["memo_write", None]
+    assert spec.input_schema["required"] == list(properties)
 
 
 @pytest.mark.parametrize(

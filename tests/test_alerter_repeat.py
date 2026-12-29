@@ -34,6 +34,7 @@ from hospitality.tools.alerter_mentor import (
     MentorOutcomes,
 )
 from hospitality.tools.alerter_offsite import ERR_OFFSITE_STALE, OffsiteProbe
+from hospitality.tools.alerter_prearrival import ERR_PREARRIVAL_FORM_OVERDUE
 from hospitality.tools.alerter_probe import ProbeResult
 from hospitality.tools.alerter_raid import ERR_RAID_DEGRADED, MdArray, RaidProbe
 from hospitality.tools.alerter_repeat import (
@@ -173,6 +174,10 @@ _BROKEN: dict[str, tuple[ProbeResult, str]] = {
     ),
     ERR_GUEST_TEXT_OVERDUE: (
         ready_probe(ok=True, guest_text_ages={TENANT_A: 200 * 24 * _HOUR}),
+        TENANT_A,
+    ),
+    ERR_PREARRIVAL_FORM_OVERDUE: (
+        ready_probe(ok=True, prearrival_form_overdue={TENANT_A: 25 * _HOUR}),
         TENANT_A,
     ),
     ERR_REQUESTS_UNCLAIMED: (

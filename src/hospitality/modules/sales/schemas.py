@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Annotated, Final, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from hospitality.modules.sales.models import (
+    OUTBOUND_SOURCES,
     InquiryKind,
     InquirySource,
     InquiryStatus,
@@ -269,6 +270,8 @@ class InquiryRead(BaseModel):
     confirmed_at: datetime | None
     closed_at: datetime | None
     created_at: datetime
+    # Лента обезличена сроком или стиранием: запись в неё — 002, объединение — 010.
+    anonymized_at: datetime | None = None
     milestones: list[MilestoneRead] = []
     next_step: MilestoneKey | None = None
     # «Брони до {n} номеров ведёт отдел бронирования» — кнопки «Передать» и «Оставить» (§4).
@@ -283,6 +286,11 @@ class InquiryRead(BaseModel):
     @property
     def label(self) -> str:
         return f"П-{self.number}"
+
+    @property
+    def awaits_first_reply(self) -> bool:
+        """Клиент ждёт первого ответа: он писал сам (не новость и не LinkedIn), ответа нет."""
+        return self.first_reply_at is None and self.source not in OUTBOUND_SOURCES
 
     @property
     def payer_id(self) -> uuid.UUID | None:

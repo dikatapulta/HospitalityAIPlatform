@@ -10,6 +10,11 @@ PR 4, фото — PR 7), страница гостя и подписчик со
 from __future__ import annotations
 
 from hospitality.modules.room_service.models import OrderCancelReason, RoomServiceCatalog
+from hospitality.modules.room_service.online_payment import (
+    ERR_ROOMSERVICE_NOT_PAYABLE_ONLINE,
+    on_payment_succeeded,
+    start_online_payment,
+)
 from hospitality.modules.room_service.order_tracking import (
     ABANDONED_AFTER,
     ERR_ROOMSERVICE_ALREADY_ACCEPTED,
@@ -93,6 +98,7 @@ __all__ = [
     "ERR_ROOMSERVICE_NOT_ACCEPTING",
     "ERR_ROOMSERVICE_NOT_FOUND",
     "ERR_ROOMSERVICE_ORDER_LIMIT",
+    "ERR_ROOMSERVICE_NOT_PAYABLE_ONLINE",
     "ERR_ROOMSERVICE_ORDER_NOT_FOUND",
     "ERR_ROOMSERVICE_REASON_NOT_FOR_PAID",
     "ERR_ROOMSERVICE_TOTAL_CHANGED",
@@ -137,6 +143,7 @@ __all__ = [
     "get_settings",
     "list_active_orders_for_stay",
     "mark_order_paid",
+    "on_payment_succeeded",
     "move_item",
     "move_section",
     "order_guest_identity",
@@ -151,5 +158,6 @@ __all__ = [
     "set_available",
     "set_hidden",
     "set_item_photo",
+    "start_online_payment",
     "update_item",
 ]

@@ -1,0 +1,104 @@
+{# Вкладка «Хвосты» передачи смены (spec 0103 §5, #1562). Контекст — handover_tails.tails_context,
+   поведение — static/handover_tails.js: [data-handover-tails] (data-api — …/api/handover/tails,
+   data-msg-*); форма [data-tail-new]; у хвоста [data-tail] (data-id): поля [data-tail-field]
+   (имя — name), [data-tail-note] с кнопкой [data-tail-action="note"], кнопки исходов
+   [data-tail-close] (data-outcome, data-confirm — нужно подтверждение, data-colleague —
+   подтверждает коллега, #1565), [data-tail-action] (reopen | erase-text). Окно подтверждения —
+   _memo_confirm.html (канон окна), коллеги — _colleague_confirm.html. Тексты экрана —
+   docs/founder-review/2026-12-24-pr1820-tail-screen.md. #}
+<div class="handover-tails" data-handover-tails data-api="{{ tails_api }}"
+     data-msg-failed="Не сохранилось — проверьте поля и попробуйте ещё раз."
+     data-msg-stale="Хвост уже изменился — обновляем страницу."
+     data-msg-required="Впишите номер и суть."
+     data-msg-erase="Стереть суть и тексты истории этого хвоста? Суммы и отметки останутся.">
+  {% for line in tails_departed %}
+  <p class="hint hint-alert ht-departed" role="alert">{{ line }}</p>
+  {% endfor %}
+  <p class="hint hint-alert" data-error role="status" hidden></p>
+
+  <section class="card" aria-labelledby="ht-new-title">
+    <h2 class="section-title" id="ht-new-title">Новый хвост</h2>
+    <form class="form ht-new" data-tail-new>
+      <div class="ht-row">
+        <label class="ht-cell ht-rooms">Номер<input name="rooms" maxlength="{{ tail_limits.rooms }}" required autocomplete="off"></label>
+        <label class="ht-cell">Вид
+          <select name="kind" data-tail-kind>
+            {% for value, label in tail_kinds %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="ht-cell ht-amount">Сумма<input name="amount" inputmode="decimal" autocomplete="off" placeholder="если есть"></label>
+        <label class="ht-cell ht-currency">Валюта
+          <select name="currency" data-tail-currency>
+            {% for code in tail_currencies %}<option value="{{ code }}"{% if code == tail_currency %} selected{% endif %}>{{ code }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <label for="ht-new-text">Суть</label>
+      <input id="ht-new-text" name="text" maxlength="{{ tail_limits.text }}" required autocomplete="off">
+      <p class="hint">{{ tail_text_hint }} Иностранная валюта — только у «Ценностей на хранении»; депозит — в {{ tail_currency }}.</p>
+      <button type="submit" class="btn btn-primary">Записать хвост</button>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="ht-open-title">
+    <h2 class="section-title" id="ht-open-title">Открытые хвосты</h2>
+    {% if tails_totals %}<p class="hint">Итого открыто: {{ tails_totals }}</p>{% endif %}
+    <div class="handover-actions"><a class="btn btn-secondary" href="{{ base_href }}/print/tails?auto=1">Печать листа хвостов</a></div>
+    {% for tail in tails_open %}
+    <article class="ht-tail{% if tail.departed %} ht-red{% endif %}" data-tail data-id="{{ tail.id }}">
+      <header class="ht-head">
+        <strong>{{ tail.rooms }}</strong> · {{ tail.kind_label }}{% if tail.money %} · {{ tail.money }}{% endif %}
+        {% if tail.departed %}<span class="ht-tag-red">гость выехал</span>{% endif %}
+      </header>
+      <p class="ht-text">{{ tail.text if tail.text is not none else "текст стёрт" }}</p>
+      <p class="hint">Записан {{ tail.created }}</p>
+      <div class="handover-actions">
+        {% for action in tail.actions %}
+        <button type="button" class="btn {{ 'btn-primary' if action.outcome == 'paid' else 'btn-secondary' }}" data-tail-close data-outcome="{{ action.outcome }}"{% if action.confirm %} data-confirm{% endif %}>{{ action.label }}</button>
+        {% if colleague and action.outcome == "returned" %}<button type="button" class="btn btn-secondary" data-tail-close data-outcome="returned" data-colleague>{{ return_here }}</button>{% endif %}
+        {% endfor %}
+      </div>
+      <details class="ht-more">
+        <summary>Изменить и история</summary>
+        <div class="ht-row">
+          <label class="ht-cell ht-rooms">Номер<input data-tail-field name="rooms" value="{{ tail.rooms }}" maxlength="{{ tail_limits.rooms }}"></label>
+          <label class="ht-cell">Вид
+            <select data-tail-field name="kind">
+              {% for value, label in tail_kinds %}<option value="{{ value }}"{% if value == tail.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="ht-cell ht-amount">Сумма<input data-tail-field name="amount" value="{{ tail.amount_input }}" inputmode="decimal"></label>
+          <label class="ht-cell ht-currency">Валюта
+            <select data-tail-field name="currency">
+              {% for code in tail_currencies %}<option value="{{ code }}"{% if code == tail.currency %} selected{% endif %}>{{ code }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+        {% if tail.text is not none %}<label>Суть<input data-tail-field name="text" value="{{ tail.text }}" maxlength="{{ tail_limits.text }}"></label>{% endif %}
+        {% include "_handover_tail_history.html" %}
+      </details>
+    </article>
+    {% else %}
+    <p class="hint">Открытых хвостов нет.</p>
+    {% endfor %}
+  </section>
+
+  {% if tails_closed %}
+  <section class="card" aria-labelledby="ht-closed-title">
+    <h2 class="section-title" id="ht-closed-title">Закрыты за смену</h2>
+    {% for tail in tails_closed %}
+    <article class="ht-tail ht-closed" data-tail data-id="{{ tail.id }}">
+      <header class="ht-head"><strong>{{ tail.rooms }}</strong> · {{ tail.kind_label }}{% if tail.money %} · {{ tail.money }}{% endif %} — {{ tail.outcome }}, {{ tail.closed }}{% if tail.closed_by %} · {{ tail.closed_by }}{% endif %}</header>
+      <div class="handover-actions"><button type="button" class="btn btn-quiet" data-tail-action="reopen">Открыть заново</button></div>
+      <details class="ht-more">
+        <summary>История</summary>
+        {% include "_handover_tail_history.html" %}
+      </details>
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% include "_memo_confirm.html" %}
+{% if colleague %}{% include "_colleague_confirm.html" %}{% endif %}
+<script src="/staff/static/handover_tails.js?v={{ handover_tails_js_version }}" defer></script>

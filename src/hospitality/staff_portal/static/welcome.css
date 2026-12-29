@@ -1,0 +1,178 @@
+/* Welcome-тренинг (spec 0118 §11): крупный текст, одна мысль на карточку, кнопки под большой
+ * палец. Палитра и стекло — кабинета (theme.css). Фото — главное на экране: рамка с пропорцией
+ * держит место, пока снимок грузится, и страница не прыгает. */
+
+.page-welcome { --welcome-text: 18px; }
+.page-welcome h1 { text-wrap: balance; }
+.welcome-grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.welcome-grow > :is(strong, .hint, .welcome-role, .welcome-topics) { display: block; }
+
+/* ---------- верх: выход и ход ---------- */
+.welcome-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.welcome-exit {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  color: var(--accent-text); font-weight: 600; text-decoration: none;
+}
+.welcome-exit:hover { text-decoration: underline; }
+.welcome-progress { display: flex; align-items: center; gap: 12px; flex: 1 1 100%; }
+.welcome-bars { display: flex; gap: 4px; flex: 1 1 auto; }
+.welcome-bars i { flex: 1 1 0; height: 6px; border-radius: 3px; background: var(--surface-3); }
+.welcome-bars .is-done { background: var(--ok); }
+.welcome-bars .is-current { background: var(--accent); }
+.welcome-count { font-size: var(--fs-base); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.welcome-language { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.welcome-language [aria-pressed="true"] { background: var(--plate); color: var(--text); box-shadow: var(--shadow-sm); }
+.welcome-language .hint:empty { display: none; }
+
+/* ---------- шаг: список слева только на компьютере ---------- */
+.welcome-side { display: none; }
+.welcome-main, .welcome-cards, .welcome-list, .welcome-start { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+@media (min-width: 961px) {
+  .welcome-cols { display: grid; grid-template-columns: 280px minmax(0, 680px); gap: 24px; align-items: start; }
+  .welcome-side { display: block; position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; padding: 14px; }
+  .welcome-side-title { display: block; padding: 4px 8px 8px; color: var(--muted); font-weight: 600; text-decoration: none; }
+}
+.welcome-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.welcome-steps a {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 8px; border-radius: var(--radius-sm);
+  color: var(--text); font-weight: 550; text-decoration: none;
+}
+.welcome-steps a:hover { background: var(--row-hover); }
+.welcome-steps [aria-current="step"] { background: var(--plate); box-shadow: var(--shadow-sm); }
+.welcome-side .welcome-steps a { min-height: 44px; font-size: var(--fs-base); }
+.welcome-dot {
+  flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--surface-2); color: var(--text-2); font-size: var(--fs-sm); font-weight: 600;
+}
+[data-done] > .welcome-dot { background: var(--ok-soft); color: var(--ok); }
+
+/* ---------- карточка ---------- */
+/* Якорь «вернуться на карточку» — с запасом сверху. */
+.welcome-card { padding: 0; overflow: hidden; scroll-margin-top: 14px; font-size: var(--welcome-text); line-height: 1.5; }
+.welcome-photo { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; background: var(--surface-2); }
+.welcome-body { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.welcome-body :is(h2, legend) { font-size: 23px; line-height: 1.2; }
+.welcome-body h2, .welcome-day h2, .welcome-quiz h2 { font-family: var(--font-display); font-weight: var(--fw-title); letter-spacing: -0.02em; }
+.welcome-body h3 { margin-top: 4px; font-size: var(--fs-base); font-weight: 600; color: var(--muted); }
+.welcome-body p { overflow-wrap: anywhere; }
+.welcome-body .hint { font-size: var(--fs-base); }
+
+.welcome-item { display: flex; gap: 12px; }
+.welcome-item:not(.welcome-item-labelled)::before {
+  content: ""; flex: none; width: 8px; height: 8px; margin-top: 0.6em; border-radius: 50%; background: var(--accent);
+}
+.welcome-item-labelled { padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.welcome-item-labelled > b { flex: 0 0 var(--welcome-column); color: var(--accent-text); font-weight: 650; }
+.welcome-column-s { --welcome-column: 2em; }
+.welcome-column-m { --welcome-column: 5em; }
+.welcome-column-l { --welcome-column: 38%; }
+.welcome-remember, .welcome-ban { display: flex; gap: 12px; padding: 14px 16px; border-radius: var(--radius-sm); }
+.welcome-remember { background: var(--accent-soft); }
+.welcome-ban { background: var(--danger-soft); color: var(--danger); }
+:is(.welcome-remember, .welcome-ban) > .icon { flex: none; margin-top: 3px; }
+.welcome-phone { display: flex; align-items: baseline; gap: 14px; }
+.welcome-phone > :is(a, b) { font-size: 30px; line-height: 1.3; font-weight: 700; color: var(--accent-text); white-space: nowrap; }
+
+/* ---------- люди ---------- */
+.welcome-person { display: flex; align-items: center; gap: 14px; }
+.welcome-person + .welcome-person { padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.welcome-face {
+  flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
+  background: var(--avatar-bg); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line);
+}
+.welcome-face img { width: 100%; height: 100%; object-fit: cover; }
+.welcome-face-big { width: 104px; height: 104px; }
+.welcome-role, .welcome-topics { font-size: 16px; line-height: 1.4; }
+.welcome-role { color: var(--muted); }
+.welcome-person-big .welcome-topics { margin-top: 4px; font-size: var(--welcome-text); }
+
+/* ---------- места лентой ---------- */
+.welcome-places {
+  list-style: none; margin: 0; padding: 0 20px 20px; display: flex; gap: 12px;
+  overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 20px;
+}
+.welcome-places li {
+  flex: 0 0 min(76%, 260px); scroll-snap-align: start; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 12px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 16px;
+}
+.welcome-places [data-mine] { box-shadow: inset 0 0 0 2px var(--accent); }
+.welcome-places .welcome-photo { border-radius: 10px; }
+
+/* ---------- «С чем вы пришли», ситуации, «Можно или нельзя» ---------- */
+.welcome-fold { border-radius: var(--radius-sm); background: var(--surface-2); }
+.welcome-fold summary {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px;
+  font-weight: 600; cursor: pointer; list-style: none;
+}
+.welcome-fold summary::-webkit-details-marker { display: none; }
+.welcome-fold summary > .icon { flex: none; transition: transform 0.2s ease; }
+.welcome-fold[open] summary > .icon { transform: rotate(180deg); }
+.welcome-fold-body { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
+.welcome-choice { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.welcome-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.welcome-answers .btn { min-height: 52px; font-size: 16px; }
+.welcome-answers [aria-pressed="true"] { border-color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+[data-answered="right"] [data-verdict], .welcome-why[data-state="right"] { color: var(--ok); }
+[data-answered="wrong"] [data-verdict], .welcome-why[data-state="wrong"] { color: var(--warn); }
+
+/* ---------- начало ---------- */
+.welcome-group { min-width: 0; margin: 0; }
+.welcome-group legend { float: left; width: 100%; margin-bottom: 12px; padding: 0; font-size: 20px; font-weight: var(--fw-title); }
+.welcome-options { clear: both; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.welcome-option, .welcome-quiz-option {
+  position: relative; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 14px;
+  border-radius: var(--radius-sm); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--control-line);
+  font-size: 17px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere;
+}
+.welcome-option { flex-direction: column; justify-content: center; text-align: center; overflow: hidden; }
+.welcome-option img { width: calc(100% + 28px); height: auto; margin: -12px -14px 0; aspect-ratio: 3 / 2; object-fit: cover; }
+.welcome-option input { position: absolute; opacity: 0; }
+.welcome-option-other { grid-column: 1 / -1; font-weight: 500; }
+:is(.welcome-option, .welcome-quiz-option):has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-text); }
+:is(.welcome-option, .welcome-quiz-option):has(input:focus-visible) { outline: 3px solid var(--accent-line); outline-offset: 2px; }
+
+/* ---------- нижняя панель ---------- */
+/* Плывёт над карточками, как панель записки (memo_desk.css, .memo-dock); на телефоне — выше
+ * нижней панели разделов: выход в кабинет всегда под рукой. */
+.welcome-dock {
+  position: sticky; z-index: 5; bottom: 14px; display: grid; gap: 8px; padding: 10px;
+  background: var(--panel-over); border: 1px solid var(--panel-edge); border-radius: var(--radius-lg);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+  box-shadow: var(--shadow-pop);
+}
+.welcome-dock-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+.welcome-dock .hint { padding: 0 6px; font-size: var(--fs-base); }
+.page-welcome .welcome-next { min-height: 56px; font-size: 17px; }
+.welcome-next > span { min-width: 0; overflow-wrap: anywhere; }
+.welcome-next > .icon { flex: none; }
+.welcome-next[aria-busy="true"] { opacity: 0.6; }
+/* Прокрутка к кнопке или варианту (клавиатура, программа экрана) — не под панель. */
+.page-welcome :is(a, button, summary, label, input) { scroll-margin-bottom: 110px; }
+@media (max-width: 960px) {
+  .welcome-dock { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .page-welcome :is(a, button, summary, label, input) { scroll-margin-bottom: calc(200px + env(safe-area-inset-bottom)); }
+}
+@media (max-height: 480px) { .welcome-dock { position: static; } }
+.welcome-ask a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--accent-text); font-weight: 600; }
+
+/* ---------- список шагов, проверка, первая неделя ---------- */
+.welcome-list > nav.card { padding: 8px; }
+.welcome-line { display: flex; align-items: center; gap: 12px; padding: 14px 16px; color: inherit; text-decoration: none; }
+a.welcome-line:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--panel); }
+.welcome-quiz, .welcome-day { display: flex; flex-direction: column; gap: 14px; font-size: 17px; line-height: 1.45; }
+.welcome-quiz h2 { font-size: 21px; line-height: 1.3; outline: none; }
+.welcome-day h2 { font-size: 19px; }
+.welcome-quiz-options, .welcome-quiz-steps { display: grid; gap: 10px; }
+.welcome-quiz-options:empty { display: none; }
+.welcome-quiz-option { font-weight: 500; }
+.welcome-quiz-option input { flex: none; width: 20px; height: 20px; margin: 0; }
+.welcome-quiz-option[data-state="right"] { background: var(--ok-soft); box-shadow: inset 0 0 0 2px var(--ok); }
+.welcome-quiz-option[data-state="wrong"] { background: var(--warn-soft); box-shadow: inset 0 0 0 2px var(--warn); }
+.welcome-task { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.welcome-task + .welcome-task { padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.welcome-task > .welcome-grow { flex: 1 1 150px; }
+.welcome-dot:empty { background: none; box-shadow: inset 0 0 0 2px var(--control-line); }
+
+/* Плавающие кнопки и меню на бумаге не нужны, а раскрывающееся — раскрыть нечем. */
+@media print { .welcome-dock, .welcome-side, .welcome-exit { display: none; } }

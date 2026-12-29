@@ -22,10 +22,11 @@ import json
 import sys
 import uuid
 import zipfile
+import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
@@ -43,8 +44,15 @@ except ImportError:
 # 5 — вложения (#1369): части «attachment:сумма:имя», файлы в «вложения/»;
 # 6 — «Возврат депозита» (spec 0095, #1397): части «deposit:…», решение ГМ и исполнитель;
 # 7 — редакции (spec 0095 §5): «revisions» с частями и подтверждением правившего, у строки — её
-# редакция, части «revision:k» и «previous:хэш» в конце редакции 2….
-FORMAT: Final = 7
+# редакция, части «revision:k» и «previous:хэш» в конце редакции 2…;
+# 8 — порядок денежной записки и исполнение (spec 0117, #1883): части «route:номер:название»,
+# «form:method:способ», «execute:место:ключ:документ:название», отметки `memo_done` в «executions»;
+# 9 — банкет (spec 0117 §6, #1897): мероприятие и расчёт частями «form:» — «event», «date», «time»,
+# «hall», «guests», «amount:от чего:сумма», «staff:должность:норма:человек:ставка:сумма»,
+# «supply:доля», «total», «standard:версия»;
+# 10 — банкет изменили или отменили (spec 0117 §6, #1902): у отметки «снята с исполнения» — «event»:
+# одно подтверждение на все записки мероприятия; номера «взамен» в обе стороны.
+FORMAT: Final = 10
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
 ATTACHMENTS_DIR: Final = "вложения"
@@ -65,11 +73,28 @@ ACKNOWLEDGE: Final = "memo_acknowledge"
 DECIDE: Final = "memo_decide"
 EXECUTE: Final = "memo_execute"
 REVISE: Final = "memo_revise"
+DONE: Final = "memo_done"
+BANQUET_CHANGE: Final = "memo_banquet_change"
+BANQUET_CANCEL: Final = "memo_banquet_cancel"
 ACK_PREFIX: Final = "ack:"
 ATTACHMENT_PREFIX: Final = "attachment:"
 DEPOSIT_PREFIX: Final = "deposit:"
 REVISION_PREFIX: Final = "revision:"
 PREVIOUS_PREFIX: Final = "previous:"
+ROUTE_PREFIX: Final = "route:"
+FORM_PREFIX: Final = "form:"
+EXECUTE_PREFIX: Final = "execute:"
+# Что в хвосте содержимого маршрутом не является: остальное там — «этап:учётка».
+NOT_ROUTE: Final = (
+    ACK_PREFIX,
+    ATTACHMENT_PREFIX,
+    DEPOSIT_PREFIX,
+    ROUTE_PREFIX,
+    FORM_PREFIX,
+    EXECUTE_PREFIX,
+)
+# Этапы сотрудников — 1…9, шаги порядка денежной записки — с 11: у шага есть название.
+LAST_STAGE: Final = 10
 # Действие → как назвать строку и сколько текстов подтверждено сверх содержимого записки.
 ACTIONS: Final = {
     SEND: ("Автор", 0),
@@ -82,6 +107,8 @@ ACTIONS: Final = {
     EXECUTE: ("Принял(а) к исполнению", 4),
     # Новая редакция записки о возврате депозита — её части, без текстов сверх них.
     REVISE: ("Внёс(ла) редакцию", 0),
+    # Отметка исполнения: ключ шага, вид, номер документа, причина, место в истории.
+    DONE: ("Отметил(а) исполнение", 5),
 }
 # Итог записки по доказательствам → слова строки «Статус:» листа (те же, что у кабинета).
 OUTCOMES: Final = {
@@ -103,6 +130,52 @@ CALC_NONE: Final = (
 )
 DECISIONS: Final = {"by_rules": "По инструкции", "no_retention": "Без удержания", "other": "Другое"}
 IN_COMMENT: Final = "в комментарии"
+# Денежная записка (spec 0117 §8): способ и блок «ИСПОЛНЕНИЕ» листа — этими же словами их
+# ставит кабинет (`memos_execution.py`).
+METHOD_LINE: Final = "Способ оплаты: {method}"
+METHODS: Final = {"cash": "наличные", "invoice": "счёт на оплату"}
+# Банкет (spec 0117 §6, §8): подписи и ячейки мероприятия и расчёта — ими же их ставит кабинет на
+# лист, карточку и черновик (`memos_banquets.py`).
+BANQUET_EVENT: Final = "Мероприятие"
+BANQUET_WHEN: Final = "Дата и начало"
+BANQUET_HALL: Final = "Зал"
+BANQUET_GUESTS: Final = "Гостей"
+BANQUET_AMOUNTS: Final = {"cost": "Стоимость банкета", "prime_cost": "Себестоимость банкета"}
+BANQUET_STAFF: Final = {
+    "waiters": "Официанты",
+    "dishwashers": "Посудомойщицы",
+    "cooks": "Повара",
+}
+BANQUET_STAFF_LINE: Final = "1 на {norm} гостей — {people} чел. × {rate} = {total}"
+BANQUET_SUPPLY: Final = "Снабжение"
+BANQUET_SUPPLY_LINE: Final = "{percent} % = {total}"
+BANQUET_TOTAL: Final = "Всего"
+BANQUET_STANDARD: Final = "Стандарт отеля"
+BANQUET_STANDARD_LINE: Final = "версия {version}"
+DOCUMENTS: Final = {
+    "cash_order": "расходный кассовый ордер",
+    "payment_order": "платёжное поручение",
+}
+EXECUTED: Final = "исполнено"
+EXECUTED_BY: Final = "исполнено, {document} № {number}"
+NOT_EXECUTED: Final = "не исполнено"
+CORRECTED_FROM: Final = "было № {number}, исправлено: {reason}"
+TAKEN_OFF: Final = "Снята с исполнения: {reason}"
+# Вид отметки → как назвать её строку в ответе проверки.
+MARKS: Final = {
+    "done": "исполнено",
+    "corrected": "номер исправлен",
+    "reopened": "отметка снята",
+    "cancelled": "снята с исполнения",
+}
+EXECUTION_EDITED: Final = (
+    "по отметке программы история исполнения изменена в базе (execution_intact)"
+)
+# `content_intact: false` — программа при сборке архива пересчитала хэш, и он не сошёлся с
+# отправленным: правка видна и там, где всё подтверждено паролем и ключу сверять нечего.
+EDITED_IN_DATABASE: Final = (
+    "по отметке программы содержимое записки изменено в базе после отправки (content_intact)"
+)
 # Алгоритмы ключей, которые кабинет принимает при привязке устройства (COSE).
 ES256: Final = -7
 EDDSA: Final = -8
@@ -152,15 +225,28 @@ def latest_content(memo: dict[str, Any]) -> list[str]:
 
 def challenge(memo: dict[str, Any], row: dict[str, Any]) -> bytes:
     """Вызов ключа: содержимое редакции строки → предмет подтверждения → учётка и одноразовое
-    число."""
+    число. У записки, снятой с исполнения вместе с мероприятием, предмет — мероприятие, а сама
+    отметка — строка среди подтверждённых частей."""
     confirmed = parts_sha256(content_of(memo, row.get("revision", 1)))
     if row["parts"]:
         confirmed = parts_sha256([confirmed, *row["parts"]])
+    record, action = str(uuid.UUID(memo["memo_id"])), row["action"]
+    event = row.get("event")
+    if event is not None:
+        if (
+            event["action"] not in (BANQUET_CHANGE, BANQUET_CANCEL)
+            or row["parts"][1] != "cancelled"
+        ):
+            raise BadSignatureError("неизвестное действие")
+        if f"{record}:{confirmed}" not in event["parts"]:
+            raise BadSignatureError("этой отметки в подтверждённом изменении мероприятия нет")
+        record, action = str(uuid.UUID(event["id"])), event["action"]
+        confirmed = parts_sha256(event["parts"])
     subject_lines = (
         "necturn/confirm-subject/v1",
         str(uuid.UUID(memo["tenant_id"])),
-        str(uuid.UUID(memo["memo_id"])),
-        row["action"],
+        record,
+        action,
         confirmed,
     )
     subject = hashlib.sha256("\n".join(subject_lines).encode()).digest()
@@ -253,7 +339,10 @@ class _SheetParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.found: dict[str, list[str]] = {
             name: []
-            for name in ("field", "text", "remark", "status", "file", "sum", "deposit", "decision")
+            for name in (
+                *("field", "text", "remark", "status", "file", "sum", "deposit", "decision"),
+                *("method", "step", "execution", "banquet"),
+            )
         }
         self._open: list[tuple[str, set[str]]] = []
         self._target: tuple[str, int] | None = None  # какое место читаем и на какой глубине
@@ -292,6 +381,8 @@ class _SheetParser(HTMLParser):
             return "deposit"
         if tag == "dd" and "memo-paper-decision" in around:
             return "decision"
+        if tag == "dd" and "memo-paper-banquet" in around:
+            return "banquet"
         if "memo-paper-remark" in classes:
             return "remark"
         if "memo-paper-status" in classes:
@@ -300,6 +391,12 @@ class _SheetParser(HTMLParser):
             return "file"
         if "memo-paper-sum" in classes:
             return "sum"
+        if "memo-paper-method" in classes:
+            return "method"
+        if "memo-paper-step" in classes:
+            return "step"
+        if "memo-paper-execution" in classes:
+            return "execution"
         return None
 
 
@@ -331,6 +428,14 @@ def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
         problems.append("поля и расчёт возврата на листе не те, что в доказательствах")
     if found["decision"] != _plain(decision_cells(memo)):
         problems.append("решение ГМ на листе не то, что в доказательствах")
+    if found["method"] != _plain(method_cells(memo)):
+        problems.append("способ оплаты на листе не тот, что в доказательствах")
+    if found["banquet"] != _plain([value for _, value in banquet_rows(banquet_parts(memo))]):
+        problems.append("мероприятие и расчёт на листе не те, что в доказательствах")
+    if found["step"] != _plain(list(route_titles(memo).values())):
+        problems.append("названия шагов на листе не те, что в доказательствах")
+    if found["execution"] != _plain(execution_cells(memo)):
+        problems.append("«ИСПОЛНЕНИЕ» на листе не то, что в доказательствах")
     signed = signed_attachments(memo)
     if found["file"] != _plain([name for _, name in signed]) or found["sum"] != [
         digest for digest, _ in signed
@@ -348,7 +453,9 @@ def deposit_cells(memo: dict[str, Any]) -> list[str]:
     """Ячейки полей и расчёта последней редакции, как их ставит лист; без частей
     «deposit:» — пусто."""
     found = {}
-    for part in latest_content(memo):
+    # Только хвост после маршрута, как у вложений: тема или текст, начатые с «deposit:», —
+    # не поля возврата.
+    for part in latest_content(memo)[6:]:
         if part.startswith(DEPOSIT_PREFIX):
             name, _, value = part[len(DEPOSIT_PREFIX) :].partition(":")
             found[name] = value
@@ -413,6 +520,195 @@ def attachment_problems(archive: Archive, memo: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _tail(memo: dict[str, Any], prefix: str) -> list[str]:
+    """Части хвоста содержимого с этой приставкой — без неё."""
+    return [part[len(prefix) :] for part in memo["content"][6:] if part.startswith(prefix)]
+
+
+def route_titles(memo: dict[str, Any]) -> dict[int, str]:
+    """Названия шагов подписи денежной записки по номеру строки листа."""
+    named = (part.split(":", 1) for part in _tail(memo, ROUTE_PREFIX))
+    return {int(stage): title for stage, title in named}
+
+
+def method_cells(memo: dict[str, Any]) -> list[str]:
+    """Строка «Способ оплаты» листа из подписанного «form:method:…»; нет — пусто."""
+    fields = (part.partition(":") for part in _tail(memo, FORM_PREFIX))
+    values = [value for name, _, value in fields if name == "method"]
+    return [METHOD_LINE.format(method=METHODS.get(value, value)) for value in values]
+
+
+def banquet_parts(memo: dict[str, Any]) -> list[str]:
+    """Части мероприятия и расчёта записки банкета — все «form:», кроме способа оплаты."""
+    return [part for part in _tail(memo, FORM_PREFIX) if part.partition(":")[0] != "method"]
+
+
+def percent_text(value: str) -> str:
+    """«12,5» из подписанного «12.50»."""
+    return value.rstrip("0").rstrip(".").replace(".", ",") if "." in value else value
+
+
+def banquet_rows(parts: list[str]) -> list[tuple[str, str]]:
+    """Подпись и ячейка каждой строки банкета из частей «имя:значение», в порядке листа: день с
+    временем и доля с суммой — одной ячейкой. Незнакомая часть — своей строкой: на листе её нет, и
+    проверка это назовёт."""
+    fields = [(name, value) for name, _, value in (part.partition(":") for part in parts)]
+    single = dict(fields)
+    rows: list[tuple[str, str]] = []
+    for name, value in fields:
+        if name == "event":
+            rows.append((BANQUET_EVENT, value))
+        elif name == "date":
+            day = date.fromisoformat(value).strftime("%d.%m.%Y")
+            rows.append((BANQUET_WHEN, f"{day}, {single.get('time', '')}"))
+        elif name == "hall":
+            rows.append((BANQUET_HALL, value))
+        elif name == "guests":
+            rows.append((BANQUET_GUESTS, value))
+        elif name == "amount":
+            base, _, amount = value.partition(":")
+            rows.append((BANQUET_AMOUNTS.get(base, base), _money(amount)))
+        elif name == "staff":
+            position, norm, people, rate, total = value.split(":")
+            line = BANQUET_STAFF_LINE.format(
+                norm=norm, people=people, rate=_money(rate), total=_money(total)
+            )
+            rows.append((BANQUET_STAFF.get(position, position), line))
+        elif name == "supply":
+            total = _money(single.get("total", "0"))
+            line = BANQUET_SUPPLY_LINE.format(percent=percent_text(value), total=total)
+            rows.append((BANQUET_SUPPLY, line))
+        elif name == "total":
+            if sum(other == "staff" for other, _ in fields) > 1:  # иначе итог уже в строке расчёта
+                rows.append((BANQUET_TOTAL, _money(value)))
+        elif name == "standard":
+            rows.append((BANQUET_STANDARD, BANQUET_STANDARD_LINE.format(version=value)))
+        elif name != "time":
+            rows.append((name, value))
+    return rows
+
+
+def banquet_problems(memo: dict[str, Any]) -> list[str]:
+    """Следует ли расчёт из подписанных норм, гостей и суммы: людей — вверх до целого, доля — до
+    тиына половиной вверх (spec 0117 §6). Подпись паролем к числам не привязана, а это — видно."""
+    fields = [
+        (name, value) for name, _, value in (part.partition(":") for part in banquet_parts(memo))
+    ]
+    single = dict(fields)
+    if not fields:
+        return []
+    staff = [value.split(":") for name, value in fields if name == "staff"]
+    guests, total = int(single["guests"]), Decimal(single["total"])
+    if "supply" in single:
+        amount = Decimal(single["amount"].partition(":")[2])
+        share = (amount * Decimal(single["supply"]) / 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        right = not staff and total == share
+    else:
+        right = total == sum(Decimal(line[4]) for line in staff) and all(
+            int(people) == -(-guests // int(norm)) and Decimal(line) == int(people) * Decimal(rate)
+            for _, norm, people, rate, line in staff
+        )
+    return [] if right else ["расчёт банкета не следует из норм, числа гостей и ставок"]
+
+
+@dataclass
+class Execution:
+    """Свёртка отметок по подписанной цепочке: шаги (ключ, документ, название), действующие
+    номера отмеченных, исправления и снятие с исполнения."""
+
+    chain: list[tuple[str, str, str]]
+    numbers: dict[str, str] = field(default_factory=dict)
+    corrections: dict[str, list[str]] = field(default_factory=dict)
+    cancelled: str | None = None
+    problems: list[str] = field(default_factory=list)
+
+    def waiting(self) -> str | None:
+        if self.cancelled is not None:
+            return None
+        return next((key for key, _, _ in self.chain if key not in self.numbers), None)
+
+    def document(self, key: str) -> str:
+        return next((document for step, document, _ in self.chain if step == key), "")
+
+    def allowed(self, key: str, kind: str, number: str) -> bool:
+        """Следует ли отметка из предыдущих — те же правила, что у программы."""
+        if kind == "done":
+            return key == self.waiting() and bool(number) == bool(self.document(key))
+        if kind == "cancelled":
+            paid = any(self.document(step) for step in self.numbers)
+            return key == self.waiting() and not paid
+        if kind == "corrected":
+            return key in self.numbers and bool(self.document(key)) and bool(number)
+        marked = [step for step, _, _ in self.chain if step in self.numbers]
+        return kind == "reopened" and self.cancelled is None and marked[-1:] == [key]
+
+    def apply(self, key: str, kind: str, number: str, reason: str) -> None:
+        if kind == "done":
+            self.numbers[key], self.corrections[key] = number, []
+        elif kind == "corrected":
+            before = CORRECTED_FROM.format(number=self.numbers[key], reason=reason)
+            self.corrections[key].append(before)
+            self.numbers[key] = number
+        elif kind == "reopened":
+            del self.numbers[key]
+        else:
+            self.cancelled = reason
+
+
+def execution_of(memo: dict[str, Any]) -> Execution:
+    """Ход исполнения из отметок: пропущенная названа, не следующая из предыдущих — тоже."""
+    chain = []
+    for part in _tail(memo, EXECUTE_PREFIX):
+        _, key, document, title = part.split(":", 3)
+        chain.append((key, document, title))
+    found = Execution(chain)
+    rows = memo.get("executions", [])
+    if rows and (not chain or outcome(memo) != "approved"):
+        found.problems.append("исполнение отмечено у записки, которой оно не положено")
+        return found
+    expected = 1
+    for row in rows:
+        if row["action"] != DONE or len(row["parts"]) != ACTIONS[DONE][1]:
+            found.problems.append("отметка исполнения испорчена")
+            continue
+        key, kind, number, reason, place = row["parts"]
+        for missing in range(expected, int(place)):
+            found.problems.append(f"в истории исполнения нет отметки {missing}")
+        in_order = int(place) >= expected
+        expected = int(place) + 1
+        if in_order and found.allowed(key, kind, number):
+            found.apply(key, kind, number, reason)
+        else:
+            found.problems.append(f"отметка исполнения {place} не следует из предыдущих")
+    if memo.get("execution_intact") is False:
+        found.problems.append(EXECUTION_EDITED)
+    return found
+
+
+def execution_cells(memo: dict[str, Any]) -> list[str]:
+    """Ячейки блока «ИСПОЛНЕНИЕ» листа: шаг, что с ним и прежние номера; снятие — последней.
+    Записка не согласована или порядка у неё нет — пусто."""
+    found = execution_of(memo)
+    if not found.chain or outcome(memo) != "approved":
+        return []
+    cells = []
+    for key, document, title in found.chain:
+        if key not in found.numbers:
+            state = NOT_EXECUTED
+        elif document:
+            state = EXECUTED_BY.format(
+                document=DOCUMENTS.get(document, document), number=found.numbers[key]
+            )
+        else:
+            state = EXECUTED
+        cells += [title, state, *(found.corrections[key] if key in found.numbers else ())]
+    if found.cancelled is not None:
+        cells.append(TAKEN_OFF.format(reason=found.cancelled))
+    return cells
+
+
 def _frame(content: list[str]) -> list[str]:
     """Части, которых редакция не меняет: всё, кроме текста, полей и звена цепочки."""
     return [
@@ -468,7 +764,7 @@ def roster_problems(memo: dict[str, Any]) -> list[str]:
     """Участники: автор один, адресата у записки нет, получатели с этапами — те, что
     в подписанном маршруте, ознакомляемые — те, что в подписанном списке «ack:»;
     «на переделку» или отказ — не больше одного; исполнитель принял то решение, что
-    подписал ГМ."""
+    подписал ГМ; у каждого шага порядка денежной записки есть подписанное название."""
     content, rows, acks = memo["content"], memo["signatures"], memo["acknowledgements"]
     problems = []
     if content[0] != "memo" or sum(row["action"] == SEND for row in rows) != 1:
@@ -482,17 +778,16 @@ def roster_problems(memo: dict[str, Any]) -> list[str]:
     ]
     tail = content[6:]
     signed_route = sorted(
-        (
-            part
-            for part in tail
-            if not part.startswith((ACK_PREFIX, ATTACHMENT_PREFIX, DEPOSIT_PREFIX))
-        ),
+        (part for part in tail if not part.startswith(NOT_ROUTE)),
         key=lambda part: (int(part.split(":")[0]), part),
     )
     if route != signed_route or any(
         row["action"] != SEND and row.get("stage") is None for row in rows
     ):
         problems.append("получатели в листе не те, что в подписанном маршруте")
+    steps = {stage for row in rows if (stage := row.get("stage") or 0) > LAST_STAGE}
+    if set(route_titles(memo)) != steps:
+        problems.append("названия шагов в доказательствах не те, что в маршруте")
     listed = sorted(f"{ACK_PREFIX}{uuid.UUID(row['user_id'])}" for row in acks)
     if listed != sorted(part for part in tail if part.startswith(ACK_PREFIX)) or any(
         row["action"] not in (None, ACKNOWLEDGE) for row in acks
@@ -516,6 +811,7 @@ class Archive:
     def __init__(self, path: Path) -> None:
         self._folder = path if path.is_dir() else None
         self._package = None if self._folder else zipfile.ZipFile(path)
+        self.damaged: set[str] = set()  # файлы zip, которые не распаковались
 
     def names(self, folder: str, suffix: str) -> list[str]:
         if self._package is not None:
@@ -523,14 +819,18 @@ class Archive:
         else:
             assert self._folder is not None
             names = [f"{folder}/{entry.name}" for entry in (self._folder / folder).glob("*")]
+        # «._имя» — служебный файл macOS на флешке exFAT, а не записка.
         return sorted(
             name
             for name in names
-            if PurePosixPath(name).parent.as_posix() == folder and name.endswith(suffix)
+            if PurePosixPath(name).parent.as_posix() == folder
+            and name.endswith(suffix)
+            and not PurePosixPath(name).name.startswith("._")
         )
 
     def read(self, name: str) -> bytes | None:
-        """Содержимое файла; нет такого или имя ведёт из архива — None."""
+        """Содержимое файла; нет такого, имя ведёт из архива или байты в zip повреждены — None
+        (повреждённый — ещё и в `damaged`)."""
         if name.startswith("/") or ".." in PurePosixPath(name).parts:
             return None
         try:
@@ -539,6 +839,9 @@ class Archive:
             assert self._folder is not None
             return (self._folder / name).read_bytes()
         except (KeyError, OSError):
+            return None
+        except (zipfile.BadZipFile, zlib.error, EOFError):
+            self.damaged.add(name)
             return None
 
 
@@ -551,7 +854,9 @@ def checksum_problems(archive: Archive) -> list[str]:
         expected, _, name = line.partition("  ")
         found = archive.read(name)
         if found is None:
-            problems.append(f"нет файла {name}")
+            problems.append(
+                f"файл повреждён: {name}" if name in archive.damaged else f"нет файла {name}"
+            )
         elif hashlib.sha256(found).hexdigest() != expected:
             problems.append(f"файл изменён: {name}")
     return problems
@@ -571,11 +876,17 @@ def say(text: str = "", indent: int = 0) -> None:
 
 
 def _row_line(
-    row: dict[str, Any], verdict: Verdict, *, unanswered: str = "Получатель", edited: bool = False
+    row: dict[str, Any],
+    verdict: Verdict,
+    *,
+    unanswered: str = "Получатель",
+    edited: bool = False,
+    titles: dict[int, str] | None = None,
 ) -> str:
     label = ACTIONS[row["action"]][0] if row["action"] in ACTIONS else unanswered
     if row.get("stage") is not None:
-        label = f"Этап {row['stage']}: {label}"
+        place = (titles or {}).get(row["stage"], f"Этап {row['stage']}")
+        label = f"{place}: {label}"
     if edited and row["action"] is not None:
         label = f"{label}, ред. {row.get('revision', 1)}"
     notes = []
@@ -604,6 +915,10 @@ def _show_text(memo: dict[str, Any], *, signed: bool) -> None:
         for part in content[6:]:
             if part.startswith(DEPOSIT_PREFIX):
                 say(f"Возврат депозита, {part[len(DEPOSIT_PREFIX) :]}", 6)
+    for line in method_cells(memo):
+        say(line, 4)
+    for label, value in banquet_rows(banquet_parts(memo)):
+        say(f"{label}: {value}", 4)
     for number, (digest, name) in enumerate(signed_attachments(memo), start=1):
         say(f"Приложение {number}: {name}, SHA-256: {digest}", 4)
     for row in _in_order(memo):
@@ -623,13 +938,19 @@ class Report:
 
 def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) -> None:
     """Ответы по одной записке: лист против доказательств и каждая подпись."""
-    memo: dict[str, Any] = json.loads(archive.read(name) or b"{}")
+    raw = archive.read(name)
+    if raw is None and name in archive.damaged:
+        raise ValueError("файл повреждён")
+    memo: dict[str, Any] = json.loads(raw or b"{}")
     if memo.get("format") != FORMAT:
         raise ValueError(f"формат доказательств {memo.get('format')} этой проверке неизвестен")
     say()
     say(f"{memo['number']} — {memo['content'][2]}")
     sheet = archive.read(f"{SHEETS_DIR}/{PurePosixPath(name).stem}.html")
-    problems = roster_problems(memo) + revision_problems(memo)
+    problems = roster_problems(memo) + revision_problems(memo) + execution_of(memo).problems
+    problems += banquet_problems(memo)
+    if memo.get("content_intact") is False:
+        problems.append(EDITED_IN_DATABASE)
     if sheet is None:
         problems.append("листа записки в архиве нет")
     else:
@@ -645,12 +966,17 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     rows = _in_order(memo)
     verdicts = [check_signature(memo, row) for row in rows]
     for row, verdict in zip(rows, verdicts, strict=True):
-        say(_row_line(row, verdict, edited=edited), 2)
+        say(_row_line(row, verdict, edited=edited, titles=route_titles(memo)), 2)
     revisions = revision_rows(memo)
     revision_verdicts = [check_signature(memo, row) for row in revisions]
     for row, verdict in zip(revisions, revision_verdicts, strict=True):
         say(_row_line(row, verdict, edited=edited), 2)
     verdicts += revision_verdicts
+    marks = memo.get("executions", [])
+    mark_verdicts = [check_signature(memo, row) for row in marks]
+    for row, verdict in zip(marks, mark_verdicts, strict=True):
+        say(f"{mark_label(memo, row)} · {_row_line(row, verdict)}", 2)
+    verdicts += mark_verdicts
     acks = memo["acknowledgements"]
     ack_verdicts = [check_signature(memo, row, empty=NOT_MARKED) for row in acks]
     for row, verdict in zip(acks, ack_verdicts, strict=True):
@@ -664,6 +990,17 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     report.answers += [verdict.answer for verdict in verdicts]
 
 
+def mark_label(memo: dict[str, Any], row: dict[str, Any]) -> str:
+    """«Касса: исполнено, № 118» — что сказала отметка; испорченная названа в строке «Лист»."""
+    if len(row["parts"]) != ACTIONS[DONE][1]:
+        return "Исполнение"
+    key, kind, number, reason, _ = row["parts"]
+    chain = execution_of(memo).chain
+    title = next((title for step, _, title in chain if step == key), key)
+    tail = f", № {number}" if number else ""
+    return f"{title}: {MARKS.get(kind, kind)}{tail}{f' ({reason})' if reason else ''}"
+
+
 def revision_rows(memo: dict[str, Any]) -> list[dict[str, Any]]:
     """Подтверждения редакций — строками, как у листа: своя редакция, без частей сверх неё."""
     return [
@@ -672,28 +1009,60 @@ def revision_rows(memo: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _devices(memos: list[dict[str, Any]]) -> list[str]:
-    """Ключи архива с отпечатками; ключ, стоящий у двух учёток, — проблема."""
-    owners: dict[str, dict[str, str]] = {}
+def replacement_lines(memos: list[dict[str, Any]]) -> list[str]:
+    """Какая записка взамен какой. Ссылка подписана в новой (шестая часть содержимого — id прежней);
+    прежняя или новая в другом архиве — номер назван по отметке программы."""
+    numbers = {memo["memo_id"]: memo["number"] for memo in memos}
+    absent = "{number} — {link}, её в этом архиве нет"
+    lines, replaced = [], set()
     for memo in memos:
-        for row in [*memo["signatures"], *revision_rows(memo), *memo["acknowledgements"]]:
+        source = memo["content"][5]
+        if source in numbers:
+            replaced.add(source)
+            lines.append(f"{memo['number']} — взамен {numbers[source]}")
+        elif source:
+            link = f"взамен {memo.get('based_on_number') or 'записки ' + source}"
+            lines.append(absent.format(number=memo["number"], link=link))
+    for memo in memos:
+        if memo.get("replaced_by_number") and memo["memo_id"] not in replaced:
+            link = f"заменена запиской {memo['replaced_by_number']}"
+            lines.append(absent.format(number=memo["number"], link=link))
+    return lines
+
+
+def _devices(memos: list[dict[str, Any]]) -> list[str]:
+    """Ключи архива с отпечатками; ключ, стоящий у двух учёток или без даты привязки, —
+    проблема."""
+    owners: dict[str, dict[str, str]] = {}
+    problems: list[str] = []
+    for memo in memos:
+        for row in [
+            *memo["signatures"],
+            *revision_rows(memo),
+            *memo.get("executions", []),
+            *memo["acknowledgements"],
+        ]:
             if row["device"] is None:
                 continue
             device = row["device"]
+            bound = device.get("bound_at")
+            if not isinstance(bound, str):
+                problems.append(f"у ключа {fingerprint(device['public_key'])} нет даты привязки")
+                bound = "?"
             owners.setdefault(device["public_key"], {})[row["user_id"]] = (
-                f"{row['name']} — {device['label']}, привязан {device['bound_at'][:10]}"
+                f"{row['name']} — {device['label']}, привязан {bound[:10]}"
             )
     if owners:
         say()
         say("Ключи устройств (сравните с архивами других месяцев; даты — UTC):")
-    shared = []
     for public_key, users in owners.items():
         for line in users.values():
             say(f"{fingerprint(public_key)}  {line}", 2)
         if len(users) > 1:
-            shared.append(f"ключ {fingerprint(public_key)} стоит у двух учёток")
-            say(f"Внимание: {shared[-1]}", 2)
-    return shared
+            problems.append(f"ключ {fingerprint(public_key)} стоит у двух учёток")
+    for problem in problems:
+        say(f"Внимание: {problem}", 2)
+    return problems
 
 
 def run(path: Path, *, show_text: bool) -> int:
@@ -720,6 +1089,12 @@ def run(path: Path, *, show_text: bool) -> int:
         if PurePosixPath(sheet).stem not in proven:
             report.problems.append(f"{sheet}: доказательств в архиве нет")
             say(report.problems[-1], 2)
+    links = replacement_lines(report.memos)
+    if links:
+        say()
+        say("Замены записок:")
+    for line in links:
+        say(line, 2)
     report.problems += _devices(report.memos)
     counts = Counter(report.answers)
     say()

@@ -66,7 +66,10 @@ async def test_queue_shows_camera_and_thumbnails_only_for_request_with_photos(
         assert html.count('class="request-photos"') == 1
         for number, file_id in enumerate(photos, start=1):
             url = _photo_url(request.id, file_id)
-            assert f'<a href="{url}" target="_blank" rel="noopener">' in html
+            assert (
+                f'<a href="{url}" target="_blank" rel="noopener" data-file-view="photo"'
+                f' data-file-name="Фото гостя {number}">' in html
+            )
             assert f'<img src="{url}" alt="Фото гостя {number}"' in html
 
 

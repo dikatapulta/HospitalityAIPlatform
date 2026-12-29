@@ -5,9 +5,10 @@
     python -m hospitality.tools.sales_erase_person --tenant-slug <код> --email <почта> --confirm 3
 
 Без `--confirm` команда только показывает найденное: контакты с клиентом, частных заказчиков,
-поступления, где человек — плательщик, и число запросов. Ключи поиска — `--email`, `--phone`,
-`--name`, `--iin`. С `--confirm N` обезличивает, если найдено ровно N записей — то, что
-суперадмин видел; иначе ERR-SALES-002 и ничего не тронуто. Найденное — ПД: печатается в
+поступления, где человек — плательщик, письма с его адресом, ручные задачи, в тексте которых
+он назван, и число запросов. Ключи поиска — `--email`, `--phone`, `--name`, `--iin`.
+С `--confirm N` обезличивает, если найдено ровно N записей — то, что суперадмин видел; иначе
+ERR-SALES-002 и ничего не тронуто. Найденное — ПД: печатается в
 терминал, в лог не пишется (в логе — только счётчики).
 """
 
@@ -55,9 +56,23 @@ def _describe(found: sales_api.PersonMatches) -> list[str]:
             f"  поступление от {receipt.received_on:%d.%m.%Y} на {receipt.amount} — "
             f"плательщик {receipt.payer_name or '—'}"
         )
+    for message in found.messages:
+        where = "во «Входящих»" if message.inquiry_id is None else "в запросе"
+        way = "входящее от" if message.direction.value == "in" else "исходящее от"
+        lines.append(
+            f"  письмо {message.occurred_at:%d.%m.%Y} {where}, {way} "
+            f"{message.from_address or 'ящика отдела'}"
+        )
+    for task in found.tasks:
+        lines.append(f"  задача «{task.text}»")
     for row in found.guest_rows:
         lines.append(
             f"  гость {row.full_name} — список П-{row.inquiry_number}, версия {row.version}"
+        )
+    for note in found.notes:
+        lines.append(
+            f"  запись разговора {note.happened_at:%d.%m.%Y}"
+            + (f" — с кем: {note.with_whom}" if note.with_whom else "")
         )
     lines.append(
         f"Запросов частных заказчиков, чья лента будет обезличена: {len(found.inquiry_ids)}."
@@ -78,8 +93,10 @@ async def _run(args: argparse.Namespace) -> list[str]:
     return [
         f"Удалено контактов: {done.contacts_deleted}; обезличено частных заказчиков: "
         f"{done.clients_anonymized}, запросов: {done.inquiries_anonymized}, "
-        f"поступлений: {done.receipts_anonymized}, строк списков гостей: "
-        f"{done.guest_rows_anonymized}."
+        f"поступлений: {done.receipts_anonymized}, писем: {done.messages_anonymized}, "
+        f"текстов задач: {done.tasks_scrubbed}, "
+        f"строк списков гостей: {done.guest_rows_anonymized}, "
+        f"записей разговоров: {done.notes_anonymized}."
     ]
 
 

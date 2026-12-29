@@ -5,7 +5,8 @@
 `staff_auth.login` (вход) и `staff_passkeys.require_password` (повторный ввод
 под живой сессией, ADR-008 §8) — две двери, где доказывается пароль, с одними
 бюджетами; `staff_invites` (логин из приглашения и пароль новой учётки) и CLI
-бутстрапа (`tools/staff_bootstrap`).
+бутстрапа (`tools/staff_bootstrap`). Третья дверь — пароль коллеги на общем экране
+(`staff_confirm_colleague.py`) — со своим бюджетом: `reserve_colleague_attempt`.
 
 Логин отеля (spec 0037 §2): 3–12 латинских букв и цифр, первой — буква,
 хранится заглавными. Уникален внутри отеля, поэтому в `user_identities` он
@@ -20,7 +21,10 @@
 
 Криптографика (канон — guests/service.py, обоснование spec 0033 §3.1/§3.3):
 - пароль: argon2id (`argon2-cffi`), в БД только хэш; argon2 блокирует поток
-  (~десятки мс) — hash/verify уходят в `asyncio.to_thread`;
+  (~десятки мс) и берёт 64 МБ — hash/verify идут через `shared/hash_slots.run_hash`:
+  поток и не больше двух разом на процесс (#1765). Дверь, где verify стоит внутри
+  транзакции, занимает место (`hash_slot`) до резерва попытки и до транзакции:
+  отказ «занято» (ERR-PLATFORM-015) не тратит бюджет и не держит соединение базы;
 - выравнивание времени отказа: `TIMING_EQUALIZER_HASH` — verify фиктивного
   хэша, чтобы «нет такого логина» не отвечал быстрее «пароль не подошёл».
 
@@ -30,7 +34,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 import time
@@ -45,6 +48,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from hospitality.platform.staff_password_policy import ensure_password_policy
 from hospitality.shared.config import get_settings
 from hospitality.shared.errors import AppError
+from hospitality.shared.hash_slots import HashKind, run_hash
 from hospitality.shared.logging import get_logger
 from hospitality.shared.metrics import record_staff_login
 from hospitality.shared.ratelimit import consume_rate_limit, refund_rate_limit
@@ -131,13 +135,13 @@ async def hash_password(password: str, *, personal: Iterable[str], hotel: Iterab
     """argon2id-хэш пароля; сначала политика (`staff_password_policy`: ERR-AUTH-007,
     ERR-AUTH-016) по логину и имени (`personal`) и словам отеля (`hotel`)."""
     ensure_password_policy(password, personal=personal, hotel=hotel)
-    return await asyncio.to_thread(_password_hasher.hash, password)
+    return await run_hash(HashKind.ARGON2, _password_hasher.hash, password)
 
 
 async def verify_password(password: str, secret_hash: str) -> bool:
     """Проверка пароля против argon2-хэша; любой невалидный исход — False."""
     try:
-        return await asyncio.to_thread(_password_hasher.verify, secret_hash, password)
+        return await run_hash(HashKind.ARGON2, _password_hasher.verify, secret_hash, password)
     except (VerificationError, InvalidHashError):
         return False
 
@@ -154,13 +158,15 @@ class _LoginBudget:
 
 
 def _login_budgets(
-    tenant_id: uuid.UUID, login: str, client_ip: str, device_key: str | None
+    account_ref: str, client_ip: str, device_key: str | None
 ) -> tuple[_LoginBudget, ...]:
     """Три ключа бюджета входа (spec 0033 §3.3, issue #486) — или один у знакомого устройства.
 
     - `staff_login_account` — пара «отель + логин»: подбор пароля к одной
       учётке, за ключом один человек. Пара, а не логин (spec 0037 §3): `BORM`
       бывает в двух отелях. Логин в Redis — хэшем (правило 2 PII_REGISTRY).
+      У оператора платформы вместо отеля — платформа (`operator_account_ref`,
+      spec 0097 §2): его логин уникален на платформе.
     - `staff_login_ip` — подбор паролей к настоящим учёткам с одного адреса.
     - `staff_login_ip_flood` — все отказы с адреса, выдуманные логины тоже:
       держит поток, где каждая попытка стоит argon2.
@@ -197,7 +203,7 @@ def _login_budgets(
                 "staff_login_device", device_key, settings.staff_login_rate_limit_attempts, True
             ),
         )
-    account_key = hashlib.sha256(password_external_id(tenant_id, login).encode()).hexdigest()
+    account_key = hashlib.sha256(account_ref.encode()).hexdigest()
     return (
         _LoginBudget(
             "staff_login_account", account_key, settings.staff_login_rate_limit_attempts, True
@@ -257,6 +263,19 @@ async def _refund(budgets: tuple[_LoginBudget, ...], *, window_seconds: int, now
         await refund_rate_limit(budget.scope, budget.key, window_seconds=window_seconds, now=now)
 
 
+def operator_account_ref(login: str) -> str:
+    """Ключ учётки оператора платформы в бюджете входа (spec 0097 §2): логин без
+    отеля, с приставкой — строка `<tenant_id>:<LOGIN>` логина отеля с ней не совпадёт."""
+    return f"operator:{login}"
+
+
+async def reserve_operator_login_attempt(login: str, client_ip: str) -> LoginAttempt:
+    """Попытка входа оператора платформы (`operator_auth.operator_login`): те же три
+    ключа и окно, что у входа отеля, у ключа учётки вместо отеля — платформа.
+    Знакомого устройства нет: логина оператора нет на бейдже, а у двери нет ссылки."""
+    return await _reserve(_login_budgets(operator_account_ref(login), client_ip, None))
+
+
 async def reserve_login_attempt(
     tenant_id: uuid.UUID, login: str, client_ip: str, *, device_key: str | None = None
 ) -> LoginAttempt:
@@ -273,18 +292,45 @@ async def reserve_login_attempt(
     Превышен любой ключ — ERR-AUTH-006 (429), резерв возвращается целиком: отказ
     лимитом пароль не проверял, и счёт остаётся ровно на пределе.
 
-    Двери, где доказывается пароль, три — `staff_auth.login`, вход суперадмина
-    (`staff_superadmin.superadmin_login`) и повторный ввод
-    `staff_passkeys.require_password` (ADR-008 §8), все под этими бюджетами:
+    Двери, где доказывается свой пароль, четыре — `staff_auth.login`, вход суперадмина
+    (`staff_superadmin.superadmin_login`), вход оператора платформы
+    (`reserve_operator_login_attempt`) и повторный ввод
+    `staff_passkeys.require_password` (ADR-008 §8), все под этими бюджетами; у пароля
+    коллеги на общем экране бюджет свой (`reserve_colleague_attempt`). Обходной двери нет:
     принятие приглашения всегда заводит новую учётку и чужой пароль не
-    проверяет (spec 0037 §4), поэтому обходной двери в обход лимита нет.
+    проверяет (spec 0037 §4).
 
     `device_key` — знакомое устройство (`_login_budgets`); без него — строгий
     путь всех трёх ключей."""
+    return await _reserve(
+        _login_budgets(password_external_id(tenant_id, login), client_ip, device_key)
+    )
+
+
+async def reserve_colleague_attempt(
+    tenant_id: uuid.UUID, signer_user_id: uuid.UUID, session_id: uuid.UUID
+) -> LoginAttempt:
+    """Попытка пароля коллеги на общем экране (ADR-008 §8, ADR-034 п. 4) — резерв, как у входа.
+
+    Ключей два: учётка подписанта (подбор пароля одного человека со всех экранов) и сессия,
+    где вводят (подбор паролей всей смены с одного). Ключи свои, а не входа: опечатки у
+    стойки не тратят ни `staff_login_ip` отеля, ни учётку и знакомые устройства подписанта —
+    и наоборот, гость, исчерпавший ключ учётки с формы входа (#402), подпись смены не запрёт.
+    Предел — тот же, что у учётки на входе; сверх него — ERR-AUTH-006."""
+    limit = get_settings().staff_login_rate_limit_attempts
+    return await _reserve(
+        (
+            _LoginBudget("staff_colleague_account", f"{tenant_id}:{signer_user_id}", limit, True),
+            _LoginBudget("staff_colleague_session", f"{tenant_id}:{session_id}", limit, True),
+        )
+    )
+
+
+async def _reserve(budgets: tuple[_LoginBudget, ...]) -> LoginAttempt:
     window_seconds = get_settings().staff_login_rate_limit_window_seconds
     now = time.time()
     reserved: list[_LoginBudget] = []
-    for budget in _login_budgets(tenant_id, login, client_ip, device_key):
+    for budget in budgets:
         if budget.limit <= 0:
             continue
         decision = await consume_rate_limit(

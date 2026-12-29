@@ -1,0 +1,21 @@
+{# Карточка запроса: «Дела» (spec 0098 §7–§8, #1514) — открытые задачи запроса, «Поставить задачу»,
+   «Ответил клиенту» до первого ответа. Контекст — sales_tasks_view.card_tasks_context; path —
+   адрес действий запроса. #}
+{% if card_tasks or card_task_form or can_first_reply or first_reply %}
+<section class="card page-section">
+  <h2 class="section-title">Дела</h2>
+  {% if can_first_reply %}
+  <div class="sales-hint-body">
+    <p class="hint">{{ first_reply_hint }}</p>
+    <div class="sales-actions"><button type="button" class="btn btn-primary" data-sales-act data-path="{{ path }}/first-reply">Ответил клиенту</button></div>
+  </div>
+  {% elif first_reply %}
+  <p class="hint">{{ first_reply }}</p>
+  {% endif %}
+  {% if card_tasks %}{% with task_rows = card_tasks %}{% include "_sales_task_rows.html" %}{% endwith %}{% endif %}
+  {% if card_task_form %}
+  <div class="sales-actions"><button type="button" class="btn btn-secondary" data-toggle="card-task" aria-expanded="false">Поставить задачу</button></div>
+  {% with form = card_task_form, panel = "card-task", inquiry_id = inquiry.id, boxed = false %}{% include "_sales_task_form.html" %}{% endwith %}
+  {% endif %}
+</section>
+{% endif %}

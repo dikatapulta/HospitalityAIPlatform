@@ -32,10 +32,16 @@ export function createImmersive(ctx) {
     const floor = next === "window" ? win.floor : shown ? tower.rooms.get(shown).floor : null;
     ctx.emit("mode", { mode: next, room: shown, floor });
   }
+  // Пока идёт затемнение (230 мс), режим ещё прежний, а колбэк его сменит: второе
+  // действие в эти мс (перелёт к окну, ещё один номер) работало бы со сброшенным `win`
+  // и роняло кадр TypeError — поэтому на время затемнения действия отказывают.
+  let fading = false;
   function fade(fn) {
     if (REDUCED) { fn(); return; }
+    fading = true;
     veil.style.opacity = "1";
     setTimeout(() => {
+      fading = false;
       fn();
       requestAnimationFrame(() => requestAnimationFrame(() => { veil.style.opacity = "0"; }));
     }, 230);
@@ -146,7 +152,7 @@ export function createImmersive(ctx) {
     },
     openWindow(number) {
       const entry = tower.rooms.get(String(number));
-      if (!entry || mode === "flying") return false;
+      if (!entry || mode === "flying" || fading) return false;
       if (mode === "room") fade(() => { leave(); enterWindowDirect(entry); });
       else if (mode === "window") enterWindowDirect(entry);
       else openWindowFlight(entry);
@@ -161,7 +167,7 @@ export function createImmersive(ctx) {
     },
     openRoom(number) {
       const entry = tower.rooms.get(String(number));
-      if (!entry || mode === "flying") return false;
+      if (!entry || mode === "flying" || fading) return false;
       fade(() => {
         win = null;
         ctx.finishAnim();
@@ -179,6 +185,7 @@ export function createImmersive(ctx) {
       return true;
     },
     backToBuilding() {
+      if (fading) return false;
       if (mode === "window") {
         const p = rig.facadePose({ ...win.entry, floor: win.floor }, (win.floor - 1) * H + H / 2, 82 * rig.k);
         if (win.room) st.selRoom = win.room;

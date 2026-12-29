@@ -21,7 +21,7 @@ from hospitality.platform import staff_auth, staff_superadmin
 from hospitality.platform.staff_auth import STAFF_SESSION_COOKIE, StaffHotel
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import AppError
-from hospitality.staff_portal import browser
+from hospitality.staff_portal import browser, cabinet_mark
 from hospitality.staff_portal.login import unknown_hotel
 from hospitality.staff_portal.rendering import render_page
 
@@ -38,7 +38,7 @@ def superadmin_login_path(tenant_slug: str) -> str:
     return f"/staff/{tenant_slug}/superadmin"
 
 
-def _form(
+async def _form(
     hotel: StaffHotel,
     *,
     other_session: bool,
@@ -50,6 +50,7 @@ def _form(
         render_page(
             "superadmin_login.html",
             tenant_name=hotel.name,
+            app_mark=await cabinet_mark.hotel_page_mark(hotel),
             action=superadmin_login_path(hotel.slug),
             staff_login_url=browser.hotel_login_path(hotel.slug),
             other_session=other_session,
@@ -71,8 +72,8 @@ async def _has_live_session(request: Request) -> bool:
 async def superadmin_login_page(request: Request, tenant_slug: str) -> Response:
     hotel = await staff_auth.find_hotel(tenant_slug)
     if hotel is None:
-        return unknown_hotel(tenant_slug)
-    return _form(hotel, other_session=await _has_live_session(request))
+        return await unknown_hotel(tenant_slug)
+    return await _form(hotel, other_session=await _has_live_session(request))
 
 
 @router.post(
@@ -94,7 +95,7 @@ async def superadmin_login_submit(
         return browser.cross_origin_rejected(request)
     hotel = await staff_auth.find_hotel(tenant_slug)
     if hotel is None:
-        return unknown_hotel(tenant_slug)
+        return await unknown_hotel(tenant_slug)
     previous_token = request.cookies.get(STAFF_SESSION_COOKIE)
     if not login.strip() or not password or not code.strip():
         error, status_code = _EMPTY, 422
@@ -123,7 +124,7 @@ async def superadmin_login_submit(
             browser.set_hotel_cookie(response, hotel.slug)
             browser.set_device_cookie(response, grant.device_token)
             return response
-    return _form(
+    return await _form(
         hotel,
         other_session=await _has_live_session(request),
         staff_login=login.strip(),

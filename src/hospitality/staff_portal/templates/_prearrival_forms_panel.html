@@ -1,0 +1,22 @@
+{# «Анкеты до заезда» страницы заселения (spec 0104 §5; контекст — prearrival_forms.panel_context):
+   отправленные анкеты на сегодня и завтра, по времени приезда. Только службе ресепшена. Строка —
+   ссылка на карточку анкеты; данных документа в строке нет — только пометка, что они есть. #}
+{% from "_icons.html" import icon %}
+<section class="card checkin-panel" aria-labelledby="forms-title" data-prearrival-forms>
+  <h2 class="section-title" id="forms-title">Анкеты до заезда — <span class="num">{{ forms.count }}</span></h2>
+  {% for day in forms.days %}
+  <h3 class="stay-label">{{ day.title }}</h3>
+  <ul class="checkin-rows arrivals-rows">
+    {% for row in day.rows %}
+    <li>
+      <a class="arrival" href="{{ row.href }}">
+        <span><b class="num">Бронь {{ row.booking_ref }}</b> · {{ row.text }}{% if row.has_document %} · <span class="arrival-waiting">есть данные документа</span>{% endif %}{% if row.repeated %} · {{ row.repeated }}{% endif %}{% if row.reviewed %} · <span class="arrival-status arrival-connected">{{ icon("check", 16) }}просмотрена</span>{% endif %}</span>
+        {{ icon("chevron", 16) }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty-sub">{{ forms.empty }}</p>
+  {% endfor %}
+</section>

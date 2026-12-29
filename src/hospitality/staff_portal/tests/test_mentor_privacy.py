@@ -10,12 +10,14 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 
 from hospitality.ai.gateway.api import MockEmbeddingProvider, MockLlmProvider
 from hospitality.ai.mentor.common import MentorProviders
 from hospitality.ai.mentor.tests.conftest import providers
 from hospitality.modules.mentor import api as mentor_api
 from hospitality.platform.models import StaffRole
+from hospitality.shared.db import utc_now
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_mentor import (  # noqa: F401  (фикстура-реимпорт)
@@ -31,6 +33,7 @@ from tests.test_staff_auth import create_staff_user, unique_login
 CARD = "4111 1111 1111 1111"
 MASKED = "[card ****1111]"
 NAME = "Жанар Сагындыкова"
+DAY = timedelta(days=1)
 
 
 def _sent(fakes: MentorProviders) -> str:
@@ -87,6 +90,10 @@ async def test_card_number_is_masked_before_model_and_dialog(
         ]
     assert sum(MASKED in text for text in stored) == 3  # два вопроса и ответ «Тренировки»
     assert not any(CARD in text for text in stored)
+    # Ответ без статьи — оба вопроса «Спросить» легли в «Без ответа» уже маскированными.
+    with tenant_context(portal_hotel.tenant_id):
+        unanswered = await mentor_api.list_unanswered(created_after=utc_now() - DAY, limit=10)
+    assert len(unanswered) == 2 and all(MASKED in row.question for row in unanswered)
 
 
 async def test_name_login_and_user_id_never_reach_the_model(
@@ -98,8 +105,9 @@ async def test_name_login_and_user_id_never_reach_the_model(
         staff_login, tenant_id=portal_hotel.tenant_id, role=StaffRole.STAFF, display_name=NAME
     )
     await submit_login(portal.client, staff_login)
-    # Длинный ответ: на втором вопросе история больше бюджета — идёт и вызов резюме.
-    fakes = providers(answer="Оценка: верно\n" + "Поздоровайтесь с гостем. " * 400)
+    # Длинный ответ: на втором вопросе история больше бюджета — идёт и вызов резюме. Ссылка
+    # на статью — иначе «Спросить» покажет и запишет постоянный текст (spec 0110 §4).
+    fakes = providers(answer="Оценка: верно\n[Статья 2] " + "Поздоровайтесь с гостем. " * 400)
     portal.answer_with(fakes)
 
     await _every_turn(portal, "бронь")

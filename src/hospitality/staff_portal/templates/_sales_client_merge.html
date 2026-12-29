@@ -1,0 +1,37 @@
+{# «Объединить клиентов» и подсказка дубля карточки клиента (spec 0098 §7, Н-4). Контекст —
+   sales_timeline.client_merge_context; client_merge None — сотрудник не ведёт ни один отдел.
+   path — адрес действий клиента; последнее слово у модуля (разные БИН/ИИН — руководитель). #}
+{% if client_merge %}
+{% if client_merge.twins %}
+<div class="card notice notice-warn sales-hint" role="note">{{ icon("warn") }}
+  <div class="sales-hint-body">
+    <p>{{ client_merge.duplicate_hint }}</p>
+    <ul class="sales-log">
+      {% for twin in client_merge.twins %}
+      <li class="sales-actions"><a href="{{ twin.href }}">{{ twin.line }}</a>
+        <button type="button" class="btn btn-secondary" data-sales-act data-path="{{ path }}/merge"
+          data-payload='{{ twin.payload | tojson }}' data-confirm="{{ twin.confirm }}">Перенести сюда</button></li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+{% if client_merge.options %}
+<section class="card page-section">
+  <div class="sales-section-head">
+    <h2 class="section-title">Две карточки одного клиента</h2>
+    <button type="button" class="btn btn-ghost" data-toggle="merge-client" aria-expanded="false">Объединить клиентов</button>
+  </div>
+  <form class="form" data-panel="merge-client" data-sales-form data-path="{{ path }}/merge" data-confirm="{{ client_merge.confirm }}" hidden>
+    <p class="hint">{{ client_merge.hint }}</p>
+    <label for="merge-client-id">Какую карточку перенести сюда</label>
+    <select id="merge-client-id" name="client_id" required>
+      <option value="">Выберите клиента</option>
+      {% for item in client_merge.options %}<option value="{{ item.value }}">{{ item.label }}</option>{% endfor %}
+    </select>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Объединить</button>
+  </form>
+</section>
+{% endif %}
+{% endif %}

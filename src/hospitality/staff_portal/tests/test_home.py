@@ -110,12 +110,6 @@ def _metric(html: str, key: str) -> int:
     return int(match.group(1))
 
 
-def _legend(html: str, tone: str) -> int:
-    match = re.search(rf'data-legend="{tone}">.*?<strong>(\d+)</strong>', html)
-    assert match is not None, f"no legend {tone}"
-    return int(match.group(1))
-
-
 def _tab_count(html: str, key: str) -> int | None:
     match = re.search(
         rf'class="tab home-tab" data-home-tab="{key}".*?home-count[^"]*">(\d+)<', html
@@ -156,11 +150,30 @@ def test_greeting_follows_the_hotel_hour(hour: int | None, expected: str) -> Non
     assert home.greeting(hour) == expected
 
 
-def test_date_label_first_name_and_plural() -> None:
+@pytest.mark.parametrize(
+    ("display_name", "expected"),
+    [
+        ("Иванова Анна", "Анна"),
+        ("Иванова Анна Петровна", "Анна"),
+        ("Анна Петровна", "Анна"),
+        ("Иван Сергеевич", "Иван"),
+        ("Серік Айдос Нұрланұлы", "Айдос"),
+        ("Айдос Нұрланұлы", "Айдос"),
+        ("Айгерим Сериккызы", "Айгерим"),
+        ("Санжар", "Санжар"),
+        ("  Иванова   Анна  ", "Анна"),
+        ("", ""),
+        ("   ", ""),
+    ],
+)
+def test_first_name_reads_surname_first(display_name: str, expected: str) -> None:
+    """Отель пишет «Фамилия Имя [Отчество]» (#1877): здороваемся по имени."""
+    assert home.first_name(display_name) == expected
+
+
+def test_date_label_and_plural() -> None:
     assert home.date_label(date(2026, 10, 19)) == "Понедельник, 19 октября"
     assert home.date_label(date(2026, 10, 25)) == "Воскресенье, 25 октября"
-    assert home.first_name("Аружан Менеджер") == "Аружан"
-    assert home.first_name("Санжар") == "Санжар"
     forms = ("заявка", "заявки", "заявок")
     assert [plural(n, *forms) for n in (0, 1, 2, 5, 11, 12, 21, 22, 111, 104)] == [
         "заявок", "заявка", "заявки", "заявок", "заявок",
@@ -204,7 +217,7 @@ async def test_manager_sees_every_section_with_links(
     response = await client.get(HOME)
     for path in ("requests", "requests/new", "checkin", "summary", "knowledge", "changes", "team"):
         assert f'href="{HOME}/{path}"' in response.text
-    assert "Аружан Менеджер" in response.text  # карточка меню: кто вошёл
+    assert "Менеджер Аружан" in response.text  # карточка меню: кто вошёл
     assert "К выбору отеля" not in response.text  # выбор отеля — в каркасе (#635, PR 1)
 
 
@@ -230,10 +243,10 @@ async def test_queue_numbers_summary_and_tabs(
 
     fresh = (await client.get(HOME)).text
     assert _metric(fresh, "open") == 3
-    assert (_legend(fresh, "new"), _legend(fresh, "progress")) == (2, 1)
+    assert (_metric(fresh, "new"), _metric(fresh, "progress")) == (2, 1)
     assert '<progress class="home-bar" value="2" max="3"' in fresh
     assert _metric(fresh, "late") == 0
-    assert "home-kpi-warn" not in fresh
+    assert "home-late-warn" not in fresh
     assert "Все заявки укладываются в срок" in fresh
     assert "Просроченных заявок нет." in fresh
     # Просроченных нет — открыта первая непустая вкладка, «Новые».
@@ -242,7 +255,7 @@ async def test_queue_numbers_summary_and_tabs(
     monkeypatch.setattr(home, "utc_now", lambda: utc_now() + timedelta(minutes=31))
     later = (await client.get(HOME)).text
     assert _metric(later, "late") == 2
-    assert "home-kpi-warn" in later
+    assert "home-late-warn" in later
     assert "2 просроченные заявки. Начните с них." in later
     assert "Дольше всех ждёт №305: 31 мин" in later
     assert [_tab_count(later, key) for key in ("late", "new", "progress", "all")] == [2, 2, 1, 3]
@@ -256,6 +269,9 @@ async def test_queue_numbers_summary_and_tabs(
     assert "вода" not in later
     # «Взять себе» — только у невзятых; ссылка строки — поиск в очереди по номеру.
     assert later.count("data-claim=") == 2
+    # Кольцо ожидания — у них же: срок 30 минут вышел, дуга полная (#1683).
+    assert later.count('class="home-ring home-ring-late"') == 2
+    assert later.count('stroke-dasharray="100 100"') == 2
     assert f'href="{HOME}/requests?q=%23' in later
 
 
@@ -323,7 +339,7 @@ async def test_claim_from_home_uses_the_queue_action(
     after = (await client.get(HOME)).text
     assert f'data-claim="{request.id}"' not in after
     assert _rows(after) == [("progress all", "полотенца", "in_progress", "В работе")]
-    assert "Исполнитель: </span>Аружан Менеджер</span>" in after
+    assert "Исполнитель: </span>Менеджер Аружан</span>" in after
 
 
 async def test_today_numbers_follow_the_hotel_local_day(
@@ -343,17 +359,17 @@ async def test_today_numbers_follow_the_hotel_local_day(
     monkeypatch.setattr(home, "utc_now", lambda: midnight - timedelta(seconds=1))
     before = (await client.get(HOME)).text
     assert _metric(before, "today") == 2
-    assert "Выездов сегодня: 0" in before
+    assert _metric(before, "leaving") == 0
 
     monkeypatch.setattr(home, "utc_now", lambda: midnight)
     after = (await client.get(HOME)).text
     assert _metric(after, "today") == 0
-    assert "Выездов сегодня: 2" in after
+    assert _metric(after, "leaving") == 2
 
     with tenant_context(portal_hotel.tenant_id):
         await guests_api.check_out(stay.id)
     checked_out = (await client.get(HOME)).text
-    assert "Выездов сегодня: 1" in checked_out  # выехавший уже не «выезжает»
+    assert _metric(checked_out, "leaving") == 1  # выехавший уже не «выезжает»
 
 
 async def test_greeting_and_date_use_the_hotel_timezone(

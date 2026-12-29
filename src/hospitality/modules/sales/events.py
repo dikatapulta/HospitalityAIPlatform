@@ -96,3 +96,25 @@ class SalesPaymentConfirmed(DomainEvent):
     inquiry_id: uuid.UUID
     kind: PaymentKind
     receipt_id: uuid.UUID
+
+
+class SalesMailQueued(DomainEvent):
+    """Факт «менеджер отправил письмо» (spec 0100 §3): доставку ведёт подписчик воркера через
+    outbox (ADR-016) — сеть вне транзакции, повтор — тем же ключом, второго письма нет (P-8).
+    Без адресов, темы и текста."""
+
+    event_name: ClassVar[str] = "sales_mail.queued"
+
+    message_id: uuid.UUID
+    inquiry_id: uuid.UUID
+
+
+class SalesMailReceived(DomainEvent):
+    """Факт «письмо клиента легло в ленту запроса» (spec 0098 §7): подписчик задач (#1514)
+    может поставить «ответить»; письмо во «Входящих без запроса» события не даёт. Без адресов,
+    темы и текста."""
+
+    event_name: ClassVar[str] = "sales_mail.received"
+
+    message_id: uuid.UUID
+    inquiry_id: uuid.UUID

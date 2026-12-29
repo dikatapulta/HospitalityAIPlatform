@@ -73,6 +73,11 @@ dependencies = [
     # Python без бинарных зависимостей; верхняя граница — по доводу `anthropic`
     # выше: мажор — осознанным PR, а не очередным обновлением лока (#305).
     "pypdf>=6.21,<8",
+    # Страницы PDF картинками — печать записки вместе с приложениями (spec 0077 §5.2,
+    # #1879): PDFium собран в колесо, системных пакетов образу не нужно. Только в
+    # `platform/file_pages.py` и только в дочернем процессе песочницы. Лицензии
+    # BSD-3-Clause и Apache-2.0. Верхняя граница — по доводу `anthropic` выше (#305).
+    "pypdfium2>=5.16,<6",
     # PDF черновика АВР (spec 0086 Р-7) и коммерческого предложения (spec 0106 §5):
     # чистый Python, встраивает TTF-шрифт с казахскими буквами (`shared/fonts/`).
     # Только в `integrations/accounting/act_pdf.py`, `modules/sales/quote_pdf.py` и
@@ -213,6 +218,11 @@ explicit_package_bases = true
 module = ["fasttext", "fasttext.*"]
 ignore_missing_imports = true
 
+# Обёртка PDFium типов не несёт; зовёт её только `platform/file_pages.py`.
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 # Тесты доменных модулей живут внутри модуля (анатомия §5.2, Task 0012):
 # второй путь собирает их; общие DB-фикстуры модульные conftest импортируют
@@ -234,8 +244,13 @@ pythonpath = ["."]
 # и `coverage report` в job check CI, где тесты идут частями (#1057).
 # Smoke-набор (Task 0019) гоняется только против живой среды (`make smoke`
 # передаёт `-m smoke`, переопределяя фильтр) и в юнит-прогон не входит.
-addopts = '-q --cov -m "not smoke"'
-markers = ["smoke: сквозные бизнес-сценарии против живой среды (make smoke, spec 0019)"]
+# Тесты в браузере (#1751, tests/browser) — тоже: их гоняет job `browser` CI на PR,
+# что трогает страницы, локально — `make test-browser`.
+addopts = '-q --cov -m "not smoke and not browser"'
+markers = [
+    "smoke: сквозные бизнес-сценарии против живой среды (make smoke, spec 0019)",
+    "browser: страницы в headless Chrome (make test-browser, #1751)",
+]
 # Асинхронные тесты (Task 0008): пишутся как обычные `async def test_...`,
 # без декораторов — pytest-asyncio подхватывает их сам.
 asyncio_mode = "auto"
@@ -305,7 +320,7 @@ layers = [
 # самого модуля: production-код `modules/` слой `channels/` не импортирует (Task
 # 0016 подключил первый канал в composition root). Игнор снимает ложное
 # «modules -> channels» через app именно для тестовых импортов корня.
-ignore_imports = ["hospitality.modules.*.tests.* -> hospitality.app"]
+ignored_imports = ["hospitality.modules.*.tests.* -> hospitality.app"]
 
 # Контракт 2 — integrations подключает только composition root (P-3, §5.1):
 # ни kernel, ни доменные модули, ни ai/channels не импортируют адаптеры —
@@ -331,7 +346,7 @@ forbidden_modules = ["hospitality.integrations"]
 # HTTP-тесты модулей, каналов и кабинета импортируют create_app (полный стек),
 # а тот с spec 0047 подключает адаптер хранилища файлов — импорт ТЕСТА, а не
 # самого модуля; тот же игнор, что в контрактах 1 и 7.
-ignore_imports = [
+ignored_imports = [
     "hospitality.modules.*.tests.* -> hospitality.app",
     "hospitality.channels.*.tests.* -> hospitality.app",
     "hospitality.staff_portal.tests.* -> hospitality.app",
@@ -442,6 +457,8 @@ source_modules = [
     "hospitality.ai.city_guide",
     # memo_format — «Оформить» служебной записки через gateway (spec 0077 §7).
     "hospitality.ai.memo_format",
+    # sales/ — умения модели в «Продажах» через gateway (ADR-030, spec 0098 §7).
+    "hospitality.ai.sales",
     # reception_fact — строка ресепшена в справочнике хода (spec 0036 §4); LLM не зовёт.
     "hospitality.ai.reception_fact",
 ]
@@ -450,10 +467,11 @@ forbidden_modules = ["anthropic", "openai"]
 # Контракт 5 — внутренности доменного модуля приватны, вход только через api.py
 # (§5.2, R-5; появился с первым модулем — requests, Task 0012).
 # ОБЯЗАННОСТИ при развитии modules/: каждый новый доменный модуль добавляет
-# СВОИ внутренние файлы в forbidden_modules И сам добавляется в source_modules
+# СВОИ внутренние файлы в forbidden_modules, сам добавляется в source_modules
 # (сосед-модуль тоже не лезет в чужие внутренности, §5.1: «публичные API друг
-# друга»). tests модуля в forbidden не входят: их не импортирует никто.
-# Обе обязанности проверяет мета-тест tests/test_import_contracts.py (#328):
+# друга») И получает строку в allowed_imports — свои внутренности ему открыты.
+# tests модуля в forbidden не входят: их не импортирует никто.
+# Все три обязанности проверяет мета-тест tests/test_import_contracts.py (#328):
 # внутренний файл или модуль без записи здесь валит CI, а не ждёт ревью.
 [[tool.importlinter.contracts]]
 name = "Module internals are private, entry via api.py (FOUNDATION 5.2, R-5)"
@@ -472,8 +490,7 @@ source_modules = [
     # которой понадобится доменный модуль, доступен только его api.py.
     "hospitality.preflight",
     # Доменные модули — друг другу соседи (§5.1). Свои внутренности модулю
-    # доступны: пару «модуль → его же подмодуль» import-linter пропускает сам
-    # (перекрытие source и forbidden, as_packages по умолчанию).
+    # открывает allowed_imports ниже.
     "hospitality.modules.billing",
     "hospitality.modules.budgets",
     "hospitality.modules.concierge",
@@ -483,12 +500,37 @@ source_modules = [
     "hospitality.modules.housekeeping",
     "hospitality.modules.memos",
     "hospitality.modules.mentor",
+    "hospitality.modules.payments",
+    "hospitality.modules.prearrival",
     "hospitality.modules.requests",
     "hospitality.modules.room_service",
     "hospitality.modules.sales",
+    "hospitality.modules.shift_handover",
     "hospitality.modules.showroom",
     "hospitality.modules.table_booking",
     "hospitality.modules.timesheet",
+]
+# Свои внутренности модулю доступны. С 2.18 import-linter проверяет и пару «модуль →
+# его же подмодуль» (раньше пропускал сам), поэтому она названа явно.
+allowed_imports = [
+    "hospitality.modules.billing.** -> hospitality.modules.billing.**",
+    "hospitality.modules.budgets.** -> hospitality.modules.budgets.**",
+    "hospitality.modules.concierge.** -> hospitality.modules.concierge.**",
+    "hospitality.modules.documents.** -> hospitality.modules.documents.**",
+    "hospitality.modules.feedback.** -> hospitality.modules.feedback.**",
+    "hospitality.modules.guests.** -> hospitality.modules.guests.**",
+    "hospitality.modules.housekeeping.** -> hospitality.modules.housekeeping.**",
+    "hospitality.modules.memos.** -> hospitality.modules.memos.**",
+    "hospitality.modules.mentor.** -> hospitality.modules.mentor.**",
+    "hospitality.modules.payments.** -> hospitality.modules.payments.**",
+    "hospitality.modules.prearrival.** -> hospitality.modules.prearrival.**",
+    "hospitality.modules.requests.** -> hospitality.modules.requests.**",
+    "hospitality.modules.room_service.** -> hospitality.modules.room_service.**",
+    "hospitality.modules.sales.** -> hospitality.modules.sales.**",
+    "hospitality.modules.shift_handover.** -> hospitality.modules.shift_handover.**",
+    "hospitality.modules.showroom.** -> hospitality.modules.showroom.**",
+    "hospitality.modules.table_booking.** -> hospitality.modules.table_booking.**",
+    "hospitality.modules.timesheet.** -> hospitality.modules.timesheet.**",
 ]
 forbidden_modules = [
     "hospitality.modules.billing.export",
@@ -521,6 +563,7 @@ forbidden_modules = [
     "hospitality.modules.guests.service",
     "hospitality.modules.guests.schemas",
     "hospitality.modules.guests.events",
+    "hospitality.modules.guests.arrival_links",
     "hospitality.modules.guests.arrivals",
     "hospitality.modules.guests.bindlink",
     "hospitality.modules.guests.consent_records",
@@ -534,6 +577,25 @@ forbidden_modules = [
     "hospitality.modules.guests.pms_sync",
     "hospitality.modules.guests.stay_retention",
     "hospitality.modules.guests.swap",
+    "hospitality.modules.prearrival.alerts",
+    "hospitality.modules.prearrival.countries",
+    "hospitality.modules.prearrival.form_desk",
+    "hospitality.modules.prearrival.form_erasure",
+    "hospitality.modules.prearrival.form_models",
+    "hospitality.modules.prearrival.form_schemas",
+    "hospitality.modules.prearrival.forms",
+    "hospitality.modules.prearrival.freshness",
+    "hospitality.modules.prearrival.letter_plan",
+    "hospitality.modules.prearrival.letter_texts",
+    "hospitality.modules.prearrival.letters",
+    "hospitality.modules.prearrival.links",
+    "hospitality.modules.prearrival.models",
+    "hospitality.modules.prearrival.optouts",
+    "hospitality.modules.prearrival.retention",
+    "hospitality.modules.prearrival.schemas",
+    "hospitality.modules.prearrival.slips",
+    "hospitality.modules.prearrival.sync",
+    "hospitality.modules.prearrival.view",
     "hospitality.modules.housekeeping.models",
     "hospitality.modules.housekeeping.service",
     "hospitality.modules.housekeeping.schemas",
@@ -558,6 +620,16 @@ forbidden_modules = [
     "hospitality.modules.room_service.orders",
     "hospitality.modules.room_service.order_tracking",
     "hospitality.modules.room_service.photos",
+    "hospitality.modules.room_service.online_payment",
+    "hospitality.modules.payments.cancellation",
+    "hospitality.modules.payments.events",
+    "hospitality.modules.payments.models",
+    "hospitality.modules.payments.notifications",
+    "hospitality.modules.payments.refunds",
+    "hospitality.modules.payments.return_page",
+    "hospitality.modules.payments.router",
+    "hospitality.modules.payments.schemas",
+    "hospitality.modules.payments.service",
     "hospitality.modules.table_booking.models",
     "hospitality.modules.table_booking.schemas",
     "hospitality.modules.table_booking.slots",
@@ -584,6 +656,31 @@ forbidden_modules = [
     "hospitality.modules.mentor.schemas",
     "hospitality.modules.mentor.activity",
     "hospitality.modules.mentor.erased_staff",
+    "hospitality.modules.mentor.unanswered",
+    "hospitality.modules.mentor.lesson_assignments",
+    "hospitality.modules.mentor.lesson_models",
+    "hospitality.modules.mentor.lesson_schedule",
+    "hospitality.modules.mentor.lesson_schemas",
+    "hospitality.modules.mentor.lesson_summary",
+    "hospitality.modules.mentor.lesson_upkeep",
+    "hospitality.modules.mentor.lessons",
+    "hospitality.modules.mentor.codex_text",
+    "hospitality.modules.mentor.translations",
+    "hospitality.modules.mentor.learner",
+    "hospitality.modules.mentor.welcome_cards",
+    "hospitality.modules.mentor.welcome_course",
+    "hospitality.modules.mentor.welcome_markup",
+    "hospitality.modules.mentor.welcome_models",
+    "hospitality.modules.mentor.welcome_overview",
+    "hospitality.modules.mentor.welcome_people",
+    "hospitality.modules.mentor.welcome_progress",
+    "hospitality.modules.mentor.welcome_quiz",
+    "hospitality.modules.mentor.welcome_schemas",
+    "hospitality.modules.mentor.welcome_show",
+    "hospitality.modules.mentor.welcome_store",
+    "hospitality.modules.mentor.welcome_translations",
+    "hospitality.modules.mentor.welcome_upload",
+    "hospitality.modules.mentor.welcome_week",
     "hospitality.modules.showroom.models",
     "hospitality.modules.showroom.scene",
     "hospitality.modules.showroom.schemas",
@@ -601,6 +698,19 @@ forbidden_modules = [
     "hospitality.modules.memos.assignments",
     "hospitality.modules.memos.attachment_schemas",
     "hospitality.modules.memos.attachments",
+    "hospitality.modules.memos.banquet_approving",
+    "hospitality.modules.memos.banquet_calendar",
+    "hospitality.modules.memos.banquet_change_plan",
+    "hospitality.modules.memos.banquet_change_schemas",
+    "hospitality.modules.memos.banquet_changing",
+    "hospitality.modules.memos.banquet_closing",
+    "hospitality.modules.memos.banquet_models",
+    "hospitality.modules.memos.banquet_route",
+    "hospitality.modules.memos.banquet_schemas",
+    "hospitality.modules.memos.banquet_settings",
+    "hospitality.modules.memos.banquet_standards",
+    "hospitality.modules.memos.banquet_store",
+    "hospitality.modules.memos.banquets",
     "hospitality.modules.memos.cards",
     "hospitality.modules.memos.codec",
     "hospitality.modules.memos.deadline",
@@ -612,18 +722,30 @@ forbidden_modules = [
     "hospitality.modules.memos.erased_staff",
     "hospitality.modules.memos.evidence",
     "hospitality.modules.memos.evidence_schemas",
+    "hospitality.modules.memos.executing",
+    "hospitality.modules.memos.execution_models",
+    "hospitality.modules.memos.execution_read",
+    "hospitality.modules.memos.execution_schemas",
+    "hospitality.modules.memos.execution_state",
+    "hospitality.modules.memos.executors",
     "hospitality.modules.memos.explanations",
     "hospitality.modules.memos.exports",
     "hospitality.modules.memos.models",
+    "hospitality.modules.memos.pairing",
+    "hospitality.modules.memos.payment_route",
+    "hospitality.modules.memos.payout_route",
+    "hospitality.modules.memos.proofs",
     "hospitality.modules.memos.questions",
     "hospitality.modules.memos.reading",
     "hospitality.modules.memos.reminding",
+    "hospitality.modules.memos.replacing",
     "hospitality.modules.memos.retention",
     "hospitality.modules.memos.revising",
     "hospitality.modules.memos.revision_models",
     "hospitality.modules.memos.revision_schemas",
     "hospitality.modules.memos.revision_tasks",
     "hospitality.modules.memos.route",
+    "hospitality.modules.memos.route_settings",
     "hospitality.modules.memos.samples",
     "hospitality.modules.memos.schemas",
     "hospitality.modules.memos.selection",
@@ -632,21 +754,38 @@ forbidden_modules = [
     "hospitality.modules.memos.signing",
     "hospitality.modules.concierge.city_guide",
     "hospitality.modules.budgets.access",
+    "hospitality.modules.budgets.alerts",
     "hospitality.modules.budgets.allocations",
+    "hospitality.modules.budgets.book",
+    "hospitality.modules.budgets.expenses",
+    "hospitality.modules.budgets.export",
+    "hospitality.modules.budgets.labels",
     "hospitality.modules.budgets.models",
+    "hospitality.modules.budgets.name_maps",
     "hospitality.modules.budgets.numbers",
     "hospitality.modules.budgets.periods",
+    "hospitality.modules.budgets.purchase_pair",
     "hospitality.modules.budgets.purchases",
+    "hospitality.modules.budgets.reconcile",
     "hospitality.modules.budgets.schemas",
     "hospitality.modules.budgets.service",
+    "hospitality.modules.budgets.to_pay",
     "hospitality.modules.sales.access",
+    "hospitality.modules.sales.accounting_export",
+    "hospitality.modules.sales.accounting_lines",
     "hospitality.modules.sales.allocations",
     "hospitality.modules.sales.assignment",
     "hospitality.modules.sales.availability",
     "hospitality.modules.sales.calculation",
+    "hospitality.modules.sales.calendar_feed",
+    "hospitality.modules.sales.calendar_ics",
+    "hospitality.modules.sales.calendar_models",
+    "hospitality.modules.sales.client_merge",
     "hospitality.modules.sales.client_models",
     "hospitality.modules.sales.client_schemas",
     "hospitality.modules.sales.clients",
+    "hospitality.modules.sales.draft_card",
+    "hospitality.modules.sales.duplicates",
     "hospitality.modules.sales.erasure",
     "hospitality.modules.sales.events",
     "hospitality.modules.sales.exports",
@@ -659,12 +798,43 @@ forbidden_modules = [
     "hospitality.modules.sales.handover_schemas",
     "hospitality.modules.sales.lifecycle",
     "hospitality.modules.sales.link_card",
+    "hospitality.modules.sales.link_receipts",
+    "hospitality.modules.sales.link_refunds",
+    "hospitality.modules.sales.link_schemas",
+    "hospitality.modules.sales.mail_feed",
+    "hospitality.modules.sales.mail_inbox",
+    "hospitality.modules.sales.mail_ingest",
+    "hospitality.modules.sales.mail_models",
+    "hospitality.modules.sales.mail_retention",
+    "hospitality.modules.sales.mail_routing",
+    "hospitality.modules.sales.mail_schemas",
+    "hospitality.modules.sales.mail_scrub",
+    "hospitality.modules.sales.mail_send",
+    "hospitality.modules.sales.market",
+    "hospitality.modules.sales.market_models",
+    "hospitality.modules.sales.merge",
     "hospitality.modules.sales.milestones",
     "hospitality.modules.sales.models",
     "hospitality.modules.sales.money",
     "hospitality.modules.sales.money_models",
     "hospitality.modules.sales.money_schemas",
+    "hospitality.modules.sales.news",
+    "hospitality.modules.sales.news_ingest",
+    "hospitality.modules.sales.news_models",
+    "hospitality.modules.sales.news_rating",
+    "hospitality.modules.sales.news_schemas",
+    "hospitality.modules.sales.notes",
+    "hospitality.modules.sales.overview",
+    "hospitality.modules.sales.overview_money",
+    "hospitality.modules.sales.overview_schemas",
+    "hospitality.modules.sales.payment_links",
     "hospitality.modules.sales.payments",
+    "hospitality.modules.sales.pms_block",
+    "hospitality.modules.sales.pms_match",
+    "hospitality.modules.sales.pms_production",
+    "hospitality.modules.sales.pms_report_models",
+    "hospitality.modules.sales.pms_reports",
+    "hospitality.modules.sales.pms_schemas",
     "hospitality.modules.sales.quote_flow",
     "hospitality.modules.sales.quote_models",
     "hospitality.modules.sales.quote_pdf",
@@ -677,15 +847,32 @@ forbidden_modules = [
     "hospitality.modules.sales.requisites",
     "hospitality.modules.sales.retention",
     "hospitality.modules.sales.rooming",
+    "hospitality.modules.sales.rooming_compose",
+    "hospitality.modules.sales.rooming_export",
+    "hospitality.modules.sales.rooming_marks",
     "hospitality.modules.sales.rooming_parse",
+    "hospitality.modules.sales.rooming_state",
     "hospitality.modules.sales.schemas",
     "hospitality.modules.sales.scrub",
     "hospitality.modules.sales.service",
     "hospitality.modules.sales.service_sheets",
     "hospitality.modules.sales.sheets",
+    "hospitality.modules.sales.status_journal",
     "hospitality.modules.sales.steps",
     "hospitality.modules.sales.substitution",
+    "hospitality.modules.sales.targets",
+    "hospitality.modules.sales.task_group_rules",
+    "hospitality.modules.sales.task_models",
+    "hospitality.modules.sales.task_rules",
+    "hospitality.modules.sales.task_schemas",
+    "hospitality.modules.sales.task_upkeep",
+    "hospitality.modules.sales.tasks",
+    "hospitality.modules.sales.timeline",
+    "hospitality.modules.sales.timeline_models",
+    "hospitality.modules.sales.timeline_parts",
+    "hospitality.modules.sales.timeline_schemas",
     "hospitality.modules.sales.work_schemas",
+    "hospitality.modules.sales.working_time",
     "hospitality.modules.timesheet.balance",
     "hospitality.modules.timesheet.calc",
     "hospitality.modules.timesheet.corrections",
@@ -708,6 +895,35 @@ forbidden_modules = [
     "hospitality.modules.timesheet.sync",
     "hospitality.modules.timesheet.terminal_models",
     "hospitality.modules.timesheet.terminals",
+    "hospitality.modules.shift_handover.access",
+    "hospitality.modules.shift_handover.blank",
+    "hospitality.modules.shift_handover.calc",
+    "hospitality.modules.shift_handover.closing",
+    "hospitality.modules.shift_handover.colleague",
+    "hospitality.modules.shift_handover.correction",
+    "hospitality.modules.shift_handover.errors",
+    "hospitality.modules.shift_handover.history",
+    "hospitality.modules.shift_handover.models",
+    "hospitality.modules.shift_handover.pms_kind",
+    "hospitality.modules.shift_handover.pms_pull",
+    "hospitality.modules.shift_handover.printing",
+    "hospitality.modules.shift_handover.reading",
+    "hospitality.modules.shift_handover.roster",
+    "hospitality.modules.shift_handover.schemas",
+    "hospitality.modules.shift_handover.service",
+    "hospitality.modules.shift_handover.signature_models",
+    "hospitality.modules.shift_handover.signature_reading",
+    "hospitality.modules.shift_handover.signature_schemas",
+    "hospitality.modules.shift_handover.signing",
+    "hospitality.modules.shift_handover.store",
+    "hospitality.modules.shift_handover.tail_close",
+    "hospitality.modules.shift_handover.tail_departure",
+    "hospitality.modules.shift_handover.tail_models",
+    "hospitality.modules.shift_handover.tail_retention",
+    "hospitality.modules.shift_handover.tail_schemas",
+    "hospitality.modules.shift_handover.tail_snapshot",
+    "hospitality.modules.shift_handover.tail_store",
+    "hospitality.modules.shift_handover.tails",
 ]
 
 # Контракт 7 — кабинет персонала не импортируется никем, кроме composition root
@@ -736,12 +952,14 @@ forbidden_modules = ["hospitality.staff_portal"]
 # импорт ТЕСТА, а не самого модуля; тот же игнор, что в контракте 1.
 # Воркер — второй composition root: рассылка пуша (spec 0050 §6) строит тот же
 # ответ сигнала, что вкладка кабинета, — только этот модуль, не роутер.
-ignore_imports = [
+ignored_imports = [
     "hospitality.modules.*.tests.* -> hospitality.app",
     "hospitality.channels.*.tests.* -> hospitality.app",
     "hospitality.worker -> hospitality.staff_portal.push_sweep",
     # Утреннее уведомление о записках (spec 0077 §14.3) — тот же пуш персоналу, своя задача.
     "hospitality.worker -> hospitality.staff_portal.memos_digest",
+    # Сверка закупок с их записками (spec 0093 §4): связывает два модуля только кабинет.
+    "hospitality.worker -> hospitality.staff_portal.budgets_purchase_sweep",
     # Прогон по эффектам на staging (#1051) — третий composition root: поднимает
     # приложение целиком в своём процессе и подменяет провайдеров «Наставника»
     # Fake-адаптерами, как тесты кабинета; роутер кабинета он не подключает.
@@ -752,3 +970,58 @@ ignore_imports = [
     "hospitality.tools.played_guest -> hospitality.app",
     "hospitality.tools.played_guest_drill -> hospitality.app",
 ]
+
+# Контракты 8–11 — направления порта учётной системы (ADR-029 п. 1): одна дверь
+# `AccountingPort`, но модуль видит только ядро (`core`) и своё направление — сведения
+# о работниках менеджеру продаж не видны, оплаты покупателей табелю не нужны. Дверь
+# целиком (`port`) — для composition root, адаптеров и контрактных тестов. Запрещён
+# именно прямой импорт: чужой модуль через свой api.py — законный путь. Новое
+# направление — файл в `shared/ports/accounting/` и свой контракт здесь; мета-тест
+# tests/test_import_contracts.py сверяет их в обе стороны.
+[[tool.importlinter.contracts]]
+name = "Accounting directions: documents sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.documents"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.budgets",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.sales",
+    "hospitality.shared.ports.accounting.timesheet",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Accounting directions: timesheet sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.timesheet"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.budgets",
+    "hospitality.shared.ports.accounting.documents",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.sales",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Accounting directions: budgets sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.budgets"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.documents",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.sales",
+    "hospitality.shared.ports.accounting.timesheet",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Accounting directions: sales sees only its own (ADR-029, R-5)"
+type = "forbidden"
+source_modules = ["hospitality.modules.sales"]
+forbidden_modules = [
+    "hospitality.shared.ports.accounting.budgets",
+    "hospitality.shared.ports.accounting.documents",
+    "hospitality.shared.ports.accounting.port",
+    "hospitality.shared.ports.accounting.timesheet",
+]
+allow_indirect_imports = true

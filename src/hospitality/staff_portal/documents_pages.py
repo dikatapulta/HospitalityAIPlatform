@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 from hospitality.modules.documents import api as documents_api
 from hospitality.platform.files import file_response
 from hospitality.shared.logging import get_logger
-from hospitality.shared.ports.accounting import ActFileFormat
+from hospitality.shared.ports.accounting.documents import ActFileFormat
 from hospitality.staff_portal import act_requests, pages, work_completion_acts
 
 logger = get_logger(module=__name__)

@@ -27,6 +27,7 @@ def test_journal_has_no_edit_or_delete() -> None:
         "AllocationKind",
         "AllocationRead",
         "LimitInput",
+        "allocation_labels",
     }
     with pytest.raises(ValidationError):
         budgets_api.LimitInput(

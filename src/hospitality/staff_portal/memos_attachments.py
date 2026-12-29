@@ -2,6 +2,11 @@
 и карточки. Тексты — запись founder-review PR #1377 («тексты вложений», вариант 1); отказ
 в приёме файла пишет узел файлов (`platform/file_rejections.py`), шестой файл — модуль.
 
+Загрузка (#1743, слово основателя 23.12): выбранный файл сразу встаёт строкой со значком
+«Загружается…» (у большого — проценты), выбранный до заголовка и текста — ждёт сохранения
+черновика, не загрузившийся — причина у самого файла, «Повторить» и «Убрать»; пока хоть один
+файл не загружен, «Отправить…» не уходит. Тексты — запись founder-review PR #1749.
+
 Вложение-основание (#1593): при флаге приёма — отметка «Денежная записка» у обычной записки
 и подсказка у «Возврата депозита»; без файла отправку держат страница и модуль (`basis_required`).
 Тексты — запись founder-review PR #1628.
@@ -9,7 +14,9 @@
 Данные — `MemoCard.attachments` модуля (сумма от байтов хранилища) и `AttachedFile` —
 строка, только что прикреплённая (`memos_attachments_api`). Файл открывает маршрут
 `memos_pages.memo_attachment` (`files.file_response`): фото — просмотром, PDF, Word
-и Excel — скачиванием. Кто видит файл — модуль, как карточку.
+и Excel — скачиванием; на странице — окном просмотра `_file_viewer.html` (#1782), у отправленной
+записки — с пометкой, «Печать» и «Скачать»: фото и PDF листами (#1907), Word и Excel упрощённым
+видом (#1911). Тексты — записи founder-review PR этих задач. Кто видит файл — модуль, как карточку.
 """
 
 from __future__ import annotations
@@ -29,12 +36,21 @@ ATTACH_HINT: Final = (
     "До {count} файлов, каждый до 10 МБ: PDF, фото, Word или Excel. Подпись ставится и под "
     "файлами. Паспорта и удостоверения гостей не прикрепляйте."
 )
-ATTACH_BUSY: Final = "Загружаю…"
+FILE_UPLOADING: Final = "Загружается…"
+FILE_PERCENT: Final = "Загружается… {percent} %"
+FILE_WAITING: Final = "Загрузится, когда заполните заголовок и текст"
+FILE_FAILED: Final = "Не загрузилось."
+RETRY: Final = "Повторить"
+SEND_WAIT: Final = "Дождитесь загрузки файлов"
+SEND_FAILED: Final = "Файл не загрузился: повторите или уберите его"
 ATTACH_FULL: Final = "Прикреплено {count} файлов — больше нельзя."
 REMOVE: Final = "Убрать"
 DRAFT_TITLE: Final = "Вложения"
 CARD_TITLE: Final = "Вложения ({count})"
 SIGN_HINT: Final = "Перед подписью откройте вложения — подпись ставится и под ними."
+SHEETS_PRINT: Final = "Печать"
+SHEETS_DOWNLOAD: Final = "Скачать"
+SHEETS_PREPARING: Final = "Готовим страницы…"
 MONEY_LABEL: Final = "Денежная записка — возврат, оплата, комиссионные"
 MONEY_HINT: Final = (
     "Приложите основание — например, акт сверки, письмо заказчика или акт о проведённом "
@@ -60,8 +76,9 @@ ACCEPT: Final = ",".join(
         XLSX_CONTENT_TYPE,
     )
 )
+PDF_TYPE: Final = "application/pdf"
 _KINDS: Final = {
-    "application/pdf": "PDF",
+    PDF_TYPE: "PDF",
     DOCX_CONTENT_TYPE: "Word",
     XLSX_CONTENT_TYPE: "Excel",
 }
@@ -83,17 +100,24 @@ def file_href(staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID)
     return f"{base_path(staff.tenant_slug)}/{memo_id}/attachments/{attachment_id}"
 
 
+def sheets_href(staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID) -> str:
+    """Листы вложения картинками с пометкой — у печати и окна просмотра маршрут один."""
+    return f"{file_href(staff, memo_id, attachment_id)}/sheets"
+
+
 def file_row(
     staff: StaffContext,
     memo_id: uuid.UUID,
     attachment: memos_api.MemoAttachmentRead | memos_api.AttachedFile,
 ) -> dict[str, str]:
-    """Строка файла — одна у черновика, карточки и ответа прикрепления."""
+    """Строка файла — одна у черновика, карточки и ответа прикрепления; `view` — чем её
+    открывает `static/file_viewer.js`."""
     return {
         "id": str(attachment.id),
         "name": attachment.name,
         "meta": f"{kind_text(attachment.content_type)}, {size_text(attachment.size_bytes)}",
         "href": file_href(staff, memo_id, attachment.id),
+        "view": "photo" if attachment.content_type.startswith("image/") else "file",
     }
 
 
@@ -116,7 +140,13 @@ def draft_block(
         "max": limit,
         "accept": ACCEPT,
         "button": ATTACH_BUTTON,
-        "busy": ATTACH_BUSY,
+        "uploading": FILE_UPLOADING,
+        "percent": FILE_PERCENT,
+        "waiting": FILE_WAITING,
+        "failed": FILE_FAILED,
+        "retry": RETRY,
+        "send_wait": SEND_WAIT,
+        "send_failed": SEND_FAILED,
         "hint": ATTACH_HINT.format(count=limit),
         "full": ATTACH_FULL.format(count=limit),
         "remove": REMOVE,
@@ -129,14 +159,37 @@ def draft_block(
 
 def card_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] | None:
     """«Вложения (n)» на карточке — каждому, кто её видит (ознакомляемому тоже); у записки
-    без вложений блока нет."""
+    без вложений блока нет. `sheets` — тексты окна с листами (#1907): у черновика нет номера
+    для пометки, и окно у него прежнее."""
     if not card.attachments:
         return None
     return {
         "title": CARD_TITLE.format(count=len(card.attachments)),
-        "rows": [file_row(staff, card.id, item) for item in card.attachments],
+        "rows": [_card_row(staff, card, item) for item in card.attachments],
         "sign_hint": SIGN_HINT,
+        "sheets": (
+            {
+                "print": SHEETS_PRINT,
+                "download": SHEETS_DOWNLOAD,
+                "preparing": SHEETS_PREPARING,
+                "running": texts.PRINT_HEADING.format(
+                    kind=texts.KIND[card.kind], number=card.number
+                ),
+            }
+            if card.number
+            else None
+        ),
     }
+
+
+def _card_row(
+    staff: StaffContext, card: memos_api.MemoCard, attachment: memos_api.MemoAttachmentRead
+) -> dict[str, str]:
+    """Строка карточки: у файла отправленной записки — ещё адрес листов (`sheets`)."""
+    row = file_row(staff, card.id, attachment)
+    if card.number:
+        row["sheets"] = f"{sheets_href(staff, card.id, attachment.id)}?view=1"
+    return row
 
 
 def content_changed_text(card: memos_api.MemoCard) -> str:

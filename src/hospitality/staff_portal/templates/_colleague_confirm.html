@@ -1,0 +1,44 @@
+{# Окно «подтверждает коллега» на общем экране стойки (spec 0103 §6, #1565): кто, замечание
+   принимающего, пароль подписанта. Контекст — handover_colleague (`colleague`), поведение —
+   static/colleague_confirm.js (window.NecturnColleagueConfirm.run). Контракт селекторов:
+   [data-colleague-confirm] (data-msg-*), [data-colleague-form], [data-colleague-signer]
+   (option[data-accept] — принимающий, ему показано [data-colleague-remark-box]),
+   [data-colleague-remark], [data-colleague-password], [data-colleague-status],
+   [data-colleague-cancel].
+
+   Поле пароля — намеренно НЕ type="password": по нему менеджер паролей браузера предложил бы
+   сохранить пароль коллеги на общем компьютере или подставил бы пароль вошедшего. Знаки
+   скрывает стиль .colleague-secret (-webkit-text-security); браузер его не знает или стили не
+   загрузились — скрипт до показа окна делает поле обычным type="password". #}
+<dialog class="app-dialog memo-confirm" data-colleague-confirm aria-labelledby="colleague-title"
+        {% for key, text in colleague.messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <form class="app-window-form" data-colleague-form autocomplete="off">
+    <div class="app-window-head">
+      <h2 class="app-window-title" id="colleague-title">{{ colleague.title }}</h2>
+    </div>
+    <div class="app-window-body">
+      <div class="form">
+        <label for="colleague-signer">{{ colleague.who }}</label>
+        <select id="colleague-signer" data-colleague-signer autocomplete="off">
+          {% if colleague.options | length > 1 %}<option value="">— выберите —</option>{% endif %}
+          {% for option in colleague.options %}<option value="{{ option.id }}"{% if option.accept %} data-accept{% endif %}>{{ option.label }}</option>{% endfor %}
+        </select>
+        {% if colleague.remark_limit %}
+        <div class="form" data-colleague-remark-box hidden>
+          <label for="colleague-remark">Замечание, если есть, — до {{ colleague.remark_limit }} знаков</label>
+          <textarea id="colleague-remark" rows="2" maxlength="{{ colleague.remark_limit }}" data-colleague-remark></textarea>
+        </div>
+        {% endif %}
+        <label for="colleague-password">Пароль кабинета этого сотрудника</label>
+        <input id="colleague-password" class="colleague-secret" type="text" maxlength="256" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-colleague-password>
+      </div>
+      <p class="hint">{{ colleague.hint }}</p>
+      <p class="hint hint-alert" data-colleague-status role="status" hidden></p>
+    </div>
+    <div class="app-window-foot">
+      <button type="submit" class="btn btn-primary">{{ colleague.submit }}</button>
+      <button type="button" class="btn btn-ghost" data-colleague-cancel>Отмена</button>
+    </div>
+  </form>
+</dialog>
+<script src="/staff/static/colleague_confirm.js?v={{ colleague_confirm_js_version }}" defer></script>

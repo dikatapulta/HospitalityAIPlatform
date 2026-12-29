@@ -76,6 +76,23 @@ async def test_keys_are_independent(storage: FileStoragePort) -> None:
     assert await storage.get(second) == b"two"
 
 
+async def test_delete_tenant_removes_only_that_tenant_and_repeats_safely(
+    storage: FileStoragePort,
+) -> None:
+    """Оффбординг (spec 0113 §2.3): все объекты отеля любого назначения, соседний — цел."""
+    neighbour = uuid.UUID("99999999-8888-7777-6666-555555555555")
+    own = [_key(), _key("menu_photo", "webp")]
+    foreign = build_storage_key(neighbour, "guest_document", uuid.uuid4(), "pdf")
+    for key in [*own, foreign]:
+        await storage.put(key, b"data", "application/octet-stream")
+    assert await storage.delete_tenant(_TENANT) == 2
+    for key in own:
+        with pytest.raises(StoredObjectNotFoundError):
+            await storage.get(key)
+    assert await storage.get(foreign) == b"data"
+    assert await storage.delete_tenant(_TENANT) == 0
+
+
 @pytest.mark.parametrize(
     "bad_key",
     [

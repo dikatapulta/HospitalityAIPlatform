@@ -72,8 +72,11 @@ async def test_access_and_ai_consents_write_was_and_now(
         (
             StaffAction.MEMBER_AI_CONSENTS_CHANGED,
             by,
-            "Наставник — OpenAI, Идеи и «Оформить» — Anthropic, Помощник — Anthropic",
-            "Наставник — OpenAI, Помощник — Anthropic",
+            "Наставник — OpenAI, Идеи и «Оформить» — Anthropic, "
+            "Ответы клиентам («Продажи») — Anthropic, Помощник — Anthropic, "
+            "Голос в «Наставнике»",
+            "Наставник — OpenAI, Ответы клиентам («Продажи») — Anthropic, "
+            "Помощник — Anthropic, Голос в «Наставнике»",
         ),
     ]
     made = await _post(client, f"/members/{staff}/access", {"role_key": "manager"}, PASSWORD)

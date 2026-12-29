@@ -1,6 +1,6 @@
 """Табель месяца файлом для 1С (spec 0096 §7, #1478): снимок дней и итогов — в порт бухгалтерии.
 
-Модуль считает всё, что ляжет в файл, а раскладка — дело адаптера `AccountingPort`. Клетка
+Модуль считает всё, что ляжет в файл, а раскладка — дело адаптера `TimesheetAccounting`. Клетка
 дня — виды времени, сумма часов которых равна отработанному («Я 4 Н 7» — 11 часов):
 ночные — всегда «Н», праздничные и выходные вне ночи — «РВ», остальное — «Я»; признанные
 сверхурочные — «С» сверх них; код отсутствия — без часов; выходной по графику без работы — «В».
@@ -21,7 +21,7 @@ import calendar
 import uuid
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
 
@@ -41,14 +41,14 @@ from hospitality.platform.staff_team import list_tenant_members
 from hospitality.platform.timesheet_config import TimesheetCodes
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.logging import get_logger
-from hospitality.shared.ports.accounting import (
+from hospitality.shared.ports.accounting.core import ExportFile
+from hospitality.shared.ports.accounting.timesheet import (
     AbsenceKind,
-    ExportFile,
     TimesheetCorrectionRow,
     TimesheetDayEntry,
     TimesheetDocument,
     TimesheetEmployeeRow,
-    get_accounting,
+    get_timesheet_accounting,
 )
 from hospitality.shared.tenancy import current_tenant_id
 
@@ -59,8 +59,28 @@ _CENT: Final = Decimal("0.01")
 _NOBODY: Final = "—"
 
 
-async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
-    """Файл табеля месяца `month` (любое число месяца) через порт бухгалтерии."""
+async def months_with_days() -> list[date]:
+    """Первые числа месяцев, где у отеля есть дни табеля или исправления, по порядку —
+    табели месяцами в выгрузке оффбординга (spec 0113 §2.1)."""
+    async with session_scope() as session:
+        months = {
+            day.replace(day=1)
+            for day in await session.scalars(select(TimesheetDay.work_date).distinct())
+        }
+        spans = await session.execute(
+            select(TimesheetCorrection.date_from, TimesheetCorrection.date_to).distinct()
+        )
+        for date_from, date_to in spans:
+            month = date_from.replace(day=1)
+            while month <= date_to:
+                months.add(month)
+                month = (month + timedelta(days=32)).replace(day=1)
+    return sorted(months)
+
+
+async def export_month(month: date, *, actor_user_id: uuid.UUID | None) -> ExportFile:
+    """Файл табеля месяца `month` (любое число месяца) через порт бухгалтерии; `actor_user_id`
+    `None` — выгрузка командой оператора (spec 0113), а не сотрудником."""
     first = month.replace(day=1)
     last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
     config = await hotel_config()
@@ -166,14 +186,14 @@ async def export_month(month: date, *, actor_user_id: uuid.UUID) -> ExportFile:
             for row in corrections
         ),
     )
-    accounting = get_accounting()
+    accounting = get_timesheet_accounting()
     exported = await accounting.export_timesheet(sheet)
     logger.info(
         "timesheet.exported",
         employees=len(sheet.employees),
         days=len(days),
         backend=accounting.backend,
-        user_id=str(actor_user_id),
+        user_id=str(actor_user_id) if actor_user_id else None,
     )
     return exported
 

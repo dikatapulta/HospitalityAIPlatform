@@ -1,0 +1,14 @@
+{# Строки задач (spec 0098 §8, #1514): что сделать, запрос или клиент, срок, за кого, «Готово».
+   Ждёт task_rows — строки sales_tasks_view.task_row. #}
+<ul class="sales-list">
+  {% for row in task_rows %}
+  <li class="card sales-row sales-task{% if row.overdue %} sales-task-overdue{% endif %}">
+    <span class="sales-row-head"><strong>{{ row.label }}</strong>
+      {% if row.subject %} · <a href="{{ row.subject.href }}">{{ row.subject.label }}</a>{% endif %}</span>
+    <span class="hint">{{ row.due }}{% if row.who %} · {{ row.who }}{% endif %}</span>
+    {% if row.closable %}
+    <span class="sales-actions"><button type="button" class="btn btn-secondary" data-sales-act data-path="/tasks/{{ row.id }}/done">Готово</button></span>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>

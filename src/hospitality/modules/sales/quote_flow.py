@@ -35,6 +35,7 @@ from hospitality.modules.sales.access import (
 from hospitality.modules.sales.availability import availability_current
 from hospitality.modules.sales.calculation import agreement_rates
 from hospitality.modules.sales.models import InquiryKind, SalesInquiry
+from hospitality.modules.sales.payment_links import revoke_inquiry_links
 from hospitality.modules.sales.quote_models import QuoteStatus, SalesQuote
 from hospitality.modules.sales.quote_rules import approval_reasons, is_complete
 from hospitality.modules.sales.quote_schemas import (
@@ -210,6 +211,7 @@ async def mark_quote_answer(
     """«Клиент согласился» · «Клиент отказался» у отправленной версии. Принятая заменяет
     прежнюю принятую (§4); истёкшую принять нельзя (033) — «Продлить» новой версией."""
     config = await sales_config(actor)
+    replaced = False
     wanted = QuoteStatus.ACCEPTED if answer.accepted else QuoteStatus.DECLINED
     async with session_scope() as session:
         row, quote = await lock_quote(session, actor, quote_id)
@@ -227,6 +229,7 @@ async def mark_quote_answer(
                 )
             )
             if previous is not None:
+                replaced = True
                 events.append(transition(previous, QuoteStatus.REPLACED, replaced_by=quote.version))
                 await session.flush()  # одна принятая на запрос (uq_sales_quotes_accepted)
         quote.answered_by_user_id = actor.user_id
@@ -235,7 +238,11 @@ async def mark_quote_answer(
         events.append(transition(quote, wanted))
         for event in events:
             await publish(session, event)
-        return await _finish(session, row, quote, actor)
+        read = await _finish(session, row, quote, actor)
+    if replaced:
+        # Цена другая — ссылки на оплату по прежней версии больше не нужны (spec 0100 §6).
+        await revoke_inquiry_links(actor, read.inquiry_id, reason="new_quote_accepted")
+    return read
 
 
 async def _finish(

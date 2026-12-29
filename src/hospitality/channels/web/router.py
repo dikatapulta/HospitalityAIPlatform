@@ -32,6 +32,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from hospitality.ai.gateway.api import LlmProvider
 from hospitality.channels.web import homescreen, look, page, service, wallpaper
+from hospitality.channels.web.arrival import page as arrival_page
 from hospitality.channels.web.documents.hotel import guest_documents_enabled
 from hospitality.channels.web.photos.hotel import guest_photos_enabled, photo_base
 from hospitality.channels.web.schemas import (
@@ -45,6 +46,7 @@ from hospitality.channels.web.schemas import (
 )
 from hospitality.channels.web.table.hotel import table_booking_config
 from hospitality.modules.guests import api as guests_api
+from hospitality.modules.prearrival import api as prearrival_api
 from hospitality.platform.files import file_response
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.config import get_settings
@@ -52,6 +54,7 @@ from hospitality.shared.db import utc_now
 from hospitality.shared.errors import ErrorResponse
 from hospitality.shared.logging import get_logger
 from hospitality.shared.middleware import get_correlation_id
+from hospitality.shared.static_cache import versioned_cache_control
 from hospitality.shared.tenancy import tenant_context
 
 logger = get_logger(module=__name__)
@@ -80,29 +83,29 @@ def get_web_llm_provider() -> LlmProvider | None:
 
 
 @router.get(wallpaper.PATH.removeprefix(router.prefix), include_in_schema=False)
-async def wallpaper_image() -> Response:
+async def wallpaper_image(v: str | None = None) -> Response:
     """Обои гостевого чата (#773) — общие для всех отелей, без тенанта и сессии.
 
     Объявлен раньше страницы чата: тот же путь подошёл бы под `/{tenant_slug}/{room_number}`.
-    Кэш навсегда — версию меняет адрес (`wallpaper.URL`), как у статики кабинета.
+    Кэш навсегда — только адресу с версией файла (`wallpaper.URL`), как у статики кабинета.
     """
     return Response(
         wallpaper.IMAGE,
         media_type="image/jpeg",
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": versioned_cache_control(v, wallpaper.VERSION),
             "ETag": f'"{wallpaper.VERSION}"',
         },
     )
 
 
 def _icon_route(name: str) -> Callable[[], Awaitable[Response]]:
-    async def icon() -> Response:
+    async def icon(v: str | None = None) -> Response:
         return Response(
             homescreen.ICONS[name],
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=31536000, immutable",
+                "Cache-Control": versioned_cache_control(v, homescreen.icon_version(name)),
                 "ETag": homescreen.icon_etag(name),
             },
         )
@@ -346,30 +349,65 @@ bind_router = APIRouter(prefix="/w", tags=["web-chat"])
 BindToken = Annotated[str, Path(max_length=128)]
 
 
+# Токен стоит в адресе страницы: адрес не уходит заголовком `Referer` (ссылка на политику,
+# картинка обоев), страницы нет в поиске и в кэше (spec 0101 §4). `no-referrer` здесь
+# безопасен: HTML-форм на странице нет, отправка — `fetch` (ср. `staff_portal/browser.py`).
+TOKEN_PAGE_HEADERS: Final = {
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+    "Cache-Control": "no-store",
+}
+
+
 @bind_router.get(
     "/{tenant_slug}/b/{token}",
     response_class=HTMLResponse,
-    summary="Страница ссылки привязки с листка: consent-строка + кнопка",
+    summary="Страница ссылки с листка или ссылки заезда: consent-строка + кнопка",
     responses={404: {"model": ErrorResponse, "description": "Неизвестный отель (ERR-WEB-001)"}},
 )
-async def bind_page(tenant_slug: str, token: BindToken) -> HTMLResponse:
+async def bind_page(
+    tenant_slug: str,
+    token: BindToken,
+    request: Request,
+    guest_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> HTMLResponse:
     """Привязка на GET не случается (открытие страницы — не согласие, spec 0029):
     сессию рождает только POST по нажатию кнопки. Slug проверяется, чтобы кривая
-    ссылка дала 404 сразу."""
+    ссылка дала 404 сразу.
+
+    Ссылка заезда (spec 0101 §4) — своя страница: «ждём вас» до дня заезда, затем
+    номер комнаты. Любая другая — страница листка, её проверит POST. Адрес, исчерпавший
+    бюджет отказов, токенов здесь не проверяет: он видит страницу листка, а кнопка
+    ответит 429.
+    """
     tenant_id, hotel_name = await service.resolve_hotel(tenant_slug)
-    del token  # проверяет только POST …/session
     with tenant_context(tenant_id):
         chat_look = await look.hotel_look()
         dial = await service.reception_room_dial()
-    return HTMLResponse(
-        page.render_bind(
+        arrival_view = (
+            await prearrival_api.view_arrival_link(token, current_session_token=guest_session)
+            if await service.exhausted_bind_ip_budget(client_ip(request)) is None
+            else None
+        )
+    logo_url = look.logo_url(tenant_slug, chat_look)
+    if arrival_view is not None:
+        content = arrival_page.render(
+            arrival_view,
             hotel_name=hotel_name,
             tenant_slug=tenant_slug,
             look=chat_look,
-            logo_url=look.logo_url(tenant_slug, chat_look),
+            logo_url=logo_url,
             reception_room_dial=dial,
         )
-    )
+    else:
+        content = page.render_bind(
+            hotel_name=hotel_name,
+            tenant_slug=tenant_slug,
+            look=chat_look,
+            logo_url=logo_url,
+            reception_room_dial=dial,
+        )
+    return HTMLResponse(content, headers=TOKEN_PAGE_HEADERS)
 
 
 @bind_router.post(

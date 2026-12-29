@@ -3,10 +3,11 @@
 Прикрепить — канон `memos_demands_api.py`: CSRF-щит загрузки `browser.require_upload_same_origin`
 и личность — до чтения тела, тело — только `platform/upload_form.read_upload_form` (потолок —
 10 МБ назначения `memo_attachment` и запас на разметку multipart), один файл в поле `file`.
-Кто и в каком статусе прикрепляет, флаг приёма отеля и место — модуль (`attach_file`: чужая
-запись и снятый флаг — ERR-MEMO-001, не черновик — ERR-MEMO-002, шестой — 422
-`too_many_attachments`); файл — узел файлов (ERR-FILES-001…003, 007, текст для экрана —
-в `message`). Ответ — строка черновика (`memos_attachments.file_row`).
+Кто и в каком статусе прикрепляет, флаг приёма отеля и место — модуль, и до чтения тела
+(`check_attach`, sec#62), и ещё раз с файлом (`attach_file`): чужая запись и снятый флаг —
+ERR-MEMO-001, не черновик — ERR-MEMO-002, шестой — 422 `too_many_attachments`, потолок
+неотправленных — 422 `unsent_attachments_full`; файл — узел файлов (ERR-FILES-001…003, 007,
+текст для экрана — в `message`). Ответ — строка черновика (`memos_attachments.file_row`).
 
 Убрать — JSON по CSRF-контракту, право — модуль (`remove_attachment`). В логах — только id.
 """
@@ -62,6 +63,7 @@ async def attach(request: Request, memo_id: uuid.UUID) -> dict[str, str]:
     require_upload_same_origin(request)
     staff = await memos.any_role(request)
     await memos.require_section(staff)
+    await memos_api.check_attach(staff, memo_id)
     part = await _read_file(request)
     attached = await memos_api.attach_file(staff, memo_id, part.data, part.filename)
     return memos_attachments.file_row(staff, memo_id, attached)

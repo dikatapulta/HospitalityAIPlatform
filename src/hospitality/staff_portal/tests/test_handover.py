@@ -189,4 +189,4 @@ async def test_changes_page_shows_requeue_and_transfer(
     only_transfers = (
         await client.get(f"/staff/{HOTEL_SLUG}/changes", params={"action": "request_transferred"})
     ).text
-    assert only_transfers.count("<tr><td>") == 1
+    assert only_transfers.count('<tr tabindex="0"><td>') == 1

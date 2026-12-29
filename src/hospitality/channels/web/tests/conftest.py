@@ -29,6 +29,7 @@ from tests.conftest import (  # noqa: F401  (реимпорт общих фик�
     _frozen_ratelimit_clock,
     _isolated_event_subscribers,
     canonical_database,
+    fake_payments,
     migrated_database_name,
     service_requests_enabled,
 )

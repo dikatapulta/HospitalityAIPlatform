@@ -107,7 +107,7 @@ async def test_manual_mode_formulas_are_in_markup(
     assert "data-handover-manual-panel" in page
     assert "data-handover-clear" in page
     assert 'data-in="refund"' in page
-    assert 'data-calc="kaspi halyk jusan refund"' in page
+    assert 'data-calc="jusan halyk kaspi refund"' in page  # Jusan первым (#1661)
     # «Сходится» (#459): наличные — итог пересчёта по купюрам, таблица на обоих бланках.
     assert page.count('data-calc="count_total"') == 2
     assert page.count('data-in="cnt_20000"') == 2
@@ -229,10 +229,10 @@ def test_match_sheet_follows_paper_without_difference() -> None:
     смену прибавляется к итогу, наличные одной суммой; проверок нет."""
     match = _sheets()["match"]
 
-    assert [bank["x_tg"] for bank in match["banks"]] == [
-        f"486{NBSP}250,00{NBSP}тг",
-        f"312{NBSP}740,00{NBSP}тг",
-        f"2{NBSP}847{NBSP}315,50{NBSP}тг",
+    assert [(bank["name"], bank["x_tg"]) for bank in match["banks"]] == [
+        ("Jusan", f"2{NBSP}847{NBSP}315,50{NBSP}тг"),
+        ("Halyk", f"312{NBSP}740,00{NBSP}тг"),
+        ("Kaspi", f"486{NBSP}250,00{NBSP}тг"),
     ]
     assert match["refund_card"] == f"18{NBSP}450,00{NBSP}тг"
     assert match["card_total_tg"] == f"3{NBSP}664{NBSP}755,50{NBSP}тг"

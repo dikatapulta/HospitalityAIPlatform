@@ -94,6 +94,10 @@ async def test_malformed_vectors_are_refused_but_paid_call_is_logged(
     assert error.value.code == ERR_AI_PROVIDER_ERROR
     [row] = await _rows(tenant_a)
     assert (row.status, row.cost_usd) == (LlmCallStatus.ERROR, Decimal("0.02"))
+    # Резерв снят и на отказе (#273): иначе он держал бы бюджет до конца аренды.
+    with tenant_context(tenant_a):
+        async with session_scope() as session:
+            assert list(await session.scalars(select(LlmBudgetReservation))) == []
 
 
 @pytest.mark.usefixtures("mentor_enabled")

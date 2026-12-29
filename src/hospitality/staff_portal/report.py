@@ -21,6 +21,7 @@ from typing import Any, Final
 
 from hospitality.channels.common.unanswered_questions import (
     count_unanswered_questions,
+    first_unanswered_question_at,
     recording_enabled,
 )
 from hospitality.modules.feedback import api as feedback_api
@@ -34,6 +35,7 @@ from hospitality.shared.db import utc_now
 from hospitality.shared.humanize import duration_label_ru, month_day_ru
 from hospitality.staff_portal import ideas, mentor, mentor_results, queue
 from hospitality.staff_portal.report_period import (
+    EARLIEST_CUSTOM_DAY,
     PERIOD_CUSTOM,
     PERIOD_TITLES,
     parse_report_period,
@@ -46,6 +48,7 @@ DASH: Final = "—"
 COLUMNS: Final = ("Создано", "Выполнено", "Отменено", "Просрочено", "Взяли за", "Выполнили за")
 TILE_LABELS: Final = ("Создано", "Выполнено", "Просрочено", "Взяли за", "Выполнили за")
 UNANSWERED_RETENTION_NOTE: Final = "вопросы хранятся {days} дней"
+UNANSWERED_NOT_YET_NOTE: Final = "раньше вопросы ещё не записывались"
 IDEAS_RETENTION_NOTE: Final = "идеи хранятся {days} дней"
 
 
@@ -84,6 +87,7 @@ async def build_report_context(staff: StaffContext, params: Mapping[str, str]) -
             "first": period.first_day.isoformat(),
             "last": period.last_day.isoformat(),
             "max": now.astimezone(zone).date().isoformat(),
+            "min": EARLIEST_CUSTOM_DAY.isoformat(),
         },
         "error": period.error,
         "range_label": range_label(period.first_day, period.last_day),
@@ -286,8 +290,13 @@ async def _unanswered(
     current: requests_api.RequestsPeriodSummary,
     previous: requests_api.RequestsPeriodSummary,
     now: datetime,
-) -> dict[str, str]:
-    """«Вопросы гостей без ответа» (§2.3 п. 5); окно старше срока хранения — «—»."""
+) -> dict[str, str | None]:
+    """«Вопросы гостей без ответа» (§2.3 п. 5); окно старше срока хранения — «—».
+
+    Прошлое окно, кончившееся до первой записанной строки, — тоже «—» (#1171): строки
+    пишутся только при `ENABLE_UNANSWERED_QUESTIONS`, дата включения нигде не хранится,
+    и «было 0» за неделю до включения ложно.
+    """
     days = get_settings().messages_retention_days
 
     async def count(period: requests_api.RequestsPeriodSummary) -> str:
@@ -299,8 +308,13 @@ async def _unanswered(
             )
         )
 
-    return {
-        "value": await count(current),
-        "previous": await count(previous),
-        "note": UNANSWERED_RETENTION_NOTE.format(days=days),
-    }
+    first = await first_unanswered_question_at()
+    not_yet = _kept(previous, now, days) and (first is None or first >= previous.period_end)
+    value = await count(current)
+    shown_previous = DASH if not_yet else await count(previous)
+    note: str | None = None
+    if not_yet:
+        note = UNANSWERED_NOT_YET_NOTE
+    elif DASH in (value, shown_previous):
+        note = UNANSWERED_RETENTION_NOTE.format(days=days)
+    return {"value": value, "previous": shown_previous, "note": note}

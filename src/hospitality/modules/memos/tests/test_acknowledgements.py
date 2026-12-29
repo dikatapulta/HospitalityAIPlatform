@@ -343,7 +343,7 @@ async def test_based_on_carries_the_choice(acks_on: Hotel) -> None:
     await act(hotel, hotel.signer_a, memo_id, memos_api.ReturnIntent(comment="Переделать"))
     await deactivate_member(hotel.senior.user_id, hotel.tenant_id, actor_user_id=hotel.boss.user_id)
     with tenant_context(hotel.tenant_id):
-        new_id = await memos_api.create_based_on(hotel.author, memo_id)
+        new_id = (await memos_api.create_based_on(hotel.author, memo_id)).id
     card = await _card(hotel, hotel.author, new_id)
     assert (card.ack_service_keys, card.ack_user_ids) == (["kitchen"], [hotel.outsider.user_id])
     assert card.acknowledgements == []

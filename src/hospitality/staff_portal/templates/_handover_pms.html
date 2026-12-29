@@ -1,0 +1,16 @@
+{# «Подтянуть из Opera» на экране «Касса» (spec 0103 §7, #1566). Контекст — handover_pms.view (pms)
+   и ячейки pms_mark.<банк> (handover_pms.mark_cells, их же ставит ответ на правку поля);
+   кнопка — [data-action="pull-pms"] в static/handover.js. Импортируется без контекста:
+   всё — аргументами макросов. #}
+{% macro term(pms) -%}
+{{ pms.term }}{% if pms.pulled %}<span class="hs-pms-taken">{{ pms.taken }}</span>{% endif %}
+{%- endmacro %}
+{% macro mark(pms, cells, bank) -%}
+{% if pms.pulled %}<span class="hs-pms-mark" data-cell="pms_mark.{{ bank }}">{{ cells.get("pms_mark." ~ bank, "") }}</span>{% endif %}
+{%- endmacro %}
+{% macro button(pms) -%}
+{% if pms.button %}<button type="button" class="btn btn-secondary" data-action="pull-pms">Подтянуть из Opera</button>{% endif %}
+{%- endmacro %}
+{% macro kind_hint() -%}
+<p class="hint">Суммы Opera — из отчёта: вид бланка программа поставит сама при фиксации.</p>
+{%- endmacro %}

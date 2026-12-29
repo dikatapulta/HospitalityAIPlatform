@@ -22,12 +22,13 @@ router = APIRouter(prefix="/{tenant_slug}/api/mentor/flags", tags=["staff-portal
 
 
 class FlagBody(BaseModel):
-    """Номер статьи («14», «14-1») и что сделать: отметить или снять."""
+    """Номер статьи («14», «14-1»), что сделать — отметить или снять — и под каким текстом."""
 
     model_config = ConfigDict(extra="forbid")
 
     article_number: str = Field(pattern=r"^\d{1,6}(-\d{1,6})?$", max_length=16)
     flagged: bool
+    language: mentor_api.LearnerLanguage = mentor_api.LearnerLanguage.RU
 
 
 class FlagView(BaseModel):
@@ -41,7 +42,7 @@ async def flag_article(request: Request, body: FlagBody) -> FlagView:
     staff = await mentor.any_role(request)
     await mentor.require_section(staff)
     flagged = await mentor_api.set_article_flag(
-        staff.user_id, body.article_number, flagged=body.flagged
+        staff.user_id, body.article_number, flagged=body.flagged, language=body.language
     )
     # Без `user_id`: по `correlation_id` он связал бы отметку с сотрудником (PII_REGISTRY).
     logger.info("mentor_article_flag_set", article_number=body.article_number, flagged=flagged)

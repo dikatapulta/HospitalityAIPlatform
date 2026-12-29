@@ -1,0 +1,11 @@
+/* Закупка (spec 0093 §8): строка под суммой в форме и полоса бюджета в карточке записки.
+ * Цвета и размеры — токенами theme.css; форма и карточка — memos.css. */
+.purchase-line { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); }
+.purchase-line-over { color: var(--danger); }
+.purchase-budget {
+  display: grid; gap: 6px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2);
+}
+.purchase-budget p { margin: 0; overflow-wrap: anywhere; }
+.purchase-budget-over { border-color: var(--danger); }
+.purchase-budget-over b { color: var(--danger); }

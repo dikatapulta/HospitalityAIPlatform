@@ -19,6 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.codec import (
+    STORED,
+    StoredForm,
     content_parts,
     memo_body,
     memo_deposit,
@@ -59,16 +61,23 @@ class Edition:
 @dataclass(frozen=True)
 class Frame:
     """Неизменное у всех редакций: маршрут, ознакомляемые и вложения (§5: правятся только
-    текст и поля)."""
+    текст и поля). `form` — порядок денежной записки (spec 0117 §4): по умолчанию из записи,
+    отправка передаёт собранный ею."""
 
     route: Sequence[Stop]
     acks: Sequence[uuid.UUID]
     attachments: Sequence[MemoAttachmentRead]
+    form: StoredForm = STORED
 
 
 def first_edition(memo: Memo, frame: Frame, deposit: DepositRecord | None) -> Edition:
     parts = content_parts(
-        memo, frame.route, frame.acks, attachments=frame.attachments, deposit=deposit
+        memo,
+        frame.route,
+        frame.acks,
+        attachments=frame.attachments,
+        deposit=deposit,
+        form=frame.form,
     )
     return Edition(1, memo_body(memo), deposit, tuple(parts), content_sha256(*parts))
 

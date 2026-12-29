@@ -28,7 +28,8 @@
  * у приглашения (spec 0037 §4) и ссылка нового пароля (spec 0044 §4, #944) — их,
  * как ссылку приглашения, страница показывает без перезагрузки, в карточке под
  * кнопкой. Действия строки живут в карточке поверх списка (team_list.js, #1395):
- * отказ показывается в ней, а не вверху страницы под окном.
+ * отказ показывается в ней, а не вверху страницы под окном. Правка соседней формы
+ * карточки перезагрузку переживает (team_unsaved.js, #1813).
  */
 (function () {
   "use strict";
@@ -48,6 +49,7 @@
   var loginTouched = false;
   var Team = window.Team;
   var TeamList = window.TeamList;
+  var TeamUnsaved = window.TeamUnsaved;
 
   function showLoginError(text) {
     loginError.textContent = text;
@@ -80,7 +82,7 @@
     showStatus("");
     try {
       await post(path, payload);
-      TeamList.reload();
+      TeamList.reload(form);
     } catch (error) {
       if (!Team.showPasswordRefusal(form, error)) showStatus(error.message);
       setBusy(false);
@@ -386,6 +388,10 @@
       /* Доступ к табелю (spec 0096 §8) — только суперадмин; пустое значение — снять. */
       act("/members/" + button.dataset.userId + "/timesheet-access",
         { access: button.dataset.access || null }, button.dataset.confirm);
+    } else if (button.dataset.action === "budget-access") {
+      /* Доступ к бюджетам (spec 0093 §6) — только суперадмин; пустое значение — снять. */
+      act("/members/" + button.dataset.userId + "/budget-access",
+        { access: button.dataset.access || null }, button.dataset.confirm);
     } else if (button.dataset.action === "sales-access") {
       /* Доступ к «Продажам» (spec 0098 §9) — менеджер отеля; пустое значение — снять. */
       act("/members/" + button.dataset.userId + "/sales-access",
@@ -448,6 +454,7 @@
     form.addEventListener("change", revealPassword);
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
+      if (TeamUnsaved.stop(form)) return;
       passwordBlock.hidden = false;
       var password = Team.grantPassword(form, null);
       if (password === null) return;
@@ -457,7 +464,7 @@
       call[1].password = password;
       try {
         await post("/members/" + form.dataset.userId + call[0], call[1]);
-        TeamList.reload();
+        TeamList.reload(form);
       } catch (error) {
         if (!Team.showPasswordRefusal(form, error)) {
           failed.textContent = form.dataset.failed;
@@ -471,6 +478,7 @@
   accessForms.forEach(function (form) {
     form.addEventListener("submit", function (event) {
       event.preventDefault();
+      if (TeamUnsaved.stop(form)) return;
       var serviceKeys = Team.chosenServices(form, managerRole);
       if (serviceKeys === null) return;
       var password = Team.grantPassword(form, managerRole);
@@ -479,4 +487,7 @@
         { role_key: Team.selectedRole(form), service_keys: serviceKeys }, password), null, form);
     });
   });
+
+  /* Последним: вернувшиеся правки открывают поля пароля обработчиками выше. */
+  TeamUnsaved.restore();
 })();

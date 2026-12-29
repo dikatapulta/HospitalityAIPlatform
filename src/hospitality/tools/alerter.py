@@ -105,8 +105,11 @@
 10а. Только на контуре ``pilot``: ``service_requests_forgotten`` по тенантам больше
     нуля → алерт **ERR-OPS-025** (issue #1050): заявку в кабинете не взяли дольше
     срока команды (срок — spec 0018 §3, п. 8а). Устройство — ``tools/alerter_unclaimed.py``.
+10б. И ``prearrival_form_overdue_seconds`` по тенантам: нестёртая анкета до заезда пережила
+    срок больше чем на сутки → алерт **ERR-PREARRIVAL-013** (spec 0104 §6). Устройство —
+    ``tools/alerter_prearrival.py``.
 
-Алерты состояния (1, 3, 4, 5, 5а, 5в, 6, 6а, 7, 7а, 10, 10а и ERR-OPS-007 из шага 2) устроены
+Алерты состояния (1, 3, 4, 5, 5а, 5в, 6, 6а, 7, 7а, 10, 10а, 10б и ERR-OPS-007 из шага 2) устроены
 одинаково: одно сообщение на вход в проблему и ✅ на выход, а не лента каждую
 минуту. На контуре ``pilot``, пока ✅ нет, — напоминание раз в
 ``ALERT_STATE_REPEAT_SECONDS`` (issue #1050, ``tools/alerter_repeat.py``); новая линия
@@ -150,7 +153,7 @@ from hospitality.shared.sentry import init_sentry
 from hospitality.tools.alerter_backup import probe_backups
 from hospitality.tools.alerter_delivery import TelegramAlertChannel
 from hospitality.tools.alerter_disk import probe_disk
-from hospitality.tools.alerter_heartbeat import HeartbeatPinger
+from hospitality.tools.alerter_heartbeat import HeartbeatPinger, mark_cycle
 from hospitality.tools.alerter_login import LoginGuessingLine, LoginLockoutLine
 from hospitality.tools.alerter_mentor_turns import MentorTurnFailureLine
 from hospitality.tools.alerter_monitor import AlertMonitor
@@ -245,6 +248,7 @@ def run_alerter(
             )
             monitor.deliver(probe, now=time.monotonic(), send=channel.send)
             heartbeat.maybe_ping(client, now=time.monotonic())
+            mark_cycle(settings.alert_cycle_marker_path)
             if iterations is None or completed < iterations:
                 time.sleep(settings.alert_poll_interval_seconds)
 

@@ -88,7 +88,10 @@ else
         exit 1
     fi
     systemctl reload ssh 2>/dev/null || systemctl reload sshd
-    if ! sshd -T 2>/dev/null | grep -qi '^passwordauthentication no$'; then
+    # Вывод — сначала в переменную: под pipefail `grep -q` в конвейере закрыл бы его раньше
+    # времени, и `sshd` с SIGPIPE читался бы как «пароль принимается».
+    effective="$(sshd -T 2>/dev/null)" || effective=""
+    if ! grep -qi '^passwordauthentication no$' <<<"$effective"; then
         echo "ВНИМАНИЕ: sshd всё ещё принимает пароль — проверьте, что /etc/ssh/sshd_config" >&2
         echo "    подключает каталог: строка Include /etc/ssh/sshd_config.d/*.conf." >&2
     fi

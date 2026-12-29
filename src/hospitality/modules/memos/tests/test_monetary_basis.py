@@ -122,6 +122,6 @@ async def test_based_on_keeps_the_mark(hotel: Hotel) -> None:
     back = memos_api.ReturnIntent(comment="Приложите и письмо заказчика.")
     await act(hotel, hotel.signer_a, memo_id, back)
     with tenant_context(hotel.tenant_id):
-        copy_id = await memos_api.create_based_on(hotel.author, memo_id)
+        copy_id = (await memos_api.create_based_on(hotel.author, memo_id)).id
         copy = await memos_api.get_memo(hotel.author, copy_id)
     assert copy.monetary is True and len(copy.attachments) == 1

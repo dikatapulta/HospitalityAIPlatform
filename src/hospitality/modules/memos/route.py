@@ -87,6 +87,16 @@ def waiting_rows(rows: Iterable[MemoSignature], stage: int | None) -> list[MemoS
     ]
 
 
+def signed_ids(rows: Iterable[MemoSignature]) -> list[uuid.UUID]:
+    """Подписавшие получатели, каждый один раз: в шаблоне один человек бывает на двух шагах."""
+    signed = (
+        row.user_id
+        for row in rows
+        if row.role is SignatureRole.SIGNER and row.response is SignatureResponse.SIGNED
+    )
+    return list(dict.fromkeys(signed))
+
+
 def next_stage(rows: Iterable[MemoSignature], after: int) -> int | None:
     """Ближайший этап маршрута после `after`; None — `after` был последним."""
     later = [
@@ -148,11 +158,17 @@ def waiting_since(
 
 
 def step_started(
-    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion]
+    memo: Memo,
+    rows: Iterable[MemoSignature],
+    questions: Iterable[MemoQuestion],
+    executing_since: datetime | None = None,
 ) -> datetime | None:
     """С какого времени идёт нынешний шаг для «Напомнить» (§14.4): на вопросе — с вопроса, на
     этапе — с прихода на него или с последнего ответа автора, что позже: напоминание автору
-    о вопросе не отнимает у него напоминание подписантам после ответа. Иначе — None."""
+    о вопросе не отнимает у него напоминание подписантам после ответа. На исполнении — с
+    открытия шага, `executing_since` (spec 0117 §5). Иначе — None."""
+    if executing_since is not None:
+        return executing_since
     if memo.status not in (MemoStatus.SIGNING, MemoStatus.QUESTION):
         return None
     questions = list(questions)
@@ -163,10 +179,13 @@ def step_started(
 
 
 def step_reminded_at(
-    memo: Memo, rows: Iterable[MemoSignature], questions: Iterable[MemoQuestion]
+    memo: Memo,
+    rows: Iterable[MemoSignature],
+    questions: Iterable[MemoQuestion],
+    executing_since: datetime | None = None,
 ) -> datetime | None:
     """Последнее «Напомнить» нынешнего шага; раньше его начала — не в счёт (§14.4)."""
-    started = step_started(memo, rows, questions)
+    started = step_started(memo, rows, questions, executing_since)
     reminded = memo.reminded_at
     if started is None or reminded is None or reminded < started:
         return None

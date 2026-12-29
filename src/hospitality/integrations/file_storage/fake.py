@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from hospitality.shared.ports.file_storage import StoredObjectNotFoundError, validate_storage_key
 
 
@@ -27,6 +29,13 @@ class FakeFileStorageAdapter:
 
     async def delete(self, key: str) -> None:
         self._objects.pop(validate_storage_key(key), None)
+
+    async def delete_tenant(self, tenant_id: uuid.UUID) -> int:
+        prefix = f"{tenant_id}/"
+        doomed = [key for key in self._objects if key.startswith(prefix)]
+        for key in doomed:
+            del self._objects[key]
+        return len(doomed)
 
     async def check(self) -> bool:
         return True

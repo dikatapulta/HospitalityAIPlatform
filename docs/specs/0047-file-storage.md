@@ -22,7 +22,8 @@ Room service (#418) принимает фото блюд и товаров, ре
 ## 3. Контракты
 
 **Порт** `shared/ports/file_storage.py` — `FileStoragePort`: `put(key, data, content_type)`,
-`get(key) -> bytes`, `delete(key)`, `check() -> bool`. Ключ — `{tenant_id}/{purpose}/{uuid}.{ext}`;
+`get(key) -> bytes`, `delete(key)`, `delete_tenant(tenant_id) -> int` (все объекты отеля — оффбординг,
+[spec 0113](0113-tenant-offboarding.md) §2.3), `check() -> bool`. Ключ — `{tenant_id}/{purpose}/{uuid}.{ext}`;
 формат проверяется до адаптера (ключ с `..` — `ValueError`). `get` отсутствующего —
 `StoredObjectNotFoundError`, `delete` отсутствующего — не ошибка. Адаптеры: `fake` (память) и
 `local` (каталог `FILE_STORAGE_ROOT`, файлы 0600, запись атомарна). Адаптер кладёт в порт только
@@ -54,7 +55,8 @@ guest_identity_id NULL, created_at`. `guest_identity_id` без FK — ядро 
 откроется). Расширение имени и `Content-Type` клиента не читаются. Проверка идёт в дочернем
 процессе (`platform/file_sandbox.py`, FOUNDATION §11, ADR-022): пустое окружение, лимиты памяти и
 CPU, таймаут 30 с (истёк — ERR-FILES-001), не больше двух одновременно; ребёнок умер без ответа —
-ERR-FILES-006.
+ERR-FILES-006. Там же, по одному файлу, страницы PDF становятся картинками для печати и просмотра вложения записки, а Word и Excel
+разбираются для упрощённого вида — пределы и причины отказа в [spec 0077](0077-staff-memos.md) §5.2.
 
 | Назначение | Типы | Картинка → WebP, сторона ≤ | Срок |
 |---|---|---|---|
@@ -63,6 +65,8 @@ ERR-FILES-006.
 | `guest_document` | фото, PDF, DOCX | 1600 px | срок текстов гостя (§6) |
 | `hotel_logo` | фото | 256 px | пока знак стоит в настройках отеля ([spec 0066](0066-guest-chat-look.md) §4) |
 | `document_logo` | фото | 1024 px | пока логотип стоит в настройках отеля ([spec 0077](0077-staff-memos.md) §5.1) |
+| `cabinet_mark` | фото; собранные из него иконки — PNG | 1024 px | пока знак стоит в настройках отеля ([spec 0115](0115-cabinet-hotel-mark.md) §3) |
+| `welcome_photo` | фото | 960 px | пока фото названо в курсе новичка или стоит у человека ([spec 0118](0118-mentor-welcome.md) §9) |
 | `memo_demand` | фото | 1600 px | пока живёт требование объяснения ([spec 0077](0077-staff-memos.md) §6, §8) |
 | `memo_attachment` | фото, PDF, DOCX, XLSX | 1600 px | срок записки ([spec 0077](0077-staff-memos.md) §5.2, §8) |
 
@@ -73,8 +77,16 @@ ERR-FILES-006.
 - Картинка перекодируется без метаданных: EXIF (геолокация телефона), XMP, ICC не уезжают;
   поворот из EXIF применяется до этого, цвета переводятся в sRGB по встроенному ICC (фото
   iPhone — Display P3 — без перевода тусклее); ICC не читается — картинка как есть. Не декодировалась — ERR-FILES-002 (415).
-- SVG, HTML, исполняемые, произвольный zip, старые `.doc` и `.xls` — ERR-FILES-002. DOCX и XLSX с `vbaProject.bin`
-  или macro-enabled типом — ERR-FILES-003 (415). PDF, DOCX и XLSX хранятся как есть и здесь не разбираются;
+- SVG, HTML, исполняемые, произвольный zip, старые `.doc` и `.xls` — ERR-FILES-002. DOCX и XLSX с макросами
+  (`vbaProject` по типу содержимого и типу связи, macro-enabled тип, макролист) — ERR-FILES-003 (415); с ActiveX,
+  встроенным объектом OLE, связью с внешней книгой, DDE или внешними данными, подключённым шаблоном, встроенным
+  фрагментом `altChunk` (sec#63), любой связью с адресом вне файла, кроме гиперссылки `http`, `https`, `mailto`, полем
+  Word, которое тянет внешнее (`DDE`, `DDEAUTO`, `INCLUDEPICTURE`, `INCLUDETEXT`, `LINK`, `DATABASE`, старые `INCLUDE`
+  и `IMPORT`; имя поля, которое достраивает вложенное поле, — тоже), — тоже ERR-FILES-003, `reason=external_content`
+  (sec#62, sec#63, `office_package.py`). `[Content_Types].xml` и `*.rels` разбираются без DTD и сущностей, с потолками
+  1 МБ на часть, 5000 частей и 32 МБ прочитанного (больше — ERR-FILES-002); поля ищутся в частях с текстом
+  документа (тело, колонтитулы, сноски, примечания, стандартные блоки) — тем же разбором, потоком, в те же 32 МБ;
+  встроенная книга диаграммы — тем же разбором на уровень вглубь, глубже — отказ. PDF, DOCX и XLSX хранятся как есть и здесь не разбираются;
   до хранилища их проверяет антивирус — [spec 0075](0075-guest-file-antivirus.md) (ERR-FILES-007, 008).
 - Шифрование: AES-256-GCM ключом `FILE_ENCRYPTION_KEY`, AAD — ключ объекта; формат — версия
   (1 байт) + nonce (12) + шифртекст. Ключа нет — ERR-FILES-005 (503).
@@ -84,7 +96,8 @@ ERR-FILES-006.
 `file_response`: `X-Content-Type-Options: nosniff` и `Content-Security-Policy: default-src 'none';
 sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с именем (RFC 6266, UTF-8);
 картинки — без него, на страницах — `<img>` своим маршрутом направления с проверкой тенанта и
-права. `guest_document`, `memo_demand` и `memo_attachment` — `Cache-Control: no-store`, остальное —
+права. Вложение отправленной записки карточка показывает картинками страниц
+([spec 0077](0077-staff-memos.md) §5.2, #1907), а Word и Excel — текстом, который разобрал сервер (#1911): сам файл браузер кабинета не открывает. `guest_document`, `memo_demand` и `memo_attachment` — `Cache-Control: no-store`, остальное —
 `private, max-age=3600`.
 
 ## 6. Ретеншн
@@ -92,7 +105,7 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
 Срок и его владелец — [spec 0032](0032-guest-text-retention.md) §2: файлы, присланные гостем
 (`guest_document`, `request_photo`), живут столько же, сколько его тексты, от загрузки. Джоба
 `channels/common/retention.py` зовёт `delete_expired_files` по обоим назначениям; счётчик
-`guest_files_deleted` — в логе `guest_text_retention_completed`. `menu_photo`, `hotel_logo` и `document_logo` джоба не трогает;
+`guest_files_deleted` — в логе `guest_text_retention_completed`. `menu_photo`, `hotel_logo`, `document_logo`, `cabinet_mark` и `welcome_photo` джоба не трогает;
 `memo_demand` и `memo_attachment` удаляет модуль `memos` вместе с требованием и запиской (шаг ретеншна записок).
 
 ## 7. Наблюдаемость
@@ -102,7 +115,8 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
   `file_encryption_key_missing` (005). ERROR на пути запроса уносит тело запроса — файл — в
   Sentry, пока открыт #433. `original_name` в логи не пишется (PII).
 - Негодный `FILE_ENCRYPTION_KEY` валит старт в preflight; значение в сообщение не попадает.
-- Метрика `file_operations_total{operation, outcome, reason}`.
+- Метрика `file_operations_total{operation, outcome, reason}`; `operation="print"` и `"view"` — листы вложения
+  записки: печать с приложениями и окно просмотра.
 - `/health/ready` — проверка `file_storage` (том на месте и доступен на запись).
 - Коды `ERR-FILES-001…008` — [errors.md](../runbooks/errors.md) (007 и 008 — антивирус, spec 0075).
 
@@ -124,6 +138,8 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
 - Содержимое (`tests/test_file_content.py`): PNG с EXIF → WebP ≤ 960 без EXIF; JPEG с GPS и
   поворотом → 1600 px без EXIF; текст под `.jpg`, SVG, HTML, exe → отказ; DOCX с
   `vbaProject.bin` и docm → отказ; XLSX принят, xlsm и `.xls` → отказ; 11 МБ → отказ; бомба 64 Мп → отказ; шифр привязан к ключу.
+  Пакет (`tests/test_office_package.py`): DOCX и XLSX со структурой Word и Excel и гиперссылками `https`, `mailto` приняты,
+  книга диаграммы принята; по образцу на каждый отказ, `&#109;acroEnabled`, `.rels` с DTD и больше потолка.
 - Сервис на живом Postgres (`tests/test_files.py`): шифртекст на томе; ключ несёт тенант; чужой
   тенант не читает и не удаляет по id; RLS на сыром SQL, UPDATE, DELETE и INSERT; отказ ничего не
   оставляет; без ключа — 005; строка без файла и смерть песочницы — 006; заголовки выдачи; `copy_file` — та же сумма,
@@ -136,5 +152,6 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
 
 ## Не входит
 
-S3-адаптер; антивирус ([spec 0075](0075-guest-file-antivirus.md)); превью PDF; приём файлов из Telegram (#82); экраны загрузки и
+S3-адаптер; антивирус ([spec 0075](0075-guest-file-antivirus.md)); просмотр документов в кабинете, кроме вложений отправленной записки
+(#1907, #1911); приём файлов из Telegram (#82); экраны загрузки и
 маршруты выдачи — у направлений (#418, #493).

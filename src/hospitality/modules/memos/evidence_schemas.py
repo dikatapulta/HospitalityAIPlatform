@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
+from hospitality.modules.memos.execution_schemas import MarkEvent
 from hospitality.platform.staff_confirm import ConfirmationProof
 
 
@@ -37,7 +38,8 @@ class SignatureEvidence(BaseModel):
     `stage` — этап получателя (у автора — None). `revision` — редакция, части которой
     подтверждены (spec 0095 §5). `parts` — подтверждённое сверх содержимого записки:
     комментарий «на переделку» и отказа. `device` — None у пароля, у ключа чужой учётки и у
-    нечитаемого ключа."""
+    нечитаемого ключа. `event` — у снятия с исполнения вместе с мероприятием банкета (spec 0117
+    §6): ключ подписал изменение мероприятия, а эта отметка в нём названа."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -48,6 +50,7 @@ class SignatureEvidence(BaseModel):
     parts: tuple[str, ...]
     proof: ConfirmationProof | None
     device: DeviceEvidence | None
+    event: MarkEvent | None = None
 
 
 class RevisionEvidence(BaseModel):
@@ -71,7 +74,8 @@ class MemoEvidence(BaseModel):
     `content` — строки, которые хэширует `codec.content_hash`, в его порядке (у записки с
     редакциями — редакции 1). `acknowledgements` — лист ознакомления по id (spec 0077 §13.6):
     действие `memo_acknowledge` или пусто — не отметил; этапа и частей сверх содержимого нет.
-    `revisions` — редакции 2… по номеру (spec 0095 §6)."""
+    `revisions` — редакции 2… по номеру (spec 0095 §6). `executions` — отметки исполнения по порядку
+    (spec 0117 §8): действие `memo_done`, `parts` — шаг, вид, номер, причина, место в истории."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -81,3 +85,4 @@ class MemoEvidence(BaseModel):
     signatures: tuple[SignatureEvidence, ...]
     acknowledgements: tuple[SignatureEvidence, ...] = ()
     revisions: tuple[RevisionEvidence, ...] = ()
+    executions: tuple[SignatureEvidence, ...] = ()

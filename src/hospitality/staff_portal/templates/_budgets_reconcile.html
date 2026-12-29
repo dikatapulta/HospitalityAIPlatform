@@ -1,0 +1,115 @@
+{# Вкладка «Сверка» (spec 0093 §7, §8) — только контролёру: оплаты без записки, одобренное и
+   давно не оплаченное, расхождения сумм, последние решения. Контекст —
+   budgets_reconcile.reconcile_context. Отметку «Запомнить» (data-remember) подписывает budgets.js:
+   что именно запомнится, видно только после выбора подразделения и статьи. #}
+{% if not (expenses or unpaid or mismatch or resolved) %}
+<div class="card"><p class="hint">{{ reconcile_empty }}</p></div>
+{% endif %}
+
+{% if expenses %}
+<section class="page-section">
+  <h2 class="section-title">Оплаты без записки — {{ expenses_total }}</h2>
+  <p class="hint">{{ unassigned_hint }}</p>
+  <div class="list">
+    {% for item in expenses %}
+    <article class="card budgets-expense" data-post-scope>
+      <div class="request-head">
+        <span class="list-item-title budgets-money">{{ item.amount }}</span>
+        <span class="hint">{{ item.day }} · № {{ item.number }}</span>
+      </div>
+      <p>{{ item.counterparty }}</p>
+      {% if item.purpose %}<p class="hint">{{ item.purpose }}</p>{% endif %}
+      {% if item.source %}<p class="hint">В учёте: {{ item.source }}</p>{% endif %}
+      {% if item.suggestion %}<p>По названиям из учёта это — <b>{{ item.suggestion }}</b></p>{% endif %}
+      <div class="request-actions">
+        {% if item.suggestion %}<button type="button" class="btn btn-primary" data-budget-post data-path="{{ item.path }}/confirm">Подтвердить</button>{% endif %}
+        <button type="button" class="btn btn-outline" data-toggle="assign-{{ item.id }}" aria-expanded="false">Отнести к подразделению</button>
+        <button type="button" class="btn btn-ghost" data-budget-post data-path="{{ item.path }}/dismiss">Это не закупка</button>
+      </div>
+      <p class="error" data-post-status role="alert" hidden></p>
+      <div data-panel="assign-{{ item.id }}" hidden>
+        <form class="form" data-budget-form data-path="{{ item.path }}/assign">
+          <label for="department-{{ item.id }}">Подразделение</label>
+          <select id="department-{{ item.id }}" name="department_id" required>
+            <option value="">Выберите подразделение</option>
+            {% for choice in department_choices %}<option value="{{ choice.id }}"{% if choice.id == item.department_id %} selected{% endif %}>{{ choice.name }}</option>{% endfor %}
+          </select>
+          <label for="article-{{ item.id }}">Статья</label>
+          <select id="article-{{ item.id }}" name="article_id">
+            <option value="">{{ no_article }}</option>
+            {% for choice in article_choices %}<option value="{{ choice.id }}"{% if choice.id == item.article_id %} selected{% endif %}>{{ choice.name }}</option>{% endfor %}
+          </select>
+          {% if item.source %}
+          <label class="check" data-remember data-source-department="{{ item.source_department }}" data-source-article="{{ item.source_article }}" hidden><input type="checkbox" name="remember"> <span data-remember-text></span></label>
+          {% endif %}
+          <p class="error" data-form-status role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary">Отнести</button>
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if expenses_more %}<p class="hint">{{ expenses_more }}</p>{% endif %}
+</section>
+{% endif %}
+
+{% if unpaid %}
+<section class="page-section">
+  <h2 class="section-title">{{ unpaid_title }}</h2>
+  <div class="table-wrap">
+  <table class="data-table text-table">
+    <thead><tr><th scope="col">Записка</th><th scope="col">Одобрена</th><th scope="col">Подразделение</th><th scope="col">Что закупаем</th><th scope="col">Сумма</th><th scope="col">Осталось оплатить</th></tr></thead>
+    <tbody>
+      {% for row in unpaid %}
+      <tr>
+        <td class="budgets-money">{{ row.number }}</td><td class="budgets-money">{{ row.approved }}</td>
+        <td>{{ row.department }}</td><td>{{ row.description }}</td>
+        <td class="budgets-money">{{ row.amount }}</td><td class="budgets-money">{{ row.remaining }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+{% if mismatch %}
+<section class="page-section">
+  <h2 class="section-title">{{ mismatch_title }}</h2>
+  <div class="table-wrap">
+  <table class="data-table text-table">
+    <thead><tr><th scope="col">Записка</th><th scope="col">Подразделение</th><th scope="col">Что закупаем</th><th scope="col">В записке</th><th scope="col">Оплачено</th><th scope="col">Что не сходится</th></tr></thead>
+    <tbody>
+      {% for row in mismatch %}
+      <tr>
+        <td class="budgets-money">{{ row.number }}</td><td>{{ row.department }}</td><td>{{ row.description }}</td>
+        <td class="budgets-money">{{ row.amount }}</td><td class="budgets-money">{{ row.paid }}</td><td>{{ row.gap }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+{% if resolved %}
+<section class="page-section">
+  <h2 class="section-title">Решённые оплаты</h2>
+  <p class="hint">{{ resolved_hint }}</p>
+  <div class="table-wrap">
+  <table class="data-table text-table">
+    <thead><tr><th scope="col">Решено</th><th scope="col">Оплата</th><th scope="col">Сумма</th><th scope="col">Получатель</th><th scope="col">Решение</th><th scope="col"><span class="sr-only">Действие</span></th></tr></thead>
+    <tbody>
+      {% for row in resolved %}
+      <tr>
+        <td class="budgets-money">{{ row.decided }}</td><td class="budgets-money">{{ row.day }} · № {{ row.number }}</td>
+        <td class="budgets-money">{{ row.amount }}</td><td>{{ row.counterparty }}</td><td>{{ row.decision }}</td>
+        <td><button type="button" class="btn btn-ghost" data-budget-post data-path="{{ row.path }}"{% if row.confirm %} data-confirm="{{ row.confirm }}"{% endif %}>Вернуть в сверку</button></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="error" data-post-status role="alert" hidden></p>
+</section>
+{% endif %}

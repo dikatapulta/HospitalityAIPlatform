@@ -39,7 +39,7 @@ from hospitality.platform.field_encryption import decrypt_field, field_aad
 from hospitality.platform.staff_actions import StaffAction
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.errors import AppError
-from hospitality.shared.ports.accounting import AccountingPort, ActFileFormat
+from hospitality.shared.ports.accounting.documents import ActFileFormat, DocumentsAccounting
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import fake_accounting  # noqa: F401  (фикстура для pytest)
 
@@ -114,7 +114,7 @@ async def _file(hotel: Hotel, act_id: uuid.UUID, accountant: ActingUser) -> dict
 
 
 async def test_checked_row_gives_act_with_snapshot_of_both_parties(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     await _configure(hotels.a)
     accountant = await make_acting_user("Айгуль")
@@ -140,7 +140,7 @@ async def test_checked_row_gives_act_with_snapshot_of_both_parties(
 
 
 async def test_cost_and_total_round_to_tiyn_and_mixed_units_have_no_quantity_total(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     await _configure(hotels.a)
     accountant = await make_acting_user("Айгуль")
@@ -168,7 +168,7 @@ async def test_cost_and_total_round_to_tiyn_and_mixed_units_have_no_quantity_tot
 
 @pytest.mark.parametrize("step", ["to_check", "edited", "returned"])
 async def test_act_needs_checked_requisites_of_a_live_request(
-    hotels: Hotels, fake_accounting: AccountingPort, step: str
+    hotels: Hotels, fake_accounting: DocumentsAccounting, step: str
 ) -> None:
     await _configure(hotels.a)
     accountant = await make_acting_user("Айгуль")
@@ -196,7 +196,7 @@ async def test_act_needs_checked_requisites_of_a_live_request(
 
 
 async def test_no_executor_in_config_is_008(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     await _configure(hotels.a, executor=None)
     accountant = await make_acting_user("Айгуль")
@@ -209,7 +209,7 @@ async def test_no_executor_in_config_is_008(
 
 
 async def test_snapshot_survives_later_edit_of_the_row(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     """Правка после акта снимает «Проверено» — новый акт ждёт проверки, прежний неизменен."""
     await _configure(hotels.a)
@@ -231,7 +231,7 @@ async def test_snapshot_survives_later_edit_of_the_row(
 
 
 async def test_snapshot_is_ciphertext_under_its_own_address(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     await _configure(hotels.a)
     accountant = await make_acting_user("Айгуль")
@@ -255,7 +255,7 @@ async def test_snapshot_is_ciphertext_under_its_own_address(
 
 
 async def test_other_hotel_sees_neither_request_nor_act(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     await _configure(hotels.a)
     await _configure(hotels.b)
@@ -277,7 +277,7 @@ async def test_other_hotel_sees_neither_request_nor_act(
 
 
 async def test_journal_says_act_created_without_values(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     await _configure(hotels.a)
     accountant = await make_acting_user("Айгуль")
@@ -303,7 +303,7 @@ async def test_journal_says_act_created_without_values(
 
 
 async def test_anonymizing_the_request_anonymizes_its_acts(
-    hotels: Hotels, fake_accounting: AccountingPort
+    hotels: Hotels, fake_accounting: DocumentsAccounting
 ) -> None:
     await _configure(hotels.a)
     accountant = await make_acting_user("Айгуль")

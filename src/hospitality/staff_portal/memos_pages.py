@@ -1,10 +1,10 @@
 """Страницы раздела «Служебные записки» (`readme/memos.md`): вкладки с поиском, карточка
 записи и её вложения (§5.2), страница печати, форма черновика; объяснительные — требование,
 его фото, черновик и «Дополнить» (PR 5б); «Шаблоны записок» менеджера (PR 6); «Архив»
-хранителя (#1214). Контекст собирают `memos.py` («Моя подпись»), `memos_card.py` (с
-`memos_search.py`, `memos_attachments.py`),
-`memos_print.py`, `memos_explanations.py`, `memos_demands.py`, `memos_templates.py`,
-`memos_logo.py` и `memos_archive.py`.
+хранителя (#1214). Контекст собирают `memos.py` («Моя подпись»), `memos_list.py` (вкладки
+и список рядом с карточкой, с `memos_search.py`), `memos_card.py` (с `memos_attachments.py`),
+`memos_print.py` (с `memos_print_files.py`), `memos_explanations.py`, `memos_demands.py`,
+`memos_templates.py`, `memos_logo.py` и `memos_archive.py`.
 
 Канон авторизации и рендера — `pages.py`; действия — `memos_actions_api.py` и
 `memo_signature_api.py`. Маршруты записи (`new`, `{id}`) объявлены раньше вкладки:
@@ -14,22 +14,29 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.files import file_response
+from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
+    browser,
+    budgets_purchase_memo,
+    cabinet_mark,
     memos,
     memos_archive,
     memos_assignments,
     memos_card,
     memos_demands,
     memos_explanations,
+    memos_list,
     memos_logo,
     memos_print,
+    memos_print_files,
     memos_search,
     memos_templates,
     pages,
@@ -38,6 +45,15 @@ from hospitality.staff_portal.memos_people import can_demand
 
 router = APIRouter(tags=["staff-portal"])
 logger = get_logger(module=__name__)
+
+
+async def _page_with_signatures(
+    staff: StaffContext, template: str, context: dict[str, Any]
+) -> Response:
+    """Страница, где стоят образцы подписей: снимок подписи — `data:`-картинка (§4.1)."""
+    page = await pages.hotel_page(staff, template, **context)
+    page.headers["Content-Security-Policy"] = browser.SIGNATURE_PAGE_CSP
+    return page
 
 
 @router.get("/{tenant_slug}/memos/new", response_class=HTMLResponse, include_in_schema=False)
@@ -68,6 +84,7 @@ async def memo_templates(request: Request, tenant_slug: str) -> Response:
     context = {
         **await memos_templates.page_context(result, config),
         **memos_logo.card_context(result, config),
+        **cabinet_mark.card_context(result, config),
     }
     return await pages.hotel_page(result, "memo_templates.html", **context)
 
@@ -197,10 +214,46 @@ async def memo_attachment(
 
 
 @router.get(
+    "/{tenant_slug}/memos/{memo_id:uuid}/attachments/{attachment_id:uuid}/sheets",
+    include_in_schema=False,
+)
+async def memo_attachment_sheets(
+    request: Request,
+    tenant_slug: str,
+    memo_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    view: bool = False,
+) -> Response:
+    """Листы вложения для печати за запиской (§5.2, #1879), с `?view=1` — для окна просмотра на
+    карточке (#1907) — тому же, кому и само вложение, и только у отправленной записки; иначе
+    ERR-MEMO-001. Ответ не кэшируется, в логе — id."""
+    del tenant_slug
+    result = await pages.page_context(request, memos.any_role)
+    if isinstance(result, Response):
+        return result
+    await memos.require_section(result)
+    attachment = await memos_api.read_attachment_to_print(result, memo_id, attachment_id)
+    answer = await memos_print_files.attachment_sheets(attachment, view=view)
+    logger.info(
+        "staff.memo_attachment_viewed" if view else "staff.memo_attachment_printed",
+        memo_id=str(memo_id),
+        attachment_id=str(attachment_id),
+        user_id=str(result.user_id),
+        sheets=len(answer.sheets),
+    )
+    return Response(
+        answer.to_json(),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get(
     "/{tenant_slug}/memos/{memo_id:uuid}/edit", response_class=HTMLResponse, include_in_schema=False
 )
 async def memo_edit(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> Response:
-    """Правка своего черновика — записки или объяснительной; чужой или отправленный — 404."""
+    """Правка своего черновика — записки или объяснительной; чужой или отправленный — 404.
+    Закупка у отеля с бюджетами — своей формой (spec 0093 §4)."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):
@@ -213,6 +266,9 @@ async def memo_edit(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
             **await memos_explanations.edit_context(result, card),
         }
         return await pages.hotel_page(result, "memo_explanation.html", **context)
+    form = await budgets_purchase_memo.edit_path(result, config, card)
+    if form is not None:
+        return RedirectResponse(form, status_code=303)
     draft = await memos_card.draft_context(result, config, card)
     context = {**await memos.tabs_context(result, None), **draft}
     return await pages.hotel_page(result, "memo_draft.html", **context)
@@ -253,7 +309,10 @@ async def memo_print(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> 
         return result
     config = await memos.require_section(result)
     context = await memos_print.print_context(result, memo_id, config)
-    return await pages.hotel_page(result, "memo_print.html", **context)
+    page = await _page_with_signatures(result, "memo_print.html", context)
+    if context["files"]:  # листы приложений — картинки, которые собрал скрипт страницы
+        page.headers["Content-Security-Policy"] = browser.SIGNATURE_AND_FILES_PAGE_CSP
+    return page
 
 
 @router.get(
@@ -261,15 +320,23 @@ async def memo_print(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> 
 )
 async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> Response:
     """Карточка записи — только участнику; чужая — ERR-MEMO-001 (404). Открытие
-    отправленной пишет строку журнала просмотров (модуль)."""
+    отправленной пишет строку журнала просмотров (модуль). Слева — тот же список, из
+    которого её открыли: вкладка и поиск в параметрах адреса (`memos_list.beside_card`)."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):
         return result
     config = await memos.require_section(result)
     card = await memos_card.card_context(result, memo_id, config.tzinfo)
-    context = {**await memos.tabs_context(result, None), **card}
-    return await pages.hotel_page(result, "memo_card.html", **context)
+    beside = await memos_list.beside_card(result, memo_id, config.tzinfo, request.query_params)
+    strip = await budgets_purchase_memo.card_strip(
+        result, config, memo_id, is_signer=card["is_signer"], can_sign=card["actions"]["sign"]
+    )
+    context = {**beside, **card, "purchase_budget": strip}
+    page = await _page_with_signatures(result, "memo_card.html", context)
+    if card["attachments"] and card["attachments"]["sheets"]:  # листы файла в окне просмотра
+        page.headers["Content-Security-Policy"] = browser.SIGNATURE_AND_FILES_PAGE_CSP
+    return page
 
 
 @router.get(
@@ -296,7 +363,7 @@ async def memos_page(request: Request, tenant_slug: str, tab: str | None = None)
     config = await memos.require_section(result)
     if tab in memos.BOXES:
         condition = memos_search.parse_filter(request.query_params)
-        context = await memos_card.list_context(result, tab, config.tzinfo, condition)
+        context = await memos_list.list_context(result, tab, config.tzinfo, condition)
         return await pages.hotel_page(result, "memo_list.html", **context)
     context = await memos.signature_page(result, config, request.headers.get("user-agent", ""))
-    return await pages.hotel_page(result, "memo_signature.html", **context)
+    return await _page_with_signatures(result, "memo_signature.html", context)

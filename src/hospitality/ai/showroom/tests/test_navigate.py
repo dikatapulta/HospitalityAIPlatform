@@ -9,7 +9,9 @@ evals `ai/evals/showroom_navigate.py` с согласия основателя. 
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 import uuid
 from datetime import date
 from typing import Any
@@ -18,7 +20,8 @@ import pytest
 from sqlalchemy import text
 
 from hospitality.ai.evals.showroom_navigate import EVAL_SCENE
-from hospitality.ai.gateway.api import MockLlmProvider, ToolCall
+from hospitality.ai.gateway.api import LlmRequest, MockLlmProvider, ToolCall
+from hospitality.ai.gateway.provider import LlmProviderResult
 from hospitality.ai.showroom import navigate as navigate_module
 from hospitality.ai.showroom.navigate import SHOWROOM_TOOLS, NavigationResult, navigate
 from hospitality.ai.showroom.tests.conftest import (
@@ -208,6 +211,42 @@ async def test_exhausted_budget_is_the_fallback_not_an_error(hotel: uuid.UUID) -
 
     assert provider.calls == []
     assert result.source == "fallback"
+
+
+class _HangingProvider:
+    """Провайдер, который не отвечает никогда, — «лежит» без таймаута SDK."""
+
+    name = "mock"
+    model = "claude-opus-4-8"
+
+    async def complete(self, request: LlmRequest) -> LlmProviderResult:
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+
+@pytest.mark.usefixtures("showroom_model", "fake_rooms")
+async def test_hanging_model_is_cut_at_the_turn_deadline(
+    hotel: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Лежащий провайдер держит посетителя не дольше потолка хода (spec 0055), а не
+    `LLM_MAX_ATTEMPTS × LLM_TIMEOUT_SECONDS`: дальше — «Помощник отдыхает»."""
+    monkeypatch.setattr(navigate_module, "TURN_DEADLINE_SECONDS", 0.2)
+    started = time.monotonic()
+
+    with tenant_context(hotel):
+        async with asyncio.timeout(10.0):
+            result = await navigate(
+                "номера для группы",
+                scene=EVAL_SCENE,
+                audience="group",
+                language="ru",
+                today=TODAY,
+                assistant_enabled=True,
+                provider=_HangingProvider(),
+            )
+
+    assert result == NavigationResult(commands=[], reply=RESTING_RU, source="fallback")
+    assert time.monotonic() - started < 5.0
 
 
 @pytest.mark.usefixtures("showroom_model", "fake_rooms")

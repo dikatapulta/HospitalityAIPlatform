@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import Final
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, Date, cast, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.sales.group_models import SalesRoomingRow, SalesRoomingVersion, SalesSheet
@@ -43,9 +43,9 @@ def _cancelled() -> ColumnElement[bool]:
     return SalesInquiry.status == InquiryStatus.LOST
 
 
-async def enforce_rooming_retention(now: datetime) -> int:
+async def enforce_rooming_retention(now: datetime, zone: tzinfo) -> int:
     """Удалить строки списков групп, выехавших (или отменённых) дольше срока назад; число
-    удалённых. Дата выезда — дата отеля; строгое «раньше» даёт запас в часы его пояса."""
+    удалённых. Дата выезда — день отеля, и граница срока — тоже (§9, #1761)."""
     days = get_settings().messages_retention_days
     cutoff = now - timedelta(days=days)
     due = (
@@ -54,12 +54,11 @@ async def enforce_rooming_retention(now: datetime) -> int:
         .where(
             or_(
                 _cancelled() & (SalesInquiry.closed_at < cutoff),
-                # Без дат выезда — от закрытия: иначе строки закрытой группы жили бы вечно.
+                ~_cancelled() & (SalesInquiry.check_out < cutoff.astimezone(zone).date()),
+                # Без даты выезда — от закрытия: иначе строки закрытой группы жили бы вечно.
                 ~_cancelled()
-                & (
-                    func.coalesce(SalesInquiry.check_out, cast(SalesInquiry.closed_at, Date))
-                    < cutoff.date()
-                ),
+                & SalesInquiry.check_out.is_(None)
+                & (SalesInquiry.closed_at < cutoff),
             )
         )
     )
@@ -128,15 +127,30 @@ async def find_guest_rows(session: AsyncSession, name: str) -> list[FoundGuestRo
     ]
 
 
+def _name_orders(name: str) -> set[str]:
+    """Имя целиком в порядках, какими его пишут соседом: «фамилия имя [отчество]» и «имя
+    [отчество] фамилия»; «ё» — как «е», как сверяет соседей разбор списка."""
+    words = name.replace("ё", "е").split()
+    if not words:
+        return set()
+    return {" ".join(words), " ".join(words[1:] + words[:1]), " ".join(words[-1:] + words[:-1])}
+
+
 async def scrub_guest_rows(session: AsyncSession, row_ids: Collection[uuid.UUID], name: str) -> int:
-    """Обезличить найденные строки и упоминание человека соседом; число строк-гостей."""
-    if not row_ids:
-        return 0
-    result = await session.execute(
-        update(SalesRoomingRow)
-        .where(SalesRoomingRow.id.in_(list(row_ids)))
-        .values(last_name=SCRUBBED_GUEST, first_name=None, roommate=None, note=None)
-    )
-    mate = func.lower(func.regexp_replace(func.btrim(SalesRoomingRow.roommate), r"\s+", " ", "g"))
-    await session.execute(update(SalesRoomingRow).where(mate == name).values(roommate=None))
-    return int(getattr(result, "rowcount", 0) or 0)
+    """Обезличить найденные строки и упоминание человека соседом — и там, где своей строки у
+    него нет; число строк-гостей."""
+    count = 0
+    if row_ids:
+        result = await session.execute(
+            update(SalesRoomingRow)
+            .where(SalesRoomingRow.id.in_(list(row_ids)))
+            .values(last_name=SCRUBBED_GUEST, first_name=None, roommate=None, note=None)
+        )
+        count = int(getattr(result, "rowcount", 0) or 0)
+    if orders := _name_orders(name):
+        spaced = func.regexp_replace(func.btrim(SalesRoomingRow.roommate), r"\s+", " ", "g")
+        mate = func.replace(func.lower(spaced), "ё", "е")
+        await session.execute(
+            update(SalesRoomingRow).where(mate.in_(sorted(orders))).values(roommate=None)
+        )
+    return count

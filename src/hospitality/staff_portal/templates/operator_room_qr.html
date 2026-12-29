@@ -1,0 +1,42 @@
+{# Лист QR на все номера (spec 0097 §6, пункт «QR в номерах»). Контекст —
+   operator_hotel_page.room_qr_page: sheets — карточки по 12 на страницу A4 (room — номер,
+   qr_svg — QR постоянного адреса чата номера). Раскладка и печать — классы листков по броням
+   (.slips / .slip-sheet / .slip, @media print в checkin.css) и static/arrival_slips.js:
+   печать открывается сама, кнопка повторяет. На листе — только номер: подпись для гостей
+   отель ставит в свою рамку. #}
+{% extends "_operator_layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Лист QR — {{ hotel.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/checkin.css?v={{ checkin_css_version }}">{% endblock %}
+{% block page_class %} page-slips{% endblock %}
+{% block content %}
+<a class="page-back" href="{{ hotel_href }}">{{ icon("arrow-left", 18) }}<span>{{ hotel.name }}</span></a>
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Лист QR на все номера</h1>
+    <p class="page-sub">Номеров: <span class="num">{{ count }}</span>. QR ведёт в чат номера; гость войдёт по коду заселения.</p>
+  </div>
+  {% if count %}<button type="button" class="btn btn-primary" data-print-slips>{{ icon("doc", 18) }}Напечатать</button>{% endif %}
+</header>
+{% if count %}
+<div class="slips">
+  {% for sheet in sheets %}
+  <section class="slip-sheet">
+    {% for card in sheet %}
+    <article class="slip">
+      <p class="slip-room num">{{ card.room }}</p>
+      <div class="slip-qr">{{ card.qr_svg | safe }}</div>
+    </article>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+<script src="/staff/static/arrival_slips.js?v={{ arrival_slips_js_version }}" defer></script>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("door", 20) }}</span>
+  <p class="empty-title">Номеров нет</p>
+  <p><a href="{{ rooms_href }}">Задать номера</a></p>
+</div></div>
+{% endif %}
+{% endblock %}

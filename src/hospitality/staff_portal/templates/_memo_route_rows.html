@@ -1,0 +1,72 @@
+{# Шаги порядков записки (spec 0117 §3, #1883, #1894) — одни у карточки денежной записки
+   (_memo_route_settings.html) и карточки выплат (_memo_payout_settings.html); `card` — контекст
+   memos_route_settings. Контракт селекторов static/memo_route_settings.js: список [data-route-list]
+   (data-list, data-max) со строками [data-route-row] (data-key; поля title и — в цепочках —
+   document; [data-route-up], [data-route-delete]; люди — галочки [data-step-person]), сразу за
+   списком — его [data-route-add]. Выбор людей поиском — контракт [data-people-*] в шапке
+   static/memo_people_search.js. #}
+{% macro people(card, label, rows, attr) %}
+  <div class="memo-people" data-people-search>
+    <span class="label">{{ label }}</span>
+    <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ card.picker.remove }}" data-required=""></div>
+    <details class="memo-recipients">
+      <summary>{{ card.picker.pick }}</summary>
+      <input type="search" class="memo-people-search" data-people-search-input
+             placeholder="{{ card.picker.search }}" aria-label="{{ card.picker.search }}" autocomplete="off">
+      <p class="hint" data-people-search-note data-all="{{ card.picker.all }}"
+         data-found="{{ card.picker.found }}" role="status">{{ card.picker.all }}</p>
+      <div class="memo-signers" data-people-group>
+        {% for person in rows %}
+        <label class="memo-signer" data-person data-search="{{ person.search }}">
+          <input type="checkbox" value="{{ person.id }}" {{ attr }}{% if person.checked %} checked{% endif %}>
+          <span class="memo-signer-text">
+            <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
+            {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+          </span>
+        </label>
+        {% endfor %}
+      </div>
+      <div class="memo-people-empty" data-people-search-empty hidden>
+        <strong>{{ card.picker.none }}</strong>
+        <p class="hint">{{ card.picker.none_hint }}</p>
+      </div>
+    </details>
+  </div>
+{% endmacro %}
+{% macro route_row(card, row, chain) %}
+<fieldset class="memo-template memo-route-row" data-route-row data-key="{{ row.key }}">
+  <label>{{ card.texts.step }}
+    <input name="title" maxlength="{{ card.limits.title }}" value="{{ row.title }}" required>
+  </label>
+  {{ people(card, card.texts.people, row.people, "data-step-person") }}
+  {% if chain %}
+  <label>{{ card.texts.document }}
+    <select name="document">
+      {% for value, label in card.documents %}<option value="{{ value }}"{% if value == row.document %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <div class="memo-route-tools">
+    <button type="button" class="btn btn-ghost" data-route-up>{{ card.texts.up }}</button>
+    <button type="button" class="btn btn-ghost" data-route-delete>{{ card.texts.delete }}</button>
+  </div>
+</fieldset>
+{% endmacro %}
+{% macro route_list(card, key, rows, limit, chain) %}
+  <div class="memo-template-list" data-route-list data-list="{{ key }}" data-max="{{ limit }}">
+    {% for row in rows %}{{ route_row(card, row, chain) }}{% endfor %}
+  </div>
+  <button type="button" class="btn btn-secondary" data-route-add data-list="{{ key }}">{{ card.texts.add }}</button>
+{% endmacro %}
+{% macro confirm(card) %}
+  <template data-route-blank="steps">{{ route_row(card, card.blank, false) }}</template>
+  <template data-route-blank="chain">{{ route_row(card, card.blank, true) }}</template>
+  <label>{{ card.texts.password }}
+    <input name="password" type="password" autocomplete="current-password">
+  </label>
+  <p class="hint">{{ card.texts.password_hint }}</p>
+  <div class="request-actions">
+    <button type="submit" class="btn btn-primary">{{ card.texts.save }}</button>
+  </div>
+  <p class="hint hint-alert" data-route-status role="status" hidden></p>
+{% endmacro %}

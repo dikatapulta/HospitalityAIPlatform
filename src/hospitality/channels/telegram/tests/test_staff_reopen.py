@@ -100,4 +100,6 @@ async def test_showroom_request_has_no_reopen_button(demo_tenant: uuid.UUID) -> 
 
     pressed = await _run(demo_tenant, _press(request_id, keyboards.CallbackAction.REOPEN))
     assert pressed.sent == []
-    assert len(pressed.toasts) == 1 and "Прошли сутки" in pressed.toasts[0][1]
+    # Отказ витрине — не «прошли сутки»: причина у 009 не одна (#1689).
+    assert pressed.toasts[0][1] == "Эту заявку уже не вернуть в работу. Заведите новую."
+    assert len(pressed.toasts) == 1

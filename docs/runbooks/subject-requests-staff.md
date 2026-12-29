@@ -117,6 +117,44 @@ SELECT article_number, created_at FROM mentor_article_flags
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY created_at;
 ```
 
+И «Урок дня» — расписание повторений и уроки за 30 дней (таблицы — с миграции 0150):
+
+```sql
+SELECT article_number, step, correct_streak, due_on, last_grade, last_shown_on FROM mentor_lesson_items
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY article_number;
+SELECT lesson_on, articles FROM mentor_lesson_days
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY lesson_on;
+```
+
+И язык занятий, который выбрал сотрудник (таблица — с миграции 0159; строки нет — не выбирал,
+занятия по-русски):
+
+```sql
+SELECT language, updated_at FROM mentor_learner_settings
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+```
+
+И Welcome-тренинг: курс, шаги, тест и дела первой недели (таблицы — с миграции 0160):
+
+```sql
+SELECT assigned, tracks, started_at, passed_at FROM mentor_welcome_learners
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+SELECT step_key, card, completed_at FROM mentor_welcome_steps
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY step_key;
+SELECT choices, pass_percent, percent, passed, started_at, finished_at FROM mentor_welcome_attempts
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY started_at;
+SELECT task_key, done_at, confirmed_at FROM mentor_welcome_tasks
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY done_at;
+```
+
+И входы в кабинет с временем последнего действия (`last_acted_at` — с миграции 0154, пусто — вход
+старше неё):
+
+```sql
+SELECT created_at, last_used_at, last_acted_at FROM staff_sessions
+WHERE user_id = '<user_id>' ORDER BY created_at;
+```
+
 ## 4. Исправление имени
 
 Сотрудник работает — менеджер: «Сотрудники» → «Изменить» → «Имя» (#1335), строка «Изменено имя» ляжет
@@ -161,26 +199,77 @@ WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>' AND signer_name IS NOT
 ## 5. «Наставник» — удаляется всегда
 
 Согласие на ИИ-разделы даётся и отзывается по частям — пункт 2 бланка («Наставник», OpenAI),
-пункт 3 («Предложить идею» и «Оформить», Anthropic) и пункт 4 («Помощник», Anthropic)
+пункт 3 («Предложить идею» и «Оформить», Anthropic), пункт 4 («Помощник», Anthropic), пункт 5
+(«Голос в „Наставнике“», [spec 0110](../specs/0110-mentor-voice.md) §8) и пункт 6 («Предложить ответ»
+в «Продажах», Anthropic: черновики Сервис не хранит, удалять нечего)
 ([staff-notice.md](../legal/staff-notice.md)). Удалять — блок той части, которую отозвали или о
 которой просят; все — все блоки. Отзыв согласия
 менеджер отеля отмечает сам, сняв галочку в «Сотрудниках» ([spec 0082](../specs/0082-staff-ai-consent.md)
 §2.4): раздел закрывается сразу, а данные этим не удаляются — их удаляет этот параграф по его
 письменному указанию (§1). Сверить счётчики с §3.
 
-«Наставник»: диалоги «Спросить» и «Тренировки», оценки «Тренировки», экзамены
+«Наставник»: диалоги «Спросить», «Тренировки» и «Урока дня», оценки «Тренировки», экзамены
 ([spec 0048](../specs/0048-mentor.md) §12) и отметки «Неточность в статье»
 ([spec 0072](../specs/0072-mentor-exam-rollout.md) §6):
 
 ```sql
 BEGIN;
 DELETE FROM mentor_conversations WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>'
-  AND mode IN ('ask', 'quiz');
+  AND mode IN ('ask', 'quiz', 'lesson');
 DELETE FROM mentor_quiz_answers WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 DELETE FROM mentor_exam_attempts WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 DELETE FROM mentor_article_flags WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
 COMMIT;
 ```
+
+Расписание повторений и дни «Урока дня» ([spec 0114](../specs/0114-mentor-daily-lesson.md) §10) —
+отдельным блоком: таблицы есть с миграции 0150, и на более ранней версии ошибка «relation does not
+exist» откатила бы удаление выше:
+
+```sql
+BEGIN;
+DELETE FROM mentor_lesson_items WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_lesson_days WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+COMMIT;
+```
+
+Выбранный язык занятий ([spec 0116](../specs/0116-mentor-kazakh.md) §5) — тоже отдельно, таблица есть с
+миграции 0159; после удаления занятия идут по-русски, пока сотрудник не выберет язык снова:
+
+```sql
+DELETE FROM mentor_learner_settings WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+```
+
+Прогресс Welcome-тренинга ([spec 0118](../specs/0118-mentor-welcome.md) §9) — тоже отдельно, таблицы есть с
+миграции 0160:
+
+```sql
+BEGIN;
+DELETE FROM mentor_welcome_learners WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_welcome_steps WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_welcome_attempts WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+DELETE FROM mentor_welcome_tasks WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>';
+COMMIT;
+```
+
+Имя и фото человека на карточке «Люди» с учёткой не связаны, и удаление учётки их не трогает: их убирает
+менеджер отеля в кабинете — «Welcome-тренинг» → «Новички и курс» → «Люди» → «Изменить» → «Убрать имя и
+фото»; файл фото удаляется вместе с ними. То же — когда работник отозвал согласие на карточку (пункт 7 бланка).
+
+Вопрос «Спросить» без статьи («Без ответа», [spec 0110](../specs/0110-mentor-voice.md) §3.3) лежит без
+имени и без `user_id` — тем же порядком, что вопрос «Помощнику» ниже: по тексту, который сотрудник
+назовёт сам; не назвал — связанных с ним вопросов у Сервиса нет, они уйдут сами через 90 дней.
+
+```sql
+SELECT id, created_at, question FROM mentor_unanswered
+  WHERE tenant_id = '<tenant_id>' AND question ILIKE '%<слова из вопроса>%';
+DELETE FROM mentor_unanswered WHERE tenant_id = '<tenant_id>' AND id IN ('<id>', …);
+```
+
+«Голос в „Наставнике“»: удалять нечего — звук не хранится, он стёрт вместе с запросом. Менеджер
+снимает галочку «Голос в „Наставнике“», и кнопки голоса пропадают со следующей страницы; «Наставник»
+текстом остаётся. Тексты голосовых ответов лежат обычными ответами «Тренировки» — блок «Наставник»
+выше, если сотрудник просит удалить и их. На запрос «что обо мне хранится» — тот же ответ.
 
 «Предложить идею»: разговоры об идее и интервью — карточки идей и итоги интервью уходят с ними
 каскадом ([spec 0071](../specs/0071-staff-ideas.md) §8):
@@ -277,7 +366,9 @@ DELETE FROM staff_problem_reports WHERE tenant_id = '<tenant_id>' AND id IN ('<i
 [spec 0077](../specs/0077-staff-memos.md) §8. Тексты, замечания, имена вложений и образец подписи
 лежат шифртекстом, файлы вложений (§5.2) шифрует канон файлов — psql их не прочитает. Копию текстов
 сотрудник берёт сам в кабинете: «Служебные записки» → «Все» → запись → «Печать / сохранить в PDF»;
-вложения — там же, с карточки записи. В ответ на обращение — перечень записей, где он участник:
+вложения — там же, с карточки записи. Образец подписи — линии, нарисованные пальцем, или снимок его
+подписи на бумаге ([spec 0077](../specs/0077-staff-memos.md) §4.1): действующий он видит сам в «Моей подписи», прежний — на листах своих
+записок; исходного фото у нас нет — оно осталось на его устройстве. В ответ на обращение — перечень записей, где он участник:
 
 ```sql
 SELECT m.kind, m.number, m.status, s.role, s.response, s.method, s.signed_at, m.sent_at
@@ -301,6 +392,10 @@ UNION ALL  -- редакции записки о возврате депозит
 SELECT m.kind, m.number, m.status, 'revision ' || r.number, NULL, r.method, r.created_at, m.sent_at
 FROM memo_revisions r JOIN memos m ON m.id = r.memo_id
 WHERE r.editor_id = '<user_id>' AND r.tenant_id = '<tenant_id>'
+UNION ALL  -- исполнение денежной записки и выплаты: отметки, исправления и снятия (spec 0117 §5)
+SELECT m.kind, m.number, m.status, 'execution ' || x.step_key, x.kind, x.method, x.marked_at, m.sent_at
+FROM memo_executions x JOIN memos m ON m.id = x.memo_id
+WHERE x.user_id = '<user_id>' AND x.tenant_id = '<tenant_id>'
 UNION ALL  -- доработка: поручили ему или поручил он
 SELECT m.kind, m.number, m.status,
        CASE WHEN d.user_id = '<user_id>' THEN 'revision_assignee' ELSE 'revision_assigned_by' END,
@@ -314,6 +409,14 @@ SELECT count(*) AS views FROM memo_views WHERE user_id = '<user_id>' AND tenant_
 -- хранитель архива: какие месяцы скачал
 SELECT month, exported_at, memo_count FROM memo_archive_exports
 WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY exported_at;
+-- стандарт банкета: предложил или утвердил версию (spec 0117 §6)
+SELECT kind, version, proposed_by_id = '<user_id>' AS proposed, proposed_at,
+       approved_by_id = '<user_id>' AS approved, approved_at, approver_job_title, method
+FROM memo_banquet_standards
+WHERE '<user_id>' IN (proposed_by_id, approved_by_id) AND tenant_id = '<tenant_id>' ORDER BY proposed_at;
+-- мероприятие банкета: изменил или отменил; причина отмены — шифртекст, видна на карточке записки (там же)
+SELECT kind, version, changed_at, method, signer_name, signer_job_title FROM memo_banquet_changes
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY changed_at;
 ```
 
 Завершённая записка могла войти в архив месяца, который скачал хранитель отеля или суперадмин ([spec 0088](../specs/0088-memo-archive.md) §3):
@@ -324,6 +427,15 @@ WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY exported_at;
 сотрудник идёт к отелю.
 
 Фото требования сотрудник смотрит сам — на странице требования в кабинете.
+
+Записки об экстра-выходах, бонусах и доплатах ([spec 0117](../specs/0117-memo-routes.md) §9) могут называть
+сотрудника, который в них не участник: фамилия и сумма стоят в шифртексте, запросом выше такая запись не находится.
+В ответе это называется, а сами сведения о его выплатах даёт отель: автор и отдел кадров находят записку у себя
+во «Всех». По обращению названного её не удалять — это документ отеля с подписями других работников.
+
+Версию стандарта банкета ([spec 0117](../specs/0117-memo-routes.md) §6) по обращению того, кто её предложил или утвердил, не
+удалять: по ней посчитаны суммы отправленных записок. Имени в ней нет — учётка и должность на день утверждения, поэтому
+после обезличивания учётки (§7) имя пропадает и там.
 
 Удаление по обращению — только его черновики (с вложениями) и образец подписи, в любой момент:
 `UPDATE memos SET updated_at = now() - interval '10 years' WHERE author_id = '<user_id>' AND
@@ -338,7 +450,9 @@ tenant_id = '<tenant_id>' AND revoked_at IS NULL;` — ближайший про
 (Цифровой кодекс, ст. 41 п. 4 пп. 1); уходит по сроку хранения. Раньше — только по письменному указанию Отеля (оператор, DPA N.1).
 Имя и должность подписавшего в листе — снимок на день подписи (`memo_signatures.signer_name`,
 `signer_job_title`), отметившего ознакомление — на день отметки (`memo_acknowledgements`, те же
-колонки), правившего записку о возврате депозита — на день правки (`memo_revisions.editor_name`,
+колонки), отметившего исполнение — на день отметки (`memo_executions`, те же колонки), изменившего или отменившего банкет — на день изменения
+(`memo_banquet_changes`, те же колонки), правившего записку
+о возврате депозита — на день правки (`memo_revisions.editor_name`,
 `editor_job_title`): обезличивание учётки (§7) их не трогает, они уходят вместе с записью. Тексты
 редакций, «Что исправить» и примечания к доработке — шифртекст, копию сотрудник берёт с карточки
 записи; по обращению одного участника их не удалять — это ход записки других работников. Строку листа
@@ -356,6 +470,7 @@ SELECT greatest(
      AND ('<user_id>' IN (m.author_id, m.addressee_id)
           OR m.id IN (SELECT memo_id FROM memo_signatures WHERE user_id = '<user_id>')
           OR m.id IN (SELECT memo_id FROM memo_acknowledgements WHERE user_id = '<user_id>')
+          OR m.id IN (SELECT memo_id FROM memo_executions WHERE user_id = '<user_id>')
           OR m.id IN (SELECT memo_id FROM memo_revision_assignees
                       WHERE '<user_id>' IN (user_id, assigned_by_id)))),
   (SELECT max(d.created_at) FROM memo_demands d

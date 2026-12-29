@@ -5,7 +5,7 @@
 
 - таблица подписок `staff_push_subscriptions` (тенантная, канон
   `TenantIsolationCanary`) — подписка на членстве: тенант + сотрудник;
-- запись и удаление подписки, проверочное уведомление;
+- запись и удаление подписки, проверочное уведомление (через паузу, #1744);
 - `deliver` — одна отправка и её последствия: `gone` и `rejected` удаляют
   подписку, `delivered` ставит `last_delivered_at`;
 - удаление подписок стёртой учётки (`delete_member_subscriptions`);
@@ -25,12 +25,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Final
 from urllib.parse import urlsplit
 
+import anyio
 from pydantic import BaseModel
 from sqlalchemy import ForeignKey, Index, String, Uuid, case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -62,6 +65,13 @@ ERR_PUSH_UNAVAILABLE: Final = "ERR-PUSH-003"
 MAX_SUBSCRIPTIONS_PER_MEMBER: Final = 5
 # Проверочное уведомление: не дошло за минуту — сотрудник уже нажал ещё раз.
 TEST_TTL_SECONDS: Final = 60
+# Пауза перед проверочным (#1744): сотрудник успевает погасить экран и видит,
+# приходит ли уведомление на заблокированный телефон. Число — и в тексте
+# подсказки `layout.html` «…придёт через 4 секунды»: правятся вместе.
+TEST_DELAY_SECONDS: Final = 4
+
+# Ожидание паузы — через имя модуля: тест подменяет его, а не ждёт.
+_pause: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 TEST_TITLE: Final = "Проверка уведомлений"
 TEST_BODY: Final = "Всё работает — так телефон позовёт о новой заявке"
@@ -219,7 +229,34 @@ async def delete_subscription(user_id: uuid.UUID, endpoint: str) -> bool:
 
 
 async def send_test(user_id: uuid.UUID, endpoint: str, *, url: str) -> PushOutcome | None:
-    """Проверочное уведомление на этот телефон; `None` — подписки за сотрудником нет."""
+    """Проверочное уведомление на этот телефон через `TEST_DELAY_SECONDS` (#1744);
+    `None` — подписки за сотрудником нет.
+
+    Пауза — здесь, а не в браузере: на заблокированном телефоне страница
+    засыпает, и её таймер не сработал бы. Ждёт она без транзакции (ADR-016),
+    подписка читается после неё — «Выйти» за эти секунды отправку отменяет.
+    Телефон оборвал соединение, пока ждал, — отмена обработчика отправку не
+    прерывает (приём `ai/gateway/cancellation.py`: щит anyio — от отмены scope'а
+    Starlette, отдельная задача и `asyncio.shield` — от `task.cancel()`), а после
+    неё поднимается снова.
+    """
+    task = asyncio.ensure_future(_send_test_after_pause(user_id, endpoint, url))
+    cancelled = False
+    with anyio.CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+    if cancelled:
+        if not task.cancelled() and task.exception() is not None:
+            logger.warning("staff_push.test_failed", exc_info=task.exception())
+        raise asyncio.CancelledError
+    return task.result()
+
+
+async def _send_test_after_pause(user_id: uuid.UUID, endpoint: str, url: str) -> PushOutcome | None:
+    await _pause(TEST_DELAY_SECONDS)
     async with session_scope() as session:
         subscription = await session.scalar(
             select(StaffPushSubscription).where(

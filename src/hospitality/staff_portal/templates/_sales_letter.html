@@ -1,0 +1,57 @@
+{# Письмо переписки «Продаж» (spec 0098 §7, spec 0100 §3; #1516): строка ленты карточки (mode
+   "card") и письмо «Входящих» (mode "inbox"). item — sales_mail._letter. Пути действий —
+   от data-endpoint страницы (/staff/<код>/api/sales). «К запросу…» и «Перенести в запрос…» —
+   по номеру «П-{n}», поле type=number: буква в номере до сервера не дойдёт. #}
+{% macro letter(item, mode) %}
+<li class="card sales-letter{% if not item.incoming %} is-out{% endif %}">
+  <p class="sales-row-head"><strong>{{ item.sender }}</strong> → {{ item.to or "—" }}{% if item.cc %} · копия {{ item.cc }}{% endif %}
+    <span class="hint">{{ item.when }}</span></p>
+  {% if item.anonymized %}
+  <p class="hint">{{ item.anonymized }}</p>
+  {% else %}
+  {% if item.subject %}<p class="sales-letter-subject">{{ item.subject }}</p>{% endif %}
+  <details class="sales-letter-body"{% if mode == "inbox" %} open{% endif %}>
+    <summary>Текст письма</summary>
+    <p class="sales-note">{{ item.text }}</p>
+  </details>
+  {% endif %}
+  {% if item.attachments %}
+  <ul class="sales-plain">
+    {% for file in item.attachments %}
+    <li>{% if file.href %}<a href="{{ file.href }}">{{ file.name }}</a>{% else %}{{ file.name }}{% endif %}{% if file.note %} — <span class="hint">{{ file.note }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if item.delivery %}<p class="hint">{{ item.delivery }}</p>{% endif %}
+  <div class="sales-actions">
+    {% if item.unknown %}
+    <button type="button" class="btn btn-secondary" data-sales-act data-path="/mail/{{ item.id }}/sent"
+      data-confirm="Нашли это письмо в «Отправленных» ящика отдела?">Оно ушло</button>
+    {% endif %}
+    {% if item.failed %}
+    <button type="button" class="btn btn-secondary" data-sales-act data-path="/mail/{{ item.id }}/retry">Отправить снова</button>
+    {% endif %}
+    {% if mode == "inbox" %}
+    <form class="sales-inline" data-sales-form data-go data-path="/mail/{{ item.id }}/inquiry">
+      <button type="submit" class="btn btn-primary">Создать запрос</button>
+    </form>
+    <button type="button" class="btn btn-secondary" data-toggle="move-{{ item.id }}" aria-expanded="false">К запросу…</button>
+    <button type="button" class="btn btn-ghost" data-sales-act data-path="/mail/{{ item.id }}/dismiss"
+      data-confirm="Это письмо не запрос? Оно уйдёт из «Входящих» и удалится через 30 дней.">Не запрос</button>
+    {% elif item.movable %}
+    <button type="button" class="btn btn-ghost" data-toggle="move-{{ item.id }}" aria-expanded="false">Перенести в запрос…</button>
+    {% endif %}
+  </div>
+  {% if mode == "inbox" or item.movable %}
+  <form class="form sales-inline" data-panel="move-{{ item.id }}" data-sales-form data-path="/mail/{{ item.id }}/move" hidden>
+    <label for="move-{{ item.id }}-number">Номер запроса, П-</label>
+    <input id="move-{{ item.id }}-number" name="number" type="number" min="1" inputmode="numeric" data-number required>
+    <p class="error" data-form-status role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary">Перенести</button>
+    {% if mode == "card" %}
+    <button type="button" class="btn btn-ghost" data-sales-act data-path="/mail/{{ item.id }}/move" data-payload='{"number": null}'>Во «Входящие»</button>
+    {% endif %}
+  </form>
+  {% endif %}
+</li>
+{% endmacro %}

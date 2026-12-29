@@ -9,10 +9,19 @@ from __future__ import annotations
 
 import itertools
 import time
+import uuid
 
 import pytest
+from structlog.testing import capture_logs
 
-from hospitality.shared.ratelimit import consume_rate_limit, peek_rate_limit
+from hospitality.platform.staff_credentials import (
+    ERR_AUTH_LOGIN_RATE_LIMITED,
+    reserve_login_attempt,
+)
+from hospitality.shared import ratelimit
+from hospitality.shared.config import get_settings
+from hospitality.shared.errors import AppError
+from hospitality.shared.ratelimit import consume_rate_limit, peek_rate_limit, refund_rate_limit
 from tests.conftest import FakeRateLimitRedis
 
 LIMIT = 3
@@ -143,6 +152,48 @@ async def test_expire_is_set_on_key_creation() -> None:
     assert client.ttls[redis_key] == WINDOW * 2
 
 
+async def test_refund_returns_the_reserved_event() -> None:
+    """Возврат резерва (#1133) попадает в окно резерва и снимает его с счёта."""
+    client = FakeRateLimitRedis()
+    for _ in range(LIMIT):
+        await consume_rate_limit(
+            "test_scope", "tenant:chat", limit=LIMIT, window_seconds=WINDOW, client=client, now=0
+        )
+    await refund_rate_limit(
+        "test_scope", "tenant:chat", window_seconds=WINDOW, now=0, client=client
+    )
+    after = await peek_rate_limit(
+        "test_scope", "tenant:chat", limit=LIMIT, window_seconds=WINDOW, client=client, now=0
+    )
+    assert after.allowed
+    assert after.count == LIMIT - 1
+
+
+async def test_refund_fails_open_when_redis_is_down() -> None:
+    """Redis упал на возврате — WARNING и ничего: вход с доказанным паролем не падает,
+    резерв остаётся списанием (ревью PR #1137)."""
+    client = FakeRateLimitRedis()
+    client.fail = True
+    with capture_logs() as logs:
+        await refund_rate_limit(
+            "test_scope", "tenant:chat", window_seconds=WINDOW, now=0, client=client
+        )
+    assert [entry["event"] for entry in logs] == ["rate_limit_backend_unavailable"]
+    assert logs[0]["log_level"] == "warning"
+
+
+async def test_refund_of_lost_key_gets_expiry() -> None:
+    """Ключ пропал между резервом и возвратом (рестарт Redis): INCRBY -1 создаёт его со
+    счётом −1 — без срока он жил бы вечно (ревью PR #1137)."""
+    client = FakeRateLimitRedis()
+    await refund_rate_limit(
+        "test_scope", "tenant:chat", window_seconds=WINDOW, now=0, client=client
+    )
+    (redis_key,) = client.counters
+    assert client.counters[redis_key] == -1
+    assert client.ttls[redis_key] == WINDOW * 2
+
+
 async def test_amount_counts_volume_and_peek_sees_it() -> None:
     """`amount` — вес события (деньги чата, spec 0023 §5): счёт растёт на вес,
     EXPIRE ставится на первом взносе, peek видит набранный объём."""
@@ -183,3 +234,22 @@ async def test_wall_clock_crossing_window_mid_test_keeps_count(
     )
     assert not rejected.allowed
     assert rejected.count == LIMIT + 1
+
+
+async def test_login_budget_keeps_count_when_wall_clock_crosses_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Регресс #1762: бюджет входа берёт часы сам и передаёт их `now=` — фикстура
+    останавливает и их, иначе граница окна между попытками обнуляла счёт."""
+    settings = get_settings()
+    real_time, ticks = time.time, itertools.count()
+    window = settings.staff_login_rate_limit_window_seconds
+    monkeypatch.setattr(time, "time", lambda: real_time() + next(ticks) * window)
+    client = FakeRateLimitRedis()
+    monkeypatch.setattr(ratelimit, "create_redis_client", lambda: client)
+    tenant_id = uuid.uuid4()
+    for _ in range(settings.staff_login_rate_limit_attempts):
+        await reserve_login_attempt(tenant_id, "0001", "203.0.113.9")
+    with pytest.raises(AppError) as refused:
+        await reserve_login_attempt(tenant_id, "0001", "203.0.113.9")
+    assert refused.value.code == ERR_AUTH_LOGIN_RATE_LIMITED

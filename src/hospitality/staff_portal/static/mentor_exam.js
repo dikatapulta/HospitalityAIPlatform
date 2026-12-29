@@ -9,6 +9,9 @@
  * (spec 0072 §3) — кнопка у карточки «Назначены вам» (.exam-assigned-start): в /exam/start
  * вместо главы — assignment_id; снят или не для служб сотрудника — ERR-MENTOR-006 и его текст. Тексты и ход попытки при
  * загрузке — #mentor-exam-state (templates/mentor_chat.html); всё — узлами DOM, без innerHTML.
+ * Назначенный не сдан — «Пройти ещё раз» в карточке итога повторяет то же назначение, а
+ * кнопка экзамена для себя остаётся «Начать экзамен»: иначе пересдача шла бы мимо итогов
+ * менеджера (#1218).
  */
 (function () {
   "use strict";
@@ -31,6 +34,17 @@
   var stripTally = document.getElementById("exam-progress-tally");
   var stripTopic = strip.querySelector(".mentor-progress-meta span");
   var restartConfirmed = false;
+  var startLabel = start.textContent;
+  /* С чего начата идущая попытка: {body, topic} для повтора назначенной. Попытка с прошлой
+   * загрузки — назначенная, если её тема совпала с темой карточки «Назначены вам». */
+  var origin = null;
+  if (progress) {
+    document.querySelectorAll(".exam-assigned-start").forEach(function (button) {
+      if (button.dataset.topic === state.topic) {
+        origin = { body: { assignment_id: button.dataset.assignment }, topic: state.topic };
+      }
+    });
+  }
 
   function format(template, values) {
     return template.replace(/\{(\w+)\}/g, function (all, key) {
@@ -67,6 +81,15 @@
     score.textContent = format(texts.score, exam);
     card.appendChild(title);
     card.appendChild(score);
+    var assigned = origin && origin.body.assignment_id ? origin : null;
+    if (assigned && !exam.passed) {
+      var again = document.createElement("button");
+      again.type = "button";
+      again.className = "btn btn-primary";
+      again.textContent = texts.again;
+      again.addEventListener("click", function () { begin(assigned.body, assigned.topic); });
+      card.appendChild(again);
+    }
     chat.log.appendChild(card);
     chat.scrollDown();
   }
@@ -98,9 +121,10 @@
     if (!progress.counted) addLine("mentor-note", texts.not_counted);
     if (progress.finished) {
       showResult(progress);
+      start.textContent = origin && origin.body.assignment_id ? startLabel : texts.again;
       progress = null;
+      origin = null;
       showProgress();
-      start.textContent = texts.again;
       chat.stage("setup");
     } else {
       showProgress();
@@ -145,6 +169,7 @@
       return;
     }
     progress = await response.json();
+    origin = { body: body, topic: topicText };
     restartConfirmed = false;
     stripTopic.textContent = topicText;
     clearLog();

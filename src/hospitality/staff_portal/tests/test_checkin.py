@@ -236,6 +236,23 @@ async def test_checkin_search_finds_card_or_offers_form(
     assert "Заселить" in free.text
 
 
+async def test_reopened_card_waits_for_guest_only_until_first_connection(
+    client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """«ждём гостя…» — пока подключений ноль; после — только счётчик (#1691)."""
+    await submit_login(client, portal_hotel.login)
+    stay = await _checked_in_stay(client, portal_hotel)
+    fresh = (await client.get(CHECKIN_PAGE, params={"room": "101"})).text
+    assert "Подключений: <span data-bindings-count>0</span> — ждём гостя…" in fresh
+
+    with tenant_context(portal_hotel.tenant_id):
+        token = await guests_api.issue_bind_link(stay.id)
+        assert await guests_api.start_guest_session_by_bind_link(_bind(token)) is not None
+    reopened = (await client.get(CHECKIN_PAGE, params={"room": "101"})).text
+    assert "Подключений: <span data-bindings-count>1</span></p>" in reopened
+    assert "ждём гостя" not in reopened
+
+
 def test_room_chat_url_encodes_free_form_room() -> None:
     """Содержимое комнатного QR — /g/{slug}/{room}; комната — свободный ввод."""
     assert checkin.room_chat_url(HOTEL_SLUG, "305").endswith(f"/g/{HOTEL_SLUG}/305")

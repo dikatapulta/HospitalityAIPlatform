@@ -1,6 +1,6 @@
 """«Загрузить список из Excel» (spec 0096 §6–7; #1477): работники табеля из выгрузки 1С.
 
-Файл разбирает адаптер порта бухгалтерии (`AccountingPort.read_employees`, ADR-029 §1,
+Файл разбирает адаптер порта бухгалтерии (`TimesheetAccounting.read_employees`, ADR-029 §1,
 «снимок внутрь») и не хранит: байты живут в памяти процесса на время запроса. Снимок сверяется
 с работниками отеля по табельному номеру одной транзакцией:
 
@@ -34,12 +34,8 @@ from hospitality.modules.timesheet.schemas import EmployeeCreate, EmployeeImport
 from hospitality.modules.timesheet.sync import INSERT_CHUNK
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.logging import get_logger
-from hospitality.shared.ports.accounting import (
-    AccountingFileError,
-    AccountingFileProblem,
-    EmployeeRecord,
-    get_accounting,
-)
+from hospitality.shared.ports.accounting.core import AccountingFileError, AccountingFileProblem
+from hospitality.shared.ports.accounting.timesheet import EmployeeRecord, get_timesheet_accounting
 from hospitality.shared.tenancy import current_tenant_id
 
 logger = get_logger(module=__name__)
@@ -53,7 +49,7 @@ _SYNCED: Final = ("full_name", "position", "department")
 async def import_employees(data: bytes, *, actor_user_id: uuid.UUID) -> EmployeeImport:
     """Список из выгрузки 1С — в работников табеля; вернуть, сколько добавлено и обновлено."""
     try:
-        records = await get_accounting().read_employees(data)
+        records = await get_timesheet_accounting().read_employees(data)
     except AccountingFileError as error:
         raise file_error(error.problem, error.line) from None
     cards = _cards(records)

@@ -53,6 +53,7 @@ from hospitality.modules.sales.money_schemas import (
     PasswordAnswer,
     ReceiptRead,
 )
+from hospitality.modules.sales.payment_links import revoke_links_of
 from hospitality.modules.sales.receipt_match import build_receipt_read, find_duplicates
 from hospitality.modules.sales.receipts import load_receipt, require_received
 from hospitality.modules.sales.schemas import SalesActor
@@ -287,6 +288,8 @@ async def confirm_allocation(
             assert row is not None
             await sync_money_steps(session, actor, row)
         read = await build_receipt_read(session, actor, receipt, config)
+    # Деньги пришли — живая ссылка вехи взяла бы их второй раз.
+    await revoke_links_of(actor, list(payments), reason="payment_confirmed")
     logger.info(
         "sales.payment_confirmed",
         receipt_id=str(read.id),

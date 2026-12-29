@@ -15,7 +15,27 @@
 //
 // data-handover-manual-only (#469, гостевая копия): кнопок примера и «Ручного
 // режима» на странице нет — ручной режим включён сразу и навсегда.
+//
+// Сложение в поле, как в Excel (#1661): «100+37» считается 137. Пока курсор
+// в поле, видна формула — её можно дописать; ушёл — число, его же печатает
+// бланк. Клавиатура телефона — обычная: у цифровой на iPhone нет «+». Имена
+// в строках подписи (data-sign) — простой текст, «Очистить» стирает и их.
 "use strict";
+
+// «100+37», «100 + 37 - 2», «484 667,19 тг» → сумма в сотых долях; пусто → null;
+// неверная запись или итог меньше нуля → NaN. Только числа и «+»/«-» между ними,
+// без eval; integer — штуки, без дробей. Тест — tests/test_handover_manual.py.
+function handoverSum(text, integer) {
+  const plain = text.replace(/\s|тг|₸/g, "");
+  if (plain === "") return null;
+  const number = integer ? "\\d+" : "\\d+(?:[.,]\\d{1,2})?";
+  if (!new RegExp(`^${number}(?:[+-]${number})*$`).test(plain)) return NaN;
+  let total = 0;
+  for (const [, sign, term] of plain.matchAll(/([+-]?)([^+-]+)/g)) {
+    total += (sign === "-" ? -1 : 1) * Math.round(Number(term.replace(",", ".")) * 100);
+  }
+  return total < 0 ? NaN : total;
+}
 
 (() => {
   const root = document.querySelector("[data-handover]");
@@ -104,13 +124,12 @@
 
   const zero = (el) => FORMATS[el.dataset.format](0);
 
-  // «484667,19», «1 024 300», «733400 тг» → 48466719; пусто → null; мусор → NaN.
-  function parse(el) {
-    const text = el.textContent.replace(/[\s  ]|тг|₸/g, "").replace(",", ".");
-    if (text === "") return null;
-    const pattern = el.dataset.format === "count" ? /^\d+$/ : /^\d+(\.\d{1,2})?$/;
-    return pattern.test(text) ? Math.round(Number(text) * 100) : NaN;
-  }
+  const parse = (el) => handoverSum(el.textContent, el.dataset.format === "count");
+  const caretToEnd = (el) => {
+    const selection = window.getSelection();
+    selection?.selectAllChildren(el);
+    selection?.collapseToEnd();
+  };
 
   function evaluate(sheet) {
     const memo = new Map();
@@ -160,12 +179,17 @@
 
   const inputs = () => sheets.flatMap((sheet) => Array.from(sheet.querySelectorAll("[data-in]")));
   // Пример с сервера — то, что затирает ручной режим и возвращает выход из него.
-  const demoFields = () => root.querySelectorAll("[data-in][data-src], [data-calc], [data-check]");
+  const demoFields = () => root.querySelectorAll(
+    "[data-in][data-src], [data-in][data-sign], [data-calc], [data-check]",
+  );
 
   function clearSheets() {
     for (const el of inputs()) {
       el.classList.remove("is-invalid");
-      if (el.dataset.src !== undefined) el.textContent = el.dataset.zero !== undefined ? zero(el) : "";
+      delete el.dataset.formula;
+      if (el.dataset.src !== undefined || el.dataset.sign !== undefined) {
+        el.textContent = el.dataset.zero !== undefined ? zero(el) : "";
+      }
     }
     for (const sheet of sheets) evaluate(sheet);
   }
@@ -180,12 +204,12 @@
       manualToggle.textContent = on ? "Выйти из ручного режима" : "Ручной режим";
     }
     for (const el of inputs()) {
+      delete el.dataset.formula;
       if (on) {
         el.setAttribute("contenteditable", "plaintext-only");
         el.setAttribute("role", "textbox");
-        if (el.dataset.kind !== "text") el.setAttribute("inputmode", "decimal");
       } else {
-        for (const name of ["contenteditable", "role", "inputmode"]) el.removeAttribute(name);
+        for (const name of ["contenteditable", "role"]) el.removeAttribute(name);
         el.classList.remove("is-invalid");
       }
     }
@@ -208,20 +232,30 @@
     const sheet = event.target.closest("[data-handover-sheet]");
     if (manual && sheet) evaluate(sheet);
   });
-  // Вошли в поле с нулём по умолчанию — ноль стирается, вписывать поверх не надо.
+  // Вошли в поле: сложение — снова формулой, курсор в конце, чтобы дописать
+  // «+12»; ноль по умолчанию стирается — вписывать поверх не надо.
   root.addEventListener("focusin", (event) => {
     const el = event.target;
-    if (manual && el.dataset.zero !== undefined && parse(el) === 0) el.textContent = "";
+    if (!manual || el.dataset.in === undefined) return;
+    if (el.dataset.formula !== undefined) {
+      el.textContent = el.dataset.formula;
+      caretToEnd(el);
+    } else if (el.dataset.zero !== undefined && parse(el) === 0) el.textContent = "";
   });
   // Ушли из поля — сумма записывается как на бланке («484 667,19 тг»), мусор —
-  // красным, пустой возврат — снова нулём.
+  // красным, пустой возврат — снова нулём; формула сложения запоминается.
   root.addEventListener("focusout", (event) => {
     const el = event.target;
     if (!manual || el.dataset.in === undefined || el.dataset.kind === "text") return;
     const v = parse(el);
+    const typed = el.textContent.trim();
+    delete el.dataset.formula;
     el.classList.toggle("is-invalid", Number.isNaN(v));
     if (v === null && el.dataset.zero !== undefined) el.textContent = zero(el);
-    else if (v !== null && !Number.isNaN(v)) el.textContent = FORMATS[el.dataset.format](v);
+    else if (v !== null && !Number.isNaN(v)) {
+      if (/[+-]/.test(typed)) el.dataset.formula = typed;
+      el.textContent = FORMATS[el.dataset.format](v);
+    }
   });
   // Enter — к следующему полю, как Tab в Excel-образце (в примечании — тоже).
   root.addEventListener("keydown", (event) => {

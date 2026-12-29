@@ -1,7 +1,8 @@
 """Заливка ручного ввода кабинета (#971, находки О2-1 и О2-2 аудита 10.11).
 
 60 заявок-мусора не вытесняют срочную и эскалацию из сигнала ресепшена и менеджера
-(список пуша — `tests/test_push_flood.py`); поднятая по сроку остаётся у ресепшена;
+(список пуша — `tests/test_push_flood.py`); поднятая по сроку, напоминаниями гостя и заявка
+службы без сотрудников остаются у ресепшена;
 упёршийся срез виден в логе.
 21-я заявка вручную одной учётки за окно — 429 ERR-REQUESTS-011, у другой учётки свой
 счёт. «Отметить выезд» сверяет номер со списком номеров отеля (ERR-HOUSEKEEPING-008),
@@ -29,6 +30,7 @@ from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import entry_limits, signal
+from hospitality.staff_portal.signal import UnclaimedRequestView
 from hospitality.staff_portal.tests.conftest import (
     HOTEL_SLUG,
     PortalHotel,
@@ -167,6 +169,46 @@ async def test_flood_does_not_push_raised_request_out_of_reception_signal(
 
     [item] = [item for item in unclaimed if item.id == str(forgotten.id)]
     assert item.is_raised is True
+
+
+async def _reception_hears(tenant_id: uuid.UUID) -> dict[str, UnclaimedRequestView]:
+    with tenant_context(tenant_id):
+        audience = StaffAudience(
+            tenant_id=tenant_id, role_key=StaffRole.STAFF, service_keys=frozenset({"reception"})
+        )
+        return {item.id: item for item in (await signal.build_signal(audience)).unclaimed}
+
+
+async def test_flood_does_not_push_unstaffed_service_request_out_of_reception_signal(
+    portal_hotel: PortalHotel,
+) -> None:
+    """Заявка службы без сотрудников сразу зовёт ресепшен — и под свежим мусором (#1690)."""
+    tenant_id = portal_hotel.tenant_id
+    await _hotel_with_staff(tenant_id)
+    await _make_request(tenant_id, "якорь")  # служба уборки — для мусора `_flood`
+    pipe = await _make_request(
+        tenant_id, "течёт кран", category_key="maintenance", category_name="Инженерия"
+    )
+    await _flood(tenant_id)
+
+    assert str(pipe.id) in await _reception_hears(tenant_id)
+
+
+async def test_flood_does_not_push_guest_raised_request_out_of_reception_signal(
+    portal_hotel: PortalHotel,
+) -> None:
+    """Гость напомнил дважды — ресепшен слышит заявку и под свежим мусором (#1690)."""
+    tenant_id = portal_hotel.tenant_id
+    await _hotel_with_staff(tenant_id)
+    towels = await _make_request(tenant_id, "полотенца", room_number="410")
+    with tenant_context(tenant_id):
+        for _ in range(2):
+            await requests_api.record_guest_reminder(towels.id)
+    await _flood(tenant_id)
+
+    heard = await _reception_hears(tenant_id)
+
+    assert heard[str(towels.id)].is_guest_raised is True
 
 
 async def test_flagged_scan_puts_urgent_and_escalation_first(portal_hotel: PortalHotel) -> None:

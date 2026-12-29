@@ -4,15 +4,19 @@ spec 0108 §5)."""
 
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select, update
 
 from hospitality.modules.sales import api as sales_api
+from hospitality.modules.sales import retention
 from hospitality.modules.sales.group_models import SalesRoomingRow
 from hospitality.modules.sales.models import InquiryStatus, SalesInquiry
 from hospitality.modules.sales.tests.conftest import (
+    TIMEZONE,
     Hotel,
     configure,
     create,
@@ -21,6 +25,7 @@ from hospitality.modules.sales.tests.conftest import (
     rooms_inquiry,
 )
 from hospitality.modules.sales.tests.test_rooming import _csv, _d
+from hospitality.platform.config import TENANT_CONFIG_INVALID_ERROR_CODE
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
@@ -198,6 +203,87 @@ async def test_rooming_rows_leave_with_guest_data_term_and_on_erasure(hotel: Hot
         (sales_api.SCRUBBED_GUEST, None, None),
     ]
     assert (first.rooming_rows_deleted, second.rooming_rows_deleted, left) == (2, 0, 2)
+
+
+async def test_rooming_term_is_counted_in_hotel_days(hotel: Hotel) -> None:
+    """Час ночи отеля, в UTC ещё вчера: 91-й день после выезда — строки уходят, 90-й — ещё нет
+    (§9, #1761). Группа без дат, закрытая в брони, — по моменту закрытия."""
+    night = datetime.combine(hotel_today(), time(1), tzinfo=ZoneInfo(TIMEZONE))
+    booked: dict[str, Any] = {"status": InquiryStatus.TRANSFERRED}
+    dateless = {**booked, "check_in": None, "check_out": None}
+    ages: dict[str, dict[str, Any]] = {
+        "due": {"check_out": hotel_today() - timedelta(days=91)},
+        "last_day": {"check_out": hotel_today() - timedelta(days=90)},
+        "closed_due": {**dateless, "closed_at": night - timedelta(days=90, minutes=1)},
+        "closed_fresh": {**dateless, "closed_at": night - timedelta(days=90, minutes=-1)},
+    }
+    numbers: dict[str, int] = {}
+    for name, values in ages.items():
+        group = await create(hotel, rooms_inquiry(20))
+        numbers[name] = group.number
+        if "check_in" not in values:
+            values = {**values, "check_in": hotel_today() - timedelta(days=94)}
+        with tenant_context(hotel.tenant_id):
+            await sales_api.upload_rooming(hotel.rooms, group.id, _csv("Иванов;Иван;;;;;"))
+            async with session_scope() as session:
+                await session.execute(
+                    update(SalesInquiry).where(SalesInquiry.id == group.id).values(**values)
+                )
+    with tenant_context(hotel.tenant_id):
+        done = await sales_api.enforce_sales_retention(night.astimezone(UTC))
+        left = await sales_api.find_person(sales_api.PersonQuery(name="Иванов Иван"))
+    assert done.rooming_rows_deleted == 2
+    assert [row.inquiry_number for row in left.guest_rows] == [
+        numbers["last_day"],
+        numbers["closed_fresh"],
+    ]
+
+
+async def test_rooming_rows_leave_even_when_the_config_is_unreadable(
+    hotel: Hotel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Срок данных гостя — срок платформы: конфиг отеля не прочитан — граница по дню UTC, а
+    строки всё равно уходят (§5)."""
+    group = await create(hotel, rooms_inquiry(20))
+    day = utc_now().date()
+
+    async def unreadable(*_: object) -> None:
+        raise AppError(code=TENANT_CONFIG_INVALID_ERROR_CODE, message="drift", status_code=500)
+
+    with tenant_context(hotel.tenant_id):
+        await sales_api.upload_rooming(hotel.rooms, group.id, _csv("Иванов;Иван;;;;;"))
+        monkeypatch.setattr(retention, "load_tenant_config", unreadable)
+        removed = []
+        for age in (90, 91):
+            async with session_scope() as session:
+                dates = {
+                    "check_in": day - timedelta(days=94),
+                    "check_out": day - timedelta(days=age),
+                }
+                await session.execute(update(SalesInquiry).values(**dates))
+            noon = datetime.combine(day, time(12), tzinfo=UTC)
+            removed.append((await sales_api.enforce_sales_retention(noon)).rooming_rows_deleted)
+    assert removed == [0, 1]
+
+
+async def test_roommate_mention_goes_in_any_word_order_without_own_row(hotel: Hotel) -> None:
+    """«Стереть данные человека» снимает его упоминание соседом в любом порядке слов и с «е»
+    вместо «ё» — и в списке, где своей строки у него нет (docs/later, PR #1651)."""
+    group = await create(hotel, rooms_inquiry(20))
+    rows = _csv("Иванов;Иван;;;;Пётр  Петров;", "Сидоров;Олег;;;;петров петр;", "Ким;Анна;;;;;")
+    with tenant_context(hotel.tenant_id):
+        await sales_api.upload_rooming(hotel.rooms, group.id, rows)
+        query = sales_api.PersonQuery(name="Петров Пётр")
+        found = await sales_api.find_person(query)
+        assert found.guest_rows == []
+        await sales_api.erase_person(query, confirm=found.total)
+        card = await sales_api.get_group(hotel.rooms, group.id)
+    assert card.rooming is not None
+    assert [(row.last_name, row.roommate) for row in card.rooming.rows] == [
+        ("Иванов", None),
+        ("Сидоров", None),
+        ("Ким", None),
+    ]
 
 
 async def test_lost_group_list_and_sheet_texts_leave_with_the_feed(hotel: Hotel) -> None:

@@ -30,12 +30,14 @@
 Адрес · ИИК · БИК · Банк; затем Номер · Заезд · Выезд (дни отеля, `дд.мм.гггг`) — к какому
 проживанию акт, их бухгалтер не сопоставляет. Все ячейки — текст: БИН с ведущим нулём цел,
 значение «=…» из реквизитов гостя — строка, не формула. Лист «Контрагенты», имя файла —
-«Контрагенты для 1С 01.10.2026–29.10.2026.xlsx». Номер, заезд и выезд — приложение строки проживания:
-общий тип реквизитов контрагента их не несёт, и выгрузка раздела «Продажи» идёт без них
-([ADR-029](../adr/ADR-029-accounting-exchange-layer.md), п. 1; код — с первым PR слоя 1С).
+«Контрагенты для 1С 01.10.2026–29.10.2026.xlsx». Номер, заезд и выезд — приложение строки проживания
+(`CounterpartyStay`): общий тип реквизитов контрагента (`CounterpartyRequisites`) их не несёт, и
+выгрузка раздела «Продажи» идёт без них — колонки номера и дат у такой строки пусты
+([ADR-029](../adr/ADR-029-accounting-exchange-layer.md), п. 1; #1520).
 
-**Р-4. Порт, а не код в модуле** (FOUNDATION P-3, §8). `shared/ports/accounting.py` —
-`AccountingPort.export_counterparties(rows, *, period_from, period_to) -> ExportFile`;
+**Р-4. Порт, а не код в модуле** (FOUNDATION P-3, §8). Пакет `shared/ports/accounting/`,
+направление «документы» — `DocumentsAccounting.export_counterparties(rows, *, period_from,
+period_to) -> ExportFile` (ADR-029 п. 1);
 адаптеры — `integrations/accounting/`: `OneCXlsxAccountingAdapter` (Р-1, без сторонних
 библиотек — книга собирается `zipfile` и XML) и `FakeAccountingAdapter` (справочник «1С»
 в памяти по БИН/ИИН, файл — JSON той же таблицы). Composition root (`app.py`) кладёт

@@ -1,0 +1,20 @@
+/* Вкладка «Хвосты» передачи смены (spec 0103 §5, #1562): строка полей в ряд, хвост — карточкой
+   с рамкой, у выехавшего гостя — красная рамка и метка (templates/_handover_tails.html). */
+.handover-tails { display: grid; gap: 16px; }
+.ht-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.ht-cell { display: grid; gap: 4px; flex: 1 1 10rem; }
+.ht-rooms { flex: 0 1 7rem; }
+.ht-amount { flex: 0 1 9rem; }
+.ht-currency { flex: 0 1 6rem; }
+.ht-tail { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; margin-top: 12px; }
+.ht-red { border-color: var(--danger); }
+.ht-closed { color: var(--text-2); }
+.ht-head { font-size: 1.05rem; }
+.ht-tail .is-invalid { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.ht-text { margin: 6px 0; overflow-wrap: anywhere; }
+.ht-tag-red { font-size: var(--fs-sm); color: var(--danger); margin-left: 6px; }
+.ht-departed { font-weight: 600; }
+.ht-history { margin: 8px 0; padding-left: 1.2rem; font-size: var(--fs-sm); }
+.ht-more { margin-top: 8px; }
+.ht-more > label { display: grid; gap: 4px; margin-top: 8px; }
+.ht-more summary { cursor: pointer; color: var(--accent-text); }

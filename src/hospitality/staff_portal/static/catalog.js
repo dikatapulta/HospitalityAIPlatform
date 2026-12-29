@@ -455,20 +455,23 @@
   form.addEventListener("submit", async function (event) {
     event.preventDefault();
     if (!editing) return;
+    /* Форму могут закрыть (Escape, фон, «×») посреди await: closeDrawer()
+     * обнуляет editing, поэтому после await читаем только свою копию. */
+    var current = editing;
     var request = buildRequest();
     if (request.error) return showError(request.error);
     saveButton.disabled = true;
     var result = await send(request.path, request.body);
-    if (result.ok && editing.kind === "item" && photo && photo.pending()) {
+    if (result.ok && current.kind === "item" && photo && photo.pending()) {
       var label = saveButton.textContent;
       saveButton.textContent = "Загружаем фото…";
-      var photoResult = await photo.commit(editing.id || result.data.id);
+      var photoResult = await photo.commit(current.id || result.data.id);
       saveButton.textContent = label;
       if (!photoResult.ok) {
         /* Поля сохранены: форма остаётся открытой уже как «Изменить товар» —
          * повторное «Сохранить» отправит фото ещё раз, а не второй товар. */
         saveButton.disabled = false;
-        editing.id = editing.id || result.data.id;
+        current.id = current.id || result.data.id;
         title.textContent = "Изменить товар";
         saveButton.textContent = "Сохранить";
         showError("Товар сохранён, а фото — нет: " + failureText(photoResult));
@@ -477,8 +480,11 @@
       }
     }
     saveButton.disabled = false;
-    if (!result.ok) return showError(failureText(result));
-    closeDrawer();
+    if (!result.ok) {
+      /* Форму уже закрыли — ошибку некуда вписать, говорим тостом. */
+      return editing === current ? showError(failureText(result)) : toast(failureText(result));
+    }
+    if (editing === current) closeDrawer();
     toast(request.done);
     await refresh();
   });

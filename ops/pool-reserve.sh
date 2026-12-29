@@ -4,7 +4,9 @@
 # Шаг окна — docs/QUEUE.md, «Пул окон», шаг «Работа». Тесты — tests/test_pool_reserve.py.
 #
 # Номер — следующий за наибольшим занятым: в свежем origin/main, в голове каждого
-# открытого PR (черновики тоже) и в живых замках reserved-<вид>-<номер> других окон.
+# открытого PR (черновики тоже), в головах облачных веток `pool/cloud-*` (облачное окно
+# пушит файл с номером сразу, а PR из его ветки появляется в конце работы — #1535)
+# и в живых замках reserved-<вид>-<номер> других окон.
 # Открытые PR нужны потому, что окно уходит после ready и его замок снимается, а номер
 # живёт в PR до merge; замок закрывает только промежуток между reserve и push.
 # Два окна, посчитавшие одно и то же, разводит mkdir: проигравшее берёт следующий.
@@ -48,7 +50,7 @@ numbers_in() {
 }
 
 # Свежий main первой строкой (FETCH_HEAD хранит порядок ссылок командной строки), за ним
-# головы открытых PR — commit по одному на строку. Сбой gh или git — код 1: номер без них
+# головы открытых PR и облачных веток — commit по одному на строку. Сбой gh или git — код 1: номер без них
 # мог бы совпасть с номером из PR.
 open_heads() {
     local prs n refs=""
@@ -58,7 +60,7 @@ open_heads() {
         refs="$refs refs/pull/$n/head"
     done
     # shellcheck disable=SC2086 # refs — номера PR, проверены выше
-    git fetch -q origin main $refs 2>/dev/null || return 1
+    git fetch -q origin main $refs '+refs/heads/pool/cloud-*:refs/remotes/origin/pool/cloud-*' 2>/dev/null || return 1
     cut -f1 "$(git rev-parse --git-path FETCH_HEAD)"
 }
 
