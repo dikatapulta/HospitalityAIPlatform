@@ -9,7 +9,7 @@
 
 | Файл | Что даёт |
 | --- | --- |
-| `reviews.py` | Права (`has_access`: менеджер отеля или отметка `reviews_access`, суперадмин — нет; `require_section`, `require_settings` — 404), контексты двух страниц, надписи, `save_settings` (строка журнала той же транзакцией), пометка и кнопка «Сотрудников» (`team_note`, `team_actions`) |
+| `reviews.py` | Права (`has_access`: менеджер отеля, в том числе суперадмин, или отметка `reviews_access`; `require_section`, `require_settings` — 404), контексты двух страниц, надписи, `save_settings` (строка журнала той же транзакцией), пометка и кнопка «Сотрудников» (`team_note`, `team_actions`) |
 | `reviews_pages.py` | `GET …/reviews` — черновик; без отметки согласия — та же страница с «Раздел закрыт», 403; `GET …/reviews/settings` — «Настройки», менеджер |
 | `reviews_api.py` | `POST …/api/reviews/draft` (`{review, platform, rating, note, previous}`) — черновик от `ai/review_reply`; `POST …/api/reviews/settings` — настройки целиком, флаг раздела не трогается; `POST …/api/team/members/{user_id}/reviews-access` (`{access}`) — менеджер. Провайдер модели в тестах — `get_review_reply_provider` |
 | `templates/reviews.html`, `review_settings.html`, `_review_tabs.html` | Страницы и вкладки «Ответ» · «Настройки» (вкладки видит менеджер) |

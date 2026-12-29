@@ -4,9 +4,9 @@
 сотрудник правит, копирует и публикует сам (P-9): отсюда на площадку не уходит ничего и ничего
 не хранится. Страницы — `reviews_pages.py`, действия — `reviews_api.py`.
 
-Кому раздел открыт: менеджеру отеля — по уровню, остальным — с отметкой `reviews_access` на
-членстве, её ставит менеджер в «Сотрудниках» (`platform/staff_reviews_access.py`). Суперадмину
-раздела нет: ответ отеля — дело отеля, а не оператора. Поверх — отметка согласия на Anthropic
+Кому раздел открыт: менеджеру отеля — по уровню (суперадмину — тоже: он входит с ним), остальным —
+с отметкой `reviews_access` на членстве, её ставит менеджер в «Сотрудниках»
+(`platform/staff_reviews_access.py`). Поверх — отметка согласия на Anthropic
 (`ai_consent`, пункт 8 бланка): без неё черновик закрыт, а «Настройки» менеджеру — нет: из них
 модели ничего не уходит. Тексты — записи founder-review PR #1659 и этого PR.
 """
@@ -63,7 +63,8 @@ DRAFT_TEXTS: Final[dict[str, str]] = {
     "rating_none": "Не указана",
     "note": "Что уже сделано по жалобе",
     "note_hint": (
-        "Например: кондиционер починили в тот же день. Сам ИИ ничего не придумает и не пообещает"
+        "Например: кондиционер починили в тот же день. Сам ИИ ничего не придумает и не пообещает. "
+        "Имена уберите и здесь"
     ),
     "privacy": "Отзыв и ваша заметка уходят в ИИ Anthropic (США).",
     "run": "Написать ответ",
@@ -160,12 +161,12 @@ def model_set() -> bool:
 
 
 def is_manager(staff: StaffContext) -> bool:
-    """Менеджер отеля; суперадмин входит с тем же уровнем, но раздел не его."""
-    return staff.role_key is StaffRole.MANAGER and not staff.is_platform_admin
+    """Менеджер отеля; суперадмин входит с тем же уровнем (spec 0044 §2)."""
+    return staff.role_key is StaffRole.MANAGER
 
 
 def has_access(staff: StaffContext) -> bool:
-    return is_manager(staff) or (staff.reviews_access and not staff.is_platform_admin)
+    return is_manager(staff) or staff.reviews_access
 
 
 def nav_visible(staff: StaffContext) -> bool:

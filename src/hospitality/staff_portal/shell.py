@@ -24,8 +24,8 @@
 данные» (#740) — менеджеру и только на staging демо-отеля (`demo_data.nav_visible`).
 «Продажи» (spec 0098) — при `TenantConfig.sales_enabled` и только с отметкой доступа
 `sales_access` на членстве (`sales.py`). «Ответы на отзывы» (spec 0111) — при
-`TenantConfig.review_replies.enabled` менеджеру и с отметкой `reviews_access`, но не
-суперадмину (`reviews.py`). «Бюджеты» (spec 0093) — при
+`TenantConfig.review_replies.enabled` менеджеру и с отметкой `reviews_access`
+(`reviews.py`). «Бюджеты» (spec 0093) — при
 `TenantConfig.budgets_enabled` с отметкой `budget_access` или распорядителю подразделения:
 это база модуля, поэтому флаг (`budgets.nav_open`) передаёт вызывающий.
 Демо-ссылки «Наставник» и «Кодекс отеля» (#628) — всем, если задан адрес;

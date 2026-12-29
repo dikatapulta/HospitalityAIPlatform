@@ -1,7 +1,7 @@
 """Раздел «Ответы на отзывы» (spec 0111 §4, §6; #1658): права, черновик, настройки, доступ.
 
-Раздел выключен — 404 всем; включён — менеджеру и сотруднику с отметкой `reviews_access`,
-суперадмину — нет. Черновик — только с отметкой согласия на ИИ, проверка до модели; модели не
+Раздел выключен — 404 всем; включён — менеджеру, суперадмину и сотруднику с отметкой
+`reviews_access`. Черновик — только с отметкой согласия на ИИ, проверка до модели; модели не
 уходят имя и логин сотрудника. «Настройки» — менеджеру, флаг раздела они не трогают. Настройки
 одного отеля в запрос другого не попадают (P-4). Провайдер шлюза — Fake-адаптер (ADR-007).
 """
@@ -202,10 +202,10 @@ async def test_draft_is_signed_and_carries_no_employee(
     assert EMPLOYEE not in sent and staff_login not in sent
 
 
-async def test_section_is_closed_without_flag_mark_or_for_the_superadmin(
+async def test_section_is_closed_without_flag_or_mark(
     browser: AsyncClient, portal_hotel: PortalHotel
 ) -> None:
-    """Выключен — 404 и с отметкой; включён без отметки — 404; суперадмину — 404 всегда."""
+    """Выключен — 404 и с отметкой; включён без отметки — 404; суперадмин видит как менеджер."""
     await _hotel(portal_hotel.tenant_id, ReviewRepliesConfig(enabled=False))
     await _enter(browser, portal_hotel, access=True)
     assert (await browser.get(PAGE)).status_code == 404
@@ -220,10 +220,11 @@ async def test_section_is_closed_without_flag_mark_or_for_the_superadmin(
 
     browser.cookies.clear()
     await _superadmin_session(browser, portal_hotel)
-    assert f'href="{PAGE}"' not in (await browser.get(HOME)).text
+    assert f'href="{PAGE}"' in (await browser.get(HOME)).text
     for path in (PAGE, f"{PAGE}/settings"):
-        assert (await browser.get(path)).status_code == 404
-    assert (await _draft(browser)).status_code == 404
+        assert (await browser.get(path)).status_code == 200
+    await _hotel(portal_hotel.tenant_id, ReviewRepliesConfig(enabled=False))
+    assert (await browser.get(PAGE)).status_code == 404
     assert (await _save(browser, SETTINGS)).status_code == 404
 
 
