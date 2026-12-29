@@ -155,11 +155,11 @@
       });
       addBlocks(node, office.document.blocks || [], pictures);
       if (!office.document.blocks) node.append(make("p", "office-empty", office.empty));
-      root.style.setProperty("--memo-office-mark", JSON.stringify(office.paper_mark));
     } else {
       node.append.apply(node, book(office.document.sheets || [], office));
     }
     if (word && root.classList.contains("memo-paged")) node.dataset.printable = "";
+    node.dataset.paperMark = office.paper_mark;
     node.dataset.paperNote = sheet.note;
     return node;
   }
@@ -167,6 +167,10 @@
   function paper(node) {
     var asIs = node.dataset.paperNote === undefined || node.dataset.printable !== undefined;
     var copy = node.cloneNode(asIs);
+    /* Здесь, а не в fill: собранный лист страница помнит, а файлов в записке несколько. */
+    if (node.dataset.paperMark) {
+      root.style.setProperty("--memo-office-mark", JSON.stringify(node.dataset.paperMark));
+    }
     if (asIs) return copy;
     copy.className = "memo-file-sheet";
     [".memo-file-mark", ".memo-file-name"].forEach(function (part) {

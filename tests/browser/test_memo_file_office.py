@@ -113,6 +113,18 @@ def test_word_opens_as_text_and_prints_with_the_mark_on_every_page(tab: Tab, des
     _assert_closed(tab)
 
 
+def test_each_word_file_prints_with_its_own_mark(tab: Tab, desk: Live) -> None:
+    """Собранный лист страница помнит: после второго файла у первого — снова своя пометка."""
+    note: File = ("Записка.docx", office.docx(office.paragraph("Коротко")))
+    _, number = _open_card(tab, desk, note, LETTER)
+    for place in (1, 2, 1):
+        _show(tab, place, sheets=1)
+        for page in _paper(tab):
+            assert f"Приложение {place} к записке {number} · упрощённый вид" in _text(page)
+        tab.tap(CLOSE)
+        _assert_closed(tab)
+
+
 def test_word_is_not_printed_where_pages_cannot_carry_the_mark(tab: Tab, desk: Live) -> None:
     """Safari и Firefox (класса memo-paged нет): кнопки «Печать» нет, клавиши печатают причину."""
     _open_card(tab, desk, LETTER)

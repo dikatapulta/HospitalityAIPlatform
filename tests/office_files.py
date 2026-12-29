@@ -92,6 +92,11 @@ def docx(body: str, *, links: Links = (), parts: Mapping[str, str | bytes] | Non
     present = [link for link in named if f"word/{link[2]}" in parts]
     overrides = {"word/document.xml": "wordprocessingml.document.main"}
     overrides |= {f"word/{link[2]}": f"wordprocessingml.{link[1]}" for link in present}
+    overrides |= {
+        f"word/{target}": f"wordprocessingml.{kind}"
+        for _, kind, target in links
+        if kind in {"header", "footer", "footnotes", "comments"}
+    }
     return pack(
         {
             "[Content_Types].xml": _types(overrides),
@@ -217,7 +222,7 @@ def letter(extra: str = "") -> bytes:
                 + '<w:del w:id="1" w:author="А"><w:r><w:delText>5</w:delText></w:r></w:del>'
                 + f'<w:ins w:id="2" w:author="А">{run("30")}</w:ins>'
                 + run(" дней")
-                + '<w:r><w:footnoteReference w:id="7"/></w:r>'
+                + '<w:r><w:footnoteReference w:id="1"/></w:r>'
                 + '<w:r><w:commentReference w:id="0"/></w:r>'
                 + run("секрет", "<w:vanish/>")
             ),
@@ -237,6 +242,7 @@ def letter(extra: str = "") -> bytes:
             ("rIdH", "header", "header1.xml"),
             ("rIdF", "footer", "footer1.xml"),
             ("rIdFN", "footnotes", "footnotes.xml"),
+            ("rIdC", "comments", "comments.xml"),
         ],
         parts={
             "word/styles.xml": STYLES,
@@ -245,9 +251,17 @@ def letter(extra: str = "") -> bytes:
             "word/charts/chart1.xml": f'<c:chartSpace xmlns:c="{_OOXML}/drawingml/2006/chart"/>',
             "word/header1.xml": word_part("hdr", paragraph("ТОО «Пример»")),
             "word/footer1.xml": word_part("ftr", paragraph("Страница предложения")),
+            # Две служебные сноски — черта над сносками — Word пишет всегда.
             "word/footnotes.xml": word_part(
                 "footnotes",
-                f'<w:footnote w:id="7">{paragraph("банковских")}</w:footnote>',
+                '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p>'
+                '</w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r>'
+                "<w:continuationSeparator/></w:r></w:p></w:footnote>"
+                f'<w:footnote w:id="1">{paragraph("банковских")}</w:footnote>',
+            ),
+            "word/comments.xml": word_part(
+                "comments",
+                f'<w:comment w:id="0" w:author="А">{paragraph("уточнить")}</w:comment>',
             ),
         },
     )
