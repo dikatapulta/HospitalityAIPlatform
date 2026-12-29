@@ -203,6 +203,18 @@ async def test_nothing_changes_once_money_is_paid(
     assert not {memo_id for memo_id, _ in await _live(hotel)} & set(memos.values())
 
 
+async def test_money_paid_and_report_still_open(hotel: Hotel) -> None:
+    """Касса выдала снабжению наличные, авансового отчёта ещё нет: шаг открыт, а деньги уже ушли."""
+    await set_up(hotel)
+    memos = await approved(hotel)
+    paid = memos_api.DoneIntent(step_key="kassa", number="118")
+    assert (await mark(hotel, hotel.outsider, memos[SUPPLY], paid)).state is State.OPEN
+    for intent in (change(), CANCEL):
+        call = memos_api.begin_banquet_change(hotel.author, memos[SERVICE], intent)
+        assert await refusal(hotel, call) == PAYOUT_DONE
+    assert len(await _live(hotel)) == 3
+
+
 async def test_cancel_closes_everything_and_says_why(hotel: Hotel) -> None:
     """Утверждённая, на подписи и возвращённая: первую снимают, вторую отзывают, третья закрыта и
     так. Черновиков нет, причина видна участникам, заново на том же месте записку не завести."""
