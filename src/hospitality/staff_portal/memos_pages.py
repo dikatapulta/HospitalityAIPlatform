@@ -218,19 +218,24 @@ async def memo_attachment(
     include_in_schema=False,
 )
 async def memo_attachment_sheets(
-    request: Request, tenant_slug: str, memo_id: uuid.UUID, attachment_id: uuid.UUID
+    request: Request,
+    tenant_slug: str,
+    memo_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    view: bool = False,
 ) -> Response:
-    """Листы вложения для печати за запиской (§5.2, #1879) — тому же, кому и само вложение, и
-    только у отправленной записки; иначе ERR-MEMO-001. Ответ не кэшируется, в логе — id."""
+    """Листы вложения для печати за запиской (§5.2, #1879), с `?view=1` — для окна просмотра на
+    карточке (#1907) — тому же, кому и само вложение, и только у отправленной записки; иначе
+    ERR-MEMO-001. Ответ не кэшируется, в логе — id."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):
         return result
     await memos.require_section(result)
     attachment = await memos_api.read_attachment_to_print(result, memo_id, attachment_id)
-    answer = await memos_print_files.attachment_sheets(attachment)
+    answer = await memos_print_files.attachment_sheets(attachment, view=view)
     logger.info(
-        "staff.memo_attachment_printed",
+        "staff.memo_attachment_viewed" if view else "staff.memo_attachment_printed",
         memo_id=str(memo_id),
         attachment_id=str(attachment_id),
         user_id=str(result.user_id),
@@ -328,7 +333,10 @@ async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
         result, config, memo_id, is_signer=card["is_signer"], can_sign=card["actions"]["sign"]
     )
     context = {**beside, **card, "purchase_budget": strip}
-    return await _page_with_signatures(result, "memo_card.html", context)
+    page = await _page_with_signatures(result, "memo_card.html", context)
+    if card["attachments"] and card["attachments"]["sheets"]:  # листы файла в окне просмотра
+        page.headers["Content-Security-Policy"] = browser.SIGNATURE_AND_FILES_PAGE_CSP
+    return page
 
 
 @router.get(

@@ -132,6 +132,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_print.css", _CSS, "memo_print_css_version"),
     # Листы приложений за запиской (§5.2, #1879) — отдельно: memo_print.css едет и в архив месяца.
     ("memo_print_files.css", _CSS, "memo_print_files_css_version"),
+    # Сами листы — одни у печати и окна просмотра карточки (#1907): до memo_print_files.js
+    # и file_viewer.js.
+    ("memo_file_sheets.js", _JS, "memo_file_sheets_js_version"),
     ("memo_print_files.js", _JS, "memo_print_files_js_version"),
     ("memo_logo.js", _JS, "memo_logo_js_version"),
     # Знак отеля в кабинете и иконка приложения (spec 0115 §5): карточка экрана «Шаблоны».

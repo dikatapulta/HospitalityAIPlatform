@@ -1,9 +1,11 @@
-/* Листы приложений за запиской (spec 0077 §5.2, #1879; memo_print.html). Бумага и на экране, как
- * лист записки: чёрным по белому литералами мимо токенов — тёмная тема сюда не доходит. Файл
- * свой, а не memo_print.css: тот целиком едет в архив месяца, а приложений на его листе нет. */
+/* Листы приложений (spec 0077 §5.2): за запиской на странице печати (#1879, memo_print.html — класс
+ * memo-with-files на <html>) и по одному файлу в окне просмотра карточки (#1907, _file_viewer.html —
+ * memo-file-only). Бумага и на экране, как лист записки: чёрным по белому литералами мимо токенов —
+ * тёмная тема сюда не доходит. Файл свой, а не memo_print.css: тот целиком едет в архив месяца, а
+ * приложений на его листе нет. */
 .memo-print-status { margin: 0; font-weight: 600; }
-.memo-files { display: none; }
-.memo-with-files .memo-files { display: block; }
+.memo-file-set { display: none; }
+.memo-with-files .memo-file-set { display: block; }
 
 .memo-file-sheet {
   box-sizing: border-box; width: 100%; max-width: 210mm; margin: 16px auto 0; padding: 8mm 10mm 8mm 15mm;
@@ -33,19 +35,33 @@
    * лист приложения ложился на её последнюю страницу и разрезался, а альбомный верстался
    * по книжной ширине. */
   .memo-with-files .page:has(.memo-paper) { display: block; }
-  .memo-with-files .page:has(.memo-paper) > .memo-files { display: block !important; }
+  .memo-with-files .page:has(.memo-paper) > .memo-file-set { display: block !important; }
   .memo-file-sheet {
     max-width: none; margin: 0; padding: 8mm 10mm 0 15mm; border: 0;
     break-before: page; break-inside: avoid;
   }
   .memo-file-image { max-height: 250mm; }
-  .memo-with-files.memo-paged .memo-paper-running { display: none; }
+  .memo-with-files.memo-paged .memo-paper-running, .memo-file-only .memo-paper-running { display: none; }
   /* Нижнее поле листа здесь — у страницы: своё, не влезшее, дало бы пустую страницу. */
   .memo-with-files.memo-paged .memo-paper { padding-bottom: 0; }
   .memo-paged .memo-file-wide .memo-file-image { max-height: 166mm; }
+
+  /* Окно просмотра: на бумаге только листы его файла, ни карточки, ни самого окна. */
+  .memo-file-only, .memo-file-only body { min-height: 0; overflow: visible; background: #fff; color: #000; }
+  .memo-file-only .page { display: block; max-width: none; margin: 0; padding: 0; }
+  .memo-file-only .page > :not(.memo-file-set) { display: none !important; }
+  .memo-file-only .memo-file-set { display: block; }
+  /* Без memo-paged номер записки стоит в самом листе, у нижнего края: строка fixed учитывает
+   * прокрутку, а карточка под окном почти всегда прокручена до вложений — номер пропадал бы. */
+  .memo-file-only:not(.memo-paged) .memo-file-sheet { display: flex; flex-direction: column; min-height: 270mm; }
+  .memo-file-only:not(.memo-paged) .memo-file-image { flex: none; max-height: 244mm; }
+  .memo-file-only:not(.memo-paged) .memo-file-sheet::after {
+    content: var(--memo-running); margin-top: auto; padding-top: 2mm; font-size: 8pt; line-height: 1.2; text-align: right;
+  }
 }
-.memo-with-files.memo-paged body:has(.memo-paper) { page: memo-set; }
-.memo-with-files.memo-paged .memo-file-wide { page: memo-set-wide; }
+.memo-file-only body { page: memo; }
+.memo-with-files.memo-paged body:has(.memo-paper), .memo-file-only.memo-paged body { page: memo-set; }
+.memo-with-files.memo-paged .memo-file-wide, .memo-file-only.memo-paged .memo-file-wide { page: memo-set-wide; }
 @page memo-set {
   size: A4; margin: 0 0 16mm;
   @bottom-right {

@@ -22,6 +22,20 @@ html:has(.file-viewer[open]) { overflow: hidden; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .file-viewer-bar .app-icon-btn { width: 48px; height: 48px; background: rgba(244, 248, 252, 0.14); color: inherit; }
+/* Листы файла записки (#1907; сами листы — memo_print_files.css): одна под другой, с прокруткой. */
+.file-viewer-action {
+  flex: none; display: grid; place-items: center; min-height: 48px; padding: 0 14px; border: 0; border-radius: 14px;
+  background: rgba(244, 248, 252, 0.14); color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.file-viewer-action[hidden] { display: none; }
+.file-viewer-pages { flex: 1 1 auto; align-self: stretch; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.file-viewer-pages .memo-file-sheet:first-child { margin-top: 0; }
+@media (max-width: 640px) {
+  .file-viewer:has(.file-viewer-pages:not([hidden])) {
+    padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+  }
+  .file-viewer-action { padding: 0 10px; }
+}
 .file-viewer-photo { max-width: 100%; min-height: 0; max-height: 100%; }
 .file-viewer-file { display: grid; gap: 16px; justify-items: center; max-width: 420px; }
 .file-viewer-file p, .file-viewer-status { margin: 0; max-width: 420px; text-align: center; }

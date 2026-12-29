@@ -14,8 +14,9 @@
 Данные — `MemoCard.attachments` модуля (сумма от байтов хранилища) и `AttachedFile` —
 строка, только что прикреплённая (`memos_attachments_api`). Файл открывает маршрут
 `memos_pages.memo_attachment` (`files.file_response`): фото — просмотром, PDF, Word
-и Excel — скачиванием; на странице — окном просмотра `_file_viewer.html` (#1782).
-Кто видит файл — модуль, как карточку.
+и Excel — скачиванием; на странице — окном просмотра `_file_viewer.html` (#1782), у отправленной
+записки фото и PDF — листами с пометкой, «Печать» и «Скачать» (#1907; тексты — запись
+founder-review PR задачи). Кто видит файл — модуль, как карточку.
 """
 
 from __future__ import annotations
@@ -47,6 +48,9 @@ REMOVE: Final = "Убрать"
 DRAFT_TITLE: Final = "Вложения"
 CARD_TITLE: Final = "Вложения ({count})"
 SIGN_HINT: Final = "Перед подписью откройте вложения — подпись ставится и под ними."
+SHEETS_PRINT: Final = "Печать"
+SHEETS_DOWNLOAD: Final = "Скачать"
+SHEETS_PREPARING: Final = "Готовим страницы…"
 MONEY_LABEL: Final = "Денежная записка — возврат, оплата, комиссионные"
 MONEY_HINT: Final = (
     "Приложите основание — например, акт сверки, письмо заказчика или акт о проведённом "
@@ -72,8 +76,9 @@ ACCEPT: Final = ",".join(
         XLSX_CONTENT_TYPE,
     )
 )
+PDF_TYPE: Final = "application/pdf"
 _KINDS: Final = {
-    "application/pdf": "PDF",
+    PDF_TYPE: "PDF",
     DOCX_CONTENT_TYPE: "Word",
     XLSX_CONTENT_TYPE: "Excel",
 }
@@ -93,6 +98,11 @@ def kind_text(content_type: str) -> str:
 
 def file_href(staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID) -> str:
     return f"{base_path(staff.tenant_slug)}/{memo_id}/attachments/{attachment_id}"
+
+
+def sheets_href(staff: StaffContext, memo_id: uuid.UUID, attachment_id: uuid.UUID) -> str:
+    """Листы вложения картинками с пометкой — у печати и окна просмотра маршрут один."""
+    return f"{file_href(staff, memo_id, attachment_id)}/sheets"
 
 
 def file_row(
@@ -149,14 +159,38 @@ def draft_block(
 
 def card_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] | None:
     """«Вложения (n)» на карточке — каждому, кто её видит (ознакомляемому тоже); у записки
-    без вложений блока нет."""
+    без вложений блока нет. `sheets` — тексты окна с листами (#1907): у черновика нет номера
+    для пометки, и окно у него прежнее."""
     if not card.attachments:
         return None
     return {
         "title": CARD_TITLE.format(count=len(card.attachments)),
-        "rows": [file_row(staff, card.id, item) for item in card.attachments],
+        "rows": [_card_row(staff, card, item) for item in card.attachments],
         "sign_hint": SIGN_HINT,
+        "sheets": (
+            {
+                "print": SHEETS_PRINT,
+                "download": SHEETS_DOWNLOAD,
+                "preparing": SHEETS_PREPARING,
+                "running": texts.PRINT_HEADING.format(
+                    kind=texts.KIND[card.kind], number=card.number
+                ),
+            }
+            if card.number
+            else None
+        ),
     }
+
+
+def _card_row(
+    staff: StaffContext, card: memos_api.MemoCard, attachment: memos_api.MemoAttachmentRead
+) -> dict[str, str]:
+    """Строка карточки: у фото и PDF отправленной записки — ещё адрес листов (`sheets`)."""
+    row = file_row(staff, card.id, attachment)
+    shown = attachment.content_type.startswith("image/") or attachment.content_type == PDF_TYPE
+    if card.number and shown:
+        row["sheets"] = f"{sheets_href(staff, card.id, attachment.id)}?view=1"
+    return row
 
 
 def content_changed_text(card: memos_api.MemoCard) -> str:

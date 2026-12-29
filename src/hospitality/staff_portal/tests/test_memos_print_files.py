@@ -1,8 +1,10 @@
-"""Печать записки вместе с приложениями и скрепка в реестре (spec 0077 §5.2, §12; #1879).
+"""Печать записки вместе с приложениями, файл листами на карточке (#1907) и скрепка в реестре
+(spec 0077 §5.2, §12; #1879).
 
 Листы собирает сервер: порядок, отметка «Приложение 1 к записке … · лист 2 из 3», причина
 вместо файла, который здесь не печатается. Как их печатает браузер — `tests/browser/
-test_memo_print_files.py`; отказы самого разбора PDF — `tests/test_file_pages.py`.
+test_memo_print_files.py`, окно просмотра — `test_memo_file_sheets.py` там же; отказы самого
+разбора PDF — `tests/test_file_pages.py`.
 """
 
 # ruff: noqa: F811
@@ -144,6 +146,73 @@ async def test_pdf_that_cannot_be_printed_leaves_a_sheet_with_the_reason(
         assert sheet["image"] is None and sheet["note"] and reason in sheet["note"]
 
 
+async def test_window_shows_the_same_sheets_and_its_own_reasons(
+    stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_file_storage: FileStoragePort
+) -> None:
+    """`?view=1` (#1907): листы те же, что у печати, а причина — без «положите за этим листом»:
+    в окне этого листа нет, есть «Скачать»."""
+    over = MAX_PRINT_PAGES + 1
+    _, _, hrefs = await _sent(
+        stand,
+        portal_hotel,
+        (make_pdf(2, landscape=(2,)), "счёт.pdf", PDF_TYPE),
+        (make_pdf(password="1234"), "пароль.pdf", PDF_TYPE),
+        (b"%PDF-1.4\n% broken\n", "битый.pdf", PDF_TYPE),
+        (make_pdf(over), "договор.pdf", PDF_TYPE),
+        (make_docx(), "Письмо.docx", DOCX_CONTENT_TYPE),
+    )
+    signer = stand["signer"]
+    assert await _sheets(signer, f"{hrefs[0]}?view=1") == await _sheets(signer, hrefs[0])
+    reasons = ("закрыт паролем", "повреждён", f"{over} страница", "Файл Word")
+    for href, reason in zip(hrefs[1:], reasons, strict=True):
+        [shown] = await _sheets(signer, f"{href}?view=1")
+        [printed] = await _sheets(signer, href)
+        assert shown["image"] is None and shown["note"] and reason in shown["note"]
+        assert "Скачайте" in shown["note"] and "лист" not in shown["note"]
+        assert {**shown, "note": None} == {**printed, "note": None}
+
+
+async def test_card_opens_photo_and_pdf_as_sheets_and_the_draft_does_not(
+    stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_file_storage: FileStoragePort
+) -> None:
+    """Адрес листов — у фото и PDF отправленной записки; Word скачивается, у черновика номера для
+    пометки нет, и окно у него прежнее."""
+    signer, boss = await _stand(stand, portal_hotel)
+    author = stand["author"]
+    memo_id = await _draft(author, boss, [signer])
+    for data, name, content_type in (
+        (make_pdf(), "счёт.pdf", PDF_TYPE),
+        (make_png(), "фото.png", "image/png"),
+        (make_docx(), "Письмо.docx", DOCX_CONTENT_TYPE),
+    ):
+        await _upload(author, memo_id, data, name, content_type)
+    for path in (memo_id, f"{memo_id}/edit"):
+        draft = await author.get(f"{MEMOS}/{path}")
+        assert draft.status_code == 200 and "data-file-viewer" in draft.text
+        for absent in ("data-sheets-href", "data-viewer-print", "data-viewer-download"):
+            assert absent not in draft.text
+        assert "blob:" not in draft.headers["content-security-policy"]
+
+    assert await _confirmed(author, memo_id, {"kind": "send"}) == "signing"
+    card = await stand["signer"].get(f"{MEMOS}/{memo_id}")
+    links = re.findall(
+        r'data-file-view="(\w+)"(?: data-sheets-href="([^"]+)")?>([^<]+)<', card.text
+    )
+    assert [(view, name) for view, _, name in links] == [
+        ("file", "счёт.pdf"),
+        ("photo", "фото.webp"),
+        ("file", "Письмо.docx"),
+    ]
+    pdf, photo, word = (href for _, href, _ in links)
+    assert not word
+    for href in (pdf, photo):
+        assert href.endswith("/sheets?view=1")
+        assert (await _sheets(stand["signer"], href))[0]["image"]
+    for shown in ("Печать</button>", "Скачать</a>", "Готовим страницы…"):
+        assert shown in card.text
+    assert "img-src 'self' blob: data:" in card.headers["content-security-policy"]
+
+
 async def test_sheets_go_only_to_those_who_see_the_memo(
     stand: dict[str, AsyncClient], portal_hotel: PortalHotel, fake_file_storage: FileStoragePort
 ) -> None:
@@ -153,15 +222,18 @@ async def test_sheets_go_only_to_those_who_see_the_memo(
         stand, portal_hotel, (make_pdf(), "Секретный счёт.pdf", PDF_TYPE)
     )
     for who in ("stranger", "boss"):
-        refused = await stand[who].get(href)
-        assert refused.status_code == 404
-        assert refused.json()["error"]["code"] == "ERR-MEMO-001"
+        for address in (href, f"{href}?view=1"):
+            refused = await stand[who].get(address)
+            assert refused.status_code == 404
+            assert refused.json()["error"]["code"] == "ERR-MEMO-001"
     other = href.replace(memo_id, str(uuid.uuid4()))
     assert (await stand["author"].get(other)).status_code == 404
     with capture_logs() as logs:
         await _sheets(stand["author"], href)
-    [line] = [line for line in logs if line["event"] == "staff.memo_attachment_printed"]
-    assert (line["memo_id"], line["sheets"]) == (memo_id, 1)
+        await _sheets(stand["author"], f"{href}?view=1")
+    for name in ("staff.memo_attachment_printed", "staff.memo_attachment_viewed"):
+        [line] = [line for line in logs if line["event"] == name]
+        assert (line["memo_id"], line["sheets"]) == (memo_id, 1)
     assert "Секретный" not in str(logs)
 
 
@@ -178,9 +250,10 @@ async def test_dead_sandbox_stops_the_print(
         raise SandboxFailedError("no interpreter")
 
     monkeypatch.setattr(memos_print_files, "render_pages_isolated", dead)
-    response = await stand["author"].get(href)
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "ERR-FILES-006"
+    for address in (href, f"{href}?view=1"):
+        response = await stand["author"].get(address)
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "ERR-FILES-006"
 
 
 async def test_print_page_offers_both_prints_only_with_attachments(
@@ -232,5 +305,6 @@ async def test_register_shows_the_clip_with_one_query_for_the_list(
 
 def test_texts_name_the_files_that_are_not_printed() -> None:
     assert set(memos_print_files.PROBLEM_NOTES) == set(PagesProblem)
+    assert set(memos_print_files.VIEW_NOTES) == set(PagesProblem)
     assert str(MAX_PRINT_PAGES) in memos_print_files.PROBLEM_NOTES[PagesProblem.TOO_MANY]
     assert memos_api.MAX_ATTACHMENTS == 5

@@ -55,7 +55,7 @@ guest_identity_id NULL, created_at`. `guest_identity_id` без FK — ядро 
 откроется). Расширение имени и `Content-Type` клиента не читаются. Проверка идёт в дочернем
 процессе (`platform/file_sandbox.py`, FOUNDATION §11, ADR-022): пустое окружение, лимиты памяти и
 CPU, таймаут 30 с (истёк — ERR-FILES-001), не больше двух одновременно; ребёнок умер без ответа —
-ERR-FILES-006. Там же, по одному файлу, страницы PDF становятся картинками для печати вложения записки — предел
+ERR-FILES-006. Там же, по одному файлу, страницы PDF становятся картинками для печати и просмотра вложения записки — предел
 страниц и причины отказа в [spec 0077](0077-staff-memos.md) §5.2.
 
 | Назначение | Типы | Картинка → WebP, сторона ≤ | Срок |
@@ -96,7 +96,8 @@ ERR-FILES-006. Там же, по одному файлу, страницы PDF �
 `file_response`: `X-Content-Type-Options: nosniff` и `Content-Security-Policy: default-src 'none';
 sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с именем (RFC 6266, UTF-8);
 картинки — без него, на страницах — `<img>` своим маршрутом направления с проверкой тенанта и
-права. `guest_document`, `memo_demand` и `memo_attachment` — `Cache-Control: no-store`, остальное —
+права. Вложение отправленной записки карточка показывает картинками страниц
+([spec 0077](0077-staff-memos.md) §5.2, #1907): сам PDF браузер кабинета не открывает. `guest_document`, `memo_demand` и `memo_attachment` — `Cache-Control: no-store`, остальное —
 `private, max-age=3600`.
 
 ## 6. Ретеншн
@@ -114,7 +115,8 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
   `file_encryption_key_missing` (005). ERROR на пути запроса уносит тело запроса — файл — в
   Sentry, пока открыт #433. `original_name` в логи не пишется (PII).
 - Негодный `FILE_ENCRYPTION_KEY` валит старт в preflight; значение в сообщение не попадает.
-- Метрика `file_operations_total{operation, outcome, reason}`; `operation="print"` — листы вложения записки.
+- Метрика `file_operations_total{operation, outcome, reason}`; `operation="print"` и `"view"` — листы вложения
+  записки: печать с приложениями и окно просмотра.
 - `/health/ready` — проверка `file_storage` (том на месте и доступен на запись).
 - Коды `ERR-FILES-001…008` — [errors.md](../runbooks/errors.md) (007 и 008 — антивирус, spec 0075).
 
@@ -150,5 +152,6 @@ sandbox` на всё; PDF, DOCX и XLSX — `Content-Disposition: attachment` с
 
 ## Не входит
 
-S3-адаптер; антивирус ([spec 0075](0075-guest-file-antivirus.md)); просмотр PDF в кабинете; приём файлов из Telegram (#82); экраны загрузки и
+S3-адаптер; антивирус ([spec 0075](0075-guest-file-antivirus.md)); просмотр PDF в кабинете, кроме вложений отправленной записки
+(#1907); приём файлов из Telegram (#82); экраны загрузки и
 маршруты выдачи — у направлений (#418, #493).
