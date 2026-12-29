@@ -396,6 +396,10 @@
       /* Доступ к «Продажам» (spec 0098 §9) — менеджер отеля; пустое значение — снять. */
       act("/members/" + button.dataset.userId + "/sales-access",
         { access: button.dataset.access }, button.dataset.confirm);
+    } else if (button.dataset.action === "reviews-access") {
+      /* Доступ к «Ответам на отзывы» (spec 0111 §4) — менеджер отеля; пустое значение — снять. */
+      act("/members/" + button.dataset.userId + "/reviews-access",
+        { access: button.dataset.access === "on" }, button.dataset.confirm);
     }
   });
 

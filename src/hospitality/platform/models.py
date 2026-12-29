@@ -197,6 +197,9 @@ class AiRecipient(enum.StrEnum):
     # данных, а не новый получатель ИИ: речь распознаёт сервер отеля, за границу звук идёт
     # только транзитом через Cloudflare, как весь кабинет. От отметок ИИ не зависит.
     VOICE = "voice"
+    # «Ответы на отзывы» (spec 0111 §4): тоже Anthropic, но свой пункт 8 бланка, как у
+    # `ANTHROPIC_SALES`. Без «s» на конце — предел колонки VARCHAR(16).
+    ANTHROPIC_REVIEWS = "anthropic_review"
 
     @classmethod
     def known(cls, values: Iterable[str]) -> frozenset[AiRecipient]:
@@ -364,6 +367,9 @@ class TenantMembership(Base):
     # Доступ к табелю (spec 0096 §8): значение `TimesheetAccess` или None — раздела нет.
     # Ставит только суперадмин (`staff_timesheet_access`); уровень прав на табель не даёт.
     timesheet_access: Mapped[str | None] = mapped_column(String(16))
+    # «Ответы на отзывы» (spec 0111 §4): раздел открыт сотруднику. Ставит менеджер отеля
+    # (`staff_reviews_access`), как доступ к «Продажам». Умолчание в БД — ради отката.
+    reviews_access: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Учётку стёрли только в этом отеле (ADR-008 §1, ревизия 23.12.2026, #162): у неё есть
     # действующее членство в другом. Строки нет в «Сотрудниках», от этого момента проход
     # ретеншна считает срок отеля (spec 0105 §2.2). Стёртую целиком метит `users.erased_at`.
@@ -622,6 +628,11 @@ class StaffAction(enum.StrEnum):
     SALES_EXPORT_FINANCE = "sales_export_finance"
     # «Показать данные» анкеты до заезда (spec 0104 §5): «Что» — бронь; самих данных нет.
     PREARRIVAL_DOCUMENT_SHOWN = "prearrival_document_shown"
+    # Доступ к «Ответам на отзывы» (spec 0111 §4) даёт и снимает менеджер: чья учётка —
+    # `subject_user_id`. Настройки раздела (подпись, запреты, образцы) — «Что» пусто.
+    REVIEWS_ACCESS_SET = "reviews_access_set"
+    REVIEWS_ACCESS_REMOVED = "reviews_access_removed"
+    REVIEW_SETTINGS_SAVED = "review_settings_saved"
 
 
 _staff_action_column_type = Enum(

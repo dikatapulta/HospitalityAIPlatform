@@ -205,6 +205,9 @@ class StaffContext(StaffAudience):
     # Отметка доступа к табелю (spec 0096 §8) — с членством; None — раздела нет. У суперадмина
     # её нет никогда: он настраивает источник, а не читает табель.
     timesheet_access: TimesheetAccess | None = None
+    # Отметка доступа к «Ответам на отзывы» (spec 0111 §4) — с членством; менеджеру раздел
+    # открыт и без неё.
+    reviews_access: bool = False
     # С какого момента человек в этом отеле — членство, а не учётка: по нему Welcome-тренинг
     # узнаёт новичка (spec 0118 §5). None — контекст собран не из базы.
     joined_at: datetime | None = None
@@ -624,6 +627,7 @@ async def load_staff_context(active: ActiveStaffUser, tenant_slug: str) -> Staff
         timesheet_access=None
         if active.is_platform_admin
         else TimesheetAccess.parse(membership.timesheet_access),
+        reviews_access=membership.reviews_access,
         joined_at=membership.created_at,
     )
 

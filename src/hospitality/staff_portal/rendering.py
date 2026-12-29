@@ -178,6 +178,10 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("sales.js", _JS, "sales_js_version"),
     # «Предложить ответ» в карточке запроса (spec 0098 §7, #1517) — после sales.js.
     ("sales_draft.js", _JS, "sales_draft_js_version"),
+    # «Ответы на отзывы» (spec 0111 §4, #1658): черновик и вкладка «Настройки».
+    ("reviews.css", _CSS, "reviews_css_version"),
+    ("reviews.js", _JS, "reviews_js_version"),
+    ("review_settings.js", _JS, "review_settings_js_version"),
     # Шапка шаблона — `sales_api.TEMPLATE_HEADERS`; сверяет тест `test_sales_group_pages.py`.
     ("sales-rooming-template.xlsx", _XLSX, "sales_rooming_template_version"),
     # «Вид гостевого чата» (spec 0066 §6): варианты, предпросмотр, загрузка знака.

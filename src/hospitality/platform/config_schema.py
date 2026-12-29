@@ -50,6 +50,7 @@ from hospitality.platform.memo_routes_config import (
 )
 from hospitality.platform.prearrival_config import PrearrivalConfig
 from hospitality.platform.request_config import RequestSettings
+from hospitality.platform.review_replies_config import ReviewRepliesConfig
 from hospitality.platform.room_service_config import RoomServiceCatalogConfig, RoomServiceConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import ServiceQuota, ensure_unique_quota_keys
@@ -328,6 +329,10 @@ class TenantConfig(RequestSettings):
     # `shift_handover_config.py`. В профиле отеля полей нет — онбординг переносит блок
     # (класс #177). Аддитивно → версия 1 (§6).
     shift_handover: ShiftHandoverConfig = Field(default_factory=ShiftHandoverConfig)
+    # «Ответы на отзывы» площадок (spec 0111 §4): `enabled` — флаг раздела, ставит суперадмин на
+    # «Разделах отеля»; подпись, запреты, образцы и контакт — менеджер (`review_replies_config.py`).
+    # В профиле отеля поля нет — онбординг переносит блок (класс #177). Аддитивно → версия 1 (§6).
+    review_replies: ReviewRepliesConfig = Field(default_factory=ReviewRepliesConfig)
 
     @field_validator("cabinet_sections")
     @classmethod

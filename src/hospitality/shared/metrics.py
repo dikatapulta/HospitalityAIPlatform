@@ -547,6 +547,12 @@ staff_help_questions_total = Counter(
     "ответ модели не прошёл схему",
     labelnames=("tenant_id", "outcome"),
 )
+review_reply_drafts_total = Counter(
+    "review_reply_drafts_total",
+    "Черновики ответов на отзывы площадок (spec 0111 §4): platform — площадка; outcome — ok | "
+    "error — шлюз отказал, ответ пустой или длиннее предела площадки",
+    labelnames=("tenant_id", "platform", "outcome"),
+)
 staff_problem_reports_total = Counter(
     "staff_problem_reports_total",
     "Сообщения сотрудников «Сообщить о проблеме» в кабинете (spec 0097): записанные строки",
@@ -941,6 +947,18 @@ def record_staff_help_question(outcome: str) -> None:
     tenant_id = current_tenant_id_or_none()
     tenant_label = str(tenant_id) if tenant_id is not None else "none"
     staff_help_questions_total.labels(tenant_id=tenant_label, outcome=outcome).inc()
+
+
+def record_review_reply_draft(platform: str, outcome: str) -> None:
+    """Учесть черновик ответа на отзыв (зовёт ai/review_reply, spec 0111 §4).
+
+    Тенант — из контекста (P-4), как ``record_staff_help_question``.
+    """
+    tenant_id = current_tenant_id_or_none()
+    tenant_label = str(tenant_id) if tenant_id is not None else "none"
+    review_reply_drafts_total.labels(
+        tenant_id=tenant_label, platform=platform, outcome=outcome
+    ).inc()
 
 
 def record_staff_problem_report() -> None:

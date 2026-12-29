@@ -4,10 +4,11 @@
 АВР (`documents`, spec 0049 Р-13), помощник 3D-витрины (`showroom`, spec 0069
 §2.3), «Предложить идею» с интервью служб (`ideas`, spec 0071 §7), «Оформить»
 служебной записки (`memos`, spec 0077 §7), помощник кабинета персонала (`staff_help`,
-spec 0094 §5) и умения «Продаж» (`sales`, ADR-030: черновик ответа клиенту, spec 0098 §7)
+spec 0094 §5), умения «Продаж» (`sales`, ADR-030: черновик ответа клиенту, spec 0098 §7) и
+черновик ответа на отзыв с площадки (`reviews`, spec 0111 §4)
 ходят к модели через одну дверь, но платят из разных кошельков: обучение персонала, поток
-фото, анонимные посетители витрины, долгие интервью, оформление записок, вопросы о кабинете
-или письма отдела продаж не вправе съесть бюджет гостя, и наоборот.
+фото, анонимные посетители витрины, долгие интервью, оформление записок, вопросы о кабинете,
+письма отдела продаж или ответы на отзывы не вправе съесть бюджет гостя, и наоборот.
 Назначение — поле запроса (`LlmRequest.purpose`, умолчание `"guest"`); здесь — таблица
 «назначение → модель и бюджет».
 
@@ -29,7 +30,15 @@ from hospitality.shared.logging import get_logger
 logger = get_logger(module=__name__)
 
 LlmPurpose = Literal[
-    "guest", "mentor", "documents", "showroom", "ideas", "memos", "staff_help", "sales"
+    "guest",
+    "mentor",
+    "documents",
+    "showroom",
+    "ideas",
+    "memos",
+    "staff_help",
+    "sales",
+    "reviews",
 ]
 
 # Каталог ошибок (docs/runbooks/errors.md, R-8).
@@ -89,6 +98,11 @@ def purpose_settings(purpose: LlmPurpose, settings: Settings) -> PurposeSettings
             return PurposeSettings(
                 model=settings.llm_model_sales,
                 daily_budget_usd=Decimal(str(settings.llm_sales_daily_budget_usd)),
+            )
+        case "reviews":
+            return PurposeSettings(
+                model=settings.llm_model_reviews,
+                daily_budget_usd=Decimal(str(settings.llm_reviews_daily_budget_usd)),
             )
         case _:
             assert_never(purpose)

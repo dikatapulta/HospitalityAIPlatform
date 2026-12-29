@@ -37,6 +37,7 @@
 | «Предложить идею» — все вкладки | `anthropic` |
 | «Оформить» в служебной записке (spec 0077, PR 6) | `anthropic` |
 | «Предложить ответ» в карточке запроса «Продаж» ([spec 0098](0098-sales-core.md) §7, #1517) — свой пункт 6 бланка | `anthropic_sales` |
+| «Ответы на отзывы» ([spec 0111](0111-review-replies.md) §4, #1658) — свой пункт 8 бланка | `anthropic_review` |
 
 Получатель раздела задан текстом согласия, а не `LLM_MODEL_*`: перевод раздела к другому провайдеру —
 новый бланк и сброс отметок этого получателя, то есть отдельная задача.
@@ -47,7 +48,8 @@
 самоблокировки она не даёт. Строка суперадмина отметок не имеет (ERR-AUTH-013, spec 0044 §2), и
 проверка его не держит: суперадмин — сам оператор, не работник отеля. Галочки видны у получателя,
 чей раздел включён у отеля: `openai` — при `mentor_enabled`, `anthropic` — при `ideas_enabled` или
-`memos_enabled`, `anthropic_sales` — при `sales_enabled` и `ENABLE_SALES_DRAFT`.
+`memos_enabled`, `anthropic_sales` — при `sales_enabled` и `ENABLE_SALES_DRAFT`, `anthropic_review` — при
+`review_replies.enabled`.
 
 Действие — `POST /staff/{slug}/api/team/members/{user_id}/ai-consent`, тело `{"recipients": [...]}` — полный
 набор отметок видимых галочек строки (идемпотентно). Отметку получателя, чьей галочки у отеля сейчас нет

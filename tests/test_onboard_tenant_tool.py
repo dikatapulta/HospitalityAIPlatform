@@ -39,6 +39,7 @@ from hospitality.platform.memo_routes_config import (
     MemoRouteStep,
 )
 from hospitality.platform.models import Tenant
+from hospitality.platform.review_replies_config import ReviewRepliesConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
 from hospitality.platform.timesheet_config import TimesheetCodes, TimesheetConfig
@@ -1021,6 +1022,31 @@ async def test_onboarding_keeps_sales_settings_of_existing_tenant() -> None:
 
     stored = await _stored_config()
     assert (stored.sales_enabled, stored.sales) == (True, rules)
+
+
+async def test_onboarding_keeps_review_reply_settings_of_existing_tenant() -> None:
+    """«Ответы на отзывы» (spec 0111 §4): флаг ставит суперадмин, подпись, запреты и образцы —
+    менеджер отеля; профиль их не несёт — повторный онбординг блок не стирает (класс #177)."""
+    await onboard_tenant(
+        slug=_SLUG,
+        name="Pilot Hotel",
+        profile=_profile(),
+        reception_phone=None,
+        escalation_category_key="housekeeping",
+    )
+    config = await _stored_config()
+    assert config.review_replies == ReviewRepliesConfig()
+    settings = ReviewRepliesConfig(enabled=True, forbidden=("не обещать",), contact_line="Пишите")
+    async with platform_session_scope() as session:
+        tenant_id = await session.scalar(select(Tenant.id).where(Tenant.slug == _SLUG))
+        assert tenant_id is not None
+        await store_tenant_config(
+            session, tenant_id, config.model_copy(update={"review_replies": settings})
+        )
+
+    await onboard_tenant(slug=_SLUG, name=None, profile=_profile(), reception_phone=None)
+
+    assert (await _stored_config()).review_replies == settings
 
 
 async def test_onboarding_keeps_shift_handover_settings_of_existing_tenant() -> None:

@@ -1,0 +1,8 @@
+{# Вкладки «Ответов на отзывы» (spec 0111 §4) — только менеджеру: контекст reviews._tabs. #}
+{% if tabs %}
+<nav class="tabs" aria-label="{{ title }}">
+  {% for item in tabs %}
+  <a class="tab" href="{{ item.href }}"{% if item.key == tab %} aria-current="page"{% endif %}>{{ item.title }}</a>
+  {% endfor %}
+</nav>
+{% endif %}

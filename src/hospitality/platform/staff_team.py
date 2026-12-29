@@ -121,6 +121,8 @@ class TenantMemberView(BaseModel):
     budget_access: BudgetAccess | None = None
     # Отметка доступа к «Продажам» (spec 0098 §9, `staff_sales_access`); пустая — раздела нет.
     sales_access: SalesAccess = SalesAccess()
+    # Отметка доступа к «Ответам на отзывы» (spec 0111 §4, `staff_reviews_access`).
+    reviews_access: bool = False
     membership_status: MembershipStatus
     user_status: UserStatus
     last_active_at: datetime | None
@@ -242,6 +244,7 @@ async def list_tenant_members(tenant_id: uuid.UUID) -> list[TenantMemberView]:
             timesheet_access=TimesheetAccess.parse(membership.timesheet_access),
             budget_access=membership.budget_access,
             sales_access=SalesAccess.from_marks(membership.sales_access),
+            reviews_access=membership.reviews_access,
             membership_status=membership.status,
             user_status=user.status,
             last_active_at=last_active.get(user.id),

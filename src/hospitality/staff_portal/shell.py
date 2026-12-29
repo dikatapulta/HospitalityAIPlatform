@@ -23,7 +23,9 @@
 §7); демо-раздел «Забытые вещи» (#604) — всем при своём выключателе; «Тестовые
 данные» (#740) — менеджеру и только на staging демо-отеля (`demo_data.nav_visible`).
 «Продажи» (spec 0098) — при `TenantConfig.sales_enabled` и только с отметкой доступа
-`sales_access` на членстве (`sales.py`). «Бюджеты» (spec 0093) — при
+`sales_access` на членстве (`sales.py`). «Ответы на отзывы» (spec 0111) — при
+`TenantConfig.review_replies.enabled` менеджеру и с отметкой `reviews_access`
+(`reviews.py`). «Бюджеты» (spec 0093) — при
 `TenantConfig.budgets_enabled` с отметкой `budget_access` или распорядителю подразделения:
 это база модуля, поэтому флаг (`budgets.nav_open`) передаёт вызывающий.
 Демо-ссылки «Наставник» и «Кодекс отеля» (#628) — всем, если задан адрес;
@@ -59,6 +61,7 @@ from hospitality.staff_portal import (
     ideas,
     mentor,
     new_request,
+    reviews,
     sales,
     scope,
     section_list,
@@ -145,6 +148,8 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "sales_inquiry.html": "sales",
     "sales_client.html": "sales",
     "sales_sheets.html": "sales_sheets",
+    "reviews.html": "reviews",
+    "review_settings.html": "reviews",
     "budgets.html": "budgets",
     "budget_purchase.html": "budgets",
     "hotel_sections.html": section_list.SCREEN_KEY,
@@ -217,6 +222,9 @@ def _rights(
         CabinetSection.SALES: staff.sales_access.has_any,
         # «Листы для служб» (spec 0098 §6) — службы-получатели листа и менеджер.
         CabinetSection.SALES_SHEETS: sales.sheets_recipient(staff, config),
+        # «Ответы на отзывы» (spec 0111 §4) — менеджеру; остальным — с отметками доступа и
+        # согласия.
+        CabinetSection.REVIEWS: reviews.nav_visible(staff),
         CabinetSection.MEMOS: True,
         # Табель — только с отметкой `timesheet_access` (spec 0096 §8): уровень прав не даёт.
         CabinetSection.TIMESHEET: staff.timesheet_access is not None,

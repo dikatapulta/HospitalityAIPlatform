@@ -163,6 +163,9 @@ services:
       # пустая модель — кнопки нет, новости без оценки.
       LLM_MODEL_SALES: ${LLM_MODEL_SALES:-}
       LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
+      # «Ответы на отзывы» (spec 0111 §4): пустая модель — черновик не пишется.
+      LLM_MODEL_REVIEWS: ${LLM_MODEL_REVIEWS:-}
+      LLM_REVIEWS_DAILY_BUDGET_USD: ${LLM_REVIEWS_DAILY_BUDGET_USD:-1.0}
       # Режим «только консультации»: умолчание false — AI-инструмент создания
       # заявки не передаётся модели. Проброс нужен, чтобы стек умел ОБА режима:
       # без него переменная до контейнера не доходит (docs-drift H-2) и smoke

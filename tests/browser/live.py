@@ -87,8 +87,10 @@ def _environment(database: str, files: Path, port: int) -> dict[str, str]:
             "STAFF_PUSH_BACKEND": "fake",
             "ENABLE_SERVICE_REQUESTS": "true",
             "ENABLE_GUEST_DOCUMENTS": "true",
-            # Кнопке «Помощника» нужны модель и непустой ключ; ключ — заведомо негодный.
+            # Кнопкам «Помощника» и «Написать ответ» нужны модель и непустой ключ; ключ —
+            # заведомо негодный.
             "LLM_MODEL_STAFF_HELP": "claude-haiku-5-5",
+            "LLM_MODEL_REVIEWS": "claude-sonnet-5",
             "ANTHROPIC_API_KEY": "not-a-key",
             "PUBLIC_BASE_URL": f"http://127.0.0.1:{port}",
             "LOG_LEVEL": "WARNING",

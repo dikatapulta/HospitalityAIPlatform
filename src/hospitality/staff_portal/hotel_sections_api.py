@@ -1,5 +1,6 @@
 """Действия экрана «Разделы отеля» (spec 0087 §6, #1215): сохранить набор; блок
-«ИИ-помощники» (spec 0094 §2) — переключатели «Помощник» и «Оформить».
+«ИИ-помощники» (spec 0094 §2) — переключатели «Помощник», «Оформить» и «Ответы на отзывы»
+(spec 0111 §4).
 
 Канон `queue_api.py`: CSRF-щит (`browser.require_json_same_origin`), личность —
 `staff_superadmin.require_superadmin` (spec 0044), исходы — конверт ошибок R-8. Запись,
@@ -41,12 +42,13 @@ async def save_sections(request: Request, body: SectionsBody) -> dict[str, bool]
 
 
 class AiHelpersBody(BaseModel):
-    """Оба переключателя ЦЕЛИКОМ: пустое тело ничего не выключает."""
+    """Все переключатели ЦЕЛИКОМ: пустое тело ничего не выключает."""
 
     model_config = ConfigDict(extra="forbid")
 
     staff_help: bool
     memo_format: bool
+    reviews: bool
 
 
 @router.post("/ai", summary="Разделы отеля: переключатели «ИИ-помощники» (spec 0094 §2)")
@@ -57,6 +59,7 @@ async def save_ai_helpers(request: Request, body: AiHelpersBody) -> dict[str, bo
         staff.tenant_id,
         staff_help=body.staff_help,
         memo_format=body.memo_format,
+        reviews=body.reviews,
         actor_user_id=staff.user_id,
     )
     return {"ok": True}

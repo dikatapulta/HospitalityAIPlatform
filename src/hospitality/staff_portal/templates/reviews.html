@@ -1,0 +1,72 @@
+{# «Ответы на отзывы» (spec 0111 §4; #1658): отзыв с площадки → черновик ответа. Контекст —
+   reviews.draft_context; closed — нет отметки согласия на ИИ (страница 403).
+   Контракт static/reviews.js: форма [data-review-draft] с data-endpoint, data-review-max,
+   data-note-max и текстами data-msg-*, поля name="review|platform|rating|note" (у option
+   площадки — data-rating-max), [data-draft-run], [data-draft-status]; результат —
+   [data-draft-result], [data-draft-text], [data-draft-copy], [data-draft-another]. #}
+{% extends "layout.html" %}
+{% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/reviews.css?v={{ reviews_css_version }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ title }}</h1>
+    <p class="page-sub">{{ texts.sub }}</p>
+  </div>
+</header>
+{% include "_review_tabs.html" %}
+{% if closed %}
+<div class="card page-section">
+  <h2 class="section-title">{{ closed.closed_title }}</h2>
+  <p>{{ closed.closed_text }}</p>
+</div>
+{% else %}
+<form class="card form-fields" novalidate data-review-draft data-endpoint="{{ endpoint }}"
+      data-review-max="{{ review_max }}" data-note-max="{{ note_max }}"
+      {% for key, text in messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <div class="field">
+    <label for="review-text">{{ texts.review }}</label>
+    <textarea id="review-text" name="review" rows="7" aria-describedby="review-hint"></textarea>
+    <p class="hint" id="review-hint">{{ texts.review_hint }}</p>
+  </div>
+  <div class="review-pair">
+    <div class="field">
+      <label for="review-platform">{{ texts.platform }}</label>
+      <select id="review-platform" name="platform">
+        {% for item in platforms %}<option value="{{ item.key }}" data-rating-max="{{ item.rating_max }}">{{ item.title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="review-rating">{{ texts.rating }}</label>
+      <select id="review-rating" name="rating">
+        <option value="">{{ texts.rating_none }}</option>
+        {% for value in range(1, rating_max + 1) %}<option value="{{ value }}">{{ value }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="field">
+    <label for="review-note">{{ texts.note }}</label>
+    <textarea id="review-note" name="note" rows="2" aria-describedby="review-note-hint"></textarea>
+    <p class="hint" id="review-note-hint">{{ texts.note_hint }}</p>
+  </div>
+  {% if not model_set %}<p class="hint hint-alert">{{ texts.no_model }}</p>{% endif %}
+  <div>
+    <button type="submit" class="btn btn-primary" data-draft-run{% if not model_set %} disabled{% endif %}>{{ texts.run }}</button>
+  </div>
+  <p class="hint">{{ texts.privacy }}</p>
+  <div class="review-result" data-draft-result hidden>
+    <label for="review-draft">{{ texts.result }}</label>
+    <textarea id="review-draft" rows="12" data-draft-text></textarea>
+    <div class="request-actions">
+      <button type="button" class="btn btn-primary" data-draft-copy>{{ texts.copy_button }}</button>
+      <button type="button" class="btn btn-secondary" data-draft-another>{{ texts.another }}</button>
+    </div>
+  </div>
+  <p class="hint" data-draft-status role="status" hidden></p>
+</form>
+<script src="/staff/static/reviews.js?v={{ reviews_js_version }}" defer></script>
+{% endif %}
+{% endblock %}

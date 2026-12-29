@@ -45,6 +45,7 @@ from hospitality.staff_portal import (
     budgets,
     memos,
     queue,
+    reviews,
     sales,
     staff_help,
     timesheet,
@@ -248,6 +249,7 @@ def _member_row(
     timesheet_on: bool = False,
     budgets_on: bool = False,
     sales_on: bool = False,
+    reviews_on: bool = False,
     ai_recipients: Sequence[AiRecipient] = (),
     push_members: frozenset[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
@@ -341,6 +343,11 @@ def _member_row(
         "sales_actions": sales.team_actions(member, section=sales_on)
         if not member.is_platform_admin
         else [],
+        # Доступ к «Ответам на отзывы» (spec 0111 §4) — тоже менеджер отеля.
+        "reviews_note": reviews.team_note(member, active=active),
+        "reviews_actions": reviews.team_actions(member, section=reviews_on)
+        if not member.is_platform_admin
+        else [],
         # Отметки согласия на ИИ-разделы (spec 0082 §2.2) — и у своей строки: это факт
         # бумаги, а не право. Суперадмину не нужны; у отключённого — не меняются.
         "ai_consents": [
@@ -426,6 +433,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
     timesheet_on = timesheet.section_on(config)
     budgets_on = budgets.section_on(config)
     sales_on = sales.section_on(config)
+    reviews_on = reviews.section_on(config)
     ai_recipients = ai_consent.team_recipients(config)
     push_members = await staff_push.subscribed_members() if web_push_or_none() else None
     return {
@@ -443,6 +451,7 @@ async def build_team_context(staff: StaffContext) -> dict[str, Any]:
                 timesheet_on=timesheet_on,
                 budgets_on=budgets_on,
                 sales_on=sales_on,
+                reviews_on=reviews_on,
                 ai_recipients=ai_recipients,
                 push_members=push_members,
             )

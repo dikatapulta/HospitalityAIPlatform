@@ -316,7 +316,7 @@ async def test_switches_are_saved_by_the_superadmin_and_close_the_next_request(
     assert (await login_as(manager, portal_hotel.login)).status_code == 303
     await _superadmin_session(superadmin, portal_hotel)
     _answer(app, "memo_sign", "Нажмите «Подписать».", None)
-    switches = {"staff_help": False, "memo_format": False}
+    switches = {"staff_help": False, "memo_format": False, "reviews": True}
 
     refused = await manager.post(AI_SAVE, json=switches, headers=SAME_ORIGIN)
     saved = await superadmin.post(AI_SAVE, json=switches, headers=SAME_ORIGIN)
@@ -324,6 +324,7 @@ async def test_switches_are_saved_by_the_superadmin_and_close_the_next_request(
     assert refused.status_code == 403 and saved.status_code == 200
     config = await _config(portal_hotel.tenant_id)
     assert (config.staff_help_enabled, config.memo_format_enabled) == (False, False)
+    assert config.review_replies.enabled  # «Ответы на отзывы» — тем же блоком (spec 0111 §4)
     assert BUTTON not in (await employee.get(HOME)).text
     assert (await _ask(employee)).status_code == 404
     draft = await employee.get(f"{HOME}/memos/new")
@@ -351,6 +352,7 @@ async def test_sections_screen_shows_the_block_and_server_off(
 ) -> None:
     await _hotel(portal_hotel.tenant_id)
     helper_env.setenv("LLM_MODEL_STAFF_HELP", "")
+    helper_env.setenv("LLM_MODEL_REVIEWS", "claude-sonnet-5")
     get_settings.cache_clear()
     await _superadmin_session(browsers[1], portal_hotel)
 
@@ -358,6 +360,7 @@ async def test_sections_screen_shows_the_block_and_server_off(
 
     assert staff_help.AI_TITLE in html and staff_help.AI_SUB in html
     assert staff_help.AI_HELP_LABEL in html and staff_help.AI_FORMAT_LABEL in html
+    assert staff_help.AI_REVIEWS_LABEL in html
     assert html.count(staff_help.SERVER_OFF) == 1
     assert 'id="ai-off-staff_help"' in html
     assert f'href="{UNANSWERED}"' in html

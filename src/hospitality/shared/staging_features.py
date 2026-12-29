@@ -66,6 +66,7 @@ STAGING_SECTION_MODELS: Final[dict[str, tuple[str, SectionProvider]]] = {
     "llm_model_memos": ("claude-sonnet-5", "anthropic"),  # spec 0077 §7
     "llm_model_staff_help": ("claude-haiku-5-5", "anthropic"),  # spec 0094 §5
     "llm_model_sales": ("claude-sonnet-5", "anthropic"),  # spec 0098 §7
+    "llm_model_reviews": ("claude-sonnet-5", "anthropic"),  # spec 0111 §4
 }
 
 

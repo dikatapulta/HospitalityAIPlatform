@@ -1,0 +1,69 @@
+{# «Ответы на отзывы» → «Настройки» (spec 0111 §4; #1658) — менеджер. Контекст —
+   reviews.settings_context. Контракт static/review_settings.js: форма [data-review-settings]
+   (data-endpoint, data-forbidden-max, data-forbidden-chars, data-samples-max,
+   data-sample-chars, data-msg-*), поля name="signature-ru|-kk|-en", name="forbidden",
+   name="contact"; образцы — [data-sample-list] со строками [data-sample] (name="sample-review",
+   name="sample-reply", [data-sample-delete]), заготовка [data-sample-blank], [data-sample-add];
+   [data-settings-status]. «Сохранить» шлёт настройки целиком. #}
+{% extends "layout.html" %}
+{% block title %}{{ title }} — {{ tenant_name }}{% endblock %}
+{% block brand %}{{ title }} · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/reviews.css?v={{ reviews_css_version }}">{% endblock %}
+{% block content %}
+{% macro sample_item(item) %}
+<div class="review-sample" data-sample>
+  <label class="field">{{ texts.sample_review }}
+    <textarea name="sample-review" rows="3">{{ item.review if item else "" }}</textarea>
+  </label>
+  <label class="field">{{ texts.sample_reply }}
+    <textarea name="sample-reply" rows="3">{{ item.reply if item else "" }}</textarea>
+  </label>
+  <button type="button" class="btn btn-ghost" data-sample-delete>{{ texts.sample_delete }}</button>
+</div>
+{% endmacro %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ title }}</h1>
+    <p class="page-sub">{{ texts.sub }}</p>
+  </div>
+</header>
+{% include "_review_tabs.html" %}
+<form class="card form-fields" novalidate data-review-settings data-endpoint="{{ endpoint }}"
+      data-forbidden-max="{{ limits.forbidden }}" data-forbidden-chars="{{ limits.forbidden_chars }}"
+      data-samples-max="{{ limits.samples }}" data-sample-chars="{{ limits.sample_chars }}"
+      {% for key, text in messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <fieldset class="field">
+    <legend>{{ texts.signature }}</legend>
+    <div class="review-signatures">
+      {% for item in signatures %}
+      <label class="field">{{ item.title }}
+        <input name="signature-{{ item.key }}" maxlength="{{ limits.signature }}" value="{{ item.value }}" autocomplete="off">
+      </label>
+      {% endfor %}
+    </div>
+    <p class="hint">{{ texts.signature_hint }}</p>
+  </fieldset>
+  <div class="field">
+    <label for="review-forbidden">{{ texts.forbidden }}</label>
+    <textarea id="review-forbidden" name="forbidden" rows="4" aria-describedby="review-forbidden-hint">{{ forbidden }}</textarea>
+    <p class="hint" id="review-forbidden-hint">{{ texts.forbidden_hint }}</p>
+  </div>
+  <div class="field">
+    <label for="review-contact">{{ texts.contact }}</label>
+    <input id="review-contact" name="contact" maxlength="{{ limits.contact }}" value="{{ contact_line }}" autocomplete="off" aria-describedby="review-contact-hint">
+    <p class="hint" id="review-contact-hint">{{ texts.contact_hint }}</p>
+  </div>
+  <fieldset class="field">
+    <legend>{{ texts.samples }}</legend>
+    <p class="hint">{{ texts.samples_hint }}</p>
+    <div class="review-samples" data-sample-list>
+      {% for item in samples %}{{ sample_item(item) }}{% endfor %}
+    </div>
+    <template data-sample-blank>{{ sample_item(none) }}</template>
+    <div><button type="button" class="btn btn-secondary" data-sample-add>{{ texts.sample_add }}</button></div>
+  </fieldset>
+  <div><button type="submit" class="btn btn-primary">{{ texts.save }}</button></div>
+  <p class="hint hint-alert" data-settings-status role="status" hidden></p>
+</form>
+<script src="/staff/static/review_settings.js?v={{ review_settings_js_version }}" defer></script>
+{% endblock %}

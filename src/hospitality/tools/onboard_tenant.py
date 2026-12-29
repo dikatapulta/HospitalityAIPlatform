@@ -99,6 +99,7 @@ from hospitality.platform.memo_config import (
 from hospitality.platform.memo_routes_config import ExecutionChains, MemoBanquetSettings
 from hospitality.platform.models import Tenant
 from hospitality.platform.prearrival_config import PrearrivalConfig
+from hospitality.platform.review_replies_config import ReviewRepliesConfig
 from hospitality.platform.sales_config import SalesConfig
 from hospitality.platform.service_quotas import QUOTA_PRICE_MINOR_PER_TENGE, ServiceQuota
 from hospitality.platform.shift_handover_config import ShiftHandoverConfig
@@ -283,7 +284,8 @@ def build_config(
     с правилами `timesheet` (spec 0096 §5), этапы обмена с 1С `accounting` (ADR-029 п. 1),
     раздел «Продажи» — флаг `sales_enabled`
     с правилами отдела `sales` (spec 0098 §2, §10), самозаселение `prearrival` (spec 0101
-    §7), передача смены — блок `shift_handover` с флагом раздела (spec 0103 §9), вид
+    §7), передача смены — блок `shift_handover` с флагом раздела (spec 0103 §9), ответы
+    на отзывы — блок `review_replies` с флагом раздела (spec 0111 §4), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
     `guest_reminder_raise_after` (spec 0070 §6) переносятся из прежнего конфига — это
@@ -382,6 +384,7 @@ def build_config(
             sales=previous.sales if previous else SalesConfig(),
             prearrival=previous.prearrival if previous else PrearrivalConfig(),
             shift_handover=previous.shift_handover if previous else ShiftHandoverConfig(),
+            review_replies=previous.review_replies if previous else ReviewRepliesConfig(),
             erased_staff_retention_days=(
                 previous.erased_staff_retention_days
                 if previous

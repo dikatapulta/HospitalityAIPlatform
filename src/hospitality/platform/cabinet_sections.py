@@ -56,6 +56,7 @@ class CabinetSection(enum.StrEnum):
     MODEL_3D_LINK = "model_3d_link"
     SALES = "sales"
     SALES_SHEETS = "sales_sheets"
+    REVIEWS = "reviews"
     IDEAS = "ideas"
     MEMOS = "memos"
     TIMESHEET = "timesheet"
