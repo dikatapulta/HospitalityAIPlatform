@@ -41,7 +41,10 @@
 .memo-paper-decision-block { padding: 0 0 5mm; break-inside: avoid; }
 .memo-paper-decision-block h2 { padding-bottom: 1.5mm; font-size: 12pt; font-weight: 700; }
 .memo-paper-decision-block p { padding-bottom: 1.5mm; }
-.memo-paper-decision-block .memo-paper-hand { grid-template-columns: minmax(0, 1fr) 50mm; padding: 3mm 0 0; }
+.memo-paper-decision-block .memo-paper-hand { grid-template-columns: minmax(0, 1fr) 45mm; padding: 0; }
+/* Место для подписи рукой: в строке расписываются, поэтому линия длинная и над ней есть воздух. */
+.memo-paper-row.memo-paper-hand { align-items: end; }
+.memo-paper-line { display: block; height: 9mm; border-bottom: 1px solid #000; }
 
 /* Редакции (spec 0095 §6): добавленное подчёркнуто, удалённое зачёркнуто; прежние — в конце. */
 .memo-paper-text ins { text-decoration: underline; }
@@ -108,22 +111,41 @@
 .memo-paper-executions h2 { padding-bottom: 1mm; font-size: 10pt; font-weight: 700; break-after: avoid; }
 .memo-paper-executions .memo-paper-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 40mm; gap: 0 3mm; padding: 1mm 0; }
 .memo-paper-executions small { font-size: 8pt; }
-.memo-paper-executions .memo-paper-hand { grid-template-columns: minmax(0, 1fr) 50mm; padding: 3mm 0 0; }
+.memo-paper-executions .memo-paper-hand { grid-template-columns: minmax(0, 1fr) 45mm; padding: 0; }
 .memo-paper-status { padding-top: 4mm; font-weight: 700; }
 .memo-paper-footer {
   margin-top: 8mm; padding-top: 2mm; border-top: 1px solid #000; font-size: 8pt; line-height: 1.25;
   break-inside: avoid;
 }
 
+/* Записка банкета (spec 0117 §8): расчёт, согласующие, исполнение и подписи рукой — на одном листе:
+ * поля между частями меньше, шапка и расчёт на пункт мельче текста. Буквы подписей и способа — прежние. */
+.memo-paper-compact .memo-paper-head { min-height: 8mm; }
+.memo-paper-compact .memo-paper-logo { max-height: 16mm; }
+.memo-paper-compact .memo-paper-title { padding: 3mm 0 1.5mm; }
+.memo-paper-compact .memo-paper-fields { gap: 0.5mm 6mm; padding: 2mm 0; font-size: 11pt; line-height: 1.25; }
+.memo-paper-compact .memo-paper-text { padding: 2.5mm 0; }
+.memo-paper-compact .memo-paper-banquet { gap: 0.4mm 6mm; padding: 0 0 2mm; font-size: 11pt; line-height: 1.25; }
+.memo-paper-compact > .memo-paper-row .memo-paper-ink { height: 9mm; }
+.memo-paper-compact .memo-paper-signers { padding: 2mm 0 1mm; }
+.memo-paper-compact .memo-paper-signers h3 { padding-top: 0.5mm; }
+.memo-paper-compact .memo-paper-signers .memo-paper-ink { height: 7mm; }
+.memo-paper-compact .memo-paper-signers .memo-paper-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.8fr) 24mm 44mm; padding: 0.5mm 0; }
+.memo-paper-compact .memo-paper-executions { padding: 1mm 0; }
+.memo-paper-compact .memo-paper-executions .memo-paper-row { padding: 0.5mm 0; }
+.memo-paper-compact .memo-paper-status { padding-top: 2mm; }
+.memo-paper-compact .memo-paper-footer { margin-top: 3mm; padding-top: 1.5mm; }
+
 /* Телефон: те же строки столбиком — на бумагу это правило не действует. */
 @media screen and (max-width: 640px) {
   .memo-paper { padding: 5mm 4mm; }
   .memo-paper-row, .memo-paper-signers .memo-paper-row, .memo-paper-acks .memo-paper-row,
-  .memo-paper-executions .memo-paper-row,
+  .memo-paper-executions .memo-paper-row, .memo-paper-compact .memo-paper-signers .memo-paper-row,
   .memo-paper-decision-block .memo-paper-hand, .memo-paper-deposit, .memo-paper-decision, .memo-paper-banquet,
   .memo-paper-old-fields {
     grid-template-columns: minmax(0, 1fr); gap: 1mm;
   }
+  .memo-paper-line { width: 45mm; }
   .memo-paper-ink, .memo-paper-signers .memo-paper-ink { width: 34mm; }
   .memo-paper-text p { text-align: left; }
 }

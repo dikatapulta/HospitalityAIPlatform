@@ -4,7 +4,7 @@
 Деньги — `Decimal` с двумя знаками (тиын), как у «Возврата депозита». Расчёт — одна функция,
 `calculate`: ею считают форма, черновик и отправка, а карточка, печать и архив берут числа из
 снимка отправленной записки. Части `form:` — подписываемое содержимое, их порядок и вид читает и
-проверка архива без программы (`staff_portal/memos_archive_verify.py`, формат 9).
+проверка архива без программы (`staff_portal/memos_archive_verify.py`, формат 10).
 """
 
 from __future__ import annotations
@@ -255,12 +255,13 @@ class BanquetSums(BaseModel):
 
 
 class BanquetPlace(BaseModel):
-    """Записка мероприятия — её автору: какая из трёх, номер и статус."""
+    """Записка мероприятия — её автору: какая из трёх, номер, статус и снята ли с исполнения."""
 
     kind: MemoRouteKind
     memo_id: uuid.UUID
     number: str | None
     status: MemoStatus
+    taken_off: bool = False
 
 
 class BanquetRead(BaseModel):
@@ -276,6 +277,8 @@ class BanquetRead(BaseModel):
     calc: BanquetCalc | None = None
     problem: str | None = None
     memos: list[BanquetPlace] = []
+    # По одной из трёх выданы деньги: изменить и отменить мероприятие уже нельзя — тоже автору.
+    paid: bool = False
 
     def parts(self) -> list[str]:
         """Те же части, что подписаны, — для показа (`banquet_parts`)."""

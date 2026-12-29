@@ -116,7 +116,7 @@ async def require_keeper(staff: StaffContext) -> MemoArchiveAccess:
     return access
 
 
-def _next_month(month: date) -> date:
+def next_month(month: date) -> date:
     return date(month.year + month.month // 12, month.month % 12 + 1, 1)
 
 
@@ -133,9 +133,9 @@ async def _finished_periods(session: AsyncSession, zone: tzinfo) -> list[_Period
     now = utc_now()
     month = first.astimezone(zone).date().replace(day=1)
     periods: list[_Period] = []
-    while (end := local_midnight(_next_month(month), zone)) <= now:
+    while (end := local_midnight(next_month(month), zone)) <= now:
         periods.append(_Period(month=month, start=local_midnight(month, zone), end=end))
-        month = _next_month(month)
+        month = next_month(month)
     return periods
 
 

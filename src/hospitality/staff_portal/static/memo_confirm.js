@@ -1,7 +1,8 @@
 /* Окно подтверждения действия под именем (spec 0077 §4, §9; templates/_memo_confirm.html,
  * memos_actions_api.py): window.NecturnMemoConfirm.run(memoId, intent) → Promise<статус
  * записи | null>. null — человек закрыл окно, ничего не сделано. Архив месяца (spec 0088,
- * memo_archive.js) отвечает файлом: вместо статуса — {blob, sha256}.
+ * memo_archive.js) отвечает файлом: вместо статуса — {blob, sha256}; изменённое мероприятие
+ * (memo_banquet.js) — ещё и адресом, куда идти: {status, href}.
  *
  *   POST {api}/{memoId}/begin {intent} → {challenge_id, options}; options — параметры
  *     navigator.credentials.get или null (ключей нет — только пароль);
@@ -34,6 +35,8 @@
     standard_required: msg.msgStandardRequired,
     base_changed: msg.msgBaseChanged,
     route_not_configured: msg.msgRouteChanged,
+    payout_done: msg.msgPayoutDone,
+    unsent_attachments_full: msg.msgUnsentFull,
     number_required: msg.msgNumberRequired,
     same_number: msg.msgSameNumber
   };
@@ -151,7 +154,7 @@
     try {
       var body = Object.assign({ intent: current.intent, challenge_id: current.challenge }, answer);
       var done = await post("/" + current.memoId + "/complete", body);
-      finish(done.status);
+      finish(done.href ? done : done.status);
     } catch (error) {
       show(refusal(error));
       sampleLink.hidden = error.code !== "ERR-MEMO-003";

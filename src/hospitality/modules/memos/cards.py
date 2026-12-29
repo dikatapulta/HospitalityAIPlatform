@@ -218,12 +218,14 @@ def open_card(
     revisions: Sequence[MemoRevision] = (),
     executions: Sequence[MemoExecution] = (),
     executors: StepPeople | None = None,
+    replaced_by: str | None = None,
 ) -> OpenedCard:
     """`acks` — лист ознакомления по id сотрудника; `opened` — первое открытие записки
     каждым (журнал просмотров) — «открыл, не отметил» (§13.5); в архиве его нет. Вложения
     читает вызывающий (`attachments.read_attachments`) — сумма от байтов хранилища, а сборка
     карточки остаётся без ввода-вывода. `revisions` — редакции 2… (`editions.revision_rows`),
-    `executions` — отметки исполнения (`execution_state.execution_rows`)."""
+    `executions` — отметки исполнения (`execution_state.execution_rows`), `replaced_by` — номер
+    записки, отправленной взамен этой (`replacing.py`)."""
     questions = list(questions)
     ack_list = list(acks)
     frame = Frame(route_of(rows), [row.user_id for row in ack_list], attachments)
@@ -258,6 +260,7 @@ def open_card(
             "body": latest.body,
             "based_on_id": memo.based_on_id,
             "based_on_number": based_on_number,
+            "replaced_by_number": replaced_by,
             "demand_id": memo.demand_id,
             "submitted_at": memo.submitted_at,
             "decided_at": memo.decided_at,

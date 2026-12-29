@@ -38,6 +38,7 @@ from hospitality.platform.memo_routes_config import (
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.staff_portal import memos_banquet_texts as btexts
 from hospitality.staff_portal import memos_execution_texts as etexts
+from hospitality.staff_portal import memos_selection
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.memos_people import Person, directory, picker_row
 
@@ -272,6 +273,12 @@ async def banquet_context(staff: StaffContext, config: TenantConfig) -> dict[str
         "authors": _choice(me, people, settings.author_ids, own=True),
         "approvers": _choice(me, people, () if approver is None else (approver,), own=False),
         "calendar_shows_pending": settings.calendar_shows_pending,
+        "calendar_services": [
+            {"key": key, "label": label, "checked": key in settings.calendar_service_keys}
+            for key, label in sorted(
+                (await memos_selection.service_names()).items(), key=lambda item: item[1].casefold()
+            )
+        ],
         "warning": (
             btexts.SETTINGS_NO_CHAINS
             if not chained
@@ -299,6 +306,8 @@ async def banquet_context(staff: StaffContext, config: TenantConfig) -> dict[str
             "approver_none": btexts.SETTINGS_APPROVER_NONE,
             "calendar": btexts.SETTINGS_CALENDAR,
             "calendar_hint": btexts.SETTINGS_CALENDAR_HINT,
+            "calendar_services": btexts.SETTINGS_CALENDAR_SERVICES,
+            "calendar_services_hint": btexts.SETTINGS_CALENDAR_SERVICES_HINT,
             "route_title": etexts.PAYOUTS_ROUTE_TITLE,
             "route_title_hint": etexts.PAYOUTS_ROUTE_TITLE_HINT,
             "route_body": etexts.PAYOUTS_ROUTE_BODY,

@@ -1,8 +1,11 @@
 /* Банкет (spec 0117 §6, #1897; memos_banquet_api.py): форма «Новый банкет»
- * (templates/memo_banquet_new.html) и «Стандарты банкетов» (memo_banquets.html).
+ * (templates/memo_banquet_new.html), «Изменить» и «Отменить мероприятие» (memo_banquet_event.html) и
+ * «Стандарты банкетов» (memo_banquets.html).
  *   Форма: гости или сумма изменились — POST {api}/calc, строки расчёта присылает сервер: функция
  *     расчёта одна, в модуле. «Создать три записки» — POST {api} → правка первого черновика;
  *     data-base — от чего доля в стандарте: сменился — отказ base_changed, а не чужое число.
+ *     С data-event («{id записки}/banquet») та же форма изменяет мероприятие: окно подтверждения
+ *     (static/memo_confirm.js), намерение change; отмена — своя форма [data-banquet-cancel].
  *   Стандарты: «Отправить на утверждение» — POST {api} с числами вида; «Утвердить» — окном
  *     подтверждения (static/memo_confirm.js, адрес banquets/standards/{id}).
  * Числа — с пробелами и запятой, как их пишут: «12 000,50». Тексты — data-msg-*; всё —
@@ -40,6 +43,26 @@
     var envelope = (data && data.error) || {};
     var detail = (envelope.details && envelope.details[0]) || {};
     return { ok: response.ok, data: data, code: envelope.code, reason: detail.reason };
+  }
+
+  /* «Изменить» или «Отменить мероприятие»: отказ говорит само окно, закрыли его — ничего не было. */
+  async function closeEvent(path, intent) {
+    var done = await window.NecturnMemoConfirm.run(path, intent);
+    if (done) window.location.assign(done.href);
+  }
+
+  function setUpCancel(form) {
+    var status = form.querySelector("[data-banquet-status]");
+    var button = form.querySelector("button[type=submit]");
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var reason = form.querySelector("[name=reason]").value.trim();
+      show(status, reason ? "" : form.dataset.msgReason);
+      if (!reason) return;
+      button.disabled = true;
+      await closeEvent(form.dataset.event, { kind: "cancel", reason: reason });
+      button.disabled = false;
+    });
   }
 
   /* ---------- «Новый банкет» ---------- */
@@ -117,6 +140,11 @@
       }
       create.disabled = true;
       show(status, "");
+      if (msg.event) {
+        await closeEvent(msg.event, { kind: "change", event: data });
+        create.disabled = false;
+        return;
+      }
       try {
         var done = await post(msg.api, data);
         if (done.ok) { window.location.assign(done.data.href); return; }
@@ -184,5 +212,6 @@
   }
 
   document.querySelectorAll("[data-banquet-new]").forEach(setUpNew);
+  document.querySelectorAll("[data-banquet-cancel]").forEach(setUpCancel);
   document.querySelectorAll("[data-banquet-standards]").forEach(setUpStandards);
 })();

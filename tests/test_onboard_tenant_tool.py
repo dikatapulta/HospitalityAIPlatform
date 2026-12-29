@@ -938,7 +938,10 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     )
     chains = ExecutionChains(cash=(kassa,), payroll=(kassa.model_copy(update={"key": "till"}),))
     banquets = MemoBanquetSettings(
-        author_ids=(uuid.uuid4(),), standard_approver_id=uuid.uuid4(), calendar_shows_pending=True
+        author_ids=(uuid.uuid4(),),
+        standard_approver_id=uuid.uuid4(),
+        calendar_shows_pending=True,
+        calendar_service_keys=("housekeeping",),
     )
     logo_id = uuid.uuid4()
     async with platform_session_scope() as session:

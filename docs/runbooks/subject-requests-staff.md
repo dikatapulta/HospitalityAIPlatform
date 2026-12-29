@@ -414,6 +414,9 @@ SELECT kind, version, proposed_by_id = '<user_id>' AS proposed, proposed_at,
        approved_by_id = '<user_id>' AS approved, approved_at, approver_job_title, method
 FROM memo_banquet_standards
 WHERE '<user_id>' IN (proposed_by_id, approved_by_id) AND tenant_id = '<tenant_id>' ORDER BY proposed_at;
+-- мероприятие банкета: изменил или отменил; причина отмены — шифртекст, видна на карточке записки (там же)
+SELECT kind, version, changed_at, method, signer_name, signer_job_title FROM memo_banquet_changes
+WHERE user_id = '<user_id>' AND tenant_id = '<tenant_id>' ORDER BY changed_at;
 ```
 
 Завершённая записка могла войти в архив месяца, который скачал хранитель отеля или суперадмин ([spec 0088](../specs/0088-memo-archive.md) §3):
@@ -447,7 +450,8 @@ tenant_id = '<tenant_id>' AND revoked_at IS NULL;` — ближайший про
 (Цифровой кодекс, ст. 41 п. 4 пп. 1); уходит по сроку хранения. Раньше — только по письменному указанию Отеля (оператор, DPA N.1).
 Имя и должность подписавшего в листе — снимок на день подписи (`memo_signatures.signer_name`,
 `signer_job_title`), отметившего ознакомление — на день отметки (`memo_acknowledgements`, те же
-колонки), отметившего исполнение — на день отметки (`memo_executions`, те же колонки), правившего записку
+колонки), отметившего исполнение — на день отметки (`memo_executions`, те же колонки), изменившего или отменившего банкет — на день изменения
+(`memo_banquet_changes`, те же колонки), правившего записку
 о возврате депозита — на день правки (`memo_revisions.editor_name`,
 `editor_job_title`): обезличивание учётки (§7) их не трогает, они уходят вместе с записью. Тексты
 редакций, «Что исправить» и примечания к доработке — шифртекст, копию сотрудник берёт с карточки

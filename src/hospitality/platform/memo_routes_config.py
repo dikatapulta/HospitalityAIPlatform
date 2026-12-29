@@ -35,6 +35,7 @@ MAX_ROUTE_STEP_PEOPLE: Final = 5
 MAX_ROUTE_PEOPLE: Final = 15
 MAX_ROUTE_TITLE_CHARS: Final = 60
 MAX_ROUTE_AUTHORS: Final = 20  # «Кто подаёт» — администраторы служб
+MAX_CALENDAR_SERVICES: Final = 50  # служб, которым виден график банкетов
 _KEY_PATTERN: Final = r"^[a-z][a-z0-9_]{0,39}$"
 
 RouteKey = Annotated[str, StringConstraints(pattern=_KEY_PATTERN)]
@@ -65,6 +66,11 @@ RouteBody = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TEMPLATE_BODY_CHARS),
 ]
 RouteAuthors = Annotated[tuple[uuid.UUID, ...], Field(max_length=MAX_ROUTE_AUTHORS)]
+# Ключ службы = `request_categories.key`, как в `tenant_memberships.service_keys`.
+ServiceKeys = Annotated[
+    tuple[Annotated[str, StringConstraints(min_length=1, max_length=63)], ...],
+    Field(max_length=MAX_CALENDAR_SERVICES),
+]
 
 
 class MemoRouteKind(enum.StrEnum):
@@ -162,19 +168,27 @@ class MemoRoute(BaseModel):
 
 class MemoBanquetSettings(BaseModel):
     """Банкеты отеля, кроме порядков (§6, §9): кто их ведёт — один список на все три записки; кто
-    утверждает стандарт — без него новая версия не начнёт действовать; показывать ли в графике
-    банкеты, ещё не утверждённые (график — PR 4б, до него настройка ничего не меняет)."""
+    утверждает стандарт — без него новая версия не начнёт действовать; каким службам виден график
+    банкетов (людям порядков он виден и так) и показывать ли в нём ещё не утверждённые."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     author_ids: RouteAuthors = ()
     standard_approver_id: uuid.UUID | None = None
+    calendar_service_keys: ServiceKeys = ()
     calendar_shows_pending: bool = False
 
     @field_validator("author_ids")
     @classmethod
     def _authors_listed_once(cls, value: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
         return _people_once(value)
+
+    @field_validator("calendar_service_keys")
+    @classmethod
+    def _services_listed_once(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("listed twice")
+        return value
 
 
 class ExecutionStep(BaseModel):

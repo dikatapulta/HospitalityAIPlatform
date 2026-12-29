@@ -4,7 +4,8 @@
 Строки мероприятия и расчёта собирает `memos_archive_verify.banquet_rows` из подписываемых частей:
 черновик, карточка, печать и архив говорят одно и то же. Числа считает модуль
 (`banquet_schemas.calculate`). Действия — `memos_banquet_api.py`, страницы —
-`memos_banquet_pages.py`, порядки трёх записок — `memos_route_settings.banquet_context`.
+`memos_banquet_pages.py`, порядки трёх записок — `memos_route_settings.banquet_context`, «Изменить»
+и «Отменить мероприятие» — `memos_banquet_event.py`, график — `memos_calendar.py`.
 """
 
 from __future__ import annotations
@@ -69,8 +70,10 @@ def _places(staff: StaffContext, card: memos_api.MemoCard) -> list[dict[str, Any
                 "title": btexts.KIND_NAMES[memo.kind],
                 "current": memo.memo_id == card.id,
                 "href": card_href(staff, memo.memo_id) + ("/edit" if draft else ""),
-                "status": texts.STATUS[memo.status],
-                "status_key": memo.status.value,
+                "status": (
+                    etexts.STATUS_CANCELLED if memo.taken_off else texts.STATUS[memo.status]
+                ),
+                "status_key": (Status.WITHDRAWN if memo.taken_off else memo.status).value,
                 "number": memo.number,
             }
         )
@@ -93,10 +96,12 @@ def card_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] 
 
 
 def replaceable(card: memos_api.MemoCard) -> bool:
-    """Отозванную записку банкета автор пишет заново, пока её место никто не занял (§4)."""
+    """Отозванную записку банкета автор пишет заново, пока её место никто не занял (§4) и само
+    мероприятие не изменили и не отменили (§6)."""
     banquet = card.banquet
     return (
         banquet is not None
+        and card.banquet_closed is None
         and card.status is Status.WITHDRAWN
         and any(memo.memo_id == card.id for memo in banquet.memos)
     )
@@ -156,9 +161,30 @@ def draft_block(
     }
 
 
-async def new_context(staff: StaffContext) -> dict[str, Any]:
-    """Форма «Новый банкет»; ведёт банкеты не он — ERR-MEMO-001. Стандарта нет — вместо формы, каких
-    именно: подпись суммы зависит от стандарта снабжения, и без него её не назвать."""
+def _values(banquet: memos_api.BanquetRead | None, base: str) -> dict[str, Any]:
+    """Поля формы нынешними данными мероприятия; нового — пусто. Отель стал считать снабжение от
+    другой суммы — прежнее число под новой подписью не подставляется."""
+    if banquet is None:
+        return dict.fromkeys(("title", "day", "start", "hall", "guests", "amount", "method"), "")
+    event = banquet.event
+    same_base = banquet.amount_base is not None and banquet.amount_base.value == base
+    return {
+        "title": event.title,
+        "day": event.day.isoformat(),
+        "start": event.start,
+        "hall": event.hall,
+        "guests": event.guests,
+        "amount": _plain(banquet.amount) if same_base else "",
+        "method": banquet.supply_method.value if banquet.supply_method is not None else "",
+    }
+
+
+async def form_fields(
+    staff: StaffContext, banquet: memos_api.BanquetRead | None = None
+) -> dict[str, Any]:
+    """Поля мероприятия (`_memo_banquet_fields.html`) — «Новому банкету» и «Изменить мероприятие»
+    (`banquet` — нынешние данные записки о снабжении); ведёт банкеты не он — ERR-MEMO-001. Стандарта
+    нет — вместо формы, каких именно: подпись суммы зависит от стандарта снабжения."""
     standards = await memos_api.form_standards(staff)
     missing = [btexts.KIND_NAMES[kind].lower() for kind in BANQUET_KINDS if kind not in standards]
     supply = standards.get(MemoRouteKind.BANQUET_SUPPLY)
@@ -167,9 +193,9 @@ async def new_context(staff: StaffContext) -> dict[str, Any]:
         if supply is not None and isinstance(supply.rules, memos_api.SupplyRules)
         else memos_api.SupplyBase.COST.value
     )
-    path = base_path(staff.tenant_slug)
     return {
         "api": f"/staff/{staff.tenant_slug}/api/memos/banquets",
+        "event": _values(banquet, base),
         "blocked": btexts.NEW_BLOCKED.format(kinds=", ".join(missing)) if missing else None,
         "base": base,
         "amount_label": btexts.FIELD_AMOUNTS[base],
@@ -182,9 +208,16 @@ async def new_context(staff: StaffContext) -> dict[str, Any]:
             "hall": memos_api.BANQUET_HALL_MAX_CHARS,
             "guests": memos_api.MAX_BANQUET_GUESTS,
         },
+        "standards_href": f"{base_path(staff.tenant_slug)}/{BANQUETS_TAB}",
+    }
+
+
+async def new_context(staff: StaffContext) -> dict[str, Any]:
+    """Форма «Новый банкет»."""
+    return {
+        "form": await form_fields(staff),
         "texts": btexts,
-        "standards_href": f"{path}/{BANQUETS_TAB}",
-        "list_href": f"{path}/mine",
+        "list_href": f"{base_path(staff.tenant_slug)}/mine",
     }
 
 

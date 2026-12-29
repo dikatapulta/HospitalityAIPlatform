@@ -4,7 +4,9 @@
 трогает (ADR-038, «Когда определяются люди»). Исполнитель видит записку:
 - пока открыт его шаг;
 - если сам ставил по ней отметку;
-- если шаг отметил тот, кого на нём больше нет: исправить номер или снять отметку теперь его дело.
+- если шаг отметил тот, кого на нём больше нет: исправить номер или снять отметку теперь его дело;
+- если записка ждала его, а её сняли вместе с мероприятием банкета (spec 0117 §6): он уже знает, что
+  должен платить, и обязан узнать, что платить не надо.
 Коллега по шагу отметил сам — у остальных записка уходит. Правило одно и записано условием
 выборки: его читают и реестр, и доступ к карточке (`access.load_sheet`).
 """
@@ -12,7 +14,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from sqlalchemy import ColumnElement, exists, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,13 +68,27 @@ def _marked_by_departed(people: StepPeople, key: str) -> ColumnElement[bool]:
     return marker.is_not(None) & marker.not_in(people[key])
 
 
+def _closed_with_event(keys: Collection[str]) -> ColumnElement[bool]:
+    """Записку, ждавшую на его шаге, снял с исполнения автор — это бывает только с мероприятием."""
+    return exists().where(
+        MemoExecution.memo_id == Memo.id,
+        MemoExecution.kind == ExecutionKind.CANCELLED.value,
+        MemoExecution.step_key.in_(keys),
+        MemoExecution.user_id == Memo.author_id,
+    )
+
+
 def seen_by_executor(people: StepPeople, user_id: uuid.UUID) -> ColumnElement[bool]:
     """Исполнитель видит записку — правило из шапки файла."""
     marked = exists().where(MemoExecution.memo_id == Memo.id, MemoExecution.user_id == user_id)
+    keys = own_steps(people, user_id)
+    if not keys:
+        return marked
     return or_(
         awaits_mark(people, user_id),
         marked,
-        *(_marked_by_departed(people, key) for key in own_steps(people, user_id)),
+        _closed_with_event(keys),
+        *(_marked_by_departed(people, key) for key in keys),
     )
 
 

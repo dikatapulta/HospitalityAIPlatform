@@ -22,6 +22,7 @@ from pydantic import (
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.banquet_change_schemas import BanquetClosed
 from hospitality.modules.memos.banquet_schemas import BanquetRead
 from hospitality.modules.memos.deposit_schemas import (
     DecideIntent,
@@ -344,6 +345,8 @@ class MemoCard(MemoSummary):
     # Номер записки, взамен которой эта («взамен СЗ-2026/14», §3.6); у объяснительной —
     # первой, которую эта дополняет (§6.4).
     based_on_number: str | None = None
+    # Номер записки, отправленной взамен этой; ещё не отправлена или у объяснительной — None.
+    replaced_by_number: str | None = None
     # Объяснительная по требованию — его id (`get_demand`: срок, получение, §6).
     demand_id: uuid.UUID | None = None
     submitted_at: datetime | None
@@ -384,6 +387,8 @@ class MemoCard(MemoSummary):
     execution: ExecutionRead | None = None
     # Мероприятие и расчёт записки банкета (spec 0117 §6): у отправленной — подписанные.
     banquet: BanquetRead | None = None
+    # Мероприятие изменили или отменили — записка закрыта вместе с ним; в архиве — None.
+    banquet_closed: BanquetClosed | None = None
 
 
 class ArchivedMemo(MemoCard):

@@ -37,6 +37,7 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
 from hospitality.modules.memos.attachments import attachment_counts, memo_attachments
+from hospitality.modules.memos.banquet_closing import closing_of, read_closed
 from hospitality.modules.memos.banquet_store import rejected_numbers
 from hospitality.modules.memos.banquets import read_banquet
 from hospitality.modules.memos.cards import (
@@ -69,6 +70,7 @@ from hospitality.modules.memos.models import (
     SignatureRole,
 )
 from hospitality.modules.memos.reminding import same_hotel_day
+from hospitality.modules.memos.replacing import replaced_by
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee
 from hospitality.modules.memos.revision_schemas import (
     MemoRevisionRead,
@@ -199,6 +201,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             revisions=(await revision_rows(session, [memo.id]))[memo.id],
             executions=(await execution_rows(session, [memo.id]))[memo.id],
             executors=people,
+            replaced_by=(await replaced_by(session, [memo.id])).get(memo.id),
         )
         party = (
             is_signing_party(memo, rows, staff.user_id)
@@ -207,6 +210,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         )
         banquet = await read_banquet(session, staff, memo, zone)
         rejected = (await rejected_numbers(session, [memo.id] if banquet else []))[memo.id]
+        closing = await closing_of(session, staff, memo) if memo.form_ciphertext else None
         task = await _revision_task(session, memo)
         notes = [
             RevisionNoteRead(
@@ -221,6 +225,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     fields["revision_notes"] = notes
     fields["banquet"] = banquet
     fields["banquet_rejected"] = rejected
+    fields["banquet_closed"] = None if closing is None else await read_closed(*closing)
     if not party:  # видит записку только как ознакомляемый
         fields.update(_HIDDEN_FROM_ACKNOWLEDGER)
         # «Что исправить» — переписка доработки, как вопросы (spec 0095 §5); кто правил и по

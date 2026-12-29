@@ -1,13 +1,14 @@
-"""ORM-модели банкета (spec 0117 §6–§7, #1897): мероприятие, его записки и стандарты отеля.
+"""ORM-модели банкета (spec 0117 §6–§7, #1897): мероприятие, его записки, изменения и стандарты.
 
 Тенантные таблицы — канон RLS `TenantIsolationCanary` (`platform/models.py`), RLS-блок — в
-миграции 0162 (копия канона 0002). Название мероприятия и доказательство утверждения — шифртекст
-канона `platform/field_encryption.py`. Срок мероприятия — срок его записок: ушла последняя, уходит
-и оно (`retention.py`); версии стандарта остаются, пока отель на платформе.
+миграциях 0162 и 0163 (копия канона 0002). Название мероприятия, причина отмены и доказательства —
+шифртекст канона `platform/field_encryption.py`. Срок мероприятия — срок его записок: ушла
+последняя, уходит и оно (`retention.py`); версии стандарта остаются, пока отель на платформе.
 """
 
 from __future__ import annotations
 
+import enum
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -68,8 +69,9 @@ class MemoBanquet(Base):
     `starts_at` — начало по поясу отеля, в UTC. `amount` — сумма, от которой считается снабжение, и
     `amount_base` — что это за сумма (стоимость банкета или себестоимость, как велел стандарт в день
     ввода): стандарт стал считать от другого — прежнее число не годится. `version` — версия данных
-    мероприятия: «Изменить мероприятие» (PR 4б) заведёт следующую. `sales_event_id` пуст, пока
-    нет раздела «Продажи, залы» (spec 0099)."""
+    мероприятия: «Изменить мероприятие» переписывает строку и заводит следующую, прежние данные
+    остаются в снимках отправленных записок (`banquet_changing.py`). `sales_event_id` пуст, пока нет
+    раздела «Продажи, залы» (spec 0099)."""
 
     __tablename__ = "memo_banquets"
 
@@ -93,7 +95,8 @@ class MemoBanquetMemo(Base):
     """Записка мероприятия: `place` — 1 официанты и посудомойщицы, 2 повара, 3 снабжение.
 
     На одном месте записок бывает несколько: возвращённую или отозванную заменяет новая «на основе
-    этой». Живая из них — одна (`banquet_store.place_holder`)."""
+    этой». Живая из них — одна (`banquet_store.place_holder`), и только у нынешней версии
+    мероприятия: записки прежних отозваны и сняты с исполнения её закрытием."""
 
     __tablename__ = "memo_banquet_memos"
     __table_args__ = (UniqueConstraint("memo_id", name="uq_memo_banquet_memos_memo_id"),)
@@ -107,3 +110,40 @@ class MemoBanquetMemo(Base):
     place: Mapped[int] = mapped_column(SmallInteger())
     memo_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memos.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
+class BanquetChangeKind(enum.StrEnum):
+    CHANGED = "changed"  # «Изменить мероприятие»: вместо записок этой версии — новые
+    CANCELLED = "cancelled"  # «Отменить мероприятие»: новых не будет
+
+
+class MemoBanquetChange(Base):
+    """Закрытие версии мероприятия: что с ней сделали, кто, когда и чем подтвердил.
+
+    Только вставка, на версию — одна строка. Подтверждение одно на все записки версии; каждой снятой
+    с исполнения то же доказательство ложится и в её отметку (`memo_executions`). Снимок имени и
+    должности — как у `MemoExecution`."""
+
+    __tablename__ = "memo_banquet_changes"
+    __table_args__ = (
+        UniqueConstraint(
+            "banquet_id", "version", name="uq_memo_banquet_changes_banquet_id_version"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = tenant_column()
+    banquet_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memo_banquets.id", ondelete="CASCADE")
+    )
+    version: Mapped[int] = mapped_column(SmallInteger())  # закрытая версия
+    # VARCHAR, а не Enum-тип: значения — `BanquetChangeKind`.
+    kind: Mapped[str] = mapped_column(String(16))
+    reason_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary())  # только у отмены
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # `passkey` | `password` — `staff_confirm.ConfirmationMethod`.
+    method: Mapped[str] = mapped_column(String(16))
+    proof_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
+    signer_name: Mapped[str] = mapped_column(String(255))
+    signer_job_title: Mapped[str | None] = mapped_column(String(120))
+    changed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

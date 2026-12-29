@@ -28,7 +28,7 @@ from hospitality.modules.memos.evidence_schemas import (
     SignatureEvidence,
 )
 from hospitality.modules.memos.execution_models import MemoExecution
-from hospitality.modules.memos.execution_state import row_parts
+from hospitality.modules.memos.execution_state import mark_event, row_parts
 from hospitality.modules.memos.models import MemoAcknowledgement, MemoSignature
 from hospitality.modules.memos.proofs import proof_key_ids
 from hospitality.platform.staff_confirm import ConfirmationProof
@@ -95,6 +95,7 @@ def _execution(
         parts=row_parts(row),
         proof=stored,
         device=_device(row.user_id, stored, histories, records),
+        event=mark_event(row),
     )
 
 
