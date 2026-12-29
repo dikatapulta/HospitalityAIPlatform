@@ -1196,7 +1196,7 @@ SQL с `'false'`: раздел и пуши пропадают, данные ос
 Предусловия: (1) подписана строка 16 Перечня ([шаблон](../legal/staff-sections-addendum-template.md));
 (2) у тех, кто отвечает на отзывы, подписан пункт 8 согласия ([staff-notice.md](../legal/staff-notice.md));
 (3) набор evals прогнан и ответы прочитаны
-([запись](../founder-review/2026-12-29-pr0000-review-replies.md)). Решает основатель. После:
+([запись](../founder-review/2026-12-29-pr1915-review-replies.md)). Решает основатель. После:
 
 1. В `.env` копии — строка `LLM_MODEL_REVIEWS=claude-sonnet-5` (ключ `ANTHROPIC_API_KEY` там уже есть) и
    `docker compose -f docker-compose.staging.yml --env-file .env up -d app worker` (модель проверяет на
