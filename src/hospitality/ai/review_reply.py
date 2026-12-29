@@ -144,6 +144,17 @@ def _bullets(lines: tuple[str, ...], empty: str) -> str:
     return "\n".join(f"- {line}" for line in lines or (empty,))
 
 
+def _without_tail(text: str, settings: ReviewRepliesConfig) -> str:
+    """Текст без подписи и контакта отеля в конце: их ставит программа. Нужен дважды — у
+    прежнего черновика перед «Другим вариантом» (модель их не видит) и у ответа, где модель
+    подписалась сама: второй подписи и второго телефона не будет."""
+    sign = settings.signature
+    text = text.strip()
+    for tail in (sign.ru, sign.kk, sign.en, settings.contact_line):
+        text = text.removesuffix(tail or "").rstrip()
+    return text
+
+
 def build_request(
     review_text: str,
     platform: ReviewPlatform,
@@ -175,8 +186,8 @@ def build_request(
     parts.append(f"<review>\n{_data(review_text)}\n</review>")
     if staff_note and staff_note.strip():
         parts.append(f"<staff_note>\n{_data(staff_note)}\n</staff_note>")
-    if previous and previous.strip():
-        parts.append(f"<previous_reply>\n{_data(previous)}\n</previous_reply>")
+    if previous and (draft := _without_tail(previous, settings)):
+        parts.append(f"<previous_reply>\n{_data(draft)}\n</previous_reply>")
     return gateway.LlmRequest(
         system=load_prompt(PROMPT_NAME),
         messages=[gateway.LlmMessage(role="user", content="\n".join(parts))],
@@ -189,10 +200,8 @@ def build_request(
 def finish_reply(answer: str, platform: ReviewPlatform, settings: ReviewRepliesConfig) -> str:
     """Ответ модели → текст для площадки: контакт отеля, где он разрешён, и подпись."""
     rules = PLATFORM_RULES[platform]
-    text = answer.strip()
+    text = _without_tail(answer, settings)
     signature: str = getattr(settings.signature, reply_language(text))
-    # Модель подписалась сама, хотя промпт просит этого не делать, — второй подписи не будет.
-    text = text.removesuffix(signature).rstrip()
     contact = settings.contact_line
     allowed = rules.contacts_allowed and (
         rules.links_allowed or not (contact and _LINK.search(contact))

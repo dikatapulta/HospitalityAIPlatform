@@ -85,7 +85,12 @@ def test_request_carries_platform_rules_and_hotel_settings() -> None:
     )
     content = _content(
         review_reply.build_request(
-            REVIEW, ReviewPlatform.YANDEX, 3, "починили", settings, previous="Прежний ответ"
+            REVIEW,
+            ReviewPlatform.YANDEX,
+            3,
+            "починили",
+            settings,
+            previous=f"Прежний ответ\n\n{CONTACT}\n\nВаш отель",
         )
     )
 
@@ -145,6 +150,14 @@ def test_contact_line_goes_only_where_the_site_allows_it(
     text = review_reply.finish_reply(RU, platform, settings)
     assert (f"\n\n{contact}\n\n" in text) is present
     assert text.endswith("Администрация отеля")
+
+
+def test_contact_written_by_the_model_is_not_doubled() -> None:
+    settings = ReviewRepliesConfig(enabled=True, contact_line=CONTACT)
+    ready = review_reply.finish_reply(RU, ReviewPlatform.BOOKING, settings)
+    assert review_reply.finish_reply(ready, ReviewPlatform.BOOKING, settings) == ready
+    # Ostrovok контакты запрещает — и те, что модель дописала сама.
+    assert CONTACT not in review_reply.finish_reply(ready, ReviewPlatform.OSTROVOK, settings)
 
 
 def test_every_platform_has_rules() -> None:
