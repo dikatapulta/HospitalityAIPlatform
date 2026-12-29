@@ -364,6 +364,9 @@ class TenantMembership(Base):
     # Доступ к табелю (spec 0096 §8): значение `TimesheetAccess` или None — раздела нет.
     # Ставит только суперадмин (`staff_timesheet_access`); уровень прав на табель не даёт.
     timesheet_access: Mapped[str | None] = mapped_column(String(16))
+    # «Ответы на отзывы» (spec 0111 §4): раздел открыт сотруднику. Ставит менеджер отеля
+    # (`staff_reviews_access`), как доступ к «Продажам». Умолчание в БД — ради отката.
+    reviews_access: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Учётку стёрли только в этом отеле (ADR-008 §1, ревизия 23.12.2026, #162): у неё есть
     # действующее членство в другом. Строки нет в «Сотрудниках», от этого момента проход
     # ретеншна считает срок отеля (spec 0105 §2.2). Стёртую целиком метит `users.erased_at`.
