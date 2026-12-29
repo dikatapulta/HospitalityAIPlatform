@@ -197,6 +197,9 @@ class AiRecipient(enum.StrEnum):
     # данных, а не новый получатель ИИ: речь распознаёт сервер отеля, за границу звук идёт
     # только транзитом через Cloudflare, как весь кабинет. От отметок ИИ не зависит.
     VOICE = "voice"
+    # «Ответы на отзывы» (spec 0111 §4): тоже Anthropic, но свой пункт 7 бланка, как у
+    # `ANTHROPIC_SALES`. Без «s» на конце — предел колонки VARCHAR(16).
+    ANTHROPIC_REVIEWS = "anthropic_review"
 
     @classmethod
     def known(cls, values: Iterable[str]) -> frozenset[AiRecipient]:
@@ -625,6 +628,11 @@ class StaffAction(enum.StrEnum):
     SALES_EXPORT_FINANCE = "sales_export_finance"
     # «Показать данные» анкеты до заезда (spec 0104 §5): «Что» — бронь; самих данных нет.
     PREARRIVAL_DOCUMENT_SHOWN = "prearrival_document_shown"
+    # Доступ к «Ответам на отзывы» (spec 0111 §4) даёт и снимает менеджер: чья учётка —
+    # `subject_user_id`. Настройки раздела (подпись, запреты, образцы) — «Что» пусто.
+    REVIEWS_ACCESS_SET = "reviews_access_set"
+    REVIEWS_ACCESS_REMOVED = "reviews_access_removed"
+    REVIEW_SETTINGS_SAVED = "review_settings_saved"
 
 
 _staff_action_column_type = Enum(

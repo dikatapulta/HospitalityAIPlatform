@@ -4,7 +4,7 @@
  * тоже. Успех — перезагрузка с ?saved=1 (канон floors.js): меню слева сразу новое. Отказ —
  * текст по коду конверта (образец — MESSAGES в floors.js): по-русски сервер пишет только
  * ERR-PLATFORM-013 («Нельзя скрыть …»), остальные коды — свой текст или общий; только textContent.
- * Блок «ИИ-помощники» (spec 0094 §2) — свой POST: обе галочки целиком, итог — тот же.
+ * Блок «ИИ-помощники» (spec 0094 §2) — свой POST: все галочки целиком, итог — тот же.
  */
 (function () {
   "use strict";
@@ -89,6 +89,7 @@
     post(helpers.dataset.endpoint, {
       staff_help: helpers.querySelector("input[name=staff_help]").checked,
       memo_format: helpers.querySelector("input[name=memo_format]").checked,
+      reviews: helpers.querySelector("input[name=reviews]").checked,
     }, helpers.querySelector("button[type=submit]"), function (text) {
       helpersError.textContent = text;
       helpersError.hidden = !text;

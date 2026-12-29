@@ -24,6 +24,7 @@ from hospitality.staff_portal import (
     memos,
     mentor,
     report,
+    reviews,
     room_board,
     sales,
     showroom,
@@ -76,6 +77,8 @@ SECTIONS: Final[tuple[SectionEntry, ...]] = (
     SectionEntry(CabinetSection.SALES, "/sales", "Продажи", "trend"),
     # Лист заезда группы для служб-получателей (spec 0098 §6) — без отметки доступа к продажам.
     SectionEntry(CabinetSection.SALES_SHEETS, "/sales-sheets", sales.SHEETS_NAV_TITLE, "doc"),
+    # Черновик ответа на отзыв с площадки (spec 0111 §4) — менеджеру и с отметкой доступа.
+    SectionEntry(CabinetSection.REVIEWS, "/reviews", reviews.NAV_TITLE, "star"),
     # Идеи сотрудников разработчику (spec 0071 §2).
     SectionEntry(CabinetSection.IDEAS, "/ideas", ideas.NAV_TITLE, "bulb"),
     # Служебные записки и подпись (spec 0077 §5).
@@ -151,6 +154,7 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
         and not showroom.section_on(config),
         CabinetSection.SALES: config is not None and config.sales_enabled,
         CabinetSection.SALES_SHEETS: config is not None and config.sales_enabled,
+        CabinetSection.REVIEWS: reviews.section_on(config),
         CabinetSection.IDEAS: ideas.section_on(config),
         CabinetSection.MEMOS: memos.section_on(config),
         CabinetSection.TIMESHEET: timesheet.section_on(config),

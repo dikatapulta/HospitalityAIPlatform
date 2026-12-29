@@ -70,6 +70,9 @@ AI_HELP_LABEL: Final = (
     "Помощник — отвечает сотрудникам, как пользоваться кабинетом, и показывает нужную кнопку"
 )
 AI_FORMAT_LABEL: Final = "Оформить — ИИ приводит текст служебной записки к деловой форме"
+AI_REVIEWS_LABEL: Final = (
+    "Ответы на отзывы — ИИ пишет черновик ответа на отзыв с площадки, публикует сотрудник"
+)
 SERVER_OFF: Final = "Выключено на сервере"
 TEAM_STATE: Final = (
     "ИИ-помощники: «Помощник» — {help}, «Оформить» — {format}. Включает и выключает Исполнитель."
@@ -154,6 +157,12 @@ def ai_helpers_context(staff: StaffContext, config: TenantConfig | None) -> dict
                 "checked": formatter,
                 "model": bool(get_settings().llm_model_memos),
             },
+            {
+                "key": "reviews",
+                "label": AI_REVIEWS_LABEL,
+                "checked": config is not None and config.review_replies.enabled,
+                "model": bool(get_settings().llm_model_reviews),
+            },
         ],
     }
 
@@ -165,16 +174,25 @@ def team_state(config: TenantConfig | None) -> str:
 
 
 async def store_ai_helpers(
-    tenant_id: uuid.UUID, *, staff_help: bool, memo_format: bool, actor_user_id: uuid.UUID
+    tenant_id: uuid.UUID,
+    *,
+    staff_help: bool,
+    memo_format: bool,
+    reviews: bool,
+    actor_user_id: uuid.UUID,
 ) -> TenantConfig:
-    """Записать оба переключателя (канон правки — `mutate_tenant_config`); вернуть конфиг."""
-    before: tuple[bool, bool] | None = None
+    """Записать все переключатели (канон правки — `mutate_tenant_config`); вернуть конфиг."""
+    before: tuple[bool, ...] | None = None
 
     def mutate(config: TenantConfig) -> TenantConfig:
         nonlocal before
-        before = (config.staff_help_enabled, config.memo_format_enabled)
+        before = _switches(config)
         return config.model_copy(
-            update={"staff_help_enabled": staff_help, "memo_format_enabled": memo_format}
+            update={
+                "staff_help_enabled": staff_help,
+                "memo_format_enabled": memo_format,
+                "review_replies": config.review_replies.model_copy(update={"enabled": reviews}),
+            }
         )
 
     async with platform_session_scope() as session:
@@ -184,9 +202,13 @@ async def store_ai_helpers(
         tenant_id=str(tenant_id),
         user_id=str(actor_user_id),
         before=before,
-        after=(updated.staff_help_enabled, updated.memo_format_enabled),
+        after=_switches(updated),
     )
     return updated
+
+
+def _switches(config: TenantConfig) -> tuple[bool, ...]:
+    return (config.staff_help_enabled, config.memo_format_enabled, config.review_replies.enabled)
 
 
 async def unanswered_context(zone: tzinfo) -> dict[str, Any]:

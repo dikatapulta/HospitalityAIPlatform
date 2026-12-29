@@ -253,6 +253,8 @@ TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
     "staff_help_enabled": TenantRule((_model("llm_model_staff_help"),)),
     "timesheet_enabled": TenantRule(),
     "sales_enabled": TenantRule(),
+    # «Ответы на отзывы» (spec 0111 §4): без модели черновик не пишется.
+    "review_replies.enabled": TenantRule((_model("llm_model_reviews"),)),
     # Фото блюд — файлы отеля (spec 0047, pilot-copy.md «Образ с хранилищем файлов»).
     "room_service.enabled": TenantRule((_files,)),
     "table_booking.enabled": TenantRule(),
@@ -280,6 +282,7 @@ PURPOSE_MODEL_SETTING: Final[dict[LlmPurpose, str]] = {
     "memos": "llm_model_memos",
     "staff_help": "llm_model_staff_help",
     "sales": "llm_model_sales",
+    "reviews": "llm_model_reviews",
 }
 
 

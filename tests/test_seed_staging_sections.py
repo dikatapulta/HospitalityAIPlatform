@@ -185,6 +185,18 @@ async def test_switch_enables_shift_handover_with_made_up_banks(
     assert set(rules.pms_payment_codes.values()) == set(seed.DEMO_HANDOVER_BANKS)
 
 
+async def test_switch_enables_review_replies(staging_switch: None, on_staging: None) -> None:
+    """Флаг «Ответов на отзывы» — внутри блока (spec 0111 §4), сид включает его отдельно."""
+    tenant_id = await seed_demo_tenant()
+    async with platform_session_scope() as session:
+        assert not (await load_tenant_config(session, tenant_id)).review_replies.enabled
+
+    await seed_demo_data()
+
+    async with platform_session_scope() as session:
+        assert (await load_tenant_config(session, tenant_id)).review_replies.enabled
+
+
 async def test_switch_enables_arrival_links_with_opera_reading(
     staging_switch: None, on_staging: None
 ) -> None:

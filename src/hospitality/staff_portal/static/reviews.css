@@ -1,0 +1,14 @@
+/* «Ответы на отзывы» (spec 0111 §4; #1658): черновик и «Настройки». Поля, кнопки и вкладки —
+ * общие (styles.css), здесь только раскладка. */
+.review-pair {
+  display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.review-pair select { width: 100%; }
+.review-result { display: flex; flex-direction: column; gap: 8px; }
+.review-signatures { display: flex; flex-direction: column; gap: 10px; }
+.review-samples { display: flex; flex-direction: column; gap: 16px; }
+.review-sample {
+  display: flex; flex-direction: column; gap: 10px; align-items: stretch;
+  padding-bottom: 16px; border-bottom: 1px solid var(--line-soft);
+}
+.review-sample .btn { align-self: flex-start; }

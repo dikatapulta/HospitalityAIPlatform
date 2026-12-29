@@ -116,15 +116,26 @@ ACTION_LABELS: Final[dict[StaffAction, str]] = {
     StaffAction.SALES_EXPORT_CLIENTS: "Выгружены клиенты и контакты",
     StaffAction.SALES_EXPORT_ATTACHMENT: "Скачано вложение",
     StaffAction.SALES_EXPORT_FINANCE: "Выгружен обзор с суммами",
+    StaffAction.REVIEWS_ACCESS_SET: "Выдан доступ к ответам на отзывы",
+    StaffAction.REVIEWS_ACCESS_REMOVED: "Снят доступ к ответам на отзывы",
+    StaffAction.REVIEW_SETTINGS_SAVED: "Изменены настройки ответов на отзывы",
 }
-# Строки о сотруднике (sec#44): «Что» — его имя, кроме сброса подписи — ещё было → стало.
+# Строки о сотруднике, где «Что» — только его имя: сброс подписи, доступ к ответам на отзывы.
+_WHOSE_ONLY_ACTIONS: Final = frozenset(
+    {
+        StaffAction.MEMBER_SIGNATURE_RESET,
+        StaffAction.REVIEWS_ACCESS_SET,
+        StaffAction.REVIEWS_ACCESS_REMOVED,
+    }
+)
+# Строки о сотруднике (sec#44): «Что» — его имя, у остальных — ещё было → стало.
 _MEMBER_ACTIONS: Final = frozenset(
     {
         StaffAction.MEMBER_JOB_TITLE_CHANGED,
         StaffAction.MEMBER_MEMO_STAGE_CHANGED,
-        StaffAction.MEMBER_SIGNATURE_RESET,
         StaffAction.MEMBER_ACCESS_CHANGED,
         StaffAction.MEMBER_AI_CONSENTS_CHANGED,
+        *_WHOSE_ONLY_ACTIONS,
     }
 )
 # Действия с заявкой (и с запросом АВР — он тоже заявка) — пункты фильтра у
@@ -369,7 +380,7 @@ def subject_label(
         return f"{row.subject_name or '—'} → {row.subject_name_to or '—'}"
     if row.action in _MEMBER_ACTIONS:
         whose = (names or {}).get(row.subject_user_id, "—") if row.subject_user_id else "—"
-        if row.action is StaffAction.MEMBER_SIGNATURE_RESET:
+        if row.action in _WHOSE_ONLY_ACTIONS:
             return whose
         return f"{whose}: {row.subject_name or '—'} → {row.subject_name_to or '—'}"
     if row.rows_count is not None:

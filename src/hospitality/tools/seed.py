@@ -231,10 +231,22 @@ async def _enable_demo_sections(tenant_id: uuid.UUID) -> None:
         await mutate_tenant_config(
             session,
             tenant_id,
-            lambda config: _with_sales_news(
-                _with_arrival_links(_with_shift_handover(_with_all_sections(config)))
+            lambda config: _with_review_replies(
+                _with_sales_news(
+                    _with_arrival_links(_with_shift_handover(_with_all_sections(config)))
+                )
             ),
         )
+
+
+def _with_review_replies(config: TenantConfig) -> TenantConfig:
+    """«Ответы на отзывы» (spec 0111 §4): флаг — внутри блока, общий проход его не видит."""
+    if config.review_replies.enabled:
+        return config
+    logger.info("staging_section_flag_enabled", flag="review_replies.enabled")
+    return config.model_copy(
+        update={"review_replies": config.review_replies.model_copy(update={"enabled": True})}
+    )
 
 
 def _with_sales_news(config: TenantConfig) -> TenantConfig:

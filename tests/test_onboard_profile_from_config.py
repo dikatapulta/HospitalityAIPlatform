@@ -106,6 +106,7 @@ _FULL: dict[str, Any] = {
     "sales_enabled": True,
     "sales": {"silence_days": 4},
     "shift_handover": {"tail_currencies": ["USD"]},
+    "review_replies": {"forbidden": ["не обещать скидок"]},
     "service_quotas": [
         {"key": "water", "names": _NAMES, "category_key": "housekeeping", "per_guest_per_day": 2}
     ],

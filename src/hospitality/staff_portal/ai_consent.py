@@ -1,6 +1,6 @@
 """Отметка согласия сотрудника на ИИ-раздел в кабинете (spec 0082 §2.3, issue #985).
 
-Раздел знает своего получателя (`SECTION_RECIPIENTS` — пункты 2–6 бланка согласия), а
+Раздел знает своего получателя (`SECTION_RECIPIENTS` — пункты 2–7 бланка согласия), а
 проверка одна — `require` в `require_section` раздела: через неё идут его страницы и
 JSON-действия, а меню и главная спрашивают `has`. Отметку ставит менеджер в «Сотрудниках»
 (`team.py`, `team_api.py`); суперадмину она не нужна (`StaffContext.has_ai_consent`).
@@ -37,6 +37,8 @@ class AiSection(enum.StrEnum):
     # Голос в «Тренировке» и «Кодексе» «Наставника» (spec 0110 §8): пункт 5 бланка. Раздел
     # «Наставник» открывает `MENTOR`, эта отметка — только кнопки голоса в нём.
     MENTOR_VOICE = "mentor_voice"
+    # «Ответы на отзывы» (spec 0111 §4): свой пункт 7 бланка.
+    REVIEWS = "reviews"
 
 
 SECTION_RECIPIENTS: Final[dict[AiSection, AiRecipient]] = {
@@ -46,6 +48,7 @@ SECTION_RECIPIENTS: Final[dict[AiSection, AiRecipient]] = {
     AiSection.SALES_DRAFT: AiRecipient.ANTHROPIC_SALES,
     AiSection.STAFF_HELP: AiRecipient.ANTHROPIC_HELP,
     AiSection.MENTOR_VOICE: AiRecipient.VOICE,
+    AiSection.REVIEWS: AiRecipient.ANTHROPIC_REVIEWS,
 }
 
 # Тексты (spec 0082 §3; показаны основателю 11.11 файлом диспетчеру).
@@ -56,6 +59,7 @@ SECTION_TITLES: Final[dict[AiSection, str]] = {
     AiSection.SALES_DRAFT: "«Предложить ответ»",
     AiSection.STAFF_HELP: "«Помощник»",
     AiSection.MENTOR_VOICE: "Голос в «Наставнике»",
+    AiSection.REVIEWS: "«Ответы на отзывы»",
 }
 RECIPIENT_NAMES: Final[dict[AiRecipient, str]] = {
     AiRecipient.OPENAI: "OpenAI (США)",
@@ -64,6 +68,7 @@ RECIPIENT_NAMES: Final[dict[AiRecipient, str]] = {
     AiRecipient.ANTHROPIC_HELP: "Anthropic (США)",
     # Речь распознаёт сервер отеля; за границу звук идёт только транзитом (spec 0110 §8).
     AiRecipient.VOICE: "Cloudflare (США)",
+    AiRecipient.ANTHROPIC_REVIEWS: "Anthropic (США)",
 }
 # Галочки строки «Сотрудников» — по пункту бланка.
 RECIPIENT_CHIPS: Final[dict[AiRecipient, str]] = {
@@ -75,6 +80,8 @@ RECIPIENT_CHIPS: Final[dict[AiRecipient, str]] = {
     AiRecipient.ANTHROPIC_HELP: "Помощник — Anthropic",
     # Запись founder-review PR голоса (spec 0110 §5, #1615).
     AiRecipient.VOICE: "Голос в «Наставнике»",
+    # Запись founder-review «Ответы на отзывы» (#1658).
+    AiRecipient.ANTHROPIC_REVIEWS: "Ответы на отзывы — Anthropic",
 }
 CLOSED_TITLE: Final = "Раздел закрыт"
 CLOSED_TEXT: Final = (
@@ -87,13 +94,14 @@ TEAM_HINT: Final = (
     "{points}. Без отметки раздел ему не виден. Сотрудник отозвал согласие — снимите отметку и "
     "напишите на privacy@necturn.com: удалим его данные в разделе."
 )
-# Пункты 4 («Помощник», spec 0094 §8), 5 («Голос», spec 0110 §8) и 6 («Предложить ответ»,
-# spec 0098 §7) называются, только когда у отеля есть их галочка: в бланке отеля без этого
-# раздела такого пункта нет.
+# Пункты 4 («Помощник», spec 0094 §8), 5 («Голос», spec 0110 §8), 6 («Предложить ответ»,
+# spec 0098 §7) и 7 («Ответы на отзывы», spec 0111 §4) называются, только когда у отеля есть
+# их галочка: в бланке отеля без этого раздела такого пункта нет.
 _TEAM_HINT_POINTS: Final = (
     (AiRecipient.ANTHROPIC_HELP, "4"),
     (AiRecipient.VOICE, "5"),
     (AiRecipient.ANTHROPIC_SALES, "6"),
+    (AiRecipient.ANTHROPIC_REVIEWS, "7"),
 )
 TEAM_SAVED: Final = "Сохранено"
 TEAM_FAILED: Final = "Не получилось — обновите страницу и попробуйте ещё раз."
@@ -147,7 +155,8 @@ def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
     """Получатели, чьи разделы включены у отеля, — их галочки в «Сотрудниках» (§2.2).
 
     Флаги — те же, что `section_on` разделов (`mentor`, `ideas`, `memos`), выключатель
-    «Предложить ответ» (`ENABLE_SALES_DRAFT`) и переключатель «Помощника» (spec 0094 §2):
+    «Предложить ответ» (`ENABLE_SALES_DRAFT`), переключатели «Помощника» (spec 0094 §2) и
+    «Ответов на отзывы» (spec 0111 §4):
     модули разделов импортируют `team`, обратный импорт замкнул бы цикл."""
     if config is None:
         return []
@@ -162,6 +171,8 @@ def team_recipients(config: TenantConfig | None) -> list[AiRecipient]:
         shown.append(AiRecipient.ANTHROPIC_HELP)
     if config.mentor_enabled and config.mentor_voice_enabled:
         shown.append(AiRecipient.VOICE)
+    if config.review_replies.enabled:
+        shown.append(AiRecipient.ANTHROPIC_REVIEWS)
     return shown
 
 
