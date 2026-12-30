@@ -282,7 +282,7 @@ async def test_page_key_is_required(client: AsyncClient, hotel: WebHotel) -> Non
     ],
 )
 async def test_out_of_rules_is_422_without_the_guest_words(
-    client: AsyncClient, hotel: WebHotel, fields: dict[str, str]
+    client: AsyncClient, hotel: WebHotel, fields: dict[str, Any]
 ) -> None:
     refused = await _send(client, **{"contact": "LEAKMARKER", **fields})
 
@@ -373,6 +373,21 @@ async def test_photos_lie_with_the_case_and_repeat_leaves_no_copies(
     assert await _files(hotel) == set(case.photo_file_ids)
 
 
+async def test_leftover_copy_does_not_turn_an_accepted_complaint_into_a_failure(
+    client: AsyncClient, hotel: WebHotel, photos_on: None, fake_file_storage: Any,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:  # fmt: skip
+    async def broken(*args: Any, **kwargs: Any) -> None:
+        raise OSError("storage is away")
+
+    key = str(uuid.uuid4())
+    await _send(client, client_key=key, photos=[PNG])
+    monkeypatch.setattr(fake_file_storage, "delete", broken)
+    again = await _send(client, client_key=key, photos=[PNG])
+
+    assert (again.status_code, again.json()["number"]) == (200, 1)
+
+
 async def test_photo_survives_a_card_failure(
     client: AsyncClient, hotel: WebHotel, photos_on: None, fake_file_storage: Any,
     monkeypatch: pytest.MonkeyPatch
@@ -409,6 +424,18 @@ async def test_photos_follow_the_contour_switch(client: AsyncClient, hotel: WebH
     assert 'id="add-photo"' not in (await client.get(LIFT_FORM)).text
     assert (await _send(client, photos=[PNG])).status_code == 422
     assert await _cases(hotel) == []
+
+
+async def test_card_number_is_masked_in_words_and_contact(
+    client: AsyncClient, hotel: WebHotel
+) -> None:
+    """NG-3: номер карты не ложится в базу, где бы гость его ни написал."""
+    card = "4111 1111 1111 1111"
+    await _send(client, text=f"списали дважды с {card}", contact=f"карта {card}")
+
+    [case] = await _cases(hotel)
+    assert "1111 1111" not in f"{case.text} {case.contact}"
+    assert (case.text or "").startswith("списали дважды с ") and case.contact
 
 
 async def test_consent_is_kept_as_evidence(client: AsyncClient, hotel: WebHotel) -> None:

@@ -168,7 +168,8 @@ ORDER BY o.created_at, l.position;
 90 дней — уже без текста и без связи с гостем. Записанную сотрудником со слов гостя к диалогу не
 привязывают — её по комнате и датам находит менеджер в разделе «Жалобы». Жалоба с формы без кода (#1940)
 не связана ни с диалогом, ни с проживанием: её ищут по контакту, который гость назвал, — добавить
-`OR (tenant_id = '<tenant_id>' AND contact ILIKE '%<телефон или почта>%')`:
+`OR (tenant_id = '<tenant_id>' AND contact ILIKE '%<телефон или почта>%')`; контакта гость не оставил — по
+месту и дню в разделе «Жалобы». В чат гость не писал — вместо `<conv_ids>` стоит `NULL`:
 
 ```sql
 SELECT number, created_at, text, contact, gist, translation_ru, measures, outcome, guest_answer FROM complaints
@@ -205,6 +206,10 @@ SELECT id, storage_key FROM uploaded_files
 WHERE guest_identity_id IN (SELECT guest_identity_id FROM conversations
                             WHERE id IN (<conv_ids>));
 ```
+
+Фото с формы жалобы без кода (#1940) с гостем не связаны, и список их не покажет: у таких дел (номера — из
+3.1) добавить `OR id IN (SELECT file_id FROM complaint_photos WHERE complaint_id IN (SELECT id FROM
+complaints WHERE tenant_id = '<tenant_id>' AND number IN (<номера>)))`.
 
 Пусто — шаг пропустить. Иначе удалить объекты (каждый `storage_key` из списка) и
 записать `id` строк — `<file_ids>` для шага 3б:

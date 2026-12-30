@@ -241,10 +241,17 @@ async def _store_photos(files: list[UploadedPart], stored: list[uuid.UUID]) -> N
 
 async def _drop_unattached(file_ids: list[uuid.UUID]) -> None:
     """Файлы, которые к делу не легли, — прочь: повтор ключа принёс вторые копии или дело не
-    записалось. Приложенные остаются, даже когда карточка не завелась (ERR-COMPLAINT-006)."""
+    записалось. Приложенные остаются, даже когда карточка не завелась (ERR-COMPLAINT-006). Не
+    удалился — уйдёт со сроком `request_photo`: ответ гостю о жалобе от этого не зависит."""
     if not file_ids:
         return
     attached = await feedback_api.complaint_photo_ids(file_ids)
     for file_id in file_ids:
-        if file_id not in attached:
+        if file_id in attached:
+            continue
+        try:
             await delete_file(file_id)
+        except AppError as error:
+            logger.warning(
+                "complaint_form_photo_not_deleted", file_id=str(file_id), error_code=error.code
+            )
