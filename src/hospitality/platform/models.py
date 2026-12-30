@@ -693,7 +693,8 @@ class StaffActionLog(Base):
     with_note: Mapped[bool] = mapped_column(default=False, server_default=false())
     # «Изменено имя» (#1335, миграция 0091): чья учётка, имя было и стало — PII
     # (docs/PII_REGISTRY.md), по обращению уволенного — NULL (subject-requests-staff §7).
-    # Та же пара — должность, этап подписи, уровень и службы, согласия на ИИ (sec#44).
+    # Та же пара — должность, этап подписи, уровень и службы, согласия на ИИ (sec#44), место в
+    # порядках записок (#1917; без человека — только `subject_name_to`: что изменилось).
     subject_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

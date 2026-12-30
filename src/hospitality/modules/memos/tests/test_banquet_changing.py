@@ -37,7 +37,7 @@ from hospitality.modules.memos.tests.banquet import (
     set_up,
     sign,
 )
-from hospitality.modules.memos.tests.conftest import Hotel, act
+from hospitality.modules.memos.tests.conftest import Hotel, act, guards_off
 from hospitality.modules.memos.tests.payment import (
     SEND,
     SIGN,
@@ -337,10 +337,10 @@ async def test_edited_change_does_not_match(hotel: Hotel) -> None:
 
     assert (await execution(hotel, memos[SERVICE])).history[0].proof_status == "password_only"
     with tenant_context(hotel.tenant_id):
-        async with session_scope() as session:
+        async with guards_off(), session_scope() as session:
             mine = await rows(session, memos[SERVICE])
             mine.step_key = "till"
-        async with session_scope() as session:
+        async with guards_off(), session_scope() as session:
             await session.execute(
                 update(MemoBanquetChange).values(version=1, reason_ciphertext=None)
             )

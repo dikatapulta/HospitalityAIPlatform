@@ -22,6 +22,7 @@ from hospitality.modules.memos.tests.conftest import (
     Hotel,
     act,
     draft,
+    guards_off,
     make_hotel,
     sent_memo,
 )
@@ -68,7 +69,7 @@ async def test_editing_answer_or_time_in_database_is_seen(hotel: Hotel) -> None:
         honest = await memos_api.get_memo(hotel.author, memo_id)
         [signed] = [row for row in honest.signatures if row.user_id == hotel.signer_a.user_id]
         assert signed.proof_status is ProofStatus.PASSWORD_ONLY and signed.signed_at is not None
-        async with session_scope() as session:
+        async with guards_off(), session_scope() as session:
             [row] = [
                 row
                 for row in await signature_rows(session, memo_id)
@@ -76,7 +77,7 @@ async def test_editing_answer_or_time_in_database_is_seen(hotel: Hotel) -> None:
             ]
             row.signed_at = signed.signed_at - timedelta(days=3)
         moved = await memos_api.get_memo(hotel.author, memo_id)
-        async with session_scope() as session:
+        async with guards_off(), session_scope() as session:
             [row] = [
                 row
                 for row in await signature_rows(session, memo_id)

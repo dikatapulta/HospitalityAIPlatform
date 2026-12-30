@@ -135,6 +135,7 @@ _MEMBER_ACTIONS: Final = frozenset(
         StaffAction.MEMBER_MEMO_STAGE_CHANGED,
         StaffAction.MEMBER_ACCESS_CHANGED,
         StaffAction.MEMBER_AI_CONSENTS_CHANGED,
+        StaffAction.MEMO_ROUTES_SAVED,
         *_WHOSE_ONLY_ACTIONS,
     }
 )
@@ -357,8 +358,8 @@ def subject_label(
 ) -> str:
     """Колонка «Что» (§2.2): заявка — `#12 · Уборка · 305`, Stay — комната, смена
     имени учётки — `было → стало` (#1335), должности, этапа подписи, уровня и служб,
-    согласий на ИИ — `Имя: было → стало`, сброс подписи — `Имя` (sec#44; имя — из
-    `names`, нынешнее).
+    согласий на ИИ, места в порядках записок — `Имя: было → стало`, сброс подписи —
+    `Имя` (sec#44; имя — из `names`, нынешнее).
 
     У передачи служба — «откуда → куда» (`#12 · Уборка → Инженер · 305`,
     spec 0042 §2.3), по образцу переселения.
@@ -378,6 +379,9 @@ def subject_label(
     if row.action is StaffAction.MEMBER_RENAMED:
         # Имена обезличены по обращению уволенного (subject-requests-staff §7) — «—».
         return f"{row.subject_name or '—'} → {row.subject_name_to or '—'}"
+    if row.action is StaffAction.MEMO_ROUTES_SAVED and row.subject_name is None:
+        # Правка без людей (spec 0117 §3): что изменилось; строки до #1917 — «—».
+        return row.subject_name_to or "—"
     if row.action in _MEMBER_ACTIONS:
         whose = (names or {}).get(row.subject_user_id, "—") if row.subject_user_id else "—"
         if row.action in _WHOSE_ONLY_ACTIONS:

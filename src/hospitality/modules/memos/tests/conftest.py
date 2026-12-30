@@ -16,9 +16,11 @@ F811 отключён на файл: фикстура-параметр обяз�
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
+import asyncpg
 import pytest
 
 from hospitality.modules.memos import api as memos_api
@@ -27,6 +29,7 @@ from hospitality.platform.models import StaffRole, Tenant
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_memo_stages import set_member_memo_stage
 from hospitality.platform.staff_passkey_binding import begin_binding, finish_binding
+from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (  # noqa: F401  (реимпорт общих фикстур для pytest)
@@ -143,6 +146,26 @@ async def hotel(
     fake_file_storage: object,
 ) -> Hotel:
     return await make_hotel("hotel-memos")
+
+
+@asynccontextmanager
+async def guards_off() -> AsyncIterator[None]:
+    """Без запретов миграции 0165: так базу правит её владелец, а подмену показывает карточка."""
+    tables = (
+        "memo_executions",
+        "memo_banquet_changes",
+        "memo_signatures",
+        "memo_banquet_standards",
+    )
+    owner = await asyncpg.connect(get_settings().postgres_dsn)
+    try:
+        for table in tables:
+            await owner.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        yield
+        for table in tables:
+            await owner.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
+    finally:
+        await owner.close()
 
 
 def draft(

@@ -16,7 +16,13 @@ from sqlalchemy import update
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.codec import memo_body, memo_deposit, seal_deposit
 from hospitality.modules.memos.models import Memo, MemoSignature
-from hospitality.modules.memos.tests.conftest import Hotel, act, configure, draft
+from hospitality.modules.memos.tests.conftest import (
+    Hotel,
+    act,
+    configure,
+    draft,
+    guards_off,
+)
 from hospitality.modules.memos.tests.test_acknowledgements import _device
 from hospitality.platform.memo_config import MemoTemplate, ensure_valid_memo_templates
 from hospitality.platform.memo_deposit_config import DepositRefundTemplate, DepositTier
@@ -188,7 +194,7 @@ async def test_memo_goes_by_steps_to_execution_and_proofs_hold(hotel: Hotel) -> 
 
     # Подмена варианта в базе ломает доказательство ГМ и исполнителя (§10).
     with tenant_context(hotel.tenant_id):
-        async with session_scope() as session:
+        async with guards_off(), session_scope() as session:
             await session.execute(
                 update(MemoSignature)
                 .where(MemoSignature.memo_id == memo_id, MemoSignature.stage == 2)

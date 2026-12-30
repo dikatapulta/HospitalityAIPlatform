@@ -24,7 +24,7 @@ from hospitality.modules.memos.tests.banquet import (
     norm,
     standard,
 )
-from hospitality.modules.memos.tests.conftest import IP, Hotel, make_hotel
+from hospitality.modules.memos.tests.conftest import IP, Hotel, guards_off, make_hotel
 from hospitality.modules.memos.tests.payment import refusal
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_confirm import ProofStatus
@@ -164,7 +164,7 @@ async def test_edited_numbers_do_not_match_the_approval(hotel: Hotel) -> None:
     await configured(hotel)
     standard_id = await standard(hotel, KITCHEN_RULES)
     with tenant_context(hotel.tenant_id):
-        async with session_scope() as session:
+        async with guards_off(), session_scope() as session:
             row = await session.scalar(
                 select(MemoBanquetStandard).where(MemoBanquetStandard.id == standard_id)
             )

@@ -32,6 +32,7 @@ from hospitality.modules.memos.access import active_members, invalid_input
 from hospitality.modules.memos.codec import memo_form
 from hospitality.modules.memos.execution_state import execution_rows, progress
 from hospitality.modules.memos.models import Memo, MemoStatus
+from hospitality.modules.memos.route_journal import journal_routes
 from hospitality.platform.config import TenantConfig, mutate_tenant_config
 from hospitality.platform.memo_routes_config import (
     BANQUET_KINDS,
@@ -53,8 +54,6 @@ from hospitality.platform.memo_routes_config import (
     RouteTitle,
     ensure_valid_memo_routes,
 )
-from hospitality.platform.models import StaffAction
-from hospitality.platform.staff_actions import StaffActionRecord, record_staff_action
 from hospitality.shared.db import session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.logging import get_logger
@@ -320,11 +319,12 @@ async def save_routes(
     change: Callable[[TenantConfig], TenantConfig],
     named: Callable[[TenantConfig], set[uuid.UUID]],
 ) -> TenantConfig:
-    """Сохранить правку `change`; строка «Журнала изменений» — той же транзакцией. Проверки шагов —
-    под блокировкой строки тенанта: отправляемая записка держит её до своего конца
-    (`signing._hold_chain`), и правка видит её снимок. `named` — люди сохраняемой карточки:
-    ушедший из соседней этой не мешает. Схема отказала (человек на двух шагах подписи, документ
-    не у одного шага цепочки, людей или порядков больше предела) — ERR-PLATFORM-002 `invalid`."""
+    """Сохранить правку `change`; «было → стало» в «Журнал изменений» — той же транзакцией
+    (`route_journal.py`). Проверки шагов — под блокировкой строки тенанта: отправляемая записка
+    держит её до своего конца (`signing._hold_chain`), и правка видит её снимок. `named` — люди
+    сохраняемой карточки: ушедший из соседней этой не мешает. Схема отказала (человек на двух шагах
+    подписи, документ не у одного шага цепочки, людей или порядков больше предела) —
+    ERR-PLATFORM-002 `invalid`."""
     active = await active_members(staff.tenant_id)
     before: list[TenantConfig] = []
 
@@ -341,9 +341,7 @@ async def save_routes(
             raise invalid_input("memo_routes", "not_a_member")
         _check_self(staff.user_id, before[0], after, active)
         await _check_removed(session, before[0], after)
-        record_staff_action(
-            session, staff.actor(), StaffActionRecord(action=StaffAction.MEMO_ROUTES_SAVED)
-        )
+        await journal_routes(session, staff, before[0], after)
     return after
 
 
