@@ -1,0 +1,180 @@
+{# Дело о жалобе (spec 0119 §7, #1938). Контекст — complaints.case_context, действия —
+   complaints_api.py. Контракт static/complaints.js: [data-complaint] с data-endpoint; форма
+   [data-action="<действие>"] — отправка полей по name на <endpoint>/<действие>; кнопка в ней с
+   data-action — своё действие тех же полей. data-changed-only — только изменённые поля,
+   data-guard — форма с несохранённым не даёт уйти другому действию, data-required — поле нужно
+   этому действию, data-confirm — вопрос перед ним; [data-case-status] — отказ. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Жалоба №{{ number }} — {{ tenant_name }}{% endblock %}
+{% block brand %}Жалоба №{{ number }} · {{ tenant_name }}{% endblock %}
+{% block page_class %} page-wide{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/complaints.css?v={{ complaints_css_version }}">
+<script src="/staff/static/complaints.js?v={{ complaints_js_version }}" defer></script>{% endblock %}
+{% block content %}
+<div class="complaint-case" data-complaint data-endpoint="{{ endpoint }}">
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Жалоба №{{ number }}</h1>
+    <p class="page-sub">{{ where }}</p>
+    <p class="complaint-badges">
+      <span class="badge badge-{{ state_tone }}">{{ state_label }}</span>
+      {% if is_serious %}<span class="badge badge-urgent">Серьёзная</span>{% endif %}
+      {% if wants_person %}<span class="badge badge-overdue">Гость просит подойти</span>{% endif %}
+    </p>
+  </div>
+  {% if can_take %}<form data-action="take" class="complaint-take"><button type="submit" class="btn btn-primary">{{ icon("user-plus", 18) }}Взять дело</button></form>{% endif %}
+</header>
+{% if card_missing %}<div class="card notice notice-warn" role="note">{{ icon("warn") }}<p>Карточка этой жалобы не попала в очередь — людей ещё не позвали. Нажмите «Взять дело»: карточка появится, и дело будет за вами.</p></div>{% endif %}
+<p class="error" data-case-status role="alert" hidden></p>
+<div class="complaint-cols">
+  <div class="complaint-col">
+    <section class="card complaint-block" aria-labelledby="complaint-words-title">
+      <h2 class="section-title" id="complaint-words-title">Что сказал гость</h2>
+      {% if words %}<p class="complaint-words">{{ words }}</p>{% endif %}
+      {% if no_words %}<p class="hint">{{ no_words }}</p>{% endif %}
+      {% if translation %}<h3 class="complaint-sub">Перевод</h3><p class="complaint-words">{{ translation }}</p>{% endif %}
+      {% if gist %}<h3 class="complaint-sub">Коротко, как понял бот</h3><p class="complaint-words">{{ gist }}</p>{% endif %}
+      {% if photos %}
+      <div class="complaint-photos">
+        {% for photo in photos %}<a href="{{ photo.href }}" target="_blank" rel="noopener" data-file-view="photo" data-file-name="{{ photo.alt }}"><img src="{{ photo.href }}" alt="{{ photo.alt }}" width="88" height="88" loading="lazy"></a>{% endfor %}
+      </div>
+      {% endif %}
+      {% if conversation_href %}<p><a href="{{ conversation_href }}">Открыть диалог с гостем</a></p>{% endif %}
+    </section>
+
+    {% if is_open %}
+    <form class="card complaint-block form-fields" novalidate data-action="resolve" data-guard aria-labelledby="complaint-close-title">
+      <h2 class="section-title" id="complaint-close-title">Меры и итог</h2>
+      <div class="field">
+        <label for="complaint-measures">Что сделали</label>
+        <textarea id="complaint-measures" name="measures" rows="3" maxlength="{{ text_max }}" data-required="resolve">{{ measures }}</textarea>
+      </div>
+      <div class="field">
+        <label for="complaint-outcome">Чем закончилось</label>
+        <textarea id="complaint-outcome" name="outcome" rows="3" maxlength="{{ text_max }}" data-required="resolve" aria-describedby="complaint-outcome-hint">{{ outcome }}</textarea>
+        <p class="hint" id="complaint-outcome-hint">Без мер и итога дело не закрыть</p>
+      </div>
+      <p class="error" data-form-status role="alert" hidden></p>
+      <p class="hint" data-form-saved role="status" hidden>Меры сохранены</p>
+      <div class="complaint-foot">
+        <button type="button" class="btn btn-secondary" data-action="update" data-only="measures" data-stay>Сохранить меры</button>
+        <button type="submit" class="btn btn-primary">{{ icon("check", 18) }}Закрыть дело</button>
+      </div>
+    </form>
+    {% elif measures or outcome %}
+    <section class="card complaint-block" aria-labelledby="complaint-close-title">
+      <h2 class="section-title" id="complaint-close-title">Меры и итог</h2>
+      {% if measures %}<h3 class="complaint-sub">Что сделали</h3><p class="complaint-words">{{ measures }}</p>{% endif %}
+      {% if outcome %}<h3 class="complaint-sub">Чем закончилось</h3><p class="complaint-words">{{ outcome }}</p>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if guest_answer or answers %}
+    <section class="card complaint-block" aria-labelledby="complaint-answer-title">
+      <h2 class="section-title" id="complaint-answer-title">Сейчас всё хорошо?</h2>
+      {% if guest_answer %}<p>{{ guest_answer }}</p>{% endif %}
+      {% if answers %}
+      <p class="hint">Спросите гостя и отметьте ответ. «Нет, не решено» откроет дело заново, и его сразу услышит менеджер</p>
+      <div class="complaint-answers">
+        {% for item in answers %}
+        <form data-action="answer"{% if item.reopens %} data-confirm="Открыть дело заново? Его сразу услышат служба жалоб и менеджер."{% endif %}><input type="hidden" name="answer" value="{{ item.key }}"><button type="submit" class="btn btn-secondary">{{ item.title }}</button></form>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="complaint-col">
+    <section class="card complaint-block" aria-labelledby="complaint-facts-title">
+      <h2 class="section-title" id="complaint-facts-title">Когда и кто</h2>
+      <dl class="complaint-facts">
+        {% for label, value in facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      </dl>
+    </section>
+
+    {% if is_open %}
+    <form class="card complaint-block form-fields" novalidate data-action="update" data-changed-only data-guard aria-labelledby="complaint-about-title">
+      <h2 class="section-title" id="complaint-about-title">О чём жалоба</h2>
+      <div class="field">
+        <label for="complaint-cause">Причина</label>
+        <select id="complaint-cause" name="cause">
+          {% for item in causes %}<option value="{{ item.key }}"{% if item.key == cause %} selected{% endif %}>{{ item.title }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="complaint-service">На какую службу</label>
+        <select id="complaint-service" name="category_id">
+          <option value="">{{ no_service }}</option>
+          {% for service in services %}<option value="{{ service.id }}"{% if service.id == category_id %} selected{% endif %}>{{ service.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="complaint-severity">Тяжесть</label>
+        <select id="complaint-severity" name="severity" aria-describedby="complaint-severity-hint">
+          {% for item in severities %}<option value="{{ item.key }}"{% if item.key == severity %} selected{% endif %}>{{ item.title }}</option>{% endfor %}
+        </select>
+        <p class="hint" id="complaint-severity-hint">Станет серьёзной — дело снова зазвучит у службы, ресепшена и менеджера, и взять его надо заново</p>
+      </div>
+      <p class="error" data-form-status role="alert" hidden></p>
+      <div class="complaint-foot"><button type="submit" class="btn btn-secondary">Сохранить</button></div>
+    </form>
+    {% else %}
+    <section class="card complaint-block" aria-labelledby="complaint-about-title">
+      <h2 class="section-title" id="complaint-about-title">О чём жалоба</h2>
+      <dl class="complaint-facts">
+        {% for label, value in about %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      </dl>
+    </section>
+    {% endif %}
+
+    {% if requests or is_open %}
+    <section class="card complaint-block" aria-labelledby="complaint-requests-title">
+      <h2 class="section-title" id="complaint-requests-title">Заявки в службы</h2>
+      {% if requests %}
+      <ul class="complaint-requests">
+        {% for item in requests %}
+        <li><span>{{ item.summary }}</span><span class="complaint-request-meta"><span class="badge badge-{{ item.state_tone }}">{{ item.state_label }}</span>{{ item.meta }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="hint">Заявок нет. Если что-то надо починить, убрать или принести — заведите заявку.</p>{% endif %}
+      {% if is_open and request_services %}
+      <details class="complaint-more">
+        <summary>{{ icon("chevron-down", 18) }}Завести заявку в службу</summary>
+        <form class="form-fields" novalidate data-action="requests" data-guard>
+          <div class="field">
+            <label for="complaint-request-service">Служба</label>
+            <select id="complaint-request-service" name="category_id" data-required="requests">
+              <option value="">Выберите службу</option>
+              {% for service in request_services %}<option value="{{ service.id }}">{{ service.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="complaint-request-summary">Что нужно сделать</label>
+            <textarea id="complaint-request-summary" name="summary" rows="3" maxlength="{{ request_max }}" data-required="requests" aria-describedby="complaint-request-hint"></textarea>
+            <p class="hint" id="complaint-request-hint">Служба увидит этот текст и комнату. О жалобе не пишите</p>
+          </div>
+          <p class="error" data-form-status role="alert" hidden></p>
+          <div class="complaint-foot"><button type="submit" class="btn btn-secondary">Завести заявку</button></div>
+        </form>
+      </details>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if is_open %}
+    <details class="card complaint-more">
+      <summary>{{ icon("chevron-down", 18) }}Дело не нужно</summary>
+      <p class="hint">Снятое дело гостю вопроса не отправит и в счёт жалоб не войдёт</p>
+      <div class="complaint-answers">
+        <form data-action="cancel" data-confirm="Снять дело как дубль?"><input type="hidden" name="reason" value="duplicate"><button type="submit" class="btn btn-danger">Это дубль</button></form>
+        <form data-action="cancel" data-confirm="Снять дело: оно записано по ошибке?"><input type="hidden" name="reason" value="mistake"><button type="submit" class="btn btn-danger">Записано по ошибке</button></form>
+      </div>
+    </details>
+    {% endif %}
+  </div>
+</div>
+</div>
+{% if photos %}{% include "_file_viewer.html" %}{% endif %}
+{% endblock %}

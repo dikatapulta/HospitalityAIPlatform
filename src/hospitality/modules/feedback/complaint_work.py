@@ -143,6 +143,7 @@ async def resolve_complaint(
         row.taken_at = row.taken_at or now
         row.closed_at = now
         row.guest_answer, row.answered_at = None, None
+        row.wants_person = False  # с гостем говорили; «не решено» позовёт менеджера заново
         await publish(session, ComplaintResolved(complaint_id=complaint_id))
         source, cause, severity = row.source.value, row.cause.value, row.severity.value
     logger.info(

@@ -1,9 +1,9 @@
 """Карточка дела о жалобе в очереди службы жалоб (spec 0119 §2–§4).
 
 Дело живёт в модуле `feedback`, очередь, лестница и сигнал — здесь: на каждое дело
-заведена заявка `origin = complaint`. Она нейтральная — «Жалоба №14 — откройте дело» и
-номер комнаты: её видят ресепшен, чат службы и экран телефона, поэтому слов гостя,
-причины и места в аргументах нет вовсе — утечь нечему.
+заведена заявка `origin = complaint`. Она нейтральная — «Жалоба №14 — откройте дело» или
+«…— гость просит подойти» и номер комнаты: её видят ресепшен, чат службы и экран телефона,
+поэтому слов гостя, причины и места в аргументах нет вовсе — утечь нечему.
 
 Двигает карточку только дело. Действия очереди (взять, закрыть, передать, направить,
 вернуть) по ней отвечают ERR-REQUESTS-013 в самом домене (`service.ensure_not_complaint`):
@@ -46,6 +46,8 @@ logger = get_logger(module=__name__)
 
 # Текст персоналу (spec 0119 §3): номер — дела, а не дневной `#N` заявки.
 _CARD_SUMMARY: Final = "Жалоба №{number} — откройте дело"
+# Гость ждёт человека, а карточку слышат и те, кому дело закрыто: им — что сделать.
+_CARD_SUMMARY_WANTS_PERSON: Final = "Жалоба №{number} — гость просит подойти"
 
 
 async def open_complaint_card(
@@ -55,6 +57,7 @@ async def open_complaint_card(
     complaint_number: int,
     room_number: str | None,
     is_urgent: bool,
+    guest_wants_person: bool = False,
     acting_user: ActingUser | None = None,
     replaces: uuid.UUID | None = None,
 ) -> ServiceRequestRead:
@@ -63,9 +66,11 @@ async def open_complaint_card(
     Идемпотентна по `card_id` (P-8): карточка уже есть — она и возвращается. `replaces` —
     прежняя карточка того же дела: ещё открытая отменяется как дубль той же транзакцией,
     поэтому у дела в очереди всегда одна карточка. Так дело становится срочным: срочность
-    ставится только при создании заявки. `acting_user` — сотрудник, записавший жалобу:
+    ставится только при создании заявки. `guest_wants_person` — текст карточки говорит, что
+    гость просит подойти. `acting_user` — сотрудник, записавший жалобу:
     строка журнала «Создана вручную», как у формы кабинета.
     """
+    summary = _CARD_SUMMARY_WANTS_PERSON if guest_wants_person else _CARD_SUMMARY
     for attempt in range(_MAX_DAILY_NUMBER_ATTEMPTS):
         try:
             async with session_scope() as session:
@@ -88,7 +93,7 @@ async def open_complaint_card(
                     ServiceRequestCreate(
                         category_id=category_id,
                         origin=ServiceRequestOrigin.COMPLAINT,
-                        summary=_CARD_SUMMARY.replace("{number}", str(complaint_number)),
+                        summary=summary.replace("{number}", str(complaint_number)),
                         room_number=room_number,
                         is_urgent=is_urgent,
                     ),

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
-from hospitality.platform.cabinet_sections import CabinetSection, required_sections
+from hospitality.platform.cabinet_sections import CabinetSection, open_sections, required_sections
 from hospitality.platform.complaints_config import ComplaintsConfig
 from hospitality.platform.config import TenantConfig, load_tenant_config, mutate_tenant_config
 from hospitality.platform.seed import DEMO_TENANT_SLUG, seed_demo_tenant
@@ -71,6 +71,7 @@ async def test_on_sets_the_service_and_its_terms(tenant_id: uuid.UUID) -> None:
     assert "Жалобы включены." in text
     # Карточки идут в «Очередь заявок» — набор разделов её не закроет (spec 0087 §3).
     assert "жалобы гостей" in required_sections(config)[CabinetSection.REQUESTS]
+    assert required_sections(config)[CabinetSection.COMPLAINTS] == ("жалобы гостей",)
 
 
 async def test_on_keeps_the_terms_the_hotel_chose(tenant_id: uuid.UUID) -> None:
@@ -103,6 +104,9 @@ async def test_off_keeps_the_service_for_open_complaints(tenant_id: uuid.UUID) -
 
     config = await _config(tenant_id)
     assert (config.complaints.enabled, config.complaints.service_key) == (False, SERVICE)
+    # Открытое дело доводят в «Жалобах», а его карточка стоит в очереди: набор не закроет обоих.
+    closed = config.model_copy(update={"cabinet_sections": ("home",)})
+    assert {CabinetSection.REQUESTS, CabinetSection.COMPLAINTS} <= open_sections(closed)
     assert "Жалобы выключены." in text
     assert "Не закрыто дел: 1" in text
     with pytest.raises(ComplaintsInputError, match="Не закрыто дел: 1"):

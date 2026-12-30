@@ -36,6 +36,9 @@
             aria-describedby="{{ mode }}-summary-error"></textarea>
   <p class="field-error" id="{{ mode }}-summary-error" data-field-error="summary" hidden></p>
 </div>
+{% if form.complaint_href %}
+<p class="hint">Гость недоволен? <a href="{{ form.complaint_href }}">Записать жалобу</a> — её разберёт ответственный.</p>
+{% endif %}
 <div class="field">
   <label class="check"><input type="checkbox" name="claim" data-claim-toggle>Сразу взять себе</label>
   <p class="hint" data-claim-foreign hidden>Взять себе можно только заявку своей службы</p>

@@ -210,6 +210,8 @@ a.home-card:hover { border-color: var(--line-strong); }
   flex: 0 0 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
   background: var(--info-soft); color: var(--info); font-size: var(--fs-xs); font-weight: 600;
 }
+/* Жалоба (spec 0119 §3): что сделать ресепшену — целиком, без «…». */
+.home-row-title.home-row-full { display: block; overflow: visible; white-space: normal; -webkit-line-clamp: none; }
 .btn.home-take { position: relative; z-index: 1; width: 100%; }
 .home-more { padding: 12px 24px 16px; border-top: 1px solid var(--line-soft); font-size: var(--fs-sm); color: var(--muted); }
 .home-empty { border-top: 1px solid var(--line-soft); }

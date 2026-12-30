@@ -64,6 +64,8 @@
   color: var(--text); font-family: inherit; font-size: var(--fs-base); font-weight: 500; line-height: 1.4;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* Жалоба (spec 0119 §3): строка говорит ресепшену, что сделать, — целиком, а не до «…». */
+.queue-row-title.queue-row-full { display: block; overflow: visible; white-space: normal; -webkit-line-clamp: none; }
 .queue-row-title::after { content: ""; position: absolute; inset: 0; }
 /* Знак перед текстом (каталог заказа, АВР) — SVG по строке текста, не эмодзи (#759). */
 .queue-row-title > .icon, .request-summary > .icon { vertical-align: -3px; margin-right: 6px; color: var(--muted); }

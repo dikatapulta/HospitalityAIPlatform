@@ -38,6 +38,12 @@
     {% if tile.note %}<span class="hint">{{ tile.note }}</span>{% endif %}
   </div>
   {% endfor %}
+  {% if complaints_tile %}
+  <a class="card tile tile-wide tile-link" href="{{ complaints_tile.href }}">
+    <span class="tile-label">Жалобы</span>
+    <span class="tile-value">{{ complaints_tile.value }}</span>
+  </a>
+  {% endif %}
   {% if feedback_tile %}
   <div class="card tile tile-wide">
     <span class="tile-label">Оценки гостей</span>

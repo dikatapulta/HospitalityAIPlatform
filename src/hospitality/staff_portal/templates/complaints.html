@@ -1,0 +1,54 @@
+{# «Жалобы» (spec 0119 §7, #1938): дела службы жалоб и менеджера, «Открытые · Решённые»,
+   новые сверху. Контекст — complaints.list_context. Своего JS у списка нет. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Жалобы — {{ tenant_name }}{% endblock %}
+{% block brand %}Жалобы · {{ tenant_name }}{% endblock %}
+{% block page_class %} page-wide{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/complaints.css?v={{ complaints_css_version }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Жалобы</h1>
+    <p class="page-sub">Эту страницу видят только служба жалоб и менеджер отеля</p>
+  </div>
+  {% if new_href %}<a class="btn btn-primary" href="{{ new_href }}" data-hint="complaint-new">{{ icon("plus", 18) }}Записать жалобу</a>{% endif %}
+</header>
+{% if not new_href %}<div class="card notice notice-info" role="note">{{ icon("info") }}<p>Жалобы у отеля выключены: новые не записываются. Открытые дела доведите здесь.</p></div>{% endif %}
+<nav class="tabs" aria-label="Жалобы" data-hint="complaints-list">
+  {% for item in tabs %}<a class="tab" href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}
+</nav>
+{% if rows %}
+<ul class="card complaint-list">
+  {% for row in rows %}
+  <li class="complaint-row{% if row.is_serious and is_open_tab %} complaint-row-serious{% endif %}">
+    <span class="complaint-number" aria-hidden="true">№{{ row.number }}</span>
+    <div class="complaint-row-main">
+      <a class="complaint-row-title" href="{{ row.href }}"><span class="sr-only">Жалоба №{{ row.number }}: </span>{{ row.words }}</a>
+      <span class="complaint-row-meta">{{ row.meta }}</span>
+    </div>
+    <div class="complaint-row-side">
+      {% if row.is_serious %}<span class="badge badge-urgent">Серьёзная</span>{% endif %}
+      {% if row.wants_person %}<span class="badge badge-overdue">Просит подойти</span>{% endif %}
+      <span class="badge badge-{{ row.state_tone }}">{{ row.state_label }}</span>
+      <span class="complaint-row-when">{{ row.when }}{% if row.taken_by %} · {{ row.taken_by }}{% endif %}</span>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% if newer_href or older_href %}
+<nav class="complaint-pages" aria-label="Страницы">
+  {% if newer_href %}<a class="btn btn-secondary" href="{{ newer_href }}">Новее</a>{% endif %}
+  {% if older_href %}<a class="btn btn-secondary" href="{{ older_href }}">Раньше</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="card">
+  <div class="empty">
+    <span class="empty-icon" aria-hidden="true">{{ icon("check", 20) }}</span>
+    <p class="empty-title">{{ "Открытых жалоб нет" if is_open_tab else "Решённых жалоб пока нет" }}</p>
+    {% if is_open_tab %}<p class="empty-sub">Новая появится здесь и в очереди заявок — с сигналом</p>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

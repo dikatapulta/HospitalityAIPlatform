@@ -163,6 +163,9 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("new_request.js", _JS, "new_request_js_version"),
     # Очередь заявок и страница «Новая заявка» (кабинет v3, #638): строки, вкладки, поиск.
     ("queue.css", _CSS, "queue_css_version"),
+    # «Жалобы» (spec 0119 §7, #1938): список, дело и «Записать жалобу».
+    ("complaints.css", _CSS, "complaints_css_version"),
+    ("complaints.js", _JS, "complaints_js_version"),
     ("knowledge.js", _JS, "knowledge_js_version"),
     # «Табель» (spec 0096 §6): работники, номера терминала, графики.
     ("timesheet.css", _CSS, "timesheet_css_version"),

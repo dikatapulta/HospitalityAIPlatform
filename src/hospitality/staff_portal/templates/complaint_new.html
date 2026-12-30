@@ -1,0 +1,79 @@
+{# «Записать жалобу» со слов гостя (spec 0119 §3, §7; #1938) — любой сотрудник, пока жалобы
+   включены. Контекст — complaints.new_context: reads — сотрудник потом откроет дело, остальным
+   форма говорит заранее, что прочитать его они не смогут. Контракт static/complaints.js: форма
+   [data-complaint-new] с data-endpoint, поля по name, [data-fields] — запираются, когда дело
+   записано, а людей позвать не вышло (повтор той же кнопкой), [data-form-status],
+   [data-recorded] и [data-recorded-text] — итог вместо формы тому, кому дело не открыть. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Записать жалобу — {{ tenant_name }}{% endblock %}
+{% block brand %}Записать жалобу · {{ tenant_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/complaints.css?v={{ complaints_css_version }}">
+<script src="/staff/static/complaints.js?v={{ complaints_js_version }}" defer></script>{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Записать жалобу</h1>
+    <p class="page-sub">{% if service_name %}Её сразу получит служба «{{ service_name }}»{% else %}Её сразу получит ответственный{% endif %}{% if not reads %}. Прочитать её потом смогут только эта служба и менеджер отеля{% endif %}</p>
+  </div>
+</header>
+<form class="card form-fields complaint-form" novalidate data-complaint-new data-endpoint="{{ endpoint }}">
+  <fieldset class="form-fields complaint-fields" data-fields>
+    <div class="field">
+      <label for="complaint-text">Что сказал гость</label>
+      <textarea id="complaint-text" name="text" rows="5" maxlength="{{ text_max }}" data-hint="complaint-text"
+                aria-describedby="complaint-text-hint complaint-text-error"></textarea>
+      <p class="hint" id="complaint-text-hint">Имя и телефон гостя не пишите — хватит номера комнаты</p>
+      <p class="field-error" id="complaint-text-error" data-field-error hidden>Напишите, что сказал гость</p>
+    </div>
+    <div class="complaint-pair">
+      <div class="field">
+        <label for="complaint-room">Номер комнаты</label>
+        <input id="complaint-room" name="room_number" autocomplete="off" maxlength="{{ room_max }}" placeholder="Например, 1207">
+      </div>
+      {% if places %}
+      <div class="field">
+        <label for="complaint-place">Или место</label>
+        <select id="complaint-place" name="place_key">
+          <option value="">Не выбрано</option>
+          {% for place in places %}<option value="{{ place.key }}">{{ place.title }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+    </div>
+    <div class="complaint-pair">
+      <div class="field">
+        <label for="complaint-cause">О чём жалоба</label>
+        <select id="complaint-cause" name="cause">
+          {% for cause in causes %}<option value="{{ cause.key }}"{% if cause.key == default_cause %} selected{% endif %}>{{ cause.title }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="complaint-service">На какую службу</label>
+        <select id="complaint-service" name="category_id">
+          <option value="">{{ no_service }}</option>
+          {% for service in services %}<option value="{{ service.id }}">{{ service.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" name="wants_person">Гость просит, чтобы к нему подошли</label>
+      <label class="check"><input type="checkbox" name="is_serious">Серьёзная — позвать менеджера сразу</label>
+      <p class="hint">Безопасность, здоровье и пропажу вещей программа сама считает серьёзными</p>
+    </div>
+  </fieldset>
+  <p class="error" data-form-status role="alert" hidden></p>
+  <div class="complaint-foot">
+    <a class="btn btn-quiet" href="{{ back_href }}">Отмена</a>
+    <button type="submit" class="btn btn-primary">Записать жалобу</button>
+  </div>
+</form>
+<div class="card complaint-form" data-recorded hidden>
+  <div class="empty">
+    <span class="empty-icon" aria-hidden="true">{{ icon("check", 20) }}</span>
+    <p class="empty-title" data-recorded-text tabindex="-1"></p>
+    <p class="empty-sub">Дальше ею занимается ответственный. Скажите гостю, что жалобу передали.</p>
+    <a class="btn btn-secondary" href="{{ back_href }}">Готово</a>
+  </div>
+</div>
+{% endblock %}

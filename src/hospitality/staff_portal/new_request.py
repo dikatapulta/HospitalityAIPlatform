@@ -26,7 +26,7 @@ from typing import Any
 
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import scope
+from hospitality.staff_portal import complaint_rights, queue, scope
 
 # Потолок сути заявки — граница схемы `ServiceRequestCreate` (P-12: одно число,
 # не второй экземпляр). Поле `maxlength` формы обязано совпадать с ней, иначе
@@ -75,7 +75,14 @@ async def build_form_context(staff: StaffContext) -> dict[str, Any]:
     """
     categories = await requests_api.list_categories()
     allowed = scope.allowed_category_ids(staff, categories)
+    config = await queue.tenant_config(staff)
     return {
+        # «Записать жалобу» (spec 0119 §7) — любому сотруднику, пока жалобы у отеля включены.
+        "complaint_href": (
+            complaint_rights.new_path(staff.tenant_slug)
+            if complaint_rights.recording_on(config)
+            else None
+        ),
         "categories": [
             {
                 "id": str(category.id),

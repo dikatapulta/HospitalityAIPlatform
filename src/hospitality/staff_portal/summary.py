@@ -17,6 +17,9 @@
 Плитка «Оценки гостей» (spec 0076 §6) — числа модуля `feedback` за то же окно
 суток и с тем же срезом служб; оценки у отеля выключены — плитки нет.
 
+Плитка «Жалобы» (spec 0119 §7) — дела, а не карточки: жалоба, ставшая серьёзной, получает
+вторую карточку, и «Создано» считает обе. Видят её те, кто читает дела.
+
 Один день на экран, переключатель «Сегодня / Вчера» — оба дня локальные,
 по часовому поясу отеля. Окно суток для эскалаций берётся не из своего
 расчёта, а из ответа `day_summary`: у обоих чисел обязано быть ровно одно окно.
@@ -37,7 +40,7 @@ from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import utc_now
 from hospitality.shared.humanize import duration_label_ru, month_day_ru
-from hospitality.staff_portal import queue, scope
+from hospitality.staff_portal import complaint_rights, queue, scope
 
 SUMMARY_DAY_TODAY: Final = "today"
 SUMMARY_DAY_YESTERDAY: Final = "yesterday"
@@ -113,6 +116,11 @@ async def build_summary_context(staff: StaffContext, *, day: str) -> dict[str, A
         if config is not None and config.guest_feedback_enabled
         else None
     )
+    complaint_count = (
+        await feedback_api.count_complaints(start=summary.day_start, end=summary.day_end)
+        if complaint_rights.can_read(staff, config)
+        else None
+    )
 
     return {
         "display_name": staff.display_name,
@@ -132,9 +140,22 @@ async def build_summary_context(staff: StaffContext, *, day: str) -> dict[str, A
                 "active": day == SUMMARY_DAY_YESTERDAY,
             },
         ],
-        "is_empty": _is_empty(summary, escalations, rated=bool(feedback)),
+        "is_empty": _is_empty(
+            summary,
+            escalations,
+            rated=bool(feedback),
+            complained=complaint_count is not None and not complaint_count.is_empty,
+        ),
         "tiles": _tiles(summary, escalations),
         "feedback_tile": None if feedback is None else _feedback_tile(feedback, category_names),
+        "complaints_tile": (
+            None
+            if complaint_count is None
+            else {
+                "value": _complaints_label(complaint_count),
+                "href": complaint_rights.list_path(staff.tenant_slug),
+            }
+        ),
         "service_rows": [
             {
                 "name": category_names.get(row.category_id, "—"),
@@ -153,7 +174,11 @@ async def build_summary_context(staff: StaffContext, *, day: str) -> dict[str, A
 
 
 def _is_empty(
-    summary: requests_api.RequestsDaySummary, escalations: int | None, *, rated: bool
+    summary: requests_api.RequestsDaySummary,
+    escalations: int | None,
+    *,
+    rated: bool,
+    complained: bool,
 ) -> bool:
     """Пустой день — ВСЕ числа сводки нули (§9), а не только «создано».
 
@@ -162,9 +187,10 @@ def _is_empty(
     сообщение (§8), и разойтись им нельзя. У старшего эскалаций нет (None).
     Оценки гостя (`rated`, spec 0076 §6) — число только страницы: в утреннем
     сообщении его нет. Гость мог оценить вчерашнюю заявку в день без новых —
-    такой день не пуст, иначе фраза «заявок не было» спрятала бы оценку.
+    такой день не пуст, иначе фраза «заявок не было» спрятала бы оценку. Так же и дело
+    о жалобе (`complained`): без карточки (сбой) оно в числах заявок не видно.
     """
-    return summary.has_no_requests() and not escalations and not rated
+    return summary.has_no_requests() and not escalations and not rated and not complained
 
 
 def _tiles(
@@ -248,6 +274,13 @@ def _feedback_tile(
         ),
         "lines": [f"{name} — {_ratings_label(count.up, count.down)}" for name, count in rows],
     }
+
+
+def _complaints_label(count: feedback_api.ComplaintDayCount) -> str:
+    """«новых 3 · не закрыто 1» — надпись spec 0119 §7; второе число — на сейчас."""
+    if count.is_empty:
+        return "Пока нет"
+    return f"новых {count.opened} · не закрыто {count.open_now}"
 
 
 def _ratings_label(up: int, down: int) -> str:

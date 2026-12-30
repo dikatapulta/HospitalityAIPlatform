@@ -41,6 +41,7 @@ class CabinetSection(enum.StrEnum):
     REQUESTS = "requests"
     CHECKIN = "checkin"
     CONVERSATIONS = "conversations"
+    COMPLAINTS = "complaints"
     TURNOVERS = "turnovers"
     ROOMS = "rooms"
     FLOORS = "floors"
@@ -82,6 +83,7 @@ TURNOVER_WRITERS: Final = frozenset({CabinetSection.CHECKIN, CabinetSection.ROOM
 # Названия разделов, которые бывают нужны функциям, — для текста отказа.
 _REQUIRED_TITLES: Final[dict[CabinetSection, str]] = {
     CabinetSection.REQUESTS: "Очередь заявок",
+    CabinetSection.COMPLAINTS: "Жалобы",
     CabinetSection.ACT_REQUESTS: "Документы для АВР",
     CabinetSection.TURNOVERS: "Выезды и уборка",
     CabinetSection.SALES_SHEETS: "Листы для служб",
@@ -117,11 +119,13 @@ def required_sections(config: TenantConfig) -> dict[CabinetSection, tuple[str, .
     room_service = config.room_service
     table_booking = config.table_booking
     showroom = config.showroom
+    # Служба остаётся и после выключения: открытые дела доводят в «Жалобах», другой двери нет.
+    has_complaints = config.complaints.service_key is not None
     queue = (
         (settings.enable_service_requests, "заявки гостей, которые бот оформляет в чате"),
         (config.escalation_category_key is not None, "обращения, где гостю нужен человек"),
         (config.guest_feedback_enabled, "оценки гостей"),
-        (config.complaints.enabled, "жалобы гостей"),
+        (has_complaints, "жалобы гостей"),
         (room_service is not None and room_service.enabled, "заказы в номер"),
         (table_booking is not None and table_booking.is_open, "запросы столика"),
         (showroom is not None and showroom.enabled, "запросы 3D-витрины"),
@@ -129,6 +133,7 @@ def required_sections(config: TenantConfig) -> dict[CabinetSection, tuple[str, .
     )
     writers = {
         CabinetSection.REQUESTS: queue,
+        CabinetSection.COMPLAINTS: ((has_complaints, "жалобы гостей"),),
         CabinetSection.ACT_REQUESTS: ((settings.enable_guest_documents, "документы гостей"),),
         CabinetSection.TURNOVERS: (
             (
