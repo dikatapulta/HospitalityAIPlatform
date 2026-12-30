@@ -19,6 +19,7 @@ from hospitality.modules.requests.service import (
     _ensure_own_service,
     _get_request_or_raise,
     _request_action,
+    ensure_not_complaint,
 )
 from hospitality.platform.staff_actions import StaffAction, record_staff_action
 from hospitality.shared.db import session_scope
@@ -50,6 +51,7 @@ async def direct_request(
     async with session_scope() as session:
         request = await _get_request_or_raise(session, request_id, for_update=True)
         _ensure_own_service(request, allowed_category_ids)
+        ensure_not_complaint(request)
         if request.status is not RequestStatus.NEW:
             raise AppError(
                 code=ERR_REQUESTS_INVALID_STATUS_TRANSITION,

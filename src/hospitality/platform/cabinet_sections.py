@@ -121,6 +121,7 @@ def required_sections(config: TenantConfig) -> dict[CabinetSection, tuple[str, .
         (settings.enable_service_requests, "заявки гостей, которые бот оформляет в чате"),
         (config.escalation_category_key is not None, "обращения, где гостю нужен человек"),
         (config.guest_feedback_enabled, "оценки гостей"),
+        (config.complaints.enabled, "жалобы гостей"),
         (room_service is not None and room_service.enabled, "заказы в номер"),
         (table_booking is not None and table_booking.is_open, "запросы столика"),
         (showroom is not None and showroom.enabled, "запросы 3D-витрины"),

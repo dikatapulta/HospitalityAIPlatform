@@ -66,6 +66,7 @@ from hospitality.modules.requests.api import (
 from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
 from hospitality.platform.cabinet_mark import CabinetMark
+from hospitality.platform.complaints_config import ComplaintsConfig
 from hospitality.platform.config import (
     DEFAULT_DAILY_SUMMARY_LOCAL_TIME,
     DEFAULT_ERASED_STAFF_RETENTION_DAYS,
@@ -285,7 +286,8 @@ def build_config(
     раздел «Продажи» — флаг `sales_enabled`
     с правилами отдела `sales` (spec 0098 §2, §10), самозаселение `prearrival` (spec 0101
     §7), передача смены — блок `shift_handover` с флагом раздела (spec 0103 §9), ответы
-    на отзывы — блок `review_replies` с флагом раздела (spec 0111 §4), вид
+    на отзывы — блок `review_replies` с флагом раздела (spec 0111 §4), жалобы гостей — блок
+    `complaints` со службой жалоб и входами (spec 0119 §4), вид
     гостевого чата `guest_chat_look` (spec 0066 §3), сроки «долго в работе»
     `request_stalled_*` (spec 0028 §8) и порог подъёма по напоминаниям гостя
     `guest_reminder_raise_after` (spec 0070 §6) переносятся из прежнего конфига — это
@@ -385,6 +387,7 @@ def build_config(
             prearrival=previous.prearrival if previous else PrearrivalConfig(),
             shift_handover=previous.shift_handover if previous else ShiftHandoverConfig(),
             review_replies=previous.review_replies if previous else ReviewRepliesConfig(),
+            complaints=previous.complaints if previous else ComplaintsConfig(),
             erased_staff_retention_days=(
                 previous.erased_staff_retention_days
                 if previous

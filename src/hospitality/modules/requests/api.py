@@ -9,6 +9,10 @@ import-linter). Здесь нет логики, только контракт: �
 
 from __future__ import annotations
 
+from hospitality.modules.requests.complaint_cards import (
+    move_complaint_card,
+    open_complaint_card,
+)
 from hospitality.modules.requests.day_summary import (
     DayServiceCounts,
     RequestsDaySummary,
@@ -82,6 +86,7 @@ from hospitality.modules.requests.sent import list_requests_sent_by_services
 from hospitality.modules.requests.service import (
     ERR_REQUESTS_CATEGORY_KEY_TAKEN,
     ERR_REQUESTS_CATEGORY_NOT_FOUND,
+    ERR_REQUESTS_COMPLAINT_CARD,
     ERR_REQUESTS_DONE_WITHOUT_PAYMENT,
     ERR_REQUESTS_FOREIGN_SERVICE,
     ERR_REQUESTS_INVALID_STATUS_TRANSITION,
@@ -116,6 +121,7 @@ __all__ = [
     "CANCEL_REASON_LABELS",
     "ERR_REQUESTS_CATEGORY_KEY_TAKEN",
     "ERR_REQUESTS_CATEGORY_NOT_FOUND",
+    "ERR_REQUESTS_COMPLAINT_CARD",
     "ERR_REQUESTS_DONE_WITHOUT_PAYMENT",
     "ERR_REQUESTS_FOREIGN_SERVICE",
     "ERR_REQUESTS_INVALID_STATUS_TRANSITION",
@@ -187,6 +193,8 @@ __all__ = [
     "list_unclaimed_requests",
     "mark_request_paid",
     "mark_request_paid_online",
+    "move_complaint_card",
+    "open_complaint_card",
     "period_summary",
     "read_request_photo",
     "record_guest_reminder",

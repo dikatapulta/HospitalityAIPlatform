@@ -63,7 +63,11 @@ router = APIRouter(
         404: {
             "model": ErrorResponse,
             "description": "Категория не найдена у тенанта (ERR-REQUESTS-001)",
-        }
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "Карточку жалобы заводит только дело (ERR-REQUESTS-013)",
+        },
     },
 )
 async def create_service_request(data: ServiceRequestCreate) -> ServiceRequestRead:
@@ -111,7 +115,8 @@ async def get_service_request(request_id: uuid.UUID) -> ServiceRequestRead:
             "model": ErrorResponse,
             "description": (
                 "Недопустимый переход статуса (ERR-REQUESTS-003); «выполнено» у заявки "
-                "с оплатой при выполнении без отметки «Оплачено» (ERR-REQUESTS-006)"
+                "с оплатой при выполнении без отметки «Оплачено» (ERR-REQUESTS-006); "
+                "карточка жалобы (ERR-REQUESTS-013)"
             ),
         },
     },

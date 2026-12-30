@@ -36,6 +36,7 @@ from hospitality.modules.requests.service import (
     _ensure_own_service,
     _get_request_or_raise,
     _request_action,
+    ensure_not_complaint,
     log_status_changed,
 )
 from hospitality.platform.staff_actions import StaffAction, record_staff_action
@@ -59,7 +60,10 @@ MAX_REOPENS: Final = 2
 # Заявки форм гостя (`guest_form` — заказ, бронь, АВР) возвращаются с #998: поправку
 # и новое «Готово» шлют их подписчики (`channels/web/*/messages.py`), ответ брони
 # снимает `table_booking.withdraw_answer_on_reopen`.
-_NOT_REOPENABLE_ORIGINS: Final = frozenset({ServiceRequestOrigin.SHOWROOM_FORM})
+# Закрытую жалобу открывает заново ответ гостя «не решено» — новой карточкой (spec 0119 §4).
+_NOT_REOPENABLE_ORIGINS: Final = frozenset(
+    {ServiceRequestOrigin.SHOWROOM_FORM, ServiceRequestOrigin.COMPLAINT}
+)
 
 
 def can_reopen(
@@ -149,7 +153,8 @@ async def reopen_request(
     закрытия. Остаток, заведённый закрытием (spec 0079), живёт своей заявкой.
 
     Отказы, все под блокировкой строки: чужая служба — ERR-REQUESTS-007 (403), раньше
-    прочих; заявка не `done` (вернули уже, отменена, открыта) — ERR-REQUESTS-003 (409);
+    прочих; карточка жалобы — ERR-REQUESTS-013 (409);
+    заявка не `done` (вернули уже, отменена, открыта) — ERR-REQUESTS-003 (409);
     запрос с витрины, прошли сутки, возвратов уже `MAX_REOPENS` или закрытие завело
     остаток — ERR-REQUESTS-009 (409). Остаток ищется в той же транзакции: «Готово»
     с остатком пишет его вместе с `done` под той же блокировкой строки. С `acting_user` —
@@ -159,6 +164,7 @@ async def reopen_request(
     async with session_scope() as session:
         request = await _get_request_or_raise(session, request_id, for_update=True)
         _ensure_own_service(request, allowed_category_ids)
+        ensure_not_complaint(request)
         if request.status is not from_status:
             raise AppError(
                 code=ERR_REQUESTS_INVALID_STATUS_TRANSITION,

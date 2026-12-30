@@ -88,6 +88,7 @@ ORIGIN_WORDS: Final = {
     "showroom_form": "3D-витрина",
     "feedback": "плохая оценка гостя",
     "remainder": "остаток заявки",
+    "complaint": "жалоба гостя",
 }
 CANCEL_WORDS: Final = {
     "unavailable": "услуга недоступна",
