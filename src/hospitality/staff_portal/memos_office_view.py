@@ -3,8 +3,8 @@
 
 Содержимое разбирает песочница (`file_sandbox.read_office_isolated`), страница собирает его из
 готовых кусков текста (`static/memo_file_office.js`) — разметки из файла в ответе нет. Сверху
-всегда стоит `HINT`: подписывающий видит, что это не точная копия. Тексты — запись
-founder-review PR задачи #1911.
+всегда стоит `HINT`: подписывающий видит, что это не точная копия. Тексты — записи
+founder-review PR задач #1911 и #1926.
 """
 
 from __future__ import annotations
@@ -60,6 +60,7 @@ _MISSING: Final = {
     GapKind.HIDDEN_ROWS: "скрытые строки: {detail}",
     GapKind.HIDDEN_COLUMNS: "скрытые столбцы: {detail}",
     GapKind.HIDDEN_VALUE: "значения, скрытые в самой таблице ({count})",
+    GapKind.HEADER_FOOTER: "колонтитулы",
 }
 # Показано, но не так, как в файле.
 _CHANGED: Final = {
@@ -76,7 +77,13 @@ _CHANGED: Final = {
         "«не посчитано»."
     ),
     GapKind.NUMBER_FORMAT: "На листе «{sheet}» числа показаны без своего формата: {detail}.",
+    GapKind.SHEET_PICTURES: (
+        "На листе «{sheet}» картинки ({count}) стоят под таблицей, а не на своих местах; у каждой "
+        "подписана ячейка, где она в файле."
+    ),
 }
+# Подпись картинки листа Excel под таблицей.
+PICTURE_PLACE: Final = "У ячейки {place}"
 
 
 class OfficeView(BaseModel):
@@ -87,6 +94,7 @@ class OfficeView(BaseModel):
     gaps: list[str]
     sheets_label: str
     empty: str
+    picture_place: str  # подпись картинки листа Excel: «У ячейки {place}»
     document: OfficeDocument
     images: list[str]  # WebP, base64
 
