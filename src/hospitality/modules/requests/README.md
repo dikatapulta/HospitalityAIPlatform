@@ -30,6 +30,7 @@
 | `erased_staff.py` | `clear_erased_staff_names(user_ids)` — снимки «взял / закрыл / оплатил / направлена» стёртых учёток → NULL, кроме заявок с удержанием `staff_names_hold_until` в будущем ([spec 0105](../../../../docs/specs/0105-erased-staff-anonymization.md) §2.2, §2.4; зовёт `channels/common/retention_staff.py`) |
 | `remainder.py` | `complete_with_remainder` — «Готово» с остатком: закрытие исходной и заявка на остаток одной транзакцией ([spec 0079](../../../../docs/specs/0079-partial-completion-remainder.md) §2.1, #58). Отдельным файлом по той же причине; общие куски с `service.py` — `_apply_status_change` и `_insert_request` (тело перехода и вставки в сессии вызывающего) |
 | `reopen.py` | `reopen_request`, `can_reopen`, `reopen_allowed`, `list_remainder_parent_ids`, `REOPEN_WINDOW`, `MAX_REOPENS` — «Вернуть в работу» выполненную: `done → in_progress` в течение суток после закрытия, не больше двух раз и не закрытие с остатком ([spec 0080](../../../../docs/specs/0080-reopen-done-request.md) §2, #1183). Отдельным файлом по той же причине |
+| `complaint_cards.py` | `open_complaint_card`, `move_complaint_card` — карточка дела о жалобе ([spec 0119](../../../../docs/specs/0119-guest-complaints.md) §2–§4): завести, заменить срочной, сдвинуть. Зовёт только `modules/feedback`; действия очереди по ней — `ERR-REQUESTS-013` (`service.ensure_not_complaint`) |
 | `events.py` | `RequestCreated`, `RequestStatusChanged`, `RequestCategoryChanged` (канон событий Task 0010; передача — spec 0042), `RequestPaymentMarked` (spec 0038); `RequestInitiator` (spec 0025) |
 | `schemas.py` | Pydantic-схемы границ: `*Create` на входе, `*Read` на выходе (R-6); страница списка `ServiceRequestPage`; `FloorScope` — срез лент по этажам (spec 0053 §2). `ServiceRequestRead` отдаёт `origin`, `claimed_at`, `closed_at`, `claimed_by_*`, `directed_to_*` (кому направили, spec 0053 §4а), `closed_by_display_name` (карточка заказа показывает, кто нажал каждый шаг, spec 0038 §5; до неё наружу уходил только момент закрытия), оплату — `payment_required`, `paid_at`, `paid_by_display_name`, `paid_online` — и напоминания гостя `guest_reminder_count`, `guest_reminded_at` (spec 0070 §3), исходную заявку остатка `parent_request_id` (spec 0079), число возвратов в работу `reopen_count` (spec 0080); `RemainderOutcome` — итог «Готово» с остатком. Id пользователей закрывшего и отметившего оплату наружу не уходят |
 | `router.py` | **CANONICAL ENDPOINT** (Task 0013): HTTP API `/api/v1/requests` поверх `service.py` |
@@ -48,7 +49,9 @@
   доли — ни в числителе, ни в знаменателе; `feedback` — гость поставил палец вниз
   выполненной заявке, карточка в службе эскалаций, spec 0076 §4.3; как `escalation` —
   в знаменателе, не в числителе; `remainder` — остаток частично выполненной, создаёт
-  только `complete_with_remainder`, spec 0079 §2.2; вне доли, как `showroom_form`):
+  только `complete_with_remainder`, spec 0079 §2.2; вне доли, как `showroom_form`;
+  `complaint` — карточка дела о жалобе, создаёт только `open_complaint_card`, а здесь это
+  `ERR-REQUESTS-013`; как `escalation` — в знаменателе, spec 0119 §7):
   поле обязательное и умолчания не имеет ни в схеме, ни в БД, потому что из
   доли `guest_chat` + `guest_form` считается Exit-критерий Phase 1 (формула —
   spec 0035 §4) — путь, забывший назвать
@@ -136,6 +139,16 @@
   `claimed_at IS NOT NULL` (и то же у пары закрытия); обратное неверно — «взято,
   но некем» это норма данных. `closed_at` отвечает на «когда закрыли», а не
   «закрыта ли»: «заявка открыта» считается по статусу.
+- `open_complaint_card(card_id, *, category_id, complaint_number, room_number, is_urgent,
+  acting_user=None, replaces=None)` и `move_complaint_card(card_id, new_status, *, acting_user,
+  cancel_reason=None, resolution_note=None)` — карточка дела о жалобе
+  ([spec 0119](../../../../docs/specs/0119-guest-complaints.md) §2–§4, `complaint_cards.py`),
+  вызывает только `modules/feedback`. Текст карточки — «Жалоба №14 — откройте дело»: слов гостя
+  и причины в аргументах нет, их видят ресепшен и чат службы. Идемпотентна по `card_id` (P-8);
+  `replaces` — прежняя карточка дела: открытая отменяется как дубль той же транзакцией, у дела
+  в очереди всегда одна. Взять, закрыть, передать, направить, вернуть карточку жалобы очередью
+  нельзя — `ERR-REQUESTS-013` (409) во всех функциях модуля; `move_complaint_card` по обычной
+  заявке — `ValueError`.
 - `complete_with_remainder(request_id, *, resolution_note, initiator=None,
   acting_user=None, allowed_category_ids=None) -> RemainderOutcome(closed, remainder)` —
   «Готово» с остатком ([spec 0079](../../../../docs/specs/0079-partial-completion-remainder.md),
@@ -379,7 +392,7 @@
 
 Все функции вызываются внутри `tenant_context(...)` (P-4) и сами управляют
 транзакцией (`session_scope()` внутри). Ожидаемые ошибки — `AppError`
-с кодами `ERR-REQUESTS-001…008` (каталог: `docs/runbooks/errors.md`).
+с кодами `ERR-REQUESTS-001…010` и `013` (каталог: `docs/runbooks/errors.md`).
 
 ## HTTP API (`router.py`, CANONICAL ENDPOINT — Task 0013)
 
@@ -392,11 +405,11 @@
 
 | Метод и путь | Что делает | Ошибки |
 | --- | --- | --- |
-| `POST /api/v1/requests` | Создать заявку (201) | 404 `ERR-REQUESTS-001` |
+| `POST /api/v1/requests` | Создать заявку (201) | 404 `ERR-REQUESTS-001`, 409 `ERR-REQUESTS-013` |
 | `GET /api/v1/requests?limit=&offset=` | Список заявок, новые сверху | — |
 | `GET /api/v1/requests/categories` | Категории тенанта | — |
 | `GET /api/v1/requests/{id}` | Заявка по id | 404 `ERR-REQUESTS-002` |
-| `POST /api/v1/requests/{id}/status` | Переход по жизненному циклу | 404 `ERR-REQUESTS-002`, 409 `ERR-REQUESTS-003`, 409 `ERR-REQUESTS-006` |
+| `POST /api/v1/requests/{id}/status` | Переход по жизненному циклу | 404 `ERR-REQUESTS-002`, 409 `ERR-REQUESTS-003`, 409 `ERR-REQUESTS-006`, 409 `ERR-REQUESTS-013` |
 
 Отметки оплаты в HTTP API нет: её ставит только сотрудник из кабинета (P-9). Переход
 статуса через API — `initiator=service` в событии (#237, аудит 05.08 Г-10): за токеном нет

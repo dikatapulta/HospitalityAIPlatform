@@ -98,6 +98,16 @@ UNION ALL SELECT 'телефон для уведомлений', count(*), min(c
   WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>';
 ```
 
+И жалобы гостей ([spec 0119](../specs/0119-guest-complaints.md), таблица — с миграции 0166): сколько
+сотрудник записал сам — запросом; жалобы на него самого система по имени не найдёт, их ищет менеджер в
+разделе «Жалобы» по причине «Сотрудник» и словам гостя (старше 90 дней — уже без текста). Имя и комнату
+гостя перед передачей закрыть.
+
+```sql
+SELECT count(*), min(created_at), max(created_at) FROM complaints
+WHERE tenant_id = '<tenant_id>' AND created_by_user_id = '<user_id>';
+```
+
 Плюс «Наставник» — тексты целиком:
 
 ```sql
@@ -183,6 +193,13 @@ UPDATE table_bookings SET answered_by_display_name = '<верное имя>' WHE
 UPDATE act_requests SET checked_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND checked_by_user_id = '<user_id>' AND checked_by_display_name IS NOT NULL;
 UPDATE work_completion_acts SET created_by_display_name = '<верное имя>' WHERE tenant_id = '<tenant_id>' AND created_by_user_id = '<user_id>' AND created_by_display_name IS NOT NULL;
 COMMIT;
+```
+
+Записанные им жалобы (таблица — с миграции 0166):
+
+```sql
+UPDATE complaints SET created_by_display_name = '<верное имя>'
+WHERE tenant_id = '<tenant_id>' AND created_by_user_id = '<user_id>' AND created_by_display_name IS NOT NULL;
 ```
 
 `IS NOT NULL` — обезличенное проходом (§7) имя не возвращается.

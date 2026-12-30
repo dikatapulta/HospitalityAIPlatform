@@ -41,6 +41,7 @@
 | `service_requests.claimed_by_ / closed_by_ / paid_by_ / directed_to_display_name` | `NULL`, кроме заявок с удержанием (§2.4) |
 | `room_turnovers.*_by_display_name` (шесть шагов пути) | `NULL` |
 | `table_bookings.answered_by_display_name` | `NULL` |
+| `complaints.created_by_display_name` ([spec 0119](0119-guest-complaints.md)) | `NULL` |
 | `act_requests.checked_by_display_name`, `work_completion_acts.created_by_display_name` | `NULL` |
 | `staff_action_log.actor_login`, `subject_name`, `subject_name_to` | `NULL` |
 | `staff_invites` принятое этой учёткой | `invited_name` — «Бывший сотрудник», `login` — `NULL` |
