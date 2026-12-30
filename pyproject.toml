@@ -708,6 +708,7 @@ forbidden_modules = [
     "hospitality.modules.feedback.events",
     "hospitality.modules.feedback.rating_complaint",
     "hospitality.modules.feedback.severity",
+    "hospitality.modules.feedback.slots",
     "hospitality.modules.memos.access",
     "hospitality.modules.memos.ack_schemas",
     "hospitality.modules.memos.acknowledging",

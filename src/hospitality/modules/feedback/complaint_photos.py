@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.feedback.complaint_card import lock_complaint
 from hospitality.modules.feedback.complaint_schemas import MAX_COMPLAINT_PHOTOS, ComplaintForPhoto
 from hospitality.modules.feedback.models import Complaint, ComplaintPhoto, ComplaintRequest
+from hospitality.modules.feedback.slots import feedback_slot
 from hospitality.platform.files import FilePurpose, UploadedFile
 from hospitality.shared.db import session_scope
 
@@ -50,6 +51,7 @@ async def add_photos_in(
     return len(fresh[:room])
 
 
+@feedback_slot()
 async def add_complaint_photos(complaint_id: uuid.UUID, file_ids: Sequence[uuid.UUID]) -> int:
     """Приложить фото гостя к делу; вернуть, сколько приложено. Повтор и четвёртое — пропуск."""
     async with session_scope() as session:

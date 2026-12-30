@@ -33,6 +33,7 @@ from hospitality.modules.feedback.complaints import link_in, masked
 from hospitality.modules.feedback.events import ComplaintResolved
 from hospitality.modules.feedback.models import Complaint, ComplaintAnswer, ComplaintSeverity
 from hospitality.modules.feedback.severity import SERIOUS_CAUSES
+from hospitality.modules.feedback.slots import feedback_slot
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.staff_actions import StaffAction, StaffActionRecord, record_staff_action
 from hospitality.shared.db import session_scope, utc_now
@@ -46,6 +47,7 @@ logger = get_logger(module=__name__)
 _MISTAKE_NOTE: Final = "Дело открыто по ошибке"
 
 
+@feedback_slot()
 async def take_complaint(complaint_id: uuid.UUID, *, by: ComplaintStaff) -> ComplaintRead:
     """«Взять»: только новое дело, иначе ERR-COMPLAINT-003."""
     await ensure_reads_complaints(by)
@@ -62,6 +64,7 @@ async def take_complaint(complaint_id: uuid.UUID, *, by: ComplaintStaff) -> Comp
     return await read_complaint(complaint_id)
 
 
+@feedback_slot()
 async def update_complaint(
     complaint_id: uuid.UUID, data: ComplaintUpdate, *, by: ComplaintStaff
 ) -> ComplaintRead:
@@ -114,6 +117,7 @@ async def update_complaint(
     return await read_complaint(complaint_id)
 
 
+@feedback_slot()
 async def resolve_complaint(
     complaint_id: uuid.UUID,
     *,
@@ -156,6 +160,7 @@ async def resolve_complaint(
     return await read_complaint(complaint_id)
 
 
+@feedback_slot()
 async def cancel_complaint(
     complaint_id: uuid.UUID, reason: ComplaintCancelReason, *, by: ComplaintStaff
 ) -> ComplaintRead:
@@ -183,6 +188,7 @@ async def cancel_complaint(
     return await read_complaint(complaint_id)
 
 
+@feedback_slot()
 async def record_guest_answer(
     complaint_id: uuid.UUID,
     answer: ComplaintAnswer,
@@ -229,6 +235,7 @@ async def record_guest_answer(
     return await read_complaint(complaint_id)
 
 
+@feedback_slot()
 async def link_request(complaint_id: uuid.UUID, request_id: uuid.UUID) -> None:
     """Привязать заявку на починку; повтор — без изменений. Право на дело проверил
     вызывающий; нет дела — ERR-COMPLAINT-002, нет заявки — ERR-REQUESTS-002."""
