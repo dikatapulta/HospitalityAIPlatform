@@ -10,13 +10,15 @@ ERR-HANDOVER-004, не старший — 403 ERR-HANDOVER-005. Исправле
 принимает ключ устройства или пароль. Тем же окном подписывают смену в своей сессии
 (намерение `sign`, spec 0103 §6, #1564): номер редакции, которую человек видел, и замечание
 принимающего. Подпись коллеги на общем экране (`sign_here`, #1565) — тот же путь, но только
-паролем подписанта; уведомление ему — после ответа. В логах — id, без сумм и имён.
+паролем подписанта; уведомление ему — после ответа, а не записалось — до него. В логах — id,
+без сумм и имён.
 """
 
 from __future__ import annotations
 
 import uuid
 from datetime import date
+from functools import partial
 from typing import Annotated, Any, Final, Literal, Self
 
 from fastapi import APIRouter, BackgroundTasks, Request
@@ -171,6 +173,7 @@ async def complete_handover_correction(
             here.remark,
             challenge_id=body.challenge_id,
             password=body.password,
+            unrecorded=partial(handover_colleague.notify_signature_unrecorded, staff, here.signer),
         )
         background.add_task(handover_colleague.notify_signature, staff, here.signer, signed)
         return _status(signed)
