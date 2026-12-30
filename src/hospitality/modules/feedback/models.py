@@ -202,6 +202,8 @@ class Complaint(Base):
     card_request_id: Mapped[uuid.UUID] = mapped_column(Uuid(), unique=True)
     card_created: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     card_urgent: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
+    # Гость просит, чтобы к нему подошли: карточка говорит это и тем, кому дело закрыто.
+    wants_person: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     replaced_card_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
     taken_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
