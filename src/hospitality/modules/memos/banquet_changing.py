@@ -12,6 +12,11 @@
 Подтверждение одно, а отметка «снята с исполнения» есть у каждой записки: предмет подтверждения
 перечисляет их все (`MarkEvent`), и каждая отметка проверяется сама.
 
+Неотправленный черновик отзывается вместе со своими файлами: его никто, кроме автора, не видел,
+файлы уже скопированы в новый черновик (у отмены — не нужны), а из отозванного их не убрать, и до
+срока они занимали бы потолок неотправленных автора (`attachments.py`, sec#62). Строки вложений
+уходят той же транзакцией, сами файлы — после неё; не удалился файл — WARNING.
+
 Порядок блокировок: мероприятие, затем все записки версии по id. Подпись и «Исполнено» держат одну
 записку и мероприятия не трогают, «на основе этой» держит мероприятие: идущее раньше доходит до
 конца, и его видно здесь. Право — только у автора мероприятия: он же автор записок.
@@ -31,9 +36,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hospitality.modules.memos.access import reached, signature_rows, wrong_state
 from hospitality.modules.memos.attachments import (
     CopiedAttachment,
+    attachment_rows,
     copied_rows,
     copy_attachments,
     delete_copies,
+    delete_file_quietly,
 )
 from hospitality.modules.memos.banquet_change_plan import (
     CHANGED_REASON,
@@ -158,6 +165,17 @@ async def _close_memos(
     return closed
 
 
+async def _unsent_files(session: AsyncSession, withdrawn: list[Memo]) -> list[uuid.UUID]:
+    """Убрать строки вложений отозванных неотправленных черновиков; вернуть их файлы."""
+    drafts = [memo.id for memo in withdrawn if memo.sent_at is None]
+    files: list[uuid.UUID] = []
+    for rows in (await attachment_rows(session, drafts)).values():
+        for row in rows:
+            files.append(row.file_id)
+            await session.delete(row)
+    return files
+
+
 async def _replace(
     session: AsyncSession,
     prepared: ChangePlan,
@@ -223,6 +241,7 @@ async def complete_banquet_change(
             closed = await _close_memos(
                 session, again, proof, signer, reason or CHANGED_REASON, people
             )
+            unsent = await _unsent_files(session, again.withdrawn)
             memo_ids: list[uuid.UUID] = []
             if isinstance(intent, ChangeBanquetIntent):
                 memo_ids = await _replace(
@@ -231,6 +250,8 @@ async def complete_banquet_change(
     except BaseException:
         await _drop(copies)
         raise
+    for file_id in unsent:
+        await delete_file_quietly(file_id)
     logger.info(
         "memo_banquet_closed",
         banquet_id=str(banquet.id),
@@ -238,6 +259,7 @@ async def complete_banquet_change(
         version=version,
         withdrawn=len(again.withdrawn),
         taken_off=len(again.taken_off),
+        files_removed=len(unsent),
         memo_ids=[str(new_id) for new_id in memo_ids],
         method=proof.method.value,
     )

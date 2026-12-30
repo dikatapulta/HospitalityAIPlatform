@@ -255,6 +255,9 @@ async def test_calendar_shows_the_month(ready: Desk) -> None:
     assert body.index("12:00") < body.index("20:00") and body.count("гостей: 101") == 2
     assert "Большой &lt;зал&gt;" in body and btexts.CALENDAR_PENDING not in body.split("<ul>")[1]
     assert "₸" not in page and "1000000" not in page and f"{MEMOS}/{memos[0]}" not in page
+    # Автору название ведёт на записку мероприятия (#1927); главбуху адреса нет вовсе.
+    own = (await author.get(f"{CALENDAR}?month=2027-02")).text
+    assert f'<a href="{MEMOS}/{memos[0]}">{name}</a>' in own
     assert f'href="{CALENDAR}?month=2027-01"' in body and "month=2027-03" in body
     for month in ("2027-05", "", "2027-13", "9999-01", "февраль"):
         empty = (await chief.get(CALENDAR, params={"month": month})).text

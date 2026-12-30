@@ -48,7 +48,7 @@ from hospitality.modules.memos.tests.payment import (
     waiting_ids,
 )
 from hospitality.modules.memos.tests.payout import ACCRUED, PAID
-from hospitality.modules.memos.tests.test_attachments import PDF
+from hospitality.modules.memos.tests.test_attachments import PDF, FakeFileStorageAdapter
 from hospitality.platform.memo_routes_config import MemoBanquetSettings
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_confirm import ProofStatus
@@ -303,21 +303,34 @@ async def test_replaced_twice_before_sending(hotel: Hotel) -> None:
     assert len(await _live(hotel)) == 3
 
 
-async def test_files_follow_the_memo(hotel: Hotel) -> None:
-    """Вложения переезжают копиями, как у «на основе этой»; с потолком неотправленных — отказ до
-    подтверждения."""
+async def test_files_follow_the_memo(
+    hotel: Hotel, fake_file_storage: FakeFileStorageAdapter
+) -> None:
+    """Вложения переезжают копиями, как у «на основе этой»; у отозванного черновика файлы уходят
+    вместе с ним (#1927), и изменения подряд потолок неотправленных не копят. Копии отправленной
+    записки сверх потолка — отказ до подтверждения."""
     await set_up(hotel, memo_attachments_enabled=True)
     memos = await created(hotel)
     with tenant_context(hotel.tenant_id):
         await memos_api.attach_file(hotel.author, memos[SUPPLY], PDF, "меню.pdf")
-    done = await close(hotel, memos[SUPPLY], change())
     [old] = (await card(hotel, hotel.author, memos[SUPPLY])).attachments
-    [new] = (await card(hotel, hotel.author, done.memo_ids[2])).attachments
-    assert (new.name, new.sha256) == (old.name, old.sha256) and new.id != old.id
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("hospitality.modules.memos.attachments.UNSENT_MAX_BYTES", len(PDF))
-        call = memos_api.begin_banquet_change(hotel.author, done.memo_ids[0], change(guests=90))
+        done = await close(hotel, memos[SUPPLY], change())
+        done = await close(hotel, done.memo_ids[2], change(guests=90))
+    assert (await card(hotel, hotel.author, memos[SUPPLY])).attachments == []
+    [new] = (await card(hotel, hotel.author, done.memo_ids[2])).attachments
+    assert (new.name, new.sha256) == (old.name, old.sha256) and new.id != old.id
+    assert len(fake_file_storage.keys()) == 1
+
+    await act(hotel, hotel.author, done.memo_ids[2], SEND)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("hospitality.modules.memos.attachments.UNSENT_MAX_BYTES", len(PDF) - 1)
+        call = memos_api.begin_banquet_change(hotel.author, done.memo_ids[0], change(guests=80))
         assert await refusal(hotel, call) == (VALIDATION_ERROR_CODE, "unsent_attachments_full")
+    done = await close(hotel, done.memo_ids[0], CANCEL)
+    [sent_file] = (await card(hotel, hotel.author, done.closed[0].memo_id)).attachments
+    assert sent_file.sha256 == old.sha256 and len(fake_file_storage.keys()) == 1
 
 
 async def test_edited_change_does_not_match(hotel: Hotel) -> None:

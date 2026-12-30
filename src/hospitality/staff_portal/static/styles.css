@@ -211,6 +211,10 @@ h1 {
 .notice-info { background: var(--info-bg); border-color: var(--accent-line); color: var(--text); }
 .notice-info > .icon { color: var(--accent-text); }
 .notice-warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-title); }
+/* Подсказка вместо кнопок печати в приложении iPhone (#1927, print_hint.js): в строке кнопок —
+ * на всю ширину. */
+.print-hint { flex-basis: 100%; }
+.print-hint p { margin: 0 0 8px; }
 /* Замечание хаускипинга (spec 0046 §6) — янтарной плашкой: его ждёт ресепшен,
  * пока гость у стойки. Доска «Выезды и уборка» и панель номера «Номера». */
 .turnover-note {

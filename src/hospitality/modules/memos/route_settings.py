@@ -12,7 +12,11 @@
   Подавать выплату сам менеджер может — свою записку он и так видит, а подписывают её другие;
 - на шаге — только действующие сотрудники отеля, `not_a_member`;
 - шаг исполнения, который ещё не отмечен хоть у одной незавершённой записки, не удаляется —
-  `step_in_use`: он в её снимке, и без людей записка на нём встала бы.
+  `step_in_use`: он в её снимке, и без людей записка на нём встала бы;
+- карточка сохраняется целиком, поэтому страница шлёт и ключи порядков и шагов исполнения, что
+  были на ней (`seen`): у отеля за это время они стали другими — второй менеджер добавил или убрал
+  порядок либо шаг — `stale`, и страница со старым списком чужую правку молча не сотрёт. Порядки
+  банкета ключей на странице не держат: их три, по одному на вид, и убрать их нельзя.
 Пароль того, кто сохраняет, спрашивает экран (как у «Возврата депозита», sec#44). В логах — число
 шагов и кто; без названий и людей.
 """
@@ -85,6 +89,13 @@ class ExecutionStepInput(BaseModel):
     document: ExecutionDocument | None = None
 
 
+# Ключи, что были на странице: шаги двух цепочек денежной записки или порядки выплат и их цепочка.
+# None — не сверять: так зовут модуль его тесты, а экран шлёт всегда (`memos_execution_api.py`).
+SeenKeys = tuple[RouteKey, ...] | None
+SEEN_PAYMENT_MAX: Final = 2 * MAX_CHAIN_STEPS
+SEEN_PAYOUT_MAX: Final = MAX_MEMO_ROUTES + MAX_CHAIN_STEPS
+
+
 class PaymentRouteInput(BaseModel):
     """Порядок денежной записки целиком: шаги подписи после этапов и обе цепочки исполнения."""
 
@@ -93,6 +104,7 @@ class PaymentRouteInput(BaseModel):
     steps: tuple[MemoRouteStep, ...] = Field(min_length=1, max_length=MAX_ROUTE_STEPS)
     cash: tuple[ExecutionStepInput, ...] = Field(min_length=1, max_length=MAX_CHAIN_STEPS)
     invoice: tuple[ExecutionStepInput, ...] = Field(min_length=1, max_length=MAX_CHAIN_STEPS)
+    seen: SeenKeys = Field(default=None, max_length=SEEN_PAYMENT_MAX)
 
     @model_validator(mode="after")
     def _keys_once(self) -> Self:
@@ -119,6 +131,7 @@ class PayoutRoutesInput(BaseModel):
 
     routes: tuple[PayoutRouteInput, ...] = Field(max_length=MAX_MEMO_ROUTES)
     payroll: tuple[ExecutionStepInput, ...] = Field(min_length=1, max_length=MAX_CHAIN_STEPS)
+    seen: SeenKeys = Field(default=None, max_length=SEEN_PAYOUT_MAX)
 
     @model_validator(mode="after")
     def _keys_once(self) -> Self:
@@ -150,6 +163,12 @@ def _chain(
         )
         for step in steps
     )
+
+
+def _same_as_seen(seen: SeenKeys, current: Iterable[str]) -> None:
+    """Страница видела не те порядки и шаги, что у отеля сейчас, — `stale`: обновить страницу."""
+    if seen is not None and set(seen) != set(current):
+        raise invalid_input("memo_routes", "stale")
 
 
 def _payment(config: TenantConfig) -> MemoRoute | None:
@@ -185,6 +204,8 @@ def with_routes(
 
 
 def _with_payment(config: TenantConfig, settings: PaymentRouteInput) -> TenantConfig:
+    chains = config.memo_execution_chains
+    _same_as_seen(settings.seen, (step.key for step in (*chains.cash, *chains.invoice)))
     before = _payment(config)
     known, taken = taken_keys(config)
     route = MemoRoute(
@@ -203,6 +224,8 @@ def _with_payment(config: TenantConfig, settings: PaymentRouteInput) -> TenantCo
 def _with_payouts(config: TenantConfig, settings: PayoutRoutesInput) -> TenantConfig:
     """Порядок сохраняет ключ, если он и есть порядок выплаты: ключ лежит в записках."""
     kept = {route.key for route in _payouts(config)}
+    payroll_keys = (step.key for step in config.memo_execution_chains.payroll)
+    _same_as_seen(settings.seen, (*kept, *payroll_keys))
     known, taken = taken_keys(config)
     payouts = tuple(
         MemoRoute(

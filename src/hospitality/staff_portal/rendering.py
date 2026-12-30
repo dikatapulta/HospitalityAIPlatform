@@ -126,6 +126,8 @@ _STATIC_FILES: Final[tuple[tuple[str, str, str], ...]] = (
     ("memo_archive.js", _JS, "memo_archive_js_version"),
     ("passkey_notice.js", _JS, "passkey_notice_js_version"),
     ("guest_undelivered.js", _JS, "guest_undelivered_js_version"),
+    # Печать в приложении iPhone со значка «Домой» (#1927): подсказка вместо кнопок печати.
+    ("print_hint.js", _JS, "print_hint_js_version"),
     ("memos.css", _CSS, "memos_css_version"),
     ("memo_desk.css", _CSS, "memo_desk_css_version"),
     # Печатный лист записки и логотип на нём (spec 0077 §5.1).

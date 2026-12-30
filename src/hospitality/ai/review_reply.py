@@ -1,6 +1,6 @@
 """Черновик ответа на отзыв с площадки (spec 0111 §4, этап 1; #1658).
 
-Один вызов `complete_whole(purpose="reviews")` с промптом `review_reply_v1`: отзыв, площадка с её
+Один вызов `complete_whole(purpose="reviews")` с промптом `review_reply_v2`: отзыв, площадка с её
 правилами, оценка, «что уже сделано» и настройки отеля → текст ответа. Это предложение
 сотруднику: правит, копирует и публикует он (P-9, NG-4), здесь ничего не хранится и не
 отправляется. Запрос один на кабинет и на evals (`ai/evals/review_reply.py`).
@@ -36,7 +36,7 @@ from hospitality.shared.pii import mask_payment_card_numbers
 
 logger = get_logger(module=__name__)
 
-PROMPT_NAME: Final = "review_reply_v1"
+PROMPT_NAME: Final = "review_reply_v2"
 # 3–5 предложений — до ≈ 400 токенов и на казахском. Мышление выключено (`thinking_off`): у
 # Sonnet 5 оно тратит тот же лимит (#1256), а цена черновика spec 0111 §4 посчитана без него.
 MAX_TOKENS: Final = 700

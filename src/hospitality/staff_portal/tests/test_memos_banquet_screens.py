@@ -27,6 +27,7 @@ from hospitality.staff_portal.tests.test_memos_execution_screens import (
     _saved,
     _step,
     desk,  # noqa: F401  (фикстура для pytest)
+    seen_payouts,
 )
 from hospitality.staff_portal.tests.test_memos_screens import (
     API,
@@ -103,7 +104,8 @@ async def hall(desk: Desk) -> Desk:
         _step("Бухгалтер расчётов", ids["signer"]),
         _step("Касса", ids["signer"], document="cash_order"),
     ]
-    paid = {"routes": [], "payroll": payroll, "password": PASSWORD}
+    seen = await seen_payouts(desk.hotel.tenant_id)
+    paid = {"routes": [], "payroll": payroll, "seen": seen, "password": PASSWORD}
     assert (await _post(desk["stranger"], f"{API}/templates/payouts", paid)).status_code == 200
     saved = await _post(desk["stranger"], SETTINGS, _settings(desk))
     assert saved.status_code == 200, saved.text

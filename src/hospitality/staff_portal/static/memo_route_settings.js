@@ -14,8 +14,10 @@
  * есть свой текст: пустое поле, один человек на одном шаге подписи, не больше data-max-people
  * людей в порядке, документ ровно у одного шага цепочки. Ответ — ключи в порядке строк: новые
  * запоминают свой, и повторное сохранение ничего не заводит заново. Шаг, которого ждут записки,
- * сервер не удалит (step_in_use) — название убранного помнит titles. Тексты — data-msg-*; всё —
- * textContent.
+ * сервер не удалит (step_in_use) — название убранного помнит titles. С карточкой уходят и ключи,
+ * что на ней были (seen: шаги цепочек и порядки выплат, после сохранения — из ответа): другой
+ * менеджер за это время добавил или убрал порядок либо шаг — отказ stale, и старая страница его
+ * правку не сотрёт. У банкета ключей нет. Тексты — data-msg-*; всё — textContent.
  */
 (function () {
   "use strict";
@@ -49,6 +51,7 @@
       own_step: msg.msgOwnStep,
       own_route: msg.msgOwnRoute,
       not_a_member: msg.msgMember,
+      stale: msg.msgStale,
       invalid: msg.msgInvalid
     };
     var titles = {};
@@ -241,6 +244,19 @@
     };
     var kind = { payment: payment, payout: payroll, banquet: banquets }[msg.kind];
 
+    /* Ключи шагов цепочек и порядков выплат, что сейчас на странице. */
+    function keysOnPage() {
+      var found = [];
+      kind.chains.forEach(function (name) {
+        rows(name).forEach(function (row) { if (row.dataset.key) found.push(row.dataset.key); });
+      });
+      all(form, "[data-payout-item]").forEach(function (item) {
+        if (item.dataset.key) found.push(item.dataset.key);
+      });
+      return found;
+    }
+    var seen = keysOnPage();
+
     function refusal(envelope) {
       var detail = (envelope.details && envelope.details[0]) || {};
       if (detail.reason === "step_in_use") {
@@ -259,6 +275,7 @@
       all(form, "[data-payout-item]").forEach(function (item, place) {
         item.dataset.key = answer.routes[place];
       });
+      seen = keysOnPage();
     }
 
     form.addEventListener("submit", async function (event) {
@@ -267,6 +284,7 @@
       var wrong = kind.problem(data);
       if (wrong) { show(wrong); return; }
       if (!password.value) { show(msg.msgPassword); password.focus(); return; }
+      if (kind.chains.length) data.seen = seen;
       data.password = password.value;
       save.disabled = true;
       show("");

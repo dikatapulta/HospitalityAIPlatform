@@ -23,7 +23,7 @@
       <nav class="chips" aria-label="Какие статьи показать">
         {% for item in filters %}<a class="chip{% if item.on %} chip-active{% endif %}" href="{{ item.href }}"{% if item.on %} aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}
       </nav>
-      <button type="button" id="tr-print" class="btn btn-outline">{{ texts.print }}</button>
+      <button type="button" id="tr-print" class="btn btn-outline" data-prints>{{ texts.print }}</button>
     </div>
   </div>
   {% if not codex %}

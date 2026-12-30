@@ -60,7 +60,7 @@ def _content(request: LlmRequest) -> str:
 def test_bare_request_is_the_task_and_the_review() -> None:
     request = review_reply.build_request(REVIEW, ReviewPlatform.GOOGLE, None, None, DEFAULTS)
 
-    assert request.system == load_prompt("review_reply_v1")
+    assert request.system == load_prompt("review_reply_v2")
     assert (request.purpose, request.max_tokens, request.tools) == ("reviews", 700, [])
     assert request.thinking_off
     assert _content(request) == (

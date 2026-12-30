@@ -15,7 +15,8 @@
  *   Карточка: «Подписать» / «На переделку» / «Отказ» — через окно подтверждения;
  *     «Вопрос», «Ответить», «Отозвать», «на основе» — POST без него.
  *   Печать (memo_print.html): «Печать / сохранить в PDF» — window.print(); в Chromium 131+ —
- *     класс memo-paged на <html>: «Стр. N из M» в поле страницы (memo_print.css).
+ *     класс memo-paged на <html>: «Стр. N из M» в поле страницы (memo_print.css); на время
+ *     печати страница прокручена в начало — номер записки внизу листа не съезжает.
  *   Объяснительная (PR 5б): черновик, «Дополнить» и «Подать» — как черновик записки;
  *     требование — «Получил(а)» окном подтверждения, «Отозвать требование» — POST без него,
  *     «Затребовать объяснение» — фото multipart.
@@ -407,6 +408,17 @@
   document.querySelectorAll("[data-memo-print]").forEach(function (button) {
     button.addEventListener("click", function () { window.print(); });
   });
+  /* Номер записки внизу листа — строка position: fixed; там, где поля страницы нет (Chromium до
+   * 131, Safari, Firefox), она печаталась бы со сдвигом на прокрутку. На время печати страница —
+   * в начале, после неё — где была (#1927). */
+  if (document.querySelector("[data-memo-print], [data-print-files]")) {
+    var printedFrom = 0;
+    window.addEventListener("beforeprint", function () {
+      printedFrom = window.scrollY;
+      window.scrollTo(0, 0);
+    });
+    window.addEventListener("afterprint", function () { window.scrollTo(0, printedFrom); });
+  }
   /* «Стр. N из M» — поле страницы, его знает только Chromium 131+ (memo_print.css, `memo-paged`):
    * остальным нижнее поле вернуло бы строку браузера с адресом кабинета (слово основателя 01.12). */
   var brands = navigator.userAgentData ? navigator.userAgentData.brands : [];

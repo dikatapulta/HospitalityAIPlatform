@@ -10,7 +10,8 @@
 сам банкет — разные вещи, а не состоится он только по «Отменить мероприятие».
 
 Видят его люди банкетных порядков (`banquet_people`) и службы из настройки отеля. Доступа к
-запискам и к карточке мероприятия график не даёт.
+запискам и к карточке мероприятия график не даёт: ссылку на записку — первую на месте нынешней
+версии — строка несёт только автору мероприятия, он её и так видит (#1927).
 """
 
 from __future__ import annotations
@@ -95,9 +96,17 @@ async def banquet_calendar(staff: StaffContext, month: date) -> list[CalendarBan
                 places[banquet.id].append((link.place, memo))
         found = []
         for banquet in banquets.values():
-            memos = list(current_places(places[banquet.id]).values())
+            current = current_places(places[banquet.id])
+            memos = [current[place] for place in sorted(current)]
             pending = _pending(memos, sent=banquet.id in sent)
             if pending is None or (pending and not config.memo_banquets.calendar_shows_pending):
                 continue
-            found.append(CalendarBanquet(event=banquet_event(banquet, zone), pending=pending))
+            own = banquet.author_id == staff.user_id
+            found.append(
+                CalendarBanquet(
+                    event=banquet_event(banquet, zone),
+                    pending=pending,
+                    memo_id=memos[0].id if own else None,
+                )
+            )
         return found

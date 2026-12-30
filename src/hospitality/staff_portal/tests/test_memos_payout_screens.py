@@ -27,6 +27,7 @@ from hospitality.staff_portal.tests.test_memos_execution_screens import (
     _marked,
     _step,
     desk,  # noqa: F401  (фикстура для pytest)
+    seen_payouts,
 )
 from hospitality.staff_portal.tests.test_memos_screens import (
     API,
@@ -80,6 +81,8 @@ def _settings(desk: Desk, **changes: object) -> dict[str, Any]:
 
 
 async def _save(desk: Desk, who: str = "stranger", **changes: object) -> Response:
+    """Сохранить со страницы, открытой только что: `seen` — нынешние ключи, если не дан свой."""
+    changes.setdefault("seen", await seen_payouts(desk.hotel.tenant_id))
     return await desk[who].post(PAYOUTS, json=_settings(desk, **changes), headers=SAME_ORIGIN)
 
 
@@ -249,6 +252,6 @@ async def test_payout_from_draft_to_cash(payouts: Desk, fake_push: RecordingPush
 
 def test_every_refusal_of_the_module_has_a_text() -> None:
     """Причина отказа настройки → слово карточки: без него менеджер увидит «не сохранилось»."""
-    for reason in ("not-self", "own-step", "own-route", "member", "in-use", "invalid"):
+    for reason in ("not-self", "own-step", "own-route", "member", "in-use", "stale", "invalid"):
         assert etexts.PAYOUTS_MESSAGES[reason]
     assert memos_api.ExecutionKind.DONE in etexts.PUSH_AUTHOR
