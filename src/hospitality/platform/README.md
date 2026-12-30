@@ -595,7 +595,9 @@
     (`staff_colleague_account`, `staff_colleague_session`), бюджетов входа не
     касаются. Вызов гасится до сверки пароля: ошибся — новый `begin`. Неверный
     пароль — и в `staff_logins_total{outcome="rejected"}`. Записал действие — `announce_colleague_confirmation(tenant_id,
-    signer_user_id, what, *, url)`: пуш подписанту, `what` — без имён и сумм.
+    signer_user_id, what, *, url, recorded=True)`: пуш подписанту, `what` — без имён и сумм.
+    Пароль подошёл, а действие не записалось — тот же вызов с `recorded=False` («Введён ваш
+    пароль … Действие не записано»), до ответа.
   - `staff_confirm.verify_proof(subject, proof, *, signer_user_id) ->
     ProofStatus` — `verified` / `mismatch` / `password_only` (у пароля
     проверять криптографически нечего) / `disowned` (сходится, но ключ

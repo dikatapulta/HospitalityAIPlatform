@@ -5,7 +5,8 @@
 ждать из состава, кроме вошедшего; «Возвращено гостю — подтвердит коллега» — у открытого
 хвоста. Обе — при флаге отеля `shift_handover.colleague_confirm_enabled`. Правила и отказы —
 модуль и ядро; вошедший не меняется. Пуш подписанту уходит после ответа (`BackgroundTasks`),
-без имён, номеров и сумм: его видно на заблокированном экране.
+а когда пароль подошёл, но действие не записалось, — до него; без имён, номеров и сумм:
+его видно на заблокированном экране.
 """
 
 from __future__ import annotations
@@ -118,11 +119,25 @@ async def notify_signature(
     )
 
 
-async def notify_return(staff: StaffContext, signer_user_id: uuid.UUID) -> None:
+async def notify_signature_unrecorded(staff: StaffContext, signer_user_id: uuid.UUID) -> None:
+    """Пуш тому, чей пароль подошёл, а подпись смены не записалась."""
+    await announce_colleague_confirmation(
+        staff.tenant_id,
+        signer_user_id,
+        "Подпись смены",
+        url=f"/staff/{staff.tenant_slug}/handover",
+        recorded=False,
+    )
+
+
+async def notify_return(
+    staff: StaffContext, signer_user_id: uuid.UUID, *, recorded: bool = True
+) -> None:
     """Пуш выдавшему деньги гостю; без номера и суммы."""
     await announce_colleague_confirmation(
         staff.tenant_id,
         signer_user_id,
         "Возврат гостю по хвосту",
         url=f"/staff/{staff.tenant_slug}/handover?tab=tails",
+        recorded=recorded,
     )
