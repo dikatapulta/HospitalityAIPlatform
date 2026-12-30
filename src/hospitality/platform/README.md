@@ -592,7 +592,8 @@
     (`ConfirmationSubject.shared_screen`, умолчание — нет), `signer` — этот человек
     здесь подтвердить не может. Попытки — по подписанту и по сессии
     (`staff_colleague_account`, `staff_colleague_session`), бюджетов входа не
-    касаются. Записал действие — `announce_colleague_confirmation(tenant_id,
+    касаются. Вызов гасится до сверки пароля: ошибся — новый `begin`. Неверный
+    пароль — и в `staff_logins_total{outcome="rejected"}`. Записал действие — `announce_colleague_confirmation(tenant_id,
     signer_user_id, what, *, url)`: пуш подписанту, `what` — без имён и сумм.
   - `staff_confirm.verify_proof(subject, proof, *, signer_user_id) ->
     ProofStatus` — `verified` / `mismatch` / `password_only` (у пароля
