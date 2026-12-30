@@ -3,8 +3,8 @@
 - **Статус:** принята, кода ещё нет; код — пять PR по §10
 - **Issue:** #1934 — слово основателя 30.12.2026 «дальше приоритет чат бот который может жалобы гостей
   принимать». **Дата:** 2026-12-30
-- **Решения окна:** [устройство и тексты](../founder-review/2026-12-30-pr0000-complaints.md),
-  [данные гостя](../founder-review/2026-12-30-pr0000-complaints-legal.md);
+- **Решения окна:** [устройство и тексты](../founder-review/2026-12-30-pr1936-complaints.md),
+  [данные гостя](../founder-review/2026-12-30-pr1936-complaints-legal.md);
   [ADR-039](../adr/ADR-039-complaint-without-checkin-code.md) — жалоба без кода заселения
 - **Опирается на:** [spec 0076](0076-guest-request-feedback.md) (модуль `feedback`),
   [spec 0045](0045-services-and-levels.md) §4 (лестница), [spec 0070](0070-guest-request-reminder.md)
