@@ -162,14 +162,22 @@ class ComplaintDayCount(BaseModel):
 
 
 class ComplaintRef(BaseModel):
-    """Дело в отчёте: номер и место — без слов гостя."""
+    """Дело в отчёте: место, состояние и времена — без слов гостя, мер и контактов."""
 
     model_config = ConfigDict(frozen=True)
 
     id: uuid.UUID
     number: int
+    source: ComplaintSource
+    state: ComplaintState
+    severity: ComplaintSeverity
     room_number: str | None
+    room_confirmed: bool
     place_key: str | None
+    guest_answer: ComplaintAnswer | None
+    created_at: datetime
+    taken_at: datetime | None
+    closed_at: datetime | None
 
 
 class ComplaintReportRow(BaseModel):

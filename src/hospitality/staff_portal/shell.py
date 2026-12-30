@@ -95,6 +95,7 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "conversations.html": "conversations",
     "conversation.html": "conversations",
     "complaints.html": "complaints",
+    "complaint_report.html": "complaints",
     "complaint.html": "complaints",
     "complaint_new.html": "complaints",
     "turnovers.html": "turnovers",

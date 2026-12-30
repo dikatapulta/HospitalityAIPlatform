@@ -75,6 +75,14 @@ async def test_month_report_counts_pairs_repeats_and_medians(hotel: ComplaintHot
     assert [ref.number for ref in report.rows[0].complaints] == [c.number for c in dirty]
     assert [ref.number for ref in report.rows[1].complaints] == [c.number for c in noisy]
     assert report.rows[2].complaints[0].id == lost.id
+    # Состояние — у карточки; слов гостя, мер и итога в строке отчёта нет.
+    assert [ref.state for ref in report.rows[0].complaints] == [
+        State.RESOLVED,
+        State.RESOLVED,
+        State.NEW,
+    ]
+    fields = set(feedback_api.ComplaintRef.model_fields)
+    assert not fields & {"text", "gist", "translation_ru", "measures", "outcome"}
     assert (report.take_median_seconds, report.close_median_seconds) == (20 * 60, 40 * 60)
     assert report.answers == {Answer.RESOLVED: 1, Answer.NOT_RESOLVED: 0, Answer.NO_ANSWER: 0}
 
