@@ -163,6 +163,26 @@ async def test_excel_has_the_cases_but_not_the_words(
     assert [event["complaints"] for event in events] == [1]
 
 
+async def test_answers_count_the_last_one_and_say_so(
+    client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """«Не решено» и новый итог: прежний ответ снят — отчёт не выдаёт ноль за всю историю."""
+    await open_desk(portal_hotel)
+    await enter(client, portal_hotel, SERVICE_KEY)
+    case = await complain(portal_hotel)
+    done = {"measures": "меры", "outcome": "итог"}
+    assert (await act(client, case.id, "resolve", done)).status_code == 200
+    assert (await act(client, case.id, "answer", {"answer": "not_resolved"})).status_code == 200
+    unhappy = _text((await client.get(REPORT)).text)
+    assert (await act(client, case.id, "resolve", done)).status_code == 200
+
+    page = _text((await client.get(REPORT)).text)
+
+    assert "Нет, не решено 1" in unhappy
+    assert "Нет, не решено 0" in page and "Считается последний ответ гостя" in page
+    assert "Считается последний ответ гостя" in _workbook((await client.get(EXPORT)).content)
+
+
 async def test_empty_and_wrong_months(client: AsyncClient, portal_hotel: PortalHotel) -> None:
     await open_desk(portal_hotel)
     await complain(portal_hotel)

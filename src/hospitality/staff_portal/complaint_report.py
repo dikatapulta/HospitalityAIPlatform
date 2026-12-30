@@ -31,6 +31,11 @@ _FIRST_MONTH: Final = date(2020, 1, 1)
 DASH: Final = "—"
 # В таблице «По службам» хватает «Не ясно», в заголовке повтора — нет.
 _NO_SERVICE_TITLE: Final = "Служба не ясна"
+# Новый итог снимает прежний ответ (`resolve_complaint`): «не решено» первого раза в счёт не идёт.
+ANSWERS_NOTE: Final = (
+    "Считается последний ответ гостя: дело закрыли заново — прежний ответ снят, "
+    "гостя спрашивают ещё раз."
+)
 
 
 @dataclass(frozen=True)
@@ -114,6 +119,7 @@ def report_context(staff: StaffContext, view: MonthView) -> dict[str, Any]:
         "is_empty": view.report.total == 0,
         "figures": figures(view.report),
         "answers": answers(view.report),
+        "answers_note": ANSWERS_NOTE,
         "breakdowns": [
             {"title": "По службам", "column": "Служба", "rows": shares(view, view.service)},
             {"title": "По причинам", "column": "Причина", "rows": shares(view, view.cause)},

@@ -60,6 +60,7 @@ def _report_sheet(view: complaint_report.MonthView) -> Sheet:
         [Cell(TITLE.format(month=view.title), _BOLD)],
         [Cell(COMPOSED.format(date=f"{view.today:%d.%m.%Y}"))],
         [Cell(MEDIAN_NOTE)],
+        [Cell(complaint_report.ANSWERS_NOTE)],
         [],
         *(_row(label, value) for label, value in complaint_report.figures(report)),
         *_table(

@@ -452,6 +452,8 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/checkin/slips": (303, 404),
     "GET /staff/{tenant_slug}/complaints": (303, 404),
     "GET /staff/{tenant_slug}/complaints/new": (303, 404),
+    "GET /staff/{tenant_slug}/complaints/report": (303, 404),
+    "GET /staff/{tenant_slug}/complaints/report/export": (303, 404),
     "GET /staff/{tenant_slug}/complaints/{complaint_id}": (303, 404),
     "GET /staff/{tenant_slug}/complaints/{complaint_id}/conversation": (404, 404),
     "GET /staff/{tenant_slug}/complaints/{complaint_id}/photos/{file_id}": (303, 404),
