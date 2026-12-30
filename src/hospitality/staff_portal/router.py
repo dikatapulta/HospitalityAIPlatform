@@ -231,6 +231,8 @@ async def home(request: Request, tenant_slug: str) -> Response:
     del tenant_slug  # slug читает require_role из path_params (канон staff_auth)
     result = await pages.page_context(request, pages.any_role)
     if isinstance(result, Response):
+        if result.status_code == 403:  # старая ссылка чужого отеля — в свой кабинет (#1943)
+            return await pages.own_cabinet_redirect(request) or result
         return result
     context = await home_page.build_home_context(result)
     return await pages.hotel_page(result, "home.html", **context)

@@ -99,7 +99,10 @@ async def login_path(session_token: str, tenant_slug: str, *, next_path: str | N
     active = await staff_auth.resolve_staff_session(session_token)
     staff = await staff_auth.load_staff_context(active, tenant_slug) if active else None
     if staff is None:
-        return f"/staff/{tenant_slug}"
+        # Членства в отеле входа нет, в другом есть (#1943): `/staff/` ведёт в свой кабинет
+        # или к выбору; нет нигде — «Нет доступа» этого отеля, без петли через `/staff/`.
+        elsewhere = await staff_auth.list_memberships(active.user_id) if active else []
+        return "/staff/" if elsewhere else f"/staff/{tenant_slug}"
     return next_path or await entry_path(staff)
 
 
