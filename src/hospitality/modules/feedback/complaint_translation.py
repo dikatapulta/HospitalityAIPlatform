@@ -11,6 +11,7 @@ from typing import Final
 
 from hospitality.modules.feedback.complaint_card import lock_complaint
 from hospitality.modules.feedback.models import Complaint, ComplaintSource
+from hospitality.modules.feedback.slots import feedback_slot
 from hospitality.shared.db import session_scope
 from hospitality.shared.logging import get_logger
 
@@ -33,6 +34,7 @@ async def text_to_translate(complaint_id: uuid.UUID) -> str | None:
         return _source_text(row)
 
 
+@feedback_slot()
 async def save_translation(complaint_id: uuid.UUID, *, source: str, translation: str) -> bool:
     """Записать перевод текста `source`; гость успел дописать — перевод устарел, False: новые
     слова уже опубликовали своё `complaint.opened`."""

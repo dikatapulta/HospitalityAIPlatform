@@ -39,6 +39,7 @@ from hospitality.modules.feedback.schemas import (
     FeedbackRead,
     FeedbackState,
 )
+from hospitality.modules.feedback.slots import feedback_slot
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import TENANT_NOT_CONFIGURED_ERROR_CODE, load_tenant_config
 from hospitality.shared.db import session_scope, utc_now
@@ -57,6 +58,7 @@ ERR_FEEDBACK_COMMENT_NOT_APPLICABLE: Final = "ERR-FEEDBACK-004"
 ERR_FEEDBACK_CARD_FAILED: Final = "ERR-FEEDBACK-005"
 
 
+@feedback_slot()
 async def rate_request(
     request_id: uuid.UUID, *, stay_id: uuid.UUID, rating: FeedbackRating
 ) -> FeedbackRead:
@@ -96,6 +98,7 @@ async def rate_request(
     )
 
 
+@feedback_slot()
 async def add_comment(request_id: uuid.UUID, *, stay_id: uuid.UUID, comment: str) -> FeedbackRead:
     """Один комментарий к пальцу вниз (§4.2): в карточку, иначе вторая карточка.
 

@@ -77,8 +77,8 @@ async def complaint_page(request: Request, tenant_slug: str, place: PlacePath) -
         },
         503: {
             "model": ErrorResponse,
-            "description": "Дело записано, а людей не позвали (ERR-COMPLAINT-006);"
-            " хранилище фото недоступно (ERR-FILES-005, -006)",
+            "description": "Дело записано, а людей не позвали (ERR-COMPLAINT-006); занято, не"
+            " записано (ERR-FEEDBACK-006); хранилище фото недоступно (ERR-FILES-005, -006)",
         },
     },
 )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import func, or_, select
@@ -47,14 +48,17 @@ async def list_complaints(
     await ensure_reads_complaints(by)
     closed = Complaint.closed_at.is_(None) if is_open else Complaint.closed_at.is_not(None)
     async with session_scope() as session:
-        rows = await session.scalars(
-            select(Complaint)
-            .where(closed)
-            .order_by(Complaint.number.desc())
-            .limit(limit)
-            .offset(offset)
-        )
-        return await _to_read(session, rows.all())
+        rows = (
+            await session.scalars(
+                select(Complaint)
+                .where(closed)
+                .order_by(Complaint.number.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+        ).all()
+        links = await _links_of(session, rows)
+    return await _to_read(rows, links)
 
 
 async def read_complaint_photo(
@@ -145,7 +149,8 @@ async def read_complaint(complaint_id: uuid.UUID) -> ComplaintRead:
         row = await session.get(Complaint, complaint_id)
         if row is None:
             raise not_found()
-        return (await _to_read(session, [row]))[0]
+        links = await _links_of(session, [row])
+    return (await _to_read([row], links))[0]
 
 
 def state_of(row: Complaint, card: requests_api.ServiceRequestRead | None) -> ComplaintState:
@@ -162,28 +167,42 @@ def state_of(row: Complaint, card: requests_api.ServiceRequestRead | None) -> Co
     return ComplaintState.RESOLVED if card.status is status.DONE else ComplaintState.CANCELLED
 
 
-async def _to_read(session: AsyncSession, rows: Sequence[Complaint]) -> list[ComplaintRead]:
-    if not rows:
-        return []
+@dataclass(frozen=True)
+class _Links:
+    """Заявки и фото при делах, старые первыми."""
+
+    requests: defaultdict[uuid.UUID, list[uuid.UUID]]
+    photos: defaultdict[uuid.UUID, list[uuid.UUID]]
+
+
+async def _links_of(session: AsyncSession, rows: Sequence[Complaint]) -> _Links:
+    links = _Links(defaultdict(list), defaultdict(list))
     ids = [row.id for row in rows]
-    cards = {
-        card.id: card
-        for card in await requests_api.list_requests_by_ids([row.card_request_id for row in rows])
-    }
-    requests: defaultdict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    if not ids:
+        return links
     for link in await session.scalars(
         select(ComplaintRequest)
         .where(ComplaintRequest.complaint_id.in_(ids))
         .order_by(ComplaintRequest.created_at, ComplaintRequest.id)
     ):
-        requests[link.complaint_id].append(link.request_id)
-    photos: defaultdict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+        links.requests[link.complaint_id].append(link.request_id)
     for photo in await session.scalars(
         select(ComplaintPhoto)
         .where(ComplaintPhoto.complaint_id.in_(ids))
         .order_by(ComplaintPhoto.created_at, ComplaintPhoto.id)
     ):
-        photos[photo.complaint_id].append(photo.file_id)
+        links.photos[photo.complaint_id].append(photo.file_id)
+    return links
+
+
+async def _to_read(rows: Sequence[Complaint], links: _Links) -> list[ComplaintRead]:
+    """Вне сессии: карточки `requests` читает своей, и второе соединение разом не нужно."""
+    if not rows:
+        return []
+    cards = {
+        card.id: card
+        for card in await requests_api.list_requests_by_ids([row.card_request_id for row in rows])
+    }
     result = []
     for row in rows:
         card = cards.get(row.card_request_id)
@@ -193,8 +212,8 @@ async def _to_read(session: AsyncSession, rows: Sequence[Complaint]) -> list[Com
                 state=state_of(row, card),
                 taken_by=card.claimed_by_display_name if card is not None else None,
                 closed_by=card.closed_by_display_name if card is not None else None,
-                request_ids=tuple(requests[row.id]),
-                photo_file_ids=tuple(photos[row.id]),
+                request_ids=tuple(links.requests[row.id]),
+                photo_file_ids=tuple(links.photos[row.id]),
             )
         )
     return result

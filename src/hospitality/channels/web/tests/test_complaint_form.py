@@ -34,6 +34,7 @@ from hospitality.platform.config import TenantConfig, load_tenant_config, store_
 from hospitality.platform.files import UploadedFile
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 from tests.conftest import (
     FakeRateLimitRedis,
@@ -386,6 +387,26 @@ async def test_leftover_copy_does_not_turn_an_accepted_complaint_into_a_failure(
     again = await _send(client, client_key=key, photos=[PNG])
 
     assert (again.status_code, again.json()["number"]) == (200, 1)
+
+
+async def test_no_free_slot_promises_nothing_and_keeps_no_photos(
+    client: AsyncClient, hotel: WebHotel, photos_on: None, fake_file_storage: Any,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:  # fmt: skip
+    """Запись дел — под местами (#1946): занято — 503, ни дела, ни файлов, а повтор проходит."""
+    original = feedback_api.open_complaint
+
+    async def busy(*args: Any, **kwargs: Any) -> None:
+        raise AppError(code=feedback_api.ERR_FEEDBACK_BUSY, message="busy", status_code=503)
+
+    key = str(uuid.uuid4())
+    monkeypatch.setattr(feedback_api, "open_complaint", busy)
+    refused = await _send(client, client_key=key, photos=[PNG])
+    assert (refused.status_code, _code(refused)) == (503, feedback_api.ERR_FEEDBACK_BUSY)
+    assert await _cases(hotel) == [] and await _files(hotel) == set()
+
+    monkeypatch.setattr(feedback_api, "open_complaint", original)
+    assert (await _send(client, client_key=key, photos=[PNG])).json()["number"] == 1
 
 
 async def test_photo_survives_a_card_failure(

@@ -101,6 +101,7 @@ from hospitality.modules.feedback.service import (
     rate_request,
 )
 from hospitality.modules.feedback.severity import SERIOUS_CAUSES
+from hospitality.modules.feedback.slots import ERR_FEEDBACK_BUSY
 
 __all__ = [
     "COMMENT_MAX_CHARS",
@@ -115,6 +116,7 @@ __all__ = [
     "ERR_COMPLAINT_NOT_FOUND",
     "ERR_COMPLAINT_RATE_LIMITED",
     "ERR_FEEDBACK_ALREADY_RATED",
+    "ERR_FEEDBACK_BUSY",
     "ERR_FEEDBACK_CARD_FAILED",
     "ERR_FEEDBACK_COMMENT_NOT_APPLICABLE",
     "ERR_FEEDBACK_DISABLED",

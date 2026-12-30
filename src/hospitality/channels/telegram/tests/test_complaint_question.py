@@ -24,6 +24,7 @@ from hospitality.platform.config import TenantConfig, store_tenant_config
 from hospitality.platform.models import User
 from hospitality.platform.staff_actions import StaffActor
 from hospitality.shared.db import platform_session_scope
+from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 
 CHAT = "559"
@@ -185,6 +186,24 @@ async def test_answer_without_a_card_is_not_called_passed(
         raise RuntimeError("requests blip")
 
     monkeypatch.setattr(requests_api, "open_complaint_card", broken)
+    await stand.press(_buttons(stand.sender.markups[0])["Нет, не решено"], stay_id=stand.stay_id)
+
+    text = stand.sender.sent[-1][1]
+    assert "Передали" not in text
+    assert "Позвоните на ресепшен" in text
+
+
+async def test_busy_answer_is_not_called_passed(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Места записи заняты: ответ не записан, и гость это не принимает за «передали»."""
+    case = await stand.closed_case()
+    await stand.ask(case.id)
+
+    async def busy(*_args: object, **_kwargs: object) -> None:
+        raise AppError(code=feedback_api.ERR_FEEDBACK_BUSY, message="busy", status_code=503)
+
+    monkeypatch.setattr(feedback_api, "record_guest_answer", busy)
     await stand.press(_buttons(stand.sender.markups[0])["Нет, не решено"], stay_id=stand.stay_id)
 
     text = stand.sender.sent[-1][1]

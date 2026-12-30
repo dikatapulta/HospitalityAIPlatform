@@ -96,7 +96,8 @@ NULL той же часовой джобой ретеншна. Оценка, с�
 статус заявки. Строки в `docs/PII_REGISTRY.md` и коды в `docs/runbooks/errors.md` — PR 1:
 `ERR-FEEDBACK-001` оценки выключены (404), `-002` заявку нельзя оценить (404: нет, не `done`, не
 этого Stay), `-003` заявка уже оценена иначе (409), `-004` комментарий не к `down` или уже есть (409),
-`-005` карточка не создалась (только лог `feedback_card_failed`).
+`-005` карточка не создалась (только лог `feedback_card_failed`), `-006` занято, оценка не записана —
+повторить (503, #1946).
 
 Логи: `feedback_rated` (request_id, rating, category_id), `feedback_commented` (request_id,
 appended / new_card), `feedback_card_created`, `feedback_card_failed` (error_code) — без текста гостя.
