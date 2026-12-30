@@ -7,7 +7,7 @@
   [данные гостя](../founder-review/2026-12-30-pr1936-complaints-legal.md); домен —
   [дело и карточка](../founder-review/2026-12-30-pr1944-complaint-case.md),
   [данные работника](../founder-review/2026-12-30-pr1944-complaint-staff-legal.md); кабинет —
-  [экраны и ресепшен](../founder-review/2026-12-31-pr0000-complaints-desk.md);
+  [экраны и ресепшен](../founder-review/2026-12-31-pr1948-complaints-desk.md);
   [ADR-039](../adr/ADR-039-complaint-without-checkin-code.md) — жалоба без кода заселения
 - **Опирается на:** [spec 0076](0076-guest-request-feedback.md) (модуль `feedback`),
   [spec 0045](0045-services-and-levels.md) §4 (лестница), [spec 0070](0070-guest-request-reminder.md)
