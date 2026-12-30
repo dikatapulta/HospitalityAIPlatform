@@ -10,12 +10,14 @@ ERR-HANDOVER-005. «Возвращено гостю», «Списано» и «�
 `complete` принимает ключ устройства или пароль и отвечает ещё и `status`: по нему окно узнаёт,
 что закрытие прошло, и страница перечитывается. Возврат, который подтверждает коллега на
 общем экране (намерение `return_here`, §6, #1565), — тот же путь, но только паролем выдавшего
-деньги; уведомление ему — после ответа. В логах — id, без номеров, сумм и текста.
+деньги; уведомление ему — после ответа, а не записалось — до него. В логах — id, без номеров,
+сумм и текста.
 """
 
 from __future__ import annotations
 
 import uuid
+from functools import partial
 from typing import Annotated, Final, Literal, Self
 
 from fastapi import APIRouter, BackgroundTasks, Request
@@ -142,7 +144,12 @@ async def complete_shift_tail_close(
         signer = body.intent.signer
         assert body.password is not None  # валидатор тела
         returned = await handover_api.complete_colleague_return(
-            staff, tail_id, signer, challenge_id=body.challenge_id, password=body.password
+            staff,
+            tail_id,
+            signer,
+            challenge_id=body.challenge_id,
+            password=body.password,
+            unrecorded=partial(handover_colleague.notify_return, staff, signer, recorded=False),
         )
         background.add_task(handover_colleague.notify_return, staff, signer)
         return {**_state(returned), "status": "closed"}
