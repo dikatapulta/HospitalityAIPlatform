@@ -57,5 +57,9 @@ def new_path(tenant_slug: str) -> str:
     return f"{list_path(tenant_slug)}/new"
 
 
+def report_path(tenant_slug: str) -> str:
+    return f"{list_path(tenant_slug)}/report"
+
+
 def case_path(tenant_slug: str, complaint_id: uuid.UUID) -> str:
     return f"{list_path(tenant_slug)}/{complaint_id}"

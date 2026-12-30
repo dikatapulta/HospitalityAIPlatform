@@ -1,0 +1,92 @@
+{# «Жалобы», вкладка «Отчёт» (spec 0119 §7, #1941): месяц числами, повторы, разбивки, Excel.
+   Слов гостя нет. Контекст — complaint_report.report_context. Своего JS нет. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Отчёт о жалобах — {{ tenant_name }}{% endblock %}
+{% block brand %}Жалобы · {{ tenant_name }}{% endblock %}
+{% block page_class %} page-wide{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/complaints.css?v={{ complaints_css_version }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Жалобы</h1>
+    <p class="page-sub">Эту страницу видят только служба жалоб и менеджер отеля</p>
+  </div>
+</header>
+<nav class="tabs" aria-label="Жалобы">
+  {% for item in tabs %}<a class="tab" href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}
+</nav>
+<div class="complaint-month">
+  <nav class="complaint-month-nav" aria-label="Месяц">
+    {% if previous_href %}<a class="btn btn-secondary" href="{{ previous_href }}" aria-label="Прошлый месяц">{{ icon("arrow-left", 18) }}</a>{% endif %}
+    <h2 class="section-title">{{ month_title | capitalize }}</h2>
+    {% if next_href %}<a class="btn btn-secondary" href="{{ next_href }}" aria-label="Следующий месяц">{{ icon("arrow", 18) }}</a>{% endif %}
+  </nav>
+  {% if not is_empty %}<a class="btn btn-outline" href="{{ export_href }}">Скачать Excel</a>{% endif %}
+</div>
+{% if is_empty %}
+<div class="card">
+  <div class="empty">
+    <span class="empty-icon" aria-hidden="true">{{ icon("check", 20) }}</span>
+    <p class="empty-title">{{ "В этом месяце жалоб пока нет" if is_running else "За этот месяц жалоб нет" }}</p>
+  </div>
+</div>
+{% else %}
+{% if is_running %}<p class="hint">Месяц ещё идёт — числа на сегодня.</p>{% endif %}
+<div class="tiles">
+  {% for label, value in figures %}
+  <div class="card tile"><span class="tile-label">{{ label }}</span><span class="tile-value">{{ value }}</span></div>
+  {% endfor %}
+</div>
+<p class="hint"><b>Взяли за</b> — от жалобы до «Взять дело», <b>Решили за</b> — до «Закрыть дело»; время — медиана: половина жалоб быстрее, половина дольше. Отменённые жалобы не считаются.</p>
+
+<section class="page-section">
+  <h2 class="section-title">Повторы</h2>
+  {% if repeats %}
+  <p class="hint">Одна причина у одной службы — от {{ repeat_threshold }} жалоб за месяц.</p>
+  <ul class="card complaint-list">
+    {% for repeat in repeats %}
+    <li class="complaint-repeat">
+      <p class="complaint-repeat-title"><b>{{ repeat.title }}</b> <span class="badge badge-overdue">{{ repeat.count }}</span></p>
+      <ul class="complaint-repeat-cases">
+        {% for case in repeat.cases %}<li><a href="{{ case.href }}">№{{ case.number }}</a> {{ case.where }}</li>{% endfor %}
+      </ul>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="card"><p>Повторов нет: ни одна причина не набрала у одной службы {{ repeat_threshold }} жалоб.</p></div>
+  {% endif %}
+</section>
+
+<div class="complaint-breakdowns">
+  {% for block in breakdowns %}
+  <section class="page-section">
+    <h2 class="section-title">{{ block.title }}</h2>
+    <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">{{ block.column }}</th><th scope="col">Жалоб</th><th scope="col">Серьёзных</th></tr></thead>
+      <tbody>
+        {% for row in block.rows %}<tr><td>{{ row.label }}</td><td>{{ row.total }}</td><td>{{ row.serious }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {% endfor %}
+  <section class="page-section">
+    <h2 class="section-title">Ответы гостей</h2>
+    <p class="hint">{{ answers_note }}</p>
+    <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">Сейчас всё хорошо?</th><th scope="col">Жалоб</th></tr></thead>
+      <tbody>
+        {% for label, count in answers %}<tr><td>{{ label }}</td><td>{{ count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

@@ -210,6 +210,42 @@ def test_lost_answer_does_not_make_a_second_complaint(tab: Tab, desk: Live) -> N
     ]
 
 
+@pytest.mark.parametrize(("width", "height", "mobile"), WIDTHS)
+def test_month_report_fits_and_leads_to_the_case(
+    tab: Tab, desk: Live, width: int, height: int, mobile: bool
+) -> None:
+    """«Отчёт» с повтором: телефон не листается вбок, номер ведёт в дело, файл — этого месяца."""
+    _size(tab, width, height, mobile)
+
+    async def record() -> None:
+        for room in ("305", "306", "Люкс 1201"):
+            await feedback_api.open_complaint(
+                feedback_api.ComplaintCreate(
+                    source=feedback_api.ComplaintSource.QR_FORM,
+                    client_key=uuid.uuid4().hex,
+                    text=WORDS,
+                    cause=feedback_api.ComplaintCause.LOSS,
+                    room_number=room,
+                )
+            )
+
+    desk.check(record)
+    number = _cases(desk)[-1].number
+    _open(tab, desk, "complaints/report", ".complaint-repeat")
+    _fits(tab)
+    assert _text(tab, ".tabs [aria-current=page]") == "Отчёт"
+    assert "Пропажа или порча вещей" in _text(tab, ".complaint-repeat")
+    assert WORDS not in tab.eval("document.body.innerText")
+    status = tab.eval(
+        """fetch(document.querySelector('a[href*="/report/export?month="]').href)
+           .then((answer) => answer.status)"""
+    )
+    assert status == 200
+    _click(tab, ".complaint-repeat-cases li:last-child a")
+    tab.wait(f"document.querySelector('{CASE}') && document.readyState === 'complete'")
+    assert _text(tab, "h1") == f"Жалоба №{number}"
+
+
 def test_guest_answers_the_question_after_the_outcome(tab: Tab, desk: Live) -> None:
     """Вопрос приходит опросом с двумя кнопками, «Нет, не решено» открывает дело заново; ответ отеля
     — обычное сообщение, а после перезагрузки кнопок нет."""

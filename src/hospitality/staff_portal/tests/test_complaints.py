@@ -98,7 +98,9 @@ async def test_foreign_service_and_reception_get_404_everywhere(
     await enter(client, portal_hotel, *services, role=role)
 
     page = f"{PAGE}/{case.id}"
-    for path in (PAGE, f"{PAGE}?tab=closed", page, photo, f"{page}/conversation"):
+    report = f"{PAGE}/report"
+    pages = (PAGE, f"{PAGE}?tab=closed", report, f"{report}/export", page, photo)
+    for path in (*pages, f"{page}/conversation"):
         response = await client.get(path)
         assert response.status_code == 404, path
         assert WORDS not in response.text and "СЕКРЕТ" not in response.text

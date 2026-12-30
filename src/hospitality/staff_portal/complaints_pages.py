@@ -1,4 +1,5 @@
-"""Страницы раздела «Жалобы» (spec 0119 §3, §7; #1938): список, дело, фото, «Записать жалобу».
+"""Страницы раздела «Жалобы» (spec 0119 §3, §7; #1938): список, дело, фото, «Записать жалобу»,
+отчёт месяца и его Excel (#1941).
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, дальше решает раздел
 (`complaints.require_reader`) и сам домен — чужому 404, как у несуществующего дела. Действия —
@@ -13,9 +14,17 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
 from hospitality.modules.feedback import api as feedback_api
-from hospitality.platform.files import file_response
+from hospitality.platform.files import attachment_disposition, file_response
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import complaint_rights, complaints, conversations, pages
+from hospitality.shared.xlsx import XLSX_CONTENT_TYPE
+from hospitality.staff_portal import (
+    complaint_report,
+    complaint_report_file,
+    complaint_rights,
+    complaints,
+    conversations,
+    pages,
+)
 
 logger = get_logger(module=__name__)
 
@@ -56,6 +65,62 @@ async def new_complaint_page(request: Request, tenant_slug: str) -> Response:
     config = await complaints.require_recording(result)
     context = await complaints.new_context(result, config)
     return await pages.hotel_page(result, "complaint_new.html", **context)
+
+
+@router.get(
+    "/report",
+    response_class=HTMLResponse,
+    summary="«Жалобы», вкладка «Отчёт»: месяц числами и повторы (spec 0119 §7)",
+)
+async def complaint_report_page(
+    request: Request, tenant_slug: str, month: str | None = None
+) -> Response:
+    """Раньше маршрута дела, как `new`. Непонятный или будущий месяц — нынешний: ссылку с
+    опечаткой мог прислать коллега."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await complaints.require_reader(result)
+    today = complaint_report.hotel_today(config)
+    chosen = complaint_report.parse_month(month, today) or today.replace(day=1)
+    view = await complaint_report.load_month(result, config, chosen)
+    context = complaint_report.report_context(result, view)
+    return await pages.hotel_page(result, "complaint_report.html", **context)
+
+
+@router.get(
+    "/report/export",
+    summary="«Скачать Excel»: отчёт месяца и список дел без слов гостя (spec 0119 §7)",
+)
+async def complaint_report_export(
+    request: Request, tenant_slug: str, month: str | None = None
+) -> Response:
+    """Файл не хранится — вложением, `no-store`; непонятный месяц — 404, а не чужой файл."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await complaints.require_reader(result)
+    chosen = complaint_report.parse_month(month, complaint_report.hotel_today(config))
+    if chosen is None:
+        raise HTTPException(status_code=404)
+    view = await complaint_report.load_month(result, config, chosen)
+    logger.info(
+        "staff.complaint_report_exported",
+        month=f"{chosen:%Y-%m}",
+        complaints=view.report.total,
+        user_id=str(result.user_id),
+    )
+    return Response(
+        content=complaint_report_file.render(view),
+        media_type=XLSX_CONTENT_TYPE,
+        headers={
+            "Content-Disposition": attachment_disposition(complaint_report_file.filename(view)),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get(
