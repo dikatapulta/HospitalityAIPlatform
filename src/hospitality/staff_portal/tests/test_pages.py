@@ -77,7 +77,8 @@ async def test_home_foreign_tenant_forbidden(
     async with platform_session_scope() as session:
         session.add(Tenant(slug="hotel-alien", name="Alien Hotel"))
     await submit_login(client, portal_hotel.login)
-    response = await client.get("/staff/hotel-alien")
+    # «Обзор» чужого отеля при одном своём членстве уводит в кабинет (#1943) — вложенная 403.
+    response = await client.get("/staff/hotel-alien/requests")
     assert response.status_code == 403
     assert "Нет доступа" in response.text
     # Сессия жива — с 403-страницы можно выйти (рекомендация ревью PR #153).

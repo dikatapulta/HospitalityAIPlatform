@@ -379,7 +379,8 @@ async def test_forbidden_page_links_to_switch_login_for_both_cases(
 
     for page, slug in (
         (f"/staff/{HOTEL_SLUG}/checkin", HOTEL_SLUG),
-        ("/staff/hotel-alien", "hotel-alien"),
+        # «Обзор» чужого отеля при одном членстве уводит в свой кабинет (#1943) — вложенная 403.
+        ("/staff/hotel-alien/requests", "hotel-alien"),
     ):
         forbidden = await client.get(page)
         assert forbidden.status_code == 403
