@@ -7,6 +7,8 @@
 Право — ресепшен любого уровня и менеджер (§2.5): та же граница, что у страниц
 (`pages.reception_role`); `can_view` — для меню
 и ссылки «Открыть диалог» в окне заявки, чтобы они не вели в «Нет доступа».
+Диалог, где жалуются на сотрудника или на ресепшен, ресепшену закрыт везде (spec 0119 §3): нет
+его в списке, лента — 404, ссылки из заявки нет. Служба жалоб и менеджер открывают его из дела.
 Тексты гостя в лог не идут: открытие ленты — строка `staff.conversation_opened`
 с id, без текста (§2.5).
 """
@@ -21,13 +23,14 @@ from typing import Any, Final
 
 from hospitality.channels.common.models import MessageDirection
 from hospitality.channels.web import conversation_view
+from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.guests import api as guests_api
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffAudience, StaffContext
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import utc_now
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import checkin
+from hospitality.staff_portal import checkin, complaint_rights
 
 logger = get_logger(module=__name__)
 
@@ -126,7 +129,11 @@ async def build_list_context(staff: StaffContext, found: ConversationFilter) -> 
     identity_ids = await guests_api.identities_in_room(found.room) if found.room else None
     since, until = _day_bounds(found.day, zone) if found.day else (None, None)
     rows = await conversation_view.list_web_conversations(
-        identity_ids=identity_ids, since=since, until=until, limit=LIST_LIMIT + 1
+        identity_ids=identity_ids,
+        since=since,
+        until=until,
+        limit=LIST_LIMIT + 1,
+        hidden_ids=await _hidden_ids(staff),
     )
     more, rows = len(rows) > LIST_LIMIT, rows[:LIST_LIMIT]
     rooms = await _rooms(row.guest_identity_id for row in rows)
@@ -154,9 +161,9 @@ async def build_feed_context(
     staff: StaffContext, conversation_id: uuid.UUID
 ) -> dict[str, Any] | None:
     """Контекст `conversation.html` и строка лога открытия; None — диалога нет
-    (чужой отель, не веб-чат, неизвестный id) → 404."""
+    (чужой отель, не веб-чат, неизвестный id) или он закрыт жалобой → 404."""
     head = await conversation_view.get_web_conversation(conversation_id)
-    if head is None:
+    if head is None or head.id in await _hidden_ids(staff):
         return None
     messages = await conversation_view.list_conversation_messages(head.id, limit=FEED_LIMIT + 1)
     more, messages = len(messages) > FEED_LIMIT, messages[-FEED_LIMIT:]
@@ -194,7 +201,14 @@ async def conversation_hrefs(
     if not (section_enabled() and can_view(staff)):
         return {}
     found = await conversation_view.web_conversations_for_requests(list(request_ids))
+    hidden = await _hidden_ids(staff) if found else set()
     return {
         request_id: conversation_path(staff.tenant_slug, conversation_id)
         for request_id, conversation_id in found.items()
+        if conversation_id not in hidden
     }
+
+
+async def _hidden_ids(staff: StaffContext) -> set[uuid.UUID]:
+    """Диалоги с жалобой на сотрудника или ресепшен — тому, кто дел не читает (spec 0119 §3)."""
+    return await feedback_api.hidden_conversation_ids(by=complaint_rights.reader(staff))

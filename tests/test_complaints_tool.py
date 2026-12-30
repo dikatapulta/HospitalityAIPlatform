@@ -13,6 +13,7 @@ from hospitality.platform.cabinet_sections import CabinetSection, open_sections,
 from hospitality.platform.complaints_config import ComplaintsConfig
 from hospitality.platform.config import TenantConfig, load_tenant_config, mutate_tenant_config
 from hospitality.platform.seed import DEMO_TENANT_SLUG, seed_demo_tenant
+from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
 from hospitality.tools.complaints import ComplaintsInputError, main, run
@@ -125,6 +126,29 @@ async def test_wrong_service_is_refused(tenant_id: uuid.UUID, service_key: str) 
         await run(DEMO_TENANT_SLUG, service_key=service_key)
 
     assert (await _config(tenant_id)).complaints == ComplaintsConfig()
+
+
+async def test_chat_is_a_separate_step_after_on(
+    tenant_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Вход гостя через чат: без жалоб не включается, `--on` и `--off` его не трогают, а без
+    заявок бот жалобу не примет — команда говорит это сама."""
+    with pytest.raises(ComplaintsInputError, match="Сначала --on"):
+        await run(DEMO_TENANT_SLUG, chat=True)
+    assert "Жалобы в чате: выключены" in await run(DEMO_TENANT_SLUG, service_key=SERVICE)
+
+    monkeypatch.setenv("ENABLE_SERVICE_REQUESTS", "false")
+    get_settings.cache_clear()
+    without_requests = await run(DEMO_TENANT_SLUG, chat=True)
+    monkeypatch.setenv("ENABLE_SERVICE_REQUESTS", "true")
+    get_settings.cache_clear()
+    assert "бот их не примет" in without_requests
+    assert (await run(DEMO_TENANT_SLUG)).endswith("Не закрыто дел: 0")
+    assert "Жалобы в чате: включены\n" in await run(DEMO_TENANT_SLUG)
+    assert "ждут включения жалоб" in await run(DEMO_TENANT_SLUG, off=True)
+    assert (await _config(tenant_id)).complaints.chat_enabled is True
+    assert "Жалобы в чате: выключены" in await run(DEMO_TENANT_SLUG, chat=False)
+    get_settings.cache_clear()
 
 
 def test_on_and_off_together_are_refused() -> None:

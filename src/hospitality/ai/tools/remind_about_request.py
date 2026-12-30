@@ -79,10 +79,12 @@ class Reminders:
 
     `reply_to_guest` — реплика только из АРГУМЕНТОВ и может быть пустой:
     запасную ступень выбирает `reply_text` по исходу хода, как у сигнала
-    «факта нет» (`unanswered_question.signal_reply`).
+    «факта нет» (`unanswered_question.signal_reply`). `request_ids` — заявки, чьё
+    напоминание записано: жалоба того же хода — о них (spec 0119 §5).
     """
 
     reply_to_guest: str
+    request_ids: tuple[uuid.UUID, ...] = ()
 
 
 def build_spec(active_requests: tuple[ActiveRequest, ...]) -> ToolSpec:
@@ -125,10 +127,14 @@ async def take_reminders(
     remaining = [call for call in tool_calls if call.name != NAME]
     if not calls:
         return None, remaining
-    for request_id in _distinct_values(calls, "request_id"):
-        await _record(request_id, context)
+    recorded = [
+        request_id
+        for raw_id in _distinct_values(calls, "request_id")
+        if (request_id := await _record(raw_id, context)) is not None
+    ]
     replies = _distinct_values(calls, "reply_to_guest")
-    return Reminders(reply_to_guest="\n\n".join(replies)), remaining
+    reminders = Reminders(reply_to_guest="\n\n".join(replies), request_ids=tuple(recorded))
+    return reminders, remaining
 
 
 def reply_text(reminders: Reminders, model_text: str) -> str:
@@ -136,20 +142,23 @@ def reply_text(reminders: Reminders, model_text: str) -> str:
     return reminders.reply_to_guest or model_text.strip() or FALLBACK_REPLY
 
 
-async def _record(raw_id: str, context: ToolTurnContext) -> None:
+async def _record(raw_id: str, context: ToolTurnContext) -> uuid.UUID | None:
+    """Записать напоминание; вернуть id заявки, None — пропуск."""
     try:
         request_id = uuid.UUID(raw_id)
     except ValueError:
         logger.warning("guest_reminder_skipped", reason="not_in_snapshot")
-        return
+        return None
     if context.find_active_request(request_id) is None:
         logger.warning(
             "guest_reminder_skipped", reason="not_in_snapshot", request_id=str(request_id)
         )
-        return
+        return None
     # `guest_reminder_recorded` с числом напоминаний пишет сам домен.
     if await requests_api.record_guest_reminder(request_id) is None:
         logger.warning("guest_reminder_skipped", reason="closed", request_id=str(request_id))
+        return None
+    return request_id
 
 
 def _distinct_values(calls: Sequence[ToolCall], key: str) -> list[str]:

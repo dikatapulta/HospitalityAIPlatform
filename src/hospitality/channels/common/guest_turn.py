@@ -24,7 +24,7 @@
   (spec 0036 §6) — на любом исходе хода, включая эскалацию, последней записью
   хода: её сбой не отнимает у гостя реплику;
 - привязка созданной заявки к диалогу (`request_origins`, ADR-011) и ждущие фото
-  гостя — в созданные заявки (spec 0081 §3, `guest_photo.py`);
+  гостя — в созданные заявки и в дело о жалобе (spec 0081 §3, `guest_photo.py`);
 - алфавит ответа против алфавита гостя (#1043): счётчик и строка для копии
   сводки основателю, после реплики, ответ не блокирует (`reply_language.py`);
 - страховка хода (issue #43): ход, упавший любой ошибкой ДО первой реплики,
@@ -47,7 +47,7 @@ from hospitality.ai import orchestrator, urgency
 from hospitality.ai.escalation import EscalationContext, EscalationReason
 from hospitality.ai.gateway.api import Deadline, LlmMessage, LlmProvider
 from hospitality.ai.orchestrator import PendingAction
-from hospitality.ai.tools.base import ActiveRequest
+from hospitality.ai.tools.base import ActiveRequest, GuestMessage
 from hospitality.ai.urgency import EmergencyMatch
 from hospitality.channels.common.chat_limits import (
     ReplySender,
@@ -305,6 +305,7 @@ async def _answer(
             active_requests=active_requests,
             verified_room_number=verified_room_number,
             verified_stay_id=verified_stay_id,
+            guest_message=GuestMessage(conversation_id, inbound_message_id, guest_text),
             provider=provider,
             deadline=Deadline.after(GUEST_TURN_DEADLINE_SECONDS),
         )
@@ -342,9 +343,11 @@ async def _answer(
         # подтверждение о выполнении (ADR-011); заявок за ход бывает несколько
         # (spec 0078). Уведомление службе идёт подписчиком request.created.
         await record_request_origin(request_id, conversation_id)
-    # Фото, что гость прислал до заявки, — в заявки хода (spec 0081 §3); сбой не
-    # отнимает у гостя реплику: шаг best-effort.
-    await attach_pending_photos(conversation_id, turn.created_request_ids)
+    # Фото, что гость прислал до заявки, — в заявки хода (spec 0081 §3) и в дело о его
+    # жалобе (spec 0119 §5); сбой не отнимает у гостя реплику: шаг best-effort.
+    await attach_pending_photos(
+        conversation_id, turn.created_request_ids, complaint_id=turn.complaint_id
+    )
 
     reply_text = turn.reply_text
     if turn.escalation is not None:
@@ -523,6 +526,12 @@ async def _no_staff_reply(conversation_id: uuid.UUID, reason: EscalationReason) 
     logger.info(
         "escalation_without_staff", reason=reason.value, conversation_id=str(conversation_id)
     )
+    return await reception_reply()
+
+
+async def reception_reply() -> str:
+    """«Сейчас я не могу помочь в чате, позвоните на ресепшен» с контактами отеля — когда
+    людей позвать не вышло (ещё — ответ «не решено» по жалобе, spec 0119 §5)."""
     phone, room_dial = await _reception_contacts()
     return no_staff_reply(phone, room_dial)
 
@@ -613,7 +622,8 @@ def _pending_summary(pending: PendingAction | None) -> str | None:
 
 def _serialize_pending(pending: PendingAction | None) -> dict[str, Any] | None:
     """Ключ `more` — только у пакета (spec 0078 §4): одиночное действие пишется
-    как до спеки, а прежний код прочтёт пакет как одно первое действие."""
+    как до спеки, а прежний код прочтёт пакет как одно первое действие. Так же и
+    `complaint_id` — только у предложения рядом с жалобой (spec 0119 §5)."""
     if pending is None:
         return None
     data: dict[str, Any] = {"tool_name": pending.tool_name, "arguments": pending.arguments}
@@ -621,6 +631,8 @@ def _serialize_pending(pending: PendingAction | None) -> dict[str, Any] | None:
         data["more"] = [
             {"tool_name": call.tool_name, "arguments": call.arguments} for call in pending.more
         ]
+    if pending.complaint_id is not None:
+        data["complaint_id"] = str(pending.complaint_id)
     return data
 
 
@@ -631,4 +643,10 @@ def _deserialize_pending(data: dict[str, Any] | None) -> PendingAction | None:
         PendingAction(tool_name=call["tool_name"], arguments=call["arguments"])
         for call in data.get("more", ())
     )
-    return PendingAction(tool_name=data["tool_name"], arguments=data["arguments"], more=more)
+    complaint_id = data.get("complaint_id")
+    return PendingAction(
+        tool_name=data["tool_name"],
+        arguments=data["arguments"],
+        more=more,
+        complaint_id=uuid.UUID(complaint_id) if complaint_id is not None else None,
+    )

@@ -22,7 +22,7 @@ Sonnet переводят zh/hi/tr/ar корректно). Поэтому зде
 from __future__ import annotations
 
 from hospitality.ai.gateway import api as gateway
-from hospitality.ai.gateway.api import Deadline, LlmMessage, LlmProvider, LlmRequest
+from hospitality.ai.gateway.api import Deadline, LlmMessage, LlmProvider, LlmPurpose, LlmRequest
 from hospitality.ai.prompts import load_prompt
 
 # Версии промптов — в именах файлов (§7.5). Утилитарные промпты перевода, не диалоговые.
@@ -36,9 +36,15 @@ _LANGUAGE_PLACEHOLDER = "{language_code}"
 
 
 async def translate_for_staff(
-    text: str, *, provider: LlmProvider | None = None, deadline: Deadline | None = None
+    text: str,
+    *,
+    provider: LlmProvider | None = None,
+    deadline: Deadline | None = None,
+    purpose: LlmPurpose = "guest",
 ) -> str:
     """Перевести суть заявки на русский (язык персонала) для staff-чата.
+
+    `purpose` — чей кошелёк: у перевода жалобы он свой (spec 0119 §6).
 
     `provider` переопределяют тесты (Fake) и композиция; бизнес-код зовёт без него
     — боевая модель из настроек. `deadline` — потолок ожидания вызывающего
@@ -49,6 +55,7 @@ async def translate_for_staff(
     request = LlmRequest(
         messages=[LlmMessage(role="user", content=text)],
         system=load_prompt(STAFF_TRANSLATION_PROMPT_NAME),
+        purpose=purpose,
     )
     response = await gateway.complete_whole(request, provider=provider, deadline=deadline)
     return response.text.strip() or text.strip()

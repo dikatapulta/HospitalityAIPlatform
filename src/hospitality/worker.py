@@ -91,13 +91,14 @@ import contextlib
 from datetime import timedelta
 from typing import Final
 
-from hospitality.ai import act_requisites
+from hospitality.ai import act_requisites, complaint_translation
 from hospitality.ai.sales.news_pass import ERR_SALES_NEWS_PASS_FAILED, run_news_pass
 from hospitality.channels.common.events import ConversationEscalated
 from hospitality.channels.common.retention import (
     ERR_CHANNEL_RETENTION_FAILED,
     enforce_guest_text_retention,
 )
+from hospitality.channels.telegram import complaint_question as telegram_complaint_question
 from hospitality.channels.telegram import notifications as telegram_notifications
 from hospitality.channels.telegram import redelivery as telegram_redelivery
 from hospitality.channels.telegram import reopen_notice as telegram_reopen_notice
@@ -131,6 +132,7 @@ from hospitality.integrations.time_clock import build_time_clock
 from hospitality.integrations.web_push import build_web_push
 from hospitality.modules.budgets import api as budgets_api
 from hospitality.modules.documents import api as documents_api
+from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.guests import api as guests_api
 from hospitality.modules.payments import api as payments_api
 from hospitality.modules.prearrival import api as prearrival_api
@@ -265,6 +267,9 @@ def register_subscribers(sender: TelegramSender, alert_sender: AlertSender | Non
     # фото — моделью, если задан `LLM_MODEL_DOCUMENTS` (Р-13). Событие — в
     # медленной полосе (`SLOW_LANE_EVENTS`): общий цикл его не ждёт.
     subscribe(documents_api.ActRequestSubmitted, act_requisites.handle_act_request_submitted)
+    # Жалобы (spec 0119 §5, §6): вопрос гостю после итога и перевод слов гостя персоналу.
+    telegram_complaint_question.register(sender=sender)
+    subscribe(feedback_api.ComplaintOpened, complaint_translation.handle_complaint_opened)
     # Сообщения гостю о шагах заказа в номер (spec 0038 §5, Р-8): свой подписчик
     # на события заявки — общий уведомитель гостя заказ не видит (нет в
     # `request_origins`), а этот молчит обо всём, что не заказ.

@@ -74,6 +74,9 @@ class ComplaintCreate(BaseModel):
     is_serious: bool = False
     # Гость просит человека: карточка срочная, тяжесть прежняя.
     wants_person: bool = False
+    # Сообщение о сотруднике или о ресепшене: диалог ресепшену закрыт. Причину «сотрудник» и
+    # службу «ресепшен» домен узнаёт сам; здесь — то, чего по причине и службе не видно.
+    hides_conversation: bool = False
     stay_id: uuid.UUID | None = None
     conversation_id: uuid.UUID | None = None
     photo_file_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_COMPLAINT_PHOTOS)
@@ -144,6 +147,34 @@ class ComplaintCardRef(BaseModel):
     number: int
     wants_person: bool
     complaint_id: uuid.UUID | None
+
+
+class ComplaintQuestion(BaseModel):
+    """Кому и о чём задать вопрос после итога (spec 0119 §5).
+
+    `conversation_id` — диалог жалобы; у пальца вниз его нет — диалог канал находит по
+    оценённой заявке `rated_request_id`.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    complaint_id: uuid.UUID
+    number: int
+    # Закрытая карточка дела: ключ вопроса — на каждый итог свой — и связь сообщения с делом.
+    card_request_id: uuid.UUID
+    stay_id: uuid.UUID
+    conversation_id: uuid.UUID | None
+    rated_request_id: uuid.UUID | None
+    language: str | None
+
+
+class ComplaintPhotoPlacement(BaseModel):
+    """Что стало с фото гостя у открытого дела: приложено или у дела уже три фото."""
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    is_attached: bool
 
 
 class ComplaintDayCount(BaseModel):

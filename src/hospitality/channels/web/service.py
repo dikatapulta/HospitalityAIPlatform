@@ -34,9 +34,14 @@ from hospitality.channels.common.store import (
     load_messages_for_page,
     record_outbound_message,
 )
-from hospitality.channels.web.feedback.states import message_feedback
+from hospitality.channels.web.feedback.states import complaint_questions, message_feedback
 from hospitality.channels.web.request_hint import record_request_hint
-from hospitality.channels.web.schemas import ChatMessage, SendMessageResult
+from hospitality.channels.web.schemas import (
+    ChatMessage,
+    ComplaintQuestionRef,
+    MessageFeedback,
+    SendMessageResult,
+)
 from hospitality.modules.guests import api as guests_api
 from hospitality.platform.config import (
     TENANT_NOT_CONFIGURED_ERROR_CODE,
@@ -506,15 +511,20 @@ async def list_messages(
         limit=PAGE_HISTORY_LIMIT,
         include_photos=photo_base is not None,
     )
-    # Кнопки оценки под итогом выполненной заявки (spec 0076 §5).
-    feedback = await message_feedback((row.request_id for row in rows), stay_id=session.stay_id)
+    # Виджет под сообщением: кнопки оценки у итога выполненной заявки (spec 0076 §5) или ответа
+    # на «Сейчас всё хорошо?» после итога жалобы (spec 0119 §5) — у карточки дела оценки нет.
+    ids = [row.request_id for row in rows]
+    widgets: dict[uuid.UUID, MessageFeedback | ComplaintQuestionRef] = {
+        **await message_feedback(ids, stay_id=session.stay_id),
+        **await complaint_questions(ids, stay_id=session.stay_id),
+    }
     return [
         ChatMessage(
             id=row.id,
             direction="inbound" if row.direction is MessageDirection.INBOUND else "outbound",
             text=row.text or "",
             created_at=row.created_at,
-            feedback=feedback.get(row.request_id) if row.request_id is not None else None,
+            feedback=widgets.get(row.request_id) if row.request_id is not None else None,
             client_message_id=(
                 row.external_message_id if row.direction is MessageDirection.INBOUND else None
             ),

@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import func, or_, select, text
@@ -31,24 +30,20 @@ from hospitality.modules.feedback.complaint_card import (
     lock_complaint,
     settle_card,
 )
+from hospitality.modules.feedback.complaint_photos import add_photos_in
 from hospitality.modules.feedback.complaint_read import read_complaint
-from hospitality.modules.feedback.complaint_schemas import (
-    MAX_COMPLAINT_PHOTOS,
-    ComplaintCreate,
-    ComplaintRead,
-)
+from hospitality.modules.feedback.complaint_schemas import ComplaintCreate, ComplaintRead
 from hospitality.modules.feedback.events import ComplaintOpened
 from hospitality.modules.feedback.models import (
     Complaint,
     ComplaintCause,
-    ComplaintPhoto,
     ComplaintRequest,
     ComplaintSeverity,
     ComplaintSource,
 )
 from hospitality.modules.feedback.severity import severity_of
 from hospitality.modules.requests import api as requests_api
-from hospitality.platform.files import FilePurpose, UploadedFile
+from hospitality.platform.staff_services import RECEPTION_SERVICE_KEY
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.events import publish
@@ -71,11 +66,17 @@ async def open_complaint(
     """
     if (data.source is ComplaintSource.STAFF) != (acting_user is not None):
         raise ValueError("acting_user is required for source=staff and only for it")
+    category = await _known_category(data.category_id)
     data = data.model_copy(
         update={
             "text": masked(data.text),
             "gist": masked(data.gist),
-            "category_id": await _known_category_id(data.category_id),
+            "category_id": category.id if category is not None else None,
+            "hides_conversation": (
+                data.hides_conversation
+                or data.cause is ComplaintCause.EMPLOYEE
+                or (category is not None and category.key == RECEPTION_SERVICE_KEY)
+            ),
         }
     )
     if data.source is not ComplaintSource.RATING and data.text is None and data.gist is None:
@@ -96,7 +97,7 @@ async def open_complaint(
                 row = await _insert(session, data, acting_user)
             else:
                 await _append(row, data)
-            await _add_photos(session, row.id, data.photo_file_ids)
+            await add_photos_in(session, row.id, data.photo_file_ids)
             if data.request_id is not None:
                 await link_in(session, row.id, data.request_id)
             await publish(session, ComplaintOpened(complaint_id=row.id))
@@ -213,6 +214,7 @@ async def _append(row: Complaint, data: ComplaintCreate) -> None:
             row.cause = data.cause
         row.category_id = data.category_id or row.category_id
     row.wants_person = row.wants_person or data.wants_person
+    row.hides_conversation = row.hides_conversation or data.hides_conversation
     if (is_serious or data.wants_person) and not await _is_ringing(row):
         demand_urgent_card(row)
 
@@ -230,39 +232,15 @@ def _joined(before: str | None, added: str | None) -> str | None:
     return "\n".join(part for part in (before, added) if part) or None
 
 
-async def _add_photos(
-    session: AsyncSession, complaint_id: uuid.UUID, file_ids: Sequence[uuid.UUID]
-) -> None:
-    """Фото — до трёх на дело; не фото заявки этого отеля — пропуск: внешний ключ проверяется
-    в обход RLS, и чужой `file_id` лёг бы в связь (довод `requests.attach_request_photos`)."""
-    if not file_ids:
-        return
-    attached = set(
-        await session.scalars(
-            select(ComplaintPhoto.file_id).where(ComplaintPhoto.complaint_id == complaint_id)
-        )
-    )
-    own = set(
-        await session.scalars(
-            select(UploadedFile.id).where(
-                UploadedFile.id.in_(file_ids),
-                UploadedFile.purpose == FilePurpose.REQUEST_PHOTO.value,
-            )
-        )
-    )
-    fresh = [fid for fid in dict.fromkeys(file_ids) if fid in own and fid not in attached]
-    room = max(MAX_COMPLAINT_PHOTOS - len(attached), 0)
-    session.add_all(
-        ComplaintPhoto(complaint_id=complaint_id, file_id=file_id) for file_id in fresh[:room]
-    )
-
-
-async def _known_category_id(category_id: uuid.UUID | None) -> uuid.UUID | None:
+async def _known_category(
+    category_id: uuid.UUID | None,
+) -> requests_api.RequestCategoryRead | None:
     """Служба отеля или None: незнакомая не повод потерять жалобу."""
     if category_id is None:
         return None
-    if any(category.id == category_id for category in await requests_api.list_categories()):
-        return category_id
+    for category in await requests_api.list_categories():
+        if category.id == category_id:
+            return category
     logger.warning("complaint_unknown_category", category_id=str(category_id))
     return None
 

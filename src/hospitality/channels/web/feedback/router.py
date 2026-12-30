@@ -8,6 +8,8 @@
 оценки выключены — 404 ERR-FEEDBACK-001, заявку нельзя оценить — 404 -002, оценена
 иначе — 409 -003, комментарий неприменим — 409 -004.
 
+Там же — кнопки под вопросом после итога жалобы (spec 0119 §5, `answers.py`).
+
 Здесь же — файл виджета `/g/static/feedback.js` (`widget.py`), общий для всех отелей:
 поэтому роутер подключён в `app.py` раньше чата, иначе путь съела бы страница
 `/{tenant_slug}/{room_number}`.
@@ -21,7 +23,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Response
 
 from hospitality.channels.web.feedback import widget
-from hospitality.channels.web.feedback.schemas import CommentBody, RateBody
+from hospitality.channels.web.feedback.answers import answer_complaint_question
+from hospitality.channels.web.feedback.schemas import (
+    CommentBody,
+    ComplaintAnswerBody,
+    ComplaintAnswerResult,
+    RateBody,
+)
 from hospitality.channels.web.router import require_guest_session
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.guests import api as guests_api
@@ -96,3 +104,26 @@ async def comment(body: CommentBody, auth: GuestAuth) -> feedback_api.FeedbackRe
         return await feedback_api.add_comment(
             body.request_id, stay_id=session.stay_id, comment=body.comment
         )
+
+
+@router.post(
+    "/{tenant_slug}/{room_number}/complaint-answer",
+    summary="«Да, всё хорошо» или «Нет, не решено» после итога жалобы (spec 0119)",
+    responses={
+        401: {"model": ErrorResponse, "description": "Строгий auth-only (ERR-WEB-002)"},
+        404: {"model": ErrorResponse, "description": "Дело не этого гостя (ERR-COMPLAINT-002)"},
+        409: {
+            "model": ErrorResponse,
+            "description": "Уже отвечено или открыто (ERR-COMPLAINT-003)",
+        },
+        503: {
+            "model": ErrorResponse,
+            "description": "Ответ записан, людей не позвали (ERR-COMPLAINT-006): повторить",
+        },
+    },
+)
+async def answer_complaint(body: ComplaintAnswerBody, auth: GuestAuth) -> ComplaintAnswerResult:
+    """Повтор той же кнопки — то же сообщение без второй карточки (P-8)."""
+    tenant_id, session = auth
+    with tenant_context(tenant_id):
+        return await answer_complaint_question(body, session=session)

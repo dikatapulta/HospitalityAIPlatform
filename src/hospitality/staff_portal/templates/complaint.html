@@ -129,7 +129,7 @@
     </section>
     {% endif %}
 
-    {% if requests or is_open %}
+    {% if requests or other_requests or is_open %}
     <section class="card complaint-block" aria-labelledby="complaint-requests-title">
       <h2 class="section-title" id="complaint-requests-title">Заявки в службы</h2>
       {% if requests %}
@@ -138,7 +138,15 @@
         <li><span>{{ item.summary }}</span><span class="complaint-request-meta"><span class="badge badge-{{ item.state_tone }}">{{ item.state_label }}</span>{{ item.meta }}</span></li>
         {% endfor %}
       </ul>
-      {% else %}<p class="hint">Заявок нет. Если что-то надо починить, убрать или принести — заведите заявку.</p>{% endif %}
+      {% else %}<p class="hint">{% if other_requests %}К этой жалобе заявок нет.{% else %}Заявок нет.{% endif %} Если что-то надо починить, убрать или принести — заведите заявку.</p>{% endif %}
+      {% if other_requests %}
+      <h3 class="complaint-sub">Другие заявки гостя</h3>
+      <ul class="complaint-requests">
+        {% for item in other_requests %}
+        <li><span>{{ item.summary }}</span><span class="complaint-request-meta"><span class="badge badge-{{ item.state_tone }}">{{ item.state_label }}</span>{{ item.meta }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
       {% if is_open and request_services %}
       <details class="complaint-more">
         <summary>{{ icon("chevron-down", 18) }}Завести заявку в службу</summary>

@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import Final
 
+from hospitality.channels.common.complaint_question import BUTTONS
+from hospitality.modules.feedback.api import ComplaintAnswer
+
 FEEDBACK_TEXTS: Final[dict[str, dict[str, str]]] = {
     "fb_ask": {"kk": "Бәрі қалай өтті?", "ru": "Как всё прошло?", "en": "How did it go?"},
     "fb_up": {"kk": "Жақсы", "ru": "Хорошо", "en": "Good"},
@@ -34,4 +37,7 @@ FEEDBACK_TEXTS: Final[dict[str, dict[str, str]]] = {
         "ru": "Спасибо, передали.",
         "en": "Thanks, we've passed it on.",
     },
+    # Кнопки под вопросом после итога жалобы (spec 0119 §8) — одни на все каналы.
+    "cq_resolved": BUTTONS[ComplaintAnswer.RESOLVED],
+    "cq_not_resolved": BUTTONS[ComplaintAnswer.NOT_RESOLVED],
 }

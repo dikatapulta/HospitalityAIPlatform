@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from hospitality.ai.escalation import EscalationContext, EscalationReason
-from hospitality.ai.tools import registry, remind_about_request
+from hospitality.ai.tools import register_complaint, registry, remind_about_request
 from hospitality.ai.tools.base import ToolTurnContext
 from hospitality.ai.tools.create_service_request import ERR_AI_INVALID_TOOL_CALL
 from hospitality.ai.turn_outcome import OrchestratorTurn, PendingAction, TurnKind
@@ -42,18 +42,23 @@ _ESCALATION_TEXT = (
 
 @dataclass(frozen=True)
 class Companions:
-    """Сопутствующие вызовы хода: напоминание гостя (spec 0070 §4) и сигнал
-    «факта нет» (spec 0036 §6).
+    """Сопутствующие вызовы хода: жалоба (spec 0119 §5), напоминание гостя (spec 0070 §4)
+    и сигнал «факта нет» (spec 0036 §6).
 
-    Оба — не действия: вынимаются из вызовов хода до выбора действия, у
+    Все — не действия: вынимаются из вызовов хода до выбора действия, у
     действия не выигрывают, а их реплики идут абзацами перед репликой хода
     (`with_companion_replies`). На исходе-эскалации гость получает только её
-    текст; напоминание к тому моменту уже записано, строка справочника
+    текст; жалоба и напоминание к тому моменту уже записаны, строка справочника
     пишется всё равно (`question`).
     """
 
     signal: UnansweredSignal | None = None
     reminders: remind_about_request.Reminders | None = None
+    complaint: register_complaint.RegisteredComplaint | None = None
+
+    @property
+    def is_empty(self) -> bool:
+        return self.signal is None and self.reminders is None and self.complaint is None
 
     @property
     def question(self) -> str | None:
@@ -65,7 +70,8 @@ _NO_COMPANIONS: Final = Companions()
 
 def with_companion_replies(companions: Companions, reply: str, model_text: str) -> str:
     """Реплики сопутствующих вызовов — абзацами перед репликой хода (spec 0036 §6,
-    spec 0070 §4): напоминание, затем ответ «факта нет», затем реплика хода.
+    spec 0070 §4, spec 0119 §5): сочувствие жалобе, напоминание, ответ «факта нет», затем
+    реплика хода.
 
     Своими репликами они реплику хода не заменяют и молча не исчезают: гость
     получает все части через пустую строку. Склейку делает оркестратор, а не
@@ -75,6 +81,8 @@ def with_companion_replies(companions: Companions, reply: str, model_text: str) 
     и второй раз его показывать незачем.
     """
     parts: list[str] = []
+    if companions.complaint is not None:
+        parts.append(companions.complaint.reply_to_guest)
     if companions.reminders is not None:
         parts.append(remind_about_request.reply_text(companions.reminders, model_text))
     if companions.signal is not None:
@@ -152,6 +160,18 @@ async def execute_calls(
     )
 
 
+def escalation_turn(
+    escalation: EscalationContext, *, question: str | None = None
+) -> OrchestratorTurn:
+    """Ход, который исполнить не вышло: гостю — текст эскалации, персоналу — контекст."""
+    return OrchestratorTurn(
+        kind=TurnKind.NEEDS_HUMAN,
+        reply_text=_ESCALATION_TEXT,
+        escalation=escalation,
+        unanswered_question=question,
+    )
+
+
 def unknown_tool_turn(
     tool_name: str, arguments: dict[str, Any], *, question: str | None = None
 ) -> OrchestratorTurn:
@@ -162,13 +182,11 @@ def unknown_tool_turn(
     Строка справочника (`question`) пишется всё равно.
     """
     logger.warning("unknown_tool_call", tool=tool_name, code=ERR_AI_INVALID_TOOL_CALL)
-    return OrchestratorTurn(
-        kind=TurnKind.NEEDS_HUMAN,
-        reply_text=_ESCALATION_TEXT,
-        escalation=_escalation_context(
+    return escalation_turn(
+        _escalation_context(
             EscalationReason.UNKNOWN_TOOL, ERR_AI_INVALID_TOOL_CALL, tool_name, arguments
         ),
-        unanswered_question=question,
+        question=question,
     )
 
 

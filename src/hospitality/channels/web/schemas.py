@@ -94,11 +94,22 @@ class MessageFeedback(BaseModel):
     passed_to_staff: bool
 
 
+class ComplaintQuestionRef(BaseModel):
+    """Под сообщением — две кнопки «Сейчас всё хорошо?» (spec 0119 §5): гость ещё не ответил.
+
+    Едет в том же поле `feedback`, что оценка: скрипт чата отдаёт его виджету не глядя, и вес
+    страницы не растёт (#746); виджет узнаёт вопрос по `complaint_id`.
+    """
+
+    complaint_id: uuid.UUID
+
+
 class ChatMessage(BaseModel):
     """Сообщение истории для страницы (poll, spec 0027 §3.2).
 
     `feedback` — только у итога `done` заявки этого проживания у отеля с включёнными
     оценками (spec 0076 §5); у остальных сообщений — None, виджета нет.
+    У вопроса после итога жалобы там же — `ComplaintQuestionRef`, пока ответа нет.
     `client_message_id` — у входящего: ключ отправки страницы. Страница рисует
     сообщение гостя до ответа сервера и по этому ключу узнаёт его в опросе (#117).
     `photo_url` — у фото гостя (spec 0081 §4): адрес картинки, `text` у него пуст.
@@ -108,7 +119,7 @@ class ChatMessage(BaseModel):
     direction: Literal["inbound", "outbound"]
     text: str
     created_at: datetime
-    feedback: MessageFeedback | None = None
+    feedback: MessageFeedback | ComplaintQuestionRef | None = None
     client_message_id: str | None = None
     photo_url: str | None = None
 

@@ -15,6 +15,7 @@ from typing import Any, Final
 
 from fastapi import HTTPException
 
+from hospitality.channels.common.store import load_conversation_request_ids
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import TenantConfig
@@ -241,6 +242,10 @@ async def case_context(
             _linked_request(request, names)
             for request in await requests_api.list_requests_by_ids(case.request_ids)
         ],
+        "other_requests": [
+            _linked_request(request, names)
+            for request in await requests_api.list_requests_by_ids(await _other_requests(case))
+        ],
         # Службу жалоб не предлагаем: дело и так у неё, чинит другая.
         "request_services": _services(
             c for c in categories if c.key != config.complaints.service_key
@@ -258,6 +263,19 @@ async def case_context(
             else []
         ),
     }
+
+
+async def _other_requests(case: feedback_api.ComplaintRead) -> list[uuid.UUID]:
+    """Заявки того же диалога, которых к делу не привязали: «принесите полотенца» — не починка
+    кондиционера, но ответственный должен знать, что гость уже просил (spec 0119 §5)."""
+    if case.conversation_id is None:
+        return []
+    linked = set(case.request_ids)
+    return [
+        request_id
+        for request_id in await load_conversation_request_ids(case.conversation_id)
+        if request_id not in linked
+    ]
 
 
 def _facts(case: feedback_api.ComplaintRead, config: TenantConfig) -> list[tuple[str, str]]:

@@ -429,6 +429,8 @@ source_modules = [
     "hospitality.ai.reply_language_gate",
     # closing_message.py — текст гостю о частичном выполнении через gateway (spec 0030).
     "hospitality.ai.closing_message",
+    # complaint_translation.py — перевод жалобы для персонала через gateway (spec 0119 §6).
+    "hospitality.ai.complaint_translation",
     # urgency.py — ЧП-перехват и статические тексты срочности; LLM не зовёт вовсе,
     # в этом и смысл перехвата (spec 0034, issue #208).
     "hospitality.ai.urgency",
@@ -694,9 +696,12 @@ forbidden_modules = [
     "hospitality.modules.feedback.cards",
     "hospitality.modules.feedback.complaint_access",
     "hospitality.modules.feedback.complaint_card",
+    "hospitality.modules.feedback.complaint_dialog",
+    "hospitality.modules.feedback.complaint_photos",
     "hospitality.modules.feedback.complaint_read",
     "hospitality.modules.feedback.complaint_report",
     "hospitality.modules.feedback.complaint_schemas",
+    "hospitality.modules.feedback.complaint_translation",
     "hospitality.modules.feedback.complaint_upkeep",
     "hospitality.modules.feedback.complaint_work",
     "hospitality.modules.feedback.complaints",

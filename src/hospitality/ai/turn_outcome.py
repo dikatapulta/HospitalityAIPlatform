@@ -40,11 +40,15 @@ class PendingAction:
 
     `more` — остальные действия того же вопроса (spec 0078): гость подтверждает
     их одним ответом, и исполняются все, по порядку `calls()`.
+
+    `complaint_id` — дело о жалобе того же хода (spec 0119 §5): заявка, созданная на «да»,
+    ляжет к нему.
     """
 
     tool_name: str
     arguments: dict[str, Any]
     more: tuple[PendingAction, ...] = ()
+    complaint_id: uuid.UUID | None = None
 
     def calls(self) -> tuple[PendingAction, ...]:
         """Все действия вопроса по порядку предложения, каждое — без `more`."""
@@ -78,6 +82,9 @@ class OrchestratorTurn:
     created_request_ids: tuple[uuid.UUID, ...] = ()
     escalation: EscalationContext | None = None
     unanswered_question: str | None = None
+    # Дело о жалобе, к которому относится ход (spec 0119 §5): записано на нём или на ходе,
+    # чьё предложение гость подтвердил. Канал кладёт к делу ждущие фото гостя.
+    complaint_id: uuid.UUID | None = None
     # Сумма `cost_usd` вызовов шлюза за ход — каналу для денежной ступени
     # лимита чата (spec 0023 §5, issue #404): журнал шлюза диалога не знает.
     llm_cost_usd: Decimal = Decimal(0)
