@@ -5,8 +5,8 @@
   принимать». **Дата:** 2026-12-30
 - **Решения окна:** [устройство и тексты](../founder-review/2026-12-30-pr1936-complaints.md),
   [данные гостя](../founder-review/2026-12-30-pr1936-complaints-legal.md); домен —
-  [дело и карточка](../founder-review/2026-12-30-pr0000-complaint-case.md),
-  [данные работника](../founder-review/2026-12-30-pr0000-complaint-staff-legal.md);
+  [дело и карточка](../founder-review/2026-12-30-pr1944-complaint-case.md),
+  [данные работника](../founder-review/2026-12-30-pr1944-complaint-staff-legal.md);
   [ADR-039](../adr/ADR-039-complaint-without-checkin-code.md) — жалоба без кода заселения
 - **Опирается на:** [spec 0076](0076-guest-request-feedback.md) (модуль `feedback`),
   [spec 0045](0045-services-and-levels.md) §4 (лестница), [spec 0070](0070-guest-request-reminder.md)
