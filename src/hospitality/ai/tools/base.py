@@ -43,6 +43,18 @@ class ActiveRequest:
 
 
 @dataclass(frozen=True)
+class GuestMessage:
+    """Сообщение гостя этого хода — к чему привязать дело о жалобе (spec 0119 §5).
+
+    Заполняет канал: `message_id` — ключ отправки дела (P-8), `text` — слова гостя дословно.
+    """
+
+    conversation_id: uuid.UUID
+    message_id: uuid.UUID
+    text: str
+
+
+@dataclass(frozen=True)
 class ToolTurnContext:
     """Контекст текущего хода для исполнения инструментов (spec 0025, spec 0027).
 
@@ -62,12 +74,17 @@ class ToolTurnContext:
     `service_quotas` — квоты бесплатного из конфига ХОДА (spec 0056 §4): их
     читает `prepare` на ходе предложения. На ходе «да» конфиг не читается, и
     кортеж пуст — всё, что нужно исполнению, `prepare` уже положил в аргументы.
+
+    `guest_message` и `takes_complaints` — жалоба из чата (spec 0119 §5): сообщение, на котором
+    стоит дело, и включён ли этот вход у отеля (конфиг ХОДА). Нет любого — инструмента нет.
     """
 
     active_requests: tuple[ActiveRequest, ...] = ()
     verified_room_number: str | None = None
     verified_stay_id: uuid.UUID | None = None
     service_quotas: tuple[ServiceQuota, ...] = ()
+    guest_message: GuestMessage | None = None
+    takes_complaints: bool = False
 
     def find_active_request(self, request_id: uuid.UUID) -> ActiveRequest | None:
         """Заявка снапшота по id; None — id не из этого диалога/уже закрыта."""

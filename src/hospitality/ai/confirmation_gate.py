@@ -1,8 +1,9 @@
 """Ответ модели на обычный ход → итог через гейт P-9 (spec 0017.1, 0040, 0078 §3).
 
 `turn_from_response` разбирает вызовы инструментов хода по старшинству:
-сопутствующие — напоминание гостя и сигнал «факта нет» — вынимаются до выбора
-действия; `escalate_to_staff` выигрывает у любого вызова; инструмент, которого
+сопутствующие — напоминание гостя, жалоба и сигнал «факта нет» — вынимаются до
+выбора действия; `escalate_to_staff` выигрывает у любого вызова, кроме жалобы: там
+человека зовёт карточка дела (spec 0119 §5); инструмент, которого
 ход не выдавал, — эскалация (sec#32); каждое различное действие проходит
 `prepare` инструмента и встаёт к гейту. Гейт структурный, а не текст промпта:
 класс `auto` и снятый гейт (ADR-018) исполняются сразу, `confirm_guest` на
@@ -23,6 +24,7 @@ from typing import Any
 from hospitality.ai import repeated_confirmation
 from hospitality.ai.action_execution import (
     Companions,
+    escalation_turn,
     execute_calls,
     paragraphs,
     unknown_tool_turn,
@@ -30,7 +32,12 @@ from hospitality.ai.action_execution import (
 )
 from hospitality.ai.confirmation_classifier import ConfirmationDecision, classify_confirmation
 from hospitality.ai.gateway.api import Deadline, LlmMessage, LlmProvider, LlmResponse, ToolCall
-from hospitality.ai.tools import escalate_to_staff, registry, remind_about_request
+from hospitality.ai.tools import (
+    escalate_to_staff,
+    register_complaint,
+    registry,
+    remind_about_request,
+)
 from hospitality.ai.tools.base import ConfirmationClass, ToolTurnContext
 from hospitality.ai.turn_outcome import OrchestratorTurn, PendingAction, TurnKind
 from hospitality.ai.unanswered_question import take_unanswered_signal
@@ -72,19 +79,72 @@ async def turn_from_response(
     подтверждения с `other`): повтор вопроса (#858) её второй раз не судит (#861).
     """
     foreign = [call for call in response.tool_calls if call.name not in offered]
-    # Сопутствующие вызовы — напоминание гостя (spec 0070 §4) и сигнал «факта
-    # нет» (spec 0036 §6) — вынимаются из списка ДО выбора действия и
-    # независимо от позиции: они никогда не выигрывают у действия. Напоминание
-    # записывается здесь же — на любом исходе хода, эскалацию включая.
+    # Сопутствующие вызовы — напоминание гостя (spec 0070 §4), жалоба (spec 0119
+    # §5) и сигнал «факта нет» (spec 0036 §6) — вынимаются из списка ДО выбора
+    # действия и независимо от позиции: они никогда не выигрывают у действия.
+    # Напоминание и дело записываются здесь же — на любом исходе хода.
     reminders, tool_calls = await remind_about_request.take_reminders(
         [call for call in response.tool_calls if call.name in offered], context
     )
+    complaint, tool_calls = await register_complaint.take_complaint(tool_calls, context)
     signal, tool_calls = take_unanswered_signal(tool_calls)
-    companions = Companions(signal=signal, reminders=reminders)
-    question = companions.question
+    companions = Companions(signal=signal, reminders=reminders, complaint=complaint)
+    turn = await _turn_of_actions(
+        tool_calls,
+        foreign,
+        companions,
+        response=response,
+        context=context,
+        message=message,
+        history=history,
+        provider=provider,
+        deadline=deadline,
+        classified=classified,
+    )
+    if complaint is None:
+        return turn
+    if complaint.escalation is not None:
+        # Дело не записалось: «передал жалобу» было бы неправдой — зовём человека (spec 0022).
+        # Срочное этого хода уже создано; вопрос об остальном не задаём: просьбы дойдут до
+        # человека дословной репликой гостя.
+        return replace(
+            escalation_turn(complaint.escalation, question=companions.question),
+            created_request_ids=turn.created_request_ids,
+            llm_cost_usd=turn.llm_cost_usd,
+        )
+    # Починка, о которой жалоба, — к делу: заявка этого хода, напомненная им или та, что
+    # гость подтвердит следующим сообщением (`PendingAction.complaint_id`).
+    reminded = reminders.request_ids if reminders is not None else ()
+    await register_complaint.link_requests(
+        complaint.complaint_id, [*reminded, *turn.created_request_ids]
+    )
+    pending = turn.pending_action
+    return replace(
+        turn,
+        complaint_id=complaint.complaint_id,
+        pending_action=(
+            None if pending is None else replace(pending, complaint_id=complaint.complaint_id)
+        ),
+    )
 
+
+async def _turn_of_actions(
+    tool_calls: list[ToolCall],
+    foreign: Sequence[ToolCall],
+    companions: Companions,
+    *,
+    response: LlmResponse,
+    context: ToolTurnContext,
+    message: str,
+    history: list[LlmMessage] | None,
+    provider: LlmProvider | None,
+    deadline: Deadline | None,
+    classified: bool,
+) -> OrchestratorTurn:
+    """Ход без сопутствующих вызовов: реплика, эскалация или действия у гейта P-9."""
+    question = companions.question
     if not tool_calls and not foreign:
-        if signal is not None or reminders is not None:
+        if not companions.is_empty:
             # Ход остаётся REPLY: ничего не исполнено, подтверждать нечего.
             # Реплика — из аргументов сопутствующих вызовов, а не из свободного
             # текста модели (приоритет — `with_companion_replies`).

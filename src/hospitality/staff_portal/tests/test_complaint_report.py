@@ -137,7 +137,8 @@ async def test_excel_has_the_cases_but_not_the_words(
         cause=Cause.LONG_WAIT,
         category_id=ids["maintenance"],
     )
-    duplicate = await complain(portal_hotel, room_number="777")
+    # Буквы — нарочно: «777» находилось внутри случайного UUID журнала, и тест краснел сам.
+    duplicate = await complain(portal_hotel, room_number="Люкс-7")
     done = {"measures": "СЕКРЕТ-МЕРЫ", "outcome": "СЕКРЕТ-ИТОГ"}
     assert (await act(client, case.id, "resolve", done)).status_code == 200
     assert (await act(client, case.id, "answer", {"answer": "resolved"})).status_code == 200
@@ -154,9 +155,9 @@ async def test_excel_has_the_cases_but_not_the_words(
     words = _workbook(exported.content)
     for shown in ("Комната 512", "Инженерная служба", "Долго ждал", "Решена", "Да, всё хорошо"):
         assert shown in words, shown
-    for hidden in (WORDS, "СУТЬ", "СЕКРЕТ", "Дана", "777"):
+    for hidden in (WORDS, "СУТЬ", "СЕКРЕТ", "Дана", "Люкс-7"):
         assert hidden not in words and hidden not in str(logs), hidden
-    for hidden in (WORDS, "СУТЬ", "СЕКРЕТ", "777"):
+    for hidden in (WORDS, "СУТЬ", "СЕКРЕТ", "Люкс-7"):
         assert hidden not in page, hidden
     assert "Да, всё хорошо 1" in _text(page)
     events = [log for log in logs if log["event"] == "staff.complaint_report_exported"]

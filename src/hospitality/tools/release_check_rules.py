@@ -288,6 +288,7 @@ PURPOSE_MODEL_SETTING: Final[dict[LlmPurpose, str]] = {
     "staff_help": "llm_model_staff_help",
     "sales": "llm_model_sales",
     "reviews": "llm_model_reviews",
+    "complaints": "llm_model_complaints",
 }
 
 

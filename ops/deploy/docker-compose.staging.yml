@@ -310,6 +310,10 @@ services:
       # «Ответы на отзывы» (spec 0111 §4): пустая модель — черновик не пишется.
       LLM_MODEL_REVIEWS: ${LLM_MODEL_REVIEWS:-}
       LLM_REVIEWS_DAILY_BUDGET_USD: ${LLM_REVIEWS_DAILY_BUDGET_USD:-1.0}
+      # Перевод жалоб (spec 0119 §6) зовёт модель только из worker; здесь — та же пара, чтобы
+      # проверка старта и проверка готовности видели одну конфигурацию.
+      LLM_MODEL_COMPLAINTS: ${LLM_MODEL_COMPLAINTS:-}
+      LLM_COMPLAINTS_DAILY_BUDGET_USD: ${LLM_COMPLAINTS_DAILY_BUDGET_USD:-0.10}
       # Наблюдаемость (Task 0018, §10.4): пустой SENTRY_DSN = Sentry выключен.
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Имя контура (#389): окружение событий Sentry и префикс алертов. Пусто —
@@ -562,6 +566,9 @@ services:
       LLM_SALES_DAILY_BUDGET_USD: ${LLM_SALES_DAILY_BUDGET_USD:-1.0}
       LLM_MODEL_REVIEWS: ${LLM_MODEL_REVIEWS:-}
       LLM_REVIEWS_DAILY_BUDGET_USD: ${LLM_REVIEWS_DAILY_BUDGET_USD:-1.0}
+      # Перевод жалобы гостя для персонала (spec 0119 §6): пустая модель — в деле оригинал.
+      LLM_MODEL_COMPLAINTS: ${LLM_MODEL_COMPLAINTS:-}
+      LLM_COMPLAINTS_DAILY_BUDGET_USD: ${LLM_COMPLAINTS_DAILY_BUDGET_USD:-0.10}
       # Тюнинг доставки outbox (docs-drift H-2): дефолты — те же, что в config.py.
       WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-1.0}
       WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-50}

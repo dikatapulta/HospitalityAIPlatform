@@ -19,3 +19,7 @@
 .fb-form .circle { width: 44px; height: 44px; }
 .fb .fail { width: fit-content; max-width: none; margin: 6px 8px 2px 0; }
 @media (min-width: 768px) { .fb { max-width: 70%; } }
+.cq { align-self: flex-start; max-width: 82%; margin: 0 0 6px 38px; display: flex; flex-wrap: wrap; gap: 8px; }
+.cq-btn { min-height: 44px; padding: 10px 16px; border-radius: 22px; font: inherit; font-size: 15px; font-weight: 600; color: var(--accent); }
+.cq-btn:disabled { opacity: .6; }
+.cq-fail { margin-left: 38px; }

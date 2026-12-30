@@ -18,6 +18,10 @@ from hospitality.worker import register_subscribers
 EXPECTED_SUBSCRIBERS = {
     "act_request.submitted": ["hospitality.ai.act_requisites.handle_act_request_submitted"],
     "canary.created": ["hospitality.platform.events.echo_canary_created"],
+    "complaint.opened": ["hospitality.ai.complaint_translation.handle_complaint_opened"],
+    "complaint.resolved": [
+        "hospitality.channels.telegram.complaint_question.register.<locals>.on_complaint_resolved",
+    ],
     "conversation.escalated": [
         "hospitality.channels.telegram.notifications.register.<locals>.on_conversation_escalated",
     ],

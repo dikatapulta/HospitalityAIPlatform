@@ -17,7 +17,7 @@ from structlog.testing import capture_logs
 from hospitality.ai import orchestrator
 from hospitality.ai.escalation import EscalationReason
 from hospitality.ai.evals import multi_need
-from hospitality.ai.evals.bakeoff import _ensure_eval_tenant
+from hospitality.ai.evals.bakeoff import _ensure_eval_tenant, _eval_tenant_id
 from hospitality.ai.gateway.api import LlmMessage, MockTurn, ScriptedLlmProvider, ToolCall
 from hospitality.ai.orchestrator import PendingAction, TurnKind
 from hospitality.ai.tools import registry
@@ -314,7 +314,7 @@ async def test_evals_plumbing_on_fake_provider(
             MockTurn(tool_calls=[_verdict("confirm", "Готово.")]),
         ]
     )
-    ok, detail = await multi_need._run_one(provider, yes)
+    ok, detail = await multi_need._run_one(provider, yes, await _eval_tenant_id())
     assert ok, detail
     # «Да» ушло классификатору с историей хода предложения.
     assert provider.calls[1].messages[-2].content == f"{CLEANING_QUESTION}\nПочинить кондиционер?"

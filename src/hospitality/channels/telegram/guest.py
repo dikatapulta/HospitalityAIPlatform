@@ -26,6 +26,7 @@ from hospitality.channels.common.consent import normalize_language
 from hospitality.channels.common.greeting import greeting_text, is_first_touch_command
 from hospitality.channels.common.guest_turn import UNSUPPORTED_REPLY, run_guest_turn
 from hospitality.channels.telegram.client import TelegramSender
+from hospitality.channels.telegram.complaint_question import handle_answer_button
 from hospitality.channels.telegram.consent import acknowledge_consent_click
 from hospitality.channels.telegram.outbound import send_reply
 from hospitality.modules.guests import api as guests_api
@@ -50,7 +51,15 @@ async def handle_guest_message(
     не привязан: её разрешает `service.process_update` до записи входящего.
     """
     if normalized.kind is MessageKind.CALLBACK:
-        # Единственная кнопка гостевого чата — согласие (spec 0029), и сюда её
+        if await handle_answer_button(
+            conversation_id,
+            normalized,
+            stay_id=binding.stay_id if binding is not None else None,
+            sender=sender,
+            correlation_id=correlation_id,
+        ):
+            return
+        # Вторая кнопка гостевого чата — согласие (spec 0029), и сюда её
         # нажатие доходит лишь у гостя, который уже согласился (старое сообщение
         # с кнопкой): гасим «часики» тостом. Всё прочее — чужая/старая
         # клавиатура, оборонительный путь.

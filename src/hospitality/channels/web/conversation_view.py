@@ -72,12 +72,14 @@ async def list_web_conversations(
     since: datetime | None,
     until: datetime | None,
     limit: int,
+    hidden_ids: Collection[uuid.UUID] = (),
 ) -> list[ConversationRow]:
     """Веб-диалоги, где есть хотя бы одно сообщение, свежие сверху (§2.2).
 
     `identity_ids` — фильтр «Комната» (идентичности привязок её проживаний):
     None — без фильтра, пустой набор — пустой список. `since`/`until` — фильтр
-    «Дата»: в диалоге есть сообщение в `[since, until)`.
+    «Дата»: в диалоге есть сообщение в `[since, until)`. `hidden_ids` — диалоги, которых
+    этому читателю не показывают (жалоба на сотрудника, spec 0119 §3).
     """
     if identity_ids is not None and not identity_ids:
         return []
@@ -93,6 +95,8 @@ async def list_web_conversations(
     )
     if identity_ids is not None:
         query = query.where(Conversation.guest_identity_id.in_(list(identity_ids)))
+    if hidden_ids:
+        query = query.where(Conversation.id.not_in(list(hidden_ids)))
     if since is not None and until is not None:
         query = query.where(
             select(Message.id)

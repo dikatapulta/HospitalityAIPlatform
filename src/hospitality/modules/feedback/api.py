@@ -16,6 +16,16 @@ from hospitality.modules.feedback.complaint_access import (
     ERR_COMPLAINT_NOT_FOUND,
     reads_complaints,
 )
+from hospitality.modules.feedback.complaint_dialog import (
+    hidden_conversation_ids,
+    question_after_outcome,
+    questions_awaiting_answer,
+)
+from hospitality.modules.feedback.complaint_photos import (
+    add_complaint_photos,
+    complaint_for_photo,
+    complaint_photo_ids,
+)
 from hospitality.modules.feedback.complaint_read import (
     complaints_of_cards,
     count_complaints,
@@ -33,13 +43,19 @@ from hospitality.modules.feedback.complaint_schemas import (
     ComplaintCardRef,
     ComplaintCreate,
     ComplaintDayCount,
+    ComplaintForPhoto,
     ComplaintMonthReport,
+    ComplaintQuestion,
     ComplaintRead,
     ComplaintRef,
     ComplaintReportRow,
     ComplaintStaff,
     ComplaintState,
     ComplaintUpdate,
+)
+from hospitality.modules.feedback.complaint_translation import (
+    save_translation,
+    text_to_translate,
 )
 from hospitality.modules.feedback.complaint_upkeep import (
     clear_erased_staff_names,
@@ -81,6 +97,7 @@ from hospitality.modules.feedback.service import (
     feedback_states,
     rate_request,
 )
+from hospitality.modules.feedback.severity import SERIOUS_CAUSES
 
 __all__ = [
     "COMMENT_MAX_CHARS",
@@ -97,14 +114,17 @@ __all__ = [
     "ERR_FEEDBACK_DISABLED",
     "ERR_FEEDBACK_NOT_RATEABLE",
     "MAX_COMPLAINT_PHOTOS",
+    "SERIOUS_CAUSES",
     "ComplaintAnswer",
     "ComplaintCancelReason",
     "ComplaintCardRef",
     "ComplaintCause",
     "ComplaintCreate",
     "ComplaintDayCount",
+    "ComplaintForPhoto",
     "ComplaintMonthReport",
     "ComplaintOpened",
+    "ComplaintQuestion",
     "ComplaintRead",
     "ComplaintRef",
     "ComplaintReportRow",
@@ -119,25 +139,33 @@ __all__ = [
     "FeedbackRead",
     "FeedbackState",
     "add_comment",
+    "add_complaint_photos",
     "cancel_complaint",
     "clear_erased_staff_names",
     "clear_expired_comments",
     "clear_expired_texts",
+    "complaint_for_photo",
+    "complaint_photo_ids",
     "complaints_of_cards",
     "count_complaints",
     "count_feedback",
     "count_open_complaints",
     "feedback_states",
     "get_complaint",
+    "hidden_conversation_ids",
     "link_request",
     "list_complaints",
     "month_report",
     "open_complaint",
+    "question_after_outcome",
+    "questions_awaiting_answer",
     "rate_request",
     "read_complaint_photo",
     "reads_complaints",
     "record_guest_answer",
     "resolve_complaint",
+    "save_translation",
     "take_complaint",
+    "text_to_translate",
     "update_complaint",
 ]

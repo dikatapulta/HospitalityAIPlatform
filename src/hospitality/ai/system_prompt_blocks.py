@@ -16,10 +16,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
+from hospitality.ai.prompts import load_prompt
 from hospitality.ai.tools.base import ActiveRequest
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import HotelFact
 from hospitality.shared.config import get_settings
+
+# Раздел «Complaints» системного промпта; версия — в имени файла (§7.5).
+COMPLAINTS_PROMPT_NAME: Final = "concierge_complaints_v1"
 
 
 def hotel_facts_block(facts: Sequence[HotelFact]) -> str:
@@ -98,6 +102,16 @@ def hotel_facts_block(facts: Sequence[HotelFact]) -> str:
         '"साइकिल का किराया 2 500 ₸ प्रति घंटा है", never "₹2,500 (2 500 ₸)".',
     ]
     return "\n".join(lines)
+
+
+def complaints_block(offered: bool) -> str:
+    """Правила жалоб (spec 0119 §5) — только вместе с инструментом `register_complaint`.
+
+    Отдельным файлом промпта, а не версией консьержа: у отеля без жалоб промпт остаётся байт в
+    байт прежним, и модель не зовёт инструмент, которого ей не выдали. Стабилен у тенанта —
+    место до блоков хода, в кэшируемом начале (`orchestrator._handle_new_request`).
+    """
+    return f"\n\n{load_prompt(COMPLAINTS_PROMPT_NAME)}" if offered else ""
 
 
 def guest_language_reminder(facts_block: str) -> str:

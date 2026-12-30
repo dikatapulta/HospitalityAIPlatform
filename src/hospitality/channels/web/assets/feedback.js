@@ -33,7 +33,38 @@ function fbShow(box, state) {
   if (end) scrollDown();
 }
 
+// Вопрос после итога жалобы (spec 0119 §5): две кнопки словами под сообщением. Ответ отеля —
+// обычное сообщение диалога; кнопки после него уходят, при сбое остаются — можно повторить.
+function cqWidget(bubble, state) {
+  const box = el("div", "cq");
+  for (const answer of ["resolved", "not_resolved"]) {
+    const button = el("button", "cq-btn glass", t("cq_" + answer));
+    button.type = "button"; button.dataset.answer = answer; button.dataset.t = "cq_" + answer;
+    button.addEventListener("click", () => cqPost(box, state.complaint_id, answer));
+    box.appendChild(button);
+  }
+  const end = atEnd();
+  bubble.after(box);
+  if (end) scrollDown();
+}
+async function cqPost(box, complaint, answer) {
+  for (const button of box.children) button.disabled = true;
+  const fail = box.nextSibling;
+  if (fail && fail.classList && fail.classList.contains("cq-fail")) fail.remove();
+  const r = await api("/complaint-answer", {method: "POST", body: JSON.stringify({complaint_id: complaint, answer})});
+  if (r.status === 401) { toGate(r.data && r.data.error && r.data.error.message); return; }
+  if (r.status === 404 || r.status === 409) { box.remove(); return; }
+  if (!r.ok || !r.data) {
+    for (const button of box.children) button.disabled = false;
+    box.after(el("p", "fail cq-fail", t("not_delivered")));
+    return;
+  }
+  box.remove();
+  show({id: r.data.message_id, direction: "outbound", text: r.data.text, created_at: new Date().toISOString()});
+}
+
 function fbWidget(bubble, state) {
+  if (state.complaint_id) { cqWidget(bubble, state); return; }
   const box = el("div", "fb glass");
   box.dataset.request = state.request_id;
   const row = el("div", "fb-row");

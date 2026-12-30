@@ -66,6 +66,8 @@ _READERS: dict[str, frozenset[str]] = {
     # «Ответы на отзывы» (spec 0111 §4) — тоже кабинет, только app.
     **dict.fromkeys(("LLM_MODEL_REVIEWS", "LLM_REVIEWS_DAILY_BUDGET_USD"), _APP),
     "LLM_DOCUMENTS_DAILY_BUDGET_USD": _WORKER,
+    # Перевод жалобы гостя (spec 0119 §6) — подписчик воркера.
+    **dict.fromkeys(("LLM_MODEL_COMPLAINTS", "LLM_COMPLAINTS_DAILY_BUDGET_USD"), _WORKER),
     **dict.fromkeys(
         (
             "ENABLE_DEMO_HANDOVER",
@@ -295,6 +297,9 @@ _DEV_WORKER_WITHOUT_MODEL = frozenset(
         # Оценка новостей города (spec 0100 §7): с моделью, но без ключа воркер не стартует.
         "LLM_MODEL_SALES",
         "LLM_SALES_DAILY_BUDGET_USD",
+        # Перевод жалобы (spec 0119 §6) — то же: без модели в деле виден оригинал.
+        "LLM_MODEL_COMPLAINTS",
+        "LLM_COMPLAINTS_DAILY_BUDGET_USD",
     }
 )
 

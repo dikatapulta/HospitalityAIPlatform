@@ -7,7 +7,7 @@ Stay в теле нет: маршрут берёт его только из се
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, StringConstraints
 
@@ -28,6 +28,20 @@ class RateBody(BaseModel):
 
     request_id: uuid.UUID
     rating: feedback_api.FeedbackRating
+
+
+class ComplaintAnswerBody(BaseModel):
+    """Кнопка под «Сейчас всё хорошо?»; «не ответил» вносит только сотрудник."""
+
+    complaint_id: uuid.UUID
+    answer: Literal["resolved", "not_resolved"]
+
+
+class ComplaintAnswerResult(BaseModel):
+    """Ответ отеля на кнопку — уже сообщение диалога: опрос узнает его по `message_id`."""
+
+    message_id: uuid.UUID
+    text: str
 
 
 class CommentBody(BaseModel):

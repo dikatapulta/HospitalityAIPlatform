@@ -18,7 +18,9 @@
 с обрывом — два), только с согласия основателя (CLAUDE.md); Postgres и ключ —
 как у bakeoff:
 
-    python -m hospitality.ai.evals.multi_need [--repeat N] [модель ...]
+    python -m hospitality.ai.evals.multi_need [--repeat N] [--complaints] [модель ...]
+
+`--complaints` — тот же прогон у отеля с жалобами в чате (spec 0119 §5).
 """
 
 from __future__ import annotations
@@ -26,11 +28,13 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import uuid
 from dataclasses import dataclass
 from typing import Literal
 
 from hospitality.ai import orchestrator
-from hospitality.ai.evals.bakeoff import _build_candidates, _ensure_eval_tenant, _eval_tenant_id
+from hospitality.ai.evals.bakeoff import _build_candidates
+from hospitality.ai.evals.complaints import eval_hotel, guest_message
 from hospitality.ai.gateway.api import Deadline, LlmMessage, LlmProvider
 from hospitality.ai.orchestrator import OrchestratorTurn, TurnKind
 from hospitality.shared.alphabet import has_cyrillic
@@ -146,11 +150,14 @@ def _message(scenario: Scenario) -> str:
     return (_THREE if scenario.kind == "three" else _TWO)[scenario.language]
 
 
-async def _run_one(provider: LlmProvider, scenario: Scenario) -> tuple[bool, str]:
+async def _run_one(
+    provider: LlmProvider, scenario: Scenario, tenant_id: uuid.UUID
+) -> tuple[bool, str]:
     message = _message(scenario)
-    with tenant_context(await _eval_tenant_id()):
+    with tenant_context(tenant_id):
         turn = await orchestrator.handle_message(
             message=message,
+            guest_message=guest_message(message),
             provider=provider,
             verified_room_number=ROOM,
             deadline=Deadline.after(GUEST_TURN_SECONDS),
@@ -173,7 +180,7 @@ async def _run_one(provider: LlmProvider, scenario: Scenario) -> tuple[bool, str
     return _check(scenario, done)
 
 
-async def run(models: list[str], repeat: int) -> None:
+async def run(models: list[str], repeat: int, complaints: bool = False) -> None:
     # Правило живёт в разделе `# Service requests`, который режим консультаций снимает.
     os.environ["ENABLE_SERVICE_REQUESTS"] = "true"
     get_settings.cache_clear()
@@ -181,14 +188,14 @@ async def run(models: list[str], repeat: int) -> None:
     if not providers:
         print("Ни один кандидат не собран — причины выше.")
         return
-    await _ensure_eval_tenant()
+    tenant_id = await eval_hotel(complaints)
     failures = 0
     for model, provider in providers.items():
         print(f"\n===== {model}, повторов: {repeat} =====")
         for scenario in SCENARIOS:
             for _ in range(repeat):
                 try:
-                    ok, detail = await _run_one(provider, scenario)
+                    ok, detail = await _run_one(provider, scenario, tenant_id)
                 except AppError as error:
                     ok, detail = False, f"ERROR {error.code}: {error.message}"
                 failures += not ok
@@ -198,13 +205,14 @@ async def run(models: list[str], repeat: int) -> None:
         sys.exit(1)
 
 
-def _parse(argv: list[str]) -> tuple[list[str], int]:
-    repeat = 1
+def _parse(argv: list[str]) -> tuple[list[str], int, bool]:
+    repeat, complaints = 1, "--complaints" in argv
+    argv = [argument for argument in argv if argument != "--complaints"]
     if "--repeat" in argv:
         index = argv.index("--repeat")
         repeat = int(argv[index + 1])
         argv = argv[:index] + argv[index + 2 :]
-    return argv or [get_settings().llm_model], repeat
+    return argv or [get_settings().llm_model], repeat, complaints
 
 
 if __name__ == "__main__":

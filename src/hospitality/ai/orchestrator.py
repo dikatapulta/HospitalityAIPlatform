@@ -58,13 +58,14 @@ from hospitality.ai.reception_fact import hotel_facts_for_turn
 from hospitality.ai.stay_extension import stay_extension_block
 from hospitality.ai.system_prompt_blocks import (
     active_requests_block,
+    complaints_block,
     consultation_only_block,
     guest_language_reminder,
     hotel_facts_block,
     verified_room_block,
 )
-from hospitality.ai.tools import registry
-from hospitality.ai.tools.base import ActiveRequest, ToolTurnContext
+from hospitality.ai.tools import register_complaint, registry
+from hospitality.ai.tools.base import ActiveRequest, GuestMessage, ToolTurnContext
 
 # Типы исхода — публичный контракт оркестратора (README, «Публичный API»);
 # живут в лист-модуле `turn_outcome`, чтобы части хода не импортировали
@@ -149,6 +150,7 @@ async def handle_message(
     active_requests: Sequence[ActiveRequest] = (),
     verified_room_number: str | None = None,
     verified_stay_id: uuid.UUID | None = None,
+    guest_message: GuestMessage | None = None,
     provider: LlmProvider | None = None,
     deadline: Deadline | None = None,
 ) -> OrchestratorTurn:
@@ -166,7 +168,8 @@ async def handle_message(
     системный промпт (модель не переспрашивает номер). `verified_stay_id` —
     Stay той же привязки: в контекст инструментов, заявка запишет его
     (spec 0054), и в блок свободных ночей (spec 0059); сам id модели не
-    показывается. `provider`
+    показывается. `guest_message` — то же сообщение в канале: на нём стоит дело о
+    жалобе (spec 0119 §5); без него жалобу бот не принимает. `provider`
     переопределяют тесты и композиция; бизнес-код зовёт без него — боевой
     провайдер модели `LLM_MODEL`. `deadline` — потолок ожидания гостя (spec
     0055): один на ход, его делят все вызовы шлюза этого хода.
@@ -175,6 +178,7 @@ async def handle_message(
         active_requests=tuple(active_requests),
         verified_room_number=verified_room_number,
         verified_stay_id=verified_stay_id,
+        guest_message=guest_message,
     )
     if pending_action is not None:
         turn = await _handle_confirmation_reply(
@@ -225,7 +229,12 @@ async def _handle_new_request(
     # Квоты бесплатного — третий потребитель того же чтения: их проверяет
     # `prepare` инструмента до гейта (spec 0056 §4).
     if config is not None:
-        context = replace(context, service_quotas=config.service_quotas)
+        complaints = config.complaints
+        context = replace(
+            context,
+            service_quotas=config.service_quotas,
+            takes_complaints=complaints.enabled and complaints.chat_enabled,
+        )
     # Прибор §9 спеки 0036, парный к строке выше: видно и то, что справочник
     # доехал до промпта, и во что он обходится. Второе не бюрократия — ход со
     # справочником дорожает почти вдвое (§4), а потолок `LLM_TENANT_DAILY_
@@ -247,6 +256,7 @@ async def _handle_new_request(
     # справочника отеля: правила отеля главнее городских.
     stable = (
         load_prompt(PROMPT_NAME)
+        + complaints_block(register_complaint.NAME in registry.offered_tool_names(context))
         + facts_block
         + city_guide_block(config)
         + consultation_only_block()
@@ -322,7 +332,10 @@ async def _handle_confirmation_reply(
             turn = unknown_tool_turn(stale.tool_name, stale.arguments)
             return replace(turn, llm_cost_usd=cost_usd)
         executed = await execute_calls(calls, context=context, reply_text=reply)
-        return replace(executed, llm_cost_usd=cost_usd)
+        # Предложение родилось рядом с жалобой — заявка ложится к делу (spec 0119 §5).
+        complaint_id = pending_action.complaint_id
+        await register_complaint.link_requests(complaint_id, executed.created_request_ids)
+        return replace(executed, llm_cost_usd=cost_usd, complaint_id=complaint_id)
 
     if decision is ConfirmationDecision.DECLINE:
         # Гейт гаснет: канал очищает pending_action на всех исходах, кроме

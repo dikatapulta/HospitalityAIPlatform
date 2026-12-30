@@ -26,6 +26,7 @@ from hospitality.ai.gateway.api import ToolSpec
 from hospitality.ai.tools import cancel_service_request as _cancel_service_request
 from hospitality.ai.tools import create_service_request as _create_service_request
 from hospitality.ai.tools import escalate_to_staff as _escalate_to_staff
+from hospitality.ai.tools import register_complaint as _register_complaint
 from hospitality.ai.tools import remind_about_request as _remind_about_request
 from hospitality.ai.tools.base import (
     ConfirmationClass,
@@ -45,8 +46,8 @@ logger = get_logger(module=__name__)
 # Имя инструмента → модуль-обёртка. Единственный источник состава исполняемых
 # инструментов. `escalate_to_staff` здесь нет: исполнения в ai/ у него нет, его
 # эффект — эскалация канала, и оркестратор перехватывает вызов до диспетчера.
-# Нет и `remind_about_request` (spec 0070 §4): это сопутствующий вызов, его
-# оркестратор вынимает из хода до выбора действия (`take_reminders`).
+# Нет и `remind_about_request` (spec 0070 §4) с `register_complaint` (spec 0119 §5):
+# это сопутствующие вызовы, их оркестратор вынимает из хода до выбора действия.
 _TOOLS: dict[str, ModuleType] = {
     _create_service_request.NAME: _create_service_request,
     _cancel_service_request.NAME: _cancel_service_request,
@@ -65,6 +66,9 @@ async def build_tool_specs(context: ToolTurnContext, config: TenantConfig | None
     включают в день этапа 3 вместе со службой эскалаций, а до того позвать
     некого — у гостевой копии без бота эскалация уходит в никуда, и вызов
     инструмента был бы тем же обещанием без эффекта, что и слова (#101).
+    `register_complaint` (spec 0119 §5) — под тем же флагом и настройкой отеля
+    (`complaints.enabled` и `chat_enabled`). Служба жалоб в списках служб не стоит:
+    заявок ей гость не пишет, и жалуются не на неё.
 
     Режим «только консультации» (`ENABLE_SERVICE_REQUESTS=false`, умолчание)
     выключает создание заявки именно ЗДЕСЬ, а не проверкой внутри инструмента:
@@ -83,12 +87,22 @@ async def build_tool_specs(context: ToolTurnContext, config: TenantConfig | None
     offered = offered_tool_names(context)
     specs: list[ToolSpec] = []
     if _create_service_request.NAME in offered:
-        categories = await requests_api.list_categories()
-        category_keys = [category.key for category in categories]
+        complaints_service = (
+            config.complaints.service_key
+            if config is not None and config.complaints.enabled
+            else None
+        )
+        category_keys = [
+            category.key
+            for category in await requests_api.list_categories()
+            if category.key != complaints_service
+        ]
         hints = {} if config is None else config.category_hints
         quotas = () if config is None else config.service_quotas
         specs.append(_create_service_request.build_spec(category_keys, hints, quotas))
         specs.append(_escalate_to_staff.build_spec())
+        if _register_complaint.NAME in offered:
+            specs.append(_register_complaint.build_spec(category_keys))
     if _cancel_service_request.NAME in offered:
         specs.append(_cancel_service_request.build_spec(context.active_requests))
         specs.append(_remind_about_request.build_spec(context.active_requests))
@@ -106,6 +120,8 @@ def offered_tool_names(context: ToolTurnContext) -> frozenset[str]:
     names: set[str] = set()
     if get_settings().enable_service_requests:
         names |= {_create_service_request.NAME, _escalate_to_staff.NAME}
+        if context.takes_complaints and context.guest_message is not None:
+            names.add(_register_complaint.NAME)
     if context.active_requests:
         names |= {_cancel_service_request.NAME, _remind_about_request.NAME}
     return frozenset(names)

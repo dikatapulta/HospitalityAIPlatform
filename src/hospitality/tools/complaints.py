@@ -8,12 +8,14 @@
 
     python -m hospitality.tools.complaints --tenant-slug <отель>                        # показать
     python -m hospitality.tools.complaints --tenant-slug <отель> --on guest-relations
+    python -m hospitality.tools.complaints --tenant-slug <отель> --chat on              # или off
     python -m hospitality.tools.complaints --tenant-slug <отель> --off
 
 Выключение новых дел не заводит, а открытые остаются: их доводят в кабинете, поэтому служба
 в настройке сохраняется, а команда печатает, сколько дел не закрыто. По той же причине
-сменить службу, пока есть открытые дела, нельзя: их карточки лежат у прежней. Входы гостя
-(чат, форма по QR) включают PR 3 и 4 серии — команда их не трогает.
+сменить службу, пока есть открытые дела, нельзя: их карточки лежат у прежней. `--chat` — вход
+гостя через чат (spec 0119 §5): отдельным шагом, когда люди службы уже ведут дела; `--on` и
+`--off` его не трогают. Бот принимает жалобы только при `ENABLE_SERVICE_REQUESTS`.
 """
 
 from __future__ import annotations
@@ -117,6 +119,21 @@ async def switch_off(tenant_id: uuid.UUID) -> TenantConfig:
     return updated
 
 
+async def switch_chat(tenant_id: uuid.UUID, *, is_on: bool) -> TenantConfig:
+    """Вход гостя через чат; при выключенных жалобах не включается — записывать некуда."""
+
+    def mutate(config: TenantConfig) -> TenantConfig:
+        if is_on and not config.complaints.enabled:
+            raise ComplaintsInputError("Жалобы выключены. Сначала --on <служба>, потом --chat on.")
+        complaints = config.complaints.model_copy(update={"chat_enabled": is_on})
+        return config.model_copy(update={"complaints": complaints})
+
+    async with platform_session_scope() as session:
+        updated = await mutate_tenant_config(session, tenant_id, mutate)
+    logger.info("complaints_chat_switched", tenant_id=str(tenant_id), enabled=is_on)
+    return updated
+
+
 async def describe(tenant_id: uuid.UUID, config: TenantConfig) -> str:
     complaints = config.complaints
     lines = ["Жалобы включены." if complaints.enabled else "Жалобы выключены."]
@@ -126,18 +143,35 @@ async def describe(tenant_id: uuid.UUID, config: TenantConfig) -> str:
         lines.append(f"Служба жалоб: {complaints.service_key}")
         lines.append(f"Просрочена через: {reminder or 'выключено'}")
         lines.append(f"Долго в работе через: {stalled or 'выключено'}")
+    if not complaints.chat_enabled:
+        chat = "выключены"
+    elif not complaints.enabled:
+        chat = "ждут включения жалоб"
+    elif not get_settings().enable_service_requests:
+        chat = "включены, но бот их не примет: ENABLE_SERVICE_REQUESTS=false"
+    else:
+        chat = "включены"
+    lines.append(f"Жалобы в чате: {chat}")
     with tenant_context(tenant_id):
         open_count = await feedback_api.count_open_complaints()
     lines.append(f"Не закрыто дел: {open_count}")
     return "\n".join(lines)
 
 
-async def run(tenant_slug: str, *, service_key: str | None = None, off: bool = False) -> str:
+async def run(
+    tenant_slug: str,
+    *,
+    service_key: str | None = None,
+    off: bool = False,
+    chat: bool | None = None,
+) -> str:
     tenant_id = await find_tenant(tenant_slug)
     if service_key is not None:
         config = await switch_on(tenant_id, service_key)
     elif off:
         config = await switch_off(tenant_id)
+    elif chat is not None:
+        config = await switch_chat(tenant_id, is_on=chat)
     else:
         async with platform_session_scope() as session:
             config = await load_tenant_config(session, tenant_id)
@@ -155,9 +189,11 @@ def main(argv: list[str] | None = None) -> int:
     switch = parser.add_mutually_exclusive_group()
     switch.add_argument("--on", metavar="служба", help="Включить; ключ службы жалоб.")
     switch.add_argument("--off", action="store_true", help="Выключить: новых дел не будет.")
+    switch.add_argument("--chat", choices=("on", "off"), help="Жалобы гостя в чате.")
     args = parser.parse_args(argv)
+    chat = None if args.chat is None else args.chat == "on"
     try:
-        print(asyncio.run(run(args.tenant_slug, service_key=args.on, off=args.off)))
+        print(asyncio.run(run(args.tenant_slug, service_key=args.on, off=args.off, chat=chat)))
     except ComplaintsInputError as error:
         print(str(error), file=sys.stderr)
         return 1

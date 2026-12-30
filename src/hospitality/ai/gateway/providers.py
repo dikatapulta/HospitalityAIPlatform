@@ -131,9 +131,10 @@ def validate_configured_model() -> None:
 
     `LLM_MODEL_IDEAS` («Предложить идею», spec 0071 §7), `LLM_MODEL_MEMOS` («Оформить»
     служебной записки, spec 0077 §7), `LLM_MODEL_STAFF_HELP` (помощник кабинета,
-    spec 0094 §5), `LLM_MODEL_SALES` («Продажи», spec 0098 §7) и `LLM_MODEL_REVIEWS`
-    («Ответы на отзывы», spec 0111 §4) заданы — модель обязана быть в прайс-листе чатов
-    и иметь ключ провайдера, Anthropic тоже: поток не нужен.
+    spec 0094 §5), `LLM_MODEL_SALES` («Продажи», spec 0098 §7), `LLM_MODEL_REVIEWS`
+    («Ответы на отзывы», spec 0111 §4) и `LLM_MODEL_COMPLAINTS` (перевод жалоб, spec 0119
+    §6) заданы — модель обязана быть в прайс-листе чатов и иметь ключ провайдера,
+    Anthropic тоже: поток не нужен.
 
     `LLM_MODEL_MENTOR` пуст — назначение `mentor` выключено, проверять нечего.
     Задан — модель обязана быть в прайс-листе чатов, её адаптер — уметь поток, ключ
@@ -155,6 +156,7 @@ def validate_configured_model() -> None:
     _validate_keyed_model("LLM_MODEL_STAFF_HELP", settings.llm_model_staff_help, settings)
     _validate_keyed_model("LLM_MODEL_SALES", settings.llm_model_sales, settings)
     _validate_keyed_model("LLM_MODEL_REVIEWS", settings.llm_model_reviews, settings)
+    _validate_keyed_model("LLM_MODEL_COMPLAINTS", settings.llm_model_complaints, settings)
     if not settings.llm_model_mentor:
         return
     provider = _validate_chat_model("LLM_MODEL_MENTOR", settings.llm_model_mentor, settings)
