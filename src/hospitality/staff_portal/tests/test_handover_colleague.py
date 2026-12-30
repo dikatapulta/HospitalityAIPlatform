@@ -10,9 +10,11 @@ import json
 import uuid
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 
 from hospitality.platform.config import HotelProfile, TenantConfig, store_tenant_config
+from hospitality.platform.staff_passkeys import prove_password
 from hospitality.shared.db import platform_session_scope
 from hospitality.staff_portal.tests.conftest import PortalHotel, submit_login
 from hospitality.staff_portal.tests.test_handover_cash import (
@@ -53,12 +55,28 @@ async def _configure(tenant_id: uuid.UUID, *, colleague: bool = True) -> None:
         await store_tenant_config(session, tenant_id, config)
 
 
-async def _here(client: AsyncClient, api: str, intent: dict[str, Any]) -> tuple[int, Any]:
+async def _here(
+    client: AsyncClient, api: str, intent: dict[str, Any], password: str = PASSWORD
+) -> tuple[int, Any]:
     status, begun = await _post(client, f"{api}/begin", {"intent": intent})
     assert status == 200, begun
     assert begun["options"] is None
-    answer = {"intent": intent, "challenge_id": begun["challenge_id"], "password": PASSWORD}
+    answer = {"intent": intent, "challenge_id": begun["challenge_id"], "password": password}
     return await _post(client, f"{api}/complete", answer)
+
+
+def _change_while_checking(
+    monkeypatch: pytest.MonkeyPatch, client: AsyncClient, path: str, body: object = None
+) -> None:
+    """Пока сервер сверяет пароль коллеги, вошедший меняет ту же запись вторым запросом."""
+
+    async def prove(*args: Any) -> bool:
+        proved = await prove_password(*args)
+        status, answer = await _post(client, path, body)
+        assert status == 200, answer
+        return proved
+
+    monkeypatch.setattr("hospitality.platform.staff_confirm_colleague.prove_password", prove)
 
 
 async def _frozen(client: AsyncClient, out_id: uuid.UUID, in_id: uuid.UUID) -> str:
@@ -136,6 +154,70 @@ async def test_money_returned_by_colleague_on_tails(
     assert [endpoint for endpoint, _ in fake_push.sent] == [phone]
     told = json.loads(fake_push.sent[0][1])["body"]
     assert told.startswith("Возврат гостю по хвосту") and "307" not in told
+
+
+async def test_signer_is_told_when_signature_was_not_recorded(
+    client: AsyncClient,
+    portal_hotel: PortalHotel,
+    shared_redis: object,
+    fake_push: RecordingPush,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Пароль подошёл, а редакцию за это время открыли: подписи нет, но подписант знает."""
+    await _configure(portal_hotel.tenant_id)
+    out_login, out_id = await _desk(portal_hotel, "Алия Сдающая")
+    _, in_id = await _desk(portal_hotel, "Берик Принимающий")
+    phone = await _phone(portal_hotel.tenant_id, in_id)
+    await submit_login(client, out_login)
+    api = await _frozen(client, out_id, in_id)
+    _change_while_checking(monkeypatch, client, f"{api}/reopen")
+
+    intent = {"kind": "sign_here", "signer": str(in_id), "revision": 1, "remark": ""}
+    status, refused = await _here(client, api, intent)
+    assert (status, refused["error"]["code"]) == (409, "ERR-HANDOVER-002")
+    assert [endpoint for endpoint, _ in fake_push.sent] == [phone]
+    told = json.loads(fake_push.sent[0][1])
+    assert told["title"] == "Введён ваш пароль" and told["url"] == PAGE
+    assert told["body"].startswith("Подпись смены — на общем экране, ")
+    assert "Действие не записано." in told["body"] and "Это не вы?" in told["body"]
+
+
+@pytest.mark.parametrize(
+    ("password", "code", "pushes"),
+    [(PASSWORD, "ERR-HANDOVER-002", 1), ("wrong-password!", "ERR-AUTH-017", 0)],
+)
+async def test_giver_is_told_when_return_was_not_recorded(
+    client: AsyncClient,
+    portal_hotel: PortalHotel,
+    shared_redis: object,
+    fake_push: RecordingPush,
+    monkeypatch: pytest.MonkeyPatch,
+    password: str,
+    code: str,
+    pushes: int,
+) -> None:
+    """Хвост изменили, пока шла сверка: о верном пароле владелец узнаёт, о чужом — нет."""
+    await _configure(portal_hotel.tenant_id)
+    login, _ = await _desk(portal_hotel, "Алия Стойка")
+    _, giver_id = await _desk(portal_hotel, "Берик Выдавший")
+    phone = await _phone(portal_hotel.tenant_id, giver_id)
+    await submit_login(client, login)
+    body = {"rooms": "307", "kind": "deposit", "amount": "20000", "currency": "", "text": "Суть"}
+    _, tail = await _post(client, TAILS, body)
+    api = f"{TAILS}/{tail['id']}"
+    _change_while_checking(
+        monkeypatch, client, f"{api}/fields", {"name": "amount", "value": "25000"}
+    )
+
+    intent = {"kind": "return_here", "signer": str(giver_id)}
+    _, refused = await _here(client, api, intent, password)
+    assert refused["error"]["code"] == code
+    assert [endpoint for endpoint, _ in fake_push.sent] == [phone] * pushes
+    if pushes:
+        told = json.loads(fake_push.sent[0][1])
+        assert told["title"] == "Введён ваш пароль" and told["url"] == f"{PAGE}?tab=tails"
+        assert told["body"].startswith("Возврат гостю по хвосту — на общем экране, ")
+        assert "Действие не записано." in told["body"] and "307" not in told["body"]
 
 
 async def test_refusals_and_flag_off(

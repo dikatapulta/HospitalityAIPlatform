@@ -117,12 +117,13 @@
 - Подтверждение коллеги (§6, #1565; при `colleague_confirm_enabled`, у подписи — ещё и
   `signatures_enabled`, иначе ERR-HANDOVER-001): `staff` — вошедший, `signer_user_id` — чей пароль.
   `begin_colleague_signature` / `complete_colleague_signature(staff, handover_id, signer_user_id,
-  revision, remark, *, challenge_id, password)` — подпись смены; `begin_colleague_return` /
-  `complete_colleague_return(staff, tail_id, signer_user_id, *, challenge_id, password)` —
+  revision, remark, *, challenge_id, password, unrecorded)` — подпись смены; `begin_colleague_return` /
+  `complete_colleague_return(staff, tail_id, signer_user_id, *, challenge_id, password, unrecorded)` —
   «Возвращено гостю»; `colleague_options(staff)` — кто может подтвердить возврат. Правила те же, что
   в своей сессии; подпись, закрытие и строка истории — на подписанте, вошедший — в
   `handover_signatures.session_user_id` и в доказательстве. Пуш подписанту шлёт вызывающий —
-  `staff_confirm_colleague.announce_colleague_confirmation`.
+  `staff_confirm_colleague.announce_colleague_confirmation`: записано — после ответа; пароль подошёл,
+  а запись не удалась (ERR-HANDOVER-002 или сбой) — модуль сам ждёт `unrecorded()` до отказа.
 
 ## Конфигурация
 
