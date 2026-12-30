@@ -17,7 +17,10 @@ import pytest
 from hospitality.integrations.file_storage import LocalDiskFileStorageAdapter
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig, load_tenant_config, mutate_tenant_config
-from hospitality.platform.config_cache import clear_tenant_config_cache
+from hospitality.platform.config_cache import (
+    TENANT_CONFIG_CACHE_TTL_SECONDS,
+    clear_tenant_config_cache,
+)
 from hospitality.platform.memo_routes_config import (
     ExecutionChains,
     ExecutionDocument,
@@ -189,6 +192,9 @@ def test_manager_builds_the_route(tab: Tab, live: Live) -> None:
         return await _staff(live, "Жанна Главбух"), await _staff(live, "Кайрат Кассир")
 
     chief, cashier = live.check(prepare)
+    # Приложение — другой процесс: правку теста его кэш конфига видит через срок жизни. Страница,
+    # открытая раньше, показала бы прежние шаги, и сохранение честно ответило бы `stale` (#1927).
+    tab.sleep(TENANT_CONFIG_CACHE_TTL_SECONDS + 0.5)
     _open(tab, live, "memos/templates", SETTINGS)
     assert _titles(tab, "steps") == ["Главный бухгалтер"]
     assert _titles(tab, "cash") == ["Касса", "Авансовый отчёт"]
