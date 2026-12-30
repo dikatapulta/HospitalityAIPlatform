@@ -112,8 +112,11 @@ async def answer_from_button(
         logger.info(
             "complaint_answer_rejected", complaint_id=str(complaint_id), error_code=error.code
         )
-        if error.code == feedback_api.ERR_COMPLAINT_CARD_FAILED:
-            # Ответ записан, а людей не позвали: «передали» было бы неправдой.
+        if error.code in (
+            feedback_api.ERR_COMPLAINT_CARD_FAILED,
+            feedback_api.ERR_FEEDBACK_BUSY,
+        ):
+            # Людей не позвали, а при «занято» и ответ не записан: «передали» было бы неправдой.
             return await reception_reply()
         if error.code in (
             feedback_api.ERR_COMPLAINT_NOT_FOUND,

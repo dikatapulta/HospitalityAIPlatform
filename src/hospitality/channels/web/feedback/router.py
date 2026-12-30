@@ -48,6 +48,7 @@ _COMMON: dict[int | str, dict[str, Any]] = {
         "model": ErrorResponse,
         "description": "Оценки выключены (ERR-FEEDBACK-001) или заявку нельзя оценить (002)",
     },
+    503: {"model": ErrorResponse, "description": "Занято, не записано (ERR-FEEDBACK-006)"},
 }
 
 
@@ -118,7 +119,8 @@ async def comment(body: CommentBody, auth: GuestAuth) -> feedback_api.FeedbackRe
         },
         503: {
             "model": ErrorResponse,
-            "description": "Ответ записан, людей не позвали (ERR-COMPLAINT-006): повторить",
+            "description": "Людей не позвали (ERR-COMPLAINT-006) или занято, ответ не записан "
+            "(ERR-FEEDBACK-006): повторить",
         },
     },
 )

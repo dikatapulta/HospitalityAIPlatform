@@ -42,6 +42,7 @@ from hospitality.modules.feedback.models import (
     ComplaintSource,
 )
 from hospitality.modules.feedback.severity import severity_of
+from hospitality.modules.feedback.slots import feedback_slot
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.staff_services import RECEPTION_SERVICE_KEY
 from hospitality.shared.db import session_scope, utc_now
@@ -54,6 +55,7 @@ from hospitality.shared.tenancy import current_tenant_id
 logger = get_logger(module=__name__)
 
 
+@feedback_slot()
 async def open_complaint(
     data: ComplaintCreate, *, acting_user: requests_api.ActingUser | None = None
 ) -> ComplaintRead:
