@@ -139,8 +139,8 @@ def test_complaint_consent_matches_legal_doc(language: str) -> None:
 def test_policy_names_the_complaint_form() -> None:
     """Политика на каждом языке называет форму без кода: без этого согласие под ней неполно."""
     published = load_privacy_policy_markdown()
-    for form in ("шағым нысаны", "форм", "complaint form"):
-        assert published.count(form) >= 4, form
+    for form in ("шағым нысаны", r"форм\w+\s+жалобы", r"complaint\s+form"):
+        assert len(re.findall(form, published)) >= 5, form
 
 
 def test_policy_names_what_the_prearrival_form_asks() -> None:

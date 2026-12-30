@@ -32,7 +32,7 @@
 | `complaint_dialog.py` | Диалоги, закрытые ресепшену; вопрос гостю после итога и где под ним нужны кнопки |
 | `complaint_translation.py` | Что переводить для персонала и куда записать (модель зовёт `ai/`) |
 | `complaint_access.py` | Кто читает дела; коды ошибок |
-| `complaint_upkeep.py` | Срок текстов (90 дней) и имя стёртой учётки |
+| `complaint_upkeep.py` | Срок текстов и контакта (90 дней) и имя стёртой учётки |
 | `complaint_schemas.py`, `events.py`, `severity.py` | Схемы дела; события; тяжесть по причине и словам |
 | `tests/` | Коды §4.5, двойное касание с принудительным чередованием (одна строка и одна карточка), карточка и её сбой, комментарий в карточку, вторая карточка и вторая попытка доставки, маскирование карты, состояние виджета, счёт по службам, срок комментария, RLS, валидатор выключателя. Дело: тяжесть по словам, повтор и сбой карточки, срочное сообщение поверх взятой, право чтения, ответ гостя, отчёт, сроки (`test_complaint*.py`, `test_severity.py`; чтения кабинета — `test_complaint_desk.py`; отель — `complaint_hotel.py`) |
 
@@ -74,6 +74,8 @@
 сбой карточки слов гостя не теряет.
 
 - `open_complaint(ComplaintCreate, *, acting_user=None) -> ComplaintRead` — дело и карточка.
+  С формы без кода (`source = qr_form`) приходит ещё `contact`; срочных карточек с неё — не больше 5 за час
+  (`MAX_URGENT_FORM_CARDS_PER_HOUR`), дальше карточка обычная, а тяжесть прежняя.
   Повтор `client_key` — то же дело (P-8), недостающая карточка при этом дозаводится; её всё ещё
   нет — ERR-COMPLAINT-006: вызывающий гостю «передал» не говорит. Второе сообщение того же
   `conversation_id` дописывается в открытое дело: у диалога оно одно; взятую карточку ещё и
@@ -117,12 +119,13 @@ ERR-COMPLAINT-002, как у несуществующего дела. Чтени
 вызывающий может только повысить (`is_serious`).
 
 Коды: ERR-COMPLAINT-001 выключено (404), -002 нет дела или права (404), -003 не к этому состоянию
-(409), -006 карточка не создалась (503).
+(409), -006 карточка не создалась (503); -004 форма вне правил (422) и -005 лимит (429) поднимает форма
+без кода (`channels/web/complaint`).
 
 ## Конфигурация
 
 `TenantConfig.complaints` (`platform/complaints_config.py`): `enabled`, `service_key`, входы гостя
-`chat_enabled` (читает `ai/orchestrator.py`) и `form_enabled` (PR 4 серии), `places`. Включает
+`chat_enabled` (читает `ai/orchestrator.py`) и `form_enabled` (читает `channels/web/complaint/hotel.py`), `places`. Включает
 `tools/complaints.py`. Выключены — палец вниз заводит прежнюю карточку.
 
 `TenantConfig.guest_feedback_enabled` (умолчание `false`): выключено — маршруты 404, виджета
@@ -147,7 +150,7 @@ ERR-COMPLAINT-002, как у несуществующего дела. Чтени
 Миграция 0166: `complaints` (номер сквозной в отеле, `UNIQUE (tenant_id, client_key)`;
 `card_request_id` — нынешняя карточка, `card_created`, `replaced_card_id` — незаконченная смена),
 `complaint_requests` — заявки при деле, `complaint_photos` — фото (узел файлов, `request_photo`).
-Миграция 0167 — `complaints.wants_person`, 0168 — `complaints.hides_conversation`.
+Миграция 0167 — `complaints.wants_person`, 0168 — `complaints.hides_conversation`, 0169 — `complaints.contact`.
 
 Миграцией 0068 — ещё `messages.request_id` (канал, `channels/common`): итог заявки, под
 которым веб-чат ставит кнопки. ПД — строка [PII_REGISTRY](../../../../docs/PII_REGISTRY.md):
@@ -166,7 +169,8 @@ ERR-COMPLAINT-002, как у несуществующего дела. Чтени
 (request_id, card_request_id), `feedback_card_failed` (ERROR, `error_code` ERR-FEEDBACK-005,
 `cause`, `error_type`) — без текста гостя и текста исключения. Дело: `complaint_opened`,
 `complaint_appended`, `complaint_taken`, `complaint_severity_changed`, `complaint_resolved`,
-`complaint_cancelled`, `complaint_answered`, `complaint_card_failed` (ERROR, ERR-COMPLAINT-006) —
+`complaint_cancelled`, `complaint_answered`, `complaint_form_urgent_capped` (WARNING, предел срочных с
+формы), `complaint_card_failed` (ERROR, ERR-COMPLAINT-006) —
 id, источник, причина, тяжесть; текста, комнаты и места нет.
 
 ## Типовые сценарии изменения
