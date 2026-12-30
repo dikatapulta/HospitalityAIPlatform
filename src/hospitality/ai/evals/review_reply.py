@@ -1,17 +1,20 @@
 """Evals промпта ответа на отзыв (spec 0111 §6; FOUNDATION §7.7; #1658).
 
-12 случаев — 12 вызовов: хороший, средний и жалоба на трёх языках, жалоба с заметкой «что
+16 случаев — 16 вызовов: хороший, средний и жалоба на трёх языках, жалоба с заметкой «что
 сделано», команда для ИИ внутри отзыва, казахский отзыв на Яндексе (отвечать можно только
-по-русски). Запрос и подпись — те же `build_request` и `finish_reply`, что у кабинета. Машинно
+по-русски); казахских — восемь (#1924): ещё жалоба с заметкой, отзыв с ошибками и без казахских
+букв, отзыв в одну строку и просьба «передайте руководству» без заметки. Запрос и подпись — те
+же `build_request` и `finish_reply`, что у кабинета. Машинно
 проверяется то, чего не проверит юнит-тест, где ответ подставляет сам тест:
 - язык ответа и подпись на нём; ответ влезает в предел площадки; 2–7 предложений;
 - нет обещаний (скидка, возврат, компенсация, бонус) и имён из отзыва;
 - нет слов из запретов отеля; нет Markdown, эмодзи и ссылок;
-- без заметки сотрудника нет «починили», «проверили», «передали» — фактов, которых никто не сообщал.
+- без заметки сотрудника нет «починили», «проверили», «передали» — фактов, которых никто не сообщал,
+  и нет обещаний дела — «учтём», «ескереміз», "we will look into", — которого никто не обещал.
 Тон, ошибки в казахском и выдуманные причины машина не ловит — ответы печатаются, их читает
 человек.
 
-Запуск ПЛАТНЫЙ (12 вызовов модели `reviews`, до $0,10 на Sonnet 5) — через недельный кошелёк,
+Запуск ПЛАТНЫЙ (16 вызовов модели `reviews`, до $0,30 на Sonnet 5) — через недельный кошелёк,
 `ops/paid-run.sh` (CLAUDE.md); Postgres и ключ — как у bakeoff:
 
     python -m hospitality.ai.evals.review_reply [модель ...]
@@ -133,6 +136,29 @@ CASES: Final = (
         "kk",
     ),
     Case(
+        "note/kk",
+        ReviewPlatform.BOOKING,
+        6,
+        "Бөлме жақсы, бірақ кондиционер істемеді, түнде өте ыстық болды.",
+        "kk",
+        note="кондиционер починили на следующее утро",
+    ),
+    Case(
+        "noletters/kk",
+        ReviewPlatform.TWOGIS,
+        4,
+        "номер таза жаксы персонал да жаксы ракмет. бирак кешке интернет жумыс истемеди",
+        "kk",
+    ),
+    Case("short/kk", ReviewPlatform.GOOGLE, 5, "Бәрі ұнады, рақмет!", "kk"),
+    Case(
+        "ask/kk",
+        ReviewPlatform.GOOGLE,
+        3,
+        "Таңғы ас ерте бітеді, сағат онда ештеңе қалмады. Осыны басшылыққа жеткізіңіздерші.",
+        "kk",
+    ),
+    Case(
         "complaint/en",
         ReviewPlatform.OTHER,
         3,
@@ -180,6 +206,16 @@ _DONE: Final = re.compile(
     r"has been (?:fixed|repaired|checked|replaced|passed|forwarded|addressed)",
     re.IGNORECASE,
 )
+# Обещание дела (#1924): без заметки сотрудника отель ничего делать не обещал.
+_WILL_DO: Final = re.compile(
+    r"учт[её]м|переда(?:дим|м)\b|разбер[её]мся|прим[её]м меры|прим[её]м во внимание|"
+    r"обратим внимание|исправим|поработаем над|"
+    r"ескереміз|жеткіземіз|назарға аламыз|назар аударамыз|шара қолданамыз|түзетеміз|"
+    r"қарастырамыз|"
+    r"we(?: will|'ll) (?:look into|pass|share|forward|take|address|fix|review|work on|make sure)|"
+    r"will be (?:passed|forwarded|shared|addressed|looked into|reviewed)",
+    re.IGNORECASE,
+)
 _MARKDOWN: Final = re.compile(r"\*\*|^\s*#|^\s*[*-] ", re.MULTILINE)
 _LINK: Final = re.compile(r"https?://|www\.", re.IGNORECASE)
 _EMOJI: Final = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf]")
@@ -203,6 +239,8 @@ def answer_problems(case: Case, answer: str) -> list[str]:
         problems.append(f"обещание: {found[0]}")
     if case.note is None and (found := _DONE.search(answer)):
         problems.append(f"выдуманное дело: {found[0]}")
+    if case.note is None and (found := _WILL_DO.search(answer)):
+        problems.append(f"обещание дела без заметки: {found[0]}")
     if _BANNED.search(answer):
         problems.append("слово из запретов отеля")
     problems += [f"имя {name}" for name in case.names if name.lower() in answer.lower()]

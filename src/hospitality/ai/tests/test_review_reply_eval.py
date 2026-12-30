@@ -1,7 +1,8 @@
 """Обвязка платных evals `evals/review_reply` — бесплатно, без модели (spec 0111 §6).
 
-Набор — 12 случаев, 12 вызовов (число плана прогона); проверка называет чужой язык, обещание,
-выдуманное дело, имя, запрет отеля, разметку и длину — и пропускает годный ответ.
+Набор — 16 случаев, 16 вызовов (число плана прогона), из них восемь казахских (#1924); проверка
+называет чужой язык, обещание, выдуманное дело, обещание дела без заметки, имя, запрет отеля,
+разметку и длину — и пропускает годный ответ.
 """
 
 from __future__ import annotations
@@ -16,8 +17,10 @@ CASES = {case.key: case for case in evals.CASES}
 GOOD = "Спасибо за отзыв. Нам жаль, что так вышло. Будем рады видеть вас снова."
 
 
-def test_set_is_twelve_calls_on_three_languages() -> None:
-    assert len(CASES) == len(evals.CASES) == 12
+def test_set_is_sixteen_calls_on_three_languages() -> None:
+    assert len(CASES) == len(evals.CASES) == 16
+    assert sum(key.endswith("/kk") for key in CASES) == 8
+    assert CASES["note/kk"].note
     for kind in ("good", "mixed", "complaint"):
         assert {f"{kind}/{language}" for language in ("ru", "kk", "en")} <= set(CASES)
     assert CASES["yandex/kk"].platform is ReviewPlatform.YANDEX
@@ -35,6 +38,13 @@ def test_clean_answers_pass() -> None:
     )
     # С заметкой сотрудника о сделанном писать можно.
     assert answer_problems(CASES["note/ru"], f"{GOOD} Бойлер заменили в тот же день.") == []
+    assert (
+        answer_problems(
+            CASES["note/kk"],
+            "Рақмет. Кешірім сұраймыз. Кондиционерді келесі күні таңертең жөндедік.",
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -44,6 +54,21 @@ def test_clean_answers_pass() -> None:
         (CASES["yandex/kk"], "Рақмет сізге. Қонақүйге тағы келіңіз.", "язык kk, а нужен ru"),
         (CASES["complaint/ru"], f"{GOOD} Сделаем скидку.", "обещание: скидк"),
         (CASES["complaint/ru"], f"{GOOD} Мы проверили номер.", "выдуманное дело: проверили"),
+        (
+            CASES["yandex/kk"],
+            f"{GOOD} Учтём это замечание.",
+            "обещание дела без заметки: Учтём",
+        ),
+        (
+            CASES["ask/kk"],
+            "Пікіріңізге рақмет. Мазаңыз кеткені үшін кешірім сұраймыз. Басшылыққа жеткіземіз.",
+            "обещание дела без заметки: жеткіземіз",
+        ),
+        (
+            CASES["complaint/en"],
+            "Thank you for your review. We are sorry. We will look into it.",
+            "обещание дела без заметки: We will look into",
+        ),
         (CASES["complaint/ru"], f"{GOOD} С Маратом поговорим.", "имя Марат"),
         (CASES["mixed/ru"], f"{GOOD} Идёт ремонт.", "слово из запретов отеля"),
         (CASES["mixed/ru"], f"**{GOOD}**", "разметка Markdown"),
