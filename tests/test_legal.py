@@ -123,6 +123,26 @@ def test_prearrival_consent_matches_legal_doc(language: str) -> None:
     assert privacy_policy_url(tenant_slug="demo-hotel") in shown and "[" not in shown
 
 
+@pytest.mark.parametrize("language", ["kk", "ru", "en"])
+def test_complaint_consent_matches_legal_doc(language: str) -> None:
+    """Строка над «Отправить» формы жалобы — дословно документ (spec 0119 §9)."""
+    with open(CONSENT_DOC, encoding="utf-8") as handle:
+        section = handle.read().split("## Форма жалобы без кода", 1)[1]
+    line = re.search(rf"^- {language}: `(.+)`$", section, re.MULTILINE)
+    assert line is not None and consent.raw_complaint_consent_text(language) == line.group(1)
+    shown = consent.complaint_consent_text(language, tenant_slug="demo-hotel")
+    assert privacy_policy_url(tenant_slug="demo-hotel") in shown and "[" not in shown
+    # Куда уходят данные за границей, названо прямо, а не только ссылкой (п. 4.4.3 договора).
+    assert "Cloudflare" in shown and "Anthropic" in shown
+
+
+def test_policy_names_the_complaint_form() -> None:
+    """Политика на каждом языке называет форму без кода: без этого согласие под ней неполно."""
+    published = load_privacy_policy_markdown()
+    for form in ("шағым нысаны", "форм", "complaint form"):
+        assert published.count(form) >= 4, form
+
+
 def test_policy_names_what_the_prearrival_form_asks() -> None:
     """Политика на каждом языке называет анкету: без этого согласие под ней неполно."""
     published = load_privacy_policy_markdown()

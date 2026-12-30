@@ -33,6 +33,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from hospitality.ai.gateway.api import LlmProvider
 from hospitality.channels.web import homescreen, look, page, service, wallpaper
 from hospitality.channels.web.arrival import page as arrival_page
+from hospitality.channels.web.complaint import hotel as complaint_hotel
 from hospitality.channels.web.documents.hotel import guest_documents_enabled
 from hospitality.channels.web.photos.hotel import guest_photos_enabled, photo_base
 from hospitality.channels.web.schemas import (
@@ -138,8 +139,10 @@ async def chat_page(tenant_slug: str, room_number: str) -> HTMLResponse:
     (spec 0064 §2.6), скрепка формы реквизитов для АВР — только там, где приём
     включён (spec 0049 Р-7), камера фото к заявке — где фото включены (spec 0081
     §4); все видны после входа (JS страницы). Приглашение пустого чата — по режиму
-    бота: заявки выключены — плитки «Нужны полотенца» нет (#1224). Цвет подложки,
-    узор и знак — выбор отеля в кабинете (spec 0066 §5), читается каждый раз.
+    бота: заявки выключены — плитки «Нужны полотенца» нет (#1224). Ссылка на форму
+    жалобы — на экране кода, у отеля с включённой формой и комнаты из его списка
+    (spec 0119 §6). Цвет подложки, узор и знак — выбор отеля в кабинете (spec 0066
+    §5), читается каждый раз.
     """
     tenant_id, hotel_name = await service.resolve_hotel(tenant_slug)
     # Комната из адреса — только подсказка: манифест комнаты и поле на экране входа (spec 0068).
@@ -149,6 +152,9 @@ async def chat_page(tenant_slug: str, room_number: str) -> HTMLResponse:
         table_booking = await table_booking_config() is not None
         chat_look = await look.hotel_look()
         dial = await service.reception_room_dial()
+        complaint_form = complaint_hotel.open_form(
+            await complaint_hotel.hotel_config(), room_number
+        )
     return HTMLResponse(
         page.render(
             hotel_name=hotel_name,
@@ -162,6 +168,9 @@ async def chat_page(tenant_slug: str, room_number: str) -> HTMLResponse:
             look=chat_look,
             logo_url=look.logo_url(tenant_slug, chat_look),
             reception_room_dial=dial,
+            complaint_path=(
+                complaint_hotel.form_path(tenant_slug, room_number) if complaint_form else None
+            ),
         )
     )
 

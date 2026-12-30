@@ -9,6 +9,9 @@
     python -m hospitality.tools.complaints --tenant-slug <отель>                        # показать
     python -m hospitality.tools.complaints --tenant-slug <отель> --on guest-relations
     python -m hospitality.tools.complaints --tenant-slug <отель> --chat on              # или off
+    python -m hospitality.tools.complaints --tenant-slug <отель> --form on              # или off
+    python -m hospitality.tools.complaints --tenant-slug <отель> --place lift "Lift" "Лифт" "Лифт"
+    python -m hospitality.tools.complaints --tenant-slug <отель> --remove-place lift
     python -m hospitality.tools.complaints --tenant-slug <отель> --off
 
 Выключение новых дел не заводит, а открытые остаются: их доводят в кабинете, поэтому служба
@@ -16,6 +19,10 @@
 сменить службу, пока есть открытые дела, нельзя: их карточки лежат у прежней. `--chat` — вход
 гостя через чат (spec 0119 §5): отдельным шагом, когда люди службы уже ведут дела; `--on` и
 `--off` его не трогают. Бот принимает жалобы только при `ENABLE_SERVICE_REQUESTS`.
+
+`--form` — вход без кода заселения (spec 0119 §6): форма `/c/<отель>/<место>`. `--place` заводит
+место для QR или меняет его названия: ключ, затем английское, русское и казахское. Листы QR
+печатает кабинет, «Жалобы» → «Листы QR».
 """
 
 from __future__ import annotations
@@ -28,11 +35,13 @@ import uuid
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from hospitality.channels.web.complaint.hotel import form_photos_on, form_url
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests.api import list_categories
 from hospitality.platform.complaints_config import (
     COMPLAINT_REMINDER_MINUTES,
     COMPLAINT_STALLED_MINUTES,
+    MAX_COMPLAINT_PLACES,
     ComplaintsConfig,
 )
 from hospitality.platform.config import TenantConfig, load_tenant_config, mutate_tenant_config
@@ -134,7 +143,68 @@ async def switch_chat(tenant_id: uuid.UUID, *, is_on: bool) -> TenantConfig:
     return updated
 
 
-async def describe(tenant_id: uuid.UUID, config: TenantConfig) -> str:
+async def switch_form(tenant_id: uuid.UUID, *, is_on: bool) -> TenantConfig:
+    """Форма без кода; при выключенных жалобах не включается — записывать некуда."""
+
+    def mutate(config: TenantConfig) -> TenantConfig:
+        if is_on and not config.complaints.enabled:
+            raise ComplaintsInputError("Жалобы выключены. Сначала --on <служба>, потом --form on.")
+        complaints = config.complaints.model_copy(update={"form_enabled": is_on})
+        return config.model_copy(update={"complaints": complaints})
+
+    async with platform_session_scope() as session:
+        updated = await mutate_tenant_config(session, tenant_id, mutate)
+    logger.info("complaints_form_switched", tenant_id=str(tenant_id), enabled=is_on)
+    return updated
+
+
+async def set_place(tenant_id: uuid.UUID, key: str, names: tuple[str, str, str]) -> TenantConfig:
+    """Завести место QR или заменить названия прежнего — на том же месте списка."""
+    english, russian, kazakh = names
+
+    def mutate(config: TenantConfig) -> TenantConfig:
+        place = {"key": key, "names": {"en": english, "ru": russian, "kk": kazakh}}
+        places = [p.model_dump() for p in config.complaints.places]
+        known = [p["key"] for p in places]
+        if key in known:
+            places[known.index(key)] = place
+        else:
+            places.append(place)
+        try:
+            complaints = ComplaintsConfig.model_validate(
+                {**config.complaints.model_dump(), "places": places}
+            )
+        except ValidationError as error:
+            raise ComplaintsInputError(
+                f"Место {key!r} не подходит: ключ — латиницей строчными, с буквы, до 32 знаков "
+                f"(lift, spa-zone); английское название обязательно; мест — до "
+                f"{MAX_COMPLAINT_PLACES}."
+            ) from error
+        return config.model_copy(update={"complaints": complaints})
+
+    async with platform_session_scope() as session:
+        updated = await mutate_tenant_config(session, tenant_id, mutate)
+    logger.info("complaints_place_set", tenant_id=str(tenant_id))
+    return updated
+
+
+async def remove_place(tenant_id: uuid.UUID, key: str) -> TenantConfig:
+    """Убрать место: его QR ответит «форма здесь не работает», дела остаются с ключом места."""
+
+    def mutate(config: TenantConfig) -> TenantConfig:
+        kept = tuple(p for p in config.complaints.places if p.key != key)
+        if len(kept) == len(config.complaints.places):
+            raise ComplaintsInputError(f"Нет такого места: {key}.")
+        complaints = config.complaints.model_copy(update={"places": kept})
+        return config.model_copy(update={"complaints": complaints})
+
+    async with platform_session_scope() as session:
+        updated = await mutate_tenant_config(session, tenant_id, mutate)
+    logger.info("complaints_place_removed", tenant_id=str(tenant_id))
+    return updated
+
+
+async def describe(tenant_id: uuid.UUID, tenant_slug: str, config: TenantConfig) -> str:
     complaints = config.complaints
     lines = ["Жалобы включены." if complaints.enabled else "Жалобы выключены."]
     if complaints.service_key is not None:
@@ -152,10 +222,31 @@ async def describe(tenant_id: uuid.UUID, config: TenantConfig) -> str:
     else:
         chat = "включены"
     lines.append(f"Жалобы в чате: {chat}")
+    lines.append(f"Форма без кода: {_form_state(config)}")
+    lines.extend(
+        f"  {place.key} — {place.names.text_for('ru')}: {form_url(tenant_slug, place.key)}"
+        for place in complaints.places
+    )
     with tenant_context(tenant_id):
         open_count = await feedback_api.count_open_complaints()
     lines.append(f"Не закрыто дел: {open_count}")
     return "\n".join(lines)
+
+
+def _form_state(config: TenantConfig) -> str:
+    complaints = config.complaints
+    if not complaints.form_enabled:
+        return "выключена"
+    if not complaints.enabled:
+        return "ждёт включения жалоб"
+    notes = []
+    if not complaints.places:
+        notes.append("мест нет — задайте --place")
+    if not config.reception_phone:
+        notes.append("телефона ресепшена в профиле нет — форма его не назовёт")
+    if not form_photos_on():
+        notes.append("фото не принимаются: ENABLE_GUEST_REQUEST_PHOTOS=false")
+    return "; ".join(["включена", *notes])
 
 
 async def run(
@@ -164,6 +255,9 @@ async def run(
     service_key: str | None = None,
     off: bool = False,
     chat: bool | None = None,
+    form: bool | None = None,
+    place: tuple[str, str, str, str] | None = None,
+    removed_place: str | None = None,
 ) -> str:
     tenant_id = await find_tenant(tenant_slug)
     if service_key is not None:
@@ -172,10 +266,16 @@ async def run(
         config = await switch_off(tenant_id)
     elif chat is not None:
         config = await switch_chat(tenant_id, is_on=chat)
+    elif form is not None:
+        config = await switch_form(tenant_id, is_on=form)
+    elif place is not None:
+        config = await set_place(tenant_id, place[0], place[1:])
+    elif removed_place is not None:
+        config = await remove_place(tenant_id, removed_place)
     else:
         async with platform_session_scope() as session:
             config = await load_tenant_config(session, tenant_id)
-    return await describe(tenant_id, config)
+    return await describe(tenant_id, tenant_slug, config)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -190,10 +290,26 @@ def main(argv: list[str] | None = None) -> int:
     switch.add_argument("--on", metavar="служба", help="Включить; ключ службы жалоб.")
     switch.add_argument("--off", action="store_true", help="Выключить: новых дел не будет.")
     switch.add_argument("--chat", choices=("on", "off"), help="Жалобы гостя в чате.")
+    switch.add_argument("--form", choices=("on", "off"), help="Форма по QR без кода заселения.")
+    switch.add_argument(
+        "--place",
+        nargs=4,
+        metavar=("ключ", "en", "ru", "kk"),
+        help="Место для QR: завести или переименовать.",
+    )
+    switch.add_argument("--remove-place", metavar="ключ", help="Убрать место.")
     args = parser.parse_args(argv)
-    chat = None if args.chat is None else args.chat == "on"
+    switched = run(
+        args.tenant_slug,
+        service_key=args.on,
+        off=args.off,
+        chat=None if args.chat is None else args.chat == "on",
+        form=None if args.form is None else args.form == "on",
+        place=tuple(args.place) if args.place else None,
+        removed_place=args.remove_place,
+    )
     try:
-        print(asyncio.run(run(args.tenant_slug, service_key=args.on, off=args.off, chat=chat)))
+        print(asyncio.run(switched))
     except ComplaintsInputError as error:
         print(str(error), file=sys.stderr)
         return 1

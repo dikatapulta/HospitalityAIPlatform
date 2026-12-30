@@ -208,3 +208,31 @@ async def test_page_says_who_what_and_why_there_are_no_words(
             )
     for complaint_id in (rated.id, old.id):
         assert "Слова гостя удалены: прошло 90 дней." in await _page(client, complaint_id)
+
+
+async def test_contact_of_the_form_is_shown_until_its_term(
+    client: AsyncClient, portal_hotel: PortalHotel
+) -> None:
+    """Контакт спрашивает только форма по QR: пусто — «ответить некуда», а после срока — ничего."""
+    await open_desk(portal_hotel)
+    form = {"source": feedback_api.ComplaintSource.QR_FORM, "room_confirmed": False}
+    answered = await complain(portal_hotel, contact="+7 700 111 22 33", **form)
+    silent = await complain(portal_hotel, **form)
+    chat = await complain(portal_hotel)
+    await enter(client, portal_hotel, SERVICE_KEY)
+
+    shown = await _page(client, answered.id)
+    assert "Как связаться" in shown and "+7 700 111 22 33" in shown
+    assert "Форма по QR" in shown and "номер не подтверждён" in shown
+    assert complaints.NO_CONTACT in await _page(client, silent.id)
+    assert "Как связаться" not in await _page(client, chat.id)
+
+    with tenant_context(portal_hotel.tenant_id):
+        async with session_scope() as session:
+            await session.execute(
+                text("UPDATE complaints SET created_at = :old"),
+                {"old": utc_now() - timedelta(days=91)},
+            )
+        await feedback_api.clear_expired_texts(utc_now() - timedelta(days=90))
+    expired = await _page(client, answered.id)
+    assert "+7 700" not in expired and "Как связаться" not in expired
