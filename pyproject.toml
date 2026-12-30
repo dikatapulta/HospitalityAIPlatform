@@ -747,6 +747,7 @@ forbidden_modules = [
     "hospitality.modules.memos.revision_schemas",
     "hospitality.modules.memos.revision_tasks",
     "hospitality.modules.memos.route",
+    "hospitality.modules.memos.route_journal",
     "hospitality.modules.memos.route_settings",
     "hospitality.modules.memos.samples",
     "hospitality.modules.memos.schemas",
