@@ -2,8 +2,8 @@
 и какими словами.
 
 Дело живёт в модуле `feedback`. Кому раздел открыт — `complaint_rights.py`, страницы —
-`complaints_pages.py`, действия — `complaints_api.py`, карточка в очереди и на «Обзоре» —
-`complaint_cards.py`. Слова гостя в лог не идут.
+`complaints_pages.py`, действия — `complaints_api.py`, вкладка «Отчёт» — `complaint_report.py`,
+карточка в очереди и на «Обзоре» — `complaint_cards.py`. Слова гостя в лог не идут.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from hospitality.staff_portal.new_request import ROOM_NUMBER_MAX_LENGTH, SUMMARY
 
 TAB_OPEN: Final = "open"
 TAB_CLOSED: Final = "closed"
+TAB_REPORT: Final = "report"
 PAGE_SIZE: Final = 50
 PREVIEW_CHARS: Final = 140
 
@@ -56,7 +57,7 @@ ANSWER_LABELS: Final[dict[feedback_api.ComplaintAnswer, str]] = {
     Answer.NOT_RESOLVED: "Нет, не решено",
     Answer.NO_ANSWER: "Гость не ответил",
 }
-_SOURCE_LABELS: Final[dict[feedback_api.ComplaintSource, str]] = {
+SOURCE_LABELS: Final[dict[feedback_api.ComplaintSource, str]] = {
     Source.GUEST_CHAT: "Гость написал в чат",
     Source.QR_FORM: "Форма по QR",
     Source.RATING: "Плохая оценка заявки",
@@ -94,15 +95,26 @@ def parse_page(raw: str | None) -> int:
     return max(int(raw), 1)
 
 
+def tabs(tenant_slug: str, current: str) -> list[dict[str, Any]]:
+    """«Открытые · Решённые · Отчёт» — одни на список и отчёт."""
+    base = rights.list_path(tenant_slug)
+    shown = (
+        (TAB_OPEN, "Открытые", base),
+        (TAB_CLOSED, "Решённые", f"{base}?tab=closed"),
+        (TAB_REPORT, "Отчёт", rights.report_path(tenant_slug)),
+    )
+    return [{"title": title, "href": href, "active": key == current} for key, title, href in shown]
+
+
 async def list_context(
     staff: StaffContext, config: TenantConfig, *, tab: str | None, page: int
 ) -> dict[str, Any]:
-    """Контекст `complaints.html`: «Открытые · Решённые», новые сверху."""
+    """Контекст `complaints.html`: открытые или решённые дела, новые сверху."""
     is_open = tab != TAB_CLOSED
     found = await feedback_api.list_complaints(
         by=rights.reader(staff), is_open=is_open, limit=PAGE_SIZE + 1, offset=(page - 1) * PAGE_SIZE
     )
-    names = await _service_names()
+    names = await service_names()
     now = utc_now()
     base = rights.list_path(staff.tenant_slug)
 
@@ -114,10 +126,7 @@ async def list_context(
 
     return {
         "tenant_name": staff.tenant_name,
-        "tabs": [
-            {"title": "Открытые", "href": path(closed=False), "active": is_open},
-            {"title": "Решённые", "href": path(closed=True), "active": not is_open},
-        ],
+        "tabs": tabs(staff.tenant_slug, TAB_OPEN if is_open else TAB_CLOSED),
         "is_open_tab": is_open,
         "rows": [_row(staff.tenant_slug, case, config, names, now) for case in found[:PAGE_SIZE]],
         "newer_href": path(closed=not is_open, page_number=page - 1) if page > 1 else None,
@@ -139,13 +148,13 @@ def _row(
     if len(words) > PREVIEW_CHARS:
         words = words[: PREVIEW_CHARS - 1].rstrip() + "…"
     service = names.get(case.category_id) if case.category_id is not None else None
-    meta = (_where(case, config), feedback_api.COMPLAINT_CAUSE_LABELS[case.cause], service)
+    meta = (where_label(case, config), feedback_api.COMPLAINT_CAUSE_LABELS[case.cause], service)
     return {
         "href": rights.case_path(tenant_slug, case.id),
         "number": case.number,
         "words": words,
         "meta": " · ".join(part for part in meta if part),
-        "when": _moment(case.created_at, config),
+        "when": moment_label(case.created_at, config),
         "taken_by": case.taken_by,
         **_badges(case),
     }
@@ -213,7 +222,7 @@ async def case_context(
             {"href": f"{path}/photos/{file_id}", "alt": f"Фото {index} к жалобе №{case.number}"}
             for index, file_id in enumerate(case.photo_file_ids, start=1)
         ],
-        "where": _where(case, config) or NO_PLACE,
+        "where": where_label(case, config) or NO_PLACE,
         "facts": _facts(case, config),
         "conversation_href": (
             f"{path}/conversation"
@@ -262,21 +271,23 @@ async def case_context(
 
 def _facts(case: feedback_api.ComplaintRead, config: TenantConfig) -> list[tuple[str, str]]:
     """«Когда», «Откуда», «Ведёт», «Закрыли» — только известное; место — в шапке дела."""
-    source = _SOURCE_LABELS[case.source]
+    source = SOURCE_LABELS[case.source]
     if case.created_by_display_name:
         source = f"{source}: {case.created_by_display_name}"
     facts: list[tuple[str, str | None]] = [
-        ("Когда", _moment(case.created_at, config)),
+        ("Когда", moment_label(case.created_at, config)),
         ("Откуда", source),
         ("Ведёт", case.taken_by),
-        ("Взяли", _moment(case.taken_at, config) if case.taken_at else None),
-        ("Закрыли", _moment(case.closed_at, config) if case.closed_at else None),
+        ("Взяли", moment_label(case.taken_at, config) if case.taken_at else None),
+        ("Закрыли", moment_label(case.closed_at, config) if case.closed_at else None),
         ("Кто закрыл", case.closed_by),
     ]
     return [(label, value) for label, value in facts if value]
 
 
-def _where(case: feedback_api.ComplaintRead, config: TenantConfig) -> str | None:
+def where_label(
+    case: feedback_api.ComplaintRead | feedback_api.ComplaintRef, config: TenantConfig
+) -> str | None:
     """«Комната 305», «Лифт»; номер из формы по QR никто не проверял — так и сказано."""
     parts = []
     if case.room_number:
@@ -290,7 +301,9 @@ def _where(case: feedback_api.ComplaintRead, config: TenantConfig) -> str | None
     return ", ".join(parts) or None
 
 
-def place_title(case: feedback_api.ComplaintRead, config: TenantConfig | None) -> str | None:
+def place_title(
+    case: feedback_api.ComplaintRead | feedback_api.ComplaintRef, config: TenantConfig | None
+) -> str | None:
     """«Лифт» — место из настройки отеля; место из неё убрали — его ключ."""
     if case.place_key is None:
         return None
@@ -305,7 +318,7 @@ def _no_words(case: feedback_api.ComplaintRead, now: datetime) -> str:
     return WORDS_ERASED.format(days=days)
 
 
-def _moment(moment: datetime, config: TenantConfig) -> str:
+def moment_label(moment: datetime, config: TenantConfig) -> str:
     return moment.astimezone(config.tzinfo).strftime("%d.%m.%Y %H:%M")
 
 
@@ -333,7 +346,7 @@ def _services(categories: Iterable[requests_api.RequestCategoryRead]) -> list[di
     return [{"id": str(category.id), "name": category.name} for category in categories]
 
 
-async def _service_names() -> dict[uuid.UUID, str]:
+async def service_names() -> dict[uuid.UUID, str]:
     return {category.id: category.name for category in await requests_api.list_categories()}
 
 
