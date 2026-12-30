@@ -93,8 +93,9 @@ NOT_REDELIVERED = {
     "payment.succeeded",
     "payment.amount_differs",
     # Жалобы (spec 0119 §5, §6): дел в сценарии заявок нет. Повтор вопроса гостю гасит ключ
-    # карточки дела, повтор перевода — уже записанный перевод; оба — в тестах подписчиков
-    # (`channels/telegram/tests/test_complaint_question.py`, `ai/tests/test_complaint_translation.py`).
+    # карточки дела, повтор перевода — уже записанный перевод; оба — в тестах подписчиков:
+    # `channels/telegram/tests/test_complaint_question.py`,
+    # `ai/tests/test_complaint_translation.py`.
     "complaint.opened",
     "complaint.resolved",
     # Выезд гостя с открытым хвостом (spec 0103 §5): повтор доставки второй отметки не ставит —
