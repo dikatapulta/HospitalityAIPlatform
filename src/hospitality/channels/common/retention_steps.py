@@ -4,8 +4,8 @@
 порядка — его docstring. Сбой шага — ERROR `ERR-CHANNEL-004` с именем шага, а
 следующие шаги этого отеля идут: иначе ошибка одного раздела, даже выключенного
 на копии, оставляла бы гостевые тексты дольше срока у всех остальных. Исключение
-одно: данные о проживании удаляются, только если в этом прогоне прошли три шага,
-снимающие ссылки на Stay (заявки, заказы, брони), — иначе Stay ждёт следующего
+одно: данные о проживании удаляются, только если в этом прогоне прошли четыре шага,
+снимающие ссылки на Stay (заявки, заказы, брони, жалобы), — иначе Stay ждёт следующего
 прогона. Отель с упавшим шагом считается упавшим (`tenants_failed`), и пульс
 прогона не ставится.
 """
@@ -58,7 +58,7 @@ ERR_CHANNEL_RETENTION_FAILED = "ERR-CHANNEL-004"
 GUEST_FILE_PURPOSES = (FilePurpose.GUEST_DOCUMENT, FilePurpose.REQUEST_PHOTO)
 
 # Шаги, снимающие ссылки на Stay: без них данные о проживании ждут.
-STAY_LINK_STEPS: Final = ("requests", "room_service_orders", "table_bookings")
+STAY_LINK_STEPS: Final = ("requests", "room_service_orders", "table_bookings", "complaints")
 
 _NO_MENTOR: Final = mentor_api.MentorRetentionStats(
     messages_deleted=0, summaries_cleared=0, ideas_deleted=0
@@ -134,6 +134,8 @@ class RetentionRunStats(NamedTuple):
     shift_tail_texts_cleared: int = 0
     # Составы «Урока дня» (spec 0114 §10) — шаг `mentor`, свой срок, 30 дней.
     mentor_lesson_days_deleted: int = 0
+    # Дела о жалобах с обнулёнными текстами и связью с гостем (spec 0119 §9) — 90 дней.
+    complaint_texts_cleared: int = 0
 
 
 class _Steps:
@@ -167,7 +169,7 @@ async def _rowcount(statement: Executable) -> int:
 async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRunStats:
     """Ретеншн одного тенанта: сообщения → вопросы без ответа → диалоги →
     тексты заявок → журнал → замечания → файлы → запросы АВР → тексты «Наставника» →
-    заказы в номер → брони столика → запросы из 3D-витрины → комментарии к оценкам →
+    заказы в номер → брони столика → запросы из 3D-витрины → комментарии к оценкам → жалобы →
     служебные записки → вопросы «Помощнику» без ответа → имена стёртых учёток →
     «Продажи» → данные о проживании → ответы анкет до заезда → приглашения к заезду.
 
@@ -283,6 +285,9 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         feedback_comments_cleared = await steps.run(
             "feedback", partial(feedback_api.clear_expired_comments, cutoff), 0
         )
+        complaint_texts_cleared = await steps.run(
+            "complaints", partial(feedback_api.clear_expired_texts, cutoff), 0
+        )
         # Отправленные — свой срок отеля от `sent_at` (spec 0077 §8), черновики — `cutoff`.
         memos_deleted = await steps.run(
             "memos", partial(memos_api.delete_expired_memos, drafts_before=cutoff), 0
@@ -397,4 +402,5 @@ async def enforce_tenant(tenant_id: uuid.UUID, cutoff: datetime) -> RetentionRun
         mentor_unanswered_deleted=mentor.unanswered_deleted,
         shift_tail_texts_cleared=tail_texts_cleared,
         mentor_lesson_days_deleted=mentor.lesson_days_deleted,
+        complaint_texts_cleared=complaint_texts_cleared,
     )

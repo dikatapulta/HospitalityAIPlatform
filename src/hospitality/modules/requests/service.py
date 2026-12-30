@@ -64,6 +64,8 @@ ERR_REQUESTS_DONE_WITHOUT_PAYMENT = "ERR-REQUESTS-006"
 ERR_REQUESTS_FOREIGN_SERVICE = "ERR-REQUESTS-007"
 ERR_REQUESTS_PAYMENT_NOT_APPLICABLE = "ERR-REQUESTS-008"
 ERR_REQUESTS_REOPEN_NOT_ALLOWED = "ERR-REQUESTS-009"
+# 010 — `photos.py`, 011 и 012 — пределы кабинета (`staff_portal/entry_limits.py`).
+ERR_REQUESTS_COMPLAINT_CARD = "ERR-REQUESTS-013"
 
 # Имя уникального индекса дневного номера (модель) — оно же опознаётся в тексте
 # IntegrityError при гонке присвоения. Число попыток пересчёта номера с запасом:
@@ -208,7 +210,12 @@ async def create_request(
     `ValueError` (ошибка вызывающего кода, не гостя); аргументы, а не поля
     схемы, по тому же доводу, что `stay_id`. Что квота у отеля есть и что штук
     не больше остатка, проверяет вызывающий — домен лишь хранит метку.
+
+    `origin = complaint` здесь — ERR-REQUESTS-013: карточку без дела было бы нечем
+    закрыть, её заводит только `open_complaint_card` (spec 0119 §3).
     """
+    if data.origin is ServiceRequestOrigin.COMPLAINT:
+        raise complaint_card_error()
     _ensure_quota_pair(quota_key, quota_units)
     if request_id is not None:
         existing = await _existing_request(request_id)
@@ -744,6 +751,9 @@ async def change_request_status(
     личности). Заявка другой службы — ERR-REQUESTS-007 (403) раньше проверки
     перехода: о чужой заявке отказ не рассказывает, в каком она статусе.
 
+    Карточка жалобы (`origin = complaint`) — ERR-REQUESTS-013: её двигает дело
+    (spec 0119 §3, `complaint_cards.py`).
+
     `only_from` — переход, только если статус сейчас ровно такой, иначе
     ERR-REQUESTS-003 (spec 0038 §4). Сверяется под той же блокировкой: из
     «гость отменяет невзятый заказ» и «сотрудник его берёт» выигрывает один —
@@ -783,12 +793,14 @@ async def _apply_status_change(
     acting_user: ActingUser | None = None,
     allowed_category_ids: Collection[uuid.UUID] | None = None,
     only_from: RequestStatus | None = None,
+    from_complaint: bool = False,
 ) -> tuple[ServiceRequest, RequestStatus]:
     """Тело `change_request_status` в сессии вызывающего: заявка и прежний статус.
 
     Транзакцию держит вызывающий: `change_request_status` и «Готово» с остатком
     (`remainder.py`, spec 0079 — вместе с новой заявкой). Контракт — докстринг
-    `change_request_status`.
+    `change_request_status`. `from_complaint` ставит только `complaint_cards.py`:
+    карточку жалобы двигает дело, остальным — ERR-REQUESTS-013.
     """
     # FOR UPDATE: конкурентная смена статуса той же заявки валидируется
     # по актуальному значению, а не по прочитанному до чужого commit'а.
@@ -796,6 +808,8 @@ async def _apply_status_change(
     # секунду до нажатия, прежняя служба уже не закроет.
     request = await _get_request_or_raise(session, request_id, for_update=True)
     _ensure_own_service(request, allowed_category_ids)
+    if not from_complaint:
+        ensure_not_complaint(request)
     old_status = request.status
     if new_status not in STATUS_TRANSITIONS[old_status] or (
         only_from is not None and old_status is not only_from
@@ -955,6 +969,7 @@ async def transfer_request(
     async with session_scope() as session:
         request = await _get_request_or_raise(session, request_id, for_update=True)
         _ensure_own_service(request, allowed_category_ids)
+        ensure_not_complaint(request)
         target = await session.get(RequestCategory, category_id)
         if target is None:
             raise AppError(
@@ -1028,6 +1043,21 @@ def _ensure_own_service(
         code=ERR_REQUESTS_FOREIGN_SERVICE,
         message="Service request belongs to a service outside the actor's services",
         status_code=403,
+    )
+
+
+def ensure_not_complaint(request: ServiceRequest) -> None:
+    """Действие очереди не применимо к карточке жалобы (spec 0119 §3) — ERR-REQUESTS-013."""
+    if request.origin is ServiceRequestOrigin.COMPLAINT:
+        logger.info("service_request_complaint_action_rejected", request_id=str(request.id))
+        raise complaint_card_error()
+
+
+def complaint_card_error() -> AppError:
+    return AppError(
+        code=ERR_REQUESTS_COMPLAINT_CARD,
+        message="A complaint card is managed only from its complaint",
+        status_code=409,
     )
 
 

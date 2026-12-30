@@ -21,6 +21,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from hospitality.platform.accounting_config import AccountingSettings
 from hospitality.platform.budget_config import BudgetSettings
 from hospitality.platform.cabinet_mark import CabinetMark, CabinetPhoneBackground
+from hospitality.platform.complaints_config import ComplaintsConfig
 from hospitality.platform.config_values import LOCAL_TIME_PATTERN
 from hospitality.platform.guest_chat_look import GuestChatLook
 from hospitality.platform.hotel_facts import HotelFact, ensure_valid_hotel_facts
@@ -333,6 +334,10 @@ class TenantConfig(RequestSettings):
     # «Разделах отеля»; подпись, запреты, образцы и контакт — менеджер (`review_replies_config.py`).
     # В профиле отеля поля нет — онбординг переносит блок (класс #177). Аддитивно → версия 1 (§6).
     review_replies: ReviewRepliesConfig = Field(default_factory=ReviewRepliesConfig)
+    # Жалобы гостей (spec 0119 §4): служба жалоб, входы гостя, места QR
+    # (`complaints_config.py`). Включает команда `tools/complaints.py`; в профиле отеля поля
+    # нет — онбординг переносит блок (класс #177). Аддитивно → версия 1 (§6).
+    complaints: ComplaintsConfig = Field(default_factory=ComplaintsConfig)
 
     @field_validator("cabinet_sections")
     @classmethod

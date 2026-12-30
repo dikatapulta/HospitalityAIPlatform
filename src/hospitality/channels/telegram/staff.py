@@ -117,6 +117,9 @@ _ERROR_HINTS = {
     requests_api.ERR_REQUESTS_REOPEN_NOT_ALLOWED: (
         "Эту заявку уже не вернуть в работу. Заведите новую."
     ),
+    requests_api.ERR_REQUESTS_COMPLAINT_CARD: (
+        "Это карточка жалобы — её ведут в кабинете, в разделе «Жалобы»."
+    ),
 }
 
 

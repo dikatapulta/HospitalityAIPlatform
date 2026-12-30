@@ -66,6 +66,7 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         "Заявки и оценки гостей",
         ("service_requests", "request_categories", "request_photos", "request_feedback"),
     ),
+    ("Жалобы гостей", ("complaints", "complaint_requests", "complaint_photos")),
     (
         "Заказы в номер",
         (

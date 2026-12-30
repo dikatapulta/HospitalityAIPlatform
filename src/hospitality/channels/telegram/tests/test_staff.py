@@ -551,6 +551,32 @@ async def test_callback_stale_button_toasts_without_chat_spam(demo_tenant: uuid.
     assert sender.sent == []
 
 
+async def test_complaint_card_is_not_moved_from_the_service_chat(demo_tenant: uuid.UUID) -> None:
+    """Spec 0119 §3: чат службы зовёт те же функции домена, что кабинет, — «Взять»
+    карточку жалобы не двигает, а нажавший узнаёт, куда идти."""
+    with tenant_context(demo_tenant):
+        category = await requests_api.create_category(
+            requests_api.RequestCategoryCreate(key="guest-relations", name="Работа с гостями")
+        )
+        card = await requests_api.open_complaint_card(
+            uuid.uuid4(),
+            category_id=category.id,
+            complaint_number=14,
+            room_number="305",
+            is_urgent=False,
+        )
+    data = keyboards.build_callback_data(card.id, keyboards.CallbackAction.START)
+
+    sender = await _run_with_sender(demo_tenant, _callback(data))
+    reply = await _run(demo_tenant, f"/start {card.daily_number}")
+
+    assert "в разделе «Жалобы»" in sender.toasts[0][1]
+    assert "в разделе «Жалобы»" in reply
+    with tenant_context(demo_tenant):
+        current = await requests_api.get_request(card.id)
+    assert current.status is requests_api.RequestStatus.NEW
+
+
 async def test_callback_unknown_payload_toasts_help(demo_tenant: uuid.UUID) -> None:
     """Кнопка с чужим/старым payload → вежливый тост, никаких переходов."""
     sender = await _run_with_sender(demo_tenant, _callback("who:knows:what"))

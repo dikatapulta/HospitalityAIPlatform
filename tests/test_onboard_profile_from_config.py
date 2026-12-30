@@ -70,6 +70,11 @@ _FULL: dict[str, Any] = {
     "mentor_welcome_pass_percent": 81,
     "ideas_enabled": True,
     "guest_feedback_enabled": True,
+    "complaints": {
+        "enabled": True,
+        "service_key": "guest-relations",
+        "places": [{"key": "lift", "names": {"en": "Lift"}}],
+    },
     "memos_enabled": True,
     "memo_templates": [{"key": "own", "title": "Свой", "body": "Прошу: …"}],
     "memo_retention_days": 1000,

@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime, timedelta
 
 from hospitality.modules.documents import api as documents_api
+from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.housekeeping import api as housekeeping_api
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.mentor import api as mentor_api
@@ -41,6 +42,7 @@ def snapshot_steps() -> tuple[tuple[str, SnapshotStep], ...]:
         ("housekeeping", housekeeping_api.clear_erased_staff_names),
         ("table_bookings", table_booking_api.clear_erased_staff_names),
         ("documents", documents_api.clear_erased_staff_names),
+        ("complaints", feedback_api.clear_erased_staff_names),
         ("staff_records", staff_erasure.clear_erased_staff_records),
         ("hotel_logins", staff_erasure.release_hotel_logins),
         ("mentor", mentor_api.delete_erased_staff_learning),

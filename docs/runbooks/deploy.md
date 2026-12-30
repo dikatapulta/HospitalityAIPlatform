@@ -449,6 +449,10 @@ Public (A7).
 `pilot-rc1` — рецепты в истории: `git show 3b97055f:docs/runbooks/deploy.md`. Новое
 исключение — таблицей и рецептом здесь, как прежде.
 
+| Миграция | Что мешает старому образу | Рецепт (staging; копию откатывают снимком базы) |
+|---|---|---|
+| `0166`, #1937 | Только если жалобы включали: заявки `origin = 'complaint'` и строки журнала `complaint_severity_changed` — старый код этих значений не знает, и «Очередь заявок» с «Журналом изменений» отвечают 500 | psql на staging — команда входа из [subject-requests.md](subject-requests.md) §2 (сами запросы оттуда не нужны). **До** подъёма старого образа: `UPDATE service_requests SET origin = 'escalation' WHERE origin = 'complaint';` и `DELETE FROM staff_action_log WHERE action = 'complaint_severity_changed';`. **После** возврата на новый: `UPDATE service_requests SET origin = 'complaint' WHERE id IN (SELECT card_request_id FROM complaints);` — иначе дело не сможет закрыть свою карточку |
+
 **Поле конфига тенанта** (#387). Образ с этой правкой (PR #693) читает конфиг с
 полями, которых не знает: пропускает их, в логе — WARNING
 `tenant_config_unknown_fields_ignored` с именами полей. Своей записью (сид на
