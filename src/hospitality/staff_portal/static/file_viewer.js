@@ -23,7 +23,9 @@
  *
  * Закрывают крестик, нажатие мимо фото, Esc и «Назад»: открытое окно — шаг в истории (канон —
  * team_list.js). Любой путь ведёт к событию close, уборка — только там. Страница под окном не
- * перезагружается: черновик и место прокрутки остаются.
+ * перезагружается: черновик и место прокрутки остаются. Место прокрутки окно помнит само и
+ * возвращает при закрытии: Safari после «Печати» сбрасывает его в начало — на бумаге карточки нет,
+ * и страница на время печати короче (#1927).
  */
 (function () {
   "use strict";
@@ -47,6 +49,7 @@
   var drawn = new Map(); // адрес листов → листы
   var file = null;
   var loading = null; // AbortController документа, который сейчас читается
+  var scrolled = 0; // место прокрутки страницы под окном, когда его открыли
 
   function show(text) {
     status.textContent = text;
@@ -129,6 +132,7 @@
       else download.removeAttribute("download");
       download.hidden = false;
     }
+    scrolled = window.scrollY;
     dialog.showModal();
     history.pushState({ fileViewer: true }, "");
     if (sheets) openSheets(sheets);
@@ -198,6 +202,7 @@
     show("");
     unzoom();
     if (isStep(history.state)) history.back();
+    if (window.scrollY !== scrolled) window.scrollTo(0, scrolled);
   });
 
   window.addEventListener("popstate", function () {

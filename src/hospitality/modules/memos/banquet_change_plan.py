@@ -206,8 +206,14 @@ async def plan_change(
         files = await attachment_rows(session, [memo.id for memo in places.values()])
         attached = {place: files[memo.id] for place, memo in places.items() if files[memo.id]}
         # Без блокировки черновиков автора: потолок — о месте на диске, а порядок блокировок здесь
-        # уже занят записками мероприятия.
-        size = sum(row.size_bytes for rows in attached.values() for row in rows)
+        # уже занят записками мероприятия. Файлы неотправленных черновиков уходят вместе с их
+        # отзывом (`banquet_changing.py`): их копии места не прибавляют.
+        size = sum(
+            row.size_bytes
+            for place, rows in attached.items()
+            if places[place].sent_at is not None
+            for row in rows
+        )
         await check_unsent_room(session, staff, size, lock=False)
     event = MarkEvent(
         id=banquet.id,

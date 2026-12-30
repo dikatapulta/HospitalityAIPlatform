@@ -307,6 +307,7 @@
 <script src="/staff/static/guest_undelivered.js?v={{ guest_undelivered_js_version }}" defer></script>
 {% endif %}
 {% block content %}{% endblock %}
+{% include "_print_hint.html" %}
 <footer class="page-foot">Что-то не работает? {% if problem_href %}<a href="{{ problem_href }}">Сообщить о проблеме</a> или напишите в поддержку кабинета:{% else %}Поддержка кабинета:{% endif %}
   <a href="mailto:{{ support_email }}">{{ support_email }}</a></footer>
 </main>

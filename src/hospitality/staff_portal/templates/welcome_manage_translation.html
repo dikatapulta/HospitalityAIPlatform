@@ -22,7 +22,7 @@
     <h2>Перевод тренинга на казахский</h2>
     <p class="tr-intro tr-no-print">{{ translation_intro }}</p>
     <p class="tr-summary">{{ summary }}</p>
-    <div class="tr-tools tr-no-print"><button type="button" id="tr-print" class="btn btn-outline">{{ texts.print }}</button></div>
+    <div class="tr-tools tr-no-print"><button type="button" id="tr-print" class="btn btn-outline" data-prints>{{ texts.print }}</button></div>
   </div>
   {% for unit in units %}
   <article class="tr-art{% if unit.state == 'partial' %} tr-no-print{% endif %}" id="tr-{{ unit.key }}" data-state="{{ unit.state }}">

@@ -59,7 +59,7 @@
     <div class="handover-manual" data-handover-manual-panel{% if not manual_only %} hidden{% endif %}>
       <p class="hint">Впишите суммы прямо в бланк — итоги и проверки посчитаются сами. Суммы — числом, например 484667,19, или сложением, как в Excel: 100+37. Имена — внизу, в «Подписях».</p>
       <div class="handover-actions">
-        <button type="button" class="btn btn-primary" data-handover-print>Печать</button>
+        <button type="button" class="btn btn-primary" data-handover-print data-prints>Печать</button>
         <button type="button" class="btn btn-secondary" data-handover-clear>Очистить</button>
       </div>
     </div>
@@ -96,7 +96,7 @@
       </div>
       {% endfor %}
       <div class="handover-actions">
-        <button type="button" class="btn btn-primary" data-handover-print>Печать</button>
+        <button type="button" class="btn btn-primary" data-handover-print data-prints>Печать</button>
         <button type="button" class="btn btn-quiet" disabled>Подписать <span class="badge">скоро</span></button>
       </div>
     </div>

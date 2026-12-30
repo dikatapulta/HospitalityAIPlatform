@@ -33,7 +33,7 @@
     <button type="submit" class="btn btn-quiet">Показать</button>
   </form>
   {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
-  <p><button type="button" class="btn btn-primary" id="report-print">Распечатать или сохранить в PDF</button></p>
+  <p><button type="button" class="btn btn-primary" id="report-print" data-prints>Распечатать или сохранить в PDF</button></p>
 </div>
 <p class="report-range"><b>{{ range_label }}</b> · <span class="report-prev">серым — {{ previous_label }}</span></p>
 

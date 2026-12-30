@@ -29,6 +29,7 @@ from hospitality.platform.config import (
     load_tenant_config,
     store_tenant_config,
 )
+from hospitality.platform.memo_routes_config import MemoRouteKind
 from hospitality.platform.models import StaffAction, StaffActionLog, StaffRole, TenantMembership
 from hospitality.shared.db import platform_session_scope, session_scope
 from hospitality.shared.tenancy import tenant_context
@@ -129,12 +130,28 @@ def _settings(desk: Desk, **changes: object) -> dict[str, Any]:
             _step("Авансовый отчёт", ids["signer"]),
         ],
         "invoice": [_step("Безналичные платежи", ids["signer"], document="payment_order")],
+        "seen": [],
         "password": PASSWORD,
         **changes,
     }
 
 
+async def seen_steps(tenant_id: uuid.UUID) -> list[str]:
+    """Ключи шагов обеих цепочек — что страница, открытая сейчас, прислала бы в `seen`."""
+    chains = (await _config(tenant_id)).memo_execution_chains
+    return [step.key for step in (*chains.cash, *chains.invoice)]
+
+
+async def seen_payouts(tenant_id: uuid.UUID) -> list[str]:
+    """Ключи порядков выплат и их цепочки — что прислала бы страница выплат, открытая сейчас."""
+    config = await _config(tenant_id)
+    routes = [route.key for route in config.memo_routes if route.kind is MemoRouteKind.PAYOUT]
+    return [*routes, *(step.key for step in config.memo_execution_chains.payroll)]
+
+
 async def _saved(desk: Desk, who: str = "stranger", **changes: object) -> dict[str, list[str]]:
+    """Сохранить со страницы, открытой только что: `seen` — нынешние ключи, если не дан свой."""
+    changes.setdefault("seen", await seen_steps(desk.hotel.tenant_id))
     done = await desk[who].post(ROUTES, json=_settings(desk, **changes), headers=SAME_ORIGIN)
     assert done.status_code == 200, done.text
     keys: dict[str, list[str]] = done.json()
@@ -246,7 +263,8 @@ async def test_manager_sets_the_route(desk: Desk) -> None:
     await _approved(desk)
     cash = [_step("Касса", desk.ids["signer"], document="cash_order", key=keys["cash"][0])]
     invoice = [{**_settings(desk)["invoice"][0], "key": keys["invoice"][0]}]
-    busy = await _refused(me, _settings(desk, cash=cash, invoice=invoice))
+    seen = [*keys["cash"], *keys["invoice"]]
+    busy = await _refused(me, _settings(desk, cash=cash, invoice=invoice, seen=seen))
     assert busy == {"field": keys["cash"][1], "reason": "step_in_use", "count": 1}
 
 
