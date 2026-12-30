@@ -10,7 +10,6 @@ from __future__ import annotations
 import html
 import re
 import uuid
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -226,9 +225,7 @@ async def test_hotel_choice_leads_a_newcomer_to_the_training(
 # ---------------------------------------------------------------------------
 
 
-def _between(
-    monkeypatch: pytest.MonkeyPatch, name: str, text: str
-) -> Callable[..., Awaitable[Any]]:
+def _between(monkeypatch: pytest.MonkeyPatch, name: str, text: str) -> None:
     """Подменить чтение модуля: перед ним (`read_welcome_step`) или после (`finish_…`)
     загружается новая редакция — как менеджер, нажавший «Загрузить» в то же мгновение."""
     original = getattr(mentor_api, name)
@@ -242,7 +239,6 @@ def _between(
         return await mentor_api.read_welcome(args[0])
 
     monkeypatch.setattr(mentor_api, name, replaced)
-    return original
 
 
 async def test_step_that_came_with_a_new_edition_mid_page_is_the_list(
