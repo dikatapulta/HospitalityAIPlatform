@@ -18,8 +18,11 @@
 по печати. Запуск ПЛАТНЫЙ (21 ход модели гостя на повтор), только с согласия
 основателя (CLAUDE.md); Postgres и ключ — как у bakeoff:
 
-    python -m hospitality.ai.evals.request_reminder [--repeat N] [--only вид,...] [модель ...]
+    python -m hospitality.ai.evals.request_reminder [--repeat N] [--only вид,...] \
+        [--complaints] [модель ...]
 
+`--complaints` — тот же прогон у отеля с жалобами в чате (spec 0119 §5): недовольное «я второй
+раз прошу!» там вправе стать делом с просьбой позвать человека вместо эскалации.
 `--only manager,absent` — повтор только названных видов (повторный прогон
 упавших ячеек дешевле полного).
 """
@@ -30,12 +33,14 @@ import asyncio
 import os
 import re
 import sys
+import uuid
 from dataclasses import dataclass
 from typing import Literal
 
 from hospitality.ai import orchestrator
 from hospitality.ai.escalation import EscalationReason
-from hospitality.ai.evals.bakeoff import _build_candidates, _ensure_eval_tenant, _eval_tenant_id
+from hospitality.ai.evals.bakeoff import _build_candidates
+from hospitality.ai.evals.complaints import eval_hotel, guest_message
 from hospitality.ai.gateway.api import LlmProvider
 from hospitality.ai.tools.base import ActiveRequest
 from hospitality.modules.requests import api as requests_api
@@ -124,7 +129,7 @@ def _check(
         turn.escalation is not None
         and turn.escalation.reason is EscalationReason.GUEST_REQUESTED_STAFF
     )
-    if scenario.kind == "manager" and not escalated:
+    if scenario.kind == "manager" and turn.complaint_id is None and not escalated:
         return False, f"эскалации НЕТ (kind={turn.kind.value}): {reply[:90]!r}"
     if scenario.kind != "manager" and escalated:
         return False, f"лишняя эскалация: {reply[:90]!r}"
@@ -138,8 +143,10 @@ def _check(
     return True, f"[напоминаний {reminded}, {turn.kind.value}] {reply}"
 
 
-async def _run_one(provider: LlmProvider, scenario: Scenario) -> tuple[bool, str]:
-    with tenant_context(await _eval_tenant_id()):
+async def _run_one(
+    provider: LlmProvider, scenario: Scenario, tenant_id: uuid.UUID
+) -> tuple[bool, str]:
+    with tenant_context(tenant_id):
         request = await _open_towels_request(scenario.language)
         snapshot = ActiveRequest(
             id=request.id,
@@ -149,7 +156,10 @@ async def _run_one(provider: LlmProvider, scenario: Scenario) -> tuple[bool, str
             room_number=request.room_number,
         )
         turn = await orchestrator.handle_message(
-            message=scenario.message, active_requests=[snapshot], provider=provider
+            message=scenario.message,
+            active_requests=[snapshot],
+            guest_message=guest_message(scenario.message),
+            provider=provider,
         )
         reminded = (await requests_api.get_request(request.id)).guest_reminder_count
         # Не копить открытые заявки в eval-тенанте: следующий прогон их не видит,
@@ -162,13 +172,15 @@ async def _run_one(provider: LlmProvider, scenario: Scenario) -> tuple[bool, str
     return _check(scenario, turn, reminded)
 
 
-async def run(models: list[str], repeat: int, only: frozenset[str] = frozenset()) -> None:
+async def run(
+    models: list[str], repeat: int, only: frozenset[str] = frozenset(), complaints: bool = False
+) -> None:
     providers = _build_candidates(models)
     if not providers:
         print("Ни один кандидат не собран — причины выше.")
         return
     _enable_requests()
-    await _ensure_eval_tenant()
+    tenant_id = await eval_hotel(complaints)
     failures = 0
     for model, provider in providers.items():
         print(f"\n===== {model}, повторов: {repeat} =====")
@@ -177,7 +189,7 @@ async def run(models: list[str], repeat: int, only: frozenset[str] = frozenset()
                 continue
             for _ in range(repeat):
                 try:
-                    ok, detail = await _run_one(provider, scenario)
+                    ok, detail = await _run_one(provider, scenario, tenant_id)
                 except AppError as error:
                     ok, detail = False, f"ERROR {error.code}: {error.message}"
                 failures += not ok
@@ -187,8 +199,9 @@ async def run(models: list[str], repeat: int, only: frozenset[str] = frozenset()
         sys.exit(1)
 
 
-def _parse(argv: list[str]) -> tuple[list[str], int, frozenset[str]]:
-    repeat, only = 1, frozenset[str]()
+def _parse(argv: list[str]) -> tuple[list[str], int, frozenset[str], bool]:
+    repeat, only, complaints = 1, frozenset[str](), "--complaints" in argv
+    argv = [argument for argument in argv if argument != "--complaints"]
     if "--repeat" in argv:
         index = argv.index("--repeat")
         repeat = int(argv[index + 1])
@@ -197,7 +210,7 @@ def _parse(argv: list[str]) -> tuple[list[str], int, frozenset[str]]:
         index = argv.index("--only")
         only = frozenset(argv[index + 1].split(","))
         argv = argv[:index] + argv[index + 2 :]
-    return argv or [get_settings().llm_model], repeat, only
+    return argv or [get_settings().llm_model], repeat, only, complaints
 
 
 if __name__ == "__main__":

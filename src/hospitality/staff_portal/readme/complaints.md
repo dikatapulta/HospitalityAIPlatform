@@ -23,5 +23,9 @@
 итог — ни в лог, ни в ответ «Записать»; открытие дела и фото — строки `staff.complaint_opened` и
 `staff.complaint_photo_read` с id.
 
+В деле, кроме привязанных заявок, — «Другие заявки гостя»: заявки того же диалога, которые с жалобой не связаны (#1939).
+Диалог, где жалуются на сотрудника или на ресепшен, закрывает ресепшену `conversations.py`
+([requests.md](requests.md)).
+
 Тесты — `tests/test_complaints.py` (права, форма), `test_complaint_case.py` (дело), `test_complaint_cards.py` (очередь,
-«Обзор», сводка), отель для них — `complaint_desk.py`; в браузере — `tests/browser/test_complaints.py` (360 px и компьютер).
+«Обзор», сводка), `test_complaint_dialogs.py` («Диалоги» и другие заявки), отель для них — `complaint_desk.py`; в браузере — `tests/browser/test_complaints.py` (360 px и компьютер).

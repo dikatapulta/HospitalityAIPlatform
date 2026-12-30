@@ -252,6 +252,7 @@ async def case_context(
         ),
         "request_max": SUMMARY_MAX_LENGTH,
         "guest_answer": ANSWER_LABELS[answered] if answered is not None else None,
+        "asked_in_chat": case.source is Source.GUEST_CHAT,
         # Ответ вносит сотрудник, пока гость не ответил сам; «не ответил» поменять можно.
         "answers": (
             [

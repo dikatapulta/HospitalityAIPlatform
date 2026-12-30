@@ -428,6 +428,7 @@ best-effort: это удобство, а не инвариант, и их пот
 | `staff_pick.py` | Кандидаты неоднозначного `#N`: текст списка, кнопки, разбор записи ответа — команда и примечание (spec 0021 П-2 п.5, #83) |
 | `staff_cancel.py` | Отмена из staff-чата: тексты вопроса и подсказки, смена кнопок на список причин и обратно, строка «Причина: …» (spec 0057 §2) |
 | `routing.py` | Адресат staff-сообщения: категория заявки → чат службы → дефолтный чат, лог маршрутизации (spec 0026); общий для подписчиков и напоминаний |
+| `complaint_question.py` | Подписчик `complaint.resolved`: «Сейчас всё хорошо?» гостю после итога жалобы ([spec 0119](../../../../docs/specs/0119-guest-complaints.md) §5) — в Telegram сообщением с двумя кнопками (`cmp:<uuid>:yes\|no`), в веб-чат строкой `messages` с карточкой дела в `request_id`; ключ — на каждый итог свой. Гость выехал, диалога нет, WhatsApp — не спрашиваем (`complaint_question_skipped`, `reason`). `handle_answer_button` — нажатие: запись ответа (`common/complaint_question.py`), реплика, кнопки убираются |
 | `reopen_notice.py` | Подписчик `request.status_changed` (`done → in_progress`): поправка гостю, получившему «выполнена» перед возвратом в работу (spec 0080 §4) |
 | `guest_delivery.py` | `deliver_to_guest` — одна точка доставки уведомления гостю для `notifications.py` и `reopen_notice.py`: telegram — `send_message`, канал с push'ем — `channels/common/guest_push.py` (WhatsApp, spec 0102 §4), web — запись исходящего под poll. Не дошло — предупреждение «⚠️ гостю не ушло» в чат службы заявки, один раз на ключ, причина — `UndeliveredReason`; чата службы нет — строка плашки кабинета (`common/undelivered.py`, #1571); дошло по push-каналу — плашки заявки сняты |
 | `guest_fallback.py` | Резерв на сбой перевода итога и поправки гостю: тот же текст на казахском, русском и английском (`trilingual`, #1689); пара у каждого русского шаблона — тест `test_guest_fallback.py` |
@@ -510,7 +511,8 @@ best-effort: это удобство, а не инвариант, и их пот
 уведомление службе; `request.status_changed` → итог гостю при `done`/`cancelled`
 (кроме отмены самим гостем) и «Гость отменил заявку» в staff-чат при
 `cancelled` + `initiator=guest` (spec 0025), а при `done → in_progress` — поправка
-гостю (`reopen_notice.py`, spec 0080 §4); `conversation.escalated` →
+гостю (`reopen_notice.py`, spec 0080 §4); `complaint.resolved` → вопрос гостю
+(`complaint_question.py`, spec 0119 §5); `conversation.escalated` →
 эскалация в staff-чат (своё же событие: публикация — вебхук-процесс,
 доставка — воркер); `telegram_reply.undelivered` (`redelivery.py`, issue #209) →
 дожим ответа в чат (гостю или персоналу) — тоже своё же событие с той же

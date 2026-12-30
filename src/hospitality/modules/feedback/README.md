@@ -28,6 +28,9 @@
 | `complaint_card.py` | Карточка дела: дозавести после сбоя, заменить срочной, закрыть |
 | `complaint_work.py` | Сотрудник ведёт дело: взять, править, закрыть, отменить; ответ гостя; `link_request` |
 | `complaint_read.py`, `complaint_report.py` | Дело, список и фото; дела по карточкам очереди; счёт для сводки дня; отчёт месяца |
+| `complaint_photos.py` | Фото при деле: до трёх; в открытое дело диалога; какие файлы уже при делах |
+| `complaint_dialog.py` | Диалоги, закрытые ресепшену; вопрос гостю после итога и где под ним нужны кнопки |
+| `complaint_translation.py` | Что переводить для персонала и куда записать (модель зовёт `ai/`) |
 | `complaint_access.py` | Кто читает дела; коды ошибок |
 | `complaint_upkeep.py` | Срок текстов (90 дней) и имя стёртой учётки |
 | `complaint_schemas.py`, `events.py`, `severity.py` | Схемы дела; события; тяжесть по причине и словам |
@@ -89,12 +92,23 @@
 - `count_complaints(*, start, end)` — дела за окно без отменённых и сколько не закрыто сейчас: сводка
   считает дела, а у ставшего серьёзным карточек две.
 
+- `hidden_conversation_ids(*, by)` — диалоги, которых сотрудник в «Диалогах» не видит: хоть одно
+  сообщение дела — о сотруднике или о ресепшене (`hides_conversation`), либо такова его нынешняя
+  причина или служба. Читателю дел — пусто.
+- `question_after_outcome(complaint_id)` — вопрос «Сейчас всё хорошо?» или `None` (спрашивать поздно
+  или некого); `questions_awaiting_answer(card_ids, *, stay_id)` — под какими сообщениями ещё нужны
+  кнопки. Для каналов, без слов гостя.
+- `add_complaint_photos`, `add_photo_to_open_complaint(conversation_id, file_id, *, since)`,
+  `complaint_photo_ids` — фото гостя при деле.
+- `text_to_translate(complaint_id)`, `save_translation(complaint_id, *, source, translation)` — перевод
+  для персонала; гость успел дописать — перевод не пишется.
+
 `wants_person` — гость просит, чтобы к нему подошли: карточка срочная и говорит это в тексте; ставит
 любое сообщение дела, снимает итог.
 
 **Право** — `reads_complaints`: менеджер или сотрудник службы жалоб; ресепшен — нет. Отказ — 404
-ERR-COMPLAINT-002, как у несуществующего дела. Чтения без `by` в API нет: новый
-читатель обязан передать, кто он. Право и работа с открытыми делами не зависят от `enabled`:
+ERR-COMPLAINT-002, как у несуществующего дела. Чтения дела без `by` в API нет: новый
+читатель обязан передать, кто он. Исключение — текст на перевод: его берёт код платформы. Право и работа с открытыми делами не зависят от `enabled`:
 карточку жалобы очередь закрыть не может.
 
 **Тяжесть** решает `severity.py`: причина или слово по границам слова («посуда» — не «суд»);
@@ -106,7 +120,7 @@ ERR-COMPLAINT-002, как у несуществующего дела. Чтени
 ## Конфигурация
 
 `TenantConfig.complaints` (`platform/complaints_config.py`): `enabled`, `service_key`, входы гостя
-`chat_enabled` и `form_enabled` (их читают PR 3 и 4 серии), `places`. Включает
+`chat_enabled` (читает `ai/orchestrator.py`) и `form_enabled` (PR 4 серии), `places`. Включает
 `tools/complaints.py`. Выключены — палец вниз заводит прежнюю карточку.
 
 `TenantConfig.guest_feedback_enabled` (умолчание `false`): выключено — маршруты 404, виджета
@@ -116,7 +130,8 @@ ERR-COMPLAINT-002, как у несуществующего дела. Чтени
 ## События
 
 Оценка событий не публикует. Дело — `complaint.opened` (заведено или гость дописал: перевод
-устарел) и `complaint.resolved` (пора спросить гостя), только id. Подписчики — PR 3 серии.
+устарел — `ai/complaint_translation.py`) и `complaint.resolved` (пора спросить гостя —
+`channels/telegram/complaint_question.py`), только id.
 Карточка — заявка, её события публикует `requests`.
 
 ## Таблицы
@@ -130,7 +145,7 @@ ERR-COMPLAINT-002, как у несуществующего дела. Чтени
 Миграция 0166: `complaints` (номер сквозной в отеле, `UNIQUE (tenant_id, client_key)`;
 `card_request_id` — нынешняя карточка, `card_created`, `replaced_card_id` — незаконченная смена),
 `complaint_requests` — заявки при деле, `complaint_photos` — фото (узел файлов, `request_photo`).
-Миграция 0167 — `complaints.wants_person`.
+Миграция 0167 — `complaints.wants_person`, 0168 — `complaints.hides_conversation`.
 
 Миграцией 0068 — ещё `messages.request_id` (канал, `channels/common`): итог заявки, под
 которым веб-чат ставит кнопки. ПД — строка [PII_REGISTRY](../../../../docs/PII_REGISTRY.md):

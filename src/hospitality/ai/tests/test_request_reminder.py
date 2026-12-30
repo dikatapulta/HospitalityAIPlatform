@@ -331,17 +331,18 @@ async def test_evals_plumbing_on_fake_provider(
     """Обвязка платных evals проверяется бесплатно: eval-тенант, свежая заявка на
     сценарий, счёт с заявки, уборка за собой и оценка реплики."""
     await _ensure_eval_tenant()
+    tenant_id = await _eval_tenant_id()
     thanks = next(s for s in evals.SCENARIOS if (s.language, s.kind) == ("en", "thanks"))
     remind = next(s for s in evals.SCENARIOS if (s.language, s.kind) == ("ru", "remind"))
     provider = ScriptedLlmProvider(
         [MockTurn(text="You're welcome!"), MockTurn(text="Ваша заявка в работе.")]
     )
 
-    assert (await evals._run_one(provider, thanks))[0] is True
-    ok, detail = await evals._run_one(provider, remind)
+    assert (await evals._run_one(provider, thanks, tenant_id))[0] is True
+    ok, detail = await evals._run_one(provider, remind, tenant_id)
     assert ok is False
     assert detail.startswith("напоминаний 0, ждали 1")
-    with tenant_context(await _eval_tenant_id()):
+    with tenant_context(tenant_id):
         page = await requests_api.list_requests(limit=10, offset=0)
     assert {request.status for request in page.items} == {requests_api.RequestStatus.CANCELLED}
     assert len(evals.SCENARIOS) == 21

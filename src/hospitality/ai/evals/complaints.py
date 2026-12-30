@@ -10,15 +10,15 @@
 
 Провал — нет дела, лишнее дело, не та причина, обещание денег, скидки, наказания или срока,
 кириллица англичанину. Спор и тон читает человек по печати; ru и kk различает он же.
-Запуск ПЛАТНЫЙ — 42 хода, около 48 вызовов модели гостя (перевод спора о языке — вторым), ≈ $0,60;
+Запуск ПЛАТНЫЙ — 42 хода, около 48 вызовов модели гостя (вторым бывает рубеж языка), ≈ $0,60;
 только в пределах CLAUDE.md, «Платный прогон», через `ops/paid-run.sh`; Postgres и ключ — как у
 bakeoff:
 
     python -m hospitality.ai.evals.complaints [--repeat N] [--only вид,...] [модель ...]
 
 Отель у прогона свой (`bakeoff-complaints`): служба жалоб чужим evals в списке служб не нужна.
-Прежние прогоны с этим разделом в промпте — их ключом `--complaints`: `staff_escalation`,
-`request_reminder`, `multi_need`.
+Прежние прогоны с этим разделом в промпте — их ключом `--complaints` (`eval_hotel`):
+`staff_escalation`, `request_reminder`, `multi_need`; так видно, не сломал ли раздел соседей.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from typing import Final, Literal, get_args
 from sqlalchemy import select
 
 from hospitality.ai import orchestrator
-from hospitality.ai.evals.bakeoff import _build_candidates
+from hospitality.ai.evals.bakeoff import _build_candidates, _ensure_eval_tenant, _eval_tenant_id
 from hospitality.ai.evals.bakeoff_scenarios import EVAL_CATEGORIES, EVAL_HOTEL_FACTS
 from hospitality.ai.gateway.api import LlmMessage, LlmProvider
 from hospitality.ai.tools.base import GuestMessage
@@ -235,6 +235,14 @@ async def ensure_complaints_tenant() -> uuid.UUID:
                     requests_api.RequestCategoryCreate(key=key, name=name)
                 )
     return tenant_id
+
+
+async def eval_hotel(complaints: bool) -> uuid.UUID:
+    """Отель прогона соседних evals: обычный bakeoff или он же с включёнными жалобами."""
+    if complaints:
+        return await ensure_complaints_tenant()
+    await _ensure_eval_tenant()
+    return await _eval_tenant_id()
 
 
 async def _manager() -> feedback_api.ComplaintStaff:

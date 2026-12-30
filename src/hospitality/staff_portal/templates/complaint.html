@@ -75,7 +75,7 @@
       <h2 class="section-title" id="complaint-answer-title">Сейчас всё хорошо?</h2>
       {% if guest_answer %}<p>{{ guest_answer }}</p>{% endif %}
       {% if answers %}
-      <p class="hint">Спросите гостя и отметьте ответ. «Нет, не решено» откроет дело заново, и его сразу услышит менеджер</p>
+      <p class="hint">{% if asked_in_chat %}Если гость ещё в отеле, бот спросит его в чате сам. Ответил вам лично — отметьте здесь.{% else %}Спросите гостя и отметьте ответ.{% endif %} «Нет, не решено» откроет дело заново, и его сразу услышит менеджер</p>
       <div class="complaint-answers">
         {% for item in answers %}
         <form data-action="answer"{% if item.reopens %} data-confirm="Открыть дело заново? Его сразу услышат служба жалоб и менеджер."{% endif %}><input type="hidden" name="answer" value="{{ item.key }}"><button type="submit" class="btn btn-secondary">{{ item.title }}</button></form>
