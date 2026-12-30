@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.tests.conftest import Hotel, act
@@ -38,10 +37,9 @@ from hospitality.platform.memo_routes_config import (
     MemoRouteKind,
     MemoRouteStep,
 )
-from hospitality.platform.models import StaffAction, StaffActionLog
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import deactivate_member
-from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.tenancy import tenant_context
 
@@ -134,7 +132,7 @@ def hotel_free_ids() -> list[uuid.UUID]:
 
 
 async def test_manager_saves_the_route_and_keeps_the_keys(hotel: Hotel) -> None:
-    """Первое сохранение выдаёт ключи, повторное их бережёт; строка журнала — на каждое."""
+    """Первое сохранение выдаёт ключи, повторное их бережёт."""
     await set_up(hotel, memo_routes=(), memo_execution_chains=ExecutionChains())
     await _save(
         hotel,
@@ -172,10 +170,6 @@ async def test_manager_saves_the_route_and_keeps_the_keys(hotel: Hotel) -> None:
     assert second.memo_routes[0].key == saved.key
     assert second.memo_execution_chains.cash[0].key == kassa.key
     assert second.memo_execution_chains.cash[1].key not in (kassa.key, report.key)
-    with tenant_context(hotel.tenant_id):
-        async with session_scope() as session:
-            actions = list(await session.scalars(select(StaffActionLog.action)))
-    assert actions.count(StaffAction.MEMO_ROUTES_SAVED) == 2
 
 
 async def test_manager_does_not_add_himself(hotel: Hotel) -> None:

@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.tests import payment
@@ -36,10 +35,9 @@ from hospitality.platform.memo_routes_config import (
     MemoRoute,
     MemoRouteStep,
 )
-from hospitality.platform.models import StaffAction, StaffActionLog
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import deactivate_member
-from hospitality.shared.db import platform_session_scope, session_scope
+from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.tenancy import tenant_context
 
@@ -162,12 +160,9 @@ async def test_manager_saves_every_route_and_keeps_the_keys(hotel: Hotel) -> Non
     )
     with tenant_context(hotel.tenant_id):
         await memos_api.save_payment_route(hotel.author, money)
-        async with session_scope() as session:
-            actions = list(await session.scalars(select(StaffActionLog.action)))
     after = await _config(hotel)
     assert after.memo_routes[1:] == again
     assert after.memo_execution_chains.payroll == chains.payroll
-    assert actions.count(StaffAction.MEMO_ROUTES_SAVED) == 3
     # Все порядки можно убрать: цепочка остаётся ждать следующих.
     with tenant_context(hotel.tenant_id):
         settings = memos_api.PayoutRoutesInput(routes=(), payroll=_steps(*chains.payroll))

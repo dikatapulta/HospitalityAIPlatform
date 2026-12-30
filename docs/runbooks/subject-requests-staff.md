@@ -186,12 +186,17 @@ COMMIT;
 ```
 
 `IS NOT NULL` — обезличенное проходом (§7) имя не возвращается.
-Подписи служебных записок — тоже снимок ([spec 0077](../specs/0077-staff-memos.md) §5.1); в хэш
-содержимого он не входит, исправление доказательств не ломает:
+Подписи служебных записок, отметки исполнения и изменения банкетов — тоже снимок
+([spec 0077](../specs/0077-staff-memos.md) §5.1); в хэш содержимого он не входит, исправление
+доказательств не ломает. Другие колонки этих строк база править не даёт (миграция 0165):
 
 ```sql
 UPDATE memo_signatures SET signer_name = '<верное имя>'
 WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>' AND signer_name IS NOT NULL;
+UPDATE memo_executions SET signer_name = '<верное имя>'
+WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>';
+UPDATE memo_banquet_changes SET signer_name = '<верное имя>'
+WHERE tenant_id = '<tenant_id>' AND user_id = '<user_id>';
 ```
 Логин не меняется ([spec 0037](../specs/0037-staff-hotel-login.md) §2). Должность (`job_title`, выборка §2)
 правит и убирает менеджер: «Сотрудники» → «Изменить».

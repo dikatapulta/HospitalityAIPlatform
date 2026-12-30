@@ -392,6 +392,23 @@ def test_auto_checkout_row_is_signed_automatic_not_no_login() -> None:
     }
 
 
+def test_memo_routes_row_without_a_person_says_what_changed() -> None:
+    """Порядки записок (#1917): смена без людей — текстом строки; старая строка без «было → стало»
+    и строка обезличенной учётки — прочерк."""
+    today = datetime.now(UTC).date()
+    row = StaffActionRead(
+        action=StaffAction.MEMO_ROUTES_SAVED,
+        subject_name_to="Выплата «Бонусы» — заготовка текста",
+        occurred_at=datetime.now(UTC),
+        actor_login="BOSS",
+    )
+    assert changes.subject_label(row, today) == "Выплата «Бонусы» — заготовка текста"
+    empty = row.model_copy(update={"subject_name_to": None})
+    assert changes.subject_label(empty, today) == "—"
+    erased = empty.model_copy(update={"subject_user_id": uuid.uuid4()})
+    assert changes.subject_label(erased, today) == "—"
+
+
 def test_sales_export_row_shows_its_size_without_contents() -> None:
     """Журнал выгрузок «Продаж» (spec 0108 §3): «Что» — сколько строк, содержимого нет."""
     row = StaffActionRead(

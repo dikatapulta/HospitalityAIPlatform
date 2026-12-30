@@ -12,6 +12,7 @@ F811 отключён на файл: фикстуры реимпортирова
 
 from __future__ import annotations
 
+import html
 import re
 import uuid
 from collections.abc import Mapping
@@ -37,6 +38,7 @@ from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_memos_attachments_paper import PDF
 from hospitality.staff_portal.tests.test_memos_screens import (
     API,
+    HOME,
     MEMOS,
     SAME_ORIGIN,
     RecordingPush,
@@ -229,7 +231,16 @@ async def test_manager_sets_the_route(desk: Desk) -> None:
     with tenant_context(desk.hotel.tenant_id):
         async with session_scope() as session:
             actions = list(await session.scalars(select(StaffActionLog.action)))
-    assert actions == [StaffAction.MEMO_ROUTES_SAVED]
+    assert actions == [StaffAction.MEMO_ROUTES_SAVED] * 3  # подпись, наличные, счёт
+    journal = html.unescape((await me.get(f"{HOME}/changes")).text)
+    for line in (
+        "Дана Главбух: нет → Денежная записка — 1. Главный бухгалтер",
+        "Марат Кассир: нет → Исполнение «Наличные» — 1. Касса (расходный кассовый ордер), "
+        "2. Авансовый отчёт",
+        "Марат Кассир: нет → Исполнение «Счёт на оплату» — 1. Безналичные платежи "
+        "(платёжное поручение)",
+    ):
+        assert line in journal
 
     # Записка ждёт авансового отчёта — убрать его нельзя: отказ называет шаг и сколько их.
     await _approved(desk)

@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select, text, update
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.execution_models import MemoExecution
 from hospitality.modules.memos.models import Memo
-from hospitality.modules.memos.tests.conftest import Hotel, act, make_hotel
+from hospitality.modules.memos.tests.conftest import Hotel, act, guards_off, make_hotel
 from hospitality.modules.memos.tests.payment import (
     INVOICE,
     SIGN,
@@ -369,7 +369,7 @@ async def test_edited_history_is_seen(hotel: Hotel) -> None:
 
     async def change(statement: object) -> memos_api.ExecutionRead:
         with tenant_context(hotel.tenant_id):
-            async with session_scope() as session:
+            async with guards_off(), session_scope() as session:
                 await session.execute(statement)  # type: ignore[call-overload]
         return await execution(hotel, memo_id)
 
@@ -388,7 +388,7 @@ async def test_deleted_last_mark_is_seen(hotel: Hotel) -> None:
     memo_id = await approved(hotel)
     await mark(hotel, hotel.outsider, memo_id, PAID)
     with tenant_context(hotel.tenant_id):
-        async with session_scope() as session:
+        async with guards_off(), session_scope() as session:
             await session.execute(delete(MemoExecution))
     assert (await execution(hotel, memo_id)).intact is False
 

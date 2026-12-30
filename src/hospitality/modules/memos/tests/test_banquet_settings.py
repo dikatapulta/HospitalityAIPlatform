@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.modules.memos.tests import banquet, payment, payout
@@ -28,10 +27,8 @@ from hospitality.platform.memo_routes_config import (
     MemoRouteKind,
     MemoRouteStep,
 )
-from hospitality.platform.models import StaffAction, StaffActionLog
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_team import deactivate_member
-from hospitality.shared.db import session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.shared.tenancy import tenant_context
 
@@ -120,12 +117,9 @@ async def test_cards_leave_each_other_alone(hotel: Hotel) -> None:
                 invoice=steps(*chains.invoice),
             ),
         )
-        async with session_scope() as session:
-            actions = list(await session.scalars(select(StaffActionLog.action)))
     after = await config_of(hotel)
     assert after.memo_routes[1:] == again.memo_routes[3:]
     assert after.memo_banquets == again.memo_banquets
-    assert actions.count(StaffAction.MEMO_ROUTES_SAVED) == 4
 
 
 async def test_manager_does_not_put_himself(hotel: Hotel) -> None:
