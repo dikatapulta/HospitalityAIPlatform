@@ -28,7 +28,7 @@
 | `complaint_card.py` | Карточка дела: дозавести после сбоя, заменить срочной, закрыть |
 | `complaint_work.py` | Сотрудник ведёт дело: взять, править, закрыть, отменить; ответ гостя; `link_request` |
 | `complaint_read.py`, `complaint_report.py` | Дело, список и фото; дела по карточкам очереди; счёт для сводки дня; отчёт месяца |
-| `complaint_photos.py` | Фото при деле: до трёх; в открытое дело диалога; какие файлы уже при делах |
+| `complaint_photos.py` | Фото при деле: до трёх; открытое дело диалога для фото; какие файлы уже при делах |
 | `complaint_dialog.py` | Диалоги, закрытые ресепшену; вопрос гостю после итога и где под ним нужны кнопки |
 | `complaint_translation.py` | Что переводить для персонала и куда записать (модель зовёт `ai/`) |
 | `complaint_access.py` | Кто читает дела; коды ошибок |
@@ -98,8 +98,8 @@
 - `question_after_outcome(complaint_id)` — вопрос «Сейчас всё хорошо?» или `None` (спрашивать поздно
   или некого); `questions_awaiting_answer(card_ids, *, stay_id)` — под какими сообщениями ещё нужны
   кнопки. Для каналов, без слов гостя.
-- `add_complaint_photos`, `add_photo_to_open_complaint(conversation_id, file_id, *, since)`,
-  `complaint_photo_ids` — фото гостя при деле.
+- `complaint_for_photo(conversation_id, *, since)` — открытое дело диалога, о котором может быть фото;
+  `add_complaint_photos(complaint_id, file_ids)`, `complaint_photo_ids(file_ids)` — фото при деле.
 - `text_to_translate(complaint_id)`, `save_translation(complaint_id, *, source, translation)` — перевод
   для персонала; гость успел дописать — перевод не пишется.
 

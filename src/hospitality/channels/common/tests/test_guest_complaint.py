@@ -244,6 +244,43 @@ async def test_photo_of_the_complaint_never_reaches_the_next_request(guest: Gues
     assert (await _photos_of_requests())["полотенца"] == []
 
 
+async def test_photo_of_the_complaint_does_not_reach_the_earlier_request(guest: Guest) -> None:
+    """Полотенца просили раньше жалобы — фото уже о ней, хоть заявка ещё свежая."""
+    await guest.say("принесите полотенца", _request("полотенца"))
+    await guest.say("да", _YES)
+    await guest.say("горничная нагрубила", _complaint(cause="employee"))
+    file_id = await guest.photo()
+    reply = await receive_guest_photo(
+        guest.conversation_id, file_id, language="kk", correlation_id="test"
+    )
+    [case] = await guest.cases()
+
+    assert reply.outcome is PhotoOutcome.COMPLAINT
+    assert case.photo_file_ids == (file_id,)
+    assert (await _photos_of_requests())["полотенца"] == []
+
+
+async def test_photo_follows_what_the_guest_asked_last(guest: Guest) -> None:
+    """После жалобы гость попросил о другом: фото — к той просьбе, до «да» и после, а не к делу."""
+    await guest.say("шумно", _complaint(cause="noise"))
+    await guest.say("кран течёт", _request("кран"))
+    waiting = await guest.photo()
+    before = await receive_guest_photo(
+        guest.conversation_id, waiting, language="ru", correlation_id="test"
+    )
+    await guest.say("да", _YES)
+    file_id = await guest.photo()
+    after = await receive_guest_photo(
+        guest.conversation_id, file_id, language="ru", correlation_id="test"
+    )
+    [case] = await guest.cases()
+
+    assert before.outcome is PhotoOutcome.AWAITING_CONFIRMATION
+    assert after.outcome is PhotoOutcome.ATTACHED
+    assert (await _photos_of_requests())["кран"] == [waiting, file_id]
+    assert case.photo_file_ids == ()
+
+
 async def test_fourth_photo_is_refused_in_words(guest: Guest) -> None:
     await guest.say("грязно", _complaint())
     outcomes = [

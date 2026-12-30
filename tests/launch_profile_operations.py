@@ -38,6 +38,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /g/static/photo.js": (200, 200),
     "GET /g/{tenant_slug}/logo/{file_id}": (404, 404),
     "GET /g/{tenant_slug}/{room_number}": (200, 200),
+    "POST /g/{tenant_slug}/{room_number}/complaint-answer": (401, 422),
     "GET /g/{tenant_slug}/{room_number}/documents": (404, 404),
     "POST /g/{tenant_slug}/{room_number}/documents": (401, 404),
     "GET /g/{tenant_slug}/{room_number}/documents/data": (401, 404),

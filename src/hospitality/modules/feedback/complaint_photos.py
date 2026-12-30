@@ -15,11 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.feedback.complaint_card import lock_complaint
-from hospitality.modules.feedback.complaint_schemas import (
-    MAX_COMPLAINT_PHOTOS,
-    ComplaintPhotoPlacement,
-)
-from hospitality.modules.feedback.models import Complaint, ComplaintPhoto
+from hospitality.modules.feedback.complaint_schemas import MAX_COMPLAINT_PHOTOS, ComplaintForPhoto
+from hospitality.modules.feedback.models import Complaint, ComplaintPhoto, ComplaintRequest
 from hospitality.platform.files import FilePurpose, UploadedFile
 from hospitality.shared.db import session_scope
 
@@ -60,27 +57,35 @@ async def add_complaint_photos(complaint_id: uuid.UUID, file_ids: Sequence[uuid.
         return await add_photos_in(session, complaint_id, file_ids)
 
 
-async def add_photo_to_open_complaint(
-    conversation_id: uuid.UUID, file_id: uuid.UUID, *, since: datetime
-) -> ComplaintPhotoPlacement | None:
-    """Фото пришло после жалобы — в открытое дело диалога, если его трогали не раньше `since`:
-    фото спустя день — уже не о ней. Такого дела нет — None."""
+async def complaint_for_photo(
+    conversation_id: uuid.UUID, *, since: datetime
+) -> ComplaintForPhoto | None:
+    """Открытое дело диалога, о котором может быть фото; не трогали с `since` — None: фото спустя
+    день уже не о ней. К делу или к заявке — решает канал, он знает, о чём гость писал последним."""
     async with session_scope() as session:
-        row = await session.scalar(
-            select(Complaint)
-            .where(
-                Complaint.conversation_id == conversation_id,
-                Complaint.closed_at.is_(None),
-                Complaint.updated_at >= since,
+        row = (
+            await session.scalars(
+                select(Complaint)
+                .where(
+                    Complaint.conversation_id == conversation_id,
+                    Complaint.closed_at.is_(None),
+                    Complaint.updated_at >= since,
+                )
+                .order_by(Complaint.number.desc())
+                .limit(1)
             )
-            .order_by(Complaint.number.desc())
-            .limit(1)
-            .with_for_update()
-        )
+        ).first()
         if row is None:
             return None
-        added = await add_photos_in(session, row.id, [file_id])
-        return ComplaintPhotoPlacement(number=row.number, is_attached=added > 0)
+        linked = await session.scalars(
+            select(ComplaintRequest.request_id).where(ComplaintRequest.complaint_id == row.id)
+        )
+        return ComplaintForPhoto(
+            complaint_id=row.id,
+            number=row.number,
+            touched_at=row.updated_at,
+            request_ids=tuple(linked),
+        )
 
 
 async def complaint_photo_ids(file_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:

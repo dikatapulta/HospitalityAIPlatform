@@ -3,6 +3,7 @@
 Путь целиком: записал со слов гостя — взял — сохранил меры — закрыл итогом — гость доволен.
 Скрипт страницы, а не сервер, решает то, что проверено рядом: набранное не пропадает при
 соседнем действии, без итога запрос не уходит, повтор после обрыва связи — та же жалоба.
+Последним — гость в чате: кнопки под вопросом «Сейчас всё хорошо?» (§5, #1939).
 Ширина — телефон 360 px и компьютер.
 """
 
@@ -12,7 +13,11 @@ import uuid
 
 import pytest
 
+from hospitality.channels.common.store import ensure_conversation
+from hospitality.channels.telegram.complaint_question import ask_guest_after_outcome
+from hospitality.channels.telegram.tests.conftest import RecordingSender
 from hospitality.modules.feedback import api as feedback_api
+from hospitality.modules.guests import api as guests_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.complaints_config import ComplaintsConfig
 from hospitality.platform.config import mutate_tenant_config
@@ -20,6 +25,7 @@ from hospitality.platform.config_values import LocalizedText
 from hospitality.shared.db import platform_session_scope
 from tests.browser.chrome import Tab
 from tests.browser.live import Live
+from tests.browser.test_guest_paths import FAST_TIMERS, enter_chat, uuid_of
 from tests.browser.test_memo_execution import _click, _open, _text
 
 pytestmark = pytest.mark.browser
@@ -202,3 +208,55 @@ def test_lost_answer_does_not_make_a_second_complaint(tab: Tab, desk: Live) -> N
         "Холодный суп",
         "Холодный суп и долго несли",
     ]
+
+
+def test_guest_answers_the_question_after_the_outcome(tab: Tab, desk: Live) -> None:
+    """Вопрос приходит опросом с двумя кнопками, «Нет, не решено» открывает дело заново; ответ отеля
+    — обычное сообщение, а после перезагрузки кнопок нет."""
+    guest = desk.guests[0]
+    _size(tab, 360, 780, True)
+    tab.init_script(FAST_TIMERS)
+    enter_chat(tab, desk, guest)
+    actor = requests_api.ActingUser(user_id=uuid.UUID(desk.staff[0]["user_id"]), display_name="М")
+    by = feedback_api.ComplaintStaff(actor=actor, is_manager=True)
+
+    async def close_and_ask() -> int:
+        [identity] = await guests_api.identities_in_room(guest["room"])
+        case = await feedback_api.open_complaint(
+            feedback_api.ComplaintCreate(
+                source=feedback_api.ComplaintSource.GUEST_CHAT,
+                client_key=uuid.uuid4().hex,
+                text=WORDS,
+                language="ru",
+                stay_id=uuid_of(guest),
+                conversation_id=await ensure_conversation(
+                    "web", str(identity), guest_identity_id=identity
+                ),
+            )
+        )
+        await feedback_api.resolve_complaint(case.id, measures=MEASURES, outcome="тихо", by=by)
+        await ask_guest_after_outcome(
+            feedback_api.ComplaintResolved(complaint_id=case.id), sender=RecordingSender()
+        )
+        return case.number
+
+    number = desk.check(close_and_ask)
+    tab.wait("document.querySelectorAll('.cq-btn').length === 2")
+    _fits(tab)
+    log = "document.getElementById('log').textContent"
+    assert tab.eval(f"{log}.includes('Мы занимались вашей жалобой №{number}. Сейчас всё хорошо?')")
+
+    tab.tap('.cq-btn[data-answer="not_resolved"]', times=2)  # второе касание — пока первое в пути
+    tab.wait("!document.querySelector('.cq-btn')")
+    answer = "Передали ответственному, что вопрос не решён."
+    tab.sleep(0.5)  # опрос успел прийти: сообщение не задвоилось
+    assert tab.eval(f"{log}.split('{answer}').length") == 2
+    case = next(case for case in _cases(desk) if case.number == number)
+    assert (case.state, case.guest_answer) == (
+        feedback_api.ComplaintState.NEW,
+        feedback_api.ComplaintAnswer.NOT_RESOLVED,
+    )
+    tab.goto(f"{desk.base}/g/{desk.slug}/{guest['room']}")
+    tab.wait(f"{log}.includes('{answer}')")
+    tab.sleep(0.3)
+    assert tab.eval("document.querySelectorAll('.cq-btn').length") == 0

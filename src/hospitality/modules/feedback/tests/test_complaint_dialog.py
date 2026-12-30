@@ -182,34 +182,30 @@ async def test_not_resolved_without_a_card_keeps_the_buttons(
 
 
 @pytest.mark.usefixtures("fake_file_storage")
-async def test_photo_after_the_complaint_goes_to_the_open_case_only_while_fresh(
-    hotel: ComplaintHotel,
-) -> None:
+async def test_open_case_takes_three_photos_and_only_while_fresh(hotel: ComplaintHotel) -> None:
     case = await complain(hotel)
+    hour_ago = utc_now() - timedelta(hours=1)
     with tenant_context(hotel.tenant_id):
         files = [
             (await store_upload(FilePurpose.REQUEST_PHOTO, make_png(), "p.png")).id
-            for _ in range(5)
+            for _ in range(4)
         ]
-        hour_ago = utc_now() - timedelta(hours=1)
-        placed = [
-            await feedback_api.add_photo_to_open_complaint(
-                hotel.conversation_id, file_id, since=hour_ago
-            )
-            for file_id in files[:4]
-        ]
-        nobody = await feedback_api.add_photo_to_open_complaint(
-            uuid.uuid4(), files[4], since=hour_ago
-        )
+        found = await feedback_api.complaint_for_photo(hotel.conversation_id, since=hour_ago)
+        nobody = await feedback_api.complaint_for_photo(uuid.uuid4(), since=hour_ago)
+        added = [await feedback_api.add_complaint_photos(case.id, [file_id]) for file_id in files]
+        again = await feedback_api.add_complaint_photos(case.id, files[:1])
         known = await feedback_api.complaint_photo_ids(files)
         await update_row(case.id, updated_at=utc_now() - timedelta(hours=2))
-        stale = await feedback_api.add_photo_to_open_complaint(
-            hotel.conversation_id, files[4], since=hour_ago
-        )
+        stale = await feedback_api.complaint_for_photo(hotel.conversation_id, since=hour_ago)
+        await update_row(case.id, updated_at=utc_now())
+    await _resolve(hotel, case.id)
+    with tenant_context(hotel.tenant_id):
+        closed = await feedback_api.complaint_for_photo(hotel.conversation_id, since=hour_ago)
 
-    assert [p.is_attached for p in placed if p is not None] == [True, True, True, False]
-    assert {p.number for p in placed if p is not None} == {case.number}
-    assert (nobody, stale) == (None, None)
+    assert found is not None
+    assert (found.complaint_id, found.number, found.request_ids) == (case.id, case.number, ())
+    assert (nobody, stale, closed) == (None, None, None)
+    assert (added, again) == ([1, 1, 1, 0], 0)
     assert known == set(files[:3])
 
 

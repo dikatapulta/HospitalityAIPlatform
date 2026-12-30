@@ -23,7 +23,7 @@ from hospitality.modules.feedback.complaint_dialog import (
 )
 from hospitality.modules.feedback.complaint_photos import (
     add_complaint_photos,
-    add_photo_to_open_complaint,
+    complaint_for_photo,
     complaint_photo_ids,
 )
 from hospitality.modules.feedback.complaint_read import (
@@ -43,8 +43,8 @@ from hospitality.modules.feedback.complaint_schemas import (
     ComplaintCardRef,
     ComplaintCreate,
     ComplaintDayCount,
+    ComplaintForPhoto,
     ComplaintMonthReport,
-    ComplaintPhotoPlacement,
     ComplaintQuestion,
     ComplaintRead,
     ComplaintRef,
@@ -121,9 +121,9 @@ __all__ = [
     "ComplaintCause",
     "ComplaintCreate",
     "ComplaintDayCount",
+    "ComplaintForPhoto",
     "ComplaintMonthReport",
     "ComplaintOpened",
-    "ComplaintPhotoPlacement",
     "ComplaintQuestion",
     "ComplaintRead",
     "ComplaintRef",
@@ -140,11 +140,11 @@ __all__ = [
     "FeedbackState",
     "add_comment",
     "add_complaint_photos",
-    "add_photo_to_open_complaint",
     "cancel_complaint",
     "clear_erased_staff_names",
     "clear_expired_comments",
     "clear_expired_texts",
+    "complaint_for_photo",
     "complaint_photo_ids",
     "complaints_of_cards",
     "count_complaints",

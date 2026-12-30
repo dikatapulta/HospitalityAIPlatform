@@ -168,13 +168,16 @@ class ComplaintQuestion(BaseModel):
     language: str | None
 
 
-class ComplaintPhotoPlacement(BaseModel):
-    """Что стало с фото гостя у открытого дела: приложено или у дела уже три фото."""
+class ComplaintForPhoto(BaseModel):
+    """Открытое дело диалога глазами фото, которое прислал гость: чьё оно и когда о нём шла речь."""
 
     model_config = ConfigDict(frozen=True)
 
+    complaint_id: uuid.UUID
     number: int
-    is_attached: bool
+    # Последняя запись дела: слова гостя или работа сотрудника с ним.
+    touched_at: datetime
+    request_ids: tuple[uuid.UUID, ...]
 
 
 class ComplaintDayCount(BaseModel):

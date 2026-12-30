@@ -8,9 +8,10 @@
   фото ждёт текста гостя или его «да» на заявку (гейт P-9);
 - **ход создал заявки** — ждущие фото диалога уходят в каждую заявку хода
   (`attach_pending_photos`, шаг `guest_turn` сразу после `record_request_origin`);
-- **гость жалуется** (spec 0119 §5) — ждущие фото и фото, пришедшее после жалобы, ложатся
-  и к делу. Фото при деле видят только служба жалоб и менеджер, поэтому дальше оно идёт
-  лишь в заявку этого же дела, а не в следующую просьбу гостя.
+- **гость жалуется** (spec 0119 §5) — ждущие фото и фото, пришедшее после жалобы, ложатся к
+  делу. Карточку заявки видят все, а жалобу — только служба жалоб и менеджер, поэтому такое
+  фото идёт ещё лишь в заявку этого же дела — ни в прежнюю, ни в следующую просьбу гостя. Гость
+  после жалобы попросил о другом — фото уже о той просьбе (`_fresh_requests_and_complaint`).
 
 Модели на этом пути нет: ответ — статический текст на языке страницы гостя, а в
 историю модели фото не входит (`load_dialog_history` берёт только текст). Замка
@@ -26,8 +27,8 @@ import enum
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Final, Literal
+from datetime import timedelta
+from typing import Any, Final, Literal
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -219,17 +220,7 @@ async def receive_guest_photo(
     Входящее фото уже записано (`insert_inbound_photo`). Ответ пишется в историю —
     модель видит его своей репликой и знает, что фото пришло (§4).
     """
-    since = utc_now() - PHOTO_ATTACH_WINDOW
-    # К делу — в любом случае: что фото о жалобе, видно только ответственному.
-    complaint = await feedback_api.add_photo_to_open_complaint(
-        conversation_id, file_id, since=since
-    )
-    outcome, request = await _place_photo(conversation_id, file_id, since=since)
-    number = request.daily_number if request else None
-    if outcome is PhotoOutcome.PENDING and complaint is not None:
-        # Заявки у фото нет, а жалоба есть: «напишите, что случилось» гость уже написал.
-        outcome = PhotoOutcome.COMPLAINT if complaint.is_attached else PhotoOutcome.COMPLAINT_FULL
-        number = complaint.number
+    outcome, request, number = await _place_photo(conversation_id, file_id)
     text = reply_text(outcome, number, language)
     message_id = await record_outbound_message(
         conversation_id, text, correlation_id, external_message_id=None
@@ -245,25 +236,56 @@ async def receive_guest_photo(
 
 
 async def _place_photo(
-    conversation_id: uuid.UUID, file_id: uuid.UUID, *, since: datetime
-) -> tuple[PhotoOutcome, requests_api.ServiceRequestRead | None]:
-    open_requests = await requests_api.list_open_requests_by_ids(
-        await load_conversation_request_ids(conversation_id)
-    )
-    fresh = [request for request in open_requests if request.created_at >= since]
+    conversation_id: uuid.UUID, file_id: uuid.UUID
+) -> tuple[PhotoOutcome, requests_api.ServiceRequestRead | None, int | None]:
+    """Приложить фото и сказать, куда: исход, заявка и номер заявки или жалобы для ответа."""
+    pending = await load_pending_action(conversation_id)
+    if pending is not None and pending.get("tool_name") != create_service_request.NAME:
+        pending = None
+    fresh, complaint = await _fresh_requests_and_complaint(conversation_id, pending)
+    in_case = 0
+    if complaint is not None:
+        in_case = await feedback_api.add_complaint_photos(complaint.complaint_id, [file_id])
     if fresh:
         # Порядок — по времени создания: последняя — самая свежая заявка гостя.
         target = fresh[-1]
         attached = await requests_api.attach_request_photos(target.id, [file_id])
         if attached.attached_file_ids:
-            return PhotoOutcome.ATTACHED, target
+            return PhotoOutcome.ATTACHED, target, target.daily_number
         if attached.photo_count >= requests_api.MAX_REQUEST_PHOTOS:
-            return PhotoOutcome.REQUEST_FULL, target
+            return PhotoOutcome.REQUEST_FULL, target, target.daily_number
         # Заявку закрыли между чтением и приложением — как будто её нет.
-    pending = await load_pending_action(conversation_id)
-    if pending is not None and pending.get("tool_name") == create_service_request.NAME:
-        return PhotoOutcome.AWAITING_CONFIRMATION, None
-    return PhotoOutcome.PENDING, None
+    if pending is not None:
+        return PhotoOutcome.AWAITING_CONFIRMATION, None, None
+    if complaint is not None:
+        # «Напишите, что случилось» гость уже написал — жалобой.
+        outcome = PhotoOutcome.COMPLAINT if in_case else PhotoOutcome.COMPLAINT_FULL
+        return outcome, None, complaint.number
+    return PhotoOutcome.PENDING, None, None
+
+
+async def _fresh_requests_and_complaint(
+    conversation_id: uuid.UUID, pending: dict[str, Any] | None
+) -> tuple[list[requests_api.ServiceRequestRead], feedback_api.ComplaintForPhoto | None]:
+    """О чём фото: последнее, о чём писал гость, — жалоба со своими заявками или другая просьба.
+
+    `pending` — предложенная заявка, ждущая «да»; своя у жалобы — с `complaint_id`.
+    """
+    since = utc_now() - PHOTO_ATTACH_WINDOW
+    open_requests = await requests_api.list_open_requests_by_ids(
+        await load_conversation_request_ids(conversation_id)
+    )
+    fresh = [request for request in open_requests if request.created_at >= since]
+    complaint = await feedback_api.complaint_for_photo(conversation_id, since=since)
+    if complaint is None:
+        return fresh, None
+    asked_later = any(
+        request.created_at > complaint.touched_at and request.id not in complaint.request_ids
+        for request in fresh
+    )
+    if asked_later or (pending is not None and "complaint_id" not in pending):
+        return fresh, None
+    return [request for request in fresh if request.id in complaint.request_ids], complaint
 
 
 async def attach_pending_photos(
