@@ -9,10 +9,9 @@ import uuid
 from datetime import timedelta
 
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import text
 
 from hospitality.modules.feedback import api as feedback_api
-from hospitality.modules.feedback.models import Complaint
 from hospitality.modules.requests import api as requests_api
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
@@ -201,9 +200,11 @@ async def test_page_says_who_what_and_why_there_are_no_words(
     with tenant_context(portal_hotel.tenant_id):
         async with session_scope() as session:
             await session.execute(
-                update(Complaint)
-                .where(Complaint.id.in_([rated.id, old.id]))
-                .values(text=None, gist=None, created_at=utc_now() - timedelta(days=91))
+                text(
+                    "UPDATE complaints SET text = NULL, gist = NULL, created_at = :at"
+                    " WHERE id IN (:rated, :old)"
+                ),
+                {"at": utc_now() - timedelta(days=91), "rated": rated.id, "old": old.id},
             )
     for complaint_id in (rated.id, old.id):
         assert "Слова гостя удалены: прошло 90 дней." in await _page(client, complaint_id)

@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.feedback.complaint_access import (
@@ -78,22 +78,29 @@ async def complaints_of_cards(
     card_ids: Collection[uuid.UUID], *, by: ComplaintStaff
 ) -> dict[uuid.UUID, ComplaintCardRef]:
     """Дела по карточкам очереди. Право здесь не отказ: карточку видит и ресепшен, ему — номер
-    и просьба подойти без ссылки на дело. Снятой карточки (дело завело новую) в ответе нет."""
+    и просьба подойти без ссылки на дело. Новая срочная карточка не завелась (сбой) — дело
+    отвечает и по прежней: она ещё в очереди. Завелась — снятой карточки в ответе нет."""
     if not card_ids:
         return {}
     can_read = reads_complaints(await load_complaints_config(), by)
+    asked = set(card_ids)
+    refs: dict[uuid.UUID, ComplaintCardRef] = {}
     async with session_scope() as session:
         rows = await session.scalars(
-            select(Complaint).where(Complaint.card_request_id.in_(card_ids))
+            select(Complaint).where(
+                or_(Complaint.card_request_id.in_(asked), Complaint.replaced_card_id.in_(asked))
+            )
         )
-        return {
-            row.card_request_id: ComplaintCardRef(
+        for row in rows:
+            ref = ComplaintCardRef(
                 number=row.number,
                 wants_person=row.wants_person,
                 complaint_id=row.id if can_read else None,
             )
-            for row in rows
-        }
+            for card_id in (row.card_request_id, row.replaced_card_id):
+                if card_id is not None and card_id in asked:
+                    refs[card_id] = ref
+    return refs
 
 
 async def count_complaints(*, start: datetime, end: datetime) -> ComplaintDayCount:

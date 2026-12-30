@@ -10,11 +10,10 @@ from datetime import timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import text
 
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
-from hospitality.modules.requests.models import ServiceRequest
 from hospitality.platform.models import StaffRole
 from hospitality.shared.db import session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
@@ -27,6 +26,7 @@ from hospitality.staff_portal.tests.complaint_desk import (
     act,
     complain,
     enter,
+    error_code,
     open_desk,
     queue_card,
     record,
@@ -42,9 +42,8 @@ async def _age_card(hotel: PortalHotel, case: feedback_api.ComplaintRead, minute
     with tenant_context(hotel.tenant_id):
         async with session_scope() as session:
             await session.execute(
-                update(ServiceRequest)
-                .where(ServiceRequest.id == case.card_request_id)
-                .values(created_at=utc_now() - timedelta(minutes=minutes))
+                text("UPDATE service_requests SET created_at = :at WHERE id = :id"),
+                {"at": utc_now() - timedelta(minutes=minutes), "id": case.card_request_id},
             )
 
 
@@ -142,6 +141,39 @@ async def test_replaced_card_is_closed_and_leads_nowhere(
     assert "Отменена" in closed and "Открыть дело" not in closed and "data-action=" not in closed
     assert "вместо неё пришла срочная" in closed and "откройте дело" not in closed
     assert "Срочно" in opened and "Открыть дело" in opened
+
+
+async def test_old_card_still_leads_to_the_case_until_the_urgent_one_is_made(
+    client: AsyncClient,
+    second_client: AsyncClient,
+    portal_hotel: PortalHotel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Срочная не завелась: прежняя в очереди одна, и «пришла срочная» было бы неправдой."""
+    await open_desk(portal_hotel)
+    case = await complain(portal_hotel)
+    await submit_login(client, portal_hotel.login)
+    await enter(second_client, portal_hotel, "reception")
+
+    async def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("queue is down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(requests_api, "open_complaint_card", broken)
+        failed = await act(client, case.id, "update", {"severity": "serious"})
+    assert (failed.status_code, error_code(failed)) == (503, feedback_api.ERR_COMPLAINT_CARD_FAILED)
+
+    for_reader = queue_card((await client.get(QUEUE)).text, case.number)
+    assert f'href="{PAGE}/{case.id}">Открыть дело</a>' in for_reader
+    for_reception = queue_card((await second_client.get(QUEUE)).text, case.number)
+    assert "ждёт службу «Работа с гостями»" in for_reception and str(case.id) not in for_reception
+    assert "пришла срочная" not in for_reader + for_reception
+
+    # Повтор доводит смену: срочная в очереди, прежняя закрыта и говорит об этом.
+    assert (await act(client, case.id, "update", {"severity": "serious"})).status_code == 200
+    assert "Срочно" in queue_card((await client.get(QUEUE)).text, case.number)
+    closed = queue_card((await client.get(f"{QUEUE}?tab=closed")).text, case.number)
+    assert "вместо неё пришла срочная" in closed
 
 
 async def test_maid_sees_her_record_in_sent_without_words(

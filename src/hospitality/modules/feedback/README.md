@@ -84,7 +84,8 @@
 - `get_complaint`, `list_complaints`, `read_complaint_photo`, `month_report` — с `by`; `link_request`,
   `clear_expired_texts`, `clear_erased_staff_names`, `count_open_complaints` — для кода платформы.
 - `complaints_of_cards(card_ids, *, by)` — номер дела, «гость просит подойти» и id дела по карточкам
-  очереди; право здесь не отказ: карточку видит и ресепшен, ему id — `None`.
+  очереди; право здесь не отказ: карточку видит и ресепшен, ему id — `None`. Новая срочная не завелась
+  (сбой) — дело отвечает и по прежней карточке.
 - `count_complaints(*, start, end)` — дела за окно без отменённых и сколько не закрыто сейчас: сводка
   считает дела, а у ставшего серьёзным карточек две.
 

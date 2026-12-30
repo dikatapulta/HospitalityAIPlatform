@@ -89,7 +89,7 @@ def _line(
     calls: bool,
 ) -> ComplaintLine:
     if ref is None:
-        # Карточка, вместо которой дело завело новую, срочную: она уже отменена как дубль.
+        # Срочная уже заведена, а эта закрыта: пока новая не завелась, дело отвечает и по прежней.
         name = card.summary.partition(" — ")[0]
         return ComplaintLine(name, f"{name} — вместо неё пришла срочная", (), None)
     name = f"Жалоба №{ref.number}"
