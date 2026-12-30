@@ -814,6 +814,10 @@ Telegram-чат персонала — вызов ушёл туда; нет — 
 1. Какие отказы: `docker compose -f docker-compose.staging.yml logs --since 1h app | grep '"staff.login"' | grep -o '"reason": "[^"]*"' | sort | uniq -c`
    — `bad_password` (пароль к настоящей учётке) и `unknown_login` (выдуманный логин).
    Логина в логах нет (персональные данные); у `bad_password` есть `user_id`.
+   В тот же счёт идут неверные пароли коллеги на общем экране стойки (#1565) — отдельной
+   записью: `docker compose -f docker-compose.staging.yml logs --since 1h app | grep '"staff.colleague_confirmation_refused"' | grep '"reason": "password"'`
+   — `session_user_id` — чья сессия, `user_id` — чей пароль; много раз из одной сессии —
+   сказать менеджеру отеля.
 2. Чьи учётки: `docker compose -f docker-compose.staging.yml logs --since 1h app | grep bad_password | grep -o '"user_id": "[^"]*"' | sort | uniq -c | sort -rn | head`.
    - Один `user_id` десятки раз — подбирают пароль этой учётки. Кто это — psql (канон
      входа — [subject-requests.md](subject-requests.md), §2):

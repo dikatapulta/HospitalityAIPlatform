@@ -19,6 +19,10 @@
 вызывающий шлёт подписанту `announce_colleague_confirmation`: пароль на стойке
 подсматривают, и о каждой такой подписи её владелец должен узнать.
 
+Вызов гасится первым же ответом, до сверки: чужой пароль проверяется только в открытом
+подтверждении и один раз. Неверный — ещё и в счётчике отказов входа (`record_staff_login`,
+алерт ERR-OPS-020).
+
 В логах — id учёток, действие и id записи; ни содержимого, ни имён.
 """
 
@@ -64,6 +68,7 @@ from hospitality.platform.staff_push import PushMessage
 from hospitality.shared.db import platform_session_scope, utc_now
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
+from hospitality.shared.metrics import record_staff_login
 from hospitality.shared.ports.web_push import web_push_or_none
 
 if TYPE_CHECKING:
@@ -149,16 +154,18 @@ async def confirm_with_colleague_password(
 ) -> ConfirmationProof:
     """Подтвердить паролем подписанта в чужой сессии `staff`; сессия не меняется.
 
-    Как у своего пароля: сверка — до того, как гасится вызов, ошибся — вводишь снова.
-    Не подошёл — ERR-AUTH-017 (`password`), исчерпан бюджет — ERR-AUTH-006."""
+    Вызов гасится до сверки, как у ключа устройства: нет его — `expired`, каким бы ни был
+    пароль. Ошибся — новый вызов (окно берёт его на каждую отправку). Не подошёл —
+    ERR-AUTH-017 (`password`), исчерпан бюджет — ERR-AUTH-006."""
     login = await _signer_login(staff, subject, signer_user_id)
+    await take_challenge(subject, challenge_id, user_id=signer_user_id, session_id=staff.session_id)
 
     async def reserve() -> LoginAttempt:
         return await reserve_colleague_attempt(staff.tenant_id, signer_user_id, staff.session_id)
 
     if not await prove_password(signer_user_id, staff.tenant_id, login, password, reserve):
+        record_staff_login("rejected")
         raise _refused("password", staff, signer_user_id)
-    await take_challenge(subject, challenge_id, user_id=signer_user_id, session_id=staff.session_id)
     proof = ConfirmationProof(
         method=ConfirmationMethod.PASSWORD,
         nonce=challenge_id,
