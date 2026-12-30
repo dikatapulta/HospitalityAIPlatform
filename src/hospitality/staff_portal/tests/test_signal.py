@@ -345,7 +345,8 @@ async def test_pages_without_session_or_membership_have_no_signal(
     async with platform_session_scope() as session:
         session.add(Tenant(slug="hotel-alien", name="Alien Hotel"))
     await submit_login(client, portal_hotel.login)
-    forbidden = await client.get("/staff/hotel-alien")
+    # «Обзор» чужого отеля при одном членстве уводит в свой кабинет (#1943) — вложенная 403.
+    forbidden = await client.get("/staff/hotel-alien/requests")
 
     for response in [*anonymous, forbidden]:
         assert SIGNAL_SCRIPT not in response.text, response.url

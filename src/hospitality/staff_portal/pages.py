@@ -17,7 +17,11 @@ from fastapi.responses import RedirectResponse
 from hospitality.platform import staff_auth
 from hospitality.platform.auth import is_background_read
 from hospitality.platform.models import StaffRole
-from hospitality.platform.staff_auth import TENANT_SLUG_PATH_PARAM, StaffContext
+from hospitality.platform.staff_auth import (
+    STAFF_SESSION_COOKIE,
+    TENANT_SLUG_PATH_PARAM,
+    StaffContext,
+)
 from hospitality.shared.errors import AppError
 from hospitality.staff_portal import (
     browser,
@@ -90,6 +94,23 @@ def _return_path(request: Request) -> str | None:
     query = request.url.query
     target = f"{request.url.path}?{query}" if query else request.url.path
     return browser.safe_next(tenant_slug, target)
+
+
+async def own_cabinet_redirect(request: Request) -> Response | None:
+    """«Обзор» чужого отеля по старой ссылке (#1943): живая сессия без активного членства в
+    этом отеле и ровно с одним — в другом → 303 на `/staff/`, он ведёт в свой кабинет.
+    Иначе `None` — прежний 403: «не та роль» (членство здесь есть), несколько членств
+    (`/staff/` показал бы выбор, а кнопка «В мой кабинет» и так на странице) или ни одного."""
+    token = request.cookies.get(STAFF_SESSION_COOKIE)
+    active = await staff_auth.resolve_staff_session(token) if token else None
+    if active is None:
+        return None
+    tenant_slug = str(request.path_params[TENANT_SLUG_PATH_PARAM])
+    if await staff_auth.load_staff_context(active, tenant_slug) is not None:
+        return None
+    if len(await staff_auth.list_memberships(active.user_id)) != 1:
+        return None
+    return RedirectResponse("/staff/", status_code=303)
 
 
 def forbidden_page(tenant_slug: str) -> Response:
