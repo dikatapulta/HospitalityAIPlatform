@@ -52,6 +52,7 @@ _ORIGIN_NOTES: Final[Mapping[requests_api.ServiceRequestOrigin, str]] = {
     requests_api.ServiceRequestOrigin.GUEST_FORM: "с формы гостя",
     requests_api.ServiceRequestOrigin.SHOWROOM_FORM: "из 3D-витрины",
     requests_api.ServiceRequestOrigin.FEEDBACK: "плохая оценка гостя",
+    requests_api.ServiceRequestOrigin.COMPLAINT: "жалоба гостя",
     requests_api.ServiceRequestOrigin.REMAINDER: "остаток частичной",
     requests_api.ServiceRequestOrigin.API: "из внешней системы",
 }

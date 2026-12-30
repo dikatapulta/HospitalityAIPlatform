@@ -396,6 +396,10 @@ def _sources_line(summary: requests_api.RequestsDaySummary) -> str | None:
     feedback_created = origin[requests_api.ServiceRequestOrigin.FEEDBACK]
     if feedback_created:
         parts.append(f"{feedback_created} — по плохой оценке гостя")
+    # Карточка дела о жалобе (spec 0119 §7) — тоже только ненулевой.
+    complaint_created = origin[requests_api.ServiceRequestOrigin.COMPLAINT]
+    if complaint_created:
+        parts.append(f"{complaint_created} — по жалобам гостей")
     # Остаток частично выполненной (spec 0079 §2.2) — тоже только ненулевой.
     remainder_created = origin[requests_api.ServiceRequestOrigin.REMAINDER]
     if remainder_created:

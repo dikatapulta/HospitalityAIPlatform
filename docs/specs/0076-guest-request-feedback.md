@@ -69,7 +69,7 @@
 
 ### 4.3. Карточка пальца вниз
 
-> У отеля с включёнными жалобами вместо этой карточки заводится дело — [spec 0119](0119-guest-complaints.md) §2 (кода ещё нет).
+> У отеля с включёнными жалобами вместо этой карточки заводится дело — [spec 0119](0119-guest-complaints.md) §2.
 
 Через `requests_api.create_request`: служба — `TenantConfig.escalation_category_key`, комната и
 Stay — из оценённой заявки, не срочная. Источник — новое `ServiceRequestOrigin.FEEDBACK =

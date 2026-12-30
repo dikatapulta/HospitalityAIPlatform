@@ -164,6 +164,20 @@ WHERE o.guest_identity_id IN (SELECT guest_identity_id FROM conversations
 ORDER BY o.created_at, l.position;
 ```
 
+Плюс жалобы гостя ([spec 0119](../specs/0119-guest-complaints.md), таблица — с миграции 0166); старше
+90 дней — уже без текста и без связи с гостем. Записанную сотрудником со слов гостя к диалогу не
+привязывают — её по комнате и датам находит менеджер в разделе «Жалобы»:
+
+```sql
+SELECT number, created_at, text, gist, translation_ru, measures, outcome, guest_answer FROM complaints
+WHERE conversation_id IN (<conv_ids>)
+   OR stay_id IN (SELECT gs.stay_id FROM guest_sessions gs
+                  JOIN conversations c ON c.guest_identity_id = gs.guest_identity_id
+                  WHERE c.id IN (<conv_ids>));
+```
+
+В словах гостя и мерах бывает имя сотрудника — перед передачей закрыть его.
+
 Файл передать гостю через отель (печать/письмо), **копии на сервере и хосте
 удалить сразу после передачи**.
 
@@ -238,6 +252,20 @@ WHERE id IN (SELECT request_id FROM room_service_orders
 UPDATE room_service_orders SET stay_id = NULL, guest_identity_id = NULL
 WHERE guest_identity_id IN (SELECT guest_identity_id FROM conversations
                             WHERE id IN (<conv_ids>));
+
+-- 2в. Жалобы (spec 0119) — тоже ДО шага 4: тексты и связь с гостем стереть, как
+--     это делает ретеншн; номер, причина и ответ остаются отчёту отеля. Дело без
+--     диалога (палец вниз) находится по проживанию: если в номере жили двое,
+--     сначала сверить список запросом из 3.1. Записанное сотрудником — добавить
+--     по номеру дела: OR (tenant_id = '<tenant_id>' AND number IN (<номера>)).
+--     База старше миграции 0166 таблицы не знает — шаг пропустить.
+UPDATE complaints SET
+    text = NULL, gist = NULL, translation_ru = NULL, measures = NULL, outcome = NULL,
+    stay_id = NULL, conversation_id = NULL
+WHERE conversation_id IN (<conv_ids>)
+   OR stay_id IN (SELECT gs.stay_id FROM guest_sessions gs
+                  JOIN conversations c ON c.guest_identity_id = gs.guest_identity_id
+                  WHERE c.id IN (<conv_ids>));
 
 -- 3. Имя гостя (если запрошено полное удаление; связка Stay остаётся
 --    обезличенной записью проживания)

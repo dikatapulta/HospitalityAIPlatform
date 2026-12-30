@@ -226,6 +226,7 @@ _IN_MEMOS: Final = ("memos_enabled",)
 _IN_SHOWROOM: Final = ("showroom.enabled",)
 _IN_MENTOR: Final = ("mentor_enabled",)
 _IN_HANDOVER: Final = ("shift_handover.enabled",)
+_IN_COMPLAINTS: Final = ("complaints.enabled",)
 
 # Флаги конфига отеля (`TenantConfig`, вложенные — через точку) → что им нужно.
 TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
@@ -239,6 +240,10 @@ TENANT_FLAG_RULES: Final[dict[str, TenantRule]] = {
     "mentor_welcome_enabled": TenantRule((_files,)),
     "ideas_enabled": TenantRule((_model("llm_model_ideas"),)),
     "guest_feedback_enabled": TenantRule(),
+    # Жалобы (spec 0119 §4): службу требует схема конфига; входы гостя без `enabled` пусты.
+    "complaints.enabled": TenantRule(),
+    "complaints.chat_enabled": TenantRule(when=_IN_COMPLAINTS),
+    "complaints.form_enabled": TenantRule(when=_IN_COMPLAINTS),
     "memos_enabled": TenantRule(),
     "memo_acknowledgements_enabled": TenantRule(when=_IN_MEMOS),
     # Вложения к служебным запискам: антивирус — предусловие (#1743).

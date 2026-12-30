@@ -1,15 +1,63 @@
-"""Публичный интерфейс модуля feedback (spec 0076 §4.2, FOUNDATION §5.2, R-5) —
+"""Публичный интерфейс модуля feedback (spec 0076 §4.2, spec 0119 §4, FOUNDATION §5.2, R-5) —
 копия канона `modules/requests/api.py`.
 
-Единственная точка входа в модуль снаружи: веб-чат (`channels/web`, PR 2 серии),
-ретеншн (`channels/common/retention.py`), кабинет (`staff_portal/summary.py`) импортируют ТОЛЬКО
-отсюда — остальные файлы модуля приватны (контракт 5 import-linter). Здесь нет
-логики, только контракт. Событий модуль не публикует: подписчиков нет.
+Единственная точка входа в модуль снаружи: веб-чат (`channels/web`), ретеншн
+(`channels/common/retention.py`), кабинет (`staff_portal/summary.py`), команда
+`tools/complaints.py` импортируют ТОЛЬКО отсюда — остальные файлы модуля приватны
+(контракт 5 import-linter). Здесь нет логики, только контракт.
 """
 
 from __future__ import annotations
 
-from hospitality.modules.feedback.models import FeedbackRating
+from hospitality.modules.feedback.complaint_access import (
+    ERR_COMPLAINT_CARD_FAILED,
+    ERR_COMPLAINT_DISABLED,
+    ERR_COMPLAINT_NOT_APPLICABLE,
+    ERR_COMPLAINT_NOT_FOUND,
+    reads_complaints,
+)
+from hospitality.modules.feedback.complaint_read import (
+    count_open_complaints,
+    get_complaint,
+    list_complaints,
+)
+from hospitality.modules.feedback.complaint_report import month_report
+from hospitality.modules.feedback.complaint_schemas import (
+    COMPLAINT_REPEAT_THRESHOLD,
+    COMPLAINT_TEXT_MAX_CHARS,
+    MAX_COMPLAINT_PHOTOS,
+    ComplaintCancelReason,
+    ComplaintCreate,
+    ComplaintMonthReport,
+    ComplaintRead,
+    ComplaintRef,
+    ComplaintReportRow,
+    ComplaintStaff,
+    ComplaintState,
+    ComplaintUpdate,
+)
+from hospitality.modules.feedback.complaint_upkeep import (
+    clear_erased_staff_names,
+    clear_expired_texts,
+)
+from hospitality.modules.feedback.complaint_work import (
+    cancel_complaint,
+    link_request,
+    record_guest_answer,
+    resolve_complaint,
+    take_complaint,
+    update_complaint,
+)
+from hospitality.modules.feedback.complaints import open_complaint
+from hospitality.modules.feedback.events import ComplaintOpened, ComplaintResolved
+from hospitality.modules.feedback.models import (
+    COMPLAINT_CAUSE_LABELS,
+    ComplaintAnswer,
+    ComplaintCause,
+    ComplaintSeverity,
+    ComplaintSource,
+    FeedbackRating,
+)
 from hospitality.modules.feedback.schemas import (
     COMMENT_MAX_CHARS,
     FeedbackCount,
@@ -31,18 +79,55 @@ from hospitality.modules.feedback.service import (
 
 __all__ = [
     "COMMENT_MAX_CHARS",
+    "COMPLAINT_CAUSE_LABELS",
+    "COMPLAINT_REPEAT_THRESHOLD",
+    "COMPLAINT_TEXT_MAX_CHARS",
+    "ERR_COMPLAINT_CARD_FAILED",
+    "ERR_COMPLAINT_DISABLED",
+    "ERR_COMPLAINT_NOT_APPLICABLE",
+    "ERR_COMPLAINT_NOT_FOUND",
     "ERR_FEEDBACK_ALREADY_RATED",
     "ERR_FEEDBACK_CARD_FAILED",
     "ERR_FEEDBACK_COMMENT_NOT_APPLICABLE",
     "ERR_FEEDBACK_DISABLED",
     "ERR_FEEDBACK_NOT_RATEABLE",
+    "MAX_COMPLAINT_PHOTOS",
+    "ComplaintAnswer",
+    "ComplaintCancelReason",
+    "ComplaintCause",
+    "ComplaintCreate",
+    "ComplaintMonthReport",
+    "ComplaintOpened",
+    "ComplaintRead",
+    "ComplaintRef",
+    "ComplaintReportRow",
+    "ComplaintResolved",
+    "ComplaintSeverity",
+    "ComplaintSource",
+    "ComplaintStaff",
+    "ComplaintState",
+    "ComplaintUpdate",
     "FeedbackCount",
     "FeedbackRating",
     "FeedbackRead",
     "FeedbackState",
     "add_comment",
+    "cancel_complaint",
+    "clear_erased_staff_names",
     "clear_expired_comments",
+    "clear_expired_texts",
     "count_feedback",
+    "count_open_complaints",
     "feedback_states",
+    "get_complaint",
+    "link_request",
+    "list_complaints",
+    "month_report",
+    "open_complaint",
     "rate_request",
+    "reads_complaints",
+    "record_guest_answer",
+    "resolve_complaint",
+    "take_complaint",
+    "update_complaint",
 ]

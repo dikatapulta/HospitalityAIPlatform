@@ -437,6 +437,50 @@ async def test_feedback_comments_share_the_guest_text_term(demo_tenant: uuid.UUI
     assert [tuple(row) for row in rows] == [("down", None), ("down", "свежий")]
 
 
+async def test_complaint_texts_share_the_guest_text_term(demo_tenant: uuid.UUID) -> None:
+    """Spec 0119 §9: слова гостя и связь с ним у старого дела обнуляются, причина и номер
+    остаются. Строки — сырым SQL: таблица модуля feedback каналу недоступна (R-5)."""
+    with tenant_context(demo_tenant):
+        async with session_scope() as session:
+            for number, age in ((1, OLD), (2, FRESH)):
+                await session.execute(
+                    text(
+                        "INSERT INTO complaints (id, tenant_id, number, source, client_key, text, "
+                        "cause, severity, stay_id, card_request_id, created_at, updated_at) "
+                        "VALUES (:id, :tenant, :number, 'guest_chat', :key, 'шумно', 'noise', "
+                        "'normal', :stay, :card, :at, :at)"
+                    ),
+                    {
+                        "id": uuid.uuid4(),
+                        "tenant": demo_tenant,
+                        "number": number,
+                        "key": f"key-{number}",
+                        "stay": uuid.uuid4(),
+                        "card": uuid.uuid4(),
+                        "at": _days_ago(age),
+                    },
+                )
+
+    first = await enforce_guest_text_retention(RETENTION_DAYS)
+    second = await enforce_guest_text_retention(RETENTION_DAYS)
+
+    assert (first.complaint_texts_cleared, second.complaint_texts_cleared) == (1, 0)
+    with tenant_context(demo_tenant):
+        async with session_scope() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT number, cause, text, stay_id IS NULL FROM complaints "
+                        "ORDER BY number"
+                    )
+                )
+            ).all()
+    assert [tuple(row) for row in rows] == [
+        (1, "noise", None, True),
+        (2, "noise", "шумно", False),
+    ]
+
+
 async def test_guest_files_share_the_guest_text_term(
     demo_tenant: uuid.UUID, fake_file_storage: FileStoragePort
 ) -> None:

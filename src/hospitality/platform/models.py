@@ -633,6 +633,8 @@ class StaffAction(enum.StrEnum):
     REVIEWS_ACCESS_SET = "reviews_access_set"
     REVIEWS_ACCESS_REMOVED = "reviews_access_removed"
     REVIEW_SETTINGS_SAVED = "review_settings_saved"
+    # Человек изменил тяжесть жалобы (spec 0119 §4): «Что» — карточка дела, слов гостя нет.
+    COMPLAINT_SEVERITY_CHANGED = "complaint_severity_changed"
 
 
 _staff_action_column_type = Enum(

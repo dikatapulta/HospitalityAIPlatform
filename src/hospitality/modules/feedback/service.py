@@ -12,6 +12,9 @@
 вставивший. Комментарий берёт строку `UPDATE … RETURNING` и держит её до конца
 своего шага карточки: дописка и вторая попытка карточки не гоняются с оценкой.
 
+Включены жалобы (spec 0119) — вместо карточки «Гость недоволен» заводится дело: оно и его
+карточка — тот же шаг и тот же ответ гостю (`rating_complaint.py`).
+
 Шаг карточки — best-effort (§4.3): оценка уже записана, сбой — `feedback_card_failed`
 (ERROR, ERR-FEEDBACK-005) и `passed_to_staff=False` в ответе.
 """
@@ -28,7 +31,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.feedback import cards
+from hospitality.modules.feedback import cards, rating_complaint
 from hospitality.modules.feedback.models import FeedbackRating, RequestFeedback
 from hospitality.modules.feedback.schemas import (
     COMMENT_MAX_CHARS,
@@ -128,7 +131,9 @@ async def add_comment(request_id: uuid.UUID, *, stay_id: uuid.UUID, comment: str
             )
         feedback_id, card_id = row
         passed, outcome = False, "failed"
-        if card_id is None:
+        if card_id is None or await rating_complaint.rating_goes_to_complaint(
+            request_id, has_card=True
+        ):
             new_card = await _card_step(rated, escalation_key, comment=masked)
             if new_card is not None:
                 await _set_card(session, feedback_id, new_card)
@@ -295,9 +300,12 @@ async def _set_card(session: AsyncSession, feedback_id: uuid.UUID, card_id: uuid
 async def _card_step(
     rated: requests_api.ServiceRequestRead, escalation_key: str, *, comment: str | None
 ) -> uuid.UUID | None:
-    """Завести карточку пальца вниз; None — не вышло (лог уже записан)."""
+    """Завести карточку пальца вниз или дело о жалобе; None — не вышло (лог уже записан)."""
     try:
-        card_id = await cards.open_card(rated, escalation_key=escalation_key, comment=comment)
+        if await rating_complaint.rating_goes_to_complaint(rated.id, has_card=False):
+            card_id = await rating_complaint.open_for_rating(rated, comment=comment)
+        else:
+            card_id = await cards.open_card(rated, escalation_key=escalation_key, comment=comment)
     except Exception as error:  # best-effort (§4.3): оценка записана, гостю — без «передали»
         _log_card_failed(rated.id, error)
         return None

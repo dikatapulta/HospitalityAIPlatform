@@ -35,6 +35,7 @@ from hospitality.modules.requests.api import (
     change_request_status,
     create_request,
     day_summary,
+    open_complaint_card,
 )
 from hospitality.modules.requests.models import ServiceRequest
 from hospitality.modules.requests.tests.conftest import (
@@ -159,6 +160,16 @@ async def test_created_breakdown_covers_every_origin(
     category = await make_category(tenant_a)
 
     for origin in ServiceRequestOrigin:
+        if origin is ServiceRequestOrigin.COMPLAINT:  # карточку жалобы заводит только дело
+            with tenant_context(tenant_a):
+                await open_complaint_card(
+                    uuid.uuid4(),
+                    category_id=category.id,
+                    complaint_number=1,
+                    room_number=None,
+                    is_urgent=False,
+                )
+            continue
         await make_request(tenant_a, category.id, summary=origin.value, origin=origin)
 
     with tenant_context(tenant_a):

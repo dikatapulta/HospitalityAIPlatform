@@ -48,7 +48,7 @@ from hospitality.modules.documents import (
     models as documents_models,  # noqa: F401  (act_requests — spec 0049)
 )
 from hospitality.modules.feedback import (
-    models as feedback_models,  # noqa: F401  (request_feedback — spec 0076)
+    models as feedback_models,  # noqa: F401  (request_feedback, complaints — spec 0076, 0119)
 )
 from hospitality.modules.guests import models as guests_models  # noqa: F401  (spec 0027)
 from hospitality.modules.housekeeping import (
