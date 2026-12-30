@@ -3,8 +3,10 @@
 
 `file_table.py` читает другое: первый лист для загрузки данных, без форматов и объединений.
 Скрытые листы, строки и столбцы не показаны, но названы в `gaps`, если в них есть значения; там
-же — диаграммы, картинки, надписи, примечания и формулы без результата. Пустые строки и столбцы
-подряд сжимаются до одного: пропуск виден по номерам строк и буквам столбцов.
+же — диаграммы, надписи, примечания, колонтитулы и формулы без результата. Картинки листа стоят
+под таблицей, у каждой — ячейка её угла (#1926). Пустые строки и столбцы подряд сжимаются до одного:
+пропуск виден по номерам строк и буквам столбцов. Зачёркнутая часть текста ячейки остаётся
+зачёркнутой: «~~100 000~~ 120 000» — не «100 000 120 000».
 
 Исполняется только в дочернем процессе песочницы (`office_view.read_office`).
 """
@@ -25,6 +27,9 @@ from hospitality.platform.office_parts import (
     alternative,
     number,
 )
+from hospitality.platform.office_pictures import EMU_PER_PX, Pictures
+from hospitality.platform.office_rich import CellText, RichText, set_text
+from hospitality.platform.office_styles import child
 from hospitality.platform.office_view import (
     MAX_NODES,
     Budget,
@@ -34,6 +39,7 @@ from hospitality.platform.office_view import (
     OfficeDocument,
     OfficeFile,
     Sheet,
+    SheetPicture,
 )
 
 NO_RESULT: Final = "не посчитано"
@@ -44,6 +50,14 @@ _ERRORS: Final = {
     "#DIV/0!": "#ДЕЛ/0!", "#N/A": "#Н/Д", "#NAME?": "#ИМЯ?", "#NULL!": "#ПУСТО!",
     "#NUM!": "#ЧИСЛО!", "#REF!": "#ССЫЛКА!", "#VALUE!": "#ЗНАЧ!",
 }  # fmt: skip
+_ANCHORS: Final = frozenset({"xdr:twoCellAnchor", "xdr:oneCellAnchor", "xdr:absoluteAnchor"})
+# Колонтитулы: чётных и первой страницы Excel печатает, только если они включены.
+_MARGINS: Final = {
+    "x:oddHeader": "", "x:oddFooter": "", "x:evenHeader": "differentOddEven",
+    "x:evenFooter": "differentOddEven", "x:firstHeader": "differentFirst",
+    "x:firstFooter": "differentFirst",
+}  # fmt: skip
+type _Found = list[tuple[Place, SheetPicture]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +84,7 @@ class _Book:
         self._strings = self._shared_strings()
         self._budget = Budget()
         self._gaps = Gaps(self._budget)
+        self._pictures = Pictures(parts)
 
     def read(self) -> OfficeFile:
         links = self._parts.links(self._main)
@@ -89,24 +104,24 @@ class _Book:
         if hidden:
             self._gaps.add(GapKind.HIDDEN_SHEET, count=len(hidden), detail=some(hidden))
         document = OfficeDocument(kind="excel", sheets=sheets, gaps=self._gaps.list())
-        return OfficeFile(document, ())
+        return OfficeFile(document, tuple(self._pictures.images))
 
-    def _shared_strings(self) -> list[str]:
+    def _shared_strings(self) -> list[CellText]:
         part = self._parts.related(self._main, "sharedStrings")
-        strings: list[str] = []
+        strings: list[CellText] = []
         if part is None:
             return strings
-        text = _Text()
+        text = RichText()
 
-        def start(name: str, _attrs: dict[str, str]) -> None:
+        def start(name: str, attrs: dict[str, str]) -> None:
             if name == "x:si":
                 text.clear()
-            text.start(name)
+            text.start(name, attrs)
 
         def end(name: str) -> None:
             text.end(name)
             if name == "x:si":
-                strings.append(text.value())
+                strings.append(text.pieces() or text.value())
 
         self._parts.stream(part, start, end, text.chars)
         return strings
@@ -117,11 +132,15 @@ class _Book:
         self._budget.take(1, len(name))
         grid = Grid()
         reader = _SheetReader(self, grid)
-        self._parts.stream(part, reader.start, reader.end, reader.text.chars)
-        self._note_gaps(name, part, grid)
-        return grid.lay_out(name, self._gaps, self._budget)
+        self._parts.stream(part, reader.start, reader.end, reader.chars)
+        if reader.margins:
+            self._gaps.add(GapKind.HEADER_FOOTER, sheet=name)
+        pictures = self._note_gaps(name, part, grid)
+        sheet = grid.lay_out(name, self._gaps, self._budget)
+        sheet.pictures = pictures
+        return sheet
 
-    def shared(self, at: str) -> str:
+    def shared(self, at: str) -> CellText:
         return self._strings[int(at)] if at.strip() else ""
 
     def style(self, at: str) -> _Style:
@@ -136,13 +155,15 @@ class _Book:
             return show_number(raw, GENERAL) or "", False
         return shown, code is not None
 
-    def take(self, grid: Grid, chars: int) -> None:
-        """Текст — в общий предел, а ячейки посчитает раскладка: здесь только рано остановиться."""
-        self._budget.take(0, chars)
+    def take(self, grid: Grid, chars: int, nodes: int = 0) -> None:
+        """Текст и куски — в общий предел, а ячейки посчитает раскладка: здесь только рано
+        остановиться."""
+        self._budget.take(nodes, chars)
         if len(grid.cells) > MAX_NODES:
             raise TooBigError("too many cells")
 
-    def _note_gaps(self, name: str, part: str, grid: Grid) -> None:
+    def _note_gaps(self, name: str, part: str, grid: Grid) -> list[SheetPicture]:
+        """Непоказанное листа — в `gaps`; картинки — по порядку мест на листе."""
         for kind, places in (
             (GapKind.NO_RESULT, grid.no_result),
             (GapKind.NUMBER_FORMAT, grid.no_format),
@@ -151,22 +172,28 @@ class _Book:
             if places:
                 self._gaps.add(kind, count=len(places), sheet=name, detail=some(places))
         links = self._parts.links(part)
+        found: _Found = []
         for link_id in grid.drawings:
             if link := links.get(link_id):
-                self._drawing(self._parts.tree(link.target), name)
+                self._drawing(self._parts.tree(link.target), name, link.target, (0, 0), found)
         for link in links.values():
             if link.kind == "comments":
                 count = sum(1 for _ in self._parts.tree(link.target).iter("x:comment"))
                 if count:
                     self._gaps.add(GapKind.COMMENT, count=count, sheet=name)
+        return [picture for _, picture in sorted(found, key=lambda pair: pair[0])]
 
-    def _drawing(self, node: Element, sheet: str) -> None:
+    def _drawing(self, node: Element, sheet: str, part: str, at: Place, found: _Found) -> None:
         for item in node:
-            if item.tag == "mc:AlternateContent":
+            if item.tag in _ANCHORS:
+                self._drawing(item, sheet, part, _anchor(item), found)
+            elif item.tag == "mc:AlternateContent":
                 if (branch := alternative(item)) is not None:
-                    self._drawing(branch, sheet)
+                    self._drawing(branch, sheet, part, at, found)
+                elif item.find("mc:Choice") is not None:
+                    self._gaps.add(GapKind.SHAPE, sheet=sheet)
             elif item.tag == "xdr:pic":
-                self._gaps.add(GapKind.PICTURE, sheet=sheet)
+                self._picture(item, sheet, part, at, found)
             elif item.tag in {"c:chart", "cx:chart"}:
                 self._gaps.add(GapKind.CHART, sheet=sheet)
             elif item.tag == "dgm:relIds":
@@ -175,38 +202,22 @@ class _Book:
                 speaking = any((text.text or "").strip() for text in item.iter("a:t"))
                 self._gaps.add(GapKind.TEXT_BOX if speaking else GapKind.SHAPE, sheet=sheet)
             else:
-                self._drawing(item, sheet)
+                self._drawing(item, sheet, part, at, found)
 
-
-class _Text:
-    """Текст строки или ячейки: куски `x:t` без подсказок чтения `x:rPh`."""
-
-    def __init__(self) -> None:
-        self._parts: list[str] = []
-        self._open = 0
-        self._phonetic = 0
-
-    def clear(self) -> None:
-        self._parts.clear()
-
-    def start(self, name: str) -> None:
-        if name in {"x:t", "x:v"}:
-            self._open += 1
-        elif name == "x:rPh":
-            self._phonetic += 1
-
-    def end(self, name: str) -> None:
-        if name in {"x:t", "x:v"}:
-            self._open -= 1
-        elif name == "x:rPh":
-            self._phonetic -= 1
-
-    def chars(self, text: str) -> None:
-        if self._open and not self._phonetic:
-            self._parts.append(text)
-
-    def value(self) -> str:
-        return "".join(self._parts)
+    def _picture(self, item: Element, sheet: str, part: str, at: Place, found: _Found) -> None:
+        """Картинка листа — под таблицу; формат не показать (EMF, WMF) — в `gaps`."""
+        blip = next(item.iter("a:blip"), None)
+        link = self._parts.links(part).get(blip.get("r:embed", "")) if blip is not None else None
+        image = self._pictures.place(link.target) if link else None
+        if image is None:
+            self._gaps.add(GapKind.PICTURE, sheet=sheet)
+            return
+        size = child(item, "xdr:spPr", "a:xfrm", "a:ext")
+        width = number(size.get("cx")) // EMU_PER_PX if size is not None else 0
+        place = f"{column_letters(at[1])}{at[0]}" if at[0] else ""
+        self._budget.take(1, len(place))
+        found.append((at, SheetPicture(image=image, place=place, width=max(width, 0))))
+        self._gaps.add(GapKind.SHEET_PICTURES, sheet=sheet)
 
 
 class _SheetReader:
@@ -219,12 +230,24 @@ class _SheetReader:
         self._column = 0
         self._cell: dict[str, str] = {}
         self._formula = False
-        self.text = _Text()
+        self.text = RichText()
+        self._switches: dict[str, str] = {}  # включены ли колонтитулы чётных и первой страницы
+        self._margin = False
+        self.margins = False  # есть колонтитул с текстом
+
+    def chars(self, text: str) -> None:
+        self.text.chars(text)
+        self.margins = self.margins or (self._margin and bool(text.strip()))
 
     def start(self, name: str, attrs: dict[str, str]) -> None:
         grid = self._grid
-        self.text.start(name)
-        if name == "x:c":
+        self.text.start(name, attrs)
+        if name in _MARGINS:
+            switch = _MARGINS[name]
+            self._margin = not switch or self._switches.get(switch, "0").lower() in {"1", "true"}
+        elif name == "x:headerFooter":
+            self._switches = attrs
+        elif name == "x:c":
             self._cell, self._formula = attrs, False
             self.text.clear()
             place = _parse_reference(attrs.get("r", ""))
@@ -247,14 +270,16 @@ class _SheetReader:
 
     def end(self, name: str) -> None:
         self.text.end(name)
+        self._margin = self._margin and name not in _MARGINS
         if name != "x:c":
             return
         raw, kind = self.text.value(), self._cell.get("t", "n")
         style = self._book.style(self._cell.get("s", ""))
         place = f"{column_letters(self._column)}{self._row}"
         cell = GridCell(text=raw, bold=style.bold, strike=style.strike)
-        if kind == "s":
-            cell.text = self._book.shared(raw)
+        if kind in {"s", "inlineStr"}:
+            text = self._book.shared(raw) if kind == "s" else self.text.pieces() or raw
+            set_text(cell, text, bold=style.bold, strike=style.strike)
         elif kind == "b":
             cell.text = {"1": "ИСТИНА", "0": "ЛОЖЬ"}.get(raw.strip(), "")
         elif kind == "e":
@@ -270,8 +295,20 @@ class _SheetReader:
             self._grid.no_result.append(place)
             cell = GridCell(text=NO_RESULT, note=True)
         if cell.text.strip():
-            self._book.take(self._grid, len(cell.text))
+            twice = 2 if cell.runs else 1  # у ячейки из кусков текст в ответе дважды
+            self._book.take(self._grid, len(cell.text) * twice, len(cell.runs))
             self._grid.cells[self._row, self._column] = cell
+
+
+def _anchor(anchor: Element) -> Place:
+    """Ячейка левого верхнего угла рисунка, с 1; у привязки без ячейки — (0, 0)."""
+    start = anchor.find("xdr:from")
+    if start is None:
+        return 0, 0
+    row, column = (
+        number((start.findtext(name) or "").strip(), -1) for name in ("xdr:row", "xdr:col")
+    )
+    return (row + 1, column + 1) if row >= 0 and column >= 0 else (0, 0)
 
 
 def _hidden(attrs: dict[str, str], size: str) -> bool:

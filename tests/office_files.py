@@ -270,7 +270,7 @@ def letter(extra: str = "") -> bytes:
 # --- Excel --------------------------------------------------------------------
 
 # Стили ячеек по порядку: обычный, деньги, дата, процент, жирный, зачёркнутый, «невидимый»,
-# дробь, своя валюта Excel.
+# дробь, своя валюта Excel, номер формата, которого нет и в ECMA-376.
 _FORMATS = {
     164: "#,##0.00\\ &quot;₸&quot;",
     165: "dd.mm.yyyy",
@@ -286,11 +286,12 @@ BOOK_STYLES = (
         f'<xf numFmtId="{code}" fontId="{font}"/>'
         for code, font in (
             (0, 0), (164, 0), (165, 0), (166, 0), (0, 1), (0, 2), (167, 0), (168, 0), (44, 0),
+            (23, 0),
         )
     )
     + "</cellXfs></styleSheet>"
 )  # fmt: skip
-PLAIN, MONEY, DATE, PERCENT, BOLD, STRUCK, INVISIBLE, FRACTION, CURRENCY = range(9)
+PLAIN, MONEY, DATE, PERCENT, BOLD, STRUCK, INVISIBLE, FRACTION, CURRENCY, UNKNOWN = range(10)
 
 
 def text(at: str, value: str, style: int = PLAIN) -> str:
@@ -319,8 +320,10 @@ def xlsx(
     hidden: Sequence[str] = (),
     parts: Mapping[str, str | bytes] | None = None,
     settings: str = "",
+    strings: Sequence[str] = (),
 ) -> bytes:
-    """Книга: имя листа → содержимое `worksheet`; `hidden` — имена скрытых листов."""
+    """Книга: имя листа → содержимое `worksheet`; `hidden` — имена скрытых листов; `strings` —
+    общие строки, каждая — содержимое `si` разметкой (`<t>…</t>` или куски `<r>`)."""
     names = list(sheets)
     overrides = {"xl/workbook.xml": "spreadsheetml.sheet.main", "xl/styles.xml": "x.styles"}
     overrides |= {
@@ -335,6 +338,11 @@ def xlsx(
     links = [
         (f"rId{at}", "worksheet", f"worksheets/sheet{at}.xml") for at in range(1, len(names) + 1)
     ]
+    shared: dict[str, str | bytes] = {}
+    if strings:
+        links.append(("rIdT", "sharedStrings", "sharedStrings.xml"))
+        items = "".join(f"<si>{item}</si>" for item in strings)
+        shared["xl/sharedStrings.xml"] = f"{_XML}<sst {_EXCEL_NS}>{items}</sst>"
     return pack(
         {
             "[Content_Types].xml": _types(overrides),
@@ -349,6 +357,7 @@ def xlsx(
                 )
                 for at, content in enumerate(sheets.values(), start=1)
             },
+            **shared,
             **(parts or {}),
         }
     )
@@ -392,5 +401,47 @@ def estimate() -> bytes:
                 [("rId1", "drawing", "../drawings/drawing1.xml")]
             ),
             "xl/drawings/drawing1.xml": drawing,
+        },
+    )
+
+
+# Куски общей строки, как их пишет Excel: старая цена зачёркнута, новая — нет (#1926).
+STRUCK_RUN = '<r><rPr><strike/><sz val="11"/><rFont val="Calibri"/></rPr><t>100 000</t></r>'
+PLAIN_RUN = (
+    '<r><rPr><sz val="11"/><rFont val="Calibri"/></rPr><t xml:space="preserve"> 120 000</t></r>'
+)
+_DRAWING_NS = (
+    f'xmlns:xdr="{_OOXML}/drawingml/2006/spreadsheetDrawing" '
+    f'xmlns:a="{_OOXML}/drawingml/2006/main" xmlns:r="{_REL}"'
+)
+
+
+def anchor(row: int, column: int, link_id: str, width: int = 0) -> str:
+    """Картинка листа: угол — в ячейке `row`, `column` (с 0, как в файле), ширина — точек экрана."""
+    size = f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{width * EMU}" cy="{EMU}"/></a:xfrm>'
+    return (
+        f"<xdr:twoCellAnchor><xdr:from><xdr:col>{column}</xdr:col><xdr:colOff>0</xdr:colOff>"
+        f"<xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:pic><xdr:nvPicPr>"
+        '<xdr:cNvPr id="2" name="Рисунок 1"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill>'
+        f'<a:blip r:embed="{link_id}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+        f"<xdr:spPr>{size if width else ''}</xdr:spPr></xdr:pic><xdr:clientData/>"
+        "</xdr:twoCellAnchor>"
+    )
+
+
+def sheet_pictures(anchors: str, media: Mapping[str, bytes]) -> bytes:
+    """Сравнение цен: лист «Цены» — старая цена зачёркнута в A1, картинки `anchors` из `media`."""
+    links = [(name, "image", f"../media/{name}") for name in media]
+    content = rows('<c r="A1" t="s"><v>0</v></c>', text("A2", "Стул")) + '<drawing r:id="d"/>'
+    return xlsx(
+        {"Цены": content},
+        strings=[STRUCK_RUN + PLAIN_RUN],
+        parts={
+            "xl/worksheets/_rels/sheet1.xml.rels": _rels(
+                [("d", "drawing", "../drawings/drawing1.xml")]
+            ),
+            "xl/drawings/drawing1.xml": f"{_XML}<xdr:wsDr {_DRAWING_NS}>{anchors}</xdr:wsDr>",
+            "xl/drawings/_rels/drawing1.xml.rels": _rels(links),
+            **{f"xl/media/{name}": data for name, data in media.items()},
         },
     )

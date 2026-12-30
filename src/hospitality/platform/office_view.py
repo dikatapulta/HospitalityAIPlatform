@@ -68,6 +68,8 @@ class GapKind(enum.StrEnum):
     EQUATION = "equation"
     SYMBOL = "symbol"
     HIDDEN_SHEET = "hidden_sheet"
+    HEADER_FOOTER = "header_footer"
+    SHEET_PICTURES = "sheet_pictures"  # картинки листа показаны под таблицей, а не на местах
     CHART_SHEET = "chart_sheet"
     HIDDEN_ROWS = "hidden_rows"
     HIDDEN_COLUMNS = "hidden_columns"
@@ -135,6 +137,7 @@ type Block = Annotated[Paragraph | Table | Frame, Field(discriminator="type")]
 
 class GridCell(_Model):
     text: str
+    runs: list[TextRun] = []  # куски разного вида внутри ячейки; пусто — вид у всей ячейки один
     number: bool = False
     bold: bool = False
     strike: bool = False
@@ -148,10 +151,17 @@ class GridRow(_Model):
     cells: list[str | GridCell]  # закрытые объединением не повторяются
 
 
+class SheetPicture(_Model):
+    image: int = Field(ge=0)  # номер среди картинок файла
+    place: str  # ячейка левого верхнего угла картинки, «B5»
+    width: int = Field(default=0, ge=0)  # точек экрана; 0 — неизвестна
+
+
 class Sheet(_Model):
     name: str
     columns: list[str]  # буквы столбцов Excel; пропуск букв — пустые или скрытые столбцы
     rows: list[GridRow]
+    pictures: list[SheetPicture] = []  # под таблицей, по порядку мест на листе
 
 
 class OfficeDocument(_Model):
