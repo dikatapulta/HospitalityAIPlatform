@@ -1,0 +1,17 @@
+{# Печать в приложении iPhone со значка «Домой» (#1927): window.print там молча ничего не делает
+   (по отчётам разработчиков — ошибка WebKit 327504), а во вкладке Safari печатает. Кнопки печати
+   кабинета помечены data-prints; в таком приложении static/print_hint.js прячет их и ставит на их
+   место эту подсказку. На Android, компьютере и во вкладке Safari ничего не меняется. Окно
+   просмотра файла прячет свою «Печать» само (static/file_viewer.js). #}
+{% from "_icons.html" import icon %}
+<template data-print-hint>
+  <div class="card notice notice-info print-hint" role="note">
+    {{ icon("doc", 18) }}
+    <div>
+      <p><b>Из приложения на экране «Домой» iPhone не печатает.</b> Откройте эту страницу в Safari и напечатайте оттуда: скопируйте ссылку, вставьте её в адресную строку Safari и, если попросит, войдите в кабинет.</p>
+      <p class="request-actions"><button type="button" class="btn btn-secondary" data-print-hint-copy>Скопировать ссылку</button></p>
+      <p class="hint" role="status" data-print-hint-status data-copied="Ссылка скопирована — вставьте её в Safari." data-failed="Скопировать не вышло. Ссылка на эту страницу:" hidden></p>
+    </div>
+  </div>
+</template>
+<script src="/staff/static/print_hint.js?v={{ print_hint_js_version }}" defer></script>

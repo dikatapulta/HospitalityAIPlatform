@@ -68,7 +68,7 @@
         {% for chapter in codex.positions %}<option value="{{ chapter.anchor }}">{{ chapter.title }}</option>{% endfor %}
       </select>
       {% endif %}
-      <button type="button" id="kx-print" class="btn btn-outline">Печать</button>
+      <button type="button" id="kx-print" class="btn btn-outline" data-prints>Печать</button>
       {% if translation %}<a class="btn btn-outline" href="{{ translation.href }}">{{ translation.label }}</a>{% endif %}
     </div>
     {% if translation %}<p class="kx-translation">{{ translation.summary }}</p>{% endif %}

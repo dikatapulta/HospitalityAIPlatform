@@ -6,7 +6,9 @@
 - если сам ставил по ней отметку;
 - если шаг отметил тот, кого на нём больше нет: исправить номер или снять отметку теперь его дело;
 - если записка ждала его, а её сняли вместе с мероприятием банкета (spec 0117 §6): он уже знает, что
-  должен платить, и обязан узнать, что платить не надо.
+  должен платить, и обязан узнать, что платить не надо. Такое снятие узнают по строке закрытия
+  версии (`memo_banquet_changes`), а не по автору: обычное «Снять с исполнения» уводит записку у
+  коллег по шагу, даже если снял её автор, сам стоящий на этом шаге (spec 0117 §8).
 Коллега по шагу отметил сам — у остальных записка уходит. Правило одно и записано условием
 выборки: его читают и реестр, и доступ к карточке (`access.load_sheet`).
 """
@@ -20,6 +22,7 @@ from sqlalchemy import ColumnElement, exists, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from hospitality.modules.memos.banquet_models import MemoBanquetChange, MemoBanquetMemo
 from hospitality.modules.memos.execution_models import ExecutionKind, MemoExecution
 from hospitality.modules.memos.models import Memo, MemoStatus
 from hospitality.platform.config import load_tenant_config
@@ -69,12 +72,16 @@ def _marked_by_departed(people: StepPeople, key: str) -> ColumnElement[bool]:
 
 
 def _closed_with_event(keys: Collection[str]) -> ColumnElement[bool]:
-    """Записку, ждавшую на его шаге, снял с исполнения автор — это бывает только с мероприятием."""
+    """Записку, ждавшую на его шаге, сняли с исполнения вместе с мероприятием: отметка и закрытие
+    версии записки — одно подтверждение (`banquet_changing.py`), и время у них одно."""
     return exists().where(
         MemoExecution.memo_id == Memo.id,
         MemoExecution.kind == ExecutionKind.CANCELLED.value,
         MemoExecution.step_key.in_(keys),
-        MemoExecution.user_id == Memo.author_id,
+        MemoBanquetMemo.memo_id == Memo.id,
+        MemoBanquetChange.banquet_id == MemoBanquetMemo.banquet_id,
+        MemoBanquetChange.version == MemoBanquetMemo.version,
+        MemoBanquetChange.changed_at == MemoExecution.marked_at,
     )
 
 

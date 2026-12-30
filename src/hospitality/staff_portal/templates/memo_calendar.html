@@ -1,6 +1,7 @@
 {# «График банкетов» (spec 0117 §6, #1902): месяц по дням, только дни с банкетами. Контекст —
-   memos_calendar.page_context: дата, время, зал, название, гости и пометка «на согласовании»; сумм и
-   ссылок на записки нет — страницу видят и службы, которым записки не положены. #}
+   memos_calendar.page_context: дата, время, зал, название, гости и пометка «на согласовании»; сумм
+   нет — страницу видят и службы, которым записки не положены. Название ведёт на записку только у
+   автора мероприятия (row.href, #1927). #}
 {% extends "layout.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ month }} — график банкетов — {{ tenant_name }}{% endblock %}
@@ -25,7 +26,7 @@
       <li class="memo-calendar-row">
         <time>{{ row.start }}</time>
         <div class="memo-calendar-what">
-          <b>{{ row.title }}</b>
+          {% if row.href %}<a href="{{ row.href }}"><b>{{ row.title }}</b></a>{% else %}<b>{{ row.title }}</b>{% endif %}
           <span class="hint">{{ row.hall }} · {{ texts.CALENDAR_GUESTS.format(count=row.guests) }}</span>
         </div>
         {% if row.pending %}<span class="badge badge-overdue">{{ row.pending }}</span>{% endif %}

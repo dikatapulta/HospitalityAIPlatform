@@ -1,6 +1,7 @@
 """«График банкетов» (spec 0117 §6, #1902) — вкладка «Служебных записок»: месяц по дням, только дни
-с банкетами. Дата, время, зал, название и гости; сумм и ссылок на записки нет — страницу видят и
-службы, которым записки не положены (`memos_api.sees_calendar`).
+с банкетами. Дата, время, зал, название и гости; сумм нет — страницу видят и службы, которым
+записки не положены (`memos_api.sees_calendar`). Ссылка на записку — только в строках автора
+мероприятия (#1927): у остальных адреса записки в разметке нет.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from hospitality.shared.db import utc_now
 from hospitality.staff_portal import memos_banquet_texts as btexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.home import date_label
-from hospitality.staff_portal.memos import CALENDAR_TAB, base_path, tabs_context
+from hospitality.staff_portal.memos import CALENDAR_TAB, base_path, card_href, tabs_context
 
 # Дальше годы не листают: адрес с чужим числом открывает нынешний месяц.
 _YEARS: Final = range(2020, 2101)
@@ -63,6 +64,7 @@ async def page_context(
                     {
                         **row.event.model_dump(include={"title", "start", "hall", "guests"}),
                         "pending": btexts.CALENDAR_PENDING if row.pending else None,
+                        "href": card_href(staff, row.memo_id) if row.memo_id else None,
                     }
                     for row in rows
                 ],

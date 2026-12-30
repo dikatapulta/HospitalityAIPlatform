@@ -12,7 +12,8 @@
 - `POST …/templates/routes` — менеджер, с паролем того, кто сохраняет (люди на шагах подписывают
   траты и отмечают выдачу денег, как у «Возврата депозита», sec#44): ERR-AUTH-017, бюджет —
   ERR-AUTH-006; флаг `memo_routes_enabled` снят — 404; что можно сохранить — модуль
-  (`route_settings.py`), причины — ERR-PLATFORM-002.
+  (`route_settings.py`), причины — ERR-PLATFORM-002. Ключи, что были на странице (`seen`), здесь
+  обязательны: страница, открытая до чужой правки, получит `stale`, а не сотрёт её.
 - `POST …/templates/payouts` — порядки выплат (#1894), те же правила; флаг —
   `memo_payout_routes_enabled`.
 Пуши (§5) — после ответа (`BackgroundTasks`): номер записки без темы и суммы. В логах — id.
@@ -31,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform import staff_auth
 from hospitality.platform.config import TenantConfig
+from hospitality.platform.memo_routes_config import RouteKey
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.errors import AppError
@@ -58,14 +60,16 @@ class CompleteBody(ConfirmAnswer):
 
 
 class RouteSettingsInput(memos_api.PaymentRouteInput):
-    """Карточка «Порядки подписи» целиком и пароль того, кто сохраняет."""
+    """Карточка «Порядки подписи» целиком, ключи шагов на странице и пароль того, кто сохраняет."""
 
+    seen: tuple[RouteKey, ...] = Field(max_length=memos_api.SEEN_PAYMENT_MAX)
     password: str | None = Field(default=None, max_length=256)
 
 
 class PayoutSettingsInput(memos_api.PayoutRoutesInput):
-    """Карточка выплат целиком и пароль того, кто сохраняет."""
+    """Карточка выплат целиком, ключи на странице и пароль того, кто сохраняет."""
 
+    seen: tuple[RouteKey, ...] = Field(max_length=memos_api.SEEN_PAYOUT_MAX)
     password: str | None = Field(default=None, max_length=256)
 
 

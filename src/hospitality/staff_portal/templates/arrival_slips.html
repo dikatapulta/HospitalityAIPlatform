@@ -15,7 +15,7 @@
     <h1>Листки по броням</h1>
     <p class="page-sub">Листков: <span class="num">{{ count }}</span>. Не закрывайте страницу, пока они не напечатаны: второй раз эти QR не покажем.</p>
   </div>
-  <button type="button" class="btn btn-primary" data-print-slips>{{ icon("doc", 18) }}Напечатать</button>
+  <button type="button" class="btn btn-primary" data-print-slips data-prints>{{ icon("doc", 18) }}Напечатать</button>
 </header>
 <div class="slips">
   {% for sheet in sheets %}

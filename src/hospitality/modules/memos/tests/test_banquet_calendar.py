@@ -1,5 +1,6 @@
 """График банкетов (spec 0117 §6, §9, §11; #1902): только три утверждённые записки последней версии,
-сумм нет, служба из списка видит график, но не записку."""
+сумм нет, служба из списка видит график, но не записку; ссылка на записку — только автору
+(#1927)."""
 
 from __future__ import annotations
 
@@ -151,7 +152,13 @@ async def test_who_sees_the_calendar(hotel: Hotel) -> None:
             "guests": 101,
         },
         "pending": False,
+        "memo_id": None,
     }
+    # Автору строка ведёт на записку мероприятия — первую из трёх (#1927).
+    with tenant_context(hotel.tenant_id):
+        [own] = await memos_api.banquet_calendar(hotel.author, DAY)
+        [other] = await memos_api.banquet_calendar(hotel.boss, DAY)
+    assert (own.memo_id, other.memo_id) == (memos[SERVICE], None)
 
 
 async def test_no_flag_or_routes_no_calendar(hotel: Hotel) -> None:

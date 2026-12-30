@@ -16,10 +16,10 @@
 <div class="memo-print-tools">
   <div class="request-actions">
     {% if files %}
-    <button type="button" class="btn btn-primary" data-print-files>{{ files.with_files }}</button>
-    <button type="button" class="btn btn-secondary" data-print-memo-only>{{ files.memo_only }}</button>
+    <button type="button" class="btn btn-primary" data-print-files data-prints>{{ files.with_files }}</button>
+    <button type="button" class="btn btn-secondary" data-print-memo-only data-prints>{{ files.memo_only }}</button>
     {% else %}
-    <button type="button" class="btn btn-primary" data-memo-print>{{ print_button }}</button>
+    <button type="button" class="btn btn-primary" data-memo-print data-prints>{{ print_button }}</button>
     {% endif %}
     <a class="btn btn-secondary" href="{{ card_href }}">К записке</a>
   </div>
