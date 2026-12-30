@@ -1,8 +1,9 @@
 """Welcome-тренинг (spec 0118 §11, #1886) в браузере против настоящего приложения (`live`).
 
 Телефон новичка от входа до сданной проверки: выбор дорожки, место на карточке, обрыв связи на
-«дальше» и на ответе, «Можно или нельзя». Курс — без фото: их выдачу и правила сервера проверяет
-`staff_portal/tests/test_welcome.py`.
+«дальше» и на ответе, «Можно или нельзя». Начало курса по-русски и по-казахски на телефоне и
+компьютере и новая редакция посреди шага (#1928). Курс — без фото: их выдачу и правила сервера
+проверяет `staff_portal/tests/test_welcome.py`.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 import uuid
 import zipfile
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 
@@ -26,6 +28,7 @@ from tests.browser.test_staff_paths import staff_login
 pytestmark = pytest.mark.browser
 
 WORDS = welcome_words.WORDS[welcome_words.RU]
+KK_WORDS = welcome_words.WORDS[welcome_words.KK]
 FILLER = "\n".join(f"- пункт {number} о том, как устроена смена" for number in range(14))
 COURSE = f"""Название: Курс для браузера
 Дорожка: Зал
@@ -50,15 +53,18 @@ COURSE = f"""Название: Курс для браузера
 Поздоровайтесь.
 """
 
-# «Нет связи»: пока `__offline`, запросы действий не доходят; дошедшие — в `__sent`.
+# «Нет связи»: пока `__offline`, запросы действий не доходят; в `__sent` — те, на которые сервер
+# уже ответил: страница, открытая сразу после записи, читает записанное (#1928).
 FETCH = """
   window.__sent = [];
   const realFetch = window.fetch;
   window.fetch = (url, options) => {
     if (!String(url).includes("/api/welcome/")) return realFetch(url, options);
     if (window.__offline) return Promise.reject(new TypeError("offline"));
-    window.__sent.push(String(url).split("/api/welcome/")[1]);
-    return realFetch(url, options);
+    return realFetch(url, options).then((response) => {
+      window.__sent.push(String(url).split("/api/welcome/")[1]);
+      return response;
+    });
   };
 """
 
@@ -83,8 +89,9 @@ def newcomer(live: Live) -> Iterator[Live]:
         await mentor_api.replace_welcome_course(
             archive.getvalue(), service_names={}, uploaded_by_user_id=None
         )
+        # Менеджер у путей общий: прогресс и казахский могли остаться от соседнего теста.
+        await mentor_api.delete_erased_staff_learning([manager])
         await mentor_api.assign_welcome([manager], assigned=True, actor_user_id=manager)
-        # Менеджер у путей общий: казахский мог остаться от соседнего теста.
         await mentor_api.set_learner_language(manager, mentor_api.LearnerLanguage.RU)
         await switch(True)
 
@@ -171,3 +178,80 @@ def test_newcomer_goes_from_login_to_the_passed_check(tab: Tab, newcomer: Live) 
     staff_login(tab, live)
     assert tab.eval("location.pathname") == f"/staff/{live.slug}"
     assert tab.eval("document.querySelector('[data-welcome-card]')") is None
+
+
+KAZAKH_HEAD = """Название: Курс для браузера
+Қазақша: Браузерге арналған курс
+Дорожка: Зал
+Қазақша: Зал kk
+Дорожка: Кухня
+Қазақша: Ас үй
+Место: Веранда
+Қазақша: Веранда kk
+"""
+KAZAKH_COURSE = COURSE.replace(
+    "Название: Курс для браузера\nДорожка: Зал\nДорожка: Кухня\nМесто: Веранда\n", KAZAKH_HEAD
+)
+
+
+@pytest.mark.parametrize(("language", "width"), [("ru", 1440), ("kk", 390), ("kk", 1440)])
+def test_start_in_both_languages_and_a_new_edition_mid_step(
+    tab: Tab, newcomer: Live, language: str, width: int
+) -> None:
+    """Начало курса — на языке сотрудника, когда лист «Начало курса» проверен; экран не шире
+    окна. Новая редакция убрала шаг, пока он открыт, — страница говорит об этом и открывает
+    список заново, а не молча (#1928)."""
+    live = newcomer
+    manager = uuid.UUID(live.staff[0]["user_id"])
+    words = KK_WORDS if language == "kk" else WORDS
+    assert KAZAKH_COURSE != COURSE
+
+    async def kazakh() -> None:
+        await _upload(KAZAKH_COURSE)
+        start = (await mentor_api.welcome_translations())[0]
+        assert start.unit == mentor_api.START_UNIT and start.digest is not None
+        await mentor_api.mark_welcome_translation(
+            start.unit,
+            digest=start.digest,
+            checked_on=date(2026, 12, 30),
+            checker_title="Переводчик",
+            marked_by_user_id=manager,
+        )
+        await mentor_api.set_learner_language(manager, mentor_api.LearnerLanguage(language))
+
+    live.check(kazakh)
+    size = {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": width < 800}
+    tab.send("Emulation.setDeviceMetricsOverride", size)
+    for _ in range(8):
+        staff_login(tab, live)
+        if tab.eval('location.pathname.includes("/welcome")'):
+            break
+        tab.sleep(1)
+    tab.wait(_path("/welcome/start"))
+
+    title, job = (
+        ("Браузерге арналған курс", "Зал kk") if language == "kk" else ("Курс для браузера", "Зал")
+    )
+    assert tab.eval(_text(".welcome-body h1")) == title
+    assert tab.eval(_text('[data-group="job"] .welcome-option:nth-child(1) span')) == job
+    assert tab.eval(_text('[data-group="job"] legend')) == words["job_question"]
+    assert tab.eval("document.documentElement.scrollWidth <= innerWidth")
+    tab.tap('[data-group="job"] .welcome-option:nth-child(1)')
+    tab.tap('[data-group="place"] .welcome-option:nth-child(1)')
+    tab.tap('.welcome-dock [type="submit"]')
+    tab.wait(_path("/welcome/steps/hotel"))
+    assert tab.eval("document.documentElement.scrollWidth <= innerWidth")
+
+    live.check(lambda: _upload(KAZAKH_COURSE.replace("Ключ: hotel", "Ключ: hotel-new")))
+    tab.tap("[data-welcome-next]")
+    tab.wait(f"{_text('[data-welcome-status]')} === {json.dumps(words['changed'])}")
+    tab.wait(_path("/welcome"))
+
+
+async def _upload(text: str) -> None:
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as target:
+        target.writestr("course.md", text)
+    await mentor_api.replace_welcome_course(
+        archive.getvalue(), service_names={}, uploaded_by_user_id=None
+    )

@@ -52,6 +52,7 @@ from hospitality.staff_portal import (
     scope,
     shell,
     welcome,
+    welcome_manage,
 )
 
 # Потолок среза открытых заявок — тот же, что у ленты очереди: число на карточке
@@ -263,7 +264,8 @@ async def _hero(
     nav: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     """Шапка главной — одна с очередью в наборе отеля и без неё; под ней первой карточкой —
-    непройденный Welcome-тренинг (spec 0118 §5)."""
+    непройденный Welcome-тренинг (spec 0118 §5), а старшему и менеджеру — дела новичков, ждущие
+    подтверждения (§13)."""
     return {
         "tenant_name": staff.tenant_name,
         "greeting": greeting(local_now.hour if config is not None else None),
@@ -271,6 +273,7 @@ async def _hero(
         "date_label": date_label(local_now.date()) if config is not None else None,
         "escalation_notice": _escalation_notice(staff, config),
         "welcome_card": await welcome.home_card(staff, config),
+        "welcome_waiting": await welcome_manage.home_line(staff, config),
         "handover_href": nav["handover"]["href"] if "handover" in nav else None,
     }
 

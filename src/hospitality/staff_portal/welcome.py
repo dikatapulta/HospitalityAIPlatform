@@ -23,10 +23,11 @@ from typing import Any, Final
 from fastapi import HTTPException
 
 from hospitality.modules.mentor import api as mentor_api
-from hospitality.platform import cabinet_sections
+from hospitality.platform import cabinet_sections, staff_auth
 from hospitality.platform.cabinet_sections import CabinetSection
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.staff_auth import StaffContext
+from hospitality.shared.errors import AppError
 from hospitality.shared.humanize import plural
 from hospitality.shared.tenancy import tenant_context
 from hospitality.staff_portal import queue, welcome_words
@@ -92,6 +93,16 @@ async def entry_path(staff: StaffContext, *, usual: str | None = None) -> str:
     return usual or f"/staff/{staff.tenant_slug}"
 
 
+async def login_path(session_token: str, tenant_slug: str, *, next_path: str | None = None) -> str:
+    """Куда ведёт свежий вход — формой или новым паролем: туда, откуда увёл на вход (`next_path`,
+    проверен `browser.safe_next`), иначе `entry_path`. Рабочее важнее режима новичка (§5)."""
+    active = await staff_auth.resolve_staff_session(session_token)
+    staff = await staff_auth.load_staff_context(active, tenant_slug) if active else None
+    if staff is None:
+        return f"/staff/{tenant_slug}"
+    return next_path or await entry_path(staff)
+
+
 async def home_card(staff: StaffContext, config: TenantConfig | None) -> dict[str, str] | None:
     """Первая карточка «Обзора», пока идёт режим новичка; прошёл — `None`."""
     if not await is_due(staff, config):
@@ -105,8 +116,13 @@ async def home_card(staff: StaffContext, config: TenantConfig | None) -> dict[st
         progress = f"{total} {plural(total, 'шаг', 'шага', 'шагов')}"
     elif current is not None:
         progress = f"шаг\u00a0{current.number}\u00a0из\u00a0{total}"
-    else:
+    elif course.ask_track:
+        progress = "остался вопрос, где вы работаете"
+    elif course.test.question_count and not course.test.passed:
         progress = "осталась проверка"
+    else:
+        # Отметку «пройден» ставит открытие тренинга: курс сменился после последнего входа.
+        progress = "всё пройдено"
     return {
         "href": f"{base_path(staff.tenant_slug)}/now",
         "title": START_TITLE if course.started_at is None else CONTINUE_TITLE,
@@ -133,6 +149,20 @@ def _onward(base: str, course: mentor_api.WelcomeRead) -> str:
     return f"{base}/test" if course.test.open and not course.test.passed else base
 
 
+def _index(course: mentor_api.WelcomeRead, step_key: str) -> int:
+    """Номер шага в курсе. Курс и шаг читаются порознь: новая редакция, загруженная между двумя
+    чтениями, убирает или добавляет шаг — тогда «шага нет» (ERR-MENTOR-013, 404), как у шага
+    чужой дорожки, а не 500."""
+    keys = [state.key for state in course.steps]
+    if step_key not in keys:
+        raise AppError(
+            code=mentor_api.ERR_MENTOR_WELCOME_UNAVAILABLE,
+            message="Welcome training action is not available: no_such_step",
+            status_code=404,
+        )
+    return keys.index(step_key)
+
+
 def _current(course: mentor_api.WelcomeRead) -> mentor_api.WelcomeStepState | None:
     return next((step for step in course.steps if step.status is _Status.CURRENT), None)
 
@@ -156,6 +186,7 @@ async def start_context(staff: StaffContext) -> dict[str, Any]:
     options = [
         {
             "value": option.name,
+            "label": option.label,
             "place": option.place,
             "photo": photo_href(base, option.photo_file_id),
             "on": option.name in course.tracks,
@@ -193,9 +224,10 @@ async def course_context(staff: StaffContext) -> dict[str, Any]:
         words = welcome_words.WORDS[welcome_words.RU]
         return {**_names(staff), "course": None, "words": words, "language": "ru"}
     course = await mentor_api.open_welcome(learner)
+    labels = {option.name: option.label for option in course.track_options}
     return {
         **_frame(staff, course),
-        "tracks": course.tracks,
+        "tracks": [labels.get(name, name) for name in course.tracks],
         "start_href": f"{base}/start" if course.track_options else None,
         "onward": None if course.passed_at else await now_path(staff),
         "test": _test_line(base, course),
@@ -209,8 +241,7 @@ async def step_context(staff: StaffContext, step_key: str) -> dict[str, Any]:
     base = base_path(staff.tenant_slug)
     course = await mentor_api.open_welcome(learner)
     step = await mentor_api.read_welcome_step(learner, step_key)
-    keys = [state.key for state in course.steps]
-    index = keys.index(step_key)
+    index = _index(course, step_key)
     previous = course.steps[index - 1] if index else None
     return {
         **_frame(staff, course, current=step_key),
@@ -230,8 +261,7 @@ def after_step(
     неделя, список шагов. Дорожка не названа — сначала вопрос о ней."""
     base = base_path(staff.tenant_slug)
     words = welcome_words.WORDS[course.language]
-    keys = [state.key for state in course.steps]
-    later = course.steps[keys.index(step_key) + 1 :]
+    later = course.steps[_index(course, step_key) + 1 :]
     skipped = [s for s in course.steps if s.key != step_key and s.status is not _Status.DONE]
     if step := next(iter(later or skipped), None):
         return {"href": step_href(base, step), "title": step.title}

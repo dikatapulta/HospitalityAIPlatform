@@ -10,6 +10,7 @@ import pytest
 from hospitality.modules.mentor.api import (
     ERR_MENTOR_TRANSLATION_UNAVAILABLE,
     ERR_MENTOR_WELCOME_UNAVAILABLE,
+    START_UNIT,
     WEEK_UNIT,
     LearnerLanguage,
     WelcomeLearner,
@@ -26,7 +27,13 @@ from hospitality.modules.mentor.api import (
     welcome_translations,
 )
 from hospitality.modules.mentor.tests.conftest import make_user
-from hospitality.modules.mentor.tests.welcome_data import COURSE, newcomer, pass_steps, upload
+from hospitality.modules.mentor.tests.welcome_data import (
+    COURSE,
+    KAZAKH_START,
+    newcomer,
+    pass_steps,
+    upload,
+)
 from hospitality.shared.errors import AppError
 from hospitality.shared.tenancy import tenant_context
 
@@ -100,6 +107,7 @@ async def test_kazakh_is_shown_only_after_the_check_and_dies_with_the_text(
         assert (step.language, step.in_russian_note) == (LearnerLanguage.RU, True)
         units = {unit.unit: unit for unit in await welcome_translations()}
         assert [(u.unit, u.digest is not None) for u in units.values()] == [
+            (START_UNIT, False),
             ("hotel", True),
             ("hall", False),
             ("kitchen", False),
@@ -144,7 +152,8 @@ async def test_translation_sheet_pairs_every_line_the_newcomer_reads(two_tenants
     )
     with tenant_context(two_tenants[0]):
         await upload(text)
-        hotel, hall, _, week = await welcome_translations()
+        start, hotel, hall, _, week = await welcome_translations()
+    assert start.digest is None and [line.kk for line in start.lines] == [None, None, None]
     assert [(line.role.value, line.ru, line.kk) for line in hotel.lines] == [
         ("step", "Куда вы пришли", "Сіз қайда келдіңіз"),
         ("card", "Отель за минуту", "Қонақүй бір минутта"),
@@ -181,3 +190,44 @@ async def test_check_of_a_changed_or_partial_text_is_refused(two_tenants: Tenant
                 await _check(unit, digest)
             assert raised.value.code == ERR_MENTOR_TRANSLATION_UNAVAILABLE
         assert all(unit.check is None for unit in await welcome_translations())
+
+
+async def test_start_of_the_course_is_one_sheet_and_kazakh_after_the_check(
+    two_tenants: Tenants,
+) -> None:
+    with tenant_context(two_tenants[0]):
+        await upload(KAZAKH_START)
+        learner = await newcomer()
+        await set_learner_language(learner.user_id, LearnerLanguage.KK)
+        start = (await welcome_translations())[0]
+        assert start.unit == START_UNIT and start.digest is not None
+        assert [(line.role.value, line.ru, line.kk) for line in start.lines] == [
+            ("course", "Добро пожаловать в «Пример»", "«Пример»-ге қош келдіңіз"),
+            ("greeting", "Коротко о главном.", "Ең бастысы қысқаша."),
+            ("track", "Зал", "Зал kk"),
+            ("track", "Кухня", "Ас үй"),
+        ]
+        # Без отметки — по-русски, как раньше.
+        course = await open_welcome(learner)
+        assert (course.title, course.greeting) == (
+            "Добро пожаловать в «Пример»",
+            "Коротко о главном.",
+        )
+        assert [option.label for option in course.track_options] == ["Зал", "Кухня"]
+        await _check(START_UNIT, start.digest)
+        course = await open_welcome(learner)
+        assert (course.title, course.greeting) == (
+            "«Пример»-ге қош келдіңіз",
+            "Ең бастысы қысқаша.",
+        )
+        # Выбор — по-русски, как в курсе и в «Для:»: показ его не меняет.
+        assert [(o.name, o.label) for o in course.track_options] == [
+            ("Зал", "Зал kk"),
+            ("Кухня", "Ас үй"),
+        ]
+        await set_learner_language(learner.user_id, LearnerLanguage.RU)
+        assert (await open_welcome(learner)).title == "Добро пожаловать в «Пример»"
+        # Правка названия снимает отметку начала, шаги не трогает.
+        await upload(KAZAKH_START.replace("Қазақша: Ас үй", "Қазақша: Асхана"))
+        await set_learner_language(learner.user_id, LearnerLanguage.KK)
+        assert (await open_welcome(learner)).title == "Добро пожаловать в «Пример»"

@@ -175,6 +175,7 @@ from hospitality.modules.mentor.unanswered import (
     record_unanswered,
 )
 from hospitality.modules.mentor.welcome_course import (
+    START_UNIT,
     WEEK_UNIT,
     Block,
     BlockKind,
@@ -380,6 +381,7 @@ __all__ = [
     "translated_articles",
     "ungraded_exam_answers",
     "unmark_translation",
+    "START_UNIT",
     "WEEK_UNIT",
     "Block",
     "BlockKind",

@@ -18,7 +18,7 @@ from httpx import AsyncClient
 from hospitality.modules.requests import api as requests_api
 from hospitality.shared.db import utc_now
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import guest_reminders, queue
+from hospitality.staff_portal import browser, guest_reminders, queue
 from hospitality.staff_portal.tests.conftest import (
     HOTEL_SLUG,
     PortalHotel,
@@ -118,10 +118,13 @@ async def test_ordinary_request_has_no_urgency_mark(
 async def test_queue_without_session_redirects_to_login(
     client: AsyncClient, portal_hotel: PortalHotel
 ) -> None:
-    for path in (f"/staff/{HOTEL_SLUG}/requests", f"/staff/{HOTEL_SLUG}/requests/fragment"):
+    queue_path = f"/staff/{HOTEL_SLUG}/requests"
+    # Страница возвращается после входа сама (#1928), фрагмент опроса — нет.
+    for path, back in ((queue_path, queue_path), (f"{queue_path}/fragment", None)):
         response = await client.get(path)
         assert response.status_code == 303, path
-        assert response.headers["location"] == "/staff/demo-hotel/login", path
+        login = browser.hotel_login_path("demo-hotel", next_path=back)
+        assert response.headers["location"] == login, path
 
 
 async def test_queue_fragment_returns_list_without_layout(

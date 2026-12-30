@@ -69,7 +69,7 @@
 | `lesson_summary.py` | Сводка урока менеджеру за 7 дней (spec 0114 §9): прошли, выучено в среднем, что возвращается; меньше трёх сотрудников — чисел нет, статью называют от трёх ошибившихся |
 | `lesson_upkeep.py` | Сверка расписания с новой редакцией (spec 0114 §5) — в транзакции `replace_codex`, она же снимает открытые вопросы урока; удаление дней старше 30 дней — в проходе ретеншна |
 | `welcome_course.py` | Курс Welcome-тренинга деревом (`WelcomeCourse`): шаги, карточки, вопросы, дела, дорожки; отпечатки прочитанного (`Step.digest`), пары текстов (`pair_digests`) и вопросов (`questions_digest`); чья дорожка и место работы — `resolve_tracks` |
-| `welcome_markup.py`, `welcome_cards.py` | Разметка курса: заголовки, ключи, дорожки — и строки карточек и вопросов; `WelcomeMarkupError` с файлом и строкой. Пример целиком — `tools/demo_welcome.md` |
+| `welcome_markup.py`, `welcome_cards.py` | Разметка курса: заголовки, ключи, дорожки, «Қазақша:» начала — и строки карточек и вопросов; `WelcomeMarkupError` с файлом и строкой. Пример целиком — `tools/demo_welcome.md` |
 | `welcome_models.py` | Семь таблиц Welcome-тренинга (миграция 0160) |
 | `welcome_upload.py` | Загрузка архива: песочница, фото через `platform/files.py`, замена курса одной транзакцией, номер редакции против гонки; ERR-MENTOR-011/014 |
 | `welcome_people.py` | Имя и фото человека карточки «Люди» без загрузки архива; дверь к фото курса `read_welcome_photo` |
@@ -77,7 +77,7 @@
 | `welcome_progress.py` | Кому показывать, назначение, дорожка, шаг и карточка, где остановился |
 | `welcome_show.py` | Карточки шага глазами сотрудника: фото, люди на местах, что из этого своё, и один человек на строку «С чем вы пришли» |
 | `welcome_quiz.py`, `welcome_week.py`, `welcome_overview.py` | Тест без модели; дела первой недели и подтверждение; где новички — менеджеру |
-| `welcome_translations.py`, `welcome_schemas.py` | Проверка казахского текста шага — отметка spec 0116 §4 (`translations.store_check`) и лист носителю строка к строке; схемы границ |
+| `welcome_translations.py`, `welcome_schemas.py` | Проверка казахского текста шага, начала курса и дел — отметка spec 0116 §4 (`translations.store_check`) и лист носителю строка к строке; схемы границ |
 | `schemas.py` | `CodexFile`, `CodexArticleDraft/Read` (`full_text` — статья, как её видят поиск и модель), `CodexInfo`, `ConversationRead` (`history` — не пересказанное в резюме), `NewMentorMessage`, `QuizCounts` / `ChapterQuizStats` / `UserQuizStats`, `ExamAttemptRead` (`answered`, `turn`, `finished`; `assignment_id` пуст — экзамен для себя), `ExamAssignmentRead` (`is_for(service_keys)`) и `ExamChapterRef`, `IdeaRead` (`sent`) |
 | `api.py` | Публичный интерфейс (единственная точка входа извне) |
 | `erased_staff.py` | `delete_erased_staff_learning(user_ids)` — диалоги «Спросить», «Тренировка» и «Урок дня», оценки, экзамены, отметки «Неточность», расписание и дни уроков, выбор языка занятия и прогресс Welcome-тренинга стёртых учёток удаляются; идеи остаются ([spec 0105](../../../../docs/specs/0105-erased-staff-anonymization.md) §2.2; зовёт `channels/common/retention_staff.py`) |
@@ -230,9 +230,12 @@
   - `mark_welcome_task(learner, key, *, done)`, `confirm_welcome_task(learner, key, *, confirmed,
     actor_user_id)` — кто вправе подтверждать, решает кабинет; себе — нельзя.
   - `welcome_overview(learners) -> list[WelcomeLearnerSummary]` — строка на каждого, в том же порядке; дела
-    первой недели — по-русски, с отметками (`tasks`).
+    первой недели — по-русски, с отметками (`tasks`); `question_count` — вопросы теста на своих шагах:
+    всё пройдено, а `passed_at` ещё нет — отметку ставит следующее действие сотрудника (#1928).
   - `welcome_translations()`, `mark_welcome_translation(unit, *, digest, …)` — проверка казахского: лист строка
-    к строке (`lines`, `LineRole`) и `numbers_differ`; снимает `unmark_translation(digest)`.
+    к строке (`lines`, `LineRole`) и `numbers_differ`; снимает `unmark_translation(digest)`. Листы — `START_UNIT`
+    (название, приветствие, дорожки и места; первым), шаги по порядку, `WEEK_UNIT`. Проверено начало — в
+    `WelcomeRead` по-казахски `title`, `greeting` и `WelcomeTrackOption.label`; `name` — всегда русский, им и выбирают.
 - `delete_expired_mentor_texts(*, created_before)` — реплики, резюме, вопросы «Без ответа» и
   черновики идей старше границы (`unanswered_deleted` — счётчик вопросов), дни «Урока дня» старше 30 дней (`lesson_days_deleted`), отправленные идеи — старше `IDEA_RETENTION_DAYS` (365) от `sent_at` вместе с
   разговором (зовёт `channels/common/retention.py`, срок реплик — как у текстов гостя,

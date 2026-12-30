@@ -9,6 +9,8 @@
   Дорожка: Зал | Ресторан | hall.jpg   кем работает; после «|» — службы отеля через запятую и
                            фото, оба необязательны
   Место: Ресторан «Пример» | Ресторан  где работает; строка та же, вопрос новичку — отдельный
+  Қазақша: …               казахский текст строки выше — названия, приветствия, дорожки, места;
+                           необязательно
   ## Шаг. …                шаг; строками под ним — Ключ: hotel (латиницей, обязательно),
                            Для: Зал, Кухня (дорожки и места; нет — всем), Қазақша: … (название
                            по-казахски)
@@ -49,6 +51,7 @@ from hospitality.modules.mentor.welcome_cards import (
     photo_ref,
 )
 from hospitality.modules.mentor.welcome_course import (
+    START_UNIT,
     WEEK_UNIT,
     Card,
     CardKind,
@@ -78,7 +81,7 @@ _BLOCK = re.compile(
 )
 _KAZAKH = re.compile(r"^Қазақша\.\s+(.+)$")
 _ATTRIBUTE = re.compile(r"^(Ключ|Для|Қазақша|День):\s*(.*)$")
-_HEADER = re.compile(r"^(Название|Приветствие|Фото|Дорожка|Место):\s*(.*)$")
+_HEADER = re.compile(r"^(Название|Приветствие|Фото|Дорожка|Место|Қазақша):\s*(.*)$")
 _KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _KINDS: Final = {
     "Карточка": CardKind.TEXT,
@@ -155,14 +158,18 @@ class _Parser:
         self._services = {name.strip().casefold(): key for key, name in service_names.items()}
         self._service_names = tuple(service_names.values())
         self._title = ""
+        self._title_kk: str | None = None
         self._greeting = ""
+        self._greeting_kk: str | None = None
+        # Строка начала, которую переводит «Қазақша:» ниже: (файл, что это, ключ дорожки).
+        self._translatable: tuple[str, str, str] | None = None
         self._photo: str | None = None
         self._tracks: dict[str, Track] = {}  # по названию без учёта регистра
         self._steps: list[Step] = []
         self._tasks: list[WeekTask] = []
         self._people: list[PersonSeed] = []
         self._photos: list[PhotoRef] = []
-        self._keys: set[str] = {WEEK_UNIT}
+        self._keys: set[str] = {START_UNIT, WEEK_UNIT}
 
     def add_section(self, node: _Node) -> None:
         if step := _STEP.match(node.line.text):
@@ -182,7 +189,9 @@ class _Parser:
             raise WelcomeMarkupError("—", 0, "нет ни одного общего шага — без строки «Для:»")
         course = WelcomeCourse(
             title=self._title,
+            title_kk=self._title_kk,
             greeting=self._greeting,
+            greeting_kk=self._greeting_kk,
             photo=self._photo,
             tracks=tuple(self._tracks.values()),
             steps=tuple(self._steps),
@@ -195,9 +204,13 @@ class _Parser:
         if header is None:
             line.fail(
                 "до первого «##» ждём строки «Название: …», «Приветствие: …», «Фото: …», "
-                "«Дорожка: …» и «Место: …»"
+                "«Дорожка: …», «Место: …» и «Қазақша: …»"
             )
         name, value = header.group(1), header.group(2).strip()
+        if name == "Қазақша":
+            self._add_kazakh(line, value)
+            return
+        self._translatable = (line.file, name, value.split("|")[0].strip().casefold())
         if name in ("Дорожка", "Место"):
             self._add_track(line, value, place=name == "Место")
         elif name == "Название":
@@ -209,15 +222,35 @@ class _Parser:
                 line.fail("у курса второе «Приветствие:»")
             self._greeting = _title(line, value, MAX_GREETING_CHARS)
         else:
+            self._translatable = None
             if self._photo is not None:
                 line.fail("у начала курса второе «Фото:»")
             self._photo = self._take_photo(line, value)
 
+    def _add_kazakh(self, line: Line, value: str) -> None:
+        """«Қазақша:» под «Название:», «Приветствие:», «Дорожка:» или «Место:» — их перевод."""
+        target, self._translatable = self._translatable, None
+        if target is None or target[0] != line.file:
+            line.fail(
+                "строка «Қазақша:» — сразу под «Название:», «Приветствие:», «Дорожка:» "
+                "или «Место:», которые она переводит"
+            )
+        _, name, track = target
+        if name == "Название":
+            self._title_kk = _title(line, value)
+        elif name == "Приветствие":
+            self._greeting_kk = _title(line, value, MAX_GREETING_CHARS)
+        else:
+            translated = _title(line, value)
+            self._tracks[track] = self._tracks[track].model_copy(update={"name_kk": translated})
+
     def _add_track(self, line: Line, value: str, *, place: bool) -> None:
-        name, services, photo, *extra = [*(cell.strip() for cell in value.split("|")), "", ""][:4]
+        cells = [cell.strip() for cell in value.split("|")]
+        name, services, photo = [*cells, "", ""][:3]
         name = _title(line, name)
-        if any(extra):
-            line.fail("строка — «Дорожка: Зал | службы | hall.jpg»")
+        if extra := next((cell for cell in cells[3:] if cell), None):
+            label = "Место" if place else "Дорожка"
+            line.fail(f"лишняя ячейка «{extra}»: строка — «{label}: Название | службы | фото.jpg»")
         if name.casefold() in self._tracks:
             line.fail(f"дорожка «{name}» уже объявлена")
         if "," in name:
@@ -237,6 +270,8 @@ class _Parser:
 
     def _service_key(self, line: Line, name: str) -> str:
         key = self._services.get(name.casefold())
+        if key is None and not self._service_names:
+            line.fail(f"служб в отеле нет — уберите «{name}» после «|»")
         if key is None:
             line.fail(f"службы «{name}» в отеле нет; есть: {', '.join(self._service_names)}")
         return key

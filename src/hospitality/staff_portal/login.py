@@ -7,7 +7,9 @@
 Вход — со страницы своего отеля `/staff/{tenant_slug}/login`: логин уникален
 только внутри отеля (spec 0037 §2), поэтому отель выбирается до логина, а не
 после. Новичка, чей Welcome-тренинг не пройден, вход ведёт на его шаг, а не на
-«Обзор» (`welcome.entry_path`, spec 0118 §5).
+«Обзор» (`welcome.entry_path`, spec 0118 §5). Увела на вход истёкшая сессия —
+после входа назад, на ту же страницу: `?next=` и скрытое поле формы, только
+свой адрес этого отеля (`browser.safe_next`, #1928).
 Помнить адрес своего отеля сотрудник не обязан — общий вход `/staff/login` ведёт
 туда по коду отеля (это slug тенанта) или по cookie `staff_hotel`, которую ставит
 успешный вход (`browser.set_hotel_cookie`).
@@ -81,6 +83,7 @@ async def _login_form(
     *,
     other_session: bool,
     remember: bool,
+    next_path: str | None = None,
     staff_login: str = "",
     error: str | None = None,
     status_code: int = 200,
@@ -91,6 +94,7 @@ async def _login_form(
             tenant_name=hotel.name,
             app_mark=await cabinet_mark.hotel_page_mark(hotel),
             action=browser.hotel_login_path(hotel.slug),
+            next_path=next_path,
             other_session=other_session,
             staff_login=staff_login,
             remember=remember,
@@ -114,13 +118,6 @@ async def _remembered_hotel(request: Request) -> StaffHotel | None:
 async def _live_session(request: Request) -> staff_auth.ActiveStaffUser | None:
     token = request.cookies.get(STAFF_SESSION_COOKIE)
     return await staff_auth.resolve_staff_session(token) if token else None
-
-
-async def _entry_path(session_token: str, tenant_slug: str) -> str:
-    """Куда ведёт свежий вход: в кабинет, а новичка — на его шаг (spec 0118 §5)."""
-    active = await staff_auth.resolve_staff_session(session_token)
-    staff = await staff_auth.load_staff_context(active, tenant_slug) if active else None
-    return f"/staff/{tenant_slug}" if staff is None else await welcome.entry_path(staff)
 
 
 @router.get("/login", response_class=HTMLResponse, summary="Общий вход: код отеля")
@@ -163,13 +160,16 @@ async def hotel_login_page(request: Request, tenant_slug: str) -> Response:
     hotel = await staff_auth.find_hotel(tenant_slug)
     if hotel is None:
         return await unknown_hotel(tenant_slug)
+    next_path = browser.safe_next(hotel.slug, request.query_params.get("next"))
     active = await _live_session(request)
     if active is not None and request.query_params.get("switch") != "1":
         staff = await staff_auth.load_staff_context(active, hotel.slug)
         if staff is not None:
-            return _redirect(await welcome.entry_path(staff))
+            return _redirect(next_path or await welcome.entry_path(staff))
     # Галочка стоит по умолчанию (spec 0073 §2, #1443); на стойке её снимают.
-    return await _login_form(hotel, other_session=active is not None, remember=True)
+    return await _login_form(
+        hotel, other_session=active is not None, remember=True, next_path=next_path
+    )
 
 
 @router.post(
@@ -181,6 +181,7 @@ async def hotel_login_submit(
     login: Annotated[str, Form()] = "",
     password: Annotated[str, Form()] = "",
     remember: Annotated[str, Form()] = "",
+    next_field: Annotated[str, Form(alias="next")] = "",
 ) -> Response:
     """Успех → cookie сессии, отеля и знакомого устройства (#402), прежняя
     сессия браузера отозвана, 303 в кабинет отеля; отказ → та же форма с
@@ -195,6 +196,7 @@ async def hotel_login_submit(
         return await unknown_hotel(tenant_slug)
     previous_token = request.cookies.get(STAFF_SESSION_COOKIE)
     remember_me = remember == "1"
+    next_path = browser.safe_next(hotel.slug, next_field)
     if not login.strip() or not password:
         error: str | None = "Введите логин и пароль."
         status_code = 422
@@ -216,7 +218,9 @@ async def hotel_login_submit(
         else:
             if previous_token:
                 await staff_auth.logout(previous_token)
-            response = _redirect(await _entry_path(grant.session_token, hotel.slug))
+            response = _redirect(
+                await welcome.login_path(grant.session_token, hotel.slug, next_path=next_path)
+            )
             browser.set_session_cookie(response, grant.session_token)
             browser.set_hotel_cookie(response, hotel.slug)
             browser.set_device_cookie(response, grant.device_token)
@@ -226,6 +230,7 @@ async def hotel_login_submit(
         other_session=await _live_session(request) is not None,
         staff_login=login.strip(),
         remember=remember_me,
+        next_path=next_path,
         error=error,
         status_code=status_code,
     )

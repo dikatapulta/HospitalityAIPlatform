@@ -37,7 +37,7 @@
       <label class="welcome-option">
         <input type="radio" name="{{ group.name }}" value="{{ option.value }}"{% if option.on %} checked{% endif %}>
         {% if option.photo %}<img src="{{ option.photo }}" alt="" width="480" height="320" decoding="async">{% endif %}
-        <span>{{ option.value }}</span>
+        <span>{{ option.label }}</span>
       </label>
       {% endfor %}
       <label class="welcome-option welcome-option-other">
@@ -48,7 +48,7 @@
   </fieldset>
   {% endfor %}
   <div class="welcome-dock">
-    <p class="hint" data-welcome-status role="status" data-failed="{{ words.failed }}"></p>
+    <p class="hint" data-welcome-status role="status" data-failed="{{ words.failed }}" data-changed="{{ words.changed }}"></p>
     <button type="submit" class="btn btn-primary welcome-next"><span>{{ words.start }}</span>{{ icon("arrow", 20) }}</button>
   </div>
 </form>

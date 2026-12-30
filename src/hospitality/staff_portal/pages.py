@@ -15,6 +15,7 @@ from fastapi import Request, Response
 from fastapi.responses import RedirectResponse
 
 from hospitality.platform import staff_auth
+from hospitality.platform.auth import is_background_read
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import TENANT_SLUG_PATH_PARAM, StaffContext
 from hospitality.shared.errors import AppError
@@ -57,7 +58,9 @@ async def page_context(
     несовпадение RLS-контекста) → HTML «нет доступа» вместо JSON-конверта.
     Сверку RLS-контекста запроса с тенантом страницы выполняет сам
     `require_role` (fail-closed, ревью PR #153) — и страницы, и JSON-действия
-    под одной защитой. На 403 сессия заведомо жива (иначе был бы 401) —
+    под одной защитой. Вход на 401 запоминает адрес страницы (`?next=`), и
+    после входа сотрудник возвращается на неё (#1928). На 403 сессия заведомо
+    жива (иначе был бы 401) —
     страница показывает «Выйти» и ссылку «войти в этот отель под другим
     логином»: признак `?switch=1` нужен из-за случая «не та роль», где
     членство есть и вход без признака вернул бы 303 в тот же кабинет.
@@ -67,8 +70,26 @@ async def page_context(
         return await role_dependency(request)
     except AppError as error:
         if error.status_code == 401:
-            return RedirectResponse(browser.hotel_login_path(tenant_slug), status_code=303)
+            login = browser.hotel_login_path(tenant_slug, next_path=_return_path(request))
+            return RedirectResponse(login, status_code=303)
         return forbidden_page(tenant_slug)
+
+
+def _return_path(request: Request) -> str | None:
+    """Куда вернуть после входа (#1928): ссылка из уведомления при истёкшей сессии ведёт на
+    вход, а после него — на заявку или записку, а не на «Обзор». Только GET и только свой
+    адрес этого отеля (`browser.safe_next`). Фоновое чтение — опрос фрагмента или
+    сигнала (`auth.is_background_read`) — страницей не является: после входа человек
+    оказался бы на куске страницы."""
+    if request.method != "GET" or is_background_read(request.scope):
+        return None
+    tenant_slug = str(request.path_params[TENANT_SLUG_PATH_PARAM])
+    path = request.url.path.rstrip("/")
+    if path == f"/staff/{tenant_slug}" or path.endswith("/fragment"):
+        return None  # «Обзор» — и так обычный вход, а новичка вход ведёт на его шаг
+    query = request.url.query
+    target = f"{request.url.path}?{query}" if query else request.url.path
+    return browser.safe_next(tenant_slug, target)
 
 
 def forbidden_page(tenant_slug: str) -> Response:

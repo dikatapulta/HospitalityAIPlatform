@@ -22,6 +22,7 @@ from hospitality.platform.models import StaffRole, Tenant
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.events import OutboxEvent
 from hospitality.shared.tenancy import tenant_context
+from hospitality.staff_portal import browser
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from tests.test_staff_auth import RECEPTION, create_staff_user, unique_login
 
@@ -105,7 +106,9 @@ async def test_form_page_without_session_redirects_to_login(
 ) -> None:
     response = await client.get(FORM_PATH)
     assert response.status_code == 303
-    assert response.headers["location"] == "/staff/demo-hotel/login"
+    assert response.headers["location"] == browser.hotel_login_path(
+        "demo-hotel", next_path=FORM_PATH
+    )
 
 
 # ---------------------------------------------------------------------------

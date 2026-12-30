@@ -149,6 +149,9 @@ def progress_line(summary: Summary, zone: tzinfo) -> str:
         return f"{line}, сейчас — «{summary.current_step}»{checked}"
     if summary.ask_track:
         return "Шаги пройдены, осталось ответить, кем и где работает"
+    if summary.test_passed or not summary.question_count:
+        # Отметку «пройден» ставит его следующий вход в тренинг (`WelcomeLearnerSummary`).
+        return "Всё пройдено, отметка «пройден» — при следующем входе"
     if summary.attempt_count:
         count = summary.attempt_count
         return (
@@ -299,17 +302,37 @@ async def entry(staff: StaffContext) -> dict[str, str] | None:
         return None
     path = manage_path(staff.tenant_slug)
     manager = staff.role_key is StaffRole.MANAGER
-    waiting = 0
-    if await mentor_api.get_welcome_course() is not None:
-        members = _visible(staff, await staff_team.list_tenant_members(staff.tenant_id))
-        others = [learner_of(member) for member in members if member.user_id != staff.user_id]
-        summaries = await mentor_api.welcome_overview(others)
-        waiting = sum(summary.tasks_waiting for summary in summaries)
+    waiting = await _waiting(staff)
     return {
         "href": path if manager else f"{path}/week",
         "title": MANAGE_TITLE if manager else WEEK_TITLE,
         "note": f"Дел ждёт подтверждения: {waiting}" if waiting else "",
     }
+
+
+async def home_line(staff: StaffContext, config: TenantConfig | None) -> dict[str, str] | None:
+    """Строка «Обзора» старшему и менеджеру, пока дела первой недели ждут их подтверждения
+    (§13): иначе о них узнают, только открыв тренинг. Ждать нечего — строки нет."""
+    if staff.role_key is StaffRole.STAFF or not welcome.is_open(config):
+        return None
+    waiting = await _waiting(staff)
+    if not waiting:
+        return None
+    return {
+        "href": f"{manage_path(staff.tenant_slug)}/week",
+        "title": WEEK_TITLE,
+        "note": f"ждёт подтверждения: {waiting}",
+    }
+
+
+async def _waiting(staff: StaffContext) -> int:
+    """Сколько дел первой недели ждёт подтверждения от вошедшего: своих в счёте нет."""
+    if await mentor_api.get_welcome_course() is None:
+        return 0
+    members = _visible(staff, await staff_team.list_tenant_members(staff.tenant_id))
+    others = [learner_of(member) for member in members if member.user_id != staff.user_id]
+    summaries = await mentor_api.welcome_overview(others)
+    return sum(summary.tasks_waiting for summary in summaries)
 
 
 async def _service_names() -> dict[str, str]:

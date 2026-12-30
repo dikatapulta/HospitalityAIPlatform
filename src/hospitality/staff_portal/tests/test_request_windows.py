@@ -23,6 +23,7 @@ from httpx import AsyncClient
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.models import StaffRole
 from hospitality.shared.tenancy import tenant_context
+from hospitality.staff_portal import browser
 from hospitality.staff_portal.tests.conftest import (
     HOTEL_SLUG,
     PortalHotel,
@@ -107,7 +108,7 @@ async def test_dialog_fields_without_session_redirect_to_login(
 ) -> None:
     response = await client.get(FIELDS)
     assert response.status_code == 303
-    assert response.headers["location"] == f"/staff/{HOTEL_SLUG}/login"
+    assert response.headers["location"] == browser.hotel_login_path(HOTEL_SLUG, next_path=FIELDS)
 
 
 async def test_form_page_keeps_its_own_form_without_the_dialog(

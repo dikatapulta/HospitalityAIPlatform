@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.mentor.models import LearnerLanguage
 from hospitality.modules.mentor.welcome_course import (
+    START_UNIT,
     WEEK_UNIT,
     Step,
     questions_of,
@@ -281,16 +282,21 @@ async def _read(session: AsyncSession, learner: WelcomeLearner) -> WelcomeRead:
     }
     question_count = len(questions_of(mine.steps))
     images = await course_images(session)
+    kazakh = mine.in_kazakh(START_UNIT)
+    course = mine.course
     return WelcomeRead(
-        title=mine.course.title,
-        greeting=mine.course.greeting,
+        title=(kazakh and course.title_kk) or course.title,
+        greeting=(kazakh and course.greeting_kk) or course.greeting,
         photo_file_id=photo_of(images, mine.course.photo),
         language=mine.language,
         # Казахский мог быть выбран в «Наставнике»: без переключателя вернуться было бы нечем.
         offers_kazakh=bool(mine.checked) or mine.language is LearnerLanguage.KK,
         track_options=tuple(
             WelcomeTrackOption(
-                name=track.name, place=track.place, photo_file_id=photo_of(images, track.photo)
+                name=track.name,
+                label=(kazakh and track.name_kk) or track.name,
+                place=track.place,
+                photo_file_id=photo_of(images, track.photo),
             )
             for track in mine.course.tracks
         ),

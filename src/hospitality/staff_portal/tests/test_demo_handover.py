@@ -20,7 +20,7 @@ from httpx import AsyncClient
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.config import get_settings
-from hospitality.staff_portal import demo_handover, demo_handover_board
+from hospitality.staff_portal import browser, demo_handover, demo_handover_board
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from tests.test_staff_auth import RECEPTION, create_staff_user, unique_login
 
@@ -68,7 +68,7 @@ async def test_switch_on_without_session_leads_to_hotel_login(
     response = await client.get(HANDOVER)
 
     assert response.status_code == 303
-    assert response.headers["location"] == f"/staff/{HOTEL_SLUG}/login"
+    assert response.headers["location"] == browser.hotel_login_path(HOTEL_SLUG, next_path=HANDOVER)
 
 
 async def test_manager_sees_form_with_both_shifts(
