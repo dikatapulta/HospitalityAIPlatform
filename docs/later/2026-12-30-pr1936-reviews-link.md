@@ -1,0 +1,1 @@
+- [ ] 30.12 — окно задачи #1934 — в [spec 0111](../specs/0111-review-replies.md) §1 ссылка на spec 0076 ведёт на несуществующий файл `0076-request-feedback.md`; настоящий — `0076-guest-request-feedback.md`.
