@@ -9,12 +9,14 @@
 Включает второй способ флаг отеля `shift_handover.colleague_confirm_enabled` (подпись — ещё и
 `signatures_enabled`); выключен — ERR-HANDOVER-001. Подписант — действующий сотрудник из
 службы ресепшена или менеджер, как у своей подписи: права раздела он не теряет и не
-приобретает от того, что сессия чужая. Уведомление подписанту шлёт кабинет после ответа.
+приобретает от того, что сессия чужая. Уведомление подписанту шлёт кабинет: записано —
+после ответа; пароль подошёл, а запись не удалась — до него, вызовом `unrecorded`.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from hospitality.modules.shift_handover.access import Desk, load_desk
@@ -31,9 +33,15 @@ from hospitality.platform.staff_confirm_colleague import (
     begin_colleague_confirmation,
     confirm_with_colleague_password,
 )
+from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
     from hospitality.platform.staff_auth import StaffContext
+
+logger = get_logger(module=__name__)
+
+# Сказать подписанту, что его пароль подошёл, а действие не записалось.
+Unrecorded = Callable[[], Awaitable[None]]
 
 
 async def _desk(staff: StaffContext, *, signatures: bool = False) -> Desk:
@@ -47,6 +55,28 @@ async def _desk(staff: StaffContext, *, signatures: bool = False) -> Desk:
 async def _require_colleague(signer_user_id: uuid.UUID) -> None:
     if signer_user_id not in await eligible_signers():
         raise not_found()
+
+
+async def _record[T](
+    write: Awaitable[T],
+    staff: StaffContext,
+    signer_user_id: uuid.UUID,
+    record_id: uuid.UUID,
+    unrecorded: Unrecorded,
+) -> T:
+    """Записать действие, которое подписант уже подтвердил паролем. Не записалось — чем бы ни
+    кончилась запись, он узнаёт об этом раньше, чем ответ увидит вошедший."""
+    try:
+        return await write
+    except Exception:
+        logger.warning(
+            "shift_handover.colleague_confirmation_unrecorded",
+            record_id=str(record_id),
+            user_id=str(signer_user_id),
+            session_user_id=str(staff.user_id),
+        )
+        await unrecorded()
+        raise
 
 
 async def colleague_options(staff: StaffContext) -> list[SignerOption]:
@@ -82,8 +112,10 @@ async def complete_colleague_signature(
     *,
     challenge_id: str,
     password: str,
+    unrecorded: Unrecorded,
 ) -> HandoverRead:
-    """Подпись смены паролем коллеги; отказ пароля — ERR-AUTH-017, бюджет — ERR-AUTH-006."""
+    """Подпись смены паролем коллеги; отказ пароля — ERR-AUTH-017, бюджет — ERR-AUTH-006.
+    Редакцию за это время исправили — ERR-HANDOVER-002, перед ним `unrecorded`."""
     desk = await _desk(staff, signatures=True)
     await _require_colleague(signer_user_id)
     shown = await shown_target(signer_user_id, handover_id, revision, remark)
@@ -94,7 +126,13 @@ async def complete_colleague_signature(
         challenge_id=challenge_id,
         password=password,
     )
-    return await write_signature(staff, desk, handover_id, shown, proof)
+    return await _record(
+        write_signature(staff, desk, handover_id, shown, proof),
+        staff,
+        signer_user_id,
+        handover_id,
+        unrecorded,
+    )
 
 
 async def begin_colleague_return(
@@ -114,9 +152,10 @@ async def complete_colleague_return(
     *,
     challenge_id: str,
     password: str,
+    unrecorded: Unrecorded,
 ) -> TailRead:
     """Закрыть хвост «Возвращено гостю» от имени выдавшего; хвост за это время закрыли или
-    изменили — ERR-HANDOVER-002, подтверждение израсходовано."""
+    изменили — ERR-HANDOVER-002, подтверждение израсходовано, перед отказом — `unrecorded`."""
     desk = await _desk(staff)
     await _require_colleague(signer_user_id)
     subject = await subject_for(desk, tail_id, TailOutcome.RETURNED)
@@ -127,7 +166,7 @@ async def complete_colleague_return(
         challenge_id=challenge_id,
         password=password,
     )
-    return await write_close(
+    write = write_close(
         signer_user_id,
         desk,
         tail_id,
@@ -135,3 +174,4 @@ async def complete_colleague_return(
         proof=proof,
         sha=subject.content_sha256,
     )
+    return await _record(write, staff, signer_user_id, tail_id, unrecorded)

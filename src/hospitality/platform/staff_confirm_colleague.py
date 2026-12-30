@@ -15,9 +15,10 @@
   суперадмина — один ответ на все случаи.
 
 Попытки считаются по учётке подписанта и по сессии, где вводят
-(`staff_credentials.reserve_colleague_attempt`), и бюджетов входа не касаются. Подписал —
-вызывающий шлёт подписанту `announce_colleague_confirmation`: пароль на стойке
-подсматривают, и о каждой такой подписи её владелец должен узнать.
+(`staff_credentials.reserve_colleague_attempt`), и бюджетов входа не касаются. Пароль
+подошёл — вызывающий шлёт подписанту `announce_colleague_confirmation`: пароль на стойке
+подсматривают, и о каждом таком вводе его владелец должен узнать — и когда само действие
+не записалось (`recorded=False`).
 
 Вызов гасится первым же ответом, до сверки: чужой пароль проверяется только в открытом
 подтверждении и один раз. Неверный — ещё и в счётчике отказов входа (`record_staff_login`,
@@ -77,13 +78,15 @@ if TYPE_CHECKING:
 logger = get_logger(module=__name__)
 
 COLLEAGUE_PUSH_TITLE: Final = "Подтверждено вашим паролем"
+COLLEAGUE_UNRECORDED_PUSH_TITLE: Final = "Введён ваш пароль"
 
 
-def colleague_notice_text(what: str, moment: str) -> str:
-    """Текст пуша подписанту; `what` — что подтверждено, без имён и сумм: пуш видно
+def colleague_notice_text(what: str, moment: str, *, recorded: bool = True) -> str:
+    """Текст пуша подписанту; `what` — что подтверждали, без имён и сумм: пуш видно
     на заблокированном экране."""
+    outcome = "" if recorded else " Действие не записано."
     return (
-        f"{what} — на общем экране, {moment}. "
+        f"{what} — на общем экране, {moment}.{outcome} "
         "Это не вы? Скажите менеджеру и попросите новый пароль."
     )
 
@@ -178,18 +181,19 @@ async def confirm_with_colleague_password(
 
 
 async def announce_colleague_confirmation(
-    tenant_id: uuid.UUID, signer_user_id: uuid.UUID, what: str, *, url: str
+    tenant_id: uuid.UUID, signer_user_id: uuid.UUID, what: str, *, url: str, recorded: bool = True
 ) -> int:
-    """Пуш подписанту на все его телефоны; число доставленных.
+    """Пуш подписанту на все его телефоны; число доставленных. `recorded=False` — пароль
+    подошёл, а действие не записалось.
 
-    Сбой не поднимается выше: подпись уже записана. Пуша на контуре нет — ничего."""
+    Сбой не поднимается выше: исход действия он не меняет. Пуша на контуре нет — ничего."""
     if web_push_or_none() is None:
         return 0
     try:
         moment = format_moment(utc_now(), await hotel_timezone(tenant_id))
         message = PushMessage(
-            title=COLLEAGUE_PUSH_TITLE,
-            body=colleague_notice_text(what, moment),
+            title=COLLEAGUE_PUSH_TITLE if recorded else COLLEAGUE_UNRECORDED_PUSH_TITLE,
+            body=colleague_notice_text(what, moment, recorded=recorded),
             url=url,
             # Метка на каждое подтверждение своя: второе не прячет первое.
             tag=f"colleague-confirm-{uuid.uuid4()}",
@@ -202,6 +206,7 @@ async def announce_colleague_confirmation(
     logger.info(
         "staff.colleague_notice_sent",
         user_id=str(signer_user_id),
+        recorded=recorded,
         subscriptions=result.subscriptions,
         delivered=result.delivered,
     )
