@@ -2,7 +2,8 @@
 таблицы, выделения, картинки, колонтитулы и сноски по порядку документа.
 
 Непринятые правки показываются обе — добавленное и удалённое; надпись — рамкой за своим абзацем.
-Диаграмма, фигура, примечание, скрытый текст и картинка чужого формата попадают в `gaps`.
+Диаграмма, фигура, примечание, скрытый текст, картинка чужого формата и рисунок новым способом
+без запасной картинки попадают в `gaps`.
 Незнакомый элемент разбирается насквозь: пропавший без следа текст хуже лишнего.
 
 Исполняется только в дочернем процессе песочницы (`office_view.read_office`).
@@ -15,19 +16,16 @@ from dataclasses import dataclass, field
 from typing import Final, Literal
 from xml.etree.ElementTree import Element
 
-from hospitality.platform.file_content import FileRejectedError, reencode_image
 from hospitality.platform.office_parts import (
     BrokenPartError,
     OfficeParts,
-    TooBigError,
     alternative,
     is_on,
     number,
 )
+from hospitality.platform.office_pictures import EMU_PER_PX, Pictures
 from hospitality.platform.office_styles import Lists, Styles, child, symbol, to_roman, value
 from hospitality.platform.office_view import (
-    IMAGES_MAX_BYTES,
-    MAX_IMAGES,
     Block,
     Budget,
     Frame,
@@ -54,10 +52,6 @@ FOOTNOTES: Final = "Сноски"
 ENDNOTES: Final = "Концевые сноски"
 NO_PICTURE: Final = "картинка не показана"
 NO_SYMBOL: Final = "▯"
-# Лист A4 на экране — около 800 точек; вдвое больше — для чётких мелких надписей на снимке.
-_IMAGE_SIDE_PX: Final = 1600
-_IMAGE_SOURCE_MAX_BYTES: Final = 20 * 1024 * 1024
-_EMU_PER_PX: Final = 9525
 # Надпись в таблице в надписи — предел честного документа; глубже ответ не прочтёт родитель.
 _MAX_NESTING: Final = 16
 type _Change = Literal["", "ins", "del"]
@@ -100,8 +94,7 @@ class _Document:
         self._lists = Lists(self._tree("numbering"), self._styles)
         self._budget = Budget()
         self._gaps = Gaps(self._budget)
-        self._images: list[bytes] = []
-        self._pictures: dict[str, int | None] = {}  # часть → место среди картинок
+        self._pictures = Pictures(parts)
         self._notes: dict[str, list[str]] = {"footnotes": [], "endnotes": []}
         self._nesting = 0
         self._part = main  # чьи связи сейчас читаются: у колонтитула они свои
@@ -115,7 +108,7 @@ class _Document:
         above, below = self._margins(root)
         blocks = [*above, *body, *self._note_frames(), *below]
         document = OfficeDocument(kind="word", blocks=blocks, gaps=self._gaps.list())
-        return OfficeFile(document, tuple(self._images))
+        return OfficeFile(document, tuple(self._pictures.images))
 
     # --- Части вокруг основного текста ------------------------------------------
 
@@ -193,7 +186,7 @@ class _Document:
             elif item.tag == "w:tbl":
                 yield self._table(item)
             elif item.tag == "mc:AlternateContent":
-                if (branch := alternative(item)) is not None:
+                if (branch := self._branch(item)) is not None:
                     yield from self._walk(branch)
             elif not _is_properties(item.tag):
                 yield from self._walk(item)
@@ -260,7 +253,7 @@ class _Document:
                 self._gaps.add(GapKind.CHANGES)
                 self._inline(item, line, "ins" if item.tag in _INSERTED else "del")
             elif item.tag == "mc:AlternateContent":
-                if (branch := alternative(item)) is not None:
+                if (branch := self._branch(item)) is not None:
                     self._inline(branch, line, change)
             elif item.tag in {"m:oMath", "m:oMathPara"}:
                 self._gaps.add(GapKind.EQUATION)
@@ -304,7 +297,7 @@ class _Document:
             elif tag == "w:fldChar":
                 yield from self._form_field(item)
             elif tag == "mc:AlternateContent":
-                if (branch := alternative(item)) is not None:
+                if (branch := self._branch(item)) is not None:
                     yield from self._run_parts(branch, line, font)
             elif not _is_properties(tag):
                 yield from self._run_parts(item, line, font)
@@ -347,9 +340,9 @@ class _Document:
         for item in node:
             tag = item.tag
             if tag == "wp:extent":
-                width = number(item.get("cx")) // _EMU_PER_PX
+                width = number(item.get("cx")) // EMU_PER_PX
             elif tag == "mc:AlternateContent":
-                if (branch := alternative(item)) is not None:
+                if (branch := self._branch(item)) is not None:
                     yield from self._drawing(branch, line, width)
             elif tag == "pic:pic":
                 blip = next(item.iter("a:blip"), None)
@@ -374,6 +367,13 @@ class _Document:
                     self._count_shape(item)
                 yield from self._drawing(item, line, width)
 
+    def _branch(self, node: Element) -> Element | None:
+        """Ветка `mc:AlternateContent`; новый способ не читается, а запасного нет — фигура."""
+        branch = alternative(node)
+        if branch is None and node.find("mc:Choice") is not None:
+            self._gaps.add(GapKind.SHAPE)
+        return branch
+
     def _text_box(self, line: _Line, blocks: list[Block]) -> None:
         self._gaps.add(GapKind.TEXT_BOX)
         self._budget.take(1)
@@ -387,28 +387,11 @@ class _Document:
 
     def _picture(self, link_id: str, width: int) -> TextRun:
         link = self._parts.links(self._part).get(link_id)
-        name = link.target if link else ""
-        if name not in self._pictures:
-            self._pictures[name] = self._store_image(name)
-        place = self._pictures[name]
+        place = self._pictures.place(link.target if link else "")
         if place is None:
             self._gaps.add(GapKind.PICTURE)
             return TextRun(text=NO_PICTURE, note=True)
         return TextRun(image=place, width=max(width, 0))
-
-    def _store_image(self, name: str) -> int | None:
-        """Картинка заново собранной WebP; формат не показать (WMF, EMF) — None."""
-        try:
-            data = self._parts.read(name, _IMAGE_SOURCE_MAX_BYTES)
-            if data is None:
-                return None
-            image = reencode_image(data, _IMAGE_SIDE_PX, method=2)
-        except FileRejectedError:
-            return None
-        self._images.append(image)
-        if len(self._images) > MAX_IMAGES or sum(map(len, self._images)) > IMAGES_MAX_BYTES:
-            raise TooBigError("too many pictures")
-        return len(self._images) - 1
 
 
 def _is_properties(tag: str) -> bool:

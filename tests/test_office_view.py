@@ -308,14 +308,16 @@ def test_cell_kinds_and_what_excel_hides_by_format() -> None:
         + office.value("F1", 1.5, office.FRACTION)
         + office.value("G1", 10, office.CURRENCY)
         + office.text("H1", "зря", office.STRUCK)
+        + office.value("I1", 7.25, office.UNKNOWN)
     )
     document = read_office(xlsx({"Л": office.rows(cells)})).document
     [row] = document.sheets[0].rows
-    assert [text for text in _cells(row) if text] == ["ИСТИНА", "#ДЕЛ/0!", "1,5", "10,00", "зря"]
-    struck = row.cells[-1]
+    shown = [text for text in _cells(row) if text]
+    assert shown == ["ИСТИНА", "#ДЕЛ/0!", "1 1/2", "10,00 ₸", "зря", "7,25"]
+    struck = row.cells[-2]
     assert isinstance(struck, GridCell) and struck.strike
     assert {gap.kind: gap.detail for gap in document.gaps} == {
-        GapKind.NUMBER_FORMAT: "F1, G1",
+        GapKind.NUMBER_FORMAT: "I1",
         GapKind.HIDDEN_VALUE: "D1",
     }
 
@@ -373,7 +375,7 @@ def test_ceilings(monkeypatch: pytest.MonkeyPatch) -> None:
         assert _problem(office.letter()) is OfficeProblem.TOO_BIG
         assert _problem(office.estimate()) is OfficeProblem.TOO_BIG
     with monkeypatch.context() as patch:
-        patch.setattr("hospitality.platform.office_word.IMAGES_MAX_BYTES", 10)
+        patch.setattr("hospitality.platform.office_pictures.IMAGES_MAX_BYTES", 10)
         assert _problem(office.letter()) is OfficeProblem.TOO_BIG
 
 
@@ -384,9 +386,7 @@ def _long_markers() -> bytes:
 
 
 def _long_sheet_name() -> bytes:
-    lines = office.rows(
-        office.value("A1", 1.5, office.FRACTION), office.text("A2", "б"), hidden=[2]
-    )
+    lines = office.rows(office.value("A1", 1.5, office.UNKNOWN), office.text("A2", "б"), hidden=[2])
     return xlsx({"Л" * 400_000: lines})  # имя — у листа и у двух строк «не показано»
 
 

@@ -4,8 +4,9 @@
 «12,5%». Код разбирается сам: разделы через `;`, условия, проценты, разряды, даты, `[h]:mm`,
 знаки в кавычках. Разделители — русские: запятая и неразрывный пробел.
 
-Чего здесь нет (дроби `# ?/?` и редкие знаки) — `None`: число покажут без своего формата и
-назовут это. Отличия от Excel намеренные, их два: в «Общем» длинное целое (БИН, ИИН, счёт)
+Дроби (`# ?/?`, `# ?/4`) — как у Excel: ближайшая дробь со знаменателем не длиннее записанного.
+Чего здесь нет (дробь с процентом, запятой или степенью) — `None`: число покажут без своего формата
+и назовут это. Отличия от Excel намеренные, их два: в «Общем» длинное целое (БИН, ИИН, счёт)
 показано всеми цифрами, а не «1,23457E+11»; у отрицательного числа, которое Excel отличает одним
 цветом (`#,##0;[Red]#,##0`), стоит минус — цвета в просмотре нет.
 """
@@ -20,6 +21,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from typing import Final
 
+from hospitality.platform.office_fractions import show_fraction
+
 GENERAL: Final = "General"
 _THOUSANDS: Final = "\u00a0"
 _GENERAL_DIGITS: Final = 10  # «Общий» формат: 10 значащих цифр у дробного числа
@@ -30,13 +33,20 @@ _DAY_MS: Final = 86_400_000
 _ENGLISH: Final = 0x09  # младшие биты языка в `[$-409]`
 
 # Форматы, которые в файле — только номером (ECMA-376, ч. 1, §18.8.30); даты — как у русского
-# Excel. 5–8, 42 и 44 — денежные: знак валюты берёт сам Excel из настроек компьютера.
+# Excel. 5–8, 42 и 44 — денежные: знака валюты в файле нет, его ставит Excel того, кто открыл
+# файл, — у бухгалтерии отеля в Казахстане это «₸» (#1926).
+_TENGE: Final = '\\ "₸"'
 BUILTIN: Final = {
-    0: GENERAL, 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%",
-    11: "0.00E+00", 14: "dd.mm.yyyy", 15: "dd.mmm.yy", 16: "dd.mmm", 17: "mmm.yy",
+    0: GENERAL, 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00",
+    5: f"#,##0{_TENGE};-#,##0{_TENGE}", 6: f"#,##0{_TENGE};[Red]-#,##0{_TENGE}",
+    7: f"#,##0.00{_TENGE};-#,##0.00{_TENGE}", 8: f"#,##0.00{_TENGE};[Red]-#,##0.00{_TENGE}",
+    9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??", 14: "dd.mm.yyyy",
+    15: "dd.mmm.yy", 16: "dd.mmm", 17: "mmm.yy",
     18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: "dd.mm.yyyy h:mm",
     37: "#,##0;-#,##0", 38: "#,##0;-#,##0", 39: "#,##0.00;-#,##0.00", 40: "#,##0.00;-#,##0.00",
     41: '#,##0;-#,##0;"-"', 43: '#,##0.00;-#,##0.00;"-"', 45: "mm:ss", 46: "[h]:mm:ss",
+    42: f'_-* #,##0{_TENGE}_-;\\-* #,##0{_TENGE}_-;_-* "-"{_TENGE}_-;_-@_-',
+    44: f'_-* #,##0.00{_TENGE}_-;\\-* #,##0.00{_TENGE}_-;_-* "-"??{_TENGE}_-;_-@_-',
     47: "mm:ss.0", 48: "##0.0E+0", 49: "@",
 }  # fmt: skip
 _MONTHS: Final = (
@@ -58,6 +68,11 @@ _TOKEN: Final = re.compile(
     r"|(?P<mark>[0#?.,%@])|(?P<slash>/)|(?P<other>.)",
     re.IGNORECASE | re.DOTALL,
 )
+# Дата и время «как в настройках компьютера»: у русского Windows — длинная дата и время так.
+_SYSTEM: Final = {"F800": 'd mmmm yyyy" г."', "F400": "h:mm:ss"}
+_SYSTEM_CODE: Final = re.compile(r"\[\$-(F800|F400)\]", re.IGNORECASE)
+# Дефис между буквами — часть слова («к-т»), а не знак минуса.
+_MINUS: Final = re.compile(r"[−(]|(?<![^\W\d_])-|-(?![^\W\d_])")
 _CONDITION: Final = re.compile(r"(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d+)?)")
 _ELAPSED: Final = re.compile(r"h+|m+|s+", re.IGNORECASE)
 
@@ -79,18 +94,23 @@ class _Section:
 def show_number(raw: float, code: str, *, date1904: bool = False) -> str | None:
     """Число в формате `code`; такого формата здесь нет — None."""
     exact = Decimal(f"{raw:.15g}")  # Excel хранит 15 цифр, хвост двоичной дроби — не его
-    try:
-        sections = _sections(code)
-    except ValueError:
-        return None
-    section, own_sign = _choose(sections, exact)
+    if system := _SYSTEM_CODE.search(code):
+        code = _SYSTEM[system[1].upper()]
+    section, own_sign = _choose(_sections(code), exact)
     if section is None:
         return "#" * 8
     kinds = {token.kind for token in section.tokens}
     if kinds & {"date", "elapsed"}:
         return _show_moment(section, raw, date1904)
     size = abs(exact)
-    out = _show_exponent(section, size) if "exponent" in kinds else _show_plain(section, size)
+    if "slash" in kinds:
+        out = show_fraction(section.tokens, size)
+    elif "exponent" in kinds:
+        out = _show_exponent(section, size)
+    else:
+        out = _show_plain(section, size)
+    if out is None:
+        return None
     return f"-{out}" if exact < 0 and not own_sign else out
 
 
@@ -161,11 +181,12 @@ def _token(kind: str, text: str) -> _Token:
 def _section(
     tokens: list[_Token], condition: tuple[str, Decimal] | None, english: bool, colored: bool
 ) -> _Section:
-    """Раздел: `m` рядом с часами или секундами — минуты; дробь `# ?/?` — `ValueError`."""
+    """Раздел: `m` рядом с часами или секундами — минуты; `/` вне дроби — просто знак."""
     timed = [at for at, token in enumerate(tokens) if token.kind in {"date", "elapsed"}]
-    if not timed and {"slash", "digit"} <= {token.kind for token in tokens}:
-        raise ValueError("fraction format")
-    out = [_Token("text", "/") if token.kind == "slash" else token for token in tokens]
+    fraction = not timed and {"slash", "digit"} <= {token.kind for token in tokens}
+    out = [
+        _Token("text", "/") if token.kind == "slash" and not fraction else token for token in tokens
+    ]
     for place, at in enumerate(timed):
         if out[at].kind != "date" or out[at].text not in {"m", "mm"}:
             continue
@@ -192,7 +213,7 @@ def _choose(sections: tuple[_Section, ...], value: Decimal) -> tuple[_Section | 
 
 def _minuses(section: _Section) -> int:
     texts = (token.text for token in section.tokens if token.kind == "text")
-    return sum(text.count(sign) for text in texts for sign in "-−(")
+    return sum(len(_MINUS.findall(text)) for text in texts)
 
 
 def _only_color_tells(positive: _Section, negative: _Section) -> bool:
