@@ -317,14 +317,15 @@ async def test_hotel_without_chat_complaints_keeps_the_old_turn(
     assert cases == []
 
 
-async def test_consultation_mode_takes_no_complaints(
-    hotel: uuid.UUID, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("ENABLE_SERVICE_REQUESTS", "false")
-    get_settings.cache_clear()
+async def test_consultation_mode_takes_no_complaints(hotel: uuid.UUID) -> None:
     provider = _script(text="Здравствуйте!")
-    with tenant_context(hotel):
-        await _turn(provider)
+    # Своим контекстом внутри теста: общий `monkeypatch` откатился бы после фикстуры режима и
+    # вернул бы её «true» в окружение следующего теста.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("ENABLE_SERVICE_REQUESTS", "false")
+        get_settings.cache_clear()
+        with tenant_context(hotel):
+            await _turn(provider)
     get_settings.cache_clear()
 
     [request] = provider.calls
