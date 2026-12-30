@@ -35,6 +35,7 @@ from tests.browser.test_memo_print_files import (
     desk,  # noqa: F401  (фикстура для pytest)
 )
 from tests.conftest import fake_file_storage  # noqa: F401  (фикстура для pytest)
+from tests.test_file_content import make_png
 
 pytestmark = pytest.mark.browser
 
@@ -58,6 +59,14 @@ WIDE: File = (
             ),
             "Итог": office.rows(office.text("A1", _MARKUP)),
         }
+    ),
+)
+
+PRICES: File = (
+    "Цены.xlsx",
+    office.sheet_pictures(
+        office.anchor(1, 1, "b.png", 200) + office.anchor(0, 1, "a.png"),
+        {"a.png": make_png((90, 60)), "b.png": make_png((300, 100))},
     ),
 )
 
@@ -148,6 +157,23 @@ def test_excel_shows_sheets_with_values_and_does_not_print(tab: Tab, desk: Live)
     assert not _visible(tab, PRINT) and _visible(tab, DOWNLOAD)
     [page] = _paper(tab)
     assert "напечатайте из Excel" in _text(page) and "Покраска" not in _text(page)
+
+
+def test_excel_keeps_the_struck_price_and_shows_sheet_pictures(tab: Tab, desk: Live) -> None:
+    """Старая цена зачёркнута, новая — нет; фото товара — под таблицей, у каждого его ячейка, и
+    на телефоне шире окна не выходят (#1926)."""
+    _open_card(tab, desk, PRICES)
+    _show(tab, sheets=1)
+    assert _all(tab, "td s") == ["100 000"]
+    assert "100 000 120 000" in _all(tab, "td")
+    assert _all(tab, ".office-sheet-picture figcaption") == ["У ячейки B1", "У ячейки B2"]
+    tab.wait(
+        f"[...{PAGES}.querySelectorAll('.office-sheet-picture img')]"
+        ".map((image) => image.naturalWidth).join() === '90,300'"
+    )
+    assert _box(tab, ".office-sheet-picture:last-child img")["right"] <= Tab.WIDTH
+    assert any("стоят под таблицей" in line for line in _all(tab, ".office-notice p"))
+    assert tab.eval("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_wide_table_scrolls_inside_the_window(tab: Tab, desk: Live) -> None:

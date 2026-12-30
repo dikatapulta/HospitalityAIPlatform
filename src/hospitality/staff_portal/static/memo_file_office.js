@@ -96,11 +96,29 @@
     var node = make("td", cell.number ? "office-number" : "");
     node.colSpan = cell.cols || 1;
     node.rowSpan = cell.rows || 1;
-    var inner = cell.note ? make("span", "office-note", cell.text) : document.createTextNode(cell.text);
-    if (cell.strike) inner = wrap("s", inner);
-    if (cell.bold) inner = wrap("b", inner);
-    node.append(inner);
+    /* Куски разного вида: зачёркнутая часть суммы остаётся зачёркнутой. */
+    (cell.runs || [cell]).forEach(function (piece) {
+      var inner = cell.note ? make("span", "office-note", piece.text) : document.createTextNode(piece.text);
+      if (piece.strike) inner = wrap("s", inner);
+      if (piece.bold) inner = wrap("b", inner);
+      node.append(inner);
+    });
     return node;
+  }
+
+  function sheetPictures(sheet, office, pictures) {
+    var box = make("div", "office-sheet-pictures");
+    sheet.pictures.forEach(function (item) {
+      var figure = box.appendChild(make("figure", "office-sheet-picture"));
+      var image = figure.appendChild(make("img", "office-picture"));
+      image.alt = "Картинка из файла";
+      if (item.width) image.width = item.width;
+      image.src = pictures[item.image];
+      if (item.place) {
+        figure.append(make("figcaption", "", office.picture_place.replace("{place}", item.place)));
+      }
+    });
+    return box;
   }
 
   function grid(sheet) {
@@ -117,11 +135,12 @@
     return node;
   }
 
-  function book(sheets, office) {
+  function book(sheets, office, pictures) {
     var parts = sheets.map(function (sheet) {
       var part = make("section", "office-sheet");
       part.append(make("p", "office-sheet-name", sheet.name));
       part.append(sheet.rows.length ? grid(sheet) : make("p", "office-empty", office.empty));
+      if (sheet.pictures) part.append(sheetPictures(sheet, office, pictures));
       return part;
     });
     if (parts.length < 2) return parts;
@@ -149,14 +168,14 @@
     notice.append(make("p", "office-hint", office.hint));
     office.gaps.forEach(function (line) { notice.append(make("p", "", line)); });
     node.append(notice);
+    var pictures = office.images.map(function (image) {
+      return window.NecturnMemoSheets.pictureUrl(image, "image/webp");
+    });
     if (word) {
-      var pictures = office.images.map(function (image) {
-        return window.NecturnMemoSheets.pictureUrl(image, "image/webp");
-      });
       addBlocks(node, office.document.blocks || [], pictures);
       if (!office.document.blocks) node.append(make("p", "office-empty", office.empty));
     } else {
-      node.append.apply(node, book(office.document.sheets || [], office));
+      node.append.apply(node, book(office.document.sheets || [], office, pictures));
     }
     if (word && root.classList.contains("memo-paged")) node.dataset.printable = "";
     node.dataset.paperMark = office.paper_mark;

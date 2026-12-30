@@ -51,10 +51,19 @@
 .office-grid thead th { position: sticky; top: 0; z-index: 1; }
 .office-grid tr > th:first-child { position: sticky; left: 0; z-index: 1; min-width: 28px; }
 .office-grid thead th:first-child { z-index: 2; }
+/* Картинки листа — под таблицей, у края окна, как слова над ней (#1926). */
+.office-sheet > .office-sheet-pictures {
+  position: sticky; left: 5mm; box-sizing: border-box; width: fit-content; max-width: calc(100vw - 32px - 10mm);
+  display: flex; flex-wrap: wrap; gap: 4mm; margin-top: 4mm;
+}
+.office-sheet-picture { margin: 0; max-width: 100%; }
+.office-sheet-picture figcaption { margin-top: 1mm; color: #555; font-size: 12px; }
 
 @media screen and (max-width: 640px) {
   .memo-file-table { padding: 4mm; }
-  .memo-file-table > :not(.office-sheet), .office-sheet > p { left: 4mm; max-width: calc(100vw - 10mm); }
+  .memo-file-table > :not(.office-sheet), .office-sheet > p, .office-sheet > .office-sheet-pictures {
+    left: 4mm; max-width: calc(100vw - 10mm);
+  }
   .office-grid td { max-width: 14rem; }
 }
 

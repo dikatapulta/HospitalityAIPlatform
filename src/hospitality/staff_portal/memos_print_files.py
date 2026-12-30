@@ -208,6 +208,7 @@ async def _office_sheet(attachment: memos_api.PrintedAttachment, mark: str) -> A
         gaps=office_texts.gap_lines(document),
         sheets_label=office_texts.SHEETS_LABEL,
         empty=office_texts.EMPTY[document.kind],
+        picture_place=office_texts.PICTURE_PLACE,
         document=document,
         images=[base64.b64encode(image).decode() for image in shown.images],
     )
