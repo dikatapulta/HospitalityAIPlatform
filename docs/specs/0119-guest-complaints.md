@@ -10,8 +10,8 @@
   [данные работника](../founder-review/2026-12-30-pr1944-complaint-staff-legal.md); кабинет —
   [экраны и ресепшен](../founder-review/2026-12-31-pr1948-complaints-desk.md),
   [отчёт месяца](../founder-review/2026-12-31-pr1949-complaints-report.md); чат —
-  [бот, вопрос после итога, фото](../founder-review/2026-12-31-pr0000-complaints-chat.md),
-  [перевод и данные работника](../founder-review/2026-12-31-pr0000-complaint-translation-legal.md);
+  [бот, вопрос после итога, фото](../founder-review/2026-12-31-pr1950-complaints-chat.md),
+  [перевод и данные работника](../founder-review/2026-12-31-pr1950-complaint-translation-legal.md);
   [ADR-039](../adr/ADR-039-complaint-without-checkin-code.md) — жалоба без кода заселения
 - **Опирается на:** [spec 0076](0076-guest-request-feedback.md) (модуль `feedback`),
   [spec 0045](0045-services-and-levels.md) §4 (лестница), [spec 0070](0070-guest-request-reminder.md)
@@ -287,4 +287,4 @@ passed your complaint to the person responsible for guests. Was the noise from t
 - **Кто на смене:** график система не знает; «не взяли» решает лестница по времени.
 - **Жалоба в одном сообщении с «да» на заявку** дела не заводит: ход подтверждения инструментов не видит.
 - **Ответ на вопрос после итога словами** («нет, всё так же») прежнее дело не открывает: бот заводит новое — сразу у
-  людей, но другим номером ([later](../later/2026-12-31-pr0000-complaint-typed-answer.md)).
+  людей, но другим номером ([later](../later/2026-12-31-pr1950-complaint-typed-answer.md)).
