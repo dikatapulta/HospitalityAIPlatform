@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -41,6 +42,10 @@ async def desk_hotel(hotel: Hotel, shared_redis: FakeRateLimitRedis) -> Hotel:
     return hotel
 
 
+async def _quiet() -> None:
+    """Уведомление «не записано» — здесь не о нём; его тест ниже."""
+
+
 async def sign_here(
     hotel: Hotel,
     desk: StaffContext,
@@ -48,6 +53,7 @@ async def sign_here(
     read: handover_api.HandoverRead,
     remark: str = "",
     password: str = PASSWORD,
+    unrecorded: Callable[[], Awaitable[None]] = _quiet,
 ) -> handover_api.HandoverRead:
     number = read.revision.number
     with tenant_context(hotel.tenant_id):
@@ -62,11 +68,16 @@ async def sign_here(
             remark,
             challenge_id=request.challenge_id,
             password=password,
+            unrecorded=unrecorded,
         )
 
 
 async def return_here(
-    hotel: Hotel, desk: StaffContext, signer: StaffContext, tail_id: uuid.UUID
+    hotel: Hotel,
+    desk: StaffContext,
+    signer: StaffContext,
+    tail_id: uuid.UUID,
+    unrecorded: Callable[[], Awaitable[None]] = _quiet,
 ) -> handover_api.TailRead:
     with tenant_context(hotel.tenant_id):
         request = await handover_api.begin_colleague_return(desk, tail_id, signer.user_id)
@@ -76,6 +87,7 @@ async def return_here(
             signer.user_id,
             challenge_id=request.challenge_id,
             password=PASSWORD,
+            unrecorded=unrecorded,
         )
 
 
@@ -162,6 +174,7 @@ async def test_same_rules_as_in_own_session(desk_hotel: Hotel) -> None:
                     "",
                     challenge_id=request.challenge_id,
                     password=PASSWORD,
+                    unrecorded=_quiet,
                 )
             )
         )[0] == "ERR-HANDOVER-002"
@@ -228,6 +241,7 @@ async def test_changed_tail_and_write_off_are_not_confirmed_here(desk_hotel: Hot
                 hotel.second_desk.user_id,
                 challenge_id=request.challenge_id,
                 password=PASSWORD,
+                unrecorded=_quiet,
             )
         assert stale.value.code == "ERR-AUTH-017"  # вызов был под прежнюю сумму
         async with session_scope() as session:
@@ -264,3 +278,34 @@ async def test_without_flag_second_way_is_absent(
             assert (await problem(handover_api.colleague_options(hotel.desk)))[0] == (
                 "ERR-HANDOVER-001"
             )
+
+
+async def test_signer_is_told_whatever_broke_the_write(
+    desk_hotel: Hotel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Пароль подошёл — и не только ERR-HANDOVER-002, а любой сбой записи доходит до
+    подписанта, ровно раз; записалось или пароль не тот — «не записано» не говорят."""
+    hotel = desk_hotel
+    told: list[str] = []
+
+    async def unrecorded() -> None:
+        told.append("unrecorded")
+
+    read = await frozen_with(hotel, [hotel.desk], [hotel.second_desk, hotel.senior])
+    tail_id = await _deposit(hotel)
+    with pytest.raises(AppError):
+        await sign_here(hotel, hotel.desk, hotel.second_desk, read, "", "wrong!", unrecorded)
+    await sign_here(hotel, hotel.desk, hotel.second_desk, read, unrecorded=unrecorded)
+    assert told == []
+
+    async def broken(*_: object, **__: object) -> None:
+        raise RuntimeError("database is down")
+
+    for write in ("write_signature", "write_close"):
+        monkeypatch.setattr(f"hospitality.modules.shift_handover.colleague.{write}", broken)
+    with pytest.raises(RuntimeError):
+        await sign_here(hotel, hotel.desk, hotel.senior, read, unrecorded=unrecorded)
+    assert told == ["unrecorded"]
+    with pytest.raises(RuntimeError):
+        await return_here(hotel, hotel.desk, hotel.second_desk, tail_id, unrecorded)
+    assert told == ["unrecorded"] * 2
