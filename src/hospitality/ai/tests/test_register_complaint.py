@@ -339,7 +339,9 @@ def test_reply_rules_stand_in_the_schema() -> None:
     assert next(iter(properties)) == "guest_language"
     rule = properties["reply_to_guest"]["description"]
     assert "No promise of money, a discount, a gift, punishment or a time" in rule
-    assert "someone from the staff will come by or call the room" in rule
+    assert "someone from the staff will come by or call the room, but not when" in rule
+    assert "not even 'soon' or 'shortly' in any language" in rule
+    assert "'передал', never 'передала' or 'передал(а)'" in rule
     assert "ONLY text the guest sees" in rule
 
 

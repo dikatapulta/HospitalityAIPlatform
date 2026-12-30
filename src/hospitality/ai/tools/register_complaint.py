@@ -71,8 +71,10 @@ _REPLY_DESCRIPTION: Final = (
     "sentence of sympathy, then that you have passed the complaint to the person responsible for "
     "guests, then the answer to anything else in the message. Unless you also call an action "
     "tool, this is the ONLY text the guest sees. If wants_person is true, add that someone from "
-    "the staff will come by or call the room. If you do not know what happened or where, add ONE "
-    "question. No promise of money, a discount, a gift, punishment or a time."
+    "the staff will come by or call the room, but not when: you do not know how soon, so not even "
+    "'soon' or 'shortly' in any language. If you do not know what happened or where, add ONE "
+    "question. No promise of money, a discount, a gift, punishment or a time. In Russian you "
+    "speak of yourself in the masculine: 'передал', never 'передала' or 'передал(а)'."
 )
 
 
