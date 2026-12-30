@@ -1,0 +1,1 @@
+- [ ] 31.12 — ревью PR #1947 — [readme/welcome.md](../../src/hospitality/staff_portal/readme/welcome.md): у строки `welcome_manage.py` в графе «Задача» появился #1943, хотя этот файл PR не менял. Убрать номер из этой строки; у строки `welcome.py` он верный.
