@@ -7,8 +7,9 @@
 ключа дозаводит карточку.
 
 У диалога одно открытое дело: отличить «о том же» от новой жалобы коду нечем, а лишнее
-дело — лишний звонок и лишний вопрос гостю. Вторая жалоба тяжелее первой не прячется: дело
-становится серьёзным, берёт её причину и получает новую срочную карточку.
+дело — лишний звонок и лишний вопрос гостю. Срочное сообщение — серьёзное или «позовите
+человека» — в нём не прячется: карточка уже взята или не срочная — дело получает новую срочную
+(взятая новое обращение не держит, spec 0039 §2.5). Стало тяжелее — берёт и причину нового.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ async def open_complaint(
                     )
                 row = await _insert(session, data, acting_user)
             else:
-                _append(row, data)
+                await _append(row, data)
             await _add_photos(session, row.id, data.photo_file_ids)
             if data.request_id is not None:
                 await link_in(session, row.id, data.request_id)
@@ -196,26 +197,32 @@ async def _insert(
     return row
 
 
-def _append(row: Complaint, data: ComplaintCreate) -> None:
-    """Дописать слова гостя; стало серьёзнее или гость просит человека — срочная карточка."""
+async def _append(row: Complaint, data: ComplaintCreate) -> None:
+    """Дописать слова гостя; сообщение срочное, а карточка сейчас не звонит — новая срочная."""
     row.appended_keys = [*row.appended_keys, data.client_key]
     row.text = _joined(row.text, data.text)
     row.gist = _joined(row.gist, data.gist)
     row.translation_ru = None  # перевод старых слов: подписчик `complaint.opened` сделает новый
     row.category_id = row.category_id or data.category_id
     row.room_number = row.room_number or data.room_number
-    heavier = (
-        row.severity is ComplaintSeverity.NORMAL
-        and severity_of(data.cause, (data.text, data.gist), raised=data.is_serious)
-        is ComplaintSeverity.SERIOUS
-    )
-    if heavier:
+    severity = severity_of(data.cause, (data.text, data.gist), raised=data.is_serious)
+    is_serious = severity is ComplaintSeverity.SERIOUS
+    if is_serious and row.severity is ComplaintSeverity.NORMAL:
         row.severity = ComplaintSeverity.SERIOUS
         if data.cause is not ComplaintCause.OTHER:
             row.cause = data.cause
         row.category_id = data.category_id or row.category_id
-    if heavier or (data.wants_person and not row.card_urgent):
+    if (is_serious or data.wants_person) and not await _is_ringing(row):
         demand_urgent_card(row)
+
+
+async def _is_ringing(row: Complaint) -> bool:
+    """Срочная и невзятая карточка уже зовёт службу жалоб, ресепшен и менеджера (или позовёт,
+    как только заведётся). Взять её до конца транзакции нельзя: строка дела заблокирована."""
+    if not row.card_urgent or not row.card_created:
+        return row.card_urgent
+    card = await requests_api.get_request(row.card_request_id)
+    return card.status is requests_api.RequestStatus.NEW
 
 
 def _joined(before: str | None, added: str | None) -> str | None:

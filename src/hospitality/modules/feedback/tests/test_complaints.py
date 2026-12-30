@@ -189,6 +189,30 @@ async def test_heavier_second_message_gets_a_new_urgent_card(
     assert new.summary == "Жалоба №1 — откройте дело"
 
 
+@pytest.mark.parametrize(
+    "urgent", [{"text": "ребёнок обжёгся"}, {"text": "позовите человека", "wants_person": True}]
+)
+async def test_urgent_message_is_not_held_by_a_taken_card(
+    hotel: ComplaintHotel, urgent: dict[str, Any]
+) -> None:
+    """Срочная невзятая карточка и так звонит — вторая не нужна; взятая молчит, и новое
+    срочное сообщение зовёт людей заново (довод spec 0039 §2.5)."""
+    first = await complain(hotel, text="украли кошелёк", cause=Cause.LOSS)
+    await complain(hotel, **urgent)
+    assert len(await cards(hotel)) == 1
+    await _take(hotel, first.id)
+
+    again = await complain(hotel, **urgent)
+
+    old, new = await cards(hotel)
+    assert (old.status, new.status, new.is_urgent) == (
+        requests_api.RequestStatus.CANCELLED,
+        NEW,
+        True,
+    )
+    assert (again.id, again.state, again.cause) == (first.id, State.NEW, Cause.LOSS)
+
+
 async def test_raise_survives_a_card_failure(
     hotel: ComplaintHotel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
