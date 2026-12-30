@@ -11,10 +11,12 @@ import os
 import uuid
 from collections.abc import Awaitable, Iterator
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from prometheus_client import generate_latest
 from sqlalchemy import func, select, update
 
 from hospitality.integrations.web_push import FakeWebPushAdapter
@@ -35,6 +37,7 @@ from hospitality.platform.staff_confirm import (
     begin_confirmation,
     confirm_with_password,
     content_sha256,
+    take_challenge,
     verify_proof,
 )
 from hospitality.platform.staff_confirm_colleague import (
@@ -48,7 +51,7 @@ from hospitality.platform.staff_credentials import (
     reserve_login_attempt,
 )
 from hospitality.platform.staff_devices import StaffKnownDevice
-from hospitality.platform.staff_passkeys import ERR_AUTH_CONFIRMATION_FAILED
+from hospitality.platform.staff_passkeys import ERR_AUTH_CONFIRMATION_FAILED, prove_password
 from hospitality.platform.staff_password_reset import accept_password_reset
 from hospitality.platform.staff_superadmin import issue_password_reset
 from hospitality.shared.config import get_settings
@@ -56,6 +59,7 @@ from hospitality.shared.db import platform_session_scope
 from hospitality.shared.errors import AppError
 from hospitality.shared.ports.web_push import b64url_encode, set_web_push, web_push_or_none
 from hospitality.shared.tenancy import tenant_context
+from hospitality.tools.alerter_login import read_login_rejected
 from tests.conftest import FakeRateLimitRedis
 from tests.passkey_authenticator import StaffMember, staff_member
 from tests.test_staff_auth import PASSWORD, create_staff_user, unique_login
@@ -353,6 +357,102 @@ async def test_challenge_belongs_to_signer_session_and_content(tenant: Tenant) -
                 password=PASSWORD,
             )
         ) == (ERR_AUTH_CONFIRMATION_FAILED, "expired")
+
+
+async def test_no_open_challenge_answers_same_for_any_password(
+    tenant: Tenant, fake_redis: FakeRateLimitRedis
+) -> None:
+    """Вызова нет — выдуман, израсходован или открыт другой сессией: ответ один, пароль не
+    сверяется, и бюджет попыток цел."""
+    desk = await staff_member(tenant.id, tenant.slug)
+    other_desk = await staff_member(tenant.id, tenant.slug)
+    signer = await staff_member(tenant.id, tenant.slug)
+    subject = _subject(tenant)
+
+    def finish(challenge_id: str, password: str) -> Awaitable[ConfirmationProof]:
+        return confirm_with_colleague_password(
+            desk.context,
+            subject,
+            signer_user_id=signer.context.user_id,
+            challenge_id=challenge_id,
+            password=password,
+        )
+
+    fake_redis.counters.clear()
+    for password in (PASSWORD, WRONG):
+        foreign = await begin_colleague_confirmation(
+            other_desk.context, subject, signer.context.user_id
+        )
+        for challenge_id in ("made-up", foreign.challenge_id):
+            assert await _refusal(finish(challenge_id, password)) == (
+                ERR_AUTH_CONFIRMATION_FAILED,
+                "expired",
+            )
+    assert fake_redis.counters == {}
+
+    # Неверный пароль расходует вызов: верный по нему уже не проходит, нужен новый.
+    request = await begin_colleague_confirmation(desk.context, subject, signer.context.user_id)
+    assert (await _refusal(finish(request.challenge_id, WRONG)))[1] == "password"
+    assert (await _refusal(finish(request.challenge_id, PASSWORD)))[1] == "expired"
+    await _confirm(desk, signer.context.user_id, subject)
+
+
+async def test_challenge_is_spent_before_password_is_checked(
+    tenant: Tenant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """К началу сверки вызов уже погашен: параллельный ответ по нему её исход не меняет."""
+    desk = await staff_member(tenant.id, tenant.slug)
+    signer = await staff_member(tenant.id, tenant.slug)
+    subject = _subject(tenant)
+    request = await begin_colleague_confirmation(desk.context, subject, signer.context.user_id)
+    parallel: list[str | None] = []
+
+    async def prove_while_other_answer_comes(*args: Any) -> bool:
+        spent = take_challenge(
+            subject,
+            request.challenge_id,
+            user_id=signer.context.user_id,
+            session_id=desk.context.session_id,
+        )
+        parallel.append((await _refusal(spent))[1])
+        return await prove_password(*args)
+
+    monkeypatch.setattr(
+        "hospitality.platform.staff_confirm_colleague.prove_password",
+        prove_while_other_answer_comes,
+    )
+    proof = await confirm_with_colleague_password(
+        desk.context,
+        subject,
+        signer_user_id=signer.context.user_id,
+        challenge_id=request.challenge_id,
+        password=PASSWORD,
+    )
+    assert (parallel, proof.nonce) == (["expired"], request.challenge_id)
+
+
+async def test_wrong_password_counts_as_rejected_login(tenant: Tenant) -> None:
+    """Отказы у стойки видит линия подбора (ERR-OPS-020); верный пароль и истёкший вызов — нет."""
+    desk = await staff_member(tenant.id, tenant.slug)
+    signer = await staff_member(tenant.id, tenant.slug)
+    subject = _subject(tenant)
+
+    def rejected() -> float:
+        return read_login_rejected(generate_latest().decode())
+
+    before = rejected()
+    await _confirm(desk, signer.context.user_id, subject)
+    expired = confirm_with_colleague_password(
+        desk.context,
+        subject,
+        signer_user_id=signer.context.user_id,
+        challenge_id="made-up",
+        password=WRONG,
+    )
+    await _refusal(expired)
+    assert rejected() == before
+    await _refusal(_confirm(desk, signer.context.user_id, subject, WRONG))
+    assert rejected() == before + 1
 
 
 async def test_store_down_means_no_confirmation(
