@@ -35,6 +35,10 @@ class WelcomeLearner(_Read):
 class LineRole(enum.StrEnum):
     """Что это за строка листа перевода: носителю важно, запрет перед ним или верный ответ."""
 
+    COURSE = "course"  # название курса
+    GREETING = "greeting"
+    TRACK = "track"  # кем работает
+    PLACE = "place"  # где работает
     STEP = "step"
     CARD = "card"
     TEXT = "text"
@@ -60,7 +64,7 @@ class TranslationLine(_Read):
 class WelcomeTranslation(_Read):
     """Шаг или дела первой недели в списке переводов (§8). `digest` пуст — переведено не всё."""
 
-    unit: str  # ключ шага или `WEEK_UNIT`
+    unit: str  # `START_UNIT`, ключ шага или `WEEK_UNIT`
     title: str
     digest: str | None
     check: TranslationCheckRead | None
@@ -156,13 +160,15 @@ class WelcomeTaskState(_Read):
 class WelcomeTrackOption(_Read):
     """Вариант ответа на экране начала: кем работает или, `place`, где."""
 
-    name: str
+    name: str  # что выбрал — по-русски, как в курсе
+    label: str  # что показать — на языке начала курса (§8)
     place: bool
     photo_file_id: uuid.UUID | None
 
 
 class WelcomeRead(_Read):
-    """Курс сотрудника: его шаги, тест и первая неделя."""
+    """Курс сотрудника: его шаги, тест и первая неделя. Название, приветствие и дорожки — на
+    казахском, когда лист «Начало» проверен и сотрудник выбрал казахский (§8)."""
 
     title: str
     greeting: str
@@ -275,7 +281,10 @@ class WelcomeLearnerSummary(_Read):
     step_count: int
     current_step: str | None  # название шага, на котором стоит
     attempt_count: int  # законченные попытки теста
+    question_count: int  # вопросы теста на своих шагах; нет — курс пройден после шагов
     test_passed: bool
+    # Ставит действие самого сотрудника: всё пройдено, а отметки ещё нет — после правки
+    # дорожек менеджером или новой редакции, до его следующего входа в тренинг.
     passed_at: datetime | None
     tasks: tuple[WelcomeTaskState, ...]  # дела первой недели — по-русски
 

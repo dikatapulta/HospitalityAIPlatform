@@ -293,6 +293,7 @@ def _summary(**values: Any) -> mentor_api.WelcomeLearnerSummary:
         "step_count": 2,
         "current_step": None,
         "attempt_count": 0,
+        "question_count": 2,
         "test_passed": False,
         "passed_at": None,
         "tasks": (),
@@ -310,6 +311,9 @@ def test_progress_line_says_where_the_newcomer_is() -> None:
             {"ask_track": True},
             {"attempt_count": 2},
             {},
+            # Отметки «пройден» ещё нет: её ставит следующий вход сотрудника (#1928).
+            {"attempt_count": 1, "test_passed": True},
+            {"question_count": 0},
         )
     ]
     assert lines == [
@@ -319,6 +323,8 @@ def test_progress_line_says_where_the_newcomer_is() -> None:
         "Шаги пройдены, осталось ответить, кем и где работает",
         "Шаги пройдены, проверка не сдана — 2 попытки",
         "Шаги пройдены, осталась проверка",
+        "Всё пройдено, отметка «пройден» — при следующем входе",
+        "Всё пройдено, отметка «пройден» — при следующем входе",
     ]
 
 
@@ -467,7 +473,7 @@ async def test_translation_is_marked_by_the_sheet(
     await _hotel(portal_hotel)
     await _manager(client, portal_hotel)
     page = await _page(client, "/translation")
-    assert "Проверено 0 из 4, ждут проверки 2, переведены не целиком 2" in page
+    assert "Проверено 0 из 5, ждут проверки 2, переведены не целиком 3" in page
     assert "Қысқа мәтін." in page and "Верный ответ" in page
     pattern = r'class="tr-mark" data-article="([\w-]+)" data-digest="(\w{64})"'
     marks = dict(re.findall(pattern, page))
@@ -480,9 +486,9 @@ async def test_translation_is_marked_by_the_sheet(
     assert (await _post(client, "/translation", stale, 409))["error"]["code"] == "ERR-MENTOR-010"
     await _post(client, "/translation", {**body, **sheet})
     page = await _page(client, "/translation")
-    assert "Перевод проверен 01.12.2026, Переводчик" in page and "Проверено 1 из 4" in page
+    assert "Перевод проверен 01.12.2026, Переводчик" in page and "Проверено 1 из 5" in page
     await _post(client, "/translation", {**body, "checked": False})
-    assert "Проверено 0 из 4" in await _page(client, "/translation")
+    assert "Проверено 0 из 5" in await _page(client, "/translation")
 
 
 async def test_uploaded_text_stays_text_on_every_page(

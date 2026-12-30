@@ -30,6 +30,7 @@ from hospitality.platform.staff_team import ERR_AUTH_SELF_ACTION, TenantMemberVi
 from hospitality.shared.config import get_settings
 from hospitality.shared.db import platform_session_scope
 from hospitality.shared.tenancy import tenant_context
+from hospitality.staff_portal import browser
 from hospitality.staff_portal.team import _last_active_label, _status_label
 from hospitality.staff_portal.tests.conftest import (
     HOTEL_SLUG,
@@ -165,7 +166,9 @@ async def test_team_page_without_session_redirects_to_login(
 ) -> None:
     response = await client.get(TEAM_PAGE)
     assert response.status_code == 303
-    assert response.headers["location"] == "/staff/demo-hotel/login"
+    assert response.headers["location"] == browser.hotel_login_path(
+        "demo-hotel", next_path=TEAM_PAGE
+    )
 
 
 async def test_home_links_team_for_manager(client: AsyncClient, portal_hotel: PortalHotel) -> None:

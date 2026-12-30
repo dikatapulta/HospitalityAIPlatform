@@ -56,6 +56,10 @@ PERSON_TEXTS: Final = {
 }
 ACCOUNT_OFF: Final = "Учётка с таким именем отключена — проверьте, работает ли человек."
 ROLE_NOTES: Final = {
+    LineRole.COURSE: "Название курса",
+    LineRole.GREETING: "Приветствие",
+    LineRole.TRACK: "Кем работает",
+    LineRole.PLACE: "Где работает",
     LineRole.STEP: "Название шага",
     LineRole.CARD: "Карточка",
     LineRole.REMEMBER: "Запомните",

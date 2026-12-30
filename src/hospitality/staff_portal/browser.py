@@ -9,8 +9,9 @@
 
 from __future__ import annotations
 
+import re
 from typing import Final
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -232,13 +233,56 @@ def set_device_cookie(response: Response, device_token: str) -> None:
     )
 
 
-def hotel_login_path(tenant_slug: str, *, switch: bool = False) -> str:
+def hotel_login_path(
+    tenant_slug: str, *, switch: bool = False, next_path: str | None = None
+) -> str:
     """Адрес страницы входа отеля; `switch` — признак «войти под другим
-    логином» в обход 303 в кабинет (spec 0037 §3, ссылка с экрана 403).
+    логином» в обход 303 в кабинет (spec 0037 §3, ссылка с экрана 403);
+    `next_path` — куда вернуть после входа (`safe_next` уже проверил).
 
     Slug экранируется: на 401 он приходит из пути запроса, а не из БД."""
     path = f"/staff/{quote(tenant_slug, safe='')}/login"
-    return f"{path}?switch=1" if switch else path
+    query = {"switch": "1"} if switch else {}
+    if next_path:
+        query["next"] = next_path
+    return f"{path}?{urlencode(query)}" if query else path
+
+
+MAX_NEXT_CHARS: Final = 2000
+_NEXT_SEGMENT = re.compile(r"[A-Za-z0-9._~-]+")
+_NEXT_QUERY = re.compile(r"[!-~]*")  # видимые ASCII: без пробелов и служебных знаков
+# Куда после входа не возвращают: сама форма входа и JSON-действия.
+_NEXT_REFUSED: Final = frozenset({"login", "api"})
+
+
+def safe_next(tenant_slug: str, value: str | None) -> str | None:
+    """Адрес «вернуть после входа» (#1928) — только страница кабинета этого же отеля:
+    `/staff/<отель>` и глубже. Иначе `None`, и вход ведёт как обычно.
+
+    Вход — дверь, поэтому список узкий, а не «всё, кроме опасного»: путь — сегменты из
+    латиницы, цифр и `._~-`, без пустых (`//`), без `.` и `..` (браузер свернул бы их в чужой
+    отель) и без `%` (`%2e%2e` — те же `..`, `%2f` — косая черта); обратной косой черты и
+    пробелов нет нигде, запрос после `?` — видимые ASCII. Чужой сайт, `//host`, `\\host`,
+    `javascript:` и другой отель под это не подходят."""
+    if not value or len(value) > MAX_NEXT_CHARS or "\\" in value:
+        return None
+    path, mark, query = value.partition("?")
+    if mark and not _NEXT_QUERY.fullmatch(query):
+        return None
+    if not _NEXT_SEGMENT.fullmatch(tenant_slug) or set(tenant_slug) == {"."}:
+        return None  # на 401 slug — из пути запроса
+    home = f"/staff/{tenant_slug}"
+    if path != home and not path.startswith(f"{home}/"):
+        return None
+    segments = path.removeprefix(home).split("/")[1:]
+    if segments and segments[-1] == "":
+        segments.pop()  # косая черта в конце
+    if segments and segments[0] in _NEXT_REFUSED:
+        return None
+    for segment in segments:
+        if not _NEXT_SEGMENT.fullmatch(segment) or set(segment) == {"."}:
+            return None
+    return value
 
 
 def require_json_same_origin(request: Request) -> None:

@@ -15,7 +15,17 @@
     status.hidden = !text;
   }
 
-  /* Ответ действия или null. Вышла сессия или шаг сменился — страницу соберёт заново сервер. */
+  /* Ответ действия или null — нет связи. Вышла сессия — страницу соберёт заново сервер; шаг или
+   * курс сменился (404, 409) — сначала сказать об этом, потом открыть заново: иначе человек нажал
+   * кнопку и молча оказался в начале другой страницы. Ответа тогда нет: кнопка остаётся занятой. */
+  var RELOAD_PAUSE_MS = 1500;
+
+  function reloadSoon(text) {
+    say(text || "");
+    window.setTimeout(function () { window.location.reload(); }, text ? RELOAD_PAUSE_MS : 0);
+    return new Promise(function () {});
+  }
+
   async function post(url, body) {
     var response;
     try {
@@ -28,7 +38,8 @@
       return null;  /* нет связи */
     }
     if (response.ok) return response.json();
-    if ([401, 404, 409].indexOf(response.status) !== -1) window.location.reload();
+    if (response.status === 401) return reloadSoon("");
+    if (response.status === 404 || response.status === 409) return reloadSoon(status && status.dataset.changed);
     return null;
   }
 

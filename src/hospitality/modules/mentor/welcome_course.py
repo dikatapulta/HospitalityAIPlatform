@@ -18,6 +18,8 @@ from pydantic import BaseModel, ConfigDict
 # Дела первой недели проверяет носитель одним листом (§8): их отметка — под этим ключом,
 # шаг с таким ключом разбор не принимает.
 WEEK_UNIT: Final = "first-week"
+# Название, приветствие, дорожки и места экрана начала — тоже одним листом, под этим ключом.
+START_UNIT: Final = "course-start"
 
 
 class _Frozen(BaseModel):
@@ -176,7 +178,8 @@ class WeekTask(_Frozen):
 
 
 class Track(_Frozen):
-    name: str
+    name: str  # ключ выбора сотрудника и «Для:» — всегда по-русски
+    name_kk: str | None = None
     service_keys: tuple[str, ...] = ()
     place: bool = False  # место работы («Место:»), а не занятие («Дорожка:»)
     photo: str | None = None
@@ -184,7 +187,9 @@ class Track(_Frozen):
 
 class WelcomeCourse(_Frozen):
     title: str
+    title_kk: str | None = None
     greeting: str = ""
+    greeting_kk: str | None = None
     photo: str | None = None
     tracks: tuple[Track, ...] = ()
     steps: tuple[Step, ...]
@@ -202,9 +207,21 @@ class WelcomeCourse(_Frozen):
         return _digest([[task.title, task.title_kk] for task in self.tasks])
 
     @property
+    def start_pair_digest(self) -> str | None:
+        """`Step.pair_digest` для начала курса: название, приветствие, дорожки и места; что-то из
+        них без перевода — `None`."""
+        if self.title_kk is None or (self.greeting and self.greeting_kk is None):
+            return None
+        if any(track.name_kk is None for track in self.tracks):
+            return None
+        tracks = [[track.name, track.name_kk] for track in self.tracks]
+        return _digest([self.title, self.title_kk, self.greeting, self.greeting_kk, tracks])
+
+    @property
     def pair_digests(self) -> dict[str, str]:
-        """Что можно проверять: ключ шага или `WEEK_UNIT` → отпечаток пары."""
-        digests = {step.key: step.pair_digest for step in self.steps}
+        """Что можно проверять: `START_UNIT`, ключ шага или `WEEK_UNIT` → отпечаток пары."""
+        digests = {START_UNIT: self.start_pair_digest}
+        digests |= {step.key: step.pair_digest for step in self.steps}
         digests[WEEK_UNIT] = self.week_pair_digest
         return {unit: digest for unit, digest in digests.items() if digest is not None}
 

@@ -30,7 +30,7 @@
     </div>
     {% if mentor_href %}<p class="welcome-ask" lang="{{ language }}"><a href="{{ mentor_href }}">{{ icon("chat", 18) }}<span>{{ words.ask_mentor }}</span></a></p>{% endif %}
     <div class="welcome-dock" lang="{{ language }}">
-      <p class="hint hint-alert" data-welcome-status role="status" data-failed="{{ words.failed }}" hidden></p>
+      <p class="hint hint-alert" data-welcome-status role="status" data-failed="{{ words.failed }}" data-changed="{{ words.changed }}" hidden></p>
       <div class="welcome-dock-row">
         <a class="btn btn-secondary" href="{{ back_href }}">{{ icon("arrow-left", 20) }}<span>{{ words.back }}</span></a>
         <a class="btn btn-primary welcome-next" href="{{ onward.href }}" data-welcome-next><span>{{ onward.title }}</span>{{ icon("arrow", 20) }}</a>

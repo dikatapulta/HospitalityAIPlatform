@@ -22,7 +22,7 @@ from hospitality.modules.guests import api as guests_api
 from hospitality.platform.models import StaffRole
 from hospitality.shared.config import get_settings
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import checkin
+from hospitality.staff_portal import browser, checkin
 from hospitality.staff_portal.rendering import STATIC_ASSETS
 from hospitality.staff_portal.tests.conftest import (
     HOTEL_SLUG,
@@ -77,7 +77,8 @@ async def test_checkin_requires_session_and_role(
     """Без сессии — логин; роль staff — «нет доступа» (мини-матрица §3.2)."""
     response = await client.get(CHECKIN_PAGE)
     assert response.status_code == 303
-    assert response.headers["location"] == "/staff/demo-hotel/login"
+    login = browser.hotel_login_path("demo-hotel", next_path=CHECKIN_PAGE)  # назад после входа
+    assert response.headers["location"] == login
 
     staff_login = unique_login()
     await create_staff_user(staff_login, tenant_id=portal_hotel.tenant_id, role=StaffRole.STAFF)

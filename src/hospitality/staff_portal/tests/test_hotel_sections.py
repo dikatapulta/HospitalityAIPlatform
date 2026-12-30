@@ -170,7 +170,7 @@ async def test_without_a_session_there_is_no_screen(
     page = await client.get(PAGE)
 
     assert page.status_code == 303
-    assert page.headers["location"].endswith("/login")
+    assert page.headers["location"].split("?")[0].endswith("/login")
     assert (await _save(client, None)).status_code == 401
     assert await _stored(portal_hotel.tenant_id) == PILOT_SET
 

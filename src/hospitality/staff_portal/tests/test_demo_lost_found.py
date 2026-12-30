@@ -18,7 +18,7 @@ from httpx import AsyncClient
 
 from hospitality.platform.models import StaffRole
 from hospitality.shared.config import get_settings
-from hospitality.staff_portal import demo_lost_found
+from hospitality.staff_portal import browser, demo_lost_found
 from hospitality.staff_portal.tests.conftest import HOTEL_SLUG, PortalHotel, submit_login
 from tests.test_staff_auth import create_staff_user, unique_login
 
@@ -64,7 +64,8 @@ async def test_switch_on_without_session_leads_to_hotel_login(
     response = await client.get(LOST_FOUND)
 
     assert response.status_code == 303
-    assert response.headers["location"] == f"/staff/{HOTEL_SLUG}/login"
+    login = browser.hotel_login_path(HOTEL_SLUG, next_path=LOST_FOUND)
+    assert response.headers["location"] == login
 
 
 async def test_any_staff_sees_page_and_menu_item(

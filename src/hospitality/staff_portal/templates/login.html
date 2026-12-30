@@ -5,7 +5,8 @@
    введённый логин и галочка сохраняются, пароль — никогда. Галочка «Запомнить
    меня» (spec 0073 §2) стоит по умолчанию (#1443), на общем компьютере стойки её
    снимают: без неё кабинет запирается после простоя; idle_phrase — «после
-   15 минут без действий» из конфига. #}
+   15 минут без действий» из конфига. next_path — куда вернуть после входа
+   (browser.safe_next, #1928): скрытым полем формы. #}
 {% extends "_auth.html" %}
 {% from "_auth_fields.html" import alert, note, password_field %}
 {% block title %}Вход — {{ tenant_name }}{% endblock %}
@@ -15,6 +16,7 @@
 {% block card %}
 {% if other_session %}{{ note("На этом устройстве открыт кабинет под другим логином. Войдёте здесь — выйдете из него.") }}{% endif %}
 <form class="form" method="post" action="{{ action }}">
+  {% if next_path %}<input type="hidden" name="next" value="{{ next_path }}">{% endif %}
   {% if error %}{{ alert(error) }}{% endif %}
   <label for="login">Логин</label>
   <input id="login" name="login" type="text" autocomplete="username"

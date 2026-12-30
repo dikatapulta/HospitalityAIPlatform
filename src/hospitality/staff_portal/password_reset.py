@@ -6,7 +6,8 @@
 Токен маскируется в access-логе и Sentry (`shared/logging._SECRET_PATH_PATTERNS`).
 
 После сохранения пароля — сразу вход каноническим `staff_auth.login` (P-12,
-довод `invites.invite_submit`) и главная кабинета; не вышло — экран «пароль
+довод `invites.invite_submit`) и главная кабинета, а новичка — его шаг Welcome-тренинга
+(`welcome.login_path`, spec 0118 §5); не вышло — экран «пароль
 сохранён, войдите сами»: ссылка уже погашена, откатывать нечего. CSRF —
 тот же щит формы, что у входа и приглашения (`browser.is_cross_origin`).
 """
@@ -22,7 +23,7 @@ from hospitality.platform import staff_auth, staff_password_reset
 from hospitality.shared.clientip import client_ip
 from hospitality.shared.errors import AppError
 from hospitality.shared.logging import get_logger
-from hospitality.staff_portal import browser, cabinet_mark
+from hospitality.staff_portal import browser, cabinet_mark, welcome
 from hospitality.staff_portal.rendering import render_page
 
 logger = get_logger(module=__name__)
@@ -124,7 +125,9 @@ async def reset_submit(
     previous_token = request.cookies.get(staff_auth.STAFF_SESSION_COOKIE)
     if previous_token:
         await staff_auth.logout(previous_token)
-    response: Response = RedirectResponse(f"/staff/{accepted.tenant_slug}", status_code=303)
+    # Новичка — на его шаг Welcome-тренинга, как обычный вход (spec 0118 §5, #1928).
+    target = await welcome.login_path(grant.session_token, accepted.tenant_slug)
+    response: Response = RedirectResponse(target, status_code=303)
     browser.set_session_cookie(response, grant.session_token)
     browser.set_device_cookie(response, grant.device_token)
     browser.set_hotel_cookie(response, accepted.tenant_slug)

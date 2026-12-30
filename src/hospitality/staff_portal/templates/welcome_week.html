@@ -14,7 +14,7 @@
   <h1>{{ words.week }}</h1>
   {% if days %}
   <p>{{ words.week_intro }}</p>
-  <p class="hint hint-alert" data-welcome-status role="status" data-failed="{{ words.failed }}" hidden></p>
+  <p class="hint hint-alert" data-welcome-status role="status" data-failed="{{ words.failed }}" data-changed="{{ words.changed }}" hidden></p>
   {% for day in days %}
   <section class="card welcome-day">
     {% if day.title %}<h2>{{ day.title }}</h2>{% endif %}

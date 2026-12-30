@@ -1,6 +1,7 @@
 """Проверка казахского текста Welcome-тренинга (spec 0118 §8) — отметка spec 0116 §4.
 
-Проверяют шаг целиком (карточки и вопросы) и дела первой недели одним листом. Таблица отметок
+Проверяют шаг целиком (карточки и вопросы), начало курса (название, приветствие, дорожки и
+места) и дела первой недели — каждое своим листом. Таблица отметок
 общая с кодексом: она держится за отпечаток пары текстов и не знает, чьи они. Снимает отметку
 `translations.unmark_translation(digest)`.
 """
@@ -19,6 +20,7 @@ from hospitality.modules.mentor.translations import (
     store_check,
 )
 from hospitality.modules.mentor.welcome_course import (
+    START_UNIT,
     WEEK_UNIT,
     Block,
     BlockKind,
@@ -40,18 +42,21 @@ from hospitality.shared.logging import get_logger
 logger = get_logger(module=__name__)
 
 _WEEK_TITLE = "Первая неделя"
+_START_TITLE = "Начало курса"
 _BLOCK_ROLES = {BlockKind.REMEMBER: LineRole.REMEMBER, BlockKind.BAN: LineRole.BAN}
 
 type _Line = tuple[LineRole, str]
 
 
 async def welcome_translations() -> list[WelcomeTranslation]:
-    """Шаги по порядку и дела первой недели — с отметкой, если она стоит за этот текст."""
+    """Начало курса, шаги по порядку и дела первой недели — с отметкой, если она стоит за этот
+    текст."""
     async with session_scope() as session:
         _, course = await require_course(session)
         digests = course.pair_digests
         checks = await _checks(session, list(digests.values()))
-    units = [(step.key, step.title, _step_sheet(step)) for step in course.steps]
+    units = [(START_UNIT, _START_TITLE, _start_sheet(course))]
+    units += [(step.key, step.title, _step_sheet(step)) for step in course.steps]
     if course.tasks:
         units.append((WEEK_UNIT, _WEEK_TITLE, _week_sheet(course)))
     return [
@@ -82,6 +87,20 @@ def _step_sheet(step: Step) -> list[TranslationLine]:
             _question_lines(question.kk, correct) if question.kk else None,
         )
     return sheet
+
+
+def _start_sheet(course: WelcomeCourse) -> list[TranslationLine]:
+    sheet = [TranslationLine(role=LineRole.COURSE, ru=course.title, kk=course.title_kk)]
+    if course.greeting:
+        sheet.append(
+            TranslationLine(role=LineRole.GREETING, ru=course.greeting, kk=course.greeting_kk)
+        )
+    return sheet + [
+        TranslationLine(
+            role=LineRole.PLACE if track.place else LineRole.TRACK, ru=track.name, kk=track.name_kk
+        )
+        for track in course.tracks
+    ]
 
 
 def _week_sheet(course: WelcomeCourse) -> list[TranslationLine]:

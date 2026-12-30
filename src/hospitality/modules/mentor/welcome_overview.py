@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from sqlalchemy import select
 
 from hospitality.modules.mentor.models import LearnerLanguage
-from hospitality.modules.mentor.welcome_course import resolve_tracks
+from hospitality.modules.mentor.welcome_course import questions_of, resolve_tracks
 from hospitality.modules.mentor.welcome_models import (
     MentorWelcomeAttempt,
     MentorWelcomeLearner,
@@ -96,6 +96,7 @@ async def welcome_overview(learners: Sequence[WelcomeLearner]) -> list[WelcomeLe
                     (state.title for state in states if state.status is StepStatus.CURRENT), None
                 ),
                 attempt_count=len(attempts[learner.user_id]),
+                question_count=len(questions_of(mine.steps)),
                 test_passed=any(attempts[learner.user_id]),
                 passed_at=passed_at,
                 tasks=task_states(mine, tasks[learner.user_id]),

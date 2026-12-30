@@ -1,6 +1,8 @@
 {# Выбор отеля после входа (spec 0033 §3.3): membership'ы сотрудника.
    memberships — список словарей tenant_slug/tenant_name/role_label;
-   display_name — кто вошёл, рядом с «Выйти» под карточкой. #}
+   display_name — кто вошёл, рядом с «Выйти» под карточкой. Ссылка ведёт на вход отеля:
+   при живой сессии он сам отправит в кабинет, а новичка — на его шаг Welcome-тренинга
+   (welcome.entry_path, #1928). #}
 {% extends "_auth.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Выбор отеля — кабинет персонала{% endblock %}
@@ -10,7 +12,7 @@
 {% if memberships %}
 <nav class="auth-hotels" aria-label="Отели">
   {% for membership in memberships %}
-  <a class="auth-hotel" href="/staff/{{ membership.tenant_slug }}">
+  <a class="auth-hotel" href="/staff/{{ membership.tenant_slug }}/login">
     <span class="app-brand-mark" aria-hidden="true">{{ (membership.tenant_name.strip()[:1] or "·") | upper }}</span>
     <span class="auth-hotel-text">
       <span class="auth-hotel-name">{{ membership.tenant_name }}</span>

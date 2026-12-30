@@ -322,7 +322,7 @@ async def test_closed_section_still_asks_to_log_in_first(
     action = await client.post(f"{HOME}/api/requests/{_ID}/claim", json={}, headers=SAME_ORIGIN)
 
     assert page.status_code == 303
-    assert page.headers["location"].endswith("/login")
+    assert page.headers["location"].split("?")[0].endswith("/login")
     assert action.status_code == 401
 
 

@@ -7,6 +7,7 @@ import pytest
 from hospitality.modules.mentor.tests.welcome_data import COURSE, DEMO, DEMO_PHOTOS, SERVICES
 from hospitality.modules.mentor.welcome_cards import WelcomeMarkupError
 from hospitality.modules.mentor.welcome_course import (
+    START_UNIT,
     WEEK_UNIT,
     BlockKind,
     CardKind,
@@ -129,7 +130,13 @@ def test_files_are_one_text_and_a_restaurant_brings_its_own_track() -> None:
         ("Борис Образцов | Замены |", " | Замены | b.png", 33, "фото без имени"),
         ("О: Сменную обувь.\n", "", 44, "нет ответа «О: …»"),
         ("### Дело. Получил", "### Карточка. Получил", 52, "только дела"),
-        ("Дорожка: Зал | Ресторан", "Дорожка: Зал | | a.png | b", 2, "службы | hall.jpg"),
+        ("Дорожка: Зал | Ресторан", "Дорожка: Зал | | a.png | b", 2, "лишняя ячейка «b»"),
+        ("Дорожка: Зал | Ресторан", "Дорожка: Зал | | a.png | | ещё", 2, "лишняя ячейка «ещё»"),
+        ("Дорожка: Кухня | Кухня", "Место: Веранда | | | x", 3, "«Место: Название | службы"),
+        ("Название: Добро", "Қазақша: Курс\nНазвание: Добро", 1, "сразу под «Название:»"),
+        ("Дорожка: Кухня | Кухня", "Қазақша: Ас үй\nҚазақша: Ас үй", 4, "сразу под"),
+        ("Дорожка: Кухня | Кухня", "Дорожка: Кухня | Кухня\nҚазақша:", 4, "после двоеточия пусто"),
+        ("Ключ: hotel", f"Ключ: {START_UNIT}", 5, "уже занят"),
         ("Дорожка: Зал | Ресторан", "Дорожка: Зал | | hall.heic", 2, "JPG, PNG или WebP"),
         ("- пункт\n", "- | пункт\n", 10, "обе части не пусты"),
         ("- пункт\n", "- 1 | 2 | 3\n", 10, "одна «|»"),
@@ -147,6 +154,37 @@ def test_markup_error_names_file_and_line(old: str, new: str, line: int, problem
         _parse(COURSE.replace(old, new, 1))
     assert (raised.value.file_name, raised.value.line) == ("course.md", line)
     assert problem in str(raised.value)
+
+
+def test_hotel_without_services_is_told_to_drop_the_name() -> None:
+    with pytest.raises(WelcomeMarkupError) as raised:
+        parse_welcome([("course.md", COURSE)], service_names={})
+    assert "служб в отеле нет — уберите «Ресторан» после «|»" in str(raised.value)
+
+
+def test_kazakh_of_the_start_stands_under_its_line() -> None:
+    """«Қазақша:» под «Название:», «Приветствие:», «Дорожка:» и «Место:» — их перевод (§8)."""
+    text = COURSE.replace(
+        "Дорожка: Зал | Ресторан\n",
+        "Қазақша: Қош келдіңіз\nПриветствие: Привет\nҚазақша: Сәлем\n"
+        "Дорожка: Зал | Ресторан\nҚазақша: Зал kk\nМесто: Веранда\nҚазақша: Веранда kk\n",
+    )
+    course = _parse(text).course
+    assert (course.title_kk, course.greeting_kk) == ("Қош келдіңіз", "Сәлем")
+    assert [(t.name, t.name_kk) for t in course.tracks] == [
+        ("Зал", "Зал kk"),
+        ("Веранда", "Веранда kk"),
+        ("Кухня", None),
+    ]
+    # Дорожка без перевода — листа «Начало» к проверке нет; переведено всё — есть.
+    assert START_UNIT not in course.pair_digests
+    whole = _parse(
+        text.replace("Дорожка: Кухня | Кухня\n", "Дорожка: Кухня | Кухня\nҚазақша: Ас үй\n")
+    )
+    assert START_UNIT in whole.course.pair_digests
+    assert START_UNIT not in _parse(text.replace("Қазақша: Сәлем\n", "")).course.pair_digests
+    # Шаги свои отметки держат по-прежнему: начало в их отпечаток не входит.
+    assert whole.course.steps[0].pair_digest == _course().steps[0].pair_digest
 
 
 def test_course_needs_a_file_a_title_and_a_step() -> None:
