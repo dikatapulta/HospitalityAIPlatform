@@ -44,6 +44,7 @@ from hospitality.shared.db import utc_now
 from hospitality.shared.humanize import month_day_ru, plural
 from hospitality.staff_portal import (
     budgets,
+    complaint_cards,
     floors,
     guest_reminders,
     home_cards,
@@ -211,6 +212,9 @@ async def build_home_context(staff: StaffContext) -> dict[str, Any]:
         tracked=tracked,
         names=names,
         deadlines=_deadlines(requests, keys, config),
+        complaints=await complaint_cards.load_lines(
+            staff, requests, late_ids=overdue_ids, service_names=names
+        ),
         now=now,
         tenant_slug=staff.tenant_slug,
     )
@@ -375,6 +379,7 @@ def _attention(
     tracked: bool,
     names: dict[Any, str],
     deadlines: dict[Any, timedelta | None],
+    complaints: dict[Any, complaint_cards.ComplaintLine],
     now: datetime,
     tenant_slug: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -417,6 +422,7 @@ def _attention(
             raised_ids,
             names,
             deadlines[request.id],
+            complaints.get(request.id),
             now,
             tenant_slug,
         )
@@ -449,6 +455,7 @@ def _row(
     raised_ids: set[Any],
     names: dict[Any, str],
     deadline: timedelta | None,
+    complaint: complaint_cards.ComplaintLine | None,
     now: datetime,
     tenant_slug: str,
 ) -> dict[str, Any]:
@@ -456,7 +463,8 @@ def _row(
 
     Возраст невзятой — от создания, взятой — от взятия: «в работе 5 мин»
     говорит о том, сколько её делают, а не сколько она живёт. Ссылка — в
-    очередь поиском по номеру заявки (или комнате): там все её действия.
+    очередь поиском по номеру заявки (или комнате): там все её действия. Жалобу (spec 0119
+    §3) очередь не двигает: читателю дел — ссылка на дело, остальным — что сделать.
     """
     is_new = request.status is requests_api.RequestStatus.NEW
     late = request.id in late_ids
@@ -476,7 +484,7 @@ def _row(
         "id": str(request.id),
         "tabs": tabs,
         "room": request.room_number or "—",
-        "summary": request.summary,
+        "summary": complaint.title if complaint is not None else request.summary,
         "meta": " · ".join(part for part in (names.get(request.category_id), number) if part),
         "tone": tone,
         "label": label,
@@ -485,14 +493,18 @@ def _row(
         "wait": queue.age_label(since, now),
         # Кольцо — у невзятой: взятую уже делают, у неё — кто взял и сколько она в работе.
         "ring": home_cards.wait_ring(since, now, deadline) if is_new else None,
-        "href": queue_filters.queue_path(
+        "href": (complaint.href if complaint is not None else None)
+        or queue_filters.queue_path(
             tenant_slug,
             tab=queue_filters.QUEUE_TAB_OPEN,
             category_key=None,
             mine=False,
             search=search,
         ),
-        "can_claim": is_new,
+        "can_claim": is_new and complaint is None,
+        "case_href": complaint.href if complaint is not None else None,
+        "case_label": complaint_cards.OPEN_LABEL,
+        "is_complaint": complaint is not None,
         "assignee": who or None,
         "assignee_initials": "".join(word[0] for word in who.split()[:2]).upper(),
     }

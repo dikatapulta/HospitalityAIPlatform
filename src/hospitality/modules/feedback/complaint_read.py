@@ -1,22 +1,31 @@
-"""Чтение дел о жалобах (spec 0119 §4): дело, список, сборка `ComplaintRead`."""
+"""Чтение дел о жалобах (spec 0119 §4): дело, список, фото, карточки очереди, счёт за день."""
 
 from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.feedback.complaint_access import ensure_reads_complaints, not_found
+from hospitality.modules.feedback.complaint_access import (
+    ensure_reads_complaints,
+    load_complaints_config,
+    not_found,
+    reads_complaints,
+)
 from hospitality.modules.feedback.complaint_schemas import (
+    ComplaintCardRef,
+    ComplaintDayCount,
     ComplaintRead,
     ComplaintStaff,
     ComplaintState,
 )
 from hospitality.modules.feedback.models import Complaint, ComplaintPhoto, ComplaintRequest
 from hospitality.modules.requests import api as requests_api
+from hospitality.platform.files import StoredFile, read_file
 from hospitality.shared.db import session_scope
 
 # Поля ответа, которые лежат в строке дела; остальное — карточка, заявки и фото при деле.
@@ -48,8 +57,72 @@ async def list_complaints(
         return await _to_read(session, rows.all())
 
 
+async def read_complaint_photo(
+    complaint_id: uuid.UUID, file_id: uuid.UUID, *, by: ComplaintStaff
+) -> StoredFile:
+    """Фото этого дела; нет права, дела или связи — один и тот же ERR-COMPLAINT-002 (404).
+    Сбои хранилища — коды узла файлов."""
+    await ensure_reads_complaints(by)
+    async with session_scope() as session:
+        linked = await session.scalar(
+            select(ComplaintPhoto.id).where(
+                ComplaintPhoto.complaint_id == complaint_id, ComplaintPhoto.file_id == file_id
+            )
+        )
+    if linked is None:
+        raise not_found()
+    return await read_file(file_id)
+
+
+async def complaints_of_cards(
+    card_ids: Collection[uuid.UUID], *, by: ComplaintStaff
+) -> dict[uuid.UUID, ComplaintCardRef]:
+    """Дела по карточкам очереди. Право здесь не отказ: карточку видит и ресепшен, ему — номер
+    и просьба подойти без ссылки на дело. Снятой карточки (дело завело новую) в ответе нет."""
+    if not card_ids:
+        return {}
+    can_read = reads_complaints(await load_complaints_config(), by)
+    async with session_scope() as session:
+        rows = await session.scalars(
+            select(Complaint).where(Complaint.card_request_id.in_(card_ids))
+        )
+        return {
+            row.card_request_id: ComplaintCardRef(
+                number=row.number,
+                wants_person=row.wants_person,
+                complaint_id=row.id if can_read else None,
+            )
+            for row in rows
+        }
+
+
+async def count_complaints(*, start: datetime, end: datetime) -> ComplaintDayCount:
+    """Счёт за `[start, end)` для сводки дня; окно считает вызывающая сторона."""
+    async with session_scope() as session:
+        rows = (
+            await session.execute(
+                select(Complaint.card_request_id, Complaint.closed_at).where(
+                    Complaint.created_at >= start, Complaint.created_at < end
+                )
+            )
+        ).all()
+    cancelled = await cancelled_cards([row.card_request_id for row in rows if row.closed_at])
+    return ComplaintDayCount(
+        opened=len(rows) - len(cancelled), open_now=await count_open_complaints()
+    )
+
+
+async def cancelled_cards(card_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    """Карточки отменённых дел: дубль и ошибка в счёт жалоб не идут."""
+    return {
+        card.id
+        for card in await requests_api.list_requests_by_ids(card_ids)
+        if card.status is requests_api.RequestStatus.CANCELLED
+    }
+
+
 async def count_open_complaints() -> int:
-    """Сколько дел не закрыто — для команды включения (`tools/complaints.py`)."""
+    """Сколько дел не закрыто — сводке дня и команде включения (`tools/complaints.py`)."""
     async with session_scope() as session:
         return (
             await session.scalar(

@@ -58,6 +58,8 @@ from hospitality.staff_portal import (
     catalog_api,
     chat_look_api,
     checkin_pages,
+    complaints_api,
+    complaints_pages,
     demo_data_api,
     demo_pages,
     documents_pages,
@@ -238,6 +240,7 @@ async def home(request: Request, tenant_slug: str) -> Response:
 
 # Страницы разделов (`readme/`) — по файлу на раздел.
 router.include_router(requests_pages.router)
+router.include_router(complaints_pages.router)
 router.include_router(checkin_pages.router)
 router.include_router(housekeeping_pages.router)
 router.include_router(documents_pages.router)
@@ -271,6 +274,7 @@ router.include_router(problem_pages.router)
 # /logout, /static/*, /invite/*) обязаны регистрироваться раньше шаблонных путей
 # с {tenant_slug} (порядок — контракт README пакета).
 router.include_router(queue_api.router)
+router.include_router(complaints_api.router)
 router.include_router(stay_api.router)
 router.include_router(prearrival_forms_api.router)
 router.include_router(team_api.router)

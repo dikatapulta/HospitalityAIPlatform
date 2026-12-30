@@ -12,6 +12,7 @@ from hospitality.ai.staff_help.guide import GuideSection, parse_article
 from hospitality.ai.staff_help.tests.conftest import MEMOS_CONFIG
 from hospitality.ai.tools import staff_help_reply
 from hospitality.ai.tools.base import ConfirmationClass
+from hospitality.platform.complaints_config import ComplaintsConfig
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.memo_routes_config import MemoRoute, MemoRouteKind, MemoRouteStep
 from hospitality.shared.ports.web_push import set_web_push, web_push_or_none
@@ -99,6 +100,29 @@ def test_training_articles_and_pages_need_the_training() -> None:
     articles, pages = (more - less for more, less in zip(seen(on), seen(MEMOS_CONFIG), strict=True))
     assert articles == {"welcome", "welcome_week", "welcome_manage"}
     assert pages == {key for key in catalog.PAGES if key.startswith("welcome")}
+
+
+def test_complaint_articles_and_pages_need_complaints() -> None:
+    """Жалобы выключены — записать нельзя, и справка о них молчит; открытые дела ведут дальше."""
+    block = ComplaintsConfig(enabled=True, service_key="guest-relations")
+    on = MEMOS_CONFIG.model_copy(update={"complaints": block})
+    off = MEMOS_CONFIG.model_copy(
+        update={"complaints": block.model_copy(update={"enabled": False})}
+    )
+
+    def seen(config: TenantConfig) -> tuple[set[str], set[str]]:
+        articles = {article.key for article in guide.articles_for(config)}
+        return articles, {p.key for p in catalog.CATALOG if catalog.hotel_allows(p, config)}
+
+    before = seen(MEMOS_CONFIG)
+    assert [more - less for more, less in zip(seen(on), before, strict=True)] == [
+        {"complaint_record", "complaints"},
+        {"complaint_new", "complaints"},
+    ]
+    assert [more - less for more, less in zip(seen(off), before, strict=True)] == [
+        set(),
+        {"complaints"},
+    ]
 
 
 @pytest.mark.usefixtures("push_on")

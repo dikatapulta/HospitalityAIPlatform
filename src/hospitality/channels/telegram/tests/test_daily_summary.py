@@ -29,13 +29,17 @@ from hospitality.channels.telegram import daily_summary
 from hospitality.channels.telegram.daily_summary import send_daily_summaries
 from hospitality.channels.telegram.normalize import CHANNEL
 from hospitality.channels.telegram.tests.conftest import RecordingSender
+from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
+from hospitality.platform.complaints_config import ComplaintsConfig
 from hospitality.platform.config import (
     HotelProfile,
     TenantConfig,
     list_configured_tenant_ids,
+    mutate_tenant_config,
     store_tenant_config,
 )
+from hospitality.platform.models import User
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.tenancy import tenant_context
 
@@ -173,6 +177,7 @@ async def test_summary_is_sent_once_per_hotel_day(
     assert "Откуда пришли: 1 — от гостей через бота, 0 — приняты вручную." in message
     assert "• Уборка — 1 → 0" in message
     assert "Открыто сейчас: 1." in message
+    assert "Жалобы" not in message
     # Кнопок у сводки нет: это отчёт, а не заявка, по которой надо действовать.
     assert sender.markups == [None]
 
@@ -668,3 +673,45 @@ async def _log_llm_call(tenant_id: uuid.UUID, *, cost_usd: Decimal, purpose: str
                     "purpose": purpose,
                 },
             )
+
+
+async def test_summary_counts_complaints_not_their_cards(
+    demo_tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Жалоба, ставшая серьёзной, — две карточки и одно дело (spec 0119 §7); слов гостя в
+    сообщении нет, а у отеля без жалоб нет и строки."""
+    await _configure(demo_tenant)
+    await _make_request(demo_tenant, category_key="guest-relations", category_name="Гости")
+    async with platform_session_scope() as session:
+        await mutate_tenant_config(
+            session,
+            demo_tenant,
+            lambda config: config.model_copy(
+                update={"complaints": ComplaintsConfig(enabled=True, service_key="guest-relations")}
+            ),
+        )
+    async with platform_session_scope() as session:
+        user = User(display_name="М")
+        session.add(user)
+        await session.flush()
+        actor = requests_api.ActingUser(user_id=user.id, display_name="М")
+    manager = feedback_api.ComplaintStaff(actor=actor, is_manager=True)
+    with tenant_context(demo_tenant):
+        case = await feedback_api.open_complaint(
+            feedback_api.ComplaintCreate(
+                source=feedback_api.ComplaintSource.GUEST_CHAT, client_key="k", text="шумно"
+            )
+        )
+        await feedback_api.update_complaint(
+            case.id,
+            feedback_api.ComplaintUpdate(severity=feedback_api.ComplaintSeverity.SERIOUS),
+            by=manager,
+        )
+    _freeze(monkeypatch, _hotel_moment(9))
+    sender = RecordingSender()
+    assert await _run(sender) == 1
+
+    (_, message) = sender.sent[0]
+    assert "2 — по жалобам гостей" in message
+    assert "Жалобы: новых 1, не закрыто сейчас 1." in message
+    assert "шумно" not in message

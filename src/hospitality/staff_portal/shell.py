@@ -22,6 +22,7 @@
 «Номера» — тем же, кто видит «Выезды и уборку», при своём выключателе (spec 0061
 §7); демо-раздел «Забытые вещи» (#604) — всем при своём выключателе; «Тестовые
 данные» (#740) — менеджеру и только на staging демо-отеля (`demo_data.nav_visible`).
+«Жалобы» (spec 0119) — службе жалоб и менеджеру, когда у отеля назначена служба жалоб.
 «Продажи» (spec 0098) — при `TenantConfig.sales_enabled` и только с отметкой доступа
 `sales_access` на членстве (`sales.py`). «Ответы на отзывы» (spec 0111) — при
 `TenantConfig.review_replies.enabled` менеджеру и с отметкой `reviews_access`
@@ -55,6 +56,7 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.staff_portal import (
     act_requests,
     catalog,
+    complaint_rights,
     conversations,
     demo_data,
     floors,
@@ -92,6 +94,9 @@ _ACTIVE_BY_TEMPLATE: Final = {
     "prearrival_form.html": "checkin",
     "conversations.html": "conversations",
     "conversation.html": "conversations",
+    "complaints.html": "complaints",
+    "complaint.html": "complaints",
+    "complaint_new.html": "complaints",
     "turnovers.html": "turnovers",
     "floors.html": "floors",
     "catalog.html": "catalog",
@@ -165,6 +170,8 @@ _NESTED_TEMPLATES: Final = frozenset(
         "arrival_slips.html",
         "prearrival_form.html",
         "conversation.html",
+        "complaint.html",
+        "complaint_new.html",
         "memo_card.html",
         "memo_draft.html",
         "memo_print.html",
@@ -199,6 +206,8 @@ def _rights(
         CabinetSection.REQUESTS: True,
         CabinetSection.CHECKIN: is_reception,
         CabinetSection.CONVERSATIONS: conversations.can_view(staff),
+        # Жалобы (spec 0119 §3) — служба жалоб и менеджер; ресепшен — нет: жалуются и на стойку.
+        CabinetSection.COMPLAINTS: complaint_rights.can_read(staff, config),
         CabinetSection.TURNOVERS: can_see_turnovers,
         CabinetSection.ROOMS: can_see_turnovers,
         # Этажи — те же ресепшен, хаускипинг и менеджер (spec 0053 §5).
@@ -308,6 +317,7 @@ _SET_BOTTOM_LABELS: Final = _BOTTOM_LABELS | {
     "mentor": "Наставник",
     "welcome": "Тренинг",
     "conversations": "Диалоги",
+    "complaints": "Жалобы",
     "summary": "Сводка",
     "team": "Сотрудники",
 }

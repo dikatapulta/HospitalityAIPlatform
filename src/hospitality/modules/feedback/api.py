@@ -2,7 +2,7 @@
 копия канона `modules/requests/api.py`.
 
 Единственная точка входа в модуль снаружи: веб-чат (`channels/web`), ретеншн
-(`channels/common/retention.py`), кабинет (`staff_portal/summary.py`), команда
+(`channels/common/retention.py`), кабинет (`staff_portal/complaints.py`, `summary.py`), команда
 `tools/complaints.py` импортируют ТОЛЬКО отсюда — остальные файлы модуля приватны
 (контракт 5 import-linter). Здесь нет логики, только контракт.
 """
@@ -17,9 +17,12 @@ from hospitality.modules.feedback.complaint_access import (
     reads_complaints,
 )
 from hospitality.modules.feedback.complaint_read import (
+    complaints_of_cards,
+    count_complaints,
     count_open_complaints,
     get_complaint,
     list_complaints,
+    read_complaint_photo,
 )
 from hospitality.modules.feedback.complaint_report import month_report
 from hospitality.modules.feedback.complaint_schemas import (
@@ -27,7 +30,9 @@ from hospitality.modules.feedback.complaint_schemas import (
     COMPLAINT_TEXT_MAX_CHARS,
     MAX_COMPLAINT_PHOTOS,
     ComplaintCancelReason,
+    ComplaintCardRef,
     ComplaintCreate,
+    ComplaintDayCount,
     ComplaintMonthReport,
     ComplaintRead,
     ComplaintRef,
@@ -94,8 +99,10 @@ __all__ = [
     "MAX_COMPLAINT_PHOTOS",
     "ComplaintAnswer",
     "ComplaintCancelReason",
+    "ComplaintCardRef",
     "ComplaintCause",
     "ComplaintCreate",
+    "ComplaintDayCount",
     "ComplaintMonthReport",
     "ComplaintOpened",
     "ComplaintRead",
@@ -116,6 +123,8 @@ __all__ = [
     "clear_erased_staff_names",
     "clear_expired_comments",
     "clear_expired_texts",
+    "complaints_of_cards",
+    "count_complaints",
     "count_feedback",
     "count_open_complaints",
     "feedback_states",
@@ -125,6 +134,7 @@ __all__ = [
     "month_report",
     "open_complaint",
     "rate_request",
+    "read_complaint_photo",
     "reads_complaints",
     "record_guest_answer",
     "resolve_complaint",

@@ -15,6 +15,7 @@ from datetime import datetime
 from sqlalchemy import select
 
 from hospitality.modules.feedback.complaint_access import ensure_reads_complaints
+from hospitality.modules.feedback.complaint_read import cancelled_cards
 from hospitality.modules.feedback.complaint_schemas import (
     ComplaintMonthReport,
     ComplaintRef,
@@ -27,7 +28,6 @@ from hospitality.modules.feedback.models import (
     ComplaintCause,
     ComplaintSeverity,
 )
-from hospitality.modules.requests import api as requests_api
 from hospitality.shared.db import session_scope
 
 
@@ -44,11 +44,7 @@ async def month_report(
                 .order_by(Complaint.number)
             )
         ).all()
-    cancelled = {
-        card.id
-        for card in await requests_api.list_requests_by_ids([row.card_request_id for row in rows])
-        if card.status is requests_api.RequestStatus.CANCELLED
-    }
+    cancelled = await cancelled_cards([row.card_request_id for row in rows])
     counted = [row for row in rows if row.card_request_id not in cancelled]
     answers = Counter(row.guest_answer for row in counted)
     return ComplaintMonthReport(

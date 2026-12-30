@@ -38,6 +38,7 @@ from hospitality.shared.logging import get_logger
 from hospitality.staff_portal import (
     act_requests,
     booking_cards,
+    complaint_cards,
     conversations,
     floors,
     guest_reminders,
@@ -60,7 +61,7 @@ _QUEUE_LIMIT: Final = 200
 
 # Русские подписи статусов для карточек (язык кабинета — русский, §7 FOUNDATION);
 # метки кабинета — с заглавной, как на главной (дизайн-ревью, #759).
-_STATUS_LABELS: Final[dict[requests_api.RequestStatus, str]] = {
+STATUS_LABELS: Final[dict[requests_api.RequestStatus, str]] = {
     requests_api.RequestStatus.NEW: "Новая",
     requests_api.RequestStatus.IN_PROGRESS: "В работе",
     requests_api.RequestStatus.DONE: "Выполнена",
@@ -229,6 +230,18 @@ async def build_queue_context(
     ]
     if sent:
         cards = [sent_requests.read_only(card) for card in cards]
+    # Карточка жалобы (spec 0119 §3): действий нет, читателю дел — ссылка, ресепшену — что сделать.
+    complaints = await complaint_cards.load_lines(
+        staff,
+        requests,
+        late_ids={r.id for card, r in zip(cards, requests, strict=True) if card["is_overdue"]},
+        service_names=category_names,
+        is_sent=sent,
+    )
+    cards = [
+        complaint_cards.with_complaint(card, complaints.get(request.id))
+        for card, request in zip(cards, requests, strict=True)
+    ]
 
     def path(*, tab_v: str = tab, category_v: str | None, mine_v: bool, search_v: str) -> str:
         return filters.queue_path(
@@ -438,7 +451,7 @@ def _card(
         if overdue
         else STALLED_LABEL
         if stalled
-        else _STATUS_LABELS.get(request.status, request.status.value),
+        else STATUS_LABELS.get(request.status, request.status.value),
         "badge_tone": "overdue" if overdue or stalled else request.status.value,
         "id": str(request.id),
         "daily_number": request.daily_number,

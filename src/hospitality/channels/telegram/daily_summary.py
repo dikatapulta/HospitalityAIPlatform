@@ -58,6 +58,7 @@ from hospitality.channels.telegram.normalize import CHANNEL
 from hospitality.channels.telegram.routing import current_correlation_id
 from hospitality.channels.telegram.usage_pulse import pulse_lines, usage_pulse
 from hospitality.channels.whatsapp import usage as whatsapp_usage
+from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import (
     list_configured_tenant_ids,
@@ -307,8 +308,11 @@ async def _summary_body(service_day: date) -> _SummaryBody:
     category_names = {
         category.id: category.name for category in await requests_api.list_categories()
     }
+    complaints = await feedback_api.count_complaints(start=summary.day_start, end=summary.day_end)
     return _SummaryBody(
-        hotel_text=_hotel_text(summary, escalations=escalations, category_names=category_names),
+        hotel_text=_hotel_text(
+            summary, escalations=escalations, complaints=complaints, category_names=category_names
+        ),
         day_start=summary.day_start,
         day_end=summary.day_end,
     )
@@ -318,6 +322,7 @@ def _hotel_text(
     summary: requests_api.RequestsDaySummary,
     *,
     escalations: int,
+    complaints: feedback_api.ComplaintDayCount,
     category_names: dict[uuid.UUID, str],
 ) -> str:
     """Текст сводки отелю — надписи §9, без LLM (канон `_reminder_text`).
@@ -328,7 +333,7 @@ def _hotel_text(
     от 21.08.2026, §8): себестоимость платформы — не число отеля.
     """
     day = f"Вчера, {month_day_ru(summary.service_day)}"
-    if summary.has_no_requests() and escalations == 0:
+    if summary.has_no_requests() and escalations == 0 and complaints.is_empty:
         return f"📊 {day}. Заявок не было."
 
     lines = [f"📊 {day}", _created_line(summary)]
@@ -344,6 +349,9 @@ def _hotel_text(
     lines.append(_median_line(summary.claim_median_seconds))
     lines.append(_overdue_line(summary.overdue))
     lines.append(f"Бот звал сотрудника: {escalations} {_times_word(escalations)}.")
+    # Дела, а не карточки (spec 0119 §7): у дела их бывает две. Жалоб нет — нет и строки.
+    if not complaints.is_empty:
+        lines.append(f"Жалобы: новых {complaints.opened}, не закрыто сейчас {complaints.open_now}.")
     # «Открыто сейчас» — последней строкой и вне вчерашнего блока намеренно (§9):
     # единственное число сообщения, которое говорит про момент отправки, а не
     # про вчера. В 09:00 в него уже входят заявки сегодняшнего утреннего пика.

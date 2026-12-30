@@ -17,6 +17,7 @@ from hospitality.shared.config import get_settings
 from hospitality.staff_portal import (
     budgets,
     catalog,
+    complaint_rights,
     conversations,
     demo_data,
     floors,
@@ -55,6 +56,8 @@ SECTIONS: Final[tuple[SectionEntry, ...]] = (
     SectionEntry(CabinetSection.CHECKIN, "/checkin", "Заселение", "key"),
     # Переписка гостя с ботом (spec 0067 §2.5–§2.6).
     SectionEntry(CabinetSection.CONVERSATIONS, "/conversations", "Диалоги", "dialogs"),
+    # Дела о жалобах гостей (spec 0119 §7) — службе жалоб и менеджеру.
+    SectionEntry(CabinetSection.COMPLAINTS, "/complaints", complaint_rights.NAV_TITLE, "flag"),
     SectionEntry(CabinetSection.TURNOVERS, "/turnovers", "Выезды и уборка", "broom"),
     SectionEntry(CabinetSection.ROOMS, "/rooms", "Номера", "door"),
     SectionEntry(CabinetSection.FLOORS, "/floors", "Этажи", "layers"),
@@ -134,6 +137,7 @@ def switched_on(config: TenantConfig | None, tenant_slug: str) -> frozenset[Cabi
     settings = get_settings()
     switches: dict[CabinetSection, bool] = {
         CabinetSection.CONVERSATIONS: conversations.section_enabled(),
+        CabinetSection.COMPLAINTS: complaint_rights.section_on(config),
         CabinetSection.TURNOVERS: turnovers.board_enabled(),
         CabinetSection.ROOMS: room_board.board_enabled(),
         CabinetSection.FLOORS: floors.section_enabled(),

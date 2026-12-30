@@ -65,6 +65,7 @@ async def settle_card(
             complaint_number=row.number,
             room_number=row.room_number,
             is_urgent=row.card_urgent,
+            guest_wants_person=row.wants_person,
             acting_user=acting_user,
             replaces=row.replaced_card_id,
         )

@@ -109,6 +109,8 @@ class ComplaintRead(BaseModel):
     category_id: uuid.UUID | None
     cause: ComplaintCause
     severity: ComplaintSeverity
+    # Гость просит, чтобы к нему подошли; гаснет, когда дело закрыли итогом.
+    wants_person: bool
     stay_id: uuid.UUID | None
     conversation_id: uuid.UUID | None
     card_request_id: uuid.UUID
@@ -129,6 +131,34 @@ class ComplaintRead(BaseModel):
     request_ids: tuple[uuid.UUID, ...]
     photo_file_ids: tuple[uuid.UUID, ...]
     created_at: datetime
+
+
+class ComplaintCardRef(BaseModel):
+    """Дело глазами того, кто видит его карточку в очереди: без слов гостя и причины.
+
+    `complaint_id` — только тому, кто вправе открыть дело; остальным — None.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    wants_person: bool
+    complaint_id: uuid.UUID | None
+
+
+class ComplaintDayCount(BaseModel):
+    """Жалобы в сводке дня (spec 0119 §7): дела, а не карточки — у дела их бывает две."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # Заведены за окно, без отменённых (дубль, ошибка).
+    opened: int
+    # Не закрыты сейчас — все, не только за окно.
+    open_now: int
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.opened and not self.open_now
 
 
 class ComplaintRef(BaseModel):

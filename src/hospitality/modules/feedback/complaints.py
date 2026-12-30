@@ -180,7 +180,7 @@ async def _insert(
 ) -> Complaint:
     severity = severity_of(data.cause, (data.text, data.gist), raised=data.is_serious)
     fields: dict[str, Any] = data.model_dump(
-        exclude={"continues_key", "is_serious", "wants_person", "photo_file_ids", "request_id"}
+        exclude={"continues_key", "is_serious", "photo_file_ids", "request_id"}
     )
     row = Complaint(
         id=uuid.uuid4(),
@@ -212,6 +212,7 @@ async def _append(row: Complaint, data: ComplaintCreate) -> None:
         if data.cause is not ComplaintCause.OTHER:
             row.cause = data.cause
         row.category_id = data.category_id or row.category_id
+    row.wants_person = row.wants_person or data.wants_person
     if (is_serious or data.wants_person) and not await _is_ringing(row):
         demand_urgent_card(row)
 

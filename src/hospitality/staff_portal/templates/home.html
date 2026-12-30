@@ -15,6 +15,7 @@
      cleaning_card — шаги уборки полосой SVG с подписями;
    - queue_href — None: очередь вне набора отеля (spec 0087), «Требует внимания»
      и «Новой заявки» нет, а быстрые действия — список открытых разделов;
+   - жалоба (spec 0119 §3) — без «Взять себе»: case_href — «Открыть дело» читателю дел;
    - «Требует внимания» — tabs и rows: строка видна во вкладках из row.tabs,
      вкладки переключает home.js без запроса; ring — кольцо ожидания невзятой: число, единица
      и доля срока отеля (share None — срока нет, дуги нет); «Взять себе» — POST
@@ -118,7 +119,7 @@
       <li class="home-row" data-tabs="{{ row.tabs | join(' ') }}"{% if active_tab not in row.tabs %} hidden{% endif %}>
         <span class="home-room" aria-hidden="true">{{ row.room }}</span>
         <div class="home-row-main">
-          <a class="home-row-title" href="{{ row.href }}"><span class="sr-only">Номер {{ row.room }}. </span>{{ row.summary }}</a>
+          <a class="home-row-title{% if row.is_complaint %} home-row-full{% endif %}" href="{{ row.href }}"><span class="sr-only">Номер {{ row.room }}. </span>{{ row.summary }}</a>
           <span class="home-row-meta">{% if row.urgent %}<span class="badge badge-urgent">Срочно</span> {% endif %}<span class="home-state home-state-{{ row.tone }}" data-status="{{ row.tone }}">{{ row.label }}</span>{% if row.meta %} · {{ row.meta }}{% endif %}</span>
         </div>
         {% if row.ring %}
@@ -126,7 +127,8 @@
           <svg viewBox="0 0 44 44" width="48" height="48" aria-hidden="true"><circle class="home-ring-track" cx="22" cy="22" r="19.5"/>{% if row.ring.share %}<circle class="home-ring-arc" cx="22" cy="22" r="19.5" pathLength="100" stroke-dasharray="{{ row.ring.share }} 100"/>{% endif %}</svg>
           <span class="sr-only">Ждёт {{ row.wait }}</span><b aria-hidden="true">{{ row.ring.value }}</b><small aria-hidden="true">{{ row.ring.unit }}</small>
         </span>
-        <button type="button" class="btn btn-secondary home-take" data-claim="{{ row.id }}">{{ icon("user-plus", 16) }}Взять себе<span class="sr-only">, номер {{ row.room }}</span></button>
+        {% if row.can_claim %}<button type="button" class="btn btn-secondary home-take" data-claim="{{ row.id }}">{{ icon("user-plus", 16) }}Взять себе<span class="sr-only">, номер {{ row.room }}</span></button>
+        {% elif row.case_href %}<a class="btn btn-secondary home-take" href="{{ row.case_href }}">{{ row.case_label }}</a>{% endif %}
         {% else %}
         <span class="home-taken">
           {% if row.assignee %}<span class="home-av" aria-hidden="true">{{ row.assignee_initials }}</span>{% endif %}

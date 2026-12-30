@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform import cabinet_sections
 from hospitality.platform.cabinet_sections import CabinetSection
@@ -44,6 +45,10 @@ class Access(enum.Enum):
     WELCOME = enum.auto()
     WELCOME_SENIOR = enum.auto()
     WELCOME_MANAGER = enum.auto()
+    # `complaint_rights.recording_on`: любой сотрудник, пока жалобы у отеля включены (spec 0119).
+    COMPLAINT_RECORD = enum.auto()
+    # `complaint_rights.can_read`: служба жалоб и менеджер.
+    COMPLAINTS = enum.auto()
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,7 @@ class PageLink:
 
 _M: Final = CabinetSection.MEMOS
 _W: Final = CabinetSection.WELCOME
+_C: Final = CabinetSection.COMPLAINTS
 _WELCOME: Final = frozenset({Access.WELCOME, Access.WELCOME_SENIOR, Access.WELCOME_MANAGER})
 # `memos_people.ADDRESSEE_ROLES`: кто требует объяснение.
 _DEMAND_ROLES: Final = (StaffRole.SENIOR, StaffRole.MANAGER)
@@ -169,6 +175,16 @@ CATALOG: Final[tuple[CatalogPage, ...]] = (
         "Kazakh text of the training next to Russian; mark it as checked.",
         Access.WELCOME_MANAGER, _W,
     ),
+    CatalogPage(
+        "complaint_new", "complaints/new", "complaint-text", "«Записать жалобу»",
+        "Record a guest complaint in the guest's words; any employee can.",
+        Access.COMPLAINT_RECORD, _C,
+    ),
+    CatalogPage(
+        "complaints", "complaints", "complaints-list", "«Жалобы»",
+        "Guest complaints, open and resolved: take a case, write measures and outcome, close it.",
+        Access.COMPLAINTS, _C,
+    ),
 )  # fmt: skip
 PAGES: Final[dict[str, CatalogPage]] = {page.key: page for page in CATALOG}
 
@@ -191,6 +207,10 @@ def hotel_allows(page: CatalogPage, config: TenantConfig) -> bool:
         return True
     if page.access in _WELCOME:
         return config.mentor_welcome_enabled
+    if page.access is Access.COMPLAINT_RECORD:
+        return config.complaints.enabled
+    if page.access is Access.COMPLAINTS:
+        return config.complaints.service_key is not None
     return config.memos_enabled
 
 
@@ -199,7 +219,7 @@ async def is_open(page: CatalogPage, staff: StaffContext, config: TenantConfig) 
     if not hotel_allows(page, config):
         return False
     match page.access:
-        case Access.MEMOS | Access.PUSH | Access.WELCOME:
+        case Access.MEMOS | Access.PUSH | Access.WELCOME | Access.COMPLAINT_RECORD:
             return True
         case Access.WELCOME_SENIOR:
             return staff.role_key in (StaffRole.SENIOR, StaffRole.MANAGER)
@@ -207,6 +227,11 @@ async def is_open(page: CatalogPage, staff: StaffContext, config: TenantConfig) 
             return not staff.is_platform_admin and staff.role_key in _DEMAND_ROLES
         case Access.MEMOS_MANAGER | Access.MANAGER | Access.WELCOME_MANAGER:
             return staff.role_key is StaffRole.MANAGER
+        case Access.COMPLAINTS:
+            by = feedback_api.ComplaintStaff(
+                actor=staff.actor(), is_manager=staff.role_key is StaffRole.MANAGER
+            )
+            return feedback_api.reads_complaints(config.complaints, by)
         case Access.MEMOS_KEEPER:
             return await memos_api.is_archive_keeper(staff)
 

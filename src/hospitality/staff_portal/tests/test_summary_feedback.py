@@ -202,5 +202,6 @@ def test_a_rating_keeps_the_day_from_being_empty() -> None:
         open_now=0,
     )
 
-    assert summary._is_empty(quiet_day, None, rated=False)
-    assert not summary._is_empty(quiet_day, None, rated=True)
+    assert summary._is_empty(quiet_day, None, rated=False, complained=False)
+    assert not summary._is_empty(quiet_day, None, rated=True, complained=False)
+    assert not summary._is_empty(quiet_day, None, rated=False, complained=True)

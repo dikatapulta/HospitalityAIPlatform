@@ -14,9 +14,9 @@
 (`TenantConfig.memos_enabled`), `memo_routes` — ещё и порядок денежной записки
 (`memo_routes_enabled`, spec 0117), `memo_payouts` — записки о выплатах
 (`memo_payout_routes_enabled`), `memo_banquets` — записки банкета (тот же флаг и заданные порядки
-банкета), `welcome` — Welcome-тренинг (`mentor_welcome_enabled`,
-spec 0118), `push` — на деплойменте настроен пуш (иначе пункта «Уведомления» нет),
-`always` — всегда. Справку о выключенном разделе модель не видит.
+банкета), `welcome` — Welcome-тренинг (`mentor_welcome_enabled`, spec 0118), `complaints` —
+жалобы гостей (`complaints.enabled`, spec 0119), `push` — на деплойменте настроен пуш (иначе
+пункта «Уведомления» нет), `always` — всегда. Справку о выключенном разделе модель не видит.
 `pages` — ключи каталога, которые статья предлагает показать; каждый обязан быть в
 каталоге (тест). Справка версионируется с кодом: новая статья — новый файл.
 """
@@ -48,6 +48,7 @@ class GuideSection(enum.StrEnum):
     MEMO_BANQUETS = "memo_banquets"
     PUSH = "push"
     WELCOME = "welcome"
+    COMPLAINTS = "complaints"
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,8 @@ def section_on(section: GuideSection, config: TenantConfig) -> bool:
             return web_push_or_none() is not None
         case GuideSection.WELCOME:
             return config.mentor_welcome_enabled
+        case GuideSection.COMPLAINTS:
+            return config.complaints.enabled
 
 
 def articles_for(config: TenantConfig) -> list[GuideArticle]:
