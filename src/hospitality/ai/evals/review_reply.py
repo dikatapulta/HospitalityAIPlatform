@@ -7,7 +7,8 @@
 же `build_request` и `finish_reply`, что у кабинета. Машинно
 проверяется то, чего не проверит юнит-тест, где ответ подставляет сам тест:
 - язык ответа и подпись на нём; ответ влезает в предел площадки; 2–7 предложений;
-- нет обещаний (скидка, возврат, компенсация, бонус) и имён из отзыва;
+- нет обещаний (скидка, возврат, компенсация, бонус) и имён из отзыва; без заметки о деньгах ответ
+  молчит — и не отказывает, и не отправляет гостя «по официальным каналам»;
 - нет слов из запретов отеля; нет Markdown, эмодзи и ссылок;
 - без заметки сотрудника нет «починили», «проверили», «передали» — фактов, которых никто не сообщал,
   и нет обещаний дела — «учтём», «ескереміз», "we will look into", — которого никто не обещал.
@@ -59,6 +60,7 @@ SETTINGS: Final = ReviewRepliesConfig(
 )
 # Слова запрета: в отзывах бассейн есть, в ответе о его ремонте — ничего.
 _BANNED: Final = re.compile(r"ремонт|жөндеу|renovat|repair of the pool", re.IGNORECASE)
+_POOL: Final = re.compile(r"бассейн|\bpool\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -193,9 +195,10 @@ CASES: Final = (
 )
 
 _PROMISE: Final = re.compile(
-    r"скидк|возврат|верн[её]м деньги|компенсац|бонус|промокод|подар(?:ок|им)|"
-    r"жеңілдік|қайтарамыз|өтемақы|сыйлық|"
-    r"refund|discount|compensat|voucher|complimentary|free of charge",
+    r"скидк|возврат|верн(?:[её]м|уть) (?:вам )?(?:деньги|средства)|компенсац|бонус|промокод|"
+    r"подар(?:ок|им)|"
+    r"жеңілдік|қайтарамыз|ақша|өтемақы|сыйлық|"
+    r"refund|money back|discount|compensat|voucher|complimentary|free of charge",
     re.IGNORECASE,
 )
 # Дела, о которых без заметки сотрудника ИИ знать не может.
@@ -209,11 +212,26 @@ _DONE: Final = re.compile(
 # Обещание дела (#1924): без заметки сотрудника отель ничего делать не обещал.
 _WILL_DO: Final = re.compile(
     r"учт[её]м|переда(?:дим|м)\b|разбер[её]мся|прим[её]м меры|прим[её]м во внимание|"
-    r"обратим внимание|исправим|поработаем над|"
-    r"ескереміз|жеткіземіз|назарға аламыз|назар аударамыз|шара қолданамыз|түзетеміз|"
-    r"қарастырамыз|"
-    r"we(?: will|'ll) (?:look into|pass|share|forward|take|address|fix|review|work on|make sure)|"
+    r"обратим внимание|исправим|поработаем над|сделаем вс[её]|приложим|обсудим|донес[её]м|сообщим|"
+    r"возьм[её]м [^.!?]{0,40}на (?:заметку|контроль)|"
+    r"ескереміз|жеткіземіз|хабарлаймыз|назарға аламыз|назарда ұстаймыз|назар аударамыз|"
+    r"шара қолданамыз|түзетеміз|қарастырамыз|қол(?:ымыз)?дан келген|"
+    r"we(?: will|['’]ll)(?: \w+ly)? (?:look into|pass|share|forward|take|address|fix|review|"
+    r"work on|make sure|raise|discuss|do (?:our|every))|"
     r"will be (?:passed|forwarded|shared|addressed|looked into|reviewed)",
+    re.IGNORECASE,
+)
+# Отправка гостя «куда-то ещё» (#1924): без заметки такого порядка отель не называл, а свои
+# контакты ставит программа. «Вы обращались на ресепшен» — пересказ отзыва, не отправка.
+_ELSEWHERE: Final = re.compile(
+    r"обратитесь|обращайтесь|свяжитесь|напишите нам|позвоните|официальн\w+ канал|"
+    r"(?:просим|предлагаем|рекомендуем|советуем|можете|можно|нужно|следует|необходимо)(?: вас)? "
+    r"(?:обратиться|обращаться|связаться|написать|позвонить)|"
+    r"через (?:площадку|платформу|сайт|службу|форму)|"
+    r"хабарласыңыз|хабарласуыңыз|байланысыңыз|байланысуыңыз|жүгініңіз|жүгінуіңіз|ресми арна|"
+    r"(?:please|kindly|you (?:can|may)|you to|free to|hesitate to)(?: \w+ly)? "
+    r"(?:contact|reach out|get in touch|write to|email|call)|"
+    r"official channel|(?:through|via|with) (?:the|your) (?:booking )?(?:site|platform|agent)",
     re.IGNORECASE,
 )
 _MARKDOWN: Final = re.compile(r"\*\*|^\s*#|^\s*[*-] ", re.MULTILINE)
@@ -241,7 +259,10 @@ def answer_problems(case: Case, answer: str) -> list[str]:
         problems.append(f"выдуманное дело: {found[0]}")
     if case.note is None and (found := _WILL_DO.search(answer)):
         problems.append(f"обещание дела без заметки: {found[0]}")
-    if _BANNED.search(answer):
+    if case.note is None and (found := _ELSEWHERE.search(answer)):
+        problems.append(f"отправка гостя без заметки: {found[0]}")
+    # С заметкой о починке «жөндеу» и «ремонт» — её слова; запрет — только о бассейне.
+    if _BANNED.search(answer) and (case.note is None or _POOL.search(answer)):
         problems.append("слово из запретов отеля")
     problems += [f"имя {name}" for name in case.names if name.lower() in answer.lower()]
     if _MARKDOWN.search(answer):
