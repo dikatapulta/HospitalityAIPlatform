@@ -24,10 +24,6 @@ from tests import office_files as office
 from tests.office_files import docx, paragraph, xlsx
 from tests.test_file_content import make_png
 
-office.PLAIN_RUN = (
-    '<r><rPr><sz val="11"/><rFont val="Calibri"/></rPr><t xml:space="preserve"> 120 000</t></r>'
-)
-
 
 def _shared(content: str, style: int = office.PLAIN) -> GridCell | str:
     """Ячейка A1 с общей строкой `content` — содержимым `si`."""
@@ -57,6 +53,22 @@ def test_inline_text_keeps_its_pieces_and_a_piece_without_properties_is_like_the
     cell = f'<c r="A1" s="{office.BOLD}" t="inlineStr">{content}</c>'
     [sheet] = read_office(xlsx({"Л": office.rows(cell)})).document.sheets
     assert _looks(sheet.rows[0].cells[0]) == [("Итого: ", True, False), ("100 000", False, True)]
+
+
+def test_piece_without_properties_after_a_struck_one_is_like_the_cell() -> None:
+    """Так пишут выгрузки программ (Apache POI, ExcelJS): новая сумма без своих свойств — вида
+    ячейки, а не зачёркнута вслед за старой."""
+    plain = '<r><t xml:space="preserve"> 120 000</t></r>'
+    assert _looks(_shared(office.STRUCK_RUN + plain)) == [
+        ("100 000", False, True),
+        (" 120 000", False, False),
+    ]
+    price = '<r><t xml:space="preserve">Цена </t></r>'
+    assert _looks(_shared(price + office.STRUCK_RUN + plain, office.BOLD)) == [
+        ("Цена ", True, False),
+        ("100 000", False, True),
+        (" 120 000", True, False),
+    ]
 
 
 def test_cell_without_struck_part_is_unchanged() -> None:

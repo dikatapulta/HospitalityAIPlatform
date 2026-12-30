@@ -89,11 +89,11 @@ def set_text(cell: GridCell, value: CellText, *, bold: bool, strike: bool) -> No
         return
     runs: list[TextRun] = []
     for piece in value:
-        bold, strike = piece.look or (bold, strike)
-        if runs and (runs[-1].bold, runs[-1].strike) == (bold, strike):
+        look = piece.look or (bold, strike)
+        if runs and (runs[-1].bold, runs[-1].strike) == look:
             runs[-1].text += piece.text
         else:
-            runs.append(TextRun(text=piece.text, bold=bold, strike=strike))
+            runs.append(TextRun(text=piece.text, bold=look[0], strike=look[1]))
     cell.text = "".join(run.text for run in runs)
     if len(runs) == 1:
         cell.bold, cell.strike = runs[0].bold, runs[0].strike
