@@ -140,6 +140,7 @@ async def test_replaced_card_is_closed_and_leads_nowhere(
     closed = queue_card((await client.get(f"{QUEUE}?tab=closed")).text, case.number)
     opened = queue_card((await client.get(QUEUE)).text, case.number)
     assert "Отменена" in closed and "Открыть дело" not in closed and "data-action=" not in closed
+    assert "вместо неё пришла срочная" in closed and "откройте дело" not in closed
     assert "Срочно" in opened and "Открыть дело" in opened
 
 

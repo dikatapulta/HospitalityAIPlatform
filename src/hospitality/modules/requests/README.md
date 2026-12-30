@@ -140,11 +140,11 @@
   но некем» это норма данных. `closed_at` отвечает на «когда закрыли», а не
   «закрыта ли»: «заявка открыта» считается по статусу.
 - `open_complaint_card(card_id, *, category_id, complaint_number, room_number, is_urgent,
-  acting_user=None, replaces=None)` и `move_complaint_card(card_id, new_status, *, acting_user,
+  guest_wants_person=False, acting_user=None, replaces=None)` и `move_complaint_card(card_id, new_status, *, acting_user,
   cancel_reason=None, resolution_note=None)` — карточка дела о жалобе
   ([spec 0119](../../../../docs/specs/0119-guest-complaints.md) §2–§4, `complaint_cards.py`),
-  вызывает только `modules/feedback`. Текст карточки — «Жалоба №14 — откройте дело»: слов гостя
-  и причины в аргументах нет, их видят ресепшен и чат службы. Идемпотентна по `card_id` (P-8);
+  вызывает только `modules/feedback`. Текст карточки — «Жалоба №14 — откройте дело», с
+  `guest_wants_person` — «Жалоба №14 — гость просит подойти»: слов гостя и причины в аргументах нет, их видят ресепшен и чат службы. Идемпотентна по `card_id` (P-8);
   `replaces` — прежняя карточка дела: открытая отменяется как дубль той же транзакцией, у дела
   в очереди всегда одна. Взять, закрыть, передать, направить, вернуть карточку жалобы очередью
   нельзя — `ERR-REQUESTS-013` (409) во всех функциях модуля; `move_complaint_card` по обычной

@@ -89,7 +89,8 @@ def _line(
 ) -> ComplaintLine:
     if ref is None:
         # Карточка, вместо которой дело завело новую, срочную: она уже отменена как дубль.
-        return ComplaintLine(card.summary.partition(" — ")[0], card.summary, (), None)
+        name = card.summary.partition(" — ")[0]
+        return ComplaintLine(name, f"{name} — вместо неё пришла срочная", (), None)
     name = f"Жалоба №{ref.number}"
     is_new = card.status is requests_api.RequestStatus.NEW
     if ref.complaint_id is not None:

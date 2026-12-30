@@ -24,6 +24,7 @@
   var CARD_FAILED_CASE = "Дело записано, но людей позвать не получилось. Обновите страницу и нажмите «Взять дело».";
   var OFFLINE = "Нет связи — попробуйте ещё раз.";
   var UNSAVED = "Есть несохранённые изменения. Сначала сохраните их.";
+  var UNCHANGED = "Вы ничего не поменяли.";
   var REQUIRED = "Заполните поле «{name}».";
 
   function show(element, text) {
@@ -180,7 +181,10 @@
         if (form.hasAttribute("data-changed-only") && field.value === field.dataset.initial) return;
         body[field.name] = field.name === "category_id" ? field.value || null : field.value.trim();
       });
-      if (!Object.keys(body).length && form.hasAttribute("data-changed-only")) return;
+      if (!Object.keys(body).length && form.hasAttribute("data-changed-only")) {
+        show(line, UNCHANGED);
+        return;
+      }
       busy = true;
       var result = await post(root.dataset.endpoint + "/" + action, body);
       busy = false;
