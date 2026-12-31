@@ -19,6 +19,7 @@ from hospitality.modules.requests.api import ActingUser
 
 # Предел одного сообщения гостя и текста сотрудника; дело копит несколько сообщений.
 COMPLAINT_TEXT_MAX_CHARS: Final = 4000
+COMPLAINT_CONTACT_MAX_CHARS: Final = 200
 MAX_COMPLAINT_PHOTOS: Final = 3
 # Сколько одинаковых дел месяца — уже повтор (spec 0119 §7).
 COMPLAINT_REPEAT_THRESHOLD: Final = 3
@@ -64,6 +65,8 @@ class ComplaintCreate(BaseModel):
     # Что понял бот — на языке гостя; переводит подписчик `complaint.opened`.
     gist: str | None = Field(default=None, min_length=1, max_length=COMPLAINT_TEXT_MAX_CHARS)
     language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    # Как ответить гостю — только у формы без кода: в чате отвечают в диалог.
+    contact: str | None = Field(default=None, min_length=1, max_length=COMPLAINT_CONTACT_MAX_CHARS)
     room_number: str | None = Field(default=None, max_length=20)
     room_confirmed: bool = False
     place_key: str | None = Field(default=None, max_length=32)
@@ -106,6 +109,7 @@ class ComplaintRead(BaseModel):
     gist: str | None
     translation_ru: str | None
     language: str | None
+    contact: str | None
     room_number: str | None
     room_confirmed: bool
     place_key: str | None

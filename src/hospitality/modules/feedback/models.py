@@ -157,7 +157,7 @@ class Complaint(Base):
 
     `closed_at` пишет дело вместе со сменой карточки: по нему ищут открытое дело диалога.
     `taken_at` — первое взятие: карточка меняется, а «взяли за» считается от него.
-    Тексты (`text`, `gist`, `translation_ru`, `measures`, `outcome`) и связь с гостем
+    Тексты (`text`, `gist`, `translation_ru`, `measures`, `outcome`), `contact` и связь с гостем
     (`stay_id`, `conversation_id`) обнуляет ретеншн через 90 дней (spec 0032).
     """
 
@@ -188,6 +188,8 @@ class Complaint(Base):
     gist: Mapped[str | None] = mapped_column(Text())
     translation_ru: Mapped[str | None] = mapped_column(Text())
     language: Mapped[str | None] = mapped_column(String(2))
+    # Как ответить гостю: телефон, почта или комната — сам оставил в форме без кода.
+    contact: Mapped[str | None] = mapped_column(String(200))
     room_number: Mapped[str | None] = mapped_column(String(20))
     room_confirmed: Mapped[bool] = mapped_column(Boolean(), default=False, server_default=false())
     place_key: Mapped[str | None] = mapped_column(String(32))

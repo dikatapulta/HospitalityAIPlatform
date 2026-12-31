@@ -23,10 +23,13 @@ from hospitality.shared.tenancy import current_tenant_id
 
 logger = get_logger(module=__name__)
 
-# Коды каталога (docs/runbooks/errors.md, R-8). 004 и 005 — форма по QR (PR 4 серии).
+# Коды каталога (docs/runbooks/errors.md, R-8). 004 и 005 поднимает форма без кода
+# (`channels/web/complaint`): отказ до домена, но коды одной области живут рядом.
 ERR_COMPLAINT_DISABLED: Final = "ERR-COMPLAINT-001"
 ERR_COMPLAINT_NOT_FOUND: Final = "ERR-COMPLAINT-002"
 ERR_COMPLAINT_NOT_APPLICABLE: Final = "ERR-COMPLAINT-003"
+ERR_COMPLAINT_FORM_INVALID: Final = "ERR-COMPLAINT-004"
+ERR_COMPLAINT_RATE_LIMITED: Final = "ERR-COMPLAINT-005"
 ERR_COMPLAINT_CARD_FAILED: Final = "ERR-COMPLAINT-006"
 
 

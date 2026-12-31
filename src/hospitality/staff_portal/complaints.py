@@ -16,6 +16,7 @@ from typing import Any, Final
 from fastapi import HTTPException
 
 from hospitality.channels.common.store import load_conversation_request_ids
+from hospitality.channels.web.complaint.hotel import form_is_on
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.config import TenantConfig
@@ -68,6 +69,7 @@ NO_SERVICE_LABEL: Final = "Не ясно"
 NO_PLACE: Final = "Место не указано"
 RATING_WITHOUT_WORDS: Final = "Гость поставил заявке палец вниз и ничего не написал."
 WORDS_ERASED: Final = "Слова гостя удалены: прошло {days} дней."
+NO_CONTACT: Final = "Гость не оставил — ответить некуда"
 
 
 async def require_reader(staff: StaffContext) -> TenantConfig:
@@ -135,6 +137,9 @@ async def list_context(
             path(closed=not is_open, page_number=page + 1) if len(found) > PAGE_SIZE else None
         ),
         "new_href": rights.new_path(staff.tenant_slug) if rights.recording_on(config) else None,
+        "sheets_href": rights.sheets_path(staff.tenant_slug)
+        if form_is_on(config.complaints)
+        else None,
     }
 
 
@@ -296,12 +301,20 @@ def _facts(case: feedback_api.ComplaintRead, config: TenantConfig) -> list[tuple
     facts: list[tuple[str, str | None]] = [
         ("Когда", moment_label(case.created_at, config)),
         ("Откуда", source),
+        ("Как связаться", _contact(case)),
         ("Ведёт", case.taken_by),
         ("Взяли", moment_label(case.taken_at, config) if case.taken_at else None),
         ("Закрыли", moment_label(case.closed_at, config) if case.closed_at else None),
         ("Кто закрыл", case.closed_by),
     ]
     return [(label, value) for label, value in facts if value]
+
+
+def _contact(case: feedback_api.ComplaintRead) -> str | None:
+    """Контакт спрашивает только форма по QR; пусто — гость пропустил вопрос либо вышел срок."""
+    if case.source is not Source.QR_FORM or case.contact is not None:
+        return case.contact
+    return None if _is_expired(case, utc_now()) else NO_CONTACT
 
 
 def where_label(
@@ -331,10 +344,14 @@ def place_title(
 
 
 def _no_words(case: feedback_api.ComplaintRead, now: datetime) -> str:
-    days = get_settings().messages_retention_days
-    if case.source is Source.RATING and now - case.created_at < timedelta(days=days):
+    if case.source is Source.RATING and not _is_expired(case, now):
         return RATING_WITHOUT_WORDS
-    return WORDS_ERASED.format(days=days)
+    return WORDS_ERASED.format(days=get_settings().messages_retention_days)
+
+
+def _is_expired(case: feedback_api.ComplaintRead, now: datetime) -> bool:
+    """Срок слов и контакта гостя вышел (spec 0032): пусто — потому что стёрто."""
+    return now - case.created_at >= timedelta(days=get_settings().messages_retention_days)
 
 
 def moment_label(moment: datetime, config: TenantConfig) -> str:

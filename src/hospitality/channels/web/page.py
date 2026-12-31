@@ -35,6 +35,7 @@ from hospitality.channels.common.consent import (
     consent_text,
 )
 from hospitality.channels.web import homescreen, outage, wallpaper
+from hospitality.channels.web.complaint.texts import WITHOUT_CODE
 from hospitality.channels.web.documents.texts import PAGE_TEXTS
 from hospitality.channels.web.feedback import widget as feedback_widget
 from hospitality.channels.web.look import DARK_MEDIA, look_css
@@ -156,7 +157,7 @@ Hotel guest chat</h1>
     <div class="consent">__CONSENT_TEXT__</div>
     <button type="button" class="cta" id="enter">__CONSENT_BUTTON__</button>
     <p class="version">__CONSENT_VERSION__</p>
-    __BIND_ERROR__
+    __GATE_FOOT__
   </div>
 </section>
 """
@@ -329,6 +330,15 @@ def _consent_html(tenant_slug: str) -> str:
     )
 
 
+def _complaint_link(path: str | None) -> str:
+    """«Пожаловаться можно и без кода» — под кнопкой входа: кода у гостя может не быть."""
+    if path is None:
+        return ""
+    # Готовые классы карточки, без своих стилей: вес страницы чата ограничен (#746).
+    link = f'<a class="lead" href="{html.escape(path)}">{html.escape(WITHOUT_CODE)}</a>'
+    return f'<div class="consent">{link}</div>'
+
+
 def _favicon(initial: str) -> str:
     """Знак отеля для вкладки: буква на небесном круге с золотым ободком."""
     svg = (
@@ -391,6 +401,7 @@ def render(
     look: GuestChatLook | None = None,
     logo_url: str | None = None,
     reception_room_dial: str | None = None,
+    complaint_path: str | None = None,
 ) -> str:
     """HTML страницы чата: название отеля — в шапке и на вкладке, кнопки — по конфигу.
 
@@ -400,6 +411,7 @@ def render(
     просить (#1224).
     `reception_room_dial` страница держит у себя с загрузки: когда чат перестанет отвечать,
     прочитать его будет неоткуда (#991).
+    `complaint_path` — форма жалобы этой комнаты (spec 0119 §6): ссылка под кодом; None — формы нет.
     """
     pick, first_tile = _WELCOME_REQUESTS if service_requests else _WELCOME_CONSULTATION
     unused = _WELCOME_CONSULTATION if service_requests else _WELCOME_REQUESTS
@@ -434,7 +446,7 @@ def render(
         )
         .replace("__LEAD__", html.escape(_LEAD))
         .replace("__CODE_FIELD__", _CODE_FIELD)
-        .replace("__BIND_ERROR__", "")
+        .replace("__GATE_FOOT__", _complaint_link(complaint_path))
         .replace("__ORDERS_LINK__", _ORDERS_LINK if room_service else "")
         .replace("__TABLE_LINK__", _TABLE_LINK if table_booking else "")
         .replace("__DOCUMENTS_CLIP__", _DOCUMENTS_CLIP if documents else "")
@@ -574,9 +586,7 @@ def render_bind(
         .replace("__LEAD__", html.escape(lead))
         .replace("__CODE_FIELD__", room_field)
         .replace("__ENDPOINT__", endpoint)
-        .replace(
-            "__BIND_ERROR__", '<p class="field-error" id="bind-error" role="alert" hidden></p>'
-        )
+        .replace("__GATE_FOOT__", '<p class="field-error" id="bind-error" role="alert" hidden></p>')
         .replace("__GATE_ERROR__", _GATE_ERROR)
         .replace("__GATE_DOWN__", _json(outage.gate_down(_GATE_ERROR, reception_room_dial)))
     )

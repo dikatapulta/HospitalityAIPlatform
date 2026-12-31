@@ -20,6 +20,7 @@ _GUEST_DATA = (
     Complaint.text,
     Complaint.gist,
     Complaint.translation_ru,
+    Complaint.contact,
     Complaint.measures,
     Complaint.outcome,
     Complaint.stay_id,
@@ -28,7 +29,7 @@ _GUEST_DATA = (
 
 
 async def clear_expired_texts(cutoff: datetime) -> int:
-    """Обнулить тексты и связь с гостем у дел, заведённых раньше `cutoff`; вернуть число дел.
+    """Обнулить слова, контакт и связь с гостем у дел старше `cutoff`; вернуть число дел.
 
     Причина, служба, тяжесть, место, времена и ответ гостя остаются для отчёта. Открытое
     дело не исключение — как заявка (spec 0032 §2). Идемпотентна (P-8); дописанное позже

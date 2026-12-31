@@ -12,8 +12,10 @@ from __future__ import annotations
 from hospitality.modules.feedback.complaint_access import (
     ERR_COMPLAINT_CARD_FAILED,
     ERR_COMPLAINT_DISABLED,
+    ERR_COMPLAINT_FORM_INVALID,
     ERR_COMPLAINT_NOT_APPLICABLE,
     ERR_COMPLAINT_NOT_FOUND,
+    ERR_COMPLAINT_RATE_LIMITED,
     reads_complaints,
 )
 from hospitality.modules.feedback.complaint_dialog import (
@@ -36,6 +38,7 @@ from hospitality.modules.feedback.complaint_read import (
 )
 from hospitality.modules.feedback.complaint_report import month_report
 from hospitality.modules.feedback.complaint_schemas import (
+    COMPLAINT_CONTACT_MAX_CHARS,
     COMPLAINT_REPEAT_THRESHOLD,
     COMPLAINT_TEXT_MAX_CHARS,
     MAX_COMPLAINT_PHOTOS,
@@ -103,12 +106,15 @@ from hospitality.modules.feedback.slots import ERR_FEEDBACK_BUSY
 __all__ = [
     "COMMENT_MAX_CHARS",
     "COMPLAINT_CAUSE_LABELS",
+    "COMPLAINT_CONTACT_MAX_CHARS",
     "COMPLAINT_REPEAT_THRESHOLD",
     "COMPLAINT_TEXT_MAX_CHARS",
     "ERR_COMPLAINT_CARD_FAILED",
     "ERR_COMPLAINT_DISABLED",
+    "ERR_COMPLAINT_FORM_INVALID",
     "ERR_COMPLAINT_NOT_APPLICABLE",
     "ERR_COMPLAINT_NOT_FOUND",
+    "ERR_COMPLAINT_RATE_LIMITED",
     "ERR_FEEDBACK_ALREADY_RATED",
     "ERR_FEEDBACK_BUSY",
     "ERR_FEEDBACK_CARD_FAILED",

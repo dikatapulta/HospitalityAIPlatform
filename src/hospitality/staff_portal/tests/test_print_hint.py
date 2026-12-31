@@ -42,7 +42,7 @@ def test_every_print_control_is_marked() -> None:
             if any(control in tag for control in PRINT_CONTROLS) or (link and link in tag):
                 found.append(path.name)
                 assert "data-prints" in tag, f"{path.name}: {tag}"
-    assert len(found) == 13, found
+    assert len(found) == 14, found
 
 
 def test_every_script_that_prints_is_known() -> None:

@@ -23,7 +23,7 @@ from hospitality.platform.legal import privacy_policy_url
 # с фактом согласия: `conversations.consent_version` (telegram, spec 0029 §1) и
 # `guest_sessions.consent_version` (web, spec 0027). Формат — дата-vN; колонки
 # VARCHAR(16), длиннее не влезет.
-CONSENT_VERSION = "2026-12-25-v10"
+CONSENT_VERSION = "2026-12-31-v11"
 
 # Языки согласия и порядок показа при неизвестном языке гостя: kk+ru —
 # законодательный минимум (Закон «О языках», ЗоЗПП), en — демография пилота.
@@ -76,6 +76,26 @@ _PREARRIVAL_TEXTS = {
     ),
 }
 
+# Строка над кнопкой «Отправить» формы жалобы без кода (spec 0119 §6): согласие на обработку
+# слов, контакта и фото. Перевод для персонала видит только текст жалобы — это и сказано.
+_COMPLAINT_TEXTS = {
+    "kk": (
+        "Жібере отырып, сіз деректеріңіздің Құпиялылық саясатына сәйкес өңделуіне, оның "
+        "ішінде Қазақстаннан тыс жерге берілуіне келісесіз: бәрі — Cloudflare арқылы, шағым "
+        "мәтіні — аудару үшін Anthropic сервисіне (АҚШ): [саясат сілтемесі]"
+    ),
+    "ru": (
+        "Отправляя, вы соглашаетесь с обработкой данных согласно Политике "
+        "конфиденциальности, в том числе с передачей за пределы Казахстана: всего — через "
+        "Cloudflare, текста жалобы — в Anthropic (США) для перевода: [ссылка на политику]"
+    ),
+    "en": (
+        "By sending, you agree to the processing of your data under the Privacy Policy, "
+        "including its transfer outside Kazakhstan: all of it via Cloudflare, and the "
+        "complaint text to Anthropic (USA) for translation: [privacy policy URL]"
+    ),
+}
+
 _BUTTON_LABELS = {"kk": "Жалғастыру", "ru": "Продолжить", "en": "Continue"}
 
 
@@ -124,6 +144,12 @@ def prearrival_consent_text(language: str, *, tenant_slug: str) -> str:
     return _PREARRIVAL_TEXTS[language].replace(_POLICY_PLACEHOLDERS[language], url)
 
 
+def complaint_consent_text(language: str, *, tenant_slug: str) -> str:
+    """Согласие формы жалобы на одном языке, со ссылкой на политику отеля (spec 0119 §9)."""
+    url = privacy_policy_url(tenant_slug=tenant_slug)
+    return _COMPLAINT_TEXTS[language].replace(_POLICY_PLACEHOLDERS[language], url)
+
+
 def consent_button_label(language: str | None) -> str:
     """Надпись на кнопке согласия; при неизвестном языке — все три через точку."""
     return " · ".join(_BUTTON_LABELS[code] for code in languages_for(language))
@@ -137,6 +163,11 @@ def raw_consent_text(language: str) -> str:
 def raw_prearrival_consent_text(language: str) -> str:
     """Согласие анкеты БЕЗ подстановки ссылки — опора теста дословности копии."""
     return _PREARRIVAL_TEXTS[language]
+
+
+def raw_complaint_consent_text(language: str) -> str:
+    """Согласие формы жалобы БЕЗ подстановки ссылки — опора теста дословности копии."""
+    return _COMPLAINT_TEXTS[language]
 
 
 def raw_button_label(language: str) -> str:

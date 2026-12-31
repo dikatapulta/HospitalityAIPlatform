@@ -1,0 +1,39 @@
+/* Форма жалобы без кода (spec 0119 §6): вопросы — пузыри отеля, ответы — поля справа, как
+   сообщения гостя. Токены — `tokens.css`, и только те, что читает `chat.css`: остальные из
+   стилей страницы выброшены (`drop_unused_tokens`). */
+/* Надписи едут на трёх языках; видна та, чей язык у страницы. */
+:root:not([lang="kk"]) [data-l="kk"], :root:not([lang="ru"]) [data-l="ru"],
+:root:not([lang="en"]) [data-l="en"] { display: none; }
+.complaint { padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+#questions, #done { display: flex; flex-direction: column; gap: 8px; }
+#done { outline: none; }
+.complaint .msg { display: block; }
+.complaint :is(.msg, .field-error) a { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.complaint .field-error a { color: inherit; }
+/* Согласие видно на одном языке: черта между абзацами трёх языков здесь лишняя. */
+.complaint .consent p { margin-top: 0; padding-top: 0; border-top: 0; }
+/* Скрытый пузырь ЧП — тоже сосед: значок отеля стоит у каждого ответа. */
+#done .msg .ava { visibility: visible; }
+.answer { align-self: flex-end; width: 88%; margin-bottom: 10px; }
+.answer textarea, .answer input:not([type="file"]), .answer select { display: block; width: 100%; min-height: 52px;
+  padding: 12px 14px; border: 1.5px solid var(--field-line); border-radius: var(--radius); border-bottom-right-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.answer textarea { min-height: 120px; resize: vertical; }
+.answer [aria-invalid="true"] { border-color: var(--danger); }
+:is(textarea, select):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.answer .field-error, .add { background: var(--surface); border-radius: 14px; }
+.answer .field-error { padding: 6px 12px; }
+.add { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px;
+  border: 1.5px dashed var(--field-line); color: var(--accent); font-size: 15px; font-weight: 600; }
+.add svg { width: 22px; height: 22px; }
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.shots:not(:empty) { margin-bottom: 8px; }
+.shot { position: relative; aspect-ratio: 1; }
+.shot img { width: 100%; height: 100%; object-fit: cover; border-radius: 14px; }
+/* Крестик виден кружком 28 px, а нажимается угол снимка 44 px. */
+.shot button { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; justify-content: end;
+  padding: 4px; }
+.shot button span { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--text); color: var(--bg); font-size: 18px; line-height: 1; }
+/* Поле-ловушка: человек его не видит и с клавиатуры не попадёт. */
+.trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }

@@ -1,0 +1,43 @@
+{# «Листы QR» раздела «Жалобы» (spec 0119 §7, #1940): по листу A5 на место отеля, два на A4.
+   Контекст — complaint_sheets.sheets_context. Печать — классы листков по броням (.slips,
+   @media print в checkin.css) и static/arrival_slips.js; размеры листа — complaints.css. #}
+{% extends "layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Листы QR — {{ tenant_name }}{% endblock %}
+{% block brand %}Листы QR · {{ tenant_name }}{% endblock %}
+{% block page_class %} page-slips{% endblock %}
+{% block head %}<link rel="stylesheet" href="/staff/static/checkin.css?v={{ checkin_css_version }}">
+<link rel="stylesheet" href="/staff/static/complaints.css?v={{ complaints_css_version }}">{% endblock %}
+{% block content %}
+<a class="page-back" href="{{ back_href }}">{{ icon("arrow-left", 18) }}<span>Жалобы</span></a>
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>Листы QR для жалоб</h1>
+    <p class="page-sub">Повесьте в лифте, ресторане и других местах: гость напишет жалобу без кода заселения. В номерах лист не нужен — ссылка есть на экране чата</p>
+  </div>
+  {% if count %}<button type="button" class="btn btn-primary" data-print-slips data-prints>{{ icon("doc", 18) }}Напечатать</button>{% endif %}
+</header>
+{% if count %}
+<div class="slips">
+  {% for sheet in sheets %}
+  <section class="slip-sheet place-sheet">
+    {% for card in sheet %}
+    <article class="slip place-slip">
+      {% for title in titles %}<p class="place-title">{{ title }}</p>{% endfor %}
+      <div class="slip-qr place-qr">{{ card.qr_svg | safe }}</div>
+      {% for hint in hints %}<p class="place-hint">{{ hint }}</p>{% endfor %}
+      <p class="place-name">{{ card.place }}</p>
+    </article>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+<script src="/staff/static/arrival_slips.js?v={{ arrival_slips_js_version }}" defer></script>
+{% else %}
+<div class="card"><div class="empty">
+  <span class="empty-icon empty-icon-neutral" aria-hidden="true">{{ icon("door", 20) }}</span>
+  <p class="empty-title">Мест пока нет</p>
+  <p class="empty-sub">Лифт, ресторан и другие места добавляет поддержка платформы — скажите ей список</p>
+</div></div>
+{% endif %}
+{% endblock %}

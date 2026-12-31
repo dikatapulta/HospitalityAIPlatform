@@ -15,6 +15,7 @@ from hospitality.channels.common.retention import refresh_guest_text_age_metrics
 from hospitality.channels.showroom.router import router as showroom_router
 from hospitality.channels.telegram.router import router as telegram_router
 from hospitality.channels.web.arrival.router import router as web_arrival_router
+from hospitality.channels.web.complaint.router import router as web_complaint_router
 from hospitality.channels.web.documents.router import router as web_documents_router
 from hospitality.channels.web.feedback.router import router as web_feedback_router
 from hospitality.channels.web.letter_optout import router as web_letter_optout_router
@@ -161,6 +162,7 @@ def create_app() -> FastAPI:
         html_pages={
             web_router.prefix + "/": WEB_UNAVAILABLE_PAGE,
             web_bind_router.prefix + "/": WEB_UNAVAILABLE_PAGE,
+            web_complaint_router.prefix + "/": WEB_UNAVAILABLE_PAGE,
         },
     )
     app.include_router(health_router)
@@ -222,6 +224,9 @@ def create_app() -> FastAPI:
     # «Не присылать такие письма» (spec 0101 §6): хвост ссылки заезда из письма и адрес
     # одношаговой отписки — по токену, без сессии.
     app.include_router(web_letter_optout_router)
+    # Жалоба без кода заселения (spec 0119 §6, ADR-039): анонимная дверь только на запись, под
+    # лимитами; у отеля без `complaints.form_enabled` — 404.
+    app.include_router(web_complaint_router)
     # 3D-витрина для посетителей без проживания (spec 0069, ADR-025): контекст тенанта
     # ставит сама по slug, доступ — код отеля (cookie) или публичный режим; без входа.
     app.include_router(showroom_router)
