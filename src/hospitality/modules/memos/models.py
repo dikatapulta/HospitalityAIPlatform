@@ -1,6 +1,6 @@
 """ORM-модели модуля memos: служебные записки, объяснительные (spec 0077 §8), лист
 ознакомления (§13), журнал выгрузок архива (spec 0088 §5) и отметка утреннего уведомления (§14.3).
-Редакции записки о возврате депозита и доработка (spec 0095 §5) — `revision_models.py`,
+Редакции записки и доработка (spec 0095 §5) — `revision_models.py`,
 отметки исполнения (spec 0117 §5) — `execution_models.py`.
 
 Все десять таблиц тенантные: канон RLS скопирован с `TenantIsolationCanary`
@@ -53,8 +53,8 @@ class MemoStatus(enum.StrEnum):
     """Ход записки (§3): `draft` → `signing` ⇄ `question` → `approved` | `rejected` |
     `returned`; отзыв — до закрытия. `submitted` — поданная объяснительная (§6).
     `issued` — записка без подписантов, направленная на ознакомление (§13.3): конечный,
-    как `approved`, но не решение. `revising` — записке о возврате депозита поручена
-    доработка (spec 0095 §5): стоит, как на вопросе, пока её не сдадут или не заберут."""
+    как `approved`, но не решение. `revising` — записке поручена доработка (spec 0095 §5):
+    стоит, как на вопросе, пока её не сдадут или не заберут."""
 
     DRAFT = "draft"
     SIGNING = "signing"
@@ -339,11 +339,23 @@ class MemoAttachment(Base):
     `file_id` без FK, как у фото требования: файл удаляется раньше строки (ретеншн,
     «Убрать»), и строка, чей файл уже стёрт, должна дожить до повтора. Имя — шифртекст:
     в `uploaded_files` лежит нейтральное «вложение.<расширение>». Размер — для списка
-    черновика; подписывается сумма байтов, прочитанных из хранилища (`attachments.py`)."""
+    черновика; подписывается сумма байтов, прочитанных из хранилища (`attachments.py`).
+
+    `revision` — с какой редакции файл в записке (spec 0095 §5.2): отправленное — 1; дальше
+    «Приложения» редакции — список `memo_revisions.attachment_ids`, а строка убранного файла
+    остаётся у прежней. `staged_by_id` — файл приложен этим сотрудником к ещё не сданной
+    редакции: до сдачи он не часть записки, и видит его только он (`revision_files.py`)."""
 
     __tablename__ = "memo_attachments"
     __table_args__ = (
-        UniqueConstraint("memo_id", "position", name="uq_memo_attachments_memo_id_position"),
+        Index(
+            "uq_memo_attachments_memo_id_revision_position",
+            "memo_id",
+            "revision",
+            "position",
+            unique=True,
+            postgresql_where="staged_by_id IS NULL",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
@@ -352,6 +364,8 @@ class MemoAttachment(Base):
         ForeignKey("memos.id", ondelete="CASCADE"), index=True
     )
     position: Mapped[int] = mapped_column(SmallInteger())
+    revision: Mapped[int] = mapped_column(SmallInteger(), default=1, server_default=text("1"))
+    staged_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     file_id: Mapped[uuid.UUID] = mapped_column(Uuid(), unique=True)
     name_ciphertext: Mapped[bytes] = mapped_column(LargeBinary())
     size_bytes: Mapped[int] = mapped_column(Integer())

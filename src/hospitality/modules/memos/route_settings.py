@@ -303,7 +303,7 @@ async def _waiting_steps(session: AsyncSession) -> Counter[str]:
             select(Memo).where(
                 Memo.form_ciphertext.is_not(None),
                 or_(
-                    Memo.status.in_((MemoStatus.SIGNING, MemoStatus.QUESTION)),
+                    Memo.status.in_((MemoStatus.SIGNING, MemoStatus.QUESTION, MemoStatus.REVISING)),
                     Memo.execution_step.is_not(None),
                 ),
             )

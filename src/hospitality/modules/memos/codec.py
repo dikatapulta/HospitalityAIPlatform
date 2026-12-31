@@ -3,8 +3,8 @@
 Все `*_ciphertext` — через канон `platform/field_encryption.py` с AAD
 `{tenant_id}/{таблица}/{id строки}/{колонка}`: шифртекст, переложенный в чужую
 строку, не расшифруется. Здесь — единственное место, где модуль знает формат
-шифруемых значений и состав подтверждаемого (spec 0077 §4); строки редакций записки о
-возврате депозита и цепочка их хэшей — `editions.py` (spec 0095 §5) поверх `seal_row`.
+шифруемых значений и состав подтверждаемого (spec 0077 §4); строки редакций записки и цепочка
+их хэшей — `editions.py` (spec 0095 §5) поверх `seal_row`.
 """
 
 from __future__ import annotations
@@ -56,6 +56,8 @@ ACTION_DECIDE: Final = "memo_decide"
 ACTION_EXECUTE: Final = "memo_execute"
 # «Сохранить редакцию» и «Сдать доработку» (spec 0095 §5): новая редакция под подтверждением.
 ACTION_REVISE: Final = "memo_revise"
+# Утверждающий подтвердил редакцию, внесённую после его подписи (spec 0095 §5.2).
+ACTION_APPROVE_REVISION: Final = "memo_approve_revision"
 # Отметки исполнения (spec 0117 §5): «Исполнено», исправление номера и снятия — вид в частях.
 ACTION_DONE: Final = "memo_done"
 # «Утвердить» версию стандарта банкета (spec 0117 §6): запись — версия, а не записка.
@@ -148,6 +150,7 @@ def content_parts(
     deposit: DepositRecord | None | Literal[_Stored.STORED] = _Stored.STORED,
     form: StoredForm = _Stored.STORED,
     body: str | None = None,
+    title: str | None = None,
 ) -> list[str]:
     """Неизменное после отправки (§3.2), по порядку: вид, шаблон, заголовок, текст, адресат
     (у записки — пусто), «взамен», маршрут — «этап:id» по этапу, затем id, список «На
@@ -159,8 +162,9 @@ def content_parts(
     без ознакомления и вложений частей `ack:` и `attachment:` нет — её прежние
     доказательства сходятся как были. Поля и расчёт «Возврата депозита» (spec 0095 §5) — части
     `deposit:` в самом конце; у других записок их нет. `deposit` по умолчанию — из записи;
-    отправка передаёт расчёт, который она сама запишет. `body` и `deposit` редакции 2… (spec
-    0095 §5) передаёт `editions.py`; её части `revision:` и `previous:` идут после этих.
+    отправка передаёт расчёт, который она сама запишет. `title`, `body`, `deposit` и вложения
+    редакции 2… (spec 0095 §5) передаёт `editions.py`; её части `revision:` и `previous:` идут
+    после этих.
     Порядок записки (spec 0117 §4, §6) — части `route:`, `form:` (у банкета — мероприятие и расчёт)
     и `execute:` тоже в самом конце; у остальных записок и у отправленных до порядков их нет, их
     хэш прежний.
@@ -173,7 +177,7 @@ def content_parts(
     return [
         memo.kind.value,
         memo.template_key or "",
-        memo_title(memo),
+        memo_title(memo) if title is None else title,
         memo_body(memo) if body is None else body,
         str(memo.addressee_id or ""),
         str(memo.based_on_id or ""),

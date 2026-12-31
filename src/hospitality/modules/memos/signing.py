@@ -16,9 +16,10 @@
 Вложения (§5.2) входят в подтверждаемое суммой прочитанных из хранилища байтов — на обоих
 шагах заново (`attachments.memo_attachments`): файл, подменённый между шагами, даёт
 ERR-MEMO-002, как правка текста. Записка «Возврат депозита» (spec 0095) идёт шагами из
-настройки отеля — маршрут, решение ГМ и подпись исполнителя собирает `deposit.py`; у неё
-бывают редакции (§5, `editions.py`): получатель подтверждает последнюю, и строка листа несёт
-её номер; намерение несёт номер показанной ему редакции — не последняя, ERR-MEMO-002 (sec#45).
+настройки отеля — маршрут, решение ГМ и подпись исполнителя собирает `deposit.py`. У записки
+бывают редакции (spec 0095 §5, `editions.py`): получатель подтверждает последнюю, и строка листа
+несёт её номер; намерение несёт номер показанной ему редакции — не последняя, ERR-MEMO-002 (sec#45).
+Ушла записка дальше или закрылась — `advancing.py`: после правки ждут ещё и утверждающего.
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ from hospitality.modules.memos.access import (
     wrong_state,
 )
 from hospitality.modules.memos.acks import ack_sheet, plan_acks
+from hospitality.modules.memos.advancing import advance_stage
+from hospitality.modules.memos.approvals import open_approvals
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.attachments import memo_attachments, require_basis
 from hospitality.modules.memos.banquet_route import is_banquet, plan_banquet
@@ -71,7 +74,6 @@ from hospitality.modules.memos.editions import (
     revision_rows,
 )
 from hospitality.modules.memos.execution_schemas import MemoForm
-from hospitality.modules.memos.execution_state import first_step
 from hospitality.modules.memos.models import (
     Memo,
     MemoAcknowledgement,
@@ -87,11 +89,9 @@ from hospitality.modules.memos.payout_route import is_payout, plan_payout
 from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.modules.memos.route import (
     Stop,
-    next_stage,
     plan_route,
     route_of,
     signer_rows,
-    stage_done,
 )
 from hospitality.modules.memos.samples import current_sample
 from hospitality.modules.memos.schemas import (
@@ -220,7 +220,10 @@ def _prepare(
         raise wrong_state()
     # Ответ ложится на ту редакцию, что была на экране (spec 0095 §5, sec#45): страница с прежней —
     # отказ и в начале подтверждения, и в его конце.
-    if is_deposit(memo) and intent.revision != edition.number:
+    # Номер обязателен у записки о возврате и у любой с редакциями; у остальных страница, открытая
+    # до доработок, его не шлёт.
+    named = is_deposit(memo) or edition.number > 1 or intent.revision is not None
+    if named and intent.revision != edition.number:
         raise outdated_revision()
     if isinstance(intent, ReturnIntent):
         returned = subject(memo, ACTION_RETURN, memo_hash, intent.comment)
@@ -314,7 +317,11 @@ async def complete_action(
             assert again.own_row is not None  # _prepare гарантирует у получателя
             _sign_row(again.own_row, intent, proof, again.subject, sample.id, signer)
             again.own_row.revision = again.edition.number
-            _advance(memo, rows, intent, now)
+            if isinstance(intent, ReturnIntent | RejectIntent):
+                _close(memo, intent, now)
+            else:
+                waiting = await open_approvals(session, memo.id)
+                advance_stage(memo, rows, now, approvals_open=bool(waiting))
         memo.updated_at = now
         status = memo.status
         signers = [stop.user_id for stop in again.plan.route]
@@ -385,25 +392,10 @@ async def _send(
     return row
 
 
-def _advance(memo: Memo, rows: list[MemoSignature], intent: MemoIntent, now: datetime) -> None:
-    """Переход записки после ответа получателя (§3.3–3.4); его строка в `rows` уже с ответом."""
-    if isinstance(intent, ReturnIntent | RejectIntent):
-        memo.status = (
-            MemoStatus.RETURNED if isinstance(intent, ReturnIntent) else MemoStatus.REJECTED
-        )
-        memo.decided_at = now
-        return
-    stage = memo.current_stage
-    assert stage is not None  # `_prepare` пускает только получателя текущего этапа
-    if not stage_done(rows, stage):
-        return
-    following = next_stage(rows, stage)
-    if following is None:
-        memo.status = MemoStatus.APPROVED
-        memo.decided_at = now
-        memo.execution_step = first_step(memo)  # дальше — «Исполнено» (spec 0117 §5)
-    else:
-        memo.current_stage = following
+def _close(memo: Memo, intent: ReturnIntent | RejectIntent, now: datetime) -> None:
+    """«На переделку» и «Отказ» закрывают записку на любом этапе (§3.4)."""
+    memo.status = MemoStatus.RETURNED if isinstance(intent, ReturnIntent) else MemoStatus.REJECTED
+    memo.decided_at = now
 
 
 def _sign_row(

@@ -23,6 +23,10 @@ from hospitality.modules.memos.acknowledging import (
     begin_acknowledgement,
     remind_acknowledgements,
 )
+from hospitality.modules.memos.approving import (
+    begin_revision_approval,
+    complete_revision_approval,
+)
 from hospitality.modules.memos.archive import (
     ArchiveBuilder,
     AttachmentReader,
@@ -43,6 +47,7 @@ from hospitality.modules.memos.attachment_schemas import (
     AttachedFile,
     MemoAttachmentRead,
     PrintedAttachment,
+    StagedFile,
 )
 from hospitality.modules.memos.attachments import (
     attach_file,
@@ -181,10 +186,16 @@ from hospitality.modules.memos.reading import get_memo, list_memos, memo_partici
 from hospitality.modules.memos.reminding import MemoReminder, remind, same_hotel_day
 from hospitality.modules.memos.retention import delete_expired_memos
 from hospitality.modules.memos.revising import begin_revision, complete_revision
+from hospitality.modules.memos.revision_files import (
+    attach_revision_file,
+    check_revision_file,
+    remove_revision_file,
+)
 from hospitality.modules.memos.revision_schemas import (
     MAX_REVISION_ASSIGNEES,
     REVISION_NOTE_MAX_CHARS,
     MemoRevisionRead,
+    RevisionApprovalRead,
     RevisionAssignment,
     RevisionDraft,
     RevisionNoteInput,
@@ -408,6 +419,7 @@ __all__ = [
     "MAX_REVISION_ASSIGNEES",
     "REVISION_NOTE_MAX_CHARS",
     "MemoRevisionRead",
+    "RevisionApprovalRead",
     "RevisionAssignment",
     "RevisionDraft",
     "RevisionNoteInput",
@@ -417,10 +429,16 @@ __all__ = [
     "RevisionStepRead",
     "RevisionTaskRead",
     "add_revision_note",
+    "StagedFile",
     "assign_revision",
+    "attach_revision_file",
     "begin_revision",
+    "begin_revision_approval",
+    "check_revision_file",
     "complete_revision",
+    "complete_revision_approval",
     "recall_revision",
+    "remove_revision_file",
     "skip_revision",
     "AssignmentRead",
     "AssignmentState",

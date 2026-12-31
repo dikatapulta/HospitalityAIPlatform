@@ -88,6 +88,7 @@ HOTEL_TABLE_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "memo_revisions",
             "memo_revision_assignees",
             "memo_revision_notes",
+            "memo_revision_approvals",
             "memo_signatures",
             "memo_executions",
             "memo_banquets",

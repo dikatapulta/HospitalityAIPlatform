@@ -32,6 +32,7 @@ from hospitality.platform.memo_config import (
     DEFAULT_MEMO_DIGEST_LOCAL_TIME,
     DEFAULT_MEMO_RETENTION_DAYS,
     DEFAULT_MEMO_TEMPLATES,
+    MAX_MEMO_APPROVERS,
     MAX_MEMO_RETENTION_DAYS,
     MIN_MEMO_RETENTION_DAYS,
     PURCHASE_TEMPLATE_KEY,
@@ -260,6 +261,13 @@ class TenantConfig(RequestSettings):
     # отеля полей нет — онбординг переносит оба (класс #177). Аддитивно → версия 1.
     memo_deposit_refund_enabled: bool = False
     memo_deposit_refund: DepositRefundTemplate | None = None
+    # «На доработку» у любой служебной записки (spec 0095 §5.2, #1957): `false` — новой редакцией
+    # правится только «Возврат депозита», и только его текст с полями. `memo_approver_ids` — кто в
+    # отеле утверждает записки: правку после своей подписи подтверждает ещё раз, пусто — никто.
+    # Включают руками по слову основателя после подписанной новой редакции положения. В профиле
+    # отеля полей нет — онбординг переносит оба (класс #177). Аддитивно → версия 1.
+    memo_revisions_enabled: bool = False
+    memo_approver_ids: tuple[uuid.UUID, ...] = Field(default=(), max_length=MAX_MEMO_APPROVERS)
     # Денежная записка «Наличные / Счёт на оплату» с шагом «Исполнено» (spec 0117 §3): порядок
     # подписи и цепочки исполнения — `memo_routes_config.py`. Действует, когда включён и приём
     # вложений `memo_attachments_enabled` (без него отметки «Денежная записка» в черновике нет), а

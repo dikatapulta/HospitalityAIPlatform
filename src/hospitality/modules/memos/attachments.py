@@ -1,5 +1,6 @@
 """Вложения служебной записки (spec 0077 §5.2, #1369): прикрепить, убрать, прочитать,
-скопировать «на основе» и подписываемая сумма каждого файла.
+скопировать «на основе» и подписываемая сумма каждого файла. Файлы новой редакции отправленной
+записки (spec 0095 §5.2) — `revision_files.py`.
 
 Файл принимает канон `platform/files.py` (назначение `memo_attachment`): песочница,
 антивирус для документов, WebP без метаданных у фото, шифрование. Модуль держит id
@@ -36,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import (
@@ -54,7 +55,9 @@ from hospitality.modules.memos.attachment_schemas import (
 )
 from hospitality.modules.memos.codec import attachment_name, seal_attachment_name
 from hospitality.modules.memos.deposit import is_deposit
+from hospitality.modules.memos.editions import attachment_order, revision_rows
 from hospitality.modules.memos.models import Memo, MemoAttachment, MemoKind, MemoStatus
+from hospitality.modules.memos.revision_models import MemoRevision
 from hospitality.platform.config import TenantConfig, load_tenant_config
 from hospitality.platform.files import (
     ERR_FILE_NOT_FOUND,
@@ -77,10 +80,10 @@ if TYPE_CHECKING:
 logger = get_logger(module=__name__)
 
 # Имя в `uploaded_files`: настоящее — шифртекстом в строке модуля (§5.2).
-_NEUTRAL_NAME: Final = "вложение"
+NEUTRAL_NAME: Final = "вложение"
 
 
-def _too_many() -> AppError:
+def too_many_attachments() -> AppError:
     return AppError(
         code=VALIDATION_ERROR_CODE,
         message=f"К записке можно прикрепить не больше {MAX_ATTACHMENTS} файлов.",
@@ -102,7 +105,8 @@ def _unsent_full() -> AppError:
 
 
 async def _unsent_bytes(session: AsyncSession, staff: StaffContext, *, lock: bool) -> int:
-    """Сумма вложений неотправленных записей автора; с `lock` — сначала блокировка его
+    """Сумма вложений неотправленных записей автора и файлов, приложенных им к ещё не сданным
+    редакциям чужих (spec 0095 §5.2); с `lock` — сначала блокировка его
     черновиков по порядку id (порядок один у всех — две вкладки не встанут друг на друге)."""
     if lock:
         drafts = select(Memo.id).where(
@@ -112,7 +116,7 @@ async def _unsent_bytes(session: AsyncSession, staff: StaffContext, *, lock: boo
     unsent = select(Memo.id).where(Memo.author_id == staff.user_id, Memo.sent_at.is_(None))
     total = await session.scalar(
         select(func.coalesce(func.sum(MemoAttachment.size_bytes), 0)).where(
-            MemoAttachment.memo_id.in_(unsent)
+            or_(MemoAttachment.memo_id.in_(unsent), MemoAttachment.staged_by_id == staff.user_id)
         )
     )
     return int(total or 0)
@@ -130,29 +134,56 @@ async def check_unsent_room(
 async def attachment_rows(
     session: AsyncSession, memo_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, list[MemoAttachment]]:
-    """Строки вложений записок по id — в порядке «Приложений»."""
+    """Строки вложений записок по id — всех редакций (spec 0095 §5.2): с редакции 1, внутри —
+    в порядке «Приложений». Файлов, приложенных к ещё не сданной редакции, здесь нет."""
     found: dict[uuid.UUID, list[MemoAttachment]] = {memo_id: [] for memo_id in memo_ids}
     if found:
         for row in await session.scalars(
             select(MemoAttachment)
-            .where(MemoAttachment.memo_id.in_(found))
-            .order_by(MemoAttachment.position)
+            .where(MemoAttachment.memo_id.in_(found), MemoAttachment.staged_by_id.is_(None))
+            .order_by(MemoAttachment.revision, MemoAttachment.position)
         ):
             found[row.memo_id].append(row)
+    return found
+
+
+async def latest_attachment_rows(
+    session: AsyncSession, memo_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, list[MemoAttachment]]:
+    """Строки вложений последней редакции записок — в порядке её «Приложений»."""
+    rows = await attachment_rows(session, memo_ids)
+    revisions = await revision_rows(session, rows)
+    found: dict[uuid.UUID, list[MemoAttachment]] = {}
+    for memo_id, files in rows.items():
+        order = attachment_order((row.id for row in files if row.revision == 1), revisions[memo_id])
+        by_id = {row.id: row for row in files}
+        found[memo_id] = [by_id[file_id] for file_id in order[max(order)] if file_id in by_id]
     return found
 
 
 async def attachment_counts(
     session: AsyncSession, memo_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """Сколько вложений у записок по id — скрепка реестра (§5): один запрос, файлы не читаются;
-    записок без вложений в ответе нет."""
+    """Сколько вложений у записок по id — скрепка реестра (§5): у последней редакции, файлы не
+    читаются; записок без вложений в ответе нет."""
+    ids = list(memo_ids)
     counted = await session.execute(
         select(MemoAttachment.memo_id, func.count())
-        .where(MemoAttachment.memo_id.in_(memo_ids))
+        .where(
+            MemoAttachment.memo_id.in_(ids),
+            MemoAttachment.staged_by_id.is_(None),
+            MemoAttachment.revision == 1,
+        )
         .group_by(MemoAttachment.memo_id)
     )
-    return {memo_id: count for memo_id, count in counted}
+    counts = {memo_id: count for memo_id, count in counted}
+    changed = await session.execute(
+        select(MemoRevision.memo_id, func.cardinality(MemoRevision.attachment_ids))
+        .where(MemoRevision.memo_id.in_(ids), MemoRevision.attachment_ids.is_not(None))
+        .order_by(MemoRevision.number)
+    )
+    counts.update({memo_id: count for memo_id, count in changed})
+    return {memo_id: count for memo_id, count in counts.items() if count}
 
 
 async def attachment_file(attachment_id: uuid.UUID, file_id: uuid.UUID) -> StoredFile:
@@ -172,12 +203,13 @@ async def attachment_file(attachment_id: uuid.UUID, file_id: uuid.UUID) -> Store
 async def read_attachments(rows: Iterable[MemoAttachment]) -> list[MemoAttachmentRead]:
     """Вложения с суммой прочитанных байтов — по одному файлу в памяти."""
     read: list[MemoAttachmentRead] = []
-    for row in sorted(rows, key=lambda item: item.position):
+    for row in sorted(rows, key=lambda item: (item.revision, item.position)):
         stored = await attachment_file(row.id, row.file_id)
         read.append(
             MemoAttachmentRead(
                 id=row.id,
                 position=row.position,
+                revision=row.revision,
                 name=attachment_name(row),
                 content_type=stored.meta.content_type,
                 size_bytes=len(stored.data),
@@ -188,7 +220,8 @@ async def read_attachments(rows: Iterable[MemoAttachment]) -> list[MemoAttachmen
 
 
 async def memo_attachments(session: AsyncSession, memo: Memo) -> list[MemoAttachmentRead]:
-    """Вложения одной записки для расчёта хэша — в транзакции вызывающего."""
+    """Файлы всех редакций одной записки для расчёта хэша — в транзакции вызывающего; какие из
+    них чьи «Приложения», знает `editions.py`."""
     return await read_attachments((await attachment_rows(session, [memo.id]))[memo.id])
 
 
@@ -226,7 +259,7 @@ async def check_attach(staff: StaffContext, memo_id: uuid.UUID) -> None:
         _, rows = await _own_draft(session, staff, memo_id, lock=False)
         used = await _unsent_bytes(session, staff, lock=False)
     if len(rows) >= MAX_ATTACHMENTS:
-        raise _too_many()
+        raise too_many_attachments()
     if used >= UNSENT_MAX_BYTES:
         raise _unsent_full()
 
@@ -244,7 +277,7 @@ async def attach_file(
     удаляется тут же. Флаг приёма выключен — ERR-MEMO-001, как выключенный раздел."""
     await check_attach(staff, memo_id)
     meta = await store_upload(
-        FilePurpose.MEMO_ATTACHMENT, data, _NEUTRAL_NAME, uploaded_by_user_id=staff.user_id
+        FilePurpose.MEMO_ATTACHMENT, data, NEUTRAL_NAME, uploaded_by_user_id=staff.user_id
     )
     name = clean_original_name(original_name, PurePosixPath(meta.original_name).suffix[1:])
     row = MemoAttachment(id=uuid.uuid4(), file_id=meta.id, size_bytes=meta.size_bytes)
@@ -253,7 +286,7 @@ async def attach_file(
             used = await _unsent_bytes(session, staff, lock=True)
             memo, rows = await _own_draft(session, staff, memo_id, lock=True)
             if len(rows) >= MAX_ATTACHMENTS:
-                raise _too_many()
+                raise too_many_attachments()
             if used + meta.size_bytes > UNSENT_MAX_BYTES:
                 raise _unsent_full()
             row.tenant_id, row.memo_id, row.position = memo.tenant_id, memo.id, len(rows) + 1
@@ -321,9 +354,22 @@ async def read_attachment_to_print(
     """То же вложение с номером записки и местом в «Приложениях» — для печати (§5.2). Право —
     как у `read_attachment`; у черновика номера нет и печати нет — ERR-MEMO-001."""
     memo, row, stored = await _visible_file(staff, memo_id, attachment_id)
-    if memo.number is None:
+    if memo.number is None or row.staged_by_id is not None:
         raise not_found()
-    return PrintedAttachment(memo_number=memo.number, position=row.position, file=stored)
+    async with session_scope() as session:
+        rows = (await attachment_rows(session, [memo.id]))[memo.id]
+        revisions = (await revision_rows(session, [memo.id]))[memo.id]
+    order = attachment_order((item.id for item in rows if item.revision == 1), revisions)
+    # Место — в последней из редакций, где файл есть: убранный печатается с прежним номером.
+    last = max((number for number, ids in order.items() if row.id in ids), default=None)
+    if last is None:
+        raise not_found()
+    return PrintedAttachment(
+        memo_number=memo.number,
+        position=order[last].index(row.id) + 1,
+        replaced_in=None if last == max(order) else min(n for n in order if n > last),
+        file=stored,
+    )
 
 
 async def _visible_file(
@@ -336,7 +382,8 @@ async def _visible_file(
                 MemoAttachment.id == attachment_id, MemoAttachment.memo_id == memo.id
             )
         )
-        if row is None:
+        # Файл к ещё не сданной редакции видит только тот, кто его приложил (spec 0095 §5.2).
+        if row is None or row.staged_by_id not in (None, staff.user_id):
             raise not_found()
         name = attachment_name(row)
     stored = await read_file(row.file_id)
@@ -360,11 +407,9 @@ async def copy_attachments(rows: Iterable[MemoAttachment]) -> list[CopiedAttachm
     Не скопировался один — уже скопированные удаляются, ошибка уходит вызывающему."""
     copies: list[CopiedAttachment] = []
     try:
-        for row in rows:
+        for place, row in enumerate(rows, start=1):
             meta = await copy_file(row.file_id)
-            copies.append(
-                CopiedAttachment(row.position, attachment_name(row), row.size_bytes, meta.id)
-            )
+            copies.append(CopiedAttachment(place, attachment_name(row), row.size_bytes, meta.id))
     except BaseException:
         await delete_copies(copies)
         raise
@@ -372,6 +417,7 @@ async def copy_attachments(rows: Iterable[MemoAttachment]) -> list[CopiedAttachm
 
 
 def copied_rows(memo: Memo, copies: Iterable[CopiedAttachment]) -> list[MemoAttachment]:
+    """Строки копий — вложения редакции 1 новой записки."""
     rows: list[MemoAttachment] = []
     for copy in copies:
         row = MemoAttachment(

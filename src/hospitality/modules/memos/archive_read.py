@@ -18,6 +18,7 @@ from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hospitality.modules.memos.access import archived_at
+from hospitality.modules.memos.approvals import approval_rows
 from hospitality.modules.memos.attachments import attachment_rows, read_attachments
 from hospitality.modules.memos.cards import (
     OpenedCard,
@@ -82,7 +83,8 @@ def completed_in(start: datetime, end: datetime) -> ColumnElement[bool]:
 
 async def read_archive(scope: ArchiveScope) -> tuple[MonthArchive, dict[uuid.UUID, uuid.UUID]]:
     """Завершённые записки и номера незавершённых (§4); порядок — по отправке.
-    Вторым — файлы их вложений: id вложения → id файла для читателя сборщика."""
+    Вторым — файлы их вложений, всех редакций (spec 0095 §5.2): id вложения → id файла для
+    читателя сборщика."""
     async with session_scope() as session:
         memos = list(
             await session.scalars(
@@ -152,6 +154,7 @@ async def _open_cards(
     replacements = await replaced_by(session, by_id)
     samples = await signature_samples(session, (row for rows in sheets.values() for row in rows))
     revisions = await revision_rows(session, by_id)
+    approvals = await approval_rows(session, by_id)
     executions = await execution_rows(session, by_id)
     cards: list[OpenedCard] = []
     for memo in by_id.values():
@@ -167,6 +170,7 @@ async def _open_cards(
                 acks=acks[memo.id],
                 attachments=await read_attachments(attached[memo.id]),
                 revisions=revisions[memo.id],
+                approvals=approvals[memo.id],
                 executions=executions[memo.id],
                 replaced_by=replacements.get(memo.id),
             )

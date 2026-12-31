@@ -3,9 +3,10 @@
 Подтверждаемое берётся из тех же мест, что проверка листа: содержимое —
 `codec.content_parts`, действие строки — `cards.signed_action`, у отметки ознакомления —
 `memo_acknowledge` без частей сверх содержимого (spec 0077 §13.6). Отдельной записи того,
-что подписано, здесь нет: разойтись с `verify_proof` нечему. У записки о возврате депозита с
-редакциями (spec 0095 §5–§6) — части каждой редакции 2… и подтверждение правившего
-(`memo_revise`); строка листа несёт номер своей редакции, отметки ознакомления — последней.
+что подписано, здесь нет: разойтись с `verify_proof` нечему. У записки с редакциями (spec 0095
+§5–§6) — части каждой редакции 2…, подтверждение правившего (`memo_revise`) и утверждающих,
+подписавших раньше (`memo_approve_revision`, §5.2); строка листа несёт номер своей редакции,
+отметки ознакомления — последней.
 """
 
 from __future__ import annotations
@@ -19,7 +20,12 @@ from hospitality.modules.memos.cards import (
     row_edition,
     signed_action,
 )
-from hospitality.modules.memos.codec import ACTION_ACKNOWLEDGE, ACTION_DONE, ACTION_REVISE
+from hospitality.modules.memos.codec import (
+    ACTION_ACKNOWLEDGE,
+    ACTION_APPROVE_REVISION,
+    ACTION_DONE,
+    ACTION_REVISE,
+)
 from hospitality.modules.memos.editions import Edition, revision_proof
 from hospitality.modules.memos.evidence_schemas import (
     DeviceEvidence,
@@ -31,6 +37,7 @@ from hospitality.modules.memos.execution_models import MemoExecution
 from hospitality.modules.memos.execution_state import mark_event, row_parts
 from hospitality.modules.memos.models import MemoAcknowledgement, MemoSignature
 from hospitality.modules.memos.proofs import proof_key_ids
+from hospitality.modules.memos.revision_models import MemoRevisionApproval
 from hospitality.platform.staff_confirm import ConfirmationProof
 from hospitality.platform.staff_passkey_history import PasskeyHistory
 from hospitality.platform.staff_passkey_records import PasskeyRecord, passkey_records
@@ -67,6 +74,10 @@ def memo_evidence(
             _revision(edition, histories, records)
             for edition in card.editions
             if edition.row is not None
+        ),
+        approvals=tuple(
+            _approval(row, stored, histories, records)
+            for row, stored in zip(card.approvals, card.approval_proofs, strict=True)
         ),
         executions=tuple(
             _execution(row, stored, histories, records, latest)
@@ -116,6 +127,24 @@ def _revision(
         action=ACTION_REVISE,
         proof=stored,
         device=_device(row.editor_id, stored, histories, records),
+    )
+
+
+def _approval(
+    row: MemoRevisionApproval,
+    stored: ConfirmationProof | None,
+    histories: Mapping[uuid.UUID, PasskeyHistory],
+    records: Mapping[uuid.UUID, PasskeyRecord],
+) -> SignatureEvidence:
+    """Подтверждение редакции утверждающим; записку закрыли раньше, чем он подтвердил, — без
+    доказательства."""
+    return SignatureEvidence(
+        user_id=row.user_id,
+        revision=row.revision,
+        action=None if stored is None else ACTION_APPROVE_REVISION,
+        parts=(),
+        proof=stored,
+        device=None if stored is None else _device(row.user_id, stored, histories, records),
     )
 
 

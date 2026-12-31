@@ -908,6 +908,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
         key="overtime", title="О переработке", body="Кто, когда, сколько часов: …"
     )
     assert (config.memo_deposit_refund_enabled, config.memo_deposit_refund) == (False, None)
+    assert (config.memo_revisions_enabled, config.memo_approver_ids) == (False, ())
+    approver_ids = (uuid.uuid4(),)
     deposit = DepositRefundTemplate(
         tiers=(DepositTier(within_days=7, percent=50),),
         check_ids=(uuid.uuid4(),),
@@ -966,6 +968,8 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
                     "memo_archive_selection_enabled": True,
                     "memo_deposit_refund_enabled": True,
                     "memo_deposit_refund": deposit,
+                    "memo_revisions_enabled": True,
+                    "memo_approver_ids": approver_ids,
                     "memo_routes_enabled": True,
                     "memo_payout_routes_enabled": True,
                     "memo_routes": (payment, payout),
@@ -992,6 +996,7 @@ async def test_onboarding_keeps_memo_settings_of_existing_tenant() -> None:
     assert stored.memo_attachments_enabled is True
     assert stored.memo_archive_selection_enabled is True
     assert (stored.memo_deposit_refund_enabled, stored.memo_deposit_refund) == (True, deposit)
+    assert (stored.memo_revisions_enabled, stored.memo_approver_ids) == (True, approver_ids)
     assert (stored.memo_routes_enabled, stored.memo_routes) == (True, (payment, payout))
     assert stored.memo_payout_routes_enabled is True and stored.memo_execution_chains == chains
     assert stored.memo_banquets == banquets
