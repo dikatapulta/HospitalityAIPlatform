@@ -72,7 +72,7 @@ async def test_founder_path_signatures_stay_and_the_memo_goes_on(hotel: Hotel) -
         device=hotel.author_device,
     )
     assert (saved.number, saved.handed_to_id, saved.submitted_to_id) == (2, None, b.user_id)
-    assert saved.signed_before_ids == [a.user_id] and saved.approver_ids == []
+    assert saved.signed_before == {a.user_id: 1} and saved.approver_ids == []
 
     shown = await card(hotel, b, memo_id)
     assert (shown.status, shown.current_stage, shown.revision) == (Status.SIGNING, 2, 2)

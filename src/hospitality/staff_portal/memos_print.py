@@ -16,9 +16,9 @@ PDF делает браузер («Сохранить как PDF» в окне �
 Записка о возврате депозита (spec 0095 §6) — ещё поля и расчёт после текста и «РЕШЕНИЕ» ГМ
 со строками собственноручных подписей (`memos_deposit.paper_block`); комментарий ГМ стоит
 в решении, а не в строке листа. С редакциями (§6) — текст последней с выделенными изменениями,
-«ред. k» у каждой подписи, «ПРЕЖНИЕ РЕДАКЦИИ» и строка о них внизу листа
-(`memos_revision_history.paper_block`); в архиве прежняя редакция — приложением, своим листом с
-подписями под ней (§5.2 там же, `edition_context`).
+«ред. k» у каждой подписи и строка о них внизу листа (`memos_revision_history.paper_block`); прежняя
+редакция — приложением, своим листом с подписями под ней (§5.2 там же, `edition_context`): в архиве
+файлом, здесь — за запиской в «Печать с приложениями» и отдельной страницей (`?edition=k`).
 Денежная записка с порядком (spec 0117 §8) — способ после текста, названия шагов вместо номеров и
 «ИСПОЛНЕНИЕ» со строками собственноручных подписей после согласующих
 (`memos_execution.paper_block`). Записка банкета (§6) — ещё мероприятие с расчётом после текста и
@@ -79,27 +79,41 @@ _INK_MIN_HEIGHT: Final = 120
 
 
 async def print_context(
-    staff: StaffContext, memo_id: uuid.UUID, config: TenantConfig
+    staff: StaffContext, memo_id: uuid.UUID, config: TenantConfig, edition: int | None = None
 ) -> dict[str, Any]:
-    """Контекст `memo_print.html`: шапка, поля, текст, подписи по этапам и строка §9."""
+    """Контекст `memo_print.html`: шапка, поля, текст, подписи по этапам и строка §9; `edition` —
+    лист одной прежней редакции с её файлами (spec 0095 §5.2), такой нет — 404."""
     card = await memos_api.get_memo(staff, memo_id)
     if not memos_acks.can_print(staff, card):  # черновик и ознакомляемый (§13.4)
         raise HTTPException(status_code=404)
-    zone, now = config.tzinfo, utc_now()
+    people, zone, now = await directory(staff), config.tzinfo, utc_now()
+    common: dict[str, Any] = {
+        "tenant_name": staff.tenant_name,
+        "logo": memos_logo.print_logo(staff, config),
+        "tail": texts.PRINT_TAIL.format(day=format_local(now, zone)[:10]),
+        "printed_at": now,
+    }
+    previous = [revision.number for revision in card.revisions[:-1]]
+    if edition is None:
+        sheet = sheet_context(card, people, zone, **common)
+        # Номер записки внизу страницы печатает лист самой записки — один на всю стопку.
+        attached = {
+            number: {**edition_context(card, number, people, zone, **common), "running": None}
+            for number in previous
+        }
+        files = memos_print_files.print_block(staff, card, attached)
+    elif edition in previous:
+        sheet = edition_context(card, edition, people, zone, **common)
+        shown = memos_revision_history.edition_card(card, edition)
+        files = memos_print_files.print_block(staff, shown, {})
+    else:
+        raise HTTPException(status_code=404)
     return {
-        **sheet_context(
-            card,
-            await directory(staff),
-            zone,
-            tenant_name=staff.tenant_name,
-            logo=memos_logo.print_logo(staff, config),
-            tail=texts.PRINT_TAIL.format(day=format_local(now, zone)[:10]),
-            printed_at=now,
-        ),
+        **sheet,
         "card_href": card_href(staff, card.id),
         "print_button": texts.PRINT_BUTTON,
         "print_hint": texts.PRINT_HINT,
-        "files": memos_print_files.print_block(staff, card),
+        "files": files,
     }
 
 
@@ -112,13 +126,11 @@ def sheet_context(
     logo: dict[str, str] | None,
     tail: str,
     printed_at: datetime,
-    attach_editions: bool = False,
 ) -> dict[str, Any]:
     """Лист `_memo_paper.html` отправленной записи — один на страницу печати и на файл
     архива (`memos_archive_file.py`, spec 0088 §4); `tail` — хвост строки внизу листа,
-    `printed_at` — на какой день показано исполнение (spec 0117 §8). `attach_editions` — прежние
-    редакции названы в «Приложениях», а их листы идут отдельно (`edition_context`, spec 0095
-    §5.2); иначе — целиком в конце этого листа."""
+    `printed_at` — на какой день показано исполнение (spec 0117 §8). Прежние редакции названы в
+    «Приложениях», их листы идут отдельно (`edition_context`, spec 0095 §5.2)."""
     to_whom = _to_whom(card, people)
     return {
         "tenant_name": tenant_name,
@@ -156,9 +168,7 @@ def sheet_context(
             }
             for attachment in card.attachments
         ],
-        "editions": (
-            memos_revision_history.attached_editions(card, zone) if attach_editions else []
-        ),
+        "editions": memos_revision_history.attached_editions(card, zone),
         "content_changed": None if card.content_intact else content_changed_text(card),
         "deposit": memos_deposit.paper_block(card, people, zone),
         "payment_method": memos_execution.method_line(card),
@@ -168,9 +178,7 @@ def sheet_context(
         "banquet_rejected": memos_banquets.rejected_line(card),
         "banquet_closed": memos_banquet_event.closed_line(card, zone),
         "execution": memos_execution.paper_block(card, people, zone, printed_at),
-        "revision": memos_revision_history.paper_block(
-            card, people, zone, with_previous=not attach_editions
-        ),
+        "revision": memos_revision_history.paper_block(card, people, zone),
         "author": _author_line(card, people, zone),
         "signers_title": texts.PRINT_SIGNERS,
         "stages": [
@@ -214,11 +222,18 @@ def edition_context(
     )
     revision = next(item for item in card.revisions if item.number == number)
     line = memos_revision_history.revision_line(card, revision, people, zone)
+    method = memos_revision_history.revision_method(revision, zone)
+    place = next(
+        item["position"]
+        for item in memos_revision_history.attached_editions(card, zone)
+        if item["number"] == number
+    )
     return {
         **sheet,
+        "edition_mark": rtexts.EDITION_MARK.format(position=place, number=card.number),
         "heading": rtexts.EDITION_HEADING.format(heading=sheet["heading"], number=number),
         "running": rtexts.EDITION_RUNNING.format(running=sheet["running"], number=number),
-        "edition_line": line if number > 1 else None,
+        "edition_line": " · ".join(part for part in (line, method) if part) if number > 1 else None,
         "status": rtexts.EDITION_STATUS.format(number=number + 1),
     }
 
@@ -251,9 +266,7 @@ def _mark(row: memos_api.SignatureRead | None, zone: tzinfo) -> dict[str, Any]:
 def _tag(card: memos_api.MemoCard, row: memos_api.SignatureRead | None, zone: tzinfo) -> str | None:
     if row is None:
         return None
-    tag = memos_revision_history.row_tag(card, row)
-    tags = [*([tag] if tag else []), *memos_revision_history.approval_tags(card, row, zone)]
-    return "; ".join(tags) or None
+    return "; ".join(memos_revision_history.row_tags(card, row, zone)) or None
 
 
 def _row_of(

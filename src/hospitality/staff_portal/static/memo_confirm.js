@@ -100,6 +100,9 @@
       return msg.msgCommentRequired;
     }
     if (error.code === "ERR-PLATFORM-002" && error.reason === "unchanged") return msg.msgUnchanged;
+    // Файлы новой редакции (spec 0095 §5.2): приложенный убрали в другой вкладке; предел записки.
+    if (error.reason === "unknown_attachment") return msg.msgChanged;
+    if (error.reason === "too_many_revision_files") return msg.msgRevisionFilesFull;
     if (error.code === "ERR-PLATFORM-002" && error.reason === "basis_required") {
       return msg.msgBasisRequired;
     }

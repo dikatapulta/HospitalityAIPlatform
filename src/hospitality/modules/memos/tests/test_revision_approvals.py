@@ -41,10 +41,7 @@ async def test_memo_is_not_closed_without_the_approver(hotel: Hotel) -> None:
     memo_id = await sent_memo(hotel)
     await act(hotel, a, memo_id, memos_api.SignIntent())
     saved = await revise(hotel, b, memo_id)
-    assert (saved.approver_ids, saved.signed_before_ids) == (
-        [a.user_id],
-        [hotel.author.user_id],
-    )
+    assert (saved.approver_ids, saved.signed_before) == ([a.user_id], {hotel.author.user_id: 1})
     row = (await waiting(hotel, a))[memo_id]
     [asked] = (await card(hotel, a, memo_id)).approvals
     assert (asked.revision, asked.signed_at, asked.proof_status) == (2, None, None)

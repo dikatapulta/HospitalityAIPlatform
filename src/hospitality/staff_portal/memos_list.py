@@ -73,7 +73,14 @@ async def list_context(
                 "addressee": to_whom(memo, people),
                 "day": format_local(memo.sent_at or memo.created_at, zone)[:10],
                 "files": memo.attachments_count,
-                "notice": memos_banquets.rejected_line(memo),
+                "notices": [
+                    line
+                    for line in (
+                        memos_banquets.rejected_line(memo),
+                        memos_waiting.approval_notice(memo, people, staff.user_id),
+                    )
+                    if line
+                ],
                 "files_text": texts.LIST_FILES.format(count=memo.attachments_count),
             },
         )

@@ -156,10 +156,10 @@ class RevisionSaved(BaseModel):
     """Итог новой редакции — кому пуш (§5, §8): следующему в цепочке — «Вам поручена
     доработка», поручившему, если редакция закрыла доработку, — «Доработка сдана», утверждающим,
     подписавшим раньше (`approver_ids`), — «посмотрите и подтвердите», остальным подписавшим —
-    «внесены изменения»."""
+    «внесены изменения» с редакцией, под которой осталась подпись (`signed_before`: кто — номер)."""
 
     number: int
     handed_to_id: uuid.UUID | None = None
     submitted_to_id: uuid.UUID | None = None
-    signed_before_ids: list[uuid.UUID]
+    signed_before: dict[uuid.UUID, int]
     approver_ids: list[uuid.UUID] = []

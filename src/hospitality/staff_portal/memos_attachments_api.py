@@ -42,7 +42,8 @@ router = APIRouter(
 _ATTACHMENT_BODY_BYTES: Final = max_upload_bytes(FilePurpose.MEMO_ATTACHMENT) + 64 * 1024
 
 
-async def _read_file(request: Request) -> UploadedPart:
+async def read_file_part(request: Request) -> UploadedPart:
+    """Единственный файл загрузки — и у черновика, и у новой редакции (`memos_revision_api`)."""
     try:
         form = await read_upload_form(request, max_body_bytes=_ATTACHMENT_BODY_BYTES, max_files=1)
     except UploadBodyTooLargeError as exc:
@@ -64,7 +65,7 @@ async def attach(request: Request, memo_id: uuid.UUID) -> dict[str, str]:
     staff = await memos.any_role(request)
     await memos.require_section(staff)
     await memos_api.check_attach(staff, memo_id)
-    part = await _read_file(request)
+    part = await read_file_part(request)
     attached = await memos_api.attach_file(staff, memo_id, part.data, part.filename)
     return memos_attachments.file_row(staff, memo_id, attached)
 

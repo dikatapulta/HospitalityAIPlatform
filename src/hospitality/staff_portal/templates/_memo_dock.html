@@ -1,16 +1,30 @@
 {# Плавающая панель карточки записки (spec 0077 §3, §9; #1683): то, что вошедший может сделать
    сейчас, — всегда под рукой у нижнего края окна, текст едет под ней. Одно из: ответ
    получателя своего этапа, решение по возврату депозита (spec 0095 §4), ответ автора на вопрос,
-   «Ознакомлен(а)», «Исполнено» бухгалтерии (spec 0117 §5), кнопки автора. Кнопки — подсказка: право проверяет модуль. Селекторы —
+   «Ознакомлен(а)», «Исполнено» бухгалтерии (spec 0117 §5), «Подтвердить» утверждающего (spec 0095
+   §5.2; контекст approval — memos_revisions.approval_block, [data-revision-approve] с data-revision —
+   static/memo_revision.js), кнопки автора. dock_words (memos_revisions.dock_words) — у отеля с
+   доработкой вместо «На переделку» две кнопки с пояснением: «На доработку» [data-rework-open] открывает
+   окно _memo_rework.html, «Вернуть автору» — прежнее действие return. Кнопки — подсказка: право проверяет модуль. Селекторы —
    контракт static/memos.js, static/memo_deposit.js и static/memo_execution.js (шапка memo_card.html). Подпись поля на
    телефоне спрятана (sr-only), остаётся слово внутри; длинное пояснение кнопок — свёрнуто. #}
 {% macro choices(primary, value) %}
+      {% if dock_words %}
+      <div class="memo-dock-actions memo-dock-pairs">
+        <button type="submit" class="btn btn-primary" name="act" value="{{ value }}">{{ primary }}</button>
+        {% if dock_words.rework %}<button type="button" class="btn btn-secondary memo-dock-pair" data-rework-open><span>{{ dock_words.rework.button }}</span><small>{{ dock_words.rework.hint }}</small></button>{% endif %}
+        <button type="submit" class="btn btn-secondary memo-dock-pair" name="act" value="return"><span>{{ dock_words.return.button }}</span><small>{{ dock_words.return.hint }}</small></button>
+        <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
+        <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
+      </div>
+      {% else %}
       <div class="memo-dock-actions">
         <button type="submit" class="btn btn-primary" name="act" value="{{ value }}">{{ primary }}</button>
         <button type="submit" class="btn btn-secondary" name="act" value="question">{{ action_texts.question }}</button>
         <button type="submit" class="btn btn-secondary" name="act" value="return">{{ action_texts.return }}</button>
         <button type="submit" class="btn btn-danger" name="act" value="reject">{{ action_texts.reject }}</button>
       </div>
+      {% endif %}
 {% endmacro %}
 {% macro comment() %}
       <label for="memo-comment">{{ action_texts.comment }}</label>
@@ -35,7 +49,7 @@
     {{ comment() }}
     {{ choices(deposit.decide.button, "decide") }}
     <p class="hint">{{ deposit.decide.other_hint }}</p>
-    {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
+    {% if attachments and attachments.sign_hint %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
   </form>
   {% elif actions.sign %}
   <form class="memo-dock-form" data-memo-act-form>
@@ -45,8 +59,16 @@
     </div>
     {{ comment() }}
     {{ choices((deposit and deposit.sign_label) or action_texts.sign, "sign") }}
-    {% if attachments %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
+    {% if attachments and attachments.sign_hint %}<p class="hint">{{ attachments.sign_hint }}</p>{% endif %}
   </form>
+  {% endif %}
+
+  {% if approval %}
+  <div class="memo-dock-row">
+    <p class="memo-dock-ask">{{ approval.ask }}</p>
+    <button type="button" class="btn btn-primary" data-revision-approve data-revision="{{ approval.revision }}">{{ approval.button }}</button>
+    <p class="hint">{{ approval.hint }}</p>
+  </div>
   {% endif %}
 
   {% if acks and acks.reader and not acks.done %}

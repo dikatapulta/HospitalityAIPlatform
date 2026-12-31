@@ -4,7 +4,8 @@
 после него — тогда у отеля была бы утверждена не та бумага, по которой платят. Поэтому редакция
 заводит ему строку: он подтверждает её сам (`approving.py`), остальные подписавшие — нет. Строка —
 снимок: снятый с настройки потом всё равно должен подтвердить. Правка самим утверждающим —
-подтверждение и есть (`memo_revise`).
+подтверждение и есть (`memo_revise`); так же и его подпись под последней редакцией, если он стоит на
+следующем шаге (`close_own_approval`).
 """
 
 from __future__ import annotations
@@ -42,6 +43,18 @@ async def open_approvals(session: AsyncSession, memo_id: uuid.UUID) -> list[Memo
     """Кто из утверждающих ещё не подтвердил последнюю редакцию."""
     rows = (await approval_rows(session, [memo_id]))[memo_id]
     return [row for row in rows if row.signed_at is None]
+
+
+async def close_own_approval(
+    session: AsyncSession, memo_id: uuid.UUID, user_id: uuid.UUID
+) -> list[MemoRevisionApproval]:
+    """Утверждающий подписал последнюю редакцию на своём следующем шаге (главбух на «Проверке» и
+    «Решении») — второй раз её не подтверждает. Возвращает, кого ещё ждать."""
+    waiting = await open_approvals(session, memo_id)
+    for row in waiting:
+        if row.user_id == user_id:
+            await session.delete(row)
+    return [row for row in waiting if row.user_id != user_id]
 
 
 async def request_approvals(

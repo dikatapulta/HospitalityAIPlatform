@@ -316,8 +316,8 @@
 .memo-banquet-cancel { margin-top: 16px; }
 .memo-draft input[readonly] { color: var(--muted); background: var(--line-soft); }
 .memo-execution .request-actions { justify-content: flex-start; }
-/* Доработка и редакции записки о возврате (spec 0095 §5, §6): изменения в тексте и полях,
- * цепочка исполнителей, форма правки не шире карточки на телефоне. */
+/* Доработка и редакции записки (spec 0095 §5–§6): изменения в тексте, полях и файлах, цепочка
+ * исполнителей, форма правки не шире карточки на телефоне, окно «На доработку». */
 .memo-diff { white-space: normal; width: 100%; min-width: 0; }
 .memo-diff p { margin: 0 0 6px; white-space: pre-wrap; }
 .memo-diff ins, .memo-deposit ins { text-decoration: underline; background: var(--accent-soft); }
@@ -330,7 +330,18 @@
 .memo-chain-label { display: grid; gap: 4px; width: 100%; min-width: 0; }
 .memo-revision-form { display: grid; gap: 6px; width: 100%; min-width: 0; }
 .memo-revision-form input:not([type="checkbox"]), .memo-revision-form textarea { width: 100%; min-width: 0; max-width: 100%; }
-.memo-revision-form .memo-people { width: 100%; min-width: 0; }
+.memo-revision-form textarea[readonly] { color: var(--muted); background: var(--line-soft); }
+.memo-diff-title p { display: inline; }
+.memo-file.is-removed a, .memo-file.is-removed .hint { text-decoration: line-through; color: var(--muted); }
+.memo-file.is-removed .memo-file-done { visibility: hidden; }
+.memo-file-gone del, .memo-file-gone a { color: var(--muted); }
+.memo-rework .memo-people { display: grid; gap: 8px; min-width: 0; }
+.memo-rework-people { max-height: 34vh; overflow-y: auto; min-width: 0; padding-right: 4px; }
+.memo-rework .memo-signers { min-width: 0; margin: 0 0 8px; }
+.memo-rework .memo-signer { min-height: 44px; }
+.memo-rework textarea { width: 100%; min-width: 0; }
+.memo-rework .memo-chain-step { display: grid; gap: 6px; }
+.memo-confirm.memo-rework .memo-chain-step .btn { justify-self: start; }
 @media (max-width: 640px) {
   .memo-banquet-pair { grid-template-columns: minmax(0, 1fr); }
   .memo-calendar-row { grid-template-columns: 48px minmax(0, 1fr); }

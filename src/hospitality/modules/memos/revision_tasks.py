@@ -2,7 +2,8 @@
 цепочкой, ход очереди, «Пропустить», «Забрать», примечания.
 
 У «Возврата депозита» она есть всегда, у остальных служебных записок — с флагом отеля
-`memo_revisions_enabled` (§5.2, #1957).
+`memo_revisions_enabled` (§5.2, #1957). Записку о выплате и записку банкета поручают только её
+автору: в них — кому и сколько платят, посторонний сотрудник этого видеть не должен (spec 0117 §9).
 
 Слово основателя 11.12 (комментарий в #1397, ответ кнопкой «Цепочкой, вместо «замка»»):
 доработку поручают исполнителям по очереди, у каждого своё «Что исправить»; правит только тот,
@@ -33,6 +34,7 @@ from hospitality.modules.memos.access import (
     reached,
     wrong_state,
 )
+from hospitality.modules.memos.codec import memo_form
 from hospitality.modules.memos.deposit import STEP_CHECK, STEP_DECIDE, is_deposit, masked
 from hospitality.modules.memos.editions import seal_note, seal_step_note
 from hospitality.modules.memos.models import Memo, MemoKind, MemoSignature, MemoStatus
@@ -40,6 +42,7 @@ from hospitality.modules.memos.revision_models import MemoRevisionAssignee as As
 from hospitality.modules.memos.revision_models import MemoRevisionNote
 from hospitality.modules.memos.revision_schemas import RevisionAssignment, RevisionNoteInput
 from hospitality.platform.config import TenantConfig, load_tenant_config
+from hospitality.platform.memo_routes_config import MemoRouteKind
 from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
@@ -50,6 +53,12 @@ logger = get_logger(module=__name__)
 
 # Шаги, на которых записку ещё правят: после решения ГМ исполняется решённая редакция (§5).
 REVISABLE_STEPS: Final = (STEP_CHECK, STEP_DECIDE)
+
+
+def only_author_revises(kind: MemoRouteKind | None) -> bool:
+    """Записка — сведения о заработке (выплата, банкет): поручить доработку можно только автору —
+    исполнитель видит её целиком (spec 0095 §5.2, spec 0117 §9)."""
+    return kind is not None and kind is not MemoRouteKind.PAYMENT
 
 
 def _revisable(memo: Memo, stage: int | None, config: TenantConfig) -> bool:
@@ -132,7 +141,8 @@ async def assign_revision(
 ) -> uuid.UUID:
     """«Поручить доработку» цепочкой действующих сотрудников отеля (автору тоже, себе — нет: для
     этого «Изменить»): записка в `revising` и стоит, как на вопросе; право правки — у первого.
-    Ушедший или сам поручающий — ERR-PLATFORM-002 (`not_a_member`, `self_assigned`).
+    Ушедший или сам поручающий — ERR-PLATFORM-002 (`not_a_member`, `self_assigned`); не автор у
+    записки о выплате или банкете — `author_revises`.
     Возвращает первого — ему пуш; остальным — когда дойдёт их очередь."""
     active = await active_members(staff.tenant_id)
     async with platform_session_scope() as session:
@@ -140,11 +150,15 @@ async def assign_revision(
     async with session_scope() as session:
         memo, rows, _ = await load_sheet(session, staff, memo_id, lock=True)
         revising_recipient(memo, rows, staff, config)
+        form = memo_form(memo)
+        author_only = only_author_revises(None if form is None else form.kind)
         for step in assignment.steps:
             if step.user_id == staff.user_id:
                 raise invalid_input("steps", "self_assigned")
             if step.user_id not in active:
                 raise invalid_input("steps", "not_a_member")
+            if author_only and step.user_id != memo.author_id:
+                raise invalid_input("steps", "author_revises")
         now = utc_now()
         first = assignment.steps[0].user_id
         memo.status = MemoStatus.REVISING

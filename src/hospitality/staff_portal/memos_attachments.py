@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 from hospitality.modules.memos import api as memos_api
@@ -157,16 +158,30 @@ def draft_block(
     }
 
 
-def card_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] | None:
+def card_block(
+    staff: StaffContext,
+    card: memos_api.MemoCard,
+    *,
+    tags: Mapping[uuid.UUID, str] | None = None,
+    gone: Sequence[dict[str, Any]] = (),
+    editions: Sequence[dict[str, Any]] = (),
+) -> dict[str, Any] | None:
     """«Вложения (n)» на карточке — каждому, кто её видит (ознакомляемому тоже); у записки
-    без вложений блока нет. `sheets` — тексты окна с листами (#1907): у черновика нет номера
+    без вложений блока нет. У записки с редакциями (`memos_revision_history.card_files`, spec 0095
+    §5.2) — ещё пометки добавленных файлов (`tags`), убранные (`gone`) и прежние редакции
+    (`editions`). `sheets` — тексты окна с листами (#1907): у черновика нет номера
     для пометки, и окно у него прежнее."""
-    if not card.attachments:
+    if not (card.attachments or gone or editions):
         return None
+    marks = tags or {}
     return {
-        "title": CARD_TITLE.format(count=len(card.attachments)),
-        "rows": [_card_row(staff, card, item) for item in card.attachments],
-        "sign_hint": SIGN_HINT,
+        "title": CARD_TITLE.format(count=len(card.attachments) + len(editions)),
+        "rows": [
+            {**card_row(staff, card, item), "tag": marks.get(item.id)} for item in card.attachments
+        ],
+        "gone": gone,
+        "editions": editions,
+        "sign_hint": SIGN_HINT if card.attachments else None,
         "sheets": (
             {
                 "print": SHEETS_PRINT,
@@ -182,7 +197,7 @@ def card_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] 
     }
 
 
-def _card_row(
+def card_row(
     staff: StaffContext, card: memos_api.MemoCard, attachment: memos_api.MemoAttachmentRead
 ) -> dict[str, str]:
     """Строка карточки: у файла отправленной записки — ещё адрес листов (`sheets`)."""

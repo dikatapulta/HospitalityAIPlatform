@@ -147,12 +147,17 @@
 .memo-dock .memo-decide-option input { margin-top: 0; }
 .memo-dock-help summary { min-height: 24px; cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--accent-text); }
 .memo-dock-help .hint { margin-top: 4px; }
+/* «На доработку» и «Вернуть автору» (spec 0095 §5.2): под словом — что будет с подписями. */
+.memo-dock-form:has(.memo-dock-pairs) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+.memo-dock-actions .memo-dock-pair { display: grid; align-content: center; gap: 2px; height: auto; white-space: normal; }
+.memo-dock-pair small { font-size: var(--fs-xs); font-weight: 400; line-height: 1.25; }
 @container memo (max-width: 619px) {
   /* Телефон: поле и главная кнопка рядом, остальные ответы — рядом ниже; подпись поля
    * читает программа экрана, глазу хватает слова внутри. */
   .memo-dock { padding: 12px; }
   .memo-dock-top > .memo-dock-ask { display: none; }
   .memo-dock-form > textarea, .memo-dock-form > input { grid-column: span 2; }
+  .memo-dock-form:has(.memo-dock-pairs) > textarea { grid-column: span 1; }
   .memo-dock-form > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @container memo (min-width: 620px) {
@@ -160,6 +165,10 @@
   .memo-dock-form > textarea, .memo-dock-form > input { grid-column: 1; }
   .memo-dock-actions { display: flex; gap: 8px; grid-column: 2; }
   .memo-dock-actions .btn { padding-inline: 14px; }
+  /* Пять кнопок рядом с полем не встают — строкой под ним. */
+  .memo-dock-form:has(.memo-dock-pairs) { grid-template-columns: minmax(0, 1fr); }
+  .memo-dock-pairs { grid-column: 1; }
+  .memo-dock-pairs .memo-dock-pair { flex: 1 1 0; }
 }
 @media (max-width: 960px) { .memo-dock { bottom: calc(88px + env(safe-area-inset-bottom)); } }
 /* Высокая панель решения и низкий экран (телефон на боку): закрывала бы пол-листа. */

@@ -46,7 +46,7 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.acks import ack_sheet, plan_acks
 from hospitality.modules.memos.advancing import advance_stage
-from hospitality.modules.memos.approvals import open_approvals
+from hospitality.modules.memos.approvals import close_own_approval
 from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
 from hospitality.modules.memos.attachments import memo_attachments, require_basis
 from hospitality.modules.memos.banquet_route import is_banquet, plan_banquet
@@ -320,7 +320,7 @@ async def complete_action(
             if isinstance(intent, ReturnIntent | RejectIntent):
                 _close(memo, intent, now)
             else:
-                waiting = await open_approvals(session, memo.id)
+                waiting = await close_own_approval(session, memo.id, staff.user_id)
                 advance_stage(memo, rows, now, approvals_open=bool(waiting))
         memo.updated_at = now
         status = memo.status

@@ -29,9 +29,12 @@
    и расчёт, строка решения ГМ; ГМ на шаге «Решение» — [data-memo-decide-form] (data-other,
    data-msg-pick; радио name=decision, кнопки name=act: decide|question|return|reject —
    static/memo_deposit.js), исполнителю — «Принять к исполнению» вместо «Подписать».
-   Редакции (spec 0095 §6; контекст history — memos_revision_history.card_block): текст последней
-   с изменениями (_memo_diff.html), поля с прежним значением, строка о ней и «Прежние редакции»;
-   доработка (§5; контекст revision — memos_revisions.card_block) — _memo_revision.html.
+   Редакции (spec 0095 §5.2, §6; контекст history — memos_revision_history.card_block): заголовок и
+   текст последней с изменениями (_memo_diff.html), поля с прежним значением, строка о ней и «Прежние
+   редакции»; history.notice — подписавшему раньше. «Вложения» — ещё и убранные файлы (attachments.gone)
+   и прежние редакции (attachments.editions — ссылкой на лист с подписями); контекст —
+   memos_revision_history.card_files. Доработка (§5; контекст revision — memos_revisions.card_block) —
+   _memo_revision.html, окно «На доработку» — _memo_rework.html, «Подтвердить» (approval) — в панели.
    Денежная записка с порядком (spec 0117 §5; контекст execution — memos_execution_card.card_block):
    способ под текстом, шаги бухгалтерии в пути и блоке «Исполнение» (_memo_execution.html),
    «Исполнено» — в панели; скрипт — static/memo_execution.js.
@@ -54,7 +57,7 @@
 {% block content %}
 {% set author_dock = actions.edit or actions.send or actions.based_on or actions.supplement %}
 {% set docked = author_dock or actions.sign or (open_question and actions.answer)
-                or (acks and acks.reader and not acks.done) or (execution and execution.mark) %}
+                or (acks and acks.reader and not acks.done) or (execution and execution.mark) or approval %}
 {% include "_memo_head.html" %}
 <div class="memo-desk">
 {% include "_memo_register.html" %}
@@ -71,6 +74,7 @@
       {% if late_text %}<p class="hint hint-alert">{{ late_text }}</p>{% endif %}
       {% if no_demand_note %}<p class="hint hint-alert">{{ no_demand_note }}</p>{% endif %}
       {% if content_changed %}<p class="hint hint-alert">{{ content_changed_text }}</p>{% endif %}
+      {% if history and history.notice %}<p class="hint hint-alert">{{ history.notice }}</p>{% endif %}
       {% if banquet_rejected %}<p class="hint hint-alert">{{ banquet_rejected }}</p>{% endif %}
       {% if closed %}
       {% if closed.line %}<p class="hint hint-alert">{{ closed.line }}</p><p class="hint">{{ closed.method }}</p>{% endif %}
@@ -100,6 +104,7 @@
 
     <section class="memo-block memo-text">
       {% if history %}
+      {% if history.title %}<div class="memo-diff memo-diff-title"><span class="hint">{{ history.title_label }}</span> {{ diff_paragraphs(history.title) }}</div>{% endif %}
       <div class="memo-body memo-diff">{{ diff_paragraphs(history.paragraphs) }}</div>
       {% else %}
       <div class="memo-body">{{ body }}</div>
@@ -126,8 +131,11 @@
         <div class="memo-previous-item" id="revision-{{ item.number }}">
           <p class="hint">{{ item.line }}{% if item.method %} · {{ item.method }}{% endif %}</p>
           {% if item.note %}<p class="hint">{{ item.note }}</p>{% endif %}
+          {% if item.title %}<p><b>{{ item.title }}</b></p>{% endif %}
           <div class="memo-body memo-diff">{% for paragraph in item.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}</div>
           {% if item.fields %}<dl class="memo-deposit">{% for label, value in item.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
+          {% if item.files %}<ul class="memo-file-list">{% for file in item.files %}{{ file_row(file) }}{% endfor %}</ul>{% endif %}
+          {% if item.href %}<p><a href="{{ item.href }}">{{ history.open_label }}</a></p>{% endif %}
         </div>
         {% endfor %}
       </details>
@@ -139,6 +147,12 @@
       <h2>{{ attachments.title }}</h2>
       <ul class="memo-file-list">
         {% for file in attachments.rows %}{{ file_row(file) }}{% endfor %}
+        {% for file in attachments.gone %}
+        <li class="memo-file memo-file-gone"><del><a href="{{ file.href }}" target="_blank" rel="noopener" data-file-link data-file-view="{{ file.view }}"{% if file.sheets %} data-sheets-href="{{ file.sheets }}"{% endif %}>{{ file.name }}</a></del> <span class="hint">{{ file.gone }}</span></li>
+        {% endfor %}
+        {% for edition in attachments.editions %}
+        <li class="memo-file">{% if edition.href %}<a href="{{ edition.href }}">{{ edition.name }}</a>{% else %}<span>{{ edition.name }}</span>{% endif %}</li>
+        {% endfor %}
       </ul>
     </section>
     {% endif %}
@@ -232,10 +246,12 @@
 </article>
 </div>
 {% include "_memo_confirm.html" %}
+{% if revision and revision.assign %}{% set assign = revision.assign %}{% include "_memo_rework.html" %}{% endif %}
 {% if attachments %}{% include "_file_viewer.html" %}{% endif %}
 {% if deposit and deposit.decide %}<script src="/staff/static/memo_deposit.js?v={{ memo_deposit_js_version }}" defer></script>{% endif %}
 {% if revision and revision.assign %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
-{% if revision %}<script src="/staff/static/memo_revision.js?v={{ memo_revision_js_version }}" defer></script>{% endif %}
+{% if (revision and revision.edit and revision.edit.files) or (revision and revision.task and revision.task.edit and revision.task.edit.files) %}<script src="/staff/static/memo_revision_files.js?v={{ memo_revision_files_js_version }}" defer></script>{% endif %}
+{% if revision or approval %}<script src="/staff/static/memo_revision.js?v={{ memo_revision_js_version }}" defer></script>{% endif %}
 {% if execution %}<script src="/staff/static/memo_execution.js?v={{ memo_execution_js_version }}" defer></script>{% endif %}
 <script src="/staff/static/memos.js?v={{ memos_js_version }}" defer></script>
 {% endblock %}

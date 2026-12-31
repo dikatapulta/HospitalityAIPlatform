@@ -77,7 +77,6 @@ async def _archived(
         logo=None,
         tail="архив",
         printed_at=moment,
-        attach_editions=True,
     )
     html = render_page("memo_archive_sheet.html", css="", **sheet)
     loaded: dict[str, Any] = json.loads(evidence_json(memo, people))
@@ -136,7 +135,7 @@ async def test_revised_sheet_matches_the_latest_revision(
     edited = "Заказчик: ТОО «Банкет», договор № 7.\nКуда вернуть: на счёт заказчика."
     _, html, evidence = await _archived(hotel, keeper, decide, edited=edited)
     assert "<del>" in html and "<ins>" in html
-    assert rtexts.PREVIOUS_PAPER not in html and rtexts.PAPER_TAIL in html
+    assert rtexts.PAPER_TAIL in html
     assert "Первая редакция от " in html  # прежняя — приложением, своим листом (§5.2)
     assert "ред. 1" in html and "ред. 2" in html
     assert verify.sheet_problems(evidence, html) == []
