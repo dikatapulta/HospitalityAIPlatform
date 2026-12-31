@@ -3,7 +3,7 @@
 `docs/founder-review/2026-12-11-pr1414-revision-screens.md`. «На доработку», «Вернуть автору», окно
 «Кому · Что исправить · Отправить», слова исполнителю, подписавшим раньше и утверждающему, строка
 приложения — показаны основателю 31.12 (тело #1957); остальное сверх них —
-`docs/founder-review/2026-12-31-pr0000-memo-rework-screens.md`.
+`docs/founder-review/2026-12-31-pr1959-memo-rework-screens.md`.
 """
 
 from __future__ import annotations
