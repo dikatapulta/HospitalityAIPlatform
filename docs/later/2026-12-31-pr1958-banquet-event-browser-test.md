@@ -1,0 +1,1 @@
+- [ ] 31.12 — окно задачи #1957 — `tests/browser/test_memo_banquet_event.py::test_author_changes_and_cancels_the_event` в облачной среде краснеет и на чистом `main` (b7e9563): страница «Изменить мероприятие» не дожидается трёх расчётов `[data-banquet-calc] h3` за 10 с. Причина не разобрана — среда (Chromium вместо Chrome) или страница; job `browser` на CI покажет.

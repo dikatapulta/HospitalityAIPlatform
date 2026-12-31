@@ -101,7 +101,7 @@ async def test_changed_numbers_are_named(service: tuple[dict[str, Any], str]) ->
     """Подменили лист, расчёт или версию стандарта — «не сходится», каждое своими словами. Отправка
     подтверждена ключом: подпись не сойдётся с изменённым содержимым."""
     memo, html = service
-    assert memo["format"] == verify.FORMAT == 10
+    assert memo["format"] == verify.FORMAT == 11
     assert _problems(memo, html) == [] == verify.banquet_problems(memo)
     author = next(row for row in memo["signatures"] if row["action"] == verify.SEND)
     assert verify.check_signature(memo, author).answer == verify.OK

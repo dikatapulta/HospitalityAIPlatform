@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead, ProofRead
-from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead
+from hospitality.modules.memos.attachment_schemas import MemoAttachmentRead, StagedFile
 from hospitality.modules.memos.banquet_change_schemas import BanquetClosed
 from hospitality.modules.memos.banquet_schemas import BanquetRead
 from hospitality.modules.memos.deposit_schemas import (
@@ -41,6 +41,7 @@ from hospitality.modules.memos.models import (
 )
 from hospitality.modules.memos.revision_schemas import (
     MemoRevisionRead,
+    RevisionApprovalRead,
     RevisionNoteRead,
     RevisionTaskRead,
 )
@@ -145,7 +146,7 @@ class SendIntent(BaseModel):
 
 class SignIntent(BaseModel):
     """Получатель своего этапа: «Подписать» (§3.4). `revision` — номер показанной редакции
-    (у записки о возврате обязателен, spec 0095 §5)."""
+    (обязателен у записки о возврате и у любой с редакциями, spec 0095 §5)."""
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["sign"] = "sign"
@@ -374,15 +375,19 @@ class MemoCard(MemoSummary):
     # Последнее «Напомнить» нынешнего шага (§14.4); раньше его начала или не было — None.
     reminded_at: datetime | None = None
     # «Возврат депозита» (spec 0095 §3): поля и расчёт — после отправки тот, что подписан.
-    # С редакциями (§5) `body` и `deposit` — последней редакции, `revision` — её номер,
-    # `revisions` — все по номеру, с первой (у записки без редакций — пусто).
+    # С редакциями (§5) `title`, `body`, `deposit` и `attachments` — последней редакции, `revision`
+    # — её номер, `revisions` — все по номеру, с первой (у записки без редакций — пусто).
     deposit: DepositRecord | None = None
     revision: int = 1
     revisions: list[MemoRevisionRead] = []
+    # Кому из утверждающих подтвердить правку, сделанную после его подписи, и кто подтвердил (§5.2).
+    approvals: list[RevisionApprovalRead] = []
     # Открытая доработка (`revising`) и примечания всех доработок — участникам хода, не
     # ознакомляемым (как вопросы).
     revision_task: RevisionTaskRead | None = None
     revision_notes: list[RevisionNoteRead] = []
+    # Файлы, приложенные вошедшим к ещё не сданной редакции (§5.2): другим их не видно.
+    staged_files: list[StagedFile] = []
     # Исполнение целиком — участникам, не ознакомляемым (spec 0117 §9).
     execution: ExecutionRead | None = None
     # Мероприятие и расчёт записки банкета (spec 0117 §6): у отправленной — подписанные.
@@ -463,10 +468,12 @@ class MemoParticipants(BaseModel):
     last_asker_id: uuid.UUID | None
     # Выданные на ознакомление и ещё не отметившие (§13.3) — им пуш «Вам на ознакомление».
     ack_waiting_ids: list[uuid.UUID] = []
-    # Открытая доработка записки о возврате (spec 0095 §5): кто поручил и кому — пуши о сдаче,
-    # «Забрать» и примечаниях.
+    # Открытая доработка записки (spec 0095 §5): кто поручил и кому — пуши о сдаче, «Забрать» и
+    # примечаниях.
     revision_assigned_by_id: uuid.UUID | None = None
     revision_assignee_ids: list[uuid.UUID] = []
+    # Утверждающие, кому подтвердить последнюю редакцию сейчас (§5.2), — им пуш «подтвердите».
+    approver_ids: list[uuid.UUID] = []
     # Шаблон — у «Возврата депозита» пуш шага «Решение» свой (spec 0095 §8).
     template_key: str | None = None
     # Люди открытого шага исполнения (spec 0117 §5) — им пуш «ждёт исполнения».

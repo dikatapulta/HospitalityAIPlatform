@@ -1,5 +1,8 @@
-"""Доработка записки о возврате депозита без подтверждения (spec 0095 §5, #1397): поручение
+"""Доработка записки без подтверждения (spec 0095 §5, #1397): кто вправе править, поручение
 цепочкой, ход очереди, «Пропустить», «Забрать», примечания.
+
+У «Возврата депозита» она есть всегда, у остальных служебных записок — с флагом отеля
+`memo_revisions_enabled` (§5.2, #1957).
 
 Слово основателя 11.12 (комментарий в #1397, ответ кнопкой «Цепочкой, вместо «замка»»):
 доработку поручают исполнителям по очереди, у каждого своё «Что исправить»; правит только тот,
@@ -7,8 +10,8 @@
 примечания. Очередь двигает его редакция (`revising.py`: «Готово — передать дальше», у
 последнего — «Сдать доработку») или «Пропустить» поручившим. Поручение, «Пропустить» и
 «Забрать» — не подпись: без окна подтверждения, как вопрос (§3.4 spec 0077). «Что исправить» и
-примечания — свободный текст записки о возврате: номер карты в них маскируется до шифрования, как
-в тексте записки (NG-3, `deposit.masked`). В логах — id, шаг, число исполнителей; без текстов и
+примечания — свободный текст: номер карты в них маскируется до шифрования (NG-3,
+`deposit.masked`). В логах — id, шаг, число исполнителей; без текстов и
 имён (§8).
 """
 
@@ -32,11 +35,12 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.deposit import STEP_CHECK, STEP_DECIDE, is_deposit, masked
 from hospitality.modules.memos.editions import seal_note, seal_step_note
-from hospitality.modules.memos.models import Memo, MemoSignature, MemoStatus
+from hospitality.modules.memos.models import Memo, MemoKind, MemoSignature, MemoStatus
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee as Assignee
 from hospitality.modules.memos.revision_models import MemoRevisionNote
 from hospitality.modules.memos.revision_schemas import RevisionAssignment, RevisionNoteInput
-from hospitality.shared.db import session_scope, utc_now
+from hospitality.platform.config import TenantConfig, load_tenant_config
+from hospitality.shared.db import platform_session_scope, session_scope, utc_now
 from hospitality.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -48,20 +52,40 @@ logger = get_logger(module=__name__)
 REVISABLE_STEPS: Final = (STEP_CHECK, STEP_DECIDE)
 
 
-def revising_recipient(memo: Memo, rows: list[MemoSignature], staff: StaffContext) -> None:
-    """«Изменить» и «Поручить доработку» — не ответивший получатель текущего шага проверки или
-    решения записки о возврате на подписи (§5). До своего шага — ERR-MEMO-001 (записки он не
-    видит), иначе не по статусу, не тот шаг или уже ответил — ERR-MEMO-002."""
+def _revisable(memo: Memo, stage: int | None, config: TenantConfig) -> bool:
+    """Бывает ли у записки на этом этапе новая редакция: у «Возврата депозита» — до решения ГМ,
+    у остальных служебных — на любом этапе, если отель включил доработку (§5.2)."""
+    if is_deposit(memo):
+        return stage in REVISABLE_STEPS
+    return memo.kind is MemoKind.MEMO and config.memo_revisions_enabled
+
+
+def revising_recipient(
+    memo: Memo, rows: list[MemoSignature], staff: StaffContext, config: TenantConfig
+) -> None:
+    """«Изменить» и «Поручить доработку» — не ответивший получатель текущего этапа записки на
+    подписи (§5, §5.2). До своего этапа — ERR-MEMO-001 (записки он не видит), иначе не по
+    статусу, не тот шаг или уже ответил — ERR-MEMO-002."""
     own = own_signer_row(memo, rows, staff.user_id)
     if own is None or not reached(memo, own):
         raise not_found()
     if (
-        not is_deposit(memo)
-        or memo.status is not MemoStatus.SIGNING
+        memo.status is not MemoStatus.SIGNING
         or own.response is not None
         or own.stage != memo.current_stage
-        or own.stage not in REVISABLE_STEPS
+        or not _revisable(memo, own.stage, config)
     ):
+        raise wrong_state()
+
+
+def may_edit(
+    memo: Memo, rows: list[MemoSignature], staff: StaffContext, config: TenantConfig
+) -> None:
+    """Вправе ли сотрудник править записку сейчас: на доработке — тот, чья очередь в цепочке,
+    иначе — `revising_recipient`. Начатая доработка заканчивается и при снятом флаге."""
+    if memo.status is not MemoStatus.REVISING:
+        revising_recipient(memo, rows, staff, config)
+    elif memo.revision_editor_id != staff.user_id:
         raise wrong_state()
 
 
@@ -111,9 +135,11 @@ async def assign_revision(
     Ушедший или сам поручающий — ERR-PLATFORM-002 (`not_a_member`, `self_assigned`).
     Возвращает первого — ему пуш; остальным — когда дойдёт их очередь."""
     active = await active_members(staff.tenant_id)
+    async with platform_session_scope() as session:
+        config = await load_tenant_config(session, staff.tenant_id)
     async with session_scope() as session:
         memo, rows, _ = await load_sheet(session, staff, memo_id, lock=True)
-        revising_recipient(memo, rows, staff)
+        revising_recipient(memo, rows, staff, config)
         for step in assignment.steps:
             if step.user_id == staff.user_id:
                 raise invalid_input("steps", "self_assigned")

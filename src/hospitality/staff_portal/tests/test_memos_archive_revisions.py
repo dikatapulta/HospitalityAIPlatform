@@ -1,5 +1,5 @@
-"""Архив формата 7 (spec 0095 §6, PR 3 серии #1397): записка о возврате депозита с редакцией —
-от модуля до `проверка.py`.
+"""Архив с редакциями (с формата 7, spec 0095 §6, PR 3 серии #1397): записка о возврате депозита с
+редакцией — от модуля до `проверка.py`.
 
 Модуль кладёт в доказательства части редакции 1 и каждой следующей, номер редакции у строки
 листа и подтверждение правившего; файл доказательств кабинета (`evidence_json`) читает проверка
@@ -68,7 +68,7 @@ def _rows(memo: dict[str, Any]) -> list[dict[str, Any]]:
 
 async def test_every_signature_matches_its_own_revision(hotel: Hotel, keeper: StaffContext) -> None:
     memo = await _archived_with_revision(hotel, keeper)
-    assert memo["format"] == verify.FORMAT == 10
+    assert memo["format"] == verify.FORMAT == 11
     [revision] = memo["revisions"]
     assert revision["content"][-2:] == [
         "revision:2",
@@ -88,6 +88,8 @@ async def test_every_signature_matches_its_own_revision(hotel: Hotel, keeper: St
     assert verify.check_signature(memo, memo["signatures"][0]).answer == verify.BAD
     assert verify.revision_problems(memo) == ["редакция 2 не продолжает предыдущую"]
     memo["content"][3] = original
-    # Редакция, сменившая не только текст и поля (здесь — шаблон), — названа.
+    # Редакция, сменившая не только заголовок, текст, поля и вложения (здесь — шаблон), — названа.
     revision["content"][1] = "purchase"
-    assert verify.revision_problems(memo) == ["редакция 2 изменила не только текст и поля"]
+    assert verify.revision_problems(memo) == [
+        "редакция 2 изменила не только заголовок, текст, поля и вложения"
+    ]

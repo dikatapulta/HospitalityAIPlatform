@@ -275,8 +275,10 @@ def build_config(
     печати, флаг «На ознакомление» `memo_acknowledgements_enabled`, приём вложений
     `memo_attachments_enabled` (spec 0077), выгрузка архива `memo_archive_selection_enabled`
     (spec 0088 §3.1) и шаблон «Возврат депозита» — флаг `memo_deposit_refund_enabled` с
-    настройкой `memo_deposit_refund` (spec 0095 §3), денежная записка с исполнением — флаг
-    `memo_routes_enabled`, выплаты — `memo_payout_routes_enabled`, порядки `memo_routes`,
+    настройкой `memo_deposit_refund` (spec 0095 §3), доработка любой записки
+    `memo_revisions_enabled` и кто утверждает `memo_approver_ids` (§5.2 там же), денежная
+    записка с исполнением — флаг `memo_routes_enabled`, выплаты — `memo_payout_routes_enabled`,
+    порядки `memo_routes`,
     цепочки `memo_execution_chains` и банкеты `memo_banquets` (spec 0117 §3), бюджеты
     подразделений — флаг
     `budgets_enabled` с настройками `budgets` (spec 0093 §2), флаг «Помощника»
@@ -367,6 +369,8 @@ def build_config(
                 previous.memo_deposit_refund_enabled if previous else False
             ),
             memo_deposit_refund=previous.memo_deposit_refund if previous else None,
+            memo_revisions_enabled=previous.memo_revisions_enabled if previous else False,
+            memo_approver_ids=previous.memo_approver_ids if previous else (),
             memo_routes_enabled=previous.memo_routes_enabled if previous else False,
             memo_payout_routes_enabled=(previous.memo_payout_routes_enabled if previous else False),
             memo_routes=previous.memo_routes if previous else (),

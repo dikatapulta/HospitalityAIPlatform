@@ -61,6 +61,7 @@ from hospitality.modules.memos.execution_models import ExecutionKind, MemoExecut
 from hospitality.modules.memos.execution_state import seal_mark
 from hospitality.modules.memos.executors import StepPeople, step_people
 from hospitality.modules.memos.models import Memo, MemoStatus
+from hospitality.modules.memos.revision_tasks import close_task
 from hospitality.modules.memos.schemas import PasskeyAnswer, PasswordAnswer
 from hospitality.modules.memos.service import hotel_config
 from hospitality.modules.memos.signing import confirm_answer
@@ -159,6 +160,8 @@ async def _close_memos(
             executors = {*people.get(off.step.key, ()), *(row.user_id for row in off.state.rows)}
             await tell(memo, executors, taken_off=True)
         elif memo in prepared.withdrawn:
+            if memo.status is MemoStatus.REVISING:
+                await close_task(session, memo, now)
             memo.status = MemoStatus.WITHDRAWN
             memo.withdrawn_at = memo.updated_at = now
             await tell(memo, set(), taken_off=False)

@@ -37,8 +37,8 @@ from tests.conftest import fake_file_storage  # noqa: F401  (фикстура д
 def test_title_or_text_starting_with_deposit_is_not_refund_fields() -> None:
     """Части «deposit:» — только хвост после маршрута: тема и текст с теми же буквами в начале
     поля возврата не дают (до #1700 — KeyError `rule`, «не читается» у исправной записки)."""
-    memo = {"content": ["memo", "", "deposit: банкет 12.03", "deposit:rule:7:50", "", "", "1:x"]}
-    assert verify.deposit_cells(memo) == []
+    content = ["memo", "", "deposit: банкет 12.03", "deposit:rule:7:50", "", "", "1:x"]
+    assert verify.deposit_cells(content) == []
 
 
 def _zip(path: Path, files: dict[str, bytes]) -> Path:

@@ -1,7 +1,8 @@
 """Срок хранения записей (spec 0077 §8) — шаг прохода `channels/common/retention.py`.
 
 Черновик и отозванный неотправленный — по своему `updated_at` и границе текстов
-(`MESSAGES_RETENTION_DAYS`, 90 дней). Отправленная запись — `memo_retention_days`
+(`MESSAGES_RETENTION_DAYS`, 90 дней). Файл, приложенный к редакции и не сданный (spec 0095 §5.2), —
+когда записка закрыта или вышла та же граница. Отправленная запись — `memo_retention_days`
 отеля от `sent_at`; каскадом уходят лист подписей и просмотры, а мероприятие банкета —
 с последней своей запиской. Файлы вложений (§5.2)
 удаляются раньше строки записи: не удалился хотя бы один — запись доживёт до следующего
@@ -23,19 +24,21 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, delete, exists, select
+from sqlalchemy import ColumnElement, delete, exists, or_, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hospitality.modules.memos.attachments import attachment_rows, delete_file_quietly
+from hospitality.modules.memos.attachments import delete_file_quietly
 from hospitality.modules.memos.banquet_models import MemoBanquet, MemoBanquetMemo
 from hospitality.modules.memos.demands import delete_photo_quietly
 from hospitality.modules.memos.models import (
     Memo,
     MemoArchiveExport,
+    MemoAttachment,
     MemoDemand,
     MemoSignature,
     MemoSignatureSample,
+    MemoStatus,
 )
 from hospitality.modules.memos.samples import revoke_departed_samples
 from hospitality.modules.memos.service import hotel_config
@@ -86,6 +89,7 @@ async def delete_expired_memos(*, drafts_before: datetime) -> int:
                 )
             )
             expired_demands = [(demand_id, file_id) for demand_id, file_id in rows]
+        await _drop_staged_files(session, drafts_before)
         departed = await revoke_departed_samples(session)
         await session.execute(
             delete(MemoSignatureSample).where(
@@ -115,8 +119,31 @@ async def _without_attachment_files(
     прикреплённый к истёкшему черновику во время прохода, не останется без записи."""
     memo_ids = list(await session.scalars(select(Memo.id).where(expired).with_for_update()))
     kept: set[uuid.UUID] = set()
-    for rows in (await attachment_rows(session, memo_ids)).values():
-        for row in rows:
-            if not await delete_file_quietly(row.file_id):
-                kept.add(row.memo_id)
+    # Все файлы записи: каждой редакции и приложенные к ещё не сданной.
+    files = select(MemoAttachment).where(MemoAttachment.memo_id.in_(memo_ids))
+    for row in await session.scalars(files):
+        if not await delete_file_quietly(row.file_id):
+            kept.add(row.memo_id)
     return [memo_id for memo_id in memo_ids if memo_id not in kept]
+
+
+async def _drop_staged_files(session: AsyncSession, drafts_before: datetime) -> None:
+    """Приложенные и не сданные файлы: править записку больше некому (закрыта) или правка брошена.
+    Файл — до строки: не удалился — строка доживёт до следующего прохода."""
+    open_memos = select(Memo.id).where(
+        Memo.status.in_((MemoStatus.SIGNING, MemoStatus.QUESTION, MemoStatus.REVISING))
+    )
+    abandoned = await session.scalars(
+        select(MemoAttachment)
+        .where(
+            MemoAttachment.staged_by_id.is_not(None),
+            or_(
+                MemoAttachment.memo_id.not_in(open_memos),
+                MemoAttachment.created_at < drafts_before,
+            ),
+        )
+        .with_for_update(skip_locked=True)
+    )
+    for row in list(abandoned):
+        if await delete_file_quietly(row.file_id):
+            await session.delete(row)

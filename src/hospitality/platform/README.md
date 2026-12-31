@@ -139,7 +139,9 @@
   срок хранения `memo_retention_days`, праздники `holidays` и час утреннего уведомления
   `memo_digest_local_time` (spec 0077 §6–§8, §14.3; так же — все пять, `memo_config.py`), порядки записок —
   `memo_routes_enabled`, `memo_payout_routes_enabled` (умолчание обоих — `false`), `memo_routes`,
-  `memo_execution_chains`, `memo_banquets` (spec 0117 §3; так же, `memo_routes_config.py`), табель —
+  `memo_execution_chains`, `memo_banquets` (spec 0117 §3; так же, `memo_routes_config.py`), доработка любой
+  записки `memo_revisions_enabled` (умолчание `false`) и кто утверждает `memo_approver_ids` (spec 0095 §5.2; так
+  же), табель —
   флаг `timesheet_enabled` и правила `timesheet` ([spec 0096](../../../docs/specs/0096-timesheet.md)
   §5, §9; так же — оба, `timesheet_config.py`), срок до обезличивания стёртой учётки
   `erased_staff_retention_days` (spec 0105 §2.1; 30–365, умолчание 90, онбординг переносит), флаг

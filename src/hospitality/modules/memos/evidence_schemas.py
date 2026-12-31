@@ -54,7 +54,7 @@ class SignatureEvidence(BaseModel):
 
 
 class RevisionEvidence(BaseModel):
-    """Редакция 2… записки о возврате депозита (spec 0095 §6): её части (последние две —
+    """Редакция 2… записки (spec 0095 §6): её части (последние две —
     `revision:<k>` и `previous:<хэш k − 1>`) и подтверждение правившего (`memo_revise`)."""
 
     model_config = ConfigDict(frozen=True)
@@ -74,7 +74,9 @@ class MemoEvidence(BaseModel):
     `content` — строки, которые хэширует `codec.content_hash`, в его порядке (у записки с
     редакциями — редакции 1). `acknowledgements` — лист ознакомления по id (spec 0077 §13.6):
     действие `memo_acknowledge` или пусто — не отметил; этапа и частей сверх содержимого нет.
-    `revisions` — редакции 2… по номеру (spec 0095 §6). `executions` — отметки исполнения по порядку
+    `revisions` — редакции 2… по номеру (spec 0095 §6), `approvals` — подтверждения утверждающих,
+    подписавших раньше (§5.2 там же): действие `memo_approve_revision` или пусто. `executions` —
+    отметки исполнения по порядку
     (spec 0117 §8): действие `memo_done`, `parts` — шаг, вид, номер, причина, место в истории."""
 
     model_config = ConfigDict(frozen=True)
@@ -85,4 +87,5 @@ class MemoEvidence(BaseModel):
     signatures: tuple[SignatureEvidence, ...]
     acknowledgements: tuple[SignatureEvidence, ...] = ()
     revisions: tuple[RevisionEvidence, ...] = ()
+    approvals: tuple[SignatureEvidence, ...] = ()
     executions: tuple[SignatureEvidence, ...] = ()

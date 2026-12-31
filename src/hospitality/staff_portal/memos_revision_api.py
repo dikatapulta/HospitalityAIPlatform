@@ -1,5 +1,6 @@
-"""Доработка записки о возврате депозита (spec 0095 §5, §8; PR 4б серии #1397): новая редакция
-под подтверждением, поручение цепочкой, «Пропустить», «Забрать доработку», примечания.
+"""Доработка записки (spec 0095 §5, §8; PR 4б серии #1397, #1957): новая редакция под
+подтверждением, поручение цепочкой, «Пропустить», «Забрать доработку», примечания. Кроме «Возврата
+депозита» — только у отеля с флагом `memo_revisions_enabled` (§5.2): решает модуль.
 
 Канон `memos_ack_api.py`: CSRF-щит `browser.require_json_same_origin`, личность —
 `staff_auth.require_role` любого уровня, раздел выключен у отеля — 404. Кто вправе и в каком
@@ -8,7 +9,8 @@
 `unknown_template`).
 - `POST …/{id}/revision/begin`, `…/complete` — «Сохранить редакцию», «Готово — передать
   дальше», «Сдать доработку»: окно подтверждения (`memo_confirm.js` с `{id}/revision`),
-  действие `memo_revise`, без образца подписи.
+  действие `memo_revise`, без образца подписи. Текст закупки правит только её форма
+  (`keep_purchase_text`, spec 0093 §4).
 - `POST …/{id}/revision/assign`, `…/skip`, `…/recall`, `…/note` — без подтверждения, как
   вопрос: не подпись.
 Пуши (§8) — после ответа (`BackgroundTasks`): сбой службы пуша шаг не отменяет. Номер записки
@@ -26,7 +28,7 @@ from pydantic import BaseModel, ConfigDict
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.platform.staff_auth import StaffContext
-from hospitality.staff_portal import memos, memos_push
+from hospitality.staff_portal import budgets_purchase_memo, memos, memos_push
 from hospitality.staff_portal import memos_revision_texts as rtexts
 from hospitality.staff_portal.browser import require_json_same_origin
 from hospitality.staff_portal.memos import card_href
@@ -89,7 +91,9 @@ async def _push(
 @router.post("/{memo_id:uuid}/revision/begin", summary="Новая редакция: окно подтверждения")
 async def begin(request: Request, memo_id: uuid.UUID, body: BeginBody) -> dict[str, str | None]:
     staff = await _actor(request)
-    started = await memos_api.begin_revision(staff, memo_id, body.intent)
+    started = await memos_api.begin_revision(
+        staff, memo_id, body.intent, on_text=budgets_purchase_memo.keep_purchase_text
+    )
     return {"challenge_id": started.challenge_id, "options": started.options_json}
 
 
@@ -100,7 +104,11 @@ async def complete(
     """Редакция k + 1; на доработке — очередь следующему или сдача поручившему (§5)."""
     staff = await _actor(request)
     saved = await memos_api.complete_revision(
-        staff, memo_id, body.intent, module_answer(request, body)
+        staff,
+        memo_id,
+        body.intent,
+        module_answer(request, body),
+        on_text=budgets_purchase_memo.keep_purchase_text,
     )
     await _push(
         background,
@@ -109,6 +117,7 @@ async def complete(
         ([saved.handed_to_id], rtexts.PUSH_ASSIGNED),
         ([saved.submitted_to_id], rtexts.PUSH_SUBMITTED),
         (saved.signed_before_ids, rtexts.PUSH_CHANGED),
+        (saved.approver_ids, rtexts.PUSH_APPROVE),
     )
     return {"status": "revised", "revision": str(saved.number)}
 

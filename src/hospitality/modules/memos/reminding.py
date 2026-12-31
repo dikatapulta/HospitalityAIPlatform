@@ -1,5 +1,6 @@
 """«Напомнить» (spec 0077 §14.4, #1381): автор — не подписавшим текущего этапа, спросивший —
-автору, ждущему ответа на вопрос.
+автору, ждущему ответа на вопрос. Утверждающему, который не подтвердил правку после своей подписи
+(spec 0095 §5.2), — вместе с подписантами этапа.
 
 Согласованная денежная записка (spec 0117 §5) — автор, людям открытого шага исполнения.
 
@@ -19,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import update
 
 from hospitality.modules.memos.access import load_visible, wrong_state
+from hospitality.modules.memos.approvals import open_approvals
 from hospitality.modules.memos.cards import load_questions
 from hospitality.modules.memos.execution_state import execution_rows, progress
 from hospitality.modules.memos.executors import step_people
@@ -62,7 +64,10 @@ async def remind(staff: StaffContext, memo_id: uuid.UUID) -> MemoReminder:
         executing = progress(memo, (await execution_rows(session, [memo.id]))[memo.id])
         since = executing.since if executing is not None else None
         if memo.status is MemoStatus.SIGNING and memo.author_id == staff.user_id:
-            targets = [row.user_id for row in waiting_rows(rows, memo.current_stage)]
+            waiting = [row.user_id for row in waiting_rows(rows, memo.current_stage)]
+            # Утверждающий ещё не подтвердил правку после своей подписи (spec 0095 §5.2).
+            asked = [row.user_id for row in await open_approvals(session, memo.id)]
+            targets = list(dict.fromkeys([*waiting, *asked]))
         elif memo.status is MemoStatus.QUESTION:
             asker = max(
                 (q for q in questions if q.answered_at is None),

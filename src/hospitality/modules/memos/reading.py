@@ -9,11 +9,12 @@
 0088 §5).
 
 Ознакомляемый (§13.4) видит текст, ход подписей и свою отметку — без вопросов, просмотров,
-чужих отметок и выбора черновика. У записки о возврате депозита (spec 0095 §5) карточка несёт
-редакции, открытую доработку и примечания; исполнитель доработки видит записку с поручения и
-до сдачи держит её в «Ждут меня». Бухгалтерия видит согласованную денежную записку на своём
-шаге исполнения и держит её в «Ждут меня» до отметки (spec 0117 §5, `executors.py`); ознакомляемый
-исполнения не видит ни на карточке, ни строкой списка (§9).
+чужих отметок и выбора черновика. У записки с редакциями (spec 0095 §5) карточка несёт их, открытую
+доработку, примечания и подтверждения утверждающих; исполнитель доработки видит записку с поручения
+и до сдачи держит её в «Ждут меня», утверждающий — пока не подтвердит правку (§5.2). Бухгалтерия
+видит согласованную денежную записку на своём шаге исполнения и держит её в «Ждут меня» до отметки
+(spec 0117 §5, `executors.py`); ознакомляемый исполнения не видит ни на карточке, ни строкой списка
+(§9).
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ from hospitality.modules.memos.access import (
     open_assignees,
 )
 from hospitality.modules.memos.ack_schemas import AcknowledgementRead
+from hospitality.modules.memos.approvals import approval_rows, open_approvals
+from hospitality.modules.memos.approving import APPROVABLE
 from hospitality.modules.memos.attachments import attachment_counts, memo_attachments
 from hospitality.modules.memos.banquet_closing import closing_of, read_closed
 from hospitality.modules.memos.banquet_store import rejected_numbers
@@ -48,7 +51,13 @@ from hospitality.modules.memos.cards import (
     signed_card,
     summary_fields,
 )
-from hospitality.modules.memos.editions import note_rows, note_text, revision_rows, step_note
+from hospitality.modules.memos.editions import (
+    latest_titles,
+    note_rows,
+    note_text,
+    revision_rows,
+    step_note,
+)
 from hospitality.modules.memos.execution_state import execution_rows
 from hospitality.modules.memos.executors import (
     StepPeople,
@@ -71,7 +80,8 @@ from hospitality.modules.memos.models import (
 )
 from hospitality.modules.memos.reminding import same_hotel_day
 from hospitality.modules.memos.replacing import replaced_by
-from hospitality.modules.memos.revision_models import MemoRevisionAssignee
+from hospitality.modules.memos.revision_files import read_staged, staged_rows
+from hospitality.modules.memos.revision_models import MemoRevisionApproval, MemoRevisionAssignee
 from hospitality.modules.memos.revision_schemas import (
     MemoRevisionRead,
     RevisionNoteRead,
@@ -106,6 +116,7 @@ _HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
     "ack_reminded_at": None,
     "revision_task": None,
     "revision_notes": [],
+    "approvals": [],
     "execution": None,
 }
 
@@ -199,6 +210,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
             acks=acks,
             opened=opened,
             revisions=(await revision_rows(session, [memo.id]))[memo.id],
+            approvals=(await approval_rows(session, [memo.id]))[memo.id],
             executions=(await execution_rows(session, [memo.id]))[memo.id],
             executors=people,
             replaced_by=(await replaced_by(session, [memo.id])).get(memo.id),
@@ -211,6 +223,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
         banquet = await read_banquet(session, staff, memo, zone)
         rejected = (await rejected_numbers(session, [memo.id] if banquet else []))[memo.id]
         closing = await closing_of(session, staff, memo) if memo.form_ciphertext else None
+        staged = read_staged(await staged_rows(session, memo.id, staff.user_id))
         task = await _revision_task(session, memo)
         notes = [
             RevisionNoteRead(
@@ -223,6 +236,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     fields["views_total"] = views_total
     fields["revision_task"] = task
     fields["revision_notes"] = notes
+    fields["staged_files"] = staged
     fields["banquet"] = banquet
     fields["banquet_rejected"] = rejected
     fields["banquet_closed"] = None if closing is None else await read_closed(*closing)
@@ -252,8 +266,7 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
 
 
 async def _revision_task(session: AsyncSession, memo: Memo) -> RevisionTaskRead | None:
-    """Открытая доработка записки о возврате (spec 0095 §5) — цепочка с заданиями каждого;
-    нет — None."""
+    """Открытая доработка записки (spec 0095 §5) — цепочка с заданиями каждого; нет — None."""
     if memo.status is not MemoStatus.REVISING:
         return None
     assert memo.revision_assigned_by_id is not None and memo.revision_assigned_at is not None
@@ -280,6 +293,16 @@ def _assigned(user_id: uuid.UUID) -> ColumnElement[bool]:
     """Мне поручали доработку этой записки — открытую или прошлую (spec 0095 §7)."""
     return exists().where(
         MemoRevisionAssignee.memo_id == Memo.id, MemoRevisionAssignee.user_id == user_id
+    )
+
+
+def _my_approval(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Записку исправили после моей подписи, и утверждающему — мне — её подтвердить (spec 0095
+    §5.2); на доработке ждать рано: впереди следующая редакция."""
+    return Memo.status.in_(APPROVABLE) & exists().where(
+        MemoRevisionApproval.memo_id == Memo.id,
+        MemoRevisionApproval.user_id == user_id,
+        MemoRevisionApproval.signed_at.is_(None),
     )
 
 
@@ -316,6 +339,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID, people: StepPeople) -> ColumnE
     """Вкладки по §5: получатель — только этапов, до которых записка дошла (§3.5);
     ознакомляемый — с выдачи списка, в «Ждут меня» — пока не отметил (§13.3); исполнитель
     доработки — с поручения, в «Ждут меня» — пока очередь в цепочке у него (spec 0095 §5);
+    утверждающий — ещё и пока не подтвердил правку после своей подписи (§5.2 там же);
     бухгалтерия (`people` — люди шагов исполнения) — на своём открытом шаге (spec 0117 §5)."""
     if box is MemoBox.MINE:
         return Memo.author_id == user_id
@@ -333,6 +357,7 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID, people: StepPeople) -> ColumnE
             (Memo.status == MemoStatus.QUESTION) & (Memo.author_id == user_id),
             _my_ack(user_id, open_only=True),
             (Memo.status == MemoStatus.REVISING) & (Memo.revision_editor_id == user_id),
+            _my_approval(user_id),
             awaits_mark(people, user_id),
         )
     reached = exists().where(
@@ -352,7 +377,8 @@ def _box_filter(box: MemoBox, user_id: uuid.UUID, people: StepPeople) -> ColumnE
 def visible_to(user_id: uuid.UUID) -> ColumnElement[bool]:
     """Записи, которые сотрудник видит во «Всех» (§5): этим же условием другие выборки модуля
     не открывают больше реестра («Мои поручения», spec 0095 §5.1). Людей исполнения здесь нет:
-    поручения бывают только у записки о возврате депозита, а исполнения у неё нет."""
+    поручивший — получатель дошедшего этапа, исполнитель доработки видит запись с поручения, — оба
+    видят её и без шага исполнения."""
     return _box_filter(MemoBox.ALL, user_id, {})
 
 
@@ -397,6 +423,8 @@ async def box_summaries(
     shown = await _execution_shown(session, memos, sheets, user_id, people)
     mine = own_steps(people, user_id) if box is MemoBox.WAITING else []
     files = await attachment_counts(session, sheets) if memos else {}
+    titles = await latest_titles(session, sheets)
+    asked = await _asked_approvals(session, sheets, user_id) if box is MemoBox.WAITING else {}
     return [
         MemoSummary.model_validate(
             {
@@ -406,7 +434,10 @@ async def box_summaries(
                     questions.get(memo.id, ()),
                     marks.get(memo.id, ()),
                     as_executor=memo.execution_step in mine,
+                    title=titles.get(memo.id),
                 ),
+                # Утверждающий ждёт своей кнопки с правки, а не с прихода записки на этап.
+                **({"waiting_since": asked[memo.id]} if memo.id in asked else {}),
                 "attachments_count": files.get(memo.id, 0),
                 "banquet_rejected": rejected[memo.id],
                 **({} if memo.id in shown else {"execution": None}),
@@ -414,6 +445,20 @@ async def box_summaries(
         )
         for memo in memos
     ]
+
+
+async def _asked_approvals(
+    session: AsyncSession, memo_ids: Iterable[uuid.UUID], user_id: uuid.UUID
+) -> dict[uuid.UUID, datetime]:
+    """С какого времени каждая записка ждёт подтверждения этого утверждающего."""
+    rows = await session.execute(
+        select(MemoRevisionApproval.memo_id, MemoRevisionApproval.requested_at).where(
+            MemoRevisionApproval.memo_id.in_(list(memo_ids)),
+            MemoRevisionApproval.user_id == user_id,
+            MemoRevisionApproval.signed_at.is_(None),
+        )
+    )
+    return {memo_id: requested_at for memo_id, requested_at in rows}
 
 
 async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoParticipants:
@@ -447,6 +492,11 @@ async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoPart
             ),
             revision_assigned_by_id=memo.revision_assigned_by_id,
             revision_assignee_ids=[row.user_id for row in await open_assignees(session, memo.id)],
+            approver_ids=(
+                [row.user_id for row in await open_approvals(session, memo.id)]
+                if memo.status in APPROVABLE
+                else []
+            ),
             template_key=memo.template_key,
             executor_ids=(
                 list((await step_people(staff.tenant_id)).get(memo.execution_step, ()))

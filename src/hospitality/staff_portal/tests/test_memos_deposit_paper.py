@@ -4,8 +4,8 @@
 только выбранного варианта и строки подписей рукой. `проверка.py` сверяет ячейки полей и решения
 со своими доказательствами, комментарий ГМ на листе не принимает за «на переделку» и называет
 итог «Принята к исполнению» (later pr1410-archive-decision-remark, pr1403-decision-sums-other).
-С редакциями (PR 4б) лист несёт текст последней с зачёркнутым удалённым и «ПРЕЖНИЕ РЕДАКЦИИ» —
-проверка сверяет только текст последней редакции.
+С редакциями (PR 4б) лист несёт текст последней с зачёркнутым удалённым — проверка сверяет только
+текст последней редакции; прежние приложены своими листами (`test_memos_archive_editions.py`).
 
 F811 отключён на файл: фикстуры модуля реимпортированы, и параметр теста обязан называться
 как они — так pytest связывает их.
@@ -70,7 +70,14 @@ async def _archived(
     with tenant_context(hotel.tenant_id):
         people = await directory(hotel.boss)
     sheet = memos_print.sheet_context(
-        memo, people, ZONE, tenant_name="Отель", logo=None, tail="архив", printed_at=moment
+        memo,
+        people,
+        ZONE,
+        tenant_name="Отель",
+        logo=None,
+        tail="архив",
+        printed_at=moment,
+        attach_editions=True,
     )
     html = render_page("memo_archive_sheet.html", css="", **sheet)
     loaded: dict[str, Any] = json.loads(evidence_json(memo, people))
@@ -123,13 +130,14 @@ async def test_revised_sheet_matches_the_latest_revision(
     hotel: Hotel, keeper: StaffContext
 ) -> None:
     """Редакция 2 главбухом: на листе — её текст с выделенным, «ред. k» у подписей, прежняя
-    редакция целиком и строка о ней; проверка сходится. Зачёркнутое, выданное за текст, —
+    редакция строкой «Приложений»; проверка сходится. Зачёркнутое, выданное за текст, —
     названо."""
     decide = memos_api.DecideIntent(decision=memos_api.DepositDecision.NO_RETENTION)
     edited = "Заказчик: ТОО «Банкет», договор № 7.\nКуда вернуть: на счёт заказчика."
     _, html, evidence = await _archived(hotel, keeper, decide, edited=edited)
     assert "<del>" in html and "<ins>" in html
-    assert rtexts.PREVIOUS_PAPER in html and rtexts.PAPER_TAIL in html
+    assert rtexts.PREVIOUS_PAPER not in html and rtexts.PAPER_TAIL in html
+    assert "Первая редакция от " in html  # прежняя — приложением, своим листом (§5.2)
     assert "ред. 1" in html and "ред. 2" in html
     assert verify.sheet_problems(evidence, html) == []
     forged = html.replace("<del>", "<span>").replace("</del>", "</span>")

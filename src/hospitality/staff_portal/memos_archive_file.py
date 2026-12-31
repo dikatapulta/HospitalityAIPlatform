@@ -2,7 +2,8 @@
 
 `записки/<номер>.html` — лист печати (`_memo_paper.html`) со стилями, подписями и
 логотипом внутри: открывается любым браузером без кабинета, скриптов и внешних адресов
-нет. `вложения/<номер>/<место> <имя>` — файлы вложений как хранятся (spec 0077 §5.2).
+нет. `вложения/<номер>/<место> <имя>` — файлы вложений как хранятся (spec 0077 §5.2), там же
+`редакция <k>/` — лист прежней редакции с подписями и файлы, убранные доработкой (spec 0095 §5.2).
 `реестр.csv` и `реестр.html`, `не-завершены.csv`, `контрольные-суммы.txt`;
 доказательства подписей и проверка без программы — `memos_archive_evidence.py` (§4.1).
 
@@ -23,7 +24,7 @@ import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
-from typing import Final
+from typing import Any, Final
 from urllib.parse import quote
 
 from hospitality.modules.memos import api as memos_api
@@ -118,11 +119,9 @@ async def build(
         writer = _Writer(package, sources.built_at.astimezone(sources.zone).timetuple()[:6])
         await asyncio.to_thread(_pages, writer, archive, sources)
         for memo in archive.memos:
-            for attachment in memo.attachments:
-                data = await read(attachment.id)
-                await asyncio.to_thread(
-                    writer.add, evidence.attachment_path(memo, attachment), data
-                )
+            for attachment_id, path in evidence.attachment_paths(memo).items():
+                data = await read(attachment_id)
+                await asyncio.to_thread(writer.add, path, data)
         writer.add(CHECKSUMS, ("\n".join(writer.sums) + "\n").encode())
     return out.getvalue()
 
@@ -166,17 +165,23 @@ def _pages(writer: _Writer, archive: memos_api.MonthArchive, sources: _Sources) 
     register = [_register_row(memo, sources) for memo in archive.memos]
     unfinished = [_unfinished_row(row, sources.zone) for row in archive.unfinished]
     for memo in archive.memos:
+        common: dict[str, Any] = {
+            "tenant_name": sources.hotel,
+            "logo": sources.logo,
+            "tail": sources.tail,
+            "printed_at": sources.built_at,
+        }
         sheet = memos_print.sheet_context(
-            memo,
-            sources.people,
-            sources.zone,
-            tenant_name=sources.hotel,
-            logo=sources.logo,
-            tail=sources.tail,
-            printed_at=sources.built_at,
+            memo, sources.people, sources.zone, attach_editions=True, **common
         )
         page = render_page("memo_archive_sheet.html", css=css, **sheet)
         add(f"{MEMOS_DIR}/{file_name(_number(memo))}", page.encode())
+        for revision in memo.revisions[:-1]:  # прежняя редакция — приложением (spec 0095 §5.2)
+            sheet = memos_print.edition_context(
+                memo, revision.number, sources.people, sources.zone, **common
+            )
+            page = render_page("memo_archive_sheet.html", css=css, **sheet)
+            add(evidence.edition_sheet_path(memo, revision.number), page.encode())
         proofs = f"{evidence.EVIDENCE_DIR}/{file_name(_number(memo), 'json')}"
         add(proofs, evidence.evidence_json(memo, sources.people))
     add(REGISTER_CSV, csv_bytes(texts.ARCHIVE_COLUMNS, register))

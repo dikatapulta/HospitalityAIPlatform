@@ -156,6 +156,7 @@ async def guards_off() -> AsyncIterator[None]:
         "memo_banquet_changes",
         "memo_signatures",
         "memo_banquet_standards",
+        "memo_revision_approvals",
     )
     owner = await asyncpg.connect(get_settings().postgres_dsn)
     try:

@@ -25,8 +25,8 @@ from hospitality.modules.memos.access import (
     wrong_state,
 )
 from hospitality.modules.memos.attachments import (
-    attachment_rows,
     check_unsent_room,
+    latest_attachment_rows,
     memo_attachments,
 )
 from hospitality.modules.memos.banquet_change_schemas import BanquetIntent, ChangeBanquetIntent
@@ -50,7 +50,7 @@ from hospitality.modules.memos.codec import (
     subject,
 )
 from hospitality.modules.memos.deposit import masked
-from hospitality.modules.memos.editions import Frame, editions
+from hospitality.modules.memos.editions import Frame, editions, revision_rows
 from hospitality.modules.memos.execution_models import ExecutionKind
 from hospitality.modules.memos.execution_schemas import ExecutionStepRecord, MarkEvent
 from hospitality.modules.memos.execution_state import (
@@ -69,7 +69,12 @@ if TYPE_CHECKING:
 
 # Причина снятия с исполнения, когда мероприятие изменили: у отмены её пишет автор.
 CHANGED_REASON: Final = "мероприятие изменили, вместо этой записки будет новая"
-_UNDECIDED: Final = (MemoStatus.DRAFT, MemoStatus.SIGNING, MemoStatus.QUESTION)
+_UNDECIDED: Final = (
+    MemoStatus.DRAFT,
+    MemoStatus.SIGNING,
+    MemoStatus.QUESTION,
+    MemoStatus.REVISING,
+)
 
 
 @dataclass(frozen=True)
@@ -121,7 +126,8 @@ async def _taken_off(
     frame = Frame(route, acks, await memo_attachments(session, memo))
     seq = max((row.seq for row in state.rows), default=0) + 1
     parts = mark_parts(step.key, ExecutionKind.CANCELLED, None, reason, seq)
-    own = subject(memo, ACTION_DONE, editions(memo, frame, [])[-1].hash, *parts)
+    chain = editions(memo, frame, (await revision_rows(session, [memo.id]))[memo.id])
+    own = subject(memo, ACTION_DONE, chain[-1].hash, *parts)
     return TakeOff(state, step, seq, MarkEvent.line(own))
 
 
@@ -203,7 +209,7 @@ async def plan_change(
     attached: dict[int, list[MemoAttachment]] = {}
     if isinstance(intent, ChangeBanquetIntent):
         routes = await _check_change(session, staff, config, banquet, intent.event, dead=dead)
-        files = await attachment_rows(session, [memo.id for memo in places.values()])
+        files = await latest_attachment_rows(session, [memo.id for memo in places.values()])
         attached = {place: files[memo.id] for place, memo in places.items() if files[memo.id]}
         # Без блокировки черновиков автора: потолок — о месте на диске, а порядок блокировок здесь
         # уже занят записками мероприятия. Файлы неотправленных черновиков уходят вместе с их

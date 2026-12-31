@@ -31,11 +31,11 @@ from hospitality.modules.memos.access import (
 )
 from hospitality.modules.memos.acks import plan_acks
 from hospitality.modules.memos.attachments import (
-    attachment_rows,
     check_unsent_room,
     copied_rows,
     copy_attachments,
     delete_copies,
+    latest_attachment_rows,
 )
 from hospitality.modules.memos.banquet_route import is_banquet
 from hospitality.modules.memos.banquet_store import (
@@ -56,7 +56,12 @@ from hospitality.modules.memos.codec import (
 )
 from hospitality.modules.memos.deposit import draft_deposit, masked
 from hospitality.modules.memos.deposit_schemas import DepositRecord
-from hospitality.modules.memos.editions import revision_body, revision_deposit, revision_rows
+from hospitality.modules.memos.editions import (
+    latest_titles,
+    revision_body,
+    revision_deposit,
+    revision_rows,
+)
 from hospitality.modules.memos.execution_schemas import MemoForm
 from hospitality.modules.memos.models import (
     Memo,
@@ -320,10 +325,10 @@ async def create_based_on(
     """«Создать новую на основе этой» после «На переделку» (§3.6): новый черновик с тем же
     текстом, получателями, выбором «На ознакомление» (§13.5), вложениями, отметкой «Денежная
     записка» со способом оплаты (spec 0117 §4) и ссылкой «взамен»;
-    маршрут проходится с начала; у записки о возврате — текст и поля последней редакции
-    (spec 0095 §5), маршрут шагами соберёт отправка (§4), как и у выплаты (spec 0117 §4). Записку
-    банкета заменяют и отозванную: подписант ушёл в отпуск — её отзывают и пишут заново на том же
-    месте, две другие идут дальше (spec 0117 §4, §6).
+    маршрут проходится с начала; заголовок, текст, поля и вложения — последней редакции (spec 0095
+    §5); у записки о возврате маршрут шагами соберёт отправка (§4), как и у выплаты (spec 0117 §4).
+    Записку банкета заменяют и отозванную: подписант ушёл в отпуск — её отзывают и пишут заново на
+    том же месте, две другие идут дальше (spec 0117 §4, §6).
     Ушедших из отеля и потерявших этап черновик не берёт — автор увидит список заново; выключил
     отель ознакомление — выбора нет. Вложения — копии
     байт в байт (§5.2): не скопировался файл или не записался черновик — копии удаляются,
@@ -335,8 +340,9 @@ async def create_based_on(
         banquet = is_banquet(source)
         withdrawn = (MemoStatus.WITHDRAWN,) if banquet else ()
         require_author(source, staff, MemoStatus.RETURNED, *withdrawn)
-        attached = (await attachment_rows(session, [source.id]))[source.id]
+        attached = (await latest_attachment_rows(session, [source.id]))[source.id]
         revisions = (await revision_rows(session, [source.id]))[source.id]
+        title = (await latest_titles(session, [source.id])).get(source.id, memo_title(source))
         once = bool(attached) or banquet
         earlier = await _earlier_copy(session, source.id, banquet=banquet) if once else None
         size = sum(row.size_bytes for row in attached)
@@ -383,7 +389,7 @@ async def create_based_on(
                     else []
                 ),
             )
-            memo.title_ciphertext = seal_memo(memo, "title_ciphertext", memo_title(source))
+            memo.title_ciphertext = seal_memo(memo, "title_ciphertext", title)
             memo.body_ciphertext = seal_memo(memo, "body_ciphertext", body)
             if deposit is not None:
                 memo.deposit_ciphertext = seal_deposit(memo, deposit)
