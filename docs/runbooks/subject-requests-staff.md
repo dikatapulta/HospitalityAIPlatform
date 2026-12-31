@@ -411,7 +411,11 @@ UNION ALL  -- «На ознакомление»: кому направили, о
 SELECT m.kind, m.number, m.status, 'acknowledger', NULL, a.method, a.acknowledged_at, m.sent_at
 FROM memo_acknowledgements a JOIN memos m ON m.id = a.memo_id
 WHERE a.user_id = '<user_id>' AND a.tenant_id = '<tenant_id>'
-UNION ALL  -- редакции записки о возврате депозита: правил он (spec 0095 §5)
+UNION ALL  -- подтвердил правку, сделанную после его подписи (spec 0095 §5.2)
+SELECT m.kind, m.number, m.status, 'approver of revision ' || p.revision, NULL, p.method, p.signed_at, m.sent_at
+FROM memo_revision_approvals p JOIN memos m ON m.id = p.memo_id
+WHERE p.user_id = '<user_id>' AND p.tenant_id = '<tenant_id>'
+UNION ALL  -- редакции записки: правил он (spec 0095 §5)
 SELECT m.kind, m.number, m.status, 'revision ' || r.number, NULL, r.method, r.created_at, m.sent_at
 FROM memo_revisions r JOIN memos m ON m.id = r.memo_id
 WHERE r.editor_id = '<user_id>' AND r.tenant_id = '<tenant_id>'
@@ -474,8 +478,8 @@ tenant_id = '<tenant_id>' AND revoked_at IS NULL;` — ближайший про
 Имя и должность подписавшего в листе — снимок на день подписи (`memo_signatures.signer_name`,
 `signer_job_title`), отметившего ознакомление — на день отметки (`memo_acknowledgements`, те же
 колонки), отметившего исполнение — на день отметки (`memo_executions`, те же колонки), изменившего или отменившего банкет — на день изменения
-(`memo_banquet_changes`, те же колонки), правившего записку
-о возврате депозита — на день правки (`memo_revisions.editor_name`,
+(`memo_banquet_changes`, те же колонки), подтвердившего правку записки — на день подтверждения
+(`memo_revision_approvals`, те же колонки), правившего записку — на день правки (`memo_revisions.editor_name`,
 `editor_job_title`): обезличивание учётки (§7) их не трогает, они уходят вместе с записью. Тексты
 редакций, «Что исправить» и примечания к доработке — шифртекст, копию сотрудник берёт с карточки
 записи; по обращению одного участника их не удалять — это ход записки других работников. Строку листа
