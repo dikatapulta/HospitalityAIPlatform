@@ -33,6 +33,9 @@
 Cloudflare поверх всего, что прислал клиент, и это одно значение, а не список
 с неоднозначным «чей элемент настоящий», как у `X-Forwarded-For`. Появится
 другой вход (не Cloudflare) — его правило добавляется здесь, в одном месте.
+
+Ключ лимита у IPv6 — сеть /64, а не адрес (#1954): провайдер выдаёт клиенту сеть
+целиком, и адрес внутри неё клиент выбирает сам.
 """
 
 from __future__ import annotations
@@ -68,8 +71,42 @@ def _is_trusted_proxy(peer: str) -> bool:
     return any(address in network for network in get_settings().trusted_proxy_ips)
 
 
+# Сеть, которую провайдер выдаёт одному клиенту IPv6 (RFC 6177, RFC 7421).
+_IPV6_CLIENT_PREFIX = 64
+
+
 def client_ip(request: Request) -> str:
-    """Адрес клиента запроса — канон для ключей rate-limit; в лог — `client_network`.
+    """Ключ клиента для rate-limit — канон; в лог — `client_network`.
+
+    IPv4 — сам адрес, IPv6 — его сеть /64 (`2001:db8:0:1::/64`), IPv4 в обёртке
+    IPv6 — адрес IPv4. Не адрес (`unknown` тестового транспорта) — как есть.
+    """
+    address = _client_address(request)
+    try:
+        parsed = _parsed(address)
+    except ValueError:
+        return address
+    if parsed.version == 4:
+        return str(parsed)
+    return _network(parsed, _IPV6_CLIENT_PREFIX)
+
+
+def _parsed(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """Адрес; IPv4 в обёртке IPv6 — как IPv4: сеть обёртки `::/64` — весь интернет IPv4."""
+    parsed = ipaddress.ip_address(address)
+    if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
+        return parsed.ipv4_mapped
+    return parsed
+
+
+def _network(address: ipaddress.IPv4Address | ipaddress.IPv6Address, prefix: int) -> str:
+    # Числом, а не строкой: у адреса сокета бывает зона (`fe80::1%eth0`), сеть её не принимает.
+    network = ipaddress.IPv4Network if address.version == 4 else ipaddress.IPv6Network
+    return str(network((int(address), prefix), strict=False))
+
+
+def _client_address(request: Request) -> str:
+    """Адрес клиента запроса целиком.
 
     Возвращает `CF-Connecting-IP`, если запрос пришёл от доверенного прокси и
     заголовок — валидный IP; иначе адрес сокета; иначе `unknown`.
@@ -125,15 +162,12 @@ def mask_address(address: str) -> str:
     ничего, кроме сети.
     """
     try:
-        parsed = ipaddress.ip_address(address)
+        parsed = _parsed(address)
     except ValueError:
         return UNKNOWN_CLIENT_IP
-    if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
-        parsed = parsed.ipv4_mapped
-    prefix = _IPV4_LOG_PREFIX if parsed.version == 4 else _IPV6_LOG_PREFIX
-    return str(ipaddress.ip_network(f"{parsed}/{prefix}", strict=False))
+    return _network(parsed, _IPV4_LOG_PREFIX if parsed.version == 4 else _IPV6_LOG_PREFIX)
 
 
 def client_network(request: Request) -> str:
     """Сеть клиента запроса — поле `client_network` в логах, не сам адрес."""
-    return mask_address(client_ip(request))
+    return mask_address(_client_address(request))
