@@ -65,6 +65,9 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "GET /g/{tenant_slug}/{room_number}/table/bookings/{booking_id}": (401, 404),
     "POST /g/{tenant_slug}/{room_number}/table/bookings/{booking_id}/cancel": (401, 404),
     "GET /g/{tenant_slug}/{room_number}/table/data": (401, 404),
+    # Жалоба без кода заселения (spec 0119 §6): на копии `complaints.form_enabled` не стоит.
+    "GET /c/{tenant_slug}/{place}": (404, 404),
+    "POST /c/{tenant_slug}/{place}": (404, 404),
     "GET /health/live": (200, 200),
     "GET /health/ready": (200, 200),
     "POST /integrations/pms/{tenant_slug}/opera-arrivals": (401, 401),
@@ -453,6 +456,7 @@ OPERATIONS: Final[dict[str, tuple[int, int]]] = {
     "POST /staff/{tenant_slug}/checkin/slips": (303, 404),
     "GET /staff/{tenant_slug}/complaints": (303, 404),
     "GET /staff/{tenant_slug}/complaints/new": (303, 404),
+    "GET /staff/{tenant_slug}/complaints/qr": (303, 404),
     "GET /staff/{tenant_slug}/complaints/report": (303, 404),
     "GET /staff/{tenant_slug}/complaints/report/export": (303, 404),
     "GET /staff/{tenant_slug}/complaints/{complaint_id}": (303, 404),

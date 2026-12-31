@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import base64
 import uuid
 
 import pytest
@@ -296,3 +297,37 @@ def test_guest_answers_the_question_after_the_outcome(tab: Tab, desk: Live) -> N
     tab.wait(f"{log}.includes('{answer}')")
     tab.sleep(0.3)
     assert tab.eval("document.querySelectorAll('.cq-btn').length") == 0
+
+
+def test_qr_sheets_fit_the_screen_and_print_two_on_a_page(tab: Tab, desk: Live) -> None:
+    """Листы QR формы без кода (#1940): три места — две страницы A4, без шапки кабинета."""
+
+    async def open_the_form() -> None:
+        names = {"lift": "Лифт", "restaurant": "Ресторан", "spa": "Бассейн"}
+        places = [
+            {"key": key, "names": {"en": key.title(), "ru": name}} for key, name in names.items()
+        ]
+        block = ComplaintsConfig.model_validate(
+            {"enabled": True, "form_enabled": True, "service_key": SERVICE, "places": places}
+        )
+        async with platform_session_scope() as session:
+            await mutate_tenant_config(
+                session,
+                desk.tenant_id,
+                lambda config: config.model_copy(update={"complaints": block}),
+            )
+
+    desk.check(open_the_form)
+    tab.init_script("window.print = () => {};")  # страница зовёт печать сама
+    _size(tab, 360, 780, True)
+    _open(tab, desk, "complaints/qr", ".place-slip")
+    assert tab.eval("document.querySelectorAll('.place-slip svg').length") == 3
+    _fits(tab)
+    # На узком экране подпись в три строки не вылезает из листа вверх.
+    top = "document.querySelector({!r}).getBoundingClientRect().top"
+    assert tab.eval(f"{top.format('.place-title')} > {top.format('.place-slip')}")
+
+    printed = tab.send(
+        "Page.printToPDF", {"paperWidth": 8.27, "paperHeight": 11.69, "preferCSSPageSize": True}
+    )
+    assert base64.b64decode(printed["data"]).count(b"/Type /Page\n") == 2

@@ -15,7 +15,8 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from datetime import timedelta
+from typing import Any, Final
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -54,6 +55,9 @@ from hospitality.shared.tenancy import current_tenant_id
 
 logger = get_logger(module=__name__)
 
+# Предел срочных карточек с формы без кода (spec 0119 §6).
+MAX_URGENT_FORM_CARDS_PER_HOUR: Final = 5
+
 
 @feedback_slot()
 async def open_complaint(
@@ -73,6 +77,7 @@ async def open_complaint(
         update={
             "text": masked(data.text),
             "gist": masked(data.gist),
+            "contact": masked(data.contact),
             "category_id": category.id if category is not None else None,
             "hides_conversation": (
                 data.hides_conversation
@@ -185,12 +190,15 @@ async def _insert(
     fields: dict[str, Any] = data.model_dump(
         exclude={"continues_key", "is_serious", "photo_file_ids", "request_id"}
     )
+    is_urgent = data.wants_person or severity is ComplaintSeverity.SERIOUS
+    if is_urgent and data.source is ComplaintSource.QR_FORM:
+        is_urgent = await _form_may_ring(session)
     row = Complaint(
         id=uuid.uuid4(),
         number=(await session.scalar(select(func.max(Complaint.number))) or 0) + 1,
         severity=severity,
         card_request_id=uuid.uuid4(),
-        card_urgent=data.wants_person or severity is ComplaintSeverity.SERIOUS,
+        card_urgent=is_urgent,
         created_by_user_id=acting_user.user_id if acting_user is not None else None,
         created_by_display_name=acting_user.display_name if acting_user is not None else None,
         **fields,
@@ -198,6 +206,25 @@ async def _insert(
     session.add(row)
     await session.flush()
     return row
+
+
+async def _form_may_ring(session: AsyncSession) -> bool:
+    """Срочных карточек с формы — не больше `MAX_URGENT_FORM_CARDS_PER_HOUR` за час: форму
+    заполняет кто угодно, и пачка «пожаров» не должна звонить менеджеру всю ночь. Сверх предела
+    карточка обычная, а тяжесть дела — прежняя. Счёт точный: дела пишут под замком отеля."""
+    recent = await session.scalar(
+        select(func.count())
+        .select_from(Complaint)
+        .where(
+            Complaint.source == ComplaintSource.QR_FORM,
+            Complaint.card_urgent.is_(True),
+            Complaint.created_at > utc_now() - timedelta(hours=1),
+        )
+    )
+    if (recent or 0) < MAX_URGENT_FORM_CARDS_PER_HOUR:
+        return True
+    logger.warning("complaint_form_urgent_capped", limit=MAX_URGENT_FORM_CARDS_PER_HOUR)
+    return False
 
 
 async def _append(row: Complaint, data: ComplaintCreate) -> None:

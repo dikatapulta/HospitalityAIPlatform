@@ -12,6 +12,7 @@
     <h1>Жалобы</h1>
     <p class="page-sub">Эту страницу видят только служба жалоб и менеджер отеля</p>
   </div>
+  {% if sheets_href %}<a class="btn btn-secondary" href="{{ sheets_href }}">{{ icon("doc", 18) }}Листы QR</a>{% endif %}
   {% if new_href %}<a class="btn btn-primary" href="{{ new_href }}" data-hint="complaint-new">{{ icon("plus", 18) }}Записать жалобу</a>{% endif %}
 </header>
 {% if not new_href %}<div class="card notice notice-info" role="note">{{ icon("info") }}<p>Жалобы у отеля выключены: новые не записываются. Открытые дела доведите здесь.</p></div>{% endif %}

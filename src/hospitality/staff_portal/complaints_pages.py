@@ -1,5 +1,5 @@
 """Страницы раздела «Жалобы» (spec 0119 §3, §7; #1938): список, дело, фото, «Записать жалобу»,
-отчёт месяца и его Excel (#1941).
+отчёт месяца и его Excel (#1941), листы QR формы без кода (#1940).
 
 Канон авторизации и рендера — `pages.py`: `page_context` с любым уровнем, дальше решает раздел
 (`complaints.require_reader`) и сам домен — чужому 404, как у несуществующего дела. Действия —
@@ -21,6 +21,7 @@ from hospitality.staff_portal import (
     complaint_report,
     complaint_report_file,
     complaint_rights,
+    complaint_sheets,
     complaints,
     conversations,
     pages,
@@ -121,6 +122,22 @@ async def complaint_report_export(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get(
+    "/qr",
+    response_class=HTMLResponse,
+    summary="«Листы QR»: форма жалобы для лифта, ресторана и других мест (spec 0119 §7)",
+)
+async def complaint_sheets_page(request: Request, tenant_slug: str) -> Response:
+    """Раньше маршрута дела, как `new`. Форма выключена — 404: лист вёл бы в тупик."""
+    del tenant_slug
+    result = await pages.page_context(request, pages.any_role)
+    if isinstance(result, Response):
+        return result
+    config = await complaints.require_reader(result)
+    context = complaint_sheets.sheets_context(result, config)
+    return await pages.hotel_page(result, "complaint_sheets.html", **context)
 
 
 @router.get(

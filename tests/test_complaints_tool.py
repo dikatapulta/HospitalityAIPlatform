@@ -7,6 +7,7 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
+from hospitality.channels.web.complaint.hotel import form_url
 from hospitality.modules.feedback import api as feedback_api
 from hospitality.modules.requests import api as requests_api
 from hospitality.platform.cabinet_sections import CabinetSection, open_sections, required_sections
@@ -149,6 +150,53 @@ async def test_chat_is_a_separate_step_after_on(
     assert (await _config(tenant_id)).complaints.chat_enabled is True
     assert "Жалобы в чате: выключены" in await run(DEMO_TENANT_SLUG, chat=False)
     get_settings.cache_clear()
+
+
+async def test_form_and_places_are_separate_steps(tenant_id: uuid.UUID) -> None:
+    """Форма без кода: без жалоб не включается; места — с адресами для QR, повтор ключа меняет
+    названия, негодный ключ — понятный отказ."""
+    with pytest.raises(ComplaintsInputError, match="Сначала --on"):
+        await run(DEMO_TENANT_SLUG, form=True)
+    assert "Форма без кода: выключена" in await run(DEMO_TENANT_SLUG, service_key=SERVICE)
+    assert "мест нет" in await run(DEMO_TENANT_SLUG, form=True)
+
+    await run(DEMO_TENANT_SLUG, place=("lift", "Lift", "Лифт", "Лифт"))
+    text = await run(DEMO_TENANT_SLUG, place=("spa", "Pool", "Бассейн", ""))
+    assert f"spa — Бассейн: {form_url(DEMO_TENANT_SLUG, 'spa')}" in text
+    await run(DEMO_TENANT_SLUG, place=("lift", "Elevator", "Лифт", "Лифт"))
+    places = (await _config(tenant_id)).complaints.places
+    assert [(place.key, place.names.en) for place in places] == [
+        ("lift", "Elevator"),
+        ("spa", "Pool"),
+    ]
+    for bad in (("305", "Room", "", ""), ("Lift", "Lift", "", ""), ("hall", " ", "Холл", "")):
+        with pytest.raises(ComplaintsInputError, match="не подходит"):
+            await run(DEMO_TENANT_SLUG, place=bad)
+
+    assert "spa" not in await run(DEMO_TENANT_SLUG, removed_place="spa")
+    with pytest.raises(ComplaintsInputError, match="Нет такого места"):
+        await run(DEMO_TENANT_SLUG, removed_place="spa")
+    assert "ждёт включения жалоб" in await run(DEMO_TENANT_SLUG, off=True)
+    assert "Форма без кода: выключена" in await run(DEMO_TENANT_SLUG, form=False)
+
+
+def test_place_and_form_arrive_from_the_command_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, object]] = []
+
+    async def record(tenant_slug: str, **asked: object) -> str:
+        seen.append({name: value for name, value in asked.items() if value})
+        return ""
+
+    monkeypatch.setattr("hospitality.tools.complaints.run", record)
+    hotel = ["--tenant-slug", DEMO_TENANT_SLUG]
+    assert main([*hotel, "--place", "lift", "Lift", "Лифт", "Лифт"]) == 0
+    assert main([*hotel, "--form", "on"]) == main([*hotel, "--remove-place", "lift"]) == 0
+
+    assert seen == [
+        {"place": ("lift", "Lift", "Лифт", "Лифт")},
+        {"form": True},
+        {"removed_place": "lift"},
+    ]
 
 
 def test_on_and_off_together_are_refused() -> None:
