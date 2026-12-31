@@ -78,7 +78,7 @@ async def test_changed_event_verifies_and_names_the_replacements(
     assert f"  {kitchen} — заменена запиской {new_kitchen}, её в этом архиве нет\n" in shown
 
     memo, html = _evidence(files, service)
-    assert memo["format"] == verify.FORMAT == 10 and _problems(memo, html) == []
+    assert memo["format"] == verify.FORMAT == 11 and _problems(memo, html) == []
     assert "Статус: Согласовано" in html and f"Заменена запиской {new}" in html
     assert "Снята с исполнения: мероприятие изменили" in html
     off = memo["executions"][-1]

@@ -51,8 +51,14 @@ except ImportError:
 # «hall», «guests», «amount:от чего:сумма», «staff:должность:норма:человек:ставка:сумма»,
 # «supply:доля», «total», «standard:версия»;
 # 10 — банкет изменили или отменили (spec 0117 §6, #1902): у отметки «снята с исполнения» — «event»:
-# одно подтверждение на все записки мероприятия; номера «взамен» в обе стороны.
-FORMAT: Final = 10
+# одно подтверждение на все записки мероприятия; номера «взамен» в обе стороны;
+# 11 — доработка любой записки (spec 0095 §5.2, #1957): редакция меняет и заголовок с вложениями,
+# прежние — приложениями в «editions» (лист с подписями и файлы), «approvals» — подтверждения
+# утверждающего, подписавшего до правки (`memo_approve_revision`).
+FORMAT: Final = 11
+# Прежние форматы той же проверкой: состав частей у них тот же, новых полей — нет.
+OLDEST_FORMAT: Final = 7
+EDITIONS_SINCE: Final = 11
 EVIDENCE_DIR: Final = "доказательства"
 SHEETS_DIR: Final = "записки"
 ATTACHMENTS_DIR: Final = "вложения"
@@ -64,6 +70,7 @@ BY_PASSWORD: Final = "подтверждено паролем — к текст�
 DISOWNED: Final = "сходится, но владелец назвал устройство чужим"
 NO_ANSWER: Final = "не ответил(а)"
 NOT_MARKED: Final = "не отметил(а)"
+NOT_APPROVED: Final = "не подтвердил(а)"
 
 SEND: Final = "memo_send"
 SIGN: Final = "memo_sign"
@@ -73,6 +80,7 @@ ACKNOWLEDGE: Final = "memo_acknowledge"
 DECIDE: Final = "memo_decide"
 EXECUTE: Final = "memo_execute"
 REVISE: Final = "memo_revise"
+APPROVE: Final = "memo_approve_revision"
 DONE: Final = "memo_done"
 BANQUET_CHANGE: Final = "memo_banquet_change"
 BANQUET_CANCEL: Final = "memo_banquet_cancel"
@@ -105,8 +113,9 @@ ACTIONS: Final = {
     # Решение ГМ и подпись исполнителя: вариант, удержать, вернуть, комментарий.
     DECIDE: ("Решение", 4),
     EXECUTE: ("Принял(а) к исполнению", 4),
-    # Новая редакция записки о возврате депозита — её части, без текстов сверх них.
+    # Новая редакция записки — её части, без текстов сверх них.
     REVISE: ("Внёс(ла) редакцию", 0),
+    APPROVE: ("Подтвердил(а) правку после своей подписи", 0),
     # Отметка исполнения: ключ шага, вид, номер документа, причина, место в истории.
     DONE: ("Отметил(а) исполнение", 5),
 }
@@ -341,7 +350,7 @@ class _SheetParser(HTMLParser):
             name: []
             for name in (
                 *("field", "text", "remark", "status", "file", "sum", "deposit", "decision"),
-                *("method", "step", "execution", "banquet"),
+                *("method", "step", "execution", "banquet", "edition"),
             )
         }
         self._open: list[tuple[str, set[str]]] = []
@@ -391,6 +400,8 @@ class _SheetParser(HTMLParser):
             return "file"
         if "memo-paper-sum" in classes:
             return "sum"
+        if "memo-paper-edition" in classes:
+            return "edition"
         if "memo-paper-method" in classes:
             return "method"
         if "memo-paper-step" in classes:
@@ -404,28 +415,44 @@ def _plain(values: list[str]) -> list[str]:
     return [" ".join(value.split()) for value in values]
 
 
-def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
-    """Чем лист отличается от доказательств; пусто — совпадает."""
+def _read_sheet(html: str) -> dict[str, list[str]]:
     parser = _SheetParser()
     parser.feed(html)
-    found = {name: _plain(values) for name, values in parser.found.items()}
-    content = latest_content(memo)
+    return {name: _plain(values) for name, values in parser.found.items()}
+
+
+def _content_problems(found: dict[str, list[str]], content: list[str]) -> list[str]:
+    """Чем подписанные места листа — тема, текст, поля возврата, «Приложения» — отличаются от
+    частей его редакции."""
     paragraphs = [line for line in content[3].splitlines() if line.strip()]
-    comments = [row["parts"][0] for row in _in_order(memo) if row["action"] in (RETURN, REJECT)]
     problems = []
     if found["field"][-1:] != _plain([content[2]]):
         problems.append("тема на листе не та, что в доказательствах")
     if found["text"] != _plain(paragraphs):
         problems.append("текст на листе не тот, что в доказательствах")
+    if found["deposit"] != _plain(deposit_cells(content)):
+        problems.append("поля и расчёт возврата на листе не те, что в доказательствах")
+    signed = signed_attachments(content)
+    if found["file"] != _plain([name for _, name in signed]) or found["sum"] != [
+        digest for digest, _ in signed
+    ]:
+        problems.append("«Приложения» на листе не те, что в доказательствах")
+    return problems
+
+
+def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
+    """Чем лист отличается от доказательств; пусто — совпадает."""
+    found = _read_sheet(html)
+    content = latest_content(memo)
+    comments = [row["parts"][0] for row in _in_order(memo) if row["action"] in (RETURN, REJECT)]
+    problems = _content_problems(found, content)
     if found["remark"] != _plain(comments):
         problems.append("комментарии «на переделку» и отказа на листе не те, что в доказательствах")
     status = OUTCOMES[outcome(memo)]
-    if deposit_cells(memo) and outcome(memo) == "approved":
+    if deposit_cells(content) and outcome(memo) == "approved":
         status = DEPOSIT_APPROVED
     if found["status"] != [f"Статус: {status}"]:
         problems.append("статус на листе не тот, что следует из доказательств")
-    if found["deposit"] != _plain(deposit_cells(memo)):
-        problems.append("поля и расчёт возврата на листе не те, что в доказательствах")
     if found["decision"] != _plain(decision_cells(memo)):
         problems.append("решение ГМ на листе не то, что в доказательствах")
     if found["method"] != _plain(method_cells(memo)):
@@ -436,11 +463,54 @@ def sheet_problems(memo: dict[str, Any], html: str) -> list[str]:
         problems.append("названия шагов на листе не те, что в доказательствах")
     if found["execution"] != _plain(execution_cells(memo)):
         problems.append("«ИСПОЛНЕНИЕ» на листе не то, что в доказательствах")
-    signed = signed_attachments(memo)
-    if found["file"] != _plain([name for _, name in signed]) or found["sum"] != [
-        digest for digest, _ in signed
-    ]:
-        problems.append("«Приложения» на листе не те, что в доказательствах")
+    previous = len(memo.get("revisions", [])) if _has_editions(memo) else 0
+    if len(found["edition"]) != previous:
+        problems.append("прежние редакции в «Приложениях» на листе не те, что в доказательствах")
+    return problems
+
+
+def _has_editions(memo: dict[str, Any]) -> bool:
+    """Прежние редакции лежат приложениями — с формата 11."""
+    return bool(memo.get("format", FORMAT) >= EDITIONS_SINCE)
+
+
+def edition_problems(archive: Archive, memo: dict[str, Any]) -> list[str]:
+    """Каждая прежняя редакция приложена: её лист несёт её тему, текст, поля и вложения, а файлы —
+    те, что под ней подписаны (spec 0095 §5.2)."""
+    if not _has_editions(memo):
+        return []
+    listed = memo.get("editions", [])
+    problems = []
+    if [entry["number"] for entry in listed] != list(range(1, len(memo["revisions"]) + 1)):
+        problems.append("прежние редакции в доказательствах названы не все")
+    for entry in listed:
+        content, name = content_of(memo, entry["number"]), f"редакция {entry['number']}"
+        sheet = _attached(archive, entry["sheet"])
+        if sheet is None:
+            problems.append(f"{name}: листа в архиве нет")
+        else:
+            found = _read_sheet(sheet.decode("utf-8", "replace"))
+            problems += [f"{name}: {text}" for text in _content_problems(found, content)]
+        files = file_problems(archive, content, entry["attachments"])
+        problems += [f"{name}: {text}" for text in files]
+    return problems
+
+
+def approval_problems(memo: dict[str, Any]) -> list[str]:
+    """Подтверждения утверждающих: подтверждать мог тот, кто подписал раньше этой редакции, а
+    согласованная записка неподтверждённых не несёт (spec 0095 §5.2)."""
+    signed: dict[str, int] = {}
+    for row in memo["signatures"]:
+        if row["action"] is not None:
+            number = row.get("revision", 1)
+            signed[row["user_id"]] = min(number, signed.get(row["user_id"], number))
+    problems = []
+    for row in memo.get("approvals", []):
+        number = row["revision"]
+        if signed.get(row["user_id"], number) >= number:
+            problems.append(f"редакцию {number} подтвердил тот, кто раньше не подписывал")
+        if row["action"] is None and outcome(memo) == "approved":
+            problems.append(f"записка согласована, а утверждающий редакцию {number} не подтвердил")
     return problems
 
 
@@ -449,13 +519,12 @@ def _money(text: str) -> str:
     return f"{Decimal(text):,.2f}".replace(",", "\u00a0").replace(".", ",") + "\u00a0₸"
 
 
-def deposit_cells(memo: dict[str, Any]) -> list[str]:
-    """Ячейки полей и расчёта последней редакции, как их ставит лист; без частей
-    «deposit:» — пусто."""
+def deposit_cells(content: list[str]) -> list[str]:
+    """Ячейки полей и расчёта редакции, как их ставит лист; без частей «deposit:» — пусто."""
     found = {}
     # Только хвост после маршрута, как у вложений: тема или текст, начатые с «deposit:», —
     # не поля возврата.
-    for part in latest_content(memo)[6:]:
+    for part in content[6:]:
         if part.startswith(DEPOSIT_PREFIX):
             name, _, value = part[len(DEPOSIT_PREFIX) :].partition(":")
             found[name] = value
@@ -492,27 +561,34 @@ def decision_cells(memo: dict[str, Any]) -> list[str]:
     return [*cells, comment] if comment else cells
 
 
-def signed_attachments(memo: dict[str, Any]) -> list[tuple[str, str]]:
-    """Вложения из подписанного содержимого по порядку «Приложений»: (SHA-256, имя)."""
+def signed_attachments(content: list[str]) -> list[tuple[str, str]]:
+    """Вложения из частей редакции по порядку «Приложений»: (SHA-256, имя)."""
     found = []
-    for part in memo["content"][6:]:
+    for part in content[6:]:
         if part.startswith(ATTACHMENT_PREFIX):
             digest, _, name = part[len(ATTACHMENT_PREFIX) :].partition(":")
             found.append((digest, name))
     return found
 
 
+def _attached(archive: Archive, path: str) -> bytes | None:
+    return archive.read(path) if path.startswith(f"{ATTACHMENTS_DIR}/") else None
+
+
 def attachment_problems(archive: Archive, memo: dict[str, Any]) -> list[str]:
+    """Файлы последней редакции — те, что на листе записки."""
+    return file_problems(archive, latest_content(memo), memo.get("attachments", []))
+
+
+def file_problems(archive: Archive, content: list[str], listed: list[dict[str, Any]]) -> list[str]:
     """Каждый файл в «вложения/» — тот, чья сумма подписана; список в доказательствах —
     тот, что подписан. Нет файла или сумма другая — названо."""
-    signed = signed_attachments(memo)
-    listed = memo.get("attachments", [])
+    signed = signed_attachments(content)
     problems = []
     if [(entry["sha256"], entry["name"]) for entry in listed] != signed:
         problems.append("список вложений в доказательствах не тот, что подписан")
     for number, (digest, name) in enumerate(signed, start=1):
-        path = listed[number - 1]["path"] if number <= len(listed) else ""
-        found = archive.read(path) if path.startswith(f"{ATTACHMENTS_DIR}/") else None
+        found = _attached(archive, listed[number - 1]["path"] if number <= len(listed) else "")
         if found is None:
             problems.append(f"файла вложения {number} «{name}» в архиве нет")
         elif hashlib.sha256(found).hexdigest() != digest:
@@ -709,27 +785,33 @@ def execution_cells(memo: dict[str, Any]) -> list[str]:
     return cells
 
 
-def _frame(content: list[str]) -> list[str]:
-    """Части, которых редакция не меняет: всё, кроме текста, полей и звена цепочки."""
-    return [
-        part
-        for index, part in enumerate(content)
-        if index != 3 and not part.startswith((DEPOSIT_PREFIX, REVISION_PREFIX, PREVIOUS_PREFIX))
-    ]
+def _frame(content: list[str], *, own_files: bool) -> list[str]:
+    """Части, которых редакция не меняет: всё, кроме текста, полей и звена цепочки, а с формата 11
+    (`own_files`) — ещё заголовка и вложений."""
+    places = (2, 3) if own_files else (3,)
+    changing = [DEPOSIT_PREFIX, REVISION_PREFIX, PREVIOUS_PREFIX]
+    if own_files:
+        changing.append(ATTACHMENT_PREFIX)
+    head = [part for index, part in enumerate(content[:6]) if index not in places]
+    return head + [part for part in content[6:] if not part.startswith(tuple(changing))]
 
 
 def revision_problems(memo: dict[str, Any]) -> list[str]:
     """Редакции идут по порядку с 2, каждая кончается своим номером и хэшем предыдущей и меняет
-    только текст и поля (spec 0095 §5)."""
+    только текст и поля, с формата 11 — и заголовок с вложениями (spec 0095 §5, §5.2): вид, маршрут,
+    ознакомление, порядок и расчёт банкета остаются."""
     problems = []
+    own_files = _has_editions(memo)
+    allowed = "заголовок, текст, поля и вложения" if own_files else "текст и поля"
+    frame = _frame(list(memo["content"]), own_files=own_files)
     previous = list(memo["content"])
     for number, revision in enumerate(memo.get("revisions", []), start=2):
         content = list(revision["content"])
         tail = [f"{REVISION_PREFIX}{number}", f"{PREVIOUS_PREFIX}{parts_sha256(previous)}"]
         if revision["number"] != number or content[-2:] != tail:
             problems.append(f"редакция {revision['number']} не продолжает предыдущую")
-        elif _frame(content) != _frame(list(memo["content"])):
-            problems.append(f"редакция {number} изменила не только текст и поля")
+        elif _frame(content, own_files=own_files) != frame:
+            problems.append(f"редакция {number} изменила не только {allowed}")
         previous = content
     return problems
 
@@ -905,22 +987,22 @@ def _row_line(
 
 def _show_text(memo: dict[str, Any], *, signed: bool) -> None:
     say("Подписанный текст:" if signed else "Текст (ключом не подписан):", 2)
-    say(f"Тема: {memo['content'][2]}", 4)
     editions = [list(memo["content"]), *(list(r["content"]) for r in memo.get("revisions", []))]
     for number, content in enumerate(editions, start=1):
         if len(editions) > 1:
             say(f"Редакция {number}:", 4)
+        say(f"Тема: {content[2]}", 4)
         for line in content[3].splitlines():
             say(line, 6)
         for part in content[6:]:
             if part.startswith(DEPOSIT_PREFIX):
                 say(f"Возврат депозита, {part[len(DEPOSIT_PREFIX) :]}", 6)
+        for place, (digest, name) in enumerate(signed_attachments(content), start=1):
+            say(f"Приложение {place}: {name}, SHA-256: {digest}", 4)
     for line in method_cells(memo):
         say(line, 4)
     for label, value in banquet_rows(banquet_parts(memo)):
         say(f"{label}: {value}", 4)
-    for number, (digest, name) in enumerate(signed_attachments(memo), start=1):
-        say(f"Приложение {number}: {name}, SHA-256: {digest}", 4)
     for row in _in_order(memo):
         for part in row["parts"]:
             if part:
@@ -942,13 +1024,13 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     if raw is None and name in archive.damaged:
         raise ValueError("файл повреждён")
     memo: dict[str, Any] = json.loads(raw or b"{}")
-    if memo.get("format") != FORMAT:
+    if memo.get("format") not in range(OLDEST_FORMAT, FORMAT + 1):
         raise ValueError(f"формат доказательств {memo.get('format')} этой проверке неизвестен")
     say()
     say(f"{memo['number']} — {memo['content'][2]}")
     sheet = archive.read(f"{SHEETS_DIR}/{PurePosixPath(name).stem}.html")
     problems = roster_problems(memo) + revision_problems(memo) + execution_of(memo).problems
-    problems += banquet_problems(memo)
+    problems += banquet_problems(memo) + approval_problems(memo)
     if memo.get("content_intact") is False:
         problems.append(EDITED_IN_DATABASE)
     if sheet is None:
@@ -957,10 +1039,14 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
         problems += sheet_problems(memo, sheet.decode("utf-8", "replace"))
     say("Лист: " + ("; ".join(problems) if problems else "совпадает с доказательствами"), 2)
     files = attachment_problems(archive, memo)
-    if files or signed_attachments(memo):
-        count = len(signed_attachments(memo))
+    count = len(signed_attachments(latest_content(memo)))
+    if files or count:
         say("Вложения: " + ("; ".join(files) if files else f"{count}, файлы те, что подписаны"), 2)
-    problems += files
+    editions = edition_problems(archive, memo)
+    if _has_editions(memo) and memo.get("revisions"):
+        right = f"приложено {len(memo['revisions'])}, совпадают с доказательствами"
+        say("Прежние редакции: " + ("; ".join(editions) if editions else right), 2)
+    problems += files + editions
     # Автор, затем получатели по этапам — как на листе; затем редакции и лист ознакомления.
     edited = bool(memo.get("revisions"))
     rows = _in_order(memo)
@@ -972,6 +1058,11 @@ def check_memo(archive: Archive, name: str, report: Report, *, show_text: bool) 
     for row, verdict in zip(revisions, revision_verdicts, strict=True):
         say(_row_line(row, verdict, edited=edited), 2)
     verdicts += revision_verdicts
+    approvals = memo.get("approvals", [])
+    approval_verdicts = [check_signature(memo, row, empty=NOT_APPROVED) for row in approvals]
+    for row, verdict in zip(approvals, approval_verdicts, strict=True):
+        say(_row_line(row, verdict, unanswered="Утверждающий", edited=edited), 2)
+    verdicts += approval_verdicts
     marks = memo.get("executions", [])
     mark_verdicts = [check_signature(memo, row) for row in marks]
     for row, verdict in zip(marks, mark_verdicts, strict=True):
@@ -1039,6 +1130,7 @@ def _devices(memos: list[dict[str, Any]]) -> list[str]:
         for row in [
             *memo["signatures"],
             *revision_rows(memo),
+            *memo.get("approvals", []),
             *memo.get("executions", []),
             *memo["acknowledgements"],
         ]:

@@ -163,7 +163,7 @@ async def _paid_and_corrected(hotel: Hotel) -> tuple[Memo, str]:
 
 async def test_sheet_says_what_the_evidence_says(hotel: Hotel) -> None:
     memo, html = await _paid_and_corrected(hotel)
-    assert memo["format"] == verify.FORMAT == 10 and memo["execution_intact"] is True
+    assert memo["format"] == verify.FORMAT == 11 and memo["execution_intact"] is True
     assert _problems(memo, html) == []
     for text in (
         memos_execution.PAPER_TITLE,

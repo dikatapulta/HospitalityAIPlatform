@@ -97,7 +97,7 @@ async def test_payout_sheet_has_steps_and_no_method(hotel: Hotel) -> None:
     memo_id = await approved(hotel)
     await _to_march(hotel, memo_id)
     memo, html = _one(await _package(hotel))
-    assert memo["format"] == verify.FORMAT == 10 and _problems(memo, html) == []
+    assert memo["format"] == verify.FORMAT == 11 and _problems(memo, html) == []
     assert "Способ оплаты" not in html and "Тема" in html and ROOMS_TITLE in html
     [found] = verify.sheet_problems(memo, html.replace(">Отдел кадров<", ">Директор<"))
     assert found.startswith("названия шагов на листе не те")

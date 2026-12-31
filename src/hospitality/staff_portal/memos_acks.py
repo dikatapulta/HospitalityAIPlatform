@@ -36,7 +36,7 @@ Ack = memos_api.AcknowledgementRead
 # Выдан после последней подписи или сразу без подписантов (§13.3).
 _ISSUED: Final = (Status.APPROVED, Status.ISSUED)
 # Ещё подписывают — лист ждёт; отказ, «на переделку» и отзыв его не выдадут — листа нет.
-_BEFORE_ISSUE: Final = (Status.SIGNING, Status.QUESTION)
+_BEFORE_ISSUE: Final = (Status.SIGNING, Status.QUESTION, Status.REVISING)
 
 
 def is_reader(staff: StaffContext, card: memos_api.MemoCard) -> bool:

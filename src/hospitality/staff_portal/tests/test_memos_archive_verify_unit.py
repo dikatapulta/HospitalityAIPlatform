@@ -352,7 +352,10 @@ def test_attachments_are_not_part_of_the_route() -> None:
     first, second = hashlib.sha256(b"1").hexdigest(), hashlib.sha256(b"2").hexdigest()
     memo["content"] += [f"attachment:{first}:КП: мебель.pdf", f"attachment:{second}:фото.webp"]
     assert verify.roster_problems(memo) == []
-    assert verify.signed_attachments(memo) == [(first, "КП: мебель.pdf"), (second, "фото.webp")]
+    assert verify.signed_attachments(memo["content"]) == [
+        (first, "КП: мебель.pdf"),
+        (second, "фото.webp"),
+    ]
 
 
 def test_deposit_refund_steps_are_checked() -> None:
