@@ -103,6 +103,34 @@ def test_no_socket_is_unknown(trusted_proxies: None) -> None:
 
 
 @pytest.mark.parametrize(
+    ("address", "key"),
+    [
+        ("2001:db8:abcd:12:1:2:3:4", "2001:db8:abcd:12::/64"),
+        ("2001:db8:abcd:12:ffff:ffff:ffff:ffff", "2001:db8:abcd:12::/64"),
+        ("2001:db8:abcd:13::1", "2001:db8:abcd:13::/64"),
+        # IPv4 в обёртке — адрес IPv4: сеть `::/64` дала бы один ключ на весь интернет.
+        ("::ffff:203.0.113.9", GUEST),
+    ],
+)
+def test_ipv6_client_is_keyed_by_its_network(trusted_proxies: None, address: str, key: str) -> None:
+    """Адрес внутри своей /64 клиент меняет сам — лимит от этого не обнуляется (#1954)."""
+    assert client_ip(_request(peer=PROXY, headers={CLIENT_IP_HEADER: address})) == key
+
+
+def test_ipv6_socket_address_is_keyed_by_network() -> None:
+    """Сокет без прокси — то же правило, в том числе адрес с зоной интерфейса."""
+    assert client_ip(_request(peer="2001:db8:abcd:12::9")) == "2001:db8:abcd:12::/64"
+    assert client_ip(_request(peer="fe80::1%eth0")) == "fe80::/64"
+
+
+def test_client_network_of_ipv6_masks_the_address_not_the_key(trusted_proxies: None) -> None:
+    """В лог — /48 адреса: из ключа лимита маска не выводится, вышло бы `unknown`."""
+    request = _request(peer=PROXY, headers={CLIENT_IP_HEADER: "2001:db8:abcd:12:1:2:3:4"})
+
+    assert client_network(request) == "2001:db8:abcd::/48"
+
+
+@pytest.mark.parametrize(
     ("address", "network"),
     [
         ("203.0.113.9", "203.0.113.0/24"),

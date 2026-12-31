@@ -4,12 +4,15 @@
 код (`ai/urgency.py`). Проживание, имя и прежние жалобы не читаются вовсе, поэтому ответ не
 зависит от того, живёт ли кто-нибудь в номере. Слова и контакт гостя в лог не идут.
 
+Тело с фото читается, заняв место (`slots.py`): сколько их в памяти разом, лимиты не считают.
+
 Лимиты fail-open, как у всех гостевых дверей (spec 0023): Redis лёг — жалобу принимаем, а
 срочные карточки всё равно держит домен (`complaints._form_may_ring`) — их счёт в базе.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from typing import Annotated, Final, Literal, NoReturn
@@ -19,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from hospitality.ai.urgency import detect_emergency, emergency_reply
 from hospitality.channels.common.consent import CONSENT_VERSION
+from hospitality.channels.web.complaint import slots
 from hospitality.channels.web.complaint.hotel import ComplaintForm, form_photos_on
 from hospitality.channels.web.complaint.page import DEVICE_HEADER, WHERE_OTHER
 from hospitality.modules.feedback import api as feedback_api
@@ -97,23 +101,16 @@ class _Fields(BaseModel):
 
 
 async def accept(form: ComplaintForm, request: Request) -> ComplaintAccepted:
-    """Принять жалобу (внутри `tenant_context`); отказ — ERR-COMPLAINT-004…006, ERR-FILES-*."""
+    """Принять жалобу (внутри `tenant_context`); отказ — ERR-COMPLAINT-004…007, ERR-FILES-*."""
     await _consume_limits(request)
-    upload = await _read_body(request)
-    if upload.fields.pop(_HONEYPOT_FIELD, "").strip():
-        # Бот. Но поле мог заполнить и сам браузер гостя, поэтому не «передана», а отказ:
-        # человеку страница скажет подойти на ресепшен.
-        logger.info("complaint_form_trap")
-        _refuse("The form was filled by a machine")
-    fields = _fields(upload)
-    emergency = detect_emergency(fields.text)
-    # Доказательство раньше дела: упади запись — жалобы нет, и гость нажмёт ещё раз.
-    await guests_api.record_consent_evidence(
-        channel=CONSENT_CHANNEL, consent_version=CONSENT_VERSION, consent_at=utc_now()
-    )
     photo_ids: list[uuid.UUID] = []
     try:
-        await _store_photos(upload.files, photo_ids)
+        if _is_light(request):
+            fields = await _receive(request, photo_ids, max_body_bytes=slots.LIGHT_BODY_BYTES)
+        else:
+            async with slots.photo_slot():
+                fields = await _receive(request, photo_ids, max_body_bytes=MAX_BODY_BYTES)
+        emergency = detect_emergency(fields.text)
         complaint = await feedback_api.open_complaint(
             feedback_api.ComplaintCreate(
                 source=feedback_api.ComplaintSource.QR_FORM,
@@ -144,6 +141,29 @@ async def accept(form: ComplaintForm, request: Request) -> ComplaintAccepted:
             else None
         ),
     )
+
+
+def _is_light(request: Request) -> bool:
+    """Тело заведомо маленькое: длина названа, и больше неё `_read_body` не прочтёт."""
+    declared = request.headers.get("content-length", "")
+    return declared.isdecimal() and int(declared) <= slots.LIGHT_BODY_BYTES
+
+
+async def _receive(request: Request, photo_ids: list[uuid.UUID], *, max_body_bytes: int) -> _Fields:
+    """Тело → проверенные поля и id сохранённых фото; байты фото живут только здесь."""
+    upload = await _read_body(request, max_body_bytes)
+    if upload.fields.pop(_HONEYPOT_FIELD, "").strip():
+        # Бот. Но поле мог заполнить и сам браузер гостя, поэтому не «передана», а отказ:
+        # человеку страница скажет подойти на ресепшен.
+        logger.info("complaint_form_trap")
+        _refuse("The form was filled by a machine")
+    fields = _fields(upload)
+    # Доказательство раньше дела: упади запись — жалобы нет, и гость нажмёт ещё раз.
+    await guests_api.record_consent_evidence(
+        channel=CONSENT_CHANNEL, consent_version=CONSENT_VERSION, consent_at=utc_now()
+    )
+    await _store_photos(upload.files, photo_ids)
+    return fields
 
 
 def text_language(text: str, page_language: str) -> str | None:
@@ -196,10 +216,16 @@ async def _consume_limits(request: Request) -> None:
             )
 
 
-async def _read_body(request: Request) -> UploadForm:
+async def _read_body(request: Request, max_body_bytes: int) -> UploadForm:
     max_files = feedback_api.MAX_COMPLAINT_PHOTOS if form_photos_on() else 0
     try:
-        return await read_upload_form(request, max_body_bytes=MAX_BODY_BYTES, max_files=max_files)
+        # Потолок времени: медленный отправитель не вправе держать место, сколько захочет.
+        async with asyncio.timeout(slots.BODY_SECONDS):
+            return await read_upload_form(
+                request, max_body_bytes=max_body_bytes, max_files=max_files
+            )
+    except TimeoutError:
+        raise slots.busy("slow_body") from None
     except UploadBodyTooLargeError as exc:
         raise AppError(
             code=ERR_FILE_TOO_LARGE, message="The photos are too large", status_code=413
