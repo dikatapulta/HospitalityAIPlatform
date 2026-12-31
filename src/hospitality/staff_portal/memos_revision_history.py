@@ -292,14 +292,17 @@ def attached_editions(card: memos_api.MemoCard, zone: tzinfo) -> list[dict[str, 
 def paper_block(
     card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
 ) -> dict[str, Any] | None:
-    """Лист печати и архива: изменения в тексте, строка о редакции и строка внизу листа; прежние
-    редакции приложены своими листами (`edition_card`). «Что исправить» на бумагу не идёт — это
+    """Лист печати и архива: изменения в тексте, кто, когда и по чьему поручению внёс каждую
+    редакцию (положение о записках, пункт о редакциях), и строка внизу листа; прежние редакции
+    приложены своими листами (`edition_card`). «Что исправить» на бумагу не идёт — это
     переписка доработки."""
     if not has_revisions(card):
         return None
     latest, previous = card.revisions[-1], card.revisions[-2]
     return {
-        "line": revision_line(card, latest, people, zone),
+        "line": ". ".join(
+            revision_line(card, revision, people, zone) for revision in reversed(card.revisions[1:])
+        ),
         "diff_hint": rtexts.DIFF_HINT.format(number=previous.number),
         "paragraphs": memos_diff.paragraphs(previous.body, latest.body),
         "tail": rtexts.PAPER_TAIL,

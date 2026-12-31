@@ -20,6 +20,7 @@ from httpx import AsyncClient
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_team import deactivate_member
 from hospitality.staff_portal import memos_revision_texts as rtexts
+from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_memos_deposit_screens import (
     FIELDS,
@@ -132,6 +133,9 @@ async def test_chain_revision_over_http(
     # Главбух на шаге проверки: «Изменить» и «Поручить доработку» с выбором людей.
     card = await accountant.get(card_url)
     assert rtexts.EDIT in card.text and "data-revision-assign" in card.text
+    # Флага доработки нет: слова панели — те, что в подписанном положении о записках (§5.2).
+    assert f">{rtexts.ASSIGN}</button>" in card.text and rtexts.REWORK_HINT not in card.text
+    assert f">{texts.ACTION_RETURN}</button>" in card.text and rtexts.RETURN not in card.text
     assert rtexts.OTHER_PEOPLE in card.text and "Бота Бухгалтер" in card.text
     found = re.search(r"</span> · ([^<]+)</p>", card.text)
     assert found is not None
@@ -200,6 +204,9 @@ async def test_chain_revision_over_http(
     assert "Первая редакция от " in sheet.text and "Редакция 2 от " in sheet.text
     assert "РЕДАКЦИЯ 1" in sheet.text and "РЕДАКЦИЯ 2" in sheet.text
     assert rtexts.PAPER_TAIL in sheet.text
+    memo_sheet = sheet.text[: sheet.text.index("data-memo-files")]
+    for editor in ("правил(а) Айгуль Автор", "правил(а) Бота Бухгалтер"):  # кто внёс каждую
+        assert f"{editor} по поручению Дана Главбух" in memo_sheet
     assert "ред. 1" in sheet.text and "ред. 3" in sheet.text
     assert "<del>" in sheet.text and "Допишите номер договора" not in sheet.text
 

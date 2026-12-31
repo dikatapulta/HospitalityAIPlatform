@@ -318,6 +318,8 @@ def card_block(
         "edit": edit,
         # Править нечего (закупка без файлов) — и поручать нечего.
         "assign": _assign_form(staff, card, people) if edit is not None else None,
+        # Без флага окно открывает прежняя кнопка под текстом (`dock_words`).
+        "assign_button": None if config.memo_revisions_enabled else rtexts.ASSIGN,
         "task": task,
         "notes_title": rtexts.NOTES,
         "notes_hint": rtexts.NOTES_HINT,
@@ -337,9 +339,9 @@ def card_block(
 
 def dock_words(revision: dict[str, Any] | None, config: TenantConfig) -> dict[str, Any] | None:
     """Слова панели получателя (§5.2): «На доработку» и «Вернуть автору» с пояснениями вместо «На
-    переделку» — у отеля с флагом доработки и у записки, которую можно доработать («Возврат
-    депозита»). У остальных — None, слова прежние."""
-    if not config.memo_revisions_enabled and (revision is None or revision["edit"] is None):
+    переделку» — у отеля с флагом доработки. Без него — None: кнопку «На переделку» называет
+    подписанное отелем положение о записках, и до его новой редакции слова прежние."""
+    if not config.memo_revisions_enabled:
         return None
     assign = revision["assign"] if revision is not None else None
     return {

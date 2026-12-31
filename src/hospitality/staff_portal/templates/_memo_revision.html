@@ -1,6 +1,6 @@
 {# Доработка записки на карточке (spec 0095 §5, §5.2, §8; #1397, #1957). Контекст revision —
    memos_revisions.card_block: edit — «Изменить» получателю этапа, пока записка на подписи (окно «На
-   доработку» — _memo_rework.html, кнопка — в панели); task — открытая цепочка (кто поручил, задания
+   доработку» — _memo_rework.html, кнопка — в панели, без флага отеля — здесь); task — открытая цепочка (кто поручил, задания
    каждого, чья очередь; исполнителю, чья очередь, — task.edit; поручившему — «Пропустить» и
    «Забрать доработку» через [data-memo-post] static/memos.js); notes и note_form — примечания.
    Контракт селекторов static/memo_revision.js: [data-revision-open] показывает форму,
@@ -96,6 +96,7 @@
   {% if revision.edit %}
   <div class="request-actions">
     <button type="button" class="btn btn-secondary" data-revision-open>{{ revision.edit_button }}</button>
+    {% if revision.assign and revision.assign_button %}<button type="button" class="btn btn-secondary" data-rework-open>{{ revision.assign_button }}</button>{% endif %}
   </div>
   {{ edit_form(revision.edit, revision.messages, false) }}
   {% endif %}
