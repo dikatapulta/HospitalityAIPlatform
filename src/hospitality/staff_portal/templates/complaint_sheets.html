@@ -15,7 +15,7 @@
     <h1>Листы QR для жалоб</h1>
     <p class="page-sub">Повесьте в лифте, ресторане и других местах: гость напишет жалобу без кода заселения. В номерах лист не нужен — ссылка есть на экране чата</p>
   </div>
-  {% if count %}<button type="button" class="btn btn-primary" data-print-slips>{{ icon("doc", 18) }}Напечатать</button>{% endif %}
+  {% if count %}<button type="button" class="btn btn-primary" data-print-slips data-prints>{{ icon("doc", 18) }}Напечатать</button>{% endif %}
 </header>
 {% if count %}
 <div class="slips">
