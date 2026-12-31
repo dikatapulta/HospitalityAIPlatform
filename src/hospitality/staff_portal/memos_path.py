@@ -80,7 +80,8 @@ def steps(
                 ),
                 "state": step,
                 "text": text,
-                "when": format_local(row.signed_at, zone) if row.signed_at else None,
+                # Под «Ждём подтверждения» время прежней подписи читалось бы как подтверждение.
+                "when": format_local(row.signed_at, zone) if row.signed_at and not asked else None,
             }
         )
     items += [
