@@ -27,7 +27,7 @@ from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.orm import aliased
 
 from hospitality.modules.memos.codec import memo_title
-from hospitality.modules.memos.editions import step_note
+from hospitality.modules.memos.editions import latest_titles, step_note
 from hospitality.modules.memos.models import Memo, MemoStatus
 from hospitality.modules.memos.reading import visible_to
 from hospitality.modules.memos.revision_models import MemoRevisionAssignee
@@ -90,11 +90,12 @@ async def list_assignments(staff: StaffContext) -> list[AssignmentRead]:
                 .order_by(Assignee.assigned_at.desc(), Assignee.position)
             )
         ).all()
+        titles = await latest_titles(session, {memo.id for _, memo in rows})
         return [
             AssignmentRead(
                 memo_id=memo.id,
                 number=memo.number,
-                title=memo_title(memo),
+                title=titles.get(memo.id) or memo_title(memo),
                 memo_status=memo.status,
                 assigned_by_id=row.assigned_by_id,
                 assignee_id=row.user_id,

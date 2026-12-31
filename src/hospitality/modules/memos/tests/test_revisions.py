@@ -88,6 +88,9 @@ async def test_founder_path_signatures_stay_and_the_memo_goes_on(hotel: Hotel) -
     assert (second.editor_id, second.assigned_by_id) == (hotel.author.user_id, b.user_id)
     assert second.proof_status is ProofStatus.VERIFIED
 
+    with tenant_context(hotel.tenant_id):
+        [task] = await memos_api.list_assignments(b)
+    assert (task.title, task.revision) == ("Закупка 42 полотенец", 2)
     # Строка «Ждут меня» — уже с заголовком и вложениями последней редакции.
     row = (await waiting(hotel, b))[memo_id]
     assert (row.title, row.attachments_count) == ("Закупка 42 полотенец", 1)

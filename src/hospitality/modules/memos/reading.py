@@ -52,10 +52,10 @@ from hospitality.modules.memos.cards import (
     summary_fields,
 )
 from hospitality.modules.memos.editions import (
+    latest_titles,
     note_rows,
     note_text,
     revision_rows,
-    revision_title,
     step_note,
 )
 from hospitality.modules.memos.execution_state import execution_rows
@@ -423,11 +423,7 @@ async def box_summaries(
     shown = await _execution_shown(session, memos, sheets, user_id, people)
     mine = own_steps(people, user_id) if box is MemoBox.WAITING else []
     files = await attachment_counts(session, sheets) if memos else {}
-    titles = {
-        memo_id: titled[-1]
-        for memo_id, rows in (await revision_rows(session, sheets)).items()
-        if (titled := [found for row in rows if (found := revision_title(row)) is not None])
-    }
+    titles = await latest_titles(session, sheets)
     asked = await _asked_approvals(session, sheets, user_id) if box is MemoBox.WAITING else {}
     return [
         MemoSummary.model_validate(

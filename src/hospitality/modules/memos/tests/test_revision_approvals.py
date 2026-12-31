@@ -86,7 +86,7 @@ async def test_next_revision_moves_the_request_and_own_edit_answers_it(hotel: Ho
     await act(hotel, a, memo_id, memos_api.SignIntent())
     saved = await revise(hotel, b, memo_id)
     assert set(saved.approver_ids) == {a.user_id, hotel.author.user_id}  # автор подписал отправкой
-    await set_up(hotel)
+    await set_up(hotel, hotel.author)
     await assign(hotel, b, memo_id, hotel.senior, hotel.author)
     assert memo_id not in await waiting(hotel, a)
     call = memos_api.begin_revision_approval(a, memo_id, 2)

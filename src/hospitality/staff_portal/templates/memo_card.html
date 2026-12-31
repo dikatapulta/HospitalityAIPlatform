@@ -9,7 +9,7 @@
    текст, окошко «Вопросы к записке» (переписка рядом с запиской, не её часть — слово основателя
    03.12), ход записки по этапам (строки текстами §9, _memo_sheet.html), просмотры, кнопки вошедшего по его роли, статусу и этапу (#1278) и ссылка на печать
    отправленной (PR 4б-3). Контракт селекторов static/memos.js: [data-memo-card] (data-memo-id,
-   data-api, data-msg-*; у записки о возврате data-revision — номер показанной редакции, его
+   data-api, data-msg-*; у записки о возврате и у любой с редакциями data-revision — номер показанной, его
    несут подпись, решение, «На переделку» и отказ, spec 0095 §5), [data-memo-intent]
    (data-kind: send), [data-memo-act-form] (кнопки name=act: sign|question|return|reject), [data-memo-answer-form], [data-memo-post]
    (data-path, data-confirm), [data-memo-remind] (data-done) с [data-memo-remind-note] — «Напомнить»
@@ -58,7 +58,7 @@
 {% include "_memo_head.html" %}
 <div class="memo-desk">
 {% include "_memo_register.html" %}
-<article class="memo-card" data-memo-card data-memo-id="{{ memo_id }}" data-api="{{ memos_api }}"{% if deposit %} data-revision="{{ deposit.revision }}"{% endif %}
+<article class="memo-card" data-memo-card data-memo-id="{{ memo_id }}" data-api="{{ memos_api }}"{% if deposit %} data-revision="{{ deposit.revision }}"{% elif history %} data-revision="{{ history.number }}"{% endif %}
          {% for key, text in confirm_messages.items() %}data-msg-{{ key | replace("_", "-") }}="{{ text }}" {% endfor %}>
   <div class="memo-leaf">
     <header class="memo-leaf-head">

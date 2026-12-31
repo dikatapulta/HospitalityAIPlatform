@@ -57,10 +57,10 @@ from hospitality.modules.memos.codec import (
 from hospitality.modules.memos.deposit import draft_deposit, masked
 from hospitality.modules.memos.deposit_schemas import DepositRecord
 from hospitality.modules.memos.editions import (
+    latest_titles,
     revision_body,
     revision_deposit,
     revision_rows,
-    revision_title,
 )
 from hospitality.modules.memos.execution_schemas import MemoForm
 from hospitality.modules.memos.models import (
@@ -342,6 +342,7 @@ async def create_based_on(
         require_author(source, staff, MemoStatus.RETURNED, *withdrawn)
         attached = (await latest_attachment_rows(session, [source.id]))[source.id]
         revisions = (await revision_rows(session, [source.id]))[source.id]
+        title = (await latest_titles(session, [source.id])).get(source.id, memo_title(source))
         once = bool(attached) or banquet
         earlier = await _earlier_copy(session, source.id, banquet=banquet) if once else None
         size = sum(row.size_bytes for row in attached)
@@ -358,8 +359,6 @@ async def create_based_on(
     last = revisions[-1] if revisions else None
     body = memo_body(source) if last is None else revision_body(last)
     deposit = memo_deposit(source) if last is None else revision_deposit(last)
-    titled = [title for row in revisions if (title := revision_title(row)) is not None]
-    title = titled[-1] if titled else memo_title(source)
     config = await hotel_config(staff.tenant_id)
     acks_on = config.memo_acknowledgements_enabled
     form = copied_form(config, memo_form(source))

@@ -207,6 +207,19 @@ async def revision_rows(
     return found
 
 
+async def latest_titles(
+    session: AsyncSession, memo_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Заголовок последней редакции записок, где его меняли (§5.2); у остальных — как в записи."""
+    found: dict[uuid.UUID, str] = {}
+    for memo_id, rows in (await revision_rows(session, memo_ids)).items():
+        for row in rows:
+            title = revision_title(row)
+            if title is not None:
+                found[memo_id] = title
+    return found
+
+
 async def note_rows(session: AsyncSession, memo_id: uuid.UUID) -> list[MemoRevisionNote]:
     """Примечания к доработкам записки — по времени."""
     rows = await session.scalars(
